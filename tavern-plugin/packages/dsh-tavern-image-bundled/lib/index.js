@@ -80,7 +80,7 @@ import { createDiagnostics } from './diagnostics.js'
 import { deleteWorkflow } from './workflow-delete.js'
 import { createFormatWorldbooks } from './format-worldbooks.js'
 import { listDesignGames, resolveDesignSources } from './design-sources.js'
-import { activeArtistText, applyWeights, resolveWeightMode, prepareImagePrompt } from './prompt-assembly.js'
+import { activeArtistText, applyWeights, resolveWeightMode, prepareImagePrompt, stripNegativeBlocks } from './prompt-assembly.js'
 export { convertWeights, stripWeights, resolveWeightMode } from './prompt-assembly.js'
 import { linkedFigures, withFigurePictures, withoutCopiedFigurePictures, figurePictureSources } from './figure-pictures.js'
 import { normalizeReferenceImage, normalizeConsistencyText, createReferenceImageStore, resolveImageReferences, buildReferenceText, buildStructuredReferenceText, bindReferenceAppearances, referencePlannerGuidance, referenceScopedDefinitions } from './reference-images.js'
@@ -176,6 +176,7 @@ const DEFAULTS = {
   imageDisplayActions: true,
   imageDisplayAgentNotes: '',
   imageStoryResolution: '',
+  negativePromptEnabled: true,
   storyImageTargetOverride: false,
   // 配图总开关：关掉后不再自动或手动配图，已有插图照常显示。
   imageEnabled: false,
@@ -2309,8 +2310,8 @@ function createRuntime(ctx, overrides, logger, deps) {
               job.controller.signal.throwIfAborted()
             }
             const result = await generateImage(channel, {
-              positive: compiled.positive, negative: compiled.negative, promptMode: compiled.promptMode, seed: compiled.seed, characters: compiled.characters, references,
-              width: compiled.size.width, height: compiled.size.height, explicitSize: job.params.explicitSize === true, exactSize: job.params.exactSize === true || job.params.moduleSize === true, background: job.params.assetBackground, quality: job.params.assetQuality, steps: job.params.steps, cfg: job.params.cfg,
+              positive: compiled.positive, negative: compiled.negative, negativePromptEnabled: compiled.negativePromptEnabled, promptMode: compiled.promptMode, seed: compiled.seed, characters: compiled.characters, references,
+              width: compiled.size.width, height: compiled.size.height, explicitSize: job.params.explicitSize === true, exactSize: job.params.exactSize === true || job.params.moduleSize === true, resolutionOverride: job.params.resolutionOverride, background: job.params.assetBackground, quality: job.params.assetQuality, steps: job.params.steps, cfg: job.params.cfg,
             }, { signal: job.controller.signal, maxImageBytes, onGenerationSubmit: async () => {
               job.controller.signal.throwIfAborted()
               if (!jobs.has(job.id)) throw new Error('生图任务已删除')
@@ -2401,13 +2402,14 @@ function createRuntime(ctx, overrides, logger, deps) {
       } })
     }
 
-    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false } = {}) {
+    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false } = {}) {
       // 浏览器半边只传 tag 和 key，其余（画师串、画幅）由控制台配置兜底。
+      const inputPrompt = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks : value => String(value ?? '')
       let params = {
         drawImage: rawParams?.drawImage === true,
-        tag: String(rawParams?.tag ?? ''),
+        tag: inputPrompt(rawParams?.tag),
         // 展开前的原始提示词（含 ${...}$ 宏），编辑器里显示这个 —— 一眼能看出调用了谁
-        rawTag: String(rawParams?.rawTag ?? rawParams?.tag ?? ''),
+        rawTag: inputPrompt(rawParams?.rawTag ?? rawParams?.tag),
         ...(typeof rawParams?.plannerInput === 'string' && rawParams.plannerInput && { plannerInput: rawParams.plannerInput }),
         promptUsage: normalizePromptUsage(rawParams?.promptUsage, 'story'),
         promptSubjects: rawParams?.promptSubjects,
@@ -2493,6 +2495,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       templateInputs.structure = modules.structure
       jobConfig = bindPromptConfig(selectedConfig, selectedTemplate, modules.structure)
+      const resolutionOverride = !preserveSize && !rawParams?.frozenComfy && normalizeStoryResolution(jobConfig.imageStoryResolution)
+      if (resolutionOverride) Object.assign(params, { size: resolutionOverride, explicitSize: true, exactSize: true, resolutionOverride: true })
       params = applyModuleParameters(params, modules.parameters)
       params.tag = templateInputs.render(params.tag)
       params.rawTag = templateInputs.render(params.rawTag)
@@ -2620,12 +2624,13 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const anima = effectiveProvider === 'anima' ? animaPromptFields(channel, compiled) : null
       const submittedPositive = workflow ? boundPrompt('positive') : novelaiChat ? novelaiChatPrompt(compiled.positive) : anima?.prompt ?? compiled.positive
-      const submittedNegative = workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
+      const submittedNegative = compiled.negativePromptEnabled === false ? '' : workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
       const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'zhipu'].includes(effectiveProvider)
       if (preview || previewToken) {
         const selected = promptConfigForTarget(compileConfig, workflow, channel)
         const result = {
-          positive: submittedPositive, negative: submittedNegative, ...(singlePrompt ? { combined: combinedPrompt(compiled) } : {}),
+          positive: submittedPositive, negative: submittedNegative, ...(singlePrompt ? { combined: combinedPrompt({ ...compiled, ...compiled.size, resolutionOverride: params.resolutionOverride,
+            references: referenceState?.references }, channel) } : {}),
           target: workflow ? workflow.label || workflow.id : channel.name || channel.id,
           promptMode: compiled.promptMode, generationMode,
           template: effectivePromptPreset(selected)?.name ?? '',
@@ -2638,7 +2643,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           referenceCount: referenceState?.references?.length ?? 0,
           ...(workflow ? { negativeUnbound: !workflow.bindings.negative?.length } : {}),
         }
-        const token = createHash('sha256').update(JSON.stringify([result, compiled.characters, compiled.size, compiled.loras,
+        const token = createHash('sha256').update(JSON.stringify([result, compiled.characters, compiled.size, compiled.loras, compiled.negativePromptEnabled, params.resolutionOverride,
           workflow?.id, workflow?.revision ?? workflow?.digest, channel?.id, channel?.model, channel?.options,
           referenceState?.references?.map(item => item.referenceImage?.id ?? item.image?.id ?? item.id)])).digest('hex')
         if (preview) return { ...result, token }
@@ -2861,7 +2866,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       const submitted = String(prompt ?? source.params?.rawTag ?? source.params?.tag ?? '')
       const hasStructuredPrompt = /<scene_composition|<character_\d/i.test(submitted)
       const blocks = hasStructuredPrompt ? parsePromptsBlock(submitted) : null
-      const rawTag = blocks ? blocks.scene : submitted
+      const scene = blocks ? blocks.scene : submitted
+      const rawTag = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks(scene) : scene
       if (source.promptMode === 'natural' && prompt != null) {
         const issue = shotConflict(rawTag)
         if (issue) throw Object.assign(new Error(issue), { submissionNotStarted: true, code: 'IMAGE_PLAN_CONFLICT' })
@@ -3445,6 +3451,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const identityReferences = imageGeneration && planningGenerationMode === 'reference' && ['natural', 'structured'].includes(plannerMode)
       const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
       const originalPlanner = imageGeneration && plannerStrategy === 'original'
+      const negativePromptEnabled = cfg.negativePromptEnabled !== false
       const roster = characterRoster(plannerContext.definitions, { fullTraits: characterUpdates, text: body, identityReferences,
         strictWardrobe: ['natural', 'structured'].includes(plannerMode), includeOutfitBack: !originalPlanner,
         hasIdentityReference: person => Boolean(normalizeReferenceImage(person.referenceImage)) })
@@ -3477,10 +3484,15 @@ function createRuntime(ctx, overrides, logger, deps) {
       const agentLayout = Boolean(imageGeneration && !trial && cfg.imageDisplayLayout === 'agent')
       const agentLayoutNotes = agentLayout ? cfg.imageDisplayAgentNotes : ''
       const agentLayoutKey = agentLayout ? createHash('sha256').update(JSON.stringify([agentImageLayoutGuidance, agentLayoutNotes])).digest('hex') : ''
-      const storyResolution = !trial ? normalizeStoryResolution(cfg.imageStoryResolution) : ''
+      const storyResolution = normalizeStoryResolution(cfg.imageStoryResolution)
       const agentLayoutFormat = agentLayout && storyResolution
-        ? '本轮所有图片的实际生成分辨率为 ' + storyResolution + '（宽 × 高）。按此画幅选择正文中的显示宽度和环绕方式。' : ''
-      const readImagePlans = output => parseImagePlan(output, { agentLayout })
+        ? '本轮所有图片的目标生成分辨率为 ' + storyResolution + '（宽 × 高）。按此画幅选择正文中的显示宽度和环绕方式。' : ''
+      const readImagePlans = output => parseImagePlan(output, { agentLayout }).map(plan => {
+        if (negativePromptEnabled) return plan
+        const { negative, ...image } = plan
+        return { ...image, prompts: stripNegativeBlocks(image.prompts),
+          characters: image.characters.map(character => ({ ...character, prompt: stripNegativeBlocks(character.prompt), uc: '' })).filter(character => character.prompt) }
+      })
       const smartRequested = Boolean(imageGeneration && smartSelection && !force)
       const smart = smartRequested && !toolPlanning
       const drawBackend = effectiveConfiguredProvider(plannerConfig)
@@ -3516,7 +3528,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const compileDrawing = (plan, scope) => compileDrawImage(plan, scope, { mode: plannerMode, backend: nativeBackend,
         acceptsChinese: readsChinese, rewriteMaterial: storyAssets ? needsMaterialRewrite : undefined,
-        traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases,
+        traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases, negativePromptEnabled,
         bareTraits: text => NOTHING_WORN.test(text) || BARE_SCENE.test(text), barefoot: isBarefoot })
       const toolErrors = []
       const rejectedDrawings = []
@@ -3552,6 +3564,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         const key = drawingKey(plan)
         if (validDrawings.has(key)) return
         validDrawings.add(key)
+        if (plan.styleFallback) report?.('分镜指定的画风不可用，沿用本次默认画风。')
         consume(plan)
       }
       async function runDrawingPlanner(options) {
@@ -3636,6 +3649,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         try { playerName = await deps.tavern.getPlayerName({ gameId: sessionId }) } catch { /* Workbench sessions may have no player. */ }
       }
       const toolRoster = toolPlanning ? scoped.characters.filter(p => p.enabled !== false) : []
+      const suppressNegative = imageGeneration && !negativePromptEnabled
+        ? '本次已关闭负面提示词。省略 negative_prompt、negative 和 uc 字段，不要把排除词改写到画面描述中。' : ''
       const system = toolPlanning ? [
         '你为本轮正文选择插图。用 draw_image，一图一次。' + (smartRequested ? '没有值得画的场面时只写一句原因。决定配图时，' : '') + '请提交 ' + want + ' 张不同分镜。优先选择不同的叙事时刻；同一时刻可分别画环境、动作和细节，均以正文为依据。',
         storyImageSpacingGuidance,
@@ -3661,7 +3676,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         }).join('\n') || '当前卡没有已登记人物。正文人物可作为库外人物填写。'),
         characterUpdates && '先输出 <character_updates>{"updates":[]}</character_updates>。仅记录正文明确的永久外貌变化或当前穿着。永久变化用 {id,name,permanent:true,fields:{字段:完整新描述},reason}，穿着变化用 {id,name,current:{outfit:已知穿着},reason}。没有变化时保留空数组。',
         usesWorldbook(cfg) ? plannerContext.staticRules : guidance,
-        plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance,
+        plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
         plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
         '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
       ].filter(Boolean).join('\n\n') : buildPlannerSystem({
@@ -3670,7 +3685,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         roster, rosterIndex: plannerContext.rosterIndex, count: want, visualEntries: [entryGuidance, plannerMaterials.selected.length
           ? '本次明确选择的主体与服装，只用于这次画面：\n' + JSON.stringify(plannerMaterials.selected.map(({ characterId, characterName, outfitId, outfitName, angle, state }) =>
             ({ characterId, characterName, outfitId, outfitName, angle, state }))) : ''].filter(Boolean).join('\n\n'),
-        extra: [cfg.plannerExtra, guidance, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
+        extra: [cfg.plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
         smartSelection: smart, characterUpdates, force: Boolean(force || manual), promptMode: plannerMode, compactWorldbook: true, identityReferences,
           referenceSubjects: imageGeneration && planningGenerationMode === 'reference', agentLayout, agentLayoutFormat, agentLayoutNotes,
       })
@@ -3854,7 +3869,7 @@ function createRuntime(ctx, overrides, logger, deps) {
                 pictureSubjects = pictureSubjects.map(subject => subject.characterId === id ? { ...subject, outfitId } : subject)
               }
             }
-            const key = ('plan|' + planningGenerationMode + '|' + (storyResolution ? storyResolution + '|' : '') + (manualBatch ? 'manual:' + manualBatch + '|' : '') + (messageId ?? '') + '|' + image.mount + '|' + promptIdentity).slice(0, 3800)
+            const key = ('plan|' + planningGenerationMode + '|' + (!negativePromptEnabled ? 'no-negative|' : '') + (storyResolution ? storyResolution + '|' : '') + (manualBatch ? 'manual:' + manualBatch + '|' : '') + (messageId ?? '') + '|' + image.mount + '|' + promptIdentity).slice(0, 3800)
             const imageIndex = ++traceImageIndex
             const macros = traceId ? [] : null
             // 诊断里记录的「展开后、清理前」的场景提示词（以前引用了不存在的 expanded，开着诊断时每张图都提交失败）。
@@ -3894,7 +3909,7 @@ function createRuntime(ctx, overrides, logger, deps) {
               tag: normalizedTag, ...(shotStyle && { tryoutStyle: shotStyle }),
               drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
               negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
-              size: storyResolution || image.size, explicitSize: Boolean(storyResolution), exactSize: Boolean(storyResolution), key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
+              size: image.size, key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
             }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
             if (traceId) diag.record(traceId, 'image-job', { jobId: job.id, status: job.status }, { imageIndex })
             // startJob 返回的是 publicJob，size 已经是 "896x1152" 这样的文字。
@@ -4693,6 +4708,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           imageDisplayActions: config.imageDisplayActions,
           imageDisplayAgentNotes: config.imageDisplayAgentNotes,
           imageStoryResolution: config.imageStoryResolution,
+          negativePromptEnabled: config.negativePromptEnabled,
           storyImageTargetOverride: config.storyImageTargetOverride === true,
           stylePresets: Array.isArray(config.stylePresets) ? config.stylePresets : [],
           activePreset: String(config.activePreset ?? ''),
@@ -4707,6 +4723,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           storyImageAgentEnabled: config.storyImageAgentEnabled,
           storyImageInBackground: config.storyImageInBackground,
           storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
+          storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
           promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
           promptDefault: config.promptDefault,
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE,
@@ -5986,6 +6003,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (typeof patch.imageDisplayActions === 'boolean') config.imageDisplayActions = patch.imageDisplayActions
         if (typeof patch.imageDisplayAgentNotes === 'string') config.imageDisplayAgentNotes = patch.imageDisplayAgentNotes.trim().slice(0, 2000)
         if (typeof patch.imageStoryResolution === 'string') config.imageStoryResolution = normalizeStoryResolution(patch.imageStoryResolution)
+        if (typeof patch.negativePromptEnabled === 'boolean') config.negativePromptEnabled = patch.negativePromptEnabled
         if (typeof patch.storyImageTargetOverride === 'boolean') config.storyImageTargetOverride = patch.storyImageTargetOverride
         // Saved service credentials never round-trip through /state. Blank input
         // means retain the existing value; only an explicit clear flag deletes it.
@@ -6984,7 +7002,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           sourceImages.push(await putReferenceImage({ data: Buffer.from(reference.data).toString('base64'), mediaType: reference.mediaType, name: reference.name || '输入图片 ' + (index + 1) }))
         }
         const result = await runCardImage({ config: () => generationConfig, workflows: usable,
-          startJob: (params, options) => startJob(params, { ...options, jobDefinitions }), getJob, refresh, cancelJob }, {
+          startJob: (params, options) => startJob(params, { ...options, jobDefinitions, preserveSize: Boolean(width && height) }), getJob, refresh, cancelJob }, {
           channel: generationConfig.imageBackend === 'comfyui' ? 'comfyui' : generationConfig.activeImageChannel, workflow: workflowId, templateId, prompt, negative, background, quality, sourceImages, promptUsage: usage || 'stage', inputs, promptSubjects: subjects,
           generation_mode: sourceImages.length ? 'reference' : 'text', ...(width && height ? { size: width + 'x' + height } : {}) }, { signal })
         signal?.throwIfAborted()
@@ -7349,6 +7367,7 @@ async function loadConfig(overrides) {
   config.imageDisplayActions = config.imageDisplayActions !== false
   config.imageDisplayAgentNotes = String(config.imageDisplayAgentNotes ?? '').trim().slice(0, 2000)
   config.imageStoryResolution = normalizeStoryResolution(config.imageStoryResolution)
+  config.negativePromptEnabled = config.negativePromptEnabled !== false
   config.credentialRefs = Array.isArray(config.credentialRefs) ? config.credentialRefs.filter(item => typeof item === 'string') : []
   await credentialStore.load(config)
   return config
@@ -8098,14 +8117,14 @@ function dedupeCharacterNegativePriority(prompt, uc) {
 
 function compileCharacterList(list, scoped, cfg, style, backend = cfg.imageBackend, options = {}) {
   const weightMode = resolveWeightMode(cfg, backend, style)
-  const characterNegativePriority = options?.characterNegativePriority === true
+  const characterNegativePriority = cfg.negativePromptEnabled !== false && options.characterNegativePriority === true
   const names = options.names || (style === 'structured' && list?.length ? structuredCharacterNames(scoped) : null)
   return (Array.isArray(list) ? list : []).map(item => {
-    const raw = String(item?.prompt ?? '')
+    const raw = cfg.negativePromptEnabled === false ? stripNegativeBlocks(item?.prompt) : String(item?.prompt ?? '')
     const expanded = expandRosterCalls(raw, scoped, cfg.traitMode, { style, names })
     const injected = injectDefinitions(expanded, scoped, cfg, { style, raw, keepNegative: characterNegativePriority })
     const prompt = normalizePrompts(style === 'structured' ? injected.text : applyWeights(injected.text, weightMode), scoped, { backend, style, allowChinese: cfg.allowChinesePrompt })
-    const uc = [String(item?.uc ?? ''), ...(injected.negatives ?? [])].filter(Boolean).join(style === 'structured' ? '\n' : ', ')
+    const uc = cfg.negativePromptEnabled === false ? '' : [String(item?.uc ?? ''), ...(injected.negatives ?? [])].filter(Boolean).join(style === 'structured' ? '\n' : ', ')
     const normalizedUc = normalizePrompts(names ? names.rewrite(uc) : applyWeights(uc, weightMode), scoped, { backend, style, allowChinese: cfg.allowChinesePrompt })
     if (!characterNegativePriority) return { prompt, centers: String(item?.centers ?? '').trim(), uc: normalizedUc }
     const cleaned = style === 'structured' ? { prompt, uc: normalizedUc } : dedupeCharacterNegativePriority(prompt, normalizedUc)
@@ -8427,13 +8446,19 @@ function applySize(prompt, size, workflowSizes, globalSizes, bindings) {
   return target
 }
 
+function drawingCharacters(params, config) {
+  const characters = params.characters || []
+  return config.negativePromptEnabled === false
+    ? characters.map(item => ({ ...item, prompt: stripNegativeBlocks(item.prompt), uc: '' })) : characters
+}
+
 export function compileChannelJob({ params, config, definitions, channel = null, onStage = null }) {
   config = promptConfigForTarget(config, null, channel)
   const provider = channel ? effectiveImageProvider(channel) : effectiveImageProvider(config.imageBackend)
   const promptMode = resolvePromptMode(config, provider)
   const separator = ['natural', 'structured'].includes(promptMode) ? '\n\n' : params.drawImage && provider === 'sdwebui' ? ' BREAK ' : ', '
   const nativeNovelai = provider === 'novelai' && channel?.options?.protocol !== 'chat'
-  const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, provider, { characterNegativePriority: nativeNovelai, names: params.names })
+  const characters = params.drawImage ? drawingCharacters(params, config) : compileCharacterList(params.characters, definitions, config, promptMode, provider, { characterNegativePriority: nativeNovelai, names: params.names })
   // A drawing's people are part of its subject, ahead of the style; other character lists keep their place after it.
   const cast = params.drawImage && !nativeNovelai && provider !== 'sdwebui' ? characters.map(item => item.prompt) : []
   const prepared = prepareImagePrompt({ params: cast.length ? { ...params, cast } : params, config, definitions, channel, onStage }, injectDefinitions)
@@ -8445,7 +8470,7 @@ export function compileChannelJob({ params, config, definitions, channel = null,
   const pixels = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i.exec(String(params.size ?? ''))
   const size = pixels ? { width: Number(pixels[1]), height: Number(pixels[2]) } : dimensions || { width: 832, height: 1216 }
   if (![size.width, size.height].every(value => Number.isInteger(value) && value >= 64 && value <= 8192)) throw new Error('图片尺寸需在 64–8192 像素之间')
-  return { ...prepared, promptMode, characters: nativeNovelai ? characters : [], seed: Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : randomInt(0, 2 ** 32), size, loras: [] }
+  return { ...prepared, negativePromptEnabled: config.negativePromptEnabled !== false, promptMode, characters: nativeNovelai ? characters : [], seed: Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : randomInt(0, 2 ** 32), size, loras: [] }
 }
 
 function makeComfyRecipe(workflow, compiled, frozen) {
@@ -8464,7 +8489,7 @@ export function applyFrozenComfyRecipe(compiled, recipe, weightMode) {
   const negative = compiled.promptMode === 'structured' ? compiled.negative : applyWeights(compiled.negative, weightMode)
   setBinding(graph, recipe.positive, compiled.positive)
   setBinding(graph, recipe.negative, negative)
-  if (recipe.template) applyComfyPromptMarkers(graph, recipe.template, compiled.positive, negative)
+  if (recipe.template) applyComfyPromptMarkers(graph, recipe.template, compiled.positive, negative, compiled.negativePromptEnabled)
   return { ...compiled, prompt: graph, seed: recipe.seed, size: recipe.size ?? compiled.size, loras: recipe.loras ?? compiled.loras }
 }
 
@@ -8502,7 +8527,7 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   const markers = comfyPromptMarkers(workflow.prompt)
   const promptConfig = markers.negative.length ? { ...config, negativeMode: 'plugin' } : config
   const promptMode = resolvePromptMode(config, promptBackendContext(config, workflow))
-  const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, 'comfyui', { names: params.names })
+  const characters = params.drawImage ? drawingCharacters(params, config) : compileCharacterList(params.characters, definitions, config, promptMode, 'comfyui', { names: params.names })
   // A drawing's people are part of its subject, ahead of the style (see compileChannelJob).
   const cast = params.drawImage ? characters.map(item => item.prompt) : []
   const prepared = prepareImagePrompt({ workflow, params: cast.length ? { ...params, cast } : params, config: promptConfig, definitions, onStage }, injectDefinitions)
@@ -8515,7 +8540,7 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   if (!markers.positive.length) setBinding(prompt, workflow.bindings.positive, positive)
   if (!markers.negative.length && workflow.bindings.negative?.length) setBinding(prompt, workflow.bindings.negative, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode))
 
-  applyComfyPromptMarkers(prompt, workflow.prompt, positive, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode))
+  applyComfyPromptMarkers(prompt, workflow.prompt, positive, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode), config.negativePromptEnabled)
 
   const seed = Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : Number.isSafeInteger(workflow.fixedSeed) && workflow.fixedSeed >= 0
     ? workflow.fixedSeed
@@ -8568,7 +8593,7 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   for (const binding of workflow.bindings.size || []) for (const input of ['width', 'height']) protectedInputs.add(String(binding.node) + ':' + input)
   for (const item of params.moduleWorkflowValues || []) if (protectedInputs.has(item.node + ':' + item.input)) throw new Error('模块节点参数与生成映射冲突：' + item.node + '.' + item.input + '；请使用正负提示词或生成参数设置')
   const finalPrompt = applyModuleWorkflowValues({ prompt }, params.moduleWorkflowValues).prompt
-  return { prompt: finalPrompt, seed, positive, negative, promptMode, size, hits, workflowId: workflow.id, loras: loraApplied, ...(prepared.promptAssembly ? { promptAssembly: prepared.promptAssembly } : {}) }
+  return { prompt: finalPrompt, seed, positive, negative, negativePromptEnabled: config.negativePromptEnabled !== false, promptMode, size, hits, workflowId: workflow.id, loras: loraApplied, ...(prepared.promptAssembly ? { promptAssembly: prepared.promptAssembly } : {}) }
 }
 
 /** 挑工作流：先看锁定 / 默认，再按外部传来的 model 匹配 id / label / match。 */

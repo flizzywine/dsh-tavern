@@ -377,12 +377,22 @@ export async function apply(ctx) {
   const restoreHttpStreams = installHttpStreamPatch()
   ctx.effect(() => restoreHttpStreams)
   // 插件侧的联网请求（更新检查、插件市场、内置搜索）都走 fetch，
-  // 而 Node 的 fetch 不认系统代理：启动时先应用一次，进程内所有请求生效。
-  try {
-    const { applySystemProxy, describeProxy } = await import('../../bin/system-proxy.mjs')
-    const proxy = applySystemProxy()
-    if (proxy?.source) console.log('dsh-tavern: ' + describeProxy(proxy))
-  } catch (error) { console.warn('dsh-tavern: 系统代理未能应用：' + (error?.message || error)) }
+  // 而 Node 的 fetch 不认系统代理：启动时安排应用一次，不阻塞主线程启动。
+  const applyProxyNow = async () => {
+    try {
+      const { applySystemProxy, describeProxy } = await import('../../bin/system-proxy.mjs')
+      const proxy = applySystemProxy()
+      if (proxy?.source) console.log('dsh-tavern: ' + describeProxy(proxy))
+    } catch (error) { console.warn('dsh-tavern: 系统代理未能应用：' + (error?.message || error)) }
+  }
+  const bootAppReady = ctx.get('appReady')
+  if (bootAppReady && typeof bootAppReady.onReady === 'function') {
+    let proxyFired = false
+    const unsubProxy = bootAppReady.onReady(() => { proxyFired = true; void applyProxyNow() })
+    if (!proxyFired) ctx.effect(() => () => unsubProxy?.(), 'dsh-tavern: deferred system proxy')
+  } else {
+    await applyProxyNow()
+  }
   const restoreToolProtocolFetch = installToolProtocolFetchPatch()
   ctx.effect(() => restoreToolProtocolFetch)
   const restoreLlmAdapters = installLlmAdapterPatches(ctx)
@@ -492,6 +502,7 @@ export async function apply(ctx) {
   const fileResources = createFileResourceStore({ dataRoot })
   const cardPluginRuntime = await createCardPluginRuntime({
     dataRoot, cardPaths: () => fileResources.list('card'), loader: ctx.get('loader'), fiber: ctx.fiber,
+    appReady: ctx.get('appReady'),
   })
   ctx.effect(cardPluginRuntime.watch)
   const cardMemory = createCardMemory({ dataRoot })
@@ -3672,7 +3683,8 @@ export async function apply(ctx) {
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
-    hasAfterTasks: async sessionId => await pluginApi.hasSettlementTasks(sessionId, 'after')
+    hasAfterTasks: async sessionId => (await pluginApi.hasSettlementTasks(sessionId, 'after')
+      || await pluginApi.hasSettlementTasks(sessionId, 'parallel', { replyOnly: true }))
       && (await pluginApi.hostBehavior.forGame(sessionId)).backgroundAgents,
     replyCommitted: async sessionId => {
       clearLiveDamperState(sessionId)
@@ -4205,14 +4217,19 @@ export async function apply(ctx) {
     createImageCharacterHandlers({ ctx, pluginApi }))
   const stageSwitch = createStageSwitch(stageRuntime)
   // A card update the program stopped in the middle of (killed, power lost) is put back as it was before.
-  void cardPluginRuntime.commit(() => recoverCardUpdates(), async (restored, reloadPlugins) => {
-    for (const cardPath of restored) {
-      const {plugins = []} = await castAssets.read(cardPath)
-      await reloadPlugins(plugins.filter(plugin => plugin.enabled === true).map(plugin => plugin.name))
-    }
-    if (restored.length) console.warn('dsh-tavern: 恢复了中断的人物卡更新：' + restored.join('、'))
-    return restored
-  }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
+  // Defer startup scan until after the HTTP listener is ready so it never competes with boot.
+  const cardRecoveryTimer = setTimeout(() => {
+    void cardPluginRuntime.commit(() => recoverCardUpdates(), async (restored, reloadPlugins) => {
+      for (const cardPath of restored) {
+        const {plugins = []} = await castAssets.read(cardPath)
+        await reloadPlugins(plugins.filter(plugin => plugin.enabled === true).map(plugin => plugin.name))
+      }
+      if (restored.length) console.warn('dsh-tavern: 恢复了中断的人物卡更新：' + restored.join('、'))
+      return restored
+    }).catch(error => console.warn('dsh-tavern: 恢复中断的人物卡更新失败', error?.message || error))
+  }, 1500)
+  cardRecoveryTimer.unref?.()
+  ctx.effect(() => () => clearTimeout(cardRecoveryTimer), 'dsh-tavern: deferred card update recovery')
   // The reading voice of tavernUi.playReading (story-reading.js): a library figure, or the one 旁白声音 points at when none is given.
   rpcHandlers.listStoryGraphCards = async () => storyGraphEnabled ? { enabled: true, ...(await storyGraphRuntime.listGraphCards()) } : { enabled: false, cards: [] }
   rpcHandlers.getCardStoryGraph = async args => storyGraphEnabled ? storyGraphRuntime.getCardGraph(normalizeResourcePath(args?.path, 'card')) : { storyGraph: null }
@@ -4747,10 +4764,11 @@ export async function apply(ctx) {
     await conversationDeletion.resumePending(pendingChatDeletions)
     const recoveredIndex = await initializeRuntimeState()
     settleRuntimeReadiness({ ok: true })
-    scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
+    const cancelHistoryRecovery = scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
       requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
       presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
     })
+    ctx.effect(() => cancelHistoryRecovery, 'dsh-tavern: deferred history recovery')
   } catch (error) {
     settleRuntimeReadiness({ ok: false, error })
     throw error

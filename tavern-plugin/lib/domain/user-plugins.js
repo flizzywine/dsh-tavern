@@ -20,7 +20,8 @@ export const DISABLED_FILE = '.tavern-disabled'
 export const RESTART_FILE = '.tavern-restart.json'
 
 // Process-local identities recorded by guards, never inferred from the current patch.
-export const runningUserPlugins = new Map()
+const RUNNING_USER_PLUGINS_KEY = Symbol.for('dsh-tavern.runningUserPlugins')
+export const runningUserPlugins = (globalThis[RUNNING_USER_PLUGINS_KEY] ??= new Map())
 
 export function registerRunningUserPlugin(name, identity) {
   runningUserPlugins.set(name, identity)
@@ -39,33 +40,61 @@ const report = (stage, error) => {
   console.warn(${label} + ' ' + stage + '失败：' + (error && error.stack || error))
   record({ ok: false, stage, message: String(error && error.message || error).slice(0, 500) })
 }
-let plugin = null
-try {
-  const mod = await import(new URL(${JSON.stringify(main)}, import.meta.url).href)
-  const value = typeof mod.apply === 'function' ? mod : mod.default
-  plugin = typeof value === 'function' ? { apply: value } : value && typeof value.apply === 'function' ? value : null
-  if (!plugin) report('加载', new Error('入口没有导出 apply 函数'))
-} catch (error) { report('加载', error) }
-export const name = plugin && typeof plugin.name === 'string' && plugin.name ? plugin.name : ${JSON.stringify(name)}
-export const inject = plugin ? plugin.inject : undefined
-export const Config = plugin ? plugin.Config : undefined
+export const name = ${JSON.stringify(name)}
 export async function apply(ctx, config) {
-  if (!plugin) return
+  let disposed = false
   let child, release
-  try {
-    // Cordis owns registrations/effects in this child scope and unwinds them
-    // on failure. The guard remains alive so one broken plugin cannot stop DSH.
-    release = registerRunningUserPlugin(${JSON.stringify(name)}, { folder: ${JSON.stringify(folder)}, sha256: ${JSON.stringify(sha256)}, bound: ${JSON.stringify(bound)}, origin: ${JSON.stringify(origin)}, cardIds: ${JSON.stringify(cardIds)}, runtimeName: name })
-    ctx.effect?.(() => release)
-    child = ctx.plugin({ name, inject: plugin.inject, apply: childContext => plugin.apply(childContext, config) })
-    await child.await()
-    record({ ok: true })
-    clearRestart()
-  } catch (error) {
-    release?.()
-    if (child) await child.dispose()
-    report('启动', error)
+  const mount = async () => {
+    let plugin = null
+    try {
+      const mod = await import(new URL(${JSON.stringify(main)}, import.meta.url).href)
+      const value = typeof mod.apply === 'function' ? mod : mod.default
+      plugin = typeof value === 'function' ? { apply: value } : value && typeof value.apply === 'function' ? value : null
+      if (!plugin) report('加载', new Error('入口没有导出 apply 函数'))
+    } catch (error) { report('加载', error); return }
+    if (!plugin || disposed) return
+    const runtimeName = typeof plugin.name === 'string' && plugin.name ? plugin.name : name
+    try {
+      // Cordis owns registrations/effects in this child scope and unwinds them
+      // on failure. The guard remains alive so one broken plugin cannot stop DSH.
+      release = registerRunningUserPlugin(${JSON.stringify(name)}, { folder: ${JSON.stringify(folder)}, sha256: ${JSON.stringify(sha256)}, bound: ${JSON.stringify(bound)}, origin: ${JSON.stringify(origin)}, cardIds: ${JSON.stringify(cardIds)}, runtimeName })
+      ctx.effect?.(() => release)
+      child = ctx.plugin({ name: runtimeName, inject: plugin.inject, apply: childContext => plugin.apply(childContext, config) })
+      await child.await()
+      if (disposed) return
+      record({ ok: true })
+      clearRestart()
+    } catch (error) {
+      release?.()
+      if (child) await child.dispose()
+      if (!disposed) report('启动', error)
+    }
   }
+  const appReady = ctx.get?.('appReady')
+  if (process.env.DSH_TAVERN_EAGER_USER_PLUGINS !== '1' && appReady && typeof appReady.onReady === 'function') {
+    let readyNow = false
+    let timer = null
+    const unsub = appReady.onReady(() => {
+      if (disposed) return
+      if (readyNow === false) {
+        readyNow = 'callback'
+        timer = setTimeout(() => { if (!disposed) void mount() }, 50)
+        timer.unref?.()
+      }
+    })
+    if (readyNow === false) {
+      ctx.effect?.(() => () => {
+        disposed = true
+        unsub?.()
+        if (timer) clearTimeout(timer)
+      })
+      return
+    }
+    // Already ready (hot reload or runtime install): cancel the deferred timer and mount eagerly.
+    if (timer) { clearTimeout(timer); timer = null }
+  }
+  ctx.effect?.(() => () => { disposed = true })
+  await mount()
 }
 `
 }
