@@ -573,7 +573,7 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       stopBackgroundTask = tavern.settlementTask({
         name: 'story-image',
         title: '正文配图',
-        phase: 'after',
+        ...(tavern.capabilities?.settlementTasksOnReply ? { phase: 'parallel', runOnReply: true } : { phase: 'after' }),
         async run({ signal, report, runAgent, ...turn }) {
           const config = getConfig() ?? {}
           if (disposed || config.storyImageInBackground !== true || config.imageEnabled === false || config.plannerEnabled === false

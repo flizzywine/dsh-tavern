@@ -414,8 +414,8 @@ try {
         return response.json()
       }
       assert.deepEqual((await rpc('listSessions')).sessions, [])
-      await page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).click()
-      const picker = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+      await page.getByRole('button', { name: /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/ }).click()
+      const picker = page.getByRole('dialog', { name: /^(?:选择人物卡开始游玩|Select a Character Card to start playing)$/ })
       await picker.getByText('E2E 奖励验收', { exact: true }).waitFor()
       const stage = await rpc('prepareStageWorkbench')
       assert.equal(stage.status, 'ready', stage.error || '发布包舞台未就绪')
@@ -483,8 +483,8 @@ try {
         buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0',
           data: { name, description: '批量导入验收', first_mes: '你好。' } })) })
       const first = cardFile('批量验收甲'), second = cardFile('批量验收乙'), third = cardFile('批量验收丙')
-      await page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).click()
-      const picker = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+      await page.getByRole('button', { name: /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/ }).click()
+      const picker = page.getByRole('dialog', { name: /^(?:选择人物卡开始游玩|Select a Character Card to start playing)$/ })
       async function choose(label, files) {
         const [chooser] = await Promise.all([
           page.waitForEvent('filechooser'),

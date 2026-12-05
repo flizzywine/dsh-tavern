@@ -100,3 +100,67 @@ test('调试工具按全局、预设、卡片顺序重算实际展示', async ()
   const diagnostics = await tool.execute({ layer: 'diagnostics' }, {})
   assert.match(diagnostics.text, /preset/)
 })
+
+test('工作台换绑游玩记录时替换旧引用并立即刷新投影，同时保留其他挂载资源', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'workbench-rebind-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const { source: oldPlay, editor } = chats()
+  const newPlay = {
+    ...oldPlay,
+    id: 'chat-play-2',
+    sessionId: 'session-foreground-2',
+    updatedAt: 456,
+    messages: [
+      { role: 'assistant', text: '新开场', sourceText: '新开场', turn: 1, greeting: true },
+      { role: 'user', text: '重新测试' },
+      { role: 'assistant', text: '新局正文', sourceText: '新局原文', displayText: '<div>新局展示</div>', turn: 2 }
+    ]
+  }
+  const otherCardPlay = { ...newPlay, id: 'chat-other-card', sessionId: 'session-other-card', cardPath: 'cards/其他.json', cardName: '其他' }
+  editor.workspace.mountedResources = [{ kind: 'script', path: 'materials/校园.txt' }]
+  let oldDeleted = false
+  const workbench = createWorkbenchResources({
+    root,
+    listCards: async () => [{ path: oldPlay.cardPath, name: oldPlay.cardName, script: { path: 'materials/校园.txt' } }],
+    fileResources: { worldBookBindingForCard: async () => ({ path: 'worldbooks/校园.json' }) },
+    readChat: async id => id === oldPlay.id ? (oldDeleted ? undefined : oldPlay) : id === newPlay.id ? newPlay : undefined,
+    chatForSession: async id => id === 'editor' ? editor : id === oldPlay.sessionId ? oldPlay : id === newPlay.sessionId ? newPlay : id === otherCardPlay.sessionId ? otherCardPlay : undefined,
+    writeChat: async () => {}
+  })
+  const first = await workbench.attachPlayChatDebug('editor', oldPlay.sessionId, 2)
+  assert.equal(editor.workspace.mountedResources.length, 2)
+  assert.equal(editor.workspace.mountedResources[1].path, first.path)
+
+  // 旧游玩记录失效后，用 replace: true 换绑到同卡新游玩记录
+  oldDeleted = true
+  const second = await workbench.attachPlayChatDebug('editor', newPlay.sessionId, 2, { replace: true })
+  assert.equal(editor.workspace.mountedResources.length, 2)
+  assert.equal(editor.workspace.mountedResources[0].kind, 'script')
+  assert.equal(editor.workspace.mountedResources[1].path, second.path)
+
+  // 换绑后投影立即更新，不再残留旧的 missing 引用
+  const projection = await workbench.publishResourceWorkspace('editor', editor)
+  const read = async relative => JSON.parse(await readFile(join(root, relative), 'utf8'))
+  assert.deepEqual((await read(projection.contextPath)).playChats.map(item => item.path), [second.path])
+  const diagnostics = (await read(projection.diagnosticsPath)).items
+  assert.equal(diagnostics.length, 1)
+  assert.equal(diagnostics[0].chatId, newPlay.id)
+  assert.equal(diagnostics[0].status, 'available')
+
+  // 跨人物卡的游玩记录仍被拒绝
+  await assert.rejects(() => workbench.attachPlayChatDebug('editor', otherCardPlay.sessionId, 2, { replace: true }), /不一致/)
+
+  // 换绑后 tavern_read_play_chat 不传 ref 直接命中新局
+  let tool
+  registerPlayChatTool({
+    tools: { register(value) { tool = value } }, str: value => String(value || ''),
+    chatForSession: async () => editor,
+    readChat: async id => id === newPlay.id ? newPlay : undefined,
+    readCardExtensions: async () => ({ regexScripts: [], globalRegexScripts: [] }),
+    sessionDebugEvidence: () => ({ loaded: false }),
+    modelRequestLog: { evidence: async () => ({ requests: [] }) }
+  })
+  const sessionLayer = await tool.execute({ layer: 'session' }, {})
+  assert.equal(sessionLayer.chatId, newPlay.id)
+  assert.equal(sessionLayer.text, '新局正文')
+})
