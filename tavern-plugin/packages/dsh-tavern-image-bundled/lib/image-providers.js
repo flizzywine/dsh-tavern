@@ -124,11 +124,18 @@ async function fetchJson(fetchImpl, url, init, limit, signal, channel, onMetadat
   onMetadata?.(value)
   return value
 }
-export function combinedPrompt(request) {
-  const prompt = String(request.positive ?? '').trim()
-  const negative = String(request.negative ?? '').trim()
-  if (request.promptMode === 'structured') return combineStructuredPrompt(prompt, negative)
-  return negative ? `${prompt}\n\nAvoid: ${negative}` : prompt
+export function combinedPrompt(request, channel) {
+  const positive = String(request.positive ?? '').trim()
+  const negative = request.negativePromptEnabled === false ? '' : String(request.negative ?? '').trim()
+  const prompt = request.promptMode === 'structured' ? combineStructuredPrompt(positive, negative)
+    : negative ? `${positive}\n\nAvoid: ${negative}` : positive
+  if (!request.resolutionOverride || !channel) return prompt
+  const provider = effectiveImageProvider(channel)
+  const promptOnly = provider === 'gemini-chat' || provider === 'atlascloud' && option(channel, 'sizeMode', 'size') === 'none'
+    || provider === 'openai' && request.references?.length && ['modelscopeAsync', 'siliconflowJson'].includes(openaiCompatibleFormat(channel))
+  if (!promptOnly) return prompt
+  const { width, height } = dims(request)
+  return `${prompt}\n\nFrame the image for a ${width} × ${height} pixel canvas (width × height).`.trim()
 }
 function dims(request) {
   const width = bounded(request.width ?? 1024, 64, 8192), height = bounded(request.height ?? 1024, 64, 8192)
@@ -316,7 +323,7 @@ async function generateNovelai(channel, request, ctx) {
     steps: bounded(request.steps ?? option(ch, 'steps', 28), 1, 100), scale: clampedNumber(request.cfg ?? option(ch, 'cfg', option(ch, 'scale', 5)), 0, 30, 5), n_samples: 1,
     cfg_rescale: clampedNumber(option(ch, 'cfgRescale', 0), 0, 1, 0),
     negative_prompt: negative, sampler: novelaiSampler, noise_schedule: option(ch, 'noiseSchedule', 'karras'),
-    qualityToggle: option(ch, 'qualityToggle', true) !== false, ucPreset: clampedNumber(option(ch, 'ucPreset', 3), 0, 4, 3),
+    qualityToggle: option(ch, 'qualityToggle', true) !== false, ucPreset: request.negativePromptEnabled === false ? 4 : clampedNumber(option(ch, 'ucPreset', 3), 0, 4, 3),
     ...(omitVarietyBoost ? {} : { variety_boost: isNovelaiV5 ? false : varietyRaw === true }),
     sm: false, dynamic_thresholding: false, params_version: isNovelaiV5 ? 4 : 3,
     v4_prompt: v4Prompt,
@@ -343,13 +350,15 @@ async function generateOpenai(channel, request, ctx, provider) {
   const { width, height } = requestedDims(ch, request)
   const path = endpointFromOption(ch, 'generatePath', '/images/generations')
   const orientationSize = width > height * 1.15 ? '1536x1024' : height > width * 1.15 ? '1024x1536' : '1024x1024'
-  const size = provider === 'seedream' ? option(ch, 'size', '2K') : request.exactSize === true ? orientationSize : option(ch, 'size', orientationSize)
+  const size = provider === 'seedream'
+    ? request.resolutionOverride ? seedreamSize(ch.model, width, height) : option(ch, 'size', '2K')
+    : request.exactSize === true ? orientationSize : option(ch, 'size', orientationSize)
   const editing = Boolean(request.references?.length)
   const model = ch.model || PROVIDERS[provider][2]
   const editFormat = provider === 'openai' ? openaiCompatibleFormat(ch) : ''
   if (ctx.resumeTaskId && editFormat === 'modelscopeAsync') return generateModelScope(ctx, path)
   const payload = { model: editing && provider === 'openai' ? String(option(ch, 'editModel', model)).trim() : model,
-    prompt: combinedPrompt(request), size, n: 1 }
+    prompt: combinedPrompt(request, ch), size, n: 1 }
   if (editFormat === 'modelscopeAsync') {
     const { prompt } = payload
     const body = editing
@@ -368,12 +377,16 @@ async function generateOpenai(channel, request, ctx, provider) {
       if (request.background === 'transparent') payload.background = 'transparent'
     }
   }
-  if (provider === 'grok') delete payload.size
+  if (provider === 'grok') {
+    delete payload.size
+    if (request.resolutionOverride) payload.aspect_ratio = closestRatio(width, height)
+  }
   if (editing) {
     const refs = referenceFiles(request.references, max)
     if (provider === 'grok') {
       if (refs.length !== 1) throw new Error('Grok Images 编辑接口一次只接受 1 张参考图')
       const edit = { model: payload.model, prompt: payload.prompt,
+        ...(payload.aspect_ratio ? { aspect_ratio: payload.aspect_ratio } : {}),
         image: { url: imageDataUrl(refs[0]), type: 'image_url' } }
       const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(ch, 'editPath', '/images/edits')),
         { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(edit) }, jsonLimit, signal, ch, ctx.onMetadata)
@@ -386,7 +399,7 @@ async function generateOpenai(channel, request, ctx, provider) {
     }
     const editPath = endpointFromOption(ch, 'editPath', '/images/edits')
     if (editFormat === 'jsonImageUrlArray') {
-      const edit = { ...payload, size: option(ch, 'editSizeMode', 'auto') === 'selected' ? payload.size : 'auto',
+      const edit = { ...payload, size: request.resolutionOverride || option(ch, 'editSizeMode', 'auto') === 'selected' ? payload.size : 'auto',
         images: refs.map(ref => ({ image_url: imageDataUrl(ref) })), response_format: 'url' }
       const data = await fetchJson(fetchImpl, joinUrl(base, editPath),
         { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(edit) }, jsonLimit, signal, ch, ctx.onMetadata)
@@ -481,8 +494,12 @@ const zhipuSizes = { '1:1': '1280x1280', '3:2': '1568x1056', '2:3': '1056x1568',
 async function generateZhipu(channel, request, ctx) {
   const { base, fetchImpl, signal, max, jsonLimit } = ctx
   const { width, height } = dims(request)
-  const ratio = option(channel, 'aspectRatio', closestRatio(width, height, Object.keys(zhipuSizes)))
-  const selectedSize = request.exactSize === true ? `${width}x${height}` : option(channel, 'size', zhipuSizes[ratio] || zhipuSizes['1:1'])
+  const nearest = closestRatio(width, height, Object.keys(zhipuSizes))
+  const ratio = option(channel, 'aspectRatio', nearest)
+  const validPixels = width % 32 === 0 && height % 32 === 0 && width * height <= 4194304
+  const selectedSize = request.exactSize === true
+    ? request.resolutionOverride && !validPixels ? zhipuSizes[nearest] : `${width}x${height}`
+    : option(channel, 'size', zhipuSizes[ratio] || zhipuSizes['1:1'])
   const size = String(selectedSize).replace(/\s/g, '').replace(/[×*]/, 'x')
   const match = size.match(/^(\d{2,4})x(\d{2,4})$/i)
   if (!match || Number(match[1]) % 32 || Number(match[2]) % 32 || Number(match[1]) * Number(match[2]) > 4194304) {
@@ -499,7 +516,8 @@ async function generateGemini(channel, request, ctx) {
   const model = ch.model || PROVIDERS.gemini[2]
   const { width, height } = dims(request)
   const ratio = request.exactSize === true ? closestRatio(width, height) : option(ch, 'aspectRatio', closestRatio(width, height))
-  let imageSize = option(ch, 'imageSize', option(ch, 'size', sizeLabel(width, height)))
+  let imageSize = request.resolutionOverride ? sizeLabel(width, height)
+    : option(ch, 'imageSize', option(ch, 'size', sizeLabel(width, height)))
   const sizePixels = String(imageSize).match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i)
   if (sizePixels) imageSize = sizeLabel(Number(sizePixels[1]), Number(sizePixels[2]))
   const refs = referenceFiles(request.references, max)
@@ -540,6 +558,17 @@ function geminiInteractionsBase(base) {
 function closestRatio(w, h, ratios = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']) {
   return ratios.reduce((best, ratio) => Math.abs(Math.log(w / h / ratio.split(':').map(Number).reduce((a, b) => a / b))) < Math.abs(Math.log(w / h / best.split(':').map(Number).reduce((a, b) => a / b))) ? ratio : best, ratios[0])
 }
+// Seedream validates pixel area by model generation. Scale to its supported area while preserving composition.
+function seedreamSize(model, width, height) {
+  const minPixels = /seedream-4-0(?:-|$)/i.test(model || '') ? 1280 * 720 : 2560 * 1440
+  const ratio = Math.min(16, Math.max(1 / 16, width / height))
+  const maxPixels = Math.min(4096 ** 2, 8192 ** 2 / Math.max(ratio, 1 / ratio))
+  const area = Math.min(maxPixels, Math.max(minPixels, width * height))
+  if (ratio === width / height && area === width * height) return `${width}x${height}`
+  const round = area === maxPixels ? Math.floor : Math.ceil
+  return `${round(Math.sqrt(area * ratio))}x${round(Math.sqrt(area / ratio))}`
+}
+
 function sizeLabel(w, h) { const pixels = w * h; return pixels > 7_000_000 ? '4K' : pixels > 2_000_000 ? '2K' : '1K' }
 function requestedDims(channel, request) {
   let { width, height } = dims(request)
@@ -573,8 +602,9 @@ function requestedDims(channel, request) {
 }
 async function generateGeminiChat(channel, request, ctx) {
   const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
-  const content = [...referenceFiles(request.references, max).map(ref => ({ type: 'image_url', image_url: { url: imageDataUrl(ref) } })), { type: 'text', text: combinedPrompt(request) }]
-  const payload = { model: ch.model || PROVIDERS['gemini-chat'][2], messages: [{ role: 'user', content: request.references?.length ? content : combinedPrompt(request) }], n: 1 }
+  const prompt = combinedPrompt(request, ch)
+  const content = [...referenceFiles(request.references, max).map(ref => ({ type: 'image_url', image_url: { url: imageDataUrl(ref) } })), { type: 'text', text: prompt }]
+  const payload = { model: ch.model || PROVIDERS['gemini-chat'][2], messages: [{ role: 'user', content: request.references?.length ? content : prompt }], n: 1 }
   const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(ch, 'generatePath', '/chat/completions')), { method: 'POST', headers: requestHeaders(ch, 'gemini-chat'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
   const message = data.choices?.[0]?.message || data
   const contents = [message.content, ...(Array.isArray(message.images) ? message.images.map(x => x.image_url?.url || x.url || x) : [])]
@@ -730,16 +760,18 @@ async function generateAtlascloud(channel, request, ctx) {
   let task
   if (ctx.resumeTaskId) task = { id: ctx.resumeTaskId, status: 'created' }
   else {
-    const payload = { model: ch.model || PROVIDERS.atlascloud[2], prompt: combinedPrompt(request) }
+    const payload = { model: ch.model || PROVIDERS.atlascloud[2], prompt: combinedPrompt(request, ch) }
     const { width, height } = dims(request)
     const sizeMode = option(ch, 'sizeMode', 'size')
     if (sizeMode === 'size') {
-      const sizeText = String(option(ch, 'size', `${width}*${height}`)).trim()
+      const pixels = `${width}*${height}`
+      const sizeText = request.exactSize === true ? pixels : String(option(ch, 'size', pixels)).trim()
       const size = sizeText.match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i)
       if (!size || Number(size[1]) <= 0 || Number(size[2]) <= 0) throw new Error('atlas cloud 尺寸请填写宽×高，例如 1024x1536')
       payload.size = sizeText
     } else if (sizeMode === 'aspect_ratio') {
-      payload.aspect_ratio = String(option(ch, 'aspectRatio', closestRatio(width, height))).trim()
+      const ratio = closestRatio(width, height)
+      payload.aspect_ratio = request.exactSize === true ? ratio : String(option(ch, 'aspectRatio', ratio)).trim()
     } else if (sizeMode !== 'none') throw new Error('atlas cloud 尺寸参数模式无效')
     // Resolve the endpoint and construct the request before the tracked POST.
     // Reference uploads use uploadFetch, so they never mark a paid submission.
@@ -853,9 +885,9 @@ async function animaScratch() {
 
 const animaPick = (value, allowed, fallback) => typeof value === 'string' && allowed.includes(value) ? value : fallback
 
-function animaResolution(channel, width, height) {
+function animaResolution(channel, width, height, exactSize) {
   const fixed = String(option(channel, 'resolution', 'auto')).toLowerCase()
-  if (ANIMA_RESOLUTIONS.includes(fixed)) return fixed
+  if (!exactSize && ANIMA_RESOLUTIONS.includes(fixed)) return fixed
   const w = Number(width), h = Number(height)
   if (!(w > 0) || !(h > 0)) return 'portrait'
   if (w > h * 1.15) return 'landscape'
@@ -907,7 +939,7 @@ function animaPromptText(value, { weights = true } = {}) {
 export function animaPromptFields(channel, request) {
   // Caller negative wins; the channel can carry its own default negative for requests without one.
   return { prompt: animaPromptText(request.positive),
-    negativePrompt: animaPromptText(request.negative || option(channel, 'negative', ''), { weights: false }) }
+    negativePrompt: request.negativePromptEnabled === false ? '' : animaPromptText(request.negative || option(channel, 'negative', ''), { weights: false }) }
 }
 
 function animaPayload(channel, request) {
@@ -915,7 +947,7 @@ function animaPayload(channel, request) {
   const { prompt, negativePrompt } = animaPromptFields(channel, request)
   const payload = {
     prompt,
-    resolution: animaResolution(channel, width, height),
+    resolution: animaResolution(channel, width, height, request.exactSize === true),
     steps: clampedNumber(request.steps ?? option(channel, 'steps', 8), 1, 12, 8),
     sampler: animaPick(option(channel, 'sampler', 'euler'), ANIMA_SAMPLERS, 'euler'),
     scheduler: animaPick(option(channel, 'scheduler', 'sgm_uniform'), ANIMA_SCHEDULERS, 'sgm_uniform'),

@@ -264,6 +264,11 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
     assert.doesNotMatch(JSON.stringify(body), /image[_-]?layout|保留宽阔|正文排版|文字环绕|挂载位置|第 1 段之后|anchor only/i)
   }
   assert.match(payloads.at(-1).negative_prompt, /blurry/)
+  assert.equal((await runtime.request('config', { imageStoryResolution: '1216x832', negativePromptEnabled: false })).status, 200)
+  await draw('negative-off')
+  assert.match(requests.at(-1).system, /已关闭负面提示词/)
+  assert.deepEqual([payloads.at(-1).width, payloads.at(-1).height], [1216, 832])
+  assert.equal(payloads.at(-1).negative_prompt, '')
 })
 
 test('点击配图等待正文后仍重新规划，成功时替换旧锚点的图', async t => {
@@ -609,7 +614,7 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
   const text = '月台上亮起了一盏蓝灯。'
   const paragraphs = numberParagraphs(text)
   const runs = []
-  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern' }
+  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern', styleId: 'unregistered-style' }
   const runtime = await (await imagePluginFixture(t, {
     config: { plannerEnabled: false, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
       imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',

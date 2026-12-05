@@ -7458,6 +7458,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
       const demoId = React.useId()
       const [advancedOpen, setAdvancedOpen] = React.useState(false)
       const [displayAction, setDisplayAction] = React.useState('')
+      const [resolutionError, setResolutionError] = React.useState(false)
+      const resolutionErrorId = React.useId()
+      const resolutionInput = React.useRef(null)
       const [editingTemplate, selectEditingTemplate] = React.useState(null)
       const [note, setNote] = React.useState('')
       React.useEffect(() => {
@@ -8183,20 +8186,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked,
               onChange: event => save({ [key]: event.target.checked }) }))
         }
-        function saveResolution(event) {
-          const input = event.currentTarget
-          const raw = input.value.trim()
-          const resolution = normalizeStoryResolution(raw)
-          if (raw && !resolution) {
-            setDisplayAction((globalThis.__dshTavernT?.("imageSettings.658c1cf3") ?? "分辨率请填写宽 × 高，每边 64–8192 px。"))
-            input.setAttribute('aria-invalid', 'true')
-            return
-          }
-          input.removeAttribute('aria-invalid')
-          input.value = resolution
-          setDisplayAction('')
-          if (resolution !== (config.imageStoryResolution || '')) save({ imageStoryResolution: resolution })
-        }
         return h('div', { className: 'dti-setting-body' },
             h('div', { style: S.row },
               layout === 'manual' ? promptField((globalThis.__dshTavernT?.("imageSettings.76803dd7") ?? "显示位置"), h('select', { style: S.input, 'aria-label': (globalThis.__dshTavernT?.("imageSettings.fdf4adad") ?? "生图显示位置"), value: position,
@@ -8213,10 +8202,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               position === 'inline' ? displaySwitch((globalThis.__dshTavernT?.("imageSettings.aa30776c") ?? "显示图下操作"), 'imageDisplayActions', config.imageDisplayActions !== false) : null,
               layout === 'manual' && position === 'inline' ? displaySwitch((globalThis.__dshTavernT?.("imageSettings.000304c0") ?? "文字环绕图片"), 'imageDisplayWrap', config.imageDisplayWrap === true) : null,
               layout === 'manual' ? h('button', { type: 'button', className: 'dti-secondary', onClick: editInStory }, (globalThis.__dshTavernT?.("imageSettings.bf84ad8c") ?? "在正文调整")) : null),
-            promptField((globalThis.__dshTavernT?.("imageSettings.562f8991") ?? "生成分辨率"), h('input', { key: config.imageStoryResolution || '', type: 'text', style: { ...S.input, width: '12em' },
-              maxLength: 18, placeholder: (globalThis.__dshTavernT?.("imageSettings.6d6a1e64") ?? "自动 · 例如 1024×768"), defaultValue: config.imageStoryResolution || '',
-              onKeyDown: event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur() },
-              onBlur: saveResolution })),
             layout === 'agent' ? h('details', { className: 'dti-setting-section' },
               settingSummary((globalThis.__dshTavernT?.("imageSettings.1b57f710") ?? "Agent 布局提示词"), config.imageDisplayAgentNotes ? (globalThis.__dshTavernT?.("imageSettings.2258c2ed") ?? "已补充") : (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置")),
               h('div', { className: 'dti-setting-body' },
@@ -8268,6 +8253,47 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               generationModeCard(),
               h('div', null, h('div', { className: 'dti-field-label' }, (globalThis.__dshTavernT?.("imageSettings.e8ca981a") ?? "人物块")), (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"))),
           ))
+      }
+
+      function globalImageSettings() {
+        const resolution = config.imageStoryResolution || ''
+        const presets = [
+          ['', (globalThis.__dshTavernT?.("imagePromptStyle.4e573da2") ?? "跟随渠道")],
+          ['1216x832', (globalThis.__dshTavernT?.("imageSettings.425e7960") ?? "横图")],
+          ['832x1216', (globalThis.__dshTavernT?.("imageSettings.f11e3404") ?? "竖图")],
+          ['1024x1024', (globalThis.__dshTavernT?.("imageSettings.86c093b7") ?? "方图")],
+        ]
+        function commitResolution(value) {
+          setResolutionError(false)
+          save(current => (current.imageStoryResolution || '') !== value ? { imageStoryResolution: value } : null)
+        }
+        return h('div', { className: 'dti-setting-body' },
+          h('div', { role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.063acde9") ?? "快速切换画幅"), style: S.row },
+            presets.map(([value, label]) => h('button', { key: value, type: 'button', style: S.tab(value === resolution),
+              'aria-pressed': value === resolution, onClick: () => {
+                if (resolutionInput.current) resolutionInput.current.value = value
+                commitResolution(value)
+              } }, label))),
+          h('div', { style: { maxWidth: '16em', marginTop: 8 } },
+            promptField((globalThis.__dshTavernT?.("imageSettings.adbacb67") ?? "自定义分辨率"), h('input', { key: resolution, ref: resolutionInput, type: 'text', style: S.input, maxLength: 18,
+              placeholder: (globalThis.__dshTavernT?.("imageSettings.5db9ec91") ?? "例如 1024×768"), defaultValue: resolution, 'aria-invalid': resolutionError,
+              'aria-describedby': resolutionError ? resolutionErrorId : undefined,
+              onKeyDown: event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) event.currentTarget.blur() },
+              onBlur: event => {
+                const input = event.currentTarget
+                const raw = input.value.trim()
+                const value = normalizeStoryResolution(raw)
+                if (raw && !value) { setResolutionError(true); return }
+                input.value = value
+                commitResolution(value)
+              } })),
+            resolutionError ? h('small', { id: resolutionErrorId, role: 'status', className: 'dti-advanced-hint' },
+              (globalThis.__dshTavernT?.("imageSettings.658c1cf3") ?? "分辨率请填写宽 × 高，每边 64–8192 px。")) : null),
+          h('small', { className: 'dti-advanced-hint' }, (globalThis.__dshTavernT?.("imageSettings.56b8373c") ?? "覆盖各渠道的默认画幅。只接受预设尺寸或比例的渠道会使用最接近的规格。")),
+          h('label', { className: 'dti-switch-row' },
+            h('span', null, (globalThis.__dshTavernT?.("imageSettings.0f0e3a96") ?? "生成并使用负面提示词"), h('small', { className: 'dti-advanced-hint' }, (globalThis.__dshTavernT?.("imageSettings.de259910") ?? "关闭后，规划、人物库、服装和模板中的负面词不会发送给模型。"))),
+            h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.negativePromptEnabled !== false,
+              onChange: event => save({ negativePromptEnabled: event.target.checked }) })))
       }
 
       function advancedRuntimeSettings() {
@@ -9107,7 +9133,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             h('details', { open: true, className: 'dti-content-card dti-setting-section dti-library-card' },
               settingSummary((globalThis.__dshTavernT?.("imageSettings.327de1f8") ?? "角色生图提示词")),
               h('div', { className: 'dti-setting-body' },
-                h(LibraryPromptEditor, { key: c.id, record: c, kind: '角色', mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
+                h(LibraryPromptEditor, { key: c.id, record: c, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode, traitMode: config.traitMode, editable: config.libraryPromptEditing === true,
                   detailsEditable: config.libraryDetailsEditing === true, onChange: changes => patch(i, changes) }))),
             h('details', { className: 'dti-content-card dti-setting-section dti-library-card' },
               settingSummary((globalThis.__dshTavernT?.("imageSettings.29510ef8") ?? "角色服装"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.e3a46eb6", { p0: (c.outfits || []).length }) : ((c.outfits || []).length + ' 套'))),
@@ -9164,7 +9190,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                         patch(i, { outfits: outfits.filter((_, index) => index !== j) })
                       } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套")),
                     ] }),
-                    h(LibraryPromptEditor, { key: o.id, record: o, kind: '服装', mode, editable: config.libraryPromptEditing === true,
+                    h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode, editable: config.libraryPromptEditing === true,
                       detailsEditable: config.libraryDetailsEditing === true,
                       onChange: changes => patchOutfit(i, j, changes) }),
                     h('details', { key: 'outfit-extra-' + o.id, className: 'dti-setting-section' },
@@ -9344,11 +9370,11 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           return h('div', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.958d469a") ?? "引用人物资料"), style: PROMPT_FIELDS },
             !person && !outfit ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.40b0ecf1") ?? "先在模块中指定角色或服装，再编辑引用资料。")) : null,
             person ? h('div', null, h('strong', null, person.name),
-              h(LibraryPromptEditor, { key: person.id, record: person, kind: '角色', mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: person.id, record: person, kind: (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"), mode: config.promptEffectiveFormat,
                 traitMode: config.traitMode, editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true,
                 onChange: changes => patch(personIndex, changes) })) : null,
             outfit ? h('div', null, h('strong', null, outfit.name),
-              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: '服装', mode: config.promptEffectiveFormat,
+              h(LibraryPromptEditor, { key: outfit.id, record: outfit, kind: (globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"), mode: config.promptEffectiveFormat,
                 editable: config.libraryPromptEditing === true, detailsEditable: config.libraryDetailsEditing === true, onChange: changeOutfit })) : null,
             person || outfit ? h('div', { style: S.row },
               h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving', onClick: () => commit(false) }, (globalThis.__dshTavernT?.("imageSettings.153dfc3e") ?? "保存人物资料")),
@@ -9393,7 +9419,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                     setLibraryActive('')
                     setLibraryData(current => ({ ...current, outfits: current.outfits.filter(item => item.id !== o.id) }))
                   } }, (globalThis.__dshTavernT?.("imageSettings.ec6b0031") ?? "删除这一套"))),
-                  h(LibraryPromptEditor, { key: o.id, record: o, kind: '通用服装', mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
+                  h(LibraryPromptEditor, { key: o.id, record: o, kind: (globalThis.__dshTavernT?.("imageSettings.8c031fc1") ?? "通用服装"), mode: config.promptEffectiveFormat, editable: config.libraryPromptEditing === true,
                     detailsEditable: config.libraryDetailsEditing === true,
                     onChange: patchLib }),
                   h('details', { key: 'shared-extra-' + o.id, className: 'dti-setting-section' },
@@ -10079,6 +10105,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
             (globalThis.__dshTavernT?.("imageSettings.14a91a71") ?? "开启插件后点「开始试用」，即可用当前配置生成一张「雨夜站台」。")),
           h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项"), open: advancedOpen,
             onToggle: event => setAdvancedOpen(event.currentTarget.open) },
+              h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.493a8f32") ?? "分辨率与负面提示词"), open: true }, globalImageSettings()),
               h(StoryImageSettings, { config, save }),
               h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.dddc2ce4") ?? "生成与换装") }, generationSettings(),
               h('details', { className: 'dti-setting-section' },
