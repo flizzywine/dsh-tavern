@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -76,6 +77,7 @@ const { createStageClipExport, CLIP_FILE_ROUTE } = await import('../tavern-plugi
 const { apply: applyProfileBridge } = await import('../tavern-plugin/packages/dsh-tavern/index.js')
 const { installSettingsMigration } = await import('../tavern-plugin/lib/settings-migration.js')
 const { markTavernSectionsLiteral } = await import('../tavern-plugin/lib/domain/literal-sections.js')
+const { patchTrajectoryPromptOrder } = await import('../tavern-plugin/lib/domain/chat-answer-boot-patch.js')
 const { createNativePlayOrchestrationStrategy } = await import('../tavern-plugin/lib/domain/foreground-orchestration-strategies.js')
 const { registerTurnLifecycleHooks } = await import('../tavern-plugin/lib/hooks/turn-lifecycle.js')
 const { VIRTUAL_WORLDBOOK_SECTION } = await import('../tavern-plugin/lib/domain/worldbook-virtual-surface.js')
@@ -1398,17 +1400,51 @@ test('DSH 0.2.3-alpha.3 dual-compat CSS rules support [data-slot-item] wrappers 
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
   assert.ok(themeCss.includes('[data-slot="conversation.session.header.utilities"] > [data-slot-item] > :is(.fork-gal-toggle, .dsh-card-stage-toggle, .fork-bgm-chip),'))
 
-  // DSH 0.2.3-alpha.3 compiles CSS Modules as `<hash>_markdown` (no trailing underscore): ensure `[class*="_markdown"]` is used everywhere.
+  // DSH 0.2.3-alpha.3+ compiles CSS Modules as `<hash>_markdown` (e.g. `G5Nw3G_markdown`, `yX2x5q_markdown`, no trailing underscore):
+  // ensure `[class*="_markdown"]` is used everywhere so both legacy `_markdown_<hash>` and 0.2.3-alpha.4 `G5Nw3G_markdown` match.
   const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
   const clientJs = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   assert.equal(tavernCss.includes('_markdown_'), false, 'tavern.css must not depend on trailing underscore _markdown_')
+  assert.equal(themeCss.includes('_markdown_'), false, 'theme.css must not depend on trailing underscore _markdown_')
   assert.equal(paperCss.includes('_markdown_'), false, 'paper.css must not depend on trailing underscore _markdown_')
   assert.equal(clientJs.includes('_markdown_'), false, 'built client.js must not embed stale _markdown_ selector')
   assert.ok(tavernCss.includes('[class*="_markdown"]'))
   assert.ok(paperCss.includes('.dsh-tavern-assistant [class*="_markdown"]'))
+  assert.match(clientJs, /\[class\*=["']?_markdown["']?\]/)
+  const matchesAttrSubstring = (className, needle) => className.includes(needle)
+  for (const sampleClass of ['G5Nw3G_markdown', 'yX2x5q_markdown', 'AssistantMarkdown_markdown_9a2f1c']) {
+    assert.equal(matchesAttrSubstring(sampleClass, '_markdown'), true, `[class*="_markdown"] must match ${sampleClass}`)
+  }
+  assert.equal(matchesAttrSubstring('G5Nw3G_markdown', '_markdown_'), false, 'stale _markdown_ misses alpha.4 G5Nw3G_markdown')
 })
 
-test('DSH 0.2.3-alpha.3 client icons resolve *Regular exports and fall back to legacy *16/*14 icons', () => {
+test('DSH 0.2.3-alpha.4 patchTrajectoryPromptOrder preserves native orderLayoutEntries + turnStartSeq while patching <=0.2.3-alpha.3', () => {
+  // <=0.2.3-alpha.3 hoisted initial prompts to -Infinity via layoutEntryOrder; patch keeps real-request initial prompts on their seq.
+  const legacySource = 'function layoutEntryOrder(entry) { return entry.kind === "system" && entry.change.kind === "initial" ? -Infinity : entry.seq }'
+  const patchedLegacy = patchTrajectoryPromptOrder(legacySource)
+  assert.equal(patchedLegacy.status, 'applied')
+  assert.equal(patchTrajectoryPromptOrder(patchedLegacy.text).status, 'patched')
+  const evalLegacy = new Function(`${patchedLegacy.text}; return layoutEntryOrder`)()
+  assert.equal(evalLegacy({ kind: 'system', change: { kind: 'initial' }, seq: 7 }), -Infinity)
+  assert.equal(evalLegacy({ kind: 'system', change: { kind: 'initial' }, seq: 7, request: { turn: 2 } }), 7)
+
+  // >=0.2.3-alpha.4 natively anchors each initial prompt to turnStartSeq via orderLayoutEntries; returning unmatched preserves native behavior.
+  const alpha4Source = `function isInitialPrompt(entry){return entry.kind==="system"&&entry.change.kind==="initial"}
+function entryTurn(entry){if(entry.kind==="input")return entry.placement.turn;if(entry.kind==="system")return entry.turn;if(entry.kind==="node")return entry.node.kind==="assistant"?entry.node.turn:null;return entry.request.turn}
+function orderLayoutEntries(entries){const turnStartSeq=new Map;for(const entry of entries){if(isInitialPrompt(entry))continue;const turn=entryTurn(entry);if(turn===null)continue;turnStartSeq.set(turn,Math.min(turnStartSeq.get(turn)??entry.seq,entry.seq))}const order=entry=>isInitialPrompt(entry)?turnStartSeq.get(entry.turn)??entry.seq:entry.seq;return entries.sort((left,right)=>order(left)-order(right)||Number(isInitialPrompt(right))-Number(isInitialPrompt(left)))}`
+  const alpha4Result = patchTrajectoryPromptOrder(alpha4Source)
+  assert.equal(alpha4Result.status, 'unmatched')
+  assert.equal(alpha4Result.text, alpha4Source)
+  const orderLayoutEntries = new Function(`${alpha4Result.text}; return orderLayoutEntries`)()
+  const ordered = orderLayoutEntries([
+    { kind: 'node', node: { kind: 'assistant' }, turn: 1, seq: 1 },
+    { kind: 'input', placement: { turn: 2 }, seq: 4 },
+    { kind: 'system', change: { kind: 'initial' }, turn: 2, seq: 5 },
+  ])
+  assert.deepEqual(ordered.map(e => `${e.kind}@${e.seq}`), ['node@1', 'system@5', 'input@4'])
+})
+
+test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to legacy *16/*14 icons across all updated files', () => {
   const tabIconsSource = readFileSync(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
   const statusPanelSource = readFileSync(new URL('../tavern-plugin/src/client/status-panel.js', import.meta.url), 'utf8')
   const pluginExtSource = readFileSync(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
@@ -1430,6 +1466,7 @@ test('DSH 0.2.3-alpha.3 client icons resolve *Regular exports and fall back to l
     'dsh-tavern:conversation-settings',
     'dsh-tavern:stage-config',
     'dsh-tavern:user-profile',
+    'dsh-tavern:player-personas',
     'dsh-tavern:cards',
     'dsh-tavern:presets',
     'dsh-tavern:system-prompts',
@@ -1455,75 +1492,134 @@ test('DSH 0.2.3-alpha.3 client icons resolve *Regular exports and fall back to l
     }
   }
 
+  // Verify StatusTabIcon (status-panel.js) resolves IconGaugeOutlineRegular -> IconGaugeOutline16 -> null.
+  const statusFnMatch = statusPanelSource.match(/function StatusTabIcon\(props\) \{[\s\S]*?\n\}/)
+  assert.ok(statusFnMatch, 'StatusTabIcon exists in status-panel.js')
+  for (const [label, DshUi, expectedName] of [
+    ['0.2.3 Regular', { IconGaugeOutlineRegular: function GaugeReg() {} }, 'GaugeReg'],
+    ['0.2.2 Legacy16', { IconGaugeOutline16: function Gauge16() {} }, 'Gauge16'],
+    ['Missing icon', {}, null],
+  ]) {
+    const sandbox = {
+      DshUi,
+      React: {
+        createElement: (type, props, ...children) => ({ type, props, children }),
+        useSyncExternalStore: (_sub, snap) => snap(),
+      },
+      useLiveTavernView: () => ({ view: { settleStatus: 'done' } }),
+      Spinner: function Spinner() {},
+    }
+    vm.runInNewContext(statusFnMatch[0] + '\nglobalThis.__StatusTabIcon = StatusTabIcon;', sandbox)
+    const tree = sandbox.__StatusTabIcon({ size: 16, sessions: { list: { subscribe: () => () => {}, getSnapshot: () => ({ current: 's1' }) } } })
+    const iconChild = tree.children[0]
+    if (expectedName === null) assert.equal(iconChild, null, `${label} renders null gracefully`)
+    else assert.equal(iconChild.type.name, expectedName, `${label} renders ${expectedName}`)
+  }
+
+  // Verify plugin-extensions.js panel icon resolves IconCordisPluginOutlineRegular -> IconCordisPluginOutline14 -> null.
   assert.ok(statusPanelSource.includes('DshUi.IconGaugeOutlineRegular || DshUi.IconGaugeOutline16'))
   assert.ok(pluginExtSource.includes('DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14'))
-  assert.ok(clientJs.includes('IconGaugeOutlineRegular'))
-  assert.ok(clientJs.includes('IconCordisPluginOutlineRegular'))
+  const resolvePluginIcon = DshUi => DshUi && (DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14) || null
+  assert.equal(resolvePluginIcon({ IconCordisPluginOutlineRegular: 'reg', IconCordisPluginOutline14: 'leg' }), 'reg')
+  assert.equal(resolvePluginIcon({ IconCordisPluginOutline14: 'leg' }), 'leg')
+  assert.equal(resolvePluginIcon({}), null)
+
+  for (const name of [...regularNames, 'IconCordisPluginOutlineRegular']) {
+    assert.ok(clientJs.includes(name), `built client.js must include ${name}`)
+  }
 })
 
-test('patches/dsh-better-sidebar@0.32.1.patch: patches lib/index.js and src/index.ts fence for DSH 0.2.3 connection.authentication + admit', () => {
-  const patchText = readFileSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/dsh-session/surface -> @deepseek-ai/dsh-session + @deepseek-ai/dsh-session-store resolution', t => {
+  const patchText = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.3.patch', import.meta.url), 'utf8')
+  assert.equal(patchText.includes('\r'), false, 'patch must use LF line endings')
   assert.ok(patchText.includes('diff --git a/lib/index.js b/lib/index.js'))
-  assert.ok(patchText.includes('diff --git a/src/index.ts b/src/index.ts'))
+  assert.ok(patchText.includes('-import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";'))
+  assert.ok(patchText.includes('+async function __loadSessionSurfaceHelpers()'))
 
-  const libHunkStart = patchText.indexOf('diff --git a/lib/index.js b/lib/index.js')
-  const libHunkEnd = patchText.indexOf('diff --git a/', libHunkStart + 1)
-  const libHunk = patchText.slice(libHunkStart, libHunkEnd > 0 ? libHunkEnd : undefined)
-  const addedLines = libHunk
+  const helperLines = patchText
     .split('\n')
     .filter(line => line.startsWith('+') && !line.startsWith('+++'))
     .map(line => line.slice(1))
+    .filter(line => !line.startsWith('import ') && !line.startsWith('const { foldSurface'))
     .join('\n')
 
-  function buildFence(ctx) {
-    const sandbox = { ctx }
-    vm.runInNewContext(`${addedLines}\nglobalThis.__fence = fence;`, sandbox)
-    return sandbox.__fence
+  function runScenario(setupFn) {
+    const dir = mkdtempSync(join(tmpdir(), 'p0-sidebar-034-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const sidebarDir = join(dir, 'node_modules', 'dsh-better-sidebar')
+    mkdirSync(join(sidebarDir, 'lib'), { recursive: true })
+    writeFileSync(join(sidebarDir, 'package.json'), JSON.stringify({ name: 'dsh-better-sidebar', type: 'module' }))
+    setupFn(dir, sidebarDir)
+    const entry = join(sidebarDir, 'lib', 'probe.mjs')
+    writeFileSync(entry, [
+      'import { createRequire } from "node:module";',
+      'import { resolve } from "node:path";',
+      'import { pathToFileURL } from "node:url";',
+      helperLines,
+      'const res = await __loadSessionSurfaceHelpers();',
+      'process.stdout.write(JSON.stringify({ fold: res.foldSurface(), eligible: res.isSurfaceEligibleType() }));',
+    ].join('\n'))
+    const out = execFileSync(process.execPath, [entry], { encoding: 'utf8', cwd: dir })
+    return JSON.parse(out)
   }
 
-  // 1. Legacy 0.2.2 host with connection.requestRejection
+  // 1. Legacy <=0.2.3-alpha.3: @deepseek-ai/dsh-session/surface exports both helpers.
   {
-    const fence = buildFence({
-      connection: { requestRejection: req => req.allow ? undefined : 401 },
+    const res = runScenario(dir => {
+      const sess = join(dir, 'node_modules', '@deepseek-ai', 'dsh-session')
+      mkdirSync(sess, { recursive: true })
+      writeFileSync(join(sess, 'package.json'), JSON.stringify({
+        name: '@deepseek-ai/dsh-session',
+        type: 'module',
+        exports: { '.': './index.mjs', './surface': './surface.mjs' },
+      }))
+      writeFileSync(join(sess, 'index.mjs'), 'export const isSurfaceEligibleType = () => "legacy-root";\n')
+      writeFileSync(join(sess, 'surface.mjs'), 'export const foldSurface = () => "legacy-surface-fold"; export const isSurfaceEligibleType = () => "legacy-surface-eligible";\n')
     })
-    assert.equal(fence({ allow: true }), true)
-    assert.equal(fence({ allow: false }), false)
+    assert.deepEqual(res, { fold: 'legacy-surface-fold', eligible: 'legacy-surface-eligible' })
   }
 
-  // 2. DSH 0.2.3 host with nested connection.authentication dependency required by Cordis 4.1.0
+  // 2. Split >=0.2.3-alpha.4 (flat): no ./surface; loads isSurfaceEligibleType from dsh-session and foldSurface from dsh-session-store.
   {
-    let injectedDeps
-    const fence = buildFence({
-      connection: {
-        admit() { throw new Error('direct connection.admit without connection.authentication should not be called when provider is injected') },
-      },
-      inject(deps, cb) {
-        injectedDeps = deps
-        cb({
-          connection: {
-            admit: req => req.cookie === 'ok' ? { principal: { kind: 'owner' } } : { rejection: 401 },
-          },
-        })
-      },
+    const res = runScenario(dir => {
+      const sess = join(dir, 'node_modules', '@deepseek-ai', 'dsh-session')
+      const store = join(dir, 'node_modules', '@deepseek-ai', 'dsh-session-store')
+      mkdirSync(sess, { recursive: true })
+      mkdirSync(store, { recursive: true })
+      writeFileSync(join(sess, 'package.json'), JSON.stringify({
+        name: '@deepseek-ai/dsh-session',
+        type: 'module',
+        exports: { '.': './index.mjs' },
+      }))
+      writeFileSync(join(sess, 'index.mjs'), 'export const isSurfaceEligibleType = () => "split-session-eligible";\n')
+      writeFileSync(join(store, 'package.json'), JSON.stringify({
+        name: '@deepseek-ai/dsh-session-store',
+        type: 'module',
+        exports: { '.': './index.mjs' },
+      }))
+      writeFileSync(join(store, 'index.mjs'), 'export const foldSurface = () => "split-store-fold";\n')
     })
-    assert.deepEqual(Array.from(injectedDeps), ['connection.authentication'])
-    assert.equal(fence({ cookie: 'ok' }), true)
-    assert.equal(fence({ cookie: 'bad' }), false)
+    assert.deepEqual(res, { fold: 'split-store-fold', eligible: 'split-session-eligible' })
   }
 
-  // 3. Direct connection.admit fallback (when connection.authentication fiber has not activated)
+  // 3. Split >=0.2.3-alpha.4 (strict pnpm peer isolation): dsh-session-store only reachable via dsh-subagent -> dsh-session-query.
   {
-    const fence = buildFence({
-      connection: { admit: req => req.ok ? {} : { rejection: 403 } },
-      inject() {},
+    const res = runScenario((dir, sidebarDir) => {
+      const sbNm = join(sidebarDir, 'node_modules', '@deepseek-ai')
+      const sess = join(sbNm, 'dsh-session')
+      const subagent = join(sbNm, 'dsh-subagent')
+      const query = join(subagent, 'node_modules', '@deepseek-ai', 'dsh-session-query')
+      const store = join(query, 'node_modules', '@deepseek-ai', 'dsh-session-store')
+      for (const p of [sess, subagent, query, store]) mkdirSync(p, { recursive: true })
+      writeFileSync(join(sess, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-session', type: 'module', exports: { '.': './index.mjs' } }))
+      writeFileSync(join(sess, 'index.mjs'), 'export const isSurfaceEligibleType = () => "strict-session-eligible";\n')
+      writeFileSync(join(subagent, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-subagent', type: 'module', exports: { '.': './index.mjs' } }))
+      writeFileSync(join(subagent, 'index.mjs'), 'export {};\n')
+      writeFileSync(join(query, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-session-query', type: 'module', exports: { '.': './index.mjs' } }))
+      writeFileSync(join(query, 'index.mjs'), 'export {};\n')
+      writeFileSync(join(store, 'package.json'), JSON.stringify({ name: '@deepseek-ai/dsh-session-store', type: 'module', exports: { '.': './index.mjs' } }))
+      writeFileSync(join(store, 'index.mjs'), 'export const foldSurface = () => "strict-store-fold";\n')
     })
-    assert.equal(fence({ ok: true }), true)
-    assert.equal(fence({ ok: false }), false)
-  }
-
-  // 4. Missing admission methods fail closed without throwing TypeError
-  {
-    const fence = buildFence({ connection: {}, inject() {} })
-    assert.equal(fence({}), false)
+    assert.deepEqual(res, { fold: 'strict-store-fold', eligible: 'strict-session-eligible' })
   }
 })
