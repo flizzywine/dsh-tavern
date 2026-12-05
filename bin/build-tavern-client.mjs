@@ -34,7 +34,7 @@ async function minifiedCss(source, filename) {
 async function minifiedJs(source, filename) {
   if (!String(source).trim()) return source
   const { transform } = requireFromBuilder('esbuild')
-  const result = await transform(source, { loader: 'js', minifyWhitespace: true, minifySyntax: false, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: filename })
+  const result = await transform(source, { loader: 'js', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: filename })
   return result.code
 }
 

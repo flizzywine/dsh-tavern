@@ -45,6 +45,8 @@ async function collect(relative) {
     if (
       /^tavern-plugin\/(?:packages\/dsh-dream-skin\/)?fonts\/.*\.(?:woff2?|ttf|otf)$/i.test(portable) ||
       /^tavern-plugin\/lib\/vendor\/runtime-assets\/fontawesome\/webfonts\/.*\.ttf$/i.test(portable) ||
+      // Monaco editor chunks for ST Prompt Template settings are verified against manifest.json and cached on demand.
+      /^tavern-plugin\/lib\/vendor\/st-prompt-template\/host-build\/artifact\/.*\.(?:js|ttf)$/i.test(portable) ||
       /\.d\.ts$/i.test(portable) ||
       /(?:^|\/)README(?:\.[^/]+)?\.md$/i.test(portable) ||
       isDevelopmentOnly(portable)
