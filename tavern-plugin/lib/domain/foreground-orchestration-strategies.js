@@ -441,15 +441,21 @@ export function createNativePlayOrchestrationStrategy(options) {
       const appendText = str(options.systemAppend?.()).trim()
       const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [
-        ...(appendText && !hasAppend ? [{ name: 'tavern:system-append', text: appendText }] : []),
+        ...(appendText && !hasAppend ? [{ name: 'tavern:system-append', text: promptSection('system_append', appendText) }] : []),
         ...presetFrontSections(snapshot),
         ...baseFixed
       ]
       const writingSections = pureWritingSystemSections(fixed, frame, snapshot?.back?.entries)
+      if (mode === 'story' && typeof options.foregroundCandidatePrompt === 'function') {
+        const candidateText = await options.foregroundCandidatePrompt(input.chat)
+        if (candidateText) writingSections.push({ name: 'tavern:foreground-candidates', text: candidateText })
+      }
       recordSystemSections(sessionId, writingSections)
       const system = writingSections.map(section => section.text).filter(Boolean).join('\n\n')
       const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session, cleanHistoryToolTraces })
+      const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
+      const storyToolThinking = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session, cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -521,7 +527,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     const staged = stagedRequests.get(sessionId)
     if (!staged?.pureWriter) throw new Error('本轮写作上下文已失效')
     const { frame } = staged
-    const rawMessages = projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))
+    const rawMessages = projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages))))
     const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
@@ -547,7 +553,41 @@ export function createNativePlayOrchestrationStrategy(options) {
       throw error
     }
     options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
-    const projected = projectPureWritingRequest(request, { context, injection, frame })
+    let projected = projectPureWritingRequest(request, { context, injection, frame })
+    const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
+    if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
+    const passbackMessages = projectDeepSeekThinkingPassback(projected.messages, projected)
+    if (passbackMessages !== projected.messages) projected = Object.assign({}, projected, { messages: passbackMessages })
+    const thinkingMessages = projectAnthropicPriorThinking(projected.messages)
+    if (thinkingMessages !== projected.messages) projected = Object.assign({}, projected, { messages: thinkingMessages })
+    if (staged.storyOutputToolCall === true && projected.tools?.some(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)) {
+      const submitPrompt = staged.storyToolThinking === true
+        ? STORY_SUBMIT_PROMPT_STRICT.replace('</output_method>', STORY_SUBMIT_THINK_NOTE + '\n</output_method>')
+        : STORY_SUBMIT_PROMPT_STRICT
+      const targetProvider = str(request.provider)
+      const targetModel = str(request.model)
+      const forceToolChoice = !isAutoToolOnlyModel(targetModel)
+      const directive = Object.freeze({
+        provider: targetProvider,
+        model: targetModel,
+        forceToolChoice,
+        storyOutputToolCall: true,
+        storyToolThinking: staged.storyToolThinking === true,
+        allowedToolNames: [STORY_SUBMIT_TOOL_NAME],
+        signaturesByCallId: {},
+        resolveToolSchema(toolName, ctx) {
+          if (toolName !== STORY_SUBMIT_TOOL_NAME) return null
+          const includeThink = ctx?.anthropicThinkingStripped === true || (staged.storyToolThinking === true && ctx?.hasNativeThinking !== true)
+          const thinkField = ctx?.protocol === 'gemini-native' ? 'analysis' : 'think'
+          return buildStorySubmitWireSchema({ includeThink, thinkField })
+        }
+      })
+      projected = Object.assign({}, projected, {
+        system: [projected.system, submitPrompt].filter(Boolean).join('\n\n'),
+        ...(forceToolChoice ? { toolChoice: 'any' } : {}),
+        [TOOL_PROTOCOL_DIRECTIVE]: directive
+      })
+    }
     return markRequestHandled(markRequestHandled(projected, PURE_WRITING_REQUEST), PROJECTED)
   }
 

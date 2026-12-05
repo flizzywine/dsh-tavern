@@ -163,10 +163,12 @@ test('白手套前台保留系统附加指令、预设原始角色、插件段�
   const fixed = pureWritingFixedSections([
     { name: 'tavern:system-append', text: '全局附加指令。' },
     { name: 'tavern:character-card', text: '人物卡设定。' },
+    { name: 'tavern:card-system-prompt', text: '卡片系统提示。' },
     { name: 'tavern:constant-worldbook', text: '常驻世界书。' },
+    { name: 'tavern:session-context', text: '开局存档背景。' },
     { name: 'tavern:worldbook-skills', text: '工具说明应移除。' }
   ], {})
-  assert.deepEqual(fixed.map(section => section.name), ['tavern:system-append', 'tavern:character-card', 'tavern:constant-worldbook'])
+  assert.deepEqual(fixed.map(section => section.name), ['tavern:system-append', 'tavern:character-card', 'tavern:card-system-prompt', 'tavern:constant-worldbook', 'tavern:session-context'])
 
   const frame = {
     frameId: 'f1',

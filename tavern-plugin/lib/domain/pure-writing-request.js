@@ -10,7 +10,14 @@ import receipts from './writing-material-receipts.cjs'
 export const PURE_WRITING_REQUEST = 'pure-writing'
 export const WRITING_PREPARATION_REQUEST = 'writing-preparation'
 
-const KEEP_FIXED_SECTIONS = new Set(['tavern:system-append', 'tavern:character-card', 'tavern:player-persona', 'tavern:constant-worldbook'])
+const KEEP_FIXED_SECTIONS = new Set([
+  'tavern:system-append',
+  'tavern:character-card',
+  'tavern:player-persona',
+  'tavern:card-system-prompt',
+  'tavern:constant-worldbook',
+  'tavern:session-context'
+])
 const SKIP_CONTEXT_PLAN_SECTIONS = new Set(['world-book-title-hints', 'variable-update'])
 const { tavernIsWritingInjection, tavernWithoutPrivateWritingReceipts, tavernWritingReceiptSections } = receipts
 
@@ -59,7 +66,9 @@ export function pureWritingSystemSections(fixedSections, frame, back = []) {
     .filter(entry => variableConstants.has(entry.ref)).map(entry => entry.text).join('\n\n')
   if (worldbook) sections.push({ name: 'tavern:constant-worldbook', text: promptSection('lorebook_constant', worldbook), writingPreparationTail: true })
   const cardSystem = frame.source?.card?.systemPromptText
-  if (cardSystem) sections.push({ name: 'tavern:card-system-prompt', text: promptSection('card_system', cardSystem) })
+  if (cardSystem && !sections.some(section => section.name === 'tavern:card-system-prompt')) {
+    sections.push({ name: 'tavern:card-system-prompt', text: promptSection('card_system', cardSystem) })
+  }
   const hasAutomaticWorldbook = Boolean(frame.source?.worldBook?.automaticContext && String(frame.source.worldBook.automaticContext).trim())
   for (const item of frame.contributions || []) {
     const source = item?.source || {}
