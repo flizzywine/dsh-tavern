@@ -78,33 +78,46 @@ const containsPromptPhrase = (text, phrase) => Boolean(phrase) && (/[^\x00-\x7F]
   : (' ' + text + ' ').includes(' ' + phrase + ' '))
 const promptSearchStop = new Set(['and', 'the', 'with', 'for', 'from', 'not', 'into', 'shot', 'image', 'light', 'colors', 'background'])
 
-export function searchPromptEntries(entries, value, { group = '', limit = 8, scene = false } = {}) {
-  const query = promptSearchText(String(value ?? '').slice(0, 8000))
-  const groupKey = promptSearchText(group)
-  if (!query && !groupKey) return []
-  const words = query.split(' ').filter(word => word.length > 1 && !promptSearchStop.has(word))
-  return entries.flatMap(entry => {
-    if (entry.enabled === false || (groupKey && promptSearchText(entry.group) !== groupKey)) return []
-    const title = promptSearchText(entry.title), category = promptSearchText(entry.group)
-    const any = (entry.any || []).map(promptSearchText).filter(Boolean)
-    const all = (entry.all || []).map(promptSearchText).filter(Boolean)
-    const excludes = (entry.exclude || []).map(promptSearchText).filter(Boolean)
-    if (scene && (excludes.some(term => containsPromptPhrase(query, term)) || !all.every(term => containsPromptPhrase(query, term)))) return []
-    const content = String(entry.content || '').split(/[,，。;；\n]/).map(promptSearchText).filter(term => term.length > 2)
-    const titleHit = containsPromptPhrase(query, title)
-    const triggerHits = [...new Set([...any, ...all])].filter(term => containsPromptPhrase(query, term))
-    // Let the built-in English scene fragments match phrases such as "platform".
-    // Saved entries in automatic use always go through the configured trigger matcher.
-    const contentHits = content.filter(term => !promptSearchStop.has(term) && containsPromptPhrase(query, term))
-    let score = (titleHit ? 8 : 0) + (triggerHits.length ? 7 + triggerHits.length : 0) + Math.min(contentHits.length, 3) * 4
-    if (!scene) {
-      if (query === title) score += 16
+export function createPromptEntrySearch(entries) {
+  let rows
+  return (value, { group = '', limit = 8, scene = false } = {}) => {
+    const query = promptSearchText(String(value ?? '').slice(0, 8000))
+    const groupKey = promptSearchText(group)
+    if (!query && !groupKey) return []
+    rows ??= entries.filter(entry => entry.enabled !== false).map(entry => {
+      const title = promptSearchText(entry.title)
+      const category = promptSearchText(entry.group)
+      const all = (entry.all || []).map(promptSearchText).filter(Boolean)
+      const any = (entry.any || []).map(promptSearchText).filter(Boolean)
+      const triggers = [...new Set([...any, ...all])]
+      const excludes = (entry.exclude || []).map(promptSearchText).filter(Boolean)
+      const content = String(entry.content || '').split(/[,，。;；\n]/).map(promptSearchText).filter(term => term.length > 2)
       const searchable = [title, category, ...any, ...all, ...content].join(' ')
-      if (query && searchable.includes(query)) score += 7
-      score += Math.min(words.filter(word => searchable.includes(word)).length, 4) * 2
+      return { entry, title, category, triggers, excludes, all, searchable,
+        content: content.filter(term => !promptSearchStop.has(term)) }
+    })
+    const words = scene ? [] : query.split(' ').filter(word => word.length > 1 && !promptSearchStop.has(word))
+    const matches = []
+    for (const { entry, title, category, triggers, excludes, all, searchable, content } of rows) {
+      if (groupKey && category !== groupKey) continue
+      if (scene && (excludes.some(term => containsPromptPhrase(query, term)) || !all.every(term => containsPromptPhrase(query, term)))) continue
+      const titleHit = containsPromptPhrase(query, title)
+      const triggerHits = triggers.filter(term => containsPromptPhrase(query, term)).length
+      const contentHits = content.filter(term => containsPromptPhrase(query, term)).length
+      let score = (titleHit ? 8 : 0) + (triggerHits ? 7 + triggerHits : 0) + Math.min(contentHits, 3) * 4
+      if (!scene) {
+        if (query === title) score += 16
+        if (query && searchable.includes(query)) score += 7
+        score += Math.min(words.filter(word => searchable.includes(word)).length, 4) * 2
+      }
+      if (score || (!query && groupKey)) matches.push({ entry, score })
     }
-    return score || (!query && groupKey) ? [{ entry, score }] : []
-  }).sort((a, b) => b.score - a.score || (b.entry.priority || 0) - (a.entry.priority || 0))
-    .slice(0, Math.max(1, Math.min(20, Math.trunc(Number(limit) || 8))))
-    .map(({ entry }) => entry)
+    return matches.sort((a, b) => b.score - a.score || (b.entry.priority || 0) - (a.entry.priority || 0))
+      .slice(0, Math.max(1, Math.min(20, Math.trunc(Number(limit) || 8))))
+      .map(({ entry }) => entry)
+  }
+}
+
+export function searchPromptEntries(entries, value, options) {
+  return createPromptEntrySearch(entries)(value, options)
 }

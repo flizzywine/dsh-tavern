@@ -1,4 +1,4 @@
-import { promptEntryShelf, searchPromptEntries } from './prompt-entry-catalog.js'
+import { createPromptEntrySearch, promptEntryShelf } from './prompt-entry-catalog.js'
 
 const string = { type: 'string' }
 export const findImageAssets = {
@@ -47,23 +47,26 @@ function rank(rows, value) {
 export function createStoryImageAssets({ definitions, config, paragraphs, outfitsFor, wearing, styleLocked = false, promptMode, entryGroups = [] }) {
   const styles = (config.stylePresets || []).filter(row => row?.id && row.enabled !== false)
   const knownStyle = id => !styleLocked && styles.find(row => row.id === id)
+  let visualSearch, styleRows
   async function lookup(args) {
     if (!Array.isArray(args?.queries) || !args.queries.length || args.queries.length > 4) throw Error('一次可提供 1–4 条查询')
-    let scoped, people, visual, styleRows
+    let scoped, people
     return Promise.all(args.queries.map(async item => {
       const { kind, query, after } = item ?? {}
       if (typeof query !== 'string' || !query.trim() || query.length > 120) return { error: '关键词需为 1–120 字' }
       if (kind === 'visual') {
-        if (!visual) {
+        if (!visualSearch) {
           const story = normalize(paragraphs.map(row => row.text).join('\n'))
-          visual = promptEntryShelf(config.promptEntries || []).filter(entry => entry.injection === 'guidance'
+          const visual = promptEntryShelf(config.promptEntries || []).filter(entry => entry.injection === 'guidance'
             && (!entryGroups.length || entryGroups.includes('') || entryGroups.includes(normalize(entry.group)))
             && !(entry.exclude || []).some(term => story.includes(normalize(term)))
             && (entry.all || []).every(term => story.includes(normalize(term))))
+          visualSearch = createPromptEntrySearch(visual)
         }
-        const matches = searchPromptEntries(visual, query, { limit: 12 })
+        const matches = visualSearch(query, { limit: 12 })
         const format = promptMode === 'structured' ? 'natural' : promptMode
-        const fit = entry => Number(normalize(entry.title) === normalize(query)) * 2 + Number(entry.format === format)
+        const queryKey = normalize(query)
+        const fit = entry => Number(normalize(entry.title) === queryKey) * 2 + Number(entry.format === format)
         return { kind, query, matches: matches.sort((a, b) => fit(b) - fit(a)).slice(0, 5)
           .map(({ id, title, group, format, content }) => ({ id, title, group, format, content: content.slice(0, 480) })) }
       }

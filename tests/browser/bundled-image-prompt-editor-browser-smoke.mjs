@@ -9,21 +9,22 @@ import { browserReactScript } from '../fixtures/browser-react.mjs'
 
 const chromePath = [process.env.DSH_BROWSER_EXECUTABLE, 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(path => path && existsSync(path)) || chromium.executablePath()
 const clientSource = await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
+const ast = parse(clientSource, { ecmaVersion: 'latest', sourceType: 'script' })
 
-function declaration(name) {
-  const ast = parse(clientSource, { ecmaVersion: 'latest', sourceType: 'script' })
+function declaration(name, type = 'FunctionDeclaration') {
   let found
   function visit(node) {
     if (!node || found) return
-    if (node.type === 'FunctionDeclaration' && node.id?.name === name) { found = node; return }
+    if (node.type === type && node.id?.name === name) { found = node; return }
     for (const value of Object.values(node)) {
       if (Array.isArray(value)) value.forEach(visit)
       else if (value && typeof value === 'object' && typeof value.type === 'string') visit(value)
     }
   }
   visit(ast)
-  if (!found) throw new Error(`Missing bundled client function ${name}`)
-  return clientSource.slice(found.start, found.end)
+  if (!found) throw new Error(`Missing bundled client declaration ${name}`)
+  const source = clientSource.slice(found.start, found.end)
+  return type === 'VariableDeclarator' ? `const ${source};` : source
 }
 
 const browser = await chromium.launch({ headless: true, executablePath: chromePath })
@@ -48,7 +49,7 @@ try {
   const componentScript = [
     'const React=modules.react, h=React.createElement, require=name=>modules[name]; const useEffect=React.useEffect, useState=React.useState;',
     'const BASE="http://localhost/plugins/dsh-tavern-image"; let openPromptEditor=null;',
-    ...['REMAKE_CSS', 'IMAGE_EDIT_CSS'].map(name => clientSource.match(new RegExp('const ' + name + ' = `[\\s\\S]*?`'))[0]),
+    ...['REMAKE_CSS', 'IMAGE_EDIT_CSS'].map(name => declaration(name, 'VariableDeclarator')),
     'const DISPLAY_FIGURES="figure[data-kind=image]";',
     (await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-provider-capabilities.js', import.meta.url), 'utf8')).replace(/^export /gm, ''),
     declaration('uiSupportsImageReferences'),

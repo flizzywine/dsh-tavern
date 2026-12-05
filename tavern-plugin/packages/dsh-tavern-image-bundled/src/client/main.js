@@ -45,28 +45,6 @@ function uiSupportsImageReferences(channel, state) {
   try { return supportsImageReferences(channel) } catch { return false }
 }
 
-function createHistoryRequestEpoch() {
-  let activeGameId = ''
-  let generation = 0
-  let gameGeneration = 0
-  return {
-    activate(gameId) {
-      const next = String(gameId ?? '')
-      if (next !== activeGameId) { activeGameId = next; generation++; gameGeneration++ }
-    },
-    begin(gameId) { this.activate(gameId); return ++generation },
-    isActive(gameId) { return String(gameId ?? '') === activeGameId },
-    isCurrent(gameId, token) { return String(gameId ?? '') === activeGameId && token === generation },
-    captureGame(gameId) { this.activate(gameId); return gameGeneration },
-    isGameCurrent(gameId, token) { return String(gameId ?? '') === activeGameId && token === gameGeneration },
-    invalidate(gameId) { if (String(gameId ?? '') === activeGameId) { generation++; gameGeneration++ } },
-  }
-}
-
-function indexedHistoryChanges(changes) {
-  return (Array.isArray(changes) ? changes : []).map((change, index) => ({ change, index })).reverse()
-}
-
 function createMessageDrawRunner(send, onStart) {
   const inFlight = new Map()
   return context => {
@@ -341,80 +319,6 @@ let openImageOverlay = null
             return
           }
           reportHost('tavernui-attached', { apiVersion: ui.apiVersion })
-          if (ui.apiVersion >= 2 && typeof ui.registerPanel === 'function') {
-            function CharacterHistoryPanel({ gameId }) {
-              const [history, setHistory] = React.useState({ loading: true, snapshot: null })
-              const [busy, setBusy] = React.useState(false)
-              const [notice, setNotice] = React.useState('')
-              const requestEpoch = React.useRef(null)
-              if (!requestEpoch.current) requestEpoch.current = createHistoryRequestEpoch()
-              requestEpoch.current.activate(gameId)
-              React.useEffect(() => { setBusy(false); setNotice('') }, [gameId])
-              const refresh = React.useCallback(async () => {
-                if (!requestEpoch.current.isActive(gameId)) return
-                if (!gameId) { setHistory({ loading: false, snapshot: null, loadedGameId: '' }); return }
-                const token = requestEpoch.current.begin(gameId)
-                setHistory(current => Object.assign({}, current, { loading: true }))
-                try {
-                  const result = await jsonFetch(BASE + '/character-history?gameId=' + encodeURIComponent(gameId))
-                  if (requestEpoch.current.isCurrent(gameId, token)) setHistory(Object.assign({}, result, { loading: false, loadedGameId: gameId }))
-                } catch (error) {
-                  if (requestEpoch.current.isCurrent(gameId, token)) setHistory({ loading: false, error: String(error?.message ?? error), loadedGameId: gameId })
-                }
-              }, [gameId])
-              React.useEffect(() => {
-                void refresh()
-                return () => requestEpoch.current.invalidate(gameId)
-              }, [refresh, gameId])
-              const historyMatchesGame = history.loadedGameId === String(gameId ?? '')
-              const canRestore = historyMatchesGame && Number(history.currentTurn) > 0
-              const restore = async (index, expectedChange) => {
-                if (!canRestore || !requestEpoch.current.isActive(gameId)) return
-                const gameToken = requestEpoch.current.captureGame(gameId)
-                requestEpoch.current.begin(gameId)
-                setBusy(true); setNotice('')
-                try {
-                  await jsonFetch(BASE + '/character-history', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ gameId, changeIndex: index, expectedChange }) })
-                  if (!requestEpoch.current.isGameCurrent(gameId, gameToken)) return
-                  setNotice((globalThis.__dshTavernT?.("imageMain.f90bc6ad") ?? "已在当前正文版本记录恢复结果。"))
-                  await refresh()
-                } catch (error) {
-                  if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setNotice(String(error?.message ?? error))
-                } finally {
-                  if (requestEpoch.current.isGameCurrent(gameId, gameToken)) setBusy(false)
-                }
-              }
-              if (history.loading || !historyMatchesGame) return h('div', { style: { padding: '16px', color: '#9aa3b2' } }, (globalThis.__dshTavernT?.("imageMain.ff0f5536") ?? "正在读取当前剧情线的角色历史…"))
-              if (history.available === false) return h('div', { style: { padding: '16px', color: '#9aa3b2', lineHeight: 1.6 } }, history.reason || (globalThis.__dshTavernT?.("imageMain.7bf5c651") ?? "角色历史需要 Tavern 插件接口 v2。"))
-              const changes = Array.isArray(history.snapshot?.changes) ? history.snapshot.changes : []
-              return h('div', { style: { padding: '14px', color: '#e8edf5', overflowY: 'auto', height: '100%', boxSizing: 'border-box' } },
-                h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px' } },
-                  h('div', null,
-                    h('div', { style: { fontWeight: 600, fontSize: '14px' } }, (globalThis.__dshTavernT?.("imageMain.6ef35739") ?? "角色视觉历史")),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '4px' } }, (globalThis.__dshTavernT?.("imageMain.a6d7d362") ?? "当前剧情线 · 最新快照") + (history.turn ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.1fe6841b", { p0: history.turn }) : (' · 第 ' + history.turn + ' 轮')) : '')),
-                  ),
-                  h('button', { type: 'button', onClick: refresh, style: { background: 'transparent', color: 'inherit', border: '1px solid rgba(255,255,255,.2)', borderRadius: '7px', padding: '5px 9px', cursor: 'pointer' } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
-                ),
-                notice ? h('div', { role: 'status', style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(84,198,235,.1)', color: '#bfeafa', fontSize: '12px' } }, notice) : null,
-                history.error ? h('div', { role: 'alert', style: { color: '#ff9b9b', fontSize: '12px' } }, history.error) : null,
-                !canRestore ? h('div', { style: { padding: '8px', marginBottom: '10px', borderRadius: '7px', background: 'rgba(255,212,128,.08)', color: '#ffd480', fontSize: '12px', lineHeight: 1.5 } }, (globalThis.__dshTavernT?.("imageMain.93dc6ead") ?? "请先完成一轮结算或点击当前消息的生图按钮，确认轮次后再恢复。")) : null,
-                !changes.length ? h('div', { style: { color: '#9aa3b2', fontSize: '12px', lineHeight: 1.6 } }, (globalThis.__dshTavernT?.("imageMain.1b6cb64f") ?? "当前剧情线还没有明确的永久外貌变化记录。")) : indexedHistoryChanges(changes).map(({ change, index }) => {
-                  return h('article', { key: change.id + ':' + change.turn + ':' + index, style: { padding: '10px', marginBottom: '8px', border: '1px solid rgba(255,255,255,.12)', borderRadius: '9px', background: 'rgba(255,255,255,.025)' } },
-                    h('div', { style: { fontSize: '12px', fontWeight: 600 } }, (change.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色")) + ' · ' + (change.field || (globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌")) + (globalThis.__dshTavernT?.("imageMain.92bfc125") ?? " · 第 ") + (change.turn || '?') + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮")),
-                    change.before ? h('div', { style: { fontSize: '12px', color: '#9aa3b2', marginTop: '6px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageMain.8cb9c232", { p0: change.before }) : ('之前：' + change.before))) : null,
-                    h('div', { style: { fontSize: '12px', marginTop: '5px' } }, (globalThis.__dshTavernT?.("imageMain.27e1e7d4") ?? "之后：") + (change.after || (globalThis.__dshTavernT?.("imageMain.1214e985") ?? "已清除"))),
-                    h('div', { style: { fontSize: '11px', color: '#9aa3b2', marginTop: '6px', lineHeight: 1.5 } }, (change.reason || (globalThis.__dshTavernT?.("imageMain.b5a1974c") ?? "剧情明确变化")) + (change.at ? ' · ' + new Date(change.at).toLocaleString() : '')),
-                    h('button', { type: 'button', disabled: busy || !canRestore, onClick: () => restore(index, change), style: { marginTop: '8px', background: 'transparent', color: '#bfeafa', border: '1px solid rgba(84,198,235,.35)', borderRadius: '7px', padding: '5px 9px', cursor: busy || !canRestore ? 'default' : 'pointer', opacity: busy || !canRestore ? .45 : 1 } }, (globalThis.__dshTavernT?.("imageMain.5c501eac") ?? "恢复到变化前")),
-                  )
-                }),
-                history.snapshot?.warning ? h('div', { style: { marginTop: '10px', color: '#ffd480', fontSize: '11px' } }, history.snapshot.warning) : null,
-              )
-            }
-            try {
-              const off = ui.registerPanel({ id: 'character-history', title: (globalThis.__dshTavernT?.("imageMain.2f6824ae") ?? "角色历史"), render: ({ gameId }) => h(CharacterHistoryPanel, { gameId }) })
-              owner.effect?.(() => off, 'dsh-tavern-image: character history panel')
-            } catch (error) { reportHost('character-history-panel-failed', { error: String(error?.message ?? error).slice(0, 160) }) }
-          }
           try {
             const drawTurn = async context => {
               const body = { gameId: context.gameId, turn: context.turn }

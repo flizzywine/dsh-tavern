@@ -390,7 +390,7 @@
         if (view === 'card') return undefined
         let alive = true
         setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
-        jsonFetch(BASE + '/history?source=play&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
+        jsonFetch(BASE + '/history?source=play&view=gallery&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
           if (!alive) return
           const list = Array.isArray(result?.jobs) ? result.jobs : []
           setJobs(list)

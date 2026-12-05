@@ -31,6 +31,7 @@ const CONSOLE_ROUTES = [
   ["cards","cards"],
   ["delete-job","delete-job"],
   ["worldbook","worldbook"],
+  ["worldbook-library","worldbook-library"],
   ["worldbook-import","worldbook-import"],
   ["worldbook-entry","worldbook-entry"],
   ["worldbook-add","worldbook-add"],
