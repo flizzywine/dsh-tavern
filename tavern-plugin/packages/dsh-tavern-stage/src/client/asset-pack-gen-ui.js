@@ -456,8 +456,8 @@
     const current=base&&(mode==='edit'||!removed.includes('current'))?base:null;
     const room=GEN_REF_LIMIT-defaults.length-(fixed?1:0)-(current?1:0)-uploads.length;
     const reason=cellMode&&kind==='sprite'&&!takes?GEN_REASONS.layered:cellMode&&kind==='avatar'&&!ownSprite&&!prompt.trim()&&!defaults.length&&!uploads.length&&!genSaid(look.face)&&!genSaid(look.upper(outfit.key))?GEN_REASONS.basis:
-      mode==='edit'&&!prompt.trim()?GEN_REASONS.edit:redo&&!base?(globalThis.__dshTavernT?.("stageAssetPackGenUi.2bc3feae") ?? "这一格还没有图"):['running','queued'].includes(cell.state)?GEN_REASONS.busy:
-      adding&&!name.trim()?(globalThis.__dshTavernT?.("stageAssetPackGenUi.7b169fa6") ?? "请填写服装名"):settei&&!prompt.trim()&&!defaults.length&&!uploads.length&&!genSaid(look.face)&&!genSaid(outfit&&look.upper(outfit.key))?GEN_REASONS.basis:'';
+      mode==='edit'&&!prompt.trim()?GEN_REASONS.edit:redo&&!base?'这一格还没有图':['running','queued'].includes(cell.state)?GEN_REASONS.busy:
+      adding&&!name.trim()?'请填写服装名':settei&&!prompt.trim()&&!defaults.length&&!uploads.length&&!genSaid(look.face)&&!genSaid(outfit&&look.upper(outfit.key))?GEN_REASONS.basis:'';
     const upload=file=>genReadUpload(file).then(u=>setUploads(list=>[...list,u])).catch(e=>setError(errorText(e)));
     // One request's input — the 画风 seam: this dialog's preset (an 改图 keeps the pack's), its references and omissions.
     const inputNow=async()=>{
@@ -516,7 +516,7 @@
       uploads.map(u=>chip(u.id,{url:u.url,name:(globalThis.__dshTavernT?.("stageAssetPackGenUi.2286bd55") ?? "上传的图")},()=>setUploads(x=>x.filter(y=>y!==u)))),
       room>0&&h(CatAddTile,{label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.f961c4d8") ?? "上传参考图"),className:'ap-gd-ref-add',onClick:()=>refInput.current?.click?.()}),genFileInput(refInput,(globalThis.__dshTavernT?.("stageAssetPackGenUi.f961c4d8") ?? "上传参考图"),upload)),{multiline:true,className:'is-refs'});
     const said=list=>row_('said','',h('div',{className:'ap-gd-said-list'},list.map(([k,v,save])=>h(GenSaid,{key:k,name:k,value:v,onSave:save}))),{multiline:true,className:'is-said'});
-    const lookSaid=[(globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌"),look.face,writeLook],wearSaid=outfit&&[(globalThis.__dshTavernT?.("stageAssetPackGenUi.dadca4a3") ?? "服装描述"),look.upper(outfit.key),writeWear];
+    const lookSaid=['外貌',look.face,writeLook],wearSaid=outfit&&['服装描述',look.upper(outfit.key),writeWear];
     const changed=cellMode&&mode!=='edit'&&prompt.trim()!==defaultPrompt.trim();
     const promptTrail=changed?h('span',{className:'ap-gd-prompt-acts'},h(IconButton,{icon:'reset',label:(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:()=>setPrompt(defaultPrompt)}),
         h('button',{type:'button',className:'ap-inline-link ap-gd-save-default',title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackGenUi.23d1fafb", { p0: row?.label||'' }) : ('存为「'+(row?.label||'')+'」的默认描述')),onClick:saveDefault},(globalThis.__dshTavernT?.("stageAssetPackGenUi.9ba22009") ?? "存为默认"))):
@@ -564,7 +564,7 @@
       footChecks=h('span',{className:'ap-gd-checks ap-gd-foot-checks',role:'group','aria-label':(globalThis.__dshTavernT?.("common.4aa23063") ?? "生成")},!sheetFile&&genCheck(genSheet,setGenSheet,(globalThis.__dshTavernT?.("stageAssetPackGenUi.a7a26f3c") ?? "服装设定图")),firstLabel&&genCheck(genFirst,setGenFirst,(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackGenUi.dba81b9a", { p0: firstLabel }) : ('「'+firstLabel+'」立绘＋头像'))),
         !sheetFile&&firstLabel&&h(Help,{text:GEN_HELP.first(firstLabel),label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.6b51cdec") ?? "生成 说明")}));
     }
-    else if(settei)fields=[fig?textField('face',(globalThis.__dshTavernT?.("imageMain.325f68a1") ?? "外貌"),look.face,writeLook,(globalThis.__dshTavernT?.("stageAssetPackGenUi.c0287c46") ?? "发色、瞳色、身材…")):textField('wear',(globalThis.__dshTavernT?.("stageAssetPackGenUi.dadca4a3") ?? "服装描述"),look.upper(outfit.key),writeWear,(globalThis.__dshTavernT?.("stageAssetPackGenUi.d706f6cf") ?? "款式、颜色、材质…")),
+    else if(settei)fields=[fig?textField('face','外貌',look.face,writeLook,'发色、瞳色、身材…'):textField('wear','服装描述',look.upper(outfit.key),writeWear,'款式、颜色、材质…'),
       refsRow,!fig&&said([lookSaid]),extra,styleRow];
     else fields=[outs.length>1&&row_('out',(globalThis.__dshTavernT?.("stageAssetPackGenUi.ded698ae") ?? "输出"),h(Segmented,{className:'ap-gen-views',label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.ded698ae") ?? "输出"),value:out,onChange:changeOut,options:outs})),refsRow,said([lookSaid,wearSaid]),extra,styleRow];
     const startKey=target?genKey(target):made.current?genKey(sheetNow?{kind:'settei',figureId:figure.id,outfitKey:made.current}:{kind:'sprite',figureId:figure.id,outfitKey:made.current,emotionId:first}):'';
