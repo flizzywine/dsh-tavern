@@ -21,7 +21,7 @@ export function createTavernLogExporter({
     })
   }
 
-  return async function exportTavernLogs(requestedSessionId) {
+  return async function exportTavernLogs(requestedSessionId, options = {}) {
     let sessionId = str(requestedSessionId)
     let chat = await chatForSession(sessionId)
     // Opened from a background session: export its game's logs, which include this session.
@@ -77,6 +77,7 @@ export function createTavernLogExporter({
         runtime: { ...readRuntime(), platform: process.platform, arch: process.arch, nodeVersion: process.version }
       }
     })
+    if (options && options.format === 'buffer') return { filename: exported.filename, buffer: exported.buffer, bytes: exported.buffer.length }
     return { filename: exported.filename, base64: exported.buffer.toString('base64') }
   }
 }

@@ -138,6 +138,13 @@
                     return function () { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape); };
                 }, [open]);
 				if (!available) return null;
+				function decodeBase64Bytes(base64) {
+					if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(base64);
+					const raw = atob(base64);
+					const bytes = new Uint8Array(raw.length);
+					for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+					return bytes;
+				}
 				async function exportText() {
 					setBusy(true);
 					try {
@@ -146,7 +153,7 @@
 						const result = await rpc("exportConversation", { title: summary && summary.displayTitle || "" }, props.sessionId);
 						// With illustrations the Markdown and its pictures arrive together as a zip.
 						const blob = result.base64
-							? new Blob([Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); })], { type: "application/zip" })
+							? new Blob([decodeBase64Bytes(result.base64)], { type: "application/zip" })
 							: new Blob([result.text], { type: "text/markdown;charset=utf-8" });
 						downloadTavernBlob(blob, result.filename || (globalThis.__dshTavernT?.("playControls.febe7256") ?? "对话记录.md"));
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.4ca8d248") ?? "导出故事正文"), err); }
@@ -155,18 +162,26 @@
 				async function exportSave() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportGameSave", { images: true }, props.sessionId);
-						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportGameSave", { images: true, delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.66e46ff1") ?? "导出存档"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportLogs() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportTavernLogs", {}, props.sessionId);
-						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportTavernLogs", { delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.252fed94") ?? "导出日志"), err); }
 					finally { setBusy(false); }
 				}
