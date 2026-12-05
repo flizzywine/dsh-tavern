@@ -3683,7 +3683,8 @@ export async function apply(ctx) {
     store: { chatForSession, readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, openingStateForSession },
     tasks: backgroundTasks,
     queueBackground: queueSettlement,
-    hasAfterTasks: async sessionId => await pluginApi.hasSettlementTasks(sessionId, 'after')
+    hasAfterTasks: async sessionId => (await pluginApi.hasSettlementTasks(sessionId, 'after')
+      || await pluginApi.hasSettlementTasks(sessionId, 'parallel', { replyOnly: true }))
       && (await pluginApi.hostBehavior.forGame(sessionId)).backgroundAgents,
     replyCommitted: async sessionId => {
       clearLiveDamperState(sessionId)

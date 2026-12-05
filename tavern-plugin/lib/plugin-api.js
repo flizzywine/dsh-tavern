@@ -221,7 +221,7 @@ export function createTavernPluginApi(deps) {
     }
     return name
   }
-  const capabilities = Object.freeze({ turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
+  const capabilities = Object.freeze({ settlementTasksOnReply: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1, worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
     ...(deps.toolInstructions ? { toolInstructions: 1 } : {}),
     ...(deps.recallTaskHistory ? { taskHistoryRecall: 1 } : {}),
@@ -439,8 +439,14 @@ export function createTavernPluginApi(deps) {
     }
   }
 
-  async function requireTurn(gameId, turn) {
-    const material = await deps.readTurn(gameIdOf(gameId), positiveTurn(turn))
+  async function readableTurn(gameId, turn, caller) {
+    const id = gameIdOf(gameId)
+    const at = positiveTurn(turn)
+    return (await deps.readTurn(id, at)) ?? (caller ? taskExecution.pendingReply(id, at, () => ownerOf(caller)) : null)
+  }
+
+  async function requireTurn(gameId, turn, caller) {
+    const material = await readableTurn(gameId, turn, caller)
     if (!material) throw Object.assign(new Error('这一轮不存在或还没写完'), { code: 'TAVERN_PLUGIN_TURN_UNAVAILABLE' })
     return material
   }
@@ -798,7 +804,7 @@ export function createTavernPluginApi(deps) {
       return owned(this, () => deps.replyStreamRewriters.register(owner, { plan, rewrite }), 'tavern.replyRewriter()')
     },
 
-    // The image plugin's gates (its optional host hooks): it plans a settled turn once beforeImagePlan returns, and draws a
+    // The image plugin's gates (its optional host hooks): it plans a committed reply once beforeImagePlan returns, and draws a
     // picture once beforeImageGenerate does, skipping it on {skip, reason}. Tavern releases a turn once its new people are
     // written (their 人物库 records exist, with their 外貌), and a picture once each of its people linked to a pack figure
     // without a 参考图 has one: their 人设图 is drawn first; at once when nothing is being prepared. The answer's
@@ -811,8 +817,9 @@ export function createTavernPluginApi(deps) {
     },
     async imagePackCharacters({ gameId, turn, anchor, para, subjects, includeReferences = true } = {}) {
       if (!deps.imagePackCharacters) return []
-      await guardScope(ownerOf(this), { gameId })
-      const material = await requireTurn(gameId, turn)
+      const owner = ownerOf(this)
+      await guardScope(owner, { gameId })
+      const material = await requireTurn(gameId, turn, this)
       const packIds = await deps.cardAssetPacks(material.card.path)
       const worn = subjects && imageGateProvider ? await imageGateProvider.wearing({ gameId, turn, anchor, ...(para ? { para } : {}) }) : []
       return deps.imagePackCharacters(packIds, subjects?.map(subject => ({
@@ -1242,7 +1249,7 @@ export function createTavernPluginApi(deps) {
     numberParagraphs,
 
     async getTurn({ gameId, turn } = {}) {
-      const material = await deps.readTurn(gameIdOf(gameId), positiveTurn(turn))
+      const material = await readableTurn(gameId, turn, this)
       if (!material) return null
       await deps.media.issue(material.chatId, material.turn, material.key)
       return await snapshotOf(material)
@@ -1313,7 +1320,7 @@ export function createTavernPluginApi(deps) {
     },
 
     async getCardContext({ gameId, turn } = {}) {
-      return await deps.readCardContext(await requireTurn(gameId, turn))
+      return await deps.readCardContext(await requireTurn(gameId, turn, this))
     },
 
     // Reuse the play-card and current constant worldbook projection as reference material.
@@ -1832,14 +1839,16 @@ export function createTavernPluginApi(deps) {
       return owned(this, () => registerPluginMember({ owner, name, title: label, system: system?.trim(), tools: checked }), 'tavern.member()')
     },
 
-    // A task of this plugin run after each turn, before or after Tavern's own settlement.
-    settlementTask({ name, title, phase = 'after', member, run } = {}) {
+    // A task of this plugin runs before, alongside, or after Tavern's settlement.
+    // runOnReply also runs the parallel task for a committed reply without settlement.
+    settlementTask({ name, title, phase = 'after', runOnReply = false, member, run } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (!Object.hasOwn(TASK_PHASES, phase)) throw new Error("phase 只能是 'before'、'parallel' 或 'after'")
+      if (typeof runOnReply !== 'boolean' || (runOnReply && phase !== 'parallel')) throw new Error('runOnReply 只能用于并行结算任务')
       if (typeof run !== 'function') throw new TypeError('run 必须是函数')
       if (member !== undefined) sectionName(member)
-      const entry = { owner, name, title: taskTitle(title, name), phase, member, run }
+      const entry = { owner, name, title: taskTitle(title, name), phase, runOnReply, member, run }
       return register.call(this, settlementTasks, taskKey(owner, name), entry, 'tavern.settlementTask()', '结算任务 ' + name + ' 已注册')
     },
 
@@ -2048,7 +2057,7 @@ export function createTavernPluginApi(deps) {
 
     async attach({ gameId, turn, textVersion, item } = {}) {
       const owner = ownerOf(this)
-      const material = await requireTurn(gameId, turn)
+      const material = await requireTurn(gameId, turn, this)
       if (typeof textVersion !== 'string' || textVersion === '') throw new Error('textVersion 必须是 onTurnSettled 或 getTurn 给出的值')
       const record = await deps.media.attach({ chatId: material.chatId, sessionId: material.sessionId, owner, turn: material.turn, key: textVersion, currentKey: material.key, item })
       await changed(material.sessionId)
@@ -2921,7 +2930,7 @@ export function createTavernPluginApi(deps) {
       task: 'plugin:' + entry.owner + ':' + entry.name, name: entry.title, plugin: entry.owner,
       member: entry.member ? pluginMemberId(entry.owner, entry.member) : '', lane: entry.member ? 'resident' : 'ephemeral',
       does: kind === 'manual' ? (entry.description || '插件的手动任务。') : '插件的结算任务，每轮' + TASK_PHASES[entry.phase] + '运行。',
-      trigger: kind === 'manual' ? '玩家点插件的按钮，或插件自己启动。' : '每轮变量结算' + (entry.phase === 'parallel' ? '时' : entry.phase === 'before' ? '前' : '后') + '。',
+      trigger: kind === 'manual' ? '玩家点插件的按钮，或插件自己启动。' : entry.runOnReply ? '每轮正文定稿后，与变量结算并行。' : '每轮变量结算' + (entry.phase === 'parallel' ? '时' : entry.phase === 'before' ? '前' : '后') + '。',
       lock: kind === 'manual'
     })
     // A job's start line comes from its declaration (describeTasks), so it brings none.
