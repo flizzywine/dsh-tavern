@@ -4937,16 +4937,36 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     margin-left: 0 !important;
     margin-right: 0 !important;
   }
-  /* DSH 0.2.2 设置→模型页（zGbnIq_*）提供商卡片头部在窄屏允许换行，防止长名称+标签+操作按钮横向溢出。 */
-  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] [class*="zGbnIq_rowHead"] {
+  /* DSH 0.2.2 设置→模型页提供商卡片头部在窄屏允许换行，防止长名称+标签+操作按钮横向溢出。
+     宿主 CSS module 的类名前缀每个版本都会变，只按类名后缀匹配。 */
+  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] [class*="_rowCard"] > [class*="_rowHead"] {
     flex-wrap: wrap;
     row-gap: 6px;
   }
-  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] [class*="zGbnIq_rowName"] {
+  body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"][data-shortcut-modal="settings"] [class*="_rowCard"] > [class*="_rowHead"] [class*="_rowName"] {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+}
+
+/* 设置→模型页（宿主页面，按类名后缀匹配）：不放页首说明；提供商卡片里展开的编辑器直接用卡片作框，
+   不再套一层带底色的圆角面板、也不重复卡片头已有的名称；模型目录每个条目不再各套一框（R2、R12）。 */
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_section"]:has(> [class*="_addBlock"]) > [class*="_intro"] {
+  display: none;
+}
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_rowCard"] > [class*="_editor"] {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+}
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_rowCard"] > [class*="_editor"] > [class*="_editorHeader"] {
+  display: none;
+}
+body.dsh-tavern-shell-active [data-shortcut-modal="settings"] [class*="_modelList"] > [class*="_modelEntry"] {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 @media (max-width: 767px) and (pointer: coarse) {
