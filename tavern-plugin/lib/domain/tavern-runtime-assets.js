@@ -1,10 +1,99 @@
-import { readFile, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { resolveTavernDataRoot } from './tavern-data.js'
 import { fileURLToPath } from 'node:url'
 import { validateRuntimeImport, publishRuntimeFile } from '../runtime-import.js'
 
 export const TAVERN_RUNTIME_ASSET_PREFIX = '/api/dsh-tavern/vendor/runtime-assets/'
+
+// Immutable Git commit carrying optional 3D/Stage/FontAwesome browser binaries omitted from runtime.zip.
+const RUNTIME_ASSET_CDN_REVISION = 'ca8d69a318338438f12cf78139d5461d93ef5fe0'
+const RUNTIME_ASSET_REPO_PATH = 'tavern-plugin/lib/vendor/runtime-assets'
+export const ON_DEMAND_RUNTIME_ASSETS = Object.freeze({
+  'three/build/three.core.js': Object.freeze({ bytes: 389591, sha256: 'c001a388abbe69583ddd66e9dc18098df55fa81d06bcc5a5722efb6c7f522dc8' }),
+  'three/build/three.module.js': Object.freeze({ bytes: 369398, sha256: '7109121d79fe86499c544f226aea8f2aacdf3bf23a75ec40c4881aea8181f47c' }),
+  'pixi/pixi.min.js': Object.freeze({ bytes: 460333, sha256: '403f2f2ee8145fa17f60c5c89403056efe2680e5096ec2762036486914ed19c5' }),
+  'fontawesome/webfonts/fa-solid-900.woff2': Object.freeze({ bytes: 158220, sha256: 'aa75998623a391e61c6901794ace832e3ecdd288b56d608f21bea0411acc0b8e' }),
+  'fontawesome/webfonts/fa-brands-400.woff2': Object.freeze({ bytes: 118684, sha256: 'd7236a19bf23cbb2027280e8f51dc99d6c45976a2ed60de73382b034b18a2b68' }),
+  'fontawesome/webfonts/fa-regular-400.woff2': Object.freeze({ bytes: 25472, sha256: 'e3456d1283b9d75337a773dfd147bf908fd02c01b4bf48576d8603a69b13cbe5' }),
+  'fontawesome/webfonts/fa-v4compatibility.woff2': Object.freeze({ bytes: 4796, sha256: '0ce9033c69dc714f5f45ef9bf17d55e4c46bcdfad6799a4e92b38e7781bf86bd' }),
+})
+const inflightDownloads = new Map()
+
+async function downloadVerifiedRuntimeAsset(relative, expected, fetchImpl, revision) {
+  const suffix = `flizzywine/dsh-tavern@${revision}/${RUNTIME_ASSET_REPO_PATH}/${relative}`
+  const urls = [
+    `https://cdn.jsdelivr.net/gh/${suffix}`,
+    `https://raw.githubusercontent.com/flizzywine/dsh-tavern/${revision}/${RUNTIME_ASSET_REPO_PATH}/${relative}`,
+  ]
+  for (const url of urls) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 25_000)
+    const deadline = new Promise((_resolve, reject) =>
+      controller.signal.addEventListener('abort', () => reject(new Error('运行时资源下载超时')), { once: true }))
+    deadline.catch(() => {})
+    let reader
+    try {
+      const response = await fetchImpl(url, { signal: controller.signal, redirect: 'error', credentials: 'omit' })
+      if (!response.ok || response.redirected || (response.url && response.url !== url)) throw new Error('运行时资源源不可用')
+      const contentLength = response.headers.get('content-length')
+      if (contentLength !== null && Number(contentLength) !== expected.bytes) throw new Error('运行时资源大小不匹配')
+      reader = response.body.getReader()
+      let size = 0
+      const chunks = []
+      while (true) {
+        const { done, value } = await Promise.race([reader.read(), deadline])
+        if (done) break
+        size += value.byteLength
+        if (size > expected.bytes) throw new Error('运行时资源超出预期大小')
+        chunks.push(Buffer.from(value))
+      }
+      const body = Buffer.concat(chunks)
+      const sha = createHash('sha256').update(body).digest('hex')
+      if (body.length !== expected.bytes || sha !== expected.sha256) throw new Error('运行时资源校验失败')
+      return body
+    } catch {
+      // Fall back to the second immutable mirror for the exact same commit.
+    } finally {
+      clearTimeout(timer)
+      reader?.cancel().catch(() => {})
+      controller.abort()
+    }
+  }
+  throw new Error('运行时资源下载失败：' + relative)
+}
+
+async function readOnDemandRuntimeAsset(relative, expected, { dataRoot, fetchImpl = globalThis.fetch, revision = RUNTIME_ASSET_CDN_REVISION } = {}) {
+  const cacheDir = dataRoot ? path.join(dataRoot, 'vendor-cache', 'runtime-assets') : ''
+  const cacheFile = cacheDir ? path.join(cacheDir, expected.sha256) : ''
+  if (cacheFile) {
+    try {
+      const cached = await readFile(cacheFile)
+      const sha = createHash('sha256').update(cached).digest('hex')
+      if (cached.length === expected.bytes && sha === expected.sha256) return cached
+    } catch {}
+  }
+  if (typeof fetchImpl !== 'function') throw Object.assign(new Error('ENOENT: ' + relative), { code: 'ENOENT' })
+  const key = `${revision}:${expected.sha256}`
+  let pending = inflightDownloads.get(key)
+  if (!pending) {
+    pending = (async () => {
+      const body = await downloadVerifiedRuntimeAsset(relative, expected, fetchImpl, revision)
+      if (cacheFile) {
+        try {
+          await mkdir(cacheDir, { recursive: true })
+          const tmp = `${cacheFile}.tmp-${process.pid}-${Date.now()}`
+          await writeFile(tmp, body)
+          await rename(tmp, cacheFile).catch(async () => { await unlink(tmp).catch(() => {}) })
+        } catch {}
+      }
+      return body
+    })().finally(() => inflightDownloads.delete(key))
+    inflightDownloads.set(key, pending)
+  }
+  return pending
+}
 
 const assetRoot = new URL('../vendor/runtime-assets/', import.meta.url)
 const mediaTypes = Object.freeze({
@@ -71,8 +160,18 @@ export async function resolveTavernRuntimeAsset(pathname, dataRoot = resolveTave
   if (!imports[relative] || await exists(asset.file)) return asset
   return { ...asset, file: path.join(dataRoot, imports[relative]) }
 }
-export async function readTavernRuntimeAsset(pathname) {
-  const asset = await resolveTavernRuntimeAsset(pathname)
+export async function readTavernRuntimeAsset(pathname, { dataRoot = resolveTavernDataRoot(), vendorRoot = assetRoot, fetchImpl = globalThis.fetch, revision = RUNTIME_ASSET_CDN_REVISION, catalog = ON_DEMAND_RUNTIME_ASSETS } = {}) {
+  const asset = await resolveTavernRuntimeAsset(pathname, dataRoot, vendorRoot)
   if (!asset) return undefined
-  return Object.freeze({ body: await readFile(asset.file), mediaType: asset.mediaType })
+  try {
+    return Object.freeze({ body: await readFile(asset.file), mediaType: asset.mediaType })
+  } catch (error) {
+    const relative = decodeURIComponent(String(pathname).slice(TAVERN_RUNTIME_ASSET_PREFIX.length))
+    const expected = Object.prototype.hasOwnProperty.call(catalog, relative) ? catalog[relative] : undefined
+    if (error?.code === 'ENOENT' && expected) {
+      const body = await readOnDemandRuntimeAsset(relative, expected, { dataRoot, fetchImpl, revision })
+      return Object.freeze({ body, mediaType: asset.mediaType })
+    }
+    throw error
+  }
 }

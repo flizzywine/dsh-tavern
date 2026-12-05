@@ -216,7 +216,7 @@ export function createMaintenanceHandlers(deps) {
       return { card: { path: sourceChat.cardPath, name: card.name }, chatId: sourceChat.id }
     },
     async attachPlayChatDebug(args) {
-      return { reference: await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn) }
+      return { reference: await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn, { replace: args && args.replace === true }) }
     },
     async captureDisplayRuntime(args) {
       return await displayRuntimeCaptures.capture(args && args.sessionId, args && args.turn, args && args.partIndex, args && args.runtime)
