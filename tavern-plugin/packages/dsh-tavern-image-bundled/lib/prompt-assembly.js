@@ -91,7 +91,7 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   })
   if (materials.warnings.length) throw new Error(materials.warnings.join('；'))
   const materialText = params.drawImage ? '' : materials.positive && mode === 'structured' ? '【角色与服装】\n' + materials.positive : materials.positive
-  const scene = inputs.render(params.tag).trim()
+  const scene = config.negativePromptEnabled === false ? stripNegativeBlocks(inputs.render(params.tag)) : inputs.render(params.tag).trim()
   const sceneSeparator = mode === 'tags' ? ', ' : '\n\n'
   const cast = (params.cast || []).filter(Boolean).join(sceneSeparator)
   const subject = [scene, cast].filter(Boolean).join(sceneSeparator)
@@ -117,7 +117,11 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
     const injected = injectDefinitions(tag, injectionDefinitions, config, { style: 'structured', raw: params.rawTag })
     const prepared = composeStructuredPrompt({ text: tag, definitionAdditions: injected.additions, config, usage, artist, artistPosition: params.artistPosition ?? config.artistPosition, referenceText: params.referenceText || '',
       negative: [styleNegative, params.negative, materials.negative, ...(injected.negatives ?? [])].filter(Boolean).join('\n') })
-    if (workflow) {
+    if (config.negativePromptEnabled === false) {
+      prepared.positive = stripNegativeBlocks(prepared.positive)
+      prepared.negative = ''
+    }
+    if (workflow && config.negativePromptEnabled !== false) {
       const binding = workflow.bindings.negative?.[0]
       const workflowNegative = binding ? String(workflow.prompt[binding.node]?.inputs?.[binding.input] ?? '') : ''
       if (config.negativeMode === 'workflow') prepared.negative = [workflowNegative, materials.negative, ...(injected.negatives ?? [])].filter(Boolean).join('\n')
@@ -151,13 +155,16 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   const injected = injectDefinitions(base, injectionDefinitions, config, { style: mode === 'natural' ? 'natural' : 'tags', provenance, raw: params.rawTag })
   // 自然语言模型（LLM 文本编码器）不认 (tag:1.2) 这种权重，总是去掉；tag 模型按设置处理。
   // 画风词和按名字补上的外貌是在规划提示词清理之后才拼进来的，tag 写法再去一次重。
-  const injectedText = mode === 'tags' && !params.drawImage ? dedupeTags(injected.text) : injected.text
+  const rawPositive = config.negativePromptEnabled === false ? stripNegativeBlocks(injected.text) : injected.text
+  const injectedText = mode === 'tags' && !params.drawImage ? dedupeTags(rawPositive) : rawPositive
   let positive = formatPromptForBackend(applyWeights(injectedText, resolveWeightMode(config, backend, mode)), backend, mode)
   if (mode === 'natural' && params.referenceText) {
     const references = '【参考图对应与一致性】\n' + params.referenceText
     positive = [references, positive.replace(references, '').trim()].filter(Boolean).join('\n\n')
   }
   stage('compile-positive', { mode, artistPosition: params.artistPosition ?? config.artistPosition, artist, rawBase, afterPreset: base, afterInjection: injected.text, final: positive, hits: injected.hits, provenance })
+
+  if (config.negativePromptEnabled === false) return { ...moduleResult, positive, negative: '', hits: injected.hits }
 
   const workflowNegative = String(
     workflow?.bindings.negative?.length
@@ -182,10 +189,15 @@ export function prepareImagePrompt({ workflow, params, config, definitions, onSt
   return { ...moduleResult, positive, negative, hits: injected.hits }
 }
 
+export function stripNegativeBlocks(value) {
+  return String(value ?? '').replace(/<(uc|negative|negative_prompt)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '').trim()
+}
+
 /** Stage and other prompt producers already supply the scene description. Reuse the selected template's assembly. */
 export function composePluginImagePrompt(config, { channel, prompt, negative, usage = 'plugin', inputs, subjects, definitions } = {}) {
   const selected = promptConfigForTarget(config, null, channel)
-  const tag = String(prompt ?? '')
+  const tag = selected.negativePromptEnabled === false ? stripNegativeBlocks(prompt) : String(prompt ?? '')
+  if (selected.negativePromptEnabled === false) negative = ''
   if (!effectivePromptPreset(selected) && !subjects?.length) return { positive: tag, ...(negative ? { negative } : {}) }
   const artist = activeArtistText(selected)
   const result = prepareImagePrompt({ config: selected, channel,

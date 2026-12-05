@@ -22,8 +22,10 @@ export async function waitForServiceStartup(options) {
       if (!options.alive()) throw new Error('DSH Tavern 启动进程已退出')
       const ready = await options.ready()
       if (ready) return ready
-      if (!slow && now() - started >= 15000) { slow = true; options.onSlow?.() }
-      await pause(Math.min(200, Math.max(0, deadline - now())))
+      const elapsed = now() - started
+      if (!slow && elapsed >= 15000) { slow = true; options.onSlow?.() }
+      const interval = elapsed < 3000 ? 25 : elapsed < 10000 ? 100 : 200
+      await pause(Math.min(interval, Math.max(0, deadline - now())))
     }
     throw new Error(`DSH Tavern 启动超时（${options.timeoutMs / 1000} 秒）`)
   } catch (error) {

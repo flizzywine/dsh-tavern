@@ -27,10 +27,47 @@ export async function migrateSessionPrefixEvents({ sessionsRoot, backupRoot }) {
   const scanFile = path.join(backupRoot, 'session-scan-v1.json')
   const root = path.resolve(sessionsRoot)
   let previous = new Map()
+  let previousDirStamps = null
   try {
     const scan = JSON.parse(await readFile(scanFile, 'utf8'))
-    if (scan.root === root) previous = new Map(scan.files)
+    if (scan.root === root) {
+      previous = new Map(scan.files)
+      if (scan.dirStamps && typeof scan.dirStamps === 'object') previousDirStamps = scan.dirStamps
+    }
   } catch {} // The scan can always be rebuilt from the history.
+  async function computeDirStamps() {
+    let rootInfo
+    try { rootInfo = await stat(root) } catch (error) {
+      if (error.code === 'ENOENT') return null
+      throw error
+    }
+    const stamps = { '.': rootInfo.mtimeMs }
+    const entries = await readdir(root, { withFileTypes: true })
+    await Promise.all(entries.map(async entry => {
+      if (!entry.isDirectory()) return
+      try { stamps[entry.name] = (await stat(path.join(root, entry.name))).mtimeMs } catch {}
+    }))
+    return stamps
+  }
+  const currentDirStamps = await computeDirStamps()
+  if (currentDirStamps && previousDirStamps) {
+    const prevKeys = Object.keys(previousDirStamps)
+    const currKeys = Object.keys(currentDirStamps)
+    if (prevKeys.length === currKeys.length && currKeys.every(k => previousDirStamps[k] === currentDirStamps[k])) {
+      let unchanged = true
+      await Promise.all([...previous.entries()].map(async ([relative, prevSig]) => {
+        if (!unchanged) return
+        try {
+          const info = await stat(path.join(root, relative), { bigint: true })
+          const sig = [info.dev, info.ino, info.size, info.mtimeNs, info.ctimeNs].join(':')
+          if (sig !== prevSig) unchanged = false
+        } catch {
+          unchanged = false
+        }
+      }))
+      if (unchanged) return []
+    }
+  }
   const scanned = new Map()
   async function visit(directory) {
     let entries
@@ -102,8 +139,9 @@ export async function migrateSessionPrefixEvents({ sessionsRoot, backupRoot }) {
     }
   }
   await visit(root)
-  if (scanned.size !== previous.size || [...scanned].some(([file, signature]) => previous.get(file) !== signature)) {
-    await files.write(scanFile, JSON.stringify({ root, files: [...scanned] }) + '\n').catch(() => {})
+  const dirStampsChanged = JSON.stringify(currentDirStamps) !== JSON.stringify(previousDirStamps)
+  if (dirStampsChanged || scanned.size !== previous.size || [...scanned].some(([file, signature]) => previous.get(file) !== signature)) {
+    await files.write(scanFile, JSON.stringify({ root, dirStamps: currentDirStamps, files: [...scanned] }) + '\n').catch(() => {})
   }
   return changed
 }

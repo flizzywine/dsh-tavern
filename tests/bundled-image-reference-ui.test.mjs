@@ -3,14 +3,15 @@ import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFile } from 'node:fs/promises'
 
-const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
-function extract(start, end) {
+const root = new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/src/client/', import.meta.url)
+const [fields, settings] = await Promise.all(['settings-fields.js', 'settings.js'].map(file => readFile(new URL(file, root), 'utf8')))
+function extract(source, start, end) {
   const at = source.indexOf(start), until = source.indexOf(end, at + start.length)
   assert.ok(at >= 0 && until > at, start)
   return source.slice(at, until)
 }
-const referenceEditor = extract('    function ReferenceImageEditor(', '    function SettingsPanel(')
-const generationCard = extract('      function generationModeCard(', '      function strategyField(')
+const referenceEditor = extract(fields, '    function ReferenceImageEditor(', '    function LibraryPromptEditor(')
+const generationCard = extract(settings, '      function generationModeCard(', '      function strategyField(')
 const clone = value => JSON.parse(JSON.stringify(value))
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { promise, resolve } }

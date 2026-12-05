@@ -53,17 +53,22 @@ export function createWorkbenchResources({ root, listCards, fileResources, readC
     })
   }
 
-  async function attachPlayChatDebug(targetSessionId, sourceSessionId, turn) {
-    const editorChat = await chatForSession(str(targetSessionId))
+  async function attachPlayChatDebug(targetSessionId, sourceSessionId, turn, options = {}) {
+    const targetId = str(targetSessionId)
+    const editorChat = await chatForSession(targetId)
     const sourceChat = await chatForSession(str(sourceSessionId))
     if (editorChat === undefined) throw new Error('卡片工作台对话不存在')
     if (sourceChat === undefined) throw new Error('游玩对话不存在')
     const reference = createPlayChatDebugReference(editorChat, sourceChat, turn)
-    const mounted = Array.isArray(editorChat.workspace && editorChat.workspace.mountedResources) ? editorChat.workspace.mountedResources : []
+    if (!editorChat.workspace || typeof editorChat.workspace !== 'object') editorChat.workspace = {}
+    const mounted = Array.isArray(editorChat.workspace.mountedResources) ? editorChat.workspace.mountedResources : []
+    const replace = Boolean(options && options.replace === true)
     editorChat.workspace.mountedResources = mounted.filter(function (item) {
-      return !item || item.kind !== 'play-chat' || item.path !== reference.path
+      if (!item || item.kind !== 'play-chat') return true
+      return !replace && item.path !== reference.path
     }).concat([reference])
     await writeChat(editorChat, { source: 'play-chat.attach' })
+    await publishResourceWorkspace(targetId, editorChat)
     return reference
   }
 

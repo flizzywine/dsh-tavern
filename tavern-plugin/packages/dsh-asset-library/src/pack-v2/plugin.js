@@ -54,10 +54,17 @@ export function apply(ctx, config = {}) {
     // a card's voice source maps to a configured voice service of the same kind (card-material.js).
     voiceChannels:async () => ((await ctx.get('tts')?.listServices()) || []).map(service => service.kind)})
   // Wait for the services that supply the figure identity and media needed to validate old packs.
-  ctx.inject(['tavernFigureRecords','tavernMediaStore','tavernAssetCards'], () => { transport.service.upgradeImageSchemas().then(({upgraded, failed}) => {
-    if (upgraded.length) ctx.logger.info('[asset-library] 已把 ' + upgraded.length + ' 个素材包升级到新版图片格式：' + upgraded.map(row => row.name + '（' + row.ms + ' ms）').join('、'))
-    for (const row of failed) ctx.logger.warn('[asset-library] 素材包「' + (row.name || row.packId || '') + '」未能升级到新版图片格式，仍按旧版读取：' + (row.code ? row.code + ' ' : '') + row.message)
-  }) })
+  // Defer background schema upgrades so asset pack scans never block HTTP startup readiness.
+  ctx.inject(['tavernFigureRecords','tavernMediaStore','tavernAssetCards'], sctx => {
+    const timer = setTimeout(() => {
+      transport.service.upgradeImageSchemas().then(({upgraded, failed}) => {
+        if (upgraded.length) ctx.logger.info('[asset-library] 已把 ' + upgraded.length + ' 个素材包升级到新版图片格式：' + upgraded.map(row => row.name + '（' + row.ms + ' ms）').join('、'))
+        for (const row of failed) ctx.logger.warn('[asset-library] 素材包「' + (row.name || row.packId || '') + '」未能升级到新版图片格式，仍按旧版读取：' + (row.code ? row.code + ' ' : '') + row.message)
+      })
+    }, 2000)
+    timer.unref?.()
+    sctx.effect(() => () => clearTimeout(timer))
+  })
   ctx.provide('assetLibrary',transport.service)
   ctx.provide('assetFigureProfiles', Object.freeze({read: transport.service.figureProfiles}))
   // Internal rollback snapshots are not public downloads; never expose this callback in the transport.

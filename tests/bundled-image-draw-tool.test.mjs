@@ -264,6 +264,11 @@ test('正文 Agent 合并规划布局与画面，生成分辨率单独生效', a
     assert.doesNotMatch(JSON.stringify(body), /image[_-]?layout|保留宽阔|正文排版|文字环绕|挂载位置|第 1 段之后|anchor only/i)
   }
   assert.match(payloads.at(-1).negative_prompt, /blurry/)
+  assert.equal((await runtime.request('config', { imageStoryResolution: '1216x832', negativePromptEnabled: false })).status, 200)
+  await draw('negative-off')
+  assert.match(requests.at(-1).system, /已关闭负面提示词/)
+  assert.deepEqual([payloads.at(-1).width, payloads.at(-1).height], [1216, 832])
+  assert.equal(payloads.at(-1).negative_prompt, '')
 })
 
 test('点击配图等待正文后仍重新规划，成功时替换旧锚点的图', async t => {
@@ -605,11 +610,46 @@ test('Agent 试写按需批量查库，保留显式画风并可直接提交试�
   assert.match(payloads[0].prompt, /paper cut/)
 })
 
+test('自动配图登记在正文定稿阶段，变量结算未完成时也提交图片', async t => {
+  const text = '月台上亮起了一盏蓝灯。'
+  const turn = { gameId: 'g', turn: 1, text, paragraphs: numberParagraphs(text), textVersion: 'final', card: { id: 'demo' } }
+  const submitted = []
+  let registered, settled = false
+  const fixture = await imagePluginFixture(t, {
+    config: { plannerEnabled: true, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+      imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
+      imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
+    tavern: { apiVersion: 8, capabilities: { settlementTasksOnReply: 1 }, list: async () => [], onTurnSettled() {}, promptSection() {},
+      settlementTask(task) { registered = task; return () => {} },
+      backgroundModel: async () => ({ provider: 'mock', model: 'background' }),
+      getTurn: async () => turn, attach: async () => ({ id: 'media' }), update: async () => {} },
+    llm: { async *stream() { assert.fail('正文定稿任务使用酒馆后台 Agent') } },
+  })
+  await fixture.start()
+  await t.waitFor(() => assert.ok(registered, fixture.logs.join('\n')))
+  assert.equal(registered.phase, 'parallel')
+  assert.equal(registered.runOnReply, true)
+  globalThis.fetch = async (_url, init) => {
+    submitted.push({ settled, prompt: JSON.parse(init.body).prompt })
+    return imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  }
+  await registered.run({ ...turn, signal: new AbortController().signal, async runAgent(options) {
+    assert.equal(settled, false)
+    const draw = options.tools.find(tool => tool.name === 'draw_image')
+    assert.equal(draw.execute({ after: 1, title: '蓝灯', scene: 'empty platform, blue lantern' }).ok, true)
+    return { text: '', traceSessionId: 'image-agent-child' }
+  } })
+  await t.waitFor(() => assert.equal(submitted.length, 1))
+  settled = true
+  assert.deepEqual(submitted.map(request => request.settled), [false])
+  assert.match(submitted[0].prompt, /blue lantern/)
+})
+
 test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智能体', async t => {
   const text = '月台上亮起了一盏蓝灯。'
   const paragraphs = numberParagraphs(text)
   const runs = []
-  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern' }
+  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern', styleId: 'unregistered-style' }
   const runtime = await (await imagePluginFixture(t, {
     config: { plannerEnabled: false, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
       imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',

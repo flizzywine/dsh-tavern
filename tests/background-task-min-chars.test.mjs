@@ -266,10 +266,11 @@ test('舞台流式导演：开启字数限制后未超过阈值不提前触发�
 
 test('设置 › 高级界面包含后台任务最小字数限制开关与自定义字数输入框', async () => {
   const source = await readFile(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
-  const advancedIndex = source.indexOf('group("高级"')
-  const toggleIndex = source.indexOf('backgroundTaskMinCharsEnabled')
-  const inputIndex = source.indexOf('backgroundTaskMinChars"')
-  assert.ok(advancedIndex > 0)
-  assert.ok(toggleIndex > advancedIndex)
-  assert.ok(inputIndex > toggleIndex)
+  const advancedIndex = source.indexOf('group((globalThis.__dshTavernT?.("globalSettings.c009d0ab")')
+  assert.ok(advancedIndex >= 0, '高级设置分组存在')
+  const section = source.slice(advancedIndex, source.indexOf('function SettingsGroup', advancedIndex))
+  const toggleIndex = section.indexOf('sw("backgroundTaskMinCharsEnabled",')
+  const inputIndex = section.indexOf('key: "backgroundTaskMinChars",')
+  assert.ok(toggleIndex >= 0, '高级设置包含最小字数开关')
+  assert.ok(inputIndex > toggleIndex, '自定义字数输入跟在开关后')
 })
