@@ -341,11 +341,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
   // The asset library's pack becomes the card's own (本卡开启); the cast it came from is in the pack now. The card's stage
   // switch becomes 本卡开启 too (stage.enabled, as a .dshcard's defaults.stage declares it), so its figures show with the
   // global switch off.
-  function bindLibraryPack(workspace, packId) {
+  function bindLibraryPack(workspace, packId, replacedPackIds = []) {
     const data = rawData(workspace.raw), pointer = cardAssetExtensionPointer(workspace.raw)
     const { cast: _cast, ...own } = data.extensions?.dsh_tavern || {}
     const { dialogue: _dialogue, stage: _stage, ...stage } = own.stage || {}
-    const next = { ...own, schemaVersion: own.schemaVersion ?? 1, assetBindings: { boundPackIds: [...new Set([...(own.assetBindings?.boundPackIds || []), packId])] }, stage: { ...stage, enabled: true } }
+    const replaced = new Set(replacedPackIds)
+    const kept = (own.assetBindings?.boundPackIds || []).filter(id => !replaced.has(id))
+    const next = { ...own, schemaVersion: own.schemaVersion ?? 1, assetBindings: { boundPackIds: [...new Set([...kept, packId])] }, stage: { ...stage, enabled: true } }
     validateCardAssetExtension(next)
     const rawOperations = data.extensions === undefined ? [{ op: 'set', path: pointer.slice(0, -'/dsh_tavern'.length), value: { dsh_tavern: next } }] : [{ op: 'set', path: pointer, value: next }]
     return cardPreparation.update({ kind: 'card', card: workspace, patch: {}, rawOperations }).card
@@ -370,7 +372,27 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       if (split.material) {
         const stored = await library.importCardMaterial({ name, material: split.material })
         libraryNotices = stored.notices
-        if (stored.packId) { material = split.rest; workspace = bindLibraryPack(workspace, stored.packId); libraryPack = { id: stored.packId, name, status: stored.status }; installed = stored.revision }
+        if (stored.packId) {
+          const replacedPackIds = []
+          if (importOptions.replacePath && typeof library.getPackSnapshot === 'function') {
+            const existingIds = rawData(workspace.raw).extensions?.dsh_tavern?.assetBindings?.boundPackIds || []
+            const newFigureNames = new Set((split.material.characters || []).map(c => c.name).filter(Boolean))
+            for (const oldId of existingIds) {
+              if (!oldId || oldId === stored.packId) continue
+              const snap = await library.getPackSnapshot({ packId: oldId, readOnly: true }).catch(() => null)
+              if (!snap?.manifest) continue
+              const oldFigureNames = Object.values(snap.figures || {}).map(f => f?.name).filter(Boolean)
+              const overlapsFigure = newFigureNames.size > 0 && oldFigureNames.some(fn => newFigureNames.has(fn))
+              if (snap.manifest.name === name && (overlapsFigure || oldFigureNames.length === 0)) {
+                replacedPackIds.push(oldId)
+              }
+            }
+          }
+          material = split.rest
+          workspace = bindLibraryPack(workspace, stored.packId, replacedPackIds)
+          libraryPack = { id: stored.packId, name, status: stored.status }
+          installed = stored.revision
+        }
       }
     }
     let cardPath
