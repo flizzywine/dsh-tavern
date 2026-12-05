@@ -18117,9 +18117,9 @@ function GalBacklog(props) {
             plateArt(entry, lookOf(entry)), h("span", null, lettered((globalThis.__dshTavernT?.("common.f495347d") ?? "第 ") + entry.turn + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮") + (entry.current ? (globalThis.__dshTavernT?.("stageBacklogView.4ad71de1") ?? " · 本轮") : ""), looks.letter?.divider && looks.plates?.divider)));
         if (entry.type === "input" && lookOf(entry) === "bubble") return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input is-look-bubble" + bandClass(index), "data-bl-role": "player", "data-bl-side": "right" },
             h("div", { className: "fork-gal-backlog-bubble", style: bubbleStyle("player", "right", "") },
-                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你"))), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
+                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, "你")), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
         if (entry.type === "input") {
-            const playerFace = looks.avatar?.player ? props.avatarOf((globalThis.__dshTavernT?.("common.5630b886") ?? "你")) || null : null;
+            const playerFace = looks.avatar?.player ? props.avatarOf("你") || null : null;
             return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input" + bandClass(index), "data-bl-role": "player", "data-bl-avatar": playerFace ? "" : undefined, ...plated(entry, index, "row") },
                 plateArt(entry, "row"), playerFace ? avatarColumn(playerFace, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : null, h("span", { className: "fork-gal-backlog-you" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")), h("p", null, entry.text));
         }
