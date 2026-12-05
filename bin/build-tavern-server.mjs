@@ -1,8 +1,9 @@
 #!/usr/bin/env node
-import { readFileSync, writeFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'esbuild'
+import * as acorn from 'acorn'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const TAVERN_DIR = path.join(ROOT, 'tavern-plugin')
@@ -37,8 +38,43 @@ const SERVER_EXTERNALS = [
 ]
 
 // Preserve each source file's original import.meta.url relative to the bundle output directory
-// so new URL('./worker.js', import.meta.url), createRequire(import.meta.url), and asset paths
-// behave identically to unbundled execution on every OS and installation path.
+// using Acorn AST positions so template literals, strings, and comments are never touched.
+function collectImportMetaUrlSpans(source) {
+  let ast
+  try {
+    ast = acorn.parse(source, { ecmaVersion: 'latest', sourceType: 'module', allowHashBang: true })
+  } catch {
+    return []
+  }
+  const spans = []
+  const visit = (node) => {
+    if (!node || typeof node !== 'object') return
+    if (
+      node.type === 'MemberExpression' &&
+      !node.computed &&
+      node.object?.type === 'MetaProperty' &&
+      node.object.meta?.name === 'import' &&
+      node.object.property?.name === 'meta' &&
+      node.property?.type === 'Identifier' &&
+      node.property.name === 'url'
+    ) {
+      spans.push([node.start, node.end])
+      return
+    }
+    for (const key of Object.keys(node)) {
+      if (key === 'start' || key === 'end' || key === 'type') continue
+      const child = node[key]
+      if (Array.isArray(child)) {
+        for (const item of child) visit(item)
+      } else if (child && typeof child.type === 'string') {
+        visit(child)
+      }
+    }
+  }
+  visit(ast)
+  return spans
+}
+
 function preserveImportMetaUrlPlugin(outDir) {
   return {
     name: 'preserve-import-meta-url',
@@ -47,11 +83,15 @@ function preserveImportMetaUrlPlugin(outDir) {
         if (args.path.includes(`${path.sep}node_modules${path.sep}`)) return null
         const source = readFileSync(args.path, 'utf8')
         if (!source.includes('import.meta.url')) return null
+        const spans = collectImportMetaUrlSpans(source)
+        if (spans.length === 0) return null
         const rel = path.relative(outDir, args.path).split(path.sep).join('/')
         const expr = `new URL(${JSON.stringify(rel.startsWith('.') ? rel : './' + rel)}, import.meta.url).href`
-        // Replace import.meta.url only when not inside quotes (e.g. host-subprocess-patch.js string literals).
-        const contents = source.replace(/(?<![`'"])\bimport\.meta\.url\b(?![`'"])/g, expr)
-        if (contents === source) return null
+        spans.sort((a, b) => b[0] - a[0])
+        let contents = source
+        for (const [start, end] of spans) {
+          contents = contents.slice(0, start) + expr + contents.slice(end)
+        }
         return { contents, loader: 'js', resolveDir: path.dirname(args.path) }
       })
     },

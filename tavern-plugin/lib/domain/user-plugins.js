@@ -20,7 +20,8 @@ export const DISABLED_FILE = '.tavern-disabled'
 export const RESTART_FILE = '.tavern-restart.json'
 
 // Process-local identities recorded by guards, never inferred from the current patch.
-export const runningUserPlugins = new Map()
+const RUNNING_USER_PLUGINS_KEY = Symbol.for('dsh-tavern.runningUserPlugins')
+export const runningUserPlugins = (globalThis[RUNNING_USER_PLUGINS_KEY] ??= new Map())
 
 export function registerRunningUserPlugin(name, identity) {
   runningUserPlugins.set(name, identity)
