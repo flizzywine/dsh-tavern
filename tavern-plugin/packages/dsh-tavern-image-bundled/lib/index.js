@@ -4723,6 +4723,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           storyImageAgentEnabled: config.storyImageAgentEnabled,
           storyImageInBackground: config.storyImageInBackground,
           storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
+          storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
           promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
           promptDefault: config.promptDefault,
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE,

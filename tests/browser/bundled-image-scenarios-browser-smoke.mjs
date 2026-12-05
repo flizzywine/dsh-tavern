@@ -13,7 +13,7 @@ import {listTemplateModules} from '../../tavern-plugin/packages/dsh-tavern-image
 const source=await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-image-bundled/client.js',import.meta.url),'utf8')
 const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==','base64')
 const clone=value=>JSON.parse(JSON.stringify(value))
-const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:220,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
+const state={config:{promptSystem:'worldbook',imageEnabled:true,imageBackend:'openai',activeImageChannel:'test',imageDisplayPosition:'inline',imageDisplayWidth:220,promptDefaultEditable:true,promptWorkbench:true,promptWorkbenchDraw:true,storyImageBackgroundAvailable:true,storyImageBackgroundOnReply:true,promptDefault:clone(DEFAULT_MODULAR_TEMPLATE),promptPresets:[],promptPresetLibrary:[...clone(GALGAME_STYLE_PRESETS),{id:'sheet.flat',name:'平涂设定',positive:'flat sheet',source:'sheet',registered:true}],promptEntries:[],promptEntryLimit:1000,promptPresetLimit:200,promptRevision:'1',promptModuleTypes:listTemplateModules(),imageChannels:[{id:'test',provider:'openai',name:'本地验证',model:'test',options:{}}]},definitions:{revision:'1',characters:[],outfits:[]},outfits:[],workflows:[],tasks:[],imageProviders:[{id:'openai',label:'OpenAI 兼容'}],worldbookFormat:'natural',worldbookBooks:[]}
 const patches=[],errors=[]
 state.workflows.push({id:'story-comfy',label:'分镜工作流',enabled:true},{id:'disabled-comfy',label:'已停用工作流',enabled:false})
 const executablePath=[process.env.DSH_BROWSER_EXECUTABLE,'C:/Program Files/Google/Chrome/Application/chrome.exe','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(path=>path&&existsSync(path))||chromium.executablePath()
@@ -51,6 +51,10 @@ try{
  await page.getByLabel('生图系统模式',{exact:true}).waitFor()
  assert.equal(await page.getByLabel('生图系统模式',{exact:true}).inputValue(),'worldbook')
  await page.getByText('高级选项',{exact:true}).click()
+ await page.locator('summary').filter({hasText:'Agent 生图'}).click()
+ const backgroundToggle=page.getByRole('switch',{name:'并入后台任务'})
+ const backgroundHint=await backgroundToggle.evaluate(node=>document.getElementById(node.getAttribute('aria-describedby')).textContent)
+ assert.match(backgroundHint,/正文定稿后开始规划，可与变量结算同时进行/)
  assert.equal(await page.getByRole('button',{name:'生图工作台',exact:true}).count(),0)
  await page.locator('summary').filter({hasText:'图片显示'}).click()
  await page.addStyleTag({content:'.dsh-tavern-assistant {display:flex;flex-direction:column} .dsh-tavern-illustration {display:flex;flex-direction:column;align-items:flex-start} .fork-bubbles {display:flex;flex-direction:column;gap:.8em} .fork-bubble {display:flex;gap:.8em} .fork-bubble-avatar {width:56px;height:56px} .dsh-tavern-assistant .fork-bubbles > * {content-visibility:auto;contain-intrinsic-size:auto 120px}'})

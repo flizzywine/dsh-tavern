@@ -5,9 +5,10 @@ import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
 
 test('settings progress polling skips hidden pages, prevents overlap, preserves drafts and refreshes once at completion', async () => {
-  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/src/client/settings.js', import.meta.url), 'utf8')
   const start = source.indexOf('// Read lightweight progress on the homepage')
   const end = source.indexOf('}, [tab])', start)
+  assert.ok(start >= 0 && end > start, 'settings polling effect exists')
   const effect = source.slice(start, end + '}, [tab])'.length)
   const dataRef = { current: { tasks: [], definitions: { draft: true }, outfits: ['draft'] } }
   const listeners = new Map(), calls = [], errors = []

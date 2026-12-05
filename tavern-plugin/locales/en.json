@@ -4225,6 +4225,7 @@
   "imagePromptWorkspace.71ab367d": "Discard local template draft and restore saved content?",
   "imagePromptWorkspace.73e57d90": "(from",
   "imagePromptWorkspace.740c1804": "Template being edited",
+  "imagePromptWorkspace.77bd70b1": "When enabled, manual requests start a background task on click. Automatic illustration planning starts after the reply is finalized and can run alongside variable settlement.",
   "imagePromptWorkspace.79a094de": "No template",
   "imagePromptWorkspace.7f97e409": "Test scene",
   "imagePromptWorkspace.7fd47e10": "This time",
