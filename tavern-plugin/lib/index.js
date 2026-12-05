@@ -411,6 +411,10 @@ export async function apply(ctx) {
   const sessionPatch = await installHostSessionPatch({
     persistence,
     query: ctx.get('sessionQuery'),
+    sessionData: ctx.get('sessionData'),
+  })
+  ctx.inject?.(['sessionData'], dataCtx => {
+    sessionPatch.attachSessionData?.(dataCtx.sessionData)
   })
   if (sessionPatch.status === 'failed') console.warn('dsh-tavern: 会话补丁未安装，正文编辑、回退和重新生成不可用：' + sessionPatch.reason)
   // Only the installed compatibility reader may publish a new generation.

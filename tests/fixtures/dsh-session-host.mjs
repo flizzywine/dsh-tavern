@@ -8,12 +8,47 @@ await import('./host-session-patch-preload.mjs')
 // Follow the plugin's actual host link, not a coincidentally hoisted transitive
 // dependency in its node_modules. An explicit boot target selects another host.
 // The plugin link is resolved only without one: a checkout that was never installed has no link.
-function linkedSession() {
+function resolveHostRequire() {
+  if (process.env.DSH_BOOT_MODULE) return createRequire(process.env.DSH_BOOT_MODULE)
   const pluginRequire = createRequire(new URL('../../tavern-plugin/package.json', import.meta.url))
-  const hostRequire = createRequire(pluginRequire.resolve('@deepseek-ai/dsh-tools'))
-  return pathToFileURL(hostRequire.resolve('@deepseek-ai/dsh-session'))
+  return createRequire(pluginRequire.resolve('@deepseek-ai/dsh-tools'))
 }
-const sessionUrl = process.env.DSH_BOOT_MODULE
-  ? new URL('../../dsh-session/lib/index.js', pathToFileURL(process.env.DSH_BOOT_MODULE))
-  : linkedSession()
-export const { Session, adoptSessionEvent, KNOWN_SESSION_EVENT_TYPES } = await import(sessionUrl.href)
+
+const hostRequire = resolveHostRequire()
+
+function resolveHostModule(pkgName) {
+  try {
+    return pathToFileURL(hostRequire.resolve(pkgName))
+  } catch (error) {
+    if (process.env.DSH_BOOT_MODULE) {
+      const short = pkgName.replace(/^@deepseek-ai\//, '')
+      return new URL(`../../${short}/lib/index.js`, pathToFileURL(process.env.DSH_BOOT_MODULE))
+    }
+    throw error
+  }
+}
+
+const sessionModule = await import(resolveHostModule('@deepseek-ai/dsh-session').href)
+export const { adoptSessionEvent, KNOWN_SESSION_EVENT_TYPES, checkSessionLog } = sessionModule
+
+let Session = sessionModule.Session
+let ArraySessionData = null
+if (!Session) {
+  const storeModule = await import(resolveHostModule('@deepseek-ai/dsh-session-store').href)
+  const dataModule = await import(resolveHostModule('@deepseek-ai/dsh-session-data').href)
+  Session = storeModule.Session
+  ArraySessionData = dataModule.ArraySessionData
+  if (typeof Session.create !== 'function') {
+    Session.create = (id, seed, header, inheritedEventCount, projections) => Session.fromData(
+      new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')),
+      projections ? { mode: 'create', projections } : { mode: 'create' },
+    )
+  }
+  if (typeof Session.fromRestore !== 'function') {
+    Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
+      new ArraySessionData(checkSessionLog(id, header, events, inheritedEventCount, eventState)),
+      projections ? { mode: 'restore', projections } : { mode: 'restore' },
+    )
+  }
+}
+export { Session, ArraySessionData }
