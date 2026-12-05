@@ -48,6 +48,43 @@ test('规则组拖拽保存真实条目顺序，旧快照无法覆盖现有规�
   assert.equal((await runtime.request('worldbook-entry', move)).status, 400)
 })
 
+test('global resolution and negative opt-out reach a custom single-prompt channel from the workbench', async t => {
+  const fixture = await imagePluginFixture(t, {
+    config: {
+      imageBackend: 'custom', activeImageChannel: 'relay', generationMode: 'text', promptMode: 'structured',
+      imageChannels: [{ id: 'relay', provider: 'custom', baseUrl: 'https://relay.example.test/v1', model: 'gpt-image-1',
+        options: { apiProtocol: 'openai', size: '1024x1536' } }],
+    },
+    definitions: { characters: [{ id: 'mira', name: 'Mira', traits: { face: 'black hair', negative: 'green lipstick' } }] },
+  })
+  const runtime = await fixture.start()
+  const requests = []
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body))
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const input = {
+    text: 'Mira reads in the library. <negative>purple scarf</negative>',
+    negative: 'oversaturated colors', size: '832x1216',
+  }
+  const before = await runtime.request('prompt-preview', input)
+  assert.equal(before.status, 200, JSON.stringify(before.body))
+  assert.match(before.body.result.negative, /green lipstick/)
+  const saved = await runtime.request('config', { imageStoryResolution: '1216×832', negativePromptEnabled: false })
+  assert.equal(saved.body.state.config.imageStoryResolution, '1216x832')
+  assert.equal(saved.body.state.config.negativePromptEnabled, false)
+  const preview = await runtime.request('prompt-preview', input)
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  assert.equal(preview.body.result.negative, '')
+  assert.match(preview.body.result.combined, /black hair/)
+  assert.doesNotMatch(preview.body.result.combined, /green lipstick|purple scarf|oversaturated colors/)
+  const sent = await runtime.request('prompt-tryout', { ...input, token: preview.body.result.token, requestId: 'b'.repeat(32) })
+  assert.equal(sent.status, 200, JSON.stringify(sent.body))
+  assert.equal((await runtime.terminal(sent.body.job.id)).state, 'done')
+  assert.equal(requests[0].size, '1536x1024')
+  assert.equal(requests[0].prompt, preview.body.result.combined)
+})
+
 const image = { id: 'a'.repeat(64), mediaType: 'image/png', byteLength: IMAGE_PNG.length, name: '身份.png' }
 const defs = { characters: [{ id: 'jiang', name: '江铭', traits: { face: '旧外貌不应注入' }, referenceImage: image, outfits: [] }], outfits: [] }
 

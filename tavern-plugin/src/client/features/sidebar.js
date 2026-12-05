@@ -245,6 +245,8 @@
 			React.useEffect(function () {
 				if (!historyManagerOpen) managerMenu.setOpen(false);
 			}, [historyManagerOpen]);
+			const [debugTargetPicker, setDebugTargetPicker] = React.useState(null);
+			const [debugAttachBusy, setDebugAttachBusy] = React.useState(false);
 			const attemptedPreviewIds = React.useRef(new Set());
 			// 批量管理 › 更新 (card-update-dialog.js): a card replaced or put back is read again, and an opening prepared from it dropped.
 			const cardUpdate = useTavernCardUpdate({ call, onChanged: async path => {
@@ -963,6 +965,9 @@
 					setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.103bd72b", { p0: String(err && err.message || err) }) : ("创建新对话失败：" + String(err && err.message || err))));
 				}
 			}
+			function formatLinkedPlayChatBlock(reference) {
+				return "<linked_play_chat>\n" + String(reference.label || (globalThis.__dshTavernT?.("sidebar.1b8e0e70") ?? "游玩记录")) + "\nref: " + String(reference.path) + (globalThis.__dshTavernT?.("sidebar.7cb20307") ?? "\n使用 tavern_read_play_chat 读取，先查看 overview。\n</linked_play_chat>");
+			}
 			async function finishPendingOpen(pending) {
 				const beforeOpen = pending.launchId ? pendingBeforeOpenRef.current.get(pending.launchId) : null;
 				if (pending.launchId) pendingBeforeOpenRef.current.delete(pending.launchId);
@@ -985,7 +990,7 @@
 						const attached = await call("attachPlayChatDebug", { targetSessionId: pending.sessionId, sourceSessionId: pending.debugSource.sourceSessionId, turn: pending.debugSource.turn });
 						const reference = attached && attached.reference;
 						if (!reference || !reference.path) throw new Error((globalThis.__dshTavernT?.("sidebar.ab114f4c") ?? "游玩记录关联失败，请重试"));
-						pending.taskSupplement = "<linked_play_chat>\n" + String(reference.label || (globalThis.__dshTavernT?.("sidebar.1b8e0e70") ?? "游玩记录")) + "\nref: " + String(reference.path) + (globalThis.__dshTavernT?.("sidebar.7cb20307") ?? "\n使用 tavern_read_play_chat 读取，先查看 overview。\n</linked_play_chat>");
+						pending.taskSupplement = formatLinkedPlayChatBlock(reference);
 					}
 					if (modeEntry) {
 						const panelTabId = modeEntry.modeTab && modeEntry.modeTab.panelTabId;
@@ -1387,11 +1392,73 @@
 				window.addEventListener("dsh-tavern-adjust-card-style", onAdjustCardStyle);
 				return function () { window.removeEventListener("dsh-tavern-adjust-card-style", onAdjustCardStyle); };
 			});
+			function findExistingCardWorkbenches(cardPath) {
+				if (!cardPath) return [];
+				const matching = history.filter(function (entry) {
+					if (!entry || entry.mode !== "card") return false;
+					if (archivedSessions.has(entry.sessionId)) return false;
+					if (entry.cardPath !== cardPath) return false;
+					if (entry.task && pluginModeByTask.has(entry.task)) return false;
+					return true;
+				});
+				return sortTavernHistoryByActivity(matching, summaries);
+			}
+			async function attachPlayChatToExistingWorkbench(item, picker) {
+				if (!item || !picker || debugAttachBusy || busy) return;
+				setDebugAttachBusy(true);
+				setError("");
+				try {
+					const attached = await call("attachPlayChatDebug", {
+						targetSessionId: item.sessionId,
+						sourceSessionId: picker.sourceSessionId,
+						turn: picker.turn,
+						replace: true
+					});
+					const reference = attached && attached.reference;
+					if (!reference || !reference.path) throw new Error((globalThis.__dshTavernT?.("sidebar.ab114f4c") ?? "游玩记录关联失败，请重试"));
+					setDebugTargetPicker(null);
+					await openSessionWhenReady(item.sessionId);
+					setUiMode("card");
+					publishSessionMode(item.sessionId, "card");
+					window.dispatchEvent(new CustomEvent("dsh-tavern-session-changed", { detail: { sessionId: item.sessionId } }));
+					if (narrowLayout() && typeof props.closeNarrowSidebar === "function") props.closeNarrowSidebar();
+					if (typeof props.appendDraftBlock === "function") {
+						props.appendDraftBlock(item.sessionId, formatLinkedPlayChatBlock(reference));
+					}
+				} catch (error) {
+					setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.f2601c1f", { p0: String(error && error.message || error) }) : ("打开卡片调试失败：" + String(error && error.message || error))));
+				} finally {
+					setDebugAttachBusy(false);
+				}
+			}
+			async function createNewDebugWorkbenchFromPicker(picker) {
+				if (!picker || debugAttachBusy || busy) return;
+				setDebugAttachBusy(true);
+				setDebugTargetPicker(null);
+				try {
+					await newCardConversation(picker.target.card, "debug-play", (globalThis.__dshTavernT?.("sidebar.8abc2a65") ?? "调试游玩对话"), [], { sourceSessionId: picker.sourceSessionId, turn: picker.turn });
+				} catch (_) {
+					// newCardConversation already reports error
+				} finally {
+					setDebugAttachBusy(false);
+				}
+			}
 			React.useEffect(function () {
 				function onDebugPlayChat(event) {
 					const detail = event && event.detail ? event.detail : {};
 					Promise.resolve().then(async function () {
 						const target = await call("getPlayChatDebugTarget", { sessionId: detail.sourceSessionId });
+						const candidates = findExistingCardWorkbenches(target && target.card && target.card.path);
+						if (candidates.length > 0) {
+							setDebugTargetPicker({
+								target: target,
+								sourceSessionId: detail.sourceSessionId,
+								turn: detail.turn,
+								candidates: candidates
+							});
+							if (typeof detail.resolve === "function") detail.resolve();
+							return;
+						}
 						await newCardConversation(target.card, "debug-play", (globalThis.__dshTavernT?.("sidebar.8abc2a65") ?? "调试游玩对话"), [], { sourceSessionId: detail.sourceSessionId, turn: detail.turn });
 						if (typeof detail.resolve === "function") detail.resolve();
 					}).catch(function (error) {
@@ -2164,7 +2231,41 @@
 				: h("div", { className: "dsh-tavern-update-actions" },
 					h("button", { className: "dsh-tavern-update-button", disabled: checkingOrRunning || awaitingDesktopRestart || updateStatus.phase === "restart-required" || updateStatus.phase === "installed-restart-required", onClick: checkUpdate }, awaitingDesktopRestart ? (globalThis.__dshTavernT?.("sidebar.363d6b9d") ?? "请重启 Desktop") : updateStatus.phase === "checking" ? (globalThis.__dshTavernT?.("common.481ee2d4") ?? "正在检查…") : (updateStatus.phase === "running" ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : (updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (updateStatus.phase === "blocked" ? (globalThis.__dshTavernT?.("sidebar.12950857") ?? "等待安全停止") : (updateStatus.phase === "installed-restart-required" ? (globalThis.__dshTavernT?.("sidebar.f6c8c46b") ?? "请手动重启") : (updateStatus.phase === "restart-required" ? (globalThis.__dshTavernT?.("sidebar.a29a2f7d") ?? "重启 Desktop 后可用") : (upToDateQuiet ? (globalThis.__dshTavernT?.("sidebar.97568d7a") ?? "✓ 已是最新") : (globalThis.__dshTavernT?.("common.a6df3858") ?? "检查更新")))))))),
 					cancelSupported ? h("button", { className: "dsh-tavern-update-button", disabled: updateStatus.phase === "cancelling", onClick: cancelUpdate }, updateStatus.phase === "cancelling" ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : (globalThis.__dshTavernT?.("sidebar.d00d1d7d") ?? "取消更新")) : null);
-			return h(React.Fragment, null, h(TavernErrorCenter), collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
+			const debugTargetDialog = debugTargetPicker ? h(packUi.Modal, {
+				title: (globalThis.__dshTavernT?.("sidebar.7c0dce86") ?? "选择调试工作台"),
+				busy: debugAttachBusy || busy,
+				className: "dsh-tavern-debug-target-modal",
+				onClose: function () { if (!debugAttachBusy && !busy) setDebugTargetPicker(null); },
+				foot: h("footer", null,
+					h(packUi.Button, { variant: "primary", disabled: debugAttachBusy || busy, onClick: function () { void createNewDebugWorkbenchFromPicker(debugTargetPicker); } }, (globalThis.__dshTavernT?.("sidebar.8c040f7c") ?? "新建调试对话")),
+					h(packUi.Button, { disabled: debugAttachBusy || busy, onClick: function () { setDebugTargetPicker(null); } }, (globalThis.__dshTavernT?.("common.625fb26b") ?? "取消"))
+				)
+			},
+				h("p", { className: "dsh-tavern-debug-target-hint" }, (globalThis.__dshTavernT?.("sidebar.dcaccd98") ?? "这张人物卡已有工作台对话。可把本局游玩记录附加到已有对话继续调试（会替换该对话原先关联的游玩记录），或新建调试对话。")),
+				h("div", { className: "dsh-tavern-debug-target-list", role: "list" },
+					debugTargetPicker.candidates.map(function (item) {
+						const summary = summaries[item.sessionId];
+						const title = historyTitle(item, summary);
+						const stamp = tavernHistoryStamp(item, summary, summaries, historyOrder);
+						const preview = historyPreview(item, summary);
+						return h("button", {
+							key: item.sessionId,
+							type: "button",
+							role: "listitem",
+							className: "dsh-tavern-debug-target-item",
+							disabled: debugAttachBusy || busy,
+							onClick: function () { void attachPlayChatToExistingWorkbench(item, debugTargetPicker); }
+						},
+							h("span", { className: "dsh-tavern-debug-target-title" }, title),
+							h("span", { className: "dsh-tavern-debug-target-meta" },
+								preview.floorBadge ? h("span", null, preview.floorBadge) : null,
+								stamp ? h("span", null, formatTime(stamp)) : null
+							)
+						);
+					})
+				)
+			) : null;
+			return h(React.Fragment, null, h(TavernErrorCenter), debugTargetDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
 					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, "‹"), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
@@ -2381,6 +2482,7 @@
 						return true;
 					},
 					appendMention: input.appendMention,
+					appendDraftBlock: input.appendDraftBlock,
 					injectTaskPrompt: input.injectTaskPrompt,
 					cleanWorkspaceDraft: input.cleanWorkspaceDraft
 				})); }

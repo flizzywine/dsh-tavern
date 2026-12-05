@@ -8,6 +8,7 @@ export interface ImageChannel {
 export interface ImageConfiguration {
   promptSystem?: 'workbench' | 'worldbook'; randomPromptTemplates?: boolean; randomTemplateIds?: string[];
   imageBackend: string; activeImageChannel?: string; imageChannels: ImageChannel[]; maxImageBytes?: number;
+  imageStoryResolution?: string; negativePromptEnabled?: boolean;
   activePromptPreset?: string; promptMode?: string; promptPresets?: unknown[]; promptDefault?: unknown;
   activePreset?: string; stylePresets?: unknown[]; styleArtists?: string; styleNegative?: string;
   promptManualPositive?: string; promptManualNegative?: string; promptEntries?: unknown[];
@@ -63,7 +64,7 @@ export interface ImageGenerator {
 }
 export type ImageAdapter = (channel: ImageChannel, request: {
   positive: string; negative?: string; promptMode?: string; references: ImageReference[]; width?: number; height?: number; exactSize: true;
-  seed?: number; steps?: number; cfg?: number;
+  seed?: number; steps?: number; cfg?: number; resolutionOverride?: boolean; negativePromptEnabled?: boolean;
   background?: string; quality?: string;
 }, options: { signal?: AbortSignal; maxImageBytes?: number }) => Promise<{ bytes: Uint8Array; mediaType: string; seed?: number; usage?: Record<string, unknown> }>;
 /** Server-side, stateless online generator. No UI, jobs, gallery or story hooks are installed. */
