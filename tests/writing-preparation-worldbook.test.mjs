@@ -33,7 +33,7 @@ test('白手套旧资料只留引用，动态快照留在本轮任务中，正�
   assert.equal(foreground.messages[0].content[0].text, original)
 })
 
-test('白手套能重查历史索引里的世界书，前台只追加新资料', async () => {
+test('白手套跳过历史索引里已有的世界书，仅返回并交接新资料', async () => {
   const previous = pureWritingInjection({ frameId: 'previous', turn: 1 }, '【世界书 · 旧塔】\n塔门朝南。')
   const context = { messages: [previous], preparation: { system: '', snapshot: '' } }
   const preparation = createWritingPreparation({
@@ -42,13 +42,31 @@ test('白手套能重查历史索引里的世界书，前台只追加新资料',
     runAgent: async (_owner, { tools: [find] }, _context, onToolResult) => {
       const result = find({ query: '塔' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.match((await result).text, /塔门朝南[\s\S]*塔门朝北/)
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：新塔/)
+      const repeat = find({ query: '旧塔' }).then(text => ({ ok: true, text }))
+      onToolResult('find_worldbook', repeat)
+      assert.equal((await repeat).text, '命中的世界书条目已在上下文中，可以直接沿用。')
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const entry = await preparation.forGame('game')
   const material = await preparation.prepare(entry, { gameId: 'game', frame: { frameId: 'current', turn: 2 }, context })
   assert.equal(material, '【世界书 · 新塔】\n塔门朝北。')
+})
+
+test('多词世界书检索优先返回命中全部关键词的条目，不混入仅命中泛词的无关角色', async () => {
+  const entries = [
+    { ref: 'a', title: '礼真私密穿搭', primaryKeys: ['礼真', '穿搭'], content: '礼真穿包臀裙。' },
+    { ref: 'b', title: '沛霖私密穿搭', primaryKeys: ['沛霖', '穿搭'], content: '沛霖穿旗袍。' },
+    { ref: 'c', title: '安媛私密穿搭', primaryKeys: ['安媛', '穿搭'], content: '安媛穿白大褂。' }
+  ]
+  const sources = createWritingPreparationSources({
+    chatForSession: async () => ({ messages: [] }),
+    worldbookForChat: async () => ({ view: { entries } })
+  })
+  const rows = await sources({ gameId: 'game', frame: { turn: 2 }, chat: {}, signal: new AbortController().signal })
+    .worldbook({ query: '礼真 穿搭 私密' })
+  assert.deepEqual(rows.map(row => row.title), ['礼真私密穿搭'])
 })
 
 test('白手套可以直接使用本轮自动注入正文，主动检索只交接缺少的资料', async () => {
@@ -62,7 +80,7 @@ test('白手套可以直接使用本轮自动注入正文，主动检索只交�
       assert.equal(projectWritingPreparationRequest({ messages: [task] }, context).messages[0].content[0].text, automatic)
       const result = find({ query: '钟楼' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.equal((await result).text, '【世界书 · 侧门】\n侧门朝北。')
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：侧门/)
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
@@ -127,7 +145,7 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
       for (const query of queries) {
         const result = find({ query }).then(text => ({ ok: true, text }))
         onToolResult('find_worldbook', result)
-        assert.equal((await result).text, receipt)
+        assert.match((await result).text, /已查到并准备交接给前台的世界书：\[mvu_plot\] 港城基调/)
       }
     }
   })

@@ -115,7 +115,7 @@ function writingPreparationHistory(messages) {
         else kept.push(text)
       }
       if (!references.length) return block
-      return { ...block, text: ['【已交接资料索引】\n需要原文时，按条目标题或剧情轮次查询。\n' + references.join('\n'), ...kept].join('\n\n') }
+      return { ...block, text: ['【已交接资料索引】\n以下资料的完整正文已在前台上下文中，前台可直接沿用，无需重复查询。\n' + references.join('\n'), ...kept].join('\n\n') }
     })
     return { ...message, content }
   })

@@ -121,7 +121,8 @@ test('saved workflow dimensions reach ComfyUI across every bound node', async t 
   const canvas = (width, height) => ({ class_type: 'EmptyLatentImage', inputs: { width, height } })
   const workflow = {
     ...graph,
-    prompt: { ...graph.prompt, frame: canvas(2048, 2048), '50': canvas(1024, 1024), '210': canvas(2048, 2048), draft: canvas(512, 512) },
+    prompt: { ...graph.prompt, frame: canvas(2048, 2048), '50': canvas(1024, 1024), '210': canvas(2048, 2048), draft: canvas(512, 512),
+      negative: { class_type: 'CLIPTextEncode', inputs: { text: 'workflow exclusions, %negative' } } },
     bindings: { ...graph.bindings, size: boundNodes.map(node => ({ node, input: 'width' })) },
   }
   const fixture = await imagePluginFixture(t, {
@@ -167,6 +168,11 @@ test('saved workflow dimensions reach ComfyUI across every bound node', async t 
   assert.equal(configured.status, 200, JSON.stringify(configured.body))
   assert.deepEqual(await generate(), [[1536, 2048], [1536, 2048], [1536, 2048]])
   assert.deepEqual(await generate({ size: '832x1216' }), [[832, 1216], [832, 1216], [832, 1216]])
+  assert.match(submitted.negative.inputs.text, /workflow exclusions/)
+  const global = await runtime.request('config', { imageStoryResolution: '1280x720', negativePromptEnabled: false })
+  assert.equal(global.status, 200)
+  assert.deepEqual(await generate({ size: '832x1216', negative: 'request exclusions' }), [[1280, 720], [1280, 720], [1280, 720]])
+  assert.equal(submitted.negative.inputs.text, '')
 })
 
 test('gallery trash and favorites persist and restore without deleting the image', async t => {
