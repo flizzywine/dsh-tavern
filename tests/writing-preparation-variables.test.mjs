@@ -58,14 +58,14 @@ test('white glove keeps variable lookup receipts private and hands off only subm
         return result.then(({ text }) => text)
       }
       assert.match(await call({}), /^没有查到资料。/)
-      const missedWithHint = await call({ query: '林婉 不存在字段' })
-      assert.match(missedWithHint, /没有查到匹配变量[\s\S]*林婉（.*occupation.*recentGoal.*）/)
       const occupation = await call({ query: '林婉 occupation' })
       assert.match(occupation, /char_001的occupation为 律师/)
       const overlap = await call({ query: 'char_001 occupation recentGoal' })
       assert.match(overlap, /钥匙/)
       assert.doesNotMatch(overlap, /occupation/)
       assert.equal(await call({ query: '林婉 occupation' }), '命中的变量已在本轮查询结果中。')
+      const fallback = await call({ query: '林婉 不存在字段' })
+      assert.match(fallback, /未找到精确字段[\s\S]*char_001的hobby为 摄影/)
       assert.throws(() => submit({ facts: ['char_001的职业是律师。'] }), /简短的剧情事实/)
       assert.deepEqual(submit({ facts: ['林婉是律师，最近在找钥匙。', '林婉是律师，最近在找钥匙。'] }), { accepted: true })
     }
@@ -97,4 +97,56 @@ test('white glove receives the settled delta before tools run and can hand it of
   const entry = await preparation.forGame(args.gameId)
   const material = await preparation.prepare(entry, { ...args, context: { messages: [] } })
   assert.equal(material, '【当前状态】\n玩家账户里还剩 42 元。')
+})
+
+test('white glove skips unchanged variable tool and triggers single-shot stop on worldbook-only lookups', async () => {
+  const unchangedChat = {
+    mvu: { enabled: true },
+    messages: [stat_data, stat_data].map(state => ({
+      role: 'assistant', text: '剧情。', variables: [{ stat_data: state }]
+    }))
+  }
+  const unchangedSources = createWritingPreparationSources({
+    chatForSession: async () => unchangedChat,
+    worldbookForChat: async () => ({ view: { entries: [{ ref: 'w1', title: '新地点', primaryKeys: ['新地点'], content: '港口码头。' }] } })
+  })
+  const previousState = {
+    id: 'prev:inject',
+    role: 'user',
+    content: [{ type: 'text', text: '【当前状态】\n林婉是律师。' }],
+    source: { kind: 'plugin:dsh-tavern-pure-writer', form: 'inject', trace: { turn: 1 } }
+  }
+  let sawVarTool = true
+  let stoppedAfterWorldbook = false
+  const preparation = createWritingPreparation({
+    allowed: async () => true,
+    readSources: unchangedSources,
+    runAgent: async (_owner, task, _context, onToolResult) => {
+      sawVarTool = task.tools.some(tool => tool.name === 'read_variable_summary')
+      const find = task.tools.find(tool => tool.name === 'find_worldbook')
+      const res = find.execute({ query: '新地点' }).then(text => ({ ok: true, text }))
+      onToolResult('find_worldbook', res)
+      await res
+      stoppedAfterWorldbook = Boolean(task.stopToolsWhen?.())
+    }
+  })
+  preparation.register('white-glove', {
+    prepare: ({ findWorldbook, readVariables, runAgent }) => runAgent({
+      prompt: '查资料。',
+      variableFactsFromReply: true,
+      tools: [
+        { name: 'find_worldbook', execute: findWorldbook },
+        { name: 'read_variable_summary', execute: readVariables }
+      ]
+    })
+  })
+  const entry = await preparation.forGame(args.gameId)
+  const material = await preparation.prepare(entry, {
+    ...args,
+    chat: unchangedChat,
+    context: { messages: [previousState], preparation: { system: '', snapshot: '' } }
+  })
+  assert.equal(sawVarTool, false)
+  assert.equal(stoppedAfterWorldbook, true)
+  assert.equal(material, '【世界书 · 新地点】\n港口码头。')
 })

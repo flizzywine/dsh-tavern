@@ -5,6 +5,7 @@ import { isMvuUpdateEntry } from './worldbook-recall.js'
 import { writingMaterialText } from './writing-material-text.js'
 
 const BROWSE_LIMIT = 6
+const WORLDBOOK_LIMIT = 3
 const VARIABLE_VALUE_LIMIT = 400
 const VARIABLE_NAME_FIELDS = ['name', 'displayName', '姓名', '名字', '名称']
 const PLOT_TITLE = /^\s*(?:\d+[a-z]?[_ .\t-]*)?\[mvu[_ -]plot\]/i
@@ -110,9 +111,28 @@ function variableScopeFieldHints(facts, words) {
   return [...byScope].map(([scope, fields]) => `${writingMaterialText(scope)}（${[...fields].join('、')}）`)
 }
 
-function ranked(rows, query, fields) {
+function variableScopeFallbackFacts(facts, words) {
+  if (words.length < 2) return []
+  const rows = new Map()
+  const seen = new Set()
+  for (const fact of facts) {
+    // Only fall back on specific inner scopes (e.g. a character record), never top-level namespaces.
+    const innerScope = [...fact.names.slice(1, -1), ...fact.aliases].map(normalize)
+    if (!innerScope.length || !words.some(word => innerScope.some(part => part.includes(word)))) continue
+    const text = describeVariable(fact)
+    if (!text || seen.has(text)) continue
+    seen.add(text)
+    const lines = rows.get(fact.title) || []
+    lines.push(text)
+    rows.set(fact.title, lines)
+    if (seen.size === 4) break
+  }
+  return [...rows].map(([title, lines]) => ({ title, text: lines.join('\n') }))
+}
+
+function ranked(rows, query, fields, limit = BROWSE_LIMIT) {
   const words = [...new Set(wordsOf(query))]
-  if (!words.length) return rows.slice(0, BROWSE_LIMIT)
+  if (!words.length) return rows.slice(0, limit)
   const scored = rows.map(row => {
     const [title, text] = fields(row).map(normalize)
     let matchedWords = 0
@@ -132,7 +152,7 @@ function ranked(rows, query, fields) {
   return scored
     .filter(item => maxMatched <= 1 || item.matchedWords === maxMatched)
     .sort((left, right) => right.score - left.score)
-    .slice(0, BROWSE_LIMIT)
+    .slice(0, limit)
     .map(item => item.row)
 }
 
@@ -181,7 +201,7 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
             ...(repeatOnLookup ? { repeatOnLookup: true } : {})
           }] : []
         })
-        return ranked(rows, query, row => [[row.title, ...row.keys].join(' '), row.text]).map(({ keys, ...row }) => row)
+        return ranked(rows, query, row => [[row.title, ...row.keys].join(' '), row.text], WORLDBOOK_LIMIT).map(({ keys, ...row }) => row)
       },
       memory: async ({ query, turn }) => {
         const saved = await readHistory()
@@ -216,6 +236,14 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
         if (!structured || typeof structured !== 'object') return []
         return variableScopeFieldHints([...variableFacts([], structured)], words)
+      },
+      variableScopeFallback: async ({ query }) => {
+        const words = [...new Set(wordsOf(query))]
+        if (words.length < 2) return []
+        const state = context?.generationState
+        const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
+        if (!structured || typeof structured !== 'object') return []
+        return variableScopeFallbackFacts([...variableFacts([], structured)], words)
       }
     }
   }

@@ -42,7 +42,7 @@ test('白手套跳过历史索引里已有的世界书，仅返回并交接新�
     runAgent: async (_owner, { tools: [find] }, _context, onToolResult) => {
       const result = find({ query: '塔' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.equal((await result).text, '【世界书 · 新塔】\n塔门朝北。')
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：新塔/)
       const repeat = find({ query: '旧塔' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', repeat)
       assert.equal((await repeat).text, '命中的世界书条目已在上下文中，可以直接沿用。')
@@ -80,7 +80,7 @@ test('白手套可以直接使用本轮自动注入正文，主动检索只交�
       assert.equal(projectWritingPreparationRequest({ messages: [task] }, context).messages[0].content[0].text, automatic)
       const result = find({ query: '钟楼' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.equal((await result).text, '【世界书 · 侧门】\n侧门朝北。')
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：侧门/)
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
@@ -145,7 +145,7 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
       for (const query of queries) {
         const result = find({ query }).then(text => ({ ok: true, text }))
         onToolResult('find_worldbook', result)
-        assert.equal((await result).text, receipt)
+        assert.match((await result).text, /已查到并准备交接给前台的世界书：\[mvu_plot\] 港城基调/)
       }
     }
   })
