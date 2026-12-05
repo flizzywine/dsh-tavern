@@ -611,7 +611,13 @@ try{
  `,viewer,card,parts,scriptLayer,`
   const illustration=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'picture',kind:'dsh-tavern-image/image',attachment:{},caption:'操作栏验证',prompt:'A room',status:'ready',actions:[{id:'image-edit',label:'改图'}]},illustrator:{revise:async()=>{},redraw:async()=>{},editPrompt:async()=>{},action:async r=>window.actionCalls.push(r)}})
   const failed=h(TavernIllustrationCard,{sessionId:'test',turn:1,item:{id:'failed-picture',kind:'dsh-tavern-image/image',status:'failed',error:'渠道超时'},illustrator:{}})
-  ReactDOM.createRoot(document.querySelector('#host')).render(h(React.Fragment,null,h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)),h('section',{id:'failed-picture'},failed)))
+  function LatePicture() {
+   const [ready,setReady]=React.useState(false)
+   window.addLatePicture=()=>setReady(true)
+   return h('section',{id:'late-picture'},h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:2},partIndex:0,text:'两段正文'},
+    h('p',null,'第一段。'),ready?h(TavernScriptLayerMedia,{id:'late'},h('span',null,'后台插图')):null,h('p',null,'第二段。')))
+  }
+  ReactDOM.createRoot(document.querySelector('#host')).render(h(React.Fragment,null,h(TavernScriptLayerPart,{layer:{sessionId:'test',messageId:1},partIndex:0,text:'正文'},h('p',null,'正文'),h(TavernScriptLayerMedia,{id:'picture'},illustration)),h('section',{id:'failed-picture'},failed),h(LatePicture)))
  })()`].join('\n')})
  const toolbar=page.locator('#host .dsh-tavern-image-actions').filter({has:page.getByRole('button',{name:'删除图片',exact:true})});await toolbar.waitFor()
  assert.equal(await toolbar.count(),1)
@@ -622,6 +628,12 @@ try{
  await prompt.fill('接管前编辑')
  await page.evaluate(()=>document.querySelector('[data-dsh-script-layer]').setAttribute('data-card-touched',''))
  await page.locator('[data-dsh-script-layer] figure').waitFor()
+ const lateLayer=page.locator('#late-picture [data-dsh-script-layer]')
+ await lateLayer.evaluate(layer=>layer.setAttribute('data-card-touched',''))
+ await lateLayer.waitFor()
+ await page.evaluate(()=>window.addLatePicture())
+ await lateLayer.getByText('后台插图').waitFor()
+ assert.deepEqual(await lateLayer.locator(':scope > *').allTextContents(),['第一段。','后台插图','第二段。'])
  assert.equal(await prompt.inputValue(),'接管前编辑','保留插图表单的 React 状态')
  await page.getByRole('button',{name:'取消',exact:true}).click()
  await page.evaluate(()=>{document.querySelector('[data-dsh-script-layer]').innerHTML='<p>脚本改写的正文</p>'})

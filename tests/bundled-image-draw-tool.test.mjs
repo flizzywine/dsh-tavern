@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
-import { segmentPluginText } from '../tavern-plugin/lib/domain/plugin-text-segments.js'
+import { resolvePluginTextAnchors, segmentPluginText } from '../tavern-plugin/lib/domain/plugin-text-segments.js'
 import { projectDisplayParts } from '../tavern-plugin/lib/domain/reply-presentation.js'
 import { numberParagraphs } from '../tavern-plugin/lib/domain/stage-paragraphs.js'
 import { compileDrawImage, exactTags, readDrawImage } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-image.js'
@@ -426,7 +426,7 @@ test('重复和单字台词按段号放图，相邻对白和嵌入 HTML 保留�
     const { mount, anchorPoint } = readDrawImage({ after, title: '安静的房间', scene: 'quiet room' }, paragraphs, {})
     const hits = parts.flatMap((part, index) => {
       if (part.kind !== 'markdown') return []
-      const result = segmentPluginText(part.text, { part: index, anchors: [{ id: 'image', anchor: mount, anchorPoint }] })
+      const result = segmentPluginText(part.text, { part: index, anchors: resolvePluginTextAnchors(parts, [{ id: 'image', anchor: mount, anchorPoint }]) })
       if (!result.placed.length) return []
       assert.ok(result.segments[0].text.endsWith(mount))
       assert.equal(result.segments[1].kind, 'media')
@@ -435,6 +435,16 @@ test('重复和单字台词按段号放图，相邻对白和嵌入 HTML 保留�
     assert.deepEqual(hits, [after === 2 ? 0 : 2])
   }
   assert.deepEqual(segmentPluginText(parts[0].text, { anchors: [{ id: 'old', anchor: '嗯。' }] }).placed, ['old'])
+})
+
+test('已保存插图在展示层重分块后回到匹配的正文段落', () => {
+  const saved = numberParagraphs('雨停了。\n\n列车驶入站台。\n\n旅人上车。')[1]
+  const anchors = [{ id: 'image', anchor: saved.text, anchorPoint: { para: saved.para, ...saved.point } }]
+  const parts = projectDisplayParts('雨停了。\n\n<div>状态栏</div>\n\n**列车**驶入站台。\n\n旅人上车。').parts
+  const resolved = resolvePluginTextAnchors(parts, anchors)
+  assert.deepEqual(segmentPluginText(parts[0].text, { anchors: resolved }).placed, [])
+  const result = segmentPluginText(parts[2].text, { part: 2, anchors: resolved })
+  assert.deepEqual(result.segments.map(segment => segment.text?.trim() ?? segment.ids), ['**列车**驶入站台。', ['image'], '旅人上车。'])
 })
 
 test('角色别名、单侧站位和互不相同的动作分别写进 NovelAI 的角色栏', async () => {

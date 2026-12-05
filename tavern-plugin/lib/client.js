@@ -37471,16 +37471,57 @@ function bindTavernFontZoom(node, win) {
             const voiceStateAttributes = ["aria-label", "aria-busy", "title", "disabled", "data-voice-state"];
             const controlPrefix = view.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
             let controlNumber = 0;
+            function proseText(root, before) {
+                const nodes = [], walker = root.ownerDocument.createTreeWalker(root, view.NodeFilter.SHOW_TEXT);
+                let text = "", node;
+                while ((node = walker.nextNode())) {
+                    if (before && (before.compareDocumentPosition(node) & view.Node.DOCUMENT_POSITION_FOLLOWING)) break;
+                    if (node.parentElement?.closest(slots + ",button,script,style")) continue;
+                    const chunk = node.data.replace(/\s+/g, "");
+                    if (!chunk) continue;
+                    text += chunk;
+                    nodes.push({ node, end: text.length });
+                }
+                return { text, nodes };
+            }
+            function newMediaDestination(slot, prose) {
+                // The image can arrive after the script already took its copy. Find the
+                // last visible prose before the native slot in the script's current DOM.
+                const before = proseText(native, slot).text;
+                if (!before) return null;
+                let end = before.length;
+                if (!prose.text.startsWith(before)) {
+                    const passage = before.slice(-80);
+                    const match = prose.text.indexOf(passage);
+                    if (match < 0 || prose.text.indexOf(passage, match + 1) >= 0) return null;
+                    end = match + passage.length;
+                }
+                const edge = prose.nodes.find(item => item.end === end)?.node;
+                if (!edge) return null;
+                const block = edge.parentElement.closest(".fork-bubble")
+                    || edge.parentElement.closest("p,blockquote,li,pre,h1,h2,h3,h4,h5,h6,div");
+                if (!block || block === layer || !layer.contains(block)) return null;
+                const destination = slot.cloneNode(false);
+                let previous = block;
+                while (previous.nextElementSibling?.matches(slots)) previous = previous.nextElementSibling;
+                previous.after(destination);
+                return destination;
+            }
             // The copy gives scripts the prose and the media positions. Move each
             // live portal only after takeover, preserving its React state and handlers.
             function placeMedia() {
                 const destinations = takenOver ? new Map(Array.from(layer.querySelectorAll(slots), function (slot) {
                     return [slot.getAttribute("data-dsh-script-media"), slot];
                 })) : null;
+                let prose;
                 for (const slot of native.querySelectorAll(slots)) {
                     const host = slot.tavernMediaHost;
-                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media")) || layer : slot;
-                    if (host && host.parentNode !== target) target.append(host);
+                    if (!host) continue;
+                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media"))
+                        || newMediaDestination(slot, prose ??= proseText(layer)) || layer : slot;
+                    if (host.parentNode === target) continue;
+                    if (typeof target.moveBefore === "function" && target.isConnected && host.isConnected) target.moveBefore(host, null);
+                    else target.append(host);
                 }
             }
             const layerObserver = new Observer(function () {
@@ -41482,11 +41523,51 @@ function tavernFloorHeightRecall(key, width) {
 		  const found = projection.normalized.indexOf(needle)
 		  if (found < 0) return -1
 		  const end = projection.positions[found + needle.length - 1] + 1
+		  return pluginParagraphEnd(text, end)
+		}
+
+		function pluginParagraphEnd(text, end) {
 		  // Card text often keeps Windows line endings: a blank line is then "\r\n\r\n".
 		  const paragraph = /\r?\n[ \t\r]*\n/g
 		  paragraph.lastIndex = end
 		  const next = paragraph.exec(text)
 		  return next ? next.index : text.length
+		}
+
+		/** Reconcile saved coordinates against the Markdown parts actually shown. */
+		function resolvePluginTextAnchors(parts, anchors) {
+		  if (!anchors.some(item => item.anchorPoint?.part !== undefined)) return anchors
+		  const prose = parts.flatMap((part, index) => {
+		    if (part?.kind !== 'markdown') return []
+		    const text = String(part.text || '')
+		    return [{ index, text, ...pluginAnchorProjection(text) }]
+		  })
+		  const byIndex = new Map(prose.map(part => [part.index, part]))
+		  return anchors.map(item => {
+		    const point = item.anchorPoint
+		    if (point?.part === undefined) return item
+		    const needle = pluginAnchorProjection(String(item.anchor || '')).normalized
+		    const saved = byIndex.get(point.part)
+		    if (saved && needle && point.end > 0 && point.end <= saved.text.length && /^[ \t]*(?:\r?\n|$)/.test(saved.text.slice(point.end))) {
+		      const next = saved.positions.findIndex(position => position >= point.end)
+		      if (saved.normalized.slice(0, next < 0 ? saved.normalized.length : next).endsWith(needle)) return item
+		      // Stored full-paragraph anchors were capped at 500 characters.
+		      if (item.anchor.length === 500) {
+		        const end = pluginAnchorInsertion(saved.text, item.anchor, saved)
+		        if (end >= point.end && !saved.text.slice(point.end, end).trim()) return item
+		      }
+		    }
+		    if (!needle) return item
+		    let recovered = null
+		    for (const part of prose) {
+		      const found = part.normalized.indexOf(needle)
+		      if (found < 0) continue
+		      if (recovered || part.normalized.indexOf(needle, found + 1) >= 0) { recovered = null; break }
+		      const end = part.positions[found + needle.length - 1] + 1
+		      recovered = { part: part.index, end: /^[ \t]*(?:\r?\n|$)/.test(part.text.slice(end)) ? end : pluginParagraphEnd(part.text, end) }
+		    }
+		    return recovered ? { ...item, anchorPoint: { ...point, ...recovered } } : { ...item, anchorPoint: null, anchor: '' }
+		  })
 		}
 
 		function pluginGlobalPattern(pattern) {
@@ -43239,9 +43320,10 @@ function tavernFloorHeightRecall(key, width) {
 			if (!markers.length && !anchored.length) return null;
 			const byId = new Map(input.items.map(function (item) { return [item.id, item]; }));
 			const placed = new Set();
-			const anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
+			let anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
 			return {
 				placed: placed,
+				prepare: function (parts) { anchors = resolvePluginTextAnchors(parts, anchors); },
 				render: function (text, key, renderText, scripted) {
 					const result = segmentPluginText(text, { part: key, markers: markers.map(function (marker) { return marker.pattern; }), anchors: anchors.filter(function (anchor) { return !placed.has(anchor.id); }) });
 					result.placed.forEach(function (id) { placed.add(id); });
@@ -45138,6 +45220,7 @@ function tavernFloorHeightRecall(key, width) {
 				}).join("\n")) + '</div></div></div>';
 				return h(TavernMessageFrame, Object.assign({}, options, { key: "opening-runtime", content: content, partIndex: 0, eager: options.eagerFrame }));
 			}
+			options.plugin?.prepare?.(parts);
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
 					const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
@@ -45291,6 +45374,7 @@ function tavernFloorHeightRecall(key, width) {
 				return key;
 			};
 			const codeLabels = input.codeLabels || tavernCodeLabels(translate);
+			if (input.plugin?.prepare && !input.projection && !input.htmlSketches) input.plugin.prepare(blocks.map(block => block?.kind === "text" ? { kind: "markdown", text: String(block.text || "") } : null));
 			const rendered = [];
 			let projected = false;
 			for (let index = 0; index < blocks.length; index += 1) {
