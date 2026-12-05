@@ -62,6 +62,15 @@ test('同包带走预设时存档不再内嵌预设快照，但保留 runtimePre
   assert.ok(kept.chat.runtimePresetSnapshot)
 })
 
+test('导出存档不再内嵌人物卡文件或卡包，仅保留来源卡路径', async () => {
+  const { exporter } = fixture()
+  const exported = readGameSave(Buffer.from((await exporter('session-a')).base64, 'base64'))
+  assert.equal(exported.card, null)
+  assert.equal(exported.manifest.contents.card, false)
+  assert.equal(exported.manifest.source.cardPath, 'cards/a.json')
+  assert.equal(exported.manifest.source.cardName, '卡')
+})
+
 test('导出存档只挡正在运行的前台生成或后台结算，不被历史残留状态或未回复输入阻塞', () => {
   const stale = {
     id: 'chat-stale', sessionId: 'session-stale', mode: 'story',

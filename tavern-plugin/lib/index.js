@@ -1548,7 +1548,7 @@ export async function apply(ctx) {
     }
   })
   const exportGameSave = createGameSaveExporter({
-    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive, cardArchives,
+    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive,
     getAttachments: () => ctx.get('attachments'),
     exportPluginData: chatId => pluginApi.exportGame(chatId),
     // 没有绑定世界书的局只能靠自己那份快照，所以只有卡确实绑着世界书时才允许省略。

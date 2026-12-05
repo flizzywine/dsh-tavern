@@ -39,9 +39,10 @@ function withoutPresetSnapshot(chat, embed) {
 
 // Export options: `images` (scene pictures) and `embedWorldbook` (keep the opening worldbook
 // copy inside the save). Both default to keeping everything, so a lone save stays self-contained.
+// Character cards are not embedded in saves; migration bundles carry cards separately.
 export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readChatRevision,
   fileResources, gameFootprint, sceneWorldbookArchive, getAttachments, exportPluginData,
-  tavernVersion, cardArchives, hasBoundWorldbook = async () => false, warn = console.warn }) {
+  tavernVersion, hasBoundWorldbook = async () => false, warn = console.warn }) {
   async function exportGameSave(sessionId, options = {}) {
     const header = await chatForSession(str(sessionId))
     if (!header) throw new Error('当前 Session 没有绑定 Tavern 对话')
@@ -55,10 +56,6 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       const thin = value => withoutPresetSnapshot(withoutWorldbookSnapshot(value, embedWorldbook), embedPreset)
       const revisions = (await collectSaveRevisions(chat, readChatRevision))
         .map(item => ({ revision: item.revision, state: thin(item.state) }))
-      let cardPayload = null
-      try { cardPayload = await fileResources.originalCardPayload(chat.cardPath) } catch {}
-      if (!cardPayload && chat.cardDefinitionSnapshot?.raw) cardPayload = { kind: 'text', name: str(chat.cardName || 'card') + '.json', text: JSON.stringify(chat.cardDefinitionSnapshot.raw) }
-      const cardArchive = await cardArchives?.packBytes(chat.cardPath, { purpose: 'migration' })
       let script = null
       if ((chat.mode || 'story') === 'script') {
         const scriptPath = await fileResources.scriptForCard(chat.cardPath)
@@ -88,7 +85,7 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
       const world = worldSnapshot ? { position: worldSnapshot.position, swipe: worldSnapshot.swipe,
         messageUid: worldSnapshot.messageUid, world: worldSnapshot.world } : null
       const buffer = buildGameSave({ chat: thin(chat), world, revisions, session,
-        card: { path: chat.cardPath, payload: cardPayload, archive: cardArchive }, script, scene, plugins,
+        card: null, script, scene, plugins,
         tavernVersion: tavernVersion, exportedAt: Date.now() })
       const name = (sessionTitleOf(session.events) || str(chat.title) || str(chat.cardName) || 'game').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60)
       return { filename: name + '.dshsave', base64: buffer.toString('base64'), bytes: buffer.length, revisions: revisions.length, images: attachments.length }
