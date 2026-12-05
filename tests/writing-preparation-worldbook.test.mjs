@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingInjection, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createWritingPreparationSources } from '../tavern-plugin/lib/domain/writing-preparation-sources.js'
 
@@ -157,4 +157,44 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
   const request = projectPureWritingRequest({}, { context, injection: pureWritingInjection(frame, await prepare()) })
   assert.equal(request.messages.at(-1).content[0].text, [receipt, receipt].join('\n\n'))
   assert.equal(request.system, context.system)
+})
+
+test('白手套前台保留系统附加指令、预设原始角色、插件段落与非自动世界书，不剥离正文上下文', () => {
+  const fixed = pureWritingFixedSections([
+    { name: 'tavern:system-append', text: '全局附加指令。' },
+    { name: 'tavern:character-card', text: '人物卡设定。' },
+    { name: 'tavern:constant-worldbook', text: '常驻世界书。' },
+    { name: 'tavern:worldbook-skills', text: '工具说明应移除。' }
+  ], {})
+  assert.deepEqual(fixed.map(section => section.name), ['tavern:system-append', 'tavern:character-card', 'tavern:constant-worldbook'])
+
+  const frame = {
+    frameId: 'f1',
+    turn: 2,
+    source: { worldBook: {}, card: { systemPromptText: '卡片系统提示。' } },
+    contributions: [
+      { text: '中段系统预设。', source: { stage: 'runtime-preset', phase: 'middle', role: 'system' } },
+      { text: '按需激活世界书。', source: { stage: 'context-plan', sectionKind: 'world-book' } },
+      { text: '标题提示应跳过。', source: { stage: 'context-plan', sectionKind: 'world-book-title-hints' } },
+      { text: '变量提示应跳过。', source: { stage: 'context-plan', sectionKind: 'variable-update' } },
+      { text: '阻尼器单轮裁定。', source: { stage: 'plugin', plugin: 'dsh-tavern-narrative-damper', name: 'damper' } },
+      { text: 'MVU 所有权规则。', source: { stage: 'mvu-background-owner' } }
+    ]
+  }
+  const back = [{ role: 'assistant', content: '后段预填。' }]
+  const sections = pureWritingSystemSections(fixed, frame, back)
+  const player = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推门。' }] }
+  const context = pureWritingContext(sections.map(s => s.text).join('\n\n'), [player], sections)
+  const foreground = projectPureWritingRequest({}, { context, frame })
+
+  assert.match(foreground.system, /全局附加指令/)
+  assert.match(foreground.system, /常驻世界书/)
+  assert.match(foreground.system, /按需激活世界书/)
+  assert.match(foreground.system, /阻尼器单轮裁定/)
+  assert.match(foreground.system, /MVU 所有权规则/)
+  assert.doesNotMatch(foreground.system, /标题提示应跳过|变量提示应跳过|工具说明应移除/)
+  assert.equal(foreground.messages[1].role, 'system')
+  assert.equal(foreground.messages[1].content[0].text, '中段系统预设。')
+  assert.equal(foreground.messages[2].role, 'assistant')
+  assert.equal(foreground.messages[2].content[0].text, '后段预填。')
 })

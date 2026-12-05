@@ -429,13 +429,21 @@ export function createNativePlayOrchestrationStrategy(options) {
       userText: userTextOf(payload.messages), userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
+      if (firstStep && typeof options.synchronizeTail === 'function') {
+        await options.synchronizeTail({ sessionId, chat: input.chat, payload })
+      }
+      if (typeof options.ensureSessionPrefix === 'function') await options.ensureSessionPrefix(input)
       const prepared = await prepareTurn()
       if (prepared?.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
+      const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session), frame)
+      const appendText = str(options.systemAppend?.()).trim()
+      const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [
+        ...(appendText && !hasAppend ? [{ name: 'tavern:system-append', text: appendText }] : []),
         ...presetFrontSections(snapshot),
-        ...pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session), frame)
+        ...baseFixed
       ]
       const writingSections = pureWritingSystemSections(fixed, frame, snapshot?.back?.entries)
       recordSystemSections(sessionId, writingSections)
