@@ -3,6 +3,7 @@ import { selectPromptMaterials, fillPromptInputs } from './prompt-materials.js'
 import { normalizePromptUsage } from './prompt-structure.js'
 import { activeChannel } from './image-channels.js'
 import { imageReferenceLimit, imageTransparency } from './image-provider-capabilities.js'
+import { normalizeStoryResolution } from './job-limits.js'
 import { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
 import { effectivePromptPreset, listPromptPresets, promptConfigForTarget, registerPromptPreset, withPromptPreset } from './prompt-presets.js'
 export { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
@@ -106,7 +107,12 @@ export function createImageGenerator(getConfig, generate, defaultUsage = 'plugin
       }
       const draw = generate || (await import('./image-providers.js')).generateImage
       if (getConfig().imageEnabled === false) throw Object.assign(new Error('生图插件已关闭'), { requestMayHaveSucceeded: false })
-      const result = await draw(channel, { ...prepared.parameters, ...prepared, references, width: width ?? prepared.parameters?.width, height: height ?? prepared.parameters?.height, exactSize: true, background, quality },
+      const resolution = width == null && height == null ? normalizeStoryResolution(config.imageStoryResolution) : ''
+      const [defaultWidth, defaultHeight] = resolution.split('x').map(Number)
+      const result = await draw(channel, { ...prepared.parameters, ...prepared, references,
+        width: width ?? (resolution ? defaultWidth : prepared.parameters?.width),
+        height: height ?? (resolution ? defaultHeight : prepared.parameters?.height),
+        exactSize: true, resolutionOverride: Boolean(resolution), negativePromptEnabled: config.negativePromptEnabled !== false, background, quality },
         { signal, maxImageBytes })
       return { data: result.bytes, mediaType: result.mediaType, provider: channel.provider, model: channel.model, ...(result.seed !== undefined ? { seed: result.seed } : {}), ...(result.usage ? { usage: result.usage } : {}) }
     },

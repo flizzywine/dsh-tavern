@@ -3,17 +3,9 @@
 import { realpathSync } from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
-import officialDesktop from './official-desktop-runtime.cjs'
 import { fileURLToPath } from 'node:url'
 import { SCRIPT_PATH, RUNTIME_HOST, DSH_ROOT, argsBeforeOptionTerminator } from './launcher-environment.mjs'
-import { installProfile, parseInstallHost } from './profile-installation.mjs'
-import { startService, stopService, statusService, openService, bootstrapFrontendOnce } from './service-lifecycle.mjs'
-import { updateApplication, parseUpdateOptions } from './application-update.mjs'
-import { openTavernWindow } from './tavern-window.mjs'
 import { recordUpdateDiagnostic } from './update-diagnostics.mjs'
-import { renderHelp, renderCommandHelp, hasCommand, tavernVersion } from './cli-help.mjs'
-import { renderCompletion } from './cli-completion.mjs'
-import { renderManPage } from './cli-man.mjs'
 
 // Keep the existing import surface while the executable only dispatches commands.
 export { resolveServicePort, resolveDshInvocation } from './launcher-environment.mjs'
@@ -50,23 +42,28 @@ async function main() {
   const action = process.argv[2] || 'status'
   const args = process.argv.slice(3)
   if (action === '-v' || action === '-V' || action === '--version') {
+    const { tavernVersion } = await import('./cli-help.mjs')
     console.log(('dsh-tavern ' + tavernVersion()).trim())
     return
   }
   const helpFlag = args[0] === '-h' || args[0] === '--help'
   const firstOperand = args[0] === '--' ? args[1] : args[0]
-  if (action === 'help' || action === '-h' || action === '--help' || (helpFlag && hasCommand(action))) {
-    const topic = action === 'help'
-      ? (helpFlag ? '' : firstOperand)
-      : (hasCommand(action) ? action : '')
-    if (topic && !hasCommand(topic)) {
-      failUnknown(topic)
+  if (action === 'help' || action === '-h' || action === '--help' || helpFlag) {
+    const { renderHelp, renderCommandHelp, hasCommand } = await import('./cli-help.mjs')
+    if (action === 'help' || action === '-h' || action === '--help' || hasCommand(action)) {
+      const topic = action === 'help'
+        ? (helpFlag ? '' : firstOperand)
+        : (hasCommand(action) ? action : '')
+      if (topic && !hasCommand(topic)) {
+        failUnknown(topic)
+        return
+      }
+      console.log(topic ? renderCommandHelp(topic) : renderHelp())
       return
     }
-    console.log(topic ? renderCommandHelp(topic) : renderHelp())
-    return
   }
   if (action === 'completion') {
+    const { renderCompletion } = await import('./cli-completion.mjs')
     const shell = firstOperand
     if (!shell) {
       console.error('缺少 shell 参数：completion bash|zsh|fish|powershell')
@@ -84,18 +81,20 @@ async function main() {
     return
   }
   if (action === 'man') {
+    const { renderManPage } = await import('./cli-man.mjs')
     process.stdout.write(renderManPage())
     return
   }
   if (action === 'update') process.once('exit', code => updateDiagnostic('updater.exit', { code }))
-  const installHost = action === 'install' ? parseInstallHost(args) : undefined
-  const updateOptions = action === 'update' ? parseUpdateOptions(args) : undefined
+  const installHost = action === 'install' ? (await import('./profile-installation.mjs')).parseInstallHost(args) : undefined
+  const updateOptions = action === 'update' ? (await import('./application-update.mjs')).parseUpdateOptions(args) : undefined
   if (RUNTIME_HOST === 'next' && action !== 'install') {
     throw new Error('Next 由应用管理启动与切换。更新源码后重新运行 install --host next。')
   }
   updateDiagnostic('updater.started', { execPath: process.execPath, electron: process.versions.electron || '', runtimeHost: RUNTIME_HOST, cwd: process.cwd() })
   // Desktop hosts run DSH through the app's own runtime; every command that touches the service needs it.
   if ((RUNTIME_HOST === 'next' && action === 'install') || (RUNTIME_HOST === 'desktop' && ['install', 'update', 'start', 'stop', 'restart', 'status', 'open', 'window'].includes(action))) {
+    const { default: officialDesktop } = await import('./official-desktop-runtime.cjs')
     const executable = RUNTIME_HOST === 'next' ? officialDesktop.discoverNext() : officialDesktop.discover()
     // Run installation and updates under the official app's Electron in Node mode.
     const runner = officialDesktop.runner(executable)
@@ -114,35 +113,37 @@ async function main() {
   }
   switch (action) {
     case 'install':
-      await installProfile(installHost)
+      await (await import('./profile-installation.mjs')).installProfile(installHost)
       break
     case 'update':
-      await updateApplication(updateOptions)
+      await (await import('./application-update.mjs')).updateApplication(updateOptions)
       break
     case 'start':
       {
+        const { startService, bootstrapFrontendOnce } = await import('./service-lifecycle.mjs')
         const state = await startService()
         await bootstrapFrontendOnce(state)
       }
       break
     case 'stop':
-      await stopService()
+      await (await import('./service-lifecycle.mjs')).stopService()
       break
     case 'restart':
-      await stopService()
       {
+        const { stopService, startService, bootstrapFrontendOnce } = await import('./service-lifecycle.mjs')
+        await stopService()
         const state = await startService()
         if (!await bootstrapFrontendOnce(state)) console.log('如页面未恢复连接，请运行 dsh-tavern open，或使用上方完整地址重新进入。')
       }
       break
     case 'status':
-      await statusService()
+      await (await import('./service-lifecycle.mjs')).statusService()
       break
     case 'open':
-      await openService()
+      await (await import('./service-lifecycle.mjs')).openService()
       break
     case 'window':
-      await openTavernWindow()
+      await (await import('./tavern-window.mjs')).openTavernWindow()
       break
     default:
       failUnknown(action)

@@ -209,10 +209,11 @@ export function createSettlementRun(deps) {
     await runPipelineStages([
       { id: 'before', when: () => !afterOnly && turnPending(),
         run: () => pluginApi.runSettlementTasks({ gameId, phase: 'before', signal, onStart }) },
-      { id: 'settle', when: () => !afterOnly, run: async () => {
-        const alongside = turnPending() && !signal?.aborted ? pluginApi.runSettlementTasks({ gameId, phase: 'parallel', signal, onStart })
-          .catch(error => console.warn('dsh-tavern: 插件并行任务失败:', str(error?.message || error))) : null
-        try { await runSettlement(chatId, signal, setOperation) } finally { await alongside }
+      { id: 'settle', when: () => !afterOnly || Boolean(gameId), run: async () => {
+        const alongside = gameId && !signal?.aborted
+          ? pluginApi.runSettlementTasks({ gameId, phase: 'parallel', replyOnly: !turnPending(), signal, onStart })
+            .catch(error => console.warn('dsh-tavern: 插件并行任务失败:', str(error?.message || error))) : null
+        try { if (!afterOnly) await runSettlement(chatId, signal, setOperation) } finally { await alongside }
       } },
       // Tavern's settlement is committed by now: a plugin-task operation keeps the game busy (and stoppable).
       { id: 'after', when: () => Boolean(gameId) && !signal?.aborted,

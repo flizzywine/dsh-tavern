@@ -266,9 +266,9 @@ test('插件结算任务：结算前的在结算待办时运行，结算后的�
   const seen = []
   h.sandbox.taskStateReader.read = async () => h.store.readChat()
   h.sandbox.pluginSettlementProgress = { begin: () => () => {} }
-  h.sandbox.pluginApi.runSettlementTasks = async ({ gameId, phase, around }) => {
+  h.sandbox.pluginApi.runSettlementTasks = async ({ gameId, phase, around, replyOnly }) => {
     const activity = h.tasks.activity(h.get())
-    seen.push(phase + ':' + gameId + ':' + activity.role + ':' + activity.phase)
+    seen.push((replyOnly ? 'reply' : phase) + ':' + gameId + ':' + activity.role + ':' + activity.phase)
     if (around) await around(async operationId => { const inside = h.tasks.activity(h.get()); assert.equal(operationId, inside.operationId); seen.push('inside:' + inside.role + ':' + inside.busy) })
   }
   const jobs = createSettlementJobs({ run: (...args) => h.sandbox.runSettlementCycle(...args), onSettled: () => {} })
@@ -277,6 +277,9 @@ test('插件结算任务：结算前的在结算待办时运行，结算后的�
   assert.deepEqual(seen, ['before:session:settlement:pending', 'parallel:session:settlement:pending', 'after:session:settlement:idle', 'inside:plugin-task:true'])
   assert.equal(h.get().settleStatus, 'done')
   assert.equal(h.tasks.activity(h.get()).busy, false, 'the plugin-task operation is closed afterwards')
+  seen.length = 0
+  await jobs.start('chat', { afterOnly: true })
+  assert.deepEqual(seen, ['reply:session:plugin-task:idle', 'after:session:plugin-task:idle', 'inside:plugin-task:true'])
   jobs.dispose()
 })
 

@@ -224,4 +224,11 @@ class MacroParser extends CstParser {
     }
 }
 
-instance = MacroParser.instance;
+// Defer Chevrotain CstParser analysis until first macro parse so startup pays zero parser-init cost.
+instance = new Proxy({}, {
+    get(_target, prop) {
+        const real = MacroParser.instance;
+        const value = Reflect.get(real, prop, real);
+        return typeof value === 'function' ? value.bind(real) : value;
+    },
+});
