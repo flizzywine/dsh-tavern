@@ -3,12 +3,28 @@ import { readFile } from "node:fs/promises"
 
 import test from 'node:test'
 
-import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
+import { applyTavernSettingsPatch, presentTavernSettings, providerParallelism } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createTavernSettingsRuntime } from '../tavern-plugin/lib/domain/tavern-settings-runtime.js'
 import { createSettingsHandlers } from '../tavern-plugin/lib/rpc/settings.js'
 import { createConversationInitialization } from '../tavern-plugin/lib/domain/conversation-initialization.js'
 
 const settingsModuleSource = await readFile(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
+
+test('每个模型服务单独保存最大并行数，未设置的服务默认 4', () => {
+  assert.equal(providerParallelism({}, 'local-qwen'), 4)
+  let next = applyTavernSettingsPatch({}, { providerParallelism: { provider: 'local-qwen', limit: 1 } })
+  next = applyTavernSettingsPatch(next, { providerParallelism: { provider: 'openai', limit: 8 } })
+  assert.deepEqual(presentTavernSettings(next).providerParallelism, { 'local-qwen': 1, openai: 8 })
+  assert.equal(providerParallelism(next, 'local-qwen'), 1)
+  assert.equal(providerParallelism(next, 'deepseek'), 4)
+  for (const limit of [0, 17, 1.5, '8']) {
+    assert.throws(() => applyTavernSettingsPatch(next, { providerParallelism: { provider: 'openai', limit } }), /最大并行数/)
+  }
+  for (const provider of ['', '__proto__', 3]) {
+    assert.throws(() => applyTavernSettingsPatch(next, { providerParallelism: { provider, limit: 2 } }), /模型服务/)
+  }
+  assert.equal(providerParallelism(next, 'openai'), 8)
+})
 
 test('全局写作 Skill 逐项保存，恢复开启不改动其他 Skill', () => {
   let document = applyTavernSettingsPatch({}, { defaultWritingSkill: { name: 'one', enabled: false } })
