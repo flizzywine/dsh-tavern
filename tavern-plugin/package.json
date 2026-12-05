@@ -3,7 +3,7 @@
   "version": "3.5.0",
   "private": true,
   "type": "module",
-  "main": "lib/index.bundle.mjs",
+  "main": "lib/index.js",
   "dependencies": {
     "jsdom": "26.1.0",
     "parse5": "7.3.0",
@@ -32,7 +32,7 @@
     "@deepseek-ai/dsh-typert-protocol": ">=0.2.0-rc.1 <0.3.0"
   },
   "exports": {
-    ".": "./lib/index.bundle.mjs",
+    ".": "./lib/index.js",
     "./client": "./lib/client.js",
     "./cordis-inspect": "./lib/cordis-inspect.js",
     "./package.json": "./package.json",

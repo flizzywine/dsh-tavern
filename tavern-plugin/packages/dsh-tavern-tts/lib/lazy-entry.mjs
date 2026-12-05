@@ -7,7 +7,7 @@ export async function apply(ctx, config = {}) {
   let child = null
   const mount = async () => {
     try {
-      const mod = await import('./index.bundle.mjs')
+      const mod = await import('./index.js')
       if (disposed) return
       child = ctx.plugin({ name, apply: childCtx => mod.apply(childCtx, config) })
       await child.await()

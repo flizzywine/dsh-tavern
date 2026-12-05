@@ -98,7 +98,6 @@ async function main() {
   const temp = path.join(source, 'output')
   mkdirSync(temp, { recursive: true })
   run(path.join(source, 'bin/build-tavern-client.mjs'), [], { cwd: source, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } })
-  run(path.join(source, 'bin/build-tavern-server.mjs'), [], { cwd: source, env: { ...process.env, TEMP: temp, TMP: temp, TMPDIR: temp } })
 
   const base = values.since ? git(source, ['rev-parse', '--verify', values.since + '^{commit}']).toString().trim() : ''
   const list = args => git(source, [...args, '-z', '--', ...RUNTIME_PATHS]).toString('utf8').split('\0').filter(Boolean)
