@@ -9,8 +9,8 @@ const require = createRequire(import.meta.url)
 const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8').then(source => source.replace(/\r\n/g, '\n'))
 
 async function stageViews() {
-  const entry = await read('packages/dsh-tavern-stage/src/client/entry.js')
-  const start = entry.indexOf('function createStageAssetPackViews(core) {'), end = entry.indexOf('__STAGE_FEATURES__', start)
+  const entry = await read('packages/dsh-tavern-stage/src/client/asset-pack-views-module.js')
+  const start = entry.indexOf('function createStageAssetPackViews(core) {'), end = entry.indexOf('export {createStageAssetPackViews};', start)
   const sources = {
     __STAGE_CARD_STAGE_MODE__: 'packages/dsh-presentation-protocol/src/card-stage-mode.cjs',
     __STAGE_ASSET_PACK_GEN_UI__: 'packages/dsh-tavern-stage/src/client/asset-pack-gen-ui.js',

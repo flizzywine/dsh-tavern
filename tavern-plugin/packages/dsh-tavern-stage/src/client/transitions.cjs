@@ -42,17 +42,17 @@ function dispose() {
     disposed = true;
     releaseAll(new Set([...timers, ...animations]));
 }
-// skin transitions. The system's reduced-motion preference (a
-// short fade instead, theme.css «stage skin: transitions») and CONFIG 减少动态 (no transition) as one value.
-const SKIN_TX_REDUCED_MS = 150;
-function skinTxSystemReduced() {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+// skin transitions: 应用内 CONFIG「减少动态」（同步至 <html data-dsh-motion="reduced">）为唯一关闭动效开关，
+// 不因系统 prefers-reduced-motion 而隐式关闭舞台转场。
+function skinTxReduced(reducedMotion) {
+    if (reducedMotion) return true;
+    return Boolean(typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced');
 }
 // How long a surface's leave keeps it mounted: 0 = it goes at once (no leave declared, or CONFIG 减少动态).
 function skinTxLeaveMs(skin, surface, reducedMotion) {
     const leave = skin?.transitions?.[surface]?.leave;
-    if (!leave || reducedMotion) return 0;
-    return skinTxSystemReduced() ? SKIN_TX_REDUCED_MS : (leave.delay || 0) + leave.ms;
+    if (!leave || skinTxReduced(reducedMotion)) return 0;
+    return (leave.delay || 0) + leave.ms;
 }
 // A surface that closes keeps rendering (data-leaving, inert) for its leave: derived in render, so the same instance stays
 // mounted (its scroll and focus state) and reopening during the leave simply plays the enter again.
@@ -76,9 +76,10 @@ function useSkinSweep(skin, events, reducedMotion, speaker) {
     const previous = React.useRef(null), spoke = React.useRef(speaker);
     const [sweep, setSweep] = React.useState(null);
     const transitions = skin?.transitions;
+    const eventSignature = events ? Object.keys(events).sort().map(key => key + '=' + String(events[key])).join('|') : '';
     React.useEffect(() => {
         const before = previous.current, said = spoke.current; previous.current = events; spoke.current = speaker;
-        if (disposed || !before || !transitions || reducedMotion || skinTxSystemReduced()) return;
+        if (disposed || !before || !transitions || skinTxReduced(reducedMotion)) return;
         for (const [surface, value] of Object.entries(events)) {
             if (before[surface] === value) continue;
             const phase = surface === 'page' ? 'enter' : value ? 'enter' : 'leave';
@@ -86,7 +87,7 @@ function useSkinSweep(skin, events, reducedMotion, speaker) {
             if (!t?.shapes || t.sameSpeaker && said !== speaker) continue;
             setSweep(current => ({serial: (current?.serial || 0) + 1, surface, phase, t}));
         }
-    });
+    }, [eventSignature, transitions, reducedMotion, speaker]);
     React.useEffect(() => {
         if (disposed || !sweep) return undefined;
         const longest = Math.max(...sweep.t.shapes.map(shape => shape.delay || 0));
@@ -155,8 +156,10 @@ function skinPlayParts(surface, p, phase, owner) {
     const pose = p.pose, enter = phase === 'enter';
     const moved = pose ? `translate(${pose.dx || 0}%, ${pose.dy || 0}%) rotate(${pose.rot || 0}deg) scale(${pose.scale ?? 1})` : null, rest = 'translate(0%, 0%) rotate(0deg) scale(1)';
     // A part without a box of its own (display: contents, the art backlog's head) stands for its children.
+    // 先批量读取样式与几何信息，再统一取消旧动画与启动新动画，避免读写交错触发同步重排。
     const parts = node => Array.from(node.children).flatMap(part => getComputedStyle(part).display === 'contents' ? parts(part) : [part]);
-    parts(surface).filter(part => part.getClientRects().length).forEach((part, i) => {
+    const visibleParts = parts(surface).filter(part => part.getClientRects().length);
+    visibleParts.forEach((part, i) => {
         releaseAll(skinPartAnimations.get(part) || []);
         const timing = {duration: p.ms, delay: (p.delay || 0) + Math.min(i, 7) * (p.stagger || 0), easing: stageSkinTxEase(p.ease), fill: enter ? 'backwards' : 'forwards', composite: 'add'};
         const played = [];
@@ -170,11 +173,13 @@ function skinPlayParts(surface, p, phase, owner) {
 // their start (32 px below, their pose) before the surface's first frame is painted.
 function useSkinParts(rootRef, skin, events, reducedMotion) {
     const previous = React.useRef({}), owned = React.useRef(new Set());
+    const transitions = skin?.transitions;
+    const openSignature = events ? Object.keys(SKIN_TX_PART_SURFACES).map(key => key + '=' + (events[key] ? '1' : '0')).join('|') : '';
     React.useLayoutEffect(() => () => releaseAll(owned.current), []);
     React.useLayoutEffect(() => {
         const before = previous.current; previous.current = events;
-        const root = rootRef.current, transitions = skin?.transitions;
-        if (disposed || !root || !transitions || reducedMotion || skinTxSystemReduced()) return;
+        const root = rootRef.current;
+        if (disposed || !root || !transitions || skinTxReduced(reducedMotion)) return;
         for (const [surface, selector] of Object.entries(SKIN_TX_PART_SURFACES)) {
             const open = Boolean(events[surface]);
             if (open === Boolean(before[surface])) continue;
@@ -182,7 +187,7 @@ function useSkinParts(rootRef, skin, events, reducedMotion) {
             const element = layer && root.querySelector(selector);
             if (element) skinPlayParts(element, layer, open ? 'enter' : 'leave', owned.current);
         }
-    });
+    }, [openSignature, transitions, reducedMotion]);
 }
 return {useLeave:useSkinLeave, useSweep:useSkinSweep, useParts:useSkinParts, Sweep:SkinSweep, leaveMs:skinTxLeaveMs, playParts:skinPlayParts, dispose};
 }

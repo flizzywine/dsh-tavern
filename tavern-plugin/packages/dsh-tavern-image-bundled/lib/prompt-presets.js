@@ -58,6 +58,16 @@ export const DEFAULT_MODULAR_TEMPLATE = {
   ] },
 }
 
+export const STORY_AGENT_PROMPT_PRESET = {
+  id: 'story-agent-default', name: 'Agent 剧情插画', enabled: true,
+  structure: { format: 'auto', purpose: 'generate', targets: [], blocks: [
+    { kind: 'output', title: '选景与分镜', format: 'auto', text: '优先画用户指定的情节；否则选最能交代本段叙事变化的可见瞬间。每张只画一个时点，用合适景别呈现主体、关系和动作。多张时选择不同叙事瞬间。' },
+    { kind: 'scene', title: '画面描述', text: '' },
+    { kind: 'library', title: '人物与服装', text: '以画面锚点的穿着、道具和在场人物为准。同名、生疏别名、当段穿着或指定画风不确定时，Agent 按需查询素材。已确认资料直接使用。' },
+    { kind: 'rule', title: '画面一致性', text: '多人场面写清谁对谁做什么、每人站位、视线与道具归属。服装、天气、时段和光线遵循正文，省略无依据的细节。画风沿用本次选项或当前配置。台词只转化为可见表情和动作。' },
+  ] },
+}
+
 // Galgame styles describe only how to paint; the request names the subject. Style text without a usage applies to every
 // request, a block with a usage adds what only that use needs: an empty background, a character on a transparent
 // background (sprites, avatars) or a character sheet.
@@ -86,6 +96,7 @@ export const GALGAME_STYLE_PRESETS = [
 
 export const BUILTIN_PROMPT_PRESETS = [
   STRUCTURED_PROMPT_TEMPLATE,
+  STORY_AGENT_PROMPT_PRESET,
   EXAMPLE_PROMPT_PRESET,
   // Adds nothing: callers that write the whole prompt name it to send the prompt as written.
   { id: 'no-style', name: '不加画风', independent: true },
@@ -443,13 +454,14 @@ function structureWithStyles(structure, config, usage, mode) {
 }
 
 /** Deterministically adds active profile guidance to a finished prompt for both direct and planned jobs. */
-export function composePresetText(text, config = {}, backend = '', { maxLength = 12000, usage } = {}) {
+export function composePresetText(text, config = {}, backend = '', { maxLength = 12000, usage, extendSubject } = {}) {
   const preset = effectivePromptPreset(config)
   const mode = resolvePromptMode(config, backend)
   const structure = structureWithStyles(preset?.structure, config, usage, mode)
   const addition = textForMode(preset, mode)
   if (mode === 'structured') return appendStructuredSection(applyStructurePositive(String(text ?? '').trim(), structure, mode, usage), '风格补充', addition)
-  const base = applyStructurePositive(clean(text, maxLength), structure, mode, usage)
+  const bounded = clean(text, maxLength)
+  const base = applyStructurePositive(extendSubject ? extendSubject(bounded) : bounded, structure, mode, usage)
   if (!addition || base.toLowerCase().includes(addition.toLowerCase())) return base
   return [base, addition].filter(Boolean).join(mode === 'tags' ? ', ' : '. ')
 }

@@ -59,7 +59,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
             json: async () => JSON.parse(text), clone: () => response(value, status) };
     }
     function warn(name) {
-        if (modes[name] !== 'unsupported') w.console?.warn?.('[TavernHelper] ' + name + ': 当前宿主使用兼容返回值');
+        if (modes[name] !== 'unsupported') w.console?.warn?.((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperCompatApi.5f4d963e", { p0: name }) : ('[TavernHelper] ' + name + ': 当前宿主使用兼容返回值')));
         modes[name] = 'unsupported';
     }
     const uuid = () => w.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
@@ -281,7 +281,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     }
     constant('RawCharacter', RawCharacter);
 
-    const personaKey = name => !name || name === 'current' ? state().playerName || '你' : String(name);
+    const personaKey = name => !name || name === 'current' ? state().playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : String(name);
     const personaRecord = name => ({ avatar_id: personaKey(name) + '.png', avatar: personaKey(name) + '.png', name: personaKey(name), title: '', description: '', position: 0, depth: 2, role: 0, lorebook: '', connections: [], is_default: false, ...copy(library().personas[personaKey(name)]) });
     expose('getPersonaNames', () => [...new Set([personaKey('current'), ...Object.keys(library().personas)])]);
     expose('getPersonaIds', () => w.getPersonaNames().map(name => personaRecord(name).avatar_id));

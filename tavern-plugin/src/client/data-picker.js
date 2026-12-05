@@ -26,16 +26,16 @@ function cfgFormat(value) {
     if (value === null || value === undefined) return "—";
     if (Array.isArray(value)) return value.map(cfgFormat).join("、");
     if (typeof value === "number") return String(Math.round(value * 100) / 100);
-    if (typeof value === "boolean") return value ? "开" : "关";
+    if (typeof value === "boolean") return value ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关");
     if (typeof value === "object") return "{…}";
     return String(value);
 }
 function cfgTypeName(entry) {
-    if (entry.branch) return entry.children.length + " 项";
+    if (entry.branch) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: entry.children.length }) : (entry.children.length + " 项"));
     const v = entry.node.value, t = entry.node.type;
-    if (t === "number" || typeof v === "number") return "数字";
-    if (t === "boolean" || typeof v === "boolean") return "开关";
-    if (typeof v === "string") return CFG_HEX.test(v) ? "颜色" : "文字";
+    if (t === "number" || typeof v === "number") return (globalThis.__dshTavernT?.("common.7a4dc825") ?? "数字");
+    if (t === "boolean" || typeof v === "boolean") return (globalThis.__dshTavernT?.("dataPicker.d7716c4a") ?? "开关");
+    if (typeof v === "string") return CFG_HEX.test(v) ? (globalThis.__dshTavernT?.("dataPicker.8ef48860") ?? "颜色") : (globalThis.__dshTavernT?.("dataPicker.f4d3dab8") ?? "文字");
     return "";
 }
 function cfgAccepts(want, entry, selfKey, selfModId) {
@@ -99,7 +99,7 @@ function CfgChip(props) {
     const h = React.createElement, p = props || {};
     return h("span", { className: "fork-cfg-chip", title: p.label + " " + p.path }, h("b", null, p.label), p.path);
 }
-const CFG_NEED = { number: "只能选数字", colour: "只能选颜色", boolean: "只能选开关" };
+const CFG_NEED = { number: (globalThis.__dshTavernT?.("dataPicker.e6b34e5d") ?? "只能选数字"), colour: (globalThis.__dshTavernT?.("dataPicker.08d8e20b") ?? "只能选颜色"), boolean: (globalThis.__dshTavernT?.("dataPicker.20e47da2") ?? "只能选开关") };
 function DataPicker(props) {
     const h = React.createElement, p = props || {};
     const index = React.useMemo(() => cfgIndex(p.sources), [p.sources]);
@@ -191,12 +191,12 @@ function DataPicker(props) {
     };
     // Crumbs: 「匹配 N 项」 while filtering, 「全部」 at the top, else 全部 › source › … (buttons that jump back up).
     let crumbs;
-    if (query) crumbs = [h("span", { key: "n", className: "fork-cfg-crumb is-current" }, "匹配 " + options.length + " 项")];
-    else if (!at) crumbs = [h("span", { key: "all", className: "fork-cfg-crumb is-current" }, "全部")];
+    if (query) crumbs = [h("span", { key: "n", className: "fork-cfg-crumb is-current" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("dataPicker.6f67db40", { p0: options.length }) : ("匹配 " + options.length + " 项")))];
+    else if (!at) crumbs = [h("span", { key: "all", className: "fork-cfg-crumb is-current" }, (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"))];
     else {
         const chain = []; let node = at; while (node) { chain.unshift(node); node = node.parent; }
         const crumbButton = (key, text, onClick, current) => h("button", { key, type: "button", tabIndex: -1, className: "fork-cfg-crumb" + (current ? " is-current" : ""), onClick }, text);
-        crumbs = [crumbButton("all", "全部", () => crumb(-1)), h("i", { key: "s0", className: "fork-cfg-sep", "aria-hidden": true }, "›"), crumbButton("src", at.label, crumbSource, false)];
+        crumbs = [crumbButton("all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"), () => crumb(-1)), h("i", { key: "s0", className: "fork-cfg-sep", "aria-hidden": true }, "›"), crumbButton("src", at.label, crumbSource, false)];
         chain.forEach((entry, i) => crumbs.push(h("i", { key: "s" + (i + 1), className: "fork-cfg-sep", "aria-hidden": true }, "›"), crumbButton("c" + i, entry.name, () => crumb(i), i === chain.length - 1)));
     }
     const need = CFG_NEED[p.want];
@@ -228,17 +228,17 @@ function DataPicker(props) {
                 h("span", { className: "fork-cfg-opt-label" }, name),
                 !pre && entry.node.description ? h("span", { className: "fork-cfg-opt-hint" }, entry.node.description) : null),
             entry.branch ? null : h("span", { className: "fork-cfg-opt-value" }, typeof v === "string" && CFG_HEX.test(v) ? h("span", { className: "fork-inline-swatch", style: { "--swatch": v } }) : null, cfgFormat(v)),
-            h("span", { className: "fork-cfg-opt-type" }, self ? "自身" : cfgTypeName(entry)),
-            entry.branch ? h("span", { className: "fork-cfg-drill", title: "展开", "aria-hidden": true }, "›") : null);
+            h("span", { className: "fork-cfg-opt-type" }, self ? (globalThis.__dshTavernT?.("dataPicker.e60de50d") ?? "自身") : cfgTypeName(entry)),
+            entry.branch ? h("span", { className: "fork-cfg-drill", title: (globalThis.__dshTavernT?.("common.b0e24833") ?? "展开"), "aria-hidden": true }, "›") : null);
     };
     let body;
     if (!p.sources) body = p.error ? h("div", { className: "fork-cfg-empty", role: "alert" }, "⚠ ", p.error) : h(PanelLoading, { count: 4 });
-    else if (!rows.length || !options.length && query) body = h(EmptyState, { compact: true, query, text: query ? "" : "没有数据" });
+    else if (!rows.length || !options.length && query) body = h(EmptyState, { compact: true, query, text: query ? "" : (globalThis.__dshTavernT?.("dataPicker.fab15b01") ?? "没有数据") });
     else body = h("div", { className: "fork-cfg-rows", style: { height: total } }, Array.from({ length: last - first }, (_, i) => renderRow(first + i)));
     const field = h("div", { className: "fork-cfg-pick-field" },
         value ? h(CfgChip, { label: index.labels[value.source] || value.source, path: value.path }) : null,
-        h(SearchBox, { bare: true, inputRef: input, inputClassName: "fork-cfg-pick-input", label: p.label || (p.insert ? "插入引用" : "选择数据"),
-            placeholder: p.placeholder || (p.insert ? "插入引用…" : value ? "换一个…" : "搜索或浏览…"), value: q, spellCheck: false,
+        h(SearchBox, { bare: true, inputRef: input, inputClassName: "fork-cfg-pick-input", label: p.label || (p.insert ? (globalThis.__dshTavernT?.("dataPicker.7fa8aacd") ?? "插入引用") : (globalThis.__dshTavernT?.("dataPicker.d230e22c") ?? "选择数据")),
+            placeholder: p.placeholder || (p.insert ? (globalThis.__dshTavernT?.("dataPicker.66571ac8") ?? "插入引用…") : value ? (globalThis.__dshTavernT?.("dataPicker.2f11fd93") ?? "换一个…") : (globalThis.__dshTavernT?.("dataPicker.e48dc8cb") ?? "搜索或浏览…")), value: q, spellCheck: false,
             onChange: text => { setQ(text); setActive(0); if (!open) setOpen(true); }, onKeyDown: keys,
             inputProps: { id: id + "-input", role: "combobox", autoComplete: "off", "aria-expanded": open, "aria-controls": listId, "aria-autocomplete": "list",
                 "aria-activedescendant": open && activeRow >= 0 ? optionId(activeRow) : undefined,
@@ -248,7 +248,7 @@ function DataPicker(props) {
         field,
         open ? h("div", { className: "fork-cfg-drop" + (p.inline ? "" : " fk-surface"), "data-level": p.inline ? undefined : "popover", onPointerDown: event => { if (!(event.target.closest && event.target.closest("input"))) event.preventDefault(); } },
             h("div", { className: "fork-cfg-crumbs" }, crumbs, need ? h("span", { className: "fork-cfg-need" }, need) : null),
-            h("div", { ref: list, id: listId, role: "listbox", "aria-label": p.label || "数据", className: "fork-cfg-list", onScroll: event => setScroll(event.currentTarget.scrollTop) }, body)) : null);
+            h("div", { ref: list, id: listId, role: "listbox", "aria-label": p.label || (globalThis.__dshTavernT?.("dataPicker.54b8a90b") ?? "数据"), className: "fork-cfg-list", onScroll: event => setScroll(event.currentTarget.scrollTop) }, body)) : null);
 }
 
 // ---- formula box ----
@@ -326,7 +326,7 @@ function FormulaInput(props) {
     React.useEffect(function () {
         if (!p.evaluate) return undefined;
         const mine = ++ticket.current;
-        if (!text.trim()) { setResult({ error: { message: "公式是空的" } }); return undefined; }
+        if (!text.trim()) { setResult({ error: { message: (globalThis.__dshTavernT?.("dataPicker.bc7f5d5f") ?? "公式是空的") } }); return undefined; }
         const timer = setTimeout(() => {
             Promise.resolve(p.evaluate(text)).then(r => { if (mine === ticket.current) setResult(r || {}); }, e => { if (mine === ticket.current) setResult({ error: { message: e && e.message || String(e) } }); });
         }, 160);
@@ -377,18 +377,18 @@ function FormulaInput(props) {
     let line = null;
     if (result && result.error) {
         line = h("div", { className: "fork-cfg-result is-warn", role: "alert" }, "⚠ ", result.error.message,
-            position !== null ? h("button", { type: "button", className: "fork-cfg-link fork-cfg-at", onClick: () => placeCaret(position) }, "第 " + (position + 1) + " 个字") : null);
+            position !== null ? h("button", { type: "button", className: "fork-cfg-link fork-cfg-at", onClick: () => placeCaret(position) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("dataPicker.d178a973", { p0: position + 1 }) : ("第 " + (position + 1) + " 个字"))) : null);
     } else if (result && "value" in result) {
         const v = result.value, low = typeof p.min === "number" ? p.min : null, high = typeof p.max === "number" ? p.max : null;
         const clamped = typeof v === "number" && ((low !== null && v < low) || (high !== null && v > high)) ? Math.min(Math.max(v, low ?? v), high ?? v) : null;
         line = h("div", { className: "fork-cfg-result", "aria-live": "polite" }, "= ", h("b", null, cfgFormat(v) + (typeof v === "number" ? unit : "")),
-            clamped !== null ? h("span", { className: "fork-cfg-meta" }, " 超出 " + low + "–" + high + "，按 " + cfgFormat(clamped)) : null);
+            clamped !== null ? h("span", { className: "fork-cfg-meta" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("dataPicker.0e8ca1ff", { p0: low, p1: high, p2: cfgFormat(clamped) }) : (" 超出 " + low + "–" + high + "，按 " + cfgFormat(clamped)))) : null);
     }
     return h("div", { className: "fork-cfg-formula" },
-        h("div", { ref: box, className: "fork-cfg-formula-box", contentEditable: true, suppressContentEditableWarning: true, role: "textbox", "aria-label": p.label || "公式", "aria-multiline": false,
-            spellCheck: false, "data-placeholder": p.placeholder || "例：{变量:/hp} / {变量:/hp_max} * 100", "aria-invalid": position !== null || undefined,
+        h("div", { ref: box, className: "fork-cfg-formula-box", contentEditable: true, suppressContentEditableWarning: true, role: "textbox", "aria-label": p.label || (globalThis.__dshTavernT?.("common.3f27035a") ?? "公式"), "aria-multiline": false,
+            spellCheck: false, "data-placeholder": p.placeholder || (globalThis.__dshTavernT?.("dataPicker.048e2c06") ?? "例：{变量:/hp} / {变量:/hp_max} * 100"), "aria-invalid": position !== null || undefined,
             onInput: changed, onKeyDown: keys, onPaste: paste }),
         line,
         h(DataPicker, { sources: p.sources, error: p.sourcesError, want: "number", selfKey: p.selfKey, selfModId: p.selfModId, insert: true, inline: p.inline, inputRef: picker, onPick: insert }),
-        h("div", { className: "fork-cfg-meta" }, "+ − × ÷ ( ) min max round clamp abs · 输入 { 插入引用"));
+        h("div", { className: "fork-cfg-meta" }, (globalThis.__dshTavernT?.("dataPicker.be205be4") ?? "+ − × ÷ ( ) min max round clamp abs · 输入 { 插入引用")));
 }

@@ -55,18 +55,18 @@ try {
   if (!running.ctx.get('tavern')?.apiVersion) throw Error('DSH 已启动，但酒馆插件未激活，请查看上方启动日志。')
   const address = running.ctx.get('webServer')?.server?.address()
   if (!address?.port) throw Error('酒馆的 Web 服务未启动。')
-  const version = await new Promise((resolve, reject) => {
+  const probe = await new Promise((resolve, reject) => {
     const request = get({ hostname: '127.0.0.1', port: address.port, path: '/version', agent: false,
       signal: AbortSignal.timeout(5000) }, async response => {
       try {
         let body = ''
         for await (const chunk of response.setEncoding('utf8')) body += chunk
-        resolve(response.statusCode === 200 && JSON.parse(body).pkgVersion)
+        resolve({ statusCode: response.statusCode, version: response.statusCode === 200 ? JSON.parse(body).pkgVersion : '' })
       } catch (error) { reject(error) }
     })
     request.on('error', reject)
   })
-  if (!version) throw Error('酒馆 HTTP 路由未响应。')
+  if (!probe.version) throw Error(`酒馆 HTTP 路由未响应（/version 返回 HTTP ${probe.statusCode ?? '未知'}）。`)
   console.log('桌面酒馆启动验证通过：插件已激活，HTTP 路由可用。')
 } finally {
   try { await running?.ctx.fiber.dispose() }

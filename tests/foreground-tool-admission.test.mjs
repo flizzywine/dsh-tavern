@@ -325,15 +325,15 @@ test('Tavern native executor overrides an inherited program executor only in its
     const programTool = {
       name: 'run_code', description: 'Program', parameters: { type: 'object', properties: {} },
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-      execute: () => assert.fail('Tavern inherited the program root')
+      execute: async () => assert.fail('Tavern inherited the program root')
     }
-    const programRegistry = {
+    const programRoot = {
       register: () => () => {},
       include: () => () => {},
       get: name => name === 'run_code' ? programTool : undefined,
       getAll: () => [programTool]
     }
-    h.ctx.tools.setRoot(programRegistry)
+    h.ctx.tools.setRoot(programRoot)
     h.ctx.tools.register({ name: 'submit_story', description: '提交', parameters: { type: 'object', properties: {} },
       output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] }, execute: async () => 'ok' })
     await useNativeTools(h.target.agent.ctx)
@@ -341,6 +341,9 @@ test('Tavern native executor overrides an inherited program executor only in its
     await h.target.agent.whenIdle()
     assert.equal(received.length, 1)
     assert.deepEqual(received[0].map(tool => tool.name), ['submit_story'])
+    if (typeof h.ctx.tools.selectRoot === 'function') {
+      assert.equal(h.ctx.tools.selectRoot(), programRoot, 'deployment registry remains unchanged')
+    }
     assert.deepEqual(h.ctx.tools.getAll().map(tool => tool.name), ['run_code'], 'deployment root remains unchanged')
     assert.deepEqual(h.ctx.tools.getAll(h.target.agent).map(tool => tool.name), ['submit_story'])
     return

@@ -53,18 +53,17 @@ export const BUNDLED_TAVERN_PLUGINS = Object.freeze([
     source: ['tavern-plugin', 'packages', 'dsh-tavern-STcontext'],
     preserveExternalInstalls: true,
   },
-  {
-    folder: 'dsh-tavern-style-recall',
-    packageName: 'dsh-tavern-style-recall',
-    source: ['tavern-plugin', 'packages', 'dsh-tavern-style-recall'],
-  },
-  {
-    folder: 'dsh-tavern-character-design',
-    packageName: 'dsh-tavern-character-design',
-    source: ['tavern-plugin', 'packages', 'dsh-tavern-character-design'],
-    defaultDisabled: true,
-  },
 ])
+
+/** 已整合进酒馆核心或其他内置插件而废弃的旧内置插件目录；同步时仅清理带 builtin 标记的旧副本，保留用户自建或 Git 检出目录。 */
+export const RETIRED_BUNDLED_TAVERN_PLUGINS = Object.freeze([
+  'dsh-tavern-character-design',
+  'dsh-tavern-style-recall',
+])
+const RETIRED_PLUGIN_REASONS = Object.freeze({
+  'dsh-tavern-character-design': '已整合进侧边导演，移除旧内置插件副本',
+  'dsh-tavern-style-recall': '已整合进剧本库，移除旧内置插件副本',
+})
 
 /** 与 image 插件一致：构建输入、测试、仓库元数据都不进插件目录。 */
 const SKIP_NAMES = new Set(['node_modules', '.git', 'src', 'tests', 'build.mjs', '.github'])
@@ -293,6 +292,27 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
   }
 }
 
+function retireOne({ dataRoot, folder }) {
+  const target = path.join(dataRoot, 'plugins', folder)
+  if (!existsNoFollow(target)) return null
+  const stat = lstatSync(target)
+  if (stat.isSymbolicLink() || !stat.isDirectory()) return null
+  if (existsNoFollow(path.join(target, '.git')) || existsNoFollow(path.join(target, '.dsh-card.json'))) return null
+  const recorded = readJson(path.join(target, SOURCE_FILE))
+  if (recorded?.kind !== 'builtin') return null
+  const installed = readJson(path.join(target, 'package.json'))
+  const installedVersion = String(installed?.version ?? '').trim() || null
+  rmSync(target, { recursive: true, force: true })
+  return {
+    action: 'retired',
+    reason: RETIRED_PLUGIN_REASONS[folder] || '已整合进酒馆，移除旧内置插件副本',
+    version: null,
+    installedVersion,
+    target,
+    packageName: folder,
+  }
+}
+
 export function installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, profileDependencies, packageName, logger = console } = {}) {
   const results = []
   for (const definition of BUNDLED_TAVERN_PLUGINS) {
@@ -302,6 +322,15 @@ export function installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, 
     } catch (error) {
       logger.warn?.('[Tavern 插件] 内置插件 ' + definition.packageName + ' 安装失败（不影响 Tavern 使用）：' + (error?.message || error))
       results.push({ action: 'failed', reason: String(error?.message || error), version: null, target: null, installedVersion: null, packageName: definition.packageName })
+    }
+  }
+  for (const folder of RETIRED_BUNDLED_TAVERN_PLUGINS) {
+    if (packageName && folder !== packageName) continue
+    try {
+      const retired = retireOne({ dataRoot, folder })
+      if (retired) results.push(retired)
+    } catch (error) {
+      logger.warn?.('[Tavern 插件] 废弃内置插件 ' + folder + ' 清理失败（不影响 Tavern 使用）：' + (error?.message || error))
     }
   }
   return results

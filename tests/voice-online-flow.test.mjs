@@ -82,6 +82,55 @@ for(const kind of ['minimax','qwen'])test(`${kind} only: new figure -> online vo
   api.close({scope:preview.scope})
 })
 
+// A voice ID pasted into a service's search box (火山引擎: a voice opened later in the console, one trained on the account):
+// a row of its own, saved and auditioned like a listed voice; 火山引擎 judges it, and a refusal says why in its words.
+test('火山引擎: a pasted voice ID is a row, saved, auditioned with that speaker; a refusal shows Volcengine\'s reason',async t=>{
+  const calls=[]
+  let reply=()=>new Response(JSON.stringify({code:0,data:Buffer.alloc(100).toString('base64')})+'\n'+JSON.stringify({code:20000000}))
+  const root=new URL('../.tmp/',import.meta.url);await mkdir(root,{recursive:true})
+  const library=createAssetPackService({assetRoot:await mkdtemp(fileURLToPath(new URL('volc-id-',root))),authorizeLease:async()=>true})
+  const tts=createTts({profileId:'volc-id'})
+  const settings=createServiceSettings({fetch:async(url,options)=>{calls.push({url,body:JSON.parse(options.body)});return reply()},get:()=>({enabled:true,providers:[{id:'volc',kind:'volcengine',config:{resourceId:'seed-icl-2.0'}}],voices:[]}),replace:async()=>{},credentials:()=>({resolve:async()=>({value:'mock-key'}),describe:async()=>({configured:true,writable:true})}),tts})
+  settings.sync()
+  const api=createFigureVoiceAuthoring({getLibrary:()=>library,getTts:()=>tts})
+  t.after(async()=>{api.dispose();settings.dispose();await tts.dispose();await library.dispose()})
+  let pack=(await library.createPack({name:'测试',expectedRevision:null})).snapshot
+  pack=(await library.createFigure({packId:pack.manifest.id,expectedRevision:pack.revision,figure:{schemaVersion:1,id:FIGURE_ID,name:'新人物',enabled:true,outfits:[]}})).snapshot
+  const figureId=pack.manifest.figures[0],ctx=ui(),typed='S_my_voice_01'
+  ctx.testVoices=[{id:'zh_female_vv_uranus_bigtts',label:'Vivi 2.0',languages:['zh']}]
+  // VoiceAddVoices' state: 列出的语言, the search box, the custom endpoint's typed voice.
+  const list=(query,current)=>{const states=['zh',query,''];ctx.React.useState=v=>[states.length?states.shift():v,()=>{}];
+    try{return ctx.VoiceAddVoices({binding:{},service:{id:'volc',kind:'volcengine',voiceList:'preset'},serviceKind:'volcengine',bind:{},language:'zh',preview:{of:()=>null},candidate:spec=>spec,picked:null,current,onPick(){},withParams:spec=>spec});}
+    finally{ctx.React.useState=v=>[typeof v==='function'?v():v,()=>{}];}};
+  const search=nodes(list('',undefined).props.tools).find(n=>n.type==='search')
+  assert.equal(search.props.placeholder,'搜名字、风格或音色 ID')
+  const voices=(query,current)=>JSON.parse(JSON.stringify(list(query,current).props.rows.map(r=>[r.voice,r.meta])))
+  assert.deepEqual(voices('',undefined),[['zh_female_vv_uranus_bigtts','']],'nothing typed: the built-in list only')
+  assert.deepEqual(voices('vivi',undefined),[['vivi','音色 ID'],['zh_female_vv_uranus_bigtts','']],'what is typed is offered as an ID first, the matches below')
+  assert.deepEqual(voices('zh_female_vv_uranus_bigtts',undefined),[['zh_female_vv_uranus_bigtts','']],'a listed ID is not repeated')
+  assert.deepEqual(voices('小何',undefined),[],'Chinese words are a search, not an ID')
+  const row=list(typed,undefined).props.rows[0]
+  assert.deepEqual([row.name,row.meta,row.spec.language],[typed,'音色 ID','zh'])
+  assert.deepEqual(JSON.parse(JSON.stringify(row.spec.sources)),{volcengine:{kind:'preset',provider:'volcengine',voiceName:typed}})
+  const writer=ctx.useVoiceWriter({binding:{service:library},pack,figure:pack.figures[figureId],setError:message=>assert.equal(message,''),commitVoice:async job=>{const result=await job(pack);pack=result.snapshot;return result}})
+  await writer.createVoice({...row.spec,name:'我的声音'})
+  const saved=await library.getPackSnapshot({packId:pack.manifest.id}),binding=saved.figures[figureId].voice,spec=saved.manifest.voiceLibrary.voices[binding.voice]
+  assert.deepEqual([spec.name,spec.sources[spec.defaultSource].voiceName],['我的声音',typed])
+  assert.deepEqual(voices('',typed),[[typed,'音色 ID'],['zh_female_vv_uranus_bigtts','']],'the saved ID stays listed when the voice is edited')
+  const audition=async text=>{const input={packId:pack.manifest.id,figureId,expectedRevision:pack.revision,text}
+    let preview=await api.preview(input,'http://localhost')
+    if(preview.status==='confirmation-required')preview=await api.preview({...input,confirmToken:preview.confirmToken},'http://localhost')
+    assert.equal(preview.status,'submitted',JSON.stringify(preview))
+    const result=await tts.jobs.wait(preview.requestId,'dsh-browser');api.close({scope:preview.scope});return result}
+  assert.equal((await audition('你好')).state,'ready')
+  assert.equal(calls.at(-1).body.req_params.speaker,typed)
+  reply=()=>Response.json({code:45002000,message:'speaker not found'},{status:400})
+  const refused=await audition('再试一句')
+  assert.equal(refused.state,'error')
+  assert.equal(refused.error,'VOLCENGINE_INVALID_SPEAKER')
+  assert.match(refused.message,/^火山引擎不认这个音色 ID.*（原文：speaker not found）$/)
+})
+
 // 新建声音 / 编辑声音 list the services set up in 语音后端 (浏览器朗读 is its own); a service that offers no source kind is not listed.
 test('新建声音 services: the catalog order, without 浏览器朗读 or a service with nothing to offer',()=>{
   const ctx=ui()

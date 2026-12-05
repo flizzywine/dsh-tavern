@@ -1,5 +1,5 @@
 'use strict';
-function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, useGalEntryLoader, GalStage, Icon, usePages, portable = () => false}) {
+function createStageViews({React, ReactDOM, window, document, navigation, useBubbles, useGalEntryLoader, GalStage, Icon, usePages, leases = null, portable = () => false}) {
 const cleanups = new Set();
 let disposed = false;
 function own(cleanup) {
@@ -123,48 +123,67 @@ function boundaryType() {
             }
         }
         componentDidCatch(error,info) {
-            window.console?.error('[dsh-tavern-stage] 舞台渲染失败',error,info?.componentStack || '');
+            window.console?.error((globalThis.__dshTavernT?.("stageViews.e3d13cb2") ?? "[dsh-tavern-stage] 舞台渲染失败"),error,info?.componentStack || '');
             this.recover();
         }
         render() {
             if (!this.state.failed) return this.props.children;
             return React.createElement('div',{role:'alert','data-stage-failure':true},
-                React.createElement('p',null,'舞台显示出错，普通聊天仍可使用。'),
-                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},'原因：'+this.state.reason) : null,
+                React.createElement('p',null,(globalThis.__dshTavernT?.("stageViews.35c1999a") ?? "舞台显示出错，普通聊天仍可使用。")),
+                this.state.reason ? React.createElement('p',{'data-stage-failure-reason':true},(globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.5a6c5d1d", { p0: this.state.reason }) : ('原因：'+this.state.reason))) : null,
                 React.createElement('button',{type:'button',onClick:()=>{
                     this.recover(true);
                     if (!galActive.get()) this.setState({failed:false,reason:''});
-                }},'返回普通聊天'));
+                }},(globalThis.__dshTavernT?.("stageViews.3850cff4") ?? "返回普通聊天")));
         }
     };
     return StageBoundary;
 }
+// 舞台借用: while this session's stage can show it (the stage loaded, the card's stage on), the stage is the consumer of its
+// lease, open or not, so a game played on the stage never falls back to its page view just because the player stepped out
+// to the chat; the chat's way back is the opening floor's 回到舞台 (GalStageOpeningEntry). Inside the boundary: a failed
+// stage detaches and the game keeps its page view.
+function StageStandby(props) {
+    const state = useGalOn(props.sessionId);
+    React.useEffect(() => state.available ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.available]);
+    return null;
+}
 function GalStageHost(props) {
     const active = React.useSyncExternalStore(galActive.subscribe,galActive.get);
-    return React.createElement(boundaryType(),{key:props.sessionId},
-        !disposed && active === props.sessionId ? React.createElement(StagePortal,props) : null);
+    const h = React.createElement;
+    return h(boundaryType(),{key:props.sessionId},
+        leases && !disposed ? h(StageStandby,{sessionId:props.sessionId}) : null,
+        !disposed && active === props.sessionId ? h(StagePortal,props) : null);
+}
+// The game borrowing this session's stage, if any (the host's stageLeases).
+function useLease(sessionId) {
+    const subscribe = React.useCallback(changed => leases && sessionId ? leases.subscribe(sessionId, changed) : () => {}, [sessionId]);
+    return React.useSyncExternalStore(subscribe, () => leases && sessionId ? leases.get(sessionId) : null);
 }
 
 // Header button: enter the stage (full screen). Esc opens the stage menu; its 「返回主页面」(or the chat button) leaves.
 function GalStageToggle(props) {
     const state = useGalOn(props.sessionId);
     if (!state.available) return null;
-    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: "进入舞台模式（F12 切换，Esc 打开菜单）", "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, "舞台"));
+    return React.createElement("button", { type: "button", className: "dsh-tavern-btn fork-gal-toggle", title: (globalThis.__dshTavernT?.("stageViews.03d29ea0") ?? "进入舞台模式（F12 切换，Esc 打开菜单）"), "aria-keyshortcuts": "F12", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
+        React.createElement(Icon, { name: "stage", size: 16 }), React.createElement("span", null, (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台")));
 }
 
 // The opening floor's way in: a card that greets the player with a page on
 // entering the stage (a title page, showOn stage-enter) is played there, and its text-mode opening may be blank (an
 // opening setup's greeting) - the floor says so and enters the stage, so it never reads as broken.
+// A game borrowing the stage (舞台借用) is played there too: its floor leads back to the stage, where the game is.
 function GalStageOpeningEntry(props) {
     const state = useGalOn(props.sessionId);
     const pages = usePages ? usePages(props.sessionId) : null;
-    if (!state.available || state.on || !pages?.pages?.some(page => page.showOn?.event === 'stage-enter')) return null;
+    const lease = useLease(props.sessionId);
+    const titlePage = !!pages?.pages?.some(page => page.showOn?.event === 'stage-enter');
+    if (!state.available || state.on || (!titlePage && !lease)) return null;
     const h = React.createElement;
-    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": "舞台游玩" },
-        h("span", null, "本卡支持舞台模式，建议在舞台模式中游玩"),
+    return h("div", { className: "fork-gal-opening-entry", role: "group", "aria-label": (globalThis.__dshTavernT?.("stageViews.4165417d") ?? "舞台游玩") },
+        h("span", null, lease ? (globalThis.__dshTavernT?.("stageViews.3350b9e3") ?? "这局游戏在舞台上进行") : (globalThis.__dshTavernT?.("stageViews.bed9c572") ?? "本卡支持舞台模式，建议在舞台模式中游玩")),
         h("button", { type: "button", className: "dsh-tavern-btn", onClick: () => { if (!disposed) galEnter(props.sessionId); } },
-            h(Icon, { name: "stage", size: 16 }), h("span", null, "进入舞台")));
+            h(Icon, { name: "stage", size: 16 }), h("span", null, lease ? (globalThis.__dshTavernT?.("common.42352ad7") ?? "回到舞台") : (globalThis.__dshTavernT?.("stageViews.9056a684") ?? "进入舞台"))));
 }
 
 return {Host:GalStageHost, Toggle:GalStageToggle, OpeningEntry:GalStageOpeningEntry, dispose};

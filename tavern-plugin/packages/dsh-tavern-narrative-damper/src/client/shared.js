@@ -7,11 +7,11 @@
 
 const TND_PROVIDERS = [
   { value: 'gemini', label: 'Google Gemini Decisions', defaultModel: 'gemini-decision-1', defaultKeyName: 'GEMINI_API_KEY' },
-  { value: 'gemini-compatible', label: 'Gemini Decisions 兼容接口', defaultModel: 'gemini-decision-1', defaultKeyName: 'GEMINI_API_KEY', customUrl: true },
+  { value: 'gemini-compatible', label: (globalThis.__dshTavernT?.("narrativeDamperShared.5f5ddd67") ?? "Gemini Decisions 兼容接口"), defaultModel: 'gemini-decision-1', defaultKeyName: 'GEMINI_API_KEY', customUrl: true },
   { value: 'jev', label: 'Typesafe JEV', defaultModel: 'jev-1.13.0', defaultKeyName: 'TYPESAFE_API_KEY' },
-  { value: 'jev-compatible', label: 'Typesafe JEV 兼容接口', defaultModel: 'jev-1.13.0', defaultKeyName: 'TYPESAFE_API_KEY', customUrl: true },
+  { value: 'jev-compatible', label: (globalThis.__dshTavernT?.("narrativeDamperShared.c540ed9e") ?? "Typesafe JEV 兼容接口"), defaultModel: 'jev-1.13.0', defaultKeyName: 'TYPESAFE_API_KEY', customUrl: true },
   { value: 'openai', label: 'OpenAI Decisions', defaultModel: 'gpt-6-luna', defaultKeyName: 'OPENAI_API_KEY' },
-  { value: 'openai-compatible', label: 'OpenAI Decisions 兼容接口', defaultModel: 'gpt-6-luna', defaultKeyName: 'OPENAI_API_KEY', customUrl: true }
+  { value: 'openai-compatible', label: (globalThis.__dshTavernT?.("narrativeDamperShared.ef2f0997") ?? "OpenAI Decisions 兼容接口"), defaultModel: 'gpt-6-luna', defaultKeyName: 'OPENAI_API_KEY', customUrl: true }
 ]
 
 const TND_KEY_PATTERN = /^[\x21-\x7e]{1,4096}$/
@@ -33,8 +33,8 @@ function tndProviderPatch(config, provider) {
 
 function tndKeyError(value) {
   const text = String(value ?? '').trim()
-  if (!text) return '请填写 API Key 或已生效的环境变量名'
-  return TND_KEY_PATTERN.test(text) ? '' : 'API Key 须为不含空格或中文的可见字符'
+  if (!text) return (globalThis.__dshTavernT?.("narrativeDamperShared.bc8d5d08") ?? "请填写 API Key 或已生效的环境变量名")
+  return TND_KEY_PATTERN.test(text) ? '' : (globalThis.__dshTavernT?.("narrativeDamperShared.8f1b32dd") ?? "API Key 须为不含空格或中文的可见字符")
 }
 
 // 阈值与超时按宿主的边界收紧，避免出现「界面填了 2 却被静默改成 0.5」的落差。
@@ -51,8 +51,8 @@ function tndTimeout(value) {
 }
 
 function tndCredentialText(credential) {
-  if (!credential || credential.configured !== true) return '未配置'
-  return credential.source === 'stored' ? '已配置（安全存储）' : '已配置 · 环境变量 ' + (credential.keyName || '')
+  if (!credential || credential.configured !== true) return (globalThis.__dshTavernT?.("stageAssetPackCardUi.63595e95") ?? "未配置")
+  return credential.source === 'stored' ? (globalThis.__dshTavernT?.("narrativeDamperShared.dfe782ac") ?? "已配置（安全存储）") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("narrativeDamperShared.2548f6fa", { p0: credential.keyName || '' }) : ('已配置 · 环境变量 ' + (credential.keyName || '')))
 }
 
 // 保存成功后喊一声：宿主自己的显示偏好（楼层胶囊的显隐）就是从同一个页面事件重读的。

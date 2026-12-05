@@ -5,7 +5,7 @@
 
 		function tavernPluginAssetUrl(owner, file) {
 			if (typeof file !== "string" || !file || file.split("/").some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
-				throw new TypeError("assetUrl 需要 assets/ 下的相对路径，例如 'map/forest.png'");
+				throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.42915789") ?? "assetUrl 需要 assets/ 下的相对路径，例如 'map/forest.png'"));
 			}
 			return "/api/dsh-tavern/plugin-assets/" + owner.split("/").map(encodeURIComponent).join("/") + "/" + file.split("/").map(encodeURIComponent).join("/");
 		}
@@ -30,6 +30,8 @@
 			// above the input card, so they cannot push the transcript up or sit on top of it.
 			const composerTools = [];
 			const headerTools = [];
+			const modeLaunchers = new Map();
+			const scriptReaderExtensions = [];
 			// Latest reply per session, fed by the observer in the composer dock (reply-observer.js):
 			// the card workbench has no transcript in Tavern's session view, so DSH's own Chat
 			// snapshot (running step blocks + finalized nodes) is the source for every mode.
@@ -62,7 +64,7 @@
 			function ownerOf(service) {
 				const ctx = service && service.ctx;
 				const fiber = ctx && (ctx[Symbol.for("cordis.shadow")] ? Object.getPrototypeOf(ctx) : ctx).fiber;
-				return String(fiber && fiber.name || "插件");
+				return String(fiber && fiber.name || (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"));
 			}
 			function owned(service, register, label) {
 				const ctx = service && service.ctx;
@@ -74,16 +76,16 @@
 				return function () { const index = list.indexOf(entry); if (index >= 0) { list.splice(index, 1); changed(); } };
 			}
 			function action(input, kind) {
-				if (!input || typeof input.label !== "string" || !input.label.trim()) throw new TypeError(kind + " 需要 label");
-				if (typeof input.run !== "function") throw new TypeError(kind + " 需要 run 函数");
-				if (input.when !== undefined && typeof input.when !== "function") throw new TypeError(kind + " 的 when 必须是函数");
+				if (!input || typeof input.label !== "string" || !input.label.trim()) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.51275439", { p0: kind }) : (kind + " 需要 label")));
+				if (typeof input.run !== "function") throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.f7501e2e", { p0: kind }) : (kind + " 需要 run 函数")));
+				if (input.when !== undefined && typeof input.when !== "function") throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.2f750992", { p0: kind }) : (kind + " 的 when 必须是函数")));
 				return { id: String(input.id || input.label), label: input.label.trim(), when: input.when, run: input.run };
 			}
 			// Mode lists retain internal tokens; composer slots also accept public "play".
 			function modesOf(value, label) {
 				const modes = value === undefined ? ["card"] : value;
-				if (!Array.isArray(modes) || modes.length === 0 || modes.length > 8) throw new TypeError(label + " 的 modes 需要 1–8 个模式名");
-				if (!modes.every(function (mode) { return typeof mode === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(mode); })) throw new TypeError(label + " 的 modes 只能用小写字母、数字和连字符");
+				if (!Array.isArray(modes) || modes.length === 0 || modes.length > 8) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.af9f829e", { p0: label }) : (label + " 的 modes 需要 1–8 个模式名")));
+				if (!modes.every(function (mode) { return typeof mode === "string" && /^[a-z][a-z0-9-]{0,31}$/.test(mode); })) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.29b06d34", { p0: label }) : (label + " 的 modes 只能用小写字母、数字和连字符")));
 				return Array.from(new Set(modes));
 			}
 			// The public ReplyState; cardSaved/changed come from the view's cardSave so a direct
@@ -113,11 +115,11 @@
 			}
 			// The input box of a game open in this page, for setInput / submitInput.
 			function composerFor(input, label) {
-				if (!input || typeof input.gameId !== "string" || !input.gameId) throw new TypeError(label + " 需要 gameId");
-				if (typeof input.text !== "string") throw new TypeError(label + " 需要 text 字符串");
+				if (!input || typeof input.gameId !== "string" || !input.gameId) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.3d9eea2b", { p0: label }) : (label + " 需要 gameId")));
+				if (typeof input.text !== "string") throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.eb1ad01b", { p0: label }) : (label + " 需要 text 字符串")));
 				const scope = host && host.sessions && host.sessions.scope(input.gameId);
 				const conversation = host && typeof host.get === "function" && host.get("conversation");
-				if (!scope || !conversation) throw new Error("这一局没有在当前页面打开，无法使用输入框");
+				if (!scope || !conversation) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.13e5ca42") ?? "这一局没有在当前页面打开，无法使用输入框"));
 				return { input: conversation.input.for(scope), text: input.text };
 			}
 			function replySnapshot(sessionId) {
@@ -178,7 +180,7 @@
 						const count = (replyPresenterFailures.get(failureKey) || 0) + 1;
 						replyPresenterFailures.set(failureKey, count);
 						if (count >= 3) replyPresenterDisabled.add(failureKey);
-						try { tavernErrorHub.report("插件 " + presenter.owner, error); } catch (_) {}
+						try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: presenter.owner }) : ("插件 " + presenter.owner)), error); } catch (_) {}
 						continue;
 					}
 					const summary = result && result.fold && typeof result.fold.summary === "string" ? result.fold.summary.replace(/\s+/g, " ").trim() : "";
@@ -229,7 +231,7 @@
 				const busy = workStatusBusy(input);
 				let state = "idle", reason = "idle", error = "";
 				if (input.viewError) { state = "error"; reason = "load"; error = input.viewError; }
-				else if (input.settleStatus === "error") { state = "error"; reason = "settlement"; error = input.settleError || "后台结算失败"; }
+				else if (input.settleStatus === "error") { state = "error"; reason = "settlement"; error = input.settleError || (globalThis.__dshTavernT?.("common.706c1722") ?? "后台结算失败"); }
 				else if (busy) {
 					// A question waiting for the player is not "working": the reply is blocked on
 					// them, and a companion should look at the player rather than busy itself.
@@ -260,7 +262,7 @@
 				for (const entry of Array.from(record.listeners)) {
 					if (!tavernPluginAllowed(entry.owner, record.sessionId)) continue;
 					try { entry.listener(record.state); }
-					catch (error) { try { tavernErrorHub.report("插件 " + entry.owner + " 的工作状态回调", error); } catch (_) {} }
+					catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8af9cca7", { p0: entry.owner }) : ("插件 " + entry.owner + " 的工作状态回调")), error); } catch (_) {} }
 				}
 			}
 			/**
@@ -350,7 +352,7 @@
 				for (const entry of Array.from(set)) {
 					if (!tavernPluginAllowed(entry.owner, entry.sessionId)) continue;
 					try { entry.listener(snapshot ? Object.assign({}, snapshot) : null, cause); }
-					catch (error) { try { tavernErrorHub.report("插件 " + entry.owner + " 的占用锁回调", error); } catch (_) {} }
+					catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.432528c1", { p0: entry.owner }) : ("插件 " + entry.owner + " 的占用锁回调")), error); } catch (_) {} }
 				}
 			}
 			function purgeLease(key) {
@@ -377,11 +379,11 @@
 			}
 			function renewLease(handle, ttlMs) {
 				const ttl = normalizeLeaseTtl(ttlMs);
-				if (ttl === null) throw new TypeError("renew 的 ttlMs 必须是 " + LEASE_MIN_TTL_MS + "–" + LEASE_MAX_TTL_MS + " 的整数");
+				if (ttl === null) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.2cad9e6e", { p0: LEASE_MIN_TTL_MS, p1: LEASE_MAX_TTL_MS }) : ("renew 的 ttlMs 必须是 " + LEASE_MIN_TTL_MS + "–" + LEASE_MAX_TTL_MS + " 的整数")));
 				const key = leaseKey(handle.sessionId, handle.scope);
 				const record = leases.get(key);
 				if (!record || record.leaseId !== handle.leaseId || record.expiresAt <= Date.now()) {
-					const error = new Error("占用已失效：请重新 acquireLease");
+					const error = new Error((globalThis.__dshTavernT?.("pluginExtensions.10986998") ?? "占用已失效：请重新 acquireLease"));
 					error.code = "TAVERN_PLUGIN_LEASE_LOST";
 					error.sessionId = handle.sessionId;
 					error.scope = handle.scope;
@@ -403,18 +405,18 @@
 				return true;
 			}
 			function acquireLease(service, input) {
-				if (!input || typeof input.sessionId !== "string" || !input.sessionId) throw new TypeError("acquireLease 需要 sessionId");
+				if (!input || typeof input.sessionId !== "string" || !input.sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.99eb2353") ?? "acquireLease 需要 sessionId"));
 				const scope = normalizeLeaseScope(input.scope);
-				if (!scope) throw new TypeError("acquireLease 的 scope 只能用小写字母、数字、点、下划线和连字符，并以字母开头");
+				if (!scope) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.7d07b82a") ?? "acquireLease 的 scope 只能用小写字母、数字、点、下划线和连字符，并以字母开头"));
 				const ttl = normalizeLeaseTtl(input.ttlMs);
-				if (ttl === null) throw new TypeError("acquireLease 的 ttlMs 必须是 " + LEASE_MIN_TTL_MS + "–" + LEASE_MAX_TTL_MS + " 的整数");
+				if (ttl === null) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.6b60db8d", { p0: LEASE_MIN_TTL_MS, p1: LEASE_MAX_TTL_MS }) : ("acquireLease 的 ttlMs 必须是 " + LEASE_MIN_TTL_MS + "–" + LEASE_MAX_TTL_MS + " 的整数")));
 				const owner = ownerOf(service);
 				const sessionId = input.sessionId;
 				const key = leaseKey(sessionId, scope);
 				const reason = typeof input.reason === "string" ? input.reason.trim().slice(0, 120) : "";
 				const existing = purgeLease(key);
 				if (existing && existing.owner !== owner) {
-					const error = new Error("这一局已有插件占用 " + scope + "：" + existing.owner);
+					const error = new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.9924d62b", { p0: scope, p1: existing.owner }) : ("这一局已有插件占用 " + scope + "：" + existing.owner)));
 					error.code = "TAVERN_PLUGIN_LEASED";
 					error.sessionId = sessionId;
 					error.scope = scope;
@@ -454,11 +456,11 @@
 				// A small tool in a game's header (apiVersion 9), beside the music player: render({ gameId, menu }) returns
 				// React; on a phone the header folds into the ⋯ menu, where render runs with menu: true and draws a menu row.
 				registerHeaderTool(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerHeaderTool 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.render !== "function") throw new TypeError("registerHeaderTool 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.d82db85c") ?? "registerHeaderTool 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.86587fe8") ?? "registerHeaderTool 需要 render 函数"));
 					const owner = ownerOf(this), entry = { key: owner + ":" + input.id, owner: owner, render: input.render };
 					return owned(this, function () {
-						if (headerTools.some(function (tool) { return tool.key === entry.key; })) throw new Error("顶栏工具 " + input.id + " 已注册");
+						if (headerTools.some(function (tool) { return tool.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.6afd62af", { p0: input.id }) : ("顶栏工具 " + input.id + " 已注册")));
 						return addTo(headerTools, entry);
 					}, "tavernUi.registerHeaderTool()");
 				},
@@ -477,8 +479,8 @@
 				tuneReading(options) { tavernReading.tune(options); },
 				holdVoice() { return owned(this, function () { return voiceChannel.hold(); }, "tavernUi.holdVoice()"); },
 				registerMediaRenderer(kind, render) {
-					if (typeof kind !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(kind)) throw new TypeError("只能为插件自定义的 <插件名>/<类型> 注册显示方式");
-					if (typeof render !== "function") throw new TypeError("registerMediaRenderer 需要 render 函数");
+					if (typeof kind !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(kind)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.586645c0") ?? "只能为插件自定义的 <插件名>/<类型> 注册显示方式"));
+					if (typeof render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.7a5a3bb1") ?? "registerMediaRenderer 需要 render 函数"));
 					const entry = { owner: ownerOf(this), render: render };
 					return owned(this, function () {
 						mediaRenderers.set(kind, entry);
@@ -487,8 +489,8 @@
 					}, "tavernUi.registerMediaRenderer()");
 				},
 				registerTextMarker(input) {
-					if (!input || !(input.pattern instanceof RegExp)) throw new TypeError("registerTextMarker 需要正则 pattern");
-					if (typeof input.render !== "function") throw new TypeError("registerTextMarker 需要 render 函数");
+					if (!input || !(input.pattern instanceof RegExp)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.a58209a4") ?? "registerTextMarker 需要正则 pattern"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.f20bbe54") ?? "registerTextMarker 需要 render 函数"));
 					const entry = { owner: ownerOf(this), pattern: input.pattern, render: input.render };
 					return owned(this, function () { return addTo(markers, entry); }, "tavernUi.registerTextMarker()");
 				},
@@ -503,29 +505,29 @@
 				// presentation 'stage': the game borrows the stage (stageLeases) while a stage consumer is
 				// attached for the session; otherwise the view behaves exactly like presentation 'page'.
 				registerGameModeView(input) {
-					if (!input || !/^[a-z][a-z0-9._-]{0,63}$/.test(input.name) || typeof input.render !== 'function') throw new Error('玩法界面需要 name 和 render');
+					if (!input || !/^[a-z][a-z0-9._-]{0,63}$/.test(input.name) || typeof input.render !== 'function') throw new Error((globalThis.__dshTavernT?.("pluginExtensions.5950da22") ?? "玩法界面需要 name 和 render"));
 					const stage = input.presentation === 'stage' ? input.stage : null;
-					if (input.presentation === 'stage' && (!stage || typeof stage.scene !== 'function' || (stage.hud !== undefined && typeof stage.hud !== 'function'))) throw new Error('舞台玩法界面需要 stage.scene 函数（stage.hud 可选，须为函数）');
+					if (input.presentation === 'stage' && (!stage || typeof stage.scene !== 'function' || (stage.hud !== undefined && typeof stage.hud !== 'function'))) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.0e67edba") ?? "舞台玩法界面需要 stage.scene 函数（stage.hud 可选，须为函数）"));
 					const owner = ownerOf(this), key = owner + ':' + input.name;
 					return owned(this, function () {
-						if (gameModeViews.has(key)) throw new Error('玩法界面已注册');
+						if (gameModeViews.has(key)) throw new Error((globalThis.__dshTavernT?.("pluginExtensions.19910c0e") ?? "玩法界面已注册"));
 						gameModeViews.set(key, { owner: owner, render: input.render, page: input.presentation === 'page' || !!stage, stage: stage ? { scene: stage.scene, hud: stage.hud || null } : null, lobby: typeof input.lobby === 'function' ? input.lobby : null }); changed();
 						return function () { gameModeViews.delete(key); changed(); };
 					}, 'tavernUi.registerGameModeView()');
 				},
 				// Call a host handler registered with tavern.handle(name, handler); JSON in, JSON out.
 				callHost(name, args) {
-					if (typeof name !== "string" || !name) return Promise.reject(new TypeError("callHost 需要处理函数的名字"));
+					if (typeof name !== "string" || !name) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.8e109776") ?? "callHost 需要处理函数的名字")));
 					return rpc("callPluginHandler", { name: name, args: args === undefined ? {} : args }).then(function (reply) { return reply ? reply.result : null; });
 				},
 				// An image plugin drives Tavern's own illustration UI (apiVersion 5): the 配图 button on each
 				// turn and the card around its pictures. Tavern shows a button only for a handler given.
 				registerIllustrator(input) {
-					if (!input || !Array.isArray(input.kinds) || !input.kinds.length || input.kinds.some(function (kind) { return typeof kind !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(kind); })) throw new TypeError("registerIllustrator 需要 kinds：插件自己的 <插件名>/<类型> 列表");
+					if (!input || !Array.isArray(input.kinds) || !input.kinds.length || input.kinds.some(function (kind) { return typeof kind !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63}$/.test(kind); })) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.ecad825c") ?? "registerIllustrator 需要 kinds：插件自己的 <插件名>/<类型> 列表"));
 					const handlers = {};
 					["draw", "redraw", "revise", "editPrompt", "add", "cancel", "action"].forEach(function (name) {
 						if (input[name] === undefined) return;
-						if (typeof input[name] !== "function") throw new TypeError("registerIllustrator 的 " + name + " 必须是函数");
+						if (typeof input[name] !== "function") throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.87dd20af", { p0: name }) : ("registerIllustrator 的 " + name + " 必须是函数")));
 						handlers[name] = input[name];
 					});
 					const entry = Object.assign({ owner: ownerOf(this), kinds: input.kinds.slice() }, handlers);
@@ -556,36 +558,59 @@
 				savePluginData(data) {
 					let owner;
 					try { owner = ownerOf(this); } catch (error) { return Promise.reject(error); }
-					if (data === undefined) return Promise.reject(new TypeError("savePluginData 需要 data；要清除请传 null"));
+					if (data === undefined) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.cba6cdd4") ?? "savePluginData 需要 data；要清除请传 null")));
 					return rpc("pluginData", { plugin: owner, op: "save", data: data }).then(function () {});
 				},
 				// A plugin page for the game open beside it (apiVersion 2).
 				registerPanel(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerPanel 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 40) throw new TypeError("registerPanel 需要 1–40 字的 title");
-					if (typeof input.render !== "function") throw new TypeError("registerPanel 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.c30cfbaf") ?? "registerPanel 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 40) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.328318da") ?? "registerPanel 需要 1–40 字的 title"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.7e4b853a") ?? "registerPanel 需要 render 函数"));
 					const stage = input.stage === true;
-					if (input.stageSize !== undefined && input.stageSize !== "window" && input.stageSize !== "full") throw new TypeError("registerPanel 的 stageSize 只能是 window 或 full");
-					if (input.stageOnly !== undefined && typeof input.stageOnly !== "boolean") throw new TypeError("registerPanel 的 stageOnly 必须是布尔值");
-					if (!stage && (input.stageOnly !== undefined || input.stageSize !== undefined)) throw new TypeError("registerPanel 的 stageOnly 和 stageSize 需要 stage: true");
-					if (input.stageReader !== undefined && typeof input.stageReader !== "boolean") throw new TypeError("registerPanel 的 stageReader 必须是布尔值");
+					if (input.stageSize !== undefined && input.stageSize !== "window" && input.stageSize !== "full") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.36973a12") ?? "registerPanel 的 stageSize 只能是 window 或 full"));
+					if (input.stageOnly !== undefined && typeof input.stageOnly !== "boolean") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.45fe7a41") ?? "registerPanel 的 stageOnly 必须是布尔值"));
+					if (!stage && (input.stageOnly !== undefined || input.stageSize !== undefined)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.31d6b5e5") ?? "registerPanel 的 stageOnly 和 stageSize 需要 stage: true"));
+					if (input.stageReader !== undefined && typeof input.stageReader !== "boolean") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.d0e55013") ?? "registerPanel 的 stageReader 必须是布尔值"));
 					const stageReader = input.stageReader === true;
-					if (stageReader && (!stage || input.stageSize !== "full")) throw new TypeError("registerPanel 的 stageReader 需要全屏舞台面板");
+					if (stageReader && (!stage || input.stageSize !== "full")) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.35dea893") ?? "registerPanel 的 stageReader 需要全屏舞台面板"));
 					// roundAction({ gameId, turn }) → { label, run } | null (or a Promise of it): the stage's button beside a read round's choices.
-					if (input.roundAction !== undefined && typeof input.roundAction !== "function") throw new TypeError("registerPanel 的 roundAction 必须是函数");
-					if (!stage && input.roundAction !== undefined) throw new TypeError("registerPanel 的 roundAction 需要 stage: true");
+					if (input.roundAction !== undefined && typeof input.roundAction !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.d753c1a5") ?? "registerPanel 的 roundAction 必须是函数"));
+					if (!stage && input.roundAction !== undefined) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.4ed04b2c") ?? "registerPanel 的 roundAction 需要 stage: true"));
+					// icon: 可选，支持自定义渲染函数 (size) => ReactElement 或 24×24 SVG path 字符串。
+					if (input.icon !== undefined && typeof input.icon !== "function" && (typeof input.icon !== "string" || !input.icon.trim() || input.icon.length > 4096)) {
+						throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.bfb7f5ac") ?? "registerPanel 的 icon 必须是函数或非空 SVG path 字符串"));
+					}
 					const owner = ownerOf(this);
 					const tabId = "tavern-plugin:" + owner + ":" + input.id;
 					const render = input.render, title = input.title.trim();
 					const sidebar = input.stageOnly !== true;
 					const stageSize = input.stageSize ?? "window", roundAction = input.roundAction || null;
-					return owned(this, function () {
-						if (panels.has(tabId)) throw new Error("面板 " + input.id + " 已注册");
-						if (sidebar && typeof host?.betterSidebar?.registerTab !== "function") throw new Error("当前界面没有侧栏，无法注册插件面板");
-						// a plugin panel's tab carries the host plugin glyph like every other tab.
+					const customIcon = input.icon;
+					function resolvePanelIcon() {
+						if (typeof customIcon === "function") {
+							return function (size) { return customIcon(size || 16); };
+						}
+						const path = typeof customIcon === "string"
+							? customIcon.trim()
+							: (typeof builtinPluginIconPath === "function" ? builtinPluginIconPath(owner, input.id) : "");
+						if (path) {
+							return function (size) {
+								if (typeof tabPathIcon === "function") return tabPathIcon(path, size);
+								const px = size || 16;
+								return React.createElement("svg", { viewBox: "0 0 24 24", width: px, height: px, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+									React.createElement("path", { d: path }));
+							};
+						}
 						const PluginIcon = DshUi && (DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14);
-						const dispose = sidebar ? host.betterSidebar.registerTab({ id: tabId, title: title, order: 60, single: true, keepMounted: input.keepMounted === true,
-							...(PluginIcon ? { icon: function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } } : {}),
+						return PluginIcon ? function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } : null;
+					}
+					return owned(this, function () {
+						if (panels.has(tabId)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.a9b4cff6", { p0: input.id }) : ("面板 " + input.id + " 已注册")));
+						if (sidebar && typeof host?.betterSidebar?.registerTab !== "function") throw new Error((globalThis.__dshTavernT?.("pluginExtensions.22736ff5") ?? "当前界面没有侧栏，无法注册插件面板"));
+						const panelIcon = resolvePanelIcon();
+						const regTab = typeof registerTab === "function" ? registerTab : (svc, desc) => svc.registerTab(desc);
+						const dispose = sidebar ? regTab(host.betterSidebar, { id: tabId, title: title, order: 60, single: true, keepMounted: input.keepMounted === true,
+							...(panelIcon ? { icon: panelIcon } : {}),
 							component: function (props) {
 								const gameId = props.scope && props.scope.sessionId || "";
 								const scopes = typeof useTavernCardPluginScopes === "function" ? useTavernCardPluginScopes() : undefined;
@@ -602,9 +627,9 @@
 									React.useSyncExternalStore(subscribeCard, getCardPath, getCardPath);
 								}
 								if (gameId && scopes === null) return null;
-								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, "这是另一张人物卡的插件面板。");
-								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, "插件 " + owner + " 的面板出错了") },
-									gameId ? React.createElement(render, { gameId: gameId, visible: props.visible !== false }) : React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, "请先打开一局游戏。"));
+								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.9fe7f492") ?? "这是另一张人物卡的插件面板。"));
+								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
+									gameId ? React.createElement(render, { gameId: gameId, visible: props.visible !== false }) : React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。")));
 							} }) : null;
 						panels.set(tabId, { owner, title, render, stage, stageSize, stageReader, roundAction });
 						changed();
@@ -617,19 +642,19 @@
 				},
 				notifyResourceChanges(kinds) {
 					if (!Array.isArray(kinds) || kinds.some(kind => kind !== "cards" && kind !== "worldbooks")) {
-						throw new TypeError("notifyResourceChanges 当前只支持 cards 和 worldbooks");
+						throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.14812771") ?? "notifyResourceChanges 当前只支持 cards 和 worldbooks"));
 					}
 					notifyTavernDataChanged(kinds, "plugin:" + ownerOf(this));
 				},
 				// Where a game stands now (apiVersion 2): latest turn and whether a reply or settlement runs.
 				getTurnState(gameId) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("getTurnState 需要 gameId"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.6d13be2a") ?? "getTurnState 需要 gameId")));
 					return rpc("pluginTurnState", {}, gameId).then(function (reply) { return reply ? reply.state : null; });
 				},
 				// Calls listener with the state now and after every change, while that game is open here.
 				watchTurnState(gameId, listener) {
-					if (typeof gameId !== "string" || !gameId) throw new TypeError("watchTurnState 需要 gameId");
-					if (typeof listener !== "function") throw new TypeError("watchTurnState 需要 listener 函数");
+					if (typeof gameId !== "string" || !gameId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.75ac571b") ?? "watchTurnState 需要 gameId"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.0694e2e9") ?? "watchTurnState 需要 listener 函数"));
 					const owner = ownerOf(this), getTurnState = service.getTurnState;
 					return owned(this, function () {
 						let disposed = false, queued = false, last = "", running, generation = 0;
@@ -641,7 +666,7 @@
 								const text = JSON.stringify(state);
 								if (disposed || request !== generation || !state || text === last) return;
 								last = text;
-								try { listener(state); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								try { listener(state); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}, function () {});
 						}
 						const list = host && host.sessions && host.sessions.list;
@@ -658,8 +683,8 @@
 				// included: the text (streamed while it is written), the running tool, and the
 				// card this turn saved. Calls listener with the state now, then after each change.
 				watchReply(sessionId, listener) {
-					if (typeof sessionId !== "string" || !sessionId) throw new TypeError("watchReply 需要 sessionId");
-					if (typeof listener !== "function") throw new TypeError("watchReply 需要 listener 函数");
+					if (typeof sessionId !== "string" || !sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.44f08fb1") ?? "watchReply 需要 sessionId"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.66bd883d") ?? "watchReply 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						let disposed = false;
@@ -667,7 +692,7 @@
 							owner: owner,
 							listener: function (state) {
 								if (disposed) return;
-								try { listener(state); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								try { listener(state); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}
 						};
 						let entries = replySubscribers.get(sessionId);
@@ -688,8 +713,8 @@
 				// listener with the current status, then after each change. Success lasts
 				// WORK_STATUS_SUCCESS_MS after a busy turn settles, then falls back to idle.
 				watchWorkStatus(sessionId, listener) {
-					if (typeof sessionId !== "string" || !sessionId) throw new TypeError("watchWorkStatus 需要 sessionId");
-					if (typeof listener !== "function") throw new TypeError("watchWorkStatus 需要 listener 函数");
+					if (typeof sessionId !== "string" || !sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.dc163730") ?? "watchWorkStatus 需要 sessionId"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.3c4ba15d") ?? "watchWorkStatus 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						let disposed = false;
@@ -697,7 +722,7 @@
 							owner: owner,
 							listener: function (state) {
 								if (disposed) return;
-								try { listener(state); } catch (error) { try { tavernErrorHub.report("插件 " + owner + " 的工作状态回调", error); } catch (_) {} }
+								try { listener(state); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8af9cca7", { p0: owner }) : ("插件 " + owner + " 的工作状态回调")), error); } catch (_) {} }
 							}
 						};
 						const record = ensureWorkStatusRecord(sessionId);
@@ -714,7 +739,7 @@
 				// watches yet gets a fresh read; success needs the busy→idle edge only
 				// watchWorkStatus can see.
 				getWorkStatus(sessionId) {
-					if (typeof sessionId !== "string" || !sessionId) throw new TypeError("getWorkStatus 需要 sessionId");
+					if (typeof sessionId !== "string" || !sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.a75fb01a") ?? "getWorkStatus 需要 sessionId"));
 					const record = workStatusRecords.get(sessionId);
 					if (record) return record.state;
 					return projectWorkStatus(sessionId, workStatusInput(sessionId), null);
@@ -723,7 +748,7 @@
 				// companion that reacts: listener({ type, gameId, turn, at, ...fields }) after the action.
 				// Counts and indices only, never story text; returns the unsubscribe function.
 				onPlayEvent(listener) {
-					if (typeof listener !== "function") throw new TypeError("onPlayEvent 需要 listener 函数");
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.136782d1") ?? "onPlayEvent 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						let failures = 0;
@@ -733,7 +758,7 @@
 							catch (error) {
 								// The report is itself an error event: a listener that keeps throwing is dropped, not looped.
 								if (++failures >= 3) stop();
-								try { tavernErrorHub.report("插件 " + owner + " 的游玩事件回调", error); } catch (_) {}
+								try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.5d3c0e04", { p0: owner }) : ("插件 " + owner + " 的游玩事件回调")), error); } catch (_) {}
 							}
 						});
 						return stop;
@@ -746,16 +771,16 @@
 					return acquireLease(this, input);
 				},
 				getLease(sessionId, scope) {
-					if (typeof sessionId !== "string" || !sessionId) throw new TypeError("getLease 需要 sessionId");
+					if (typeof sessionId !== "string" || !sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.ebca21d7") ?? "getLease 需要 sessionId"));
 					return readLease(sessionId, scope);
 				},
 				// Calls listener with the current holder (or null) and after each change:
 				// acquired / renewed / released / expired. Returning a function releases the lease.
 				watchLease(sessionId, scope, listener) {
-					if (typeof sessionId !== "string" || !sessionId) throw new TypeError("watchLease 需要 sessionId");
+					if (typeof sessionId !== "string" || !sessionId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.b73fbad7") ?? "watchLease 需要 sessionId"));
 					const normalized = normalizeLeaseScope(scope);
-					if (!normalized) throw new TypeError("watchLease 的 scope 只能用小写字母、数字、点、下划线和连字符，并以字母开头");
-					if (typeof listener !== "function") throw new TypeError("watchLease 需要 listener 函数");
+					if (!normalized) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.80311a8b") ?? "watchLease 的 scope 只能用小写字母、数字、点、下划线和连字符，并以字母开头"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.5e136ed4") ?? "watchLease 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						const key = leaseKey(sessionId, normalized);
@@ -764,7 +789,7 @@
 						leaseWatcherSet(key).add(entry);
 						if (tavernPluginAllowed(owner, sessionId)) {
 							try { listener(current, "current"); }
-							catch (error) { try { tavernErrorHub.report("插件 " + owner + " 的占用锁回调", error); } catch (_) {} }
+							catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.432528c1", { p0: owner }) : ("插件 " + owner + " 的占用锁回调")), error); } catch (_) {} }
 						}
 						return function () {
 							const set = leaseWatchers.get(key);
@@ -779,12 +804,12 @@
 				// original message. The first registered presenter that answers wins; a presenter
 				// that throws three times is skipped for that session.
 				registerReplyPresenter(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerReplyPresenter 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.present !== "function") throw new TypeError("registerReplyPresenter 需要 present 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.1c8ceada") ?? "registerReplyPresenter 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.present !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.b00ba092") ?? "registerReplyPresenter 需要 present 函数"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerReplyPresenter"), present: input.present };
 					return owned(this, function () {
-						if (replyPresenters.some(function (presenter) { return presenter.key === entry.key; })) throw new Error("回复呈现器 " + input.id + " 已注册");
+						if (replyPresenters.some(function (presenter) { return presenter.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8e86a44e", { p0: input.id }) : ("回复呈现器 " + input.id + " 已注册")));
 						const dispose = addTo(replyPresenters, entry);
 						return function () {
 							dispose();
@@ -797,12 +822,12 @@
 				// guides: the pet, its bubble and its option buttons live here. Only one slot per
 				// session; render returns React.
 				registerComposerSlot(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerComposerSlot 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.render !== "function") throw new TypeError("registerComposerSlot 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.31542b01") ?? "registerComposerSlot 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.62ed5c16") ?? "registerComposerSlot 需要 render 函数"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerSlot"), render: input.render };
 					return owned(this, function () {
-						if (composerSlots.some(function (slot) { return slot.key === entry.key; })) throw new Error("输入框停靠区 " + input.id + " 已注册");
+						if (composerSlots.some(function (slot) { return slot.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.7bc6f12c", { p0: input.id }) : ("输入框停靠区 " + input.id + " 已注册")));
 						return addTo(composerSlots, entry);
 					}, "tavernUi.registerComposerSlot()");
 				},
@@ -811,25 +836,25 @@
 				// React. Keep it to a glyph — the host row is one compact line and hides itself while
 				// the activity panel is expanded — and put the words in title/aria-label.
 				registerComposerTool(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerComposerTool 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.render !== "function") throw new TypeError("registerComposerTool 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.dfc4c18c") ?? "registerComposerTool 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.887c6eff") ?? "registerComposerTool 需要 render 函数"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, modes: modesOf(input.modes, "registerComposerTool"), render: input.render };
 					return owned(this, function () {
-						if (composerTools.some(function (tool) { return tool.key === entry.key; })) throw new Error("输入栏工具 " + input.id + " 已注册");
+						if (composerTools.some(function (tool) { return tool.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4580acaf", { p0: input.id }) : ("输入栏工具 " + input.id + " 已注册")));
 						return addTo(composerTools, entry);
 					}, "tavernUi.registerComposerTool()");
 				},
 				// What the stage shows (apiVersion 2): the latest turns with their dialogue annotations, and the card's characters.
 				getStage(gameId, options) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("getStage 需要 gameId"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.6e18a850") ?? "getStage 需要 gameId")));
 					const count = options && Number(options.count) || 5;
 					return rpc("castStage", { count: count }, gameId).then(tavernStagePublicData);
 				},
 				// Calls listener with the stage now and after each new turn, annotation or material change, while that game is open here.
 				watchStage(gameId, listener) {
-					if (typeof gameId !== "string" || !gameId) throw new TypeError("watchStage 需要 gameId");
-					if (typeof listener !== "function") throw new TypeError("watchStage 需要 listener 函数");
+					if (typeof gameId !== "string" || !gameId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.76be5553") ?? "watchStage 需要 gameId"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.6439e8da") ?? "watchStage 需要 listener 函数"));
 					const owner = ownerOf(this), getStage = service.getStage;
 					return owned(this, function () {
 						let disposed = false, queued = false, last = "", generation = 0;
@@ -841,7 +866,7 @@
 								const text = JSON.stringify(stage);
 								if (disposed || request !== generation || !stage || text === last) return;
 								last = text;
-								try { listener(stage); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								try { listener(stage); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}, function () {});
 						}
 						let stopCast = function () {};
@@ -867,13 +892,13 @@
 				// This plugin's own settings in a game (declared on the host side with tavern.gameSettings):
 				// { key: value }, or null when it declared none or is off in that game.
 				getGameSettings(gameId) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("getGameSettings 需要 gameId"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.b7ef877c") ?? "getGameSettings 需要 gameId")));
 					return rpc("pluginGameSettings", { plugin: ownerOf(this) }, gameId).then(function (reply) { return reply ? reply.values : null; });
 				},
 				// Calls listener with the values now and after each change the player makes in 本局设置.
 				watchGameSettings(gameId, listener) {
-					if (typeof gameId !== "string" || !gameId) throw new TypeError("watchGameSettings 需要 gameId");
-					if (typeof listener !== "function") throw new TypeError("watchGameSettings 需要 listener 函数");
+					if (typeof gameId !== "string" || !gameId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.4b0895ec") ?? "watchGameSettings 需要 gameId"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.52a7a1e3") ?? "watchGameSettings 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						let disposed = false, generation = 0, last = "";
@@ -883,7 +908,7 @@
 								const values = reply ? reply.values : null, text = JSON.stringify(values);
 								if (disposed || request !== generation || text === last) return;
 								last = text;
-								try { listener(values); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								try { listener(values); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}, function () {});
 						}
 						let stop = function () {};
@@ -894,9 +919,9 @@
 				},
 				// Calls listener with the state this plugin's host side published (tavern.publishState) now and after each publish.
 				watchState(gameId, name, listener) {
-					if (typeof gameId !== "string" || !gameId) throw new TypeError("watchState 需要 gameId");
-					if (typeof name !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name)) throw new TypeError("watchState 的 name 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof listener !== "function") throw new TypeError("watchState 需要 listener 函数");
+					if (typeof gameId !== "string" || !gameId) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.cd358270") ?? "watchState 需要 gameId"));
+					if (typeof name !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.e2c726e6") ?? "watchState 的 name 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof listener !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.cd4c7310") ?? "watchState 需要 listener 函数"));
 					const owner = ownerOf(this);
 					return owned(this, function () {
 						let disposed = false, generation = 0, last;
@@ -906,7 +931,7 @@
 								const data = reply ? reply.data : null, text = JSON.stringify(data);
 								if (disposed || request !== generation || text === last) return;
 								last = text;
-								try { listener(data); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								try { listener(data); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}, function () {});
 						}
 						let stop = function () {};
@@ -917,14 +942,14 @@
 				},
 				// The asset packs this game's card carries (apiVersion 2): { id, title, format, contentHash, baseUrl }.
 				getCardPacks(gameId) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("getCardPacks 需要 gameId"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.fed988f9") ?? "getCardPacks 需要 gameId")));
 					return rpc("cardPacks", {}, gameId).then(function (reply) { return reply ? reply.packs || [] : []; });
 				},
 				// Say a line in its character's voice through the voice service (apiVersion 2);
 				// resolves true when it was heard to the end. A new line stops the one being said.
 				speak(input) {
-					if (!input || typeof input.gameId !== "string" || !input.gameId) return Promise.reject(new TypeError("speak 需要 gameId"));
-					if (typeof input.text !== "string" || !input.text.trim()) return Promise.reject(new TypeError("speak 需要 text"));
+					if (!input || typeof input.gameId !== "string" || !input.gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.89e9bd2a") ?? "speak 需要 gameId")));
+					if (typeof input.text !== "string" || !input.text.trim()) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.1d0f591e") ?? "speak 需要 text")));
 					return tavernSpeech.speak({ sessionId: input.gameId, speaker: typeof input.speaker === "string" ? input.speaker : "", text: input.text, emotion: input.emotion, narration: input.narration === true });
 				},
 				stopSpeech() { tavernSpeech.stop(); },
@@ -944,16 +969,16 @@
 				submitInput(input) {
 					let composer;
 					try { composer = composerFor(input, "submitInput"); } catch (error) { return Promise.reject(error); }
-					if (!composer.text.trim()) return Promise.reject(new TypeError("submitInput 的 text 不能为空"));
+					if (!composer.text.trim()) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.4169dced") ?? "submitInput 的 text 不能为空")));
 					composer.input.setDraft(composer.text);
 					return Promise.resolve(composer.input.submit("queue")).then(function () { return { submitted: true }; });
 				},
 				// A layer over the whole page for the plugin's own screen (a battle, a map). Escape closes it
 				// unless dismissible is false; it closes by itself when the plugin unloads.
 				openOverlay(input) {
-					if (!input || typeof input.render !== "function") throw new TypeError("openOverlay 需要 render 函数");
-					if (input.onClose !== undefined && typeof input.onClose !== "function") throw new TypeError("openOverlay 的 onClose 必须是函数");
-					if (typeof document === "undefined") throw new Error("当前环境没有页面，无法打开插件界面");
+					if (!input || typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.8fd20771") ?? "openOverlay 需要 render 函数"));
+					if (input.onClose !== undefined && typeof input.onClose !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.f3c2cb3a") ?? "openOverlay 的 onClose 必须是函数"));
+					if (typeof document === "undefined") throw new Error((globalThis.__dshTavernT?.("pluginExtensions.68f3d24c") ?? "当前环境没有页面，无法打开插件界面"));
 					const owner = ownerOf(this);
 					let cleanup = function () {}, dispose = null;
 					const handle = { close: function () { if (typeof dispose === "function") dispose(); else cleanup(); } };
@@ -976,11 +1001,11 @@
 							unhold();
 							root.unmount();
 							container.remove();
-							if (input.onClose) try { input.onClose(); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+							if (input.onClose) try { input.onClose(); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 						};
 						const h = React.createElement;
-						const fallback = h("div", { className: "dsh-tavern-plugin-overlay-error" }, "插件 " + owner + " 的界面出错了",
-							h("button", { type: "button", onClick: handle.close }, "关闭"));
+						const fallback = h("div", { className: "dsh-tavern-plugin-overlay-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dc3bee3a", { p0: owner }) : ("插件 " + owner + " 的界面出错了")),
+							h("button", { type: "button", onClick: handle.close }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")));
 						function Screen() { return input.render({ gameId: String(input.gameId || ""), close: handle.close }); }
 						root.render(h(tavernPluginBoundary(), { owner: owner, fallback: fallback }, h(Screen)));
 						return function () { cleanup(); };
@@ -993,21 +1018,21 @@
 				// pixels and could not zoom). Returns { close }; the view closes when the plugin unloads.
 				openImage(input) {
 					const options = typeof input === "string" ? { src: input } : input;
-					if (!options || typeof options.src !== "string" || !options.src || options.src.length > 8192) throw new TypeError("openImage 需要图片地址 src");
-					if (options.alt !== undefined && typeof options.alt !== "string") throw new TypeError("openImage 的 alt 必须是字符串");
-					if (options.onClose !== undefined && typeof options.onClose !== "function") throw new TypeError("openImage 的 onClose 必须是函数");
-					if (typeof document === "undefined") throw new Error("当前环境没有页面，无法打开大图");
+					if (!options || typeof options.src !== "string" || !options.src || options.src.length > 8192) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.84baede4") ?? "openImage 需要图片地址 src"));
+					if (options.alt !== undefined && typeof options.alt !== "string") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.18271627") ?? "openImage 的 alt 必须是字符串"));
+					if (options.onClose !== undefined && typeof options.onClose !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.93770e06") ?? "openImage 的 onClose 必须是函数"));
+					if (typeof document === "undefined") throw new Error((globalThis.__dshTavernT?.("pluginExtensions.f169879a") ?? "当前环境没有页面，无法打开大图"));
 					const owner = ownerOf(this);
 					let viewer = null, closed = false;
 					const handle = { close: function () { if (typeof dispose === "function") dispose(); else finish(); } };
 					function finish() { if (viewer) viewer.close(); }
 					const dispose = owned(this, function () {
 						viewer = openImageViewer({
-							src: options.src, alt: options.alt || "插图",
+							src: options.src, alt: options.alt || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
 							onClose: function () {
 								if (closed) return;
 								closed = true;
-								if (options.onClose) try { options.onClose(); } catch (error) { try { tavernErrorHub.report("插件 " + owner, error); } catch (_) {} }
+								if (options.onClose) try { options.onClose(); } catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: owner }) : ("插件 " + owner)), error); } catch (_) {} }
 							}
 						});
 						return finish;
@@ -1016,8 +1041,8 @@
 				},
 				// A group of the plugin's own on the sidebar start page; tabs not in any group stay under 「插件」 or 「其他」.
 				registerStartGroup(input) {
-					if (!input || typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 20) throw new TypeError("registerStartGroup 需要 1–20 字的 title");
-					if (!Array.isArray(input.tabs) || !input.tabs.length || input.tabs.length > 20 || !input.tabs.every(function (tab) { return typeof tab === "string" && tab.length > 0 && tab.length <= 160; })) throw new TypeError("registerStartGroup 的 tabs 需要 1–20 个侧栏页 id");
+					if (!input || typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 20) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.2621f12c") ?? "registerStartGroup 需要 1–20 字的 title"));
+					if (!Array.isArray(input.tabs) || !input.tabs.length || input.tabs.length > 20 || !input.tabs.every(function (tab) { return typeof tab === "string" && tab.length > 0 && tab.length <= 160; })) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.05f78cc9") ?? "registerStartGroup 的 tabs 需要 1–20 个侧栏页 id"));
 					const owner = ownerOf(this);
 					// A bare id names the plugin's own registerPanel page; anything with ":" is a sidebar tab id as registered.
 					const entry = { owner: owner, title: input.title.trim(), tabs: input.tabs.map(function (tab) { return tab.indexOf(":") >= 0 ? tab : "tavern-plugin:" + owner + ":" + tab; }) };
@@ -1025,61 +1050,89 @@
 				},
 				// A section of the plugin's own on the game's 酒馆状态 page, after Tavern's own sections.
 				registerStatusSection(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerStatusSection 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 20) throw new TypeError("registerStatusSection 需要 1–20 字的 title");
-					if (typeof input.render !== "function") throw new TypeError("registerStatusSection 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.dfe38cd4") ?? "registerStatusSection 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 20) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.72bd2821") ?? "registerStatusSection 需要 1–20 字的 title"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.a6b55d76") ?? "registerStatusSection 需要 render 函数"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, title: input.title.trim(), render: input.render };
 					return owned(this, function () {
-						if (statusSections.some(function (section) { return section.key === entry.key; })) throw new Error("状态分节 " + input.id + " 已注册");
+						if (statusSections.some(function (section) { return section.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.157c0b7e", { p0: input.id }) : ("状态分节 " + input.id + " 已注册")));
 						return addTo(statusSections, entry);
 					}, "tavernUi.registerStatusSection()");
 				},
 				// Another look for a whole turn's story text (bubbles, a script layout): the view gets Tavern's
 				// own rendering as children and may wrap it; Tavern's own is used when it fails or returns null.
 				registerTurnView(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerTurnView 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.label !== "string" || !input.label.trim() || input.label.trim().length > 20) throw new TypeError("registerTurnView 需要 1–20 字的 label");
-					if (typeof input.render !== "function") throw new TypeError("registerTurnView 需要 render 函数");
-					if (input.placement !== undefined && input.placement !== "after") throw new TypeError("registerTurnView 的 placement 只支持 after");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.1cc5d8a6") ?? "registerTurnView 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.label !== "string" || !input.label.trim() || input.label.trim().length > 20) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.fab76e8a") ?? "registerTurnView 需要 1–20 字的 label"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.7be6dcd3") ?? "registerTurnView 需要 render 函数"));
+					if (input.placement !== undefined && input.placement !== "after") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.da060459") ?? "registerTurnView 的 placement 只支持 after"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, label: input.label.trim(), render: input.render, after: input.placement === "after" };
 					return owned(this, function () {
-						if (turnViews.some(function (view) { return view.key === entry.key; })) throw new Error("正文视图 " + input.id + " 已注册");
+						if (turnViews.some(function (view) { return view.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8beda7f4", { p0: input.id }) : ("正文视图 " + input.id + " 已注册")));
 						return addTo(turnViews, entry);
 					}, "tavernUi.registerTurnView()");
 				},
 				// Legacy registration API retained so existing plugins can load and dispose safely.
 				// Character surfaces now always use Tavern’s shared grid; custom views are not rendered.
 				registerCardListView(input) {
-					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError("registerCardListView 的 id 只能用小写字母、数字、点、下划线和连字符");
-					if (typeof input.label !== "string" || !input.label.trim() || input.label.trim().length > 20) throw new TypeError("registerCardListView 需要 1–20 字的 label");
-					if (typeof input.render !== "function") throw new TypeError("registerCardListView 需要 render 函数");
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.37faeb84") ?? "registerCardListView 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.label !== "string" || !input.label.trim() || input.label.trim().length > 20) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.21d917e0") ?? "registerCardListView 需要 1–20 字的 label"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.9cb80cd1") ?? "registerCardListView 需要 render 函数"));
 					const owner = ownerOf(this);
 					const entry = { key: owner + ":" + input.id, owner: owner, label: input.label.trim(), render: input.render };
 					return owned(this, function () {
-						if (cardListViews.some(function (view) { return view.key === entry.key; })) throw new Error("人物卡列表视图 " + input.id + " 已注册");
+						if (cardListViews.some(function (view) { return view.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4c8ece9b", { p0: input.id }) : ("人物卡列表视图 " + input.id + " 已注册")));
 						return addTo(cardListViews, entry);
 					}, "tavernUi.registerCardListView()");
 				},
-				openPanel(panelId, gameId) {
-					if (typeof panelId !== "string" || !panelId.trim()) return Promise.reject(new TypeError("openPanel 需要 panelId"));
+				registerModeLauncher(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.09ae0280") ?? "registerModeLauncher 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.open !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.373a2e0c") ?? "registerModeLauncher 需要 open 函数"));
+					const owner = ownerOf(this);
+					const task = owner + "/" + input.id;
+					const entry = { owner: owner, id: input.id, task: task, open: input.open };
+					return owned(this, function () {
+						if (modeLaunchers.has(task)) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.1285038e", { p0: input.id }) : ("模式启动器 " + input.id + " 已注册")));
+						modeLaunchers.set(task, entry);
+						changed();
+						return function () { if (modeLaunchers.get(task) === entry) { modeLaunchers.delete(task); changed(); } };
+					}, "tavernUi.registerModeLauncher()");
+				},
+				registerScriptReaderExtension(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.16608d95") ?? "registerScriptReaderExtension 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.b80685d8") ?? "registerScriptReaderExtension 需要 render 函数"));
+					const owner = ownerOf(this);
+					const entry = { key: owner + ":" + input.id, owner: owner, id: input.id, render: input.render };
+					return owned(this, function () {
+						if (scriptReaderExtensions.some(function (item) { return item.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.a2855858", { p0: input.id }) : ("剧本阅读器扩展 " + input.id + " 已注册")));
+						return addTo(scriptReaderExtensions, entry);
+					}, "tavernUi.registerScriptReaderExtension()");
+				},
+				openPanel(panelId, gameId, meta) {
+					if (typeof panelId !== "string" || !panelId.trim()) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.67be6b98") ?? "openPanel 需要 panelId")));
+					if (meta !== undefined && (meta === null || typeof meta !== "object" || Array.isArray(meta))) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.a6b824bd") ?? "openPanel 的 meta 必须是对象")));
 					const owner = ownerOf(this);
 					const tabId = panelId.indexOf(":") >= 0 ? panelId.trim() : "tavern-plugin:" + owner + ":" + panelId.trim();
-					if (typeof panelOpener === "function") return Promise.resolve(panelOpener(tabId, String(gameId || "")));
+					const safeMeta = meta ? Object.assign({}, meta) : undefined;
+					if (typeof panelOpener === "function") return Promise.resolve(panelOpener(tabId, String(gameId || ""), safeMeta));
 					if (host && host.betterSidebar && typeof host.betterSidebar.openTab === "function") {
-						try { host.betterSidebar.openTab({ type: tabId }, { sessionId: String(gameId || "") }); return Promise.resolve(true); }
-						catch (err) { return Promise.reject(err); }
+						try {
+							const seed = safeMeta ? { type: tabId, meta: safeMeta } : { type: tabId };
+							host.betterSidebar.openTab(seed, { sessionId: String(gameId || "") });
+							return Promise.resolve(true);
+						} catch (err) { return Promise.reject(err); }
 					}
 					return Promise.resolve(false);
 				},
 				regenerateCandidates(gameId, guidance) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("regenerateCandidates 需要 gameId"));
-					if (typeof candidateRunner !== "function") return Promise.reject(new Error("当前界面暂不支持从插件触发候选项重生成"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.f19f7ced") ?? "regenerateCandidates 需要 gameId")));
+					if (typeof candidateRunner !== "function") return Promise.reject(new Error((globalThis.__dshTavernT?.("pluginExtensions.540f5278") ?? "当前界面暂不支持从插件触发候选项重生成")));
 					return Promise.resolve(candidateRunner(gameId, typeof guidance === "string" ? guidance : ""));
 				},
 				forkGame(gameId, options) {
-					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError("forkGame 需要 gameId"));
+					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.ed88df78") ?? "forkGame 需要 gameId")));
 					const req = options && typeof options === "object" ? options : {};
 					return Promise.resolve(tavernConversationForkRequests.request({
 						sessionId: gameId,
@@ -1134,7 +1187,9 @@
 				gameModeView: function (key) { return gameModeViews.get(key); },
 				composerSlots: function () { return composerSlots.slice(); },
 				composerTools: function () { return composerTools.slice(); },
-				headerTools: function () { return headerTools.slice(); }
+				headerTools: function () { return headerTools.slice(); },
+				modeLauncher: function (task) { return modeLaunchers.get(String(task || "")) || null; },
+				scriptReaderExtensions: function () { return scriptReaderExtensions.slice(); }
 			};
 		}
 		const tavernUiExtensions = createTavernUiExtensions();
@@ -1191,7 +1246,7 @@
 			const current = props.choice.view ? props.choice.view.key : TAVERN_VIEW_BUILTIN;
 			// the shared inline menu, not a native select.
 			return h(InlineField, { kind: "menu", label: props.label, className: props.className, value: current, onCommit: props.choice.choose,
-				options: [{ key: TAVERN_VIEW_BUILTIN, label: "内置" }].concat(props.choice.views).map(function (entry) { return { value: entry.key, label: entry.label, title: entry.owner || undefined }; }) });
+				options: [{ key: TAVERN_VIEW_BUILTIN, label: (globalThis.__dshTavernT?.("common.09ceea76") ?? "内置") }].concat(props.choice.views).map(function (entry) { return { value: entry.key, label: entry.label, title: entry.owner || undefined }; }) });
 		}
 
 		function useTavernTurnView(sessionId) {
@@ -1242,10 +1297,10 @@
 			const sections = tavernUiExtensions.statusSections().filter(function (section) { return tavernPluginAllowed(section.owner, props.sessionId); });
 			return h(React.Fragment, null,
 				turnView.views.length ? h("section", { className: "dsh-tavern-status-section" },
-					h("div", { className: "dsh-tavern-status-label" }, "正文样式"),
-					h(TavernPluginViewSwitch, { choice: turnView, label: "正文样式", className: "dsh-tavern-turn-view-switch" })) : null,
+					h("div", { className: "dsh-tavern-status-label" }, (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式")),
+					h(TavernPluginViewSwitch, { choice: turnView, label: (globalThis.__dshTavernT?.("pluginExtensions.add8a41b") ?? "正文样式"), className: "dsh-tavern-turn-view-switch" })) : null,
 				sections.map(function (section) {
-					const error = h("div", { className: "dsh-tavern-plugin-error" }, "插件 " + section.owner + " 的内容出错了");
+					const error = h("div", { className: "dsh-tavern-plugin-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.ed57a909", { p0: section.owner }) : ("插件 " + section.owner + " 的内容出错了")));
 					return h(tavernPluginBoundary(), { key: section.key + ":" + props.sessionId, owner: section.owner, fallback: tavernPluginStatusSection(section.title, error) },
 						h(TavernPluginStatusSection, { section: section, sessionId: props.sessionId }));
 				}));
@@ -1270,9 +1325,9 @@
 			useTavernUiExtensions();
 			useTavernCardPluginScopes();
 			const panel = tavernUiExtensions.stagePanel(sessionId, plugin, id), h = React.createElement;
-			if (!panel) return h("p", { role: "status" }, "这局游戏的插件面板已不可用。");
+			if (!panel) return h("p", { role: "status" }, (globalThis.__dshTavernT?.("pluginExtensions.00a8858e") ?? "这局游戏的插件面板已不可用。"));
 			return h(tavernPluginBoundary(), {
-				owner: panel.owner, fallback: h("p", { role: "alert" }, "插件面板加载失败。")
+				owner: panel.owner, fallback: h("p", { role: "alert" }, (globalThis.__dshTavernT?.("pluginExtensions.e9f6e3ad") ?? "插件面板加载失败。"))
 			}, h(panel.render, { gameId: sessionId, visible: true, stagePageId, stage, ...(panel.stageReader && reader ? {reader, entryAnchor} : {}) }));
 		}
 		async function findTavernStagePluginPanel(sessionId, plugin, id) {
@@ -1288,7 +1343,7 @@
 			tavernPluginBoundaryClass = class TavernPluginBoundary extends React.Component {
 				constructor(props) { super(props); this.state = { failed: false }; }
 				static getDerivedStateFromError() { return { failed: true }; }
-				componentDidCatch(error) { try { tavernErrorHub.report("插件 " + this.props.owner, error); } catch (_) {} }
+				componentDidCatch(error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: this.props.owner }) : ("插件 " + this.props.owner)), error); } catch (_) {} }
 				render() { return this.state.failed ? (this.props.fallback === undefined ? null : this.props.fallback) : this.props.children; }
 			};
 			return tavernPluginBoundaryClass;
@@ -1396,9 +1451,9 @@
 		async function runTavernIllustrator(illustrator, sessionId, turn, instruction, onAccepted) {
 			let normalizedInstruction;
 			if (instruction !== undefined) {
-				if (typeof instruction !== "string") throw new TypeError("配图要求必须是文本");
+				if (typeof instruction !== "string") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.644a8a46") ?? "配图要求必须是文本"));
 				normalizedInstruction = instruction.trim();
-				if (normalizedInstruction.length > 2000) throw new RangeError("配图要求不能超过 2000 字");
+				if (normalizedInstruction.length > 2000) throw new RangeError((globalThis.__dshTavernT?.("common.591e0d8c") ?? "配图要求不能超过 2000 字"));
 			}
 			const planning = { planning: true };
 			tavernIllustrationDrafts.set(sessionId, turn, planning);
@@ -1422,7 +1477,7 @@
 			}
 			if (failure && instruction !== undefined) throw failure;
 		}
-		const TAVERN_ILLUSTRATE_TITLE = "点击直接配图；长按或右键填写本次画面要求";
+		const TAVERN_ILLUSTRATE_TITLE = (globalThis.__dshTavernT?.("pluginExtensions.a7f0bb57") ?? "点击直接配图；长按或右键填写本次画面要求");
 		// The 配图 button's gestures, in the chat and on the stage: a click draws at once; a long press (550 ms), a right click
 		// or Shift+F10 opens this time's picture request instead (openManual). `release` after that request closes.
 		function useTavernIllustratePress(busy, draw, openManual) {
@@ -1475,7 +1530,7 @@
 			if (!draft) return null;
 			if (draft.planning && ids.some(function (id) { return !known.current.ids.has(id); })) return null;
 			return React.createElement("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration" },
-				React.createElement("div", { className: draft.failed ? "dsh-tavern-plugin-media-failed" : "dsh-tavern-plugin-media-pending", role: draft.failed ? "alert" : "status" }, draft.planning ? "正在整理画面…" : draft.text));
+				React.createElement("div", { className: draft.failed ? "dsh-tavern-plugin-media-failed" : "dsh-tavern-plugin-media-pending", role: draft.failed ? "alert" : "status" }, draft.planning ? (globalThis.__dshTavernT?.("common.3ba01997") ?? "正在整理画面…") : draft.text));
 		}
 
 		// Tavern's illustration card around a picture an illustrator plugin drew: earlier versions,
@@ -1505,7 +1560,7 @@
 				finally { setBusy(false); }
 			}
 			async function removeVersion() {
-				if (busy || !await askConfirm(count > 1 ? "其他版本保留。" : "插图会从这一轮移除。", { title: count > 1 ? "删除这一张？" : "删除这张插图？", confirmText: "删除", danger: true, hide: "illustration" })) return;
+				if (busy || !await askConfirm(count > 1 ? (globalThis.__dshTavernT?.("pluginExtensions.70f9ff2d") ?? "其他版本保留。") : (globalThis.__dshTavernT?.("pluginExtensions.79ede038") ?? "插图会从这一轮移除。"), { title: count > 1 ? (globalThis.__dshTavernT?.("pluginExtensions.6f9e046b") ?? "删除这一张？") : (globalThis.__dshTavernT?.("pluginExtensions.6816effd") ?? "删除这张插图？"), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "illustration" })) return;
 				setBusy(true); setError("");
 				try { await rpc("removePluginMediaVersion", { sessionId: props.sessionId, itemId: item.id, version: current || !count ? null : index }, props.sessionId); }
 				catch (e) { setError(String(e && e.message || e)); }
@@ -1513,69 +1568,69 @@
 			}
 			function open(kind) { setPanel(kind); setDraft(kind === "prompt" ? String((current ? item.prompt : history[index] && history[index].prompt) || item.prompt || "") : ""); }
 			const progress = item.activity ? item.activity.progress : item.progress;
-			const workingLabel = (item.activity ? item.activity.label : "生成中") + (typeof progress === "number" && progress > 0 && progress < 1 ? " " + Math.round(progress * 100) + "%" : "…");
+			const workingLabel = (item.activity ? item.activity.label : (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中")) + (typeof progress === "number" && progress > 0 && progress < 1 ? " " + Math.round(progress * 100) + "%" : "…");
 			const canCancel = illustrator.cancel && (item.status === "pending" || item.activity && item.activity.cancellable);
 			return h("figure", { className: "dsh-tavern-plugin-media dsh-tavern-illustration", "data-kind": item.kind, "data-owner": item.owner,
 				"data-dti-plan-align": item.data?.imageLayout?.align, "data-dti-plan-width": item.data?.imageLayout?.width,
 				"data-dti-plan-wrap": item.data?.imageLayout?.wrap },
-				url ? h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": "放大插图", onClick: function (event) { openSceneImagePreview(url, event.currentTarget, current && illustrator.editPrompt && !busy && !working ? function () { open("prompt"); } : null); } },
-					h("img", { src: url, alt: item.caption || "插图", loading: "lazy" })) : null,
+				url ? h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.178b8dde") ?? "放大插图"), onClick: function (event) { openSceneImagePreview(url, event.currentTarget, current && illustrator.editPrompt && !busy && !working ? function () { open("prompt"); } : null); } },
+					h("img", { src: url, alt: item.caption || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" })) : null,
 				item.caption && url ? h("figcaption", null, current ? item.caption : history[index] && history[index].caption || item.caption) : null,
 				url ? h("div", { className: "dsh-tavern-image-actions" },
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || working, onClick: removeVersion }, "删除图片"),
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy || working, onClick: removeVersion }, (globalThis.__dshTavernT?.("pluginExtensions.0e2f36da") ?? "删除图片")),
 					count > 1 ? h(React.Fragment, null,
-						h("button", { type: "button", className: "dsh-tavern-btn", "aria-label": "上一张插图", disabled: index <= 0, onClick: function () { setSelected(index - 1); } }, "‹"),
+						h("button", { type: "button", className: "dsh-tavern-btn", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.b7477332") ?? "上一张插图"), disabled: index <= 0, onClick: function () { setSelected(index - 1); } }, "‹"),
 						h("span", null, String(index + 1) + " / " + String(count)),
-						h("button", { type: "button", className: "dsh-tavern-btn", "aria-label": "下一张插图", disabled: index >= count - 1, onClick: function () { setSelected(index + 1); } }, "›")) : null,
+						h("button", { type: "button", className: "dsh-tavern-btn", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.2495b930") ?? "下一张插图"), disabled: index >= count - 1, onClick: function () { setSelected(index + 1); } }, "›")) : null,
 					// With revise, 重画 opens a panel: the same prompt again, or a prompt rewritten by the wish (or freshly).
 					illustrator.revise || illustrator.redraw ? h("button", { type: "button", className: "dsh-tavern-btn", "data-dsh-illustration-action": current ? "redraw" : undefined,
-						title: illustrator.revise ? undefined : "按这张图的提示词再画一张，旧图保留为上一个版本", disabled: busy || working,
-						onClick: function () { return illustrator.revise ? open("redraw") : run("redraw"); } }, "重画") : null,
-					illustrator.editPrompt ? h("button", { type: "button", className: "dsh-tavern-btn", title: "自己改这张图的提示词再画", disabled: busy || working, onClick: function () { open("prompt"); } }, "改提示词") : null,
-					illustrator.add ? h("button", { type: "button", className: "dsh-tavern-btn", title: "为这一轮另选一个场景，再加一张插图", disabled: busy, onClick: function () { open("add"); } }, "新增插图") : null,
+						title: illustrator.revise ? undefined : (globalThis.__dshTavernT?.("pluginExtensions.eb34f851") ?? "按这张图的提示词再画一张，旧图保留为上一个版本"), disabled: busy || working,
+						onClick: function () { return illustrator.revise ? open("redraw") : run("redraw"); } }, (globalThis.__dshTavernT?.("common.628ea455") ?? "重画")) : null,
+					illustrator.editPrompt ? h("button", { type: "button", className: "dsh-tavern-btn", title: (globalThis.__dshTavernT?.("pluginExtensions.02da670e") ?? "自己改这张图的提示词再画"), disabled: busy || working, onClick: function () { open("prompt"); } }, (globalThis.__dshTavernT?.("pluginExtensions.bec41155") ?? "改提示词")) : null,
+					illustrator.add ? h("button", { type: "button", className: "dsh-tavern-btn", title: (globalThis.__dshTavernT?.("pluginExtensions.e2304509") ?? "为这一轮另选一个场景，再加一张插图"), disabled: busy, onClick: function () { open("add"); } }, (globalThis.__dshTavernT?.("pluginExtensions.65bed295") ?? "新增插图")) : null,
 					(item.actions || []).length && illustrator.action ? item.actions.map(function (entry) {
 						return h("button", { key: entry.id, type: "button", className: "dsh-tavern-btn", "data-dsh-illustration-action": current && entry.id === "image-edit" ? entry.id : undefined, disabled: busy, onClick: async function () {
 						if (entry.confirm && !await askConfirm(entry.confirm)) return;
 						return run("action", { actionId: entry.id });
 					} }, entry.label);
 				}) : null) : null,
-				panel === "redraw" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": "重画插图" },
-					h(TextArea, { value: draft, maxLength: 2000, rows: 2, autoFocus: true, disabled: busy, "aria-label": "重画意见（选填）",
-						placeholder: "想怎么改？例如：改成雨夜，镜头拉近。留空则重新构思画面，或用同一份提示词再画一张",
+				panel === "redraw" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.ce7a7acc") ?? "重画插图") },
+					h(TextArea, { value: draft, maxLength: 2000, rows: 2, autoFocus: true, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.667db23b") ?? "重画意见（选填）"),
+						placeholder: (globalThis.__dshTavernT?.("pluginExtensions.33001638") ?? "想怎么改？例如：改成雨夜，镜头拉近。留空则重新构思画面，或用同一份提示词再画一张"),
 						onChange: function (value) { setDraft(value); },
 						onKeyDown: function (event) {
 							if (event.key === "Escape" && !busy) setPanel(null);
 							else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !busy) { event.preventDefault(); run("revise", { instruction: draft.trim() }); }
 						} }),
 					h("div", { className: "dsh-tavern-image-repaint-actions" },
-						h("button", { type: "button", className: "dsh-tavern-image-repaint-cancel", disabled: busy, onClick: function () { setPanel(null); } }, "取消"),
-						illustrator.redraw && !draft.trim() ? h("button", { type: "button", className: "dsh-tavern-btn", title: "提示词不变，只换随机种子再画一张", disabled: busy, onClick: function () { return run("redraw"); } }, "同提示词重画") : null,
-						h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-image-repaint-submit", title: draft.trim() ? "按意见改写这张图的提示词后重画" : "重新整理这张图的提示词再画，多跑一次文字模型", disabled: busy,
-							onClick: function () { return run("revise", { instruction: draft.trim() }); } }, draft.trim() ? "按意见重画" : "重新整理提示词"))) : null,
-				panel === "prompt" || panel === "add" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": panel === "prompt" ? "改提示词重画" : "新增插图" },
+						h("button", { type: "button", className: "dsh-tavern-image-repaint-cancel", disabled: busy, onClick: function () { setPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+						illustrator.redraw && !draft.trim() ? h("button", { type: "button", className: "dsh-tavern-btn", title: (globalThis.__dshTavernT?.("pluginExtensions.f578cdc4") ?? "提示词不变，只换随机种子再画一张"), disabled: busy, onClick: function () { return run("redraw"); } }, (globalThis.__dshTavernT?.("pluginExtensions.449ec263") ?? "同提示词重画")) : null,
+						h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-image-repaint-submit", title: draft.trim() ? (globalThis.__dshTavernT?.("pluginExtensions.da20312b") ?? "按意见改写这张图的提示词后重画") : (globalThis.__dshTavernT?.("pluginExtensions.eb34de0f") ?? "重新整理这张图的提示词再画，多跑一次文字模型"), disabled: busy,
+							onClick: function () { return run("revise", { instruction: draft.trim() }); } }, draft.trim() ? (globalThis.__dshTavernT?.("pluginExtensions.357d6043") ?? "按意见重画") : (globalThis.__dshTavernT?.("pluginExtensions.70cb5c07") ?? "重新整理提示词")))) : null,
+				panel === "prompt" || panel === "add" ? h("div", { className: "dsh-tavern-image-adjust dsh-tavern-image-repaint", role: "region", "aria-label": panel === "prompt" ? (globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画") : (globalThis.__dshTavernT?.("pluginExtensions.65bed295") ?? "新增插图") },
 					h(TextArea, { value: draft, maxLength: 12000, rows: panel === "prompt" ? 6 : 2, autoFocus: true, disabled: busy,
-						"aria-label": panel === "prompt" ? "画面提示词" : "新插图想画什么（选填）",
-						placeholder: panel === "prompt" ? "直接写画面提示词" : "想画哪个场景？留空由插件另选一个不同的场景",
+						"aria-label": panel === "prompt" ? (globalThis.__dshTavernT?.("pluginExtensions.dc3e324e") ?? "画面提示词") : (globalThis.__dshTavernT?.("pluginExtensions.01954915") ?? "新插图想画什么（选填）"),
+						placeholder: panel === "prompt" ? (globalThis.__dshTavernT?.("pluginExtensions.72a80aee") ?? "直接写画面提示词") : (globalThis.__dshTavernT?.("pluginExtensions.85960f5a") ?? "想画哪个场景？留空由插件另选一个不同的场景"),
 						onChange: function (value) { setDraft(value); },
 						onKeyDown: function (event) {
 							if (event.key === "Escape" && !busy) setPanel(null);
 							else if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && !busy) { event.preventDefault(); run(panel === "prompt" ? "editPrompt" : "add", panel === "prompt" ? { prompt: draft.trim() } : { instruction: draft.trim() }); }
 						} }),
 					h("div", { className: "dsh-tavern-image-repaint-actions" },
-						h("button", { type: "button", className: "dsh-tavern-image-repaint-cancel", disabled: busy, onClick: function () { setPanel(null); } }, "取消"),
+						h("button", { type: "button", className: "dsh-tavern-image-repaint-cancel", disabled: busy, onClick: function () { setPanel(null); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
 						h("button", { type: "button", className: "dsh-tavern-btn dsh-tavern-image-repaint-submit", disabled: busy || panel === "prompt" && !draft.trim(),
-							onClick: function () { return run(panel === "prompt" ? "editPrompt" : "add", panel === "prompt" ? { prompt: draft.trim() } : { instruction: draft.trim() }); } }, panel === "prompt" ? "用这段重画" : "新增插图"))) : null,
+							onClick: function () { return run(panel === "prompt" ? "editPrompt" : "add", panel === "prompt" ? { prompt: draft.trim() } : { instruction: draft.trim() }); } }, panel === "prompt" ? (globalThis.__dshTavernT?.("pluginExtensions.e0424f48") ?? "用这段重画") : (globalThis.__dshTavernT?.("pluginExtensions.65bed295") ?? "新增插图")))) : null,
 				working ? h("div", { className: "dsh-tavern-plugin-media-pending", role: "status" }, workingLabel,
-					canCancel ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { return run("cancel"); } }, "取消") : null) : null,
+					canCancel ? h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { return run("cancel"); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")) : null) : null,
 				!url && item.status === "failed" ? h("div", { className: "dsh-tavern-image-actions" },
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: removeVersion }, "移除")) : null,
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: removeVersion }, (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"))) : null,
 				!url && (item.actions || []).length && illustrator.action ? h("div", { className: "dsh-tavern-image-actions" }, item.actions.map(function (entry) {
 					return h("button", { key: entry.id, type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: async function () {
 						if (entry.confirm && !await askConfirm(entry.confirm)) return;
 						return run("action", { actionId: entry.id });
 					} }, entry.label);
 				})) : null,
-				error || item.error ? h("span", { role: "alert", className: "dsh-tavern-settings-error" }, error || (item.status === "failed" ? "生成失败：" : "") + item.error) : null);
+				error || item.error ? h("span", { role: "alert", className: "dsh-tavern-settings-error" }, error || (item.status === "failed" ? (globalThis.__dshTavernT?.("pluginExtensions.2fd30ac6") ?? "生成失败：") : "") + item.error) : null);
 		}
 
 		function TavernPluginMediaItem(props) {
@@ -1591,12 +1646,12 @@
 				if (!renderer) return null;
 				body = h(tavernPluginBoundary(), { owner: renderer.owner }, h(renderer.render, { item: Object.assign({}, item, { url: item.attachment ? tavernPluginMediaUrl(props.sessionId, item) : "" }), gameId: props.sessionId, turn: props.turn }));
 			} else if (item.status === "pending") {
-				body = h("div", { className: "dsh-tavern-plugin-media-pending", role: "status" }, typeof item.progress === "number" ? "生成中… " + Math.round(item.progress * 100) + "%" : "生成中…");
+				body = h("div", { className: "dsh-tavern-plugin-media-pending", role: "status" }, typeof item.progress === "number" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.8e684e22", { p0: Math.round(item.progress * 100) }) : ("生成中… " + Math.round(item.progress * 100) + "%")) : (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…"));
 			} else if (item.status === "failed") {
-				body = h("div", { className: "dsh-tavern-plugin-media-failed", role: "status" }, item.error ? "生成失败：" + item.error : "生成失败");
+				body = h("div", { className: "dsh-tavern-plugin-media-failed", role: "status" }, item.error ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.7191485c", { p0: item.error }) : ("生成失败：" + item.error)) : (globalThis.__dshTavernT?.("pluginExtensions.64ba75d9") ?? "生成失败"));
 			} else if (item.attachment) {
 				const url = tavernPluginMediaUrl(props.sessionId, item);
-				if (item.kind === "image") body = h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": "放大插图", onClick: function (event) { openSceneImagePreview(url, event.currentTarget); } }, h("img", { src: url, alt: item.caption || "插图", loading: "lazy" }));
+				if (item.kind === "image") body = h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": (globalThis.__dshTavernT?.("pluginExtensions.178b8dde") ?? "放大插图"), onClick: function (event) { openSceneImagePreview(url, event.currentTarget); } }, h("img", { src: url, alt: item.caption || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" }));
 				else if (item.kind === "video") body = h("video", { src: url, controls: true, preload: "metadata", playsInline: true });
 				else body = h("audio", { src: url, controls: true, preload: "metadata" });
 			}
@@ -1613,7 +1668,7 @@
 			try {
 				rendered = marker.render({ match: props.match[0], groups: props.match.slice(1), gameId: props.sessionId, turn: props.turn, streaming: Boolean(props.streaming) });
 			} catch (error) {
-				try { tavernErrorHub.report("插件 " + marker.owner, error); } catch (_) {}
+				try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: marker.owner }) : ("插件 " + marker.owner)), error); } catch (_) {}
 				return fallback;
 			}
 			if (rendered === null || rendered === undefined) return fallback;
@@ -1632,9 +1687,10 @@
 			if (!markers.length && !anchored.length) return null;
 			const byId = new Map(input.items.map(function (item) { return [item.id, item]; }));
 			const placed = new Set();
-			const anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
+			let anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
 			return {
 				placed: placed,
+				prepare: function (parts) { anchors = resolvePluginTextAnchors(parts, anchors); },
 				render: function (text, key, renderText, scripted) {
 					const result = segmentPluginText(text, { part: key, markers: markers.map(function (marker) { return marker.pattern; }), anchors: anchors.filter(function (anchor) { return !placed.has(anchor.id); }) });
 					result.placed.forEach(function (id) { placed.add(id); });
@@ -1671,7 +1727,7 @@
 			const visible = props.actions.filter(function (entry) {
 				if (!entry.when) return true;
 				try { return Boolean(entry.when(Object.assign({}, context))); }
-				catch (error) { try { tavernErrorHub.report("插件 " + entry.owner, error); } catch (_) {} return false; }
+				catch (error) { try { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: entry.owner }) : ("插件 " + entry.owner)), error); } catch (_) {} return false; }
 			});
 			if (!visible.length) return null;
 			return React.createElement("div", { className: props.className },
@@ -1680,7 +1736,7 @@
 					return React.createElement("button", { key: key, type: "button", className: props.buttonClassName, title: entry.owner, disabled: Boolean(busy) || props.disabled, onClick: async function () {
 						setBusy(key);
 						try { await entry.run(Object.assign({}, context)); }
-						catch (error) { tavernErrorHub.report("插件 " + entry.owner, error); }
+						catch (error) { tavernErrorHub.report((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.0e3f7d35", { p0: entry.owner }) : ("插件 " + entry.owner)), error); }
 						finally { setBusy(""); }
 					} }, busy === key ? entry.label + "…" : entry.label);
 				}));
@@ -1705,8 +1761,8 @@
 
 		function tavernCardListViewCard(card) {
 			return {
-				path: card.path, name: card.displayName || card.name || "未命名人物卡", fileName: String(card.path).replace(/\\/g, "/").split("/").pop(),
-				imageUrl: card.hasImage ? "/api/dsh-tavern/card-image?path=" + encodeURIComponent(card.path) : "",
+				path: card.path, name: card.displayName || card.name || (globalThis.__dshTavernT?.("common.79091c93") ?? "未命名人物卡"), fileName: String(card.path).replace(/\\/g, "/").split("/").pop(),
+				imageUrl: card.hasImage ? tavernCardImageUrl(card.path) : "",
 				script: card.script ? { title: card.script.title } : null,
 				tags: Array.isArray(card.tags) ? card.tags : [], starred: Boolean(card.starred), error: card.readError || ""
 			};
@@ -1746,13 +1802,13 @@
 		function TavernCardGridItem(props) {
 			const h = React.createElement, input = props.input, card = props.card;
 			const content = input.menu(card.path);
-			const menu = typeof packUi === "object" && packUi && packUi.useContextMenu ? packUi.useContextMenu({ label: card.name + " 操作", content: content }) : null;
+			const menu = typeof packUi === "object" && packUi && packUi.useContextMenu ? packUi.useContextMenu({ label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")), content: content }) : null;
 			const selected = input.isSelected(card.path);
 			const mention = input.mention(card.path);
 			const script = card.script && card.script.title ? card.script.title : "";
 			const placeholder = !card.imageUrl;
 			return h("div", Object.assign({ className: "dsh-tavern-card-grid-item" + (mention || (menu && content) ? " has-corner" : "") + (input.selecting ? " picking" : "") + (selected ? " selected" : "") + (card.starred ? " starred" : "") + (card.error ? " broken" : "") }, menu && menu.target),
-				h("button", Object.assign({ type: "button", className: "dsh-tavern-card-grid-open", title: card.error || [card.name, card.fileName ? "文件：" + card.fileName : "", script ? "剧本：" + script : "自由故事", card.tags.length ? "标签：" + card.tags.join("、") : "", card.starred ? "已收藏" : ""].filter(Boolean).join("\n"), "aria-label": card.name, "aria-pressed": input.selecting ? selected : undefined,
+				h("button", Object.assign({ type: "button", className: "dsh-tavern-card-grid-open", title: card.error || [card.name, card.fileName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.fc8d22fd", { p0: card.fileName }) : ("文件：" + card.fileName)) : "", script ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.743d310c", { p0: script }) : ("剧本：" + script)) : (globalThis.__dshTavernT?.("pluginExtensions.ba286961") ?? "自由故事"), card.tags.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: card.tags.join("、") }) : ("标签：" + card.tags.join("、"))) : "", card.starred ? (globalThis.__dshTavernT?.("pluginExtensions.2d2cdabf") ?? "已收藏") : ""].filter(Boolean).join("\n"), "aria-label": card.name, "aria-pressed": input.selecting ? selected : undefined,
 					disabled: input.busy || (!input.selecting && input.place === "play" && Boolean(card.error)), onClick: function (event) { input.open(card.path, event); } }, menu && menu.trigger),
 					h(TavernCardGridCover, { key: card.imageUrl, card: card }),
 					placeholder ? null : h("span", { className: "dsh-tavern-card-grid-copy" },
@@ -1764,14 +1820,14 @@
 				input.selecting ? h("span", { className: "ap-check-mark dsh-tavern-card-grid-check", "aria-hidden": "true" }, selected ? h(packUi.Glyph, { name: "check" }) : null) : null,
 				// @ and ⋯ sit in the bottom-right corner, faint until the card is hovered or focused (owner 11-24).
 				mention || (menu && content) ? h("span", { className: "dsh-tavern-card-grid-corner" }, mention,
-					menu && content ? h("button", { type: "button", className: "dsh-tavern-card-grid-more", "aria-label": card.name + " 操作", title: "操作", "aria-haspopup": "menu",
+					menu && content ? h("button", { type: "button", className: "dsh-tavern-card-grid-more", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: card.name }) : (card.name + " 操作")), title: (globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"), "aria-haspopup": "menu",
 						onClick: function (event) { event.stopPropagation(); menu.show(event.currentTarget); } }, "⋯") : null) : null,
 				menu && menu.layer);
 		}
 		function TavernCardGrid(props) {
 			const h = React.createElement;
 			const input = props.input, columns = input.columns;
-			if (!input.cards.length) return h(EmptyState, { text: "没有匹配的人物卡", icon: "search" });
+			if (!input.cards.length) return h(EmptyState, { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" });
 			return h("div", { className: "dsh-tavern-card-grid-container" }, h("div", { className: "dsh-tavern-card-grid" + (columns >= 5 ? " dense" : ""), style: { "--dsh-tavern-card-grid-cols": String(columns) } }, input.cards.map(function (card) {
 				return h(TavernCardGridItem, { key: card.path, card: card, input: input });
 			})));

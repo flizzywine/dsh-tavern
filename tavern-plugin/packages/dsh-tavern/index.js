@@ -191,8 +191,29 @@ function rejectRequest(ctx, req, peer) {
   let connection
   try {
     connection = (typeof ctx?.get === 'function' ? ctx.get('connection') : undefined) ?? ctx?.connection
+    if (peer !== undefined) {
+      if (peer.signal?.aborted) return 401
+      if (peer.principal && peer.principal.kind !== 'owner') return 403
+      const auth = ctx?.get?.('connection.authentication')
+      if (auth && typeof auth.authenticate === 'function') {
+        if (typeof connection?.isTrustedRequest === 'function' && !connection.isTrustedRequest({ headers: req.headers })) return 403
+        const admission = auth.authenticate({ headers: req.headers })
+        return admission && 'rejection' in admission ? admission.rejection : undefined
+      }
+      return undefined
+    }
     if (typeof connection?.requestRejection === 'function') {
       return connection.requestRejection({ headers: req.headers })
+    }
+    const auth = ctx?.get?.('connection.authentication')
+    if (auth && typeof auth.authenticate === 'function') {
+      if (typeof connection?.isTrustedRequest === 'function' && !connection.isTrustedRequest({ headers: req.headers })) return 403
+      const admission = auth.authenticate({ headers: req.headers })
+      return admission && 'rejection' in admission ? admission.rejection : undefined
+    }
+    if (typeof connection?.admit === 'function') {
+      const admission = connection.admit({ headers: req.headers })
+      return admission && 'rejection' in admission ? admission.rejection : undefined
     }
   } catch {
     /* fall through to peer / local rule */

@@ -42,7 +42,7 @@ function GalCardPageEntries({pages,open,openId}) {
             onClick:event => { event.stopPropagation(); open(page.id); event.currentTarget.blur(); }},React.createElement(Icon,{name:page.icon,size:16}));
     });
 }
-if (stageEntries) own(stageEntries.register({id:'card-pages',priority:85,group:'feature',icon:'card',label:'卡片页面',render:ctx => ctx.cardPages ? React.createElement(GalCardPageEntries,ctx.cardPages) : null}));
+if (stageEntries) own(stageEntries.register({id:'card-pages',priority:85,group:'feature',icon:'card',label:(globalThis.__dshTavernT?.("stageController.ef8a1322") ?? "卡片页面"),render:ctx => ctx.cardPages ? React.createElement(GalCardPageEntries,ctx.cardPages) : null}));
 const VOICE_GIVE_UP_MS=10000;
 function foregroundTimeout(fn,ms){if(closed)return null;const id=forkForeground.setTimeout(()=>{foregroundTimers.delete(id);if(!closed)fn();},ms);foregroundTimers.add(id);return id;}
 const useBgManualScene=(...args)=>legacy.background(...args);
@@ -96,10 +96,24 @@ function stageTextMarkPages(pages, direction, kinds) {
         return {ranges:own.length ? stageTextMarks.textMarkPageRanges(byPara.get(para), index, own) : []};
     });
 }
+// The round's text marks per page and where their taps are kept, from the runtime state (useStageRuntime or the store's
+// snapshot): [{ranges, place}] by page. One authority for the marks a page draws and the cover of its voice - the page's own
+// voice (its replay control, AUTO's wait) and the voice the runtime plays when the page is shown (display-consumers.cjs
+// voiceCover) - so the line that sounds is the line AUTO waits for, its covered words heard as noise.
+function stageTextMarkCovers(sessionId, state) {
+    const pages = stageTextMarkPages(state.text.pages, state.director, stageViews.textMarks), turn = state.source?.turn;
+    const at = {sessionId, turn:state.textIndex.get(turn)?.nativeTurn ?? turn, source:state.director.token?.sourceKey || ''};
+    return state.text.pages.map((page, index) => ({ranges:pages[index].ranges, place:{...at, para:page.anchor.para}}));
+}
 // A page's voice over its covered words (speech.cjs covered: a covered name is heard as noise, never as words).
-// text: the words the view shows; ranges: its marks there; place: where their taps are kept.
-function stageTextMarkVoice(voice, text, ranges, place) {
-    return voice && ranges.length ? {...voice, cover:{text, ranges, place}} : voice;
+// text: the words the view shows; cover: the page's {ranges, place} (stageTextMarkCovers).
+function stageTextMarkVoice(voice, text, cover) {
+    return voice && cover.ranges.length ? {...voice, cover:{text, ranges:cover.ranges, place:cover.place}} : voice;
+}
+// The voice the runtime plays as a page is shown (display-consumers.cjs play): the shown page's voice over its covered words.
+function stageShownVoice(sessionId, state, value, anchor) {
+    const index = state.text.pages.findIndex(page => page.anchor.paragraphId === anchor.paragraphId && page.anchor.offset === anchor.offset);
+    return index < 0 ? value : stageTextMarkVoice(value, state.text.pages[index].text, stageTextMarkCovers(sessionId, state)[index]);
 }
 // The marks of a text a view shows, drawn by their mods' Mark (place: where the taps are kept, still: reduced motion).
 function stageTextMarkRender(ranges, place, still) {
@@ -159,14 +173,20 @@ function GalBacklog(props) {
 // story page it left. The reading cursor is bookmarked per lease (session · owner) in browser storage; nothing is written
 // to the director, the persistent stage state or the Story Timeline.
 // story: {pages, page, setPage, markRead} - the story reading the lease stands in for while it is held.
-const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null});
+const STAGE_NO_LEASE = Object.freeze({subscribe:()=>()=>{},get:()=>null}), STAGE_NO_LENT = Object.freeze([]);
+const stageNoRoundAction = () => null;
 const STAGE_LEASE_NO_INPUTS = Object.freeze({}), STAGE_LEASE_NO_ROUNDS = new Map();
 function useStageLeaseAssets(sessionId, view, source, assetRevision) {
     const line = view.leasing ? view.pages[view.page] : null;
     const actors = view.lease?.scene.actors || [];
     // Reading an earlier line can bring its speaker back, including a deceased last-words speaker.
     const present = line?.name ? [{name:line.name, emotion:line.mood}, ...actors.filter(actor => actor.name !== line.name)].slice(0, 4) : actors;
-    const request = {sessionId, actors:present, ...(view.lease?.scene.background === undefined ? {} : {scene:view.lease.scene.background})};
+    // A line may change the background (lines[].background); the lines after it keep it, the ones before show the scene's.
+    const sceneLines = view.lease?.scene.lines || [];
+    let background = view.lease?.scene.background;
+    for (let index = Math.min(view.page, sceneLines.length - 1); index >= 0; index -= 1) if (sceneLines[index].background !== undefined) { background = sceneLines[index].background; break; }
+    // names: every name the lease shows; the ones the card's cast does not know come back lent from the library (lent).
+    const request = {sessionId, actors:present, names:view.scene?.hudNames || [], ...(view.scene?.figures ? {figures:view.scene.figures} : {}), ...(background === undefined ? {} : {scene:background})};
     const key = view.leasing && source ? JSON.stringify([view.key, source.authorityEpoch, assetRevision, request]) : '';
     const [loaded, setLoaded] = React.useState(null);
     React.useEffect(() => {
@@ -176,7 +196,7 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
         stageViews.lease?.prepare(request, JSON.stringify([sessionId, source.authorityEpoch]), abort.signal).then(value => {
             if (abort.signal.aborted) { value?.release(); return; }
             prepared = value;
-            setLoaded(value ? {key, value:value.value} : null);
+            setLoaded(value ? {key, lease:view.key, value:value.value} : null);
         }).catch(error => {
             if (abort.signal.aborted) return;
             // a device-tier budget failure names what held the tier (bytes by pinning usage), not the whole inventory
@@ -185,31 +205,42 @@ function useStageLeaseAssets(sessionId, view, source, assetRevision) {
         });
         return () => { abort.abort(); prepared?.release(); };
     }, [key]);
-    return loaded?.key === key ? loaded.value : null;
+    // Within one lease the last projection stays while the next (another speaker, a line's background) loads.
+    return loaded?.key === key || loaded?.lease === view.key && view.leasing ? loaded.value : null;
 }
 
-function useStageLease({sessionId, config, voiceAvailable, story}) {
+// lent: [{name, alias}] the lease presentation lent from the library for names the card's cast does not know.
+function useStageLease({sessionId, config, voiceAvailable, story, lent = STAGE_NO_LENT}) {
     const source = stageViews.lease || STAGE_NO_LEASE;
     const subscribe = React.useCallback(changed => source.subscribe(sessionId, changed), [source, sessionId]);
     const lease = React.useSyncExternalStore(subscribe, () => source.get(sessionId));
-    // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter).
+    // Names resolve as every dialogue consumer resolves them: the card's characters by their actor key (bubbleCharacter),
+    // then the names lent from the library, by the alias their presentation carries, each with the voice its own pack binds it to
+    // (none = silent: a lent figure never speaks with 通用声音).
     const characters = config.characters;
-    const rows = React.useMemo(() => (characters || []).map(row => ({...row, actorKey:row.alias})), [characters]);
+    const rows = React.useMemo(() => [...(characters || []).map(row => ({...row, actorKey:row.alias})),
+        ...lent.map(row => ({alias:row.alias, actorKey:row.alias, name:row.name, aliases:[], enabled:true, lent:true, ref:row.ref, voice:row.voice?.voiceId || '',
+            voiceKey:row.voice?.voiceKey || null, voiceLanguage:row.voice?.language, voiceLang:row.voice?.language}))], [characters, lent]);
+    // The speech config: the card's, plus the lent rows (a lent figure resolves like a cast one, to its own voice or to none).
+    const voiceConfig = React.useMemo(() => lent.length ? {...config, characters:[...(characters || []), ...rows.filter(row => row.lent)]} : config, [config, characters, rows, lent]);
     const scene = React.useMemo(() => lease ? source.scene(lease.scene, {rows, config}) : null, [lease, rows, config]);
     const lines = lease && lease.scene.lines || [];
     const pages = React.useMemo(() => scene ? scene.pages.map((row, index) => {
         const line = lines[index], paragraphId = 'lease:' + row.lineId;
-        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null).
-        return {kind:line.speaker ? 'line' : 'narration', text:row.text, alias:row.voice?.alias, name:line.speaker || undefined, mood:row.emotion,
+        // An unresolved speaker keeps the line and its name, with no figure and no voice (row.voice null); a lent one speaks
+        // with its pack's voice, or silently when the pack binds it none.
+        return {kind:line.speaker ? 'line' : 'narration', text:row.text, alias:row.voice?.alias, name:line.speaker || undefined, mood:row.emotion, tag:row.tag,
             lineId:row.lineId, para:index + 1, anchor:{para:index + 1, paragraphId},
-            voice:row.voice ? stageVoiceHandle(sessionId, row.voice, config, paragraphId, voiceAvailable) : null};
-    }) : null, [scene, sessionId, config, voiceAvailable]);
-    const key = lease ? JSON.stringify([sessionId, lease.owner]) : '';
+            voice:row.voice ? stageVoiceHandle(sessionId, row.voice, voiceConfig, paragraphId, voiceAvailable) : null};
+    }) : null, [scene, sessionId, voiceConfig, voiceAvailable]);
+    // A story's borrow (lease-borrow.cjs, props.borrow) is read once per scene it plays: its own key, never bookmarked.
+    const borrow = lease?.props?.borrow || null;
+    const key = lease ? JSON.stringify(borrow ? [sessionId, lease.owner, borrow.id] : [sessionId, lease.owner]) : '';
     // key -> {read: the last line read, index: the line shown, waiting: the line count the reader turned past the end at}
     const [marks, setMarks] = React.useState(() => new Map());
-    const bookmarkKey = 'dsh-tavern:stage-lease-position:' + key;
+    const bookmarkKey = borrow ? '' : 'dsh-tavern:stage-lease-position:' + key;
     const saved = React.useMemo(() => {
-        if (!key) return null;
+        if (!key || !bookmarkKey) return null;
         try { return JSON.parse(window.localStorage.getItem(bookmarkKey) || 'null'); } catch (_) { return null; }
     }, [bookmarkKey]);
     const kept = key ? marks.get(key) || saved : null;
@@ -224,13 +255,13 @@ function useStageLease({sessionId, config, voiceAvailable, story}) {
     const update = patch => {
         const next = {read:mark ? mark.read : null, index, waiting:waiting ? mark.waiting : null, ...patch};
         // Commit at the reading action: leaving the stage can unmount this hook immediately.
-        try { window.localStorage.setItem(bookmarkKey, JSON.stringify(next)); } catch (_) {}
+        if (bookmarkKey) try { window.localStorage.setItem(bookmarkKey, JSON.stringify(next)); } catch (_) {}
         setMarks(old => new Map(old).set(key, next));
     };
-    if (!lease) return {leasing:false, lease:null, scene:null, key:'', pages:story.pages, page:story.page, setPage:story.setPage, markRead:story.markRead,
+    if (!lease) return {leasing:false, lease:null, borrow:null, scene:null, key:'', pages:story.pages, page:story.page, setPage:story.setPage, markRead:story.markRead,
         pastEnd:null, waiting:false, read:null, isRead:() => false};
     const readAt = firstUnread - 1;
-    return {leasing:true, lease, scene, key, pages, page:index,
+    return {leasing:true, lease, borrow, scene, key, pages, page:index,
         setPage:next => update({index:next, waiting:null}),
         // (also settles a read-on index into the cursor; an unchanged mark is not rewritten)
         markRead:() => { if (lines[index] && (index > readAt || !mark || mark.index !== index)) update({read:lines[Math.max(index, readAt)].id, index}); },
@@ -299,10 +330,9 @@ function GalStage(props) {
     const voiceAvailable = stageVoiceAvailable();
     // the mods' text marks over this round's words (features.cjs textMark, text-marks.cjs): each page carries its ranges,
     // and its voice covers the marked words with noise.
-    const textMarkPages = stageTextMarkPages(runtime.text.pages, runtime.director, stageViews.textMarks);
-    const markTurn = {sessionId, turn:runtime.textIndex.get(turn)?.nativeTurn ?? turn, source:runtime.director.token?.sourceKey || ''};
-    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkPages[index].ranges,
-        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkPages[index].ranges,{...markTurn, para:page.anchor.para}),config,page.anchor.paragraphId,voiceAvailable)}));
+    const textMarkCovers = stageTextMarkCovers(sessionId, runtime);
+    const storyPages = runtime.text.pages.map((page, index) => ({...page, para:page.anchor.para, textMarks:textMarkCovers[index].ranges, textMarkPlace:textMarkCovers[index].place,
+        voice:stageVoiceHandle(sessionId,stageTextMarkVoice(page.voice,page.text,textMarkCovers[index]),config,page.anchor.paragraphId,voiceAvailable)}));
     const turnIndex = turns.indexOf(turn);
     const [restored, setRestored] = React.useState(null);
     const restoreLoading = React.useRef(null);
@@ -317,7 +347,9 @@ function GalStage(props) {
         lineId: line.id, para: index + 1, anchor: {para: index + 1, paragraphId: line.id, offset: 0},
     })), [reader?.lines]);
     // While a gameMode view leases the stage its lines are the pages read here (useStageLease); the story keeps its place.
-    const gameLease = useStageLease({sessionId, config, voiceAvailable, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
+    // The names the lease's presentation lent from the library (useStageLeaseAssets below), kept for the next reading.
+    const [leaseLent, setLeaseLent] = React.useState(STAGE_NO_LENT);
+    const gameLease = useStageLease({sessionId, config, voiceAvailable, lent:leaseLent, story:{pages:storyPages, page:storyPage, setPage:setStoryPage, markRead:markStoryRead}});
     const leaseView = readerPanel ? {
         leasing: true, scene: {actors: []}, key: readerPanel.pageId + ':' + (reader?.section || ''),
         pages: readerPages, page: reader?.index || 0, waiting: !reader?.canAdvance,
@@ -369,7 +401,7 @@ function GalStage(props) {
     }, [leaseView.key]);
     // A lease line read on into (appended after the reader turned past the end) types like any turned-to page.
     React.useLayoutEffect(function () { if (leasing) setTyped(false); }, [leasing && page]);
-    const readingPage = transitioning ? { kind: "transition", para: pages[page]?.para || 1, text: playerInputs[turns[turnIndex + 1]] || "（这一轮没有可显示的玩家输入）" } : pages[page] || null;
+    const readingPage = transitioning ? { kind: "transition", para: pages[page]?.para || 1, text: playerInputs[turns[turnIndex + 1]] || (globalThis.__dshTavernT?.("stageController.df3beac7") ?? "（这一轮没有可显示的玩家输入）") } : pages[page] || null;
     // the player's input page (「你 · 第 N 轮」) is paginated by the same pager into cards that fit the
     // box (kinsoku, balanced last card); paging forward and back walks its cards like any page's (go). The input shows
     // at most stageViews.subtitles.inputCards cards, the last one ending in 「……」 when the input needs more; the backlog keeps it whole.
@@ -429,7 +461,11 @@ function GalStage(props) {
     const interopNotice = useCapabilityNotice(sessionId, runtime.cursor.mode === 'live', accepted.scene?.interopNotices);
     // with 「导演布景」 off the scene shows the manual picture; director state is untouched.
     const borrowed = useStageLeaseAssets(sessionId, gameLease, runtime.source, runtime.director.assetRevision);
-    const pack = {state:accepted.layout?.state || accepted.scene?.state, scene:useBgManualScene(sessionId, leasing ? borrowed?.scene : accepted.scene), characters:leasing ? borrowed?.characters || [] : accepted.figures || [],
+    const lentKey = JSON.stringify(borrowed?.lent || []);
+    React.useEffect(() => { setLeaseLent(old => JSON.stringify(old) === lentKey ? old : Object.freeze(JSON.parse(lentKey))); }, [lentKey]);
+    // A story's borrow that names no background (yet) keeps the story's own scene behind its lines.
+    const borrowKeepsScene = Boolean(leaseView.borrow && leaseView.lease.scene.background === undefined && !leaseView.lease.scene.lines.slice(0, page + 1).some(line => line.background !== undefined));
+    const pack = {state:accepted.layout?.state || accepted.scene?.state, scene:useBgManualScene(sessionId, leasing && !borrowKeepsScene ? borrowed?.scene : accepted.scene), characters:leasing ? borrowed?.characters || [] : accepted.figures || [],
         avatars:accepted.avatars || [], widgets:accepted.widgets || [],
         audio:{music:accepted.music,soundscape:accepted.ambience,sfx:[]}, core:leasing ? borrowed?.scene?.core || '' : accepted.layout?.core || accepted.scene?.core || ''};
     const rootRef = React.useRef(null);
@@ -537,6 +573,30 @@ function GalStage(props) {
             runtime.textIndex.get(turn)?.body?.greeting !== true) return;
         openCardPage(cardPages.openingEndPage);
     }
+    // A story's borrow read to its end: its choices wait there; one without choices gives the stage back.
+    const borrowEnded = Boolean(leaseView.borrow && atEnd);
+    // A game lease's own turn (scene.choices, scene.input: lease-scene.cjs) once its lines are read past their end: the skin's
+    // choice rows, and the text box turned into the player's line.
+    const leaseTurn = leasing && !leaseView.borrow && !readerPanel && atEnd ? leaseView.scene : null;
+    // A game lease whose scene says textbox: false (a setup screen) takes the whole stage: no text box, choices or input, its HUD
+    // from the top bar down.
+    const leaseFull = leasing && !readerPanel && leaseView.scene?.textbox === false;
+    const leaseChoices = !leaseFull && leaseTurn?.choices?.length ? leaseTurn.choices : null;
+    const leaseInput = !leaseFull && leaseTurn?.input && stageViews.lease?.Input ? leaseTurn.input : null;
+    const [leaseChoicePending, setLeaseChoicePending] = React.useState(false);
+    const pickLeaseChoice = id => {
+        if (leaseChoicePending) return;
+        setLeaseChoicePending(true);
+        Promise.resolve().then(() => leaseTurn.onChoice(id)).catch(error => console.warn('Stage lease choice', error)).finally(() => setLeaseChoicePending(false));
+    };
+    React.useEffect(() => { if (borrowEnded && !leaseView.borrow.choices.length) leaseView.borrow.finish(); }, [borrowEnded, leaseView.key]);
+    // The borrows hear whether a reply is being written here (none starts meanwhile: 等这一轮写完再开始).
+    React.useEffect(() => { stageViews.lease?.borrows?.busy(sessionId, running); }, [sessionId, running]);
+    React.useEffect(() => () => stageViews.lease?.borrows?.busy(sessionId, false), [sessionId]);
+    // A card plugin's button beside the read latest round's choices (registerPanel roundAction): asked once the round is read
+    // and nothing is being written; another reply of the round asks again. It never takes the choices' place or stops AUTO.
+    const roundAction = (stageViews.statusPanel?.useRoundAction || stageNoRoundAction)(sessionId, runtime.textIndex.get(turn)?.nativeTurn ?? turn,
+        String(runtime.source?.generation ?? '') + ':' + (runtime.director.token?.sourceKey || ''), Boolean(!leasing && atEnd && turn === latestTurn && !running && !streaming && props.Choices));
     // Backlog (gal-backlog.js): while open, auto and skip pause and the choices are hidden.
     const [backlog, setBacklog] = React.useState(false);
     const backlogClosedAt = React.useRef(0);
@@ -626,18 +686,19 @@ function GalStage(props) {
     // 卡页面演出 (status-panel.cjs Performance): a mod overlay's cardPage.perform(pageId, cue) plays one of the card's pages
     // over the scene, above the text box; one at a time. perform({name, html, media}, cue) plays a sandboxed skin page.
     // Returns {done} or {skipped}; rejects if the source is missing, it cannot be read, or another performance is up.
-    // The caller can then show what it would have shown without a performance.
+    // The caller can then show what it would have shown without a performance. With options.holdLine, the line's typing,
+    // voice and AUTO wait until the performance ends (the player's choice plays before the reply it opens).
     const [pagePerform, setPagePerform] = React.useState(null);
     const pagePerformNow = React.useRef(null), pageListNow = React.useRef(pageList);
     pageListNow.current = pageList;
-    const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue) {
+    const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue, options) {
         const skinPage = source && typeof source === 'object' ? source : null, pageId = skinPage ? String(source.name || '') : source;
-        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error('本卡没有页面「' + String(pageId) + '」'));
-        if (pagePerformNow.current) return Promise.reject(new Error('舞台正在演另一段页面'));
+        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.5b1894f9", { p0: String(pageId) }) : ('本卡没有页面「' + String(pageId) + '」'))));
+        if (pagePerformNow.current) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageController.a24cc4fc") ?? "舞台正在演另一段页面")));
         return new Promise((resolve, reject) => {
             const root = rootRef.current, box = root?.querySelector('.fork-gal-box');
             const bottom = root && box ? Math.max(0, root.getBoundingClientRect().bottom - box.getBoundingClientRect().top) : 0;
-            const item = { key: sessionId + ':' + pageId + ':' + Date.now(), sessionId, pageId, skinPage, cue, region: { bottom },
+            const item = { key: sessionId + ':' + pageId + ':' + Date.now(), sessionId, pageId, skinPage, cue, region: { bottom }, holdLine: options?.holdLine === true,
                 end: result => { if (pagePerformNow.current !== item) return; pagePerformNow.current = null; setPagePerform(null); if (result.failed) reject(new Error(result.failed)); else resolve(result); } };
             pagePerformNow.current = item;
             setPagePerform(item);
@@ -664,11 +725,18 @@ function GalStage(props) {
         if (kind !== 'fill') return;
         setOpenPage(null);
         backlogClosedAt.current = Date.now();
+        arriveAtEnd();
+    }
+    // A filled draft waits in the round's end panel: go to the latest round's last line and open it there.
+    function arriveAtEnd() {
         endOnArrival.current = true;
         if (turn !== latestTurn) jumpLatest();
         else if (page < pages.length - 1) jumpBack(pages.length - 1);
         else if (atLastLine) { endOnArrival.current = false; setEndedAt(endKey); }
     }
+    // The mods' input (mod-clients.js): a part's fill(text) goes to the stage's 自由输入 draft (choices.cjs fill), which waits
+    // for the round's end panel; the player edits and sends it there. Built only where a mod part takes it.
+    const modInput = () => modClients.input(props.choiceProps.executeSlash, sessionId, text => { stageViews.choices.fill(sessionId, text); arriveAtEnd(); });
     const [sceneError, setSceneError] = React.useState(""); // shown in the notice stack, not over the HUD
     const [sceneReload, setSceneReload] = React.useState(0); // the notice's 重新载入 presses (GalScene props.reload)
     const configOpener = React.useRef(null);
@@ -862,7 +930,7 @@ function GalStage(props) {
     // The stage's current faces by actor key (avatarOf: the backlog's speaker faces).
     const portraits = stageViews.speaker.portraits(pack.avatars, sessionId);
     // (the source widgets read the story: a lease does not move a phone's lines)
-    const sourceWidget = useWidgetStage({ sessionId, chatId:props.data?.chatId, config, actors:pack.state?.actors, placeKey:props.data && props.data.cardPath, source:runtime.source, turn, pages:storyPages, page:storyPage, card, record:receivedDirection, phoneSettings, phoneCall:typeof phoneModCall === 'object' && phoneModCall ? phoneModCall : null,
+    const sourceWidget = useWidgetStage({ sessionId, skinKey:drawnSkin?.id || '', chatId:props.data?.chatId, config, actors:pack.state?.actors, placeKey:props.data && props.data.cardPath, source:runtime.source, turn, pages:storyPages, page:storyPage, card, record:receivedDirection, phoneSettings, phoneCall:typeof phoneModCall === 'object' && phoneModCall ? phoneModCall : null,
         widgets:[...(pack.widgets || []),...performanceLayer.widgets.map(widget=>({...widget,performance:true}))], assetRevision:accepted.presentationRevision,
         mode:presenting, skipping, rootRef, enabled:true, film, revealed:typed && lastCard && !current?.pending,
         // A settled history page's mod one-shots (HISTORY_DWELL): the phone sounds its line's incoming tone once more.
@@ -879,7 +947,8 @@ function GalStage(props) {
     // An entry page (a title or opening page) stands in front of the stage like the entrance: the line, its voice and AUTO
     // wait for the stage to be entered, then start from the current line. A page opened while reading (a window, a map)
     // does not hold: what sounds goes on.
-    const stageRevealed = entryGate.visible && !entrance.active && performanceKinds.settled && !entryOpen;
+    // A card page performing the outcome of the player's choice (cardPage.perform holdLine) holds the line the same way.
+    const stageRevealed = entryGate.visible && !entrance.active && performanceKinds.settled && !entryOpen && !(pagePerform?.holdLine && pagePerform.sessionId === sessionId);
     // A lease line types under the entrance's cover; it is read only once the stage is revealed, so its first showing still
     // speaks (the lease voice effect below skips a read line).
     React.useEffect(function () {
@@ -1049,14 +1118,16 @@ function GalStage(props) {
     const voice = (leasing || !beatHeld && !cgHeld && !sourceWidget.phoneBeat) && current && current.voice;
     const player = voicePlayer.get();
     const playingHere = Boolean(voice && player && player.owner === voice.owner && player.id === voice.id);
+    // A phone voice message that is the current beat is not the stage's own line (no autoplay, no status), but V replays it.
+    const replayVoice = voice || (!beatHeld && !cgHeld && sourceWidget.phoneVoice && current && current.voice) || null;
     function replay() {
         forkLipSync.wake();
         if (readerPanel) { reader?.command('replay'); return; }
-        if (!voice) return;
+        if (!replayVoice) return;
         playEvents.emit('voice_replay', sessionId, { turn, page });
         const now = voicePlayer.get();
-        if (playingHere && now && now.audio) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
-        else voice.click();
+        if (now && now.audio && now.owner === replayVoice.owner && now.id === replayVoice.id) { now.audio.currentTime = 0; now.audio.play().catch(() => {}); }
+        else replayVoice.click();
     }
     // A title card (报幕) is a blocking one-shot: its play lasts until it ends (done), so the line waits for it.
     const [title, setTitle] = React.useState(null);
@@ -1105,7 +1176,7 @@ function GalStage(props) {
     const para = current && current.para || 1;
     // A stage actor key (speaker, member ids) may be a carried key: its card character comes through the figure ref.
     function characterOf(alias) { return stageActorCharacter(config, pack.characters, alias); }
-    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character) : ''); }
+    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character, props.data?.temporarySpeakerColors, alias) : ''); }
     // the accepted state as this device shows it (stage plugin device profile); a profile change re-renders.
     const state = React.useMemo(() => stageViews.device.state(pack.state, device), [pack.state, device]);
     const [shot, setShot] = React.useState({key:'',n:0,acts:{},effects:[],emotes:[]});
@@ -1131,7 +1202,8 @@ function GalStage(props) {
             effects:effect.kind === 'beat' ? [{...effect,nonce:token.id}] : old.effects,
             emotes:effect.kind === 'emote' ? [{...effect,nonce:token.id}] : old.emotes}));
     // A page turn while skipping also ends the title it showed (stageSkipShows: nothing outlives its page).
-    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}});
+    },performanceLayer.accept,cg.accept,{play:modPerformances.play,cancel:intent=>{modPerformances.cancel(intent);takeover.cancel();if(skippingRef.current)endTitle();}},
+    (value,token,state)=>stageShownVoice(sessionId,state,value,token.anchor));
     React.useLayoutEffect(() => { runtime.store.dispatch({type:'STAGE_REVEAL', revealed:stageRevealed}); }, [stageRevealed, runtime.store]);
     // The runtime voices story lines as they are presented; a lease line speaks when it is first shown, unread, through the
     // same stage speech handle and player (skip is silent: a line shown under SKIP stays silent when the skip stops on it).
@@ -1139,9 +1211,10 @@ function GalStage(props) {
     const leaseVoiced = React.useRef(leasing);
     React.useEffect(() => {
         if (leaseVoiced.current !== leasing) { leaseVoiced.current = leasing; voicePlayer.stopPlayback(); }
-        if (!leasing || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
+        // a whole-stage screen (textbox: false) shows no line, so none is read aloud until the box is back
+        if (!leasing || leaseFull || !voice || skipping || !stageRevealed || leaseView.isRead(page)) return;
         void voice.click({handoff:true, automatic:true});
-    }, [leasing, leaseView.key, current?.lineId, Boolean(voice), stageRevealed]);
+    }, [leasing, leaseFull, leaseView.key, current?.lineId, Boolean(voice), stageRevealed]);
     // A scene presented under an entrance's cover (the renderer starts with the load) plays its one-shots once it is shown.
     const heldPresented = React.useRef(null);
     React.useEffect(() => {
@@ -1402,7 +1475,7 @@ function GalStage(props) {
     // face → no-face pages clear the face before writing (useGalFaceHandoff). Every theme's text
     // column follows the gutter. Skip and backward reading show the final state at once.
     const faceSnap = skipping || !forwardReading;
-    const calmMotion = reading.reducedMotion === true || typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const calmMotion = reading.reducedMotion === true;
     const handoff = useGalFaceHandoff(sessionId + ":" + boxPageKey, { facing, shown: Boolean(face && (face.src || face.glyph)), moves: faceMode !== "off", snap: faceSnap || !!accepted.cg || cg.visible, calm: calmMotion, typed });
     const historyRolls=stageViews.playback.usePlayback({sessionId,runtime,reading,auto,skipping,hidden,
         overlay:backlog||configOpen||galleryOpen||pageOpen||menuOpen||!!insert,typed,current,atEnd,awaiting,sceneHolding,
@@ -1423,10 +1496,22 @@ function GalStage(props) {
     // Portraits retain historical stage actor keys; the card speaker identifies the same figure by ref.
     function avatarOf(entry) { return stageViews.speaker.avatarOf(config, pack.avatars, portraits, entry); }
     function nameOf(alias) { const character = bubbleCharacter(config,alias); return character && character.name || ""; }
-    // The lease HUD's names (its actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
+    // The lease HUD's names (its seat list, actors and speakers) with the face the backlog would show for each (avatarOf); unresolved: none.
+    // still: the figure's whole static 差分 picture and its head box (packFigureStill: {hash, head}) with its pack, for the
+    // HUD's FigurePortrait; none without a picture.
     function leaseHudRows() {
-        const scene = leaseView.lease.scene, names = new Set([...(scene.actors || []).map(actor => actor.name), ...(scene.lines || []).map(line => line.speaker)].filter(Boolean));
-        return [...names].map(name => ({name, face:avatarOf({name}) || undefined}));
+        const lentAvatars = borrowed?.avatars || [];
+        const lentFaces = stageViews.speaker.portraits(lentAvatars, sessionId);
+        const stillOf = figure => {
+            const still = figure ? (figure.still === undefined ? options.resourceDependencies?.packFigureStill?.(figure) : figure.still) : null;
+            return still?.hash && figure.ref?.packId ? {packId:figure.ref.packId, hash:still.hash, head:still.head} : undefined;
+        };
+        // color: the figure's image colour (the card's character, else the lent figure's), as the name plate and bubbles read it
+        return leaseView.scene.hudNames.map(name => {
+            const lent = leaseLent.find(row => row.name === name);
+            const figure = stageViews.speaker.figureOf(config, pack.avatars, {name}) || (lent ? lentAvatars.find(row => row.alias === lent.alias) : null);
+            return {name, face:avatarOf({name}) || lentFaces.get(lent?.alias) || undefined, still:stillOf(figure), color:(lent ? lent.color : bubbleCharacter(config, {name})?.color) || undefined};
+        });
     }
     // Generic skin hook: the box carries --speaker-x / --stage-w (stage px) only while the line's speaker stands on stage.
     // Under a shot the subject's side is known exactly (no body sampling lag): the statement stands opposite at once.
@@ -1472,7 +1557,7 @@ function GalStage(props) {
         if (shift >= 0) {
             const start = Array.from(current.text).slice(0, subtitles.cards[card]?.start || 0).join('').length;
             const ranges = stageTextMarks.textMarkShift(current.textMarks, start, subtitles.text.length).map(row => ({...row, start:row.start + shift, end:row.end + shift}));
-            own = stageTextMarkRender(ranges, {...markTurn, para:current.para}, reading.reducedMotion === true);
+            own = stageTextMarkRender(ranges, current.textMarkPlace, reading.reducedMotion === true);
         }
         const all = stageTextMarks.textMarksHighlighted(shownText, activeSkin?.textStyle?.highlight, own, React.createElement);
         return all.length ? all : undefined;
@@ -1499,7 +1584,7 @@ function GalStage(props) {
     }
     // Mixer and Config: cheap previews (a short built-in one-shot, the current voice line).
     const testSfx = pack.audio?.sfx[0]?.url;
-    const mixTests = { voice: voice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
+    const mixTests = { voice: replayVoice || reader?.voiced ? replay : null, sfx: testSfx ? () => stageSfx.play(testSfx) : null };
     // Boxless narration (centre dim / image band) is opt-in: only a skin that declares art.narration gets a layout; every
     // other skin keeps its own narration box (a figure under classic must not read as another skin).
     const narrationPresentation=React.useRef(null);
@@ -1522,8 +1607,8 @@ function GalStage(props) {
     const menuProps = leaving => Object.assign({ leaving, sessionId, useChat: props.choiceProps.useChat, Regenerate: props.Regenerate, waitLines, regenerate: menuRegenerate, historical: turn !== latestTurn, latestTurn,
         busy: regenerateBlocked, controls: homes.menu, auto, skipping: skipLatch, atEnd, touch: firstRun.touch,
         letter: activeSkin?.art?.menu?.rows?.letter, titleLetter: activeSkin?.art?.menu?.title?.letter, glyphTiles: activeSkin?.art?.menu?.glyphTiles,
-        pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: '返回序章'} : item) : pageList }, menuActions);
-    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
+        pages: readerPanel ? pageList.map(item => item.id === readerPanel.pageId ? {...item, label: (globalThis.__dshTavernT?.("stageController.4b834a85") ?? "返回序章")} : item) : pageList }, menuActions);
+    return h("div", { ref: rootRef, tabIndex: -1, className: "fork-gal-stage" + (film ? " is-film" : "") + (backlog ? " is-backlog" : "") + (configOpen ? " is-config" : "") + (menuOpen ? " is-menu" : "") + (hidden ? " is-ui-hidden" : "") + (leaseFull ? " is-lease-full" : "") + (takeover.up ? " is-takeover" : "") + (insertPicture ? " is-picture" : ""), "data-theme": theme, "data-card-page-menu": pageList.filter(declared => declared.menu).map(declared => declared.id).join(" ") || undefined, "data-entry": entryGate.phase, "data-entrance": entrance.stageAttr, "data-skin-buttons": homes.declared.join(" ") || undefined, "data-reduced-motion": reading.reducedMotion === true || undefined, "data-cg-visible": !!accepted.cg || cg.visible || undefined, "data-narration-layout": narrationLayout, "data-fk-device": device, "data-fk-quality": quality, "data-phone-open": sourceWidget.phoneOpen || undefined, "data-covered": scene.covered || undefined, "data-fk-context": "stage-" + theme, "data-hud": hud.state || undefined, "data-speaking": speaker ? "true" : "false", "data-fk-portrait-bust": bustAlias ? "" : undefined,
         // a square skin (its --gal-ui-radius, stage-skin-adapter.cjs, is 0): its engine widgets drop their soft shadows (theme.css)
         "data-fk-skin-square": activeSkin && (activeSkin.ui?.radius ?? activeSkin.textbox?.shape?.radius ?? 10) === 0 ? "" : undefined, "data-fork-stage-turn": turn, "data-fork-stage-para": para,
         "data-stage-lease": gameLease.lease?.owner, "data-stage-reader": readerPanel?.id,
@@ -1559,10 +1644,10 @@ function GalStage(props) {
         h("div", {className:"fork-gal-scene-hold" + (entryGate.visible ? " is-resolved" : ""), "aria-hidden":true}),
         h(GalWidgets,{owner:sourceWidget,onBacklog:openBacklog,onAdvance:()=>input(1),onWheel:wheel}),
         voiceOverSheet ? h(GalRuntimeStatus, { voice: voiceStatus, overSheet: true, scope: sessionId }) : null,
-        sourceWidget.claim ? h('div', { className: 'fork-widget-source-controls', role: 'toolbar', 'aria-label': '模组演出控制', onClick: event => event.stopPropagation() },
-            control('auto', auto ? '停止自动（A）' : '自动翻页（A）', () => { setSkipping(false); setAuto(!auto); }, auto),
-            control('skip', skipLatch ? '停止跳过' : '跳过（按住 Ctrl 快进）', toggleSkip, skipping, atEnd),
-            control('backlog', '履历（L）', openBacklog), menuButton(), h('button', { type: 'button', className: 'fork-gal-control', onClick: () => input(1) }, '继续')) : null,
+        sourceWidget.claim ? h('div', { className: 'fork-widget-source-controls', role: 'toolbar', 'aria-label': (globalThis.__dshTavernT?.("stageController.7dc669ce") ?? "模组演出控制"), onClick: event => event.stopPropagation() },
+            control('auto', auto ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), () => { setSkipping(false); setAuto(!auto); }, auto),
+            control('skip', skipLatch ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), toggleSkip, skipping, atEnd),
+            control('backlog', (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), openBacklog), menuButton(), h('button', { type: 'button', className: 'fork-gal-control', onClick: () => input(1) }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.1fc1afc5") ?? "继续"))) : null,
         // the skin's box and plate motion as numeric keyframes (stageSkinMotionKeyframes).
         skinMotionKeyframes ? h("style", null, skinMotionKeyframes) : null,
         // §9.1: the skin's flat transition shapes sweeping over the stage while a surface comes or goes.
@@ -1572,21 +1657,21 @@ function GalStage(props) {
         h("i", { className: "fork-skin-art-warm", "data-fk-layer": "", "aria-hidden": true }),
         // A skin's name and UI faces shaped once while the stage opens (theme.css «skin font warm»): a large CJK face first
         // used at a speaker's entrance otherwise builds its glyph tables in that frame (~70-130 ms at 4k).
-        activeSkin ? h("span", { className: "fork-skin-font-warm", "aria-hidden": true }, h("i", null, "永あA"), h("b", null, "永あA")) : null,
+        activeSkin ? h("span", { className: "fork-skin-font-warm", "aria-hidden": true }, h("i", null, (globalThis.__dshTavernT?.("stageController.6d17b4fb") ?? "永あA")), h("b", null, (globalThis.__dshTavernT?.("stageController.6d17b4fb") ?? "永あA"))) : null,
         h("svg", { className: "fork-gal-look-defs", "aria-hidden": true, width: 0, height: 0, focusable: "false" },
             h("filter", { id: "fork-gal-look-ui", colorInterpolationFilters: "sRGB", filterUnits: "userSpaceOnUse", x: "-640", y: "-640", width: "5200", height: "3400" }, h("feColorMatrix", { type: "matrix", values: "1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 1 0" }))),
         h("div", { className: "fork-gal-letterbox", "aria-hidden": true }, h("i"), h("i")),
         h(stageEntryContextType().Provider, { value: entryStore }, h("div", { ref: topbarRef, className: "fork-gal-topbar", onClick: event => event.stopPropagation(), onFocus: hud.onFocus, onBlur: hud.onBlur },
             h("div", { className: "fork-gal-topleft" },
                 turn !== latestTurn && receivedDirection && !["done", "error"].includes(receivedDirection.status) ? h("div", { className: "fork-gal-history-direction", "data-state": receivedDirection.status, "aria-live": "polite" },
-                    receivedDirection.status === "running" ? h("span", { className: "fork-gal-history-direction-progress", role: "status" }, "演出生成中…") :
-                        h("button", { type: "button", className: "fork-gal-generate-turn", onClick: () => rpc('retryStageDirection',{turn},sessionId).then(() => runtime.store.dispatch({type:'DIRECTOR_WAKE'})) }, "为这一轮生成演出")) : null,
+                    receivedDirection.status === "running" ? h("span", { className: "fork-gal-history-direction-progress", role: "status" }, (globalThis.__dshTavernT?.("stageController.d41870f0") ?? "演出生成中…")) :
+                        h("button", { type: "button", className: "fork-gal-generate-turn", onClick: () => rpc('retryStageDirection',{turn},sessionId).then(() => runtime.store.dispatch({type:'DIRECTOR_WAKE'})) }, (globalThis.__dshTavernT?.("stageController.239ce669") ?? "为这一轮生成演出"))) : null,
                 entryDock("scene")), // background (bg-manual.js), BGM (bgm-player.js), 声音 (gal-mixer.js)
             h("div", { className: "fork-gal-topright" },
                 entryDock("feature"), // mods (gal-widgets.js), 电影模式
-                menuFold ? menuFoldButton() : null,
+                menuFold || leaseFull ? menuFoldButton() : null,
                 // the stage's own ✕, last in the top bar, revealed with it in every skin.
-                h("button", { type: "button", className: "fork-gal-quit", title: "返回主页面", "aria-label": "返回主页面", onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
+                h("button", { type: "button", className: "fork-gal-quit", title: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), "aria-label": (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), onClick: props.onExit }, h(Icon, { name: "close", size: 16 }))),
             // the runtime notice is laid out from the top bar's own box
             // (theme.css ".fork-gal-topbar > .fork-gal-notices"), so it sits under whatever the skin puts top-right.
             (interopNotice || awaitingDirection || roundPhase || topVoice || firstRun.keys || firstRun.sound || runtime.indicators.error || accepted.scene?.diagnostics?.length || sceneError || cg.notice || spriteFallbacks.length || nameConflicts.length || live2dMissing || pictureWorking || lateShown) ?
@@ -1596,10 +1681,11 @@ function GalStage(props) {
         // the skin's own LOG / AUTO / SKIP on the stage;
         // with them the top bar's chips wait behind Esc and the folded menu control (theme.css「stage skin: art」).
         // A skin mode's own buttons (modes.<id>.buttons: the debate's fast-forward) while the mode is on and no title holds the box.
-        skinButtons.length || activeSkin?.resolvedArt?.decor?.length ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
+        !leaseFull && (skinButtons.length || activeSkin?.resolvedArt?.decor?.length) ? h(stageViews.SkinButtons, { buttons: skinButtons, decor: activeSkin.resolvedArt.decor || [], keyCaps: stageViews.controls.keyCaps, auto, skipping: skipLatch, atEnd, menuOpen,
             onBacklog: openBacklog, onAuto: () => { setSkipping(false); setAuto(!auto); }, onSkip: toggleSkip, onMenu: () => openMenu(false), onKeys: firstRun.toggleKeys }) : null,
 
-        awaiting ? h("div", { className: "fork-gal-box is-awaiting", role: "status", "aria-label": awaitingText },
+        // a whole-stage lease screen (textbox: false) has no text box at all; admission counts its HUD as drawn
+        leaseFull ? null : awaiting ? h("div", { className: "fork-gal-box is-awaiting", role: "status", "aria-label": awaitingText },
             activeSkin ? h(StageSkinFrame,{skin:activeSkin,page:'awaiting'}) : h(GalBoxFrame),
             // the box does not echo the submitted text (it reads in the backlog); only the wait.
             // the wait is UI, not story text - the shared wait look (UI type, accent dots and
@@ -1612,7 +1698,7 @@ function GalStage(props) {
             h("div", { className: "fork-gal-progress", "aria-hidden": true })) :
         // is-speaking = the page's line is still being delivered -
         // its words typing, or its voice playing (a skin's art.portrait.frame.speaking frame shows then).
-        h("div", { className: "fork-gal-box" + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": "舞台文本", "aria-hidden": sourceWidget.claim || undefined },
+        h("div", { className: "fork-gal-box" + (leaseInput ? " is-lease-input" : "") + (sourceWidget.claim ? " is-source-widget-line" : "") + (transitioning ? " fork-gal-transition" : "") + (boxLine && boxLine.kind === "narration" ? " is-narration" : "") + (hidden ? " is-hidden" : "") + (skipping ? " is-skipping" : "") + (menuFold && auto ? " is-auto" : "") + (boxLine && boxLine.thought ? " is-thought" : "") + (phoneLine ? " is-phone-held" : "") + (faceMode !== "off" ? " has-face" : "") + (facing ? " is-facing" : "") + (current && !current.pending && !phoneLine && (!typed || voiceState === "playing") ? " is-speaking" : ""), style: { "--bubble-color": boxColor || "var(--fork-accent)", "--speaker-tint": speakerTint || undefined, "--art-np-tint": nameTint || undefined, "--art-fit-block": boxFit ? boxFit.block + "px" : undefined, "--art-qc-n": boxControls.length, "--art-qc-aspect": narrow ? boxControls.map(id => activeSkin?.resolvedControlIcons?.[stageViews.controls.actionFor(id)]?.button?.narrow?.aspect).find(Boolean) : undefined, ...boxCast?.style, ...(speakerAnchor ? { "--speaker-x": speakerAnchor.x + "px", "--stage-w": speakerAnchor.width + "px", "--speaker-u": String(speakerAnchor.u) } : null) }, 'data-speaker-side': speakerAnchor ? speakerAnchor.side : undefined, 'data-speaker-tint': speakerTint ? "" : undefined, 'data-fit-lines': boxFit ? boxFit.lines : undefined, 'data-art-cast': boxCast ? (boxCast.fill ? 'fill' : '') : undefined, 'data-figure-skip-color':boxColor, role: "region", "aria-label": (globalThis.__dshTavernT?.("stageController.8c8c519c") ?? "舞台文本"), "aria-hidden": sourceWidget.claim || undefined },
             // textbox.motion (§18 E4): the frame remounts on each page, so its motion plays once per page.
             // (art.shape.thought, §18 N25: an inner thought drawn in the narration box - Persona 5's thought cloud)
             activeSkin ? h(StageSkinFrame,{key:activeSkin.textbox.motion ? 'frame:' + boxPageKey : 'frame',skin:activeSkin,page:boxPageKey,narration:boxLine?.kind === 'narration' || Boolean(boxLine?.thought && activeSkin.art?.shape?.thought)}) : h(GalBoxFrame),
@@ -1621,41 +1707,43 @@ function GalStage(props) {
                 name: boxName, nameArc: activeSkin?.resolvedArt?.faceName || null, tint: activeSkin?.resolvedArt?.marks['data-fk-skin-portrait-tint'] === '',
                 moodOf: activeSkin?.resolvedArt?.marks['data-fk-skin-portrait-mood'] === '' ? stateId => bubbleMoodBadge(stateId, boxMoodList, config, boxSpeaker)?.label : null }) : null,
             phoneLine ? (boxName ? h(GalNamePlate, { key: boxName, name: boxName, mood: bubbleMoodBadge(boxLine.mood, boxMoodList, config, boxSpeaker)?.label, classic, film, ransom, voiceState: "", voiceError: null, onReplay: replay }) : null) :
-            name ? h(GalNamePlate, { key: name, name, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null,
-            transitioning ? h("div", { className: "fork-gal-transition-label" }, "你 · 第 " + turns[turnIndex + 1] + " 轮") : null,
+            leaseInput ? (leaseInput.name ? h(GalNamePlate, { key: 'input:' + leaseInput.name, name: leaseInput.name, tag: leaseInput.tag, classic, film, ransom, voiceState: "", voiceError: null, onReplay: replay }) : null) :
+            name ? h(GalNamePlate, { key: name, name, tag: leasing ? current.tag : undefined, parts: nameInitials && !film ? galNameParts(name, bubbleCharacter(config, current)) : null, latin: nameLatin && !film ? figureLatin(bubbleCharacter(config, current)) : null, mood: bubbleMoodBadge(current.mood, moodList, config, speaker)?.label, classic, film, ransom, voiceState: voiceBox === "control" || voiceBox === "notice" && voiceState === "error" ? voiceState : "", voiceError, onReplay: replay, onOpenVoice: openSpeakerVoice }) : null,
+            transitioning ? h("div", { className: "fork-gal-transition-label" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.af41ca58", { p0: turns[turnIndex + 1] }) : ("你 · 第 " + turns[turnIndex + 1] + " 轮"))) : null,
             h("div", { ref: textRef, className: "fork-gal-text", "aria-live": phoneLine ? "off" : "polite", 'data-fk-open': openBlock ? "" : undefined, style: openBlock ? { "--fk-page-block": openBlock + "px" } : undefined },
                 phoneLine && boxLine ? h(GalTypewriter, { key: "held:" + boxPageKey, text: heldText, speed: reading.textSpeed, skin: activeSkin, instant: true, reducedMotion:reading.reducedMotion,photosensitive:reading.photosensitive }) : null,
+                leaseInput ? h(stageViews.lease.Input, { key: stageViews.lease?.inputKey(leaseInput), input: leaseInput }) :
                 current ? h(phoneLine ? "span" : React.Fragment, phoneLine ? { className: "fork-gal-phone-reader", "aria-hidden": true } : null, h(narrationLines ? GalNarrationLines : GalTypewriter, { key: sessionId + ":" + readTurn + ":" + page + ":" + card + (transitioning ? ":transition:" + inputCard : ""), text: shownText, marks: boxMarks, lines: narrationLines, speed: reading.textSpeed, skin: activeSkin, instant: typed || skipping, hold: handoff.holding || beatHeld || cgHeld, pending: current.pending && lastCard, movable,reducedMotion:reading.reducedMotion,photosensitive:reading.photosensitive,glyphFade:quality === "high",
                     visibleKey:sourceWidget.readingKey,onVisible:value=>sourceWidget.onVisible(Array.from(current.text).slice(0,subtitles.cards[card]?.start || 0).join('') + value.slice(Math.max(0,shownText.indexOf(subtitles.text)),Math.max(0,shownText.indexOf(subtitles.text))+subtitles.text.length)),
                     onReveal:ordinal=>performanceLayer.cue({cueId:'type',ordinal:[page,card,ordinal]}), onDone: () => setTyped(true) }))
-                    : h("span", { className: "stage-waiting" }, streaming || leasing ? "……" : "还没有正文"),
-                current && current.pending && !phoneLine ? h("span", { className: "fork-gal-typing", "aria-label": "正在生成" }, h("i"), h("i"), h("i")) : null,
+                    : h("span", { className: "stage-waiting" }, streaming || leasing ? "……" : (globalThis.__dshTavernT?.("stageController.df16a795") ?? "还没有正文")),
+                current && current.pending && !phoneLine ? h("span", { className: "fork-gal-typing", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h("i"), h("i"), h("i")) : null,
                 // the next-page cue is laid out with the page from its first frame and only shown when
                 // typed, so its arrival cannot re-wrap the last line (theme.css "stage typewriter").
-                current && !current.pending ? h("span", { className: "fork-gal-next" + (activeSkin?.cursor ? " fork-skin-next" : "") + (typed && !atEnd ? "" : " is-waiting"), "aria-hidden": true }, activeSkin?.cursor ? h(StageSkinCursor,{cursor:cueCursor,active:typed&&!atEnd,snap:runtime.cursor.mode==='history'||skipping}) : null) : null),
+                current && !current.pending && !leaseInput ? h("span", { className: "fork-gal-next" + (activeSkin?.cursor ? " fork-skin-next" : "") + (typed && !atEnd ? "" : " is-waiting"), "aria-hidden": true }, activeSkin?.cursor ? h(StageSkinCursor,{cursor:cueCursor,active:typed&&!atEnd,snap:runtime.cursor.mode==='history'||skipping}) : null) : null),
             // while this reply's choices generate their wait sits here, under the page, in
             // the reply wait's look (StageWaitStop + StageWaitLines, portalled by gal-choices.js); empty, it takes no room.
             h("div", { ref: setChoiceWaitSlot, className: "fork-gal-box-wait" }),
             // the mods' page parts sit on the box's top edge, out of its flow (mod-clients.js; e.g. a live roll's one-shot strip).
-            props.choiceProps && props.choiceProps.useChat ? modClients.slot('page').map(part => h(part.value, { key: part.modId, useChat: props.choiceProps.useChat, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0, pageKey, sessionId, place: readerPlace, input: modClients.input(props.choiceProps.executeSlash, sessionId) })) : null,
+            props.choiceProps && props.choiceProps.useChat ? modClients.slot('page').map(part => h(part.value, { key: part.modId, useChat: props.choiceProps.useChat, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0, pageKey, sessionId, place: readerPlace, input: modInput() })) : null,
             // film mode shows the page count briefly on each page turn
             // (the keyed node restarts its CSS fade); hover still shows it in full.
             h("div", { key: film ? "flash:" + pageKey : "meta", className: "fork-gal-meta" + (film ? " is-flash" : "") },
                 h("span", null, pages.length ? (page + 1) + " / " + pages.length + (streaming ? "+" : "") : "")),
             // phones show only stageViews.controls.ids(true); the rest is in the menu.
-            menuFold ? null : h("div", { className: "fork-gal-controls", role: "toolbar", "aria-label": "舞台控制", "data-compact": narrow || undefined },
+            menuFold ? null : h("div", { className: "fork-gal-controls", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("stageController.c9a16ea1") ?? "舞台控制"), "data-compact": narrow || undefined },
                 boxControls.map(id =>
-                    id === "auto" ? control("auto", auto ? "停止自动（A）" : "自动翻页（A）", () => { setSkipping(false); setAuto(!auto); }, auto) :
-                    id === "skip" ? control("skip", skipLatch ? "停止跳过" : "跳过（按住 Ctrl 快进）", toggleSkip, skipping, atEnd) :
-                    id === "eye-off" ? control("eye-off", "隐藏文本框（H / 右键）", () => setHidden(true)) :
-                    id === "chevron-left" ? control("chevron-left", "上一页（左箭头 / PageUp）", () => input(-1), undefined, backDisabled) :
-                    id === "backlog" ? control("backlog", "履历（L）", openBacklog) :
+                    id === "auto" ? control("auto", auto ? (globalThis.__dshTavernT?.("common.0e5969c9") ?? "停止自动（A）") : (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), () => { setSkipping(false); setAuto(!auto); }, auto) :
+                    id === "skip" ? control("skip", skipLatch ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), toggleSkip, skipping, atEnd) :
+                    id === "eye-off" ? control("eye-off", (globalThis.__dshTavernT?.("stageController.97a58ab1") ?? "隐藏文本框（H / 右键）"), () => setHidden(true)) :
+                    id === "chevron-left" ? control("chevron-left", (globalThis.__dshTavernT?.("stageController.a7afc711") ?? "上一页（左箭头 / PageUp）"), () => input(-1), undefined, backDisabled) :
+                    id === "backlog" ? control("backlog", (globalThis.__dshTavernT?.("common.980da7d7") ?? "履历（L）"), openBacklog) :
                     // ≡ opens the system menu for touch and mouse too; Esc still opens it.
                     menuButton()))),
         // the leasing game's own controls (lease-hud.cjs), in this skin's theme scope.
         // After the text box in the tree: its bottom line is CSS-anchored to the box's frame, and an anchor must precede the element positioned against it.
         // Follow the text box's held line through transitions, not the read high-water mark or game queue.
-        leasing && !readerPanel ? h(stageViews.lease.Hud, { lease: leaseView.lease, rows: leaseHudRows(), device, read: leaseView.read,
+        leasing && !readerPanel ? h(stageViews.lease.Hud, { lease: leaseView.lease, rows: leaseHudRows(), device, read: leaseView.read, standing: leaseActors ? leaseActors.length : 0,
             displayed: boxLine ? {lineId:boxLine.lineId, speaker:boxLine.kind === 'line' ? boxLine.name || null : null} : null }) : null,
         // the HUD slots (a countdown plate); its own pause button is the only control on it.
         // After the text box: a skin's box art may span the whole stage (e.g. a frame that carries the top-right flourish), and the
@@ -1670,7 +1758,7 @@ function GalStage(props) {
         // R20); veiled: under the first-entry veil; replay: a clip replay's visit or the settled history page's replay;
         // place: where the reader stands in the round (above).
         props.choiceProps && props.choiceProps.useChat ? modClients.slot('overlay').map(part => h(part.value, { key: part.modId, sessionId, useChat: props.choiceProps.useChat, running, place: readerPlace, following: presenting === 'live', device, rootRef, calm: reading.reducedMotion === true, safety: effectSafety,
-            veiled: !entryGate.visible, input: modClients.input(props.choiceProps.executeSlash, sessionId), screen: playModBeat,
+            veiled: !entryGate.visible, input: modInput(), screen: playModBeat,
             replay: replaying && runtime.replay?.phase === 'play' ? runtime.cursor.visitId : historyRolls, nativeTurn: runtime.textIndex.get(turn)?.nativeTurn || 0,
             cardPage: stageViews.statusPanel ? cardPagePerformer : undefined,
             live: (presenting === 'live' || !!historyRolls) && !skipping && !film && !hidden && !backlog && !configOpen && !galleryOpen && !pageOpen && !menuOpen })) : null,
@@ -1684,7 +1772,13 @@ function GalStage(props) {
             onRegenerate: props.Regenerate && !openingOnly ? openRegenerate : undefined, regenerateDisabled: regenerateBlocked,
             withdrawnText: withdrawal && withdrawal.landed ? withdrawal.text : "",
             onSending: (text, how) => { setAuto(false); setWithdrawal(null); pickRef.current = { text: String(text || ""), offered: Boolean(how && how.offered) }; setWaiting({ turn, text: String(text || ""), seen: false }); },
-            onSendFailed: () => setWaiting(null), onInputActivity: stageHuds.onInputActivity, fallbackRef: stageHuds.fallbackRef })) : null,
+            onSendFailed: () => setWaiting(null), onInputActivity: stageHuds.onInputActivity, fallbackRef: stageHuds.fallbackRef, roundAction })) : null,
+        // A story's borrow ends on the author's choices, in the skin's choice look; AUTO stops at them by itself.
+        borrowEnded && leaseView.borrow.choices.length && typed && !hidden && stageViews.choices.BorrowChoices ? h(stageViews.choices.BorrowChoices, { key: leaseView.key, choices: leaseView.borrow.choices,
+            pending: leaseView.borrow.pending, onPick: id => leaseView.borrow.choose(id) }) : null,
+        // A game lease's choices (scene.choices), in the same look as a borrow's.
+        leaseChoices && typed && !hidden && stageViews.choices.BorrowChoices ? h(stageViews.choices.BorrowChoices, { key: leaseView.key + ':' + leaseChoices.map(choice => choice.id).join(','), choices: leaseChoices,
+            pending: leaseChoicePending, onPick: pickLeaseChoice, lease: true }) : null,
         galleryOpen ? h(CgGallery,{key:sessionId,sessionId,store:runtime.store,onClose:closeGallery,
             // 在素材库中编辑 leaves the stage for the 素材库 tab (the stage covers the chat and its sidebar).
             onExit:()=>{setGallery(false);props.onExit();}}) : null,
@@ -1721,14 +1815,14 @@ function GalStage(props) {
     }
     // the folded quick menu's one top-right control - 「菜单」 capsule or ≡ orb.
     function menuFoldButton() {
-        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": menuFold, "data-action": "menu", title: "菜单（Esc）", "aria-label": "菜单", "aria-haspopup": "menu", "aria-expanded": menuOpen,
+        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": menuFold, "data-action": "menu", title: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
             onClick: event => { event.stopPropagation(); openMenu(false); } },
-            menuFold === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, "菜单")]);
+            menuFold === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))]);
     }
     // ≡ opens the system menu; its own Enter / Space (keyboard focus) never also turns the page -
     // the stage's key guard leaves them to the button (galKeyboardFocus).
     function menuButton() {
-        return h("button", { key: "menu", type: "button", className: "fork-gal-control fork-gal-menu-toggle", "data-action": "menu", title: "菜单", "aria-label": "菜单", "aria-haspopup": "menu", "aria-expanded": menuOpen,
+        return h("button", { key: "menu", type: "button", className: "fork-gal-control fork-gal-menu-toggle", "data-action": "menu", title: (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
             onClick: event => { event.stopPropagation(); openMenu(false); } }, controlIcon("menu", menuOpen));
     }
     function control(icon, label, action, active, disabled) {
@@ -1798,10 +1892,10 @@ function galVoiceView(player, voice) {
 }
 function useGalFirstRunHints(...args) { return stageViews.hints.useHints(...args); }
 // The text box's wait names it (its aria-label); the default one shows the rotating wait lines (wait-lines.js).
-const GAL_AWAITING_WRITING = '正在书写下一幕';
+const GAL_AWAITING_WRITING = (globalThis.__dshTavernT?.("stageController.2addf3f5") ?? "正在书写下一幕");
 function galAwaitingText(activity) {
     if (activity?.role === 'settlement' && (activity.busy || ['pending', 'running'].includes(activity.phase))) {
-        return '正在等待上一轮后台结算，完成后开始正文';
+        return (globalThis.__dshTavernT?.("stageController.bc3f4b16") ?? "正在等待上一轮后台结算，完成后开始正文");
     }
     return GAL_AWAITING_WRITING;
 }

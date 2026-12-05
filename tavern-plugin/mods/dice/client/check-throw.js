@@ -66,7 +66,8 @@ function checkThrowColors(element) {
 }
 const checkThrowHead = record => [record.title && record.title !== record.label ? record.title + " · " + record.label : record.label || "检定", ...(record.tags || [])].join(" · ");
 // Whether a record asks the player on the stage (its result page): it waits, and some choice is the player's.
-const checkAsks = record => record.status === "awaiting" && checkOpenChoices(record).length > 0;
+// A teammate's awaiting roll (who) is the manager's to decide in the same reply: it never asks the player.
+const checkAsks = record => record.status === "awaiting" && !record.who && checkOpenChoices(record).length > 0;
 
 // The pictures a record's dice are painted with (loaded before its throw).
 const checkLookPictures = list => list.flatMap(die => [die.look.texture, ...Object.values(die.look.faces || {})]).filter(Boolean);

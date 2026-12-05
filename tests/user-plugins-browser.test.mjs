@@ -53,6 +53,10 @@ test('酒馆插件列表隐藏卡内插件，保留酒馆内置插件和第三�
   await rows.filter({ hasText: 'dsh-tavern-audiobook' }).getByRole('button', { name: '停用', exact: true }).waitFor()
   await rows.filter({ hasText: 'stage-custom-mod' }).getByRole('button', { name: '管理模组', exact: true }).waitFor()
   assert.equal(await rows.count(), 2)
+  const builtinPath = await rows.filter({ hasText: 'dsh-tavern-audiobook' }).locator('.dsh-tavern-user-plugin-icon.is-builtin svg path').getAttribute('d')
+  const customPath = await rows.filter({ hasText: 'stage-custom-mod' }).locator('.dsh-tavern-user-plugin-icon:not(.is-builtin) svg path').getAttribute('d')
+  assert.ok(builtinPath && builtinPath.length > 10, '内置插件应渲染专属图标徽章')
+  assert.ok(customPath && customPath !== builtinPath, '非内置插件应渲染通用插件图标徽章')
 })
 
 // 设置 → 插件：已是最新时不显示更新按钮，有新版时按钮写明版本，停用/启用原地切换。

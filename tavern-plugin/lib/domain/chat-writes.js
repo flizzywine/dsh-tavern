@@ -1,9 +1,10 @@
 import { taskStateFields } from './task-state-reader.js'
+import { serverTemplateSyncFields } from './server-template-sync.js'
 import { diffJson } from './json-mutation.js'
 
 // What the effects below read from a Chat besides its history: the conversation index row, the
-// director and mods (ids, card, timeline), template display (mode, settlement) and candidates.
-const EFFECT_HEAD_FIELDS = Object.freeze([...taskStateFields, 'timeline', 'backgroundSessionId', 'settleStatus'])
+// director and mods (ids, card, timeline), template display (mode, settlement, MVU gate) and candidates.
+export const EFFECT_HEAD_FIELDS = Object.freeze([...new Set([...taskStateFields, ...serverTemplateSyncFields, 'timeline', 'backgroundSessionId'])])
 const PREVIEW_MESSAGE_FIELDS = new Set(['role', 'greeting', 'placeholder', 'turn', 'text', 'displayText', 'projectionText', 'sourceText', 'swipes', 'swipeId'])
 
 // Persistence owns conflict detection and revisions. This module owns the work

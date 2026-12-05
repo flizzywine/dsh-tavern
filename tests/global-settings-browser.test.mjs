@@ -87,6 +87,8 @@ test('全局默认玩家称呼可直接保存文本', async t => {
   const backend = fixture()
   const { page, calls } = await openTavernSettings(t, { respond: backend.respond })
   const name = page.getByRole('textbox', { name: '默认玩家称呼', exact: true })
+  // type once the saved name is on screen, as a player would: before that the field may still be filling in.
+  await page.waitForFunction(() => document.querySelector('input[aria-label="默认玩家称呼"]')?.value === '你')
   await name.fill('旅人')
   await name.press('Enter')
   await page.locator('.dsh-tavern-global-defaults [role=status]').filter({ hasText: '已保存' }).waitFor()
@@ -149,7 +151,7 @@ test('状态栏位置是全局显示偏好，保存后通知现有对局刷新',
   assert.equal(await page.evaluate(() => window.__statusSettingsChanged), 1)
 })
 
-test('人物设计交由插件管理，旧的全局显示设置不会恢复入口', async t => {
+test('人物设计已整合进侧边导演，旧的全局显示设置不会恢复入口', async t => {
   const settingsDocument = { showCharacterDesignPanel: true }
   const respond = method => {
     if (method === 'getTavernSettings') return { settings: presentTavernSettings(settingsDocument, {}) }
@@ -158,71 +160,6 @@ test('人物设计交由插件管理，旧的全局显示设置不会恢复入�
   const appearance = page.getByRole('region', { name: '显示与交互', exact: true })
   await appearance.getByRole('switch', { name: '调试视图', exact: true }).waitFor()
   assert.equal(await appearance.getByRole('switch', { name: '显示人物设计', exact: true }).count(), 0)
-
-  let characters = [{
-    name: '守灯人', identity: '渡口向导', aliases: ['老李'],
-    sections: [{ key: 'history', label: '人物经历', text: '他守着渡口的灯。\n'.repeat(120) + 'A'.repeat(200) }],
-  }]
-  let guidance
-  await page.exposeFunction('characterDesignHost', (name, args) => {
-    if (name.endsWith('/read')) return { characters, task: { status: 'idle' }, foregroundRunning: false }
-    if (name.endsWith('/start')) { guidance = args.guidance; return { status: 'running' } }
-    if (name.endsWith('/remove')) { characters = []; return { worldbookEdited: true } }
-    throw new Error(name)
-  })
-  await page.evaluate(() => {
-    window.__ModuleLoader__.load = definition => { window.characterDesign = definition.factory(() => modules.react) }
-  })
-  for (const path of ['../tavern-plugin/lib/client-assets/tavern.css', '../tavern-plugin/packages/dsh-tavern-character-design/assets/style.css']) {
-    await page.addStyleTag({ content: await readFile(new URL(path, import.meta.url), 'utf8') })
-  }
-  await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/packages/dsh-tavern-character-design/client.js', import.meta.url), 'utf8') })
-  await page.evaluate(() => {
-    const target = document.body.appendChild(document.createElement('aside'))
-    target.style.cssText = 'position:fixed; inset:0 0 auto auto; width:280px; height:480px; overflow:hidden; z-index:10000'
-    window.characterDesign.apply({ effect() {}, tavernUi: {
-      callHost: window.characterDesignHost,
-      watchState() { return () => {} },
-      registerPanel(panel) {
-        modules['react-dom/client'].createRoot(target).render(panel.render({ gameId: 'game', visible: true }))
-      },
-    } })
-  })
-  const guidanceInput = page.getByRole('textbox', { name: '设计意见（选填）' })
-  await guidanceInput.fill('给主要人物补充经历。\n'.repeat(60))
-  await guidanceInput.press('Control+Home')
-  await guidanceInput.hover()
-  await page.mouse.wheel(0, 300)
-  await page.waitForFunction(() => document.querySelector('.character-design-editor textarea').scrollTop > 0)
-  await guidanceInput.fill('完善出场人物')
-  await page.getByRole('button', { name: '开始设计', exact: true }).click()
-  await page.getByRole('button', { name: '开始设计', exact: true }).and(page.locator(':enabled')).waitFor()
-  assert.equal(guidance, '完善出场人物')
-  const summary = page.locator('summary').filter({ hasText: '守灯人' })
-  const body = page.getByRole('region', { name: '人物设计内容', exact: true })
-  const heading = page.getByRole('heading', { name: '人物设计', exact: true })
-  const remove = page.getByRole('button', { name: '删除人物档案', exact: true })
-  await summary.click()
-  assert.equal(await body.evaluate(node => node.scrollWidth), await body.evaluate(node => node.clientWidth))
-  const headingTop = (await heading.boundingBox()).y
-  await summary.hover()
-  await page.mouse.wheel(0, 900)
-  await page.waitForFunction(() => document.querySelector('.character-design-body').scrollTop > 0)
-  await body.press('End')
-  await page.waitForFunction(() => {
-    const body = document.querySelector('.character-design-body')
-    return body.scrollTop >= body.scrollHeight - body.clientHeight - 1
-  })
-  assert.equal((await heading.boundingBox()).y, headingTop)
-  const removeBox = await remove.boundingBox()
-  const bodyBox = await body.boundingBox()
-  assert.ok(removeBox.y >= bodyBox.y && removeBox.y + removeBox.height <= bodyBox.y + bodyBox.height)
-  await body.press('Home')
-  await page.waitForFunction(() => document.querySelector('.character-design-body').scrollTop === 0)
-  await remove.click()
-  await page.getByRole('button', { name: '确认删除', exact: true }).click()
-  await page.getByText('档案已删除。手动编辑过的世界书条目已保留。', { exact: true }).waitFor()
-  await page.getByText('本局还没有人物档案。', { exact: true }).waitFor()
 })
 
 test('显示与交互没有恢复隐藏确认的入口', async t => {

@@ -4,7 +4,7 @@
 // `ctx` (the 舞台设置 page) gives the entry sections of the mod's admission kinds (ModEntries), placed last by the page.
 function ModDetail({rpc,cardId,cardName,sessionId,modId,onBack,faceOf,ctx}) {
   const view=useModView(rpc,undefined,modId),data=view.data;
-  const name=data?modText(data.manifest,data.manifest.name):'模组';
+  const name=data?modText(data.manifest,data.manifest.name):(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组");
   // the head's text switch (全局 / 本卡) and this card's dependency notices.
   const managed=useManagedModControls({rpc,cardId,cardName,modId,name});
   const head=h(React.Fragment,null,h(ModPageHead,{modId,manifest:data?.manifest,name,onBack,toggle:managed.toggle}),managed.dialog);

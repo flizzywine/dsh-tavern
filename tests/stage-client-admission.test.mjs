@@ -28,6 +28,26 @@ test('admission disposal stops polling and resolves waiters even before React re
   latePoll()
   assert.equal(updates.length,before)
 })
+// a fake root that answers a selector list when one of its selectors is drawn
+const drawnRoot = drawn => ({querySelector:selector => selector.split(',').some(part => part.trim() === drawn) ? {} : null,
+  querySelectorAll:() => [{complete:true,naturalWidth:0}]})
+function enter(root) {
+  const effects = [], updates = []
+  const admission = createStageAdmission({
+    React:{useState:value => [value,next => updates.push(next)],useRef:current => ({current}),
+      useEffect:fn => effects.push(fn),useCallback:fn => fn},
+    window:{},document:{fonts:{status:'loaded'},querySelector:() => ({})},performance:{now:() => 0},
+    setTimeout:() => 1,clearTimeout:() => {},
+  })
+  admission.useEntry({getSnapshot:() => ({accepted:{presentationRevision:0},source:null,empty:true})},{current:root})
+  effects[0]()
+  admission.dispose()
+  return updates.at(-1)?.phase
+}
+test('a whole-stage lease screen (no text box) is drawn once its HUD is', () => {
+  assert.equal(enter(drawnRoot('.fork-gal-stage.is-lease-full > .fork-gal-lease-hud')),'ready')
+  assert.notEqual(enter(drawnRoot('.fork-gal-lease-hud')),'ready')
+})
 test('a broken image in the box or stand-ins does not hold the entry', () => {
   const effects = [], updates = []
   const admission = createStageAdmission({
@@ -36,8 +56,7 @@ test('a broken image in the box or stand-ins does not hold the entry', () => {
     window:{},document:{fonts:{status:'loaded'},querySelector:() => ({})},performance:{now:() => 0},
     setTimeout:() => 1,clearTimeout:() => {},
   })
-  const root = {querySelector:selector => selector === '.fork-gal-box' ? {} : null,
-    querySelectorAll:() => [{complete:true,naturalWidth:0}]}
+  const root = drawnRoot('.fork-gal-box')
   const store = {getSnapshot:() => ({accepted:{presentationRevision:0},source:null,empty:true})}
   admission.useEntry(store,{current:root})
   effects[0]()

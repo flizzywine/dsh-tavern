@@ -63,17 +63,17 @@ function clipResolution(files) {
     return [...new Set((files || []).map(file => file.resolution.height))].sort((a, b) => b - a).map(height => height + "p").join(" / ");
 }
 const CLIP_FORMATS = [
-    { value: "quality", label: "最高画质", note: "原生画面，最高 1440p60，单文件" },
-    { value: "1080p", label: "1080p", note: "1080p30，单文件，不限大小" },
-    { value: "discord", label: "Discord", note: "自动压缩，必要时按段拆分，每份 ≤8 MB" },
-    { value: "gif", label: "GIF", note: "无声动图，最多 15 秒，宽 720 像素" }
+    { value: "quality", label: (globalThis.__dshTavernT?.("stageClipExport.3c3e7313") ?? "最高画质"), note: (globalThis.__dshTavernT?.("stageClipExport.33b4df58") ?? "原生画面，最高 1440p60，单文件") },
+    { value: "1080p", label: "1080p", note: (globalThis.__dshTavernT?.("stageClipExport.5811dc29") ?? "1080p30，单文件，不限大小") },
+    { value: "discord", label: "Discord", note: (globalThis.__dshTavernT?.("stageClipExport.a6c73262") ?? "自动压缩，必要时按段拆分，每份 ≤8 MB") },
+    { value: "gif", label: "GIF", note: (globalThis.__dshTavernT?.("stageClipExport.8130a890") ?? "无声动图，最多 15 秒，宽 720 像素") }
 ];
 function clipSavedFormat() {
     try { const value = localStorage.getItem("dsh-tavern:clip-export-preset"); if (CLIP_FORMATS.some(row => row.value === value)) return value; } catch (_) {}
     return "1080p";
 }
 function clipBytes(bytes) { return (bytes / (1024 * 1024)).toFixed(1) + " MiB"; }
-const CLIP_PHASES = { prepare: "准备", render: "渲染", encode: "编码", verify: "校验" };
+const CLIP_PHASES = { prepare: (globalThis.__dshTavernT?.("stageClipExport.cc3ce6df") ?? "准备"), render: (globalThis.__dshTavernT?.("stageClipExport.0d2759cb") ?? "渲染"), encode: (globalThis.__dshTavernT?.("stageClipExport.c94faa71") ?? "编码"), verify: (globalThis.__dshTavernT?.("stageClipExport.20feecea") ?? "校验") };
 // progress = {phase, frame, totalFrames, file, totalFiles}; frame / file count from 0.
 function clipProgress(progress) {
     const p = progress || {};
@@ -82,7 +82,7 @@ function clipProgress(progress) {
         file: p.totalFiles > 1 ? Math.min(p.file + 1, p.totalFiles) + "/" + p.totalFiles : "" };
 }
 
-function clipFailure(error, fallback = "暂时无法连接，请稍后重新打开导出面板") {
+function clipFailure(error, fallback = (globalThis.__dshTavernT?.("stageClipExport.ba885a16") ?? "暂时无法连接，请稍后重新打开导出面板")) {
     const message = String(error?.message || error || "");
     // The export host marks deliberate player messages; transport failures stay in diagnostics.
     return message.startsWith("无法导出：") ? message : fallback;
@@ -104,8 +104,8 @@ const clipJobs = (function () {
                 // A finished job is saved from the export listing (names and URLs), like the older exports.
                 if (next.state === "completed") rpc("listClipExports", {}, sessionId).then(
                     value => patch(sessionId, jobId, { saves: value.exports.find(row => row.jobId === jobId)?.files || [] }),
-                    error => patch(sessionId, jobId, { saves: [], notice: clipFailure(error, "暂时无法读取导出的文件，请稍后在履历的「已导出」里保存") }));
-            }, error => { if (!terminal(jobs.get(sessionId)?.state)) patch(sessionId, jobId, { state: "failed", error: clipFailure(error, "暂时无法查看导出进度，请稍后重新打开导出面板") }); });
+                    error => patch(sessionId, jobId, { saves: [], notice: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.b40a83b9") ?? "暂时无法读取导出的文件，请稍后在履历的「已导出」里保存")) }));
+            }, error => { if (!terminal(jobs.get(sessionId)?.state)) patch(sessionId, jobId, { state: "failed", error: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.4306484c") ?? "暂时无法查看导出进度，请稍后重新打开导出面板")) }); });
         }, 750);
     }
     return {
@@ -125,7 +125,7 @@ const clipJobs = (function () {
             if (!job?.jobId) return;
             patch(sessionId, job.jobId, { cancelling: true });
             try { await rpc("cancelClipExport", { jobId: job.jobId }, sessionId); patch(sessionId, job.jobId, { state: "cancelled", cancelling: false, notice: "" }); }
-            catch (error) { patch(sessionId, job.jobId, { cancelling: false, notice: clipFailure(error, "暂时无法取消，请稍后再点一次取消") }); }
+            catch (error) { patch(sessionId, job.jobId, { cancelling: false, notice: clipFailure(error, (globalThis.__dshTavernT?.("stageClipExport.21328517") ?? "暂时无法取消，请稍后再点一次取消")) }); }
         },
         dismiss(sessionId) { set(sessionId, null); }
     };
@@ -145,7 +145,7 @@ function clipSaveMode() {
     if (coarse && typeof navigator.share === "function" && navigator.canShare?.({ files: [new File([""], "clip.mp4", { type: "video/mp4" })] })) return "share";
     return typeof window.showSaveFilePicker === "function" ? "picker" : "download";
 }
-const CLIP_SAVE_LABEL = { share: "存到相册", picker: "保存到…", download: "下载" };
+const CLIP_SAVE_LABEL = { share: (globalThis.__dshTavernT?.("stageClipExport.e6462e1e") ?? "存到相册"), picker: (globalThis.__dshTavernT?.("stageClipExport.e60a833c") ?? "保存到…"), download: (globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载") };
 // Body → sink without holding the file in script memory; progress(bytes) as chunks pass.
 async function clipFetch(save, progress) {
     const response = await fetch(save.url);
@@ -156,7 +156,7 @@ async function clipFetch(save, progress) {
 const clipSaves = (function () {
     const states = new Map(), listeners = new Set();
     const set = (key, value) => { states.set(key, value); listeners.forEach(fn => fn()); };
-    const failed = "没能保存，请再试一次";
+    const failed = (globalThis.__dshTavernT?.("assetPackSetupUi.885dfead") ?? "没能保存，请再试一次");
     // Progress over all files of the export, by bytes.
     function meter(key, saves) {
         const total = saves.reduce((sum, save) => sum + save.bytes, 0) || 1;
@@ -166,7 +166,7 @@ const clipSaves = (function () {
         };
     }
     async function toDisk(key, saves) {
-        const types = save => [{ description: save.type === "image/gif" ? "GIF 动图" : "MP4 视频", accept: { [save.type]: [save.name.slice(save.name.lastIndexOf("."))] } }];
+        const types = save => [{ description: save.type === "image/gif" ? (globalThis.__dshTavernT?.("stageClipExport.eac72bb2") ?? "GIF 动图") : (globalThis.__dshTavernT?.("stageClipExport.bc3f7306") ?? "MP4 视频"), accept: { [save.type]: [save.name.slice(save.name.lastIndexOf("."))] } }];
         // Both pickers need the click's activation, so they open before anything is fetched.
         const target = saves.length > 1
             ? await window.showDirectoryPicker({ id: "dsh-clip-export", mode: "readwrite" })
@@ -231,8 +231,8 @@ function ClipSave(props) {
     const state = useClipSave(saveKey);
     const mode = React.useMemo(clipSaveMode, []);
     if (state?.state === "saving") return h("span", { className: "fork-clip-saving", role: "status", "aria-live": "polite" },
-        h(ClipRing, { fraction: state.fraction }), h("span", null, mode === "share" ? "正在准备" : "正在保存"), h("b", null, Math.round(state.fraction * 100) + "%"));
-    if (state?.state === "saved") return h("span", { className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, mode === "download" ? "已开始下载" : "已保存"));
+        h(ClipRing, { fraction: state.fraction }), h("span", null, mode === "share" ? (globalThis.__dshTavernT?.("stageClipExport.b1d5c9a2") ?? "正在准备") : (globalThis.__dshTavernT?.("assetPackSetupUi.15127c2c") ?? "正在保存")), h("b", null, Math.round(state.fraction * 100) + "%"));
+    if (state?.state === "saved") return h("span", { className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, mode === "download" ? (globalThis.__dshTavernT?.("stageClipExport.d2cda1ae") ?? "已开始下载") : (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")));
     const text = CLIP_SAVE_LABEL[mode];
     return [
         state?.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, state.notice)) : null,
@@ -262,13 +262,13 @@ function clipExportName(row) {
 function ClipShelf(props) {
     const h = React.createElement;
     const { list } = props;
-    return h("div", { className: "fork-clip-shelf", role: "region", "aria-label": "已导出" },
+    return h("div", { className: "fork-clip-shelf", role: "region", "aria-label": (globalThis.__dshTavernT?.("stageClipExport.35f67082") ?? "已导出") },
         list.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, list.error))
-        : list.state !== "ready" ? h("div", { className: "fork-clip-loading is-compact", role: "status" }, h(Spinner), h("span", null, "正在读取…"))
-        : !list.exports.length ? h(EmptyState, { compact: true, text: "还没有导出的片段" })
+        : list.state !== "ready" ? h("div", { className: "fork-clip-loading is-compact", role: "status" }, h(Spinner), h("span", null, (globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…")))
+        : !list.exports.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("stageClipExport.7fe1e666") ?? "还没有导出的片段") })
         : h("ul", { className: "fork-clip-shelf-list" }, list.exports.map(row => h("li", { key: row.jobId, className: "fork-clip-shelf-row" },
             h("span", { className: "fork-clip-shelf-name", title: clipExportName(row) }, clipExportName(row)),
-            h("span", { className: "fork-clip-shelf-size" }, (row.files.length > 1 ? row.files.length + " 个文件 · " : "") + clipBytes(row.files.reduce((sum, file) => sum + file.bytes, 0))),
+            h("span", { className: "fork-clip-shelf-size" }, (row.files.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.df08db31", { p0: row.files.length }) : (row.files.length + " 个文件 · ")) : "") + clipBytes(row.files.reduce((sum, file) => sum + file.bytes, 0))),
             h(ClipSave, { saves: row.files, saveKey: row.jobId, wide: true, primary: false })))));
 }
 
@@ -386,8 +386,8 @@ function clipHandle(h, clip, edge, listRef) {
         frame = requestAnimationFrame(tick);
     }
     return h("span", { key: "clip-" + edge, className: "fork-clip-handle is-" + edge, role: "slider", tabIndex: 0,
-        "aria-label": edge === "from" ? "起点" : "终点", title: edge === "from" ? "拖动起点" : "拖动终点",
-        "aria-valuetext": "第 " + clip.range[edge].turn + " 轮 第 " + clip.range[edge].para + " 段",
+        "aria-label": edge === "from" ? (globalThis.__dshTavernT?.("stageClipExport.e188ebca") ?? "起点") : (globalThis.__dshTavernT?.("stageClipExport.a7fe1193") ?? "终点"), title: edge === "from" ? (globalThis.__dshTavernT?.("stageClipExport.5e4f666f") ?? "拖动起点") : (globalThis.__dshTavernT?.("stageClipExport.f15252a4") ?? "拖动终点"),
+        "aria-valuetext": (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.1b3c31af", { p0: clip.range[edge].turn, p1: clip.range[edge].para }) : ("第 " + clip.range[edge].turn + " 轮 第 " + clip.range[edge].para + " 段")),
         onPointerDown: down, onClick: event => event.stopPropagation(),
         onKeyDown: event => {
             if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -421,27 +421,27 @@ function ClipJobLine(props) {
         const result = job.result || {}, files = result.files || [];
         const missing = result.preset === "gif" ? 0 : result.missingVoiceCount || 0, warnings = result.warnings || [];
         return [
-            h("span", { key: "done", className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, "已导出 " + files.length + " 个文件")),
-            missing || warnings.length ? h("span", { key: "warn", className: "fork-clip-warn" }, "⚠ " + [missing ? missing + " 句没有配音" : "", ...warnings].filter(Boolean).join("；")) : null,
+            h("span", { key: "done", className: "fork-clip-done", role: "status" }, h(Icon, { name: "check", size: 16 }), h("b", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.ee0430c4", { p0: files.length }) : ("已导出 " + files.length + " 个文件")))),
+            missing || warnings.length ? h("span", { key: "warn", className: "fork-clip-warn" }, "⚠ " + [missing ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.a1650c20", { p0: missing }) : (missing + " 句没有配音")) : "", ...warnings].filter(Boolean).join("；")) : null,
             job.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, job.notice)) : null,
             h(ClipSave, { key: "save", saves: job.saves, saveKey: job.jobId, wide: true }),
-            h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+            h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     }
     if (job.state === "failed") return [
-        h("span", { key: "error", className: "fork-clip-error", role: "alert", title: job.error }, "⚠ ", h("span", null, job.error || "导出未完成，请重新选择片段后再试")),
-        h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+        h("span", { key: "error", className: "fork-clip-error", role: "alert", title: job.error }, "⚠ ", h("span", null, job.error || (globalThis.__dshTavernT?.("stageClipExport.ef579239") ?? "导出未完成，请重新选择片段后再试"))),
+        h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     if (job.state === "cancelled") return [
-        h("span", { key: "cancelled", className: "fork-clip-phase", role: "status" }, "已取消导出"),
-        h(ClipIconButton, { key: "x", icon: "close", title: "关闭", onClick: () => clipJobs.dismiss(sessionId) })];
+        h("span", { key: "cancelled", className: "fork-clip-phase", role: "status" }, (globalThis.__dshTavernT?.("imageCardGallery.c8feb7b4") ?? "已取消导出")),
+        h(ClipIconButton, { key: "x", icon: "close", title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: () => clipJobs.dismiss(sessionId) })];
     const progress = clipProgress(job.progress);
     const waiting = job.state === "starting" || job.state === "queued";
     return [
         waiting ? h(Spinner, { key: "spin" }) : h(ClipRing, { key: "ring", fraction: progress.fraction }),
         h("span", { key: "phase", className: "fork-clip-phase", role: "status", "aria-live": "polite" },
-            job.cancelling ? "正在取消…" : waiting ? "排队" : progress.phase, waiting || job.cancelling ? null : h("b", null, Math.round(progress.fraction * 100) + "%"),
+            job.cancelling ? (globalThis.__dshTavernT?.("sidebar.6bc0d687") ?? "正在取消…") : waiting ? (globalThis.__dshTavernT?.("backgroundWait.cfb281f6") ?? "排队") : progress.phase, waiting || job.cancelling ? null : h("b", null, Math.round(progress.fraction * 100) + "%"),
             progress.file ? h("small", null, progress.file) : null),
         job.notice ? h("span", { key: "notice", className: "fork-clip-error", role: "alert" }, "⚠ ", h("span", null, job.notice)) : null,
-        h(ClipIconButton, { key: "cancel", icon: "close", title: "取消导出", disabled: !job.jobId || job.cancelling, onClick: () => clipJobs.cancel(sessionId) })];
+        h(ClipIconButton, { key: "cancel", icon: "close", title: (globalThis.__dshTavernT?.("stageAssetPackCardUi.56afa043") ?? "取消导出"), disabled: !job.jobId || job.cancelling, onClick: () => clipJobs.cancel(sessionId) })];
 }
 // Inside the backlog: presets, the band's estimate and 导出 while selecting; otherwise the running / finished job.
 function ClipBar(props) {
@@ -458,39 +458,39 @@ function ClipBar(props) {
     const summary = clip.list.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert", title: clip.list.error }, "⚠ ", h("span", null, clip.list.error))
         : estimate.state === "failed" ? h("span", { className: "fork-clip-error", role: "alert", title: estimate.error }, "⚠ ", h("span", null, estimate.error))
         : estimate.state === "ready" ? h("span", { className: "fork-clip-estimate", role: "status" },
-            clip.count ? h("span", { title: "段落" }, h(Icon, { name: "backlog", size: 14 }), clip.count) : null,
-            h("span", { title: "时长" }, h(Icon, { name: "clock", size: 14 }), clipDuration(value.durationMs)),
+            clip.count ? h("span", { title: (globalThis.__dshTavernT?.("stageClipExport.918a0c83") ?? "段落") }, h(Icon, { name: "backlog", size: 14 }), clip.count) : null,
+            h("span", { title: (globalThis.__dshTavernT?.("stageClipExport.29d0552d") ?? "时长") }, h(Icon, { name: "clock", size: 14 }), clipDuration(value.durationMs)),
 
-            h("span", { className: "fork-clip-size", title: "预计总大小" }, "约 " + clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0))),
-            h("span", { className: "fork-clip-res", title: "分辨率与文件数" }, clipResolution(files) + " · " + files.length + " 个文件"),
-            clip.format === "discord" ? h("span", { className: "fork-clip-step" }, ({1:"原码率",2:"适配码率",3:"适配 720p",4:"按段拆分"})[value.step]) : null,
-            value.missingVoiceCount && clip.format !== "gif" ? h("span", { className: "fork-clip-warn" }, "⚠ " + value.missingVoiceCount + " 句没有配音") : null)
-        : clip.list.state === "ready" && !clip.visible.length ? h(EmptyState, { compact: true, text: "还没有可导出的段落" })
+            h("span", { className: "fork-clip-size", title: (globalThis.__dshTavernT?.("stageClipExport.216af60f") ?? "预计总大小") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.e5c0719e", { p0: clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0)) }) : ("约 " + clipBytes(files.reduce((sum, file) => sum + file.estBytes, 0))))),
+            h("span", { className: "fork-clip-res", title: (globalThis.__dshTavernT?.("stageClipExport.fb918248") ?? "分辨率与文件数") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.fb52cb83", { p0: clipResolution(files), p1: files.length }) : (clipResolution(files) + " · " + files.length + " 个文件"))),
+            clip.format === "discord" ? h("span", { className: "fork-clip-step" }, ({1:(globalThis.__dshTavernT?.("stageClipExport.192b3b66") ?? "原码率"),2:(globalThis.__dshTavernT?.("stageClipExport.3b0b7caa") ?? "适配码率"),3:(globalThis.__dshTavernT?.("stageClipExport.bb7bd680") ?? "适配 720p"),4:(globalThis.__dshTavernT?.("stageClipExport.4a7b6e72") ?? "按段拆分")})[value.step]) : null,
+            value.missingVoiceCount && clip.format !== "gif" ? h("span", { className: "fork-clip-warn" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.84224ac6", { p0: value.missingVoiceCount }) : ("⚠ " + value.missingVoiceCount + " 句没有配音"))) : null)
+        : clip.list.state === "ready" && !clip.visible.length ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("stageClipExport.b6336c8d") ?? "还没有可导出的段落") })
         : estimate.state === "loading" || clip.list.state === "loading" ? h("div", { className: "fork-clip-loading", role: "status", "aria-live": "polite" },
-            h(Spinner), h("span", null, clip.list.state === "loading" ? "正在读取段落…" : "正在估算时长和大小…"))
-        : h("span", { className: "fork-clip-estimate", role: "status" }, "选择要导出的段落");
+            h(Spinner), h("span", null, clip.list.state === "loading" ? (globalThis.__dshTavernT?.("stageClipExport.347987c0") ?? "正在读取段落…") : (globalThis.__dshTavernT?.("stageClipExport.89009585") ?? "正在估算时长和大小…")))
+        : h("span", { className: "fork-clip-estimate", role: "status" }, (globalThis.__dshTavernT?.("stageClipExport.45a64fb8") ?? "选择要导出的段落"));
     function chip(kind, icon, text, title) {
         return h("button", { key: kind, type: "button", className: "fork-clip-chip", title, "aria-label": title, disabled: !presetsReady,
             onClick: event => { event.stopPropagation(); clip.preset(kind); } }, h(Icon, { name: icon, size: 14 }), h("span", null, text));
     }
-    return h("div", { className: "fork-clip-bar", role: "toolbar", "aria-label": "导出片段", onClick: event => event.stopPropagation() },
+    return h("div", { className: "fork-clip-bar", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), onClick: event => event.stopPropagation() },
         shelf ? h("div", { ref: shelfRef, className: "fork-clip-shelf-wrap" }, h(ClipShelf, { list: exports })) : null,
         h("div", { className: "fork-clip-presets" },
-            chip("turn", "turn", "本轮", "这一轮"),
-            chip("recent", "recent", "近 " + clip.recentNext, "最近 " + clip.recentNext + " 段"),
-            chip("end", "to-end", "到结尾", "从这里到结尾")),
+            chip("turn", "turn", (globalThis.__dshTavernT?.("stageAssetPackCardUi.8214e43d") ?? "本轮"), (globalThis.__dshTavernT?.("stageClipExport.b5240830") ?? "这一轮")),
+            chip("recent", "recent", (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.240565b5", { p0: clip.recentNext }) : ("近 " + clip.recentNext)), (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageClipExport.ba928719", { p0: clip.recentNext }) : ("最近 " + clip.recentNext + " 段"))),
+            chip("end", "to-end", (globalThis.__dshTavernT?.("stageClipExport.edbb104d") ?? "到结尾"), (globalThis.__dshTavernT?.("stageClipExport.75bdef5d") ?? "从这里到结尾"))),
         h("div", { className: "fork-clip-format" },
-            h(InlineField, { kind: "menu", label: "导出预设", hideLabel: true, value: clip.format, options: CLIP_FORMATS, disabled: busy, onCommit: clip.setFormat }),
-            clip.format === "gif" ? h("span", { className: "fork-clip-limit" }, "≤15 秒 · 无声") : null),
+            h(InlineField, { kind: "menu", label: (globalThis.__dshTavernT?.("stageClipExport.b0dde356") ?? "导出预设"), hideLabel: true, value: clip.format, options: CLIP_FORMATS, disabled: busy, onCommit: clip.setFormat }),
+            clip.format === "gif" ? h("span", { className: "fork-clip-limit" }, (globalThis.__dshTavernT?.("stageClipExport.0f9486ea") ?? "≤15 秒 · 无声")) : null),
         h("div", { className: "fork-clip-summary", "aria-busy": estimate.state === "loading" || clip.list.state === "loading" }, summary),
         h("div", { className: "fork-clip-actions" },
             exports.state === "ready" && !exports.exports.length ? null : h("button", { ref: shelfButton, type: "button", className: "fork-clip-btn fork-clip-shelf-toggle" + (shelf ? " is-on" : ""),
-                "aria-expanded": shelf, title: "已导出的片段", onClick: event => { event.stopPropagation(); setShelf(!shelf); } },
-                h(Icon, { name: "folder", size: 16 }), h("span", null, "已导出")),
-            h(ClipIconButton, { icon: "clip", text: "导出", primary: true, title: busy ? "正在导出" : "导出视频", label: "导出视频",
+                "aria-expanded": shelf, title: (globalThis.__dshTavernT?.("stageClipExport.6746e6be") ?? "已导出的片段"), onClick: event => { event.stopPropagation(); setShelf(!shelf); } },
+                h(Icon, { name: "folder", size: 16 }), h("span", null, (globalThis.__dshTavernT?.("stageClipExport.35f67082") ?? "已导出"))),
+            h(ClipIconButton, { icon: "clip", text: (globalThis.__dshTavernT?.("common.18889679") ?? "导出"), primary: true, title: busy ? (globalThis.__dshTavernT?.("stageClipExport.862fab75") ?? "正在导出") : (globalThis.__dshTavernT?.("stageClipExport.8ac40caf") ?? "导出视频"), label: (globalThis.__dshTavernT?.("stageClipExport.8ac40caf") ?? "导出视频"),
                 disabled: busy || estimate.state !== "ready" || !files.length,
                 onClick: () => { void clipJobs.start(sessionId, { chatId: clip.chatId, from: clip.range.from, to: clip.range.to }, clip.format); clip.close(); } }),
-            h(ClipIconButton, { icon: "close", title: "退出选择（Esc）", label: "退出选择", onClick: clip.close })));
+            h(ClipIconButton, { icon: "close", title: (globalThis.__dshTavernT?.("stageClipExport.750604b2") ?? "退出选择（Esc）"), label: (globalThis.__dshTavernT?.("stageClipExport.e23ed7cf") ?? "退出选择"), onClick: clip.close })));
 }
 // Measure the rendered skin docks/entries, including responsive and scaled stages; use the shared overlay solver.
 function useClipPlacement(ref, visible) {

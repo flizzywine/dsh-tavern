@@ -1,6 +1,6 @@
 // A mod's page reads its release (getMod); the page's own settings go through the two-layer config (mod-config-pages.js).
-const modText=(manifest,text)=>manifest.i18n?.messages?.[manifest.i18n.defaultLocale]?.[text]||text;
-const modFailure=error=>({MOD_PERMISSION_DENIED:'\u9700\u8981\u6388\u6743',MOD_RESOURCE_UNAVAILABLE:'\u6a21\u7ec4\u4e0d\u53ef\u7528'}[error?.code]||'\u64cd\u4f5c\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5');
+const modText=(manifest,text)=>{const msgs=manifest.i18n?.messages;if(!msgs)return text;const tag=globalThis.__dshTavernI18n?.getLocaleTag?.(),lang=globalThis.__dshTavernI18n?.getLocale?.();return (tag&&msgs[tag]?.[text])||(lang&&msgs[lang]?.[text])||msgs[manifest.i18n.defaultLocale]?.[text]||text;};
+const modFailure=error=>({MOD_PERMISSION_DENIED:(globalThis.__dshTavernT?.("modLibrary.5a106ee3") ?? "需要授权"),MOD_RESOURCE_UNAVAILABLE:(globalThis.__dshTavernT?.("modLibrary.87c8e0fc") ?? "模组不可用")}[error?.code]||(globalThis.__dshTavernT?.("modLibrary.51d3cb57") ?? "操作失败，请重试"));
 function useModView(rpc,cardId,modId) {
   const [data,setData]=React.useState(null),[error,setError]=React.useState(''),life=React.useRef(0);
   const reload=async()=>{const own=life.current;try{const next=await rpc('getMod',{modId,...(cardId?{cardId}:{})});if(own===life.current){setData(next);setError('');}}catch(e){if(own===life.current)setError(modFailure(e));}};

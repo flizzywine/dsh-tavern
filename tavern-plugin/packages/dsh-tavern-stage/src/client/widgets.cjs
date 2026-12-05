@@ -57,11 +57,11 @@ function WidgetCard({widget}) {
 const STAGE_WIDGET_HOLD_MS=500,STAGE_WIDGET_SLOP=6;
 let stageWidgetHintSerial=0;
 function stageWidgetMenuEntries(item,owner) {
-    const p=item.presentation,open=p.state==='open',entries=[open?{type:'collapse',icon:'collapse',label:'收起'}:{type:'open',icon:'open',label:'打开'}];
-    if (open) entries.push({type:'pin',icon:'pin',label:'固定',hint:'翻页后保持打开',checked:p.pinned});
-    if (open && p.surface==='stage' && owner.narrow && !owner.portrait) entries.push({type:'sheet',icon:'sheet',label:'阅读面板'});
-    if (item.placed && p.surface==='stage') entries.push({type:'reset',icon:'reset',label:'复位位置'});
-    entries.push({type:'hide',icon:'hide',label:'关闭',hint:'可从模组列表重新打开',parted:true});
+    const p=item.presentation,open=p.state==='open',entries=[open?{type:'collapse',icon:'collapse',label:(globalThis.__dshTavernT?.("common.5d581564") ?? "收起")}:{type:'open',icon:'open',label:(globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")}];
+    if (open) entries.push({type:'pin',icon:'pin',label:(globalThis.__dshTavernT?.("common.f34fcf6d") ?? "固定"),hint:(globalThis.__dshTavernT?.("stageWidgets.e95210db") ?? "翻页后保持打开"),checked:p.pinned});
+    if (open && p.surface==='stage' && owner.narrow && !owner.portrait) entries.push({type:'sheet',icon:'sheet',label:(globalThis.__dshTavernT?.("stageWidgets.0e5766ac") ?? "阅读面板")});
+    if (item.placed && p.surface==='stage') entries.push({type:'reset',icon:'reset',label:(globalThis.__dshTavernT?.("stageWidgets.89250e68") ?? "复位位置")});
+    entries.push({type:'hide',icon:'hide',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),hint:(globalThis.__dshTavernT?.("stageWidgets.9b6fcb79") ?? "可从模组列表重新打开"),parted:true});
     return entries;
 }
 function WidgetPanel({item,owner,onBacklog,onMenu,onAdvance,onWheel}) {
@@ -134,16 +134,16 @@ function WidgetPanel({item,owner,onBacklog,onMenu,onAdvance,onWheel}) {
         onPointerDown:event=>down(event,kind),onPointerMove:move,onPointerUp:event=>up(event,false),onPointerCancel:event=>up(event,true),onDoubleClick:kind==='ring'?reset:undefined});
     const grips=!shown ? null : item.fill ? [grip('edge')] : adjust ? adjust.grips : p.state==='open' ? ['top','right','bottom','left'].map(side=>grip('ring',side)) : [grip('cover')];
     const chip=(text,label,type)=>h('button',{type:'button',className:'fork-widget-chip','aria-label':label,onClick:()=>type==='backlog'?onBacklog?.():owner.action(item.key,type)},h(WidgetIcon,{name:type==='backlog'?'history':'sheet'}),text);
-    const caption=item.definition.title,count=p.attention.count,attention=count ? (count>99?'99+':count)+' 待查看' : p.attention.changed?'有更新':'';
+    const caption=item.definition.title,count=p.attention.count,attention=count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageWidgets.326528db", { p0: count>99?'99+':count }) : ((count>99?'99+':count)+' 待查看')) : p.attention.changed?(globalThis.__dshTavernT?.("stageWidgets.d0a9c9cd") ?? "有更新"):'';
     const notes=[
-        item.failed?h('p',{key:'failed',role:'status',className:'fork-widget-warning'},h(WidgetIcon,{name:'warning'}),'模组不可用；正文已恢复'):null,
-        item.requestedState==='open' && p.state!=='open'?h(React.Fragment,{key:'read'},chip('阅读','空间不足，打开阅读面板','sheet')):null,
+        item.failed?h('p',{key:'failed',role:'status',className:'fork-widget-warning'},h(WidgetIcon,{name:'warning'}),(globalThis.__dshTavernT?.("stageWidgets.515e442f") ?? "模组不可用；正文已恢复")):null,
+        item.requestedState==='open' && p.state!=='open'?h(React.Fragment,{key:'read'},chip((globalThis.__dshTavernT?.("common.aac0ef6c") ?? "阅读"),(globalThis.__dshTavernT?.("stageWidgets.db37fd88") ?? "空间不足，打开阅读面板"),'sheet')):null,
         // the phone shows its whole conversation itself (earlier messages load as it
         // scrolls up, real limits are stated inside it), so only other source widgets point to 履历 — and only for text they
         // really cannot show, never while history is still loading.
-        item.sourceOnly && !item.modSource && p.state==='open' && (['limited','unavailable'].includes(item.source?.historyStatus) || item.source?.hasEarlier || item.source?.messages.some(row=>row.truncated))?h(React.Fragment,{key:'backlog'},chip('在履历查看','长消息或更早内容，请在履历查看全文','backlog')):null].filter(Boolean);
-    const help=adjust ? (item.unlocked ? '拖动移动，右下角、滚轮、双指或加减号缩放，方向键微调；Esc 锁定' : '长按边框或状态栏调整位置和大小；Esc 收起')+'；右键或 Shift+F10 打开菜单'
-        : (p.state==='open' ? (movable?'拖动边缘移动，方向键微调；':'')+'Esc 收起' : '回车打开；拖动移动，方向键微调')+'；右键、长按或 Shift+F10 打开菜单';
+        item.sourceOnly && !item.modSource && p.state==='open' && (['limited','unavailable'].includes(item.source?.historyStatus) || item.source?.hasEarlier || item.source?.messages.some(row=>row.truncated))?h(React.Fragment,{key:'backlog'},chip((globalThis.__dshTavernT?.("stageWidgets.7f65db43") ?? "在履历查看"),(globalThis.__dshTavernT?.("stageWidgets.42bb35a1") ?? "长消息或更早内容，请在履历查看全文"),'backlog')):null].filter(Boolean);
+    const help=adjust ? (item.unlocked ? (globalThis.__dshTavernT?.("stageWidgets.19cb928d") ?? "拖动移动，右下角、滚轮、双指或加减号缩放，方向键微调；Esc 锁定") : (globalThis.__dshTavernT?.("stageWidgets.20d8774f") ?? "长按边框或状态栏调整位置和大小；Esc 收起"))+(globalThis.__dshTavernT?.("stageWidgets.180ed0ad") ?? "；右键或 Shift+F10 打开菜单")
+        : (p.state==='open' ? (movable?(globalThis.__dshTavernT?.("stageWidgets.ea018926") ?? "拖动边缘移动，方向键微调；"):'')+(globalThis.__dshTavernT?.("stageWidgets.5e79bbac") ?? "Esc 收起") : (globalThis.__dshTavernT?.("stageWidgets.d86816fe") ?? "回车打开；拖动移动，方向键微调"))+(globalThis.__dshTavernT?.("stageWidgets.3a92ba8a") ?? "；右键、长按或 Shift+F10 打开菜单");
     return h('section',{ref:panel,tabIndex:shown?0:-1,className:'fork-widget-panel'+(p.surface==='sheet'?' is-sheet':'')+(item.fill?' is-fill':'')+(custom?' is-custom':' is-chip')+(item.banner && shown?' is-banner':'')+(isSourceDevice(item)?' is-'+sourceDevice().glyph:''),'data-widget-ref':item.key,'data-presentation':p.state,'data-banner':item.banner && shown?item.banner:undefined,'data-unlocked':item.unlocked?'':undefined,
         role:p.surface==='sheet'?'dialog':'group','aria-modal':p.surface==='sheet'?'true':undefined,'aria-label':caption+(attention?'，'+attention:''),'aria-describedby':hint.current,'aria-haspopup':'menu','aria-keyshortcuts':'Shift+F10 ContextMenu',
         style:{left:item.bounds?.x || 0,top:item.bounds?.y || 0,width:item.fill?owner.viewport.width:p.bounds.width,height:item.fill?owner.viewport.height:undefined,maxHeight:p.surface==='sheet' && !item.fill?Math.max(0,owner.viewport.height-16):undefined,visibility:shown?'visible':'hidden',pointerEvents:shown?'auto':'none','--widget-transition':p.transitionMs+'ms','--phone-zoom':item.phoneZoom || undefined},
@@ -257,13 +257,13 @@ function WidgetMenu({owner}) {
     React.useEffect(()=>{if (shown && left!==null) list.current?.querySelector('[role=menuitem]')?.focus({preventScroll:true});},[shown,left===null]);
     // the launcher's state for the skin's menu (one mod is that mod itself).
     const counted=items.reduce((sum,item)=>sum+(item.presentation.attention.count || 0),0);
-    if (typeof useStageEntryState==='function') useStageEntryState('widgets',{available:items.length>0,icon:single?glyph(single):'widget',label:single?single.definition.title:'模组',
+    if (typeof useStageEntryState==='function') useStageEntryState('widgets',{available:items.length>0,icon:single?glyph(single):'widget',label:single?single.definition.title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),
         on:single?single.presentation.state==='open':undefined,badge:counted || (items.some(item=>item.presentation.attention.changed) ? true : 0)});
     if (!items.length) return null;
     const attention=item=>item.presentation.attention.count || item.presentation.attention.changed;
     const unread=items.some(attention);
     const dot=unread?h('span',{className:'fork-widget-attention is-dot','aria-hidden':true}):null;
-    const status=item=>item.failed?'不可用':item.presentation.attention.count?Math.min(99,item.presentation.attention.count)+' 条待查看':item.presentation.attention.changed?'有更新':'';
+    const status=item=>item.failed?(globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用"):item.presentation.attention.count?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageWidgets.0a44896c", { p0: Math.min(99,item.presentation.attention.count) }) : (Math.min(99,item.presentation.attention.count)+' 条待查看')):item.presentation.attention.changed?(globalThis.__dshTavernT?.("stageWidgets.d0a9c9cd") ?? "有更新"):'';
     const keys=event=>{
         event.stopPropagation();
         if (!shown) return;
@@ -276,19 +276,19 @@ function WidgetMenu({owner}) {
     if (single) {
         const isOpen=single.presentation.state==='open',name=single.definition.title,note=status(single);
         return wrap(h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':glyph(single),'aria-pressed':isOpen,'data-warn':single.failed?true:undefined,
-            title:single.failed?name+'（不可用）':name,'aria-label':note?name+'，'+note:name,
+            title:single.failed?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f0e44861", { p0: name }) : (name+'（不可用）')):name,'aria-label':note?name+'，'+note:name,
             onClick:()=>isOpen?owner.action(single.key,'collapse'):launch(single)},h(WidgetIcon,{name:glyph(single)}),dot));
     }
     return wrap(
-        h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':'widget','aria-haspopup':'menu','aria-expanded':shown,title:'模组','aria-label':unread?'模组，有更新':'模组',
+        h('button',{ref:trigger,type:'button',className:'fork-widget-menu-trigger','data-glyph':'widget','aria-haspopup':'menu','aria-expanded':shown,title:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),'aria-label':unread?(globalThis.__dshTavernT?.("stageWidgets.20605d4a") ?? "模组，有更新"):(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),
             onKeyDown:event=>{if (event.key==='ArrowDown' && !shown) {event.preventDefault();sfx('open');setOpen(true);}},
             onClick:()=>{sfx(shown?'close':'open');setOpen(!shown);}},h(WidgetIcon,{name:'widget'}),dot),
-        shown?h('div',{ref:list,className:'fork-widget-menu-list',role:'menu','aria-label':'模组',style:left===null?{visibility:'hidden'}:{left,right:'auto'}},items.map(item=>{
+        shown?h('div',{ref:list,className:'fork-widget-menu-list',role:'menu','aria-label':(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),style:left===null?{visibility:'hidden'}:{left,right:'auto'}},items.map(item=>{
             const count=item.presentation.attention.count,note=status(item);
             return h('button',{key:item.key,type:'button',role:'menuitem',tabIndex:-1,'data-state':item.presentation.state,'aria-label':note?item.definition.title+'，'+note:undefined,
                 onClick:()=>{sfx('confirm');setOpen(false);launch(item);}},
                 h(WidgetIcon,{name:glyph(item)}),h('span',null,item.definition.title),
-                item.failed?h('span',{className:'fork-widget-menu-warn','aria-hidden':true},h(WidgetIcon,{name:'warning'}),'不可用')
+                item.failed?h('span',{className:'fork-widget-menu-warn','aria-hidden':true},h(WidgetIcon,{name:'warning'}),(globalThis.__dshTavernT?.("common.beff4a1c") ?? "不可用"))
                     :count?h('span',{className:'fork-widget-attention','aria-hidden':true},count>99?'99+':String(count))
                     :item.presentation.attention.changed?h('span',{className:'fork-widget-attention is-dot','aria-hidden':true}):null);})):null);
 }
@@ -302,13 +302,13 @@ function GalWidgets({owner,onBacklog,onAdvance,onWheel}) {
         // while the phone is adjusted its layer rises over the dialogue box, so the corner
         // handle and a phone dragged over the box stay in reach; a phone the reader placed stays over the box once locked
         //, only the default spot keeps it under.
-        className:'fork-widget-layer'+(reading?' is-reading':'')+(target?' has-menu':'')+(!owner.paused && owner.items.some(item=>item.unlocked || item.phoneBase && item.placed)?' is-adjusting':''),'aria-label':'剧情模组'},
+        className:'fork-widget-layer'+(reading?' is-reading':'')+(target?' has-menu':'')+(!owner.paused && owner.items.some(item=>item.unlocked || item.phoneBase && item.placed)?' is-adjusting':''),'aria-label':(globalThis.__dshTavernT?.("stageWidgets.5f474023") ?? "剧情模组")},
         owner.items.map(item=>h(getWidgetBoundary(),{key:item.identity,onError:()=>owner.onFailure(item.identity)},h(WidgetPanel,{item,owner,onBacklog,onAdvance,onWheel,onMenu:setRequest}))),
         target?h(WidgetContextMenu,{item:target,owner,request,layer,onClose:close}):null);
 }
 
 // the mod launcher is one registered stage entry.
-const unregister=stageEntries?.register({id:'widgets',priority:90,group:'feature',icon:'widget',label:'模组',render:ctx=>React.createElement(WidgetMenu,{owner:ctx.widgets})});
+const unregister=stageEntries?.register({id:'widgets',priority:90,group:'feature',icon:'widget',label:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),render:ctx=>React.createElement(WidgetMenu,{owner:ctx.widgets})});
 
 return {Widgets:GalWidgets, Card:WidgetCard, boundary:getWidgetBoundary, count:stageWidgetCount, menuEntries:stageWidgetMenuEntries, dispose(){
     if(disposed)return;disposed=true;

@@ -435,7 +435,7 @@
 		let tavernCardIconCssPromise = null;
 		function loadTavernCardIconCss() {
 			if (!tavernCardIconCssPromise) tavernCardIconCssPromise = window.fetch(TAVERN_CARD_PHONE_CSS).then(function (response) {
-				if (!response.ok) throw new Error("人物卡图标样式加载失败（HTTP " + String(response.status) + "）");
+				if (!response.ok) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("hostArtifacts.76e24175", { p0: String(response.status) }) : ("人物卡图标样式加载失败（HTTP " + String(response.status) + "）")));
 				return response.text();
 			}).then(function (css) {
 				return String(css).replace(/url\((['"]?)\.\.\/webfonts\//g, "url($1" + TAVERN_CARD_PHONE_FONTS);
@@ -519,7 +519,7 @@
 					const win = hostDocument && hostDocument.defaultView;
 					return win && typeof win.__dshTavernTriggerScriptButton === "function"
 						? win.__dshTavernTriggerScriptButton(targetSessionId, scriptId, buttonName)
-						: Promise.reject(new Error("人物卡脚本按钮入口不可用"));
+						: Promise.reject(new Error((globalThis.__dshTavernT?.("hostArtifacts.ca167cc9") ?? "人物卡脚本按钮入口不可用")));
 				};
 			const Mutation = options && Object.prototype.hasOwnProperty.call(options, "MutationObserver") ? options.MutationObserver : (hostDocument.defaultView && hostDocument.defaultView.MutationObserver);
 			const Resize = options && Object.prototype.hasOwnProperty.call(options, "ResizeObserver") ? options.ResizeObserver : (hostDocument.defaultView && hostDocument.defaultView.ResizeObserver);
@@ -818,7 +818,7 @@
 			}
 			function trigger(buttonName) {
 				const scriptId = attachedScriptId || resolvePhoneScriptId(attached);
-				if (!scriptId) return Promise.reject(new Error("未找到外置手机脚本标识"));
+				if (!scriptId) return Promise.reject(new Error((globalThis.__dshTavernT?.("hostArtifacts.a866dda6") ?? "未找到外置手机脚本标识")));
 				const ownerSessionId = (attached && attached.getAttribute && attached.getAttribute(TAVERN_CARD_PHONE_SESSION)) || sessionId;
 				return Promise.resolve(triggerScriptButton(ownerSessionId, scriptId, buttonName));
 			}
@@ -837,7 +837,7 @@
 					// Reactive UIs render later; a second toggle would undo this click.
 					return;
 				}
-				trigger("手机").then(function () { syncExpanded(false); }, function () {
+				trigger((globalThis.__dshTavernT?.("common.9c01ad09") ?? "手机")).then(function () { syncExpanded(false); }, function () {
 					const wrapper = phoneWrapperOf(attached);
 					if (wrapper && wrapper.style && wrapper.style.display === "none") {
 						wrapper.style.display = "";
@@ -854,7 +854,7 @@
 					// The shadow observer will pick up asynchronous v-show updates.
 					return;
 				}
-				trigger("手机").then(function () { syncExpanded(false); }, function () {
+				trigger((globalThis.__dshTavernT?.("common.9c01ad09") ?? "手机")).then(function () { syncExpanded(false); }, function () {
 					const wrapper = phoneWrapperOf(attached);
 					if (wrapper && wrapper.style) {
 						wrapper.style.display = "none";

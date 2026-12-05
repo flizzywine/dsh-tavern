@@ -194,7 +194,7 @@ function createStageCallViews({canvasTexture,cover:fitCover,subscribeFrames}) {
         // The shutter (§2.5): the remote picture as it stands (background and her), as iOS keeps the other party's video.
         function captureCallFrame() {
             const view = call.views.get("remote");
-            if (closed || !view || !view.texture) return Promise.reject(Object.assign(new Error("没能拍下这一帧"), { code: "NO_FRAME" }));
+            if (closed || !view || !view.texture) return Promise.reject(Object.assign(new Error((globalThis.__dshTavernT?.("phoneCall.dfa7084e") ?? "没能拍下这一帧")), { code: "NO_FRAME" }));
             const canvas = renderer.plugins.extract.canvas(view.texture);
             return Promise.resolve(canvas.toDataURL("image/jpeg", 0.9));
         }

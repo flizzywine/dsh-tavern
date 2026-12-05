@@ -16,7 +16,7 @@ function installOpeningPreviewBridge(token, preview) {
     addEventListener('message', receive);
     const requestId = 'opening-preview:' + (++nextId);
     return new Promise(function (resolve, reject) {
-      const timer = setTimeout(function () { pending.delete(requestId); reject(new Error('开场操作超时，请重试')); }, type === 'dsh-tavern-helper-call' ? 300000 : 10000);
+      const timer = setTimeout(function () { pending.delete(requestId); reject(new Error((globalThis.__dshTavernT?.("openingPreview.63ca70e8") ?? "开场操作超时，请重试"))); }, type === 'dsh-tavern-helper-call' ? 300000 : 10000);
       pending.set(requestId, { resolve, reject, timer });
       parent.postMessage(Object.assign({ type, token, requestId }, payload), '*');
     });
@@ -41,8 +41,8 @@ function installOpeningPreviewBridge(token, preview) {
         const notice = document.createElement('div');
         notice.setAttribute('data-dsh-opening-error', ''); notice.setAttribute('role', 'alert');
         notice.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;z-index:2147483647;padding:16px;background:Canvas;color:CanvasText;border:1px solid currentColor;border-radius:8px;font:14px/1.6 system-ui';
-        const message = document.createElement('p'); message.textContent = '开局未完成：' + error.message;
-        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = '重试开局';
+        const message = document.createElement('p'); message.textContent = (globalThis.__dshTavernT ? globalThis.__dshTavernT("openingPreview.0801ecc8", { p0: error.message }) : ('开局未完成：' + error.message));
+        const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = (globalThis.__dshTavernT?.("openingPreview.11da1eaf") ?? "重试开局");
         retry.onclick = function () { notice.remove(); window.triggerSlash(command).catch(function () {}); };
         notice.append(message, retry); document.body.append(notice);
       }
@@ -52,14 +52,14 @@ function installOpeningPreviewBridge(token, preview) {
   // the opening-form API. One player name (the
   // prep page's), MVU values written to the draft opening, then the launch message starts the game.
   window.dshOpening = {
-    playerName: function () { return String(preview.playerName || '你'); },
+    playerName: function () { return String(preview.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你")); },
     start: async function (options) {
       const input = options || {};
       const message = String(input.message || '').trim();
-      if (!message) throw new Error('开局内容为空');
+      if (!message) throw new Error((globalThis.__dshTavernT?.("openingPreview.a8be3c49") ?? "开局内容为空"));
       const variables = input.variables && typeof input.variables === 'object' ? input.variables : null;
       if (variables && Object.keys(variables).length) {
-        if (!preview.runtime || typeof window.updateVariablesWith !== 'function') throw new Error('这张卡没有开局变量');
+        if (!preview.runtime || typeof window.updateVariablesWith !== 'function') throw new Error((globalThis.__dshTavernT?.("openingPreview.2a6e0070") ?? "这张卡没有开局变量"));
         if (preview.runtime.scripts.some(function (script) { return script.system === 'official-mvu'; })) await window.waitGlobalInitialized('Mvu');
         await window.updateVariablesWith(function (all) {
           const root = all.stat_data && typeof all.stat_data === 'object' ? all.stat_data : (all.stat_data = {});
@@ -113,7 +113,7 @@ function installOpeningPreviewBridge(token, preview) {
         const result = await request('dsh-tavern-opening-read', {});
         worldbook = result.worldbook;
       }
-      if (!worldbook || name !== worldbook.name) throw new Error('开场准备只能访问绑定的世界书');
+      if (!worldbook || name !== worldbook.name) throw new Error((globalThis.__dshTavernT?.("openingPreview.1743f174") ?? "开场准备只能访问绑定的世界书"));
       return copy(worldbook.entries);
     };
     window.updateWorldbookWith = async function (name, updater) {
@@ -138,12 +138,12 @@ function installOpeningPreviewBridge(token, preview) {
     const match = /^\s*\/send\s+([\s\S]+)$/.exec(String(line || '').trim());
     const text = match ? match[1].trim().replace(/\\\|/g, '|') : '';
     if (!text) return;
-    pendingFloor = Object.assign(pendingFloor || {}, { is_user: true, name: preview.playerName || '你',
+    pendingFloor = Object.assign(pendingFloor || {}, { is_user: true, name: preview.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"),
       mes: text, message: text, swipe_id: 0, swipes: [text], variables: pendingFloor ? pendingFloor.variables : {} });
   }
   let savedIndex = selected;
   const swipe = { to: async function (_chatId, direction, options = {}) {
-    if (options.forceMesId !== undefined && Number(options.forceMesId) !== 0) throw new Error('只能切换开场消息');
+    if (options.forceMesId !== undefined && Number(options.forceMesId) !== 0) throw new Error((globalThis.__dshTavernT?.("openingPreview.cfa8533d") ?? "只能切换开场消息"));
     const index = options.forceSwipeId !== undefined ? Number(options.forceSwipeId)
       : direction === 'left' ? selected - 1 : direction === 'right' ? selected + 1 : NaN;
     return window.setChatMessages([{ message_id: 0, swipe_id: index }]);
@@ -156,7 +156,7 @@ function installOpeningPreviewBridge(token, preview) {
       const message = chat[0];
       const index = Number(message && message.swipe_id);
       if (chat.length !== 1 || !Number.isInteger(index) || !preview.openingIds[index] || message.mes !== swipes[index]) {
-        throw new Error('开场准备只能选择人物卡已有开场');
+        throw new Error((globalThis.__dshTavernT?.("openingPreview.187ded6d") ?? "开场准备只能选择人物卡已有开场"));
       }
       // Persist selection before acknowledging save, without unmounting its caller.
       await request('dsh-tavern-opening-save', { swipeId: index });
@@ -185,20 +185,20 @@ function installOpeningPreviewBridge(token, preview) {
     if (original) return original.waitGlobalInitialized(name);
     if (name === 'Mvu' && !preview.preparationId) return undefined;
     if (window[name] !== undefined) return window[name];
-    throw new Error('开场预览尚未初始化 ' + name);
+    throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("openingPreview.23b42a4d", { p0: name }) : ('开场预览尚未初始化 ' + name)));
   };
   window.errorCatched = function (callback) {
     return function () { return Promise.resolve().then(() => callback.apply(this, arguments)).catch(console.error); };
   };
   window.setChatMessages = async function (patches) {
     if (original && Array.isArray(patches) && patches.every(patch => patch.swipe_id === undefined)) return original.setChatMessages(patches);
-    if (!Array.isArray(patches) || patches.length !== 1) throw new Error('开场预览只能选择一条开场');
+    if (!Array.isArray(patches) || patches.length !== 1) throw new Error((globalThis.__dshTavernT?.("openingPreview.45d02891") ?? "开场预览只能选择一条开场"));
     const patch = patches[0];
     const index = Number(patch && patch.swipe_id);
     if (!patch || Number(patch.message_id) !== 0 || !Number.isInteger(index) || !preview.openingIds[index] ||
         Object.keys(patch).some(key => !['message_id', 'swipe_id', 'message'].includes(key)) ||
         (patch.message !== undefined && patch.message !== swipes[index])) {
-      throw new Error('开场预览只支持选择人物卡已有开场，不能修改正文或变量');
+      throw new Error((globalThis.__dshTavernT?.("openingPreview.b6ced2f9") ?? "开场预览只支持选择人物卡已有开场，不能修改正文或变量"));
     }
     await request('dsh-tavern-opening-select', { swipeId: index });
     selected = index;
@@ -212,7 +212,7 @@ function installOpeningPreviewBridge(token, preview) {
     const task = pending.get(data.requestId);
     if (!task) return;
     pending.delete(data.requestId); clearTimeout(task.timer);
-    if (data.ok) task.resolve(data.result); else task.reject(new Error(data.error || '开场选择失败'));
+    if (data.ok) task.resolve(data.result); else task.reject(new Error(data.error || (globalThis.__dshTavernT?.("openingPreview.2dcac6c4") ?? "开场选择失败")));
   }
   addEventListener('message', receive);
   // v2 opening setup (docs/specs/opening-setup-v2.md §6): the prep page's own form sends the values;
@@ -232,7 +232,7 @@ function installOpeningPreviewBridge(token, preview) {
 }
 
 function openingPreviewSelection(preview, swipeId) {
-  if (!preview || !Number.isInteger(swipeId) || swipeId < 0 || !preview.openingIds[swipeId]) throw new Error('人物卡开场白不存在');
+  if (!preview || !Number.isInteger(swipeId) || swipeId < 0 || !preview.openingIds[swipeId]) throw new Error((globalThis.__dshTavernT?.("common.e0f987ec") ?? "人物卡开场白不存在"));
   return preview.openingIds[swipeId];
 }
 
@@ -248,7 +248,7 @@ function installSessionOpeningBridge(token, descriptor) {
   function call(args) {
     const requestId = 'opening-session:' + (++sequence);
     return new Promise(function (resolve, reject) {
-      const timer = setTimeout(function () { pending.delete(requestId); reject(new Error('切换开场白超时')); }, 120000);
+      const timer = setTimeout(function () { pending.delete(requestId); reject(new Error((globalThis.__dshTavernT?.("openingPreview.2cdbdb8a") ?? "切换开场白超时"))); }, 120000);
       pending.set(requestId, { resolve, reject, timer });
       parent.postMessage({ type: 'dsh-tavern-helper-call', token, requestId, method: 'switchSessionOpening', args }, '*');
     });
@@ -259,11 +259,11 @@ function installSessionOpeningBridge(token, descriptor) {
     const task = pending.get(data.requestId);
     if (!task) return;
     pending.delete(data.requestId); clearTimeout(task.timer);
-    if (data.ok) task.resolve(data.result); else task.reject(new Error(data.error || '切换开场白失败'));
+    if (data.ok) task.resolve(data.result); else task.reject(new Error(data.error || (globalThis.__dshTavernT?.("openingPreview.9422bc80") ?? "切换开场白失败")));
   });
   async function select(index, message) {
-    if (!Number.isInteger(index) || !descriptor.openingIds[index] || message !== swipes[index]) throw new Error('只能选择人物卡已有开场');
-    if (switching) throw new Error('正在切换开场白');
+    if (!Number.isInteger(index) || !descriptor.openingIds[index] || message !== swipes[index]) throw new Error((globalThis.__dshTavernT?.("openingPreview.2c188585") ?? "只能选择人物卡已有开场"));
+    if (switching) throw new Error((globalThis.__dshTavernT?.("openingPreview.2a251041") ?? "正在切换开场白"));
     switching = call({ swipeId: index, message, expectedLifecycleRevision: revision, expectedOpeningVersion: openingVersion });
     try {
       const result = await switching;
@@ -278,10 +278,10 @@ function installSessionOpeningBridge(token, descriptor) {
     }
   }
   const swipe = { to: async function (_chatId, direction, options = {}) {
-    if (options.forceMesId !== undefined && Number(options.forceMesId) !== 0) throw new Error('只能切换开场消息');
+    if (options.forceMesId !== undefined && Number(options.forceMesId) !== 0) throw new Error((globalThis.__dshTavernT?.("openingPreview.cfa8533d") ?? "只能切换开场消息"));
     const index = options.forceSwipeId !== undefined ? Number(options.forceSwipeId)
       : direction === 'left' ? chat[0].swipe_id - 1 : direction === 'right' ? chat[0].swipe_id + 1 : NaN;
-    if (!Number.isInteger(index) || !descriptor.openingIds[index]) throw new Error('人物卡开场白不存在');
+    if (!Number.isInteger(index) || !descriptor.openingIds[index]) throw new Error((globalThis.__dshTavernT?.("common.e0f987ec") ?? "人物卡开场白不存在"));
     return select(index, swipes[index]);
   } };
   if (!window.toastr) window.toastr = { info: console.info, success: console.info, warning: console.warn, error: console.error };
@@ -292,7 +292,7 @@ function installSessionOpeningBridge(token, descriptor) {
     getContext: function () { return window.SillyTavern; },
     saveChat: function () {
       const row = chat[0], index = row && row.swipe_id;
-      if (chat.length !== 1) throw new Error('只能选择人物卡已有开场');
+      if (chat.length !== 1) throw new Error((globalThis.__dshTavernT?.("openingPreview.2c188585") ?? "只能选择人物卡已有开场"));
       return select(index, row.mes);
     },
     reloadCurrentChat: async function () { if (switching) await switching; }
@@ -389,9 +389,9 @@ function TavernOpeningNav({ sessionId, opening, lifecycleRevision }) {
 		try {
 			const swipeId = indices[(position + offset + indices.length) % indices.length];
 			await rpc("switchSessionOpening", { swipeId, expectedLifecycleRevision: lifecycleRevision, expectedOpeningVersion: opening.version }, sessionId);
-			tavernErrorHub.resolve("切换开场白");
+			tavernErrorHub.resolve((globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白"));
 		} catch (error) {
-			tavernErrorHub.report("切换开场白", error);
+			tavernErrorHub.report((globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白"), error);
 		} finally {
 			liveTavernView.invalidate(sessionId);
 			tavernStoryInputChanged(window, sessionId);
@@ -399,8 +399,8 @@ function TavernOpeningNav({ sessionId, opening, lifecycleRevision }) {
 		}
 	}
 	const h = React.createElement;
-	return h("div", { className: "dsh-tavern-greeting-nav", role: "group", "aria-label": "切换开场白" },
-		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": "上一条开场白", onClick: () => select(-1) }, "←"),
+	return h("div", { className: "dsh-tavern-greeting-nav", role: "group", "aria-label": (globalThis.__dshTavernT?.("common.8a862492") ?? "切换开场白") },
+		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.75eaf92e") ?? "上一条开场白"), onClick: () => select(-1) }, "←"),
 		h("span", { className: "dsh-tavern-greeting-count", "aria-live": "polite" }, (position + 1) + " / " + indices.length),
-		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": "下一条开场白", onClick: () => select(1) }, "→"));
+		h("button", { type: "button", className: "dsh-tavern-btn", disabled: switching, "aria-label": (globalThis.__dshTavernT?.("common.535d31aa") ?? "下一条开场白"), onClick: () => select(1) }, "→"));
 }

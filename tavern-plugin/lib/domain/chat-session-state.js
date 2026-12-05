@@ -19,6 +19,27 @@ export function pendingMvuSettlementState(chat) {
   } : null
 }
 
+const SESSION_STATE_DIRECT_FIELDS = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
+  'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills',
+  'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent', 'cardName', 'requestMode',
+  'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox',
+  'regenInProgress', 'settleStatus', 'settleError', 'scriptState', 'ledger', 'ledgerTask',
+  'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget',
+  'regeneratedDshTurns', 'userInputEdits', 'lastCardSave', 'tavernHelperLifecycleRevision'
+])
+
+// Single source of truth for header fields needed by projectChatSessionState
+// so native cold reads and warm journal reads produce identical session state.
+export const sessionStateHeaderFields = Object.freeze([
+  ...SESSION_STATE_DIRECT_FIELDS,
+  'foregroundError',
+  'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization',
+  'regenRecovery.targetMessageUid', 'regenRecovery.unansweredTail', 'regenRecovery.storyTurn',
+  'regenRecovery.temporaryReplacingTurn', 'regenRecovery.damperOutcome', 'regenRecovery.candidateFrame.source.narrativeDamperOutcome',
+  'importHistory', 'rollbackUndo', 'pendingMvuSettlement'
+])
+
 // Detached inputs for session activity, retry eligibility and cache-hit view fields.
 // detach:false is an internal ownership transfer for native's already-detached read;
 // journal/cache callers keep the default copy boundary.
@@ -40,11 +61,15 @@ export function projectChatSessionState(chat, options = {}) {
     turn: chat.foregroundError.turn, requestId: chat.foregroundError.requestId,
     code: chat.foregroundError.code, message: chat.foregroundError.message
   }
-  for (const key of ['id', 'sessionId', '_storageRevision', 'mode', 'cardPath', 'cardContextRevision',
-    'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks', 'disabledWritingSkills', 'contextCompaction', 'updatedAt', 'timeline', 'candidateAgent',
-    'cardName', 'requestMode', 'statusBarPlacement', 'statusSections', 'webSearchEnabled', 'candidates', 'taskMailbox', 'regenInProgress',
-    'settleError', 'scriptState', 'ledger', 'hiddenDshErrorTurns', 'suppressedDshTurns', 'replacingDshTurns', 'failedRegenerationTarget', 'regeneratedDshTurns', 'userInputEdits', 'tavernHelperLifecycleRevision']) {
+  for (const key of SESSION_STATE_DIRECT_FIELDS) {
     if (Object.hasOwn(chat, key)) selected[key] = chat[key]
+  }
+  if (chat.mvu && typeof chat.mvu === 'object') {
+    selected.mvu = {
+      ...(Object.hasOwn(chat.mvu, 'enabled') ? { enabled: chat.mvu.enabled } : {}),
+      ...(Object.hasOwn(chat.mvu, 'owner') ? { owner: chat.mvu.owner } : {}),
+      ...(chat.mvu.openingInitialization ? { openingInitialization: chat.mvu.openingInitialization } : {})
+    }
   }
   if (chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object') {
     const damperOutcome = chat.regenRecovery.candidateFrame?.source?.narrativeDamperOutcome ?? chat.regenRecovery.damperOutcome
@@ -102,7 +127,9 @@ export function settlementTurn(chat) {
     const messages = Array.isArray(chat && chat.messages) ? chat.messages : []
     for (let index = messages.length - 1; index >= 0; index--) {
       const message = messages[index]
-      if (message && message.role === 'assistant' && Number.isFinite(Number(message.turn))) return Number(message.turn)
+      if (message && message.role === 'assistant'
+        && !(message.placeholder === true && message.regenerationDiscarded !== true)
+        && Number.isFinite(Number(message.turn))) return Number(message.turn)
     }
     return 0
   }
@@ -318,6 +345,11 @@ export function createSessionStateView({ activity: activityOf, evidence: evidenc
   return Object.freeze({ status, receipts: mvuReceiptsOf, rollback: rollbackViewFields, volatile: volatileSessionViewFields })
 }
 
+export const displayRuntimeHeaderFields = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'mode', 'backgroundConfigVersion',
+  'conversationFeaturesVersion', 'updatedAt', 'rollbackUndo'
+])
+
 // Read-only capture input. Infer legacy turns from user messages and detach
 // only the selected diagnostic payload.
 export function projectDisplayRuntimeState(chat, requestedTurn) {
@@ -339,17 +371,32 @@ export function projectDisplayRuntimeState(chat, requestedTurn) {
   })
 }
 
+const BACKGROUND_CONFIG_DIRECT_FIELDS = Object.freeze([
+  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
+  'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks',
+  'candidateTabs', 'webSearchEnabled', 'disabledForegroundTools', 'cardContextRevision'
+])
+
+export const backgroundConfigHeaderFields = Object.freeze([
+  ...BACKGROUND_CONFIG_DIRECT_FIELDS,
+  'timeline.participants.background.status', 'mvu.enabled', 'mvu.owner'
+])
+
 // Task startup configuration is independent of message and operation history.
 export function projectChatBackgroundConfig(chat) {
   const selected = {}
-  for (const key of ['id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
-    'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks', 'candidateTabs', 'webSearchEnabled', 'disabledForegroundTools', 'cardContextRevision']) {
+  for (const key of BACKGROUND_CONFIG_DIRECT_FIELDS) {
     if (Object.hasOwn(chat, key)) selected[key] = chat[key]
   }
   selected.backgroundSessionStatus = chat.timeline?.participants?.background?.status
   if (chat.mvu) selected.mvu = { enabled: chat.mvu.enabled, owner: chat.mvu.owner }
   return structuredClone(selected)
 }
+
+export const settlementCheckpointHeaderFields = Object.freeze([
+  'id', 'sessionId', '_storageRevision', 'tavernHelperLifecycleRevision',
+  'timeline.schemaVersion', 'timeline.branchId', 'timeline.revision', 'timeline.operations'
+])
 
 // A checkpoint callback may edit its target message, never unrelated history.
 // Legacy foreground migration requires the full Chat and uses the old path.
@@ -366,6 +413,10 @@ export function projectSettlementCheckpoint(chat, messageId, operationId) {
     messages: [chat.messages[messageId]]
   }) }
 }
+
+export const sceneImageHeaderFields = Object.freeze([
+  'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion'
+])
 
 // Scene identity needs story text, but never MVU snapshots, card data or display artifacts.
 export function projectSceneImageState(chat) {

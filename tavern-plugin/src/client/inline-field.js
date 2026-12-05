@@ -200,10 +200,10 @@ function inlineMenuKeys(event) {
     event.preventDefault(); items[(next + n) % n].focus();
 }
 function inlineNumberProblem(text, p, name) {
-    if (!text.trim()) return p.optional ? "" : "请填写" + name;
+    if (!text.trim()) return p.optional ? "" : (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.2e8d65eb", { p0: name }) : ("请填写" + name));
     const n = Number(text);
-    if (!Number.isFinite(n) || (p.integer && !Number.isInteger(n))) return name + "需为" + (p.integer ? "整数" : "数字");
-    if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) return name + "需为 " + (p.min ?? "") + "–" + (p.max ?? "") + (p.unit ? " " + p.unit : "");
+    if (!Number.isFinite(n) || (p.integer && !Number.isInteger(n))) return name + (globalThis.__dshTavernT?.("inlineField.15515cc3") ?? "需为") + (p.integer ? (globalThis.__dshTavernT?.("inlineField.58306b30") ?? "整数") : (globalThis.__dshTavernT?.("common.7a4dc825") ?? "数字"));
+    if ((p.min !== undefined && n < p.min) || (p.max !== undefined && n > p.max)) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.22edf421", { p0: name, p1: p.min ?? "", p2: p.max ?? "", p3: p.unit ? " " + p.unit : "" }) : (name + "需为 " + (p.min ?? "") + "–" + (p.max ?? "") + (p.unit ? " " + p.unit : "")));
     return "";
 }
 // text / number: always a real text box, drawn as plain text; hover / focus / ✎ are the shared `fork-edit` look (theme.css
@@ -258,7 +258,7 @@ function InlineMenu(p) {
     // `chip` ({ props, children }: InlineGrid's 「＋ 名称」 chip of an empty hideEmpty menu) is drawn as the trigger instead.
     const face = p.chip ? { ...p.chip.props, disabled: p.chip.props.disabled || p.disabled }
         : { className: "fork-inline-trigger" + (p.controlClassName ? " " + p.controlClassName : ""), disabled: p.disabled, title: p.title,
-            "aria-label": p.name + "：" + (current ? current.label : p.placeholder || "未设置"), "data-empty": current ? undefined : true };
+            "aria-label": p.name + "：" + (current ? current.label : p.placeholder || (globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置")), "data-empty": current ? undefined : true };
     return h("span", { className: "fork-inline-anchor", ref: pop.root, onKeyDown: pop.keys },
         h("button", { ...face, ref: node => { pop.trigger.current = node; if (p.controlRef) p.controlRef.current = node; }, type: "button",
             "aria-haspopup": "menu", "aria-expanded": pop.open, onClick: () => pop.setOpen(!pop.open),
@@ -274,7 +274,7 @@ function InlineMenu(p) {
                     h("span", null, o.label), o.note ? h("span", { className: "fork-inline-option-note" }, o.note) : null, o.value === p.value ? h(InlineGlyph, { name: "check" }) : null)])) : null);
 }
 function InlineColor(p) {
-    const h = React.createElement, pop = useInlinePopup(), value = p.value || "", effective = value || p.auto || "#808080", autoLabel = p.autoLabel || "自动", [hexError, setHexError] = React.useState("");
+    const h = React.createElement, pop = useInlinePopup(), value = p.value || "", effective = value || p.auto || "#808080", autoLabel = p.autoLabel || (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), [hexError, setHexError] = React.useState("");
     const pick = next => { pop.close(true); if ((next || "") !== value) p.onCommit(next); };
     // no preset palettes; unless the caller's data declares one, the swatches are shades of
     // the automatic colour (else the current value), figureColorShades in shared/figure-auto-color.cjs.
@@ -287,10 +287,10 @@ function InlineColor(p) {
         pop.open ? pop.layer({ className: "fork-inline-pop is-palette", role: "dialog", "aria-label": p.name },
             p.allowAuto !== false ? h("button", { type: "button", className: "fork-inline-option", "aria-label": autoLabel + p.name, "aria-pressed": !value, onClick: () => pick(null) },
                 h("span", { className: "fork-inline-swatch", style: { "--swatch": p.auto || "#808080" } }), h("span", null, autoLabel), !value ? h(InlineGlyph, { name: "check" }) : null) : null,
-            palette.length ? h("div", { className: "fork-inline-palette", role: "group", "aria-label": "常用颜色" }, palette.map(c => h("button", { key: c, type: "button", className: "fork-inline-palette-swatch",
+            palette.length ? h("div", { className: "fork-inline-palette", role: "group", "aria-label": (globalThis.__dshTavernT?.("inlineField.01a046b0") ?? "常用颜色") }, palette.map(c => h("button", { key: c, type: "button", className: "fork-inline-palette-swatch",
                 "aria-label": p.name + " " + c, "aria-pressed": c.toLowerCase() === value.toLowerCase(), style: { "--swatch": c }, onClick: () => pick(c) }))) : null,
-            h(InlineField, { kind: "text", label: "色值", controlLabel: p.name + "色值", value, placeholder: "#RRGGBB", maxLength: 7,
-                validate: v => /^#[0-9a-f]{6}$/i.test(v) ? "" : "请输入 #RRGGBB", onCommit: v => pick(v) })) : null);
+            h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("inlineField.3def4d30") ?? "色值"), controlLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.2bb15ac8", { p0: p.name }) : (p.name + "色值")), value, placeholder: "#RRGGBB", maxLength: 7,
+                validate: v => /^#[0-9a-f]{6}$/i.test(v) ? "" : (globalThis.__dshTavernT?.("inlineField.713facec") ?? "请输入 #RRGGBB"), onCommit: v => pick(v) })) : null);
 }
 // `suggest` (string[], best first) turns the ＋ field into a combobox. Focus shows
 // the candidates not yet chosen; typing filters them live (case-insensitive substring, prefix matches first); ↑ ↓ move,
@@ -310,7 +310,7 @@ function chipSuggestions(candidates, words, draft) {
     return create ? matches.concat([{ create: raw }]) : matches;
 }
 function InlineChips(p) {
-    const h = React.createElement, words = p.value || [], [draft, setDraft] = React.useState(""), addLabel = p.addLabel || "添加" + p.name;
+    const h = React.createElement, words = p.value || [], [draft, setDraft] = React.useState(""), addLabel = p.addLabel || (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e953141", { p0: p.name }) : ("添加" + p.name));
     const split = p.split || (text => [...new Set(String(text || "").split(/[,，、\n]/).map(w => w.trim()).filter(Boolean))]);
     const suggesting = Array.isArray(p.suggest), pop = useInlinePopup(), [listOpen, setListOpen] = React.useState(false), [active, setActive] = React.useState(0);
     const listId = (p.errorId || "fork-chips") + "-list", options = suggesting && listOpen ? chipSuggestions(p.suggest, words, draft) : [];
@@ -336,14 +336,14 @@ function InlineChips(p) {
             onPointerDown: event => event.preventDefault(), onMouseDown: event => event.preventDefault() },
         options.map((o, i) => h("div", { key: typeof o === "string" ? "w:" + o : "new", id: optionId(i), role: "option", "aria-selected": i === at, className: "fork-chip-option" + (typeof o === "string" ? "" : " is-create"),
             onPointerEnter: () => setActive(i), onClick: () => choose(o) },
-            typeof o === "string" ? o : h(React.Fragment, null, h(InlineGlyph, { name: "plus" }), h("span", null, "新建“" + o.create + "”"))))) : null;
+            typeof o === "string" ? o : h(React.Fragment, null, h(InlineGlyph, { name: "plus" }), h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.d31f23da", { p0: o.create }) : ("新建“" + o.create + "”"))))))) : null;
     return h("span", { className: "fork-inline-chips", ref: suggesting ? pop.root : undefined },
         words.map((word, index) => h("span", { key: word, className: "fork-inline-chip" }, p.chipMenu
                 ? h(InlineChipMenu, { word, index, p })
                 : p.onPick
-                ? h("button", { type: "button", className: "fork-inline-chip-pick", title: p.pickTitle || "只看「" + word + "」", "aria-label": (p.pickTitle || "筛选") + " " + word, onClick: () => p.onPick(word, index) }, word)
+                ? h("button", { type: "button", className: "fork-inline-chip-pick", title: p.pickTitle || (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.12aba7d2", { p0: word }) : ("只看「" + word + "」")), "aria-label": (p.pickTitle || (globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选")) + " " + word, onClick: () => p.onPick(word, index) }, word)
                 : h("span", null, word),
-            h("button", { type: "button", className: "fork-inline-chip-remove", disabled: p.disabled, "aria-label": "删除" + p.name + " " + word, title: "删除", onClick: () => p.onCommit(words.filter(w => w !== word)) }, h(InlineGlyph, { name: "close" })))),
+            h("button", { type: "button", className: "fork-inline-chip-remove", disabled: p.disabled, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1dc2f4d6", { p0: p.name, p1: word }) : ("删除" + p.name + " " + word)), title: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), onClick: () => p.onCommit(words.filter(w => w !== word)) }, h(InlineGlyph, { name: "close" })))),
         h("label", { className: "fork-inline-chip-add", ref: suggesting ? pop.trigger : undefined, "data-draft": draft ? true : undefined, "data-held": held || undefined, title: addLabel, onFocus: () => setHeld(true) }, h(InlineGlyph, { name: "plus" }),
             h("input", { ref: p.controlRef, className: "fork-inline-input", type: "text", size: 1, value: draft, disabled: p.disabled, spellCheck: false, autoComplete: "off", "aria-label": addLabel, "data-fork-draft": draft ? true : undefined,
                 "aria-invalid": p.error ? true : undefined, "aria-describedby": p.error ? p.errorId : undefined,
@@ -387,7 +387,7 @@ function InlineChipMenu({ word, index, p }) {
 function InlineLink(p) {
     const h = React.createElement;
     return h("button", { ref: p.controlRef, type: "button", className: "fork-inline-trigger is-link" + (p.controlClassName ? " " + p.controlClassName : ""), disabled: p.disabled, title: p.title,
-            "aria-label": p.ariaLabel || p.name + "：" + (p.value || p.placeholder || "未设置"), "data-empty": p.value ? undefined : true, onClick: p.onOpen },
+            "aria-label": p.ariaLabel || p.name + "：" + (p.value || p.placeholder || (globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置")), "data-empty": p.value ? undefined : true, onClick: p.onOpen },
         p.before || null, h("span", { className: "fork-inline-text" }, p.value || p.placeholder || "—"), p.after || null, h(InlineGlyph, { name: "chevRight" }));
 }
 const INLINE_KINDS = { text: InlineText, number: InlineText, menu: InlineMenu, color: InlineColor, chips: InlineChips, link: InlineLink };
@@ -487,7 +487,7 @@ function InlineGrid(props) {
             } },
         ...rows,
         adds.length ? h("div", { className: "fork-inline-adds" }, adds.map(add => {
-            const chip = { props: { type: "button", className: "fork-inline-add-field", "data-add-chip": add.key, "aria-label": "添加" + add.control, title: "添加" + add.control, disabled: p.disabled || undefined },
+            const chip = { props: { type: "button", className: "fork-inline-add-field", "data-add-chip": add.key, "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e953141", { p0: add.control }) : ("添加" + add.control)), title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5e953141", { p0: add.control }) : ("添加" + add.control)), disabled: p.disabled || undefined },
                 children: [h(InlineGlyph, { key: "g", name: "plus" }), h("span", { key: "t" }, add.name)] };
             if (add.render) return h(React.Fragment, { key: add.key }, add.render(chip));
             if (add.menu) return h(React.Fragment, { key: add.key }, h(InlineMenu, { ...add.menu, name: add.control, chip }), add.menu.trail || null);
@@ -536,8 +536,8 @@ function PanelBoundary(props) {
             if (!this.state.failed) return this.props.children === undefined ? null : this.props.children;
             const line = h("p", { className: "ap-hint-line fork-panel-error", role: "alert", "data-panel": this.props.name || undefined },
                 h("span", { className: "ap-hint-mark", "aria-hidden": true }, h(InlineGlyph, { name: "warning" })),
-                h("span", null, "这一项暂时无法显示"),
-                h("button", { type: "button", className: "ap-hint-chip", onClick: this.retry }, "重试"));
+                h("span", null, (globalThis.__dshTavernT?.("inlineField.b18e318a") ?? "这一项暂时无法显示")),
+                h("button", { type: "button", className: "ap-hint-chip", onClick: this.retry }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")));
             return this.props.lead ? h(React.Fragment, null, this.props.lead, line) : line;
         }
     };
@@ -545,10 +545,10 @@ function PanelBoundary(props) {
 }
 function EmptyState(props) {
     const h = React.createElement, p = props || {};
-    const q = String(p.query || "").trim(), searching = !!q, filtered = !!p.filter, noun = p.noun || "条目";
-    const line = p.text || (searching ? "没有找到「" + q + "」" : filtered ? "没有「" + p.filter + "」" + noun : "还没有" + noun);
+    const q = String(p.query || "").trim(), searching = !!q, filtered = !!p.filter, noun = p.noun || (globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目");
+    const line = p.text || (searching ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.81bb7afb", { p0: q }) : ("没有找到「" + q + "」")) : filtered ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.671f7857", { p0: p.filter, p1: noun }) : ("没有「" + p.filter + "」" + noun)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.533ad213", { p0: noun }) : ("还没有" + noun)));
     const quiet = !!p.plain && searching && !filtered;
-    const clear = !quiet && (searching || filtered) && p.onClear ? (searching && filtered ? "清除搜索和筛选" : searching ? "清除搜索" : "清除筛选") : "";
+    const clear = !quiet && (searching || filtered) && p.onClear ? (searching && filtered ? (globalThis.__dshTavernT?.("inlineField.03b54137") ?? "清除搜索和筛选") : searching ? (globalThis.__dshTavernT?.("inlineField.318ea18e") ?? "清除搜索") : (globalThis.__dshTavernT?.("common.4bbc4e5f") ?? "清除筛选")) : "";
     const name = searching ? "search" : filtered ? "filter" : !p.icon || typeof p.icon === "string" ? p.icon || "empty" : null;
     const icon = name ? h("svg", { width: 16, height: 16, viewBox: "0 0 16 16", fill: "none" },
         h("path", { d: EMPTY_GLYPHS[name] || EMPTY_GLYPHS.empty, stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round" })) : p.icon;

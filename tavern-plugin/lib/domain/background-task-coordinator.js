@@ -1,5 +1,6 @@
 import { assertWidgetSettlementAdmission } from './widget-variable-transaction.js'
 import { taskStateFields } from './task-state-reader.js'
+import { mergeProjectedHeader } from './chat-reads.js'
 import { createScopedMessages } from './scoped-messages.js'
 import { diffMvuChanges } from './mvu-settlement-effect.js'
 import { diffJson } from './json-mutation.js'
@@ -198,7 +199,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
         // Header fields only: its empty message slice must not replace the story the
         // candidate falls back on when the background session lost it (#394).
         const state = await store.readRecoveryState(chatId)
-        if (state) { const { messages: _messages, ...header } = state; chat = {...chat,...header} }
+        if (state) chat = mergeProjectedHeader(chat, state, taskStateFields)
       }
       let fast = (input.reuseSnapshot === true && requestId === '' || role === 'candidate' && store.readRecoveryState) && store.patchChat && Number.isSafeInteger(chat?._storageRevision)
         && chat.timeline?.schemaVersion === 1 && !Object.values(chat.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')
@@ -264,7 +265,7 @@ export function createBackgroundTaskCoordinator(options = {}) {
             change.path[0] === 'timeline' && change.path.length > 1 && change.path[1] !== 'checkpoints')
           const saved = safe && await store.patchChat(chatId, source._storageRevision, changes,
             { source: 'background.' + requestedRole + '.begin', operationId: next.value.operationId, requestId, returnProjection: taskStateFields })
-          if (saved) return { ...next, chat: { ...source, ...saved,
+          if (saved) return { ...next, chat: { ...mergeProjectedHeader(source, saved, taskStateFields),
             timeline: { ...next.chat.timeline, checkpoints: source.timeline.checkpoints }, messages: source.messages } }
           // A concurrent writer invalidated our snapshot. agent.begin only reads and writes
           // task state: re-read those header fields and revalidate every guard against them.
@@ -273,8 +274,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
           if (state?.timeline?.schemaVersion === 1 && Number.isSafeInteger(state._storageRevision)
             && !Object.values(state.timeline.operations || {}).some(op => op?.kind === 'body' && op.status === 'foreground-completed')) {
             // Header fields only: its empty message slice must not replace the snapshot's floors.
-            const { messages: _messages, ...header } = state
-            source = { ...source, ...header, timeline: { ...state.timeline, checkpoints: source.timeline.checkpoints } }
+            const checkpoints = source.timeline?.checkpoints
+            source = mergeProjectedHeader(source, state, taskStateFields)
+            if (checkpoints !== undefined) source.timeline = { ...source.timeline, checkpoints }
             continue
           }
           fast = false
@@ -471,13 +473,36 @@ export function createBackgroundTaskCoordinator(options = {}) {
 
   async function recover(chat, options = {}) {
     const chatId = str(chat && chat.id)
+    if (!options.operationId && options.prefetchedState && !mutationTails.has(chatId)) {
+      const state = options.prefetchedState
+      if (state?.timeline?.schemaVersion === 1) {
+        const operations = Object.values(state.timeline.operations || {})
+        const needsRecovery = operations.some(operation =>
+          operation.kind === 'agent' && operation.status === 'running' ||
+          operation.kind === 'body' && ['pending', 'running'].includes(operation.background?.phase))
+        if (!needsRecovery) return { chat: state, status: 'unchanged', activity: activity(state) }
+      }
+    }
     return await serialize(chatId, async function () {
       if ((store.readRecoveryState || store.readState) && !options.operationId) {
         const state = await (store.readRecoveryState || store.readState)(chatId)
         if (state?.timeline?.schemaVersion === 1) {
           const operations = Object.values(state.timeline.operations || {})
-          const needsRecovery = operations.some(operation =>
-            operation.kind === 'agent' && operation.status === 'running' ||
+          const orphan = operation => !(Number(options.startedBefore) > 0) || Number(operation.createdAt) < Number(options.startedBefore)
+          const staleSettle = ['pending', 'running', 'waiting-runtime'].includes(str(state.settleStatus))
+            && !operations.some(operation => operation.kind === 'agent' && operation.role === 'settlement'
+              && (operation.status === 'deferred' || (operation.status === 'running' && !orphan(operation))))
+          const ledgerAt = Number(state.ledgerTask?.updatedAt || 0)
+          const activeLedger = operations.some(operation => operation.kind === 'agent' && operation.role === 'ledger' && operation.status === 'running' && !orphan(operation))
+          const staleLedger = ['running', 'queued'].includes(str(state.ledgerTask?.status))
+            && !activeLedger
+            && (!(Number(options.startedBefore) > 0) || ledgerAt === 0 || ledgerAt < Number(options.startedBefore))
+          const staleOpeningInit = state.mvu?.enabled === true && state.mvu.openingInitialization?.status === 'pending'
+            && operations.some(operation => operation.kind === 'body' && operation.status === 'completed')
+          const needsRecovery = staleSettle || staleLedger || staleOpeningInit || operations.some(operation =>
+            operation.kind === 'agent' && operation.status === 'running' && orphan(operation) ||
+            operation.kind === 'variables.edit' && operation.status === 'running' ||
+            operation.kind === 'body' && operation.status === 'running' && (orphan(operation) || (options.recoverFailedBody === true && operation.bodyGeneration?.status === 'failed')) ||
             operation.kind === 'body' && ['pending', 'running'].includes(operation.background?.phase))
           if (!needsRecovery) return { chat: state, status: 'unchanged', activity: activity(state) }
         }
@@ -496,7 +521,9 @@ export function createBackgroundTaskCoordinator(options = {}) {
         return { chat: source, status: 'stale', activity: activity(source) }
       }
       const next = timeline.apply({ chat: source, intent: { kind: 'background.recover', cancelDelivery: Boolean(options.operationId),
-        ...(options.operationId ? { operationId: options.operationId } : {}), ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}) } })
+        ...(options.operationId ? { operationId: options.operationId } : {}),
+        ...(options.startedBefore ? { startedBefore: options.startedBefore } : {}),
+        ...(options.recoverFailedBody ? { recoverFailedBody: true } : {}) } })
       if (next.value.status !== 'unchanged') { await store.writeChat(next.chat, { source: 'background.recover' }); slotReleased(chatId) }
       return { chat: next.chat, status: next.value.status, activity: activity(next.chat) }
     })

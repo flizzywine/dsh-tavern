@@ -61,3 +61,5 @@
 @media (max-width: 640px) { .fork-gal-stage .fork-timer-pill { top: 52px; } .fork-gal-stage .fork-timer-notice { top: 96px; } }
 /* ==== end stage timer ==== */
 @keyframes fork-timer-breathe { 50% { transform: scale(1.025); } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage .fork-timer[data-urgent] :is(.fork-timer-digits, .fork-timer-plate),
+.fork-gal-stage[data-reduced-motion] .fork-timer[data-urgent] :is(.fork-timer-digits, .fork-timer-plate) { animation: none; }

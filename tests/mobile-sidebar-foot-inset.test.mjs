@@ -240,6 +240,7 @@ html,body{margin:0;height:100%}
 .hHd-Xa_root{height:100%;display:flex;flex-direction:column;padding:6px 8px;box-sizing:border-box;background:var(--dsw-specific-sidebar-fill)}
 .hHd-Xa_scrollRegion{flex:1;min-height:0;margin-top:4px;display:flex;flex-direction:column;position:relative;container-type:size}
 .hHd-Xa_scrollArea{display:grid;grid-template-columns:4px minmax(0,1fr) 6px;grid-template-rows:8px max-content 2px max-content;align-content:start;flex:1;min-height:0;overflow:hidden auto}
+.hHd-Xa_scrollFade{position:absolute;inset-inline:0;bottom:0;height:24px;background:linear-gradient(to bottom,transparent,var(--dsw-specific-sidebar-fill));pointer-events:none}
 .hHd-Xa_regionArea{grid-area:4/2;display:flex;flex-direction:column;min-width:0;min-height:0}
 .hHd-Xa_footArea{flex:none;display:flex;flex-direction:column}
 .hHd-Xa_footerActions{flex:none;width:100%;min-width:0;display:flex}
@@ -257,6 +258,7 @@ html,body{margin:0;height:100%}
         <div class="hHd-Xa_scrollArea" data-sidebar-scrollport="">
           <div class="hHd-Xa_regionArea"><div data-slot="sidebar.workspaces"><main id="sidebar"></main></div></div>
         </div>
+        <span class="hHd-Xa_scrollFade" aria-hidden="true"></span>
       </div>
       <div class="hHd-Xa_footArea">
         <div class="hHd-Xa_footerActions"><div data-slot="sidebar.footer.action"><button class="hFooterButton">导出会话日志</button></div></div>
@@ -311,6 +313,7 @@ html,body{margin:0;height:100%}
       identityLeft: Math.round(identity.left),
       settingsHit: hitAt(button.left + 12, (button.top + button.bottom) / 2),
       checkHit: hitAt((checkBtn.left + checkBtn.right) / 2, (checkBtn.top + checkBtn.bottom) / 2),
+      scrollFadeDisplay: getComputedStyle(document.querySelector('.hHd-Xa_scrollFade')).display,
     }
   })
 
@@ -322,6 +325,7 @@ html,body{margin:0;height:100%}
   assert.ok(measured.identityLeft >= measured.buttonRight + 6, '版本文字排在设置按钮右侧不重叠：' + JSON.stringify(measured))
   assert.equal(measured.settingsHit, 'settings', '宿主设置按钮仍可点击')
   assert.equal(measured.checkHit, 'check-update', '同行右侧的「检查更新」按钮可点击')
+  assert.equal(measured.scrollFadeDisplay, 'none', '隐藏宿主 _scrollFade 渐隐遮罩，避免悬空横切最后一条历史记录')
 
   // 3) 加载纸感皮肤后，移动端仍保持同一单行（设置按钮不被桌面规则 fixed 到 206px）。
   const paperCss = await readFile(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
@@ -332,4 +336,5 @@ html,body{margin:0;height:100%}
   assert.ok(Math.abs(paperMeasured.rowBottom - paperMeasured.buttonBottom) <= 2, '纸感皮肤在移动端底栏仍对齐单行：' + JSON.stringify(paperMeasured))
   assert.equal(paperMeasured.settingsHit, 'settings', '纸感皮肤下设置按钮仍可点')
   assert.equal(paperMeasured.checkHit, 'check-update', '纸感皮肤下检查更新按钮仍可点')
+  assert.equal(paperMeasured.scrollFadeDisplay, 'none', '纸感皮肤下同样隐藏宿主 _scrollFade 渐隐遮罩')
 })

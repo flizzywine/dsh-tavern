@@ -25,7 +25,7 @@ export function createRequestPerformance({ now = () => performance.now(), wall =
     'getStageItems', 'getStageModHistory', 'getStageTimerReaction', 'getStagePhoneThreads', 'getStagePhonePresentation'])
   // Past its first three, a request is logged when it is slow enough to matter for a spike.
   const slowLogMs = 250
-  const firstReads = new Map(), reads = channel('dsh.asset.read'), chatReads = channel('dsh.chat.read'), modReads = channel('dsh.mod.read')
+  const firstReads = new Map(), reads = channel('dsh.asset.read'), chatReads = channel('dsh.chat.read'), modReads = channel('dsh.mod.read'), prepTrace = channel('dsh.tavern.prepare')
   let slowGates = 0, chatLoads = 0, registryScans = 0
   const serialized = new Map()
   const ordinalFor = (counts, key) => {
@@ -102,6 +102,7 @@ export function createRequestPerformance({ now = () => performance.now(), wall =
         append(recent, row, 120)
         if (!['getSession', 'getStoryTranscript', 'syncSession', 'regenBody', 'generatePrepare', 'generateRequest', 'generateCommit', 'stage-director'].includes(method)) append(openings, row, 60)
         if (row.durationMs >= 1000) append(slow, row, 60)
+        if ((method === 'generatePrepare' || method === 'generateRequest') && prepTrace.hasSubscribers) prepTrace.publish({ ...row, endedAt: wall() })
         if (coldMethods.has(method) && (row.ordinal <= 3 || row.durationMs >= slowLogMs)) onColdRead({...row, phase:'end', endedAt:wall()})
       }
     },

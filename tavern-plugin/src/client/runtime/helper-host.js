@@ -8,7 +8,7 @@
 			script.src = '/api/dsh-tavern/vendor/runtime-assets/jquery/jquery.min.js';
 			const previousDollar = host.$;
 			script.tavernReady = new Promise(function (resolve, reject) {
-				const timer = host.setTimeout(function () { finish(new Error('宿主 jQuery 加载超时')); }, 15000);
+				const timer = host.setTimeout(function () { finish(new Error((globalThis.__dshTavernT?.("helperHost.ad61f9f3") ?? "宿主 jQuery 加载超时"))); }, 15000);
 				function finish(error) {
 					host.clearTimeout(timer);
 					script.onload = script.onerror = null;
@@ -16,11 +16,11 @@
 					if (error) reject(error); else resolve();
 				}
 				script.onload = function () {
-					if (!host.jQuery || !host.jQuery.fn || !host.jQuery.fn.jquery) return finish(new Error('宿主 jQuery 未初始化'));
+					if (!host.jQuery || !host.jQuery.fn || !host.jQuery.fn.jquery) return finish(new Error((globalThis.__dshTavernT?.("helperHost.b3ca5c70") ?? "宿主 jQuery 未初始化")));
 					if (previousDollar !== undefined && host.$ === host.jQuery) host.jQuery.noConflict();
 					finish();
 				};
-				script.onerror = function () { finish(new Error('宿主 jQuery 加载失败')); };
+				script.onerror = function () { finish(new Error((globalThis.__dshTavernT?.("helperHost.405502a7") ?? "宿主 jQuery 加载失败"))); };
 			});
 			doc.head.appendChild(script);
 			return script.tavernReady;
@@ -87,16 +87,57 @@
             const voiceStateAttributes = ["aria-label", "aria-busy", "title", "disabled", "data-voice-state"];
             const controlPrefix = view.crypto?.randomUUID?.() || Math.random().toString(36).slice(2);
             let controlNumber = 0;
+            function proseText(root, before) {
+                const nodes = [], walker = root.ownerDocument.createTreeWalker(root, view.NodeFilter.SHOW_TEXT);
+                let text = "", node;
+                while ((node = walker.nextNode())) {
+                    if (before && (before.compareDocumentPosition(node) & view.Node.DOCUMENT_POSITION_FOLLOWING)) break;
+                    if (node.parentElement?.closest(slots + ",button,script,style")) continue;
+                    const chunk = node.data.replace(/\s+/g, "");
+                    if (!chunk) continue;
+                    text += chunk;
+                    nodes.push({ node, end: text.length });
+                }
+                return { text, nodes };
+            }
+            function newMediaDestination(slot, prose) {
+                // The image can arrive after the script already took its copy. Find the
+                // last visible prose before the native slot in the script's current DOM.
+                const before = proseText(native, slot).text;
+                if (!before) return null;
+                let end = before.length;
+                if (!prose.text.startsWith(before)) {
+                    const passage = before.slice(-80);
+                    const match = prose.text.indexOf(passage);
+                    if (match < 0 || prose.text.indexOf(passage, match + 1) >= 0) return null;
+                    end = match + passage.length;
+                }
+                const edge = prose.nodes.find(item => item.end === end)?.node;
+                if (!edge) return null;
+                const block = edge.parentElement.closest(".fork-bubble")
+                    || edge.parentElement.closest("p,blockquote,li,pre,h1,h2,h3,h4,h5,h6,div");
+                if (!block || block === layer || !layer.contains(block)) return null;
+                const destination = slot.cloneNode(false);
+                let previous = block;
+                while (previous.nextElementSibling?.matches(slots)) previous = previous.nextElementSibling;
+                previous.after(destination);
+                return destination;
+            }
             // The copy gives scripts the prose and the media positions. Move each
             // live portal only after takeover, preserving its React state and handlers.
             function placeMedia() {
                 const destinations = takenOver ? new Map(Array.from(layer.querySelectorAll(slots), function (slot) {
                     return [slot.getAttribute("data-dsh-script-media"), slot];
                 })) : null;
+                let prose;
                 for (const slot of native.querySelectorAll(slots)) {
                     const host = slot.tavernMediaHost;
-                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media")) || layer : slot;
-                    if (host && host.parentNode !== target) target.append(host);
+                    if (!host) continue;
+                    const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media"))
+                        || newMediaDestination(slot, prose ??= proseText(layer)) || layer : slot;
+                    if (host.parentNode === target) continue;
+                    if (typeof target.moveBefore === "function" && target.isConnected && host.isConnected) target.moveBefore(host, null);
+                    else target.append(host);
                 }
             }
             const layerObserver = new Observer(function () {
@@ -213,7 +254,7 @@
 				sortControl.hidden = true;
 				const option = host.document.createElement('option');
 				option.value = '13';
-				option.textContent = '自定义排序';
+				option.textContent = (globalThis.__dshTavernT?.("helperHost.eecbb4a2") ?? "自定义排序");
 				sortControl.appendChild(option);
 				sortControl.tavernCompatibilityOwners = 0;
 				host.document.body.appendChild(sortControl);
@@ -223,7 +264,7 @@
 			const frameElement = frameWindow.frameElement, frameDocument = frameWindow.document;
 			const bindings = (names || ["SillyTavern", "TavernHelper", "Mvu", "EjsTemplate", "_", "toastr"]).map(function (name) {
 				const previous = Object.getOwnPropertyDescriptor(host, name);
-				if (previous && !previous.configurable) throw new Error("宿主接口不可替换：" + name);
+				if (previous && !previous.configurable) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.22a90a24", { p0: name }) : ("宿主接口不可替换：" + name)));
 				const binding = { name: name, previous: previous, active: true, priority: Number(priority) || 0, frameWindow: frameWindow, frameElement: frameElement, frameDocument: frameDocument, toastr: name === "toastr" ? frameWindow.toastr : undefined, get: function () {
                     function rank(owner) {
                         const sessionId = owner.frameWindow.frameElement && owner.frameWindow.frameElement.__dshTavernSessionId;
@@ -467,7 +508,7 @@
 				+ 'const token=' + (deferred ? 'window.__dshTavernHelperDocumentToken' : JSON.stringify(metadata.token)) + ';\n'
                 + (input?.trustedCardMode === true || input?.previewScope === true ? '' : '(' + installTavernEmbeddedImages.toString() + ')(token,' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');\n')
 				+ 'try{'
-				+ (input && input.trustedCardMode ? 'const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener("pagehide",releaseHostFacade,{once:true});window.addEventListener("unload",releaseHostFacade,{once:true});\n' : '')
+				+ (input && input.trustedCardMode ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.4c1e0a74", { p0: installTavernTrustedHostFacade.toString() }) : ('const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener("pagehide",releaseHostFacade,{once:true});window.addEventListener("unload",releaseHostFacade,{once:true});\n')) : '')
 				+ 'const installComposer=' + installLegacyTavernComposer.toString() + ';await installComposer();\n'
                 + (input && input.trustedCardMode ? 'window.__dshTavernComposerWindow=(' + createTavernComposerWindow.toString() + ')(window);if(window.jQuery){window.$=window.jQuery=window.__dshTavernComposerWindow.jQuery;}\n' : '')
                 + 'const installNodeCompatibility=' + installTavernNodeCompatibility.toString() + ';installNodeCompatibility(window);\n'

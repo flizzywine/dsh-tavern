@@ -92,7 +92,7 @@ function installCardStageSdk(region, initialHost) {
         stat: function () { var value = vars(); return value && value.stat_data || {}; },
         get: function (path, fallback) { return pathGet(this.stat(), path, fallback); },
         on: function (name, fn) {
-            if (typeof fn !== "function") throw new TypeError("dshStage.on 需要函数");
+            if (typeof fn !== "function") throw new TypeError((globalThis.__dshTavernT?.("cardStage.22c48830") ?? "dshStage.on 需要函数"));
             (listeners[name] || (listeners[name] = [])).push(fn);
             if (name === "vars" && lastVars) fn(JSON.parse(lastVars));
             if (name === "host") fn(host);
@@ -112,10 +112,10 @@ function installCardStageSdk(region, initialHost) {
             catch (_) { return []; }
         },
         send: function (text) {
-            if (region !== "takeover") return Promise.reject(new Error("只有接管模式可以发送行动"));
+            if (region !== "takeover") return Promise.reject(new Error((globalThis.__dshTavernT?.("cardStage.234aab0b") ?? "只有接管模式可以发送行动")));
             var value = String(text || "").trim();
-            if (!value) return Promise.reject(new Error("行动为空"));
-            if (typeof window.triggerSlash !== "function") return Promise.reject(new Error("当前舞台无法发送"));
+            if (!value) return Promise.reject(new Error((globalThis.__dshTavernT?.("cardStage.f8861aab") ?? "行动为空")));
+            if (typeof window.triggerSlash !== "function") return Promise.reject(new Error((globalThis.__dshTavernT?.("cardStage.9fe2d958") ?? "当前舞台无法发送")));
             return window.triggerSlash("/send " + value.replace(/\|/g, "｜") + "|/trigger");
         }
     });
@@ -156,7 +156,7 @@ function mountCardStageRegion(container, initialProps) {
             if (!entry) {
                 const node = container.ownerDocument.createElement("iframe");
                 node.className = "dsh-card-stage-frame";
-                node.title = "人物卡舞台";
+                node.title = (globalThis.__dshTavernT?.("cardStage.399d2182") ?? "人物卡舞台");
                 if (!doc.trustedCardMode) node.setAttribute("sandbox", "allow-scripts");
                 node.setAttribute("referrerpolicy", "no-referrer");
                 node.setAttribute("allow", "autoplay");
@@ -206,7 +206,7 @@ function measureCardStageLayout(box) {
 
 function cardStageHostState(view, layout) {
     const dark = document.body && document.body.hasAttribute("data-ds-dark-theme");
-    const reducedMotion = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const reducedMotion = typeof dshReducedMotion === "function" ? dshReducedMotion() : Boolean(document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
     return {
         scheme: dark ? "dark" : "light",
         reducedMotion,
@@ -265,7 +265,7 @@ function createCardStageMount(root, options) {
             const sync = () => {
                 const open = !wrap.classList.contains("collapsed");
                 toggle.textContent = open ? "−" : "≡";
-                toggle.title = open ? "收起卡片面板" : "展开卡片面板";
+                toggle.title = open ? (globalThis.__dshTavernT?.("cardStage.4ac82639") ?? "收起卡片面板") : (globalThis.__dshTavernT?.("cardStage.d8662b05") ?? "展开卡片面板");
                 toggle.setAttribute("aria-expanded", String(open));
             };
             toggle.addEventListener("click", () => { hudUserToggled = true; wrap.classList.toggle("collapsed"); sync(); });
@@ -285,8 +285,8 @@ function createCardStageMount(root, options) {
             const exit = doc.createElement("button");
             exit.type = "button";
             exit.className = "dsh-card-stage-exit";
-            exit.textContent = "文字模式";
-            exit.title = "关闭卡片舞台，回到文字界面";
+            exit.textContent = (globalThis.__dshTavernT?.("cardStage.64f6f100") ?? "文字模式");
+            exit.title = (globalThis.__dshTavernT?.("cardStage.fab94302") ?? "关闭卡片舞台，回到文字界面");
             exit.addEventListener("click", () => options.onDisable());
             wrap.appendChild(exit);
         }
@@ -391,5 +391,5 @@ function CardStageToggle(props) {
     const key = cardStageKey(view);
     const on = !prefs[key];
     return React.createElement("button", { type: "button", className: "dsh-tavern-btn dsh-card-stage-toggle" + (on ? " on" : ""), "aria-pressed": on,
-        title: on ? "关闭人物卡舞台" : "开启人物卡舞台", onClick: () => cardStagePrefs.set(key, on) }, "舞台");
+        title: on ? (globalThis.__dshTavernT?.("cardStage.7ee2f8b1") ?? "关闭人物卡舞台") : (globalThis.__dshTavernT?.("cardStage.006d425d") ?? "开启人物卡舞台"), onClick: () => cardStagePrefs.set(key, on) }, (globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"));
 }

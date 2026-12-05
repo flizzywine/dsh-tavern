@@ -11,8 +11,10 @@ function galTapPointer(tracker, event) {
     const id = event.pointerId, down = tracker.down, own = down && down.id === id;
     const moved = own ? Math.hypot(event.clientX - down.x, event.clientY - down.y) : 0;
     if (event.type === "pointerdown") {
-        if (tracker.pointers.size || !event.isPrimary) { if (down) down.multi = true; tracker.pointers.add(id); return; }
-        tracker.pointers.add(id);
+        if (!event.isPrimary) { if (down) down.multi = true; tracker.pointers.add(id); return; }
+        // A primary press means no other pointer of its kind is down: a release the stage never saw (let go outside it)
+        // must not mark every later press a second finger, which would turn no page.
+        tracker.pointers.clear(); tracker.pointers.add(id);
         tracker.down = { id, type: event.pointerType || "mouse", button: event.button, x: event.clientX, y: event.clientY, at: event.timeStamp, moved: 0, multi: false, cancelled: false, upAt: 0 };
         return;
     }
@@ -21,6 +23,12 @@ function galTapPointer(tracker, event) {
     down.moved = Math.max(down.moved, moved);
     if (event.type === "pointerup") down.upAt = event.timeStamp;
     else if (event.type === "pointercancel") down.cancelled = true;
+}
+// The press behind this click moved past the slop, took a second finger or was cancelled: a drag, swipe or pinch, not a
+// click (the browser still sends a click after a mouse drag). A slow press is still a click. Read before galTapDeliberate.
+function galTapGesture(tracker) {
+    const down = tracker.down;
+    return Boolean(down && (down.moved > GAL_TAP_RULE.slopPx || down.multi || down.cancelled));
 }
 // The click judged once: true only for a deliberate tap that just ended.
 function galTapDeliberate(tracker, click) {
@@ -193,6 +201,6 @@ function galTapHitLive2d(model, point, headFrame, renderer, PIXI) {
 }
 function dispose(){disposed=true;masks=new WeakMap();}
 
-return {GAL_TAP_RULE, galTapTracker, galTapPointer, galTapDeliberate, GAL_TAP_ARM, galTapArmState, galTapArmed, galTapNeedsHit, galTapArm, GAL_TAP_UI, galTapBareTarget, galTapMotionGroup, GAL_TAP_BAGS, GAL_TAP_EMOTES, GAL_TAP_EMOTION, galTapState, galTapPlan, galTapFrame, galTapAlpha, galTapUv, galTapRegion, galTapHitStatic, galTapProbe, galTapHitSpine, galTapHitLive2d, dispose};
+return {GAL_TAP_RULE, galTapTracker, galTapPointer, galTapGesture, galTapDeliberate, GAL_TAP_ARM, galTapArmState, galTapArmed, galTapNeedsHit, galTapArm, GAL_TAP_UI, galTapBareTarget, galTapMotionGroup, GAL_TAP_BAGS, GAL_TAP_EMOTES, GAL_TAP_EMOTION, galTapState, galTapPlan, galTapFrame, galTapAlpha, galTapUv, galTapRegion, galTapHitStatic, galTapProbe, galTapHitSpine, galTapHitLive2d, dispose};
 }
 if(typeof module!=='undefined'&&typeof window==='undefined')module.exports={createStageFigureTap};

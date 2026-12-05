@@ -22,23 +22,23 @@ function own(cleanup) {
 // Items in display order. options: { historical, latestTurn, busy, controls, auto, skipping, atEnd, pages }.
 // The card pages with menu: true are rows in declaration order, where 状态 was (a page's shortcut shows in its title).
 function galMenuItems(options) {
-    const items = [{ id: "resume", label: "回到舞台", title: "回到舞台（Esc）" }];
+    const items = [{ id: "resume", label: (globalThis.__dshTavernT?.("common.42352ad7") ?? "回到舞台"), title: (globalThis.__dshTavernT?.("stageMenu.63666fe8") ?? "回到舞台（Esc）") }];
     const controls = new Set(options?.controls || []);
-    items.push({ id: "backlog", label: "履历", title: "履历（L / 滚轮向上）" });
-    if (controls.has("auto")) items.push({ id: "auto", label: options.auto ? "停止自动" : "自动", title: "自动翻页（A）", on: Boolean(options.auto) });
-    if (controls.has("skip")) items.push({ id: "skip", label: options.skipping ? "停止跳过" : "跳过", title: "跳过（按住 Ctrl 快进）", on: Boolean(options.skipping), disabled: Boolean(options.atEnd) && !options.skipping });
+    items.push({ id: "backlog", label: (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"), title: (globalThis.__dshTavernT?.("stageMenu.9225ec54") ?? "履历（L / 滚轮向上）") });
+    if (controls.has("auto")) items.push({ id: "auto", label: options.auto ? (globalThis.__dshTavernT?.("stageMenu.26d247de") ?? "停止自动") : (globalThis.__dshTavernT?.("common.4afad877") ?? "自动"), title: (globalThis.__dshTavernT?.("common.82d3ea01") ?? "自动翻页（A）"), on: Boolean(options.auto) });
+    if (controls.has("skip")) items.push({ id: "skip", label: options.skipping ? (globalThis.__dshTavernT?.("common.8d6a0e0c") ?? "停止跳过") : (globalThis.__dshTavernT?.("transfer.31a98593") ?? "跳过"), title: (globalThis.__dshTavernT?.("common.5171c625") ?? "跳过（按住 Ctrl 快进）"), on: Boolean(options.skipping), disabled: Boolean(options.atEnd) && !options.skipping });
     for (const page of options?.pages || []) if (page.menu) items.push({ id: "page:" + page.id, label: page.label,
         ...(page.shortcut ? { title: page.label + "（" + page.shortcut.toUpperCase() + "）" } : {}) });
     // the CG gallery lives here, not as a text button in the control row.
-    items.push({ id: "gallery", label: "回想", title: "回想（CG 图库）" });
+    items.push({ id: "gallery", label: (globalThis.__dshTavernT?.("common.d8350149") ?? "回想"), title: (globalThis.__dshTavernT?.("stageMenu.027bc9a7") ?? "回想（CG 图库）") });
     // regeneration is a latest-turn action, not historical editing; an earlier turn offers the way back instead.
-    if (options?.historical) items.push({ id: "latest", label: "跳到最新一轮",
-        note: Number.isInteger(options.latestTurn) && options.latestTurn > 0 ? "第 " + options.latestTurn + " 轮" : "", title: "跳到最新一轮的最新一页" });
-    else items.push({ id: "regenerate", label: "重新生成", disabled: Boolean(options?.busy) });
-    items.push({ id: "config", label: "设置", title: "设置" },
+    if (options?.historical) items.push({ id: "latest", label: (globalThis.__dshTavernT?.("stageMenu.7ef4319e") ?? "跳到最新一轮"),
+        note: Number.isInteger(options.latestTurn) && options.latestTurn > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: options.latestTurn }) : ("第 " + options.latestTurn + " 轮")) : "", title: (globalThis.__dshTavernT?.("stageMenu.f653c16c") ?? "跳到最新一轮的最新一页") });
+    else items.push({ id: "regenerate", label: (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), disabled: Boolean(options?.busy) });
+    items.push({ id: "config", label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置") },
         // the first-run key list again (useGalFirstRunHints showKeys); a touch screen has no keys, so no entry for them.
-        ...(options?.touch ? [] : [{ id: "keys", label: "快捷键", title: "快捷键" }]),
-        { id: "leave", label: "返回主页面", title: "离开舞台，回到聊天（保留阅读位置）", separated: true });
+        ...(options?.touch ? [] : [{ id: "keys", label: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键"), title: (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键") }]),
+        { id: "leave", label: (globalThis.__dshTavernT?.("common.bd7fc5c2") ?? "返回主页面"), title: (globalThis.__dshTavernT?.("stageMenu.782e7758") ?? "离开舞台，回到聊天（保留阅读位置）"), separated: true });
     return items;
 }
 // Roving focus: ↑/↓ and Tab / Shift+Tab wrap (focus stays in the menu), Home / End jump. Other keys: null.
@@ -213,11 +213,11 @@ function GalMenu(props) {
         onWheel: event => event.stopPropagation(),
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); dismiss(); } },
         regenerateOpen && props.Regenerate ? h(props.Regenerate, { sessionId: props.sessionId, useChat: props.useChat, waitLines: props.waitLines, turn: props.latestTurn, busy, historical: props.historical, onBusy: setRegenerateBusy, onClose: closeRegenerate }) : null,
-        h("div", { hidden: regenerateOpen, className: "fork-gal-menu-panel fk-surface", "data-level": "stage-panel", role: "menu", "aria-orientation": "vertical", "aria-label": "舞台菜单", onClick: event => event.stopPropagation() },
+        h("div", { hidden: regenerateOpen, className: "fork-gal-menu-panel fk-surface", "data-level": "stage-panel", role: "menu", "aria-orientation": "vertical", "aria-label": (globalThis.__dshTavernT?.("stageMenu.c595b847") ?? "舞台菜单"), onClick: event => event.stopPropagation() },
             h("i", { className: "fork-gal-menu-ornament", "aria-hidden": true }),
             h("i", { className: "fork-gal-menu-frame", "aria-hidden": true }),
             h("div", { className: "fork-gal-menu-head", "aria-hidden": true },
-                h("i", { className: "fork-gal-menu-gem is-title" }), h("b", null, "菜单")),
+                h("i", { className: "fork-gal-menu-gem is-title" }), h("b", null, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))),
             // --n: the item count, for a skin's tile grid (stage-skin-adv.md「art.menu.tiles」: its rows and its fit).
             h("div", { ref: listRef, className: "fork-gal-menu-list", role: "presentation", style: { "--n": items.length }, "data-more": more || undefined, onScroll: measureMore }, children),
             // the clipped edges of a scrolling list (themes.css: art.menu.tiles.minScale)
@@ -225,9 +225,9 @@ function GalMenu(props) {
             h("i", { className: "fork-gal-menu-more", "data-edge": "down", "aria-hidden": true }),
             // a skin's drawn menu screen carries the title, the focused
             // item's description (its title, else its label) and the key guide on its own strips; hidden elsewhere (theme.css).
-            h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word("菜单", props.titleLetter === "ransom")),
+            h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word((globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), props.titleLetter === "ransom")),
             h("div", { className: "fork-gal-menu-strip", "data-show": "info", "aria-hidden": true }, items[active] ? items[active].title || items[active].label : ""),
-            h("div", { className: "fork-gal-menu-strip", "data-show": "keys", "aria-hidden": true }, "Esc：返回　Enter：决定")));
+            h("div", { className: "fork-gal-menu-strip", "data-show": "keys", "aria-hidden": true }, (globalThis.__dshTavernT?.("stageMenu.a350d7cc") ?? "Esc：返回　Enter：决定"))));
 }
 
 return {Menu:GalMenu, items:galMenuItems, step:galMenuStep, dispose() {

@@ -403,9 +403,9 @@ await ctx.tavern.setPlayerName({ gameId, playerName: '林岚' }) // 只修改这
 
 读第 `from` 到 `to` 轮已经写完的正文，一次最多 50 轮（省略 `to` 时读 50 轮）。返回 `[{ turn, input, text, rawText }]`：`input` 是玩家这一轮发的话（开场白为空），`text`、`rawText` 的含义同 `onTurnSettled`。还在生成、结算中的最新一轮不返回。只读要的那几轮，长局也不会读整局历史。
 
-## `getCharacterDesigns({ gameId })`、`saveCharacterDesign({ gameId, name, ... })`（第 2 版）
+## `getCharacterDesigns({ gameId })`、`readCharacterDesign({ gameId, name? })`、`saveCharacterDesign({ gameId, name, ... })`、`removeCharacterDesign({ gameId, name })`（第 2 版）
 
-这一局的人物设计档案（酒馆状态里的「人物设计档案」）：正文、结算和插件读同一份，生图插件画人物时用它，文字和图片的人物设定就不会各说各的。
+这一局的人物设计档案：正文、侧边导演和插件读同一份，生图插件画人物时用它，文字和图片的人物设定就不会各说各的。
 
 ```js
 const { characters } = await ctx.tavern.getCharacterDesigns({ gameId })
@@ -414,8 +414,10 @@ const look = characters.find(person => person.name === '林岚')?.sections.find(
 ```
 
 - `sections` 的 `key` 为 `identity`（身份）、`personality`（性格）、`appearance`（外貌）、`speechStyle`（说话方式）、`narrativeRole`（剧情作用），只列出有内容的项。还没有档案时 `characters` 为空数组。
+- `readCharacterDesign` 同时查询本局世界书与人物档案：不传 `name` 返回两者索引，传入姓名或别名返回匹配的世界书原文和已有档案详情。
 - `saveCharacterDesign` 新建或更新一个人物。`name`、`identity`、`personality`、`appearance`、`speechStyle`、`narrativeRole` 都要写完整，`aliases` 可选。同名人物会被更新，保存后同步进本局世界书。生图插件可以根据参考图修订外貌后写回，让文字沿用同一份设定。
-- 玩家可以从「开始设计」生成或修订档案。使用最新档案时重新读取。插件不在这一局生效时，保存会被拒绝。
+- `removeCharacterDesign` 删除本局已保存的某个人物档案，并移除本局自动生成且未被手动修改的世界书条目。
+- 玩家可以在侧边导演中点击「人物设计」由导演模型调用工具生成或修订档案。使用最新档案时重新读取。插件不在这一局生效时，写入与删除会被拒绝。
 
 ## `backgroundModel({ gameId })`
 

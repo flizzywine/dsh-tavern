@@ -6,6 +6,121 @@ import {stageClientModuleAsScript} from './lib/client-assets.js'
 import {splitStageThemes} from './lib/theme-parts.js'
 
 const readSource = async file => (await readFile(file, 'utf8')).replace(/\r\n?/g, '\n')
+const requireFromStageBuild = createRequire(import.meta.url)
+async function minifyStageJs(source, filename) {
+  let esbuild
+  try { esbuild = requireFromStageBuild('esbuild') } catch { return stripJsComments(source) }
+  const result = await esbuild.transform(source, { loader: 'js', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: filename })
+  return result.code
+}
+
+// Strip JS comments and comment-only lines while keeping indentation, strings, template literals
+// and regex literals intact (so generated bundles stay compact without breaking code structure).
+function stripJsComments(source) {
+  const n = source.length
+  let i = 0, prevToken = '', lastWord = ''
+  const REGEX_AFTER_WORDS = new Set(['return', 'case', 'throw', 'typeof', 'void', 'delete', 'in', 'instanceof', 'of', 'new', 'yield', 'await', 'else', 'do'])
+  const REGEX_AFTER_CHARS = new Set(['', '(', '[', '{', ',', ';', ':', '=', '!', '?', '&', '|', '^', '~', '+', '-', '*', '%', '<', '>'])
+  const canStartRegex = () => REGEX_AFTER_CHARS.has(prevToken) || REGEX_AFTER_WORDS.has(lastWord)
+  function readTemplate() {
+    let s = '`'
+    i++
+    while (i < n) {
+      const ch = source[i]
+      if (ch === '\\') { s += source.slice(i, i + 2); i += 2; continue }
+      if (ch === '`') { s += '`'; i++; prevToken = '`'; lastWord = ''; return s }
+      if (ch === '$' && source[i + 1] === '{') {
+        s += '${'; i += 2
+        prevToken = '{'; lastWord = ''
+        s += scan(1)
+        continue
+      }
+      s += ch; i++
+    }
+    return s
+  }
+  function scan(braceDepth) {
+    let buf = ''
+    while (i < n) {
+      const ch = source[i], next = source[i + 1]
+      if (ch === '/' && next === '/') {
+        // Trim preceding spaces on comment-only lines so no blank line is left behind.
+        let k = buf.length - 1
+        while (k >= 0 && (buf[k] === ' ' || buf[k] === '\t')) k--
+        const commentOnlyLine = k < 0 || buf[k] === '\n'
+        i += 2
+        while (i < n && source[i] !== '\n') i++
+        if (commentOnlyLine) {
+          buf = buf.slice(0, k + 1)
+          if (i < n && source[i] === '\n') i++
+        }
+        continue
+      }
+      if (ch === '/' && next === '*') {
+        i += 2
+        let hasNl = false
+        while (i < n && !(source[i] === '*' && source[i + 1] === '/')) {
+          if (source[i] === '\n') hasNl = true
+          i++
+        }
+        i += 2
+        buf += hasNl ? '\n' : ' '
+        continue
+      }
+      if (ch === '"' || ch === "'") {
+        const q = ch; buf += ch; i++
+        while (i < n) {
+          const c = source[i]
+          if (c === '\\') { buf += source.slice(i, i + 2); i += 2; continue }
+          buf += c; i++
+          if (c === q) break
+        }
+        prevToken = q; lastWord = ''
+        continue
+      }
+      if (ch === '`') { buf += readTemplate(); continue }
+      if (ch === '/' && canStartRegex()) {
+        buf += ch; i++
+        let inClass = false
+        while (i < n) {
+          const c = source[i]
+          if (c === '\\') { buf += source.slice(i, i + 2); i += 2; continue }
+          if (c === '[') inClass = true
+          else if (c === ']') inClass = false
+          buf += c; i++
+          if (c === '/' && !inClass) break
+        }
+        while (i < n && /[a-z]/i.test(source[i])) buf += source[i++]
+        prevToken = '/'; lastWord = ''
+        continue
+      }
+      if (braceDepth > 0) {
+        if (ch === '{') braceDepth++
+        else if (ch === '}') {
+          braceDepth--; buf += '}'; i++
+          if (braceDepth === 0) return buf
+          prevToken = '}'; lastWord = ''
+          continue
+        }
+      }
+      if (/[A-Za-z_$]/.test(ch)) {
+        let j = i + 1
+        while (j < n && /[A-Za-z0-9_$]/.test(source[j])) j++
+        const word = source.slice(i, j)
+        buf += word; lastWord = word; prevToken = word[word.length - 1]; i = j
+        continue
+      }
+      buf += ch; i++
+      if (!/\s/.test(ch)) { prevToken = ch; lastWord = '' }
+    }
+    return buf
+  }
+  return scan(0).replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n')
+}
+
+function stripCssComments(css) {
+  return css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/[ \t]+\n/g, '\n').replace(/\n{2,}/g, '\n').trim()
+}
 
 const output = new URL('./lib/client/skin-overlay.mjs', import.meta.url)
 
@@ -34,7 +149,7 @@ async function modStageFeatures() {
     await visit(entry)
     const css = await optional(readSource(new URL('client/stage.css', base)))
     const bundled = [...files].map(([key, file]) => JSON.stringify(key) + ':[' + JSON.stringify(file.requires) + ',function(module,exports,require){\n' + file.source + '\n}]')
-    rows.push('[' + JSON.stringify(folder) + ',loadStageModFeature({' + bundled.join(',\n') + '},' + JSON.stringify('client/stage.cjs') + ',' + JSON.stringify(css || '') + ')]')
+    rows.push('[' + JSON.stringify(folder) + ',loadStageModFeature({' + bundled.join(',\n') + '},' + JSON.stringify('client/stage.cjs') + ',' + JSON.stringify(css ? stripCssComments(css) : '') + ')]')
   }
   return '[' + rows.join(',\n') + ']'
 }
@@ -43,11 +158,15 @@ export async function prepareStageClientBuild() {
     readSource(new URL((name === 'timing' ? './lib/client/skin-overlay-' : './src/client/skin-overlay-') + name + '.cjs', import.meta.url))))).join('\n')
   new vm.Script(body, {filename:fileURLToPath(output)})
   const next = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + body + '\nexport {createSkinOverlayPlayer,createDecorativeScript};\n'
-  const css = (await Promise.all(['source-widgets.css'].map(name =>
-    readSource(new URL('./src/client/' + name, import.meta.url))))).join('\n')
-  // themes.css in parts: the base and the families a theme or pack skin needs (lib/theme-parts.js, src/client/theme-sheet.cjs).
+  const css = stripCssComments((await Promise.all(['source-widgets.css'].map(name =>
+    readSource(new URL('./src/client/' + name, import.meta.url))))).join('\n'))
+  // themes.css in parts: base stays inline in lib/client.js; non-base families ship in stage-theme-families.mjs.
   const {STAGE_THEMES} = createRequire(import.meta.url)('./src/client/themes.cjs')
   const theme = splitStageThemes(await readSource(new URL('./src/client/themes.css', import.meta.url)), {defaultTheme:STAGE_THEMES[0][0]})
+  const baseTheme = {marks: theme.marks, parts: theme.parts.map(([family, part]) => [family, family ? null : part])}
+  const themeFamilies = Object.fromEntries(theme.parts.map(([family, part], index) => family ? [index, part] : null).filter(Boolean))
+  const themeFamiliesOutput = new URL('./lib/client/stage-theme-families.mjs', import.meta.url)
+  const themeFamiliesContent = '// Generated by dsh-tavern-stage/build; do not edit directly.\nexport const STAGE_THEME_PARTS = ' + JSON.stringify(themeFamilies) + ';\n'
   const themeSheet = await readSource(new URL('./src/client/theme-sheet.cjs', import.meta.url))
   const navigation = await readSource(new URL('./src/client/navigation.cjs', import.meta.url))
   const features = await readSource(new URL('./src/client/features.cjs', import.meta.url))
@@ -137,6 +256,7 @@ export async function prepareStageClientBuild() {
   const castLayout = await readSource(new URL('./src/client/cast-layout.cjs', import.meta.url))
   const leaseScene = await readSource(new URL('./src/client/lease-scene.cjs', import.meta.url))
   const leaseHud = await readSource(new URL('./src/client/lease-hud.cjs', import.meta.url))
+  const leaseBorrow = await readSource(new URL('./src/client/lease-borrow.cjs', import.meta.url))
   const cast = await readSource(new URL('./src/client/cast.cjs', import.meta.url))
   const figureAppearance = await readSource(new URL('./src/client/figure-appearance.cjs', import.meta.url))
   const figureLight = await readSource(new URL('./src/client/figure-light.cjs', import.meta.url))
@@ -192,13 +312,24 @@ export async function prepareStageClientBuild() {
   const assetPackCardUi = await readSource(new URL('./src/client/asset-pack-card-ui.js', import.meta.url))
   const assetPackEngineUi = await readSource(new URL('./src/client/asset-pack-engine-ui.js', import.meta.url))
   const modManager = await readSource(new URL('./src/client/mod-manager.js', import.meta.url))
-  const entry = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + template.replace('__STAGE_AVAILABILITY__',()=>availability).replace('__STAGE_GLOBAL_SETTINGS__', () => globalSettings).replace('__STAGE_ENTRANCE_CONTRACT__', () => entranceContract).replace('__STAGE_CLIP_EXPORT__', () => clipExport).replace('__STAGE_CLIP_RENDER__', () => clipRender)
-    .replace('__STAGE_CARD_STAGE_MODE__', () => cardStageMode).replace('__STAGE_ASSET_PACK_GEN_UI__', () => assetPackGenUi).replace('__STAGE_ASSET_PACK_CARD_UI__', () => assetPackCardUi).replace('__STAGE_ASSET_PACK_ENGINE_UI__', () => assetPackEngineUi).replace('__STAGE_MOD_MANAGER__', () => modManager).replace('__STAGE_CONTROLLER__', () => controller).replace('__STAGE_LEASE_SCENE__', () => leaseScene).replace('__STAGE_LEASE_HUD__', () => leaseHud).replace('__STAGE_SOURCE_WIDGETS__', () => sourceWidgets).replace('__STAGE_MOD_SURFACE__', () => modSurface).replace('__STAGE_SCENE__', () => scene).replace('__STAGE_SCENE_MATH__', () => sceneMath).replace('__STAGE_RUNTIME_KERNEL__', () => runtimeKernel).replace('__STAGE_DISPLAY_CONSUMERS__', () => displayConsumers).replace('__STAGE_DISPLAYS__', () => displays).replace('__STAGE_RESOURCE_RUNNER__', () => resourceRunner).replace('__STAGE_DIRECTOR_SOURCE__', () => directorSource).replace('__STAGE_SESSION_OBSERVATION__', () => sessionObservation).replace('__STAGE_INPUT__', () => input).replace('__STAGE_PLAYBACK__', () => playback).replace('__STAGE_RUNTIME_UI__', () => runtimeUi).replace('__STAGE_SPEECH__', () => speech).replace('__STAGE_PERFORMANCE_SURFACE__', () => performanceSurface).replace('__STAGE_SESSIONS__', () => sessions).replace('__STAGE_TEXT_INDEX__', () => textIndex).replace('__STAGE_CLIENT_LIFETIME__', () => clientLifetime).replace('__STAGE_CLIENT_ENTRY__', () => clientEntry).replace('__STAGE_RESOURCES__', () => resources).replace('__STAGE_SESSION_RUNTIME__', () => sessionRuntime).replace('__STAGE_RUNTIME_STORE__', () => runtimeStore).replace('__STAGE_SESSION_OWNER__', () => sessionOwner).replace('__STAGE_FIGURE_POSE__', () => figurePose).replace('__STAGE_CAST_LAYOUT__', () => castLayout).replace('__STAGE_CAST__', () => cast).replace('__STAGE_FIGURE_APPEARANCE__', () => figureAppearance).replace('__STAGE_FIGURE_LIGHT__', () => figureLight).replace('__STAGE_FIGURE_ASSETS__', () => figureAssets).replace('__STAGE_FIGURE_BLINK__', () => figureBlink).replace('__STAGE_FIGURE_BLINK_CLOCK__', () => figureBlinkClock).replace('__STAGE_CALL_VIEWS__', () => callViews).replace('__STAGE_BUST__', () => bust).replace('__STAGE_MONOLOGUE__', () => monologue).replace('__STAGE_BACKGROUNDS__', () => backgrounds).replace('__STAGE_BACKGROUND_LAYERS__', () => backgroundLayers).replace('__STAGE_SCENE_CAMERA__', () => sceneCamera).replace('__STAGE_SCENE_TEXTURES__', () => sceneTextures).replace('__STAGE_FIGURE_VIDEO__', () => figureVideo).replace('__STAGE_SPINE_FIGURES__', () => spineFigures).replace('__STAGE_LIVE2D_ACTS__', () => live2dActs).replace('__STAGE_LIVE2D_FIGURES__', () => live2dFigures).replace('__STAGE_LIVE2D_LOADER__', () => live2dLoader).replace('__STAGE_SCENE_GRAPHICS__', () => sceneGraphics).replace('__STAGE_ENTRANCE_PRESENTATION__', () => entrancePresentation).replace('__STAGE_ENTRANCE_MEDIA__', () => entranceMedia).replace('__STAGE_ENTRANCE_RENDERER__', () => entranceRenderer).replace('__STAGE_ENTRANCE_FRAMES__', () => entranceFrames).replace('__STAGE_ENTRANCE_LOOP__', () => entranceLoop).replace('__STAGE_ENTRANCE_RUNTIME__', () => entranceRuntime).replace('__STAGE_SKIN_PRESENTATION__', () => skinPresentation).replace('__STAGE_SKIN_RESOURCES__', () => skinResources).replace('__STAGE_SKIN_ADAPTER__', () => skinAdapter).replace('__STAGE_SKIN_MOTION__', () => skinMotion).replace('__STAGE_SKIN_BACKLOG__', () => skinBacklog).replace('__STAGE_EFFECTS__', () => effects).replace('__STAGE_LOOK_UI__', () => lookUi).replace('__STAGE_LOOKS__', () => looks).replace('__STAGE_LOOK_ART__', () => lookArt).replace('__STAGE_LOOK_SHADERS__', () => lookShaders).replace('__STAGE_EMOTES__', () => emotes).replace('__STAGE_WEATHER__', () => weather).replace('__STAGE_EFFECT_COLORS__', () => effectColors).replace('__STAGE_FIGURE_MOTION__', () => figureMotion).replace('__STAGE_FIGURE_MOTION_MATH__', () => figureMotionMath).replace('__STAGE_FIGURE_TAP__', () => figureTap).replace('__STAGE_FIGURE_WARP__', () => figureWarp).replace('__STAGE_FIGURE_IDLE__', () => figureIdle).replace('__STAGE_FIGURE_GEOMETRY__', () => figureGeometry).replace('__STAGE_CANDIDATE_TABS__', () => candidateTabs).replace('__STAGE_RANDOM_ID__', () => randomId).replace('__STAGE_CHOICES__', () => choices).replace('__STAGE_CHOICE_LAYOUT__', () => choiceLayout).replace('__STAGE_REGENERATE__', () => regenerate).replace('__STAGE_BACKLOG_VIEW__', () => backlogView).replace('__STAGE_BACKLOG_PAGING__', () => backlogPaging).replace('__STAGE_TRANSCRIPT_OUTFITS__', () => transcriptOutfits).replace('__STAGE_BACKLOG_HISTORY__', () => backlogHistory).replace('__STAGE_BACKLOG_VOICE__', () => backlogVoice).replace('__STAGE_SKIN_SHAPE__', () => skinShape).replace('__STAGE_SKIN_FRAME__', () => skinFrame).replace('__STAGE_SKIN_CURSOR__', () => skinCursor).replace('__STAGE_THEMES__', () => themes).replace('__STAGE_THEME_SHEET__', () => themeSheet).replace('__STAGE_NAVIGATION__', () => navigation).replace('__STAGE_FEATURES__', () => features)
-    .replace('__STAGE_VIEW_SCOPE__', () => viewScope).replace('__STAGE_VIEWS__', () => views).replace('__STAGE_TEXT_MARKS__', () => textMarks).replace('__STAGE_TEXT__', () => text).replace('__STAGE_SPEAKER__', () => speaker).replace('__STAGE_CHAT_ENTRY__', () => chatEntry).replace('__STAGE_MENU__', () => menu).replace('__STAGE_POSITION__', () => position).replace('__STAGE_SUBTITLES__', () => subtitles).replace('__STAGE_TRANSITIONS__', () => transitions).replace('__STAGE_SKIN_BUTTONS__', () => skinButtons).replace('__STAGE_CONTROLS__', () => controls).replace('__STAGE_NOTICES__', () => notices).replace('__STAGE_HINTS__', () => hints).replace('__STAGE_PRESENTATION__', () => presentation).replace('__STAGE_PORTRAITS__', () => portraits).replace('__STAGE_TTS_MESSAGES__', () => ttsMessages).replace('__STAGE_LABELS__', () => labels).replace('__STAGE_LOADER__', () => loader).replace('__STAGE_ADMISSION__', () => admission).replace('__STAGE_PROGRESS__', () => progress).replace('__STAGE_VIDEO__', () => video).replace('__STAGE_MOD_FEATURES__', () => modFeatures).replace('__STAGE_SOUNDSCAPE__', () => soundscape).replace('__STAGE_AMBIENCE__', () => ambience).replace('__STAGE_BACKLOG_ROWS__', () => backlogRows).replace('__STAGE_CONFIG_APPEARANCE__', () => configAppearance).replace('__STAGE_CONFIG_TEXT__', () => configText).replace('__STAGE_CONFIG_SCREEN__', () => configScreen).replace('__STAGE_CONFIG_FIELDS__', () => configFields).replace('__STAGE_WIDGETS__', () => widgets).replace('__STAGE_CG__', () => cg).replace('__STAGE_GALLERY__', () => gallery).replace('__STAGE_PICTURES__', () => pictures).replace('__STAGE_STATUS_PANEL__', () => statusPanel).replace('__STAGE_TOASTS__', () => toasts).replace('__STAGE_DEVICE__', () => device).replace('__STAGE_MIXER__', () => mixer).replace('__STAGE_SFX__', () => sfx).replace('__STAGE_MUSIC__', () => music).replace('__STAGE_BGM__', () => bgm).replace('__STAGE_PRESENTATION_CSS__', () => JSON.stringify(css)).replace('__STAGE_THEME_PARTS__', () => JSON.stringify(theme))
+  const entryRaw = template.replace('__STAGE_AVAILABILITY__',()=>availability).replace('__STAGE_GLOBAL_SETTINGS__', () => globalSettings).replace('__STAGE_ENTRANCE_CONTRACT__', () => entranceContract).replace('__STAGE_CLIP_EXPORT__', () => clipExport).replace('__STAGE_CLIP_RENDER__', () => clipRender)
+    .replace('__STAGE_CONTROLLER__', () => controller).replace('__STAGE_LEASE_SCENE__', () => leaseScene).replace('__STAGE_LEASE_HUD__', () => leaseHud).replace('__STAGE_LEASE_BORROW__', () => leaseBorrow).replace('__STAGE_SOURCE_WIDGETS__', () => sourceWidgets).replace('__STAGE_MOD_SURFACE__', () => modSurface).replace('__STAGE_SCENE__', () => scene).replace('__STAGE_SCENE_MATH__', () => sceneMath).replace('__STAGE_RUNTIME_KERNEL__', () => runtimeKernel).replace('__STAGE_DISPLAY_CONSUMERS__', () => displayConsumers).replace('__STAGE_DISPLAYS__', () => displays).replace('__STAGE_RESOURCE_RUNNER__', () => resourceRunner).replace('__STAGE_DIRECTOR_SOURCE__', () => directorSource).replace('__STAGE_SESSION_OBSERVATION__', () => sessionObservation).replace('__STAGE_INPUT__', () => input).replace('__STAGE_PLAYBACK__', () => playback).replace('__STAGE_RUNTIME_UI__', () => runtimeUi).replace('__STAGE_SPEECH__', () => speech).replace('__STAGE_PERFORMANCE_SURFACE__', () => performanceSurface).replace('__STAGE_SESSIONS__', () => sessions).replace('__STAGE_TEXT_INDEX__', () => textIndex).replace('__STAGE_CLIENT_LIFETIME__', () => clientLifetime).replace('__STAGE_CLIENT_ENTRY__', () => clientEntry).replace('__STAGE_RESOURCES__', () => resources).replace('__STAGE_SESSION_RUNTIME__', () => sessionRuntime).replace('__STAGE_RUNTIME_STORE__', () => runtimeStore).replace('__STAGE_SESSION_OWNER__', () => sessionOwner).replace('__STAGE_FIGURE_POSE__', () => figurePose).replace('__STAGE_CAST_LAYOUT__', () => castLayout).replace('__STAGE_CAST__', () => cast).replace('__STAGE_FIGURE_APPEARANCE__', () => figureAppearance).replace('__STAGE_FIGURE_LIGHT__', () => figureLight).replace('__STAGE_FIGURE_ASSETS__', () => figureAssets).replace('__STAGE_FIGURE_BLINK__', () => figureBlink).replace('__STAGE_FIGURE_BLINK_CLOCK__', () => figureBlinkClock).replace('__STAGE_CALL_VIEWS__', () => callViews).replace('__STAGE_BUST__', () => bust).replace('__STAGE_MONOLOGUE__', () => monologue).replace('__STAGE_BACKGROUNDS__', () => backgrounds).replace('__STAGE_BACKGROUND_LAYERS__', () => backgroundLayers).replace('__STAGE_SCENE_CAMERA__', () => sceneCamera).replace('__STAGE_SCENE_TEXTURES__', () => sceneTextures).replace('__STAGE_FIGURE_VIDEO__', () => figureVideo).replace('__STAGE_SPINE_FIGURES__', () => spineFigures).replace('__STAGE_LIVE2D_ACTS__', () => live2dActs).replace('__STAGE_LIVE2D_FIGURES__', () => live2dFigures).replace('__STAGE_LIVE2D_LOADER__', () => live2dLoader).replace('__STAGE_SCENE_GRAPHICS__', () => sceneGraphics).replace('__STAGE_ENTRANCE_PRESENTATION__', () => entrancePresentation).replace('__STAGE_ENTRANCE_MEDIA__', () => entranceMedia).replace('__STAGE_ENTRANCE_RENDERER__', () => entranceRenderer).replace('__STAGE_ENTRANCE_FRAMES__', () => entranceFrames).replace('__STAGE_ENTRANCE_LOOP__', () => entranceLoop).replace('__STAGE_ENTRANCE_RUNTIME__', () => entranceRuntime).replace('__STAGE_SKIN_PRESENTATION__', () => skinPresentation).replace('__STAGE_SKIN_RESOURCES__', () => skinResources).replace('__STAGE_SKIN_ADAPTER__', () => skinAdapter).replace('__STAGE_SKIN_MOTION__', () => skinMotion).replace('__STAGE_SKIN_BACKLOG__', () => skinBacklog).replace('__STAGE_EFFECTS__', () => effects).replace('__STAGE_LOOK_UI__', () => lookUi).replace('__STAGE_LOOKS__', () => looks).replace('__STAGE_LOOK_ART__', () => lookArt).replace('__STAGE_LOOK_SHADERS__', () => lookShaders).replace('__STAGE_EMOTES__', () => emotes).replace('__STAGE_WEATHER__', () => weather).replace('__STAGE_EFFECT_COLORS__', () => effectColors).replace('__STAGE_FIGURE_MOTION__', () => figureMotion).replace('__STAGE_FIGURE_MOTION_MATH__', () => figureMotionMath).replace('__STAGE_FIGURE_TAP__', () => figureTap).replace('__STAGE_FIGURE_WARP__', () => figureWarp).replace('__STAGE_FIGURE_IDLE__', () => figureIdle).replace('__STAGE_FIGURE_GEOMETRY__', () => figureGeometry).replace('__STAGE_CANDIDATE_TABS__', () => candidateTabs).replace('__STAGE_RANDOM_ID__', () => randomId).replace('__STAGE_CHOICES__', () => choices).replace('__STAGE_CHOICE_LAYOUT__', () => choiceLayout).replace('__STAGE_REGENERATE__', () => regenerate).replace('__STAGE_BACKLOG_VIEW__', () => backlogView).replace('__STAGE_BACKLOG_PAGING__', () => backlogPaging).replace('__STAGE_TRANSCRIPT_OUTFITS__', () => transcriptOutfits).replace('__STAGE_BACKLOG_HISTORY__', () => backlogHistory).replace('__STAGE_BACKLOG_VOICE__', () => backlogVoice).replace('__STAGE_SKIN_SHAPE__', () => skinShape).replace('__STAGE_SKIN_FRAME__', () => skinFrame).replace('__STAGE_SKIN_CURSOR__', () => skinCursor).replace('__STAGE_THEMES__', () => themes).replace('__STAGE_THEME_SHEET__', () => themeSheet).replace('__STAGE_NAVIGATION__', () => navigation).replace('__STAGE_FEATURES__', () => features)
+    .replace('__STAGE_VIEW_SCOPE__', () => viewScope).replace('__STAGE_VIEWS__', () => views).replace('__STAGE_TEXT_MARKS__', () => textMarks).replace('__STAGE_TEXT__', () => text).replace('__STAGE_SPEAKER__', () => speaker).replace('__STAGE_CHAT_ENTRY__', () => chatEntry).replace('__STAGE_MENU__', () => menu).replace('__STAGE_POSITION__', () => position).replace('__STAGE_SUBTITLES__', () => subtitles).replace('__STAGE_TRANSITIONS__', () => transitions).replace('__STAGE_SKIN_BUTTONS__', () => skinButtons).replace('__STAGE_CONTROLS__', () => controls).replace('__STAGE_NOTICES__', () => notices).replace('__STAGE_HINTS__', () => hints).replace('__STAGE_PRESENTATION__', () => presentation).replace('__STAGE_PORTRAITS__', () => portraits).replace('__STAGE_TTS_MESSAGES__', () => ttsMessages).replace('__STAGE_LABELS__', () => labels).replace('__STAGE_LOADER__', () => loader).replace('__STAGE_ADMISSION__', () => admission).replace('__STAGE_PROGRESS__', () => progress).replace('__STAGE_VIDEO__', () => video).replace('__STAGE_MOD_FEATURES__', () => modFeatures).replace('__STAGE_SOUNDSCAPE__', () => soundscape).replace('__STAGE_AMBIENCE__', () => ambience).replace('__STAGE_BACKLOG_ROWS__', () => backlogRows).replace('__STAGE_CONFIG_APPEARANCE__', () => configAppearance).replace('__STAGE_CONFIG_TEXT__', () => configText).replace('__STAGE_CONFIG_SCREEN__', () => configScreen).replace('__STAGE_CONFIG_FIELDS__', () => configFields).replace('__STAGE_WIDGETS__', () => widgets).replace('__STAGE_CG__', () => cg).replace('__STAGE_GALLERY__', () => gallery).replace('__STAGE_PICTURES__', () => pictures).replace('__STAGE_STATUS_PANEL__', () => statusPanel).replace('__STAGE_TOASTS__', () => toasts).replace('__STAGE_DEVICE__', () => device).replace('__STAGE_MIXER__', () => mixer).replace('__STAGE_SFX__', () => sfx).replace('__STAGE_MUSIC__', () => music).replace('__STAGE_BGM__', () => bgm).replace('__STAGE_PRESENTATION_CSS__', () => JSON.stringify(css)).replace('__STAGE_THEME_PARTS__', () => JSON.stringify(baseTheme))
+  const entry = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + await minifyStageJs(entryRaw, 'client.js')
   const entryOutput = new URL('./lib/client.js', import.meta.url)
   new vm.Script(stageClientModuleAsScript(entry), {filename:fileURLToPath(entryOutput)})
+  const assetPackTemplate = await readSource(new URL('./src/client/asset-pack-views-module.js', import.meta.url))
+  const assetPackRaw = assetPackTemplate.replace('__STAGE_CARD_STAGE_MODE__', () => cardStageMode).replace('__STAGE_ASSET_PACK_GEN_UI__', () => assetPackGenUi).replace('__STAGE_ASSET_PACK_CARD_UI__', () => assetPackCardUi).replace('__STAGE_ASSET_PACK_ENGINE_UI__', () => assetPackEngineUi).replace('__STAGE_MOD_MANAGER__', () => modManager)
+  const assetPackOutput = new URL('./lib/client/stage-asset-pack-ui.mjs', import.meta.url)
+  const assetPackContent = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + await minifyStageJs(assetPackRaw, 'stage-asset-pack-ui.mjs')
+  const apExport = 'export{createStageAssetPackViews};'
+  const apExportAlt = 'export {createStageAssetPackViews};'
+  const apAt = assetPackContent.lastIndexOf(apExport) >= 0 ? assetPackContent.lastIndexOf(apExport) : assetPackContent.lastIndexOf(apExportAlt)
+  const apLen = assetPackContent.lastIndexOf(apExport) >= 0 ? apExport.length : apExportAlt.length
+  if (apAt < 0) throw new Error('Stage asset-pack UI module has no export')
+  new vm.Script('"use strict";\n' + assetPackContent.slice(0, apAt) + assetPackContent.slice(apAt + apLen), {filename:fileURLToPath(assetPackOutput)})
   const live2d = await prepareLive2dModule()
-  const artifacts = await Promise.all([[output,next],[entryOutput,entry],[live2d.file,live2d.content]].map(async ([file, content]) => {
+  const artifacts = await Promise.all([[output,next],[entryOutput,entry],[live2d.file,live2d.content],[assetPackOutput,assetPackContent],[themeFamiliesOutput,themeFamiliesContent]].map(async ([file, content]) => {
     const current = await readFile(file, 'utf8').catch(error => {if (error.code === 'ENOENT') return ''; throw error})
     return {file, content, changed:current.replace(/\r\n?/g, '\n') !== content}
   }))
@@ -221,11 +352,14 @@ async function prepareLive2dModule() {
   const file = new URL('./lib/client/live2d-client.mjs', import.meta.url)
   const part = name => readSource(new URL('./src/client/' + name, import.meta.url))
   const [template, cubismCore, cubismHeap, runtime, preview] = await Promise.all(['live2d-module.js', 'cubism-core.cjs', 'cubism-heap.cjs', 'live2d.cjs', 'live2d-preview.cjs'].map(part))
-  const content = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + template.replace('__LIVE2D_CUBISM_CORE__', () => cubismCore)
+  const live2dRaw = template.replace('__LIVE2D_CUBISM_CORE__', () => cubismCore)
     .replace('__LIVE2D_CUBISM_HEAP__', () => cubismHeap).replace('__LIVE2D_RUNTIME__', () => runtime).replace('__LIVE2D_PREVIEW__', () => preview)
-  const at = content.lastIndexOf(LIVE2D_MODULE_EXPORT)
+  const content = '// Generated by dsh-tavern-stage/build; do not edit directly.\n' + await minifyStageJs(live2dRaw, 'live2d-client.mjs')
+  const compactExport = 'export{createLive2dModule};'
+  const at = content.lastIndexOf(compactExport) >= 0 ? content.lastIndexOf(compactExport) : content.lastIndexOf(LIVE2D_MODULE_EXPORT)
+  const expLen = content.lastIndexOf(compactExport) >= 0 ? compactExport.length : LIVE2D_MODULE_EXPORT.length
   if (at < 0) throw new Error('Live2D module has no export')
-  new vm.Script('"use strict";\n' + content.slice(0, at) + content.slice(at + LIVE2D_MODULE_EXPORT.length), {filename:fileURLToPath(file)})
+  new vm.Script('"use strict";\n' + content.slice(0, at) + content.slice(at + expLen), {filename:fileURLToPath(file)})
   return {file, content}
 }
 export async function buildStageClient({check = false} = {}) {

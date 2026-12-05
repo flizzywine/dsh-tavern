@@ -1,4 +1,5 @@
 import { types } from 'node:util'
+import { isImmutableJson } from './freeze-json.js'
 
 const OMIT = Symbol('json.omit')
 
@@ -44,7 +45,8 @@ function normalize(value, stack) {
       return result
     }
     const result = {}
-    for (const key of Object.keys(value)) {
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
       const child = copyHolder(value[key], key, stack)
       if (child === OMIT) continue
       if (key === '__proto__') defineOwn(result, key, child)
@@ -70,12 +72,54 @@ export function normalizeJsonCopy(value) {
  */
 export function copyJsonTree(value) {
   if (value === null || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map(copyJsonTree)
+  if (Array.isArray(value)) {
+    const length = value.length
+    const result = new Array(length)
+    for (let index = 0; index < length; index++) {
+      if (index in value) result[index] = copyJsonTree(value[index])
+    }
+    return result
+  }
   const result = {}
-  for (const key of Object.keys(value)) {
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue
     const child = copyJsonTree(value[key])
     if (key === '__proto__') Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true })
     else result[key] = child
   }
   return result
+}
+
+/** Fast structural clone for JSON-like graphs: shares immutable JS primitive strings
+ * instead of allocating new two-byte strings via V8 structuredClone, falling back to
+ * structuredClone only for non-plain objects (Date, Map, Set, RegExp, TypedArray, etc.).
+ * When `preserveImmutable` is true, already-frozen immutable subtrees are reused directly;
+ * when `memo` is a WeakMap, shared subtrees stay shared in the copied graph.
+ */
+export function cloneJsonLike(value, memo = null, preserveImmutable = false) {
+  if (value === null || typeof value !== 'object') return value
+  if (preserveImmutable && isImmutableJson(value)) return value
+  if (memo && memo.has(value)) return memo.get(value)
+  if (Array.isArray(value)) {
+    const length = value.length
+    const result = new Array(length)
+    if (memo) memo.set(value, result)
+    for (let index = 0; index < length; index++) {
+      if (index in value) result[index] = cloneJsonLike(value[index], memo, preserveImmutable)
+    }
+    return result
+  }
+  const proto = Object.getPrototypeOf(value)
+  if (proto === Object.prototype || proto === null) {
+    const result = proto === null ? Object.create(null) : {}
+    if (memo) memo.set(value, result)
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue
+      const child = cloneJsonLike(value[key], memo, preserveImmutable)
+      if (key === '__proto__') Object.defineProperty(result, key, { value: child, enumerable: true, writable: true, configurable: true })
+      else result[key] = child
+    }
+    return result
+  }
+  return structuredClone(value)
 }

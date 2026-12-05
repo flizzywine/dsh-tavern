@@ -89,7 +89,7 @@ export function createCandidateTasks({ chats, generator, backgroundTasks, sessio
     }
     const synced = await taskMailbox.sync(chat.id, selector, current => ({
       activity: backgroundTasks.activity(current), candidates: current?.regenInProgress ? null : current?.candidates
-    }))
+    }), chats.stateForSession ? { state: chat } : undefined)
     const { activity, candidates } = synced.projection
     let task = synced.task
     // The mailbox keeps completed requests for replay. The live composer should
@@ -141,19 +141,26 @@ export function createCandidateTasks({ chats, generator, backgroundTasks, sessio
     const sessionId = str(args.sessionId)
     const chat = await (chats.stateForSession || chatForSession)(sessionId)
     if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
+    const messageId = str(args.messageId)
+    const guidance = str(args.guidance).trim().slice(0, 600)
     const task = await taskMailbox.submit(chat.id, {
       requestId: args.requestId,
       kind: 'candidate',
       startImmediately: true,
       stage: 'preparing',
+      matchActive(active) {
+        return str(active?.input?.sessionId) === sessionId &&
+          str(active?.input?.messageId) === messageId &&
+          str(active?.input?.guidance) === guidance
+      },
       input: {
         sessionId,
-        messageId: str(args.messageId),
-        guidance: str(args.guidance).trim().slice(0, 600)
+        messageId,
+        guidance
       }
     })
     scheduleCandidateTask(chat.id, task)
-    return await sessionSync(sessionId, { requestId: task.requestId, kind: 'candidate' })
+    return await sessionSync(sessionId, { taskId: task.taskId, kind: 'candidate' })
   }
 
   // The player stops this reply's choices: the task ends 'cancelled' at once (the end panel offers 生成选项 again, not an

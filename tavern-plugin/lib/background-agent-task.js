@@ -56,12 +56,15 @@ function withBackgroundMiddle(messages, middle) {
   return list.slice(0, afterSystem).concat(middle, list.slice(afterSystem))
 }
 
+function assistantText(event) {
+  const content = event?.type === 'assistant/message' ? event.data?.message?.content : null
+  return Array.isArray(content) ? content.filter(block => block?.type === 'text').map(block => str(block.text)).join('').trim() : ''
+}
+
 function finalMessage(events, startAt) {
   for (let index = (events || []).length - 1; index >= Math.max(0, Number(startAt) || 0); index--) {
     const event = events[index]
-    if (event === null || typeof event !== 'object' || event.type !== 'assistant/message') continue
-    const content = event.data && event.data.message && Array.isArray(event.data.message.content) ? event.data.message.content : []
-    const text = content.filter(function (block) { return block && block.type === 'text' }).map(function (block) { return str(block.text) }).join('').trim()
+    const text = assistantText(event)
     if (text !== '') return { text, event, index: Number.isSafeInteger(event.seq) ? event.seq : index }
   }
   return null
@@ -97,6 +100,8 @@ export function traceError(error, traceSessionId, task) {
     : task === 'character-design' ? '人物设计失败' : '后台候选生成失败'
   const wrapped = new Error(str(error && error.message || error) || fallback, { cause: error })
   wrapped.traceSessionId = traceSessionId
+  if (error && typeof error.code === 'string' && error.code) wrapped.code = error.code
+  if (error && error.diagnostics && typeof error.diagnostics === 'object') wrapped.diagnostics = error.diagnostics
   return wrapped
 }
 
@@ -553,7 +558,10 @@ export function createBackgroundAgentTask(options) {
       failure.code = 'BACKGROUND_REWIND_FAILED'
       throw failure
     }
-    const progress = createBackgroundProgress({idleMs:options.modelIdleTimeoutMs, onCancel:()=>{state.abandoned=true;agent.cancel?.({kind:'user'})}})
+    const idleMs = Number.isFinite(Number(input.idleTimeoutMs)) && Number(input.idleTimeoutMs) > 0
+      ? Number(input.idleTimeoutMs)
+      : options.modelIdleTimeoutMs
+    const progress = createBackgroundProgress({idleMs, onCancel:()=>{state.abandoned=true;agent.cancel?.({kind:'user'})}})
     state.progress=progress
     runtimeInput.signal=input.signal ? AbortSignal.any([input.signal,progress.signal]) : progress.signal
     const removeTaskTools = installTaskTools(state, runtimeInput, agent.session)
@@ -666,7 +674,9 @@ export function createBackgroundAgentTask(options) {
       }
       if (input.task === 'polish' || input.continueOwnConversation) await options.flushSession?.(agent.session)
       const text = rawResult === null ? '' : rawResult.text.trim()
-      return { text, traceSessionId, persistent, traceBoundary: completedBoundary(sessionEvents(agent.session)) }
+      const events = sessionEvents(agent.session)
+      return { text, traceSessionId, persistent, traceBoundary: completedBoundary(events),
+        ...(input.includeIntermediateText === true ? { intermediateText: events.slice(eventStart).map(assistantText).filter(Boolean) } : {}) }
     } catch (error) {
       if (conversationBoundary !== undefined && !state.abandoned) {
         try {
@@ -701,7 +711,10 @@ export function createBackgroundAgentTask(options) {
       system: bytes(snapshot.messages.filter(message => message.role === 'system')),
       messages: bytes(snapshot.messages), instruction: bytes(instruction)
     }, toolSchemaBytes: bytes(request.tools ?? []) }
-    const progress = createBackgroundProgress({ idleMs: options.modelIdleTimeoutMs, onCancel: () => {
+    const sharedIdleMs = Number.isFinite(Number(state.input?.idleTimeoutMs)) && Number(state.input.idleTimeoutMs) > 0
+      ? Number(state.input.idleTimeoutMs)
+      : options.modelIdleTimeoutMs
+    const progress = createBackgroundProgress({ idleMs: sharedIdleMs, onCancel: () => {
       state.sharedRequest = null
       state.sharedAnchor = null
     } })

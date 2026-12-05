@@ -6,11 +6,11 @@
 		const TAVERN_VIEW_TABS_DEFAULT = Object.freeze({ items: Object.freeze(["chat", "trajectory", "dsh-tavern:gallery", "dsh-tavern:polish"]) });
 		// 槽位就绪前设置页也能列出这些标签；就绪后用槽位里的实际名称覆盖。
 		const TAVERN_VIEW_TAB_KNOWN = Object.freeze([
-			Object.freeze({ id: "chat", label: "对话", locked: true }),
-			Object.freeze({ id: "trajectory", label: "轨迹" }),
-			Object.freeze({ id: "dsh-tavern:full-context", label: "完整上下文" }),
-			Object.freeze({ id: "dsh-tavern:gallery", label: "画廊" }),
-			Object.freeze({ id: "dsh-tavern:polish", label: "精修" })
+			Object.freeze({ id: "chat", label: (globalThis.__dshTavernT?.("viewTabs.00d4cbaf") ?? "对话"), locked: true }),
+			Object.freeze({ id: "trajectory", label: (globalThis.__dshTavernT?.("viewTabs.1c508a1c") ?? "轨迹") }),
+			Object.freeze({ id: "dsh-tavern:full-context", label: (globalThis.__dshTavernT?.("common.b05d4d87") ?? "完整上下文") }),
+			Object.freeze({ id: "dsh-tavern:gallery", label: (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊") }),
+			Object.freeze({ id: "dsh-tavern:polish", label: (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修") })
 		]);
 
 		// 读取统一的可见清单：「对话」缺失时补上，排在后面时挪回首位。
@@ -212,8 +212,8 @@
 				setBusy(true); setNotice("");
 				try {
 					await displayPreferences.save({ viewTabs: { items: next } });
-					setNotice("已保存，对所有对话立即生效");
-				} catch (error) { setNotice("保存失败：" + String(error.message || error)); }
+					setNotice((globalThis.__dshTavernT?.("common.9aa2ecbd") ?? "已保存，对所有对话立即生效"));
+				} catch (error) { setNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(error.message || error) }) : ("保存失败：" + String(error.message || error)))); }
 				finally { setBusy(false); }
 			}
 			function toggle(id) {
@@ -253,7 +253,7 @@
 					locked
 						? h("span", { className: "dsh-tavern-view-tab-grip is-locked", "aria-hidden": true }, "•")
 						: h("span", {
-							className: "dsh-tavern-view-tab-grip", title: "拖动排序", "aria-hidden": true, draggable: !busy,
+							className: "dsh-tavern-view-tab-grip", title: (globalThis.__dshTavernT?.("common.2980f293") ?? "拖动排序"), "aria-hidden": true, draggable: !busy,
 							onDragStart: function (event) {
 								dragRef.current = id; setDragging(id);
 								if (event.dataTransfer) { event.dataTransfer.effectAllowed = "move"; try { event.dataTransfer.setData("text/plain", id); } catch (_) { } }
@@ -262,30 +262,30 @@
 						}, "⋮⋮"),
 					h("span", { className: "dsh-tavern-view-tab-name" },
 						h("strong", null, entry.label),
-						locked ? h("small", null, "始终显示，不能移除") : null),
+						locked ? h("small", null, (globalThis.__dshTavernT?.("viewTabs.ec09026a") ?? "始终显示，不能移除")) : null),
 					locked
-						? h("span", { className: "dsh-tavern-view-tab-lock" }, "固定")
+						? h("span", { className: "dsh-tavern-view-tab-lock" }, (globalThis.__dshTavernT?.("common.f34fcf6d") ?? "固定"))
 						: h("span", { className: "dsh-tavern-view-tab-ops" },
-							h("button", { type: "button", className: "dsh-tavern-view-tab-op", "aria-label": "上移", title: "上移", disabled: busy || index <= 1, onClick: function () { void move(id, -1); } }, "↑"),
-							h("button", { type: "button", className: "dsh-tavern-view-tab-op", "aria-label": "下移", title: "下移", disabled: busy || index >= items.length - 1, onClick: function () { void move(id, 1); } }, "↓"),
-							h("button", { type: "button", className: "dsh-tavern-view-tab-op is-danger", "aria-label": "移除", title: "移除", disabled: busy, onClick: function () { void toggle(id); } }, "×")));
+							h("button", { type: "button", className: "dsh-tavern-view-tab-op", "aria-label": (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), title: (globalThis.__dshTavernT?.("common.8a0c8397") ?? "上移"), disabled: busy || index <= 1, onClick: function () { void move(id, -1); } }, "↑"),
+							h("button", { type: "button", className: "dsh-tavern-view-tab-op", "aria-label": (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), title: (globalThis.__dshTavernT?.("common.05c46fa3") ?? "下移"), disabled: busy || index >= items.length - 1, onClick: function () { void move(id, 1); } }, "↓"),
+							h("button", { type: "button", className: "dsh-tavern-view-tab-op is-danger", "aria-label": (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"), title: (globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"), disabled: busy, onClick: function () { void toggle(id); } }, "×")));
 			}
 			const addable = known.filter(entry => !items.includes(entry.id));
-			return h("section", { className: "dsh-tavern-view-tabs", "aria-label": "顶部标签" },
+			return h("section", { className: "dsh-tavern-view-tabs", "aria-label": (globalThis.__dshTavernT?.("viewTabs.ccee2970") ?? "顶部标签") },
 				h("div", { className: "dsh-tavern-settings-copy" },
-					h("strong", { className: "dsh-tavern-settings-title" }, "顶部标签"),
-					h("p", { className: "dsh-tavern-settings-desc" }, "决定会话上方「对话 / 轨迹 / 完整上下文 / 画廊 / 精修」这排标签显示哪些、按什么顺序。「对话」始终显示并排在最前，不能移除。")),
+					h("strong", { className: "dsh-tavern-settings-title" }, (globalThis.__dshTavernT?.("viewTabs.ccee2970") ?? "顶部标签")),
+					h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("viewTabs.808d7192") ?? "决定会话上方「对话 / 轨迹 / 完整上下文 / 画廊 / 精修」这排标签显示哪些、按什么顺序。「对话」始终显示并排在最前，不能移除。"))),
 				h("ul", { className: "dsh-tavern-view-tab-list" }, items.map(row)),
 				h("div", { className: "dsh-tavern-view-tab-catalog" },
-					h("strong", { className: "dsh-tavern-settings-title" }, "可添加的标签"),
-					h("p", { className: "dsh-tavern-settings-desc" }, "点击将标签加回末尾。关闭配图后仍可在画廊查看已有图片。开启精修后会显示精修标签。手机端可左右滑动。"),
+					h("strong", { className: "dsh-tavern-settings-title" }, (globalThis.__dshTavernT?.("viewTabs.d5aed4f1") ?? "可添加的标签")),
+					h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("viewTabs.eeb00912") ?? "点击将标签加回末尾。关闭配图后仍可在画廊查看已有图片。开启精修后会显示精修标签。手机端可左右滑动。")),
 					h("div", { className: "dsh-tavern-view-tab-chips" },
 						addable.length
 							? addable.map(entry => h("button", { key: entry.id, type: "button", className: "dsh-tavern-view-tab-chip", disabled: busy, onClick: function () { void toggle(entry.id); } },
 								h("span", { className: "dsh-tavern-view-tab-chip-plus", "aria-hidden": true }, "＋"), entry.label))
-							: h("span", { className: "dsh-tavern-settings-desc" }, "所有标签都已显示。"))),
+							: h("span", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("viewTabs.2445bed5") ?? "所有标签都已显示。")))),
 				h("div", { className: "dsh-tavern-view-tab-foot" },
-					h("p", { className: "dsh-tavern-settings-desc" }, "改动立即保存，对所有对话生效。"),
-					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { void save(TAVERN_VIEW_TABS_DEFAULT.items.slice()); } }, "恢复默认标签")),
+					h("p", { className: "dsh-tavern-settings-desc" }, (globalThis.__dshTavernT?.("viewTabs.d9684ebe") ?? "改动立即保存，对所有对话生效。")),
+					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: function () { void save(TAVERN_VIEW_TABS_DEFAULT.items.slice()); } }, (globalThis.__dshTavernT?.("viewTabs.d17481e2") ?? "恢复默认标签"))),
 				notice ? h("p", { className: "dsh-tavern-settings-desc", role: "status" }, notice) : null);
 		}

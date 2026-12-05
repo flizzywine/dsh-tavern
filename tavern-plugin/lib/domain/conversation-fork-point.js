@@ -21,7 +21,7 @@ const TEXT_ONLY_STATE_KEYS = [
 ]
 
 const turnOf = message => Number(message?.turn || (message?.greeting ? 1 : 0))
-const lastAssistant = chat => (chat.messages || []).findLast(message => message?.role === 'assistant')
+const lastAssistant = chat => (chat.messages || []).findLast(message => message?.role === 'assistant' && message.placeholder !== true)
 
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
@@ -119,7 +119,7 @@ export async function conversationStateAtMessage(source, messageIndex, readRevis
   const messages = Array.isArray(source.messages) ? source.messages : []
   const index = Number(messageIndex)
   if (!Number.isSafeInteger(index) || index < 0 || index >= messages.length) throw new Error('找不到指定分叉消息')
-  if (messages[index]?.role !== 'assistant') throw new Error('分叉点必须是正文消息')
+  if (messages[index]?.role !== 'assistant' || messages[index]?.placeholder === true) throw new Error('分叉点必须是正文消息')
   if (messages.length === index + 1) {
     assertConversationForkable(source)
     return { messageIndex: index, state: source, turn: turnOf(lastAssistant(source)) }
@@ -218,7 +218,7 @@ export async function conversationStateAtMessage(source, messageIndex, readRevis
 export async function conversationStateAtTurn(source, requestedTurn, readRevision) {
   const turn = requestedTurn === undefined || requestedTurn === 0 ? turnOf(lastAssistant(source)) : Number(requestedTurn)
   if (!Number.isSafeInteger(turn) || turn < 1) throw new Error('找不到指定分叉回合')
-  const index = (source.messages || []).findIndex(message => message?.role === 'assistant' && turnOf(message) === turn)
+  const index = (source.messages || []).findIndex(message => message?.role === 'assistant' && message.placeholder !== true && turnOf(message) === turn)
   if (index < 0) throw new Error('找不到指定分叉回合')
   const { state } = await conversationStateAtMessage(source, index, readRevision)
   return { turn, state, messageIndex: index }

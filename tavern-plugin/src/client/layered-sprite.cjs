@@ -1,36 +1,36 @@
 // Shared manifest/runtime contract. No platform APIs, filesystem reads or implicit image lookup.
 const SPRITE_EVENTS = ['closed', 'small', 'mid', 'open'];
 function layeredSpritePath(value) {
-    if (typeof value !== 'string' || value.length > 240 || !/^[a-zA-Z0-9_./-]+$/.test(value) || value.split('/').some(p => !p || p === '.' || p === '..' || p.startsWith('.')) || !/\.(png|webp)$/i.test(value)) throw new Error('分层素材路径无效');
+    if (typeof value !== 'string' || value.length > 240 || !/^[a-zA-Z0-9_./-]+$/.test(value) || value.split('/').some(p => !p || p === '.' || p === '..' || p.startsWith('.')) || !/\.(png|webp)$/i.test(value)) throw new Error((globalThis.__dshTavernT?.("layeredSprite.8635cfdb") ?? "分层素材路径无效"));
     return value;
 }
 function layeredSpriteManifest(raw, mode = 'path') {
-    const fail = message => { throw new Error('分层素材：' + message); };
+    const fail = message => { throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("layeredSprite.4b8a6fad", { p0: message }) : ('分层素材：' + message))); };
     const object = v => v && typeof v === 'object' && !Array.isArray(v);
     const slug = (v, max = 64) => typeof v === 'string' && v.length <= max && /^[a-z0-9][a-z0-9_-]*$/.test(v) && !['__proto__', 'constructor', 'prototype'].includes(v);
     const text = (v, max = 160) => typeof v === 'string' ? v.slice(0, max) : '';
     const dimension = v => Number.isInteger(v) && v > 0 && v <= 4096;
-    const source = v => mode === 'sha' ? (/^[0-9a-f]{64}$/.test(v) ? v : fail('图片 SHA 无效')) : layeredSpritePath(v);
+    const source = v => mode === 'sha' ? (/^[0-9a-f]{64}$/.test(v) ? v : fail((globalThis.__dshTavernT?.("layeredSprite.15bd5735") ?? "图片 SHA 无效"))) : layeredSpritePath(v);
     function rect(r, w, h) {
-        if (!object(r) || !['x', 'y', 'w', 'h'].every(k => Number.isInteger(r[k])) || r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.x + r.w > w || r.y + r.h > h) fail('坐标越界');
+        if (!object(r) || !['x', 'y', 'w', 'h'].every(k => Number.isInteger(r[k])) || r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0 || r.x + r.w > w || r.y + r.h > h) fail((globalThis.__dshTavernT?.("layeredSprite.8b29c98d") ?? "坐标越界"));
         return { x: r.x, y: r.y, w: r.w, h: r.h };
     }
     function viewRect(r, w, h) {
-        if (!object(r) || !['x', 'y', 'w', 'h'].every(k => Number.isFinite(r[k]) && r[k] >= 0) || r.w === 0 || r.h === 0) fail('坐标越界');
+        if (!object(r) || !['x', 'y', 'w', 'h'].every(k => Number.isFinite(r[k]) && r[k] >= 0) || r.w === 0 || r.h === 0) fail((globalThis.__dshTavernT?.("layeredSprite.8b29c98d") ?? "坐标越界"));
         // Rasterize view anchors only; atlas crops must remain exact integer pixels.
         const x = Math.floor(r.x), y = Math.floor(r.y);
         return rect({ x, y, w: Math.min(Math.ceil(r.w), w - x), h: Math.min(Math.ceil(r.h), h - y) }, w, h);
     }
-    if (!object(raw) || raw.version !== 2 || raw.kind !== 'layered-static-sprites') fail('不支持的 manifest 版本');
-    if (raw.closedBehavior !== 'restore-base') fail('closedBehavior 必须是 restore-base');
-    if (!slug(raw.character?.id) || !text(raw.character?.name).trim()) fail('角色无效');
+    if (!object(raw) || raw.version !== 2 || raw.kind !== 'layered-static-sprites') fail((globalThis.__dshTavernT?.("layeredSprite.672d372d") ?? "不支持的 manifest 版本"));
+    if (raw.closedBehavior !== 'restore-base') fail((globalThis.__dshTavernT?.("layeredSprite.49cfc4f5") ?? "closedBehavior 必须是 restore-base"));
+    if (!slug(raw.character?.id) || !text(raw.character?.name).trim()) fail((globalThis.__dshTavernT?.("layeredSprite.0e04d2c7") ?? "角色无效"));
     function atlas(value) {
-        if (!object(value) || !dimension(value.width) || !dimension(value.height) || !object(value.frames) || !Object.keys(value.frames).length || Object.keys(value.frames).length > 256) fail('atlas 无效');
+        if (!object(value) || !dimension(value.width) || !dimension(value.height) || !object(value.frames) || !Object.keys(value.frames).length || Object.keys(value.frames).length > 256) fail((globalThis.__dshTavernT?.("layeredSprite.5e43e68c") ?? "atlas 无效"));
         const frames = {};
         for (const [id, entry] of Object.entries(value.frames)) {
-            if (!slug(id)) fail('frame ID 无效');
+            if (!slug(id)) fail((globalThis.__dshTavernT?.("layeredSprite.227909be") ?? "frame ID 无效"));
             const r = rect(entry, value.width, value.height);
-            if (Object.values(frames).some(p => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y)) fail('atlas frame 重叠');
+            if (Object.values(frames).some(p => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y)) fail((globalThis.__dshTavernT?.("layeredSprite.9b1b0112") ?? "atlas frame 重叠"));
             // replacement is opt-in; legacy frames remain alpha-over.
             if (entry.replace !== undefined && typeof entry.replace !== 'boolean') fail('Invalid frame replace flag');
             frames[id] = { ...r, ...(entry.replace !== undefined ? { replace: entry.replace } : {}) };
@@ -43,48 +43,48 @@ function layeredSpriteManifest(raw, mode = 'path') {
         const out = {};
         for (const [key, id] of Object.entries(value)) {
             if (!keys.includes(key)) fail('mouthFrames requires exactly closed/small/mid/open; unexpected key: ' + key);
-            if (!Object.hasOwn(frames, id)) fail('口型映射不存在');
+            if (!Object.hasOwn(frames, id)) fail((globalThis.__dshTavernT?.("layeredSprite.6b857787") ?? "口型映射不存在"));
             out[key] = id;
         }
         return out;
     }
     const mouthAtlas = raw.mouthAtlas === undefined ? undefined : atlas(raw.mouthAtlas), mouthSets = {};
     if (raw.mouthSets !== undefined) {
-        if (!object(raw.mouthSets) || Object.keys(raw.mouthSets).length > 128) fail('mouthSets 无效');
+        if (!object(raw.mouthSets) || Object.keys(raw.mouthSets).length > 128) fail((globalThis.__dshTavernT?.("layeredSprite.448559c7") ?? "mouthSets 无效"));
         for (const [id, value] of Object.entries(raw.mouthSets)) {
-            if (!slug(id, 160)) fail('mouthSet ID 无效');
+            if (!slug(id, 160)) fail((globalThis.__dshTavernT?.("layeredSprite.ccb96264") ?? "mouthSet ID 无效"));
             mouthSets[id] = atlas(value);
         }
     }
-    if (!Array.isArray(raw.states) || !raw.states.length) fail('至少需要一个状态');
+    if (!Array.isArray(raw.states) || !raw.states.length) fail((globalThis.__dshTavernT?.("layeredSprite.6dab7c17") ?? "至少需要一个状态"));
     const seen = new Set();
     const states = raw.states.map(s => {
-        if (!object(s) || !slug(s.id) || seen.has(s.id)) fail('状态 ID 无效或重复');
+        if (!object(s) || !slug(s.id) || seen.has(s.id)) fail((globalThis.__dshTavernT?.("layeredSprite.4dfb1a28") ?? "状态 ID 无效或重复"));
         seen.add(s.id);
-        if (s.mouthSet !== undefined && (!slug(s.mouthSet, 160) || !Object.hasOwn(mouthSets, s.mouthSet))) fail('mouthSet 不存在');
+        if (s.mouthSet !== undefined && (!slug(s.mouthSet, 160) || !Object.hasOwn(mouthSets, s.mouthSet))) fail((globalThis.__dshTavernT?.("layeredSprite.5fbafc1b") ?? "mouthSet 不存在"));
         const selectedAtlas = s.mouthSet === undefined ? mouthAtlas : mouthSets[s.mouthSet];
         const frames = selectedAtlas?.frames || {};
         const mouthFrames = mapping(s.mouthFrames, SPRITE_EVENTS, frames), initialPhoneme = s.initialPhoneme ?? 'closed';
-        if (!SPRITE_EVENTS.includes(initialPhoneme)) fail('initialPhoneme 无效');
+        if (!SPRITE_EVENTS.includes(initialPhoneme)) fail((globalThis.__dshTavernT?.("layeredSprite.fdc20f45") ?? "initialPhoneme 无效"));
         if (s.closedMouthFrame !== undefined) {
-            if (!Object.hasOwn(frames, s.closedMouthFrame) || mouthFrames.closed && mouthFrames.closed !== s.closedMouthFrame) fail('closed 映射冲突');
+            if (!Object.hasOwn(frames, s.closedMouthFrame) || mouthFrames.closed && mouthFrames.closed !== s.closedMouthFrame) fail((globalThis.__dshTavernT?.("layeredSprite.98fc275a") ?? "closed 映射冲突"));
             mouthFrames.closed = s.closedMouthFrame;
         }
-        if (initialPhoneme !== 'closed' && !mouthFrames.closed) fail('张口底图需要真正的闭口 patch');
+        if (initialPhoneme !== 'closed' && !mouthFrames.closed) fail((globalThis.__dshTavernT?.("layeredSprite.d7b2b350") ?? "张口底图需要真正的闭口 patch"));
         const staticState = s.stage?.mouth === undefined && s.portrait?.mouth === undefined;
-        if (staticState && (Object.keys(mouthFrames).length || Object.keys(s.stage?.mouthByFrame || {}).length || Object.keys(s.portrait?.mouthByFrame || {}).length)) fail('静态状态不能引用口型');
+        if (staticState && (Object.keys(mouthFrames).length || Object.keys(s.stage?.mouthByFrame || {}).length || Object.keys(s.portrait?.mouthByFrame || {}).length)) fail((globalThis.__dshTavernT?.("layeredSprite.2e21ab83") ?? "静态状态不能引用口型"));
         function view(v) {
-            if (!object(v) || !dimension(v.width) || !dimension(v.height)) fail('视图尺寸无效');
+            if (!object(v) || !dimension(v.width) || !dimension(v.height)) fail((globalThis.__dshTavernT?.("layeredSprite.58204dea") ?? "视图尺寸无效"));
             const out = { src: source(v.src), width: v.width, height: v.height };
             if (!staticState) {
                 out.mouth = viewRect(v.mouth, v.width, v.height);
                 if (!SPRITE_EVENTS.every(key => Object.hasOwn(v.mouthFrames || mouthFrames, key))) fail('mouthFrames requires closed/small/mid/open');
             }
             if (v.mouthByFrame !== undefined) {
-                if (!object(v.mouthByFrame)) fail('mouthByFrame 无效');
+                if (!object(v.mouthByFrame)) fail((globalThis.__dshTavernT?.("layeredSprite.98ed7f05") ?? "mouthByFrame 无效"));
                 out.mouthByFrame = {};
                 for (const [id, r] of Object.entries(v.mouthByFrame)) {
-                    if (!Object.hasOwn(frames, id)) fail('mouthByFrame frame 不存在');
+                    if (!Object.hasOwn(frames, id)) fail((globalThis.__dshTavernT?.("layeredSprite.7b48013d") ?? "mouthByFrame frame 不存在"));
                     out.mouthByFrame[id] = viewRect(r, v.width, v.height);
                 }
             }
@@ -100,12 +100,12 @@ function layeredSpriteManifest(raw, mode = 'path') {
         }
         return { id: s.id, label: text(s.label || s.id), emotion: text(s.emotion || s.id, 64), initialPhoneme, mouthFrames, ...(s.mouthSet !== undefined ? { mouthSet: s.mouthSet } : {}), stage: view(s.stage), portrait: view(s.portrait) };
     });
-    if (raw.defaultState !== undefined && !seen.has(raw.defaultState)) fail('默认状态不存在');
+    if (raw.defaultState !== undefined && !seen.has(raw.defaultState)) fail((globalThis.__dshTavernT?.("layeredSprite.d240ea4e") ?? "默认状态不存在"));
     return { version: raw.version, kind: raw.kind, closedBehavior: 'restore-base', character: { id: raw.character.id, name: text(raw.character.name) }, defaultState: raw.defaultState || (seen.has('calm') ? 'calm' : states[0].id), ...(mouthAtlas ? { mouthAtlas } : {}), ...(raw.mouthSets !== undefined ? { mouthSets } : {}), states };
 }
 function layeredSpriteBlink(raw, width, height, source = layeredSpritePath) {
     const r = raw && raw.rect;
-    if (!raw || typeof raw !== 'object' || !Array.isArray(r) || r.length !== 4 || !r.every(Number.isInteger) || r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 || r[0] + r[2] > width || r[1] + r[3] > height) throw new Error('blink 无效');
+    if (!raw || typeof raw !== 'object' || !Array.isArray(r) || r.length !== 4 || !r.every(Number.isInteger) || r[0] < 0 || r[1] < 0 || r[2] <= 0 || r[3] <= 0 || r[0] + r[2] > width || r[1] + r[3] > height) throw new Error((globalThis.__dshTavernT?.("layeredSprite.12196b2f") ?? "blink 无效"));
     return { closed: source(raw.closed), ...(raw.half !== undefined ? { half: source(raw.half) } : {}), rect: [...r], ...(raw.blend === 'replace' ? { blend: 'replace' } : {}) };
 }
 function layeredSpriteMapAssets(pack, map) {
@@ -114,7 +114,7 @@ function layeredSpriteMapAssets(pack, map) {
 }
 function layeredSpriteAssets(pack) {
     const out = new Map();
-    const add = (src, w, h) => { if (out.has(src) && String(out.get(src)) !== String([w, h])) throw new Error('分层素材同一资源尺寸冲突'); out.set(src, [w, h]); };
+    const add = (src, w, h) => { if (out.has(src) && String(out.get(src)) !== String([w, h])) throw new Error((globalThis.__dshTavernT?.("layeredSprite.adcb01e3") ?? "分层素材同一资源尺寸冲突")); out.set(src, [w, h]); };
     for (const atlas of [pack.mouthAtlas, ...Object.values(pack.mouthSets || {})].filter(Boolean)) add(atlas.src, atlas.width, atlas.height);
     for (const s of pack.states) for (const v of [s.stage, s.portrait]) { add(v.src, v.width, v.height); if (v.mouthOcclusionMask) add(v.mouthOcclusionMask, v.width, v.height); }
     return out;

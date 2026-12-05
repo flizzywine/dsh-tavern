@@ -25,13 +25,13 @@ test('sending during a silent settlement waits for its failure receipt, then sta
     // the tasks the next turn waits for (upstream workflow.beforeNextTurn: settlement, plugin tasks).
     queueBackground:id=>jobs.start(id),beforeNextTurn:chat=>jobs.pending(chat.id),
     turns:{async finalize(){},async discard(){},async prepare(){
-      assert.equal(chat.settleStatus,'failed');assert.match(chat.settleError,/90 秒/)
+      assert.equal(chat.settleStatus,'failed');assert.match(chat.settleError,/300 秒/)
       assert.deepEqual(chat.variables,{location:'last-confirmed'});prepared++
     }}
   })
   const next=handoff.prepare({sessionId:'s',turn:10,userText:'前往医院'})
   await new Promise(resolve=>setImmediate(resolve))
-  t.mock.timers.tick(89999)
+  t.mock.timers.tick(299999)
   assert.equal(prepared,0)
   t.mock.timers.tick(1)
   await Promise.all([previous,next])
@@ -195,4 +195,27 @@ test('空回/报错结束的回合立即取消流式呈现且不触发后台任�
     ['recordFailure', 'UNKNOWN'],
     ['discard', 7]
   ])
+})
+
+test('没有待结算变量时，已提交正文仍可启动结算后插件任务', async () => {
+  const queued = []
+  let hasAfterTasks = false
+  const handoff = createForegroundHandoff({
+    store: { async chatForSession() { return { id: 'chat-1' } } },
+    tasks: { activity() { return { phase: 'idle' } } },
+    turns: { async finalize() { return { saved: true } }, async prepare() {}, async discard() {} },
+    defer: work => work(),
+    hasAfterTasks: async () => hasAfterTasks,
+    queueBackground: async (id, options) => queued.push({ id, ...options }),
+  })
+  await handoff.finalize({ sessionId: 's', turn: 1 })
+  assert.equal(handoff.end({ sessionId: 's', turn: 1, reason: 'completed' }), true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(queued, [])
+
+  hasAfterTasks = true
+  await handoff.finalize({ sessionId: 's', turn: 2 })
+  assert.equal(handoff.end({ sessionId: 's', turn: 2, reason: 'completed' }), true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(queued, [{ id: 'chat-1', afterOnly: true }])
 })

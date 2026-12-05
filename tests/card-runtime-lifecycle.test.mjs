@@ -607,3 +607,33 @@ test('真实父页和 Helper 沙箱互联：首个事件及完成回执都丢失
   assert.equal(h.errors.length, 0)
   h.runtime.dispose()
 })
+
+test('隐藏标签页上报 pageVisible=false 且未获权时不触发高频退避重试，切回可见时立即重领', async () => {
+  let visibilityState = 'hidden'
+  const visibilityListeners = new Set()
+  const h = execution()
+  h.window.document = {
+    get visibilityState() { return visibilityState },
+    addEventListener(type, fn) { if (type === 'visibilitychange') visibilityListeners.add(fn) },
+    removeEventListener(type, fn) { if (type === 'visibilitychange') visibilityListeners.delete(fn) }
+  }
+  h.respond((method, args) => method === 'claimTavernScriptWork' ? { active: args.pageActive === true, ready: false, event: null } : {})
+
+  h.module.sync('A', view())
+  await h.settle()
+  const firstClaim = h.calls.find(c => c.method === 'claimTavernScriptWork')
+  assert.equal(firstClaim.args.pageActive, false)
+  assert.equal(firstClaim.args.pageVisible, false)
+  const retryTimersWhileHidden = [...h.timers.values()].filter(timer => timer.delay <= 2000)
+  assert.equal(retryTimersWhileHidden.length, 0, '隐藏标签页不应启动 250ms..2000ms 高频重试')
+
+  visibilityState = 'visible'
+  for (const fn of visibilityListeners) fn()
+  await h.settle()
+  const claims = h.calls.filter(c => c.method === 'claimTavernScriptWork')
+  assert.equal(claims.length, 2)
+  assert.equal(claims[1].args.pageActive, true)
+  assert.equal(claims[1].args.pageVisible, true)
+  assert.equal(h.module.inspect().active, true)
+  h.module.dispose()
+})

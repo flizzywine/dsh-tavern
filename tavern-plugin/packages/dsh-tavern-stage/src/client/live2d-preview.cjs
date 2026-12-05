@@ -370,7 +370,7 @@ function Live2dFigurePreview(props) {
     const ring = !still && status !== "error" && status !== "missing" && reveal !== "shown";
     return h("div", { ref: root, className: "fork-live2d-preview", "data-status": status, "data-interactive": props.interactive || undefined, role: status === "missing" ? "group" : "img", "aria-label": props.label || "Live2D", "aria-busy": status === "loading" || undefined,
             tabIndex: props.interactive && status === "ready" ? 0 : undefined,
-            title: props.interactive && status === "ready" ? "拖动平移 · 滚轮缩放 · 双击复位" : undefined },
+            title: props.interactive && status === "ready" ? (globalThis.__dshTavernT?.("assetPackFigureUi.8db41248") ?? "拖动平移 · 滚轮缩放 · 双击复位") : undefined },
         under ? h("div", { className: "fork-live2d-preview-fallback" }, under) : null,
         status === "missing" && h(CubismCoreEntry, { request: rpc }),
         h("div", { className: "fork-live2d-preview-canvas", ref: host, "aria-hidden": true, "data-reveal": reveal,

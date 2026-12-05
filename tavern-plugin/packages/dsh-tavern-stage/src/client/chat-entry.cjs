@@ -19,7 +19,7 @@ function own(cleanup) {
 // Icon-only: the stage glyph is drawn by CSS (theme.css "chat stage entry"), so the button adds no text to the
 // paragraph (copying prose never picks up a label); the tooltip and the accessible name carry the words.
 function StageEnterHere(props) {
-    return React.createElement('button', { type: 'button', className: 'fork-stage-enter-here', 'aria-label': '从这里进入舞台', title: '从这里进入舞台',
+    return React.createElement('button', { type: 'button', className: 'fork-stage-enter-here', 'aria-label': (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台"), title: (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台"),
         onClick: event => { event.preventDefault(); event.stopPropagation(); galEnter(props.sessionId, props.target || { turn: props.turn, para: props.para }); } });
 }
 // The entry sits at the end of the bubble's last line: the row renders it (props.enter) inside its text block.
@@ -66,7 +66,7 @@ function stageEntryButton(doc) {
     // Same element StageEnterHere renders: icon-only, the glyph is CSS.
     const button = doc.createElement('button');
     button.type = 'button'; button.className = 'fork-stage-enter-here';
-    button.setAttribute('aria-label', '从这里进入舞台'); button.title = '从这里进入舞台';
+    button.setAttribute('aria-label', (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台")); button.title = (globalThis.__dshTavernT?.("stageChatEntry.f2b90f76") ?? "从这里进入舞台");
     return button;
 }
 function StageMarkdown(props) {

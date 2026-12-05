@@ -152,6 +152,15 @@ test('what the live context holds decides the update: a rewound update is sent a
   assert.equal(g.writes, 1)
 })
 
+test('a silent green stage actor gets the same handle as on a keyword hit, without recalling the rest of the pack', async () => {
+  const actors=[figure('actor_aki','Aki',{mode:'constant'}),figure('actor_ben','Ben'),figure('actor_roz','Roz')]
+  const stage=game(actors), mention=game(actors)
+  stage.chat.messages.push({role:'assistant',text:'Silence.',stageDirectionAssetPacks:{end:{cast:['actor_ben']}}})
+  const quiet=(await stage.turn(1)).prefix
+  assert.equal(quiet,(await mention.turn(1,'Ben')).prefix)
+  assert.match(quiet,/\|Aki/); assert.match(quiet,/\|Ben/); assert.doesNotMatch(quiet,/\|Roz/)
+})
+
 // owner 11-24: 正文1 / 名单（ABC）/ 正文2 / 正文3 / 追加名单（D）/ 正文4 / 正文5 / 追加名单（E）/ ---压缩--- / 名单（ABCDE）
 test('compaction rebuilds the roster by the rule plus every speaker told this session, and the updates fold into it', async () => {
   const g = game(['A', 'B', 'C', 'D', 'E'].map(name => figure('actor_' + name.toLowerCase(), 'Hero' + name)))

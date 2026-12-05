@@ -33,13 +33,13 @@ function leave(sessionId, id) {
     later(() => { entry.items = entry.items.filter(value => value.id !== id); emit(entry); }, LEAVE_MS);
 }
 function push(sessionId, toast) {
-    if (disposed) throw new Error('舞台已关闭');
+    if (disposed) throw new Error((globalThis.__dshTavernT?.("stageToasts.dbb3352a") ?? "舞台已关闭"));
     const text = typeof toast?.text === 'string' ? toast.text.trim() : '';
-    if (!text || [...text].length > TEXT_MAX) throw new Error('toast 需要 1–' + TEXT_MAX + ' 字的文字');
+    if (!text || [...text].length > TEXT_MAX) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageToasts.d8d392d8", { p0: TEXT_MAX }) : ('toast 需要 1–' + TEXT_MAX + ' 字的文字')));
     const type = toast.type === undefined ? 'info' : toast.type;
-    if (!TYPES.has(type)) throw new Error('toast 的 type 只接受 info、success、warning、error');
+    if (!TYPES.has(type)) throw new Error((globalThis.__dshTavernT?.("stageToasts.8ef1c4a5") ?? "toast 的 type 只接受 info、success、warning、error"));
     const tag = toast.tag === undefined ? '' : toast.tag;
-    if (typeof tag !== 'string' || tag.length > TAG_MAX) throw new Error('toast 的 tag 是最多 ' + TAG_MAX + ' 字的文字');
+    if (typeof tag !== 'string' || tag.length > TAG_MAX) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageToasts.7b0ad255", { p0: TAG_MAX }) : ('toast 的 tag 是最多 ' + TAG_MAX + ' 字的文字')));
     const entry = bucket(sessionId), standing = entry.items.filter(item => !item.leaving);
     const same = standing.find(item => tag ? item.tag === tag : !item.tag && item.text === text && item.type === type);
     // shown: a new number each time it is (re)shown, so its timer starts over and it plays its arrival again

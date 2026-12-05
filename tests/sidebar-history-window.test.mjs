@@ -13,8 +13,9 @@ const hostSidebar = `<!doctype html>
 <style>
   body { margin: 0; }
   .host_root { display: flex; flex-direction: column; height: 100vh; width: 320px; }
-  .host_scrollRegion { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+  .host_scrollRegion { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
   [data-sidebar-scrollport] { display: grid; grid-template-columns: 4px minmax(0, 1fr) 6px; grid-template-rows: 8px max-content 2px max-content; flex: 1; min-height: 0; align-content: start; overflow: hidden auto; }
+  .host_scrollFade { position: absolute; inset-inline: 0; bottom: 0; height: 24px; background: linear-gradient(to bottom, transparent, #fff); pointer-events: none; }
   .host_regionArea { grid-area: 4 / 2; display: flex; flex-direction: column; min-height: 0; }
   .host_footArea { display: flex; flex: none; height: 40px; }
 </style>
@@ -22,7 +23,7 @@ const hostSidebar = `<!doctype html>
   <aside class="host_root">
     <div class="host_scrollRegion"><div data-sidebar-scrollport><div class="host_regionArea">
       <main id="sidebar" data-slot="sidebar.workspaces"></main>
-    </div></div></div>
+    </div></div><span class="host_scrollFade" aria-hidden="true"></span></div>
     <div class="host_footArea" data-slot="sidebar.settings"><button>设置</button></div>
   </aside>
 </body>`
@@ -108,6 +109,7 @@ test('侧栏历史独立滚动并按屏追加，版本行固定在设置上方',
   })
   const shortHistory = await footerLayout()
   assert.ok(shortHistory.settingsGap >= 0 && shortHistory.settingsGap <= 24, JSON.stringify(shortHistory))
+  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.host_scrollFade')).display), 'none', '隐藏宿主 _scrollFade，避免压在版本行上')
 
   // 卡片模式是平铺列表；游玩模式默认把历史按卡分组收起，那条路径本来就不挂行。
   await page.getByRole('button', { name: '卡片', exact: true }).click()

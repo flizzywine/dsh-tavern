@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
@@ -544,13 +545,20 @@ public final class MainActivity extends Activity {
     // ---------------------------------------------------------------- 状态栏
 
     /** 状态栏区域的底色与图标深浅：浅底配深色图标，深底配浅色图标（酒馆切到深色主题时也看得清）。 */
+    @SuppressWarnings("deprecation")
     private void applyBarColor(int color) {
         if (color == barColor && root.getTag() != null) return;
         barColor = color;
         root.setTag(Boolean.TRUE);
         root.setBackgroundColor(color);
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT < 35) {
+            // Android 15 起才强制全面屏；更低版本上状态栏与导航栏透出 windowBackground，需同步窗口栏底色。
+            w.setStatusBarColor(color);
+            w.setNavigationBarColor(color);
+        }
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
-        WindowInsetsController c = getWindow().getInsetsController();
+        WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         c.setSystemBarsAppearance(light ? mask : 0, mask);
@@ -1628,24 +1636,71 @@ public final class MainActivity extends Activity {
     }
 
     private long backPressedAt;
+    private int backFallbackToken;
+    private Runnable backFallbackTimeout;
+
+    /** 当 WebView 历史为空（例如刚清历史或未命中 pushState）时，兜底询问页面关闭展开的移动端侧栏。 */
+    private static final String BACK_FALLBACK_JS = "(function(){try{"
+            + "if(typeof window.__dshTavernHandleBack==='function')return !!window.__dshTavernHandleBack();"
+            + "var f=document.querySelector('[data-mobile-nav=\"frame\"],[data-slot=\"root\"]>[class*=\"_frame\"][data-sidebar-drawer]');"
+            + "if(f&&(!f.hasAttribute('data-sidebar-collapsed')||f.getAttribute('data-sidebar-collapsed')==='false')){"
+            + "var b=document.querySelector('[data-mobile-nav=\"backdrop\"]');"
+            + "if(b&&b.style.pointerEvents!=='none'){b.click();return true;}"
+            + "var c=document.querySelector('.dsh-tavern-side-collapse,[data-mobile-nav=\"toggle\"]');"
+            + "if(c){c.click();return true;}}"
+            + "return false;}catch(x){return false;}})()";
+
+    private void cancelBackFallback() {
+        backFallbackToken++;
+        if (backFallbackTimeout != null) {
+            handler.removeCallbacks(backFallbackTimeout);
+            backFallbackTimeout = null;
+        }
+    }
+
+    private void handleRootBackPressed() {
+        // 酒馆根页按返回：2 秒内连按两次才回到启动页，防止误触
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (now - backPressedAt > 2000) {
+            backPressedAt = now;
+            Toast.makeText(this, "再按一次返回启动页", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        backPressedAt = 0;
+        showLauncher = true;
+        render();
+    }
 
     @Override
     public void onBackPressed() {
         if (web.getVisibility() == View.VISIBLE) {
-            if (web.canGoBack()) web.goBack();
-            else {
-                // 酒馆根页按返回：2 秒内连按两次才回到启动页，防止误触
-                long now = android.os.SystemClock.elapsedRealtime();
-                if (now - backPressedAt > 2000) {
-                    backPressedAt = now;
-                    Toast.makeText(this, "再按一次返回启动页", Toast.LENGTH_SHORT).show();
+            cancelBackFallback();
+            if (web.canGoBack()) {
+                backPressedAt = 0;
+                web.goBack();
+                return;
+            }
+            final int token = ++backFallbackToken;
+            Runnable timeout = () -> {
+                if (token != backFallbackToken || web.getVisibility() != View.VISIBLE) return;
+                backFallbackToken++;
+                backFallbackTimeout = null;
+                handleRootBackPressed();
+            };
+            backFallbackTimeout = timeout;
+            handler.postDelayed(timeout, 300);
+            web.evaluateJavascript(BACK_FALLBACK_JS, value -> {
+                if (token != backFallbackToken) return;
+                handler.removeCallbacks(timeout);
+                backFallbackTimeout = null;
+                if ("true".equals(value)) {
+                    backPressedAt = 0;
                     return;
                 }
-                backPressedAt = 0;
-                showLauncher = true;
-                render();
-            }
+                if (web.getVisibility() == View.VISIBLE) handleRootBackPressed();
+            });
         } else {
+            cancelBackFallback();
             moveTaskToBack(true); // 服务继续在后台运行
         }
     }
@@ -1653,6 +1708,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (rescueScanDialog != null && rescueScanDialog.isShowing()) rescueScanDialog.dismiss();
+        cancelBackFallback();
         handler.removeCallbacks(poll);
         unregisterReceiver(installReceiver);
         if (downloads != null) downloads.destroy();

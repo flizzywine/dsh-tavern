@@ -4,7 +4,7 @@
             let disposed = false;
             let clearLocalEvents = null;
             function closedError() {
-                const error = new Error("事件运行时已关闭，等待已取消");
+                const error = new Error((globalThis.__dshTavernT?.("helperEventApi.362a88ef") ?? "事件运行时已关闭，等待已取消"));
                 error.name = "AbortError";
                 return error;
             }
@@ -32,7 +32,7 @@
                 }
                 function listen(name, handler, position, once) {
                     assertOpen();
-                    if (typeof handler !== "function") throw new TypeError("事件监听器必须是函数");
+                    if (typeof handler !== "function") throw new TypeError((globalThis.__dshTavernT?.("common.7d23103f") ?? "事件监听器必须是函数"));
                     name = eventName(name);
                     let entries = listeners.get(name) || new Set();
                     let entry = Array.from(entries).find(item => item.handler === handler);
@@ -73,7 +73,7 @@
                 };
             }
             if (typeof target.eventOn !== "function" || typeof target.eventOff !== "function" || typeof target.eventEmit !== "function") {
-                throw new TypeError("事件工具需要已有事件总线或 localEvents 选项");
+                throw new TypeError((globalThis.__dshTavernT?.("helperEventApi.419e3ce7") ?? "事件工具需要已有事件总线或 localEvents 选项"));
             }
             target.eventEmitAndWait = async function () {
                 assertOpen();
@@ -119,14 +119,14 @@
                 return waitFor(name, function (args) { return { ready: true, value: args }; });
             };
             function globalName(name) {
-                if (typeof name !== "string" || !name || name === "__proto__") throw new TypeError("全局接口名称无效");
+                if (typeof name !== "string" || !name || name === "__proto__") throw new TypeError((globalThis.__dshTavernT?.("helperEventApi.ec5b738d") ?? "全局接口名称无效"));
                 return name;
             }
             function settled(value) { return value !== undefined && !(value && value.__dshBootstrap === true); }
             target.initializeGlobal = function (name, value) {
                 assertOpen();
                 name = globalName(name);
-                if (!Reflect.set(target, name, value)) throw new TypeError("全局接口不可写: " + name);
+                if (!Reflect.set(target, name, value)) throw new TypeError((globalThis.__dshTavernT ? globalThis.__dshTavernT("helperEventApi.254e8d45", { p0: name }) : ("全局接口不可写: " + name)));
                 return target.eventEmitAndWait("global_" + name + "_initialized");
             };
             target.waitGlobalInitialized = async function (name) {

@@ -5,11 +5,14 @@ import assert from 'node:assert/strict'
 import path from 'node:path'
 import os from 'node:os'
 import fsPromises from 'node:fs/promises'
+import { Readable } from 'node:stream'
 import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, lstat, utimes } from 'node:fs/promises'
 import { createAssetPackService } from '../src/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
 import { checkedPath } from '../src/pack-v2/storage.js'
+import { castingVoiceKey } from '../src/pack-v2/library-search.js'
 import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
+import { upgradePackImages, upgradeFigureImages } from '../src/pack-v2/image-schema-upgrade.js'
 import skinContract from '../src/shared/stage-skin.cjs'
 import { writeZip } from '../src/zip.js'
 import { syntheticPack, png, digest, PACK_ID, FIGURE_ID, OTHER_PACK_ID } from '../../../../tests/fixtures/asset-packs/pack.mjs'
@@ -59,6 +62,27 @@ test('a skin performance page round-trips as revision-bound HTML bytes', async t
   await assert.rejects(service.inspectImport({bytes}), /not UTF-8 HTML/)
 })
 
+test('a carried pack skips an incompatible skin, not its other assets or integrity checks', async t => {
+  const {service} = await fixture(t, {}, createBuiltAssetPackService)
+  const pack = await syntheticPack()
+  const id = 'new-skin', entry = 'bundles/' + id + '/skin.json'
+  pack.manifest.assets.push({kind:'skins',id,name:'New skin',recall:{mode:'constant',keywords:[]},directorNote:'',bundleKey:id,entry:'skin.json'})
+  pack.manifest.bundles[id] = {kind:'skin',entry:'skin.json'}
+  pack.files.set(entry,jsonBytes({...skinContract.BUILTIN_STAGE_SKINS.classic,id,newOptionalField:true}))
+  await sealPack(pack.manifest,pack.files)
+  const inspect = (strictSkins, tamper) => service.inspectImportEntries({uploadHash:'a'.repeat(64),strictSkins,
+    entries:[['manifest.json',jsonBytes(pack.manifest)],...pack.files].map(([path,data]) => ({path,size:data.length,
+      stream:() => Readable.from([tamper && path === entry ? Buffer.alloc(data.length) : data])}))})
+  await assert.rejects(inspect(true), rejected('INVALID_SKIN'))
+  await assert.rejects(inspect(false, true), rejected('CONTENT_HASH_MISMATCH'))
+  const preview = await inspect(false)
+  assert.deepEqual(preview.skippedSkins,[{id,name:'New skin'}])
+  const installed = snap(await service.applyImport({inspectionId:preview.inspectionId,expectedRevision:preview.expectedRevision,decision:'install'}))
+  assert.deepEqual(installed.figures,upgradePackImages(pack).figures)
+  assert.deepEqual(installed.manifest.assets,pack.manifest.assets.filter(asset => asset.kind !== 'skins'))
+  assert.ok(installed.manifest.files.every(file => !file.path.startsWith('bundles/' + id + '/')))
+})
+
 test('v2 is path-free, exports a complete byte-verified pack and preserves sprite state trees', async t => {
   const {service,root} = await fixture(t), pack = await syntheticPack()
   const result = await install(service,root,pack), current = snap(result)
@@ -66,8 +90,9 @@ test('v2 is path-free, exports a complete byte-verified pack and preserves sprit
   // inert HTML has no import script risk; persistent widget grants were retired.
   assert.equal('widgetRisks' in result,false)
   assert.equal('inspectWidgetPermissions' in service,false)
-  assert.deepEqual(current.figures,pack.figures)
-  assert.deepEqual(current.sprites,pack.sprites)
+  const stored = upgradePackImages(pack)
+  assert.deepEqual(current.figures,stored.figures)
+  assert.deepEqual(current.sprites,stored.sprites)
   assert.equal(JSON.stringify(current).includes(root),false)
   const exported = await service.exportPack({packId:PACK_ID,expectedRevision:current.revision})
   const preview = await service.inspectImport({bytes:(await readSmallArchive(exported))})
@@ -115,6 +140,7 @@ test('voice catalogue reads figures but never the sprite documents of a pack', a
   const row = result.voices.find(v => v.ref.packId === PACK_ID && v.ref.voiceId === voiceId)
   assert.equal(row.revision,initial.revision); assert.equal(row.packName,initial.manifest.name)
   assert.deepEqual(row.users.map(u => u.id),[FIGURE_ID]); assert.equal(row.previewFigureId,FIGURE_ID)
+  assert.equal(row.sound,castingVoiceKey(initial.manifest.voiceLibrary.voices[voiceId]),'the audible voice, the same for its copies in other packs')
   assert.ok(Object.keys(initial.manifest.sprites).length)
   await assert.rejects(fresh.getPackSnapshot({packId:PACK_ID}))
 })
@@ -463,8 +489,13 @@ test('resolution keeps full refs, missing/disabled diagnostics and change events
   assert.deepEqual(resolved[2].diagnostics,['asset-missing'])
   const figures = await service.resolveFigures({refs:[{packId:PACK_ID,figureId:FIGURE_ID},{packId:OTHER_PACK_ID,figureId:FIGURE_ID}]})
   assert.ok(figures[0].value); assert.deepEqual(figures[1].diagnostics,['figure-missing'])
+  const figureRefs = figures.map(row => row.ref)
+  assert.deepEqual(await service.figureProfiles({refs:figureRefs}), [{name:figures[0].value.name, work:initial.manifest.name,
+    description:figures[0].value.description, guidance:figures[0].value.guidance}, null])
   await service.patchFigure({packId:PACK_ID,figureId:FIGURE_ID,expectedRevision:initial.revision,patch:{enabled:false}})
-  assert.deepEqual((await service.resolveFigures({refs:[{packId:PACK_ID,figureId:FIGURE_ID}]}))[0].diagnostics,['figure-disabled'])
+  assert.deepEqual((await service.resolveFigures({refs:[figureRefs[0]]}))[0].diagnostics,['figure-disabled'])
+  assert.deepEqual(await service.figureProfiles({refs:figureRefs}), [null,null])
+  assert.throws(() => service.figureProfiles({refs:[{...figureRefs[0], path:'../manifest.json'}]}))
   assert.equal(events.length,2); assert.ok(events[1].figures.includes(FIGURE_ID)); assert.ok(events[1].revision)
   off()
 })
@@ -592,7 +623,7 @@ test('removeFigure atomically retires owned sprites and models, preserving share
   assert.deepEqual(next.manifest.figures,[otherId])
   assert.deepEqual(Object.keys(next.sprites),['casual'])
   assert.ok(next.manifest.bundles.casual)
-  assert.deepEqual(next.figures[otherId],other)
+  assert.deepEqual(next.figures[otherId],upgradeFigureImages(other,key => pack.sprites[key]).figure)
   await assert.rejects(service.removeFigure({packId:PACK_ID,figureId:otherId,expectedRevision:current.revision}),rejected('REVISION_CONFLICT'))
   const readLease = () => service.respondLease({ticket:lease.ticket,resource:'model.model3.json',request:new Request('http://localhost'+lease.url)})
   assert.equal((await readLease()).status,200,'the remaining figure still owns the same bundle')

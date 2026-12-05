@@ -3,10 +3,13 @@ import { withConversationReadLane } from './conversation-read-lanes.js'
 
 export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
   requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
-  presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, mvuSettlementReconciler,
+  presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
   logger = console,
+  delayMs = 1500,
 }) {
-  setImmediate(() => {
+  let cancelled = false
+  const start = () => {
+    if (cancelled) return
     requestPerformance.run('startup-history', '', () => withConversationReadLane('background', () => recoverRuntimeHistory(index, {
       recoverRegeneration: id => requestPerformance.stage('recovery.regeneration', () => recoverRegeneration(id)),
       readSlice: (...args) => requestPerformance.stage('recovery.page-store', () => chatPersistence.readSlice(...args)),
@@ -20,17 +23,29 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
       // Work started since startup belongs to this process.
       recoverHandoff: ids => requestPerformance.stage('recovery.handoff', () => foregroundHandoff.recover(ids, { startedBefore })),
       recoverCandidates: ids => requestPerformance.stage('recovery.candidates', () => candidateTasks.recover(ids, { startedBefore })),
+      recoverCompaction: ids => requestPerformance.stage('recovery.compaction', () => autoCompaction?.recoverOrphaned?.(ids, { startedBefore })),
       scanSettlement: () => mvuSettlementReconciler.scan(),
+      isCancelled: () => cancelled,
       logger,
-    }))).catch(error => logger.error('dsh-tavern: 后台恢复历史对话失败', error?.message || error))
-  })
+    }))).catch(error => { if (!cancelled) logger.error('dsh-tavern: 后台恢复历史对话失败', error?.message || error) })
+  }
+  const timer = delayMs > 0 ? setTimeout(start, delayMs) : setImmediate(start)
+  timer.unref?.()
+  return () => {
+    cancelled = true
+    if (delayMs > 0) clearTimeout(timer)
+    else clearImmediate(timer)
+  }
 }
 
 // Restart republishes sidebar metadata, not a new story observation. Actual
 // recovery writes still pass through the normal timeline/observer write ports.
-export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,scanSettlement,logger=console}) {
+export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,recoverCompaction=async()=>{},scanSettlement,isCancelled=()=>false,logger=console}) {
   const active=[]
   for (const row of index.chats || []) {
+    if (isCancelled()) return
+    await new Promise(resolve => setImmediate(resolve))
+    if (isCancelled()) return
     try { await recoverRegeneration(row.id) }
     catch (error) { logger.error('dsh-tavern: regeneration recovery failed',row.id,error?.message || error) }
     const selected=await readSlice(row.id,[],[...conversationSummaryFields,'bypassPlanId'])
@@ -45,8 +60,13 @@ export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlic
     } catch (error) { logger.warn('dsh-tavern: preset recovery failed',row.id,error) }
     await syncSummary(chat)
   }
+  if (isCancelled()) return
   await recoverHandoff(active)
+  if (isCancelled()) return
   await recoverCandidates(active)
+  if (isCancelled()) return
+  await recoverCompaction(active)
+  if (isCancelled()) return
   // Durable running operations must be converted before settlement scans them.
   void scanSettlement()
 }

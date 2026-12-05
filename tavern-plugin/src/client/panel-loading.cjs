@@ -12,7 +12,7 @@ const PANEL_ELAPSED_MS = 2000;
 const PANEL_SHAPES = {rows: 6, fields: 5, tiles: 8, line: 1};
 // Fixed, uneven widths (percent of the row) so the placeholders read as names of different lengths, never as a bar chart.
 const PANEL_WIDTHS = [46, 64, 38, 56, 72, 42, 60, 34];
-function panelElapsedText(ms) { return ms < PANEL_ELAPSED_MS ? '' : Math.floor(ms / 1000) + ' 秒'; }
+function panelElapsedText(ms) { return ms < PANEL_ELAPSED_MS ? '' : (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.186d77ca", { p0: Math.floor(ms / 1000) }) : (Math.floor(ms / 1000) + ' 秒')); }
 function panelSkeletonItem(h, shape, index, lead) {
     const share = PANEL_WIDTHS[index % PANEL_WIDTHS.length], style = {'--fork-skel-n': index, '--fork-skel-w': share + '%', '--fork-skel-k': share / 100};
     if (shape === 'tiles') return h('span', {key: index, className: 'fork-skel-item', style}, h('i', {className: 'fork-skel-tile'}), h('i', {className: 'fork-skel-caption'}));
@@ -22,7 +22,7 @@ function panelSkeletonItem(h, shape, index, lead) {
 }
 function PanelLoading(props) {
     const h = React.createElement, p = props || {};
-    const shape = Object.hasOwn(PANEL_SHAPES, p.shape) ? p.shape : 'rows', label = p.label || '正在载入…';
+    const shape = Object.hasOwn(PANEL_SHAPES, p.shape) ? p.shape : 'rows', label = p.label || (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…");
     const started = React.useRef(null);
     if (started.current === null) started.current = Date.now();
     const [elapsed, setElapsed] = React.useState(0);

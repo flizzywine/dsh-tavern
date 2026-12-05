@@ -27,7 +27,7 @@ function createStageSfx({Audio, audio:forkStageAudio, foreground:forkForeground,
         // The audio trace's source (audio-trace.cjs): authored.trace from the caller (a director event's op key,
         // the weather's thunder, a dice beat), else a plain SE.
         const trace = {reason: token != null ? 'event' : 'sfx', ref, label: authored?.name, ...authored?.trace};
-        forkStageAudio.bind(node, "sfx", url, {identity, ...authored, trace}); level(node, gain == null ? 1 : gain);
+        forkStageAudio.bind(node, authored?.layer === "ui" ? "ui" : "sfx", url, {identity, ...authored, trace}); level(node, gain == null ? 1 : gain);
         shots.add(node);
         const base = gain == null ? 1 : gain, steps = 10;
         // The cap counts the sound's own time: a shot paused in the background keeps its remainder.

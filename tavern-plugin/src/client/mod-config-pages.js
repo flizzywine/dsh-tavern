@@ -30,20 +30,20 @@ function useCfgFiles(rpc, modId, cardId) {
 // one confirmation. Disabled while the layer sets nothing.
 function CfgScope({ config }) {
     const h = React.createElement, [ask, setAsk] = React.useState(false), keys = config.data ? config.ownKeys() : [];
-    const card = config.scope === 'card' && !!config.cardId, label = card ? '清除本卡的全部修改' : '全部恢复默认';
+    const card = config.scope === 'card' && !!config.cardId, label = card ? (globalThis.__dshTavernT?.("modConfigPages.c571e931") ?? "清除本卡的全部修改") : (globalThis.__dshTavernT?.("common.3eb6aa0f") ?? "全部恢复默认");
     return h('div', { className: 'fork-cfg-scope-row' }, h(ScopeSwitch, { value: config.scope, onChange: config.setScope, cardName: config.cardName }),
         h(ResetButton, { label, disabled: !keys.length, onClick: () => setAsk(true) }),
-        ask ? h(ConfirmDialog, { title: label, confirmLabel: card ? '清除' : '恢复', danger: !card, onClose: () => setAsk(false),
-            body: card ? '本卡改过的 ' + keys.length + ' 项设置改回全局的值。' : '全局的 ' + keys.length + ' 项设置都恢复默认。',
+        ask ? h(ConfirmDialog, { title: label, confirmLabel: card ? (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除") : (globalThis.__dshTavernT?.("common.79748ca1") ?? "恢复"), danger: !card, onClose: () => setAsk(false),
+            body: card ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigPages.132cd25d", { p0: keys.length }) : ('本卡改过的 ' + keys.length + ' 项设置改回全局的值。')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigPages.915dca05", { p0: keys.length }) : ('全局的 ' + keys.length + ' 项设置都恢复默认。')),
             onConfirm: () => config.clearAll(keys) }) : null);
 }
 // The page's settings: one left-aligned list of compact rows (CfgField) with loading / read / write errors under it. `help` ({key: text}, modFieldHelp) gives a row its (?).
 function CfgList({ config, keys, help = {} }) {
-    const h = React.createElement, tip = key => { const field = config.fields.get(key), text = help[key]; return text ? h(Help, { text, label: (field?.label || key) + ' 说明' }) : undefined; };
+    const h = React.createElement, tip = key => { const field = config.fields.get(key), text = help[key]; return text ? h(Help, { text, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: field?.label || key }) : ((field?.label || key) + ' 说明')) }) : undefined; };
     return h(React.Fragment, null,
-        h(InlineGrid, { label: '设置', columns: 1, className: 'fork-cfg-list' },
+        h(InlineGrid, { label: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), columns: 1, className: 'fork-cfg-list' },
             config.data ? cfgUserKeys(config, keys).map(key => h(CfgField, { key, config, fieldKey: key, help: tip(key) })) : null),
-        !config.data ? config.error ? h(ErrorBox, { error: config.error, reload: config.reload }) : h(Spinner, { label: '正在载入' }) :
+        !config.data ? config.error ? h(ErrorBox, { error: config.error, reload: config.reload }) : h(Spinner, { label: (globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入") }) :
             config.error ? h(ErrorBox, { error: config.error, reload: config.reload }) : null);
 }
 // The page generated from a mod's config schema (docs/mod-authoring.md: a mod does not draw its settings page): the
@@ -69,13 +69,13 @@ function ModConfigList({ rpc, cardId, cardName, sessionId, modId, manifest, entr
 // clearCardVariableBinding on the stage page's CAS queue (writer.cardOp). A mapping kept by the retired items mod config is
 // read as the card's own (slot.legacy) until the data migration; choosing another writes the card binding, which wins.
 const ITEMS_TARGET = { kind: 'items', slot: 'inventory' };
-const ITEMS_HELP = '展示、获得、失去重要物品时在舞台上演出；获得和失去的数量以背包变量的结算为准。';
-const ITEMS_INVENTORY_HELP = '这张卡记录物品的变量（MVU 里的一个列表），只读不改。没有选时，自动找唯一像背包的列表。';
-const ITEMS_BAG_HELP = '当前聊天的背包，按物品的标签分组；一件物品可以在几个组里。';
-const ITEMS_FIELDS = [['name', '名称', 'string', true], ['count', '数量', 'number', true], ['id', '标识', 'string', false], ['owner', '持有人', 'string', false]];
-const ITEMS_ALIASES = { name: ['name', '名称', '物品名', '名字'], count: ['count', '数量'], id: ['id', '标识'], owner: ['owner', '持有人'] };
+const ITEMS_HELP = (globalThis.__dshTavernT?.("modConfigPages.4d21e752") ?? "展示、获得、失去重要物品时在舞台上演出；获得和失去的数量以背包变量的结算为准。");
+const ITEMS_INVENTORY_HELP = (globalThis.__dshTavernT?.("modConfigPages.855e90ad") ?? "这张卡记录物品的变量（MVU 里的一个列表），只读不改。没有选时，自动找唯一像背包的列表。");
+const ITEMS_BAG_HELP = (globalThis.__dshTavernT?.("modConfigPages.7e187aa7") ?? "当前聊天的背包，按物品的标签分组；一件物品可以在几个组里。");
+const ITEMS_FIELDS = [['name', (globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"), 'string', true], ['count', (globalThis.__dshTavernT?.("common.b9ae8931") ?? "数量"), 'number', true], ['id', (globalThis.__dshTavernT?.("modConfigPages.3537d5ef") ?? "标识"), 'string', false], ['owner', (globalThis.__dshTavernT?.("modConfigPages.845e1a2e") ?? "持有人"), 'string', false]];
+const ITEMS_ALIASES = { name: ['name', (globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"), (globalThis.__dshTavernT?.("modConfigPages.d7938770") ?? "物品名"), (globalThis.__dshTavernT?.("common.364bd1bf") ?? "名字")], count: ['count', (globalThis.__dshTavernT?.("common.b9ae8931") ?? "数量")], id: ['id', (globalThis.__dshTavernT?.("modConfigPages.3537d5ef") ?? "标识")], owner: ['owner', (globalThis.__dshTavernT?.("modConfigPages.845e1a2e") ?? "持有人")] };
 const ITEMS_AUTO = '\u0000auto', ITEMS_REF = '\u0000ref', ITEMS_PICK = '\u0000pick', ITEMS_MAP = '\u0000fields', ITEMS_NONE = '\u0000none';
-const ITEMS_STATUS = { 'type-mismatch': '背包变量的格式不对', unavailable: '读不到背包变量', missing: '变量里没有这个列表', 'too-large': '背包变量太大' };
+const ITEMS_STATUS = { 'type-mismatch': (globalThis.__dshTavernT?.("modConfigPages.f8fbb345") ?? "背包变量的格式不对"), unavailable: (globalThis.__dshTavernT?.("modConfigPages.f0749f26") ?? "读不到背包变量"), missing: (globalThis.__dshTavernT?.("modConfigPages.c34ec556") ?? "变量里没有这个列表"), 'too-large': (globalThis.__dshTavernT?.("modConfigPages.5dd31036") ?? "背包变量太大") };
 const itemsPointer = key => '/' + String(key).replace(/~/g, '~0').replace(/\//g, '~1');
 const itemsFieldKey = pointer => typeof pointer === 'string' && /^\/[^/]+$/.test(pointer) ? pointer.slice(1).replace(/~1/g, '/').replace(/~0/g, '~') : null;
 // The node of a picked list in the source tree (listModConfigSources), and the fields of its first rows (name → type).
@@ -162,8 +162,8 @@ function ItemsInventoryField({ ctx, state }) {
             .then(list => setSources((list?.sources || []).filter(source => source.id === 'mvu')), e => { asked.current = false; setProblem(errorText(e)); });
     };
     React.useEffect(() => { if (extra === 'pick') pick.current?.focus?.(); }, [extra]);
-    const help = h(Help, { text: ITEMS_INVENTORY_HELP, label: '背包 说明' });
-    if (!slot) return h(InlineRow, { label: '背包', help }, state.error ? null : h(Spinner, { label: '正在载入' }));
+    const help = h(Help, { text: ITEMS_INVENTORY_HELP, label: (globalThis.__dshTavernT?.("modConfigPages.54f7a419") ?? "背包 说明") });
+    if (!slot) return h(InlineRow, { label: (globalThis.__dshTavernT?.("modConfigPages.ff3d08fd") ?? "背包"), help }, state.error ? null : h(Spinner, { label: (globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入") }));
     const author = slot.source === 'author' ? slot.variable : null, legacy = !!slot.legacy, variable = draft || author;
     const write = (method, args) => {
         setBusy(true); setProblem('');
@@ -177,9 +177,9 @@ function ItemsInventoryField({ ctx, state }) {
     };
     // A candidate is another list to follow; the one already followed (自动's pick or the author's) is not offered twice.
     const statics = (slot.candidates || []).filter(row => row?.variable?.source === 'mvu' && row.variable.path && row.variable.path !== (author || slot.variable)?.path);
-    const options = [...(legacy ? [] : [{ value: ITEMS_AUTO, label: '自动' }]), ...(author ? [{ value: ITEMS_REF, label: '跟随 ' + author.path }] : []),
+    const options = [...(legacy ? [] : [{ value: ITEMS_AUTO, label: (globalThis.__dshTavernT?.("common.4afad877") ?? "自动") }]), ...(author ? [{ value: ITEMS_REF, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("modConfigPages.7a6f64aa", { p0: author.path }) : ('跟随 ' + author.path)) }] : []),
         ...statics.map(row => ({ value: 'static:' + row.variable.path, label: row.variable.path })),
-        { value: ITEMS_PICK, label: '选择变量…' }, ...(variable ? [{ value: ITEMS_MAP, label: '对应字段…' }] : [])];
+        { value: ITEMS_PICK, label: (globalThis.__dshTavernT?.("common.185fdb55") ?? "选择变量…") }, ...(variable ? [{ value: ITEMS_MAP, label: (globalThis.__dshTavernT?.("modConfigPages.3287a902") ?? "对应字段…") }] : [])];
     const choose = value => {
         if (value === ITEMS_AUTO) { setDraft(null); setExtra(null); return author && !legacy ? write('clearCardVariableBinding', {}) : null; }
         if (value === ITEMS_PICK) { needSources(); setExtra('pick'); return null; }
@@ -187,9 +187,9 @@ function ItemsInventoryField({ ctx, state }) {
         const row = statics.find(item => 'static:' + item.variable.path === value);
         return row ? save({ path: row.variable.path, fields: { ...(row.variable.fields || {}) } }) : null;
     };
-    const count = live && slot.variable && slot.status === 'ready' && Array.isArray(slot.value) ? slot.value.length + ' 项' : '';
-    const shown = [!author && slot.variable ? slot.variable.path : '', count].filter(Boolean).join(' · ') || (slot.variable ? '' : '未找到');
-    const warn = live && slot.variable && slot.status !== 'ready' ? ITEMS_STATUS[slot.status] || '读不到背包变量' : '';
+    const count = live && slot.variable && slot.status === 'ready' && Array.isArray(slot.value) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: slot.value.length }) : (slot.value.length + ' 项')) : '';
+    const shown = [!author && slot.variable ? slot.variable.path : '', count].filter(Boolean).join(' · ') || (slot.variable ? '' : (globalThis.__dshTavernT?.("modConfigPages.df5ccaf0") ?? "未找到"));
+    const warn = live && slot.variable && slot.status !== 'ready' ? ITEMS_STATUS[slot.status] || (globalThis.__dshTavernT?.("modConfigPages.f0749f26") ?? "读不到背包变量") : '';
     const trail = [shown ? h('span', { key: 'shown', className: 'fork-cfg-meta fork-cfg-shown' }, shown) : null, warn ? h(HintLine, { key: 'warn', compact: true, text: warn }) : null, busy ? h(Spinner, { key: 'busy' }) : null];
     const keys = variable ? itemsRecordKeys(itemsNode(sources, { source: 'mvu', path: variable.path })) : new Map();
     for (const pointer of Object.values(variable?.fields || {})) { const key = itemsFieldKey(pointer); if (key !== null && !keys.has(key)) keys.set(key, null); }
@@ -197,15 +197,15 @@ function ItemsInventoryField({ ctx, state }) {
         const current = variable.fields?.[key] || '', options = [...keys].filter(([, kind]) => !kind || kind === type).map(([name]) => ({ value: itemsPointer(name), label: name }));
         if (current && !options.some(option => option.value === current)) options.push({ value: current, label: current });
         return h(InlineField, { key, kind: 'menu', label, disabled: busy, value: current || ITEMS_NONE,
-            options: [...(required && current ? [] : [{ value: ITEMS_NONE, label: required ? '请选择' : '不使用' }]), ...options],
+            options: [...(required && current ? [] : [{ value: ITEMS_NONE, label: required ? (globalThis.__dshTavernT?.("modConfigPages.382f4b55") ?? "请选择") : (globalThis.__dshTavernT?.("modConfigPages.c3f69fac") ?? "不使用") }]), ...options],
             onCommit: next => { const fields = { ...(variable.fields || {}) }; if (next === ITEMS_NONE) delete fields[key]; else fields[key] = next; return save({ ...variable, fields }); } });
     };
     const below = [];
     if (extra === 'pick') below.push(h(DataPicker, { key: 'pick', sources, error: problem && !sources ? problem : '', value: author ? { source: 'mvu', path: author.path } : null, want: 'list', inline: true, inputRef: pick,
         onPick: ref => save({ path: ref.path, fields: itemsGuessFields(itemsRecordKeys(itemsNode(sources, ref))) }) }));
-    if (extra === 'fields' && variable) below.push(h(InlineGrid, { key: 'fields', label: '背包字段', columns: 1, className: 'fork-items-fields' }, ITEMS_FIELDS.map(fieldRow)));
+    if (extra === 'fields' && variable) below.push(h(InlineGrid, { key: 'fields', label: (globalThis.__dshTavernT?.("modConfigPages.79679d10") ?? "背包字段"), columns: 1, className: 'fork-items-fields' }, ITEMS_FIELDS.map(fieldRow)));
     if (problem && (extra !== 'pick' || sources)) below.push(h('p', { key: 'problem', className: 'ap-field-error', role: 'alert' }, problem));
-    const row = h(InlineField, { kind: 'menu', label: '背包', help, disabled: busy, className: 'fork-cfg-field is-bound', value: author ? ITEMS_REF : ITEMS_AUTO, options, trail, onCommit: choose });
+    const row = h(InlineField, { kind: 'menu', label: (globalThis.__dshTavernT?.("modConfigPages.ff3d08fd") ?? "背包"), help, disabled: busy, className: 'fork-cfg-field is-bound', value: author ? ITEMS_REF : ITEMS_AUTO, options, trail, onCommit: choose });
     return below.length ? h(React.Fragment, null, row, h('div', { className: 'fork-cfg-below', 'data-key': 'inventory',
         onKeyDown: e => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); setExtra(null); setDraft(null); } } }, below)) : row;
 }
@@ -213,7 +213,7 @@ function ItemsInventoryField({ ctx, state }) {
 function ItemsInventory({ ctx, state }) {
     const h = React.createElement, [filter, setFilter] = React.useState(null), slot = state.value?.slot;
     if (!state.value?.live || !slot?.variable || slot.status !== 'ready') return null;
-    const groups = modEntryGroups(ctx, 'props', 'core.items'), head = { title: '背包', help: ITEMS_BAG_HELP, foldKey: 'items:inventory', className: 'fork-items-bag' };
+    const groups = modEntryGroups(ctx, 'props', 'core.items'), head = { title: (globalThis.__dshTavernT?.("modConfigPages.ff3d08fd") ?? "背包"), help: ITEMS_BAG_HELP, foldKey: 'items:inventory', className: 'fork-items-bag' };
     if (groups.some(group => !group.items)) return h(StageSection, head, h(Loading));
     const view = itemsInventoryView(slot.value, groups);
     const current = filter === '' ? (view.untagged.length ? '' : null) : filter && view.groups.some(group => group.tag === filter) ? filter : null;
@@ -222,10 +222,10 @@ function ItemsInventory({ ctx, state }) {
     const chip = (id, label, icon) => h('button', { key: id === null ? '@all' : id === '' ? '@none' : id, type: 'button', className: 'ap-mod-chip fork-items-tag', 'aria-pressed': current === id, title: label, onClick: () => setFilter(id) },
         icon ? h(Thumb, { binding: ctx.binding, packId: icon.packId, hash: icon.hash, label, className: 'ap-mod-chip-art' }) : null, h('span', { className: 'fork-items-tag-name' }, label));
     return h(StageSection, { ...head, meta: view.total },
-        !view.total ? h(EmptyState, { compact: true, text: '背包是空的' }) : h(React.Fragment, null,
-            view.groups.length ? h('div', { className: 'ap-mod-chips fork-items-tags', role: 'group', 'aria-label': '按标签筛选' },
-                chip(null, '全部', null), view.groups.map(group => chip(group.tag, group.tag, group.icon)), view.untagged.length ? chip('', '未标记', null) : null) : null,
-            h('ul', { className: 'fork-items-bag-list', 'aria-label': current === null ? '背包' : '背包 · ' + (current || '未标记') },
+        !view.total ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT?.("modConfigPages.bd5e307b") ?? "背包是空的") }) : h(React.Fragment, null,
+            view.groups.length ? h('div', { className: 'ap-mod-chips fork-items-tags', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("modConfigPages.97040863") ?? "按标签筛选") },
+                chip(null, (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"), null), view.groups.map(group => chip(group.tag, group.tag, group.icon)), view.untagged.length ? chip('', (globalThis.__dshTavernT?.("modConfigPages.b1bbc793") ?? "未标记"), null) : null) : null,
+            h('ul', { className: 'fork-items-bag-list', 'aria-label': current === null ? (globalThis.__dshTavernT?.("modConfigPages.ff3d08fd") ?? "背包") : (globalThis.__dshTavernT?.("modConfigPages.cbb61162") ?? "背包 · ") + (current || (globalThis.__dshTavernT?.("modConfigPages.b1bbc793") ?? "未标记")) },
                 shown.map(item => h('li', { key: item.key, className: 'fork-items-bag-row', 'data-text': item.image ? undefined : true },
                     item.image ? h(Thumb, { binding: ctx.binding, packId: item.image.packId, hash: item.image.hash, label: item.name, className: 'fork-items-bag-art' }) : h('span', { className: 'fork-items-bag-art is-text', 'aria-hidden': true }, [...item.name][0]),
                     h('span', { className: 'fork-items-bag-name', title: item.name }, item.name),
@@ -235,12 +235,12 @@ function ItemsInventory({ ctx, state }) {
 // The page (StagePage sub-page; ‹ and Esc go back to 舞台设置, the focus returns to the 基础设置 row's 「›」).
 function StageItemsPage({ ctx, onBack }) {
     const h = React.createElement, state = useItemsSlot(ctx), missing = stageMissing('stage', ctx.active);
-    const toggle = stageSwitchTag(ctx, 'items', '物品', missing.length > 0);
+    const toggle = stageSwitchTag(ctx, 'items', (globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), missing.length > 0);
     return h('article', { className: 'ap-mod-detail fork-items-page', onKeyDown: subpageKeys(onBack) },
-        h(SubpageHead, { parent: '舞台设置', title: '物品', onBack, className: 'fork-mod-head', help: h(Help, { text: ITEMS_HELP, label: '物品 说明' }), tools: toggle }),
+        h(SubpageHead, { parent: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), title: (globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), onBack, className: 'fork-mod-head', help: h(Help, { text: ITEMS_HELP, label: (globalThis.__dshTavernT?.("modConfigPages.6d21a1d0") ?? "物品 说明") }), tools: toggle }),
         h('div', { className: 'fork-cfg-page', 'data-mod': 'core.items' },
-            h(StageSection, { title: '设置', foldKey: 'items:settings', className: 'fork-mod-settings' },
-                h(InlineGrid, { label: '物品设置', columns: 1, className: 'fork-cfg-list' },
+            h(StageSection, { title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), foldKey: 'items:settings', className: 'fork-mod-settings' },
+                h(InlineGrid, { label: (globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"), columns: 1, className: 'fork-cfg-list' },
                     ctx.binding.engineRpc ? h(StateSourceField, { rpc: ctx.binding.engineRpc, onChange: state.reload }) : null,
                     h(ItemsInventoryField, { ctx, state })),
                 h(ErrorBox, { error: state.error, reload: state.reload })),

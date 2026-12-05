@@ -60,17 +60,22 @@ test('切换游玩 / 卡片时回到该模式下最近用过的对话，而不�
   const { ctx } = fixture()
   const opened = []
   vm.runInContext(sourceFunction(cardList, 'tavernHistoryActivity'), ctx)
+  vm.runInContext(sourceFunction(sidebar, 'tavernSessionUiMode'), ctx)
+  const pluginTask = 'fixture/reading'
   Object.assign(ctx, {
+    pluginModeByTask: new Map([[pluginTask, { task: pluginTask }]]),
     summaries: { 'card-old': { updatedAt: 500 } }, groupOfMode: mode => mode === 'card' ? 'card' : 'play',
     openSessionWhenReady: async sessionId => { opened.push(sessionId) },
     unarchivedHistory: [
       { sessionId: 'card-new', mode: 'card', createdAt: 300, updatedAt: 300, lastOpenedAt: 300 },
       { sessionId: 'card-old', mode: 'card', createdAt: 100, updatedAt: 100, lastOpenedAt: 100 },
+      { sessionId: 'reading', mode: 'card', task: pluginTask, createdAt: 600, updatedAt: 600, lastOpenedAt: 600 },
       { sessionId: 'play-new', mode: 'story', requestMode: 'dsh', createdAt: 300, updatedAt: 300, lastOpenedAt: 300 },
       { sessionId: 'play-old', mode: 'story', requestMode: 'dsh', createdAt: 100, updatedAt: 100, lastOpenedAt: 900 },
     ],
   })
   await ctx.switchMode('card')
   await ctx.switchMode('play')
-  assert.deepEqual(opened, ['card-old', 'play-old'])
+  await ctx.switchMode('task:' + pluginTask)
+  assert.deepEqual(opened, ['card-old', 'play-old', 'reading'])
 })

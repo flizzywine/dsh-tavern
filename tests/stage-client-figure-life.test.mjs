@@ -32,11 +32,30 @@ test('figure taps preserve deliberate double tap, drag rejection and reduced mot
  const pointer={pointerId:1,isPrimary:true,button:0,clientX:10,clientY:10}
  tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:10})
  tap.galTapPointer(tracker,{...pointer,type:'pointerup',timeStamp:100})
+ assert.equal(tap.galTapGesture(tracker),false)
  assert.equal(tap.galTapDeliberate(tracker,{button:0,timeStamp:101}),true)
  tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:200})
  tap.galTapPointer(tracker,{...pointer,type:'pointermove',clientX:40,timeStamp:250})
  tap.galTapPointer(tracker,{...pointer,type:'pointerup',timeStamp:280})
+ // a drag is no click (no page turn); a slow press still is
+ assert.equal(tap.galTapGesture(tracker),true)
  assert.equal(tap.galTapDeliberate(tracker,{button:0,timeStamp:281}),false)
+ tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:300})
+ tap.galTapPointer(tracker,{...pointer,type:'pointerup',timeStamp:900})
+ assert.equal(tap.galTapGesture(tracker),false)
+ assert.equal(tap.galTapDeliberate(tracker,{button:0,timeStamp:901}),false)
+ // a press released outside the stage (no pointerup seen) does not make the next press a second finger
+ tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:1000})
+ tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:2000})
+ tap.galTapPointer(tracker,{...pointer,type:'pointerup',timeStamp:2050})
+ assert.equal(tap.galTapGesture(tracker),false)
+ assert.equal(tap.galTapDeliberate(tracker,{button:0,timeStamp:2051}),true)
+ // a second finger still spoils it
+ tap.galTapPointer(tracker,{...pointer,type:'pointerdown',timeStamp:3000})
+ tap.galTapPointer(tracker,{...pointer,pointerId:2,isPrimary:false,type:'pointerdown',timeStamp:3010})
+ tap.galTapPointer(tracker,{...pointer,type:'pointerup',timeStamp:3050})
+ assert.equal(tap.galTapGesture(tracker),true)
+ tracker.down=null
  const arm=tap.galTapArmState()
  assert.deepEqual(tap.galTapArm(arm,'figure',10,10,100),{claim:false,armed:false})
  assert.deepEqual(tap.galTapArm(arm,'figure',10,10,300),{claim:true,armed:true})

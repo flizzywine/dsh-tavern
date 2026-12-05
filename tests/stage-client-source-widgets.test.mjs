@@ -20,7 +20,7 @@ function fixture({prepare,...options}={}){
  const plugin=createStageSourceWidgets({React,window,document,storage:window.localStorage,foreground,
   views:{sourceDevice:{modId:'dsh.phone',presentation:'getStagePhonePresentation',glyph:'phone',mark:'mark',group:'group',threads:state=>state?.threads,prefs,min:()=>50},admission:{shown:{get:()=>true,settled:()=>Promise.resolve()}},scene:{rects:()=>[]}},
   sessions:()=>({owner:{getWidgetContext(){widgetReads++;return context}}}),sandbox:{theme:()=>null,stopSfx(){},scroll(){}},
-  playerErrorText:String,...options})
+  playerErrorText:String,useModOptions:()=>null,...options})
  const mount=document.querySelector('main'),root=createRoot(mount)
  return {plugin,mount,root,jobs,subscriptions,window,document,get observers(){return observers},get widgetReads(){return widgetReads},
   close(){try{plugin.dispose()}finally{act(()=>root.unmount());dom.window.close();Object.assign(globalThis,{window:previous.window,document:previous.document,IS_REACT_ACT_ENVIRONMENT:previous.act})}}}

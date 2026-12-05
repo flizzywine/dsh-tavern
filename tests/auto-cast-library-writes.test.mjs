@@ -72,7 +72,8 @@ test('one write creates figures with a voice, a 人设图 and their first still;
   assert.equal(pack.manifest.voiceLibrary.voices['auto-voice'].name, '元气少女')
   assert.ok(pack.manifest.blobs[cat.identitySettei.board])
   const outfit = cat.outfits[0]
-  assert.deepEqual([outfit.key, outfit.label, outfit.enabled, outfit.defaultEmotion], ['default', '默认', true, undefined])
+  // an image-pool outfit names its default 差分 (image-schema-upgrade.js)
+  assert.deepEqual([outfit.key, outfit.label, outfit.enabled, outfit.defaultEmotion], ['default', '默认', true, 'calm'])
   const avatar = selectFigureAvatar(cat, pack.sprites)
   assert.equal(avatar.hash, Object.values(outfit.sprite.assets)[0], 'the avatar is the still image\'s top crop')
   assert.ok(avatar.crop)
@@ -83,19 +84,35 @@ test('one write creates figures with a voice, a 人设图 and their first still;
   ], {joy:png([255, 220, 0])})
   pack = await f.service.getPackSnapshot({packId:first.packId})
   const sprite = pack.sprites[pack.figures[cat.id].outfits[0].sprite.manifestKey]
-  assert.deepEqual(Object.keys(sprite.emotions).sort(), ['calm', 'joy'])
+  assert.deepEqual(Object.keys(sprite.images).sort(), ['calm', 'joy'])
   assert.equal(pack.figures[cat.id].guidance, '只在观众席出现')
   assert.equal(pack.figures[stall.id].outfits[0].defaultEmotion, 'joy', 'until 平和 is drawn the first still is the default face')
   assert.equal(pack.figures[stall.id].appearance, 'sprite')
   const undoSecond = await f.service.undoAutomaticWrite({packId:first.packId, expectedRevision:second.revision, writeId:second.writeId})
   pack = await f.service.getPackSnapshot({packId:first.packId})
-  assert.deepEqual(Object.keys(pack.sprites[pack.figures[cat.id].outfits[0].sprite.manifestKey].emotions), ['calm'])
+  assert.deepEqual(Object.keys(pack.sprites[pack.figures[cat.id].outfits[0].sprite.manifestKey].images), ['calm'])
   assert.equal(pack.figures[cat.id].guidance, undefined)
   assert.equal(pack.figures[stall.id].appearance, 'avatar'); assert.deepEqual(pack.figures[stall.id].outfits, [])
   assert.equal(Object.keys(pack.manifest.blobs).length, 2, 'the joy image left with its write')
   await f.service.undoAutomaticWrite({packId:first.packId, expectedRevision:undoSecond.revision, writeId:first.writeId})
   pack = await f.service.getPackSnapshot({packId:first.packId})
   assert.deepEqual(pack.manifest.figures, []); assert.deepEqual(pack.manifest.blobs, {}); assert.deepEqual(pack.manifest.voiceLibrary.voices, {})
+})
+
+test('a 通用声音 cast to a speaker is copied without its 使用情景: the card speaks with it, the library still offers only the original', async t => {
+  const f = await fixture(t)
+  const shared = {...browserVoice('天然呆', 'zh-tennen'), guidance:'慢半拍的年轻女声'}
+  const general = await libraryPack(f.service, {name:'通用角色', figureId:'f6f6f6f6-0000-4000-8000-000000000006', figure:{name:'天然呆同学', voice:{voice:'tennen'}}, voices:{tennen:shared}})
+  const cast = await f.write(f.caster, [
+    {op:'create', kind:'figures', value:{name:'花店女儿', aliases:[]}, voice:{from:{packId:general.manifest.id, voiceId:'tennen'}}},
+    {op:'copy', kind:'figures', source:{packId:general.manifest.id, figureId:'f6f6f6f6-0000-4000-8000-000000000006'}, patch:{name:'书店女儿', aliases:[]}}])
+  const pack = await f.service.getPackSnapshot({packId:cast.packId})
+  const voices = Object.values(pack.manifest.voiceLibrary.voices)
+  assert.equal(voices.length, 2)
+  for (const voice of voices) { const {guidance, ...rest} = shared; assert.deepEqual(voice, rest, 'the same sound, name and sources, no 使用情景') }
+  for (const ref of cast.refs) assert.ok(pack.manifest.voiceLibrary.voices[pack.figures[ref.figureId].voice.voice])
+  const listed = (await f.caster.listLibraryVoices()).voices
+  assert.deepEqual(listed.map(row => [row.packName, row.voiceId]), [['通用角色', 'tennen']], 'the card\'s copies are no 通用声音')
 })
 
 test('the library search finds people and voices in every installed pack and lists every figure a name belongs to', async t => {
@@ -105,7 +122,7 @@ test('the library search finds people and voices in every installed pack and lis
   await libraryPack(f.service, {name:'校园日常', figureId:'e5e5e5e5-0000-4000-8000-000000000005', figure:{name:'学生会长', aliases:['学姐']}})
   const yukino = await f.caster.searchLibrary({query:'雪乃'})
   assert.deepEqual(yukino.identity, {status:'resolved', ref:{packId:a.manifest.id, figureId:'c3c3c3c3-0000-4000-8000-000000000003'}})
-  assert.deepEqual(yukino.figures.map(row => [row.name, row.packName, row.outfits, row.emotions, row.stage, row.copyable, row.match]), [['雪之下雪乃', '春物 Oregairu', 1, 2, true, true, 'exact']])
+  assert.deepEqual(yukino.figures.map(row => [row.name, row.packName, row.outfits, row.emotions, row.stage, row.match]), [['雪之下雪乃', '春物 Oregairu', 1, 2, true, 'exact']])
   assert.equal(yukino.figures[0].voice.name, '雪乃的声音')
   assert.equal(yukino.figures[0].revision, a.revision)
   assert.deepEqual(yukino.voices, [], 'her own voice is no 通用声音')

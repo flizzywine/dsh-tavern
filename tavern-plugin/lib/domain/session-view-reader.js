@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { helperMessagesComplete, completeTavernHelperContext } from './tavern-helper-context.js'
 import { projectSceneImageState, projectChatBackgroundConfig } from './chat-session-state.js'
-import { mobileScaled } from './mobile-runtime.js'
+import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
 
 function estimateViewBytes(value, seen = new Set()) {
   if (typeof value === 'string') return 24 + value.length * 2
@@ -14,7 +14,10 @@ function estimateViewBytes(value, seen = new Set()) {
     return total
   }
   let total = 64
-  for (const key of Object.keys(value)) total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
+  for (const key in value) {
+    if (!Object.hasOwn(value, key)) continue
+    total += 24 + key.length * 2 + estimateViewBytes(value[key], seen)
+  }
   return total
 }
 
@@ -22,7 +25,7 @@ function measureView(value) {
   try { return estimateViewBytes(value) } catch { return Number.POSITIVE_INFINITY }
 }
 
-function createBoundedMap(maxEntries, maxBytes) {
+function createBoundedMap(maxEntries, maxBytes, allowPinned = false) {
   const entries = new Map()
   let bytes = 0
   function remove(key) {
@@ -40,7 +43,14 @@ function createBoundedMap(maxEntries, maxBytes) {
   }
   function put(key, entry, size = measureView(entry?.view)) {
     remove(key)
-    if (!(maxEntries > 0) || !(maxBytes > 0) || size > maxBytes) return false
+    if (!(maxEntries > 0) || !(maxBytes > 0) || !Number.isFinite(size)) return false
+    if (size > maxBytes) {
+      if (!allowPinned) return false
+      for (const existingKey of [...entries.keys()]) remove(existingKey)
+      entries.set(key, { ...entry, bytes: size })
+      bytes += size
+      return true
+    }
     while (entries.size && (entries.size >= maxEntries || bytes + size > maxBytes)) {
       remove(entries.keys().next().value)
     }
@@ -99,17 +109,30 @@ function canProjectDirty(previous, chat, indices, changedHeaderFields) {
 export function createSessionViewReader({ readState, readChat, readChanges, readViewDelta, readOpeningWindow, readStoryWindow, readStoryVersion, project, activity,
   trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion,
   maxViewEntries = mobileScaled(12, 2), maxStoryEntries = mobileScaled(12, 4), maxOpeningEntries = mobileScaled(12, 4),
-  maxViewBytes = mobileScaled(96, 16) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 16) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 16) * 1024 * 1024 }) {
-  // 桌面端保留较宽的会话切页缓存；手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间。
-  const cache = createBoundedMap(maxViewEntries, maxViewBytes)
-  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes)
+  maxViewBytes = mobileScaled(96, 32) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024,
+  allowPinned = !isMobileRuntime() }) {
+  // 桌面端保留较宽的会话切页缓存，并在单活跃视图超预算时仅保留该活跃项避免缓存雪崩；
+  // 手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间，
+  // 同时留出 32 MiB 完整视图与 24 MiB 窗口视图预算容纳长 MVU 对话，避免因估算略超上限导致反复全量重投。
+  const cache = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
+  const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
+  const openingByRequest = new Map()
   const openingPending = new Map()
   const openingNegative = new Map()
-  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes)
+  const helperContextCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
+  const helperContextBySession = new Map()
+  const helperContextPending = new Map()
+  const helperContextInFlight = new Map()
+  const helperWindows = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
   // 故事窗口的投影比视图投影更贵：同一份窗口快照被重复请求时直接复用，但同一局只保留当前 revision。
-  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes)
+  const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes, allowPinned)
   const storyPending = new Map()
   const pending = new Map()
+  function rememberLookup(map, key, value, limit = 16) {
+    map.delete(key)
+    map.set(key, value)
+    while (map.size > limit) map.delete(map.keys().next().value)
+  }
   async function changes(chat, revision) {
     const target = Number(chat._storageRevision) || 0
     if (revision === target) return new Set()
@@ -266,6 +289,20 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
         else openingNegative.delete(openingKey)
       }
       if (!selectedState) {
+        const openingRequestKey = JSON.stringify([String(sessionId), args.historyFrom ?? null, args.resourceSync === 1])
+        const rememberedKey = readStoryVersion ? openingByRequest.get(openingRequestKey) : undefined
+        const remembered = rememberedKey ? openingCache.get(rememberedKey) : undefined
+        if (remembered && remembered.stamp
+          && await readStoryVersion(sessionId, remembered.chatId) === remembered.stamp
+          && await resourceVersion(remembered.chatMeta) === remembered.resources) {
+          openingCache.touch(rememberedKey)
+          trace.state({ viewRebuild: 'window-cache', helperMessageCount: remembered.count })
+          return synchronize(String(sessionId), transportView(remembered.view), args.viewCursor, {
+            revision: remembered.revision,
+            receiptSync: args.receiptSync,
+            viewKey: rememberedKey + '\n' + (helperWorldbookSync ? '1' : '0')
+          })
+        }
         openingAttempted = true
         const window = await trace.stage('readOpeningWindow', () => readOpeningWindow(sessionId, args.historyFrom))
         if (window) {
@@ -281,13 +318,24 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
             }
             try {
               cached = { view: await work }
+              const stamp = readStoryVersion ? await readStoryVersion(sessionId, window.chat.id) : ''
+              const chatMeta = { id: window.chat.id, sessionId: String(sessionId), cardPath: window.chat.cardPath, mode: window.chat.mode }
               openingCache.pruneWhere(entry => entry.chatId === window.chat.id && entry.revision !== window.revision)
-              openingCache.put(key, { view: cached.view, chatId: window.chat.id, revision: window.revision })
+              const stored = openingCache.put(key, {
+                view: cached.view, chatId: window.chat.id, revision: window.revision,
+                stamp, resources, count: window.chat.messages.length, chatMeta
+              })
+              if (stored && stamp) rememberLookup(openingByRequest, openingRequestKey, key)
               rebuild = owner ? 'window' : 'window-cache'
             } finally { if (openingPending.get(key) === work) openingPending.delete(key) }
+          } else if (cached.stamp) {
+            rememberLookup(openingByRequest, openingRequestKey, key)
           }
           trace.state({viewRebuild:rebuild,helperMessageCount:window.chat.messages.length})
-          return synchronize(String(sessionId),transportView(cached.view),args.viewCursor,{revision:window.revision,receiptSync:args.receiptSync})
+          return synchronize(String(sessionId),transportView(cached.view),args.viewCursor,{
+            revision:window.revision,receiptSync:args.receiptSync,
+            viewKey: key + '\n' + (helperWorldbookSync ? '1' : '0')
+          })
         }
       }
     }
@@ -317,13 +365,71 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
     helperWindows.delete(chatId)
     return true
   }
-  return Object.freeze({ read, response, acceptHelperMessages })
+  async function openingHelperContextNow(sessionId) {
+    if (!readOpeningWindow || (!project?.openingHelper && !project?.opening)) return null
+    const sid = String(sessionId || '')
+    const rememberedKey = readStoryVersion ? helperContextBySession.get(sid) : undefined
+    const remembered = rememberedKey ? helperContextCache.get(rememberedKey) : undefined
+    if (remembered && remembered.stamp
+      && await readStoryVersion(sessionId, remembered.chatId) === remembered.stamp
+      && await resourceVersion(remembered.chatMeta) === remembered.resources) {
+      helperContextCache.touch(rememberedKey)
+      return remembered.contextWindow
+    }
+    const window = await trace.stage('readOpeningWindow', () => readOpeningWindow(sessionId))
+    if (!window) return null
+    const resources = await resourceVersion(window.chat)
+    const key = JSON.stringify([sid, window.chat.id, window.revision, window.from, window.to, window.messageCount, resources])
+    let cached = helperContextCache.touch(key)
+    if (!cached) {
+      let work = helperContextPending.get(key)
+      if (!work) {
+        work = trace.stage('projectOpeningHelperContext', async () => {
+          const projected = project.openingHelper ? await project.openingHelper(window) : await project.opening(window)
+          return { historyWindow: projected.historyWindow, tavernHelper: projected.tavernHelper }
+        })
+        helperContextPending.set(key, work)
+      }
+      try {
+        const contextWindow = await work
+        const stamp = readStoryVersion ? await readStoryVersion(sessionId, window.chat.id) : ''
+        const chatMeta = { id: window.chat.id, sessionId: sid, cardPath: window.chat.cardPath, mode: window.chat.mode }
+        helperContextCache.pruneWhere(entry => entry.chatId === window.chat.id && entry.revision !== window.revision)
+        const stored = helperContextCache.put(key, {
+          view: contextWindow, contextWindow, chatId: window.chat.id, revision: window.revision,
+          stamp, resources, chatMeta
+        })
+        if (stored && stamp) rememberLookup(helperContextBySession, sid, key)
+        cached = { contextWindow }
+      } finally { if (helperContextPending.get(key) === work) helperContextPending.delete(key) }
+    } else if (cached.stamp) {
+      rememberLookup(helperContextBySession, sid, key)
+    }
+    return cached.contextWindow
+  }
+  function openingHelperContext(sessionId) {
+    const sid = String(sessionId || '')
+    const existing = helperContextInFlight.get(sid)
+    if (existing) return existing
+    const work = openingHelperContextNow(sessionId).finally(() => {
+      if (helperContextInFlight.get(sid) === work) helperContextInFlight.delete(sid)
+    })
+    helperContextInFlight.set(sid, work)
+    return work
+  }
+  return Object.freeze({ read, response, acceptHelperMessages, openingHelperContext })
 }
 
 /** Partial state is never handed to a migration that can persist a Chat. */
 export function createSessionChatReader({ registry, needsAdoption, adopt }) {
   async function read(sessionId) {
     const chat = await registry.resolve(sessionId)
+    return chat && needsAdoption(chat) ? adopt(chat) : chat
+  }
+  async function readReadOnly(sessionId) {
+    const chat = typeof registry.resolveReadOnly === 'function'
+      ? await registry.resolveReadOnly(sessionId)
+      : await registry.resolve(sessionId)
     return chat && needsAdoption(chat) ? adopt(chat) : chat
   }
   async function readState(sessionId) {
@@ -342,7 +448,7 @@ export function createSessionChatReader({ registry, needsAdoption, adopt }) {
     const adopted = await read(sessionId)
     return adopted ? projectChatBackgroundConfig(adopted) : undefined
   }
-  return Object.freeze({ read, readState, readSceneImageState, readBackgroundConfig })
+  return Object.freeze({ read, readReadOnly, readState, readSceneImageState, readBackgroundConfig })
 }
 
 // Narrow caller fields still need the identity/adoption fields used by routing.

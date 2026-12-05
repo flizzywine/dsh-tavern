@@ -3,37 +3,37 @@
 // dsh-client-ui-settings-models 的 ProviderEditor 中。
 function createVertexRegionFeature({ React, rpc }) {
 	const VERTEX_REGIONS = [
-		{ id: "global", label: "全球" },
-		{ id: "asia-east1", label: "台湾" },
-		{ id: "asia-east2", label: "香港" },
-		{ id: "asia-northeast1", label: "东京" },
-		{ id: "asia-northeast3", label: "首尔" },
-		{ id: "asia-south1", label: "孟买" },
-		{ id: "asia-southeast1", label: "新加坡" },
-		{ id: "asia-southeast2", label: "雅加达" },
-		{ id: "australia-southeast1", label: "悉尼" },
-		{ id: "us-central1", label: "爱荷华" },
-		{ id: "us-east1", label: "南卡罗来纳" },
-		{ id: "us-east4", label: "北弗吉尼亚" },
-		{ id: "us-east5", label: "俄亥俄" },
-		{ id: "us-south1", label: "达拉斯" },
-		{ id: "us-west1", label: "俄勒冈" },
-		{ id: "us-west4", label: "拉斯维加斯" },
-		{ id: "northamerica-northeast1", label: "蒙特利尔" },
-		{ id: "southamerica-east1", label: "圣保罗" },
-		{ id: "europe-central2", label: "华沙" },
-		{ id: "europe-north1", label: "芬兰" },
-		{ id: "europe-southwest1", label: "马德里" },
-		{ id: "europe-west1", label: "比利时" },
-		{ id: "europe-west2", label: "伦敦" },
-		{ id: "europe-west3", label: "法兰克福" },
-		{ id: "europe-west4", label: "荷兰" },
-		{ id: "europe-west6", label: "苏黎世" },
-		{ id: "europe-west8", label: "米兰" },
-		{ id: "europe-west9", label: "巴黎" },
-		{ id: "me-central1", label: "多哈" },
-		{ id: "me-central2", label: "达曼" },
-		{ id: "me-west1", label: "特拉维夫" }
+		{ id: "global", label: (globalThis.__dshTavernT?.("vertexRegion.f0ab8954") ?? "全球") },
+		{ id: "asia-east1", label: (globalThis.__dshTavernT?.("vertexRegion.61943548") ?? "台湾") },
+		{ id: "asia-east2", label: (globalThis.__dshTavernT?.("vertexRegion.a2e27dde") ?? "香港") },
+		{ id: "asia-northeast1", label: (globalThis.__dshTavernT?.("vertexRegion.fc21b57c") ?? "东京") },
+		{ id: "asia-northeast3", label: (globalThis.__dshTavernT?.("vertexRegion.67263135") ?? "首尔") },
+		{ id: "asia-south1", label: (globalThis.__dshTavernT?.("vertexRegion.72eb7b01") ?? "孟买") },
+		{ id: "asia-southeast1", label: (globalThis.__dshTavernT?.("vertexRegion.feada698") ?? "新加坡") },
+		{ id: "asia-southeast2", label: (globalThis.__dshTavernT?.("vertexRegion.0c3b33f2") ?? "雅加达") },
+		{ id: "australia-southeast1", label: (globalThis.__dshTavernT?.("vertexRegion.b9281e4d") ?? "悉尼") },
+		{ id: "us-central1", label: (globalThis.__dshTavernT?.("vertexRegion.0b16b299") ?? "爱荷华") },
+		{ id: "us-east1", label: (globalThis.__dshTavernT?.("vertexRegion.cb94896d") ?? "南卡罗来纳") },
+		{ id: "us-east4", label: (globalThis.__dshTavernT?.("vertexRegion.8a75dc82") ?? "北弗吉尼亚") },
+		{ id: "us-east5", label: (globalThis.__dshTavernT?.("vertexRegion.5968d6f9") ?? "俄亥俄") },
+		{ id: "us-south1", label: (globalThis.__dshTavernT?.("vertexRegion.cf16e3a7") ?? "达拉斯") },
+		{ id: "us-west1", label: (globalThis.__dshTavernT?.("vertexRegion.9ee8f4d8") ?? "俄勒冈") },
+		{ id: "us-west4", label: (globalThis.__dshTavernT?.("vertexRegion.c7942bc0") ?? "拉斯维加斯") },
+		{ id: "northamerica-northeast1", label: (globalThis.__dshTavernT?.("vertexRegion.9d1708ee") ?? "蒙特利尔") },
+		{ id: "southamerica-east1", label: (globalThis.__dshTavernT?.("vertexRegion.0bcfa458") ?? "圣保罗") },
+		{ id: "europe-central2", label: (globalThis.__dshTavernT?.("vertexRegion.e6f5ae98") ?? "华沙") },
+		{ id: "europe-north1", label: (globalThis.__dshTavernT?.("vertexRegion.845e27b6") ?? "芬兰") },
+		{ id: "europe-southwest1", label: (globalThis.__dshTavernT?.("vertexRegion.b83a5f54") ?? "马德里") },
+		{ id: "europe-west1", label: (globalThis.__dshTavernT?.("vertexRegion.bd0de3fc") ?? "比利时") },
+		{ id: "europe-west2", label: (globalThis.__dshTavernT?.("vertexRegion.b174f4f3") ?? "伦敦") },
+		{ id: "europe-west3", label: (globalThis.__dshTavernT?.("vertexRegion.53c54c2b") ?? "法兰克福") },
+		{ id: "europe-west4", label: (globalThis.__dshTavernT?.("vertexRegion.9969b6e7") ?? "荷兰") },
+		{ id: "europe-west6", label: (globalThis.__dshTavernT?.("vertexRegion.6c32fd09") ?? "苏黎世") },
+		{ id: "europe-west8", label: (globalThis.__dshTavernT?.("vertexRegion.e49abd28") ?? "米兰") },
+		{ id: "europe-west9", label: (globalThis.__dshTavernT?.("vertexRegion.4d45f902") ?? "巴黎") },
+		{ id: "me-central1", label: (globalThis.__dshTavernT?.("vertexRegion.c4c230ef") ?? "多哈") },
+		{ id: "me-central2", label: (globalThis.__dshTavernT?.("vertexRegion.16c57c0b") ?? "达曼") },
+		{ id: "me-west1", label: (globalThis.__dshTavernT?.("vertexRegion.2148e705") ?? "特拉维夫") }
 	];
 
 	function normalizeProject(value) {
@@ -69,7 +69,7 @@ function createVertexRegionFeature({ React, rpc }) {
 	}
 
 	function formatRegionLabel(id) {
-		if (!id) return "未指定（跟随 API Key 地区）";
+		if (!id) return (globalThis.__dshTavernT?.("vertexRegion.dc3ce41e") ?? "未指定（跟随 API Key 地区）");
 		const entry = VERTEX_REGIONS.find(function (item) { return item.id === id; });
 		return entry ? entry.id + " (" + entry.label + ")" : id;
 	}
@@ -201,7 +201,7 @@ function createVertexRegionFeature({ React, rpc }) {
 				return;
 			}
 			const list = customCandidate
-				? filtered.concat([{ id: customCandidate, label: "自定义地区" }])
+				? filtered.concat([{ id: customCandidate, label: (globalThis.__dshTavernT?.("vertexRegion.16bcbd9f") ?? "自定义地区") }])
 				: filtered;
 			if (!list.length) return;
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -219,20 +219,20 @@ function createVertexRegionFeature({ React, rpc }) {
 
 		const showProjectInput = !urlProject && !detectedProject;
 		const regionHint = pendingRegion && !activeProject
-			? "已选择 " + pendingRegion + "，但尚未识别到 Project ID，当前端点未生效；请填写上方 Project ID。"
+			? (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.fd7e1c3c", { p0: pendingRegion }) : ("已选择 " + pendingRegion + "，但尚未识别到 Project ID，当前端点未生效；请填写上方 Project ID。"))
 			: !urlLocation
-				? "未显式指定地区端点时，Vertex 会按 API Key 绑定地区路由；Gemini 3/4 仅在 global 可用，请确认已选 global 并保存。"
+				? (globalThis.__dshTavernT?.("vertexRegion.08777a57") ?? "未显式指定地区端点时，Vertex 会按 API Key 绑定地区路由；Gemini 3/4 仅在 global 可用，请确认已选 global 并保存。")
 				: urlLocation !== "global"
-					? "Gemini 3/4 仅在 global 地区可用；当前已切换到 " + urlLocation + "。"
+					? (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.9f03f85d", { p0: urlLocation }) : ("Gemini 3/4 仅在 global 地区可用；当前已切换到 " + urlLocation + "。"))
 					: "";
 
 		return h("div", { className: (props.fieldClassName ? props.fieldClassName + " " : "") + "dsh-vertex-region-field", ref: rootRef },
-			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, "地区 (Region)"),
+			h("span", { className: props.labelClassName || "dsh-vertex-region-label" }, (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)")),
 			h("div", { className: "dsh-vertex-region-anchor" },
 				h("button", {
 					type: "button",
 					className: (props.inputClassName ? props.inputClassName + " " : "") + "dsh-vertex-region-trigger",
-					"aria-label": "地区 (Region)",
+					"aria-label": (globalThis.__dshTavernT?.("vertexRegion.f358f130") ?? "地区 (Region)"),
 					"aria-haspopup": "listbox",
 					"aria-expanded": open,
 					disabled: props.disabled,
@@ -244,22 +244,22 @@ function createVertexRegionFeature({ React, rpc }) {
 				open ? h("div", {
 					className: "dsh-vertex-region-popover",
 					role: "dialog",
-					"aria-label": "选择 Vertex 地区",
+					"aria-label": (globalThis.__dshTavernT?.("vertexRegion.2b72b4da") ?? "选择 Vertex 地区"),
 					onKeyDown: handlePopoverKeyDown
 				},
 					h("div", { className: "dsh-vertex-region-filter" },
-						h("span", { className: "dsh-vertex-region-filter-label" }, "过滤"),
+						h("span", { className: "dsh-vertex-region-filter-label" }, (globalThis.__dshTavernT?.("vertexRegion.5270860e") ?? "过滤")),
 						h("input", {
 							ref: filterRef,
 							type: "text",
 							className: "dsh-vertex-region-filter-input",
 							value: filter,
-							placeholder: "输入文本以进行过滤",
-							"aria-label": "过滤地区",
+							placeholder: (globalThis.__dshTavernT?.("vertexRegion.69f1a0ae") ?? "输入文本以进行过滤"),
+							"aria-label": (globalThis.__dshTavernT?.("vertexRegion.927ff177") ?? "过滤地区"),
 							onChange: function (event) { setFilter(event.target.value); }
 						})
 					),
-					h("ul", { className: "dsh-vertex-region-list", role: "listbox", "aria-label": "地区列表" },
+					h("ul", { className: "dsh-vertex-region-list", role: "listbox", "aria-label": (globalThis.__dshTavernT?.("vertexRegion.26208cb6") ?? "地区列表") },
 						filtered.map(function (item) {
 							const selected = draftRegion === item.id;
 							return h("li", {
@@ -278,21 +278,21 @@ function createVertexRegionFeature({ React, rpc }) {
 							className: "dsh-vertex-region-option is-custom" + (draftRegion === customCandidate ? " is-selected" : ""),
 							onClick: function () { setDraftRegion(customCandidate); },
 							onDoubleClick: function () { applyRegion(customCandidate); }
-						}, "使用自定义地区：" + customCandidate) : null,
-						!filtered.length && !customCandidate ? h("li", { className: "dsh-vertex-region-empty" }, "没有匹配的地区") : null
+						}, (globalThis.__dshTavernT ? globalThis.__dshTavernT("vertexRegion.dc61e5c2", { p0: customCandidate }) : ("使用自定义地区：" + customCandidate))) : null,
+						!filtered.length && !customCandidate ? h("li", { className: "dsh-vertex-region-empty" }, (globalThis.__dshTavernT?.("vertexRegion.3b181c3a") ?? "没有匹配的地区")) : null
 					),
 					h("div", { className: "dsh-vertex-region-actions" },
 						h("button", {
 							type: "button",
 							className: "dsh-vertex-region-btn",
 							onClick: function () { setOpen(false); }
-						}, "取消"),
+						}, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
 						h("button", {
 							type: "button",
 							className: "dsh-vertex-region-btn is-primary",
 							disabled: !normalizeLocation(draftRegion),
 							onClick: function () { applyRegion(draftRegion); }
-						}, "确定")
+						}, (globalThis.__dshTavernT?.("vertexRegion.f526c899") ?? "确定"))
 					)
 				) : null
 			),
@@ -302,7 +302,7 @@ function createVertexRegionFeature({ React, rpc }) {
 					type: "text",
 					className: props.inputClassName || "dsh-vertex-project-input",
 					value: manualProject,
-					placeholder: probing ? "正在自动识别 Project ID…" : "填写 GCP Project ID（用于生成地区端点）",
+					placeholder: probing ? (globalThis.__dshTavernT?.("vertexRegion.2f0ff449") ?? "正在自动识别 Project ID…") : (globalThis.__dshTavernT?.("vertexRegion.88b427f0") ?? "填写 GCP Project ID（用于生成地区端点）"),
 					"aria-label": "GCP Project ID",
 					disabled: props.disabled,
 					onChange: handleProjectChange

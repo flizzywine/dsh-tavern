@@ -1,5 +1,53 @@
 import { createSessionSliceReader } from './session-view-reader.js'
 
+const partialTrees = new WeakMap()
+
+function isPlainRecord(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function partialTreeFor(fields) {
+  if (!Array.isArray(fields)) return null
+  const cached = partialTrees.get(fields)
+  if (cached) return cached
+  const explicit = new Set(fields.map(field => String(field).split('.').filter(Boolean).join('.')))
+  const root = {}
+  for (const field of fields) {
+    const parts = String(field).split('.').filter(Boolean)
+    if (parts.length < 2) continue
+    let node = root
+    for (let i = 0; i < parts.length - 1; i++) {
+      if (explicit.has(parts.slice(0, i + 1).join('.'))) break
+      node = node[parts[i]] ??= {}
+    }
+  }
+  partialTrees.set(fields, root)
+  return root
+}
+
+function mergeWithTree(source, header, partial, isRoot) {
+  const merged = { ...source }
+  for (const [key, value] of Object.entries(header)) {
+    if (isRoot && key === 'messages') continue
+    const nested = partial && Object.hasOwn(partial, key) ? partial[key] : null
+    merged[key] = nested && isPlainRecord(merged[key]) && isPlainRecord(value)
+      ? mergeWithTree(merged[key], value, nested, false)
+      : value
+  }
+  return merged
+}
+
+/**
+ * Merge a field-projected header back into a fuller snapshot along `fields` boundaries:
+ * dotted partial containers (`mvu.enabled`, `timeline.operations`) merge into existing
+ * objects so unprojected siblings survive; whole fields and leaves replace wholesale so
+ * keys deleted by concurrent writers are never resurrected. Root `messages` is skipped.
+ */
+export function mergeProjectedHeader(source, header, fields) {
+  if (!header || typeof header !== 'object') return source
+  return mergeWithTree(source, header, partialTreeFor(fields), true)
+}
+
 /**
  * Reading a game's save by what the caller needs. Cost grows with what is read, so a
  * per-turn path picks the narrowest reader; whole-guard reports a whole read there.
@@ -44,9 +92,13 @@ export function createChatReads({ links, persistence, whole, allow = (_reason, o
   }
   async function latestFloors(sessionId, count = 1, { includePosition = false } = {}) {
     const chatId = await chatIdOf(sessionId)
-    const head = chatId && await persistence.readSlice(chatId, [])
+    const head = chatId && await persistence.readSlice(chatId, [], ['id', 'sessionId'])
     if (!head?.chat || head.chat.sessionId !== sessionId || !Number.isSafeInteger(head.messageCount)) return whole(sessionId)
-    if (head.messageCount === 0) return head.chat
+    if (head.messageCount === 0) {
+      const fullHead = await persistence.readSlice(chatId, [])
+      if (!fullHead?.chat) return whole(sessionId)
+      return includePosition ? { ...fullHead.chat, messageCount: 0, messagesFrom: 0 } : fullHead.chat
+    }
     const from = Math.max(0, head.messageCount - count)
     const latest = await persistence.readSlice(chatId, Array.from({ length: head.messageCount - from }, (_, index) => from + index))
     if (!latest?.chat) return whole(sessionId)

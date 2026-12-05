@@ -1284,10 +1284,10 @@ article.dsh-tavern-story-floor {
   overflow: hidden;
   clip-path: inset(49.4% 0 49.4% 0);
   opacity: 0;
-  animation: fd-theater-open 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  transition: top 0.34s cubic-bezier(0.16, 1, 0.3, 1), height 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fd-theater-open 0.68s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  transition: top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), height 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   contain: layout paint;
-  will-change: clip-path, opacity, filter;
+  will-change: clip-path, opacity;
 }
 .fd-floor-roll-overlay.has-presend-gate {
   height: clamp(232px, 34vh, 326px);
@@ -1359,7 +1359,7 @@ article.dsh-tavern-story-floor {
   box-shadow: 0 0 14px var(--fd-theater-glow);
   transform: scaleX(0.03);
   opacity: 0;
-  animation: fd-theater-rail-in 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards;
+  animation: fd-theater-rail-in 0.82s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.05s forwards;
 }
 .fd-floor-roll-rail.is-top {
   top: 10%;
@@ -1404,7 +1404,7 @@ article.dsh-tavern-story-floor {
   text-overflow: ellipsis;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.88);
   opacity: 0;
-  animation: fd-theater-kicker-in 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+  animation: fd-theater-kicker-in 0.65s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.18s forwards;
 }
 
 /* 底部裁定铭牌：真骰拍案落定瞬间（.is-settled）点亮浮出 */
@@ -1442,12 +1442,11 @@ article.dsh-tavern-story-floor {
   letter-spacing: 0.08em;
 }
 .fd-floor-roll-overlay.is-settled .fd-floor-roll-readout {
-  animation: fd-theater-readout-in 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fd-theater-readout-in 0.46s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
 }
 .fd-floor-roll-overlay.is-open {
   opacity: 1;
   clip-path: inset(0% 0 0% 0);
-  filter: brightness(1) saturate(1);
   animation: none;
 }
 
@@ -1518,39 +1517,32 @@ article.dsh-tavern-story-floor {
   0% {
     opacity: 0;
     clip-path: inset(49.5% 0 49.5% 0);
-    filter: brightness(2.25) saturate(1.25);
   }
   18% {
     opacity: 1;
     clip-path: inset(44% 0 44% 0);
-    filter: brightness(1.65) saturate(1.15);
   }
   100% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1) saturate(1);
   }
 }
 @keyframes fd-theater-close {
   0% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1);
   }
   24% {
     opacity: 1;
     clip-path: inset(6% 0 6% 0);
-    filter: brightness(1.26);
   }
   84% {
     opacity: 0.88;
     clip-path: inset(48.8% 0 48.8% 0);
-    filter: brightness(1.85);
   }
   100% {
     opacity: 0;
     clip-path: inset(49.8% 0 49.8% 0);
-    filter: brightness(2.1);
   }
 }
 @keyframes fd-theater-rail-in {
@@ -1563,13 +1555,13 @@ article.dsh-tavern-story-floor {
   100% { opacity: 0; transform: scaleX(0.06); }
 }
 @keyframes fd-theater-kicker-in {
-  0% { opacity: 0; letter-spacing: 0.42em; transform: translate(-50%, -5px); }
-  100% { opacity: 0.88; letter-spacing: 0.18em; transform: translate(-50%, 0); }
+  0% { opacity: 0; transform: translate(-50%, -6px) scale(0.94); }
+  100% { opacity: 0.88; transform: translate(-50%, 0) scale(1); }
 }
 @keyframes fd-theater-readout-in {
-  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); filter: brightness(1.6); }
-  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); filter: brightness(1.12); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); filter: brightness(1); }
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); }
+  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 @media (max-width: 640px) {
   .fd-floor-roll-overlay {
@@ -1588,11 +1580,9 @@ article.dsh-tavern-story-floor {
     gap: 7px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay {
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay {
     display: none;
   }
-}
 
 /* ---------- 发前暂停闸门：锚定投骰剧场正下方的同源逆命裁定台 ----------
  * 1) 有 3D 投骰剧场时（.is-docked）：覆层背景完全透明、不模糊也不遮挡上方舞台，
@@ -1621,7 +1611,7 @@ article.dsh-tavern-story-floor {
   align-items: flex-start;
   justify-content: center;
   padding: var(--fd-presend-top, 56vh) 16px 12px;
-  transition: padding-top 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: padding-top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .fd-presend-overlay[hidden] { display: none !important; }
 .fd-presend-card {
@@ -1651,7 +1641,7 @@ article.dsh-tavern-story-floor {
     0 3px 10px rgba(10, 9, 22, 0.18),
     0 0 22px color-mix(in srgb, var(--fd-theater-accent) 18%, transparent),
     inset 0 1px 0 rgba(255, 248, 232, 0.14);
-  animation: fd-presend-dock-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fd-presend-dock-in 0.3s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 .fd-presend-overlay.is-docked .fd-presend-card {
   max-height: calc(100vh - var(--fd-presend-top, 56vh) - 12px);
@@ -1876,9 +1866,7 @@ article.dsh-tavern-story-floor {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay { display: none; }
 
 /* ---------- WebGL2 HDR 3D 命运真骰内嵌舞台 & 手动按钮长按蓄力进度 ---------- */
 .fd-3d-stage {
@@ -2089,9 +2077,7 @@ article.dsh-tavern-story-floor {
   border: 1px solid color-mix(in srgb, var(--fd-ok, #2f8f66) 32%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-die-svg.is-rolling, .fd-die-svg.is-settled, .fd-live-card, .fd-composer-popover { animation: none !important; }
-}
+  :root[data-dsh-motion="reduced"] .fd-die-svg.is-rolling, :root[data-dsh-motion="reduced"] .fd-die-svg.is-settled, :root[data-dsh-motion="reduced"] .fd-live-card, :root[data-dsh-motion="reduced"] .fd-composer-popover { animation: none !important; }
 /* 单回合多判定方案详解卡 & 楼层多判定切换条 */
 .fd-mode-card {
   display: flex;

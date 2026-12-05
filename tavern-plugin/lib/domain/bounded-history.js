@@ -6,7 +6,7 @@ export const storyContextMessageFields = Object.freeze([
   'swipeId', 'swipes', 'variables',
   'ts', 'native', 'placeholder', 'tavernHidden', 'damperState',
   // A new foreground capability epoch reuses the last director's judge result.
-  'stageDirectionAssetPacks.stats.judge.probabilities'
+  'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast'
 ])
 
 const legacyStory = chat => Object.values(chat?.timeline?.operations || {}).some(operation =>
@@ -130,10 +130,11 @@ export async function readRowsAt(readWindow, chatId, revision, indices) {
 /** The latest `limit` floors, extended on the same revision back to `from` when
  * the reader has already viewed older history. `requirePartial` keeps the old
  * contract of returning null for a history the window would cover entirely. */
-export async function readRecentWindow(readWindow, chatId, { limit, from, requirePartial = false, fields, messageFields } = {}) {
+export async function readRecentWindow(readWindow, chatId, { limit, from, requirePartial = false, fields, messageFields, readOnly } = {}) {
   const projection = {
     ...(fields === undefined ? {} : { fields }),
-    ...(messageFields === undefined ? {} : { messageFields })
+    ...(messageFields === undefined ? {} : { messageFields }),
+    ...(readOnly === undefined ? {} : { readOnly })
   }
   const extended = Number.isSafeInteger(from) && from >= 0
   // Background tasks write several times a turn: a revision moving under the extension is

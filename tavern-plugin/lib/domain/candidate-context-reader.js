@@ -1,6 +1,7 @@
 import { taskStateFields } from './task-state-reader.js'
 import { lastTavernHelperVariables } from './tavern-helper-context.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
+import { latestCommittedAssistant } from './story-timeline.js'
 
 // Candidate preparation does not need card scripts, images, old message bodies
 // or checkpoint snapshots. Keep this projection separate from writable Chat.
@@ -13,7 +14,7 @@ export const candidateContextFields = Object.freeze([...taskStateFields,
 ])
 
 const worldbookFields = ['id', 'sessionId', 'mode', 'cardPath', 'cardDefinitionSnapshot.name', 'openingWorldbookSnapshot', 'worldBookVirtualState']
-const turnFields = ['role', 'turn']
+const turnFields = ['role', 'turn', 'placeholder', 'regenerationDiscarded']
 
 export function createCandidateContextReader({headerForSession,readWindow,readChat}) {
   async function read(id) {
@@ -43,13 +44,13 @@ export function createCandidateContextReader({headerForSession,readWindow,readCh
     let page = await readWindow(id, { limit: 32, fields: worldbookFields, messageFields: turnFields })
     if (!page || !page.chat.cardDefinitionSnapshot || page.chat.openingWorldbookSnapshot?.version !== 1) return readChat(id)
     const chat = page.chat
-    let assistant = chat.messages.findLast(row => row?.role === 'assistant')
+    let assistant = latestCommittedAssistant(chat.messages)
     while (!assistant && page.from > 0) {
       page = await readWindow(id, {
         limit: 32, before: page.from, revision: page.revision, stamp: page.stamp, fields: [], messageFields: turnFields
       })
       if (!page) return undefined
-      assistant = page.chat.messages.findLast(row => row?.role === 'assistant')
+      assistant = latestCommittedAssistant(page.chat.messages)
     }
     return { ...chat, messages: assistant ? [assistant] : [] }
   }

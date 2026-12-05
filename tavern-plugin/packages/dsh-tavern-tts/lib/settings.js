@@ -8,10 +8,10 @@ import recommendedFishVoices from './shared/fish-recommended.json' with {type:'j
 import { createAzureAdapter, azureVoices } from './providers/azure.js'
 import { createQwenAdapter, qwenModelInstructions, qwenVoices, QWEN_MODELS } from './providers/qwen.js'
 import { createFishAudioAdapter } from './providers/fish-audio.js'
-import { createVoicePilot } from './providers/fish-voice-design.js'
+import { createVoicePilot, maxAudioBytes } from './providers/fish-voice-design.js'
 import { createVolcengineAdapter } from './providers/volcengine.js'
 import { createMinimaxAdapter, MINIMAX_MODELS } from './providers/minimax.js'
-import { hash, canonical, fail, voicePreset, describeTtsError, wav, durationMs } from './core.js'
+import { hash, canonical, fail, voicePreset, describeTtsError, describeTtsFailure, wav, durationMs } from './core.js'
 import { boundedFetch } from './providers/fetch.js'
 import { createModelValidation } from './model-validation.js'
 import { endpointHistory } from './endpoint-history.js'
@@ -32,6 +32,10 @@ const MODEL_MOVED = ['fish-audio', 'minimax']
 // fallback first: the Fish cloud's free model, a server's first, Qwen's and MiniMax's default). An empty list (a server not
 // asked yet) takes the named default as is, or none (the adapter decides). Being part of a line's identity, it keeps lines
 // cached under an explicitly named model reachable once the source follows the default instead.
+// The one service that speaks a portable official Fish voice (a voice id with no serviceId): the first saved Fish service on the
+// official endpoint, as the 语音后端 lists them. The voice services catalog marks it (`portable`) and the resolver uses it, so the page
+// shows the service that synthesizes. Other services on the same address take no part.
+export const portableFishId = providers => providers.find(p => p.kind === 'fish-audio' && isFishCloud(p.config))?.id
 export function serviceDefaultModel(p, models) {
   const id = p.config?.defaultModel
   return id && (!models.length || models.some(m => m.id === id)) ? id : models[0]?.id
@@ -104,11 +108,11 @@ export function plainError(error) {
   if (error?.code?.startsWith('MINIMAX_')) return message
   if (error?.code === 'PROVIDER_AUTH_FAILED') return describeTtsError(error.code)
   if (PLAIN_ERRORS[error?.code]) return PLAIN_ERRORS[error.code]
-  if (/[\u3400-\u9fff]/.test(message)) return message.slice(0,300)
+  if (/[\u3400-\u9fff]/.test(message)) return error?.detail ? describeTtsFailure(error.code,error.detail) : message.slice(0,300)
   return PLAIN_ERRORS[message] || '请求失败'
 }
 // \changed\: called when the voice services catalog changes (a service saved, removed or checked).
-export function createServiceSettings({ tts, get, replace, credentials, fetch, warn, samples, pilotBudgetRoot, changed = () => {} }) {
+export function createServiceSettings({ tts, get, replace, credentials, localModels = () => undefined, fetch, warn, samples, pilotBudgetRoot, changed = () => {} }) {
   const voicePilot = createVoicePilot({fetch, budgetRoot:pilotBudgetRoot})
   // Fish owns its free-only retry policy; do not wrap it in generic retries.
   const fish = createFishAudioAdapter({fetch}), discovery = createFishDiscovery({fetch})
@@ -141,8 +145,16 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
   // 最近用过的连接 (endpoint-history.js): a service with a Base URL keeps the {网址, API Key} pairs it connected with.
   const urlKind = kind => providerKind(kind).fields.some(f => f.key === 'url')
   const recent = p => endpointHistory(credentials, credentialRef(p.id, 'recent'))
+  // a self-hosted Fish server's own declaration (/v1/info capabilities.localSynthesis), read whenever it answers: a server
+  // that was not up when its service registered is declared by its first working connection. Unread stays undeclared.
+  const readDeclaration = async (p, secret, capabilities) => {
+    const info = await fish.info(p, secret)
+    capabilities.localSynthesis = info.capabilities.localSynthesis === true
+  }
   // a successful check of a saved service records the pair it used (written only when it is not already the latest).
-  const noteWorking = (p, result, secret) => { if (urlKind(p.kind) && ['connected','reachable'].includes(result.status)) return serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')')) }
+  const noteWorking = (p, result, secret, capabilities) => { if (!['connected','reachable'].includes(result.status)) return
+    return Promise.all([capabilities && selfHosted(p) && readDeclaration(p, secret, capabilities).catch(() => {}),
+      urlKind(p.kind) && serial(() => recent(p).remember({url:p.config.url, key:secret?.key || ''})).catch(error => warn?.('dsh-tavern-tts: recent connection not recorded (' + (error?.code || 'error') + ')'))]) }
   // service setup flow.
   // Last connection check per saved service, kept in memory for this activation only.
   const checks = new Map(), onlineLists = new Map(), FAILED_READ_RETRY_MS = 3000
@@ -155,8 +167,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     let entry = onlineLists.get(p.id)
     if (!entry || entry.key !== key) { entry = {key,value:builtin,at:0,refreshing:false}; onlineLists.set(p.id,entry) }
     if (!entry.refreshing && Date.now() - entry.at > 300000) {
-      entry.refreshing = true
-      void (async () => {
+      entry.refreshing = (async () => {
         // Azure, Qwen and MiniMax catalogues are cloud APIs: without a key the builtin list stands and nothing is requested.
         let failed = false
         try {
@@ -168,7 +179,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
         finally { entry.at = Date.now() - (failed ? 300000 - FAILED_READ_RETRY_MS : 0); entry.refreshing = false }
       })()
     }
-    return {provider,status:'ok',...structuredClone(entry.value),refreshing:entry.refreshing,...(entry.message ? {message:entry.message} : {})}
+    return {provider,status:'ok',...structuredClone(entry.value),refreshing:!!entry.refreshing,...(entry.message ? {message:entry.message} : {})}
   }
   const authFailed = error => [error?.code, error?.category, error?.message].some(c => typeof c === 'string' && /_AUTH_FAILED$|^(CREDENTIALS_INVALID|UNAUTHORIZED)$/.test(c))
   // A self-hosted Fish server (a local worker) is not a cloud account. It has no key to get wrong: if it answers 401 its own
@@ -260,7 +271,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     const kind = providerKind(p.kind), custom = p.kind === 'fish-audio' && !isFishCloud(p.config)
     const models = !kind.voice.includes('model') ? [] : p.kind === 'qwen' ? QWEN_MODELS.map(m => ({id:m.id,label:m.label})) : p.kind === 'minimax' ? MINIMAX_MODELS.map(m => ({id:m.id,label:m.label}))
       : p.kind !== 'fish-audio' ? []
-      : custom ? await secrets(p).then(secret => adapters[p.kind].info(p, secret)).then(i => i.models.map(m => ({id:m.id,label:m.label})), () => [])
+      : custom ? localModels(p.config.url) ?? await secrets(p).then(secret => adapters[p.kind].info(p, secret)).then(i => i.models.map(m => ({id:m.id,label:m.label})), () => [])
       : [...FISH_MODELS].sort((a,b) => (b.id === FISH_DEFAULT_MODEL) - (a.id === FISH_DEFAULT_MODEL)).map(m => ({id:m.id,label:m.label}))
     const defaultModel = serviceDefaultModel(p, models)
     return {models, ...(defaultModel ? {defaultModel} : {}), ...(p.config?.defaultModel && defaultModel !== p.config.defaultModel ? {defaultModelMissing:true} : {})}
@@ -274,20 +285,22 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     return fishKnown.get(key)
   }
   function fishCatalogue({language,serviceId,selectedVoiceId} = {}) {
-    const lang = ['zh','ja'].includes(language) ? language : ''
+    const lang = ['zh','ja','en'].includes(language) ? language : ''
     const p = get().providers.find(p => p.kind === 'fish-audio' && (!serviceId || p.id === serviceId))
     const fallback = p && !isFishCloud(p.config) ? [] : recommendedFishVoices.filter(v => !lang || v.languages.includes(lang))
     const key = p ? hash([p,credentialEpochs.get(p.id) || 0,lang]) : lang
     let entry = fishLists.get(key)
     if (!entry) { entry = {voices:fallback,known:knownFishVoices(p),at:0,refreshing:false}; fishLists.set(key,entry) }
-    if (p && isFishCloud(p.config) && !entry.refreshing && Date.now() - entry.at > 300000) {
+    if (p && !entry.refreshing && Date.now() - entry.at > 300000) {
       entry.refreshing = true
       void (async () => {
         try {
-          const secret = await draftSecrets('fish-audio',p.id)
+          const secret = isFishCloud(p.config) ? await draftSecrets('fish-audio',p.id) : await secrets(p)
           if (!secret) { entry.voices = fallback; return }
           try {
-            const voices = await discovery.catalogue(p,secret,{language:lang})
+            const privateLibrary = !isFishCloud(p.config) && (await fish.info(p,secret)).capabilities.voiceLibrary
+            if (!isFishCloud(p.config) && !privateLibrary) return
+            const voices = await discovery.catalogue(p,secret,{language:lang,privateLibrary})
             if (!voices.length) fail('VOICE_NOT_FOUND')
             entry.voices = voices
           } catch {
@@ -309,21 +322,34 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     }
     return {voices:structuredClone(voices),refreshing:entry.refreshing}
   }
+  // Both commands measure the very same adapter response. Neither caches or plays the line.
+  async function voiceSynth({serviceId, params, text}, exportAudio = false) {
+    const p = record(serviceId), a = adapters[p.kind]
+    if (!a || typeof text !== 'string' || !text.trim() || text.length > 200 || !params || typeof params !== 'object') fail('INVALID_INPUT')
+    if (exportAudio && p.kind !== 'fish-audio') fail('INVALID_PROVIDER')
+    const model = params.model ?? serviceDefaultModel(p, listedModels(p))
+    const started = Date.now()
+    let sent
+    const audio = wav(await a.synthesize(p, await secrets(p), {text, params:{...params, ...(model ? {model} : {})}, signal:AbortSignal.timeout(120000),
+      ...(exportAudio ? {singleAttempt:true, onRequest:details => { sent = details }} : {})}))
+    let peak = 0
+    for (let at = audio.length - (audio.length % 2) - 2; at >= 44; at -= 2) peak = Math.max(peak, Math.abs(audio.readInt16LE(at)))
+    const metrics = {serviceId, kind:p.kind, ...(model ? {model} : {}), durationMs:durationMs(audio), bytes:audio.length, peak:+(peak / 32768).toFixed(4), elapsedMs:Date.now() - started}
+    if (!exportAudio) return metrics
+    if (audio.length > maxAudioBytes) fail('AUDIO_TOO_LARGE')
+    const local = !isFishCloud(p.config) && ['localhost','127.0.0.1','[::1]'].includes(new URL(p.config.url).hostname)
+    return {...metrics, ...sent, voiceId:params.referenceId, estimatedCostUsd:local ? 0 : sent.estimatedCostUsd,
+      accounting:local ? 'local-free' : sent.estimatedCostUsd === null ? 'unknown' : 'public-price-not-invoice', audioBase64:audio.toString('base64')}
+  }
   const api = {
     voicePilot(args) {
       const p = record(args.serviceId)
       return voicePilot(args, p, async () => (await secrets(p)).key)
     },
-    // One short line through the service's own adapter (the path a figure's line takes), to check a voice speaks. The audio is
-    // measured here and not returned; nothing is cached or played.
-    async voiceSynth({serviceId, params, text}) {
-      const p = record(serviceId), a = adapters[p.kind]
-      if (!a || typeof text !== 'string' || !text.trim() || text.length > 200 || !params || typeof params !== 'object') fail('INVALID_INPUT')
-      const model = params.model ?? serviceDefaultModel(p, listedModels(p))
-      const started = Date.now(), audio = wav(await a.synthesize(p, await secrets(p), {text, params:{...params, ...(model ? {model} : {})}, signal:AbortSignal.timeout(120000)}))
-      let peak = 0
-      for (let at = audio.length - (audio.length % 2) - 2; at >= 44; at -= 2) peak = Math.max(peak, Math.abs(audio.readInt16LE(at)))
-      return {serviceId, kind:p.kind, ...(model ? {model} : {}), durationMs:durationMs(audio), bytes:audio.length, peak:+(peak / 32768).toFixed(4), elapsedMs:Date.now() - started}
+    voiceSynth,
+    // Separate method so an older host refuses export instead of charging for a metrics-only call.
+    voiceSynthExport({serviceId, voiceId, model, text}) {
+      return voiceSynth({serviceId, params:{referenceId:voiceId, model}, text}, true)
     },
     // Read-only names for the CLI. Host records are listed by key only; each saved Fish service is asked by its canonical
     // credential ref through describe alone. `present` is the host's configured flag, never a value or a successful lookup.
@@ -350,7 +376,9 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     },
     async searchFishVoices(input) {
       const p = record(input.serviceId); if (p.kind !== 'fish-audio') fail('INVALID_INPUT')
-      const result = await discovery.search(p,await secrets(p),input)
+      const secret = await secrets(p)
+      const privateLibrary = !isFishCloud(p.config) && (await fish.info(p,secret).catch(() => null))?.capabilities.voiceLibrary === true
+      const result = await discovery.search(p,secret,input,privateLibrary)
       for (const voice of result.voices) knownFishVoices(p).set(voice.voiceId,voice)
       return result
     },
@@ -361,6 +389,24 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
       if (!voice?.sampleUrl) fail('SAMPLE_UNAVAILABLE')
       const clip = await samples.clip({provider:'fish-audio',voiceId,url:voice.sampleUrl})
       return {url:'/api/dsh-tts/v1/sample?key=' + clip.key,loudness:clip.loudness}
+    },
+    async searchPresetVoices({serviceId,query = '',language = '',page = 1} = {}) {
+      if (typeof query !== 'string' || query.length > 256 || typeof language !== 'string' || !Number.isSafeInteger(page) || page < 1) fail('INVALID_INPUT')
+      const p = record(serviceId)
+      const args = {provider:p.kind,serviceId}
+      let listing = await api.listOnlinePresetVoices(args)
+      if (listing.refreshing && p.kind !== 'qwen') {
+        await onlineLists.get(p.id)?.refreshing
+        listing = await api.listOnlinePresetVoices(args)
+      }
+      if (!listing.voices.length && listing.message) fail('SERVICE_OFFLINE')
+      const normalize = text => String(text || '').normalize('NFKC').toLowerCase().trim()
+      const primary = text => text.toLowerCase().split('-')[0]
+      const needle = normalize(query), lang = primary(language)
+      const matches = listing.voices.filter(v => (!lang || !v.languages?.length || v.languages.some(l => primary(l) === lang)) &&
+        (!needle || [v.id,v.label,v.description,...(v.styles || [])].some(text => normalize(text).includes(needle))))
+      const pageSize = 20, offset = (page - 1) * pageSize
+      return {voices:matches.slice(offset,offset + pageSize),page,pageSize,total:matches.length,hasMore:offset + pageSize < matches.length}
     },
     async listOnlinePresetVoices({provider,serviceId}) {
       if (!['qwen','azure','volcengine','minimax'].includes(provider)) fail('INVALID_INPUT')
@@ -377,9 +423,11 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
         p = { id:input.id || 'draft', kind:input.kind, config:providerConfig(input.kind, input.config) }
       } catch (e) { return { status:'invalid', message:e.message, voices:[], models:[], source:'none' } }
       const typed = Object.values(input.secrets || {}).some(Boolean)
+      const savedAtStart = get().providers.find(s => s.id === input.id)
+      const capabilities = savedAtStart?.kind === p.kind && canonical(savedAtStart.config) === canonical(p.config) ? registrations.get(input.id)?.capabilities : undefined
       const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config), { error, ...result } = await check(p, secret)
       const saved = get().providers.find(s => s.id === input.id)
-      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { remember(saved, {...result, error}); await noteWorking(saved, result, secret) }
+      if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret, capabilities); remember(saved, {...result, error}) }
       return result
     },
     async voices({ id }) {
@@ -457,8 +505,8 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
       for (const {p, revision} of wanted.values()) {
         if (registrations.has(p.id) || !adapters[p.kind]) continue
         const adapter = adapters[p.kind]
-        // do not reuse audio rendered with Volcengine's old language filter.
-        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-api-key-json-additions-v2']) : revision
+        // Official speakers now select their model resource at synthesis time.
+        const audioRevision = p.kind === 'volcengine' ? hash([revision, 'v3-official-speaker-resource']) : revision
         const customFish = p.kind === 'fish-audio' && !isFishCloud(p.config)
         // A Fish service's models (the cloud's known list, a server's discovered one): each figure picks its own (its
         // source's `model`); `speaking` is what one of them costs and can do, the first listed when none is picked.
@@ -478,6 +526,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
           ...(p.kind === 'fish-audio' ? {speaking} : {}),
           // the model a source that names none speaks with (undefined: the adapter's own fallback); Fish asks its current list.
           defaultModel: () => serviceDefaultModel(p, p.kind === 'fish-audio' ? fishModels : listedModels(p)),
+          ...(p.kind === 'fish-audio' ? {portable: () => portableFishId(get().providers) === p.id} : {}),
           validateModel: (model, voiceName) => api.validateVoiceModel({serviceId:p.id,model,voiceName}),
           // A custom Fish server takes the server's own `/v1/hold` lease when it advertises one.
           ...(customFish ? {hold:async () => adapter.hold(p, await secrets(p))} : {}),
@@ -492,7 +541,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
               fishModels = info.models.map(m => ({...m,voiceDirections:m.voiceDirections ?? info.capabilities.voiceDirections}))
               // the service as a whole: free when every model it serves is (a figure's own model still decides per line).
               const billings = new Set(fishModels.map(m => m.billing || 'unknown'))
-              Object.assign(port.capabilities, {prepareVoice:info.capabilities.prepareVoice, billing:billings.size === 1 ? [...billings][0] : billings.has('paid') ? 'paid' : 'unknown',
+              Object.assign(port.capabilities, {localSynthesis:info.capabilities.localSynthesis === true,prepareVoice:info.capabilities.prepareVoice, billing:billings.size === 1 ? [...billings][0] : billings.has('paid') ? 'paid' : 'unknown',
                 ...(info.capabilities.concurrency ? {concurrency:info.capabilities.concurrency} : {}),...(info.capabilities.loadTimeoutMs !== undefined ? {loadTimeoutMs:info.capabilities.loadTimeoutMs} : {})})
             },
           } : {}),
@@ -507,7 +556,7 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
               const secret = await secrets(p), audio = await adapter.synthesize(p, secret, { ...spec, signal:options.signal, ...(options.onPcm ? {onPcm:options.onPcm} : {}) })
               if (!options.signal?.aborted) validation.record(identity, null)
               // a line spoken is a working connection too (a local server that starts on demand is rarely up for a check)
-              void noteWorking(p, {status:'connected'}, secret)
+              void noteWorking(p, {status:'connected'}, secret, port.capabilities)
               return audio
             } catch (error) {
               if (!options.signal?.aborted) validation.record(identity, error)
@@ -516,7 +565,8 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
           },
         }
         const dispose = tts.registerProvider('dsh-tavern-tts', port)
-        registrations.set(p.id, {revision,dispose})
+        registrations.set(p.id, {revision,dispose,capabilities:port.capabilities})
+        if (customFish) void secrets(p).then(secret => readDeclaration(p, secret, port.capabilities)).catch(() => {})
       }
     },
     // The configured voice services catalog (ttsControl `voiceServices`, Tts.listVoiceServices): every saved service,
@@ -532,14 +582,14 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
         const state = keyless || check?.status === 'credentials-required' ? 'needs-key' : !check ? 'configured' : ['connected','reachable'].includes(check.status) ? 'ready' : check.status === 'invalid-key' ? 'invalid-key' : check.status === 'rejected' ? 'rejected' : check.status === 'offline' && selfHosted(p) ? 'stopped' : 'offline'
         const own = reported.get(p.id); reported.delete(p.id)
         return {id:p.id, kind:p.kind, label:p.label || kind.label, state, billing:custom ? 'unknown' : kind.paid ? 'paid' : 'free',
-          sources:own?.sources || [], voiceList:own?.voiceList || 'provider', voice:[...kind.voice], ...await serviceModels(p)}
+          sources:own?.sources || [], voiceList:own?.voiceList || 'provider', voice:[...kind.voice], ...(p.id === portableFishId(get().providers) ? {portable:true} : {}), ...await serviceModels(p)}
       }))
       // Another plugin's provider: listed with what it reports; one that reports no 配音来源 is not a voice service here.
       const plugins = [...reported.values()].filter(r => r.owner !== 'dsh-tavern-tts' && r.sources.length).map(r => ({id:r.id, kind:r.kind, label:r.label,
         state:'configured', billing:r.billing, sources:r.sources, voiceList:r.voiceList || 'provider', voice:[], models:[]}))
       return {services:[...services, ...plugins, structuredClone(BROWSER_VOICE_SERVICE)], kinds:Object.fromEntries([...PROVIDER_KINDS.map(k => [k.kind,k.label]), ['browser',BROWSER_VOICE_SERVICE.label]])}
     },
-    async list() { return Promise.all(get().providers.map(async p => { const revision = hash(p); return { ...structuredClone(p), ...await serviceModels(p), category:selfHosted(p) || p.kind === 'openai-compatible' ? 'custom' : 'builtin', selfHosted:selfHosted(p), ...(isMusicKind(p.kind) ? {music:true} : {}), revision, ...(checkOf(p, revision) ? {check:{...checkOf(p, revision)}} : {}), secrets:Object.fromEntries(await Promise.all(providerKind(p.kind).fields.filter(f => f.secret).map(async f => [f.key, await describeSecret(p,f)]))),
+    async list() { return Promise.all(get().providers.map(async p => { const revision = hash(p); return { ...structuredClone(p), ...await serviceModels(p), localSynthesis:registrations.get(p.id)?.capabilities.localSynthesis === true, category:selfHosted(p) || p.kind === 'openai-compatible' ? 'custom' : 'builtin', selfHosted:selfHosted(p), ...(isMusicKind(p.kind) ? {music:true} : {}), revision, ...(checkOf(p, revision) ? {check:{...checkOf(p, revision)}} : {}), secrets:Object.fromEntries(await Promise.all(providerKind(p.kind).fields.filter(f => f.secret).map(async f => [f.key, await describeSecret(p,f)]))),
       ...(urlKind(p.kind) ? {recent:await recent(p).list({url:p.config.url, key:(await secrets(p)).key})} : {})} })) },
     // 最近用过的连接: picking a recorded pair saves it as the service's Base URL and API Key together (the one save path), then
     // it is the latest. Every other field stays. Answers the saved row, like save.
@@ -600,8 +650,9 @@ export function createServiceSettings({ tts, get, replace, credentials, fetch, w
     // form in plain words instead of the control route's generic REQUEST_FAILED.
     async test({id}) {
       const p = record(id), a = adapters[p.kind]; if (!a) fail('SERVICE_OFFLINE')
+      const capabilities = registrations.get(p.id)?.capabilities
       const secret = await draftSecrets(p.kind, p.id), { error, ...result } = await check(p, secret)
-      remember(p, {...result, error}); await noteWorking(p, result, secret)
+      await noteWorking(p, result, secret, capabilities); remember(p, {...result, error})
       const ok = ['connected','reachable'].includes(result.status)
       return {ok, status:result.status, ...(result.message ? {message:result.message} : {}), voiceCount:result.voices.length, reachable:ok || result.status === 'not-ready',
         synthesisTested:result.synthesisTested === true, credentialScope:p.kind === 'qwen' ? 'models' : ['volcengine','openai-compatible'].includes(p.kind) && result.synthesisTested ? 'synthesis' : 'catalog'}

@@ -39,6 +39,35 @@ test('skin performances run in an isolated frame and report missing pages to the
   await frame.waitFor({state: 'detached'})
   assert.deepEqual(await page.evaluate(() => window.testPerformanceResult), {done: true})
 
+  // A click asks the page: one that listens (onCloseRequest) stays up and decides; one that does not closes at once.
+  // Esc always ends it.
+  await page.evaluate(() => window.showTestPerformance('held', {
+    html: '<output>0</output><script>let asks = 0; DshCardPage.onCloseRequest(() => {'
+      + 'asks += 1; document.querySelector("output").value = String(asks); if (asks === 2) void DshCardPage.close();'
+      + '});</script>',
+    media: {},
+  }))
+  const held = page.frameLocator(selector).locator('output')
+  await held.getByText('0', {exact: true}).waitFor()
+  await page.mouse.click(40, 40)
+  await held.getByText('1', {exact: true}).waitFor()
+  assert.equal(await frame.count(), 1, 'the first click goes to the page, which stays')
+  await page.keyboard.press('Enter')
+  await frame.waitFor({state: 'detached'})
+  assert.deepEqual(await page.evaluate(() => window.testPerformanceResult), {done: true})
+  await page.evaluate(() => window.showTestPerformance('held-esc', {
+    html: '<output>ready</output><script>DshCardPage.onCloseRequest(() => {});</script>', media: {},
+  }))
+  await page.frameLocator(selector).locator('output').getByText('ready', {exact: true}).waitFor()
+  await page.keyboard.press('Escape')
+  await frame.waitFor({state: 'detached'})
+  assert.deepEqual(await page.evaluate(() => window.testPerformanceResult), {skipped: true})
+  await page.evaluate(() => window.showTestPerformance('plain', {html: '<output>plain</output>', media: {}}))
+  await page.frameLocator(selector).locator('output').getByText('plain', {exact: true}).waitFor()
+  await page.mouse.click(40, 40)
+  await frame.waitFor({state: 'detached'})
+  assert.deepEqual(await page.evaluate(() => window.testPerformanceResult), {done: true}, 'a page that does not listen closes on the click')
+
   // Deliberately use a matching card page ID: a missing skin page must not read or mount the card page instead.
   await page.evaluate(() => window.showTestPerformance('status', {media: {}}))
   await page.getByText('Report without performance', {exact: true}).waitFor()
@@ -118,7 +147,7 @@ test('the menu has 地图 and 状态 rows; a row opens its page', {timeout: 9000
 
 test('CONFIG 跳过标题页: the 关 | 开 choice, and a later entry opens no page', {timeout: 90000}, async t => {
   const page = await openStageInGame(t)
-  // (f) CONFIG › 文字 shows 跳过标题页 as the tiled 关 | 开 choice
+  // (f) CONFIG › 文字 shows 跳过标题页 as the tiled 关 | 开 choice (owner 11-20: toggles read like 画质)
   await page.waitForTimeout(500)
   await openMenu(page)
   await menu(page).getByRole('menuitem', {name: '设置', exact: true}).click()

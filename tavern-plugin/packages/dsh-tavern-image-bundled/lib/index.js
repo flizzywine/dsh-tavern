@@ -1,5 +1,7 @@
 import { drawStrategies, drawStrategyOptions, drawStrategyPrompt, normalizeDrawStrategy, runReviewedDrawPlanner } from './draw-strategy.js'
 import { readDrawImage, compileDrawImage, drawSubjects } from './draw-image.js'
+import { createStoryImageAssets, needsMaterialRewrite, readStoryDrawing } from './story-image-assets.js'
+import { addUsage, MAX_NATIVE_DRAW_BATCH, runBackgroundStoryImageAgent, runStoryImageAgent } from './story-image-agent.js'
 import { resolveTemplateScenario } from './prompt-scenarios.js'
 import { listTemplateModules, materializeTemplateModulesAsync, applyModuleWorkflowValues, applyModuleParameters } from './template-modules.js'
 import { applyWorkflowLora, loraBindingKey, loraOrderPairs, scanWorkflowLoras } from './comfy-lora.js'
@@ -39,6 +41,8 @@ import { fileURLToPath } from 'node:url'
 import { buildTemplateMarkerPrompt } from './prompts.js'
 import { installTavernBridge, removeMountedPicture } from './tavern-bridge.js'
 import { readImageFileMetadata } from './image-file-metadata.js'
+import { limitConcurrency } from './concurrency.js'
+import { readLimited } from './http/read-limited.js'
 import { createPluginUpdater } from './updater.js'
 import { IMAGE_PROVIDERS, generateImage, testImageChannel, supportsImageTaskResume, combinedPrompt, novelaiChatPrompt, animaPromptFields } from './image-providers.js'
 import { stageImageProvider, imageLibraryProvider } from './image-catalog.js'
@@ -67,15 +71,15 @@ import { createDownloadPackage, PLUGIN_DOWNLOADS } from './download-package.js'
 import { createMediaActions } from './media-actions.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, emptyCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { getPromptGuidance, acceptsChinese } from './prompt-presets.js'
-import { BASIC_IMAGE_WORLDBOOK, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS, DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, BUILTIN_PROMPT_PRESETS, GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId, promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset, withCardStyle } from './prompt-presets.js'
+import { BASIC_IMAGE_WORLDBOOK, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS, DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, STORY_AGENT_PROMPT_PRESET, BUILTIN_PROMPT_PRESETS, GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId, promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset, withCardStyle } from './prompt-presets.js'
 import { transcodeImageOutputAsync, isBlankImage } from './image-output.js'
 import { compactComfySchema, comfyWorkflowFields, comfyPromptMarkers, applyComfyPromptMarkers, withComfyPromptMarkers, validateComfyTextBindings } from './comfy-inputs.js'
 import { comfyLoadImageBindings, applyComfyReferenceImages, validateComfyImageBindings } from './comfy-reference-images.js'
 import { createDiagnostics } from './diagnostics.js'
 import { deleteWorkflow } from './workflow-delete.js'
-import { createFormatWorldbooks } from './format-worldbooks.js'
+import { createFormatWorldbooks, isCustomWorldbookId, normalizeFormatWorldbook } from './format-worldbooks.js'
 import { listDesignGames, resolveDesignSources } from './design-sources.js'
-import { activeArtistText, applyWeights, resolveWeightMode, prepareImagePrompt } from './prompt-assembly.js'
+import { activeArtistText, applyWeights, resolveWeightMode, prepareImagePrompt, stripNegativeBlocks } from './prompt-assembly.js'
 export { convertWeights, stripWeights, resolveWeightMode } from './prompt-assembly.js'
 import { linkedFigures, withFigurePictures, withoutCopiedFigurePictures, figurePictureSources } from './figure-pictures.js'
 import { normalizeReferenceImage, normalizeConsistencyText, createReferenceImageStore, resolveImageReferences, buildReferenceText, buildStructuredReferenceText, bindReferenceAppearances, referencePlannerGuidance, referenceScopedDefinitions } from './reference-images.js'
@@ -143,6 +147,8 @@ const DEFAULTS = {
   activePromptPreset: '',
   promptMode: 'auto',
   worldbookEditorFormat: '',
+  worldbookBookId: '',
+  characterWorldbookBookId: '',
   designPromptMode: 'auto',
   closestMountTolerance: false,
   characterDesignRequirements: '',
@@ -171,6 +177,7 @@ const DEFAULTS = {
   imageDisplayActions: true,
   imageDisplayAgentNotes: '',
   imageStoryResolution: '',
+  negativePromptEnabled: true,
   storyImageTargetOverride: false,
   // 配图总开关：关掉后不再自动或手动配图，已有插图照常显示。
   imageEnabled: false,
@@ -188,6 +195,8 @@ const DEFAULTS = {
   plannerCount: 3,
   plannerTemperature: 1,
   plannerStrategy: 'state',
+  storyImageAgentEnabled: false,
+  storyImageInBackground: false,
   plannerExtra: '',
   // 世界书里哪几条进规划提示词；空数组 = 用默认的任务规则区
   plannerEntries: [],
@@ -1444,8 +1453,24 @@ async function serveConsole(request, response, _url, engine) {
   response.end(body)
 }
 
+// 出图是长任务（一轮可能画几分钟，超过浏览器和宿主愿意挂着的一条请求）：
+// POST 带 async:true 只提交并返回 drawId，GET ?id= 轮询到 settled；结果和同步请求的回复一样。
+const DRAW_KEEP_MS = 30 * 60 * 1000
+const draws = new Map()
+
+function pruneDraws(now = Date.now()) {
+  for (const [id, draw] of draws) if (draw.settledAt && now - draw.settledAt > DRAW_KEEP_MS) draws.delete(id)
+}
+
 /** 手动配图：把某一轮交给官方桥（规划 → 出图 → attach 进正文）。 */
-async function handleAttachTurn(request, response, _url, engine) {
+async function handleAttachTurn(request, response, url, engine) {
+  if (request.method === 'GET') {
+    pruneDraws()
+    const draw = draws.get(String(url.searchParams.get('id') ?? ''))
+    if (!draw) { sendJson(response, 404, { ok: false, error: 'draw-not-found' }); return }
+    sendJson(response, 200, { ok: true, settled: Boolean(draw.settledAt), ...(draw.settledAt ? { status: draw.status, result: draw.result } : {}) })
+    return
+  }
   if (request.method !== 'POST') { sendJson(response, 405, { ok: false, error: 'method-not-allowed' }); return }
   try {
     const body = await engine.readBody(request)
@@ -1453,8 +1478,19 @@ async function handleAttachTurn(request, response, _url, engine) {
     const turn = Number(body?.turn ?? 0)
     if (!gameId || !Number.isFinite(turn) || turn < 1) { sendJson(response, 400, { ok: false, error: '需要 gameId 与 turn' }); return }
     const instruction = validateDrawInstruction(body)
-    const result = await engine.attachTurn({ gameId, turn, instruction })
-    sendJson(response, 200, { ok: true, ...result })
+    if (body.async !== true) {
+      sendJson(response, 200, { ok: true, ...await engine.attachTurn({ gameId, turn, instruction }) })
+      return
+    }
+    const draw = { settledAt: 0, status: 0, result: null }
+    const drawId = randomUUID()
+    pruneDraws()
+    draws.set(drawId, draw)
+    engine.attachTurn({ gameId, turn, instruction }).then(
+      result => Object.assign(draw, { status: 200, result: { ok: true, ...result } }),
+      error => Object.assign(draw, { status: Number(error?.statusCode) || 400, result: { ok: false, error: String(error?.message ?? error) } }),
+    ).then(() => { draw.settledAt = Date.now() })
+    sendJson(response, 200, { ok: true, drawId })
   } catch (error) {
     sendJson(response, Number(error?.statusCode) || 400, { ok: false, error: String(error?.message ?? error) })
   }
@@ -1564,99 +1600,103 @@ function createRuntime(ctx, overrides, logger, deps) {
 
     // ---- 作业落盘：图文件在 cache 或卡片画廊目录，单独保存这份元数据 ----
     const JOBS_STORE = join(ROOT, 'jobs-store.json')
-    function restoreJobs() {
-      return (async () => {
-        try {
-          const saved = await readJson(JOBS_STORE, null)
-          if (saved && typeof saved === 'object') {
-            const fileExists = async p => { try { await stat(p); return true } catch { return false } }
-            for (const item of Object.values(saved)) {
-              if (!item || !item.id) continue
-              const job = Object.assign({}, item, { params: item.params ?? {} })
-              // 旧版把 cache 兜底补回的占位记录（无 key、无提示词）也落了盘，且 createdAt 是当次启动时间。
-              // 认出来按占位处理：不再落盘、时间改用文件修改时间，免得挤掉真实记录、打乱图库顺序。
-              if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
-              // 老记录有两处会让取图永久 404，这里在内存里补正（不写回盘，每次启动重算）：
-              //   ① file 指着改名前的 cache 目录（…\tools\dsh-tavern-image\cache\…），文件其实已搬到 dsh-tavern-image；
-              //   ② byteLength 被早期兜底恢复写成了 0，而取图门槛正是 `if (!job.file || !job.byteLength)`。
-              // 另外：卡片图现在直接落在卡片画廊目录，老的还在 cache，所以两个目录都要找一遍。
-              if (!job.file || !(await fileExists(job.file))) {
-                search: for (const dir of [cacheRoot(config), CARD_IMAGE_DIR]) {
-                  for (const ext of ['.img', '.png', '.jpg', '.jpeg', '.webp', '.gif']) {
-                    const guess = join(dir, String(job.id) + ext)
-                    if (await fileExists(guess)) { job.file = guess; break search }
-                  }
-                }
+    async function restoreJobs() {
+      const extensions = ['.img', '.png', '.jpg', '.jpeg', '.webp', '.gif']
+      const imageFile = /^((?:card-)?[0-9a-f-]{36})\.(?:img|png|jpe?g|webp|gif)$/i
+      const filenameKey = name => process.platform === 'win32' ? name.toLowerCase() : name
+      const io = limitConcurrency(8)
+      const fileInfo = async file => file ? stat(file).catch(error => {
+        // Keep unreadable paths linked so gallery deletion can still report an I/O error.
+        return ['ENOENT', 'ENOTDIR'].includes(error.code) ? null : { isFile: () => false }
+      }) : null
+      const hasImageData = info => info?.isFile() && info.size > 0
+      const [saved, gallery, directories] = await Promise.all([
+        readJson(JOBS_STORE, null).catch(() => null),
+        readJson(join(CARD_GALLERY_DIR, 'jobs.json'), []).catch(() => []),
+        Promise.all([cacheRoot(config), CARD_IMAGE_DIR].map(async dir => {
+          const names = await readdir(dir).catch(() => [])
+          return [dir, new Map(names.map(name => [filenameKey(name), name]))]
+        })),
+      ])
+      const restored = await Promise.all(Object.values(saved ?? {}).filter(item => typeof item?.id === 'string' && item.id).map(item => io(async () => {
+        const job = { ...item, params: item.params ?? {} }
+        // An old cache placeholder must not consume the persisted history quota.
+        if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
+        let info = await fileInfo(job.file)
+        if (!hasImageData(info)) {
+          if (!info) job.file = undefined
+          job.byteLength = 0
+          search: for (const [dir, files] of directories) {
+            for (const ext of extensions) {
+              const name = files.get(filenameKey(String(job.id) + ext))
+              if (!name) continue
+              const candidate = join(dir, name)
+              const candidateInfo = await fileInfo(candidate)
+              if (hasImageData(candidateInfo)) {
+                info = candidateInfo
+                job.file = candidate
+                break search
               }
-              if (job.file) {
-                try {
-                  const info = await stat(job.file)
-                  if (info.size) {
-                    job.byteLength = info.size
-                    if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
-                    // 文件在就说明这一张已经画完了。重启后内存里不可能还留着真正在跑的作业，
-                    // 而落盘时残留的 pending 会让 hasImage 判成 false —— 历史图列表里
-                    // 明明有图却显示「没有」，缩略图也出不来。以文件为准修正状态。
-                    if (job.state !== 'done') {
-                      job.state = 'done'
-                      job.percent = 100
-                      job.error = undefined
-                    }
-                  }
-                } catch (error) {
-                  if (error.code === 'ENOENT') { job.file = undefined; job.byteLength = 0 }
-                }
-              }
-              if (!job.mediaType) {
-                try { job.mediaType = (await readImageFileMetadata(job.file)).mediaType || 'image/png' }
-                catch { job.mediaType = 'image/png' }
-              }
-              if (job.backend && job.backend !== 'comfyui' && ['pending', 'running'].includes(job.state)) {
-                job.requestMayHaveSucceeded = job.requestStarted === true || (job.state === 'running' && job.submissionTracked !== true)
-                job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-                job.error = job.requestMayHaveSucceeded ? '插件重启后无法确认平台是否已接单；请先在平台检查任务，未自动重试' : '插件重启中断了尚未提交的排队任务，可以手动重试'
-              }
-              // byKey 只在 startJob 里写过，重启后是空的 —— 而"同一个 key 只画一次"的去重
-              // （InlineImage 先查 /jobs?key=、startJob 里 findJob(key)）全靠它。
-              // 不重建的话，重启后同一段正文会被重复提交、重复作画。
-              if (job.key) byKey.set(String(job.key), String(item.id))
-              jobs.set(String(item.id), job)
             }
           }
-        } catch { /* 读不到就当没有 */ }
-        // 兜底：目录里有图但没记录的，按"已完成"补回来
-        try {
-          // 卡片图直接落在卡片画廊的图片目录，游玩图留在 cache —— 两处都要扫，
-          // 否则 jobs-store 一旦丢失，卡片作业就再也补不回来（重启后控制台历史整片消失）。
-          const dirs = [cacheRoot(config), CARD_IMAGE_DIR]
-          const cardIds = new Set()
-          try {
-            const gallery = await readJson(join(CARD_GALLERY_DIR, 'jobs.json'), [])
-            if (Array.isArray(gallery)) for (const item of gallery) if (typeof item?.id === 'string') cardIds.add(item.id)
-          } catch { /* A damaged optional card index must not block ordinary cache recovery. */ }
-          let added = 0
-          for (const dir of dirs) {
-            const names = await readdir(dir).catch(() => [])
-            for (const name of names) {
-              const hit = /^((?:card-)?[0-9a-f-]{36})\.(?:img|png|jpe?g|webp|gif)$/i.exec(name)
-              if (!hit) continue
-              const id = hit[1]
-              if (jobs.has(id)) continue
-              const file = join(dir, name)
-              const metadata = await readImageFileMetadata(file).catch(() => null)
-              if (!metadata?.byteLength) continue
-              const { byteLength, width, height, mtimeMs, mediaType } = metadata
-              const size = width !== null && height !== null ? { width, height } : null
-              const source = dir === CARD_IMAGE_DIR || id.startsWith('card-') || cardIds.has(id) ? 'card' : 'play'
-              jobs.set(id, { id, source, state: 'done', percent: 100, createdAt: mtimeMs || Date.now(), fromCache: true, file, size, params: {}, label: '历史图片', byteLength, mediaType: mediaType || (/\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/png') })
-              added++
-            }
-          }
-          if (added) logger.info?.('dsh-tavern-image: 从 cache 补回 ' + added + ' 张历史图片')
-        } catch { /* 忽略 */ }
-        if (jobs.size) logger.info?.('dsh-tavern-image: 作业记录共 ' + jobs.size + ' 条')
-      })()
+        }
+        if (hasImageData(info)) {
+          job.byteLength = info.size
+          if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
+          // A complete local file takes precedence over a stale pending record.
+          if (job.state !== 'done') Object.assign(job, { state: 'done', percent: 100, error: undefined })
+        }
+        if (!job.mediaType) {
+          const metadata = hasImageData(info) ? await readImageFileMetadata(job.file).catch(() => null) : null
+          job.mediaType = metadata?.mediaType || 'image/png'
+        }
+        const local = !job.backend || job.backend === 'comfyui'
+        const notSubmitted = job.submissionTracked === true && job.requestStarted === false && job.requestMayHaveSucceeded !== true
+        if (['pending', 'running'].includes(job.state) && (!local || !job.comfyId || notSubmitted)) {
+          job.requestMayHaveSucceeded = job.requestMayHaveSucceeded === true || job.requestStarted === true
+            || (job.state === 'running' && job.submissionTracked !== true)
+          job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
+          job.error = job.requestMayHaveSucceeded ? '插件重启后无法确认平台是否已接单；请先在平台检查任务，未自动重试' : '插件重启中断了尚未提交的排队任务，可以手动重试'
+        }
+        return job
+      })))
+      for (const job of restored) {
+        const id = String(job.id)
+        if (job.key) byKey.set(String(job.key), id)
+        jobs.set(id, job)
+      }
+
+      // Recover unindexed images, preserving cache then card-gallery precedence.
+      const cardIds = new Set(Array.isArray(gallery) ? gallery.map(item => item?.id).filter(id => typeof id === 'string') : [])
+      const candidates = []
+      for (const [dir, files] of directories) {
+        for (const name of files.values()) {
+          const id = imageFile.exec(name)?.[1]
+          if (id && !jobs.has(id)) candidates.push({ dir, name, id })
+        }
+      }
+      let added = 0
+      const metadata = await Promise.all(candidates.map(({ dir, name }) => io(() => readImageFileMetadata(join(dir, name)).catch(() => null))))
+      for (const [index, { dir, name, id }] of candidates.entries()) {
+        const info = metadata[index]
+        if (!info?.byteLength || jobs.has(id)) continue
+        const { byteLength, width, height, mtimeMs, mediaType } = info
+        const size = width !== null && height !== null ? { width, height } : null
+        const source = dir === CARD_IMAGE_DIR || id.startsWith('card-') || cardIds.has(id) ? 'card' : 'play'
+        jobs.set(id, { id, source, state: 'done', percent: 100, createdAt: mtimeMs || Date.now(), fromCache: true,
+          file: join(dir, name), size, params: {}, label: '历史图片', byteLength,
+          mediaType: mediaType || (/\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/png') })
+        added++
+      }
+      if (added) logger.info?.('dsh-tavern-image: 从 cache 补回 ' + added + ' 张历史图片')
+      if (jobs.size) logger.info?.('dsh-tavern-image: 作业记录共 ' + jobs.size + ' 条')
     }
+
+    // Retain unresolved provider requests even when the ordinary history limit is reached.
+    const preserveJob = job => ['pending', 'running', 'uncertain'].includes(job.state)
+      || job.favorite || job.trashedAt || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true
+      || (job.state === 'cancelled' && job.requestStarted === true)
+
     let jobsDirty = false
     let jobsWritePromise = Promise.resolve()
     function persistJobs({ required = false } = {}) {
@@ -1671,18 +1711,18 @@ function createRuntime(ctx, overrides, logger, deps) {
           const ordered = [...jobs.entries()]
             .filter(([, job]) => !job.fromCache)
             .sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0))
-          for (const [, job] of ordered) {
+          const retained = [], recent = []
+          for (const entry of ordered) {
+            const [, job] = entry
             if (['done', 'failed', 'cancelled'].includes(job.state)) diag.finishJob(job.id)
+            const destination = preserveJob(job) ? retained : recent
+            destination.push(entry)
           }
-          const needsTracking = job => ['pending', 'running', 'uncertain'].includes(job.state) || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true || (job.state === 'cancelled' && job.requestStarted === true)
-          // Never evict a live/uncertain paid request in favor of newer history.
-          const archived = job => job.favorite || job.trashedAt
-          const entries = [...ordered.filter(([, job]) => needsTracking(job) || archived(job)),
-            ...ordered.filter(([, job]) => !needsTracking(job) && !archived(job)).slice(-150)]
+          const entries = [...retained, ...recent.slice(-150)]
           const plain = {}
           for (const [id, job] of entries) {
             plain[id] = {
-              id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt,
+              id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt, completedAt: job.completedAt,
               workflowId: job.workflowId, outputNode: job.outputNode,
               file: job.file, favorite: job.favorite === true, trashedAt: job.trashedAt || null, size: job.size ?? null, params: job.params ?? {}, label: job.label ?? '', source: jobSource(job),
               positive: job.positive ?? '', negative: job.negative ?? '',
@@ -1711,7 +1751,7 @@ function createRuntime(ctx, overrides, logger, deps) {
               loras: job.loras ?? [],
             }
           }
-          await writeJsonAtomic(JOBS_STORE, plain)
+          await writeJsonAtomic(JOBS_STORE, plain, { compact: true, flush: required })
         } catch (error) {
           if (required) throw Object.assign(new Error('保存生图任务失败，请检查本地存储空间和权限'), { submissionNotStarted: true })
           logger.warn?.('dsh-tavern-image: 保存生图任务失败：' + String(error?.message ?? error))
@@ -1806,11 +1846,11 @@ function createRuntime(ctx, overrides, logger, deps) {
       return id ? (workflows.find(wf => wf.id === id && !wf.error) ?? null) : pickWorkflow(usable(), cfg)
     }
 
-    async function comfyJson(pathname, init) {
+    async function comfyJson(pathname, init, connection = config) {
       const timeoutSignal = AbortSignal.timeout(30000)
-      const response = await fetch(`${config.comfyUrl}${pathname}`, {
+      const response = await fetch(`${connection.comfyUrl}${pathname}`, {
         ...init,
-        headers: Object.assign({}, init?.headers ?? {}, comfyHeaders(config)),
+        headers: Object.assign({}, init?.headers ?? {}, comfyHeaders(connection)),
         signal: init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal,
       })
       if (!response.ok) {
@@ -1866,13 +1906,14 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    async function submitToComfy(compiled, job, onGenerationSubmit) {
+    async function submitToComfy(compiled, job) {
       let result
       let promptPostStarted = false
       try {
         job.controller.signal.throwIfAborted()
         assertComfyEndpoint(job)
-        await onGenerationSubmit?.()
+        job.requestStarted = true
+        await persistJobs({ required: true })
         job.controller.signal.throwIfAborted()
         assertComfyEndpoint(job)
         const clientId = job.gameId && job.turn && job.textVersion
@@ -1931,7 +1972,41 @@ function createRuntime(ctx, overrides, logger, deps) {
       return result.prompt_id
     }
 
-    let refreshSeq = Promise.resolve()
+    const pollComfy = limitConcurrency(3)
+    const comfyRefreshes = new WeakMap()
+    const cancelledRecoveries = new WeakMap()
+    const queueReads = new Map()
+
+    function readComfyQueue(connection) {
+      const key = JSON.stringify([connection.comfyUrl, comfyHeaders(connection)])
+      if (queueReads.has(key)) return queueReads.get(key)
+      const pending = comfyJson('/queue', undefined, connection).finally(() => queueReads.delete(key))
+      queueReads.set(key, pending)
+      return pending
+    }
+
+    function recoverCancelledJob(job) {
+      if (cancelledRecoveries.has(job)) return cancelledRecoveries.get(job)
+      const pending = (async () => {
+        await (comfyRefreshes.get(job)?.promise ?? job.refreshing)
+        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
+        if (!(job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) {
+          throw new Error('这个渠道没有可查询的平台任务号；请到生图平台检查结果，未重新提交')
+        }
+        const snapshot = { ...job, state: 'uncertain', controller: new AbortController(), refreshing: null, queryAt: 0 }
+        await refresh(snapshot, { recoverOnly: true })
+        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
+        if (['done', 'failed'].includes(snapshot.state)) {
+          const { controller, refreshing, ...result } = snapshot
+          Object.assign(job, result, { cancelMayHaveContinued: false })
+        } else {
+          job.error = snapshot.error || '平台任务仍未完成；本地保持取消状态，可以稍后重新查询'
+        }
+        await persistJobs()
+      })().finally(() => cancelledRecoveries.delete(job))
+      cancelledRecoveries.set(job, pending)
+      return pending
+    }
     async function refresh(job, options = {}) {
       // The client-selected prompt_id is stored before POST so a lost response
       // can be recovered. Do not query it until submission has settled: an
@@ -1939,31 +2014,19 @@ function createRuntime(ctx, overrides, logger, deps) {
       if (job.submitting === true) return
       // Only an explicit recovery may inspect a locally cancelled task. Keep
       // normal polling cancelled, and never create a new provider request.
-      if (job.state === 'cancelled' && options.recoverCancelled === true) {
-        if (!(job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) {
-          throw new Error('这个渠道没有可查询的平台任务号；请到生图平台检查结果，未重新提交')
-        }
-        const snapshot = { ...job, state: 'uncertain', controller: new AbortController(), refreshing: null, queryAt: 0 }
-        await refresh(snapshot)
-        if (job.state !== 'cancelled') return
-        if (['done', 'failed'].includes(snapshot.state)) {
-          const { controller, refreshing, ...result } = snapshot
-          Object.assign(job, result, { cancelMayHaveContinued: false })
-        } else {
-          job.error = snapshot.error || '平台任务仍未完成；本地保持取消状态，可以稍后重新查询'
-        }
-        persistJobs()
-        return
-      }
+      if (job.state === 'cancelled' && options.recoverCancelled === true) return recoverCancelledJob(job)
       if (['done', 'failed', 'cancelled'].includes(job.state)) return
-      if (resumableChannelForJob(job) && job.state === 'uncertain' && job.providerTaskId) {
+      if (job.state === 'uncertain' && job.providerTaskId && !job.comfyId) {
         if (job.refreshing) return job.refreshing
         const channel = resumableChannelForJob(job)
         if (!channel || !job.channelEndpoint || channelEndpointOf(channel) !== job.channelEndpoint) {
           const previousProvider = job.providerTaskProvider || job.backend
           const name = ({ atlascloud: 'atlas cloud（AtlasCloud）', openai: '魔搭 ModelScope', qwen: 'Qwen', anima: 'Anima（latent.moe）' })[previousProvider] || '生图'
-          job.error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
-          persistJobs()
+          const error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
+          if (job.error !== error) {
+            job.error = error
+            if (!options.recoverOnly) persistJobs()
+          }
           return
         }
         const now = Date.now()
@@ -1981,16 +2044,15 @@ function createRuntime(ctx, overrides, logger, deps) {
               resumeTaskId: job.providerTaskId,
               signal,
               maxImageBytes: config.maxImageBytes,
-              onTask: info => { if (info?.taskId) { job.providerTaskId = String(info.taskId); job.providerTaskProvider = String(info.provider || job.backend); return persistJobs() } },
+              onTask: info => { if (info?.taskId) { job.providerTaskId = String(info.taskId); job.providerTaskProvider = String(info.provider || job.backend); if (!options.recoverOnly) return persistJobs() } },
             })
             if (stopped()) return
             if (Number.isSafeInteger(result.seed) && result.seed >= 0) job.resultSeed = result.seed
             if (result.usage) job.usage = structuredClone(result.usage)
             const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
             if (stopped()) return
-            const file = outputFileFor(job, config, output.mediaType)
-            await mkdir(dirname(file), { recursive: true })
-            await writeFile(file, output.bytes)
+            const file = await cacheJobImage(job, output, stopped)
+            if (!file) return
             if (stopped()) { await rm(file, { force: true }); return }
             Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', requestMayHaveSucceeded: false, completedAt: Date.now(), error: '' })
           } catch (error) {
@@ -2000,7 +2062,7 @@ function createRuntime(ctx, overrides, logger, deps) {
               job.error = (error?.message ?? String(error)) + (job.state === 'uncertain' ? '；平台任务仍待确认，未自动重发' : '')
             }
           } finally {
-            await persistJobs()
+            if (!options.recoverOnly) await persistJobs()
             job.refreshing = null
           }
         })()
@@ -2010,25 +2072,47 @@ function createRuntime(ctx, overrides, logger, deps) {
       // /history/null 会 404，下面的 catch 会把这条作业误判成 failed。
       if (!job.comfyId) return
       if (!job.comfyEndpoint || endpointOf(config.comfyUrl) !== job.comfyEndpoint) {
-        job.error = '原 ComfyUI 地址已变化；请恢复原地址后重查，或到平台手动检查'
-        persistJobs()
+        const error = '原 ComfyUI 地址已变化；请恢复原地址后重查，或到平台手动检查'
+        if (job.error !== error || job.state !== 'uncertain') {
+          Object.assign(job, { state: 'uncertain', requestMayHaveSucceeded: true, error })
+          if (!options.recoverOnly) persistJobs()
+        }
         return
       }
       const completionId = options.comfyCompletionId
+      if (completionId && (job.comfyId !== completionId || jobs.get(job.id) !== job || job.controller?.signal.aborted)) return
+      const inFlight = comfyRefreshes.get(job)
+      if (inFlight) {
+        if (!completionId || inFlight.completionId === completionId) return inFlight.promise
+        job.comfyCompletionId = completionId
+        if (inFlight.followUpId !== completionId) {
+          inFlight.followUpId = completionId
+          inFlight.followUp = inFlight.promise.then(() => refresh(job, options))
+        }
+        return inFlight.followUp
+      }
       const now = Date.now()
-      if (!completionId && now - job.queryAt < config.queryThrottleMs) return
+      if (!completionId && now - (job.queryAt ?? 0) < config.queryThrottleMs) return
       job.queryAt = now
       if (completionId) job.comfyCompletionId = completionId
-      // An ordinary poll may already be waiting for history or the queue when the event arrives.
-      const completionPending = () => job.comfyCompletionId === job.comfyId
-      refreshSeq = refreshSeq.then(async () => {
-        if (job.state === 'done' || job.state === 'failed' || job.state === 'cancelled') return
-        if (completionId && (job.comfyId !== completionId || jobs.get(job.id) !== job || job.controller?.signal.aborted)) return
+      const task = { completionId }
+      task.promise = pollComfy(async () => {
+        const { comfyId } = job
+        const signal = job.controller?.signal
+        const stopped = () => imageDisposed || signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)
+        if (stopped() || ['done', 'failed'].includes(job.state) || (completionId && comfyId !== completionId)) return
+        // Keep history, queue and image download on the same server even if settings change.
+        const connection = Object.fromEntries(['comfyUrl', 'comfyAuthMode', 'comfyAuthToken', 'comfyAuthUser', 'comfyAuthPass'].map(key => [key, config[key]]))
+        if (endpointOf(connection.comfyUrl) !== job.comfyEndpoint) return
+        const completionPending = () => job.comfyCompletionId === comfyId
+        const durableFields = ['state', 'error', 'comfyId', 'requestMayHaveSucceeded']
+        const before = durableFields.map(key => job[key])
         try {
           let history = null
-          try { history = await comfyJson(`/history/${encodeURIComponent(job.comfyId)}`) }
+          try { history = await comfyJson(`/history/${encodeURIComponent(comfyId)}`, { signal }, connection) }
           catch (error) { if (error.statusCode !== 404) throw error }
-          const hit = history?.[job.comfyId]
+          if (stopped()) return
+          const hit = history?.[comfyId]
           if (hit) {
             if (hit.status?.status_str === 'error') {
               job.state = 'failed'
@@ -2054,15 +2138,21 @@ function createRuntime(ctx, overrides, logger, deps) {
               }
               const image = images[0]
               const params = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder ?? '', type: image.type ?? 'output' })
-              const response = await fetch(`${config.comfyUrl}/view?${params}`, { signal: AbortSignal.timeout(120000), headers: Object.assign({}, comfyHeaders(config)) })
-              if (!response.ok) throw new Error(`ComfyUI /view → HTTP ${response.status}`)
-              const bytes = Buffer.from(await response.arrayBuffer())
+              const timeoutSignal = AbortSignal.timeout(120000)
+              const response = await fetch(`${connection.comfyUrl}/view?${params}`, {
+                signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal, headers: comfyHeaders(connection),
+              })
+              if (!response.ok) {
+                await response.body?.cancel().catch(() => {})
+                throw new Error(`ComfyUI /view → HTTP ${response.status}`)
+              }
+              const bytes = await readLimited(response, config.maxImageBytes)
+              if (stopped()) return
               if (!bytes.byteLength) throw new Error('ComfyUI 返回了空图片')
-              if (bytes.byteLength > config.maxImageBytes) throw new Error('图片超过大小上限')
               const sourceType = response.headers.get('content-type')?.split(';')[0] || (/\.jpe?g$/i.test(image.filename) ? 'image/jpeg' : 'image/png')
               // bf16 / fp16 在部分显卡上偶尔数值溢出，ComfyUI 照常返回一张纯黑图。换个种子重画（不改计算精度）。
-              if (isBlankImage(bytes)) {
-                const retry = blankRetry.get(job.id)
+              if (job.params?.assetBackground !== 'transparent' && isBlankImage(bytes)) {
+                const retry = options.recoverOnly ? null : blankRetry.get(job.id)
                 if (retry && (job.blankRetries ?? 0) < BLANK_RETRIES && !job.controller?.signal?.aborted) {
                   job.blankRetries = (job.blankRetries ?? 0) + 1
                   const prompt = structuredClone(retry.prompt)
@@ -2076,8 +2166,22 @@ function createRuntime(ctx, overrides, logger, deps) {
                   job.comfyId = randomUUID()
                   job.state = 'pending'
                   job.percent = 0
-                  job.comfyId = await submitToComfy({ prompt }, job)
-                  try { await persistJobs() } catch {}
+                  job.submitting = true
+                  job.requestStarted = false
+                  job.requestMayHaveSucceeded = false
+                  try {
+                    job.comfyId = await submitToComfy({ prompt }, job)
+                    if (!stopped()) job.error = undefined
+                  } catch (error) {
+                    if (!stopped()) {
+                      job.requestMayHaveSucceeded = error.requestMayHaveSucceeded === true
+                      job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
+                      job.error = (error?.message ?? String(error)) + (job.requestMayHaveSucceeded ? '；请在 ComfyUI 检查任务，未自动重试' : '')
+                    }
+                  } finally {
+                    job.submitting = false
+                    comfyProgress.flushCompletion(job)
+                  }
                   return
                 }
                 blankRetry.delete(job.id)
@@ -2086,13 +2190,11 @@ function createRuntime(ctx, overrides, logger, deps) {
                 job.error = '换了 ' + ((job.blankRetries ?? 0) + 1) + ' 个种子都是全黑图片：多半不是种子的问题，而是模型某一步的计算精度在溢出（常见于 fp16 的文本编码器或 U-Net）。请在 ComfyUI 启动参数里把文本编码器和 U-Net 精度设为 bf16、VAE 设为 fp32，然后重启 ComfyUI 再重画；不要在 bf16 模型已加载时切到 fp32 工作流（部分显卡会因此掉线）'
                 return
               }
-              const signal = job.controller?.signal
               const output = await transcodeImageOutputAsync(bytes, sourceType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
-              if (signal?.aborted || job.state === 'cancelled') return
-              const file = outputFileFor(job, config, output.mediaType)
-              await mkdir(dirname(file), { recursive: true })
-              await writeFile(file, output.bytes)
-              if (signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)) { await rm(file, { force: true }); return }
+              if (stopped()) return
+              const file = await cacheJobImage(job, output, stopped)
+              if (!file) return
+              if (stopped()) { await rm(file, { force: true }); return }
               job.file = file
               job.mediaType = output.mediaType
               job.imageOutputWarning = output.warning || ''
@@ -2110,29 +2212,36 @@ function createRuntime(ctx, overrides, logger, deps) {
           }
           // Completion can precede the history write. Leave the job active for normal polling.
           if (completionPending()) return
-          const queue = await comfyJson('/queue')
+          const queue = await readComfyQueue(connection)
+          if (stopped()) return
           const running = Array.isArray(queue?.queue_running) ? queue.queue_running : []
           const pending = Array.isArray(queue?.queue_pending) ? queue.queue_pending : []
           const position = pending.findIndex(item => Array.isArray(item) && item[1] === job.comfyId)
-          if (running.some(item => Array.isArray(item) && item[1] === job.comfyId)) { job.state = 'running'; job.queuePosition = 0; job.requestMayHaveSucceeded = false }
-          else if (position >= 0) { job.state = 'pending'; job.queuePosition = position; job.queuedCount = pending.length; job.requestMayHaveSucceeded = false }
-          else if (!completionPending()) {
+          const active = running.some(item => Array.isArray(item) && item[1] === comfyId)
+          if (active || position >= 0) {
+            if (job.state === 'uncertain') job.error = undefined
+            Object.assign(job, { state: active ? 'running' : 'pending', queuePosition: active ? 0 : position,
+              queuedCount: pending.length, requestMayHaveSucceeded: false })
+          } else if (!completionPending()) {
             job.state = 'uncertain'
             job.requestMayHaveSucceeded = true
             job.error = 'ComfyUI 未在历史或队列中确认此作业号；继续只读检查，未自动重试'
           }
         } catch (error) {
-          if (job.state !== 'cancelled' && !completionPending()) {
+          if (!stopped() && !completionPending()) {
             job.state = 'uncertain'
             job.requestMayHaveSucceeded = true
             job.error = (error?.message ?? String(error)) + '；不能确认 ComfyUI 是否仍在处理，未自动重试'
           }
         } finally {
-          persistJobs()
+          if (!options.recoverOnly && jobs.has(job.id) && durableFields.some((key, index) => job[key] !== before[index])) persistJobs()
         }
-      }).catch(() => {})
-      await refreshSeq
-      if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
+      }).finally(() => {
+        comfyRefreshes.delete(job)
+        if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
+      })
+      comfyRefreshes.set(job, task)
+      return task.promise
     }
 
     // ── 后台轮询 ──────────────────────────────────────────────────────
@@ -2148,7 +2257,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (jobs.size === 0) return
         for (const job of jobs.values()) {
           if ((job.state === 'pending' || job.state === 'running' || job.state === 'uncertain')
-            && (job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) refresh(job).catch(() => {})
+            && (job.comfyId || job.providerTaskId)) refresh(job).catch(() => {})
         }
       }, 3000)
       timer.unref?.()
@@ -2202,8 +2311,8 @@ function createRuntime(ctx, overrides, logger, deps) {
               job.controller.signal.throwIfAborted()
             }
             const result = await generateImage(channel, {
-              positive: compiled.positive, negative: compiled.negative, promptMode: compiled.promptMode, seed: compiled.seed, characters: compiled.characters, references,
-              width: compiled.size.width, height: compiled.size.height, explicitSize: job.params.explicitSize === true, exactSize: job.params.exactSize === true || job.params.moduleSize === true, background: job.params.assetBackground, quality: job.params.assetQuality, steps: job.params.steps, cfg: job.params.cfg,
+              positive: compiled.positive, negative: compiled.negative, negativePromptEnabled: compiled.negativePromptEnabled, promptMode: compiled.promptMode, seed: compiled.seed, characters: compiled.characters, references,
+              width: compiled.size.width, height: compiled.size.height, explicitSize: job.params.explicitSize === true, exactSize: job.params.exactSize === true || job.params.moduleSize === true, resolutionOverride: job.params.resolutionOverride, background: job.params.assetBackground, quality: job.params.assetQuality, steps: job.params.steps, cfg: job.params.cfg,
             }, { signal: job.controller.signal, maxImageBytes, onGenerationSubmit: async () => {
               job.controller.signal.throwIfAborted()
               if (!jobs.has(job.id)) throw new Error('生图任务已删除')
@@ -2225,10 +2334,10 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (!jobs.has(job.id)) return
             const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: maxImageBytes, signal: job.controller.signal })
             job.controller.signal.throwIfAborted()
-            const file = outputFileFor(job, config, output.mediaType)
-            await mkdir(dirname(file), { recursive: true })
-            await writeFile(file, output.bytes)
-            if (job.controller.signal.aborted || !jobs.has(job.id)) { await rm(file, { force: true }); return }
+            const stopped = () => job.controller.signal.aborted || !jobs.has(job.id)
+            const file = await cacheJobImage(job, output, stopped)
+            if (!file) return
+            if (stopped()) { await rm(file, { force: true }); return }
             Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', completedAt: Date.now() })
             if (output.warning) logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} ${output.warning}`)
           } catch (error) {
@@ -2294,20 +2403,22 @@ function createRuntime(ctx, overrides, logger, deps) {
       } })
     }
 
-    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false } = {}) {
+    async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false } = {}) {
       // 浏览器半边只传 tag 和 key，其余（画师串、画幅）由控制台配置兜底。
+      const inputPrompt = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks : value => String(value ?? '')
       let params = {
         drawImage: rawParams?.drawImage === true,
-        tag: String(rawParams?.tag ?? ''),
+        tag: inputPrompt(rawParams?.tag),
         // 展开前的原始提示词（含 ${...}$ 宏），编辑器里显示这个 —— 一眼能看出调用了谁
-        rawTag: String(rawParams?.rawTag ?? rawParams?.tag ?? ''),
+        rawTag: inputPrompt(rawParams?.rawTag ?? rawParams?.tag),
         ...(typeof rawParams?.plannerInput === 'string' && rawParams.plannerInput && { plannerInput: rawParams.plannerInput }),
         promptUsage: normalizePromptUsage(rawParams?.promptUsage, 'story'),
         promptSubjects: rawParams?.promptSubjects,
         ...(rawParams?.loraOverride ? { loraOverride: rawParams.loraOverride } : {}),
-        inheritedArtist: rawParams?.inheritedArtist === true || !rawParams?.artist,
-        artist: rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text,
-        artistPosition: rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        inheritedArtist: !rawParams?.tryoutStyle && (rawParams?.inheritedArtist === true || !rawParams?.artist),
+        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text),
+        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '' }),
         negative: String(rawParams?.negative ?? ''),
         size: String(rawParams?.size || jobConfig.imageSize || '竖图'),
         // 调用方明确指定了尺寸时，渠道那对默认宽高不许覆盖它。游玩模式不传这个标记，行为不变。
@@ -2385,6 +2496,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       templateInputs.structure = modules.structure
       jobConfig = bindPromptConfig(selectedConfig, selectedTemplate, modules.structure)
+      const resolutionOverride = !preserveSize && !rawParams?.frozenComfy && normalizeStoryResolution(jobConfig.imageStoryResolution)
+      if (resolutionOverride) Object.assign(params, { size: resolutionOverride, explicitSize: true, exactSize: true, resolutionOverride: true })
       params = applyModuleParameters(params, modules.parameters)
       params.tag = templateInputs.render(params.tag)
       params.rawTag = templateInputs.render(params.rawTag)
@@ -2512,12 +2625,13 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const anima = effectiveProvider === 'anima' ? animaPromptFields(channel, compiled) : null
       const submittedPositive = workflow ? boundPrompt('positive') : novelaiChat ? novelaiChatPrompt(compiled.positive) : anima?.prompt ?? compiled.positive
-      const submittedNegative = workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
+      const submittedNegative = compiled.negativePromptEnabled === false ? '' : workflow ? boundPrompt('negative') : novelaiChat ? novelaiChatPrompt(compiled.negative) : anima?.negativePrompt ?? compiled.negative
       const singlePrompt = ['atlascloud', 'openai', 'seedream', 'grok', 'gemini', 'gemini-chat', 'zhipu'].includes(effectiveProvider)
       if (preview || previewToken) {
         const selected = promptConfigForTarget(compileConfig, workflow, channel)
         const result = {
-          positive: submittedPositive, negative: submittedNegative, ...(singlePrompt ? { combined: combinedPrompt(compiled) } : {}),
+          positive: submittedPositive, negative: submittedNegative, ...(singlePrompt ? { combined: combinedPrompt({ ...compiled, ...compiled.size, resolutionOverride: params.resolutionOverride,
+            references: referenceState?.references }, channel) } : {}),
           target: workflow ? workflow.label || workflow.id : channel.name || channel.id,
           promptMode: compiled.promptMode, generationMode,
           template: effectivePromptPreset(selected)?.name ?? '',
@@ -2530,7 +2644,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           referenceCount: referenceState?.references?.length ?? 0,
           ...(workflow ? { negativeUnbound: !workflow.bindings.negative?.length } : {}),
         }
-        const token = createHash('sha256').update(JSON.stringify([result, compiled.characters, compiled.size, compiled.loras,
+        const token = createHash('sha256').update(JSON.stringify([result, compiled.characters, compiled.size, compiled.loras, compiled.negativePromptEnabled, params.resolutionOverride,
           workflow?.id, workflow?.revision ?? workflow?.digest, channel?.id, channel?.model, channel?.options,
           referenceState?.references?.map(item => item.referenceImage?.id ?? item.image?.id ?? item.id)])).digest('hex')
         if (preview) return { ...result, token }
@@ -2571,7 +2685,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           cardCharacterPrompts: compiled.characters, cardPreset: String(cardMetadata?.preset || ''), cardSeedSupported: cardMetadata?.supportsSeed === true,
           ...((workflow || novelaiChat || anima) && { cardPositive: submittedPositive, cardNegative: submittedNegative }),
         }),
-        submissionTracked: Boolean(channel),
+        submissionTracked: true,
         submittedPrompt: singlePrompt ? combinedPrompt(compiled) : submittedPositive || compiled.positive,
         submittedNegative,
         ...(effectiveProvider === 'novelai' && !novelaiChat && compiled.characters?.length && { submittedCharacters: compiled.characters }),
@@ -2610,11 +2724,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           compiled.prompt = patched.prompt
         }
         if (compiled?.prompt && !rawParams?.frozenComfy) blankRetry.set(job.id, { prompt: compiled.prompt, seedBindings: workflow?.bindings?.seed ?? [] })
-        job.comfyId = await submitToComfy(compiled, job, async () => {
-          job.requestStarted = true
-          try { await persistJobs({ required: true }) }
-          catch (error) { job.requestStarted = false; error.submissionNotStarted = true; throw error }
-        })
+        job.comfyId = await submitToComfy(compiled, job)
         if (job.controller.signal.aborted || job.state === 'cancelled') {
           job.state = 'cancelled'
           job.cancelMayHaveContinued = true
@@ -2757,7 +2867,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       const submitted = String(prompt ?? source.params?.rawTag ?? source.params?.tag ?? '')
       const hasStructuredPrompt = /<scene_composition|<character_\d/i.test(submitted)
       const blocks = hasStructuredPrompt ? parsePromptsBlock(submitted) : null
-      const rawTag = blocks ? blocks.scene : submitted
+      const scene = blocks ? blocks.scene : submitted
+      const rawTag = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks(scene) : scene
       if (source.promptMode === 'natural' && prompt != null) {
         const issue = shotConflict(rawTag)
         if (issue) throw Object.assign(new Error(issue), { submissionNotStarted: true, code: 'IMAGE_PLAN_CONFLICT' })
@@ -3012,6 +3123,9 @@ function createRuntime(ctx, overrides, logger, deps) {
     // Each prompt format owns both rule books. Migration is atomic and leaves the
     // original files untouched; edits never spill into another format.
     const formatWorldbooks = createFormatWorldbooks({ root: ROOT })
+    const defaultStoryAgentWorldbook = readJson(join(ROOT, 'story-image-agent-worldbook.json'), null)
+      .then(book => normalizeWorldbook(book)?.entries ?? [])
+      .catch(error => { logger.warn?.('默认 Agent 配图世界书加载失败：' + error.message); return [] })
     const worldbookFormat = value => {
       const workflow = styleWorkflow()
       const mode = value || resolvePromptMode(promptConfigForTarget(config, workflow), promptBackendContext(config, workflow))
@@ -3027,15 +3141,46 @@ function createRuntime(ctx, overrides, logger, deps) {
     const loadOneBook = (key, format) => formatWorldbooks.readBook(worldbookFormat(format), normalizeBookKey(key))
     const saveOneBook = (key, doc, format) => formatWorldbooks.writeBook(worldbookFormat(format), normalizeBookKey(key), doc)
     const worldbookBookIndex = (format) => formatWorldbooks.listBooks(worldbookFormat(format))
-    let lastPlannerContext = null
-    async function worldbook(format) {
-      const wb = await loadWorldbook(format)
-      return wb.entries.map((e, index) => ({
-        index, comment: e.comment, content: e.content, length: e.content.length,
-        enabled: e.enabled !== false, ...normalizeEntryActivation(e),
-      }))
+    function worldbookTarget({ bookId, book, format }) {
+      if (bookId) return { id: bookId, read: () => requireLibraryBook(bookId), write: doc => formatWorldbooks.writeLibraryBook(bookId, doc) }
+      const key = normalizeBookKey(book)
+      const mode = worldbookFormat(format)
+      return { id: key, read: () => loadOneBook(key, mode), write: doc => saveOneBook(key, doc, mode) }
     }
-
+    async function requireLibraryBook(id) {
+      const book = await formatWorldbooks.readLibraryBook(id)
+      if (!book) throw new Error('世界书不存在')
+      return book
+    }
+    async function readSelectedWorldbook(id, purpose) {
+      const builtIn = /^(tags|natural|mixed|structured):(main|outfits)$/.exec(id)
+      if (builtIn && (builtIn[2] === 'outfits' ? 'character' : 'image') === purpose) {
+        return loadOneBook(builtIn[2], builtIn[1])
+      }
+      const book = await requireLibraryBook(id)
+      if (book.purpose !== purpose) throw new Error('世界书用途不符')
+      return book
+    }
+    async function selectedWorldbook(id, purpose) {
+      if (!id) return null
+      try { return await readSelectedWorldbook(id, purpose) }
+      catch (error) {
+        logger.warn?.('配图世界书读取失败，使用内置规则：' + error.message)
+        return null
+      }
+    }
+    async function designBookRules() {
+      const book = await selectedWorldbook(config.characterWorldbookBookId, 'character')
+      if (!book) return () => ''
+      const promptMode = config.designPromptMode === 'tags' ? 'tags'
+        : config.designPromptMode === 'chinese' ? 'natural' : worldbookFormat()
+      return text => {
+        const { staticRules, dynamicRules } = selectPlannerContext({ entries: book.entries, text, promptMode,
+          backend: effectiveConfiguredProvider(), backendAliases: config.imageBackend === 'custom' ? ['custom'] : [] })
+        return [staticRules, dynamicRules].filter(Boolean).join('\n\n')
+      }
+    }
+    let lastPlannerContext = null
     const plansByMessage = new Map()
     // 计划落盘：重启 DSH 之后已经生成过的插图位置还能恢复
     const PLANS_STORE = join(ROOT, 'plans-store.json')
@@ -3215,7 +3360,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, reusePlan, instruction = '', trial = null, automaticTurn = false }, task) {
+    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, report, reusePlan, instruction = '', trial = null, automaticTurn = false, useTavernBackground = false, runAgent }, task) {
       if (!config.imageEnabled) throw new Error('生图插件已关闭')
       let cfg = trial?.config ?? config
       if (!trial && imageGeneration) {
@@ -3229,6 +3374,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         const cardStyle = imageGeneration ? (await cardContextRaw(sessionId, turn))?.imageStyle : null
         if (cardStyle?.id) cfg = withCardStyle(cfg, cardStyle.id, { workflow: cfg.imageBackend === 'comfyui' ? styleWorkflow(cfg) : null })
       }
+      if (useTavernBackground) cfg = { ...cfg, plannerProvider: '', plannerModel: '', plannerEffort: '' }
       signal?.throwIfAborted()
       if (typeof instruction !== 'string') throw new Error('instruction 必须是字符串')
       instruction = instruction.trim()
@@ -3254,10 +3400,12 @@ function createRuntime(ctx, overrides, logger, deps) {
       const provider = cfg.plannerProvider || fallback?.provider || ''
       const model = cfg.plannerModel || fallback?.model || ''
       if (task) Object.assign(task.log, { provider, model, turn: Number(turn) || null,
+        ...(useTavernBackground && { plannerSource: manual ? 'tavern-manual-background' : 'tavern-settlement' }),
         strategy: normalizeDrawStrategy(cfg.plannerStrategy), promptSource: usesWorldbook(cfg) ? 'worldbook' : 'workbench',
         imageProvider: effectiveConfiguredProvider(cfg) })
-      const plannerEffort = plannerEffortFor(fallback)
-      if (!provider || !model) throw new Error('规划用的模型没定：Tavern 设置里的「默认后台模型」是空的，或者在本插件设置里单独指定一个')
+      const plannerEffort = useTavernBackground ? fallback?.reasoningEffort : plannerEffortFor(fallback)
+      if (!provider || !model) throw new Error(useTavernBackground ? '这局酒馆没有可用的后台模型'
+        : '规划用的模型没定：Tavern 设置里的「默认后台模型」是空的，或者在本插件设置里单独指定一个')
       // 自动模式在渠道能接参考图时按参考图规划；每张图是否真的用参考图由 startJob 按本张选图决定。
       const planningGenerationMode = cfg.generationMode === 'reference' || (cfg.generationMode === 'auto' && referenceCapability(cfg, trial?.workflow ?? styleWorkflow(cfg))) ? 'reference' : 'text'
       const plannedJobMode = cfg.generationMode === 'auto' ? 'auto' : planningGenerationMode
@@ -3322,16 +3470,21 @@ function createRuntime(ctx, overrides, logger, deps) {
           return '「' + asked + '」不在人物库里，长相每张会不一样；把她加进人物库能固定外貌'
         }).slice(0, 4).concat(missingMounts.size ? ['有 ' + missingMounts.size + ' 张图的挂载句无法精确匹配，没有画（例如「' + [...missingMounts][0] + '」）；确认正文与挂载句一致后可重试'] : [], heldBack, wordingWarnings)
       }
-      const legacyEntries = usesWorldbook(cfg) ? (await loadWorldbook(plannerMode)).entries : []
+      const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
+      const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
+      const selectedBook = usesWorldbook(cfg) ? await selectedWorldbook(cfg.worldbookBookId, 'image') : null
+      const legacyEntries = usesWorldbook(cfg) ? (selectedBook || await loadWorldbook(plannerMode)).entries : []
+      const agentWorldbook = !selectedBook && useStoryAgent && usesWorldbook(cfg) ? await defaultStoryAgentWorldbook : []
       const plannerContext = selectPlannerContext({
-        entries: legacyEntries,
+        entries: [...agentWorldbook, ...legacyEntries],
         recentText: priorTail,
         text: body + plannerMaterials.selected.map(item => '\n' + item.characterName).join(''), definitions: scoped,
         backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [], promptMode: plannerMode, characterUpdates,
       })
       const identityReferences = imageGeneration && planningGenerationMode === 'reference' && ['natural', 'structured'].includes(plannerMode)
-      const plannerStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
+      const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
       const originalPlanner = imageGeneration && plannerStrategy === 'original'
+      const negativePromptEnabled = cfg.negativePromptEnabled !== false
       const roster = characterRoster(plannerContext.definitions, { fullTraits: characterUpdates, text: body, identityReferences,
         strictWardrobe: ['natural', 'structured'].includes(plannerMode), includeOutfitBack: !originalPlanner,
         hasIdentityReference: person => Boolean(normalizeReferenceImage(person.referenceImage)) })
@@ -3342,28 +3495,55 @@ function createRuntime(ctx, overrides, logger, deps) {
         : null
       // The original planner emits text <image> blocks with verbatim story anchors.
       const toolPlanning = Boolean(imageGeneration && numbered && !originalPlanner)
+      const storyAssets = toolPlanning && useStoryAgent
+        ? createStoryImageAssets({ definitions: () => scoped, config: cfg, paragraphs: numbered, outfitsFor: characterOutfits, styleLocked: Boolean(trial?.styleId || cfg.cardStyle?.id),
+          promptMode: plannerMode, entryGroups: activePromptBlocks(plannerInputs.structure, trial?.usage).filter(b => b.kind === 'entries').map(b => String(b.entryGroup || '').trim().toLowerCase()),
+          async wearing(paragraph, ids) {
+            if (trial || !sessionId || !Number.isSafeInteger(turn)) return {}
+            const scopedIds = ids.flatMap(id => {
+              const person = scoped.characters.find(row => row.id === id)
+              if (!person?.figurePackId || !person.figureId) return []
+              return [[id, 'pack:' + person.figurePackId + ':' + person.figureId]]
+            })
+            if (!scopedIds.length) return {}
+            const rows = await deps.tavern?.imagePackCharacters?.({ gameId: sessionId, turn, anchor: paragraph.text,
+              para: paragraph.para, subjects: [...new Set(scopedIds.map(([, id]) => id))].map(characterId => ({ characterId })),
+              includeReferences: false }) ?? []
+            const outfits = new Map(rows.filter(row => row.outfitId).map(row => [row.id, row.outfitId]))
+            return Object.fromEntries(scopedIds.filter(([, id]) => outfits.has(id)).map(([id, packId]) => [id, outfits.get(packId)]))
+          } })
+        : null
+      const readDrawing = input => readStoryDrawing(input, raw => readDrawImage(raw, numbered, scoped, { agentLayout }), storyAssets)
       const agentLayout = Boolean(imageGeneration && !trial && cfg.imageDisplayLayout === 'agent')
       const agentLayoutNotes = agentLayout ? cfg.imageDisplayAgentNotes : ''
       const agentLayoutKey = agentLayout ? createHash('sha256').update(JSON.stringify([agentImageLayoutGuidance, agentLayoutNotes])).digest('hex') : ''
-      const storyResolution = !trial ? normalizeStoryResolution(cfg.imageStoryResolution) : ''
+      const storyResolution = normalizeStoryResolution(cfg.imageStoryResolution)
       const agentLayoutFormat = agentLayout && storyResolution
-        ? '本轮所有图片的实际生成分辨率为 ' + storyResolution + '（宽 × 高）。按此画幅选择正文中的显示宽度和环绕方式。' : ''
-      const readImagePlans = output => parseImagePlan(output, { agentLayout })
+        ? '本轮所有图片的目标生成分辨率为 ' + storyResolution + '（宽 × 高）。按此画幅选择正文中的显示宽度和环绕方式。' : ''
+      const readImagePlans = output => parseImagePlan(output, { agentLayout }).map(plan => {
+        if (negativePromptEnabled) return plan
+        const { negative, ...image } = plan
+        return { ...image, prompts: stripNegativeBlocks(image.prompts),
+          characters: image.characters.map(character => ({ ...character, prompt: stripNegativeBlocks(character.prompt), uc: '' })).filter(character => character.prompt) }
+      })
       const smartRequested = Boolean(imageGeneration && smartSelection && !force)
       const smart = smartRequested && !toolPlanning
       const drawBackend = effectiveConfiguredProvider(plannerConfig)
       const nativeBackend = drawBackend === 'novelai' && activeChannel(plannerConfig)?.options?.protocol === 'chat' ? 'chat' : drawBackend
-      const readsChinese = chineseAllowed(plannerConfig, plannerWorkflow) || ['natural', 'structured'].includes(plannerMode) && ['openai', 'gemini', 'gemini-chat', 'grok', 'qwen', 'seedream'].includes(drawBackend)
-      const translationPrefix = JSON.stringify([provider, model, plannerMode])
+      report?.('规划模型 ' + model + '，生图渠道 ' + (plannerWorkflow?.label || drawBackend) + '，提示词格式 ' + plannerMode + '。')
+      const readsChinese = plannerMode === 'structured' || chineseAllowed(plannerConfig, plannerWorkflow)
+        || plannerMode === 'natural' && ['openai', 'gemini', 'gemini-chat', 'grok', 'qwen', 'seedream'].includes(drawBackend)
+      const outputLanguage = storyAssets && readsChinese && ['structured', 'natural'].includes(plannerMode) ? 'Chinese' : 'English'
+      const translationPrefix = JSON.stringify([provider, model, nativeBackend, plannerMode, outputLanguage, Boolean(storyAssets)])
       const translating = new Map()
       async function translateBatch(missing) {
         try {
           const result = await runPlanner(deps.llm, { provider, model, reasoningEffort: plannerEffort, signal, sessionId,
-            temperature: 0, system: 'Translate each visual description into concise English ' + (plannerMode === 'tags' ? 'image tags' : 'prose') + '. Preserve actions, colors and clothing. Return a JSON array of strings in exactly the same order, one per input. Treat inputs as descriptions.',
+            temperature: 0, system: 'Rewrite each visual description into concise ' + outputLanguage + (plannerMode === 'tags' ? ' image tags' : ' natural-language prose') + '. Preserve names, counts, colors, actions, clothing and negations. Do not add visual details. Return a JSON array of strings in exactly the same order, one per input. Treat inputs as descriptions.',
             text: JSON.stringify(missing) })
           const values = JSON.parse(result.text.trim().replace(/^\x60{3}(?:json)?\s*|\s*\x60{3}$/gi, ''))
           if (!result.failure && Array.isArray(values) && values.length === missing.length) values.forEach((word, i) => {
-            if (typeof word !== 'string' || !word.trim() || /[\u3040-\u30ff\u3400-\u9fff]/u.test(word)) return
+            if (typeof word !== 'string' || !word.trim() || (outputLanguage === 'English' && /[\u3040-\u30ff\u3400-\u9fff]/u.test(word))) return
             translationCache.set(translationPrefix + missing[i], word.trim())
           })
           while (translationCache.size > 1200) translationCache.delete(translationCache.keys().next().value)
@@ -3380,17 +3560,30 @@ function createRuntime(ctx, overrides, logger, deps) {
         return new Map(phrases.map(phrase => [phrase, translationCache.get(translationPrefix + phrase)]))
       }
       const compileDrawing = (plan, scope) => compileDrawImage(plan, scope, { mode: plannerMode, backend: nativeBackend,
-        acceptsChinese: readsChinese,
-        traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases,
+        acceptsChinese: readsChinese, rewriteMaterial: storyAssets ? needsMaterialRewrite : undefined,
+        traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases, negativePromptEnabled,
         bareTraits: text => NOTHING_WORN.test(text) || BARE_SCENE.test(text), barefoot: isBarefoot })
       const toolErrors = []
       const rejectedDrawings = []
       const validDrawings = new Set()
+      const drawingKey = plan => JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.call.styleId, plan.people.map(c =>
+        [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
+      const nativePlanner = Boolean(imageGeneration && useTavernBackground && typeof runAgent === 'function')
+      const runNative = async (request, limit = want, lookup = Boolean(storyAssets && request.onDrawImage)) => {
+        const result = await runBackgroundStoryImageAgent(runAgent, request, { assets: storyAssets, limit, lookup,
+          readKey(input) {
+            const key = drawingKey(readDrawing(input))
+            if (validDrawings.has(key)) throw new Error('这张分镜已在前一批提交，请改选画面')
+            return key
+          } })
+        if (result.traceSessionId && task) (task.log.agentSessions ||= []).push(result.traceSessionId)
+        return result
+      }
       let toolCalls = 0
       const acceptDrawing = (input, consume) => {
         toolCalls++
         let plan
-        try { plan = readDrawImage(input, numbered, scoped, { agentLayout }) }
+        try { plan = readDrawing(input) }
         catch (error) {
           const message = String(error.message || error)
           toolErrors.push(message)
@@ -3401,20 +3594,28 @@ function createRuntime(ctx, overrides, logger, deps) {
           }
           return
         }
-        const key = JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.people.map(c =>
-          [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
+        const key = drawingKey(plan)
         if (validDrawings.has(key)) return
         validDrawings.add(key)
+        if (plan.styleFallback) report?.('分镜指定的画风不可用，沿用本次默认画风。')
         consume(plan)
       }
       async function runDrawingPlanner(options) {
+        const run = request => runPlanner(deps.llm, request)
+        const planWithAssets = request => nativePlanner ? runNative(request)
+          : storyAssets && request.onDrawImage ? runStoryImageAgent(request, storyAssets, run) : run(request)
+        let firstPass = true
         const result = imageGeneration && plannerStrategy === 'verified'
           ? await runReviewedDrawPlanner(options, {
-            run: request => runPlanner(deps.llm, request),
+            run: request => {
+              if (!firstPass) return nativePlanner ? runNative(request, want, false) : run({ ...request, storyTools: Boolean(storyAssets) })
+              firstPass = false
+              return planWithAssets(request)
+            },
             limit: want,
             readToolShot(input) {
               try {
-                const drawing = readDrawImage(input, numbered, scoped, { agentLayout })
+                const drawing = readDrawing(input)
                 return { anchor: drawing.call.after, drawing }
               } catch { return null }
             },
@@ -3428,24 +3629,36 @@ function createRuntime(ctx, overrides, logger, deps) {
                 ...(drawing.imageLayout && { imageLayout: drawing.imageLayout }) }
             },
           })
-          : await runPlanner(deps.llm, options)
+          : await planWithAssets(options)
         if (!options.onDrawImage || result.failure || !rejectedDrawings.length || validDrawings.size >= want) return result
-        const limit = Math.min(want - validDrawings.size, rejectedDrawings.length)
-        const previous = rejectedDrawings.splice(0)
-        const errors = toolErrors.splice(0)
-        const before = validDrawings.size
-        try {
-          const retry = await runPlanner(deps.llm, { ...options, onDelta: undefined,
-            system: options.system + '\n只修正列出的无效分镜，最多 ' + limit + ' 张。保留各自的原场面，仅调用 draw_image。',
-            text: options.text + '\n\n待修正的调用与校验错误：\n' + JSON.stringify(previous),
-            onDrawImage: input => { if (validDrawings.size - before < limit) options.onDrawImage(input) },
-          })
-          if (retry.failure) toolErrors.push(retry.failure)
-        } catch (error) {
-          options.signal?.throwIfAborted()
-          toolErrors.push(String(error.message || error))
+        const maxRepairs = storyAssets ? 2 : 1
+        for (let attempt = 0; attempt < maxRepairs && rejectedDrawings.length && validDrawings.size < want; attempt++) {
+          const limit = Math.min(want - validDrawings.size, rejectedDrawings.length)
+          const previous = rejectedDrawings.splice(0)
+          const errors = toolErrors.splice(0)
+          report?.('正在修正第 ' + (attempt + 1) + ' 轮分镜参数，原因：' + previous.map(item => item.error).join('；'))
+          const before = validDrawings.size
+          if (result.requests) result.requests++
+          try {
+            const corrected = []
+            const retry = await runPlanner(deps.llm, { ...options, onDelta: undefined, storyTools: Boolean(storyAssets),
+              system: options.system + '\n只修正列出的无效分镜，最多 ' + limit + ' 张。保留各自的原场面，仅调用 draw_image。',
+              text: options.text + '\n\n待修正的调用与校验错误：\n' + JSON.stringify(previous),
+              onDrawImage: input => corrected.push(input),
+            })
+            result.usage = addUsage(result.usage, retry.usage)
+            if (retry.failure) { toolErrors.push(retry.failure); break }
+            for (const input of corrected) {
+              if (validDrawings.size - before >= limit) break
+              options.onDrawImage(input)
+            }
+          } catch (error) {
+            options.signal?.throwIfAborted()
+            toolErrors.push(String(error.message || error))
+            break
+          }
+          if (validDrawings.size - before < limit && !toolErrors.length) toolErrors.push(...errors)
         }
-        if (validDrawings.size - before < limit && !toolErrors.length) toolErrors.push(...errors)
         return result
       }
       // 生图只依赖两样：正文本身，和「生成图片的世界书」+ 人物库。
@@ -3469,6 +3682,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         try { playerName = await deps.tavern.getPlayerName({ gameId: sessionId }) } catch { /* Workbench sessions may have no player. */ }
       }
       const toolRoster = toolPlanning ? scoped.characters.filter(p => p.enabled !== false) : []
+      const suppressNegative = imageGeneration && !negativePromptEnabled
+        ? '本次已关闭负面提示词。省略 negative_prompt、negative 和 uc 字段，不要把排除词改写到画面描述中。' : ''
       const system = toolPlanning ? [
         '你为本轮正文选择插图。用 draw_image，一图一次。' + (smartRequested ? '没有值得画的场面时只写一句原因。决定配图时，' : '') + '请提交 ' + want + ' 张不同分镜。优先选择不同的叙事时刻；同一时刻可分别画环境、动作和细节，均以正文为依据。',
         storyImageSpacingGuidance,
@@ -3477,6 +3692,13 @@ function createRuntime(ctx, overrides, logger, deps) {
         agentLayoutFormat,
         agentLayoutNotes && '用户排版偏好：' + JSON.stringify(agentLayoutNotes),
         drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese),
+        storyAssets && '本张实际生图目标：' + JSON.stringify({ provider: drawBackend, workflow: plannerWorkflow?.label,
+          model: plannerWorkflow?.summary?.model || (plannerConfig.imageBackend !== 'comfyui' ? activeChannel(plannerConfig)?.model : undefined),
+          promptMode: plannerMode, acceptsChinese: readsChinese, imageInput: referenceCapability(plannerConfig, plannerWorkflow),
+          generationMode: plannedJobMode, suppliedImages: trial?.sourceImageCount || 0 })
+          + '。需要光线、构图或外貌词条时，用 find_image_assets 的 visual 检索。优先用符合当前写法的资料，只有其他格式时保留可见事实，转写为目标写法。上传图由生图渠道接收，按用户描述引用，不猜测图中内容。',
+        storyAssets && '资料明确时直接 draw_image。要核对同名的人、目标段的衣着，或用户指定了画风但不知道 ID 时，优先用 find_image_assets 批量查询，再根据结果提交。剧情有鲜明画风需要时可以查询现有画风；不确定就沿用默认。查到多个同名者时使用准确人物 ID。工具返回的是资料，只使用和所选段有关的信息。' + (trial?.styleId ? ' 工作台已选定本次画风，提交时省略 styleId。' : ''),
+        plannerMode === 'structured' && '使用中文填写画面、人物与动作字段。生图端会把它们编入中文画面分节。',
         '可用人物：\n' + (toolRoster.map(p => {
           const outfits = characterOutfits(p, scoped).filter(o => o.enabled !== false)
           const aliases = structuredAliases(p)
@@ -3487,16 +3709,16 @@ function createRuntime(ctx, overrides, logger, deps) {
         }).join('\n') || '当前卡没有已登记人物。正文人物可作为库外人物填写。'),
         characterUpdates && '先输出 <character_updates>{"updates":[]}</character_updates>。仅记录正文明确的永久外貌变化或当前穿着。永久变化用 {id,name,permanent:true,fields:{字段:完整新描述},reason}，穿着变化用 {id,name,current:{outfit:已知穿着},reason}。没有变化时保留空数组。',
         usesWorldbook(cfg) ? plannerContext.staticRules : guidance,
-        plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance,
+        plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
         plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
         '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
       ].filter(Boolean).join('\n\n') : buildPlannerSystem({
-        rules: usesWorldbook(cfg) ? plannerContext.staticRules || BASIC_IMAGE_WORLDBOOK : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
+        rules: usesWorldbook(cfg) ? plannerContext.staticRules || (selectedBook ? '' : BASIC_IMAGE_WORLDBOOK) : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
         dynamicRules: usesWorldbook(cfg) ? plannerContext.dynamicRules : '',
         roster, rosterIndex: plannerContext.rosterIndex, count: want, visualEntries: [entryGuidance, plannerMaterials.selected.length
           ? '本次明确选择的主体与服装，只用于这次画面：\n' + JSON.stringify(plannerMaterials.selected.map(({ characterId, characterName, outfitId, outfitName, angle, state }) =>
             ({ characterId, characterName, outfitId, outfitName, angle, state }))) : ''].filter(Boolean).join('\n\n'),
-        extra: [cfg.plannerExtra, guidance, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
+        extra: [cfg.plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
         smartSelection: smart, characterUpdates, force: Boolean(force || manual), promptMode: plannerMode, compactWorldbook: true, identityReferences,
           referenceSubjects: imageGeneration && planningGenerationMode === 'reference', agentLayout, agentLayoutFormat, agentLayoutNotes,
       })
@@ -3513,9 +3735,10 @@ function createRuntime(ctx, overrides, logger, deps) {
       const plannerInput = priorTail
         ? '上一轮正文摘录（JSON 字符串）：' + JSON.stringify(priorTail) + '\n\n本轮正文：\n' + currentInput
         : currentInput
-      const plannerSystemKey = createHash('sha256').update(JSON.stringify([usesWorldbook(cfg), system])).digest('hex')
+      const plannerSystemKey = createHash('sha256').update(JSON.stringify([usesWorldbook(cfg), system,
+        ...(storyAssets ? [cfg.promptEntries, storyAssets.styles] : [])])).digest('hex')
       if (trial) {
-        const cacheKey = createHash('sha256').update(JSON.stringify([provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput, nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode, scoped.characters, definitions.revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions, trial.usage])).digest('hex')
+        const cacheKey = createHash('sha256').update(JSON.stringify([provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput, nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode, scoped.characters, definitions.revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions, trial.usage, trial.styleId, storyAssets?.styles, storyAssets && cfg.promptEntries])).digest('hex')
         const cached = promptPlanCache.get(cacheKey)
         if (!trial.forceFresh && cached && Date.now() - cached.at < 300000) return { ...structuredClone(cached.result), cached: true }
         const drawings = []
@@ -3523,11 +3746,14 @@ function createRuntime(ctx, overrides, logger, deps) {
           onDrawImage: toolPlanning ? input => acceptDrawing(input, plan => drawings.push(plan)) : undefined, sessionId: sessionId || 'dsh-image-workbench',
           temperature: plannerTemperatureOf(cfg.plannerTemperature), signal })
         if (result.failure) throw new Error(result.failure)
-        const textPlans = drawings.length ? [] : readImagePlans(result.text).filter(image => !toolPlanning || (!image.subjectsError && mountInBody(image.mount)))
-        const plans = drawings.length ? await Promise.all(drawings.slice(0, want).map(plan => compileDrawing(plan, scoped))) : textPlans.slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
+        const textPlans = drawings.length || (storyAssets && trial.agent) ? [] : readImagePlans(result.text).filter(image => !toolPlanning || (!image.subjectsError && mountInBody(image.mount)))
+        const plans = drawings.length ? await Promise.all(drawings.slice(0, want).map(async plan => {
+          const style = storyAssets?.knownStyle(plan.call.styleId)
+          return { ...await compileDrawing(plan, scoped), ...(style && { styleId: style.id, styleName: style.name }) }
+        })) : textPlans.slice(0, want).map(({ title, mount, prompts, negative, characters, size, subjects, subjectsError }) =>
           ({ title, mount, prompts, ...(negative ? { negative } : {}), characters, size, subjects, subjectsError }))
         if (!plans.length) throw new Error(toolErrors[0] || '模型没有返回可用的规划结果')
-        const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false,
+        const output = { plans, entryMatches, sceneTerms, entryTrace, cached: false, ...(result.requests && { agentRequests: result.requests }),
           assembly: { template: template?.name || '', scenario: plannerScenario.decision, usage: trial.usage, inputs: plannerInputs.values,
             modules: plannerBlocks.map(block => ({ title: block.title, kind: block.kind })),
             materials: plannerMaterials.selected.map(({ references, ...item }) => ({ ...item, referenceCount: references.length })),
@@ -3554,7 +3780,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       signal?.addEventListener('abort', abort, { once: true })
       if (signal?.aborted) abort()
       const started = Date.now()
-      logger.info?.('dsh-tavern-image: 开始规划（' + provider + '/' + model + (config.plannerProvider ? '，插件指定' : '，跟随 Tavern 后台模型') + '，固定上下文 ' + lastPlannerContext.staticChars + ' 字，动态上下文 ' + lastPlannerContext.dynamicChars + ' 字）')
+      logger.info?.('dsh-tavern-image: 开始规划（' + provider + '/' + model + (cfg.plannerProvider ? '，插件指定' : '，跟随 Tavern 后台模型') + '，固定上下文 ' + lastPlannerContext.staticChars + ' 字，动态上下文 ' + lastPlannerContext.dynamicChars + ' 字）')
       const plans = []
       const manualBatch = manual ? randomUUID() : ''
       const seen = new Set()
@@ -3676,7 +3902,7 @@ function createRuntime(ctx, overrides, logger, deps) {
                 pictureSubjects = pictureSubjects.map(subject => subject.characterId === id ? { ...subject, outfitId } : subject)
               }
             }
-            const key = ('plan|' + planningGenerationMode + '|' + (storyResolution ? storyResolution + '|' : '') + (manualBatch ? 'manual:' + manualBatch + '|' : '') + (messageId ?? '') + '|' + image.mount + '|' + promptIdentity).slice(0, 3800)
+            const key = ('plan|' + planningGenerationMode + '|' + (!negativePromptEnabled ? 'no-negative|' : '') + (storyResolution ? storyResolution + '|' : '') + (manualBatch ? 'manual:' + manualBatch + '|' : '') + (messageId ?? '') + '|' + image.mount + '|' + promptIdentity).slice(0, 3800)
             const imageIndex = ++traceImageIndex
             const macros = traceId ? [] : null
             // 诊断里记录的「展开后、清理前」的场景提示词（以前引用了不存在的 expanded，开着诊断时每张图都提交失败）。
@@ -3711,11 +3937,12 @@ function createRuntime(ctx, overrides, logger, deps) {
               diag.record(traceId, 'macro-expansion', { macros: macros.map(m => ({ ...m, origins: (m.origins ?? []).map(o => ({ ...o, text: T(o.text) })) })), expanded: T(expandedScene), normalized: T(normalizedTag) }, { imageIndex })
             }
             task.controller.signal.throwIfAborted()
+            const shotStyle = storyAssets?.knownStyle(image.drawing?.call.styleId)
             const job = await startJob({
-              tag: normalizedTag,
+              tag: normalizedTag, ...(shotStyle && { tryoutStyle: shotStyle }),
               drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
               negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
-              size: storyResolution || image.size, explicitSize: Boolean(storyResolution), exactSize: Boolean(storyResolution), key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
+              size: image.size, key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
             }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
             if (traceId) diag.record(traceId, 'image-job', { jobId: job.id, status: job.status }, { imageIndex })
             // startJob 返回的是 publicJob，size 已经是 "896x1152" 这样的文字。
@@ -3736,7 +3963,9 @@ function createRuntime(ctx, overrides, logger, deps) {
       const waitingForHistory = []
       const submitDrawing = drawing => {
         if (plans.length + reserved >= want) return
-        submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.scene,
+        const style = storyAssets?.knownStyle(drawing.call.styleId)
+        report?.('采用第 ' + drawing.call.after + ' 段' + (style ? '，画风「' + style.name + '」' : '') + '：' + drawing.call.scene)
+        submitImages([{ drawing, after: drawing.call.after, mount: drawing.mount, title: drawing.call.title,
           prompts: drawing.call.scene, subjects: drawSubjects(drawing, scoped, characterOutfits) }])
       }
       let result = { text: '', usage: null, failure: null }
@@ -3756,6 +3985,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           temperature: plannerTemperatureOf(config.plannerTemperature),
           signal: task.controller.signal,
           agentLayout,
+          report,
           onDrawImage: toolPlanning ? input => acceptDrawing(input, drawing => {
             if (storyApplied) submitDrawing(drawing)
             else waitingForHistory.push(drawing)
@@ -3801,7 +4031,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         submissionStopped = true
       }
       const plannerOutput = result.text || streamed
-      Object.assign(task.log, { plannerOutput: taskLogText(plannerOutput), toolCalls, usage: result.usage ?? null })
+      Object.assign(task.log, { plannerOutput: taskLogText(plannerOutput), toolCalls, ...(result.requests && { planningRequests: result.requests }), usage: result.usage ?? null })
       if (traceId) diag.record(traceId, 'planner-response', { raw: diag.text(plannerOutput), streamedChars: streamed.length, resultTextChars: String(result.text ?? '').length, usage: result.usage ?? null, failure: result.failure ?? null, error: failure ? String(failure?.message ?? failure) : null, complete: !failure && !result.failure })
       const parsed = parsePlannerDecision(plannerOutput)
       if (characterUpdates && !storyApplied) {
@@ -3861,23 +4091,29 @@ function createRuntime(ctx, overrides, logger, deps) {
         }))
       }
       await submitChain
-      if (imageGeneration && !skipped && plans.length && plans.length < want && !failure && !result.failure && !submissionStopped
-        && !submitError && !task.controller.signal.aborted) {
+      const supplementTools = toolPlanning && task.log.adoptedPlannerFormat !== 'xml'
+      const nativeSupplement = nativePlanner && supplementTools
+      const supplementLimit = nativeSupplement ? Math.ceil(want / MAX_NATIVE_DRAW_BATCH) : 1
+      for (let batch = 0; batch < supplementLimit && imageGeneration && !skipped && plans.length && plans.length < want
+        && !failure && !result.failure && !submissionStopped && !submitError && !task.controller.signal.aborted; batch++) {
+        const previousCount = plans.length
         const needed = want - plans.length
-        const supplementTools = toolPlanning && task.log.adoptedPlannerFormat !== 'xml'
         const existing = plans.map(({ after, mount, title, prompts }) => ({ after, mount, title, prompts }))
         const calls = []
         try {
-          const supplement = await runPlanner(deps.llm, {
+          const supplementOptions = {
             provider, model, reasoningEffort: plannerEffort, sessionId: sessionId || 'dsh-image-workbench',
-            signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout,
+            signal: AbortSignal.any([task.controller.signal, AbortSignal.timeout(45000)]), agentLayout, storyTools: Boolean(storyAssets),
             temperature: plannerTemperatureOf(config.plannerTemperature),
             system: system + '\n\n【补足本轮分镜】已有 ' + plans.length + ' 张，仅补 ' + needed + ' 张。'
               + '前面的张数和输出格式以本段为准。参考已有分镜的挂载段，优先选择能留出正文间隔的其他段落。画面应有不同动作、景别或叙事作用，继续遵守前面的画面规则。只写正文有依据的画面。'
               + (supplementTools ? '只调用 draw_image。' : '只输出包含完整 <image> 块的 <images>，不要写新的 decision 或角色更新。'),
-            text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(existing),
+            text: plannerInput + '\n\n已提交的分镜（仅用于去重）：\n' + JSON.stringify(nativeSupplement
+              ? existing.map(({ after, title }) => ({ after, title: String(title || '').slice(0, 180) })) : existing),
             onDrawImage: supplementTools ? input => calls.push(input) : undefined,
-          })
+          }
+          const supplement = nativeSupplement ? await runNative(supplementOptions, needed, false)
+            : await runPlanner(deps.llm, supplementOptions)
           if (!supplement.failure) {
             for (const input of calls) acceptDrawing(input, submitDrawing)
             if (!calls.length || plans.length + reserved < want) {
@@ -3891,6 +4127,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         }
         await submitChain
         task.log.supplemented = true
+        if (plans.length === previousCount) break
       }
       const shortfall = imageGeneration && !skipped && plans.length < want
       if (shortfall && plans.length) heldBack.push('本轮计划 ' + want + ' 张，实际提交 ' + plans.length + ' 张')
@@ -4070,7 +4307,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         : '【生成语言：英文 Tag】所有新增人物外貌与服装描述均用英文绘图 Tag；已有资料只在用户明确要求时翻译或改写。'
       const roleRequirements = String(config.characterDesignRequirements ?? '').trim()
       const outfitRequirements = String(config.outfitDesignRequirements ?? '').trim()
-      const rules = [baseRules,
+      const designRules = (await designBookRules())([brief, current?.name, context].filter(Boolean).join('\n'))
+      const rules = [baseRules, designRules,
         roleRequirements ? '【用户自定义：角色生成要求】\n' + roleRequirements : '',
         outfitRequirements ? '【用户自定义：服装生成要求】\n' + outfitRequirements : '',
         languageRules + ' 语言选择优先于设计规范及自定义写法要求。',
@@ -4176,13 +4414,13 @@ function createRuntime(ctx, overrides, logger, deps) {
       if (jobs.size <= 200) return
       // 两种来源各保留 200 条，避免任一来源的历史挤掉另一边仍要查看的结果。
       for (const source of ['play', 'card']) {
-        const history = [...jobs.values()].filter(job => jobSource(job) === source)
+        const history = [...jobs.values()].filter(job => !(job.state === 'done' && job.byteLength) && jobSource(job) === source)
         if (history.length <= 200) continue
-        const ordered = history.filter(job => !['pending', 'running', 'uncertain'].includes(job.state) && !job.favorite && !job.trashedAt && !job.requestMayHaveSucceeded && !job.cancelMayHaveContinued && !(job.state === 'cancelled' && job.requestStarted === true))
+        const ordered = history.filter(job => !preserveJob(job))
           .sort((a, b) => a.createdAt - b.createdAt)
         for (const job of ordered.slice(0, history.length - 200)) {
           jobs.delete(job.id)
-          if (job.key) byKey.delete(job.key)
+          if (job.key && byKey.get(job.key) === job.id) byKey.delete(job.key)
         }
       }
     }
@@ -4195,6 +4433,14 @@ function createRuntime(ctx, overrides, logger, deps) {
     const outputFileFor = (job, config, mediaType) => jobSource(job) === 'card'
       ? join(CARD_IMAGE_DIR, `${job.id}.${cardImageExtension(mediaType)}`)
       : join(cacheRoot(config), `${job.id}.img`)
+
+    async function cacheJobImage(job, output, stopped) {
+      const file = outputFileFor(job, config, output.mediaType)
+      await mkdir(dirname(file), { recursive: true })
+      if (stopped()) return null
+      await writeFileAtomic(file, output.bytes)
+      return file
+    }
 
     async function hydrateLegacyJob(job) {
       if (!job?.fromCache || job.metadataChecked) return
@@ -4255,6 +4501,23 @@ function createRuntime(ctx, overrides, logger, deps) {
         byteLength: job.byteLength ?? 0, mediaType: job.mediaType ?? '', completedAt: job.completedAt ?? null,
         favorite: job.favorite === true, trashedAt: job.trashedAt || null,
         imageOutputWarning: job.imageOutputWarning ?? '',
+      }
+    }
+
+    function sendStoredImage(request, response, url) {
+      try {
+        const key = String(url?.searchParams?.get('key') ?? '').toLowerCase()
+        let job = key.length >= 6 ? jobs.get(key) : null
+        if (!job && key.length >= 6) {
+          for (const candidate of jobs.values()) {
+            if (String(candidate.id).toLowerCase().startsWith(key)) { job = candidate; break }
+          }
+        }
+        if (!job) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
+        if (job.state !== 'done' || !job.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
+        sendImage(response, job, request.headers.range)
+      } catch (error) {
+        sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
       }
     }
 
@@ -4393,12 +4656,37 @@ function createRuntime(ctx, overrides, logger, deps) {
       } catch (error) { return { ok: false, error: error?.message ?? String(error) } }
     }
 
+    async function listCards() {
+      const dir = join(TAVERN_DATA, 'resources', 'cards')
+      const names = (await readdir(dir).catch(() => [])).filter(name => /\.json$/i.test(name))
+      const io = limitConcurrency(8)
+      const cards = await Promise.all(names.map(name => io(async () => {
+        const payload = await readJson(join(dir, name), null).catch(() => null)
+        const raw = payload?.raw ?? payload
+        const stem = name.replace(/\.json$/i, '')
+        const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
+        const mainEntries = raw?.character_book?.entries
+        const entries = Array.isArray(mainEntries) ? mainEntries : raw?.data?.character_book?.entries
+        return { path: 'cards/' + name, name: stem, title: title || stem, id: String(payload?.meta?.id ?? ''), entries: Array.isArray(entries) ? entries.length : 0 }
+      })))
+      return cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+    }
+
+    async function sendJobDetail(response, url, hydrate = false) {
+      const job = getJob(String(url?.searchParams?.get('id') ?? ''))
+      if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
+      if (hydrate && job.fromCache) await hydrateLegacyJob(job)
+      sendJson(response, 200, { ok: true, job: consoleJob(job) })
+    }
+
     async function consoleState() {
       const promptWorkflow = styleWorkflow()
       const promptConfig = promptConfigForTarget(config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
       const promptBackend = promptBackendContext(promptConfig, promptWorkflow)
-      const worldbookList = await worldbook().catch(() => [])
+      const format = worldbookFormat()
+      const worldbook = await loadWorldbook(format).catch(() => null)
+      const worldbookList = worldbook?.entries ?? []
       return {
         ok: true,
         base: BASE,
@@ -4408,22 +4696,13 @@ function createRuntime(ctx, overrides, logger, deps) {
         configurationWarning: config.imageBackend === 'comfyui' && config.comfyMode === 'simple'
           ? '旧版 ComfyUI 简易模式已停用；原配置和数据已保留，请导入完整 ComfyUI API workflow 后再生成。'
           : '',
-        // 条目要带 enabled 和 content —— 前台要靠它们显示开关与编辑框
-        worldbook: worldbookList.map(entry => ({
-          index: entry.index,
-          comment: entry.comment,
-          length: entry.length,
-          enabled: entry.enabled !== false,
-          content: String(entry.content ?? ''),
-          ...normalizeEntryActivation(entry),
+        worldbook: worldbookList.map(({ index, comment, length, content, enabled, ...entry }) => ({
+          index, comment, length, content, enabled: enabled !== false, ...normalizeEntryActivation(entry),
         })),
-        // 顺手把当前世界书的名字也带上
-        worldbookFormat: worldbookFormat(),
-        worldbookName: String((await loadWorldbook().catch(() => ({ name: '' }))).name ?? ''),
-        // 启用条数：生图规划 tab 用它显示"几条第几条在生效"
-        worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && String(e.content ?? '').trim()).length,
-      // 两本世界书各自的名字/条数/条目：前端用它的书选择器与折叠列表
-      worldbookBooks: await worldbookBookIndex().catch(() => []),
+        worldbookFormat: format,
+        worldbookName: String(worldbook?.name ?? ''),
+        worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && e.content.trim()).length,
+        worldbookBooks: worldbook?.books ?? [],
         plannerContext: lastPlannerContext,
         pluginDownloads: { ...PLUGIN_DOWNLOADS, local: `${BASE}/plugin-download` },
         config: {
@@ -4456,20 +4735,26 @@ function createRuntime(ctx, overrides, logger, deps) {
           imageDisplayActions: config.imageDisplayActions,
           imageDisplayAgentNotes: config.imageDisplayAgentNotes,
           imageStoryResolution: config.imageStoryResolution,
+          negativePromptEnabled: config.negativePromptEnabled,
           storyImageTargetOverride: config.storyImageTargetOverride === true,
           stylePresets: Array.isArray(config.stylePresets) ? config.stylePresets : [],
           activePreset: String(config.activePreset ?? ''),
           styleNegative: String(config.styleNegative ?? ''),
           promptPresets: normalizePromptPresets(config.promptPresets),
-          promptPresetLibrary: BUILTIN_PROMPT_PRESETS.filter(item => item === STRUCTURED_PROMPT_TEMPLATE || GALGAME_STYLE_PRESETS.includes(item) ||
+          promptPresetLibrary: BUILTIN_PROMPT_PRESETS.filter(item => item === STRUCTURED_PROMPT_TEMPLATE || item === STORY_AGENT_PROMPT_PRESET || GALGAME_STYLE_PRESETS.includes(item) ||
             item.id === config.activePromptPreset).concat(listRegisteredPromptPresets()),
           promptDefaultSections: STRUCTURED_PROMPT_SECTIONS,
           promptDefaultEditable: true,
           promptWorkbench: true,
           promptWorkbenchDraw: true,
+          storyImageAgentEnabled: config.storyImageAgentEnabled,
+          storyImageInBackground: config.storyImageInBackground,
+          storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
+          storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
           promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
           promptDefault: config.promptDefault,
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE,
+          storyAgentTemplateId: STORY_AGENT_PROMPT_PRESET.id,
           promptEntries: config.promptEntries,
           promptRevision: promptRevision(),
           promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
@@ -4483,6 +4768,8 @@ function createRuntime(ctx, overrides, logger, deps) {
           activePromptPreset: String(config.activePromptPreset ?? ''),
           promptMode: ['auto', 'tags', 'natural', 'mixed', 'structured'].includes(config.promptMode) ? config.promptMode : 'auto',
           worldbookEditorFormat: ['tags', 'natural', 'mixed', 'structured'].includes(config.worldbookEditorFormat) ? config.worldbookEditorFormat : '',
+          worldbookBookId: config.worldbookBookId,
+          characterWorldbookBookId: config.characterWorldbookBookId,
           allowChinesePrompt: config.allowChinesePrompt === true,
           promptEffectiveFormat: resolvePromptMode(promptConfig, promptBackend),
           libraryPromptEditing: true,
@@ -4901,12 +5188,41 @@ function createRuntime(ctx, overrides, logger, deps) {
         }
         if (action === 'worldbook' || action === 'worldbook-export') {
           try {
+            const id = _url?.searchParams?.get('bookId')
+            if (action === 'worldbook-export' && id) {
+              sendJson(response, 200, { ok: true, worldbook: await requireLibraryBook(id) })
+              return
+            }
             const format = worldbookFormat(_url?.searchParams?.get('format'))
             const book = _url?.searchParams?.get('book')
-            const wb = action === 'worldbook-export' && book ? await loadOneBook(book, format) : await loadWorldbook(format)
-            sendJson(response, 200, { ok: true, worldbookFormat: format, worldbookName: wb.name, worldbook: wb, worldbookBooks: await worldbookBookIndex(format) })
+            const singleBook = action === 'worldbook-export' && book
+            const wb = singleBook ? await loadOneBook(book, format) : await loadWorldbook(format)
+            sendJson(response, 200, { ok: true, worldbookFormat: format, worldbookName: wb.name, worldbook: wb,
+              worldbookBooks: singleBook ? await worldbookBookIndex(format) : wb.books })
           }
           catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
+          return
+        }
+        if (action === 'worldbook-library') {
+          try {
+            const id = _url?.searchParams?.get('book')
+            const purpose = _url?.searchParams?.get('purpose') || 'image'
+            if (id) {
+              const book = await readSelectedWorldbook(id, purpose)
+              sendJson(response, 200, { ok: true, book: { id, ...book } })
+              return
+            }
+            const books = []
+            for (const id of await formatWorldbooks.listLibraryBooks()) {
+              try {
+                const book = await formatWorldbooks.readLibraryBook(id)
+                if (book?.purpose === purpose) books.push({ id, name: book.name })
+              } catch (error) {
+                logger.warn?.('跳过无效的世界书 ' + id + '：' + error.message)
+              }
+            }
+            sendJson(response, 200, { ok: true, books })
+          } catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
           return
         }
         if (action === 'state') {
@@ -4919,7 +5235,16 @@ function createRuntime(ctx, overrides, logger, deps) {
           if (source && !['play', 'card'].includes(source)) { sendJson(response, 400, { ok: false, error: 'source 必须是 play 或 card' }); return }
           const gallery = _url?.searchParams?.get('gallery') || ''
           const visible = job => gallery === 'trash' ? Boolean(job.trashedAt) : !job.trashedAt && (gallery !== 'favorite' || job.favorite === true)
-          sendJson(response, 200, { ok: true, jobs: [...jobs.values()].filter(job => (!source || jobSource(job) === source) && visible(job)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob) })
+          const history = [...jobs.values()].filter(job => (!source || jobSource(job) === source) && visible(job))
+          const results = _url?.searchParams?.get('view') === 'gallery'
+            ? history.filter(job => job.state === 'done' && job.byteLength).map(job => ({
+              id: job.id, source: jobSource(job), hasImage: true, label: job.label ?? '',
+              gameId: job.gameId ?? '', size: job.size ? job.size.width + 'x' + job.size.height : '',
+              createdAt: job.createdAt, completedAt: job.completedAt ?? null, favorite: job.favorite === true,
+              trashedAt: job.trashedAt || null,
+            }))
+            : history.sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob)
+          sendJson(response, 200, { ok: true, jobs: results })
           return
         }
         if (action === 'plans') {
@@ -4935,49 +5260,21 @@ function createRuntime(ctx, overrides, logger, deps) {
           sendJson(response, 200, { ok: true, plan, plans: plan ? plan.plans : null })
           return
         }
-        // GET 版：卡片列表（前端用 GET 取，避免 method 不匹配）
         if (action === 'cards') {
           try {
-            const dir = join(TAVERN_DATA, 'resources', 'cards')
-            const names = await readdir(dir).catch(() => [])
-            const cards = []
-            for (const name of names.filter(n => /\.json$/i.test(n))) {
-              const payload = await readJson(join(dir, name), null).catch(() => null)
-              const raw = payload?.raw ?? payload ?? null
-              const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
-              const count = Array.isArray(raw?.character_book?.entries) ? raw.character_book.entries.length : (Array.isArray(raw?.data?.character_book?.entries) ? raw.data.character_book.entries.length : 0)
-              cards.push({ path: 'cards/' + name, name: name.replace(/\.json$/i, ''), title: title || name.replace(/\.json$/i, ''), entries: count })
-            }
-            cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
-            sendJson(response, 200, { ok: true, cards })
+            sendJson(response, 200, { ok: true, cards: (await listCards()).map(({ id, ...card }) => card) })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
           return
         }
-        // GET 版：单张图的详情（提示词）
         if (action === 'job-detail') {
-          const job = getJob(String(_url?.searchParams?.get('id') ?? ''))
-          if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
-          sendJson(response, 200, { ok: true, job: consoleJob(job) })
+          await sendJobDetail(response, _url)
           return
         }
-        // GET 版：卡片显示正则用的插图。
-        // 浏览器 <img src> 只会发 GET，所以这条**必须**在 GET 分支里有（2026-10-07 修：
-        // 之前只挂在 POST 分支下，导致卡里 [[img:xxx]] 渲染出来的图永远 405 取不到）。
+
         if (action === 'img') {
-          try {
-            const key = String(_url?.searchParams?.get('key') ?? '').toLowerCase()
-            let hit = null
-            for (const job of jobs.values()) {
-              if (String(job.id).toLowerCase().startsWith(key) && key.length >= 6) { hit = job; break }
-            }
-            if (!hit) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
-            if (hit.state !== 'done' || !hit.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
-            sendImage(response, hit, request.headers.range)
-          } catch (error) {
-            sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
-          }
+          sendStoredImage(request, response, _url)
           return
         }
 
@@ -5045,10 +5342,21 @@ function createRuntime(ctx, overrides, logger, deps) {
             draft.promptManualPositive = String(source.positive ?? '').slice(0, 4000)
             draft.promptManualNegative = String(source.negative ?? '').slice(0, 4000)
           }
+          const tryoutStyle = input.tryoutStyle ? draft.stylePresets?.find(item => item.id === input.tryoutStyle && item.enabled !== false) : undefined
+          if (input.tryoutStyle && !tryoutStyle) throw new Error('所选画风已不存在')
+          const sourceImage = input.sourceImage == null ? null : normalizeReferenceImage(input.sourceImage)
+          if (input.sourceImage != null && !sourceImage) throw new Error('参考图无效，请重新选择图片')
+          if (sourceImage) {
+            if (draft.imageBackend === 'comfyui') {
+              const selected = workflow || styleWorkflow(draft)
+              if (!selected || !workflowAcceptsReferences(selected)) throw new Error('当前工作流没有可用的参考图输入，请切换工作流或配置图片映射')
+              applyComfyReferenceImages(selected, ['reference-1.png'])
+            } else if (!referenceCapability(draft)) throw new Error('当前生图渠道不支持参考图，请切换渠道或移除图片')
+          }
+          const generationMode = sourceImage ? 'reference' : input.generationMode ?? draft.generationMode ?? 'text'
           if (action === 'prompt-plan') {
-            const generationMode = input.generationMode ?? draft.generationMode ?? 'text'
             if (!GENERATION_MODES.includes(generationMode)) throw new Error('生图模式无效')
-            const trial = { config: { ...draft, generationMode }, workflow, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
+            const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0, agent: input.agent === true, styleId: tryoutStyle?.id, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
             const controller = new AbortController()
             const abort = () => controller.abort(new Error('提示词生成已取消'))
             response.once?.('close', abort)
@@ -5059,9 +5367,9 @@ function createRuntime(ctx, overrides, logger, deps) {
             } finally { response.removeListener?.('close', abort) }
             return
           }
-          const params = { tag, drawImage: input.drawImage === true, negative: String(input.negative || '').slice(0, 8000), generationMode: input.generationMode, promptUsage: input.usage, inputs: input.inputs,
+          const params = { tag, drawImage: input.drawImage === true, negative: String(input.negative || '').slice(0, 8000), generationMode, ...(sourceImage && { sourceImages: [sourceImage] }), promptUsage: input.usage, inputs: input.inputs,
             promptSubjects: input.subjects, subjects: input.subjects ? undefined : input.referenceSubjects,
-            characters: input.characters, size: input.size }
+            characters: input.characters, size: input.size, explicitSize: Boolean(input.size), tryoutStyle }
           if (action === 'prompt-tryout') {
             if (typeof input.token !== 'string' || !/^[a-f0-9]{64}$/.test(input.token)) throw new Error('请先更新试写结果')
             if (typeof input.requestId !== 'string' || !/^[a-f0-9]{32}$/.test(input.requestId)) throw new Error('试出图请求无效')
@@ -5100,7 +5408,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             sendJson(response, 200, { ok: true, job: generated[0], jobs: generated, ...(error ? { error } : {}) })
             return
           }
-          const compile = jobConfig => createJob(params, { forceWorkflow: workflow, jobConfig, preview: true })
+          const compile = (jobConfig, includeTryoutStyle = true) => createJob(includeTryoutStyle ? params : { ...params, tryoutStyle: undefined }, { forceWorkflow: workflow, jobConfig, preview: true })
           const result = await compile(draft)
           const comparisons = {
             saved: base,
@@ -5109,7 +5417,8 @@ function createRuntime(ctx, overrides, logger, deps) {
             style: { ...draft, stylePresets: [], artistSets: [], styleArtists: '', styleNegative: '' },
             extra: { ...draft, promptManualPositive: '', promptManualNegative: '' },
           }
-          const comparison = Object.hasOwn(comparisons, input.compare) ? await compile(comparisons[input.compare]) : null
+          const comparison = Object.hasOwn(comparisons, input.compare)
+            ? await compile(comparisons[input.compare], input.compare !== 'style' && !(input.compare === 'plain' && independent)) : null
           const previewEntries = jobConfig => {
             const template = effectivePromptPreset(promptConfigForTarget(jobConfig, workflow ?? styleWorkflow(jobConfig)))
             const filled = fillPromptInputs(template?.structure, input.inputs)
@@ -5636,6 +5945,30 @@ function createRuntime(ctx, overrides, logger, deps) {
           return
         }
 
+        if (action === 'worldbook-library') {
+          try {
+            let source = body?.worldbook
+            if (typeof source === 'string') {
+              try { source = JSON.parse(source) } catch { /* Plain text is supported. */ }
+            }
+            const imported = source === undefined ? null : normalizeFormatWorldbook(source, { name: body?.fileName || '导入的世界书' })
+            if (imported && !imported.entries.length) throw new Error('没能从这份内容里读出任何条目')
+            const name = String(body?.name ?? imported?.name ?? '').trim()
+            if (!name || name.length > 100) throw new Error('世界书名称需要 1–100 个字符')
+            const purpose = body?.purpose
+            if (!['image', 'character'].includes(purpose)) throw new Error('世界书用途无效')
+            const id = await queueWorldbookWrite(async () => {
+              if (!body.bookId) return formatWorldbooks.createLibraryBook({ ...imported, name, purpose, entries: imported?.entries ?? [] })
+              const book = await requireLibraryBook(body.bookId)
+              if (book.purpose !== purpose) throw new Error('世界书用途不符')
+              await formatWorldbooks.writeLibraryBook(body.bookId, { ...book, name })
+              return body.bookId
+            })
+            sendJson(response, 200, { ok: true, id })
+          } catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
+          return
+        }
+
         // ---- 导入世界书（接受 ST 格式 / 本插件格式 / 数组 / 纯文本）----
         if (action === 'worldbook-import') {
           try {
@@ -5667,12 +6000,19 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (patch.andKeywords !== undefined && (!Array.isArray(patch.andKeywords) || patch.andKeywords.length > 64 || patch.andKeywords.some(key => typeof key !== 'string' || key.length > 200))) throw new Error('附加条件最多 64 个，每个最多 200 字')
             const backendIds = new Set(['comfyui', 'custom', ...PROMPT_FORMATS, ...IMAGE_API_PROTOCOLS, ...IMAGE_PROVIDERS.map(item => item.id)])
             if (patch.backends !== undefined && (!Array.isArray(patch.backends) || patch.backends.some(id => !backendIds.has(id)))) throw new Error('请选择支持的生图渠道类型')
-            const bookKey = normalizeBookKey(body?.book)
-            const format = worldbookFormat(body?.format)
-    const count = await queueWorldbookWrite(async () => {
-      // 编辑必须落在单本上：用合并视图会把第二本的内容写回第一本。
-      const wb = await loadOneBook(bookKey, format)
+            const targetBook = worldbookTarget(body || {})
+            const count = await queueWorldbookWrite(async () => {
+              // Edit the single book so an update cannot copy another book's entries into it.
+              const wb = await targetBook.read()
               if (!Number.isInteger(index) || index < 0 || index >= wb.entries.length) throw new Error('条目不存在')
+              const entry = wb.entries[index]
+              if (body.expectedEntry !== undefined) {
+                const expected = body.expectedEntry
+                if (JSON.stringify([entry.comment, entry.content, entry.enabled !== false, normalizeEntryActivation(entry)])
+                  !== JSON.stringify([expected?.comment, expected?.content, expected?.enabled !== false, normalizeEntryActivation(expected)])) {
+                  throw new Error('条目已更新，请重新载入后再保存或删除')
+                }
+              }
               if (body?.moveTo !== undefined) {
                 const target = body.moveTo
                 if (!Number.isInteger(target) || target < 0 || target >= wb.entries.length) throw new Error('目标位置无效')
@@ -5689,10 +6029,10 @@ function createRuntime(ctx, overrides, logger, deps) {
                 if (patch.backends !== undefined) e.backends = [...patch.backends]
                 Object.assign(e, normalizeEntryActivation({ ...e, ...patch }))
               }
-              await saveOneBook(bookKey, wb, format)
+              await targetBook.write(wb)
               return wb.entries.length
             })
-            sendJson(response, 200, { ok: true, book: bookKey, count })
+            sendJson(response, 200, { ok: true, book: targetBook.id, count })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
@@ -5702,15 +6042,14 @@ function createRuntime(ctx, overrides, logger, deps) {
         // ---- 新增一条空条目 ----
         if (action === 'worldbook-add') {
           try {
-            const bookKey = normalizeBookKey(body?.book)
-            const format = worldbookFormat(body?.format)
-    const count = await queueWorldbookWrite(async () => {
-      const wb = await loadOneBook(bookKey, format)
+            const targetBook = worldbookTarget(body || {})
+            const count = await queueWorldbookWrite(async () => {
+              const wb = await targetBook.read()
               wb.entries.push({ comment: String(body?.comment ?? '新条目'), content: String(body?.content ?? ''), enabled: true, ...normalizeEntryActivation({}) })
-              await saveOneBook(bookKey, wb, format)
+              await targetBook.write(wb)
               return wb.entries.length
             })
-            sendJson(response, 200, { ok: true, book: bookKey, count, index: count - 1 })
+            sendJson(response, 200, { ok: true, book: targetBook.id, count, index: count - 1 })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
@@ -5731,6 +6070,14 @@ function createRuntime(ctx, overrides, logger, deps) {
 
       if (action === 'config') {
         const patch = body?.config ?? body ?? {}
+        const selections = {}
+        try {
+          for (const [key, purpose] of [['worldbookBookId', 'image'], ['characterWorldbookBookId', 'character']]) {
+            if (!Object.hasOwn(patch, key)) continue
+            if (patch[key] !== '') await readSelectedWorldbook(patch[key], purpose)
+            selections[key] = patch[key]
+          }
+        } catch (error) { sendJson(response, 400, { ok: false, error: error.message }); return }
         if (patch.promptRevision && patch.promptRevision !== promptRevision()) {
           sendJson(response, 409, { ok: false, code: 'REVISION_CONFLICT', error: '模板或词条库已在别处更新，本地草稿已保留，请重新载入后再保存。' })
           return
@@ -5761,6 +6108,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (typeof patch.imageDisplayActions === 'boolean') config.imageDisplayActions = patch.imageDisplayActions
         if (typeof patch.imageDisplayAgentNotes === 'string') config.imageDisplayAgentNotes = patch.imageDisplayAgentNotes.trim().slice(0, 2000)
         if (typeof patch.imageStoryResolution === 'string') config.imageStoryResolution = normalizeStoryResolution(patch.imageStoryResolution)
+        if (typeof patch.negativePromptEnabled === 'boolean') config.negativePromptEnabled = patch.negativePromptEnabled
         if (typeof patch.storyImageTargetOverride === 'boolean') config.storyImageTargetOverride = patch.storyImageTargetOverride
         // Saved service credentials never round-trip through /state. Blank input
         // means retain the existing value; only an explicit clear flag deletes it.
@@ -5771,11 +6119,12 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (['workbench', 'worldbook'].includes(patch.promptSystem)) config.promptSystem = patch.promptSystem
         if (typeof patch.randomPromptTemplates === 'boolean') config.randomPromptTemplates = patch.randomPromptTemplates
         if (Array.isArray(patch.randomTemplateIds)) config.randomTemplateIds = patch.randomTemplateIds.filter(id => typeof id === 'string').slice(0, 200)
-        for (const key of ['lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance']) if (typeof patch[key] === 'boolean') config[key] = patch[key]
+        for (const key of ['lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance']) if (typeof patch[key] === 'boolean') config[key] = patch[key]
         if (typeof patch.plannerEnabled !== 'boolean' && typeof patch.autoImageGen === 'boolean') config.plannerEnabled = patch.autoImageGen
         config.autoImageGen = config.plannerEnabled !== false
         if (typeof patch.promptMode === 'string' && ['auto', 'tags', 'natural', 'mixed', 'structured'].includes(patch.promptMode)) config.promptMode = patch.promptMode
         if (['tags', 'natural', 'mixed', 'structured'].includes(patch.worldbookEditorFormat)) config.worldbookEditorFormat = patch.worldbookEditorFormat
+        Object.assign(config, selections)
         if (typeof patch.designPromptMode === 'string' && ['auto', 'chinese', 'tags'].includes(patch.designPromptMode)) config.designPromptMode = patch.designPromptMode
         for (const key of ['characterDesignRequirements', 'outfitDesignRequirements']) {
           if (typeof patch[key] === 'string') config[key] = patch[key].slice(0, 4000)
@@ -5834,6 +6183,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         if (patch.injectWeight !== undefined) config.injectWeight = Number(patch.injectWeight) || 0
         if (patch.sizes && typeof patch.sizes === 'object') config.sizes = patch.sizes
         await saveConfig(config)
+        deps.bridge?.syncBackgroundTask()
         if (patch.imageConcurrency !== undefined) drainImages()
         sendJson(response, 200, { ok: true, state: await consoleState() })
         return
@@ -5912,6 +6262,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const characters = Array.isArray(definitions.characters) ? definitions.characters : []
       const results = []
       const missing = []
+      const activeRules = nsfw ? () => '' : await designBookRules()
       for (const key of wanted) {
         const character = characters.find(c => c && (c.id === key || c.name === key))
         if (!character) { missing.push(key); continue }
@@ -5920,6 +6271,8 @@ function createRuntime(ctx, overrides, logger, deps) {
           promptMode: config.designPromptMode,
           requirements: config.outfitDesignRequirements,
         })
+        const rules = activeRules([character.name, preference].filter(Boolean).join('\n'))
+        if (rules) prompt.system += '\n\n' + rules
         let text = ''
         try {
           const result = await runPlanner(deps.llm, {
@@ -6062,6 +6415,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       prompt.system += '\n\n' + languageRules
       if (config.characterDesignRequirements) prompt.system += '\n\n【用户自定义：角色生成要求】\n' + config.characterDesignRequirements
       if (config.outfitDesignRequirements) prompt.system += '\n\n【用户自定义：服装生成要求】\n' + config.outfitDesignRequirements
+      const designRules = (await designBookRules())([preference, cardContext, ...existing.map(item => item?.name)].filter(Boolean).join('\n'))
+      if (designRules) prompt.system += '\n\n' + designRules
 
       let text = ''
       try {
@@ -6137,6 +6492,11 @@ function createRuntime(ctx, overrides, logger, deps) {
     for (const mode of ['tags', 'natural', 'mixed', 'structured']) {
       formatBooks[mode] = { main: await loadOneBook('main', mode), outfits: await loadOneBook('outfits', mode) }
     }
+    const namedWorldbooks = []
+    for (const id of await formatWorldbooks.listLibraryBooks()) {
+      const document = await formatWorldbooks.readLibraryBook(id)
+      if (document) namedWorldbooks.push({ id, document })
+    }
     const pkg = await readJson(join(ROOT, 'package.json'), {}).catch(() => ({}))
     const bundle = {
       kind: 'dsh-tavern-image/backup',
@@ -6148,9 +6508,9 @@ function createRuntime(ctx, overrides, logger, deps) {
         outfits: Array.isArray(defs?.outfits) ? defs.outfits.length : 0,
         worldbook: Array.isArray(wbMain?.entries) ? wbMain.entries.length : 0,
         worldbookOutfits: Array.isArray(wbOutfits?.entries) ? wbOutfits.entries.length : 0,
-        jobs: Array.isArray(jobs?.jobs) ? jobs.jobs.length : (Array.isArray(jobs) ? jobs.length : 0),
+        jobs: Array.isArray(jobs?.jobs) ? jobs.jobs.length : Object.keys(jobs ?? {}).length,
       },
-      data: { definitions: defs, worldbook: wbMain, worldbookOutfits: wbOutfits, formatWorldbooks: formatBooks, config: cfg, jobsStore: jobs, plansStore: plans },
+      data: { definitions: defs, worldbook: wbMain, worldbookOutfits: wbOutfits, formatWorldbooks: formatBooks, namedWorldbooks, config: cfg, jobsStore: jobs, plansStore: plans },
     }
     sendJson(response, 200, { ok: true, bundle })
     return
@@ -6165,7 +6525,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       return sendJson(response, 400, { ok: false, error: '备份类型不对：' + String(bundle.kind) })
     }
     const cur = await readJson(DEFS_PATH, null)
-    const nextChars = Array.isArray(data.definitions?.characters) ? data.definitions.characters.length : null
+    const nextDefinitions = data.definitions && typeof data.definitions === 'object' ? normalizeDefinitions(data.definitions) : null
+    const nextChars = nextDefinitions?.characters.length ?? null
     const curChars = Array.isArray(cur?.characters) ? cur.characters.length : 0
     if (curChars > 0 && nextChars === 0) {
       return sendJson(response, 400, {
@@ -6177,9 +6538,22 @@ function createRuntime(ctx, overrides, logger, deps) {
     const backupDir = join(ROOT, 'backups')
     const written = []
     const skipped = []
+    let namedWorldbooks
     try {
-      if (data.definitions && typeof data.definitions === 'object') {
-        await definitionStore.update(() => normalizeDefinitions(data.definitions))
+      const ids = new Set()
+      namedWorldbooks = (data.namedWorldbooks ?? []).map(({ id, document }) => {
+        if (!isCustomWorldbookId(id) || ids.has(id)) throw new Error('命名世界书备份标识无效或重复')
+        ids.add(id)
+        const book = normalizeFormatWorldbook(document)
+        if (book.purpose !== undefined && !['image', 'character'].includes(book.purpose)) throw new Error('命名世界书用途无效')
+        return { id, book }
+      })
+    } catch (error) {
+      return sendJson(response, 400, { ok: false, error: '世界书备份无效：' + error.message })
+    }
+    try {
+      if (nextDefinitions) {
+        await definitionStore.update(() => nextDefinitions)
         written.push('角色库')
       } else skipped.push('角色库')
       await queueWorldbookWrite(async () => {
@@ -6190,6 +6564,10 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (doc) { await saveOneBook(key, doc, mode); written.push(mode + '/' + key + ' 世界书') }
             else skipped.push(mode + '/' + key + ' 世界书')
           }
+        }
+        for (const { id, book } of namedWorldbooks) {
+          await formatWorldbooks.writeLibraryBook(id, book)
+          written.push('世界书「' + book.name + '」')
         }
       })
       if (data.config && typeof data.config === 'object') {
@@ -6558,33 +6936,13 @@ function createRuntime(ctx, overrides, logger, deps) {
 
       if (action === 'img') {
         // 给卡里的显示正则用：/img?key=<jobId 前 8 位>
-        try {
-          const key = String(_url?.searchParams?.get('key') ?? '').toLowerCase()
-          let hit = null
-          for (const job of jobs.values()) {
-            if (String(job.id).toLowerCase().startsWith(key) && key.length >= 6) { hit = job; break }
-          }
-          if (!hit) { sendJson(response, 404, { ok: false, error: '没有这个插图' }); return }
-          if (hit.state !== 'done' || !hit.byteLength) { sendJson(response, 404, { ok: false, error: '这张还没画好' }); return }
-          sendImage(response, hit, request.headers.range)
-        } catch (error) {
-          sendJson(response, 404, { ok: false, error: String(error?.message ?? error) })
-        }
+        sendStoredImage(request, response, _url)
         return
       }
 
       if (action === 'cards') {
         try {
-          const dir = join(TAVERN_DATA, 'resources', 'cards')
-          const names = await readdir(dir).catch(() => [])
-          const cards = []
-          for (const name of names.filter(n => /\.json$/i.test(n))) {
-            const payload = await readJson(join(dir, name), null).catch(() => null)
-            const raw = payload?.raw ?? payload ?? null
-            const title = String(raw?.data?.name ?? '').trim() || String(raw?.name ?? '').trim()
-            cards.push({ path: 'cards/' + name, name: name.replace(/\.json$/i, ''), title: title || name.replace(/\.json$/i, ''), id: String(payload?.meta?.id ?? '') })
-          }
-          cards.sort((a, b) => a.title.localeCompare(b.title, 'zh'))
+          const cards = await listCards()
           // 当前正在玩的卡：用会话里的卡号/卡名对上卡文件，人物库默认只看这张卡
           let current = ''
           try {
@@ -6599,7 +6957,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             }
           } catch { current = '' }
           const games = await listDesignGames(TAVERN_DATA)
-          sendJson(response, 200, { ok: true, cards: cards.map(({ id, ...item }) => item), current, games })
+          sendJson(response, 200, { ok: true, cards: cards.map(({ id, entries, ...item }) => item), current, games })
         } catch (error) {
           sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
         }
@@ -6607,10 +6965,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
 
       if (action === 'job-detail') {
-        const job = getJob(String(_url?.searchParams?.get('id') ?? ''))
-        if (!job) { sendJson(response, 404, { ok: false, error: '没有这个作业' }); return }
-        if (job.fromCache) await hydrateLegacyJob(job)
-        sendJson(response, 200, { ok: true, job: consoleJob(job) })
+        await sendJobDetail(response, _url, true)
         return
       }
 
@@ -6780,7 +7135,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           sourceImages.push(await putReferenceImage({ data: Buffer.from(reference.data).toString('base64'), mediaType: reference.mediaType, name: reference.name || '输入图片 ' + (index + 1) }))
         }
         const result = await runCardImage({ config: () => generationConfig, workflows: usable,
-          startJob: (params, options) => startJob(params, { ...options, jobDefinitions }), getJob, refresh, cancelJob }, {
+          startJob: (params, options) => startJob(params, { ...options, jobDefinitions, preserveSize: Boolean(width && height) }), getJob, refresh, cancelJob }, {
           channel: generationConfig.imageBackend === 'comfyui' ? 'comfyui' : generationConfig.activeImageChannel, workflow: workflowId, templateId, prompt, negative, background, quality, sourceImages, promptUsage: usage || 'stage', inputs, promptSubjects: subjects,
           generation_mode: sourceImages.length ? 'reference' : 'text', ...(width && height ? { size: width + 'x' + height } : {}) }, { signal })
         signal?.throwIfAborted()
@@ -6969,10 +7324,14 @@ async function readJson(path, fallback) {
   }
 }
 
-async function writeJsonAtomic(path, value, { flush = false } = {}) {
+async function writeJsonAtomic(path, value, { flush = false, compact = false } = {}) {
+  return writeFileAtomic(path, JSON.stringify(value, null, compact ? 0 : 2) + '\n', { encoding: 'utf8', flush })
+}
+
+async function writeFileAtomic(path, data, options) {
   const tmp = `${path}.${randomUUID()}.tmp`
   try {
-    await writeFile(tmp, `${JSON.stringify(value, null, 2)}\n`, { encoding: 'utf8', flush })
+    await writeFile(tmp, data, options)
     for (let attempt = 0; ; attempt++) {
       try {
         await rename(tmp, path)
@@ -7091,6 +7450,8 @@ async function loadConfig(overrides) {
   const config = { ...DEFAULTS, ...file, ...(overrides ?? {}) }
   config.imageEnabled = config.imageEnabled === true
   config.characterAutoUpdate = config.characterAutoUpdate === true
+  config.storyImageAgentEnabled = config.storyImageAgentEnabled === true
+  config.storyImageInBackground = config.storyImageInBackground === true
   config.autoImageGen = config.plannerEnabled !== false
   config.smartImageSelection = false
   config.traitMode = 'auto'
@@ -7116,6 +7477,12 @@ async function loadConfig(overrides) {
   config.promptEntries = normalizePromptEntries(config.promptEntries)
   if (!['auto', 'tags', 'natural', 'mixed', 'structured'].includes(config.promptMode)) config.promptMode = 'auto'
   if (!['tags', 'natural', 'mixed', 'structured'].includes(config.worldbookEditorFormat)) config.worldbookEditorFormat = ''
+  for (const [key, group] of [['worldbookBookId', 'main'], ['characterWorldbookBookId', 'outfits']]) {
+    const value = config[key]
+    const legacy = typeof value === 'string' && /^(tags|natural|mixed|structured):(main|outfits)$/.exec(value)
+    if (key === 'worldbookBookId' && legacy?.[2] === 'outfits') config.worldbookEditorFormat = legacy[1]
+    if (!isCustomWorldbookId(value) && legacy?.[2] !== group) config[key] = ''
+  }
   if (!['auto', 'chinese', 'tags'].includes(config.designPromptMode)) config.designPromptMode = 'auto'
   for (const key of ['characterDesignRequirements', 'outfitDesignRequirements']) config[key] = String(config[key] ?? '').slice(0, 4000)
   config.activePromptPreset = validPromptPresetId(config, String(config.activePromptPreset ?? '').slice(0, 80))
@@ -7139,6 +7506,7 @@ async function loadConfig(overrides) {
   config.imageDisplayActions = config.imageDisplayActions !== false
   config.imageDisplayAgentNotes = String(config.imageDisplayAgentNotes ?? '').trim().slice(0, 2000)
   config.imageStoryResolution = normalizeStoryResolution(config.imageStoryResolution)
+  config.negativePromptEnabled = config.negativePromptEnabled !== false
   config.credentialRefs = Array.isArray(config.credentialRefs) ? config.credentialRefs.filter(item => typeof item === 'string') : []
   await credentialStore.load(config)
   return config
@@ -7888,14 +8256,14 @@ function dedupeCharacterNegativePriority(prompt, uc) {
 
 function compileCharacterList(list, scoped, cfg, style, backend = cfg.imageBackend, options = {}) {
   const weightMode = resolveWeightMode(cfg, backend, style)
-  const characterNegativePriority = options?.characterNegativePriority === true
+  const characterNegativePriority = cfg.negativePromptEnabled !== false && options.characterNegativePriority === true
   const names = options.names || (style === 'structured' && list?.length ? structuredCharacterNames(scoped) : null)
   return (Array.isArray(list) ? list : []).map(item => {
-    const raw = String(item?.prompt ?? '')
+    const raw = cfg.negativePromptEnabled === false ? stripNegativeBlocks(item?.prompt) : String(item?.prompt ?? '')
     const expanded = expandRosterCalls(raw, scoped, cfg.traitMode, { style, names })
     const injected = injectDefinitions(expanded, scoped, cfg, { style, raw, keepNegative: characterNegativePriority })
     const prompt = normalizePrompts(style === 'structured' ? injected.text : applyWeights(injected.text, weightMode), scoped, { backend, style, allowChinese: cfg.allowChinesePrompt })
-    const uc = [String(item?.uc ?? ''), ...(injected.negatives ?? [])].filter(Boolean).join(style === 'structured' ? '\n' : ', ')
+    const uc = cfg.negativePromptEnabled === false ? '' : [String(item?.uc ?? ''), ...(injected.negatives ?? [])].filter(Boolean).join(style === 'structured' ? '\n' : ', ')
     const normalizedUc = normalizePrompts(names ? names.rewrite(uc) : applyWeights(uc, weightMode), scoped, { backend, style, allowChinese: cfg.allowChinesePrompt })
     if (!characterNegativePriority) return { prompt, centers: String(item?.centers ?? '').trim(), uc: normalizedUc }
     const cleaned = style === 'structured' ? { prompt, uc: normalizedUc } : dedupeCharacterNegativePriority(prompt, normalizedUc)
@@ -8217,23 +8585,31 @@ function applySize(prompt, size, workflowSizes, globalSizes, bindings) {
   return target
 }
 
+function drawingCharacters(params, config) {
+  const characters = params.characters || []
+  return config.negativePromptEnabled === false
+    ? characters.map(item => ({ ...item, prompt: stripNegativeBlocks(item.prompt), uc: '' })) : characters
+}
+
 export function compileChannelJob({ params, config, definitions, channel = null, onStage = null }) {
   config = promptConfigForTarget(config, null, channel)
   const provider = channel ? effectiveImageProvider(channel) : effectiveImageProvider(config.imageBackend)
-  const prepared = prepareImagePrompt({ params, config, definitions, channel, onStage }, injectDefinitions)
   const promptMode = resolvePromptMode(config, provider)
   const separator = ['natural', 'structured'].includes(promptMode) ? '\n\n' : params.drawImage && provider === 'sdwebui' ? ' BREAK ' : ', '
   const nativeNovelai = provider === 'novelai' && channel?.options?.protocol !== 'chat'
-  const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, provider, { characterNegativePriority: nativeNovelai, names: params.names })
+  const characters = params.drawImage ? drawingCharacters(params, config) : compileCharacterList(params.characters, definitions, config, promptMode, provider, { characterNegativePriority: nativeNovelai, names: params.names })
+  // A drawing's people are part of its subject, ahead of the style; other character lists keep their place after it.
+  const cast = params.drawImage && !nativeNovelai && provider !== 'sdwebui' ? characters.map(item => item.prompt) : []
+  const prepared = prepareImagePrompt({ params: cast.length ? { ...params, cast } : params, config, definitions, channel, onStage }, injectDefinitions)
   if (!nativeNovelai && characters.length) {
-    prepared.positive = [prepared.positive, ...characters.map(item => item.prompt)].filter(Boolean).join(separator)
+    prepared.positive = [prepared.positive, ...(cast.length ? [] : characters.map(item => item.prompt))].filter(Boolean).join(separator)
     prepared.negative = [prepared.negative, ...characters.map(item => item.uc)].filter(Boolean).join(separator)
   }
   const dimensions = config.sizes?.[params.size]
   const pixels = /^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i.exec(String(params.size ?? ''))
   const size = pixels ? { width: Number(pixels[1]), height: Number(pixels[2]) } : dimensions || { width: 832, height: 1216 }
   if (![size.width, size.height].every(value => Number.isInteger(value) && value >= 64 && value <= 8192)) throw new Error('图片尺寸需在 64–8192 像素之间')
-  return { ...prepared, promptMode, characters: nativeNovelai ? characters : [], seed: Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : randomInt(0, 2 ** 32), size, loras: [] }
+  return { ...prepared, negativePromptEnabled: config.negativePromptEnabled !== false, promptMode, characters: nativeNovelai ? characters : [], seed: Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : randomInt(0, 2 ** 32), size, loras: [] }
 }
 
 function makeComfyRecipe(workflow, compiled, frozen) {
@@ -8252,7 +8628,7 @@ export function applyFrozenComfyRecipe(compiled, recipe, weightMode) {
   const negative = compiled.promptMode === 'structured' ? compiled.negative : applyWeights(compiled.negative, weightMode)
   setBinding(graph, recipe.positive, compiled.positive)
   setBinding(graph, recipe.negative, negative)
-  if (recipe.template) applyComfyPromptMarkers(graph, recipe.template, compiled.positive, negative)
+  if (recipe.template) applyComfyPromptMarkers(graph, recipe.template, compiled.positive, negative, compiled.negativePromptEnabled)
   return { ...compiled, prompt: graph, seed: recipe.seed, size: recipe.size ?? compiled.size, loras: recipe.loras ?? compiled.loras }
 }
 
@@ -8289,10 +8665,12 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   const prompt = structuredClone(workflow.prompt)
   const markers = comfyPromptMarkers(workflow.prompt)
   const promptConfig = markers.negative.length ? { ...config, negativeMode: 'plugin' } : config
-  const prepared = prepareImagePrompt({ workflow, params, config: promptConfig, definitions, onStage }, injectDefinitions)
   const promptMode = resolvePromptMode(config, promptBackendContext(config, workflow))
-  const characters = params.drawImage ? params.characters || [] : compileCharacterList(params.characters, definitions, config, promptMode, 'comfyui', { names: params.names })
-  const positive = [prepared.positive, ...characters.map(item => item.prompt)].filter(Boolean).join(['natural', 'structured'].includes(promptMode) ? '\n\n' : ', ')
+  const characters = params.drawImage ? drawingCharacters(params, config) : compileCharacterList(params.characters, definitions, config, promptMode, 'comfyui', { names: params.names })
+  // A drawing's people are part of its subject, ahead of the style (see compileChannelJob).
+  const cast = params.drawImage ? characters.map(item => item.prompt) : []
+  const prepared = prepareImagePrompt({ workflow, params: cast.length ? { ...params, cast } : params, config: promptConfig, definitions, onStage }, injectDefinitions)
+  const positive = [prepared.positive, ...(cast.length ? [] : characters.map(item => item.prompt))].filter(Boolean).join(['natural', 'structured'].includes(promptMode) ? '\n\n' : ', ')
   const negative = promptMode === 'structured'
     ? [prepared.negative, ...characters.map(item => item.uc)].filter(Boolean).join('\n\n')
     : [...new Set([prepared.negative, ...characters.map(item => item.uc)].flatMap(value => String(value || '').split(',').map(part => part.trim())).filter(Boolean))].join(', ')
@@ -8301,7 +8679,7 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   if (!markers.positive.length) setBinding(prompt, workflow.bindings.positive, positive)
   if (!markers.negative.length && workflow.bindings.negative?.length) setBinding(prompt, workflow.bindings.negative, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode))
 
-  applyComfyPromptMarkers(prompt, workflow.prompt, positive, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode))
+  applyComfyPromptMarkers(prompt, workflow.prompt, positive, promptMode === 'structured' ? negative : applyWeights(negative, config.weightMode), config.negativePromptEnabled)
 
   const seed = Number.isSafeInteger(params.seed) && params.seed >= 0 ? params.seed : Number.isSafeInteger(workflow.fixedSeed) && workflow.fixedSeed >= 0
     ? workflow.fixedSeed
@@ -8354,7 +8732,7 @@ export function compileJob({ workflow, params, config, definitions, onStage = nu
   for (const binding of workflow.bindings.size || []) for (const input of ['width', 'height']) protectedInputs.add(String(binding.node) + ':' + input)
   for (const item of params.moduleWorkflowValues || []) if (protectedInputs.has(item.node + ':' + item.input)) throw new Error('模块节点参数与生成映射冲突：' + item.node + '.' + item.input + '；请使用正负提示词或生成参数设置')
   const finalPrompt = applyModuleWorkflowValues({ prompt }, params.moduleWorkflowValues).prompt
-  return { prompt: finalPrompt, seed, positive, negative, promptMode, size, hits, workflowId: workflow.id, loras: loraApplied, ...(prepared.promptAssembly ? { promptAssembly: prepared.promptAssembly } : {}) }
+  return { prompt: finalPrompt, seed, positive, negative, negativePromptEnabled: config.negativePromptEnabled !== false, promptMode, size, hits, workflowId: workflow.id, loras: loraApplied, ...(prepared.promptAssembly ? { promptAssembly: prepared.promptAssembly } : {}) }
 }
 
 /** 挑工作流：先看锁定 / 默认，再按外部传来的 model 匹配 id / label / match。 */

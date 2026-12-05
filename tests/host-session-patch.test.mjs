@@ -220,3 +220,26 @@ test('DSHA 改写过的宿主文件仍可安装补丁并完成替换', { skip: !
   } finally { await reader.close() }
   await ctx.fiber.dispose()
 })
+
+test('issue #1635: 宿主持久化模块已导出 JsonlSessionPersistence 时不重复追加导出', { skip: !runtimeReady }, async t => {
+  const work = await overlayRuntime(['@deepseek-ai/dsh-session-persistence-jsonl'])
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const jsonlPath = join(work, 'node_modules/@deepseek-ai/dsh-session-persistence-jsonl/lib/index.js')
+  const original = readFileSync(jsonlPath, 'utf8')
+  if (!/export\s*\{[^}]*\bJsonlSessionPersistence\b/.test(original)) {
+    writeFileSync(jsonlPath, original + '\nexport { JsonlSessionPersistence };\n')
+  }
+  const hostRequire = createRequire(join(work, 'package.json'))
+  const load = name => import(pathToFileURL(hostRequire.resolve(name)).href)
+  const { Context } = await load('@deepseek-ai/cordis')
+  const Jsonl = jsonlPlugin(await load('@deepseek-ai/dsh-session-persistence-jsonl'))
+  const { SessionQueryEngine } = await load('@deepseek-ai/dsh-session-query')
+  const root = await mkdtemp(join(tmpdir(), 'tavern-exported-jsonl-'))
+  const ctx = new Context()
+  t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  await ctx.plugin(Jsonl, { root, compression: 'none' }).await()
+  const query = new SessionQueryEngine(ctx)
+  const installed = await installHostSessionPatch({ hostRequire, persistence: ctx.sessionPersistence, query })
+  assert.equal(installed.status, 'ready', installed.reason)
+  installed.dispose()
+})

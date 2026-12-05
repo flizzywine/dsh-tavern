@@ -96,12 +96,14 @@ export function comfyPromptMarkers(prompt) {
 }
 
 /** One replacement pass keeps tokens in the generated text literal. */
-export function applyComfyPromptMarkers(prompt, original, positive, negative) {
+export function applyComfyPromptMarkers(prompt, original, positive, negative, negativePromptEnabled = true) {
   for (const [id, node] of Object.entries(original || {})) {
     for (const [input, text] of Object.entries(node.inputs || {})) {
-      if (typeof text === 'string' && [...text.matchAll(promptToken)].length) {
-        prompt[id].inputs[input] = text.replace(promptToken, (_match, role) => role === 'prompt' ? positive : negative)
-      }
+      if (typeof text !== 'string') continue
+      const roles = [...text.matchAll(promptToken)].map(match => match[1])
+      if (!roles.length) continue
+      prompt[id].inputs[input] = !negativePromptEnabled && !roles.includes('prompt') ? ''
+        : text.replace(promptToken, (_match, role) => role === 'prompt' ? positive : negative)
     }
   }
 }

@@ -1,20 +1,20 @@
 export function createPlayWorkspaceResolver(options) {
 	for (const method of ["currentWorkspaceId", "resourceRoot", "createWorkspace"]) {
-		if (!options || typeof options[method] !== "function") throw new Error("Play Workspace Resolver 缺少 " + method + " adapter");
+		if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.96df1cb9", { p0: method }) : ("Play Workspace Resolver 缺少 " + method + " adapter")));
 	}
 	return async function () {
 		const currentWorkspaceId = String(options.currentWorkspaceId() || "");
 		const root = await options.resourceRoot(currentWorkspaceId);
 		if (root.workspaceId) return root.workspaceId;
 		const created = await options.createWorkspace({ path: root.path });
-		if (!created || !created.workspaceId) throw new Error("无法创建 DSH Tavern Workspace");
+		if (!created || !created.workspaceId) throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.33e3b022") ?? "无法创建 DSH Tavern Workspace"));
 		return created.workspaceId;
 	};
 }
 
 export function createSessionListRecoveryModule(options) {
 	for (const method of ["summary", "binding", "refresh", "open"]) {
-		if (!options || typeof options[method] !== "function") throw new Error("Session List Recovery 缺少 " + method + " adapter");
+		if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.94b02f1e", { p0: method }) : ("Session List Recovery 缺少 " + method + " adapter")));
 	}
 	const now = typeof options.now === "function" ? options.now : Date.now;
 	const sleep = typeof options.sleep === "function" ? options.sleep : function (ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); };
@@ -59,8 +59,8 @@ export function createSessionListRecoveryModule(options) {
 			if (reason) throw new Error(reason);
 		}
 		throw Object.assign(new Error(missing
-			? "DSH 会话 " + sessionId + " 已不在宿主列表中。若刚更新过，请先刷新页面。"
-			: "DSH Session 列表同步超时，请刷新页面后重试：" + sessionId), {
+			? (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.58f6087b", { p0: sessionId }) : ("DSH 会话 " + sessionId + " 已不在宿主列表中。若刚更新过，请先刷新页面。"))
+			: (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.5445494f", { p0: sessionId }) : ("DSH Session 列表同步超时，请刷新页面后重试：" + sessionId))), {
 			code: missing ? "TAVERN_SESSION_NOT_LISTED" : "TAVERN_SESSION_LIST_TIMEOUT"
 		});
 	}
@@ -105,7 +105,7 @@ export function createConversationHostAdapter(ctx) {
 		// Tavern opening and a locked preset. New conversations must have their own Session.
 		connectWorkspace: function (workspaceId) { return ctx.sessions.create({ workspaceId: workspaceId }); },
 		forkSession: function (sessionId, atSeq) {
-			if (!ctx.sessions || typeof ctx.sessions.fork !== "function") throw new Error("当前 DSH 版本不支持原生分叉，请升级 DSH 后重试");
+			if (!ctx.sessions || typeof ctx.sessions.fork !== "function") throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.c59e1773") ?? "当前 DSH 版本不支持原生分叉，请升级 DSH 后重试"));
 			return ctx.sessions.fork({ sessionId: sessionId, atSeq: atSeq, increaseTitle: true });
 		},
 		ensurePreset: async function (sessionId, request) {
@@ -122,16 +122,16 @@ export function createConversationHostAdapter(ctx) {
 			}
 			if (agentPresets && typeof agentPresets.select === "function") {
 				const result = await agentPresets.select(sessionId, agentPreset);
-				if (!result.ok) throw new Error(result.error && result.error.message || "无法切换到酒馆模式");
+				if (!result.ok) throw new Error(result.error && result.error.message || (globalThis.__dshTavernT?.("conversationLifecycle.1835d0a3") ?? "无法切换到酒馆模式"));
 				return;
 			}
 			// DSHA 1.1 exposes the same host operation on the authenticated
 			// connection API and wraps the result in the request envelope.
 			const legacyAgentPresets = ctx.connection && ctx.connection.api && ctx.connection.api.agentPresets;
-			if (!legacyAgentPresets || typeof legacyAgentPresets.select !== "function") throw new Error("当前 DSHA 版本不支持切换酒馆模式，请升级 DSHA 后重试");
+			if (!legacyAgentPresets || typeof legacyAgentPresets.select !== "function") throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.426b3a82") ?? "当前 DSHA 版本不支持切换酒馆模式，请升级 DSHA 后重试"));
 			const response = await legacyAgentPresets.select({ sessionId: sessionId, agentPreset: agentPreset });
 			const result = response && response.result;
-			if (!result || !result.ok) throw new Error(result && result.error && result.error.message || "无法切换到酒馆模式");
+			if (!result || !result.ok) throw new Error(result && result.error && result.error.message || (globalThis.__dshTavernT?.("conversationLifecycle.1835d0a3") ?? "无法切换到酒馆模式"));
 		}
 	});
 }
@@ -165,7 +165,7 @@ export function createConversationAttemptStore(storage) {
 
 export function createConversationLifecycleModule(options) {
     for (const method of ["archiveCurrent", "resolveWorkspace", "connectWorkspace", "waitForSession", "ensurePreset", "createChat", "rememberPending", "finishOpen"]) {
-        if (!options || typeof options[method] !== "function") throw new Error("Conversation Lifecycle 缺少 " + method + " adapter");
+        if (!options || typeof options[method] !== "function") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.57f9990c", { p0: method }) : ("Conversation Lifecycle 缺少 " + method + " adapter")));
     }
     const attempts = options.attempts || new Map();
     const running = new Map();
@@ -182,7 +182,7 @@ export function createConversationLifecycleModule(options) {
         return work;
     }
     async function run(request, key, replacingAttempt = false) {
-        let phase = "清理当前空白对话";
+        let phase = (globalThis.__dshTavernT?.("conversationLifecycle.b1697ca8") ?? "清理当前空白对话");
         let attempt = attempts.get(key);
         const resumedAttempt = Boolean(attempt);
         const timing = options.trace ? options.trace("startGame") : null;
@@ -194,20 +194,20 @@ export function createConversationLifecycleModule(options) {
             if (!attempt) {
                 let sessionId = existingId;
                 if (!sessionId) {
-                    phase = request.kind === "card" ? "准备卡片工作区" : "准备游玩工作区";
+                    phase = request.kind === "card" ? (globalThis.__dshTavernT?.("conversationLifecycle.54cc1ad4") ?? "准备卡片工作区") : (globalThis.__dshTavernT?.("conversationLifecycle.9cde6ed3") ?? "准备游玩工作区");
                     const workspaceId = request.preparedWorkspaceId || await step("resolveWorkspace", () => options.resolveWorkspace(request));
-                    phase = "创建 DSH Session";
+                    phase = (globalThis.__dshTavernT?.("conversationLifecycle.2e9be3af") ?? "创建 DSH Session");
                     sessionId = await step("connectWorkspace", () => options.connectWorkspace(workspaceId));
                 }
                 attempt = { sessionId, initialized: false };
                 attempts.set(key, attempt);
             }
             const sessionId = attempt.sessionId;
-            phase = "等待 DSH Session 就绪";
+            phase = (globalThis.__dshTavernT?.("conversationLifecycle.96f7e11f") ?? "等待 DSH Session 就绪");
             await step("waitForSession", () => options.waitForSession(sessionId));
             if (!attempt.initialized) {
                 if (!attempt.presetReady) {
-                    phase = "切换到酒馆模式";
+                    phase = (globalThis.__dshTavernT?.("conversationLifecycle.fe25421e") ?? "切换到酒馆模式");
                     try {
                         await step("ensurePreset", () => options.ensurePreset(sessionId, request));
                     } catch (error) {
@@ -225,12 +225,12 @@ export function createConversationLifecycleModule(options) {
                     attempt = Object.assign({}, attempt, { presetReady: true });
                     attempts.set(key, attempt);
                 }
-                phase = request.kind === "card" ? "创建卡片工作台对话" : "写入人物卡开场白";
+                phase = request.kind === "card" ? (globalThis.__dshTavernT?.("conversationLifecycle.6f80c061") ?? "创建卡片工作台对话") : (globalThis.__dshTavernT?.("conversationLifecycle.0ae4dcb1") ?? "写入人物卡开场白");
                 await step("createChat", () => options.createChat(request, sessionId));
                 attempt = { sessionId, initialized: true };
                 attempts.set(key, attempt);
             }
-            phase = "同步并打开 DSH Session";
+            phase = (globalThis.__dshTavernT?.("conversationLifecycle.6b722669") ?? "同步并打开 DSH Session");
             const pending = Object.assign({}, request.pending || {}, { sessionId, targetMode: request.targetMode });
             options.rememberPending(pending);
             await step("finishOpen", () => options.finishOpen(pending));
@@ -238,7 +238,7 @@ export function createConversationLifecycleModule(options) {
             successful = true;
             return { sessionId, pending };
         } catch (error) {
-            const failure = error instanceof Error ? error : new Error(String(error?.message || error || "创建对话失败"));
+            const failure = error instanceof Error ? error : new Error(String(error?.message || error || (globalThis.__dshTavernT?.("conversationLifecycle.11b9280e") ?? "创建对话失败")));
             failure.phase = phase;
             failure.sessionId = attempt && attempt.sessionId;
             // Older servers send only the message for a native session that never became writable.
@@ -247,7 +247,7 @@ export function createConversationLifecycleModule(options) {
             if (attempt && !attempt.initialized && unavailable) {
                 attempts.delete(key);
                 if (resumedAttempt && !replacingAttempt) return run(request, key, true);
-                failure.message = "已清除本次启动记录，可以重试新建对话。" + failure.message;
+                failure.message = (globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationLifecycle.fdc24b6b", { p0: failure.message }) : ("已清除本次启动记录，可以重试新建对话。" + failure.message));
             }
             throw failure;
         } finally { if (timing) timing.finish(successful); }
@@ -283,7 +283,7 @@ export function createStartChatRequest({ call, seedView }) {
             cardTask: request.task || "",
             openingId: request.openingId || "",
             preparationId: request.preparationId || "",
-            userName: request.userName || (request.targetMode === "card" ? "你" : ""),
+            userName: request.userName || (request.targetMode === "card" ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : ""),
             playerPersonaId: request.playerPersonaId,
             requestMode: "dsh"
         });

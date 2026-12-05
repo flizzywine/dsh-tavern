@@ -6,13 +6,14 @@ const TAVERN_HEADER_DEFAULT = Object.freeze({ display: "icon-text", items: Objec
 const TAVERN_HEADER_NOT_FOLDED = Object.freeze(["dsh-tavern:status", "header:export"]);
 
 const TAVERN_START_GROUPS = Object.freeze([
-	["本局", Object.freeze(["dsh-tavern:status", "dsh-tavern:background-tasks", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
-	["资料库", Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"])],
-	["其他资料", Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
+	[(globalThis.__dshTavernT?.("sidebarStart.f79acae4") ?? "本局"), Object.freeze(["dsh-tavern:status", "dsh-tavern:story-graph", "dsh-tavern:background-tasks", "dsh-tavern:conversation-settings", "dsh-tavern:virtual-skills"])],
+	[(globalThis.__dshTavernT?.("sidebarStart.68e16b6c") ?? "资料库"), Object.freeze(["dsh-tavern:cards", "dsh-tavern:worldbooks", "dsh-tavern:presets", "dsh-tavern:player-personas"])],
+	[(globalThis.__dshTavernT?.("sidebarStart.614f418c") ?? "其他资料"), Object.freeze(["dsh-tavern:guide-library", "dsh-tavern:card-memory", "dsh-tavern:regex-library", "dsh-tavern:resources", "dsh-tavern:skills"])]
 ]);
 
 const TAVERN_START_ICON_PATHS = Object.freeze({
 	status: 'M4 18a9 9 0 1 1 16 0M12 13l5-5M11 13a1 1 0 1 0 2 0a1 1 0 1 0-2 0',
+	'story-graph': 'M12 3a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M5.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M18.5 16a2.5 2.5 0 1 0 0 5a2.5 2.5 0 1 0 0-5M12 8v3M12 11c0 2.2-6.5 1.8-6.5 5M12 11c0 2.2 6.5 1.8 6.5 5',
 	'background-tasks': 'M3 6h12M3 11h7M3 16h7M12 16a5 5 0 1 0 10 0a5 5 0 1 0-10 0M17 13.5V16l1.5 1.5',
 	'conversation-settings': 'M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0',
 	cards: 'M8 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M4 21a8 8 0 0 1 16 0',
@@ -38,7 +39,8 @@ function tavernStartIcon(id, option, size) {
 	const dimension = size ? { width: size, height: size } : {};
 	const path = TAVERN_START_ICON_PATHS[key === "player-personas" ? "user-profile" : key];
 	if (!path && option && option.icon) return React.createElement(option.icon, { size: size || 24 });
-	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || TAVERN_START_ICON_PATHS.fallback }));
+	const pluginPath = !path && typeof pluginTabIconPath === "function" ? pluginTabIconPath(id) : "";
+	return React.createElement("svg", Object.assign({ viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" }, dimension), React.createElement("path", { d: path || pluginPath || TAVERN_START_ICON_PATHS.fallback }));
 }
 
 // Group the flat catalog the same way the start page does: Tavern's own groups
@@ -64,9 +66,9 @@ function tavernStartGroups(options, pluginGroups) {
 		section.sort((a, b) => list.indexOf(a) - list.indexOf(b));
 	}
 	const plugins = list.filter(option => String(option.id).startsWith("tavern-plugin:") && !claimed.has(option.id));
-	if (plugins.length) groups.push(["插件", plugins]);
+	if (plugins.length) groups.push([(globalThis.__dshTavernT?.("common.76fcd732") ?? "插件"), plugins]);
 	const others = list.filter(option => !claimed.has(option.id) && !String(option.id).startsWith("tavern-plugin:"));
-	if (others.length) groups.push(["其他", others]);
+	if (others.length) groups.push([(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), others]);
 	return groups;
 }
 
@@ -222,15 +224,21 @@ function useTavernHeaderItems() {
 }
 
 function TavernStartCards(props) {
+	if (typeof useTavernLocale === "function") useTavernLocale();
+	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
 	const { newTabOptions, onNewTab } = props;
 	const h = React.createElement;
 	const groups = tavernStartGroups(newTabOptions, props.pluginGroups);
-	const css = `.dsh-tavern-start{box-sizing:border-box;padding:18px 16px 24px;overflow:auto;min-height:0;width:100%;color:var(--dsw-alias-label-primary);container-type:inline-size}.dsh-tavern-start section+section{margin-top:22px}.dsh-tavern-start h3{font-size:12px;font-weight:500;color:var(--dsw-alias-label-tertiary);margin:0 2px 8px}.dsh-tavern-start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,104px),1fr));gap:8px}.dsh-tavern-start-card{appearance:none;font:inherit;font-size:13px;color:inherit;background:var(--dsw-specific-input-major,#fff);border:1px solid var(--dsw-alias-border-l2,#ddd);border-radius:12px;min-width:0;min-height:88px;padding:14px 8px 12px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;cursor:pointer;transition:border-color 140ms ease,transform 140ms ease,box-shadow 140ms ease}.dsh-tavern-start-card:hover:not(:disabled){border-color:var(--dsh-tavern-accent-border);box-shadow:0 4px 14px rgba(0,0,0,.06);transform:translateY(-1px)}.dsh-tavern-start-card:active:not(:disabled){transform:none}.dsh-tavern-start-card:focus-visible{outline:2px solid var(--dsh-tavern-accent);outline-offset:2px}.dsh-tavern-start-card:disabled{filter:var(--fk-current-dim, grayscale(1));cursor:default}.dsh-tavern-start-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--dsh-tavern-accent-soft);color:var(--dsh-tavern-accent)}.dsh-tavern-start-icon svg{width:20px;height:20px}.dsh-tavern-start-label{text-align:center;line-height:1.4;overflow-wrap:anywhere}@media (prefers-reduced-motion:reduce){.dsh-tavern-start-card{transition:none}.dsh-tavern-start-card:hover:not(:disabled){transform:none}}@container(max-width:260px){.dsh-tavern-start-grid{gap:6px}.dsh-tavern-start-card{font-size:12px;padding:10px 6px;min-height:76px}}`;
+	const css = `.dsh-tavern-start{box-sizing:border-box;padding:18px 16px 24px;overflow:auto;min-height:0;width:100%;color:var(--dsw-alias-label-primary);container-type:inline-size}.dsh-tavern-start section+section{margin-top:22px}.dsh-tavern-start h3{font-size:12px;font-weight:500;color:var(--dsw-alias-label-tertiary);margin:0 2px 8px}.dsh-tavern-start-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,104px),1fr));gap:8px}.dsh-tavern-start-card{appearance:none;font:inherit;font-size:13px;color:inherit;background:var(--dsw-specific-input-major,#fff);border:1px solid var(--dsw-alias-border-l2,#ddd);border-radius:12px;min-width:0;min-height:88px;padding:14px 8px 12px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:9px;cursor:pointer;transition:border-color 140ms ease,transform 140ms ease,box-shadow 140ms ease}.dsh-tavern-start-card:hover:not(:disabled){border-color:var(--dsh-tavern-accent-border);box-shadow:0 4px 14px rgba(0,0,0,.06);transform:translateY(-1px)}.dsh-tavern-start-card:active:not(:disabled){transform:none}.dsh-tavern-start-card:focus-visible{outline:2px solid var(--dsh-tavern-accent);outline-offset:2px}.dsh-tavern-start-card:disabled{filter:var(--fk-current-dim, grayscale(1));cursor:default}.dsh-tavern-start-icon{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;background:var(--dsh-tavern-accent-soft);color:var(--dsh-tavern-accent)}.dsh-tavern-start-icon svg{width:20px;height:20px}.dsh-tavern-start-label{text-align:center;line-height:1.4;overflow-wrap:anywhere}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card{transition:none}:root[data-dsh-motion="reduced"] .dsh-tavern-start-card:hover:not(:disabled){transform:none}@container(max-width:260px){.dsh-tavern-start-grid{gap:6px}.dsh-tavern-start-card{font-size:12px;padding:10px 6px;min-height:76px}}`;
 	return h('div', { className: 'dsh-tavern-start' }, h('style', null, css), groups.map(([title, options], index) => {
 		if (!options.length) return null;
-		return h('section', { key: index + ':' + title, 'aria-label': title }, h('h3', null, title), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: option.label, onClick: () => onNewTab(option.id) },
-			h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
-			h('span', { className: 'dsh-tavern-start-label' }, option.label)))));
+		const displayTitle = tr(title);
+		return h('section', { key: index + ':' + title, 'aria-label': displayTitle }, h('h3', null, displayTitle), h('div', { className: 'dsh-tavern-start-grid' }, options.map(option => {
+			const displayLabel = tr(option.label);
+			return h('button', { key: option.id, type: 'button', className: 'dsh-tavern-start-card', disabled: option.disabled === true, title: displayLabel, onClick: () => onNewTab(option.id) },
+				h('span', { className: 'dsh-tavern-start-icon', 'aria-hidden': true }, tavernStartIcon(option.id, option)),
+				h('span', { className: 'dsh-tavern-start-label' }, displayLabel));
+		})));
 	}));
 }
 
@@ -253,8 +261,8 @@ function registerTavernStartPage(ctx, slots) {
 // an expansion without a recent tap or key press is collapsed again. Opening it yourself works as usual. While a
 // full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 回到故事」 (tavern.css),
 // paired with system back-key (popstate) and fallback right-swipe collapse.
-const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
-const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200;
+const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_DRAWER_QUERY = "(max-width: 1023px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
+const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS = 380;
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
 const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
 function tavernPanelSessionId(panel) {
@@ -262,6 +270,77 @@ function tavernPanelSessionId(panel) {
 }
 function tavernFullscreenRightPanelEl(doc) {
  try { return doc && typeof doc.querySelector === "function" ? doc.querySelector('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]') : null; } catch (_) { return null; }
+}
+function tavernSidebarCollapsed(frame) {
+ if (!frame || typeof frame.hasAttribute !== "function") return true;
+ if (!frame.hasAttribute("data-sidebar-collapsed")) return false;
+ return typeof frame.getAttribute === "function" ? frame.getAttribute("data-sidebar-collapsed") !== "false" : true;
+}
+function tavernMobileLeftDrawerFrame(doc, view) {
+ if (!doc || typeof doc.querySelector !== "function") return null;
+ const mobileFrame = doc.querySelector('[data-mobile-nav="frame"]');
+ if (mobileFrame) return mobileFrame;
+ const drawerFrame = doc.querySelector('[data-slot="root"] > [class*="_frame"][data-sidebar-drawer]');
+ if (drawerFrame) return drawerFrame;
+ const narrow = Boolean(view && typeof view.matchMedia === "function" && view.matchMedia(TAVERN_PHONE_PANEL_QUERY).matches);
+ if (narrow) return doc.querySelector('[data-slot="root"] > [class*="_frame"]');
+ return null;
+}
+function tavernMobileLeftDrawerBackdropClosing(doc) {
+ try {
+  const backdrop = doc && typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
+  return Boolean(backdrop && backdrop.style && backdrop.style.pointerEvents === "none");
+ } catch (_) { return false; }
+}
+function tavernMobileLeftDrawerOpen(doc, view) {
+ const frame = tavernMobileLeftDrawerFrame(doc, view);
+ if (!frame || tavernSidebarCollapsed(frame)) return false;
+ if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
+ return true;
+}
+function tavernHasModalAboveLeftDrawer(doc) {
+ if (!doc) return false;
+ if (doc.body && doc.body.classList && doc.body.classList.contains("dsh-tavern-picker-open")) return true;
+ if (typeof doc.querySelector === "function" && doc.querySelector("dialog[open]")) return true;
+ if (typeof doc.querySelectorAll !== "function") return false;
+ const modals = doc.querySelectorAll('[aria-modal="true"]');
+ for (let i = 0; i < modals.length; i++) {
+  const modal = modals[i];
+  if (!modal) continue;
+  if (typeof modal.getAttribute === "function" && modal.getAttribute("data-shortcut-modal") === "sidebar") continue;
+  if (modal.style && modal.style.display === "none") continue;
+  if (typeof modal.closest === "function" && modal.closest('[style*="display: none"], [style*="display:none"]')) continue;
+  return true;
+ }
+ return false;
+}
+function tavernDispatchEscape(doc, view) {
+ try {
+  const Ctor = (view && view.KeyboardEvent) || (typeof KeyboardEvent === "function" ? KeyboardEvent : null);
+  const target = (doc && doc.activeElement) || doc || view;
+  if (!Ctor || !target || typeof target.dispatchEvent !== "function") return false;
+  const event = new Ctor("keydown", { key: "Escape", code: "Escape", keyCode: 27, bubbles: true, cancelable: true });
+  target.dispatchEvent(event);
+  return true;
+ } catch (_) { return false; }
+}
+function tavernCollapseMobileLeftDrawer(doc, view, toggleSidebar) {
+ const frame = tavernMobileLeftDrawerFrame(doc, view);
+ if (!frame || tavernSidebarCollapsed(frame)) return false;
+ if (tavernMobileLeftDrawerBackdropClosing(doc)) return false;
+ const backdrop = typeof doc.querySelector === "function" ? doc.querySelector('[data-mobile-nav="backdrop"]') : null;
+ if (backdrop && typeof backdrop.click === "function") {
+  try { backdrop.click(); } catch (_) {}
+  if (tavernSidebarCollapsed(frame) || tavernMobileLeftDrawerBackdropClosing(doc)) return true;
+ }
+ if (typeof toggleSidebar === "function") {
+  try { toggleSidebar(); return true; } catch (_) {}
+ }
+ const fallbackBtn = typeof doc.querySelector === "function" ? doc.querySelector('.dsh-tavern-side-collapse, [data-mobile-nav="toggle"]') : null;
+ if (fallbackBtn && typeof fallbackBtn.click === "function") {
+  try { fallbackBtn.click(); return true; } catch (_) {}
+ }
+ return false;
 }
 function tavernPhonePanelSwipeBlocked(target, boundary, view) {
  try {
@@ -284,51 +363,175 @@ function tavernPhonePanelSwipeBlocked(target, boundary, view) {
  }
  return false;
 }
-function createTavernPhonePanelBackGuard(options) {
- const view = options.view, doc = options.doc, isOpen = options.isOpen, collapse = options.collapse;
- const shouldSkipArm = typeof options.shouldSkipArm === "function" ? options.shouldSkipArm : () => false;
- const isPickerOpen = () => Boolean(doc && doc.body && doc.body.classList && doc.body.classList.contains("dsh-tavern-picker-open"));
- let armed = false, selfBackPending = false, selfBackTimer = 0, disposed = false;
+const tavernPhoneBackCoordinators = typeof WeakMap === "function" ? new WeakMap() : null;
+function getTavernPhoneBackCoordinator(view) {
+ if (!view || typeof view.addEventListener !== "function") return null;
+ let coord = tavernPhoneBackCoordinators ? tavernPhoneBackCoordinators.get(view) : view.__dshTavernBackCoord;
+ if (coord) return coord;
+ const stack = [], guards = new Set();
+ let selfBackPending = 0, selfBackTimer = 0, listening = false;
  function clearSelfBack() {
-  selfBackPending = false;
+  selfBackPending = 0;
   if (selfBackTimer) { view.clearTimeout(selfBackTimer); selfBackTimer = 0; }
  }
- function selfBack() {
+ function selfBack(steps = 1) {
   if (!view.history || typeof view.history.back !== "function") return;
-  selfBackPending = true;
-  if (selfBackTimer) view.clearTimeout(selfBackTimer);
-  selfBackTimer = view.setTimeout(clearSelfBack, TAVERN_PHONE_PANEL_SELF_BACK_MS);
-  try { view.history.back(); } catch (_) { clearSelfBack(); }
+  for (let i = 0; i < steps; i++) {
+   selfBackPending += 1;
+   if (selfBackTimer) view.clearTimeout(selfBackTimer);
+   selfBackTimer = view.setTimeout(clearSelfBack, TAVERN_PHONE_PANEL_SELF_BACK_MS);
+   try { view.history.back(); }
+   catch (_) {
+    selfBackPending = Math.max(0, selfBackPending - 1);
+    if (!selfBackPending) clearSelfBack();
+   }
+  }
  }
- function sync() {
-  if (disposed) return;
-  const open = Boolean(isOpen());
-  if (open) {
-   if (armed || isPickerOpen() || shouldSkipArm()) return;
-   if (!view.history || typeof view.history.pushState !== "function") return;
-   armed = true;
-   try { view.history.pushState({ dshTavernRightPanel: true }, ""); } catch (_) { armed = false; }
+ function drainInactiveTop() {
+  let popCount = 0;
+  while (stack.length > 0 && !stack[stack.length - 1].active) {
+   stack.pop();
+   popCount += 1;
+  }
+  if (popCount > 0) selfBack(popCount);
+ }
+ function onPopState(event) {
+  if (selfBackPending > 0) {
+   selfBackPending -= 1;
+   if (selfBackPending === 0 && selfBackTimer) { view.clearTimeout(selfBackTimer); selfBackTimer = 0; }
+   if (event && typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
    return;
   }
-  if (armed) { armed = false; selfBack(); }
+  while (stack.length > 0 && !stack[stack.length - 1].active) stack.pop();
+  if (stack.length === 0) return;
+  const top = stack.pop();
+  top.onPop(event);
+  drainInactiveTop();
  }
- function onPopState() {
-  if (disposed) return;
-  if (selfBackPending) { clearSelfBack(); return; }
-  if (!armed) return;
-  armed = false;
-  if (isPickerOpen()) return;
-  if (isOpen()) collapse();
+ function ensureListening() {
+  if (listening) return;
+  listening = true;
+  view.addEventListener("popstate", onPopState, true);
  }
- view.addEventListener("popstate", onPopState);
+ function maybeStopListening() {
+  if (guards.size > 0 || !listening) return;
+  listening = false;
+  view.removeEventListener("popstate", onPopState, true);
+  clearSelfBack();
+ }
+ function handleFallbackBack() {
+  for (let i = stack.length - 1; i >= 0; i--) {
+   const entry = stack[i];
+   if (!entry.active) continue;
+   if (entry.tryFallbackClose()) return true;
+  }
+  for (const guard of [...guards].reverse()) {
+   if (guard.tryFallbackClose()) return true;
+  }
+  return false;
+ }
+ coord = {
+  stack,
+  guards,
+  push(entry) {
+   ensureListening();
+   stack.push(entry);
+  },
+  release(entry) {
+   entry.active = false;
+   drainInactiveTop();
+  },
+  dropWithoutHistoryBack(entry) {
+   entry.active = false;
+   const idx = stack.indexOf(entry);
+   if (idx >= 0) stack.splice(idx, 1);
+  },
+  register(guard) {
+   guards.add(guard);
+   ensureListening();
+   try { view.__dshTavernHandleBack = handleFallbackBack; } catch (_) {}
+  },
+  unregister(guard) {
+   guards.delete(guard);
+   maybeStopListening();
+   if (guards.size === 0) {
+    try { if (view.__dshTavernHandleBack === handleFallbackBack) delete view.__dshTavernHandleBack; } catch (_) {}
+   }
+  },
+ };
+ if (tavernPhoneBackCoordinators) tavernPhoneBackCoordinators.set(view, coord);
+ else view.__dshTavernBackCoord = coord;
+ return coord;
+}
+function createTavernPhonePanelBackGuard(options) {
+ const view = options.view, doc = options.doc, isOpen = options.isOpen, collapse = options.collapse;
+ const stateKey = typeof options.stateKey === "string" && options.stateKey ? options.stateKey : "dshTavernRightPanel";
+ const shouldSkipArm = typeof options.shouldSkipArm === "function" ? options.shouldSkipArm : () => false;
+ const isPickerOpen = () => Boolean(doc && doc.body && doc.body.classList && doc.body.classList.contains("dsh-tavern-picker-open"));
+ const shouldIgnorePop = typeof options.shouldIgnorePop === "function" ? options.shouldIgnorePop : isPickerOpen;
+ const shouldBlockArm = typeof options.shouldBlockArm === "function" ? options.shouldBlockArm : isPickerOpen;
+ const onBlockedPop = typeof options.onBlockedPop === "function" ? options.onBlockedPop : null;
+ const coord = getTavernPhoneBackCoordinator(view);
+ let entry = null, disposed = false;
+ function tryFallbackClose() {
+  if (disposed || !isOpen()) return false;
+  if (shouldIgnorePop()) {
+   return Boolean(onBlockedPop && onBlockedPop(true));
+  }
+  if (entry && coord) {
+   const current = entry;
+   entry = null;
+   coord.dropWithoutHistoryBack(current);
+  }
+  return collapse() !== false;
+ }
+ function sync() {
+  if (disposed || !coord) return;
+  const open = Boolean(isOpen());
+  if (open) {
+   if (entry || shouldBlockArm() || shouldSkipArm()) return;
+   if (!view.history || typeof view.history.pushState !== "function") return;
+   const nextEntry = {
+    active: true,
+    onPop() {
+     if (entry === nextEntry) entry = null;
+     if (disposed) return;
+     if (shouldIgnorePop()) {
+      if (onBlockedPop) onBlockedPop(false);
+      return;
+     }
+     if (isOpen()) collapse();
+    },
+    tryFallbackClose,
+   };
+   entry = nextEntry;
+   try {
+    view.history.pushState({ [stateKey]: true }, "");
+    coord.push(nextEntry);
+   } catch (_) {
+    entry = null;
+   }
+   return;
+  }
+  if (entry) {
+   const current = entry;
+   entry = null;
+   coord.release(current);
+  }
+ }
+ const guardRef = { tryFallbackClose };
+ if (coord) coord.register(guardRef);
  return {
   sync,
-  isArmed: () => armed,
+  isArmed: () => Boolean(entry && entry.active),
   dispose() {
    disposed = true;
-   view.removeEventListener("popstate", onPopState);
-   clearSelfBack();
-   if (armed) { armed = false; selfBack(); }
+   if (entry && coord) {
+    const current = entry;
+    entry = null;
+    coord.release(current);
+   }
+   if (coord) coord.unregister(guardRef);
   }
  };
 }
@@ -337,7 +540,10 @@ function installTavernPhonePanelSwipe(options) {
  if (!doc || typeof doc.addEventListener !== "function") return () => {};
  let track = null, lastCloseAt = -Infinity;
  const reducedMotion = () => {
-  try { return Boolean(view.matchMedia && view.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (_) { return false; }
+  try {
+   if (doc && doc.documentElement && doc.documentElement.getAttribute("data-dsh-motion") === "reduced") return true;
+   return typeof dshReducedMotion === "function" ? dshReducedMotion() : false;
+  } catch (_) { return false; }
  };
  function clearDragStyle(el) {
   if (!el || !el.style) return;
@@ -404,7 +610,121 @@ function installTavernPhonePanelSwipe(options) {
   doc.removeEventListener("pointercancel", onPointerEnd);
  };
 }
+function registerTavernPhoneLeftDrawer(ctx) {
+ ctx.effect(() => {
+  const view = window, doc = document;
+  if (!view || !doc) return () => {};
+  const narrow = typeof view.matchMedia === "function" ? view.matchMedia(TAVERN_PHONE_PANEL_QUERY) : null;
+  const tablet = typeof view.matchMedia === "function" ? view.matchMedia(TAVERN_PHONE_DRAWER_QUERY) : null;
+  let disposed = false, closingUntil = 0, observedFrame = null, observedRoot = null;
+  const resyncTimers = new Set();
+  function scheduleResync(delayMs) {
+   if (disposed || typeof view.setTimeout !== "function") return;
+   const id = view.setTimeout(() => {
+    resyncTimers.delete(id);
+    if (disposed) return;
+    rebindFrameObserver();
+    backGuard.sync();
+   }, delayMs);
+   resyncTimers.add(id);
+  }
+  const isOpen = () => {
+   const frame = tavernMobileLeftDrawerFrame(doc, view);
+   if (!frame || tavernSidebarCollapsed(frame)) { closingUntil = 0; return false; }
+   if (Date.now() < closingUntil || tavernMobileLeftDrawerBackdropClosing(doc)) return false;
+   return true;
+  };
+  const collapse = () => {
+   const ok = tavernCollapseMobileLeftDrawer(doc, view, () => { ctx.layout?.toggleSidebar?.(); });
+   if (ok) closingUntil = Date.now() + TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS;
+   return ok;
+  };
+  const hasModalAbove = () => tavernHasModalAboveLeftDrawer(doc);
+  const onBlockedPop = fromFallback => {
+   // 左侧栏之上盖着设置弹窗等模态层时，先尝试把上层弹窗关掉，保留左侧栏并在关闭后重新武装返回键。
+   const openDialog = typeof doc.querySelector === "function" ? doc.querySelector("dialog[open]") : null;
+   let handled = false;
+   if (openDialog) {
+    // 确认框/密码框在 popstate 时会自行关闭；兜底路径（无 popstate）时主动关闭。
+    if (fromFallback && typeof openDialog.close === "function") {
+     try { openDialog.close(); } catch (_) {}
+    }
+    handled = true;
+   } else {
+    handled = tavernDispatchEscape(doc, view);
+   }
+   scheduleResync(80);
+   scheduleResync(300);
+   return handled;
+  };
+  const backGuard = createTavernPhonePanelBackGuard({
+   view,
+   doc,
+   stateKey: "dshTavernLeftDrawer",
+   isOpen,
+   collapse,
+   shouldBlockArm: hasModalAbove,
+   shouldIgnorePop: hasModalAbove,
+   onBlockedPop,
+  });
+  const frameObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { backGuard.sync(); }) : null;
+  const rootObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { rebindFrameObserver(); backGuard.sync(); }) : null;
+  const bodyObserver = typeof view.MutationObserver === "function" && doc.body ? new view.MutationObserver(() => { rebindFrameObserver(); backGuard.sync(); }) : null;
+  bodyObserver?.observe(doc.body, { childList: true, attributes: true, attributeFilter: ["class"] });
+  function rebindFrameObserver() {
+   if (disposed) return;
+   if (rootObserver) {
+    const nextRoot = doc.querySelector('[data-slot="root"]');
+    if (nextRoot !== observedRoot) {
+     rootObserver.disconnect();
+     observedRoot = nextRoot;
+     if (observedRoot) rootObserver.observe(observedRoot, { childList: true });
+    }
+   }
+   if (!frameObserver) return;
+   const nextFrame = doc.querySelector('[data-mobile-nav="frame"]') || doc.querySelector('[data-slot="root"] > [class*="_frame"]');
+   if (nextFrame === observedFrame && observedFrame && observedFrame.isConnected) return;
+   frameObserver.disconnect();
+   observedFrame = nextFrame;
+   if (observedFrame) frameObserver.observe(observedFrame, { attributes: true, attributeFilter: ["data-sidebar-collapsed", "data-mobile-nav", "data-sidebar-drawer"] });
+  }
+  const syncSoon = () => {
+   if (disposed) return;
+   rebindFrameObserver();
+   queueMicrotask(() => { if (!disposed) { rebindFrameObserver(); backGuard.sync(); } });
+  };
+  const onQueryChange = () => { rebindFrameObserver(); backGuard.sync(); };
+  view.addEventListener("pointerdown", syncSoon, true);
+  view.addEventListener("keydown", syncSoon, true);
+  view.addEventListener("load", onQueryChange);
+  if (narrow?.addEventListener) narrow.addEventListener("change", onQueryChange);
+  else if (narrow?.addListener) narrow.addListener(onQueryChange);
+  if (tablet?.addEventListener) tablet.addEventListener("change", onQueryChange);
+  else if (tablet?.addListener) tablet.addListener(onQueryChange);
+  rebindFrameObserver();
+  backGuard.sync();
+  return () => {
+   disposed = true;
+   for (const id of resyncTimers) view.clearTimeout(id);
+   resyncTimers.clear();
+   backGuard.dispose();
+   frameObserver?.disconnect();
+   rootObserver?.disconnect();
+   bodyObserver?.disconnect();
+   observedFrame = null;
+   observedRoot = null;
+   view.removeEventListener("pointerdown", syncSoon, true);
+   view.removeEventListener("keydown", syncSoon, true);
+   view.removeEventListener("load", onQueryChange);
+   if (narrow?.removeEventListener) narrow.removeEventListener("change", onQueryChange);
+   else if (narrow?.removeListener) narrow.removeListener(onQueryChange);
+   if (tablet?.removeEventListener) tablet.removeEventListener("change", onQueryChange);
+   else if (tablet?.removeListener) tablet.removeListener(onQueryChange);
+  };
+ }, "dsh-tavern: phone left drawer back");
+}
 function registerTavernPhonePanel(ctx) {
+ registerTavernPhoneLeftDrawer(ctx);
  ctx.inject(["sidebarRight"], injected => {
   const panel = injected.get("sidebarRight");
   injected.effect(() => {

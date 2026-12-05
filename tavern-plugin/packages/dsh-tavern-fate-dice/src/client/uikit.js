@@ -35,7 +35,7 @@ function FdSwitch(props) {
     className: 'fd-switch' + (on ? ' is-on' : ''),
     role: 'switch',
     'aria-checked': on ? 'true' : 'false',
-    'aria-label': label || '开关',
+    'aria-label': label || (globalThis.__dshTavernT?.("dataPicker.d7716c4a") ?? "开关"),
     onClick: () => (typeof onChange === 'function' ? onChange(!on) : undefined)
   })
 }
@@ -60,7 +60,7 @@ function fdHelpLines(text) {
 }
 
 function fdHelpTitle(title) {
-  return typeof title === 'string' || typeof title === 'number' ? String(title) : '详细说明'
+  return typeof title === 'string' || typeof title === 'number' ? String(title) : (globalThis.__dshTavernT?.("common.bee77cb7") ?? "详细说明")
 }
 
 function fdHasHelp(help) {
@@ -71,7 +71,7 @@ function fdHasHelp(help) {
 function FdHelpToggle(props) {
   const { title, open, onToggle } = props || {}
   const plain = fdHelpTitle(title)
-  const label = '查看说明：' + plain
+  const label = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.90cb990e", { p0: plain }) : ('查看说明：' + plain))
   return h('button', {
     type: 'button',
     className: 'fd-help-btn' + (open ? ' is-open' : ''),
@@ -101,18 +101,18 @@ function fdHelpPop(title, help, children, onClose) {
       h('button', {
         type: 'button',
         className: 'fd-help-close',
-        'aria-label': '收起说明',
+        'aria-label': (globalThis.__dshTavernT?.("common.f1f1a3ab") ?? "收起说明"),
         onClick: e => {
           stop(e)
           if (typeof onClose === 'function') onClose()
         }
-      }, '收起')),
+      }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
     h('div', { className: 'fd-help-pop-body' },
       list.length
         ? list.map((line, idx) => (typeof line === 'string' || typeof line === 'number')
           ? h('p', { key: idx, className: 'fd-help-line' }, String(line))
           : h('div', { key: idx, className: 'fd-help-line' }, line))
-        : h('p', { className: 'fd-help-line' }, '暂无说明')))
+        : h('p', { className: 'fd-help-line' }, (globalThis.__dshTavernT?.("common.6dd28f40") ?? "暂无说明"))))
 }
 
 /* FdHelp —— 独立用法：? 按钮点开后就在按钮下方就地渲染说明卡片 */

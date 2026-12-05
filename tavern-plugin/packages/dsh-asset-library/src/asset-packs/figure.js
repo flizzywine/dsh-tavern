@@ -17,6 +17,30 @@ export function figureImageReferenceMedia(extension) {
   return [extension?.referenceImage, ...(extension?.outfits || []).map(outfit => outfit?.characterOutfitImage)].map(image => image?.media).filter(Boolean)
 }
 
+const FIGURE_COLORS = ['#a3508d','#3e6daf','#a85b30','#267856','#8051b0','#aa4958','#26788a','#85702a','#806145','#47713e','#6066b0','#b04473']
+
+// Select the colour farthest from its closest neighbour (red-mean RGB distance).
+export function allocateFigureColor(used) {
+  const rgb = hex => [1,3,5].map(index => parseInt(hex.slice(index,index+2),16))
+  const distance = ([r,g,b], [x,y,z]) => {
+    const mean = (r+x)/2
+    return (2+mean/256)*(r-x)**2 + 4*(g-y)**2 + (2+(255-mean)/256)*(b-z)**2
+  }
+  const neighbours = [...used].filter(Boolean).map(rgb)
+  let best = FIGURE_COLORS[0], clearance = -1
+  const consider = color => {
+    const point = rgb(color)
+    const score = neighbours.reduce((nearest, other) => Math.min(nearest,distance(point,other)), Infinity)
+    if (score > clearance) {best = color; clearance = score}
+  }
+  for (const color of FIGURE_COLORS) consider(color)
+  // Large casts can exhaust the curated colours; keep looking for an unused shade.
+  if (!clearance) for (let r = 32; r <= 192; r += 16) for (let g = 48; g <= 128; g += 16) for (let b = 48; b <= 192; b += 16) {
+    if (Math.max(r,g,b)-Math.min(r,g,b) >= 40) consider('#'+[r,g,b].map(n => n.toString(16)).join(''))
+  }
+  return best
+}
+
 // no 优先级 — the lamp mode is the whole figure recall.
 export function validateFigureRecall(value, path = '$') {
   shape(value, ['mode'], ['mode'], path)
@@ -239,7 +263,9 @@ export function validateFigureClosure(manifest, figures, sprites) {
       check(imageContract.spriteUsesImages(sprite) === (figure.schemaVersion === 2),'$.outfits.sprite','Figure and sprite image schemas must agree')
       if (figure.schemaVersion === 2) {
         for (const pool of Object.values(outfit.sprite.imagePools)) for (const id of pool.imageIds) check(Object.hasOwn(images,id),'$.outfits.sprite.imagePools','Pool member must name an image','MISSING_DEPENDENCY')
-        for (const id of Object.keys(outfit.avatars || {})) check(Object.hasOwn(images,id),'$.outfits.avatars.'+id,'Avatar must name an image','MISSING_DEPENDENCY')
+        // an avatar is the head of one image, or the head shot of a 差分 that has no picture in this outfit
+        const states = new Set((figure.emotions || []).map(row => row.id))
+        for (const id of Object.keys(outfit.avatars || {})) check(Object.hasOwn(images,id) || states.has(id) && !outfit.sprite.imagePools[id],'$.outfits.avatars.'+id,'Avatar must name an image or a 差分 without pictures','MISSING_DEPENDENCY')
       } else {
         const emotionIds = new Set((figure.emotions || []).map(row => row.id))
         for (const emotion of Object.keys(images)) check(emotionIds.has(emotion), '$.outfits.sprite.emotions.' + emotion, 'Sprite emotion is not registered on its figure', 'MISSING_DEPENDENCY')

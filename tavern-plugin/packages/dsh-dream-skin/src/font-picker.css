@@ -57,5 +57,5 @@
 .fork-font-pop.is-inline .fork-font-option:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 .fork-font-pop.is-inline .fork-font-option-check { color: var(--fork-accent); }
 @media (max-width: 560px) { .fork-font-group { grid-template-columns: minmax(0, 1fr); } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-popover.fork-font-pop.is-stage, .fork-font-pop.is-inline { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-popover.fork-font-pop.is-stage, :root[data-dsh-motion="reduced"] .fork-font-pop.is-inline { animation: none; }
 /* ==== end font picker ==== */

@@ -86,31 +86,32 @@ export function createCardPlugins({ dataRoot, pluginsDir, keyOf = null, cardPath
   async function installed(bindings = null) {
     const map = new Map()
     bindings ??= await readEnabledBindings({ dataRoot, cardPaths })
-    for (const folder of await readdir(pluginsDir).catch(() => [])) {
-      if (folder.startsWith('.')) continue
+    const folders = (await readdir(pluginsDir).catch(() => [])).filter(folder => !folder.startsWith('.'))
+    const rows = await Promise.all(folders.map(async folder => {
       const directory = path.join(pluginsDir, folder)
       let name = ''
-      try { name = String(JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8')).name || '') } catch { continue }
-      if (!name) continue
+      try { name = String(JSON.parse(await readFile(path.join(directory, 'package.json'), 'utf8')).name || '') } catch { return null }
+      if (!name) return null
       let marker = null
       try { marker = JSON.parse(await readFile(path.join(directory, MARKER), 'utf8')) } catch {}
       if (!marker && bundledPluginRelease(folder, name)?.defaultDisabled && await exists(path.join(directory, DISABLED_FILE))) {
         let source
         try { source = JSON.parse(await readFile(path.join(directory, SOURCE_FILE), 'utf8')) } catch {}
-        if (source?.kind === 'builtin') continue
+        if (source?.kind === 'builtin') return null
       }
       // Older installs named one card (`cardPath`); now a list.
       const sha256 = String(marker?.sha256 || '')
       const verdict = bindingVerdict({ name, sha256 }, bindings)
-      if (verdict?.reason) continue
+      if (verdict?.reason) return null
       const cards = verdict?.cards ?? (marker ? [...new Set((Array.isArray(marker.cards) ? marker.cards : [marker.cardPath]).filter(Boolean).map(String))] : null)
-      map.set(name, { folder, cards, sha256, managed: marker?.managed === true })
-    }
+      return [name, { folder, cards, sha256, managed: marker?.managed === true }]
+    }))
+    for (const row of rows) if (row) map.set(row[0], row[1])
     return map
   }
 
   /** Card plugins in use: plugin name → { cards, folder }. */
-  async function scope() {
+  async function computeScope() {
     const bindings = await readEnabledBindings({ dataRoot, cardPaths })
     const holders = await installed(bindings)
     const result = new Map([...holders].filter(([, item]) => !item.managed && item.cards?.length).map(([name, item]) => [name, { cards: item.cards, folder: item.folder }]))
@@ -120,11 +121,18 @@ export function createCardPlugins({ dataRoot, pluginsDir, keyOf = null, cardPath
       const holder = holders.get(name), running = runningUserPlugins.get(name)
       const verdict = bindingVerdict({ name, sha256: running?.sha256 }, bindings)
       const available = holder && running?.origin === 'card' && holder.folder === running.folder && verdict && !verdict.reason
-      const scope = { cards: available ? verdict.cards.filter(card => running.cardIds.includes(card)) : [], folder: holder?.folder ?? null }
-      result.set(name, scope)
-      if (running?.runtimeName && running.runtimeName !== name) result.set(running.runtimeName, scope)
+      const entry = { cards: available ? verdict.cards.filter(card => running.cardIds.includes(card)) : [], folder: holder?.folder ?? null }
+      result.set(name, entry)
+      if (running?.runtimeName && running.runtimeName !== name) result.set(running.runtimeName, entry)
     }
     return result
+  }
+
+  async function scope() {
+    if (scopes) return scopes
+    const pending = computeScope().finally(() => { if (scopes === pending) scopes = null })
+    scopes = pending
+    return pending
   }
 
   const writeMarker = (folder, cards, sha256) => writeFile(path.join(pluginsDir, folder, MARKER), JSON.stringify({ cards, sha256 }, null, 2))

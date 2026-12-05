@@ -12,36 +12,37 @@ function askTavernConfirm(message, options) {
         const opener = document.activeElement;
         const dialog = document.createElement('dialog');
         dialog.className = 'dsh-tavern-prompt';
-        dialog.setAttribute('aria-label', '确认操作');
+        dialog.setAttribute('aria-label', (globalThis.__dshTavernT?.("confirmDialog.3161d348") ?? "确认操作"));
         const panel = document.createElement('div');
         panel.className = 'dsh-tavern-prompt-panel';
         const title = document.createElement('div');
         title.className = 'dsh-tavern-prompt-title';
-        title.textContent = opts.title || '确认操作';
+        title.textContent = opts.title || (globalThis.__dshTavernT?.("confirmDialog.3161d348") ?? "确认操作");
         const description = document.createElement('div');
         description.textContent = String(message);
         description.style.whiteSpace = 'pre-wrap';
         const actions = document.createElement('div');
         actions.className = 'dsh-tavern-prompt-actions';
         const cancel = document.createElement('button');
-        cancel.type = 'button'; cancel.className = 'dsh-tavern-btn'; cancel.textContent = opts.cancelText || '取消';
+        cancel.type = 'button'; cancel.className = 'dsh-tavern-btn'; cancel.textContent = opts.cancelText || (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消");
         const confirm = document.createElement('button');
-        confirm.type = 'button'; confirm.className = 'dsh-tavern-btn ' + (opts.danger ? 'danger' : 'primary'); confirm.textContent = opts.confirmText || '确认';
+        confirm.type = 'button'; confirm.className = 'dsh-tavern-btn ' + (opts.danger ? 'danger' : 'primary'); confirm.textContent = opts.confirmText || (globalThis.__dshTavernT?.("common.b56d9ac6") ?? "确认");
         let hide = null;
         if (opts.hide) {
             hide = document.createElement('button');
             hide.type = 'button'; hide.className = 'dsh-tavern-prompt-hide'; hide.setAttribute('role', 'checkbox'); hide.setAttribute('aria-checked', 'false');
             const mark = document.createElement('span'); mark.className = 'dsh-tavern-prompt-hide-mark'; mark.setAttribute('aria-hidden', 'true');
-            const label = document.createElement('span'); label.textContent = '以后不再显示';
+            const label = document.createElement('span'); label.textContent = (globalThis.__dshTavernT?.("common.11cfb160") ?? "以后不再显示");
             hide.append(mark, label);
             hide.addEventListener('click', () => hide.setAttribute('aria-checked', String(hide.getAttribute('aria-checked') !== 'true')));
             actions.append(hide);
         }
         actions.append(cancel, confirm); panel.append(title, description, actions); dialog.append(panel);
-        let settled = false;
-        function finish(value, restoreFocus = true) {
+        let settled = false, closing = false, closeTimer = null;
+        function commitClose(value, restoreFocus) {
             if (settled) return;
             settled = true;
+            if (closeTimer !== null) { window.clearTimeout(closeTimer); closeTimer = null; }
             opts.signal?.removeEventListener('abort', abort);
             window.removeEventListener('pagehide', abort);
             window.removeEventListener('popstate', abort);
@@ -51,6 +52,22 @@ function askTavernConfirm(message, options) {
             if (activeTavernConfirmation === dialog) activeTavernConfirmation = null;
             if (restoreFocus && opener?.isConnected) opener.focus({ preventScroll: true });
             resolve(value === true && !opts.signal?.aborted);
+        }
+        function finish(value, restoreFocus = true) {
+            if (settled) return;
+            const reduced = typeof dshReducedMotion === 'function'
+                ? dshReducedMotion()
+                : Boolean(document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced');
+            const animateExit = restoreFocus && !closing && !reduced
+                && typeof dialog.animate === 'function' && typeof window.setTimeout === 'function';
+            if (!animateExit) {
+                commitClose(value, restoreFocus);
+                return;
+            }
+            closing = true;
+            dialog.setAttribute('data-leaving', 'true');
+            dialog.style.pointerEvents = 'none';
+            closeTimer = window.setTimeout(() => commitClose(value, restoreFocus), 120);
         }
         function abort() { finish(false, false); }
         cancel.addEventListener('click', () => finish(false));

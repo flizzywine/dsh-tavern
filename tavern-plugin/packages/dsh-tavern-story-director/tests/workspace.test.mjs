@@ -19,7 +19,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   const React = await import('react')
   const { createRoot } = await import('react-dom/client')
   const { createElement: h, act } = React
-  let definition, panel, composerTool
+  let definition, panel, composerToolCalls = 0
   const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
   let confirmReset = false
   vm.runInNewContext(source, {
@@ -41,16 +41,63 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   let modelFetches = 0
   let state = {
     turns: [{ id: 'prior-director-notes', reply: '此前商定的剧情方向' }],
+    characterCount: 1,
     guideQueue: { used: [{ turn: 1, text: '先在酒馆打听风声' }], pending: [], usedCount: 1 }
+  }
+  let charactersArchive = {
+    revision: 1,
+    updatedAt: 100,
+    characters: [{
+      name: '沈砚舟',
+      aliases: ['青灯客'],
+      identity: '渡口守灯人',
+      narrativeRole: '在雾夜引路',
+      updatedAt: 100,
+      sections: [
+        { key: 'identity', label: '身份', text: '渡口守灯人' },
+        { key: 'personality', label: '性格', text: '寡言谨慎' },
+        { key: 'appearance', label: '外貌', text: '灰麻长衣，衣领别铜叶徽章' },
+        { key: 'speechStyle', label: '说话方式', text: '简短克制' },
+        { key: 'narrativeRole', label: '剧情作用', text: '在雾夜引路' }
+      ]
+    }]
   }
   const ui = {
     registerPanel(value) { panel = value },
-    registerComposerTool(value) { composerTool = value },
+    registerComposerTool() { composerToolCalls++ },
     watchState(_game, key, listener) { watches.set(key, listener); return () => watches.delete(key) },
-    async openPanel(...args) { calls.push(['openPanel', ...args]); return true },
+    notifyResourceChanges(kinds) { calls.push(['notifyResourceChanges', kinds]) },
     async callHost(name, args) {
       calls.push([name, args])
       if (name === director + '/state') return state
+      if (name === director + '/characters') return structuredClone(charactersArchive)
+      if (name === director + '/save-character') {
+        charactersArchive = {
+          revision: charactersArchive.revision + 1,
+          updatedAt: 200,
+          characters: [{
+            name: args.name,
+            aliases: args.aliases ?? [],
+            identity: args.identity,
+            narrativeRole: args.narrativeRole,
+            updatedAt: 200,
+            sections: [
+              { key: 'identity', label: '身份', text: args.identity },
+              { key: 'personality', label: '性格', text: args.personality },
+              { key: 'appearance', label: '外貌', text: args.appearance },
+              { key: 'speechStyle', label: '说话方式', text: args.speechStyle },
+              { key: 'narrativeRole', label: '剧情作用', text: args.narrativeRole }
+            ]
+          }]
+        }
+        state = { ...state, characterCount: charactersArchive.characters.length }
+        return { saved: { name: args.name, created: false }, archive: structuredClone(charactersArchive) }
+      }
+      if (name === director + '/remove-character') {
+        charactersArchive = { revision: charactersArchive.revision + 1, updatedAt: 300, characters: [] }
+        state = { ...state, characterCount: 0 }
+        return { removed: { name: args.name, worldbookRemoved: false, worldbookEdited: true }, archive: structuredClone(charactersArchive) }
+      }
       if (name === director + '/models') {
         if (++modelFetches === 1) throw new Error('模型列表暂不可用')
         return { catalog: [
@@ -62,12 +109,13 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
       if (name === director + '/send') {
         pendingSend = Promise.withResolvers()
         await pendingSend.promise
+        const savedCharacters = args.question.includes('人物设计') ? ['沈砚舟'] : undefined
         state = {
           ...state,
           guideQueue: { used: state.guideQueue.used, pending: [direction], usedCount: state.guideQueue.used.length },
           traceSessionId: 'director-trace',
           turns: [...state.turns, { id: args.requestId, question: args.question, reply: '先从钟楼的异动展开。', applied: true,
-            appliedQueue: [direction], traceSessionId: 'director-trace' }]
+            appliedQueue: [direction], ...(savedCharacters ? { savedCharacters } : {}), traceSessionId: 'director-trace' }]
         }
         return state
       }
@@ -94,7 +142,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
   const root = createRoot(host)
   try {
     await act(async () => {
-      root.render(h(React.Fragment, null, composerTool.render({ sessionId: 'game' }), h(panel.render, { gameId: 'game', visible: true })))
+      root.render(h(panel.render, { gameId: 'game', visible: true }))
     })
     async function click(label) {
       const button = [...host.querySelectorAll('button')].find(node => (node.getAttribute('aria-label') || node.textContent) === label)
@@ -108,8 +156,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
       })
     }
     assert.equal(panel.title, '侧边导演')
-    await click('打开侧边导演')
-    assert.deepEqual(calls.at(-1), ['openPanel', 'director', 'game'])
+    assert.equal(composerToolCalls, 0)
     assert.equal(host.querySelectorAll('.tavern-director-message').length, 1)
     assert.match(host.querySelector('[data-role="assistant"]').textContent, /侧边导演.*此前商定的剧情方向/)
     assert.doesNotMatch(host.textContent, /剧情计划|裁定设置|注入队列|查看 Guide/)
@@ -118,7 +165,7 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(input.rows, 1)
     const edit = value => setFieldValue(input, value)
     assert.deepEqual(Array.from(shortcuts.querySelectorAll('button'), button => button.textContent),
-      ['Guide', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏'])
+      ['Guide', '人物档案 (1)', '查看轨迹', '重开对话', '讨论后续剧情', '调控剧情节奏', '人物设计'])
     const traceButton = [...shortcuts.querySelectorAll('button')].find(button => button.textContent === '查看轨迹')
     assert.equal(traceButton.disabled, true)
     assert.ok(shortcuts.compareDocumentPosition(input) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING)
@@ -183,18 +230,50 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.deepEqual(Array.from(calls.at(-1)[1].items), [])
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
 
-    // 收起 Guide 队列面板
-    await click('Guide')
-    assert.equal(host.querySelector('.tavern-director-queue'), null)
+    // 打开人物档案面板时自动收起 Guide 队列，支持查看、行内修改与删除确认
+    await click('人物档案 (1)')
+    assert.equal(host.querySelector('.tavern-director-queue-list'), null)
+    const characterPanel = host.querySelector('.tavern-director-characters')
+    assert.ok(characterPanel)
+    assert.match(characterPanel.textContent, /人物档案.*1 份.*沈砚舟.*渡口守灯人.*青灯客.*灰麻长衣/)
+    await act(async () => {
+      ;[...characterPanel.querySelectorAll('button')].find(button => button.textContent === '编辑').click()
+    })
+    const aliasInput = host.querySelector('input[aria-label="沈砚舟的别名"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(aliasInput, '青灯客、老沈')
+      aliasInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    const appearanceBox = host.querySelector('textarea[aria-label="沈砚舟的外貌"]')
+    await setFieldValue(appearanceBox, '灰麻长衣，衣领别银羽徽章')
+    await click('保存修改')
+    const saveCall = calls.findLast(([method]) => method === director + '/save-character')
+    assert.deepEqual(Array.from(saveCall[1].aliases), ['青灯客', '老沈'])
+    assert.equal(saveCall[1].appearance, '灰麻长衣，衣领别银羽徽章')
+    assert.match(characterPanel.textContent, /已保存「沈砚舟」并同步本局世界书.*银羽徽章/)
+    await act(async () => {
+      ;[...characterPanel.querySelectorAll('button')].find(button => button.textContent === '删除').click()
+    })
+    await click('确认删除')
+    assert.match(characterPanel.textContent, /档案已删除。手动编辑过的世界书条目已保留。.*本局还没有人物档案/)
+    assert.equal([...shortcuts.querySelectorAll('button')][1].textContent, '人物档案')
+    await click('人物档案')
+    assert.equal(host.querySelector('.tavern-director-characters'), null)
 
     const callsBeforeDrafting = calls.length
     await click('讨论后续剧情')
     assert.match(input.value, /可选走向.*冲突.*伏笔/)
     assert.equal(document.activeElement, input)
+    await click('人物设计')
+    assert.match(input.value, /^根据当前剧情和已有设定.*本局世界书.*五项/)
+    assert.equal(document.activeElement, input)
+    assert.equal(calls.length, callsBeforeDrafting, '点击人物设计只填入提示词，不自动发送')
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*铺垫、阻力和角色反应空间/)
     await edit('让失踪案从钟楼开始。人物关系慢一点。')
     await click('讨论后续剧情')
+    await click('人物设计')
+    assert.match(input.value, /^根据当前剧情和已有设定.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     await click('调控剧情节奏')
     assert.match(input.value, /^和我商量接下来几轮怎么调整节奏.*\n\n让失踪案从钟楼开始。人物关系慢一点。$/)
     assert.equal(calls.length, callsBeforeDrafting)
@@ -287,10 +366,13 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
     assert.equal(traceButton.disabled, true)
     assert.equal(shortcuts.querySelector('button').textContent, 'Guide')
     assert.doesNotMatch(host.textContent, /查看子代理轨迹/)
-    await edit('从头聊。')
+    await edit('人物设计：补充守灯人沈砚舟。')
     await click('发送')
     assert.equal(calls.at(-1)[1].conversationId, 'new-conversation')
     await act(async () => { pendingSend.resolve() })
+    assert.equal(calls.at(-1)[0], 'notifyResourceChanges')
+    assert.deepEqual(Array.from(calls.at(-1)[1]), ['cards', 'worldbooks'])
+    assert.match(host.querySelector('.tavern-director-transcript').textContent, /已保存人物档案：沈砚舟[\s\S]*已写入世界书：沈砚舟/)
 
     const slots = new Map(), tabs = new Map()
     let retained, released = 0
@@ -302,12 +384,12 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         registerFactory() { assert.fail('导演应复用宿主的会话工厂') }
       },
       sidebarRightTabs: { register(tab) { tabs.set(tab.kind, tab); return () => tabs.delete(tab.kind) } },
-      sidebarRight: { openTab(kind) { calls.push(['openTab', kind]) } },
       sessions: { retain(target, options) { retained = { ...target, source: options.source }; return reference } }
     }
     module.apply({ tavernUi: ui, effect: create => t.after(create()), get: name => services[name] })
     const kind = 'tavern-plugin:' + director + ':director'
     assert.equal(tabs.get(kind).title(), '侧边导演')
+    assert.equal(composerToolCalls, 0)
     function SessionProvider({ session, children }) {
       assert.equal(session, reference)
       return children
@@ -326,11 +408,10 @@ test('导演侧栏支持模板、统一 Guide 队列管理、子代理轨迹和�
         }
       })
     }
-    const renderNativeTab = visible => h(React.Fragment, null, composerTool.render({ sessionId: 'game' }),
-      h(slots.get('sidebar.right.pane.tab'), { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot }))
+    assert.equal(tabs.get(kind).guide[0].title(), '侧边导演')
+    const renderNativeTab = visible => h(slots.get('sidebar.right.pane.tab'),
+      { sessionId: 'game', useTabInfo: () => ({ tab: { visible } }), SessionProvider, renderSlot })
     await act(async () => { root.render(renderNativeTab(true)) })
-    await click('打开侧边导演')
-    assert.deepEqual(calls.at(-1), ['openTab', kind])
     assert.deepEqual(retained, { parentSessionId: 'game', childSessionId: 'director-trace', mode: 'unknown', source: 'sidebarChat' })
     assert.ok(host.querySelector('[data-native-conversation="chat"]'))
     await click('轨迹')

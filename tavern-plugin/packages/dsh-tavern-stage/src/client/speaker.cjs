@@ -22,6 +22,13 @@ function stageAvatarOf(config, avatars, portraits, entry) {
     if (!character) return null;
     return portraits.get(resolve(stageSpeakerRows(avatars),character.ref || character.alias).actorKey) || null;
 }
+// The face record (an avatars entry) a line's name resolves to, by the same key as its face; null when none.
+function stageFigureOf(config, avatars, entry) {
+    const character = findCharacter(config,entry);
+    if (!character) return null;
+    const key = resolve(stageSpeakerRows(avatars),character.ref || character.alias).actorKey;
+    return avatars.find(figure => figure.alias === key) || null;
+}
 // The reducer has already consumed entry slots. Missing figures do not reserve invisible anchors.
 function packStageMembers(state, stageable = () => true) {
     const cast = state.cast.filter(id => stageable(id));
@@ -127,6 +134,6 @@ function galShotSide(shot, side) {
     return { head: own || [1 - mirror[0], mirror[1], mirror[2]], roll };
 }
 
-return {gaze:galGaze, anchor:galSpeakerAnchor, priority:galFigurePriority, recent:galRecentSpeakers, shotSubject:galShotSubject, shotSide:galShotSide, members:packStageMembers, shade:packFigureShade, standIn:packSpriteStandIn, fallbacks:packSpriteFallbacks, rows:stageSpeakerRows, key:stageSpeakerKey, voiceInputs:stageVoiceInputs, portraits:stagePortraits, avatarOf:stageAvatarOf};
+return {gaze:galGaze, anchor:galSpeakerAnchor, priority:galFigurePriority, recent:galRecentSpeakers, shotSubject:galShotSubject, shotSide:galShotSide, members:packStageMembers, shade:packFigureShade, standIn:packSpriteStandIn, fallbacks:packSpriteFallbacks, rows:stageSpeakerRows, key:stageSpeakerKey, voiceInputs:stageVoiceInputs, portraits:stagePortraits, avatarOf:stageAvatarOf, figureOf:stageFigureOf};
 }
 if (typeof module !== "undefined" && typeof window === "undefined") module.exports = {createStageSpeaker};

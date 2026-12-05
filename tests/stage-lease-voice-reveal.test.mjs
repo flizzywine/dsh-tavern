@@ -31,7 +31,7 @@ const fixture=`;(()=>{
       sourceWidgets:{...base.sourceWidgets,figureResolution:{resolveFigureName:(...args)=>base.speaker.resolve(...args)}}};
   };
 })();`
-const seams=[["const host = ctx.get('tavernStageFrontend');","const host = Object.assign(ctx.get('tavernStageFrontend'),{stageLeases:window.stageLeasesFixture});"]]
+const seams=[['const host=ctx.get("tavernStageFrontend"),','const host=Object.assign(ctx.get("tavernStageFrontend"),{stageLeases:window.stageLeasesFixture}),']]
 
 async function openStage(browser){
   const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[]

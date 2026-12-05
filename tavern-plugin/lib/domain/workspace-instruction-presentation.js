@@ -1,5 +1,5 @@
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
-import { isPluginSource, sourceProducerName, isSystemPromptSource, isTimeContextMessage } from './message-source.js'
+import { isPluginSource, sourceProducerName, isSystemPromptSource, isTimeContextMessage, systemPromptSectionText } from './message-source.js'
 import reminders from './system-reminders.cjs'
 
 const { tavernIsSkillReminder, tavernIsRuntimeReminder, tavernStripSystemReminders } = reminders
@@ -162,11 +162,12 @@ export function presentWorkspaceInstructions(request) {
         if (sections.length !== source.sections.length) {
           changed = true
           if (!isIndexedSections(source.sections)) {
-            const body = tavernStripSystemReminders(sections.map(section => section.text).filter(Boolean).join('\n\n'))
+            const normalized = sections.map(section => ({ ...section, text: systemPromptSectionText(section, message.content) }))
+            const body = tavernStripSystemReminders(normalized.map(section => section.text).filter(Boolean).join('\n\n'))
             if (!body.trim()) return []
             const text = message.role === 'user'
               ? 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\n' + body : body
-            return [{ ...message, source: { ...source, sections }, content: [{ type: 'text', text }] }]
+            return [{ ...message, source: { ...source, sections: normalized }, content: [{ type: 'text', text }] }]
           }
           if (sections.length === 0) return []
           const blockedBlocks = new Set()

@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { imagePluginFixture, imageJson, IMAGE_PNG } from './fixtures/image-plugin-runtime.mjs'
 import { drawStrategies } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
 
@@ -12,7 +14,7 @@ test('worldbook mode actually injects saved legacy rules; switching to workbench
     llm: { async *stream(request) {
       systems.push(request.system)
       assert.ok(request.sessionId)
-      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, scene: 'a traveler at the door' }) } }
+      if (request.tools?.length) yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ after: 1, title: '门前的旅人', scene: 'a traveler at the door' }) } }
       else yield { type: 'text-delta', text: '<images><image><regex>旅人站在门前。</regex><prompts>【画面】\n成年旅人站在门前。</prompts><negative_prompt>extra people, watermark</negative_prompt></image></images>' }
     } } })
   const runtime = await fixture.start()
@@ -52,6 +54,46 @@ test('worldbook mode actually injects saved legacy rules; switching to workbench
   assert.equal(preview.status, 200, JSON.stringify(preview.body)); assert.match(preview.body.result.negative, /extra people, watermark/)
   const exported = await runtime.request('worldbook-export?format=structured&book=main')
   assert.match(exported.bytes.toString(), /LEGACY_RULE_REAL_PATH/)
+})
+
+test('an existing named worldbook is selected independently of the editor and reaches the illustration planner', async t => {
+  const bookId = 'book-77179ca2-8a65-402f-8efd-50b1cc8c060a'
+  const systems = []
+  const fixture = await imagePluginFixture(t, {
+    config: { promptSystem: 'worldbook', promptMode: 'structured', generationMode: 'text', plannerStrategy: 'original', worldbookBookId: bookId },
+    llm: { async *stream({ system }) {
+      systems.push(system)
+      yield { type: 'text-delta', text: '<image><regex>旅人站在门前。</regex><prompts>旅人站在门前。</prompts></image>' }
+    } },
+  })
+  const library = join(fixture.pluginRoot, 'format-worldbooks', 'library')
+  const oldFile = join(library, bookId + '.json')
+  await mkdir(library, { recursive: true })
+  await writeFile(oldFile, JSON.stringify({ name: '旧版配图书', purpose: 'image', entries: [
+    { content: 'EXISTING_IMAGE_RULE', activation: 'keywords', keywords: ['门前'] },
+    { content: 'UNRELATED_IMAGE_RULE', activation: 'keywords', keywords: ['车站'] },
+  ] }))
+  const runtime = await fixture.start()
+  const catalog = await runtime.request('worldbook-library?purpose=image')
+  assert.deepEqual(catalog.body.books, [{ id: bookId, name: '旧版配图书' }])
+  const created = await runtime.request('worldbook-library', { purpose: 'image', name: '第二本书', worldbook: { entries: [{ content: 'UNSELECTED_IMAGE_RULE' }] } })
+  assert.equal(created.status, 200)
+  assert.equal((await runtime.request('worldbook-library', { purpose: 'image', bookId: created.body.id, name: '编辑中的书' })).status, 200)
+  const edited = await runtime.request('worldbook-entry', { bookId: created.body.id, index: 0, patch: { content: 'EDITED_UNSELECTED_RULE' } })
+  assert.equal(edited.status, 200)
+  assert.equal((await runtime.request('config', { config: { characterWorldbookBookId: bookId } })).status, 400)
+  assert.equal((await runtime.request('config', { config: { worldbookEditorFormat: 'tags' } })).body.state.config.worldbookBookId, bookId)
+  const input = { text: '旅人站在门前。', generationMode: 'text', forceFresh: true }
+  assert.equal((await runtime.request('prompt-plan', input)).status, 200)
+  assert.match(systems.at(-1), /EXISTING_IMAGE_RULE/)
+  assert.doesNotMatch(systems.at(-1), /UNRELATED_IMAGE_RULE|EDITED_UNSELECTED_RULE/)
+  const bundle = (await runtime.request('export-all', {})).body.bundle
+  assert.equal(bundle.data.namedWorldbooks.find(item => item.id === bookId).document.name, '旧版配图书')
+  await rm(oldFile)
+  assert.equal((await runtime.request('prompt-plan', input)).status, 200)
+  assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE|EDITED_UNSELECTED_RULE/)
+  assert.equal((await runtime.request('import-all', { bundle })).status, 200)
+  assert.equal((await runtime.request('worldbook-export?bookId=' + bookId)).body.worldbook.name, '旧版配图书')
 })
 
 test('automatic image plan reuse follows edits to the active worldbook', async t => {

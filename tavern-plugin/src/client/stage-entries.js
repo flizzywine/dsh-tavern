@@ -46,12 +46,12 @@ function useStageEntryState(id, state) {
 }
 
 // 电影模式 is an action - one top-bar entry, not a CONFIG preference.
-stageEntries.register({ id: "film", priority: 30, group: "feature", icon: "film-mode", label: "电影模式",
+stageEntries.register({ id: "film", priority: 30, group: "feature", icon: "film-mode", label: (globalThis.__dshTavernT?.("stageEntries.55b358c3") ?? "电影模式"),
     render: ctx => React.createElement(StageFilmEntry, { film: ctx.film }) });
 function StageFilmEntry({ film }) {
     useStageEntryState("film", { available: true, on: film });
-    return React.createElement("button", { type: "button", className: "fork-gal-film", "aria-pressed": film, title: "电影模式",
-        "aria-label": film ? "电影模式（已开启，点击关闭）" : "电影模式（点击开启）",
+    return React.createElement("button", { type: "button", className: "fork-gal-film", "aria-pressed": film, title: (globalThis.__dshTavernT?.("stageEntries.55b358c3") ?? "电影模式"),
+        "aria-label": film ? (globalThis.__dshTavernT?.("stageEntries.f74b463d") ?? "电影模式（已开启，点击关闭）") : (globalThis.__dshTavernT?.("stageEntries.55ee579a") ?? "电影模式（点击开启）"),
         onClick: event => { event.stopPropagation(); stageFilm.set(!film); event.currentTarget.blur(); } }, React.createElement(Icon, { name: "film-mode", size: 16 }));
 }
 

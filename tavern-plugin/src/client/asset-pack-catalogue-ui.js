@@ -25,36 +25,36 @@ const catHost=url=>{try{return new URL(url).host;}catch(_){return '';}};
 // The host accepts absolute HTTPS without credentials or a fragment; the fragment is dropped here so the confirmed URL
 // is exactly the one the host downloads.
 const catHttps=value=>{let url;try{url=new URL(String(value||'').trim());}catch(_){return null;}if(url.protocol!=='https:'||url.username||url.password)return null;url.hash='';return url.href;};
-const catFileLabel=url=>{try{const name=decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop()||'');return name||catHost(url);}catch(_){return catHost(url)||'素材包';}};
+const catFileLabel=url=>{try{const name=decodeURIComponent(new URL(url).pathname.split('/').filter(Boolean).pop()||'');return name||catHost(url);}catch(_){return catHost(url)||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包");}};
 const catVersion=v=>/^(\d+)\.(\d+)\.(\d+)/.exec(String(v||''))?.slice(1).map(Number);
 const catCompare=(a,b)=>{const x=catVersion(a),y=catVersion(b);if(!x||!y)return 0;for(let i=0;i<3;i++)if(x[i]!==y[i])return x[i]>y[i]?1:-1;return 0;};
-const catTime=ms=>{const d=new Date(ms);if(!Number.isFinite(d.getTime()))return '';const p=n=>String(n).padStart(2,'0');return (d.getMonth()+1)+'月'+d.getDate()+'日 '+p(d.getHours())+':'+p(d.getMinutes());};
+const catTime=ms=>{const d=new Date(ms);if(!Number.isFinite(d.getTime()))return '';const p=n=>String(n).padStart(2,'0');return (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.a388c914", { p0: d.getMonth()+1, p1: d.getDate(), p2: p(d.getHours()), p3: p(d.getMinutes()) }) : ((d.getMonth()+1)+'月'+d.getDate()+'日 '+p(d.getHours())+':'+p(d.getMinutes())));};
 // r2 copy: short sentences, no 摘要 / 校验 / SHA / 沙箱 wording. One place, so every screen says the same thing.
 // The widget term is 模组 (owner); a risk sentence always ends in an explicit instruction (「请仅…」/「请只…」).
 const CAT_TEXT={
-  unofficial:'这个素材包来自非官方来源，无法确认作者。请只安装你信任的人分享的素材包。',
-  unofficialCatalogue:'这是非官方目录，无法确认作者。请只安装你信任的人分享的素材包。',
+  unofficial:(globalThis.__dshTavernT?.("assetPackCatalogueUi.7e117c4c") ?? "这个素材包来自非官方来源，无法确认作者。请只安装你信任的人分享的素材包。"),
+  unofficialCatalogue:(globalThis.__dshTavernT?.("assetPackCatalogueUi.30fb4c2e") ?? "这是非官方目录，无法确认作者。请只安装你信任的人分享的素材包。"),
   // Owner rule: risk copy states the risk and gives an explicit 「请仅…」/「请只…」 instruction.
-  widgetRisk:'第三方模组可能有安全风险，请仅启用值得信赖的模组。',
-  stale:'这个素材包刚在别处被改过。为了不覆盖那些改动，这次没有更新。',
-  noFingerprint:'没有提供，只能检查文件本身是否完好'};
-const CAT_ERRORS={DOWNLOAD_FAILED:'下载失败。请检查网络后重试，或换一个下载源',INTEGRITY_MISMATCH:'下载到的文件和发布的不一样，可能已损坏或被改动过，不能安装',
-  LIMIT_EXCEEDED:'文件太大，或者磁盘空间不够',ASSET_UNAVAILABLE:'这个下载已经失效，请重新开始',INVALID_INPUT:'链接无效：只支持 https:// 开头的链接',
-  INVALID_PATH:'这个文件不是有效的素材包，不能安装',FILE_CLOSURE_MISMATCH:'素材包里缺少文件，不能安装',SETTINGS_UNAVAILABLE:'设置暂时读不到，请稍后再试',
-  REVISION_CONFLICT:'目录刚刚更新过，请再看一眼后安装',SCRIPT_CONFIRMATION_REQUIRED:'安装没有完成，请再试一次'};
+  widgetRisk:(globalThis.__dshTavernT?.("assetPackCatalogueUi.5a1bfb1c") ?? "第三方模组可能有安全风险，请仅启用值得信赖的模组。"),
+  stale:(globalThis.__dshTavernT?.("assetPackCatalogueUi.b2014414") ?? "这个素材包刚在别处被改过。为了不覆盖那些改动，这次没有更新。"),
+  noFingerprint:(globalThis.__dshTavernT?.("assetPackCatalogueUi.229b29b7") ?? "没有提供，只能检查文件本身是否完好")};
+const CAT_ERRORS={DOWNLOAD_FAILED:(globalThis.__dshTavernT?.("assetPackCatalogueUi.463b158a") ?? "下载失败。请检查网络后重试，或换一个下载源"),INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackCatalogueUi.6cc7e053") ?? "下载到的文件和发布的不一样，可能已损坏或被改动过，不能安装"),
+  LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackCatalogueUi.de17ed84") ?? "文件太大，或者磁盘空间不够"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackCatalogueUi.640a9b46") ?? "这个下载已经失效，请重新开始"),INVALID_INPUT:(globalThis.__dshTavernT?.("assetPackCatalogueUi.88127c1f") ?? "链接无效：只支持 https:// 开头的链接"),
+  INVALID_PATH:(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb84eb1d") ?? "这个文件不是有效的素材包，不能安装"),FILE_CLOSURE_MISMATCH:(globalThis.__dshTavernT?.("assetPackCatalogueUi.ed024422") ?? "素材包里缺少文件，不能安装"),SETTINGS_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackCatalogueUi.17e35b6f") ?? "设置暂时读不到，请稍后再试"),
+  REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackCatalogueUi.14ce7c2b") ?? "目录刚刚更新过，请再看一眼后安装"),SCRIPT_CONFIRMATION_REQUIRED:(globalThis.__dshTavernT?.("assetPackCatalogueUi.20534fd1") ?? "安装没有完成，请再试一次")};
 // Through the shared playerErrorText (a transport message that is just the code counts as the code); the catalogue's
 // tasks (useTask) say their failures with it too.
 const catErrorText=error=>playerErrorText(error,{codes:CAT_ERRORS});
-const JOB_LABELS={queued:'准备下载',downloading:'下载中',paused:'已暂停',verifying:'正在检查文件',ready:'下载完成',installing:'正在安装',completed:'已安装',failed:'下载失败',cancelled:'已取消'};
+const JOB_LABELS={queued:(globalThis.__dshTavernT?.("assetPackCatalogueUi.bea6a294") ?? "准备下载"),downloading:(globalThis.__dshTavernT?.("assetPackCatalogueUi.327d59b5") ?? "下载中"),paused:(globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停"),verifying:(globalThis.__dshTavernT?.("assetPackCatalogueUi.3a00a5f4") ?? "正在检查文件"),ready:(globalThis.__dshTavernT?.("assetPackCatalogueUi.4bbcf947") ?? "下载完成"),installing:(globalThis.__dshTavernT?.("assetPackCatalogueUi.12b5f3a7") ?? "正在安装"),completed:(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb88ff57") ?? "已安装"),failed:(globalThis.__dshTavernT?.("assetPackCatalogueUi.e0dab22b") ?? "下载失败"),cancelled:(globalThis.__dshTavernT?.("common.a5ffdc95") ?? "已取消")};
 const JOB_ACTIVE=new Set(['queued','downloading','paused','verifying']);
 
 // What is inside a pack, in words: 「3 张背景 · 1 段环境音 · 1 个模组」 (kind order of the library, at most four kinds).
-const CAT_MEASURES={figures:['个','人物'],backgrounds:['张','背景'],cg:['张',' CG'],props:['张','物品'],music:['首','音乐'],sfx:['个','音效'],ambience:['段','环境音'],
-  looks:['个','滤镜'],performances:['个','演出组合'],skins:['套','舞台皮肤'],entrances:['个','入场演出'],widgets:['个','模组'],directions:['条','演出风格']};
+const CAT_MEASURES={figures:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")],backgrounds:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.9273cc90") ?? "张"),(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景")],cg:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.9273cc90") ?? "张"),' CG'],props:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.9273cc90") ?? "张"),(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品")],music:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.fe7df363") ?? "首"),(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐")],sfx:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效")],ambience:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.c865b5b0") ?? "段"),(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音")],
+  looks:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜")],performances:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合")],skins:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.032231d8") ?? "套"),(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤")],entrances:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出")],widgets:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.f7b2a6ee") ?? "个"),(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")],directions:[(globalThis.__dshTavernT?.("assetPackCatalogueUi.bce2ef61") ?? "条"),(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格")]};
 const catCounts=manifest=>KIND_ORDER.map(kind=>[kind,manifest?kindCount(manifest,kind):0]).filter(([,n])=>n>0);
 function catContents(manifest) {
   const parts=catCounts(manifest).map(([kind,n])=>n+' '+CAT_MEASURES[kind][0]+CAT_MEASURES[kind][1]);
-  return parts.slice(0,4).join(' · ')+(parts.length>4?' 等':'');
+  return parts.slice(0,4).join(' · ')+(parts.length>4?(globalThis.__dshTavernT?.("assetPackCatalogueUi.93ac7be2") ?? " 等"):'');
 }
 // The kind the 封面 shows: the most numerous one (人物 first on ties, the library's order).
 const catLeadKind=manifest=>catCounts(manifest).reduce((best,row)=>!best||row[1]>best[1]?row:best,null)?.[0]||null;
@@ -62,7 +62,7 @@ const catLeadKind=manifest=>catCounts(manifest).reduce((best,row)=>!best||row[1]
 function catContentRows(manifest,figures) {
   return catCounts(manifest).map(([kind,n])=>{
     const names=kind==='figures'?(manifest.figures||[]).map(id=>figures?.[id]?.name).filter(Boolean):(manifest.assets||[]).filter(a=>a.kind===kind).map(a=>a.name).filter(Boolean);
-    return [kind,names.length?names.slice(0,8).join('、')+(n>8?' 等 '+n+' 项':''):n+' 项'];
+    return [kind,names.length?names.slice(0,8).join('、')+(n>8?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.0d054dd4", { p0: n }) : (' 等 '+n+' 项')):''):(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: n }) : (n+' 项'))];
   });
 }
 // A soft tint per pack, picked from its name, so the same pack looks the same in the catalogue, the download and the install.
@@ -100,11 +100,11 @@ async function saveCatalogueSettings(binding,make) {
   }catch(error){
     if(error?.code!=='REVISION_CONFLICT')throw error;
     await loadCatalogueSettings(binding).catch(()=>{});
-    throw Object.assign(new Error('来源设置刚在别处改过，已重新载入；请再操作一次'),{code:'SETTINGS_CONFLICT'});
+    throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackCatalogueUi.a53ec62a") ?? "来源设置刚在别处改过，已重新载入；请再操作一次")),{code:'SETTINGS_CONFLICT'});
   }
 }
 // `curated` reads the official source's 精选 entries (same catalogue, same rows), kept apart.
-const catalogueKey=(sourceId,curated)=>curated?sourceId+'\n精选':sourceId;
+const catalogueKey=(sourceId,curated)=>curated?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.14b7b711", { p0: sourceId }) : (sourceId+'\n精选')):sourceId;
 async function refreshCatalogueSource(binding,sourceId,curated=false) {
   const store=catalogueStore(binding.service),key=catalogueKey(sourceId,curated),prior=store.catalogues.get(key);
   store.catalogues.set(key,{...prior,loading:true});store.emit();
@@ -151,7 +151,7 @@ function CatChip({tone='plain',icon,title,children}) {
   return h('span',{className:'ap-cat-chip','data-tone':tone,title},icon&&h(Glyph,{name:icon}),h('span',null,children));
 }
 const CatWarn=({children,title})=>h(CatChip,{tone:'warn',icon:'warning',title},children);
-function CatOrigin({official}) { return official?h(CatChip,{tone:'official',icon:'check',title:'应用内置的官方目录'},'官方'):h(CatChip,{tone:'unofficial',title:'不是官方目录，无法确认作者'},'非官方'); }
+function CatOrigin({official}) { return official?h(CatChip,{tone:'official',icon:'check',title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.6ba8448e") ?? "应用内置的官方目录")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.210ce764") ?? "官方")):h(CatChip,{tone:'unofficial',title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.6a975a8f") ?? "不是官方目录，无法确认作者")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.d2830738") ?? "非官方")); }
 // The 「添加」 language of the editor: a dashed outline with ＋, no text (the name is the tooltip and the accessible label).
 function CatAddTile({label,onClick,className=''}) { return h('button',{type:'button',className:('ap-cat-add '+className).trim(),'aria-label':label,title:label,onClick},h(Glyph,{name:'plus'})); }
 // A styled single choice (button + menu of radios), the library's replacement for a native select.
@@ -165,7 +165,7 @@ function CatSelect({label,value,options,onChange,disabled}) {
 // The shared sheet: a dialog on PC, a full-screen sheet with fixed bottom actions on phones (CSS). Header with title and ×.
 function CatSheet({title,className='',onClose,busy,foot,children,initialFocus='control',headTools,frame}) {
   return h(Modal,{title,onClose,busy,className:('ap-cat-sheet '+className).trim(),initialFocus,frame,
-    head:h('header',{className:'ap-cat-head'},h('h2',null,title),h('span',{className:'ap-cat-head-tools'},headTools,h(IconButton,{icon:'close',label:'关闭',disabled:busy,onClick:onClose}))),
+    head:h('header',{className:'ap-cat-head'},h('h2',null,title),h('span',{className:'ap-cat-head-tools'},headTools,h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),disabled:busy,onClick:onClose}))),
     foot:foot&&h('footer',{className:'ap-cat-foot'},foot)},children);
 }
 // r2 focal point: the pack's 封面 (type icon on its tint, a second card peeking behind), its name and one plain line.
@@ -188,7 +188,7 @@ function CatNote({icon,kind,children}) {
 }
 // A quiet disclosure for expert facts (exact link, catalogue 文件指纹, contents). Collapsed by default; the facts are not rendered
 // until it opens, so nothing technical is in the way of a normal install.
-function CatMore({label='详情',defaultOpen=false,children}) {
+function CatMore({label=(globalThis.__dshTavernT?.("assetPackCatalogueUi.4f55ee1e") ?? "详情"),defaultOpen=false,children}) {
   const [open,setOpen]=React.useState(defaultOpen),id='ap-cat-more-'+React.useId();
   return h('div',{className:'ap-cat-more','data-open':open||undefined},
     h('button',{type:'button',className:'ap-cat-more-toggle','aria-expanded':open,'aria-controls':id,onClick:()=>setOpen(!open)},h('span',null,label),h(Glyph,{name:'chevDown'})),
@@ -201,7 +201,7 @@ const CatUrl=({url})=>h('code',{className:'ap-cat-url'},url);
 function CatItems({items}) {
   const shown=items.slice(0,10);
   return h('ul',{className:'ap-cat-items'},shown.map((item,i)=>h('li',{key:i},item.kind&&h(KindIcon,{kind:item.kind}),h('span',null,item.name))),
-    items.length>shown.length&&h('li',{className:'is-more'},'等 '+items.length+' 项'));
+    items.length>shown.length&&h('li',{className:'is-more'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.d608e974", { p0: items.length }) : ('等 '+items.length+' 项'))));
 }
 const catBusyLabel=(busy,label)=>busy?h(React.Fragment,null,h(Spinner),label):label;
 
@@ -221,14 +221,14 @@ function useCatalogue(binding,{packs,reload,openPack}) {
   if(!ready)return {ready:false,openJob:()=>{},openSources:()=>{},installed:()=>reload(),tray:null,badge:()=>null,layer:null};
   const updates=new Map((store.updates?.updates||[]).map(u=>[u.packId,u]));
   const installed=(result,entry)=>{setJob(null);setView(null);reload();checkCatalogueUpdates(binding,{force:true});
-    const id=result?.snapshot?.manifest?.id;setNotice({text:'已安装「'+(result?.snapshot?.manifest?.name||entry?.label||'素材包')+'」',packId:id});};
+    const id=result?.snapshot?.manifest?.id;setNotice({text:(globalThis.__dshTavernT?.("assetPackCatalogueUi.64b11313") ?? "已安装「")+(result?.snapshot?.manifest?.name||entry?.label||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"))+'」',packId:id});};
   const entries=[...store.jobs.values()].filter(e=>e.jobId!==job);
   const tray=(entries.length>0||notice)&&h('div',{className:'ap-cat-tray'},
-    entries.length>0&&h('ul',{className:'ap-cat-jobs','aria-label':'下载任务'},entries.map(e=>h(CatJobRow,{key:e.jobId,entry:e,onOpen:()=>setJob(e.jobId)}))),
-    notice&&h('p',{className:'ap-notice',role:'status'},h(Glyph,{name:'check'}),h('span',null,notice.text),notice.packId&&openPack&&h(Button,{className:'ap-hint-chip',onClick:()=>{setNotice(null);openPack(notice.packId);}},'打开')));
+    entries.length>0&&h('ul',{className:'ap-cat-jobs','aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.1ed8c078") ?? "下载任务")},entries.map(e=>h(CatJobRow,{key:e.jobId,entry:e,onOpen:()=>setJob(e.jobId)}))),
+    notice&&h('p',{className:'ap-notice',role:'status'},h(Glyph,{name:'check'}),h('span',null,notice.text),notice.packId&&openPack&&h(Button,{className:'ap-hint-chip',onClick:()=>{setNotice(null);openPack(notice.packId);}},(globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开"))));
   const badge=id=>{const u=updates.get(id);if(!u)return null;
-    if(u.status==='update')return h(Button,{className:'ap-cat-update-chip',title:'有新版本 '+u.nextVersion,'aria-label':'更新 '+((packs||[]).find(p=>p.manifest.id===id)?.manifest.name||'素材包'),onClick:()=>setView({type:'update',packId:id,sourceId:u.sourceId})},h(Glyph,{name:'arrow'}),'可更新');
-    if(u.status==='release-changed')return h('span',{className:'ap-hint-mark',role:'img','aria-label':'暂时无法更新',title:'发布者换了文件却没有改版本号，暂时无法更新'},h(Glyph,{name:'warning'}));
+    if(u.status==='update')return h(Button,{className:'ap-cat-update-chip',title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.66e864b2", { p0: u.nextVersion }) : ('有新版本 '+u.nextVersion)),'aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.bc8c4ecd") ?? "更新 ")+((packs||[]).find(p=>p.manifest.id===id)?.manifest.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")),onClick:()=>setView({type:'update',packId:id,sourceId:u.sourceId})},h(Glyph,{name:'arrow'}),(globalThis.__dshTavernT?.("assetPackCatalogueUi.dd1a761e") ?? "可更新"));
+    if(u.status==='release-changed')return h('span',{className:'ap-hint-mark',role:'img','aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.beb524c3") ?? "暂时无法更新"),title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.2d7adcd9") ?? "发布者换了文件却没有改版本号，暂时无法更新")},h(Glyph,{name:'warning'}));
     return null;};
   const started=jobId=>{setView(null);setJob(jobId);};
   const layer=h(React.Fragment,null,
@@ -244,7 +244,7 @@ function CatJobRow({entry,onOpen}) {
     h('span',{className:'ap-cat-job-icon'},state==='failed'?h(Glyph,{name:'warning'}):JOB_ACTIVE.has(state)&&state!=='paused'?h(Spinner):h(Glyph,{name:state==='paused'?'pause':'export'})),
     h('span',{className:'ap-cat-job-name',title:entry.label},entry.label),
     h('span',{className:'ap-cat-job-status'},status),
-    h(Button,{className:'ap-hint-chip','aria-label':(state==='ready'?'继续安装 ':'查看 ')+entry.label,onClick:onOpen},state==='ready'?'继续安装':'查看'));
+    h(Button,{className:'ap-hint-chip','aria-label':(state==='ready'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.d189b203") ?? "继续安装 "):(globalThis.__dshTavernT?.("assetPackCatalogueUi.f9c527c2") ?? "查看 "))+entry.label,onClick:onOpen},state==='ready'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.62da0c35") ?? "继续安装"):(globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看")));
 }
 
 // ---------- 获取素材包 ----------
@@ -267,22 +267,22 @@ function useCatJob(binding,jobId,{onInstall}={}) {
   const store=useCatalogueStore(binding),work=useTask(binding,catErrorText),entry=jobId?store.jobs.get(jobId):null;
   React.useEffect(()=>{if(entry&&JOB_ACTIVE.has(entry.job?.state))pollCatalogueJobs(binding);},[jobId]);
   if(!entry)return {entry:null,controls:null,line:null};
-  const job=entry.job||{},state=job.state,label=entry.label||'素材包';
+  const job=entry.job||{},state=job.state,label=entry.label||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包");
   const control=action=>work.task(()=>controlCatalogueDownload(binding,jobId,action));
   const drop=async()=>{if(!['cancelled','completed'].includes(state)&&!entry.lost)await control('cancel');forgetCatalogueDownload(binding,jobId);};
   const total=job.totalBytes||entry.size||null,pct=total?Math.min(100,(job.receivedBytes||0)*100/total):null,indeterminate=pct===null||['queued','verifying'].includes(state);
   const controls=h('span',{className:'ap-get-job-controls'},
-    ['queued','downloading'].includes(state)&&h(IconButton,{icon:'pause',label:'暂停 '+label,title:'暂停',disabled:work.busy,onClick:()=>control('pause')}),
-    state==='paused'&&h(IconButton,{icon:'play',label:'继续 '+label,title:'继续',disabled:work.busy,onClick:()=>control('resume')}),
-    JOB_ACTIVE.has(state)&&h(IconButton,{icon:'close',label:'取消下载 '+label,title:'取消下载',disabled:work.busy,onClick:drop}),
-    state==='ready'&&h(Button,{className:'ap-get-act',onClick:()=>onInstall?.(jobId)},'继续安装'));
+    ['queued','downloading'].includes(state)&&h(IconButton,{icon:'pause',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.5ba5d2e1", { p0: label }) : ('暂停 '+label)),title:(globalThis.__dshTavernT?.("common.130448bc") ?? "暂停"),disabled:work.busy,onClick:()=>control('pause')}),
+    state==='paused'&&h(IconButton,{icon:'play',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.69cfb252", { p0: label }) : ('继续 '+label)),title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.1fc1afc5") ?? "继续"),disabled:work.busy,onClick:()=>control('resume')}),
+    JOB_ACTIVE.has(state)&&h(IconButton,{icon:'close',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.b6ed4593", { p0: label }) : ('取消下载 '+label)),title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.7115f2e2") ?? "取消下载"),disabled:work.busy,onClick:drop}),
+    state==='ready'&&h(Button,{className:'ap-get-act',onClick:()=>onInstall?.(jobId)},(globalThis.__dshTavernT?.("assetPackCatalogueUi.62da0c35") ?? "继续安装")));
   const line=state==='failed'||state==='cancelled'?h('div',{className:'ap-get-job','data-state':state},
       state==='failed'?h('p',{role:'alert',className:'ap-cat-problem'},catErrorText(job.error)):h('p',{className:'ap-get-job-meta'},JOB_LABELS.cancelled),
-      h('span',{className:'ap-get-job-actions'},state==='failed'&&!entry.lost&&h(Button,{className:'ap-link',disabled:work.busy,onClick:()=>control('resume')},'重试'),
-        h(Button,{className:'ap-link is-quiet',disabled:work.busy,onClick:drop},state==='failed'?'放弃':'关闭')),
+      h('span',{className:'ap-get-job-actions'},state==='failed'&&!entry.lost&&h(Button,{className:'ap-link',disabled:work.busy,onClick:()=>control('resume')},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")),
+        h(Button,{className:'ap-link is-quiet',disabled:work.busy,onClick:drop},state==='failed'?(globalThis.__dshTavernT?.("common.b8a81b7a") ?? "放弃"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))),
       work.error&&h('p',{role:'alert',className:'ap-cat-problem'},work.error)):
     h('div',{className:'ap-get-job','data-state':state},
-      h('div',{className:'ap-cat-progress','data-indeterminate':indeterminate||undefined,'data-state':state,role:'progressbar','aria-label':'下载进度 '+label,'aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':indeterminate?undefined:Math.round(pct)},h('span',{style:indeterminate?undefined:{width:pct+'%'}})),
+      h('div',{className:'ap-cat-progress','data-indeterminate':indeterminate||undefined,'data-state':state,role:'progressbar','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.f13e110b", { p0: label }) : ('下载进度 '+label)),'aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':indeterminate?undefined:Math.round(pct)},h('span',{style:indeterminate?undefined:{width:pct+'%'}})),
       h('p',{className:'ap-get-job-meta'},
         h('span',null,catBytes(job.receivedBytes||0)+(total?' / '+catBytes(total):'')),
         state==='downloading'&&job.speed>0&&h('span',null,catBytes(job.speed)+'/s'),
@@ -304,14 +304,14 @@ function PackGetSheet({binding,packs,catalogueReady:ready,onClose,onSources,onIn
     if(!installing){const done=Object.values(jobs).find(id=>{const job=store.jobs.get(id)?.job;return job?.state==='ready'&&job.inspection;});if(done)setInstalling(done);}
   });
   const clean=catHttps(url),busy=zip.busy||link.busy;
-  function get(){if(!catUrlish(url)||jobs.link||link.busy)return;if(!clean)return setProblem('请粘贴以 https:// 开头的链接');setProblem('');setConfirm(clean);}
+  function get(){if(!catUrlish(url)||jobs.link||link.busy)return;if(!clean)return setProblem((globalThis.__dshTavernT?.("assetPackCatalogueUi.beb0efe8") ?? "请粘贴以 https:// 开头的链接"));setProblem('');setConfirm(clean);}
   async function start(){
     const target=confirm,jobId=await link.task(()=>startCatalogueDownload(binding,{mode:'url',label:catFileLabel(target),input:{url:target}}));
     if(jobId){setConfirm(null);setUrl('');setJob('link',jobId);}
   }
   async function pick(selected){
     const files=Array.from(selected||[]),file=files[0];
-    if(!file)return;if(files.some(item=>!catZipName(item)))return setProblem('请选择 .zip 格式的素材包');
+    if(!file)return;if(files.some(item=>!catZipName(item)))return setProblem((globalThis.__dshTavernT?.("assetPackCatalogueUi.35e2ded4") ?? "请选择 .zip 格式的素材包"));
     setProblem('');setReading(file);
     const preview=await zip.task(async()=>binding.service.inspectImport({bytes:file}));
     setReading(null);if(preview)onPreview(files.length===1?preview:{kind:'file-queue',files,current:preview});
@@ -323,34 +323,34 @@ function PackGetSheet({binding,packs,catalogueReady:ready,onClose,onSources,onIn
     onDrop:e=>{if(!e.dataTransfer?.files?.length&&!catDragFiles(e))return;e.preventDefault();depth.current=0;setOver(false);if(!zip.busy&&!modelDragFromPage(e.dataTransfer))pick(e.dataTransfer?.files);}};
   const choose=()=>picker.current?.click?.();
   const bar=h('div',{className:'ap-get-bar'},
-    ready&&h('input',{id:'ap-cat-url',className:'ap-get-url',type:'url',inputMode:'url',autoComplete:'off',spellCheck:false,'aria-label':'素材包链接',placeholder:'粘贴素材包链接','data-autofocus':true,
+    ready&&h('input',{id:'ap-cat-url',className:'ap-get-url',type:'url',inputMode:'url',autoComplete:'off',spellCheck:false,'aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.99167184") ?? "素材包链接"),placeholder:(globalThis.__dshTavernT?.("assetPackCatalogueUi.376b8ced") ?? "粘贴素材包链接"),'data-autofocus':true,
       value:url,disabled:link.busy,'aria-invalid':!!problem&&!!url&&!clean||undefined,
       onChange:e=>{setUrl(e.target.value);setConfirm(null);setProblem('');},onKeyDown:e=>{if(e.key==='Enter'){e.preventDefault();get();}}}),
-    ready&&h(Button,{className:'ap-primary ap-get-go',disabled:!catUrlish(url)||!!confirm||!!jobs.link||link.busy,onClick:get},'获取'),
-    ready?h(IconButton,{icon:'upload',label:'选择 ZIP',title:'选择 ZIP，或拖入此窗口',className:'ap-icon-button ap-get-zip',disabled:zip.busy,onClick:choose}):
-      h(Button,{className:'ap-get-pick','data-autofocus':true,disabled:zip.busy,onClick:choose},h(Glyph,{name:'upload'}),'选择 ZIP 文件'),
+    ready&&h(Button,{className:'ap-primary ap-get-go',disabled:!catUrlish(url)||!!confirm||!!jobs.link||link.busy,onClick:get},(globalThis.__dshTavernT?.("assetPackCatalogueUi.5f49c1c3") ?? "获取")),
+    ready?h(IconButton,{icon:'upload',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.784b25ad") ?? "选择 ZIP"),title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.e0ea528c") ?? "选择 ZIP，或拖入此窗口"),className:'ap-icon-button ap-get-zip',disabled:zip.busy,onClick:choose}):
+      h(Button,{className:'ap-get-pick','data-autofocus':true,disabled:zip.busy,onClick:choose},h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("assetPackCatalogueUi.af8a4679") ?? "选择 ZIP 文件")),
     h('input',{ref:picker,type:'file',accept:'.zip',multiple:true,hidden:true,tabIndex:-1,'aria-hidden':true,onChange:e=>{const chosen=Array.from(e.target.files||[]);e.target.value='';pick(chosen);}}));
   const linkJob=useCatJob(binding,jobs.link,{onInstall:setInstalling});
-  const confirmBlock=confirm&&h('div',{className:'ap-get-confirm','aria-label':'确认下载',role:'group'},
-    h('p',{className:'ap-get-confirm-line'},h('span',{className:'ap-get-confirm-name'},catFileLabel(confirm)),h('span',null,'来自 '+catHost(confirm))),
+  const confirmBlock=confirm&&h('div',{className:'ap-get-confirm','aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.f770a5b6") ?? "确认下载"),role:'group'},
+    h('p',{className:'ap-get-confirm-line'},h('span',{className:'ap-get-confirm-name'},catFileLabel(confirm)),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.6b066164", { p0: catHost(confirm) }) : ('来自 '+catHost(confirm))))),
     h(CatBand,{compact:true},CAT_TEXT.unofficial),
     h('div',{className:'ap-get-confirm-actions'},
-      h(CatMore,null,h(CatFacts,null,h(CatFact,{label:'下载地址'},h(CatUrl,{url:confirm})))),
-      h(Button,{className:'ap-get-quiet',disabled:link.busy,onClick:()=>setConfirm(null)},'取消'),
-      h(Button,{className:'ap-primary ap-get-start',disabled:link.busy,onClick:start},catBusyLabel(link.busy,'开始下载'))),
+      h(CatMore,null,h(CatFacts,null,h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.581bbd6b") ?? "下载地址")},h(CatUrl,{url:confirm})))),
+      h(Button,{className:'ap-get-quiet',disabled:link.busy,onClick:()=>setConfirm(null)},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+      h(Button,{className:'ap-primary ap-get-start',disabled:link.busy,onClick:start},catBusyLabel(link.busy,(globalThis.__dshTavernT?.("assetPackCatalogueUi.92f35590") ?? "开始下载")))),
     link.error&&h('p',{role:'alert',className:'ap-cat-problem'},link.error));
   return h(React.Fragment,null,
-    curated?h(CatSheet,{title:'官方精选素材',className:'ap-get-sheet',onClose},h(GetCatalogue,{binding,packs,jobs,setJob,onInstall:setInstalling,curated:true})):
-    h(CatSheet,{title:'获取素材包',className:'ap-get-sheet',onClose,busy,frame,
-        headTools:ready&&h(IconButton,{icon:'sources',label:'目录来源',onClick:()=>onSources(false)})},
+    curated?h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.6890862c") ?? "官方精选素材"),className:'ap-get-sheet',onClose},h(GetCatalogue,{binding,packs,jobs,setJob,onInstall:setInstalling,curated:true})):
+    h(CatSheet,{title:(globalThis.__dshTavernT?.("common.97e2f781") ?? "获取素材包"),className:'ap-get-sheet',onClose,busy,frame,
+        headTools:ready&&h(IconButton,{icon:'sources',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.9472d27e") ?? "目录来源"),onClick:()=>onSources(false)})},
       bar,
-      reading&&h('p',{className:'ap-get-status',role:'status'},h(Spinner),h('span',null,'正在读取 '+reading.name)),
+      reading&&h('p',{className:'ap-get-status',role:'status'},h(Spinner),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.b23bb347", { p0: reading.name }) : ('正在读取 '+reading.name)))),
       problem&&h('p',{role:'alert',className:'ap-cat-problem ap-get-problem'},problem),
       zip.error&&!reading&&h('p',{role:'alert',className:'ap-cat-problem ap-get-problem'},zip.error),
       confirmBlock,
       linkJob.entry&&h('div',{className:'ap-get-link-job'},h('p',{className:'ap-get-link-head'},h('span',{className:'ap-get-confirm-name'},linkJob.entry.label),linkJob.controls),linkJob.line),
       ready&&h(GetCatalogue,{binding,packs,jobs,setJob,onInstall:setInstalling,onSources}),
-      over&&h('div',{className:'ap-get-drop','aria-hidden':true},h('span',null,h(Glyph,{name:'upload'}),'松开以导入 ZIP'))),
+      over&&h('div',{className:'ap-get-drop','aria-hidden':true},h('span',null,h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("assetPackCatalogueUi.96679a40") ?? "松开以导入 ZIP")))),
     installing&&h(CatalogueJobSheet,{key:installing,binding,jobId:installing,onClose:()=>setInstalling(null),
       onInstalled:(result,entry)=>{setInstalling(null);onInstalled?.(result,entry);},
       // CAS failure: the same choice downloads again and stays on the row (or under the field) that started it.
@@ -365,18 +365,18 @@ function GetCatalogue({binding,packs,jobs,setJob,onInstall,onSources,curated=fal
   const ids=sources.map(s=>s.sourceId).join('\n');
   React.useEffect(()=>{for(const s of sources)if(!fetched.current.has(s.sourceId)){fetched.current.add(s.sourceId);refreshCatalogueSource(binding,s.sourceId,curated);}},[ids]);
   if(!settings)return store.settingsError?h(ErrorBox,{error:catErrorText(store.settingsError),reload:()=>loadCatalogueSettings(binding).catch(()=>{})}):h(Loading,{shape:'fields',count:4});
-  if(!sources.length)return curated?h(EmptyState,{text:'精选素材还没有发布'}):null;
+  if(!sources.length)return curated?h(EmptyState,{text:(globalThis.__dshTavernT?.("assetPackCatalogueUi.195f2acf") ?? "精选素材还没有发布")}):null;
   const installed=new Map((packs||[]).map(p=>[p.manifest.id,p])),heads=sources.length>1||!sources[0].official;
   return h('div',{className:'ap-get-catalogue'},sources.map(source=>{
     const loaded=store.catalogues.get(catalogueKey(source.sourceId,curated)),catalogue=loaded?.value||null,name=sourceName(source,catalogue),reload=()=>refreshCatalogueSource(binding,source.sourceId,curated);
     return h('section',{key:source.sourceId,className:'ap-get-group','aria-label':name},
       heads&&h('header',{className:'ap-get-group-head'},h('h3',null,name),h(CatOrigin,{official:source.official})),
       !source.official&&h(CatBand,{compact:true},CAT_TEXT.unofficialCatalogue),
-      catalogue?.stale&&h(CatBand,{compact:true},'暂时连不上这个目录，显示的是 '+catTime(catalogue.fetchedAt)+' 的内容'),
-      loaded?.error&&!catalogue?h(ErrorBox,{error:'目录打不开：'+catErrorText(loaded.error),reload}):
+      catalogue?.stale&&h(CatBand,{compact:true},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.d39539f9", { p0: catTime(catalogue.fetchedAt) }) : ('暂时连不上这个目录，显示的是 '+catTime(catalogue.fetchedAt)+' 的内容'))),
+      loaded?.error&&!catalogue?h(ErrorBox,{error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.421ae52a", { p0: catErrorText(loaded.error) }) : ('目录打不开：'+catErrorText(loaded.error))),reload}):
       !catalogue?h(Loading):
-      !catalogue.packs.length?h('p',{className:'ap-get-quiet-line'},curated?'精选素材还没有发布':'这个目录里还没有素材包'):
-      h('ul',{className:'ap-get-rows','aria-label':'素材包'},catalogue.packs.map(pack=>{const key='pack:'+pack.sourceId+':'+pack.id;
+      !catalogue.packs.length?h('p',{className:'ap-get-quiet-line'},curated?(globalThis.__dshTavernT?.("assetPackCatalogueUi.195f2acf") ?? "精选素材还没有发布"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.463902ca") ?? "这个目录里还没有素材包")):
+      h('ul',{className:'ap-get-rows','aria-label':(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")},catalogue.packs.map(pack=>{const key='pack:'+pack.sourceId+':'+pack.id;
         return h(CatalogueRow,{key:pack.id,binding,pack,catalogue,source,installed,jobKey:key,jobId:jobs[key],setJob,onInstall});})));
   }));
 }
@@ -402,13 +402,13 @@ function CatalogueRow({binding,pack,catalogue,source,installed,jobKey,jobId,setJ
   }
   const update=state.kind==='update';
   const action=job.entry?job.controls:
-    unsupported?h(CatWarn,{title:'需要更新 DSH Tavern 后才能安装'},'暂不支持'):
-    state.kind==='changed'?h(CatWarn,{title:'发布者换了文件却没有改版本号，请等发布者发布新版本'},'暂时无法更新'):
-    ['current','ahead'].includes(state.kind)?h('span',{className:'ap-get-installed',title:state.kind==='ahead'?'已安装较新的版本':undefined},h(Glyph,{name:'check'}),'已安装'):
-    h(Button,{className:'ap-get-act','aria-label':(update?'更新 ':'安装 ')+pack.title,title:update?'更新到 '+state.to:state.kind==='other'?'已安装另一个来源的版本':undefined,disabled:work.busy||!download,onClick:start},catBusyLabel(work.busy,update?'更新':'安装'));
+    unsupported?h(CatWarn,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.7e831a4a") ?? "需要更新 DSH Tavern 后才能安装")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.f9c565b3") ?? "暂不支持")):
+    state.kind==='changed'?h(CatWarn,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.95c556a9") ?? "发布者换了文件却没有改版本号，请等发布者发布新版本")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.beb524c3") ?? "暂时无法更新")):
+    ['current','ahead'].includes(state.kind)?h('span',{className:'ap-get-installed',title:state.kind==='ahead'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.3c83b206") ?? "已安装较新的版本"):undefined},h(Glyph,{name:'check'}),(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb88ff57") ?? "已安装")):
+    h(Button,{className:'ap-get-act','aria-label':(update?(globalThis.__dshTavernT?.("assetPackCatalogueUi.bc8c4ecd") ?? "更新 "):(globalThis.__dshTavernT?.("assetPackCatalogueUi.4526927e") ?? "安装 "))+pack.title,title:update?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c2a01f8c", { p0: state.to }) : ('更新到 '+state.to)):state.kind==='other'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.46c939a5") ?? "已安装另一个来源的版本"):undefined,disabled:work.busy||!download,onClick:start},catBusyLabel(work.busy,update?(globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"):(globalThis.__dshTavernT?.("common.087db63a") ?? "安装")));
   const line=[credits,catBytes(pack.size)].filter(Boolean).join(' · '),host=catHost(source?.url||''),moreId='ap-get-more-'+pack.sourceId+'-'+pack.id;
   return h('li',{className:'ap-get-row','data-state':state.kind,'data-open':open||undefined},
-    h('button',{type:'button',className:'ap-get-row-main','aria-expanded':open,'aria-controls':moreId,'aria-label':pack.title+' 详情',onClick:()=>setOpen(!open)},
+    h('button',{type:'button',className:'ap-get-row-main','aria-expanded':open,'aria-controls':moreId,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.76f6a7a8", { p0: pack.title }) : (pack.title+' 详情')),onClick:()=>setOpen(!open)},
       h(CatArt,{name:pack.title,size:'mini'}),
       h('span',{className:'ap-get-row-text'},h('span',{className:'ap-get-row-name'},pack.title),
         h('span',{className:'ap-get-row-line'},update?h('span',{className:'ap-cat-versions'},state.from,h(Glyph,{name:'arrow'}),state.to):null,update&&line?' · ':null,line))),
@@ -416,19 +416,19 @@ function CatalogueRow({binding,pack,catalogue,source,installed,jobKey,jobId,setJ
     job.line&&h('div',{className:'ap-get-row-under'},job.line),
     (failed||work.error)&&h('div',{className:'ap-get-row-under'},h('p',{role:'alert',className:'ap-cat-problem'},failed?catErrorText(failed):work.error)),
     open&&h('div',{id:moreId,className:'ap-get-row-under ap-get-row-more'},
-      state.kind==='changed'&&h(CatBand,{compact:true},'发布者换了文件却没有改版本号。请等发布者发布新版本。'),
-      unsupported&&h(CatBand,{compact:true},'需要更新 DSH Tavern 后才能安装这个素材包。'),
+      state.kind==='changed'&&h(CatBand,{compact:true},(globalThis.__dshTavernT?.("assetPackCatalogueUi.8587a720") ?? "发布者换了文件却没有改版本号。请等发布者发布新版本。")),
+      unsupported&&h(CatBand,{compact:true},(globalThis.__dshTavernT?.("assetPackCatalogueUi.ab25bd74") ?? "需要更新 DSH Tavern 后才能安装这个素材包。")),
       (pack.downloads.length>1||prefix)&&!job.entry&&h('div',{className:'ap-cat-choices'},
-        pack.downloads.length>1&&h(Row,{label:'下载源'},h(CatSelect,{label:'下载源',value:download?.id,onChange:setDownloadId,options:pack.downloads.map(d=>({value:d.id,label:d.label,hint:catHost(d.url)}))})),
-        prefix&&h(Row,{label:'加速镜像',help:'经你在「目录来源」里设置的第三方加速镜像下载，下载完会核对文件。'},
-          h(Segmented,{className:'ap-cat-segment',label:'下载方式',value:useMirror?'mirror':'direct',onChange:setMirror,options:[['direct','直接下载'],['mirror','经加速镜像',!canMirror,!canMirror?'目录没有提供文件指纹':undefined]]}))),
+        pack.downloads.length>1&&h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.abdb438f") ?? "下载源")},h(CatSelect,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.abdb438f") ?? "下载源"),value:download?.id,onChange:setDownloadId,options:pack.downloads.map(d=>({value:d.id,label:d.label,hint:catHost(d.url)}))})),
+        prefix&&h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.0ee5187d") ?? "加速镜像"),help:(globalThis.__dshTavernT?.("assetPackCatalogueUi.75179a1e") ?? "经你在「目录来源」里设置的第三方加速镜像下载，下载完会核对文件。")},
+          h(Segmented,{className:'ap-cat-segment',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.2b2c675b") ?? "下载方式"),value:useMirror?'mirror':'direct',onChange:setMirror,options:[['direct',(globalThis.__dshTavernT?.("assetPackCatalogueUi.031b7e27") ?? "直接下载")],['mirror',(globalThis.__dshTavernT?.("assetPackCatalogueUi.e6a394fc") ?? "经加速镜像"),!canMirror,!canMirror?(globalThis.__dshTavernT?.("assetPackCatalogueUi.9eae5794") ?? "目录没有提供文件指纹"):undefined]]}))),
       h(CatFacts,null,
-        h(CatFact,{label:'版本'},pack.version),
-        !credits&&h(CatFact,{label:'作者'},'未注明'),
-        h(CatFact,{label:'使用许可'},pack.licence.id),
-        h(CatFact,{label:'来源目录'},sourceName(source,catalogue)+(host?'（'+host+'）':'')),
-        final&&h(CatFact,{label:'下载地址'},h(CatUrl,{url:final})),
-        h(CatFact,{label:'文件指纹'},pack.sha256?'目录已提供，下载完会核对':CAT_TEXT.noFingerprint))));
+        h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.989d1aff") ?? "版本")},pack.version),
+        !credits&&h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.698bea51") ?? "作者")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.301c2466") ?? "未注明")),
+        h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.21f63f61") ?? "使用许可")},pack.licence.id),
+        h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.c1e1cfb8") ?? "来源目录")},sourceName(source,catalogue)+(host?'（'+host+'）':'')),
+        final&&h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.581bbd6b") ?? "下载地址")},h(CatUrl,{url:final})),
+        h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.4efd579d") ?? "文件指纹")},pack.sha256?(globalThis.__dshTavernT?.("assetPackCatalogueUi.cb077639") ?? "目录已提供，下载完会核对"):CAT_TEXT.noFingerprint))));
 }
 
 // ---------- the download sheet: progress → the install sheet ----------
@@ -451,24 +451,24 @@ function CatalogueJobSheet({binding,jobId,onClose,onInstalled,onRetry}) {
   const drop=async()=>{if(!['cancelled','completed'].includes(state)&&!entry.lost)await control('cancel');forgetCatalogueDownload(binding,jobId);onClose();};
   const total=job.totalBytes||entry.size||null,pct=total?Math.min(100,job.receivedBytes*100/total):null,indeterminate=pct===null||['queued','verifying'].includes(state);
   const url=job.downloadUrl||'';
-  const foot=state==='failed'?h(React.Fragment,null,h(Button,{disabled:work.busy,onClick:drop},'放弃'),!entry.lost&&h(Button,{primary:true,disabled:work.busy,onClick:()=>control('resume')},'重试')):
-    state==='cancelled'?h(Button,{onClick:drop},'关闭'):
+  const foot=state==='failed'?h(React.Fragment,null,h(Button,{disabled:work.busy,onClick:drop},(globalThis.__dshTavernT?.("common.b8a81b7a") ?? "放弃")),!entry.lost&&h(Button,{primary:true,disabled:work.busy,onClick:()=>control('resume')},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))):
+    state==='cancelled'?h(Button,{onClick:drop},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")):
     h(React.Fragment,null,
-      ['queued','downloading'].includes(state)&&h(Button,{disabled:work.busy,onClick:()=>control('pause')},h(Glyph,{name:'pause'}),'暂停'),
-      state==='paused'&&h(Button,{disabled:work.busy,onClick:()=>control('resume')},h(Glyph,{name:'play'}),'继续'),
-      JOB_ACTIVE.has(state)&&h(Button,{className:'ap-danger-text',disabled:work.busy,onClick:drop},'取消下载'));
-  return h(CatSheet,{title:entry.mode==='update'?'正在下载更新':'正在下载',className:'ap-cat-job-sheet',onClose,foot,initialFocus:'dialog'},
-    h(CatHero,{name:entry.label},entry.mode==='update'&&entry.version&&h(CatSub,null,'新版本 '+entry.version)),
-    h('div',{className:'ap-cat-progress','data-indeterminate':indeterminate||undefined,'data-state':state,role:'progressbar','aria-label':'下载进度','aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':indeterminate?undefined:Math.round(pct)},h('span',{style:indeterminate?undefined:{width:pct+'%'}})),
+      ['queued','downloading'].includes(state)&&h(Button,{disabled:work.busy,onClick:()=>control('pause')},h(Glyph,{name:'pause'}),(globalThis.__dshTavernT?.("common.130448bc") ?? "暂停")),
+      state==='paused'&&h(Button,{disabled:work.busy,onClick:()=>control('resume')},h(Glyph,{name:'play'}),(globalThis.__dshTavernT?.("assetPackCatalogueUi.1fc1afc5") ?? "继续")),
+      JOB_ACTIVE.has(state)&&h(Button,{className:'ap-danger-text',disabled:work.busy,onClick:drop},(globalThis.__dshTavernT?.("assetPackCatalogueUi.7115f2e2") ?? "取消下载")));
+  return h(CatSheet,{title:entry.mode==='update'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.e921821c") ?? "正在下载更新"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.837ce675") ?? "正在下载"),className:'ap-cat-job-sheet',onClose,foot,initialFocus:'dialog'},
+    h(CatHero,{name:entry.label},entry.mode==='update'&&entry.version&&h(CatSub,null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.f0ac0ded", { p0: entry.version }) : ('新版本 '+entry.version)))),
+    h('div',{className:'ap-cat-progress','data-indeterminate':indeterminate||undefined,'data-state':state,role:'progressbar','aria-label':(globalThis.__dshTavernT?.("assetPackCatalogueUi.f3cd4cf4") ?? "下载进度"),'aria-valuemin':0,'aria-valuemax':100,'aria-valuenow':indeterminate?undefined:Math.round(pct)},h('span',{style:indeterminate?undefined:{width:pct+'%'}})),
     h('p',{className:'ap-cat-job-meta'},
       h('span',null,catBytes(job.receivedBytes||0)+(total?' / '+catBytes(total):'')),
       state==='downloading'&&job.speed>0&&h('span',null,catBytes(job.speed)+'/s'),
       h('span',{className:'ap-cat-job-state','data-state':state},JOB_LABELS[state]||'')),
     state==='failed'&&h(CatBand,{role:'alert'},catErrorText(job.error)),
     h(ErrorBox,{error:work.error}),
-    url&&h(CatMore,null,h(CatFacts,null,h(CatFact,{label:'下载地址'},h(CatUrl,{url})),
+    url&&h(CatMore,null,h(CatFacts,null,h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.581bbd6b") ?? "下载地址")},h(CatUrl,{url})),
       // a link install has no 文件指纹 of its own any more; only a catalogue's is named.
-      job.integrity==='sha256'&&h(CatFact,{label:'文件指纹'},'下载完会核对'))));
+      job.integrity==='sha256'&&h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.4efd579d") ?? "文件指纹")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.e10ff4ae") ?? "下载完会核对")))));
 }
 
 // ---------- the install sheet (every single-pack install: download or local ZIP) ----------
@@ -479,17 +479,17 @@ function CatalogueJobSheet({binding,jobId,onClose,onInstalled,onRetry}) {
 // keep-both. Expert facts (version, source, link, 文件指纹, item names) sit in 「详情」.
 function catRemovedLocal(preview) {
   const current=preview.current,diff=preview.diff||{};
-  const assets=(diff.assets?.removed||[]).map(key=>{const [kind,...id]=String(key).split('/'),asset=current?.manifest?.assets?.find(a=>a.kind===kind&&a.id===id.join('/'));return {kind:kinds[kind]?kind:'',name:asset?.name||'未命名条目'};});
-  const figures=(diff.figures?.removed||[]).map(path=>{const id=String(path).replace(/^figures\//,'').replace(/\.json$/,'');return {kind:'figures',name:current?.figures?.[id]?.name||'未命名人物'};});
+  const assets=(diff.assets?.removed||[]).map(key=>{const [kind,...id]=String(key).split('/'),asset=current?.manifest?.assets?.find(a=>a.kind===kind&&a.id===id.join('/'));return {kind:kinds[kind]?kind:'',name:asset?.name||(globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")};});
+  const figures=(diff.figures?.removed||[]).map(path=>{const id=String(path).replace(/^figures\//,'').replace(/\.json$/,'');return {kind:'figures',name:current?.figures?.[id]?.name||(globalThis.__dshTavernT?.("assetPackCatalogueUi.bcae1520") ?? "未命名人物")};});
   return [...figures,...assets];
 }
 function catMergeItem(key,current) {
   const [type,...rest]=String(key).split('/');
-  if(type==='asset'){const [kind,...id]=rest,asset=current?.manifest?.assets?.find(a=>a.kind===kind&&a.id===id.join('/'));return {kind:kinds[kind]?kind:'',name:asset?.name||'未命名条目'};}
+  if(type==='asset'){const [kind,...id]=rest,asset=current?.manifest?.assets?.find(a=>a.kind===kind&&a.id===id.join('/'));return {kind:kinds[kind]?kind:'',name:asset?.name||(globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")};}
   const figure=current?.figures?.[rest[0]];
-  if(type==='figure')return {kind:'figures',name:figure?.name||'未命名人物'};
-  if(type==='outfit'){const outfit=figure?.outfits?.find(o=>o.key===rest.slice(1).join('/'));return {kind:'figures',name:(figure?.name||'未命名人物')+' · '+(outfit?.label||'服装')};}
-  return {kind:'',name:'未命名条目'};
+  if(type==='figure')return {kind:'figures',name:figure?.name||(globalThis.__dshTavernT?.("assetPackCatalogueUi.bcae1520") ?? "未命名人物")};
+  if(type==='outfit'){const outfit=figure?.outfits?.find(o=>o.key===rest.slice(1).join('/'));return {kind:'figures',name:(figure?.name||(globalThis.__dshTavernT?.("assetPackCatalogueUi.bcae1520") ?? "未命名人物"))+' · '+(outfit?.label||(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"))};}
+  return {kind:'',name:(globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目")};
 }
 // a 素材包合集 (a local ZIP or a link from the 素材库's batch export) installs
 // pack by pack through this same sheet (ConflictDialog: every check, choice and confirmation unchanged); the title counts
@@ -511,25 +511,25 @@ function PackSetInstall({binding,set,origin,onDone,onClose}) {
 const CAT_LOOK_PARTS=['upper','lower','shoes','accessory','full','back'];
 function catLookText(look) {
   const words=[...Object.values(look?.traits||{}),...(look?.outfits||[]).map(o=>{const text=CAT_LOOK_PARTS.map(k=>o[k]).filter(Boolean).join('，');return text&&(o.name?o.name+'：':'')+text;})].filter(Boolean).join('；');
-  const pictures=[look?.referenceImage,...(look?.outfits||[]).map(o=>o.characterOutfitImage)].filter(Boolean).map(image=>image.name||'未命名');
+  const pictures=[look?.referenceImage,...(look?.outfits||[]).map(o=>o.characterOutfitImage)].filter(Boolean).map(image=>image.name||(globalThis.__dshTavernT?.("common.35563060") ?? "未命名"));
   const text=words.length>100?words.slice(0,100)+'…':words;
-  return pictures.length?(text?text+'；':'')+'参考图：'+pictures.join('、').slice(0,60):text;
+  return pictures.length?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.8161420a", { p0: text?text+'；':'', p1: pictures.join('、').slice(0,60) }) : ((text?text+'；':'')+'参考图：'+pictures.join('、').slice(0,60))):text;
 }
 function CatLookDiff({row,adopted}) {
   return h('div',{className:'ap-cat-look'},h('strong',null,row.name),
-    h('p',{className:'ap-card-pack-line','data-chosen':!adopted||undefined},'本机：'+catLookText(row.local)),
-    h('p',{className:'ap-card-pack-line','data-chosen':adopted||undefined},'导入：'+catLookText(row.incoming)));
+    h('p',{className:'ap-card-pack-line','data-chosen':!adopted||undefined},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.1f7018c1", { p0: catLookText(row.local) }) : ('本机：'+catLookText(row.local)))),
+    h('p',{className:'ap-card-pack-line','data-chosen':adopted||undefined},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.9d923b5d", { p0: catLookText(row.incoming) }) : ('导入：'+catLookText(row.incoming)))));
 }
 function PackInstallSheet({preview,origin,step,busy,error,stale,onClose,onInstall,onRetry}) {
-  const choices=preview.choices||[],incoming=preview.incoming||{},manifest=incoming.manifest||{assets:[],figures:[]},name=manifest.name||'素材包';
+  const choices=preview.choices||[],incoming=preview.incoming||{},manifest=incoming.manifest||{assets:[],figures:[]},name=manifest.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包");
   const d=preview.distribution||null,remote=!!d,merge=preview.merge||null,current=preview.current||null,currentName=current?.manifest?.name||name;
   const kind=choices.includes('noop')?'same':choices.includes('update')?'update':choices.includes('install')?'install':'copy';
   const [keep,setKeep]=React.useState(false);
   const decision={same:'noop',install:'install',copy:'keep-both',update:keep?'keep-both':'update'}[kind],replacing=decision==='update';
   const looks=replacing?(preview.figureLooks||[]):[],[keepLooks,setKeepLooks]=React.useState(false);
   const fromVersion=current?.distribution?.version,toVersion=d?.version;
-  const title=(replacing?'更新素材包':kind==='same'?'已经安装过了':'安装素材包')+(step?' '+(step.index+1)+'/'+step.count:'');
-  const action=kind==='same'?'完成':replacing?(remote?'更新':'替换'):keep?'另存一份':'安装';
+  const title=(replacing?(globalThis.__dshTavernT?.("assetPackCatalogueUi.7f7337be") ?? "更新素材包"):kind==='same'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.bf7e626f") ?? "已经安装过了"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.c38e9a49") ?? "安装素材包"))+(step?' '+(step.index+1)+'/'+step.count:'');
+  const action=kind==='same'?(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"):replacing?(remote?(globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"):(globalThis.__dshTavernT?.("common.855241c2") ?? "替换")):keep?(globalThis.__dshTavernT?.("common.f5e16bb7") ?? "另存一份"):(globalThis.__dshTavernT?.("common.087db63a") ?? "安装");
   // Only what the user would lose is listed: edited items the author removed (catalogue) or items missing from the file (ZIP).
   const losses=!replacing?[]:merge?(merge.removedEdited||[]).map(key=>catMergeItem(key,current)):catRemovedLocal(preview);
   const widgets=[...new Set((preview.scriptRisk||[]).map(r=>r.widgetName).filter(Boolean))],scripts=decision!=='noop'&&(preview.scriptRisk||[]).length>0;
@@ -537,42 +537,42 @@ function PackInstallSheet({preview,origin,step,busy,error,stale,onClose,onInstal
   const versions=replacing&&!!fromVersion&&!!toVersion&&fromVersion!==toVersion,unofficial=remote&&!d.official&&kind!=='same';
   const sub=versions?h(CatSub,{className:'ap-cat-versions'},fromVersion,h(Glyph,{name:'arrow'}),toVersion):contents?h(CatSub,null,contents):null;
   let lead=null;
-  if(replacing)lead=merge?(merge.wholePackReplacement===false?'新版本会替换现在的内容，你开关过的条目和触发设置会保留。':'新版本会替换整个素材包。你开关过的条目和触发设置会保留，其它改动（比如改过的名字、备注）会换成作者的版本。'):
-    '会用这个文件替换已安装的「'+currentName+'」，你对它做过的修改都不会保留。';
-  else if(kind==='update')lead='会另存为一份新的素材包，原来的「'+currentName+'」保持不变。'+(remote?'新的一份不会再收到更新。':'');
-  else if(kind==='copy')lead='里面的人物和已安装的素材包重复，会另存为一份新的素材包。';
-  else if(kind==='same')lead='和已安装的内容完全相同。';
-  const source=!remote?'本机文件':d.official?'官方素材目录':d.catalogueUrl?catHost(d.catalogueUrl)+'（非官方目录）':'网址（非官方）';
+  if(replacing)lead=merge?(merge.wholePackReplacement===false?(globalThis.__dshTavernT?.("assetPackCatalogueUi.f9b2a37d") ?? "新版本会替换现在的内容，你开关过的条目和触发设置会保留。"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.b49fead7") ?? "新版本会替换整个素材包。你开关过的条目和触发设置会保留，其它改动（比如改过的名字、备注）会换成作者的版本。")):
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.f1603e8d", { p0: currentName }) : ('会用这个文件替换已安装的「'+currentName+'」，你对它做过的修改都不会保留。'));
+  else if(kind==='update')lead=(globalThis.__dshTavernT?.("assetPackCatalogueUi.fdf75c74") ?? "会另存为一份新的素材包，原来的「")+currentName+(globalThis.__dshTavernT?.("assetPackCatalogueUi.b8312937") ?? "」保持不变。")+(remote?(globalThis.__dshTavernT?.("assetPackCatalogueUi.95f19f3f") ?? "新的一份不会再收到更新。"):'');
+  else if(kind==='copy')lead=(globalThis.__dshTavernT?.("assetPackCatalogueUi.5e663974") ?? "里面的人物和已安装的素材包重复，会另存为一份新的素材包。");
+  else if(kind==='same')lead=(globalThis.__dshTavernT?.("assetPackCatalogueUi.caa25fd8") ?? "和已安装的内容完全相同。");
+  const source=!remote?(globalThis.__dshTavernT?.("assetPackCatalogueUi.1f4213a5") ?? "本机文件"):d.official?(globalThis.__dshTavernT?.("assetPackCatalogueUi.988c8fac") ?? "官方素材目录"):d.catalogueUrl?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.a623ce4c", { p0: catHost(d.catalogueUrl) }) : (catHost(d.catalogueUrl)+'（非官方目录）')):(globalThis.__dshTavernT?.("assetPackCatalogueUi.316f35a4") ?? "网址（非官方）");
   // 「详情」 leaves out what the hero already says (the version change, 官方素材 · 文件完整); with nothing left it is not shown.
   const facts=[
-    !!(fromVersion||toVersion)&&!versions&&h(CatFact,{key:'version',label:'版本'},toVersion||fromVersion),
-    !(remote&&d.official)&&h(CatFact,{key:'source',label:'来源'},source),
-    !!origin?.url&&h(CatFact,{key:'url',label:'下载地址'},h(CatUrl,{url:origin.url})),
-    remote&&!!d.sourceId&&!(d.official&&d.integrity==='sha256')&&h(CatFact,{key:'sha',label:'文件指纹'},d.integrity==='sha256'?'已核对，文件完整':CAT_TEXT.noFingerprint),
+    !!(fromVersion||toVersion)&&!versions&&h(CatFact,{key:'version',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.989d1aff") ?? "版本")},toVersion||fromVersion),
+    !(remote&&d.official)&&h(CatFact,{key:'source',label:(globalThis.__dshTavernT?.("common.c63f79e6") ?? "来源")},source),
+    !!origin?.url&&h(CatFact,{key:'url',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.581bbd6b") ?? "下载地址")},h(CatUrl,{url:origin.url})),
+    remote&&!!d.sourceId&&!(d.official&&d.integrity==='sha256')&&h(CatFact,{key:'sha',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.4efd579d") ?? "文件指纹")},d.integrity==='sha256'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.8c66d2d0") ?? "已核对，文件完整"):CAT_TEXT.noFingerprint),
     ...catContentRows(manifest,incoming.figures).map(([k,names])=>h(CatFact,{key:k,label:kinds[k]},names))].filter(Boolean);
-  const foot=h(React.Fragment,null,h(Button,{disabled:busy,onClick:onClose},'取消'),
-    h(Button,{primary:true,disabled:busy||stale,onClick:()=>onInstall(decision,keepLooks?[]:looks.map(row=>row.figureId))},catBusyLabel(busy,busy?(replacing?'正在更新…':'正在安装…'):action)));
+  const foot=h(React.Fragment,null,h(Button,{disabled:busy,onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+    h(Button,{primary:true,disabled:busy||stale,onClick:()=>onInstall(decision,keepLooks?[]:looks.map(row=>row.figureId))},catBusyLabel(busy,busy?(replacing?(globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.e0ce99ef") ?? "正在安装…")):action)));
   return h(CatSheet,{title,className:'ap-cat-install-sheet',onClose,busy,foot,initialFocus:'dialog'},
     h(CatHero,{name:replacing?currentName:name,kind:catLeadKind(manifest)},sub,
-      remote&&d.official&&h(CatNote,null,'官方素材'+(d.integrity==='sha256'?' · 文件完整':''))),
+      remote&&d.official&&h(CatNote,null,(globalThis.__dshTavernT?.("assetPackCatalogueUi.2d7e7834") ?? "官方素材")+(d.integrity==='sha256'?(globalThis.__dshTavernT?.("assetPackCatalogueUi.e81786a3") ?? " · 文件完整"):''))),
     unofficial&&h(CatBand,null,CAT_TEXT.unofficial),
     lead&&h('p',{className:'ap-cat-lead'},lead),
     // The list is the content (no count of it); the sentence only says what happens to it.
-    losses.length>0&&h(CatBand,{list:h(CatItems,{items:losses})},merge&&!merge.withoutBaseline?'更新后，下面这些你改过的内容会消失：':merge?'更新后，下面这些会被删除：':'替换后，下面这些会被删除：'),
-    looks.length>0&&h('div',{className:'ap-cat-looks'},h('p',{className:'ap-cat-lead'},keepLooks?looks.length+' 个人物的外貌和导入的不同，保留本机的。':looks.length+' 个人物的外貌会按导入的更新。'),
-      h(CatMore,{label:'查看差异'},looks.map(row=>h(CatLookDiff,{key:row.figureId,row,adopted:!keepLooks})),
-        h('p',{className:'ap-cat-switch'},h(Button,{className:'ap-link',disabled:busy,onClick:()=>setKeepLooks(!keepLooks)},keepLooks?'改回按导入的更新':'保留本机的外貌')))),
-    kind==='update'&&!stale&&h('p',{className:'ap-cat-switch'},h(Button,{className:'ap-link',disabled:busy,onClick:()=>setKeep(!keep)},keep?(remote?'改回更新原来的':'改回替换原来的'):'改为另存一份')),
+    losses.length>0&&h(CatBand,{list:h(CatItems,{items:losses})},merge&&!merge.withoutBaseline?(globalThis.__dshTavernT?.("assetPackCatalogueUi.4f36bdbb") ?? "更新后，下面这些你改过的内容会消失："):merge?(globalThis.__dshTavernT?.("assetPackCatalogueUi.dea4383a") ?? "更新后，下面这些会被删除："):(globalThis.__dshTavernT?.("common.98a6e01d") ?? "替换后，下面这些会被删除：")),
+    looks.length>0&&h('div',{className:'ap-cat-looks'},h('p',{className:'ap-cat-lead'},keepLooks?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.ff30fcb0", { p0: looks.length }) : (looks.length+' 个人物的外貌和导入的不同，保留本机的。')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.cf85a9f9", { p0: looks.length }) : (looks.length+' 个人物的外貌会按导入的更新。'))),
+      h(CatMore,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.27e029bf") ?? "查看差异")},looks.map(row=>h(CatLookDiff,{key:row.figureId,row,adopted:!keepLooks})),
+        h('p',{className:'ap-cat-switch'},h(Button,{className:'ap-link',disabled:busy,onClick:()=>setKeepLooks(!keepLooks)},keepLooks?(globalThis.__dshTavernT?.("assetPackCatalogueUi.5c657be2") ?? "改回按导入的更新"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.71fc35db") ?? "保留本机的外貌"))))),
+    kind==='update'&&!stale&&h('p',{className:'ap-cat-switch'},h(Button,{className:'ap-link',disabled:busy,onClick:()=>setKeep(!keep)},keep?(remote?(globalThis.__dshTavernT?.("assetPackCatalogueUi.36a9b4f2") ?? "改回更新原来的"):(globalThis.__dshTavernT?.("assetPackCatalogueUi.945fabca") ?? "改回替换原来的")):(globalThis.__dshTavernT?.("assetPackCatalogueUi.08d6232e") ?? "改为另存一份"))),
     // Program files outside a 模组: the 非官方来源 band already says 「请只安装…」, so the note only stands alone.
-    scripts&&(widgets.length?h(CatNote,{kind:'widgets'},'含模组'+widgets.map(w=>'「'+w+'」').join('')+'。'+CAT_TEXT.widgetRisk):!unofficial&&h(CatNote,{icon:'note'},'含程序文件。第三方程序可能有安全风险，请只安装你信任的素材包。')),
-    stale&&h(CatBand,{role:'alert'},CAT_TEXT.stale,onRetry&&h(Button,{className:'ap-link ap-cat-band-action',disabled:busy,onClick:onRetry},'重新下载')),
+    scripts&&(widgets.length?h(CatNote,{kind:'widgets'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9c5b7ad0", { p0: widgets.map(w=>'「'+w+'」').join(''), p1: CAT_TEXT.widgetRisk }) : ('含模组'+widgets.map(w=>'「'+w+'」').join('')+'。'+CAT_TEXT.widgetRisk))):!unofficial&&h(CatNote,{icon:'note'},(globalThis.__dshTavernT?.("assetPackCatalogueUi.a4109f96") ?? "含程序文件。第三方程序可能有安全风险，请只安装你信任的素材包。"))),
+    stale&&h(CatBand,{role:'alert'},CAT_TEXT.stale,onRetry&&h(Button,{className:'ap-link ap-cat-band-action',disabled:busy,onClick:onRetry},(globalThis.__dshTavernT?.("assetPackCatalogueUi.2b22765b") ?? "重新下载"))),
     h(ErrorBox,{error:error}),
     facts.length>0&&h(CatMore,null,h(CatFacts,null,facts)));
 }
 
 // ---------- 素材目录 (shared by the 获取素材包 list and the update sheet) ----------
 const sourceOrder=sources=>[...sources.filter(s=>s.official),...sources.filter(s=>!s.official)];
-const sourceName=(source,catalogue)=>catalogue?.catalogue?.title||(source.official?'官方素材目录':catHost(source.url)||'素材目录');
+const sourceName=(source,catalogue)=>catalogue?.catalogue?.title||(source.official?(globalThis.__dshTavernT?.("assetPackCatalogueUi.988c8fac") ?? "官方素材目录"):catHost(source.url)||(globalThis.__dshTavernT?.("assetPackCatalogueUi.10c5cf29") ?? "素材目录"));
 function catPackState(pack,installed) {
   const mine=installed.get(pack.id);if(!mine)return {kind:'none'};
   const d=mine.distribution;if(!d?.sourceId||d.sourceId!==pack.sourceId)return {kind:'other'};
@@ -583,10 +583,10 @@ function catPackState(pack,installed) {
   return {kind:'current'};
 }
 function CatStateChip({state}) {
-  if(state.kind==='update')return h(CatChip,{tone:'update',icon:'arrow'},'可更新 '+state.to);
-  if(state.kind==='changed')return h(CatWarn,{title:'发布者换了文件却没有改版本号'},'暂时无法更新');
+  if(state.kind==='update')return h(CatChip,{tone:'update',icon:'arrow'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.0545833b", { p0: state.to }) : ('可更新 '+state.to)));
+  if(state.kind==='changed')return h(CatWarn,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.8cc3b3d0") ?? "发布者换了文件却没有改版本号")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.beb524c3") ?? "暂时无法更新"));
   if(state.kind==='none')return null;
-  return h(CatChip,{tone:'installed',icon:'check'},'已安装');
+  return h(CatChip,{tone:'installed',icon:'check'},(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb88ff57") ?? "已安装"));
 }
 // Detail: 封面, name, one line of facts and the primary action; download source / 加速镜像 only when there is a choice;
 // licence, source catalogue, exact link and 文件指纹 in 「详情」. `sheet` = inside the update sheet (centred, action at the foot).
@@ -598,7 +598,7 @@ function CatalogueDetail({binding,pack,catalogue,source,installed,onBack,onStart
   const useMirror=canMirror&&mirror==='mirror',final=download?(useMirror?prefix+download.url:download.url):'';
   const state=catPackState(pack,installed),unsupported=pack.compatibility&&!pack.compatibility.supported,credits=pack.credits.map(c=>c.name).join('、');
   const blocked=unsupported||['ahead','changed','current'].includes(state.kind);
-  const action={none:'安装',other:'安装这个版本',update:'更新到 '+state.to,current:catalogue?.stale?'已安装':'已是最新',ahead:'已安装较新的版本',changed:'暂时无法更新'}[state.kind];
+  const action={none:(globalThis.__dshTavernT?.("common.087db63a") ?? "安装"),other:(globalThis.__dshTavernT?.("assetPackCatalogueUi.06f3eb08") ?? "安装这个版本"),update:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c2a01f8c", { p0: state.to }) : ('更新到 '+state.to)),current:catalogue?.stale?(globalThis.__dshTavernT?.("assetPackCatalogueUi.eb88ff57") ?? "已安装"):(globalThis.__dshTavernT?.("common.5985ee9a") ?? "已是最新"),ahead:(globalThis.__dshTavernT?.("assetPackCatalogueUi.3c83b206") ?? "已安装较新的版本"),changed:(globalThis.__dshTavernT?.("assetPackCatalogueUi.beb524c3") ?? "暂时无法更新")}[state.kind];
   async function start(){
     setFailed(null);
     const jobId=await work.task(async()=>{try{return await startCatalogueDownload(binding,{mode:state.kind==='none'?'catalogue':'update',label:pack.title,size:pack.size,version:pack.version,mirror:useMirror,packId:pack.id,
@@ -611,23 +611,23 @@ function CatalogueDetail({binding,pack,catalogue,source,installed,onBack,onStart
   const actions=h('div',{className:'ap-actions ap-cat-detail-actions','data-foot':footAction||undefined},h(Button,{primary:!blocked,disabled:blocked||work.busy||!download,onClick:start},catBusyLabel(work.busy,action)));
   // 「详情」: only what the hero line (version · size · authors) does not already say.
   const more=h(CatMore,null,h(CatFacts,null,
-    !credits&&h(CatFact,{label:'作者'},'未注明'),
-    h(CatFact,{label:'使用许可'},pack.licence.id),
-    h(CatFact,{label:'来源目录'},sourceName(source,catalogue)+(host?'（'+host+'）':'')),
-    final&&h(CatFact,{label:'下载地址'},h(CatUrl,{url:final})),
-    h(CatFact,{label:'文件指纹'},pack.sha256?'目录已提供，下载完会核对':CAT_TEXT.noFingerprint)));
+    !credits&&h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.698bea51") ?? "作者")},(globalThis.__dshTavernT?.("assetPackCatalogueUi.301c2466") ?? "未注明")),
+    h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.21f63f61") ?? "使用许可")},pack.licence.id),
+    h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.c1e1cfb8") ?? "来源目录")},sourceName(source,catalogue)+(host?'（'+host+'）':'')),
+    final&&h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.581bbd6b") ?? "下载地址")},h(CatUrl,{url:final})),
+    h(CatFact,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.4efd579d") ?? "文件指纹")},pack.sha256?(globalThis.__dshTavernT?.("assetPackCatalogueUi.cb077639") ?? "目录已提供，下载完会核对"):CAT_TEXT.noFingerprint)));
   return h('div',{className:'ap-cat-detail','data-sheet':sheet||undefined},
     onBack&&h(Button,{className:'ap-back',onClick:onBack},h(Glyph,{name:'back'}),sourceName(source,catalogue)),
     h(CatHero,{name:pack.title,row:!sheet},
       state.kind==='update'&&h(CatSub,{className:'ap-cat-versions'},state.from,h(Glyph,{name:'arrow'}),state.to),
       meta?h(CatSub,null,meta):null),
     !pack.official&&h(CatBand,null,CAT_TEXT.unofficial),
-    unsupported&&h(CatBand,null,'需要更新 DSH Tavern 后才能安装这个素材包。'),
-    state.kind==='changed'&&h(CatBand,null,'发布者换了文件却没有改版本号。请等发布者发布新版本。'),
+    unsupported&&h(CatBand,null,(globalThis.__dshTavernT?.("assetPackCatalogueUi.ab25bd74") ?? "需要更新 DSH Tavern 后才能安装这个素材包。")),
+    state.kind==='changed'&&h(CatBand,null,(globalThis.__dshTavernT?.("assetPackCatalogueUi.8587a720") ?? "发布者换了文件却没有改版本号。请等发布者发布新版本。")),
     (pack.downloads.length>1||prefix)&&h('div',{className:'ap-cat-choices'},
-      pack.downloads.length>1&&h(Row,{label:'下载源'},h(CatSelect,{label:'下载源',value:download?.id,onChange:setDownloadId,options:pack.downloads.map(d=>({value:d.id,label:d.label,hint:catHost(d.url)}))})),
-      prefix&&h(Row,{label:'加速镜像',help:'经你在「目录来源」里设置的第三方加速镜像下载，下载完会核对文件。'},
-        h(Segmented,{className:'ap-cat-segment',label:'下载方式',value:useMirror?'mirror':'direct',onChange:setMirror,options:[['direct','直接下载'],['mirror','经加速镜像',!canMirror,!canMirror?'目录没有提供文件指纹':undefined]]}))),
+      pack.downloads.length>1&&h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.abdb438f") ?? "下载源")},h(CatSelect,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.abdb438f") ?? "下载源"),value:download?.id,onChange:setDownloadId,options:pack.downloads.map(d=>({value:d.id,label:d.label,hint:catHost(d.url)}))})),
+      prefix&&h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.0ee5187d") ?? "加速镜像"),help:(globalThis.__dshTavernT?.("assetPackCatalogueUi.75179a1e") ?? "经你在「目录来源」里设置的第三方加速镜像下载，下载完会核对文件。")},
+        h(Segmented,{className:'ap-cat-segment',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.2b2c675b") ?? "下载方式"),value:useMirror?'mirror':'direct',onChange:setMirror,options:[['direct',(globalThis.__dshTavernT?.("assetPackCatalogueUi.031b7e27") ?? "直接下载")],['mirror',(globalThis.__dshTavernT?.("assetPackCatalogueUi.e6a394fc") ?? "经加速镜像"),!canMirror,!canMirror?(globalThis.__dshTavernT?.("assetPackCatalogueUi.9eae5794") ?? "目录没有提供文件指纹"):undefined]]}))),
     failed&&h(ErrorBox,{error:catErrorText(failed)}),h(ErrorBox,{error:!failed&&work.error}),
     footAction?h(React.Fragment,null,more,actions):h(React.Fragment,null,actions,more));
 }
@@ -640,9 +640,9 @@ function CatalogueUpdateSheet({binding,packs,packId,sourceId,onClose,onStarted})
   const source=store.settings?.values.sources.find(s=>s.sourceId===sourceId)||{sourceId,url:'',official:!!catalogue?.official};
   const installed=new Map((packs||[]).map(p=>[p.manifest.id,p]));
   // The detail's own action row carries 「更新到 x」 (fixed at the bottom of the sheet).
-  return h(CatSheet,{title:'有新版本',className:'ap-cat-update-sheet',onClose,initialFocus:'dialog'},
-    loaded?.error&&!catalogue?h(ErrorBox,{error:'目录暂时打不开：'+catErrorText(loaded.error),reload:()=>refreshCatalogueSource(binding,sourceId)}):
-    !catalogue?h(Loading):!pack?h('p',{className:'ap-cat-quiet'},'目录里已经没有「'+(mine?.manifest.name||'这个素材包')+'」了'):
+  return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.bd26894e") ?? "有新版本"),className:'ap-cat-update-sheet',onClose,initialFocus:'dialog'},
+    loaded?.error&&!catalogue?h(ErrorBox,{error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.493b14c9", { p0: catErrorText(loaded.error) }) : ('目录暂时打不开：'+catErrorText(loaded.error))),reload:()=>refreshCatalogueSource(binding,sourceId)}):
+    !catalogue?h(Loading):!pack?h('p',{className:'ap-cat-quiet'},(globalThis.__dshTavernT?.("assetPackCatalogueUi.61178d54") ?? "目录里已经没有「")+(mine?.manifest.name||(globalThis.__dshTavernT?.("assetPackCatalogueUi.c0e4f34d") ?? "这个素材包"))+(globalThis.__dshTavernT?.("assetPackCatalogueUi.c79860cc") ?? "」了")):
     h(CatalogueDetail,{key:pack.version,binding,pack,catalogue,source,installed,onStarted,sheet:true}));
 }
 
@@ -653,34 +653,34 @@ function CatalogueSourcesSheet({binding,adding,onClose}) {
   React.useEffect(()=>{if(draft!==null)input.current?.focus?.();},[draft===null]);
   const settings=store.settings,values=settings?.values,sources=values?sourceOrder(values.sources):[];
   const save=make=>work.task(()=>saveCatalogueSettings(binding,make));
-  async function add(){const url=catHttps(draft);if(!url)return setProblem('请输入以 https:// 开头的目录地址');if(sources.some(s=>s.url===url))return setProblem('这个目录已经添加过了');
+  async function add(){const url=catHttps(draft);if(!url)return setProblem((globalThis.__dshTavernT?.("assetPackCatalogueUi.177f71af") ?? "请输入以 https:// 开头的目录地址"));if(sources.some(s=>s.url===url))return setProblem((globalThis.__dshTavernT?.("assetPackCatalogueUi.14bdca0c") ?? "这个目录已经添加过了"));
     setProblem('');if(await save(v=>({...v,sources:[...v.sources,{url,enabled:true}]})))setDraft(null);}
   const known=new Map();for(const {value} of store.catalogues.values())for(const p of value?.packs||[])for(const d of p.downloads)if(!known.has(d.id))known.set(d.id,d.label);
   if(values?.preferredDownloadId&&!known.has(values.preferredDownloadId))known.set(values.preferredDownloadId,values.preferredDownloadId);
   const catalogueOf=id=>store.catalogues.get(id)?.value;
-  return h(CatSheet,{title:'目录来源',className:'ap-cat-sources-sheet',onClose,busy:false,initialFocus:adding?'control':'dialog'},
+  return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackCatalogueUi.9472d27e") ?? "目录来源"),className:'ap-cat-sources-sheet',onClose,busy:false,initialFocus:adding?'control':'dialog'},
     !settings?(store.settingsError?h(ErrorBox,{error:catErrorText(store.settingsError),reload:()=>loadCatalogueSettings(binding).catch(()=>{})}):h(Loading,{shape:'fields',count:4})):h(React.Fragment,null,
-      h('section',{className:'ap-section ap-cat-section'},h('header',{className:'ap-section-head'},h('h3',null,'素材目录'),work.busy&&h(Spinner)),
+      h('section',{className:'ap-section ap-cat-section'},h('header',{className:'ap-section-head'},h('h3',null,(globalThis.__dshTavernT?.("assetPackCatalogueUi.10c5cf29") ?? "素材目录")),work.busy&&h(Spinner)),
         sources.length>0&&h('ul',{className:'ap-cat-source-list'},sources.map(s=>h('li',{key:s.sourceId,className:'ap-cat-source-row','data-off':!s.enabled||undefined},
           h('span',{className:'ap-cat-source-text'},h('strong',null,sourceName(s,catalogueOf(s.sourceId))),h('code',null,s.url)),
           h(CatOrigin,{official:s.official}),
-          h('button',{type:'button',className:'ap-cat-toggle','aria-pressed':s.enabled,'aria-label':(s.enabled?'停用 ':'启用 ')+sourceName(s,catalogueOf(s.sourceId)),disabled:work.busy,
-            onClick:()=>save(v=>({...v,sources:v.sources.map(x=>x.sourceId===s.sourceId?{...x,enabled:!s.enabled}:x)}))},h(Glyph,{name:s.enabled?'stateCard':'stateOff'}),s.enabled?'启用':'关闭'),
-          s.official?h('span',{className:'ap-cat-remove-gap'}):h(IconButton,{icon:'remove',label:'移除 '+sourceName(s,catalogueOf(s.sourceId)),disabled:work.busy,onClick:()=>hiddenConfirms.has('catalogue-source')?removeSource(s):setRemoving(s)})))),
+          h('button',{type:'button',className:'ap-cat-toggle','aria-pressed':s.enabled,'aria-label':(s.enabled?(globalThis.__dshTavernT?.("assetPackCatalogueUi.ef99beda") ?? "停用 "):(globalThis.__dshTavernT?.("assetPackCatalogueUi.0f4b3a3c") ?? "启用 "))+sourceName(s,catalogueOf(s.sourceId)),disabled:work.busy,
+            onClick:()=>save(v=>({...v,sources:v.sources.map(x=>x.sourceId===s.sourceId?{...x,enabled:!s.enabled}:x)}))},h(Glyph,{name:s.enabled?'stateCard':'stateOff'}),s.enabled?(globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"):(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")),
+          s.official?h('span',{className:'ap-cat-remove-gap'}):h(IconButton,{icon:'remove',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: sourceName(s,catalogueOf(s.sourceId)) }) : ('移除 '+sourceName(s,catalogueOf(s.sourceId)))),disabled:work.busy,onClick:()=>hiddenConfirms.has('catalogue-source')?removeSource(s):setRemoving(s)})))),
         // InlineAdd — the dashed ＋ becomes the address box in place.
         h(InlineAdd,{open:draft!==null,onOpen:()=>{setDraft('');setProblem('');},onCancel:()=>{setDraft(null);setProblem('');},onConfirm:add,
             value:draft||'',onChange:v=>{setDraft(v);setProblem('');},inputRef:input,className:'ap-pack-row is-new ap-cat-new-source',inputClassName:'ap-new-input',
-            label:'目录地址',placeholder:'https://',spellCheck:false,busy:work.busy,tile:h(CatAddTile,{label:'添加目录来源',className:'ap-cat-add-row'})},
-          h(Button,{className:'ap-solid-pill',disabled:work.busy||!(draft||'').trim(),onClick:add},'添加'),h(IconButton,{icon:'close',label:'取消添加',onClick:()=>{setDraft(null);setProblem('');}})),
+            label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.b2229991") ?? "目录地址"),placeholder:'https://',spellCheck:false,busy:work.busy,tile:h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.97189645") ?? "添加目录来源"),className:'ap-cat-add-row'})},
+          h(Button,{className:'ap-solid-pill',disabled:work.busy||!(draft||'').trim(),onClick:add},(globalThis.__dshTavernT?.("common.94191ce2") ?? "添加")),h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.5e115ca3") ?? "取消添加"),onClick:()=>{setDraft(null);setProblem('');}})),
         problem&&h('p',{role:'alert',className:'ap-cat-problem'},problem)),
-      h('section',{className:'ap-section ap-cat-section'},h('header',{className:'ap-section-head'},h('h3',null,'下载')),
-        h(Row,{label:'首选下载源',help:'同一个素材包有多个下载地址时，默认用这一个；安装时还可以换。'},
-          h(CatSelect,{label:'首选下载源',value:values.preferredDownloadId||'',disabled:work.busy,onChange:id=>save(v=>({...v,preferredDownloadId:id})),options:[{value:'',label:'目录默认'},...[...known].map(([value,label])=>({value,label}))]})),
-        h(Row,{label:'加速镜像',htmlFor:'ap-cat-mirror',help:'第三方加速下载地址，下载时加在原链接前面，下载完仍会核对文件。'},
-          h(CommitInput,{id:'ap-cat-mirror',className:'ap-cat-mono',value:values.mirrorPrefix||'',placeholder:'https://',spellCheck:false,validate:v=>v.trim()&&!catHttps(v)?'请输入 https 地址':'',onCommit:v=>save(x=>({...x,mirrorPrefix:v.trim()?catHttps(v):''}))}),
-          values.mirrorPrefix&&h(IconButton,{icon:'close',label:'清除加速镜像',disabled:work.busy,onClick:()=>save(v=>({...v,mirrorPrefix:''}))})),
-        values.mirrorPrefix&&h('div',{className:'ap-cat-mirror-example'},h('span',null,'下载时的地址会像这样'),h(CatUrl,{url:values.mirrorPrefix+'https://github.com/example/packs/releases/download/v1.0.0/pack.zip'}))),
+      h('section',{className:'ap-section ap-cat-section'},h('header',{className:'ap-section-head'},h('h3',null,(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"))),
+        h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.774dc47d") ?? "首选下载源"),help:(globalThis.__dshTavernT?.("assetPackCatalogueUi.a4cba4cc") ?? "同一个素材包有多个下载地址时，默认用这一个；安装时还可以换。")},
+          h(CatSelect,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.774dc47d") ?? "首选下载源"),value:values.preferredDownloadId||'',disabled:work.busy,onChange:id=>save(v=>({...v,preferredDownloadId:id})),options:[{value:'',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.70b2307a") ?? "目录默认")},...[...known].map(([value,label])=>({value,label}))]})),
+        h(Row,{label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.0ee5187d") ?? "加速镜像"),htmlFor:'ap-cat-mirror',help:(globalThis.__dshTavernT?.("assetPackCatalogueUi.d3eb811e") ?? "第三方加速下载地址，下载时加在原链接前面，下载完仍会核对文件。")},
+          h(CommitInput,{id:'ap-cat-mirror',className:'ap-cat-mono',value:values.mirrorPrefix||'',placeholder:'https://',spellCheck:false,validate:v=>v.trim()&&!catHttps(v)?(globalThis.__dshTavernT?.("assetPackCatalogueUi.f44c8f45") ?? "请输入 https 地址"):'',onCommit:v=>save(x=>({...x,mirrorPrefix:v.trim()?catHttps(v):''}))}),
+          values.mirrorPrefix&&h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("assetPackCatalogueUi.2f96d111") ?? "清除加速镜像"),disabled:work.busy,onClick:()=>save(v=>({...v,mirrorPrefix:''}))})),
+        values.mirrorPrefix&&h('div',{className:'ap-cat-mirror-example'},h('span',null,(globalThis.__dshTavernT?.("assetPackCatalogueUi.a0a44612") ?? "下载时的地址会像这样")),h(CatUrl,{url:values.mirrorPrefix+'https://github.com/example/packs/releases/download/v1.0.0/pack.zip'}))),
       h(ErrorBox,{error:work.error})),
-    removing&&h(ConfirmDialog,{title:'移除「'+sourceName(removing,catalogueOf(removing.sourceId))+'」？',body:'已安装的素材包会保留，但不再从这个目录检查更新。',confirmLabel:'移除',danger:true,hide:'catalogue-source',onClose:()=>setRemoving(null),
+    removing&&h(ConfirmDialog,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCatalogueUi.c38380e6", { p0: sourceName(removing,catalogueOf(removing.sourceId)) }) : ('移除「'+sourceName(removing,catalogueOf(removing.sourceId))+'」？')),body:(globalThis.__dshTavernT?.("assetPackCatalogueUi.933fa246") ?? "已安装的素材包会保留，但不再从这个目录检查更新。"),confirmLabel:(globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"),danger:true,hide:'catalogue-source',onClose:()=>setRemoving(null),
       onConfirm:()=>saveCatalogueSettings(binding,v=>({...v,sources:v.sources.filter(x=>x.sourceId!==removing.sourceId)}))}));
 }

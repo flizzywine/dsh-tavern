@@ -5,7 +5,6 @@ import { BUILTIN_PRESETS } from './presets.js'
 import QWEN_VOICES from '../shared/qwen-voices.json' with { type: 'json' }
 
 // system voices from the official list (help.aliyun.com/zh/model-studio/qwen-tts-voice-list).
-// Names containing spaces (Eldric Sage, Ono Anna, Radio Gol) are omitted: the voice validator rejects them.
 const QWEN_LANGUAGES = ['zh', 'en', 'fr', 'de', 'ru', 'it', 'es', 'pt', 'ja', 'ko']
 // Only offer the verified Bella-compatible model; saved instruct presets remain readable.
 export const QWEN_MODELS = Object.freeze([{ id: 'qwen3-tts-flash', label: 'Qwen3-TTS Flash', instruct: false }])

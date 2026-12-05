@@ -3,7 +3,9 @@ import assert from 'node:assert/strict'
 import {fork} from 'node:child_process'
 import {EventEmitter} from 'node:events'
 import {createServerScriptExecutor} from '../tavern-plugin/lib/domain/server-script-executor.js'
+import {createTavernScriptDispatch} from '../tavern-plugin/lib/domain/tavern-script-dispatch.js'
 import {registerTavernHttpRoutes} from '../tavern-plugin/lib/http/routes.js'
+import {createTemplateHandlers} from '../tavern-plugin/lib/rpc/template.js'
 
 class FakeChild extends EventEmitter {
   constructor(){ super(); this.connected = true; this.sent = []; this.killed = false; this.stderr = { setEncoding(){}, on(){} } }
@@ -127,8 +129,9 @@ test('a worker reads the pinned session and streamed vendor assets without brows
   assert.deepEqual(seen, { method: 'getSession', args: { sessionId: 's1' }, authority: { origin: undefined } })
   const asset = await request(2, '/api/dsh-tavern/vendor/runtime-assets/zod/index.mjs')
   assert.equal(asset.status, 200)
-  assert.equal(Number(asset.headers['content-length']), Buffer.from(asset.body, 'base64').length)
-  assert.ok(Buffer.from(asset.body, 'base64').length > 0)
+  assert.ok(Buffer.isBuffer(asset.body))
+  assert.equal(Number(asset.headers['content-length']), asset.body.length)
+  assert.ok(asset.body.length > 0)
   assert.equal((await request(3, '/api/dsh-tavern/getSessionOther', 'POST')).status, 403)
 })
 
@@ -166,4 +169,248 @@ test('an unhandled card promise rejection is reported and leaves the worker resp
   for (let attempt = 0; attempt < 100 && worker.exitCode === null && !(ready && reported && written); attempt++) await delay(100)
   assert.equal(worker.exitCode, null, 'the card error must not exit the worker')
   assert.deepEqual({ ready, reported, written }, { ready: true, reported: true, written: true })
+})
+
+test('the card-script worker preserves response bytes, headers and empty status bodies', { timeout: 15_000 }, async t => {
+  const binary = Buffer.from([0x00, 0xff, 0xc3, 0x28, 0x80])
+  const text = '幻想乡 ✨'
+  const report = Promise.withResolvers()
+  let route
+  registerTavernHttpRoutes({
+    ctx: { get: () => undefined }, str: String, runtimeReadiness: { ok: true }, exposeHandler: fn => { route = fn },
+    async dispatch(method, args) {
+      if (method === 'getSession') return { view: { chatId: 'fixture',
+        tavernHelper: { chatId: 'fixture', messages: [] }, tavernHelperScripts: [{ id: 'fixture', content: `
+          (async () => {
+            try {
+              const version = await (await fetch('/version')).json();
+              const refused = await fetch('/api/dsh-tavern/not-an-allowed-route');
+              const refusal = await refused.json();
+              const asset = await fetch('/api/dsh-tavern/vendor/ipc-test/binary');
+              const unicode = await (await fetch('/api/dsh-tavern/vendor/ipc-test/json')).json();
+              const empty = await fetch('/api/dsh-tavern/vendor/ipc-test/empty');
+              await replaceVariables({ result: { version, refusal: [refused.status, refusal.ok],
+                bytes: Array.from(new Uint8Array(await asset.arrayBuffer())), type: asset.headers.get('content-type'),
+                unicode, empty: [empty.status, empty.body === null, (await empty.arrayBuffer()).byteLength] } }, { type: 'chat' });
+            } catch (error) {
+              await replaceVariables({ error: String(error) }, { type: 'chat' });
+            }
+          })();
+        ` }] } }
+      if (method === 'updateTavernHelperVariables') report.resolve(args)
+      if (method === 'claimTavernScriptWork') return { active: true, ready: args.ready, event: null }
+      return {}
+    },
+  })
+  const executor = createServerScriptExecutor({
+    async handle(req, res) {
+      if (req.url === '/api/dsh-tavern/vendor/ipc-test/binary') {
+        res.writeHead(206, { 'content-type': 'text/plain; charset=iso-8859-1' })
+        res.write(binary.subarray(0, 2))
+        res.end(binary.subarray(2))
+      } else if (req.url === '/api/dsh-tavern/vendor/ipc-test/json') {
+        res.writeHead(200, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ text }))
+      } else if (req.url === '/api/dsh-tavern/vendor/ipc-test/empty') {
+        res.writeHead(204)
+        res.end()
+      } else await route(req, res)
+    },
+    subscribeSignals: () => () => {},
+    logger: { log(){}, warn(){}, error(){} },
+    spawn(file, args, options) {
+      return fork(file, args, { ...options, execArgv: ['--experimental-vm-modules'], env: { ...options.env, NODE_OPTIONS: process.env.NODE_OPTIONS } })
+    },
+  })
+  t.after(() => executor.dispose())
+  executor.demand('fixture-session')
+
+  const { variables } = await report.promise
+  assert.equal(variables.error, undefined)
+  assert.deepEqual(variables.result, {
+    version: { pkgVersion: '1.12.14' }, refusal: [403, false],
+    bytes: [...binary], type: 'text/plain; charset=iso-8859-1',
+    unicode: { text }, empty: [204, true, 0]
+  })
+})
+
+test('冷启动默认串行排队，高优先级会话先启动，取消或失败后顺延下一项', async t => {
+  const children = []
+  let clock = 0
+  const executor = createServerScriptExecutor({
+    handle: async (_req, res) => { res.end('{"ok":true}') },
+    subscribeSignals: () => () => {},
+    lingerMs: 60_000,
+    reapIntervalMs: 1000,
+    maxSessions: 4,
+    startTimeoutMs: 5000,
+    spawn: () => { const child = new FakeChild(); children.push(child); return child },
+    logger: { log(){}, warn(){}, error(){} },
+    now: () => clock
+  })
+  t.after(() => executor.dispose())
+
+  executor.demand('s1')
+  executor.demand('s2')
+  executor.demand('s3', { priority: 1 })
+  executor.demand('s4')
+  assert.equal(children.length, 1, '一次只冷启动一个子进程')
+  assert.equal(children[0].sent[0].sessionId, 's1')
+  assert.equal(executor.has('s2'), true)
+  assert.equal(executor.has('s3'), true)
+
+  // 取消排队中的 s4，后续不应启动
+  executor.stop('s4')
+  assert.equal(executor.has('s4'), false)
+
+  // s1 启动完成后，优先启动高优先级的 s3，而非先入队的 s2
+  children[0].emit('message', { type: 'started', sessionId: 's1' })
+  assert.equal(children.length, 2)
+  assert.equal(children[1].sent[0].sessionId, 's3')
+
+  // s3 异常退出后，仍会顺延启动 s2
+  children[1].emit('exit', 1, null)
+  assert.equal(children.length, 3)
+  assert.equal(children[2].sent[0].sessionId, 's2')
+  children[2].emit('message', { type: 'started', sessionId: 's2' })
+  assert.equal(children.length, 3, '已取消的 s4 不会被启动')
+})
+
+test('环境变量可配置 maxSessions、lingerMs 与冷启动并发并校验范围', t => {
+  const saved = {
+    DSH_TAVERN_SCRIPT_MAX_SESSIONS: process.env.DSH_TAVERN_SCRIPT_MAX_SESSIONS,
+    DSH_TAVERN_SCRIPT_LINGER_MS: process.env.DSH_TAVERN_SCRIPT_LINGER_MS,
+    DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS: process.env.DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS,
+  }
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  })
+
+  process.env.DSH_TAVERN_SCRIPT_MAX_SESSIONS = '3'
+  process.env.DSH_TAVERN_SCRIPT_LINGER_MS = '15000'
+  process.env.DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS = '2'
+  const children = []
+  const executor = createServerScriptExecutor({
+    handle: async (_req, res) => { res.end('{"ok":true}') },
+    subscribeSignals: () => () => {},
+    spawn: () => { const child = new FakeChild(); children.push(child); return child },
+    logger: { log(){}, warn(){}, error(){} }
+  })
+  t.after(() => executor.dispose())
+  executor.demand('a')
+  executor.demand('b')
+  executor.demand('c')
+  assert.equal(children.length, 2, '冷启动并发上限生效')
+  children[0].emit('message', { type: 'started', sessionId: 'a' })
+  assert.equal(children.length, 3)
+  executor.demand('d')
+  children[1].emit('message', { type: 'started', sessionId: 'b' })
+  children[2].emit('message', { type: 'started', sessionId: 'c' })
+  assert.equal(children.length, 3, 'maxSessions 上限生效')
+
+  process.env.DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS = '0'
+  assert.throws(() => createServerScriptExecutor({ handle: async () => {}, subscribeSignals: () => () => {}, logger: { log(){}, warn(){}, error(){} } }), RangeError)
+  process.env.DSH_TAVERN_SCRIPT_MAX_CONCURRENT_STARTS = '1'
+  process.env.DSH_TAVERN_SCRIPT_MAX_SESSIONS = '99'
+  assert.throws(() => createServerScriptExecutor({ handle: async () => {}, subscribeSignals: () => () => {}, logger: { log(){}, warn(){}, error(){} } }), RangeError)
+})
+
+test('桌面隐藏标签页冷启动与空闲轮询不拉起也不续命服务端运行时；有待办或可见手机页按需拉起', async t => {
+  let clock = 100_000
+  const children = []
+  const pagesInFront = new Map()
+  const pageInFront = id => clock - (pagesInFront.get(String(id || '')) || 0) < 25_000
+  let busySessions = new Set()
+  const serverScripts = createServerScriptExecutor({
+    handle: async (_req, res) => { res.end('{"ok":true}') },
+    subscribeSignals: () => () => {},
+    busy: id => busySessions.has(id),
+    lingerMs: 60_000,
+    reapIntervalMs: 5,
+    maxSessions: 4,
+    spawn: () => { const child = new FakeChild(); children.push(child); return child },
+    logger: { log(){}, warn(){}, error(){} },
+    now: () => clock
+  })
+  t.after(() => serverScripts.dispose())
+
+  const dispatch = createTavernScriptDispatch({
+    now: () => clock,
+    priority: (runtimeId, sessionId) => String(runtimeId).startsWith('server-')
+      ? (pageInFront(sessionId) ? 0 : 1) : (pageInFront(sessionId) ? 1 : 0)
+  })
+  const handlers = createTemplateHandlers({
+    now: () => clock,
+    pagesInFront,
+    pageInFront,
+    tavernScriptDispatch: dispatch,
+    serverScriptsNeeded: id => busySessions.has(id),
+    get serverScripts() { return serverScripts },
+    tavernScriptHostAdapter: {
+      claimWork: (sessionId, runtimeId, ready, err, baseline) => dispatch.claimWithContext(sessionId, runtimeId, ready, err, baseline),
+      releaseRuntime: (sessionId, runtimeId) => dispatch.dispose(sessionId, runtimeId)
+    }
+  })
+
+  // 1) 冷启动时两个隐藏桌面标签页均空闲：不 fork 服务端运行时，且返回 active=false
+  const hiddenA = await handlers.claimTavernScriptWork({ sessionId: 'tab-a', runtimeId: 'page-a', ready: false, foreground: true, pageActive: false, pageVisible: false })
+  const hiddenB = await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'page-b', ready: false, foreground: true, pageActive: false, pageVisible: false })
+  assert.equal(hiddenA.active, false)
+  assert.equal(hiddenB.active, false)
+  assert.equal(children.length, 0, '空闲隐藏桌面标签页不应启动服务端运行时')
+
+  // 2) 活动桌面标签页切入后立即获得运行权，不启动服务端运行时
+  const visibleA = await handlers.claimTavernScriptWork({ sessionId: 'tab-a', runtimeId: 'page-a', ready: true, foreground: true, pageActive: true, pageVisible: true })
+  assert.equal(visibleA.active, true)
+  assert.equal(children.length, 0)
+
+  // 切到后台 10s 内保留宽限期，不中断也不 fork；超过 25s 且空闲时释放租约且不 fork
+  clock += 10_000
+  const graceA = await handlers.claimTavernScriptWork({ sessionId: 'tab-a', runtimeId: 'page-a', ready: true, foreground: true, pageActive: false, pageVisible: false })
+  assert.equal(graceA.active, true)
+  assert.equal(children.length, 0)
+
+  clock += 20_000
+  const expiredA = await handlers.claimTavernScriptWork({ sessionId: 'tab-a', runtimeId: 'page-a', ready: true, foreground: true, pageActive: false, pageVisible: false })
+  assert.equal(expiredA.active, false)
+  assert.equal(dispatch.status('tab-a').ready, false)
+  assert.equal(children.length, 0, '宽限期过后仍空闲不应启动服务端运行时')
+
+  // 3) 隐藏标签页出现待结算/运行中任务时按需拉起，任务结束后空闲轮询不续命，到期回收
+  busySessions.add('tab-b')
+  await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'page-b', ready: false, foreground: true, pageActive: false, pageVisible: false })
+  assert.equal(children.length, 1, '隐藏标签页存在待办任务时应按需启动服务端运行时')
+  assert.equal(children[0].sent[0].sessionId, 'tab-b')
+  children[0].emit('message', { type: 'started', sessionId: 'tab-b' })
+
+  // 服务端领取到真实事件后刷新活跃时间，随后任务结束
+  await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'server-b', ready: true })
+  const pendingEvent = dispatch.dispatch('tab-b', 'MESSAGE_RECEIVED', [1])
+  clock += 30_000
+  const claimedEvent = await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'server-b', ready: true })
+  assert.equal(claimedEvent.event.name, 'MESSAGE_RECEIVED')
+  dispatch.start('tab-b', claimedEvent.event.id, claimedEvent.leaseToken, 'server-b')
+  dispatch.complete('tab-b', claimedEvent.event.id, [1], 'server-b', claimedEvent.leaseToken)
+  await pendingEvent
+  busySessions.delete('tab-b')
+
+  // 隐藏标签页与服务端空轮询均不得续命
+  clock += 40_000
+  await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'page-b', ready: false, foreground: true, pageActive: false, pageVisible: false })
+  await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'server-b', ready: true })
+  await delay(20)
+  assert.equal(serverScripts.has('tab-b'), true, '真实事件后的闲置窗口尚未到期')
+
+  clock += 25_000
+  await handlers.claimTavernScriptWork({ sessionId: 'tab-b', runtimeId: 'page-b', ready: false, foreground: true, pageActive: false, pageVisible: false })
+  await delay(25)
+  assert.equal(serverScripts.has('tab-b'), false, '空闲隐藏页轮询不能阻止 reaper 回收服务端运行时')
+
+  // 4) 手机可见页（pageActive=false, pageVisible=true）仍主动预热服务端运行时
+  await handlers.claimTavernScriptWork({ sessionId: 'mobile-s', runtimeId: 'phone-1', ready: false, foreground: true, pageActive: false, pageVisible: true })
+  assert.equal(children.length, 2)
+  assert.equal(children[1].sent[0].sessionId, 'mobile-s')
 })

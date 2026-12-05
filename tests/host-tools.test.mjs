@@ -37,7 +37,7 @@ for (const version of ['0.2.1', '0.2.2', '0.2.3-alpha.3']) test(`${version}: pol
   const context = {
     agent,
     ...(version === '0.2.2' ? { toolSet: { schemas: tools } } : {}),
-    ...(version === '0.2.3-alpha.3' ? { toolStep: { declarations: tools } } : {}),
+    ...(version === '0.2.3-alpha.3' ? { toolStep: { agent, declarations: tools } } : {}),
   }
   const assemble = async names => {
     const initial = { sections: [], ...(version === '0.2.1' ? { tools } : {}) }
@@ -228,14 +228,14 @@ test('real resident background Agent refreshes worldbook and networking declarat
     selection: { provider: 'scene-fixture', model: 'fixture-text' }, messages: [], tools: [] }
   const first = await h.runBackground({ ...input, worldbookSkillsEnabled: true, webSearchEnabled: true })
   const offered = () => (h.requests.at(-1).tools || []).map(tool => tool.name)
-  assert.ok(offered().includes('read'))
+  assert.ok(offered().includes('query_lorebook'))
   assert.ok(offered().includes('web_search'))
   const second = await h.runBackground({ ...input, persistentSessionId: first.traceSessionId, worldbookSkillsEnabled: false, webSearchEnabled: false })
   assert.equal(second.traceSessionId, first.traceSessionId)
-  assert.ok(!offered().includes('read'))
+  assert.ok(!offered().includes('query_lorebook'))
   assert.ok(!offered().includes('web_search'))
   await h.runBackground({ ...input, persistentSessionId: first.traceSessionId, worldbookSkillsEnabled: true, webSearchEnabled: true })
-  assert.ok(offered().includes('read'))
+  assert.ok(offered().includes('query_lorebook'))
   assert.ok(offered().includes('web_search'))
 })
 

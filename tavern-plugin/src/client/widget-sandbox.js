@@ -61,7 +61,7 @@ function WidgetSandbox({ widget, seconds }) {
         const { widget: value } = current.current, theme = stageWidgetThemeTokens(ref.current);
         instance.current.sentTheme = JSON.stringify(theme);
         const settings=settingsProjection(value);instance.current.sentSettings=JSON.stringify(settings);
-        send('init', { ...(variableProjection(value) ? {variables:variableProjection(value)} : {}), presentation:value.presentation, state:value.state || {}, ...settings, theme, playback:value.playback || {}, locale:document.documentElement.lang || 'zh-CN' });
+        send('init', { ...(variableProjection(value) ? {variables:variableProjection(value)} : {}), presentation:value.presentation, state:value.state || {}, ...settings, theme, playback:value.playback || {}, locale:globalThis.__dshTavernI18n?.getLocaleTag?.() || document.documentElement.lang || 'zh-CN' });
     }
     function playback(value) {return {...value.playback,paused:document.hidden || value.playback?.paused || value.presentation?.suspended};}
     function publish() {
@@ -135,7 +135,7 @@ function WidgetSandbox({ widget, seconds }) {
             else if (data.type === 'phone.settings') {
                 if (!current.current.widget.onPhoneSettings || typeof data.op !== 'string' || typeof data.requestId !== 'string' || data.requestId.length > 64) return;
                 const requestId = data.requestId;
-                if (!state.ready || current.current.widget.presentation?.suspended) { send('phone.settings.result', { requestId, ok: false, error: '手机暂停中，稍后再试' }); return; }
+                if (!state.ready || current.current.widget.presentation?.suspended) { send('phone.settings.result', { requestId, ok: false, error: (globalThis.__dshTavernT?.("widgetSandbox.dba1dd79") ?? "手机暂停中，稍后再试") }); return; }
                 Promise.resolve().then(() => current.current.widget.onPhoneSettings(data)).then(() => send('phone.settings.result', { requestId, ok: true }),
                     error => send('phone.settings.result', { requestId, ok: false, error: playerErrorText(error) }));
             }

@@ -25,7 +25,7 @@ function galConfigGroup(title, tip, ...children) {
     const h = React.createElement;
     const head = Array.isArray(title) ? title : [title];
     return h("div", { className: "fork-gal-config-group" },
-        h("div", { className: "fork-gal-config-caption" }, h("b", null, head[0]), tip ? h(HelpTip, { label: head[0] + "说明" }, tip) : null, head[1] || null),
+        h("div", { className: "fork-gal-config-caption" }, h("b", null, head[0]), tip ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: head[0] }) : (head[0] + "说明")) }, tip) : null, head[1] || null),
         ...children);
 }
 // every row names its control type (data-fk-control) so a skin's CONFIG surface
@@ -44,7 +44,7 @@ function galConfigControlKind(control) {
 function galConfigRow(label, control, tip, extra, kind) {
     const h = React.createElement;
     return h("div", { className: "fork-gal-config-row" + (extra ? " " + extra : ""), "data-fk-control": GAL_CONFIG_CONTROLS.includes(kind) ? kind : galConfigControlKind(control) },
-        h("div", { className: "fork-gal-config-label" }, h("b", null, label), tip ? h(HelpTip, { label: label + "说明" }, tip) : null),
+        h("div", { className: "fork-gal-config-label" }, h("b", null, label), tip ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: label }) : (label + "说明")) }, tip) : null),
         h("div", { className: "fork-gal-config-control" }, control));
 }
 // multi-way rows are the shared Segmented (inline-field.js) in the stage
@@ -109,18 +109,18 @@ function galConfigSlider(ends, slider, reset, numerals) {
 // in whatever look the skin gives its segmented choices. A skin that draws its toggles (a toggle look of its own: lamp, word,
 // cycler; a toggle plate or the art CONFIG's toggle images) keeps the switch it drew; toggle look radio draws the two words as
 // round marks of its own whatever the segmented look is. controls.toggle.order on-off puts 开 first (Girls Band Party's ON / OFF).
-const GAL_CONFIG_TOGGLE_WORDS = [[false, "关"], [true, "开"]];
+const GAL_CONFIG_TOGGLE_WORDS = [[false, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关")], [true, (globalThis.__dshTavernT?.("common.b4217093") ?? "开")]];
 function GalConfigSwitch(props) {
     const h = React.createElement;
     const on = Boolean(props.checked);
     const look = useGalConfigLook("toggle"), drawn = useGalConfigLook("toggleArt");
     const words = useGalConfigLook("toggleOrder") === "on-off" ? GAL_CONFIG_TOGGLE_WORDS.slice().reverse() : GAL_CONFIG_TOGGLE_WORDS;
-    if (look === "cycler") return h(GalConfigCycler, { label: props.label, value: on, disabled: props.disabled, options: [[true, "开"], [false, "关"]], onChange: props.onChange });
+    if (look === "cycler") return h(GalConfigCycler, { label: props.label, value: on, disabled: props.disabled, options: [[true, (globalThis.__dshTavernT?.("common.b4217093") ?? "开")], [false, (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关")]], onChange: props.onChange });
     if (look === "radio" || !look && !drawn) return h(GalConfigChoice, { label: props.label, value: on, disabled: props.disabled, options: words, onChange: props.onChange, look: look || undefined });
     return h("button", { type: "button", role: "switch", className: "fork-gal-config-switch", "aria-label": props.label, "aria-checked": on, "aria-busy": props.busy || undefined,
         disabled: Boolean(props.disabled), onClick: () => props.onChange(!on) },
         // the state word: a drawn toggle (a plate, the skin's images) has none of its own, so the track carries it (theme.css shows it there)
-        h("span", { className: "fork-gal-config-switch-track", "aria-hidden": true }, h("i", null), h("b", { className: "fork-gal-config-switch-word" }, on ? "开" : "关")));
+        h("span", { className: "fork-gal-config-switch-track", "aria-hidden": true }, h("i", null), h("b", { className: "fork-gal-config-switch-word" }, on ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关"))));
 }
 
 const GAL_CONFIG_ITEM_TYPES = Object.freeze({ text: "text", toggle: "toggle", slider: "slider", segmented: "segmented", select: "select", colour: "colour", "asset-picker": "picker", "sound-picker": "picker", picker: "picker" });
@@ -134,9 +134,9 @@ function galConfigItemWords(item) {
     if (item.display !== undefined && item.display !== null && item.display !== "") return String(item.display);
     const value = item.value;
     if (value === null || value === undefined || value === "") return "—";
-    if (typeof value === "boolean") return value ? "开" : "关";
-    if (Array.isArray(value)) return value.length + " 项";
-    return typeof value === "object" ? "已设置" : String(value) + (item.unit ? " " + item.unit : "");
+    if (typeof value === "boolean") return value ? (globalThis.__dshTavernT?.("common.b4217093") ?? "开") : (globalThis.__dshTavernT?.("common.a3332f1c") ?? "关");
+    if (Array.isArray(value)) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: value.length }) : (value.length + " 项"));
+    return typeof value === "object" ? (globalThis.__dshTavernT?.("stageConfigFields.c7424765") ?? "已设置") : String(value) + (item.unit ? " " + item.unit : "");
 }
 function galConfigItem(item) {
     const h = React.createElement, kind = galConfigItemKind(item), label = item.label, change = item.onChange || (() => {});
@@ -151,7 +151,7 @@ function galConfigItem(item) {
     else if (kind === "text") control = h(InlineField, { kind: "text", label, hideLabel: true, value: item.value || "", disabled: item.disabled, maxLength: item.maxLength, placeholder: item.placeholder, onCommit: change });
     else if (kind === "colour") control = h(InlineField, { kind: "color", label, hideLabel: true, value: item.value === "auto" ? "" : item.value || "", disabled: item.disabled, palette: item.palette,
         allowAuto: item.auto !== undefined, auto: item.auto || undefined, onCommit: value => change(value || (item.auto !== undefined ? "auto" : value)) });
-    else if (kind === "picker") control = h(InlineField, { kind: "link", label, hideLabel: true, value: item.display || "", placeholder: "未选择", disabled: item.disabled || !item.onOpen, onOpen: item.onOpen });
+    else if (kind === "picker") control = h(InlineField, { kind: "link", label, hideLabel: true, value: item.display || "", placeholder: (globalThis.__dshTavernT?.("common.53e2db70") ?? "未选择"), disabled: item.disabled || !item.onOpen, onOpen: item.onOpen });
     else control = h("span", { className: "fork-gal-config-other" }, galConfigItemWords(item));
     return h(React.Fragment, { key: item.key }, galConfigRow(label, control, item.help || null, "is-item", kind === "other" ? undefined : kind));
 }
@@ -170,11 +170,11 @@ function galConfigFieldSections(manifest, values, set, title) {
     const item = field => ({ key: field.key, type: field.type, label: field.label, help: field.help, value: valueOf(field), choices: field.choices, min: field.min, max: field.max, step: field.step, ends: field.ends,
         unit: field.unit, maxLength: field.maxLength, placeholder: field.placeholder, palette: field.palette, auto: field.stageToken ? null : undefined, onChange: value => { if(!disposed)set({ [field.key]: value }); } });
     const items = keys => keys.map(key => fields.get(key)).filter(field => field && shown(field)).map(item);
-    if (!schema.sections || !schema.sections.length) return [{ id: "settings", title: title || "设置", items: items(schema.fields.map(field => field.key)) }];
+    if (!schema.sections || !schema.sections.length) return [{ id: "settings", title: title || (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), items: items(schema.fields.map(field => field.key)) }];
     return schema.sections.flatMap(section => section.groups ? section.groups.map(group => ({ id: section.id + "." + group.id, title: group.title, help: group.help, items: items(group.fields) }))
         : [{ id: section.id, title: section.title, help: section.help, items: items(section.fields) }]);
 }
-return {Looks:GalConfigLooks,group:galConfigGroup,row:galConfigRow,segmented:galConfigSegmented,slider:galConfigSlider,Switch:GalConfigSwitch,Items:GalConfigItems,sections:galConfigFieldSections,itemKind:galConfigItemKind,popoverScope:stagePopoverScope,dispose(){disposed=true;}};
+return {Looks:GalConfigLooks,HelpTip,group:galConfigGroup,row:galConfigRow,segmented:galConfigSegmented,slider:galConfigSlider,Switch:GalConfigSwitch,Items:GalConfigItems,sections:galConfigFieldSections,itemKind:galConfigItemKind,popoverScope:stagePopoverScope,dispose(){disposed=true;}};
 }
 // The stage CONFIG font picker (文字 → 舞台字体 / 字幕字体): the stage's own list, so the dream skin's shared picker
 // (dsh-dream-skin, its own package; it still draws the 外观 page's 正文字体) stays untouched. It keeps that picker's
@@ -185,18 +185,18 @@ return {Looks:GalConfigLooks,group:galConfigGroup,row:galConfigRow,segmented:gal
 // Faces register lazily (the trigger's face; then visible, hovered or focused rows). Without the dream skin's font
 // library (window.dshSkinFonts) there is no catalogue: 系统字体, as the core's adapter shows.
 function createStageFontPicker({React, Icon, FloatingPanel, fonts:tavernFonts}) {
-const FONT_SAMPLE = "……你、你还有什么事。";
+const FONT_SAMPLE = (globalThis.__dshTavernT?.("stageConfigFields.c47f631f") ?? "……你、你还有什么事。");
 const FONT_NAMES = Object.freeze({
-    "neo-xihei-screen": "霞鹜新晰黑", "neo-zhisong-screen": "霞鹜新致宋", "resource-han-rounded": "源圆黑体",
-    "wenkai-screen": "霞鹜文楷", zhuque: "朱雀仿宋", xiaolai: "小赖", "zcool-kuaile": "站酷快乐体"
+    "neo-xihei-screen": (globalThis.__dshTavernT?.("stageConfigFields.8b42b906") ?? "霞鹜新晰黑"), "neo-zhisong-screen": (globalThis.__dshTavernT?.("stageConfigFields.305c458a") ?? "霞鹜新致宋"), "resource-han-rounded": (globalThis.__dshTavernT?.("stageConfigFields.2f299c82") ?? "源圆黑体"),
+    "wenkai-screen": (globalThis.__dshTavernT?.("stageConfigFields.b07d560a") ?? "霞鹜文楷"), zhuque: (globalThis.__dshTavernT?.("stageConfigFields.b619d5b0") ?? "朱雀仿宋"), xiaolai: (globalThis.__dshTavernT?.("stageConfigFields.218c33aa") ?? "小赖"), "zcool-kuaile": (globalThis.__dshTavernT?.("stageConfigFields.1e8beada") ?? "站酷快乐体")
 });
-const FONT_CATEGORIES = [["sans", "黑体"], ["rounded", "圆体"], ["serif", "宋体 · 仿宋"], ["hand", "楷体 · 手写"], ["display", "趣味"]];
-const fontName = (font, builtin) => !font ? builtin || "内置字体" : FONT_NAMES[font.id] || String(font.label || font.id).replace(/\s*屏幕版$/, "");
+const FONT_CATEGORIES = [["sans", (globalThis.__dshTavernT?.("stageConfigFields.ad6a64c1") ?? "黑体")], ["rounded", (globalThis.__dshTavernT?.("stageConfigFields.de5355c3") ?? "圆体")], ["serif", (globalThis.__dshTavernT?.("stageConfigFields.b1d21f7f") ?? "宋体 · 仿宋")], ["hand", (globalThis.__dshTavernT?.("stageConfigFields.962cfe75") ?? "楷体 · 手写")], ["display", (globalThis.__dshTavernT?.("stageConfigFields.5d8a4385") ?? "趣味")]];
+const fontName = (font, builtin) => !font ? builtin || (globalThis.__dshTavernT?.("stageConfigFields.ae740598") ?? "内置字体") : FONT_NAMES[font.id] || String(font.label || font.id).replace(/\s*屏幕版$/, "");
 const fontFace = font => font ? JSON.stringify(font.family) + ", " + (font.category === "serif" ? "serif" : "sans-serif") : undefined;
 function fontGroups(fonts) {
     const known = FONT_CATEGORIES.map(([id, label]) => ({ id, label, fonts: fonts.filter(font => font.category === id) }));
     const rest = fonts.filter(font => !FONT_CATEGORIES.some(([id]) => id === font.category));
-    return known.concat([{ id: "other", label: "其他", fonts: rest }]).filter(group => group.fonts.length);
+    return known.concat([{ id: "other", label: (globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"), fonts: rest }]).filter(group => group.fonts.length);
 }
 const library = () => typeof window === "undefined" ? true : Boolean(window.dshSkinFonts);
 // props: { role, label, follow ("跟随皮肤"), builtin (name when no default font is installed), context (resolve context;
@@ -282,7 +282,7 @@ function StageFontPicker(props) {
             h("span", { className: "fork-font-option-name" }, name, note ? h("small", null, note) : null),
             h("span", { className: "fork-font-option-sample", "aria-hidden": true, style: font ? { fontFamily: fontFace(font) } : undefined }, FONT_SAMPLE));
     }
-    if (!present) return h("span", null, "系统字体");
+    if (!present) return h("span", null, (globalThis.__dshTavernT?.("fontPicker.dd0ab5a3") ?? "系统字体"));
     const list = h("div", { className: "fork-font-list", role: "listbox", "aria-label": props.label, onKeyDown: onListKey },
         option(defaultFont, "follow", null, props.follow, "is-follow", fontName(defaultFont, props.builtin)),
         fontGroups(fonts).map(group => h("div", { key: group.id, className: "fork-font-group", role: "group", "aria-label": group.label },

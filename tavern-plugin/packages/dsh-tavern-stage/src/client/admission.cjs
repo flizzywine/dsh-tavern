@@ -86,7 +86,8 @@ function useGalEntry(store, rootRef, heldRef = null) {
             const images = root ? [...root.querySelectorAll('.fork-gal-box img, .fork-gal-standins img')] : [];
             const revision = state.accepted.presentationRevision;
             // Audio may wait indefinitely for an autoplay gesture; only visual resources gate entry. A broken image has finished loading and degrades to its alt/placeholder rather than holding the entry.
-            const drawn = !!root?.querySelector('.fork-gal-box') && document.fonts.status !== 'loading' && images.every(image => image.complete);
+            // A whole-stage lease screen (scene textbox: false) draws its HUD instead of the text box.
+            const drawn = !!root?.querySelector('.fork-gal-box, .fork-gal-stage.is-lease-full > .fork-gal-lease-hud') && document.fonts.status !== 'loading' && images.every(image => image.complete);
             const accepted = !!state.source && galEntryBackdropAccepted(state);
             const base = accepted && galEntryBackdropSettled(state) && drawn;
             const ready = base && (presented.current === revision || backdrop.current === revision) || galEntryNothingToShow(state) && drawn;
@@ -144,15 +145,15 @@ function useGalEntryLoader(skin) {
 // its progress line, at the bottom over the entrance: no hold colour, no wheel or skin loader art, no generic words; the line
 // shows while the real load runs (loadPhase) and brightens for a moment when the player clicks before it is done.
 function GalEntryOverlay(props) {
-    const h = React.createElement, text = props.phase === 'slow' ? '\u4ecd\u5728\u8f7d\u5165\u2026' : '\u6b63\u5728\u8f7d\u5165\u2026';
+    const h = React.createElement, text = props.phase === 'slow' ? (globalThis.__dshTavernT?.("stageAdmission.9ea241fd") ?? "仍在载入…") : (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…");
     if (props.failure) {
         const restoring = props.progress?.view?.phase === 'read';
-        const message = props.failure === 'read' ? '舞台分镜读取失败' : restoring ? '等待导演分镜超时' : '舞台载入超时';
+        const message = props.failure === 'read' ? (globalThis.__dshTavernT?.("stageAdmission.9c3829f5") ?? "舞台分镜读取失败") : restoring ? (globalThis.__dshTavernT?.("stageAdmission.ec1c4eaa") ?? "等待导演分镜超时") : (globalThis.__dshTavernT?.("stageAdmission.2453f0d2") ?? "舞台载入超时");
         return h('div', {className:'fork-gal-entry-overlay', 'data-load-error':'',
             onClick:event => event.stopPropagation(), onWheel:event => event.stopPropagation(),
             onKeyDown:event => { if ([' ', 'Enter'].includes(event.key) && event.target.closest('button')) event.stopPropagation(); }},
             h('span', {role:'alert'}, h('span', {'aria-hidden':true}, '⚠ '), message),
-            h('button', {type:'button', onClick:props.onExit}, '返回聊天'));
+            h('button', {type:'button', onClick:props.onExit}, (globalThis.__dshTavernT?.("stageAdmission.e93bcd18") ?? "返回聊天")));
     }
     const entrance = props.entrance, loader = entrance ? null : props.loader, art = loader && loader !== 'pending' ? loader : null;
     return h('div', {className:'fork-gal-entry-overlay', role:props.phase === 'loading' || props.phase === 'slow' ? 'status' : undefined,

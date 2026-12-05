@@ -13,4 +13,5 @@ const result=document.querySelector('#result');
 document.querySelector('#ask').onclick=async()=>{const accepted=await askTavernConfirm('确认测试操作？\\n取消不会执行。');result.textContent='结果：'+accepted+'；残留弹窗：'+document.querySelectorAll('dialog').length+'；焦点：'+document.activeElement.id};
 document.querySelector('#abort').onclick=async()=>{const controller=new AbortController();const pending=askTavernConfirm('稍后模拟会话切换并取消',{signal:controller.signal});setTimeout(()=>controller.abort(),200);result.textContent='切换会话后结果：'+await pending+'；残留弹窗：'+document.querySelectorAll('dialog').length};
 </script></body></html>`
-http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page)}).listen(8798,'127.0.0.1',()=>console.log('http://127.0.0.1:8798'))
+const server = http.createServer((_req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end(page)})
+server.listen(0,'127.0.0.1',()=>console.log('http://127.0.0.1:'+server.address().port))

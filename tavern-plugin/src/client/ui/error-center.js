@@ -121,14 +121,14 @@
 			return new Promise(function (resolve) {
 				const dialog = document.createElement("dialog");
 				dialog.className = "dsh-tavern-prompt";
-				dialog.setAttribute("aria-label", String(opts.title || "输入"));
+				dialog.setAttribute("aria-label", String(opts.title || (globalThis.__dshTavernT?.("errorCenter.e8850440") ?? "输入")));
 
 				const panel = document.createElement("div");
 				panel.className = "dsh-tavern-prompt-panel";
 
 				const title = document.createElement("div");
 				title.className = "dsh-tavern-prompt-title";
-				title.textContent = String(opts.title || "输入");
+				title.textContent = String(opts.title || (globalThis.__dshTavernT?.("errorCenter.e8850440") ?? "输入"));
 				panel.append(title);
 
 				if (opts.description) {
@@ -160,11 +160,11 @@
 				const cancelButton = document.createElement("button");
 				cancelButton.type = "button";
 				cancelButton.className = "dsh-tavern-btn";
-				cancelButton.textContent = "取消";
+				cancelButton.textContent = (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消");
 				const confirmButton = document.createElement("button");
 				confirmButton.type = "button";
 				confirmButton.className = "dsh-tavern-btn";
-				const confirmLabel = String(opts.confirmLabel || "确认");
+				const confirmLabel = String(opts.confirmLabel || (globalThis.__dshTavernT?.("common.b56d9ac6") ?? "确认"));
 				confirmButton.textContent = confirmLabel;
 				actions.append(cancelButton, confirmButton);
 				panel.append(actions);
@@ -185,7 +185,7 @@
 					input.disabled = next;
 					cancelButton.disabled = next;
 					confirmButton.disabled = next || (!opts.allowEmpty && input.value.trim() === "");
-					confirmButton.textContent = next ? "保存中…" : confirmLabel;
+					confirmButton.textContent = next ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : confirmLabel;
 				}
 				async function submit() {
 					if (busy) return;
@@ -245,22 +245,22 @@
 			if (!current) return null;
 			const h = React.createElement;
 			const item = current;
-			const text = "[" + formatErrorTime(item.lastAt) + "] " + item.source + (item.count > 1 ? "（重复 " + item.count + " 次）" : "") + "\n" + (item.code ? item.code + ": " : "") + item.message + (item.moduleFailure ? "\n" + JSON.stringify(item.moduleFailure, null, 2) : "");
+			const text = "[" + formatErrorTime(item.lastAt) + "] " + item.source + (item.count > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.61a4dad1", { p0: item.count }) : ("（重复 " + item.count + " 次）")) : "") + "\n" + (item.code ? item.code + ": " : "") + item.message + (item.moduleFailure ? "\n" + JSON.stringify(item.moduleFailure, null, 2) : "");
 			// the player reads the shared Chinese sentence; the raw
 			// message (provider English, codes, ids) and the module-load details show only in the 调试视图 (body.dsh-fork-debug), and 复制 copies them.
 			const debugView = typeof document !== "undefined" && !!document.body && document.body.classList.contains("dsh-fork-debug");
 			const said = playerErrorText(item);
-			const panel = h("section", { className: "dsh-tavern-error-center", role: "region", "aria-label": "DSH Tavern 错误记录" },
-				h("div", { className: "dsh-tavern-error-center-head" }, h("span", null, "最新错误"), h("button", { className: "dsh-tavern-btn", onClick: function () { copyErrorText(text); } }, "复制"), h("button", { className: "dsh-tavern-btn", onClick: tavernErrorHub.clear }, "清除")),
+			const panel = h("section", { className: "dsh-tavern-error-center", role: "region", "aria-label": (globalThis.__dshTavernT?.("errorCenter.9f571182") ?? "DSH Tavern 错误记录") },
+				h("div", { className: "dsh-tavern-error-center-head" }, h("span", null, (globalThis.__dshTavernT?.("errorCenter.c89853ea") ?? "最新错误")), h("button", { className: "dsh-tavern-btn", onClick: function () { copyErrorText(text); } }, (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")), h("button", { className: "dsh-tavern-btn", onClick: tavernErrorHub.clear }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除"))),
 				h("div", { className: "dsh-tavern-error-list" }, h("article", { className: "dsh-tavern-error-item", key: item.id },
-					h("div", { className: "dsh-tavern-error-meta" }, h("span", null, item.source), item.count > 1 ? h("span", null, "重复 " + item.count + " 次") : null, h("time", { dateTime: new Date(item.lastAt).toISOString() }, formatErrorTime(item.lastAt))),
+					h("div", { className: "dsh-tavern-error-meta" }, h("span", null, item.source), item.count > 1 ? h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.8695ec5c", { p0: item.count }) : ("重复 " + item.count + " 次"))) : null, h("time", { dateTime: new Date(item.lastAt).toISOString() }, formatErrorTime(item.lastAt))),
 					h("div", { className: "dsh-tavern-error-message" }, said),
 					debugView && said !== item.message ? h("pre", { className: "dsh-tavern-error-raw" }, text) : null,
-					item.moduleFailure && !debugView ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, "刷新页面重试") : null,
-					debugView && item.moduleFailure ? h("details", { className: "dsh-tavern-module-error-details" }, h("summary", null, "查看详情"),
-						h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, "阶段：模块加载\n原因：" + ({ offline: "浏览器离线", http: "依赖请求返回 HTTP 错误", unknown: "浏览器未提供确切原因" }[item.moduleFailure.reason] || "未知") + "\n浏览器信息：" + (item.moduleFailure.message || "未提供") + "\n脚本引用（不代表已确认失败）：\n" + (item.moduleFailure.references || []).join("\n") + "\n同期失败资源（浏览器可见范围）：\n" + (item.moduleFailure.resources || []).map(function (entry) { return entry.url + " — HTTP " + entry.status; }).join("\n")),
-						h("p", null, "刷新将重新初始化页面脚本，请先保存未提交的输入。"),
-						h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, "刷新页面重试")) : null
+					item.moduleFailure && !debugView ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试")) : null,
+					debugView && item.moduleFailure ? h("details", { className: "dsh-tavern-module-error-details" }, h("summary", null, (globalThis.__dshTavernT?.("errorCenter.faea8c1d") ?? "查看详情")),
+						h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, (globalThis.__dshTavernT?.("errorCenter.8fec2363") ?? "阶段：模块加载\n原因：") + ({ offline: (globalThis.__dshTavernT?.("errorCenter.041c0723") ?? "浏览器离线"), http: (globalThis.__dshTavernT?.("errorCenter.d54f6920") ?? "依赖请求返回 HTTP 错误"), unknown: (globalThis.__dshTavernT?.("errorCenter.f234b4fa") ?? "浏览器未提供确切原因") }[item.moduleFailure.reason] || (globalThis.__dshTavernT?.("common.d9c32a4c") ?? "未知")) + (globalThis.__dshTavernT?.("errorCenter.c4394c32") ?? "\n浏览器信息：") + (item.moduleFailure.message || (globalThis.__dshTavernT?.("common.071fb244") ?? "未提供")) + (globalThis.__dshTavernT?.("errorCenter.e2cacea9") ?? "\n脚本引用（不代表已确认失败）：\n") + (item.moduleFailure.references || []).join("\n") + (globalThis.__dshTavernT?.("errorCenter.427d7744") ?? "\n同期失败资源（浏览器可见范围）：\n") + (item.moduleFailure.resources || []).map(function (entry) { return entry.url + " — HTTP " + entry.status; }).join("\n")),
+						h("p", null, (globalThis.__dshTavernT?.("errorCenter.81008e4e") ?? "刷新将重新初始化页面脚本，请先保存未提交的输入。")),
+						h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试"))) : null
 				))
 			);
 			// 手机端的侧栏是抽屉：宿主的 _sidebarCol 带 transform（收起时 translate3d(-101%) + visibility: hidden），

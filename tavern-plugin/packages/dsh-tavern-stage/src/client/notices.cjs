@@ -62,7 +62,7 @@ function useNameConflicts(sessionId, key) {
     }, [sessionId, key]);
     return value.sessionId === sessionId ? value.conflicts : [];
 }
-const GAL_VOICE_TEXT = { working: '配音中…', slow: '配音较慢…', failed: '配音失败，已跳过', 'text-slow': '配音太慢，已转文字', 'text-failed': '配音失败，已转文字' };
+const GAL_VOICE_TEXT = { working: (globalThis.__dshTavernT?.("stageNotices.e6338f67") ?? "配音中…"), slow: (globalThis.__dshTavernT?.("stageNotices.2d9e3475") ?? "配音较慢…"), failed: (globalThis.__dshTavernT?.("stageNotices.3be03fb9") ?? "配音失败，已跳过"), 'text-slow': (globalThis.__dshTavernT?.("stageNotices.2d127751") ?? "配音太慢，已转文字"), 'text-failed': (globalThis.__dshTavernT?.("stageNotices.566e143b") ?? "配音失败，已转文字") };
 function useAlive() {
     const ref = React.useRef(null);
     React.useEffect(() => { const token = {}; ref.current = token; return () => { if (ref.current === token) ref.current = null; }; }, []);
@@ -72,8 +72,8 @@ function useAlive() {
 // they stack under the top-right controls, clear of the place/music HUD; Chinese failure details list right under the title. No reassurance
 // subtitles (panel-ui-design.md §一.5): a short title is the whole notice.
 // Scene diagnostics are internal: only the 调试视图 (body.dsh-fork-debug) shows them.
-const GAL_DIAGNOSTIC_TEXT = { 'legacy-media-reconstructed': '旧存档未记录素材版本，已按当前素材重建' };
-const GAL_DEBUG_HOWTO = '打开「设置 › DSH Tavern › 调试视图」，这里会显示具体原因。';
+const GAL_DIAGNOSTIC_TEXT = { 'legacy-media-reconstructed': (globalThis.__dshTavernT?.("stageNotices.8f416dbb") ?? "旧存档未记录素材版本，已按当前素材重建") };
+const GAL_DEBUG_HOWTO = (globalThis.__dshTavernT?.("stageNotices.3fa95344") ?? "打开「设置 › DSH Tavern › 调试视图」，这里会显示具体原因。");
 // with the shared display preference in scope (features/settings.js) the line is
 // one action instead — 「打开调试视图」 turns the same switch on, and the technical line shows in place.
 const GAL_DEBUG_PREFS = () => typeof displayPreferences === 'object' && displayPreferences && typeof displayPreferences.save === 'function' ? displayPreferences : null;
@@ -93,11 +93,11 @@ function useGalSpriteFallbacks(sessionId, rows) {
 }
 // 「大肥鱼 · 女仆装 · 平和 → 喜悦」: figure · outfit · requested 差分 → what the stage showed instead.
 function galSpriteFallbackLine(row, nameOf) {
-    const shown = row.shown === '@avatar' ? '头像（小图）' : row.shown ? row.shownLabel || row.shown : '没有可显示的图';
+    const shown = row.shown === '@avatar' ? (globalThis.__dshTavernT?.("stageNotices.2026741c") ?? "头像（小图）") : row.shown ? row.shownLabel || row.shown : (globalThis.__dshTavernT?.("stageNotices.0e12660a") ?? "没有可显示的图");
     return [row.figure || (nameOf && nameOf(row.alias)) || row.alias, row.outfit, row.requestedLabel || row.requested].filter(Boolean).join(' · ') + ' → ' + shown;
 }
 function galSpriteFallbackTitle(rows) {
-    return rows.every(row => row.shown === 'calm') ? '差分缺图，已临时显示平和' : '差分缺图，已临时替代显示';
+    return rows.every(row => row.shown === 'calm') ? (globalThis.__dshTavernT?.("stageNotices.596fa225") ?? "差分缺图，已临时显示平和") : (globalThis.__dshTavernT?.("stageNotices.0ac50e0f") ?? "差分缺图，已临时替代显示");
 }
 
 // a notice row's raw technical text (code: message) sits right under its
@@ -136,8 +136,8 @@ function GalDebugLine() {
         setOpening(true); setFailed(false);
         try { await prefs.save({ hideContextAndReasoning: false }); } catch (_) { if (live()) setFailed(true); } finally { if (live()) setOpening(false); }
     }
-    return h('li', { className: 'fork-gal-runtime-howto' }, failed ? '⚠ 没能打开调试视图 ' : null,
-        h('button', { type: 'button', className: 'fork-gal-runtime-open-debug', disabled: opening, onClick: open }, opening ? '正在打开…' : '打开调试视图'));
+    return h('li', { className: 'fork-gal-runtime-howto' }, failed ? (globalThis.__dshTavernT?.("stageNotices.d1de491d") ?? "⚠ 没能打开调试视图 ") : null,
+        h('button', { type: 'button', className: 'fork-gal-runtime-open-debug', disabled: opening, onClick: open }, opening ? (globalThis.__dshTavernT?.("stageNotices.e82601e5") ?? "正在打开…") : (globalThis.__dshTavernT?.("stageNotices.152788cf") ?? "打开调试视图")));
 }
 
 // a notice with rows starts folded to its header chip; the
@@ -159,7 +159,7 @@ function GalRetryBody({ onRetry }) {
         setBusy(true);
         try { await onRetry(); } finally { if (live()) setBusy(false); }
     }
-    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'retry-body', disabled: busy, 'aria-busy': busy || undefined, onClick: retry }, busy ? '正在重新生成…' : '重新生成');
+    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'retry-body', disabled: busy, 'aria-busy': busy || undefined, onClick: retry }, busy ? (globalThis.__dshTavernT?.("stageNotices.f7adee6c") ?? "正在重新生成…") : (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"));
 }
 // 「画面载入失败」 says what failed in plain words. A picture failure is not fixed by
 // regenerating the story, so the notice never hints at 重新生成 (AGENTS 「玩家界面不显示…「重新生成」提示」); its one action is
@@ -167,22 +167,22 @@ function GalRetryBody({ onRetry }) {
 function galSceneFailureText(error) {
     const text = String(error || '');
     const network = /Failed to fetch|Network error|Load failed|NetworkError|ERR_|资源读取失败|网络/i.test(text);
-    const what = /^(Spine )?模型加载失败/.test(text) ? '人物模型没能载入'
-        : /Live2D|Cubism|live2d/.test(text) ? 'Live2D 运行组件没能载入'
-        : /pixi|WebGL|renderer|canvas/i.test(text) ? '画面渲染组件没能载入'
-        : network ? '画面资源没能载入' : '部分画面没能载入';
-    return network ? what + '：网络连接失败' : what;
+    const what = /^(Spine )?模型加载失败/.test(text) ? (globalThis.__dshTavernT?.("stageNotices.2c574177") ?? "人物模型没能载入")
+        : /Live2D|Cubism|live2d/.test(text) ? (globalThis.__dshTavernT?.("stageNotices.5e360f74") ?? "Live2D 运行组件没能载入")
+        : /pixi|WebGL|renderer|canvas/i.test(text) ? (globalThis.__dshTavernT?.("stageNotices.0b065190") ?? "画面渲染组件没能载入")
+        : network ? (globalThis.__dshTavernT?.("stageNotices.729db5ca") ?? "画面资源没能载入") : (globalThis.__dshTavernT?.("stageNotices.79a01a8c") ?? "部分画面没能载入");
+    return network ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.89e63f30", { p0: what }) : (what + '：网络连接失败')) : what;
 }
 function GalSceneReload({ onReload }) {
     const click = event => { event.preventDefault(); event.stopPropagation(); onReload(); };
-    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'reload-scene', onClick: click }, '重新载入');
+    return React.createElement('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'reload-scene', onClick: click }, (globalThis.__dshTavernT?.("common.0a12f2eb") ?? "重新载入"));
 }
 
 // page = this page's beats are not accepted yet (「正在生成演出…」, a spinner and
 // no progress bar);
 // round = the round's phase, 'body' | 'staging' | null (「正在生成正文…」 / 「正在生成后续演出…」, the round's 停止 when onStop is given).
 // The stop's label is the phrase without the ellipsis, like the text box's 「正在生成选项」.
-const GAL_ROUND_TEXT = { body: '正在生成正文', staging: '正在生成后续演出' };
+const GAL_ROUND_TEXT = { body: (globalThis.__dshTavernT?.("stageNotices.f5efbe5b") ?? "正在生成正文"), staging: (globalThis.__dshTavernT?.("stageNotices.05ce6dd5") ?? "正在生成后续演出") };
 // an on-stage Live2D figure is showing its static sprite (or nothing) because this machine has no Live2D runtime.
 // One ⚠ notice 「Live2D 未安装 · 安装」; 安装 unfolds the shared licence + install entry (the Live2D module's CubismCoreEntry via
 // live2d-loader.cjs, as in 设置 › 舞台 › 运行库) in place. Installing re-reads the stage (session-observation.cjs), so the figures
@@ -199,8 +199,8 @@ function GalCubismNotice({ icon, request }) {
     };
     return h('div', { className: 'fork-gal-runtime-status', 'data-tone': 'error', role: 'status', onKeyDown: keys }, icon,
         h('div', { className: 'fork-gal-runtime-text' },
-            h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, 'Live2D 未安装'), ' · ',
-                h('button', { type: 'button', ref: toggle, className: 'fork-gal-runtime-action', 'aria-expanded': open, 'aria-controls': panel, onClick: () => setOpen(!open) }, '安装')),
+            h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, (globalThis.__dshTavernT?.("stageNotices.1ec591e2") ?? "Live2D 未安装")), ' · ',
+                h('button', { type: 'button', ref: toggle, className: 'fork-gal-runtime-action', 'aria-expanded': open, 'aria-controls': panel, onClick: () => setOpen(!open) }, (globalThis.__dshTavernT?.("common.087db63a") ?? "安装"))),
             open ? h('div', { id: panel, className: 'fork-gal-cubism-install' }, h(live2dRuntime.Entry, { request, head: false })) : null));
 }
 // picture: a 场景生图 picture of this round is being drawn ({progress}: the plugin's 0..1 once it reports one, else null);
@@ -234,7 +234,7 @@ function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = n
             h('div', { className: 'fork-gal-runtime-text' }, !rows.length ? action ? h('div', { className: 'fork-gal-runtime-head' }, h('strong', null, title), ' · ', action) : h(React.Fragment, null, title ? h('strong', null, title) : null, after) : h('details', { open: opened.get(key) === true, onToggle: event => opened.set(key, event.currentTarget.open) },
                 h('summary', null, h('strong', null, title), action ? ' · ' : null, action, rows.length > 1 ? h('span', { className: 'fork-gal-runtime-count' }, rows.length) : null),
                 h('ul', { className: 'fork-gal-runtime-rows' }, rows.map((row, index) => h('li', { key: index, 'data-at': row.at ? '' : undefined },
-                    row.at ? h('span', { className: 'fork-gal-runtime-at' }, '第 ' + row.at + ' 段') : null, h('span', { className: 'fork-gal-runtime-reason' }, row.text), row.links || null, rawOf(row))),
+                    row.at ? h('span', { className: 'fork-gal-runtime-at' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.600f631c", { p0: row.at }) : ('第 ' + row.at + ' 段'))) : null, h('span', { className: 'fork-gal-runtime-reason' }, row.text), row.links || null, rawOf(row))),
                     hiddenRaw ? prefs ? h(GalDebugLine, { key: 'debug' }) : debugView ? null : h('li', { key: 'debug', className: 'fork-gal-runtime-howto' }, GAL_DEBUG_HOWTO) : null))));
     };
     // The round line: one quiet line under the page layer (or alone, page staged); while the round works it is the stage's
@@ -243,41 +243,41 @@ function GalRuntimeStatus({ interopNotice, page = false, round = null, voice = n
     const roundLine = roundText ? h('span', { className: 'fork-gal-runtime-round', 'data-round': round },
         onStop ? h(StageWaitStop, { className: 'is-plain', label: roundText, busy: stopping, onStop }, roundText + '…') : roundText + '…') : null;
     const providerRefusal = bodyFailure && error && tavernProviderRefusalNotice(stageRuntimeErrorText(error));
-    const errorTitle = providerRefusal ? '正文模型被服务商内容审核拒绝' : cancelled ? '正文生成已停止' : '正文生成失败';
+    const errorTitle = providerRefusal ? (globalThis.__dshTavernT?.("stageNotices.935ad9c1") ?? "正文模型被服务商内容审核拒绝") : cancelled ? (globalThis.__dshTavernT?.("stageNotices.e10bbb47") ?? "正文生成已停止") : (globalThis.__dshTavernT?.("stageNotices.3ea04ec0") ?? "正文生成失败");
     // The player sees the title and its action; a provider refusal adds its one plain line. The technical text is the
     // 调试视图's only (AGENTS 「玩家界面不显示错误码、开发文案」).
     const failureRaw = bodyFailure && error && !cancelled ? stageDiagnosticText(stageRuntimeErrorText(error), true) : '';
     const failureRows = providerRefusal ? [{ text: providerRefusal, raw: debugOn ? failureRaw : '', always: true }] : debugOn ? [{ text: failureRaw }] : [];
     const direction = bodyFailure && error ? notice('direction', 'error', icon, errorTitle, cancelled ? [] : failureRows, cancelled || !onRetry ? null : h(GalRetryBody, { onRetry }))
-        : page ? notice('direction', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), '正在生成演出…', null, null, roundLine)
+        : page ? notice('direction', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), (globalThis.__dshTavernT?.("stageNotices.587cc964") ?? "正在生成演出…"), null, null, roundLine)
         : roundLine ? notice('direction', 'round', h(Spinner, { className: 'fork-gal-runtime-spinner' }), null, null, null, roundLine) : null;
     // first-run hints ride the same stack (no modal): 「点任意处开启声音」 while the
     // browser holds the BGM back, and the stage's real shortcuts once (useGalFirstRunHints).
     return h('div', { className: 'fork-gal-notices' + (overSheet ? ' is-over-sheet' : ''), onWheel: event => event.stopPropagation(), onClick: event => event.stopPropagation() },
-        hints?.sound ? notice('sound', 'hint', h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })), '点任意处开启声音') : null,
-        hints?.keys ? h('div', { key: 'keys', className: 'fork-gal-runtime-status fork-gal-runtime-keys', 'data-tone': 'hint', role: 'note', 'aria-label': '快捷键' },
+        hints?.sound ? notice('sound', 'hint', h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })), (globalThis.__dshTavernT?.("stageNotices.14619d23") ?? "点任意处开启声音")) : null,
+        hints?.keys ? h('div', { key: 'keys', className: 'fork-gal-runtime-status fork-gal-runtime-keys', 'data-tone': 'hint', role: 'note', 'aria-label': (globalThis.__dshTavernT?.("common.31e33107") ?? "快捷键") },
             h('dl', null, galShortcuts({ pages }).map(([label, key]) => h(React.Fragment, { key: label }, h('dt', null, h('kbd', null, key)), h('dd', null, label))))) : null,
         direction,
         voice ? notice('voice', voice === 'working' ? 'quiet' : voice === 'slow' ? 'busy' : voice === 'text-slow' ? 'hint' : 'error',
             voice === 'working' || voice === 'slow' ? h(Spinner, { className: 'fork-gal-runtime-spinner' })
                 : voice === 'text-slow' ? h('span', { className: 'fork-gal-runtime-icon', 'aria-hidden': true }, h(Icon, { name: 'speaker', size: 15 })) : icon,
             GAL_VOICE_TEXT[voice]) : null,
-        picture ? notice('picture', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), '正在生成 CG…' + (typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '')) : null,
-        pictureReady ? notice('picture-ready', 'hint', null, 'CG 已生成', null,
-            h('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'view-picture', onClick: event => { event.preventDefault(); event.stopPropagation(); pictureReady.onView(); } }, '查看')) : null,
+        picture ? notice('picture', 'busy', h(Spinner, { className: 'fork-gal-runtime-spinner' }), (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageNotices.c15da67e", { p0: typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '' }) : ('正在生成 CG…' + (typeof picture.progress === 'number' ? ' ' + Math.round(picture.progress * 100) + '%' : '')))) : null,
+        pictureReady ? notice('picture-ready', 'hint', null, (globalThis.__dshTavernT?.("stageNotices.c93436a4") ?? "CG 已生成"), null,
+            h('button', { type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'view-picture', onClick: event => { event.preventDefault(); event.stopPropagation(); pictureReady.onView(); } }, (globalThis.__dshTavernT?.("common.f7acefd2") ?? "查看"))) : null,
         interopNotice ? notice('interop', 'hint', null, interopNotice) : null,
         live2dRequest && live2dRuntime ? h(GalCubismNotice, { key: 'live2d-core', icon, request: live2dRequest }) : null,
-        notes.length ? notice('diagnostics', 'debug', icon, '场景诊断', notes.map(note => ({
+        notes.length ? notice('diagnostics', 'debug', icon, (globalThis.__dshTavernT?.("stageNotices.788ff9f1") ?? "场景诊断"), notes.map(note => ({
             text: GAL_DIAGNOSTIC_TEXT[typeof note === 'string' ? note.split(':')[0] : note?.code] || stageDiagnosticText(note), raw: stageDiagnosticText(note, true), always: true }))) : null,
         spriteFallbacks.length ? notice('sprite-fallback', 'error', icon, galSpriteFallbackTitle(spriteFallbacks),
             spriteFallbacks.map(row => ({ text: galSpriteFallbackLine(row, nameOf) }))) : null,
-        nameConflicts.length ? notice('name-conflict', 'error', icon, '人物重名', nameConflicts.map(conflict => ({ text: '「' + conflict.name + '」',
+        nameConflicts.length ? notice('name-conflict', 'error', icon, (globalThis.__dshTavernT?.("stageNotices.677b355c") ?? "人物重名"), nameConflicts.map(conflict => ({ text: '「' + conflict.name + '」',
             links: h('span', { className: 'fork-gal-runtime-links' }, conflict.figures.map(figure => onOpenFigure
                 ? h('button', { key: figure.packId + '/' + figure.figureId, type: 'button', className: 'fork-gal-runtime-action', 'data-action': 'open-figure',
-                    title: '在素材库中打开', onClick: event => { event.preventDefault(); event.stopPropagation(); onOpenFigure(figure); } }, figure.name + ' · ' + figure.packName)
+                    title: (globalThis.__dshTavernT?.("stageNotices.4d9193fd") ?? "在素材库中打开"), onClick: event => { event.preventDefault(); event.stopPropagation(); onOpenFigure(figure); } }, figure.name + ' · ' + figure.packName)
                 : h('span', { key: figure.packId + '/' + figure.figureId }, figure.name + ' · ' + figure.packName))) }))) : null,
         cgNotice ? notice('cg-gallery', 'error', icon, cgNotice) : null,
-        sceneError ? notice('scene', 'error', icon, '画面载入失败', [{ text: galSceneFailureText(sceneError), raw: String(sceneError) }],
+        sceneError ? notice('scene', 'error', icon, (globalThis.__dshTavernT?.("stageNotices.118e262c") ?? "画面载入失败"), [{ text: galSceneFailureText(sceneError), raw: String(sceneError) }],
             onReloadScene ? h(GalSceneReload, { onReload: onReloadScene }) : null) : null);
 }
 

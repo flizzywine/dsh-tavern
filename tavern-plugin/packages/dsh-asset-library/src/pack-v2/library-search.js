@@ -7,7 +7,7 @@ import {figureEmotionRows} from '../asset-packs/figure-emotions.js'
 import voiceAutoCastRule from '../shared/voice-auto-cast.cjs'
 import {activeSourceId} from '../shared/voice-schema.js'
 
-const {voiceAutoCast, castLanguage, castVoiceOrder} = voiceAutoCastRule
+const {voiceAutoCast, castLanguage, castVoiceOrder, voiceSoundKey, foldVoiceCopies} = voiceAutoCastRule
 
 const {normalizeCatalogueText, resolveFigureName, codepointCompare} = figureResolution
 const SUMMARY = 300
@@ -44,7 +44,6 @@ export function searchLibrary(packs, {query, limit = 20, systemPacks = []}) {
       stage:figure.enabled && outfits.some(outfit => outfit.sprite || outfit.live2d || outfit.spine),
       voice:voice ? {voiceId:figure.voice.voice, name:voice.name, language:castLanguage(figure.voice.language || voice.language), ...(voice.guidance ? {guidance:voice.guidance} : {})} : null,
       // the automatic pack holds schema-1 figures; a figure of another image format cannot be copied into it
-      copyable:(pack.manifest.schemaVersion ?? 1) === 1,
       match:['exact', 'name', 'text'][rank]}})
   }
   const voices = voiceRows(packs, systemPacks, (voice, pack) => includesAll([voice.name, voice.guidance, pack.manifest.name], terms))
@@ -88,13 +87,10 @@ export function listLibraryVoices(packs, {limit = 60, systemPacks = [], language
   check(Number.isSafeInteger(limit) && limit > 0 && limit <= 200, '$.limit')
   checkPackIds(systemPacks)
   check(language === undefined || typeof language === 'string' && /^[a-z]{2,3}$/.test(language), '$.language')
-  // A copy can add a different language or usage description; show it once per language, preferring a 默认通用声音, then a
-  // described entry.
-  const rank = row => (row.fallback ? 2 : 0) + (row.guidance ? 1 : 0), distinct = new Map()
-  for (const row of voiceRows(packs, systemPacks, voice => language === undefined || castLanguage(voice.language) === language)) {
-    const key = JSON.stringify([row.sound, row.language])
-    if (!distinct.has(key) || rank(row) > rank(distinct.get(key))) distinct.set(key, row)
-  }
-  const voices = [...distinct.values()]
+  // A copy can add a different language or usage description; show it once per language (foldVoiceCopies), preferring a
+  // 默认通用声音, then a described entry.
+  const rank = row => (row.fallback ? 2 : 0) + (row.guidance ? 1 : 0)
+  const rows = voiceRows(packs, systemPacks, voice => language === undefined || castLanguage(voice.language) === language)
+  const voices = foldVoiceCopies(rows, row => voiceSoundKey(row.sound, row.language), rank).map(({copies, ...row}) => row)
   return {voices:voices.slice(0, limit), more:Math.max(0, voices.length - limit)}
 }

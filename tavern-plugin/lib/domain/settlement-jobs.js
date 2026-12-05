@@ -4,7 +4,7 @@ export function createSettlementJobs({ run, onSettled }) {
   const lifetime = new AbortController()
   let disposed = false
 
-  function start(chatId) {
+  function start(chatId, options) {
     if (disposed) return Promise.resolve()
     const existing = jobs.get(chatId)
     if (existing) return existing.promise
@@ -12,7 +12,7 @@ export function createSettlementJobs({ run, onSettled }) {
     const signal = AbortSignal.any([job.controller.signal, lifetime.signal])
     job.promise = Promise.resolve().then(() => {
       signal.throwIfAborted()
-      return run(chatId, signal, operationId => { job.operationId = operationId })
+      return run(chatId, signal, operationId => { job.operationId = operationId }, options)
     }).finally(async () => {
       if (jobs.get(chatId) === job) jobs.delete(chatId)
       // Cancellation/deletion must not publish a new wake before their durable

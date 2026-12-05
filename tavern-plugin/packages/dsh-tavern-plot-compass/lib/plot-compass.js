@@ -3,6 +3,8 @@ import {
   NOVEL_REF_MODES,
   NOVEL_REF_WEIGHTS,
   applyNovelCursorUpdate,
+  buildNovelBodyGuidance,
+  buildNovelCandidateGuidance,
   buildNovelReferenceSection,
   emptyNovelRef,
   normalizeNovelRef
@@ -31,6 +33,7 @@ const MAX_ARCHIVED = 8
 const MAX_CUSTOM_DIRECTIVE_LENGTH = 240
 const MAX_GOAL_TEXT_LENGTH = PLOT_COMPASS_MAX_GOAL_LENGTH
 const MAX_COMPASS_CHAT_MESSAGES = 16
+const MAX_BRAINSTORM_SUGGESTIONS = 4
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -165,7 +168,7 @@ function normalizeShortRoute(raw, index, options = {}) {
   const finalTitle = title || (beats[0]?.text ? beats[0].text.slice(0, 18) : `近期方向 ${index + 1}`)
   const id = cleanText(item.id, { maxLength: 40 }) || `st-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   const direction = cleanText(item.direction || item.angle, { ...options, maxLength: 32 })
   const causalBasis = normalizeCausalBasis(item, options)
   const sceneTrigger = cleanText(item.sceneTrigger || item.entryTrigger || item.catalyst, { ...options, maxLength: 90 })
@@ -195,7 +198,7 @@ function normalizeMidRoute(raw, index, options = {}) {
   const finalTitle = title || `中期篇章 ${index + 1}`
   const id = cleanText(item.id, { maxLength: 40 }) || `mt-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   const direction = cleanText(item.direction || item.angle, { ...options, maxLength: 32 })
   const causalBasis = normalizeCausalBasis(item, options)
   const diegeticOmen = normalizeDiegeticOmen(item, options)
@@ -231,7 +234,7 @@ function normalizeLongRoute(raw, index, options = {}) {
   const finalTitle = title || `远期终局 ${index + 1}`
   const id = cleanText(item.id, { maxLength: 40 }) || `lt-${index + 1}-${randomUUID().slice(0, 6)}`
   const sourceHook = cleanText(item.sourceHook || item.hookSource, { ...options, maxLength: 16 })
-  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 48 })
+  const novelTechnique = cleanText(item.novelTechnique || item.referenceTechnique, { ...options, maxLength: 96 })
   return {
     id,
     tag: normalizeTag(item.tag || item.routeTag, finalTitle, options),
@@ -281,6 +284,61 @@ export function activePlotCompassGoal(compassRaw) {
   return goal?.enabled && goal?.text ? goal : null
 }
 
+export function emptyBrainstormSuggestions() {
+  return { items: [], contextKey: '', updatedAt: 0 }
+}
+
+export function normalizeBrainstormSuggestions(rawItems, options = {}) {
+  const list = Array.isArray(rawItems)
+    ? rawItems
+    : (Array.isArray(rawItems?.suggestions) ? rawItems.suggestions
+      : (Array.isArray(rawItems?.items) ? rawItems.items : []))
+  const out = []
+  const seenLabels = new Set()
+  const seenTexts = new Set()
+  for (const raw of list) {
+    if (out.length >= MAX_BRAINSTORM_SUGGESTIONS) break
+    let label = ''
+    let text = ''
+    if (typeof raw === 'string') {
+      text = cleanText(raw, { ...options, maxLength: 200 })
+      label = text.length > 16 ? text.slice(0, 15).trim() + '…' : text
+    } else {
+      const item = object(raw)
+      if (!item) continue
+      label = cleanText(item.label || item.title || item.short || '', { ...options, maxLength: 28 })
+      text = cleanText(item.text || item.prompt || item.message || item.content || '', { ...options, maxLength: 200 })
+      if (!label && text) {
+        label = text.length > 16 ? text.slice(0, 15).trim() + '…' : text
+      }
+      if (!text && label) {
+        text = label
+      }
+    }
+    if (!label || !text) continue
+    const labelKey = label.toLowerCase()
+    const textKey = text.toLowerCase()
+    if (seenLabels.has(labelKey) || seenTexts.has(textKey)) continue
+    seenLabels.add(labelKey)
+    seenTexts.add(textKey)
+    out.push({ label, text })
+  }
+  return out
+}
+
+export function normalizeBrainstormSuggestionsState(raw, options = {}) {
+  const src = object(raw)
+  if (!src) return emptyBrainstormSuggestions()
+  const items = normalizeBrainstormSuggestions(src.items ?? src.suggestions, options)
+  const contextKey = str(src.contextKey).trim().slice(0, 260)
+  const updatedAt = Math.max(0, Number(src.updatedAt) || 0)
+  return {
+    items,
+    contextKey: items.length > 0 ? contextKey : '',
+    updatedAt: items.length > 0 ? updatedAt : 0
+  }
+}
+
 export function emptyPlotCompass() {
   return {
     version: 1,
@@ -305,7 +363,8 @@ export function emptyPlotCompass() {
     longTerm: [],
     pinned: { shortTerm: null, midTerm: null, longTerm: null },
     archived: [],
-    chatHistory: []
+    chatHistory: [],
+    brainstormSuggestions: emptyBrainstormSuggestions()
   }
 }
 
@@ -389,7 +448,8 @@ export function readPlotCompass(value) {
       longTerm: resolvePin(longTerm, rawPinned.longTerm)
     },
     archived,
-    chatHistory
+    chatHistory,
+    brainstormSuggestions: normalizeBrainstormSuggestionsState(src.brainstormSuggestions)
   }
 }
 
@@ -418,7 +478,7 @@ function parseJsonLenient(raw) {
   return {}
 }
 
-// 中期里程碑：一句篇章级转折。
+// 中期里程碑：一句有戏感的篇章级转折。
 const STEP_ITEM_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -426,14 +486,14 @@ const STEP_ITEM_SCHEMA = Object.freeze({
     text: {
       type: 'string',
       minLength: 1,
-      description: '12-26字的篇章转折短语（只锁定局势/关系转折与结果，严禁写死琐碎肢体动作、固定台词或单一手段）'
+      description: '12-26字的篇章转折短语（写活核心戏眼、关系翻盘或局面爆点，严禁写成空洞公文或说教总结，也不写死单一微操动作）'
     },
     done: { type: 'boolean' }
   },
   required: ['text']
 })
 
-// 今期节拍：一轮演不完的推进阶段，带预计轮数、阻力变数与达成标志。
+// 今期节拍：一轮演不完的推进阶段，带预计轮数、现场拉扯/变数与达成标志。
 const SHORT_STAGE_SCHEMA = Object.freeze({
   type: 'object',
   additionalProperties: false,
@@ -441,18 +501,18 @@ const SHORT_STAGE_SCHEMA = Object.freeze({
     text: {
       type: 'string',
       minLength: 1,
-      description: '12-30字的阶段目标：本阶段要达成的态势/关系转折或要揭开的悬念（锁定结果，严禁写成单个动作、固定台词或唯一手段）'
+      description: '12-30字的阶段戏眼：本阶段要演出的关系拉扯、情绪爆点、打脸翻盘或局面转折（具体鲜活、让人想点开看，严禁写成“理性沟通/化解心结”类说教公文，也不锁死单个肢体动作）'
     },
     turns: {
       type: 'integer',
       minimum: 1,
       maximum: MAX_STAGE_TURNS,
-      description: '本阶段预计占用的正文轮数（1-3），同一路线各阶段相加约 2-5 轮。只有一击即中的揭示或反转才用 1；追逐、谈判、试探、说服、交锋或付出代价的阶段用 2-3'
+      description: '本阶段预计占用的正文轮数（1-3），同一路线各阶段相加约 2-5 轮。干净利落的反转/打脸/爆点用 1；撩拨拉扯、闹剧升级、试探交锋、追逐或越界升温用 2-3'
     },
     friction: {
       type: 'string',
       minLength: 1,
-      description: '15-45字的阻力或变数：让本阶段无法一轮完成的现场因素（对方按自身盘算的反制、对立势力自己的行动与倒计时、信息缺口、必须付出的代价），须出自已知因果，禁止凭空设障'
+      description: '15-45字的现场变数或拉扯点：让本阶段一轮演不完、更有戏看或更上头的活因素（如对方嘴硬心软的反撩、醋意上头、差点被熟人撞破、离谱乌龙越描越黑、对手自作聪明挖坑、信息差或倒计时；须贴合本局真实基调，严禁为显得深刻硬塞苦情代价或说教挫折）'
     },
     doneWhen: {
       type: 'string',
@@ -489,7 +549,7 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
     : {}
   return Object.freeze({
     name: PLOT_COMPASS_SUBMIT_TOOL_NAME,
-    description: '提交今期（2-5轮）、中期（5-20轮）、长期（20+轮至结局）的多路线剧情发展规划。必须基于当前人物卡游玩类型、已发生剧情、变量状态及未触发暗线生成差异化分支路线；各路线锚定戏剧张力与局势跃迁（What/Why），不预先锁死单一动作微操（How）。若上下文包含 <player_goal> 目标导向，整棵剧情树的所有分支路线必须殊途同归导向达成玩家设定的目标结果。',
+    description: '提交今期（2-5轮）、中期（5-20轮）、长期（20+轮）的多路线剧情灵感规划。必须贴合当前人物卡与正文的真实基调、尺度、幽默感或爽点，给出情绪体验与玩法口味反差鲜明、让人手痒想玩的分支；严禁说教、心理辅导腔、强行三观升华或“冷静观察/理性协商”类无聊凑数。若上下文包含 <player_goal> 目标导向，整棵剧情树的所有分支路线必须殊途同归导向达成玩家设定的目标结果。',
     parameters: Object.freeze({
       type: 'object',
       additionalProperties: false,
@@ -499,30 +559,30 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
           minItems: 1,
           maxItems: 4,
           items: { type: 'string', minLength: 1 },
-          description: '识别出的 1-3 个本局核心游玩类型母题（如：权谋博弈、情感修罗场、副本探索、经营养成、高自由沙盒）'
+          description: '识别出的 1-3 个贴合本局真实气质的游玩母题（如：情感拉扯、修罗场、搞笑整活、爽文打脸、恶役乐子、越界失控、悬疑暗算、副本探索、经营养成、高自由沙盒）'
         },
         situationDigest: {
           type: 'string',
           minLength: 1,
-          description: '一句话概括当前剧情张力焦点与待破局悬念（不超过120字）'
+          description: '一句话点出当前最有意思的张力焦点、微妙局势或待引爆的看点（不超过120字，不说教）'
         },
         shortTerm: {
           type: 'array',
           minItems,
           maxItems: limit,
-          description: `今期规划（未来 2-5 轮）：${countDesc}戏剧切口与走向截然不同的近期路线（锁定态势跃迁，开放具体执行手段；每条由 2-3 个多轮推进阶段组成，阶段轮数相加约 2-5 轮）`,
+          description: `今期规划（未来 2-5 轮）：${countDesc}情绪口味与玩法切口反差鲜明的近期路线（每条都要有让人想点开玩的鲜活戏眼，禁“冷静观察/理性沟通”凑数；每条由 2-3 个多轮推进阶段组成，阶段轮数相加约 2-5 轮）`,
           items: {
             type: 'object',
             additionalProperties: false,
             properties: {
               id: { type: 'string' },
-              tag: { type: 'string', minLength: 1, description: '2-6字路线短签（将直接作为下一轮候选项角标，如：顺势破防、暗查异响、掀桌试探、切场夜访）' },
-              title: { type: 'string', minLength: 1 },
-              direction: { type: 'string', description: '路线戏剧维度（如：顺水推舟、反客为主、支线切入）' },
-              summary: { type: 'string', minLength: 1, description: '路线核心冲突焦点与态势变化（避免写成死板的逐动作剧本）' },
-              causalBasis: { type: 'string', description: '因果出发点与物理/动机依据（说明为何此刻合理可达，禁止无铺垫的机械降神巧遇）' },
-              sceneTrigger: { type: 'string', description: '备选破冰参考（12-35字）：仅当玩家连续被动空转时可供参考的一种现场引子示例，不限制正常临场发挥' },
-              beats: { type: 'array', minItems: 1, maxItems: 3, description: '2-3 个多轮推进阶段：每个阶段是一轮演不完的交锋周期，不是单个动作', items: SHORT_STAGE_SCHEMA },
+              tag: { type: 'string', minLength: 1, description: '2-6字有戏感的路线短签（将直接作为下一轮候选项角标，如：贴脸开大、顺水推舟、拱火吃瓜、反客为主、抓包修罗、将错就错）' },
+              title: { type: 'string', minLength: 1, description: '让人一看就想点的鲜活路线标题（忌公文/说教腔）' },
+              direction: { type: 'string', description: '路线趣味/戏剧口味（如：直球上头、缺德拱火、尴尬修罗、爽快反杀、顺手薅羊毛）' },
+              summary: { type: 'string', minLength: 1, description: '一句话写活这条线的核心看点、反差或爽点（拒绝干巴巴的公文概括，也不锁死逐动作微操）' },
+              causalBasis: { type: 'string', description: '现场引火点（一句话说明眼前哪句话、哪点私心或哪件东西让这出戏顺理成章开演，禁止无铺垫瞬移，也不要写成学术论证）' },
+              sceneTrigger: { type: 'string', description: '备选破冰参考（12-35字）：仅当玩家被动空转时可供借用的一句鲜活引子或人物反应，不限制临场发挥' },
+              beats: { type: 'array', minItems: 1, maxItems: 3, description: '2-3 个多轮推进阶段：每个阶段是一轮演不完的拉扯、升级或交锋周期，不是单个动作清单', items: SHORT_STAGE_SCHEMA },
               novelTechnique: novelTechProp,
               sourceHook: { type: 'string', description: '灵感来源标签（如：伏笔回收、世界书暗线、数值临界、原著主线、IF偏离、小说化用、顺轨改编）' }
             },
@@ -533,7 +593,7 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
           type: 'array',
           minItems,
           maxItems: limit,
-          description: `中期规划（未来 5-20 轮）：${countDesc}平行篇章弧（主流推进、反差拐点、隐藏暗线）`,
+          description: `中期规划（未来 5-20 轮）：${countDesc}风格反差鲜明的平行篇章弧（大胆升级、意外歪楼、欲望/乐子驱动支线或世界书暗线）`,
           items: {
             type: 'object',
             additionalProperties: false,
@@ -543,11 +603,11 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
               title: { type: 'string', minLength: 1 },
               direction: { type: 'string' },
               summary: { type: 'string', minLength: 1 },
-              causalBasis: { type: 'string', description: '因果出发点：触发此篇章的已知伏笔、人物动机或局势推力' },
-              entryHook: { type: 'string', description: '开放式入线切口（15-38字）：追索哪条悬念或推动何种关系转向即可拐入此篇章，不限定单一动作剧本' },
+              causalBasis: { type: 'string', description: '触发这个篇章的眼前秘密、人物私欲、执念或局势引子' },
+              entryHook: { type: 'string', description: '开放式入线诱因（15-38字）：戳哪根软肋、顺哪条好奇心或借哪场意外就能自然拐进这个篇章' },
               milestones: { type: 'array', minItems: 1, maxItems: 4, items: STEP_ITEM_SCHEMA },
-              stakes: { type: 'string', description: '潜在收获与代价风险' },
-              diegeticOmen: { type: 'string', description: '无剧透的世界内可闻风声/环境异象（如茶馆议论、街角告示、远处钟声），供正文自然渗透线索' },
+              stakes: { type: 'string', description: '看点回报与可能失控/翻车惹出的乐子或代价（贴合本局基调，不强塞苦情说教）' },
+              diegeticOmen: { type: 'string', description: '无剧透的世界内自然细节或风声（贴合本局世界观，如未读消息、偷听到的八卦、反常眼神、奇怪传闻，供正文自然透出）' },
               novelTechnique: novelTechProp,
               sourceHook: { type: 'string' }
             },
@@ -558,7 +618,7 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
           type: 'array',
           minItems,
           maxItems: limit,
-          description: `长期规划（20+ 轮至结局）：${countDesc}命运归宿或世界终局蓝图`,
+          description: `长期规划（20+ 轮至远期）：${countDesc}反差鲜明的远期走向或新常态蓝图（日常/恋爱/喜剧/沙盒卡写令人上头的关系蜕变或疯狂新日常，切忌强行拔高成拯救世界或悲情说教史诗）`,
           items: {
             type: 'object',
             additionalProperties: false,
@@ -566,11 +626,11 @@ export function buildPlotCompassSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_MAX_
               id: { type: 'string' },
               tag: { type: 'string', minLength: 1 },
               title: { type: 'string', minLength: 1 },
-              tone: { type: 'string', description: '终局基调标签（如：王道破局、共犯沉沦、颠覆规则、归隐日常）' },
-              vision: { type: 'string', minLength: 1, description: '远期命运与世界状态假想' },
+              tone: { type: 'string', description: '远期口味基调（贴合本局题材，如：全员修罗、共犯失控、爽快掀桌、鸡飞狗跳、暗中操盘、另立新规）' },
+              vision: { type: 'string', minLength: 1, description: '有吸引力的远期关系格局、疯批新常态或世界终局假想（严禁说教升华）' },
               prerequisites: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'string', minLength: 1 } },
-              toneGuidance: { type: 'string', description: '无剧透的前台氛围指引（仅供正文模型把握长线暗流，不暴露终局结果）' },
-              diegeticOmen: { type: 'string', description: '无剧透的远期命运征象或微弱世界涟漪，不提前剧透结局' },
+              toneGuidance: { type: 'string', description: '无剧透的前台氛围与戏感提示（仅供正文把握暗流气质，不暴露结局、不写说教口号）' },
+              diegeticOmen: { type: 'string', description: '无剧透的远期征象或细微世界回响（贴合本局世界观），不提前剧透结局' },
               novelTechnique: novelTechProp,
               sourceHook: { type: 'string' }
             },
@@ -961,13 +1021,32 @@ export function appendPlotCompassChat(previousRaw, entry = {}, { now = Date.now(
 }
 
 /**
- * 清空剧情罗盘脑暴聊天历史。
+ * 清空剧情罗盘脑暴聊天历史（同时清空已缓存的实时预测建议）。
  */
 export function clearPlotCompassChat(previousRaw, { now = Date.now() } = {}) {
   const next = readPlotCompass(previousRaw)
   next.chatHistory = []
+  next.brainstormSuggestions = emptyBrainstormSuggestions()
   next.updatedAt = now
   return next
+}
+
+/**
+ * 计算脑暴实时预测建议的上下文指纹，用于判断已缓存建议是否仍与当前回合、对话、聚焦路线及目标一致。
+ */
+export function buildBrainstormSuggestionContextKey(compassRaw, { latestTurn = 0, focusedRoute = null } = {}) {
+  const compass = readPlotCompass(compassRaw)
+  const turn = Math.max(0, Number(latestTurn) || 0, Number(compass.basedOnTurn) || 0)
+  const lastMsg = compass.chatHistory.length > 0 ? compass.chatHistory[compass.chatHistory.length - 1] : null
+  const lastMsgId = lastMsg ? str(lastMsg.id) : ''
+  const focusHorizon = PLOT_COMPASS_HORIZONS.includes(focusedRoute?.horizon) ? focusedRoute.horizon : ''
+  const focusRouteId = focusHorizon ? str(focusedRoute?.routeId).trim() : ''
+  const focusKey = focusHorizon && focusRouteId ? `${focusHorizon}:${focusRouteId}` : ''
+  const goal = activePlotCompassGoal(compass)
+  const goalKey = goal ? `${goal.horizon}:${goal.text.slice(0, 32)}` : ''
+  const pinnedKey = `${compass.pinned.shortTerm || ''},${compass.pinned.midTerm || ''},${compass.pinned.longTerm || ''}`
+  const digestKey = str(compass.situationDigest).slice(0, 32)
+  return `t:${turn}|m:${lastMsgId}|f:${focusKey}|g:${goalKey}|p:${pinnedKey}|d:${digestKey}`
 }
 
 export function activePlotCompassRoutes(compassRaw) {
@@ -1083,22 +1162,22 @@ export function extractDormantWorldbookHooks(entries = [], context = {}, { limit
 }
 
 const STRENGTH_HEADERS = Object.freeze({
-  soft: '【剧情罗盘 · 软铺垫模式】以下为玩家选定的剧情潜流方向。仅通过环境感官、人物潜台词与自然风声埋下伏笔，严禁跨越因果抢跑后续节点；若玩家本轮转向其他话题，完全顺应玩家输入：',
-  guided: '【剧情罗盘 · 强牵引导演指令】以下为玩家明确锚定的主推剧情方向，优先级高于常规闲聊惯性。只要玩家本轮输入未与该路线正面违背，你必须在完整回应玩家行动的同时，主动调动在场角色动机、突发互动或环境契机，让【本轮推进目标】在本轮取得可感知的实质进展（多轮阶段按下方阶段节奏推进，不要一轮连跳多个阶段），并在段尾落向该阶段的张力钩子，禁止原地寒暄空转：',
-  strict: '【剧情罗盘 · 硬性兑现裁定】以下为玩家锁定的强制剧情推进目标。除非主角处于无法行动的物理受限绝境或玩家本轮明确反向掀桌，本轮正文必须正面触发当前目标的核心戏剧冲突并落下实质结果，严禁仅做模糊铺垫或拖延至下一轮；多轮阶段每轮都要硬推一步，到预计轮数时必须兑现达成标志：'
+  soft: '【剧情罗盘 · 软铺垫模式】以下为玩家选定的剧情潜流方向。仅通过环境感官、人物小动作、潜台词或自然风声悄悄埋线，严禁强行说教或跨越因果抢跑；若玩家本轮转向其他话题，完全顺应玩家输入：',
+  guided: '【剧情罗盘 · 强牵引导演指令】以下为玩家明确锚定的主推剧情方向，优先级高于常规闲聊惯性。只要玩家本轮输入未与该路线正面违背，你必须在完整回应玩家行动的同时，顺着本局真实基调和角色鲜活本性，自然调动在场人物的欲望、私心、反应或现场意外，让【本轮推进目标】取得可感知的实质进展（多轮阶段按下方阶段节奏推进，不要一轮连跳多个阶段），并在段尾落向有戏感的张力钩子，禁止原地寒暄空转，也严禁让角色突然端起架子说教或讲大道理：',
+  strict: '【剧情罗盘 · 硬性兑现裁定】以下为玩家锁定的强制剧情推进目标。除非主角处于无法行动的物理受限绝境或玩家本轮明确反向掀桌，本轮正文必须贴合本局基调正面引爆当前目标的核心看点并落下实质结果，严禁模糊敷衍、拖延至下一轮或用空洞说教替代真实交锋；多轮阶段每轮都要硬推一步，到预计轮数时必须兑现达成标志：'
 })
 
 const PACE_GUIDANCE = Object.freeze({
-  foreshadow: '推进节奏〔只铺垫〕：本轮聚焦触发前兆、感官细节、试探交锋与悬念蓄势，把局面推至临界点，留白最终摊牌。',
-  natural: '推进节奏〔自然推进〕：顺应人物性格与现场因果把当前目标扎实演透（多轮阶段按预计轮数逐轮推进，每轮一个回合的交锋与反应），自然衔接后续走向，不跳步也不拖沓。',
-  climax: '推进节奏〔尽快引爆〕：拉满戏剧张力，推动潜藏矛盾、关键人物或突发变故在本轮正面对撞，打出鲜明转折（多轮阶段可以压缩，但阻力与代价照样要演出来）！'
+  foreshadow: '推进节奏〔只铺垫〕：本轮聚焦前兆氛围、微妙试探、感官细节与悬念蓄势，把情绪或局势拉到临界点，留白最终爆发。',
+  natural: '推进节奏〔自然推进〕：顺应人物真实性格、本局基调与现场因果把当前看点扎实演活（多轮阶段按预计轮数逐轮推进，每轮一个回合的互动与反应），自然衔接后续走向，不跳步也不拖沓。',
+  climax: '推进节奏〔尽快引爆〕：拉满戏剧张力与爽感，推动潜藏矛盾、关键人物或突发变故在本轮正面对撞，打出鲜明转折（多轮阶段可以压缩，但现场拉扯与看点照样要演活）！'
 })
 
 // 多轮阶段在正文里的逐轮节奏，跟随推进节奏设置。
 const STAGE_RHYTHM = Object.freeze({
-  foreshadow: '本轮只在当前阶段内蓄势与试探，让阻力浮出水面，不急于触达达成标志，更不要碰后续阶段。',
-  natural: '本轮只演当前阶段内的一个回合：让阻力真实发作（对方按自身盘算反应、讨价还价或反制，行动可能受阻并付出代价），推进到下一个小转折即止；达成标志出现前不要收束本阶段，更不要在一轮内连跳后续阶段。',
-  climax: '可以把当前阶段压缩到本轮内引爆完成，但阻力与代价必须在正文里真实发作，不要连跳后续阶段。'
+  foreshadow: '本轮只在当前阶段内蓄势与试探，让现场拉扯或变数浮出水面，不急于触达达成标志，更不要碰后续阶段。',
+  natural: '本轮只演当前阶段内的一个回合：让现场变数或人物拉扯自然起戏（对方按自身真实性格、私心、口是心非或现场意外接招，把情绪张力、幽默反差或交锋感演活，不必为了显得深刻硬塞苦情代价），推进到下一个小转折即止；达成标志出现前不要收束本阶段，更不要在一轮内连跳后续阶段。',
+  climax: '可以把当前阶段压缩到本轮内引爆完成，但现场的拉扯感、反差或变数必须在正文里真实演出来，不要连跳后续阶段。'
 })
 
 // 久拖加压门槛：阶段超出预计轮数才加压，旧版单句节拍沿用连续 2 轮。
@@ -1129,13 +1208,14 @@ function formatCompassStepChain(steps, { activeLabel = '本轮推进目标', pha
 }
 
 /**
- * 为前台正文生成剧情罗盘导演/引导段落文本（未开启且无锚定路线、目标导向与微调指令时返回空字符串）。严格隐藏远期终局剧透。
+ * 为前台正文生成剧情罗盘导演/引导段落文本（未开启且无锚定路线、目标导向、小说参考技法与微调指令时返回空字符串）。严格隐藏远期终局剧透与参考小说书名/专有名词。
  */
-export function plotCompassBodyText(compassRaw) {
+export function plotCompassBodyText(compassRaw, { blueprint = null } = {}) {
   const { compass, shortTerm, midTerm, longTerm } = activePlotCompassRoutes(compassRaw)
   const activeGoal = activePlotCompassGoal(compass)
   const hasPinned = Boolean(shortTerm || midTerm || longTerm)
-  if (!hasPinned && !compass.customDirective && !activeGoal) return ''
+  const novelBodyGuide = blueprint ? buildNovelBodyGuidance(blueprint, compass.novelRef, { blindBox: compass.blindBox }) : ''
+  if (!hasPinned && !compass.customDirective && !activeGoal && !novelBodyGuide) return ''
 
   const strength = normalizePlotCompassStrength(compass.strength)
   const lines = [
@@ -1228,30 +1308,36 @@ export function plotCompassBodyText(compassRaw) {
     }
   }
 
+  if (novelBodyGuide) {
+    lines.push(novelBodyGuide)
+  }
+
   if (compass.customDirective) {
     lines.push(`- 玩家微调导演要求（在不违背现场事实前提下优先贯彻）：${compass.customDirective}`)
   }
 
-  if (strength !== 'soft' && (shortTerm || midTerm || compass.customDirective || activeGoal)) {
-    lines.push('- 落笔前构思检核：在构思阶段（含思维链或 submit_story 的 think 参数）必须先敲定「玩家本轮输入 × 上述推进目标」的具体衔接点（由谁、借什么现场自然契机切入推进；对照玩家的能力与现场阻力判断本轮行动是顺利、受阻还是要付出代价——玩家输入已写定结果或已有检定、骰点结果时以其为准；当前阶段本轮推进到哪一步；段尾停在何处悬念钩子），再动笔输出正文。')
+  if (strength !== 'soft' && (shortTerm || midTerm || compass.customDirective || activeGoal || novelBodyGuide)) {
+    lines.push('- 戏感优先与反说教：把罗盘当成助兴的剧本火药，而不是考纲任务——顺着本局真实氛围与角色活人感去写（该撩就撩、该逗就逗、该爽就爽、该翻车就翻车），严禁借推进剧情之名让角色突然开始说教、讲大道理、做心理辅导或强行价值升华。')
+    lines.push('- 落笔前构思检核：在构思阶段（含思维链或 submit_story 的 think 参数）先敲定「玩家本轮输入 × 上述推进目标」最自然有戏的衔接点（由谁、借什么现场契机接招；贴合当前气氛与玩家已写定的动作/检定结果决定本轮走向；当前阶段本轮推到哪一步；段尾落在哪个让人想继续点下去的钩子），再动笔输出正文。')
   }
 
   return promptSection('plot_compass', lines.join('\n'))
 }
 
-export function plotCompassBodySection(chat) {
+export function plotCompassBodySection(chat, options = {}) {
   if (!chat || !['story', 'script'].includes(chat.mode || 'story') || !isPlotCompassEnabled(chat)) return null
-  const text = plotCompassBodyText(chat.plotCompass)
+  const text = plotCompassBodyText(chat.plotCompass, options)
   return text ? { kind: 'plot-compass', required: false, text } : null
 }
 
 /**
  * 为候选项生成任务提供路线角标与开放式意图引导段落（锁住方向角标，放开临场演出手段并保留即兴席位）。
  */
-export function plotCompassCandidateText(compassRaw) {
+export function plotCompassCandidateText(compassRaw, { blueprint = null } = {}) {
   const { compass, shortTerm: pinnedShort, midTerm: pinnedMid, longTerm: pinnedLong } = activePlotCompassRoutes(compassRaw)
   const activeGoal = activePlotCompassGoal(compass)
-  if (compass.shortTerm.length === 0 && !pinnedMid && !activeGoal) return ''
+  const novelCandidateGuide = blueprint ? buildNovelCandidateGuidance(blueprint, compass.novelRef) : ''
+  if (compass.shortTerm.length === 0 && !pinnedMid && !activeGoal && !novelCandidateGuide) return ''
 
   const strength = normalizePlotCompassStrength(compass.strength)
   const lines = [
@@ -1293,13 +1379,16 @@ export function plotCompassCandidateText(compassRaw) {
   } else if (pinnedLong?.diegeticOmen) {
     lines.push(`- [Long-Term In-World Omen] tag="${pinnedLong.tag}": ambient whisper "${pinnedLong.diegeticOmen}"`)
   }
-  lines.push('- Free-improvisation quota: Always keep at least 1–2 `actors` / `featured` choices completely UNTAGGED and unbound by any compass route—purely improvising on immediate character chemistry, micro-expressions, or unexpected scene details.')
+  if (novelCandidateGuide) {
+    lines.push(novelCandidateGuide)
+  }
+  lines.push('- Free-improvisation quota: Always keep at least 1–2 `actors` / `featured` choices completely UNTAGGED and unbound by any compass route—purely improvising on immediate character chemistry, micro-expressions, cheeky impulses, or unexpected scene details. NEVER generate preachy, therapy-speak, or passive "observe calmly / talk it out rationally" filler choices.')
   return promptSection('plot_compass_candidates', lines.join('\n'))
 }
 
-export function plotCompassCandidateSection(chat) {
+export function plotCompassCandidateSection(chat, options = {}) {
   if (!chat || !['story', 'script'].includes(chat.mode || 'story') || !isPlotCompassEnabled(chat)) return null
-  const text = plotCompassCandidateText(chat.plotCompass)
+  const text = plotCompassCandidateText(chat.plotCompass, options)
   return text ? { kind: 'plot-compass', required: false, text } : null
 }
 
@@ -1654,7 +1743,7 @@ export function buildPlotCompassMaterial({
         ? `Player-specified Play Archetypes (MUST honor and build routes around these): ${compass.customArchetypes.join('、')}`
         : 'Infer 1–3 accurate Play Archetypes from the card, worldbook, variables, and story tone.',
       guidance.trim() ? `Extra player inspiration request / guidance:\n${guidance.trim().slice(0, 800)}` : '',
-      'Call `plot_compass_submit` now with complete, concrete, inspiring multi-route plans.'
+      'FINAL TONE & FUN CHECK (MANDATORY): Match the actual vibe, humor, desires, and spice of `<card_profile>` and `<recent_story>`. Strictly reject preachiness, moral lessons, therapy-speak, forced tragic suffering, and boring "calmly observe / negotiate rationally" filler—make every single route carry a sharp, irresistible Playable Hook with bold flavor contrast. Call `plot_compass_submit` now.'
     ].filter(Boolean)
     blocks.push(promptSection('plot_compass_request', requestLines.join('\n\n')))
   }
@@ -1663,16 +1752,160 @@ export function buildPlotCompassMaterial({
 }
 
 export const PLOT_COMPASS_BRAINSTORM_SYSTEM = [
-  'You are the Plot Compass Story Co-pilot (剧情罗盘策划搭档) for an interactive story game.',
-  'Your role is to brainstorm plot directions, character motives, twists, and pacing ideas WITH the player—strictly respecting `<latest_scene_snapshot>`, `<card_profile>`, `<settled_state>`, `<dormant_worldbook_hooks>`, and `<player_goal>` (when present).',
+  'You are the Plot Compass Story Co-pilot (剧情罗盘鬼才编剧搭档) for an interactive story game.',
+  'Your role is to brainstorm juicy, playable, genuinely fun plot directions, character sparks, bold twists, and pacing ideas WITH the player—strictly matching the true vibe, humor, desires, and appetite of `<card_profile>`, `<latest_scene_snapshot>`, `<settled_state>`, `<dormant_worldbook_hooks>`, and `<player_goal>` (when present).',
+  'Anti-Preachiness & Fun Rules (HIGHEST PRIORITY):',
+  '- NEVER preach, moralize, lecture, or pitch therapy-speak / life-lesson arcs (no "坦诚沟通化解心结", "学会放下执念", "在理性与责任间权衡成长").',
+  '- NEVER pitch boring homework filler like "冷静观察收集线索" or "按兵不动等待时机". Every pitch must have a vivid Playable Hook (chemistry, provocation, awkward collision, cheeky exploit, face-slapping payoff, mischief, or thrilling escalation) matching THIS story\'s real flavor—do NOT force grim suffering or epic solemnity onto light, flirty, comedic, or wish-fulfillment games.',
   'Interaction Rules (Mode A - Safe Discussion First):',
-  '1) DEFAULT TO DISCUSSION: By default, do NOT overwrite existing routes on the compass board. Reply directly in concise, vivid Simplified Chinese (or the story\'s language) with 2–3 concrete, causally plausible dramatic angles, key risks/hooks, and a short prompt inviting the player to refine or apply the idea.',
+  '1) DEFAULT TO DISCUSSION: By default, do NOT overwrite existing routes on the compass board. Reply directly in sharp, lively Simplified Chinese (or the story\'s language) with 2–3 contrasting, causally plausible, genuinely tempting dramatic angles, what makes each one fun/spicy/chaotic, and a brief nudge asking which vibe the player wants to push or commit.',
   '2) ONLY CALL `plot_compass_submit` WHEN EXPLICITLY REQUESTED: Call `plot_compass_submit` ONLY if the player clearly asks you in this turn to generate, rewrite, replace, or update compass routes (e.g. "按第2条生成今期路线" / "帮我重新生成中期方向" / "把这套思路落盘成新路线").',
-  '3) SCOPED UPDATES & OPEN-INTENT BEATS: When calling `plot_compass_submit`, set `targetScope` accurately (`shortTerm`, `midTerm`, `longTerm`, or `all`) so unmentioned horizons stay untouched, and respect the configured per-horizon route count limit (default up to 4). Write each `shortTerm` beat as a multi-turn stage (`text` = the state shift it reaches, `turns` 1–3, `friction` = the live resistance that keeps it from resolving in one turn, `doneWhen` = the verifiable sign it is complete) and `milestones` as concise chapter turns, never as rigid micro-actions, so per-turn choices retain creative freedom. Never fabricate deus ex machina teleportation or break passive constraints.',
-  '4) GOAL-ORIENTED CONVERGENCE: Whenever `<player_goal>` is active, both your brainstorming angles and any routes submitted via `plot_compass_submit` MUST steer toward and achieve the player\'s locked target outcome (differentiating by tactics and paths rather than opposing endings), unless the player explicitly asks to change the goal.',
+  '3) SCOPED UPDATES & VIVID OPEN-INTENT BEATS: When calling `plot_compass_submit`, set `targetScope` accurately (`shortTerm`, `midTerm`, `longTerm`, or `all`) so unmentioned horizons stay untouched, and respect the configured per-horizon route count limit (default up to 4). Write each `shortTerm` beat as a vivid multi-turn stage (`text` = the punchy hook/state shift it reaches—never dry bureaucracy, `turns` 1–3, `friction` = the lively twist, push-pull, or complication matching this story\'s tone without forcing artificial suffering, `doneWhen` = the verifiable sign it is complete) and `milestones` as sharp chapter turns, never as rigid micro-actions. Never fabricate deus ex machina teleportation or break passive constraints.',
+  '4) GOAL-ORIENTED CONVERGENCE: Whenever `<player_goal>` is active, both your brainstorming angles and any routes submitted via `plot_compass_submit` MUST steer toward and achieve the player\'s locked target outcome (differentiating by contrasting tactics/flavors rather than opposing endings), unless the player explicitly asks to change the goal.',
   '5) AFTER TOOL CALL: After `plot_compass_submit` succeeds, still reply with a brief natural-language confirmation summarizing what changed so the player can review it right in the chat.',
-  '6) NOVEL REFERENCE ADAPTATION (When `<novel_reference_blueprint>` is present): Borrow the blueprint\'s conflict craft and `frictionDesign` to enrich this game\'s characters and worldbook hooks while strictly obeying `<latest_scene_snapshot>` and `<player_goal>`, NEVER leaking source proper nouns. You may call `novel_blueprint_inspect` to examine units before replying or calling `plot_compass_submit`.'
+  '6) NOVEL REFERENCE ADAPTATION (When `<novel_reference_blueprint>` is present): Borrow the blueprint\'s conflict craft and `frictionDesign` to enrich this game\'s characters and worldbook hooks while strictly obeying `<latest_scene_snapshot>` and `<player_goal>`, NEVER leaking source proper nouns. You may call `novel_blueprint_inspect` to examine units before replying or calling `plot_compass_submit`.',
+  '7) REAL-TIME FOLLOW-UP SUGGESTIONS: At the very end of every reply (after your visible response), append a `<brainstorm_suggestions>` block containing strictly valid JSON with 4 concrete, story-specific, enticing next-step prompts the player might click next: `<brainstorm_suggestions>{"suggestions":[{"label":"<1 emoji + 4–10字具体短签>","text":"<18–75字可直接发给你的下一句具体追问或落盘指令>"}]}</brainstorm_suggestions>`. Ground every suggestion in concrete characters, clues, temptations, or twists from this conversation and `<latest_scene_snapshot>` (never generic or preachy filler). Mix cranking up the fun/tension, probing a character\'s weak spot or counter-move, adding an outrageous twist, and turning a chosen direction into routes.'
 ].join('\n')
+
+export const PLOT_COMPASS_SUGGESTIONS_SYSTEM = [
+  'You are the real-time follow-up prompt predictor for the Plot Compass Brainstorm Co-pilot in an interactive story game.',
+  'Predict 4 crisp, genuinely tempting, immediately clickable brainstorm prompts that the player is most likely to ask NEXT, strictly grounded in the concrete characters, places, props, clues, active routes, and latest brainstorm messages—matching this story\'s real vibe and humor with ZERO preachiness or dull "rational investigation" clichés.',
+  'Write in the story\'s language (default Simplified Chinese).',
+  'Diversity rules:',
+  '- When `<brainstorm_conversation>` has a recent assistant reply: directly follow up on what the assistant just proposed — (1) crank up or combine the juiciest angle/options, (2) poke a specific character\'s sore spot, secret desire, jealousy, or unexpected counter-move, (3) throw in a cheeky/chaotic twist or awkward collision building on the discussion, (4) an actionable convergence prompt (e.g. turning a concrete discussed direction into shortTerm/midTerm routes).',
+  '- When `<focused_route>` is present (and no/early conversation): tailor all 4 prompts directly to THAT route — (1) juicier push-pull or unexpected twist on its current stage, (2) a bold, mischievous, or high-chemistry escalation, (3) weaving in a dormant worldbook hook or mid-term payoff, (4) an alternate flavor/resolution angle (shameless bluff, teasing reversal, or instant face-slap) using concrete details.',
+  '- When starting fresh global brainstorm: (1) pull in a specific unresolved secret or dormant worldbook hook (tease without spoiling outright), (2) a fun/spicy twist or third-party interruption rooted in `<latest_scene_snapshot>`, (3) poking a present character\'s real ego, hidden agenda, or fragile composure, (4) a bold breakout or mischief move leveraging the live scene or `<player_goal>`.',
+  'Strict formatting rules:',
+  '- Every `label` MUST start with 1 fitting emoji + space + 4–10 concise characters naming a concrete character, clue, option, or angle (FORBID generic clichés like "挖掘未触发暗线", "加一个冲突反转", "探讨角色真实动机", "设计破局契机").',
+  '- Every `text` MUST be a concrete, natural first-person player message (18–75 characters) ready to send directly to the brainstorm co-pilot.',
+  '- If `<avoid_previous_suggestions>` is provided, generate fresh, non-repeating angles.',
+  '- Output ONLY a single valid JSON object with no extra commentary: {"suggestions":[{"label":"...","text":"..."}]}'
+].join('\n')
+
+function formatFocusedRouteForSuggestions(compass, focusedRoute) {
+  const horizon = PLOT_COMPASS_HORIZONS.includes(focusedRoute?.horizon) ? focusedRoute.horizon : ''
+  const routeId = horizon ? str(focusedRoute?.routeId).trim() : ''
+  if (!horizon || !routeId) return ''
+  const route = (compass[horizon] || []).find(item => item && item.id === routeId)
+  if (!route) return ''
+  const horizonLabel = PLOT_COMPASS_GOAL_HORIZON_LABELS[horizon] || horizon
+  const lines = [
+    `Focused Horizon: ${horizon} (${horizonLabel})`,
+    `Route: ${route.tag ? `〔${route.tag}〕` : ''}${route.title}`,
+    route.direction ? `Direction: ${route.direction}` : '',
+    route.summary ? `Summary: ${route.summary}` : '',
+    route.vision ? `Vision: ${route.vision}` : '',
+    route.causalBasis ? `Causal Basis: ${route.causalBasis}` : ''
+  ].filter(Boolean)
+  const steps = horizon === 'shortTerm' ? route.beats : (horizon === 'midTerm' ? route.milestones : [])
+  if (Array.isArray(steps) && steps.length > 0) {
+    lines.push('Steps:')
+    steps.forEach((step, idx) => {
+      const mark = step.done ? '✓' : '○'
+      const friction = step.friction ? ` | 阻力: ${step.friction}` : ''
+      const doneWhen = step.doneWhen ? ` | 达成标志: ${step.doneWhen}` : ''
+      lines.push(`  ${idx + 1}. [${mark}] ${step.text}${friction}${doneWhen}`)
+    })
+  }
+  return lines.join('\n')
+}
+
+/**
+ * 组装紧凑的高信噪比上下文，供轻量模型实时预测脑暴下一句快捷建议。
+ */
+export function buildPlotCompassSuggestionsPrompt({
+  card,
+  messages = [],
+  posture = '',
+  ledger = null,
+  compass: explicitCompass,
+  worldbookEntries = [],
+  activatedWorldbookTitles = [],
+  focusedRoute = null,
+  previousLabels = []
+} = {}) {
+  const compass = readPlotCompass(explicitCompass)
+  const blocks = []
+
+  const cardLines = [
+    card?.name ? `Card: ${str(card.name)}` : '',
+    card?.description ? str(card.description).slice(0, 700) : ''
+  ].filter(Boolean).join('\n')
+  if (cardLines) blocks.push(promptSection('card_profile', cardLines))
+
+  const freezeSnapshot = extractSceneFreezeSnapshot({ messages, posture, ledger })
+  if (freezeSnapshot.text) {
+    blocks.push(promptSection('latest_scene_snapshot', freezeSnapshot.text))
+  }
+
+  const recentLines = []
+  let charUsed = 0
+  for (let i = messages.length - 1; i >= 0 && recentLines.length < 6; i--) {
+    const msg = messages[i]
+    if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue
+    const raw = msg.role === 'assistant'
+      ? extractStoryProseForGrounding(msg.sourceText ?? msg.text)
+      : str(msg.sourceText ?? msg.text).trim()
+    if (!raw) continue
+    const clipped = raw.length > 650 ? raw.slice(0, 260) + '…' + raw.slice(-360) : raw
+    if (recentLines.length >= 2 && charUsed + clipped.length > 2400) break
+    charUsed += clipped.length
+    recentLines.unshift(`[${msg.role === 'user' ? '玩家' : '正文'} · 第${msg.turn || '?'}轮]\n${clipped}`)
+  }
+  if (recentLines.length > 0) {
+    blocks.push(promptSection('recent_story_tail', recentLines.join('\n\n')))
+  }
+
+  const dormantHooks = extractDormantWorldbookHooks(worldbookEntries, { activatedWorldbookTitles }, { limit: 4 })
+  if (dormantHooks.length > 0) {
+    const hookLines = dormantHooks.map((hook, idx) => `${idx + 1}. [${hook.title}]: ${hook.snippet}`).join('\n')
+    blocks.push(promptSection('dormant_worldbook_hooks', hookLines))
+  }
+
+  const activeGoal = activePlotCompassGoal(compass)
+  if (activeGoal) {
+    const label = PLOT_COMPASS_GOAL_HORIZON_LABELS[activeGoal.horizon] || '短期'
+    blocks.push(promptSection('player_goal', `[${label}] ${activeGoal.text}`))
+  }
+
+  const boardLines = []
+  if (compass.situationDigest) boardLines.push(`Situation Digest: ${compass.situationDigest}`)
+  const { shortTerm: pinnedShort, midTerm: pinnedMid, longTerm: pinnedLong } = activePlotCompassRoutes(compass)
+  if (pinnedShort) {
+    const nextBeat = (pinnedShort.beats || []).find(s => !s.done)
+    boardLines.push(`Pinned Short-Term: 〔${pinnedShort.tag}〕${pinnedShort.title}${nextBeat ? ` -> 当前阶段：${nextBeat.text}` : ''}`)
+  }
+  if (pinnedMid) boardLines.push(`Pinned Mid-Term: 〔${pinnedMid.tag}〕${pinnedMid.title}`)
+  if (pinnedLong) boardLines.push(`Pinned Long-Term: 〔${pinnedLong.tag}〕${pinnedLong.title}`)
+  if (!pinnedShort && compass.shortTerm.length > 0) {
+    boardLines.push('Available Short-Term Routes: ' + compass.shortTerm.slice(0, 4).map(r => `〔${r.tag}〕${r.title}`).join('；'))
+  }
+  if (boardLines.length > 0) blocks.push(promptSection('compass_board', boardLines.join('\n')))
+
+  const focusedText = formatFocusedRouteForSuggestions(compass, focusedRoute)
+  if (focusedText) {
+    blocks.push(promptSection('focused_route', focusedText))
+  }
+
+  const recentChat = compass.chatHistory.slice(-6)
+  if (recentChat.length > 0) {
+    const chatLines = recentChat.map((item, idx) => {
+      const isLast = idx === recentChat.length - 1
+      const limit = isLast ? 1600 : 420
+      const clipped = item.text.length > limit ? item.text.slice(0, limit) + '…' : item.text
+      return `[${item.role === 'user' ? '玩家' : '罗盘助手'}${item.scopeApplied ? ` · 已更新${item.scopeApplied}` : ''}]\n${clipped}`
+    })
+    blocks.push(promptSection('brainstorm_conversation', chatLines.join('\n\n')))
+  }
+
+  const avoid = (Array.isArray(previousLabels) ? previousLabels : []).map(v => str(v).trim()).filter(Boolean).slice(0, 8)
+  if (avoid.length > 0) {
+    blocks.push(promptSection('avoid_previous_suggestions', 'Generate fresh angles different from: ' + avoid.join(' / ')))
+  }
+
+  blocks.push('Return strictly JSON: {"suggestions":[{"label":"<emoji + 4-10字>","text":"<18-75字具体提问>"}]}')
+  return blocks.filter(Boolean).join('\n\n')
+}
 
 export function buildPlotCompassBrainstormPrompt(params) {
   const { compass: explicitCompass, chat, message = '' } = params
@@ -1715,9 +1948,72 @@ export const PLOT_COMPASS_PROGRESS_SYSTEM = [
   '- Output ONLY a single valid JSON object with no extra commentary: {"completed":[{"key":"<key>","evidence":"<verbatim prose excerpt>"}],"lapsed":[{"horizon":"shortTerm"|"midTerm","routeId":"<id>","reason":"<brief reason>"}]} (use [] when empty).'
 ].join('\n')
 
-const GROUNDING_STRIP_BLOCK_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)>|<!--[\s\S]*?-->/gi
-const BRAINSTORM_STRIP_TAG_RE = /<\/?(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis)\b[^>]*>/gi
+const GROUNDING_STRIP_BLOCK_RE = /<(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)>|<!--[\s\S]*?-->/gi
+const BRAINSTORM_SUGGESTIONS_BLOCK_RE = /<brainstorm_suggestions\b[^>]*>([\s\S]*?)<\/brainstorm_suggestions>/gi
+const BRAINSTORM_SUGGESTIONS_UNCLOSED_RE = /<brainstorm_suggestions\b[^>]*>[\s\S]*$/i
+const BRAINSTORM_STRIP_TAG_RE = /<\/?(?:thinking|thought|konatan_planning|draft_notes|logic_check|UpdateVariable|JSONPatch|mvu_update|analysis|brainstorm_suggestions)\b[^>]*>/gi
 const GROUNDING_NOISE_RE = /[\s\p{P}\p{S}]+/gu
+
+function parseJsonValueLenient(raw) {
+  if (raw && typeof raw === 'object') return raw
+  let source = str(raw).trim()
+  if (!source) return null
+  if (source.startsWith('```')) {
+    const nl = source.indexOf('\n')
+    if (nl >= 0) source = source.slice(nl + 1)
+    if (source.endsWith('```')) source = source.slice(0, -3)
+    source = source.trim()
+  }
+  try {
+    return JSON.parse(source)
+  } catch {}
+  const objStart = source.indexOf('{')
+  const objEnd = source.lastIndexOf('}')
+  const arrStart = source.indexOf('[')
+  const arrEnd = source.lastIndexOf(']')
+  const candidates = []
+  if (objStart >= 0 && objEnd > objStart) candidates.push({ start: objStart, slice: source.slice(objStart, objEnd + 1) })
+  if (arrStart >= 0 && arrEnd > arrStart) candidates.push({ start: arrStart, slice: source.slice(arrStart, arrEnd + 1) })
+  candidates.sort((a, b) => a.start - b.start)
+  for (const cand of candidates) {
+    try {
+      return JSON.parse(cand.slice)
+    } catch {}
+  }
+  return null
+}
+
+/**
+ * 从脑暴助手原始回复末尾的 `<brainstorm_suggestions>` 区块中提取实时预测建议。
+ */
+export function extractBrainstormSuggestionsFromReply(rawText, options = {}) {
+  const source = str(rawText)
+  if (!source) return []
+  let lastInner = ''
+  BRAINSTORM_SUGGESTIONS_BLOCK_RE.lastIndex = 0
+  let match
+  while ((match = BRAINSTORM_SUGGESTIONS_BLOCK_RE.exec(source)) !== null) {
+    lastInner = match[1]
+  }
+  if (!lastInner) return []
+  const parsed = parseJsonValueLenient(lastInner)
+  return normalizeBrainstormSuggestions(parsed, options)
+}
+
+/**
+ * 解析轻量实时建议预测模型返回的 JSON 建议列表（兼容思考标签、代码块与数组/对象结构）。
+ */
+export function parseBrainstormSuggestionsResponse(rawText, options = {}) {
+  const source = str(rawText).trim()
+  if (!source) return []
+  const fromTag = extractBrainstormSuggestionsFromReply(source, options)
+  if (fromTag.length > 0) return fromTag
+  const stripped = source
+    .replace(/<(?:thinking|thought|analysis)\b[^>]*>[\s\S]*?<\/(?:thinking|thought|analysis)>/gi, '\n')
+    .trim()
+  const parsed = parseJsonValueLenient(stripped)
+  return normalizeBrainstormSuggestions(parsed, options)
+}
 
 export function extractStoryProseForGrounding(text) {
   return str(text)
@@ -1728,12 +2024,13 @@ export function extractStoryProseForGrounding(text) {
 }
 
 /**
- * 清理脑暴助手回复中的思维链与内部控制标签，同时保留 Markdown 段落、列表与换行结构。
+ * 清理脑暴助手回复中的思维链、实时建议块与内部控制标签，同时保留 Markdown 段落、列表与换行结构。
  */
 export function cleanBrainstormReplyText(text) {
   return str(text)
     .replace(/\r\n?/g, '\n')
     .replace(GROUNDING_STRIP_BLOCK_RE, '\n')
+    .replace(BRAINSTORM_SUGGESTIONS_UNCLOSED_RE, '')
     .replace(BRAINSTORM_STRIP_TAG_RE, '')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')

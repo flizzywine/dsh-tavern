@@ -47,12 +47,36 @@ export function createStageClipExport({ctx, deps, stageDirector, modService, car
   return clipExport
 }
 
+function connectionRejection(ctx, req, peer) {
+  const connection = ctx.get('connection')
+  if (peer !== undefined) {
+    if (peer?.signal?.aborted) return 401
+    const auth = ctx.get?.('connection.authentication')
+    if (auth && typeof auth.authenticate === 'function') {
+      if (typeof connection?.isTrustedRequest === 'function' && !connection.isTrustedRequest(req)) return 403
+      const admission = auth.authenticate(req)
+      return admission && 'rejection' in admission ? admission.rejection : undefined
+    }
+    return undefined
+  }
+  if (!connection) return 503
+  if (typeof connection.requestRejection === 'function') return connection.requestRejection(req)
+  const auth = ctx.get?.('connection.authentication')
+  if (auth && typeof auth.authenticate === 'function') {
+    if (typeof connection.isTrustedRequest === 'function' && !connection.isTrustedRequest(req)) return 403
+    const admission = auth.authenticate(req)
+    return admission && 'rejection' in admission ? admission.rejection : undefined
+  }
+  if (typeof connection.admit === 'function') {
+    const admission = connection.admit(req)
+    return admission && 'rejection' in admission ? admission.rejection : undefined
+  }
+  return 503
+}
+
 // GET/HEAD /dsh-tavern-stage/clip-file?sessionId&jobId&file: the same connection and same-origin fence as the core's routes.
 async function serveClipFile(ctx, clipExport, req, res, peer) {
-  const connection = ctx.get('connection')
-  const rejection = typeof connection?.requestRejection === 'function'
-    ? connection.requestRejection(req)
-    : (peer !== undefined ? (peer.signal?.aborted ? 401 : undefined) : 503)
+  const rejection = connectionRejection(ctx, req, peer)
   if (rejection) {
     res.writeHead(rejection)
     res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')

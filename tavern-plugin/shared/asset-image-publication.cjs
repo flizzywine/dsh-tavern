@@ -69,11 +69,25 @@ function addSpriteStill(outfit,manifest,id,image) {
 // asset map follows the manifest's paths and its measurements of that 差分 go. → null (nothing there),
 // {manifest:null, outfit} (it was the last one: the outfit loses its 立绘) or {manifest, outfit}.
 function removeSpriteEmotion(outfit,manifest,id) {
+  // an image pool loses its shown picture (with its mouths, blink and measurements); the last one leaves the 差分 without a 立绘
+  // (a head shot keyed by the 差分 stays), and the outfit's last one leaves the outfit without one, as in a one-picture sprite.
   if(outfit?.sprite?.imagePools){
     const pool=outfit.sprite.imagePools[id];if(!pool)return null;
-    if(pool.imageIds.length===1)throw new Error('至少保留一张候选图；退役整个意义请删除差分');
-    const imageIds=pool.imageIds.filter(image=>image!==pool.defaultImageId);
-    return {manifest,outfit:{...outfit,sprite:{...outfit.sprite,imagePools:{...outfit.sprite.imagePools,[id]:{imageIds,defaultImageId:imageIds[0]}}}}};
+    const gone=pool.defaultImageId,imageIds=pool.imageIds.filter(image=>image!==gone),pools={...outfit.sprite.imagePools};
+    if(imageIds.length)pools[id]={imageIds,defaultImageId:imageIds[0]};else delete pools[id];
+    if(!Object.keys(pools).length){const rest={...outfit};delete rest.sprite;delete rest.defaultEmotion;return {manifest:null,outfit:rest};}
+    const next=JSON.parse(JSON.stringify(manifest)),sprite={...outfit.sprite,imagePools:pools};
+    if(!Object.values(pools).some(p=>p.imageIds.includes(gone)))delete next.images[gone];
+    const entries=Object.values(next.images),sets=new Set(entries.map(entry=>entry.mouthSet).filter(key=>key!==undefined));
+    if(next.mouthSets)for(const key of Object.keys(next.mouthSets))if(!sets.has(key))delete next.mouthSets[key];
+    if(next.mouthSets&&!Object.keys(next.mouthSets).length)delete next.mouthSets;
+    if(next.mouthAtlas&&entries.every(entry=>entry.mouthSet!==undefined))delete next.mouthAtlas;
+    const used=new Set(spriteManifestPaths(next));sprite.assets=Object.fromEntries(Object.entries(outfit.sprite.assets||{}).filter(([path])=>used.has(path)));
+    for(const key of ['avatarCrop','avatarCropAuto','anatomy']){if(!sprite[key])continue;const rest={...sprite[key]};delete rest[gone];if(Object.keys(rest).length)sprite[key]=rest;else delete sprite[key];}
+    const result={...outfit,sprite};
+    if(gone!==id&&result.avatars?.[gone]){result.avatars={...result.avatars};delete result.avatars[gone];if(!Object.keys(result.avatars).length)delete result.avatars;}
+    if(!pools[result.defaultEmotion])result.defaultEmotion=Object.keys(pools)[0];
+    return {manifest:next,outfit:result};
   }
   if(!outfit?.sprite||!manifest?.emotions||!Object.hasOwn(manifest.emotions,id))return null;
   const next=JSON.parse(JSON.stringify(manifest));delete next.emotions[id];
@@ -113,28 +127,21 @@ function replaceOutfitSprite(outfit,sprite,images,changed) {
         // missing (or still) 差分 — only that entry changes (addSpriteStill); its animated states are never rewritten.
         if(kind==='sprite'&&!images&&!(original&&spriteSlotTakesStill(outfit,original,emotion)))throw new Error('这个差分是动态立绘（会动嘴、眨眼），不能直接替换：先删除这张立绘，再生成或上传');
         let next,manifest,spriteKey,spriteFile;
-        if(figure.schemaVersion===2){
+        // a new head replaces the shown picture's head; in an image pool heads are keyed by image, else by 差分
+        if(kind==='avatar')next={...outfit,avatars:{...(outfit.avatars||{}),[imageId||outfit.sprite?.imagePools?.[emotion]?.defaultImageId||emotion]:media.hash}};
+        else if(figure.schemaVersion===2){
           const binding=outfit.sprite||{manifestKey:newResourceKey('sprite'),assets:{},imagePools:{}};
           const pool=binding.imagePools[emotion],oldId=imageId||pool?.defaultImageId;
           if(imageId&&!pool?.imageIds.includes(imageId))throw new Error("Selected image is no longer an active candidate");
           if(!customEmotion&&!figure.emotions.some(row=>row.id===emotion))throw new Error('请先创建差分');
-          if(kind==='avatar'&&!oldId)throw new Error('请先为这个差分添加立绘');
           const id=newResourceKey('im'),src='images/'+id+'.'+image.descriptor.ext;
           manifest=JSON.parse(JSON.stringify(original||{kind:'static-sprites',version:2,images:{}}));next=JSON.parse(JSON.stringify({...outfit,sprite:binding}));
           if(!original)next.defaultEmotion=emotion;
-          if(kind==='avatar'){
-            const entry=JSON.parse(JSON.stringify(original.images[oldId]));
-            manifest.images[id]=entry;(next.avatars||={})[id]=media.hash;
-            for(const field of ['avatarCrop','avatarCropAuto','anatomy'])if(next.sprite[field]?.[oldId])next.sprite[field][id]=JSON.parse(JSON.stringify(next.sprite[field][oldId]));
-            next.sprite.imagePools[emotion]={imageIds:pool.imageIds.map(value=>value===oldId?id:value),defaultImageId:pool.defaultImageId===oldId?id:pool.defaultImageId};
-          }else{
-            manifest.images[id]=manifest.kind==='static-sprites'?{src}:{stage:{src,width:image.width,height:image.height}};
-            next.sprite.assets[src]=media.hash;
-            next.sprite.imagePools[emotion]={imageIds:[...(pool?.imageIds||[]),id],defaultImageId:oldId||id};
-          }
+          manifest.images[id]=manifest.kind==='static-sprites'?{src}:{stage:{src,width:image.width,height:image.height}};
+          next.sprite.assets[src]=media.hash;
+          next.sprite.imagePools[emotion]={imageIds:[...(pool?.imageIds||[]),id],defaultImageId:oldId||id};
           spriteKey=binding.manifestKey;spriteFile=c.manifest.sprites[spriteKey]||'sprites/'+spriteKey+'/manifest.json';media.files.set(spriteFile,jsonBytes(manifest));
         }
-        else if(kind==='avatar')next={...outfit,avatars:{...(outfit.avatars||{}),[emotion]:media.hash}};
         else if(!images){
           const made=addSpriteStill(outfit,original,emotion,{hash:media.hash,width:image.width,height:image.height});
           spriteKey=outfit.sprite.manifestKey;spriteFile=c.manifest.sprites[spriteKey];manifest=made.manifest;next=made.outfit;

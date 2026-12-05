@@ -4,9 +4,12 @@ import test from 'node:test'
 import vm from 'node:vm'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-prompt-api.js', import.meta.url), 'utf8')
+const publicApiSource = await readFile(new URL('../tavern-plugin/src/client/runtime/helper-public-api.js', import.meta.url), 'utf8')
 const declared = vm.runInNewContext(source + '\ninstallTavernHelperPromptApi')
+const declaredContext = vm.runInNewContext(publicApiSource + '\ninstallTavernHelperContext')
 // Exercise the production serialization boundary, without enclosing module state.
 const install = vm.runInNewContext('(' + declared.toString() + ')')
+const installContext = vm.runInNewContext('(' + declaredContext.toString() + ')')
 const tick = () => new Promise(resolve => setImmediate(resolve))
 const gate = () => { let resolve; const promise = new Promise(done => { resolve = done }); return { resolve, promise } }
 function fixture(request = async () => ({ updated: true })) {
@@ -100,4 +103,47 @@ test('invalid injection arguments fail before RPC and existing native APIs remai
   assert.equal(install({ window }), null)
   assert.equal(window.injectPrompts, native)
   assert.equal(window.__dshFlushBeforeGenerate, undefined)
+})
+
+test('SillyTavern.getContext().setExtensionPrompt maps ST prompt calls onto injectPrompts/uninjectPrompts', async () => {
+  const f = fixture()
+  const facade = {}
+  f.window.SillyTavern = facade
+  installContext({ window: f.window, facade, context: () => ({ chatId: 'chat-1', messages: [], extensionSettings: {} }) })
+  const ctx = f.window.SillyTavern.getContext()
+  assert.equal(typeof ctx.setExtensionPrompt, 'function')
+  assert.equal(typeof f.window.setExtensionPrompt, 'function')
+  assert.deepEqual({ ...ctx.extension_prompt_types }, { NONE: -1, IN_PROMPT: 0, IN_CHAT: 1, BEFORE_PROMPT: 2 })
+  assert.deepEqual({ ...ctx.extension_prompt_roles }, { SYSTEM: 0, USER: 1, ASSISTANT: 2 })
+
+  ctx.setExtensionPrompt('sim_core', '规则正文', ctx.extension_prompt_types.IN_CHAT, 2, true, ctx.extension_prompt_roles.USER)
+  ctx.setExtensionPrompt('sim_none', '仅扫描', ctx.extension_prompt_types.NONE, undefined, true)
+  ctx.setExtensionPrompt('sim_default', '默认位置')
+  await f.window.__dshFlushPromptWrites()
+
+  assert.deepEqual(f.calls[0].args.operation, {
+    kind: 'inject',
+    prompts: [{ id: 'sim_core', content: '规则正文', position: 'in_chat', role: 'user', depth: 2, should_scan: true }],
+    once: false
+  })
+  assert.deepEqual(f.calls[1].args.operation, {
+    kind: 'inject',
+    prompts: [{ id: 'sim_none', content: '仅扫描', position: 'none', role: 'system', depth: 0, should_scan: true }],
+    once: false
+  })
+  assert.deepEqual(f.calls[2].args.operation, {
+    kind: 'inject',
+    prompts: [{ id: 'sim_default', content: '默认位置', position: 'in_chat', role: 'system', depth: 0, should_scan: false }],
+    once: false
+  })
+  assert.equal(ctx.extensionPrompts.sim_core.value, '规则正文')
+  assert.equal(ctx.extensionPrompts.sim_core.depth, 2)
+
+  ctx.setExtensionPrompt('sim_core', '')
+  await f.window.__dshFlushPromptWrites()
+  assert.deepEqual(f.calls[3].args.operation, { kind: 'remove', ids: ['sim_core'] })
+  assert.equal(ctx.extensionPrompts.sim_core, undefined)
+
+  assert.throws(() => ctx.setExtensionPrompt('sim_bad', 'x', 1, 0, false, 0, () => true), /filter/)
+  assert.equal(ctx.extensionPrompts.sim_bad, undefined)
 })

@@ -16,7 +16,7 @@ function useTavernCardActions(opts) {
   async function rename(card) {
     if (opts.busy) return;
     const current = nameOf(card);
-    await askTavernText({ title: '重命名人物卡', initialValue: current, description: '留空恢复默认名称。', allowEmpty: true, maxLength: 120,
+    await askTavernText({ title: (globalThis.__dshTavernT?.("cardActions.a1bdc291") ?? "重命名人物卡"), initialValue: current, description: (globalThis.__dshTavernT?.("cardActions.a75f8293") ?? "留空恢复默认名称。"), allowEmpty: true, maxLength: 120,
       onSubmit: async function (displayName) {
         if (displayName === current) return;
         await rpc('organizeCards', { action: 'cards', paths: [card.path], displayName });
@@ -30,17 +30,17 @@ function useTavernCardActions(opts) {
     return run(async () => {
       const copied = (await rpc('duplicateCard', { path: card.path })).card;
       await opts.refresh(); notifyTavernDataChanged(['cards'], 'cards');
-      opts.onNotice('已另存副本，原卡未改动');
+      opts.onNotice((globalThis.__dshTavernT?.("cardActions.197d8db1") ?? "已另存副本，原卡未改动"));
       if (opts.onDuplicated) await opts.onDuplicated(copied.path);
     });
   }
   async function remove(card) {
     if (opts.busy) return;
     const name = nameOf(card);
-    if (!await askConfirm('人物卡文件会被删除，不能撤销。', { title: '从人物卡库删除“' + name + '”？', confirmText: '删除', danger: true, hide: 'card' })) return;
+    if (!await askConfirm((globalThis.__dshTavernT?.("cardActions.015c19d7") ?? "人物卡文件会被删除，不能撤销。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardActions.fca14d53", { p0: name }) : ('从人物卡库删除“' + name + '”？')), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: 'card' })) return;
     let chats;
     try { chats = await askTavernCardChatRemoval([card.path], askConfirm); }
-    catch (error) { opts.onError('读取游玩记录失败，未删除人物卡：' + String(error && error.message || error)); return; }
+    catch (error) { opts.onError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9d9aaea3", { p0: String(error && error.message || error) }) : ('读取游玩记录失败，未删除人物卡：' + String(error && error.message || error)))); return; }
     await run(async () => {
       await rpc('deleteCard', { path: card.path });
       const chatRemoval = await removeTavernCardChats(chats, [{ path: card.path, ok: true }], opts.archiveSession);
@@ -68,28 +68,28 @@ function TavernCardMenu({ card, actions, organization, close, detail }) {
   const sub = (label, to) => h(ui.MenuItem, { disabled: organization.disabled, onClick: () => setPage(to) },
     h('span', { className: 'dsh-tavern-card-menu-label' }, label), h('span', { 'aria-hidden': true, className: 'dsh-tavern-card-menu-more' }, '›'));
   if (page === 'tags') return h('div', { className: 'dsh-tavern-card-menu-tags' },
-    organization.tagChecklist(card, { title: '标签', onBack: () => setPage('main') }));
+    organization.tagChecklist(card, { title: (globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"), onBack: () => setPage('main') }));
   if (page === 'export') return h(React.Fragment, null,
-    h(ui.MenuItem, { onClick: () => setPage('main') }, '‹ 导出'),
+    h(ui.MenuItem, { onClick: () => setPage('main') }, (globalThis.__dshTavernT?.("cardActions.7528161f") ?? "‹ 导出")),
     detail.exportFormats.map(format => h(ui.MenuItem, { key: format.label, disabled: organization.disabled || format.disabled, onClick: () => { close(); format.run(); } },
       h('span', { className: 'dsh-tavern-card-menu-label' }, format.label), h('span', { className: 'dsh-tavern-card-menu-more' }, format.note))));
   if (detail) return h(React.Fragment, null,
-    detail.exportFormats ? sub('导出', 'export') : item('导出…', detail.exportCard),
-    detail.manageSaves ? item('管理存档…', detail.manageSaves) : null,
-    detail.attach ? item('引用到对话', detail.attach) : null,
-    item('另存副本', () => actions.duplicate(card)),
-    item(card.starred ? '取消收藏' : '收藏', () => organization.toggleStar(card)),
-    actions.update ? item('更新', () => actions.update(card)) : null,
+    detail.exportFormats ? sub((globalThis.__dshTavernT?.("common.18889679") ?? "导出"), 'export') : item((globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…"), detail.exportCard),
+    detail.manageSaves ? item((globalThis.__dshTavernT?.("common.92b0171a") ?? "管理存档…"), detail.manageSaves) : null,
+    detail.attach ? item((globalThis.__dshTavernT?.("cardActions.d58df265") ?? "引用到对话"), detail.attach) : null,
+    item((globalThis.__dshTavernT?.("cardActions.be8fccdd") ?? "另存副本"), () => actions.duplicate(card)),
+    item(card.starred ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), () => organization.toggleStar(card)),
+    actions.update ? item((globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"), () => actions.update(card)) : null,
     h('div', { className: 'dsh-tavern-card-menu-divider', role: 'separator' }),
-    item('删除', () => actions.remove(card), { danger: true }));
+    item((globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), () => actions.remove(card), { danger: true }));
   return h(React.Fragment, null,
-    item('导出', () => actions.exportCard(card)),
-    item('另存副本', () => actions.duplicate(card)),
-    item('重命名', () => actions.rename(card)),
-    sub('标签', 'tags'),
-    item(card.starred ? '取消收藏' : '收藏', () => organization.toggleStar(card)),
-    actions.select ? item('选择', () => actions.select(card.path)) : null,
-    actions.update ? item('更新', () => actions.update(card)) : null,
+    item((globalThis.__dshTavernT?.("common.18889679") ?? "导出"), () => actions.exportCard(card)),
+    item((globalThis.__dshTavernT?.("cardActions.be8fccdd") ?? "另存副本"), () => actions.duplicate(card)),
+    item((globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), () => actions.rename(card)),
+    sub((globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"), 'tags'),
+    item(card.starred ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), () => organization.toggleStar(card)),
+    actions.select ? item((globalThis.__dshTavernT?.("common.70b20820") ?? "选择"), () => actions.select(card.path)) : null,
+    actions.update ? item((globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"), () => actions.update(card)) : null,
     h('div', { className: 'dsh-tavern-card-menu-divider', role: 'separator' }),
-    item('删除', () => actions.remove(card), { danger: true }));
+    item((globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), () => actions.remove(card), { danger: true }));
 }

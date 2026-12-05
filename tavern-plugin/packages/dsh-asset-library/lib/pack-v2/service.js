@@ -9,7 +9,7 @@ import figureResolution from '../shared/figure-resolution.cjs'
 import {migrateCgFigures} from '../asset-packs/cg-figures.js'
 import {normalizeVoiceServices} from '../shared/voice-schema.js'
 import {normalizePackImport} from './normalize-import.js'
-import {migrateFigureNames, migrateFigureNameBaselines, normalizeFigureAliases} from '../asset-packs/figure-names.js'
+import {migrateFigureNames, migrateFigureNameBaselines, normalizeFigureAliases, coveredFigureAliases} from '../asset-packs/figure-names.js'
 import {normalizePackTags,normalizeEntryTags} from '../asset-packs/item-migration.js'
 import {migrateRecallPriorityManifest, migrateRecallPriorityFigure, migrateRecallPriorityBaselines} from '../asset-packs/recall-priority.js'
 import {BLOB_MIME_TYPES,verifyPackFiles,verifyPackHashes} from '../asset-packs/index.js'
@@ -38,10 +38,12 @@ import { mergePackContents } from './merge-packs.js'
 import { moveFigureContents } from './move-figures.js'
 import {createStageSetupMethods} from './stage-setup.js'
 import {createAutomaticWriteMethods, patchFigureDocument} from './automatic-writes.js'
+import {castingVoiceKey} from './library-search.js'
 import { mkdir, open, stat, unlink, writeFile } from 'node:fs/promises'
 import { createPackStorage } from './storage.js'
 import {createModPrivateMethods,isModConfigPack} from './mod-private.js'
 import { isMetadataEdit } from './metadata-edit.js'
+import { upgradeWrittenImages, onePicturePack } from './image-schema-upgrade.js'
 import { createCardBundleMethods } from './card-bundle.js'
 import { isPackSet, readPackSet, packSetFiles } from './pack-set.js'
 import { partitionPackSets, COLLECTION_BYTES } from './pack-set-partition.js'
@@ -87,14 +89,16 @@ const keys = pack => new Set([
 ])
 const contentSnapshot = pack => ({manifest:pack.manifest, figures:pack.figures, sprites:pack.sprites, widgets:pack.widgets || {}, ...(pack.variantDocuments ? {variantDocuments:pack.variantDocuments} : {}), ...(pack.skins && Object.keys(pack.skins).length ? {skins:pack.skins} : {}), ...(pack.performances && Object.keys(pack.performances).length ? {performances:pack.performances} : {})})
 // One pack's rows of the voice catalogue. `users`: the figures speaking with it; `previewFigureId`: the figure of that pack a
-// preview of it speaks as (its reference audio is read from that pack).
+// preview of it speaks as (its reference audio is read from that pack); `sound`: the audible voice (castingVoiceKey), the
+// same for every copy of one voice in other packs, null for a voice that cannot speak yet; `automatic`: a card's 自动素材
+// pack, where casting copied the voice.
 function voiceRows(pack) {
   if (!pack || isModConfigPack(pack)) return null
   const figures = pack.manifest.figures.map(id => pack.figures[id])
   return {voices:Object.entries(pack.manifest.voiceLibrary?.voices || {}).map(([voiceId, voiceSpec]) => {
     const users = figures.filter(f => f.voice?.voice === voiceId).map(f => ({id:f.id, name:f.name, ...(f.imageColor ? {imageColor:f.imageColor} : {})}))
     return {ref:{packId:pack.manifest.id,voiceId}, name:voiceSpec.name, packName:pack.manifest.name,
-      revision:pack.local.revision, voiceSpec:copy(voiceSpec), binding:{voice:voiceId}, users, ...(figures[0] ? {previewFigureId:(users[0] || figures[0]).id} : {})}
+      revision:pack.local.revision, voiceSpec:copy(voiceSpec), binding:{voice:voiceId}, users, sound:castingVoiceKey(voiceSpec), ...(pack.local.autoWrite ? {automatic:true} : {}), ...(figures[0] ? {previewFigureId:(users[0] || figures[0]).id} : {})}
   })}
 }
 const snapshot = pack => pack && freezeSnapshot({...(pack.local.autoWrite?{automatic:true,automaticCardId:pack.local.autoWrite.cardId}:{}),...(isModConfigPack(pack)?{privateConfig:true}:{}),...contentSnapshot(pack), ...(pack.diagnostics?.length ? {diagnostics:pack.diagnostics} : {}), revision:pack.local.revision, installedAt:pack.local.installedAt, updatedAt:pack.local.updatedAt, ...(pack.local.distribution ? {distribution:pack.local.distribution} : {})})
@@ -203,10 +207,15 @@ export function createAssetPackService(options) {
     } finally { await handle.close() }
     return {...archive, archiveSha256:hash.digest('hex')}
   }
-  const blankManifest=(id,name,description)=>({format:'dsh-asset-pack',schemaVersion:1,id,name,...(description===undefined?{}:{description}),contentHash:'0'.repeat(64),assets:[],figures:[],sprites:{},bundles:{},blobs:{},files:[]})
+  const blankManifest=(id,name,description)=>({format:'dsh-asset-pack',schemaVersion:2,id,name,...(description===undefined?{}:{description}),contentHash:'0'.repeat(64),assets:[],figures:[],sprites:{},bundles:{},blobs:{},files:[]})
   const modValidators=new Map(options.modValidators || [])
-  const verify = (manifest, files, previous, sealed = false) => verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,
-    readStoredFile:(name, size) => storage.read(`packs/${manifest.id}/${name}`, size)})
+  // Upgrade old image documents before the shared write validation.
+  const verify = async (manifest, files, previous, sealed = false, skippedSkins) => {
+    const sealedAs = {manifest:{files:manifest.files, bundles:manifest.bundles}, files:new Map(files)}
+    if (upgradeWrittenImages(manifest, files, previous).length) await sealPack(manifest, files, sealedAs)
+    return verifyBytes(manifest, files, {limits, decodeMedia:options.decodeMedia, previous, sealed,modValidators,normalizeSkinMods:options.normalizeSkinMods,skippedSkins,
+      readStoredFile:(name, size) => storage.read(`packs/${manifest.id}/${name}`, size)})
+  }
   // local installation times travel with the same atomic revision write.
   function nextLocal(prior, retired = prior?.retired || []) {
     const updatedAt = now()
@@ -490,8 +499,10 @@ export function createAssetPackService(options) {
             const figure=readDocument(bytes),normalized=normalizeEntryTags(figure)
             if(normalized!==figure)files.set(name,jsonBytes(normalized))
           }
+          // an upgrade that rewrites sprite documents is no metadata edit (verify upgrades it on the full path)
+          const spritesUpgraded = upgradeWrittenImages(manifest, files, before).some(path => path !== 'manifest.json' && !path.startsWith('figures/'))
           for (const id of manifest.figures) if (files.has(`figures/${id}.json`)) figures[id] = readDocument(files.get(`figures/${id}.json`))
-          if (isMetadataEdit(before, manifest, figures)) {
+          if (!spritesUpgraded && isMetadataEdit(before, manifest, figures)) {
             validatePackDocuments({manifest, figures, sprites:before.sprites})
             const updates = new Map()
             for (const id of manifest.figures) {
@@ -615,10 +626,11 @@ export function createAssetPackService(options) {
       // Keep identities for the original media even if import normalization changes the pack.
       const sourceMedia = remote?.zip ? Object.fromEntries([...files].filter(([, file]) => file instanceof SpooledFile)
         .map(([name, file]) => [name, {sha256:file.sha256, size:file.length}])) : undefined
-      return {pack:await importPack(readDocument(root),files), spool, sourceMedia}
+      const skippedSkins = remote?.zip && !remote.strictSkins ? [] : undefined
+      return {pack:await importPack(readDocument(root),files,skippedSkins), spool, sourceMedia, skippedSkins}
     } catch (error) { spool.release(); throw error }
   }
-  async function importPack(manifest,files) {
+  async function importPack(manifest,files,skippedSkins) {
     // Authenticate external bytes once before shared import normalization can reseal them.
     await verifyPackHashes(manifest); await verifyPackFiles(manifest,files)
     const authenticated = {manifest:{...manifest}, files:new Map(files)}
@@ -628,7 +640,7 @@ export function createAssetPackService(options) {
     // only reads it, so it never needs ffmpeg. Audio without a measurement plays unnormalized, never boosted.
     const hashed=new Map(),resolution=await applyResolutionWrites({manifest,files,hashed,read:name => spooledBytes(files.get(name))})
     if (normalized.changed||resolution.changes.length) await sealPack(manifest,files,authenticated,hashed)
-    return verify(manifest, files, undefined, true)
+    return verify(manifest, files, undefined, true, skippedSkins)
   }
   // A widget default that names a background of a pack the export does not carry only keeps its reference.
   async function exportWarnings(pack, carried = []) {
@@ -956,11 +968,34 @@ export function createAssetPackService(options) {
       }))
       return edit(input,async()=>{},false,undefined,input.dryRun===true,input.targets&&copy(input.targets),restore)
     },
+    // Startup: every stored pack still in the one-picture image schema is written once through the ordinary edit, whose
+    // check upgrades it to image pools (verify above). Idempotent: an upgraded pack is skipped. A pack that cannot be
+    // upgraded stays as it is (readers still read it) and is reported.
+    async upgradeImageSchemas() {
+      const upgraded = [], failed = []
+      for (const packId of await storage.listIds()) {
+        if (disposed) break
+        const pack = await metadata(packId, 'manifest').catch(() => null)
+        if (!pack || pack.manifest.schemaVersion === 2) continue
+        const started = now()
+        try {
+          await edit({packId, expectedRevision:pack.local.revision}, () => {})
+          upgraded.push({packId, name:pack.manifest.name, ms:now() - started})
+        } catch (error) {
+          if (disposed) break
+          failed.push({packId, name:pack.manifest.name, code:error.code, message:error.message})
+        }
+      }
+      return {upgraded, failed}
+    },
     migrateStateImages(input) {
       check(input.dryRun === undefined || typeof input.dryRun === 'boolean', '$.dryRun', 'Expected boolean')
       const mapping = copy(input.mapping)
       return edit(input, async (manifest, files, before) => {
-        const next = applyStateImageMapping(before,mapping)
+        // a pack of one-picture pools (every upgraded pack) regroups from its one-picture documents
+        const source = before.manifest.schemaVersion === 2 ? onePicturePack(before) : before
+        check(source, '$.mapping', 'This pack already has candidate pools; edit them in the pack editor')
+        const next = applyStateImageMapping(source,mapping)
         manifest.schemaVersion = next.manifest.schemaVersion
         for (const [id,figure] of Object.entries(next.figures)) files.set('figures/'+id+'.json',jsonBytes(figure))
         for (const [key,sprite] of Object.entries(next.sprites)) files.set(manifest.sprites[key],jsonBytes(sprite))
@@ -1247,8 +1282,7 @@ export function createAssetPackService(options) {
         check(source, '$.sourcePackId', 'Pack missing', 'ASSET_UNAVAILABLE')
         const before = fresh ? null : await load(packId)
         if (!fresh) { cas(before, target.expectedRevision); check(before, '$.target.packId', 'Pack missing', 'ASSET_UNAVAILABLE') }
-        // a new pack takes the source's image schema, so the figures it receives fit it (copy-figure.js)
-        const manifest = before ? copy(before.manifest) : {...blankManifest(packId, target.newPackName), schemaVersion:source.manifest.schemaVersion ?? 1}
+        const manifest = before ? copy(before.manifest) : blankManifest(packId, target.newPackName)
         const files = new Map(before?.files || [])
         // copied figures take their 配图 外貌 along; the host gives each a record of its own
         const extras = await figureImageExtras(options, source.manifest.id, input.itemRefs.filter(ref => ref.kind === 'figures').map(ref => ref.id))
@@ -1282,7 +1316,10 @@ export function createAssetPackService(options) {
         const staying = [...source.manifest.assets.filter(asset => !leaving.has(asset.kind + '/' + asset.id)).map(asset => ({kind:asset.kind, id:asset.id, name:asset.name})),
           ...source.manifest.figures.filter(id => !leaving.has('figures/' + id)).map(id => ({kind:'figures', id, name:source.figures[id]?.name}))]
         const holders = staying.filter(item => itemClosure(source, [{kind:item.kind, id:item.id}]).some(other => leaving.has(key(other))))
-        check(!holders.length, '$.itemRefs', '原包里还有别的条目用着它：' + holders.map(item => item.name || item.id).join('、'), 'MOVE_REFERENCED')
+        if (holders.length) {
+          const reason = '原包里还有条目用着所选素材：' + holders.map(item => `「${item.name || item.id}」`).join('、') + '。请把它们一起移动，或先移除引用。'
+          throw Object.assign(new Error(reason), {code:'MOVE_REFERENCED', reason})
+        }
         const manifest = copy(before.manifest), files = new Map(before.files)
         const moved = copyPackItems(source, input.itemRefs, manifest, files, new Set(before.local.retired || []), {}, {move:true})
         const hashed = storedCopyHashes(files, [source])
@@ -1507,6 +1544,8 @@ export function createAssetPackService(options) {
         const figure = patchFigureDocument(before.figures[input.figureId], patch)
         files.set(`figures/${input.figureId}.json`, jsonBytes(figure))
         trimAuthoringImages(manifest, files, before.figures)
+        // 触发词 the figure's other names already find are not stored; the edit says which, and by what.
+        return {coveredAliases: Array.isArray(patch.aliases) ? coveredFigureAliases(figure.name, patch.aliases) : []}
       }, true)
     },
     // manual avatar crop (card-centric-ux.md §6.8), in whatever pack the figure lives in.
@@ -1604,7 +1643,7 @@ export function createAssetPackService(options) {
     },
     // Embedded packs have no standalone ZIP. The host supplies CRC-checked streams
     // from the outer card; use the same spool, manifest verification and preview.
-    async inspectImportEntries({entries, uploadHash}) {
+    async inspectImportEntries({entries, uploadHash, strictSkins = false}) {
       validateHash(uploadHash, '$.uploadHash')
       check(Array.isArray(entries) && entries.length <= limits.entries, '$.entries', 'ZIP entry count exceeds limit', 'LIMIT_EXCEEDED')
       let total = 0
@@ -1634,7 +1673,7 @@ export function createAssetPackService(options) {
         await consume(entry, new Writable({write(chunk, _encoding, done) { offset += chunk.copy(bytes, offset); done() }}))
         return bytes
       }}
-      return service.inspectImport({[REMOTE_ARCHIVE]:{zip, archiveSha256:uploadHash, local:true}})
+      return service.inspectImport({[REMOTE_ARCHIVE]:{zip, archiveSha256:uploadHash, local:true, strictSkins}})
     },
     async inspectCardBundleFile({file, path}) {
       return service.inspectCardBundle({path, [REMOTE_ARCHIVE]:await localArchive(file)})
@@ -1654,7 +1693,7 @@ export function createAssetPackService(options) {
         const uploadHash = remote?.archiveSha256 || await sha256(bytes), options = {remote:remote?.local ? undefined : remote, uploadHash, installed, copyOnly:input.copy === true, spool:read.spool}
         if (!read.set) {
           const preview = await inspectPack(read.pack, options)
-          return copy(read.sourceMedia ? {...preview, sourceMedia:read.sourceMedia} : preview)
+          return copy({...preview, ...(read.sourceMedia ? {sourceMedia:read.sourceMedia} : {}), ...(read.skippedSkins?.length ? {skippedSkins:read.skippedSkins} : {})})
         }
         // a 素材包合集 — one ordinary preview per pack, each confirmed and applied on its own
         // (applyImport); discarding the set's inspectionId drops every pack still pending. A catalogue entry is one pack.

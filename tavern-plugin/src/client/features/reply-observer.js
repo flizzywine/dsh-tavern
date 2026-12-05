@@ -116,9 +116,9 @@
 						const current = controlsRef.current, snapshot = current.snapshot, pending = current.pending, act = current.act;
 						if (!snapshot) return null;
 						return h(React.Fragment, null,
-							h('button', { disabled: !pending && !snapshot.busy, onClick: function () { act({ op: 'stop' }); } }, '停止'),
-							h('button', { disabled: pending || snapshot.busy || snapshot.cursor < 1, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor - 1 }); } }, '回退一步'),
-							h('button', { disabled: pending || snapshot.busy || snapshot.cursor + 1 >= snapshot.length, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor + 1 }); } }, '撤销回退'));
+							h('button', { disabled: !pending && !snapshot.busy, onClick: function () { act({ op: 'stop' }); } }, (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止")),
+							h('button', { disabled: pending || snapshot.busy || snapshot.cursor < 1, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor - 1 }); } }, (globalThis.__dshTavernT?.("replyObserver.14754e0a") ?? "回退一步")),
+							h('button', { disabled: pending || snapshot.busy || snapshot.cursor + 1 >= snapshot.length, onClick: function () { act({ op: 'seek', cursor: snapshot.cursor + 1 }); } }, (globalThis.__dshTavernT?.("common.08fd7662") ?? "撤销回退")));
 					};
 				}, []);
 				// Avatar({name, size}): a player's face as the chat shows that name (gameFaceUrl), else a stand-in silhouette; on the stage
@@ -171,20 +171,20 @@
 				if (!props.pageHost && snapshot?.foreground && !props.foreground) return null;
 				if (props.foreground && (!snapshot || props.messageId !== snapshot.foregroundMessageId)) return null;
 				const renderer = snapshot && tavernUiExtensions.gameModeView(snapshot.key);
-				const surface = h('section', { className: 'dsh-tavern-game-mode', 'aria-label': '自定义玩法', 'data-revision': snapshot && snapshot.revision },
+				const surface = h('section', { className: 'dsh-tavern-game-mode', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.83963737") ?? "自定义玩法"), 'data-revision': snapshot && snapshot.revision },
 					error || sceneError ? h('p', { role: 'alert' }, error || sceneError) : null,
 					!snapshot && props.pageHost && pageRenderer?.lobby ? h(tavernPluginBoundary(), { owner: pageRenderer.owner }, h(pageRenderer.lobby, { busy: pending, start: function () { const mode = modes.find(mode => tavernUiExtensions.gameModeView(mode.key) === pageRenderer); if (mode) return act({ op: 'create', key: mode.key }); } })) : !snapshot ? h('div', { ref: launchRef }, launchRoot && ReactDOM.createPortal(h(React.Fragment, null,
 						h('style', null, ':host{display:block;margin:24px 0}*{box-sizing:border-box}.launch{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:24px;border:1px solid var(--fork-hairline);border-radius:16px;background:var(--fork-surface-2);color:var(--fork-ink);font-family:inherit;font-size:var(--fork-fs-body);line-height:1.6;box-shadow:none}.title{font-size:var(--fork-fs-title);font-weight:650}.hint{color:var(--fork-ink-2);margin-top:4px;font-size:var(--fork-fs-meta)}button{flex-shrink:0;border:1px solid var(--fork-hairline);border-radius:10px;padding:13px 24px;background:var(--fk-current-fill);color:var(--fk-current-onAccent);font-family:inherit;font-weight:650;font-size:var(--fork-fs-body);line-height:1.5;cursor:pointer;box-shadow:none}button:hover{filter:brightness(1.1)}button:focus-visible{outline:var(--fork-focus);outline-offset:4px}button:disabled{filter:var(--fk-current-dim);cursor:wait}@media(max-width:600px){.launch{flex-wrap:wrap;padding:20px}button{width:100%}}'),
-						modes.map(function (mode) { return h('div', { key: mode.key, className: 'launch' }, h('div', null, h('div', { className: 'title' }, mode.title), h('div', { className: 'hint' }, '准备就绪，开启你的游戏')), h('button', { type: 'button', disabled: pending, onClick: function () { act({ op: 'create', key: mode.key }); } }, pending ? '正在开启…' : '开始 ' + mode.title)); })), launchRoot)) : null,
+						modes.map(function (mode) { return h('div', { key: mode.key, className: 'launch' }, h('div', null, h('div', { className: 'title' }, mode.title), h('div', { className: 'hint' }, (globalThis.__dshTavernT?.("replyObserver.95fd1a31") ?? "准备就绪，开启你的游戏"))), h('button', { type: 'button', disabled: pending, onClick: function () { act({ op: 'create', key: mode.key }); } }, pending ? (globalThis.__dshTavernT?.("replyObserver.82ada826") ?? "正在开启…") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("replyObserver.02bd3fff", { p0: mode.title }) : ('开始 ' + mode.title)))); })), launchRoot)) : null,
 					snapshot ? h('div', null,
 						h(GameControls),
-						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, '玩法界面出错，请恢复插件') },
-							h(renderer.render, renderProps)) : h('p', null, '请加载对应的玩法界面插件')) : null);
+						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, (globalThis.__dshTavernT?.("replyObserver.225da1f8") ?? "玩法界面出错，请恢复插件")) },
+							h(renderer.render, renderProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
-                if (!pageOpen) return h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, '返回游戏页面');
-                return ReactDOM.createPortal(h('div', { className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': '专属游玩页面', style: { position: 'fixed', inset: '36px 0 0', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', overflow: 'auto' } },
+                if (!pageOpen) return h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
+                return ReactDOM.createPortal(h('div', { className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', inset: '36px 0 0', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', overflow: 'auto' } },
                     h('style', null, '.dsh-tavern-game-page>.page-nav{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid var(--fork-hairline);font-family:inherit;font-size:var(--fork-fs-body)}.dsh-tavern-game-page button{cursor:pointer}.dsh-tavern-game-page>.dsh-tavern-game-mode{max-width:1600px;margin:auto;padding:12px 24px}.dsh-tavern-game-page>.dsh-tavern-game-mode>div>button{background:var(--fork-raised);border:1px solid var(--fork-hairline);color:var(--fork-ink);border-radius:6px;padding:7px 14px;margin:0 8px 10px 0}'),
-                    h('nav', { className: 'page-nav' }, h('strong', null, 'DSH Tavern · 游戏'), h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, '返回酒馆')), surface), document.body);
+                    h('nav', { className: 'page-nav' }, h('strong', null, (globalThis.__dshTavernT?.("replyObserver.33cfcef0") ?? "DSH Tavern · 游戏")), h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, (globalThis.__dshTavernT?.("replyObserver.9d166867") ?? "返回酒馆"))), surface), document.body);
 
 			}
 
@@ -210,7 +210,7 @@
 				if (sessionId === "" || matchingSlots.length === 0) return null;
 				const h = React.createElement;
 				return h(React.Fragment, null, matchingSlots.map(function (slot) {
-					const fallback = h("div", { className: "dsh-tavern-plugin-slot-error" }, "插件 " + slot.owner + " 的界面出错了");
+					const fallback = h("div", { className: "dsh-tavern-plugin-slot-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dc3bee3a", { p0: slot.owner }) : ("插件 " + slot.owner + " 的界面出错了")));
 					return h("div", { key: slot.key || slot.owner, className: "dsh-tavern-composer-slot", "data-plugin": slot.owner },
 						h(tavernPluginBoundary(), { owner: slot.owner, fallback: fallback },
 							h(slot.render, { sessionId: sessionId, busy: busy === true })));
@@ -247,19 +247,19 @@
 
 				input.ctx.effect(function () {
 					return slots.inject("conversation.input.dock", function () {
-						return slots.register({ name: "conversation.input.dock", id: "dsh-tavern-reply-observer", order: -300, label: "回复观察" }, TavernReplyObserver);
+						return slots.register({ name: "conversation.input.dock", id: "dsh-tavern-reply-observer", order: -300, label: (globalThis.__dshTavernT?.("replyObserver.d57201ee") ?? "回复观察") }, TavernReplyObserver);
 					});
 				}, "dsh-tavern: reply observer");
 				input.ctx.effect(function () {
 					return slots.inject("conversation.input.dock", function () {
-						return slots.register({ name: "conversation.input.dock", id: "dsh-tavern-plugin-slot", order: -290, label: "插件停靠区" }, TavernComposerSlot);
+						return slots.register({ name: "conversation.input.dock", id: "dsh-tavern-plugin-slot", order: -290, label: (globalThis.__dshTavernT?.("replyObserver.bb2da682") ?? "插件停靠区") }, TavernComposerSlot);
 					});
 				}, "dsh-tavern: plugin composer slot");
 				// The compact tool row lives inside the input card (before submit), so plugins that
 				// only need an icon there never occupy a dock row.
 				input.ctx.effect(function () {
 					return slots.inject("conversation.input.right", function () {
-						return slots.register({ name: "conversation.input.right", id: "dsh-tavern-plugin-tool", order: -290, label: "插件工具" }, TavernComposerTools);
+						return slots.register({ name: "conversation.input.right", id: "dsh-tavern-plugin-tool", order: -290, label: (globalThis.__dshTavernT?.("replyObserver.da76c7cc") ?? "插件工具") }, TavernComposerTools);
 					});
 				}, "dsh-tavern: plugin composer tools");
 				return function () {};

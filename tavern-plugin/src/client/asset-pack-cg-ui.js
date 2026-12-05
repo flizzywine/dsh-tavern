@@ -1,8 +1,8 @@
 // CG is an ordered image draft, not a top-level media entry.
 // CG hides all stage figures; composition focus stays independent.
 const CG_VARIANTS_MAX=16,CG_FOCUS_MAX=8;
-const CG_VARIANT_HELP='同一张 CG 的几张差分图，导演按动作描述切换，带「默认」的那张最先显示。';
-const CG_FOCUS_HELP='导演可以把镜头移到这些位置；在预览上点选或拖动取景框，滚轮、双指或拖右下角缩放，虚线框是对白框。';
+const CG_VARIANT_HELP=(globalThis.__dshTavernT?.("assetPackCgUi.39766e05") ?? "同一张 CG 的几张差分图，导演按动作描述切换，带「默认」的那张最先显示。");
+const CG_FOCUS_HELP=(globalThis.__dshTavernT?.("assetPackCgUi.66bb3887") ?? "导演可以把镜头移到这些位置；在预览上点选或拖动取景框，滚轮、双指或拖右下角缩放，虚线框是对白框。");
 // the reference stages of the check (电脑 / 手机) and their dialogue box
 // (.fork-gal-box: bottom clamp(10px, 2.4vh, 24px), min-height clamp(120px, 22%, 190px), width min(94%, 980px)).
 const CG_VIEWS={pc:{width:1600,height:900},phone:{width:375,height:812}},CG_FULL={x:0.5,y:0.5,zoom:1};
@@ -21,10 +21,10 @@ function cgSettle(view,size,focus) {
   const axis=(c,span)=>span>=1?0.5:cgClamp(c,span/2,1-span/2);
   return {x:cgRound(axis(focus.x,win.w),3),y:cgRound(axis(focus.y,win.h),3),zoom};
 }
-const CG_ACTION_HELP='告诉导演这张差分里人物在做什么，最多 80 字。';
+const CG_ACTION_HELP=(globalThis.__dshTavernT?.("assetPackCgUi.c0ff818a") ?? "告诉导演这张差分里人物在做什么，最多 80 字。");
 // 出现条件 (recall.when) as one line of text: 「/好感/小林 >= 60；/剧情/阶段 = 夏天」. = compares text, a number or
 // true / false; >= and <= compare numbers. All of them must hold.
-const CG_WHEN_HELP='只在卡的变量满足条件时才交给导演，读上一轮结算后的变量。写法：/好感/某人 >= 60；多个条件用分号隔开，全部满足才算。比较可用 =、>=、<=。';
+const CG_WHEN_HELP=(globalThis.__dshTavernT?.("assetPackCgUi.07a27b37") ?? "只在卡的变量满足条件时才交给导演，读上一轮结算后的变量。写法：/好感/某人 >= 60；多个条件用分号隔开，全部满足才算。比较可用 =、>=、<=。");
 const CG_WHEN_OPS={'>=':'atLeast','≥':'atLeast','<=':'atMost','≤':'atMost','=':'equals'};
 function cgWhenText(when) {
   if (!when) return '';
@@ -33,19 +33,19 @@ function cgWhenText(when) {
 function cgParseWhen(text) {
   const parts=text.split(/[;；]/).map(s=>s.trim()).filter(Boolean);
   if (!parts.length) return {when:undefined};
-  if (parts.length>8) return {error:'最多 8 个条件'};
+  if (parts.length>8) return {error:(globalThis.__dshTavernT?.("assetPackCgUi.f7b18213") ?? "最多 8 个条件")};
   const rows=[];
   for (const part of parts) {
     const m=part.match(/^(\/\S.*?)\s*(>=|≥|<=|≤|=)\s*(.+)$/u);
-    if (!m) return {error:'写成「/变量路径 >= 数字」或「/变量路径 = 值」'};
+    if (!m) return {error:(globalThis.__dshTavernT?.("assetPackCgUi.4befe818") ?? "写成「/变量路径 >= 数字」或「/变量路径 = 值」")};
     const op=CG_WHEN_OPS[m[2]],raw=m[3].trim().replace(/^["「“](.*)["」”]$/u,'$1'),num=/^-?\d+(?:\.\d+)?$/.test(raw)?Number(raw):null;
-    if (op!=='equals'&&num===null) return {error:m[2]+' 后面要写数字'};
+    if (op!=='equals'&&num===null) return {error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.0af1d0a7", { p0: m[2] }) : (m[2]+' 后面要写数字'))};
     rows.push({path:m[1].trim(),[op]:op==='equals'?raw==='true'?true:raw==='false'?false:num??raw:num});
   }
   return {when:rows.length===1?rows[0]:rows};
 }
-const CG_CAPTION_APPEAR=[{value:'fade',label:'淡入'},{value:'type',label:'逐字'},{value:'rise',label:'上浮'}];
-const CG_CAPTION_HELP='CG 显示时叠在图上的字，随 CG 出现和消失；不填就照常显示。';
+const CG_CAPTION_APPEAR=[{value:'fade',label:(globalThis.__dshTavernT?.("assetPackCgUi.2d1be944") ?? "淡入")},{value:'type',label:(globalThis.__dshTavernT?.("assetPackCgUi.70443798") ?? "逐字")},{value:'rise',label:(globalThis.__dshTavernT?.("assetPackCgUi.6aab9267") ?? "上浮")}];
+const CG_CAPTION_HELP=(globalThis.__dshTavernT?.("assetPackCgUi.e451a47c") ?? "CG 显示时叠在图上的字，随 CG 出现和消失；不填就照常显示。");
 // one caption field changed; an empty caption leaves the variant.
 function cgCaptionPatch(content,patch) {
   const caption={...content.caption,...patch};
@@ -56,7 +56,7 @@ function cgCaptionPatch(content,patch) {
 }
 async function prepareCgFiles(files) {
   const updates=new Map(),blobs={},variants=[];
-  if (!files.length || files.length>CG_VARIANTS_MAX) throw new Error('CG 需要 1 到 16 张差分');
+  if (!files.length || files.length>CG_VARIANTS_MAX) throw new Error((globalThis.__dshTavernT?.("assetPackCgUi.8c0990b0") ?? "CG 需要 1 到 16 张差分"));
   for (const file of files) {
     const media=await prepareImage(file,'background');
     const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',media.bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
@@ -123,8 +123,8 @@ function CgComposer({view,size,focus,onChange}) {
   const pct=v=>Math.round(v*100)+'%';
   return h('div',{ref:root,className:'ap-cg-compose','data-active':focus?true:undefined,onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up,onLostPointerCapture:up},
     band&&h('span',{className:'ap-cg-safe','aria-hidden':true,style:place(band)}),
-    focus&&frame&&h('span',{className:'ap-cg-frame','data-cg-part':'frame',tabIndex:0,role:'slider','aria-roledescription':'取景框','aria-label':'取景框 '+focus.label,
-      'aria-valuemin':1,'aria-valuemax':3,'aria-valuenow':shown.zoom,'aria-valuetext':'水平 '+pct(shown.x)+'，垂直 '+pct(shown.y)+'，'+shown.zoom.toFixed(2)+' 倍',onKeyDown:keys,style:place(frame)},
+    focus&&frame&&h('span',{className:'ap-cg-frame','data-cg-part':'frame',tabIndex:0,role:'slider','aria-roledescription':(globalThis.__dshTavernT?.("assetPackCgUi.1c9652b0") ?? "取景框"),'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.5411cc9a", { p0: focus.label }) : ('取景框 '+focus.label)),
+      'aria-valuemin':1,'aria-valuemax':3,'aria-valuenow':shown.zoom,'aria-valuetext':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.a5090ea5", { p0: pct(shown.x), p1: pct(shown.y), p2: shown.zoom.toFixed(2) }) : ('水平 '+pct(shown.x)+'，垂直 '+pct(shown.y)+'，'+shown.zoom.toFixed(2)+' 倍')),onKeyDown:keys,style:place(frame)},
       h('span',{className:'ap-cg-frame-zoom','aria-hidden':true},shown.zoom.toFixed(1)+'×'),
       h('span',{className:'ap-cg-frame-handle','data-cg-part':'handle','aria-hidden':true})));
 }
@@ -166,21 +166,21 @@ function CgMotionSurface({binding,packId,assetId,variant,focus,files,blobs,view,
   return h('div',{className:'ap-cg-play'},
     h('div',{className:'ap-cg-play-box',style:{aspectRatio:view.width+' / '+view.height}},
       h('div',{ref:stage,className:'fork-cg-stage','aria-hidden':true},h('img',{draggable:false}),h('img',{draggable:false}),h('div',{className:'fork-cg-white'}))),
-    failed?h('span',{className:'ap-cg-play-error',role:'alert'},'⚠ 图片载入失败'):null);
+    failed?h('span',{className:'ap-cg-play-error',role:'alert'},(globalThis.__dshTavernT?.("assetPackCgUi.7478af50") ?? "⚠ 图片载入失败")):null);
 }
 // The preview: the selected 差分, contained, with the composition overlay; or, while 预览动效 runs, the motion surface.
 // Its tools: the view of the check (电脑 / 手机) and 预览动效 / 结束预览.
 function CgPreview({binding,packId,assetId,variant,files,blobs,focus,onFocus,view,setView,playing,exiting,onPlay,onExited}) {
   const [size,setSize]=React.useState(null),stage=CG_VIEWS[view];
   // The tools sit over the preview's corner; on a phone they are a row under it (the preview is too small to cover).
-  return h('div',{className:'ap-cg-preview',role:'group','aria-label':'预览：'+variant.name},
+  return h('div',{className:'ap-cg-preview',role:'group','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.e7f57d50", { p0: variant.name }) : ('预览：'+variant.name))},
     h('div',{className:'ap-cg-hero','data-mode':playing?'play':'compose',onLoad:e=>{const img=e.target;if(!playing&&img?.naturalWidth)setSize({w:img.naturalWidth,h:img.naturalHeight});}},
       h(CgArt,{key:variant.content.media,binding,packId,variant,files,blobs,className:'ap-cg-art'}),
       playing?h(CgMotionSurface,{binding,packId,assetId,variant,focus,files,blobs,view:stage,exiting,onExited}):size&&h(CgComposer,{view:stage,size,focus,onChange:onFocus}),
       h('span',{className:'ap-cg-hero-label'},variant.name)),
     h('div',{className:'ap-cg-hero-tools'},
-      h(Segmented,{label:'预览视口',value:view,onChange:setView,className:'ap-cg-view',options:[['pc','电脑'],['phone','手机']]}),
-      h(IconButton,{icon:playing&&!exiting?'stop':'play',label:playing&&!exiting?'结束预览':'预览动效','aria-pressed':playing,className:'ap-icon-button ap-cg-play-toggle',onClick:onPlay})));
+      h(Segmented,{label:(globalThis.__dshTavernT?.("assetPackCgUi.0bd13445") ?? "预览视口"),value:view,onChange:setView,className:'ap-cg-view',options:[['pc',(globalThis.__dshTavernT?.("assetPackCgUi.ec87a4b8") ?? "电脑")],['phone',(globalThis.__dshTavernT?.("common.9c01ad09") ?? "手机")]]}),
+      h(IconButton,{icon:playing&&!exiting?'stop':'play',label:playing&&!exiting?(globalThis.__dshTavernT?.("assetPackCgUi.3d997a59") ?? "结束预览"):(globalThis.__dshTavernT?.("assetPackCgUi.5aa6a3fc") ?? "预览动效"),'aria-pressed':playing,className:'ap-icon-button ap-cg-play-toggle',onClick:onPlay})));
 }
 // The selected tile's ⋯ — the fork's floating menu (useInlinePopup: kept inside the window, so a tile at the grid's
 // edge never clips it). 替换图片… opens a file input that stays outside the menu.
@@ -192,20 +192,20 @@ function CgVariantView({binding,packId,variant,files,blobs,onClose}) {
   return h(PackImageView,{binding,packId,hash:bytes?null:variant.content.media,src:bytes?url:null,label:variant.name,onClose});
 }
 function CgVariantMenu({variant,first,last,isDefault,only,disabled,onView,onDownload,onDefault,onMove,onReplace,onRemove}) {
-  const pop=useInlinePopup(),input=React.useRef(null),name='差分「'+variant.name+'」操作';
+  const pop=useInlinePopup(),input=React.useRef(null),name=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.af0ce75f", { p0: variant.name }) : ('差分「'+variant.name+'」操作'));
   const item=(label,onClick,{off=false,title,danger=false,checked}={})=>h('button',{key:label,type:'button',role:checked===undefined?'menuitem':'menuitemcheckbox','aria-checked':checked,className:'fork-inline-option'+(danger?' is-danger':''),disabled:off,title,
     onClick:()=>{pop.close(true);onClick();}},h('span',null,label),checked?h(InlineGlyph,{name:'check'}):null);
   return h('span',{className:'ap-cg-tile-menu',ref:pop.root,onKeyDown:pop.keys},
-    h('button',{ref:pop.trigger,type:'button',className:'ap-cg-tile-more','aria-haspopup':'menu','aria-expanded':pop.open,'aria-label':name,title:'操作',disabled,
+    h('button',{ref:pop.trigger,type:'button',className:'ap-cg-tile-more','aria-haspopup':'menu','aria-expanded':pop.open,'aria-label':name,title:(globalThis.__dshTavernT?.("common.f3ea6d34") ?? "操作"),disabled,
       onClick:()=>pop.setOpen(!pop.open),onKeyDown:e=>{if(e.key==='ArrowDown'&&!pop.open){e.preventDefault();pop.setOpen(true);}}},h(Glyph,{name:'more'})),
-    h('input',{ref:input,type:'file',accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-label':'替换「'+variant.name+'」的图片',onChange:e=>{const list=[...(e.target.files||[])];e.target.value='';if(list.length)onReplace(list);}}),
+    h('input',{ref:input,type:'file',accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.1e53a899", { p0: variant.name }) : ('替换「'+variant.name+'」的图片')),onChange:e=>{const list=[...(e.target.files||[])];e.target.value='';if(list.length)onReplace(list);}}),
     pop.open?pop.layer({className:'fork-inline-pop ap-cg-menu',role:'menu','aria-label':name,onKeyDown:inlineMenuKeys},
-      item('查看大图',onView),item('下载',onDownload),
-      item('设为默认',onDefault,{checked:isDefault,off:isDefault,title:isDefault?'出场时先显示这张':undefined}),
-      item('前移',()=>onMove(-1),{off:first}),item('后移',()=>onMove(1),{off:last}),
-      item('替换图片…',()=>input.current?.click?.()),
+      item((globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),onView),item((globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),onDownload),
+      item((globalThis.__dshTavernT?.("common.536a009a") ?? "设为默认"),onDefault,{checked:isDefault,off:isDefault,title:isDefault?(globalThis.__dshTavernT?.("assetPackCgUi.0dfe0a3b") ?? "出场时先显示这张"):undefined}),
+      item((globalThis.__dshTavernT?.("common.f5e0c132") ?? "前移"),()=>onMove(-1),{off:first}),item((globalThis.__dshTavernT?.("common.1ef464f3") ?? "后移"),()=>onMove(1),{off:last}),
+      item((globalThis.__dshTavernT?.("assetPackCgUi.8570a10b") ?? "替换图片…"),()=>input.current?.click?.()),
       h('span',{key:'sep',className:'ap-cg-menu-sep',role:'separator'}),
-      item('删除差分',onRemove,{off:only,danger:true,title:only?'至少保留一张差分':undefined})):null);
+      item((globalThis.__dshTavernT?.("assetPackCgUi.431ae484") ?? "删除差分"),onRemove,{off:only,danger:true,title:only?(globalThis.__dshTavernT?.("assetPackCgUi.82d472ee") ?? "至少保留一张差分"):undefined})):null);
 }
 // @include-protocol asset-variant-table.cjs
 const cgVariantTable=draft=>draft.variants;
@@ -219,28 +219,28 @@ function CgVariants({binding,pack,packId,draft,variant,files,blobs,busy,onSelect
   const download=v=>{const hash=v.content.media,pending=blobs[hash],name=draft.name+'-'+v.name;
     Promise.resolve(pending?savePictureFile(new Blob([files.get(`media/${hash}.${pending.ext}`)],{type:pending.mime}),name+'.'+pending.ext):downloadPackMedia(binding,pack,hash,name)).catch(e=>onError(errorText(e)));};
   const remove=()=>{if(list.length<2)return;const patch=edit({type:'remove'});set(patch);onSelect((patch.variants.entries[at]||patch.variants.entries[at-1]).id);};
-  return h('section',{className:'ap-fe-section ap-cg-section','aria-label':'差分'},
-    h('h4',{className:'ap-sub'},'差分',h('span',null,list.length),h(Help,{text:CG_VARIANT_HELP,label:'差分 说明'})),
+  return h('section',{className:'ap-fe-section ap-cg-section','aria-label':(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分")},
+    h('h4',{className:'ap-sub'},(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分"),h('span',null,list.length),h(Help,{text:CG_VARIANT_HELP,label:(globalThis.__dshTavernT?.("common.8c3049a1") ?? "差分 说明")})),
     h('div',{className:'ap-cg-tiles',role:'list'},
       list.map((v,i)=>{const selected=v.id===variant.id,isDefault=v.id===draft.variants.default;
         return h('div',{key:v.id,role:'listitem',className:'ap-cg-tile'},
-          h('button',{type:'button',className:'ap-cg-tile-pick','aria-pressed':selected,'aria-label':v.name+(isDefault?'（默认）':''),title:v.content.description||v.name,onClick:()=>onSelect(v.id)},
-            h('span',{className:'ap-cg-tile-art'},h(CgArt,{binding,packId,variant:v,files,blobs,className:'ap-cg-art'}),isDefault&&h('span',{className:'ap-tile-badge',title:'默认差分：出场时先显示'},'默认')),
+          h('button',{type:'button',className:'ap-cg-tile-pick','aria-pressed':selected,'aria-label':v.name+(isDefault?(globalThis.__dshTavernT?.("common.b98bde85") ?? "（默认）"):''),title:v.content.description||v.name,onClick:()=>onSelect(v.id)},
+            h('span',{className:'ap-cg-tile-art'},h(CgArt,{binding,packId,variant:v,files,blobs,className:'ap-cg-art'}),isDefault&&h('span',{className:'ap-tile-badge',title:(globalThis.__dshTavernT?.("assetPackCgUi.399d4ba6") ?? "默认差分：出场时先显示")},(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"))),
             h('span',{className:'ap-cg-tile-name'},v.name)),
           selected&&h(CgVariantMenu,{variant:v,first:i===0,last:i===list.length-1,isDefault,only:list.length===1,disabled:busy,onView:()=>setBig(true),onDownload:()=>download(v),
             onDefault:()=>set(edit({type:'default'})),onMove:move,onReplace:files=>upload(files,true),onRemove:remove}));}),
       !full&&h('div',{role:'listitem',className:'ap-cg-tile'},
-        h('button',{type:'button',className:'ap-cg-tile-add','aria-label':'添加差分',title:'添加差分（可多选）',disabled:busy,onClick:()=>add.current?.click?.()},
+        h('button',{type:'button',className:'ap-cg-tile-add','aria-label':(globalThis.__dshTavernT?.("common.51eca985") ?? "添加差分"),title:(globalThis.__dshTavernT?.("assetPackCgUi.8c45c6db") ?? "添加差分（可多选）"),disabled:busy,onClick:()=>add.current?.click?.()},
           h('span',{className:'ap-cg-tile-art'},busy?h(Spinner,{key:'upload'}):h(Glyph,{name:'plus'}))),
-        h('input',{ref:add,type:'file',multiple:true,accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-label':'选择差分图片',onChange:e=>{const picked=[...(e.target.files||[])];e.target.value='';if(picked.length)upload(picked);}}))),
+        h('input',{ref:add,type:'file',multiple:true,accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-label':(globalThis.__dshTavernT?.("assetPackCgUi.fc94d620") ?? "选择差分图片"),onChange:e=>{const picked=[...(e.target.files||[])];e.target.value='';if(picked.length)upload(picked);}}))),
     big&&h(CgVariantView,{binding,packId,variant,files,blobs,onClose:()=>setBig(false)}),
-    h(InlineGrid,{label:'所选差分',columns:1,className:'ap-cg-variant-fields'},
-      h(InlineField,{key:'label:'+variant.id,kind:'text',label:'差分名称',value:variant.name||'',placeholder:'未填写',maxLength:32,validate:v=>v.trim()?'':'请填写差分名称',onCommit:name=>update({name})}),
-      h(InlineField,{key:'action:'+variant.id,kind:'text',multiline:true,label:'动作描述',help:h(Help,{text:CG_ACTION_HELP,label:'动作描述 说明'}),value:variant.content.description||'',placeholder:'例：低头扒饭',maxLength:80,onCommit:description=>update({content:{...variant.content,description}})}),
+    h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.12a7cef0") ?? "所选差分"),columns:1,className:'ap-cg-variant-fields'},
+      h(InlineField,{key:'label:'+variant.id,kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.3065f599") ?? "差分名称"),value:variant.name||'',placeholder:(globalThis.__dshTavernT?.("common.287a1d10") ?? "未填写"),maxLength:32,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("assetPackCgUi.aa6399c5") ?? "请填写差分名称"),onCommit:name=>update({name})}),
+      h(InlineField,{key:'action:'+variant.id,kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("assetPackCgUi.549c390d") ?? "动作描述"),help:h(Help,{text:CG_ACTION_HELP,label:(globalThis.__dshTavernT?.("assetPackCgUi.733f2c24") ?? "动作描述 说明")}),value:variant.content.description||'',placeholder:(globalThis.__dshTavernT?.("assetPackCgUi.d3db900d") ?? "例：低头扒饭"),maxLength:80,onCommit:description=>update({content:{...variant.content,description}})}),
       // 叠字: optional title / line over the picture; 出现方式 only once there are words.
-      h(InlineField,{key:'cap-title:'+variant.id,kind:'text',label:'叠字标题',help:h(Help,{text:CG_CAPTION_HELP,label:'叠字 说明'}),hideEmpty:true,value:variant.content.caption?.title||'',maxLength:40,onCommit:title=>update({content:cgCaptionPatch(variant.content,{title})})}),
-      h(InlineField,{key:'cap-line:'+variant.id,kind:'text',label:'叠字一行',hideEmpty:true,value:variant.content.caption?.line||'',maxLength:80,onCommit:line=>update({content:cgCaptionPatch(variant.content,{line})})}),
-      variant.content.caption&&h(InlineField,{key:'cap-appear:'+variant.id,kind:'menu',label:'叠字出现',value:variant.content.caption.appear||'fade',options:CG_CAPTION_APPEAR,onCommit:appear=>update({content:cgCaptionPatch(variant.content,{appear:appear==='fade'?undefined:appear})})})));
+      h(InlineField,{key:'cap-title:'+variant.id,kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.4334c18b") ?? "叠字标题"),help:h(Help,{text:CG_CAPTION_HELP,label:(globalThis.__dshTavernT?.("assetPackCgUi.af4d28a0") ?? "叠字 说明")}),hideEmpty:true,value:variant.content.caption?.title||'',maxLength:40,onCommit:title=>update({content:cgCaptionPatch(variant.content,{title})})}),
+      h(InlineField,{key:'cap-line:'+variant.id,kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.7e74a789") ?? "叠字一行"),hideEmpty:true,value:variant.content.caption?.line||'',maxLength:80,onCommit:line=>update({content:cgCaptionPatch(variant.content,{line})})}),
+      variant.content.caption&&h(InlineField,{key:'cap-appear:'+variant.id,kind:'menu',label:(globalThis.__dshTavernT?.("assetPackCgUi.4d89120e") ?? "叠字出现"),value:variant.content.caption.appear||'fade',options:CG_CAPTION_APPEAR,onCommit:appear=>update({content:cgCaptionPatch(variant.content,{appear:appear==='fade'?undefined:appear})})})));
 }
 // 构图焦点: 「完整图」 (the built-in full view) and one chip per focus, a dashed ＋; the open focus is edited on the preview
 // (CgComposer), its name and delete below. While 预览动效 runs a chip is where the camera moves.
@@ -248,18 +248,18 @@ function CgFocusHints({draft,open,setOpen,set}) {
   const selected=assetVariantRow(draft.variants,draft.editingVariant),list=selected.content.focusHints||[],focus=list.find(f=>f.key===open);
   const save=focusHints=>set({variants:{...draft.variants,entries:draft.variants.entries.map(row=>row.id===selected.id?{...row,content:{...row.content,focusHints}}:row)}});
   const patch=(key,value)=>save(list.map(f=>f.key===open?{...f,[key]:value}:f));
-  const addFocus=()=>{const key='f'+Date.now().toString(36)+(entrySerial++).toString(36);save([...list,{key,label:'焦点',x:0.5,y:0.5,zoom:1.5}]);setOpen(key);};
+  const addFocus=()=>{const key='f'+Date.now().toString(36)+(entrySerial++).toString(36);save([...list,{key,label:(globalThis.__dshTavernT?.("assetPackCgUi.18c68812") ?? "焦点"),x:0.5,y:0.5,zoom:1.5}]);setOpen(key);};
   const removeFocus=()=>{save(list.filter(f=>f.key!==open));setOpen(null);};
-  return h('section',{className:'ap-fe-section ap-cg-section','aria-label':'构图焦点'},
-    h('h4',{className:'ap-sub'},'构图焦点',h('span',null,list.length),h(Help,{text:CG_FOCUS_HELP,label:'构图焦点 说明'})),
+  return h('section',{className:'ap-fe-section ap-cg-section','aria-label':(globalThis.__dshTavernT?.("assetPackCgUi.07bc7861") ?? "构图焦点")},
+    h('h4',{className:'ap-sub'},(globalThis.__dshTavernT?.("assetPackCgUi.07bc7861") ?? "构图焦点"),h('span',null,list.length),h(Help,{text:CG_FOCUS_HELP,label:(globalThis.__dshTavernT?.("assetPackCgUi.9de6af97") ?? "构图焦点 说明")})),
     h('div',{className:'ap-cg-chips'},
-      h('button',{key:'full',type:'button',className:'ap-cg-focus-chip','aria-pressed':!focus,onClick:()=>setOpen(null)},'完整图'),
+      h('button',{key:'full',type:'button',className:'ap-cg-focus-chip','aria-pressed':!focus,onClick:()=>setOpen(null)},(globalThis.__dshTavernT?.("assetPackCgUi.d2ea1b82") ?? "完整图")),
       list.map(f=>h('button',{key:f.key,type:'button',className:'ap-cg-focus-chip','aria-pressed':f.key===open,onClick:()=>setOpen(f.key)},f.label)),
-      list.length<CG_FOCUS_MAX&&h('button',{type:'button',className:'ap-cg-add-chip','aria-label':'添加焦点',title:'添加焦点',onClick:addFocus},h(Glyph,{name:'plus'}))),
-    focus&&h('div',{className:'ap-cg-focus-detail',role:'group','aria-label':focus.label+'设置'},
-      h(InlineGrid,{label:'焦点设置',columns:1,className:'ap-cg-focus-fields'},
-        h(InlineField,{key:'name:'+focus.key,kind:'text',label:'名称',controlLabel:'构图名称',value:focus.label||'',maxLength:32,validate:v=>v.trim()?'':'请填写名称',onCommit:label=>patch('label',label)})),
-      h('span',{className:'ap-cg-focus-tools'},h(IconButton,{icon:'remove',label:'删除焦点 '+focus.label,onClick:removeFocus}))));
+      list.length<CG_FOCUS_MAX&&h('button',{type:'button',className:'ap-cg-add-chip','aria-label':(globalThis.__dshTavernT?.("assetPackCgUi.bb561140") ?? "添加焦点"),title:(globalThis.__dshTavernT?.("assetPackCgUi.bb561140") ?? "添加焦点"),onClick:addFocus},h(Glyph,{name:'plus'}))),
+    focus&&h('div',{className:'ap-cg-focus-detail',role:'group','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1b028de0", { p0: focus.label }) : (focus.label+'设置'))},
+      h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackCgUi.8cc03f11") ?? "焦点设置"),columns:1,className:'ap-cg-focus-fields'},
+        h(InlineField,{key:'name:'+focus.key,kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),controlLabel:(globalThis.__dshTavernT?.("assetPackCgUi.1e7653ea") ?? "构图名称"),value:focus.label||'',maxLength:32,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("common.1502ce6c") ?? "请填写名称"),onCommit:label=>patch('label',label)})),
+      h('span',{className:'ap-cg-focus-tools'},h(IconButton,{icon:'remove',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.28171ce5", { p0: focus.label }) : ('删除焦点 '+focus.label)),onClick:removeFocus}))));
 }
 // `back` ({parent, onBack}, a phone's detail): like EntryDetail, the name row carries the sub-page ‹.
 // as in EntryDetail the name row leads the pane on every size, above the preview.
@@ -287,7 +287,7 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
   async function upload(list,replace=false) {
     setBusy(true);setError('');
     try {
-      if(!replace&&(blank?0:draft.variants.entries.length)+list.length>CG_VARIANTS_MAX)throw new Error('差分最多 16 张');
+      if(!replace&&(blank?0:draft.variants.entries.length)+list.length>CG_VARIANTS_MAX)throw new Error((globalThis.__dshTavernT?.("assetPackCgUi.4264f0a1") ?? "差分最多 16 张"));
       const prepared=await prepareCgFiles(replace?list.slice(0,1):list);
       setFiles(old=>new Map([...old,...prepared.updates]));setBlobs(old=>({...old,...prepared.blobs}));
       if(blank){setDraft(current=>({...current,variants:{default:prepared.variants[0].id,entries:prepared.variants}}));setSelected(prepared.variants[0].id);return;}
@@ -300,10 +300,10 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
   const blankShape=d=>{const next={...d,media:null,pendingMedia:true};delete next.variants;return next;};
   const commit=async()=>{setBusy(true);setError('');try{const result=await save(blank?blankShape(draft):draft,revision,files,blobs);setRevision(result.snapshot.revision);setFiles(new Map());setBlobs({});}catch(e){setError(errorText(e));}finally{setBusy(false);}};
   const focus=(variant.content.focusHints||[]).find(f=>f.key===focusOpen)||null;
-  const help=(label,text)=>h(Help,{text,label:label+' 说明'});
+  const help=(label,text)=>h(Help,{text,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: label }) : (label+' 说明'))});
   const keywordSuggest=React.useMemo(()=>entryWordCandidates(pack,'cg',a=>a.recall?.keywords),[pack]);
   const title=h('div',{className:'ap-detail-title'+(back?' ap-subhead':'')},back&&h(SubpageBack,back),
-    h(CommitInput,{className:'ap-title-input','aria-label':'名称',value:draft.name,validate:v=>!v.trim()?'名称不能为空':chars(v)>256?'名称最多 256 字':'',onCommit:v=>set({name:v.trim()})}),
+    h(CommitInput,{className:'ap-title-input','aria-label':(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),value:draft.name,validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:v=>set({name:v.trim()})}),
     remove&&h(EntryMoreMenu,{asset,busy:false,items:entryRemoveItem({asset,pack,remove,ask:setConfirm,onError:setError})}));
   const setFocus=next=>setDraft(old=>({...old,variants:{...old.variants,entries:old.variants.entries.map(row=>row.id===variant.id?{...row,content:{...row.content,focusHints:(row.content.focusHints||[]).map(f=>f.key===focusOpen?{...f,...next}:f)}}:row)}}));
   return h('div',{ref:pane,className:'ap-detail-pane ap-cg-editor','data-disabled':draft.enabled===false||undefined},title,h(ErrorBox,{error}),
@@ -311,15 +311,15 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
     h(CgPreview,{binding,packId:pack.manifest.id,assetId:asset.id,variant,files,blobs,focus,onFocus:setFocus,view,setView,playing,exiting,
       onPlay:()=>{if(!playing){setExiting(false);setPlaying(true);}else stopPlay();},onExited:endPlay}),
     // 启用 is part of 触发策略 (蓝灯 / 绿灯 / 关闭); the separate 启用 switch is gone.
-    h(InlineGrid,{label:draft.name+' 设置',columns:1,className:'ap-entry-fields'},
-      h(InlineRow,{label:'触发策略',help:help('触发策略',LAMP_HELP+' 关闭：这张 CG 不再用于舞台。')},h(LampMenu,{mode:entryLamp(draft,false),named:true,label:'触发策略',onChange:mode=>setDraft(current=>setEntryLamp(current,mode))})),
+    h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.5c4234a8", { p0: draft.name }) : (draft.name+' 设置')),columns:1,className:'ap-entry-fields'},
+      h(InlineRow,{label:(globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),help:help((globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackCgUi.8ade16a9", { p0: LAMP_HELP }) : (LAMP_HELP+' 关闭：这张 CG 不再用于舞台。')))},h(LampMenu,{mode:entryLamp(draft,false),named:true,label:(globalThis.__dshTavernT?.("common.8cde6460") ?? "触发策略"),onChange:mode=>setDraft(current=>setEntryLamp(current,mode))})),
       triggerFields({value:draft.recall.keywords,suggest:keywordSuggest,fresh:fresh&&draft.enabled===false,onCommit:keywords=>setDraft(current=>applyEntryFields(current,{recall:{keywords},top:{}}))}),
-      h(InlineField,{kind:'text',label:'出现条件',help:help('出现条件',CG_WHEN_HELP),hideEmpty:true,placeholder:'/好感/某人 >= 60',value:cgWhenText(draft.recall.when),maxLength:1000,
+      h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("assetPackCgUi.9a5db404") ?? "出现条件"),help:help((globalThis.__dshTavernT?.("assetPackCgUi.9a5db404") ?? "出现条件"),CG_WHEN_HELP),hideEmpty:true,placeholder:(globalThis.__dshTavernT?.("assetPackCgUi.36805341") ?? "/好感/某人 >= 60"),value:cgWhenText(draft.recall.when),maxLength:1000,
         validate:v=>cgParseWhen(v).error||'',onCommit:v=>setDraft(current=>{const {when}=cgParseWhen(v),recall={...current.recall};if(when)recall.when=when;else delete recall.when;return {...current,recall};})}),
       // 详情 is the inline multi-line field of the audio editors; it fills the draft on Enter / blur.
       // 使用情景 (directorNote; always shown, like 触发词), then the owner's 备注 (`remark`, never sent) in the same draft.
-      h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',help:help(NOTE_LABEL,'会和名称一起发给导演，用来判断什么时候展示这张 CG。写什么情景下用它，最多 300 字。'),placeholder:NOTE_PLACEHOLDER,value:draft.directorNote||'',
-        validate:v=>chars(v)>300?NOTE_LABEL+'最多 300 字':'',onCommit:directorNote=>set({directorNote})}),
+      h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',help:help(NOTE_LABEL,(globalThis.__dshTavernT?.("assetPackCgUi.d60a375c") ?? "会和名称一起发给导演，用来判断什么时候展示这张 CG。写什么情景下用它，最多 300 字。")),placeholder:NOTE_PLACEHOLDER,value:draft.directorNote||'',
+        validate:v=>chars(v)>300?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a9e5ac1c", { p0: NOTE_LABEL }) : (NOTE_LABEL+'最多 300 字')):'',onCommit:directorNote=>set({directorNote})}),
       remarkField({value:draft.remark,onCommit:v=>setDraft(current=>withRemark(current,v))}),
       // 画风: what a CG painted for this pack (a card's 自动素材 pack: the pictures the image plugin draws in play) gets.
       h(GenStyleLine,{uses:['cg'],row:true})),
@@ -327,7 +327,7 @@ function CgEntryEditor({binding,pack,asset,save,remove,back=null,fresh=false}) {
     !blank&&h(CgVariants,{binding,pack,packId:pack.manifest.id,draft,variant,files,blobs,busy,onSelect:setSelected,set,update,upload,onError:setError}),
     !blank&&h(CgFocusHints,{draft:{...draft,editingVariant:variant.id},open:focusOpen,setOpen:setFocusOpen,set}),
     // Sticky while there is something to save (the engine settings page's foot); nothing when the draft is clean.
-    dirty&&h('div',{className:'ap-cg-savebar'},h('span',{className:'ap-save-state',role:'status','data-state':'dirty'},'有未保存的修改'),
-      h(Button,{disabled:busy,onClick:discard},'放弃修改'),h(Button,{primary:true,disabled:busy,onClick:commit},busy?'正在保存…':'保存')),
+    dirty&&h('div',{className:'ap-cg-savebar'},h('span',{className:'ap-save-state',role:'status','data-state':'dirty'},(globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改")),
+      h(Button,{disabled:busy,onClick:discard},(globalThis.__dshTavernT?.("common.1cead06d") ?? "放弃修改")),h(Button,{primary:true,disabled:busy,onClick:commit},busy?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):(globalThis.__dshTavernT?.("common.fadf24db") ?? "保存"))),
     confirm&&h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}));
 }

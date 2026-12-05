@@ -50,22 +50,22 @@ const stageClientProblem = {
 // What a page that needs the stage client shows until the client is bound (舞台设置, 舞台素材, 舞台引擎): the wait, or why the
 // client is not coming in plain words with the way to fix it. Every such page holds the client itself (galStageHold), so
 // switching tabs or restarting never leaves one without its view.
-function StageClientWait({shape = 'rows', count, label = '正在加载舞台…'}) {
+function StageClientWait({shape = 'rows', count, label = (globalThis.__dshTavernT?.("stageSessionBinding.c40925c4") ?? "正在加载舞台…")}) {
     const h = React.createElement;
     const problem = React.useSyncExternalStore(stageClientProblem.subscribe, stageClientProblem.get, stageClientProblem.get);
     if (!problem) return h(PanelLoading, {shape, count, label});
     // The host's 插件 panel opens the stage package's page, where it is enabled (pluginNavigation, the plugin manager's).
     const enable = stagePluginNavigation && (() => stagePluginNavigation.openBundle('dsh-tavern-stage'));
     const [text, action, onAction] = problem.kind === 'off'
-        ? [enable ? '舞台插件没有启用' : '舞台插件没有启用，请在左侧「插件」里启用 dsh-tavern-stage', enable ? '去启用' : null, enable]
+        ? [enable ? (globalThis.__dshTavernT?.("stageSessionBinding.2a30ca36") ?? "舞台插件没有启用") : (globalThis.__dshTavernT?.("stageSessionBinding.9b5415d0") ?? "舞台插件没有启用，请在左侧「插件」里启用 dsh-tavern-stage"), enable ? (globalThis.__dshTavernT?.("stageSessionBinding.18c8027a") ?? "去启用") : null, enable]
         : problem.kind === 'failed'
-            ? ['舞台没能启动，重启酒馆后再试', null, null]
-            : ['舞台没能加载：' + problem.message, '重试', () => stageClientLoader?.retry()];
+            ? [(globalThis.__dshTavernT?.("stageSessionBinding.35327b37") ?? "舞台没能启动，重启酒馆后再试"), null, null]
+            : [(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageSessionBinding.8a74f26d", { p0: problem.message }) : ('舞台没能加载：' + problem.message)), (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"), () => stageClientLoader?.retry()];
     return h('div', {role: 'alert', className: 'ap-ui dsh-stage-client-problem'}, h(packUi.HintLine, {text, action: action || undefined, onAction: onAction || undefined}));
 }
 
 function installStageFrontend(ctx, signals, registrations) {
-    const report = error => tavernErrorHub.report('舞台', error);
+    const report = error => tavernErrorHub.report((globalThis.__dshTavernT?.("common.9c9d0fd9") ?? "舞台"), error);
     const loader = createStageClientLoader({
         sessions: ctx.sessions, views: liveTavernView,
         runtime: {

@@ -29,7 +29,6 @@ import { readZipEntries, writeZipEntries } from '../tavern-plugin/lib/domain/zip
 import { encryptCardArchiveFile } from '../tavern-plugin/lib/domain/card-encryption.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { createPluginDataStore } from '../tavern-plugin/lib/domain/plugin-data-store.js'
-import { cardSource, name as stylePlugin } from '../tavern-plugin/packages/dsh-tavern-style-recall/lib/index.js'
 
 // An export is a spool file; read its entries and remove it.
 async function exportedEntries(exported) {
@@ -82,7 +81,9 @@ test('DSHCARD carries the card’s script and style texts and restores bindings 
   const original = await source.files.importCard({ kind: 'text', name: '渡口.json', text: JSON.stringify({ name: '渡口' }) })
   await source.fileResources.importBoundScript(original.path, { name: '渡船.txt', text: scriptText })
   const reference = await source.fileResources.importText('source', { name: '山雨.epub', text: referenceText })
-  await source.pluginData.save(stylePlugin, { settings: { source: 'materials/作者默认.txt', enabled: true }, cardSources: { [original.path]: reference } })
+  const authorDefault = await source.fileResources.importText('source', { name: '作者默认.txt', text: '作者默认范文。' })
+  await source.fileResources.setGlobalStyleReference({ source: authorDefault, enabled: true })
+  await source.fileResources.setCardStyleReference(original.path, reference)
 
   const exportFile = await source.files.exportCardFile(original.path)
   t.after(() => exportFile.dispose())
@@ -100,7 +101,7 @@ test('DSHCARD carries the card’s script and style texts and restores bindings 
   const collision = await target.fileResources.importText('source', { name: '渡船.txt', text: '原来的同名剧本。' })
   const matching = await target.fileResources.importText('source', { name: '山雨.txt', text: referenceText })
   const settings = { enabled: true, source: matching }
-  await target.pluginData.save(stylePlugin, { settings })
+  await target.fileResources.setGlobalStyleReference(settings)
   const preview = await target.files.previewCardArchiveFile(exportFile.file, '渡口.dshcard')
   assert.deepEqual(preview.card.textAssets, { script: { title: '渡船.txt' }, styleReference: { title: '山雨.epub' } })
   const imported = await target.files.importCardArchiveFile(exportFile.file, '渡口.dshcard', { previewed: true })
@@ -108,20 +109,20 @@ test('DSHCARD carries the card’s script and style texts and restores bindings 
   assert.notEqual(installedScript, collision)
   assert.equal(await target.fileResources.readText(installedScript), scriptText)
   assert.equal(await target.fileResources.readText(collision), '原来的同名剧本。')
-  assert.deepEqual(await target.pluginData.read(stylePlugin), { settings, cardSources: { [imported.path]: matching } })
+  assert.deepEqual(await target.fileResources.styleReferenceBindings(), { global: settings, cards: { [imported.path]: matching } })
   const duplicate = await target.files.importCardArchiveFile(exportFile.file, '渡口.dshcard')
   assert.equal(duplicate.path, imported.path)
   assert.equal(duplicate.duplicate, true)
   assert.equal((await target.fileResources.list('source')).length, 3)
 
   const earlier = await target.files.importCard({ kind: 'text', name: '本地卡.json', text: JSON.stringify({ name: '本地卡' }) })
-  await target.pluginData.update(stylePlugin, data => ({ ...data, cardSources: { ...data.cardSources, [earlier.path]: null } }))
+  await target.fileResources.setCardStyleReference(earlier.path, null)
   const updated = await target.files.replaceCard(earlier.path, { file: exportFile.file, name: '渡口.dshcard' })
   assert.equal(await target.fileResources.readText(await target.fileResources.scriptForCard(earlier.path)), scriptText)
-  assert.equal(cardSource(await target.pluginData.read(stylePlugin), earlier.path), matching)
+  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), matching)
   await target.files.revertCardUpdate(updated.updateId)
   assert.equal(await target.fileResources.scriptForCard(earlier.path), undefined)
-  assert.equal(cardSource(await target.pluginData.read(stylePlugin), earlier.path), null)
+  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), null)
   const earlierExport = await exportedEntries(await target.files.exportCardFile(earlier.path))
   assert.deepEqual(JSON.parse(earlierExport.get('dsh.json')).textAssets, { styleReference: false })
   assert.ok(![...earlierExport.keys()].some(name => name.startsWith('assets/x_dsh_text/')))

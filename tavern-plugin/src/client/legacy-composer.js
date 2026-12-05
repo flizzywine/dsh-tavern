@@ -26,7 +26,7 @@ function installLegacyTavernComposer() {
       submit: text => {
         if (typeof window.submitTavernInput === 'function') return window.submitTavernInput(text);
         if (typeof window.triggerSlash === 'function') return window.triggerSlash('/send ' + text + '|/trigger');
-        throw new Error('当前对话发送入口尚未就绪');
+        throw new Error((globalThis.__dshTavernT?.("common.813577fe") ?? "当前对话发送入口尚未就绪"));
       }
     });
     releaseSender = sender.dispose;
@@ -34,16 +34,16 @@ function installLegacyTavernComposer() {
       if (typeof window.submitTavernInput === 'function') return;
       Promise.resolve().then(() => {
         if (owner.isConnected === false) return;
-        if (typeof window.triggerSlash !== 'function') throw new Error('当前对话输入框尚未就绪');
+        if (typeof window.triggerSlash !== 'function') throw new Error((globalThis.__dshTavernT?.("legacyComposer.93ee8a29") ?? "当前对话输入框尚未就绪"));
         return window.triggerSlash('/setinput ' + String(area.value || ''));
-      }).catch(error => report('开场文字填入失败：', error));
+      }).catch(error => report((globalThis.__dshTavernT?.("legacyComposer.730255a5") ?? "开场文字填入失败："), error));
     }
     area.addEventListener('input', fillInput);
     area.addEventListener('change', fillInput);
     button.addEventListener('click', function () {
       const text = String(area.value || '').trim();
       if (!text || button.disabled) return;
-      sender.send(text).then(() => { if (area.value.trim() === text) area.value = ''; }, error => report('开局消息发送失败：', error));
+      sender.send(text).then(() => { if (area.value.trim() === text) area.value = ''; }, error => report((globalThis.__dshTavernT?.("legacyComposer.f1c7bfbf") ?? "开局消息发送失败："), error));
     });
     resolveReady();
   }, rejectReady);
@@ -82,7 +82,7 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
   let state = tavernHostComposers.get(doc);
   function resolveOwner(allowFallback) {
     const owners = Array.from(state.owners);
-    if (!owners.length) throw new Error('卡片页面尚未就绪，请稍后再试');
+    if (!owners.length) throw new Error((globalThis.__dshTavernT?.("legacyComposer.0e403f84") ?? "卡片页面尚未就绪，请稍后再试"));
     const focused = owners.filter(function (owner) { return owner.ownsFrame(doc.activeElement); });
     if (focused.length === 1) { state.lastOwner = focused[0]; return focused[0]; }
     if (state.lastOwner && state.owners.has(state.lastOwner)) return state.lastOwner;
@@ -93,7 +93,7 @@ function installFrameHostComposer(doc, ownsFrame, submit, report, fill, read) {
       // read or fill it; sending still requires an unambiguous focused frame.
       return owners[owners.length - 1];
     }
-    throw new Error('无法确定输入框所属的卡片，请重新点击卡片内的选项');
+    throw new Error((globalThis.__dshTavernT?.("legacyComposer.f22b80f1") ?? "无法确定输入框所属的卡片，请重新点击卡片内的选项"));
   }
   function sync() {
     const current = state.valueAccessor.get.call(state.area);

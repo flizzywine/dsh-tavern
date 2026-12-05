@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
+import {existsSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {dirname,join} from 'node:path'
 import {chromium} from 'playwright'
 import { sourceFunction } from './fixtures/source-function.mjs'
 const require=createRequire(import.meta.url)
+const executablePath=[process.env.DSH_BROWSER_EXECUTABLE,'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe','C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(path=>path&&existsSync(path))
 // the same action also appears for parallel-only director work.
 for (const directorOnly of [false,true]) test('working background stop button in Chromium; directorOnly='+directorOnly,async()=>{
  let script='const modules={};\n'
@@ -19,7 +21,7 @@ for (const directorOnly of [false,true]) test('working background stop button in
  const useTavernCoordination=()=>({view:{activity}});const liveTavernView={invalidate(){}};const tavernCoordination={invalidate(){}};const tavernErrorHub={report(){throw Error('unexpected error')}};
  async function rpc(method,args,sessionId){window.calls.push({method,args,sessionId});return {progress:{phase:'model',startedAt:Date.now()-90000,lastProgressAt:Date.now()-90000}}}
  ${wait}\n${stop}\nmodules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(${directorOnly ? 'TavernStopBackgroundAction' : 'TavernBackgroundWait'},{sessionId:'game',activity}));`
- const browser=await chromium.launch({headless:true})
+ const browser=await chromium.launch({headless:true,executablePath})
  try {
   const page=await browser.newPage();page.on('pageerror', error => { throw error });await page.setContent('<main></main>');await page.addScriptTag({content:script})
   if (!directorOnly) await page.getByText(/正在等待模型 API/).waitFor()
@@ -38,7 +40,7 @@ test('后台任务页在 Chromium 中按轮显示流程：时刻、它启动的�
  function TavernStopBackgroundAction(){return React.createElement('button',null,'停止后台')}
  // the shared empty line (inline-field.js EmptyState) stands in with its line only.
  function EmptyState(p){return React.createElement('div',{className:'fork-empty',role:'status'},p.text||'还没有'+(p.noun||'条目'))}
- const settle={key:'run:run-1',name:'变量结算',task:'settlement',status:'running',at:t-8000,agents:[{id:'run-1',status:'running',member:'background',lane:'resident',queuedAt:t-8000,startedAt:t-8000,model:'m'}],then:[
+ const settle={key:'run:run-1',name:'变量结算',task:'settlement',status:'running',at:t-8000,agents:[{id:'run-1',status:'running',member:'background',lane:'resident',queuedAt:t-8000,startedAt:t-8000,model:'m',agentSessionId:'session-abcd'}],then:[
    {key:'job:locate',name:'插件「地图」定位',task:'plugin:地图:locate',status:'failed',at:t-4000,endedAt:t-3000,error:'信号读取失败',agents:[],then:[]}]}
  async function rpc(method){return {runs:[
   {id:'run-2',task:'candidate',name:'生成选项',lane:'resident',member:'background',turn:5,model:'m',status:'queued',queuedAt:t-2000},
@@ -55,8 +57,8 @@ test('后台任务页在 Chromium 中按轮显示流程：时刻、它启动的�
   members:[{id:'background',name:'书记'},{id:'plugin:npc:luna',name:'露娜',plugin:'npc'}],
   locks:[{kind:'held',slot:'background',role:'settlement',operationId:'op',from:t-8000},{kind:'refused',slot:'background',role:'candidate',holder:'settlement',at:t-2000}],
   moments:[{event:'reply-committed',name:'正文写完',at:t-8500}]}}
- ${wait}\nmodules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(TavernBackgroundTasksTab,{sessionId:'game'}));`
- const browser=await chromium.launch({headless:true})
+ ${wait}\nmodules['react-dom/client'].createRoot(document.querySelector('main')).render(React.createElement(TavernBackgroundTasksTab,{sessionId:'game',openAgent:id=>{window.openedAgent=id}}));`
+ const browser=await chromium.launch({headless:true,executablePath})
  try {
   const page=await browser.newPage();page.on('pageerror', error => { throw error });await page.setContent('<main></main>');await page.addScriptTag({content:script})
   await page.getByText('运行 1 · 排队 1').waitFor()
@@ -68,6 +70,8 @@ test('后台任务页在 Chromium 中按轮显示流程：时刻、它启动的�
   // A task opens to what it does and waits for, from the catalog.
   await page.locator('.dsh-tavern-run-node-head', { hasText: '变量结算' }).click()
   assert.match(await page.locator('.dsh-tavern-run-detail').innerText(), /做什么：更新变量[\s\S]*等待：下一轮开始前要等它[\s\S]*Agent 运行：运行中/)
+  await page.getByRole('button', { name: '打开子智能体', exact: true }).click()
+  assert.equal(await page.evaluate(() => window.openedAgent), 'session-abcd')
   assert.match(await page.locator('body').innerText(), /停止后台/)
   // Each turn opens its own timeline: one row per member, fresh Agents last, a refused lock as ✕.
   await page.getByRole('button', { name: '时序 ▾' }).first().click()

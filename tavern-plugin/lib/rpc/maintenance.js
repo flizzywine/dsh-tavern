@@ -16,6 +16,7 @@ export function createMaintenanceHandlers(deps) {
     readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession, sessionStore, str,
     worldbookRecallLog } = deps
   let storageConversion = null
+  const latestContextInFlight = new Map()
   async function convertStorage(format, options) {
     if (storageConversion) throw new Error('存档格式转换正在进行，请等它完成')
     storageConversion = deps.chatJournalStore.convertStorage(format, options)
@@ -113,62 +114,72 @@ export function createMaintenanceHandlers(deps) {
     },
     async getLatestRequestContext(args) {
       const sessionId = str(args?.sessionId)
-      const background = backgroundAgentRunner.requestContext(sessionId)
-      const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
-      // A forked game has a parentSession too, but its requests are filed under its own chat.
-      const own = background ? undefined : await sessionStateForSession(sessionId)
-      const chat = own || await sessionStateForSession(background?.parentSessionId || session?.header?.parentSession || sessionId)
       const requestedScope = args?.scope === 'background' || args?.scope === 'foreground' ? args.scope : ''
-      const effectiveScope = background ? 'background' : (requestedScope || 'foreground')
+      const knownId = str(args?.knownId)
       const knownStatus = str(args?.knownStatus)
-      const latestOptions = {
-        ...(knownStatus ? { knownStatus } : {}),
-        ...(background ? {} : (own || requestedScope ? { scope: effectiveScope } : {}))
-      }
-      const record = await modelRequestLog.latestForSession(sessionId, str(args?.knownId), chat?.id, Object.keys(latestOptions).length ? latestOptions : undefined)
-      if (record?.unchanged && args?.includeMeta !== true) return { record }
-
-      const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
-      const compactionPolicy = settings?.contextCompaction || null
-      const reqProvider = record && !record.unchanged ? (record.provider || record.request?.provider) : ''
-      const reqModel = record && !record.unchanged ? (record.model || record.request?.model) : ''
-      let route = (reqProvider && reqModel)
-        ? { provider: reqProvider, model: reqModel }
-        : null
-      if (!route && typeof modelSelection === 'function') {
-        const fgSelection = modelSelection(sessionId)
-        route = effectiveScope === 'background'
-          ? resolveChatBackgroundModel(chat, fgSelection, settings)
-          : fgSelection
-      }
-      const modelResolver = llm || ctx?.llm
-      let contextWindow = null
-      if (route?.provider && route?.model && typeof modelResolver?.resolveModelInfo === 'function') {
-        const info = await Promise.resolve(modelResolver.resolveModelInfo(route.provider, route.model)).catch(() => null)
-        const cw = Number(info?.context?.contextWindow)
-        if (Number.isFinite(cw) && cw > 0) contextWindow = cw
-      }
-      const entries = chat?.id && typeof modelRequestLog?.list === 'function'
-        ? await modelRequestLog.list(chat.id).catch(() => [])
-        : []
-      const hasBackground = record?.scope === 'background' || entries.some(item => item.scope === 'background')
-      const recentSeries = chat?.id && typeof modelRequestLog?.recentSeries === 'function'
-        ? await modelRequestLog.recentSeries(chat.id, {
-          scope: effectiveScope,
-          sessionId: effectiveScope === 'background' && !background ? '' : sessionId,
-          limit: 12
-        }).catch(() => [])
-        : []
-      return {
-        record,
-        meta: {
-          scope: effectiveScope,
-          contextWindow,
-          compactionPolicy,
-          hasBackground,
-          recentSeries
+      const includeMeta = args?.includeMeta === true
+      const dedupeKey = JSON.stringify([sessionId, requestedScope, knownId, knownStatus, includeMeta])
+      const existing = latestContextInFlight.get(dedupeKey)
+      if (existing) return existing
+      const work = (async () => {
+        const background = backgroundAgentRunner.requestContext(sessionId)
+        const session = sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
+        // A forked game has a parentSession too, but its requests are filed under its own chat.
+        const own = background ? undefined : await sessionStateForSession(sessionId)
+        const chat = own || await sessionStateForSession(background?.parentSessionId || session?.header?.parentSession || sessionId)
+        const effectiveScope = background ? 'background' : (requestedScope || 'foreground')
+        const latestOptions = {
+          ...(knownStatus ? { knownStatus } : {}),
+          ...(background ? {} : (own || requestedScope ? { scope: effectiveScope } : {}))
         }
-      }
+        const record = await modelRequestLog.latestForSession(sessionId, knownId, chat?.id, Object.keys(latestOptions).length ? latestOptions : undefined)
+        if (record?.unchanged && !includeMeta) return { record }
+
+        const settings = typeof readTavernSettings === 'function' ? await readTavernSettings().catch(() => null) : null
+        const compactionPolicy = settings?.contextCompaction || null
+        const reqProvider = record && !record.unchanged ? (record.provider || record.request?.provider) : ''
+        const reqModel = record && !record.unchanged ? (record.model || record.request?.model) : ''
+        let route = (reqProvider && reqModel)
+          ? { provider: reqProvider, model: reqModel }
+          : null
+        if (!route && typeof modelSelection === 'function') {
+          const fgSelection = modelSelection(sessionId)
+          route = effectiveScope === 'background'
+            ? resolveChatBackgroundModel(chat, fgSelection, settings)
+            : fgSelection
+        }
+        const modelResolver = llm || ctx?.llm
+        let contextWindow = null
+        if (route?.provider && route?.model && typeof modelResolver?.resolveModelInfo === 'function') {
+          const info = await Promise.resolve(modelResolver.resolveModelInfo(route.provider, route.model)).catch(() => null)
+          const cw = Number(info?.context?.contextWindow)
+          if (Number.isFinite(cw) && cw > 0) contextWindow = cw
+        }
+        const entries = chat?.id && typeof modelRequestLog?.list === 'function'
+          ? await modelRequestLog.list(chat.id).catch(() => [])
+          : []
+        const hasBackground = record?.scope === 'background' || entries.some(item => item.scope === 'background')
+        const recentSeries = chat?.id && typeof modelRequestLog?.recentSeries === 'function'
+          ? await modelRequestLog.recentSeries(chat.id, {
+            scope: effectiveScope,
+            sessionId: effectiveScope === 'background' && !background ? '' : sessionId,
+            limit: 12,
+            entries
+          }).catch(() => [])
+          : []
+        return {
+          record,
+          meta: {
+            scope: effectiveScope,
+            contextWindow,
+            compactionPolicy,
+            hasBackground,
+            recentSeries
+          }
+        }
+      })().finally(() => { if (latestContextInFlight.get(dedupeKey) === work) latestContextInFlight.delete(dedupeKey) })
+      latestContextInFlight.set(dedupeKey, work)
+      return work
     },
     async exportTavernLogs(args) {
       return await exportTavernLogs(args && args.sessionId)
@@ -205,7 +216,7 @@ export function createMaintenanceHandlers(deps) {
       return { card: { path: sourceChat.cardPath, name: card.name }, chatId: sourceChat.id }
     },
     async attachPlayChatDebug(args) {
-      return { reference: await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn) }
+      return { reference: await attachPlayChatDebug(args && args.targetSessionId, args && args.sourceSessionId, args && args.turn, { replace: args && args.replace === true }) }
     },
     async captureDisplayRuntime(args) {
       return await displayRuntimeCaptures.capture(args && args.sessionId, args && args.turn, args && args.partIndex, args && args.runtime)

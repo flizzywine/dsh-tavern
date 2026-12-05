@@ -26,7 +26,7 @@ const packNav = (function () {
 })();
 function navFailed(label, error) { try { tavernErrorHub.report(label, error); } catch (_) { console.warn(label, error); } }
 function openSidebarTab(type, sessionId) {
-    if (!stageSidebar) return Promise.reject(new Error('当前页面无法切换侧栏标签'));
+    if (!stageSidebar) return Promise.reject(new Error((globalThis.__dshTavernT?.("assetLauncher.8408f9e8") ?? "当前页面无法切换侧栏标签")));
     return Promise.resolve().then(() => stageSidebar.openTab({ type }, sessionId ? { sessionId } : undefined));
 }
 // the first entry into 舞台模式 on a card that binds no
@@ -47,7 +47,7 @@ function openSettingsSection(name) {
     const pick = () => { const item = [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].find(node => node.textContent.trim() === name); if (item) item.click(); return !!item; };
     if (pick()) return;
     const entry = [...document.querySelectorAll('button')].find(node => own(node) === '设置' && !node.closest('[role="dialog"], .ap-ui'));
-    if (!entry) { navFailed('打开设置', new Error('找不到「设置」入口')); return; }
+    if (!entry) { navFailed((globalThis.__dshTavernT?.("assetLauncher.857329ea") ?? "打开设置"), new Error((globalThis.__dshTavernT?.("assetLauncher.58daf6fb") ?? "找不到「设置」入口"))); return; }
     let menu = false;
     const step = () => {
         if (pick()) { settingsWatch(); return; }
@@ -61,10 +61,10 @@ function openSettingsSection(name) {
     step();
 }
 function stageNav(sessionId) {
-    return { openTab: type => openSidebarTab(type, sessionId).catch(error => navFailed('打开侧栏标签', error)),
+    return { openTab: type => openSidebarTab(type, sessionId).catch(error => navFailed((globalThis.__dshTavernT?.("assetLauncher.4eb281e0") ?? "打开侧栏标签"), error)),
         openSettings: openSettingsSection,
         // a pack opened from 舞台设置 gets the sub-page ‹ back to it.
-        openLibrary: target => { packNav.go(target && target.packId ? { ...target, back: { label: '舞台设置', open: () => openSidebarTab('dsh-tavern:bubbles', sessionId).catch(error => navFailed('返回舞台设置', error)) } } : target); return openSidebarTab('dsh-asset-library:library', sessionId).catch(error => navFailed('打开舞台素材', error)); } };
+        openLibrary: target => { packNav.go(target && target.packId ? { ...target, back: { label: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), open: () => openSidebarTab('dsh-tavern:bubbles', sessionId).catch(error => navFailed((globalThis.__dshTavernT?.("assetLauncher.35f6100d") ?? "返回舞台设置"), error)) } } : target); return openSidebarTab('dsh-asset-library:library', sessionId).catch(error => navFailed((globalThis.__dshTavernT?.("common.284ef402") ?? "打开舞台素材"), error)); } };
 }
 // a card save from 舞台设置 / 素材库 shows at once, as 开启 BGM does: the card's dialogue
 // settings reload (the BGM player follows stage.music) and an open stage re-projects (BGM / 音效 / 环境音, default skin),

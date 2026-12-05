@@ -38,34 +38,68 @@ function makeSource(t, { version = '1.0.0', folder = FOLDER, name = folder } = {
   return { root, dir }
 }
 
-test('人物设计随酒馆安装但默认停用，插件页启用后才进入加载配置', async t => {
+test('已整合进侧边导演的旧人物设计内置副本在同步时自动清理，保留非内置目录', t => {
   const name = 'dsh-tavern-character-design'
-  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-character-design-'))
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-character-design-retired-'))
   t.after(() => rmSync(dshHome, { recursive: true, force: true }))
   const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
   const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  const legacyDir = path.join(dataRoot, 'plugins', name)
   mkdirSync(profileDir, { recursive: true })
   writeFileSync(path.join(profileDir, 'package.json'), '{}')
-  const install = () => installBundledTavernPlugins({ sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
-    dataRoot, profileDir, packageName: name, logger: quiet })[0]
-  const installed = install()
-  assert.equal(installed.action, 'installed', installed.reason)
-  assert.ok(existsSync(path.join(installed.target, 'skills', 'character-design', 'SKILL.md')))
-  const sync = () => syncUserPlugins({ dataRoot, dshHome, logger: quiet })
-  const installer = createUserPluginInstaller({ dataRoot, sync })
-  const patch = path.join(profileDir, 'cordis.patch.yml')
-  const loaded = () => existsSync(patch) && readFileSync(patch, 'utf8').includes('tavern-user-plugin-' + name)
-  await sync()
-  assert.equal((await installer.list())[0].enabled, false)
-  assert.equal(loaded(), false)
-  await installer.enable(name)
-  assert.equal(loaded(), true)
-  assert.equal(install().action, 'skipped')
-  assert.equal((await installer.list())[0].enabled, true)
-  await installer.disable(name)
-  assert.equal(loaded(), false)
-  assert.equal(install().action, 'skipped')
-  assert.equal((await installer.list())[0].enabled, false)
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+  writeFileSync(path.join(legacyDir, SOURCE_FILE), JSON.stringify({ kind: 'builtin', bundled: true, version: '1.0.0' }))
+
+  const retired = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(retired.length, 1)
+  assert.equal(retired[0].action, 'retired')
+  assert.equal(existsSync(legacyDir), false)
+
+  // 非内置来源（如用户自定义插件）不被自动删除
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '2.0.0' }))
+  const kept = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(kept.length, 0)
+  assert.equal(existsSync(legacyDir), true)
+})
+
+test('已整合进剧本库的旧文风参考内置副本在同步时自动清理，保留非内置目录', t => {
+  const name = 'dsh-tavern-style-recall'
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-style-recall-retired-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const dataRoot = path.join(dshHome, 'profile-data', 'tavern', 'data')
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  const legacyDir = path.join(dataRoot, 'plugins', name)
+  mkdirSync(profileDir, { recursive: true })
+  writeFileSync(path.join(profileDir, 'package.json'), '{}')
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '1.7.0' }))
+  writeFileSync(path.join(legacyDir, SOURCE_FILE), JSON.stringify({ kind: 'builtin', bundled: true, version: '1.7.0' }))
+
+  const retired = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(retired.length, 1)
+  assert.equal(retired[0].action, 'retired')
+  assert.match(retired[0].reason, /剧本库/)
+  assert.equal(existsSync(legacyDir), false)
+
+  mkdirSync(legacyDir, { recursive: true })
+  writeFileSync(path.join(legacyDir, 'package.json'), JSON.stringify({ name, version: '2.0.0' }))
+  const kept = installBundledTavernPlugins({
+    sourceRoot: fileURLToPath(new URL('../', import.meta.url)),
+    dataRoot, profileDir, packageName: name, logger: quiet
+  })
+  assert.equal(kept.length, 0)
+  assert.equal(existsSync(legacyDir), true)
 })
 
 test('服务启动同步函数会更新数据目录下的内置插件并在无改动时安静跳过', t => {

@@ -67,11 +67,12 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
   let globalBaseline=clone(initial.environment.extension_settings.variables?.global)
   const snapshot=clone({...initial.state,...initial.environment})
   if(history)snapshot.chat=history.chat
-  let saves=Promise.resolve(), latest=saves
+  let saves=Promise.resolve(), latest=saves, writes=0
   function enqueue(operation) { const next=saves.then(operation); latest=next; saves=next.catch(error=>{ if(services.onPersistenceError) services.onPersistenceError(error); else console.error('Template persistence failed',error) }); return next }
   async function saveGlobals(settings) {
     const submitted=clone(settings.variables?.global || {})
     if(same(submitted,globalBaseline)) return
+    writes++
     const result=await rpc('saveFullPromptTemplateGlobals',{sessionId,variables:submitted,expectedVariables:globalBaseline})
     if(result.updated!==true || !result.variables) throw new Error('Template global save was not acknowledged')
     reconcileTemplateReceipt(settings.variables.global,submitted,result.variables)
@@ -90,6 +91,7 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
         ? [...history.changes(),...diffJson({chat_metadata:baseline.chat_metadata},{chat_metadata:data.chat_metadata})]
         : diffJson({chat:baseline.chat,chat_metadata:baseline.chat_metadata},{chat:data.chat,chat_metadata:data.chat_metadata})
       if(!changes.length)return {updated:false}
+      writes++
       const submitted=applyTemplateStateChanges(baseline,changes)
       const {chat:_chat,chat_metadata:_metadata,...header}=baseline
       const result=await rpc('saveFullPromptTemplateState',{sessionId,state:supportsPatches?{...header,changes}:submitted})
@@ -103,6 +105,7 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
     }),
     saveSettingsDebounced:settings=>enqueue(async()=>{
       await saveGlobals(settings)
+      writes++
       const submitted=clone(settings.EjsTemplate)
       const result=await rpc('saveFullPromptTemplateSettings',{sessionId,settings:submitted,expectedSettings:settingsBaseline})
       if(result.updated!==true) throw new Error('Template settings save was not acknowledged')
@@ -111,7 +114,7 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
       return result
     })
   }
-  return {snapshot,callbacks,flush:()=>latest,displayChanges:()=>pendingRows,acknowledgeDisplay:()=>{pendingRows=new Set()},async refresh() {
+  return {snapshot,callbacks,flush:()=>latest,writeCount:()=>writes,noteExternalWrite:()=>{writes++},resetLocal:()=>{history?.reset()},displayChanges:()=>pendingRows,acknowledgeDisplay:()=>{pendingRows=new Set()},async refresh() {
     const previousSave = latest
     // flush still reports the failed operation. A new explicit refresh must
     // drain the queue and reload authoritative state instead of replaying that
@@ -120,10 +123,14 @@ export async function createNativeTemplateConnection({ sessionId, rpc, services 
     const response=await rpc('getFullPromptTemplateState',{sessionId,cursor:initial.cursor,...(windowed?{openingWindow:1}:{})})
     if (!response.delta) pendingRows=null
     else for(const [index] of response.delta.chat.set) changedRow(index)
-    initial=applyTemplateSync(initial,response)
+    // A window delta keeps its rows numbered from the same window start.
+    initial=response.delta && response.historyWindow ? {...applyTemplateSync(initial,response),historyWindow:response.historyWindow} : applyTemplateSync(initial,response)
     const previousHistory=history
-    history=openHistory(initial)
-    baseline=history?{...initial.state,chat:history.baseline()}:initial.state
+    // The same window without changed rows: discard local edits instead of copying every row again.
+    const sameWindow=previousHistory && response.delta?.chat.set.length===0 && response.historyWindow?.token===previousHistory.token
+    history=sameWindow ? previousHistory.reset() : openHistory(initial)
+    // A window's rows are copied into the baseline when a save diffs against it, not on every refresh.
+    baseline=initial.state
     settingsBaseline=clone(initial.environment.extension_settings.EjsTemplate)
     globalBaseline=clone(initial.environment.extension_settings.variables?.global)
     if(history){

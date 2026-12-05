@@ -2,24 +2,36 @@
 
 宿主侧 `ctx.tavern` 中读写人物卡库与 Skill、台词标注与角色素材的接口。
 
-## `workbenchTask({ id, label, description?, order?, intro?, inherit?, system?, tools? })`
+## `workbenchTask({ id, label, description?, order?, intro?, inherit?, system?, tools?, modeTab? })`
 
-全局插件可以在「新建卡片工作台对话」里加入自己的起始任务。用 `ctx.tavern.capabilities?.workbenchTask === 1` 检查支持。注册随插件卸载自动撤销。
+全局插件可以在「新建卡片工作台对话」里加入自己的起始任务，或通过 `modeTab` 在左侧栏顶部的「游玩」「卡片」之外插入独立的顶层模式选项。用 `ctx.tavern.capabilities?.workbenchTask === 1` 检查工作台任务支持，用 `ctx.tavern.capabilities?.workbenchModeTab === 1` 检查顶层模式标签页支持。注册随插件卸载自动撤销。
 
 ```js
 ctx.tavern.workbenchTask({
-  id: 'image',
-  label: '生图模式',
-  description: '用独立会话整理素材和生成图片',
-  intro: '我想制作一张图。',
-  inherit: { persona: true, cardReference: false, workspace: false, memory: false },
-  system: () => readImageModeSettings().system,
-  tools: () => readImageModeSettings().tools
+  id: 'reading',
+  label: '阅读模式',
+  description: '在阅读器旁与 AI 伴读和整理总结',
+  modeTab: {
+    label: '阅读',                 // 1–12 字，插在「游玩」「卡片」后面
+    newLabel: '＋ 新建阅读对话',    // 可选，1–40 字；默认「＋ 新建<label>对话」
+    historyLabel: '阅读历史',       // 可选，1–20 字；默认「<label>历史」
+    emptyNoun: '阅读对话',          // 可选，1–20 字；默认「<label>对话」
+    panelId: 'reader',             // 可选，本插件 registerPanel 的 id；打开该模式对话时自动展开该面板
+    order: 10                      // 可选，越小越靠前，默认沿用任务 order
+  },
+  intro: '',
+  inherit: { persona: false, cardReference: false, workspace: false, memory: false },
+  system: () => readReadingSystemPrompt(),
+  tools: () => ['reading_read_text', 'reading_save_summary']
 })
 ```
 
 - `id` 使用小写字母、数字、点、下划线或连字符。宿主把 `插件名/id` 保存在 `chat.task`，以后打开该对话继续按这个任务装配。插件停用期间可以查看会话，重新启用插件后即可继续发送。
-- `order` 越小越靠前，内置入口依次使用 10 到 80，插件入口默认 100。点击入口会创建一条空白工作台会话。
+- 未提供 `modeTab` 时，任务显示在「卡片 › ＋ 新建卡片工作台对话」中：`order` 越小越靠前，内置入口依次使用 10 到 80，插件入口默认 100。点击入口会创建一条空白工作台会话。
+- 提供 `modeTab` 时，任务升级为左侧栏顶部与「游玩」「卡片」并列的独立模式标签页，不再重复出现在卡片工作台任务弹窗中：
+  - 点击该标签页下的新建按钮直接创建带 `chat.task` 的新对话；该任务的历史对话独立分流显示在对应的历史列表里。
+  - 进入该模式对话时，宿主**不再**自动打开人物卡库、预设、世界书、剧本库四个改卡侧栏页。若声明了 `panelId`，宽屏会自动打开本插件对应的 `registerPanel` 面板；手机端保持收起，以免遮挡对话。
+  - 插件停用或卸载后，顶层模式按钮自动移除，既有历史对话回退到「卡片历史」中保留，不会丢失。
 - `intro` 是首次打开时预填到输入框的文字，留空可以直接等待玩家输入。 `system` 在模型请求装配时追加系统段。两者可传字符串或异步函数，函数收到 `{ gameId, chat: { mode, cardPath, task }, card, resources }`，其中 `card` 是 `{ path, name }` 或 `null`，`resources` 是本会话已关联的资源。
 - `inherit` 的四项默认都为 `true`，分别控制工作台性格、人物卡与常驻世界书引用、资源工作区说明和自动改卡记忆。
 - `tools` 接受工具名称数组或返回数组的异步函数。省略时沿用工作台工具，空数组隐藏所有工具。白名单从已通过宿主检查的工具中筛选，仍遵循 Skill 解锁、插件可见范围和联网规则。 `tools` 回调的 `tools` 字段是筛选前可用的工具 schema，`system` 回调收到筛选后的 schema。

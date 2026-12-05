@@ -28,7 +28,7 @@ function harness({ holdReleases = false, dropSignals = false, claimTimeoutMs, re
     setInterval(fn, delay) { heartbeats.set(++sequence, { fn, delay }); return sequence }, clearInterval(id) { heartbeats.delete(id) },
     addEventListener(type, fn) { events.set(type, fn) }, removeEventListener(type) { events.delete(type) },
     __ModuleLoader__: { load(d) { descriptor = d } } }
-  vm.runInNewContext(source, { window, console })
+  vm.runInNewContext(source, { window, console, AbortController })
   const react = { createElement: (type, props) => ({ type, props }),
     useSyncExternalStore: (subscribe, snapshot) => { uiStops.push(subscribe(() => {})); return snapshot() } }
   const uiStops = []
@@ -115,4 +115,38 @@ test('丢失全部工作通知时，存活页面通过心跳领取同一任务�
   assert.equal(h.runtimes.length, 1)
   owner.dispose()
   assert.equal(h.heartbeats.size, 0)
+})
+
+test('冷启动即为隐藏状态的标签页延迟订阅与首拉 getSession，首次切回可见后立即加载', async t => {
+  const h = harness()
+  let visibilityState = 'hidden'
+  const visibilityListeners = new Set()
+  const doc = {
+    get visibilityState() { return visibilityState },
+    addEventListener(type, fn) { if (type === 'visibilitychange') visibilityListeners.add(fn) },
+    removeEventListener(type, fn) { if (type === 'visibilitychange') visibilityListeners.delete(fn) }
+  }
+  h.options.window.document = doc
+  let loadCount = 0
+  const liveView = h.client.createLiveTavernViewModule({
+    deferUntilVisible: true,
+    document: doc,
+    load: async () => { loadCount++; return { view: { chatId: 'chat-a', tavernHelper: { messages: [] }, tavernHelperScripts: [{ id: 's', content: '' }] } } }
+  })
+  const unsubDirect = liveView.subscribe('A', () => {})
+  t.after(() => unsubDirect())
+  const owner = h.client.createTavernScriptSessionOwner({ ...h.options, liveView })
+  t.after(() => owner.dispose())
+
+  owner.start()
+  liveView.invalidate('A')
+  await h.poll()
+  assert.equal(loadCount, 0, '初始隐藏标签页不应发起 getSession')
+  assert.equal(h.runtimes.length, 0, '初始隐藏标签页不应启动脚本执行器')
+
+  visibilityState = 'visible'
+  for (const fn of [...visibilityListeners]) fn()
+  await h.poll()
+  assert.equal(loadCount, 1, '首次切回可见后应立即加载视图')
+  assert.equal(h.runtimes.length, 1, '首次切回可见后应启动脚本执行器')
 })

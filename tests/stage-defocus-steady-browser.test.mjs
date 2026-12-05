@@ -12,7 +12,7 @@ const root = new URL('../tavern-plugin/', import.meta.url)
 
 test('a defocused figure follows a breath in a straight line at 225 % (no stretch from a low-resolution blur)', { timeout: 120000 }, async t => {
   const { chromium } = await import('playwright')
-  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] }); t.after(() => browser.close())
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] }); t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 2.25 }), errors = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('http://renderer.test/**', async route => {

@@ -18,7 +18,7 @@ function GalTitle(props) {
         else if (phase === "out") timer = forkForeground.setTimeout(() => props.onDone(), 1000 * spec.out);
         return () => forkForeground.clearTimeout(timer);
     }, [phase, shown]);
-    return h("div", { className: "fork-gal-title is-" + phase, role: "status", "aria-label": props.title.text, title: "点击跳过",
+    return h("div", { className: "fork-gal-title is-" + phase, role: "status", "aria-label": props.title.text, title: (globalThis.__dshTavernT?.("stagePresentation.d3819c61") ?? "点击跳过"),
         onClick: event => { event.stopPropagation(); if (phase !== "out") setPhase("out"); } },
         h("div", { className: "fork-gal-title-text", "aria-hidden": true },
             text.map((ch, i) => h("span", { key: i, className: i < shown ? "is-on" : "" }, ch))),

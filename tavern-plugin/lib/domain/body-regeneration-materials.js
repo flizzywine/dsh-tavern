@@ -5,7 +5,7 @@ import { sessionStablePrefixSections, withoutLongTermPreference } from './sessio
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
-import { promptSection } from './prompt-section.js'
+import { promptSection, promptSectionBody } from './prompt-section.js'
 import { lastTavernHelperVariables, tavernPromptMessageVariables } from './tavern-helper-context.js'
 import { playerPersonaDescription } from './player-personas.js'
 
@@ -204,9 +204,12 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
     ...toolResults.map(item => `<lookup tool="${item.tool}">\n${item.text}\n</lookup>`)].join('\n')) : ''
   const worldSections = frame.contributions.filter(item => ['activeWorldbook', 'worldbookTitleHints'].includes(item?.slot))
     .map(item => text(item.text)).filter(Boolean)
+  const hasCapturedWorldbookPrefix = typeof captured?.worldbookPrefix === 'string'
+  const constantWorldbookBody = hasCapturedWorldbookPrefix ? promptSectionBody('lorebook_constant', text(captured.worldbookPrefix).trim()).trim() : ''
+  const constantWorldbook = constantWorldbookBody ? promptSection('lorebook_constant', constantWorldbookBody) : ''
   // Drop only exact repeated text. Different entries with identical text keep
   // their identities in `entries`, while model text need appear only once.
-  const worldText = [...new Set([text(captured?.worldbookPrefix), ...entries.map(entry => entry.text), ...worldSections, lookupText].filter(Boolean))].join('\n\n')
+  const worldText = [...new Set([...entries.map(entry => entry.text), ...worldSections, lookupText].filter(Boolean))].join('\n\n')
   const refs = [...new Set([...entries.map(entry => entry.ref), ...(frame.source?.worldBook?.refs || []).map(ref =>
     typeof ref === 'string' ? ref : text(ref?.ref)).filter(Boolean)])]
   const requirements = frame.contributions
@@ -226,7 +229,10 @@ export function buildBodyRegenerationMaterials({ chat, beforeChat, card: _liveCa
       // Older frames used this field for retired long-term preferences.
       description: captured?.persona ? (captured.persona.id ? text(captured.persona.description) : '')
         : playerPersonaDescription(beforeChat, originalCard.name) },
-    worldbook: { context: worldText, refs, entries, ...(toolResults.length ? { toolResults } : {}) },
+    worldbook: {
+      ...(hasCapturedWorldbookPrefix ? { constantContext: constantWorldbook } : {}),
+      context: worldText, refs, entries, ...(toolResults.length ? { toolResults } : {})
+    },
     writingRequirements: requirements,
     history,
     input,

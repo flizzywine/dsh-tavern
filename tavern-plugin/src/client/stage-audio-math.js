@@ -58,6 +58,22 @@ function audioGain(layer, measured, gainDb = 0) {
     const authored = layer === "sfx" || layer === "ui" ? gainDb : 0;
     return Math.pow(10, Math.min(normalized + authored, -1 - value.peak) / 20);
 }
+// Slow, gentle real-time compression for wide-dynamic-range BGM (e.g. orchestral film scores, LRA > 12 LU).
+// Active only on music tracks whose measured LRA exceeds the threshold; source files stay untouched.
+const AUDIO_MUSIC_DYNAMICS_LRA = 12;
+function musicDynamics(measured) {
+    if (!audioMeasurement(measured) || !Number.isFinite(measured.lra) || measured.lra <= AUDIO_MUSIC_DYNAMICS_LRA) return null;
+    const amount = Math.max(0, Math.min(1, (measured.lra - AUDIO_MUSIC_DYNAMICS_LRA) / 10));
+    return {
+        threshold: Math.round((-34 - amount * 12) * 10) / 10,
+        knee: 26,
+        ratio: Math.round((2.5 + amount * 3.5) * 100) / 100,
+        attack: 0.25,
+        release: 0.95,
+        // Compensate Blink/WebKit DynamicsCompressorNode's internal auto-makeup so integrated output stays near -24 LUFS.
+        trim: Math.pow(10, -5.1 / 20)
+    };
+}
 function audioDuck(layer, triggers, matrix) { return Math.pow(10, audioDuckDb(layer, triggers, matrix).db / 20); }
 function measureAudioLoudness(channels, rate) {
     if (!channels.length || channels.length > 2 || !Number.isFinite(rate) || rate < 8000) throw new Error("Unsupported audio layout");

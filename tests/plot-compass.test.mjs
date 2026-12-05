@@ -2638,3 +2638,1440 @@ test('设置页 UI：附加预设支持关闭 / 跟随本局 / 指定预设切�
 
   await act(async () => { root.unmount() })
 })
+
+test('脑暴实时预测建议域逻辑：标签提取、流式清洗、宽松 JSON 解析与上下文指纹', async () => {
+  const {
+    buildBrainstormSuggestionContextKey,
+    buildPlotCompassSuggestionsPrompt,
+    cleanBrainstormReplyText,
+    emptyPlotCompass,
+    extractBrainstormSuggestionsFromReply,
+    parseBrainstormSuggestionsResponse
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  const rawReply = [
+    '### 反转提案',
+    '* **反转二**：窗台撬痕来自第三方密探。',
+    '* **反转三**：书吏咬出安雅的印签。',
+    '',
+    '<brainstorm_suggestions>',
+    JSON.stringify({
+      suggestions: [
+        { label: '⚡ 反转二+三揉合', text: '把第三方密探和安雅印签被盗揉合进{{char}}的调查里' },
+        { label: '⚖️ 强保安雅的代价', text: '如果{{user}}坚持保下安雅，维斯佩拉会如何反制？' },
+        { label: '⚡ 反转二+三揉合', text: '重复项应被去重' },
+        { label: '🔍 深挖湿青苔真凶', text: '顺着湿青苔锁定究竟是德拉科尼斯还是索尔梅林密探' },
+        { label: '✨ 按反转三落盘今期', text: '就按反转三方向把今期路线重做成贴合当前寝殿局势的新版本' },
+        { label: '多余第5条', text: '超过4条应被截断' }
+      ]
+    }),
+    '</brainstorm_suggestions>'
+  ].join('\n')
+
+  const extracted = extractBrainstormSuggestionsFromReply(rawReply, {
+    card: { name: '卡米拉' },
+    playerName: '主角'
+  })
+  assert.equal(extracted.length, 4)
+  assert.equal(extracted[0].label, '⚡ 反转二+三揉合')
+  assert.equal(extracted[0].text, '把第三方密探和安雅印签被盗揉合进卡米拉的调查里')
+  assert.equal(extracted[1].text, '如果主角坚持保下安雅，维斯佩拉会如何反制？')
+  assert.equal(extracted[3].label, '✨ 按反转三落盘今期')
+
+  const cleaned = cleanBrainstormReplyText(rawReply)
+  assert.doesNotMatch(cleaned, /brainstorm_suggestions|反转二\+三揉合/)
+  assert.match(cleaned, /### 反转提案\n\* \*\*反转二\*\*/)
+
+  const unclosedCleaned = cleanBrainstormReplyText('可见内容。\n<brainstorm_suggestions>{"suggestions":[')
+  assert.equal(unclosedCleaned, '可见内容。')
+
+  const parsedStandalone = parseBrainstormSuggestionsResponse([
+    '<thinking>先分析当前寝殿局势</thinking>',
+    '```json',
+    '[{"label":"🗝️ 借熏香反查书吏","text":"让安雅当场指出熏香异常，反咬矮胖书吏栽赃"}]',
+    '```'
+  ].join('\n'))
+  assert.equal(parsedStandalone.length, 1)
+  assert.equal(parsedStandalone[0].label, '🗝️ 借熏香反查书吏')
+
+  const compass = {
+    ...emptyPlotCompass(),
+    basedOnTurn: 59,
+    situationDigest: '窄巷中灰枭头目被剑压门框。',
+    shortTerm: [{ id: 'st-1', tag: '查内鬼', title: '查封内廷熏香账', summary: '顺藤摸瓜查印签', beats: [{ text: '逼问书吏', done: false }] }],
+    chatHistory: [{ id: 'm-1', role: 'assistant', text: '给出三条反转方向。', turn: 59, createdAt: 1 }]
+  }
+  const keyBase = buildBrainstormSuggestionContextKey(compass, { latestTurn: 59, focusedRoute: null })
+  const keyTurn60 = buildBrainstormSuggestionContextKey(compass, { latestTurn: 60, focusedRoute: null })
+  const keyFocused = buildBrainstormSuggestionContextKey(compass, { latestTurn: 59, focusedRoute: { horizon: 'shortTerm', routeId: 'st-1' } })
+  assert.notEqual(keyBase, keyTurn60)
+  assert.notEqual(keyBase, keyFocused)
+
+  const prompt = buildPlotCompassSuggestionsPrompt({
+    card: { name: '卡米拉', description: '宫廷谋士' },
+    messages: [{ role: 'assistant', turn: 59, text: '书吏颤抖着供出了安雅的印签。' }],
+    compass,
+    focusedRoute: { horizon: 'shortTerm', routeId: 'st-1' },
+    previousLabels: ['⚖️ 强保安雅的代价']
+  })
+  assert.match(prompt, /<focused_route>[\s\S]*查封内廷熏香账/)
+  assert.match(prompt, /<brainstorm_conversation>[\s\S]*给出三条反转方向/)
+  assert.match(prompt, /<avoid_previous_suggestions>[\s\S]*强保安雅的代价/)
+})
+
+test('脑暴实时预测建议全链路 RPC：流式隐匿建议块、随回复落盘、命中缓存、聚焦路线预测与换一批', async () => {
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const settings = { disabled: [], replacements: {}, values: {} }
+  const chatStreamEvents = []
+  const llmCalls = []
+  let suggestRound = 0
+
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g-sug' ? { chatId: 'c-sug', sessionId: 'g-sug', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', turn: 59, key: '59:0', text: '书吏颤抖着交出了安雅的印签。' }),
+    readPendingTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', turn: 59, key: '59:0', text: '书吏颤抖着交出了安雅的印签。' }),
+    currentKey: async () => '59:0',
+    readTurn: async () => ({ chatId: 'c-sug', sessionId: 'g-sug', key: '59:0', turn: 59, rawText: '书吏颤抖着交出了安雅的印签。', text: '书吏颤抖着交出了安雅的印签。', variables: {} }),
+    readHistory: async () => [{ turn: 59, input: '审问书吏', rawText: '书吏颤抖着交出了安雅的印签。', text: '书吏颤抖着交出了安雅的印签。' }],
+    readCard: async () => ({ name: '卡米拉', description: '宫廷谋士' }),
+    readPlayerName: async () => '主角',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    readPlayMaterial: async () => ({
+      posture: '寝殿内气氛紧绷',
+      guides: [],
+      ledger: { location: '君主寝殿', npcs: [{ name: '安雅', condition: '紧张' }], items: [{ name: '内廷印签', desc: '' }] },
+      constantWorldbookText: '',
+      worldbookEntries: [{ title: '德拉科尼斯密探网', keys: ['密探'], constant: false, content: '潜伏于王都外城的暗桩网络，擅长借窗台青苔传信。' }],
+      activatedWorldbookTitles: [],
+      scriptWindow: null
+    }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => structuredClone(settings),
+      updateSettings: async (_chatId, update) => { update(settings) }
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: (sessionId, owner, stateName) => {
+      if (stateName === 'chat-stream') {
+        void pluginApi.pluginState(sessionId, owner, stateName).then(snap => {
+          if (snap) chatStreamEvents.push(structuredClone(snap))
+        })
+      }
+    },
+    runTask: async input => {
+      // 区分脑暴主对话（带 tools）与轻量 callModel 回退（无 tools）
+      if (Array.isArray(input.tools) && input.tools.length > 0) {
+        const chunks = [
+          '### 反转三：矛头指向安雅\n书吏攀咬安雅印签。\n\n<brain',
+          'storm_suggestions>{"suggestions":[',
+          '{"label":"⚖️ 强保安雅的代价","text":"如果主角当场护下安雅，维斯佩拉和塔洛斯会怎么反制？"},',
+          '{"label":"✨ 按反转三落盘今期","text":"就定反转三方向，直接把今期路线重做成寝殿审讯新版本"}',
+          ']}</brainstorm_suggestions>'
+        ]
+        input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'att-sug-1' } })
+        for (const chunk of chunks) {
+          input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-sug-1', chunk: { type: 'text-delta', index: 0, text: chunk } } })
+          await new Promise(resolve => setTimeout(resolve, 65))
+        }
+        return { text: chunks.join(''), traceSessionId: 'trace-sug-1' }
+      }
+      llmCalls.push(input)
+      suggestRound += 1
+      if (suggestRound === 1) {
+        return {
+          text: JSON.stringify({
+            suggestions: [
+              { label: '🔍 查德拉科尼斯密探', text: '把窗台湿青苔和德拉科尼斯密探网连起来做成反转' },
+              { label: '🎭 试探卡米拉立场', text: '分析卡米拉此刻隐瞒了什么关于内廷印签的真相' }
+            ]
+          })
+        }
+      }
+      return {
+        text: JSON.stringify({
+          suggestions: [
+            { label: '🔥 假意扣押安雅钓内鬼', text: '顺水推舟假装扣押安雅，引真正偷印签的内鬼露出马脚' }
+          ]
+        })
+      }
+    }
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g-sug', enabled: true })
+
+  // 1) 无对话时直接请求实时预测建议
+  const firstPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(firstPred.status, 'done')
+  assert.equal(firstPred.suggestions.items.length, 2)
+  assert.equal(firstPred.suggestions.items[0].label, '🔍 查德拉科尼斯密探')
+  assert.equal(llmCalls.length, 1)
+
+  // 2) 同一上下文再次请求直接命中缓存，不重复调用模型
+  const cachedPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(cachedPred.status, 'cached')
+  assert.equal(llmCalls.length, 1)
+
+  // 3) force: true 换一批：携带历史标签避免重复
+  const refreshedPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug', force: true })
+  assert.equal(refreshedPred.status, 'done')
+  assert.equal(refreshedPred.suggestions.items[0].label, '🔥 假意扣押安雅钓内鬼')
+  assert.equal(llmCalls.length, 2)
+  assert.match(llmCalls[1].prompt, /<avoid_previous_suggestions>[\s\S]*查德拉科尼斯密探/)
+
+  // 4) 发起脑暴对话：流式输出绝不泄露 <brain 或 <brainstorm_suggestions>，结束后随回复同步落盘最新建议
+  await pluginApi.callHandler('plot-compass:chat', { gameId: 'g-sug', message: '帮我加一个反转', wait: true })
+  assert.ok(chatStreamEvents.length > 0)
+  for (const ev of chatStreamEvents) {
+    assert.doesNotMatch(ev.text, /<brain|brainstorm_suggestions|强保安雅的代价/, '流式输出不得泄露内部建议标签或 JSON')
+  }
+  const stateAfterChat = await pluginApi.callHandler('plot-compass:state', { gameId: 'g-sug' })
+  const lastAssistant = stateAfterChat.plotCompass.chatHistory.at(-1)
+  assert.equal(lastAssistant.role, 'assistant')
+  assert.doesNotMatch(lastAssistant.text, /brainstorm_suggestions/)
+  assert.equal(stateAfterChat.plotCompass.brainstormSuggestions.items.length, 2)
+  assert.equal(stateAfterChat.plotCompass.brainstormSuggestions.items[0].label, '⚖️ 强保安雅的代价')
+
+  // 5) 紧接再查 suggest-brainstorm 直接命中随回复落盘的建议，零额外模型调用
+  const afterChatPred = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-sug' })
+  assert.equal(afterChatPred.status, 'cached')
+  assert.equal(afterChatPred.suggestions.items[0].label, '⚖️ 强保安雅的代价')
+  assert.equal(llmCalls.length, 2)
+
+  // 6) 清空对话同时清空已缓存建议
+  const cleared = await pluginApi.callHandler('plot-compass:clear-chat', { gameId: 'g-sug' })
+  assert.equal(cleared.plotCompass.brainstormSuggestions.items.length, 0)
+
+  mounted.dispose()
+})
+
+test('剧情罗盘面板脑暴实时预测 UI：自动拉取、流式/回复无缝同步、手动换一批与失败降级', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { buildBrainstormSuggestionContextKey, emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const watchers = new Map()
+  const suggestCalls = []
+  const chatCalls = []
+  let resolveFirstSuggest = null
+  let suggestCount = 0
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 59,
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: {
+      ...emptyPlotCompass(),
+      basedOnTurn: 59,
+      situationDigest: '窄巷中灰枭头目被剑压门框。',
+      shortTerm: [
+        { id: 'st-1', tag: '查内鬼', title: '查封内廷熏香账', summary: '顺藤摸瓜查印签', beats: [{ text: '逼问书吏', done: false }] }
+      ]
+    }
+  }
+
+  const ui = {
+    watchState(_gid, name, cb) {
+      watchers.set(name, cb)
+      return () => watchers.delete(name)
+    },
+    async callHost(name, args) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:suggest-brainstorm') {
+        suggestCalls.push(args)
+        suggestCount += 1
+        const key = buildBrainstormSuggestionContextKey(statePayload.plotCompass, {
+          latestTurn: statePayload.latestAssistantTurn,
+          focusedRoute: args.focusedRoute || null
+        })
+        if (suggestCount === 1) {
+          return await new Promise(resolve => { resolveFirstSuggest = () => resolve({
+            ok: true,
+            status: 'done',
+            suggestions: {
+              contextKey: key,
+              updatedAt: 1000,
+              items: [
+                { label: '⚖️ 强保安雅的代价', text: '如果主角当场护下安雅，维斯佩拉会如何反制？' },
+                { label: '🔍 深挖湿青苔真凶', text: '追查窗台湿青苔究竟属于哪方密探' }
+              ]
+            }
+          }) })
+        }
+        return {
+          ok: true,
+          status: 'done',
+          suggestions: {
+            contextKey: key,
+            updatedAt: 2000,
+            items: [
+              { label: '🔥 假意扣押钓内鬼', text: '顺水推舟假意扣押安雅引出真正偷印签之人' }
+            ]
+          }
+        }
+      }
+      if (name === 'plot-compass:chat') {
+        chatCalls.push(args)
+        return { ok: true, status: 'running', scope: 'chat' }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-sug' })) })
+  assert.equal(suggestCalls.length, 0, '停留在路线页时不应提前触发脑暴预测')
+
+  // 切到脑爆页签：立即自动请求预测并展示加载态
+  const brainstormTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(suggestCalls.length, 1)
+  assert.equal(suggestCalls[0].force, false)
+  assert.match(host.querySelector('.pc-quick-status')?.textContent || '', /正在结合当前局势实时预测建议/)
+
+  // 预测返回后渲染实时预测芯片
+  await act(async () => { resolveFirstSuggest() })
+  const chips1 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips1.map(b => b.textContent), ['⚖️ 强保安雅的代价', '🔍 深挖湿青苔真凶'])
+  assert.equal(chips1[0].getAttribute('title'), '如果主角当场护下安雅，维斯佩拉会如何反制？')
+
+  // 点击芯片直接发送其预测的完整提问文本
+  await act(async () => { chips1[0].dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(chatCalls.length, 1)
+  assert.equal(chatCalls[0].message, '如果主角当场护下安雅，维斯佩拉会如何反制？')
+
+  // 点击「↻」换一批：force: true 并立即替换芯片
+  const refreshBtn = host.querySelector('button.pc-quick-refresh')
+  assert.ok(refreshBtn)
+  await act(async () => { refreshBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.equal(suggestCalls.length, 2)
+  assert.equal(suggestCalls[1].force, true)
+  const chips2 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips2.map(b => b.textContent), ['🔥 假意扣押钓内鬼'])
+
+  // 收到带随回复落盘建议的新消息时直接展示新建议，零额外 suggest-brainstorm 调用
+  statePayload.plotCompass.chatHistory.push({ id: 'a-live-1', role: 'assistant', text: '这是新的脑暴方案。', turn: 59, createdAt: 3000 })
+  const piggyKey = buildBrainstormSuggestionContextKey(statePayload.plotCompass, { latestTurn: 59, focusedRoute: null })
+  statePayload.plotCompass.brainstormSuggestions = {
+    contextKey: piggyKey,
+    updatedAt: 3000,
+    items: [
+      { label: '✨ 立刻落盘今期路线', text: '按刚才这套新方案直接更新今期路线' }
+    ]
+  }
+  await act(async () => { watchers.get('compass')(structuredClone(statePayload)) })
+  assert.equal(suggestCalls.length, 2, '回复已附带匹配上下文的实时建议时不应重复发预测 RPC')
+  const chips3 = [...host.querySelectorAll('button.pc-quick-chip.is-predicted')]
+  assert.deepEqual(chips3.map(b => b.textContent), ['✨ 立刻落盘今期路线'])
+
+  await act(async () => { root.unmount() })
+})
+
+test('小说参考增强：多批连续拆书、粘贴全拆、自定义起始块、DNA 演进合并与脱敏技法直通正文/候选项', async () => {
+  const { createScriptLibrary } = await import('../tavern-plugin/lib/domain/script-library.js')
+  const {
+    buildNovelBodyGuidance,
+    buildNovelCandidateGuidance,
+    mergeNovelBlueprintBatch,
+    parseNovelBlueprintSubmission
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/novel-reference.js')
+  const {
+    applyPlotCompassNovelRef,
+    plotCompassBodyText,
+    plotCompassCandidateText
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  // 1. 新增技法字段解析、续拆 DNA 演进与脱敏正文/候选项直通
+  const b1 = parseNovelBlueprintSubmission({
+    dna: {
+      toneAndPacing: '冷峻克制，三拍一转折的暗流博弈节奏。',
+      proseCraft: '善用茶盏微颤与窗外雨声衬托角色暗流试探，短句切镜制造压迫。',
+      dialoguePatterns: ['绝不正面答复试探，以反问引对手先亮底牌'],
+      pacingSignature: '每两轮抛一处异常细节，高潮前先给局部甜头再亮代价。',
+      conflictEngines: ['信息差反制'],
+      frictionPatterns: ['盟友各自隐瞒底牌'],
+      twistTechniques: ['先抑后扬反客为主'],
+      arcStructure: '试探入局 → 暗线反咬'
+    },
+    units: [{
+      chapterLabel: '密室试探',
+      scenePatterns: ['谈判'],
+      dramaticCore: '[隐忍破局者] 借假筹码试探 [笑面施压者] 的真实底线。',
+      conflictEngine: '信息差博弈',
+      frictionDesign: '[笑面施压者] 早已封住退路并设下倒计时',
+      beatProgression: ['笑脸抛饵试探', '对手留半句错漏反钓鱼', '借外部倒计时逼出条件'],
+      sceneCraft: '故意在关键人名上念错半字观察对手眼神停顿（涉及顾沉与夜雨秘卷测试过滤）',
+      twistOrPayoff: '反手拿捏对方把柄',
+      chunkStart: 0,
+      chunkEnd: 15
+    }],
+    sourceEntities: ['顾沉', '天机阁']
+  }, { startIndex: 0, minChunkOrder: 0, maxChunkOrder: 15 })
+
+  const bpStage1 = mergeNovelBlueprintBatch(null, b1, {
+    id: 'bp-rich-1',
+    title: '夜雨秘卷',
+    sourceKind: 'script',
+    sourcePath: 'materials/夜雨秘卷.txt',
+    sourceHash: 'h1',
+    totalChunks: 40,
+    nextIndexedChunks: 16,
+    now: 1000
+  })
+
+  const b2 = parseNovelBlueprintSubmission({
+    dna: {
+      toneAndPacing: '前期冷峻克制、中后期多方势均力敌的高压谍战拉扯，节奏逐层收紧。',
+      proseCraft: '中后期加入多线交叉剪辑与静默留白，以环境倒计时放大抉择重量。',
+      dialoguePatterns: ['表面让步给筹码，尾句埋入致命附加条件'],
+      pacingSignature: '每两轮抛一处异常细节，高潮前先给局部甜头再亮代价，收尾必留反噬钩子。',
+      conflictEngines: ['多方利益倒戈'],
+      frictionPatterns: ['破局必以信任裂痕为代价'],
+      twistTechniques: ['借刀杀人反控局势'],
+      arcStructure: '试探入局 → 暗线反咬 → 联手反杀与代价清算'
+    },
+    units: [{
+      chapterLabel: '中段反转',
+      scenePatterns: ['反制'],
+      dramaticCore: '[隐忍破局者] 利用第三方势力打破围堵。',
+      conflictEngine: '多方牵制',
+      frictionDesign: '第三方要求先交出关键信物',
+      beatProgression: ['散布假情报', '三方窄巷对峙', '弃车保帅反咬'],
+      sceneCraft: '借茶馆闲谈声掩护交接，视线余光锁定门外倒影',
+      twistOrPayoff: '迫使对手转而求援',
+      chunkStart: 16,
+      chunkEnd: 31
+    }],
+    sourceEntities: ['清风渡']
+  }, { startIndex: 1, minChunkOrder: 16, maxChunkOrder: 31 })
+
+  const bpStage2 = mergeNovelBlueprintBatch(bpStage1, b2, {
+    nextIndexedChunks: 32,
+    now: 2000
+  })
+  assert.match(bpStage2.dna.toneAndPacing, /中后期多方势均力敌/, '续拆提供完整演进版摘要时应更新全局 DNA')
+  assert.match(bpStage2.dna.proseCraft, /多线交叉剪辑/)
+  assert.equal(bpStage2.dna.dialoguePatterns.length, 2)
+  assert.deepEqual(bpStage2.units[0].beatProgression, ['笑脸抛饵试探', '对手留半句错漏反钓鱼', '借外部倒计时逼出条件'])
+
+  // 未点亮任何路线，但开启了小说参考：正文与候选项应直接获得脱敏技法指导，且严防书名/原著专有名词/单元号泄露
+  const compassOnlyNovel = applyPlotCompassNovelRef({ version: 1 }, {
+    blueprintId: bpStage2.id,
+    enabled: true,
+    mode: 'track_arc',
+    weight: 'strong',
+    cursorUnit: 0
+  }, { totalUnits: bpStage2.units.length })
+
+  const directBody = plotCompassBodyText(compassOnlyNovel, { blueprint: bpStage2 })
+  assert.match(directBody, /叙事技法与张力参考/)
+  assert.match(directBody, /笔法质感/)
+  assert.match(directBody, /对话与潜台词拉扯/)
+  assert.match(directBody, /当前场面演出抓手/)
+  assert.match(directBody, /戏剧推进节拍参考/)
+  assert.doesNotMatch(directBody, /夜雨秘卷|顾沉|天机阁|单元 #|Unit #/, '正文技法指导必须完全剔除书名、原著专有名词与单元号')
+
+  // 盲盒模式隐藏反转手法与分步节拍剧透
+  const blindGuidance = buildNovelBodyGuidance(bpStage2, compassOnlyNovel.novelRef, { blindBox: true })
+  assert.doesNotMatch(blindGuidance, /情绪反转落点|戏剧推进节拍参考/)
+
+  const directCand = plotCompassCandidateText(compassOnlyNovel, { blueprint: bpStage2 })
+  assert.match(directCand, /Narrative Craft Inspiration/)
+  assert.doesNotMatch(directCand, /夜雨秘卷|顾沉|天机阁/)
+  assert.ok(buildNovelCandidateGuidance(bpStage2, compassOnlyNovel.novelRef).includes('dialogue subtext'))
+
+  // 2. 全链路 RPC：剧本库 maxBatches='all' 连拆全书 + startChunk 跳开篇 + 粘贴长文自动全拆 + turnSection/candidateSection 直通
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const sourcePath = 'materials/长卷谍影.txt'
+  const bookChunks = Array.from({ length: 40 }, (_, order) => ({
+    id: `chunk-${String(order + 1).padStart(5, '0')}`,
+    order,
+    text: `第${order + 1}段谍战文本：主角谢临在长街茶肆用反问试探黑衣人，雨声渐密。`
+  }))
+  const scriptLibrary = createScriptLibrary({
+    fileResources: { list: async () => [sourcePath] },
+    readScript: async p => p === sourcePath
+      ? { path: sourcePath, title: '长卷谍影.txt', sourceChars: 20000, chunkSize: 500, chunks: bookChunks }
+      : undefined
+  })
+
+  let batchRuns = []
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    scriptLibrary,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g1' ? { chatId: 'c1', sessionId: 'g1', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'c1', sessionId: 'g1', turn: 1, key: '1:0', text: '雨夜茶摊灯火昏黄。' }),
+    readPendingTurn: async () => ({ chatId: 'c1', sessionId: 'g1', turn: 1, key: '1:0', text: '雨夜茶摊灯火昏黄。' }),
+    currentKey: async () => '1:0',
+    readTurn: async () => ({ chatId: 'c1', sessionId: 'g1', key: '1:0', turn: 1, rawText: '雨夜茶摊灯火昏黄。', text: '雨夜茶摊灯火昏黄。' }),
+    readHistory: async () => [{ turn: 1, input: '落座点茶', rawText: '雨夜茶摊灯火昏黄。', text: '雨夜茶摊灯火昏黄。' }],
+    readCard: async () => ({ name: '苏晚', description: '江湖客' }),
+    readPlayerName: async () => '你',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => ({ disabled: [], replacements: {}, values: {} }),
+      updateSettings: async () => {}
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {},
+    runTask: async input => {
+      const m = input.prompt.match(/Window Range: chunks #(\d+) \.\. #(\d+)/)
+      const start = m ? Number(m[1]) : 0
+      const end = m ? Number(m[2]) : start
+      batchRuns.push({ start, end })
+      await input.call('novel_blueprint_submit', {
+        dna: {
+          toneAndPacing: `阶段 ${start}-${end} 形成更紧凑的悬疑推拉节奏与冷峻压迫氛围`,
+          proseCraft: '借微动作与环境声响渲染心理压迫，短句收束制造停顿感',
+          dialoguePatterns: [`阶段${start}潜台词反问试探`],
+          pacingSignature: '两轮蓄势一轮反噬，段尾留异常线索',
+          conflictEngines: [`信息差博弈-${start}`],
+          frictionPatterns: ['对手留错漏反钓鱼'],
+          twistTechniques: ['反客为主亮底牌'],
+          arcStructure: '试探 → 升级 → 反转与代价'
+        },
+        units: [{
+          chapterLabel: `桥段_${start}_${end}`,
+          scenePatterns: ['试探'],
+          dramaticCore: '[隐忍破局者] 借信息差试探对手底牌。',
+          conflictEngine: '暗中猜疑',
+          frictionDesign: '对方同样设局试探且留有后手',
+          beatProgression: ['抛饵试探', '反问交锋', '亮牌定局'],
+          sceneCraft: '茶杯停在半空观察对方指尖微动',
+          twistOrPayoff: '反手拿捏把柄',
+          chunkStart: start,
+          chunkEnd: end
+        }],
+        sourceEntities: ['谢临', '长卷谍影']
+      })
+      return { text: '' }
+    }
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g1', enabled: true })
+
+  // 2a. 剧本库 maxBatches='all' 一次连拆完 40 块（3 批：0..15, 16..31, 32..39）
+  const fullRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'script',
+    sourcePath,
+    maxBatches: 'all',
+    bindToGame: true,
+    wait: true
+  })
+  assert.equal(fullRes.status, 'done')
+  assert.equal(fullRes.blueprint.indexedChunks, 40)
+  assert.equal(fullRes.blueprint.totalChunks, 40)
+  assert.equal(fullRes.blueprint.units.length, 3)
+  assert.deepEqual(batchRuns, [{ start: 0, end: 15 }, { start: 16, end: 31 }, { start: 32, end: 39 }])
+  assert.match(fullRes.blueprint.dna.toneAndPacing, /32-39/, '连拆全书后全局 DNA 应演进到后续批次视角')
+
+  // 2b. 未点亮任何路线时，真实 turnSection 和 candidateSection 已直接注入脱敏技法（零书名/零原著人名）
+  const turnCtx = await pluginApi.turnContext({ gameId: 'g1', turn: 1, target: 'story' })
+  assert.equal(turnCtx.length, 1)
+  assert.match(turnCtx[0].text, /叙事技法与张力参考/)
+  assert.match(turnCtx[0].text, /借微动作与环境声响渲染心理压迫/)
+  assert.doesNotMatch(turnCtx[0].text, /长卷谍影|谢临/)
+
+  const candSections = await pluginApi.candidate.sections({ gameId: 'g1', turn: 1 })
+  assert.equal(candSections.length, 1)
+  assert.match(candSections[0].text, /Narrative Craft Inspiration/)
+  assert.doesNotMatch(candSections[0].text, /长卷谍影|谢临/)
+
+  // 2c. 剧本库指定 startChunk=20 跳过开篇独立起拆
+  batchRuns = []
+  const skipRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'script',
+    sourcePath,
+    startChunk: 20,
+    maxBatches: 1,
+    wait: true
+  })
+  assert.equal(skipRes.status, 'done')
+  assert.deepEqual(batchRuns, [{ start: 20, end: 35 }])
+  assert.equal(skipRes.blueprint.indexedChunks, 36)
+  assert.match(skipRes.blueprint.title, /第21块起/)
+
+  // 2d. 粘贴 12,000+ 汉字（超过 16 块），不传 maxBatches 默认一次性连续拆完全部粘贴文本
+  batchRuns = []
+  const longPaste = Array.from({ length: 650 }, (_, i) => `第${i + 1}句雨夜茶摊风声急，暗处有人反问试探筹码下落。`).join('')
+  const pasteFullRes = await pluginApi.callHandler('plot-compass:analyze-novel', {
+    gameId: 'g1',
+    sourceKind: 'paste',
+    title: '长段粘贴测试',
+    text: longPaste,
+    wait: true
+  })
+  assert.equal(pasteFullRes.status, 'done')
+  assert.ok(pasteFullRes.blueprint.totalChunks > 16, '长段粘贴应切分超过 16 块')
+  assert.equal(pasteFullRes.blueprint.indexedChunks, pasteFullRes.blueprint.totalChunks, '粘贴拆书默认应一次性连拆完全部块')
+  assert.ok(batchRuns.length >= 2)
+
+  mounted.dispose()
+})
+
+test('剧情罗盘面板小说参考增强 UI：拆书规模选择、起始块、连拆余下与技法详情展示', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 2,
+    scriptLibraryAvailable: true,
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '' },
+    novelBlueprints: [
+      {
+        id: 'bp-rich-ui',
+        title: '长卷权谋',
+        sourceKind: 'script',
+        sourcePath: 'materials/长卷权谋.txt',
+        sourceHash: 'hash-1',
+        sourceChars: 30000,
+        totalChunks: 60,
+        indexedChunks: 16,
+        dna: {
+          toneAndPacing: '冷峻高压拉扯',
+          proseCraft: '环境冷细节衬托心理博弈',
+          dialoguePatterns: ['反问试探不交底'],
+          pacingSignature: '两轮蓄势一轮反转',
+          conflictEngines: ['信息差反制'],
+          frictionPatterns: ['盟友各怀私心'],
+          twistTechniques: ['反客为主'],
+          arcStructure: '试探 → 反转'
+        },
+        units: [
+          {
+            index: 0,
+            id: 'unit-1',
+            chapterLabel: '密室试探',
+            scenePatterns: ['试探'],
+            dramaticCore: '以假情报摸底',
+            conflictEngine: '信息差',
+            frictionDesign: '对方留半句错漏反钓鱼',
+            beatProgression: ['抛饵试探', '反咬逼供'],
+            sceneCraft: '茶杯悬停半空观察眼神',
+            twistOrPayoff: '拿捏把柄',
+            chunkStart: 0,
+            chunkEnd: 15
+          }
+        ]
+      }
+    ],
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: {
+      strength: 'guided',
+      pace: 'natural',
+      stalledTurns: 0,
+      blindBox: false,
+      customDirective: '',
+      goal: { enabled: false, horizon: 'shortTerm', text: '' },
+      novelRef: { enabled: true, blueprintId: 'bp-rich-ui', mode: 'adapt_structure', weight: 'balanced', cursorUnit: 0, adaptedUnits: [], skippedUnits: [], graftNote: '' },
+      autoUpdateInterval: 0,
+      maxRoutes: 4,
+      playArchetypes: [],
+      customArchetypes: [],
+      situationDigest: '',
+      shortTerm: [],
+      midTerm: [],
+      longTerm: [],
+      pinned: { shortTerm: null, midTerm: null, longTerm: null },
+      archived: [],
+      chatHistory: [],
+      basedOnTurn: 2
+    }
+  }
+
+  const calls = []
+  const ui = {
+    async callHost(name, args) {
+      calls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:list-script-sources') {
+        return { available: true, sources: [{ path: 'materials/长卷权谋.txt', title: '长卷权谋.txt', chunkCount: 60 }] }
+      }
+      if (name === 'plot-compass:analyze-novel') return { status: 'running', blueprintId: 'bp-new' }
+      if (name === 'plot-compass:continue-novel') return { status: 'running', blueprintId: 'bp-rich-ui' }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-rich' })) })
+
+  const novelTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('小说'))
+  await act(async () => { novelTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.match(host.textContent, /已实时向正文与候选项注入脱敏笔法/)
+
+  // 展开查看骨架详情：展示笔法质感、对话博弈、悬念节律、节拍与演出抓手
+  const viewBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '查看骨架')
+  await act(async () => { viewBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.match(host.textContent, /笔法质感：环境冷细节衬托心理博弈/)
+  assert.match(host.textContent, /对话博弈：反问试探不交底/)
+  assert.match(host.textContent, /悬念节律：两轮蓄势一轮反转/)
+  assert.match(host.textContent, /节拍：抛饵试探 → 反咬逼供/)
+  assert.match(host.textContent, /演出抓手：茶杯悬停半空观察眼神/)
+
+  // 剩余 44 块（>16），应出现「连拆余下」按钮并发送 maxBatches: 'all'
+  const contAllBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '连拆余下')
+  assert.ok(contAllBtn)
+  await act(async () => { contAllBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(calls.some(([name, args]) => name === 'plot-compass:continue-novel' && args.blueprintId === 'bp-rich-ui' && args.maxBatches === 'all'))
+
+  // 从剧本库拆书表单：选择「连拆全书」并设置起始块为 10（传 0-based startChunk=9）
+  const fromScriptBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '+ 从剧本库拆书')
+  await act(async () => { fromScriptBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const allBatchChip = [...host.querySelectorAll('button')].find(b => b.textContent === '连拆全书')
+  assert.ok(allBatchChip)
+  await act(async () => { allBatchChip.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+
+  const startInput = host.querySelector('input[aria-label="拆书起始块序号"]')
+  assert.ok(startInput)
+  const nativeSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set
+  await act(async () => {
+    nativeSetter.call(startInput, '10')
+    startInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+  })
+  const startBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '开始提炼叙事骨架')
+  await act(async () => { startBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(calls.some(([name, args]) =>
+    name === 'plot-compass:analyze-novel' && args.sourceKind === 'script' && args.maxBatches === 'all' && args.startChunk === 9
+  ))
+
+  await act(async () => { root.unmount() })
+})
+
+test('剧情罗盘生成失败不静默：非主动 AbortError、自动更新缺模型、实时建议失败原因与 dismissError', async () => {
+  const { createPlotCompassService, normalizeGameRecord } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
+
+  const records = new Map()
+  const statusHistory = []
+  let tick = 1000
+  let modelAvailable = true
+  let agentMode = 'upstream-abort'
+
+  const store = {
+    async readGame(gameId) {
+      return structuredClone(records.get(gameId) || normalizeGameRecord({ enabled: true }))
+    },
+    async updateGame(gameId, mutator) {
+      const current = await store.readGame(gameId)
+      const next = await mutator(current)
+      if (next !== undefined) {
+        const normalized = normalizeGameRecord(next)
+        records.set(gameId, normalized)
+        return structuredClone(normalized)
+      }
+      return current
+    }
+  }
+
+  let releaseCancelable = null
+  const service = createPlotCompassService({
+    store,
+    contextReader: {
+      latestTurn: async () => 6,
+      recentMessages: async () => [],
+      load: async () => ({
+        card: { name: '林疏' },
+        playerName: '你',
+        messages: [{ role: 'assistant', turn: 6, text: '茶馆门外雨声渐急。' }],
+        basedOnTurn: 6
+      })
+    },
+    promptText: () => 'planner prompt',
+    resolveModel: async () => (modelAvailable ? { provider: 'mock', model: 'bg-1' } : null),
+    runAgent: async ({ signal }) => {
+      if (agentMode === 'upstream-abort') {
+        const err = new Error('This operation was aborted')
+        err.name = 'AbortError'
+        throw err
+      }
+      if (agentMode === 'hang-until-cancel') {
+        return await new Promise((_, reject) => {
+          releaseCancelable = () => {
+            const err = new Error('aborted by player')
+            err.name = 'AbortError'
+            reject(err)
+          }
+          signal?.addEventListener('abort', releaseCancelable, { once: true })
+        })
+      }
+      return { text: '' }
+    },
+    callModel: async () => '',
+    onStatus: gameId => {
+      statusHistory.push(structuredClone(records.get(gameId)?.task))
+    },
+    onError: () => {},
+    now: () => ++tick
+  })
+
+  await service.setEnabled({ gameId: 'g-err', enabled: true })
+
+  // 1. 上游/超时抛出 AbortError（非玩家主动取消）：必须记为 failed 并给明确报错，不得静默归回 idle
+  const abortRes = await service.generate({ gameId: 'g-err', scope: 'shortTerm', wait: true })
+  assert.equal(abortRes.status, 'failed')
+  assert.equal(abortRes.plotCompassTask.status, 'failed')
+  assert.match(abortRes.plotCompassTask.error, /中断或超时/)
+
+  // 2. 脑暴对话收到非主动 AbortError 同样记为 failed
+  const chatAbortRes = await service.chat({ gameId: 'g-err', message: '帮我想一个反转', wait: true })
+  assert.equal(chatAbortRes.status, 'failed')
+  assert.equal(chatAbortRes.plotCompassTask.scope, 'chat')
+  assert.match(chatAbortRes.plotCompassTask.error, /中断或超时/)
+
+  // 3. dismissError 安全清除失败状态
+  const dismissed = await service.dismissError({ gameId: 'g-err', kind: 'task' })
+  assert.equal(dismissed.plotCompassTask.status, 'idle')
+  assert.equal(dismissed.plotCompassTask.error, '')
+
+  // 4. 玩家主动取消仍正确复位为 idle，不报失败
+  agentMode = 'hang-until-cancel'
+  const runningPromise = service.generate({ gameId: 'g-err', scope: 'all', wait: false })
+  await runningPromise
+  await service.cancel({ gameId: 'g-err' })
+  await service.wait('g-err')
+  const afterCancel = await store.readGame('g-err')
+  assert.equal(afterCancel.task.status, 'idle')
+  assert.equal(afterCancel.task.error, '')
+
+  // 5. 定时自动更新到达间隔但缺少可用模型时，必须写入 failed 并推送，而不是静默 return null
+  await service.setPreferences({ gameId: 'g-err', autoUpdateInterval: 3 })
+  modelAvailable = false
+  await service.autoUpdateOnTurn({ gameId: 'g-err', turn: 6, wait: true })
+  const afterAutoFail = await store.readGame('g-err')
+  assert.equal(afterAutoFail.task.status, 'failed')
+  assert.match(afterAutoFail.task.error, /定时自动更新失败.*模型/)
+  assert.ok(statusHistory.some(item => item?.status === 'failed' && /定时自动更新失败/.test(item?.error || '')))
+
+  // 6. 脑暴实时建议预测：缺模型与空结果均返回明确 error 字段
+  const unavailSug = await service.predictBrainstormSuggestions({ gameId: 'g-err', force: true })
+  assert.equal(unavailSug.status, 'unavailable')
+  assert.match(unavailSug.error || '', /模型/)
+
+  modelAvailable = true
+  const emptySug = await service.predictBrainstormSuggestions({ gameId: 'g-err', force: true })
+  assert.equal(emptySug.status, 'empty')
+  assert.match(emptySug.error || '', /未返回有效/)
+})
+
+test('剧情罗盘前端失败明确告知 UI：顶栏跨页签固定告警、脑暴手动刷新报错、输入栏浮层与状态页提示', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const watchers = new Set()
+  const rpcCalls = []
+  const openedPanels = []
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 5,
+    plotCompassTask: { status: 'running', scope: 'shortTerm', error: '', updatedAt: 100 },
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 0 },
+    plotCompass: {
+      ...emptyPlotCompass(),
+      basedOnTurn: 4
+    }
+  }
+  const emitState = () => {
+    for (const cb of [...watchers]) cb(structuredClone(statePayload))
+  }
+
+  const ui = {
+    openPanel(panelId, gid) {
+      openedPanels.push([panelId, gid])
+      return true
+    },
+    watchState(_gid, name, cb) {
+      if (name === 'compass') watchers.add(cb)
+      return () => watchers.delete(cb)
+    },
+    async callHost(name, args) {
+      rpcCalls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:generate') {
+        statePayload.plotCompassTask = { status: 'running', scope: args.scope || 'all', error: '', updatedAt: 300 }
+        return { ok: true, status: 'running', scope: args.scope || 'all' }
+      }
+      if (name === 'plot-compass:dismiss-error') {
+        statePayload.plotCompassTask = { status: 'idle', scope: 'all', error: '', updatedAt: 400 }
+        return { ok: true, plotCompassTask: structuredClone(statePayload.plotCompassTask), novelBlueprintTask: structuredClone(statePayload.novelBlueprintTask) }
+      }
+      if (name === 'plot-compass:suggest-brainstorm') {
+        return { ok: true, status: 'failed', error: '模型配额不足（429）', suggestions: null }
+      }
+      return { ok: true }
+    }
+  }
+
+  // 1. 面板未打开时，仅挂载输入栏按钮 PlotCompassComposerTool
+  const toolHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(toolHost)
+  const toolRoot = createRoot(toolHost)
+  await act(async () => { toolRoot.render(React.createElement(mod.PlotCompassComposerTool, { ui, sessionId: 'g-ui-err', busy: false })) })
+
+  // 后台推演从 running -> failed
+  statePayload.plotCompassTask = { status: 'failed', scope: 'shortTerm', error: '上游模型 503 服务不可用', updatedAt: 200 }
+  await act(async () => { emitState() })
+
+  const toolBtn = toolHost.querySelector('button.dsh-tavern-compass-tool-btn')
+  assert.ok(toolBtn.classList.contains('is-error'), '输入栏罗盘按钮应进入失败红态')
+  assert.ok(toolHost.querySelector('.dsh-tavern-compass-tool-dot.is-error'), '输入栏罗盘按钮应展示错误红点')
+  assert.match(toolBtn.getAttribute('aria-label') || '', /上游模型 503 服务不可用/)
+
+  const floatingAlert = dom.window.document.querySelector('.pc-floating-alert[role="alert"]')
+  assert.ok(floatingAlert, '面板未打开时应在主界面弹出全局失败浮层')
+  assert.match(floatingAlert.textContent, /今期路线生成失败/)
+  assert.match(floatingAlert.textContent, /上游模型 503 服务不可用/)
+
+  // 点击浮层「重试」直接发起 plot-compass:generate，并收起浮层
+  const floatingRetry = [...floatingAlert.querySelectorAll('button')].find(b => b.textContent === '重试')
+  assert.ok(floatingRetry)
+  await act(async () => { floatingRetry.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:generate' && args.scope === 'shortTerm'))
+  assert.equal(dom.window.document.querySelector('.pc-floating-alert'), null)
+
+  // 2. 再次失败，同时挂载可见的 PlotCompassPanel：外部浮层不重复弹出，面板顶栏固定区跨页签始终可见
+  const panelHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(panelHost)
+  const panelRoot = createRoot(panelHost)
+  await act(async () => { panelRoot.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-ui-err', visible: true })) })
+
+  statePayload.plotCompassTask = { status: 'failed', scope: 'all', error: 'API Key 无效（401）', updatedAt: 500 }
+  await act(async () => { emitState() })
+  assert.equal(dom.window.document.querySelector('.pc-floating-alert'), null, '面板已打开可见时不应重复弹出外部浮层')
+
+  // 切到「设置」页签：顶栏固定区的红色告警条依然可见
+  const settingsTab = [...panelHost.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('设置'))
+  await act(async () => { settingsTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const topAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(topAlert, '切到设置页时顶栏固定区仍应显示失败告警')
+  assert.match(topAlert.textContent, /API Key 无效（401）/)
+  assert.ok(panelHost.querySelector('.pc-toast.is-alert'), '新失败时面板底部应弹出红色警示 toast')
+
+  // 点击关闭 × 调用 dismiss-error
+  const closeErrBtn = topAlert.querySelector('button.pc-alert-close')
+  assert.ok(closeErrBtn)
+  await act(async () => { closeErrBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:dismiss-error' && args.kind === 'task'))
+  assert.equal(panelHost.querySelector('.pc-wb-top .pc-alert.is-error'), null)
+
+  // 3. 脑暴页主动点「↻」刷新实时建议失败时明确报错，不再静默
+  const brainstormTab = [...panelHost.querySelectorAll('button[role="tab"]')].find(b => b.textContent.startsWith('脑爆'))
+  await act(async () => { brainstormTab.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const refreshSugBtn = panelHost.querySelector('button.pc-quick-refresh')
+  assert.ok(refreshSugBtn)
+  await act(async () => { refreshSugBtn.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })) })
+  const sugErrAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(sugErrAlert, '手动刷新实时建议失败时必须明确告知')
+  assert.match(sugErrAlert.textContent, /模型配额不足（429）/)
+
+  // 4. 酒馆状态页 PlotCompassStatusSection 明确展示失败原因和重试按钮
+  statePayload.plotCompassTask = { status: 'failed', scope: 'all', error: '后台模型连接超时', updatedAt: 600 }
+  const statusHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(statusHost)
+  const statusRoot = createRoot(statusHost)
+  await act(async () => { statusRoot.render(React.createElement(mod.PlotCompassStatusSection, { ui, gameId: 'g-ui-err' })) })
+  const statusErr = statusHost.querySelector('.dsh-tavern-compass-status-error[role="alert"]')
+  assert.ok(statusErr)
+  assert.match(statusErr.textContent, /后台模型连接超时/)
+  assert.ok([...statusErr.querySelectorAll('button')].some(b => b.textContent === '重试推演'))
+
+  await act(async () => {
+    statusRoot.unmount()
+    panelRoot.unmount()
+    toolRoot.unmount()
+  })
+})
+
+test('剧情罗盘提示词、工具 Schema 与正文/脑暴注入全面反说教、去强制苦情代价并保持鲜活戏感', async () => {
+  const promptMd = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/prompts/plot-compass.md', import.meta.url), 'utf8')
+  assert.match(promptMd, /Anti-Preachiness/)
+  assert.match(promptMd, /Mirror the Story's Real Vibe/)
+  assert.match(promptMd, /Playable Hook/)
+  assert.doesNotMatch(promptMd, /risk a setback or a price/, '不应强制每条路线必须吃瘪或付出代价')
+
+  const {
+    PLOT_COMPASS_BRAINSTORM_SYSTEM,
+    PLOT_COMPASS_SUGGESTIONS_SYSTEM,
+    buildPlotCompassMaterial,
+    buildPlotCompassSubmitTool,
+    plotCompassBodyText,
+    plotCompassCandidateText,
+    readPlotCompass
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  const tool = buildPlotCompassSubmitTool(4)
+  assert.match(tool.description, /严禁说教/)
+  assert.match(tool.parameters.properties.shortTerm.items.properties.beats.items.properties.friction.description, /严禁为显得深刻硬塞苦情代价/)
+  assert.match(tool.parameters.properties.longTerm.description, /切忌强行拔高成拯救世界或悲情说教史诗/)
+
+  const material = buildPlotCompassMaterial({
+    card: { name: '林夕', description: '嘴硬心软的毒舌室友' },
+    messages: [{ role: 'assistant', turn: 1, text: '她把手机扣在桌上，耳尖微红地瞪了你一眼。' }],
+    compass: readPlotCompass({ version: 1 }),
+    scope: 'all'
+  })
+  assert.match(material, /FINAL TONE & FUN CHECK/)
+  assert.match(material, /Strictly reject preachiness/)
+
+  const pinned = readPlotCompass({
+    version: 1,
+    strength: 'guided',
+    shortTerm: [{
+      id: 'st-fun',
+      tag: '反撩试探',
+      title: '顺着她的嘴硬把局势反客为主',
+      summary: '借她刚露出的破绽逗她破功',
+      beats: [{ text: '把她的嘴硬话术逼成破功反撩', turns: 2, friction: '她死鸭子嘴硬企图转移话题', doneWhen: '她挂不住假正经当场破功' }]
+    }],
+    pinned: { shortTerm: 'st-fun', midTerm: null, longTerm: null }
+  })
+  const body = plotCompassBodyText(pinned)
+  assert.match(body, /戏感优先与反说教/)
+  assert.doesNotMatch(body, /讨价还价或反制，行动可能受阻并付出代价/)
+
+  const cand = plotCompassCandidateText(pinned)
+  assert.match(cand, /NEVER generate preachy/)
+  assert.match(PLOT_COMPASS_BRAINSTORM_SYSTEM, /Anti-Preachiness/)
+  assert.match(PLOT_COMPASS_SUGGESTIONS_SYSTEM, /ZERO preachiness/)
+})
+
+test('剧情罗盘调试日志与自定义无输出超时：失败保留 traceSessionId、流式思考/正文/半截工具参数、dismissError 不丢失且可配置超时', async () => {
+  const { apply } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/index.js')
+  const { createPlotCompassService } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass-service.js')
+  let gameData = { enabled: true }
+  let pluginData = null
+  const handlers = new Map()
+  const runTaskCalls = []
+
+  apply({
+    tavern: {
+      readGameData: async () => ({ data: structuredClone(gameData) }),
+      saveGameData: async ({ data }) => { gameData = structuredClone(data) },
+      readPluginData: async () => ({ data: structuredClone(pluginData) }),
+      savePluginData: async ({ data }) => { pluginData = structuredClone(data) },
+      getTurnState: async () => ({ turn: 3, text: '苏晚在廊下停步。', variables: {} }),
+      getPlayMaterial: async () => ({
+        card: { name: '苏晚', description: '冷面剑修' },
+        playerName: '沈砚',
+        turns: [{ turn: 3, input: '我追上去问她', text: '苏晚在廊下停步。' }]
+      }),
+      backgroundModel: async () => ({ provider: 'deepseek', model: 'deepseek-reasoner' }),
+      runTask: async input => {
+        runTaskCalls.push(input)
+        input.onProgress?.({ type: 'session', traceSessionId: 'trace-timeout-1', selection: input.selection })
+        input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'att-1' } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'reasoning-delta', text: '先梳理苏晚此刻的试探意图…' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'text-delta', text: '准备提交路线。' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'text-delta', text: '   ' } } })
+        input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'att-1', chunk: { type: 'tool-call-delta', index: 0, name: 'plot_compass_submit', argumentsDelta: '{"shortTerm":[{"tag":"试探"' } } })
+        const err = Object.assign(new Error('后台模型连续 480 秒没有有效输出，已停止等待。'), {
+          code: 'BACKGROUND_MODEL_IDLE_TIMEOUT',
+          traceSessionId: 'trace-timeout-1'
+        })
+        throw err
+      },
+      handle: (name, fn) => { handlers.set(name, fn); return () => handlers.delete(name) },
+      publishState: async () => {}
+    }
+  })
+
+  // 1) 默认超时为 300 秒，调整为 480 秒后全局生效并透传 idleTimeoutMs
+  const initialState = await handlers.get('plot-compass:state')({ gameId: 'g-dbg' })
+  assert.equal(initialState.idleTimeoutSec, 300)
+
+  const setTimeoutRes = await handlers.get('plot-compass:set-timeout')({ gameId: 'g-dbg', idleTimeoutSec: 480 })
+  assert.equal(setTimeoutRes.idleTimeoutSec, 480)
+  assert.equal(pluginData.idleTimeoutSec, 480)
+
+  // 2) 执行推演触发超时失败，验证 traceSessionId、思考、正文、半截工具参数和统计均被记录
+  const genRes = await handlers.get('plot-compass:generate')({ gameId: 'g-dbg', scope: 'all', wait: true })
+  assert.equal(genRes.plotCompassTask.status, 'failed')
+  assert.equal(genRes.plotCompassTask.traceSessionId, 'trace-timeout-1')
+  assert.equal(runTaskCalls.length, 1)
+  assert.equal(runTaskCalls[0].idleTimeoutMs, 480000)
+
+  const logsRes = await handlers.get('plot-compass:debug-logs')({ gameId: 'g-dbg' })
+  assert.equal(logsRes.debugLogs.length, 1)
+  const entry = logsRes.debugLogs[0]
+  assert.equal(entry.status, 'failed')
+  assert.equal(entry.errorCode, 'BACKGROUND_MODEL_IDLE_TIMEOUT')
+  assert.equal(entry.traceSessionId, 'trace-timeout-1')
+  assert.equal(entry.idleTimeoutMs, 480000)
+  assert.match(entry.reasoning, /先梳理苏晚此刻的试探意图/)
+  assert.match(entry.text, /准备提交路线/)
+  assert.equal(entry.stats.emptyChunks, 1)
+  assert.equal(entry.partialToolCalls.length, 1)
+  assert.equal(entry.partialToolCalls[0].name, 'plot_compass_submit')
+  assert.match(entry.partialToolCalls[0].argumentsText, /"tag":"试探"/)
+
+  // 3) dismissError 清除失败红条但保留调试日志，clear-debug-logs 才清空
+  await handlers.get('plot-compass:dismiss-error')({ gameId: 'g-dbg', kind: 'task' })
+  const afterDismiss = await handlers.get('plot-compass:state')({ gameId: 'g-dbg' })
+  assert.equal(afterDismiss.plotCompassTask.status, 'idle')
+  assert.equal(afterDismiss.debugLogs.length, 1)
+
+  await handlers.get('plot-compass:clear-debug-logs')({ gameId: 'g-dbg' })
+  const afterClear = await handlers.get('plot-compass:debug-logs')({ gameId: 'g-dbg' })
+  assert.equal(afterClear.debugLogs.length, 0)
+
+  // 4) 验证 service.setIdleTimeout 对越界值钳制
+  const memSvc = createPlotCompassService({
+    store: { readGame: async () => ({ enabled: true }), updateGame: async (_id, fn) => fn({ enabled: true }) },
+    contextReader: { load: async () => ({ card: { name: 'A' }, messages: [], basedOnTurn: 1 }), latestTurn: async () => 1 },
+    promptText: 'sys',
+    resolveModel: async () => ({ provider: 'p', model: 'm' }),
+    runAgent: async () => ({ text: '' })
+  })
+  assert.equal((await memSvc.setIdleTimeout({ gameId: 'g1', idleTimeoutSec: 9999 })).idleTimeoutSec, 600)
+  assert.equal((await memSvc.setIdleTimeout({ gameId: 'g1', idleTimeoutSec: 10 })).idleTimeoutSec, 60)
+})
+
+test('剧情罗盘调试日志与超时配置 UI：失败告警展开查看实际输出与子代理轨迹，设置页切换超时上限', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const rpcCalls = []
+  const openedTraces = []
+  const sampleLog = {
+    id: 'pcrun-1',
+    scope: 'all',
+    status: 'failed',
+    startedAt: 1000,
+    endedAt: 91000,
+    durationMs: 90000,
+    firstFrameMs: 500,
+    firstOutputMs: 1200,
+    idleTimeoutMs: 300000,
+    model: { provider: 'deepseek', model: 'deepseek-reasoner' },
+    traceSessionId: 'trace-ui-9',
+    error: '后台模型连续 300 秒没有有效输出，已停止等待。',
+    errorCode: 'BACKGROUND_MODEL_IDLE_TIMEOUT',
+    stats: { attempts: 1, frameCount: 4, validChunks: 3, emptyChunks: 1, reasoningChars: 12, textChars: 8, toolCallDeltas: 1, toolCallsCount: 0 },
+    reasoning: '测试思考片段：先观察局势',
+    text: '测试实际输出正文',
+    toolCalls: [],
+    partialToolCalls: [{ name: 'plot_compass_submit', argumentsText: '{"shortTerm":[', totalChars: 14 }],
+    finishReasons: [],
+    events: [{ offsetMs: 0, kind: 'attempt-start', detail: '第 1 轮请求开始' }]
+  }
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    idleTimeoutSec: 300,
+    latestAssistantTurn: 3,
+    plotCompassTask: { status: 'failed', scope: 'all', error: sampleLog.error, updatedAt: 91000, traceSessionId: 'trace-ui-9' },
+    debugLogs: [sampleLog],
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 0 },
+    plotCompass: emptyPlotCompass()
+  }
+
+  const ui = {
+    watchState: () => () => {},
+    async callHost(name, args) {
+      rpcCalls.push([name, args])
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:debug-logs') return { ok: true, debugLogs: [structuredClone(sampleLog)] }
+      if (name === 'plot-compass:set-timeout') {
+        statePayload.idleTimeoutSec = args.idleTimeoutSec
+        return { ok: true, idleTimeoutSec: args.idleTimeoutSec }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => {
+    root.render(React.createElement(mod.PlotCompassPanel, {
+      ui,
+      gameId: 'g-ui-dbg',
+      visible: true,
+      openTrace: target => { openedTraces.push(target) }
+    }))
+  })
+
+  // 1) 失败告警上存在「调试日志」和「查看轨迹」按钮
+  const debugBtn = [...host.querySelectorAll('.pc-alert-actions button')].find(b => b.textContent === '调试日志')
+  const traceBtn = [...host.querySelectorAll('.pc-alert-actions button')].find(b => b.textContent === '查看轨迹')
+  assert.ok(debugBtn, '失败告警应显示「调试日志」按钮')
+  assert.ok(traceBtn, '有 traceSessionId 时应显示「查看轨迹」按钮')
+
+  await act(async () => { debugBtn.click() })
+  assert.match(host.textContent, /测试思考片段：先观察局势/)
+  assert.match(host.textContent, /测试实际输出正文/)
+  assert.match(host.textContent, /未闭合\/流式工具调用参数/)
+  assert.ok(rpcCalls.some(([name]) => name === 'plot-compass:debug-logs'))
+
+  await act(async () => { traceBtn.click() })
+  assert.deepEqual(JSON.parse(JSON.stringify(openedTraces)), [{ parentSessionId: 'g-ui-dbg', childSessionId: 'trace-ui-9', mode: 'unknown' }])
+
+  // 2) 切到设置页，切换「无输出超时上限」为 8 分钟（480 秒）
+  const settingsTab = [...host.querySelectorAll('button[role="tab"]')].find(b => b.textContent.includes('设置'))
+  assert.ok(settingsTab)
+  await act(async () => { settingsTab.click() })
+  const timeoutBtn = [...host.querySelectorAll('[aria-label="剧情罗盘无输出超时上限"] button')].find(b => b.textContent === '8 分钟')
+  assert.ok(timeoutBtn)
+  await act(async () => { timeoutBtn.click() })
+  assert.ok(rpcCalls.some(([name, args]) => name === 'plot-compass:set-timeout' && args.idleTimeoutSec === 480))
+
+  await act(async () => { root.unmount() })
+})
+
+test('剧情罗盘长错误告警限高折叠：剥离 Received arguments 到可滚动详情并采用纵向布局', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+
+  // 样式契约：浮动告警、面板告警、详情块均有限高和滚动，且 .pc-alert.is-error 为纵向布局
+  assert.match(source, /\.pc-floating-alert\s*\{[^}]*max-height:\s*min\(60vh,[^}]*overflow:\s*hidden/s)
+  assert.match(source, /\.pc-floating-alert-msg\s*\{[^}]*max-height:\s*160px;[^}]*overflow-y:\s*auto/s)
+  assert.match(source, /\.pc-alert\.is-error\s*\{[^}]*flex-direction:\s*column;[^}]*align-items:\s*stretch/s)
+  assert.match(source, /\.pc-alert-msg\s*\{[^}]*max-height:\s*120px;[^}]*overflow-y:\s*auto/s)
+  assert.match(source, /\.pc-alert-detail-pre\s*\{[^}]*max-height:\s*160px;[^}]*overflow:\s*auto/s)
+
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const hugeJson = '{"chapters":[' + Array.from({ length: 40 }, (_, i) => `{"index":${i},"title":"第${i + 1}章 很长的拆书参数内容"}`).join(',') + ']}'
+  const longNovelError = `Unexpected non-whitespace character after JSON at position 8026 (line 1 column 8027). Received arguments: ${hugeJson}`
+
+  const watchers = new Set()
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 5,
+    plotCompassTask: { status: 'idle', scope: 'all', error: '', updatedAt: 100 },
+    novelBlueprintTask: { status: 'running', blueprintId: 'bp-1', title: '长篇测试', progressText: '拆解中', error: '', updatedAt: 100 },
+    plotCompass: emptyPlotCompass()
+  }
+  const emitState = () => {
+    for (const cb of [...watchers]) cb(structuredClone(statePayload))
+  }
+  const ui = {
+    openPanel: () => true,
+    watchState(_gid, name, cb) {
+      if (name === 'compass') watchers.add(cb)
+      return () => watchers.delete(cb)
+    },
+    async callHost(name) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      return { ok: true }
+    }
+  }
+
+  // 1) 面板未打开时，浮动告警只把摘要放进 .pc-floating-alert-msg，完整 arguments 折叠在 <details><pre>
+  const toolHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(toolHost)
+  const toolRoot = createRoot(toolHost)
+  await act(async () => { toolRoot.render(React.createElement(mod.PlotCompassComposerTool, { ui, sessionId: 'g-long-err', busy: false })) })
+
+  statePayload.novelBlueprintTask = { status: 'failed', blueprintId: 'bp-1', title: '长篇测试', progressText: '', error: longNovelError, updatedAt: 200 }
+  await act(async () => { emitState() })
+
+  const floatingAlert = dom.window.document.querySelector('.pc-floating-alert[role="alert"]')
+  assert.ok(floatingAlert, '应弹出浮动告警')
+  const floatingMsg = floatingAlert.querySelector('.pc-floating-alert-msg')
+  assert.ok(floatingMsg)
+  assert.match(floatingMsg.textContent, /Unexpected non-whitespace character after JSON/)
+  assert.doesNotMatch(floatingMsg.textContent, /Received arguments/, '浮动告警摘要不应直接铺开整段 Received arguments JSON')
+  const floatingDetails = floatingAlert.querySelector('details.pc-alert-details')
+  assert.ok(floatingDetails, '长错误应提供可折叠详情容器')
+  assert.equal(floatingDetails.hasAttribute('open'), false, '完整错误详情默认应处于折叠状态')
+  assert.match(floatingDetails.querySelector('pre.pc-alert-detail-pre')?.textContent || '', /Received arguments:/)
+  assert.ok(floatingAlert.querySelector('.pc-floating-alert-head button.pc-alert-close'), '关闭按钮应在固定头部可见')
+
+  const toolBtn = toolHost.querySelector('button.dsh-tavern-compass-tool-btn')
+  assert.doesNotMatch(toolBtn.getAttribute('aria-label') || '', /Received arguments/, '工具栏按钮提示应使用摘要而非整段 JSON')
+
+  // 2) 面板打开时，顶栏拆书失败告警采用头部关闭按钮 + 正文折叠详情 + 独立操作区
+  const panelHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(panelHost)
+  const panelRoot = createRoot(panelHost)
+  await act(async () => { panelRoot.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-long-err', visible: true })) })
+
+  const panelAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(panelAlert, '面板顶栏应显示拆书失败告警')
+  assert.ok(panelAlert.querySelector('.pc-alert-head button.pc-alert-close'), '关闭按钮应位于独立头部行')
+  assert.ok(panelAlert.querySelector('.pc-alert-actions'), '操作按钮应位于独立操作区')
+  const panelMsg = panelAlert.querySelector('.pc-alert-msg')
+  assert.ok(panelMsg)
+  assert.match(panelMsg.textContent, /Unexpected non-whitespace character after JSON/)
+  assert.doesNotMatch(panelMsg.textContent, /Received arguments/, '面板告警摘要不应直接铺开完整 arguments JSON')
+  const panelDetails = panelAlert.querySelector('details.pc-alert-details')
+  assert.ok(panelDetails)
+  assert.equal(panelDetails.hasAttribute('open'), false)
+  assert.match(panelDetails.querySelector('pre.pc-alert-detail-pre')?.textContent || '', /第40章/)
+
+  await act(async () => {
+    panelRoot.unmount()
+    toolRoot.unmount()
+  })
+})

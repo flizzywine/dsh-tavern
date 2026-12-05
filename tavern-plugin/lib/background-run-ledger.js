@@ -31,6 +31,7 @@ export function createBackgroundRunLedger(options = {}) {
       id: 'run-' + ++sequence,
       task: str(input.task) || 'background',
       plugin: str(input.pluginName),
+      ...(input.pluginTask ? { pluginTask: str(input.pluginTask), name: str(input.title) } : {}),
       lane: input.persistent === true ? 'resident' : 'ephemeral',
       member: str(input.member),
       turn: Math.max(0, Number(input.turn) || 0),

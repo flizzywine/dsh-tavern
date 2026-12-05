@@ -378,16 +378,16 @@ function GalBacklog(props) {
     function row(entry, index) {
         const ref = node => { if (node) nodes.current.set(index, node); else nodes.current.delete(index); };
         if (entry.type === "turn") return h("div", { key: entry.key, ref, className: "fork-gal-backlog-turn" + (entry.current ? " is-current" : "") + bandClass(index), role: "separator", ...plated(entry, index, lookOf(entry)) },
-            plateArt(entry, lookOf(entry)), h("span", null, lettered("第 " + entry.turn + " 轮" + (entry.current ? " · 本轮" : ""), looks.letter?.divider && looks.plates?.divider)));
+            plateArt(entry, lookOf(entry)), h("span", null, lettered((globalThis.__dshTavernT?.("common.f495347d") ?? "第 ") + entry.turn + (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮") + (entry.current ? (globalThis.__dshTavernT?.("stageBacklogView.4ad71de1") ?? " · 本轮") : ""), looks.letter?.divider && looks.plates?.divider)));
         // The player's own words; as a bubble they stand on the player's side, the right (no figure layout places the player).
         if (entry.type === "input" && lookOf(entry) === "bubble") return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input is-look-bubble" + bandClass(index), "data-bl-role": "player", "data-bl-side": "right" },
             h("div", { className: "fork-gal-backlog-bubble", style: bubbleStyle("player", "right", "") },
-                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, "你")), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
+                h("div", { className: "fork-gal-backlog-name" }, h("b", { "data-figure-ink": "4.5" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你"))), h("p", { className: "fork-gal-backlog-text" }, entry.text)));
         if (entry.type === "input") {
             // avatar.player: the player's face only when the resolver gives one for the row's name (「你」); no placeholder.
-            const playerFace = looks.avatar?.player ? props.avatarOf("你") || null : null;
+            const playerFace = looks.avatar?.player ? props.avatarOf((globalThis.__dshTavernT?.("common.5630b886") ?? "你")) || null : null;
             return h("div", { key: entry.key, ref, className: "fork-gal-backlog-input" + bandClass(index), "data-bl-role": "player", "data-bl-avatar": playerFace ? "" : undefined, ...plated(entry, index, "row") },
-                plateArt(entry, "row"), playerFace ? avatarColumn(playerFace, "你") : null, h("span", { className: "fork-gal-backlog-you" }, "你"), h("p", null, entry.text));
+                plateArt(entry, "row"), playerFace ? avatarColumn(playerFace, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")) : null, h("span", { className: "fork-gal-backlog-you" }, (globalThis.__dshTavernT?.("common.5630b886") ?? "你")), h("p", null, entry.text));
         }
         // one muted line per performance at its place in the
         // round (文字演出 card, item, 报幕; a check 「魔力检定 · 20 · 成功」 ahead of the round's text). The 履历 is text only: it plays
@@ -437,14 +437,14 @@ function GalBacklog(props) {
         // The voice control follows the speaker's name in every look;
         // narration has no name: its narrator voice (旁白配音) stands alone in the name's place.
         const nameRow = !line ? (voice ? h("div", { className: "fork-gal-backlog-name is-narrator" }, h(VoiceButton, { voice, glyph: "speaker" })) : null) : h("div", { className: "fork-gal-backlog-name", style: { "--bl-name-em": nameEm(name) } }, looks.letter?.name ? h("b", { "data-text": name }, lettered(name, true)) : h("b", { "data-figure-ink": "4.5", "data-text": name },
-                    props.nameParts ? props.nameParts(name, entry).map((text, index) => text ? h("i", { key: index, "data-np": ["lead", "rest", "given-lead", "given-rest"][index] }, text) : null) : name), voice ? h(VoiceButton, { voice, glyph: "speaker" }) : null, entry.thought ? h("span", { className: "fork-gal-backlog-tag" }, "心声") : null, badgePlace === "name" ? badge : null);
+                    props.nameParts ? props.nameParts(name, entry).map((text, index) => text ? h("i", { key: index, "data-np": ["lead", "rest", "given-lead", "given-rest"][index] }, text) : null) : name), voice ? h(VoiceButton, { voice, glyph: "speaker" }) : null, entry.thought ? h("span", { className: "fork-gal-backlog-tag" }, (globalThis.__dshTavernT?.("stageBacklogView.a3a3bc0c") ?? "心声")) : null, props.lease && entry.tag ? h("span", { className: "fork-gal-backlog-tag" }, entry.tag) : null, badgePlace === "name" ? badge : null);
         const wrap = looks.roles[role]?.wrap;
-        const text = h("p", { className: "fork-gal-backlog-text" }, badgePlace === "text" ? badge : null, look === "band" && wrap ? [wrap[0], markedText(index, entry.text), wrap[1]] : props.quote && line && look === "row" ? markedText(index, entry.text, galQuoted(entry.text, entry.pending)) : markedText(index, entry.text), entry.pending ? h("span", { className: "fork-gal-typing", "aria-label": "正在生成" }, h("i"), h("i"), h("i")) : null);
+        const text = h("p", { className: "fork-gal-backlog-text" }, badgePlace === "text" ? badge : null, look === "band" && wrap ? [wrap[0], markedText(index, entry.text), wrap[1]] : props.quote && line && look === "row" ? markedText(index, entry.text, galQuoted(entry.text, entry.pending)) : markedText(index, entry.text), entry.pending ? h("span", { className: "fork-gal-typing", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h("i"), h("i"), h("i")) : null);
         const face = h("div", { className: "fork-gal-backlog-face" },
             line && avatar && look === "row" ? h(PackImage, { identity:avatar.identity, src: avatar.src, crop: avatar.crop, avatar:avatar.avatar, alt: "" }) : null);
         const column = line && look === "row" && looks.avatar ? avatarColumn(avatar, name) : null;
         return h("div", { key: entry.key, ref, className: classes, "data-bl-role": role, "data-bl-side": side, "data-bl-avatar": column ? "" : undefined, ...plated(entry, index, look, color ? { "--row-color": color } : undefined),
-            role: jump ? "button" : undefined, tabIndex: jump ? 0 : undefined, title: clip.on ? undefined : jump ? (entry.here ? "当前这一页（点击回到舞台）" : "回到这一页") : undefined,
+            role: jump ? "button" : undefined, tabIndex: jump ? 0 : undefined, title: clip.on ? undefined : jump ? (entry.here ? (globalThis.__dshTavernT?.("stageBacklogView.1ea25153") ?? "当前这一页（点击回到舞台）") : (globalThis.__dshTavernT?.("stageBacklogView.ff9ba54c") ?? "回到这一页")) : undefined,
             "aria-current": entry.here ? "true" : undefined, "aria-selected": clip.on ? Boolean(mark) : undefined, "data-fork-stage-turn": entry.turn, "data-fork-stage-para": entry.para, "data-clip-para": pos?.para, "data-line-kind": entry.lineKind?.kind,
             onClick: jump ? go : undefined,
             onPointerDown: event => pressDown(pos, event), onPointerMove: pressMove, onPointerUp: pressEnd, onPointerCancel: pressEnd,
@@ -459,7 +459,7 @@ function GalBacklog(props) {
             // art.nameplate.initials: the name in the box plate's parts (galNameParts via props.nameParts).
             : [column, h(React.Fragment, { key: "face" }, face), h("div", { key: "body", className: "fork-gal-backlog-body" }, nameRow, text)]);
     }
-    return h("div", { "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, className: "fork-gal-backlog" + (props.quote ? " is-quoted" : "") + (clip.on ? " is-clipping" : "") + (clip.on || clip.job ? " has-clip-bar" : ""), role: "dialog", "aria-modal": "true", "aria-label": "履历",
+    return h("div", { "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, className: "fork-gal-backlog" + (props.quote ? " is-quoted" : "") + (clip.on ? " is-clipping" : "") + (clip.on || clip.job ? " has-clip-bar" : ""), role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"),
         "data-bl-layout": looks.layout, "data-bl-anchor": looks.anchor || undefined, "data-bl-close": looks.close, "data-bl-metrics": looks.metrics || undefined, style: looks.style,
         onClick: event => event.stopPropagation(),
         // A touch long press is the export start, not a close; in export mode right click (and Esc, clip-export.js) leave the mode first.
@@ -471,32 +471,32 @@ function GalBacklog(props) {
             style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
         // art.backlog.turn: the current turn's number on the sheet (a folio); the digits' count sizes a long number down (theme.css 「art backlog turn」).
         props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },
-            h("span", null, "第 "), String(props.turn), h("span", null, " 轮")) : null,
+            h("span", null, (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ")), String(props.turn), h("span", null, (globalThis.__dshTavernT?.("imageMain.cdf19f6c") ?? " 轮"))) : null,
         // How to use it lives in a ? tip next to the title, not in a permanent hint line.
         h("div", { className: "fork-gal-backlog-head" },
             // The overlay layout has no title row: the name stays the dialog's label, the ? tip goes with the row.
-            looks.layout === "overlay" ? null : h("div", { className: "fork-gal-backlog-title" }, h("i", { className: "fork-gal-backlog-gem", "aria-hidden": true }), h("b", null, "履历"),
-                h(HelpTip, { label: "履历操作说明" }, h("span", null, "点击本轮的句子回到那一页"), h("span", null, "滚轮向下到底、右键或 Esc 关闭"))),
+            looks.layout === "overlay" ? null : h("div", { className: "fork-gal-backlog-title" }, h("i", { className: "fork-gal-backlog-gem", "aria-hidden": true }), h("b", null, (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历")),
+                h(HelpTip, { label: (globalThis.__dshTavernT?.("stageBacklogView.165dd0ec") ?? "履历操作说明") }, h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.9a583be3") ?? "点击本轮的句子回到那一页")), h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.5200b3f1") ?? "滚轮向下到底、右键或 Esc 关闭")))),
             // Close: part of the sheet's title row, at the column's right end in the title's ink — the only
             // visible close; Esc / right click / wheel past the end close too.
             // the export mode's entry, beside the close.
             // The overlay draws only the original's ×: there the export mode starts from a row (Shift-click,
             // long press), as in every layout.
-            clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: "导出片段", "aria-label": "导出片段", "aria-pressed": clip.on,
+            clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-pressed": clip.on,
                 onClick: () => clip.on ? clip.close() : clip.open(props.turn) }, h(Icon, { name: "clip", size: 18 })) : null,
-            h("button", { type: "button", className: "fork-gal-backlog-close", title: "关闭履历", "aria-label": "关闭履历", onClick: props.onClose },
+            h("button", { type: "button", className: "fork-gal-backlog-close", title: (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), onClick: props.onClose },
                 h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", "aria-hidden": true, focusable: "false" }, h("path", { d: "M7 7l10 10M17 7L7 17" }))),
             // Paging state of the earlier turns, over the top edge of the list (it never shifts the rows).
-            older === "loading" ? h("div", { className: "fork-gal-backlog-older" }, h(Spinner, { label: "正在读取更早的轮次" })) : null,
+            older === "loading" ? h("div", { className: "fork-gal-backlog-older" }, h(Spinner, { label: (globalThis.__dshTavernT?.("stageBacklogView.e155955c") ?? "正在读取更早的轮次") })) : null,
             older === "failed" ? h("div", { className: "fork-gal-backlog-older" },
-                h("span", null, "⚠ 更早的轮次没有读取到"),
-                h("button", { type: "button", className: "fork-gal-backlog-older-retry", onClick: event => { event.stopPropagation(); loadOlder(); } }, "重试")) : null),
-        h("div", { className: "fork-gal-backlog-list", ref: listRef, tabIndex: 0, "aria-label": "已读内容",
+                h("span", null, (globalThis.__dshTavernT?.("stageBacklogView.22434c8a") ?? "⚠ 更早的轮次没有读取到")),
+                h("button", { type: "button", className: "fork-gal-backlog-older-retry", onClick: event => { event.stopPropagation(); loadOlder(); } }, (globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试"))) : null),
+        h("div", { className: "fork-gal-backlog-list", ref: listRef, tabIndex: 0, "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.2c4fc178") ?? "已读内容"),
             onKeyDown: onListKey, onScroll: () => { movedAt.current = Date.now(); keepPlace(scroller.current); readViewport(); } },
             h("div", { className: "fork-gal-backlog-col" },
                 h("div", { ref: bandRef, className: "fork-clip-band", "aria-hidden": true, hidden: true }),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[range.start], overflowAnchor: "none" } }),
-                entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, "还没有可以回看的内容"),
+                entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, (globalThis.__dshTavernT?.("stageBacklogView.1bcaeca2") ?? "还没有可以回看的内容")),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[entries.length] - offsets[range.end], overflowAnchor: "none" } }))),
         h("i", { ref: barRef, className: "fork-gal-backlog-bar", "aria-hidden": true }, h("b")),
         h("div", { className: "fork-gal-backlog-latest" },

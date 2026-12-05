@@ -43,7 +43,7 @@ function installTavernCryptoSubtlePolyfill(host) {
 			digest: function (algorithm, data) {
 				return Promise.resolve().then(function () {
 					var name = String(typeof algorithm === "object" && algorithm !== null ? algorithm.name : algorithm || "").toUpperCase().replace(/[-_]/g, "");
-					if (name !== "SHA256") throw new Error("polyfill 仅支持 SHA-256");
+					if (name !== "SHA256") throw new Error((globalThis.__dshTavernT?.("cryptoDigest.178104ef") ?? "polyfill 仅支持 SHA-256"));
 					if (!(data instanceof ArrayBuffer) && !ArrayBuffer.isView(data)) throw new TypeError("digest requires an ArrayBuffer or view");
 					var bytes = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 					return sha256Bytes(bytes).buffer;

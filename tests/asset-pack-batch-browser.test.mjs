@@ -8,7 +8,7 @@ const clientFile = new URL('../tavern-plugin/lib/client.js', import.meta.url)
 const stylesFile = new URL('../tavern-plugin/lib/client-assets/theme.css', import.meta.url)
 
 // Mount the production PackModal against an isolated pack port; expose only its factory to the harness.
-test('batch actions use all filtered matches and keep their recall settings', async t => {
+async function mountPack(t) {
   const browser = await chromium.launch({ headless: true, args: ['--mute-audio'], ...(process.env.PLAYWRIGHT_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH } : {}) })
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 375, height: 850 } })
@@ -28,12 +28,19 @@ test('batch actions use all filtered matches and keep their recall settings', as
     const assets = [...Array.from({length:42}, (_,i) => asset('night-'+i, 'Rain '+i, i % 2 ? 'keyword' : 'constant')), dawn]
     let snapshot = { manifest:{ id:'demo', name:'Demo pack', figures:[], assets, bundles:{}, files:[] }, figures:{}, sprites:{}, revision:'r1' }
     window.writes = []
-    const binding = { service:{ apiVersion:2, capabilities:['packs','figures'], listPackSummaries:async()=>[snapshot], getPackSnapshot:async()=>snapshot, subscribe:()=>()=>{},
+    const target = {...snapshot,manifest:{...snapshot.manifest,id:'target',name:'目标包',assets:[]},revision:'target-r1'}
+    const binding = { rpc:async()=>({cards:[]}), service:{ apiVersion:2, capabilities:['packs','figures'], listPackSummaries:async()=>[snapshot,target], getPackSnapshot:async({packId})=>packId==='target'?target:snapshot, subscribe:()=>()=>{},
+      moveItems:async()=>{ throw Object.assign(new Error('EPERM: rename private.json'),{code:'EPERM'}) },
       patchPack:async input=>{ window.writes.push(input); snapshot={...snapshot,manifest:{...snapshot.manifest,...input.patch},revision:'r2'}; return {snapshot} } } }
     const React = modules.react, { PackModal, stageScope } = window.createBatchTestViews(React)
     stageScope.bind({useAssetGen:()=>({})})
-    modules['react-dom/client'].createRoot(document.getElementById('root')).render(React.createElement(PackModal,{binding,packId:'demo',packs:[snapshot],onClose(){}}))
+    modules['react-dom/client'].createRoot(document.getElementById('root')).render(React.createElement(PackModal,{binding,packId:'demo',packs:[snapshot,target],onClose(){}}))
   })
+  return { page, errors }
+}
+
+test('batch actions use all filtered matches and keep their recall settings', async t => {
+  const { page, errors } = await mountPack(t)
   await page.getByRole('searchbox', { name:'搜索条目' }).fill('Rain')
   const rows = page.getByRole('listbox', { name:'背景' }).getByRole('option')
   await rows.first().waitFor()
@@ -63,5 +70,20 @@ test('batch actions use all filtered matches and keep their recall settings', as
   assert.equal(writes.length, 2)
   assert.equal(writes[1].expectedRevision, 'r2')
   assert.deepEqual(writes[1].patch.assets.map(a=>a.id), ['dawn'])
+  assert.deepEqual(errors, [])
+})
+
+test('a failed move explains the next step without showing filesystem details', async t => {
+  const { page, errors } = await mountPack(t)
+  await page.getByRole('searchbox', { name:'搜索条目' }).fill('Clear sky')
+  await page.getByRole('button', { name:'多选', exact:true }).click()
+  await page.getByRole('checkbox', { name:'全选' }).click()
+  await page.getByRole('button', { name:'批量操作' }).click()
+  await page.getByRole('menuitem', { name:'移动到…' }).click()
+  await page.getByRole('menuitem', { name:'目标包' }).click()
+  const confirm = page.getByRole('dialog', { name:'移动到「目标包」' })
+  await confirm.getByRole('button', { name:'移动', exact:true }).click()
+  await page.getByText(/系统不允许访问素材文件.*重新载入后再试/).waitFor()
+  assert.doesNotMatch(await page.locator('body').innerText(), /EPERM|private\.json|出错了，请稍后再试/)
   assert.deepEqual(errors, [])
 })

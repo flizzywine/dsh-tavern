@@ -4,16 +4,34 @@
 // Rendered into <body> so the sidebar's width and scroll never clip it.
 
 const LARGE_MODAL_FOCUSABLE = "button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])";
+const LARGE_MODAL_LEAVE_MS = 140;
 
 // props: open, title, icon, subtitle, help (nodes for the 「?」), tools (head nodes), onClose,
 // nav [{ id, label, icon, badge, dim, title, separator }], navValue, onNav(id), navLabel, navHead, navFoot,
 // className, children.
 function LargeModal(props) {
-    if (!props.open) return null;
-    return React.createElement(LargeModalFrame, props);
+    const open = Boolean(props.open);
+    const [state, setState] = React.useState(() => ({ open, leaving: false }));
+    const snapshot = React.useRef(props);
+    if (open) snapshot.current = props;
+    if (state.open !== open) {
+        const reduced = typeof dshReducedMotion === "function"
+            ? dshReducedMotion()
+            : Boolean(typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced");
+        setState({ open, leaving: !open && !reduced });
+    }
+    React.useEffect(function () {
+        if (!state.leaving) return undefined;
+        const timer = setTimeout(() => setState(current => current.leaving ? { open: false, leaving: false } : current), LARGE_MODAL_LEAVE_MS);
+        return () => clearTimeout(timer);
+    }, [state.leaving]);
+    if (!open && !state.leaving) return null;
+    const activeProps = open ? props : snapshot.current;
+    return React.createElement(LargeModalFrame, { ...activeProps, leaving: !open && state.leaving });
 }
 function LargeModalFrame(props) {
     const h = React.createElement;
+    const leaving = Boolean(props.leaving);
     const panel = React.useRef(null);
     const pressed = React.useRef(false);
     const close = React.useRef(props.onClose);
@@ -22,9 +40,9 @@ function LargeModalFrame(props) {
     // outside press / Esc through the shared popup stack (inline-field.js) when it is
     // bundled — only the topmost popup closes; standalone harnesses keep the backdrop click below.
     const stacked = typeof useOverlay === "function";
-    if (stacked) useOverlay(true, () => [panel.current], () => close.current());
+    if (stacked) useOverlay(!leaving, () => [panel.current], () => close.current());
     // the backdrop covers the window: full screen on the Windows Desktop (inline-field.js)
-    if (typeof useWindowFullscreen === "function") useWindowFullscreen(true);
+    if (typeof useWindowFullscreen === "function") useWindowFullscreen(!leaving);
     // Narrow modals (under LARGE_MODAL_COMPACT px) shrink the nav to an icon / avatar column (names in tooltips).
     const [compact, setCompact] = React.useState(false);
     React.useEffect(function () {
@@ -36,14 +54,14 @@ function LargeModalFrame(props) {
         return () => observer.disconnect();
     }, []);
     React.useEffect(function () {
-        if (typeof document === "undefined") return undefined;
+        if (leaving || typeof document === "undefined") return undefined;
         const opener = document.activeElement;
         const node = panel.current;
         const first = node && (node.querySelector("[data-autofocus]") || node.querySelector(".fork-modal-nav [aria-current='true']") || node.querySelector(".fork-modal-body " + LARGE_MODAL_FOCUSABLE.split(", ").join(", .fork-modal-body ")));
         const target = first || node;
         if (target && target.focus) target.focus({ preventScroll: true });
         return function () { if (opener && opener.isConnected && typeof opener.focus === "function") opener.focus({ preventScroll: true }); };
-    }, []);
+    }, [leaving]);
     function onKeyDown(event) {
         if (event.key === "Escape") {
             // An open menu / tooltip inside handles its own Escape first.
@@ -77,17 +95,19 @@ function LargeModalFrame(props) {
         })),
         props.navFoot || null) : null;
     const node = h("div", { className: "fork-modal-backdrop",
-        onMouseDown: event => { pressed.current = event.target === event.currentTarget; },
-        onClick: event => { if (!stacked && pressed.current && event.target === event.currentTarget) close.current(); pressed.current = false; },
-        onKeyDown },
+        "data-leaving": leaving ? "true" : undefined,
+        "aria-hidden": leaving ? true : undefined,
+        onMouseDown: event => { if (!leaving) pressed.current = event.target === event.currentTarget; },
+        onClick: event => { if (!leaving && !stacked && pressed.current && event.target === event.currentTarget) close.current(); pressed.current = false; },
+        onKeyDown: leaving ? undefined : onKeyDown },
         h("div", { ref: panel, className: "fork-modal" + (nav ? " has-nav" : "") + (compact ? " is-compact" : "") + (props.className ? " " + props.className : ""), role: "dialog", "aria-modal": "true", "aria-labelledby": titleId, tabIndex: -1 },
             h("header", { className: "fork-modal-head" },
                 props.icon ? h("span", { className: "fork-modal-icon", "aria-hidden": true }, h(Icon, { name: props.icon, size: 18 })) : null,
                 h("strong", { id: titleId }, props.title),
-                props.help ? h(HelpTip, { label: props.title + "说明" }, props.help) : null,
+                props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null,
                 props.subtitle ? h("span", { className: "fork-modal-subtitle", title: typeof props.subtitle === "string" ? props.subtitle : undefined }, props.subtitle) : null,
                 h("span", { className: "fork-modal-tools" }, props.tools || null),
-                h("button", { type: "button", className: "fork-modal-close", "aria-label": "关闭", title: "关闭（Esc）", onClick: () => close.current() }, h(Icon, { name: "close", size: 18 }))),
+                h("button", { type: "button", className: "fork-modal-close", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("modal.b0af6c82") ?? "关闭（Esc）"), onClick: () => close.current() }, h(Icon, { name: "close", size: 18 }))),
             h("div", { className: "fork-modal-main" },
                 nav,
                 h("div", { className: "fork-modal-body fork-bubble-settings" }, props.children))));
@@ -103,7 +123,7 @@ function LargeModalSection(props) {
     return h("section", { className: "fork-bubble-section fork-modal-section" + (open ? "" : " is-folded") + (props.className ? " " + props.className : ""), "data-section": props.id },
         h("div", head, chevron,
             h("strong", null, props.icon ? h(Icon, { name: props.icon, size: 15 }) : null, props.title,
-                props.help ? h(HelpTip, { label: props.title + "说明" }, props.help) : null),
+                props.help ? h(HelpTip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b6f80951", { p0: props.title }) : (props.title + "说明")) }, props.help) : null),
             props.tools || null),
         open ? props.children : null);
 }

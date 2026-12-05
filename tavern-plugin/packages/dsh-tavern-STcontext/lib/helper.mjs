@@ -4,12 +4,14 @@ import { MAX_SCRIPT_BYTES } from './script-syntax.mjs';
 import { executeScript } from './sandbox.mjs';
 import { helperGuest } from './helper-guest.mjs';
 import { installHelperBrowser } from './helper-browser.mjs';
+import { createHelperStartup } from './helper-startup.mjs';
 import { analyzePanel } from './helper-panel.mjs';
+import { hasDeferredFetchInstaller } from './helper-deferred.mjs';
 import { createHelperTools } from './helper-tools.mjs';
 import { isReverieLoader } from './reverie.mjs';
 
 // Compose only our own source. Every dependency is instantiated inside QuickJS.
-const guestSource = 'input => (' + helperGuest + ')(input, ' + installHelperBrowser + ', ' + createHelperTools + ')';
+const guestSource = 'input => (' + helperGuest + ')(input, ' + installHelperBrowser + ', ' + createHelperTools + ', ' + createHelperStartup + ')';
 
 const hash = value => createHash('sha256').update(value).digest('hex');
 export const MAX_ORDINARY_HELPER_BYTES = 512 * 1024;
@@ -115,15 +117,17 @@ export function unavailableBackendRoutes(source = '') {
 // Identifies the SPreset engine bootstrap, not a preset. Its configured engine
 // is implemented locally; remote code is never fetched, cached or executed.
 const BUILTIN_BOOTSTRAPS = new Set(['8298258224ebc3edaae17072b3bd93004f5cef05c479fa6012603dc049e3c632']);
-export function helperScripts(doc) {
+export function helperScripts(doc, locations) {
   const list = doc.extensions?.tavern_helper?.scripts ?? [];
   if (!Array.isArray(list)) throw new Error('酒馆助手 scripts 必须是数组');
   const result = [];
-  function visit(items) {
-    for (const item of items) {
+  function visit(items, base) {
+    for (const [index, item] of items.entries()) {
       if (item?.enabled === false) continue;
-      if (item?.type === 'folder' && Array.isArray(item.scripts)) { visit(item.scripts); continue; }
+      const pointer = base && base.length < 320 ? base + '/' + index : null;
+      if (item?.type === 'folder' && Array.isArray(item.scripts)) { visit(item.scripts, pointer && pointer + '/scripts'); continue; }
       if (item?.enabled !== true) continue;
+      locations?.push(pointer && Object.hasOwn(item, 'content') ? pointer + '/content' : null);
       const content = String(item.content || '');
       const reverie = isReverieLoader(content) ? {
         managedValues: item.data?.managed_values ?? {},
@@ -133,19 +137,20 @@ export function helperScripts(doc) {
         ...(reverie && { reverie }) });
     }
   }
-  visit(list);
+  visit(list, '/extensions/tavern_helper/scripts');
   if (result.length > 32) throw new Error('启用的助手脚本超过 32 个');
   return result;
 }
 export function inspectHelpers(doc) {
-  const scripts = helperScripts(doc), diagnostics = [];
+  const locations = [], scripts = helperScripts(doc, locations), diagnostics = [];
   const prepared = new Map();
   const reports = scripts.map((script, index) => {
     const source = script.content, normalized = source.replace(/\r\n/g, '\n').trim(), fingerprint = hash(normalized);
     const reverieLoader = !!script.reverie;
     const builtin = reverieLoader || (BUILTIN_BOOTSTRAPS.has(fingerprint) && !!doc.extensions?.SPreset);
-    let bundled = false;
-    const add = (severity, message) => diagnostics.push({ severity, stage: 'helper', path: 'extensions.tavern_helper.scripts[' + index + '] (' + script.name + ')', message });
+    let bundled = false, deferredFetch = false;
+    const add = (severity, message) => diagnostics.push({ severity, stage: 'helper', path: 'extensions.tavern_helper.scripts[' + index + '] (' + script.name + ')', message,
+      ...(locations[index] && { pointer: locations[index] }) });
     if (reverieLoader) add('warning', '命定预设助手的正文生成功能由内置适配处理；远程助手面板和后台服务不运行。');
     else if (builtin) add('warning', 'SPreset 引擎加载器由内置接口接管，不下载或执行远程代码。');
     else try {
@@ -161,9 +166,17 @@ export function inspectHelpers(doc) {
       bundled = isBundledHelperScript(source, tree);
       if (!bundled && bytes > MAX_ORDINARY_HELPER_BYTES) throw Error('未确认是纯面板（' + panel.reason +
         '），超过普通助手执行上限 ' + MAX_ORDINARY_HELPER_BYTES / 1024 + ' KiB；若仅需界面，可在预设编辑器中停用此助手脚本');
+      // Independent of name/ID and of other helpers. Do not broaden either
+      // the bundled classifier or its size allowance for a deferred installer.
+      deferredFetch = source.includes('setTimeout') && hasDeferredFetchInstaller(tree);
+      if (deferredFetch) {
+        prepared.set(script, { ...(prepared.get(script) ?? script), deferredFetch: true });
+        add('warning', '识别到延迟安装 fetch 的助手：仅兼容零延迟初始化、非流式正文请求与完整回包；不提供真实定时器、流式抗截断或浏览器界面。');
+      }
       add('info', '不自动跳过：' + panel.reason + '。');
       if (bundled) {
-        add('warning', '打包型助手脚本在受限沙箱环境执行：浏览器 UI 挂载与定时器以惰性内存桩运行，仅生效本次生成事件、ToolManager 输出工具与回复后处理。');
+        add('warning', deferredFetch ? '打包型助手的界面只在内存中模拟；零延迟安装的请求包装器可参与本次正文处理。' :
+          '打包型助手脚本在受限沙箱环境执行：浏览器 UI 挂载与定时器以惰性内存桩运行，仅生效本次生成事件、ToolManager 输出工具与回复后处理。');
         const routes = unavailableBackendRoutes(source);
         if (routes.length) {
           const shown = routes.slice(0, MAX_REPORTED_BACKEND_ROUTES).join('、');
@@ -181,12 +194,13 @@ export function inspectHelpers(doc) {
             else if (value?.type) stack.push(value);
           }
         }
+        if (deferredFetch) { unavailable.delete('setTimeout'); unavailable.delete('setInterval'); }
         if (unavailable.size) add('warning', '引用未提供的能力：' + [...unavailable].join('、') + '；调用时将失败。');
         add('warning', '脚本在受限助手环境执行；只允许本次事件、临时变量和虚拟生成请求，未实现的 API 会报错。');
       }
     } catch (error) { add('error', '助手脚本语法或大小不受支持：' + error.message); }
     return { name: script.name, hash: fingerprint, supported: builtin ? 'builtin' : 'restricted', builtin,
-      ...(bundled ? { bundled: true, kind: 'bundled' } : {}) };
+      ...(deferredFetch ? { deferredFetch: true, kind: 'deferred-fetch' } : {}), ...(bundled ? { bundled: true, kind: 'bundled' } : {}) };
   });
   return { diagnostics, scripts, reports, bundled: reports.some(r => r.bundled),
     executable: scripts.filter((_, i) => reports[i].supported === 'restricted').map(script => prepared.get(script) ?? script) };
@@ -204,7 +218,10 @@ export function transformHelperRequest(document, wire, options = {}) {
   const source = Object.hasOwn(sourceMap, options.provider) ? sourceMap[options.provider] : 'custom';
   const rawPreset = inspected.bundled ? buildRawPreset(document, source) : undefined;
   const preset = helperPreset(document, wire);
-  const state = { version: 2, seed: randomBytes(4).readUInt32LE() || 1, now: Date.now(), request: wire,
+  // Small replay receipt, not a second copy of the scripts. IDs/names need
+  // not be unique. Indices refer to the executable list of the frozen document.
+  const deferredFetchIndices = scripts.flatMap((script, i) => script.deferredFetch ? [i] : []);
+  const state = { ...(deferredFetchIndices.length ? { deferredFetchIndices } : {}), version: 2, seed: randomBytes(4).readUInt32LE() || 1, now: Date.now(), request: wire,
     bundled: inspected.bundled, bootstrapIds: [], source, functionCalling: document.function_calling !== false,
     trigger: options.trigger, userName: options.env?.userName, charName: options.env?.charName,
     inputMessageIndex: options.inputMessageIndex,
@@ -291,7 +308,13 @@ export function formatHelperOutput(document, response, state) {
     name: call.name, arguments: typeof call.arguments === 'string' ? call.arguments : JSON.stringify(call.arguments),
   } }));
   const envelope = { choices: [{ index: 0, message: { role: 'assistant', content: response.text || '', ...(toolCalls.length ? { tool_calls: toolCalls } : {}) }, finish_reason: toolCalls.length ? 'tool_calls' : 'stop' }] };
-  const scripts = state.scripts || inspected.executable;
+  const scripts = (state.scripts || inspected.executable).map((script, i) => {
+    // A request compiled by an older plugin did not run startup callbacks.
+    // Do not introduce that capability for the first time during replay.
+    if (!script.deferredFetch || state.deferredFetchIndices?.includes(i)) return script;
+    const { deferredFetch, ...ordinary } = script;
+    return ordinary;
+  });
   const preset = state.preset || helperPreset(document, state.request || {});
   const rawPreset = state.rawPreset || (inspected.bundled ? buildRawPreset(document, state.source || 'openai') : undefined);
   const result = executeScript(guestSource, {

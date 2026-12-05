@@ -75,24 +75,56 @@ function galAutoDelay(reading, voiced, text) {
     const wait = reading && Number.isFinite(reading.autoWait) ? reading.autoWait : STAGE_READING_DEFAULTS.autoWait;
     return stageAutoDelay(wait, stageReadingPrefs(reading).autoSpeed, voiced, text);
 }
+function syncDshMotionAttribute(reduced) {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    if (reduced) document.documentElement.setAttribute("data-dsh-motion", "reduced");
+    else document.documentElement.removeAttribute("data-dsh-motion");
+}
 const stageReading = (function () {
     const KEY = "fork-stage-reading";
     const listeners = new Set();
     let cached = null;
+    function read() {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {}
+        return stageReadingPrefs(saved);
+    }
     function get() {
-        if (!cached) { let saved = null; try { saved = JSON.parse(localStorage.getItem(KEY) || "null"); } catch (_) {} cached = stageReadingPrefs(saved); }
+        if (!cached) { cached = read(); syncDshMotionAttribute(cached.reducedMotion === true); }
         return cached;
     }
+    function set(patch) {
+        cached = stageReadingPrefs({ ...get(), ...patch, v: 2 });
+        try { localStorage.setItem(KEY, JSON.stringify({ ...cached, v: 2 })); } catch (_) {}
+        syncDshMotionAttribute(cached.reducedMotion === true);
+        listeners.forEach(fn => fn());
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+        window.addEventListener("storage", event => {
+            if (event && event.key !== KEY) return;
+            cached = read();
+            syncDshMotionAttribute(cached.reducedMotion === true);
+            listeners.forEach(fn => fn());
+        });
+    }
+    if (typeof document !== "undefined" && document.documentElement) get();
     return {
         get,
-        set(patch) {
-            cached = stageReadingPrefs({ ...get(), ...patch, v: 2 });
-            try { localStorage.setItem(KEY, JSON.stringify({ ...cached, v: 2 })); } catch (_) {}
-            listeners.forEach(fn => fn());
-        },
+        set,
         subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
     };
 })();
+function dshReducedMotion() {
+    if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced") return true;
+    return stageReading.get().reducedMotion === true;
+}
+if (typeof window !== "undefined") {
+    window.__dshTavernMotion = Object.freeze({
+        isReduced: dshReducedMotion,
+        setReduced(value) { stageReading.set({ reducedMotion: Boolean(value) }); },
+        subscribe(fn) { return stageReading.subscribe(() => fn(dshReducedMotion())); }
+    });
+}
 function useStageReading() { return React.useSyncExternalStore(stageReading.subscribe, stageReading.get); }
 
 function GalHudLabels(props) {
@@ -212,7 +244,7 @@ function bindStageViews(createViews) {
             confirm:askTavernConfirm, newGame:(sessionId,options)=>new Promise(resolve=>{const detail={sessionId,fresh:options?.fresh===true,respond:resolve};window.dispatchEvent(new CustomEvent('dsh-tavern-new-game',{detail}));if(!detail.handled)resolve(false);}),
             // startOpening(id, {openingId, values, withoutGreeting}): a card's opening page starts the game (the sidebar's
             // one start path, dsh-tavern-stage-opening); it settles once the game stands and the stage has entered it.
-            startOpening:(sessionId,choice)=>new Promise((resolve,reject)=>{const detail={sessionId,choice,respond:resolve,fail:reject};window.dispatchEvent(new CustomEvent('dsh-tavern-stage-opening',{detail}));if(!detail.handled)reject(new Error('开始游戏不可用'));}),
+            startOpening:(sessionId,choice)=>new Promise((resolve,reject)=>{const detail={sessionId,choice,respond:resolve,fail:reject};window.dispatchEvent(new CustomEvent('dsh-tavern-stage-opening',{detail}));if(!detail.handled)reject(new Error((globalThis.__dshTavernT?.("galStage.cfea20d7") ?? "开始游戏不可用")));}),
             useLiveView:useLiveTavernView, packService:()=>packTransport?.service,
             findPluginPanel:findTavernStagePluginPanel, PluginPanel:TavernStagePluginPanel,
             // the card plugins' round-end buttons (registerPanel roundAction), read when a round has been read

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { promptSection } from './prompt-section.js'
 import { bm25Scores, buildBm25Index, hasPosting, tokenizeBigram } from './bm25.js'
+import { sanitizeSurrogates } from './provider-message-content.js'
 
 // —— 补丁（19号清单 §1，2026-11-18）——
 // #1 检索打分：整词子串 → bigram-BM25（中文单字+双字滑窗，k1=1.5/b=0.75，参数照 ACU 17号文档 §2.1）。
@@ -27,9 +28,25 @@ function termsOf(query) {
   return Array.from(new Set(str(query).toLocaleLowerCase().match(/[\p{L}\p{N}_]+/gu) || []))
 }
 
+function safeExcerptWindow(source, start, end) {
+  let s = Math.max(0, Math.min(source.length, start))
+  let e = Math.max(s, Math.min(source.length, end))
+  if (s > 0 && s < source.length) {
+    const c = source.charCodeAt(s)
+    const prev = source.charCodeAt(s - 1)
+    if (c >= 0xdc00 && c <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff) s -= 1
+  }
+  if (e > s && e < source.length) {
+    const c = source.charCodeAt(e - 1)
+    const next = source.charCodeAt(e)
+    if (c >= 0xd800 && c <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) e += 1
+  }
+  return (s > 0 ? '…' : '') + sanitizeSurrogates(source.slice(s, e)) + (e < source.length ? '…' : '')
+}
+
 function excerpt(text, terms, maximum = 240) {
   const source = str(text).replace(/\s+/g, ' ').trim()
-  if (source.length <= maximum) return source
+  if (source.length <= maximum) return sanitizeSurrogates(source)
   const lower = source.toLocaleLowerCase()
   let found = -1
   for (const term of terms) {
@@ -38,7 +55,7 @@ function excerpt(text, terms, maximum = 240) {
   }
   const start = Math.max(0, (found < 0 ? 0 : found) - Math.floor(maximum / 3))
   const end = Math.min(source.length, start + maximum)
-  return (start > 0 ? '…' : '') + source.slice(start, end) + (end < source.length ? '…' : '')
+  return safeExcerptWindow(source, start, end)
 }
 
 // Like grep's context lines: a short window around every hit, nearby hits merged, at most `count` windows.
@@ -58,7 +75,7 @@ function hitExcerpts(text, terms, radius = 60, count = 3) {
     else if (last && window[0] < last[1]) continue
     else merged.push(window.slice())
   }
-  return merged.slice(0, count).map(([start, end]) => (start > 0 ? '…' : '') + source.slice(start, end) + (end < source.length ? '…' : '')).join(' ')
+  return merged.slice(0, count).map(([start, end]) => safeExcerptWindow(source, start, end)).join(' ')
     + (merged.length > count ? ` （本轮另有 ${merged.length - count} 处命中）` : '')
 }
 

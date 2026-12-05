@@ -203,7 +203,7 @@ function createAudiobook(ui) {
   }
   function mediaSession(unit) {
     if (typeof navigator === 'undefined' || !navigator.mediaSession || typeof MediaMetadata !== 'function') return
-    navigator.mediaSession.metadata = new MediaMetadata({ title: '第 ' + unit.floor + ' 楼', artist: unit.speaker || '旁白', album: '有声书' })
+    navigator.mediaSession.metadata = new MediaMetadata({ title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: unit.floor }) : ('第 ' + unit.floor + ' 楼')), artist: unit.speaker || (globalThis.__dshTavernT?.("common.ed1d855f") ?? "旁白"), album: (globalThis.__dshTavernT?.("common.b60bbe9c") ?? "有声书") })
     navigator.mediaSession.playbackState = 'playing'
     const actions = { play: () => api.play(), pause: () => api.pause(), previoustrack: () => api.step(-1), nexttrack: () => api.step(1), stop: () => api.pause() }
     for (const [name, run] of Object.entries(actions)) { try { navigator.mediaSession.setActionHandler(name, run) } catch (_) {} }

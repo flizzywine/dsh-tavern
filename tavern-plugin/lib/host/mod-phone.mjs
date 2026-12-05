@@ -265,6 +265,27 @@ var mod_default = {
           maximum: 1,
           title: "\u97F3\u91CF",
           userAdjustable: true
+        },
+        look: {
+          type: "string",
+          maxLength: 64,
+          title: "\u76AE\u80A4\u5916\u89C2\u6837\u5F0F\u8868",
+          "x-skin-asset": true,
+          userAdjustable: false
+        },
+        lookImages: {
+          type: "object",
+          title: "\u76AE\u80A4\u5916\u89C2\u56FE\u7247",
+          maxProperties: 48,
+          propertyNames: {
+            pattern: "^[a-z][a-z0-9-]{0,39}$"
+          },
+          additionalProperties: {
+            type: "string",
+            maxLength: 64,
+            "x-skin-asset": true
+          },
+          userAdjustable: false
         }
       },
       additionalProperties: false,
@@ -288,7 +309,9 @@ var mod_default = {
         "notificationToneRef",
         "muted",
         "volume",
-        "summaryRelay"
+        "summaryRelay",
+        "look",
+        "lookImages"
       ]
     },
     defaults: {
@@ -311,7 +334,9 @@ var mod_default = {
       notificationToneRef: {},
       muted: false,
       volume: 1,
-      summaryRelay: "off"
+      summaryRelay: "off",
+      look: "",
+      lookImages: {}
     }
   },
   preferences: {

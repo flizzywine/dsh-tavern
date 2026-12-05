@@ -29,7 +29,7 @@
 .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here:focus-visible::before { outline: 1.5px solid color-mix(in srgb, var(--fork-accent) 60%, transparent); outline-offset: 0; }
 .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here:active::after { transform: scale(.9); }
 @media (forced-colors: active) { .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { background: ButtonText; forced-color-adjust: none; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here, .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::before, .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { transition: none; } }
+:root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::before, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { transition: none; }
 .fork-bubble-hint, .fork-bubble-help p { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-bubble-help summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
 .fork-bubble-help p { margin-top: 6px; }
@@ -88,7 +88,7 @@
 .fork-bubble-saved[data-state="done"] { color: #2fae6a; animation: fork-bubble-saved-out 2.2s ease-in forwards; }
 @keyframes fork-bubble-saved-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .fork-voice-entry-demo .fork-bubbles { font-size: 15px; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-bubble-saved[data-state="done"] { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-bubble-saved[data-state="done"] { animation: none; }
 .fork-bubble-settings .fork-clip-player { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 12px 0 8px; overflow: hidden; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--mood-color) 14%, var(--fork-surface)); color: var(--fork-ink); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-clip-player .fork-icon { color: var(--mood-color); }
 .fork-clip-track { position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--clip-progress, 0) * 100%); background: var(--mood-color); transition: width .1s linear; }
@@ -361,7 +361,7 @@
 .fork-gal-next { color: var(--bubble-color); font-size: 12px; animation: fork-gal-bob 1s ease-in-out infinite; }
 @keyframes fork-gal-bob { 50% { transform: translateY(3px); } }
 .fork-gal-end { color: var(--gal-box-ink-2); }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-next, .fork-gal-voice[data-state="playing"], .fork-gal-typing i { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-next, :root[data-dsh-motion="reduced"] .fork-gal-voice[data-state="playing"], :root[data-dsh-motion="reduced"] .fork-gal-typing i { animation: none; }
 /* Portrait library */
 .fork-portrait-editor { display: grid; grid-template-columns: minmax(140px, 38%) minmax(0, 1fr); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--fork-hairline); }
 .fork-portrait-preview { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 12px; background: radial-gradient(circle at 50% 30%, #4a3a6a, #1a1428); }
@@ -398,7 +398,7 @@
 .fork-gal-box.is-hidden { visibility: hidden; transform: translateX(-50%) translateY(12px) scaleY(.4); pointer-events: none; transition: transform .25s, visibility 0s .25s; }
 .fork-gal-box.is-skipping::after { content: "SKIP ▸▸"; position: absolute; top: 10px; right: 16px; color: var(--bubble-color); font: 700 11px/1 var(--fork-font-ui); letter-spacing: .2em; animation: fork-gal-blink .5s steps(2) infinite; }
 @keyframes fork-gal-blink { 50% { visibility: hidden; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-box.is-skipping::after { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-box.is-skipping::after { animation: none; }
 /* while skipping only the page's content changes. The box chrome
    (box, frame, name plate, face window, page cue, speaker tint, text and its glyphs) runs no animation or transition, so
    every 150 ms page lands as one still frame; the old skip blur-shake of the text is gone. The SKIP label (the box's own
@@ -436,6 +436,11 @@
   .fork-gal-stage > .fork-gal-box > :is(.fork-gal-frame, .fork-skin-frame) { anchor-name: --fork-gal-box-frame; }
   .fork-gal-choices { --gal-choices-gap: clamp(10px, 2vh, 22px); top: 64px; align-self: end; max-height: stretch;
     bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap))); }
+}
+/* A game's choices (a lease's scene.choices) sit just above the text box in every skin: the middle of the stage is the game's. */
+.fork-gal-stage .fork-gal-choices.is-lease { top: auto !important; bottom: calc(25% + 18px) !important; max-height: 40%; }
+@supports (anchor-name: --a) {
+  .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
 }
 /* The list slides in; each row wipes in top-down. Nothing fades: a row is a text surface and is opaque on every frame.
    Once per reply: a remounted panel of the same reply ([data-settled], gal-choices.js) shows at once. The padding
@@ -601,7 +606,7 @@ button.stage-wait[data-busy] { cursor: default; }
 @keyframes stage-wait-breathe { 35% { opacity: 1; transform: none; } }
 @keyframes stage-wait-line { 0% { opacity: 0; animation-timing-function: ease-out; } 5% { opacity: 1; } 20% { opacity: 1; animation-timing-function: ease-in; } 25% { opacity: 0; } 100% { opacity: 0; } }
 /* Reduced motion (kept behind update: none): steady dots, the first line. */
-@media (prefers-reduced-motion: reduce) and (update: none) { .stage-wait-dots i, .stage-wait-line { animation: none; } .stage-wait-dots i { opacity: 1; transform: none; } }
+:root[data-dsh-motion="reduced"] .stage-wait-dots i, :root[data-dsh-motion="reduced"] .stage-wait-line { animation: none; } :root[data-dsh-motion="reduced"] .stage-wait-dots i { opacity: 1; transform: none; }
 /* ==== end stage wait ==== */
 /* A send error sits on the panel's opaque secondary surface, not on the bare scene. */
 .fork-gal-stage .fork-gal-choice-error { margin: 0; padding: 8px 14px; border: 1px solid color-mix(in srgb, var(--gal-ui-widget-warning) 55%, transparent); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface-2); box-shadow: var(--gal-ui-ornament-halo); color: var(--gal-ui-ink); font: 500 calc(var(--gal-ui-choice-size) * .8)/1.45 var(--gal-ui-font); text-align: center; }
@@ -687,11 +692,9 @@ button.stage-wait[data-busy] { cursor: default; }
   62% { opacity: 1; color: var(--gal-ui-accent, var(--fork-accent)); transform: scale(1.14); } }
 @keyframes fork-gal-hud-fade { from { opacity: 0; } }
 /* Like every fork reduced-motion block this is scoped to (update: none) (see "DSH Tavern keeps its animations"). */
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .fork-gal-place.is-changing::before, .fork-gal-place.is-changing::after, .fork-gal-hud-from { display: none; }
-  .fork-gal-place.is-changing .fork-gal-place-name, .fork-gal-track.is-changing .fork-gal-track-name { animation: fork-gal-hud-fade .4s ease backwards; }
-  .fork-gal-track.is-changing .fork-icon { animation: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-gal-place.is-changing::before, :root[data-dsh-motion="reduced"] .fork-gal-place.is-changing::after, :root[data-dsh-motion="reduced"] .fork-gal-hud-from { display: none; }
+  :root[data-dsh-motion="reduced"] .fork-gal-place.is-changing .fork-gal-place-name, :root[data-dsh-motion="reduced"] .fork-gal-track.is-changing .fork-gal-track-name { animation: fork-gal-hud-fade .4s ease backwards; }
+  :root[data-dsh-motion="reduced"] .fork-gal-track.is-changing .fork-icon { animation: none; }
 /* (a full card page's close button is this × too, over the page's top-right corner) */
 .fork-gal-stage :is(.fork-gal-quit, .fork-gal-film, .fork-gal-scene-image, .fork-gal-page-entry), .fork-gal-stage > .fork-gal-status[data-size="full"] .fork-gal-status-close { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--gal-ui-hud-ink); cursor: pointer; transition: color .25s, background .15s; }
 .fork-gal-topright { display: flex; align-items: center; gap: 4px; padding: 0; background: none; box-shadow: none; }
@@ -840,7 +843,7 @@ body:not(.dsh-fork-debug) .fork-gal-runtime-status[data-tone="debug"] { display:
 @keyframes fork-gal-gem { 0%, 100% { transform: translateY(0) scaleX(1); opacity: 1; } 50% { transform: translateY(3px) scaleX(.35); opacity: .8; } }
 .fork-gal-meta { font-family: var(--gal-serif); letter-spacing: .1em; color: color-mix(in srgb, var(--gal-gold) 62%, var(--gal-box-plate)); }
 .fork-gal-controls { right: 22px; bottom: 10px; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-frame .sweep::after, .fork-gal-next { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-frame .sweep::after, :root[data-dsh-motion="reduced"] .fork-gal-next { animation: none; }
 @media (max-width: 640px) { .fork-gal-frame .tl, .fork-gal-frame .br { width: 70px; } }
 /* Tighter box: text sets the height (3 lines minimum), page count and controls share one short footer row */
 .fork-gal-box { min-height: 0; padding: calc(var(--box-pad) + 10px) calc(var(--box-pad) + 18px) 34px; }
@@ -993,23 +996,6 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
   --gal-ui-widget-pink: color-mix(in srgb, var(--gal-base-ink) 60%, deeppink);
   --gal-ui-widget-info: color-mix(in srgb, var(--gal-base-ink) 70%, steelblue);
   --gal-ui-widget-warning: color-mix(in srgb, var(--gal-base-ink) 70%, darkorange);
-  /* the dice throw (mods/dice/client/throw.js): the tens die in the panel paint with accent numbers, the ones die in
-     the accent paint; the critical burst's gold; the hidden roll's 骰盅 is a physical prop - black-red lacquer with grain,
-     brass bands, a talisman of aged paper and cinnabar - with its contact shadow and dust. */
-  --gal-dice-a: var(--gal-ui-surface); --gal-dice-a-ink: var(--gal-ui-accent);
-  --gal-dice-b: var(--gal-ui-accent); --gal-dice-b-ink: var(--gal-ui-accent-ink);
-  --gal-dice-gold: #f2c75c;
-  --gal-dice-lacquer: #3a0f0b; --gal-dice-lacquer-grain: #8a3220; --gal-dice-brass: #c9993f;
-  --gal-dice-paper: #eadcb8; --gal-dice-paper-edge: #c9b07a; --gal-dice-cinnabar: #b3261e;
-  --gal-dice-shadow: #0b0608; --gal-dice-dust: #e8dcc0;
-  /* a check outcome's performance (mods/dice/client/show.js): the stage bleached to office paper, black geometric type;
-     the figure and the field are the rules' mark colour (faces.markColor, e.g. a signal red), else the accent. */
-  --gal-check-show-paper: #f2f0eb; --gal-check-show-ink: #121212;
-  /* a rule check's tones (outcomes[].tone; mods/dice/client/check-throw.js, check-result.js): great a deep gold, good
-     the accent, mixed the warning, bad the muted ink, terrible the alarm pink; a skin's dsh.dice tones option overrides. */
-  --gal-check-tone-great: color-mix(in srgb, var(--gal-base-ink) 30%, var(--gal-dice-gold)); --gal-check-tone-good: var(--gal-ui-accent);
-  --gal-check-tone-mixed: var(--gal-ui-widget-warning); --gal-check-tone-bad: var(--gal-ui-ink-2); --gal-check-tone-terrible: var(--gal-ui-widget-pink);
-  --gal-check-show-font: var(--gal-base-font);
   --gal-ui-line: var(--fk-s-stage-panel-line);
   --gal-ui-track: color-mix(in srgb, var(--gal-base-ink) 12%, transparent);
   --gal-ui-thumb: color-mix(in srgb, var(--gal-base-accent) 45%, transparent);
@@ -1526,7 +1512,7 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
 .fork-gal-stage .fork-jump-latest.is-stage { background: var(--gal-ui-surface-2); color: var(--gal-ui-accent); box-shadow: inset 0 0 0 1px var(--gal-ui-thumb), var(--gal-ui-shadow); }
 .fork-gal-stage .fork-jump-latest.is-stage:hover { background: linear-gradient(var(--gal-ui-hover), var(--gal-ui-hover)), var(--gal-ui-surface-2); }
 .fork-gal-stage .fork-jump-latest.is-stage:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-backlog { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-backlog { animation: none; }
 /* ---------- 履历 clip export (clip-export.js) ---------- */
 /* Entry: a bare film icon left of ✕ in the title row; lit while the export mode is on. */
 .fork-gal-stage .fork-gal-backlog-clip { position: absolute; right: 42px; bottom: 9px; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-shadow: none; color: var(--gal-ui-ink-2); cursor: pointer; transition: background .15s, color .15s; }
@@ -1650,7 +1636,7 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
   .fork-gal-backlog.has-clip-bar:has(.fork-clip-bar:not(.is-job)) .fork-gal-backlog-latest { bottom: calc(clamp(12px, 2.4vh, 24px) + 208px); }
   .fork-gal-stage .fork-gal-backlog-clip { right: 40px; }
 }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-clip-ring-fill, .fork-clip-handle > i { transition: none; } }
+:root[data-dsh-motion="reduced"] .fork-clip-ring-fill, :root[data-dsh-motion="reduced"] .fork-clip-handle > i { transition: none; }
 .fork-director-rules { align-items: start; }
 .fork-director-rules-body { display: grid; gap: 8px; margin-top: 8px; }
 .fork-director-rules-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
@@ -1682,10 +1668,12 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
 .fork-gal-stage :is(.fork-gal-box, .fork-gal-choices, .fork-gal-topbar) { translate: var(--look-shake-x, 0px) var(--look-shake-y, 0px); }
 /* The look's vignette (and bright haze) pressed onto the box edges, and a lighter film grain; under the text and the corner ornaments. */
 .fork-gal-frame .look { inset: 0; border-radius: inherit; box-shadow: inset 0 0 clamp(34px, 4.2vw, 64px) clamp(4px, .6vw, 10px) rgb(var(--look-vig-color, 0 0 0) / var(--look-vig, 0)), inset 0 0 40px 2px rgb(var(--look-haze-color, 255 255 255) / calc(var(--look-haze, 0) * .7)); }
-.fork-gal-frame .grain { display: none; inset: 0; border-radius: inherit; opacity: var(--look-grain, 0); mix-blend-mode: overlay;
+.fork-gal-frame .grain { display: none; inset: 0; border-radius: inherit; overflow: hidden; opacity: var(--look-grain, 0); mix-blend-mode: overlay; }
+.fork-gal-frame .grain::before { content: ""; position: absolute; inset: -90px;
   background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5  0 0 0 0 .5  0 0 0 0 .5  0 0 0 1.6 -.3'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>") 0 0 / 180px 180px; }
-.fork-gal-stage[data-look-grain] .fork-gal-frame .grain { display: block; animation: fork-gal-look-grain .21s steps(1) infinite; }
-@keyframes fork-gal-look-grain { 0% { background-position: 0 0; } 20% { background-position: -53px 31px; } 40% { background-position: 71px -44px; } 60% { background-position: -29px -67px; } 80% { background-position: 47px 58px; } }
+.fork-gal-stage[data-look-grain] .fork-gal-frame .grain { display: block; }
+.fork-gal-stage[data-look-grain] .fork-gal-frame .grain::before { animation: fork-gal-look-grain .21s steps(1) infinite; }
+@keyframes fork-gal-look-grain { 0% { transform: translate3d(0, 0, 0); } 20% { transform: translate3d(-53px, 31px, 0); } 40% { transform: translate3d(71px, -44px, 0); } 60% { transform: translate3d(-29px, -67px, 0); } 80% { transform: translate3d(47px, 58px, 0); } }
 /* Name plate starts at the text column's left edge (after the face window when one is shown). */
 .fork-gal-box { --text-left: calc(var(--box-pad) + 18px); }
 .fork-gal-box.is-facing { --text-left: calc(var(--face-w) + var(--face-gap)); }
@@ -1750,7 +1738,7 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
 /* Next-page cue: a small blinking ▼ in a light tint of the speaker's colour. */
 .fork-gal-stage[data-theme="classic"]:not(.is-film) .fork-gal-text .fork-gal-next { display: inline-block; width: .72em; height: .54em; margin-left: .45em; text-indent: 0; vertical-align: .06em; clip-path: polygon(0 0, 100% 0, 50% 100%); background: color-mix(in srgb, var(--bubble-color) 35%, #fff); box-shadow: none; animation: fork-gal-cl-next 1.1s ease-in-out infinite; }
 .fork-gal-stage[data-theme="classic"]:not(.is-film) .fork-gal-box.is-narration .fork-gal-text .fork-gal-next { background: #e4e0ea; }
-@keyframes fork-gal-cl-next { 0%, 100% { transform: translateY(0); } 50% { filter: brightness(.45); transform: translateY(3px); } }
+@keyframes fork-gal-cl-next { 0%, 100% { opacity: 1; transform: translateY(0); } 50% { opacity: .48; transform: translateY(3px); } }
 /* Quiet row: page count at the text column's left, controls at the right; full strength on hover. */
 .fork-gal-stage[data-theme="classic"]:not(.is-film) .fork-gal-meta { position: absolute; left: var(--cl-text-left); bottom: 9px; margin: 0; padding: 0; color: var(--gal-box-ink-2); font: 500 11px/1 var(--fork-font-ui); letter-spacing: .12em; }
 .fork-gal-stage[data-theme="classic"]:not(.is-film) .fork-gal-controls { right: clamp(12px, 1.4vw, 24px); bottom: 3px; gap: 0; }
@@ -1779,7 +1767,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    (reduced motion, in-app or system) is a plain fade. */
 .fork-gal-side-img[data-out="clear"] { animation: fork-gal-side-clear var(--gal-face-clear-ms, 120ms) cubic-bezier(.4, 0, 1, 1) both; }
 .fork-gal-side.is-calm .fork-gal-side-img[data-out="clear"] { animation-name: fork-gal-side-leave; }
-@media (prefers-reduced-motion: reduce) { .fork-gal-side-img[data-out="clear"] { animation-name: fork-gal-side-leave; } }
+:root[data-dsh-motion="reduced"] .fork-gal-side-img[data-out="clear"] { animation-name: fork-gal-side-leave; }
 @keyframes fork-gal-side-clear { to { opacity: 0; transform: translateX(-4%); } }
 /* art.portrait.placeholder initial (skin-interface.md §18 N16): the engine's stand-in face for a named line without an avatar -
    the displayed name's first letter on a disc in the skin's plate colours, filling the face square (the window clips it as it
@@ -1845,9 +1833,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage.is-film[data-theme] .fork-gal-box :is(.fork-gal-writing, .fork-gal-box-wait-row) > .stage-wait { --fork-wait-body: var(--film-font-size); }
 /* Progress: a slow sweep of the accent along the bottom edge, inset clear of the rounded corners. */
 .fork-gal-progress { position: absolute; left: 10%; right: 10%; bottom: 0; height: 2px; overflow: hidden; border-radius: 2px; }
-.fork-gal-progress::after { content: ""; position: absolute; top: 0; bottom: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--gal-ui-accent), transparent); animation: fork-gal-progress 1.6s ease-in-out infinite; }
-@keyframes fork-gal-progress { from { left: -30%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-progress::after { animation: none; left: 35%; } }
+.fork-gal-progress::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: linear-gradient(90deg, transparent, var(--gal-ui-accent), transparent); animation: fork-gal-progress 1.6s ease-in-out infinite; }
+@keyframes fork-gal-progress { from { transform: translateX(-100%); } to { transform: translateX(334%); } }
+:root[data-dsh-motion="reduced"] .fork-gal-progress::after { animation: none; left: 35%; transform: none; }
 /* ==== end stage awaiting box ==== */
 /* ==== stage history reading ==== */
 /* Reading any turn (gal-stage.js): the scene hold, the history chip and the
@@ -2001,7 +1989,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* Failed: the reason first (warning tint), then the same button, now with a retry glyph. The bar stays fully visible. */
 .fork-gal-stage .fork-gal-history-direction-error { order: -1; display: -webkit-box; height: auto; max-width: min(34vw, 26em); padding: 7px 12px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   box-shadow: none; color: var(--gal-ui-hud-warning); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-scene-hold { transition: none; } .fork-gal-stage .fork-gal-history-direction-progress::after { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-scene-hold { transition: none; } :root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-history-direction-progress::after { animation: none; }
 /* Between turns: the player's own move on the theme's box (same size: nothing jumps). A tab on the box's top edge names
    it, in the backlog's 「你」 pill language; the words hang from an accent rule; the old page count is hidden. The theme
    backgrounds read --bubble-color, which the stage sets inline to the host accent when nobody speaks. */
@@ -2185,7 +2173,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-mix-row { display: grid; grid-template-columns: 30px 5.8em minmax(0, 1fr) 2.2em; align-items: center; column-gap: 8px; min-height: 42px; }
 .fork-gal-mix-row.is-master { border-bottom: var(--gal-ui-divider-width) var(--gal-ui-divider) var(--gal-ui-line); }
 .fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test) { display: grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--gal-ui-ink-2); cursor: pointer; transition: background .15s, color .15s; }
-.fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test):hover:not(:disabled) { background: var(--gal-ui-hover); color: var(--gal-ui-accent); }
+.fork-gal-stage :is(.fork-gal-mix-mute, .fork-gal-mix-test):hover:not(:disabled, .is-mark) { background: var(--gal-ui-hover); color: var(--gal-ui-accent); }
 .fork-gal-stage .fork-gal-mix-row.is-muted .fork-gal-mix-mute { background: var(--gal-ui-active); color: var(--gal-ui-accent); }
 .fork-gal-mix-label { display: grid; min-width: 0; line-height: 1.25; }
 .fork-gal-mix-label b { font-size: 13.5px; font-weight: 600; letter-spacing: .06em; white-space: nowrap; }
@@ -2217,9 +2205,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-mix.is-large :is(.fork-gal-mix-mute, .fork-gal-mix-test) { width: var(--gal-cfg-mix-hit); height: var(--gal-cfg-mix-hit); }
 .fork-gal-stage .fork-gal-mix.is-large .fork-gal-mix-test:disabled { color: var(--gal-ui-ink-disabled); cursor: default; }
 .fork-gal-mix-test.is-none { visibility: hidden; }
-/* 自动混音 is one more row of the mixer's grid (no mute, slider or value): its name stands in the name column, its switch from the
-   slider column on. */
-.fork-gal-mix.is-large .fork-gal-mix-row.is-duck > .fork-gal-mix-label { grid-column: 2; }
+/* 自动混音 is one more row of the mixer's grid (no mute, slider or value): the layers' speaker as a mark in the mute column,
+   its name and (?) in the name column, its switch from the slider column on. */
+.fork-gal-stage .fork-gal-mix-mute.is-mark { cursor: default; }
+.fork-gal-mix.is-large .fork-gal-mix-row.is-duck > .fork-gal-mix-label { grid-column: 2; display: flex; align-items: center; gap: var(--gal-cfg-gap); }
 .fork-gal-mix-switch { grid-column: 3 / -1; justify-self: start; min-width: 0; }
 .fork-gal-mix.is-large .fork-gal-mix-label b { font-size: var(--gal-cfg-t0); letter-spacing: .12em; }
 .fork-gal-mix.is-large .fork-gal-mix-value { font-size: var(--gal-cfg-t0); }
@@ -2399,7 +2388,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-reduced-motion] .fork-gal-config :is(.fork-gal-config-switch, .fork-gal-config-switch-track, .fork-gal-config-switch-track > i, .fork-gal-skin-trigger, .fork-gal-skin-trigger .fork-icon) { transition: none; }
 .fork-popover.fork-gal-skin-pop[data-reduced-motion] { animation: none; }
 .fork-popover.fork-gal-skin-pop[data-reduced-motion] .fork-gal-skin-option { transition: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-config, .fork-gal-config-sheet, .fork-gal-config-preview-next, .fork-popover.fork-gal-skin-pop { animation: none; } .fork-gal-config-switch-track > i { transition: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-config, :root[data-dsh-motion="reduced"] .fork-gal-config-sheet, :root[data-dsh-motion="reduced"] .fork-gal-config-preview-next, :root[data-dsh-motion="reduced"] .fork-popover.fork-gal-skin-pop { animation: none; } :root[data-dsh-motion="reduced"] .fork-gal-config-switch-track > i { transition: none; }
 /* compact CONFIG (phones; gal-config.js sets data-layout="compact" from GAL_CONFIG_COMPACT).
    One opaque full-bleed sheet: no inner frame line or corner ornaments (no box in box), a one-line title with the ✕ in the
    header row, the tabs as a horizontal bar, then a single scrolling column where every row stacks its label above the
@@ -2453,7 +2442,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-slider { grid-area: slider; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-value { grid-area: value; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-test { grid-area: test; }
-.fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: ". label switch switch"; }
+.fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: "mute label switch switch"; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-switch { grid-area: switch; justify-self: end; }
 .fork-gal-config[data-layout="compact"] .fork-gal-mix.is-large .fork-gal-mix-label b { font-size: var(--gal-cfg-t0); letter-spacing: .08em; }
 /* ==== end stage overlays: config + mixer ==== */
@@ -2470,7 +2459,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-slider { grid-area: slider; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-value { grid-area: value; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-test { grid-area: test; }
-  .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: ". label switch switch"; }
+  .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-row.is-duck { grid-template-areas: "mute label switch switch"; }
   .fork-gal-config:not([data-layout="compact"]) .fork-gal-mix.is-large .fork-gal-mix-switch { grid-area: switch; justify-self: end; }
   .fork-gal-stage > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-seg:not(:has(> :nth-child(5))) { display: flex; flex-wrap: nowrap; box-sizing: border-box; max-width: 100%; }
   .fork-gal-stage > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-seg:not(:has(> :nth-child(5))) > button { flex: 1 1 auto; min-width: auto; padding-inline: .8em; white-space: nowrap; }
@@ -2541,7 +2530,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage .fork-gal-menu-item:focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
 .fork-gal-menu-sep { height: 0; margin: calc(var(--gal-cfg-gap) * .75) var(--gal-cfg-gap); border-top: var(--gal-ui-divider-width) var(--gal-ui-divider) var(--gal-ui-line); }
 @media (max-width: 640px) { .fork-gal-menu-frame::before, .fork-gal-menu-frame::after { display: none; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-menu, .fork-gal-menu-panel, .fork-gal-menu-item, .fork-gal-menu-ornament::before, .fork-gal-menu-ornament::after, .fork-gal-menu-frame::before, .fork-gal-menu-frame::after { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-menu, :root[data-dsh-motion="reduced"] .fork-gal-menu-panel, :root[data-dsh-motion="reduced"] .fork-gal-menu-item, :root[data-dsh-motion="reduced"] .fork-gal-menu-ornament::before, :root[data-dsh-motion="reduced"] .fork-gal-menu-ornament::after, :root[data-dsh-motion="reduced"] .fork-gal-menu-frame::before, :root[data-dsh-motion="reduced"] .fork-gal-menu-frame::after { animation: none; }
 /* one low-frequency regeneration dialog, using the same menu surface. */
 .fork-gal-menu-panel[hidden] { display: none; }
 .fork-gal-stage .fork-gal-menu-item[aria-disabled="true"] { color: var(--gal-ui-ink-disabled); cursor: not-allowed; }
@@ -2826,17 +2815,15 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-widget-chip.fork-gal-widget-chip:active { scale: .92; }
 .fork-gal-widget-chip.fork-gal-widget-chip > :not(svg) { position: absolute; top: -5px; right: -5px; box-sizing: border-box; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; corner-shape: round;
   background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 700 10px/16px var(--gal-ui-font); font-variant-numeric: tabular-nums; text-align: center; box-shadow: 0 0 0 2px var(--gal-ui-surface-2); }
-.fork-gal-widget-chip.fork-gal-widget-chip::after { content: ""; position: absolute; inset: -1px; border: 0 solid var(--gal-ui-accent); border-radius: 50%; corner-shape: round; pointer-events: none; animation: fork-gal-chip-ripple 1.3s ease-out .5s 2; }
+.fork-gal-widget-chip.fork-gal-widget-chip::after { content: ""; position: absolute; inset: -1px; border: 1.5px solid var(--gal-ui-accent); border-radius: 50%; corner-shape: round; opacity: 0; pointer-events: none; animation: fork-gal-chip-ripple 1.3s ease-out .5s 2; }
 .fork-gal-widget-chip.fork-gal-widget-chip::before { content: ""; position: absolute; top: -6px; left: -6px; width: calc(var(--gal-ui-ornament-mini-size) * .6); aspect-ratio: 1; background: var(--gal-ui-ornament-accent);
   -webkit-mask: var(--gal-ui-ornament-mini); mask: var(--gal-ui-ornament-mini); pointer-events: none; animation: var(--gal-ui-ornament-motion); }
 .fork-gal-stage.is-film .fork-gal-widget-chip.fork-gal-widget-chip { width: 30px; height: 30px; }
 .fork-gal-stage.is-film .fork-gal-widget-chip.fork-gal-widget-chip > svg { width: 16px; height: 16px; }
 @keyframes fork-gal-chip-in { from { scale: 0; } }
-@keyframes fork-gal-chip-ripple { from { border-width: 1.5px; scale: 1; } to { border-width: 0; scale: 1.8; } }
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .fork-cd :is(*, *::before, *::after), .fork-gal-widget-chip.fork-gal-widget-chip, .fork-gal-widget-chip.fork-gal-widget-chip::after { animation: none !important; transition: none !important; }
-  .fork-cd-leaf.is-top.is-flap { display: none; }
-}
+@keyframes fork-gal-chip-ripple { from { opacity: .9; scale: 1; } to { opacity: 0; scale: 1.8; } }
+  :root[data-dsh-motion="reduced"] .fork-cd :is(*, *::before, *::after), :root[data-dsh-motion="reduced"] .fork-gal-widget-chip.fork-gal-widget-chip, :root[data-dsh-motion="reduced"] .fork-gal-widget-chip.fork-gal-widget-chip::after { animation: none !important; transition: none !important; }
+  :root[data-dsh-motion="reduced"] .fork-cd-leaf.is-top.is-flap { display: none; }
 /* ==== end stage widgets ==== */
 /* ==== stage ornaments ==== */
 /* Border ornaments on the stage overlays, drawn only from the --gal-ui-ornament-* tokens. Decorative pseudo-elements (empty content, pointer-events: none) and box-shadow rings; no extra
@@ -2869,7 +2856,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-title-rule::after { top: 50%; left: 50%; translate: -50% -50%; }
 /* Narrow screens: the reading column and the CONFIG heading reach the free corners, so only the corner art stays. */
 @media (max-width: 640px) { .fork-gal-backlog::after, .fork-gal-config-frame::before, .fork-gal-config-frame::after { display: none; } }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-config-ornament::before, .fork-gal-config-ornament::after, .fork-gal-backlog::after, .fork-gal-config-frame::before, .fork-gal-config-frame::after, .fork-gal-stage .fork-gal-choice-main::after, .fork-gal-stage .fork-gal-choice.is-error > span::after, .fork-widget::after, .fork-widget-reader article::after, .fork-gal-title-rule::after { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-config-ornament::before, :root[data-dsh-motion="reduced"] .fork-gal-config-ornament::after, :root[data-dsh-motion="reduced"] .fork-gal-backlog::after, :root[data-dsh-motion="reduced"] .fork-gal-config-frame::before, :root[data-dsh-motion="reduced"] .fork-gal-config-frame::after, :root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-choice-main::after, :root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-choice.is-error > span::after, :root[data-dsh-motion="reduced"] .fork-widget::after, :root[data-dsh-motion="reduced"] .fork-widget-reader article::after, :root[data-dsh-motion="reduced"] .fork-gal-title-rule::after { animation: none; }
 /* ==== end stage ornaments ==== */
 
 
@@ -2965,7 +2952,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-glyph { position: relative; animation: fork-gal-glyph-in .22s cubic-bezier(.2, .65, .3, 1) both; }
 @keyframes fork-gal-glyph-in { from { opacity: 0; top: .16em; } to { opacity: 1; top: 0; } }
 @keyframes fork-gal-glyph-fade { from { opacity: 0; } to { opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { .fork-gal-glyph { animation-name: fork-gal-glyph-fade; } }
+:root[data-dsh-motion="reduced"] .fork-gal-glyph { animation-name: fork-gal-glyph-fade; }
 .fork-gal-next.is-waiting { visibility: hidden !important; animation: none !important; }
 /* textStyle.wrap phrase (lead 2026-10「你一 / 定会来」): the page breaks between phrases - a CJK run keeps whole up to
    punctuation or a space (keep-all), with strict kinsoku and the last lines evened out (pretty); a run wider than the line still
@@ -3118,7 +3105,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* CONFIG 「减少动态」: no rolling band, no power-on/off, no blink, a plain fade for new glyphs (one attribute above each motion
    rule). The static glass stays. Like every fork reduced-motion query, the system one is scoped to (update: none). */
 .fork-gal-stage[data-theme="crt"][data-reduced-motion]::before { display: none; animation: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-stage[data-theme="crt"]::before { display: none; animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage[data-theme="crt"]::before { display: none; animation: none; }
 .fork-gal-stage[data-theme="crt"][data-reduced-motion] .fork-gal-box .fork-gal-frame :is(.tl, .br, .sweep) { display: none; animation: none; }
 .fork-gal-stage[data-theme="crt"][data-reduced-motion]:not(.is-film):not([data-fk-skin]) .fork-gal-box.is-hidden { transform: translateX(-50%); animation: none; transition: none; }
 .fork-gal-stage[data-theme="crt"][data-reduced-motion]:not(.is-film):not([data-fk-skin]) .fork-gal-text > .fork-gal-next,
@@ -3232,11 +3219,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-theme="aero"][data-reduced-motion] { --gal-ui-next-motion: none; }
 .fork-gal-stage[data-theme="aero"][data-reduced-motion]::before,
 .fork-gal-stage[data-theme="aero"][data-reduced-motion]:not(.is-film):not([data-fk-skin]) .fork-gal-text > .fork-gal-next { animation: none; }
-.fork-gal-stage[data-theme="aero"][data-reduced-motion] .fork-gal-progress::after { left: 33%; animation: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) {
-  .fork-gal-stage[data-theme="aero"] { --gal-ui-next-motion: none; }
-  .fork-gal-stage[data-theme="aero"]::before, .fork-gal-stage[data-theme="aero"]:not(.is-film):not([data-fk-skin]) .fork-gal-text > .fork-gal-next { animation: none; }
-}
+.fork-gal-stage[data-theme="aero"][data-reduced-motion] .fork-gal-progress::after { left: 33%; transform: none; animation: none; }
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-theme="aero"] { --gal-ui-next-motion: none; }
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-theme="aero"]::before, :root[data-dsh-motion="reduced"] .fork-gal-stage[data-theme="aero"]:not(.is-film):not([data-fk-skin]) .fork-gal-text > .fork-gal-next { animation: none; }
 /* ==== end stage theme: aero ==== */
 
 /* stage-only curated skin adapter; no global preference writes. */
@@ -3287,39 +3272,42 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    flat and opaque like paper cut-outs (no transition, no CSS timer, no translucency) and stay inside the glyph's own cell: overflow: clip keeps the scrolling
    textbox's overflow unchanged, so poses are sized to read inside it rather than being cropped. The copy resets
    the inherited text-indent: classic dialogue hangs its opening quote with text-indent -1em, which shifted every
-   copy out of its clip box, so spoken lines showed nothing until each glyph settled. */
-.fork-gal-type[data-skin-reveal] .fork-gal-glyph { color: transparent; animation: none; }
-.fork-skin-glyph-paint { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
-.fork-gal-type[data-skin-reveal] .fork-skin-glyph-paint::after { content: attr(data-glyph); position: absolute; left: 0; top: 0; color: var(--gal-skin-fg); white-space: pre; text-indent: 0; pointer-events: none; transform-origin: 50% 60%; }
+   copy out of its clip box, so spoken lines showed nothing until each glyph settled.
+   The layout glyph is hidden (visibility, not a transparent colour: the skin's text-shadow halo still painted a ghost of
+   it beside the copy) and the copy paints in its place. The copy's line is centred on the glyph's box (the inline's
+   content area): placed at its top, the copy's own taller line box (the skin's line-height) dropped every entering glyph
+   by the half-leading and the clip cut off its lower part, so the newest glyphs read as blurred until they settled. */
+.fork-gal-type[data-skin-reveal] .fork-gal-glyph { visibility: hidden; animation: none; }
+.fork-skin-glyph-paint { position: absolute; inset: 0; overflow: clip; pointer-events: none; visibility: visible; }
+.fork-gal-type[data-skin-reveal] .fork-skin-glyph-paint::after { content: attr(data-glyph); position: absolute; left: 0; top: 0; bottom: 0; display: flex; align-items: center; color: var(--gal-skin-fg); white-space: pre; text-indent: 0; pointer-events: none; transform-origin: 50% 60%; }
 /* OS reduced motion (calm) keeps the stepped reveal but drops the per-glyph poses. */
-@media (prefers-reduced-motion: no-preference) {
-  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="0"]::after { filter: blur(.7px); transform: scale(1.1); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="1"]::after { filter: blur(.25px); transform: scale(1.03); }
-  .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: translateY(-.1em) scale(1.12) rotate(-4deg); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: translateY(.04em) scale(.95) rotate(2deg); }
-  .fork-gal-type[data-skin-reveal="stutter"] .fork-skin-glyph-paint[data-hop="0"]::after { color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="stamp"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: translateY(calc(var(--gal-skin-stamp-y) * .25)) scale(1.1); }
-  .fork-gal-type[data-skin-reveal="stamp"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: translateY(calc(var(--gal-skin-stamp-y) * -.05)); }
-  .fork-gal-type[data-skin-reveal="cut"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: rotate(-9deg) translate(-.04em,-.06em); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="cut"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: rotate(3deg); }
-  .fork-gal-type[data-skin-reveal="scan"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: scaleY(.3); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="scan"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: scaleY(1.1); }
-  .fork-gal-type[data-skin-reveal="scrawl"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: skewX(-16deg) translateX(-.06em); color: var(--gal-skin-flash); }
-  .fork-gal-type[data-skin-reveal="scrawl"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: skewX(-5deg); }
+  /* ink soaks in around a sharp stroke: a halo of the flash ink that shrinks as the glyph lands (a blur filter made
+     the very glyphs being read unreadable). */
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: scale(1.06); color: var(--gal-skin-flash); text-shadow: 0 0 .14em color-mix(in srgb, var(--gal-skin-flash) 55%, transparent); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="ink"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: scale(1.02); text-shadow: 0 0 .06em color-mix(in srgb, var(--gal-skin-flash) 40%, transparent); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: translateY(-.1em) scale(1.12) rotate(-4deg); color: var(--gal-skin-flash); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="pop"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: translateY(.04em) scale(.95) rotate(2deg); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="stutter"] .fork-skin-glyph-paint[data-hop="0"]::after { color: var(--gal-skin-flash); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="stamp"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: translateY(calc(var(--gal-skin-stamp-y) * .25)) scale(1.1); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="stamp"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: translateY(calc(var(--gal-skin-stamp-y) * -.05)); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="cut"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: rotate(-9deg) translate(-.04em,-.06em); color: var(--gal-skin-flash); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="cut"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: rotate(3deg); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="scan"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: scaleY(.3); color: var(--gal-skin-flash); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="scan"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: scaleY(1.1); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="scrawl"] .fork-skin-glyph-paint[data-hop="0"]::after { transform: skewX(-16deg) translateX(-.06em); color: var(--gal-skin-flash); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-reveal="scrawl"] .fork-skin-glyph-paint[data-hop="1"]::after { transform: skewX(-5deg); }
   /* textFx.poses (skin-interface.md §18 E1): the skin's own entrance poses replace the reveal's two (stageSkinGlyphPoses
      tokens, one rule per pose index); emphasis jitter adds the glyph's seeded offset while it enters (--gj-x / --gj-y,
      the individual translate composes with any pose); emphasis none enters in the body ink, ink in the flash. */
-  .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint:is([data-hop="0"], [data-hop="1"], [data-hop="2"], [data-hop="3"])::after { transform: var(--gal-hop-t); filter: var(--gal-hop-f); color: var(--gal-hop-c); }
-  .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="0"] { --gal-hop-t: var(--gal-hop-0-t); --gal-hop-f: var(--gal-hop-0-f); --gal-hop-c: var(--gal-hop-0-c); }
-  .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="1"] { --gal-hop-t: var(--gal-hop-1-t); --gal-hop-f: var(--gal-hop-1-f); --gal-hop-c: var(--gal-hop-1-c); }
-  .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="2"] { --gal-hop-t: var(--gal-hop-2-t); --gal-hop-f: var(--gal-hop-2-f); --gal-hop-c: var(--gal-hop-2-c); }
-  .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="3"] { --gal-hop-t: var(--gal-hop-3-t); --gal-hop-f: var(--gal-hop-3-f); --gal-hop-c: var(--gal-hop-3-c); }
-  .fork-gal-type[data-skin-poses="1"] .fork-skin-glyph-paint[data-hop="1"]::after, .fork-gal-type[data-skin-poses="2"] .fork-skin-glyph-paint[data-hop="2"]::after,
-  .fork-gal-type[data-skin-poses="3"] .fork-skin-glyph-paint[data-hop="3"]::after { transform: none; filter: none; color: var(--gal-skin-fg); }
-  .fork-gal-type[data-skin-emphasis="jitter"] .fork-skin-glyph-paint[style]::after { translate: var(--gj-x) var(--gj-y); }
-  .fork-gal-type[data-skin-emphasis="none"] .fork-skin-glyph-paint::after { color: var(--gal-skin-fg); }
-  .fork-gal-type[data-skin-emphasis="ink"]:not([data-skin-poses]) .fork-skin-glyph-paint[data-hop="0"]::after { color: var(--gal-skin-flash); }
-}
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint:is([data-hop="0"], [data-hop="1"], [data-hop="2"], [data-hop="3"])::after { transform: var(--gal-hop-t); filter: var(--gal-hop-f); color: var(--gal-hop-c); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="0"] { --gal-hop-t: var(--gal-hop-0-t); --gal-hop-f: var(--gal-hop-0-f); --gal-hop-c: var(--gal-hop-0-c); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="1"] { --gal-hop-t: var(--gal-hop-1-t); --gal-hop-f: var(--gal-hop-1-f); --gal-hop-c: var(--gal-hop-1-c); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="2"] { --gal-hop-t: var(--gal-hop-2-t); --gal-hop-f: var(--gal-hop-2-f); --gal-hop-c: var(--gal-hop-2-c); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses] .fork-skin-glyph-paint[data-hop="3"] { --gal-hop-t: var(--gal-hop-3-t); --gal-hop-f: var(--gal-hop-3-f); --gal-hop-c: var(--gal-hop-3-c); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses="1"] .fork-skin-glyph-paint[data-hop="1"]::after, :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses="2"] .fork-skin-glyph-paint[data-hop="2"]::after, :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-poses="3"] .fork-skin-glyph-paint[data-hop="3"]::after { transform: none; filter: none; color: var(--gal-skin-fg); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-emphasis="jitter"] .fork-skin-glyph-paint[style]::after { translate: var(--gj-x) var(--gj-y); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-emphasis="none"] .fork-skin-glyph-paint::after { color: var(--gal-skin-fg); }
+  :root:not([data-dsh-motion="reduced"]) .fork-gal-type[data-skin-emphasis="ink"]:not([data-skin-poses]) .fork-skin-glyph-paint[data-hop="0"]::after { color: var(--gal-skin-flash); }
 
 
 /* ==== stage skin: ADV layouts ==== */
@@ -3642,7 +3630,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-menu-fold-arrow { width: 1.05em; height: .9em; background: currentColor; clip-path: polygon(0 50%, 48% 0, 48% 30%, 100% 30%, 100% 70%, 48% 70%, 48% 100%); }
 .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold:hover { filter: brightness(1.08); transform: translateY(-1px); }
 .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold:focus-visible { outline: 2px solid var(--gal-skin-qm-fg); outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) { .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold { transition: none; } .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold:hover { transform: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold { transition: none; } :root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-topbar .fork-gal-menu-fold:hover { transform: none; }
 
 @media (max-width: 640px) {
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-layout="scrim"]:not(.is-film) .fork-gal-box { --adv-side: 22px; --adv-end: 52px; }
@@ -4877,16 +4865,14 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 /* textStyle.narration (§18 N9): narration's own ink - the box's narration pages and the backlog's narration rows. */
 .fork-gal-stage[data-fk-skin-narration-ink]:not(.is-film) .fork-gal-box.is-narration .fork-gal-text, .fork-gal-stage[data-fk-skin-narration-ink] .fork-gal-backlog-row.is-narration .fork-gal-backlog-text { color: var(--gal-skin-narration); }
 /* the system's reduced-motion preference alone (CONFIG 减少动态 off): the page shows at once and the plate fades in, no scale. */
-@media (prefers-reduced-motion: reduce) {
-  .fork-gal-stage[data-fk-skin-box-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box:not(.is-awaiting) > .fork-skin-frame { animation: none; }
-  .fork-gal-stage[data-fk-skin-name-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-name { animation: fork-skin-tx-fade-in 150ms both; }
-}
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-box-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box:not(.is-awaiting) > .fork-skin-frame { animation: none; }
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-name-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-name { animation: fork-skin-tx-fade-in 150ms both; }
 /* art portrait frame motion (skin-interface.md §18 N9 art.portrait.frame.motion): the frame and its face enter together with a
    new speaker's face (GalSide's data-face-in, a / b by turn so the next new face restarts it; poses in % of the frame);
    a snap, skip, history and 减少动态 leave it at rest; the system's reduced-motion preference fades it in instead. */
 .fork-gal-stage[data-fk-skin-portrait-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in="a"] { animation: fork-skin-face-in-a var(--art-face-motion-ms) both; }
 .fork-gal-stage[data-fk-skin-portrait-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in="b"] { animation: fork-skin-face-in-b var(--art-face-motion-ms) both; }
-@media (prefers-reduced-motion: reduce) { .fork-gal-stage[data-fk-skin-portrait-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in] { animation: fork-skin-tx-fade-in 150ms both; } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-portrait-motion]:not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in] { animation: fork-skin-tx-fade-in 150ms both; }
 /* layer face (skin-interface.md §18 N12): the frame stays still and only the entering face moves (its keyframes in % of the
    face square, the window cut riding with it); with leave the face it replaces stays shown for its own poses (behind the new
    one) instead of vanishing. The side itself never animates; a snap drops the leaving face (GalSide) and the new face
@@ -4897,10 +4883,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film) .fork-gal-box .fork-gal-side.is-on[data-face-in][data-face-wait] > .fork-gal-side-img:not([data-out]) { animation-play-state: paused; }
 .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-fk-skin-portrait-leave][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side[data-face-in] > .fork-gal-side-img[data-out="slide"] {
   display: block; visibility: visible; animation: fork-skin-face-out var(--art-face-leave-ms) both; }
-@media (prefers-reduced-motion: reduce) {
-  .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in] > .fork-gal-side-img:not([data-out]) { animation: fork-skin-tx-fade-in 150ms both; }
-  .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-fk-skin-portrait-leave][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side[data-face-in] > .fork-gal-side-img[data-out="slide"] { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side.is-on[data-face-in] > .fork-gal-side-img:not([data-out]) { animation: fork-skin-tx-fade-in 150ms both; }
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-portrait-motion="face"][data-fk-skin-portrait-leave][data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-portrait="avatar"][data-fk-skin-portrait-frame]:not([data-fk-skin-layout="slash"]):not(.is-film):not([data-reduced-motion]) .fork-gal-box .fork-gal-side[data-face-in] > .fork-gal-side-img[data-out="slide"] { display: none; }
 /* until the new face is decoded and shown (GalSide data-face-wait) the frame holds its first pose; then it plays from there. */
 .fork-gal-stage[data-fk-skin-portrait-motion] .fork-gal-box .fork-gal-side.is-on[data-face-in][data-face-wait] { animation-play-state: paused; }
 .fork-gal-stage[data-fk-skin-portrait-motion] .fork-gal-box .fork-gal-side.is-on[data-face-in] { will-change: transform; }
@@ -5045,11 +5029,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-reduced-motion] .fork-skin-sweep { display: none; }
 /* CONFIG 减少动态: the engine's own open motions too (the backlog's downward clip wipe, the menu and CONFIG sheet) - no transition. */
 .fork-gal-stage[data-reduced-motion] :is(.fork-gal-backlog, .fork-gal-menu, .fork-gal-config-sheet) { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .fork-gal-stage[data-fk-tx] { --txr-in: fork-skin-tx-fade-in; --txr-out: fork-skin-tx-fade-out; --txr-ms: 150ms; --txr-delay: 0ms; --txr-pick: 150;
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-tx] { --txr-in: fork-skin-tx-fade-in; --txr-out: fork-skin-tx-fade-out; --txr-ms: 150ms; --txr-delay: 0ms; --txr-pick: 150;
     --txr-slide-in: none; --txr-slide-out: none; --txr-veil-in: none; --txr-veil-out: none; }
-  .fork-skin-sweep { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-skin-sweep { display: none; }
 /* ==== end stage skin: transitions ==== */
 
 /* ==== stage skin: device parts ==== */
@@ -5337,11 +5319,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-entry-part[data-fk-part="frames"] { background-size: var(--art-spinner-sheet); background-position: 0 0;
   animation: var(--art-spinner-animation) var(--art-spinner-t) step-end var(--art-spinner-loop, infinite) forwards; }
 .fork-gal-stage:is([data-reduced-motion], [data-entry="ready"]) > .fork-gal-entry-overlay .fork-gal-entry-part { animation: none; }
-@media (prefers-reduced-motion: reduce) { .fork-gal-entry-part { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-entry-part { animation: none; }
 .fork-gal-stage:is([data-reduced-motion], [data-entry="ready"]) > .fork-gal-entry-overlay[data-fk-skin-spinner] .fork-gal-entry-spinner { animation: none; }
-@media (prefers-reduced-motion: reduce) {
-  .fork-gal-entry-overlay[data-fk-skin-spinner] .fork-gal-entry-spinner { animation: none; }
-}
+  :root[data-dsh-motion="reduced"] .fork-gal-entry-overlay[data-fk-skin-spinner] .fork-gal-entry-spinner { animation: none; }
 @keyframes fork-skin-spinner-pulse { 50% { opacity: .35; } }
 /* art.backlog.decor loops (theme.css 「art backlog decor」): scale and opacity only, so a parts entrance pose on the layer box stays its own. */
 @keyframes fork-bl-decor-pulse { 50% { scale: 1.3; } }
@@ -5397,7 +5377,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    column's right edge and centred on the text block's line (owner 11-20, SIF: 「铅笔和旋转按钮应该向右对齐，size 也得 align」). */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices { --cu: calc(var(--gal-ui-choice-size) / var(--art-choice-font)); --art-cg: var(--art-choice-gap); --art-choice-edit: var(--gal-ui-choice-tool);
   --art-choice-cy: calc(50% + (var(--art-choice-y) - var(--art-choice-h) / 2) * var(--cu));
-  display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: round(calc(max(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px))); }
+  display: grid; grid-template-columns: 1fr 1fr; grid-auto-flow: row dense; gap: round(calc(max(0, var(--art-cg)) * var(--cu)), calc(2 * var(--fk-step, 1px)));
+  /* A row is never shorter than its words or its field: Safari sizes an auto row of this height-capped, scrolling list to
+     the bar's min-height alone, so wrapped suggestions and a growing 自由输入 spilt over the rows around them (iPhone 12-03). */
+  grid-auto-rows: minmax(min-content, auto); }
 /* Default glyph controls follow the art text scale: the ✎ / ↻ glyph draws as large as the words' ink (its 24-unit icon
    inks about 0.8 of its box, a CJK word about 0.9 of its em; owner 11-20: 「icon 应该大致和文字差不多大」), its box
    never under a 44 px target, the glyph never under 23 px (a phone's small words keep a thumb-sized mark, approved the
@@ -5444,7 +5427,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   --fk-snap-h: 0px; /* A snapped list height must not become every row's inherited minimum. */
   position: relative; box-sizing: border-box; display: flex; align-items: center; justify-content: center; min-height: max(44px, round(calc(var(--art-choice-h) * var(--cu)), calc(2 * var(--fk-step, 1px))), var(--fk-snap-h, 0px));
   margin: 0; padding: 0; border: 0 none; border-radius: 0; background: none; box-shadow: none; -webkit-mask: none; mask: none;
-  border-image: var(--art-choice) var(--art-choice-st) var(--art-choice-sr) var(--art-choice-sb) var(--art-choice-sl) fill / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch;
+  border-image: var(--art-choice) var(--art-choice-slice) fill / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch;
   --art-choice-controls: var(--art-choice-ink, var(--gal-skin-accent));
   color: var(--art-choice-ink, var(--gal-skin-fg)); pointer-events: auto; transition: none; }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-compact { border-image: none; }
@@ -5519,7 +5502,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-focus]:not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact):is(:focus-within, .is-picked) { border-image-source: none; }
 .fork-gal-stage[data-fk-skin-choices]:is([data-fk-skin-choices-focus], [data-fk-skin-choices-hover]):not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art { display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none; color: transparent; --art-choice-controls: none; }
 .fork-gal-stage[data-fk-skin-choices]:is([data-fk-skin-choices-focus], [data-fk-skin-choices-hover]):not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art > i { position: absolute; inset: 0; will-change: opacity; }
-.fork-gal-stage[data-fk-skin-choices]:is([data-fk-skin-choices-focus], [data-fk-skin-choices-hover]):not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art > i > i { position: absolute; inset: 0; border-image: var(--art-choice) var(--art-choice-st) var(--art-choice-sr) var(--art-choice-sb) var(--art-choice-sl) fill / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch; }
+.fork-gal-stage[data-fk-skin-choices]:is([data-fk-skin-choices-focus], [data-fk-skin-choices-hover]):not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art > i > i { position: absolute; inset: 0; border-image: var(--art-choice) var(--art-choice-slice) fill / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch; }
 .fork-gal-stage[data-fk-skin-choices]:is([data-fk-skin-choices-focus], [data-fk-skin-choices-hover]):not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art[data-fk-layer] > :is(.is-focus, .is-hover) { opacity: 0; }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-focus]:not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art > .is-focus > i { border-image-source: var(--art-choice-focus); }
 .fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-hover]:not([data-fk-skin-choices-tint], .is-film) .fork-gal-choices > .fork-gal-choice:not(.is-editing, .is-error, .is-compact) > .fork-gal-choice-art > .is-hover > i { border-image-source: var(--art-choice-hover); }
@@ -5568,7 +5551,19 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-free:not(.is-editing, [data-edited], :hover, :focus-within) { color: var(--art-choice-ink, var(--gal-skin-muted)); }
 /* The field: the bar holds the textarea in its column and the send icon at the column's end. */
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing { box-shadow: none; }
-.fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { padding: calc(12 * var(--cu)) 0; color: var(--art-choice-ink, var(--gal-skin-fg)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-fg)); caret-color: var(--art-choice-controls); }
+/* What the player types reads at the skin's body line height (textStyle.lineHeight), line under line from the top: the bar's
+   pitch is the original's spacing of its suggestions (a skin may space them wide), not of a paragraph being typed. The
+   field's room on the bar (--art-choice-d, the band around y) takes that line's half-leading, so its lines stay inside the band. */
+.fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing { --art-choice-lead: calc(var(--art-choice-font) * (var(--gal-skin-line-height) - 1) / 2);
+  --art-choice-d: calc(min(var(--art-choice-y) - var(--art-choice-top, 12 + var(--art-choice-lead)), var(--art-choice-bottom, var(--art-choice-h) - 12 - var(--art-choice-lead)) - var(--art-choice-y)) + var(--art-choice-lead)); }
+.fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-editing .fork-gal-choice-input { line-height: var(--gal-skin-line-height); padding: calc(12 * var(--cu)) 0; color: var(--art-choice-ink, var(--gal-skin-fg)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-fg)); caret-color: var(--art-choice-controls); }
+/* 发送 stays where it stood on the one-line bar - centred on the text centre y, measured from the bar's bottom - so a growing
+   field takes it down with its bottom edge, as the default look's badge (「stage choices」); it never floats mid-field. A wider gap
+   before it keeps a tilted bar's (art.choices.tilt) taller field clear of it. */
+.fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-tool], .is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
+  align-self: flex-end; margin-inline-start: .8em; margin-block: 0 calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2 - max(0, var(--art-choice-h) - var(--art-choice-y) - var(--art-choice-d) - 12) * var(--cu)); }
+.fork-gal-stage[data-fk-skin-choices][data-fk-skin-choices-tool]:not(.is-film) .fork-gal-choices > .fork-gal-choice.is-editing > .fork-gal-choice-tool {
+  top: auto; bottom: calc((var(--art-choice-h) - var(--art-choice-y)) * var(--cu) - var(--gal-ui-choice-tool) / 2); translate: none; }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice-input::placeholder { color: var(--art-choice-ink, var(--gal-skin-muted)); -webkit-text-fill-color: var(--art-choice-ink, var(--gal-skin-muted)); }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-error > span { padding: 0 0 0 1.25em; }
 .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices .fork-gal-choice.is-error .fork-gal-choice-edit[data-action="retry"] { min-width: 44px; min-height: 44px; color: var(--art-choice-controls); border-color: currentColor; font-size: max(var(--gal-ui-choice-size), calc(var(--art-choice-font) * var(--cu) * .65)); }
@@ -5607,7 +5602,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-skin-choices-tint][data-speaker-tint]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(.is-compact, :has(> :first-child:disabled)) { isolation: isolate; }
 .fork-gal-stage[data-fk-skin-choices-tint][data-speaker-tint]:not(.is-film) .fork-gal-choices > .fork-gal-choice:not(.is-compact, :has(> :first-child:disabled))::before {
   content: ""; display: block; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--speaker-tint); mix-blend-mode: color;
-  -webkit-mask-box-image: var(--art-choice-tint, none) var(--art-choice-st) var(--art-choice-sr) var(--art-choice-sb) var(--art-choice-sl) / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch; }
+  -webkit-mask-box-image: var(--art-choice-tint, none) var(--art-choice-slice) / round(calc(var(--art-choice-st) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sr) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sb) * var(--cu)), var(--fk-step, 1px)) round(calc(var(--art-choice-sl) * var(--cu)), var(--fk-step, 1px)) stretch; }
 .fork-gal-stage[data-fk-skin-choices-tint][data-fk-skin-choices-tool][data-speaker-tint]:not(.is-film) .fork-gal-choices .fork-gal-choice-tool:not(:disabled)::before {
   content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: var(--speaker-tint); mix-blend-mode: color;
   -webkit-mask: var(--art-choice-tool-tint, linear-gradient(transparent, transparent)) 0 0 / 100% 100% no-repeat; mask: var(--art-choice-tool-tint, linear-gradient(transparent, transparent)) 0 0 / 100% 100% no-repeat; }
@@ -6078,7 +6073,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-decor[data-fk-layer] > i[data-motion="pulse"] { animation: fork-bl-decor-pulse var(--bd-period) ease-in-out var(--bd-delay) infinite; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-decor[data-fk-layer] > i[data-motion="ping"] { opacity: 0; animation: fork-bl-decor-ping var(--bd-period) cubic-bezier(.2, .6, .35, 1) var(--bd-delay) infinite; }
   .fork-gal-stage[data-reduced-motion][data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-decor[data-fk-layer] > i { animation: none; }
-  @media (prefers-reduced-motion: reduce) { .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-decor[data-fk-layer] > i { animation: none; } }
+  :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-decor[data-fk-layer] > i { animation: none; }
   /* Backlog: the list in its rect; every entry the original's head (voice control, name over its frame and rule) and text. */
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-list { position: absolute; flex: none; box-sizing: border-box; left: calc(var(--gx) + var(--art-bl-list-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-list-y) * var(--mu));
     width: calc(var(--art-bl-list-w) * var(--mu)); height: calc(var(--art-bl-list-h) * var(--mu)); -webkit-mask-image: none; mask-image: none; }
@@ -6732,7 +6727,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-config .fork-gal-config-row:nth-of-type(2) { --cs-n: 0; } .fork-gal-config .fork-gal-config-row:nth-of-type(3) { --cs-n: 1; } .fork-gal-config .fork-gal-config-row:nth-of-type(4) { --cs-n: 2; }
 .fork-gal-config .fork-gal-config-row:nth-of-type(5) { --cs-n: 3; } .fork-gal-config .fork-gal-config-row:nth-of-type(6) { --cs-n: 4; } .fork-gal-config .fork-gal-config-row:nth-of-type(7) { --cs-n: 5; }
 .fork-gal-stage[data-reduced-motion][data-fk-cs] > .fork-gal-config :is(.fork-gal-config-row, .fork-gal-config-sheet) { animation: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-stage[data-fk-cs] > .fork-gal-config :is(.fork-gal-config-row, .fork-gal-config-sheet) { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-cs] > .fork-gal-config :is(.fork-gal-config-row, .fork-gal-config-sheet) { animation: none; }
 /* frame.tilt: the sheet turned in depth (a card held in the air) on wide frames; a still pose, composed with its entrance transform. */
 .fork-gal-stage[data-fk-cs-tilt] > .fork-gal-config:not([data-layout="compact"]) { perspective: calc(1800 * var(--gal-cfg-k)); }
 .fork-gal-stage[data-fk-cs-tilt] > .fork-gal-config:not([data-layout="compact"]) .fork-gal-config-sheet { rotate: var(--cs-tilt); }
@@ -6751,7 +6746,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-fk-cs-drift~="back"] > .fork-gal-config::before { animation: fork-cs-amb-back var(--cs-amb-back-period) linear infinite; will-change: transform; }
 .fork-gal-stage[data-fk-cs-drift~="panel"] > .fork-gal-config .fork-gal-config-sheet::after { animation: fork-cs-amb-panel var(--cs-amb-panel-period) linear infinite; }
 .fork-gal-stage[data-reduced-motion][data-fk-cs-drift] > .fork-gal-config::before, .fork-gal-stage[data-reduced-motion][data-fk-cs-drift] > .fork-gal-config .fork-gal-config-sheet::after { animation: none; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-gal-stage[data-fk-cs-drift] > .fork-gal-config::before, .fork-gal-stage[data-fk-cs-drift] > .fork-gal-config .fork-gal-config-sheet::after { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-cs-drift] > .fork-gal-config::before, :root[data-dsh-motion="reduced"] .fork-gal-stage[data-fk-cs-drift] > .fork-gal-config .fork-gal-config-sheet::after { animation: none; }
 @keyframes fork-cs-drawer { from { transform: translateX(-36px); } }
 @keyframes fork-cs-drawer-end { from { transform: translateX(36px); } }
 @property --cs-fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
@@ -7545,7 +7540,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-widget-context-grab{justify-self:center;width:36px;height:4px;margin:2px 0 6px;border-radius:2px;background:color-mix(in srgb,var(--gal-ui-line) 70%,var(--gal-ui-surface))}
 @keyframes fork-widget-context-in{from{transform:translateY(-4px)}to{transform:none}}
 @keyframes fork-widget-context-rise{from{transform:translateY(18px)}to{transform:none}}
-@media (prefers-reduced-motion:reduce){.fork-widget-context{animation:none}}
+:root[data-dsh-motion="reduced"] .fork-widget-context {animation:none}
 /* Topbar mod launcher (stage-mod-menu): one HUD icon button like 电影模式 - ink on the scene with the
    top chrome's halo, a solid chip only on hover / focus / open, accent ink + dot while its single mod is open, an accent
    bead when something is unread. Several mods open one sheet: one opaque stage surface with one hairline,
@@ -7602,7 +7597,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    whole box is put away (the original's HidePrinter) and the page's words wait for its end (GalTypewriter hold). */
 .fork-gal-stage[data-fk-dialogue-held] .fork-gal-box { visibility: hidden; }
 .fork-gal-stage[data-reduced-motion] .fork-skin-item { --fork-skin-item-travel: 0; }
-@media (prefers-reduced-motion: reduce) and (update: none) { .fork-skin-item { --fork-skin-item-travel: 0; } }
+:root[data-dsh-motion="reduced"] .fork-skin-item { --fork-skin-item-travel: 0; }
 
 /* Mod UI bands: stage-overlay < CG/presentation < audience < host input/menu. */
 .fork-gal-stage > .fork-item-showcase, .fork-gal-stage > .fork-item-history { z-index: 2; }
@@ -7620,264 +7615,6 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage.is-ui-hidden > :is(.fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls),
 .fork-gal-stage.is-ui-hidden > .fork-widget-layer .fork-widget-panel:not([data-presentation="open"]) { visibility: hidden; pointer-events: none; }
 
-
-
-/* Stage: on the text box's top edge, out of its flow (the box never moves or re-wraps); details open upward. */
-.fork-gal-stage .fork-gal-box > .fork-roll-list { position: absolute; right: var(--box-pad, 16px); bottom: calc(100% + 8px); z-index: 4; align-items: flex-end; width: max-content; max-width: min(72%, 460px); margin: 0; }
-/* The list's own box takes no clicks: a card hidden while its roll plays must not cover the result page beneath it. */
-.fork-gal-stage .fork-gal-box > .fork-roll-list { pointer-events: none; }
-.fork-gal-stage .fork-gal-box > .fork-roll-list > * { pointer-events: auto; }
-/* A long list of choices scrolls within the card, so the card stays short and its confirm in view. */
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check-buttons { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll { --fork-ink: var(--gal-ui-ink); --fork-ink-2: var(--gal-ui-ink-2); --fork-ink-3: var(--gal-ui-ink-2); --fork-hover: var(--gal-ui-hover); --fork-focus: var(--gal-ui-focus); --fork-font-ui: var(--gal-ui-font);
-  --roll-critical: var(--gal-ui-accent); --roll-success: var(--gal-ui-ink); --roll-costly: var(--gal-ui-widget-warning); --roll-failure: var(--gal-ui-ink-2); --roll-fumble: var(--gal-ui-widget-pink);
-  background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); font-size: var(--gal-ui-meta-size); }
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll-head { min-height: 30px; }
-/* The strip's one-shot end: the reader moved to another page. */
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll.is-leaving { opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
-/* 履历: the check's line among the round's rows, in the panel's normal ink (a text card's row layout, not its muted tone). */
-.fork-gal-backlog-roll { --roll-critical: var(--gal-ui-accent); --roll-success: var(--gal-ui-ink); --roll-costly: var(--gal-ui-widget-warning); --roll-failure: var(--gal-ui-ink-2); --roll-fumble: var(--gal-ui-widget-pink);
-  align-items: center; color: var(--gal-ui-ink); }
-.fork-gal-backlog-roll > .fork-icon { flex: none; width: max(16px, calc(var(--bl-body-fs) * .86)); height: max(16px, calc(var(--bl-body-fs) * .86)); }
-.fork-gal-stage.is-film .fork-gal-box > .fork-roll-list { display: none; }
-/* The stage's notice of what changed (mods/dice/client/check.js CheckNotices; owner 11-25): a classic galgame system notice -
-   one band per change slides in at the top left over the scene, holds and fades, in the skin's own surface, ink and fonts. */
-.fork-gal-stage > .fork-check-notices { position: absolute; left: 0; top: 9%; z-index: 6; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
-.fork-check-notices:empty { display: none; }
-.fork-check-notice-group { display: contents; }
-.fork-check-notice { display: flex; align-items: baseline; gap: .6em; width: max-content; max-width: min(72vw, 640px); padding: 8px 3.2em 8px 1.4em;
-  color: var(--gal-ui-ink); font-family: var(--gal-ui-font); font-size: var(--gal-ui-choice-size); text-shadow: var(--gal-ui-text-shadow);
-  background: linear-gradient(90deg, var(--gal-ui-surface) 0%, var(--gal-ui-surface) 62%, transparent 100%);
-  animation: fork-check-notice 5.2s ease-out calc(var(--notice-index) * .18s) both; }
-.fork-check-notice-who, .fork-check-notice.is-text .fork-check-notice-value { font-family: var(--gal-ui-title-font, var(--gal-ui-font)); font-size: calc(var(--gal-ui-choice-size) * 1.4); }
-.fork-check-notice-who { color: var(--gal-ui-accent); }
-.fork-check-notice-what { color: var(--gal-ui-ink-2); }
-.fork-check-notice.is-up .fork-check-notice-value { color: var(--gal-ui-accent); font-size: calc(var(--gal-ui-choice-size) * 1.2); }
-.fork-check-notice.is-down .fork-check-notice-value { color: var(--gal-ui-muted); font-size: calc(var(--gal-ui-choice-size) * 1.2); }
-@keyframes fork-check-notice { 0% { opacity: 0; transform: translateX(-24px); } 7% { opacity: 1; transform: none; } 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
-.fork-gal-stage.is-film > .fork-check-notices { display: none; }
-@media (max-width: 720px) { .fork-gal-stage .fork-gal-box > .fork-roll-list { max-width: calc(100% - 2 * var(--box-pad, 16px)); } .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll-head { min-height: 36px; } }
-/* The ledger card (dsh.dice option result.card: ledger; mods/dice/client/check.js CheckLedger): a ruled form - a head of
-   cells (tags, title, id) over one row read as a sum: the dice that do not count (small, outlined) | the dice that counted
-   as rolled (filled in the mark colour) | each step the rules took | the main number | the outcome on its tone. */
-.fork-check.is-ledger { --check-tone: var(--gal-ui-ink); --check-rule: 2px solid var(--gal-ui-ink); --check-hair: color-mix(in srgb, var(--gal-ui-ink) 35%, var(--gal-ui-surface)); }
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-ledger {
-  width: min(460px, 100%); padding: 0; border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); }
-.fork-check.is-ledger[data-tone="great"] { --check-tone: var(--gal-check-tone-great); }
-.fork-check.is-ledger[data-tone="good"] { --check-tone: var(--gal-check-tone-good); }
-.fork-check.is-ledger[data-tone="mixed"] { --check-tone: var(--gal-check-tone-mixed); }
-.fork-check.is-ledger[data-tone="bad"] { --check-tone: var(--gal-check-tone-bad); }
-.fork-check.is-ledger[data-tone="terrible"] { --check-tone: var(--gal-check-tone-terrible); }
-.fork-check-ledger-head { display: flex; align-items: stretch; width: 100%; min-height: 30px; margin: 0; padding: 0; border: 0; border-bottom: var(--check-rule); border-radius: 0; background: none;
-  color: var(--gal-ui-ink-2); font: 700 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); text-align: left; cursor: pointer; }
-.fork-check-ledger-head:hover { background: var(--gal-ui-hover); }
-.fork-check-ledger-head:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }
-.fork-check-ledger-head > span { display: flex; align-items: center; padding: 2px 8px; border-right: 1px solid var(--check-hair); }
-.fork-check-ledger-tag { background: var(--check-tag, var(--gal-ui-ink)); color: var(--gal-ui-surface); border-right: 0 !important; }
-.fork-check-ledger-id { margin-left: auto; border-right: 0 !important; border-left: 1px solid var(--check-hair); font-weight: 500; font-variant-numeric: tabular-nums; }
-.fork-check-ledger-row { display: flex; align-items: stretch; min-height: 52px; }
-.fork-check-ledger-row > div { display: flex; align-items: center; justify-content: center; padding: 6px; border-right: 1px solid var(--check-hair); }
-.fork-check-ledger-miss { flex: 1 1 auto; flex-wrap: wrap; gap: 1px; min-width: 0; justify-content: flex-start !important; border-right: var(--check-rule) !important; }
-.fork-check-ledger-hit { flex: none; gap: 3px; background: color-mix(in srgb, var(--fork-check-mark, var(--check-tone)) 9%, var(--gal-ui-surface)); }
-.fork-check-ledger-step { flex: none; flex-direction: column; gap: 2px; padding: 0 6px !important; }
-.fork-check-ledger-step > b { font: 900 calc(var(--gal-ui-choice-size) * 1.2)/1 var(--gal-ui-title-font); }
-.fork-check-ledger-step > small { font: 700 var(--gal-ui-meta-size)/1 var(--gal-ui-font); white-space: nowrap; }
-.fork-check-ledger-sum { flex: none; flex-direction: column; min-width: 54px; border-right: var(--check-rule) !important; color: var(--check-tone); }
-.fork-check-ledger-sum > b { font: 900 calc(var(--gal-ui-choice-size) * 2.2)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
-.fork-check-ledger-sum > small { color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); white-space: nowrap; }
-.fork-check-ledger-verdict { position: relative; flex: none; min-width: 96px; padding: 6px 12px !important; border-right: 0 !important; background: var(--check-tone); color: var(--gal-ui-surface);
-  font: 900 calc(var(--gal-ui-choice-size) * 1.6)/1.05 var(--gal-ui-title-font); letter-spacing: .06em; white-space: nowrap; }
-.fork-check.is-ledger[data-tone="great"] .fork-check-ledger-verdict { background: repeating-linear-gradient(-60deg, var(--check-tone) 0 18px, color-mix(in srgb, var(--check-tone) 80%, var(--gal-ui-ink)) 18px 20px);
-  box-shadow: inset 0 -6px 0 var(--gal-dice-gold); letter-spacing: .02em; }
-.fork-check-ledger-pending { position: absolute; right: 0; top: 0; padding: 1px 6px; background: var(--gal-dice-gold); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); letter-spacing: 0; }
-.fork-check.is-awaiting .fork-check-ledger-verdict { padding-top: 18px !important; }
-/* The dice in the ledger: the top face only (no corner numbers, no band); counted faces filled, the rest outlined and small. */
-.fork-check.is-ledger :is(.fork-check-d4-band, .fork-check-d4-window, .fork-check-d4-corner) { display: none; }
-.fork-check.is-ledger .fork-check-d4-face { fill: var(--gal-ui-surface); stroke: var(--check-hair); stroke-width: 6; stroke-linejoin: round; }
-.fork-check.is-ledger .fork-check-d4 text { fill: color-mix(in srgb, var(--gal-ui-ink) 60%, var(--gal-ui-surface)); }
-.fork-check-ledger-miss :is(.fork-check-d4, .fork-check-d8) { width: 26px; height: 23px; }
-.fork-check-ledger-hit :is(.fork-check-d4, .fork-check-d8) { width: 36px; height: 32px; }
-.fork-check-ledger-hit .fork-check-d4.is-marked .fork-check-d4-face { fill: var(--fork-check-mark, var(--check-tone)); stroke: var(--fork-check-mark, var(--check-tone)); }
-.fork-check-ledger-hit .fork-check-d4.is-marked text { fill: var(--gal-ui-surface); }
-.fork-check.is-ledger .is-changed { outline: 1.5px dashed var(--gal-ui-ink-2); outline-offset: 1px; }
-.fork-check.is-ledger .fork-check-strike { stroke: var(--gal-ui-ink); stroke-width: 8; }
-.fork-check-ledger-none { width: 30px; height: 26px; overflow: visible; fill: none; stroke: var(--check-hair); stroke-width: 6; stroke-dasharray: 10 7; stroke-linejoin: round; }
-div.fork-check-ledger-head { cursor: default; }
-div.fork-check-ledger-head:hover { background: none; }
-/* A ruling without dice once settled (CheckNoteLedger): one cell per change, the amount large (a rise in the mark
-   colour) and what it is small; the cells wrap in ruled rows. */
-.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-note { width: min(460px, 86vw); max-width: 100%; }
-.fork-check-ledger-changes { display: grid; grid-template-columns: repeat(auto-fill, minmax(9em, 1fr)); overflow: hidden; }
-.fork-check-ledger-change { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; padding: 6px 10px; box-shadow: 1px 0 0 var(--check-hair), 0 1px 0 var(--check-hair); }
-.fork-check-ledger-change > b { color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.4)/1.05 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.fork-check-ledger-change.is-up > b { color: var(--fork-check-mark, var(--gal-ui-accent)); }
-.fork-check-ledger-change > small { color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); overflow-wrap: anywhere; }
-/* A record without dice (a settlement): its report rows are the cells, value large and label small. */
-.fork-check-ledger-row.is-report > .fork-check-ledger-cell { flex: 1 1 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; padding: 6px 10px; }
-.fork-check-ledger-cell > b { color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.4)/1.1 var(--gal-ui-title-font); overflow-wrap: anywhere; }
-.fork-check-ledger-cell.is-false > b { color: var(--check-hair); }
-.fork-check-ledger-cell > small { color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
-.fork-check-ledger-row.is-report > .fork-check-ledger-cell:last-child { border-right: 0; }
-.fork-check.is-ledger > :is(.fork-check-line, .fork-check-choices) { padding: 6px 10px 0; }
-.fork-check.is-ledger > :last-child:not(.fork-check-ledger-row, .fork-check-ledger-changes) { padding-bottom: 8px; }
-.fork-check.is-ledger > .fork-roll-details { padding: 6px 10px 8px; border-top: 1px solid var(--check-hair); }
-@media (max-width: 720px) {
-  .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-ledger { width: 100%; }
-  .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-note { width: calc(100vw - 2 * var(--box-pad, 16px) - 16px); }
-  .fork-check-ledger-miss :is(.fork-check-d4, .fork-check-d8) { width: 20px; height: 18px; }
-  .fork-check-ledger-hit :is(.fork-check-d4, .fork-check-d8) { width: 28px; height: 25px; }
-  .fork-check-ledger-verdict { min-width: 72px; font-size: calc(var(--gal-ui-choice-size) * 1.3); }
-  .fork-check-ledger-sum { min-width: 40px; }
-  .fork-check-ledger-sum > b { font-size: calc(var(--gal-ui-choice-size) * 1.7); }
-}
-/* The ledger's decisions (CheckButtons with ledger, on the result page and on the card): each choice a ruled block under
-   a short heading - options as tiles (what a value changes in small type, the outcome it leads to as a tone bar on the
-   left), an int as a stepper, a pick as tiles that count - and one confirm bar that says what it does. */
-.fork-check-page-ledger { flex: none; border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); }
-.fork-check-choices.is-ledger { --check-rule: 2px solid var(--gal-ui-ink); --check-hair: color-mix(in srgb, var(--gal-ui-ink) 35%, var(--gal-ui-surface)); display: flex; flex-direction: column; gap: 10px; }
-.fork-check-choices.is-ledger .fork-check-choice-label { display: block; margin-bottom: 4px; padding-left: 6px; border-left: 4px solid var(--gal-ui-ink); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
-.fork-check-choices.is-ledger :is(.fork-check-fold, .fork-check-unfold) { border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
-.fork-check-choices.is-ledger :is(.fork-check-fold, .fork-check-unfold):hover { background: var(--gal-ui-hover); }
-.fork-check-choices.is-ledger > .fork-check-fold { align-self: flex-end; margin: 0 0 -6px; }
-.fork-check-choices.is-ledger.is-folded { align-items: flex-start; padding-bottom: 8px; }
-.fork-check-choices.is-ledger .fork-check-common { margin: 0 0 4px; color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.4 var(--gal-ui-font); }
-.fork-check-choices.is-ledger .fork-check-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 0; margin: 0; border: var(--check-rule); background: var(--check-hair); }
-.fork-check-choices.is-ledger .fork-check-buttons > * { margin: 0 1px 1px 0; }
-.fork-check-choices.is-ledger .fork-check-button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 0;
-  background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 700 var(--gal-ui-choice-size)/1.25 var(--gal-ui-font); }
-.fork-check-choices.is-ledger .fork-check-button > small { color: var(--gal-ui-ink-2); font: 500 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
-.fork-check-choices.is-ledger .fork-check-button[data-tone] { box-shadow: inset 4px 0 0 var(--check-tone); }
-.fork-check-choices.is-ledger .fork-check-button[data-tone]::before { content: none; }
-.fork-check-choices.is-ledger .fork-check-button:hover:not(:disabled):not(.is-on) { background: var(--gal-ui-hover); }
-.fork-check-choices.is-ledger .fork-check-button.is-on { background: var(--gal-ui-ink); color: var(--gal-ui-surface); }
-.fork-check-choices.is-ledger .fork-check-button.is-on > small { color: inherit; }
-.fork-check-choices.is-ledger .fork-check-button:focus-visible { outline: var(--gal-ui-focus); outline-offset: -3px; }
-.fork-check-page > :is(.fork-check-page-ledger, .fork-check-choices.is-ledger) { align-self: center; width: min(720px, 100%); }
-.fork-check-choices.is-ledger .fork-check-pick { display: flex; }
-.fork-check-choices.is-ledger .fork-check-pick > .fork-check-button { flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: space-between; min-width: 0; white-space: nowrap; }
-.fork-check-choices.is-ledger .fork-check-pick-count { color: inherit; font: 900 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); }
-.fork-check-choices.is-ledger .fork-check-pick-less { flex: none; min-width: 36px; border: 0; border-left: 1px solid var(--check-hair); border-radius: 0; background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 900 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); }
-.fork-check-stepper { display: inline-flex; align-items: stretch; border: var(--check-rule); background: var(--gal-ui-surface); }
-.fork-check-stepper > button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.3)/1 var(--gal-ui-title-font); cursor: pointer; }
-.fork-check-stepper > button:hover:not(:disabled) { background: var(--gal-ui-hover); }
-.fork-check-stepper > button:disabled { color: var(--check-hair); cursor: default; }
-.fork-check-stepper > button:focus-visible { outline: var(--gal-ui-focus); outline-offset: -3px; }
-.fork-check-step-value { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 72px; padding: 4px 12px; border-inline: 1px solid var(--check-hair);
-  color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.6)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
-.fork-check-step-value > small { margin-top: 2px; color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); white-space: nowrap; }
-.fork-check-choices.is-ledger .fork-check-confirm { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 0;
-  background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 700 var(--gal-ui-choice-size)/1.25 var(--gal-ui-font); }
-.fork-check-choices.is-ledger .fork-check-confirm > b { flex: none; white-space: nowrap; font: 900 calc(var(--gal-ui-choice-size) * 1.1)/1 var(--gal-ui-title-font); letter-spacing: .12em; }
-.fork-check-confirm-effect { margin-left: auto; font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); text-align: right; }
-.fork-check-choices.is-ledger .fork-check-confirm:hover:not(:disabled) { background: color-mix(in srgb, var(--gal-ui-accent) 85%, var(--gal-ui-ink)); }
-.fork-check-choices.is-ledger .fork-check-confirm:disabled { background: var(--check-hair); color: var(--gal-ui-surface); }
-@media (max-width: 720px) {
-  .fork-check-choices.is-ledger .fork-check-buttons { grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); }
-}
-/* ==== end round dice rolls ==== */
-
-
-.fork-dice-throw { --dice-tier: var(--gal-ui-ink); position: absolute; z-index: 4; pointer-events: none; container-type: size; }
-.fork-dice-throw[hidden] { display: none; }
-/* The throw's critical is gold, one with its burst and rays (its card keeps the accent). */
-.fork-dice-throw[data-tier="critical"] { --dice-tier: var(--gal-dice-gold); }
-.fork-dice-throw[data-tier="success"] { --dice-tier: var(--gal-ui-ink); }
-.fork-dice-throw[data-tier="costly"] { --dice-tier: var(--gal-ui-widget-warning); }
-.fork-dice-throw[data-tier="failure"] { --dice-tier: var(--gal-ui-ink-2); }
-.fork-dice-throw[data-tier="fumble"] { --dice-tier: var(--gal-ui-widget-pink); }
-.fork-dice-throw-gl, .fork-dice-throw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
-/* The band has no frame: what enters from above (the cup, a high hop) fades in through its top edge. */
-.fork-dice-throw-gl { -webkit-mask: linear-gradient(transparent, var(--gal-dice-shadow) var(--dice-fade, 22%)); mask: linear-gradient(transparent, var(--gal-dice-shadow) var(--dice-fade, 22%)); }
-/* (「数字压在骰子和光圈上」; the ring around the stamp removed, 「莫名其妙的圈」): nothing crosses. The script lays the band out (mods/dice/client/throw.js
-   diceLayout): the stake line on top; a row with the tens die, the number (--dice-num-y), the ones die; under it the
-   seal row - the stamp centred on --dice-seal-y in its seal box (--dice-seal-w / -h, the box the burst spreads out to), the
-   critical's burst filling that box, its rays and the fumble's cracks behind everything from the same centre. Sizes follow
-   the band's height (cqh), so each device profile's band scales the whole performance; a short band shrinks the seal
-   (--dice-seal-k). The fallbacks are the layout before the script places them. */
-.fork-dice-throw-burst { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); width: var(--dice-seal-w, 90cqh); height: var(--dice-seal-h, 90cqh); translate: -50% -50%; border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--gal-dice-gold) 70%, transparent) 0 13%, transparent 14% 71%, var(--gal-dice-gold) 74% 78%, transparent 82%), repeating-conic-gradient(var(--gal-dice-gold) 0 3deg, transparent 3deg 30deg);
-  -webkit-mask: radial-gradient(closest-side, transparent 23%, var(--gal-dice-gold) 24% 85%, transparent 99%); mask: radial-gradient(closest-side, transparent 23%, var(--gal-dice-gold) 24% 85%, transparent 99%); }
-.fork-dice-throw-rays { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); width: 200cqh; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
-  background: repeating-conic-gradient(color-mix(in srgb, var(--gal-dice-gold) 55%, transparent) 0 4deg, transparent 4deg 18deg);
-  -webkit-mask: radial-gradient(circle, var(--gal-dice-gold) 10%, transparent 62%); mask: radial-gradient(circle, var(--gal-dice-gold) 10%, transparent 62%); }
-.fork-dice-throw-dust { position: absolute; left: 0; top: 0; aspect-ratio: 5 / 2; translate: -50% -50%;
-  background: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--gal-dice-dust) 70%, transparent) 0 18%, transparent 46%), radial-gradient(ellipse closest-side, transparent 52%, color-mix(in srgb, var(--gal-dice-dust) 55%, transparent) 68%, transparent 100%); }
-.fork-dice-throw-cracks { position: absolute; inset: 0; background: radial-gradient(circle at 50% var(--dice-seal-y, 64%), color-mix(in srgb, var(--gal-dice-dust) 50%, transparent), transparent 42%); }
-.fork-dice-throw-crack { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.fork-dice-throw-cracks > .fork-dice-throw-crack { translate: 0 calc(var(--dice-seal-y, 64cqh) - 64cqh); }
-.fork-dice-throw-crack path { fill: none; stroke: var(--gal-dice-dust); stroke-width: 2.5; stroke-linejoin: bevel; vector-effect: non-scaling-stroke; }
-/* The stake: what is attempted, against what. */
-.fork-dice-throw-line { position: absolute; left: 50%; top: 0; translate: -50% 0; box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: .15em .9em; border-radius: 999px;
-  background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--gal-ui-ink); font: 600 clamp(calc(var(--gal-ui-choice-size) * .8), 7.5cqh, calc(var(--gal-ui-choice-size) * 1.15))/1.45 var(--gal-ui-title-font); letter-spacing: .04em; white-space: nowrap; }
-.fork-dice-throw-part { position: absolute; left: 0; top: 0; margin: -.5em 0 0 -1em; width: 2em; text-align: center; color: var(--dice-tier); font: 700 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums;
-  text-shadow: 0 1px 6px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
-.fork-dice-throw-num { position: absolute; left: 0; right: 0; top: var(--dice-num-y, 11%); width: max-content; margin: 0 auto; text-align: center; color: var(--dice-tier); font: 800 clamp(calc(var(--gal-ui-choice-size) * 1.6), 22cqh, calc(var(--gal-ui-choice-size) * 4.8))/1.1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 2px var(--gal-ui-surface), 0 2px 14px color-mix(in srgb, var(--gal-ui-surface) 80%, transparent); }
-/* The result seal: the tier word in the tier colour inside a double frame on the stage panel, tilted as stamped. */
-.fork-dice-throw-stamp { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); translate: -50% -50%; padding: .04em .2em .08em .32em; border: .06em solid var(--dice-tier); border-radius: .14em;
-  background: var(--gal-ui-surface); box-shadow: inset 0 0 0 .09em var(--gal-ui-surface), inset 0 0 0 .12em var(--dice-tier), var(--gal-ui-shadow);
-  color: var(--dice-tier); font: 900 calc(clamp(calc(var(--gal-ui-choice-size) * 1.6), 24cqh, calc(var(--gal-ui-choice-size) * 5.4)) * var(--dice-seal-k, 1))/1.15 var(--gal-tc-mincho); letter-spacing: .12em; white-space: nowrap; }
-.fork-dice-throw-stamp .fork-dice-throw-crack { display: none; }
-.fork-dice-throw-stamp .fork-dice-throw-crack path { stroke: var(--gal-ui-surface); stroke-width: 5; }
-.fork-dice-throw[data-tier="costly"] .fork-dice-throw-stamp .fork-dice-throw-crack, .fork-dice-throw[data-tier="fumble"] .fork-dice-throw-stamp .fork-dice-throw-crack { display: block; }
-/* 代价成功: half-inked - the right of the seal pressed faintly. */
-.fork-dice-throw[data-tier="costly"] .fork-dice-throw-stamp { -webkit-mask: linear-gradient(100deg, var(--gal-dice-shadow) 48%, color-mix(in srgb, var(--gal-dice-shadow) 38%, transparent) 62%, color-mix(in srgb, var(--gal-dice-shadow) 70%, transparent));
-  mask: linear-gradient(100deg, var(--gal-dice-shadow) 48%, color-mix(in srgb, var(--gal-dice-shadow) 38%, transparent) 62%, color-mix(in srgb, var(--gal-dice-shadow) 70%, transparent)); }/* ==== end round dice throw ==== */
-
-/* ==== check outcome performance (mods/dice/client/show.js) ==== */
-/* Over the whole stage for its few seconds - the text box, the top bar and the notices included (band 8; an opened
-   backlog, CONFIG or menu stays above): one canvas the script paints whole each frame (show-art.js) in the paper, ink
-   and mark colours and this family. */
-/* A rule check's 3D throw (mods/dice/client/check-throw.js): the d100 throw's band and stake line, its dice landing in a row. */
-.fork-check-throw { position: absolute; z-index: 4; pointer-events: none; container-type: size; }
-.fork-check-throw[hidden] { display: none; }
-/* The check's tone colour, on the band and the result page. */
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now) { --check-tone: var(--gal-ui-ink); }
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="great"] { --check-tone: var(--gal-check-tone-great); }
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="good"] { --check-tone: var(--gal-check-tone-good); }
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="mixed"] { --check-tone: var(--gal-check-tone-mixed); }
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="bad"] { --check-tone: var(--gal-check-tone-bad); }
-:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="terrible"] { --check-tone: var(--gal-check-tone-terrible); }
-/* ③ the read row under the dice (the script raises the dice row when it shows, data-reads): the main number with its
-   label and target, the outcome so far (a record that asks) or the outcome's seal, and the changes under them. Each
-   part shows on its beat (opacity and scale from the script); an empty part takes no room. */
-.fork-check-read { position: absolute; left: 0; right: 0; top: 60%; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: .15em 1.1em;
-  color: var(--gal-ui-ink); text-shadow: 0 0 2px var(--gal-ui-surface), 0 1px 10px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
-.fork-check-read > :empty, .fork-check-read-headline:has(> .fork-check-read-number:empty) { display: none; }
-.fork-check-read-headline { display: flex; align-items: baseline; gap: .45em; }
-.fork-check-read-label, .fork-check-read-target { font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); }
-.fork-check-read-number { color: var(--check-tone); font: 800 clamp(calc(var(--gal-ui-choice-size) * 1.4), 17cqh, calc(var(--gal-ui-choice-size) * 3.2))/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
-.fork-check-read-now { padding: .15em .9em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--check-tone); font: 700 var(--gal-ui-choice-size)/1.4 var(--gal-ui-title-font); text-shadow: none; }
-/* The outcome's seal: the d100 throw's stamp, smaller, in the tone's colour. */
-.fork-check-read-seal { padding: .04em .2em .08em .32em; border: .06em solid var(--check-tone); border-radius: .14em; background: var(--gal-ui-surface);
-  box-shadow: inset 0 0 0 .09em var(--gal-ui-surface), inset 0 0 0 .12em var(--check-tone), var(--gal-ui-shadow); color: var(--check-tone);
-  font: 900 clamp(calc(var(--gal-ui-choice-size) * 1.2), 13cqh, calc(var(--gal-ui-choice-size) * 2.6))/1.15 var(--gal-tc-mincho); letter-spacing: .12em; white-space: nowrap; text-shadow: none; }
-/* A skin's seal (the dsh.dice option result.seal): plain is the word alone, none shows no seal. */
-.fork-check-throw[data-seal="plain"] .fork-check-read-seal { border: 0; background: none; box-shadow: none; text-shadow: 0 0 2px var(--gal-ui-surface), 0 1px 10px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
-.fork-check-throw[data-seal="none"] .fork-check-read-seal { display: none; }
-.fork-check-read-changes { flex-basis: 100%; text-align: center; font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
-/* ④ the result page, in the band's place over the text box: the check's head and tags, its dice and main number, the
-   outcome so far and the choices (check.js CheckButtons), on the stage panel. It grows upward when the choices need room. */
-.fork-check-page { position: absolute; z-index: 5; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; overflow-y: auto;
-  border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--gal-ui-ink); font: 400 var(--gal-ui-choice-size)/1.45 var(--gal-ui-font);
-  --fork-ink: var(--gal-ui-ink); --fork-ink-2: var(--gal-ui-ink-2); --fork-ink-3: var(--gal-ui-ink-2); --fork-hover: var(--gal-ui-hover); --fork-focus: var(--gal-ui-focus); --fork-font-ui: var(--gal-ui-font);
-  --fork-surface: var(--gal-ui-surface-2); --fork-accent: var(--gal-ui-accent); --fork-accent-soft: var(--gal-ui-active); }
-.fork-check-page:focus { outline: none; }
-.fork-check-page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
-.fork-check-page-title { font: 700 var(--gal-ui-choice-size)/1.3 var(--gal-ui-title-font); }
-.fork-check-page-tag { padding: .05em .65em; border-radius: 999px; background: var(--gal-ui-hover); font: 600 var(--gal-ui-meta-size)/1.5 var(--gal-ui-font); }
-.fork-check-page-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
-.fork-check-page :is(.fork-check-dice, .fork-check-line, .fork-check-choices) { padding-left: 0; padding-right: 0; }
-.fork-check-page-headline, .fork-check-page-now { display: flex; align-items: baseline; gap: .45em; }
-.fork-check-page-label, .fork-check-page-target { font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); }
-.fork-check-page-number { color: var(--check-tone); font: 800 calc(var(--gal-ui-choice-size) * 2)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
-.fork-check-page-tier { color: var(--check-tone); font: 800 calc(var(--gal-ui-choice-size) * 1.3)/1.1 var(--gal-ui-title-font); }
-/* A previewed button leads with a dot in the colour of the outcome it gives. */
-.fork-check-page .fork-check-button[data-tone]::before { content: ""; display: inline-block; width: .55em; height: .55em; margin: 0 .45em .08em 0; border-radius: 50%; background: var(--check-tone); vertical-align: middle; }
-.fork-check-show { --check-show-mark: var(--gal-ui-accent); position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; font-family: var(--gal-check-show-font); }
-.fork-check-show[hidden] { display: none; }
-.fork-check-show-field { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-/* ==== end check outcome performance ==== */
 
 
 .fork-gal-stage > .fork-performance-keyframes.is-above { z-index: 6; }
@@ -7951,6 +7688,23 @@ div.fork-check-ledger-head:hover { background: none; }
 .fork-gal-stage > .fork-gal-status > .fork-gal-status-sheet > .fork-gal-status-head { position: relative; z-index: auto; display: flex; align-items: center; justify-content: center; flex: none; min-width: 0; margin: 0; padding: 14px 56px 12px; border: 0; background: none; box-shadow: none; }
 .fork-gal-status-head::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 0; height: 0; border-top: var(--gal-ui-divider-width) var(--gal-ui-divider) var(--gal-ui-thumb); }
 .fork-gal-status-title { overflow: hidden; min-width: 0; color: var(--gal-ui-accent); font-family: var(--gal-ui-title-font); font-size: clamp(18px, 1.5vw, 24px); font-weight: 600; letter-spacing: .2em; text-overflow: ellipsis; white-space: nowrap; text-shadow: var(--gal-ui-title-shadow); }
+/* The title as a switch (a page's title(text, {menu})): the same title line with a small arrow, one button; its views open
+   under it as a short menu on the sheet's own surface (owner 11-28: one line with the ×, not a second row). No native
+   button look: under the stage's dark color-scheme a native button paints dark over the sheet's light surface. */
+.fork-gal-status-switch { position: relative; display: flex; justify-content: center; min-width: 0; max-width: 100%; }
+.fork-gal-stage .fork-gal-status-switch > .fork-gal-status-title { appearance: none; display: inline-flex; align-items: center; gap: .45em; max-width: 100%; min-width: 0; min-height: 0; margin: 0; padding: 2px 8px;
+  border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-shadow: none; cursor: pointer; line-height: inherit; transition: background .15s; }
+.fork-gal-status-title-text { overflow: hidden; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
+.fork-gal-status-caret { flex: none; width: 0; height: 0; border-left: .3em solid transparent; border-right: .3em solid transparent; border-top: .4em solid currentColor; transition: transform .15s; }
+.fork-gal-stage .fork-gal-status-switch > .fork-gal-status-title:hover { background: var(--gal-ui-hover); }
+.fork-gal-stage .fork-gal-status-switch > .fork-gal-status-title:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
+.fork-gal-status-switch > .fork-gal-status-title[aria-expanded="true"] .fork-gal-status-caret { transform: rotate(180deg); }
+.fork-gal-status-menu { position: absolute; z-index: 5; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); display: grid; min-width: 11em; max-width: min(90vw, 360px); max-height: 50vh; overflow-y: auto; box-sizing: border-box; padding: 4px;
+  border: 1px solid var(--gal-ui-line); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: 0 10px 28px rgba(0, 0, 0, .28); }
+.fork-gal-stage .fork-gal-status-menu > button { appearance: none; display: block; min-width: 0; min-height: 40px; margin: 0; padding: 6px 14px; overflow: hidden; border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-shadow: none;
+  color: var(--gal-ui-ink); font: inherit; font-size: 15px; font-weight: 600; letter-spacing: .04em; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.fork-gal-stage .fork-gal-status-menu > button[aria-checked="true"] { color: var(--gal-ui-accent); }
+.fork-gal-stage .fork-gal-status-menu > button:is(:hover, :focus-visible) { background: var(--gal-ui-hover); outline: none; }
 .fork-gal-stage .fork-gal-status-close { position: absolute; top: 50%; right: 10px; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; min-width: 0; min-height: 0; margin: -18px 0 0; padding: 0;
   border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-shadow: none; color: var(--gal-ui-ink-2); cursor: pointer; transition: background .15s, color .15s; }
 .fork-gal-stage .fork-gal-status-close:hover { background: var(--gal-ui-hover); color: var(--gal-ui-accent); }
@@ -7996,7 +7750,7 @@ div.fork-check-ledger-head:hover { background: none; }
   .fork-gal-stage > .fork-gal-status > .fork-gal-status-sheet > .fork-gal-status-head { padding: 10px 52px 8px; }
   .fork-gal-stage .fork-gal-status-close { width: 44px; height: 44px; margin-top: -22px; right: 6px; }
 }
-@media (prefers-reduced-motion: reduce) { .fork-gal-status, .fork-gal-status-sheet { animation: none; } }
+:root[data-dsh-motion="reduced"] .fork-gal-status, :root[data-dsh-motion="reduced"] .fork-gal-status-sheet { animation: none; }
 .fork-gal-stage[data-reduced-motion] > .fork-gal-status, .fork-gal-stage[data-reduced-motion] > .fork-gal-status > .fork-gal-status-sheet { animation: none; }
 /* ==== end stage status panel ==== */
 /* ==== stage full-viewport dialogs ====
@@ -8017,9 +7771,81 @@ div.fork-check-ledger-head:hover { background: none; }
   .fork-gal-lease-hud { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), min(anchor(--fork-gal-box-frame top, 0px), anchor(--fork-gal-box top, 0px) + 15%)) + clamp(10px, 2vh, 22px))); }
 }
 @media (max-width: 640px) { .fork-gal-lease-hud { padding: 0 8px; } }
+/* A scene with textbox: false (lease-scene.cjs, a game's setup screen) takes the whole stage: the controller draws no text
+   box, skin box buttons or choices, and the HUD runs from under the title strip to the bottom (the card keeps the top bar's
+   corner clear). */
+.fork-gal-stage.is-lease-full > .fork-gal-lease-hud { top: var(--fk-area-t, 0px); bottom: 0; padding: 0; }
 .fork-gal-lease-hud-error { margin: 0; padding: 6px 12px; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-muted); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
 .fork-gal-lease-avatar { display: inline-grid; place-items: center; flex: none; box-sizing: border-box; overflow: hidden; border-radius: 50%; background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--gal-ui-line); font-weight: 700; line-height: 1; }
 .fork-gal-lease-avatar-img { width: 100%; height: 100%; object-fit: cover; }
+/* FigurePortrait: the figure's whole picture in the card's box, placed by its head (lease-hud.cjs) */
+.fork-gal-lease-portrait { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.fork-gal-lease-portrait > img { position: absolute; left: 50%; width: auto; max-width: none; user-select: none; }
+/* a name without a figure: a stand-in silhouette on the name's own colour (leaseNameColor) */
+.fork-gal-lease-avatar.is-placeholder { background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--face-color) 72%, white), var(--face-color) 58%, color-mix(in srgb, var(--face-color) 62%, black)); }
+.fork-gal-lease-avatar-silhouette { width: 100%; height: 100%; fill: color-mix(in srgb, var(--face-color) 22%, black); }
+/* 人物联想 (lease-hud.cjs FigureInput): the library figures matching a name box, in the HUD layer under (or over) the box */
+.fork-gal-figure-list { position: absolute; z-index: 50; margin: 0; padding: 4px; list-style: none; box-sizing: border-box; max-height: min(320px, 50vh); overflow-y: auto; pointer-events: auto; border-radius: var(--gal-ui-radius, 6px); background: var(--gal-ui-surface); color: var(--gal-ui-ink); border: 1px solid var(--gal-ui-line); box-shadow: 0 8px 24px rgb(0 0 0 / .45); font-family: var(--gal-ui-font); font-size: 14px; line-height: 1.35; }
+.fork-gal-figure-option { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 4px 8px; border-radius: calc(var(--gal-ui-radius, 6px) - 2px); cursor: pointer; }
+.fork-gal-figure-option[aria-selected="true"] { background: var(--gal-ui-surface-2); box-shadow: inset 3px 0 0 var(--gal-ui-accent); }
+.fork-gal-figure-text { display: flex; flex-direction: column; min-width: 0; }
+.fork-gal-figure-text b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fork-gal-figure-text b small { font-weight: 400; color: var(--gal-ui-muted); }
+.fork-gal-figure-text > span { font-size: 12px; color: var(--gal-ui-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Seats (lease-hud.cjs Seats): medallions on an arc across the top of the HUD (--seat-u 0..1 along it, --seat-lift the
+   parabola's drop toward the ends), or two rows on a phone. Each ring is the figure's image colour (--seat-color); a card's
+   ring art (frame.tint) is that shape filled with the colour, its grey shading multiplied in, frame.base drawn over it. */
+.fork-gal-seats { position: relative; width: 100%; margin: 0; padding: 0; list-style: none; pointer-events: none; --seat-drop: clamp(70px, 18vh, 190px);
+  height: calc(var(--seat-px) * 1.9 + var(--seat-drop)); }
+.fork-gal-seats.is-rows { height: calc((var(--seat-px) * 1.25 + 34px) * 2); }
+.fork-gal-seat { position: absolute; left: calc(6% + var(--seat-u) * 88%); top: calc(var(--seat-lift) * var(--seat-drop)); translate: -50% 0; width: calc(var(--seat-px) * 1.7); display: flex; justify-content: center; }
+.fork-gal-seat { transition: left .45s ease, top .45s ease; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-arc .fork-gal-seat { left: calc(6% + var(--seat-wing-u) * 88%); top: calc(var(--seat-wing-lift) * clamp(150px, 34vh, 360px)); }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat { left: calc(22px + var(--seat-side) * (100% - 44px)); top: calc(var(--seat-j) * 46px); width: 44px; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows .fork-gal-seat-button { zoom: .55; }
+.fork-gal-lease-hud[data-standing] .fork-gal-seats.is-rows :is(.fork-gal-seat-name, .fork-gal-seat-flag) { display: none; }
+:root[data-dsh-motion="reduced"] .fork-gal-seat { transition: none; }
+.fork-gal-seats.is-rows .fork-gal-seat { left: calc((var(--seat-u) * (var(--seat-per-row) - 1) + .5) / var(--seat-per-row) * 100%); top: calc(var(--seat-row) * (var(--seat-px) * 1.25 + 34px)); width: calc(100% / var(--seat-per-row)); }
+.fork-gal-seat-button { all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; pointer-events: auto; color: var(--gal-ui-ink); font-family: var(--gal-ui-font); }
+button.fork-gal-seat-button { cursor: pointer; }
+button.fork-gal-seat-button:focus-visible .fork-gal-seat-medal { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 4px; }
+.fork-gal-seat-medal { position: relative; display: grid; place-items: center; width: var(--seat-px); height: var(--seat-px); border-radius: 50%;
+  box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 5px color-mix(in srgb, var(--seat-color) 35%, transparent), 0 4px 14px rgb(0 0 0 / .45); transition: box-shadow .2s, filter .2s, scale .2s; }
+.fork-gal-seat-medal > .fork-gal-lease-avatar { position: relative; z-index: 1; box-shadow: none; }
+.fork-gal-seat-tint, .fork-gal-seat-base { position: absolute; left: 50%; top: 50%; width: calc(var(--seat-frame-w) * 100%); height: calc(var(--seat-frame-h) * 100%); translate: -50% -50%; pointer-events: none; }
+.fork-gal-seat-tint { z-index: 2; background: var(--seat-color); -webkit-mask: var(--seat-tint) center / 100% 100% no-repeat; mask: var(--seat-tint) center / 100% 100% no-repeat; }
+.fork-gal-seat-tint::after { content: ""; position: absolute; inset: 0; background: var(--seat-tint) center / 100% 100% no-repeat; mix-blend-mode: multiply; }
+.fork-gal-seat-medal:has(.fork-gal-seat-tint, .fork-gal-seat-base) { box-shadow: 0 4px 14px rgb(0 0 0 / .45); margin-block: calc((var(--seat-frame-h) - 1) * var(--seat-px) / 2 - 4px); }
+.fork-gal-seat-base { z-index: 2; object-fit: fill; }
+.fork-gal-seat-no { position: absolute; z-index: 3; left: -6%; top: -6%; min-width: 1.6em; height: 1.6em; display: grid; place-items: center; border-radius: 50%; background: var(--gal-ui-surface); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); font: 700 clamp(10px, calc(var(--seat-px) * .19), 14px)/1 var(--gal-ui-font); }
+.fork-gal-seat-name { position: relative; z-index: 3; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 .55em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: inset 0 -2px 0 var(--seat-color); font: 700 clamp(11px, calc(var(--seat-px) * .19), 15px)/1.5 var(--gal-ui-font); text-shadow: 0 1px 2px rgb(0 0 0 / .8); }
+.fork-gal-seat[data-self] .fork-gal-seat-name { color: var(--gal-ui-accent); }
+.fork-gal-seat-flag { padding: 0 .6em; border-radius: 999px; background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); font: 600 11px/1.6 var(--gal-ui-font); letter-spacing: .08em; white-space: nowrap; }
+.fork-gal-seat[data-state="next"] .fork-gal-seat-flag { background: var(--gal-ui-surface-2); color: var(--gal-ui-ink); box-shadow: inset 0 0 0 1px var(--seat-color); }
+.fork-gal-seat-tally { display: flex; gap: 3px; }
+.fork-gal-seat-tally i { width: 9px; height: 9px; border-radius: 50%; background: var(--gal-ui-accent); box-shadow: 0 0 4px rgb(0 0 0 / .8); }
+.fork-gal-seat[data-state="speaking"] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--seat-color), 0 0 26px 8px color-mix(in srgb, var(--seat-color) 70%, transparent); }
+.fork-gal-seat[data-state="next"] .fork-gal-seat-medal { box-shadow: 0 0 0 3px var(--seat-color), 0 0 0 6px color-mix(in srgb, var(--gal-ui-ink) 45%, transparent); }
+.fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: fork-gal-seat-pick 1.6s ease-in-out infinite; }
+.fork-gal-seat[data-picked] .fork-gal-seat-medal { scale: 1.12; box-shadow: 0 0 0 3px var(--gal-ui-accent), 0 0 30px 10px color-mix(in srgb, var(--gal-ui-accent) 60%, transparent); animation: none; }
+.fork-gal-seat[data-state="out"] .fork-gal-seat-medal { filter: grayscale(1) brightness(.5); }
+.fork-gal-seat[data-state="out"] .fork-gal-seat-name { color: var(--gal-ui-muted); }
+.fork-gal-seat[data-dim] { filter: grayscale(1) brightness(.45); }
+@keyframes fork-gal-seat-pick { 50% { filter: brightness(1.25); } }
+:root[data-dsh-motion="reduced"] .fork-gal-seat-medal { transition: none; } :root[data-dsh-motion="reduced"] .fork-gal-seat[data-pickable] .fork-gal-seat-medal { animation: none; }
+/* The player's own line in the text box (scene.input): the field takes the text's place, in the box's own ink. */
+.fork-gal-lease-input { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.fork-gal-lease-input-field { box-sizing: border-box; width: 100%; min-height: 3.6em; max-height: 8em; resize: none; padding: .45em .6em; border: 1px solid color-mix(in srgb, var(--gal-ui-accent) 45%, var(--gal-ui-line)); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: inherit; font: inherit; line-height: 1.6; text-shadow: none; outline: none; }
+.fork-gal-lease-input-field:focus { border-color: var(--gal-ui-accent); box-shadow: 0 0 0 1px var(--gal-ui-accent); }
+.fork-gal-lease-input-field::placeholder { color: var(--gal-ui-muted); }
+.fork-gal-lease-input-row { display: flex; align-items: center; justify-content: flex-end; gap: 10px; font: 500 13px/1.4 var(--gal-ui-font); text-shadow: none; }
+.fork-gal-lease-input-hint { margin-right: auto; color: var(--gal-ui-muted); }
+.fork-gal-lease-input-row button { min-height: 34px; padding: 0 16px; border: 0; border-radius: var(--gal-ui-radius); font: 700 14px/1 var(--gal-ui-font); letter-spacing: .06em; cursor: pointer; }
+.fork-gal-lease-input-action { background: transparent; color: var(--gal-ui-ink-2, var(--gal-ui-ink)); box-shadow: inset 0 0 0 1px var(--gal-ui-line); }
+.fork-gal-lease-input-send { background: var(--gal-ui-accent); color: var(--gal-ui-accent-ink); }
+.fork-gal-lease-input-row button:disabled { filter: grayscale(1) brightness(.7); cursor: default; }
+.fork-gal-lease-input-row button:focus-visible { outline: 2px solid var(--gal-ui-focus, var(--gal-ui-accent)); outline-offset: 2px; }
+@media (max-width: 640px) { .fork-gal-lease-input-hint { display: none; } .fork-gal-lease-input-field { min-height: 3em; } }
 /* ==== end stage lease HUD ==== */
 
 /* ==== stage scrollbars ==== */

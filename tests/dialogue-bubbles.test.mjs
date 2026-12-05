@@ -12,6 +12,21 @@ import vm from 'node:vm'
 import moods from '../tests/fixtures/legacy-dialogue-moods.json' with { type: 'json' }
 import { syncDialogueBubbleWorldbook, readDialogueBubblePlacement, bubbleInstructionPreview, bubbleInjection } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 
+test('custom dialogue format replaces only the format rules and blank restores the default', () => {
+  const config = {enabled:true,characters:[{alias:'sender',name:'Sender'}]}
+  const preview = injection => bubbleInstructionPreview({...config,injection})
+  const plain = preview({})
+  const custom = preview({format:'MY FORMAT RULES'})
+  assert.match(plain.defaultFormat, /@bubble:/)
+  assert.equal(custom.defaultFormat, plain.defaultFormat)
+  assert.match(custom.instruction, /MY FORMAT RULES/)
+  assert.match(bubbleInjection({...config,injection:{format:'MY FORMAT RULES'}})[0].text, /MY FORMAT RULES/)
+  assert.deepEqual(custom.sections.filter(row => row.key !== 'format'), plain.sections.filter(row => row.key !== 'format'))
+  assert.match(preview({format:'MY FORMAT RULES',template:'X {{bubble_format}} {{bubble_emotions}} {{bubble_characters}}'}).instruction, /X MY FORMAT RULES/)
+  assert.equal(preview({format:'  '}).instruction, plain.instruction)
+  assert.throws(() => preview({format:'a'.repeat(8001)}), /格式规则最多/)
+})
+
 // inline previews and separate live entries share one roster, including voice languages.
 test('inline and live rosters share names, variants and a single voice-language annotation', () => {
   const config = {enabled:true,voice:{enabled:true},characters:[
@@ -85,6 +100,21 @@ const standaloneSource = { kind: 'standalone', path: 'worldbooks/b.json' }
 const documentFor = entries => ({ name: 'isolated fixture', entries, extensions: { untouched: true } })
 const rawEntry = (comment, extra = {}) => ({ id: 7, comment, content: 'original', keys: [], enabled: true, insertion_order: 37, position: 'before_char', extensions: { custom: 'keep', dsh_tavern_helper_extra: { another: 'keep', ...extra } } })
 
+test('the stored roster includes constant speakers but does not expose keyword speakers', async () => {
+  const docs = new Map([[JSON.stringify(cardSource), documentFor([])]])
+  const books = mutableBooks([cardSource], docs)
+  const config = { enabled: true, characters: [
+    { alias: 'resident', name: 'Resident Speaker', ref: { packId: 'pack', figureId: 'resident' }, recall: { mode: 'constant' } },
+    { alias: 'visitor', name: 'Visiting Speaker', ref: { packId: 'pack', figureId: 'visitor' }, recall: { mode: 'keyword' } }
+  ] }
+  await syncDialogueBubbleWorldbook(books, cardSource.cardPath, config)
+  const [{ content }] = (await books.get(cardSource)).view.entries
+  assert.match(content, /<dialogue_format>/)
+  assert.match(content, /\|Resident Speaker/)
+  assert.doesNotMatch(content, /Visiting Speaker/)
+  assert.match(content, /The player is \{\{user\}\}/)
+})
+
 test('placement reports live fields, preserves untouched fields, moves across bound books and rolls back failures', async () => {
   const docs = new Map([[JSON.stringify(cardSource), documentFor([])], [JSON.stringify(standaloneSource), { name: 'target', entries: {} }]])
   const books = mutableBooks([cardSource, standaloneSource], docs)
@@ -129,7 +159,8 @@ test('a figure without any face shows its name initial; unknown speakers and pen
     bubbleMoodBadge:() => null,PackImage:() => {},Spinner:() => {},bubbleMood:() => null,bubbleMoodList:() => [],bubbleColor:() => '#888',useFigureTextContrast() {},useBubbleMedia:() => null,
     bubbleViewport:{watch() {}},bubbleCharacter:(config,segment) => config.characters.find(row => row.alias === segment.alias),bubbleDisplayName:segment => segment.name}
   vm.runInNewContext(source.slice(start,end)+source.slice(avatarStart,rowEnd)+'\n;this.avatar = BubbleAvatar;this.row = BubbleRow',context)
-  const avatarOf = (alias, name, characters) => context.row({sessionId:'s',segment:{alias,name,text:'…'},config:{characters}}).children[0].children[0].props
+  const rowOf = (alias, name, characters, temporarySpeakerColors) => context.row({sessionId:'s',segment:{alias,name,text:'…'},config:{characters,temporarySpeakerColors}})
+  const avatarOf = (...args) => rowOf(...args).children[0].children[0].props
   const faceless = {alias:'figure-7c1',name:'新来客'}, faced = {alias:'figure-2b9',name:'白井',avatarMedia:{default:{identity:'face'}}}
   for (const name of ['新来客','𠮷野']) {
     const props = avatarOf('figure-7c1',name,[faceless]), result = context.avatar(props)
@@ -142,9 +173,26 @@ test('a figure without any face shows its name initial; unknown speakers and pen
     assert.doesNotMatch(result.props.className,/avatar-ph/)
     assert.equal(result.children[0],null)
   }
+  const saved = {stranger:'#a3508d', 'figure-7c1':'#a3508d'}
+  assert.equal(rowOf('stranger','路人甲',[faceless],saved).props.style['--bubble-color'],saved.stranger)
+  assert.equal(rowOf('another','路人乙',[faceless],saved).props.style['--bubble-color'],'var(--fork-figure-fallback)')
+  assert.equal(rowOf('figure-7c1','新来客',[{...faceless,color:'#3e6daf'}],saved).props.style['--bubble-color'],'#3e6daf')
   const loading = context.avatar({name:'白井',media:{loading:true}})
   assert.equal(loading.children[0].type,context.Spinner)
   const image = context.avatar({name:'白井',media:{src:'test.png'},zoomable:true})
   assert.equal(image.type,'button')
   assert.equal(image.children[0].type,context.PackImage)
+})
+test('bubbleColor resolves figure colour, temporary speaker colour, and fallback token', async () => {
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
+  const start = source.indexOf('function bubbleColor(')
+  assert.notEqual(start, -1, 'bubbles.js defines bubbleColor')
+  const end = source.indexOf('\n// Per-session bubble settings', start)
+  const bubbleColor = vm.runInNewContext(source.slice(start, end) + '\n;bubbleColor', {})
+  assert.equal(bubbleColor({color:'#3e6daf'}), '#3e6daf')
+  assert.equal(bubbleColor({}), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'stranger'), '#a3508d')
+  assert.equal(bubbleColor({alias:'stranger'}, {stranger:'#a3508d'}, 'stranger'), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'other'), 'var(--fork-figure-fallback)')
 })

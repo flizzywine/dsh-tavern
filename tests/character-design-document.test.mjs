@@ -1,7 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { projectCharacterDesignDocument } from '../tavern-plugin/lib/domain/character-design-document.js'
+import {
+  CHARACTER_DESIGN_READ_TOOL,
+  CHARACTER_DESIGN_SAVE_TOOL,
+  createCharacterDesignDocumentTools,
+  projectCharacterDesignDocument
+} from '../tavern-plugin/lib/domain/character-design-document.js'
+import { removeCharacterDesignWorldbook } from '../tavern-plugin/lib/domain/character-design-worldbook.js'
 
 const completeDesign = Object.freeze({
   name: '鹿野栞',
@@ -35,4 +41,69 @@ test('人物档案模块提供不泄漏存储结构的只读状态面板投影',
   assert.equal(Object.hasOwn(view.characters[0], 'design'), false)
   assert.equal(Object.hasOwn(view.characters[0], 'internal'), false)
   assert.deepEqual(source.characters[0].aliases, ['阿栞'])
+})
+
+test('人物档案读写工具同步本局世界书，拒绝覆盖手动修改，删除时保留手改条目', async () => {
+  let chat = {
+    id: 'chat-1',
+    sessionId: 'session-1',
+    messages: [{ role: 'assistant', text: '正文保持原样' }],
+    openingWorldbookSnapshot: {
+      version: 1,
+      libraryDigest: 'orig',
+      source: null,
+      document: {
+        name: '本局设定',
+        entries: {
+          7: { uid: 7, key: ['旧友'], comment: '旧友', content: '已有设定正文', disable: false, constant: false }
+        }
+      }
+    }
+  }
+  const tools = createCharacterDesignDocumentTools({
+    store: {
+      readChat: async () => structuredClone(chat),
+      updateChat: async (_id, mutate) => {
+        const next = await mutate(structuredClone(chat))
+        if (next !== undefined) chat = next
+        return chat
+      }
+    }
+  })
+  const index = JSON.parse(await tools.execute(chat.id, { name: CHARACTER_DESIGN_READ_TOOL.name, arguments: {} }))
+  assert.equal(index.ok, true)
+  assert.equal(index.worldbook.length, 1)
+  assert.equal(index.worldbook[0].title, '旧友')
+  assert.equal(Object.hasOwn(index.worldbook[0], 'content'), false)
+
+  const duplicate = JSON.parse(await tools.execute(chat.id, {
+    name: CHARACTER_DESIGN_SAVE_TOOL.name,
+    arguments: { ...completeDesign, name: '旧友' }
+  }))
+  assert.equal(duplicate.ok, false)
+  assert.match(duplicate.error, /本局世界书已有该人物条目.*直接复用已有设定/)
+
+  const saved = JSON.parse(await tools.execute(chat.id, {
+    name: CHARACTER_DESIGN_SAVE_TOOL.name,
+    arguments: { ...completeDesign, name: '鹿野栞', aliases: ['阿栞'] }
+  }))
+  assert.equal(saved.ok, true)
+  assert.equal(saved.created, true)
+
+  const detail = JSON.parse(await tools.execute(chat.id, { name: CHARACTER_DESIGN_READ_TOOL.name, arguments: { name: '阿栞' } }))
+  assert.equal(detail.found, true)
+  assert.equal(detail.character.name, '鹿野栞')
+  assert.equal(detail.worldbook.length, 1)
+
+  const generatedEntry = Object.values(chat.openingWorldbookSnapshot.document.entries).find(entry => entry.comment === '人物设计 · 鹿野栞')
+  assert.ok(generatedEntry)
+  generatedEntry.content = '玩家手动修改后的内容'
+  const conflict = JSON.parse(await tools.execute(chat.id, {
+    name: CHARACTER_DESIGN_SAVE_TOOL.name,
+    arguments: { ...completeDesign, name: '鹿野栞' }
+  }))
+  assert.equal(conflict.ok, false)
+  assert.match(conflict.error, /已被手动修改/)
+
+  assert.deepEqual(removeCharacterDesignWorldbook(chat, '鹿野栞'), { removed: false, edited: true })
 })

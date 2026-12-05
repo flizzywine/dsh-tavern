@@ -7,12 +7,63 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
   const readers = new Map()
   const fieldHashes = createImmutableTurnFields()
   const messageHashes = createIndexedArrayApi()
-  const immutableHashes = new WeakMap()
+  // Two-generation WeakMap for structural Merkle hashing over frozen subtrees:
+  // shared subtrees across floors are hashed once instead of JSON.stringify-ing
+  // hundreds of MB of repeated variables on cold view reads, and V8 WeakMap
+  // metadata stays bounded across revisions.
+  let immutableHashes = new WeakMap(), previousHashes = new WeakMap(), hashCount = 0, hashDepth = 0
   function hashValue(value) {
-    if (isImmutableJson(value) && immutableHashes.has(value)) return immutableHashes.get(value)
-    const hash = createHash('sha256').update(JSON.stringify(value)).digest('hex')
-    if (isImmutableJson(value)) immutableHashes.set(value,hash)
-    return hash
+    if (value === null) return 'n'
+    switch (typeof value) {
+      case 'string': return 's:' + value.length + ':' + (value.length <= 256 ? value : createHash('sha256').update(value).digest('hex'))
+      case 'number': return 'd:' + (Number.isFinite(value) ? (Object.is(value, -0) ? '0' : String(value)) : 'null')
+      case 'boolean': return value ? 't' : 'f'
+      case 'undefined': return 'u'
+      default: if (typeof value !== 'object') return 'u'
+    }
+    const imm = isImmutableJson(value)
+    if (imm) {
+      if (immutableHashes.has(value)) return immutableHashes.get(value)
+      if (previousHashes.has(value)) {
+        const cached = previousHashes.get(value)
+        immutableHashes.set(value, cached)
+        hashCount++
+        return cached
+      }
+      if (hashDepth === 0 && hashCount > (1 << 18)) {
+        previousHashes = immutableHashes
+        immutableHashes = new WeakMap()
+        hashCount = 0
+      }
+    }
+    if (typeof value.toJSON === 'function') {
+      const digest = 'J:' + createHash('sha256').update(String(JSON.stringify(value))).digest('hex')
+      if (imm) { immutableHashes.set(value, digest); hashCount++ }
+      return digest
+    }
+    const h = createHash('sha256')
+    hashDepth++
+    try {
+      if (Array.isArray(value)) {
+        h.update('A:' + value.length + ':')
+        for (let i = 0; i < value.length; i++) {
+          const child = value[i]
+          h.update(child === undefined || typeof child === 'function' || typeof child === 'symbol' ? 'n' : hashValue(child))
+          h.update('\0')
+        }
+      } else {
+        h.update('O:')
+        for (const key in value) {
+          if (!Object.hasOwn(value, key)) continue
+          const child = value[key]
+          if (child === undefined || typeof child === 'function' || typeof child === 'symbol') continue
+          h.update(String(key.length) + ':' + key + '=' + hashValue(child) + '\0')
+        }
+      }
+    } finally { hashDepth-- }
+    const digest = 'H:' + h.digest('hex')
+    if (imm) { immutableHashes.set(value, digest); hashCount++ }
+    return digest
   }
   function parts(view, keyedReceipts) {
     const result = new Map()
@@ -47,6 +98,25 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
     const dirtyMessageIndices = options.dirtyMessageIndices instanceof Set ? options.dirtyMessageIndices : null
     let base = previous?.sessionId === sessionId ? previous : null
     const keyedReceipts=options.receiptSync===1 && isImmutableOrderedArray(view?.mvuReceipts)
+    const viewKey = typeof options.viewKey === 'string' && options.viewKey !== '' ? options.viewKey : undefined
+    // 同一只读缓存快照且游标一致时直接返回空增量，跳过整份视图的 JSON 序列化与 SHA-256。
+    if (viewKey && base && base.viewKey === viewKey && Boolean(base.receiptSync) === keyedReceipts) {
+      const nextCursor = randomUUID()
+      readers.set(nextCursor, {
+        ...base,
+        revision: Number.isSafeInteger(options.revision) ? options.revision : base.revision
+      })
+      while (readers.size > maxReaders) readers.delete(readers.keys().next().value)
+      return {
+        viewCursor: nextCursor,
+        viewDelta: {
+          baseCursor: cursor,
+          set: [],
+          remove: [],
+          ...(keyedReceipts ? { receiptDelta: { set: [], remove: [] } } : {})
+        }
+      }
+    }
     const keyedChanges=keyedReceipts && base?.receiptSync ? immutableOrderedChanges(base.receiptSource?.deref(),view.mvuReceipts) : null
     if(Boolean(base?.receiptSync)!==keyedReceipts || keyedReceipts && base && !keyedChanges)base=null
     const current = parts(view,keyedReceipts)
@@ -119,6 +189,7 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
       receiptSync: keyedReceipts,
       receiptSource: isImmutableJson(receipts) ? new WeakRef(receipts) : undefined,
       replySource: isImmutableJson(replies) ? new WeakRef(replies) : undefined,
+      viewKey,
       revision: Number.isSafeInteger(options.revision) ? options.revision : previous?.revision
     })
     while (readers.size > maxReaders) readers.delete(readers.keys().next().value)

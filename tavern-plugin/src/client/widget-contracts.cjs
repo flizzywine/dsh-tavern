@@ -195,7 +195,7 @@ function stageWidgetResolveSettings(document, defaults = {}, override = {}, proj
 function stageWidgetSettingsFeedback(resolved) {
     return Object.fromEntries(Object.entries(resolved.settings).map(([key,value])=>[key,{value,source:resolved.sources[key],status:resolved.diagnostics[key] || 'ready'}]));
 }
-function stageWidgetSettingLabel(document, key, locale = 'zh-CN') {
+function stageWidgetSettingLabel(document, key, locale = (globalThis.__dshTavernI18n?.getLocaleTag?.() || 'zh-CN')) {
     const i18n = document.i18n;
     return i18n?.messages[locale]?.[key] ?? i18n?.messages[locale.split('-')[0]]?.[key] ?? i18n?.messages[i18n.defaultLocale]?.[key] ?? '';
 }

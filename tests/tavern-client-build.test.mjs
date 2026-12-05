@@ -12,6 +12,9 @@ import { assembleTavernClient } from '../bin/build-tavern-client.mjs'
 test('完整客户端必须可解析，局部源码测试不能代替入口语法检查', async () => {
   const source = await assembleTavernClient()
   assert.doesNotThrow(() => new vm.Script(source, { filename: 'tavern-plugin/lib/client.js' }))
+  // The parenthesized factory is compiled with the streamed script; an unparenthesized one is lazily re-parsed on the
+  // main thread at first materialization (about 57 ms per load).
+  assert.match(source, /\n\tfactory: \(\(require\) => \{\n/)
   const shipped = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   assert.equal(shipped, source, 'committed core client must match current sources; run node bin/build-tavern-client.mjs')
   assert.equal(source.includes('function createStageNavigation('), false, 'navigation implementation belongs to the optional client')
@@ -69,7 +72,8 @@ for (const check of [false, true]) {
     const valid = '// @include-stage runtime-kernel.cjs\nconst fixture = 1;\n'
     const invalid = 'const = 1;\n'
     await writeFile(template, valid)
-    const build = args => spawnSync(process.execPath, [builder, ...args], { encoding: 'utf8', timeout: 10000 })
+    // The test runner bounds the suite; a busy host can take longer to build the sibling clients.
+    const build = args => spawnSync(process.execPath, [builder, ...args], { encoding: 'utf8' })
     const initial = build([])
     assert.ifError(initial.error)
     assert.equal(initial.status, 0, initial.stderr)

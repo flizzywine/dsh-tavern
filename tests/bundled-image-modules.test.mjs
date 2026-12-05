@@ -136,7 +136,8 @@ test('frontend build is reproducible and rejects stale or invalid sources before
   for (const file of ['lib/client/transport.js', 'lib/image-provider-capabilities.js', 'lib/outfit-parts.js', 'lib/library-prompts.js', 'lib/prompt-entry-catalog.js', 'lib/job-limits.js', 'lib/draw-strategy-options.js', 'client.js']) await cp(new URL(file, packageRoot), join(directory, file))
   const target = join(directory, 'client.js'), original = await readFile(target, 'utf8')
   await writeFile(join(directory, 'src/client/settings.js'), '\nfunction broken( {')
-  await assert.rejects(buildImageClient({ packageRoot: fixture }), SyntaxError)
+  await assert.rejects(buildImageClient({ packageRoot: fixture }), error =>
+    error instanceof SyntaxError || error.errors?.some(issue => issue.location?.file === 'dsh-tavern-image/client.js'))
   assert.equal(await readFile(target, 'utf8'), original)
   await cp(new URL('src/client/settings.js', packageRoot), join(directory, 'src/client/settings.js'))
   await writeFile(target, 'old artifact')
@@ -154,8 +155,9 @@ test('runtime manifests retain independent SDK entries and the browser artifact,
   for (const name of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'install.ps1', 'install.sh']) await writeFile(join(directory, name), '')
   await writeFile(join(directory, 'package.json'), JSON.stringify({ version: '3.10.0' }))
   const base = 'tavern-plugin/packages/dsh-tavern-image-bundled/'
-  const included = ['client.js', 'lib/model-provider.js', 'lib/library-provider.js', 'lib/library-prompts.js', 'lib/outfit-parts.js', 'lib/api/generation.d.ts', 'lib/client/transport.js']
-  for (const name of [...included, 'src/client/main.js', 'src/client/settings.js']) {
+  const included = ['client.js', 'lib/model-provider.js', 'lib/library-provider.js', 'lib/library-prompts.js', 'lib/outfit-parts.js', 'lib/client/transport.js']
+  const excluded = ['lib/api/generation.d.ts', 'src/client/main.js', 'src/client/settings.js']
+  for (const name of [...included, ...excluded]) {
     const target = join(directory, base + name)
     await mkdir(join(target, '..'), { recursive: true }); await writeFile(target, 'fixture')
   }
@@ -164,6 +166,6 @@ test('runtime manifests retain independent SDK entries and the browser artifact,
   })
   const manifest = JSON.parse(await readFile(join(directory, 'dsh-tavern-runtime.json'), 'utf8'))
   const paths = new Set(manifest.files.map(file => file.path))
-  for (const name of included) assert.ok(paths.has(base + name))
-  assert.equal([...paths].some(name => name.startsWith(base + 'src/')), false)
+  for (const name of included) assert.ok(paths.has(base + name), name)
+  for (const name of excluded) assert.equal(paths.has(base + name), false, name)
 })

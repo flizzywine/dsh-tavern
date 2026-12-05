@@ -221,3 +221,78 @@ test('transcript bubbles read the card dialogue flag before asking the stage for
   const bubbles = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
   assert.match(bubbles, /const dialogue = useStageDialogue\(props\.sessionId\);\r?\n\s*const data = useBubbles\(props\.sessionId, has \|\| dialogue && Boolean\(props\.voiceScope\), select\);/)
 })
+
+test('bindStageViews in the built client bundle references only declared bindings or browser globals', async () => {
+  const acorn = local('acorn')
+  const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  const ast = acorn.parse(source, {ecmaVersion:'latest', sourceType:'script'})
+  const collectPattern = (pattern, set) => {
+    if (!pattern) return
+    if (pattern.type === 'Identifier') set.add(pattern.name)
+    else if (pattern.type === 'ObjectPattern') pattern.properties.forEach(prop => collectPattern(prop.type === 'RestElement' ? prop.argument : prop.value, set))
+    else if (pattern.type === 'ArrayPattern') pattern.elements.forEach(item => collectPattern(item, set))
+    else if (pattern.type === 'AssignmentPattern') collectPattern(pattern.left, set)
+    else if (pattern.type === 'RestElement') collectPattern(pattern.argument, set)
+  }
+  const collectDecls = (node, set) => {
+    if (!node || typeof node !== 'object') return
+    if ((node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') && node.id) set.add(node.id.name)
+    if (node.type === 'VariableDeclaration') node.declarations.forEach(decl => collectPattern(decl.id, set))
+  }
+  let targetPath = null
+  const findTarget = (node, trail) => {
+    if (!node || typeof node !== 'object' || targetPath) return
+    if (node.type === 'FunctionDeclaration' && node.id?.name === 'bindStageViews') { targetPath = [...trail, node]; return }
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(child => findTarget(child, [...trail, node]))
+      else if (value && typeof value.type === 'string') findTarget(value, [...trail, node])
+    }
+  }
+  findTarget(ast, [])
+  assert.ok(targetPath, 'bindStageViews exists in tavern-plugin/lib/client.js')
+  const inScope = new Set([
+    ...Object.getOwnPropertyNames(globalThis),
+    'window', 'document', 'localStorage', 'matchMedia', 'Image', 'Audio', 'DOMMatrixReadOnly',
+    'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'requestAnimationFrame',
+    'cancelAnimationFrame', 'navigator', 'performance', 'fetch', 'AbortController',
+    'createImageBitmap', 'getComputedStyle', 'getSelection', 'innerWidth'
+  ])
+  for (const ancestor of targetPath) {
+    ancestor.params?.forEach(param => collectPattern(param, inScope))
+    if (Array.isArray(ancestor.body)) ancestor.body.forEach(stmt => collectDecls(stmt, inScope))
+    if (Array.isArray(ancestor.body?.body)) ancestor.body.body.forEach(stmt => collectDecls(stmt, inScope))
+  }
+  const undeclared = new Set()
+  const walk = (node, localScope, parent, key) => {
+    if (!node || typeof node !== 'object') return
+    if (node.type === 'Identifier') {
+      if (parent?.type === 'MemberExpression' && !parent.computed && key === 'property') return
+      if (parent?.type === 'Property' && !parent.computed && key === 'key' && !parent.shorthand) return
+      if ((parent?.type === 'FunctionDeclaration' || parent?.type === 'VariableDeclarator' || parent?.type === 'CatchClause') && (key === 'id' || key === 'param')) return
+      if (!inScope.has(node.name) && !localScope.has(node.name)) undeclared.add(node.name)
+      return
+    }
+    let nextScope = localScope
+    if (node.type === 'ArrowFunctionExpression' || node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration') {
+      nextScope = new Set(localScope)
+      if (node.id) nextScope.add(node.id.name)
+      node.params.forEach(param => collectPattern(param, nextScope))
+    } else if (node.type === 'CatchClause') {
+      nextScope = new Set(localScope)
+      collectPattern(node.param, nextScope)
+    } else if (node.type === 'BlockStatement' || node.type === 'ForStatement' || node.type === 'ForOfStatement' || node.type === 'ForInStatement') {
+      nextScope = new Set(localScope)
+      if (node.init) collectDecls(node.init, nextScope)
+      if (node.left) collectDecls(node.left, nextScope)
+      if (Array.isArray(node.body)) node.body.forEach(stmt => collectDecls(stmt, nextScope))
+    }
+    for (const [childKey, value] of Object.entries(node)) {
+      if (childKey === 'params' || (node.type === 'CatchClause' && childKey === 'param')) continue
+      if (Array.isArray(value)) value.forEach(child => walk(child, nextScope, node, childKey))
+      else if (value && typeof value.type === 'string') walk(value, nextScope, node, childKey)
+    }
+  }
+  const fn = targetPath[targetPath.length - 1]
+  walk(fn.body, new Set(), fn, 'body')
+  assert.deepEqual([...undeclared], [])
+})

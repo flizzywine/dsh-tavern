@@ -71,8 +71,8 @@ async function splitCardFiles(files) {
 function cardZipServiceReady() { return typeof packClient === "function" && !!packClient(); }
 function cardZipErrorText(error) {
     const code = error && error.code || "";
-    if (code === "DUPLICATE_ID") return "没能开始导入，请重试。";
-    return playerErrorText(error, { fallback: "没能开始导入，请重试。" });
+    if (code === "DUPLICATE_ID") return (globalThis.__dshTavernT?.("cardZipEntry.bdc6cb3f") ?? "没能开始导入，请重试。");
+    return playerErrorText(error, { fallback: (globalThis.__dshTavernT?.("cardZipEntry.bdc6cb3f") ?? "没能开始导入，请重试。") });
 }
 // The pack binding a card sheet opened from the card library works through (导入卡片, 导出 DSH 人物卡): the given one,
 // else one over the pack service that exists only while `open`.
@@ -100,8 +100,8 @@ function useCardZipImport(options) {
     const binding = useCardPackBinding(opts.binding, service, sessionId, open_);
     const available = !!target && !!service;
     async function begin(file, url) {
-        if (!target) throw new Error("现在不能导入卡片 ZIP。");
-        if (!service) throw new Error("舞台素材还没准备好，请稍后再试。");
+        if (!target) throw new Error((globalThis.__dshTavernT?.("cardZipEntry.de701672") ?? "现在不能导入卡片 ZIP。"));
+        if (!service) throw new Error((globalThis.__dshTavernT?.("cardZipEntry.aff5a733") ?? "舞台素材还没准备好，请稍后再试。"));
         if (busy) return;
         setBusy(true);
         try { const reserved = await target.reserve(file); setSheet({ key: "card-zip-" + (++serial.current), file, url, path: reserved.path, release: reserved.release }); }

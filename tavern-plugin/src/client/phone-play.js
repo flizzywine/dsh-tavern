@@ -68,19 +68,19 @@ function PhonePlayMoreItems(props) {
     const [view, setView] = React.useState("main");
     React.useEffect(function () { if (!props.open) setView("main"); }, [props.open]);
     if (view === "export") return h(React.Fragment, null,
-        h("button", { type: "button", role: "menuitem", className: "fork-phone-menu-back", "data-keep-open": "", onClick: function () { setView("main"); } }, phoneModIcon("back", 16), "导出"),
+        h("button", { type: "button", role: "menuitem", className: "fork-phone-menu-back", "data-keep-open": "", onClick: function () { setView("main"); } }, phoneModIcon("back", 16), (globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
         props.exportItems);
     const full = phoneModFullscreenOn();
     return h(React.Fragment, null,
-        h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "status", onClick: function () { props.openStatus(); } }, phoneModIcon("status"), "酒馆状态"),
+        h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "status", onClick: function () { props.openStatus(); } }, phoneModIcon("status"), (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态")),
         // The stage entries render their own header buttons (one implementation each); here they are menu rows.
-        stage ? tavernStageBoundary("舞台按钮", h(GalStageToggle, { key: "stage:" + props.sessionId, sessionId: props.sessionId })) : null,
+        stage ? tavernStageBoundary((globalThis.__dshTavernT?.("common.a0bb5df1") ?? "舞台按钮"), h(GalStageToggle, { key: "stage:" + props.sessionId, sessionId: props.sessionId })) : null,
         h(CardStageToggle, { sessionId: props.sessionId }),
-        stage ? tavernStageBoundary("背景音乐", h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
+        stage ? tavernStageBoundary((globalThis.__dshTavernT?.("common.d77bcb52") ?? "背景音乐"), h(BgmChat, { key: "bgm:" + props.sessionId, sessionId: props.sessionId, menu: true })) : null,
         h(TavernPluginHeaderTools, { sessionId: props.sessionId, menu: true }),
         h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "fullscreen", onClick: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-play-chrome", { detail: "toggle" })); } },
-            phoneModIcon(full ? "exitFullscreen" : "fullscreen"), full ? "退出全屏" : "全屏"),
-        h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "export", "data-keep-open": "", "aria-haspopup": "menu", onClick: function () { setView("export"); } }, phoneModIcon("export"), "导出…"),
+            phoneModIcon(full ? "exitFullscreen" : "fullscreen"), full ? (globalThis.__dshTavernT?.("common.a170c537") ?? "退出全屏") : (globalThis.__dshTavernT?.("common.93c44f6b") ?? "全屏")),
+        h("button", { type: "button", role: "menuitem", "data-fork-phone-item": "export", "data-keep-open": "", "aria-haspopup": "menu", onClick: function () { setView("export"); } }, phoneModIcon("export"), (globalThis.__dshTavernT?.("common.aa093cf6") ?? "导出…")),
         props.extraItems,
         props.renderSlot ? h(React.Fragment, null,
             h("div", { className: "dsh-tavern-header-menu-sep", role: "separator" }),

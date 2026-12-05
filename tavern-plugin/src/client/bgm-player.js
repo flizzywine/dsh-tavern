@@ -74,25 +74,25 @@ function BgmPanel(props) {
         h("div", { className: "fork-bgm-head" },
             h("i", { className: "fork-bgm-gem", "aria-hidden": true }),
             h("b", { className: "fork-bgm-title", title: s.current ? s.current.name : "" }, s.current ? s.current.name : "BGM"),
-            h("label", { className: "fork-bgm-follow", title: "导演选曲" },
+            h("label", { className: "fork-bgm-follow", title: (globalThis.__dshTavernT?.("bgmPlayer.cc18329d") ?? "导演选曲") },
                 h(Switch, { bare: true, checked: s.follow, disabled: !s.enabled, onChange: on => bgmPlayer.follow(on) }), // the one switch
-                h(Icon, { name: "stage", size: 15 }), h("span", null, "导演选曲"))),
-        !s.enabled ? h("div", { className: "fork-bgm-off" }, h("span", null, "BGM 已关闭"),
-            h("span", { className: "fork-bgm-hint" }, "在 舞台设置 › 基础设置 打开")) :
+                h(Icon, { name: "stage", size: 15 }), h("span", null, (globalThis.__dshTavernT?.("bgmPlayer.cc18329d") ?? "导演选曲")))),
+        !s.enabled ? h("div", { className: "fork-bgm-off" }, h("span", null, (globalThis.__dshTavernT?.("bgmPlayer.b24f29a5") ?? "BGM 已关闭")),
+            h("span", { className: "fork-bgm-hint" }, (globalThis.__dshTavernT?.("bgmPlayer.36a8085c") ?? "在 舞台设置 › 基础设置 打开"))) :
         h(React.Fragment, null,
             h("div", { className: "fork-bgm-controls" },
-                control("prev", "上一首", () => bgmPlayer.step(-1), !s.tracks.length),
-                control(playing ? "pause" : "play", playing ? "暂停" : "播放", () => bgmPlayer.pause(playing), !s.current, "fork-bgm-play fk-on-accent"),
-                control("next", "下一首", () => bgmPlayer.step(1), !s.tracks.length)),
-            h(SearchBox, { className: "fork-bgm-search", icon: h(Icon, { name: "search", size: 15 }), value: query, placeholder: "搜索", label: "搜索曲目", onChange: setQuery }),
-            s.error ? h("p", { className: "fork-bgm-error", role: "alert" }, "载入失败") : null,
-            list.length ? h("ul", { ref: listRef, className: "fork-bgm-list", "aria-label": "曲目", onKeyDown: arrows },
+                control("prev", (globalThis.__dshTavernT?.("bgmPlayer.e8fa515a") ?? "上一首"), () => bgmPlayer.step(-1), !s.tracks.length),
+                control(playing ? "pause" : "play", playing ? (globalThis.__dshTavernT?.("common.130448bc") ?? "暂停") : (globalThis.__dshTavernT?.("common.21925350") ?? "播放"), () => bgmPlayer.pause(playing), !s.current, "fork-bgm-play fk-on-accent"),
+                control("next", (globalThis.__dshTavernT?.("bgmPlayer.bacea782") ?? "下一首"), () => bgmPlayer.step(1), !s.tracks.length)),
+            h(SearchBox, { className: "fork-bgm-search", icon: h(Icon, { name: "search", size: 15 }), value: query, placeholder: (globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"), label: (globalThis.__dshTavernT?.("bgmPlayer.7d31fd48") ?? "搜索曲目"), onChange: setQuery }),
+            s.error ? h("p", { className: "fork-bgm-error", role: "alert" }, (globalThis.__dshTavernT?.("bgmPlayer.0de62876") ?? "载入失败")) : null,
+            list.length ? h("ul", { ref: listRef, className: "fork-bgm-list", "aria-label": (globalThis.__dshTavernT?.("bgmPlayer.3ea58645") ?? "曲目"), onKeyDown: arrows },
                 list.map(track => h("li", { key: track.key },
                     h("button", { type: "button", className: "fork-bgm-track", "aria-current": s.current && s.current.key === track.key ? "true" : undefined,
                         title: track.pack || track.name, onClick: () => bgmPlayer.pick(track.key) },
                         h("span", null, track.name),
-                        s.cue && s.cue.key === track.key ? h("span", { className: "fork-bgm-cue", role: "img", title: "导演选曲", "aria-label": "导演选曲" }, h(Icon, { name: "stage", size: 13 })) : null))))
-                : h("p", { className: "fork-bgm-empty" }, s.loading ? "正在载入…" : query ? "无匹配" : "暂无曲目")));
+                        s.cue && s.cue.key === track.key ? h("span", { className: "fork-bgm-cue", role: "img", title: (globalThis.__dshTavernT?.("bgmPlayer.cc18329d") ?? "导演选曲"), "aria-label": (globalThis.__dshTavernT?.("bgmPlayer.cc18329d") ?? "导演选曲") }, h(Icon, { name: "stage", size: 13 })) : null))))
+                : h("p", { className: "fork-bgm-empty" }, s.loading ? (globalThis.__dshTavernT?.("common.801bed97") ?? "正在载入…") : query ? (globalThis.__dshTavernT?.("bgmPlayer.cd8c79d5") ?? "无匹配") : (globalThis.__dshTavernT?.("bgmPlayer.6af00f97") ?? "暂无曲目"))));
 }
 // Stage placement: the HUD track label (with its change moment) is the chip; the panel drops below the HUD.
 function BgmStage(props) {

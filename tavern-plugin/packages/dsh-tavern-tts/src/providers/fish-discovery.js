@@ -7,7 +7,7 @@ const excludedCatalogueTag = /narrat|announc|newscast|news|audiobook|education|a
 export const catalogueFishVoice = v => usableFishVoice(v) && v.visibility === 'public' && !(v.tags || []).some(tag => excludedCatalogueTag.test(tag))
 export function fishVoiceMetadata(v) {
   if (!usableFishVoice(v) || typeof v._id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(v._id) || typeof v.title !== 'string') fail('VOICE_NOT_FOUND')
-  return {voiceId:v._id,name:v.title.slice(0,200),languages:strings(v.languages),gender:null,toneTags:strings(v.tags),likeCount:v.like_count || 0,taskCount:v.task_count || 0,
+  return {voiceId:v._id,name:v.title.slice(0,200),description:typeof v.description === 'string' ? v.description.slice(0,2000) : '',languages:strings(v.languages),gender:null,toneTags:strings(v.tags),likeCount:v.like_count || 0,taskCount:v.task_count || 0,
     sampleUrl:(v.samples || []).map(s => s.audio).find(url => typeof url === 'string' && /^https:\/\//.test(url)) || null,coverImage:typeof v.cover_image === 'string' && /^https:\/\//.test(v.cover_image) ? v.cover_image : null,visibility:['public','unlist','private'].includes(v.visibility) ? v.visibility : 'unknown',licensed:typeof v.licensed === 'boolean' ? v.licensed : null,
     licenseNote:v.licensed === true ? 'Fish reports rights secured from the voice owner; check current service terms before use.' : 'Public visibility is not a license grant; check author permission before use.'}
 }
@@ -43,7 +43,7 @@ export function createFishDiscovery({fetch = globalThis.fetch} = {}) {
       // Optional recent speed of a local worker (dsh-local-voice): median RTF and first PCM of its last lines, its VRAM cache budget.
       const speed = data.speed && typeof data.speed === 'object' ? data.speed : null, number = value => typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : null
       return {voices:[],models,source:'live',...(typeof data.loaded === 'boolean' ? {loaded:data.loaded} : {}),...(data.pressure === 2 ? {resourceBlocked:true} : {}),...(speed ? {speed:{rtf:number(speed.rtf),firstPcmP50Ms:number(speed.firstPcmP50Seconds) === null ? null : Math.round(speed.firstPcmP50Seconds * 1000),gpuBudget:number(speed.gpuBudget),degraded:speed.degraded === true}} : {}),state:['loading','ready','sleeping','paused','error'].includes(data.state) ? data.state : 'unknown',capabilities:{prepareVoice:data.capabilities?.prepareVoice === true,voiceDirections:data.capabilities?.voiceDirections === true,
-        hold:data.capabilities?.hold === true,voiceLibrary:data.capabilities?.voiceLibrary === true,...(concurrency ? {concurrency} : {}),...(loadTimeoutMs !== undefined ? {loadTimeoutMs} : {}),...(idleUnloadMs !== undefined ? {idleUnloadMs} : {})}}
+        hold:data.capabilities?.hold === true,...(data.capabilities?.localSynthesis === true ? {localSynthesis:true} : {}),voiceLibrary:data.capabilities?.voiceLibrary === true,...(concurrency ? {concurrency} : {}),...(loadTimeoutMs !== undefined ? {loadTimeoutMs} : {}),...(idleUnloadMs !== undefined ? {idleUnloadMs} : {})}}
     },
     // Whether the server answers Fish's public voice library API (a public listing): asked of a server without `/v1/info`.
     // A server's own directory of private reference IDs (a local server's `/model`) is not a voice library.
@@ -51,13 +51,13 @@ export function createFishDiscovery({fetch = globalThis.fetch} = {}) {
       const data = await get(provider, secret, '/model?' + new URLSearchParams({page_size:'1',self:'false'}))
       return Array.isArray(data.items) && data.items.some(v => v?.visibility === 'public')
     },
-    async catalogue(provider, secret, {language} = {}) {
-      const languages = ['zh','ja'].includes(language) ? [language] : ['zh','ja']
+    async catalogue(provider, secret, {language,privateLibrary = false} = {}) {
+      const languages = ['zh','ja','en'].includes(language) ? [language] : ['zh','ja']
       const pages = await Promise.all(languages.map(async language => {
         const params = new URLSearchParams({language,sort_by:'task_count',page_size:'100',page_number:'1',self:'false'})
         const data = await get(provider,secret,'/model?' + params)
         if (!Array.isArray(data.items)) fail('FISH_REQUEST_FAILED')
-        return data.items.filter(v => catalogueFishVoice(v) && v.languages?.includes(language)).map(fishVoiceMetadata)
+        return data.items.filter(v => (catalogueFishVoice(v) || privateLibrary && usableFishVoice(v) && v.visibility === 'private') && v.languages?.some(l => l.split('-')[0] === language)).map(fishVoiceMetadata)
       }))
       return [...new Map(pages.flat().map(v => [v.voiceId,v])).values()].sort((a,b) => b.taskCount - a.taskCount || b.likeCount - a.likeCount)
     },
@@ -68,7 +68,7 @@ export function createFishDiscovery({fetch = globalThis.fetch} = {}) {
       return result
     },
     // tags: Fish's own (English) tags, all must match — female, young, anime …; sort: Fish's sort_by.
-    async search(provider, secret, {query = '',language,page = 1,tags = [],sort} = {}) {
+    async search(provider, secret, {query = '',language,page = 1,tags = [],sort} = {}, privateLibrary = false) {
       if (typeof query !== 'string' || query.length > 200 || /\0/.test(query) || !Number.isSafeInteger(page) || page < 1 || page > 10000 || (language !== undefined && (typeof language !== 'string' || !/^[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(language)))
         || !Array.isArray(tags) || tags.length > 8 || tags.some(tag => typeof tag !== 'string' || !/^[a-z][a-z-]{0,31}$/.test(tag)) || (sort !== undefined && !FISH_SORTS.includes(sort))) fail('INVALID_INPUT')
       const params = new URLSearchParams({self:'false',page_size:'20',page_number:String(page),title:query})
@@ -77,7 +77,7 @@ export function createFishDiscovery({fetch = globalThis.fetch} = {}) {
       if (sort) params.set('sort_by',sort)
       const data = await get(provider,secret,'/model?' + params)
       if (!Array.isArray(data.items) || data.items.length > 100 || !Number.isSafeInteger(data.total) || data.total < 0) fail('FISH_REQUEST_FAILED')
-      const voices = data.items.filter(v => usableFishVoice(v) && v.visibility === 'public').map(fishVoiceMetadata)
+      const voices = data.items.filter(v => usableFishVoice(v) && (v.visibility === 'public' || privateLibrary && v.visibility === 'private')).map(fishVoiceMetadata)
       return {voices,page,pageSize:20,total:data.total,hasMore:typeof data.has_more === 'boolean' ? data.has_more : page * 20 < data.total,windowLimited:data.window_limited === true}
     },
   }

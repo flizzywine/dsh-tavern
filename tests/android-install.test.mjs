@@ -110,7 +110,8 @@ test('Android 入口在 Tavern 离线时仍可启动更新或修复', async (t) 
   await writeFile(path.join(appDir, 'package.json'), JSON.stringify({ version: '1.1.0' }))
   await writeFile(path.join(appDir, '.dsh-tavern-release.json'), JSON.stringify({ commit: currentCommit }))
   t.mock.method(globalThis, 'fetch', async (url) => {
-    const value = String(url).endsWith('/package.json') ? { version: '1.1.0' }
+    const value = String(url).endsWith('/dsh-tavern-runtime.json') ? { schemaVersion: 2, revision: latestCommit, releaseSequence: 2, version: '1.1.0', files: [{ path: 'package.json', sha256: '1'.repeat(64) }] }
+      : String(url).endsWith('/package.json') ? { version: '1.1.0' }
       : String(url).endsWith('/commits/main') ? { sha: latestCommit }
       : String(url).endsWith(`/compare/${currentCommit}...${latestCommit}`) ? { status: 'ahead', base_commit: { sha: currentCommit } }
       : assert.fail(`unexpected request: ${url}`)
@@ -139,7 +140,7 @@ test('Android 入口在 Tavern 离线时仍可启动更新或修复', async (t) 
   assert.match(attemptId, /^[0-9a-f-]{36}$/)
   assert.ok(Number.isFinite(startedAt))
   assert.deepEqual({ ...update, stage: update.stage, progressAt: update.progressAt }, { phase: 'running', host: 'android', currentVersion: '1.1.0', currentCommit,
-    latestVersion: '1.1.0', latestCommit, checkSource: 'github', cancellable: false, pid: 0, stage: undefined, progressAt: undefined, stalled: false })
+    latestVersion: '1.1.0', latestCommit, checkSource: 'github-manifest', cancellable: false, pid: 0, stage: undefined, progressAt: undefined, stalled: false })
   assert.deepEqual(calls[0].args.slice(0, 4), [launcher, 'update', '--host', 'android'])
 })
 

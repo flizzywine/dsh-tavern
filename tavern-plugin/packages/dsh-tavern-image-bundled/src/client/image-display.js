@@ -1,7 +1,7 @@
-    const IMAGE_POSITIONS = [['inline', '正文'], ['left', '左侧栏'], ['right', '右侧栏'], ['floating', '悬浮窗']]
-    const IMAGE_FOLLOW_MODES = [['scroll', '随正文滚动'], ['pointer', '随光标位置'], ['off', '手动切换']]
+    const IMAGE_POSITIONS = [['inline', (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")], ['left', (globalThis.__dshTavernT?.("imageImageDisplay.9bfcb648") ?? "左侧栏")], ['right', (globalThis.__dshTavernT?.("imageImageDisplay.99ca269b") ?? "右侧栏")], ['floating', (globalThis.__dshTavernT?.("imageImageDisplay.1727a144") ?? "悬浮窗")]]
+    const IMAGE_FOLLOW_MODES = [['scroll', (globalThis.__dshTavernT?.("imageImageDisplay.ea99a195") ?? "随正文滚动")], ['pointer', (globalThis.__dshTavernT?.("imageImageDisplay.f8842952") ?? "随光标位置")], ['off', (globalThis.__dshTavernT?.("storyGraphPanel.0eb9f0d1") ?? "手动切换")]]
     const DISPLAY_FIGURES = '.dsh-tavern-illustration:is([data-kind="dsh-tavern-image/image"],[data-kind="dsh-tavern-comfy/image"]),[data-dti-inline-picture]'
-    const INLINE_ALIGNMENTS = [['left', '靠左'], ['center', '居中'], ['right', '靠右'], ['custom', '自定']]
+    const INLINE_ALIGNMENTS = [['left', (globalThis.__dshTavernT?.("imageImageDisplay.60f411fe") ?? "靠左")], ['center', (globalThis.__dshTavernT?.("imageImageDisplay.50093247") ?? "居中")], ['right', (globalThis.__dshTavernT?.("imageImageDisplay.e97afe2b") ?? "靠右")], ['custom', (globalThis.__dshTavernT?.("imageImageDisplay.eecd0d1b") ?? "自定")]]
     const INLINE_IMAGE_CSS = `
 :is(${DISPLAY_FIGURES}) { box-sizing: border-box; max-inline-size: 100%; margin: 14px 0 18px; }
 :is(${DISPLAY_FIGURES}) > .dsh-tavern-image-preview { display: block; width: fit-content; max-inline-size: 100%; margin-inline: auto; padding: 0; border: 0; border-radius: 10px; overflow: hidden; }
@@ -15,7 +15,7 @@
 :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; }
 @media (pointer: coarse) { :is(${DISPLAY_FIGURES}) > :is(.dsh-tavern-image-actions, .dti-inline-actions) > button { min-block-size: 36px; } }
 [data-dti-layout-flow] { container: dti-layout-flow / inline-size; min-inline-size: 0; max-inline-size: 100%; }
-[data-dti-inline-layout] { clear: both; }
+[data-dti-inline-layout] { clear: both; --dti-render-width: var(--dti-inline-width, auto); }
 [data-dti-inline-separation]:not([data-dti-inline-wrap], [data-dti-picture-pair]) { padding-block-start: min(1.5rem, 24px); }
 [data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
@@ -41,11 +41,11 @@
 }
 [data-dti-inline-layout] .dti-inline-picture-frame { position: relative; width: fit-content; max-inline-size: 100%; }
 [data-dti-inline-layout] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
-[data-dti-inline-layout] > img { width: var(--dti-inline-width, auto) !important; max-width: min(100%, 660px); height: auto !important; }
+[data-dti-inline-layout] > img { width: var(--dti-render-width) !important; max-width: min(100%, 660px); height: auto !important; }
 [data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img,
 [data-dti-inline-layout][data-dti-width-active] > img { max-width: 100% !important; max-height: none !important; }
 [data-dti-inline-layout][data-dti-width-active] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame),
-[data-dti-inline-layout][data-dti-width-active] [data-dti-inline-picture] > .dti-inline-picture-frame { width: var(--dti-inline-width); max-inline-size: 100%; }
+[data-dti-inline-layout][data-dti-width-active] [data-dti-inline-picture] > .dti-inline-picture-frame { width: var(--dti-render-width); max-inline-size: 100%; }
 [data-dti-inline-layout][data-dti-width-active] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
 [data-dti-agent-independent] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-agent-independent] [data-dti-inline-picture] > .dti-inline-picture-frame { max-inline-size: min(100%, var(--dti-agent-limit, 780px)) !important; }
@@ -73,9 +73,12 @@
   [data-dti-wrap-prose][data-dti-text-scaled] { font-size: calc(var(--dsh-content-font-size, var(--fork-reading-size, 1rem)) * var(--dti-text-scale)) !important; }
 }
 @container dti-layout-flow (min-width: 650px) {
-  [data-dti-inline-wrap=both][data-dti-inline-layout] { position: relative; z-index: 1; pointer-events: none; margin-block: 4px calc(-1 * var(--dti-center-overlap, 0px)) !important; }
+  [data-dti-inline-wrap=both][data-dti-inline-layout] {
+    --dti-render-width: var(--dti-center-width);
+    position: relative; z-index: 1; pointer-events: none; margin-block: 4px calc(-1 * var(--dti-center-overlap, 0px)) !important;
+  }
   [data-dti-inline-wrap=both] > * { pointer-events: auto; }
-  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) { width: var(--dti-center-width); }
+  [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) { width: var(--dti-render-width); }
   [data-dti-inline-wrap=both] :is(.dti-inline-picture-frame, .dsh-tavern-image-preview) > img { width: 100% !important; }
   [data-dti-inline-wrap=both] > :is(figcaption, .dsh-tavern-image-actions, .dti-inline-actions),
   [data-dti-inline-wrap=both] [data-dti-inline-picture] > .dti-inline-actions { max-inline-size: var(--dti-center-width); }
@@ -155,7 +158,7 @@ button.dti-inline-resize {
       function openWhenReady() {
         if (openInlineLayout?.()) return
         if (Date.now() < until) setTimeout(openWhenReady, 50)
-        else if (typeof showToast === 'function') showToast('这段正文还没有可以调整的配图', 'fail')
+        else if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageImageDisplay.0dfaa793") ?? "这段正文还没有可以调整的配图"), 'fail')
       }
       requestAnimationFrame(() => {
         const chat = storyConversationTab()
@@ -717,8 +720,8 @@ button.dti-inline-resize {
           const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ config: payload }) })
           publishInlineConfig(response.state?.config)
-          setNote('图片显示默认设置已保存')
-        } catch (error) { setNote('保存失败：' + error.message) }
+          setNote((globalThis.__dshTavernT?.("imageImageDisplay.b5377a3d") ?? "图片显示默认设置已保存"))
+        } catch (error) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: error.message }) : ('保存失败：' + error.message))) }
         finally { setDraft(null); setSaving(false) }
       }
 
@@ -787,17 +790,17 @@ button.dti-inline-resize {
       const widthValue = widthMetrics?.item === active && widthMetrics.value ? widthMetrics.value : actualWidth()
       const alignment = draft?.align || settings.align
       return h(React.Fragment, null,
-        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': '拖动调整图片大小，可用方向键',
+        createPortal(h('button', { type: 'button', ref: handle, className: 'dti-inline-resize', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.ab404db9") ?? "拖动调整图片大小，可用方向键"),
           disabled: saving, onPointerDown: startResize, onPointerMove: moveResize, onPointerUp: event => finishResize(event, true),
           onPointerCancel: event => finishResize(event, false), onLostPointerCapture: event => finishResize(event, false), onKeyDown: keyResize }, '↔'), active),
-        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': '正文图片显示编辑' },
-          inlineSlider({ key: 'width', label: '显示宽度', unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
-          alignment === 'custom' ? inlineSlider({ key: 'offset', label: '水平位置', unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
+        createPortal(h('div', { className: 'dti-inline-layout-controls', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.1b4da849") ?? "正文图片显示编辑") },
+          inlineSlider({ key: 'width', label: (globalThis.__dshTavernT?.("imageImageDisplay.a4bacaec") ?? "显示宽度"), unit: ' px', min: IMAGE_WIDTH_LIMIT.min, max: widthMax, saved: widthValue, ref: widthSlider }),
+          alignment === 'custom' ? inlineSlider({ key: 'offset', label: (globalThis.__dshTavernT?.("imageImageDisplay.19004669") ?? "水平位置"), unit: '%', min: 0, max: 100, saved: settings.offset }) : null,
           h('div', { className: 'dti-inline-adjustments' },
-            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': '位置' },
+            h('div', { className: 'dti-inline-alignment', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.88c34452") ?? "位置") },
               INLINE_ALIGNMENTS.map(([key, label]) => h('button', { key, type: 'button', 'aria-pressed': alignment === key,
                 disabled: saving, onClick: () => void saveInline({ align: key }) }, label))),
-            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, '文字大小',
+            settings.wrap ? h('label', { className: 'dti-inline-text-size' }, (globalThis.__dshTavernT?.("imageImageDisplay.4be9ea01") ?? "文字大小"),
               h('input', { key: settings.textScale, type: 'number', min: 80, max: 130, defaultValue: settings.textScale,
                 onKeyDown: event => { if (event.key === 'Enter') event.currentTarget.blur() },
                 onBlur: event => {
@@ -806,8 +809,8 @@ button.dti-inline-resize {
                   if (next !== settings.textScale) void saveInline({ textScale: next })
                 } }), '%') : null,
             h('button', { type: 'button', className: 'dti-inline-reset', disabled: saving || !settings.width && settings.align === 'center' && settings.offset === 50,
-              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, '恢复默认'),
-            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, '完成')),
+              onClick: () => void saveInline({ width: 0, align: 'center', offset: 50 }) }, (globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认")),
+            h('button', { type: 'button', className: 'dti-inline-done', disabled: saving, onClick: () => { setFigure(null); setDraft(null) } }, (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))),
           h('span', { role: 'status', 'data-error': note.startsWith('保存失败') || undefined }, note)), document.body))
     }
 
@@ -855,7 +858,7 @@ button.dti-inline-resize {
           target.className = 'dti-remake-mount'
           anchor.after(target)
           currentPanel = { image, target, url: url.href }
-          openEditorFor(result.context.jobId, '插图', result.context, {
+          openEditorFor(result.context.jobId, (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), result.context, {
             inlineTarget: target, trigger: button, imageUrl: url.href, mode, expanded,
           })
           if (mode === 'edit') {
@@ -897,7 +900,7 @@ button.dti-inline-resize {
                 setSizeNote('')
               }
             } catch {
-              if (pendingWidth.current === null) setSizeNote('大小保存失败，请重新调节重试')
+              if (pendingWidth.current === null) setSizeNote((globalThis.__dshTavernT?.("imageImageDisplay.7898c79b") ?? "大小保存失败，请重新调节重试"))
             }
           }
         } finally { savingWidth.current = false }
@@ -926,7 +929,7 @@ button.dti-inline-resize {
           const img = element.querySelector('img')
           const src = img?.getAttribute('src')
           if (!src) return []
-          return [{ src, title: img.alt || '正文插图', element, anchor: element.closest('[data-chat-turn]') || element }]
+          return [{ src, title: img.alt || (globalThis.__dshTavernT?.("imageImageDisplay.daca048e") ?? "正文插图"), element, anchor: element.closest('[data-chat-turn]') || element }]
         })
       }
 
@@ -952,7 +955,7 @@ button.dti-inline-resize {
           if (index < 0) return
           event.preventDefault()
           event.stopPropagation()
-          viewPictures(records, index, button.querySelector('img'), '场景插画')
+          viewPictures(records, index, button.querySelector('img'), (globalThis.__dshTavernT?.("imageViewer.41df6e52") ?? "场景插画"))
         }
         document.addEventListener('click', open, true)
         return () => document.removeEventListener('click', open, true)
@@ -1060,7 +1063,7 @@ button.dti-inline-resize {
       return h(React.Fragment, null,
         h(InlineImageLayout, { settings }),
         h('style', null, INLINE_IMAGE_CSS, `:is(${DISPLAY_FIGURES}) { min-height: 1px; min-width: 1px; } :is(${DISPLAY_FIGURES}) > :is(img, .dsh-tavern-image-preview, .dti-inline-picture-frame) { display: none !important; }`),
-        picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': '正文图片查看器',
+        picture ? h('aside', { 'data-dti-placement': settings.position, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.3c07a4f9") ?? "正文图片查看器"),
           style: { position: 'fixed', ...position, zIndex: 110, width, maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden', boxSizing: 'border-box',
             border: '1px solid var(--dsw-alias-border-l2)', borderRadius: 10, padding: 8, boxShadow: '0 8px 24px #0003',
             background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)' } },
@@ -1072,16 +1075,16 @@ button.dti-inline-resize {
               setOffset({ left: Math.max(0, Math.min(window.innerWidth - width, event.clientX - dx)),
                 top: Math.max(0, Math.min(window.innerHeight - 40, event.clientY - dy)) })
             } },
-            h('strong', { style: { fontSize: 12, flex: 1 } }, '插图 ' + (index + 1) + ' / ' + pictures.length),
-            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '上一张正文图片', disabled: index < 1, onClick: () => select(pictures[index - 1].src) }, '‹'),
-            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': '下一张正文图片', disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
-            h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? '展开' : '收起')),
+            h('strong', { style: { fontSize: 12, flex: 1 } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageDisplay.8c612ef2", { p0: index + 1, p1: pictures.length }) : ('插图 ' + (index + 1) + ' / ' + pictures.length))),
+            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.9a99b059") ?? "上一张正文图片"), disabled: index < 1, onClick: () => select(pictures[index - 1].src) }, '‹'),
+            collapsed ? null : h('button', { type: 'button', style: btn, 'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.e0073afe") ?? "下一张正文图片"), disabled: index + 1 >= pictures.length, onClick: () => select(pictures[index + 1].src) }, '›'),
+            h('button', { type: 'button', style: btn, onClick: () => setCollapsed(value => !value) }, collapsed ? (globalThis.__dshTavernT?.("common.b0e24833") ?? "展开") : (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
           collapsed ? null : h('button', { type: 'button', style: { display: 'flex', flex: '0 1 auto', minHeight: 0, width: '100%', overflow: 'hidden', border: 0, background: 'transparent', padding: 0, marginTop: 6, cursor: 'zoom-in' },
-            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), '正文插图') },
+            onClick: event => viewPictures(pictures, index, event.currentTarget.querySelector('img'), (globalThis.__dshTavernT?.("imageImageDisplay.daca048e") ?? "正文插图")) },
             h('img', { src: picture.src, alt: picture.title, style: { display: 'block', width: '100%', minHeight: 0, objectFit: 'contain', borderRadius: 6 } })),
           collapsed ? null : h('div', { style: { display: 'flex', flexShrink: 0, alignItems: 'center', gap: 8, marginTop: 8 } },
             h('input', { type: 'range', min: IMAGE_WIDTH_LIMIT.min, max: IMAGE_WIDTH_LIMIT.max, step: 1,
-              'aria-label': '悬浮图片宽度', value: settings.width || (floating ? 420 : 300), style: { flex: 1, minWidth: 0, touchAction: 'none' },
+              'aria-label': (globalThis.__dshTavernT?.("imageImageDisplay.0c6e6508") ?? "悬浮图片宽度"), value: settings.width || (floating ? 420 : 300), style: { flex: 1, minWidth: 0, touchAction: 'none' },
               onPointerDown: event => {
                 if (event.button !== 0) return
                 event.preventDefault()

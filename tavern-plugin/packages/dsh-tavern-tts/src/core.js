@@ -14,6 +14,8 @@ const managedServiceMessages = new Map([
   ['SERVICE_STATUS_FAILED','暂时无法读取服务状态。'],
 ])
 export const describeTtsError = code => managedServiceMessages.get(code) || ttsMessages.describeTtsError(code)
+// A provider that refused a request may say why in its own words (`error.detail`, set by its adapter): shown after ours.
+export const describeTtsFailure = (code, detail) => describeTtsError(code) + (typeof detail === 'string' && detail ? '（原文：' + detail + '）' : '')
 export const canonical = value => JSON.stringify(sort(value))
 function sort(value) {
   if (Array.isArray(value)) return value.map(sort)

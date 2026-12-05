@@ -18,7 +18,7 @@ const MOD_HELP = Object.freeze(modPartMap('description'));
 const MOD_GLYPHS = Object.freeze(modPartMap('glyph'));
 // A setting's (?) where the config schema carries none (the manifest's settingsSchema help is used first).
 const MOD_FIELD_HELP = Object.freeze(modPartMap('fieldHelp'));
-const MOD_ENTRY_HELP = '蓝灯每轮可用，绿灯在正文提到触发词时可用；一轮里一条都用不上时，这个模组那一轮不启用。';
+const MOD_ENTRY_HELP = (globalThis.__dshTavernT?.("modPage.545804c1") ?? "蓝灯每轮可用，绿灯在正文提到触发词时可用；一轮里一条都用不上时，这个模组那一轮不启用。");
 
 // {key: help text} for a config page's rows: the manifest field's own help, else the client's line above.
 function modFieldHelp(modId, manifest) {
@@ -28,12 +28,12 @@ function modFieldHelp(modId, manifest) {
 
 function ModPageHead({ modId, manifest, name, onBack, toggle }) {
     const text = MOD_HELP[modId] || (manifest?.summary ? modText(manifest, manifest.summary) : '');
-    return h(SubpageHead, { parent: '舞台设置', title: name, onBack, className: 'fork-mod-head', help: text ? h(Help, { text, label: name + ' 说明' }) : null, tools: toggle });
+    return h(SubpageHead, { parent: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), title: name, onBack, className: 'fork-mod-head', help: text ? h(Help, { text, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: name }) : (name + ' 说明')) }) : null, tools: toggle });
 }
 
 // The 设置 section: the 全局 | 本卡 switch with its page-level reset in the head, the page's controls in the body.
 function ModSettings({ modId, config, help, children }) {
-    return h(StageSection, { title: '设置', help, foldKey: 'mod:' + modId + '/settings', className: 'fork-mod-settings', action: h(CfgScope, { config }) }, children);
+    return h(StageSection, { title: (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置"), help, foldKey: 'mod:' + modId + '/settings', className: 'fork-mod-settings', action: h(CfgScope, { config }) }, children);
 }
 
 // This card's entries of one kind, pack by pack (全局 packs, then 本卡 — the packs the mod reads): the full pack
@@ -60,7 +60,7 @@ function ModEntries({ ctx, modId, kind }) {
     };
     return h(StageSection, { title: label, meta: count, help: MOD_ENTRY_HELP, foldKey: 'mod:' + modId + '/entries/' + kind, className: 'fork-mod-entries', action: h(StageKindJump, { ctx, kind, label }) },
         // the heading's › (StageKindJump) already opens 舞台素材 — the empty state does not repeat it (R13).
-        loading ? h(Loading, { lead: true, count: 3 }) : !count ? h(EmptyState, { compact: true, text: '本卡还没有' + label }) :
+        loading ? h(Loading, { lead: true, count: 3 }) : !count ? h(EmptyState, { compact: true, text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("modPage.c6ed7120", { p0: label }) : ('本卡还没有' + label)) }) :
         shown.map(group => h('div', { key: group.packId, className: 'fork-mod-entries-pack' },
             many ? h('div', { className: 'fork-mod-entries-pack-name', 'aria-hidden': true }, group.pack.manifest.name) : null,
             h('ul', { className: 'ap-items fork-mod-entries-list', role: 'listbox', 'aria-label': (many ? group.pack.manifest.name + ' · ' : '') + label },

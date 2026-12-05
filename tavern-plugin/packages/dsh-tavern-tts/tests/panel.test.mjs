@@ -467,6 +467,22 @@ test('plugin sections mount, update and unregister without changing backend serv
     })
   } finally { f.dispose() }
 })
+// Online is the norm and unmarked; only a service that declares localSynthesis carries a quiet 本机 badge beside its name,
+// apart from the state word on the right. The declaration decides, never the address.
+test('only a service declaring local synthesis carries a 本机 badge; online services carry nothing',async () => {
+  const rows = [{id:'fish-local',kind:'fish-audio',label:'本地 Drama3',config:{url:'http://127.0.0.1:9884'},localSynthesis:true},{id:'fish-lan',kind:'fish-audio',label:'局域网 Fish',config:{url:'http://127.0.0.1:9885'}},
+    {id:'azure-main',kind:'azure',label:'Test Azure',config:{region:'eastasia'}}]
+  const f = fixture({configured:rows,external:false})
+  await withDom(async root => {
+    await act(async () => {root.render(React.createElement(f.tabs.get('dsh-tts:voice').component))}); await settle()
+    const badge = title => row(title).querySelector('.dtts-badge')?.textContent
+    assert.equal(badge('本地 Drama3'),'本机'); assert.equal(badge('局域网 Fish'),undefined); assert.equal(badge('Test Azure'),undefined)
+    assert.equal(row('本地 Drama3').closest('.dtts-line').querySelector('.dtts-state, .dtts-warn').contains(row('本地 Drama3').querySelector('.dtts-badge')),false)
+    assert.doesNotMatch(document.body.textContent,/按在线处理|本机合成/)
+  })
+  f.dispose()
+})
+
 // A self-hosted server row (a local worker) has no key to be wrong: nothing answering is 未启动, a refused token is 访问被拒绝, an answer is 可用;
 // a cloud Fish row refused for its key still says API Key 无效.
 test('a self-hosted Fish row reads 未启动 / 访问被拒绝 / 可用 and never an API Key problem; a cloud row keeps its key words',async () => {

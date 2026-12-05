@@ -24,6 +24,9 @@ test('the card layer of the parts is validated where the stage is written', () =
   assert.throws(() => validateCardStage({autoCast:{sprites:'on'}}))
   validateCardStage({autoCast:{music:true}})
   assert.throws(() => validateCardStage({autoCast:{music:'on'}}))
+  assert.deepEqual(validateCardStage({autoCast:{backgrounds:true}}).autoCast, {backgrounds:true})
+  assert.throws(() => validateCardStage({autoCast:{backgrounds:'on'}}))
+  assert.throws(() => validateCardStage({autoCast:{enabled:true}}))
 })
 
 test('automatic music defaults off and a card can override the global setting', () => {

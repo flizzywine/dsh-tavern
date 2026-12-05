@@ -49,7 +49,7 @@ function createTurnErrorControls(root, options) {
         toggle.type = discard.type = 'button';
         toggle.className = 'dsh-tavern-error-summary-toggle';
         discard.className = 'dsh-tavern-error-summary-discard';
-        discard.title = '从对话里移除这些已清除的失败提示，正文和历史不受影响';
+        discard.title = (globalThis.__dshTavernT?.("turnErrorControls.d86c8170") ?? "从对话里移除这些已清除的失败提示，正文和历史不受影响");
         panel.append(label, toggle, discard);
         const entry = { panel, label, toggle, discard, keys: [], turns: [] };
         toggle.onclick = function () {
@@ -85,11 +85,12 @@ function createTurnErrorControls(root, options) {
         const turns = staleRows.map(turnErrorRowTurn).filter(turn => Number.isSafeInteger(turn));
         summary.keys = keys;
         summary.turns = turns;
-        const text = '共 ' + staleRows.length + ' 轮失败已清除' + (expanded ? '' : '，错误已收起');
+        const text = (globalThis.__dshTavernT?.("common.497064be") ?? "共 ") + staleRows.length + (globalThis.__dshTavernT?.("turnErrorControls.ee05ca2f") ?? " 轮失败已清除") + (expanded ? '' : (globalThis.__dshTavernT?.("turnErrorControls.54b7c54d") ?? "，错误已收起"));
         if (summary.label.textContent !== text) summary.label.textContent = text;
-        const toggleText = expanded ? '收起' : '查看错误';
+        const toggleText = expanded ? (globalThis.__dshTavernT?.("common.5d581564") ?? "收起") : (globalThis.__dshTavernT?.("turnErrorControls.8b0f6c23") ?? "查看错误");
         if (summary.toggle.textContent !== toggleText) summary.toggle.textContent = toggleText;
-        if (summary.discard.textContent !== '全部移除') summary.discard.textContent = '全部移除';
+        const discardText = (globalThis.__dshTavernT?.("turnErrorControls.d2e2af0b") ?? "全部移除");
+        if (summary.discard.textContent !== discardText) summary.discard.textContent = discardText;
         summary.panel.hidden = false;
         const anchor = owned.get(staleRows[staleRows.length - 1]);
         if (anchor && anchor.panel.nextSibling !== summary.panel) anchor.panel.insertAdjacentElement('afterend', summary.panel);
@@ -181,15 +182,15 @@ function createTurnErrorControls(root, options) {
             const moderated = tailFailure && refusal !== '' && !dismissed;
             const repeated = moderated && streak >= 2 && options.canRewind === true;
             const notice = !moderated ? refusal : repeated
-                ? '已连续 ' + streak + ' 次被模型服务商的内容审核拦截，多半是前面的剧情触发了审核，换输入或重发都会继续被拦。建议回退上一轮，或编辑上一轮正文后再继续。' + TAVERN_FOREGROUND_TOOL_HINT
-                : '模型服务商的内容审核拦截了这一轮回复，这不是酒馆故障。原样重新生成通常还会被拦截；可以撤回这条输入，修改后再发送。' + TAVERN_FOREGROUND_TOOL_HINT;
-            const summaryText = foldedNow ? '这一轮的失败已清除，错误已收起' : dismissed ? '错误提示已隐藏' : notice || (long
-                ? (/message content cannot be empty/i.test(text) ? '模型接口错误：消息内容不能为空。' : '模型接口调用失败，已收起过长的错误信息。') : '');
+                ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnErrorControls.3656104f", { p0: streak, p1: TAVERN_FOREGROUND_TOOL_HINT }) : ('已连续 ' + streak + ' 次被模型服务商的内容审核拦截，多半是前面的剧情触发了审核，换输入或重发都会继续被拦。建议回退上一轮，或编辑上一轮正文后再继续。' + TAVERN_FOREGROUND_TOOL_HINT))
+                : (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnErrorControls.583c699e", { p0: TAVERN_FOREGROUND_TOOL_HINT }) : ('模型服务商的内容审核拦截了这一轮回复，这不是酒馆故障。原样重新生成通常还会被拦截；可以撤回这条输入，修改后再发送。' + TAVERN_FOREGROUND_TOOL_HINT));
+            const summaryText = foldedNow ? (globalThis.__dshTavernT?.("turnErrorControls.f17d79ed") ?? "这一轮的失败已清除，错误已收起") : dismissed ? (globalThis.__dshTavernT?.("turnErrorControls.37c4931d") ?? "错误提示已隐藏") : notice || (long
+                ? (/message content cannot be empty/i.test(text) ? (globalThis.__dshTavernT?.("turnErrorControls.4b46599f") ?? "模型接口错误：消息内容不能为空。") : (globalThis.__dshTavernT?.("turnErrorControls.6d707a9c") ?? "模型接口调用失败，已收起过长的错误信息。")) : '');
             if (entry.label.textContent !== summaryText) entry.label.textContent = summaryText;
             if (entry.details.hidden !== (dismissed || !long)) entry.details.hidden = dismissed || !long;
-            const detailText = entry.expanded ? '收起详情' : '显示原始错误';
+            const detailText = entry.expanded ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("turnErrorControls.08c910ef") ?? "显示原始错误");
             if (entry.details.textContent !== detailText) entry.details.textContent = detailText;
-            const toggleText = foldedNow ? '查看错误' : dismissed ? '恢复错误提示' : '隐藏此错误';
+            const toggleText = foldedNow ? (globalThis.__dshTavernT?.("turnErrorControls.8b0f6c23") ?? "查看错误") : dismissed ? (globalThis.__dshTavernT?.("turnErrorControls.a2ec80c8") ?? "恢复错误提示") : (globalThis.__dshTavernT?.("turnErrorControls.06d52093") ?? "隐藏此错误");
             if (entry.toggle.textContent !== toggleText) entry.toggle.textContent = toggleText;
             const canWithdraw = moderated && typeof options.onWithdraw === 'function';
             const canRewind = moderated && typeof options.onRewind === 'function' && options.canRewind === true;
@@ -197,10 +198,14 @@ function createTurnErrorControls(root, options) {
             if (entry.rewind.hidden !== !canRewind) entry.rewind.hidden = !canRewind;
             setTurnErrorClass(entry.withdraw, 'is-primary', canWithdraw && !repeated);
             setTurnErrorClass(entry.rewind, 'is-primary', canRewind && repeated);
-            if (entry.withdraw.textContent !== '撤回这条输入') entry.withdraw.textContent = '撤回这条输入';
-            if (entry.withdraw.title !== '清除这次失败，把原输入放回输入框') entry.withdraw.title = '清除这次失败，把原输入放回输入框';
-            if (entry.rewind.textContent !== '回退上一轮') entry.rewind.textContent = '回退上一轮';
-            if (entry.rewind.title !== '清除这次失败，并回退上一轮已保存的剧情') entry.rewind.title = '清除这次失败，并回退上一轮已保存的剧情';
+            const withdrawText = (globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入");
+            const withdrawTitle = (globalThis.__dshTavernT?.("turnErrorControls.e5effce3") ?? "清除这次失败，把原输入放回输入框");
+            const rewindText = (globalThis.__dshTavernT?.("common.4088b50c") ?? "回退上一轮");
+            const rewindTitle = (globalThis.__dshTavernT?.("turnErrorControls.20005feb") ?? "清除这次失败，并回退上一轮已保存的剧情");
+            if (entry.withdraw.textContent !== withdrawText) entry.withdraw.textContent = withdrawText;
+            if (entry.withdraw.title !== withdrawTitle) entry.withdraw.title = withdrawTitle;
+            if (entry.rewind.textContent !== rewindText) entry.rewind.textContent = rewindText;
+            if (entry.rewind.title !== rewindTitle) entry.rewind.title = rewindTitle;
         }
         updateSummary(staleRows);
     }

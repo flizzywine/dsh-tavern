@@ -36,7 +36,7 @@ export function apply(ctx, config = {}) {
   const samples = config.dataDir ? createSampleCache({dataDir:config.dataDir}) : undefined
   // Pilot files and its cumulative budget follow the host's stable plugin data directory.
   const modelEndpoints = createModelEndpoints({ credentials: () => ctx.get('credentials'), settings: () => ctx.get('settings'), llm: () => ctx.get('llm') })
-  const services = createServiceSettings({ tts, samples, pilotBudgetRoot:config.dataDir, get:() => source(), changed:() => tts.servicesChanged(), credentials:() => ctx.get('credentials'), warn:message => ctx.logger.warn(message),
+  const services = createServiceSettings({ tts, samples, localModels:url => ctx.get('localSpeechModels')?.list(url), pilotBudgetRoot:config.dataDir, get:() => source(), changed:() => tts.servicesChanged(), credentials:() => ctx.get('credentials'), warn:message => ctx.logger.warn(message),
     replace: async value => { const settings = settingsSectionProvider(ctx, 'tts'); if (!settings) fail('SETTINGS_UNAVAILABLE'); await settings.replace('tts',validateSettings(value),settings.describe().find(row => row.ns === 'tts')?.revision) },
   })
   // 音乐生成 (music.js): the saved music services, their keys from the host's credentials.
@@ -155,9 +155,11 @@ export function apply(ctx, config = {}) {
       case 'listRecommendedFishVoices': return services.listRecommendedFishVoices(args)
       case 'validateFishVoice': return services.validateFishVoice(args)
       case 'searchFishVoices': return services.searchFishVoices(args)
+      case 'searchPresetVoices': return services.searchPresetVoices(args)
       case 'fishSample': return services.fishSample(args)
       case 'voicePilot': return services.voicePilot(args)
       case 'voiceSynth': return services.voiceSynth(args)
+      case 'voiceSynthExport': return services.voiceSynthExport(args)
       case 'credentialNames': return services.credentialNames()
       case 'voiceModelStatus': return services.voiceModelStatus(args)
       case 'validateVoiceModel': return services.validateVoiceModel(args)

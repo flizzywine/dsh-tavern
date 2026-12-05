@@ -42,7 +42,7 @@ function createBrowserSpeechClip(line, { synth, Utterance, level = () => 1, subs
         set currentTime(_value) {},
         load() {},
         play() {
-            if (!synth || typeof Utterance !== 'function') return Promise.reject(Object.assign(new Error('浏览器不支持朗读'), { code: 'BROWSER_SPEECH_UNAVAILABLE' }));
+            if (!synth || typeof Utterance !== 'function') return Promise.reject(Object.assign(new Error((globalThis.__dshTavernT?.("browserSpeech.6af04dde") ?? "浏览器不支持朗读")), { code: 'BROWSER_SPEECH_UNAVAILABLE' }));
             const previous = browserSpeechOwner;
             if (previous && previous !== clip) previous.interrupt();
             stop();

@@ -81,6 +81,11 @@ function selectFigureAvatar(figure, sprites = {}, {outfitKey,emotion,imageSelect
     if (!selected?.enabled) return null;
     emotion = packAvatarShared().matchBubbleMood(emotion,figure.emotions || [])?.id || emotion || selected.defaultEmotion || figure.emotions?.[0]?.id;
     if (selected.sprite?.imagePools) {
+        // a 差分 without pictures in this outfit that has a head shot of its own shows it (an avatar-only 差分)
+        if (!selected.sprite.imagePools[emotion] && selected.avatars?.[emotion]) {
+            const source = {outfit:selected,emotion,defaultEmotion:emotion};
+            return {hash:selected.avatars[emotion],stateId:emotion,crop:null,outfitKey:selected.key,avatarSource:source};
+        }
         const id = packAvatarShared().stateImageId(selected,emotion,imageSelection), manifest = sprites[selected.sprite.manifestKey];
         const state = packSpriteEmotions().spriteEmotionState(manifest,id);
         // the image's own head shot needs no sprite document (a caller holding the figure only)

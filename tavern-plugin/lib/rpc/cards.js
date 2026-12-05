@@ -7,6 +7,7 @@ import { isCardArchiveUpload } from '../domain/uploads.js'
 import { encryptCardArchiveFile, isCardPasswordError } from '../domain/card-encryption.js'
 import { createScriptCardUpdate } from '../domain/script-card-update.js'
 import { createCardExportJobs } from '../domain/card-export-jobs.js'
+import { coverImageAsPng, MAX_COVER_BYTES } from '../domain/card-cover-image.js'
 
 // Card library, card workspace and card import requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
@@ -157,6 +158,16 @@ export function createCardHandlers(deps) {
     },
     async revertCardUpdate(args) {
       return await revertCardUpdate(args?.updateId)
+    },
+    // 人物卡库 › the cover's upload button with a picture: the same native cover write as tavern_set_card_cover.
+    // `image` is the picture's bytes in base64 (PNG, JPG or WebP); a card file goes to 更新 instead, in the client.
+    async setCardCover(args) {
+      const cardPath = normalizeResourcePath(args && args.path, 'card')
+      const data = Buffer.from(str(args && args.image), 'base64')
+      if (!data.length) throw new Error('没有收到图片')
+      if (data.length > MAX_COVER_BYTES) throw new Error('图片超过 30 MB，请换一张小一点的图')
+      await fileResources.setCardCover(cardPath, await coverImageAsPng(data), async () => (await deps.presentCardText(cardPath)).text)
+      return { path: cardPath }
     },
     async discardCardUpload(args) {
       if (isCardArchiveUpload(args?.uploadId)) await deps.cardArchiveUploads.discard(args.uploadId)

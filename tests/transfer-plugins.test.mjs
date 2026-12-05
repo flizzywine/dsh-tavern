@@ -106,3 +106,29 @@ test('内置插件不进导出列表，导入包里的内置插件跳过、不�
   assert.equal((await transfer.importOne({ key: 'dsh-tavern-image', title: 'dsh-tavern-image', content: imageZip })).reused, true)
   assert.deepEqual((await readdir(pluginsDir)).sort(), ['alpha', 'dsh-tavern-plot-compass'])
 })
+
+test('卡内插件不进独立插件导出列表，旧包里带 .dsh-card.json 的卡内插件跳过不落孤儿目录', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'transfer-plugins-card-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+  const pluginsDir = path.join(root, 'plugins')
+  await writeTree(path.join(pluginsDir, 'alpha'), ALPHA_FILES)
+  await writeTree(path.join(pluginsDir, 'card-demo-abcdef123456'), {
+    'package.json': JSON.stringify({ name: 'demo-card-plugin', version: '1.0.0' }),
+    '.dsh-card.json': JSON.stringify({ sha256: 'abcdef123456', cards: ['demo.png'] })
+  })
+  const transfer = createTransferPlugins({ pluginsDir, listPlugins: async () => [
+    { folder: 'alpha', packageName: 'alpha-plugin', name: 'Alpha 插件', version: '1.2.0', source: { kind: 'zip' } },
+    { folder: 'card-demo-abcdef123456', packageName: 'demo-card-plugin', name: '演示卡内插件', version: '1.0.0', source: { kind: 'card' } }
+  ] })
+  assert.deepEqual((await transfer.list()).map(row => row.key), ['alpha'])
+
+  const cardZip = pluginZip([
+    ['package.json', JSON.stringify({ name: 'demo-card-plugin', version: '1.0.0' })],
+    ['.dsh-card.json', JSON.stringify({ sha256: 'abcdef123456', cards: ['demo.png'] })],
+    ['index.mjs', 'export default {}\n']
+  ])
+  const imported = await transfer.importOne({ key: 'card-demo-abcdef123456', title: '演示卡内插件', content: cardZip })
+  assert.equal(imported.reused, true)
+  assert.equal(imported.cardPlugin, true)
+  assert.deepEqual((await readdir(pluginsDir)).sort(), ['alpha', 'card-demo-abcdef123456'])
+})

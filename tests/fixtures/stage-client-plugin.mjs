@@ -9,6 +9,8 @@ const bundle = new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client
 // through the module loader any more, so a call to it fails loudly.
 export async function loadStageClientPlugin(sandbox = {}, options) {
   sandbox.window ??= {}
+  sandbox.setTimeout ??= setTimeout
+  sandbox.clearTimeout ??= clearTimeout
   // The theme sheet (theme-sheet.cjs) watches the document for theme and skin marks; a stub document has none to add.
   sandbox.window.MutationObserver ??= class {observe() {} disconnect() {}}
   // The outline filters (theme-sheet.cjs) observe marked nodes' sizes; a stub document marks none.

@@ -8,7 +8,7 @@
 // an upload badge (pick → frame / zoom → upload). Phone: a top bar (‹, the name, the lamp slot), the preview, then the
 // properties as aligned rows. No raw JSON, no internal ids, no native controls.
 function figureEditorEmotions(figure) {
-  return (figure.emotions||[]).map(row=>({...row,label:row.label??'无差分',color:(typeof bubbleMoodBadge==='function'?bubbleMoodBadge(row.id,[row])?.color:null)||'var(--fork-ink-3)'}));
+  return (figure.emotions||[]).map(row=>({...row,label:row.label??(globalThis.__dshTavernT?.("assetPackFigureUi.d57fe43c") ?? "无差分"),color:(typeof bubbleMoodBadge==='function'?bubbleMoodBadge(row.id,[row])?.color:null)||'var(--fork-ink-3)'}));
 }
 // the fallback is the token --fork-figure-fallback (same grey as before).
 const figureColor=figure=>figure.imageColor??figure.autoColor??'var(--fork-figure-fallback)';
@@ -17,15 +17,15 @@ const figureColor=figure=>figure.imageColor??figure.autoColor??'var(--fork-figur
 // the figure's name / aliases (default triggers already) are not shown; they stay in the data untouched (the editor never re-adds names or ids as words).
 function outfitWordReason(outfit,word,figure) {
   const w=String(word).toLowerCase(),key=String(outfit.key||'').toLowerCase();
-  if(w===key||key.endsWith('-'+w))return '这套服装的内部代号';
-  if(word===outfit.label)return '这套服装的名字';
-  return word===figure?.name||figure?.aliases?.includes(word)?'人物的名字或触发词':'';
+  if(w===key||key.endsWith('-'+w))return (globalThis.__dshTavernT?.("assetPackFigureUi.3f667745") ?? "这套服装的内部代号");
+  if(word===outfit.label)return (globalThis.__dshTavernT?.("assetPackFigureUi.594ee091") ?? "这套服装的名字");
+  return word===figure?.name||figure?.aliases?.includes(word)?(globalThis.__dshTavernT?.("assetPackFigureUi.c358e167") ?? "人物的名字或触发词"):'';
 }
 const outfitWordHidden=(outfit,word,figure)=>!!outfitWordReason(outfit,word,figure);
 // a typed word that is already a default trigger is not stored (the row would not show it): say so instead.
 const outfitWordsProblem=(outfit,figure,problem)=>words=>{
   const word=words.find(w=>outfitWordHidden(outfit,w,figure));
-  return word?`「${word}」是${outfitWordReason(outfit,word,figure)}，默认就会触发，不用再加`:problem(words);
+  return word?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.436df7a6", { p0: word, p1: outfitWordReason(outfit,word,figure) }) : (`「${word}」是${outfitWordReason(outfit,word,figure)}，默认就会触发，不用再加`)):problem(words);
 };
 // every outfit tile is head-and-shoulders by one rule, for static
 // pictures and Live2D snapshots alike (LIVE2D_FRAMES.bust): a 3:4 box, the head (top → chin) 42% of its height
@@ -190,7 +190,7 @@ function BustArt({binding,packId,bust,figure,frame=OUTFIT_BUST}) {
   const [size,setSize]=React.useState(null),ready=!!url&&size?.url===url,mark=h('span',{key:'probe',ref:probe,hidden:true});
   if(thumb.supported&&!thumb.failed&&(thumb.url||!failed))return h(React.Fragment,null,!thumb.url&&h(Spinner,{key,fill:true}),
     thumb.url&&h(RevealImg,{src:thumb.url,alt:'',draggable:false,decoding:'async',className:'ap-bust-thumb'}),mark);
-  if(failed)return h(React.Fragment,null,h('span',{className:'ap-art-missing',role:'img','aria-label':'图片未能载入',title:'图片未能载入'}),mark);
+  if(failed)return h(React.Fragment,null,h('span',{className:'ap-art-missing',role:'img','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.752d3927") ?? "图片未能载入"),title:(globalThis.__dshTavernT?.("assetPackFigureUi.752d3927") ?? "图片未能载入")}),mark);
   return h(React.Fragment,null,!ready&&h(Spinner,{key:bust.hash,fill:true}),url&&h(RevealImg,{src:url,alt:'',draggable:false,style:ready?bustStyle(bust.head,size.w,size.h,frame):{visibility:'hidden'},
     onError:broken,onLoad:e=>{const img=e.currentTarget;setSize({url,w:img.naturalWidth,h:img.naturalHeight});}}),mark);
 }
@@ -217,33 +217,33 @@ function FigureCastFace({binding,packId,figure,sprites,avatar,label,className='a
 // the same concept twice. Chips with an inline dashed ＋; a single character is a valid name (惠), up to 32 names.
 // labelled 「触发词」 like every other recall word list — figure-recall's
 // green trigger is the name plus these words, and the identity resolver maps the same words to this figure.
-const ALIAS_HELP='人物的名字始终是触发词；这里添加其他叫法或昵称，正文提到其中任何一个都会带上这个人物，正文和台词署名里的这些叫法也会被认作这个人物。';
+const ALIAS_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.a9979d5f") ?? "人物的名字始终是触发词；这里添加其他叫法或昵称，正文提到其中任何一个都会带上这个人物，正文和台词署名里的这些叫法也会被认作这个人物。");
 const splitAliases=value=>[...new Set(String(value||'').split(/[,，、\n]/).map(word=>word.trim()).filter(Boolean))];
 // a lowercase code (「dafeiyu」, 「c8」, 「homura_long」) is an old actor key a migration
 // kept as an alias so earlier chats still resolve; it is not a name a person reads, so the list does not show it (it stays
 // in the data, untouched, like an outfit's key-like trigger words), and a typed one asks for the readable form instead.
 const aliasHidden=word=>/^[a-z][a-z0-9_]*$/.test(String(word));
 function aliasProblem(words) {
-  if(words.length>32)return '触发词最多 32 个';
+  if(words.length>32)return (globalThis.__dshTavernT?.("assetPackFigureUi.4a4c0be7") ?? "触发词最多 32 个");
   const code=words.find(aliasHidden);
-  if(code)return `「${code}」像内部代号，请写成人物的叫法，如 ${code[0].toUpperCase()+code.slice(1)}`;
+  if(code)return (globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.6d78b7d7", { p0: code, p1: code[0].toUpperCase()+code.slice(1) }) : (`「${code}」像内部代号，请写成人物的叫法，如 ${code[0].toUpperCase()+code.slice(1)}`));
   const bad=words.find(word=>[...word].length>40);
-  return bad?`「${bad}」超过 40 字`:'';
+  return bad?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3414401e", { p0: bad }) : (`「${bad}」超过 40 字`)):'';
 }
 const figureNames=figure=>(figure.aliases||[]).filter(word=>!aliasHidden(word));
 // A word typed into a chips field that is already in it adds nothing; say so (InlineChips keeps the typed text as it split it).
 function repeatCheck(shown,split,validate) {
   let typed=[];
-  return {split:text=>(typed=split(text)),validate:words=>typed.length&&typed.every(w=>shown.includes(w))?`「${typed.join('、')}」已经有了`:validate(words)};
+  return {split:text=>(typed=split(text)),validate:words=>typed.length&&typed.every(w=>shown.includes(w))?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.cc19bbb0", { p0: typed.join('、') }) : (`「${typed.join('、')}」已经有了`)):validate(words)};
 }
 // An edit leaves out the words the figure's other names already find (patchFigure's coveredAliases): say which, and by what.
-const coveredText=rows=>rows.map(({word,by,same})=>same?`「${word}」和「${by}」是同一个词，已经有了`:`「${word}」已包含「${by}」，正文里出现它时本来就会命中，没有另存`).join('；');
+const coveredText=rows=>rows.map(({word,by,same})=>same?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0cf3d53f", { p0: word, p1: by }) : (`「${word}」和「${by}」是同一个词，已经有了`)):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3fea78fa", { p0: word, p1: by }) : (`「${word}」已包含「${by}」，正文里出现它时本来就会命中，没有另存`))).join('；');
 // Hidden actor names remain identities; normalization happens once at the service write boundary.
 function namesPatch(figure,names) {
   const old=figure.aliases||[];
   return {aliases:[...new Set([...old.filter(w=>aliasHidden(w)||names.includes(w)),...names.filter(w=>!old.includes(w))])]};
 }
-const OUTFIT_LAMPS={constant:'蓝灯',keyword:'绿灯',off:'关闭'};
+const OUTFIT_LAMPS={constant:(globalThis.__dshTavernT?.("common.7fdf373b") ?? "蓝灯"),keyword:(globalThis.__dshTavernT?.("common.5ca79cca") ?? "绿灯"),off:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")};
 const outfitLamp=outfit=>outfit.enabled===false?'off':outfit.recall?.mode==='constant'?'constant':'keyword';
 // The glyph is drawn in the image colour: keep 3:1 on its tile (lightness only; the stored colour is unchanged).
 function Silhouette({figure,className='',empty}) {
@@ -279,7 +279,7 @@ function SlotUpload({label,disabled,onFile}) {
 // 绿灯 / 关闭; 关闭 greys the tile and the dot. the dot is the one
 // LampMenu (asset-pack-entry-ui.js; was its own copy, OutfitLamp) — same button, menu and names.
 function OutfitLamp({outfit,onChange}) {
-  return h(LampMenu,{mode:outfitLamp(outfit),label:'服装「'+outfit.label+'」的灯',anchorClassName:'ap-outfit-lamp-anchor',className:'ap-cast-lamp ap-outfit-lamp-button',onChange});
+  return h(LampMenu,{mode:outfitLamp(outfit),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.9fdc1acb", { p0: outfit.label }) : ('服装「'+outfit.label+'」的灯')),anchorClassName:'ap-outfit-lamp-anchor',className:'ap-cast-lamp ap-outfit-lamp-button',onChange});
 }
 // the selection mark of a tile in a grid's delete mode — the house round check
 // (.ap-check-mark, the 素材包 「导出」 / 素材库 selection's), on the tile's top-left corner.
@@ -293,7 +293,7 @@ function TileCheck({checked}) { return h('span',{className:'ap-check-mark ap-til
 // outfit, the way a 差分 tile's does) — none in the delete mode.
 const FigureOutfitTile=(React.memo||(c=>c))(function FigureOutfitTile({binding,pack,figure,outfit,selected,picking=false,checked=false,onSelect,onFlip,upload,onLamp,menuFor=null}) {
   outfit=figureOutfitView(figure,outfit);
-  const tileMenu=useContextMenu({label:outfit.label+' 操作',content:!picking&&menuFor?close=>menuFor(outfit.key,close):null,onMenu:()=>onSelect(outfit.key)});
+  const tileMenu=useContextMenu({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: outfit.label }) : (outfit.label+' 操作')),content:!picking&&menuFor?close=>menuFor(outfit.key,close):null,onMenu:()=>onSelect(outfit.key)});
   const packId=pack.manifest.id,manifest=pack.sprites?.[outfit.sprite?.manifestKey],bust=outfitHead(outfit,manifest);
   const face=!bust&&!outfit.live2d?selectPackAvatar({outfit,manifest,emotion:outfit.defaultEmotion}):null;
   const identity=live2dIdentity(pack,outfit),ref=React.useRef(null);
@@ -311,7 +311,7 @@ const FigureOutfitTile=(React.memo||(c=>c))(function FigureOutfitTile({binding,p
         (picking||!onLamp)&&h('span',{className:'ap-outfit-lamp','data-mode':lamp,'aria-hidden':true})),
       h('span',{className:'ap-outfit-name'},outfit.label)),
     !picking&&onLamp&&h(OutfitLamp,{outfit,onChange:mode=>onLamp(outfit.key,mode)}),
-    !picking&&empty&&upload&&h('span',{className:'ap-slot-anchor'},h(SlotUpload,{label:'上传「'+outfit.label+'」的立绘',disabled:upload.disabled,onFile:file=>upload.pick(outfit,file)})));
+    !picking&&empty&&upload&&h('span',{className:'ap-slot-anchor'},h(SlotUpload,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.9b5ec8b0", { p0: outfit.label }) : ('上传「'+outfit.label+'」的立绘')),disabled:upload.disabled,onFile:file=>upload.pick(outfit,file)})));
 });
 // One labelled property: label above the control on desktop, a label column on the phone (CSS only).
 function Prop({label,className,children,...rest}) {
@@ -332,10 +332,10 @@ function ViewTools({view,min=VIEW_ZOOM.min,max=VIEW_ZOOM.max,onZoom,onReset,hint
   const tool=(icon,label,title,disabled,onClick)=>h('button',{type:'button',className:'ap-view-tool','aria-label':label,title,disabled,onClick},h(Glyph,{name:icon}));
   return h(React.Fragment,null,
     hint&&h('span',{className:'ap-view-hint','aria-hidden':true},hint),
-    h('div',{className:'ap-view-tools',role:'toolbar','aria-label':'预览视图'},
-      tool('plus','放大','放大（+）',!!view&&view.scale>=max-0.001,()=>onZoom(VIEW_ZOOM.step)),
-      tool('minus','缩小','缩小（-）',!!view&&view.scale<=min+0.001,()=>onZoom(1/VIEW_ZOOM.step)),
-      tool('fit','复原','复原（双击或 0 也可）',!!view&&!viewMoved(view),onReset)));
+    h('div',{className:'ap-view-tools',role:'toolbar','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.77a5ba5f") ?? "预览视图")},
+      tool('plus',(globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"),(globalThis.__dshTavernT?.("assetPackFigureUi.d22179c8") ?? "放大（+）"),!!view&&view.scale>=max-0.001,()=>onZoom(VIEW_ZOOM.step)),
+      tool('minus',(globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"),(globalThis.__dshTavernT?.("assetPackFigureUi.ba950bbe") ?? "缩小（-）"),!!view&&view.scale<=min+0.001,()=>onZoom(1/VIEW_ZOOM.step)),
+      tool('fit',(globalThis.__dshTavernT?.("assetPackFigureUi.9c476cc4") ?? "复原"),(globalThis.__dshTavernT?.("assetPackFigureUi.8a663be2") ?? "复原（双击或 0 也可）"),!!view&&!viewMoved(view),onReset)));
 }
 function FigureStillPreview({children}) {
   const [view,setView]=React.useState(VIEW_HOME),drag=React.useRef(null),pointers=React.useRef(new Map()),root=React.useRef(null);
@@ -357,10 +357,10 @@ function FigureStillPreview({children}) {
     else if(e.key==='-'||e.key==='_'){e.preventDefault();setView(v=>zoomView(v,v.scale/VIEW_ZOOM.step));}
     else if(e.key==='0'||e.key==='Home'){e.preventDefault();setView(VIEW_HOME);}};
   return h(React.Fragment,null,
-    h('div',{ref:root,className:'ap-still-canvas',tabIndex:0,role:'img','aria-label':'立绘预览：拖动平移，滚轮或双指缩放，+ / - 缩放，方向键平移，0 复位','data-moved':viewMoved(view)||undefined,
+    h('div',{ref:root,className:'ap-still-canvas',tabIndex:0,role:'img','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.d7fc109a") ?? "立绘预览：拖动平移，滚轮或双指缩放，+ / - 缩放，方向键平移，0 复位"),'data-moved':viewMoved(view)||undefined,
       onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up,onDoubleClick:()=>setView(VIEW_HOME),onKeyDown:key},
       h('div',{className:'ap-still-image',style:{transform:'translate('+view.x+'px,'+view.y+'px) scale('+view.scale+')'}},children)),
-    h(ViewTools,{view,hint:'拖动平移 · 滚轮缩放 · 双击复位',onZoom:f=>setView(v=>zoomView(v,v.scale*f)),onReset:()=>setView(VIEW_HOME)}));
+    h(ViewTools,{view,hint:(globalThis.__dshTavernT?.("assetPackFigureUi.8db41248") ?? "拖动平移 · 滚轮缩放 · 双击复位"),onZoom:f=>setView(v=>zoomView(v,v.scale*f)),onReset:()=>setView(VIEW_HOME)}));
 }
 // The Live2D preview keeps its view in the model's own loop; the cluster drives it through `viewRef` and reads it back
 // through `onView` (so 放大 / 缩小 / 复原 know when they apply). the same
@@ -368,7 +368,7 @@ function FigureStillPreview({children}) {
 function FigureLivePreview(props) {
   const viewRef=React.useRef(null),[view,setView]=React.useState(VIEW_HOME);
   return h(React.Fragment,null,h(live2dKit.Preview,{...props,viewRef,onView:v=>setView({scale:v.zoom,x:v.x,y:v.y})}),
-    h(ViewTools,{view,min:0.5,hint:'拖动平移 · 滚轮缩放 · 双击复位',onZoom:f=>viewRef.current?.zoom(f),onReset:()=>viewRef.current?.reset()}));
+    h(ViewTools,{view,min:0.5,hint:(globalThis.__dshTavernT?.("assetPackFigureUi.8db41248") ?? "拖动平移 · 滚轮缩放 · 双击复位"),onZoom:f=>viewRef.current?.zoom(f),onReset:()=>viewRef.current?.reset()}));
 }
 // 基础设定 is one InlineGrid of InlineField rows (inline-field.js):
 // 身高 120 cm · 形象色 ● · 声音 大肥鱼（萌宝）› · 触发词 [chips] ＋ — label and value on one line, the value edited in place.
@@ -378,24 +378,24 @@ function FigureLivePreview(props) {
 const FIGURE_DESCRIPTION_MAX=1000;
 function FigureBasics({figure,write}) {
   const automatic=figure.autoColor??FIGURE_AUTO_NEUTRAL,[aliasNote,setAliasNote]=React.useState(''),names=figureNames(figure),repeat=repeatCheck(names,splitAliases,aliasProblem);
-  return h(InlineGrid,{label:'人物资料',className:'ap-fe-basics'},
-    h(InlineField,{kind:'number',label:'身高',className:'ap-height',hideEmpty:true,unit:'cm',integer:false,min:1,max:400,value:figure.heightCm||null,title:'用于在舞台上和其他角色比较高低',
-      validate:v=>v>0&&v<=400?'':'身高需为 1–400 的数字',onCommit:v=>write(()=>({heightCm:v}))}),
-    h(InlineField,{kind:'color',label:'形象色',className:'ap-color',auto:automatic,value:figure.imageColor||'',onCommit:v=>write(()=>({imageColor:v||null}))}),
-    h(InlineField,{kind:'chips',label:'触发词',controlLabel:'人物触发词',className:'is-aliases',wide:true,help:h(Help,{text:ALIAS_HELP,label:'人物触发词 说明'}),value:names,split:repeat.split,validate:repeat.validate,error:aliasNote,
+  return h(InlineGrid,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.212c93c6") ?? "人物资料"),className:'ap-fe-basics'},
+    h(InlineField,{kind:'number',label:(globalThis.__dshTavernT?.("common.3612a433") ?? "身高"),className:'ap-height',hideEmpty:true,unit:'cm',integer:false,min:1,max:400,value:figure.heightCm||null,title:(globalThis.__dshTavernT?.("assetPackFigureUi.d240d480") ?? "用于在舞台上和其他角色比较高低"),
+      validate:v=>v>0&&v<=400?'':(globalThis.__dshTavernT?.("assetPackFigureUi.4aacd665") ?? "身高需为 1–400 的数字"),onCommit:v=>write(()=>({heightCm:v}))}),
+    h(InlineField,{kind:'color',label:(globalThis.__dshTavernT?.("assetPackFigureUi.d09c0526") ?? "形象色"),className:'ap-color',auto:automatic,value:figure.imageColor||'',onCommit:v=>write(()=>({imageColor:v||null}))}),
+    h(InlineField,{kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),controlLabel:(globalThis.__dshTavernT?.("common.24ad4b30") ?? "人物触发词"),className:'is-aliases',wide:true,help:h(Help,{text:ALIAS_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.02d65a1c") ?? "人物触发词 说明")}),value:names,split:repeat.split,validate:repeat.validate,error:aliasNote,
       onCommit:names=>{setAliasNote('');return write(f=>namesPatch(f,names),setAliasNote).then(result=>{if(result?.coveredAliases?.length)setAliasNote(coveredText(result.coveredAliases));});}}),
     // 使用情景 (figure.guidance, owner 11-08) stands open like every entry's: the line the story model reads for this figure in
     // <speaker_roster> (card-stage.js → dialogue-bubbles.js) and the background judge's text for it. A paragraph under 触发词;
     // line breaks kept (Shift+Enter), Enter / blur saves, Esc reverts; empty removes the field. The pack validates it (string ≤ 1000) on write.
-    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:'使用情景',controlLabel:'人物使用情景',className:'is-description is-guidance',wide:true,
-      help:h(Help,{text:'正文 AI 在说话人名单里看到的这个人物，也用来判断这一幕要不要让她/他出场',label:'人物使用情景 说明'}),placeholder:'这个人是谁、什么时候出场',value:figure.guidance||'',
-      validate:v=>v.length<=FIGURE_DESCRIPTION_MAX?'':'使用情景最多 '+FIGURE_DESCRIPTION_MAX+' 字',onCommit:v=>write(()=>({guidance:v||null}))}),
+    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.f43d4276") ?? "人物使用情景"),className:'is-description is-guidance',wide:true,
+      help:h(Help,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.9863376c") ?? "正文 AI 在说话人名单里看到的这个人物，也用来判断这一幕要不要让她/他出场"),label:(globalThis.__dshTavernT?.("assetPackFigureUi.434a6931") ?? "人物使用情景 说明")}),placeholder:(globalThis.__dshTavernT?.("assetPackFigureUi.af67f1af") ?? "这个人是谁、什么时候出场"),value:figure.guidance||'',
+      validate:v=>v.length<=FIGURE_DESCRIPTION_MAX?'':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0525b1bd", { p0: FIGURE_DESCRIPTION_MAX }) : ('使用情景最多 '+FIGURE_DESCRIPTION_MAX+' 字')),onCommit:v=>write(()=>({guidance:v||null}))}),
     // figure.description (人物介绍) is now only what 生成形象 draws from.
-    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:'人物介绍',className:'is-description',wide:true,hideEmpty:true,
-      help:h(Help,{text:'生成形象时参考的人物介绍',label:'人物介绍 说明'}),value:figure.description||'',
-      validate:v=>v.length<=FIGURE_DESCRIPTION_MAX?'':'人物介绍最多 '+FIGURE_DESCRIPTION_MAX+' 字',onCommit:v=>write(()=>({description:v||null}))}),
+    h(InlineField,{kind:'text',multiline:true,lines:true,count:true,maxLength:FIGURE_DESCRIPTION_MAX,label:(globalThis.__dshTavernT?.("common.3ff6ed09") ?? "人物介绍"),className:'is-description',wide:true,hideEmpty:true,
+      help:h(Help,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.6062be7e") ?? "生成形象时参考的人物介绍"),label:(globalThis.__dshTavernT?.("assetPackFigureUi.4d47272b") ?? "人物介绍 说明")}),value:figure.description||'',
+      validate:v=>v.length<=FIGURE_DESCRIPTION_MAX?'':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a77dde55", { p0: FIGURE_DESCRIPTION_MAX }) : ('人物介绍最多 '+FIGURE_DESCRIPTION_MAX+' 字')),onCommit:v=>write(()=>({description:v||null}))}),
     // the owner's 备注 (`remark`, never sent) under 人物介绍; patchFigure merges top-level keys.
-    remarkField({value:figure.remark,controlLabel:'人物备注',className:'is-remark',wide:true,onCommit:v=>write(()=>({remark:v}))}));
+    remarkField({value:figure.remark,controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.bef87bef") ?? "人物备注"),className:'is-remark',wide:true,onCommit:v=>write(()=>({remark:v}))}));
 }
 // the 声音 property and its voice page live in asset-pack-voice-ui.js.
 // Live2D expression / motion names of a bundle, read once from its model3.json (null while unknown or unavailable).
@@ -418,7 +418,7 @@ function useLive2dNames(binding,packId,bundleKey) {
 // The 差分 header picks which asset the roster, the open emotion and the preview show. No asset stands in for another.
 // the switch is 模型 / 立绘 / 头像. 模型 is the outfit's one model — Live2D, else
 // Spine — so the view on show (`kind`) stays 'live2d' / 'spine' / 'sprite' / 'avatar'.
-const ASSET_KINDS=[['model','模型'],['sprite','立绘'],['avatar','头像']];
+const ASSET_KINDS=[['model',(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")],['sprite',(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘")],['avatar',(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像")]];
 const isModelKind=k=>k==='live2d'||k==='spine';
 const outfitModelKind=outfit=>outfit?.spine&&!outfit.live2d?'spine':'live2d';
 // a figure-level list (声音 per 差分) — every 差分 any of its outfits declares, first seen first.
@@ -445,14 +445,14 @@ function emotionMapped(kind,outfit,manifest,id) {
 }
 // the one Segmented (roving Tab, ←→ Home End choose).
 function AssetKindSwitch({kind,outfit,onChange}) {
-  return h(Segmented,{className:'ap-asset-kinds',label:'素材种类',value:isModelKind(kind)?'model':kind,onChange,options:ASSET_KINDS.map(([k,label])=>{const has=outfitHasAsset(outfit,k);
-    return [k,label,false,has?label:label+'：这套服装还没有',{'data-empty':!has||undefined}];})});
+  return h(Segmented,{className:'ap-asset-kinds',label:(globalThis.__dshTavernT?.("assetPackFigureUi.fd30cc86") ?? "素材种类"),value:isModelKind(kind)?'model':kind,onChange,options:ASSET_KINDS.map(([k,label])=>{const has=outfitHasAsset(outfit,k);
+    return [k,label,false,has?label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.e0781535", { p0: label }) : (label+'：这套服装还没有')),{'data-empty':!has||undefined}];})});
 }
 // a 差分 whose 立绘 talks / blinks (parts, mouth frames, blink patches, a
 // talk frame — !spriteSlotTakesStill) is a 「动态立绘」 to the user. A single picture cannot replace it without dropping its
 // mouth and eyes: 重画… / 替换为本地图片… ask first and delete it on the way (askReplace, variant-menu). LAYERED_TIP is the
 // reason left on the few gates that cannot take that way (a generated batch, a retry).
-const LAYERED_TIP='动态立绘不能直接换成单张图';
+const LAYERED_TIP=(globalThis.__dshTavernT?.("assetPackFigureUi.8343aea9") ?? "动态立绘不能直接换成单张图");
 // One emotion's variant of the selected asset for the selected outfit. Uploads always go into this figure's own pack and
 // pass through the framer first (`pick`).
 function EmotionMedia({kind,binding,pack,figure,outfit,manifest,row,writeOutfit,upload,pick,layered=false,onCrop,onGen,close=()=>{}}) {
@@ -462,16 +462,16 @@ function EmotionMedia({kind,binding,pack,figure,outfit,manifest,row,writeOutfit,
   // no 「用平和」 / 「模型原样」 / 「自动」 chip. An emotion without its own choice
   // simply falls back to 平和 (平和 itself to the model / sprite default); clicking the selected choice again clears it
   // (the 差分 ? tooltip says so; the selected choice's tooltip repeats it).
-  const UNSET='再点一次取消（取消后'+(row.id===outfit.defaultEmotion?'用默认':'显示首个差分')+'）';
+  const UNSET=(globalThis.__dshTavernT?.("assetPackFigureUi.e31216f9") ?? "再点一次取消（取消后")+(row.id===outfit.defaultEmotion?(globalThis.__dshTavernT?.("assetPackFigureUi.e401a052") ?? "用默认"):(globalThis.__dshTavernT?.("assetPackFigureUi.3a46ece1") ?? "显示首个差分"))+'）';
   const choice=(on,label,onClick,key)=>h('button',{key:key||label,type:'button',role:'menuitemradio','aria-checked':on,className:'ap-map-choice',title:on?UNSET:undefined,onClick},label);
   // every media setting is an inline 「label value」 row under 使用情景
   // (InlineRow, the same label column), the choices wrapping in the value column.
   if(kind==='live2d')return outfit.live2d?h('div',{className:'ap-map-panel',role:'group','aria-label':'Live2D'},
     ['expression','motion'].map(field=>{const list=names?.[field==='expression'?'expressions':'motions'],value=field==='expression'?live2dExpression(live):live2dMotion(live);
       // 开场动作, the import sheet's name for the one-shot motion.
-      return h(InlineRow,{key:field,label:field==='expression'?'表情':'开场动作',className:'ap-map-prop'},
-        list?h('div',{className:'ap-map-choices',role:'group','aria-label':row.label+(field==='expression'?'表情':'开场动作')},list.map(n=>choice(value===n,n,()=>setLive(field,value===n?'':n),n))):
-          h(CommitInput,{'aria-label':row.label+(field==='expression'?'表情':'开场动作'),value,maxLength:160,onCommit:v=>setLive(field,v.trim())}));})):null;
+      return h(InlineRow,{key:field,label:field==='expression'?(globalThis.__dshTavernT?.("common.fecd6640") ?? "表情"):(globalThis.__dshTavernT?.("common.a381e894") ?? "开场动作"),className:'ap-map-prop'},
+        list?h('div',{className:'ap-map-choices',role:'group','aria-label':row.label+(field==='expression'?(globalThis.__dshTavernT?.("common.fecd6640") ?? "表情"):(globalThis.__dshTavernT?.("common.a381e894") ?? "开场动作"))},list.map(n=>choice(value===n,n,()=>setLive(field,value===n?'':n),n))):
+          h(CommitInput,{'aria-label':row.label+(field==='expression'?(globalThis.__dshTavernT?.("common.fecd6640") ?? "表情"):(globalThis.__dshTavernT?.("common.a381e894") ?? "开场动作")),value,maxLength:160,onCommit:v=>setLive(field,v.trim())}));})):null;
   if(kind==='spine')return outfit.spine?h(SpineEmotionMap,{binding,pack,outfit,row,writeOutfit}):null;
   // the roster already owns this emotion's picture and upload/generate actions.
   if(kind==='sprite')return null;
@@ -494,7 +494,7 @@ function PreviewActions({actions,disabled}) {
   const [note,say]=useGenNote();
   if(!actions.length)return null;
   const marks=a=>a.genState==='candidate'?h('span',{className:'ap-gen-dot','aria-hidden':true}):a.genState==='failed'?h('span',{className:'ap-gen-flag','aria-hidden':true},h(Glyph,{name:'warning'})):null;
-  return h(React.Fragment,null,h('div',{className:'ap-preview-actions',role:'toolbar','aria-label':'素材操作'},actions.map(a=>a.blocked?
+  return h(React.Fragment,null,h('div',{className:'ap-preview-actions',role:'toolbar','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.c874a140") ?? "素材操作")},actions.map(a=>a.blocked?
     h('button',{key:a.label,type:'button',className:'ap-view-tool','aria-label':a.label,'aria-disabled':true,title:a.blocked,onClick:e=>{e.preventDefault();if(a.explain)say(a.blocked);}},h(Glyph,{name:a.icon})):
     a.file?h(PreviewFileTool,{key:a.label,action:a,disabled}):
     h('button',{key:a.label,type:'button',className:'ap-view-tool','aria-label':a.label,title:a.title||a.label,disabled,'data-gen-state':a.genState,onClick:()=>{say('');a.onClick();}},
@@ -509,11 +509,11 @@ function PreviewActions({actions,disabled}) {
 // only what concerns the whole view or the 差分 list — the picked 差分's own
 // picture is its tile's menu (no 「清除上传的头像」 here); destructive items sit after a separator and name what they delete.
 function FigureViewMenu({kind,isDefault,onDefault,extras=[],disabled}) {
-  const view={live2d:'Live2D',spine:'Spine',sprite:'立绘',avatar:'头像'}[kind],name=(isModelKind(kind)?'模型':view)+' 操作';
+  const view={live2d:'Live2D',spine:'Spine',sprite:(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),avatar:(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像")}[kind],name=(isModelKind(kind)?(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"):view)+(globalThis.__dshTavernT?.("common.eddbcfbd") ?? " 操作");
   return h(Popover,{label:name,className:'ap-kind-menu-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:name,'aria-expanded':open,disabled,onClick:toggle}),
     content:close=>h(React.Fragment,null,
-      h('button',{type:'button',role:'menuitemradio','aria-checked':isDefault,className:'ap-menu-item ap-default-look',title:isDefault?'舞台上默认用「'+view+'」显示这个人物':'舞台上默认改用「'+view+'」显示这个人物（缺少时依次退到立绘、头像）',
-          onClick:()=>{close();if(!isDefault)onDefault();}},h('span',null,'设为默认外观'),isDefault&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
+      h('button',{type:'button',role:'menuitemradio','aria-checked':isDefault,className:'ap-menu-item ap-default-look',title:isDefault?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3f2f5d1a", { p0: view }) : ('舞台上默认用「'+view+'」显示这个人物')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a57148ca", { p0: view }) : ('舞台上默认改用「'+view+'」显示这个人物（缺少时依次退到立绘、头像）')),
+          onClick:()=>{close();if(!isDefault)onDefault();}},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.d53171b0") ?? "设为默认外观")),isDefault&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
       // (variable bindings ui follow-up) an extra that does not apply right now stays listed, disabled, its reason as tooltip.
       extras.map((a,i)=>[a.danger&&!extras[i-1]?.danger&&h('div',{key:a.label+':sep',className:'ap-menu-sep',role:'separator'}),
         a.blocked?h(MenuItem,{key:a.label,disabled:true,danger:a.danger,title:a.blocked},h(Glyph,{name:a.icon}),h('span',null,a.menu||a.label)):
@@ -531,7 +531,7 @@ const FRAME_MAX_ZOOM=4;
 function ImageFramer({file,square,start=null,onCancel,onDone}) {
   const [url,setUrl]=React.useState(null),[size,setSize]=React.useState(null),[view,setView]=React.useState({s:1,x:0,y:0}),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
   const frameRef=React.useRef(null),imgRef=React.useRef(null),drag=React.useRef(null),pointers=React.useRef(new Map());
-  React.useEffect(()=>{let u=null;try{u=URL.createObjectURL(file);}catch(_){setError('无法读取这张图片');return;}setUrl(u);return()=>URL.revokeObjectURL?.(u);},[file]);
+  React.useEffect(()=>{let u=null;try{u=URL.createObjectURL(file);}catch(_){setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片"));return;}setUrl(u);return()=>URL.revokeObjectURL?.(u);},[file]);
   const W=size?.w,H=size?.h,A=square?1:size?W/H:1,baseW=size?Math.min(W,H*A):1,baseH=baseW/A;
   const region=v=>{const w=baseW/v.s,h=baseH/v.s;return {w,h,x:(W-w)/2*(1-v.x),y:(H-h)/2*(1-v.y)};};
   const crop=size?region(view):null;
@@ -561,26 +561,26 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
       const c=document.createElement('canvas');c.width=outW;c.height=outH;c.getContext('2d').drawImage(imgRef.current,crop.x,crop.y,crop.w,crop.h,0,0,outW,outH);
       let blob=await new Promise(r=>c.toBlob(r,'image/webp',0.95)),ext='webp';
       if(!blob||blob.type!=='image/webp'){blob=await new Promise(r=>c.toBlob(r,'image/png'));ext='png';}
-      if(!blob)throw new Error('无法处理这张图片');
+      if(!blob)throw new Error((globalThis.__dshTavernT?.("assetPackFigureUi.389d68a0") ?? "无法处理这张图片"));
       onDone(new File([blob],fileStem(file.name)+'.'+ext,{type:'image/'+ext}));
     }catch(e){setError(errorText(e));setBusy(false);}
   }
   const pct=v=>(100*v).toFixed(3)+'%';
   return h('div',{className:'ap-framer'},
     h('div',{className:'ap-framer-stage'},
-      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,role:'group','aria-label':'调整图片：拖动移动，滚轮或 + / - 缩放，0 复位',
+      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.429c0ef2") ?? "调整图片：拖动移动，滚轮或 + / - 缩放，0 复位"),
           onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up,onKeyDown:key},
-        url&&h('img',{ref:imgRef,src:url,alt:'',draggable:false,onLoad:e=>{const img=e.currentTarget;setSize({w:img.naturalWidth,h:img.naturalHeight});},onError:()=>setError('无法读取这张图片'),
+        url&&h('img',{ref:imgRef,src:url,alt:'',draggable:false,onLoad:e=>{const img=e.currentTarget;setSize({w:img.naturalWidth,h:img.naturalHeight});},onError:()=>setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片")),
           style:crop?{width:pct(W/crop.w),height:pct(H/crop.h),left:pct(-crop.x/crop.w),top:pct(-crop.y/crop.h)}:{visibility:'hidden'}}),
         !size&&!error&&h(Spinner,{key:'framer',fill:true}))),
     h('div',{className:'ap-framer-tools'},
-      h(IconButton,{icon:'minus',label:'缩小',disabled:!size||view.s<=1,onClick:()=>zoom(0.8)}),
+      h(IconButton,{icon:'minus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"),disabled:!size||view.s<=1,onClick:()=>zoom(0.8)}),
       h('output',{className:'ap-framer-zoom','aria-live':'polite'},Math.round(view.s*100)+'%'),
-      h(IconButton,{icon:'plus',label:'放大',disabled:!size||view.s>=FRAME_MAX_ZOOM,onClick:()=>zoom(1.25)}),
+      h(IconButton,{icon:'plus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"),disabled:!size||view.s>=FRAME_MAX_ZOOM,onClick:()=>zoom(1.25)}),
       // 复位 is an icon button like 缩小 / 放大 (was a chip button).
-      h(IconButton,{icon:'reset',label:'复位',disabled:!moved,onClick:()=>setView({s:1,x:0,y:0})})),
+      h(IconButton,{icon:'reset',label:(globalThis.__dshTavernT?.("assetPackFigureUi.52a5c38f") ?? "复位"),disabled:!moved,onClick:()=>setView({s:1,x:0,y:0})})),
     error&&h('p',{className:'ap-alert',role:'alert'},error),
-    h(Actions,null,h(Button,{disabled:busy,onClick:onCancel},'取消'),h(Button,{primary:true,disabled:busy||!size,onClick:done},busy?'正在处理…':'使用这张')));
+    h(Actions,null,h(Button,{disabled:busy,onClick:onCancel},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:busy||!size,onClick:done},busy?(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…"):(globalThis.__dshTavernT?.("assetPackFigureUi.a8d6e57a") ?? "使用这张"))));
 }
 // 差分: a roster of faces in the fixed order (平和 first with its 默认 mark — r4: 「默认」, the emotion shown when no other applies; was 「休息」 —, then the built-ins, then the figure's own),
 // like a game's character roster. A face is the selected outfit's variant of the asset on show (Live2D expression, 立绘
@@ -590,11 +590,11 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
 const NEW_EMOTION=':new';
 // the figure's per-差分 text (data key `guidance`, unchanged) reads
 // 「使用情景」: it tells the AI when to use the 差分, so an empty one shows a situation as its placeholder (never helper text).
-const guidanceExample=()=> '例：什么时候用这个差分';
-const USAGE_HELP='告诉 AI 什么时候用这个差分，例如「被夸奖时」，留空就不发送。';
+const guidanceExample=()=> (globalThis.__dshTavernT?.("assetPackFigureUi.702e1130") ?? "例：什么时候用这个差分");
+const USAGE_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.65a86b55") ?? "告诉 AI 什么时候用这个差分，例如「被夸奖时」，留空就不发送。");
 // the selected outfit's own 「使用情景」 (data key `guidance`, ≤ 80 字) — the
 // 差分 row's field and (?) style; it goes to the director with the outfit, so the director knows when to switch to it.
-const OUTFIT_USAGE_HELP='告诉导演什么时候换上这套服装，例如「在中转站工作时」，留空就不发送。';
+const OUTFIT_USAGE_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.50c4d4b2") ?? "告诉导演什么时候换上这套服装，例如「在中转站工作时」，留空就不发送。");
 // no title and no heading row — the roster already shows which 差分 is open.
 // The open 差分 is inline 「label value」 rows (InlineField): 名称 (a custom
 // 差分 only — the old title input), 使用情景 (multi-line, wrapping in the value column, borderless, edited on click), then
@@ -603,18 +603,20 @@ const OUTFIT_USAGE_HELP='告诉导演什么时候换上这套服装，例如「�
 // (「删除差分…」) and its picture (「删除这张…」) are the tile's menu.
 // the selected tile's request line comes first (待采用 / 生成中 / 生图失败 with its actions,
 // GenCellStatus), and 「回退」 follows 使用情景 — one InlineField menu, every view alike.
-function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null}) {
-  return h('div',{className:'ap-selection-detail ap-emotion-detail',role:'group','aria-label':row.label+'设置'},
-    h('div',{className:'ap-emotion-fields'},
+// `pool`: the 立绘 view's 「同义图片」 row (FigureStatePool) or, for a 差分 of one picture, its 「＋ 同义图片」 chip.
+function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null,pool=null}) {
+  return h('div',{className:'ap-selection-detail ap-emotion-detail',role:'group','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1b028de0", { p0: row.label }) : (row.label+'设置'))},
+    h(InlineGrid,{columns:1,className:'ap-emotion-fields',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a0af9e3a", { p0: row.label }) : (row.label+'字段'))},
       status,
-      h(InlineField,{kind:'text',label:'名称',controlLabel:row.label+'名称',className:'is-name',value:row.label,maxLength:4,validate:v=>validName(v,row.id),onCommit:v=>save(row.id,{label:v})}),
-      h(InlineField,{kind:'text',multiline:true,label:'使用情景',controlLabel:row.label+'使用情景',help:h(Help,{text:USAGE_HELP,label:'使用情景 说明'}),className:'is-usage',
-        value:row.guidance||'',placeholder:guidanceExample(row),maxLength:60,validate:v=>v.length<=60?'':'使用情景最多 60 字',onCommit:v=>save(row.id,{guidance:v})}),
-      stand&&h(InlineField,{kind:'menu',label:'回退',controlLabel:row.label+'回退',help:h(Help,{text:STAND_HELP,label:'回退 说明'}),className:'is-stand',
+      h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.ff2ebb03", { p0: row.label }) : (row.label+'名称')),className:'is-name',value:row.label,maxLength:4,validate:v=>validName(v,row.id),onCommit:v=>save(row.id,{label:v})}),
+      h(InlineField,{kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a723cf89", { p0: row.label }) : (row.label+'使用情景')),help:h(Help,{text:USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.7e2019a4") ?? "使用情景 说明")}),className:'is-usage',
+        value:row.guidance||'',placeholder:guidanceExample(row),maxLength:60,validate:v=>v.length<=60?'':(globalThis.__dshTavernT?.("assetPackFigureUi.54fc1114") ?? "使用情景最多 60 字"),onCommit:v=>save(row.id,{guidance:v})}),
+      stand&&h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("common.dedece75") ?? "回退"),controlLabel:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.38441f44", { p0: row.label }) : (row.label+'回退')),help:h(Help,{text:STAND_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.ab22b2f3") ?? "回退 说明")}),className:'is-stand',
         value:stand.value,options:stand.options,onCommit:stand.onCommit}),
+      pool,
       media),
     h('span',{className:'ap-emotion-tools'},
-      h(IconButton,{icon:'close',label:'收起 '+row.label,onClick:onClose})));
+      h(IconButton,{icon:'close',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.48a93f56", { p0: row.label }) : ('收起 '+row.label)),onClick:onClose})));
 }
 // The 服装 heading's ⋯ (figure select): 「删除…」 enters the grid's delete mode. Same menu as the 差分 heading's ⋯.
 // an outfit ×
@@ -622,45 +624,85 @@ function EmotionDetail({row,validName,save,onClose,media,stand=null,status=null}
 // 差分 stands in silently — outfit.fallbackEmotions + fallbackTo, set from the tile menu's 「设置回退 ›」 or the detail's
 // 「回退」 field through setFigureEmotionFallback); 'covered' is a stale mark under a real picture (the picture wins).
 // The corner ⚠ 「不需要」 disc is gone: one way to say it, with the stand-in named.
-const FALLBACK_STATES={has:'有图',missing:'缺图',fallback:'回退',covered:'有图'};
-const STAND_HELP='这套服装缺这个差分的图时，舞台上改用哪个差分的图；选「无回退」则用默认差分并提示缺图。';
+const FALLBACK_STATES={has:(globalThis.__dshTavernT?.("assetPackFigureUi.b69e0e0f") ?? "有图"),missing:(globalThis.__dshTavernT?.("assetPackFigureUi.b77a5f2a") ?? "缺图"),fallback:(globalThis.__dshTavernT?.("common.dedece75") ?? "回退"),covered:(globalThis.__dshTavernT?.("assetPackFigureUi.b69e0e0f") ?? "有图")};
+const STAND_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.ac44f876") ?? "这套服装缺这个差分的图时，舞台上改用哪个差分的图；选「无回退」则用默认差分并提示缺图。");
 // The 「回退」 choices of one 差分: '' (无回退), the default 差分, or any other declared 差分 (Live2D, 立绘 and 头像 alike).
 function standInValue(outfit,id){return outfit?.fallbackEmotions?.includes(id)?outfit.fallbackTo?.[id]||outfit.defaultEmotion:'';}
 function standInOptions(outfit,rows,id){
-  return [{value:'',label:'无回退'},...rows.filter(r=>r.id!==id).sort((a,b)=>(b.id===outfit.defaultEmotion)-(a.id===outfit.defaultEmotion)).map(r=>({value:r.id,label:'回退为「'+r.label+'」'}))];
+  return [{value:'',label:(globalThis.__dshTavernT?.("assetPackFigureUi.db9e6775") ?? "无回退")},...rows.filter(r=>r.id!==id).sort((a,b)=>(b.id===outfit.defaultEmotion)-(a.id===outfit.defaultEmotion)).map(r=>({value:r.id,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.c70cb57d", { p0: r.label }) : ('回退为「'+r.label+'」'))}))];
 }
 function OutfitMenu({count,disabled,onDelete}) {
-  return h(Popover,{label:'服装操作',className:'ap-kind-menu-anchor ap-outfit-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'服装操作','aria-expanded':open,disabled,onClick:toggle}),
-    content:close=>h(MenuItem,{danger:true,disabled:!count,title:count?undefined:'还没有服装',onClick:()=>{close();onDelete();}},h(Glyph,{name:'remove'}),h('span',null,'删除服装…'))});
+  return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.5695bc16") ?? "服装操作"),className:'ap-kind-menu-anchor ap-outfit-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("assetPackFigureUi.5695bc16") ?? "服装操作"),'aria-expanded':open,disabled,onClick:toggle}),
+    content:close=>h(MenuItem,{danger:true,disabled:!count,title:count?undefined:(globalThis.__dshTavernT?.("assetPackFigureUi.41e6d358") ?? "还没有服装"),onClick:()=>{close();onDelete();}},h(Glyph,{name:'remove'}),h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.9739a13a") ?? "删除服装…")))});
 }
-// Author-only candidates; changing the preview or retiring a member never changes committed chat images.
-function FigureStateImages({binding,pack,figure,outfit,manifest,state,writeOutfit,upload,uploadAvatar,confirm:confirmRetirement}) {
-  const input=React.useRef(null),avatarInput=React.useRef(null),avatarImage=React.useRef(null),pool=outfit.sprite.imagePools[state.id];
-  const update=make=>writeOutfit(o=>{
-    const current=o.sprite.imagePools[state.id];
-    if(!current)throw new Error('差分候选已变化，请刷新');
-    return {...o,sprite:{...o.sprite,imagePools:{...o.sprite.imagePools,[state.id]:make(current)}}};
+// 同义图片: the pictures of one 差分 in this outfit's image pool (author-only; the stage picks among them, the 预览图 is the
+// one the editor and a first entrance show; changing it or removing a picture never changes committed chat images).
+// It is a row of the open 差分's detail in the 立绘 view, in the roster's language (owner 12-03: the old standalone section
+// between 服装 and 差分 — heading, paragraph, stacked buttons — was shown for every 差分 once every pack became pooled):
+// a 差分 of one picture has nothing to choose, so it shows only the dashed 「＋ 同义图片」 chip (poolParts); from two on,
+// the row lists the pictures — a click makes one the 预览图, its menu (right click, long press, Shift+F10: EmotionCell)
+// holds 设为预览图 / 上传头像… / 移出…, and the dashed ＋ tile adds one more.
+const POOL_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.52f914fd") ?? "同一差分可以放几张图，舞台每次换上这个差分时从中挑一张；首次出场用预览图。");
+function poolUpdate(writeOutfit,stateId,make) {
+  return writeOutfit(o=>{
+    const current=o.sprite.imagePools[stateId];
+    if(!current)throw new Error((globalThis.__dshTavernT?.("assetPackFigureUi.c84f9eac") ?? "这个差分的图片已变化，请刷新"));
+    return {...o,sprite:{...o.sprite,imagePools:{...o.sprite.imagePools,[stateId]:make(current)}}};
   });
-  return h('section',{className:'ap-fe-section','aria-label':state.label+'候选图片'},
-    h('h4',{className:'ap-sub'},state.label+' · 图片',h('span',null,pool?.imageIds.length||0)),
-    h('p',null,'同一意义的图片；上传会追加，不新增差分。预览图只用于首次进入服装，已提交的聊天画面不变。'),
-    h('div',{className:'ap-emotion-roster'},...(pool?.imageIds||[]).map((id,index)=>{
-      const selected=pool.defaultImageId===id,bust=stateBust(outfit,spriteEmotionState(manifest,id));
-      return h('div',{key:id,className:'ap-emotion-cell','data-selected':selected||undefined},
-        h('button',{className:'ap-face',type:'button','aria-label':'图片 '+(index+1)+(selected?'，预览图':'，设为预览图'),onClick:()=>update(p=>{if(!p.imageIds.includes(id))throw new Error('图片已退出候选');return {...p,defaultImageId:id};})},
-          h('span',{className:'ap-face-art'},bust&&h(BustArt,{binding,packId:pack.manifest.id,bust,figure,frame:CAST_FACE})),h('span',{className:'ap-face-name'},selected?'预览图':'图片 '+(index+1))),
-        uploadAvatar&&h(Button,{onClick:()=>{avatarImage.current=id;avatarInput.current?.click();}},'上传头像'),
-        h(Button,{disabled:pool.imageIds.length<2,onClick:()=>confirmRetirement({title:'让这张图片退出候选？',body:'历史聊天和逐图头像、嘴型及校准保留；今后重入差分不再选这张图。',confirmLabel:'退出候选',onConfirm:()=>update(p=>{const imageIds=p.imageIds.filter(value=>value!==id);if(!imageIds.length)throw new Error('至少保留一张候选图');return {imageIds,defaultImageId:p.defaultImageId===id?imageIds[0]:p.defaultImageId};})})},'退出候选'));
-    })),
-    uploadAvatar&&h('input',{ref:avatarInput,type:'file',accept:IMAGE_ACCEPT,hidden:true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)uploadAvatar(file,avatarImage.current);}}),
-    upload&&h(Button,{onClick:()=>input.current?.click()},'添加同义图片'),
-    upload&&h('input',{ref:input,type:'file',accept:IMAGE_ACCEPT,hidden:true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)upload(file);}}));
 }
-function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected,onSelect,write,writeOutfit,upload,pick,layered=false,onGen,kind,setKind,kindMenu,genTools=null,notices=null,menuFor=null,statusFor=null,decideFor=null,createCustom,addExisting,aimNew,onFallback=null}) {
+function FileInput({inputRef,onFile}) {
+  return h('input',{ref:inputRef,type:'file',accept:IMAGE_ACCEPT,hidden:true,tabIndex:-1,'aria-hidden':true,onChange:event=>{const file=event.target.files?.[0];event.target.value='';if(file)onFile(file);}});
+}
+// The 「＋ 同义图片」 chip of a one-picture 差分 (InlineGrid's InlineSectionAdd chip) opens the file picker itself.
+function PoolAddChip({chip,onFile}) {
+  const input=React.useRef(null);
+  return h(React.Fragment,null,h('button',{...chip.props,onClick:()=>input.current?.click?.()},...chip.children),h(FileInput,{inputRef:input,onFile}));
+}
+function FigureStatePool({binding,pack,figure,outfit,manifest,state,writeOutfit,upload,uploadAvatar,ask}) {
+  const input=React.useRef(null),avatarInput=React.useRef(null),avatarImage=React.useRef(null),pool=outfit.sprite.imagePools[state.id];
+  const update=make=>poolUpdate(writeOutfit,state.id,make);
+  const preview=id=>update(p=>{if(!p.imageIds.includes(id))throw new Error((globalThis.__dshTavernT?.("assetPackFigureUi.ea708e78") ?? "这张图已移出"));return {...p,defaultImageId:id};});
+  const askRemove=(id,name)=>ask({title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b790eea8", { p0: name, p1: state.label }) : ('把'+name+'移出「'+state.label+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.64c1f9b2", { p0: state.label }) : ('以后换上「'+state.label+'」时不再用这张图；已有的聊天画面和这张图的头像、口型、校准保留。')),confirmLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.0d01c5a3") ?? "移出"),danger:true,
+    onConfirm:()=>update(p=>{const imageIds=p.imageIds.filter(value=>value!==id);if(!imageIds.length)throw new Error((globalThis.__dshTavernT?.("assetPackFigureUi.5f868728") ?? "至少保留一张图"));return {imageIds,defaultImageId:p.defaultImageId===id?imageIds[0]:p.defaultImageId};})});
+  return h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.a73b0199") ?? "同义图片"),help:h(Help,{text:POOL_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.a64b346e") ?? "同义图片 说明")}),className:'ap-map-prop ap-pool-prop'},
+    h('div',{className:'ap-emotion-roster ap-pool-roster',role:'list','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.390aafb0", { p0: state.label }) : (state.label+'同义图片'))},
+      pool.imageIds.map((id,index)=>{
+        const isPreview=pool.defaultImageId===id,name=isPreview?(globalThis.__dshTavernT?.("assetPackFigureUi.81946fbf") ?? "预览图"):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.62f5262b", { p0: index+1 }) : ('图 '+(index+1))),bust=stateBust(outfit,spriteEmotionState(manifest,id));
+        const content=close=>h('div',{className:'ap-cell-menu'},
+          h('div',{className:'ap-cell-menu-head','aria-hidden':true},h('b',null,name)),
+          h('button',{type:'button',role:'menuitemradio','aria-checked':isPreview,className:'ap-menu-item',onClick:()=>{close();if(!isPreview)preview(id);}},
+            h(Glyph,{name:'eye'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.e9b72e0d") ?? "设为预览图"))),isPreview&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))),
+          uploadAvatar&&h(MenuItem,{onClick:()=>{close();avatarImage.current=id;avatarInput.current?.click?.();}},h(Glyph,{name:'upload'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.a8a9f567") ?? "上传头像…")))),
+          h('div',{className:'ap-menu-sep',role:'separator'}),
+          h(MenuItem,{danger:true,disabled:pool.imageIds.length<2,title:pool.imageIds.length<2?(globalThis.__dshTavernT?.("assetPackFigureUi.5f868728") ?? "至少保留一张图"):undefined,onClick:()=>{close();askRemove(id,isPreview?(globalThis.__dshTavernT?.("assetPackFigureUi.81946fbf") ?? "预览图"):(globalThis.__dshTavernT?.("assetPackFigureUi.b2e4ff69") ?? "这张图"));}},
+            h(Glyph,{name:'remove'}),h('span',{className:'ap-cell-menu-text'},h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.cf8bd203") ?? "移出…")))));
+        return h(EmotionCell,{key:id,className:'ap-emotion-cell','data-selected':isPreview||undefined,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4bea0cbb", { p0: state.label, p1: name }) : (state.label+' '+name+' 操作')),content,
+          button:trigger=>h('button',{type:'button',className:'ap-face','aria-label':name,'aria-pressed':isPreview,title:isPreview?(globalThis.__dshTavernT?.("assetPackFigureUi.81946fbf") ?? "预览图"):(globalThis.__dshTavernT?.("assetPackFigureUi.e9b72e0d") ?? "设为预览图"),...trigger,onClick:()=>{if(!isPreview)preview(id);}},
+            h('span',{className:'ap-face-art'},bust&&h(BustArt,{binding,packId:pack.manifest.id,bust,figure,frame:CAST_FACE})),h('span',{className:'ap-face-name'},name))});
+      }),
+      upload&&h('div',{role:'listitem',className:'ap-emotion-cell'},
+        h('button',{type:'button',className:'ap-face-add','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.478adb7a") ?? "添加同义图片"),title:(globalThis.__dshTavernT?.("assetPackFigureUi.478adb7a") ?? "添加同义图片"),onClick:()=>input.current?.click?.()},h('span',{className:'ap-face-art'},h(Glyph,{name:'plus'}))))),
+    upload&&h(FileInput,{inputRef:input,onFile:upload}),
+    uploadAvatar&&h(FileInput,{inputRef:avatarInput,onFile:file=>uploadAvatar(file,avatarImage.current)}));
+}
+// The open 差分's 同义图片 part of its detail (立绘 view of a pooled outfit): the row from two pictures, the chip for one,
+// nothing for a 差分 without a picture (its first one is the tile's 上传 / 生成).
+function poolParts({outfit,state,upload,...rest}) {
+  const pool=outfit?.sprite?.imagePools?.[state.id];
+  if(!pool)return null;
+  if(pool.imageIds.length>1)return h(FigureStatePool,{key:'pool',outfit,state,upload,...rest});
+  return upload?h(InlineSectionAdd,{key:'pool-add',label:(globalThis.__dshTavernT?.("assetPackFigureUi.a73b0199") ?? "同义图片"),render:chip=>h(PoolAddChip,{chip,onFile:upload})}):null;
+}
+// One picture tile with its own menu (useContextMenu, as the 生图 wall's tiles).
+function EmotionCell({label,content,onMenu,button,children,...cell}) {
+  const menu=useContextMenu({label,content,onMenu});
+  return h('div',{role:'listitem',...cell,...menu.target},menu.layer,button(menu.trigger),children);
+}
+function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected,onSelect,write,writeOutfit,upload,pick,layered=false,onGen,kind,setKind,kindMenu,genTools=null,notices=null,menuFor=null,statusFor=null,decideFor=null,createCustom,addExisting,aimNew,onFallback=null,poolFor=null}) {
   const [open,setOpen]=React.useState(null),[name,setName]=React.useState(''),[error,setError]=React.useState(''),[customFile,setCustomFile]=React.useState(null),[menuPage,setMenuPage]=React.useState('');
   const single=figure.emotions?.length===1 && figure.emotions[0].label===undefined;
   const singleId=single?figure.emotions[0].id:null;
-  const validName=(value,id)=>{const v=value.trim();return !v||[...v].length>4?'名称需为 1–4 字':figureEditorEmotions(figure).some(row=>row.id!==id&&[row.id,row.label.toLowerCase()].includes(v.toLowerCase()))?'差分名称重复':'';};
+  const validName=(value,id)=>{const v=value.trim();return !v||[...v].length>4?(globalThis.__dshTavernT?.("assetPackFigureUi.60e3e526") ?? "名称需为 1–4 字"):figureEditorEmotions(figure).some(row=>row.id!==id&&[row.id,row.label.toLowerCase()].includes(v.toLowerCase()))?(globalThis.__dshTavernT?.("assetPackFigureUi.46d17862") ?? "差分名称重复"):'';};
   const save=(id,patch)=>write(f=>{const list=f.emotions||[],old=list.find(e=>e.id===id)||{id},next={...old,...patch};if(!next.guidance)delete next.guidance;return {emotions:list.map(row=>row.id===id?next:row)};});
   const reset=()=>{setName('');setError('');setCustomFile(null);};
   // a 差分 belongs to the outfit that declares it (outfitEmotionRows), in every view — so it is
@@ -669,7 +711,7 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
   // shared names of the built-in keys, or one of its own 差分) adds that 差分 to this outfit under its existing key
   // (addExisting: the same upload as filling a missing slot); a new name declares a new 差分 (createCustom).
   const known=label=>!single&&figureEditorEmotions(figure).find(row=>row.label===label||row.id===label.toLowerCase());
-  const newProblem=label=>{if(!label||[...label].length>4)return '名称需为 1–4 字';const k=known(label);if(k)return rows.some(r=>r.id===k.id)?'这套服装已有这个差分':'';
+  const newProblem=label=>{if(!label||[...label].length>4)return (globalThis.__dshTavernT?.("assetPackFigureUi.60e3e526") ?? "名称需为 1–4 字");const k=known(label);if(k)return rows.some(r=>r.id===k.id)?(globalThis.__dshTavernT?.("assetPackFigureUi.d0ecd4bc") ?? "这套服装已有这个差分"):'';
     return '';};
   // ✦: no picture yet — 「生图」 aimed at the typed name (its existing key, or a new 差分 declared on the figure first).
   function aim(){const label=name.trim(),problem=newProblem(label);setError(problem);if(problem)return;
@@ -689,15 +731,15 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
   // 「已选 N」 · 取消 · 删除) at its right end, on PC and phone alike; the 模型 / 立绘 / 头像 switch is its own full-width row below.
   // the heading's tools carry the generation state of the view — 「✦ 生成缺失立绘」 / 「✦ 生成缺失头像」, 「生成中 a/b ·
   // 停止」 or 「N 张待采用 · 全部采用」 (genTools) — before the ⋯; the 模型 view puts 「导入模型」 there (model tab).
-  const head=h(React.Fragment,null,h('h4',{className:'ap-sub ap-emotion-head'},single?'无差分':'差分',!single&&h('span',null,rows.length),h(Help,{text:'人物的所有服装共用一张差分名单，模型、立绘、头像各自制作。右键格子（手机上点一下）打开菜单：生成、重画、上传、删除、设置回退。',label:'差分 说明'}),
+  const head=h(React.Fragment,null,h('h4',{className:'ap-sub ap-emotion-head'},single?(globalThis.__dshTavernT?.("assetPackFigureUi.d57fe43c") ?? "无差分"):(globalThis.__dshTavernT?.("common.f611e26f") ?? "差分"),!single&&h('span',null,rows.length),h(Help,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.c2555499") ?? "人物的所有服装共用一张差分名单，模型、立绘、头像各自制作。右键格子（手机上点一下）打开菜单：生成、重画、上传、删除、设置回退。"),label:(globalThis.__dshTavernT?.("common.8c3049a1") ?? "差分 说明")}),
     outfit&&(kindMenu||genTools)&&h('span',{className:'ap-sub-tools'},genTools,kindMenu)),
     outfit&&h('div',{className:'ap-asset-kind-row'},h(AssetKindSwitch,{kind,outfit,onChange:k=>{setKind(k);}})),upload.lines,notices);
   // Escape folds the open emotion (from its face or inside it) before it would close the modal.
-  return h('section',{className:'ap-fe-section','aria-label':'人物差分','data-asset':kind,onKeyDown:e=>{if(e.key!=='Escape'||e.defaultPrevented)return;
+  return h('section',{className:'ap-fe-section','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.4a05fd3a") ?? "人物差分"),'data-asset':kind,onKeyDown:e=>{if(e.key!=='Escape'||e.defaultPrevented)return;
       if(open!==null){e.stopPropagation();reset();setOpen(null);}}},head,
     // no model = the empty phrase (R18); the heading's 「导入模型」 adds one.
-    liveEmpty?h(EmptyState,{compact:true,noun:'模型'}):
-    single?h('div',null,h(CatAddTile,{label:'添加差分',onClick:()=>{reset();setOpen(NEW_EMOTION);}})):
+    liveEmpty?h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型")}):
+    single?h('div',null,h(CatAddTile,{label:(globalThis.__dshTavernT?.("common.51eca985") ?? "添加差分"),onClick:()=>{reset();setOpen(NEW_EMOTION);}})):
     h('div',{className:'ap-emotion-roster',role:'list'},
       // a missing slot is the same in every view — the dashed tile with a ✦
       // (SlotMissing). in 立绘 / 头像 a tile is the trigger of its own menu (right click
@@ -709,7 +751,7 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
         const missing=gap&&(!marked||state!=='idle'),fallback=gap&&marked&&state==='idle',use=fallback?outfit.fallbackTo?.[r.id]||outfit.defaultEmotion:null,useRow=use&&rows.find(x=>x.id===use);
         const fbState=!outfit?null:face.mapped?(marked?'covered':'has'):marked?'fallback':'missing';
         // A failed request says why on hover (「生图失败：<reason>」) instead of 「缺图」.
-        const said=isDefault||!fbState||fbState==='has'||fbState==='covered'||state==='failed'?'':fbState==='fallback'?'回退为「'+(useRow?.label||'')+'」':'缺图',busy=state==='failed'?genFailText(cell.error):state!=='idle'?GEN_CELL_WORDS[state]:'';
+        const said=isDefault||!fbState||fbState==='has'||fbState==='covered'||state==='failed'?'':fbState==='fallback'?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.c70cb57d", { p0: useRow?.label||'' }) : ('回退为「'+(useRow?.label||'')+'」')):(globalThis.__dshTavernT?.("assetPackFigureUi.b77a5f2a") ?? "缺图"),busy=state==='failed'?genFailText(cell.error):state!=='idle'?GEN_CELL_WORDS[state]:'';
         const tip=[r.label,said,busy].filter(Boolean).join(' · ');
         // one colour for every 差分 tile — the theme accent (no per-差分 rings).
         // no 「默认」 badge on 平和 (always the fallback, nothing to choose).
@@ -721,7 +763,7 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
         const button=extra=>h('button',{type:'button',className:'ap-face','aria-label':r.label,'aria-description':[said,busy].filter(Boolean).join(' · ')||undefined,
           'data-missing':missing||undefined,'data-fallback':fallback||undefined,'data-gen':state!=='idle'?state:undefined,'data-empty':!missing&&!fallback&&!candidate&&!face.art||undefined,...faceProps,...extra},art,h('span',{className:'ap-face-name'},r.label));
         return h('div',{key:r.id,role:'listitem',className:'ap-emotion-cell','data-selected':selected===r.id||undefined,'data-fallback-state':fbState||undefined,'data-gen-state':state!=='idle'?state:undefined},
-          menu?h(Popover,{label:r.label+(isModelKind(kind)?'模型':kind==='avatar'?'头像':'立绘')+' 操作',className:'ap-face-menu-anchor',float:true,fit:true,limit:460,
+          menu?h(Popover,{label:r.label+(isModelKind(kind)?(globalThis.__dshTavernT?.("common.98fd0cbd") ?? "模型"):kind==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"))+(globalThis.__dshTavernT?.("common.eddbcfbd") ?? " 操作"),className:'ap-face-menu-anchor',float:true,fit:true,limit:460,
             // a tap opens the menu; a mouse click selects the 差分 (its
             // preview and detail, like a tile of any grid) and the menu is on right click / Shift+F10 (cellMenuTrigger).
             trigger:({toggle:flipMenu,open:menuOpen})=>button(cellMenuTrigger({open:menuOpen,toggle:flipMenu,onPrimary:()=>{onSelect(r.id);setOpen(r.id);},
@@ -729,22 +771,23 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
             content:close=>menuFor(r,close,menuPage,setMenuPage)}):button({}),
           candidate&&decideFor?.(r,cell));}),
       createCustom&&h('div',{role:'listitem',className:'ap-emotion-cell'},
-        h('button',{type:'button',className:'ap-face-add','aria-label':'添加差分','aria-expanded':open===NEW_EMOTION,title:'添加差分',onClick:()=>{reset();setOpen(open===NEW_EMOTION?null:NEW_EMOTION);}},
+        h('button',{type:'button',className:'ap-face-add','aria-label':(globalThis.__dshTavernT?.("common.51eca985") ?? "添加差分"),'aria-expanded':open===NEW_EMOTION,title:(globalThis.__dshTavernT?.("common.51eca985") ?? "添加差分"),onClick:()=>{reset();setOpen(open===NEW_EMOTION?null:NEW_EMOTION);}},
           h('span',{className:'ap-face-art'},h(Glyph,{name:'plus'}))))),
-    open===NEW_EMOTION&&h('div',{className:'ap-selection-detail ap-emotion-new',role:'group','aria-label':'新差分'},
-      h('div',{className:'ap-fe-line'},h('span',{className:'ap-fe-key'},'新差分'),
+    open===NEW_EMOTION&&h('div',{className:'ap-selection-detail ap-emotion-new',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.a12a8364") ?? "新差分")},
+      h('div',{className:'ap-fe-line'},h('span',{className:'ap-fe-key'},(globalThis.__dshTavernT?.("assetPackFigureUi.a12a8364") ?? "新差分")),
         h('div',{className:'ap-fe-value'},
           // InlineAdd's box (opened by the ＋ tile); Enter adds, Esc cancels.
-          h(InlineAdd,{open:true,bare:true,inputClassName:'ap-emotion-new-name',label:'新差分名称',value:name,maxLength:4,invalid:!!error,onChange:v=>{setName(v);setError('');},onConfirm:()=>{add();},onCancel:()=>{reset();setOpen(null);}}),
-          h('input',{type:'file',accept:IMAGE_ACCEPT,'aria-label':'新差分立绘',onChange:e=>setCustomFile(e.target.files?.[0]||null)}),
-          h(Button,{className:'ap-emotion-add',onClick:add},'添加差分'), // a quiet text button
-          onGen?.dialog&&aimNew&&h(IconButton,{icon:'spark',label:'生成这个差分的立绘',onClick:aim}),h(IconButton,{icon:'close',label:'取消添加',onClick:()=>{reset();setOpen(null);}}))),
+          h(InlineAdd,{open:true,bare:true,inputClassName:'ap-emotion-new-name',label:(globalThis.__dshTavernT?.("assetPackFigureUi.08231fa0") ?? "新差分名称"),value:name,maxLength:4,invalid:!!error,onChange:v=>{setName(v);setError('');},onConfirm:()=>{add();},onCancel:()=>{reset();setOpen(null);}}),
+          h('input',{type:'file',accept:IMAGE_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.3d75ee07") ?? "新差分立绘"),onChange:e=>setCustomFile(e.target.files?.[0]||null)}),
+          h(Button,{className:'ap-emotion-add',onClick:add},(globalThis.__dshTavernT?.("common.51eca985") ?? "添加差分")), // a quiet text button
+          onGen?.dialog&&aimNew&&h(IconButton,{icon:'spark',label:(globalThis.__dshTavernT?.("assetPackFigureUi.a81ec7f4") ?? "生成这个差分的立绘"),onClick:aim}),h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.5e115ca3") ?? "取消添加"),onClick:()=>{reset();setOpen(null);}}))),
       error&&h('p',{className:'ap-field-error',role:'alert'},error)),
     !single&&!liveEmpty&&row&&h(EmotionDetail,{key:row.id,row,validName,save,onClose:()=>setOpen(null),
       // 「回退」 — which 差分 stands in while this outfit has no picture of it.
       stand:outfit&&onFallback&&row.id!==outfit.defaultEmotion?{value:standInValue(outfit,row.id),options:standInOptions(outfit,rows,row.id),
         onCommit:v=>onFallback(row.id,!!v,v&&v!==outfit.defaultEmotion?v:undefined)}:null,
       status:statusFor?.(row),
+      pool:kind==='sprite'&&poolFor?poolFor(row):null,
       media:outfit&&h(EmotionMedia,{key:outfit.key+':'+kind,kind,binding,pack,figure,outfit,manifest,row,writeOutfit,upload,pick,layered,onGen})}));
 }
 // ---------- The preview card (v3.1, UI comment 1 / 3) ----------
@@ -806,7 +849,7 @@ function anatomyHeadShare(a) {
 // `overlay(style)` (optional): an element laid exactly over the picture (same box), e.g. the talking mouth (SpriteMouth).
 function StandArt({binding,packId,hash,label,heightCm,headShare,overlay}) {
   const {url,failed,broken}=useStillPicture(binding,packId,hash),[fit,setFit]=React.useState(null),ready=!!url&&fit?.url===url;
-  if(failed)return h('span',{className:'ap-stand ap-stand-missing',role:'img','aria-label':label+'：图片未能载入',title:'图片未能载入'},h(Glyph,{name:'figures'}));
+  if(failed)return h('span',{className:'ap-stand ap-stand-missing',role:'img','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.8fb4b9a0", { p0: label }) : (label+'：图片未能载入')),title:(globalThis.__dshTavernT?.("assetPackFigureUi.752d3927") ?? "图片未能载入")},h(Glyph,{name:'figures'}));
   const r=ready?fit.ink:{left:0,top:0,right:1,bottom:1},sw=r.right-r.left,sh=r.bottom-r.top,pct=v=>(100*v).toFixed(3)+'%',aspect=ready?fit.w*sw/(fit.h*sh):0.5;
   const rule=ready?figureFit({aspect,cut:!!r.cut,heightCm,headShare,inkPx:fit.h*sh}):null,place={left:pct(-r.left/sw),top:pct(-r.top/sh),width:pct(1/sw),height:pct(1/sh)};
   return h('span',{className:'ap-stand ap-stand-fit',role:'img','aria-label':label},
@@ -877,13 +920,13 @@ function SpriteMouth({binding,packId,outfit,manifest,state,audio,style}) {
 // 立绘 / 头像 are generated from 「编辑」, so a new 立绘 / 头像 waiting for a decision dots 「编辑」 and a new 设定图 dots 「生图」;
 // a voice that cannot speak dots 「声音」 in the warning colour (`silent`). Without the generation tools there is no 「生图」.
 function FigureTabs({tab,setTab,waiting,silent,gen=true}) {
-  const tabs=[['edit','编辑'],...(gen?[['gen','生图']]:[]),['voice','声音']],go=next=>{if(next!==tab)setTab(next);};
+  const tabs=[['edit',(globalThis.__dshTavernT?.("common.a7f814c0") ?? "编辑")],...(gen?[['gen',(globalThis.__dshTavernT?.("assetPackFigureUi.9612faea") ?? "生图")]]:[]),['voice',(globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")]],go=next=>{if(next!==tab)setTab(next);};
   const keys=e=>{const i=tabs.findIndex(([v])=>v===tab),n=tabs.length,step={ArrowRight:1,ArrowLeft:-1,Home:-i,End:n-1-i}[e.key];if(step===undefined)return;e.preventDefault();
     const next=tabs[(i+step+n)%n][0];go(next);e.currentTarget.querySelector?.('[data-tab="'+next+'"]')?.focus?.();};
-  return h('div',{className:'ap-fe-tabs',role:'tablist','aria-label':'人物页面',onKeyDown:keys},
-    tabs.map(([value,label])=>{const dot=value==='voice'?silent&&h('span',{className:'ap-fe-tab-dot is-warn','aria-label':'不能发声'}):waiting?.[value]&&h('span',{className:'ap-fe-tab-dot','aria-label':'有新图'});
+  return h('div',{className:'ap-fe-tabs',role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.84724b9d") ?? "人物页面"),onKeyDown:keys},
+    tabs.map(([value,label])=>{const dot=value==='voice'?silent&&h('span',{className:'ap-fe-tab-dot is-warn','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.b04d3a23") ?? "不能发声")}):waiting?.[value]&&h('span',{className:'ap-fe-tab-dot','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.702fda21") ?? "有新图")});
       return h('button',{key:value,type:'button',role:'tab','data-tab':value,'aria-selected':tab===value,tabIndex:tab===value?0:-1,onClick:()=>go(value),
-        title:value==='voice'?(silent?'不能发声':undefined):waiting?.[value]?'有新图等你选':undefined},label,dot||null);}));
+        title:value==='voice'?(silent?(globalThis.__dshTavernT?.("assetPackFigureUi.b04d3a23") ?? "不能发声"):undefined):waiting?.[value]?(globalThis.__dshTavernT?.("assetPackFigureUi.bb632f8b") ?? "有新图等你选"):undefined},label,dot||null);}));
 }
 // the figure's own ⋯ at the right end of the name row (after the lamp), so
 // every row of the page ends on the same edge as 服装 / 差分. 复制到… and 删除人物 use the pack modal's writers (`actions`:
@@ -891,13 +934,13 @@ function FigureTabs({tab,setTab,waiting,silent,gen=true}) {
 // the name is edited in place (R23), like the outfit's 服装名.
 function FigureMoreMenu({figure,actions,onRemove}) {
   const [picking,setPicking]=React.useState(null);
-  return h(Popover,{label:'人物操作',className:'ap-figure-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:'人物操作 '+figure.name,'aria-expanded':open,onClick:()=>{setPicking(null);toggle();}}),
-    content:close=>picking?h(PackTargetMenu,{packs:actions.packs||[],exclude:actions.packId,close,createLabel:picking==='move'?'创建并移动':'创建并复制',onPick:target=>actions[picking](target)}):h(React.Fragment,null,
-      actions?.copy&&h(MenuItem,{onClick:()=>setPicking('copy')},'复制到…'),
-      actions?.move&&h(MenuItem,{onClick:()=>setPicking('move')},'移动到…'),
-      actions?.remove&&h(MenuItem,{danger:true,onClick:()=>{close();onRemove();}},'删除人物…'))});
+  return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.2e100cd9") ?? "人物操作"),className:'ap-figure-menu',trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.7f82b9e9", { p0: figure.name }) : ('人物操作 '+figure.name)),'aria-expanded':open,onClick:()=>{setPicking(null);toggle();}}),
+    content:close=>picking?h(PackTargetMenu,{packs:actions.packs||[],exclude:actions.packId,close,createLabel:picking==='move'?(globalThis.__dshTavernT?.("common.a661ea9e") ?? "创建并移动"):(globalThis.__dshTavernT?.("common.f29e13e9") ?? "创建并复制"),onPick:target=>actions[picking](target)}):h(React.Fragment,null,
+      actions?.copy&&h(MenuItem,{onClick:()=>setPicking('copy')},(globalThis.__dshTavernT?.("common.33771a2d") ?? "复制到…")),
+      actions?.move&&h(MenuItem,{onClick:()=>setPicking('move')},(globalThis.__dshTavernT?.("common.60f0d6d5") ?? "移动到…")),
+      actions?.remove&&h(MenuItem,{danger:true,onClick:()=>{close();onRemove();}},(globalThis.__dshTavernT?.("common.57a44235") ?? "删除人物…")))});
 }
-const BASIC_HELP='人物本身的资料，所有服装共用。';
+const BASIC_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.687883d7") ?? "人物本身的资料，所有服装共用。");
 // 方案甲: a deleted figure's 配图 外貌 either stays as an ordinary 人物库 record (the host ends the link) or goes with it.
 // `choice.current` is the record to delete, or null to keep it.
 // 方案甲: a figure's 外貌 and each outfit's 服装描述 live in its 配图 人物库 record (traits.face, outfit upper), the one store the
@@ -910,7 +953,7 @@ function useFigureLook(binding,packId,figureId){
   const record=state?.status==='linked'?state.character:null;
   // One write at a time, each carrying the record the previous one returned (the record is CAS-checked on every patch).
   const current=React.useRef(null),queue=React.useRef(Promise.resolve());current.current=state;
-  const link=async()=>{const s=current.current;if(!s||s.status==='unavailable')throw new Error('启用配图后可编辑外貌');if(s.status==='linked')return s;
+  const link=async()=>{const s=current.current;if(!s||s.status==='unavailable')throw new Error((globalThis.__dshTavernT?.("assetPackFigureUi.2dd33a22") ?? "启用配图后可编辑外貌"));if(s.status==='linked')return s;
     const linked=await binding.rpc('linkFigureImageCharacter',{packId,figureId,...(s.libraries?.length===1?{providerId:s.libraries[0].providerId}:{})});
     const next={...linked,status:'linked'};current.current=next;setState(next);return next;};
   const write=patch=>(queue.current=queue.current.catch(()=>{}).then(async()=>{
@@ -930,11 +973,11 @@ function FigureImageRemoval({binding,target,choice}) {
   const linked=state?.status==='linked';
   choice.current=linked&&state.deletes&&value==='delete'?state:null;
   if(!linked)return null;
-  if(!state.deletes)return h('p',{className:'ap-confirm-extra'},'它的生图外貌会留在配图人物库，可到配图页删除。');
-  return h(Segmented,{label:'生图外貌',value,onChange:setValue,options:[['keep','保留生图外貌'],['delete','一起删除']]});
+  if(!state.deletes)return h('p',{className:'ap-confirm-extra'},(globalThis.__dshTavernT?.("assetPackFigureUi.814ca5d2") ?? "它的生图外貌会留在配图人物库，可到配图页删除。"));
+  return h(Segmented,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.04941cb3") ?? "生图外貌"),value,onChange:setValue,options:[['keep',(globalThis.__dshTavernT?.("assetPackFigureUi.c09a8f81") ?? "保留生图外貌")],['delete',(globalThis.__dshTavernT?.("assetPackFigureUi.a5194f8e") ?? "一起删除")]]});
 }
 
-function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commitVoice,importFigureImage,importModel,importFigureSpine,figureActions,nav,narrow=false,onBack,onClose,onChanged,backLabel='人物',gen,importSettei,removeFigureImage,identityBoard,tab:tabChoice,setTab}) {
+function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commitVoice,importFigureImage,importModel,importFigureSpine,figureActions,nav,narrow=false,onBack,onClose,onChanged,backLabel=(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),gen,importSettei,removeFigureImage,identityBoard,tab:tabChoice,setTab}) {
   // the figure's default outfit is its first enabled one (asset-packs.md: no
   // defaultOutfit field, order is the default) — what the stage starts with and what an opening scene without its own
   // outfit uses. Figure select: the editor no longer shows or sets it (the opening outfit is chosen in
@@ -996,9 +1039,9 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const pick=(k,emotion,file,o=outfit,{newState=false,replace=false,imageId}={})=>{if(o.key!==outfit?.key)pickOutfit(o.key);setFraming({file,kind:k,emotion,outfitKey:o.key,newState,replace,imageId});};
   // A re-crop of an existing 立绘 that was left unchanged uploads nothing (it would only duplicate the picture).
   const finishFraming=file=>{const f=framing;setFraming(null);if(f.recrop&&file===f.file)return;
-    upload.run('正在上传…',async()=>{if(f.replace)await removeFigureImage(figure.id,f.outfitKey,f.emotion,'sprite');return importFigureImage(figure.id,f.outfitKey,f.emotion,file,f.kind,{newState:f.newState,imageId:f.imageId});});};
+    upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),async()=>{if(f.replace)await removeFigureImage(figure.id,f.outfitKey,f.emotion,'sprite');return importFigureImage(figure.id,f.outfitKey,f.emotion,file,f.kind,{newState:f.newState,imageId:f.imageId});});};
   // Empty outfits are drafts: author their materials and triggers before switching the lamp on.
-  const addOutfit=()=>{const next=newResourceKey('outfit');write(f=>({outfits:[...f.outfits,{key:next,label:'新服装',enabled:false,defaultEmotion:f.emotions?.[0]?.id}]})).then(result=>{if(result){pickOutfit(next);setNameFocus(next);}});};
+  const addOutfit=()=>{const next=newResourceKey('outfit');write(f=>({outfits:[...f.outfits,{key:next,label:(globalThis.__dshTavernT?.("common.8d645765") ?? "新服装"),enabled:false,defaultEmotion:f.emotions?.[0]?.id}]})).then(result=>{if(result){pickOutfit(next);setNameFocus(next);}});};
   const faces={};
   for(const row of rows){
     const mapped=emotionMapped(kind,outfit,manifest,row.id);
@@ -1028,7 +1071,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const noRoster=figure.emotions?.length===1&&figure.emotions[0].label===undefined;
   const emptyGen=noRoster&&!isModelKind(kind)&&genable(kind,picked.id),drawing=!!pickedCell&&['running','queued'].includes(pickedCell.state);
   const empty=h(SlotMissing,{className:'ap-stand is-empty',mark:!emptyGen&&!drawing&&!isModelKind(kind)},drawing?h(GenStageWait,{cell:pickedCell}):
-    emptyGen?h('button',{type:'button',className:'ap-slot-gen',tabIndex:-1,'aria-hidden':true,title:'生成…',onClick:()=>openDialog(kind,picked.id,'gen')},h(Glyph,{name:'spark'})):null);
+    emptyGen?h('button',{type:'button',className:'ap-slot-gen',tabIndex:-1,'aria-hidden':true,title:(globalThis.__dshTavernT?.("assetPackFigureUi.88422b28") ?? "生成…"),onClick:()=>openDialog(kind,picked.id,'gen')},h(Glyph,{name:'spark'})):null);
   const candidatePreview=pickedCell?.state==='candidate'?h(GenStageCandidate,{gen,binding,packId,cell:pickedCell,kind,emotionId:picked.id,settei:outfit?.settei}):null;
   const headShare=anatomyHeadShare(outfit?.sprite?.anatomy?.[state?.id]||outfit?.sprite?.anatomy?.[outfit.defaultEmotion]),liveFit={spill:aspect=>figureFit({aspect,heightCm:figure.heightCm,headShare}).spill};
   // a talking 立绘 (its 差分 has mouth frames: !takes) moves its mouth over the still
@@ -1069,19 +1112,19 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   // then opens the dialog on the empty slot).
   const dynamicPicked=kind==='sprite'&&!takes(picked.id)&&!!removeFigureImage;
   const genAction=(k,noun)=>{const cell=onGen.cell(k,picked.id),redo=emotionMapped(k,outfit,manifest,picked.id)||cell.state==='candidate',replace=k==='sprite'&&dynamicPicked&&cell.state==='idle';
-    return {icon:'spark',label:(redo?'重画':'生成')+who+noun+'…',genState:['idle','queued'].includes(cell.state)?undefined:cell.state,
+    return {icon:'spark',label:(redo?(globalThis.__dshTavernT?.("common.628ea455") ?? "重画"):(globalThis.__dshTavernT?.("common.4aa23063") ?? "生成"))+who+noun+'…',genState:['idle','queued'].includes(cell.state)?undefined:cell.state,
       onClick:()=>replace?askReplace(picked,'redraw'):openDialog(k,picked.id,redo?'redraw':'gen')};};
   const viewActions=!outfit||!picked.id&&!isModelKind(kind)||!noRoster&&!isModelKind(kind)?[]:kind==='avatar'?[
-      uploadable('avatar')&&{icon:'upload',label:'上传'+who+'头像',menu:'上传头像…',file:{onFiles:([file])=>pick('avatar',picked.id,file)}},
-      !!importFigureImage&&!!ownStill(picked.id)&&{icon:'crop',label:'从立绘裁切'+who+'头像',menu:'从立绘裁切…',onClick:()=>frameStill(picked,'avatar')},
-      onGen&&genAction('avatar','头像')].filter(Boolean):
+      uploadable('avatar')&&{icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.a185164f", { p0: who }) : ('上传'+who+'头像')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.a8a9f567") ?? "上传头像…"),file:{onFiles:([file])=>pick('avatar',picked.id,file)}},
+      !!importFigureImage&&!!ownStill(picked.id)&&{icon:'crop',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.781b86bf", { p0: who }) : ('从立绘裁切'+who+'头像')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.54838528") ?? "从立绘裁切…"),onClick:()=>frameStill(picked,'avatar')},
+      onGen&&genAction('avatar',(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"))].filter(Boolean):
     // A 动态立绘 takes a single picture only through askReplace (asked first); it has nothing to re-crop.
     kind==='sprite'?[
-      !!importFigureImage&&(dynamicPicked?{icon:'upload',label:'上传'+who+'立绘',onClick:()=>askReplace(picked,'upload')}:
-        {icon:'upload',label:'上传'+who+'立绘',menu:'上传立绘…',blocked:!takes(picked.id)&&LAYERED_TIP,explain:true,file:{onFiles:([file])=>pick('sprite',picked.id,file,outfit,{newState:!!outfit.sprite})}}),
-      !!importFigureImage&&!!standing&&takes(picked.id)&&{icon:'crop',label:'裁切'+who+'立绘',menu:'裁切立绘…',onClick:()=>frameStill(picked,'sprite')},
-      onGen&&genAction('sprite','立绘')].filter(Boolean):
-    kind==='spine'&&outfit.spine&&importFigureSpine&&spineKit?[{icon:'edit',label:'Spine 模型与动画',onClick:()=>setSpineOpen(true)}]:[];
+      !!importFigureImage&&(dynamicPicked?{icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b6669669", { p0: who }) : ('上传'+who+'立绘')),onClick:()=>askReplace(picked,'upload')}:
+        {icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b6669669", { p0: who }) : ('上传'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.f4ec6e43") ?? "上传立绘…"),blocked:!takes(picked.id)&&LAYERED_TIP,explain:true,file:{onFiles:([file])=>pick('sprite',picked.id,file,outfit,{newState:!!outfit.sprite})}}),
+      !!importFigureImage&&!!standing&&takes(picked.id)&&{icon:'crop',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.75efabe5", { p0: who }) : ('裁切'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.c19a7e94") ?? "裁切立绘…"),onClick:()=>frameStill(picked,'sprite')},
+      onGen&&genAction('sprite',(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"))].filter(Boolean):
+    kind==='spine'&&outfit.spine&&importFigureSpine&&spineKit?[{icon:'edit',label:(globalThis.__dshTavernT?.("assetPackFigureUi.be33a2cf") ?? "Spine 模型与动画"),onClick:()=>setSpineOpen(true)}]:[];
   // the 差分 heading's ⋯ keeps 设为默认外观 (figure.appearance: whether the stage
   // shows this figure as Live2D, 立绘 or 头像 — set nowhere else) and the view's batch requests (「删除差分…」 is the tile's
   // menu, variant-menu). 「清除「X」上传的头像」 is gone — it wrote exactly what the
@@ -1091,7 +1134,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   // the heading's one tool is 生图's (GenOutfitTool, one plan: genOutfitPlan) — in 立绘 and 头像 alike: ✦ⁿ 生成缺少的差分 (a
   // missing 立绘 with its 头像 following its 采用, or the missing 头像 of a 差分 whose 立绘 is there; never replaces a picture),
   // ✓ⁿ 全部采用, or the batch's n/m ■. 模型: 「导入模型」 (modelTools below). Replacing pictures stays the tile's 重画… / 改图….
-  const viewNoun=kind==='avatar'?'头像':'立绘',genView=!!onGen&&(kind==='sprite'||kind==='avatar'),figureLook=useFigureLook(binding,pack.manifest.id,onGen?figure.id:null),basis=genView?genBasis(figure,outfit,figureLook):'';
+  const viewNoun=kind==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),genView=!!onGen&&(kind==='sprite'||kind==='avatar'),figureLook=useFigureLook(binding,pack.manifest.id,onGen?figure.id:null),basis=genView?genBasis(figure,outfit,figureLook):'';
   // The tiles show requests of this pack (a reopened modal finds its 待采用 again): the controller's list is read once a
   // 立绘 / 头像 view is on show — a local read, nothing is requested.
   React.useEffect(()=>{if(genView)gen.open();},[genView]);
@@ -1120,25 +1163,25 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const bigView=big&&(big.jobId?h(CandidateImageView,{gen,jobId:big.jobId,label:big.label,actions:big.actions,onClose:()=>setBig(null)}):
     h(PackImageView,{binding,packId,hash:big.hash,label:big.label,onClose:()=>setBig(null)}));
   const pickTile=aim=>{tileAim.current=aim;tileFile.current?.click?.();};
-  const tileInput=!!outfit&&h('input',{ref:tileFile,type:'file',tabIndex:-1,'aria-hidden':true,hidden:true,accept:IMAGE_ACCEPT,'aria-label':'选择图片',
+  const tileInput=!!outfit&&h('input',{ref:tileFile,type:'file',tabIndex:-1,'aria-hidden':true,hidden:true,accept:IMAGE_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("common.18104edf") ?? "选择图片"),
     onChange:e=>{const file=e.target.files?.[0],aim=tileAim.current;e.target.value='';if(!file||!aim||!outfit)return;
-      if(aim.k==='settei')upload.run('正在上传…',()=>importSettei(figure.id,outfit.key,file));else pick(aim.k,aim.id,file,outfit,{newState:aim.k==='sprite'&&!!outfit.sprite,replace:!!aim.replace});}});
+      if(aim.k==='settei')upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),()=>importSettei(figure.id,outfit.key,file));else pick(aim.k,aim.id,file,outfit,{newState:aim.k==='sprite'&&!!outfit.sprite,replace:!!aim.replace});}});
   const setStand=(id,v)=>{setError('');return figureActions.setFallback(outfit.key,id,!!v,v&&v!==outfit.defaultEmotion?v:undefined).catch(e=>setError(errorText(e)));};
   const runTile=fn=>Promise.resolve().then(fn).catch(e=>{if(e?.code==='TARGET_CHANGED')return;setError(errorText(e));});
-  const askRemoveImage=(r,k,dynamic=false)=>{const noun=k==='avatar'?'头像':'立绘',kept=k==='avatar'?'立绘、模型':'头像、模型';
-    askDelete(setConfirm,'asset-figure-image',{title:'只删「'+outfit.label+'」的这张'+noun+'？',body:'只删除「'+outfit.label+'」里「'+r.label+'」的这张'+(dynamic?'动态立绘，连同它的口型和眨眼':noun)+'；'+(list.length>1?'其他服装的「'+r.label+'」不受影响，':'')+'差分「'+r.label+'」和它的'+kept+'都保留，格子变回空位。',confirmLabel:'删除',danger:true},
+  const askRemoveImage=(r,k,dynamic=false)=>{const noun=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),kept=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.21071830") ?? "立绘、模型"):(globalThis.__dshTavernT?.("assetPackFigureUi.c5e8c997") ?? "头像、模型");
+    askDelete(setConfirm,'asset-figure-image',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4741da73", { p0: outfit.label, p1: noun }) : ('只删「'+outfit.label+'」的这张'+noun+'？')),body:(globalThis.__dshTavernT?.("assetPackFigureUi.abde0d6e") ?? "只删除「")+outfit.label+(globalThis.__dshTavernT?.("assetPackFigureUi.56b76699") ?? "」里「")+r.label+(globalThis.__dshTavernT?.("assetPackFigureUi.2d1cc980") ?? "」的这张")+(dynamic?(globalThis.__dshTavernT?.("assetPackFigureUi.748da564") ?? "动态立绘，连同它的口型和眨眼"):noun)+'；'+(list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.d6fa57a0", { p0: r.label }) : ('其他服装的「'+r.label+'」不受影响，')):'')+(globalThis.__dshTavernT?.("assetPackFigureUi.9b2a1fc9") ?? "差分「")+r.label+(globalThis.__dshTavernT?.("assetPackFigureUi.d004b9e6") ?? "」和它的")+kept+(globalThis.__dshTavernT?.("assetPackFigureUi.2073a550") ?? "都保留，格子变回空位。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
     ()=>removeFigureImage(figure.id,outfit.key,r.id,k),setError);};
   // A 动态立绘 replaced by one picture: 重画 deletes it first, then opens the dialog on the empty slot; 替换 deletes it only
   // once the new picture is framed (finishFraming), so cancelling the picker keeps it.
-  const askReplace=(r,how)=>setConfirm(how==='redraw'?{title:'重画「'+r.label+'」？',body:'先删除「'+outfit.label+'」的这张动态立绘（连同口型和眨眼），再生成新图；新图不会动嘴、眨眼。',confirmLabel:'删除并重画',danger:true,
+  const askReplace=(r,how)=>setConfirm(how==='redraw'?{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.9a912ea5", { p0: r.label }) : ('重画「'+r.label+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4b6913fc", { p0: outfit.label }) : ('先删除「'+outfit.label+'」的这张动态立绘（连同口型和眨眼），再生成新图；新图不会动嘴、眨眼。')),confirmLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.12447be5") ?? "删除并重画"),danger:true,
       onConfirm:async()=>{await removeFigureImage(figure.id,outfit.key,r.id,'sprite');openDialog('sprite',r.id,'gen');}}:
-    {title:'替换「'+r.label+'」？',body:'选好的图会替换「'+outfit.label+'」的这张动态立绘，口型和眨眼随之删除；新图不会动嘴、眨眼。',confirmLabel:'选择图片',danger:true,onConfirm:()=>pickTile({k:'sprite',id:r.id,replace:true})});
+    {title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.335f4cbb", { p0: r.label }) : ('替换「'+r.label+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.79194f64", { p0: outfit.label }) : ('选好的图会替换「'+outfit.label+'」的这张动态立绘，口型和眨眼随之删除；新图不会动嘴、眨眼。')),confirmLabel:(globalThis.__dshTavernT?.("common.18104edf") ?? "选择图片"),danger:true,onConfirm:()=>pickTile({k:'sprite',id:r.id,replace:true})});
   // 「删除差分…」: the confirm names what goes — the 差分 in every outfit, with the media it has there.
   const askRemoveEmotion=r=>{
-    const goes=[['张立绘',o=>emotionMapped('sprite',o,o.sprite&&pack.sprites?.[o.sprite.manifestKey],r.id)],['张头像',o=>!!o.avatars?.[outfitImageId(o,r.id)]],['个模型表情',o=>!!(o.live2d?.emotionMap?.[r.id]||o.spine?.emotionMap?.[r.id])]]
+    const goes=[[(globalThis.__dshTavernT?.("assetPackFigureUi.b2394240") ?? "张立绘"),o=>emotionMapped('sprite',o,o.sprite&&pack.sprites?.[o.sprite.manifestKey],r.id)],[(globalThis.__dshTavernT?.("assetPackFigureUi.bc7776ab") ?? "张头像"),o=>!!o.avatars?.[outfitImageId(o,r.id)]],[(globalThis.__dshTavernT?.("assetPackFigureUi.c0f3e750") ?? "个模型表情"),o=>!!(o.live2d?.emotionMap?.[r.id]||o.spine?.emotionMap?.[r.id])]]
       .map(([noun,has])=>[noun,list.filter(has).length]).filter(([,n])=>n).map(([noun,n])=>n+' '+noun);
-    if(figure.voice?.emotionVariants?.[r.id])goes.push('声音设置');
-    askDelete(setConfirm,'asset-emotion',{title:(list.length>1?'从所有服装删除「'+r.label+'」？':'删除差分「'+r.label+'」？'),body:'从'+(list.length>1?'全部 '+list.length+' 套服装':'服装「'+outfit.label+'」')+'删除「'+r.label+'」'+(goes.length?'，连同 '+goes.join('、'):'')+'；其他差分不变。',confirmLabel:'删除',danger:true},
+    if(figure.voice?.emotionVariants?.[r.id])goes.push((globalThis.__dshTavernT?.("common.453ef847") ?? "声音设置"));
+    askDelete(setConfirm,'asset-emotion',{title:(list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.6194f413", { p0: r.label }) : ('从所有服装删除「'+r.label+'」？')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.c8def932", { p0: r.label }) : ('删除差分「'+r.label+'」？'))),body:(globalThis.__dshTavernT?.("assetPackFigureUi.8ab97796") ?? "从")+(list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.f5d4c9b3", { p0: list.length }) : ('全部 '+list.length+' 套服装')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.5b30aa14", { p0: outfit.label }) : ('服装「'+outfit.label+'」')))+(globalThis.__dshTavernT?.("assetPackFigureUi.5df8a7e9") ?? "删除「")+r.label+'」'+(goes.length?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.913be777", { p0: goes.join('、') }) : ('，连同 '+goes.join('、'))):'')+(globalThis.__dshTavernT?.("assetPackFigureUi.432993da") ?? "；其他差分不变。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
       async()=>{await figureActions.removeEmotion(r.id);if(r.id===face)setFace(rows.find(x=>x.id!==r.id)?.id||'');},setError);};
   const menuFor=outfit?(r,close,page,setPage)=>{
     const cell=faces[r.id]?.cell,state=cell?.state||'idle',k=kind,has=!!faces[r.id]?.mapped,target={packId,figureId:figure.id,outfitKey:outfit.key,kind:k,emotionId:r.id};
@@ -1147,61 +1190,61 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       h('span',{className:'ap-cell-menu-text'},h('span',null,text)),extra.hint&&h('span',{className:'ap-cell-menu-hint'},extra.hint),extra.more&&h(Glyph,{name:'chevRight'}));
     const stand=genView&&!!figureActions?.setFallback&&r.id!==outfit.defaultEmotion,standNow=standInValue(outfit,r.id),standOptions=standInOptions(outfit,rows,r.id);
     if(page==='stand')return h('div',{className:'ap-cell-menu',onKeyDown:genMenuKeys},
-      h('button',{type:'button',className:'ap-menu-item ap-cell-menu-back',onClick:()=>setPage('')},h(Glyph,{name:'back'}),h('span',null,'「'+r.label+'」设置回退')),
+      h('button',{type:'button',className:'ap-menu-item ap-cell-menu-back',onClick:()=>setPage('')},h(Glyph,{name:'back'}),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.581a0cd6", { p0: r.label }) : ('「'+r.label+'」设置回退')))),
       h('div',{className:'ap-menu-sep',role:'separator'}),
       standOptions.map(o=>h('button',{key:o.value||'none',type:'button',role:'menuitemradio','aria-checked':standNow===o.value,className:'ap-menu-item',
         onClick:go(()=>{if(standNow!==o.value)setStand(r.id,o.value);})},h('span',{className:'ap-cell-menu-text'},h('span',null,o.label)),standNow===o.value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'})))));
     const standName=standNow?rows.find(x=>x.id===standNow)?.label||'':'';
     const head=h('div',{key:'head',className:'ap-cell-menu-head','aria-hidden':true},h('b',null,r.label));
     const noBasis=genView&&k==='sprite'&&!has&&!basis&&['idle','failed'].includes(state);
-    const basisRows=noBasis?[h('p',{key:'basis',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,'还没有设定，无法生成')),
-      importSettei&&item('upload','上传设定图…',go(()=>pickTile({k:'settei'})),{key:'settei-up'}),
-      item('palette','生成设定图…',go(()=>gen.openDialog({packId,figureId:figure.id,outfitKey:outfit.key,kind:'settei'},{mode:'gen'}))),
-      setTab&&item('note','去写设定文字',go(()=>setTab('gen'))),h('div',{key:'sep0',className:'ap-menu-sep',role:'separator'})]:[];
+    const basisRows=noBasis?[h('p',{key:'basis',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,(globalThis.__dshTavernT?.("assetPackFigureUi.b00bcb5d") ?? "还没有设定，无法生成"))),
+      importSettei&&item('upload',(globalThis.__dshTavernT?.("assetPackFigureUi.d9092195") ?? "上传设定图…"),go(()=>pickTile({k:'settei'})),{key:'settei-up'}),
+      item('palette',(globalThis.__dshTavernT?.("assetPackFigureUi.76d729a7") ?? "生成设定图…"),go(()=>gen.openDialog({packId,figureId:figure.id,outfitKey:outfit.key,kind:'settei'},{mode:'gen'}))),
+      setTab&&item('note',(globalThis.__dshTavernT?.("assetPackFigureUi.ce38afae") ?? "去写设定文字"),go(()=>setTab('gen'))),h('div',{key:'sep0',className:'ap-menu-sep',role:'separator'})]:[];
     // A 差分 slot takes a picture when the view does (头像 always, 立绘 unless this 差分's own 立绘 talks / blinks).
     const uploadItem=text=>!!importFigureImage&&(k==='avatar'||takes(r.id))&&item('upload',text,go(()=>pickTile({k,id:r.id})));
     // 裁切: 头像 from this 差分's own 立绘 (empty or not); 立绘 re-frames its own still picture.
-    const cropItem=!!importFigureImage&&!!ownStill(r.id)&&(k==='avatar'?item('crop','从立绘裁切…',go(()=>frameStill(r,'avatar'))):has&&takes(r.id)&&item('crop','重新裁切…',go(()=>frameStill(r,'sprite'))));
+    const cropItem=!!importFigureImage&&!!ownStill(r.id)&&(k==='avatar'?item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.54838528") ?? "从立绘裁切…"),go(()=>frameStill(r,'avatar'))):has&&takes(r.id)&&item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.c2b28c87") ?? "重新裁切…"),go(()=>frameStill(r,'sprite'))));
     const tail=state==='running'||state==='queued'?[]:[
-      (k==='sprite'||k==='avatar')&&has&&!!removeFigureImage&&item('remove','只删'+outfit.label+'的这张'+viewNoun+'…',go(()=>askRemoveImage(r,k,dynamic)),{danger:true}),
-      !!figureActions?.removeEmotion&&item('remove',list.length>1?'从所有服装删除「'+r.label+'」…':'删除差分「'+r.label+'」…',go(()=>askRemoveEmotion(r)),{key:'remove-emotion',danger:true,off:rows.length<2?'至少保留一个差分':''})].filter(Boolean);
-    const standItem=stand&&item('fallback','设置回退',()=>setPage('stand'),{more:true,hint:standNow?standName:'无回退'});
-    const items=!genView?[]:state==='candidate'?(cell.sheet?[item('eye','查看八个头像',go(()=>gen.openSheet(cell.sheet)))]:[
-        cell.error&&h('p',{key:'why',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,'采用失败：'+cell.error)),
-        item('check','采用',go(()=>runTile(()=>gen.accept(cell.job).catch(e=>{if(e?.code==='TARGET_CHANGED')gen.openSheet(target);throw e;})))),
-        item('close','不要',go(()=>runTile(()=>gen.reject(cell.job)))),item('export','下载',go(()=>runTile(()=>gen.download(cell.job,figure.name+'-'+outfit.label+'-'+r.label+viewNoun)))),item('reset','重画…',go(()=>openDialog(k,r.id,'redraw'))),
-        item('edit','改图…',go(()=>openDialog(k,r.id,'edit'))),item('eye','查看大图',go(()=>setBig({label:r.label,jobId:cell.job.jobId,actions:[
-          {icon:'check',label:'采用',onClick:()=>{setBig(null);runTile(()=>gen.accept(cell.job).catch(e=>{if(e?.code==='TARGET_CHANGED')gen.openSheet(target);throw e;}));}},
-          {icon:'remove',label:'不要',onClick:()=>{setBig(null);runTile(()=>gen.reject(cell.job));}},
-          {icon:'export',label:'下载',onClick:()=>runTile(()=>gen.download(cell.job,figure.name+'-'+outfit.label+'-'+r.label+viewNoun))},
-          {icon:'reset',label:'重画…',onClick:()=>{setBig(null);openDialog(k,r.id,'redraw');}},
-          {icon:'edit',label:'改图…',onClick:()=>{setBig(null);openDialog(k,r.id,'edit');}}]})))]):
-      state==='running'||state==='queued'?[item('stop',state==='queued'?'取消排队':'取消',go(()=>runTile(()=>state==='queued'?gen.dequeue(target):cell.job&&gen.cancel(cell.job))),{off:cell.after?'采用前一张图后开始':state==='running'&&!cell.job?'正在发送…':''})]:
+      (k==='sprite'||k==='avatar')&&has&&!!removeFigureImage&&item('remove',(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.e4cb1fce", { p0: outfit.label, p1: viewNoun }) : ('只删'+outfit.label+'的这张'+viewNoun+'…')),go(()=>askRemoveImage(r,k,dynamic)),{danger:true}),
+      !!figureActions?.removeEmotion&&item('remove',list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.d9bc4252", { p0: r.label }) : ('从所有服装删除「'+r.label+'」…')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.6eb8e2c9", { p0: r.label }) : ('删除差分「'+r.label+'」…')),go(()=>askRemoveEmotion(r)),{key:'remove-emotion',danger:true,off:rows.length<2?(globalThis.__dshTavernT?.("assetPackFigureUi.5170eb65") ?? "至少保留一个差分"):''})].filter(Boolean);
+    const standItem=stand&&item('fallback',(globalThis.__dshTavernT?.("assetPackFigureUi.debcf781") ?? "设置回退"),()=>setPage('stand'),{more:true,hint:standNow?standName:(globalThis.__dshTavernT?.("assetPackFigureUi.db9e6775") ?? "无回退")});
+    const items=!genView?[]:state==='candidate'?(cell.sheet?[item('eye',(globalThis.__dshTavernT?.("assetPackFigureUi.ebd6c6e2") ?? "查看八个头像"),go(()=>gen.openSheet(cell.sheet)))]:[
+        cell.error&&h('p',{key:'why',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.8cc3a46c", { p0: cell.error }) : ('采用失败：'+cell.error)))),
+        item('check',(globalThis.__dshTavernT?.("assetPackFigureUi.36545691") ?? "采用"),go(()=>runTile(()=>gen.accept(cell.job).catch(e=>{if(e?.code==='TARGET_CHANGED')gen.openSheet(target);throw e;})))),
+        item('close',(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要"),go(()=>runTile(()=>gen.reject(cell.job)))),item('export',(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),go(()=>runTile(()=>gen.download(cell.job,figure.name+'-'+outfit.label+'-'+r.label+viewNoun)))),item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>openDialog(k,r.id,'redraw'))),
+        item('edit',(globalThis.__dshTavernT?.("assetPackFigureUi.c4447996") ?? "改图…"),go(()=>openDialog(k,r.id,'edit'))),item('eye',(globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),go(()=>setBig({label:r.label,jobId:cell.job.jobId,actions:[
+          {icon:'check',label:(globalThis.__dshTavernT?.("assetPackFigureUi.36545691") ?? "采用"),onClick:()=>{setBig(null);runTile(()=>gen.accept(cell.job).catch(e=>{if(e?.code==='TARGET_CHANGED')gen.openSheet(target);throw e;}));}},
+          {icon:'remove',label:(globalThis.__dshTavernT?.("assetPackFigureUi.adbe2468") ?? "不要"),onClick:()=>{setBig(null);runTile(()=>gen.reject(cell.job));}},
+          {icon:'export',label:(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),onClick:()=>runTile(()=>gen.download(cell.job,figure.name+'-'+outfit.label+'-'+r.label+viewNoun))},
+          {icon:'reset',label:(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),onClick:()=>{setBig(null);openDialog(k,r.id,'redraw');}},
+          {icon:'edit',label:(globalThis.__dshTavernT?.("assetPackFigureUi.c4447996") ?? "改图…"),onClick:()=>{setBig(null);openDialog(k,r.id,'edit');}}]})))]):
+      state==='running'||state==='queued'?[item('stop',state==='queued'?(globalThis.__dshTavernT?.("assetPackFigureUi.e905f50a") ?? "取消排队"):(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"),go(()=>runTile(()=>state==='queued'?gen.dequeue(target):cell.job&&gen.cancel(cell.job))),{off:cell.after?(globalThis.__dshTavernT?.("assetPackFigureUi.c73ca72e") ?? "采用前一张图后开始"):state==='running'&&!cell.job?(globalThis.__dshTavernT?.("assetPackFigureUi.a822c087") ?? "正在发送…"):''})]:
       state==='failed'?[cell.error&&h('p',{key:'why',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,cell.error)),...basisRows,
-        !noBasis&&item('reset','重试…',go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem('上传图片…'),cropItem,standItem,
-        item('close','清除这条提示',go(()=>runTile(()=>cell.job?gen.reject(cell.job):gen.clearError(cell.key))))]:
-      dynamic?[item('reset','重画…',go(()=>askReplace(r,'redraw'))),!!importFigureImage&&item('upload','替换为本地图片…',go(()=>askReplace(r,'upload')))]:
-      has?[bigHash(k,r.id)&&item('eye','查看大图',go(()=>setBig({label:r.label,hash:bigHash(k,r.id)}))),
-        bigHash(k,r.id)&&item('export','下载',go(()=>runTile(()=>downloadPackMedia(binding,pack,bigHash(k,r.id),figure.name+'-'+outfit.label+'-'+r.label+viewNoun)))),item('reset','重画…',go(()=>openDialog(k,r.id,'redraw'))),item('edit','改图…',go(()=>openDialog(k,r.id,'edit'))),
-        uploadItem('替换为本地图片…'),cropItem]:
-      [...basisRows,!noBasis&&item('spark','生成…',go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem('上传图片…'),cropItem,standItem];
+        !noBasis&&item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.117537cc") ?? "重试…"),go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.79530bc2") ?? "上传图片…")),cropItem,standItem,
+        item('close',(globalThis.__dshTavernT?.("assetPackFigureUi.a045d8e3") ?? "清除这条提示"),go(()=>runTile(()=>cell.job?gen.reject(cell.job):gen.clearError(cell.key))))]:
+      dynamic?[item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>askReplace(r,'redraw'))),!!importFigureImage&&item('upload',(globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…"),go(()=>askReplace(r,'upload')))]:
+      has?[bigHash(k,r.id)&&item('eye',(globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),go(()=>setBig({label:r.label,hash:bigHash(k,r.id)}))),
+        bigHash(k,r.id)&&item('export',(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),go(()=>runTile(()=>downloadPackMedia(binding,pack,bigHash(k,r.id),figure.name+'-'+outfit.label+'-'+r.label+viewNoun)))),item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>openDialog(k,r.id,'redraw'))),item('edit',(globalThis.__dshTavernT?.("assetPackFigureUi.c4447996") ?? "改图…"),go(()=>openDialog(k,r.id,'edit'))),
+        uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…")),cropItem]:
+      [...basisRows,!noBasis&&item('spark',(globalThis.__dshTavernT?.("assetPackFigureUi.88422b28") ?? "生成…"),go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.79530bc2") ?? "上传图片…")),cropItem,standItem];
     const body=items.filter(Boolean);
     return h('div',{className:'ap-cell-menu',onKeyDown:genMenuKeys},head,body,tail.length>0&&body.length>0&&h('div',{key:'sep',className:'ap-menu-sep',role:'separator'}),tail);
   }:null;
   // a waiting picture is decided on its tile by 生图's ✕｜✓ pill (GenTileDecide), the menu's 采用 / 不要 stay.
-  const decideFor=genView?(row,cell)=>h(GenTileDecide,{gen,cells:[cell],label:'「'+row.label+'」新'+viewNoun,id:row.id,run:runTile,acceptAll:acceptJobs}):null;
+  const decideFor=genView?(row,cell)=>h(GenTileDecide,{gen,cells:[cell],label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.28bf8467", { p0: row.label, p1: viewNoun }) : ('「'+row.label+'」新'+viewNoun)),id:row.id,run:runTile,acceptAll:acceptJobs}):null;
   const statusFor=genView?row=>{const c=faces[row.id]?.cell;return c&&c.state!=='idle'?h(GenCellStatus,{key:c.key,gen,cell:c,outfit,onDialog:mode=>openDialog(kind,row.id,mode)}):null;}:null;
   // 模型's heading button 「导入模型」 opens the shared import sheet for this outfit
   // (Live2D or Spine, whatever the files are; a model already there is replaced) and its ⋯ 「删除模型…」 removes it.
   // 立绘 / 头像 have no model import.
   const modelTools=isModelKind(kind)&&!!importModel&&!!outfit&&!pickGrid&&h('span',{className:'ap-gen-tools'},
-    h(Button,{className:'ap-manage ap-gen-fill',disabled:!!upload.busy,onClick:()=>setModelOpen(true)},h(Glyph,{name:'upload'}),'导入模型'));
-  if(figure.emotions?.length===1 && figure.emotions[0].label!==undefined)kindExtras.push({icon:'reset',label:'设为无差分',onClick:()=>write(f=>({emotions:[{id:f.emotions[0].id}]}))});
+    h(Button,{className:'ap-manage ap-gen-fill',disabled:!!upload.busy,onClick:()=>setModelOpen(true)},h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("common.ab7e444b") ?? "导入模型")));
+  if(figure.emotions?.length===1 && figure.emotions[0].label!==undefined)kindExtras.push({icon:'reset',label:(globalThis.__dshTavernT?.("assetPackFigureUi.a351f407") ?? "设为无差分"),onClick:()=>write(f=>({emotions:[{id:f.emotions[0].id}]}))});
   // 「删除模型…」 of one outfit — the 模型 heading's ⋯, the outfit tile's menu and the model preview's menu ask the same.
-  const askRemoveModel=o=>askDelete(setConfirm,'asset-model',{title:'删除「'+o.label+'」的模型？',body:'这套服装的 '+(o.live2d?'Live2D':'Spine')+' 模型会被移除；立绘和头像保留。',confirmLabel:'删除',danger:true},
+  const askRemoveModel=o=>askDelete(setConfirm,'asset-model',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.290e870d", { p0: o.label }) : ('删除「'+o.label+'」的模型？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4ea84771", { p0: o.live2d?'Live2D':'Spine' }) : ('这套服装的 '+(o.live2d?'Live2D':'Spine')+' 模型会被移除；立绘和头像保留。')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
     ()=>figureActions.removeModel(o.key),setError);
   const modelRemovable=o=>!!o&&!!(o.live2d||o.spine)&&!!figureActions?.removeModel;
-  if(isModelKind(kind)&&modelRemovable(outfit))kindExtras.push({icon:'remove',label:'删除模型',menu:'删除模型…',danger:true,onClick:()=>askRemoveModel(outfit)});
+  if(isModelKind(kind)&&modelRemovable(outfit))kindExtras.push({icon:'remove',label:(globalThis.__dshTavernT?.("assetPackFigureUi.cf24da57") ?? "删除模型"),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.09a32fd8") ?? "删除模型…"),danger:true,onClick:()=>askRemoveModel(outfit)});
   const tool=h(PreviewActions,{key:(outfit?.key||'')+':'+kind+':'+picked.id,actions:viewActions,disabled:!!upload.busy});
   // deleting outfits is the 服装 grid's delete mode, entered from its heading's
   // ⋯ 「删除服装…」: tap tiles to check them, then 「删除」 asks (ConfirmDialog) and writes one commitFigure.
@@ -1209,20 +1252,20 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const pickedOutfits=list.filter(o=>outfitSel.ids?.has(o.key));
   const names=items=>items.map(x=>'「'+x.label+'」').join('');
   const askRemoveOutfits=chosen=>{const keys=new Set(chosen.map(o=>o.key));if(!chosen.length)return;
-    askDelete(setConfirm,'asset-outfit',{title:chosen.length===1?'删除服装「'+chosen[0].label+'」？':'删除 '+chosen.length+' 套服装？',body:(chosen.length>1?names(chosen)+' 将':'')+'从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。',confirmLabel:'删除',danger:true},
+    askDelete(setConfirm,'asset-outfit',{title:chosen.length===1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3d8fc035", { p0: chosen[0].label }) : ('删除服装「'+chosen[0].label+'」？')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0fcae566", { p0: chosen.length }) : ('删除 '+chosen.length+' 套服装？')),body:(chosen.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.725ba683", { p0: names(chosen) }) : (names(chosen)+' 将')):'')+(globalThis.__dshTavernT?.("common.535ac652") ?? "从素材包「")+pack.manifest.name+(globalThis.__dshTavernT?.("assetPackFigureUi.a801a884") ?? "」中删除，所有使用此人物的卡都会受影响。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
       async()=>{await commitFigure(figure.id,f=>figureOutfitRemoval(f,keys));setPicking(null);},setError);};
   const deleteOutfits=()=>askRemoveOutfits(pickedOutfits);
   // An outfit tile's right click / long press (it selects the outfit first): 导入模型… (the 模型 heading's sheet, for this
   // outfit), 删除模型… and 删除服装… — the same confirmations as the heading's ⋯ and the grid's delete mode.
   const outfitMenu=(key,close,whole=true)=>{const o=list.find(x=>x.key===key);if(!o)return null;const run=fn=>()=>{close();fn();},busy=!!upload.busy;
     return h(React.Fragment,null,
-      importModel&&h(MenuItem,{disabled:busy,onClick:run(()=>{setKindChoice('model');setModelOpen(true);})},(o.live2d||o.spine)?'替换模型…':'导入模型…'),
+      importModel&&h(MenuItem,{disabled:busy,onClick:run(()=>{setKindChoice('model');setModelOpen(true);})},(o.live2d||o.spine)?(globalThis.__dshTavernT?.("assetPackFigureUi.6bd13b51") ?? "替换模型…"):(globalThis.__dshTavernT?.("assetPackFigureUi.f10ced6f") ?? "导入模型…")),
       (modelRemovable(o)||whole)&&h('div',{className:'ap-menu-sep',role:'separator'}),
-      modelRemovable(o)&&h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>askRemoveModel(o))},'删除模型…'),
-      whole&&h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>askRemoveOutfits([o]))},'删除服装…'));};
+      modelRemovable(o)&&h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>askRemoveModel(o))},(globalThis.__dshTavernT?.("assetPackFigureUi.09a32fd8") ?? "删除模型…")),
+      whole&&h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>askRemoveOutfits([o]))},(globalThis.__dshTavernT?.("assetPackFigureUi.9739a13a") ?? "删除服装…")));};
   // The model preview's own menu (模型 view with a model): 替换模型… / 删除模型… of the outfit on show.
-  const modelMenu=useContextMenu({label:'模型操作',content:tab==='edit'&&isModelKind(kind)&&modelRemovable(outfit)?close=>outfitMenu(outfit.key,close,false):null});
-  const pickTools=()=>h(SelectBar,{count:pickedOutfits.length,action:'删除',danger:true,busy:!!upload.busy,onCancel:()=>setPicking(null),onAction:deleteOutfits});
+  const modelMenu=useContextMenu({label:(globalThis.__dshTavernT?.("assetPackFigureUi.42ef632a") ?? "模型操作"),content:tab==='edit'&&isModelKind(kind)&&modelRemovable(outfit)?close=>outfitMenu(outfit.key,close,false):null});
+  const pickTools=()=>h(SelectBar,{count:pickedOutfits.length,action:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true,busy:!!upload.busy,onCancel:()=>setPicking(null),onAction:deleteOutfits});
   const kindMenu=h(FigureViewMenu,{kind,isDefault:look===kind,onDefault:()=>write(()=>({appearance:kind})),extras:kindExtras,disabled:!!upload.busy});
   // Leaving the editing page (生图, 声音) or the figure ends the mode; entering focuses 取消, leaving returns to the ⋯.
   React.useEffect(()=>{setPicking(null);},[tab,figure.id]);
@@ -1242,19 +1285,19 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const tileCalls=tileStable.current;
   if(!importFigureImage)tileCalls.upload=null;else if(tileCalls.upload?.disabled!==!!upload.busy)tileCalls.upload={disabled:!!upload.busy,pick:tileCalls.pick};
   const tileUpload=tileCalls.upload;
-  const nameInput=h(CommitInput,{className:'ap-title-input','aria-label':'人物名称',value:figure.name,validate:v=>v.trim()?'':'名称不能为空',onCommit:v=>write(()=>({name:v.trim()}))});
+  const nameInput=h(CommitInput,{className:'ap-title-input','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.0adc449a") ?? "人物名称"),value:figure.name,validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"),onCommit:v=>write(()=>({name:v.trim()}))});
   // one lamp replaces the figure's independent enabled switch.
   // the one LampMenu, read as 「● 绿灯 ⌄」 (was the segmented LampSwitch).
-  const enable=h('span',{className:'ap-figure-lamp-slot'},h(LampMenu,{label:'人物灯',named:true,mode:outfitLamp(figure),onChange:mode=>write(f=>mode==='off'?{enabled:false}:{enabled:true,recall:{...f.recall,mode}})}));
+  const enable=h('span',{className:'ap-figure-lamp-slot'},h(LampMenu,{label:(globalThis.__dshTavernT?.("assetPackFigureUi.31f567f7") ?? "人物灯"),named:true,mode:outfitLamp(figure),onChange:mode=>write(f=>mode==='off'?{enabled:false}:{enabled:true,recall:{...f.recall,mode}})}));
   const paneRef=React.useRef(null),[automaticReview,setAutomaticReview]=React.useState(false);
   const imageChoice=React.useRef(null);
-  const removeFigure=()=>{imageChoice.current=null;askDelete(setConfirm,'asset-figure',{title:'删除人物「'+figure.name+'」？',body:'从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。',confirmLabel:'删除',danger:true,
+  const removeFigure=()=>{imageChoice.current=null;askDelete(setConfirm,'asset-figure',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.3c869a1c", { p0: figure.name }) : ('删除人物「'+figure.name+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f88b197c", { p0: pack.manifest.name }) : ('从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true,
     children:h(FigureImageRemoval,{binding,target:{packId:pack.manifest.id,figureId:figure.id},choice:imageChoice})},
     async()=>{const record=imageChoice.current;if(record)await binding.rpc('deleteFigureImageCharacter',{packId:pack.manifest.id,figureId:figure.id,providerId:record.providerId,characterId:record.character.id,expected:record.character});await figureActions.remove();},setError);};
   const more=(figureActions?.copy||figureActions?.remove)&&h(FigureMoreMenu,{figure,actions:figureActions,onRemove:removeFigure});
   return h('div',{ref:paneRef,className:'ap-detail-pane ap-figure-pane ap-figure-editor','data-narrow':narrow||undefined,'data-tab':tab,'data-disabled':figure.enabled===false||undefined,style:{'--figure-color':figureColor(figure)}},
     // Phone: one header only (r4) — ‹ · the name · lamp slot · × replaces the drawer's own title bar.
-    narrow&&h('div',{className:'ap-fe-topbar'},onBack&&h(IconButton,{icon:'back',label:'返回'+backLabel+'列表',onClick:onBack}),nameInput,enable,more,onClose&&h(IconButton,{icon:'close',label:'关闭',onClick:onClose})),
+    narrow&&h('div',{className:'ap-fe-topbar'},onBack&&h(IconButton,{icon:'back',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.546b1b28", { p0: backLabel }) : ('返回'+backLabel+'列表')),onClick:onBack}),nameInput,enable,more,onClose&&h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClick:onClose})),
     narrow&&tabs,
     automaticReview&&h(AutomaticWriteReview,{binding,packId:pack.manifest.id,figureId:figure.id,onClose:()=>setAutomaticReview(false),onChanged}),
     h('div',{className:'ap-figure-stage'},
@@ -1262,7 +1305,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
         modelMenu.layer,
         // While a voice plays the 差分 label stays shown; a picture without a mouth only gets this small waveform (no fake mouth).
         h('span',{className:'ap-stage-mood','data-speaking':speaking||undefined},picked.label,speaking&&!lipSynced&&h('span',{className:'ap-stage-voice','aria-hidden':true},[0,1,2].map(i=>h('i',{key:i})))),
-        standStill&&h('span',{className:'ap-stage-standin'},h(Glyph,{name:'fallback'}),h('span',null,'回退为「'+standRow.label+'」')),
+        standStill&&h('span',{className:'ap-stage-standin'},h(Glyph,{name:'fallback'}),h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.c70cb57d", { p0: standRow.label }) : ('回退为「'+standRow.label+'」')))),
         // the preview plays the stage's idle (Live2D: the Idle group + blink/breath; Spine: the
         // emotion's loop animation), not a still pose.
         // one card for every Live2D outfit (the model swaps on its canvas, no remount); a switch
@@ -1272,7 +1315,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
           candidatePreview||(previewEmpty?still:h(FigureStillPreview,{key:(outfit?.key||'')+kind},still)),
         outfit&&tab==='edit'&&tool)),
     h('div',{className:'ap-figure-main'},
-      figure.extensions?.['dsh.automatic-write']&&h(Button,{className:'ap-inline-link',onClick:()=>setAutomaticReview(true)},'自动变更…'),
+      figure.extensions?.['dsh.automatic-write']&&h(Button,{className:'ap-inline-link',onClick:()=>setAutomaticReview(true)},(globalThis.__dshTavernT?.("common.959a2335") ?? "自动变更…")),
       h(React.Fragment,null,
       h(ErrorBox,{error}),
       !narrow&&h('div',{className:'ap-detail-title'},nameInput,h('span',{className:'ap-title-tools'},enable,more)),
@@ -1288,46 +1331,48 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
         uploadSprite:importFigureImage&&outfit?id=>pickTile({k:'sprite',id}):null,
         setFallback:figureActions?.setFallback||null})):h(React.Fragment,null,
       // r5: the basic fields get their own small heading, in the 服装 / 差分 heading's style.
-      h('section',{className:'ap-fe-section is-basic','aria-label':'基础设定'},
-      h('h4',{className:'ap-sub ap-basic-head'},'基础设定',h(Help,{text:BASIC_HELP,label:'基础设定 说明'})),
+      h('section',{className:'ap-fe-section is-basic','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.870aec6a") ?? "基础设定")},
+      h('h4',{className:'ap-sub ap-basic-head'},(globalThis.__dshTavernT?.("assetPackFigureUi.870aec6a") ?? "基础设定"),h(Help,{text:BASIC_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.2f76de1b") ?? "基础设定 说明")})),
       // 触发词 (data `aliases`) is one list of the figure's other names — each
       // one both names the speaker of a line and calls the figure in (the old separate list was the same thing).
       h(FigureBasics,{figure,write})),
-      h('section',{className:'ap-fe-section'+(pickIn('outfits')?' is-picking':''),'aria-label':'服装','data-pick-grid':'outfits',
+      h('section',{className:'ap-fe-section'+(pickIn('outfits')?' is-picking':''),'aria-label':(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"),'data-pick-grid':'outfits',
           onKeyDown:e=>{if(e.key==='Escape'&&!e.defaultPrevented&&pickIn('outfits')){e.preventDefault();e.stopPropagation();setPicking(null);}}},
         // v3.1 r2: the 触发策略 explanation moved to the section's ? (the rows below are plain labelled properties).
         // r7: no 蓝灯 / 绿灯 / 关闭 control by the heading — each tile's lamp dot is its own control.
         // Figure select: the heading row ends with its ⋯ (「删除…」), or the delete mode's 已选 N · 取消 · 删除.
-        h('h4',{className:'ap-sub ap-outfit-head'},'服装',h('span',null,list.length),h(Help,{text:'每套服装一盏灯：蓝灯始终可选，绿灯在名称或触发词命中时可选，灰灯不会换上。',label:'服装 说明'}),
+        h('h4',{className:'ap-sub ap-outfit-head'},(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"),h('span',null,list.length),h(Help,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.4968f91e") ?? "每套服装一盏灯：蓝灯始终可选，绿灯在名称或触发词命中时可选，灰灯不会换上。"),label:(globalThis.__dshTavernT?.("assetPackFigureUi.7d40e162") ?? "服装 说明")}),
           h('span',{className:'ap-sub-tools'},pickIn('outfits')?pickTools('outfits'):h(OutfitMenu,{count:list.length,disabled:!!upload.busy,onDelete:()=>setPicking({grid:'outfits',ids:new Set()})}))),
         // v3.1 r2: one add language — the grid ends with a dashed ＋ tile (no 「＋ 添加服装」 pill in the header); none in the delete mode.
         h('div',{className:'ap-outfit-faces'},
-          list.length>0&&h('div',{className:'ap-outfit-radios',role:pickIn('outfits')?'group':'radiogroup','aria-label':pickIn('outfits')?'选择要删除的服装':'服装'},list.map(o=>h(FigureOutfitTile,{key:o.key,binding,pack,figure,outfit:o,selected:o.key===outfit?.key,onSelect:tileCalls.select,
+          list.length>0&&h('div',{className:'ap-outfit-radios',role:pickIn('outfits')?'group':'radiogroup','aria-label':pickIn('outfits')?(globalThis.__dshTavernT?.("assetPackFigureUi.a785121f") ?? "选择要删除的服装"):(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装")},list.map(o=>h(FigureOutfitTile,{key:o.key,binding,pack,figure,outfit:o,selected:o.key===outfit?.key,onSelect:tileCalls.select,
             picking:!!pickIn('outfits'),checked:!!pickIn('outfits')?.has(o.key),onFlip:tileCalls.flip,onLamp:tileCalls.lamp,upload:tileUpload,menuFor:tileCalls.menu}))),
-          !pickIn('outfits')&&h('span',{className:'ap-outfit-cell'},h('button',{type:'button',className:'ap-outfit-add','aria-label':'添加服装',title:'添加服装',onClick:addOutfit},h('span',{className:'ap-outfit-art'},h(Glyph,{name:'plus'}))))),
+          !pickIn('outfits')&&h('span',{className:'ap-outfit-cell'},h('button',{type:'button',className:'ap-outfit-add','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.f0ec85b3") ?? "添加服装"),title:(globalThis.__dshTavernT?.("assetPackFigureUi.f0ec85b3") ?? "添加服装"),onClick:addOutfit},h('span',{className:'ap-outfit-art'},h(Glyph,{name:'plus'}))))),
         // r7: the selected outfit's 触发词 are their own inline row under the tiles — 「触发词」, the chips,
         // a dashed ＋ (the figure 触发词 row's language). Outfit polish: the block is the selected outfit's whole detail —
         // 服装名 (edited in place; replaces 重命名), 使用情景, 触发词 (figure select: no action line; hidden in the delete mode).
-        !pickIn('outfits')&&outfit&&h(InlineGrid,{key:'props:'+outfit.key,className:'ap-outfit-props',columns:1,label:'所选服装设置'},
-          h(InlineField,{key:'name:'+outfit.key,kind:'text',label:'服装名',controlLabel:'服装名称',className:'is-outfit-name',controlRef:outfitNameRef,value:outfit.label||'',placeholder:'未命名',
-            validate:v=>v.trim()?'':'请填写服装名称',onCommit:v=>writeOutfit(o=>({...o,label:v.trim()}))}),
+        !pickIn('outfits')&&outfit&&h(InlineGrid,{key:'props:'+outfit.key,className:'ap-outfit-props',columns:1,label:(globalThis.__dshTavernT?.("assetPackFigureUi.2b049132") ?? "所选服装设置")},
+          h(InlineField,{key:'name:'+outfit.key,kind:'text',label:(globalThis.__dshTavernT?.("common.0d08863a") ?? "服装名"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.1febed63") ?? "服装名称"),className:'is-outfit-name',controlRef:outfitNameRef,value:outfit.label||'',placeholder:(globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+            validate:v=>v.trim()?'':(globalThis.__dshTavernT?.("assetPackFigureUi.ff40ee11") ?? "请填写服装名称"),onCommit:v=>writeOutfit(o=>({...o,label:v.trim()}))}),
           // 「使用情景」 before 触发词 — when the director should switch to this outfit.
-          h(InlineField,{key:'usage:'+outfit.key,kind:'text',multiline:true,label:'使用情景',controlLabel:'服装使用情景',help:h(Help,{text:OUTFIT_USAGE_HELP,label:'服装使用情景 说明'}),className:'is-usage',
-            value:outfit.guidance||'',placeholder:'例：在中转站工作时',maxLength:80,validate:v=>[...v].length<=80?'':'使用情景最多 80 字',
+          h(InlineField,{key:'usage:'+outfit.key,kind:'text',multiline:true,label:(globalThis.__dshTavernT?.("common.d138b18c") ?? "使用情景"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.3a56712b") ?? "服装使用情景"),help:h(Help,{text:OUTFIT_USAGE_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.97cc7ac1") ?? "服装使用情景 说明")}),className:'is-usage',
+            value:outfit.guidance||'',placeholder:(globalThis.__dshTavernT?.("assetPackFigureUi.9e58b5b6") ?? "例：在中转站工作时"),maxLength:80,validate:v=>[...v].length<=80?'':(globalThis.__dshTavernT?.("assetPackFigureUi.98f806b0") ?? "使用情景最多 80 字"),
             onCommit:v=>writeOutfit(o=>{const next={...o};if(v)next.guidance=v;else delete next.guidance;return next;})}),
-          remarkField({key:'remark:'+outfit.key,value:outfit.remark,controlLabel:'服装备注',className:'is-remark',onCommit:v=>writeOutfit(o=>withRemark(o,v))}),
-          h(InlineField,{key:'words:'+outfit.key,kind:'chips',label:'触发词',controlLabel:'服装触发词',className:'is-words',value:shownWords,split:outfitRepeat.split,validate:outfitRepeat.validate,
+          remarkField({key:'remark:'+outfit.key,value:outfit.remark,controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.be99c42e") ?? "服装备注"),className:'is-remark',onCommit:v=>writeOutfit(o=>withRemark(o,v))}),
+          h(InlineField,{key:'words:'+outfit.key,kind:'chips',label:(globalThis.__dshTavernT?.("common.99acbb9f") ?? "触发词"),controlLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.0903d77a") ?? "服装触发词"),className:'is-words',value:shownWords,split:outfitRepeat.split,validate:outfitRepeat.validate,
             // the candidates are the outfit trigger words already used in this pack.
             suggest:entryWordCandidates(pack,'figures',a=>(a.outfits||[]).flatMap(o=>o.recall?.keywords||[])),
             onCommit:shown=>writeOutfit(o=>{const base=o.recall||{mode:'keyword',keywords:[]},keywords=[...hidden,...shown.filter(w=>!hidden.includes(w))],synonyms=Object.fromEntries(Object.entries(base.synonyms||{}).filter(([k])=>keywords.includes(k)));const next={...base,keywords};if(Object.keys(synonyms).length)next.synonyms=synonyms;else delete next.synonyms;return {...o,recall:next};})}))),
-      outfit?.sprite?.imagePools&&h(FigureStateImages,{binding,pack,figure,outfit,manifest,state:picked,writeOutfit,upload:importFigureImage?file=>pick('sprite',picked.id,file):null,uploadAvatar:importFigureImage?(file,imageId)=>pick('avatar',picked.id,file,outfit,{imageId}):null,confirm:setConfirm}),
       h(FigureEmotions,{binding,pack,figure,outfit,manifest,rows,faces,selected:picked.id,onSelect:setFace,write,writeOutfit,upload,pick:importFigureImage&&outfit&&(kind!=='sprite'||canSprite)?pick:null,layered:!!importFigureImage&&!!outfit?.sprite&&!canSprite,onGen,kind,setKind:setKindChoice,kindMenu,genTools:genTools||modelTools,notices:genNotices,menuFor,statusFor,decideFor,createCustom:importFigureImage&&outfit?(row,file)=>importFigureImage(figure.id,outfit.key,row.id,file,'sprite',{customEmotion:row}):null,
         addExisting:importFigureImage&&outfit&&canSprite?(id,file)=>importFigureImage(figure.id,outfit.key,id,file,'sprite',{newState:!!outfit.sprite}):null,
         onFallback:figureActions?.setFallback&&outfit?(id,on,use)=>{setError('');return figureActions.setFallback(outfit.key,id,on,use).catch(e=>setError(errorText(e)));}:null,
+        // the open 差分's 同义图片 (立绘 view): an upload joins its pool, a 头像 upload names one picture of it.
+        poolFor:outfit?.sprite?.imagePools?r=>poolParts({binding,pack,figure,outfit,manifest,state:r,writeOutfit,ask:setConfirm,
+          upload:importFigureImage&&takes(r.id)?file=>pick('sprite',r.id,file):null,uploadAvatar:importFigureImage?(file,imageId)=>pick('avatar',r.id,file,outfit,{imageId}):null}):null,
         aimNew:outfit?(id,label,generate=true)=>write(f=>({emotions:label?[...(f.emotions||[]),{id,label}]:f.emotions})).then(r=>{if(r&&generate&&onGen)openDialog('sprite',id,'gen');return r;}):null}),
       )),
       tileInput,bigView,voicePreview.dialog,
-      framing&&h(Modal,{title:framing.kind==='avatar'?'调整头像':'调整立绘',className:'ap-framer-modal',closable:false,onClose:()=>setFraming(null)},h(ImageFramer,{key:framing.file.name+framing.file.size,file:framing.file,square:framing.kind==='avatar',start:framing.start||null,onCancel:()=>setFraming(null),onDone:finishFraming})),
+      framing&&h(Modal,{title:framing.kind==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.88e8f815") ?? "调整头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.87a52b7a") ?? "调整立绘"),className:'ap-framer-modal',closable:false,onClose:()=>setFraming(null)},h(ImageFramer,{key:framing.file.name+framing.file.size,file:framing.file,square:framing.kind==='avatar',start:framing.start||null,onCancel:()=>setFraming(null),onDone:finishFraming})),
       spineOpen&&outfit&&h(SpineDialog,{key:outfit.key,binding,pack,figure,outfit,onClose:()=>setSpineOpen(false),
         onSave:result=>importFigureSpine(figure.id,outfit.key,result).then(r=>{setKindChoice('model');return r;})}),
       modelOpen&&outfit&&h(ModelImportSheet,{key:outfit.key,binding,pack,fixed:{figureId:figure.id,outfitKey:outfit.key},onClose:()=>setModelOpen(false),
@@ -1340,36 +1385,36 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
 // The figure's 设定图 stay in its pack: 配图 reads them from there by the record's link (ADR 0012), the record holds no copy.
 // Labels as the 配图 人物库 names them; each hint says what to write and which pictures use it (lib/index.js characterTags,
 // pushOutfit; asset generation: appearanceFromImageCharacter).
-const IMAGE_TRAIT_FIELDS=[['face','五官外貌'],['bodySFW','上半身SFW'],['lowerSFW','下半身SFW'],['feature','性格气质'],['faceBack','五官外貌背面'],['bodySFWBack','上半身SFW背面'],['lowerSFWBack','下半身SFW背面'],
-  ['bodyNSFW','上半身NSFW'],['bodyNSFWBack','上半身NSFW背面'],['lowerNSFW','下半身NSFW'],['lowerNSFWBack','下半身NSFW背面'],['negative','负面']];
-const IMAGE_OUTFIT_FIELDS=[['upper','上衣'],['lower','下装'],['shoes','鞋袜'],['accessory','配饰'],['full','整体'],['back','背面'],['negative','负面']];
+const IMAGE_TRAIT_FIELDS=[['face',(globalThis.__dshTavernT?.("assetPackFigureUi.4faac7e8") ?? "五官外貌")],['bodySFW',(globalThis.__dshTavernT?.("assetPackFigureUi.2f17c4f6") ?? "上半身SFW")],['lowerSFW',(globalThis.__dshTavernT?.("assetPackFigureUi.57455f15") ?? "下半身SFW")],['feature',(globalThis.__dshTavernT?.("assetPackFigureUi.db7fcf6e") ?? "性格气质")],['faceBack',(globalThis.__dshTavernT?.("assetPackFigureUi.461a4d26") ?? "五官外貌背面")],['bodySFWBack',(globalThis.__dshTavernT?.("assetPackFigureUi.c48170ba") ?? "上半身SFW背面")],['lowerSFWBack',(globalThis.__dshTavernT?.("assetPackFigureUi.2de5747e") ?? "下半身SFW背面")],
+  ['bodyNSFW',(globalThis.__dshTavernT?.("assetPackFigureUi.b0939139") ?? "上半身NSFW")],['bodyNSFWBack',(globalThis.__dshTavernT?.("assetPackFigureUi.7595f0a7") ?? "上半身NSFW背面")],['lowerNSFW',(globalThis.__dshTavernT?.("assetPackFigureUi.9c6e24b1") ?? "下半身NSFW")],['lowerNSFWBack',(globalThis.__dshTavernT?.("assetPackFigureUi.b5f02591") ?? "下半身NSFW背面")],['negative',(globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")]];
+const IMAGE_OUTFIT_FIELDS=[['upper',(globalThis.__dshTavernT?.("assetPackFigureUi.0a357685") ?? "上衣")],['lower',(globalThis.__dshTavernT?.("assetPackFigureUi.84a3ea04") ?? "下装")],['shoes',(globalThis.__dshTavernT?.("assetPackFigureUi.8e486741") ?? "鞋袜")],['accessory',(globalThis.__dshTavernT?.("assetPackFigureUi.004efa60") ?? "配饰")],['full',(globalThis.__dshTavernT?.("assetPackFigureUi.f0e2bbba") ?? "整体")],['back',(globalThis.__dshTavernT?.("assetPackFigureUi.2d9ca5c2") ?? "背面")],['negative',(globalThis.__dshTavernT?.("assetPackFigureUi.1814334f") ?? "负面")]];
 // Rows always shown (the ones every 设定图 and 立绘 uses); the rest wait as 「＋ 名称」 chips until written.
 // Not offered here: 性格气质 is no appearance; 配饰 and 整体 go into 上衣 / 下装 and show only while
 // an older record still has text in them.
 const GEN_HIDDEN=new Set(['t.feature']),GEN_LEGACY=new Set(['o.accessory','o.full']);
 const IMAGE_TRAIT_SHOWN=['face','bodySFW','lowerSFW'],IMAGE_OUTFIT_SHOWN=['upper','lower','shoes','accessory','full'];
-const IMAGE_TRAIT_HINTS={face:'发色发型、瞳色、脸型、肤色、年龄感。看得到脸的图都用',bodySFW:'穿着衣服时上半身的体型、肩宽、胸部轮廓，不写衣服。上半身入镜时用',
-  lowerSFW:'穿着衣服时的腿型、身高感，不写衣服。全身入镜时用',feature:'冷淡、温柔…只用来挑表情动作，不写进生图提示词',
-  faceBack:'背面看到的发型、后颈，不写眼鼻嘴。背影图代替五官外貌',bodySFWBack:'背面的肩背、腰线，不写衣服。背影图用',lowerSFWBack:'背面的臀腿轮廓。背影全身图用',
-  bodyNSFW:'脱掉衣服才看得到的上半身细节。只用于裸露的画面',bodyNSFWBack:'裸露背面：背部线条、肩胛骨。只用于裸露的背影',lowerNSFW:'脱掉衣服才看得到的下半身细节。只用于裸露的画面',
-  lowerNSFWBack:'裸露背面的下半身。只用于裸露的背影',negative:'这个人身上不该出现的东西，如眼镜、胡子；不写年龄体型'};
-const IMAGE_OUTFIT_HINTS={upper:'腰以上穿戴的，含帽子、发饰、眼镜、项链、工牌；连衣裙写上身部分。近景也用',lower:'裙、裤、腰带；连衣裙写裙摆部分。全身入镜时用',shoes:'鞋和袜。全身入镜时用',
-  accessory:'领带、工牌、眼镜、发饰、包。近景也用',full:'一句话概括，如「西装三件套」「水手服」。按标签写法生图、又写了上衣下装时不用',
-  back:'画背影时补充背后才看得到的：后背开口、系带、背后的蝴蝶结。不要整套重抄',negative:'这套衣服不该出现的东西'};
-const IMAGE_LOOK_HELP='这里的文字就是配图插件人物库里这个人物的记录，两边改的是同一份。生成设定图、立绘和场景配图都从这里组装：人物的字段每套服装共用，服装的字段只属于这一套。';
+const IMAGE_TRAIT_HINTS={face:(globalThis.__dshTavernT?.("assetPackFigureUi.8fcc2845") ?? "发色发型、瞳色、脸型、肤色、年龄感。看得到脸的图都用"),bodySFW:(globalThis.__dshTavernT?.("assetPackFigureUi.9bd36b36") ?? "穿着衣服时上半身的体型、肩宽、胸部轮廓，不写衣服。上半身入镜时用"),
+  lowerSFW:(globalThis.__dshTavernT?.("assetPackFigureUi.5b281c2a") ?? "穿着衣服时的腿型、身高感，不写衣服。全身入镜时用"),feature:(globalThis.__dshTavernT?.("assetPackFigureUi.9fd6778e") ?? "冷淡、温柔…只用来挑表情动作，不写进生图提示词"),
+  faceBack:(globalThis.__dshTavernT?.("assetPackFigureUi.c099ff22") ?? "背面看到的发型、后颈，不写眼鼻嘴。背影图代替五官外貌"),bodySFWBack:(globalThis.__dshTavernT?.("assetPackFigureUi.245b7fdb") ?? "背面的肩背、腰线，不写衣服。背影图用"),lowerSFWBack:(globalThis.__dshTavernT?.("assetPackFigureUi.66c6db78") ?? "背面的臀腿轮廓。背影全身图用"),
+  bodyNSFW:(globalThis.__dshTavernT?.("assetPackFigureUi.9146e6af") ?? "脱掉衣服才看得到的上半身细节。只用于裸露的画面"),bodyNSFWBack:(globalThis.__dshTavernT?.("assetPackFigureUi.374d39c5") ?? "裸露背面：背部线条、肩胛骨。只用于裸露的背影"),lowerNSFW:(globalThis.__dshTavernT?.("assetPackFigureUi.edd90a60") ?? "脱掉衣服才看得到的下半身细节。只用于裸露的画面"),
+  lowerNSFWBack:(globalThis.__dshTavernT?.("assetPackFigureUi.9d35d9b3") ?? "裸露背面的下半身。只用于裸露的背影"),negative:(globalThis.__dshTavernT?.("assetPackFigureUi.a7b2b8d6") ?? "这个人身上不该出现的东西，如眼镜、胡子；不写年龄体型")};
+const IMAGE_OUTFIT_HINTS={upper:(globalThis.__dshTavernT?.("assetPackFigureUi.b3e1f9d2") ?? "腰以上穿戴的，含帽子、发饰、眼镜、项链、工牌；连衣裙写上身部分。近景也用"),lower:(globalThis.__dshTavernT?.("assetPackFigureUi.fa45572c") ?? "裙、裤、腰带；连衣裙写裙摆部分。全身入镜时用"),shoes:(globalThis.__dshTavernT?.("assetPackFigureUi.5ccb988f") ?? "鞋和袜。全身入镜时用"),
+  accessory:(globalThis.__dshTavernT?.("assetPackFigureUi.d74eebe8") ?? "领带、工牌、眼镜、发饰、包。近景也用"),full:(globalThis.__dshTavernT?.("assetPackFigureUi.2906142b") ?? "一句话概括，如「西装三件套」「水手服」。按标签写法生图、又写了上衣下装时不用"),
+  back:(globalThis.__dshTavernT?.("assetPackFigureUi.c214da24") ?? "画背影时补充背后才看得到的：后背开口、系带、背后的蝴蝶结。不要整套重抄"),negative:(globalThis.__dshTavernT?.("assetPackFigureUi.29ff5985") ?? "这套衣服不该出现的东西")};
+const IMAGE_LOOK_HELP=(globalThis.__dshTavernT?.("assetPackFigureUi.d84fc4fe") ?? "这里的文字就是配图插件人物库里这个人物的记录，两边改的是同一份。生成设定图、立绘和场景配图都从这里组装：人物的字段每套服装共用，服装的字段只属于这一套。");
 function GenLookFields({c}) {
   const {look,outfit}=c,record=look.record,[error,setError]=React.useState('');
-  const save=(label,patch)=>{setError('');return look.write(patch).catch(e=>setError(label+'：'+(e?.code==='REVISION_CONFLICT'?'配图人物库刚在别处改过，请再改一次':errorText(e))));};
+  const save=(label,patch)=>{setError('');return look.write(patch).catch(e=>setError(label+'：'+(e?.code==='REVISION_CONFLICT'?(globalThis.__dshTavernT?.("assetPackFigureUi.42e8220b") ?? "配图人物库刚在别处改过，请再改一次"):errorText(e))));};
   if(!look.status)return h(Loading,null);
-  if(look.status==='unavailable')return h(HintLine,{text:'启用配图插件后，可在这里写外貌和服装'});
-  if(!record)return h(HintLine,{text:'这个人物还没有配图人物库记录',action:look.libraries.length===1?'新建记录':undefined,onAction:()=>look.link().catch(e=>setError(errorText(e)))});
+  if(look.status==='unavailable')return h(HintLine,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.9fe373ba") ?? "启用配图插件后，可在这里写外貌和服装")});
+  if(!record)return h(HintLine,{text:(globalThis.__dshTavernT?.("assetPackFigureUi.7836a580") ?? "这个人物还没有配图人物库记录"),action:look.libraries.length===1?(globalThis.__dshTavernT?.("assetPackFigureUi.d70e955c") ?? "新建记录"):undefined,onAction:()=>look.link().catch(e=>setError(errorText(e)))});
   const own=record.outfits.find(o=>o.id===outfit.key);
-  const field=(group,[key,label],shown,hints,value,write)=>h(InlineField,{key:group+key,kind:'text',multiline:true,wide:true,label,controlLabel:(group==='o'?'服装':'人物')+label,hideEmpty:!shown.includes(key),
+  const field=(group,[key,label],shown,hints,value,write)=>h(InlineField,{key:group+key,kind:'text',multiline:true,wide:true,label,controlLabel:(group==='o'?(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装"):(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"))+label,hideEmpty:!shown.includes(key),
     maxLength:8000,placeholder:hints[key],value:value||'',onCommit:write});
   return h('div',{className:'ap-gw-look'},h(ErrorBox,{error}),
-    h('h5',{className:'ap-gw-subhead'},'人物',h('span',{className:'ap-gw-subnote'},'每套服装共用'),h(Help,{text:IMAGE_LOOK_HELP,label:'生图文字 说明'})),
-    h(InlineGrid,{label:'人物'},IMAGE_TRAIT_FIELDS.filter(f=>!GEN_HIDDEN.has('t.'+f[0])).map(f=>field('t',f,IMAGE_TRAIT_SHOWN,IMAGE_TRAIT_HINTS,record.traits?.[f[0]],v=>save('保存'+f[1],{traits:{[f[0]]:v}})))),
-    h('h5',{className:'ap-gw-subhead'},'「'+outfit.label+'」的衣服'),
-    h(InlineGrid,{label:'「'+outfit.label+'」的衣服'},IMAGE_OUTFIT_FIELDS.filter(f=>!GEN_LEGACY.has('o.'+f[0])||String(own?.[f[0]]||'').trim()).map(f=>field('o',f,IMAGE_OUTFIT_SHOWN,IMAGE_OUTFIT_HINTS,own?.[f[0]],
-      v=>save('保存'+f[1],{outfits:[{id:outfit.key,[f[0]]:v,...(own?{}:{name:outfit.label})}]})))));
+    h('h5',{className:'ap-gw-subhead'},(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"),h('span',{className:'ap-gw-subnote'},(globalThis.__dshTavernT?.("assetPackFigureUi.8c476a9f") ?? "每套服装共用")),h(Help,{text:IMAGE_LOOK_HELP,label:(globalThis.__dshTavernT?.("assetPackFigureUi.1e178651") ?? "生图文字 说明")})),
+    h(InlineGrid,{label:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")},IMAGE_TRAIT_FIELDS.filter(f=>!GEN_HIDDEN.has('t.'+f[0])).map(f=>field('t',f,IMAGE_TRAIT_SHOWN,IMAGE_TRAIT_HINTS,record.traits?.[f[0]],v=>save((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3a193703", { p0: f[1] }) : ('保存'+f[1])),{traits:{[f[0]]:v}})))),
+    h('h5',{className:'ap-gw-subhead'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0d6d2357", { p0: outfit.label }) : ('「'+outfit.label+'」的衣服'))),
+    h(InlineGrid,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.0d6d2357", { p0: outfit.label }) : ('「'+outfit.label+'」的衣服'))},IMAGE_OUTFIT_FIELDS.filter(f=>!GEN_LEGACY.has('o.'+f[0])||String(own?.[f[0]]||'').trim()).map(f=>field('o',f,IMAGE_OUTFIT_SHOWN,IMAGE_OUTFIT_HINTS,own?.[f[0]],
+      v=>save((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.3a193703", { p0: f[1] }) : ('保存'+f[1])),{outfits:[{id:outfit.key,[f[0]]:v,...(own?{}:{name:outfit.label})}]})))));
 }

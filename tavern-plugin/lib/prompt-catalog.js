@@ -63,14 +63,3 @@ export function createPromptCatalog(directory = new URL('../prompts/', import.me
 }
 
 export const prompt = createPromptCatalog()
-
-// Built-in 卡片工作台性格; the library itself lives in domain/card-personas.js.
-export const CARD_PERSONA_DEFINITIONS = Object.freeze([
-  ['zhumi', '猫娘助手 · 煮米'],
-  ['editor', '冷静专业编辑'],
-  ['roaster', '毒舌吐槽役 · 阿刺'],
-].map(function (item) { return Object.freeze({ id: item[0], label: item[1] }) }))
-
-export function cardPersonas(directory = new URL('../prompts/card-personas/', import.meta.url), read = readFileSync) {
-  return CARD_PERSONA_DEFINITIONS.map(function (item) { return { id: item.id, label: item.label, text: read(new URL(item.id + '.md', directory), 'utf8').trim() } })
-}

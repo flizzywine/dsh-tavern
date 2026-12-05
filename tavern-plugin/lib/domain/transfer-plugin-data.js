@@ -70,23 +70,39 @@ export function createTransferPluginData(deps) {
     } catch { return [] }
   }
 
-  async function readData(folder) {
-    const data = await pluginDataStore.read(folder)
+  function dataKeyOf(plugin) {
+    return str(plugin && plugin.packageName) || str(plugin && plugin.folder)
+  }
+
+  async function readData(key) {
+    const data = await pluginDataStore.read(key)
     return data === undefined ? null : data
+  }
+
+  async function readForPlugin(plugin) {
+    const key = dataKeyOf(plugin)
+    const folder = str(plugin && plugin.folder)
+    if (!key) return { key: '', data: null }
+    const direct = await readData(key)
+    if (direct !== null) return { key, data: direct }
+    if (folder && folder !== key) {
+      const legacy = await readData(folder)
+      if (legacy !== null) return { key, data: legacy }
+    }
+    return { key, data: null }
   }
 
   async function list() {
     const plugins = await installed()
     const rows = []
+    const seen = new Set()
     for (const plugin of plugins) {
-      const folder = str(plugin && plugin.folder)
-      if (!folder) continue
-      const data = await readData(folder)
-      // 没有数据的插件不进导出列表。
-      if (data === null) continue
+      const { key, data } = await readForPlugin(plugin)
+      if (!key || seen.has(key) || data === null) continue
+      seen.add(key)
       rows.push({
-        key: folder,
-        title: str(plugin && plugin.name) || folder,
+        key,
+        title: str(plugin && plugin.name) || key,
         meta: '插件数据',
         bytes: Buffer.byteLength(JSON.stringify(data))
       })
@@ -94,21 +110,24 @@ export function createTransferPluginData(deps) {
     return rows
   }
 
-  async function collect(folders) {
-    const wanted = (Array.isArray(folders) ? folders : [folders]).map(str).filter(Boolean)
+  async function collect(keys) {
+    const wanted = (Array.isArray(keys) ? keys : [keys]).map(str).filter(Boolean)
     const plugins = await installed()
     const items = []
-    for (const folder of wanted) {
-      const data = await readData(folder)
-      if (data === null) fail('插件数据不存在：' + folder)
-      const known = plugins.find(plugin => str(plugin && plugin.folder) === folder)
-      const title = str(known && known.name) || folder
+    for (const requested of wanted) {
+      const known = plugins.find(plugin => dataKeyOf(plugin) === requested || str(plugin && plugin.folder) === requested)
+      const canonical = known ? dataKeyOf(known) : requested
+      let data = await readData(canonical)
+      if (data === null && requested !== canonical) data = await readData(requested)
+      if (data === null && known && str(known.folder) && str(known.folder) !== canonical) data = await readData(str(known.folder))
+      if (data === null) fail('插件数据不存在：' + requested)
+      const title = str(known && known.name) || canonical
       const { data: cleaned, redacted, redactedKeys } = redactSecrets(cloneJson(data))
-      const payload = { spec: SPEC, version: VERSION, plugin: folder, data: cleaned, redacted, redactedKeys }
+      const payload = { spec: SPEC, version: VERSION, plugin: canonical, data: cleaned, redacted, redactedKeys }
       items.push({
-        key: folder,
+        key: canonical,
         title,
-        fileName: fileNameOf(folder),
+        fileName: fileNameOf(canonical),
         content: Buffer.from(JSON.stringify(payload, null, 2))
       })
     }
@@ -128,8 +147,11 @@ export function createTransferPluginData(deps) {
     if (!parsed || typeof parsed !== 'object' || parsed.spec !== SPEC || !('data' in parsed)) {
       fail('插件数据格式不符：' + label)
     }
-    const plugin = str(key) || str(parsed.plugin)
-    if (!plugin) fail('缺少插件名')
+    const rawPlugin = str(key) || str(parsed.plugin)
+    if (!rawPlugin) fail('缺少插件名')
+    const plugins = await installed()
+    const matched = plugins.find(plugin => dataKeyOf(plugin) === rawPlugin || str(plugin && plugin.folder) === rawPlugin)
+    const plugin = matched ? dataKeyOf(matched) : rawPlugin
     await pluginDataStore.save(plugin, parsed.data)
     return { plugin, redacted: Boolean(parsed.redacted) }
   }

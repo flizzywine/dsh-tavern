@@ -2,10 +2,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
-import { coverImageAsPng } from '../domain/card-cover-image.js'
+import { coverImageAsPng, MAX_COVER_BYTES } from '../domain/card-cover-image.js'
 import { normalizeResourcePath } from '../domain/file-resources.js'
-
-const MAX_COVER_BYTES = 30 * 1024 * 1024
 
 // Local paths the user names: absolute, or starting with ~.
 function localPath(value, label) {

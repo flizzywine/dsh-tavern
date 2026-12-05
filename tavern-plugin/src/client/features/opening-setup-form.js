@@ -56,7 +56,7 @@
 			const pick = function (option) {
 				if (props.disabled) return;
 				if (!multi) { props.onChange(option.value); return; }
-				const next = on(option) ? (value || []).filter(function (item) { return item !== option.value; }) : options.filter(function (item) { return on(item) || item === option.value; }).map(function (item) { return item.value; });
+				const next = on(option) ? (value || []).filter(function (item) { return item !== option.value; }) : options.filter(function (item) { return on(item) || item.value === option.value; }).map(function (item) { return item.value; });
 				props.onChange(next);
 			};
 			const keys = function (event) {
@@ -93,11 +93,11 @@
 			if (field.type === "group") {
 				const budget = ctx.budget;
 				return h("div", { className: "dsh-opening-group" }, h("span", { className: "dsh-opening-group-title" }, field.label),
-					budget ? h("span", { className: "dsh-opening-group-points", "data-over": budget.left < 0 || undefined, role: "status" }, "剩余 " + budget.left + " 点") : null);
+					budget ? h("span", { className: "dsh-opening-group-points", "data-over": budget.left < 0 || undefined, role: "status" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("openingSetupForm.dc6b1b2b", { p0: budget.left }) : ("剩余 " + budget.left + " 点"))) : null);
 			}
 			if (field.type === "name" || field.type === "text") {
 				return h("div", { className: "dsh-opening-field", "data-type": field.type },
-					h(InlineField, { kind: "text", label: field.label, value: value || "", placeholder: field.placeholder || (field.type === "name" ? "你" : "未填写"), multiline: field.multiline || undefined, lines: field.multiline || undefined,
+					h(InlineField, { kind: "text", label: field.label, value: value || "", placeholder: field.placeholder || (field.type === "name" ? (globalThis.__dshTavernT?.("common.5630b886") ?? "你") : (globalThis.__dshTavernT?.("common.287a1d10") ?? "未填写")), multiline: field.multiline || undefined, lines: field.multiline || undefined,
 						maxLength: field.maxLength || (field.type === "name" ? 40 : 200), count: !field.locked, wide: true, disabled: disabled || field.locked, onCommit: ctx.onChange }), help);
 			}
 			if (field.type === "toggle") {
@@ -127,14 +127,14 @@
 		}
 		function startOpeningSetup(host, values, hostWindow) {
 			const win = hostWindow || window, frame = openingSetupFrame(host);
-			if (!frame) return Promise.reject(new Error("开场还在准备，请稍候再试"));
+			if (!frame) return Promise.reject(new Error((globalThis.__dshTavernT?.("openingSetupForm.fed7751a") ?? "开场还在准备，请稍候再试")));
 			return new Promise(function (resolve, reject) {
-				const timer = win.setTimeout(function () { win.removeEventListener("message", listen); reject(new Error("开局没有响应，请重试")); }, 180000);
+				const timer = win.setTimeout(function () { win.removeEventListener("message", listen); reject(new Error((globalThis.__dshTavernT?.("openingSetupForm.9009466e") ?? "开局没有响应，请重试"))); }, 180000);
 				function listen(event) {
 					const data = event.data;
 					if (event.source !== frame.contentWindow || !data || data.type !== "dsh-tavern-opening-setup-result") return;
 					win.clearTimeout(timer); win.removeEventListener("message", listen);
-					if (data.ok) resolve(); else reject(new Error(String(data.error || "开局未完成")));
+					if (data.ok) resolve(); else reject(new Error(String(data.error || (globalThis.__dshTavernT?.("openingSetupForm.1c7f5c9f") ?? "开局未完成"))));
 				}
 				win.addEventListener("message", listen);
 				frame.contentWindow.postMessage({ type: "dsh-tavern-opening-setup-start", values: values }, "*");
@@ -166,7 +166,7 @@
 				return createOpeningFieldControl(field, { value: field.key ? values[field.key] : undefined, budget: budgets.get(field.key || field), card: props.card, inFrame: inFrame, disabled: state.busy || props.disabled,
 					onChange: function (value) { setValue(field.key, value); } });
 			};
-			const startButton = h("button", { type: "button", className: "dsh-tavern-question-primary dsh-opening-start", disabled: state.busy || props.disabled || undefined, onClick: start }, state.busy ? h(React.Fragment, null, h(Spinner, {}), " 正在开局…") : "开始");
+			const startButton = h("button", { type: "button", className: "dsh-tavern-question-primary dsh-opening-start", disabled: state.busy || props.disabled || undefined, onClick: start }, state.busy ? h(React.Fragment, null, h(Spinner, {}), (globalThis.__dshTavernT?.("openingSetupForm.207b7492") ?? " 正在开局…")) : (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始"));
 			const error = state.error ? h("p", { className: "dsh-opening-error", role: "alert" }, state.error) : null;
 			const head = setup.title || setup.intro ? h("header", { className: "dsh-opening-head" }, setup.title ? h("h2", { className: "dsh-opening-title" }, setup.title) : null, setup.intro ? h("p", { className: "dsh-opening-intro" }, setup.intro) : null) : null;
 			const body = setup.template

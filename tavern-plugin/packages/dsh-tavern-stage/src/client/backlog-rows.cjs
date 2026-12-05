@@ -74,10 +74,10 @@ const BACKLOG_RENDERERS = {
     item(performance) {
         const item = performance.payload;
         // 获得 / 失去 as on the stage card; a plain show needs no word there, the row says 展示.
-        return {tag:{gain:'获得',lose:'失去'}[item.action] || '展示', place:'after',
+        return {tag:{gain:(globalThis.__dshTavernT?.("storyLedger.aab9ff18") ?? "获得"),lose:(globalThis.__dshTavernT?.("common.e586a196") ?? "失去")}[item.action] || (globalThis.__dshTavernT?.("stageBacklogRows.84366e6a") ?? "展示"), place:'after',
             text:item.name + (item.variantName ? ' · ' + item.variantName : '') + (item.action !== 'show' && item.count != null ? ' ×' + item.count : '')};
     },
-    title: event => ({tag:'报幕', text:String(event.value), place:'before'}),
+    title: event => ({tag:(globalThis.__dshTavernT?.("stageBacklogRows.1c4820f5") ?? "报幕"), text:String(event.value), place:'before'}),
     dice: roll => ({roll, place:'lead'}),
     // the mods' stage features add theirs (features.cjs backlogRenderers).
     ...renderers,

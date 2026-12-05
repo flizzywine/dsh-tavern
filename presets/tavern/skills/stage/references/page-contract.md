@@ -103,6 +103,7 @@ tavern_update_card({ rawOperations: [
 | `openSettings()` | 在本页上面打开舞台 CONFIG，本页保持打开。 |
 | `openPluginPanel({plugin, panelId})` | 打开本卡已启用插件通过 `registerPanel({stage: true, …})` 开放的面板。`plugin` 为插件浏览器端的 `name`，`panelId` 为注册的 ID。宿主将本页 ID 作为 `stagePageId` 传给插件面板。成功返回 `{opened: true}`。插件或面板不可用、参数无效、页面已有覆盖窗口时会拒绝。手机上面板铺满，关闭后返回本页并保留页面状态。旧宿主可先检查方法是否存在。 |
 | `fillInput(text, {key})` | 把文字追加到舞台「自由输入」已有内容之后（另起一行，玩家自己写的保留）：关闭本页、跳到最新一轮末尾并显示草稿，不发送。带 `key` 时，若上次这个 key 填入的那段还在草稿里，就原地替换它，同一份安排重复填入不会重复。 |
+| `setScene({background, time?, music?, cast?})` | 把这局移到别处：本卡背景、音乐的 id 和在场人物的名字，记成最新一轮的舞台状态，下一轮导演从这里接着演；不改正文，也不动玩家自己选背景、音乐的开关。返回 `{applied: true, changed}`；这一轮还在生成、素材包里没有、名字认不出时拒绝，报错写明原因。字段和规则见 [插件用舞台](plugin-stage.md)「插件换场景」。 |
 | `asset(ref)` | 本卡绑定素材包里的媒体，返回 `Promise<blob: URL>`。`ref` 是 `{kind, id, variant?, file?, size?}`：图片按 `variant`（默认该条目的默认差分），视频包按 `file`（默认入口文件，`'poster'` 是封面）；`size` 取缩略图。不在本卡绑定包里时 Promise 拒绝，报「本卡的素材包里没有」。 |
 | `assets(kind)` | 本卡绑定包里某类已启用条目的列表，返回 `Promise<[{id, name, description?, variants?, files?}]>`，同一 id 以绑定顺序靠前的包为准。`assets('figures')` 的 `variants` 是可用服装的键。 |
 | `asset({kind:'figures', id, variant, file})` | `id` 是已启用人物的 ID 或准确名称，`variant` 是服装键；`file` 省略或传 `'avatar'` 取头像，`'sprite'` 取默认差分立绘，传差分 ID 取对应立绘。没有静态立绘时尝试头像，不加载 Live2D/Spine 运行时。 |
@@ -115,6 +116,9 @@ tavern_update_card({ rawOperations: [
 | `exit()` | 返回主页面（与舞台菜单的「返回主页面」相同）。 |
 | `sound(name)` | 播放界面音效，`name` 是 `move`（移动、悬停）、`confirm`（确定）、`open`、`close` 之一；皮肤自带这个音效就用皮肤的，没有就用舞台内置的同名音效；跟随界面音量和静音。 |
 | `sound({kind: 'sfx', id})` | 播放本卡素材包里的一个音效，跟随舞台音效音量与静音。声音不在本卡绑定包里时，Promise 拒绝。 |
+| `title(text)` | 窗口标题行改成 `text`（最多 60 字，空字串回到声明的 `label`）。讲一个人的页把名字写进标题（如「特工档案·小林」），不在标题下面再画一行。 |
+| `title(text, {menu, selected})` | 标题就是切换：`menu` 是 1–12 项短文字（如这页能看的几个人），`selected` 是正在看的那项序号（从 0 起）。两项及以上时标题旁有小箭头，点开（或键盘 ↓、Enter、空格）在标题下列出各项，和 × 仍在一行；Esc 先关菜单。只有一项时和 `title(text)` 一样。玩家选了另一项，页面的 `onTitleMenu` 收到，页面换内容后再调一次 `title` 写上新的标题和 `selected`。写错时 Promise 拒绝并写明正确写法。 |
+| `onTitleMenu(fn)` | 玩家在标题菜单里选了另一项时调用 `fn({index, text})`；返回取消订阅的函数。 |
 | `toast(text, {type, tag})` | 在舞台上浮起一条短提示，返回 `Promise<{shown: true}>`。见「浮起提示」。 |
 | `store.get(scope, key)` / `store.set(scope, key, value)` | 页面自己的小存储，见「页面小存储」。 |
 
@@ -123,10 +127,13 @@ tavern_update_card({ rawOperations: [
 卡的规则（AI检定模组的 `dsh.rules`）给一个不掷骰的动作写 `page: "页面 id"` 时，这个动作在正文里提交、读者读到那里，舞台就请这一页在舞台中央把它演一遍，代替文本框上方那张变化卡（例：三角机构「花时间」由档案页演格子被标上、被划掉）。演出时：
 
 - 页面没有窗口、标题和遮罩，铺在对白框上方的那块地方，背景透明，不接收指针；画面自己居中、放不下就缩小。
-- `data().perform` 是 `{cue, calm}`：`cue` 是 `{action, label, steps: [{params, changes}]}`，一起到的几次同一动作是几步（连花两点是两步），`changes` 是玩家能看的每项变化 `{path, label, from?, to?}`（保密和内部变量不在里面）；`calm` 是舞台 CONFIG 的「减少动态」，为 true 时直接显示结果、不做动画。
-- 页面画出相关的那一块，从 `from` 演到 `to`，演完自己淡出并调用 `close()`。玩家点一下舞台或按 Esc 提前结束。演出中只能用 `data`、`onData`、`asset`、`assets`、`sound` 和 `close`，其余方法拒绝。
+- `data().perform` 是 `{cue, calm}`：`cue` 是 `{action, label, steps: [{params, changes, report, outcome?}]}`（`report` 是玩家能看的报告行 `{id: {label, value}}`，`outcome` 是结果 `{id, label}`），一起到的几次同一动作是几步（连花两点是两步），`changes` 是玩家能看的每项变化 `{path, label, from?, to?}`（保密和内部变量不在里面）；`calm` 是舞台 CONFIG 的「减少动态」，为 true 时直接显示结果、不做动画。
+- 页面画出相关的那一块，从 `from` 演到 `to`，演完自己淡出并调用 `close()`。玩家点一下舞台（或按回车、空格）时，舞台先问页面（`onCloseRequest`）：页面没订阅就立刻结束；订阅了由页面决定，内容多、要让玩家读完的演出（如任务报告）可以第一下直接摆出全部内容、再一下才 `close()`，演完也停在最后一页等玩家点。Esc 总是立刻结束。演出中只能用 `data`、`onData`、`onCloseRequest`、`asset`、`assets`、`sound` 和 `close`，其余方法拒绝。
 - 页面读不出来、本卡没有这一页时，舞台照旧显示那张变化卡。重新载入、翻历史不演，舞台上也不再出那张卡（状态页本身就显示结果）。
+- 什么时候演：在正文中途提交的，读者读到那里时演；在正文之前提交的，等这一轮写出第一段字再演。例外是了结玩家选择的那一次（规则停下等玩家选，他回复后模型一开头用 `op=choose` 交上）：它是玩家选择的结果，提交后马上演，这一轮的正文和配音等它演完才开始（例：跑团卡「受到伤害」的抵消或死亡复活）。
 - 同一份 HTML 平时是状态页：脚本开头先看 `DshCardPage.data().perform`，有就只演这一块，不渲染整页。
+
+皮肤也能带演出页：规则给动作写 `perform: "演出名"`（卡只说发生了什么），当前皮肤在 AI检定模组的选项 `performances` 里给这个名字配一页（皮肤素材里的 `.html`）时，舞台用这一页演，接口和上面一样（`data().perform` 的 `cue`、`calm`，演完 `close()`）；不同的是：这一页永远在沙箱里运行，没有 `ledger`、人物和卡的素材，`asset({skin: '素材键'})` 只取皮肤在 `performanceAssets` 里列出的素材，音效也一样用 `sound({skin: '素材键'})` 放（同样由舞台的音效播放器放，跟随音效音量和静音；`sound({kind: 'sfx', id})` 在这里被拒绝）；当前皮肤没有这个演出（换了别的皮肤）或演不了时，舞台改用左上角的变化提示。
 
 每个动作都返回 Promise。页面开着时它会兑现或拒绝，点按钮时先禁用按钮、等 Promise 结束后再启用即可；页面被关掉时还没结束的 Promise 可能不再结束，不要靠它做收尾。
 

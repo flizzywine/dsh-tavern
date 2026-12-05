@@ -19,15 +19,26 @@ function bgmSearch(tracks, query) {
     return q ? tracks.filter(track => (track.name + '\n' + (track.pack || '')).toLowerCase().includes(q)) : tracks;
 }
 
+// A gameMode lease's scene music (StageScene.music, plugin-api-ui.md 舞台借用): a bound-pack music ref is the session's
+// 导演选曲 while the lease holds, null is silence, anything else (left out) leaves the director's cue in charge.
+function bgmLeaseKey(scene) {
+    const music = scene?.music;
+    if (music === null) return null;
+    return music && music.kind === 'music' && typeof music.packId === 'string' && typeof music.assetId === 'string' ? bgmKey(music) : undefined;
+}
+
 // music: stageMusic. session(id): the session's runtime store. owner(): the stage resource owner.
 // read(id): the card's bound-pack music ({tracks}). authority(source): the resource owner's authority key.
-function createBgmPlayer({music, session, owner, read, storage, authority, now = Date.now, clock = globalThis}) {
+// leases: the host's in-memory stageLeases ({get(id), subscribe(id, fn)}), or none.
+function createBgmPlayer({music, session, owner, read, storage, authority, leases = null, now = Date.now, clock = globalThis}) {
     let disposed = false;
     const listeners = new Set(), performanceListeners = new Set(), lists = new Map();
     let performance = null, restored = undefined, restoreTransition = null;
     const tokenKey = token => JSON.stringify(token);
     const notifyPerformance = (type, value, reason) => performanceListeners.forEach(fn => fn({type, instanceKey:value.instanceKey, reason}));
     let active = null, store = null, selector = null, input = null, snapshot = null, reloadTimer = 0;
+    // leaseKey: the lease's music key (bgmLeaseKey); undefined while no lease names any.
+    let leaseKey = undefined, unwatchLease = null;
     let mine = {follow:true, manual:null, paused:false}, generation = 0, playback = 0, held = [], retried = '', error = false;
     // The v1 record also kept the leave-the-stage pause, so every reopened chat started paused; it is dropped once.
     try { storage?.removeItem?.('fork-bgm-sessions'); } catch (_) {}
@@ -67,26 +78,33 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
         performance = null; restored = undefined; generation++;
         remember(); notifyPerformance('overridden', old, reason);
     }
+    const listed = key => lists.get(active)?.tracks.find(item => item.key === key) || null;
+    const asPlayed = (track, source) => ({key:track.key, ref:track.ref, name:track.name, identity:track.identity, descriptor:track.descriptor, volume:track.volume, loopStart:track.loopStart, loopEnd:track.loopEnd, loudness:track.loudness, source});
+    // The cue 导演选曲 follows: the lease's music while it names one (only the card's bound packs; silent until listed), else the director's.
+    function cueNow() {
+        return leaseKey === undefined ? input?.cue || null : leaseKey && listed(leaseKey) || null;
+    }
     function target() {
         if (!active || !input?.enabled) return null;
         if (mine.follow) {
             if (performance && !performance.yielded) return performance.track && {...performance.track, key:bgmKey(performance.track.ref), source:'performance', snap:performance.snap, fadeMs:performance.fadeMs};
+            if (leaseKey !== undefined) { const track = cueNow(); return track && asPlayed(track, 'lease'); }
             const cue = restored === undefined ? input.cue : resolveRef(restored);
             return cue && {...cue, source:'director', restoring:restored !== undefined, ...restoreTransition};
         }
         const pick = mine.manual;
         if (!pick) return null;
-        const track = lists.get(active)?.tracks.find(item => item.key === pick.key);
-        if (track) return {key:track.key, name:track.name, identity:track.identity, descriptor:track.descriptor, volume:track.volume, loopStart:track.loopStart, loopEnd:track.loopEnd, loudness:track.loudness, source:'manual'};
+        const track = listed(pick.key);
+        if (track) return asPlayed(track, 'manual');
         // A pick outside the list (the cue when 导演选曲 went off) plays from the cue's own pin.
         const retained = input.cue?.identity === pick.identity ? input.cue : held.findLast(item => item.identity === pick.identity);
         return {...pick, url:retained?.url, volume:retained?.volume, loopStart:retained?.loopStart, loopEnd:retained?.loopEnd, loudness:retained?.loudness, source:'manual'};
     }
     function view() {
-        const list = lists.get(active), current = target();
+        const list = lists.get(active), current = target(), cue = cueNow();
         return Object.freeze({sessionId:active, available:!!input?.available, enabled:!!input?.enabled,
             follow:mine.follow, paused:silent(), error, loading:!!list?.loading, tracks:list?.tracks || [],
-            cue:input?.cue ? {key:input.cue.key, name:input.cue.name} : null,
+            cue:cue ? {key:cue.key, name:cue.name} : null,
             current:current ? {key:current.key, name:current.name, source:current.source} : null});
     }
     function publish() { snapshot = view(); listeners.forEach(fn => fn()); }
@@ -179,6 +197,13 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
         void apply();
     }
     function set(next) { if (disposed) return; mine = {...mine, ...next}; remember(); void apply(); }
+    function leaseChanged() {
+        if (disposed) return;
+        const next = active && leases ? bgmLeaseKey(leases.get(active)?.scene) : undefined;
+        if (next === leaseKey) return;
+        leaseKey = next;
+        void apply();
+    }
     return {
         subscribe(fn) { if (disposed) return () => {}; listeners.add(fn); return () => listeners.delete(fn); },
         subscribePerformance(fn) { if (disposed) return () => {}; performanceListeners.add(fn); return () => performanceListeners.delete(fn); },
@@ -239,6 +264,10 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
                 mine = {follow:value?.follow !== false, manual:value?.follow === false && value.manual || null, paused:!!value?.paused, overridden:value?.overridden || null};
                 retried = ''; error = false;
             }
+            if (id !== active || !unwatchLease) {
+                unwatchLease?.(); unwatchLease = null; leaseKey = undefined;
+                if (id && leases) { unwatchLease = leases.subscribe(id, leaseChanged); leaseKey = bgmLeaseKey(leases.get(id)?.scene); }
+            }
             active = id; store = next;
             selector?.dispose();
             selector = store ? store.select(inputs, same) : null;
@@ -253,7 +282,7 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
             if (track) { override('pick'); set({follow:false, manual:{key:track.key, name:track.name, identity:track.identity}, paused:false}); }
         },
         step(delta) {
-            const next = bgmStep(lists.get(active)?.tracks || [], snapshot?.current?.key || input?.cue?.key || '', delta);
+            const next = bgmStep(lists.get(active)?.tracks || [], snapshot?.current?.key || cueNow()?.key || '', delta);
             if (next) this.pick(next.key);
         },
         // On: jump to the director's current cue. Off: keep what plays as the pick.
@@ -270,7 +299,8 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
         dispose() {
             if (disposed) return; disposed = true; playback++;
             generation++;
-            const previousSelector = selector, previousPerformance = performance;
+            const previousSelector = selector, previousPerformance = performance, previousLease = unwatchLease;
+            unwatchLease = null; leaseKey = undefined;
             const callbacks = [...performanceListeners];
             selector = null; store = null; active = null; input = null; snapshot = null;
             performance = null; restored = undefined;
@@ -278,6 +308,7 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
             cleanupAll([
                 () => clock.clearTimeout(reloadTimer),
                 () => previousSelector?.dispose(),
+                () => previousLease?.(),
                 ...(previousPerformance ? callbacks.map(fn => () => fn({type:'released', instanceKey:previousPerformance.instanceKey, reason:'dispose'})) : []),
                 () => music.stop(),
                 () => release(null)
@@ -285,4 +316,4 @@ function createBgmPlayer({music, session, owner, read, storage, authority, now =
         }
     };
 }
-if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createBgmPlayer, bgmStep, bgmSearch, bgmKey, BGM_STORAGE};
+if (typeof module !== 'undefined' && typeof window === 'undefined') module.exports = {createBgmPlayer, bgmStep, bgmSearch, bgmKey, bgmLeaseKey, BGM_STORAGE};

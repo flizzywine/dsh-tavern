@@ -1,11 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {readFile} from 'node:fs/promises'
 import {createClipBrowser} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-browser.js'
 import {planClipExport} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/clip-export.js'
 import {roundBody} from '../tavern-plugin/lib/domain/round-body.js'
-import {readTavernClientAsset} from '../tavern-plugin/lib/domain/tavern-client-assets.js'
-import {resolveTavernRuntimeAsset} from '../tavern-plugin/lib/domain/tavern-runtime-assets.js'
+import {readClipReplayAsset} from '../tavern-plugin/packages/dsh-tavern-stage/lib/clip/clip-export-host.js'
 
 // A mono 16-bit WAV around raw PCM, as the TTS cache stores it.
 function pcmWav(pcm, sampleRate = 24000) {
@@ -34,7 +32,7 @@ test('a segment whose line is three text box pages shows pages 1, 2 and 3 in ord
   const plan={from:{turn:1,para:1},to:{turn:1,para:2},frames:0,fps:30,captureFormat:'jpeg',resolution:{width:1280,height:720}}
   const renderer=await createClipBrowser({snapshot,plan,
     transport:async method=>{switch(method){case 'getRoundBody':return body;case 'getStageDirection':return {phase:'off',revision:0,generation:0,token:null};case 'getStageModHistory':return {turns:[]};case 'getStageMusicTracks':return {tracks:[]};case 'listFonts':return {fonts:[]};case 'getDialogueBubbles':return {config:snapshot.config};default:throw new Error('Unexpected host RPC '+method)}},
-    readAsset:async url=>{if(url.pathname==='/clip-voice/'+key)return {body:wav,mediaType:'audio/wav'};const client=await readTavernClientAsset(url.pathname);if(client)return client;const asset=await resolveTavernRuntimeAsset(url.pathname);if(asset)return {body:await readFile(asset.file),mediaType:asset.mediaType}}
+    readAsset:url=>url.pathname==='/clip-voice/'+key?{body:wav,mediaType:'audio/wav'}:readClipReplayAsset(url)
   });t.after(()=>renderer.close())
   const [silent,voiced]=renderer.timeline.lines
   assert.equal(silent.cards[0].length,3,'the silent line fills three text box pages: '+JSON.stringify(renderer.timeline.lines))

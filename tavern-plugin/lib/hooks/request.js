@@ -86,6 +86,7 @@ export function registerRequestHooks({
       !(omitClock && isTimeContextMessage(message)) && !(pureWriting && isWritingHostReminder(message))) }
   }, { prepend: true })
 
+  const stage = (name, operation) => requestPerformance ? requestPerformance.stage(name, operation) : operation()
   const prepareStep = async function (payload, next) {
     const sessionId = payload.agent && payload.agent.session ? payload.agent.session.id : ''
     // Tavern drives only game sessions; child agents (its own background
@@ -100,9 +101,9 @@ export function registerRequestHooks({
     if (Number(payload.step) === 1) await openingRequest?.beforeFirstStep(sessionId)
     const decision = await next()
     if (decision.kind === 'reject') return decision
-    const chat = await chatForSession(sessionId)
-    if (chat) await synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session))
-    if (chat) await synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
+    const chat = await stage('prep.chatRead', () => chatForSession(sessionId))
+    if (chat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
+    if (chat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
     const prepared = await foregroundStrategies.prepareStep({
       sessionId,
       payload,
@@ -114,12 +115,12 @@ export function registerRequestHooks({
     // Turn preparation waits for the preceding settlement and may also persist
     // a new worldbook state. Both projections need the post-preparation snapshot.
     const firstMvuStep = Number(payload.step) === 1 && chat?.mvu?.enabled === true
-    const currentChat = projectWorldbookRecovery || firstMvuStep ? await chatForSession(sessionId) : chat
-    const recovered = await appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery })
+    const currentChat = projectWorldbookRecovery || firstMvuStep ? await stage('prep.chatRead', () => chatForSession(sessionId)) : chat
+    const recovered = await stage('prep.worldbookRecovery', () => appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery }))
     const withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered })
     if (chat?.mode === 'card' && Number(payload.step) === 1 &&
         (await workbenchTaskForChat?.(chat))?.inherit.memory === false) return withChanges
-    try { return await cardMemory.appendRecall({ chat, payload, decision: withChanges }) }
+    try { return await stage('prep.cardMemory', () => cardMemory.appendRecall({ chat, payload, decision: withChanges })) }
     catch (error) { console.warn('[Tavern card memory] recall unavailable:', error.message); return withChanges }
   }
   ctx.on('agent/pre-step', async function (payload, next) {

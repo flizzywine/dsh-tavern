@@ -1,4 +1,5 @@
 import { admitMvuWrite } from './mvu-write-gate.js'
+import { latestCommittedAssistantIndex } from './story-timeline.js'
 
 // Writes to a plugin turn stay bound to its text version and the owning task.
 // The activity and row must come from the same storage revision; the final CAS
@@ -20,7 +21,7 @@ export function createPluginVariableWriter({ readState, readSlice, activity, gen
     for (let attempt = 0; attempt < 3; attempt++) {
       const state = await readState(sessionId)
       writable(state, taskOperation)
-      if (state.messages.findLastIndex(row => row?.role === 'assistant') !== material.index) throw stale()
+      if (latestCommittedAssistantIndex(state.messages) !== material.index) throw stale()
       const selected = await readSlice(sessionId, [material.index], ['_storageRevision'])
       if (!selected) throw stale()
       if (state._storageRevision !== selected.chat._storageRevision) continue

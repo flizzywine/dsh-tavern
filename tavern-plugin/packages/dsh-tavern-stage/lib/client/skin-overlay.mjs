@@ -272,6 +272,48 @@ function createSkinOverlayPlayer({definition, intensity = 2, textures, script, r
     const sizes = Object.fromEntries(Object.entries(textures).map(([id,images]) => [id,{w:images[0].width,h:images[0].height}]));
     let start = foreground.now(), phase='entry', cueOrdinal=0, cueSent=false, swapSent=false;
     const contexts = [under.getContext('2d'),over.getContext('2d')];
+    const patternCaches = new WeakMap();
+    function getFillPattern(context, kind, a, b, value) {
+        if (typeof context.createPattern !== 'function') return null;
+        let cache = patternCaches.get(context);
+        if (!cache) { cache = new Map(); patternCaches.set(context, cache); }
+        if (cache.has(value)) return cache.get(value);
+        const ownerDoc = context.canvas?.ownerDocument || (typeof document !== 'undefined' ? document : null);
+        if (!ownerDoc || typeof ownerDoc.createElement !== 'function') { cache.set(value, null); return null; }
+        const tile = ownerDoc.createElement('canvas');
+        const tctx = tile.getContext && tile.getContext('2d');
+        if (!tctx) { cache.set(value, null); return null; }
+        if (kind === 'stripes') {
+            tile.width = 20; tile.height = 20;
+            tctx.fillStyle = a; tctx.fillRect(0, 0, 20, 20);
+            tctx.strokeStyle = b; tctx.lineWidth = 10;
+            tctx.beginPath();
+            tctx.moveTo(-20, 0); tctx.lineTo(20, 40);
+            tctx.moveTo(0, 0); tctx.lineTo(20, 20);
+            tctx.moveTo(0, -20); tctx.lineTo(40, 20);
+            tctx.stroke();
+        } else if (kind === 'checker') {
+            tile.width = 48; tile.height = 48;
+            tctx.fillStyle = a; tctx.fillRect(0, 0, 48, 48);
+            tctx.fillStyle = b;
+            tctx.fillRect(0, 0, 24, 24);
+            tctx.fillRect(24, 24, 24, 24);
+        } else if (kind === 'dots') {
+            tile.width = 34; tile.height = 34;
+            tctx.fillStyle = a; tctx.fillRect(0, 0, 34, 34);
+            tctx.fillStyle = b;
+            tctx.beginPath(); tctx.arc(8, 8, 5.5, 0, Math.PI * 2); tctx.fill();
+            tctx.beginPath(); tctx.arc(25, 25, 5.5, 0, Math.PI * 2); tctx.fill();
+        } else {
+            // halftone: 透明底 + 10x10 周期网点，避免 1600x900 铺画时执行上万次 arc/fill。
+            tile.width = 10; tile.height = 10;
+            tctx.fillStyle = a;
+            tctx.beginPath(); tctx.arc(5, 5, 1.6, 0, Math.PI * 2); tctx.fill();
+        }
+        const pattern = context.createPattern(tile, 'repeat');
+        cache.set(value, pattern || null);
+        return pattern || null;
+    }
     const timing=() => (skinOverlayPlayerTiming?.skinOverlayTiming || skinOverlayTiming)(definition,phase);
     function texture(context,image,x,y,w,h) {
         if (!image) return;
@@ -281,6 +323,12 @@ function createSkinOverlayPlayer({definition, intensity = 2, textures, script, r
     function fill(context,value,x,y,w,h) {
         const [kind,a,b]=String(value || '#111111').split(':');
         if (!a) {context.fillStyle=kind;context.fillRect(x,y,w,h);return;}
+        const pattern = getFillPattern(context, kind, a, b, value);
+        if (pattern) {
+            context.fillStyle = pattern;
+            context.fillRect(x, y, w, h);
+            return;
+        }
         context.save();context.beginPath();context.rect(x,y,w,h);context.clip();
         if(kind!=='halftone') {context.fillStyle=a;context.fillRect(x,y,w,h);}
         context.fillStyle=kind==='halftone' ? a : b;
@@ -393,8 +441,9 @@ function createSkinOverlayPlayer({definition, intensity = 2, textures, script, r
     function paint() {
         frame = null; if (disposed) return;
         // Independent piece clocks can change on every high-refresh vsync. Sample at most
-        // 60 times/s, keeping elapsed presentation time (no slowed steps or catch-up burst).
-        const now = foreground.now(), interval = 1000 / 60;
+        // 60 times/s during active transitions, and 24 times/s while idling (all collage clocks step <= 12/s).
+        const now = foreground.now(), idleSteady = phase === 'idle' && !exiting && !definition.cues?.idle?.ritual;
+        const interval = idleSteady ? 1000 / 24 : 1000 / 60;
         if (!dirty && now + 0.5 < nextPaint) {frame=foreground.requestAnimationFrame(paint);return;}
         nextPaint = now > nextPaint + interval ? now + interval : nextPaint + interval;
         const geometry = rects.getSnapshot();

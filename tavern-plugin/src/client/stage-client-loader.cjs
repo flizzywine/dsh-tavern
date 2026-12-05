@@ -60,7 +60,7 @@ function createStageClientLoader({sessions, views, runtime, load, install, repor
     function loadPlugin() {
         return modulePromise ??= Promise.resolve().then(load).then(module => {
             const plugin = module?.default;
-            if (typeof plugin?.apply !== 'function') throw new Error('舞台客户端包没有导出插件');
+            if (typeof plugin?.apply !== 'function') throw new Error((globalThis.__dshTavernT?.("stageClientLoader.acfc4de6") ?? "舞台客户端包没有导出插件"));
             return plugin;
         }).catch(error => { modulePromise = null; throw error; });
     }

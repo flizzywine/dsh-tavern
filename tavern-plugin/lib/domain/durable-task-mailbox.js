@@ -144,6 +144,12 @@ export function createDurableTaskMailbox(options = {}) {
         if (str(existing.kind) !== kind) throw new Error('同一 requestId 对应了不同任务类型')
         return publicTask(existing)
       }
+      if (typeof input.matchActive === 'function') {
+        const active = Object.values(mailbox.tasks).find(function (candidate) {
+          return candidate && str(candidate.kind) === kind && !TERMINAL.has(str(candidate.status)) && input.matchActive(publicTask(candidate)) === true
+        })
+        if (active) return publicTask(active)
+      }
       sequence += 1
       const timestamp = now()
       const taskId = 'task-' + timestamp.toString(36) + '-' + sequence.toString(36)
@@ -185,18 +191,26 @@ export function createDurableTaskMailbox(options = {}) {
     })
   }
 
-  async function sync(chatId, selector = {}, project) {
+  async function sync(chatId, selector = {}, project, syncOptions = {}) {
     // A durable candidate result is sufficient even while its bookkeeping
     // transition holds the mailbox writer queue.
     if (options.projectReconciledState === true && store.readState) {
-      const state = await store.readState(chatId)
-      if (state) {
+      const state = syncOptions && Object.prototype.hasOwnProperty.call(syncOptions, 'state')
+        ? syncOptions.state
+        : await store.readState(chatId)
+      if (!state) {
+        if (!mutationTails.has(str(chatId))) return { mailboxVersion: 0, task: null, ...(project ? { projection: project(state) } : {}) }
+      } else {
         const mailbox = mailboxOf(state), task = findTask(mailbox, selector)
         const repair = task ? await reconcile(state, publicTask(task)) : null
         if (repair) {
           const projected = structuredClone(mailbox), projectedTask = findTask(projected, selector)
           applyPatch(projected, projectedTask, repair)
           return { mailboxVersion: projected.version, task: publicTask(projectedTask), ...(project ? { projection: project(state) } : {}) }
+        }
+        // 当前无待落盘写任务且无需修复时，直接返回本次只读投影，避免再进 serialize 重复 readState。
+        if (!mutationTails.has(str(chatId))) {
+          return { mailboxVersion: mailbox.version, task: publicTask(task), ...(project ? { projection: project(state) } : {}) }
         }
       }
     }

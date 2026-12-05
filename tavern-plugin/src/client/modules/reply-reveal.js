@@ -50,12 +50,19 @@ function tavernReplyReveal(row, options) {
     const holdMs = options && Number.isFinite(options.holdMs) ? options.holdMs : 1600;
     const deadline = Date.now() + Math.max(0, holdMs);
     const listeners = [];
-    let frame = null, stopped = false;
+    const observers = [];
+    const canObserve = typeof host.ResizeObserver === "function" && typeof host.setTimeout === "function";
+    let frame = null, expireTimer = null, stopped = false;
     function stop() {
         if (stopped) return;
         stopped = true;
         if (frame !== null) host.cancelAnimationFrame(frame);
         frame = null;
+        if (expireTimer !== null && typeof host.clearTimeout === "function") host.clearTimeout(expireTimer);
+        expireTimer = null;
+        while (observers.length > 0) {
+            try { observers.pop().disconnect(); } catch (_) {}
+        }
         while (listeners.length > 0) {
             const entry = listeners.pop();
             host.removeEventListener(entry[0], entry[1], true);
@@ -67,14 +74,19 @@ function tavernReplyReveal(row, options) {
         const target = Math.max(0, Math.min(floor, scroller.scrollTop + top - padding));
         if (Math.abs(scroller.scrollTop - target) > 0.5) scroller.scrollTop = target;
     }
-    function tick() {
+    function syncOnce() {
         frame = null;
         if (stopped) return;
         // 下方出现新输入或面板被折叠时立刻放手。
         if (!tavernReplyRevealVisible(row) || !tavernReplyRevealLatest(row, host)) return stop();
         place();
         if (Date.now() >= deadline) return stop();
-        frame = host.requestAnimationFrame(tick);
+        if (!canObserve) frame = host.requestAnimationFrame(syncOnce);
+    }
+    function scheduleSync() {
+        if (stopped || frame !== null) return;
+        if (Date.now() >= deadline) return stop();
+        frame = host.requestAnimationFrame(syncOnce);
     }
     // 读者真正的滚动或点击优先；不拦悬浮等被动事件。
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"]) {
@@ -89,7 +101,21 @@ function tavernReplyReveal(row, options) {
         if (stopped) return;
         if (!tavernReplyRevealVisible(row) || !tavernReplyRevealLatest(row, host) || !tavernReplyRevealFollowingTail(row, scroller)) return stop();
         place();
-        tick();
+        if (canObserve && holdMs > 0) {
+            const ro = new host.ResizeObserver(scheduleSync);
+            try { ro.observe(row); } catch (_) {}
+            try { ro.observe(scroller); } catch (_) {}
+            observers.push(ro);
+            const flow = row.closest && (row.closest("[data-chat-flow]") || row.parentElement);
+            if (flow && typeof host.MutationObserver === "function") {
+                const mo = new host.MutationObserver(scheduleSync);
+                try { mo.observe(flow, { childList: true }); } catch (_) {}
+                observers.push(mo);
+            }
+            expireTimer = host.setTimeout(stop, Math.max(0, deadline - Date.now()));
+        } else {
+            syncOnce();
+        }
     });
     return stop;
 }

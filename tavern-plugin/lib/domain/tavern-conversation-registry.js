@@ -24,7 +24,7 @@ function createdAtFromId(id) {
 
 // Timeline participants/checkpoints also preserve historical background-session aliases.
 export const conversationSummaryFields = Object.freeze([
-  'id','sessionId','cardPath','cardName','title','mode','requestMode','createdAt','updatedAt','lastOpenedAt',
+  'id','sessionId','cardPath','cardName','title','mode','task','requestMode','createdAt','updatedAt','lastOpenedAt',
   'backgroundHistoryIds','candidateAgent','timeline'
 ])
 
@@ -142,6 +142,7 @@ function chatSummary(chat, preservedLastOpenedAt = 0, preservedPreview = undefin
     cardName: str(chat && chat.cardName) || '未命名角色',
     title: str(chat && chat.title),
     mode: str(chat && chat.mode) || 'story',
+    ...(str(chat && chat.task) ? { task: str(chat && chat.task) } : {}),
     requestMode: chat && chat.requestMode === 'sillytavern' ? 'sillytavern' : 'dsh',
     // Recovery (a new or background Session asking for its chat) matches on this
     // column; without it every save had to be read in full to learn its Session.
@@ -165,6 +166,7 @@ function sameSummary(left, right) {
   // Rows written before summaries carried the bound Session have no column; both
   // missing and empty mean "no Session", so an old row migrates once and then stops.
   if (str(left.sessionId) !== str(right.sessionId)) return false
+  if (str(left.task) !== str(right.task)) return false
   if (JSON.stringify(left.preview || null) !== JSON.stringify(right.preview || null)) return false
   return JSON.stringify(left.backgroundHistoryIds || []) === JSON.stringify(right.backgroundHistoryIds || []) && ['id', 'cardPath', 'cardName', 'title', 'mode', 'requestMode', 'createdAt', 'updatedAt', 'lastOpenedAt', 'backgroundSessionId'].every(function (key) { return left[key] === right[key] })
 }
@@ -188,6 +190,9 @@ export function createTavernConversationRegistry(options = {}) {
   }
 
   async function resolve(sessionId) { return resolveUsing(sessionId, id => store.readChat(id)) }
+  async function resolveReadOnly(sessionId) {
+    return resolveUsing(sessionId, id => typeof store.readChatReadOnly === 'function' ? store.readChatReadOnly(id) : store.readChat(id))
+  }
   // Same alias/recovery rules, with a detached read-only projection when supported.
   async function resolveState(sessionId) {
     return resolveUsing(sessionId, id => typeof store.readChatState === 'function' ? store.readChatState(id) : store.readChat(id))
@@ -343,7 +348,7 @@ export function createTavernConversationRegistry(options = {}) {
       if (!summary) continue
       const normalized = chatSummary(summary)
       if (normalized.cardPath) cardPaths.add(normalized.cardPath)
-      rows.push({ sessionId, chatId, ...(normalized.backgroundHistoryIds ? { backgroundHistoryIds: normalized.backgroundHistoryIds } : {}), ...(typeof normalized.backgroundSessionId === 'string' ? { backgroundSessionId: normalized.backgroundSessionId } : {}), ...(normalized.preview !== undefined ? { preview: normalized.preview } : {}), cardPath: normalized.cardPath, cardName: normalized.cardName, title: normalized.title, mode: normalized.mode, requestMode: normalized.requestMode, createdAt: normalized.createdAt, updatedAt: normalized.updatedAt, lastOpenedAt: normalized.lastOpenedAt })
+      rows.push({ sessionId, chatId, ...(normalized.backgroundHistoryIds ? { backgroundHistoryIds: normalized.backgroundHistoryIds } : {}), ...(typeof normalized.backgroundSessionId === 'string' ? { backgroundSessionId: normalized.backgroundSessionId } : {}), ...(normalized.preview !== undefined ? { preview: normalized.preview } : {}), ...(normalized.task ? { task: normalized.task } : {}), cardPath: normalized.cardPath, cardName: normalized.cardName, title: normalized.title, mode: normalized.mode, requestMode: normalized.requestMode, createdAt: normalized.createdAt, updatedAt: normalized.updatedAt, lastOpenedAt: normalized.lastOpenedAt })
     }
     // A game is listed under its card's current name: the card is the one source (renamed or updated in
     // place, the history follows at once). The name saved with the game only stands in for a card that
@@ -502,5 +507,5 @@ export function createTavernConversationRegistry(options = {}) {
     return { deleted: true }
   }
 
-  return { links, resolve, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
+  return { links, resolve, resolveReadOnly, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
 }

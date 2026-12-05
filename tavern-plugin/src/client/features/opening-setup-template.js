@@ -8,7 +8,7 @@
 			const options = openingSetupOptions(field);
 			if (field.type === "choice") { const option = options.find(function (item) { return item.value === value; }); return !option ? "" : part === "label" ? String(option.label) : part === "text" ? String(option.text || "") : String(option.value); }
 			if (field.type === "multi") { const chosen = options.filter(function (item) { return (value || []).indexOf(item.value) >= 0; }); return part === "text" ? chosen.map(function (item) { return item.text || ""; }).filter(Boolean).join("\n") : chosen.map(function (item) { return part === "label" ? item.label : item.value; }).join("、"); }
-			if (field.type === "toggle") return part === "text" ? (value ? String(field.text || "") : "") : (value ? "是" : "否");
+			if (field.type === "toggle") return part === "text" ? (value ? String(field.text || "") : "") : (value ? (globalThis.__dshTavernT?.("common.30160a21") ?? "是") : (globalThis.__dshTavernT?.("common.8bf5c10a") ?? "否"));
 			return String(value);
 		}
 		// The frame paints with the page's own styles and the tokens computed at the form root (host theme + card theme).
@@ -73,7 +73,7 @@
 				measure();
 			});
 			return h(React.Fragment, null,
-				h("iframe", { ref: frame, className: "dsh-opening-template", title: setup.title || "开局设置", sandbox: OPENING_TEMPLATE_SANDBOX, referrerPolicy: "no-referrer", srcDoc: setup.template, onLoad: load, style: { height: height + "px" } }),
+				h("iframe", { ref: frame, className: "dsh-opening-template", title: setup.title || (globalThis.__dshTavernT?.("openingSetupTemplate.42d81ef2") ?? "开局设置"), sandbox: OPENING_TEMPLATE_SANDBOX, referrerPolicy: "no-referrer", srcDoc: setup.template, onLoad: load, style: { height: height + "px" } }),
 				mounted ? Array.from(mounted.slots).map(function (entry) { return ReactDOM.createPortal(props.control(fields.get(entry[0]), true), entry[1], entry[0]); }) : null,
 				h("div", { className: "dsh-opening-actions" }, mounted && mounted.starts.length ? null : props.startButton, props.error));
 		}

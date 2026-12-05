@@ -1,6 +1,5 @@
 // Serialized into QuickJS; these inert objects cannot access the host DOM or network.
-export function installHelperBrowser({ isBundled, bootstrapIds, ready, eventOn, eventRemoveListener, deny }) {
-  const win = globalThis;
+export function installHelperBrowser({ win = globalThis, isBundled, bootstrapIds, ready, eventOn, eventRemoveListener, deny, LocalAbortController }) {
   if (isBundled) {
     const elements = new Map();
     const makeEl = (tag = 'div') => {
@@ -93,7 +92,7 @@ export function installHelperBrowser({ isBundled, bootstrapIds, ready, eventOn, 
     win.HTMLElement = class {};
     win.Node = class {};
     win.Image = class { set src(_) {} };
-    win.AbortController = class { constructor() { this.signal = { aborted: false, addEventListener() {}, removeEventListener() {} }; } abort() { this.signal.aborted = true; } };
+    win.AbortController = LocalAbortController;
     // URL inspection inside a hook does not grant network access. The only
     // actual transport remains baseFetch's single virtual generation route.
     win.URL = class {

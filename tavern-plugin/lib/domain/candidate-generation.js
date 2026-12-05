@@ -7,11 +7,13 @@ import { storyEventTurn } from './session-upgrade-references.js'
 import { isDeepStrictEqual } from 'node:util'
 import { buildGuideRequest } from './turn-guides.js'
 
-// Prompt prose source: task-specific additions, unchanged in phase 1.
+// Prompt prose source: task-specific additions.
 const TASK_PROMPT_PROSE = Object.freeze({
-  p006: "\nUse the ending of the latest story turn ",
+  p006: "\nAdvance the story from the latest story turn ",
+  p007: " (stay faithful to the story's genre and tone, and avoid repeating recent turns' circling or low-movement reactions).",
   p008: "\nPlayer's name in this session: ",
-  p009: " (if the story has clearly renamed them, the latest story wins)."
+  p009: " (if the story has clearly renamed them, the latest story wins).",
+  p010: "\nThis is a fresh retry for the same turn. Avoid repeating or paraphrasing these earlier rejected directions—offer genuinely different angles, bigger strides, or fresher developments fitting the story's tone:\n"
 })
 
 
@@ -295,22 +297,81 @@ function parseSubmittedChoices(args, { card, chat, scriptMode = false, expanded,
   return validatedChoices(items, scriptMode, logger)
 }
 
-function buildMessages(chat, card, selection, now, limit = 3) {
-  const source = [], history=chat.messages || []
-  for(let index=history.length-1;index>=0 && source.length<Math.max(1,Number(limit)||3);index--){
-    const message=history[index]
-    if(message?.role!=='assistant')continue
-    const text=messageText(message,card,chat)
-    if(text!=='')source.unshift({message,text})
+const MAX_CANDIDATE_USER_CHARS = 600
+const MAX_RETRY_AVOID_CHOICES = 5
+const MAX_RETRY_CHOICE_CHARS = 50
+
+function previousChoicesForSameReply(chat, messageId) {
+  const saved = chat?.candidates
+  const currentId = str(messageId).trim()
+  if (!saved || currentId === '' || str(saved.messageId).trim() !== currentId) return []
+  const raw = Array.isArray(saved.choices) ? saved.choices : []
+  if (raw.length === 0) return []
+  // 大量模式优先列出精选与全局项，少量模式取前几条，控制重试提示体积。
+  const featured = raw.filter(item => item?.type === 'featured')
+  const globals = raw.filter(item => item?.type === 'event' || item?.type === 'scene')
+  const prioritized = featured.length > 0 ? featured.concat(globals) : raw
+  const out = []
+  for (const item of prioritized) {
+    if (out.length >= MAX_RETRY_AVOID_CHOICES) break
+    const text = str(item?.text).replace(/\s+/g, ' ').trim()
+    if (!text) continue
+    const clipped = text.length > MAX_RETRY_CHOICE_CHARS ? text.slice(0, MAX_RETRY_CHOICE_CHARS) + '…' : text
+    if (!out.includes(clipped)) out.push(clipped)
+  }
+  return out
+}
+
+function buildMessages(chat, card, selection, now, limit = 3, { includeUser = false } = {}) {
+  const history = chat.messages || []
+  const maxAssistants = Math.max(1, Number(limit) || 3)
+  const assistantIndices = []
+  for (let index = history.length - 1; index >= 0 && assistantIndices.length < maxAssistants; index--) {
+    const message = history[index]
+    if (message?.role !== 'assistant') continue
+    const text = messageText(message, card, chat)
+    if (text !== '') assistantIndices.unshift({ index, text })
+  }
+  const source = []
+  if (includeUser && assistantIndices.length > 0) {
+    let start = assistantIndices[0].index
+    // 包含最早入选正文之前紧邻的玩家输入，帮助模型识别前几轮已经尝试过的方向。
+    for (let index = start - 1; index >= 0; index--) {
+      const role = history[index]?.role
+      if (role === 'assistant') break
+      if (role === 'user') {
+        start = index
+        break
+      }
+    }
+    const assistantByIndex = new Map(assistantIndices.map(item => [item.index, item.text]))
+    const end = assistantIndices[assistantIndices.length - 1].index
+    for (let index = start; index <= end; index++) {
+      const message = history[index]
+      if (message?.role === 'assistant') {
+        const text = assistantByIndex.get(index)
+        if (text) source.push({ role: 'assistant', text })
+      } else if (message?.role === 'user') {
+        const text = messageText(message, card, chat).trim()
+        if (text !== '') {
+          const clipped = text.length > MAX_CANDIDATE_USER_CHARS ? text.slice(0, MAX_CANDIDATE_USER_CHARS) + '…' : text
+          source.push({ role: 'user', text: clipped })
+        }
+      }
+    }
+  } else {
+    for (const item of assistantIndices) source.push({ role: 'assistant', text: item.text })
   }
   const messages = []
   for (let index = 0; index < source.length; index++) {
     const item = source[index]
     messages.push({
       id: 'm' + index + '-' + now().toString(36),
-      role: 'assistant',
+      role: item.role,
       content: [{ type: 'text', text: item.text }],
-      source: { kind: 'model', provider: selection.provider, model: selection.model }
+      source: item.role === 'assistant'
+        ? { kind: 'model', provider: selection.provider, model: selection.model }
+        : { kind: 'user' }
     })
   }
   return messages
@@ -329,13 +390,14 @@ export const FOREGROUND_CANDIDATES_PROMPT = [
   '</story_choices>',
   FOREGROUND_CANDIDATE_GUIDE,
   'Requirements for the choices (~40 characters each for individual items, ~50–70 characters for featured combinations, in the story\'s language):',
+  '- Advance the story meaningfully while staying strictly faithful to its genre and tone (never force artificial conflict or intrigue where it does not belong): every choice should bring a clear next beat, decision, discovery, relationship step, or fresh shift—avoid pure micro-expressions, posture tweaks, passive waiting, or circling on recent turns\' back-and-forth.',
   '- `actors` lists the active characters in the scene, placing the current focal counterpart / spotlight partner FIRST:',
   '  - Follow the story\'s narrative perspective: if a first-person player avatar (`我`) is in the scene, include `"我"` with 3 actions; if the story is third-person or has no `"我"`, use actual character names and do not invent `"我"`.',
   '  - Include up to 3 active non-player characters currently in the scene or poised to intervene: 3 actions when 1 other character is present, or 2 actions each when 2–3 other characters are present (in pure third-person ensemble prose without a single player avatar, list 1–3 main present characters: 3 actions each for 1–2 characters, or 3 for the focal character and 2 each for the others when 3 characters are present).',
-  '  - State the acting character clearly in every action and span distinct angles (escalate momentum, shift initiative or posture, verbal/emotional tension, physical or environmental detail) with no overlap.',
-  '- `event` holds 1 sudden interaction, external interruption, or multi-party situation shift within the current scene.',
-  '- `scene` holds 1 scene-change direction transitioning to a new time, location, or incoming situation.',
-  '- `featured` holds 2–4 curated ensemble combinations for the default Featured tab: pick compatible intentions across different `actors` (and optionally `event` or `scene`), then blend and smooth them into ONE concise, cohesive, causal staging line instead of mechanically concatenating separate lines; combine at least 2 elements per item (2–3 characters from `actors`, or 1+ character with `event: true` or `scene: true`; omit or keep fewer only when a single character is completely alone).',
+  '  - State the acting character clearly in every action and vary both direction and stride with no overlap (mix direct forward progress, an unexpected/interesting angle true to the character, and introducing a fresh topic, detail, desire, or initiative).',
+  '- `event` holds 1 genre-fitting fresh development, sudden interaction, outside arrival, or unexpected shift within the current scene that adds real momentum.',
+  '- `scene` holds 1 substantive scene transition wrapping up a spent beat and moving to a new time, location, or next situation.',
+  '- `featured` holds 2–4 curated ensemble combinations for the default Featured tab: pick compatible, momentum-building intentions across different `actors` (and `event` or `scene`), then blend and smooth them into ONE concise, cohesive, causal staging line instead of mechanically concatenating separate lines; combine at least 2 elements per item (2–3 characters from `actors`, or 1+ character with `event: true` or `scene: true`; omit or keep fewer only when a single character is completely alone); span different strides and flavors (mix clear forward progress, a fresh turn or `event: true` development, and—when 3–4 items—a clean `scene: true` jump or surprising character-driven opening).',
   '- When `<plot_compass>` is active in context, you may optionally include `routeTags` (array aligned with `actions` on an actor group) and `routeTag` (on `featured` items) with the short 2–6 char route label.',
   '- Write as concrete director staging instructions matching the current tone and rating (both SFW and explicit NSFW are fully supported). Do not write anything after `</story_choices>`.',
   '</foreground_story_candidates>'
@@ -343,12 +405,12 @@ export const FOREGROUND_CANDIDATES_PROMPT = [
 
 const COMPACT_FOREGROUND_CANDIDATES_PROMPT = [
   '<foreground_story_candidates>',
-  'After finishing the story prose, append exactly four distinct immediate actions and one scene transition for the next turn, in the story\'s language. Use this flat JSON block at the end of the prose (inside submit_story content when using tool submission):',
+  'After finishing the story prose, append exactly four distinct, story-advancing actions and one substantive scene transition for the next turn, in the story\'s language. Use this flat JSON block at the end of the prose (inside submit_story content when using tool submission):',
   '<story_choices>',
   '{"actions":["...","...","...","..."],"scene":"..."}',
   '</story_choices>',
   FOREGROUND_CANDIDATE_GUIDE,
-  'Keep each choice short and concrete. End the reply at the closing tag.',
+  'Stay strictly faithful to the story\'s genre and tone without forcing artificial conflict. Give each choice a clear step forward (decision, progress, fresh angle, new element, or another character\'s initiative) instead of circling with micro-reactions or repeated banter; make `scene` jump past a spent moment to a new time, place, or situation. Keep each choice short and concrete (~40 characters). End the reply at the closing tag.',
   '</foreground_story_candidates>'
 ].join('\n')
 
@@ -527,7 +589,7 @@ export function createCandidateGenerator(options) {
     const requestId = str(input.requestId).trim().slice(0, 160)
     let taskRun = null
     const activity = tasks.activity(chat)
-    if (activity.busy) {
+    if (activity.busy && activity.role === 'candidate') {
       try { taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit }) }
       catch (_error) { throw new Error('后台 Agent 正在执行 ' + activity.role + '，请等待完成后再生成候选项') }
     }
@@ -575,7 +637,7 @@ export function createCandidateGenerator(options) {
       purpose: 'candidate', card, chat, task, scriptWindow, constantWorldBookContext,
       guideRequest: buildGuideRequest({ stage: 'candidate', chat })
     })
-    taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline })
+    taskRun = await tasks.begin(chat, 'candidate', { requestId, bindExistingSession: true, prepareCommit: input.prepareCommit, expectedTimeline, queue: true })
     const duplicate = preparedValue()
     if (duplicate !== null) return duplicate
     if ((taskRun.chat.mode || 'story') !== mode) {
@@ -592,13 +654,17 @@ export function createCandidateGenerator(options) {
     const participantRequest = taskRun.participantRequest
     const persistentSessionId = str(participantRequest.sessionId)
     const guidance = str(input.guidance).trim().slice(0, 600)
+    const previousChoices = scriptMode ? [] : previousChoicesForSameReply(chat, input.messageId)
     let request = '为眼下这一幕提交一个新选项。'
     if (scriptMode) {
       if (chat.macroState?.userName) request += `玩家是${chat.macroState.userName}，如有改名，以最新正文为准。`
     } else {
       request = PROMPT_PROSE.p001 + TASK_PROMPT_PROSE.p006 +
-        (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) + '.'
+        (chat.messages?.findLast(message => message.role === 'assistant')?.turn || 0) + TASK_PROMPT_PROSE.p007
       if (chat.macroState?.userName) request += TASK_PROMPT_PROSE.p008 + chat.macroState.userName + TASK_PROMPT_PROSE.p009
+      if (previousChoices.length > 0) {
+        request += TASK_PROMPT_PROSE.p010 + previousChoices.map(item => '- ' + item).join('\n')
+      }
     }
     let submittedChoices = null
     let submissionError = null
@@ -640,14 +706,14 @@ export function createCandidateGenerator(options) {
       task: 'candidate',
       turn: Number(chat.messages?.findLast(message => message.role === 'assistant')?.turn) || 0,
       selection,
-      temperature: 0.8,
+      temperature: previousChoices.length > 0 ? 0.95 : 0.8,
       system: context.taskText,
       backgroundContext: context.stableText,
       turnContext: context.dynamicText,
       candidateScriptWindow: context.candidateScriptWindow,
       systemPromptText: context.systemPromptText,
       postHistoryText: context.postHistoryText,
-      messages: buildMessages(chat, card, selection, now),
+      messages: buildMessages(chat, card, selection, now, 3, { includeUser: !scriptMode }),
       candidateRequest: { text: request, guideText: context.guideText, guidance, scriptMode },
       persistent: true,
       persistentSessionId,

@@ -10,6 +10,7 @@ import { registerRequestHooks } from '../tavern-plugin/lib/hooks/request.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
 import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createCardHandlers } from '../tavern-plugin/lib/rpc/cards.js'
+import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 
 test('插件工作台从已保存的任务装配真实宿主请求', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const requests = []
@@ -102,9 +103,10 @@ test('插件工作台从已保存的任务装配真实宿主请求', { skip: !pr
   assert.deepEqual(requests.map(request => (request.tools || []).map(tool => tool.name)), [['render_picture'], []])
   const system = requests.map(request => request.messages.filter(message => message.role === 'system')
     .flatMap(message => message.content.map(block => block.text)).join('\n'))
+  const latestSystem = requests.map(request => request.messages.filter(message => message.role === 'system').at(-1)?.content.map(block => block.text).join('\n') || '')
   assert.match(system[0], /第一版 \{\{literal\}\}:render_picture/)
-  assert.match(system[1], /第二版:/)
-  assert.doesNotMatch(system[1], /第一版/)
+  assert.match(latestSystem[1], /第二版:/)
+  assert.doesNotMatch(latestSystem[1], /第一版/)
   for (const text of system) {
     assert.match(text, /WORKBENCH_PERSONA/)
     assert.doesNotMatch(text, /WORKBENCH_RESOURCES|不可丢失的固定背景|Fixture card special instruction|Fixture constant worldbook/)
@@ -136,4 +138,117 @@ test('插件任务开场按原文预填，留空时保留现有草稿', async ()
   text = ''
   await inject()
   assert.equal(draft, '  生图要求\n')
+})
+
+test('workbenchTask 支持 modeTab 顶层模式校验、状态发布与会话摘要 task 透传', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
+  const publishedSignals = []
+  const identities = new Map([
+    ['novel-reader', { runtimeName: 'novel-reader', origin: 'global' }],
+    ['bound-card', { runtimeName: 'bound-card', origin: 'card' }]
+  ])
+  const api = createTavernPluginApi({
+    runningUserPlugins: identities,
+    cardScope: async () => new Map([['bound-card', { cards: ['cards/test.json'] }]]),
+    resolveGame: async () => null,
+    resolveGalleryContext: async id => id === 'reading-session' ? { sessionId: id, cardPath: '' } : null,
+    publishState: (...args) => publishedSignals.push(args)
+  })
+  const h = await createInitializationNative(process.env.DSH_BOOT_MODULE, {
+    assembleStablePrefix: false,
+    workbenchTaskForChat: api.workbenchTasks.forChat
+  })
+  t.after(() => h.dispose())
+  h.ctx.provide('tavern', api.service)
+
+  let globalTavern, cardTavern
+  const fiber = h.ctx.plugin({ name: 'novel-reader', inject: ['tavern'], apply({ tavern }) {
+    globalTavern = tavern
+    assert.equal(tavern.capabilities.workbenchModeTab, 1)
+    assert.throws(() => tavern.workbenchTask({ id: 'bad1', label: '坏', modeTab: '阅读' }), /modeTab 必须是对象/)
+    assert.throws(() => tavern.workbenchTask({ id: 'bad2', label: '坏', modeTab: { label: '' } }), /modeTab\.label/)
+    assert.throws(() => tavern.workbenchTask({ id: 'bad3', label: '坏', modeTab: { label: '阅读', panelId: 'bad/panel' } }), /modeTab\.panelId/)
+    tavern.workbenchTask({
+      id: 'reading',
+      label: '阅读模式',
+      description: '边读小说边和 AI 对话',
+      order: 20,
+      modeTab: { label: '阅读', panelId: 'reader' },
+      inherit: { persona: false, cardReference: false, workspace: false, memory: false }
+    })
+  } })
+  await fiber.await()
+  await h.ctx.plugin({ name: 'bound-card', inject: ['tavern'], apply({ tavern }) {
+    cardTavern = tavern
+  } }).await()
+
+  const rpc = createCardHandlers({ pluginApi: api, str: String, cardTaskPrompts: {}, chatForSession: () => undefined })
+  assert.deepEqual(await rpc.listWorkbenchTasks(), {
+    tasks: [{
+      task: 'novel-reader/reading',
+      label: '阅读模式',
+      description: '边读小说边和 AI 对话',
+      order: 20,
+      modeTab: {
+        label: '阅读',
+        newLabel: '＋ 新建阅读对话',
+        historyLabel: '阅读历史',
+        emptyNoun: '阅读对话',
+        order: 20,
+        panelId: 'reader',
+        panelTabId: 'tavern-plugin:novel-reader:reader'
+      }
+    }]
+  })
+
+  // 全局插件可在顶层模式 / 工作台会话里通过 publishState 推送给侧栏面板；卡内插件仍被拒绝。
+  await globalTavern.publishState({ gameId: 'reading-session', name: 'reader', data: { page: 3 } })
+  assert.deepEqual(publishedSignals, [['reading-session', 'novel-reader', 'reader']])
+  assert.deepEqual(await api.pluginState('reading-session', 'novel-reader', 'reader'), { page: 3 })
+  await assert.rejects(cardTavern.publishState({ gameId: 'reading-session', name: 'reader', data: { page: 1 } }), /卡内插件/)
+
+  // 会话注册表在摘要与列表中保留 task 字段，供左侧栏按插件模式分流历史。
+  let links = {}
+  let index = { chats: [] }
+  const chats = new Map()
+  const registry = createTavernConversationRegistry({
+    store: {
+      async readLinks() { return structuredClone(links) },
+      async updateLinks(fn) { const next = await fn(structuredClone(links)); if (next !== undefined) links = next },
+      async readIndex() { return structuredClone(index) },
+      async updateIndex(fn) { const next = await fn(structuredClone(index)); if (next !== undefined) index = next },
+      async readChat(id) { return chats.has(id) ? structuredClone(chats.get(id)) : undefined },
+      async writeChat(chat) { chats.set(chat.id, structuredClone(chat)) },
+      async removeChat(id) { chats.delete(id) }
+    }
+  })
+  await registry.publish({ id: 'chat-r1', sessionId: 'reading-session', mode: 'card', task: 'novel-reader/reading', cardName: '未命名角色', title: '三体伴读', createdAt: 1000, updatedAt: 1000 })
+  await registry.publish({ id: 'chat-c1', sessionId: 'card-session', mode: 'card', cardName: '角色A', title: '调卡', createdAt: 900, updatedAt: 900 })
+  const listed = await registry.list()
+  assert.equal(listed.find(row => row.sessionId === 'reading-session')?.task, 'novel-reader/reading')
+  assert.equal('task' in listed.find(row => row.sessionId === 'card-session'), false)
+
+  await fiber.dispose()
+  assert.deepEqual(await rpc.listWorkbenchTasks(), { tasks: [] })
+})
+
+test('侧栏插件顶层模式分组与停用回退行为', () => {
+  const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  const ctx = vm.createContext({
+    groupOfMode: mode => mode === 'card' ? 'card' : 'play'
+  })
+  vm.runInContext(sourceFunction(source, 'tavernPluginModeTabs'), ctx)
+  vm.runInContext(sourceFunction(source, 'tavernSessionUiMode'), ctx)
+
+  const tabs = ctx.tavernPluginModeTabs([
+    { task: 'ordinary/image', label: '生图模式', order: 10 },
+    { task: 'b/notes', label: '笔记', order: 50, modeTab: { label: '笔记', order: 30 } },
+    { task: 'a/reading', label: '阅读模式', order: 90, modeTab: { label: '阅读', order: 10 } }
+  ])
+  assert.deepEqual(tabs.map(entry => entry.task), ['a/reading', 'b/notes'])
+
+  const byTask = new Map(tabs.map(entry => [entry.task, entry]))
+  assert.equal(ctx.tavernSessionUiMode({ mode: 'story' }, byTask), 'play')
+  assert.equal(ctx.tavernSessionUiMode({ mode: 'card' }, byTask), 'card')
+  assert.equal(ctx.tavernSessionUiMode({ mode: 'card', task: 'a/reading' }, byTask), 'task:a/reading')
+  assert.equal(ctx.tavernSessionUiMode({ mode: 'card', task: 'uninstalled/reading' }, byTask), 'card')
 })

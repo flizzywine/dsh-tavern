@@ -590,692 +590,7 @@ void main() {
 }
 `
 
-const ARENA_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform mat4 u_invViewProj;
-uniform vec3 u_camPos;
-uniform float u_time;
-uniform int u_theme;       // 0..5: 幻想皮肤, 6..11: 典藏皮肤 (6:atelier 7:pixel 8:etching 9:urushi 10:bauhaus 11:murano)
-uniform int u_tier;        // 0:normal 1:critical 2:success 3:costly 4:failure 5:fumble
-uniform float u_climax;    // 0..1 落定高潮强度
-uniform float u_charge;    // 0..1 按住蓄力旋涡强度
-uniform int u_diceCount;
-uniform vec4 u_diceSpheres[24]; // xyz, radius
-uniform vec4 u_impacts[8];      // x, y, age, strength (strength<=0 inactive)
-
-const float PI = 3.14159265359;
-const float TAU = 6.28318530718;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * noise2(p);
-    p = rot * p * 2.03;
-    a *= 0.5;
-  }
-  return v;
-}
-
-vec2 voronoiEdge(vec2 x, float animSpeed) {
-  vec2 n = floor(x);
-  vec2 f = fract(x);
-  float d1 = 8.0;
-  float d2 = 8.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = vec2(hash21(n + g), hash21(n + g + 17.3));
-      o = 0.5 + 0.42 * sin(u_time * animSpeed + TAU * o);
-      vec2 r = g + o - f;
-      float d = length(r);
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-      } else if (d < d2) {
-        d2 = d;
-      }
-    }
-  }
-  return vec2(d1, d2 - d1);
-}
-
-mat2 rot2(float a) {
-  float c = cos(a), s = sin(a);
-  return mat2(c, -s, s, c);
-}
-
-float bayer4x4(vec2 fragCoord) {
-  ivec2 p = ivec2(mod(fragCoord, 4.0));
-  int idx = p.y * 4 + p.x;
-  const float m[16] = float[16](
-     0.0,  8.0,  2.0, 10.0,
-    12.0,  4.0, 14.0,  6.0,
-     3.0, 11.0,  1.0,  9.0,
-    15.0,  7.0, 13.0,  5.0
-  );
-  return (m[idx] + 0.5) / 16.0;
-}
-
-float silverAstrolabeInlay(vec2 p) {
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float aa = max(0.0032, fwidth(r) * 1.25);
-
-  float rings = smoothstep(aa, 0.0, abs(r - 0.94))
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.88)) * 0.75
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.58)) * 0.80
-              + smoothstep(aa * 0.75, 0.0, abs(r - 0.26)) * 0.65;
-
-  float rEcl = length(p - vec2(0.0, 0.16));
-  float ecliptic = smoothstep(aa * 1.05, 0.0, abs(rEcl - 0.68)) * step(r, 0.94) * 0.85;
-
-  float crossLine = (smoothstep(aa * 0.8, 0.0, abs(p.x)) + smoothstep(aa * 0.8, 0.0, abs(p.y)))
-                  * step(0.26, r) * step(r, 0.94) * 0.48;
-  float ticks = 0.0;
-  if (r > 0.88 && r < 0.94) {
-    ticks = smoothstep(0.11, 0.0, abs(sin(a * 36.0))) * 0.7;
-  } else if (r > 0.55 && r < 0.61) {
-    ticks = smoothstep(0.09, 0.0, abs(sin(a * 24.0))) * 0.5;
-  }
-  return clamp(rings + ecliptic + crossLine + ticks, 0.0, 1.2);
-}
-
-float astrolabePattern(vec2 p, float rotSpeed, float scale) {
-  vec2 q = rot2(u_time * rotSpeed) * (p * scale);
-  float r = length(q);
-  float a = atan(q.y, q.x);
-  float aa = max(0.0045, fwidth(r) * 1.35);
-  float rings = smoothstep(aa, 0.0, abs(r - 1.0))
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.91))
-              + smoothstep(aa * 0.9, 0.0, abs(r - 0.66))
-              + smoothstep(aa * 0.75, 0.0, abs(r - 0.38));
-  float ticks = 0.0;
-  if (r > 0.91 && r < 1.0) {
-    ticks = smoothstep(0.14, 0.0, abs(sin(a * 36.0))) * 0.75;
-  }
-  float triA = 0.48 / max(0.35, cos(mod(a + PI / 3.0, TAU / 3.0) - PI / 3.0));
-  float triB = 0.48 / max(0.35, cos(mod(a + PI + PI / 3.0, TAU / 3.0) - PI / 3.0));
-  float hexagram = smoothstep(aa * 1.2, 0.0, abs(r - triA)) * step(r, 0.92)
-                 + smoothstep(aa * 1.2, 0.0, abs(r - triB)) * step(r, 0.92);
-  float glyphs = 0.0;
-  if (r > 0.70 && r < 0.87) {
-    float seg = abs(fract(a * 12.0 / TAU) - 0.5);
-    glyphs = smoothstep(0.18, 0.08, seg) * smoothstep(aa * 1.1, 0.0, abs(r - 0.785)) * 0.85;
-  }
-  return rings + ticks + hexagram * 0.9 + glyphs;
-}
-
-void main() {
-  vec2 ndc = v_uv * 2.0 - 1.0;
-  vec4 nearH = u_invViewProj * vec4(ndc, -1.0, 1.0);
-  vec4 farH  = u_invViewProj * vec4(ndc,  1.0, 1.0);
-  vec3 pNear = nearH.xyz / nearH.w;
-  vec3 pFar  = farH.xyz / farH.w;
-  vec3 rayDir = normalize(pFar - pNear);
-
-  vec3 col = vec3(0.015, 0.018, 0.03);
-
-  if (rayDir.z < -0.001) {
-    float tHit = -u_camPos.z / rayDir.z;
-    vec3 hit = u_camPos + rayDir * tHit;
-    vec2 p = hit.xy * 0.0038;
-    float rad = length(p);
-
-    if (u_theme >= 6) {
-      int v2 = u_theme - 6;
-      float distFade = exp(-rad * rad * 0.36);
-      vec3 lightDir = normalize(vec3(-0.36, -0.44, 0.82));
-      float rawOcc = 0.0;
-      for (int i = 0; i < 24; i++) {
-        if (i >= u_diceCount) break;
-        vec4 sp = u_diceSpheres[i];
-        float h = max(0.0, sp.z - sp.w * 0.62);
-        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.58);
-        float shRadius = sp.w * (0.94 + h * 0.0075);
-        float d = length(hit.xy - shCenter);
-        float occ = smoothstep(shRadius * 1.32, shRadius * 0.22, d) * exp(-h * 0.0105);
-        rawOcc = 1.0 - (1.0 - rawOcc) * (1.0 - occ);
-      }
-
-      if (v2 == 0) {
-        // [6: atelier] 绅士赌桌：北美黑胡桃木镶铜托盘 + 英式精纺墨绿细绒呢
-        vec2 q = abs(hit.xy) / vec2(268.0, 178.0);
-        float traySDF = length(max(q - vec2(0.74, 0.68), 0.0)) - 0.24;
-        float lampSpot = exp(-dot(p * vec2(0.85, 1.05), p * vec2(0.85, 1.05)) * (0.58 - u_charge * 0.14)) * (1.0 + u_charge * 0.20);
-
-        if (traySDF < 0.0) {
-          float weave = sin(hit.x * 1.8) * sin(hit.y * 1.8) * 0.015;
-          float woolFine = fbm(hit.xy * 0.22) * 0.065 + noise2(hit.xy * 1.35) * 0.035;
-          vec3 baizeBase = vec3(0.038, 0.148, 0.096) + vec3(0.012, 0.032, 0.018) * (woolFine + weave);
-          float grazing = pow(1.0 - abs(rayDir.z), 2.6);
-          baizeBase += vec3(0.035, 0.085, 0.052) * grazing * 0.55;
-
-          float brassFillet = smoothstep(0.009, 0.002, abs(traySDF + 0.028));
-          vec3 brassCol = vec3(0.68, 0.53, 0.24) * (0.75 + 0.45 * lampSpot);
-          col = mix(baizeBase * (0.48 + 0.72 * lampSpot), brassCol, brassFillet * 0.85);
-
-          float wallShadow = smoothstep(-0.11, 0.0, traySDF);
-          col *= (1.0 - wallShadow * 0.48);
-
-          for (int i = 0; i < 8; i++) {
-            vec4 imp = u_impacts[i];
-            if (imp.w <= 0.001 || imp.z > 0.85) continue;
-            float pr = imp.z / 0.85;
-            float d = length(hit.xy - imp.xy);
-            float dent = exp(-abs(d - (14.0 + pr * 48.0)) / 5.0) * (1.0 - pr) * imp.w;
-            col += vec3(0.08, 0.11, 0.06) * dent * 0.35;
-          }
-
-          vec3 warmBounce = vec3(0.0);
-          for (int i = 0; i < 24; i++) {
-            if (i >= u_diceCount) break;
-            vec4 sp = u_diceSpheres[i];
-            float d3 = length(vec3(hit.xy - sp.xy, sp.z));
-            warmBounce += vec3(0.26, 0.19, 0.07) * ((sp.w * sp.w) / (d3 * d3 + sp.w * sp.w * 1.4));
-          }
-          col = col * (1.0 - rawOcc * 0.78) + warmBounce * 0.24;
-        } else {
-          vec2 woodUV = hit.xy * vec2(0.018, 0.075);
-          float grain = sin(woodUV.x * 9.0 + fbm(woodUV * 3.5) * 5.5) * 0.5 + 0.5;
-          float pores = noise2(hit.xy * vec2(0.35, 1.2));
-          vec3 walnut = mix(vec3(0.058, 0.032, 0.018), vec3(0.165, 0.096, 0.052), pow(grain, 1.4));
-          walnut *= (0.88 + 0.16 * pores);
-          float rimBevel = exp(-traySDF * 26.0);
-          vec3 specWood = vec3(0.36, 0.25, 0.14) * rimBevel * 0.65;
-          col = (walnut + specWood) * (0.42 + 0.68 * lampSpot) * (1.0 - rawOcc * 0.65);
-        }
-      } else if (v2 == 1) {
-        // [7: pixel] 勇者地牢：16-Bit 整数像素网格 + 4x4 Bayer 有序抖动
-        vec2 pixWorld = floor(hit.xy / 5.0);
-        vec2 localInBrick = mod(pixWorld, vec2(12.0, 6.0));
-        float rowIdx = floor(pixWorld.y / 6.0);
-        if (mod(rowIdx, 2.0) > 0.5) {
-          localInBrick.x = mod(pixWorld.x + 6.0, 12.0);
-        }
-        vec2 brickId = vec2(
-          floor((pixWorld.x + (mod(rowIdx, 2.0) > 0.5 ? 6.0 : 0.0)) / 12.0),
-          rowIdx
-        );
-
-        float brickHash = hash21(brickId);
-        bool isMortar = (localInBrick.x < 1.0) || (localInBrick.y < 1.0);
-        bool isHiEdge = !isMortar && (localInBrick.y >= 5.0 || localInBrick.x == 1.0);
-
-        float flicker = sin(u_time * 7.0) * 0.025 + cos(u_time * 13.0) * 0.015;
-        float torchR = length(floor(hit.xy / 5.0) * 5.0 * 0.0038);
-        float lightVal = clamp(1.08 - torchR * 0.88 + flicker + u_climax * 0.25 + u_charge * 0.3, 0.0, 1.2);
-        float dither = bayer4x4(gl_FragCoord.xy);
-        float litBand = floor(lightVal * 3.2 + dither) / 3.0;
-
-        vec3 cMortar    = vec3(0.055, 0.045, 0.085);
-        vec3 cStoneLo   = vec3(0.115, 0.105, 0.185);
-        vec3 cStoneMid  = vec3(0.205, 0.185, 0.285);
-        vec3 cStoneHi   = vec3(0.355, 0.295, 0.365);
-        vec3 cTorchWarm = vec3(0.540, 0.405, 0.345);
-
-        float varShift = (brickHash - 0.5) * 0.22;
-        float band = clamp(litBand + varShift, 0.0, 1.0);
-        vec3 stone = band > 0.72 ? cTorchWarm
-                   : band > 0.42 ? cStoneHi
-                   : band > 0.16 ? cStoneMid
-                                 : cStoneLo;
-
-        if (!isMortar && brickHash > 0.84 && hash21(pixWorld * 1.7) > 0.78) {
-          stone = mix(stone, vec3(0.16, 0.34, 0.22), 0.75);
-        }
-        if (isHiEdge) stone *= 1.18;
-        if (isMortar) stone = cMortar;
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.75) continue;
-          float pr = imp.z / 0.75;
-          vec2 dp = abs(floor(hit.xy / 5.0) * 5.0 - imp.xy);
-          float boxDist = max(dp.x, dp.y);
-          float targetR = floor((15.0 + pr * 75.0) / 5.0) * 5.0;
-          if (abs(boxDist - targetR) < 5.2) {
-            stone = u_tier == 5 ? vec3(0.85, 0.22, 0.38) : vec3(0.98, 0.78, 0.28);
-          }
-        }
-
-        if (rawOcc > 0.52 || (rawOcc > 0.22 && dither > 0.5)) {
-          stone *= 0.38;
-        }
-        col = stone;
-      } else if (v2 == 2) {
-        // [8: etching] 达芬奇手稿：暖象牙羊皮纸 + 圆规几何作图线 + 45° 双交叉钢笔排线阴影
-        float fiber = fbm(hit.xy * 0.045) * 0.055 + noise2(hit.xy * 0.42) * 0.025;
-        float ageStain = fbm(p * 2.4 + 3.7) * 0.065;
-        vec3 vellum = vec3(0.925, 0.876, 0.778) - fiber - vec3(0.05, 0.06, 0.08) * ageStain;
-        vellum *= mix(0.76, 1.0, exp(-rad * rad * 0.28));
-
-        vec3 ironInk = vec3(0.155, 0.118, 0.088);
-        vec3 cinnabarInk = vec3(0.695, 0.195, 0.145);
-
-        float r = length(p);
-        float a = atan(p.y, p.x);
-        float aa = max(0.003, fwidth(r) * 1.25);
-
-        float compassOuter = smoothstep(aa, 0.0, abs(r - 0.92));
-        float compassInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.86)) * 0.7;
-        float goldenCircle = smoothstep(aa * 0.9, 0.0, abs(r - 0.568)) * 0.65;
-
-        float diag1 = smoothstep(aa * 0.75, 0.0, abs(p.x)) + smoothstep(aa * 0.75, 0.0, abs(p.y));
-        float diag2 = (smoothstep(aa * 0.75, 0.0, abs(p.x - p.y) * 0.707) + smoothstep(aa * 0.75, 0.0, abs(p.x + p.y) * 0.707)) * 0.55;
-        float rulerLines = clamp(diag1 + diag2, 0.0, 1.0) * step(0.18, r) * step(r, 1.08) * 0.34;
-
-        float degreeTicks = 0.0;
-        if (r > 0.86 && r < 0.92) {
-          degreeTicks = smoothstep(0.12, 0.0, abs(sin(a * 36.0))) * 0.75;
-        }
-
-        float inkMask = clamp(compassOuter + compassInner + goldenCircle + rulerLines + degreeTicks, 0.0, 1.0);
-        col = mix(vellum, ironInk, inkMask * 0.72 * distFade);
-
-        float sqBox = max(abs(p.x), abs(p.y));
-        float redDiagram = smoothstep(aa * 1.1, 0.0, abs(sqBox - 0.568)) * 0.45
-                         + smoothstep(aa * 1.1, 0.0, abs(r - 0.35)) * 0.42;
-        col = mix(col, cinnabarInk, clamp(redDiagram, 0.0, 1.0) * distFade * (0.65 + 0.35 * max(u_climax, u_charge)));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.3) continue;
-          float pr = imp.z / 1.3;
-          float d = length(hit.xy - imp.xy);
-          float ringR = 16.0 + pr * 68.0;
-          float inkWave = (smoothstep(1.8, 0.0, abs(d - ringR)) + smoothstep(1.4, 0.0, abs(d - ringR * 0.78)) * 0.6) * (1.0 - pr);
-          col = mix(col, cinnabarInk, clamp(inkWave * imp.w, 0.0, 0.85));
-        }
-
-        if (rawOcc > 0.05) {
-          float sCoord1 = (hit.x + hit.y) * 2.35 + fbm(hit.xy * 0.08) * 1.4;
-          float sCoord2 = (hit.x - hit.y) * 2.35;
-          float aaS = clamp(fwidth(sCoord1) * 0.9, 0.15, 0.65);
-          float hLine1 = smoothstep(0.28 + aaS, 0.28 - aaS, abs(sin(sCoord1)));
-          float hLine2 = smoothstep(0.24 + aaS, 0.24 - aaS, abs(sin(sCoord2)));
-          float hatchShadow = hLine1 * smoothstep(0.05, 0.34, rawOcc) * 0.58
-                            + hLine2 * smoothstep(0.32, 0.72, rawOcc) * 0.52;
-          col = mix(col, ironInk, clamp(hatchShadow, 0.0, 0.72));
-        }
-      } else if (v2 == 3) {
-        // [9: urushi] 京都黑漆：镜面黑吕色推光大漆茶盘 + 梨地金砂 + 虚像倒影
-        float subtleGrain = fbm(hit.xy * 0.015) * 0.006;
-        col = vec3(0.014, 0.011, 0.012) + subtleGrain;
-
-        vec2 goldCell = hit.xy * 0.32;
-        float gSeed = hash21(floor(goldCell));
-        if (gSeed > 0.962) {
-          float gd = length(fract(goldCell) - 0.5);
-          col += vec3(0.58, 0.43, 0.15) * smoothstep(0.18, 0.0, gd) * (gSeed - 0.96) * 11.0 * distFade;
-        }
-
-        float r = length(p);
-        float aa = max(0.0026, fwidth(r) * 1.25);
-        float outerLacquerGold = smoothstep(aa, 0.0, abs(r - 0.90)) * 0.58
-                               + smoothstep(aa * 0.8, 0.0, abs(r - 0.878)) * 0.26;
-        float moonCrescent = smoothstep(aa * 1.4, 0.0, abs(length(p - vec2(0.05, 0.0)) - 0.56))
-                           * smoothstep(-0.15, 0.38, p.x) * 0.36;
-        vec3 makieGold = vec3(0.76, 0.58, 0.24) * (1.0 + u_charge * 0.45);
-        col += makieGold * (outerLacquerGold + moonCrescent) * distFade;
-
-        if (u_climax > 0.02 && u_tier == 1) {
-          float kCurve = p.y * 0.75 + 0.14 * sin(p.x * 4.2) + 0.045 * fbm(p * 9.5);
-          float kAa = max(0.0028, fwidth(kCurve) * 1.35);
-          float vein = smoothstep(kAa, 0.0, abs(kCurve));
-          col += vec3(1.25, 0.92, 0.32) * vein * u_climax * 0.78 * distFade;
-        }
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.5) continue;
-          float pr = imp.z / 1.5;
-          float d = length(hit.xy - imp.xy);
-          float ripple = exp(-abs(d - (14.0 + pr * 78.0)) / 2.2) * (1.0 - pr) * imp.w;
-          col += vec3(0.92, 0.70, 0.26) * ripple * 0.65;
-        }
-
-        vec3 reflDir = reflect(rayDir, vec3(0.0, 0.0, 1.0));
-        vec3 mirrorCol = vec3(0.0);
-        for (int i = 0; i < 24; i++) {
-          if (i >= u_diceCount) break;
-          vec4 sp = u_diceSpheres[i];
-          vec3 oc = hit - sp.xyz;
-          float b = dot(oc, reflDir);
-          float c = dot(oc, oc) - sp.w * sp.w * 0.92;
-          float disc = b * b - c;
-          if (b < 0.0 && disc > 0.0) {
-            float edgeSoft = smoothstep(0.0, sp.w * sp.w * 0.65, disc);
-            bool isShuRed = ((i & 1) == 0);
-            vec3 reflTint = isShuRed ? vec3(0.28, 0.042, 0.032) : vec3(0.06, 0.05, 0.04);
-            mirrorCol = mix(mirrorCol, reflTint + vec3(0.08, 0.06, 0.025) * edgeSoft, edgeSoft * 0.34 * exp(-sp.z * 0.010));
-          }
-        }
-        float skySpec = smoothstep(0.68, 0.98, reflDir.z) * 0.026;
-        col = (col + mirrorCol + vec3(0.9, 0.85, 0.78) * skySpec) * (1.0 - rawOcc * 0.76);
-      } else if (v2 == 4) {
-        // [10: bauhaus] 包豪斯白瓷：浅灰微喷砂瑞士网格建筑台面 + 博朗信号橙刻度环
-        float microSand = (hash21(floor(hit.xy * 1.5)) - 0.5) * 0.018 + fbm(hit.xy * 0.02) * 0.015;
-        vec3 matteAlum = mix(vec3(0.825, 0.818, 0.798), vec3(0.905, 0.900, 0.885), exp(-rad * rad * 0.35)) + microSand;
-
-        vec2 gCell = mod(hit.xy + 36.0, 72.0) - 36.0;
-        float crossArm = min(
-          max(abs(gCell.x) - 4.2, abs(gCell.y) - 0.55),
-          max(abs(gCell.y) - 4.2, abs(gCell.x) - 0.55)
-        );
-        float fiducial = smoothstep(0.8, 0.0, crossArm) * 0.28 * distFade;
-        col = mix(matteAlum, vec3(0.32, 0.33, 0.35), fiducial);
-
-        float r = length(p);
-        float a = atan(p.y, p.x);
-        float aa = max(0.0028, fwidth(r) * 1.2);
-        float dialRing = smoothstep(aa, 0.0, abs(r - 0.86)) * 0.38;
-        float vernierTicks = 0.0;
-        if (r > 0.82 && r < 0.86) {
-          vernierTicks = smoothstep(0.08, 0.0, abs(sin(a * 60.0))) * 0.32;
-        }
-        col = mix(col, vec3(0.24, 0.25, 0.27), (dialRing + vernierTicks) * distFade);
-
-        vec3 braunOrange = u_tier == 5 ? vec3(0.82, 0.14, 0.14) : vec3(1.0, 0.31, 0.0);
-        float orangeAccent = smoothstep(aa * 1.3, 0.0, abs(r - 0.89)) * (0.28 + 0.72 * max(u_climax, u_charge)) * distFade;
-        col = mix(col, braunOrange, clamp(orangeAccent, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.95) continue;
-          float pr = imp.z / 0.95;
-          float d = length(hit.xy - imp.xy);
-          float pulse = smoothstep(2.2, 0.0, abs(d - (16.0 + pr * 64.0))) * (1.0 - pr) * imp.w;
-          col = mix(col, braunOrange, clamp(pulse * 0.85, 0.0, 0.9));
-        }
-
-        col *= (1.0 - rawOcc * 0.44);
-      } else {
-        // [11: murano] 深海星仪：普鲁士蓝灰板岩 + 925 纯银镶嵌古典星盘 + 海琉璃焦散光池
-        float h0 = fbm(hit.xy * 0.022);
-        float hx = fbm(hit.xy * 0.022 + vec2(0.08, 0.0));
-        float hy = fbm(hit.xy * 0.022 + vec2(0.0, 0.08));
-        vec3 slateN = normalize(vec3((h0 - hx) * 1.8, (h0 - hy) * 1.8, 1.0));
-        float slateDiff = max(dot(slateN, lightDir), 0.0);
-
-        vec3 slateBase = mix(vec3(0.028, 0.048, 0.078), vec3(0.068, 0.112, 0.168), h0);
-        col = slateBase * (0.55 + 0.75 * slateDiff) * mix(0.45, 1.0, distFade);
-
-        float silverMask = silverAstrolabeInlay(p);
-        vec3 H = normalize(lightDir - rayDir);
-        float silverSpec = pow(max(dot(slateN, H), 0.0), 36.0);
-        vec3 silverCol = vec3(0.62, 0.68, 0.75) * (0.48 + 0.62 * slateDiff + u_charge * 0.32) + vec3(0.95, 0.98, 1.0) * silverSpec * (0.85 + u_charge * 0.35);
-        col = mix(col, silverCol, clamp(silverMask * (0.82 + u_charge * 0.15) * distFade, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.25) continue;
-          float pr = imp.z / 1.25;
-          float d = length(hit.xy - imp.xy);
-          float causticWave = exp(-abs(d - (16.0 + pr * 74.0)) / 3.8) * (1.0 - pr) * imp.w;
-          col += vec3(0.42, 0.82, 0.88) * causticWave * 0.72;
-        }
-
-        vec3 causticGI = vec3(0.0);
-        for (int i = 0; i < 24; i++) {
-          if (i >= u_diceCount) break;
-          vec4 sp = u_diceSpheres[i];
-          vec2 shCenter = sp.xy - lightDir.xy * max(0.0, sp.z - sp.w * 0.6) * 0.55;
-          float d = length(hit.xy - shCenter);
-          float cFocus = exp(-pow(d / (sp.w * 0.62), 2.0)) * exp(-sp.z * 0.008);
-          causticGI += vec3(0.24, 0.62, 0.68) * cFocus * 0.55;
-        }
-        col = col * (1.0 - rawOcc * 0.52) + causticGI;
-      }
-      if (v2 == 6) {
-        // [12] 剧场切卡 · 化物语高反差平面构成舞台
-        vec2 rotP = rot2(-0.24) * p;
-        float diagStripe = smoothstep(0.012, 0.0, abs(fract(rotP.x * 2.2) - 0.5) - 0.46);
-        float gridFineX = smoothstep(0.008, 0.0, abs(fract(p.x * 3.6 + 0.5) - 0.5));
-        float gridFineY = smoothstep(0.008, 0.0, abs(fract(p.y * 3.6 + 0.5) - 0.5));
-        float archGrid = max(gridFineX, gridFineY) * 0.22;
-
-        vec3 baseDark = vec3(0.032, 0.030, 0.038);
-        vec3 accentRed = vec3(0.86, 0.11, 0.16);
-        vec3 accentGold = vec3(0.95, 0.72, 0.24);
-        vec3 accentViolet = vec3(0.52, 0.30, 0.78);
-
-        vec3 stageAccent = u_tier == 1 ? mix(accentRed, accentGold, 0.35)
-                         : u_tier == 5 ? accentRed
-                         : u_tier == 4 ? vec3(0.45, 0.46, 0.50)
-                         : u_tier == 3 ? accentViolet
-                         : accentRed;
-
-        float slashBand = smoothstep(0.015, -0.015, rotP.x + 0.38) * smoothstep(-0.82, -0.78, rotP.x);
-        float redRibbon = smoothstep(0.012, 0.0, abs(rotP.x - 0.42) - 0.018);
-
-        col = baseDark;
-        col = mix(col, vec3(0.095, 0.092, 0.105), slashBand * 0.85 * distFade);
-        col = mix(col, vec3(0.24, 0.23, 0.25), archGrid * distFade);
-        col = mix(col, stageAccent * (0.68 + 0.35 * max(u_climax, u_charge)), redRibbon * 0.85 * distFade);
-        col = mix(col, vec3(0.14, 0.13, 0.16), diagStripe * 0.14 * distFade);
-
-        float r = length(p);
-        float a = atan(p.y, p.x) + u_time * (0.18 + u_charge * 1.4);
-        float aa = max(0.003, fwidth(r) * 1.25);
-        float ringOuter = smoothstep(aa, 0.0, abs(r - (0.88 - u_charge * 0.08)));
-        float ringInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.52));
-        float ticks = (r > 0.82 && r < 0.88) ? smoothstep(0.09, 0.0, abs(sin(a * 36.0))) * 0.65 : 0.0;
-        float axisCross = (smoothstep(aa * 0.9, 0.0, abs(p.x)) + smoothstep(aa * 0.9, 0.0, abs(p.y))) * step(0.18, r) * step(r, 0.92) * 0.36;
-
-        col = mix(col, vec3(0.92, 0.90, 0.86), clamp((ringOuter * 0.65 + ticks + axisCross) * distFade, 0.0, 1.0));
-        col = mix(col, stageAccent, clamp(ringInner * (0.45 + 0.55 * max(u_climax, u_charge)) * distFade, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.95) continue;
-          float pr = imp.z / 0.95;
-          float d = length(hit.xy - imp.xy);
-          float wRing = smoothstep(2.0, 0.0, abs(d - (14.0 + pr * 78.0))) * (1.0 - pr) * imp.w;
-          float rRing = smoothstep(2.4, 0.0, abs(d - (8.0 + pr * 54.0))) * (1.0 - pr) * imp.w;
-          col = mix(col, vec3(0.96, 0.94, 0.90), clamp(wRing * 0.92, 0.0, 0.95));
-          col = mix(col, stageAccent, clamp(rRing * 0.95, 0.0, 0.95));
-        }
-
-        float hardShadow = smoothstep(0.16, 0.42, rawOcc);
-        float shadowRim = smoothstep(0.10, 0.24, rawOcc) * (1.0 - hardShadow);
-        col = mix(col, vec3(0.012, 0.010, 0.015), hardShadow * 0.88);
-        col += stageAccent * shadowRim * (0.28 + 0.42 * max(u_climax, u_charge));
-      }
-    } else {
-      float distFade = exp(-rad * rad * 0.42);
-
-      // 幻想皮肤 3D 台面材质 (0..5)
-      if (u_theme == 0) {
-        vec2 pDeep1 = (u_camPos + rayDir * ((-46.0 - u_camPos.z) / rayDir.z)).xy * 0.0034;
-        vec2 pDeep2 = (u_camPos + rayDir * ((-105.0 - u_camPos.z) / rayDir.z)).xy * 0.0029;
-        float neb = fbm(pDeep2 * 2.8 + vec2(u_time * 0.04, -u_time * 0.03));
-        col = mix(vec3(0.008, 0.007, 0.022), vec3(0.055, 0.025, 0.12), neb * distFade);
-
-        vec2 starGrid = pDeep2 * 78.0;
-        float starSeed = hash21(floor(starGrid));
-        if (starSeed > 0.965) {
-          float sd = length(fract(starGrid) - 0.5);
-          float twinkle = 0.45 + 0.55 * sin(u_time * 3.2 + starSeed * 90.0);
-          col += vec3(1.5, 1.3, 1.9) * smoothstep(0.18, 0.0, sd) * twinkle * distFade;
-        }
-
-        float boost = 1.0 + u_climax * (u_tier == 1 ? 1.35 : 0.45) + u_charge * 1.2;
-        float layer0 = astrolabePattern(p, 0.13 * boost, 1.02);
-        float layer1 = astrolabePattern(pDeep1, -0.21 * boost, 1.18) * 0.48;
-        float layer2 = astrolabePattern(pDeep2, 0.09 * boost, 1.36) * 0.26;
-
-        vec3 goldCol = u_tier == 5 ? vec3(1.25, 0.20, 1.95) : vec3(1.38, 0.92, 0.28);
-        col += goldCol * (layer0 + layer1 + layer2) * distFade * (0.48 + 0.36 * boost);
-
-        if (u_charge > 0.01) {
-          float vortex = smoothstep(0.55, 0.0, rad) * (sin(rad * 28.0 - u_time * 14.0) * 0.5 + 0.5);
-          col += vec3(2.2, 1.45, 0.5) * vortex * smoothstep(0.65, 0.0, rad) * u_charge;
-        }
-      } else if (u_theme == 1) {
-        float n1 = fbm(p * 2.2 + vec2(0.0, u_time * 0.12));
-        vec3 aurora = mix(vec3(0.02, 0.14, 0.32), vec3(0.10, 0.38, 0.42), sin(p.x * 3.0 + n1 * 4.0 + u_time * 0.4) * 0.5 + 0.5);
-        col = vec3(0.006, 0.012, 0.028) + aurora * 0.42 * distFade;
-
-        vec2 ve1 = voronoiEdge(p * 3.8 + vec2(u_time * 0.06, -u_time * 0.04), 0.85);
-        vec2 ve2 = voronoiEdge(p * 6.4 - vec2(u_time * 0.05, u_time * 0.07), 1.15);
-        float caus1 = smoothstep(0.085, 0.0, ve1.y);
-        float caus2 = smoothstep(0.065, 0.0, ve2.y) * 0.45;
-        col += vec3(0.45, 1.55, 2.35) * (caus1 + caus2) * 0.88 * distFade;
-
-        float ring = smoothstep(0.009, 0.0, abs(rad - 0.95));
-        col += vec3(0.7, 1.7, 2.5) * ring * distFade;
-      } else if (u_theme == 2) {
-        vec2 pLava = (u_camPos + rayDir * ((-26.0 - u_camPos.z) / rayDir.z)).xy * 0.004;
-        vec2 warp = vec2(fbm(p * 4.5), fbm(p * 4.5 + 9.2)) * 0.18;
-        vec2 ve = voronoiEdge(p * 3.2 + warp, 0.22);
-
-        float rock = fbm(p * 6.5);
-        col = mix(vec3(0.018, 0.012, 0.011), vec3(0.052, 0.036, 0.030), rock);
-        float crackGlow = smoothstep(0.13, 0.015, ve.y);
-        float crackCore = smoothstep(0.032, 0.003, ve.y);
-        float magmaFlow = fbm(pLava * 4.2 + vec2(u_time * 0.28, -u_time * 0.20));
-        vec3 lavaHDR = mix(vec3(1.85, 0.24, 0.02), vec3(4.2, 1.95, 0.28), magmaFlow * 0.6 + crackCore * 0.5);
-        col += lavaHDR * (crackGlow * 0.55 + crackCore * 0.95) * distFade * (0.65 + 0.65 * u_climax + u_charge);
-
-        float anvilRim = smoothstep(0.011, 0.0, abs(max(abs(p.x) * 0.82, abs(p.y)) - 0.90));
-        col += vec3(2.1, 0.65, 0.10) * anvilRim * distFade;
-      } else if (u_theme == 3) {
-        col = vec3(0.010, 0.007, 0.028);
-        vec2 gp = hit.xy / 38.0;
-        vec2 grid = abs(fract(gp - 0.5) - 0.5) / fwidth(gp);
-        float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-        float scan = exp(-abs(rad - fract(u_time * 0.38) * 1.6) * 14.0);
-        vec3 neon = mix(vec3(0.0, 1.75, 2.25), vec3(2.25, 0.15, 1.45), smoothstep(-0.8, 0.8, p.y));
-        col += neon * line * (0.30 + scan * 1.35) * distFade;
-        float oct = max(max(abs(p.x), abs(p.y)), (abs(p.x) + abs(p.y)) * 0.7071);
-        col += vec3(2.3, 0.2, 1.5) * smoothstep(0.011, 0.0, abs(oct - 0.96)) * distFade;
-      } else if (u_theme == 4) {
-        float paperFiber = fbm(p * 14.0) * 0.055 + fbm(p * 3.2) * 0.085;
-        vec3 xuan = vec3(0.74, 0.70, 0.62) - paperFiber;
-        float m1 = smoothstep(0.12, -0.22, p.y + 0.50 + 0.16 * fbm(vec2(p.x * 2.5, 1.2)));
-        float m2 = smoothstep(0.08, -0.18, p.y + 0.30 + 0.12 * fbm(vec2(p.x * 3.8 + 4.0, 2.5)));
-        xuan = mix(xuan, vec3(0.40, 0.42, 0.42), m1 * 0.52);
-        xuan = mix(xuan, vec3(0.22, 0.25, 0.27), m2 * 0.42);
-
-        float inkWash = smoothstep(0.86, 0.15, rad + 0.06 * fbm(p * 4.5));
-        xuan = mix(xuan, vec3(0.50, 0.49, 0.45), inkWash * 0.35);
-        float brushRing = smoothstep(0.024, 0.002, abs(rad - 0.84 + 0.022 * fbm(p * 6.5 + u_time * 0.15)));
-        xuan = mix(xuan, vec3(0.08, 0.09, 0.11), brushRing * 0.75);
-        xuan *= mix(0.38, 1.0, distFade);
-        col = xuan;
-      } else {
-        float rSafe = max(rad, 0.04);
-        float twist = 2.6 / (rSafe + 0.18) - u_time * 0.85;
-        vec2 swirled = rot2(twist) * p;
-        float disk = fbm(swirled * 3.6);
-        float horizon = smoothstep(0.16, 0.24, rad);
-        float photonRing = exp(-abs(rad - 0.19) * 32.0);
-        vec3 plasma = mix(vec3(0.12, 1.85, 1.45), vec3(1.45, 0.25, 2.35), disk);
-        col = plasma * disk * smoothstep(1.35, 0.18, rad) * horizon * 0.85;
-        col += vec3(1.8, 2.8, 2.5) * photonRing * 1.6;
-        float a7 = atan(p.y, p.x);
-        float sigil = smoothstep(0.012, 0.0, abs(rad - (0.72 + 0.12 * cos(a7 * 7.0 - u_time * 0.5))));
-        col += vec3(0.3, 1.9, 1.5) * sigil * 0.45 * distFade;
-      }
-
-      for (int i = 0; i < 8; i++) {
-        vec4 imp = u_impacts[i];
-        if (imp.w <= 0.001) continue;
-        float age = imp.z;
-        float life = u_theme == 4 ? 2.4 : 1.15;
-        if (age > life) continue;
-        float prog = age / life;
-        vec2 dVec = hit.xy - imp.xy;
-        float dist = length(dVec);
-
-        if (u_theme == 4) {
-          float maxR = (28.0 + imp.w * 56.0) * (0.35 + 0.65 * (1.0 - pow(1.0 - prog, 3.0)));
-          float nEdge = fbm(dVec * 0.055 + float(i) * 3.1) * 18.0;
-          float blot = smoothstep(maxR, maxR * 0.45, dist + nEdge - 8.0);
-          float fade = (1.0 - smoothstep(0.55, 1.0, prog)) * 0.62 * imp.w;
-          col = mix(col, vec3(0.06, 0.07, 0.09), blot * fade);
-        } else if (u_theme == 2) {
-          float ang = atan(dVec.y, dVec.x);
-          float rays = pow(abs(cos(ang * 5.0 + float(i) * 2.1)), 14.0);
-          float reach = (35.0 + imp.w * 85.0) * smoothstep(0.0, 0.15, prog);
-          float scorch = rays * smoothstep(reach, 0.0, dist) * (1.0 - prog);
-          col += vec3(4.5, 1.4, 0.15) * scorch * imp.w * 1.8;
-        } else {
-          float ringR = (18.0 + prog * (95.0 + imp.w * 75.0));
-          float w = 3.5 + prog * 6.0;
-          float wave = exp(-abs(dist - ringR) / w) * (1.0 - prog) * imp.w;
-          vec3 rCol = u_theme == 0 ? vec3(2.8, 1.85, 0.55)
-                    : u_theme == 1 ? vec3(0.8, 2.2, 3.0)
-                    : u_theme == 3 ? vec3(0.2, 2.6, 2.8)
-                                   : vec3(0.4, 2.4, 1.9);
-          col += rCol * wave * 1.35;
-        }
-      }
-
-      float shadow = 1.0;
-      vec3 bounceGI = vec3(0.0);
-      vec3 lightDir = normalize(vec3(-0.35, -0.42, 0.84));
-      for (int i = 0; i < 24; i++) {
-        if (i >= u_diceCount) break;
-        vec4 sp = u_diceSpheres[i];
-        float h = max(0.0, sp.z - sp.w * 0.65);
-        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.55);
-        float shRadius = sp.w * (0.95 + h * 0.008);
-        float d = length(hit.xy - shCenter);
-        float occ = smoothstep(shRadius * 1.28, shRadius * 0.25, d) * exp(-h * 0.011);
-        shadow *= (1.0 - occ * (u_theme == 4 ? 0.48 : 0.76));
-
-        float dDirect = length(vec3(hit.xy - sp.xy, sp.z));
-        float giAtten = (sp.w * sp.w) / (dDirect * dDirect + sp.w * sp.w * 0.8);
-        vec3 giTint = u_theme == 0 ? vec3(1.4, 0.9, 0.25)
-                    : u_theme == 1 ? vec3(0.4, 1.3, 1.9)
-                    : u_theme == 2 ? vec3(2.2, 0.55, 0.08)
-                    : u_theme == 3 ? vec3(0.1, 1.5, 1.8)
-                    : u_theme == 4 ? vec3(0.8, 0.15, 0.12)
-                                   : vec3(0.3, 1.5, 1.2);
-        bounceGI += giTint * giAtten * (0.28 + 0.65 * u_climax);
-      }
-
-      col = col * shadow + bounceGI * (u_theme == 4 ? 0.18 : 0.45);
-    }
-  } else {
-    float skyH = clamp(rayDir.z * 3.0, 0.0, 1.0);
-    if (u_theme == 8) col = mix(vec3(0.76, 0.71, 0.62), vec3(0.62, 0.57, 0.49), skyH);
-    else if (u_theme == 10) col = mix(vec3(0.80, 0.79, 0.77), vec3(0.72, 0.71, 0.69), skyH);
-    else if (u_theme == 12) {
-      vec3 duskRed = u_tier == 4 ? vec3(0.16, 0.16, 0.18) : vec3(0.42, 0.055, 0.085);
-      col = mix(duskRed, vec3(0.025, 0.018, 0.032), pow(skyH, 0.7));
-    }
-    else if (u_theme == 6) col = mix(vec3(0.05, 0.035, 0.022), vec3(0.015, 0.012, 0.008), skyH);
-    else if (u_theme >= 6) col = mix(vec3(0.03, 0.035, 0.055), vec3(0.008, 0.01, 0.018), skyH);
-    else if (u_theme == 4) col = mix(vec3(0.58, 0.56, 0.52), vec3(0.32, 0.34, 0.36), skyH);
-    else col = mix(vec3(0.04, 0.03, 0.08), vec3(0.005, 0.006, 0.015), skyH);
-  }
-
-  fragColor = vec4(max(col, vec3(0.0)), u_theme == 7 ? 0.0 : 1.0);
-}
-`
+const ARENA_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.39e33663") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 fragColor;\n\nuniform mat4 u_invViewProj;\nuniform vec3 u_camPos;\nuniform float u_time;\nuniform int u_theme;       // 0..5: 幻想皮肤, 6..11: 典藏皮肤 (6:atelier 7:pixel 8:etching 9:urushi 10:bauhaus 11:murano)\nuniform int u_tier;        // 0:normal 1:critical 2:success 3:costly 4:failure 5:fumble\nuniform float u_climax;    // 0..1 落定高潮强度\nuniform float u_charge;    // 0..1 按住蓄力旋涡强度\nuniform int u_diceCount;\nuniform vec4 u_diceSpheres[24]; // xyz, radius\nuniform vec4 u_impacts[8];      // x, y, age, strength (strength<=0 inactive)\n\nconst float PI = 3.14159265359;\nconst float TAU = 6.28318530718;\n\nfloat hash21(vec2 p) {\n  p = fract(p * vec2(234.34, 435.345));\n  p += dot(p, p + 34.23);\n  return fract(p.x * p.y);\n}\n\nfloat noise2(vec2 p) {\n  vec2 i = floor(p);\n  vec2 f = fract(p);\n  vec2 u = f * f * (3.0 - 2.0 * f);\n  return mix(\n    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),\n    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),\n    u.y\n  );\n}\n\nfloat fbm(vec2 p) {\n  float v = 0.0, a = 0.5;\n  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);\n  for (int i = 0; i < 4; i++) {\n    v += a * noise2(p);\n    p = rot * p * 2.03;\n    a *= 0.5;\n  }\n  return v;\n}\n\nvec2 voronoiEdge(vec2 x, float animSpeed) {\n  vec2 n = floor(x);\n  vec2 f = fract(x);\n  float d1 = 8.0;\n  float d2 = 8.0;\n  for (int j = -1; j <= 1; j++) {\n    for (int i = -1; i <= 1; i++) {\n      vec2 g = vec2(float(i), float(j));\n      vec2 o = vec2(hash21(n + g), hash21(n + g + 17.3));\n      o = 0.5 + 0.42 * sin(u_time * animSpeed + TAU * o);\n      vec2 r = g + o - f;\n      float d = length(r);\n      if (d < d1) {\n        d2 = d1;\n        d1 = d;\n      } else if (d < d2) {\n        d2 = d;\n      }\n    }\n  }\n  return vec2(d1, d2 - d1);\n}\n\nmat2 rot2(float a) {\n  float c = cos(a), s = sin(a);\n  return mat2(c, -s, s, c);\n}\n\nfloat bayer4x4(vec2 fragCoord) {\n  ivec2 p = ivec2(mod(fragCoord, 4.0));\n  int idx = p.y * 4 + p.x;\n  const float m[16] = float[16](\n     0.0,  8.0,  2.0, 10.0,\n    12.0,  4.0, 14.0,  6.0,\n     3.0, 11.0,  1.0,  9.0,\n    15.0,  7.0, 13.0,  5.0\n  );\n  return (m[idx] + 0.5) / 16.0;\n}\n\nfloat silverAstrolabeInlay(vec2 p) {\n  float r = length(p);\n  float a = atan(p.y, p.x);\n  float aa = max(0.0032, fwidth(r) * 1.25);\n\n  float rings = smoothstep(aa, 0.0, abs(r - 0.94))\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.88)) * 0.75\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.58)) * 0.80\n              + smoothstep(aa * 0.75, 0.0, abs(r - 0.26)) * 0.65;\n\n  float rEcl = length(p - vec2(0.0, 0.16));\n  float ecliptic = smoothstep(aa * 1.05, 0.0, abs(rEcl - 0.68)) * step(r, 0.94) * 0.85;\n\n  float crossLine = (smoothstep(aa * 0.8, 0.0, abs(p.x)) + smoothstep(aa * 0.8, 0.0, abs(p.y)))\n                  * step(0.26, r) * step(r, 0.94) * 0.48;\n  float ticks = 0.0;\n  if (r > 0.88 && r < 0.94) {\n    ticks = smoothstep(0.11, 0.0, abs(sin(a * 36.0))) * 0.7;\n  } else if (r > 0.55 && r < 0.61) {\n    ticks = smoothstep(0.09, 0.0, abs(sin(a * 24.0))) * 0.5;\n  }\n  return clamp(rings + ecliptic + crossLine + ticks, 0.0, 1.2);\n}\n\nfloat astrolabePattern(vec2 p, float rotSpeed, float scale) {\n  vec2 q = rot2(u_time * rotSpeed) * (p * scale);\n  float r = length(q);\n  float a = atan(q.y, q.x);\n  float aa = max(0.0045, fwidth(r) * 1.35);\n  float rings = smoothstep(aa, 0.0, abs(r - 1.0))\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.91))\n              + smoothstep(aa * 0.9, 0.0, abs(r - 0.66))\n              + smoothstep(aa * 0.75, 0.0, abs(r - 0.38));\n  float ticks = 0.0;\n  if (r > 0.91 && r < 1.0) {\n    ticks = smoothstep(0.14, 0.0, abs(sin(a * 36.0))) * 0.75;\n  }\n  float triA = 0.48 / max(0.35, cos(mod(a + PI / 3.0, TAU / 3.0) - PI / 3.0));\n  float triB = 0.48 / max(0.35, cos(mod(a + PI + PI / 3.0, TAU / 3.0) - PI / 3.0));\n  float hexagram = smoothstep(aa * 1.2, 0.0, abs(r - triA)) * step(r, 0.92)\n                 + smoothstep(aa * 1.2, 0.0, abs(r - triB)) * step(r, 0.92);\n  float glyphs = 0.0;\n  if (r > 0.70 && r < 0.87) {\n    float seg = abs(fract(a * 12.0 / TAU) - 0.5);\n    glyphs = smoothstep(0.18, 0.08, seg) * smoothstep(aa * 1.1, 0.0, abs(r - 0.785)) * 0.85;\n  }\n  return rings + ticks + hexagram * 0.9 + glyphs;\n}\n\nvoid main() {\n  vec2 ndc = v_uv * 2.0 - 1.0;\n  vec4 nearH = u_invViewProj * vec4(ndc, -1.0, 1.0);\n  vec4 farH  = u_invViewProj * vec4(ndc,  1.0, 1.0);\n  vec3 pNear = nearH.xyz / nearH.w;\n  vec3 pFar  = farH.xyz / farH.w;\n  vec3 rayDir = normalize(pFar - pNear);\n\n  vec3 col = vec3(0.015, 0.018, 0.03);\n\n  if (rayDir.z < -0.001) {\n    float tHit = -u_camPos.z / rayDir.z;\n    vec3 hit = u_camPos + rayDir * tHit;\n    vec2 p = hit.xy * 0.0038;\n    float rad = length(p);\n\n    if (u_theme >= 6) {\n      int v2 = u_theme - 6;\n      float distFade = exp(-rad * rad * 0.36);\n      vec3 lightDir = normalize(vec3(-0.36, -0.44, 0.82));\n      float rawOcc = 0.0;\n      for (int i = 0; i < 24; i++) {\n        if (i >= u_diceCount) break;\n        vec4 sp = u_diceSpheres[i];\n        float h = max(0.0, sp.z - sp.w * 0.62);\n        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.58);\n        float shRadius = sp.w * (0.94 + h * 0.0075);\n        float d = length(hit.xy - shCenter);\n        float occ = smoothstep(shRadius * 1.32, shRadius * 0.22, d) * exp(-h * 0.0105);\n        rawOcc = 1.0 - (1.0 - rawOcc) * (1.0 - occ);\n      }\n\n      if (v2 == 0) {\n        // [6: atelier] 绅士赌桌：北美黑胡桃木镶铜托盘 + 英式精纺墨绿细绒呢\n        vec2 q = abs(hit.xy) / vec2(268.0, 178.0);\n        float traySDF = length(max(q - vec2(0.74, 0.68), 0.0)) - 0.24;\n        float lampSpot = exp(-dot(p * vec2(0.85, 1.05), p * vec2(0.85, 1.05)) * (0.58 - u_charge * 0.14)) * (1.0 + u_charge * 0.20);\n\n        if (traySDF < 0.0) {\n          float weave = sin(hit.x * 1.8) * sin(hit.y * 1.8) * 0.015;\n          float woolFine = fbm(hit.xy * 0.22) * 0.065 + noise2(hit.xy * 1.35) * 0.035;\n          vec3 baizeBase = vec3(0.038, 0.148, 0.096) + vec3(0.012, 0.032, 0.018) * (woolFine + weave);\n          float grazing = pow(1.0 - abs(rayDir.z), 2.6);\n          baizeBase += vec3(0.035, 0.085, 0.052) * grazing * 0.55;\n\n          float brassFillet = smoothstep(0.009, 0.002, abs(traySDF + 0.028));\n          vec3 brassCol = vec3(0.68, 0.53, 0.24) * (0.75 + 0.45 * lampSpot);\n          col = mix(baizeBase * (0.48 + 0.72 * lampSpot), brassCol, brassFillet * 0.85);\n\n          float wallShadow = smoothstep(-0.11, 0.0, traySDF);\n          col *= (1.0 - wallShadow * 0.48);\n\n          for (int i = 0; i < 8; i++) {\n            vec4 imp = u_impacts[i];\n            if (imp.w <= 0.001 || imp.z > 0.85) continue;\n            float pr = imp.z / 0.85;\n            float d = length(hit.xy - imp.xy);\n            float dent = exp(-abs(d - (14.0 + pr * 48.0)) / 5.0) * (1.0 - pr) * imp.w;\n            col += vec3(0.08, 0.11, 0.06) * dent * 0.35;\n          }\n\n          vec3 warmBounce = vec3(0.0);\n          for (int i = 0; i < 24; i++) {\n            if (i >= u_diceCount) break;\n            vec4 sp = u_diceSpheres[i];\n            float d3 = length(vec3(hit.xy - sp.xy, sp.z));\n            warmBounce += vec3(0.26, 0.19, 0.07) * ((sp.w * sp.w) / (d3 * d3 + sp.w * sp.w * 1.4));\n          }\n          col = col * (1.0 - rawOcc * 0.78) + warmBounce * 0.24;\n        } else {\n          vec2 woodUV = hit.xy * vec2(0.018, 0.075);\n          float grain = sin(woodUV.x * 9.0 + fbm(woodUV * 3.5) * 5.5) * 0.5 + 0.5;\n          float pores = noise2(hit.xy * vec2(0.35, 1.2));\n          vec3 walnut = mix(vec3(0.058, 0.032, 0.018), vec3(0.165, 0.096, 0.052), pow(grain, 1.4));\n          walnut *= (0.88 + 0.16 * pores);\n          float rimBevel = exp(-traySDF * 26.0);\n          vec3 specWood = vec3(0.36, 0.25, 0.14) * rimBevel * 0.65;\n          col = (walnut + specWood) * (0.42 + 0.68 * lampSpot) * (1.0 - rawOcc * 0.65);\n        }\n      } else if (v2 == 1) {\n        // [7: pixel] 勇者地牢：16-Bit 整数像素网格 + 4x4 Bayer 有序抖动\n        vec2 pixWorld = floor(hit.xy / 5.0);\n        vec2 localInBrick = mod(pixWorld, vec2(12.0, 6.0));\n        float rowIdx = floor(pixWorld.y / 6.0);\n        if (mod(rowIdx, 2.0) > 0.5) {\n          localInBrick.x = mod(pixWorld.x + 6.0, 12.0);\n        }\n        vec2 brickId = vec2(\n          floor((pixWorld.x + (mod(rowIdx, 2.0) > 0.5 ? 6.0 : 0.0)) / 12.0),\n          rowIdx\n        );\n\n        float brickHash = hash21(brickId);\n        bool isMortar = (localInBrick.x < 1.0) || (localInBrick.y < 1.0);\n        bool isHiEdge = !isMortar && (localInBrick.y >= 5.0 || localInBrick.x == 1.0);\n\n        float flicker = sin(u_time * 7.0) * 0.025 + cos(u_time * 13.0) * 0.015;\n        float torchR = length(floor(hit.xy / 5.0) * 5.0 * 0.0038);\n        float lightVal = clamp(1.08 - torchR * 0.88 + flicker + u_climax * 0.25 + u_charge * 0.3, 0.0, 1.2);\n        float dither = bayer4x4(gl_FragCoord.xy);\n        float litBand = floor(lightVal * 3.2 + dither) / 3.0;\n\n        vec3 cMortar    = vec3(0.055, 0.045, 0.085);\n        vec3 cStoneLo   = vec3(0.115, 0.105, 0.185);\n        vec3 cStoneMid  = vec3(0.205, 0.185, 0.285);\n        vec3 cStoneHi   = vec3(0.355, 0.295, 0.365);\n        vec3 cTorchWarm = vec3(0.540, 0.405, 0.345);\n\n        float varShift = (brickHash - 0.5) * 0.22;\n        float band = clamp(litBand + varShift, 0.0, 1.0);\n        vec3 stone = band > 0.72 ? cTorchWarm\n                   : band > 0.42 ? cStoneHi\n                   : band > 0.16 ? cStoneMid\n                                 : cStoneLo;\n\n        if (!isMortar && brickHash > 0.84 && hash21(pixWorld * 1.7) > 0.78) {\n          stone = mix(stone, vec3(0.16, 0.34, 0.22), 0.75);\n        }\n        if (isHiEdge) stone *= 1.18;\n        if (isMortar) stone = cMortar;\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.75) continue;\n          float pr = imp.z / 0.75;\n          vec2 dp = abs(floor(hit.xy / 5.0) * 5.0 - imp.xy);\n          float boxDist = max(dp.x, dp.y);\n          float targetR = floor((15.0 + pr * 75.0) / 5.0) * 5.0;\n          if (abs(boxDist - targetR) < 5.2) {\n            stone = u_tier == 5 ? vec3(0.85, 0.22, 0.38) : vec3(0.98, 0.78, 0.28);\n          }\n        }\n\n        if (rawOcc > 0.52 || (rawOcc > 0.22 && dither > 0.5)) {\n          stone *= 0.38;\n        }\n        col = stone;\n      } else if (v2 == 2) {\n        // [8: etching] 达芬奇手稿：暖象牙羊皮纸 + 圆规几何作图线 + 45° 双交叉钢笔排线阴影\n        float fiber = fbm(hit.xy * 0.045) * 0.055 + noise2(hit.xy * 0.42) * 0.025;\n        float ageStain = fbm(p * 2.4 + 3.7) * 0.065;\n        vec3 vellum = vec3(0.925, 0.876, 0.778) - fiber - vec3(0.05, 0.06, 0.08) * ageStain;\n        vellum *= mix(0.76, 1.0, exp(-rad * rad * 0.28));\n\n        vec3 ironInk = vec3(0.155, 0.118, 0.088);\n        vec3 cinnabarInk = vec3(0.695, 0.195, 0.145);\n\n        float r = length(p);\n        float a = atan(p.y, p.x);\n        float aa = max(0.003, fwidth(r) * 1.25);\n\n        float compassOuter = smoothstep(aa, 0.0, abs(r - 0.92));\n        float compassInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.86)) * 0.7;\n        float goldenCircle = smoothstep(aa * 0.9, 0.0, abs(r - 0.568)) * 0.65;\n\n        float diag1 = smoothstep(aa * 0.75, 0.0, abs(p.x)) + smoothstep(aa * 0.75, 0.0, abs(p.y));\n        float diag2 = (smoothstep(aa * 0.75, 0.0, abs(p.x - p.y) * 0.707) + smoothstep(aa * 0.75, 0.0, abs(p.x + p.y) * 0.707)) * 0.55;\n        float rulerLines = clamp(diag1 + diag2, 0.0, 1.0) * step(0.18, r) * step(r, 1.08) * 0.34;\n\n        float degreeTicks = 0.0;\n        if (r > 0.86 && r < 0.92) {\n          degreeTicks = smoothstep(0.12, 0.0, abs(sin(a * 36.0))) * 0.75;\n        }\n\n        float inkMask = clamp(compassOuter + compassInner + goldenCircle + rulerLines + degreeTicks, 0.0, 1.0);\n        col = mix(vellum, ironInk, inkMask * 0.72 * distFade);\n\n        float sqBox = max(abs(p.x), abs(p.y));\n        float redDiagram = smoothstep(aa * 1.1, 0.0, abs(sqBox - 0.568)) * 0.45\n                         + smoothstep(aa * 1.1, 0.0, abs(r - 0.35)) * 0.42;\n        col = mix(col, cinnabarInk, clamp(redDiagram, 0.0, 1.0) * distFade * (0.65 + 0.35 * max(u_climax, u_charge)));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.3) continue;\n          float pr = imp.z / 1.3;\n          float d = length(hit.xy - imp.xy);\n          float ringR = 16.0 + pr * 68.0;\n          float inkWave = (smoothstep(1.8, 0.0, abs(d - ringR)) + smoothstep(1.4, 0.0, abs(d - ringR * 0.78)) * 0.6) * (1.0 - pr);\n          col = mix(col, cinnabarInk, clamp(inkWave * imp.w, 0.0, 0.85));\n        }\n\n        if (rawOcc > 0.05) {\n          float sCoord1 = (hit.x + hit.y) * 2.35 + fbm(hit.xy * 0.08) * 1.4;\n          float sCoord2 = (hit.x - hit.y) * 2.35;\n          float aaS = clamp(fwidth(sCoord1) * 0.9, 0.15, 0.65);\n          float hLine1 = smoothstep(0.28 + aaS, 0.28 - aaS, abs(sin(sCoord1)));\n          float hLine2 = smoothstep(0.24 + aaS, 0.24 - aaS, abs(sin(sCoord2)));\n          float hatchShadow = hLine1 * smoothstep(0.05, 0.34, rawOcc) * 0.58\n                            + hLine2 * smoothstep(0.32, 0.72, rawOcc) * 0.52;\n          col = mix(col, ironInk, clamp(hatchShadow, 0.0, 0.72));\n        }\n      } else if (v2 == 3) {\n        // [9: urushi] 京都黑漆：镜面黑吕色推光大漆茶盘 + 梨地金砂 + 虚像倒影\n        float subtleGrain = fbm(hit.xy * 0.015) * 0.006;\n        col = vec3(0.014, 0.011, 0.012) + subtleGrain;\n\n        vec2 goldCell = hit.xy * 0.32;\n        float gSeed = hash21(floor(goldCell));\n        if (gSeed > 0.962) {\n          float gd = length(fract(goldCell) - 0.5);\n          col += vec3(0.58, 0.43, 0.15) * smoothstep(0.18, 0.0, gd) * (gSeed - 0.96) * 11.0 * distFade;\n        }\n\n        float r = length(p);\n        float aa = max(0.0026, fwidth(r) * 1.25);\n        float outerLacquerGold = smoothstep(aa, 0.0, abs(r - 0.90)) * 0.58\n                               + smoothstep(aa * 0.8, 0.0, abs(r - 0.878)) * 0.26;\n        float moonCrescent = smoothstep(aa * 1.4, 0.0, abs(length(p - vec2(0.05, 0.0)) - 0.56))\n                           * smoothstep(-0.15, 0.38, p.x) * 0.36;\n        vec3 makieGold = vec3(0.76, 0.58, 0.24) * (1.0 + u_charge * 0.45);\n        col += makieGold * (outerLacquerGold + moonCrescent) * distFade;\n\n        if (u_climax > 0.02 && u_tier == 1) {\n          float kCurve = p.y * 0.75 + 0.14 * sin(p.x * 4.2) + 0.045 * fbm(p * 9.5);\n          float kAa = max(0.0028, fwidth(kCurve) * 1.35);\n          float vein = smoothstep(kAa, 0.0, abs(kCurve));\n          col += vec3(1.25, 0.92, 0.32) * vein * u_climax * 0.78 * distFade;\n        }\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.5) continue;\n          float pr = imp.z / 1.5;\n          float d = length(hit.xy - imp.xy);\n          float ripple = exp(-abs(d - (14.0 + pr * 78.0)) / 2.2) * (1.0 - pr) * imp.w;\n          col += vec3(0.92, 0.70, 0.26) * ripple * 0.65;\n        }\n\n        vec3 reflDir = reflect(rayDir, vec3(0.0, 0.0, 1.0));\n        vec3 mirrorCol = vec3(0.0);\n        for (int i = 0; i < 24; i++) {\n          if (i >= u_diceCount) break;\n          vec4 sp = u_diceSpheres[i];\n          vec3 oc = hit - sp.xyz;\n          float b = dot(oc, reflDir);\n          float c = dot(oc, oc) - sp.w * sp.w * 0.92;\n          float disc = b * b - c;\n          if (b < 0.0 && disc > 0.0) {\n            float edgeSoft = smoothstep(0.0, sp.w * sp.w * 0.65, disc);\n            bool isShuRed = ((i & 1) == 0);\n            vec3 reflTint = isShuRed ? vec3(0.28, 0.042, 0.032) : vec3(0.06, 0.05, 0.04);\n            mirrorCol = mix(mirrorCol, reflTint + vec3(0.08, 0.06, 0.025) * edgeSoft, edgeSoft * 0.34 * exp(-sp.z * 0.010));\n          }\n        }\n        float skySpec = smoothstep(0.68, 0.98, reflDir.z) * 0.026;\n        col = (col + mirrorCol + vec3(0.9, 0.85, 0.78) * skySpec) * (1.0 - rawOcc * 0.76);\n      } else if (v2 == 4) {\n        // [10: bauhaus] 包豪斯白瓷：浅灰微喷砂瑞士网格建筑台面 + 博朗信号橙刻度环\n        float microSand = (hash21(floor(hit.xy * 1.5)) - 0.5) * 0.018 + fbm(hit.xy * 0.02) * 0.015;\n        vec3 matteAlum = mix(vec3(0.825, 0.818, 0.798), vec3(0.905, 0.900, 0.885), exp(-rad * rad * 0.35)) + microSand;\n\n        vec2 gCell = mod(hit.xy + 36.0, 72.0) - 36.0;\n        float crossArm = min(\n          max(abs(gCell.x) - 4.2, abs(gCell.y) - 0.55),\n          max(abs(gCell.y) - 4.2, abs(gCell.x) - 0.55)\n        );\n        float fiducial = smoothstep(0.8, 0.0, crossArm) * 0.28 * distFade;\n        col = mix(matteAlum, vec3(0.32, 0.33, 0.35), fiducial);\n\n        float r = length(p);\n        float a = atan(p.y, p.x);\n        float aa = max(0.0028, fwidth(r) * 1.2);\n        float dialRing = smoothstep(aa, 0.0, abs(r - 0.86)) * 0.38;\n        float vernierTicks = 0.0;\n        if (r > 0.82 && r < 0.86) {\n          vernierTicks = smoothstep(0.08, 0.0, abs(sin(a * 60.0))) * 0.32;\n        }\n        col = mix(col, vec3(0.24, 0.25, 0.27), (dialRing + vernierTicks) * distFade);\n\n        vec3 braunOrange = u_tier == 5 ? vec3(0.82, 0.14, 0.14) : vec3(1.0, 0.31, 0.0);\n        float orangeAccent = smoothstep(aa * 1.3, 0.0, abs(r - 0.89)) * (0.28 + 0.72 * max(u_climax, u_charge)) * distFade;\n        col = mix(col, braunOrange, clamp(orangeAccent, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.95) continue;\n          float pr = imp.z / 0.95;\n          float d = length(hit.xy - imp.xy);\n          float pulse = smoothstep(2.2, 0.0, abs(d - (16.0 + pr * 64.0))) * (1.0 - pr) * imp.w;\n          col = mix(col, braunOrange, clamp(pulse * 0.85, 0.0, 0.9));\n        }\n\n        col *= (1.0 - rawOcc * 0.44);\n      } else {\n        // [11: murano] 深海星仪：普鲁士蓝灰板岩 + 925 纯银镶嵌古典星盘 + 海琉璃焦散光池\n        float h0 = fbm(hit.xy * 0.022);\n        float hx = fbm(hit.xy * 0.022 + vec2(0.08, 0.0));\n        float hy = fbm(hit.xy * 0.022 + vec2(0.0, 0.08));\n        vec3 slateN = normalize(vec3((h0 - hx) * 1.8, (h0 - hy) * 1.8, 1.0));\n        float slateDiff = max(dot(slateN, lightDir), 0.0);\n\n        vec3 slateBase = mix(vec3(0.028, 0.048, 0.078), vec3(0.068, 0.112, 0.168), h0);\n        col = slateBase * (0.55 + 0.75 * slateDiff) * mix(0.45, 1.0, distFade);\n\n        float silverMask = silverAstrolabeInlay(p);\n        vec3 H = normalize(lightDir - rayDir);\n        float silverSpec = pow(max(dot(slateN, H), 0.0), 36.0);\n        vec3 silverCol = vec3(0.62, 0.68, 0.75) * (0.48 + 0.62 * slateDiff + u_charge * 0.32) + vec3(0.95, 0.98, 1.0) * silverSpec * (0.85 + u_charge * 0.35);\n        col = mix(col, silverCol, clamp(silverMask * (0.82 + u_charge * 0.15) * distFade, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.25) continue;\n          float pr = imp.z / 1.25;\n          float d = length(hit.xy - imp.xy);\n          float causticWave = exp(-abs(d - (16.0 + pr * 74.0)) / 3.8) * (1.0 - pr) * imp.w;\n          col += vec3(0.42, 0.82, 0.88) * causticWave * 0.72;\n        }\n\n        vec3 causticGI = vec3(0.0);\n        for (int i = 0; i < 24; i++) {\n          if (i >= u_diceCount) break;\n          vec4 sp = u_diceSpheres[i];\n          vec2 shCenter = sp.xy - lightDir.xy * max(0.0, sp.z - sp.w * 0.6) * 0.55;\n          float d = length(hit.xy - shCenter);\n          float cFocus = exp(-pow(d / (sp.w * 0.62), 2.0)) * exp(-sp.z * 0.008);\n          causticGI += vec3(0.24, 0.62, 0.68) * cFocus * 0.55;\n        }\n        col = col * (1.0 - rawOcc * 0.52) + causticGI;\n      }\n      if (v2 == 6) {\n        // [12] 剧场切卡 · 化物语高反差平面构成舞台\n        vec2 rotP = rot2(-0.24) * p;\n        float diagStripe = smoothstep(0.012, 0.0, abs(fract(rotP.x * 2.2) - 0.5) - 0.46);\n        float gridFineX = smoothstep(0.008, 0.0, abs(fract(p.x * 3.6 + 0.5) - 0.5));\n        float gridFineY = smoothstep(0.008, 0.0, abs(fract(p.y * 3.6 + 0.5) - 0.5));\n        float archGrid = max(gridFineX, gridFineY) * 0.22;\n\n        vec3 baseDark = vec3(0.032, 0.030, 0.038);\n        vec3 accentRed = vec3(0.86, 0.11, 0.16);\n        vec3 accentGold = vec3(0.95, 0.72, 0.24);\n        vec3 accentViolet = vec3(0.52, 0.30, 0.78);\n\n        vec3 stageAccent = u_tier == 1 ? mix(accentRed, accentGold, 0.35)\n                         : u_tier == 5 ? accentRed\n                         : u_tier == 4 ? vec3(0.45, 0.46, 0.50)\n                         : u_tier == 3 ? accentViolet\n                         : accentRed;\n\n        float slashBand = smoothstep(0.015, -0.015, rotP.x + 0.38) * smoothstep(-0.82, -0.78, rotP.x);\n        float redRibbon = smoothstep(0.012, 0.0, abs(rotP.x - 0.42) - 0.018);\n\n        col = baseDark;\n        col = mix(col, vec3(0.095, 0.092, 0.105), slashBand * 0.85 * distFade);\n        col = mix(col, vec3(0.24, 0.23, 0.25), archGrid * distFade);\n        col = mix(col, stageAccent * (0.68 + 0.35 * max(u_climax, u_charge)), redRibbon * 0.85 * distFade);\n        col = mix(col, vec3(0.14, 0.13, 0.16), diagStripe * 0.14 * distFade);\n\n        float r = length(p);\n        float a = atan(p.y, p.x) + u_time * (0.18 + u_charge * 1.4);\n        float aa = max(0.003, fwidth(r) * 1.25);\n        float ringOuter = smoothstep(aa, 0.0, abs(r - (0.88 - u_charge * 0.08)));\n        float ringInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.52));\n        float ticks = (r > 0.82 && r < 0.88) ? smoothstep(0.09, 0.0, abs(sin(a * 36.0))) * 0.65 : 0.0;\n        float axisCross = (smoothstep(aa * 0.9, 0.0, abs(p.x)) + smoothstep(aa * 0.9, 0.0, abs(p.y))) * step(0.18, r) * step(r, 0.92) * 0.36;\n\n        col = mix(col, vec3(0.92, 0.90, 0.86), clamp((ringOuter * 0.65 + ticks + axisCross) * distFade, 0.0, 1.0));\n        col = mix(col, stageAccent, clamp(ringInner * (0.45 + 0.55 * max(u_climax, u_charge)) * distFade, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.95) continue;\n          float pr = imp.z / 0.95;\n          float d = length(hit.xy - imp.xy);\n          float wRing = smoothstep(2.0, 0.0, abs(d - (14.0 + pr * 78.0))) * (1.0 - pr) * imp.w;\n          float rRing = smoothstep(2.4, 0.0, abs(d - (8.0 + pr * 54.0))) * (1.0 - pr) * imp.w;\n          col = mix(col, vec3(0.96, 0.94, 0.90), clamp(wRing * 0.92, 0.0, 0.95));\n          col = mix(col, stageAccent, clamp(rRing * 0.95, 0.0, 0.95));\n        }\n\n        float hardShadow = smoothstep(0.16, 0.42, rawOcc);\n        float shadowRim = smoothstep(0.10, 0.24, rawOcc) * (1.0 - hardShadow);\n        col = mix(col, vec3(0.012, 0.010, 0.015), hardShadow * 0.88);\n        col += stageAccent * shadowRim * (0.28 + 0.42 * max(u_climax, u_charge));\n      }\n    } else {\n      float distFade = exp(-rad * rad * 0.42);\n\n      // 幻想皮肤 3D 台面材质 (0..5)\n      if (u_theme == 0) {\n        vec2 pDeep1 = (u_camPos + rayDir * ((-46.0 - u_camPos.z) / rayDir.z)).xy * 0.0034;\n        vec2 pDeep2 = (u_camPos + rayDir * ((-105.0 - u_camPos.z) / rayDir.z)).xy * 0.0029;\n        float neb = fbm(pDeep2 * 2.8 + vec2(u_time * 0.04, -u_time * 0.03));\n        col = mix(vec3(0.008, 0.007, 0.022), vec3(0.055, 0.025, 0.12), neb * distFade);\n\n        vec2 starGrid = pDeep2 * 78.0;\n        float starSeed = hash21(floor(starGrid));\n        if (starSeed > 0.965) {\n          float sd = length(fract(starGrid) - 0.5);\n          float twinkle = 0.45 + 0.55 * sin(u_time * 3.2 + starSeed * 90.0);\n          col += vec3(1.5, 1.3, 1.9) * smoothstep(0.18, 0.0, sd) * twinkle * distFade;\n        }\n\n        float boost = 1.0 + u_climax * (u_tier == 1 ? 1.35 : 0.45) + u_charge * 1.2;\n        float layer0 = astrolabePattern(p, 0.13 * boost, 1.02);\n        float layer1 = astrolabePattern(pDeep1, -0.21 * boost, 1.18) * 0.48;\n        float layer2 = astrolabePattern(pDeep2, 0.09 * boost, 1.36) * 0.26;\n\n        vec3 goldCol = u_tier == 5 ? vec3(1.25, 0.20, 1.95) : vec3(1.38, 0.92, 0.28);\n        col += goldCol * (layer0 + layer1 + layer2) * distFade * (0.48 + 0.36 * boost);\n\n        if (u_charge > 0.01) {\n          float vortex = smoothstep(0.55, 0.0, rad) * (sin(rad * 28.0 - u_time * 14.0) * 0.5 + 0.5);\n          col += vec3(2.2, 1.45, 0.5) * vortex * smoothstep(0.65, 0.0, rad) * u_charge;\n        }\n      } else if (u_theme == 1) {\n        float n1 = fbm(p * 2.2 + vec2(0.0, u_time * 0.12));\n        vec3 aurora = mix(vec3(0.02, 0.14, 0.32), vec3(0.10, 0.38, 0.42), sin(p.x * 3.0 + n1 * 4.0 + u_time * 0.4) * 0.5 + 0.5);\n        col = vec3(0.006, 0.012, 0.028) + aurora * 0.42 * distFade;\n\n        vec2 ve1 = voronoiEdge(p * 3.8 + vec2(u_time * 0.06, -u_time * 0.04), 0.85);\n        vec2 ve2 = voronoiEdge(p * 6.4 - vec2(u_time * 0.05, u_time * 0.07), 1.15);\n        float caus1 = smoothstep(0.085, 0.0, ve1.y);\n        float caus2 = smoothstep(0.065, 0.0, ve2.y) * 0.45;\n        col += vec3(0.45, 1.55, 2.35) * (caus1 + caus2) * 0.88 * distFade;\n\n        float ring = smoothstep(0.009, 0.0, abs(rad - 0.95));\n        col += vec3(0.7, 1.7, 2.5) * ring * distFade;\n      } else if (u_theme == 2) {\n        vec2 pLava = (u_camPos + rayDir * ((-26.0 - u_camPos.z) / rayDir.z)).xy * 0.004;\n        vec2 warp = vec2(fbm(p * 4.5), fbm(p * 4.5 + 9.2)) * 0.18;\n        vec2 ve = voronoiEdge(p * 3.2 + warp, 0.22);\n\n        float rock = fbm(p * 6.5);\n        col = mix(vec3(0.018, 0.012, 0.011), vec3(0.052, 0.036, 0.030), rock);\n        float crackGlow = smoothstep(0.13, 0.015, ve.y);\n        float crackCore = smoothstep(0.032, 0.003, ve.y);\n        float magmaFlow = fbm(pLava * 4.2 + vec2(u_time * 0.28, -u_time * 0.20));\n        vec3 lavaHDR = mix(vec3(1.85, 0.24, 0.02), vec3(4.2, 1.95, 0.28), magmaFlow * 0.6 + crackCore * 0.5);\n        col += lavaHDR * (crackGlow * 0.55 + crackCore * 0.95) * distFade * (0.65 + 0.65 * u_climax + u_charge);\n\n        float anvilRim = smoothstep(0.011, 0.0, abs(max(abs(p.x) * 0.82, abs(p.y)) - 0.90));\n        col += vec3(2.1, 0.65, 0.10) * anvilRim * distFade;\n      } else if (u_theme == 3) {\n        col = vec3(0.010, 0.007, 0.028);\n        vec2 gp = hit.xy / 38.0;\n        vec2 grid = abs(fract(gp - 0.5) - 0.5) / fwidth(gp);\n        float line = 1.0 - min(min(grid.x, grid.y), 1.0);\n        float scan = exp(-abs(rad - fract(u_time * 0.38) * 1.6) * 14.0);\n        vec3 neon = mix(vec3(0.0, 1.75, 2.25), vec3(2.25, 0.15, 1.45), smoothstep(-0.8, 0.8, p.y));\n        col += neon * line * (0.30 + scan * 1.35) * distFade;\n        float oct = max(max(abs(p.x), abs(p.y)), (abs(p.x) + abs(p.y)) * 0.7071);\n        col += vec3(2.3, 0.2, 1.5) * smoothstep(0.011, 0.0, abs(oct - 0.96)) * distFade;\n      } else if (u_theme == 4) {\n        float paperFiber = fbm(p * 14.0) * 0.055 + fbm(p * 3.2) * 0.085;\n        vec3 xuan = vec3(0.74, 0.70, 0.62) - paperFiber;\n        float m1 = smoothstep(0.12, -0.22, p.y + 0.50 + 0.16 * fbm(vec2(p.x * 2.5, 1.2)));\n        float m2 = smoothstep(0.08, -0.18, p.y + 0.30 + 0.12 * fbm(vec2(p.x * 3.8 + 4.0, 2.5)));\n        xuan = mix(xuan, vec3(0.40, 0.42, 0.42), m1 * 0.52);\n        xuan = mix(xuan, vec3(0.22, 0.25, 0.27), m2 * 0.42);\n\n        float inkWash = smoothstep(0.86, 0.15, rad + 0.06 * fbm(p * 4.5));\n        xuan = mix(xuan, vec3(0.50, 0.49, 0.45), inkWash * 0.35);\n        float brushRing = smoothstep(0.024, 0.002, abs(rad - 0.84 + 0.022 * fbm(p * 6.5 + u_time * 0.15)));\n        xuan = mix(xuan, vec3(0.08, 0.09, 0.11), brushRing * 0.75);\n        xuan *= mix(0.38, 1.0, distFade);\n        col = xuan;\n      } else {\n        float rSafe = max(rad, 0.04);\n        float twist = 2.6 / (rSafe + 0.18) - u_time * 0.85;\n        vec2 swirled = rot2(twist) * p;\n        float disk = fbm(swirled * 3.6);\n        float horizon = smoothstep(0.16, 0.24, rad);\n        float photonRing = exp(-abs(rad - 0.19) * 32.0);\n        vec3 plasma = mix(vec3(0.12, 1.85, 1.45), vec3(1.45, 0.25, 2.35), disk);\n        col = plasma * disk * smoothstep(1.35, 0.18, rad) * horizon * 0.85;\n        col += vec3(1.8, 2.8, 2.5) * photonRing * 1.6;\n        float a7 = atan(p.y, p.x);\n        float sigil = smoothstep(0.012, 0.0, abs(rad - (0.72 + 0.12 * cos(a7 * 7.0 - u_time * 0.5))));\n        col += vec3(0.3, 1.9, 1.5) * sigil * 0.45 * distFade;\n      }\n\n      for (int i = 0; i < 8; i++) {\n        vec4 imp = u_impacts[i];\n        if (imp.w <= 0.001) continue;\n        float age = imp.z;\n        float life = u_theme == 4 ? 2.4 : 1.15;\n        if (age > life) continue;\n        float prog = age / life;\n        vec2 dVec = hit.xy - imp.xy;\n        float dist = length(dVec);\n\n        if (u_theme == 4) {\n          float maxR = (28.0 + imp.w * 56.0) * (0.35 + 0.65 * (1.0 - pow(1.0 - prog, 3.0)));\n          float nEdge = fbm(dVec * 0.055 + float(i) * 3.1) * 18.0;\n          float blot = smoothstep(maxR, maxR * 0.45, dist + nEdge - 8.0);\n          float fade = (1.0 - smoothstep(0.55, 1.0, prog)) * 0.62 * imp.w;\n          col = mix(col, vec3(0.06, 0.07, 0.09), blot * fade);\n        } else if (u_theme == 2) {\n          float ang = atan(dVec.y, dVec.x);\n          float rays = pow(abs(cos(ang * 5.0 + float(i) * 2.1)), 14.0);\n          float reach = (35.0 + imp.w * 85.0) * smoothstep(0.0, 0.15, prog);\n          float scorch = rays * smoothstep(reach, 0.0, dist) * (1.0 - prog);\n          col += vec3(4.5, 1.4, 0.15) * scorch * imp.w * 1.8;\n        } else {\n          float ringR = (18.0 + prog * (95.0 + imp.w * 75.0));\n          float w = 3.5 + prog * 6.0;\n          float wave = exp(-abs(dist - ringR) / w) * (1.0 - prog) * imp.w;\n          vec3 rCol = u_theme == 0 ? vec3(2.8, 1.85, 0.55)\n                    : u_theme == 1 ? vec3(0.8, 2.2, 3.0)\n                    : u_theme == 3 ? vec3(0.2, 2.6, 2.8)\n                                   : vec3(0.4, 2.4, 1.9);\n          col += rCol * wave * 1.35;\n        }\n      }\n\n      float shadow = 1.0;\n      vec3 bounceGI = vec3(0.0);\n      vec3 lightDir = normalize(vec3(-0.35, -0.42, 0.84));\n      for (int i = 0; i < 24; i++) {\n        if (i >= u_diceCount) break;\n        vec4 sp = u_diceSpheres[i];\n        float h = max(0.0, sp.z - sp.w * 0.65);\n        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.55);\n        float shRadius = sp.w * (0.95 + h * 0.008);\n        float d = length(hit.xy - shCenter);\n        float occ = smoothstep(shRadius * 1.28, shRadius * 0.25, d) * exp(-h * 0.011);\n        shadow *= (1.0 - occ * (u_theme == 4 ? 0.48 : 0.76));\n\n        float dDirect = length(vec3(hit.xy - sp.xy, sp.z));\n        float giAtten = (sp.w * sp.w) / (dDirect * dDirect + sp.w * sp.w * 0.8);\n        vec3 giTint = u_theme == 0 ? vec3(1.4, 0.9, 0.25)\n                    : u_theme == 1 ? vec3(0.4, 1.3, 1.9)\n                    : u_theme == 2 ? vec3(2.2, 0.55, 0.08)\n                    : u_theme == 3 ? vec3(0.1, 1.5, 1.8)\n                    : u_theme == 4 ? vec3(0.8, 0.15, 0.12)\n                                   : vec3(0.3, 1.5, 1.2);\n        bounceGI += giTint * giAtten * (0.28 + 0.65 * u_climax);\n      }\n\n      col = col * shadow + bounceGI * (u_theme == 4 ? 0.18 : 0.45);\n    }\n  } else {\n    float skyH = clamp(rayDir.z * 3.0, 0.0, 1.0);\n    if (u_theme == 8) col = mix(vec3(0.76, 0.71, 0.62), vec3(0.62, 0.57, 0.49), skyH);\n    else if (u_theme == 10) col = mix(vec3(0.80, 0.79, 0.77), vec3(0.72, 0.71, 0.69), skyH);\n    else if (u_theme == 12) {\n      vec3 duskRed = u_tier == 4 ? vec3(0.16, 0.16, 0.18) : vec3(0.42, 0.055, 0.085);\n      col = mix(duskRed, vec3(0.025, 0.018, 0.032), pow(skyH, 0.7));\n    }\n    else if (u_theme == 6) col = mix(vec3(0.05, 0.035, 0.022), vec3(0.015, 0.012, 0.008), skyH);\n    else if (u_theme >= 6) col = mix(vec3(0.03, 0.035, 0.055), vec3(0.008, 0.01, 0.018), skyH);\n    else if (u_theme == 4) col = mix(vec3(0.58, 0.56, 0.52), vec3(0.32, 0.34, 0.36), skyH);\n    else col = mix(vec3(0.04, 0.03, 0.08), vec3(0.005, 0.006, 0.015), skyH);\n  }\n\n  fragColor = vec4(max(col, vec3(0.0)), u_theme == 7 ? 0.0 : 1.0);\n}\n")
 
 const DICE_VERT = `#version 300 es
 precision highp float;
@@ -1318,606 +633,7 @@ void main() {
 }
 `
 
-const DICE_FRAG = `#version 300 es
-precision highp float;
-in vec3 v_worldPos;
-in vec3 v_localPos;
-in vec3 v_faceN;
-in vec3 v_smoothN;
-in vec3 v_tan;
-in vec3 v_bitan;
-in vec2 v_uv;
-in float v_edgeDist;
-flat in int v_faceIdx;
-
-out vec4 fragColor;
-
-uniform sampler2D u_atlas;
-uniform vec3 u_camPos;
-uniform float u_time;
-uniform int u_theme;
-uniform int u_tier;
-uniform int u_dieIndex;
-uniform int u_contestSide; // 0: normal, 1: ally (left/emerald), 2: rival (right/crimson)
-uniform int u_winningFace;
-uniform int u_maxFaceIdx;
-uniform int u_styleAtlasOffset;
-uniform float u_settled;
-uniform float u_climax;
-uniform int u_faceTiles[20];
-
-const float PI = 3.14159265359;
-
-vec3 applyContestSideTint(vec3 col, float glyphMask, float edgeLine, float rim) {
-  if (u_contestSide == 1) {
-    vec3 bodyTint = col * vec3(0.84, 1.06, 0.96) + vec3(0.01, 0.04, 0.03);
-    col = mix(col, bodyTint, 0.36 * (1.0 - glyphMask));
-    col += vec3(0.22, 0.88, 0.64) * (edgeLine * 0.34 + rim * 0.28) * (1.0 - glyphMask * 0.7);
-  } else if (u_contestSide == 2) {
-    vec3 bodyTint = col * vec3(1.18, 0.60, 0.54) + vec3(0.14, 0.02, 0.02);
-    col = mix(col, bodyTint, 0.54 * (1.0 - glyphMask));
-    col += vec3(0.98, 0.34, 0.24) * (edgeLine * 0.44 + rim * 0.34) * (1.0 - glyphMask * 0.7);
-  }
-  return max(col, vec3(0.0));
-}
-
-float hash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
-float noise3(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
-        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
-    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
-        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
-    f.z
-  );
-}
-
-float bayer4x4(vec2 fragCoord) {
-  ivec2 p = ivec2(mod(fragCoord, 4.0));
-  int idx = p.y * 4 + p.x;
-  const float m[16] = float[16](
-     0.0,  8.0,  2.0, 10.0,
-    12.0,  4.0, 14.0,  6.0,
-     3.0, 11.0,  1.0,  9.0,
-    15.0,  7.0, 13.0,  5.0
-  );
-  return (m[idx] + 0.5) / 16.0;
-}
-
-float refractedAstrolabe(vec2 p) {
-  float r = length(p);
-  float aa = 0.009;
-  float rings = smoothstep(aa, 0.0, abs(r - 0.94))
-              + smoothstep(aa, 0.0, abs(r - 0.58))
-              + smoothstep(aa, 0.0, abs(r - 0.26));
-  float rEcl = length(p - vec2(0.0, 0.16));
-  float ecl = smoothstep(aa * 1.1, 0.0, abs(rEcl - 0.68)) * step(r, 0.94);
-  float axes = (smoothstep(aa, 0.0, abs(p.x)) + smoothstep(aa, 0.0, abs(p.y))) * step(r, 0.94) * 0.5;
-  return clamp(rings + ecl + axes, 0.0, 1.0);
-}
-
-vec3 sampleStudioEnv(vec3 R, int v2Theme) {
-  float up = clamp(R.z * 0.5 + 0.5, 0.0, 1.0);
-  float softboxMain = smoothstep(0.76, 0.96, dot(R, normalize(vec3(-0.42, -0.36, 0.83))));
-  float softboxFill = smoothstep(0.70, 0.94, dot(R, normalize(vec3(0.64, 0.28, 0.71))));
-
-  if (v2Theme == 0) {
-    vec3 env = mix(vec3(0.04, 0.11, 0.07), vec3(0.24, 0.19, 0.13), up);
-    return env + vec3(2.15, 1.82, 1.32) * softboxMain + vec3(0.95, 0.85, 0.72) * softboxFill * 0.65;
-  }
-  if (v2Theme == 3) {
-    vec3 env = mix(vec3(0.03, 0.02, 0.02), vec3(0.18, 0.15, 0.13), up);
-    return env + vec3(2.45, 2.25, 1.95) * softboxMain + vec3(0.9, 0.55, 0.35) * softboxFill * 0.45;
-  }
-  if (v2Theme == 4) {
-    vec3 env = mix(vec3(0.62, 0.61, 0.59), vec3(0.95, 0.95, 0.94), up);
-    return env + vec3(0.85) * softboxMain;
-  }
-  vec3 env = mix(vec3(0.04, 0.08, 0.14), vec3(0.18, 0.30, 0.42), up);
-  return env + vec3(2.1, 2.35, 2.55) * softboxMain + vec3(0.65, 1.15, 1.35) * softboxFill * 0.7;
-}
-
-vec3 sampleEnvMap(vec3 R, int theme) {
-  float horizon = pow(1.0 - abs(R.z), 4.0);
-  float studioStrip1 = smoothstep(0.86, 0.98, dot(R, normalize(vec3(-0.45, -0.35, 0.82))));
-  float studioStrip2 = smoothstep(0.80, 0.96, dot(R, normalize(vec3(0.62, 0.25, 0.74))));
-  vec3 baseEnv = theme == 4
-    ? mix(vec3(0.35, 0.34, 0.31), vec3(0.88, 0.85, 0.78), clamp(R.z * 0.5 + 0.5, 0.0, 1.0))
-    : mix(vec3(0.03, 0.04, 0.09), vec3(0.14, 0.18, 0.32), clamp(R.z * 0.5 + 0.5, 0.0, 1.0));
-  vec3 rimTint = theme == 0 ? vec3(1.6, 1.05, 0.35)
-               : theme == 1 ? vec3(0.55, 1.65, 2.3)
-               : theme == 2 ? vec3(2.2, 0.55, 0.1)
-               : theme == 3 ? vec3(0.15, 1.9, 2.2)
-               : theme == 4 ? vec3(0.95, 0.90, 0.82)
-                            : vec3(0.45, 1.85, 1.45);
-  return baseEnv + rimTint * horizon * 0.65 + vec3(3.2, 3.0, 2.7) * studioStrip1 + rimTint * studioStrip2 * 1.4;
-}
-
-vec3 spectralIridescence(float cosTheta, float phase) {
-  return 0.5 + 0.5 * cos(6.28318 * (cosTheta * 1.65 + phase + vec3(0.0, 0.33, 0.67)));
-}
-
-void main() {
-  vec3 V = normalize(u_camPos - v_worldPos);
-
-  float glyphMask = 0.0;
-  float moatMask  = 0.0;
-  float bumpSlope = 0.0;
-
-  if (v_uv.x > 0.03 && v_uv.x < 0.97 && v_uv.y > 0.03 && v_uv.y < 0.97) {
-    int localTile = u_faceTiles[clamp(v_faceIdx, 0, 19)];
-    int globalTile = clamp(u_styleAtlasOffset + localTile, 0, 255);
-    vec2 tileOrigin = vec2(float(globalTile & 15), float(globalTile >> 4)) * 0.0625;
-    vec2 atlasUV = tileOrigin + clamp(v_uv, 0.025, 0.975) * 0.0625;
-    vec4 tex = texture(u_atlas, atlasUV);
-
-    if (u_theme == 7) {
-      glyphMask = step(0.48, tex.r);
-      moatMask  = clamp(step(0.42, tex.g) - glyphMask, 0.0, 1.0);
-      bumpSlope = 0.0;
-    } else {
-      float aa = max(0.035, fwidth(tex.r) * 0.82);
-      glyphMask = smoothstep(0.54 - aa, 0.54 + aa, tex.r);
-      moatMask  = clamp(smoothstep(0.32, 0.58, tex.g) - glyphMask, 0.0, 1.0);
-      bumpSlope = (tex.b * 2.0 - 1.0);
-    }
-  }
-
-  // ==========================================================================
-  // 典藏级六大跨媒介艺术皮肤 (theme 6..11)
-  // ==========================================================================
-  if (u_theme >= 6) {
-    int v2 = u_theme - 6;
-    float bevelSpan = v2 == 1 ? 0.018 : (v2 == 0 ? 0.056 : (v2 == 4 ? 0.046 : 0.052));
-    float bevelMask = 1.0 - smoothstep(0.006, bevelSpan, v_edgeDist);
-    float ridgeLine = smoothstep(0.034, 0.004, v_edgeDist);
-    vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * (v2 == 1 ? 0.15 : 0.62)));
-
-    if (v2 != 1 && v2 != 2) {
-      N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.45));
-    }
-
-    vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));
-    vec3 L2 = normalize(vec3(0.65, 0.50, 0.57));
-    float diff1 = max(dot(N, L1), 0.0);
-    float diff2 = max(dot(N, L2), 0.0);
-    float NdotV = max(dot(N, V), 0.001);
-    vec3 R = reflect(-V, N);
-    vec3 H1 = normalize(L1 + V);
-    float fresnel = pow(1.0 - NdotV, 4.0);
-
-    bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);
-    bool isMaxFace = (v_faceIdx == u_maxFaceIdx);
-    float objIdAlpha = float(u_dieIndex + 1) / 32.0;
-    float focusDim = (u_settled > 0.5 && !isWinFace) ? 0.72 : 1.0;
-
-    if (v2 == 1) {
-      // [7: pixel] 勇者地牢：纯阶梯像素着色 + Bayer 抖动 + 1px 清脆棱线
-      float faceLit = max(dot(v_faceN, L1), 0.0) * 0.82 + max(dot(v_faceN, L2), 0.0) * 0.25;
-      float dither = bayer4x4(gl_FragCoord.xy);
-      int shadeBand = int(clamp(floor(faceLit * 3.4 + dither), 0.0, 3.0));
-
-      int pal = u_dieIndex & 3;
-      vec3 cDark, cMid, cBright, cRim;
-      if (pal == 0) {
-        cDark = vec3(0.28, 0.05, 0.11); cMid = vec3(0.58, 0.11, 0.19);
-        cBright = vec3(0.86, 0.22, 0.26); cRim = vec3(1.0, 0.58, 0.45);
-      } else if (pal == 1) {
-        cDark = vec3(0.06, 0.13, 0.34); cMid = vec3(0.13, 0.29, 0.64);
-        cBright = vec3(0.24, 0.52, 0.88); cRim = vec3(0.62, 0.86, 1.0);
-      } else if (pal == 2) {
-        cDark = vec3(0.05, 0.24, 0.16); cMid = vec3(0.11, 0.48, 0.30);
-        cBright = vec3(0.22, 0.74, 0.44); cRim = vec3(0.68, 0.96, 0.68);
-      } else {
-        cDark = vec3(0.32, 0.16, 0.05); cMid = vec3(0.64, 0.36, 0.09);
-        cBright = vec3(0.92, 0.62, 0.16); cRim = vec3(1.0, 0.88, 0.48);
-      }
-
-      vec3 body = shadeBand >= 3 ? cRim : (shadeBand == 2 ? cBright : (shadeBand == 1 ? cMid : cDark));
-      if (v_edgeDist < 0.036 && glyphMask < 0.5 && moatMask < 0.5) {
-        body = faceLit > 0.32 ? cRim : cDark * 0.65;
-      }
-
-      vec3 pixInk = (isMaxFace || (isWinFace && u_tier == 1))
-        ? vec3(1.0, 0.90, 0.32)
-        : vec3(0.98, 0.96, 0.90);
-      body = mix(body, vec3(0.06, 0.04, 0.09), moatMask);
-      body = mix(body, pixInk, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) body *= 0.68;
-
-      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 2) {
-      // [8: etching] 达芬奇手稿：实时三层钢笔交叉排线阴影 + 朱砂墨刻
-      float paperNoise = noise3(v_localPos * 14.0) * 0.035;
-      vec3 vellum = vec3(0.945, 0.898, 0.808) - paperNoise;
-      vec3 ironInk = vec3(0.135, 0.102, 0.078);
-      vec3 cinnabar = vec3(0.715, 0.175, 0.125);
-
-      float shade = clamp(dot(v_faceN, L1) * 0.78 + dot(v_faceN, L2) * 0.22, 0.0, 1.0);
-      vec2 hUV = v_uv * 44.0 + vec2(float(v_faceIdx) * 3.7, float(u_dieIndex) * 2.3);
-      float w1 = sin((hUV.x + hUV.y * 0.85) * PI);
-      float w2 = sin((hUV.x * 0.85 - hUV.y) * PI);
-      float w3 = sin((hUV.y * 1.35 + hUV.x * 0.25) * PI);
-
-      float aaH = clamp(fwidth(hUV.x) * 1.6, 0.08, 0.45);
-      float line1 = smoothstep(0.36 + aaH, 0.36 - aaH, abs(w1));
-      float line2 = smoothstep(0.34 + aaH, 0.34 - aaH, abs(w2));
-      float line3 = smoothstep(0.32 + aaH, 0.32 - aaH, abs(w3));
-
-      float hatch = 0.0;
-      float clearGlyphZone = clamp(glyphMask + moatMask * 0.92, 0.0, 1.0);
-      if (shade < 0.72) hatch = max(hatch, line1 * smoothstep(0.72, 0.45, shade) * 0.62);
-      if (shade < 0.44) hatch = max(hatch, line2 * smoothstep(0.44, 0.20, shade) * 0.72);
-      if (shade < 0.20) hatch = max(hatch, line3 * smoothstep(0.20, 0.02, shade) * 0.82);
-      hatch *= (1.0 - clearGlyphZone);
-
-      vec3 col = mix(vellum, ironInk, hatch);
-      float penEdge = smoothstep(0.042, 0.010, v_edgeDist) * (1.0 - glyphMask);
-      col = mix(col, ironInk, penEdge * 0.86);
-
-      float innerFrame = smoothstep(0.095, 0.080, v_edgeDist) * smoothstep(0.065, 0.080, v_edgeDist) * (1.0 - clearGlyphZone);
-      col = mix(col, ironInk, innerFrame * 0.35);
-
-      bool redInkGlyph = isMaxFace || isWinFace;
-      col = mix(col, vellum, moatMask * 0.85);
-      col = mix(col, redInkGlyph ? cinnabar : ironInk, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) col = mix(vellum * 0.88, col, 0.76);
-
-      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 0) {
-      // [6: atelier] 绅士赌桌：手工线性拉丝做旧黄铜 & 传世猛犸骨瓷双材质
-      bool isBrass = ((u_dieIndex & 1) == 0);
-      vec3 env = sampleStudioEnv(R, 0);
-      float antiGlare = 1.0 - glyphMask * 0.92;
-
-      if (isBrass) {
-        float brushFine = sin(v_uv.x * 260.0 + noise3(v_localPos * 12.0) * 1.8) * 0.5 + 0.5;
-        float patinaNoise = noise3(v_localPos * 5.2);
-        float edgePolish = clamp(bevelMask * 0.95 + ridgeLine * 0.85 + smoothstep(0.13, 0.015, v_edgeDist) * 0.48, 0.0, 1.0);
-
-        vec3 agedBronze    = vec3(0.45, 0.32, 0.14) * (0.88 + 0.22 * patinaNoise);
-        vec3 polishedBrass = vec3(0.95, 0.78, 0.43);
-        vec3 metalAlbedo   = mix(agedBronze, polishedBrass, edgePolish * (1.0 - glyphMask));
-        metalAlbedo *= (0.97 + 0.055 * brushFine * (1.0 - glyphMask));
-
-        vec3 enamelInk = (isMaxFace || (isWinFace && u_tier == 1))
-          ? vec3(0.95, 0.91, 0.82)
-          : vec3(0.025, 0.023, 0.022);
-        float edgeLip = clamp(abs(bumpSlope) * 1.6, 0.0, 1.0) * (1.0 - glyphMask);
-        metalAlbedo = mix(metalAlbedo, polishedBrass * 1.12, edgeLip * 0.58);
-
-        float rough = mix(0.28 - edgePolish * 0.14 + brushFine * 0.04, 0.22, glyphMask);
-        float metal = mix(0.88, 0.04, glyphMask);
-
-        vec3 F0 = mix(vec3(0.04), metalAlbedo, metal);
-        vec3 F  = F0 + (1.0 - F0) * fresnel;
-        float specPow = mix(98.0, 18.0, rough);
-        float spec1 = pow(max(dot(N, H1), 0.0), specPow) * 1.48;
-        float chamferGlint = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 48.0) * 1.9;
-
-        vec3 base = mix(metalAlbedo, enamelInk, glyphMask);
-        vec3 diffuse = base * (1.0 - metal * 0.82) * (0.34 + 0.78 * diff1 + 0.25 * diff2);
-        vec3 specular = (F * env * (1.0 - rough * 0.42) + F * (spec1 + chamferGlint) * vec3(1.15, 1.02, 0.84)) * antiGlare;
-        specular += vec3(0.06) * pow(max(dot(v_faceN, H1), 0.0), 64.0) * glyphMask;
-
-        fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-        return;
-      } else {
-        float boneGrain = sin((v_localPos.x * 15.0 + v_localPos.y * 13.0) + noise3(v_localPos * 4.5) * 2.2) * 0.5 + 0.5;
-        vec3 ivory = vec3(0.92, 0.875, 0.78) - vec3(0.03, 0.036, 0.045) * boneGrain * 0.48;
-        float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);
-
-        vec3 brassTrim = vec3(0.84, 0.67, 0.34);
-        float trimMask = ridgeLine * 0.82 * (1.0 - glyphMask);
-        vec3 inkCol = isMaxFace ? vec3(0.62, 0.12, 0.09) : vec3(0.09, 0.07, 0.055);
-
-        vec3 col = ivory * (0.44 + 0.66 * wrapDiff + 0.18 * diff2);
-        col = mix(col, brassTrim * (0.45 + 0.75 * diff1) + env * 0.38, trimMask);
-        col = mix(col, inkCol, glyphMask);
-        float spec = pow(max(dot(N, H1), 0.0), 54.0) * 0.26 * antiGlare;
-        col += vec3(1.0, 0.96, 0.88) * spec + env * fresnel * 0.14 * antiGlare;
-
-        fragColor = vec4(applyContestSideTint(col * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-        return;
-      }
-    }
-
-    if (v2 == 3) {
-      // [9: urushi] 京都黑漆：正朱砂推光大漆 / 吕色乌漆 + 夜光贝螺钿棱镶 + 金泥莳绘
-      bool isShuRed = ((u_dieIndex & 1) == 0);
-      vec3 env = sampleStudioEnv(R, 3);
-
-      float depthCloud = noise3(v_localPos * 5.2) * 0.10;
-      vec3 lacquerBase = isShuRed
-        ? vec3(0.56, 0.075, 0.054) * (0.90 + depthCloud)
-        : vec3(0.018, 0.015, 0.017) + vec3(0.012, 0.008, 0.010) * depthCloud;
-
-      float pearlGrain = noise3(v_localPos * 18.0);
-      float radenMask = smoothstep(0.028, 0.005, v_edgeDist) * (1.0 - glyphMask);
-      float pearlPhase = NdotV * 2.8 + pearlGrain * 4.5 + float(v_faceIdx) * 0.7;
-      vec3 motherOfPearl = vec3(0.74, 0.82, 0.80) + 0.22 * cos(pearlPhase + vec3(0.0, 1.85, 3.5));
-
-      float goldSparkle = noise3(v_worldPos * 26.0) * 0.14;
-      vec3 makieGold = (isWinFace ? vec3(0.96, 0.80, 0.42) : vec3(0.88, 0.70, 0.32)) + goldSparkle;
-      if (!isShuRed && isMaxFace) {
-        makieGold = vec3(0.80, 0.15, 0.11);
-      }
-
-      vec3 diffuse = lacquerBase * (0.38 + 0.72 * diff1 + 0.22 * diff2);
-      diffuse = mix(diffuse, motherOfPearl * (0.55 + 0.55 * diff1), radenMask * 0.82);
-      diffuse = mix(diffuse, makieGold * (0.60 + 0.58 * diff1), glyphMask);
-
-      float clearcoatSpec = pow(max(dot(N, H1), 0.0), 148.0) * 1.65 * (1.0 - glyphMask * 0.85);
-      float coatFresnel = 0.04 + 0.96 * fresnel;
-      vec3 specular = (env * coatFresnel * 0.42 + vec3(1.2, 1.12, 1.0) * clearcoatSpec) * (1.0 - glyphMask * 0.75);
-      specular += makieGold * pow(max(dot(N, H1), 0.0), 26.0) * 0.42 * glyphMask;
-
-      fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 4) {
-      // [10: bauhaus] 包豪斯白瓷：哑光氧化锆白瓷 / 石墨铝 + 博朗信号橙
-      bool isGraphite = ((u_dieIndex % 3) == 1);
-      vec3 braunOrange = u_tier == 5 ? vec3(0.84, 0.14, 0.14) : vec3(1.0, 0.30, 0.0);
-
-      vec3 ceramicWhite = vec3(0.96, 0.955, 0.942);
-      vec3 graphiteBody = vec3(0.14, 0.145, 0.156);
-
-      bool orangeCap = isMaxFace && !isGraphite;
-      vec3 bodyAlbedo = orangeCap ? braunOrange : (isGraphite ? graphiteBody : ceramicWhite);
-      vec3 glyphAlbedo = orangeCap
-        ? ceramicWhite
-        : (isMaxFace || (isWinFace && u_tier == 1))
-          ? braunOrange
-          : (isGraphite ? ceramicWhite : vec3(0.10, 0.105, 0.115));
-
-      float softLight = 0.58 + 0.44 * max(dot(v_faceN, L1), 0.0) + 0.18 * max(dot(v_faceN, L2), 0.0);
-      float bevelSheen = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 22.0) * (isGraphite ? 0.22 : 0.14);
-
-      vec3 col = bodyAlbedo * softLight + vec3(bevelSheen);
-      if (isWinFace && !orangeCap) {
-        float ringD = abs(length(v_uv - 0.5) - 0.42);
-        float ringM = smoothstep(0.015, 0.005, ringD) * (1.0 - glyphMask);
-        col = mix(col, braunOrange, ringM * 0.85);
-      }
-      col = mix(col, glyphAlbedo * (0.76 + 0.28 * max(dot(v_faceN, L1), 0.0)), glyphMask);
-      if (u_settled > 0.5 && !isWinFace) col *= 0.85;
-
-      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    // [11: murano] 深海星仪：威尼斯微磨砂海琉璃 & 斯涅尔真实背景星轨折射
-    if (v2 == 6) {
-      // [12] 剧场切卡 · 化物语赛璐璐高反差黑白红双色骰
-      bool isIvory = (u_dieIndex % 2) == 1;
-      vec3 crimson = vec3(0.88, 0.11, 0.16);
-      vec3 gold = vec3(0.96, 0.76, 0.28);
-
-      float ndl = dot(N, L1);
-      float celBand = ndl > 0.58 ? 1.0 : (ndl > 0.16 ? 0.64 : 0.30);
-
-      vec3 bodyHi = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.14, 0.135, 0.16);
-      vec3 bodyMid = isIvory ? vec3(0.84, 0.81, 0.77) : vec3(0.075, 0.072, 0.09);
-      vec3 bodyLo = isIvory ? vec3(0.64, 0.61, 0.58) : vec3(0.032, 0.030, 0.042);
-
-      vec3 body = celBand > 0.8 ? bodyHi : (celBand > 0.45 ? bodyMid : bodyLo);
-      if (celBand < 0.45) {
-        float hatch = smoothstep(0.15, 0.0, abs(fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16) - 0.5) - 0.32);
-        body = mix(body, isIvory ? vec3(0.46, 0.44, 0.43) : vec3(0.018, 0.016, 0.024), hatch * 0.38);
-      }
-
-      vec3 edgeCol = isIvory ? vec3(0.08, 0.07, 0.09) : crimson;
-      body = mix(body, edgeCol, ridgeLine * (isIvory ? 0.78 : 0.62) * (1.0 - glyphMask));
-
-      float inkRim = smoothstep(0.30, 0.14, NdotV);
-      body = mix(body, isIvory ? vec3(0.04, 0.035, 0.05) : vec3(0.92, 0.14, 0.20) * 0.55, inkRim * 0.78);
-
-      vec3 glyphCol = isIvory ? vec3(0.06, 0.055, 0.07) : vec3(0.96, 0.94, 0.90);
-      if (isMaxFace || (u_settled > 0.5 && isWinFace && u_tier == 1)) {
-        glyphCol = u_tier == 1 && u_settled > 0.5 ? mix(crimson, gold, 0.45) : crimson;
-      } else if (!isIvory && isWinFace && u_settled > 0.5) {
-        glyphCol = vec3(1.0, 0.98, 0.95);
-      }
-
-      vec3 moatCol = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.03, 0.028, 0.04);
-      body = mix(body, moatCol, moatMask * 0.82);
-      body = mix(body, glyphCol, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) body *= 0.80;
-
-      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    vec3 env = sampleStudioEnv(R, 5);
-    vec3 refrDir = refract(-V, N, 1.0 / 1.51);
-    float tFloor = -v_worldPos.z / min(-0.18, refrDir.z);
-    vec2 refrHit = v_worldPos.xy + refrDir.xy * tFloor;
-    vec2 refrP = refrHit * 0.0038;
-
-    float refrAstro = refractedAstrolabe(refrP);
-    float refrSlate = noise3(vec3(refrHit * 0.03, 1.0));
-    vec3 transmittedBg = mix(vec3(0.035, 0.09, 0.155), vec3(0.085, 0.19, 0.27), refrSlate)
-                       + vec3(0.78, 0.90, 0.96) * refrAstro * 0.88;
-
-    float thickness = mix(1.0, 0.35, fresnel);
-    float internalVeil = noise3(v_localPos * 4.8 - V * 0.28) * 0.5 + noise3(v_localPos * 11.0) * 0.25;
-    vec3 glassTint = u_tier == 5
-      ? mix(vec3(0.42, 0.35, 0.68), vec3(0.14, 0.08, 0.28), thickness)
-      : mix(vec3(0.58, 0.88, 0.90), vec3(0.07, 0.27, 0.38), thickness);
-
-    vec3 body = transmittedBg * glassTint * 1.48 + glassTint * internalVeil * 0.22;
-    body += vec3(0.58, 0.84, 0.88) * pow(1.0 - NdotV, 2.6) * 0.35;
-
-    vec3 silverTrim = vec3(0.78, 0.84, 0.90);
-    vec3 silverGlyph = isWinFace ? vec3(0.99, 1.0, 1.0) : vec3(0.90, 0.95, 0.99);
-    float tightShadow = clamp(abs(bumpSlope) * 1.4, 0.0, 1.0) * (1.0 - glyphMask);
-    body = mix(body, vec3(0.02, 0.08, 0.14), tightShadow * 0.65);
-    body = mix(body, silverTrim * (0.46 + 0.64 * diff1) + env * 0.35, ridgeLine * 0.72 * (1.0 - glyphMask));
-    body = mix(body, silverGlyph, glyphMask);
-
-    float antiGlare = 1.0 - glyphMask * 0.94;
-    float spec = pow(max(dot(N, H1), 0.0), 78.0) * 1.35;
-    vec3 specular = (env * (0.06 + 0.82 * fresnel) * 0.52 + vec3(1.15, 1.25, 1.3) * spec) * antiGlare;
-
-    fragColor = vec4(applyContestSideTint((body + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-    return;
-  }
-
-  // ==========================================================================
-  // 幻想皮肤管线 (theme 0..5)
-  // ==========================================================================
-  float bevelMask = 1.0 - smoothstep(0.008, 0.052, v_edgeDist);
-  float ridgeLine = smoothstep(0.032, 0.004, v_edgeDist);
-  vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * 0.55));
-  N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.52));
-
-  float NdotV = max(dot(N, V), 0.001);
-  vec3 R = reflect(-V, N);
-  float fresnel = pow(1.0 - NdotV, 4.0);
-
-  vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));
-  vec3 L2 = normalize(vec3(0.65, 0.52, 0.55));
-  float diff1 = max(dot(N, L1), 0.0);
-  float diff2 = max(dot(N, L2), 0.0);
-  vec3 H1 = normalize(L1 + V);
-  vec3 H2 = normalize(L2 + V);
-
-  bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);
-  float winPulse = isWinFace ? (1.25 + 0.22 * sin(u_time * 6.5)) : 1.0;
-
-  vec3 localView = v_localPos - V * 0.36;
-  float interiorNoise = noise3(localView * 3.8 + vec3(u_time * 0.25, -u_time * 0.18, u_time * 0.15));
-  float interiorFine  = noise3(localView * 8.2 - vec3(0.0, u_time * 0.4, 0.0));
-
-  vec3 baseColor = vec3(0.04);
-  vec3 emissive  = vec3(0.0);
-  float roughness = 0.15;
-  float metallic  = 0.1;
-  float clearZone = clamp(glyphMask + moatMask * 0.95, 0.0, 1.0);
-
-  if (u_theme == 0) {
-    vec3 deepNebula = mix(vec3(0.008, 0.006, 0.024), vec3(0.08, 0.03, 0.18), interiorNoise) * (1.0 - clearZone);
-    deepNebula += vec3(0.45, 0.28, 0.08) * pow(interiorFine, 4.0) * 0.35 * (1.0 - clearZone);
-    deepNebula = mix(deepNebula, vec3(0.004, 0.003, 0.010), moatMask);
-
-    vec3 rimGold  = vec3(0.95, 0.70, 0.22);
-    vec3 numColor = isWinFace ? vec3(1.0, 0.94, 0.68) : vec3(0.98, 0.84, 0.42);
-    baseColor = mix(deepNebula, rimGold, ridgeLine * 0.85 * (1.0 - clearZone));
-    baseColor = mix(baseColor, numColor, glyphMask);
-    metallic  = mix(0.08, 0.88, ridgeLine * (1.0 - clearZone));
-    roughness = mix(0.10, 0.45, glyphMask);
-
-    vec3 auraCol = u_tier == 5 ? vec3(2.1, 0.28, 3.0) : vec3(2.4, 1.52, 0.38);
-    emissive = auraCol * (ridgeLine * 0.52 * winPulse) * (1.0 - clearZone)
-             + numColor * (glyphMask * 0.42);
-  } else if (u_theme == 1) {
-    float faceNdotV = max(dot(v_faceN, V), 0.001);
-    vec3 irid = spectralIridescence(faceNdotV, float(v_faceIdx) * 0.13 + u_time * 0.05);
-    vec3 refractedCore = mix(vec3(0.016, 0.082, 0.215), irid * 0.30, (0.34 + 0.10 * interiorFine) * (1.0 - clearZone));
-    refractedCore = mix(refractedCore, vec3(0.005, 0.015, 0.045), moatMask);
-
-    vec3 numCol = vec3(0.99, 1.0, 1.0);
-    baseColor = mix(refractedCore, numCol, glyphMask);
-    roughness = mix(0.06, 0.42, glyphMask);
-    metallic  = 0.12 * (1.0 - glyphMask);
-    emissive  = irid * (fresnel * 0.42 + ridgeLine * 0.9) * (1.0 - clearZone)
-              + numCol * (glyphMask * 0.62);
-  } else if (u_theme == 2) {
-    float coreHeat = pow(clamp(interiorNoise * 0.65 + interiorFine * 0.55, 0.0, 1.0), 2.2);
-    vec3 magmaCore = mix(vec3(1.6, 0.18, 0.01), vec3(3.8, 1.85, 0.32), coreHeat);
-    float fissure = smoothstep(0.66, 0.88, interiorFine) * (1.0 - bevelMask * 0.5) * (1.0 - clearZone);
-
-    vec3 ironBody = mix(vec3(0.022, 0.018, 0.017), vec3(0.004, 0.003, 0.003), moatMask);
-    vec3 hotNum   = isWinFace ? vec3(1.0, 0.95, 0.72) : vec3(1.0, 0.86, 0.48);
-    baseColor = mix(ironBody, hotNum, glyphMask);
-    metallic  = mix(0.62, 0.10, clearZone);
-    roughness = 0.34;
-    emissive  = magmaCore * (fissure * 0.85 + ridgeLine * 0.88) * (1.0 - clearZone)
-              + hotNum * (glyphMask * 0.44);
-  } else if (u_theme == 3) {
-    float scanPlane = exp(-abs(fract(v_worldPos.z * 0.035 - u_time * 0.85) - 0.5) * 18.0) * (1.0 - clearZone);
-    vec3 holoTint = (v_faceIdx & 1) == 0 ? vec3(0.05, 2.2, 2.5) : vec3(2.4, 0.18, 1.75);
-    vec3 body = mix(vec3(0.010, 0.016, 0.038), vec3(0.002, 0.004, 0.010), moatMask);
-    vec3 cyberNum = isWinFace ? vec3(0.95, 1.0, 1.0) : vec3(0.55, 0.98, 1.0);
-
-    baseColor = mix(body, cyberNum, glyphMask);
-    roughness = mix(0.09, 0.40, glyphMask);
-    metallic  = 0.20 * (1.0 - clearZone);
-    emissive  = holoTint * (ridgeLine * 1.25 + scanPlane * 0.48) * (1.0 - clearZone)
-              + cyberNum * (glyphMask * 0.44);
-  } else if (u_theme == 4) {
-    float jadeCloud = interiorNoise * 0.09 * (1.0 - clearZone);
-    vec3 jadeBody = vec3(0.91, 0.92, 0.88) - vec3(0.05, 0.03, 0.04) * jadeCloud;
-    float wrapDiff = max(0.0, (dot(N, L1) + 0.55) / 1.55);
-    float backTrans = pow(clamp(dot(V, -L1), 0.0, 1.0), 2.5) * 0.34;
-    jadeBody *= (0.52 + 0.64 * wrapDiff + backTrans * vec3(0.88, 1.02, 0.92));
-    jadeBody = mix(jadeBody, vec3(0.97, 0.97, 0.94), moatMask * 0.72);
-
-    bool useCinnabar = isWinFace || (u_tier == 1 && v_faceIdx == u_winningFace) || (v_faceIdx == 0);
-    vec3 inkCol = useCinnabar ? vec3(0.68, 0.04, 0.04) : vec3(0.02, 0.025, 0.032);
-    vec3 trimGold = vec3(0.74, 0.56, 0.24);
-
-    baseColor = mix(jadeBody, trimGold, ridgeLine * 0.78 * (1.0 - clearZone));
-    baseColor = mix(baseColor, inkCol, glyphMask);
-    roughness = mix(0.16, 0.82, glyphMask);
-    metallic  = ridgeLine * 0.65 * (1.0 - clearZone);
-  } else {
-    float vein = pow(1.0 - abs(interiorFine * 2.0 - 1.0), 6.0) * (1.0 - clearZone);
-    vec3 bone = mix(vec3(0.015, 0.026, 0.032), vec3(0.06, 0.10, 0.09), interiorNoise * (1.0 - clearZone));
-    bone = mix(bone, vec3(0.003, 0.006, 0.008), moatMask);
-    vec3 voidNum = u_tier == 5 ? vec3(0.96, 0.78, 1.0) : vec3(0.78, 1.0, 0.92);
-
-    baseColor = mix(bone, voidNum, glyphMask);
-    roughness = mix(0.18, 0.42, glyphMask);
-    metallic  = 0.16 * (1.0 - clearZone);
-    vec3 voidGlow = u_tier == 5 ? vec3(1.9, 0.28, 2.8) : vec3(0.22, 2.2, 1.72);
-    emissive = voidGlow * (vein * 0.48 + ridgeLine * 0.68 * winPulse) * (1.0 - clearZone)
-             + voidNum * (glyphMask * 0.42);
-  }
-
-  if (u_settled > 0.5) {
-    float faceFocus = isWinFace ? 1.0 : 0.42;
-    baseColor *= faceFocus;
-    emissive *= faceFocus;
-  }
-
-  float specPow = mix(128.0, 14.0, roughness);
-  float spec1 = pow(max(dot(N, H1), 0.0), specPow) * (1.8 - roughness);
-  float spec2 = pow(max(dot(N, H2), 0.0), specPow * 0.6) * 0.65;
-
-  vec3 F0 = mix(vec3(0.045), baseColor, metallic);
-  vec3 F  = F0 + (1.0 - F0) * fresnel;
-  vec3 env = sampleEnvMap(R, u_theme);
-
-  vec3 diffuse = baseColor * (1.0 - metallic * 0.85) * (0.34 + 0.74 * diff1 + 0.24 * diff2);
-  if (u_theme == 4 || glyphMask > 0.35) {
-    diffuse = baseColor * (1.0 - metallic * 0.5);
-  }
-  float antiGlare = 1.0 - clamp(glyphMask * 0.98 + moatMask * 0.85, 0.0, 0.98);
-  vec3 specular = (F * env * (1.0 - roughness * 0.55) + (F + 0.18) * (spec1 * vec3(1.35, 1.25, 1.1) + spec2 * vec3(0.8, 0.95, 1.2))) * antiGlare;
-
-  specular += F * bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 42.0) * 1.75 * antiGlare;
-
-  vec3 finalHDR = applyContestSideTint(diffuse + specular + emissive, glyphMask, ridgeLine, fresnel);
-  fragColor = vec4(max(finalHDR, vec3(0.0)), 1.0);
-}
-`
+const DICE_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.122630a1") ?? "#version 300 es\nprecision highp float;\nin vec3 v_worldPos;\nin vec3 v_localPos;\nin vec3 v_faceN;\nin vec3 v_smoothN;\nin vec3 v_tan;\nin vec3 v_bitan;\nin vec2 v_uv;\nin float v_edgeDist;\nflat in int v_faceIdx;\n\nout vec4 fragColor;\n\nuniform sampler2D u_atlas;\nuniform vec3 u_camPos;\nuniform float u_time;\nuniform int u_theme;\nuniform int u_tier;\nuniform int u_dieIndex;\nuniform int u_contestSide; // 0: normal, 1: ally (left/emerald), 2: rival (right/crimson)\nuniform int u_winningFace;\nuniform int u_maxFaceIdx;\nuniform int u_styleAtlasOffset;\nuniform float u_settled;\nuniform float u_climax;\nuniform int u_faceTiles[20];\n\nconst float PI = 3.14159265359;\n\nvec3 applyContestSideTint(vec3 col, float glyphMask, float edgeLine, float rim) {\n  if (u_contestSide == 1) {\n    vec3 bodyTint = col * vec3(0.84, 1.06, 0.96) + vec3(0.01, 0.04, 0.03);\n    col = mix(col, bodyTint, 0.36 * (1.0 - glyphMask));\n    col += vec3(0.22, 0.88, 0.64) * (edgeLine * 0.34 + rim * 0.28) * (1.0 - glyphMask * 0.7);\n  } else if (u_contestSide == 2) {\n    vec3 bodyTint = col * vec3(1.18, 0.60, 0.54) + vec3(0.14, 0.02, 0.02);\n    col = mix(col, bodyTint, 0.54 * (1.0 - glyphMask));\n    col += vec3(0.98, 0.34, 0.24) * (edgeLine * 0.44 + rim * 0.34) * (1.0 - glyphMask * 0.7);\n  }\n  return max(col, vec3(0.0));\n}\n\nfloat hash31(vec3 p) {\n  p = fract(p * 0.1031);\n  p += dot(p, p.yzx + 33.33);\n  return fract((p.x + p.y) * p.z);\n}\n\nfloat noise3(vec3 x) {\n  vec3 i = floor(x);\n  vec3 f = fract(x);\n  f = f * f * (3.0 - 2.0 * f);\n  return mix(\n    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),\n        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),\n    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),\n        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),\n    f.z\n  );\n}\n\nfloat bayer4x4(vec2 fragCoord) {\n  ivec2 p = ivec2(mod(fragCoord, 4.0));\n  int idx = p.y * 4 + p.x;\n  const float m[16] = float[16](\n     0.0,  8.0,  2.0, 10.0,\n    12.0,  4.0, 14.0,  6.0,\n     3.0, 11.0,  1.0,  9.0,\n    15.0,  7.0, 13.0,  5.0\n  );\n  return (m[idx] + 0.5) / 16.0;\n}\n\nfloat refractedAstrolabe(vec2 p) {\n  float r = length(p);\n  float aa = 0.009;\n  float rings = smoothstep(aa, 0.0, abs(r - 0.94))\n              + smoothstep(aa, 0.0, abs(r - 0.58))\n              + smoothstep(aa, 0.0, abs(r - 0.26));\n  float rEcl = length(p - vec2(0.0, 0.16));\n  float ecl = smoothstep(aa * 1.1, 0.0, abs(rEcl - 0.68)) * step(r, 0.94);\n  float axes = (smoothstep(aa, 0.0, abs(p.x)) + smoothstep(aa, 0.0, abs(p.y))) * step(r, 0.94) * 0.5;\n  return clamp(rings + ecl + axes, 0.0, 1.0);\n}\n\nvec3 sampleStudioEnv(vec3 R, int v2Theme) {\n  float up = clamp(R.z * 0.5 + 0.5, 0.0, 1.0);\n  float softboxMain = smoothstep(0.76, 0.96, dot(R, normalize(vec3(-0.42, -0.36, 0.83))));\n  float softboxFill = smoothstep(0.70, 0.94, dot(R, normalize(vec3(0.64, 0.28, 0.71))));\n\n  if (v2Theme == 0) {\n    vec3 env = mix(vec3(0.04, 0.11, 0.07), vec3(0.24, 0.19, 0.13), up);\n    return env + vec3(2.15, 1.82, 1.32) * softboxMain + vec3(0.95, 0.85, 0.72) * softboxFill * 0.65;\n  }\n  if (v2Theme == 3) {\n    vec3 env = mix(vec3(0.03, 0.02, 0.02), vec3(0.18, 0.15, 0.13), up);\n    return env + vec3(2.45, 2.25, 1.95) * softboxMain + vec3(0.9, 0.55, 0.35) * softboxFill * 0.45;\n  }\n  if (v2Theme == 4) {\n    vec3 env = mix(vec3(0.62, 0.61, 0.59), vec3(0.95, 0.95, 0.94), up);\n    return env + vec3(0.85) * softboxMain;\n  }\n  vec3 env = mix(vec3(0.04, 0.08, 0.14), vec3(0.18, 0.30, 0.42), up);\n  return env + vec3(2.1, 2.35, 2.55) * softboxMain + vec3(0.65, 1.15, 1.35) * softboxFill * 0.7;\n}\n\nvec3 sampleEnvMap(vec3 R, int theme) {\n  float horizon = pow(1.0 - abs(R.z), 4.0);\n  float studioStrip1 = smoothstep(0.86, 0.98, dot(R, normalize(vec3(-0.45, -0.35, 0.82))));\n  float studioStrip2 = smoothstep(0.80, 0.96, dot(R, normalize(vec3(0.62, 0.25, 0.74))));\n  vec3 baseEnv = theme == 4\n    ? mix(vec3(0.35, 0.34, 0.31), vec3(0.88, 0.85, 0.78), clamp(R.z * 0.5 + 0.5, 0.0, 1.0))\n    : mix(vec3(0.03, 0.04, 0.09), vec3(0.14, 0.18, 0.32), clamp(R.z * 0.5 + 0.5, 0.0, 1.0));\n  vec3 rimTint = theme == 0 ? vec3(1.6, 1.05, 0.35)\n               : theme == 1 ? vec3(0.55, 1.65, 2.3)\n               : theme == 2 ? vec3(2.2, 0.55, 0.1)\n               : theme == 3 ? vec3(0.15, 1.9, 2.2)\n               : theme == 4 ? vec3(0.95, 0.90, 0.82)\n                            : vec3(0.45, 1.85, 1.45);\n  return baseEnv + rimTint * horizon * 0.65 + vec3(3.2, 3.0, 2.7) * studioStrip1 + rimTint * studioStrip2 * 1.4;\n}\n\nvec3 spectralIridescence(float cosTheta, float phase) {\n  return 0.5 + 0.5 * cos(6.28318 * (cosTheta * 1.65 + phase + vec3(0.0, 0.33, 0.67)));\n}\n\nvoid main() {\n  vec3 V = normalize(u_camPos - v_worldPos);\n\n  float glyphMask = 0.0;\n  float moatMask  = 0.0;\n  float bumpSlope = 0.0;\n\n  if (v_uv.x > 0.03 && v_uv.x < 0.97 && v_uv.y > 0.03 && v_uv.y < 0.97) {\n    int localTile = u_faceTiles[clamp(v_faceIdx, 0, 19)];\n    int globalTile = clamp(u_styleAtlasOffset + localTile, 0, 255);\n    vec2 tileOrigin = vec2(float(globalTile & 15), float(globalTile >> 4)) * 0.0625;\n    vec2 atlasUV = tileOrigin + clamp(v_uv, 0.025, 0.975) * 0.0625;\n    vec4 tex = texture(u_atlas, atlasUV);\n\n    if (u_theme == 7) {\n      glyphMask = step(0.48, tex.r);\n      moatMask  = clamp(step(0.42, tex.g) - glyphMask, 0.0, 1.0);\n      bumpSlope = 0.0;\n    } else {\n      float aa = max(0.035, fwidth(tex.r) * 0.82);\n      glyphMask = smoothstep(0.54 - aa, 0.54 + aa, tex.r);\n      moatMask  = clamp(smoothstep(0.32, 0.58, tex.g) - glyphMask, 0.0, 1.0);\n      bumpSlope = (tex.b * 2.0 - 1.0);\n    }\n  }\n\n  // ==========================================================================\n  // 典藏级六大跨媒介艺术皮肤 (theme 6..11)\n  // ==========================================================================\n  if (u_theme >= 6) {\n    int v2 = u_theme - 6;\n    float bevelSpan = v2 == 1 ? 0.018 : (v2 == 0 ? 0.056 : (v2 == 4 ? 0.046 : 0.052));\n    float bevelMask = 1.0 - smoothstep(0.006, bevelSpan, v_edgeDist);\n    float ridgeLine = smoothstep(0.034, 0.004, v_edgeDist);\n    vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * (v2 == 1 ? 0.15 : 0.62)));\n\n    if (v2 != 1 && v2 != 2) {\n      N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.45));\n    }\n\n    vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));\n    vec3 L2 = normalize(vec3(0.65, 0.50, 0.57));\n    float diff1 = max(dot(N, L1), 0.0);\n    float diff2 = max(dot(N, L2), 0.0);\n    float NdotV = max(dot(N, V), 0.001);\n    vec3 R = reflect(-V, N);\n    vec3 H1 = normalize(L1 + V);\n    float fresnel = pow(1.0 - NdotV, 4.0);\n\n    bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);\n    bool isMaxFace = (v_faceIdx == u_maxFaceIdx);\n    float objIdAlpha = float(u_dieIndex + 1) / 32.0;\n    float focusDim = (u_settled > 0.5 && !isWinFace) ? 0.72 : 1.0;\n\n    if (v2 == 1) {\n      // [7: pixel] 勇者地牢：纯阶梯像素着色 + Bayer 抖动 + 1px 清脆棱线\n      float faceLit = max(dot(v_faceN, L1), 0.0) * 0.82 + max(dot(v_faceN, L2), 0.0) * 0.25;\n      float dither = bayer4x4(gl_FragCoord.xy);\n      int shadeBand = int(clamp(floor(faceLit * 3.4 + dither), 0.0, 3.0));\n\n      int pal = u_dieIndex & 3;\n      vec3 cDark, cMid, cBright, cRim;\n      if (pal == 0) {\n        cDark = vec3(0.28, 0.05, 0.11); cMid = vec3(0.58, 0.11, 0.19);\n        cBright = vec3(0.86, 0.22, 0.26); cRim = vec3(1.0, 0.58, 0.45);\n      } else if (pal == 1) {\n        cDark = vec3(0.06, 0.13, 0.34); cMid = vec3(0.13, 0.29, 0.64);\n        cBright = vec3(0.24, 0.52, 0.88); cRim = vec3(0.62, 0.86, 1.0);\n      } else if (pal == 2) {\n        cDark = vec3(0.05, 0.24, 0.16); cMid = vec3(0.11, 0.48, 0.30);\n        cBright = vec3(0.22, 0.74, 0.44); cRim = vec3(0.68, 0.96, 0.68);\n      } else {\n        cDark = vec3(0.32, 0.16, 0.05); cMid = vec3(0.64, 0.36, 0.09);\n        cBright = vec3(0.92, 0.62, 0.16); cRim = vec3(1.0, 0.88, 0.48);\n      }\n\n      vec3 body = shadeBand >= 3 ? cRim : (shadeBand == 2 ? cBright : (shadeBand == 1 ? cMid : cDark));\n      if (v_edgeDist < 0.036 && glyphMask < 0.5 && moatMask < 0.5) {\n        body = faceLit > 0.32 ? cRim : cDark * 0.65;\n      }\n\n      vec3 pixInk = (isMaxFace || (isWinFace && u_tier == 1))\n        ? vec3(1.0, 0.90, 0.32)\n        : vec3(0.98, 0.96, 0.90);\n      body = mix(body, vec3(0.06, 0.04, 0.09), moatMask);\n      body = mix(body, pixInk, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) body *= 0.68;\n\n      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 2) {\n      // [8: etching] 达芬奇手稿：实时三层钢笔交叉排线阴影 + 朱砂墨刻\n      float paperNoise = noise3(v_localPos * 14.0) * 0.035;\n      vec3 vellum = vec3(0.945, 0.898, 0.808) - paperNoise;\n      vec3 ironInk = vec3(0.135, 0.102, 0.078);\n      vec3 cinnabar = vec3(0.715, 0.175, 0.125);\n\n      float shade = clamp(dot(v_faceN, L1) * 0.78 + dot(v_faceN, L2) * 0.22, 0.0, 1.0);\n      vec2 hUV = v_uv * 44.0 + vec2(float(v_faceIdx) * 3.7, float(u_dieIndex) * 2.3);\n      float w1 = sin((hUV.x + hUV.y * 0.85) * PI);\n      float w2 = sin((hUV.x * 0.85 - hUV.y) * PI);\n      float w3 = sin((hUV.y * 1.35 + hUV.x * 0.25) * PI);\n\n      float aaH = clamp(fwidth(hUV.x) * 1.6, 0.08, 0.45);\n      float line1 = smoothstep(0.36 + aaH, 0.36 - aaH, abs(w1));\n      float line2 = smoothstep(0.34 + aaH, 0.34 - aaH, abs(w2));\n      float line3 = smoothstep(0.32 + aaH, 0.32 - aaH, abs(w3));\n\n      float hatch = 0.0;\n      float clearGlyphZone = clamp(glyphMask + moatMask * 0.92, 0.0, 1.0);\n      if (shade < 0.72) hatch = max(hatch, line1 * smoothstep(0.72, 0.45, shade) * 0.62);\n      if (shade < 0.44) hatch = max(hatch, line2 * smoothstep(0.44, 0.20, shade) * 0.72);\n      if (shade < 0.20) hatch = max(hatch, line3 * smoothstep(0.20, 0.02, shade) * 0.82);\n      hatch *= (1.0 - clearGlyphZone);\n\n      vec3 col = mix(vellum, ironInk, hatch);\n      float penEdge = smoothstep(0.042, 0.010, v_edgeDist) * (1.0 - glyphMask);\n      col = mix(col, ironInk, penEdge * 0.86);\n\n      float innerFrame = smoothstep(0.095, 0.080, v_edgeDist) * smoothstep(0.065, 0.080, v_edgeDist) * (1.0 - clearGlyphZone);\n      col = mix(col, ironInk, innerFrame * 0.35);\n\n      bool redInkGlyph = isMaxFace || isWinFace;\n      col = mix(col, vellum, moatMask * 0.85);\n      col = mix(col, redInkGlyph ? cinnabar : ironInk, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) col = mix(vellum * 0.88, col, 0.76);\n\n      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 0) {\n      // [6: atelier] 绅士赌桌：手工线性拉丝做旧黄铜 & 传世猛犸骨瓷双材质\n      bool isBrass = ((u_dieIndex & 1) == 0);\n      vec3 env = sampleStudioEnv(R, 0);\n      float antiGlare = 1.0 - glyphMask * 0.92;\n\n      if (isBrass) {\n        float brushFine = sin(v_uv.x * 260.0 + noise3(v_localPos * 12.0) * 1.8) * 0.5 + 0.5;\n        float patinaNoise = noise3(v_localPos * 5.2);\n        float edgePolish = clamp(bevelMask * 0.95 + ridgeLine * 0.85 + smoothstep(0.13, 0.015, v_edgeDist) * 0.48, 0.0, 1.0);\n\n        vec3 agedBronze    = vec3(0.45, 0.32, 0.14) * (0.88 + 0.22 * patinaNoise);\n        vec3 polishedBrass = vec3(0.95, 0.78, 0.43);\n        vec3 metalAlbedo   = mix(agedBronze, polishedBrass, edgePolish * (1.0 - glyphMask));\n        metalAlbedo *= (0.97 + 0.055 * brushFine * (1.0 - glyphMask));\n\n        vec3 enamelInk = (isMaxFace || (isWinFace && u_tier == 1))\n          ? vec3(0.95, 0.91, 0.82)\n          : vec3(0.025, 0.023, 0.022);\n        float edgeLip = clamp(abs(bumpSlope) * 1.6, 0.0, 1.0) * (1.0 - glyphMask);\n        metalAlbedo = mix(metalAlbedo, polishedBrass * 1.12, edgeLip * 0.58);\n\n        float rough = mix(0.28 - edgePolish * 0.14 + brushFine * 0.04, 0.22, glyphMask);\n        float metal = mix(0.88, 0.04, glyphMask);\n\n        vec3 F0 = mix(vec3(0.04), metalAlbedo, metal);\n        vec3 F  = F0 + (1.0 - F0) * fresnel;\n        float specPow = mix(98.0, 18.0, rough);\n        float spec1 = pow(max(dot(N, H1), 0.0), specPow) * 1.48;\n        float chamferGlint = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 48.0) * 1.9;\n\n        vec3 base = mix(metalAlbedo, enamelInk, glyphMask);\n        vec3 diffuse = base * (1.0 - metal * 0.82) * (0.34 + 0.78 * diff1 + 0.25 * diff2);\n        vec3 specular = (F * env * (1.0 - rough * 0.42) + F * (spec1 + chamferGlint) * vec3(1.15, 1.02, 0.84)) * antiGlare;\n        specular += vec3(0.06) * pow(max(dot(v_faceN, H1), 0.0), 64.0) * glyphMask;\n\n        fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n        return;\n      } else {\n        float boneGrain = sin((v_localPos.x * 15.0 + v_localPos.y * 13.0) + noise3(v_localPos * 4.5) * 2.2) * 0.5 + 0.5;\n        vec3 ivory = vec3(0.92, 0.875, 0.78) - vec3(0.03, 0.036, 0.045) * boneGrain * 0.48;\n        float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);\n\n        vec3 brassTrim = vec3(0.84, 0.67, 0.34);\n        float trimMask = ridgeLine * 0.82 * (1.0 - glyphMask);\n        vec3 inkCol = isMaxFace ? vec3(0.62, 0.12, 0.09) : vec3(0.09, 0.07, 0.055);\n\n        vec3 col = ivory * (0.44 + 0.66 * wrapDiff + 0.18 * diff2);\n        col = mix(col, brassTrim * (0.45 + 0.75 * diff1) + env * 0.38, trimMask);\n        col = mix(col, inkCol, glyphMask);\n        float spec = pow(max(dot(N, H1), 0.0), 54.0) * 0.26 * antiGlare;\n        col += vec3(1.0, 0.96, 0.88) * spec + env * fresnel * 0.14 * antiGlare;\n\n        fragColor = vec4(applyContestSideTint(col * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n        return;\n      }\n    }\n\n    if (v2 == 3) {\n      // [9: urushi] 京都黑漆：正朱砂推光大漆 / 吕色乌漆 + 夜光贝螺钿棱镶 + 金泥莳绘\n      bool isShuRed = ((u_dieIndex & 1) == 0);\n      vec3 env = sampleStudioEnv(R, 3);\n\n      float depthCloud = noise3(v_localPos * 5.2) * 0.10;\n      vec3 lacquerBase = isShuRed\n        ? vec3(0.56, 0.075, 0.054) * (0.90 + depthCloud)\n        : vec3(0.018, 0.015, 0.017) + vec3(0.012, 0.008, 0.010) * depthCloud;\n\n      float pearlGrain = noise3(v_localPos * 18.0);\n      float radenMask = smoothstep(0.028, 0.005, v_edgeDist) * (1.0 - glyphMask);\n      float pearlPhase = NdotV * 2.8 + pearlGrain * 4.5 + float(v_faceIdx) * 0.7;\n      vec3 motherOfPearl = vec3(0.74, 0.82, 0.80) + 0.22 * cos(pearlPhase + vec3(0.0, 1.85, 3.5));\n\n      float goldSparkle = noise3(v_worldPos * 26.0) * 0.14;\n      vec3 makieGold = (isWinFace ? vec3(0.96, 0.80, 0.42) : vec3(0.88, 0.70, 0.32)) + goldSparkle;\n      if (!isShuRed && isMaxFace) {\n        makieGold = vec3(0.80, 0.15, 0.11);\n      }\n\n      vec3 diffuse = lacquerBase * (0.38 + 0.72 * diff1 + 0.22 * diff2);\n      diffuse = mix(diffuse, motherOfPearl * (0.55 + 0.55 * diff1), radenMask * 0.82);\n      diffuse = mix(diffuse, makieGold * (0.60 + 0.58 * diff1), glyphMask);\n\n      float clearcoatSpec = pow(max(dot(N, H1), 0.0), 148.0) * 1.65 * (1.0 - glyphMask * 0.85);\n      float coatFresnel = 0.04 + 0.96 * fresnel;\n      vec3 specular = (env * coatFresnel * 0.42 + vec3(1.2, 1.12, 1.0) * clearcoatSpec) * (1.0 - glyphMask * 0.75);\n      specular += makieGold * pow(max(dot(N, H1), 0.0), 26.0) * 0.42 * glyphMask;\n\n      fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 4) {\n      // [10: bauhaus] 包豪斯白瓷：哑光氧化锆白瓷 / 石墨铝 + 博朗信号橙\n      bool isGraphite = ((u_dieIndex % 3) == 1);\n      vec3 braunOrange = u_tier == 5 ? vec3(0.84, 0.14, 0.14) : vec3(1.0, 0.30, 0.0);\n\n      vec3 ceramicWhite = vec3(0.96, 0.955, 0.942);\n      vec3 graphiteBody = vec3(0.14, 0.145, 0.156);\n\n      bool orangeCap = isMaxFace && !isGraphite;\n      vec3 bodyAlbedo = orangeCap ? braunOrange : (isGraphite ? graphiteBody : ceramicWhite);\n      vec3 glyphAlbedo = orangeCap\n        ? ceramicWhite\n        : (isMaxFace || (isWinFace && u_tier == 1))\n          ? braunOrange\n          : (isGraphite ? ceramicWhite : vec3(0.10, 0.105, 0.115));\n\n      float softLight = 0.58 + 0.44 * max(dot(v_faceN, L1), 0.0) + 0.18 * max(dot(v_faceN, L2), 0.0);\n      float bevelSheen = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 22.0) * (isGraphite ? 0.22 : 0.14);\n\n      vec3 col = bodyAlbedo * softLight + vec3(bevelSheen);\n      if (isWinFace && !orangeCap) {\n        float ringD = abs(length(v_uv - 0.5) - 0.42);\n        float ringM = smoothstep(0.015, 0.005, ringD) * (1.0 - glyphMask);\n        col = mix(col, braunOrange, ringM * 0.85);\n      }\n      col = mix(col, glyphAlbedo * (0.76 + 0.28 * max(dot(v_faceN, L1), 0.0)), glyphMask);\n      if (u_settled > 0.5 && !isWinFace) col *= 0.85;\n\n      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    // [11: murano] 深海星仪：威尼斯微磨砂海琉璃 & 斯涅尔真实背景星轨折射\n    if (v2 == 6) {\n      // [12] 剧场切卡 · 化物语赛璐璐高反差黑白红双色骰\n      bool isIvory = (u_dieIndex % 2) == 1;\n      vec3 crimson = vec3(0.88, 0.11, 0.16);\n      vec3 gold = vec3(0.96, 0.76, 0.28);\n\n      float ndl = dot(N, L1);\n      float celBand = ndl > 0.58 ? 1.0 : (ndl > 0.16 ? 0.64 : 0.30);\n\n      vec3 bodyHi = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.14, 0.135, 0.16);\n      vec3 bodyMid = isIvory ? vec3(0.84, 0.81, 0.77) : vec3(0.075, 0.072, 0.09);\n      vec3 bodyLo = isIvory ? vec3(0.64, 0.61, 0.58) : vec3(0.032, 0.030, 0.042);\n\n      vec3 body = celBand > 0.8 ? bodyHi : (celBand > 0.45 ? bodyMid : bodyLo);\n      if (celBand < 0.45) {\n        float hatch = smoothstep(0.15, 0.0, abs(fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16) - 0.5) - 0.32);\n        body = mix(body, isIvory ? vec3(0.46, 0.44, 0.43) : vec3(0.018, 0.016, 0.024), hatch * 0.38);\n      }\n\n      vec3 edgeCol = isIvory ? vec3(0.08, 0.07, 0.09) : crimson;\n      body = mix(body, edgeCol, ridgeLine * (isIvory ? 0.78 : 0.62) * (1.0 - glyphMask));\n\n      float inkRim = smoothstep(0.30, 0.14, NdotV);\n      body = mix(body, isIvory ? vec3(0.04, 0.035, 0.05) : vec3(0.92, 0.14, 0.20) * 0.55, inkRim * 0.78);\n\n      vec3 glyphCol = isIvory ? vec3(0.06, 0.055, 0.07) : vec3(0.96, 0.94, 0.90);\n      if (isMaxFace || (u_settled > 0.5 && isWinFace && u_tier == 1)) {\n        glyphCol = u_tier == 1 && u_settled > 0.5 ? mix(crimson, gold, 0.45) : crimson;\n      } else if (!isIvory && isWinFace && u_settled > 0.5) {\n        glyphCol = vec3(1.0, 0.98, 0.95);\n      }\n\n      vec3 moatCol = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.03, 0.028, 0.04);\n      body = mix(body, moatCol, moatMask * 0.82);\n      body = mix(body, glyphCol, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) body *= 0.80;\n\n      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    vec3 env = sampleStudioEnv(R, 5);\n    vec3 refrDir = refract(-V, N, 1.0 / 1.51);\n    float tFloor = -v_worldPos.z / min(-0.18, refrDir.z);\n    vec2 refrHit = v_worldPos.xy + refrDir.xy * tFloor;\n    vec2 refrP = refrHit * 0.0038;\n\n    float refrAstro = refractedAstrolabe(refrP);\n    float refrSlate = noise3(vec3(refrHit * 0.03, 1.0));\n    vec3 transmittedBg = mix(vec3(0.035, 0.09, 0.155), vec3(0.085, 0.19, 0.27), refrSlate)\n                       + vec3(0.78, 0.90, 0.96) * refrAstro * 0.88;\n\n    float thickness = mix(1.0, 0.35, fresnel);\n    float internalVeil = noise3(v_localPos * 4.8 - V * 0.28) * 0.5 + noise3(v_localPos * 11.0) * 0.25;\n    vec3 glassTint = u_tier == 5\n      ? mix(vec3(0.42, 0.35, 0.68), vec3(0.14, 0.08, 0.28), thickness)\n      : mix(vec3(0.58, 0.88, 0.90), vec3(0.07, 0.27, 0.38), thickness);\n\n    vec3 body = transmittedBg * glassTint * 1.48 + glassTint * internalVeil * 0.22;\n    body += vec3(0.58, 0.84, 0.88) * pow(1.0 - NdotV, 2.6) * 0.35;\n\n    vec3 silverTrim = vec3(0.78, 0.84, 0.90);\n    vec3 silverGlyph = isWinFace ? vec3(0.99, 1.0, 1.0) : vec3(0.90, 0.95, 0.99);\n    float tightShadow = clamp(abs(bumpSlope) * 1.4, 0.0, 1.0) * (1.0 - glyphMask);\n    body = mix(body, vec3(0.02, 0.08, 0.14), tightShadow * 0.65);\n    body = mix(body, silverTrim * (0.46 + 0.64 * diff1) + env * 0.35, ridgeLine * 0.72 * (1.0 - glyphMask));\n    body = mix(body, silverGlyph, glyphMask);\n\n    float antiGlare = 1.0 - glyphMask * 0.94;\n    float spec = pow(max(dot(N, H1), 0.0), 78.0) * 1.35;\n    vec3 specular = (env * (0.06 + 0.82 * fresnel) * 0.52 + vec3(1.15, 1.25, 1.3) * spec) * antiGlare;\n\n    fragColor = vec4(applyContestSideTint((body + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n    return;\n  }\n\n  // ==========================================================================\n  // 幻想皮肤管线 (theme 0..5)\n  // ==========================================================================\n  float bevelMask = 1.0 - smoothstep(0.008, 0.052, v_edgeDist);\n  float ridgeLine = smoothstep(0.032, 0.004, v_edgeDist);\n  vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * 0.55));\n  N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.52));\n\n  float NdotV = max(dot(N, V), 0.001);\n  vec3 R = reflect(-V, N);\n  float fresnel = pow(1.0 - NdotV, 4.0);\n\n  vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));\n  vec3 L2 = normalize(vec3(0.65, 0.52, 0.55));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0);\n  vec3 H1 = normalize(L1 + V);\n  vec3 H2 = normalize(L2 + V);\n\n  bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);\n  float winPulse = isWinFace ? (1.25 + 0.22 * sin(u_time * 6.5)) : 1.0;\n\n  vec3 localView = v_localPos - V * 0.36;\n  float interiorNoise = noise3(localView * 3.8 + vec3(u_time * 0.25, -u_time * 0.18, u_time * 0.15));\n  float interiorFine  = noise3(localView * 8.2 - vec3(0.0, u_time * 0.4, 0.0));\n\n  vec3 baseColor = vec3(0.04);\n  vec3 emissive  = vec3(0.0);\n  float roughness = 0.15;\n  float metallic  = 0.1;\n  float clearZone = clamp(glyphMask + moatMask * 0.95, 0.0, 1.0);\n\n  if (u_theme == 0) {\n    vec3 deepNebula = mix(vec3(0.008, 0.006, 0.024), vec3(0.08, 0.03, 0.18), interiorNoise) * (1.0 - clearZone);\n    deepNebula += vec3(0.45, 0.28, 0.08) * pow(interiorFine, 4.0) * 0.35 * (1.0 - clearZone);\n    deepNebula = mix(deepNebula, vec3(0.004, 0.003, 0.010), moatMask);\n\n    vec3 rimGold  = vec3(0.95, 0.70, 0.22);\n    vec3 numColor = isWinFace ? vec3(1.0, 0.94, 0.68) : vec3(0.98, 0.84, 0.42);\n    baseColor = mix(deepNebula, rimGold, ridgeLine * 0.85 * (1.0 - clearZone));\n    baseColor = mix(baseColor, numColor, glyphMask);\n    metallic  = mix(0.08, 0.88, ridgeLine * (1.0 - clearZone));\n    roughness = mix(0.10, 0.45, glyphMask);\n\n    vec3 auraCol = u_tier == 5 ? vec3(2.1, 0.28, 3.0) : vec3(2.4, 1.52, 0.38);\n    emissive = auraCol * (ridgeLine * 0.52 * winPulse) * (1.0 - clearZone)\n             + numColor * (glyphMask * 0.42);\n  } else if (u_theme == 1) {\n    float faceNdotV = max(dot(v_faceN, V), 0.001);\n    vec3 irid = spectralIridescence(faceNdotV, float(v_faceIdx) * 0.13 + u_time * 0.05);\n    vec3 refractedCore = mix(vec3(0.016, 0.082, 0.215), irid * 0.30, (0.34 + 0.10 * interiorFine) * (1.0 - clearZone));\n    refractedCore = mix(refractedCore, vec3(0.005, 0.015, 0.045), moatMask);\n\n    vec3 numCol = vec3(0.99, 1.0, 1.0);\n    baseColor = mix(refractedCore, numCol, glyphMask);\n    roughness = mix(0.06, 0.42, glyphMask);\n    metallic  = 0.12 * (1.0 - glyphMask);\n    emissive  = irid * (fresnel * 0.42 + ridgeLine * 0.9) * (1.0 - clearZone)\n              + numCol * (glyphMask * 0.62);\n  } else if (u_theme == 2) {\n    float coreHeat = pow(clamp(interiorNoise * 0.65 + interiorFine * 0.55, 0.0, 1.0), 2.2);\n    vec3 magmaCore = mix(vec3(1.6, 0.18, 0.01), vec3(3.8, 1.85, 0.32), coreHeat);\n    float fissure = smoothstep(0.66, 0.88, interiorFine) * (1.0 - bevelMask * 0.5) * (1.0 - clearZone);\n\n    vec3 ironBody = mix(vec3(0.022, 0.018, 0.017), vec3(0.004, 0.003, 0.003), moatMask);\n    vec3 hotNum   = isWinFace ? vec3(1.0, 0.95, 0.72) : vec3(1.0, 0.86, 0.48);\n    baseColor = mix(ironBody, hotNum, glyphMask);\n    metallic  = mix(0.62, 0.10, clearZone);\n    roughness = 0.34;\n    emissive  = magmaCore * (fissure * 0.85 + ridgeLine * 0.88) * (1.0 - clearZone)\n              + hotNum * (glyphMask * 0.44);\n  } else if (u_theme == 3) {\n    float scanPlane = exp(-abs(fract(v_worldPos.z * 0.035 - u_time * 0.85) - 0.5) * 18.0) * (1.0 - clearZone);\n    vec3 holoTint = (v_faceIdx & 1) == 0 ? vec3(0.05, 2.2, 2.5) : vec3(2.4, 0.18, 1.75);\n    vec3 body = mix(vec3(0.010, 0.016, 0.038), vec3(0.002, 0.004, 0.010), moatMask);\n    vec3 cyberNum = isWinFace ? vec3(0.95, 1.0, 1.0) : vec3(0.55, 0.98, 1.0);\n\n    baseColor = mix(body, cyberNum, glyphMask);\n    roughness = mix(0.09, 0.40, glyphMask);\n    metallic  = 0.20 * (1.0 - clearZone);\n    emissive  = holoTint * (ridgeLine * 1.25 + scanPlane * 0.48) * (1.0 - clearZone)\n              + cyberNum * (glyphMask * 0.44);\n  } else if (u_theme == 4) {\n    float jadeCloud = interiorNoise * 0.09 * (1.0 - clearZone);\n    vec3 jadeBody = vec3(0.91, 0.92, 0.88) - vec3(0.05, 0.03, 0.04) * jadeCloud;\n    float wrapDiff = max(0.0, (dot(N, L1) + 0.55) / 1.55);\n    float backTrans = pow(clamp(dot(V, -L1), 0.0, 1.0), 2.5) * 0.34;\n    jadeBody *= (0.52 + 0.64 * wrapDiff + backTrans * vec3(0.88, 1.02, 0.92));\n    jadeBody = mix(jadeBody, vec3(0.97, 0.97, 0.94), moatMask * 0.72);\n\n    bool useCinnabar = isWinFace || (u_tier == 1 && v_faceIdx == u_winningFace) || (v_faceIdx == 0);\n    vec3 inkCol = useCinnabar ? vec3(0.68, 0.04, 0.04) : vec3(0.02, 0.025, 0.032);\n    vec3 trimGold = vec3(0.74, 0.56, 0.24);\n\n    baseColor = mix(jadeBody, trimGold, ridgeLine * 0.78 * (1.0 - clearZone));\n    baseColor = mix(baseColor, inkCol, glyphMask);\n    roughness = mix(0.16, 0.82, glyphMask);\n    metallic  = ridgeLine * 0.65 * (1.0 - clearZone);\n  } else {\n    float vein = pow(1.0 - abs(interiorFine * 2.0 - 1.0), 6.0) * (1.0 - clearZone);\n    vec3 bone = mix(vec3(0.015, 0.026, 0.032), vec3(0.06, 0.10, 0.09), interiorNoise * (1.0 - clearZone));\n    bone = mix(bone, vec3(0.003, 0.006, 0.008), moatMask);\n    vec3 voidNum = u_tier == 5 ? vec3(0.96, 0.78, 1.0) : vec3(0.78, 1.0, 0.92);\n\n    baseColor = mix(bone, voidNum, glyphMask);\n    roughness = mix(0.18, 0.42, glyphMask);\n    metallic  = 0.16 * (1.0 - clearZone);\n    vec3 voidGlow = u_tier == 5 ? vec3(1.9, 0.28, 2.8) : vec3(0.22, 2.2, 1.72);\n    emissive = voidGlow * (vein * 0.48 + ridgeLine * 0.68 * winPulse) * (1.0 - clearZone)\n             + voidNum * (glyphMask * 0.42);\n  }\n\n  if (u_settled > 0.5) {\n    float faceFocus = isWinFace ? 1.0 : 0.42;\n    baseColor *= faceFocus;\n    emissive *= faceFocus;\n  }\n\n  float specPow = mix(128.0, 14.0, roughness);\n  float spec1 = pow(max(dot(N, H1), 0.0), specPow) * (1.8 - roughness);\n  float spec2 = pow(max(dot(N, H2), 0.0), specPow * 0.6) * 0.65;\n\n  vec3 F0 = mix(vec3(0.045), baseColor, metallic);\n  vec3 F  = F0 + (1.0 - F0) * fresnel;\n  vec3 env = sampleEnvMap(R, u_theme);\n\n  vec3 diffuse = baseColor * (1.0 - metallic * 0.85) * (0.34 + 0.74 * diff1 + 0.24 * diff2);\n  if (u_theme == 4 || glyphMask > 0.35) {\n    diffuse = baseColor * (1.0 - metallic * 0.5);\n  }\n  float antiGlare = 1.0 - clamp(glyphMask * 0.98 + moatMask * 0.85, 0.0, 0.98);\n  vec3 specular = (F * env * (1.0 - roughness * 0.55) + (F + 0.18) * (spec1 * vec3(1.35, 1.25, 1.1) + spec2 * vec3(0.8, 0.95, 1.2))) * antiGlare;\n\n  specular += F * bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 42.0) * 1.75 * antiGlare;\n\n  vec3 finalHDR = applyContestSideTint(diffuse + specular + emissive, glyphMask, ridgeLine, fresnel);\n  fragColor = vec4(max(finalHDR, vec3(0.0)), 1.0);\n}\n")
 
 const RIBBON_VERT = `#version 300 es
 precision highp float;
@@ -1936,58 +652,7 @@ void main() {
 }
 `
 
-const RIBBON_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-in vec4 v_color;
-out vec4 fragColor;
-
-uniform float u_time;
-uniform int u_isInk; // 0: 能量发光丝带, 1: 水墨飞白浓墨, 2: 圆规铁胆细墨线, 3: 柔和微光游丝
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x),
-             mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), f.x), f.y);
-}
-
-void main() {
-  float across = abs(v_uv.y);
-  float tailFade = pow(max(0.0, 1.0 - v_uv.x), 1.45);
-
-  if (u_isInk == 2) {
-    float line = smoothstep(0.65, 0.15, across);
-    float alpha = line * tailFade * v_color.a;
-    if (alpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb, alpha);
-  } else if (u_isInk == 3) {
-    float core = exp(-across * across * 6.5);
-    float alpha = core * tailFade * v_color.a;
-    if (alpha < 0.005) discard;
-    fragColor = vec4(v_color.rgb * alpha, alpha);
-  } else if (u_isInk == 1) {
-    float bristle = noise2(vec2(v_uv.x * 18.0, v_uv.y * 14.0));
-    float dryMask = smoothstep(0.22 + v_uv.x * 0.45, 0.78, bristle * (1.0 - across * 0.55));
-    float alpha = dryMask * tailFade * v_color.a;
-    if (alpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb, alpha);
-  } else {
-    float n = noise2(vec2(v_uv.x * 10.0 - u_time * 6.5, v_uv.y * 3.5));
-    float core = exp(-across * across * 5.5);
-    float erode = smoothstep(v_uv.x * 0.65, 1.0, n * 0.55 + core * 0.75);
-    float alpha = core * erode * tailFade * v_color.a;
-    if (alpha < 0.005) discard;
-    fragColor = vec4(v_color.rgb * (0.8 + core * 1.4) * alpha, alpha);
-  }
-}
-`
+const RIBBON_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.f0bf79b4") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nin vec4 v_color;\nout vec4 fragColor;\n\nuniform float u_time;\nuniform int u_isInk; // 0: 能量发光丝带, 1: 水墨飞白浓墨, 2: 圆规铁胆细墨线, 3: 柔和微光游丝\n\nfloat hash21(vec2 p) {\n  p = fract(p * vec2(123.34, 456.21));\n  p += dot(p, p + 45.32);\n  return fract(p.x * p.y);\n}\n\nfloat noise2(vec2 p) {\n  vec2 i = floor(p), f = fract(p);\n  f = f * f * (3.0 - 2.0 * f);\n  return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x),\n             mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), f.x), f.y);\n}\n\nvoid main() {\n  float across = abs(v_uv.y);\n  float tailFade = pow(max(0.0, 1.0 - v_uv.x), 1.45);\n\n  if (u_isInk == 2) {\n    float line = smoothstep(0.65, 0.15, across);\n    float alpha = line * tailFade * v_color.a;\n    if (alpha < 0.01) discard;\n    fragColor = vec4(v_color.rgb, alpha);\n  } else if (u_isInk == 3) {\n    float core = exp(-across * across * 6.5);\n    float alpha = core * tailFade * v_color.a;\n    if (alpha < 0.005) discard;\n    fragColor = vec4(v_color.rgb * alpha, alpha);\n  } else if (u_isInk == 1) {\n    float bristle = noise2(vec2(v_uv.x * 18.0, v_uv.y * 14.0));\n    float dryMask = smoothstep(0.22 + v_uv.x * 0.45, 0.78, bristle * (1.0 - across * 0.55));\n    float alpha = dryMask * tailFade * v_color.a;\n    if (alpha < 0.01) discard;\n    fragColor = vec4(v_color.rgb, alpha);\n  } else {\n    float n = noise2(vec2(v_uv.x * 10.0 - u_time * 6.5, v_uv.y * 3.5));\n    float core = exp(-across * across * 5.5);\n    float erode = smoothstep(v_uv.x * 0.65, 1.0, n * 0.55 + core * 0.75);\n    float alpha = core * erode * tailFade * v_color.a;\n    if (alpha < 0.005) discard;\n    fragColor = vec4(v_color.rgb * (0.8 + core * 1.4) * alpha, alpha);\n  }\n}\n")
 
 // 多媒介粒子与光柱着色器
 // mode: 0=速度拉伸火星, 1=冲天光柱, 2=纯正方形像素尘埃, 3=像素十字闪星, 4=24K摇曳金箔叶, 5=柔和微尘/微墨点
@@ -2142,171 +807,7 @@ void main() {
 }
 `
 
-const COMPOSITE_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform sampler2D u_sceneTex;
-uniform sampler2D u_bloomTex;
-uniform vec2 u_resolution;
-uniform vec2 u_sceneTexSize;
-uniform int u_theme;
-uniform vec4 u_shockwave;
-uniform float u_chroma;
-uniform float u_bulletTime;
-uniform float u_bloomStrength;
-uniform float u_time;
-uniform int u_tier;
-uniform float u_fxFlash;
-uniform float u_fxMono;
-
-float hashFilmMono(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-vec3 acesFilm(vec3 x) {
-  const float a = 2.51;
-  const float b = 0.03;
-  const float c = 2.43;
-  const float d = 0.59;
-  const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-vec3 neutralFilmic(vec3 x) {
-  const float a = 2.15;
-  const float b = 0.04;
-  const float c = 1.95;
-  const float d = 0.56;
-  const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-void main() {
-  // 1. 像素风专属 (theme 7)：整数像素点采样 + 1px 纯正深墨黑像素外轮廓描边
-  if (u_theme == 7) {
-    ivec2 texDim = ivec2(u_sceneTexSize);
-    ivec2 tc = clamp(ivec2(v_uv * u_sceneTexSize), ivec2(0), texDim - ivec2(1));
-    vec4 center = texelFetch(u_sceneTex, tc, 0);
-    vec3 pixCol = center.rgb;
-
-    float idC = center.a;
-    float idL = texelFetch(u_sceneTex, clamp(tc + ivec2(-1,  0), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idR = texelFetch(u_sceneTex, clamp(tc + ivec2( 1,  0), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idU = texelFetch(u_sceneTex, clamp(tc + ivec2( 0,  1), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idD = texelFetch(u_sceneTex, clamp(tc + ivec2( 0, -1), ivec2(0), texDim - ivec2(1)), 0).a;
-
-    bool cIsBg = idC < 0.01;
-    bool neighborIsDie = (idL > 0.01 && idL < 0.9) || (idR > 0.01 && idR < 0.9) ||
-                         (idU > 0.01 && idU < 0.9) || (idD > 0.01 && idD < 0.9);
-    bool dieSeam = (idC > 0.01 && idC < 0.9) && (
-      (idR > 0.01 && idR < 0.9 && abs(idC - idR) > 0.015) ||
-      (idU > 0.01 && idU < 0.9 && abs(idC - idU) > 0.015)
-    );
-
-    if ((cIsBg && neighborIsDie) || dieSeam) {
-      pixCol = vec3(0.055, 0.042, 0.082);
-    }
-    fragColor = vec4(clamp(pixCol, 0.0, 1.0), 1.0);
-    return;
-  }
-
-  // 2. 典藏级皮肤合成管线 (theme 6..11)：亮调保真 / 中性温润胶片曲线
-  if (u_theme >= 6) {
-    vec3 hdr = texture(u_sceneTex, clamp(v_uv, 0.001, 0.999)).rgb;
-    if (u_bloomStrength > 0.001) {
-      vec3 bloom = texture(u_bloomTex, clamp(v_uv, 0.001, 0.999)).rgb;
-      hdr += bloom * u_bloomStrength;
-    }
-    vec2 fromCenter = v_uv - 0.5;
-    if (u_theme == 8 || u_theme == 10) {
-      float lightVig = 1.0 - dot(fromCenter, fromCenter) * (u_theme == 8 ? 0.18 : 0.10);
-      vec3 c = hdr * lightVig;
-      c = c / (1.0 + max(vec3(0.0), c - 0.92) * 0.8);
-      fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-      return;
-    }
-    if (u_theme == 12) {
-      vec2 uv = clamp(v_uv, 0.001, 0.999);
-      float ca = (0.0022 + u_fxFlash * 0.016) * (0.4 + length(fromCenter) * 1.4);
-      vec3 c;
-      c.r = texture(u_sceneTex, clamp(uv + vec2(ca, 0.0), 0.001, 0.999)).r;
-      c.g = texture(u_sceneTex, uv).g;
-      c.b = texture(u_sceneTex, clamp(uv - vec2(ca, 0.0), 0.001, 0.999)).b;
-      if (u_bloomStrength > 0.001) {
-        c += texture(u_bloomTex, uv).rgb * u_bloomStrength;
-      }
-      c = clamp((c - 0.03) * 1.12, 0.0, 1.0);
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      if (u_fxMono > 0.01) {
-        if (u_tier == 5) {
-          float redness = clamp((c.r - max(c.g, c.b)) * 2.4, 0.0, 1.0);
-          vec3 bw = vec3(smoothstep(0.12, 0.82, luma));
-          c = mix(c, mix(bw, vec3(0.95, 0.08, 0.14), redness), u_fxMono);
-        } else {
-          c = mix(c, vec3(luma * 0.96, luma * 0.98, luma * 1.04), u_fxMono);
-        }
-      }
-      if (u_fxFlash > 0.35) {
-        c = mix(c, vec3(1.0) - c, smoothstep(0.35, 0.85, u_fxFlash) * 0.78);
-      }
-      float grain = (hashFilmMono(gl_FragCoord.xy + fract(u_time * 17.3) * 100.0) - 0.5) * 0.045;
-      float vig = 1.0 - dot(fromCenter, fromCenter) * 0.34;
-      fragColor = vec4(clamp(c * vig + grain, 0.0, 1.0), 1.0);
-      return;
-    }
-    float vig = 1.0 - dot(fromCenter, fromCenter) * 0.28;
-    vec3 mapped = neutralFilmic(hdr * vig);
-    mapped = pow(mapped, vec3(1.0 / 2.15));
-    fragColor = vec4(mapped, 1.0);
-    return;
-  }
-
-  // 3. 幻想皮肤合成管线 (theme 0..5)
-  vec2 uv = v_uv;
-  float aspect = u_resolution.x / max(1.0, u_resolution.y);
-
-  if (u_shockwave.w > 0.001) {
-    vec2 delta = uv - u_shockwave.xy;
-    delta.x *= aspect;
-    float dist = length(delta);
-    float band = exp(-abs(dist - u_shockwave.z) * 26.0);
-    vec2 dir = dist > 1e-4 ? normalize(delta) : vec2(0.0);
-    dir.x /= aspect;
-    uv -= dir * band * u_shockwave.w * 0.042;
-  }
-
-  vec2 fromCenter = uv - 0.5;
-  float ca = u_chroma * dot(fromCenter, fromCenter) * 0.032;
-  vec3 hdr;
-  if (ca > 0.0002) {
-    hdr.r = texture(u_sceneTex, clamp(uv + fromCenter * ca, 0.001, 0.999)).r;
-    hdr.g = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).g;
-    hdr.b = texture(u_sceneTex, clamp(uv - fromCenter * ca, 0.001, 0.999)).b;
-  } else {
-    hdr = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).rgb;
-  }
-
-  vec3 bloom = texture(u_bloomTex, clamp(uv, 0.001, 0.999)).rgb;
-  hdr += bloom * u_bloomStrength;
-
-  if (u_bulletTime > 0.01) {
-    float edgeMask = smoothstep(0.18, 0.78, length(fromCenter));
-    float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-    vec3 coldTint = mix(vec3(luma), vec3(luma) * vec3(0.65, 1.05, 1.45), 0.75);
-    hdr = mix(hdr, coldTint, edgeMask * u_bulletTime * 0.65);
-  }
-
-  float vig = 1.0 - dot(fromCenter, fromCenter) * 0.42;
-  vec3 mapped = acesFilm(hdr * vig);
-  mapped = pow(mapped, vec3(1.0 / 2.2));
-
-  fragColor = vec4(mapped, 1.0);
-}
-`
+const COMPOSITE_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.6b1be9d4") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 fragColor;\n\nuniform sampler2D u_sceneTex;\nuniform sampler2D u_bloomTex;\nuniform vec2 u_resolution;\nuniform vec2 u_sceneTexSize;\nuniform int u_theme;\nuniform vec4 u_shockwave;\nuniform float u_chroma;\nuniform float u_bulletTime;\nuniform float u_bloomStrength;\nuniform float u_time;\nuniform int u_tier;\nuniform float u_fxFlash;\nuniform float u_fxMono;\n\nfloat hashFilmMono(vec2 p) {\n  p = fract(p * vec2(123.34, 456.21));\n  p += dot(p, p + 45.32);\n  return fract(p.x * p.y);\n}\n\nvec3 acesFilm(vec3 x) {\n  const float a = 2.51;\n  const float b = 0.03;\n  const float c = 2.43;\n  const float d = 0.59;\n  const float e = 0.14;\n  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n}\n\nvec3 neutralFilmic(vec3 x) {\n  const float a = 2.15;\n  const float b = 0.04;\n  const float c = 1.95;\n  const float d = 0.56;\n  const float e = 0.14;\n  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n}\n\nvoid main() {\n  // 1. 像素风专属 (theme 7)：整数像素点采样 + 1px 纯正深墨黑像素外轮廓描边\n  if (u_theme == 7) {\n    ivec2 texDim = ivec2(u_sceneTexSize);\n    ivec2 tc = clamp(ivec2(v_uv * u_sceneTexSize), ivec2(0), texDim - ivec2(1));\n    vec4 center = texelFetch(u_sceneTex, tc, 0);\n    vec3 pixCol = center.rgb;\n\n    float idC = center.a;\n    float idL = texelFetch(u_sceneTex, clamp(tc + ivec2(-1,  0), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idR = texelFetch(u_sceneTex, clamp(tc + ivec2( 1,  0), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idU = texelFetch(u_sceneTex, clamp(tc + ivec2( 0,  1), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idD = texelFetch(u_sceneTex, clamp(tc + ivec2( 0, -1), ivec2(0), texDim - ivec2(1)), 0).a;\n\n    bool cIsBg = idC < 0.01;\n    bool neighborIsDie = (idL > 0.01 && idL < 0.9) || (idR > 0.01 && idR < 0.9) ||\n                         (idU > 0.01 && idU < 0.9) || (idD > 0.01 && idD < 0.9);\n    bool dieSeam = (idC > 0.01 && idC < 0.9) && (\n      (idR > 0.01 && idR < 0.9 && abs(idC - idR) > 0.015) ||\n      (idU > 0.01 && idU < 0.9 && abs(idC - idU) > 0.015)\n    );\n\n    if ((cIsBg && neighborIsDie) || dieSeam) {\n      pixCol = vec3(0.055, 0.042, 0.082);\n    }\n    fragColor = vec4(clamp(pixCol, 0.0, 1.0), 1.0);\n    return;\n  }\n\n  // 2. 典藏级皮肤合成管线 (theme 6..11)：亮调保真 / 中性温润胶片曲线\n  if (u_theme >= 6) {\n    vec3 hdr = texture(u_sceneTex, clamp(v_uv, 0.001, 0.999)).rgb;\n    if (u_bloomStrength > 0.001) {\n      vec3 bloom = texture(u_bloomTex, clamp(v_uv, 0.001, 0.999)).rgb;\n      hdr += bloom * u_bloomStrength;\n    }\n    vec2 fromCenter = v_uv - 0.5;\n    if (u_theme == 8 || u_theme == 10) {\n      float lightVig = 1.0 - dot(fromCenter, fromCenter) * (u_theme == 8 ? 0.18 : 0.10);\n      vec3 c = hdr * lightVig;\n      c = c / (1.0 + max(vec3(0.0), c - 0.92) * 0.8);\n      fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n      return;\n    }\n    if (u_theme == 12) {\n      vec2 uv = clamp(v_uv, 0.001, 0.999);\n      float ca = (0.0022 + u_fxFlash * 0.016) * (0.4 + length(fromCenter) * 1.4);\n      vec3 c;\n      c.r = texture(u_sceneTex, clamp(uv + vec2(ca, 0.0), 0.001, 0.999)).r;\n      c.g = texture(u_sceneTex, uv).g;\n      c.b = texture(u_sceneTex, clamp(uv - vec2(ca, 0.0), 0.001, 0.999)).b;\n      if (u_bloomStrength > 0.001) {\n        c += texture(u_bloomTex, uv).rgb * u_bloomStrength;\n      }\n      c = clamp((c - 0.03) * 1.12, 0.0, 1.0);\n      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n      if (u_fxMono > 0.01) {\n        if (u_tier == 5) {\n          float redness = clamp((c.r - max(c.g, c.b)) * 2.4, 0.0, 1.0);\n          vec3 bw = vec3(smoothstep(0.12, 0.82, luma));\n          c = mix(c, mix(bw, vec3(0.95, 0.08, 0.14), redness), u_fxMono);\n        } else {\n          c = mix(c, vec3(luma * 0.96, luma * 0.98, luma * 1.04), u_fxMono);\n        }\n      }\n      if (u_fxFlash > 0.35) {\n        c = mix(c, vec3(1.0) - c, smoothstep(0.35, 0.85, u_fxFlash) * 0.78);\n      }\n      float grain = (hashFilmMono(gl_FragCoord.xy + fract(u_time * 17.3) * 100.0) - 0.5) * 0.045;\n      float vig = 1.0 - dot(fromCenter, fromCenter) * 0.34;\n      fragColor = vec4(clamp(c * vig + grain, 0.0, 1.0), 1.0);\n      return;\n    }\n    float vig = 1.0 - dot(fromCenter, fromCenter) * 0.28;\n    vec3 mapped = neutralFilmic(hdr * vig);\n    mapped = pow(mapped, vec3(1.0 / 2.15));\n    fragColor = vec4(mapped, 1.0);\n    return;\n  }\n\n  // 3. 幻想皮肤合成管线 (theme 0..5)\n  vec2 uv = v_uv;\n  float aspect = u_resolution.x / max(1.0, u_resolution.y);\n\n  if (u_shockwave.w > 0.001) {\n    vec2 delta = uv - u_shockwave.xy;\n    delta.x *= aspect;\n    float dist = length(delta);\n    float band = exp(-abs(dist - u_shockwave.z) * 26.0);\n    vec2 dir = dist > 1e-4 ? normalize(delta) : vec2(0.0);\n    dir.x /= aspect;\n    uv -= dir * band * u_shockwave.w * 0.042;\n  }\n\n  vec2 fromCenter = uv - 0.5;\n  float ca = u_chroma * dot(fromCenter, fromCenter) * 0.032;\n  vec3 hdr;\n  if (ca > 0.0002) {\n    hdr.r = texture(u_sceneTex, clamp(uv + fromCenter * ca, 0.001, 0.999)).r;\n    hdr.g = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).g;\n    hdr.b = texture(u_sceneTex, clamp(uv - fromCenter * ca, 0.001, 0.999)).b;\n  } else {\n    hdr = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).rgb;\n  }\n\n  vec3 bloom = texture(u_bloomTex, clamp(uv, 0.001, 0.999)).rgb;\n  hdr += bloom * u_bloomStrength;\n\n  if (u_bulletTime > 0.01) {\n    float edgeMask = smoothstep(0.18, 0.78, length(fromCenter));\n    float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));\n    vec3 coldTint = mix(vec3(luma), vec3(luma) * vec3(0.65, 1.05, 1.45), 0.75);\n    hdr = mix(hdr, coldTint, edgeMask * u_bulletTime * 0.65);\n  }\n\n  float vig = 1.0 - dot(fromCenter, fromCenter) * 0.42;\n  vec3 mapped = acesFilm(hdr * vig);\n  mapped = pow(mapped, vec3(1.0 / 2.2));\n\n  fragColor = vec4(mapped, 1.0);\n}\n")
 
 // ============================================================================
 // demo/gl-renderer.js — 零依赖原生 WebGL2 HDR 多通道渲染管线
@@ -4047,10 +2548,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'atelier',
     themeIndex: 6,
-    name: '绅士赌桌 · 胡桃木与古董黄铜',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.d2a520cc") ?? "绅士赌桌 · 胡桃木与古董黄铜"),
     subtitle: 'Walnut & Patina Brass',
-    badge: '胡桃木 · 车削黄铜',
-    desc: '北美黑胡桃木实木托盘与英式精纺墨绿呢绒，手工车削做旧拉丝黄铜骰与猛犸骨瓷骰同台磕碰。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.d2c9c001") ?? "胡桃木 · 车削黄铜"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.047636ad") ?? "北美黑胡桃木实木托盘与英式精纺墨绿呢绒，手工车削做旧拉丝黄铜骰与猛犸骨瓷骰同台磕碰。"),
     accent: '#d4a853',
     swatch: 'radial-gradient(circle at 35% 30%, #2b593f 0%, #102a1d 60%, #2a180d 100%)',
     soundPreset: 'atelier'
@@ -4058,10 +2559,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'pixel',
     themeIndex: 7,
-    name: '勇者地牢 · 16-Bit 黄金像素',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.d20e9fb3") ?? "勇者地牢 · 16-Bit 黄金像素"),
     subtitle: '16-Bit Sovereign Pixel',
-    badge: '整数像素 · Bayer 抖动',
-    desc: '原生低分整数像素栅格、4×4 Bayer 有序网点抖动、1px 纯黑像素外轮廓与手工 8-Bit 点阵字模，配像素方块烟尘与芯片方波琶音。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.5474eccf") ?? "整数像素 · Bayer 抖动"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.3ce476fd") ?? "原生低分整数像素栅格、4×4 Bayer 有序网点抖动、1px 纯黑像素外轮廓与手工 8-Bit 点阵字模，配像素方块烟尘与芯片方波琶音。"),
     accent: '#f2b63d',
     swatch: 'linear-gradient(135deg, #211d38 0%, #3d335c 52%, #d99b26 100%)',
     soundPreset: 'pixel'
@@ -4069,10 +2570,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'etching',
     themeIndex: 8,
-    name: '达芬奇手稿 · 羊皮纸铜版蚀刻',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.fb1e689d") ?? "达芬奇手稿 · 羊皮纸铜版蚀刻"),
     subtitle: 'Codex Vellum & Etching',
-    badge: '古羊皮纸 · 钢笔排线',
-    desc: '暖象牙小牛羊皮纸与圆规几何作图线，背光面实时解算为三层铁胆墨水交叉钢笔排线与 45° 斜排线投射阴影，古典朱砂红墨点睛。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.9d27f7fe") ?? "古羊皮纸 · 钢笔排线"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.982b7b19") ?? "暖象牙小牛羊皮纸与圆规几何作图线，背光面实时解算为三层铁胆墨水交叉钢笔排线与 45° 斜排线投射阴影，古典朱砂红墨点睛。"),
     accent: '#b63526',
     swatch: 'linear-gradient(135deg, #efe2c8 0%, #d4c19c 62%, #7a291e 100%)',
     soundPreset: 'etching'
@@ -4080,10 +2581,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'urushi',
     themeIndex: 9,
-    name: '京都黑漆 · 螺钿金泥莳绘',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.4ba67d31") ?? "京都黑漆 · 螺钿金泥莳绘"),
     subtitle: 'Kyoto Urushi & Raden',
-    badge: '镜面黑漆 · 螺钿莳绘',
-    desc: '寒潭镜面黑吕色推光大漆茶盘实时倒映正朱砂漆与乌漆骰影，棱边镶嵌天然夜光贝螺钿微虹切片，空中缓落 24K 纯金箔碎叶。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.397bb01e") ?? "镜面黑漆 · 螺钿莳绘"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.866934b3") ?? "寒潭镜面黑吕色推光大漆茶盘实时倒映正朱砂漆与乌漆骰影，棱边镶嵌天然夜光贝螺钿微虹切片，空中缓落 24K 纯金箔碎叶。"),
     accent: '#c93b2b',
     swatch: 'radial-gradient(circle at 40% 35%, #8f1d14 0%, #1c1212 58%, #070506 100%)',
     soundPreset: 'urushi'
@@ -4091,10 +2592,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'bauhaus',
     themeIndex: 10,
-    name: '包豪斯白瓷 · 博朗信号橙',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.12b6190f") ?? "包豪斯白瓷 · 博朗信号橙"),
     subtitle: 'Braun & Ceramic Atelier',
-    badge: '哑光白瓷 · 信号橙',
-    desc: '浅灰微喷砂瑞士网格建筑台面配哑光氧化锆白瓷与深石墨铝骰，唯最高点面点缀博朗国际信号橙。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.7738c1cb") ?? "哑光白瓷 · 信号橙"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.38cbe95f") ?? "浅灰微喷砂瑞士网格建筑台面配哑光氧化锆白瓷与深石墨铝骰，唯最高点面点缀博朗国际信号橙。"),
     accent: '#ff4f00',
     swatch: 'linear-gradient(135deg, #f4f3ef 0%, #cfcdc6 65%, #ff4f00 100%)',
     soundPreset: 'bauhaus'
@@ -4102,10 +2603,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'murano',
     themeIndex: 11,
-    name: '深海星仪 · 威尼斯折射海琉璃',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.156c0bb8") ?? "深海星仪 · 威尼斯折射海琉璃"),
     subtitle: 'Murano Sea-Glass & Silver',
-    badge: '海琉璃 · 斯涅尔折射',
-    desc: '深普鲁士天然板岩镶嵌 925 纯银偏心星盘，微磨砂冰青海琉璃依斯涅尔定律实时折射弯曲下方银丝星轨，投下清透水色焦散。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.eeab8158") ?? "海琉璃 · 斯涅尔折射"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.b198a934") ?? "深普鲁士天然板岩镶嵌 925 纯银偏心星盘，微磨砂冰青海琉璃依斯涅尔定律实时折射弯曲下方银丝星轨，投下清透水色焦散。"),
     accent: '#78cad2',
     swatch: 'radial-gradient(circle at 35% 30%, #4ea8b4 0%, #14364a 58%, #08131f 100%)',
     soundPreset: 'murano'
@@ -4113,10 +2614,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'monogatari',
     themeIndex: 12,
-    name: '物语怪异 · 剧场切卡与四主角实拍',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.afad967f") ?? "物语怪异 · 剧场切卡与四主角实拍"),
     subtitle: 'SHAFT Koma & 4-Heroine Cast',
-    badge: '🎬 前置实拍 · 切卡演出',
-    desc: '致敬《化物语》高反差平面构成与新房剪辑：前置按需加载四主角（战场原/忍野忍/黑羽川/八九寺）四镜头实拍动画，随后 60fps 丝滑掷骰与全屏黒/赤/白コマ切卡揭晓结果。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.93666dbf") ?? "🎬 前置实拍 · 切卡演出"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.f3d5e43e") ?? "致敬《化物语》高反差平面构成与新房剪辑：前置按需加载四主角（战场原/忍野忍/黑羽川/八九寺）四镜头实拍动画，随后 60fps 丝滑掷骰与全屏黒/赤/白コマ切卡揭晓结果。"),
     accent: '#d91e2a',
     swatch: 'linear-gradient(120deg, #0b0a0e 0%, #0b0a0e 48%, #d91e2a 48.5%, #d91e2a 76%, #f4f1ea 76.5%, #f4f1ea 100%)',
     soundPreset: 'monogatari'
@@ -4124,10 +2625,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'astral',
     themeIndex: 0,
-    name: '星穹秘法 · 天命司南',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.3341ae7f") ?? "星穹秘法 · 天命司南"),
     subtitle: 'Astral Chronometer',
-    badge: '✦ 24K 鎏金星盘',
-    desc: '三重深度视差旋转黄金星盘 + 内部深空星云黑曜石 + 24K 凹凸鎏金刻槽，大成功降下冲天圣金光柱与径向折射冲击波。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.a8407b05") ?? "✦ 24K 鎏金星盘"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.8eab3605") ?? "三重深度视差旋转黄金星盘 + 内部深空星云黑曜石 + 24K 凹凸鎏金刻槽，大成功降下冲天圣金光柱与径向折射冲击波。"),
     accent: '#f5b942',
     swatch: 'radial-gradient(circle at 30% 25%, #5c3d99 0%, #170f2e 55%, #070510 100%)',
     soundPreset: 'astral'
@@ -4135,10 +2636,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'prism',
     themeIndex: 1,
-    name: '时停棱镜 · 碎星圣晶',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.8a7ab768") ?? "时停棱镜 · 碎星圣晶"),
     subtitle: 'Chrono-Crystal Prism',
-    badge: '⏳ 子弹时间慢镜',
-    desc: '薄膜干涉彩虹色散圣晶 + 极光菱形焦散镜湖；临落定自动开启 0.22x 子弹时间推镜特写，折射七彩流光丝带。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.6f582e75") ?? "⏳ 子弹时间慢镜"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.587ab72e") ?? "薄膜干涉彩虹色散圣晶 + 极光菱形焦散镜湖；临落定自动开启 0.22x 子弹时间推镜特写，折射七彩流光丝带。"),
     accent: '#6be6ff',
     swatch: 'linear-gradient(135deg, #0b3954 0%, #1c7c9c 50%, #a8ffef 100%)',
     soundPreset: 'prism'
@@ -4146,10 +2647,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'inferno',
     themeIndex: 2,
-    name: '焚天熔炉 · 孤注一掷',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.59ecfbd4") ?? "焚天熔炉 · 孤注一掷"),
     subtitle: 'Hellforge Overdrive',
-    badge: '🔥 孤注一掷专属',
-    desc: '锻打陨铁外壳包裹炽白涌动岩浆核，重砸玄武岩铁砧迸发放射状熔岩裂痕、速度拉伸飞溅火星与火山熔柱！',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.8e6510f3") ?? "🔥 孤注一掷专属"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.d270e74f") ?? "锻打陨铁外壳包裹炽白涌动岩浆核，重砸玄武岩铁砧迸发放射状熔岩裂痕、速度拉伸飞溅火星与火山熔柱！"),
     accent: '#ff6426',
     swatch: 'radial-gradient(circle at 40% 35%, #ff7b1c 0%, #591406 58%, #140604 100%)',
     soundPreset: 'inferno'
@@ -4157,10 +2658,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'cyber',
     themeIndex: 3,
-    name: '赛博超频 · 霓虹矩阵',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.9edec99b") ?? "赛博超频 · 霓虹矩阵"),
     subtitle: 'Cyberpunk Overdrive',
-    badge: '⚡ 全息锁定 HUD',
-    desc: '烟熏全息激光扫描切面 + 霓虹透视网格，撞击触发强烈 RGB 光学色差，落定实时追踪多面体锁定战术遥测准星。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.d3a3993a") ?? "⚡ 全息锁定 HUD"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.dfe4ea49") ?? "烟熏全息激光扫描切面 + 霓虹透视网格，撞击触发强烈 RGB 光学色差，落定实时追踪多面体锁定战术遥测准星。"),
     accent: '#00f5d4',
     swatch: 'linear-gradient(135deg, #081229 0%, #007f8c 52%, #ff007f 100%)',
     soundPreset: 'cyber'
@@ -4168,10 +2669,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'jianxin',
     themeIndex: 4,
-    name: '水墨剑心 · 太虚玉简',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.de2c3e12") ?? "水墨剑心 · 太虚玉简"),
     subtitle: 'Jade & Cinnabar',
-    badge: '🗡️ 飞白剑气朱印',
-    desc: '次表面散射温润羊脂白玉鎏金骰 + 宣纸远山水墨分形晕染 + 书法“飞白”浓墨拖尾，落定横贯剑气并拍下斑驳朱砂方印！',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.257b5858") ?? "🗡️ 飞白剑气朱印"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.4a7a80d6") ?? "次表面散射温润羊脂白玉鎏金骰 + 宣纸远山水墨分形晕染 + 书法“飞白”浓墨拖尾，落定横贯剑气并拍下斑驳朱砂方印！"),
     accent: '#e03c31',
     swatch: 'linear-gradient(135deg, #dcd4c4 0%, #8f9491 62%, #2b2f33 100%)',
     soundPreset: 'jianxin'
@@ -4179,10 +2680,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'singularity',
     themeIndex: 5,
-    name: '虚空星噬 · 诡秘奇点',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.5be8a6f2") ?? "虚空星噬 · 诡秘奇点"),
     subtitle: 'Eldritch Singularity',
-    badge: '👁️ 引力透镜暗骰',
-    desc: '黑洞吸积盘实时引力透镜扭曲舞台 + 古神荧光骨晶脉络，暗骰模式悬浮诡秘全视秘眼封印，点击撕裂空间揭晓真身。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.7ccfa173") ?? "👁️ 引力透镜暗骰"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.d7ec3a12") ?? "黑洞吸积盘实时引力透镜扭曲舞台 + 古神荧光骨晶脉络，暗骰模式悬浮诡秘全视秘眼封印，点击撕裂空间揭晓真身。"),
     accent: '#39e5b6',
     swatch: 'radial-gradient(circle at 50% 45%, #25a18e 0%, #241038 55%, #05050a 100%)',
     soundPreset: 'singularity'
@@ -4203,12 +2704,12 @@ const TIER_CODE_MAP = {
 }
 
 const SEAL_TEXT_BY_TIER = {
-  normal: '定局',
-  critical: '大成功',
-  success: '成功',
-  costly: '代价成功',
-  failure: '失败',
-  fumble: '大失败'
+  normal: (globalThis.__dshTavernT?.("fateDiceDice3d.cd9032e5") ?? "定局"),
+  critical: (globalThis.__dshTavernT?.("common.8d1a9f28") ?? "大成功"),
+  success: (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功"),
+  costly: (globalThis.__dshTavernT?.("fateDiceDice3d.d7b57080") ?? "代价成功"),
+  failure: (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败"),
+  fumble: (globalThis.__dshTavernT?.("common.b151dbbb") ?? "大失败")
 }
 
 const SEAL_CODE_BY_TIER = {
@@ -4221,7 +2722,7 @@ const SEAL_CODE_BY_TIER = {
 }
 
 function drawCuratedSignatureOverlay(ctx, { v2Index, tier, total = 0, settleTime, sx, sy, scaleMul = 1, fadeStart = 1.9, pinSettled = false }) {
-  const word = SEAL_TEXT_BY_TIER[tier] || '成功'
+  const word = SEAL_TEXT_BY_TIER[tier] || (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功")
   const code = SEAL_CODE_BY_TIER[tier] || 'SUCCESS'
   const appear = Math.min(1, settleTime / 0.22)
   const easeOut = 1 - Math.pow(1 - appear, 3)
@@ -4335,7 +2836,7 @@ function drawCuratedSignatureOverlay(ctx, { v2Index, tier, total = 0, settleTime
     if (word.length <= 2) {
       ctx.font = '800 19px "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", serif'
       ctx.fillText(word[0], 0, -10)
-      ctx.fillText(word[1] || '印', 0, 11)
+      ctx.fillText(word[1] || (globalThis.__dshTavernT?.("fateDiceDice3d.50c9aa86") ?? "印"), 0, 11)
     } else if (word.length === 3) {
       ctx.font = '800 14.5px "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", serif'
       ctx.fillText(word[0], 0, -14)
@@ -4414,7 +2915,7 @@ function drawThemeSealOverlay(ctx, { themeIndex, tier, total = 0, settleTime, sx
     return
   }
 
-  const sealWord = SEAL_TEXT_BY_TIER[tier] || '成功'
+  const sealWord = SEAL_TEXT_BY_TIER[tier] || (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功")
   const slamT = Math.min(1, settleTime / 0.14)
   const scale = (slamT < 1 ? (2.1 - 1.1 * slamT) : 1.0) * scaleMul
   const fade = (!pinSettled && settleTime > fadeStart) ? Math.max(0, 1 - (settleTime - fadeStart) / 0.65) : 1.0
@@ -4739,7 +3240,7 @@ class CinematicDiceStage {
     this.mode = 'normal'
     this.revealed = false
     this.total = 20
-    this.checkName = '命运裁定'
+    this.checkName = (globalThis.__dshTavernT?.("fateDiceDice3d.044c275c") ?? "命运裁定")
     this.settled = true
     this.settleTime = 10
     this.rollTime = 0
@@ -5242,7 +3743,7 @@ class CinematicDiceStage {
     this.contestMeta = spec.contestMeta || null
     this.revealed = false
     this.total = spec.total !== undefined ? spec.total : diceSpecs.reduce((s, d) => s + d.targetValue, 0)
-    this.checkName = spec.checkName || '命运裁定'
+    this.checkName = spec.checkName || (globalThis.__dshTavernT?.("fateDiceDice3d.044c275c") ?? "命运裁定")
 
     const power = spec.silentStatic ? 0 : Math.max(0, Math.min(1, Number(spec.chargePower) || 0))
     this.lastChargePower = power
@@ -6841,15 +5342,15 @@ class CinematicDiceStage {
         const pct = Math.round(c01 * 100)
         const label = this.buttonCharging
           ? (cm === 'fate'
-            ? `✦ 逆命改运 ${pct}% · 松手逆转天命`
-            : (cm === 'push' ? `🔥 孤注搏命 ${pct}% · 松手重注猛砸` : `蓄力 ${pct}% · 松手甩投`))
-          : '松开或划动甩投'
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.3a82c048", { p0: pct }) : (`✦ 逆命改运 ${pct}% · 松手逆转天命`))
+            : (cm === 'push' ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.6812fbd7", { p0: pct }) : (`🔥 孤注搏命 ${pct}% · 松手重注猛砸`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pct }) : (`蓄力 ${pct}% · 松手甩投`))))
+          : (globalThis.__dshTavernT?.("fateDiceDice3d.ca5bcf0e") ?? "松开或划动甩投")
         drawPill(label, sx, Math.min(H - 16, sy + r + 19), ringCol)
       }
     } else if (!this.settled && this.mode === 'fate' && this.fateSlowAmount > 0.25 && !this.compactMode) {
       ctx.save()
       ctx.globalAlpha = Math.min(1, (this.fateSlowAmount - 0.25) / 0.5)
-      drawPill('✦ 穹顶悬停 · 逆转天命 ✦', W * 0.5, Math.min(H - 16, H * 0.85), this.theme.accent)
+      drawPill((globalThis.__dshTavernT?.("fateDiceDice3d.8dd74a63") ?? "✦ 穹顶悬停 · 逆转天命 ✦"), W * 0.5, Math.min(H - 16, H * 0.85), this.theme.accent)
       ctx.restore()
     }
   }
@@ -6992,6 +5493,9 @@ class CinematicDiceStage {
 
   let webglProbeResult = null
   function canUseWebGL2() {
+    if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced") {
+      return false
+    }
     if (webglProbeResult !== null) return webglProbeResult
     try {
       if (typeof window === "undefined" || typeof document === "undefined") {
@@ -6999,10 +5503,6 @@ class CinematicDiceStage {
         return false
       }
       if (typeof WebGL2RenderingContext === "undefined") {
-        webglProbeResult = false
-        return false
-      }
-      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         webglProbeResult = false
         return false
       }
@@ -7084,7 +5584,7 @@ class CinematicDiceStage {
           tier: pct <= 5 ? "critical" : pct >= 96 ? "fumble" : "success",
           mode: "normal",
           total: Number(roll.total) || pct,
-          checkName: roll.expression || "自由骰"
+          checkName: roll.expression || (globalThis.__dshTavernT?.("fateDiceDice3d.5e6f8342") ?? "自由骰")
         }
       }
       const mk = meshKeyForSides(sides)
@@ -7099,7 +5599,7 @@ class CinematicDiceStage {
         tier: "success",
         mode: "normal",
         total: Number(roll.total) || 0,
-        checkName: roll.expression || "自由骰"
+        checkName: roll.expression || (globalThis.__dshTavernT?.("fateDiceDice3d.5e6f8342") ?? "自由骰")
       }
     }
 
@@ -7121,17 +5621,17 @@ class CinematicDiceStage {
         side,
         ownerLabel: label
       })
-      const allySpecs = rawDice.slice(0, 6).map(v => toSpec(v, "ally", "我方"))
-      const rivalSpecs = roll.contest.rivalDice.slice(0, 6).map(v => toSpec(v, "rival", roll.contest.rivalName || "对手"))
+      const allySpecs = rawDice.slice(0, 6).map(v => toSpec(v, "ally", (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方")))
+      const rivalSpecs = roll.contest.rivalDice.slice(0, 6).map(v => toSpec(v, "rival", roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")))
       return {
         diceSpecs: [...allySpecs, ...rivalSpecs],
         tier,
         mode: mode === "normal" ? "contest" : mode,
         total: Number(roll.total) || 0,
-        checkName: roll.check || "交锋对抗",
+        checkName: roll.check || (globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗"),
         contestMeta: {
-          allyLabel: "我方",
-          rivalLabel: roll.contest.rivalName || "对手",
+          allyLabel: (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方"),
+          rivalLabel: roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手"),
           allyTotal: Number(roll.total),
           rivalTotal: Number(roll.contest.rivalTotal),
           margin: Number(roll.contest.margin) || 0
@@ -7151,7 +5651,7 @@ class CinematicDiceStage {
         tier,
         mode,
         total: Number(roll.total) || pct,
-        checkName: roll.check || "检定"
+        checkName: roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")
       }
     }
 
@@ -7169,7 +5669,7 @@ class CinematicDiceStage {
       tier,
       mode,
       total: Number(roll.total) || 0,
-      checkName: roll.check || "检定"
+      checkName: roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")
     }
   }
 
@@ -7369,8 +5869,8 @@ class CinematicDiceStage {
 
           // 左右半场顶部阵营铭牌（投掷全程常驻，落定后亮出总点数）
           const meta = this.contestMeta || {}
-          const allyName = meta.allyLabel || "我方"
-          const rivalName = meta.rivalLabel || (this.dice.find(d => d.side === "rival")?.ownerLabel) || "对手"
+          const allyName = meta.allyLabel || (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方")
+          const rivalName = meta.rivalLabel || (this.dice.find(d => d.side === "rival")?.ownerLabel) || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")
           const showScore = this.settled && Number.isFinite(meta.allyTotal) && Number.isFinite(meta.rivalTotal)
           const allyWin = showScore && meta.allyTotal > meta.rivalTotal
           const rivalWin = showScore && meta.rivalTotal > meta.allyTotal
@@ -7524,8 +6024,8 @@ function fdAttachHoldChargeToDomBtn(btn, options) {
     setChargeVar(pctNum + "%")
     if (titleEl) {
       titleEl.textContent = mode === "push"
-        ? `🔥 搏命蓄力 ${pctNum}% · 松手猛砸`
-        : (mode === "fate" ? `✦ 逆命蓄力 ${pctNum}% · 松手改命` : `蓄力 ${pctNum}% · 松手甩投`)
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pctNum }) : (`🔥 搏命蓄力 ${pctNum}% · 松手猛砸`))
+        : (mode === "fate" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: pctNum }) : (`✦ 逆命蓄力 ${pctNum}% · 松手改命`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pctNum }) : (`蓄力 ${pctNum}% · 松手甩投`)))
     }
     if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(tick)
   }

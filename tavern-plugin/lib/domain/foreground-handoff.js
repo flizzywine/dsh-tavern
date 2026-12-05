@@ -68,7 +68,10 @@ export function createForegroundHandoff(options = {}) {
   async function awaitOpening(sessionId) {
     const opening = store.openingStateForSession ? await store.openingStateForSession(sessionId) : null
     const chat = opening ? opening.chat : await store.chatForSession(sessionId)
-    if (openingPending(chat)) await options.scriptDispatch.waitUntilReady(sessionId)
+    if (openingPending(chat)) {
+      options.demandScriptRuntime?.(sessionId)
+      await options.scriptDispatch.waitUntilReady(sessionId)
+    }
   }
 
   async function prepare(input) {
@@ -86,7 +89,10 @@ export function createForegroundHandoff(options = {}) {
       const marked = await store.chatForSession(input.sessionId)
       if (marked?.regenRecovery?.candidateFrame?.kind === 'foreground') return await turns.prepare(input)
     }
-    if (openingPending(chat)) await options.scriptDispatch.waitUntilReady(input.sessionId)
+    if (openingPending(chat)) {
+      options.demandScriptRuntime?.(input.sessionId)
+      await options.scriptDispatch.waitUntilReady(input.sessionId)
+    }
     // The tasks the next turn waits for (blocksNextTurn: settlement, plugin tasks) finish first.
     if (chat !== undefined) await options.beforeNextTurn?.(chat)
     // A failed turn is cleaned up after the failure, but that may not have happened (no live
@@ -151,6 +157,8 @@ export function createForegroundHandoff(options = {}) {
         const activity = tasks.activity(chat)
         if (activity.role === 'settlement' && (activity.phase === 'pending' || activity.phase === 'running')) {
           await queueBackground(chat.id)
+        } else if (input.edit !== true && await options.hasAfterTasks?.(input.sessionId)) {
+          await queueBackground(chat.id, { afterOnly: true })
         }
       }, '启动后台结算')
       return true
@@ -179,7 +187,10 @@ export function createForegroundHandoff(options = {}) {
       try {
         const chat = await (store.readState || store.readChat)(chatId)
         if (chat === undefined) continue
-        await tasks.recover(chat, startedBefore ? { startedBefore } : {})
+        await tasks.recover(chat, {
+          ...(startedBefore ? { startedBefore } : {}),
+          ...(store.readState ? { prefetchedState: chat } : {})
+        })
       } catch (error) {
         logger.error('dsh-tavern: 恢复后台周期失败 ' + str(chatId), error && error.message || error)
       }

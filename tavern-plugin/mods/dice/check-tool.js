@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto'
 import { compileRules, describeChecks, describeState, initialState, rollCheck, settleCheck, withVariables } from './check-engine.js'
-import { chooseRulesAction, compileRulesV2, describeActions, describeRulesState, foldRecords, readRulesState, RULES_FORMAT, runRulesAction } from './rules-engine.js'
+import { bindPlayer, chooseRulesAction, entryPath, compileRulesV2, describeActions, describeRulesState, foldRecords, readRulesState, RULES_FORMAT, rulesConstraints, runRulesAction } from './rules-engine.js'
 
 // A card's rules sit in its data under extensions["dsh.rules"] (format dsh-rules v2, README.md); the older check rules
 // (dsh-check-rules v1) under extensions["dsh.dice"].rules are still read. A game reads them from the card it plays with
@@ -16,13 +16,13 @@ export const CALL_HINT = "The player watches each result: when you call, the sta
 
 export const CHECK_TOOL = {
   name: 'tavern_check',
-  description: "The rules of a card that declares them: its actions and the variables they own. The engine checks, rolls with a recorded seed and does every sum; never roll, count or do arithmetic yourself, and never restate these numbers for the variables: the host writes them when the reply settles. op=status: the actions available now with their parameters, and the current values; it shows the player nothing, so it may come before any text. op=act: when the story reaches what an action describes (a roll the player's character attempts, something the rules count happening, the game moving on), submit it with its parameters and one sentence of reason; several acts may go in one step, each sees the ones before it. Write on from the short result: its text and changes, and end the reply where its stop says. A refusal says why and what the story can do instead: write that, do not resubmit the same act. If the result is awaiting, tell the player its choices in plain words and stop; when they answer, op=choose with their choice ({} keeps the defaults) plus your own judgment of any choice marked by gm, never choose for them; an answer can open a further choice, told the same way. Regenerating a reply rewrites only its text: the rulings of the version it replaces stand and new acts are refused; to redo the rulings the player rolls the round back. " + CALL_HINT,
+  description: "The rules of a card that declares them: its actions and the variables they own. The engine checks, rolls with a recorded seed and does every sum; never roll, count or do arithmetic yourself, and never restate these numbers for the variables: the host writes them when the reply settles. op=status: the actions available now with their parameters, and the current values; it shows the player nothing, so it may come before any text. op=act: when the story reaches what an action describes (a roll the player's character attempts, something the rules count happening, the game moving on), submit it with its parameters and one sentence of reason; several acts may go in one step, each sees the ones before it. Write on from the short result: its text and changes, and end the reply where its stop says. A refusal says why and what the story can do instead: write that, do not resubmit the same act. If the result is awaiting, tell the player its choices in plain words and stop; when they answer, op=choose with their choice ({} keeps the defaults) plus your own judgment of any choice marked by gm, never choose for them; an answer can open a further choice, told the same way. When the rules keep a party (status lists who), an action of one member takes params.who, the member who acts: while the player is the only member it may be left out, once there are others it must be written (the player's own name for the player, a teammate's name for theirs) or the act is refused; a teammate's ruling never waits for the player, its choices are decided by the teammate's own character and situation - what the player says to them is advice, not an order: for an action without dice you give them in the same act (choice); a teammate's roll comes back awaiting with its dice and what each value does, and you give the teammate's choice with op=choose right away in the same reply. Regenerating a reply rewrites only its text: the rulings of the version it replaces stand and new acts are refused; to redo the rulings the player rolls the round back. " + CALL_HINT,
   parameters: {
     op: { type: 'string', enum: ['status', 'act', 'choose'] },
     action: { type: 'string', description: 'act: the action id from status, e.g. chaos' },
     params: { type: 'object', additionalProperties: true, description: 'act: its parameters from status, e.g. {"effect":"显现"}' },
     reason: { type: 'string', description: 'act: one sentence, what happens in the story' },
-    choice: { type: 'object', additionalProperties: true, description: 'choose: the player\'s answer by choice id, e.g. {"threes":2}' },
+    choice: { type: 'object', additionalProperties: true, description: 'choose: the player\'s answer by choice id, e.g. {"threes":2}; act for a teammate (params.who) without dice: your choices for them, the rest take their defaults; a teammate\'s roll is chosen with op=choose once its dice are seen' },
     id: { type: 'string', description: 'choose: the awaiting record id' },
     check: { type: 'string', description: 'older calls: the check id' },
     stakes: { type: 'string', description: 'older calls: what success and failure change' }
@@ -30,6 +30,9 @@ export const CHECK_TOOL = {
 }
 
 const compiled = new Map()
+// The rules of one game (chat given): the player's own member keyed by the name the player goes by in it, when the rules
+// say so ("{{user}}"). The one place the player's name is read for the rules.
+const rulesFor = (card, chat) => { const rules = rulesOf(card); return rules?.format === RULES_FORMAT ? bindPlayer(rules, chat?.macroState?.userName) : rules }
 function rulesOf(card) {
   const source = card?.extensions?.[RULES_KEY] ?? card?.extensions?.[CHECK_RULES_KEY]?.rules
   if (!source) return null
@@ -57,7 +60,7 @@ export function checkRulesCard(data, { prefix = '', limits = [] } = {}) {
   const owned = [...Object.values(rules.state), ...Object.values(rules.derived)]
   const errors = []
   for (const limit of limits) {
-    const row = owned.find(item => limit.path === item.path || limit.path.startsWith(item.path + '/'))
+    const row = owned.find(item => ownedPaths(rules, item, rules.party?.player).some(path => limit.path === path || limit.path.startsWith(path + '/')))
     if (row) errors.push({ path: at, message: limit.path + ' 归规则管（' + row.label + '），范围只写在规则里：删掉初值 $meta.limits 里的这一条' })
   }
   return errors
@@ -168,9 +171,9 @@ export function runRulesCall(rules, records, args, seed, { variables, turn } = {
       return { status: 'sheet', rules: rules.name, ...(rules.guide ? { guide: rules.guide } : {}), actions: describeActions(rules, state), values: describeRulesState(rules, state),
         ...(awaiting ? { awaiting: { id: awaiting.id, label: awaiting.label, choices: awaiting.choices } } : {}) }
     case 'act': {
-      if (awaiting) throw new Error(awaiting.label + ' ' + awaiting.id + ' still waits for the player\'s choice: op=choose first (an empty choice keeps the defaults)')
+      if (awaiting) throw new Error(awaiting.label + ' ' + awaiting.id + ' still waits for ' + (awaiting.who ? 'your choice for ' + awaiting.who : 'the player\'s choice') + ': op=choose first (an empty choice keeps the defaults)')
       const reason = requireText(request, 'reason')
-      return { id: id(), turn, ...runRulesAction(rules, state, { action: request.action, params: request.params }, seed), reason }
+      return { id: id(), turn, ...runRulesAction(rules, state, { action: request.action, params: request.params, choice: request.choice }, seed), reason }
     }
     case 'choose': {
       if (!awaiting) throw new Error('nothing waits for a choice: submit the action again')
@@ -197,15 +200,29 @@ export const CHECK_BACKFILL = {
 
 export const backfillOffered = card => rulesOf(card)?.format === RULES_FORMAT
 // The stat_data paths the rules own (state and derived): only their actions write them, the background's writes are dropped.
-export const rulesPaths = card => [...Object.values(rulesOf(card).state), ...Object.values(rulesOf(card).derived)].map(row => '/stat_data' + row.path)
+// A variable each member keeps is owned at every member's path ("*" for the member); a spread one at each entry's path.
+const ownedPaths = (rules, row, member = '*') => {
+  const base = row.per === 'member' ? rules.party.path + '/' + member + row.rel : row.path
+  return row.spread ? row.entries.map(key => entryPath(row, base, key)) : [base]
+}
+export const rulesPaths = card => backfillOffered(card) ? [...Object.values(rulesOf(card).state), ...Object.values(rulesOf(card).derived)].flatMap(row => ownedPaths(rulesOf(card), row).map(path => '/stat_data' + path)) : []
+// The host's write check on these paths (tools.js `variables.constraints`): null for a card without v2 rules; one per game's
+// rules (the compiled rules are cached by card, bindPlayer by the player's name).
+const constraintsOf = new WeakMap()
+export function rulesVariableConstraints(card, chat) {
+  if (!backfillOffered(card)) return null
+  const rules = rulesFor(card, chat)
+  if (!constraintsOf.has(rules)) constraintsOf.set(rules, rulesConstraints(rules))
+  return constraintsOf.get(rules)
+}
 // The secret variables (state and derived) by stat_data path, each 'masked' or 'unlisted' (the name is not shown either):
 // the player sees them nowhere, the model reads them as usual.
 export const secretVariables = card => Object.fromEntries([...Object.values(rulesOf(card).state), ...Object.values(rulesOf(card).derived)]
-  .filter(row => row.secret).map(row => [row.path, row.secret === 'unlisted' ? 'unlisted' : 'masked']))
+  .filter(row => row.secret).flatMap(row => ownedPaths(rulesOf(card), row).map(path => [path, row.secret === 'unlisted' ? 'unlisted' : 'masked'])))
 
 /** One backfill call: `results` are this reply's records so far (its own and earlier backfills), as text. */
-export function backfillRulesCall(args, { card, results, variables, turn }) {
-  const rules = rulesOf(card)
+export function backfillRulesCall(args, { card, chat, results, variables, turn }) {
+  const rules = rulesFor(card, chat)
   const request = requestOf(args)
   if (request.op !== 'status' && request.op !== 'act') throw new Error('backfill takes op=act (or op=status)')
   const action = request.op === 'act' ? rules.actions[request.action] : null
@@ -234,7 +251,7 @@ export function createCheckTool({ activeTurnOf, chatForSession, isBackground, au
         throw new Error('tavern_check requires an active foreground story/script turn')
       }
       if (!await authorize(chat)) throw new Error('Dice mod is disabled for this card')
-      const rules = rulesOf(await readCard(chat))
+      const rules = rulesFor(await readCard(chat), chat)
       if (!rules) throw new Error('This card declares no rules; use tavern_roll for a plain roll')
       if (!(chat.usedModTools || []).includes(CHECK_TOOL.name)) await markUsed(chat)
       // Regenerating rewrites only the text (round-history.js): the replaced version's tool results stay on the surface and the

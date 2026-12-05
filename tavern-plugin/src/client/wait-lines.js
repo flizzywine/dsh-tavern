@@ -6,11 +6,11 @@
 // every line are its ellipsis. These are the engine's default lines; a stage skin replaces them with its waitLines (1-64
 // lines, stage-skin.cjs), passed as props.lines.
 const STAGE_WAIT_LINES = [
-    "世界线收束中", "正在发送 D-Mail", "收集光玉中", "正在寻找这个世界的秘密", "观测「不连续存在」中",
-    "模拟宇宙载入中", "神圣时间线校准中", "正在更新未来日记", "正在运营平行世界", "正在闭合时间的圆环",
-    "正在遍历世界线", "观测下一个分歧点", "正在推演每一条分支", "正在折叠时间线", "正在打开薛定谔的盒子",
-    "量子叠加态坍缩中", "多元宇宙分支展开中", "世界线变动率测定中", "正在拼合世界的碎片", "正在平行世界间转移",
-    "平行宇宙坐标校准中", "命运的道路正在分岔", "因果律网络重构中",
+    (globalThis.__dshTavernT?.("waitLines.3cb8d67a") ?? "世界线收束中"), (globalThis.__dshTavernT?.("waitLines.627bd040") ?? "正在发送 D-Mail"), (globalThis.__dshTavernT?.("waitLines.7a6fad2a") ?? "收集光玉中"), (globalThis.__dshTavernT?.("waitLines.a5ba7e1b") ?? "正在寻找这个世界的秘密"), (globalThis.__dshTavernT?.("waitLines.86f7139c") ?? "观测「不连续存在」中"),
+    (globalThis.__dshTavernT?.("waitLines.10f59e71") ?? "模拟宇宙载入中"), (globalThis.__dshTavernT?.("waitLines.8d0c3d79") ?? "神圣时间线校准中"), (globalThis.__dshTavernT?.("waitLines.b8e6e2dd") ?? "正在更新未来日记"), (globalThis.__dshTavernT?.("waitLines.59424554") ?? "正在运营平行世界"), (globalThis.__dshTavernT?.("waitLines.e33be042") ?? "正在闭合时间的圆环"),
+    (globalThis.__dshTavernT?.("waitLines.c407605f") ?? "正在遍历世界线"), (globalThis.__dshTavernT?.("waitLines.5de84976") ?? "观测下一个分歧点"), (globalThis.__dshTavernT?.("waitLines.56552de7") ?? "正在推演每一条分支"), (globalThis.__dshTavernT?.("waitLines.31030b6e") ?? "正在折叠时间线"), (globalThis.__dshTavernT?.("waitLines.7a392e96") ?? "正在打开薛定谔的盒子"),
+    (globalThis.__dshTavernT?.("waitLines.0277eb5b") ?? "量子叠加态坍缩中"), (globalThis.__dshTavernT?.("waitLines.09dc6db2") ?? "多元宇宙分支展开中"), (globalThis.__dshTavernT?.("waitLines.93fc126d") ?? "世界线变动率测定中"), (globalThis.__dshTavernT?.("waitLines.88625b8e") ?? "正在拼合世界的碎片"), (globalThis.__dshTavernT?.("waitLines.2007ecfd") ?? "正在平行世界间转移"),
+    (globalThis.__dshTavernT?.("waitLines.8f4f001f") ?? "平行宇宙坐标校准中"), (globalThis.__dshTavernT?.("waitLines.97ad306a") ?? "命运的道路正在分岔"), (globalThis.__dshTavernT?.("waitLines.a8193cd1") ?? "因果律网络重构中"),
 ];
 // Each line holds STAGE_WAIT_LINE_MS in one of four stacked slots (theme.css: a 9.6 s cycle written for four).
 const STAGE_WAIT_LINE_MS = 2400;
@@ -77,7 +77,7 @@ function StageWaitStop(props) {
     const busy = Boolean(props.busy);
     function stop() { setArmed(false); if (!busy) props.onStop(); }
     return h("button", { type: "button", className: "stage-wait" + (props.className ? " " + props.className : ""), "data-armed": armed ? "" : undefined, "data-busy": busy ? "" : undefined,
-        "aria-busy": busy || undefined, "aria-label": busy ? "正在停止" : (props.label ? props.label + "，" : "") + "停止生成", title: "停止",
+        "aria-busy": busy || undefined, "aria-label": busy ? (globalThis.__dshTavernT?.("waitLines.caa14e6a") ?? "正在停止") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("waitLines.02ef42aa", { p0: props.label ? props.label + "，" : "" }) : ((props.label ? props.label + "，" : "") + "停止生成")), title: (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止"),
         onPointerDown: event => { pointer.current = event.pointerType || ""; },
         onClick: event => {
             event.stopPropagation();
@@ -90,5 +90,5 @@ function StageWaitStop(props) {
         onKeyDown: event => { if (event.key === "Escape" && !event.repeat) { event.preventDefault(); event.stopPropagation(); stop(); } },
         onBlur: () => setArmed(false) },
         h("span", { className: "stage-wait-body" }, props.children),
-        h("span", { className: "stage-wait-stop", "aria-hidden": true }, busy ? "正在停止" : "停止"));
+        h("span", { className: "stage-wait-stop", "aria-hidden": true }, busy ? (globalThis.__dshTavernT?.("waitLines.caa14e6a") ?? "正在停止") : (globalThis.__dshTavernT?.("common.a17f70a8") ?? "停止")));
 }

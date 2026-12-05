@@ -53,112 +53,112 @@ const FD_RPC = {
 }
 
 const FD_RULES = [
-  { id: '2d6', label: '2d6 叙事渐进', sides: 6, dice: 2, budget: '−2 ~ +3', budgetMin: -2, budgetMax: 3, recommendedNet: 1, hint: '默认档：成功率线性爬坡，适合长线文字 RP' },
-  { id: 'd10', label: 'd10 轻量阶梯', sides: 10, dice: 1, budget: '−2 ~ +4', budgetMin: -2, budgetMax: 4, recommendedNet: 2, hint: '单骰阶梯更轻，节奏偏明快' },
-  { id: 'd20', label: 'd20 经典跑团', sides: 20, dice: 1, budget: '−2 ~ +8', budgetMin: -2, budgetMax: 8, recommendedNet: 4, hint: '经典 DC 思维，适合规则化跑团' },
-  { id: 'd100', label: 'd100 百分阈值', sides: 100, dice: 1, budget: '−10 ~ +30', budgetMin: -10, budgetMax: 30, recommendedNet: 10, hint: '百分阈值，适合硬核拟真与技能树' }
+  { id: '2d6', label: (globalThis.__dshTavernT?.("fateDicePresets.5ca1c734") ?? "2d6 叙事渐进"), sides: 6, dice: 2, budget: '−2 ~ +3', budgetMin: -2, budgetMax: 3, recommendedNet: 1, hint: (globalThis.__dshTavernT?.("fateDicePresets.360226b1") ?? "默认档：成功率线性爬坡，适合长线文字 RP") },
+  { id: 'd10', label: (globalThis.__dshTavernT?.("fateDicePresets.5054e653") ?? "d10 轻量阶梯"), sides: 10, dice: 1, budget: '−2 ~ +4', budgetMin: -2, budgetMax: 4, recommendedNet: 2, hint: (globalThis.__dshTavernT?.("fateDicePresets.6e0425c3") ?? "单骰阶梯更轻，节奏偏明快") },
+  { id: 'd20', label: (globalThis.__dshTavernT?.("fateDicePresets.b354cbe5") ?? "d20 经典跑团"), sides: 20, dice: 1, budget: '−2 ~ +8', budgetMin: -2, budgetMax: 8, recommendedNet: 4, hint: (globalThis.__dshTavernT?.("fateDicePresets.ee3385ef") ?? "经典 DC 思维，适合规则化跑团") },
+  { id: 'd100', label: (globalThis.__dshTavernT?.("fateDicePresets.970f233b") ?? "d100 百分阈值"), sides: 100, dice: 1, budget: '−10 ~ +30', budgetMin: -10, budgetMax: 30, recommendedNet: 10, hint: (globalThis.__dshTavernT?.("fateDicePresets.ac4c00df") ?? "百分阈值，适合硬核拟真与技能树") }
 ]
 
 const FD_SENSITIVITY_OPTIONS = [
-  { value: 'strict', label: '积极（多数主动尝试触发）' },
-  { value: 'normal', label: '适中（动作/冲突触发）' },
-  { value: 'rare', label: '谨慎（仅高风险关键节点）' }
+  { value: 'strict', label: (globalThis.__dshTavernT?.("fateDicePresets.51df059f") ?? "积极（多数主动尝试触发）") },
+  { value: 'normal', label: (globalThis.__dshTavernT?.("fateDicePresets.d375f6c8") ?? "适中（动作/冲突触发）") },
+  { value: 'rare', label: (globalThis.__dshTavernT?.("fateDicePresets.10031f76") ?? "谨慎（仅高风险关键节点）") }
 ]
 
 const FD_TONE_OPTIONS = [
-  { value: 'balanced', label: '平衡（+0）' },
-  { value: 'heroic', label: '英雄（+1 宽容）' },
-  { value: 'gritty', label: '严苛（-1 险境）' }
+  { value: 'balanced', label: (globalThis.__dshTavernT?.("fateDicePresets.fec3cfd6") ?? "平衡（+0）") },
+  { value: 'heroic', label: (globalThis.__dshTavernT?.("fateDicePresets.b897f7c4") ?? "英雄（+1 宽容）") },
+  { value: 'gritty', label: (globalThis.__dshTavernT?.("fateDicePresets.197ae179") ?? "严苛（-1 险境）") }
 ]
 
 const FD_ANIMATION_OPTIONS = [
-  { value: 'atelier', label: '典藏 · 绅士赌桌（胡桃木与车削黄铜 · 默认）' },
-  { value: 'pixel', label: '典藏 · 勇者地牢（16-Bit 黄金像素与芯片音）' },
-  { value: 'etching', label: '典藏 · 达芬奇手稿（古羊皮纸铜版钢笔排线）' },
-  { value: 'urushi', label: '典藏 · 京都黑漆（镜面大漆螺钿与金泥莳绘）' },
-  { value: 'bauhaus', label: '典藏 · 包豪斯白瓷（哑光氧化锆与博朗信号橙）' },
-  { value: 'murano', label: '典藏 · 深海星仪（威尼斯折射海琉璃与银星盘）' },
-  { value: 'monogatari', label: '典藏 · 物语怪异（新房切卡 · 四主角五档专属实拍）' },
-  { value: 'bounce', label: '幻想 · 星穹秘法（智能切换）' },
-  { value: 'prism', label: '幻想 · 时停棱镜（碎星圣晶 · 子弹时间）' },
-  { value: 'inferno', label: '幻想 · 焚天熔炉（玄武熔铁 · 烈焰光柱）' },
-  { value: 'cyber', label: '幻想 · 赛博超频（霓虹矩阵 · 战术准星）' },
-  { value: 'jianxin', label: '幻想 · 水墨剑心（太虚白玉 · 剑气朱印）' },
-  { value: 'singularity', label: '幻想 · 虚空星噬（诡秘奇点 · 引力透镜）' },
-  { value: 'compact', label: '2D 极简闪现（轻量徽标）' },
-  { value: 'none', label: '关闭动画（直接显示结果）' }
+  { value: 'atelier', label: (globalThis.__dshTavernT?.("fateDicePresets.79a6e436") ?? "典藏 · 绅士赌桌（胡桃木与车削黄铜 · 默认）") },
+  { value: 'pixel', label: (globalThis.__dshTavernT?.("fateDicePresets.75eab030") ?? "典藏 · 勇者地牢（16-Bit 黄金像素与芯片音）") },
+  { value: 'etching', label: (globalThis.__dshTavernT?.("fateDicePresets.4895124c") ?? "典藏 · 达芬奇手稿（古羊皮纸铜版钢笔排线）") },
+  { value: 'urushi', label: (globalThis.__dshTavernT?.("fateDicePresets.6e172ab2") ?? "典藏 · 京都黑漆（镜面大漆螺钿与金泥莳绘）") },
+  { value: 'bauhaus', label: (globalThis.__dshTavernT?.("fateDicePresets.4cd3cdd9") ?? "典藏 · 包豪斯白瓷（哑光氧化锆与博朗信号橙）") },
+  { value: 'murano', label: (globalThis.__dshTavernT?.("fateDicePresets.9e6a0bd0") ?? "典藏 · 深海星仪（威尼斯折射海琉璃与银星盘）") },
+  { value: 'monogatari', label: (globalThis.__dshTavernT?.("fateDicePresets.191fc73a") ?? "典藏 · 物语怪异（新房切卡 · 四主角五档专属实拍）") },
+  { value: 'bounce', label: (globalThis.__dshTavernT?.("fateDicePresets.684fea1d") ?? "幻想 · 星穹秘法（智能切换）") },
+  { value: 'prism', label: (globalThis.__dshTavernT?.("fateDicePresets.a1825090") ?? "幻想 · 时停棱镜（碎星圣晶 · 子弹时间）") },
+  { value: 'inferno', label: (globalThis.__dshTavernT?.("fateDicePresets.b6f205ed") ?? "幻想 · 焚天熔炉（玄武熔铁 · 烈焰光柱）") },
+  { value: 'cyber', label: (globalThis.__dshTavernT?.("fateDicePresets.d77f4511") ?? "幻想 · 赛博超频（霓虹矩阵 · 战术准星）") },
+  { value: 'jianxin', label: (globalThis.__dshTavernT?.("fateDicePresets.35ee65c2") ?? "幻想 · 水墨剑心（太虚白玉 · 剑气朱印）") },
+  { value: 'singularity', label: (globalThis.__dshTavernT?.("fateDicePresets.fa248c79") ?? "幻想 · 虚空星噬（诡秘奇点 · 引力透镜）") },
+  { value: 'compact', label: (globalThis.__dshTavernT?.("fateDicePresets.2942fda1") ?? "2D 极简闪现（轻量徽标）") },
+  { value: 'none', label: (globalThis.__dshTavernT?.("fateDicePresets.eb244125") ?? "关闭动画（直接显示结果）") }
 ]
 
 const FD_PRE_SEND_SCOPE_OPTIONS = [
-  { value: 'both', label: '失败与大失败都暂停（推荐）' },
-  { value: 'fumble', label: '仅大失败时暂停' }
+  { value: 'both', label: (globalThis.__dshTavernT?.("fateDicePresets.bbeafc9a") ?? "失败与大失败都暂停（推荐）") },
+  { value: 'fumble', label: (globalThis.__dshTavernT?.("fateDicePresets.5e5f0788") ?? "仅大失败时暂停") }
 ]
 
 const FD_PRE_SEND_WAIT_OPTIONS = [
-  { value: '10', label: '10 秒（手快党）' },
-  { value: '18', label: '18 秒（默认）' },
-  { value: '24', label: '24 秒（慢慢想）' }
+  { value: '10', label: (globalThis.__dshTavernT?.("fateDicePresets.6813a542") ?? "10 秒（手快党）") },
+  { value: '18', label: (globalThis.__dshTavernT?.("fateDicePresets.17803695") ?? "18 秒（默认）") },
+  { value: '24', label: (globalThis.__dshTavernT?.("fateDicePresets.c90c90f0") ?? "24 秒（慢慢想）") }
 ]
 
 const FD_REVEAL_TIMING_OPTIONS = [
-  { value: 'immediate', label: '判定即播（发送后立即投骰）' },
-  { value: 'stream-end', label: '随正文落定揭晓（防发前剧透）' }
+  { value: 'immediate', label: (globalThis.__dshTavernT?.("fateDicePresets.43c73249") ?? "判定即播（发送后立即投骰）") },
+  { value: 'stream-end', label: (globalThis.__dshTavernT?.("fateDicePresets.2789f41c") ?? "随正文落定揭晓（防发前剧透）") }
 ]
 
 const FD_MULTI_CHECK_MODE_OPTIONS = [
-  { value: 'decompose', label: '仅发前条件拆解（纯发前 · 防偷看）' },
-  { value: 'agent-tool', label: '发前拆解 + Agent 实时真骰工具（全场景）' },
-  { value: 'hybrid-tape', label: '发前拆解 + 备用宿命序列（零延迟兼容）' }
+  { value: 'decompose', label: (globalThis.__dshTavernT?.("fateDicePresets.d49d797c") ?? "仅发前条件拆解（纯发前 · 防偷看）") },
+  { value: 'agent-tool', label: (globalThis.__dshTavernT?.("fateDicePresets.088b590b") ?? "发前拆解 + Agent 实时真骰工具（全场景）") },
+  { value: 'hybrid-tape', label: (globalThis.__dshTavernT?.("fateDicePresets.94a07518") ?? "发前拆解 + 备用宿命序列（零延迟兼容）") }
 ]
 
 const FD_MULTI_CHECK_MAX_OPTIONS = [
-  { value: '2', label: '最多 2 次 / 回合（紧凑）' },
-  { value: '3', label: '最多 3 次 / 回合（默认）' }
+  { value: '2', label: (globalThis.__dshTavernT?.("fateDicePresets.e8519369") ?? "最多 2 次 / 回合（紧凑）") },
+  { value: '3', label: (globalThis.__dshTavernT?.("fateDicePresets.a1b6cfc6") ?? "最多 3 次 / 回合（默认）") }
 ]
 
 const FD_MULTI_CHECK_MODE_DETAILS = {
   decompose: {
-    badge: '方案 1 · 纯发前',
-    title: '仅发前条件拆解（Multi-Check）',
-    summary: '常规单动作回合零额外延迟；仅在识别到玩家一条输入里同时包含多个独立风险动作时，发前拆解为 2~3 项子检定一次性真骰裁定，正文生成中不再追加新骰。',
-    scene: '适合「一句输入里连做多件事」（例：一边稳住老板娘、一边偷拿账本、顺便听门外动静），且希望全部骰点在发送前就彻底落定的玩法。',
-    flow: '决策模型门控判断本轮是否含多动作 → 命中后拆出每项的动作、能力域、难度与前置依赖（dependsOn） → 服务端逐一投出密码学真骰并按顺序注入约束。',
-    pros: '主模型完全无法偷看或挑骰；支持连招前置失败短路；完美兼容「失败时暂停发送」、叙事阻尼器短板联动与防刷骰锁定；不挑主模型。',
-    note: '仅覆盖玩家发前写出的多动作，不处理正文写到一半才临时冒出来的突发陷阱；多动作回合会增加 1 次轻量后台拆解耗时。'
+    badge: (globalThis.__dshTavernT?.("fateDicePresets.ce27eab3") ?? "方案 1 · 纯发前"),
+    title: (globalThis.__dshTavernT?.("fateDicePresets.b2aec9e0") ?? "仅发前条件拆解（Multi-Check）"),
+    summary: (globalThis.__dshTavernT?.("fateDicePresets.d82677da") ?? "常规单动作回合零额外延迟；仅在识别到玩家一条输入里同时包含多个独立风险动作时，发前拆解为 2~3 项子检定一次性真骰裁定，正文生成中不再追加新骰。"),
+    scene: (globalThis.__dshTavernT?.("fateDicePresets.51db56dc") ?? "适合「一句输入里连做多件事」（例：一边稳住老板娘、一边偷拿账本、顺便听门外动静），且希望全部骰点在发送前就彻底落定的玩法。"),
+    flow: (globalThis.__dshTavernT?.("fateDicePresets.1c2e1929") ?? "决策模型门控判断本轮是否含多动作 → 命中后拆出每项的动作、能力域、难度与前置依赖（dependsOn） → 服务端逐一投出密码学真骰并按顺序注入约束。"),
+    pros: (globalThis.__dshTavernT?.("fateDicePresets.ead0243b") ?? "主模型完全无法偷看或挑骰；支持连招前置失败短路；完美兼容「失败时暂停发送」、叙事阻尼器短板联动与防刷骰锁定；不挑主模型。"),
+    note: (globalThis.__dshTavernT?.("fateDicePresets.d51f458f") ?? "仅覆盖玩家发前写出的多动作，不处理正文写到一半才临时冒出来的突发陷阱；多动作回合会增加 1 次轻量后台拆解耗时。")
   },
   'agent-tool': {
-    badge: '方案 1 + 2 · 全场景',
-    title: '发前拆解 + Agent 实时真骰工具（fate_dice_roll）',
-    summary: '在「发前条件拆解」的基础上共存 Agent 实时真骰工具：玩家发前写出的多动作先拆解掷完，剩余配额留给主模型在正文展开时调用 fate_dice_roll 现掷突发判定。',
-    scene: '适合既有多动作输入、又常出现「写到一半突发陷阱 / 伏兵 / 连环过招」的动态跑团与 Agent 玩法。',
-    flow: '发前先完成主检定或多动作拆解（支持发前逆命与阻尼器联动） → 若本轮尚未达到上限，主模型生成正文时可按需调用 fate_dice_roll → 服务端结合角色画像与难度护栏当场掷真骰并返回五档裁定。',
-    pros: '同时通吃「发前多动作」与「叙事中突发次生判定」；主模型调用前看不到未来点数，完全防偷看；最贴近真实跑团 DM 临场掷骰体验。',
-    note: '实时工具需要当前主模型与对话渠道支持工具调用（Tool Use）；正文生成中途新增的骰点无法在发前暂停拦截，总次数共享本回合上限。'
+    badge: (globalThis.__dshTavernT?.("fateDicePresets.a3cbddd7") ?? "方案 1 + 2 · 全场景"),
+    title: (globalThis.__dshTavernT?.("fateDicePresets.c211191f") ?? "发前拆解 + Agent 实时真骰工具（fate_dice_roll）"),
+    summary: (globalThis.__dshTavernT?.("fateDicePresets.ad362705") ?? "在「发前条件拆解」的基础上共存 Agent 实时真骰工具：玩家发前写出的多动作先拆解掷完，剩余配额留给主模型在正文展开时调用 fate_dice_roll 现掷突发判定。"),
+    scene: (globalThis.__dshTavernT?.("fateDicePresets.a56228d6") ?? "适合既有多动作输入、又常出现「写到一半突发陷阱 / 伏兵 / 连环过招」的动态跑团与 Agent 玩法。"),
+    flow: (globalThis.__dshTavernT?.("fateDicePresets.17d3b50a") ?? "发前先完成主检定或多动作拆解（支持发前逆命与阻尼器联动） → 若本轮尚未达到上限，主模型生成正文时可按需调用 fate_dice_roll → 服务端结合角色画像与难度护栏当场掷真骰并返回五档裁定。"),
+    pros: (globalThis.__dshTavernT?.("fateDicePresets.e2fe99be") ?? "同时通吃「发前多动作」与「叙事中突发次生判定」；主模型调用前看不到未来点数，完全防偷看；最贴近真实跑团 DM 临场掷骰体验。"),
+    note: (globalThis.__dshTavernT?.("fateDicePresets.f7cc27a8") ?? "实时工具需要当前主模型与对话渠道支持工具调用（Tool Use）；正文生成中途新增的骰点无法在发前暂停拦截，总次数共享本回合上限。")
   },
   'hybrid-tape': {
-    badge: '方案 1 + 3 · 零延迟兼容',
-    title: '发前拆解 + 备用宿命序列真骰带',
-    summary: '在「发前条件拆解」的基础上共存备用宿命序列：玩家发前写出的多动作先拆解掷完，若本轮仍有剩余配额，顺延编号（②/③）附带密码学备用真骰列供突发风险取用。',
-    scene: '适合主模型不支持工具调用、或不想引入工具调用往返，但仍希望同时覆盖「发前多动作 + 突发次生判定」的场景。',
-    flow: '发前先完成主检定或多动作拆解 → 按剩余额度预掷备用骰列（如发前已拆 2 项则顺延给 ③）注入上下文 → 仅出现突发风险时顺位取用并在文末静默回传，结算时合并落盘进楼层胶囊。',
-    pros: '生成中零额外工具往返延迟；兼容所有支持文本输出的模型；发前拆解项照常享受 3D 演出、发前逆命与阻尼器联动。',
-    note: '备用骰面在发前已随上下文提供，极少数高阶模型可能产生轻微「提前看到备用点数再决定要不要追加检定」的倾向；备用骰在正文结算后入账胶囊。'
+    badge: (globalThis.__dshTavernT?.("fateDicePresets.ddf5b069") ?? "方案 1 + 3 · 零延迟兼容"),
+    title: (globalThis.__dshTavernT?.("fateDicePresets.2d328aeb") ?? "发前拆解 + 备用宿命序列真骰带"),
+    summary: (globalThis.__dshTavernT?.("fateDicePresets.1590d5eb") ?? "在「发前条件拆解」的基础上共存备用宿命序列：玩家发前写出的多动作先拆解掷完，若本轮仍有剩余配额，顺延编号（②/③）附带密码学备用真骰列供突发风险取用。"),
+    scene: (globalThis.__dshTavernT?.("fateDicePresets.ec1fe703") ?? "适合主模型不支持工具调用、或不想引入工具调用往返，但仍希望同时覆盖「发前多动作 + 突发次生判定」的场景。"),
+    flow: (globalThis.__dshTavernT?.("fateDicePresets.158f7431") ?? "发前先完成主检定或多动作拆解 → 按剩余额度预掷备用骰列（如发前已拆 2 项则顺延给 ③）注入上下文 → 仅出现突发风险时顺位取用并在文末静默回传，结算时合并落盘进楼层胶囊。"),
+    pros: (globalThis.__dshTavernT?.("fateDicePresets.14141dca") ?? "生成中零额外工具往返延迟；兼容所有支持文本输出的模型；发前拆解项照常享受 3D 演出、发前逆命与阻尼器联动。"),
+    note: (globalThis.__dshTavernT?.("fateDicePresets.9f58729f") ?? "备用骰面在发前已随上下文提供，极少数高阶模型可能产生轻微「提前看到备用点数再决定要不要追加检定」的倾向；备用骰在正文结算后入账胶囊。")
   }
 }
 
 const FD_MONOGATARI_ACTOR_OPTIONS = [
-  { value: 'auto', label: '自动联动（四主角轮换）' },
-  { value: 'hitagi', label: '戦場ヶ原ひたぎ（重石蟹 · 文具风暴）' },
-  { value: 'shinobu', label: '忍野忍（怪異の王 · 妖刀心渡）' },
-  { value: 'hanekawa', label: 'ブラック羽川（障り猫 · 銀爪疾斬）' },
-  { value: 'mayoi', label: '八九寺真宵（迷い牛 · 路標迷宮）' },
-  { value: 'dual', label: '双人同框：战场原 × 忍野忍' },
-  { value: 'dual2', label: '双人同框：黑羽川 × 八九寺' }
+  { value: 'auto', label: (globalThis.__dshTavernT?.("fateDicePresets.42391694") ?? "自动联动（四主角轮换）") },
+  { value: 'hitagi', label: (globalThis.__dshTavernT?.("fateDicePresets.f958848f") ?? "戦場ヶ原ひたぎ（重石蟹 · 文具风暴）") },
+  { value: 'shinobu', label: (globalThis.__dshTavernT?.("fateDicePresets.ac3062d2") ?? "忍野忍（怪異の王 · 妖刀心渡）") },
+  { value: 'hanekawa', label: (globalThis.__dshTavernT?.("fateDicePresets.ff5391bf") ?? "ブラック羽川（障り猫 · 銀爪疾斬）") },
+  { value: 'mayoi', label: (globalThis.__dshTavernT?.("fateDicePresets.9efd7161") ?? "八九寺真宵（迷い牛 · 路標迷宮）") },
+  { value: 'dual', label: (globalThis.__dshTavernT?.("fateDicePresets.f2295500") ?? "双人同框：战场原 × 忍野忍") },
+  { value: 'dual2', label: (globalThis.__dshTavernT?.("fateDicePresets.fc3e431c") ?? "双人同框：黑羽川 × 八九寺") }
 ]
 
 const FD_MONOGATARI_INTRO_OPTIONS = [
-  { value: 'full', label: '完整剧场（前置 6s 主角动画 · 点击可跳过）' },
-  { value: 'fast', label: '快节奏切卡（仅全屏字卡与标尺 · 零等待）' }
+  { value: 'full', label: (globalThis.__dshTavernT?.("fateDicePresets.289081fb") ?? "完整剧场（前置 6s 主角动画 · 点击可跳过）") },
+  { value: 'fast', label: (globalThis.__dshTavernT?.("fateDicePresets.da454b33") ?? "快节奏切卡（仅全屏字卡与标尺 · 零等待）") }
 ]
 
 const FD_DEFAULT_SETTINGS = {
@@ -1486,10 +1486,10 @@ article.dsh-tavern-story-floor {
   overflow: hidden;
   clip-path: inset(49.4% 0 49.4% 0);
   opacity: 0;
-  animation: fd-theater-open 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  transition: top 0.34s cubic-bezier(0.16, 1, 0.3, 1), height 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  animation: fd-theater-open 0.68s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
+  transition: top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)), height 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
   contain: layout paint;
-  will-change: clip-path, opacity, filter;
+  will-change: clip-path, opacity;
 }
 .fd-floor-roll-overlay.has-presend-gate {
   height: clamp(232px, 34vh, 326px);
@@ -1561,7 +1561,7 @@ article.dsh-tavern-story-floor {
   box-shadow: 0 0 14px var(--fd-theater-glow);
   transform: scaleX(0.03);
   opacity: 0;
-  animation: fd-theater-rail-in 0.82s cubic-bezier(0.16, 1, 0.3, 1) 0.05s forwards;
+  animation: fd-theater-rail-in 0.82s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.05s forwards;
 }
 .fd-floor-roll-rail.is-top {
   top: 10%;
@@ -1606,7 +1606,7 @@ article.dsh-tavern-story-floor {
   text-overflow: ellipsis;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.88);
   opacity: 0;
-  animation: fd-theater-kicker-in 0.65s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+  animation: fd-theater-kicker-in 0.65s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) 0.18s forwards;
 }
 
 /* 底部裁定铭牌：真骰拍案落定瞬间（.is-settled）点亮浮出 */
@@ -1644,12 +1644,11 @@ article.dsh-tavern-story-floor {
   letter-spacing: 0.08em;
 }
 .fd-floor-roll-overlay.is-settled .fd-floor-roll-readout {
-  animation: fd-theater-readout-in 0.46s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: fd-theater-readout-in 0.46s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) forwards;
 }
 .fd-floor-roll-overlay.is-open {
   opacity: 1;
   clip-path: inset(0% 0 0% 0);
-  filter: brightness(1) saturate(1);
   animation: none;
 }
 
@@ -1720,39 +1719,32 @@ article.dsh-tavern-story-floor {
   0% {
     opacity: 0;
     clip-path: inset(49.5% 0 49.5% 0);
-    filter: brightness(2.25) saturate(1.25);
   }
   18% {
     opacity: 1;
     clip-path: inset(44% 0 44% 0);
-    filter: brightness(1.65) saturate(1.15);
   }
   100% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1) saturate(1);
   }
 }
 @keyframes fd-theater-close {
   0% {
     opacity: 1;
     clip-path: inset(0% 0 0% 0);
-    filter: brightness(1);
   }
   24% {
     opacity: 1;
     clip-path: inset(6% 0 6% 0);
-    filter: brightness(1.26);
   }
   84% {
     opacity: 0.88;
     clip-path: inset(48.8% 0 48.8% 0);
-    filter: brightness(1.85);
   }
   100% {
     opacity: 0;
     clip-path: inset(49.8% 0 49.8% 0);
-    filter: brightness(2.1);
   }
 }
 @keyframes fd-theater-rail-in {
@@ -1765,13 +1757,13 @@ article.dsh-tavern-story-floor {
   100% { opacity: 0; transform: scaleX(0.06); }
 }
 @keyframes fd-theater-kicker-in {
-  0% { opacity: 0; letter-spacing: 0.42em; transform: translate(-50%, -5px); }
-  100% { opacity: 0.88; letter-spacing: 0.18em; transform: translate(-50%, 0); }
+  0% { opacity: 0; transform: translate(-50%, -6px) scale(0.94); }
+  100% { opacity: 0.88; transform: translate(-50%, 0) scale(1); }
 }
 @keyframes fd-theater-readout-in {
-  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); filter: brightness(1.6); }
-  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); filter: brightness(1.12); }
-  100% { opacity: 1; transform: translate(-50%, 0) scale(1); filter: brightness(1); }
+  0% { opacity: 0; transform: translate(-50%, 10px) scale(0.90); }
+  65% { opacity: 1; transform: translate(-50%, -1px) scale(1.02); }
+  100% { opacity: 1; transform: translate(-50%, 0) scale(1); }
 }
 @media (max-width: 640px) {
   .fd-floor-roll-overlay {
@@ -1790,11 +1782,9 @@ article.dsh-tavern-story-floor {
     gap: 7px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay {
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay {
     display: none;
   }
-}
 
 /* ---------- 发前暂停闸门：锚定投骰剧场正下方的同源逆命裁定台 ----------
  * 1) 有 3D 投骰剧场时（.is-docked）：覆层背景完全透明、不模糊也不遮挡上方舞台，
@@ -1823,7 +1813,7 @@ article.dsh-tavern-story-floor {
   align-items: flex-start;
   justify-content: center;
   padding: var(--fd-presend-top, 56vh) 16px 12px;
-  transition: padding-top 0.34s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: padding-top 0.34s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
 }
 .fd-presend-overlay[hidden] { display: none !important; }
 .fd-presend-card {
@@ -1853,7 +1843,7 @@ article.dsh-tavern-story-floor {
     0 3px 10px rgba(10, 9, 22, 0.18),
     0 0 22px color-mix(in srgb, var(--fd-theater-accent) 18%, transparent),
     inset 0 1px 0 rgba(255, 248, 232, 0.14);
-  animation: fd-presend-dock-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fd-presend-dock-in 0.3s var(--dsh-motion-ease-out, cubic-bezier(0.22, 1, 0.36, 1)) both;
 }
 .fd-presend-overlay.is-docked .fd-presend-card {
   max-height: calc(100vh - var(--fd-presend-top, 56vh) - 12px);
@@ -2078,9 +2068,7 @@ article.dsh-tavern-story-floor {
   to { opacity: 1; transform: translateY(0) scale(1); }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-floor-roll-overlay { display: none; }
-}
+  :root[data-dsh-motion="reduced"] .fd-floor-roll-overlay { display: none; }
 
 /* ---------- WebGL2 HDR 3D 命运真骰内嵌舞台 & 手动按钮长按蓄力进度 ---------- */
 .fd-3d-stage {
@@ -2291,9 +2279,7 @@ article.dsh-tavern-story-floor {
   border: 1px solid color-mix(in srgb, var(--fd-ok, #2f8f66) 32%, transparent);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .fd-die-svg.is-rolling, .fd-die-svg.is-settled, .fd-live-card, .fd-composer-popover { animation: none !important; }
-}
+  :root[data-dsh-motion="reduced"] .fd-die-svg.is-rolling, :root[data-dsh-motion="reduced"] .fd-die-svg.is-settled, :root[data-dsh-motion="reduced"] .fd-live-card, :root[data-dsh-motion="reduced"] .fd-composer-popover { animation: none !important; }
 /* 单回合多判定方案详解卡 & 楼层多判定切换条 */
 .fd-mode-card {
   display: flex;
@@ -2473,16 +2459,16 @@ const FD_RPC_ALIASES = {
 }
 
 function fdCall(ui, rpc, payload) {
-  if (!ui || typeof ui.callHost !== 'function') return Promise.resolve({ ok: false, error: '宿主未提供 callHost' })
+  if (!ui || typeof ui.callHost !== 'function') return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.deb43a50") ?? "宿主未提供 callHost") })
   const names = [rpc].concat(FD_RPC_ALIASES[rpc] || [])
-  let lastError = '宿主调用失败'
+  let lastError = (globalThis.__dshTavernT?.("fateDiceBridge.79374066") ?? "宿主调用失败")
   const attempt = index => {
     if (index >= names.length) return Promise.resolve({ ok: false, error: lastError })
     return Promise.resolve()
       .then(() => ui.callHost(names[index], payload))
       .then(data => ({ ok: true, data, rpc: names[index] }))
       .catch(error => {
-        lastError = (error && error.message) || String(error || '宿主调用失败')
+        lastError = (error && error.message) || String(error || (globalThis.__dshTavernT?.("fateDiceBridge.79374066") ?? "宿主调用失败"))
         return attempt(index + 1)
       })
   }
@@ -2571,10 +2557,10 @@ function fdNormalizeRecent(raw) {
   if (!Array.isArray(raw)) return []
   return raw.filter(item => item && typeof item === 'object').map(item => ({
     turn: fdNumber(item.turn, 0),
-    check: String(item.check || item.skill || '检定'),
+    check: String(item.check || item.skill || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")),
     total: fdNumber(item.total, 0),
     tier: String(item.tier || 'success'),
-    tierLabel: String(item.tierLabel || item.tier || '结果'),
+    tierLabel: String(item.tierLabel || item.tier || (globalThis.__dshTavernT?.("common.0a2c91ce") ?? "结果")),
     hidden: Boolean(item.hidden),
     damper: Boolean(item.damperSynced ?? item.damper ?? false),
     rolledAt: fdNumber(item.rolledAt, 0)
@@ -2635,13 +2621,13 @@ function fdEmptyContextSources() {
   }
 }
 
-const FD_PROFILE_SOURCES = ['角色卡', '世界书', 'MVU', '正文', '综合']
+const FD_PROFILE_SOURCES = [(globalThis.__dshTavernT?.("fateDiceBridge.5faece5e") ?? "角色卡"), (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), 'MVU', (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"), (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")]
 
 function fdNormalizeProfileTrait(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const label = String(src.label || src.name || src.trait || src.title || '').trim()
   if (!label) return null
-  const source = FD_PROFILE_SOURCES.includes(src.source) ? src.source : '综合'
+  const source = FD_PROFILE_SOURCES.includes(src.source) ? src.source : (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")
   const bonus = fdClamp(fdNumber(src.bonus ?? src.value ?? src.mod, 0), -50, 50)
   return {
     id: String(src.id || (source + ':' + label)),
@@ -2977,7 +2963,7 @@ function fdReadTurnBatched(ui, options) {
   const force = Boolean(opts.force)
 
   if (!ui || typeof ui.callHost !== 'function') {
-    return Promise.resolve({ ok: false, error: '宿主未提供 callHost' })
+    return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.deb43a50") ?? "宿主未提供 callHost") })
   }
   if (!gameId && turn <= 0 && !streaming && !latest) {
     return Promise.resolve({ ok: true, data: null })
@@ -3161,7 +3147,7 @@ function fdPersistSettings(ui, settings) {
 
 /* 本局绑定同步「本局启用开关 / 自动行动检定 / 骰制」 */
 function fdPersistBinding(ui, gameId, binding) {
-  if (!gameId) return Promise.resolve({ ok: false, error: '需要进入对话后绑定' })
+  if (!gameId) return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.dea0978e") ?? "需要进入对话后绑定") })
   const src = binding && typeof binding === 'object' ? binding : {}
   const payload = {}
   if (typeof src.enabled === 'boolean') payload.enabled = src.enabled
@@ -3202,7 +3188,7 @@ function fdFreeRoll(ui, gameId, expression, options) {
 
 function fdRefreshProfile(ui, gameId) {
   if (!gameId) {
-    return Promise.resolve({ ok: false, error: '需要进入对话后才能提取角色能力画像' })
+    return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.7e60ca79") ?? "需要进入对话后才能提取角色能力画像") })
   }
   return fdCall(ui, FD_RPC.refreshProfile, { gameId }).then(res => {
     const data = (res && res.data) || null
@@ -3216,7 +3202,7 @@ function fdRefreshProfile(ui, gameId) {
     if (hasProfile) fdSaveProfileCache(gameId, profile)
     return {
       ok: Boolean(res && res.ok && (!data || data.ok !== false)) && hasProfile,
-      error: (data && data.error) || (res && res.error) || (hasProfile ? '' : '宿主尚未返回画像数据'),
+      error: (data && data.error) || (res && res.error) || (hasProfile ? '' : (globalThis.__dshTavernT?.("fateDiceBridge.eb4b88af") ?? "宿主尚未返回画像数据")),
       characterProfile: hasProfile ? profile : null,
       contextSources,
       raw: data
@@ -3297,7 +3283,7 @@ function FdSwitch(props) {
     className: 'fd-switch' + (on ? ' is-on' : ''),
     role: 'switch',
     'aria-checked': on ? 'true' : 'false',
-    'aria-label': label || '开关',
+    'aria-label': label || (globalThis.__dshTavernT?.("dataPicker.d7716c4a") ?? "开关"),
     onClick: () => (typeof onChange === 'function' ? onChange(!on) : undefined)
   })
 }
@@ -3322,7 +3308,7 @@ function fdHelpLines(text) {
 }
 
 function fdHelpTitle(title) {
-  return typeof title === 'string' || typeof title === 'number' ? String(title) : '详细说明'
+  return typeof title === 'string' || typeof title === 'number' ? String(title) : (globalThis.__dshTavernT?.("common.bee77cb7") ?? "详细说明")
 }
 
 function fdHasHelp(help) {
@@ -3333,7 +3319,7 @@ function fdHasHelp(help) {
 function FdHelpToggle(props) {
   const { title, open, onToggle } = props || {}
   const plain = fdHelpTitle(title)
-  const label = '查看说明：' + plain
+  const label = (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.90cb990e", { p0: plain }) : ('查看说明：' + plain))
   return h('button', {
     type: 'button',
     className: 'fd-help-btn' + (open ? ' is-open' : ''),
@@ -3363,18 +3349,18 @@ function fdHelpPop(title, help, children, onClose) {
       h('button', {
         type: 'button',
         className: 'fd-help-close',
-        'aria-label': '收起说明',
+        'aria-label': (globalThis.__dshTavernT?.("common.f1f1a3ab") ?? "收起说明"),
         onClick: e => {
           stop(e)
           if (typeof onClose === 'function') onClose()
         }
-      }, '收起')),
+      }, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
     h('div', { className: 'fd-help-pop-body' },
       list.length
         ? list.map((line, idx) => (typeof line === 'string' || typeof line === 'number')
           ? h('p', { key: idx, className: 'fd-help-line' }, String(line))
           : h('div', { key: idx, className: 'fd-help-line' }, line))
-        : h('p', { className: 'fd-help-line' }, '暂无说明')))
+        : h('p', { className: 'fd-help-line' }, (globalThis.__dshTavernT?.("common.6dd28f40") ?? "暂无说明"))))
 }
 
 /* FdHelp —— 独立用法：? 按钮点开后就在按钮下方就地渲染说明卡片 */
@@ -3511,114 +3497,114 @@ const FD_MONO_ACTOR_META = Object.freeze({
 
 const FD_MONO_SCRIPTS = Object.freeze({
   hitagi: {
-    throw:    { bg: '#0b0a0e', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '文房具、準備完了。', sub: '戦場ヶ原ひたぎ · 投擲' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '重さを、書き換えるわ。', sub: '重石蟹 · 逆転' },
-    push:     { bg: '#c91826', fg: '#0c0b10', accent: '#f4f1ea', koma: '赤コマ', head: '暴言を吐くわよ？', sub: '危険 · 孤注一擲' },
-    hidden:   { bg: '#09070d', fg: '#f4f1ea', accent: '#8e55d6', koma: '黒コマ', head: '秘密よ。覗かないで。', sub: '戦場ヶ原ひたぎ · 暗骰検閲' },
-    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f5cb5c', koma: '赤コマ', head: '奇蹟 · 当然の結果ね。', sub: '戦場ヶ原ひたぎ · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: '白コマ', head: '成立 · 悪くないわ。', sub: '戦場ヶ原ひたぎ · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#d91e2a', koma: '黒コマ', head: '代償 · 重石蟹の対価', sub: '戦場ヶ原ひたぎ · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#d8d6dc', accent: '#8e55d6', koma: '黒コマ', head: '不成立 · 失望したわ。', sub: '戦場ヶ原ひたぎ · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f4f1ea', accent: '#d91e2a', koma: '黒コマ', head: '黒', sub: 'SYSTEM // FAULT' },
-    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f4f1ea', koma: '赤コマ', head: '破綻 · ……絶望ね。', sub: '戦場ヶ原ひたぎ · 大失敗' }
+    throw:    { bg: '#0b0a0e', fg: '#f4f1ea', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.28267490") ?? "文房具、準備完了。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.a68e202b") ?? "戦場ヶ原ひたぎ · 投擲") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.91b397f9") ?? "重さを、書き換えるわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.c1de65e6") ?? "重石蟹 · 逆転") },
+    push:     { bg: '#c91826', fg: '#0c0b10', accent: '#f4f1ea', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.68926462") ?? "暴言を吐くわよ？"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.55a8bb9b") ?? "危険 · 孤注一擲") },
+    hidden:   { bg: '#09070d', fg: '#f4f1ea', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.87267909") ?? "秘密よ。覗かないで。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.d5505d4f") ?? "戦場ヶ原ひたぎ · 暗骰検閲") },
+    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f5cb5c', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.92b99d11") ?? "奇蹟 · 当然の結果ね。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.d45ccf16") ?? "戦場ヶ原ひたぎ · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f679f1f") ?? "成立 · 悪くないわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3cf00bf7") ?? "戦場ヶ原ひたぎ · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.d0f9fafb") ?? "代償 · 重石蟹の対価"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.962ca5b3") ?? "戦場ヶ原ひたぎ · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#d8d6dc', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.f9d1ab67") ?? "不成立 · 失望したわ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.fe7b210f") ?? "戦場ヶ原ひたぎ · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f4f1ea', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.2c807645") ?? "黒"), sub: 'SYSTEM // FAULT' },
+    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f4f1ea', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.bf01c9d2") ?? "破綻 · ……絶望ね。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.f20807f5") ?? "戦場ヶ原ひたぎ · 大失敗") }
   },
   shinobu: {
-    throw:    { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: '赤コマ', head: '影より出でよ。', sub: '忍野忍 · 怪異の王' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#d91e2a', koma: '白コマ', head: '天命、書き換えじゃ。', sub: 'キスショット · 逆転' },
-    push:     { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '血を賭けよ、お前様。', sub: '妖刀心渡 · 一擲' },
-    hidden:   { bg: '#0a0709', fg: '#f2b63d', accent: '#d91e2a', koma: '黒コマ', head: '影の底、覗くでない。', sub: '忍野忍 · 暗骰秘匿' },
-    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: '赤コマ', head: '奇蹟 · かっかっか！', sub: '忍野忍 · 大成功' },
-    success:  { bg: '#0c0b10', fg: '#f2b63d', accent: '#d91e2a', koma: '金コマ', head: '成立 · 運が良いのう。', sub: '忍野忍 · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f2b63d', koma: '黒コマ', head: '代償 · 少し血が足りん。', sub: '忍野忍 · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#d4d0c8', accent: '#f2b63d', koma: '黒コマ', head: '不成立 · ふんっ、つまらん。', sub: '忍野忍 · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f2b63d', accent: '#d91e2a', koma: '黒コマ', head: '怪異', sub: 'SHADOW // BREACH' },
-    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: '赤コマ', head: '破綻 · 愚か者め。', sub: '忍野忍 · 大失敗' }
+    throw:    { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.358d7234") ?? "影より出でよ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.70ba2ac0") ?? "忍野忍 · 怪異の王") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.6002d242") ?? "天命、書き換えじゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.ea2bf9fc") ?? "キスショット · 逆転") },
+    push:     { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.0a80fc98") ?? "血を賭けよ、お前様。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.cfab74b9") ?? "妖刀心渡 · 一擲") },
+    hidden:   { bg: '#0a0709', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.769a51b6") ?? "影の底、覗くでない。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.832c0ace") ?? "忍野忍 · 暗骰秘匿") },
+    critical: { bg: '#c91826', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.4442ecb1") ?? "奇蹟 · かっかっか！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.8c334348") ?? "忍野忍 · 大成功") },
+    success:  { bg: '#0c0b10', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.9b0134fc") ?? "金コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.b6548f07") ?? "成立 · 運が良いのう。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.cc330565") ?? "忍野忍 · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.ee539bbe") ?? "代償 · 少し血が足りん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.8e20b883") ?? "忍野忍 · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#d4d0c8', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.81fb8fc4") ?? "不成立 · ふんっ、つまらん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.89b00c98") ?? "忍野忍 · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f2b63d', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.85e36e1d") ?? "怪異"), sub: 'SHADOW // BREACH' },
+    fumble2:  { bg: '#c91826', fg: '#0b0a0e', accent: '#f2b63d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.259eefd6") ?? "破綻 · 愚か者め。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.5ad8b701") ?? "忍野忍 · 大失敗") }
   },
   hanekawa: {
-    throw:    { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: 'にゃははっ、いくよ？', sub: 'ブラック羽川 · 障り猫' },
-    fate:     { bg: '#f4f1ea', fg: '#120a1f', accent: '#9855f5', koma: '白コマ', head: '知ってることだけ、書き換えるにゃ。', sub: '障り猫 · 逆転' },
-    push:     { bg: '#200b2e', fg: '#f8f4ff', accent: '#e02446', koma: '紫コマ', head: 'ご主人様、覚悟はいい？', sub: '銀爪疾斬 · 一擲' },
-    hidden:   { bg: '#0c0916', fg: '#e5d4ff', accent: '#b074ff', koma: '紫コマ', head: '内緒だにゃ、ご主人様。', sub: 'ブラック羽川 · 暗骰潜伏' },
-    critical: { bg: '#160b24', fg: '#f8f4ff', accent: '#f2c14e', koma: '紫コマ', head: '奇蹟 · にゃははっ、完璧！', sub: 'ブラック羽川 · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#130b20', accent: '#9855f5', koma: '白コマ', head: '成立 · 知ってることだけ。', sub: 'ブラック羽川 · 成功' },
-    costly:   { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: '黒コマ', head: '代償 · ちょっと爪が甘いかにゃ。', sub: 'ブラック羽川 · 辛勝' },
-    failure:  { bg: '#0b0a0f', fg: '#d6d2df', accent: '#9855f5', koma: '黒コマ', head: '不成立 · それは知らないにゃ。', sub: 'ブラック羽川 · 失敗' },
-    fumble1:  { bg: '#09070e', fg: '#e5d4ff', accent: '#b074ff', koma: '黒コマ', head: '障猫', sub: 'STRESS // OVERFLOW' },
-    fumble2:  { bg: '#c91826', fg: '#f8f4ff', accent: '#b074ff', koma: '赤コマ', head: '破綻 · ストレス溜まるにゃあ。', sub: 'ブラック羽川 · 大失敗' }
+    throw:    { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: 'にゃははっ、いくよ？', sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.f4157433") ?? "ブラック羽川 · 障り猫") },
+    fate:     { bg: '#f4f1ea', fg: '#120a1f', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.3e69c2b1") ?? "知ってることだけ、書き換えるにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f364f60") ?? "障り猫 · 逆転") },
+    push:     { bg: '#200b2e', fg: '#f8f4ff', accent: '#e02446', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.9c023153") ?? "ご主人様、覚悟はいい？"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.299f23c6") ?? "銀爪疾斬 · 一擲") },
+    hidden:   { bg: '#0c0916', fg: '#e5d4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.cddb13d3") ?? "内緒だにゃ、ご主人様。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.6cb779a2") ?? "ブラック羽川 · 暗骰潜伏") },
+    critical: { bg: '#160b24', fg: '#f8f4ff', accent: '#f2c14e', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.eeb9e7be") ?? "紫コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.34e555fb") ?? "奇蹟 · にゃははっ、完璧！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.7ed2abc2") ?? "ブラック羽川 · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#130b20', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.a67c6966") ?? "成立 · 知ってることだけ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.beae7f9c") ?? "ブラック羽川 · 成功") },
+    costly:   { bg: '#0c0916', fg: '#f2eef8', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.f279f56c") ?? "代償 · ちょっと爪が甘いかにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.bfb6a180") ?? "ブラック羽川 · 辛勝") },
+    failure:  { bg: '#0b0a0f', fg: '#d6d2df', accent: '#9855f5', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.990fe342") ?? "不成立 · それは知らないにゃ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.a5581004") ?? "ブラック羽川 · 失敗") },
+    fumble1:  { bg: '#09070e', fg: '#e5d4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.daa13142") ?? "障猫"), sub: 'STRESS // OVERFLOW' },
+    fumble2:  { bg: '#c91826', fg: '#f8f4ff', accent: '#b074ff', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.4736d6f7") ?? "破綻 · ストレス溜まるにゃあ。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.34455b4f") ?? "ブラック羽川 · 大失敗") }
   },
   mayoi: {
-    throw:    { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: 'いきますよ、阿良々木さん！', sub: '八九寺真宵 · 迷い牛' },
-    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '道を変えちゃいますよ！', sub: '迷い牛 · 逆転' },
-    push:     { bg: '#d91e2a', fg: '#f5c518', accent: '#0c0b10', koma: '赤コマ', head: 'わざとだ！全力突撃！', sub: '路標迷宮 · 一擲' },
-    hidden:   { bg: '#0b0a0e', fg: '#f5c518', accent: '#8e55d6', koma: '黒コマ', head: 'ひみつですよ、阿良々木さん。', sub: '八九寺真宵 · 暗骰迷霧' },
-    critical: { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: '黄コマ', head: '奇蹟 · 迷わず大成功です！', sub: '八九寺真宵 · 大成功' },
-    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: '白コマ', head: '成立 · ちゃんと着きました！', sub: '八九寺真宵 · 成功' },
-    costly:   { bg: '#0c0b10', fg: '#f5c518', accent: '#2cb67d', koma: '黒コマ', head: '代償 · ちょっと寄り道しました。', sub: '八九寺真宵 · 辛勝' },
-    failure:  { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f5c518', koma: '黒コマ', head: '不成立 · 失礼、噛みました！', sub: '八九寺真宵 · 失敗' },
-    fumble1:  { bg: '#08070a', fg: '#f5c518', accent: '#d91e2a', koma: '黒コマ', head: '迷子', sub: 'ROUTE // LOST' },
-    fumble2:  { bg: '#c91826', fg: '#f5c518', accent: '#0b0a0e', koma: '赤コマ', head: '破綻 · かみまみた！！', sub: '八九寺真宵 · 大失敗' }
+    throw:    { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.be914fd8") ?? "黄コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.30d93d91") ?? "いきますよ、阿良々木さん！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.558fb0a1") ?? "八九寺真宵 · 迷い牛") },
+    fate:     { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.ea1c75e2") ?? "道を変えちゃいますよ！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.ad38d661") ?? "迷い牛 · 逆転") },
+    push:     { bg: '#d91e2a', fg: '#f5c518', accent: '#0c0b10', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.192833cf") ?? "わざとだ！全力突撃！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.939a048b") ?? "路標迷宮 · 一擲") },
+    hidden:   { bg: '#0b0a0e', fg: '#f5c518', accent: '#8e55d6', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.fb23e340") ?? "ひみつですよ、阿良々木さん。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.5f807e5c") ?? "八九寺真宵 · 暗骰迷霧") },
+    critical: { bg: '#f5c518', fg: '#0c0b10', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.be914fd8") ?? "黄コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.0919910e") ?? "奇蹟 · 迷わず大成功です！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.3f33285b") ?? "八九寺真宵 · 大成功") },
+    success:  { bg: '#f4f1ea', fg: '#0c0b10', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.98c5a2c2") ?? "白コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.859c841f") ?? "成立 · ちゃんと着きました！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.1f607733") ?? "八九寺真宵 · 成功") },
+    costly:   { bg: '#0c0b10', fg: '#f5c518', accent: '#2cb67d', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.51cd618d") ?? "代償 · ちょっと寄り道しました。"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.4d301145") ?? "八九寺真宵 · 辛勝") },
+    failure:  { bg: '#0c0b10', fg: '#f4f1ea', accent: '#f5c518', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.43050f98") ?? "不成立 · 失礼、噛みました！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.9c739073") ?? "八九寺真宵 · 失敗") },
+    fumble1:  { bg: '#08070a', fg: '#f5c518', accent: '#d91e2a', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.342a5c67") ?? "黒コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.c7e87e2e") ?? "迷子"), sub: 'ROUTE // LOST' },
+    fumble2:  { bg: '#c91826', fg: '#f5c518', accent: '#0b0a0e', koma: (globalThis.__dshTavernT?.("fateDiceMonogatari.64afdbf1") ?? "赤コマ"), head: (globalThis.__dshTavernT?.("fateDiceMonogatari.cfe69d13") ?? "破綻 · かみまみた！！"), sub: (globalThis.__dshTavernT?.("fateDiceMonogatari.82e2f958") ?? "八九寺真宵 · 大失敗") }
   }
 })
 
 const FD_MONO_PREMONITION_CAPTIONS = Object.freeze({
   hitagi: {
-    critical: '完璧ね。お任せなさい。',
-    success:  'この程度、造作もないわ。',
-    failure:  '……少し、計算が狂ったかしら。',
-    fumble:   '――覚えときなさい。',
-    hidden:   '秘密よ。覗かないで。'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.fea2411c") ?? "完璧ね。お任せなさい。"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.40e80ff4") ?? "この程度、造作もないわ。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.43aa58da") ?? "……少し、計算が狂ったかしら。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.d21a5ef0") ?? "――覚えときなさい。"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.87267909") ?? "秘密よ。覗かないで。")
   },
   shinobu: {
-    critical: 'かっかっか！血が沸き立つわい！',
-    success:  'うむ、悪くない甘さじゃな。',
-    failure:  'ちっ……最後の一個が……。',
-    fumble:   '愚か者め、影に呑まれるがよい！',
-    hidden:   '影の奥、見抜けるかのう？'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.cd70bce4") ?? "かっかっか！血が沸き立つわい！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.97b95a4b") ?? "うむ、悪くない甘さじゃな。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.4c6cf421") ?? "ちっ……最後の一個が……。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.70164a40") ?? "愚か者め、影に呑まれるがよい！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.de591015") ?? "影の奥、見抜けるかのう？")
   },
   hanekawa: {
-    critical: 'にゃははっ、月夜が綺麗だにゃ！',
-    success:  'これくらい、知ってる範囲にゃ。',
-    failure:  'ん……雲が邪魔だにゃあ。',
-    fumble:   'ストレスが、爆発しそうだにゃ！！',
-    hidden:   'しーっ、まだ秘密だにゃ。'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.ca2d9aab") ?? "にゃははっ、月夜が綺麗だにゃ！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.cfe8c6c6") ?? "これくらい、知ってる範囲にゃ。"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.77c18478") ?? "ん……雲が邪魔だにゃあ。"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.d4af9d2a") ?? "ストレスが、爆発しそうだにゃ！！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.4aed4c7f") ?? "しーっ、まだ秘密だにゃ。")
   },
   mayoi: {
-    critical: '迷いゼロ！全力突撃です！',
-    success:  'えへへ、道は合ってますよ！',
-    failure:  'あれれ……道が逆でしたっけ？',
-    fumble:   'うわああっ！通行止めだらけです！！',
-    hidden:   'しーっ……まだ見ちゃダメですよ？'
+    critical: (globalThis.__dshTavernT?.("fateDiceMonogatari.2f13fa24") ?? "迷いゼロ！全力突撃です！"),
+    success:  (globalThis.__dshTavernT?.("fateDiceMonogatari.b116a4de") ?? "えへへ、道は合ってますよ！"),
+    failure:  (globalThis.__dshTavernT?.("fateDiceMonogatari.3c60cb43") ?? "あれれ……道が逆でしたっけ？"),
+    fumble:   (globalThis.__dshTavernT?.("fateDiceMonogatari.67ab122f") ?? "うわああっ！通行止めだらけです！！"),
+    hidden:   (globalThis.__dshTavernT?.("fateDiceMonogatari.b3a54579") ?? "しーっ……まだ見ちゃダメですよ？")
   }
 })
 
 const FD_MONO_PREMONITION_TAGS = Object.freeze({
   hitagi: {
-    critical: ['完璧の気配', '#f2b63d'],
-    success:  ['平常心', '#9a68e8'],
-    failure:  ['不穏な気配', '#a4a098'],
-    fumble:   ['暴走寸前', '#e02836'],
-    hidden:   ['検閲中', '#a875f5']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.6d1e0674") ?? "完璧の気配"), '#f2b63d'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.df09e1a6") ?? "平常心"), '#9a68e8'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.e752b11d") ?? "不穏な気配"), '#a4a098'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.27e5437c") ?? "暴走寸前"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.479bc06c") ?? "検閲中"), '#a875f5']
   },
   shinobu: {
-    critical: ['怪異全開', '#f2b63d'],
-    success:  ['甘味満喫', '#f5cb5c'],
-    failure:  ['空腹不機嫌', '#98a0b0'],
-    fumble:   ['影界暴走', '#e02836'],
-    hidden:   ['影潜伏中', '#d9a441']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.21997f02") ?? "怪異全開"), '#f2b63d'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.a89e2976") ?? "甘味満喫"), '#f5cb5c'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.7cf568cf") ?? "空腹不機嫌"), '#98a0b0'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.a1333abc") ?? "影界暴走"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.23a5fa85") ?? "影潜伏中"), '#d9a441']
   },
   hanekawa: {
-    critical: ['銀爪無双', '#e2c6ff'],
-    success:  ['月下散歩', '#b074ff'],
-    failure:  ['曇天倦怠', '#9ca0ae'],
-    fumble:   ['障猫暴走', '#e02836'],
-    hidden:   ['闇夜潜行', '#b074ff']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.8aa0fa5b") ?? "銀爪無双"), '#e2c6ff'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.ee615806") ?? "月下散歩"), '#b074ff'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.c2424d59") ?? "曇天倦怠"), '#9ca0ae'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.df954549") ?? "障猫暴走"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.447f43e0") ?? "闇夜潜行"), '#b074ff']
   },
   mayoi: {
-    critical: ['全路開通', '#f5c518'],
-    success:  ['順調到着', '#2cb67d'],
-    failure:  ['迷子警報', '#9ca0ae'],
-    fumble:   ['路障大混乱', '#e02836'],
-    hidden:   ['迷霧秘匿', '#f5c518']
+    critical: [(globalThis.__dshTavernT?.("fateDiceMonogatari.0803f9f8") ?? "全路開通"), '#f5c518'],
+    success:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.f34d04e0") ?? "順調到着"), '#2cb67d'],
+    failure:  [(globalThis.__dshTavernT?.("fateDiceMonogatari.119aa46a") ?? "迷子警報"), '#9ca0ae'],
+    fumble:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.5395b633") ?? "路障大混乱"), '#e02836'],
+    hidden:   [(globalThis.__dshTavernT?.("fateDiceMonogatari.d01dd132") ?? "迷霧秘匿"), '#f5c518']
   }
 })
 
@@ -3665,7 +3651,7 @@ function fdPickMonogatariClip(actor, slot, randFn) {
   return pool[idx]
 }
 
-const FD_MONO_IMPACT_KANJI = Object.freeze(['落', '響', '撞', '反', '砕', '刻'])
+const FD_MONO_IMPACT_KANJI = Object.freeze([(globalThis.__dshTavernT?.("fateDiceMonogatari.8c4d0040") ?? "落"), (globalThis.__dshTavernT?.("fateDiceMonogatari.83c1b15b") ?? "響"), (globalThis.__dshTavernT?.("fateDiceMonogatari.4651eb29") ?? "撞"), (globalThis.__dshTavernT?.("fateDiceMonogatari.1f7f6a34") ?? "反"), (globalThis.__dshTavernT?.("fateDiceMonogatari.de038f4c") ?? "砕"), (globalThis.__dshTavernT?.("fateDiceMonogatari.3b99b570") ?? "刻")])
 
 /* 全局共享外置按需加载与 Cache Storage 持久化缓存（跨舞台复用，每条 clip 仅拉取一次） */
 const FD_MONO_PREFS = {
@@ -4358,8 +4344,8 @@ class FdMonogatariDirector {
     ctx.font = `900 ${Math.round(Math.min(34, bandH * 0.145))}px ${FD_MONO_SERIF}`
     const capMap = FD_MONO_PREMONITION_CAPTIONS[actor]
     const lineText = (this.cutInActor === 'dual' || this.cutInActor === 'dual2') && capMap
-      ? (capMap[this.cutInSlot] || this.cutInCaption || '確定。')
-      : (this.cutInCaption || '確定。')
+      ? (capMap[this.cutInSlot] || this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
+      : (this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
     ctx.fillText(lineText, tx, bandH * 0.08)
     ctx.fillStyle = meta.border
     ctx.fillRect(alignLeft ? tx : tx - 130, bandH * 0.22, 130, 2.5)
@@ -4408,7 +4394,7 @@ class FdMonogatariDirector {
       ctx.fillStyle = '#e2c6ff'
       ctx.font = `800 11.5px ${FD_MONO_SERIF}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('作業中', 0, 1)
+      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.457f3e29") ?? "作業中"), 0, 1)
       ctx.restore()
     }
   }
@@ -4503,7 +4489,7 @@ class FdMonogatariDirector {
       ctx.strokeRect(-38, -12, 76, 24)
       ctx.fillStyle = '#d91e2a'; ctx.font = `900 11px ${FD_MONO_SERIF}`
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText('検閲済', 0, 1)
+      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.20c48e0f") ?? "検閲済"), 0, 1)
       ctx.restore()
     }
     ctx.restore()
@@ -4518,7 +4504,7 @@ class FdMonogatariDirector {
     const cardH = compactMode ? 46 : 62
     const sx = compactMode ? W - cardW * 0.5 - 10 : W - cardW * 0.5 - 18
     const sy = compactMode ? H - cardH * 0.5 - 10 : Math.min(118, H * 0.28)
-    const tierLabel = { critical: '大成功', success: '成立', costly: '代償', failure: '不成立', fumble: '大失敗', normal: '確定' }[tier] || '成立'
+    const tierLabel = { critical: (globalThis.__dshTavernT?.("common.8d1a9f28") ?? "大成功"), success: (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立"), costly: (globalThis.__dshTavernT?.("fateDiceMonogatari.e17bd40f") ?? "代償"), failure: (globalThis.__dshTavernT?.("fateDiceMonogatari.27f34cc3") ?? "不成立"), fumble: (globalThis.__dshTavernT?.("fateDiceMonogatari.aee293ca") ?? "大失敗"), normal: (globalThis.__dshTavernT?.("fateDiceMonogatari.c02292dd") ?? "確定") }[tier] || (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立")
 
     ctx.save()
     ctx.translate(sx, sy + (1 - appear) * 8)
@@ -4533,7 +4519,7 @@ class FdMonogatariDirector {
 
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = meta.label; ctx.font = `700 ${compactMode ? 8 : 9}px ${FD_MONO_CODE}`
-    ctx.fillText(`第${String(this.episodeNo).padStart(2, '0')}話 // ${meta.code}`, -cardW * 0.5 + 14, -cardH * 0.24)
+    ctx.fillText((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceMonogatari.666fa7b5", { p0: String(this.episodeNo).padStart(2, '0'), p1: meta.code }) : (`第${String(this.episodeNo).padStart(2, '0')}話 // ${meta.code}`)), -cardW * 0.5 + 14, -cardH * 0.24)
     ctx.fillStyle = tier === 'fumble' ? '#ff4252' : '#f4f1ea'
     ctx.font = `900 ${compactMode ? 14 : 18}px ${FD_MONO_SERIF}`
     ctx.fillText(tierLabel, -cardW * 0.5 + 14, compactMode ? 5 : 4)
@@ -5145,692 +5131,7 @@ void main() {
 }
 `
 
-const ARENA_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform mat4 u_invViewProj;
-uniform vec3 u_camPos;
-uniform float u_time;
-uniform int u_theme;       // 0..5: 幻想皮肤, 6..11: 典藏皮肤 (6:atelier 7:pixel 8:etching 9:urushi 10:bauhaus 11:murano)
-uniform int u_tier;        // 0:normal 1:critical 2:success 3:costly 4:failure 5:fumble
-uniform float u_climax;    // 0..1 落定高潮强度
-uniform float u_charge;    // 0..1 按住蓄力旋涡强度
-uniform int u_diceCount;
-uniform vec4 u_diceSpheres[24]; // xyz, radius
-uniform vec4 u_impacts[8];      // x, y, age, strength (strength<=0 inactive)
-
-const float PI = 3.14159265359;
-const float TAU = 6.28318530718;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(234.34, 435.345));
-  p += dot(p, p + 34.23);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),
-    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),
-    u.y
-  );
-}
-
-float fbm(vec2 p) {
-  float v = 0.0, a = 0.5;
-  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-  for (int i = 0; i < 4; i++) {
-    v += a * noise2(p);
-    p = rot * p * 2.03;
-    a *= 0.5;
-  }
-  return v;
-}
-
-vec2 voronoiEdge(vec2 x, float animSpeed) {
-  vec2 n = floor(x);
-  vec2 f = fract(x);
-  float d1 = 8.0;
-  float d2 = 8.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = vec2(float(i), float(j));
-      vec2 o = vec2(hash21(n + g), hash21(n + g + 17.3));
-      o = 0.5 + 0.42 * sin(u_time * animSpeed + TAU * o);
-      vec2 r = g + o - f;
-      float d = length(r);
-      if (d < d1) {
-        d2 = d1;
-        d1 = d;
-      } else if (d < d2) {
-        d2 = d;
-      }
-    }
-  }
-  return vec2(d1, d2 - d1);
-}
-
-mat2 rot2(float a) {
-  float c = cos(a), s = sin(a);
-  return mat2(c, -s, s, c);
-}
-
-float bayer4x4(vec2 fragCoord) {
-  ivec2 p = ivec2(mod(fragCoord, 4.0));
-  int idx = p.y * 4 + p.x;
-  const float m[16] = float[16](
-     0.0,  8.0,  2.0, 10.0,
-    12.0,  4.0, 14.0,  6.0,
-     3.0, 11.0,  1.0,  9.0,
-    15.0,  7.0, 13.0,  5.0
-  );
-  return (m[idx] + 0.5) / 16.0;
-}
-
-float silverAstrolabeInlay(vec2 p) {
-  float r = length(p);
-  float a = atan(p.y, p.x);
-  float aa = max(0.0032, fwidth(r) * 1.25);
-
-  float rings = smoothstep(aa, 0.0, abs(r - 0.94))
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.88)) * 0.75
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.58)) * 0.80
-              + smoothstep(aa * 0.75, 0.0, abs(r - 0.26)) * 0.65;
-
-  float rEcl = length(p - vec2(0.0, 0.16));
-  float ecliptic = smoothstep(aa * 1.05, 0.0, abs(rEcl - 0.68)) * step(r, 0.94) * 0.85;
-
-  float crossLine = (smoothstep(aa * 0.8, 0.0, abs(p.x)) + smoothstep(aa * 0.8, 0.0, abs(p.y)))
-                  * step(0.26, r) * step(r, 0.94) * 0.48;
-  float ticks = 0.0;
-  if (r > 0.88 && r < 0.94) {
-    ticks = smoothstep(0.11, 0.0, abs(sin(a * 36.0))) * 0.7;
-  } else if (r > 0.55 && r < 0.61) {
-    ticks = smoothstep(0.09, 0.0, abs(sin(a * 24.0))) * 0.5;
-  }
-  return clamp(rings + ecliptic + crossLine + ticks, 0.0, 1.2);
-}
-
-float astrolabePattern(vec2 p, float rotSpeed, float scale) {
-  vec2 q = rot2(u_time * rotSpeed) * (p * scale);
-  float r = length(q);
-  float a = atan(q.y, q.x);
-  float aa = max(0.0045, fwidth(r) * 1.35);
-  float rings = smoothstep(aa, 0.0, abs(r - 1.0))
-              + smoothstep(aa * 0.85, 0.0, abs(r - 0.91))
-              + smoothstep(aa * 0.9, 0.0, abs(r - 0.66))
-              + smoothstep(aa * 0.75, 0.0, abs(r - 0.38));
-  float ticks = 0.0;
-  if (r > 0.91 && r < 1.0) {
-    ticks = smoothstep(0.14, 0.0, abs(sin(a * 36.0))) * 0.75;
-  }
-  float triA = 0.48 / max(0.35, cos(mod(a + PI / 3.0, TAU / 3.0) - PI / 3.0));
-  float triB = 0.48 / max(0.35, cos(mod(a + PI + PI / 3.0, TAU / 3.0) - PI / 3.0));
-  float hexagram = smoothstep(aa * 1.2, 0.0, abs(r - triA)) * step(r, 0.92)
-                 + smoothstep(aa * 1.2, 0.0, abs(r - triB)) * step(r, 0.92);
-  float glyphs = 0.0;
-  if (r > 0.70 && r < 0.87) {
-    float seg = abs(fract(a * 12.0 / TAU) - 0.5);
-    glyphs = smoothstep(0.18, 0.08, seg) * smoothstep(aa * 1.1, 0.0, abs(r - 0.785)) * 0.85;
-  }
-  return rings + ticks + hexagram * 0.9 + glyphs;
-}
-
-void main() {
-  vec2 ndc = v_uv * 2.0 - 1.0;
-  vec4 nearH = u_invViewProj * vec4(ndc, -1.0, 1.0);
-  vec4 farH  = u_invViewProj * vec4(ndc,  1.0, 1.0);
-  vec3 pNear = nearH.xyz / nearH.w;
-  vec3 pFar  = farH.xyz / farH.w;
-  vec3 rayDir = normalize(pFar - pNear);
-
-  vec3 col = vec3(0.015, 0.018, 0.03);
-
-  if (rayDir.z < -0.001) {
-    float tHit = -u_camPos.z / rayDir.z;
-    vec3 hit = u_camPos + rayDir * tHit;
-    vec2 p = hit.xy * 0.0038;
-    float rad = length(p);
-
-    if (u_theme >= 6) {
-      int v2 = u_theme - 6;
-      float distFade = exp(-rad * rad * 0.36);
-      vec3 lightDir = normalize(vec3(-0.36, -0.44, 0.82));
-      float rawOcc = 0.0;
-      for (int i = 0; i < 24; i++) {
-        if (i >= u_diceCount) break;
-        vec4 sp = u_diceSpheres[i];
-        float h = max(0.0, sp.z - sp.w * 0.62);
-        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.58);
-        float shRadius = sp.w * (0.94 + h * 0.0075);
-        float d = length(hit.xy - shCenter);
-        float occ = smoothstep(shRadius * 1.32, shRadius * 0.22, d) * exp(-h * 0.0105);
-        rawOcc = 1.0 - (1.0 - rawOcc) * (1.0 - occ);
-      }
-
-      if (v2 == 0) {
-        // [6: atelier] 绅士赌桌：北美黑胡桃木镶铜托盘 + 英式精纺墨绿细绒呢
-        vec2 q = abs(hit.xy) / vec2(268.0, 178.0);
-        float traySDF = length(max(q - vec2(0.74, 0.68), 0.0)) - 0.24;
-        float lampSpot = exp(-dot(p * vec2(0.85, 1.05), p * vec2(0.85, 1.05)) * (0.58 - u_charge * 0.14)) * (1.0 + u_charge * 0.20);
-
-        if (traySDF < 0.0) {
-          float weave = sin(hit.x * 1.8) * sin(hit.y * 1.8) * 0.015;
-          float woolFine = fbm(hit.xy * 0.22) * 0.065 + noise2(hit.xy * 1.35) * 0.035;
-          vec3 baizeBase = vec3(0.038, 0.148, 0.096) + vec3(0.012, 0.032, 0.018) * (woolFine + weave);
-          float grazing = pow(1.0 - abs(rayDir.z), 2.6);
-          baizeBase += vec3(0.035, 0.085, 0.052) * grazing * 0.55;
-
-          float brassFillet = smoothstep(0.009, 0.002, abs(traySDF + 0.028));
-          vec3 brassCol = vec3(0.68, 0.53, 0.24) * (0.75 + 0.45 * lampSpot);
-          col = mix(baizeBase * (0.48 + 0.72 * lampSpot), brassCol, brassFillet * 0.85);
-
-          float wallShadow = smoothstep(-0.11, 0.0, traySDF);
-          col *= (1.0 - wallShadow * 0.48);
-
-          for (int i = 0; i < 8; i++) {
-            vec4 imp = u_impacts[i];
-            if (imp.w <= 0.001 || imp.z > 0.85) continue;
-            float pr = imp.z / 0.85;
-            float d = length(hit.xy - imp.xy);
-            float dent = exp(-abs(d - (14.0 + pr * 48.0)) / 5.0) * (1.0 - pr) * imp.w;
-            col += vec3(0.08, 0.11, 0.06) * dent * 0.35;
-          }
-
-          vec3 warmBounce = vec3(0.0);
-          for (int i = 0; i < 24; i++) {
-            if (i >= u_diceCount) break;
-            vec4 sp = u_diceSpheres[i];
-            float d3 = length(vec3(hit.xy - sp.xy, sp.z));
-            warmBounce += vec3(0.26, 0.19, 0.07) * ((sp.w * sp.w) / (d3 * d3 + sp.w * sp.w * 1.4));
-          }
-          col = col * (1.0 - rawOcc * 0.78) + warmBounce * 0.24;
-        } else {
-          vec2 woodUV = hit.xy * vec2(0.018, 0.075);
-          float grain = sin(woodUV.x * 9.0 + fbm(woodUV * 3.5) * 5.5) * 0.5 + 0.5;
-          float pores = noise2(hit.xy * vec2(0.35, 1.2));
-          vec3 walnut = mix(vec3(0.058, 0.032, 0.018), vec3(0.165, 0.096, 0.052), pow(grain, 1.4));
-          walnut *= (0.88 + 0.16 * pores);
-          float rimBevel = exp(-traySDF * 26.0);
-          vec3 specWood = vec3(0.36, 0.25, 0.14) * rimBevel * 0.65;
-          col = (walnut + specWood) * (0.42 + 0.68 * lampSpot) * (1.0 - rawOcc * 0.65);
-        }
-      } else if (v2 == 1) {
-        // [7: pixel] 勇者地牢：16-Bit 整数像素网格 + 4x4 Bayer 有序抖动
-        vec2 pixWorld = floor(hit.xy / 5.0);
-        vec2 localInBrick = mod(pixWorld, vec2(12.0, 6.0));
-        float rowIdx = floor(pixWorld.y / 6.0);
-        if (mod(rowIdx, 2.0) > 0.5) {
-          localInBrick.x = mod(pixWorld.x + 6.0, 12.0);
-        }
-        vec2 brickId = vec2(
-          floor((pixWorld.x + (mod(rowIdx, 2.0) > 0.5 ? 6.0 : 0.0)) / 12.0),
-          rowIdx
-        );
-
-        float brickHash = hash21(brickId);
-        bool isMortar = (localInBrick.x < 1.0) || (localInBrick.y < 1.0);
-        bool isHiEdge = !isMortar && (localInBrick.y >= 5.0 || localInBrick.x == 1.0);
-
-        float flicker = sin(u_time * 7.0) * 0.025 + cos(u_time * 13.0) * 0.015;
-        float torchR = length(floor(hit.xy / 5.0) * 5.0 * 0.0038);
-        float lightVal = clamp(1.08 - torchR * 0.88 + flicker + u_climax * 0.25 + u_charge * 0.3, 0.0, 1.2);
-        float dither = bayer4x4(gl_FragCoord.xy);
-        float litBand = floor(lightVal * 3.2 + dither) / 3.0;
-
-        vec3 cMortar    = vec3(0.055, 0.045, 0.085);
-        vec3 cStoneLo   = vec3(0.115, 0.105, 0.185);
-        vec3 cStoneMid  = vec3(0.205, 0.185, 0.285);
-        vec3 cStoneHi   = vec3(0.355, 0.295, 0.365);
-        vec3 cTorchWarm = vec3(0.540, 0.405, 0.345);
-
-        float varShift = (brickHash - 0.5) * 0.22;
-        float band = clamp(litBand + varShift, 0.0, 1.0);
-        vec3 stone = band > 0.72 ? cTorchWarm
-                   : band > 0.42 ? cStoneHi
-                   : band > 0.16 ? cStoneMid
-                                 : cStoneLo;
-
-        if (!isMortar && brickHash > 0.84 && hash21(pixWorld * 1.7) > 0.78) {
-          stone = mix(stone, vec3(0.16, 0.34, 0.22), 0.75);
-        }
-        if (isHiEdge) stone *= 1.18;
-        if (isMortar) stone = cMortar;
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.75) continue;
-          float pr = imp.z / 0.75;
-          vec2 dp = abs(floor(hit.xy / 5.0) * 5.0 - imp.xy);
-          float boxDist = max(dp.x, dp.y);
-          float targetR = floor((15.0 + pr * 75.0) / 5.0) * 5.0;
-          if (abs(boxDist - targetR) < 5.2) {
-            stone = u_tier == 5 ? vec3(0.85, 0.22, 0.38) : vec3(0.98, 0.78, 0.28);
-          }
-        }
-
-        if (rawOcc > 0.52 || (rawOcc > 0.22 && dither > 0.5)) {
-          stone *= 0.38;
-        }
-        col = stone;
-      } else if (v2 == 2) {
-        // [8: etching] 达芬奇手稿：暖象牙羊皮纸 + 圆规几何作图线 + 45° 双交叉钢笔排线阴影
-        float fiber = fbm(hit.xy * 0.045) * 0.055 + noise2(hit.xy * 0.42) * 0.025;
-        float ageStain = fbm(p * 2.4 + 3.7) * 0.065;
-        vec3 vellum = vec3(0.925, 0.876, 0.778) - fiber - vec3(0.05, 0.06, 0.08) * ageStain;
-        vellum *= mix(0.76, 1.0, exp(-rad * rad * 0.28));
-
-        vec3 ironInk = vec3(0.155, 0.118, 0.088);
-        vec3 cinnabarInk = vec3(0.695, 0.195, 0.145);
-
-        float r = length(p);
-        float a = atan(p.y, p.x);
-        float aa = max(0.003, fwidth(r) * 1.25);
-
-        float compassOuter = smoothstep(aa, 0.0, abs(r - 0.92));
-        float compassInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.86)) * 0.7;
-        float goldenCircle = smoothstep(aa * 0.9, 0.0, abs(r - 0.568)) * 0.65;
-
-        float diag1 = smoothstep(aa * 0.75, 0.0, abs(p.x)) + smoothstep(aa * 0.75, 0.0, abs(p.y));
-        float diag2 = (smoothstep(aa * 0.75, 0.0, abs(p.x - p.y) * 0.707) + smoothstep(aa * 0.75, 0.0, abs(p.x + p.y) * 0.707)) * 0.55;
-        float rulerLines = clamp(diag1 + diag2, 0.0, 1.0) * step(0.18, r) * step(r, 1.08) * 0.34;
-
-        float degreeTicks = 0.0;
-        if (r > 0.86 && r < 0.92) {
-          degreeTicks = smoothstep(0.12, 0.0, abs(sin(a * 36.0))) * 0.75;
-        }
-
-        float inkMask = clamp(compassOuter + compassInner + goldenCircle + rulerLines + degreeTicks, 0.0, 1.0);
-        col = mix(vellum, ironInk, inkMask * 0.72 * distFade);
-
-        float sqBox = max(abs(p.x), abs(p.y));
-        float redDiagram = smoothstep(aa * 1.1, 0.0, abs(sqBox - 0.568)) * 0.45
-                         + smoothstep(aa * 1.1, 0.0, abs(r - 0.35)) * 0.42;
-        col = mix(col, cinnabarInk, clamp(redDiagram, 0.0, 1.0) * distFade * (0.65 + 0.35 * max(u_climax, u_charge)));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.3) continue;
-          float pr = imp.z / 1.3;
-          float d = length(hit.xy - imp.xy);
-          float ringR = 16.0 + pr * 68.0;
-          float inkWave = (smoothstep(1.8, 0.0, abs(d - ringR)) + smoothstep(1.4, 0.0, abs(d - ringR * 0.78)) * 0.6) * (1.0 - pr);
-          col = mix(col, cinnabarInk, clamp(inkWave * imp.w, 0.0, 0.85));
-        }
-
-        if (rawOcc > 0.05) {
-          float sCoord1 = (hit.x + hit.y) * 2.35 + fbm(hit.xy * 0.08) * 1.4;
-          float sCoord2 = (hit.x - hit.y) * 2.35;
-          float aaS = clamp(fwidth(sCoord1) * 0.9, 0.15, 0.65);
-          float hLine1 = smoothstep(0.28 + aaS, 0.28 - aaS, abs(sin(sCoord1)));
-          float hLine2 = smoothstep(0.24 + aaS, 0.24 - aaS, abs(sin(sCoord2)));
-          float hatchShadow = hLine1 * smoothstep(0.05, 0.34, rawOcc) * 0.58
-                            + hLine2 * smoothstep(0.32, 0.72, rawOcc) * 0.52;
-          col = mix(col, ironInk, clamp(hatchShadow, 0.0, 0.72));
-        }
-      } else if (v2 == 3) {
-        // [9: urushi] 京都黑漆：镜面黑吕色推光大漆茶盘 + 梨地金砂 + 虚像倒影
-        float subtleGrain = fbm(hit.xy * 0.015) * 0.006;
-        col = vec3(0.014, 0.011, 0.012) + subtleGrain;
-
-        vec2 goldCell = hit.xy * 0.32;
-        float gSeed = hash21(floor(goldCell));
-        if (gSeed > 0.962) {
-          float gd = length(fract(goldCell) - 0.5);
-          col += vec3(0.58, 0.43, 0.15) * smoothstep(0.18, 0.0, gd) * (gSeed - 0.96) * 11.0 * distFade;
-        }
-
-        float r = length(p);
-        float aa = max(0.0026, fwidth(r) * 1.25);
-        float outerLacquerGold = smoothstep(aa, 0.0, abs(r - 0.90)) * 0.58
-                               + smoothstep(aa * 0.8, 0.0, abs(r - 0.878)) * 0.26;
-        float moonCrescent = smoothstep(aa * 1.4, 0.0, abs(length(p - vec2(0.05, 0.0)) - 0.56))
-                           * smoothstep(-0.15, 0.38, p.x) * 0.36;
-        vec3 makieGold = vec3(0.76, 0.58, 0.24) * (1.0 + u_charge * 0.45);
-        col += makieGold * (outerLacquerGold + moonCrescent) * distFade;
-
-        if (u_climax > 0.02 && u_tier == 1) {
-          float kCurve = p.y * 0.75 + 0.14 * sin(p.x * 4.2) + 0.045 * fbm(p * 9.5);
-          float kAa = max(0.0028, fwidth(kCurve) * 1.35);
-          float vein = smoothstep(kAa, 0.0, abs(kCurve));
-          col += vec3(1.25, 0.92, 0.32) * vein * u_climax * 0.78 * distFade;
-        }
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.5) continue;
-          float pr = imp.z / 1.5;
-          float d = length(hit.xy - imp.xy);
-          float ripple = exp(-abs(d - (14.0 + pr * 78.0)) / 2.2) * (1.0 - pr) * imp.w;
-          col += vec3(0.92, 0.70, 0.26) * ripple * 0.65;
-        }
-
-        vec3 reflDir = reflect(rayDir, vec3(0.0, 0.0, 1.0));
-        vec3 mirrorCol = vec3(0.0);
-        for (int i = 0; i < 24; i++) {
-          if (i >= u_diceCount) break;
-          vec4 sp = u_diceSpheres[i];
-          vec3 oc = hit - sp.xyz;
-          float b = dot(oc, reflDir);
-          float c = dot(oc, oc) - sp.w * sp.w * 0.92;
-          float disc = b * b - c;
-          if (b < 0.0 && disc > 0.0) {
-            float edgeSoft = smoothstep(0.0, sp.w * sp.w * 0.65, disc);
-            bool isShuRed = ((i & 1) == 0);
-            vec3 reflTint = isShuRed ? vec3(0.28, 0.042, 0.032) : vec3(0.06, 0.05, 0.04);
-            mirrorCol = mix(mirrorCol, reflTint + vec3(0.08, 0.06, 0.025) * edgeSoft, edgeSoft * 0.34 * exp(-sp.z * 0.010));
-          }
-        }
-        float skySpec = smoothstep(0.68, 0.98, reflDir.z) * 0.026;
-        col = (col + mirrorCol + vec3(0.9, 0.85, 0.78) * skySpec) * (1.0 - rawOcc * 0.76);
-      } else if (v2 == 4) {
-        // [10: bauhaus] 包豪斯白瓷：浅灰微喷砂瑞士网格建筑台面 + 博朗信号橙刻度环
-        float microSand = (hash21(floor(hit.xy * 1.5)) - 0.5) * 0.018 + fbm(hit.xy * 0.02) * 0.015;
-        vec3 matteAlum = mix(vec3(0.825, 0.818, 0.798), vec3(0.905, 0.900, 0.885), exp(-rad * rad * 0.35)) + microSand;
-
-        vec2 gCell = mod(hit.xy + 36.0, 72.0) - 36.0;
-        float crossArm = min(
-          max(abs(gCell.x) - 4.2, abs(gCell.y) - 0.55),
-          max(abs(gCell.y) - 4.2, abs(gCell.x) - 0.55)
-        );
-        float fiducial = smoothstep(0.8, 0.0, crossArm) * 0.28 * distFade;
-        col = mix(matteAlum, vec3(0.32, 0.33, 0.35), fiducial);
-
-        float r = length(p);
-        float a = atan(p.y, p.x);
-        float aa = max(0.0028, fwidth(r) * 1.2);
-        float dialRing = smoothstep(aa, 0.0, abs(r - 0.86)) * 0.38;
-        float vernierTicks = 0.0;
-        if (r > 0.82 && r < 0.86) {
-          vernierTicks = smoothstep(0.08, 0.0, abs(sin(a * 60.0))) * 0.32;
-        }
-        col = mix(col, vec3(0.24, 0.25, 0.27), (dialRing + vernierTicks) * distFade);
-
-        vec3 braunOrange = u_tier == 5 ? vec3(0.82, 0.14, 0.14) : vec3(1.0, 0.31, 0.0);
-        float orangeAccent = smoothstep(aa * 1.3, 0.0, abs(r - 0.89)) * (0.28 + 0.72 * max(u_climax, u_charge)) * distFade;
-        col = mix(col, braunOrange, clamp(orangeAccent, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.95) continue;
-          float pr = imp.z / 0.95;
-          float d = length(hit.xy - imp.xy);
-          float pulse = smoothstep(2.2, 0.0, abs(d - (16.0 + pr * 64.0))) * (1.0 - pr) * imp.w;
-          col = mix(col, braunOrange, clamp(pulse * 0.85, 0.0, 0.9));
-        }
-
-        col *= (1.0 - rawOcc * 0.44);
-      } else {
-        // [11: murano] 深海星仪：普鲁士蓝灰板岩 + 925 纯银镶嵌古典星盘 + 海琉璃焦散光池
-        float h0 = fbm(hit.xy * 0.022);
-        float hx = fbm(hit.xy * 0.022 + vec2(0.08, 0.0));
-        float hy = fbm(hit.xy * 0.022 + vec2(0.0, 0.08));
-        vec3 slateN = normalize(vec3((h0 - hx) * 1.8, (h0 - hy) * 1.8, 1.0));
-        float slateDiff = max(dot(slateN, lightDir), 0.0);
-
-        vec3 slateBase = mix(vec3(0.028, 0.048, 0.078), vec3(0.068, 0.112, 0.168), h0);
-        col = slateBase * (0.55 + 0.75 * slateDiff) * mix(0.45, 1.0, distFade);
-
-        float silverMask = silverAstrolabeInlay(p);
-        vec3 H = normalize(lightDir - rayDir);
-        float silverSpec = pow(max(dot(slateN, H), 0.0), 36.0);
-        vec3 silverCol = vec3(0.62, 0.68, 0.75) * (0.48 + 0.62 * slateDiff + u_charge * 0.32) + vec3(0.95, 0.98, 1.0) * silverSpec * (0.85 + u_charge * 0.35);
-        col = mix(col, silverCol, clamp(silverMask * (0.82 + u_charge * 0.15) * distFade, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 1.25) continue;
-          float pr = imp.z / 1.25;
-          float d = length(hit.xy - imp.xy);
-          float causticWave = exp(-abs(d - (16.0 + pr * 74.0)) / 3.8) * (1.0 - pr) * imp.w;
-          col += vec3(0.42, 0.82, 0.88) * causticWave * 0.72;
-        }
-
-        vec3 causticGI = vec3(0.0);
-        for (int i = 0; i < 24; i++) {
-          if (i >= u_diceCount) break;
-          vec4 sp = u_diceSpheres[i];
-          vec2 shCenter = sp.xy - lightDir.xy * max(0.0, sp.z - sp.w * 0.6) * 0.55;
-          float d = length(hit.xy - shCenter);
-          float cFocus = exp(-pow(d / (sp.w * 0.62), 2.0)) * exp(-sp.z * 0.008);
-          causticGI += vec3(0.24, 0.62, 0.68) * cFocus * 0.55;
-        }
-        col = col * (1.0 - rawOcc * 0.52) + causticGI;
-      }
-      if (v2 == 6) {
-        // [12] 剧场切卡 · 化物语高反差平面构成舞台
-        vec2 rotP = rot2(-0.24) * p;
-        float diagStripe = smoothstep(0.012, 0.0, abs(fract(rotP.x * 2.2) - 0.5) - 0.46);
-        float gridFineX = smoothstep(0.008, 0.0, abs(fract(p.x * 3.6 + 0.5) - 0.5));
-        float gridFineY = smoothstep(0.008, 0.0, abs(fract(p.y * 3.6 + 0.5) - 0.5));
-        float archGrid = max(gridFineX, gridFineY) * 0.22;
-
-        vec3 baseDark = vec3(0.032, 0.030, 0.038);
-        vec3 accentRed = vec3(0.86, 0.11, 0.16);
-        vec3 accentGold = vec3(0.95, 0.72, 0.24);
-        vec3 accentViolet = vec3(0.52, 0.30, 0.78);
-
-        vec3 stageAccent = u_tier == 1 ? mix(accentRed, accentGold, 0.35)
-                         : u_tier == 5 ? accentRed
-                         : u_tier == 4 ? vec3(0.45, 0.46, 0.50)
-                         : u_tier == 3 ? accentViolet
-                         : accentRed;
-
-        float slashBand = smoothstep(0.015, -0.015, rotP.x + 0.38) * smoothstep(-0.82, -0.78, rotP.x);
-        float redRibbon = smoothstep(0.012, 0.0, abs(rotP.x - 0.42) - 0.018);
-
-        col = baseDark;
-        col = mix(col, vec3(0.095, 0.092, 0.105), slashBand * 0.85 * distFade);
-        col = mix(col, vec3(0.24, 0.23, 0.25), archGrid * distFade);
-        col = mix(col, stageAccent * (0.68 + 0.35 * max(u_climax, u_charge)), redRibbon * 0.85 * distFade);
-        col = mix(col, vec3(0.14, 0.13, 0.16), diagStripe * 0.14 * distFade);
-
-        float r = length(p);
-        float a = atan(p.y, p.x) + u_time * (0.18 + u_charge * 1.4);
-        float aa = max(0.003, fwidth(r) * 1.25);
-        float ringOuter = smoothstep(aa, 0.0, abs(r - (0.88 - u_charge * 0.08)));
-        float ringInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.52));
-        float ticks = (r > 0.82 && r < 0.88) ? smoothstep(0.09, 0.0, abs(sin(a * 36.0))) * 0.65 : 0.0;
-        float axisCross = (smoothstep(aa * 0.9, 0.0, abs(p.x)) + smoothstep(aa * 0.9, 0.0, abs(p.y))) * step(0.18, r) * step(r, 0.92) * 0.36;
-
-        col = mix(col, vec3(0.92, 0.90, 0.86), clamp((ringOuter * 0.65 + ticks + axisCross) * distFade, 0.0, 1.0));
-        col = mix(col, stageAccent, clamp(ringInner * (0.45 + 0.55 * max(u_climax, u_charge)) * distFade, 0.0, 1.0));
-
-        for (int i = 0; i < 8; i++) {
-          vec4 imp = u_impacts[i];
-          if (imp.w <= 0.001 || imp.z > 0.95) continue;
-          float pr = imp.z / 0.95;
-          float d = length(hit.xy - imp.xy);
-          float wRing = smoothstep(2.0, 0.0, abs(d - (14.0 + pr * 78.0))) * (1.0 - pr) * imp.w;
-          float rRing = smoothstep(2.4, 0.0, abs(d - (8.0 + pr * 54.0))) * (1.0 - pr) * imp.w;
-          col = mix(col, vec3(0.96, 0.94, 0.90), clamp(wRing * 0.92, 0.0, 0.95));
-          col = mix(col, stageAccent, clamp(rRing * 0.95, 0.0, 0.95));
-        }
-
-        float hardShadow = smoothstep(0.16, 0.42, rawOcc);
-        float shadowRim = smoothstep(0.10, 0.24, rawOcc) * (1.0 - hardShadow);
-        col = mix(col, vec3(0.012, 0.010, 0.015), hardShadow * 0.88);
-        col += stageAccent * shadowRim * (0.28 + 0.42 * max(u_climax, u_charge));
-      }
-    } else {
-      float distFade = exp(-rad * rad * 0.42);
-
-      // 幻想皮肤 3D 台面材质 (0..5)
-      if (u_theme == 0) {
-        vec2 pDeep1 = (u_camPos + rayDir * ((-46.0 - u_camPos.z) / rayDir.z)).xy * 0.0034;
-        vec2 pDeep2 = (u_camPos + rayDir * ((-105.0 - u_camPos.z) / rayDir.z)).xy * 0.0029;
-        float neb = fbm(pDeep2 * 2.8 + vec2(u_time * 0.04, -u_time * 0.03));
-        col = mix(vec3(0.008, 0.007, 0.022), vec3(0.055, 0.025, 0.12), neb * distFade);
-
-        vec2 starGrid = pDeep2 * 78.0;
-        float starSeed = hash21(floor(starGrid));
-        if (starSeed > 0.965) {
-          float sd = length(fract(starGrid) - 0.5);
-          float twinkle = 0.45 + 0.55 * sin(u_time * 3.2 + starSeed * 90.0);
-          col += vec3(1.5, 1.3, 1.9) * smoothstep(0.18, 0.0, sd) * twinkle * distFade;
-        }
-
-        float boost = 1.0 + u_climax * (u_tier == 1 ? 1.35 : 0.45) + u_charge * 1.2;
-        float layer0 = astrolabePattern(p, 0.13 * boost, 1.02);
-        float layer1 = astrolabePattern(pDeep1, -0.21 * boost, 1.18) * 0.48;
-        float layer2 = astrolabePattern(pDeep2, 0.09 * boost, 1.36) * 0.26;
-
-        vec3 goldCol = u_tier == 5 ? vec3(1.25, 0.20, 1.95) : vec3(1.38, 0.92, 0.28);
-        col += goldCol * (layer0 + layer1 + layer2) * distFade * (0.48 + 0.36 * boost);
-
-        if (u_charge > 0.01) {
-          float vortex = smoothstep(0.55, 0.0, rad) * (sin(rad * 28.0 - u_time * 14.0) * 0.5 + 0.5);
-          col += vec3(2.2, 1.45, 0.5) * vortex * smoothstep(0.65, 0.0, rad) * u_charge;
-        }
-      } else if (u_theme == 1) {
-        float n1 = fbm(p * 2.2 + vec2(0.0, u_time * 0.12));
-        vec3 aurora = mix(vec3(0.02, 0.14, 0.32), vec3(0.10, 0.38, 0.42), sin(p.x * 3.0 + n1 * 4.0 + u_time * 0.4) * 0.5 + 0.5);
-        col = vec3(0.006, 0.012, 0.028) + aurora * 0.42 * distFade;
-
-        vec2 ve1 = voronoiEdge(p * 3.8 + vec2(u_time * 0.06, -u_time * 0.04), 0.85);
-        vec2 ve2 = voronoiEdge(p * 6.4 - vec2(u_time * 0.05, u_time * 0.07), 1.15);
-        float caus1 = smoothstep(0.085, 0.0, ve1.y);
-        float caus2 = smoothstep(0.065, 0.0, ve2.y) * 0.45;
-        col += vec3(0.45, 1.55, 2.35) * (caus1 + caus2) * 0.88 * distFade;
-
-        float ring = smoothstep(0.009, 0.0, abs(rad - 0.95));
-        col += vec3(0.7, 1.7, 2.5) * ring * distFade;
-      } else if (u_theme == 2) {
-        vec2 pLava = (u_camPos + rayDir * ((-26.0 - u_camPos.z) / rayDir.z)).xy * 0.004;
-        vec2 warp = vec2(fbm(p * 4.5), fbm(p * 4.5 + 9.2)) * 0.18;
-        vec2 ve = voronoiEdge(p * 3.2 + warp, 0.22);
-
-        float rock = fbm(p * 6.5);
-        col = mix(vec3(0.018, 0.012, 0.011), vec3(0.052, 0.036, 0.030), rock);
-        float crackGlow = smoothstep(0.13, 0.015, ve.y);
-        float crackCore = smoothstep(0.032, 0.003, ve.y);
-        float magmaFlow = fbm(pLava * 4.2 + vec2(u_time * 0.28, -u_time * 0.20));
-        vec3 lavaHDR = mix(vec3(1.85, 0.24, 0.02), vec3(4.2, 1.95, 0.28), magmaFlow * 0.6 + crackCore * 0.5);
-        col += lavaHDR * (crackGlow * 0.55 + crackCore * 0.95) * distFade * (0.65 + 0.65 * u_climax + u_charge);
-
-        float anvilRim = smoothstep(0.011, 0.0, abs(max(abs(p.x) * 0.82, abs(p.y)) - 0.90));
-        col += vec3(2.1, 0.65, 0.10) * anvilRim * distFade;
-      } else if (u_theme == 3) {
-        col = vec3(0.010, 0.007, 0.028);
-        vec2 gp = hit.xy / 38.0;
-        vec2 grid = abs(fract(gp - 0.5) - 0.5) / fwidth(gp);
-        float line = 1.0 - min(min(grid.x, grid.y), 1.0);
-        float scan = exp(-abs(rad - fract(u_time * 0.38) * 1.6) * 14.0);
-        vec3 neon = mix(vec3(0.0, 1.75, 2.25), vec3(2.25, 0.15, 1.45), smoothstep(-0.8, 0.8, p.y));
-        col += neon * line * (0.30 + scan * 1.35) * distFade;
-        float oct = max(max(abs(p.x), abs(p.y)), (abs(p.x) + abs(p.y)) * 0.7071);
-        col += vec3(2.3, 0.2, 1.5) * smoothstep(0.011, 0.0, abs(oct - 0.96)) * distFade;
-      } else if (u_theme == 4) {
-        float paperFiber = fbm(p * 14.0) * 0.055 + fbm(p * 3.2) * 0.085;
-        vec3 xuan = vec3(0.74, 0.70, 0.62) - paperFiber;
-        float m1 = smoothstep(0.12, -0.22, p.y + 0.50 + 0.16 * fbm(vec2(p.x * 2.5, 1.2)));
-        float m2 = smoothstep(0.08, -0.18, p.y + 0.30 + 0.12 * fbm(vec2(p.x * 3.8 + 4.0, 2.5)));
-        xuan = mix(xuan, vec3(0.40, 0.42, 0.42), m1 * 0.52);
-        xuan = mix(xuan, vec3(0.22, 0.25, 0.27), m2 * 0.42);
-
-        float inkWash = smoothstep(0.86, 0.15, rad + 0.06 * fbm(p * 4.5));
-        xuan = mix(xuan, vec3(0.50, 0.49, 0.45), inkWash * 0.35);
-        float brushRing = smoothstep(0.024, 0.002, abs(rad - 0.84 + 0.022 * fbm(p * 6.5 + u_time * 0.15)));
-        xuan = mix(xuan, vec3(0.08, 0.09, 0.11), brushRing * 0.75);
-        xuan *= mix(0.38, 1.0, distFade);
-        col = xuan;
-      } else {
-        float rSafe = max(rad, 0.04);
-        float twist = 2.6 / (rSafe + 0.18) - u_time * 0.85;
-        vec2 swirled = rot2(twist) * p;
-        float disk = fbm(swirled * 3.6);
-        float horizon = smoothstep(0.16, 0.24, rad);
-        float photonRing = exp(-abs(rad - 0.19) * 32.0);
-        vec3 plasma = mix(vec3(0.12, 1.85, 1.45), vec3(1.45, 0.25, 2.35), disk);
-        col = plasma * disk * smoothstep(1.35, 0.18, rad) * horizon * 0.85;
-        col += vec3(1.8, 2.8, 2.5) * photonRing * 1.6;
-        float a7 = atan(p.y, p.x);
-        float sigil = smoothstep(0.012, 0.0, abs(rad - (0.72 + 0.12 * cos(a7 * 7.0 - u_time * 0.5))));
-        col += vec3(0.3, 1.9, 1.5) * sigil * 0.45 * distFade;
-      }
-
-      for (int i = 0; i < 8; i++) {
-        vec4 imp = u_impacts[i];
-        if (imp.w <= 0.001) continue;
-        float age = imp.z;
-        float life = u_theme == 4 ? 2.4 : 1.15;
-        if (age > life) continue;
-        float prog = age / life;
-        vec2 dVec = hit.xy - imp.xy;
-        float dist = length(dVec);
-
-        if (u_theme == 4) {
-          float maxR = (28.0 + imp.w * 56.0) * (0.35 + 0.65 * (1.0 - pow(1.0 - prog, 3.0)));
-          float nEdge = fbm(dVec * 0.055 + float(i) * 3.1) * 18.0;
-          float blot = smoothstep(maxR, maxR * 0.45, dist + nEdge - 8.0);
-          float fade = (1.0 - smoothstep(0.55, 1.0, prog)) * 0.62 * imp.w;
-          col = mix(col, vec3(0.06, 0.07, 0.09), blot * fade);
-        } else if (u_theme == 2) {
-          float ang = atan(dVec.y, dVec.x);
-          float rays = pow(abs(cos(ang * 5.0 + float(i) * 2.1)), 14.0);
-          float reach = (35.0 + imp.w * 85.0) * smoothstep(0.0, 0.15, prog);
-          float scorch = rays * smoothstep(reach, 0.0, dist) * (1.0 - prog);
-          col += vec3(4.5, 1.4, 0.15) * scorch * imp.w * 1.8;
-        } else {
-          float ringR = (18.0 + prog * (95.0 + imp.w * 75.0));
-          float w = 3.5 + prog * 6.0;
-          float wave = exp(-abs(dist - ringR) / w) * (1.0 - prog) * imp.w;
-          vec3 rCol = u_theme == 0 ? vec3(2.8, 1.85, 0.55)
-                    : u_theme == 1 ? vec3(0.8, 2.2, 3.0)
-                    : u_theme == 3 ? vec3(0.2, 2.6, 2.8)
-                                   : vec3(0.4, 2.4, 1.9);
-          col += rCol * wave * 1.35;
-        }
-      }
-
-      float shadow = 1.0;
-      vec3 bounceGI = vec3(0.0);
-      vec3 lightDir = normalize(vec3(-0.35, -0.42, 0.84));
-      for (int i = 0; i < 24; i++) {
-        if (i >= u_diceCount) break;
-        vec4 sp = u_diceSpheres[i];
-        float h = max(0.0, sp.z - sp.w * 0.65);
-        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.55);
-        float shRadius = sp.w * (0.95 + h * 0.008);
-        float d = length(hit.xy - shCenter);
-        float occ = smoothstep(shRadius * 1.28, shRadius * 0.25, d) * exp(-h * 0.011);
-        shadow *= (1.0 - occ * (u_theme == 4 ? 0.48 : 0.76));
-
-        float dDirect = length(vec3(hit.xy - sp.xy, sp.z));
-        float giAtten = (sp.w * sp.w) / (dDirect * dDirect + sp.w * sp.w * 0.8);
-        vec3 giTint = u_theme == 0 ? vec3(1.4, 0.9, 0.25)
-                    : u_theme == 1 ? vec3(0.4, 1.3, 1.9)
-                    : u_theme == 2 ? vec3(2.2, 0.55, 0.08)
-                    : u_theme == 3 ? vec3(0.1, 1.5, 1.8)
-                    : u_theme == 4 ? vec3(0.8, 0.15, 0.12)
-                                   : vec3(0.3, 1.5, 1.2);
-        bounceGI += giTint * giAtten * (0.28 + 0.65 * u_climax);
-      }
-
-      col = col * shadow + bounceGI * (u_theme == 4 ? 0.18 : 0.45);
-    }
-  } else {
-    float skyH = clamp(rayDir.z * 3.0, 0.0, 1.0);
-    if (u_theme == 8) col = mix(vec3(0.76, 0.71, 0.62), vec3(0.62, 0.57, 0.49), skyH);
-    else if (u_theme == 10) col = mix(vec3(0.80, 0.79, 0.77), vec3(0.72, 0.71, 0.69), skyH);
-    else if (u_theme == 12) {
-      vec3 duskRed = u_tier == 4 ? vec3(0.16, 0.16, 0.18) : vec3(0.42, 0.055, 0.085);
-      col = mix(duskRed, vec3(0.025, 0.018, 0.032), pow(skyH, 0.7));
-    }
-    else if (u_theme == 6) col = mix(vec3(0.05, 0.035, 0.022), vec3(0.015, 0.012, 0.008), skyH);
-    else if (u_theme >= 6) col = mix(vec3(0.03, 0.035, 0.055), vec3(0.008, 0.01, 0.018), skyH);
-    else if (u_theme == 4) col = mix(vec3(0.58, 0.56, 0.52), vec3(0.32, 0.34, 0.36), skyH);
-    else col = mix(vec3(0.04, 0.03, 0.08), vec3(0.005, 0.006, 0.015), skyH);
-  }
-
-  fragColor = vec4(max(col, vec3(0.0)), u_theme == 7 ? 0.0 : 1.0);
-}
-`
+const ARENA_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.39e33663") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 fragColor;\n\nuniform mat4 u_invViewProj;\nuniform vec3 u_camPos;\nuniform float u_time;\nuniform int u_theme;       // 0..5: 幻想皮肤, 6..11: 典藏皮肤 (6:atelier 7:pixel 8:etching 9:urushi 10:bauhaus 11:murano)\nuniform int u_tier;        // 0:normal 1:critical 2:success 3:costly 4:failure 5:fumble\nuniform float u_climax;    // 0..1 落定高潮强度\nuniform float u_charge;    // 0..1 按住蓄力旋涡强度\nuniform int u_diceCount;\nuniform vec4 u_diceSpheres[24]; // xyz, radius\nuniform vec4 u_impacts[8];      // x, y, age, strength (strength<=0 inactive)\n\nconst float PI = 3.14159265359;\nconst float TAU = 6.28318530718;\n\nfloat hash21(vec2 p) {\n  p = fract(p * vec2(234.34, 435.345));\n  p += dot(p, p + 34.23);\n  return fract(p.x * p.y);\n}\n\nfloat noise2(vec2 p) {\n  vec2 i = floor(p);\n  vec2 f = fract(p);\n  vec2 u = f * f * (3.0 - 2.0 * f);\n  return mix(\n    mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x),\n    mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x),\n    u.y\n  );\n}\n\nfloat fbm(vec2 p) {\n  float v = 0.0, a = 0.5;\n  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);\n  for (int i = 0; i < 4; i++) {\n    v += a * noise2(p);\n    p = rot * p * 2.03;\n    a *= 0.5;\n  }\n  return v;\n}\n\nvec2 voronoiEdge(vec2 x, float animSpeed) {\n  vec2 n = floor(x);\n  vec2 f = fract(x);\n  float d1 = 8.0;\n  float d2 = 8.0;\n  for (int j = -1; j <= 1; j++) {\n    for (int i = -1; i <= 1; i++) {\n      vec2 g = vec2(float(i), float(j));\n      vec2 o = vec2(hash21(n + g), hash21(n + g + 17.3));\n      o = 0.5 + 0.42 * sin(u_time * animSpeed + TAU * o);\n      vec2 r = g + o - f;\n      float d = length(r);\n      if (d < d1) {\n        d2 = d1;\n        d1 = d;\n      } else if (d < d2) {\n        d2 = d;\n      }\n    }\n  }\n  return vec2(d1, d2 - d1);\n}\n\nmat2 rot2(float a) {\n  float c = cos(a), s = sin(a);\n  return mat2(c, -s, s, c);\n}\n\nfloat bayer4x4(vec2 fragCoord) {\n  ivec2 p = ivec2(mod(fragCoord, 4.0));\n  int idx = p.y * 4 + p.x;\n  const float m[16] = float[16](\n     0.0,  8.0,  2.0, 10.0,\n    12.0,  4.0, 14.0,  6.0,\n     3.0, 11.0,  1.0,  9.0,\n    15.0,  7.0, 13.0,  5.0\n  );\n  return (m[idx] + 0.5) / 16.0;\n}\n\nfloat silverAstrolabeInlay(vec2 p) {\n  float r = length(p);\n  float a = atan(p.y, p.x);\n  float aa = max(0.0032, fwidth(r) * 1.25);\n\n  float rings = smoothstep(aa, 0.0, abs(r - 0.94))\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.88)) * 0.75\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.58)) * 0.80\n              + smoothstep(aa * 0.75, 0.0, abs(r - 0.26)) * 0.65;\n\n  float rEcl = length(p - vec2(0.0, 0.16));\n  float ecliptic = smoothstep(aa * 1.05, 0.0, abs(rEcl - 0.68)) * step(r, 0.94) * 0.85;\n\n  float crossLine = (smoothstep(aa * 0.8, 0.0, abs(p.x)) + smoothstep(aa * 0.8, 0.0, abs(p.y)))\n                  * step(0.26, r) * step(r, 0.94) * 0.48;\n  float ticks = 0.0;\n  if (r > 0.88 && r < 0.94) {\n    ticks = smoothstep(0.11, 0.0, abs(sin(a * 36.0))) * 0.7;\n  } else if (r > 0.55 && r < 0.61) {\n    ticks = smoothstep(0.09, 0.0, abs(sin(a * 24.0))) * 0.5;\n  }\n  return clamp(rings + ecliptic + crossLine + ticks, 0.0, 1.2);\n}\n\nfloat astrolabePattern(vec2 p, float rotSpeed, float scale) {\n  vec2 q = rot2(u_time * rotSpeed) * (p * scale);\n  float r = length(q);\n  float a = atan(q.y, q.x);\n  float aa = max(0.0045, fwidth(r) * 1.35);\n  float rings = smoothstep(aa, 0.0, abs(r - 1.0))\n              + smoothstep(aa * 0.85, 0.0, abs(r - 0.91))\n              + smoothstep(aa * 0.9, 0.0, abs(r - 0.66))\n              + smoothstep(aa * 0.75, 0.0, abs(r - 0.38));\n  float ticks = 0.0;\n  if (r > 0.91 && r < 1.0) {\n    ticks = smoothstep(0.14, 0.0, abs(sin(a * 36.0))) * 0.75;\n  }\n  float triA = 0.48 / max(0.35, cos(mod(a + PI / 3.0, TAU / 3.0) - PI / 3.0));\n  float triB = 0.48 / max(0.35, cos(mod(a + PI + PI / 3.0, TAU / 3.0) - PI / 3.0));\n  float hexagram = smoothstep(aa * 1.2, 0.0, abs(r - triA)) * step(r, 0.92)\n                 + smoothstep(aa * 1.2, 0.0, abs(r - triB)) * step(r, 0.92);\n  float glyphs = 0.0;\n  if (r > 0.70 && r < 0.87) {\n    float seg = abs(fract(a * 12.0 / TAU) - 0.5);\n    glyphs = smoothstep(0.18, 0.08, seg) * smoothstep(aa * 1.1, 0.0, abs(r - 0.785)) * 0.85;\n  }\n  return rings + ticks + hexagram * 0.9 + glyphs;\n}\n\nvoid main() {\n  vec2 ndc = v_uv * 2.0 - 1.0;\n  vec4 nearH = u_invViewProj * vec4(ndc, -1.0, 1.0);\n  vec4 farH  = u_invViewProj * vec4(ndc,  1.0, 1.0);\n  vec3 pNear = nearH.xyz / nearH.w;\n  vec3 pFar  = farH.xyz / farH.w;\n  vec3 rayDir = normalize(pFar - pNear);\n\n  vec3 col = vec3(0.015, 0.018, 0.03);\n\n  if (rayDir.z < -0.001) {\n    float tHit = -u_camPos.z / rayDir.z;\n    vec3 hit = u_camPos + rayDir * tHit;\n    vec2 p = hit.xy * 0.0038;\n    float rad = length(p);\n\n    if (u_theme >= 6) {\n      int v2 = u_theme - 6;\n      float distFade = exp(-rad * rad * 0.36);\n      vec3 lightDir = normalize(vec3(-0.36, -0.44, 0.82));\n      float rawOcc = 0.0;\n      for (int i = 0; i < 24; i++) {\n        if (i >= u_diceCount) break;\n        vec4 sp = u_diceSpheres[i];\n        float h = max(0.0, sp.z - sp.w * 0.62);\n        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.58);\n        float shRadius = sp.w * (0.94 + h * 0.0075);\n        float d = length(hit.xy - shCenter);\n        float occ = smoothstep(shRadius * 1.32, shRadius * 0.22, d) * exp(-h * 0.0105);\n        rawOcc = 1.0 - (1.0 - rawOcc) * (1.0 - occ);\n      }\n\n      if (v2 == 0) {\n        // [6: atelier] 绅士赌桌：北美黑胡桃木镶铜托盘 + 英式精纺墨绿细绒呢\n        vec2 q = abs(hit.xy) / vec2(268.0, 178.0);\n        float traySDF = length(max(q - vec2(0.74, 0.68), 0.0)) - 0.24;\n        float lampSpot = exp(-dot(p * vec2(0.85, 1.05), p * vec2(0.85, 1.05)) * (0.58 - u_charge * 0.14)) * (1.0 + u_charge * 0.20);\n\n        if (traySDF < 0.0) {\n          float weave = sin(hit.x * 1.8) * sin(hit.y * 1.8) * 0.015;\n          float woolFine = fbm(hit.xy * 0.22) * 0.065 + noise2(hit.xy * 1.35) * 0.035;\n          vec3 baizeBase = vec3(0.038, 0.148, 0.096) + vec3(0.012, 0.032, 0.018) * (woolFine + weave);\n          float grazing = pow(1.0 - abs(rayDir.z), 2.6);\n          baizeBase += vec3(0.035, 0.085, 0.052) * grazing * 0.55;\n\n          float brassFillet = smoothstep(0.009, 0.002, abs(traySDF + 0.028));\n          vec3 brassCol = vec3(0.68, 0.53, 0.24) * (0.75 + 0.45 * lampSpot);\n          col = mix(baizeBase * (0.48 + 0.72 * lampSpot), brassCol, brassFillet * 0.85);\n\n          float wallShadow = smoothstep(-0.11, 0.0, traySDF);\n          col *= (1.0 - wallShadow * 0.48);\n\n          for (int i = 0; i < 8; i++) {\n            vec4 imp = u_impacts[i];\n            if (imp.w <= 0.001 || imp.z > 0.85) continue;\n            float pr = imp.z / 0.85;\n            float d = length(hit.xy - imp.xy);\n            float dent = exp(-abs(d - (14.0 + pr * 48.0)) / 5.0) * (1.0 - pr) * imp.w;\n            col += vec3(0.08, 0.11, 0.06) * dent * 0.35;\n          }\n\n          vec3 warmBounce = vec3(0.0);\n          for (int i = 0; i < 24; i++) {\n            if (i >= u_diceCount) break;\n            vec4 sp = u_diceSpheres[i];\n            float d3 = length(vec3(hit.xy - sp.xy, sp.z));\n            warmBounce += vec3(0.26, 0.19, 0.07) * ((sp.w * sp.w) / (d3 * d3 + sp.w * sp.w * 1.4));\n          }\n          col = col * (1.0 - rawOcc * 0.78) + warmBounce * 0.24;\n        } else {\n          vec2 woodUV = hit.xy * vec2(0.018, 0.075);\n          float grain = sin(woodUV.x * 9.0 + fbm(woodUV * 3.5) * 5.5) * 0.5 + 0.5;\n          float pores = noise2(hit.xy * vec2(0.35, 1.2));\n          vec3 walnut = mix(vec3(0.058, 0.032, 0.018), vec3(0.165, 0.096, 0.052), pow(grain, 1.4));\n          walnut *= (0.88 + 0.16 * pores);\n          float rimBevel = exp(-traySDF * 26.0);\n          vec3 specWood = vec3(0.36, 0.25, 0.14) * rimBevel * 0.65;\n          col = (walnut + specWood) * (0.42 + 0.68 * lampSpot) * (1.0 - rawOcc * 0.65);\n        }\n      } else if (v2 == 1) {\n        // [7: pixel] 勇者地牢：16-Bit 整数像素网格 + 4x4 Bayer 有序抖动\n        vec2 pixWorld = floor(hit.xy / 5.0);\n        vec2 localInBrick = mod(pixWorld, vec2(12.0, 6.0));\n        float rowIdx = floor(pixWorld.y / 6.0);\n        if (mod(rowIdx, 2.0) > 0.5) {\n          localInBrick.x = mod(pixWorld.x + 6.0, 12.0);\n        }\n        vec2 brickId = vec2(\n          floor((pixWorld.x + (mod(rowIdx, 2.0) > 0.5 ? 6.0 : 0.0)) / 12.0),\n          rowIdx\n        );\n\n        float brickHash = hash21(brickId);\n        bool isMortar = (localInBrick.x < 1.0) || (localInBrick.y < 1.0);\n        bool isHiEdge = !isMortar && (localInBrick.y >= 5.0 || localInBrick.x == 1.0);\n\n        float flicker = sin(u_time * 7.0) * 0.025 + cos(u_time * 13.0) * 0.015;\n        float torchR = length(floor(hit.xy / 5.0) * 5.0 * 0.0038);\n        float lightVal = clamp(1.08 - torchR * 0.88 + flicker + u_climax * 0.25 + u_charge * 0.3, 0.0, 1.2);\n        float dither = bayer4x4(gl_FragCoord.xy);\n        float litBand = floor(lightVal * 3.2 + dither) / 3.0;\n\n        vec3 cMortar    = vec3(0.055, 0.045, 0.085);\n        vec3 cStoneLo   = vec3(0.115, 0.105, 0.185);\n        vec3 cStoneMid  = vec3(0.205, 0.185, 0.285);\n        vec3 cStoneHi   = vec3(0.355, 0.295, 0.365);\n        vec3 cTorchWarm = vec3(0.540, 0.405, 0.345);\n\n        float varShift = (brickHash - 0.5) * 0.22;\n        float band = clamp(litBand + varShift, 0.0, 1.0);\n        vec3 stone = band > 0.72 ? cTorchWarm\n                   : band > 0.42 ? cStoneHi\n                   : band > 0.16 ? cStoneMid\n                                 : cStoneLo;\n\n        if (!isMortar && brickHash > 0.84 && hash21(pixWorld * 1.7) > 0.78) {\n          stone = mix(stone, vec3(0.16, 0.34, 0.22), 0.75);\n        }\n        if (isHiEdge) stone *= 1.18;\n        if (isMortar) stone = cMortar;\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.75) continue;\n          float pr = imp.z / 0.75;\n          vec2 dp = abs(floor(hit.xy / 5.0) * 5.0 - imp.xy);\n          float boxDist = max(dp.x, dp.y);\n          float targetR = floor((15.0 + pr * 75.0) / 5.0) * 5.0;\n          if (abs(boxDist - targetR) < 5.2) {\n            stone = u_tier == 5 ? vec3(0.85, 0.22, 0.38) : vec3(0.98, 0.78, 0.28);\n          }\n        }\n\n        if (rawOcc > 0.52 || (rawOcc > 0.22 && dither > 0.5)) {\n          stone *= 0.38;\n        }\n        col = stone;\n      } else if (v2 == 2) {\n        // [8: etching] 达芬奇手稿：暖象牙羊皮纸 + 圆规几何作图线 + 45° 双交叉钢笔排线阴影\n        float fiber = fbm(hit.xy * 0.045) * 0.055 + noise2(hit.xy * 0.42) * 0.025;\n        float ageStain = fbm(p * 2.4 + 3.7) * 0.065;\n        vec3 vellum = vec3(0.925, 0.876, 0.778) - fiber - vec3(0.05, 0.06, 0.08) * ageStain;\n        vellum *= mix(0.76, 1.0, exp(-rad * rad * 0.28));\n\n        vec3 ironInk = vec3(0.155, 0.118, 0.088);\n        vec3 cinnabarInk = vec3(0.695, 0.195, 0.145);\n\n        float r = length(p);\n        float a = atan(p.y, p.x);\n        float aa = max(0.003, fwidth(r) * 1.25);\n\n        float compassOuter = smoothstep(aa, 0.0, abs(r - 0.92));\n        float compassInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.86)) * 0.7;\n        float goldenCircle = smoothstep(aa * 0.9, 0.0, abs(r - 0.568)) * 0.65;\n\n        float diag1 = smoothstep(aa * 0.75, 0.0, abs(p.x)) + smoothstep(aa * 0.75, 0.0, abs(p.y));\n        float diag2 = (smoothstep(aa * 0.75, 0.0, abs(p.x - p.y) * 0.707) + smoothstep(aa * 0.75, 0.0, abs(p.x + p.y) * 0.707)) * 0.55;\n        float rulerLines = clamp(diag1 + diag2, 0.0, 1.0) * step(0.18, r) * step(r, 1.08) * 0.34;\n\n        float degreeTicks = 0.0;\n        if (r > 0.86 && r < 0.92) {\n          degreeTicks = smoothstep(0.12, 0.0, abs(sin(a * 36.0))) * 0.75;\n        }\n\n        float inkMask = clamp(compassOuter + compassInner + goldenCircle + rulerLines + degreeTicks, 0.0, 1.0);\n        col = mix(vellum, ironInk, inkMask * 0.72 * distFade);\n\n        float sqBox = max(abs(p.x), abs(p.y));\n        float redDiagram = smoothstep(aa * 1.1, 0.0, abs(sqBox - 0.568)) * 0.45\n                         + smoothstep(aa * 1.1, 0.0, abs(r - 0.35)) * 0.42;\n        col = mix(col, cinnabarInk, clamp(redDiagram, 0.0, 1.0) * distFade * (0.65 + 0.35 * max(u_climax, u_charge)));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.3) continue;\n          float pr = imp.z / 1.3;\n          float d = length(hit.xy - imp.xy);\n          float ringR = 16.0 + pr * 68.0;\n          float inkWave = (smoothstep(1.8, 0.0, abs(d - ringR)) + smoothstep(1.4, 0.0, abs(d - ringR * 0.78)) * 0.6) * (1.0 - pr);\n          col = mix(col, cinnabarInk, clamp(inkWave * imp.w, 0.0, 0.85));\n        }\n\n        if (rawOcc > 0.05) {\n          float sCoord1 = (hit.x + hit.y) * 2.35 + fbm(hit.xy * 0.08) * 1.4;\n          float sCoord2 = (hit.x - hit.y) * 2.35;\n          float aaS = clamp(fwidth(sCoord1) * 0.9, 0.15, 0.65);\n          float hLine1 = smoothstep(0.28 + aaS, 0.28 - aaS, abs(sin(sCoord1)));\n          float hLine2 = smoothstep(0.24 + aaS, 0.24 - aaS, abs(sin(sCoord2)));\n          float hatchShadow = hLine1 * smoothstep(0.05, 0.34, rawOcc) * 0.58\n                            + hLine2 * smoothstep(0.32, 0.72, rawOcc) * 0.52;\n          col = mix(col, ironInk, clamp(hatchShadow, 0.0, 0.72));\n        }\n      } else if (v2 == 3) {\n        // [9: urushi] 京都黑漆：镜面黑吕色推光大漆茶盘 + 梨地金砂 + 虚像倒影\n        float subtleGrain = fbm(hit.xy * 0.015) * 0.006;\n        col = vec3(0.014, 0.011, 0.012) + subtleGrain;\n\n        vec2 goldCell = hit.xy * 0.32;\n        float gSeed = hash21(floor(goldCell));\n        if (gSeed > 0.962) {\n          float gd = length(fract(goldCell) - 0.5);\n          col += vec3(0.58, 0.43, 0.15) * smoothstep(0.18, 0.0, gd) * (gSeed - 0.96) * 11.0 * distFade;\n        }\n\n        float r = length(p);\n        float aa = max(0.0026, fwidth(r) * 1.25);\n        float outerLacquerGold = smoothstep(aa, 0.0, abs(r - 0.90)) * 0.58\n                               + smoothstep(aa * 0.8, 0.0, abs(r - 0.878)) * 0.26;\n        float moonCrescent = smoothstep(aa * 1.4, 0.0, abs(length(p - vec2(0.05, 0.0)) - 0.56))\n                           * smoothstep(-0.15, 0.38, p.x) * 0.36;\n        vec3 makieGold = vec3(0.76, 0.58, 0.24) * (1.0 + u_charge * 0.45);\n        col += makieGold * (outerLacquerGold + moonCrescent) * distFade;\n\n        if (u_climax > 0.02 && u_tier == 1) {\n          float kCurve = p.y * 0.75 + 0.14 * sin(p.x * 4.2) + 0.045 * fbm(p * 9.5);\n          float kAa = max(0.0028, fwidth(kCurve) * 1.35);\n          float vein = smoothstep(kAa, 0.0, abs(kCurve));\n          col += vec3(1.25, 0.92, 0.32) * vein * u_climax * 0.78 * distFade;\n        }\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.5) continue;\n          float pr = imp.z / 1.5;\n          float d = length(hit.xy - imp.xy);\n          float ripple = exp(-abs(d - (14.0 + pr * 78.0)) / 2.2) * (1.0 - pr) * imp.w;\n          col += vec3(0.92, 0.70, 0.26) * ripple * 0.65;\n        }\n\n        vec3 reflDir = reflect(rayDir, vec3(0.0, 0.0, 1.0));\n        vec3 mirrorCol = vec3(0.0);\n        for (int i = 0; i < 24; i++) {\n          if (i >= u_diceCount) break;\n          vec4 sp = u_diceSpheres[i];\n          vec3 oc = hit - sp.xyz;\n          float b = dot(oc, reflDir);\n          float c = dot(oc, oc) - sp.w * sp.w * 0.92;\n          float disc = b * b - c;\n          if (b < 0.0 && disc > 0.0) {\n            float edgeSoft = smoothstep(0.0, sp.w * sp.w * 0.65, disc);\n            bool isShuRed = ((i & 1) == 0);\n            vec3 reflTint = isShuRed ? vec3(0.28, 0.042, 0.032) : vec3(0.06, 0.05, 0.04);\n            mirrorCol = mix(mirrorCol, reflTint + vec3(0.08, 0.06, 0.025) * edgeSoft, edgeSoft * 0.34 * exp(-sp.z * 0.010));\n          }\n        }\n        float skySpec = smoothstep(0.68, 0.98, reflDir.z) * 0.026;\n        col = (col + mirrorCol + vec3(0.9, 0.85, 0.78) * skySpec) * (1.0 - rawOcc * 0.76);\n      } else if (v2 == 4) {\n        // [10: bauhaus] 包豪斯白瓷：浅灰微喷砂瑞士网格建筑台面 + 博朗信号橙刻度环\n        float microSand = (hash21(floor(hit.xy * 1.5)) - 0.5) * 0.018 + fbm(hit.xy * 0.02) * 0.015;\n        vec3 matteAlum = mix(vec3(0.825, 0.818, 0.798), vec3(0.905, 0.900, 0.885), exp(-rad * rad * 0.35)) + microSand;\n\n        vec2 gCell = mod(hit.xy + 36.0, 72.0) - 36.0;\n        float crossArm = min(\n          max(abs(gCell.x) - 4.2, abs(gCell.y) - 0.55),\n          max(abs(gCell.y) - 4.2, abs(gCell.x) - 0.55)\n        );\n        float fiducial = smoothstep(0.8, 0.0, crossArm) * 0.28 * distFade;\n        col = mix(matteAlum, vec3(0.32, 0.33, 0.35), fiducial);\n\n        float r = length(p);\n        float a = atan(p.y, p.x);\n        float aa = max(0.0028, fwidth(r) * 1.2);\n        float dialRing = smoothstep(aa, 0.0, abs(r - 0.86)) * 0.38;\n        float vernierTicks = 0.0;\n        if (r > 0.82 && r < 0.86) {\n          vernierTicks = smoothstep(0.08, 0.0, abs(sin(a * 60.0))) * 0.32;\n        }\n        col = mix(col, vec3(0.24, 0.25, 0.27), (dialRing + vernierTicks) * distFade);\n\n        vec3 braunOrange = u_tier == 5 ? vec3(0.82, 0.14, 0.14) : vec3(1.0, 0.31, 0.0);\n        float orangeAccent = smoothstep(aa * 1.3, 0.0, abs(r - 0.89)) * (0.28 + 0.72 * max(u_climax, u_charge)) * distFade;\n        col = mix(col, braunOrange, clamp(orangeAccent, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.95) continue;\n          float pr = imp.z / 0.95;\n          float d = length(hit.xy - imp.xy);\n          float pulse = smoothstep(2.2, 0.0, abs(d - (16.0 + pr * 64.0))) * (1.0 - pr) * imp.w;\n          col = mix(col, braunOrange, clamp(pulse * 0.85, 0.0, 0.9));\n        }\n\n        col *= (1.0 - rawOcc * 0.44);\n      } else {\n        // [11: murano] 深海星仪：普鲁士蓝灰板岩 + 925 纯银镶嵌古典星盘 + 海琉璃焦散光池\n        float h0 = fbm(hit.xy * 0.022);\n        float hx = fbm(hit.xy * 0.022 + vec2(0.08, 0.0));\n        float hy = fbm(hit.xy * 0.022 + vec2(0.0, 0.08));\n        vec3 slateN = normalize(vec3((h0 - hx) * 1.8, (h0 - hy) * 1.8, 1.0));\n        float slateDiff = max(dot(slateN, lightDir), 0.0);\n\n        vec3 slateBase = mix(vec3(0.028, 0.048, 0.078), vec3(0.068, 0.112, 0.168), h0);\n        col = slateBase * (0.55 + 0.75 * slateDiff) * mix(0.45, 1.0, distFade);\n\n        float silverMask = silverAstrolabeInlay(p);\n        vec3 H = normalize(lightDir - rayDir);\n        float silverSpec = pow(max(dot(slateN, H), 0.0), 36.0);\n        vec3 silverCol = vec3(0.62, 0.68, 0.75) * (0.48 + 0.62 * slateDiff + u_charge * 0.32) + vec3(0.95, 0.98, 1.0) * silverSpec * (0.85 + u_charge * 0.35);\n        col = mix(col, silverCol, clamp(silverMask * (0.82 + u_charge * 0.15) * distFade, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 1.25) continue;\n          float pr = imp.z / 1.25;\n          float d = length(hit.xy - imp.xy);\n          float causticWave = exp(-abs(d - (16.0 + pr * 74.0)) / 3.8) * (1.0 - pr) * imp.w;\n          col += vec3(0.42, 0.82, 0.88) * causticWave * 0.72;\n        }\n\n        vec3 causticGI = vec3(0.0);\n        for (int i = 0; i < 24; i++) {\n          if (i >= u_diceCount) break;\n          vec4 sp = u_diceSpheres[i];\n          vec2 shCenter = sp.xy - lightDir.xy * max(0.0, sp.z - sp.w * 0.6) * 0.55;\n          float d = length(hit.xy - shCenter);\n          float cFocus = exp(-pow(d / (sp.w * 0.62), 2.0)) * exp(-sp.z * 0.008);\n          causticGI += vec3(0.24, 0.62, 0.68) * cFocus * 0.55;\n        }\n        col = col * (1.0 - rawOcc * 0.52) + causticGI;\n      }\n      if (v2 == 6) {\n        // [12] 剧场切卡 · 化物语高反差平面构成舞台\n        vec2 rotP = rot2(-0.24) * p;\n        float diagStripe = smoothstep(0.012, 0.0, abs(fract(rotP.x * 2.2) - 0.5) - 0.46);\n        float gridFineX = smoothstep(0.008, 0.0, abs(fract(p.x * 3.6 + 0.5) - 0.5));\n        float gridFineY = smoothstep(0.008, 0.0, abs(fract(p.y * 3.6 + 0.5) - 0.5));\n        float archGrid = max(gridFineX, gridFineY) * 0.22;\n\n        vec3 baseDark = vec3(0.032, 0.030, 0.038);\n        vec3 accentRed = vec3(0.86, 0.11, 0.16);\n        vec3 accentGold = vec3(0.95, 0.72, 0.24);\n        vec3 accentViolet = vec3(0.52, 0.30, 0.78);\n\n        vec3 stageAccent = u_tier == 1 ? mix(accentRed, accentGold, 0.35)\n                         : u_tier == 5 ? accentRed\n                         : u_tier == 4 ? vec3(0.45, 0.46, 0.50)\n                         : u_tier == 3 ? accentViolet\n                         : accentRed;\n\n        float slashBand = smoothstep(0.015, -0.015, rotP.x + 0.38) * smoothstep(-0.82, -0.78, rotP.x);\n        float redRibbon = smoothstep(0.012, 0.0, abs(rotP.x - 0.42) - 0.018);\n\n        col = baseDark;\n        col = mix(col, vec3(0.095, 0.092, 0.105), slashBand * 0.85 * distFade);\n        col = mix(col, vec3(0.24, 0.23, 0.25), archGrid * distFade);\n        col = mix(col, stageAccent * (0.68 + 0.35 * max(u_climax, u_charge)), redRibbon * 0.85 * distFade);\n        col = mix(col, vec3(0.14, 0.13, 0.16), diagStripe * 0.14 * distFade);\n\n        float r = length(p);\n        float a = atan(p.y, p.x) + u_time * (0.18 + u_charge * 1.4);\n        float aa = max(0.003, fwidth(r) * 1.25);\n        float ringOuter = smoothstep(aa, 0.0, abs(r - (0.88 - u_charge * 0.08)));\n        float ringInner = smoothstep(aa * 0.9, 0.0, abs(r - 0.52));\n        float ticks = (r > 0.82 && r < 0.88) ? smoothstep(0.09, 0.0, abs(sin(a * 36.0))) * 0.65 : 0.0;\n        float axisCross = (smoothstep(aa * 0.9, 0.0, abs(p.x)) + smoothstep(aa * 0.9, 0.0, abs(p.y))) * step(0.18, r) * step(r, 0.92) * 0.36;\n\n        col = mix(col, vec3(0.92, 0.90, 0.86), clamp((ringOuter * 0.65 + ticks + axisCross) * distFade, 0.0, 1.0));\n        col = mix(col, stageAccent, clamp(ringInner * (0.45 + 0.55 * max(u_climax, u_charge)) * distFade, 0.0, 1.0));\n\n        for (int i = 0; i < 8; i++) {\n          vec4 imp = u_impacts[i];\n          if (imp.w <= 0.001 || imp.z > 0.95) continue;\n          float pr = imp.z / 0.95;\n          float d = length(hit.xy - imp.xy);\n          float wRing = smoothstep(2.0, 0.0, abs(d - (14.0 + pr * 78.0))) * (1.0 - pr) * imp.w;\n          float rRing = smoothstep(2.4, 0.0, abs(d - (8.0 + pr * 54.0))) * (1.0 - pr) * imp.w;\n          col = mix(col, vec3(0.96, 0.94, 0.90), clamp(wRing * 0.92, 0.0, 0.95));\n          col = mix(col, stageAccent, clamp(rRing * 0.95, 0.0, 0.95));\n        }\n\n        float hardShadow = smoothstep(0.16, 0.42, rawOcc);\n        float shadowRim = smoothstep(0.10, 0.24, rawOcc) * (1.0 - hardShadow);\n        col = mix(col, vec3(0.012, 0.010, 0.015), hardShadow * 0.88);\n        col += stageAccent * shadowRim * (0.28 + 0.42 * max(u_climax, u_charge));\n      }\n    } else {\n      float distFade = exp(-rad * rad * 0.42);\n\n      // 幻想皮肤 3D 台面材质 (0..5)\n      if (u_theme == 0) {\n        vec2 pDeep1 = (u_camPos + rayDir * ((-46.0 - u_camPos.z) / rayDir.z)).xy * 0.0034;\n        vec2 pDeep2 = (u_camPos + rayDir * ((-105.0 - u_camPos.z) / rayDir.z)).xy * 0.0029;\n        float neb = fbm(pDeep2 * 2.8 + vec2(u_time * 0.04, -u_time * 0.03));\n        col = mix(vec3(0.008, 0.007, 0.022), vec3(0.055, 0.025, 0.12), neb * distFade);\n\n        vec2 starGrid = pDeep2 * 78.0;\n        float starSeed = hash21(floor(starGrid));\n        if (starSeed > 0.965) {\n          float sd = length(fract(starGrid) - 0.5);\n          float twinkle = 0.45 + 0.55 * sin(u_time * 3.2 + starSeed * 90.0);\n          col += vec3(1.5, 1.3, 1.9) * smoothstep(0.18, 0.0, sd) * twinkle * distFade;\n        }\n\n        float boost = 1.0 + u_climax * (u_tier == 1 ? 1.35 : 0.45) + u_charge * 1.2;\n        float layer0 = astrolabePattern(p, 0.13 * boost, 1.02);\n        float layer1 = astrolabePattern(pDeep1, -0.21 * boost, 1.18) * 0.48;\n        float layer2 = astrolabePattern(pDeep2, 0.09 * boost, 1.36) * 0.26;\n\n        vec3 goldCol = u_tier == 5 ? vec3(1.25, 0.20, 1.95) : vec3(1.38, 0.92, 0.28);\n        col += goldCol * (layer0 + layer1 + layer2) * distFade * (0.48 + 0.36 * boost);\n\n        if (u_charge > 0.01) {\n          float vortex = smoothstep(0.55, 0.0, rad) * (sin(rad * 28.0 - u_time * 14.0) * 0.5 + 0.5);\n          col += vec3(2.2, 1.45, 0.5) * vortex * smoothstep(0.65, 0.0, rad) * u_charge;\n        }\n      } else if (u_theme == 1) {\n        float n1 = fbm(p * 2.2 + vec2(0.0, u_time * 0.12));\n        vec3 aurora = mix(vec3(0.02, 0.14, 0.32), vec3(0.10, 0.38, 0.42), sin(p.x * 3.0 + n1 * 4.0 + u_time * 0.4) * 0.5 + 0.5);\n        col = vec3(0.006, 0.012, 0.028) + aurora * 0.42 * distFade;\n\n        vec2 ve1 = voronoiEdge(p * 3.8 + vec2(u_time * 0.06, -u_time * 0.04), 0.85);\n        vec2 ve2 = voronoiEdge(p * 6.4 - vec2(u_time * 0.05, u_time * 0.07), 1.15);\n        float caus1 = smoothstep(0.085, 0.0, ve1.y);\n        float caus2 = smoothstep(0.065, 0.0, ve2.y) * 0.45;\n        col += vec3(0.45, 1.55, 2.35) * (caus1 + caus2) * 0.88 * distFade;\n\n        float ring = smoothstep(0.009, 0.0, abs(rad - 0.95));\n        col += vec3(0.7, 1.7, 2.5) * ring * distFade;\n      } else if (u_theme == 2) {\n        vec2 pLava = (u_camPos + rayDir * ((-26.0 - u_camPos.z) / rayDir.z)).xy * 0.004;\n        vec2 warp = vec2(fbm(p * 4.5), fbm(p * 4.5 + 9.2)) * 0.18;\n        vec2 ve = voronoiEdge(p * 3.2 + warp, 0.22);\n\n        float rock = fbm(p * 6.5);\n        col = mix(vec3(0.018, 0.012, 0.011), vec3(0.052, 0.036, 0.030), rock);\n        float crackGlow = smoothstep(0.13, 0.015, ve.y);\n        float crackCore = smoothstep(0.032, 0.003, ve.y);\n        float magmaFlow = fbm(pLava * 4.2 + vec2(u_time * 0.28, -u_time * 0.20));\n        vec3 lavaHDR = mix(vec3(1.85, 0.24, 0.02), vec3(4.2, 1.95, 0.28), magmaFlow * 0.6 + crackCore * 0.5);\n        col += lavaHDR * (crackGlow * 0.55 + crackCore * 0.95) * distFade * (0.65 + 0.65 * u_climax + u_charge);\n\n        float anvilRim = smoothstep(0.011, 0.0, abs(max(abs(p.x) * 0.82, abs(p.y)) - 0.90));\n        col += vec3(2.1, 0.65, 0.10) * anvilRim * distFade;\n      } else if (u_theme == 3) {\n        col = vec3(0.010, 0.007, 0.028);\n        vec2 gp = hit.xy / 38.0;\n        vec2 grid = abs(fract(gp - 0.5) - 0.5) / fwidth(gp);\n        float line = 1.0 - min(min(grid.x, grid.y), 1.0);\n        float scan = exp(-abs(rad - fract(u_time * 0.38) * 1.6) * 14.0);\n        vec3 neon = mix(vec3(0.0, 1.75, 2.25), vec3(2.25, 0.15, 1.45), smoothstep(-0.8, 0.8, p.y));\n        col += neon * line * (0.30 + scan * 1.35) * distFade;\n        float oct = max(max(abs(p.x), abs(p.y)), (abs(p.x) + abs(p.y)) * 0.7071);\n        col += vec3(2.3, 0.2, 1.5) * smoothstep(0.011, 0.0, abs(oct - 0.96)) * distFade;\n      } else if (u_theme == 4) {\n        float paperFiber = fbm(p * 14.0) * 0.055 + fbm(p * 3.2) * 0.085;\n        vec3 xuan = vec3(0.74, 0.70, 0.62) - paperFiber;\n        float m1 = smoothstep(0.12, -0.22, p.y + 0.50 + 0.16 * fbm(vec2(p.x * 2.5, 1.2)));\n        float m2 = smoothstep(0.08, -0.18, p.y + 0.30 + 0.12 * fbm(vec2(p.x * 3.8 + 4.0, 2.5)));\n        xuan = mix(xuan, vec3(0.40, 0.42, 0.42), m1 * 0.52);\n        xuan = mix(xuan, vec3(0.22, 0.25, 0.27), m2 * 0.42);\n\n        float inkWash = smoothstep(0.86, 0.15, rad + 0.06 * fbm(p * 4.5));\n        xuan = mix(xuan, vec3(0.50, 0.49, 0.45), inkWash * 0.35);\n        float brushRing = smoothstep(0.024, 0.002, abs(rad - 0.84 + 0.022 * fbm(p * 6.5 + u_time * 0.15)));\n        xuan = mix(xuan, vec3(0.08, 0.09, 0.11), brushRing * 0.75);\n        xuan *= mix(0.38, 1.0, distFade);\n        col = xuan;\n      } else {\n        float rSafe = max(rad, 0.04);\n        float twist = 2.6 / (rSafe + 0.18) - u_time * 0.85;\n        vec2 swirled = rot2(twist) * p;\n        float disk = fbm(swirled * 3.6);\n        float horizon = smoothstep(0.16, 0.24, rad);\n        float photonRing = exp(-abs(rad - 0.19) * 32.0);\n        vec3 plasma = mix(vec3(0.12, 1.85, 1.45), vec3(1.45, 0.25, 2.35), disk);\n        col = plasma * disk * smoothstep(1.35, 0.18, rad) * horizon * 0.85;\n        col += vec3(1.8, 2.8, 2.5) * photonRing * 1.6;\n        float a7 = atan(p.y, p.x);\n        float sigil = smoothstep(0.012, 0.0, abs(rad - (0.72 + 0.12 * cos(a7 * 7.0 - u_time * 0.5))));\n        col += vec3(0.3, 1.9, 1.5) * sigil * 0.45 * distFade;\n      }\n\n      for (int i = 0; i < 8; i++) {\n        vec4 imp = u_impacts[i];\n        if (imp.w <= 0.001) continue;\n        float age = imp.z;\n        float life = u_theme == 4 ? 2.4 : 1.15;\n        if (age > life) continue;\n        float prog = age / life;\n        vec2 dVec = hit.xy - imp.xy;\n        float dist = length(dVec);\n\n        if (u_theme == 4) {\n          float maxR = (28.0 + imp.w * 56.0) * (0.35 + 0.65 * (1.0 - pow(1.0 - prog, 3.0)));\n          float nEdge = fbm(dVec * 0.055 + float(i) * 3.1) * 18.0;\n          float blot = smoothstep(maxR, maxR * 0.45, dist + nEdge - 8.0);\n          float fade = (1.0 - smoothstep(0.55, 1.0, prog)) * 0.62 * imp.w;\n          col = mix(col, vec3(0.06, 0.07, 0.09), blot * fade);\n        } else if (u_theme == 2) {\n          float ang = atan(dVec.y, dVec.x);\n          float rays = pow(abs(cos(ang * 5.0 + float(i) * 2.1)), 14.0);\n          float reach = (35.0 + imp.w * 85.0) * smoothstep(0.0, 0.15, prog);\n          float scorch = rays * smoothstep(reach, 0.0, dist) * (1.0 - prog);\n          col += vec3(4.5, 1.4, 0.15) * scorch * imp.w * 1.8;\n        } else {\n          float ringR = (18.0 + prog * (95.0 + imp.w * 75.0));\n          float w = 3.5 + prog * 6.0;\n          float wave = exp(-abs(dist - ringR) / w) * (1.0 - prog) * imp.w;\n          vec3 rCol = u_theme == 0 ? vec3(2.8, 1.85, 0.55)\n                    : u_theme == 1 ? vec3(0.8, 2.2, 3.0)\n                    : u_theme == 3 ? vec3(0.2, 2.6, 2.8)\n                                   : vec3(0.4, 2.4, 1.9);\n          col += rCol * wave * 1.35;\n        }\n      }\n\n      float shadow = 1.0;\n      vec3 bounceGI = vec3(0.0);\n      vec3 lightDir = normalize(vec3(-0.35, -0.42, 0.84));\n      for (int i = 0; i < 24; i++) {\n        if (i >= u_diceCount) break;\n        vec4 sp = u_diceSpheres[i];\n        float h = max(0.0, sp.z - sp.w * 0.65);\n        vec2 shCenter = sp.xy - lightDir.xy * (h * 0.55);\n        float shRadius = sp.w * (0.95 + h * 0.008);\n        float d = length(hit.xy - shCenter);\n        float occ = smoothstep(shRadius * 1.28, shRadius * 0.25, d) * exp(-h * 0.011);\n        shadow *= (1.0 - occ * (u_theme == 4 ? 0.48 : 0.76));\n\n        float dDirect = length(vec3(hit.xy - sp.xy, sp.z));\n        float giAtten = (sp.w * sp.w) / (dDirect * dDirect + sp.w * sp.w * 0.8);\n        vec3 giTint = u_theme == 0 ? vec3(1.4, 0.9, 0.25)\n                    : u_theme == 1 ? vec3(0.4, 1.3, 1.9)\n                    : u_theme == 2 ? vec3(2.2, 0.55, 0.08)\n                    : u_theme == 3 ? vec3(0.1, 1.5, 1.8)\n                    : u_theme == 4 ? vec3(0.8, 0.15, 0.12)\n                                   : vec3(0.3, 1.5, 1.2);\n        bounceGI += giTint * giAtten * (0.28 + 0.65 * u_climax);\n      }\n\n      col = col * shadow + bounceGI * (u_theme == 4 ? 0.18 : 0.45);\n    }\n  } else {\n    float skyH = clamp(rayDir.z * 3.0, 0.0, 1.0);\n    if (u_theme == 8) col = mix(vec3(0.76, 0.71, 0.62), vec3(0.62, 0.57, 0.49), skyH);\n    else if (u_theme == 10) col = mix(vec3(0.80, 0.79, 0.77), vec3(0.72, 0.71, 0.69), skyH);\n    else if (u_theme == 12) {\n      vec3 duskRed = u_tier == 4 ? vec3(0.16, 0.16, 0.18) : vec3(0.42, 0.055, 0.085);\n      col = mix(duskRed, vec3(0.025, 0.018, 0.032), pow(skyH, 0.7));\n    }\n    else if (u_theme == 6) col = mix(vec3(0.05, 0.035, 0.022), vec3(0.015, 0.012, 0.008), skyH);\n    else if (u_theme >= 6) col = mix(vec3(0.03, 0.035, 0.055), vec3(0.008, 0.01, 0.018), skyH);\n    else if (u_theme == 4) col = mix(vec3(0.58, 0.56, 0.52), vec3(0.32, 0.34, 0.36), skyH);\n    else col = mix(vec3(0.04, 0.03, 0.08), vec3(0.005, 0.006, 0.015), skyH);\n  }\n\n  fragColor = vec4(max(col, vec3(0.0)), u_theme == 7 ? 0.0 : 1.0);\n}\n")
 
 const DICE_VERT = `#version 300 es
 precision highp float;
@@ -5873,606 +5174,7 @@ void main() {
 }
 `
 
-const DICE_FRAG = `#version 300 es
-precision highp float;
-in vec3 v_worldPos;
-in vec3 v_localPos;
-in vec3 v_faceN;
-in vec3 v_smoothN;
-in vec3 v_tan;
-in vec3 v_bitan;
-in vec2 v_uv;
-in float v_edgeDist;
-flat in int v_faceIdx;
-
-out vec4 fragColor;
-
-uniform sampler2D u_atlas;
-uniform vec3 u_camPos;
-uniform float u_time;
-uniform int u_theme;
-uniform int u_tier;
-uniform int u_dieIndex;
-uniform int u_contestSide; // 0: normal, 1: ally (left/emerald), 2: rival (right/crimson)
-uniform int u_winningFace;
-uniform int u_maxFaceIdx;
-uniform int u_styleAtlasOffset;
-uniform float u_settled;
-uniform float u_climax;
-uniform int u_faceTiles[20];
-
-const float PI = 3.14159265359;
-
-vec3 applyContestSideTint(vec3 col, float glyphMask, float edgeLine, float rim) {
-  if (u_contestSide == 1) {
-    vec3 bodyTint = col * vec3(0.84, 1.06, 0.96) + vec3(0.01, 0.04, 0.03);
-    col = mix(col, bodyTint, 0.36 * (1.0 - glyphMask));
-    col += vec3(0.22, 0.88, 0.64) * (edgeLine * 0.34 + rim * 0.28) * (1.0 - glyphMask * 0.7);
-  } else if (u_contestSide == 2) {
-    vec3 bodyTint = col * vec3(1.18, 0.60, 0.54) + vec3(0.14, 0.02, 0.02);
-    col = mix(col, bodyTint, 0.54 * (1.0 - glyphMask));
-    col += vec3(0.98, 0.34, 0.24) * (edgeLine * 0.44 + rim * 0.34) * (1.0 - glyphMask * 0.7);
-  }
-  return max(col, vec3(0.0));
-}
-
-float hash31(vec3 p) {
-  p = fract(p * 0.1031);
-  p += dot(p, p.yzx + 33.33);
-  return fract((p.x + p.y) * p.z);
-}
-
-float noise3(vec3 x) {
-  vec3 i = floor(x);
-  vec3 f = fract(x);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(
-    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),
-        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),
-    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),
-        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),
-    f.z
-  );
-}
-
-float bayer4x4(vec2 fragCoord) {
-  ivec2 p = ivec2(mod(fragCoord, 4.0));
-  int idx = p.y * 4 + p.x;
-  const float m[16] = float[16](
-     0.0,  8.0,  2.0, 10.0,
-    12.0,  4.0, 14.0,  6.0,
-     3.0, 11.0,  1.0,  9.0,
-    15.0,  7.0, 13.0,  5.0
-  );
-  return (m[idx] + 0.5) / 16.0;
-}
-
-float refractedAstrolabe(vec2 p) {
-  float r = length(p);
-  float aa = 0.009;
-  float rings = smoothstep(aa, 0.0, abs(r - 0.94))
-              + smoothstep(aa, 0.0, abs(r - 0.58))
-              + smoothstep(aa, 0.0, abs(r - 0.26));
-  float rEcl = length(p - vec2(0.0, 0.16));
-  float ecl = smoothstep(aa * 1.1, 0.0, abs(rEcl - 0.68)) * step(r, 0.94);
-  float axes = (smoothstep(aa, 0.0, abs(p.x)) + smoothstep(aa, 0.0, abs(p.y))) * step(r, 0.94) * 0.5;
-  return clamp(rings + ecl + axes, 0.0, 1.0);
-}
-
-vec3 sampleStudioEnv(vec3 R, int v2Theme) {
-  float up = clamp(R.z * 0.5 + 0.5, 0.0, 1.0);
-  float softboxMain = smoothstep(0.76, 0.96, dot(R, normalize(vec3(-0.42, -0.36, 0.83))));
-  float softboxFill = smoothstep(0.70, 0.94, dot(R, normalize(vec3(0.64, 0.28, 0.71))));
-
-  if (v2Theme == 0) {
-    vec3 env = mix(vec3(0.04, 0.11, 0.07), vec3(0.24, 0.19, 0.13), up);
-    return env + vec3(2.15, 1.82, 1.32) * softboxMain + vec3(0.95, 0.85, 0.72) * softboxFill * 0.65;
-  }
-  if (v2Theme == 3) {
-    vec3 env = mix(vec3(0.03, 0.02, 0.02), vec3(0.18, 0.15, 0.13), up);
-    return env + vec3(2.45, 2.25, 1.95) * softboxMain + vec3(0.9, 0.55, 0.35) * softboxFill * 0.45;
-  }
-  if (v2Theme == 4) {
-    vec3 env = mix(vec3(0.62, 0.61, 0.59), vec3(0.95, 0.95, 0.94), up);
-    return env + vec3(0.85) * softboxMain;
-  }
-  vec3 env = mix(vec3(0.04, 0.08, 0.14), vec3(0.18, 0.30, 0.42), up);
-  return env + vec3(2.1, 2.35, 2.55) * softboxMain + vec3(0.65, 1.15, 1.35) * softboxFill * 0.7;
-}
-
-vec3 sampleEnvMap(vec3 R, int theme) {
-  float horizon = pow(1.0 - abs(R.z), 4.0);
-  float studioStrip1 = smoothstep(0.86, 0.98, dot(R, normalize(vec3(-0.45, -0.35, 0.82))));
-  float studioStrip2 = smoothstep(0.80, 0.96, dot(R, normalize(vec3(0.62, 0.25, 0.74))));
-  vec3 baseEnv = theme == 4
-    ? mix(vec3(0.35, 0.34, 0.31), vec3(0.88, 0.85, 0.78), clamp(R.z * 0.5 + 0.5, 0.0, 1.0))
-    : mix(vec3(0.03, 0.04, 0.09), vec3(0.14, 0.18, 0.32), clamp(R.z * 0.5 + 0.5, 0.0, 1.0));
-  vec3 rimTint = theme == 0 ? vec3(1.6, 1.05, 0.35)
-               : theme == 1 ? vec3(0.55, 1.65, 2.3)
-               : theme == 2 ? vec3(2.2, 0.55, 0.1)
-               : theme == 3 ? vec3(0.15, 1.9, 2.2)
-               : theme == 4 ? vec3(0.95, 0.90, 0.82)
-                            : vec3(0.45, 1.85, 1.45);
-  return baseEnv + rimTint * horizon * 0.65 + vec3(3.2, 3.0, 2.7) * studioStrip1 + rimTint * studioStrip2 * 1.4;
-}
-
-vec3 spectralIridescence(float cosTheta, float phase) {
-  return 0.5 + 0.5 * cos(6.28318 * (cosTheta * 1.65 + phase + vec3(0.0, 0.33, 0.67)));
-}
-
-void main() {
-  vec3 V = normalize(u_camPos - v_worldPos);
-
-  float glyphMask = 0.0;
-  float moatMask  = 0.0;
-  float bumpSlope = 0.0;
-
-  if (v_uv.x > 0.03 && v_uv.x < 0.97 && v_uv.y > 0.03 && v_uv.y < 0.97) {
-    int localTile = u_faceTiles[clamp(v_faceIdx, 0, 19)];
-    int globalTile = clamp(u_styleAtlasOffset + localTile, 0, 255);
-    vec2 tileOrigin = vec2(float(globalTile & 15), float(globalTile >> 4)) * 0.0625;
-    vec2 atlasUV = tileOrigin + clamp(v_uv, 0.025, 0.975) * 0.0625;
-    vec4 tex = texture(u_atlas, atlasUV);
-
-    if (u_theme == 7) {
-      glyphMask = step(0.48, tex.r);
-      moatMask  = clamp(step(0.42, tex.g) - glyphMask, 0.0, 1.0);
-      bumpSlope = 0.0;
-    } else {
-      float aa = max(0.035, fwidth(tex.r) * 0.82);
-      glyphMask = smoothstep(0.54 - aa, 0.54 + aa, tex.r);
-      moatMask  = clamp(smoothstep(0.32, 0.58, tex.g) - glyphMask, 0.0, 1.0);
-      bumpSlope = (tex.b * 2.0 - 1.0);
-    }
-  }
-
-  // ==========================================================================
-  // 典藏级六大跨媒介艺术皮肤 (theme 6..11)
-  // ==========================================================================
-  if (u_theme >= 6) {
-    int v2 = u_theme - 6;
-    float bevelSpan = v2 == 1 ? 0.018 : (v2 == 0 ? 0.056 : (v2 == 4 ? 0.046 : 0.052));
-    float bevelMask = 1.0 - smoothstep(0.006, bevelSpan, v_edgeDist);
-    float ridgeLine = smoothstep(0.034, 0.004, v_edgeDist);
-    vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * (v2 == 1 ? 0.15 : 0.62)));
-
-    if (v2 != 1 && v2 != 2) {
-      N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.45));
-    }
-
-    vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));
-    vec3 L2 = normalize(vec3(0.65, 0.50, 0.57));
-    float diff1 = max(dot(N, L1), 0.0);
-    float diff2 = max(dot(N, L2), 0.0);
-    float NdotV = max(dot(N, V), 0.001);
-    vec3 R = reflect(-V, N);
-    vec3 H1 = normalize(L1 + V);
-    float fresnel = pow(1.0 - NdotV, 4.0);
-
-    bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);
-    bool isMaxFace = (v_faceIdx == u_maxFaceIdx);
-    float objIdAlpha = float(u_dieIndex + 1) / 32.0;
-    float focusDim = (u_settled > 0.5 && !isWinFace) ? 0.72 : 1.0;
-
-    if (v2 == 1) {
-      // [7: pixel] 勇者地牢：纯阶梯像素着色 + Bayer 抖动 + 1px 清脆棱线
-      float faceLit = max(dot(v_faceN, L1), 0.0) * 0.82 + max(dot(v_faceN, L2), 0.0) * 0.25;
-      float dither = bayer4x4(gl_FragCoord.xy);
-      int shadeBand = int(clamp(floor(faceLit * 3.4 + dither), 0.0, 3.0));
-
-      int pal = u_dieIndex & 3;
-      vec3 cDark, cMid, cBright, cRim;
-      if (pal == 0) {
-        cDark = vec3(0.28, 0.05, 0.11); cMid = vec3(0.58, 0.11, 0.19);
-        cBright = vec3(0.86, 0.22, 0.26); cRim = vec3(1.0, 0.58, 0.45);
-      } else if (pal == 1) {
-        cDark = vec3(0.06, 0.13, 0.34); cMid = vec3(0.13, 0.29, 0.64);
-        cBright = vec3(0.24, 0.52, 0.88); cRim = vec3(0.62, 0.86, 1.0);
-      } else if (pal == 2) {
-        cDark = vec3(0.05, 0.24, 0.16); cMid = vec3(0.11, 0.48, 0.30);
-        cBright = vec3(0.22, 0.74, 0.44); cRim = vec3(0.68, 0.96, 0.68);
-      } else {
-        cDark = vec3(0.32, 0.16, 0.05); cMid = vec3(0.64, 0.36, 0.09);
-        cBright = vec3(0.92, 0.62, 0.16); cRim = vec3(1.0, 0.88, 0.48);
-      }
-
-      vec3 body = shadeBand >= 3 ? cRim : (shadeBand == 2 ? cBright : (shadeBand == 1 ? cMid : cDark));
-      if (v_edgeDist < 0.036 && glyphMask < 0.5 && moatMask < 0.5) {
-        body = faceLit > 0.32 ? cRim : cDark * 0.65;
-      }
-
-      vec3 pixInk = (isMaxFace || (isWinFace && u_tier == 1))
-        ? vec3(1.0, 0.90, 0.32)
-        : vec3(0.98, 0.96, 0.90);
-      body = mix(body, vec3(0.06, 0.04, 0.09), moatMask);
-      body = mix(body, pixInk, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) body *= 0.68;
-
-      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 2) {
-      // [8: etching] 达芬奇手稿：实时三层钢笔交叉排线阴影 + 朱砂墨刻
-      float paperNoise = noise3(v_localPos * 14.0) * 0.035;
-      vec3 vellum = vec3(0.945, 0.898, 0.808) - paperNoise;
-      vec3 ironInk = vec3(0.135, 0.102, 0.078);
-      vec3 cinnabar = vec3(0.715, 0.175, 0.125);
-
-      float shade = clamp(dot(v_faceN, L1) * 0.78 + dot(v_faceN, L2) * 0.22, 0.0, 1.0);
-      vec2 hUV = v_uv * 44.0 + vec2(float(v_faceIdx) * 3.7, float(u_dieIndex) * 2.3);
-      float w1 = sin((hUV.x + hUV.y * 0.85) * PI);
-      float w2 = sin((hUV.x * 0.85 - hUV.y) * PI);
-      float w3 = sin((hUV.y * 1.35 + hUV.x * 0.25) * PI);
-
-      float aaH = clamp(fwidth(hUV.x) * 1.6, 0.08, 0.45);
-      float line1 = smoothstep(0.36 + aaH, 0.36 - aaH, abs(w1));
-      float line2 = smoothstep(0.34 + aaH, 0.34 - aaH, abs(w2));
-      float line3 = smoothstep(0.32 + aaH, 0.32 - aaH, abs(w3));
-
-      float hatch = 0.0;
-      float clearGlyphZone = clamp(glyphMask + moatMask * 0.92, 0.0, 1.0);
-      if (shade < 0.72) hatch = max(hatch, line1 * smoothstep(0.72, 0.45, shade) * 0.62);
-      if (shade < 0.44) hatch = max(hatch, line2 * smoothstep(0.44, 0.20, shade) * 0.72);
-      if (shade < 0.20) hatch = max(hatch, line3 * smoothstep(0.20, 0.02, shade) * 0.82);
-      hatch *= (1.0 - clearGlyphZone);
-
-      vec3 col = mix(vellum, ironInk, hatch);
-      float penEdge = smoothstep(0.042, 0.010, v_edgeDist) * (1.0 - glyphMask);
-      col = mix(col, ironInk, penEdge * 0.86);
-
-      float innerFrame = smoothstep(0.095, 0.080, v_edgeDist) * smoothstep(0.065, 0.080, v_edgeDist) * (1.0 - clearGlyphZone);
-      col = mix(col, ironInk, innerFrame * 0.35);
-
-      bool redInkGlyph = isMaxFace || isWinFace;
-      col = mix(col, vellum, moatMask * 0.85);
-      col = mix(col, redInkGlyph ? cinnabar : ironInk, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) col = mix(vellum * 0.88, col, 0.76);
-
-      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 0) {
-      // [6: atelier] 绅士赌桌：手工线性拉丝做旧黄铜 & 传世猛犸骨瓷双材质
-      bool isBrass = ((u_dieIndex & 1) == 0);
-      vec3 env = sampleStudioEnv(R, 0);
-      float antiGlare = 1.0 - glyphMask * 0.92;
-
-      if (isBrass) {
-        float brushFine = sin(v_uv.x * 260.0 + noise3(v_localPos * 12.0) * 1.8) * 0.5 + 0.5;
-        float patinaNoise = noise3(v_localPos * 5.2);
-        float edgePolish = clamp(bevelMask * 0.95 + ridgeLine * 0.85 + smoothstep(0.13, 0.015, v_edgeDist) * 0.48, 0.0, 1.0);
-
-        vec3 agedBronze    = vec3(0.45, 0.32, 0.14) * (0.88 + 0.22 * patinaNoise);
-        vec3 polishedBrass = vec3(0.95, 0.78, 0.43);
-        vec3 metalAlbedo   = mix(agedBronze, polishedBrass, edgePolish * (1.0 - glyphMask));
-        metalAlbedo *= (0.97 + 0.055 * brushFine * (1.0 - glyphMask));
-
-        vec3 enamelInk = (isMaxFace || (isWinFace && u_tier == 1))
-          ? vec3(0.95, 0.91, 0.82)
-          : vec3(0.025, 0.023, 0.022);
-        float edgeLip = clamp(abs(bumpSlope) * 1.6, 0.0, 1.0) * (1.0 - glyphMask);
-        metalAlbedo = mix(metalAlbedo, polishedBrass * 1.12, edgeLip * 0.58);
-
-        float rough = mix(0.28 - edgePolish * 0.14 + brushFine * 0.04, 0.22, glyphMask);
-        float metal = mix(0.88, 0.04, glyphMask);
-
-        vec3 F0 = mix(vec3(0.04), metalAlbedo, metal);
-        vec3 F  = F0 + (1.0 - F0) * fresnel;
-        float specPow = mix(98.0, 18.0, rough);
-        float spec1 = pow(max(dot(N, H1), 0.0), specPow) * 1.48;
-        float chamferGlint = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 48.0) * 1.9;
-
-        vec3 base = mix(metalAlbedo, enamelInk, glyphMask);
-        vec3 diffuse = base * (1.0 - metal * 0.82) * (0.34 + 0.78 * diff1 + 0.25 * diff2);
-        vec3 specular = (F * env * (1.0 - rough * 0.42) + F * (spec1 + chamferGlint) * vec3(1.15, 1.02, 0.84)) * antiGlare;
-        specular += vec3(0.06) * pow(max(dot(v_faceN, H1), 0.0), 64.0) * glyphMask;
-
-        fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-        return;
-      } else {
-        float boneGrain = sin((v_localPos.x * 15.0 + v_localPos.y * 13.0) + noise3(v_localPos * 4.5) * 2.2) * 0.5 + 0.5;
-        vec3 ivory = vec3(0.92, 0.875, 0.78) - vec3(0.03, 0.036, 0.045) * boneGrain * 0.48;
-        float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);
-
-        vec3 brassTrim = vec3(0.84, 0.67, 0.34);
-        float trimMask = ridgeLine * 0.82 * (1.0 - glyphMask);
-        vec3 inkCol = isMaxFace ? vec3(0.62, 0.12, 0.09) : vec3(0.09, 0.07, 0.055);
-
-        vec3 col = ivory * (0.44 + 0.66 * wrapDiff + 0.18 * diff2);
-        col = mix(col, brassTrim * (0.45 + 0.75 * diff1) + env * 0.38, trimMask);
-        col = mix(col, inkCol, glyphMask);
-        float spec = pow(max(dot(N, H1), 0.0), 54.0) * 0.26 * antiGlare;
-        col += vec3(1.0, 0.96, 0.88) * spec + env * fresnel * 0.14 * antiGlare;
-
-        fragColor = vec4(applyContestSideTint(col * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-        return;
-      }
-    }
-
-    if (v2 == 3) {
-      // [9: urushi] 京都黑漆：正朱砂推光大漆 / 吕色乌漆 + 夜光贝螺钿棱镶 + 金泥莳绘
-      bool isShuRed = ((u_dieIndex & 1) == 0);
-      vec3 env = sampleStudioEnv(R, 3);
-
-      float depthCloud = noise3(v_localPos * 5.2) * 0.10;
-      vec3 lacquerBase = isShuRed
-        ? vec3(0.56, 0.075, 0.054) * (0.90 + depthCloud)
-        : vec3(0.018, 0.015, 0.017) + vec3(0.012, 0.008, 0.010) * depthCloud;
-
-      float pearlGrain = noise3(v_localPos * 18.0);
-      float radenMask = smoothstep(0.028, 0.005, v_edgeDist) * (1.0 - glyphMask);
-      float pearlPhase = NdotV * 2.8 + pearlGrain * 4.5 + float(v_faceIdx) * 0.7;
-      vec3 motherOfPearl = vec3(0.74, 0.82, 0.80) + 0.22 * cos(pearlPhase + vec3(0.0, 1.85, 3.5));
-
-      float goldSparkle = noise3(v_worldPos * 26.0) * 0.14;
-      vec3 makieGold = (isWinFace ? vec3(0.96, 0.80, 0.42) : vec3(0.88, 0.70, 0.32)) + goldSparkle;
-      if (!isShuRed && isMaxFace) {
-        makieGold = vec3(0.80, 0.15, 0.11);
-      }
-
-      vec3 diffuse = lacquerBase * (0.38 + 0.72 * diff1 + 0.22 * diff2);
-      diffuse = mix(diffuse, motherOfPearl * (0.55 + 0.55 * diff1), radenMask * 0.82);
-      diffuse = mix(diffuse, makieGold * (0.60 + 0.58 * diff1), glyphMask);
-
-      float clearcoatSpec = pow(max(dot(N, H1), 0.0), 148.0) * 1.65 * (1.0 - glyphMask * 0.85);
-      float coatFresnel = 0.04 + 0.96 * fresnel;
-      vec3 specular = (env * coatFresnel * 0.42 + vec3(1.2, 1.12, 1.0) * clearcoatSpec) * (1.0 - glyphMask * 0.75);
-      specular += makieGold * pow(max(dot(N, H1), 0.0), 26.0) * 0.42 * glyphMask;
-
-      fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    if (v2 == 4) {
-      // [10: bauhaus] 包豪斯白瓷：哑光氧化锆白瓷 / 石墨铝 + 博朗信号橙
-      bool isGraphite = ((u_dieIndex % 3) == 1);
-      vec3 braunOrange = u_tier == 5 ? vec3(0.84, 0.14, 0.14) : vec3(1.0, 0.30, 0.0);
-
-      vec3 ceramicWhite = vec3(0.96, 0.955, 0.942);
-      vec3 graphiteBody = vec3(0.14, 0.145, 0.156);
-
-      bool orangeCap = isMaxFace && !isGraphite;
-      vec3 bodyAlbedo = orangeCap ? braunOrange : (isGraphite ? graphiteBody : ceramicWhite);
-      vec3 glyphAlbedo = orangeCap
-        ? ceramicWhite
-        : (isMaxFace || (isWinFace && u_tier == 1))
-          ? braunOrange
-          : (isGraphite ? ceramicWhite : vec3(0.10, 0.105, 0.115));
-
-      float softLight = 0.58 + 0.44 * max(dot(v_faceN, L1), 0.0) + 0.18 * max(dot(v_faceN, L2), 0.0);
-      float bevelSheen = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 22.0) * (isGraphite ? 0.22 : 0.14);
-
-      vec3 col = bodyAlbedo * softLight + vec3(bevelSheen);
-      if (isWinFace && !orangeCap) {
-        float ringD = abs(length(v_uv - 0.5) - 0.42);
-        float ringM = smoothstep(0.015, 0.005, ringD) * (1.0 - glyphMask);
-        col = mix(col, braunOrange, ringM * 0.85);
-      }
-      col = mix(col, glyphAlbedo * (0.76 + 0.28 * max(dot(v_faceN, L1), 0.0)), glyphMask);
-      if (u_settled > 0.5 && !isWinFace) col *= 0.85;
-
-      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    // [11: murano] 深海星仪：威尼斯微磨砂海琉璃 & 斯涅尔真实背景星轨折射
-    if (v2 == 6) {
-      // [12] 剧场切卡 · 化物语赛璐璐高反差黑白红双色骰
-      bool isIvory = (u_dieIndex % 2) == 1;
-      vec3 crimson = vec3(0.88, 0.11, 0.16);
-      vec3 gold = vec3(0.96, 0.76, 0.28);
-
-      float ndl = dot(N, L1);
-      float celBand = ndl > 0.58 ? 1.0 : (ndl > 0.16 ? 0.64 : 0.30);
-
-      vec3 bodyHi = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.14, 0.135, 0.16);
-      vec3 bodyMid = isIvory ? vec3(0.84, 0.81, 0.77) : vec3(0.075, 0.072, 0.09);
-      vec3 bodyLo = isIvory ? vec3(0.64, 0.61, 0.58) : vec3(0.032, 0.030, 0.042);
-
-      vec3 body = celBand > 0.8 ? bodyHi : (celBand > 0.45 ? bodyMid : bodyLo);
-      if (celBand < 0.45) {
-        float hatch = smoothstep(0.15, 0.0, abs(fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16) - 0.5) - 0.32);
-        body = mix(body, isIvory ? vec3(0.46, 0.44, 0.43) : vec3(0.018, 0.016, 0.024), hatch * 0.38);
-      }
-
-      vec3 edgeCol = isIvory ? vec3(0.08, 0.07, 0.09) : crimson;
-      body = mix(body, edgeCol, ridgeLine * (isIvory ? 0.78 : 0.62) * (1.0 - glyphMask));
-
-      float inkRim = smoothstep(0.30, 0.14, NdotV);
-      body = mix(body, isIvory ? vec3(0.04, 0.035, 0.05) : vec3(0.92, 0.14, 0.20) * 0.55, inkRim * 0.78);
-
-      vec3 glyphCol = isIvory ? vec3(0.06, 0.055, 0.07) : vec3(0.96, 0.94, 0.90);
-      if (isMaxFace || (u_settled > 0.5 && isWinFace && u_tier == 1)) {
-        glyphCol = u_tier == 1 && u_settled > 0.5 ? mix(crimson, gold, 0.45) : crimson;
-      } else if (!isIvory && isWinFace && u_settled > 0.5) {
-        glyphCol = vec3(1.0, 0.98, 0.95);
-      }
-
-      vec3 moatCol = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.03, 0.028, 0.04);
-      body = mix(body, moatCol, moatMask * 0.82);
-      body = mix(body, glyphCol, glyphMask);
-      if (u_settled > 0.5 && !isWinFace) body *= 0.80;
-
-      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);
-      return;
-    }
-
-    vec3 env = sampleStudioEnv(R, 5);
-    vec3 refrDir = refract(-V, N, 1.0 / 1.51);
-    float tFloor = -v_worldPos.z / min(-0.18, refrDir.z);
-    vec2 refrHit = v_worldPos.xy + refrDir.xy * tFloor;
-    vec2 refrP = refrHit * 0.0038;
-
-    float refrAstro = refractedAstrolabe(refrP);
-    float refrSlate = noise3(vec3(refrHit * 0.03, 1.0));
-    vec3 transmittedBg = mix(vec3(0.035, 0.09, 0.155), vec3(0.085, 0.19, 0.27), refrSlate)
-                       + vec3(0.78, 0.90, 0.96) * refrAstro * 0.88;
-
-    float thickness = mix(1.0, 0.35, fresnel);
-    float internalVeil = noise3(v_localPos * 4.8 - V * 0.28) * 0.5 + noise3(v_localPos * 11.0) * 0.25;
-    vec3 glassTint = u_tier == 5
-      ? mix(vec3(0.42, 0.35, 0.68), vec3(0.14, 0.08, 0.28), thickness)
-      : mix(vec3(0.58, 0.88, 0.90), vec3(0.07, 0.27, 0.38), thickness);
-
-    vec3 body = transmittedBg * glassTint * 1.48 + glassTint * internalVeil * 0.22;
-    body += vec3(0.58, 0.84, 0.88) * pow(1.0 - NdotV, 2.6) * 0.35;
-
-    vec3 silverTrim = vec3(0.78, 0.84, 0.90);
-    vec3 silverGlyph = isWinFace ? vec3(0.99, 1.0, 1.0) : vec3(0.90, 0.95, 0.99);
-    float tightShadow = clamp(abs(bumpSlope) * 1.4, 0.0, 1.0) * (1.0 - glyphMask);
-    body = mix(body, vec3(0.02, 0.08, 0.14), tightShadow * 0.65);
-    body = mix(body, silverTrim * (0.46 + 0.64 * diff1) + env * 0.35, ridgeLine * 0.72 * (1.0 - glyphMask));
-    body = mix(body, silverGlyph, glyphMask);
-
-    float antiGlare = 1.0 - glyphMask * 0.94;
-    float spec = pow(max(dot(N, H1), 0.0), 78.0) * 1.35;
-    vec3 specular = (env * (0.06 + 0.82 * fresnel) * 0.52 + vec3(1.15, 1.25, 1.3) * spec) * antiGlare;
-
-    fragColor = vec4(applyContestSideTint((body + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);
-    return;
-  }
-
-  // ==========================================================================
-  // 幻想皮肤管线 (theme 0..5)
-  // ==========================================================================
-  float bevelMask = 1.0 - smoothstep(0.008, 0.052, v_edgeDist);
-  float ridgeLine = smoothstep(0.032, 0.004, v_edgeDist);
-  vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * 0.55));
-  N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.52));
-
-  float NdotV = max(dot(N, V), 0.001);
-  vec3 R = reflect(-V, N);
-  float fresnel = pow(1.0 - NdotV, 4.0);
-
-  vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));
-  vec3 L2 = normalize(vec3(0.65, 0.52, 0.55));
-  float diff1 = max(dot(N, L1), 0.0);
-  float diff2 = max(dot(N, L2), 0.0);
-  vec3 H1 = normalize(L1 + V);
-  vec3 H2 = normalize(L2 + V);
-
-  bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);
-  float winPulse = isWinFace ? (1.25 + 0.22 * sin(u_time * 6.5)) : 1.0;
-
-  vec3 localView = v_localPos - V * 0.36;
-  float interiorNoise = noise3(localView * 3.8 + vec3(u_time * 0.25, -u_time * 0.18, u_time * 0.15));
-  float interiorFine  = noise3(localView * 8.2 - vec3(0.0, u_time * 0.4, 0.0));
-
-  vec3 baseColor = vec3(0.04);
-  vec3 emissive  = vec3(0.0);
-  float roughness = 0.15;
-  float metallic  = 0.1;
-  float clearZone = clamp(glyphMask + moatMask * 0.95, 0.0, 1.0);
-
-  if (u_theme == 0) {
-    vec3 deepNebula = mix(vec3(0.008, 0.006, 0.024), vec3(0.08, 0.03, 0.18), interiorNoise) * (1.0 - clearZone);
-    deepNebula += vec3(0.45, 0.28, 0.08) * pow(interiorFine, 4.0) * 0.35 * (1.0 - clearZone);
-    deepNebula = mix(deepNebula, vec3(0.004, 0.003, 0.010), moatMask);
-
-    vec3 rimGold  = vec3(0.95, 0.70, 0.22);
-    vec3 numColor = isWinFace ? vec3(1.0, 0.94, 0.68) : vec3(0.98, 0.84, 0.42);
-    baseColor = mix(deepNebula, rimGold, ridgeLine * 0.85 * (1.0 - clearZone));
-    baseColor = mix(baseColor, numColor, glyphMask);
-    metallic  = mix(0.08, 0.88, ridgeLine * (1.0 - clearZone));
-    roughness = mix(0.10, 0.45, glyphMask);
-
-    vec3 auraCol = u_tier == 5 ? vec3(2.1, 0.28, 3.0) : vec3(2.4, 1.52, 0.38);
-    emissive = auraCol * (ridgeLine * 0.52 * winPulse) * (1.0 - clearZone)
-             + numColor * (glyphMask * 0.42);
-  } else if (u_theme == 1) {
-    float faceNdotV = max(dot(v_faceN, V), 0.001);
-    vec3 irid = spectralIridescence(faceNdotV, float(v_faceIdx) * 0.13 + u_time * 0.05);
-    vec3 refractedCore = mix(vec3(0.016, 0.082, 0.215), irid * 0.30, (0.34 + 0.10 * interiorFine) * (1.0 - clearZone));
-    refractedCore = mix(refractedCore, vec3(0.005, 0.015, 0.045), moatMask);
-
-    vec3 numCol = vec3(0.99, 1.0, 1.0);
-    baseColor = mix(refractedCore, numCol, glyphMask);
-    roughness = mix(0.06, 0.42, glyphMask);
-    metallic  = 0.12 * (1.0 - glyphMask);
-    emissive  = irid * (fresnel * 0.42 + ridgeLine * 0.9) * (1.0 - clearZone)
-              + numCol * (glyphMask * 0.62);
-  } else if (u_theme == 2) {
-    float coreHeat = pow(clamp(interiorNoise * 0.65 + interiorFine * 0.55, 0.0, 1.0), 2.2);
-    vec3 magmaCore = mix(vec3(1.6, 0.18, 0.01), vec3(3.8, 1.85, 0.32), coreHeat);
-    float fissure = smoothstep(0.66, 0.88, interiorFine) * (1.0 - bevelMask * 0.5) * (1.0 - clearZone);
-
-    vec3 ironBody = mix(vec3(0.022, 0.018, 0.017), vec3(0.004, 0.003, 0.003), moatMask);
-    vec3 hotNum   = isWinFace ? vec3(1.0, 0.95, 0.72) : vec3(1.0, 0.86, 0.48);
-    baseColor = mix(ironBody, hotNum, glyphMask);
-    metallic  = mix(0.62, 0.10, clearZone);
-    roughness = 0.34;
-    emissive  = magmaCore * (fissure * 0.85 + ridgeLine * 0.88) * (1.0 - clearZone)
-              + hotNum * (glyphMask * 0.44);
-  } else if (u_theme == 3) {
-    float scanPlane = exp(-abs(fract(v_worldPos.z * 0.035 - u_time * 0.85) - 0.5) * 18.0) * (1.0 - clearZone);
-    vec3 holoTint = (v_faceIdx & 1) == 0 ? vec3(0.05, 2.2, 2.5) : vec3(2.4, 0.18, 1.75);
-    vec3 body = mix(vec3(0.010, 0.016, 0.038), vec3(0.002, 0.004, 0.010), moatMask);
-    vec3 cyberNum = isWinFace ? vec3(0.95, 1.0, 1.0) : vec3(0.55, 0.98, 1.0);
-
-    baseColor = mix(body, cyberNum, glyphMask);
-    roughness = mix(0.09, 0.40, glyphMask);
-    metallic  = 0.20 * (1.0 - clearZone);
-    emissive  = holoTint * (ridgeLine * 1.25 + scanPlane * 0.48) * (1.0 - clearZone)
-              + cyberNum * (glyphMask * 0.44);
-  } else if (u_theme == 4) {
-    float jadeCloud = interiorNoise * 0.09 * (1.0 - clearZone);
-    vec3 jadeBody = vec3(0.91, 0.92, 0.88) - vec3(0.05, 0.03, 0.04) * jadeCloud;
-    float wrapDiff = max(0.0, (dot(N, L1) + 0.55) / 1.55);
-    float backTrans = pow(clamp(dot(V, -L1), 0.0, 1.0), 2.5) * 0.34;
-    jadeBody *= (0.52 + 0.64 * wrapDiff + backTrans * vec3(0.88, 1.02, 0.92));
-    jadeBody = mix(jadeBody, vec3(0.97, 0.97, 0.94), moatMask * 0.72);
-
-    bool useCinnabar = isWinFace || (u_tier == 1 && v_faceIdx == u_winningFace) || (v_faceIdx == 0);
-    vec3 inkCol = useCinnabar ? vec3(0.68, 0.04, 0.04) : vec3(0.02, 0.025, 0.032);
-    vec3 trimGold = vec3(0.74, 0.56, 0.24);
-
-    baseColor = mix(jadeBody, trimGold, ridgeLine * 0.78 * (1.0 - clearZone));
-    baseColor = mix(baseColor, inkCol, glyphMask);
-    roughness = mix(0.16, 0.82, glyphMask);
-    metallic  = ridgeLine * 0.65 * (1.0 - clearZone);
-  } else {
-    float vein = pow(1.0 - abs(interiorFine * 2.0 - 1.0), 6.0) * (1.0 - clearZone);
-    vec3 bone = mix(vec3(0.015, 0.026, 0.032), vec3(0.06, 0.10, 0.09), interiorNoise * (1.0 - clearZone));
-    bone = mix(bone, vec3(0.003, 0.006, 0.008), moatMask);
-    vec3 voidNum = u_tier == 5 ? vec3(0.96, 0.78, 1.0) : vec3(0.78, 1.0, 0.92);
-
-    baseColor = mix(bone, voidNum, glyphMask);
-    roughness = mix(0.18, 0.42, glyphMask);
-    metallic  = 0.16 * (1.0 - clearZone);
-    vec3 voidGlow = u_tier == 5 ? vec3(1.9, 0.28, 2.8) : vec3(0.22, 2.2, 1.72);
-    emissive = voidGlow * (vein * 0.48 + ridgeLine * 0.68 * winPulse) * (1.0 - clearZone)
-             + voidNum * (glyphMask * 0.42);
-  }
-
-  if (u_settled > 0.5) {
-    float faceFocus = isWinFace ? 1.0 : 0.42;
-    baseColor *= faceFocus;
-    emissive *= faceFocus;
-  }
-
-  float specPow = mix(128.0, 14.0, roughness);
-  float spec1 = pow(max(dot(N, H1), 0.0), specPow) * (1.8 - roughness);
-  float spec2 = pow(max(dot(N, H2), 0.0), specPow * 0.6) * 0.65;
-
-  vec3 F0 = mix(vec3(0.045), baseColor, metallic);
-  vec3 F  = F0 + (1.0 - F0) * fresnel;
-  vec3 env = sampleEnvMap(R, u_theme);
-
-  vec3 diffuse = baseColor * (1.0 - metallic * 0.85) * (0.34 + 0.74 * diff1 + 0.24 * diff2);
-  if (u_theme == 4 || glyphMask > 0.35) {
-    diffuse = baseColor * (1.0 - metallic * 0.5);
-  }
-  float antiGlare = 1.0 - clamp(glyphMask * 0.98 + moatMask * 0.85, 0.0, 0.98);
-  vec3 specular = (F * env * (1.0 - roughness * 0.55) + (F + 0.18) * (spec1 * vec3(1.35, 1.25, 1.1) + spec2 * vec3(0.8, 0.95, 1.2))) * antiGlare;
-
-  specular += F * bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 42.0) * 1.75 * antiGlare;
-
-  vec3 finalHDR = applyContestSideTint(diffuse + specular + emissive, glyphMask, ridgeLine, fresnel);
-  fragColor = vec4(max(finalHDR, vec3(0.0)), 1.0);
-}
-`
+const DICE_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.122630a1") ?? "#version 300 es\nprecision highp float;\nin vec3 v_worldPos;\nin vec3 v_localPos;\nin vec3 v_faceN;\nin vec3 v_smoothN;\nin vec3 v_tan;\nin vec3 v_bitan;\nin vec2 v_uv;\nin float v_edgeDist;\nflat in int v_faceIdx;\n\nout vec4 fragColor;\n\nuniform sampler2D u_atlas;\nuniform vec3 u_camPos;\nuniform float u_time;\nuniform int u_theme;\nuniform int u_tier;\nuniform int u_dieIndex;\nuniform int u_contestSide; // 0: normal, 1: ally (left/emerald), 2: rival (right/crimson)\nuniform int u_winningFace;\nuniform int u_maxFaceIdx;\nuniform int u_styleAtlasOffset;\nuniform float u_settled;\nuniform float u_climax;\nuniform int u_faceTiles[20];\n\nconst float PI = 3.14159265359;\n\nvec3 applyContestSideTint(vec3 col, float glyphMask, float edgeLine, float rim) {\n  if (u_contestSide == 1) {\n    vec3 bodyTint = col * vec3(0.84, 1.06, 0.96) + vec3(0.01, 0.04, 0.03);\n    col = mix(col, bodyTint, 0.36 * (1.0 - glyphMask));\n    col += vec3(0.22, 0.88, 0.64) * (edgeLine * 0.34 + rim * 0.28) * (1.0 - glyphMask * 0.7);\n  } else if (u_contestSide == 2) {\n    vec3 bodyTint = col * vec3(1.18, 0.60, 0.54) + vec3(0.14, 0.02, 0.02);\n    col = mix(col, bodyTint, 0.54 * (1.0 - glyphMask));\n    col += vec3(0.98, 0.34, 0.24) * (edgeLine * 0.44 + rim * 0.34) * (1.0 - glyphMask * 0.7);\n  }\n  return max(col, vec3(0.0));\n}\n\nfloat hash31(vec3 p) {\n  p = fract(p * 0.1031);\n  p += dot(p, p.yzx + 33.33);\n  return fract((p.x + p.y) * p.z);\n}\n\nfloat noise3(vec3 x) {\n  vec3 i = floor(x);\n  vec3 f = fract(x);\n  f = f * f * (3.0 - 2.0 * f);\n  return mix(\n    mix(mix(hash31(i), hash31(i + vec3(1,0,0)), f.x),\n        mix(hash31(i + vec3(0,1,0)), hash31(i + vec3(1,1,0)), f.x), f.y),\n    mix(mix(hash31(i + vec3(0,0,1)), hash31(i + vec3(1,0,1)), f.x),\n        mix(hash31(i + vec3(0,1,1)), hash31(i + vec3(1,1,1)), f.x), f.y),\n    f.z\n  );\n}\n\nfloat bayer4x4(vec2 fragCoord) {\n  ivec2 p = ivec2(mod(fragCoord, 4.0));\n  int idx = p.y * 4 + p.x;\n  const float m[16] = float[16](\n     0.0,  8.0,  2.0, 10.0,\n    12.0,  4.0, 14.0,  6.0,\n     3.0, 11.0,  1.0,  9.0,\n    15.0,  7.0, 13.0,  5.0\n  );\n  return (m[idx] + 0.5) / 16.0;\n}\n\nfloat refractedAstrolabe(vec2 p) {\n  float r = length(p);\n  float aa = 0.009;\n  float rings = smoothstep(aa, 0.0, abs(r - 0.94))\n              + smoothstep(aa, 0.0, abs(r - 0.58))\n              + smoothstep(aa, 0.0, abs(r - 0.26));\n  float rEcl = length(p - vec2(0.0, 0.16));\n  float ecl = smoothstep(aa * 1.1, 0.0, abs(rEcl - 0.68)) * step(r, 0.94);\n  float axes = (smoothstep(aa, 0.0, abs(p.x)) + smoothstep(aa, 0.0, abs(p.y))) * step(r, 0.94) * 0.5;\n  return clamp(rings + ecl + axes, 0.0, 1.0);\n}\n\nvec3 sampleStudioEnv(vec3 R, int v2Theme) {\n  float up = clamp(R.z * 0.5 + 0.5, 0.0, 1.0);\n  float softboxMain = smoothstep(0.76, 0.96, dot(R, normalize(vec3(-0.42, -0.36, 0.83))));\n  float softboxFill = smoothstep(0.70, 0.94, dot(R, normalize(vec3(0.64, 0.28, 0.71))));\n\n  if (v2Theme == 0) {\n    vec3 env = mix(vec3(0.04, 0.11, 0.07), vec3(0.24, 0.19, 0.13), up);\n    return env + vec3(2.15, 1.82, 1.32) * softboxMain + vec3(0.95, 0.85, 0.72) * softboxFill * 0.65;\n  }\n  if (v2Theme == 3) {\n    vec3 env = mix(vec3(0.03, 0.02, 0.02), vec3(0.18, 0.15, 0.13), up);\n    return env + vec3(2.45, 2.25, 1.95) * softboxMain + vec3(0.9, 0.55, 0.35) * softboxFill * 0.45;\n  }\n  if (v2Theme == 4) {\n    vec3 env = mix(vec3(0.62, 0.61, 0.59), vec3(0.95, 0.95, 0.94), up);\n    return env + vec3(0.85) * softboxMain;\n  }\n  vec3 env = mix(vec3(0.04, 0.08, 0.14), vec3(0.18, 0.30, 0.42), up);\n  return env + vec3(2.1, 2.35, 2.55) * softboxMain + vec3(0.65, 1.15, 1.35) * softboxFill * 0.7;\n}\n\nvec3 sampleEnvMap(vec3 R, int theme) {\n  float horizon = pow(1.0 - abs(R.z), 4.0);\n  float studioStrip1 = smoothstep(0.86, 0.98, dot(R, normalize(vec3(-0.45, -0.35, 0.82))));\n  float studioStrip2 = smoothstep(0.80, 0.96, dot(R, normalize(vec3(0.62, 0.25, 0.74))));\n  vec3 baseEnv = theme == 4\n    ? mix(vec3(0.35, 0.34, 0.31), vec3(0.88, 0.85, 0.78), clamp(R.z * 0.5 + 0.5, 0.0, 1.0))\n    : mix(vec3(0.03, 0.04, 0.09), vec3(0.14, 0.18, 0.32), clamp(R.z * 0.5 + 0.5, 0.0, 1.0));\n  vec3 rimTint = theme == 0 ? vec3(1.6, 1.05, 0.35)\n               : theme == 1 ? vec3(0.55, 1.65, 2.3)\n               : theme == 2 ? vec3(2.2, 0.55, 0.1)\n               : theme == 3 ? vec3(0.15, 1.9, 2.2)\n               : theme == 4 ? vec3(0.95, 0.90, 0.82)\n                            : vec3(0.45, 1.85, 1.45);\n  return baseEnv + rimTint * horizon * 0.65 + vec3(3.2, 3.0, 2.7) * studioStrip1 + rimTint * studioStrip2 * 1.4;\n}\n\nvec3 spectralIridescence(float cosTheta, float phase) {\n  return 0.5 + 0.5 * cos(6.28318 * (cosTheta * 1.65 + phase + vec3(0.0, 0.33, 0.67)));\n}\n\nvoid main() {\n  vec3 V = normalize(u_camPos - v_worldPos);\n\n  float glyphMask = 0.0;\n  float moatMask  = 0.0;\n  float bumpSlope = 0.0;\n\n  if (v_uv.x > 0.03 && v_uv.x < 0.97 && v_uv.y > 0.03 && v_uv.y < 0.97) {\n    int localTile = u_faceTiles[clamp(v_faceIdx, 0, 19)];\n    int globalTile = clamp(u_styleAtlasOffset + localTile, 0, 255);\n    vec2 tileOrigin = vec2(float(globalTile & 15), float(globalTile >> 4)) * 0.0625;\n    vec2 atlasUV = tileOrigin + clamp(v_uv, 0.025, 0.975) * 0.0625;\n    vec4 tex = texture(u_atlas, atlasUV);\n\n    if (u_theme == 7) {\n      glyphMask = step(0.48, tex.r);\n      moatMask  = clamp(step(0.42, tex.g) - glyphMask, 0.0, 1.0);\n      bumpSlope = 0.0;\n    } else {\n      float aa = max(0.035, fwidth(tex.r) * 0.82);\n      glyphMask = smoothstep(0.54 - aa, 0.54 + aa, tex.r);\n      moatMask  = clamp(smoothstep(0.32, 0.58, tex.g) - glyphMask, 0.0, 1.0);\n      bumpSlope = (tex.b * 2.0 - 1.0);\n    }\n  }\n\n  // ==========================================================================\n  // 典藏级六大跨媒介艺术皮肤 (theme 6..11)\n  // ==========================================================================\n  if (u_theme >= 6) {\n    int v2 = u_theme - 6;\n    float bevelSpan = v2 == 1 ? 0.018 : (v2 == 0 ? 0.056 : (v2 == 4 ? 0.046 : 0.052));\n    float bevelMask = 1.0 - smoothstep(0.006, bevelSpan, v_edgeDist);\n    float ridgeLine = smoothstep(0.034, 0.004, v_edgeDist);\n    vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * (v2 == 1 ? 0.15 : 0.62)));\n\n    if (v2 != 1 && v2 != 2) {\n      N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.45));\n    }\n\n    vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));\n    vec3 L2 = normalize(vec3(0.65, 0.50, 0.57));\n    float diff1 = max(dot(N, L1), 0.0);\n    float diff2 = max(dot(N, L2), 0.0);\n    float NdotV = max(dot(N, V), 0.001);\n    vec3 R = reflect(-V, N);\n    vec3 H1 = normalize(L1 + V);\n    float fresnel = pow(1.0 - NdotV, 4.0);\n\n    bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);\n    bool isMaxFace = (v_faceIdx == u_maxFaceIdx);\n    float objIdAlpha = float(u_dieIndex + 1) / 32.0;\n    float focusDim = (u_settled > 0.5 && !isWinFace) ? 0.72 : 1.0;\n\n    if (v2 == 1) {\n      // [7: pixel] 勇者地牢：纯阶梯像素着色 + Bayer 抖动 + 1px 清脆棱线\n      float faceLit = max(dot(v_faceN, L1), 0.0) * 0.82 + max(dot(v_faceN, L2), 0.0) * 0.25;\n      float dither = bayer4x4(gl_FragCoord.xy);\n      int shadeBand = int(clamp(floor(faceLit * 3.4 + dither), 0.0, 3.0));\n\n      int pal = u_dieIndex & 3;\n      vec3 cDark, cMid, cBright, cRim;\n      if (pal == 0) {\n        cDark = vec3(0.28, 0.05, 0.11); cMid = vec3(0.58, 0.11, 0.19);\n        cBright = vec3(0.86, 0.22, 0.26); cRim = vec3(1.0, 0.58, 0.45);\n      } else if (pal == 1) {\n        cDark = vec3(0.06, 0.13, 0.34); cMid = vec3(0.13, 0.29, 0.64);\n        cBright = vec3(0.24, 0.52, 0.88); cRim = vec3(0.62, 0.86, 1.0);\n      } else if (pal == 2) {\n        cDark = vec3(0.05, 0.24, 0.16); cMid = vec3(0.11, 0.48, 0.30);\n        cBright = vec3(0.22, 0.74, 0.44); cRim = vec3(0.68, 0.96, 0.68);\n      } else {\n        cDark = vec3(0.32, 0.16, 0.05); cMid = vec3(0.64, 0.36, 0.09);\n        cBright = vec3(0.92, 0.62, 0.16); cRim = vec3(1.0, 0.88, 0.48);\n      }\n\n      vec3 body = shadeBand >= 3 ? cRim : (shadeBand == 2 ? cBright : (shadeBand == 1 ? cMid : cDark));\n      if (v_edgeDist < 0.036 && glyphMask < 0.5 && moatMask < 0.5) {\n        body = faceLit > 0.32 ? cRim : cDark * 0.65;\n      }\n\n      vec3 pixInk = (isMaxFace || (isWinFace && u_tier == 1))\n        ? vec3(1.0, 0.90, 0.32)\n        : vec3(0.98, 0.96, 0.90);\n      body = mix(body, vec3(0.06, 0.04, 0.09), moatMask);\n      body = mix(body, pixInk, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) body *= 0.68;\n\n      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 2) {\n      // [8: etching] 达芬奇手稿：实时三层钢笔交叉排线阴影 + 朱砂墨刻\n      float paperNoise = noise3(v_localPos * 14.0) * 0.035;\n      vec3 vellum = vec3(0.945, 0.898, 0.808) - paperNoise;\n      vec3 ironInk = vec3(0.135, 0.102, 0.078);\n      vec3 cinnabar = vec3(0.715, 0.175, 0.125);\n\n      float shade = clamp(dot(v_faceN, L1) * 0.78 + dot(v_faceN, L2) * 0.22, 0.0, 1.0);\n      vec2 hUV = v_uv * 44.0 + vec2(float(v_faceIdx) * 3.7, float(u_dieIndex) * 2.3);\n      float w1 = sin((hUV.x + hUV.y * 0.85) * PI);\n      float w2 = sin((hUV.x * 0.85 - hUV.y) * PI);\n      float w3 = sin((hUV.y * 1.35 + hUV.x * 0.25) * PI);\n\n      float aaH = clamp(fwidth(hUV.x) * 1.6, 0.08, 0.45);\n      float line1 = smoothstep(0.36 + aaH, 0.36 - aaH, abs(w1));\n      float line2 = smoothstep(0.34 + aaH, 0.34 - aaH, abs(w2));\n      float line3 = smoothstep(0.32 + aaH, 0.32 - aaH, abs(w3));\n\n      float hatch = 0.0;\n      float clearGlyphZone = clamp(glyphMask + moatMask * 0.92, 0.0, 1.0);\n      if (shade < 0.72) hatch = max(hatch, line1 * smoothstep(0.72, 0.45, shade) * 0.62);\n      if (shade < 0.44) hatch = max(hatch, line2 * smoothstep(0.44, 0.20, shade) * 0.72);\n      if (shade < 0.20) hatch = max(hatch, line3 * smoothstep(0.20, 0.02, shade) * 0.82);\n      hatch *= (1.0 - clearGlyphZone);\n\n      vec3 col = mix(vellum, ironInk, hatch);\n      float penEdge = smoothstep(0.042, 0.010, v_edgeDist) * (1.0 - glyphMask);\n      col = mix(col, ironInk, penEdge * 0.86);\n\n      float innerFrame = smoothstep(0.095, 0.080, v_edgeDist) * smoothstep(0.065, 0.080, v_edgeDist) * (1.0 - clearGlyphZone);\n      col = mix(col, ironInk, innerFrame * 0.35);\n\n      bool redInkGlyph = isMaxFace || isWinFace;\n      col = mix(col, vellum, moatMask * 0.85);\n      col = mix(col, redInkGlyph ? cinnabar : ironInk, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) col = mix(vellum * 0.88, col, 0.76);\n\n      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 0) {\n      // [6: atelier] 绅士赌桌：手工线性拉丝做旧黄铜 & 传世猛犸骨瓷双材质\n      bool isBrass = ((u_dieIndex & 1) == 0);\n      vec3 env = sampleStudioEnv(R, 0);\n      float antiGlare = 1.0 - glyphMask * 0.92;\n\n      if (isBrass) {\n        float brushFine = sin(v_uv.x * 260.0 + noise3(v_localPos * 12.0) * 1.8) * 0.5 + 0.5;\n        float patinaNoise = noise3(v_localPos * 5.2);\n        float edgePolish = clamp(bevelMask * 0.95 + ridgeLine * 0.85 + smoothstep(0.13, 0.015, v_edgeDist) * 0.48, 0.0, 1.0);\n\n        vec3 agedBronze    = vec3(0.45, 0.32, 0.14) * (0.88 + 0.22 * patinaNoise);\n        vec3 polishedBrass = vec3(0.95, 0.78, 0.43);\n        vec3 metalAlbedo   = mix(agedBronze, polishedBrass, edgePolish * (1.0 - glyphMask));\n        metalAlbedo *= (0.97 + 0.055 * brushFine * (1.0 - glyphMask));\n\n        vec3 enamelInk = (isMaxFace || (isWinFace && u_tier == 1))\n          ? vec3(0.95, 0.91, 0.82)\n          : vec3(0.025, 0.023, 0.022);\n        float edgeLip = clamp(abs(bumpSlope) * 1.6, 0.0, 1.0) * (1.0 - glyphMask);\n        metalAlbedo = mix(metalAlbedo, polishedBrass * 1.12, edgeLip * 0.58);\n\n        float rough = mix(0.28 - edgePolish * 0.14 + brushFine * 0.04, 0.22, glyphMask);\n        float metal = mix(0.88, 0.04, glyphMask);\n\n        vec3 F0 = mix(vec3(0.04), metalAlbedo, metal);\n        vec3 F  = F0 + (1.0 - F0) * fresnel;\n        float specPow = mix(98.0, 18.0, rough);\n        float spec1 = pow(max(dot(N, H1), 0.0), specPow) * 1.48;\n        float chamferGlint = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 48.0) * 1.9;\n\n        vec3 base = mix(metalAlbedo, enamelInk, glyphMask);\n        vec3 diffuse = base * (1.0 - metal * 0.82) * (0.34 + 0.78 * diff1 + 0.25 * diff2);\n        vec3 specular = (F * env * (1.0 - rough * 0.42) + F * (spec1 + chamferGlint) * vec3(1.15, 1.02, 0.84)) * antiGlare;\n        specular += vec3(0.06) * pow(max(dot(v_faceN, H1), 0.0), 64.0) * glyphMask;\n\n        fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n        return;\n      } else {\n        float boneGrain = sin((v_localPos.x * 15.0 + v_localPos.y * 13.0) + noise3(v_localPos * 4.5) * 2.2) * 0.5 + 0.5;\n        vec3 ivory = vec3(0.92, 0.875, 0.78) - vec3(0.03, 0.036, 0.045) * boneGrain * 0.48;\n        float wrapDiff = max(0.0, (dot(N, L1) + 0.45) / 1.45);\n\n        vec3 brassTrim = vec3(0.84, 0.67, 0.34);\n        float trimMask = ridgeLine * 0.82 * (1.0 - glyphMask);\n        vec3 inkCol = isMaxFace ? vec3(0.62, 0.12, 0.09) : vec3(0.09, 0.07, 0.055);\n\n        vec3 col = ivory * (0.44 + 0.66 * wrapDiff + 0.18 * diff2);\n        col = mix(col, brassTrim * (0.45 + 0.75 * diff1) + env * 0.38, trimMask);\n        col = mix(col, inkCol, glyphMask);\n        float spec = pow(max(dot(N, H1), 0.0), 54.0) * 0.26 * antiGlare;\n        col += vec3(1.0, 0.96, 0.88) * spec + env * fresnel * 0.14 * antiGlare;\n\n        fragColor = vec4(applyContestSideTint(col * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n        return;\n      }\n    }\n\n    if (v2 == 3) {\n      // [9: urushi] 京都黑漆：正朱砂推光大漆 / 吕色乌漆 + 夜光贝螺钿棱镶 + 金泥莳绘\n      bool isShuRed = ((u_dieIndex & 1) == 0);\n      vec3 env = sampleStudioEnv(R, 3);\n\n      float depthCloud = noise3(v_localPos * 5.2) * 0.10;\n      vec3 lacquerBase = isShuRed\n        ? vec3(0.56, 0.075, 0.054) * (0.90 + depthCloud)\n        : vec3(0.018, 0.015, 0.017) + vec3(0.012, 0.008, 0.010) * depthCloud;\n\n      float pearlGrain = noise3(v_localPos * 18.0);\n      float radenMask = smoothstep(0.028, 0.005, v_edgeDist) * (1.0 - glyphMask);\n      float pearlPhase = NdotV * 2.8 + pearlGrain * 4.5 + float(v_faceIdx) * 0.7;\n      vec3 motherOfPearl = vec3(0.74, 0.82, 0.80) + 0.22 * cos(pearlPhase + vec3(0.0, 1.85, 3.5));\n\n      float goldSparkle = noise3(v_worldPos * 26.0) * 0.14;\n      vec3 makieGold = (isWinFace ? vec3(0.96, 0.80, 0.42) : vec3(0.88, 0.70, 0.32)) + goldSparkle;\n      if (!isShuRed && isMaxFace) {\n        makieGold = vec3(0.80, 0.15, 0.11);\n      }\n\n      vec3 diffuse = lacquerBase * (0.38 + 0.72 * diff1 + 0.22 * diff2);\n      diffuse = mix(diffuse, motherOfPearl * (0.55 + 0.55 * diff1), radenMask * 0.82);\n      diffuse = mix(diffuse, makieGold * (0.60 + 0.58 * diff1), glyphMask);\n\n      float clearcoatSpec = pow(max(dot(N, H1), 0.0), 148.0) * 1.65 * (1.0 - glyphMask * 0.85);\n      float coatFresnel = 0.04 + 0.96 * fresnel;\n      vec3 specular = (env * coatFresnel * 0.42 + vec3(1.2, 1.12, 1.0) * clearcoatSpec) * (1.0 - glyphMask * 0.75);\n      specular += makieGold * pow(max(dot(N, H1), 0.0), 26.0) * 0.42 * glyphMask;\n\n      fragColor = vec4(applyContestSideTint((diffuse + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    if (v2 == 4) {\n      // [10: bauhaus] 包豪斯白瓷：哑光氧化锆白瓷 / 石墨铝 + 博朗信号橙\n      bool isGraphite = ((u_dieIndex % 3) == 1);\n      vec3 braunOrange = u_tier == 5 ? vec3(0.84, 0.14, 0.14) : vec3(1.0, 0.30, 0.0);\n\n      vec3 ceramicWhite = vec3(0.96, 0.955, 0.942);\n      vec3 graphiteBody = vec3(0.14, 0.145, 0.156);\n\n      bool orangeCap = isMaxFace && !isGraphite;\n      vec3 bodyAlbedo = orangeCap ? braunOrange : (isGraphite ? graphiteBody : ceramicWhite);\n      vec3 glyphAlbedo = orangeCap\n        ? ceramicWhite\n        : (isMaxFace || (isWinFace && u_tier == 1))\n          ? braunOrange\n          : (isGraphite ? ceramicWhite : vec3(0.10, 0.105, 0.115));\n\n      float softLight = 0.58 + 0.44 * max(dot(v_faceN, L1), 0.0) + 0.18 * max(dot(v_faceN, L2), 0.0);\n      float bevelSheen = bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 22.0) * (isGraphite ? 0.22 : 0.14);\n\n      vec3 col = bodyAlbedo * softLight + vec3(bevelSheen);\n      if (isWinFace && !orangeCap) {\n        float ringD = abs(length(v_uv - 0.5) - 0.42);\n        float ringM = smoothstep(0.015, 0.005, ringD) * (1.0 - glyphMask);\n        col = mix(col, braunOrange, ringM * 0.85);\n      }\n      col = mix(col, glyphAlbedo * (0.76 + 0.28 * max(dot(v_faceN, L1), 0.0)), glyphMask);\n      if (u_settled > 0.5 && !isWinFace) col *= 0.85;\n\n      fragColor = vec4(applyContestSideTint(col, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    // [11: murano] 深海星仪：威尼斯微磨砂海琉璃 & 斯涅尔真实背景星轨折射\n    if (v2 == 6) {\n      // [12] 剧场切卡 · 化物语赛璐璐高反差黑白红双色骰\n      bool isIvory = (u_dieIndex % 2) == 1;\n      vec3 crimson = vec3(0.88, 0.11, 0.16);\n      vec3 gold = vec3(0.96, 0.76, 0.28);\n\n      float ndl = dot(N, L1);\n      float celBand = ndl > 0.58 ? 1.0 : (ndl > 0.16 ? 0.64 : 0.30);\n\n      vec3 bodyHi = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.14, 0.135, 0.16);\n      vec3 bodyMid = isIvory ? vec3(0.84, 0.81, 0.77) : vec3(0.075, 0.072, 0.09);\n      vec3 bodyLo = isIvory ? vec3(0.64, 0.61, 0.58) : vec3(0.032, 0.030, 0.042);\n\n      vec3 body = celBand > 0.8 ? bodyHi : (celBand > 0.45 ? bodyMid : bodyLo);\n      if (celBand < 0.45) {\n        float hatch = smoothstep(0.15, 0.0, abs(fract((gl_FragCoord.x + gl_FragCoord.y) * 0.16) - 0.5) - 0.32);\n        body = mix(body, isIvory ? vec3(0.46, 0.44, 0.43) : vec3(0.018, 0.016, 0.024), hatch * 0.38);\n      }\n\n      vec3 edgeCol = isIvory ? vec3(0.08, 0.07, 0.09) : crimson;\n      body = mix(body, edgeCol, ridgeLine * (isIvory ? 0.78 : 0.62) * (1.0 - glyphMask));\n\n      float inkRim = smoothstep(0.30, 0.14, NdotV);\n      body = mix(body, isIvory ? vec3(0.04, 0.035, 0.05) : vec3(0.92, 0.14, 0.20) * 0.55, inkRim * 0.78);\n\n      vec3 glyphCol = isIvory ? vec3(0.06, 0.055, 0.07) : vec3(0.96, 0.94, 0.90);\n      if (isMaxFace || (u_settled > 0.5 && isWinFace && u_tier == 1)) {\n        glyphCol = u_tier == 1 && u_settled > 0.5 ? mix(crimson, gold, 0.45) : crimson;\n      } else if (!isIvory && isWinFace && u_settled > 0.5) {\n        glyphCol = vec3(1.0, 0.98, 0.95);\n      }\n\n      vec3 moatCol = isIvory ? vec3(0.96, 0.94, 0.90) : vec3(0.03, 0.028, 0.04);\n      body = mix(body, moatCol, moatMask * 0.82);\n      body = mix(body, glyphCol, glyphMask);\n      if (u_settled > 0.5 && !isWinFace) body *= 0.80;\n\n      fragColor = vec4(applyContestSideTint(body, glyphMask, ridgeLine, fresnel), objIdAlpha);\n      return;\n    }\n\n    vec3 env = sampleStudioEnv(R, 5);\n    vec3 refrDir = refract(-V, N, 1.0 / 1.51);\n    float tFloor = -v_worldPos.z / min(-0.18, refrDir.z);\n    vec2 refrHit = v_worldPos.xy + refrDir.xy * tFloor;\n    vec2 refrP = refrHit * 0.0038;\n\n    float refrAstro = refractedAstrolabe(refrP);\n    float refrSlate = noise3(vec3(refrHit * 0.03, 1.0));\n    vec3 transmittedBg = mix(vec3(0.035, 0.09, 0.155), vec3(0.085, 0.19, 0.27), refrSlate)\n                       + vec3(0.78, 0.90, 0.96) * refrAstro * 0.88;\n\n    float thickness = mix(1.0, 0.35, fresnel);\n    float internalVeil = noise3(v_localPos * 4.8 - V * 0.28) * 0.5 + noise3(v_localPos * 11.0) * 0.25;\n    vec3 glassTint = u_tier == 5\n      ? mix(vec3(0.42, 0.35, 0.68), vec3(0.14, 0.08, 0.28), thickness)\n      : mix(vec3(0.58, 0.88, 0.90), vec3(0.07, 0.27, 0.38), thickness);\n\n    vec3 body = transmittedBg * glassTint * 1.48 + glassTint * internalVeil * 0.22;\n    body += vec3(0.58, 0.84, 0.88) * pow(1.0 - NdotV, 2.6) * 0.35;\n\n    vec3 silverTrim = vec3(0.78, 0.84, 0.90);\n    vec3 silverGlyph = isWinFace ? vec3(0.99, 1.0, 1.0) : vec3(0.90, 0.95, 0.99);\n    float tightShadow = clamp(abs(bumpSlope) * 1.4, 0.0, 1.0) * (1.0 - glyphMask);\n    body = mix(body, vec3(0.02, 0.08, 0.14), tightShadow * 0.65);\n    body = mix(body, silverTrim * (0.46 + 0.64 * diff1) + env * 0.35, ridgeLine * 0.72 * (1.0 - glyphMask));\n    body = mix(body, silverGlyph, glyphMask);\n\n    float antiGlare = 1.0 - glyphMask * 0.94;\n    float spec = pow(max(dot(N, H1), 0.0), 78.0) * 1.35;\n    vec3 specular = (env * (0.06 + 0.82 * fresnel) * 0.52 + vec3(1.15, 1.25, 1.3) * spec) * antiGlare;\n\n    fragColor = vec4(applyContestSideTint((body + specular) * focusDim, glyphMask, ridgeLine, fresnel), objIdAlpha);\n    return;\n  }\n\n  // ==========================================================================\n  // 幻想皮肤管线 (theme 0..5)\n  // ==========================================================================\n  float bevelMask = 1.0 - smoothstep(0.008, 0.052, v_edgeDist);\n  float ridgeLine = smoothstep(0.032, 0.004, v_edgeDist);\n  vec3 N = normalize(mix(v_faceN, v_smoothN, bevelMask * 0.55));\n  N = normalize(N - (v_tan + v_bitan) * (bumpSlope * 0.52));\n\n  float NdotV = max(dot(N, V), 0.001);\n  vec3 R = reflect(-V, N);\n  float fresnel = pow(1.0 - NdotV, 4.0);\n\n  vec3 L1 = normalize(vec3(-0.38, -0.45, 0.81));\n  vec3 L2 = normalize(vec3(0.65, 0.52, 0.55));\n  float diff1 = max(dot(N, L1), 0.0);\n  float diff2 = max(dot(N, L2), 0.0);\n  vec3 H1 = normalize(L1 + V);\n  vec3 H2 = normalize(L2 + V);\n\n  bool isWinFace = (v_faceIdx == u_winningFace) && (u_settled > 0.5);\n  float winPulse = isWinFace ? (1.25 + 0.22 * sin(u_time * 6.5)) : 1.0;\n\n  vec3 localView = v_localPos - V * 0.36;\n  float interiorNoise = noise3(localView * 3.8 + vec3(u_time * 0.25, -u_time * 0.18, u_time * 0.15));\n  float interiorFine  = noise3(localView * 8.2 - vec3(0.0, u_time * 0.4, 0.0));\n\n  vec3 baseColor = vec3(0.04);\n  vec3 emissive  = vec3(0.0);\n  float roughness = 0.15;\n  float metallic  = 0.1;\n  float clearZone = clamp(glyphMask + moatMask * 0.95, 0.0, 1.0);\n\n  if (u_theme == 0) {\n    vec3 deepNebula = mix(vec3(0.008, 0.006, 0.024), vec3(0.08, 0.03, 0.18), interiorNoise) * (1.0 - clearZone);\n    deepNebula += vec3(0.45, 0.28, 0.08) * pow(interiorFine, 4.0) * 0.35 * (1.0 - clearZone);\n    deepNebula = mix(deepNebula, vec3(0.004, 0.003, 0.010), moatMask);\n\n    vec3 rimGold  = vec3(0.95, 0.70, 0.22);\n    vec3 numColor = isWinFace ? vec3(1.0, 0.94, 0.68) : vec3(0.98, 0.84, 0.42);\n    baseColor = mix(deepNebula, rimGold, ridgeLine * 0.85 * (1.0 - clearZone));\n    baseColor = mix(baseColor, numColor, glyphMask);\n    metallic  = mix(0.08, 0.88, ridgeLine * (1.0 - clearZone));\n    roughness = mix(0.10, 0.45, glyphMask);\n\n    vec3 auraCol = u_tier == 5 ? vec3(2.1, 0.28, 3.0) : vec3(2.4, 1.52, 0.38);\n    emissive = auraCol * (ridgeLine * 0.52 * winPulse) * (1.0 - clearZone)\n             + numColor * (glyphMask * 0.42);\n  } else if (u_theme == 1) {\n    float faceNdotV = max(dot(v_faceN, V), 0.001);\n    vec3 irid = spectralIridescence(faceNdotV, float(v_faceIdx) * 0.13 + u_time * 0.05);\n    vec3 refractedCore = mix(vec3(0.016, 0.082, 0.215), irid * 0.30, (0.34 + 0.10 * interiorFine) * (1.0 - clearZone));\n    refractedCore = mix(refractedCore, vec3(0.005, 0.015, 0.045), moatMask);\n\n    vec3 numCol = vec3(0.99, 1.0, 1.0);\n    baseColor = mix(refractedCore, numCol, glyphMask);\n    roughness = mix(0.06, 0.42, glyphMask);\n    metallic  = 0.12 * (1.0 - glyphMask);\n    emissive  = irid * (fresnel * 0.42 + ridgeLine * 0.9) * (1.0 - clearZone)\n              + numCol * (glyphMask * 0.62);\n  } else if (u_theme == 2) {\n    float coreHeat = pow(clamp(interiorNoise * 0.65 + interiorFine * 0.55, 0.0, 1.0), 2.2);\n    vec3 magmaCore = mix(vec3(1.6, 0.18, 0.01), vec3(3.8, 1.85, 0.32), coreHeat);\n    float fissure = smoothstep(0.66, 0.88, interiorFine) * (1.0 - bevelMask * 0.5) * (1.0 - clearZone);\n\n    vec3 ironBody = mix(vec3(0.022, 0.018, 0.017), vec3(0.004, 0.003, 0.003), moatMask);\n    vec3 hotNum   = isWinFace ? vec3(1.0, 0.95, 0.72) : vec3(1.0, 0.86, 0.48);\n    baseColor = mix(ironBody, hotNum, glyphMask);\n    metallic  = mix(0.62, 0.10, clearZone);\n    roughness = 0.34;\n    emissive  = magmaCore * (fissure * 0.85 + ridgeLine * 0.88) * (1.0 - clearZone)\n              + hotNum * (glyphMask * 0.44);\n  } else if (u_theme == 3) {\n    float scanPlane = exp(-abs(fract(v_worldPos.z * 0.035 - u_time * 0.85) - 0.5) * 18.0) * (1.0 - clearZone);\n    vec3 holoTint = (v_faceIdx & 1) == 0 ? vec3(0.05, 2.2, 2.5) : vec3(2.4, 0.18, 1.75);\n    vec3 body = mix(vec3(0.010, 0.016, 0.038), vec3(0.002, 0.004, 0.010), moatMask);\n    vec3 cyberNum = isWinFace ? vec3(0.95, 1.0, 1.0) : vec3(0.55, 0.98, 1.0);\n\n    baseColor = mix(body, cyberNum, glyphMask);\n    roughness = mix(0.09, 0.40, glyphMask);\n    metallic  = 0.20 * (1.0 - clearZone);\n    emissive  = holoTint * (ridgeLine * 1.25 + scanPlane * 0.48) * (1.0 - clearZone)\n              + cyberNum * (glyphMask * 0.44);\n  } else if (u_theme == 4) {\n    float jadeCloud = interiorNoise * 0.09 * (1.0 - clearZone);\n    vec3 jadeBody = vec3(0.91, 0.92, 0.88) - vec3(0.05, 0.03, 0.04) * jadeCloud;\n    float wrapDiff = max(0.0, (dot(N, L1) + 0.55) / 1.55);\n    float backTrans = pow(clamp(dot(V, -L1), 0.0, 1.0), 2.5) * 0.34;\n    jadeBody *= (0.52 + 0.64 * wrapDiff + backTrans * vec3(0.88, 1.02, 0.92));\n    jadeBody = mix(jadeBody, vec3(0.97, 0.97, 0.94), moatMask * 0.72);\n\n    bool useCinnabar = isWinFace || (u_tier == 1 && v_faceIdx == u_winningFace) || (v_faceIdx == 0);\n    vec3 inkCol = useCinnabar ? vec3(0.68, 0.04, 0.04) : vec3(0.02, 0.025, 0.032);\n    vec3 trimGold = vec3(0.74, 0.56, 0.24);\n\n    baseColor = mix(jadeBody, trimGold, ridgeLine * 0.78 * (1.0 - clearZone));\n    baseColor = mix(baseColor, inkCol, glyphMask);\n    roughness = mix(0.16, 0.82, glyphMask);\n    metallic  = ridgeLine * 0.65 * (1.0 - clearZone);\n  } else {\n    float vein = pow(1.0 - abs(interiorFine * 2.0 - 1.0), 6.0) * (1.0 - clearZone);\n    vec3 bone = mix(vec3(0.015, 0.026, 0.032), vec3(0.06, 0.10, 0.09), interiorNoise * (1.0 - clearZone));\n    bone = mix(bone, vec3(0.003, 0.006, 0.008), moatMask);\n    vec3 voidNum = u_tier == 5 ? vec3(0.96, 0.78, 1.0) : vec3(0.78, 1.0, 0.92);\n\n    baseColor = mix(bone, voidNum, glyphMask);\n    roughness = mix(0.18, 0.42, glyphMask);\n    metallic  = 0.16 * (1.0 - clearZone);\n    vec3 voidGlow = u_tier == 5 ? vec3(1.9, 0.28, 2.8) : vec3(0.22, 2.2, 1.72);\n    emissive = voidGlow * (vein * 0.48 + ridgeLine * 0.68 * winPulse) * (1.0 - clearZone)\n             + voidNum * (glyphMask * 0.42);\n  }\n\n  if (u_settled > 0.5) {\n    float faceFocus = isWinFace ? 1.0 : 0.42;\n    baseColor *= faceFocus;\n    emissive *= faceFocus;\n  }\n\n  float specPow = mix(128.0, 14.0, roughness);\n  float spec1 = pow(max(dot(N, H1), 0.0), specPow) * (1.8 - roughness);\n  float spec2 = pow(max(dot(N, H2), 0.0), specPow * 0.6) * 0.65;\n\n  vec3 F0 = mix(vec3(0.045), baseColor, metallic);\n  vec3 F  = F0 + (1.0 - F0) * fresnel;\n  vec3 env = sampleEnvMap(R, u_theme);\n\n  vec3 diffuse = baseColor * (1.0 - metallic * 0.85) * (0.34 + 0.74 * diff1 + 0.24 * diff2);\n  if (u_theme == 4 || glyphMask > 0.35) {\n    diffuse = baseColor * (1.0 - metallic * 0.5);\n  }\n  float antiGlare = 1.0 - clamp(glyphMask * 0.98 + moatMask * 0.85, 0.0, 0.98);\n  vec3 specular = (F * env * (1.0 - roughness * 0.55) + (F + 0.18) * (spec1 * vec3(1.35, 1.25, 1.1) + spec2 * vec3(0.8, 0.95, 1.2))) * antiGlare;\n\n  specular += F * bevelMask * pow(max(dot(v_smoothN, H1), 0.0), 42.0) * 1.75 * antiGlare;\n\n  vec3 finalHDR = applyContestSideTint(diffuse + specular + emissive, glyphMask, ridgeLine, fresnel);\n  fragColor = vec4(max(finalHDR, vec3(0.0)), 1.0);\n}\n")
 
 const RIBBON_VERT = `#version 300 es
 precision highp float;
@@ -6491,58 +5193,7 @@ void main() {
 }
 `
 
-const RIBBON_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-in vec4 v_color;
-out vec4 fragColor;
-
-uniform float u_time;
-uniform int u_isInk; // 0: 能量发光丝带, 1: 水墨飞白浓墨, 2: 圆规铁胆细墨线, 3: 柔和微光游丝
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x),
-             mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), f.x), f.y);
-}
-
-void main() {
-  float across = abs(v_uv.y);
-  float tailFade = pow(max(0.0, 1.0 - v_uv.x), 1.45);
-
-  if (u_isInk == 2) {
-    float line = smoothstep(0.65, 0.15, across);
-    float alpha = line * tailFade * v_color.a;
-    if (alpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb, alpha);
-  } else if (u_isInk == 3) {
-    float core = exp(-across * across * 6.5);
-    float alpha = core * tailFade * v_color.a;
-    if (alpha < 0.005) discard;
-    fragColor = vec4(v_color.rgb * alpha, alpha);
-  } else if (u_isInk == 1) {
-    float bristle = noise2(vec2(v_uv.x * 18.0, v_uv.y * 14.0));
-    float dryMask = smoothstep(0.22 + v_uv.x * 0.45, 0.78, bristle * (1.0 - across * 0.55));
-    float alpha = dryMask * tailFade * v_color.a;
-    if (alpha < 0.01) discard;
-    fragColor = vec4(v_color.rgb, alpha);
-  } else {
-    float n = noise2(vec2(v_uv.x * 10.0 - u_time * 6.5, v_uv.y * 3.5));
-    float core = exp(-across * across * 5.5);
-    float erode = smoothstep(v_uv.x * 0.65, 1.0, n * 0.55 + core * 0.75);
-    float alpha = core * erode * tailFade * v_color.a;
-    if (alpha < 0.005) discard;
-    fragColor = vec4(v_color.rgb * (0.8 + core * 1.4) * alpha, alpha);
-  }
-}
-`
+const RIBBON_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.f0bf79b4") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nin vec4 v_color;\nout vec4 fragColor;\n\nuniform float u_time;\nuniform int u_isInk; // 0: 能量发光丝带, 1: 水墨飞白浓墨, 2: 圆规铁胆细墨线, 3: 柔和微光游丝\n\nfloat hash21(vec2 p) {\n  p = fract(p * vec2(123.34, 456.21));\n  p += dot(p, p + 45.32);\n  return fract(p.x * p.y);\n}\n\nfloat noise2(vec2 p) {\n  vec2 i = floor(p), f = fract(p);\n  f = f * f * (3.0 - 2.0 * f);\n  return mix(mix(hash21(i), hash21(i + vec2(1,0)), f.x),\n             mix(hash21(i + vec2(0,1)), hash21(i + vec2(1,1)), f.x), f.y);\n}\n\nvoid main() {\n  float across = abs(v_uv.y);\n  float tailFade = pow(max(0.0, 1.0 - v_uv.x), 1.45);\n\n  if (u_isInk == 2) {\n    float line = smoothstep(0.65, 0.15, across);\n    float alpha = line * tailFade * v_color.a;\n    if (alpha < 0.01) discard;\n    fragColor = vec4(v_color.rgb, alpha);\n  } else if (u_isInk == 3) {\n    float core = exp(-across * across * 6.5);\n    float alpha = core * tailFade * v_color.a;\n    if (alpha < 0.005) discard;\n    fragColor = vec4(v_color.rgb * alpha, alpha);\n  } else if (u_isInk == 1) {\n    float bristle = noise2(vec2(v_uv.x * 18.0, v_uv.y * 14.0));\n    float dryMask = smoothstep(0.22 + v_uv.x * 0.45, 0.78, bristle * (1.0 - across * 0.55));\n    float alpha = dryMask * tailFade * v_color.a;\n    if (alpha < 0.01) discard;\n    fragColor = vec4(v_color.rgb, alpha);\n  } else {\n    float n = noise2(vec2(v_uv.x * 10.0 - u_time * 6.5, v_uv.y * 3.5));\n    float core = exp(-across * across * 5.5);\n    float erode = smoothstep(v_uv.x * 0.65, 1.0, n * 0.55 + core * 0.75);\n    float alpha = core * erode * tailFade * v_color.a;\n    if (alpha < 0.005) discard;\n    fragColor = vec4(v_color.rgb * (0.8 + core * 1.4) * alpha, alpha);\n  }\n}\n")
 
 // 多媒介粒子与光柱着色器
 // mode: 0=速度拉伸火星, 1=冲天光柱, 2=纯正方形像素尘埃, 3=像素十字闪星, 4=24K摇曳金箔叶, 5=柔和微尘/微墨点
@@ -6697,171 +5348,7 @@ void main() {
 }
 `
 
-const COMPOSITE_FRAG = `#version 300 es
-precision highp float;
-in vec2 v_uv;
-out vec4 fragColor;
-
-uniform sampler2D u_sceneTex;
-uniform sampler2D u_bloomTex;
-uniform vec2 u_resolution;
-uniform vec2 u_sceneTexSize;
-uniform int u_theme;
-uniform vec4 u_shockwave;
-uniform float u_chroma;
-uniform float u_bulletTime;
-uniform float u_bloomStrength;
-uniform float u_time;
-uniform int u_tier;
-uniform float u_fxFlash;
-uniform float u_fxMono;
-
-float hashFilmMono(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-vec3 acesFilm(vec3 x) {
-  const float a = 2.51;
-  const float b = 0.03;
-  const float c = 2.43;
-  const float d = 0.59;
-  const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-vec3 neutralFilmic(vec3 x) {
-  const float a = 2.15;
-  const float b = 0.04;
-  const float c = 1.95;
-  const float d = 0.56;
-  const float e = 0.14;
-  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
-}
-
-void main() {
-  // 1. 像素风专属 (theme 7)：整数像素点采样 + 1px 纯正深墨黑像素外轮廓描边
-  if (u_theme == 7) {
-    ivec2 texDim = ivec2(u_sceneTexSize);
-    ivec2 tc = clamp(ivec2(v_uv * u_sceneTexSize), ivec2(0), texDim - ivec2(1));
-    vec4 center = texelFetch(u_sceneTex, tc, 0);
-    vec3 pixCol = center.rgb;
-
-    float idC = center.a;
-    float idL = texelFetch(u_sceneTex, clamp(tc + ivec2(-1,  0), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idR = texelFetch(u_sceneTex, clamp(tc + ivec2( 1,  0), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idU = texelFetch(u_sceneTex, clamp(tc + ivec2( 0,  1), ivec2(0), texDim - ivec2(1)), 0).a;
-    float idD = texelFetch(u_sceneTex, clamp(tc + ivec2( 0, -1), ivec2(0), texDim - ivec2(1)), 0).a;
-
-    bool cIsBg = idC < 0.01;
-    bool neighborIsDie = (idL > 0.01 && idL < 0.9) || (idR > 0.01 && idR < 0.9) ||
-                         (idU > 0.01 && idU < 0.9) || (idD > 0.01 && idD < 0.9);
-    bool dieSeam = (idC > 0.01 && idC < 0.9) && (
-      (idR > 0.01 && idR < 0.9 && abs(idC - idR) > 0.015) ||
-      (idU > 0.01 && idU < 0.9 && abs(idC - idU) > 0.015)
-    );
-
-    if ((cIsBg && neighborIsDie) || dieSeam) {
-      pixCol = vec3(0.055, 0.042, 0.082);
-    }
-    fragColor = vec4(clamp(pixCol, 0.0, 1.0), 1.0);
-    return;
-  }
-
-  // 2. 典藏级皮肤合成管线 (theme 6..11)：亮调保真 / 中性温润胶片曲线
-  if (u_theme >= 6) {
-    vec3 hdr = texture(u_sceneTex, clamp(v_uv, 0.001, 0.999)).rgb;
-    if (u_bloomStrength > 0.001) {
-      vec3 bloom = texture(u_bloomTex, clamp(v_uv, 0.001, 0.999)).rgb;
-      hdr += bloom * u_bloomStrength;
-    }
-    vec2 fromCenter = v_uv - 0.5;
-    if (u_theme == 8 || u_theme == 10) {
-      float lightVig = 1.0 - dot(fromCenter, fromCenter) * (u_theme == 8 ? 0.18 : 0.10);
-      vec3 c = hdr * lightVig;
-      c = c / (1.0 + max(vec3(0.0), c - 0.92) * 0.8);
-      fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
-      return;
-    }
-    if (u_theme == 12) {
-      vec2 uv = clamp(v_uv, 0.001, 0.999);
-      float ca = (0.0022 + u_fxFlash * 0.016) * (0.4 + length(fromCenter) * 1.4);
-      vec3 c;
-      c.r = texture(u_sceneTex, clamp(uv + vec2(ca, 0.0), 0.001, 0.999)).r;
-      c.g = texture(u_sceneTex, uv).g;
-      c.b = texture(u_sceneTex, clamp(uv - vec2(ca, 0.0), 0.001, 0.999)).b;
-      if (u_bloomStrength > 0.001) {
-        c += texture(u_bloomTex, uv).rgb * u_bloomStrength;
-      }
-      c = clamp((c - 0.03) * 1.12, 0.0, 1.0);
-      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
-      if (u_fxMono > 0.01) {
-        if (u_tier == 5) {
-          float redness = clamp((c.r - max(c.g, c.b)) * 2.4, 0.0, 1.0);
-          vec3 bw = vec3(smoothstep(0.12, 0.82, luma));
-          c = mix(c, mix(bw, vec3(0.95, 0.08, 0.14), redness), u_fxMono);
-        } else {
-          c = mix(c, vec3(luma * 0.96, luma * 0.98, luma * 1.04), u_fxMono);
-        }
-      }
-      if (u_fxFlash > 0.35) {
-        c = mix(c, vec3(1.0) - c, smoothstep(0.35, 0.85, u_fxFlash) * 0.78);
-      }
-      float grain = (hashFilmMono(gl_FragCoord.xy + fract(u_time * 17.3) * 100.0) - 0.5) * 0.045;
-      float vig = 1.0 - dot(fromCenter, fromCenter) * 0.34;
-      fragColor = vec4(clamp(c * vig + grain, 0.0, 1.0), 1.0);
-      return;
-    }
-    float vig = 1.0 - dot(fromCenter, fromCenter) * 0.28;
-    vec3 mapped = neutralFilmic(hdr * vig);
-    mapped = pow(mapped, vec3(1.0 / 2.15));
-    fragColor = vec4(mapped, 1.0);
-    return;
-  }
-
-  // 3. 幻想皮肤合成管线 (theme 0..5)
-  vec2 uv = v_uv;
-  float aspect = u_resolution.x / max(1.0, u_resolution.y);
-
-  if (u_shockwave.w > 0.001) {
-    vec2 delta = uv - u_shockwave.xy;
-    delta.x *= aspect;
-    float dist = length(delta);
-    float band = exp(-abs(dist - u_shockwave.z) * 26.0);
-    vec2 dir = dist > 1e-4 ? normalize(delta) : vec2(0.0);
-    dir.x /= aspect;
-    uv -= dir * band * u_shockwave.w * 0.042;
-  }
-
-  vec2 fromCenter = uv - 0.5;
-  float ca = u_chroma * dot(fromCenter, fromCenter) * 0.032;
-  vec3 hdr;
-  if (ca > 0.0002) {
-    hdr.r = texture(u_sceneTex, clamp(uv + fromCenter * ca, 0.001, 0.999)).r;
-    hdr.g = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).g;
-    hdr.b = texture(u_sceneTex, clamp(uv - fromCenter * ca, 0.001, 0.999)).b;
-  } else {
-    hdr = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).rgb;
-  }
-
-  vec3 bloom = texture(u_bloomTex, clamp(uv, 0.001, 0.999)).rgb;
-  hdr += bloom * u_bloomStrength;
-
-  if (u_bulletTime > 0.01) {
-    float edgeMask = smoothstep(0.18, 0.78, length(fromCenter));
-    float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));
-    vec3 coldTint = mix(vec3(luma), vec3(luma) * vec3(0.65, 1.05, 1.45), 0.75);
-    hdr = mix(hdr, coldTint, edgeMask * u_bulletTime * 0.65);
-  }
-
-  float vig = 1.0 - dot(fromCenter, fromCenter) * 0.42;
-  vec3 mapped = acesFilm(hdr * vig);
-  mapped = pow(mapped, vec3(1.0 / 2.2));
-
-  fragColor = vec4(mapped, 1.0);
-}
-`
+const COMPOSITE_FRAG = (globalThis.__dshTavernT?.("fateDiceDice3d.6b1be9d4") ?? "#version 300 es\nprecision highp float;\nin vec2 v_uv;\nout vec4 fragColor;\n\nuniform sampler2D u_sceneTex;\nuniform sampler2D u_bloomTex;\nuniform vec2 u_resolution;\nuniform vec2 u_sceneTexSize;\nuniform int u_theme;\nuniform vec4 u_shockwave;\nuniform float u_chroma;\nuniform float u_bulletTime;\nuniform float u_bloomStrength;\nuniform float u_time;\nuniform int u_tier;\nuniform float u_fxFlash;\nuniform float u_fxMono;\n\nfloat hashFilmMono(vec2 p) {\n  p = fract(p * vec2(123.34, 456.21));\n  p += dot(p, p + 45.32);\n  return fract(p.x * p.y);\n}\n\nvec3 acesFilm(vec3 x) {\n  const float a = 2.51;\n  const float b = 0.03;\n  const float c = 2.43;\n  const float d = 0.59;\n  const float e = 0.14;\n  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n}\n\nvec3 neutralFilmic(vec3 x) {\n  const float a = 2.15;\n  const float b = 0.04;\n  const float c = 1.95;\n  const float d = 0.56;\n  const float e = 0.14;\n  return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);\n}\n\nvoid main() {\n  // 1. 像素风专属 (theme 7)：整数像素点采样 + 1px 纯正深墨黑像素外轮廓描边\n  if (u_theme == 7) {\n    ivec2 texDim = ivec2(u_sceneTexSize);\n    ivec2 tc = clamp(ivec2(v_uv * u_sceneTexSize), ivec2(0), texDim - ivec2(1));\n    vec4 center = texelFetch(u_sceneTex, tc, 0);\n    vec3 pixCol = center.rgb;\n\n    float idC = center.a;\n    float idL = texelFetch(u_sceneTex, clamp(tc + ivec2(-1,  0), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idR = texelFetch(u_sceneTex, clamp(tc + ivec2( 1,  0), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idU = texelFetch(u_sceneTex, clamp(tc + ivec2( 0,  1), ivec2(0), texDim - ivec2(1)), 0).a;\n    float idD = texelFetch(u_sceneTex, clamp(tc + ivec2( 0, -1), ivec2(0), texDim - ivec2(1)), 0).a;\n\n    bool cIsBg = idC < 0.01;\n    bool neighborIsDie = (idL > 0.01 && idL < 0.9) || (idR > 0.01 && idR < 0.9) ||\n                         (idU > 0.01 && idU < 0.9) || (idD > 0.01 && idD < 0.9);\n    bool dieSeam = (idC > 0.01 && idC < 0.9) && (\n      (idR > 0.01 && idR < 0.9 && abs(idC - idR) > 0.015) ||\n      (idU > 0.01 && idU < 0.9 && abs(idC - idU) > 0.015)\n    );\n\n    if ((cIsBg && neighborIsDie) || dieSeam) {\n      pixCol = vec3(0.055, 0.042, 0.082);\n    }\n    fragColor = vec4(clamp(pixCol, 0.0, 1.0), 1.0);\n    return;\n  }\n\n  // 2. 典藏级皮肤合成管线 (theme 6..11)：亮调保真 / 中性温润胶片曲线\n  if (u_theme >= 6) {\n    vec3 hdr = texture(u_sceneTex, clamp(v_uv, 0.001, 0.999)).rgb;\n    if (u_bloomStrength > 0.001) {\n      vec3 bloom = texture(u_bloomTex, clamp(v_uv, 0.001, 0.999)).rgb;\n      hdr += bloom * u_bloomStrength;\n    }\n    vec2 fromCenter = v_uv - 0.5;\n    if (u_theme == 8 || u_theme == 10) {\n      float lightVig = 1.0 - dot(fromCenter, fromCenter) * (u_theme == 8 ? 0.18 : 0.10);\n      vec3 c = hdr * lightVig;\n      c = c / (1.0 + max(vec3(0.0), c - 0.92) * 0.8);\n      fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);\n      return;\n    }\n    if (u_theme == 12) {\n      vec2 uv = clamp(v_uv, 0.001, 0.999);\n      float ca = (0.0022 + u_fxFlash * 0.016) * (0.4 + length(fromCenter) * 1.4);\n      vec3 c;\n      c.r = texture(u_sceneTex, clamp(uv + vec2(ca, 0.0), 0.001, 0.999)).r;\n      c.g = texture(u_sceneTex, uv).g;\n      c.b = texture(u_sceneTex, clamp(uv - vec2(ca, 0.0), 0.001, 0.999)).b;\n      if (u_bloomStrength > 0.001) {\n        c += texture(u_bloomTex, uv).rgb * u_bloomStrength;\n      }\n      c = clamp((c - 0.03) * 1.12, 0.0, 1.0);\n      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));\n      if (u_fxMono > 0.01) {\n        if (u_tier == 5) {\n          float redness = clamp((c.r - max(c.g, c.b)) * 2.4, 0.0, 1.0);\n          vec3 bw = vec3(smoothstep(0.12, 0.82, luma));\n          c = mix(c, mix(bw, vec3(0.95, 0.08, 0.14), redness), u_fxMono);\n        } else {\n          c = mix(c, vec3(luma * 0.96, luma * 0.98, luma * 1.04), u_fxMono);\n        }\n      }\n      if (u_fxFlash > 0.35) {\n        c = mix(c, vec3(1.0) - c, smoothstep(0.35, 0.85, u_fxFlash) * 0.78);\n      }\n      float grain = (hashFilmMono(gl_FragCoord.xy + fract(u_time * 17.3) * 100.0) - 0.5) * 0.045;\n      float vig = 1.0 - dot(fromCenter, fromCenter) * 0.34;\n      fragColor = vec4(clamp(c * vig + grain, 0.0, 1.0), 1.0);\n      return;\n    }\n    float vig = 1.0 - dot(fromCenter, fromCenter) * 0.28;\n    vec3 mapped = neutralFilmic(hdr * vig);\n    mapped = pow(mapped, vec3(1.0 / 2.15));\n    fragColor = vec4(mapped, 1.0);\n    return;\n  }\n\n  // 3. 幻想皮肤合成管线 (theme 0..5)\n  vec2 uv = v_uv;\n  float aspect = u_resolution.x / max(1.0, u_resolution.y);\n\n  if (u_shockwave.w > 0.001) {\n    vec2 delta = uv - u_shockwave.xy;\n    delta.x *= aspect;\n    float dist = length(delta);\n    float band = exp(-abs(dist - u_shockwave.z) * 26.0);\n    vec2 dir = dist > 1e-4 ? normalize(delta) : vec2(0.0);\n    dir.x /= aspect;\n    uv -= dir * band * u_shockwave.w * 0.042;\n  }\n\n  vec2 fromCenter = uv - 0.5;\n  float ca = u_chroma * dot(fromCenter, fromCenter) * 0.032;\n  vec3 hdr;\n  if (ca > 0.0002) {\n    hdr.r = texture(u_sceneTex, clamp(uv + fromCenter * ca, 0.001, 0.999)).r;\n    hdr.g = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).g;\n    hdr.b = texture(u_sceneTex, clamp(uv - fromCenter * ca, 0.001, 0.999)).b;\n  } else {\n    hdr = texture(u_sceneTex, clamp(uv, 0.001, 0.999)).rgb;\n  }\n\n  vec3 bloom = texture(u_bloomTex, clamp(uv, 0.001, 0.999)).rgb;\n  hdr += bloom * u_bloomStrength;\n\n  if (u_bulletTime > 0.01) {\n    float edgeMask = smoothstep(0.18, 0.78, length(fromCenter));\n    float luma = dot(hdr, vec3(0.2126, 0.7152, 0.0722));\n    vec3 coldTint = mix(vec3(luma), vec3(luma) * vec3(0.65, 1.05, 1.45), 0.75);\n    hdr = mix(hdr, coldTint, edgeMask * u_bulletTime * 0.65);\n  }\n\n  float vig = 1.0 - dot(fromCenter, fromCenter) * 0.42;\n  vec3 mapped = acesFilm(hdr * vig);\n  mapped = pow(mapped, vec3(1.0 / 2.2));\n\n  fragColor = vec4(mapped, 1.0);\n}\n")
 
 // ============================================================================
 // demo/gl-renderer.js — 零依赖原生 WebGL2 HDR 多通道渲染管线
@@ -8602,10 +7089,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'atelier',
     themeIndex: 6,
-    name: '绅士赌桌 · 胡桃木与古董黄铜',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.d2a520cc") ?? "绅士赌桌 · 胡桃木与古董黄铜"),
     subtitle: 'Walnut & Patina Brass',
-    badge: '胡桃木 · 车削黄铜',
-    desc: '北美黑胡桃木实木托盘与英式精纺墨绿呢绒，手工车削做旧拉丝黄铜骰与猛犸骨瓷骰同台磕碰。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.d2c9c001") ?? "胡桃木 · 车削黄铜"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.047636ad") ?? "北美黑胡桃木实木托盘与英式精纺墨绿呢绒，手工车削做旧拉丝黄铜骰与猛犸骨瓷骰同台磕碰。"),
     accent: '#d4a853',
     swatch: 'radial-gradient(circle at 35% 30%, #2b593f 0%, #102a1d 60%, #2a180d 100%)',
     soundPreset: 'atelier'
@@ -8613,10 +7100,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'pixel',
     themeIndex: 7,
-    name: '勇者地牢 · 16-Bit 黄金像素',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.d20e9fb3") ?? "勇者地牢 · 16-Bit 黄金像素"),
     subtitle: '16-Bit Sovereign Pixel',
-    badge: '整数像素 · Bayer 抖动',
-    desc: '原生低分整数像素栅格、4×4 Bayer 有序网点抖动、1px 纯黑像素外轮廓与手工 8-Bit 点阵字模，配像素方块烟尘与芯片方波琶音。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.5474eccf") ?? "整数像素 · Bayer 抖动"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.3ce476fd") ?? "原生低分整数像素栅格、4×4 Bayer 有序网点抖动、1px 纯黑像素外轮廓与手工 8-Bit 点阵字模，配像素方块烟尘与芯片方波琶音。"),
     accent: '#f2b63d',
     swatch: 'linear-gradient(135deg, #211d38 0%, #3d335c 52%, #d99b26 100%)',
     soundPreset: 'pixel'
@@ -8624,10 +7111,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'etching',
     themeIndex: 8,
-    name: '达芬奇手稿 · 羊皮纸铜版蚀刻',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.fb1e689d") ?? "达芬奇手稿 · 羊皮纸铜版蚀刻"),
     subtitle: 'Codex Vellum & Etching',
-    badge: '古羊皮纸 · 钢笔排线',
-    desc: '暖象牙小牛羊皮纸与圆规几何作图线，背光面实时解算为三层铁胆墨水交叉钢笔排线与 45° 斜排线投射阴影，古典朱砂红墨点睛。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.9d27f7fe") ?? "古羊皮纸 · 钢笔排线"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.982b7b19") ?? "暖象牙小牛羊皮纸与圆规几何作图线，背光面实时解算为三层铁胆墨水交叉钢笔排线与 45° 斜排线投射阴影，古典朱砂红墨点睛。"),
     accent: '#b63526',
     swatch: 'linear-gradient(135deg, #efe2c8 0%, #d4c19c 62%, #7a291e 100%)',
     soundPreset: 'etching'
@@ -8635,10 +7122,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'urushi',
     themeIndex: 9,
-    name: '京都黑漆 · 螺钿金泥莳绘',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.4ba67d31") ?? "京都黑漆 · 螺钿金泥莳绘"),
     subtitle: 'Kyoto Urushi & Raden',
-    badge: '镜面黑漆 · 螺钿莳绘',
-    desc: '寒潭镜面黑吕色推光大漆茶盘实时倒映正朱砂漆与乌漆骰影，棱边镶嵌天然夜光贝螺钿微虹切片，空中缓落 24K 纯金箔碎叶。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.397bb01e") ?? "镜面黑漆 · 螺钿莳绘"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.866934b3") ?? "寒潭镜面黑吕色推光大漆茶盘实时倒映正朱砂漆与乌漆骰影，棱边镶嵌天然夜光贝螺钿微虹切片，空中缓落 24K 纯金箔碎叶。"),
     accent: '#c93b2b',
     swatch: 'radial-gradient(circle at 40% 35%, #8f1d14 0%, #1c1212 58%, #070506 100%)',
     soundPreset: 'urushi'
@@ -8646,10 +7133,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'bauhaus',
     themeIndex: 10,
-    name: '包豪斯白瓷 · 博朗信号橙',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.12b6190f") ?? "包豪斯白瓷 · 博朗信号橙"),
     subtitle: 'Braun & Ceramic Atelier',
-    badge: '哑光白瓷 · 信号橙',
-    desc: '浅灰微喷砂瑞士网格建筑台面配哑光氧化锆白瓷与深石墨铝骰，唯最高点面点缀博朗国际信号橙。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.7738c1cb") ?? "哑光白瓷 · 信号橙"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.38cbe95f") ?? "浅灰微喷砂瑞士网格建筑台面配哑光氧化锆白瓷与深石墨铝骰，唯最高点面点缀博朗国际信号橙。"),
     accent: '#ff4f00',
     swatch: 'linear-gradient(135deg, #f4f3ef 0%, #cfcdc6 65%, #ff4f00 100%)',
     soundPreset: 'bauhaus'
@@ -8657,10 +7144,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'murano',
     themeIndex: 11,
-    name: '深海星仪 · 威尼斯折射海琉璃',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.156c0bb8") ?? "深海星仪 · 威尼斯折射海琉璃"),
     subtitle: 'Murano Sea-Glass & Silver',
-    badge: '海琉璃 · 斯涅尔折射',
-    desc: '深普鲁士天然板岩镶嵌 925 纯银偏心星盘，微磨砂冰青海琉璃依斯涅尔定律实时折射弯曲下方银丝星轨，投下清透水色焦散。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.eeab8158") ?? "海琉璃 · 斯涅尔折射"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.b198a934") ?? "深普鲁士天然板岩镶嵌 925 纯银偏心星盘，微磨砂冰青海琉璃依斯涅尔定律实时折射弯曲下方银丝星轨，投下清透水色焦散。"),
     accent: '#78cad2',
     swatch: 'radial-gradient(circle at 35% 30%, #4ea8b4 0%, #14364a 58%, #08131f 100%)',
     soundPreset: 'murano'
@@ -8668,10 +7155,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'monogatari',
     themeIndex: 12,
-    name: '物语怪异 · 剧场切卡与四主角实拍',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.afad967f") ?? "物语怪异 · 剧场切卡与四主角实拍"),
     subtitle: 'SHAFT Koma & 4-Heroine Cast',
-    badge: '🎬 前置实拍 · 切卡演出',
-    desc: '致敬《化物语》高反差平面构成与新房剪辑：前置按需加载四主角（战场原/忍野忍/黑羽川/八九寺）四镜头实拍动画，随后 60fps 丝滑掷骰与全屏黒/赤/白コマ切卡揭晓结果。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.93666dbf") ?? "🎬 前置实拍 · 切卡演出"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.f3d5e43e") ?? "致敬《化物语》高反差平面构成与新房剪辑：前置按需加载四主角（战场原/忍野忍/黑羽川/八九寺）四镜头实拍动画，随后 60fps 丝滑掷骰与全屏黒/赤/白コマ切卡揭晓结果。"),
     accent: '#d91e2a',
     swatch: 'linear-gradient(120deg, #0b0a0e 0%, #0b0a0e 48%, #d91e2a 48.5%, #d91e2a 76%, #f4f1ea 76.5%, #f4f1ea 100%)',
     soundPreset: 'monogatari'
@@ -8679,10 +7166,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'astral',
     themeIndex: 0,
-    name: '星穹秘法 · 天命司南',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.3341ae7f") ?? "星穹秘法 · 天命司南"),
     subtitle: 'Astral Chronometer',
-    badge: '✦ 24K 鎏金星盘',
-    desc: '三重深度视差旋转黄金星盘 + 内部深空星云黑曜石 + 24K 凹凸鎏金刻槽，大成功降下冲天圣金光柱与径向折射冲击波。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.a8407b05") ?? "✦ 24K 鎏金星盘"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.8eab3605") ?? "三重深度视差旋转黄金星盘 + 内部深空星云黑曜石 + 24K 凹凸鎏金刻槽，大成功降下冲天圣金光柱与径向折射冲击波。"),
     accent: '#f5b942',
     swatch: 'radial-gradient(circle at 30% 25%, #5c3d99 0%, #170f2e 55%, #070510 100%)',
     soundPreset: 'astral'
@@ -8690,10 +7177,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'prism',
     themeIndex: 1,
-    name: '时停棱镜 · 碎星圣晶',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.8a7ab768") ?? "时停棱镜 · 碎星圣晶"),
     subtitle: 'Chrono-Crystal Prism',
-    badge: '⏳ 子弹时间慢镜',
-    desc: '薄膜干涉彩虹色散圣晶 + 极光菱形焦散镜湖；临落定自动开启 0.22x 子弹时间推镜特写，折射七彩流光丝带。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.6f582e75") ?? "⏳ 子弹时间慢镜"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.587ab72e") ?? "薄膜干涉彩虹色散圣晶 + 极光菱形焦散镜湖；临落定自动开启 0.22x 子弹时间推镜特写，折射七彩流光丝带。"),
     accent: '#6be6ff',
     swatch: 'linear-gradient(135deg, #0b3954 0%, #1c7c9c 50%, #a8ffef 100%)',
     soundPreset: 'prism'
@@ -8701,10 +7188,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'inferno',
     themeIndex: 2,
-    name: '焚天熔炉 · 孤注一掷',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.59ecfbd4") ?? "焚天熔炉 · 孤注一掷"),
     subtitle: 'Hellforge Overdrive',
-    badge: '🔥 孤注一掷专属',
-    desc: '锻打陨铁外壳包裹炽白涌动岩浆核，重砸玄武岩铁砧迸发放射状熔岩裂痕、速度拉伸飞溅火星与火山熔柱！',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.8e6510f3") ?? "🔥 孤注一掷专属"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.d270e74f") ?? "锻打陨铁外壳包裹炽白涌动岩浆核，重砸玄武岩铁砧迸发放射状熔岩裂痕、速度拉伸飞溅火星与火山熔柱！"),
     accent: '#ff6426',
     swatch: 'radial-gradient(circle at 40% 35%, #ff7b1c 0%, #591406 58%, #140604 100%)',
     soundPreset: 'inferno'
@@ -8712,10 +7199,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'cyber',
     themeIndex: 3,
-    name: '赛博超频 · 霓虹矩阵',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.9edec99b") ?? "赛博超频 · 霓虹矩阵"),
     subtitle: 'Cyberpunk Overdrive',
-    badge: '⚡ 全息锁定 HUD',
-    desc: '烟熏全息激光扫描切面 + 霓虹透视网格，撞击触发强烈 RGB 光学色差，落定实时追踪多面体锁定战术遥测准星。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.d3a3993a") ?? "⚡ 全息锁定 HUD"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.dfe4ea49") ?? "烟熏全息激光扫描切面 + 霓虹透视网格，撞击触发强烈 RGB 光学色差，落定实时追踪多面体锁定战术遥测准星。"),
     accent: '#00f5d4',
     swatch: 'linear-gradient(135deg, #081229 0%, #007f8c 52%, #ff007f 100%)',
     soundPreset: 'cyber'
@@ -8723,10 +7210,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'jianxin',
     themeIndex: 4,
-    name: '水墨剑心 · 太虚玉简',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.de2c3e12") ?? "水墨剑心 · 太虚玉简"),
     subtitle: 'Jade & Cinnabar',
-    badge: '🗡️ 飞白剑气朱印',
-    desc: '次表面散射温润羊脂白玉鎏金骰 + 宣纸远山水墨分形晕染 + 书法“飞白”浓墨拖尾，落定横贯剑气并拍下斑驳朱砂方印！',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.257b5858") ?? "🗡️ 飞白剑气朱印"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.4a7a80d6") ?? "次表面散射温润羊脂白玉鎏金骰 + 宣纸远山水墨分形晕染 + 书法“飞白”浓墨拖尾，落定横贯剑气并拍下斑驳朱砂方印！"),
     accent: '#e03c31',
     swatch: 'linear-gradient(135deg, #dcd4c4 0%, #8f9491 62%, #2b2f33 100%)',
     soundPreset: 'jianxin'
@@ -8734,10 +7221,10 @@ const NEXTGEN_THEMES = Object.freeze([
   {
     id: 'singularity',
     themeIndex: 5,
-    name: '虚空星噬 · 诡秘奇点',
+    name: (globalThis.__dshTavernT?.("fateDiceDice3d.5be8a6f2") ?? "虚空星噬 · 诡秘奇点"),
     subtitle: 'Eldritch Singularity',
-    badge: '👁️ 引力透镜暗骰',
-    desc: '黑洞吸积盘实时引力透镜扭曲舞台 + 古神荧光骨晶脉络，暗骰模式悬浮诡秘全视秘眼封印，点击撕裂空间揭晓真身。',
+    badge: (globalThis.__dshTavernT?.("fateDiceDice3d.7ccfa173") ?? "👁️ 引力透镜暗骰"),
+    desc: (globalThis.__dshTavernT?.("fateDiceDice3d.d7ec3a12") ?? "黑洞吸积盘实时引力透镜扭曲舞台 + 古神荧光骨晶脉络，暗骰模式悬浮诡秘全视秘眼封印，点击撕裂空间揭晓真身。"),
     accent: '#39e5b6',
     swatch: 'radial-gradient(circle at 50% 45%, #25a18e 0%, #241038 55%, #05050a 100%)',
     soundPreset: 'singularity'
@@ -8758,12 +7245,12 @@ const TIER_CODE_MAP = {
 }
 
 const SEAL_TEXT_BY_TIER = {
-  normal: '定局',
-  critical: '大成功',
-  success: '成功',
-  costly: '代价成功',
-  failure: '失败',
-  fumble: '大失败'
+  normal: (globalThis.__dshTavernT?.("fateDiceDice3d.cd9032e5") ?? "定局"),
+  critical: (globalThis.__dshTavernT?.("common.8d1a9f28") ?? "大成功"),
+  success: (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功"),
+  costly: (globalThis.__dshTavernT?.("fateDiceDice3d.d7b57080") ?? "代价成功"),
+  failure: (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败"),
+  fumble: (globalThis.__dshTavernT?.("common.b151dbbb") ?? "大失败")
 }
 
 const SEAL_CODE_BY_TIER = {
@@ -8776,7 +7263,7 @@ const SEAL_CODE_BY_TIER = {
 }
 
 function drawCuratedSignatureOverlay(ctx, { v2Index, tier, total = 0, settleTime, sx, sy, scaleMul = 1, fadeStart = 1.9, pinSettled = false }) {
-  const word = SEAL_TEXT_BY_TIER[tier] || '成功'
+  const word = SEAL_TEXT_BY_TIER[tier] || (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功")
   const code = SEAL_CODE_BY_TIER[tier] || 'SUCCESS'
   const appear = Math.min(1, settleTime / 0.22)
   const easeOut = 1 - Math.pow(1 - appear, 3)
@@ -8890,7 +7377,7 @@ function drawCuratedSignatureOverlay(ctx, { v2Index, tier, total = 0, settleTime
     if (word.length <= 2) {
       ctx.font = '800 19px "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", serif'
       ctx.fillText(word[0], 0, -10)
-      ctx.fillText(word[1] || '印', 0, 11)
+      ctx.fillText(word[1] || (globalThis.__dshTavernT?.("fateDiceDice3d.50c9aa86") ?? "印"), 0, 11)
     } else if (word.length === 3) {
       ctx.font = '800 14.5px "STKaiti", "KaiTi", "Songti SC", "Noto Serif SC", serif'
       ctx.fillText(word[0], 0, -14)
@@ -8969,7 +7456,7 @@ function drawThemeSealOverlay(ctx, { themeIndex, tier, total = 0, settleTime, sx
     return
   }
 
-  const sealWord = SEAL_TEXT_BY_TIER[tier] || '成功'
+  const sealWord = SEAL_TEXT_BY_TIER[tier] || (globalThis.__dshTavernT?.("common.51991a5d") ?? "成功")
   const slamT = Math.min(1, settleTime / 0.14)
   const scale = (slamT < 1 ? (2.1 - 1.1 * slamT) : 1.0) * scaleMul
   const fade = (!pinSettled && settleTime > fadeStart) ? Math.max(0, 1 - (settleTime - fadeStart) / 0.65) : 1.0
@@ -9294,7 +7781,7 @@ class CinematicDiceStage {
     this.mode = 'normal'
     this.revealed = false
     this.total = 20
-    this.checkName = '命运裁定'
+    this.checkName = (globalThis.__dshTavernT?.("fateDiceDice3d.044c275c") ?? "命运裁定")
     this.settled = true
     this.settleTime = 10
     this.rollTime = 0
@@ -9797,7 +8284,7 @@ class CinematicDiceStage {
     this.contestMeta = spec.contestMeta || null
     this.revealed = false
     this.total = spec.total !== undefined ? spec.total : diceSpecs.reduce((s, d) => s + d.targetValue, 0)
-    this.checkName = spec.checkName || '命运裁定'
+    this.checkName = spec.checkName || (globalThis.__dshTavernT?.("fateDiceDice3d.044c275c") ?? "命运裁定")
 
     const power = spec.silentStatic ? 0 : Math.max(0, Math.min(1, Number(spec.chargePower) || 0))
     this.lastChargePower = power
@@ -11396,15 +9883,15 @@ class CinematicDiceStage {
         const pct = Math.round(c01 * 100)
         const label = this.buttonCharging
           ? (cm === 'fate'
-            ? `✦ 逆命改运 ${pct}% · 松手逆转天命`
-            : (cm === 'push' ? `🔥 孤注搏命 ${pct}% · 松手重注猛砸` : `蓄力 ${pct}% · 松手甩投`))
-          : '松开或划动甩投'
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.3a82c048", { p0: pct }) : (`✦ 逆命改运 ${pct}% · 松手逆转天命`))
+            : (cm === 'push' ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.6812fbd7", { p0: pct }) : (`🔥 孤注搏命 ${pct}% · 松手重注猛砸`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pct }) : (`蓄力 ${pct}% · 松手甩投`))))
+          : (globalThis.__dshTavernT?.("fateDiceDice3d.ca5bcf0e") ?? "松开或划动甩投")
         drawPill(label, sx, Math.min(H - 16, sy + r + 19), ringCol)
       }
     } else if (!this.settled && this.mode === 'fate' && this.fateSlowAmount > 0.25 && !this.compactMode) {
       ctx.save()
       ctx.globalAlpha = Math.min(1, (this.fateSlowAmount - 0.25) / 0.5)
-      drawPill('✦ 穹顶悬停 · 逆转天命 ✦', W * 0.5, Math.min(H - 16, H * 0.85), this.theme.accent)
+      drawPill((globalThis.__dshTavernT?.("fateDiceDice3d.8dd74a63") ?? "✦ 穹顶悬停 · 逆转天命 ✦"), W * 0.5, Math.min(H - 16, H * 0.85), this.theme.accent)
       ctx.restore()
     }
   }
@@ -11547,6 +10034,9 @@ class CinematicDiceStage {
 
   let webglProbeResult = null
   function canUseWebGL2() {
+    if (typeof document !== "undefined" && document.documentElement && document.documentElement.getAttribute("data-dsh-motion") === "reduced") {
+      return false
+    }
     if (webglProbeResult !== null) return webglProbeResult
     try {
       if (typeof window === "undefined" || typeof document === "undefined") {
@@ -11554,10 +10044,6 @@ class CinematicDiceStage {
         return false
       }
       if (typeof WebGL2RenderingContext === "undefined") {
-        webglProbeResult = false
-        return false
-      }
-      if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         webglProbeResult = false
         return false
       }
@@ -11639,7 +10125,7 @@ class CinematicDiceStage {
           tier: pct <= 5 ? "critical" : pct >= 96 ? "fumble" : "success",
           mode: "normal",
           total: Number(roll.total) || pct,
-          checkName: roll.expression || "自由骰"
+          checkName: roll.expression || (globalThis.__dshTavernT?.("fateDiceDice3d.5e6f8342") ?? "自由骰")
         }
       }
       const mk = meshKeyForSides(sides)
@@ -11654,7 +10140,7 @@ class CinematicDiceStage {
         tier: "success",
         mode: "normal",
         total: Number(roll.total) || 0,
-        checkName: roll.expression || "自由骰"
+        checkName: roll.expression || (globalThis.__dshTavernT?.("fateDiceDice3d.5e6f8342") ?? "自由骰")
       }
     }
 
@@ -11676,17 +10162,17 @@ class CinematicDiceStage {
         side,
         ownerLabel: label
       })
-      const allySpecs = rawDice.slice(0, 6).map(v => toSpec(v, "ally", "我方"))
-      const rivalSpecs = roll.contest.rivalDice.slice(0, 6).map(v => toSpec(v, "rival", roll.contest.rivalName || "对手"))
+      const allySpecs = rawDice.slice(0, 6).map(v => toSpec(v, "ally", (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方")))
+      const rivalSpecs = roll.contest.rivalDice.slice(0, 6).map(v => toSpec(v, "rival", roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")))
       return {
         diceSpecs: [...allySpecs, ...rivalSpecs],
         tier,
         mode: mode === "normal" ? "contest" : mode,
         total: Number(roll.total) || 0,
-        checkName: roll.check || "交锋对抗",
+        checkName: roll.check || (globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗"),
         contestMeta: {
-          allyLabel: "我方",
-          rivalLabel: roll.contest.rivalName || "对手",
+          allyLabel: (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方"),
+          rivalLabel: roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手"),
           allyTotal: Number(roll.total),
           rivalTotal: Number(roll.contest.rivalTotal),
           margin: Number(roll.contest.margin) || 0
@@ -11706,7 +10192,7 @@ class CinematicDiceStage {
         tier,
         mode,
         total: Number(roll.total) || pct,
-        checkName: roll.check || "检定"
+        checkName: roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")
       }
     }
 
@@ -11724,7 +10210,7 @@ class CinematicDiceStage {
       tier,
       mode,
       total: Number(roll.total) || 0,
-      checkName: roll.check || "检定"
+      checkName: roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")
     }
   }
 
@@ -11924,8 +10410,8 @@ class CinematicDiceStage {
 
           // 左右半场顶部阵营铭牌（投掷全程常驻，落定后亮出总点数）
           const meta = this.contestMeta || {}
-          const allyName = meta.allyLabel || "我方"
-          const rivalName = meta.rivalLabel || (this.dice.find(d => d.side === "rival")?.ownerLabel) || "对手"
+          const allyName = meta.allyLabel || (globalThis.__dshTavernT?.("fateDiceDice3d.da12da25") ?? "我方")
+          const rivalName = meta.rivalLabel || (this.dice.find(d => d.side === "rival")?.ownerLabel) || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")
           const showScore = this.settled && Number.isFinite(meta.allyTotal) && Number.isFinite(meta.rivalTotal)
           const allyWin = showScore && meta.allyTotal > meta.rivalTotal
           const rivalWin = showScore && meta.rivalTotal > meta.allyTotal
@@ -12079,8 +10565,8 @@ function fdAttachHoldChargeToDomBtn(btn, options) {
     setChargeVar(pctNum + "%")
     if (titleEl) {
       titleEl.textContent = mode === "push"
-        ? `🔥 搏命蓄力 ${pctNum}% · 松手猛砸`
-        : (mode === "fate" ? `✦ 逆命蓄力 ${pctNum}% · 松手改命` : `蓄力 ${pctNum}% · 松手甩投`)
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pctNum }) : (`🔥 搏命蓄力 ${pctNum}% · 松手猛砸`))
+        : (mode === "fate" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: pctNum }) : (`✦ 逆命蓄力 ${pctNum}% · 松手改命`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pctNum }) : (`蓄力 ${pctNum}% · 松手甩投`)))
     }
     if (typeof requestAnimationFrame === "function") rafId = requestAnimationFrame(tick)
   }
@@ -12387,26 +10873,26 @@ function DieGlyph(props) {
 
 function formatRollSummary(roll, revealed) {
   if (!roll) return ''
-  if (roll.hidden && !revealed) return `${roll.check}暗骰 · 等待揭晓`
-  if (roll.autoSuccess) return `${roll.check}稳压 · 免骰直通`
+  if (roll.hidden && !revealed) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.6a11b6b1", { p0: roll.check }) : (`${roll.check}暗骰 · 等待揭晓`))
+  if (roll.autoSuccess) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.a26689a2", { p0: roll.check }) : (`${roll.check}稳压 · 免骰直通`))
   if (roll.checkType === 'contest' && roll.contest) {
     const z = Number(roll.contest.margin) || 0
     const zText = z > 0 ? `+${z}` : String(z)
-    return `${roll.check}交锋 · ${roll.total} vs ${roll.contest.rivalTotal}(z${zText}) · ${roll.tierLabel}`
+    return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.4365451e", { p0: roll.check, p1: roll.total, p2: roll.contest.rivalTotal, p3: zText, p4: roll.tierLabel }) : (`${roll.check}交锋 · ${roll.total} vs ${roll.contest.rivalTotal}(z${zText}) · ${roll.tierLabel}`))
   }
   const mod = roll.modifier ? (roll.modifier > 0 ? `+${roll.modifier}` : String(roll.modifier)) : ''
   const dicePart = Array.isArray(roll.dice) && roll.dice.length > 1
     ? `[${roll.dice.join('+')}]${mod}=${roll.total}`
     : `${roll.total}${mod ? `(${mod})` : ''}`
-  return `${roll.check}检定 · ${dicePart} · ${roll.tierLabel}`
+  return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.bf9bda81", { p0: roll.check, p1: dicePart, p2: roll.tierLabel }) : (`${roll.check}检定 · ${dicePart} · ${roll.tierLabel}`))
 }
 
 function fdFormatProfileChanges(changes) {
   if (!Array.isArray(changes) || !changes.length) return ''
   return changes.map(item => {
     if (!item) return ''
-    if (item.kind === 'init') return `初始建档(${item.count}项)`
-    if (item.kind === 'removed') return `移除「${item.name}」`
+    if (item.kind === 'init') return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.223f5fa3", { p0: item.count }) : (`初始建档(${item.count}项)`))
+    if (item.kind === 'removed') return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.eb30bb59", { p0: item.name }) : (`移除「${item.name}」`))
     const val = Number(item.delta)
     const sign = Number.isFinite(val) && val > 0 ? `+${val}` : (Number.isFinite(val) ? String(val) : '')
     return `${item.name}${sign ? `(${sign})` : ''}`
@@ -12426,10 +10912,10 @@ function fdDamperChip(roll) {
   const damper = roll.damper || roll.damperLink || roll.linkage
   if (!damper) return null
   const applied = damper.applied !== false
-  const text = damper.quotaLabel || damper.label || (applied ? '阻尼联动' : '阻尼未联动')
+  const text = damper.quotaLabel || damper.label || (applied ? (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.70dc4782") ?? "阻尼未联动"))
   return h('span', {
     className: 'fd-event-pill',
-    title: damper.reason || '叙事阻尼器联动标记'
+    title: damper.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cc131922") ?? "叙事阻尼器联动标记")
   }, `${applied ? '⛓' : '⛓̶'} ${text}`)
 }
 
@@ -12440,14 +10926,14 @@ function fdRerollChip(roll) {
     return h('span', {
       className: 'fd-event-pill',
       title: roll.pushedFumble
-        ? '孤注一掷失手：普通失败已强制恶化为大失败'
-        : '孤注一掷：强行逆转亦须承受挂彩/透支等叙事代价'
-    }, '🔥 孤注一掷')
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.81f9eb6e") ?? "孤注一掷失手：普通失败已强制恶化为大失败")
+        : (globalThis.__dshTavernT?.("fateDiceWidgets.e1a6679c") ?? "孤注一掷：强行逆转亦须承受挂彩/透支等叙事代价")
+    }, (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"))
   }
   return h('span', {
     className: 'fd-event-pill',
-    title: '消耗 1 点命运点发动的逆命重投'
-  }, '✦ 逆命重投')
+    title: (globalThis.__dshTavernT?.("fateDiceWidgets.cd511c3a") ?? "消耗 1 点命运点发动的逆命重投")
+  }, (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"))
 }
 
 function LiveRollBanner(props) {
@@ -12494,7 +10980,7 @@ function LiveRollBanner(props) {
       }, 3600)
       return () => clearTimeout(hider)
     }
-    const reduced = fdSafe(() => typeof window !== 'undefined' && Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), false)
+    const reduced = fdSafe(() => typeof document !== 'undefined' && Boolean(document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced'), false)
     if (animation === 'none' || reduced) {
       setRolling(false)
       return undefined
@@ -12536,15 +11022,15 @@ function LiveRollBanner(props) {
     },
     h('div', { className: 'fd-guide-banner-head' },
       h('span', { className: 'fd-guide-banner-icon', 'aria-hidden': 'true' }, '⚠️'),
-      h('span', { className: 'fd-guide-banner-title' }, '命运之骰尚未配置决策模型')),
+      h('span', { className: 'fd-guide-banner-title' }, (globalThis.__dshTavernT?.("fateDiceWidgets.5802ff63") ?? "命运之骰尚未配置决策模型"))),
     h('div', { className: 'fd-guide-banner-step' },
-      '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key（轻触收起）')))
+      (globalThis.__dshTavernT?.("fateDiceWidgets.bbbd2361") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key（轻触收起）"))))
   }
 
   if (isSkipped || isTape || isDelayedReveal) {
     const noteText = isTape
-      ? (event.message || '宿命序列已就绪')
-      : (isDelayedReveal ? '命运真骰已暗定，待本轮正文落定揭晓' : (event.message || '本轮无需检定'))
+      ? (event.message || (globalThis.__dshTavernT?.("fateDiceWidgets.437a647d") ?? "宿命序列已就绪"))
+      : (isDelayedReveal ? (globalThis.__dshTavernT?.("fateDiceWidgets.049bf54d") ?? "命运真骰已暗定，待本轮正文落定揭晓") : (event.message || (globalThis.__dshTavernT?.("fateDiceWidgets.795f1cc6") ?? "本轮无需检定")))
     return h('div', { className: 'fd-root', style: { padding: '2px 0' } },
       h('div', {
         className: 'fd-skip-note',
@@ -12569,16 +11055,16 @@ function LiveRollBanner(props) {
   const sides = fdNumber(roll && roll.sides, fdNumber(freeResult && freeResult.sides, 6))
 
   const titleText = isFree
-    ? `自由骰 ${freeResult.expression || ''}`
-    : `${roll.check}检定（${roll.difficultyLabel || '判定'}）`
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8f1e6e90", { p0: freeResult.expression || '' }) : (`自由骰 ${freeResult.expression || ''}`))
+    : `${roll.check}检定（${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`
 
   const subText = rolling
-    ? '正在投掷命运真骰…'
+    ? (globalThis.__dshTavernT?.("fateDiceWidgets.bd9c9401") ?? "正在投掷命运真骰…")
     : isFree
-      ? `骰面 [${(freeResult.dice || []).join(', ')}]${freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : ''} · 轻触收起`
+      ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.22db6ae1", { p0: (freeResult.dice || []).join(', '), p1: freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : '' }) : (`骰面 [${(freeResult.dice || []).join(', ')}]${freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : ''} · 轻触收起`))
       : hidden
-        ? (isReused ? '已复用本轮首次暗骰结果（轻触偷看）' : '结果已暗中注入本轮裁定（轻触偷看）')
-        : (isReused ? `已锁定复用首次真骰 · ${formatRollSummary(roll, true)}` : `${formatRollSummary(roll, true)} · 轻触收起`)
+        ? (isReused ? (globalThis.__dshTavernT?.("fateDiceWidgets.e166548d") ?? "已复用本轮首次暗骰结果（轻触偷看）") : (globalThis.__dshTavernT?.("fateDiceWidgets.603d4b02") ?? "结果已暗中注入本轮裁定（轻触偷看）"))
+        : (isReused ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.127c0b1b", { p0: formatRollSummary(roll, true) }) : (`已锁定复用首次真骰 · ${formatRollSummary(roll, true)}`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.790e7a70", { p0: formatRollSummary(roll, true) }) : (`${formatRollSummary(roll, true)} · 轻触收起`)))
 
   const use3DBanner = Boolean(FD3D.canUseWebGL2() && FD3D.resolveTheme(animation, FD3D.resolveThemeMode(roll, hidden), hidden))
 
@@ -12620,13 +11106,13 @@ function LiveRollBanner(props) {
       !rolling
         ? h('span', { className: 'fd-tier-pill', 'data-tier': tier },
           isFree
-            ? `总计 ${freeResult.total}`
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.dfe4d727", { p0: freeResult.total }) : (`总计 ${freeResult.total}`))
             : hidden
-              ? '暗骰 · 点按揭晓'
+              ? (globalThis.__dshTavernT?.("fateDiceWidgets.71619b99") ?? "暗骰 · 点按揭晓")
               : `${roll.tierLabel || ''} · ${roll.total}`)
         : null,
       !rolling && isReused
-        ? h('span', { className: 'fd-event-pill', title: '同一楼层输入未变，重新生成已强制复用首次已结算的真骰结果' }, '🔒 锁骰复用')
+        ? h('span', { className: 'fd-event-pill', title: (globalThis.__dshTavernT?.("fateDiceWidgets.d6e3a0b0") ?? "同一楼层输入未变，重新生成已强制复用首次已结算的真骰结果") }, (globalThis.__dshTavernT?.("fateDiceWidgets.be9827d1") ?? "🔒 锁骰复用"))
         : null,
       !rolling ? fdRerollChip(roll) : null,
       !rolling ? fdDamperChip(roll) : null),
@@ -12711,8 +11197,8 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
   if (awaitingLiveRoll) {
     return {
       tone: 'skipped',
-      pillText: '🎲 真骰定难中…',
-      tooltip: '命运之骰正在读取本轮情境并投掷真骰…',
+      pillText: (globalThis.__dshTavernT?.("fateDiceWidgets.e0e43633") ?? "🎲 真骰定难中…"),
+      tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.f6694f0b") ?? "命运之骰正在读取本轮情境并投掷真骰…"),
       covered: false
     }
   }
@@ -12729,8 +11215,8 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
       return {
         tone: 'hidden',
         covered: true,
-        pillText: `暗骰 · ${rolls.length}项检定 · 点按偷看`,
-        tooltip: `本轮共 ${rolls.length} 项感知/洞察暗骰（点击揭晓并展开详情）`
+        pillText: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f8effb15", { p0: rolls.length }) : (`暗骰 · ${rolls.length}项检定 · 点按偷看`)),
+        tooltip: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f9a1a0cc", { p0: rolls.length }) : (`本轮共 ${rolls.length} 项感知/洞察暗骰（点击揭晓并展开详情）`))
       }
     }
     const visible = rolls.filter(r => !r.hidden || peeked)
@@ -12738,15 +11224,15 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
     const failCount = visible.filter(r => r.tier === 'failure' || r.tier === 'fumble').length
     const hiddenCount = rolls.length - visible.length
     const parts = []
-    if (okCount) parts.push(`${okCount}成`)
-    if (failCount) parts.push(`${failCount}败`)
-    if (hiddenCount) parts.push(`${hiddenCount}暗`)
+    if (okCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.e66783f3", { p0: okCount }) : (`${okCount}成`)))
+    if (failCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.762eecaf", { p0: failCount }) : (`${failCount}败`)))
+    if (hiddenCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.48ca3c3a", { p0: hiddenCount }) : (`${hiddenCount}暗`)))
     return {
       tone,
       covered: false,
-      pillText: `🎲 ${rolls.length}项检定 · ${parts.join('/') || '已裁定'}`,
-      tooltip: rolls.map((r, i) => `#${i + 1} ${r.check || '检定'}：${r.hidden && !peeked ? '暗骰' : (r.tierLabel || '已定')}`).join(' | ')
-        + ` · ✦ 命运点 ${fate.points}/${fate.max}（点击展开逐项详情）`
+      pillText: `🎲 ${rolls.length}项检定 · ${parts.join('/') || (globalThis.__dshTavernT?.("fateDiceWidgets.a2c8557f") ?? "已裁定")}`,
+      tooltip: rolls.map((r, i) => `#${i + 1} ${r.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}：${r.hidden && !peeked ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : (r.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.8a7fd868") ?? "已定"))}`).join(' | ')
+        + (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.26f2343b", { p0: fate.points, p1: fate.max }) : (` · ✦ 命运点 ${fate.points}/${fate.max}（点击展开逐项详情）`))
     }
   }
 
@@ -12756,47 +11242,47 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
       return {
         tone,
         covered: true,
-        pillText: `暗骰 · ${roll.check || '感知'} · 点按偷看`,
-        tooltip: '感知/洞察暗骰（点击揭晓并展开详情）'
+        pillText: `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`,
+        tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
       }
     }
     const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-      ? ' · 🔥孤注'
+      ? (globalThis.__dshTavernT?.("fateDiceWidgets.c2f664bd") ?? " · 🔥孤注")
       : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-        ? ' · ✦逆命'
-        : (roll.reusedOnRegenerate ? ' · 🔒锁骰' : ''))
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.e5e6b57f") ?? " · ✦逆命")
+        : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.c3f9edfa") ?? " · 🔒锁骰") : ''))
     return {
       tone,
       covered: false,
-      pillText: `🎲 ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`,
-      tooltip: `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· ✦ 命运点 ${fate.points}/${fate.max}（点击打开裁定小窗）`
+      pillText: `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`,
+      tooltip: `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· ✦ 命运点 ${fate.points}/${fate.max}（点击打开裁定小窗）`
     }
   }
   if (setupReason) {
     return {
       tone: 'skipped',
       covered: false,
-      pillText: '🎲 待配决策模型',
-      tooltip: '尚未配置决策模型 API Key（点击查看指引）'
+      pillText: (globalThis.__dshTavernT?.("fateDiceWidgets.ad590e0b") ?? "🎲 待配决策模型"),
+      tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
     }
   }
   if (judged && judged.shouldRoll === false) {
     const prob = Number(judged.needProbability)
     const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-      ? '场景放行'
-      : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
+      ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+      : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
     return {
       tone: 'skipped',
       covered: false,
       pillText: `🎲 ${probPart}`,
-      tooltip: `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      tooltip: `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
     }
   }
   return {
     tone: 'idle',
     covered: false,
-    pillText: '🎲 命运之骰',
-    tooltip: `打开命运之骰裁定小窗（✦ 命运点 ${fate.points}/${fate.max}）`
+    pillText: (globalThis.__dshTavernT?.("common.4092b979") ?? "🎲 命运之骰"),
+    tooltip: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f64aa3f9", { p0: fate.points, p1: fate.max }) : (`打开命运之骰裁定小窗（✦ 命运点 ${fate.points}/${fate.max}）`))
   }
 }
 
@@ -12814,7 +11300,7 @@ function ComposerDicePopover(props) {
 
   const rerollState = record && record.rerollState && typeof record.rerollState === 'object'
     ? record.rerollState
-    : { allowed: false, reason: '本轮骰点已锁定' }
+    : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定") }
 
   const breakdown = (roll && roll.modifierBreakdown) || {}
   const skillBonus = roll ? fdNumber(breakdown.skillBonus ?? roll.skillBonus, 0) : 0
@@ -12822,19 +11308,19 @@ function ComposerDicePopover(props) {
   const quota = damper ? (damper.quota || damper.quotaSync || '') : ''
 
   const titleText = roll
-    ? `命运之骰裁定 · ${roll.check || '行动'}检定（${covered ? '暗骰已揭晓' : (roll.tierLabel || '判定')}）`
+    ? `命运之骰裁定 · ${roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.d9bd769e") ?? "暗骰已揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}）`
     : (setupReason
-      ? '命运之骰 · 待配置决策模型'
+      ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型")
       : (judged && judged.shouldRoll === false
-        ? '命运之骰 · 本轮免检定'
-        : '命运之骰 · 本局尚未检定'))
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定")
+        : (globalThis.__dshTavernT?.("fateDiceWidgets.1dc25a14") ?? "命运之骰 · 本局尚未检定")))
 
   return h('section', {
     ref: popoverRef,
     className: 'fd-root fd-floor-panel fd-composer-popover',
     'data-tone': tone,
     role: 'dialog',
-    'aria-label': '命运之骰本轮裁定详情',
+    'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情"),
     style: popoverStyle || undefined
   },
   h('div', { className: 'fd-floor-panel-head' },
@@ -12842,14 +11328,14 @@ function ComposerDicePopover(props) {
     h('div', { className: 'fd-floor-panel-tags' },
       roll ? h('span', { className: 'fd-floor-tag' }, String(roll.rule || '2d6')) : null,
       !roll && record && record.rule ? h('span', { className: 'fd-floor-tag' }, String(record.rule)) : null,
-      roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, `难度：${roll.difficultyLabel}`) : null,
-      roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || '阻尼联动'}`) : null,
-      h('span', { className: 'fd-floor-tag' }, `✦ 命运点 ${fate.points}/${fate.max}`),
+      roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: roll.difficultyLabel }) : (`难度：${roll.difficultyLabel}`))) : null,
+      roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`) : null,
+      h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))),
       h('button', {
         type: 'button',
         className: 'fd-popover-close',
-        'aria-label': '关闭裁定窗口',
-        title: '关闭',
+        'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.a815b68c") ?? "关闭裁定窗口"),
+        title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),
         onClick: e => {
           if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
           if (typeof onClose === 'function') onClose()
@@ -12880,10 +11366,10 @@ function ComposerDicePopover(props) {
       }))
     : h('div', { className: 'fd-hint' },
       setupReason
-        ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
         : (judged && judged.shouldRoll === false
-          ? (judged.reason || '本轮行动无显著不确定性，免于投骰。')
-          : '发送一条行动消息触发检定后，可在此直接查看骰面详情并执行逆命重投或孤注一掷。'))
+          ? (judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))
+          : (globalThis.__dshTavernT?.("fateDiceWidgets.903d5c02") ?? "发送一条行动消息触发检定后，可在此直接查看骰面详情并执行逆命重投或孤注一掷。")))
   )
 }
 
@@ -13144,20 +11630,20 @@ function ComposerLiveDock(props) {
             turn: effectiveTurn,
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate),
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情'
-            : '✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.b34bdf32") ?? "🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.4876ae9b") ?? "✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -13234,37 +11720,37 @@ function fdBuildTurnDetails(record, peeked) {
   const covered = Boolean(roll.hidden && !peeked)
   if (covered) {
     return h('dl', { className: 'fd-turn-details' },
-      h('dt', { className: 'fd-turn-dt' }, '暗骰'),
-      h('dd', { className: 'fd-turn-dd' }, '结果尚未揭晓，点按胶囊头部偷看'))
+      h('dt', { className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰")),
+      h('dd', { className: 'fd-turn-dd' }, (globalThis.__dshTavernT?.("fateDiceWidgets.f76226a1") ?? "结果尚未揭晓，点按胶囊头部偷看")))
   }
 
   const rows = []
   if (roll.autoSuccess) {
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '免骰直通'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `⚡ 能力稳压「${roll.difficultyLabel || '容易'}」（保底 ${roll.total} ≥ 目标 ${roll.target === undefined ? '—' : roll.target}）· 直接达成`))
+      `⚡ 能力稳压「${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.d293c4d7") ?? "容易")}」（保底 ${roll.total} ≥ 目标 ${roll.target === undefined ? '—' : roll.target}）· 直接达成`))
   } else if (roll.checkType === 'contest' && roll.contest) {
     const c = roll.contest
     const zSign = c.margin > 0 ? `+${c.margin}` : String(c.margin)
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '交锋对抗'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `我方 ${roll.rule || '2d6'} [${(roll.dice || []).join(', ')}] = ${roll.total} vs ${c.rivalName || '对手'} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`))
+      `我方 ${roll.rule || '2d6'} [${(roll.dice || []).join(', ')}] = ${roll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`))
   } else {
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '骰面算式'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.024fcbb1") ?? "骰面算式")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `${roll.rule || 'd6'} 原骰 [${(roll.dice || []).join(', ')}]`
-      + ` = ${roll.total}（目标${roll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${roll.target === undefined ? '—' : roll.target}）`))
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b08bf517", { p0: roll.rule || 'd6', p1: (roll.dice || []).join(', ') }) : (`${roll.rule || 'd6'} 原骰 [${(roll.dice || []).join(', ')}]`))
+      + (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f1e1499e", { p0: roll.total, p1: roll.rule === 'd100' ? ' ≤ ' : ' ≥ ', p2: roll.target === undefined ? '—' : roll.target }) : (` = ${roll.total}（目标${roll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${roll.target === undefined ? '—' : roll.target}）`))))
   }
 
   const skillBonus = fdNumber(breakdown.skillBonus ?? roll.skillBonus, 0)
-  rows.push(h('dt', { key: 'dt-skill', className: 'fd-turn-dt' }, '角色能力修正'))
+  rows.push(h('dt', { key: 'dt-skill', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.e862934c") ?? "角色能力修正")))
   rows.push(h('dd', { key: 'dd-skill', className: 'fd-turn-dd' },
-    `${roll.check || '检定'} ${skillBonus >= 0 ? '+' : ''}${skillBonus}`
-    + (roll.modifier ? `（总修正 ${roll.modifier > 0 ? '+' : ''}${roll.modifier}）` : '')))
+    `${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${skillBonus >= 0 ? '+' : ''}${skillBonus}`
+    + (roll.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.2b924b85", { p0: roll.modifier > 0 ? '+' : '', p1: roll.modifier }) : (`（总修正 ${roll.modifier > 0 ? '+' : ''}${roll.modifier}）`)) : '')))
 
   const factors = fdCollectResistanceFactors(roll)
   if (factors.length) {
-    rows.push(h('dt', { key: 'dt-factors', className: 'fd-turn-dt' }, '外部阻力'))
+    rows.push(h('dt', { key: 'dt-factors', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.cc179c2c") ?? "外部阻力")))
     rows.push(h('dd', { key: 'dd-factors', className: 'fd-turn-dd' },
       h('div', { className: 'fd-factor-row' },
         factors.map((f, idx) => h('span', { key: idx, className: 'fd-factor-chip' }, `${f.label} ${f.delta}`)))))
@@ -13272,29 +11758,29 @@ function fdBuildTurnDetails(record, peeked) {
 
   if (fdNumber(breakdown.varModifier, 0) || (Array.isArray(breakdown.matchedVars) && breakdown.matchedVars.length)) {
     const matched = Array.isArray(breakdown.matchedVars) ? breakdown.matchedVars : []
-    rows.push(h('dt', { key: 'dt-var', className: 'fd-turn-dt' }, 'MVU 变量修正'))
+    rows.push(h('dt', { key: 'dt-var', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.99289ec9") ?? "MVU 变量修正")))
     rows.push(h('dd', { key: 'dd-var', className: 'fd-turn-dd' },
       `${fdNumber(breakdown.varModifier, 0) >= 0 ? '+' : ''}${fdNumber(breakdown.varModifier, 0)}`
-      + (matched.length ? ` · ${matched.map(v => `${v.label || v.path || '变量'}(${v.raw ?? v.value ?? ''})`).join('、')}` : '')))
+      + (matched.length ? ` · ${matched.map(v => `${v.label || v.path || (globalThis.__dshTavernT?.("fateDiceWidgets.b418ca60") ?? "变量")}(${v.raw ?? v.value ?? ''})`).join('、')}` : '')))
   }
 
   const damper = roll.damper || roll.damperSync || null
   if (damper) {
     const quota = damper.quota || damper.quotaSync || null
-    rows.push(h('dt', { key: 'dt-damper', className: 'fd-turn-dt' }, '叙事阻尼器'))
+    rows.push(h('dt', { key: 'dt-damper', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器")))
     rows.push(h('dd', { key: 'dd-damper', className: 'fd-turn-dd' },
-      `${damper.applied === false ? '未联动' : '联动'}`
-      + (damper.modifier ? ` · 修正 ${damper.modifier > 0 ? '+' : ''}${damper.modifier}` : '')
-      + (quota ? ` · 配额同步 ${typeof quota === 'string' ? quota : `推动 ${fdNumber(quota.plotPush, 0)}/${fdNumber(quota.maxPlotPush, 0)}、氛围 ${fdNumber(quota.ambience, 0)}/${fdNumber(quota.maxAmbience, 0)}`}` : '')
+      `${damper.applied === false ? (globalThis.__dshTavernT?.("fateDiceWidgets.9734c667") ?? "未联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.6bd1450c") ?? "联动")}`
+      + (damper.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.3f3be4e3", { p0: damper.modifier > 0 ? '+' : '', p1: damper.modifier }) : (` · 修正 ${damper.modifier > 0 ? '+' : ''}${damper.modifier}`)) : '')
+      + (quota ? ` · 配额同步 ${typeof quota === 'string' ? quota : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f64d1a3a", { p0: fdNumber(quota.plotPush, 0), p1: fdNumber(quota.maxPlotPush, 0), p2: fdNumber(quota.ambience, 0), p3: fdNumber(quota.maxAmbience, 0) }) : (`推动 ${fdNumber(quota.plotPush, 0)}/${fdNumber(quota.maxPlotPush, 0)}、氛围 ${fdNumber(quota.ambience, 0)}/${fdNumber(quota.maxAmbience, 0)}`))}` : '')
       + (damper.reason ? ` · ${damper.reason}` : '')))
   }
 
-  rows.push(h('dt', { key: 'dt-diff', className: 'fd-turn-dt' }, '难度理由'))
-  rows.push(h('dd', { key: 'dd-diff', className: 'fd-turn-dd' }, `${roll.difficultyLabel || '判定'} · ${roll.reason || '本地启发式快判'}`))
+  rows.push(h('dt', { key: 'dt-diff', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.9225f6ca") ?? "难度理由")))
+  rows.push(h('dd', { key: 'dd-diff', className: 'fd-turn-dd' }, `${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")} · ${roll.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.22136c87") ?? "本地启发式快判")}`))
 
   const deltaText = fdFormatProfileChanges(record.profileChanges)
   if (deltaText) {
-    rows.push(h('dt', { key: 'dt-delta', className: 'fd-turn-dt' }, '能力演进'))
+    rows.push(h('dt', { key: 'dt-delta', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.1404c3e8") ?? "能力演进")))
     rows.push(h('dd', { key: 'dd-delta', className: 'fd-turn-dd' }, `✦ ${deltaText}`))
   }
 
@@ -13373,10 +11859,10 @@ function TurnRollCapsule(props) {
       fatePoints: fate.points,
       fateMax: fate.max,
       reason: roll.hidden
-        ? '感知/洞察类暗骰不可重投'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.9680d22f") ?? "感知/洞察类暗骰不可重投")
         : (roll.rerollMeta && roll.rerollMeta.count >= 1
-          ? '本轮已重投锁定（每轮限 1 次）'
-          : ((roll.tier === 'critical' || roll.tier === 'success') ? '检定已达成成功，无需重投' : ''))
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）")
+          : ((roll.tier === 'critical' || roll.tier === 'success') ? (globalThis.__dshTavernT?.("fateDiceWidgets.46142f28") ?? "检定已达成成功，无需重投") : ''))
     }
 
   const manualReroll = (mode, power) => {
@@ -13393,20 +11879,20 @@ function TurnRollCapsule(props) {
             ...(prev || {}),
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate) || fate,
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '已孤注一掷并同步配额（点酒馆「重新生成」按新结果与代价重写正文）'
-            : '已消耗 1 点命运点逆命重投（点酒馆「重新生成」按新点数重写正文）')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.a29784cb") ?? "已孤注一掷并同步配额（点酒馆「重新生成」按新结果与代价重写正文）")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.b6641e88") ?? "已消耗 1 点命运点逆命重投（点酒馆「重新生成」按新点数重写正文）"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -13426,11 +11912,11 @@ function TurnRollCapsule(props) {
         h('span', { className: 'fd-turn-head-left' },
           h('span', { 'aria-hidden': 'true' }, covered ? '🎴' : '🎲'),
           h('span', { className: 'fd-turn-summary' }, summary),
-          roll.reusedOnRegenerate ? h('span', { className: 'fd-event-pill', title: '重新生成已复用本轮已锁定的真骰结果' }, '🔒 锁骰') : null,
+          roll.reusedOnRegenerate ? h('span', { className: 'fd-event-pill', title: (globalThis.__dshTavernT?.("fateDiceWidgets.f8574638") ?? "重新生成已复用本轮已锁定的真骰结果") }, (globalThis.__dshTavernT?.("fateDiceWidgets.4d79c56b") ?? "🔒 锁骰")) : null,
           fdRerollChip(roll),
-          roll.damper ? h('span', { className: 'fd-event-pill' }, '⛓ 阻尼') : null),
+          roll.damper ? h('span', { className: 'fd-event-pill' }, (globalThis.__dshTavernT?.("common.23ad45bb") ?? "⛓ 阻尼")) : null),
         h('span', { className: 'fd-tier-pill', 'data-tier': tier },
-          covered ? '点按揭晓' : (roll.tierLabel || '结果'))),
+          covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.80838b8b") ?? "点按揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("common.0a2c91ce") ?? "结果")))),
         open
           ? h(Fragment, null,
             !covered
@@ -13482,7 +11968,7 @@ function FdRerollActionBox(props) {
 
   if (isStreaming) {
     return h('div', { className: 'fd-reroll-status' + compactCls },
-      '⏳ 正文正在按上述真骰结果生成；待本轮生成落盘后，可在此执行逆命重投或孤注一掷')
+      (globalThis.__dshTavernT?.("fateDiceWidgets.08fcdeb1") ?? "⏳ 正文正在按上述真骰结果生成；待本轮生成落盘后，可在此执行逆命重投或孤注一掷"))
   }
 
   if (state.allowed) {
@@ -13490,41 +11976,41 @@ function FdRerollActionBox(props) {
     const maxPoints = fdNumber(state.fateMax, safeFate.max)
     return h('div', { className: 'fd-reroll-bar' + compactCls },
       h('div', { className: 'fd-reroll-prompt' },
-        h('span', null, '⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）'),
-        h('span', { className: 'fd-hint' }, '蓄力移出按钮可取消 · 重投后点「重新生成正文」生效')),
+        h('span', null, (globalThis.__dshTavernT?.("fateDiceWidgets.e4198e70") ?? "⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）")),
+        h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceWidgets.0b109949") ?? "蓄力移出按钮可取消 · 重投后点「重新生成正文」生效"))),
       h('div', { className: 'fd-reroll-grid' },
         state.canFate
           ? h('button', {
             type: 'button',
             className: 'fd-reroll-btn is-fate' + (fateHold.charging ? ' is-charging' : ''),
             disabled: Boolean(rerolling),
-            title: '消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活反重力星轨蓄力，松手冲霄逆命，移出按钮可无损取消）',
+            title: (globalThis.__dshTavernT?.("fateDiceWidgets.ff6ad485") ?? "消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活反重力星轨蓄力，松手冲霄逆命，移出按钮可无损取消）"),
             ...fateHold.bindProps
           },
           h('span', { className: 'fd-reroll-btn-top' },
             h('span', { className: 'fd-reroll-btn-title' },
               rerolling
-                ? '⏳ 重投中…'
-                : (fateHold.charging ? `✦ 逆命蓄力 ${fateHold.chargePct}% · 松手改命` : '✦ 逆命重投')),
-            h('span', { className: 'fd-reroll-btn-tag' }, `-1 点 · 余 ${remPoints}/${maxPoints} ▸`)),
-          h('span', { className: 'fd-reroll-btn-sub' }, '无恶化与挂彩惩罚 · 长按反重力星轨蓄力'))
+                ? (globalThis.__dshTavernT?.("fateDiceWidgets.23868204") ?? "⏳ 重投中…")
+                : (fateHold.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: fateHold.chargePct }) : (`✦ 逆命蓄力 ${fateHold.chargePct}% · 松手改命`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"))),
+            h('span', { className: 'fd-reroll-btn-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.920e6b5e", { p0: remPoints, p1: maxPoints }) : (`-1 点 · 余 ${remPoints}/${maxPoints} ▸`)))),
+          h('span', { className: 'fd-reroll-btn-sub' }, (globalThis.__dshTavernT?.("fateDiceWidgets.4ffd27ed") ?? "无恶化与挂彩惩罚 · 长按反重力星轨蓄力")))
           : null,
         h('button', {
           type: 'button',
           className: 'fd-reroll-btn is-push' + (pushHold.charging ? ' is-charging' : ''),
           disabled: Boolean(rerolling),
-          title: '不耗命运点强行一搏（点按即投；长按按钮激活掌心紧攥剧颤蓄力，松手雷霆猛砸，移出按钮可无损取消）',
+          title: (globalThis.__dshTavernT?.("fateDiceWidgets.acce9df7") ?? "不耗命运点强行一搏（点按即投；长按按钮激活掌心紧攥剧颤蓄力，松手雷霆猛砸，移出按钮可无损取消）"),
           ...pushHold.bindProps
         },
         h('span', { className: 'fd-reroll-btn-top' },
           h('span', { className: 'fd-reroll-btn-title' },
             rerolling
-              ? '⏳ 搏命中…'
-              : (pushHold.charging ? `🔥 搏命蓄力 ${pushHold.chargePct}% · 松手猛砸` : '🔥 孤注一掷')),
-          h('span', { className: 'fd-reroll-btn-tag' }, '0 点 · 成王败寇 ▸')),
-        h('span', { className: 'fd-reroll-btn-sub' }, '败则恶化大失败 · 长按紧攥剧颤蓄力'))),
+              ? (globalThis.__dshTavernT?.("fateDiceWidgets.79e77fba") ?? "⏳ 搏命中…")
+              : (pushHold.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pushHold.chargePct }) : (`🔥 搏命蓄力 ${pushHold.chargePct}% · 松手猛砸`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"))),
+          h('span', { className: 'fd-reroll-btn-tag' }, (globalThis.__dshTavernT?.("fateDiceWidgets.62a1cbf9") ?? "0 点 · 成王败寇 ▸"))),
+        h('span', { className: 'fd-reroll-btn-sub' }, (globalThis.__dshTavernT?.("fateDiceWidgets.6cc1e0f7") ?? "败则恶化大失败 · 长按紧攥剧颤蓄力")))),
       h('div', { className: 'fd-reroll-foot' },
-        rerollHint || '直接点「重新生成正文」将自动复用原骰点；不重投认栽可攒回命运点'))
+        rerollHint || (globalThis.__dshTavernT?.("fateDiceWidgets.056b24f7") ?? "直接点「重新生成正文」将自动复用原骰点；不重投认栽可攒回命运点")))
   }
 
   if (rerollHint) {
@@ -13532,7 +12018,7 @@ function FdRerollActionBox(props) {
   }
 
   return h('div', { className: 'fd-reroll-status' + compactCls },
-    `🔒 ${state.reason || '本轮骰点已锁定'}`)
+    `🔒 ${state.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定")}`)
 }
 const fdHeaderMountListeners = new Set()
 
@@ -13560,7 +12046,7 @@ function MediaTurnRollCapsule(props) {
 
 function fdFormatCompactDice(roll) {
   if (!roll) return ''
-  if (roll.autoSuccess) return '免骰直通'
+  if (roll.autoSuccess) return (globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通")
   if (roll.checkType === 'contest' && roll.contest) {
     return `${roll.total}vs${roll.contest.rivalTotal}`
   }
@@ -13659,40 +12145,40 @@ function StoryFloorDiceItem(props) {
   const isStreaming = Boolean(streaming || record.streaming)
 
   let tone = 'skipped'
-  let pillText = '骰子 · 免检定'
-  let tooltip = '点击展开命运之骰本轮详情'
+  let pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.01d9a212") ?? "骰子 · 免检定")
+  let tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.4d2d7cc3") ?? "点击展开命运之骰本轮详情")
 
   if (roll) {
     tone = covered ? 'hidden' : fdTierOf(roll.tier)
     if (covered) {
-      pillText = `暗骰 · ${roll.check || '感知'} · 点按偷看`
-      tooltip = '感知/洞察暗骰（点击揭晓并展开详情）'
+      pillText = `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`
+      tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
     } else {
       const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-        ? ' · 孤注'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.68f12d55") ?? " · 孤注")
         : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-          ? ' · 逆命'
-          : (roll.reusedOnRegenerate ? ' · 锁骰' : ''))
-      pillText = `真骰 · ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
-      tooltip = `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.af4a6469") ?? " · 逆命")
+          : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.7222b4f2") ?? " · 锁骰") : ''))
+      pillText = `真骰 · ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
+      tooltip = `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
     }
   } else if (setupReason) {
     tone = 'skipped'
-    pillText = '真骰 · 待配决策模型'
-    tooltip = '尚未配置决策模型 API Key（点击查看指引）'
+    pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.3ad261d3") ?? "真骰 · 待配决策模型")
+    tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
   } else if (judged && judged.shouldRoll === false) {
     tone = 'skipped'
     const prob = Number(judged.needProbability)
     const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-      ? '场景放行'
-      : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
-    pillText = `真骰 · ${probPart}`
-    tooltip = `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+      : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
+    pillText = (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.5f9b37ab", { p0: probPart }) : (`真骰 · ${probPart}`))
+    tooltip = `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
   }
 
   const rerollState = record.rerollState && typeof record.rerollState === 'object'
     ? record.rerollState
-    : { allowed: false, reason: '本轮无重投项' }
+    : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.28e08740") ?? "本轮无重投项") }
 
   const runManualReroll = (mode, power) => {
     if (rerolling || !effectiveTurn) return
@@ -13708,20 +12194,20 @@ function StoryFloorDiceItem(props) {
             ...(prev || {}),
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate) || fate,
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '已孤注一掷并同步阻尼配额！点击下方「重新生成正文」即可按新结果与代价改写剧情'
-            : '已消耗 1 点命运点逆命重投！点击下方「重新生成正文」即可按新点数改写剧情')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.89a06eb9") ?? "已孤注一掷并同步阻尼配额！点击下方「重新生成正文」即可按新结果与代价改写剧情")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.c5a6621a") ?? "已消耗 1 点命运点逆命重投！点击下方「重新生成正文」即可按新点数改写剧情"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -13752,18 +12238,18 @@ function StoryFloorDiceItem(props) {
       h('section', {
         className: 'fd-root fd-floor-panel',
         'data-tone': tone,
-        'aria-label': '命运之骰本轮裁定详情'
+        'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情")
       },
       h('div', { className: 'fd-floor-panel-head' },
         h('strong', { className: 'fd-floor-panel-title' },
           roll
-            ? `命运之骰裁定 · ${roll.check || '行动'}检定（${covered ? '暗骰已揭晓' : (roll.tierLabel || '判定')}）`
-            : (setupReason ? '命运之骰 · 待配置决策模型' : '命运之骰 · 本轮免检定')),
+            ? `命运之骰裁定 · ${roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.d9bd769e") ?? "暗骰已揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}）`
+            : (setupReason ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型") : (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定"))),
         h('div', { className: 'fd-floor-panel-tags' },
           roll ? h('span', { className: 'fd-floor-tag' }, String(roll.rule || '2d6')) : null,
-          roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, `难度：${roll.difficultyLabel}`) : null,
-          roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || '阻尼联动'}`) : null,
-          h('span', { className: 'fd-floor-tag' }, `✦ 命运点 ${fate.points}/${fate.max}`))),
+          roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: roll.difficultyLabel }) : (`难度：${roll.difficultyLabel}`))) : null,
+          roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`) : null,
+          h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))))),
       roll
         ? h(Fragment, null,
           h(Fd3DDiceStage, {
@@ -13777,8 +12263,8 @@ function StoryFloorDiceItem(props) {
           fdBuildTurnDetails(record, true))
         : h('div', { className: 'fd-hint' },
           setupReason
-            ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。'
-            : ((judged && judged.reason) || '本轮行动无显著不确定性，免于投骰。')),
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.dab206f0") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。")
+            : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))),
       roll
         ? h(FdRerollActionBox, {
           rerollState,
@@ -13956,28 +12442,28 @@ function fdGetActiveFloorRollStage() {
 }
 
 function fdBuildFloorRollKickerText(roll, hidden, mode, power) {
-  const checkTitle = String((roll && roll.check) || '行动')
-  if (hidden) return `✦ 命运暗骰 · ${checkTitle}检定 ✦`
+  const checkTitle = String((roll && roll.check) || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"))
+  if (hidden) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.50a15b61", { p0: checkTitle }) : (`✦ 命运暗骰 · ${checkTitle}检定 ✦`))
   const diffTitle = roll && roll.difficultyLabel ? ` · ${roll.difficultyLabel}` : ''
   const pwrNum = Number(power) || 0
-  const pwrText = pwrNum > 0.1 ? `（蓄力 ${Math.round(pwrNum * 100)}%）` : ''
+  const pwrText = pwrNum > 0.1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.4b1761fa", { p0: Math.round(pwrNum * 100) }) : (`（蓄力 ${Math.round(pwrNum * 100)}%）`)) : ''
   const rerollBadge = mode === 'push'
-    ? ` · 🔥孤注一掷${pwrText}`
-    : (mode === 'fate' ? ` · ✦逆命重投${pwrText}` : (pwrText ? ` · ${pwrText}` : ''))
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b69def92", { p0: pwrText }) : (` · 🔥孤注一掷${pwrText}`))
+    : (mode === 'fate' ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.5fca4bfa", { p0: pwrText }) : (` · ✦逆命重投${pwrText}`)) : (pwrText ? ` · ${pwrText}` : ''))
   if (roll && roll.checkType === 'contest' && roll.contest && !rerollBadge) {
-    return `⚔ 双骰交锋对抗 · ${checkTitle} vs ${roll.contest.rivalName || '对手'}${diffTitle} ✦`
+    return `⚔ 双骰交锋对抗 · ${checkTitle} vs ${roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")}${diffTitle} ✦`
   }
-  return `✦ 命运真骰裁定 · ${checkTitle}检定${diffTitle}${rerollBadge} ✦`
+  return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.985c06ad", { p0: checkTitle, p1: diffTitle, p2: rerollBadge }) : (`✦ 命运真骰裁定 · ${checkTitle}检定${diffTitle}${rerollBadge} ✦`))
 }
 
 function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
   if (!doc || !readout || !roll) return
   readout.textContent = ''
   if (Array.isArray(readout.children)) readout.children.length = 0
-  const checkTitle = String(roll.check || '行动')
+  const checkTitle = String(roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"))
   if (hidden) {
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-formula', `${checkTitle}检定`))
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', '暗骰封存'))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-formula', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.33354090", { p0: checkTitle }) : (`${checkTitle}检定`))))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', (globalThis.__dshTavernT?.("fateDiceWidgets.f0c295a6") ?? "暗骰封存")))
     return
   }
   if (roll.checkType === 'contest' && roll.contest) {
@@ -13987,16 +12473,16 @@ function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
       doc,
       'span',
       'fd-floor-roll-readout-formula',
-      `我方 ${roll.total} vs ${c.rivalName || '对手'} ${c.rivalTotal}（z = ${zSign}）`
+      `我方 ${roll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} ${c.rivalTotal}（z = ${zSign}）`
     ))
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || '判定'))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")))
     return
   }
   const rawDiceText = Array.isArray(roll.dice) && roll.dice.length ? `[${roll.dice.join('+')}]` : String(roll.total ?? '')
   const netMod = fdNumber(roll.totalModifier ?? ((fdNumber(roll.skillBonus, 0)) + (fdNumber(roll.modifier, 0))), 0)
   const modText = netMod ? (netMod > 0 ? ` +${netMod}` : ` ${netMod}`) : ''
   const targetText = roll.target !== undefined && roll.target !== null
-    ? `（目标${roll.rule === 'd100' ? '≤' : '≥'}${roll.target}）`
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.c8dbaa00", { p0: roll.rule === 'd100' ? '≤' : '≥', p1: roll.target }) : (`（目标${roll.rule === 'd100' ? '≤' : '≥'}${roll.target}）`))
     : ''
   readout.appendChild(fdEl(
     doc,
@@ -14004,7 +12490,7 @@ function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
     'fd-floor-roll-readout-formula',
     `${checkTitle} · ${roll.rule || '2d6'} ${rawDiceText}${modText} = ${roll.total}${targetText}`
   ))
-  readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || '判定'))
+  readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")))
 }
 
 function fdBuildFloorRollStageSpec(roll, hidden, tier) {
@@ -14019,7 +12505,7 @@ function fdBuildFloorRollStageSpec(roll, hidden, tier) {
     tier,
     mode: hidden ? 'hidden' : 'normal',
     total: fdNumber(roll && roll.total, 0),
-    checkName: (roll && roll.check) || '检定',
+    checkName: (roll && roll.check) || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定"),
     pace: 0.58
   }
 }
@@ -14732,15 +13218,15 @@ function fdMountImperativeFloorHeaders(ui) {
       const pendingBtn = fdEl(doc, 'button', 'fd-floor-pill')
       pendingBtn.type = 'button'
       pendingBtn.setAttribute('data-tone', 'skipped')
-      pendingBtn.title = '命运之骰正在读取本轮情境并投掷真骰…'
+      pendingBtn.title = (globalThis.__dshTavernT?.("fateDiceWidgets.f6694f0b") ?? "命运之骰正在读取本轮情境并投掷真骰…")
       const dot = fdEl(doc, 'span', 'fd-floor-dot')
       dot.setAttribute('aria-hidden', 'true')
       pendingBtn.appendChild(dot)
       const pendingIcon = fdEl(doc, 'span', 'fd-floor-pill-icon')
       pendingIcon.setAttribute('aria-hidden', 'true')
       pendingBtn.appendChild(pendingIcon)
-      pendingBtn.setAttribute('aria-label', '真骰定难中…')
-      pendingBtn.appendChild(fdEl(doc, 'span', 'fd-floor-pill-text', '🎲 真骰定难中…'))
+      pendingBtn.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDiceWidgets.c0bd68ce") ?? "真骰定难中…"))
+      pendingBtn.appendChild(fdEl(doc, 'span', 'fd-floor-pill-text', (globalThis.__dshTavernT?.("fateDiceWidgets.e0e43633") ?? "🎲 真骰定难中…")))
       headSlot.appendChild(pendingBtn)
       return
     }
@@ -14766,38 +13252,38 @@ function fdMountImperativeFloorHeaders(ui) {
     const covered = Boolean(roll && ((roll.hidden && !entry.peeked) || delayedCover))
 
     let tone = 'skipped'
-    let pillText = '真骰 · 免检定'
-    let tooltip = '点击展开命运之骰本轮详情'
+    let pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.9520f188") ?? "真骰 · 免检定")
+    let tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.4d2d7cc3") ?? "点击展开命运之骰本轮详情")
 
     if (roll) {
       tone = covered ? 'hidden' : fdTierOf(roll.tier)
       if (delayedCover) {
-        pillText = `🎲 ${roll.check || '检定'} · 待正文落定揭晓`
-        tooltip = '已设置随正文落定揭晓（点击可提前偷看，或待正文写完自动播骰）'
+        pillText = `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · 待正文落定揭晓`
+        tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.100b8732") ?? "已设置随正文落定揭晓（点击可提前偷看，或待正文写完自动播骰）")
       } else if (covered) {
-        pillText = `暗骰 · ${roll.check || '感知'} · 点按偷看`
-        tooltip = '感知/洞察暗骰（点击揭晓并展开详情）'
+        pillText = `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`
+        tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
       } else {
         const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-          ? ' · 🔥孤注'
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.c2f664bd") ?? " · 🔥孤注")
           : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-            ? ' · ✦逆命'
-            : (roll.reusedOnRegenerate ? ' · 🔒锁骰' : ''))
-        pillText = `🎲 ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
-        tooltip = `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· ✦ 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.e5e6b57f") ?? " · ✦逆命")
+            : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.c3f9edfa") ?? " · 🔒锁骰") : ''))
+        pillText = `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
+        tooltip = `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· ✦ 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
       }
     } else if (setupReason) {
       tone = 'skipped'
-      pillText = '🎲 待配决策模型'
-      tooltip = '尚未配置决策模型 API Key（点击查看指引）'
+      pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.ad590e0b") ?? "🎲 待配决策模型")
+      tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
     } else if (judged && judged.shouldRoll === false) {
       tone = 'skipped'
       const prob = Number(judged.needProbability)
       const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-        ? '场景放行'
-        : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
+        ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+        : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
       pillText = `🎲 ${probPart}`
-      tooltip = `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      tooltip = `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
     }
 
     const pillBtn = fdEl(doc, 'button', 'fd-floor-pill')
@@ -14845,7 +13331,7 @@ function fdMountImperativeFloorHeaders(ui) {
 
     const panel = fdEl(doc, 'section', 'fd-root fd-floor-panel')
     panel.setAttribute('data-tone', tone)
-    panel.setAttribute('aria-label', '命运之骰本轮裁定详情')
+    panel.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情"))
 
     const pHead = fdEl(doc, 'div', 'fd-floor-panel-head')
     const pTitle = fdEl(
@@ -14854,15 +13340,15 @@ function fdMountImperativeFloorHeaders(ui) {
       'fd-floor-panel-title',
       activeRoll
         ? (rolls.length > 1
-          ? `命运之骰裁定（${activeIdx + 1}/${rolls.length}）· ${activeRoll.check || '行动'}检定（${activeRoll.tierLabel || '判定'}）`
-          : `命运之骰裁定 · ${activeRoll.check || '行动'}检定（${activeRoll.tierLabel || '判定'}）`)
-        : (setupReason ? '命运之骰 · 待配置决策模型' : '命运之骰 · 本轮免检定')
+          ? `命运之骰裁定（${activeIdx + 1}/${rolls.length}）· ${activeRoll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${activeRoll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`
+          : `命运之骰裁定 · ${activeRoll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${activeRoll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`)
+        : (setupReason ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型") : (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定"))
     )
     const pTags = fdEl(doc, 'div', 'fd-floor-panel-tags')
     if (activeRoll) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', String(activeRoll.rule || '2d6')))
-    if (activeRoll && activeRoll.difficultyLabel) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `难度：${activeRoll.difficultyLabel}`))
-    if (activeRoll && activeRoll.damper) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `⛓ ${activeRoll.damper.quotaLabel || '阻尼联动'}`))
-    pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `✦ 命运点 ${fate.points}/${fate.max}`))
+    if (activeRoll && activeRoll.difficultyLabel) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: activeRoll.difficultyLabel }) : (`难度：${activeRoll.difficultyLabel}`))))
+    if (activeRoll && activeRoll.damper) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `⛓ ${activeRoll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`))
+    pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))))
     pHead.appendChild(pTitle)
     pHead.appendChild(pTags)
     panel.appendChild(pHead)
@@ -14875,7 +13361,7 @@ function fdMountImperativeFloorHeaders(ui) {
           doc,
           'button',
           'fd-multi-tab' + (idx === activeIdx ? ' is-active' : ''),
-          `#${idx + 1} ${item.check || '检定'} · ${item.hidden && !entry.peeked ? '暗骰' : (item.tierLabel || '判定')}`
+          `#${idx + 1} ${item.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · ${item.hidden && !entry.peeked ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : (item.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}`
         )
         tabBtn.type = 'button'
         tabBtn.setAttribute('data-tier', tTier)
@@ -14935,29 +13421,29 @@ function fdMountImperativeFloorHeaders(ui) {
         dl.appendChild(fdEl(doc, 'dd', 'fd-turn-dd', value))
       }
       if (displayRoll.attempt) {
-        addRow('判定动作', displayRoll.attempt)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.3fa8d9fa") ?? "判定动作"), displayRoll.attempt)
       }
       if (displayRoll.autoSuccess) {
-        addRow('免骰直通', `⚡ 能力稳压「${displayRoll.difficultyLabel || '容易'}」（保底 ${displayRoll.total} ≥ 目标 ${displayRoll.target === undefined ? '—' : displayRoll.target}）· 直接达成`)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通"), `⚡ 能力稳压「${displayRoll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.d293c4d7") ?? "容易")}」（保底 ${displayRoll.total} ≥ 目标 ${displayRoll.target === undefined ? '—' : displayRoll.target}）· 直接达成`)
       } else if (displayRoll.checkType === 'contest' && displayRoll.contest) {
         const c = displayRoll.contest
         const zSign = c.margin > 0 ? `+${c.margin}` : String(c.margin)
-        addRow('交锋对抗', `我方 ${displayRoll.rule || '2d6'} [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total} vs ${c.rivalName || '对手'} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`)
+        addRow((globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗"), `我方 ${displayRoll.rule || '2d6'} [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`)
       } else {
         addRow(
-          '骰面算式',
-          `${displayRoll.rule || '2d6'} 原骰 [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total}（目标${displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${displayRoll.target === undefined ? '—' : displayRoll.target}）`
+          (globalThis.__dshTavernT?.("fateDiceWidgets.024fcbb1") ?? "骰面算式"),
+          (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.9672b270", { p0: displayRoll.rule || '2d6', p1: (displayRoll.dice || []).join(', '), p2: displayRoll.total, p3: displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ ', p4: displayRoll.target === undefined ? '—' : displayRoll.target }) : (`${displayRoll.rule || '2d6'} 原骰 [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total}（目标${displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${displayRoll.target === undefined ? '—' : displayRoll.target}）`))
         )
       }
       const breakdown = displayRoll.modifierBreakdown || {}
       const skillBonus = fdNumber(breakdown.skillBonus ?? displayRoll.skillBonus, 0)
       addRow(
-        '能力修正',
-        `${displayRoll.check || '检定'} ${skillBonus >= 0 ? '+' : ''}${skillBonus}${displayRoll.modifier ? `（环境/基调修正 ${displayRoll.modifier > 0 ? '+' : ''}${displayRoll.modifier}）` : ''}`
+        (globalThis.__dshTavernT?.("fateDiceWidgets.439b875e") ?? "能力修正"),
+        `${displayRoll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${skillBonus >= 0 ? '+' : ''}${skillBonus}${displayRoll.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b2660170", { p0: displayRoll.modifier > 0 ? '+' : '', p1: displayRoll.modifier }) : (`（环境/基调修正 ${displayRoll.modifier > 0 ? '+' : ''}${displayRoll.modifier}）`)) : ''}`
       )
       const factors = fdCollectResistanceFactors(displayRoll)
       if (factors.length) {
-        dl.appendChild(fdEl(doc, 'dt', 'fd-turn-dt', '外部阻力'))
+        dl.appendChild(fdEl(doc, 'dt', 'fd-turn-dt', (globalThis.__dshTavernT?.("fateDiceWidgets.cc179c2c") ?? "外部阻力")))
         const ddFactors = fdEl(doc, 'dd', 'fd-turn-dd')
         const row = fdEl(doc, 'div', 'fd-factor-row')
         factors.forEach(f => row.appendChild(fdEl(doc, 'span', 'fd-factor-chip', `${f.label} ${f.delta}`)))
@@ -14968,28 +13454,28 @@ function fdMountImperativeFloorHeaders(ui) {
       if (damper) {
         const quota = damper.quota || damper.quotaSync || ''
         addRow(
-          '叙事阻尼器',
-          `${damper.applied === false ? '未联动' : '双向联动'}${quota ? ` · 配额 ${quota}` : ''}${damper.reason ? ` · ${damper.reason}` : ''}`
+          (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"),
+          `${damper.applied === false ? (globalThis.__dshTavernT?.("fateDiceWidgets.9734c667") ?? "未联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.86cd6a9d") ?? "双向联动")}${quota ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.50b34f89", { p0: quota }) : (` · 配额 ${quota}`)) : ''}${damper.reason ? ` · ${damper.reason}` : ''}`
         )
       }
-      addRow('难度理由', `${displayRoll.difficultyLabel || '判定'} · ${displayRoll.reason || 'AI 综合评定'}`)
+      addRow((globalThis.__dshTavernT?.("fateDiceWidgets.9225f6ca") ?? "难度理由"), `${displayRoll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")} · ${displayRoll.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.51f0e09e") ?? "AI 综合评定")}`)
       const deltaText = fdFormatProfileChanges(record.profileChanges)
       if (deltaText) {
-        addRow('能力演进', `✦ ${deltaText}`)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.1404c3e8") ?? "能力演进"), `✦ ${deltaText}`)
       }
       panel.appendChild(dl)
 
       const rerollState = record.rerollState && typeof record.rerollState === 'object'
         ? record.rerollState
-        : { allowed: false, reason: '本轮骰点已锁定' }
+        : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定") }
 
       if (isStreaming) {
-        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', '⏳ 正文正在按上述真骰结果生成；生成完成后可在此执行逆命重投或孤注一掷'))
+        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', (globalThis.__dshTavernT?.("fateDiceWidgets.db85651d") ?? "⏳ 正文正在按上述真骰结果生成；生成完成后可在此执行逆命重投或孤注一掷")))
       } else if (rerollState.allowed) {
         const bar = fdEl(doc, 'div', 'fd-reroll-bar is-compact')
         const prompt = fdEl(doc, 'div', 'fd-reroll-prompt')
-        prompt.appendChild(fdEl(doc, 'span', '', '⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）'))
-        prompt.appendChild(fdEl(doc, 'span', 'fd-hint', '蓄力移出按钮可取消 · 重投后点「重新生成正文」生效'))
+        prompt.appendChild(fdEl(doc, 'span', '', (globalThis.__dshTavernT?.("fateDiceWidgets.e4198e70") ?? "⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）")))
+        prompt.appendChild(fdEl(doc, 'span', 'fd-hint', (globalThis.__dshTavernT?.("fateDiceWidgets.0b109949") ?? "蓄力移出按钮可取消 · 重投后点「重新生成正文」生效")))
         bar.appendChild(prompt)
 
         const grid = fdEl(doc, 'div', 'fd-reroll-grid')
@@ -15012,22 +13498,22 @@ function fdMountImperativeFloorHeaders(ui) {
                   roll: nextRoll,
                   rolls: Array.isArray(data.rolls) && data.rolls.length ? data.rolls : [nextRoll],
                   fate: data.fate || fate,
-                  rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+                  rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
                 }
                 fdRememberTurnRecord(activeId, effectiveTurn, entry.record)
                 /* 重投同样是「结果一到就投」：中央爆发，胶囊里只更新静态骰面 */
                 fdPlayFloorRollAnim(entry.article, entry, animRoll, entry.record.animation, { power })
                 entry.rerollHint = data.mode === 'push'
-                  ? '🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情'
-                  : '✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情'
+                  ? (globalThis.__dshTavernT?.("fateDiceWidgets.b34bdf32") ?? "🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情")
+                  : (globalThis.__dshTavernT?.("fateDiceWidgets.4876ae9b") ?? "✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情")
               } else {
                 if (data && data.rerollState) {
                   entry.record = { ...(entry.record || {}), fate: data.fate || fate, rerollState: data.rerollState }
                 }
-                entry.rerollHint = (data && data.error) || (res && res.error) || '当前条件不允许重投'
+                entry.rerollHint = (data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投")
               }
             })
-            .catch(() => { entry.rerollHint = '手动重投失败' })
+            .catch(() => { entry.rerollHint = (globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败") })
             .finally(() => {
               entry.rerolling = false
               renderEntry(entry)
@@ -15058,30 +13544,30 @@ function fdMountImperativeFloorHeaders(ui) {
           const maxPoints = fdNumber(rerollState.fateMax, fate.max)
           grid.appendChild(buildRerollBtn(
             'is-fate',
-            entry.rerolling ? '⏳ 重投中…' : '✦ 逆命重投',
-            `-1 点 · 余 ${remPoints}/${maxPoints} ▸`,
-            '无恶化与挂彩惩罚 · 长按按钮可聚能蓄力',
-            '消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活 3D 星晶旋涡蓄力，移出取消）',
+            entry.rerolling ? (globalThis.__dshTavernT?.("fateDiceWidgets.23868204") ?? "⏳ 重投中…") : (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"),
+            (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.920e6b5e", { p0: remPoints, p1: maxPoints }) : (`-1 点 · 余 ${remPoints}/${maxPoints} ▸`)),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.3c3e3016") ?? "无恶化与挂彩惩罚 · 长按按钮可聚能蓄力"),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.21be8638") ?? "消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活 3D 星晶旋涡蓄力，移出取消）"),
             'fate'
           ))
         }
 
         grid.appendChild(buildRerollBtn(
           'is-push',
-          entry.rerolling ? '⏳ 搏命中…' : '🔥 孤注一掷',
-          '0 点 · 成王败寇 ▸',
-          '败则恶化大失败 · 长按按钮可熔炉蓄力',
-          '不耗命运点强行一搏（点按即投；长按按钮激活 3D 焚天熔炉蓄力，移出取消）',
+          entry.rerolling ? (globalThis.__dshTavernT?.("fateDiceWidgets.79e77fba") ?? "⏳ 搏命中…") : (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.62a1cbf9") ?? "0 点 · 成王败寇 ▸"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.5105693b") ?? "败则恶化大失败 · 长按按钮可熔炉蓄力"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.ef6df746") ?? "不耗命运点强行一搏（点按即投；长按按钮激活 3D 焚天熔炉蓄力，移出取消）"),
           'push'
         ))
 
         bar.appendChild(grid)
-        bar.appendChild(fdEl(doc, 'div', 'fd-reroll-foot', entry.rerollHint || '直接点「重新生成正文」将强制复用原骰点；不重投认栽可攒回命运点'))
+        bar.appendChild(fdEl(doc, 'div', 'fd-reroll-foot', entry.rerollHint || (globalThis.__dshTavernT?.("fateDiceWidgets.e80234c2") ?? "直接点「重新生成正文」将强制复用原骰点；不重投认栽可攒回命运点")))
         panel.appendChild(bar)
       } else if (entry.rerollHint) {
         panel.appendChild(fdEl(doc, 'div', 'fd-reroll-done is-compact', entry.rerollHint))
       } else {
-        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', `🔒 ${rerollState.reason || '本轮骰点已锁定'}`))
+        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', `🔒 ${rerollState.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定")}`))
       }
     } else {
       panel.appendChild(fdEl(
@@ -15089,8 +13575,8 @@ function fdMountImperativeFloorHeaders(ui) {
         'div',
         'fd-hint',
         setupReason
-          ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。'
-          : ((judged && judged.reason) || '本轮行动无显著不确定性，免于投骰。')
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
+          : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))
       ))
     }
 
@@ -15374,39 +13860,39 @@ function StatusDiceSection(props) {
 
   return h('div', { className: 'fd-root fd-status' },
     h('div', { className: 'fd-badge-row' },
-      h(FdBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? '🎲 已开启' : '🎲 已关闭'),
+      h(FdBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? (globalThis.__dshTavernT?.("fateDiceWidgets.f661e419") ?? "🎲 已开启") : (globalThis.__dshTavernT?.("fateDiceWidgets.3bca4a14") ?? "🎲 已关闭")),
       h(FdBadge, { tone: judgeReady ? 'ok' : 'warn' },
         judgeReady
-          ? `⚡ 决策模型 ${current.judgeStatus.provider || '就绪'}`
-          : '⚠️ 待配决策模型'),
+          ? `⚡ 决策模型 ${current.judgeStatus.provider || (globalThis.__dshTavernT?.("fateDiceWidgets.b796f2d4") ?? "就绪")}`
+          : (globalThis.__dshTavernT?.("fateDiceWidgets.08b9335b") ?? "⚠️ 待配决策模型")),
       h(FdBadge, { tone: current.damper && current.damper.linkage ? 'ok' : 'off' },
-        current.damper && current.damper.linkage ? '⛓ 阻尼联动' : '⛓ 阻尼未联动'),
-      h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, `✦ 命运点 ${fate.points}/${fate.max}`)),
+        current.damper && current.damper.linkage ? (globalThis.__dshTavernT?.("fateDiceWidgets.9a421c0a") ?? "⛓ 阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.2df54670") ?? "⛓ 阻尼未联动")),
+      h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`)))),
     !enabled
       ? h('div', { className: 'fd-guide-banner is-lite', role: 'note' },
         h('div', { className: 'fd-guide-banner-step' },
-          '在「命运之骰」面板标题旁可开启检定'))
+          (globalThis.__dshTavernT?.("fateDiceWidgets.21a272e2") ?? "在「命运之骰」面板标题旁可开启检定")))
       : (judgeReady
         ? null
         : h('div', { className: 'fd-guide-banner is-lite', role: 'note' },
           h('div', { className: 'fd-guide-banner-step' },
-            '需前往「设置 › 叙事阻尼器」配置决策模型与 API Key 后方可启用 AI 自动检定'))),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.6ce1e356") ?? "需前往「设置 › 叙事阻尼器」配置决策模型与 API Key 后方可启用 AI 自动检定")))),
     h('div', { className: 'fd-stat-grid' },
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.total || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '累计检定')),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("common.f81a7446") ?? "累计检定"))),
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.good || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '大成功+成功')),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceWidgets.92d666db") ?? "大成功+成功"))),
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.bad || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '代价+失手'))),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceWidgets.971d9cb1") ?? "代价+失手")))),
     recent.length
       ? h('div', { className: 'fd-list' },
         recent.map(item => h('div', { key: `${item.turn}-${item.rolledAt}`, className: 'fd-list-item' },
-          h('span', null, `第 ${item.turn} 轮 · ${item.check}`),
-          h('span', { className: 'fd-hint' }, item.hidden ? '暗骰' : `${item.total} ${item.tierLabel}`))))
-      : h('div', { className: 'fd-hint' }, '本局尚无检定记录，发送一轮行动后开始记录'))
+          h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.7eea25f7", { p0: item.turn, p1: item.check }) : (`第 ${item.turn} 轮 · ${item.check}`))),
+          h('span', { className: 'fd-hint' }, item.hidden ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : `${item.total} ${item.tierLabel}`))))
+      : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.06acebdd") ?? "本局尚无检定记录，发送一轮行动后开始记录")))
 }
 
 /* ===== src/client/pre-send-gate.js ===== */
@@ -15421,9 +13907,9 @@ function StatusDiceSection(props) {
 
 const FD_GATE_STATE = 'pre-send-gate'
 const FD_GATE_ACTION_LABEL = {
-  fate: '✦ 正在逆命重投…',
-  push: '🔥 正在孤注一掷…',
-  accept: '已记录：照常按原骰点发送正文…'
+  fate: (globalThis.__dshTavernT?.("fateDicePreSendGate.e65830cd") ?? "✦ 正在逆命重投…"),
+  push: (globalThis.__dshTavernT?.("fateDicePreSendGate.2c4614d2") ?? "🔥 正在孤注一掷…"),
+  accept: (globalThis.__dshTavernT?.("fateDicePreSendGate.8341dc2a") ?? "已记录：照常按原骰点发送正文…")
 }
 
 const fdPreSendGate = {
@@ -15473,10 +13959,10 @@ function fdRollFromGatePayload(payload) {
   if (!payload || !payload.tier) return null
   return {
     rule: payload.rule || '2d6',
-    check: payload.check || payload.skillName || '行动',
+    check: payload.check || payload.skillName || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"),
     skillName: payload.skillName || '',
     tier: payload.tier || 'failure',
-    tierLabel: payload.tierLabel || (payload.tier === 'fumble' ? '大失败' : '失败'),
+    tierLabel: payload.tierLabel || (payload.tier === 'fumble' ? (globalThis.__dshTavernT?.("common.b151dbbb") ?? "大失败") : (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")),
     total: payload.total,
     target: payload.target,
     dice: Array.isArray(payload.dice) ? payload.dice.slice() : [],
@@ -15566,13 +14052,13 @@ function fdGateDiceText(payload) {
   const modifier = fdNumber(payload.modifier, 0)
   const modText = modifier ? (modifier > 0 ? ` +${modifier}` : ` ${modifier}`) : ''
   const total = payload.total === undefined || payload.total === null ? '' : ` = ${payload.total}`
-  const target = payload.target === undefined || payload.target === null ? '' : ` vs 目标 ${payload.target}`
+  const target = payload.target === undefined || payload.target === null ? '' : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.3ee025d4", { p0: payload.target }) : (` vs 目标 ${payload.target}`))
   return [rule, dice + modText + total + target].filter(Boolean).join(' · ')
 }
 
 function fdGateBodyText(payload) {
   if (!payload) return ''
-  const check = [payload.skillName, payload.check].filter(Boolean)[0] || '行动检定'
+  const check = [payload.skillName, payload.check].filter(Boolean)[0] || (globalThis.__dshTavernT?.("fateDicePreSendGate.80df67b7") ?? "行动检定")
   const difficulty = String(payload.difficultyLabel || '').trim()
   return difficulty ? `${check} · ${difficulty}` : check
 }
@@ -15586,7 +14072,7 @@ function fdEnsureGateRoot() {
   root.setAttribute('role', 'dialog')
   root.setAttribute('aria-modal', 'true')
   root.setAttribute('aria-live', 'polite')
-  root.setAttribute('aria-label', '检定失败：是否逆命重投')
+  root.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDicePreSendGate.00c785e2") ?? "检定失败：是否逆命重投"))
   root.hidden = true
   document.body.appendChild(root)
   fdPreSendGate.root = root
@@ -15619,7 +14105,7 @@ function fdTickGateCountdown() {
   const node = fdGateCountNode()
   if (!node) return
   const left = fdGateSecondsLeft(payload)
-  node.textContent = left > 0 ? `${left}s 后自动接受` : '超时：正在按原骰点发送…'
+  node.textContent = left > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.892d2d0f", { p0: left }) : (`${left}s 后自动接受`)) : (globalThis.__dshTavernT?.("fateDicePreSendGate.3e7c6d6b") ?? "超时：正在按原骰点发送…")
   if (left > 0) return
   fdStopGateTicker()
   /* 兜底：宿主已收口或请求被中断时状态可能不再更新，超时后自行收掉覆层，绝不把界面钉死 */
@@ -15638,7 +14124,7 @@ function fdSetGateBusy(busy, action) {
     btn.disabled = Boolean(busy)
   })
   const hint = root.querySelector('.fd-presend-hint')
-  if (hint && busy) hint.textContent = FD_GATE_ACTION_LABEL[action] || '正在提交选择…'
+  if (hint && busy) hint.textContent = FD_GATE_ACTION_LABEL[action] || (globalThis.__dshTavernT?.("fateDicePreSendGate.00ba3f95") ?? "正在提交选择…")
 }
 
 function fdSetGateNotice(text) {
@@ -15685,7 +14171,7 @@ async function fdResolvePreSendGate(action, power) {
       try { activeStage.cancelButtonCharge() } catch {}
     }
     fdSetGateBusy(false, '')
-    fdSetGateNotice((data && data.error) || (res && res.error) || '宿主未响应这次选择，请再点一次')
+    fdSetGateNotice((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDicePreSendGate.897778b3") ?? "宿主未响应这次选择，请再点一次"))
     return
   }
   /* 接受命运后宿主立即放行：不等 SSE 回推即可收起覆层并让剧场谢幕；重投则在 live-roll 到达时无缝抛新骰 */
@@ -15748,8 +14234,8 @@ function fdRenderPreSendGate(payload) {
   card.appendChild(fdGateEl('div', 'fd-presend-rail'))
 
   const top = fdGateEl('div', 'fd-presend-top')
-  top.appendChild(fdGateEl('span', 'fd-presend-seal ' + tone, isFumble ? '💀 大失败' : '⚠️ 失败'))
-  top.appendChild(fdGateEl('span', 'fd-presend-title', payload.rollCount > 1 ? `本轮共 ${payload.rollCount} 项判定 · 正文还没发送` : '骰已落定 · 正文还没发送'))
+  top.appendChild(fdGateEl('span', 'fd-presend-seal ' + tone, isFumble ? (globalThis.__dshTavernT?.("fateDicePreSendGate.e93595ec") ?? "💀 大失败") : (globalThis.__dshTavernT?.("fateDicePreSendGate.5ce55fca") ?? "⚠️ 失败")))
+  top.appendChild(fdGateEl('span', 'fd-presend-title', payload.rollCount > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.3d1b50d3", { p0: payload.rollCount }) : (`本轮共 ${payload.rollCount} 项判定 · 正文还没发送`)) : (globalThis.__dshTavernT?.("fateDicePreSendGate.7f37fee3") ?? "骰已落定 · 正文还没发送")))
   const count = fdGateEl('span', 'fd-presend-count', '')
   top.appendChild(count)
   card.appendChild(top)
@@ -15768,7 +14254,7 @@ function fdRenderPreSendGate(payload) {
       const btn = fdGateEl(
         'button',
         'fd-multi-tab' + (idx === fdPreSendGate.selectedRollIndex ? ' is-active' : ''),
-        `#${idx + 1} ${item.check || '检定'} · ${item.tierLabel || '失败'}`
+        `#${idx + 1} ${item.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · ${item.tierLabel || (globalThis.__dshTavernT?.("common.3e3c8068") ?? "失败")}`
       )
       btn.type = 'button'
       btn.setAttribute('data-tier', item.tier || 'failure')
@@ -15789,7 +14275,7 @@ function fdRenderPreSendGate(payload) {
   card.appendChild(fdGateEl(
     'div',
     'fd-presend-fate',
-    `✦ 命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`
+    (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.77790a9d", { p0: points, p1: maxPoints }) : (`✦ 命运点 ${points}/${maxPoints} · 本轮限重投 1 次 · 拒绝重投将按失败推进正文`))
   ))
 
   const notice = fdGateEl('div', 'fd-presend-notice', payload.error || '')
@@ -15804,10 +14290,10 @@ function fdRenderPreSendGate(payload) {
     'fd-presend-actions' + (showFateSlot && showPushSlot ? ' has-pair' : '')
   )
   if (modes.includes('fate')) {
-    const fateLabel = '✦ 逆命重投 · -1 命运点'
+    const fateLabel = (globalThis.__dshTavernT?.("fateDicePreSendGate.4c28b083") ?? "✦ 逆命重投 · -1 命运点")
     const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate fd-hold-btn')
     fateBtn.type = 'button'
-    fateBtn.title = `消耗 1 点命运点稳妥重掷（当前 ${points}/${maxPoints}）；长按可聚能蓄力`
+    fateBtn.title = (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDicePreSendGate.935ee12f", { p0: points, p1: maxPoints }) : (`消耗 1 点命运点稳妥重掷（当前 ${points}/${maxPoints}）；长按可聚能蓄力`))
     fateBtn.appendChild(fdGateEl('span', 'fd-reroll-btn-title', fateLabel))
     if (typeof fdAttachHoldChargeToDomBtn === 'function') {
       fdAttachHoldChargeToDomBtn(fateBtn, {
@@ -15821,16 +14307,16 @@ function fdRenderPreSendGate(payload) {
     }
     actions.appendChild(fateBtn)
   } else if (points <= 0) {
-    const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate', '✦ 命运点已耗尽')
+    const fateBtn = fdGateEl('button', 'fd-presend-btn is-fate', (globalThis.__dshTavernT?.("fateDicePreSendGate.e13ba2f0") ?? "✦ 命运点已耗尽"))
     fateBtn.type = 'button'
     fateBtn.disabled = true
     actions.appendChild(fateBtn)
   }
   if (showPushSlot) {
-    const pushLabel = '🔥 孤注一掷 · 0 点'
+    const pushLabel = (globalThis.__dshTavernT?.("fateDicePreSendGate.e427c4c3") ?? "🔥 孤注一掷 · 0 点")
     const pushBtn = fdGateEl('button', 'fd-presend-btn is-push fd-hold-btn')
     pushBtn.type = 'button'
-    pushBtn.title = '不耗命运点强行一搏：失败会恶化为大失败，成功也要背负挂彩/透支代价；长按可熔炉蓄力'
+    pushBtn.title = (globalThis.__dshTavernT?.("fateDicePreSendGate.1529f5be") ?? "不耗命运点强行一搏：失败会恶化为大失败，成功也要背负挂彩/透支代价；长按可熔炉蓄力")
     pushBtn.appendChild(fdGateEl('span', 'fd-reroll-btn-title', pushLabel))
     if (typeof fdAttachHoldChargeToDomBtn === 'function') {
       fdAttachHoldChargeToDomBtn(pushBtn, {
@@ -15844,14 +14330,14 @@ function fdRenderPreSendGate(payload) {
     }
     actions.appendChild(pushBtn)
   }
-  const acceptBtn = fdGateEl('button', 'fd-presend-btn is-accept', '接受命运 · 直接生成')
+  const acceptBtn = fdGateEl('button', 'fd-presend-btn is-accept', (globalThis.__dshTavernT?.("fateDicePreSendGate.5155a42b") ?? "接受命运 · 直接生成"))
   acceptBtn.type = 'button'
-  acceptBtn.title = '按本次失败结果照常推进正文，之后仍可在楼层胶囊里重投'
+  acceptBtn.title = (globalThis.__dshTavernT?.("fateDicePreSendGate.46c98de0") ?? "按本次失败结果照常推进正文，之后仍可在楼层胶囊里重投")
   acceptBtn.addEventListener('click', () => fdResolvePreSendGate('accept', 0))
   actions.appendChild(acceptBtn)
   card.appendChild(actions)
 
-  card.appendChild(fdGateEl('div', 'fd-presend-hint', '正文请求被按住，你选完才发送 · 长按重投可聚能蓄力'))
+  card.appendChild(fdGateEl('div', 'fd-presend-hint', (globalThis.__dshTavernT?.("fateDicePreSendGate.1578eea2") ?? "正文请求被按住，你选完才发送 · 长按重投可聚能蓄力")))
   root.appendChild(card)
 
   if (typeof fdEnsureFloorRollForGate === 'function') {
@@ -16059,15 +14545,15 @@ function fdMountPreSendGate(ui) {
  * ------------------------------------------------------------------ */
 
 function fdToastResult(res, localNote) {
-  if (!res) return localNote || '已保存'
-  if (res.ok) return '已保存并同步宿主'
-  return (localNote || '已保存到本地浏览器') + '（宿主接口不可用：' + String(res.error || '未实现') + '）'
+  if (!res) return localNote || (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存")
+  if (res.ok) return (globalThis.__dshTavernT?.("fateDiceWorkbench.783abf68") ?? "已保存并同步宿主")
+  return (localNote || (globalThis.__dshTavernT?.("fateDiceWorkbench.a376ab0a") ?? "已保存到本地浏览器")) + (globalThis.__dshTavernT?.("fateDiceWorkbench.f00a8a2e") ?? "（宿主接口不可用：") + String(res.error || (globalThis.__dshTavernT?.("fateDiceWorkbench.28d80ffd") ?? "未实现")) + '）'
 }
 
 function fdLocalRollExpression(expression) {
   const text = String(expression || '').trim().toLowerCase().replace(/\s+/g, '')
   const match = /^(\d*)d(\d+)([+-]\d+)?$/.exec(text)
-  if (!match) return { ok: false, error: '表达式格式应为 NdM±K，例如 2d6+1 / 1d20 / 1d100' }
+  if (!match) return { ok: false, error: (globalThis.__dshTavernT?.("fateDiceWorkbench.8c47845f") ?? "表达式格式应为 NdM±K，例如 2d6+1 / 1d20 / 1d100") }
   const count = fdClamp(match[1] === '' ? 1 : Number(match[1]), 1, 20)
   const sides = fdClamp(Number(match[2]), 2, 100)
   const bonus = match[3] ? Number(match[3]) : 0
@@ -16102,12 +14588,12 @@ function FreeRollCard(props) {
       if (res.ok && res.data && res.data.result) {
         setResult(res.data.result)
         if (injectAsEncounter && typeof onEncounterChange === 'function') onEncounterChange(res.data.result)
-        if (injectAsEncounter && notify) notify(`已挂载下轮局势骰：${res.data.result.expression} = ${res.data.result.total}`)
+        if (injectAsEncounter && notify) notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.756ce202", { p0: res.data.result.expression, p1: res.data.result.total }) : (`已挂载下轮局势骰：${res.data.result.expression} = ${res.data.result.total}`)))
       } else {
         const local = fdLocalRollExpression(expression)
         if (local.ok) {
           setResult(local.result)
-          if (notify) notify('宿主未响应，已用本地真随机模拟投掷')
+          if (notify) notify((globalThis.__dshTavernT?.("fateDiceWorkbench.8dba4c2f") ?? "宿主未响应，已用本地真随机模拟投掷"))
         } else if (notify) notify(local.error)
       }
     }).finally(() => setBusy(false))
@@ -16117,7 +14603,7 @@ function FreeRollCard(props) {
     if (!gameId) return
     fdFreeRoll(ui, gameId, '', { clearEncounter: true }).then(() => {
       if (typeof onEncounterChange === 'function') onEncounterChange(null)
-      if (notify) notify('已取消下轮局势骰挂载')
+      if (notify) notify((globalThis.__dshTavernT?.("fateDiceWorkbench.384226ff") ?? "已取消下轮局势骰挂载"))
     })
   }
 
@@ -16140,33 +14626,33 @@ function FreeRollCard(props) {
   const previewRoll = result || idlePreview
 
   return h(FdCollapse, {
-    title: '🎲 自由骰 / 局势奇遇骰',
-    sub: pendingEncounter ? `已挂载下轮局势：${pendingEncounter.expression}=${pendingEncounter.total}` : '默认折叠 · 支持长按蓄力与下轮局势注入',
+    title: (globalThis.__dshTavernT?.("fateDiceWorkbench.ff7f311f") ?? "🎲 自由骰 / 局势奇遇骰"),
+    sub: pendingEncounter ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.c47165d3", { p0: pendingEncounter.expression, p1: pendingEncounter.total }) : (`已挂载下轮局势：${pendingEncounter.expression}=${pendingEncounter.total}`)) : (globalThis.__dshTavernT?.("fateDiceWorkbench.d686c6e3") ?? "默认折叠 · 支持长按蓄力与下轮局势注入"),
     right: h(FdHelp, {
-      title: '自由骰与局势奇遇骰',
+      title: (globalThis.__dshTavernT?.("fateDiceWorkbench.6604562a") ?? "自由骰与局势奇遇骰"),
       text: [
-        '支持 ndm 与加减修正量表达式，例如 2d6+1、1d20、3d10-2：前缀为骰子个数，d 后为面数，后面可跟 +N / -N。',
-        '点击「投掷」即刻出点；长按「投掷」按钮可激活 3D 引力聚能旋涡蓄力，松手爆发投出（蓄力途中移出按钮可无损取消）。',
-        '打开「挂载为下轮局势 / 奇遇骰」后，在赶路、探索或休整轮次投出一骰（高点=顺风奇遇、低点=突发波折或险兆），结果会自动注入下一轮环境上下文，消费后自动清空。'
+        (globalThis.__dshTavernT?.("fateDiceWorkbench.f270cfde") ?? "支持 ndm 与加减修正量表达式，例如 2d6+1、1d20、3d10-2：前缀为骰子个数，d 后为面数，后面可跟 +N / -N。"),
+        (globalThis.__dshTavernT?.("fateDiceWorkbench.77b43f2d") ?? "点击「投掷」即刻出点；长按「投掷」按钮可激活 3D 引力聚能旋涡蓄力，松手爆发投出（蓄力途中移出按钮可无损取消）。"),
+        (globalThis.__dshTavernT?.("fateDiceWorkbench.bb89d369") ?? "打开「挂载为下轮局势 / 奇遇骰」后，在赶路、探索或休整轮次投出一骰（高点=顺风奇遇、低点=突发波折或险兆），结果会自动注入下一轮环境上下文，消费后自动清空。")
       ]
     })
   },
   gameId
     ? h(FdRow, {
       plain: true,
-      title: '作为下轮局势 / 奇遇骰注入',
-      sub: asEncounter ? '投出后自动附入下轮场景上下文（适合赶路/探索）' : '仅娱乐展示，不写入任何对话上下文'
-    }, h(FdSwitch, { on: asEncounter, label: '作为下轮局势 / 奇遇骰注入', onChange: setAsEncounter }))
+      title: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"),
+      sub: asEncounter ? (globalThis.__dshTavernT?.("fateDiceWorkbench.7f535e65") ?? "投出后自动附入下轮场景上下文（适合赶路/探索）") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1a8d55a8") ?? "仅娱乐展示，不写入任何对话上下文")
+    }, h(FdSwitch, { on: asEncounter, label: (globalThis.__dshTavernT?.("fateDiceWorkbench.cf03ffec") ?? "作为下轮局势 / 奇遇骰注入"), onChange: setAsEncounter }))
     : null,
   pendingEncounter
     ? h('div', { className: 'fd-profile-delta' },
-      `✦ 下轮已挂载局势骰：${pendingEncounter.expression} = ${pendingEncounter.total}（下轮发送行动时自动生效）`,
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.0d8964cf", { p0: pendingEncounter.expression, p1: pendingEncounter.total }) : (`✦ 下轮已挂载局势骰：${pendingEncounter.expression} = ${pendingEncounter.total}（下轮发送行动时自动生效）`)),
       h('button', {
         type: 'button',
         className: 'fd-chip',
         style: { marginLeft: '8px' },
         onClick: clearEncounter
-      }, '取消挂载'))
+      }, (globalThis.__dshTavernT?.("fateDiceWorkbench.6ebc36f3") ?? "取消挂载")))
     : null,
   h('div', { className: 'fd-btn-row' },
     ['2d6+1', '1d20', '1d100', '2d6', '1d6'].map(item => h(FdChip, {
@@ -16176,7 +14662,7 @@ function FreeRollCard(props) {
   h('div', { className: 'fd-btn-row' },
     h('div', { style: { flex: '1 1 140px' } }, h(FdText, {
       value: expr,
-      placeholder: '骰子表达式，如 2d6+1 / 1d20 / 1d100',
+      placeholder: (globalThis.__dshTavernT?.("fateDiceWorkbench.71e07d6c") ?? "骰子表达式，如 2d6+1 / 1d20 / 1d100"),
       mono: true,
       onChange: setExpr
     })),
@@ -16184,9 +14670,9 @@ function FreeRollCard(props) {
       type: 'button',
       className: 'fd-btn is-primary fd-hold-btn' + (holdCharge.charging ? ' is-charging' : ''),
       disabled: busy,
-      title: '点击即投；长按按钮可激活 3D 旋涡蓄力，移出按钮取消',
+      title: (globalThis.__dshTavernT?.("fateDiceWorkbench.81ac996f") ?? "点击即投；长按按钮可激活 3D 旋涡蓄力，移出按钮取消"),
       ...holdCharge.bindProps
-    }, busy ? '投掷中…' : (holdCharge.charging ? `⚡ 蓄力 ${holdCharge.chargePct}%` : '🎲 投掷 (长按蓄力)'))),
+    }, busy ? (globalThis.__dshTavernT?.("fateDiceWorkbench.72838168") ?? "投掷中…") : (holdCharge.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.068274c4", { p0: holdCharge.chargePct }) : (`⚡ 蓄力 ${holdCharge.chargePct}%`)) : (globalThis.__dshTavernT?.("fateDiceWorkbench.d679191c") ?? "🎲 投掷 (长按蓄力)")))),
   previewRoll
     ? h(Fd3DDiceStage, {
       roll: previewRoll,
@@ -16202,7 +14688,7 @@ function FreeRollCard(props) {
     ? h('div', { className: 'fd-row' },
       h('div', { className: 'fd-row-main' },
         h('span', { className: 'fd-row-title' }, `${result.expression} = ${result.total}`),
-        h('span', { className: 'fd-row-sub' }, `骰面 [${(result.dice || []).join(', ')}]${result.bonus ? (result.bonus > 0 ? ' +' : ' ') + result.bonus : ''}${result.local ? ' · 本地模拟' : ''}`)),
+        h('span', { className: 'fd-row-sub' }, `骰面 [${(result.dice || []).join(', ')}]${result.bonus ? (result.bonus > 0 ? ' +' : ' ') + result.bonus : ''}${result.local ? (globalThis.__dshTavernT?.("fateDiceWorkbench.a0c49b3e") ?? " · 本地模拟") : ''}`)),
       h('div', { className: 'fd-die-stage' },
         (result.dice || []).slice(0, 3).map((face, idx) => h(DieGlyph, {
           key: idx,
@@ -16210,7 +14696,7 @@ function FreeRollCard(props) {
           label: face,
           tier: 'success'
         }))))
-    : h('div', { className: 'fd-hint' }, '仅输入骰子表达式，不涉及剧情行动文本 · 长按「投掷」按钮可体验 3D 蓄力甩投'))
+    : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceWorkbench.1667b785") ?? "仅输入骰子表达式，不涉及剧情行动文本 · 长按「投掷」按钮可体验 3D 蓄力甩投")))
 }
 
 /* 决策模型未就绪时的醒目引导横幅：常驻在「检定与能力」页首，可收起详情但保留横幅 */
@@ -16222,13 +14708,13 @@ function DecisionModelGuideBanner(props) {
 
   const invalidConfig = judge.reason === 'INVALID_CONFIG'
   const title = invalidConfig
-    ? '⚠️ 决策模型配置地址无效：需在「叙事阻尼器」中修正后才能使用 AI 检定'
-    : '⚠️ 需先在「叙事阻尼器」中设置决策模型才能使用 AI 检定'
+    ? (globalThis.__dshTavernT?.("fateDiceWorkbench.309546ce") ?? "⚠️ 决策模型配置地址无效：需在「叙事阻尼器」中修正后才能使用 AI 检定")
+    : (globalThis.__dshTavernT?.("fateDiceWorkbench.5ba08d27") ?? "⚠️ 需先在「叙事阻尼器」中设置决策模型才能使用 AI 检定")
   const steps = [
-    '1. 打开酒馆左侧/顶栏「设置 › 叙事阻尼器」；',
-    '2. 选择决策模型提供方（如 gemini / jev / openai-compatible），填入模型与 API Key 并点击「测试连接」；',
-    '3. 配好密钥后命运之骰即可直接复用该模型自动判难与选技能（无需强行打开「启用叙事阻尼器」拦截开关也能独立使用；若开启阻尼器则自动合并为单趟请求并双向联动配额）；',
-    '4. 若暂不想配置决策模型，也可前往「检定设置」开启「宿命序列真骰带」实现零小模型开销的多检定。'
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.2156f315") ?? "1. 打开酒馆左侧/顶栏「设置 › 叙事阻尼器」；"),
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.0b8fa762") ?? "2. 选择决策模型提供方（如 gemini / jev / openai-compatible），填入模型与 API Key 并点击「测试连接」；"),
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.c977a81e") ?? "3. 配好密钥后命运之骰即可直接复用该模型自动判难与选技能（无需强行打开「启用叙事阻尼器」拦截开关也能独立使用；若开启阻尼器则自动合并为单趟请求并双向联动配额）；"),
+    (globalThis.__dshTavernT?.("fateDiceWorkbench.137f0804") ?? "4. 若暂不想配置决策模型，也可前往「检定设置」开启「宿命序列真骰带」实现零小模型开销的多检定。")
   ]
 
   return h('div', { className: 'fd-guide-banner', role: 'alert' },
@@ -16240,15 +14726,15 @@ function DecisionModelGuideBanner(props) {
           primary: true,
           disabled: Boolean(checking),
           onClick: () => (typeof onRecheck === 'function' ? onRecheck() : undefined)
-        }, checking ? '检测中…' : '↻ 重新检测模型'),
-        h(FdChip, { onClick: () => setOpen(prev => !prev) }, open ? '收起详情' : '展开详情'))),
+        }, checking ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f2f55d74") ?? "检测中…") : (globalThis.__dshTavernT?.("fateDiceWorkbench.a7dad9b7") ?? "↻ 重新检测模型")),
+        h(FdChip, { onClick: () => setOpen(prev => !prev) }, open ? (globalThis.__dshTavernT?.("turnErrorControls.a86af73b") ?? "收起详情") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f43c288") ?? "展开详情")))),
     open
       ? h('div', { className: 'fd-guide-banner-steps' },
         steps.map((line, idx) => h('p', { key: idx, className: 'fd-guide-banner-step' }, line)))
       : h('div', { className: 'fd-guide-banner-meta' },
-        invalidConfig ? '配置地址无效：请检查该提供方的接口地址格式' : '尚未配置决策模型或 API Key'),
+        invalidConfig ? (globalThis.__dshTavernT?.("fateDiceWorkbench.5d3c410a") ?? "配置地址无效：请检查该提供方的接口地址格式") : (globalThis.__dshTavernT?.("fateDiceWorkbench.6a802209") ?? "尚未配置决策模型或 API Key")),
     judge.reason && !invalidConfig
-      ? h('div', { className: 'fd-guide-banner-meta' }, `诊断信息：${String(judge.reason)}`)
+      ? h('div', { className: 'fd-guide-banner-meta' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.ad9422c4", { p0: String(judge.reason) }) : (`诊断信息：${String(judge.reason)}`)))
       : null
   )
 }
@@ -16334,9 +14820,9 @@ function WorkbenchPanel(props) {
         const next = data || fdEmptyWorkbench()
         setView(next)
         const ready = Boolean(next.judgeStatus && next.judgeStatus.available)
-        notify(ready ? '⚡ 已连接决策模型' : '请确认已在「设置 › 叙事阻尼器」保存 API Key')
+        notify(ready ? (globalThis.__dshTavernT?.("fateDiceWorkbench.f3e897d1") ?? "⚡ 已连接决策模型") : (globalThis.__dshTavernT?.("fateDiceWorkbench.1f7405e7") ?? "请确认已在「设置 › 叙事阻尼器」保存 API Key"))
       })
-      .catch(() => notify('请确认已在「设置 › 叙事阻尼器」保存 API Key'))
+      .catch(() => notify((globalThis.__dshTavernT?.("fateDiceWorkbench.1f7405e7") ?? "请确认已在「设置 › 叙事阻尼器」保存 API Key")))
       .finally(() => setChecking(false))
   }
 
@@ -16359,7 +14845,7 @@ function WorkbenchPanel(props) {
 
     const run = () => fdPersistSettings(ui, outgoing)
       .then(res => {
-        if (!res || res.ok !== true) notify(fdToastResult(res, '改动已保存在本地浏览器'))
+        if (!res || res.ok !== true) notify(fdToastResult(res, (globalThis.__dshTavernT?.("fateDiceWorkbench.a63442e7") ?? "改动已保存在本地浏览器")))
         /* 宿主回包带权威全局设置时以宿主为准，但保留当前会话的 enabled 不被全局覆盖 */
         const hostSettings = res && res.ok && res.data && res.data.settings
         const current = viewRef.current && viewRef.current.settings
@@ -16371,7 +14857,7 @@ function WorkbenchPanel(props) {
         return merged
       })
       .catch(() => {
-        notify('改动已保存在本地浏览器')
+        notify((globalThis.__dshTavernT?.("fateDiceWorkbench.a63442e7") ?? "改动已保存在本地浏览器"))
         return merged
       })
 
@@ -16383,7 +14869,7 @@ function WorkbenchPanel(props) {
   const setEnabled = next => {
     const nextEnabled = Boolean(next)
     if (!hasGame) {
-      notify('请先进入任意对话后再开启或关闭命运之骰')
+      notify((globalThis.__dshTavernT?.("fateDiceWorkbench.19fc0cb6") ?? "请先进入任意对话后再开启或关闭命运之骰"))
       return Promise.resolve(false)
     }
     const base = (viewRef.current && viewRef.current.settings) || FD_DEFAULT_SETTINGS
@@ -16403,7 +14889,7 @@ function WorkbenchPanel(props) {
     const run = () => fdPersistBinding(ui, targetGameId, { enabled: nextEnabled })
       .then(res => {
         if (!res || res.ok !== true) {
-          notify(fdToastResult(res, '本局开关保存失败'))
+          notify(fdToastResult(res, (globalThis.__dshTavernT?.("fateDiceWorkbench.f9d27c1b") ?? "本局开关保存失败")))
           return nextEnabled
         }
         const hostEnabled = typeof res.data?.enabled === 'boolean'
@@ -16425,7 +14911,7 @@ function WorkbenchPanel(props) {
         return hostEnabled
       })
       .catch(() => {
-        notify('本局开关保存失败')
+        notify((globalThis.__dshTavernT?.("fateDiceWorkbench.f9d27c1b") ?? "本局开关保存失败"))
         return nextEnabled
       })
 
@@ -16436,11 +14922,11 @@ function WorkbenchPanel(props) {
   const setAutoCheck = next => {
     patch(prev => ({ autoCheck: next, binding: { ...prev.binding, autoCheck: next } }))
     if (!hasGame) {
-      notify('开关已记录：进入任意对话后生效')
+      notify((globalThis.__dshTavernT?.("fateDiceWorkbench.e5d67829") ?? "开关已记录：进入任意对话后生效"))
       return
     }
     fdPersistBinding(ui, gameId, { autoCheck: next })
-      .then(res => notify(fdToastResult(res, '开关已记录，进入对话后由宿主生效')))
+      .then(res => notify(fdToastResult(res, (globalThis.__dshTavernT?.("fateDiceWorkbench.bfa0d151") ?? "开关已记录，进入对话后由宿主生效"))))
   }
 
   const actions = {
@@ -16449,7 +14935,7 @@ function WorkbenchPanel(props) {
     setAutoCheck,
     setRule(rule) {
       patch(() => ({ rule }))
-      notify(`检定骰制已切换为 ${fdRuleMeta(rule).label}`)
+      notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWorkbench.bfdbcef8", { p0: fdRuleMeta(rule).label }) : (`检定骰制已切换为 ${fdRuleMeta(rule).label}`)))
     },
     /* AI 画像与上下文源：由 tab-checks 在提取/保存后回写视图 */
     setProfile(profile, contextSources) {
@@ -16464,8 +14950,8 @@ function WorkbenchPanel(props) {
   }
 
   const tabs = [
-    ['checks', '检定与能力'],
-    ['settings', '检定设置']
+    ['checks', (globalThis.__dshTavernT?.("fateDiceWorkbench.a6be19e4") ?? "检定与能力")],
+    ['settings', (globalThis.__dshTavernT?.("fateDiceWorkbench.52bb405e") ?? "检定设置")]
   ]
 
   const enabled = Boolean(view && view.settings && view.settings.enabled)
@@ -16476,18 +14962,18 @@ function WorkbenchPanel(props) {
   return h('div', { className: 'fd-root fd-workbench' },
     h('div', { className: 'fd-wb-top' },
       h('div', { className: 'fd-wb-head' },
-        h('h3', { className: 'fd-wb-title' }, '🎲 命运之骰'),
+        h('h3', { className: 'fd-wb-title' }, (globalThis.__dshTavernT?.("common.4092b979") ?? "🎲 命运之骰")),
         h('div', {
           className: 'fd-btn-row fd-wb-toggle',
-          title: hasGame ? (enabled ? '本会话已开启命运之骰，点击关闭' : '点击为本会话开启命运之骰') : '进入对话后可按会话开启或关闭命运之骰'
+          title: hasGame ? (enabled ? (globalThis.__dshTavernT?.("fateDiceWorkbench.0f5e2595") ?? "本会话已开启命运之骰，点击关闭") : (globalThis.__dshTavernT?.("fateDiceWorkbench.68e3d32e") ?? "点击为本会话开启命运之骰")) : (globalThis.__dshTavernT?.("fateDiceWorkbench.bf7d321a") ?? "进入对话后可按会话开启或关闭命运之骰")
         },
           h(FdSwitch, {
             on: enabled,
             disabled: !settingsReady || !hasGame,
-            label: '启用命运之骰',
+            label: (globalThis.__dshTavernT?.("fateDiceWorkbench.ca6a4638") ?? "启用命运之骰"),
             onChange: next => setEnabled(next)
           }),
-          h('span', null, !hasGame ? '需进入对话' : (settingsReady ? (enabled ? '已开启' : '已关闭') : '读取中…')))),
+          h('span', null, !hasGame ? (globalThis.__dshTavernT?.("fateDiceWorkbench.6caceeab") ?? "需进入对话") : (settingsReady ? (enabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭")) : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))))),
       h('div', { className: 'fd-tabbar', role: 'tablist' },
         tabs.map(([value, label]) => h('button', {
           key: value,
@@ -16541,8 +15027,8 @@ function ProfileTraitCard(props) {
       h('span', { className: 'fd-profile-trait-label' }, trait.label),
       h('span', { className: 'fd-profile-trait-bonus is-' + tone }, fdProfileBonusText(trait.bonus))),
     h('div', { className: 'fd-profile-trait-meta' },
-      h(FdBadge, { tone: sourceTone, title: '该条能力的判定来源' }, trait.source || '正文'),
-      trait.hidden ? h(FdBadge, { tone: 'off', title: '暗骰：不向玩家展示具体骰面' }, '暗骰') : null),
+      h(FdBadge, { tone: sourceTone, title: (globalThis.__dshTavernT?.("fateDiceTabChecks.d749a685") ?? "该条能力的判定来源") }, trait.source || (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")),
+      trait.hidden ? h(FdBadge, { tone: 'off', title: (globalThis.__dshTavernT?.("fateDiceTabChecks.12c37662") ?? "暗骰：不向玩家展示具体骰面") }, (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰")) : null),
     trait.reason ? h('span', { className: 'fd-profile-trait-reason' }, trait.reason) : null
   )
 }
@@ -16597,12 +15083,12 @@ function ChecksTab(props) {
           if (actions && typeof actions.setProfile === 'function') {
             actions.setProfile(res.characterProfile, res.contextSources)
           }
-          if (notify) notify('✨ 已根据角色卡 / 世界书 / MVU / 正文更新角色能力画像')
+          if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.b167217f") ?? "✨ 已根据角色卡 / 世界书 / MVU / 正文更新角色能力画像"))
         } else if (notify) {
-          notify((res && res.error) || '宿主暂未返回画像：进入对话完成一轮回复后会自动建立')
+          notify((res && res.error) || (globalThis.__dshTavernT?.("fateDiceTabChecks.c1fe5163") ?? "宿主暂未返回画像：进入对话完成一轮回复后会自动建立"))
         }
       })
-      .catch(() => { if (notify) notify('提取失败：请确认决策模型已配置') })
+      .catch(() => { if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.d28b965a") ?? "提取失败：请确认决策模型已配置")) })
       .finally(() => setRefreshing(false))
   }
 
@@ -16614,48 +15100,48 @@ function ChecksTab(props) {
         if (actions && typeof actions.setProfile === 'function') {
           actions.setProfile({ ...profile, customNote: noteDraft }, null)
         }
-        if (notify) notify(fdToastResult(res, '备注已保存，下次检定会一并参考'))
+        if (notify) notify(fdToastResult(res, (globalThis.__dshTavernT?.("fateDiceTabChecks.987456dd") ?? "备注已保存，下次检定会一并参考")))
       })
-      .catch(() => { if (notify) notify('备注已保存在本地') })
+      .catch(() => { if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.e969ae29") ?? "备注已保存在本地")) })
       .finally(() => setSavingNote(false))
   }
 
   const hasProfile = Boolean(traits.length)
-  const nameText = profile.characterName || context.cardName || context.playerName || '主角'
+  const nameText = profile.characterName || context.cardName || context.playerName || (globalThis.__dshTavernT?.("fateDiceTabChecks.dd034941") ?? "主角")
 
   return h(Fragment, null,
     /* ---------------- 0. 状态徽章行 + 未配模型引导 ---------------- */
     h('div', { className: 'fd-badge-row' },
       h(FdBadge, { tone: judge.available ? 'ok' : (settings.allowHeuristicFallback ? 'off' : 'warn') },
         judge.available
-          ? `⚡ 决策模型：${judge.provider || '已就绪'}`
-          : (settings.allowHeuristicFallback ? '🧭 本地关键词兜底' : '⚠️ 待配置阻尼决策模型')),
+          ? `⚡ 决策模型：${judge.provider || (globalThis.__dshTavernT?.("fateDiceTabChecks.f2afde89") ?? "已就绪")}`
+          : (settings.allowHeuristicFallback ? (globalThis.__dshTavernT?.("fateDiceTabChecks.eea2a374") ?? "🧭 本地关键词兜底") : (globalThis.__dshTavernT?.("fateDiceTabChecks.5cad03dc") ?? "⚠️ 待配置阻尼决策模型"))),
       h(FdBadge, { tone: damper.available ? (damper.linkage ? 'ok' : 'warn') : 'off' },
         damper.available
-          ? (damper.linkage ? '⛓ 叙事阻尼器双向联动' : '⛓ 阻尼器可用 · 未联动')
-          : '⛓ 未检测到叙事阻尼器'),
-      view.source === 'local' ? h(FdBadge, { tone: 'off' }, '🖥 本地配置模式') : null),
+          ? (damper.linkage ? (globalThis.__dshTavernT?.("fateDiceTabChecks.95703b04") ?? "⛓ 叙事阻尼器双向联动") : (globalThis.__dshTavernT?.("fateDiceTabChecks.6c6e6a8d") ?? "⛓ 阻尼器可用 · 未联动"))
+          : (globalThis.__dshTavernT?.("fateDiceTabChecks.6e795837") ?? "⛓ 未检测到叙事阻尼器")),
+      view.source === 'local' ? h(FdBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.9960f6e4") ?? "🖥 本地配置模式")) : null),
     h(DecisionModelGuideBanner, { view, onRecheck, checking }),
 
     /* ---------------- 0.5 命运点与逆命重投醒目卡片 ---------------- */
     h(FdSection, {
-      title: '✦ 命运点与逆命重投',
-      note: fate.points > 0 ? `当前可用 ${fate.points}/${fate.max} 点` : '命运点已耗尽 · 仅可孤注一掷',
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.a8916aea") ?? "✦ 命运点与逆命重投"),
+      note: fate.points > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.e9b45e3b", { p0: fate.points, p1: fate.max }) : (`当前可用 ${fate.points}/${fate.max} 点`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.2ead4289") ?? "命运点已耗尽 · 仅可孤注一掷"),
       help: [
-        '为什么需要命运点？如果点击酒馆「重新生成」就能无限重掷骰子，真骰检定就会退化成刷到满意为止的假随机。因此本插件默认锁死同楼层骰点（未改写行动直接点「重新生成正文」将 100% 复用首次真骰结果）。',
-        '什么时候允许重投？必须同时满足 4 条铁律：① 仅限当前最新一轮楼层（历史楼层已锁定）；② 仅限非暗骰（感知/洞察类暗骰严禁看底牌悔棋）；③ 首次检定未达成成功（仅「代价成功 / 失败 / 大失败」可重投，已成功不可刷大成功）；④ 每个楼层最多重投 1 次。',
-        '方式一【✦ 逆命重投（耗 1 点命运点）】：每局开局自带 2 点命运点（上限 3 点）。消耗 1 点即可无任何额外惩罚重掷一次真骰，适合关键剧情稳妥改命。',
-        '方式二【🔥 孤注一掷（耗 0 点，高危搏命）】：当命运点用光，或你想省下命运点留给决战时，仍可强行搏命重投 1 次——但代价极重：① 若重投仍失败，普通失败将【强制恶化升级为大失败】并收紧叙事阻尼器配额；② 就算重投逆转成功，最高封顶为普通【成功】（不出无伤大成功），且系统会向正文强制注入挂彩负伤、体力/魔力透支或暴露行踪的实质代价！',
-        '命运点怎么恢复（厄运回充）？只有当你【不重投、坦然接受坏结果落盘结算】时才会回充：接受 1 次「大失败」立刻恢复 +1 点；或累计接受 2 次普通「失败」自动恢复 +1 点（最多存满 3 点）。',
-        '操作步骤：在本卡片下方或聊天楼层顶栏点开检定胶囊 → 点击「✦ 逆命重投」或「🔥 孤注一掷」掷出新点数 → 再点击聊天框下方的「重新生成正文」，AI 就会按新骰点重写本轮剧情。'
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.b354f130") ?? "为什么需要命运点？如果点击酒馆「重新生成」就能无限重掷骰子，真骰检定就会退化成刷到满意为止的假随机。因此本插件默认锁死同楼层骰点（未改写行动直接点「重新生成正文」将 100% 复用首次真骰结果）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.d999ae4b") ?? "什么时候允许重投？必须同时满足 4 条铁律：① 仅限当前最新一轮楼层（历史楼层已锁定）；② 仅限非暗骰（感知/洞察类暗骰严禁看底牌悔棋）；③ 首次检定未达成成功（仅「代价成功 / 失败 / 大失败」可重投，已成功不可刷大成功）；④ 每个楼层最多重投 1 次。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.5add8a58") ?? "方式一【✦ 逆命重投（耗 1 点命运点）】：每局开局自带 2 点命运点（上限 3 点）。消耗 1 点即可无任何额外惩罚重掷一次真骰，适合关键剧情稳妥改命。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.c93ab6e6") ?? "方式二【🔥 孤注一掷（耗 0 点，高危搏命）】：当命运点用光，或你想省下命运点留给决战时，仍可强行搏命重投 1 次——但代价极重：① 若重投仍失败，普通失败将【强制恶化升级为大失败】并收紧叙事阻尼器配额；② 就算重投逆转成功，最高封顶为普通【成功】（不出无伤大成功），且系统会向正文强制注入挂彩负伤、体力/魔力透支或暴露行踪的实质代价！"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.b90b79f2") ?? "命运点怎么恢复（厄运回充）？只有当你【不重投、坦然接受坏结果落盘结算】时才会回充：接受 1 次「大失败」立刻恢复 +1 点；或累计接受 2 次普通「失败」自动恢复 +1 点（最多存满 3 点）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.b2475cb6") ?? "操作步骤：在本卡片下方或聊天楼层顶栏点开检定胶囊 → 点击「✦ 逆命重投」或「🔥 孤注一掷」掷出新点数 → 再点击聊天框下方的「重新生成正文」，AI 就会按新骰点重写本轮剧情。")
       ].join('\n')
     },
       /* 顶部大号星芒点数槽 + 厄运蓄力进度 */
       h('div', { className: 'fd-fate-hero' + (fate.points <= 0 ? ' is-empty' : '') },
         h('div', { className: 'fd-fate-main' },
-          h('span', { className: 'fd-fate-eyebrow' }, '当前可用命运点（每局初始 2 点 · 上限 3 点）'),
+          h('span', { className: 'fd-fate-eyebrow' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.1cede0f4") ?? "当前可用命运点（每局初始 2 点 · 上限 3 点）")),
           h('div', { className: 'fd-fate-meter-row' },
-            h('div', { className: 'fd-fate-orbs', 'aria-label': `命运点 ${fate.points}/${fate.max}` },
+            h('div', { className: 'fd-fate-orbs', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.01435703", { p0: fate.points, p1: fate.max }) : (`命运点 ${fate.points}/${fate.max}`)) },
               Array.from({ length: fate.max }).map((_, idx) => h('span', {
                 key: idx,
                 className: 'fd-fate-orb' + (idx < fate.points ? ' is-lit' : ''),
@@ -16664,82 +15150,82 @@ function ChecksTab(props) {
             h('span', { className: 'fd-fate-num' }, `${fate.points} / ${fate.max}`)),
           h('span', { className: 'fd-fate-status' },
             fate.points > 0
-              ? `✨ 可用 ${fate.points} 次无惩罚逆命重投 · 请在下方「当前最新回合操作」点击按钮触发`
-              : '🔥 命运点已耗尽：本轮若需重投，请在下方点击高风险「孤注一掷」')),
+              ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.d089affc", { p0: fate.points }) : (`✨ 可用 ${fate.points} 次无惩罚逆命重投 · 请在下方「当前最新回合操作」点击按钮触发`))
+              : (globalThis.__dshTavernT?.("fateDiceTabChecks.095cb886") ?? "🔥 命运点已耗尽：本轮若需重投，请在下方点击高风险「孤注一掷」"))),
         h('div', { className: 'fd-fate-charge' },
           h('div', { className: 'fd-fate-charge-head' },
-            h('span', null, '厄运回充进度'),
-            h('span', null, fate.points >= fate.max ? '已满额 (3/3)' : `受挫累计 ${Math.min(2, fate.failCount)} / 2`)),
+            h('span', null, (globalThis.__dshTavernT?.("fateDiceTabChecks.1d85af52") ?? "厄运回充进度")),
+            h('span', null, fate.points >= fate.max ? (globalThis.__dshTavernT?.("fateDiceTabChecks.1bdd8a21") ?? "已满额 (3/3)") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.751de6dd", { p0: Math.min(2, fate.failCount) }) : (`受挫累计 ${Math.min(2, fate.failCount)} / 2`)))),
           h('div', { className: 'fd-fate-pips', 'aria-hidden': 'true' },
             [0, 1].map(idx => h('span', {
               key: idx,
               className: 'fd-fate-pip' + (idx < fate.failCount ? ' is-lit' : '')
             }))),
-          h('span', { className: 'fd-hint' }, '不重投认栽：1 次大失败 或 累计 2 次失败 → 自动 +1 ✦'))),
+          h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.58cfa4c5") ?? "不重投认栽：1 次大失败 或 累计 2 次失败 → 自动 +1 ✦")))),
 
       /* 当前最新一轮检定胶囊与高对比实心重投按钮（紧贴命运点槽下方，操作区置顶） */
       hasGame && (fdNumber(view.lastTurn, 0) > 0 || (recent[0] && recent[0].turn > 0))
         ? h('div', { className: 'fd-fate-latest-box' },
           h('div', { className: 'fd-fate-latest-head' },
             h('span', { className: 'fd-fate-latest-title' },
-              `🎯 当前最新回合操作（第 ${Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0))} 轮）`)),
+              (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.ffea13c7", { p0: Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0)) }) : (`🎯 当前最新回合操作（第 ${Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0))} 轮）`)))),
           h(TurnRollCapsule, {
             ui,
             gameId,
             turn: Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0)),
             defaultOpen: true,
-            emptyFallback: h('div', { className: 'fd-hint' }, '当前最新回合为免检定（或无待重投骰点）；发出下一条触发检定的行动后，可在此或楼层顶栏直接点击按钮重投。')
+            emptyFallback: h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.5fe8ba6e") ?? "当前最新回合为免检定（或无待重投骰点）；发出下一条触发检定的行动后，可在此或楼层顶栏直接点击按钮重投。"))
           }))
         : h('div', { className: 'fd-fate-latest-box' },
-          h('span', { className: 'fd-fate-latest-title' }, '🎯 当前最新回合操作'),
+          h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.801184e7") ?? "🎯 当前最新回合操作")),
           h('div', { className: 'fd-hint' }, hasGame
-            ? '发送一条行动消息触发检定后，若未达成功，将在此出现「✦ 逆命重投 / 🔥 孤注一掷」操作按钮。'
-            : '进入对话后将在此展示最新回合检定结果与重投操作按钮。')),
+            ? (globalThis.__dshTavernT?.("fateDiceTabChecks.34e6cd0b") ?? "发送一条行动消息触发检定后，若未达成功，将在此出现「✦ 逆命重投 / 🔥 孤注一掷」操作按钮。")
+            : (globalThis.__dshTavernT?.("fateDiceTabChecks.4ba50135") ?? "进入对话后将在此展示最新回合检定结果与重投操作按钮。"))),
 
       /* 静态规则附注：纯文本左竖线引注，彻底去除易误认为按钮的三宫格卡片外观 */
       h('div', { className: 'fd-fate-footnote', role: 'note' },
-        h('span', { className: 'fd-fate-footnote-title' }, '📖 锁骰与重投规则说明'),
-        h('p', { className: 'fd-fate-footnote-item' }, '• 锁骰防刷：未改行动直接点「重新生成正文」必锁原骰；仅【最新楼层 · 非暗骰 · 首次未成功】开放 1 次重投，认栽吃瘪才能攒回命运点。'),
-        h('p', { className: 'fd-fate-footnote-item' }, '• 两种改命：耗 1 点命运点可无惩罚「逆命重投」；0 点「孤注一掷」若败强制恶化为大失败，就算翻盘也封顶普通成功且正文必写挂彩代价。'))),
+        h('span', { className: 'fd-fate-footnote-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.a1b0180c") ?? "📖 锁骰与重投规则说明")),
+        h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.14c760e0") ?? "• 锁骰防刷：未改行动直接点「重新生成正文」必锁原骰；仅【最新楼层 · 非暗骰 · 首次未成功】开放 1 次重投，认栽吃瘪才能攒回命运点。")),
+        h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.25bf7f0f") ?? "• 两种改命：耗 1 点命运点可无惩罚「逆命重投」；0 点「孤注一掷」若败强制恶化为大失败，就算翻盘也封顶普通成功且正文必写挂彩代价。")))),
 
     /* ---------------- 1. 自动行动检定 ---------------- */
     h(FdSection, {
-      title: '⚡ 自动行动检定',
-      note: '发送前定难并投掷真骰',
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.ceaaf59b") ?? "⚡ 自动行动检定"),
+      note: (globalThis.__dshTavernT?.("fateDiceTabChecks.c004c1fd") ?? "发送前定难并投掷真骰"),
       help: [
-        '你在主聊天框照常发送一行行动描述后，插件会在生成正文前把它交给叙事阻尼器的决策模型评估本次行动的不确定性。',
-        '模型会结合【角色卡/玩家人设 + 启用世界书 + 当前 MVU 变量 + 近期正文】实时评定主角在该行动上的能力加减值（−2 ~ +3），并按处境裁定 5 档难度（极难 / 困难 / 普通 / 容易 / 极易）——无需任何手填技能表。',
-        '随后由密码学真随机数投骰，把骰面、总计、档位结论注入本轮上下文，再交还给宿主继续生成正文——整个过程不额外消耗一次主模型对话轮次。',
-        '防刷与重投规则：同一楼层未改写行动时，点「重新生成」强制复用首次真骰结果。仅最新楼层、非暗骰、且首次未成功时允许重投 1 次——可花 1 点「✦ 命运点」稳妥逆命重投（坦然接受 1 次大失败或累计 2 次失败不重投自动回充 +1 点），或选「🔥 孤注一掷」（重投成功必带挂彩/透支代价，若仍失败则直接恶化为大失败）。',
-        '关闭本开关后不再自动检定：正文照常生成，只是没有骰子与难度裁定。'
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.473ceaaa") ?? "你在主聊天框照常发送一行行动描述后，插件会在生成正文前把它交给叙事阻尼器的决策模型评估本次行动的不确定性。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.c2f5cff1") ?? "模型会结合【角色卡/玩家人设 + 启用世界书 + 当前 MVU 变量 + 近期正文】实时评定主角在该行动上的能力加减值（−2 ~ +3），并按处境裁定 5 档难度（极难 / 困难 / 普通 / 容易 / 极易）——无需任何手填技能表。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.40da04d7") ?? "随后由密码学真随机数投骰，把骰面、总计、档位结论注入本轮上下文，再交还给宿主继续生成正文——整个过程不额外消耗一次主模型对话轮次。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.3ee02621") ?? "防刷与重投规则：同一楼层未改写行动时，点「重新生成」强制复用首次真骰结果。仅最新楼层、非暗骰、且首次未成功时允许重投 1 次——可花 1 点「✦ 命运点」稳妥逆命重投（坦然接受 1 次大失败或累计 2 次失败不重投自动回充 +1 点），或选「🔥 孤注一掷」（重投成功必带挂彩/透支代价，若仍失败则直接恶化为大失败）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.d0a8974b") ?? "关闭本开关后不再自动检定：正文照常生成，只是没有骰子与难度裁定。")
       ].join('\n')
     },
       h(FdRow, {
         plain: true,
-        title: '自动行动检定',
-        sub: '发送行动前毫秒定难并投掷密码学真骰，不额外占用对话轮次'
+        title: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.a807cea3") ?? "发送行动前毫秒定难并投掷密码学真骰，不额外占用对话轮次")
       },
       h(FdSwitch, {
         on: Boolean(view.autoCheck),
-        label: '自动行动检定',
+        label: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"),
         onChange: next => (actions && actions.setAutoCheck ? actions.setAutoCheck(next) : undefined)
       }),
       h('div', { className: 'fd-hint' },
         settings.alwaysRoll
-          ? '已开启「每轮必检定」：每次发送行动都会投骰'
-          : '想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关'))),
+          ? (globalThis.__dshTavernT?.("fateDiceTabChecks.ff485bb7") ?? "已开启「每轮必检定」：每次发送行动都会投骰")
+          : (globalThis.__dshTavernT?.("fateDiceTabChecks.fd127035") ?? "想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关")))),
 
     /* ---------------- 2. 检定骰制 ---------------- */
     h(FdSection, {
-      title: '🎲 检定骰制',
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.6e3feef2") ?? "🎲 检定骰制"),
       note: meta.hint,
       help: [
-        '这里只决定「骰点如何换算成结果档位」，不涉及任何能力数值——所有加减值都由 AI 自动评定，你不需要手填任何表格。',
-        '2d6 叙事渐进（默认）：两枚六面相加再加 AI 评定的加减值。合计 ≥10 成功、7~9 代价成功、≤6 失败；双 6 或合计 ≥12 大成功，双 1 大失败。曲线居中、失败温和，适合长线文字 RP。',
-        'd10 轻量阶梯：单骰 1~10，档位少、节奏快，适合轻量日常与快节奏互动。',
-        'd20 经典跑团：单骰 1~20，天然 20 必大成功、天然 1 必大失败，与桌面 DC 判定思维一致，适合规则化跑团与战斗。',
-        'd100 百分阈值：百分制阈值判定，出点 ≤ 目标即成功，适合硬核拟真与技能树。',
-        '切换骰制时，AI 评定的能力档位（−2 ~ +3）会自动按比例折算成对应骰制的检定加减值（例如 d20 的 +4 量级、d100 的 +10 量级），完全无需手改任何数值。'
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.547ffb77") ?? "这里只决定「骰点如何换算成结果档位」，不涉及任何能力数值——所有加减值都由 AI 自动评定，你不需要手填任何表格。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.70315975") ?? "2d6 叙事渐进（默认）：两枚六面相加再加 AI 评定的加减值。合计 ≥10 成功、7~9 代价成功、≤6 失败；双 6 或合计 ≥12 大成功，双 1 大失败。曲线居中、失败温和，适合长线文字 RP。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.0a0950f5") ?? "d10 轻量阶梯：单骰 1~10，档位少、节奏快，适合轻量日常与快节奏互动。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.9ae63025") ?? "d20 经典跑团：单骰 1~20，天然 20 必大成功、天然 1 必大失败，与桌面 DC 判定思维一致，适合规则化跑团与战斗。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.a4fdabf9") ?? "d100 百分阈值：百分制阈值判定，出点 ≤ 目标即成功，适合硬核拟真与技能树。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.2ffe070e") ?? "切换骰制时，AI 评定的能力档位（−2 ~ +3）会自动按比例折算成对应骰制的检定加减值（例如 d20 的 +4 量级、d100 的 +10 量级），完全无需手改任何数值。")
       ].join('\n')
     },
       h('div', { className: 'fd-chip-group' },
@@ -16748,18 +15234,18 @@ function ChecksTab(props) {
           active: rule === item.id,
           onClick: () => switchRule(item.id)
         }, item.label))),
-      h('div', { className: 'fd-hint' }, '切换即同步宿主与后台画像，下方能力加值由 AI 自动重算')),
+      h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.8ffc6130") ?? "切换即同步宿主与后台画像，下方能力加值由 AI 自动重算"))),
 
     /* ---------------- 3. AI 动态角色能力画像 ---------------- */
     h(FdSection, {
-      title: '🤖 AI 动态角色能力画像',
-      note: hasProfile ? `已识别 ${traits.length} 条能力` : '尚未建档',
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.54f4af28") ?? "🤖 AI 动态角色能力画像"),
+      note: hasProfile ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.52340edd", { p0: traits.length }) : (`已识别 ${traits.length} 条能力`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.70bffdb0") ?? "尚未建档"),
       help: [
-        '本页没有任何需要你填写的数字表格：主角在每项行动上的能力加减值，全部由决策模型在「发送前检定」时实时评定。',
-        '评定依据是四类上下文：① 角色卡 / 玩家人设；② 当前启用的世界书条目；③ MVU 实时变量（属性、状态、装备等）；④ 近期正文记忆。模型据此判断这次行动属于主角的强项、普通还是短板，并给出 −2 ~ +3 的能力档位。',
-        '下方画像由后台在每轮结算时自动演进：受伤、突破、装备更替、关系变化都会让特长与短板随之增减，无需手动维护。',
-        '「✨ 从本局设定与正文重新提取」会立刻让 AI 重新通读一遍上下文并重建画像，适合刚导入角色卡、刚改过世界书、或剧情发生重大转折后手动刷新一次。',
-        '画像只是给 AI 的参考快照，即使尚未建档，每轮发前检定依然会实时读取人设与 MVU 自动定加值——所以这里空着也完全不影响游玩。'
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.d349e532") ?? "本页没有任何需要你填写的数字表格：主角在每项行动上的能力加减值，全部由决策模型在「发送前检定」时实时评定。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.a77ccc97") ?? "评定依据是四类上下文：① 角色卡 / 玩家人设；② 当前启用的世界书条目；③ MVU 实时变量（属性、状态、装备等）；④ 近期正文记忆。模型据此判断这次行动属于主角的强项、普通还是短板，并给出 −2 ~ +3 的能力档位。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.019d7fa9") ?? "下方画像由后台在每轮结算时自动演进：受伤、突破、装备更替、关系变化都会让特长与短板随之增减，无需手动维护。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.27cfd542") ?? "「✨ 从本局设定与正文重新提取」会立刻让 AI 重新通读一遍上下文并重建画像，适合刚导入角色卡、刚改过世界书、或剧情发生重大转折后手动刷新一次。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.b813340e") ?? "画像只是给 AI 的参考快照，即使尚未建档，每轮发前检定依然会实时读取人设与 MVU 自动定加值——所以这里空着也完全不影响游玩。")
       ].join('\n')
     },
       h('div', { className: 'fd-profile-bar' },
@@ -16768,31 +15254,31 @@ function ChecksTab(props) {
           primary: true,
           disabled: !hasGame || refreshing,
           onClick: refresh
-        }, refreshing ? '提取中…' : '✨ 从本局设定与正文重新提取'),
+        }, refreshing ? (globalThis.__dshTavernT?.("fateDiceTabChecks.74399c15") ?? "提取中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.e888cdeb") ?? "✨ 从本局设定与正文重新提取")),
         hasProfile && profile.updatedTurn
-          ? h(FdBadge, { tone: 'off' }, `更新于第 ${profile.updatedTurn} 轮`)
+          ? h(FdBadge, { tone: 'off' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.36613d2f", { p0: profile.updatedTurn }) : (`更新于第 ${profile.updatedTurn} 轮`)))
           : null,
-        !hasGame ? h('span', { className: 'fd-hint' }, '进入对话后可用') : null),
+        !hasGame ? h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.04e01e2f") ?? "进入对话后可用")) : null),
 
       /* 四源上下文接入小卡片 */
       h('div', { className: 'fd-ctx-grid' },
         h(ContextSourceCell, {
-          title: '角色卡 / 人设',
+          title: (globalThis.__dshTavernT?.("fateDiceTabChecks.feb4faea") ?? "角色卡 / 人设"),
           on: Boolean(context.hasCard),
-          value: context.hasCard ? (context.cardName || '已接入角色卡') : '待进局',
-          sub: context.playerName ? `玩家：${context.playerName}` : '未检测到玩家名'
+          value: context.hasCard ? (context.cardName || (globalThis.__dshTavernT?.("fateDiceTabChecks.6e7d0528") ?? "已接入角色卡")) : (globalThis.__dshTavernT?.("fateDiceTabChecks.1296534f") ?? "待进局"),
+          sub: context.playerName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.53359e4b", { p0: context.playerName }) : (`玩家：${context.playerName}`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.42c0ce56") ?? "未检测到玩家名")
         }),
         h(ContextSourceCell, {
-          title: '激活世界书',
+          title: (globalThis.__dshTavernT?.("fateDiceTabChecks.e994154f") ?? "激活世界书"),
           on: fdNumber(context.loreCount, 0) > 0,
-          value: fdNumber(context.loreCount, 0) > 0 ? `${context.loreCount} 条规则` : '暂无启用条目',
-          sub: '关键词命中后注入判定'
+          value: fdNumber(context.loreCount, 0) > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.9b292ffc", { p0: context.loreCount }) : (`${context.loreCount} 条规则`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.56251ba4") ?? "暂无启用条目"),
+          sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.e55c403f") ?? "关键词命中后注入判定")
         }),
         h(ContextSourceCell, {
-          title: 'MVU 实时变量',
+          title: (globalThis.__dshTavernT?.("fateDiceTabChecks.e518adde") ?? "MVU 实时变量"),
           on: fdNumber(context.mvuKeyCount, 0) > 0,
-          value: fdNumber(context.mvuKeyCount, 0) > 0 ? `自动识别 ${context.mvuKeyCount} 项指标` : '暂无变量',
-          sub: '受伤/突破/装备变化会实时反映'
+          value: fdNumber(context.mvuKeyCount, 0) > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.129da3ac", { p0: context.mvuKeyCount }) : (`自动识别 ${context.mvuKeyCount} 项指标`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.7c754b00") ?? "暂无变量"),
+          sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.238c6342") ?? "受伤/突破/装备变化会实时反映")
         },
           highlights.length
             ? h('div', { className: 'fd-mvu-preview' },
@@ -16802,10 +15288,10 @@ function ChecksTab(props) {
               }, `${(item && item.key) || ''}${item && item.value !== '' ? '：' + item.value : ''}`)))
             : null),
         h(ContextSourceCell, {
-          title: '近期正文',
+          title: (globalThis.__dshTavernT?.("fateDiceTabChecks.8820cc8f") ?? "近期正文"),
           on: fdNumber(context.historyTurns, 0) > 0,
-          value: fdNumber(context.historyTurns, 0) > 0 ? `最近 ${context.historyTurns} 轮` : '暂无正文',
-          sub: context.backgroundModelReady ? '后台结算模型已就绪' : '后台结算模型待配置'
+          value: fdNumber(context.historyTurns, 0) > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.c784864d", { p0: context.historyTurns }) : (`最近 ${context.historyTurns} 轮`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.a8c37aea") ?? "暂无正文"),
+          sub: context.backgroundModelReady ? (globalThis.__dshTavernT?.("fateDiceTabChecks.97c3398f") ?? "后台结算模型已就绪") : (globalThis.__dshTavernT?.("fateDiceTabChecks.f15d92eb") ?? "后台结算模型待配置")
         })),
 
       /* 特长 / 短板卡片网格 */
@@ -16817,61 +15303,61 @@ function ChecksTab(props) {
           h('div', { className: 'fd-profile-grid' },
             traits.map(item => h(ProfileTraitCard, { key: item.id || item.label, trait: item }))))
         : h('div', { className: 'fd-hint' },
-          '进入对话完成首轮回复后后台将自动建立角色能力画像；即使尚未建档，每轮发前检定仍会实时读取人设与 MVU 自动定加值。'),
+          (globalThis.__dshTavernT?.("fateDiceTabChecks.7af17a93") ?? "进入对话完成首轮回复后后台将自动建立角色能力画像；即使尚未建档，每轮发前检定仍会实时读取人设与 MVU 自动定加值。")),
 
       /* 可选单行补充备注：默认折叠 */
       h(FdCollapse, {
-        title: '补充角色背景备注（可选，默认无需填写）',
-        sub: '仅补卡面未写明的设定',
+        title: (globalThis.__dshTavernT?.("fateDiceTabChecks.ce48ccc0") ?? "补充角色背景备注（可选，默认无需填写）"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.ef9915c5") ?? "仅补卡面未写明的设定"),
         right: h(FdHelp, {
-          title: '补充角色背景备注',
+          title: (globalThis.__dshTavernT?.("fateDiceTabChecks.813b483a") ?? "补充角色背景备注"),
           text: [
-            '这一栏完全可选：只有当角色卡与世界书里没写、但你又希望 AI 在判定时参考的设定，才需要填一句。',
-            '例如「主角左眼失明但听觉极敏锐」「右手旧伤，长时间挥剑会脱力」——这类细节写进备注后，AI 在评定相关行动的能力加减值时会一并参考。',
-            '备注只保存一句话，不涉及任何数字表格；留空即表示完全依赖角色卡 / 世界书 / MVU / 正文自动推演。',
-            '点「保存备注」后会同步宿主（宿主未实现该接口时保存在本地浏览器），下次检定立即生效。'
+            (globalThis.__dshTavernT?.("fateDiceTabChecks.c76ad521") ?? "这一栏完全可选：只有当角色卡与世界书里没写、但你又希望 AI 在判定时参考的设定，才需要填一句。"),
+            (globalThis.__dshTavernT?.("fateDiceTabChecks.5cfc02cb") ?? "例如「主角左眼失明但听觉极敏锐」「右手旧伤，长时间挥剑会脱力」——这类细节写进备注后，AI 在评定相关行动的能力加减值时会一并参考。"),
+            (globalThis.__dshTavernT?.("fateDiceTabChecks.044096f1") ?? "备注只保存一句话，不涉及任何数字表格；留空即表示完全依赖角色卡 / 世界书 / MVU / 正文自动推演。"),
+            (globalThis.__dshTavernT?.("fateDiceTabChecks.5cf99cfa") ?? "点「保存备注」后会同步宿主（宿主未实现该接口时保存在本地浏览器），下次检定立即生效。")
           ].join('\n')
         })
       },
       h('div', { className: 'fd-field' },
         h(FdText, {
           value: noteDraft,
-          placeholder: '例如：主角左眼失明但听觉极敏锐',
+          placeholder: (globalThis.__dshTavernT?.("fateDiceTabChecks.42ab64fd") ?? "例如：主角左眼失明但听觉极敏锐"),
           maxLength: 120,
           onChange: setNoteDraft
         })),
       h('div', { className: 'fd-btn-row' },
-        h(FdBtn, { small: true, primary: true, disabled: savingNote, onClick: saveNote }, savingNote ? '保存中…' : '保存备注'),
-        h(FdBtn, { small: true, onClick: () => setNoteDraft('') }, '清空')))),
+        h(FdBtn, { small: true, primary: true, disabled: savingNote, onClick: saveNote }, savingNote ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.606e8209") ?? "保存备注")),
+        h(FdBtn, { small: true, onClick: () => setNoteDraft('') }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空"))))),
 
     /* ---------------- 4. 本局检定统计与最近记录 ---------------- */
     h(FdSection, {
-      title: '📊 本局检定统计与最近记录',
-      note: hasGame ? '最近 8 轮' : '需要进入对话',
+      title: (globalThis.__dshTavernT?.("fateDiceTabChecks.057c39a0") ?? "📊 本局检定统计与最近记录"),
+      note: hasGame ? (globalThis.__dshTavernT?.("fateDiceTabChecks.6fcd9181") ?? "最近 8 轮") : (globalThis.__dshTavernT?.("fateDiceTabChecks.c771c570") ?? "需要进入对话"),
       help: [
-        '统计口径：累计检定 = 本局自动检定与自由骰投掷的总次数；大成功+成功 = 档位 critical 与 success 之和；代价+失手 = costly、failure 与 fumble 之和。',
-        '最近记录保留最近 8 轮，每行显示轮次、所用技能、是否经过叙事阻尼器联动，以及总计骰值与档位标签；暗骰只显示「暗骰」标签不暴露骰面。',
-        '数据按本局 gameId 分别统计，切换对话不会串局。'
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.46ebe128") ?? "统计口径：累计检定 = 本局自动检定与自由骰投掷的总次数；大成功+成功 = 档位 critical 与 success 之和；代价+失手 = costly、failure 与 fumble 之和。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.018d3fb8") ?? "最近记录保留最近 8 轮，每行显示轮次、所用技能、是否经过叙事阻尼器联动，以及总计骰值与档位标签；暗骰只显示「暗骰」标签不暴露骰面。"),
+        (globalThis.__dshTavernT?.("fateDiceTabChecks.188d8e28") ?? "数据按本局 gameId 分别统计，切换对话不会串局。")
       ].join('\n')
     },
       h('div', { className: 'fd-stat-grid' },
         h('div', { className: 'fd-stat-cell' },
           h('span', { className: 'fd-stat-num' }, String(stats.total || 0)),
-          h('span', { className: 'fd-stat-lbl' }, '累计检定')),
+          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("common.f81a7446") ?? "累计检定"))),
         h('div', { className: 'fd-stat-cell' },
           h('span', { className: 'fd-stat-num' }, String(stats.good || 0)),
-          h('span', { className: 'fd-stat-lbl' }, '大成功/成功')),
+          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.d4e366a5") ?? "大成功/成功"))),
         h('div', { className: 'fd-stat-cell' },
           h('span', { className: 'fd-stat-num' }, String(stats.bad || 0)),
-          h('span', { className: 'fd-stat-lbl' }, '代价/失手'))),
+          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.54c00355") ?? "代价/失手")))),
       recent.length
         ? h('div', { className: 'fd-list' },
           recent.map(item => h('div', { key: `${item.turn}-${item.rolledAt}`, className: 'fd-list-item' },
-            h('span', null, `第 ${item.turn} 轮 · ${item.check}`),
+            h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.7eea25f7", { p0: item.turn, p1: item.check }) : (`第 ${item.turn} 轮 · ${item.check}`))),
             h('span', { className: 'fd-btn-row' },
-              item.damper ? h('span', { className: 'fd-event-pill' }, '⛓ 阻尼') : null,
-              h('span', { className: 'fd-hint' }, item.hidden ? '暗骰' : `${item.total} ${item.tierLabel}`)))))
-        : h('div', { className: 'fd-hint' }, '本局尚无检定记录，发送一轮行动后开始记录')),
+              item.damper ? h('span', { className: 'fd-event-pill' }, (globalThis.__dshTavernT?.("common.23ad45bb") ?? "⛓ 阻尼")) : null,
+              h('span', { className: 'fd-hint' }, item.hidden ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : `${item.total} ${item.tierLabel}`)))))
+        : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.06acebdd") ?? "本局尚无检定记录，发送一轮行动后开始记录"))),
 
     /* ---------------- 5. 自由骰 / 局势奇遇骰（默认折叠） ---------------- */
     h(FreeRollCard, {
@@ -16902,57 +15388,57 @@ function SettingsTab(props) {
 
   return h(Fragment, null,
     h(FdSection, {
-      title: '⚙️ 检定设置',
-      note: '改动即时生效 · 自动保存',
+      title: (globalThis.__dshTavernT?.("fateDiceTabSettings.c9cfc22b") ?? "⚙️ 检定设置"),
+      note: (globalThis.__dshTavernT?.("common.21f10d37") ?? "改动即时生效 · 自动保存"),
       help: [
-        '这一屏是全局检定设置：每改一项就立即生效并对全部对话生效，不需要再点保存。',
-        '改动会同时写进酒馆的插件数据与本地缓存，重开面板、切换对话都保持你改后的值。',
-        '每项标题右侧的 ? 可展开详细说明，收起后界面保持清爽单列布局。'
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.851c61f7") ?? "这一屏是全局检定设置：每改一项就立即生效并对全部对话生效，不需要再点保存。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.92a74178") ?? "改动会同时写进酒馆的插件数据与本地缓存，重开面板、切换对话都保持你改后的值。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.aefa7c49") ?? "每项标题右侧的 ? 可展开详细说明，收起后界面保持清爽单列布局。")
       ].join('\n')
     },
       h(FdField, {
-        label: '触发灵敏度',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.dbf3cd19") ?? "触发灵敏度"),
         help: [
-          '决定「什么时候该自动发起一次检定」的门槛，越高越少打扰、越低越积极。',
-          '积极：只要尝试本身有不确定性就可能触发，主动尝试、探查、交涉几乎都会进检定，检定密度最高，适合想用骰子驱动细节的硬核跑团。',
-          '适中（默认）：有明确动作意图或冲突时才触发，日常寒暄与纯情绪对话不掷骰，节奏最平衡。',
-          '谨慎：只有高风险关键节点（生死、暴露、重大抉择）才触发，正文更连贯、骰子更稀有，适合重叙事的沉浸式长文。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.bc131bf3") ?? "决定「什么时候该自动发起一次检定」的门槛，越高越少打扰、越低越积极。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.b9035803") ?? "积极：只要尝试本身有不确定性就可能触发，主动尝试、探查、交涉几乎都会进检定，检定密度最高，适合想用骰子驱动细节的硬核跑团。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.48aa37e9") ?? "适中（默认）：有明确动作意图或冲突时才触发，日常寒暄与纯情绪对话不掷骰，节奏最平衡。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.3f07af88") ?? "谨慎：只有高风险关键节点（生死、暴露、重大抉择）才触发，正文更连贯、骰子更稀有，适合重叙事的沉浸式长文。")
         ].join('\n')
       },
       h(FdSelect, { value: settings.sensitivity, options: FD_SENSITIVITY_OPTIONS, onChange: value => apply({ sensitivity: value }) })),
 
       h(FdRow, {
         plain: true,
-        title: '每轮必检定',
-        sub: '默认关闭：AI 判为日常动作时不掷骰',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.c766f331") ?? "每轮必检定"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.292fd88a") ?? "默认关闭：AI 判为日常动作时不掷骰"),
         help: [
-          '开启后，只要你在聊天框发送行动，本轮就一定投一次真骰，不再受「触发概率」门槛限制——适合想看骰子驱动每一段剧情的玩法。',
-          '拨动开关即刻生效并自动保存，无需点任何保存按钮；下次打开面板仍是开启状态。',
-          '关闭（默认）时按「触发灵敏度」的门槛判定：模型认为这次行动没有真实不确定性（纯寒暄、内省、必定成功的日常动作）就跳过投骰，正文照常生成，只在输入框上方留一行「本轮无需检定」的浅提示。',
-          '两种情况即使开启本开关也不会投骰：① 本轮被判定为场景切换过渡；② 叙事阻尼器判定为越权结果宣告且没有动作尝试。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.fee8abd8") ?? "开启后，只要你在聊天框发送行动，本轮就一定投一次真骰，不再受「触发概率」门槛限制——适合想看骰子驱动每一段剧情的玩法。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.f09e62b9") ?? "拨动开关即刻生效并自动保存，无需点任何保存按钮；下次打开面板仍是开启状态。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.34f9604c") ?? "关闭（默认）时按「触发灵敏度」的门槛判定：模型认为这次行动没有真实不确定性（纯寒暄、内省、必定成功的日常动作）就跳过投骰，正文照常生成，只在输入框上方留一行「本轮无需检定」的浅提示。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.ba054271") ?? "两种情况即使开启本开关也不会投骰：① 本轮被判定为场景切换过渡；② 叙事阻尼器判定为越权结果宣告且没有动作尝试。")
         ].join('\n')
       },
-      h(FdSwitch, { on: Boolean(settings.alwaysRoll), label: '每轮必检定', onChange: next => apply({ alwaysRoll: next }) })),
+      h(FdSwitch, { on: Boolean(settings.alwaysRoll), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.c766f331") ?? "每轮必检定"), onChange: next => apply({ alwaysRoll: next }) })),
 
       h(FdField, {
-        label: '叙事基调修正',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.9309417c") ?? "叙事基调修正"),
         help: [
-          '在所有检定目标值上加一个统一偏置，用来整体调故事的宽容度，不改角色能力加值。',
-          '平衡（+0，默认）：按骰制原始概率走，成功与失败大致对半。',
-          '英雄（+1 宽容）：目标值整体放宽，角色更容易成功、失败更像插曲，适合爽文、冒险与轻喜剧。',
-          '严苛（-1 险境）：目标值整体收紧，同样的能力在险境里更容易翻车，适合恐怖、悬疑、末日生存这类需要压迫感的题材。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.8000b231") ?? "在所有检定目标值上加一个统一偏置，用来整体调故事的宽容度，不改角色能力加值。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.fe1309ab") ?? "平衡（+0，默认）：按骰制原始概率走，成功与失败大致对半。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.20d1578d") ?? "英雄（+1 宽容）：目标值整体放宽，角色更容易成功、失败更像插曲，适合爽文、冒险与轻喜剧。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.1fe51d47") ?? "严苛（-1 险境）：目标值整体收紧，同样的能力在险境里更容易翻车，适合恐怖、悬疑、末日生存这类需要压迫感的题材。")
         ].join('\n')
       },
       h(FdSelect, { value: settings.toneBias, options: FD_TONE_OPTIONS, onChange: value => apply({ toneBias: value }) })),
 
       h(FdField, {
-        label: '掷骰动画与皮肤',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.1d7747a4") ?? "掷骰动画与皮肤"),
         help: [
-          '骰子结果的呈现方式与媒介质感，纯表现层，不影响任何密码学真骰判定结果。',
-          '6 款「典藏」跨媒介皮肤：默认「绅士赌桌」（胡桃木托盘与手工车削黄铜/骨瓷），并提供 16-Bit 黄金像素地牢、达芬奇羊皮纸铜版钢笔排线、京都镜面黑漆螺钿、包豪斯哑光白瓷信号橙与威尼斯折射海琉璃，各自配备独立光学/像素管线与材质声学。',
-          '6 款「幻想」高能视效皮肤：星穹秘法、时停棱镜、焚天熔炉、赛博超频、水墨剑心与虚空星噬；所有 3D 皮肤共享单一离屏 GPU 管线，落定后自动 0% GPU 休眠省电。',
-          '手动重投或自由投掷时，长按「✦ 逆命重投」「🔥 孤注一掷」或「🎲 投掷」按钮即可激活 3D 悬停蓄力，松手甩出（移出按钮可无损取消）。',
-          '2D 极简闪现 / 关闭动画：不渲染 3D 舞台，仅展示紧凑结果，适合批量推剧情或低功耗设备。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.42e37d6e") ?? "骰子结果的呈现方式与媒介质感，纯表现层，不影响任何密码学真骰判定结果。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.1535d6e5") ?? "6 款「典藏」跨媒介皮肤：默认「绅士赌桌」（胡桃木托盘与手工车削黄铜/骨瓷），并提供 16-Bit 黄金像素地牢、达芬奇羊皮纸铜版钢笔排线、京都镜面黑漆螺钿、包豪斯哑光白瓷信号橙与威尼斯折射海琉璃，各自配备独立光学/像素管线与材质声学。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.642c66f8") ?? "6 款「幻想」高能视效皮肤：星穹秘法、时停棱镜、焚天熔炉、赛博超频、水墨剑心与虚空星噬；所有 3D 皮肤共享单一离屏 GPU 管线，落定后自动 0% GPU 休眠省电。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.2fb6af39") ?? "手动重投或自由投掷时，长按「✦ 逆命重投」「🔥 孤注一掷」或「🎲 投掷」按钮即可激活 3D 悬停蓄力，松手甩出（移出按钮可无损取消）。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.edf84984") ?? "2D 极简闪现 / 关闭动画：不渲染 3D 舞台，仅展示紧凑结果，适合批量推剧情或低功耗设备。")
         ].join('\n')
       },
       h(FdSelect, { value: settings.animation, options: FD_ANIMATION_OPTIONS, onChange: value => apply({ animation: value }) })),
@@ -16960,8 +15446,8 @@ function SettingsTab(props) {
       settings.animation === 'monogatari'
         ? h(Fragment, null,
           h(FdField, {
-            label: '物语演出角色',
-            help: '选择「物语怪异」皮肤前置四镜头动画的出场主角：四位主角（战场原黑仪 / 忍野忍 / 黑羽川 / 八九寺真宵）各自配备大成功、成功、失败、大失败、暗骰 5 档专属实拍动画，大成功将在新版与经典首版间随机演出；也可指定单人或双人同框。'
+            label: (globalThis.__dshTavernT?.("fateDiceTabSettings.b563913f") ?? "物语演出角色"),
+            help: (globalThis.__dshTavernT?.("fateDiceTabSettings.404f5a91") ?? "选择「物语怪异」皮肤前置四镜头动画的出场主角：四位主角（战场原黑仪 / 忍野忍 / 黑羽川 / 八九寺真宵）各自配备大成功、成功、失败、大失败、暗骰 5 档专属实拍动画，大成功将在新版与经典首版间随机演出；也可指定单人或双人同框。")
           },
           h(FdSelect, {
             value: settings.monogatariActor || 'auto',
@@ -16969,8 +15455,8 @@ function SettingsTab(props) {
             onChange: value => apply({ monogatariActor: value })
           })),
           h(FdField, {
-            label: '物语演出节奏',
-            help: '完整剧场：每次投骰先播放约 6.5 秒主角对应档位专属四镜头高燃动画再落地揭晓点数（大成功将在新版与经典版间随机发送，点击舞台可随时跳过）；快节奏切卡：仅保留全屏字卡、撞击拟声字与建筑标尺。'
+            label: (globalThis.__dshTavernT?.("fateDiceTabSettings.7a0adfbd") ?? "物语演出节奏"),
+            help: (globalThis.__dshTavernT?.("fateDiceTabSettings.e13fe773") ?? "完整剧场：每次投骰先播放约 6.5 秒主角对应档位专属四镜头高燃动画再落地揭晓点数（大成功将在新版与经典版间随机发送，点击舞台可随时跳过）；快节奏切卡：仅保留全屏字卡、撞击拟声字与建筑标尺。")
           },
           h(FdSelect, {
             value: settings.monogatariIntroMode || 'full',
@@ -16978,134 +15464,134 @@ function SettingsTab(props) {
             onChange: value => apply({ monogatariIntroMode: value })
           })),
           h(FdField, {
-            label: '外置媒体源基址（可选）',
-            help: '留空默认从 flizzywine/dsh-tavern 的独立分支 media-assets 按需拉取并持久缓存到浏览器 Cache Storage；也可填自定义静态目录或本地代理 URL。'
+            label: (globalThis.__dshTavernT?.("fateDiceTabSettings.8d7eedcd") ?? "外置媒体源基址（可选）"),
+            help: (globalThis.__dshTavernT?.("fateDiceTabSettings.9fb74846") ?? "留空默认从 flizzywine/dsh-tavern 的独立分支 media-assets 按需拉取并持久缓存到浏览器 Cache Storage；也可填自定义静态目录或本地代理 URL。")
           },
           h('input', {
             type: 'text',
             className: 'fd-input',
             value: settings.monogatariMediaBase || '',
-            placeholder: '默认：flizzywine/dsh-tavern@media-assets（按需缓存）',
+            placeholder: (globalThis.__dshTavernT?.("fateDiceTabSettings.e4c6984d") ?? "默认：flizzywine/dsh-tavern@media-assets（按需缓存）"),
             onChange: e => apply({ monogatariMediaBase: e && e.target ? e.target.value : '' })
           })))
         : null,
 
       h(FdField, {
-        label: '结果揭晓时机',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.5cc68f51") ?? "结果揭晓时机"),
         help: [
-          '决定 3D 投骰剧场什么时候拉开帷幕。',
-          '判定即播（默认）：点发送后决策模型一出结果立刻全宽甩骰，最爽快直观。',
-          '随正文落定揭晓：发送后先保持悬念静默生成正文，等这一轮正文流式写完落定后再揭晓骰面，避免还没读剧情先被大成功/大失败剧透。开启「失败时暂停发送」并在本轮命中拦截时仍会照常发前弹出。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.79199423") ?? "决定 3D 投骰剧场什么时候拉开帷幕。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.dc7592a8") ?? "判定即播（默认）：点发送后决策模型一出结果立刻全宽甩骰，最爽快直观。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.0b956682") ?? "随正文落定揭晓：发送后先保持悬念静默生成正文，等这一轮正文流式写完落定后再揭晓骰面，避免还没读剧情先被大成功/大失败剧透。开启「失败时暂停发送」并在本轮命中拦截时仍会照常发前弹出。")
         ].join('\n')
       },
       h(FdSelect, { value: settings.revealTiming || 'immediate', options: FD_REVEAL_TIMING_OPTIONS, onChange: value => apply({ revealTiming: value }) })),
 
       h(FdRow, {
         plain: true,
-        title: '实力碾压免骰直通',
-        sub: '默认开启：能力稳压常规难度时直接达成，杜绝满级翻车',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.bef09171") ?? "实力碾压免骰直通"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.775b5ff2") ?? "默认开启：能力稳压常规难度时直接达成，杜绝满级翻车"),
         help: [
-          '开启后，当行动难度为「极易」或「容易」，且角色能力加值 + 环境修正即便掷出最低骰面也稳跨目标值时，系统会直接判为「⚡ 稳妥达成（免骰直通）」。',
-          '可彻底避免高阶高手做寻常小事却骰出双 1 滑稽大失败的违和感；困难及以上或双骰对抗仍正常投骰。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.f55a1219") ?? "开启后，当行动难度为「极易」或「容易」，且角色能力加值 + 环境修正即便掷出最低骰面也稳跨目标值时，系统会直接判为「⚡ 稳妥达成（免骰直通）」。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.723d6886") ?? "可彻底避免高阶高手做寻常小事却骰出双 1 滑稽大失败的违和感；困难及以上或双骰对抗仍正常投骰。")
         ].join('\n')
       },
-      h(FdSwitch, { on: settings.autoSuccessEnabled !== false, label: '实力碾压免骰直通', onChange: next => apply({ autoSuccessEnabled: next }) })),
+      h(FdSwitch, { on: settings.autoSuccessEnabled !== false, label: (globalThis.__dshTavernT?.("fateDiceTabSettings.bef09171") ?? "实力碾压免骰直通"), onChange: next => apply({ autoSuccessEnabled: next }) })),
 
       h(FdRow, {
         plain: true,
-        title: '正面交锋双骰对抗',
-        sub: '默认开启：战斗拼刀/追逃/迎战时双边同台对撞掷骰',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.bc7b856b") ?? "正面交锋双骰对抗"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.d8d5ea78") ?? "默认开启：战斗拼刀/追逃/迎战时双边同台对撞掷骰"),
         help: [
-          '开启后，识别到战斗挥砍、格挡、追击、决斗等正面交锋行动时，我方与对手各掷一组真骰在 3D 舞台左右迎面对撞，按净差值 z 裁定胜负：',
-          'z > 0 我方占优压制；z = 0 势均力敌胶着僵持；z < 0 对手化解攻势并立即反击抢先手。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.3b51e8d6") ?? "开启后，识别到战斗挥砍、格挡、追击、决斗等正面交锋行动时，我方与对手各掷一组真骰在 3D 舞台左右迎面对撞，按净差值 z 裁定胜负："),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.bd0b3a0d") ?? "z > 0 我方占优压制；z = 0 势均力敌胶着僵持；z < 0 对手化解攻势并立即反击抢先手。")
         ].join('\n')
       },
-      h(FdSwitch, { on: settings.contestEnabled !== false, label: '正面交锋双骰对抗', onChange: next => apply({ contestEnabled: next }) })),
+      h(FdSwitch, { on: settings.contestEnabled !== false, label: (globalThis.__dshTavernT?.("fateDiceTabSettings.bc7b856b") ?? "正面交锋双骰对抗"), onChange: next => apply({ contestEnabled: next }) })),
 
       h(FdRow, {
         plain: true,
-        title: '感知类动作自动暗骰',
-        sub: '观察 / 察觉类行动默认盖罩',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.473bb464") ?? "感知类动作自动暗骰"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.73c4a397") ?? "观察 / 察觉类行动默认盖罩"),
         help: [
-          '开启后，察觉、侦查、识破谎言、微表情洞察这类感知型检定会自动走「暗骰」：正文只写角色主观能感知到的表象（「你总觉得他的笑有点用力」），不写骰点与成败结论，避免玩家读到「侦查 4 失败」就直接判断屋里没人。',
-          '想看真实点数时点楼层里的检定胶囊即可偷看，属于「事后复核」而非「实时剧透」。',
-          '关闭后这些检定照常明骰，成功/失败结论与点数都会出现在正文。单条能力的明骰/暗骰由 AI 在生成角色能力画像时自动标注（带「暗骰」标记），无需手动逐个勾选。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.a75d5c69") ?? "开启后，察觉、侦查、识破谎言、微表情洞察这类感知型检定会自动走「暗骰」：正文只写角色主观能感知到的表象（「你总觉得他的笑有点用力」），不写骰点与成败结论，避免玩家读到「侦查 4 失败」就直接判断屋里没人。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.5a00654f") ?? "想看真实点数时点楼层里的检定胶囊即可偷看，属于「事后复核」而非「实时剧透」。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.7c758b6c") ?? "关闭后这些检定照常明骰，成功/失败结论与点数都会出现在正文。单条能力的明骰/暗骰由 AI 在生成角色能力画像时自动标注（带「暗骰」标记），无需手动逐个勾选。")
         ].join('\n')
       },
-      h(FdSwitch, { on: Boolean(settings.autoHidden), label: '感知类动作自动暗骰', onChange: next => apply({ autoHidden: next }) })),
+      h(FdSwitch, { on: Boolean(settings.autoHidden), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.473bb464") ?? "感知类动作自动暗骰"), onChange: next => apply({ autoHidden: next }) })),
 
       h(FdRow, {
         plain: true,
-        title: '叙事阻尼器双向联动',
-        sub: '检定与阻尼配额互通，双向反馈',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.fdfa8e0a") ?? "叙事阻尼器双向联动"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.0a7c047b") ?? "检定与阻尼配额互通，双向反馈"),
         help: [
-          '开启后本面板与酒馆「叙事阻尼器」的判定合并成单趟请求：一次调用同时拿到检定结果与阻尼器档位，省掉第二次往返的等待（关掉则各走各的）。',
-          '读取方向（改难度）：阻尼器的铺陈分（leverage）折算成额外边缘加值；心理防线 ≥75 时社交/洞察难度 +1 档，亲密信任 ≥70 时社交/洞察难度 −1 档，张力高压 ≥75 时体能与对抗类 +1 档。这些档位会直接进入本次检定的修正。',
-          '回写方向（改后续容量）：真骰出点后把结果回传给阻尼器，成功则放宽推进档位、增加 MVU 变量配额，失败则收紧档位、压低配额——让骰子结果真的改变后续能推进的剧情量。',
-          '阻尼器未安装或未配置时，读取与回写都自动跳过，检定本身照常进行。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.96fb5ce3") ?? "开启后本面板与酒馆「叙事阻尼器」的判定合并成单趟请求：一次调用同时拿到检定结果与阻尼器档位，省掉第二次往返的等待（关掉则各走各的）。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.9b659bda") ?? "读取方向（改难度）：阻尼器的铺陈分（leverage）折算成额外边缘加值；心理防线 ≥75 时社交/洞察难度 +1 档，亲密信任 ≥70 时社交/洞察难度 −1 档，张力高压 ≥75 时体能与对抗类 +1 档。这些档位会直接进入本次检定的修正。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.146e2eaf") ?? "回写方向（改后续容量）：真骰出点后把结果回传给阻尼器，成功则放宽推进档位、增加 MVU 变量配额，失败则收紧档位、压低配额——让骰子结果真的改变后续能推进的剧情量。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.b80fe267") ?? "阻尼器未安装或未配置时，读取与回写都自动跳过，检定本身照常进行。")
         ].join('\n')
       },
-      h(FdSwitch, { on: Boolean(settings.damperLinkage), label: '叙事阻尼器双向联动', onChange: next => apply({ damperLinkage: next }) })),
+      h(FdSwitch, { on: Boolean(settings.damperLinkage), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.fdfa8e0a") ?? "叙事阻尼器双向联动"), onChange: next => apply({ damperLinkage: next }) })),
 
       h(FdRow, {
         plain: true,
-        title: '无决策模型时使用本地关键词兜底',
-        sub: '默认关闭：未配决策模型时不自动检定',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.45ebe49b") ?? "无决策模型时使用本地关键词兜底"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.d604e0c2") ?? "默认关闭：未配决策模型时不自动检定"),
         help: [
-          '默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › 叙事阻尼器」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。',
-          '开启后，在纯离线环境、或暂时不想消耗 API Key 时，改用内置的本地动词规则做粗略检定：从玩家输入里提取动作动词与技能名做关键词匹配，命中即按该技能加值掷骰；匹配不上或语义模糊时直接跳过，绝不硬编结果。',
-          '本地兜底的判定明显不如决策模型精细（不懂上下文、不辨语气、容易把「假装要打」当成「打」），只适合试玩、离线演示或临时救急；一旦配好 API Key 建议关回默认。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.c886eed8") ?? "默认关闭。关闭时，AI 自动检定必须先在酒馆「设置 › 叙事阻尼器」里配好决策模型与 API Key 才会执行——没有模型就安静地不掷骰，正文干净、也不会出现瞎判。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.ae929334") ?? "开启后，在纯离线环境、或暂时不想消耗 API Key 时，改用内置的本地动词规则做粗略检定：从玩家输入里提取动作动词与技能名做关键词匹配，命中即按该技能加值掷骰；匹配不上或语义模糊时直接跳过，绝不硬编结果。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.ed21a628") ?? "本地兜底的判定明显不如决策模型精细（不懂上下文、不辨语气、容易把「假装要打」当成「打」），只适合试玩、离线演示或临时救急；一旦配好 API Key 建议关回默认。")
         ].join('\n')
       },
-      h(FdSwitch, { on: Boolean(settings.allowHeuristicFallback), label: '无决策模型时使用本地关键词兜底', onChange: next => apply({ allowHeuristicFallback: next }) })),
+      h(FdSwitch, { on: Boolean(settings.allowHeuristicFallback), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.45ebe49b") ?? "无决策模型时使用本地关键词兜底"), onChange: next => apply({ allowHeuristicFallback: next }) })),
 
       h(FdRow, {
         plain: true,
-        title: '无决策模型时启用宿命序列真骰带',
-        sub: '默认关闭：每轮预掷 6 组真骰随主正文按需顺位取用',
+        title: (globalThis.__dshTavernT?.("fateDiceTabSettings.a687608c") ?? "无决策模型时启用宿命序列真骰带"),
+        sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.91eb6c9b") ?? "默认关闭：每轮预掷 6 组真骰随主正文按需顺位取用"),
         help: [
-          '未配置决策模型且未开本地关键词兜底时生效：每轮发送行动前用密码学真随机预掷 6 组（①~⑥）骰点注入上下文，由主模型仅在遇到不确定性或连续事件时按顺序取骰并在末尾静默回传标记。',
-          '零小模型 API 消耗、且能在一个楼层内自然支撑连续多段检定；日常无阻力对话时主模型会自动跳过取骰。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.16d43bc4") ?? "未配置决策模型且未开本地关键词兜底时生效：每轮发送行动前用密码学真随机预掷 6 组（①~⑥）骰点注入上下文，由主模型仅在遇到不确定性或连续事件时按顺序取骰并在末尾静默回传标记。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.7a326509") ?? "零小模型 API 消耗、且能在一个楼层内自然支撑连续多段检定；日常无阻力对话时主模型会自动跳过取骰。")
         ].join('\n')
       },
-      h(FdSwitch, { on: Boolean(settings.tapeFallbackEnabled), label: '无决策模型时启用宿命序列真骰带', onChange: next => apply({ tapeFallbackEnabled: next }) }))),
+      h(FdSwitch, { on: Boolean(settings.tapeFallbackEnabled), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.a687608c") ?? "无决策模型时启用宿命序列真骰带"), onChange: next => apply({ tapeFallbackEnabled: next }) }))),
 
     h(FdSection, {
-      title: '🎲 单回合多判定',
-      note: settings.multiCheckEnabled ? '已开启 · 支持一回合多次检定' : '默认关闭 · 每回合仅裁定 1 项主检定',
+      title: (globalThis.__dshTavernT?.("fateDiceTabSettings.e2b3f46f") ?? "🎲 单回合多判定"),
+      note: settings.multiCheckEnabled ? (globalThis.__dshTavernT?.("fateDiceTabSettings.d316702e") ?? "已开启 · 支持一回合多次检定") : (globalThis.__dshTavernT?.("fateDiceTabSettings.68d0c70c") ?? "默认关闭 · 每回合仅裁定 1 项主检定"),
       help: [
-        '默认关闭时，每回合只对最核心的 1 个行动投一次真骰，节奏最紧凑。',
-        '开启后，当玩家一条输入里同时干了多件事（如“边稳住守卫边偷钥匙顺便听动静”），或剧情展开中突发次生危机时，系统可在一回合内完成最多 2~3 次独立真骰裁定。',
-        '提供 3 种可随时切换的方式：发前条件拆解（最稳且防偷看）、Agent 实时真骰工具（支持写到一半突发判定）、主骰 + 备用宿命序列（零额外延迟且兼容所有模型）。',
-        '多判定下每回合仍限重投 1 次，可自选重投其中任意失败项；叙事阻尼器联动按短板优先聚合档位，防止成功项洗白失败项。'
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.7bb7e2c6") ?? "默认关闭时，每回合只对最核心的 1 个行动投一次真骰，节奏最紧凑。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.a2250ada") ?? "开启后，当玩家一条输入里同时干了多件事（如“边稳住守卫边偷钥匙顺便听动静”），或剧情展开中突发次生危机时，系统可在一回合内完成最多 2~3 次独立真骰裁定。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.b2faa0c0") ?? "提供 3 种可随时切换的方式：发前条件拆解（最稳且防偷看）、Agent 实时真骰工具（支持写到一半突发判定）、主骰 + 备用宿命序列（零额外延迟且兼容所有模型）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.1ec09536") ?? "多判定下每回合仍限重投 1 次，可自选重投其中任意失败项；叙事阻尼器联动按短板优先聚合档位，防止成功项洗白失败项。")
       ].join('\n')
     },
     h(FdRow, {
       plain: true,
-      title: '开启单回合多判定',
+      title: (globalThis.__dshTavernT?.("fateDiceTabSettings.231d97a8") ?? "开启单回合多判定"),
       sub: settings.multiCheckEnabled
-        ? `当前方式：${(FD_MULTI_CHECK_MODE_DETAILS[settings.multiCheckMode] || FD_MULTI_CHECK_MODE_DETAILS.decompose).title}`
-        : '开启后可一回合裁定多个行动，并自由切换 3 种实现方式',
+        ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabSettings.187aace0", { p0: (FD_MULTI_CHECK_MODE_DETAILS[settings.multiCheckMode] || FD_MULTI_CHECK_MODE_DETAILS.decompose).title }) : (`当前方式：${(FD_MULTI_CHECK_MODE_DETAILS[settings.multiCheckMode] || FD_MULTI_CHECK_MODE_DETAILS.decompose).title}`))
+        : (globalThis.__dshTavernT?.("fateDiceTabSettings.ccfdaf8f") ?? "开启后可一回合裁定多个行动，并自由切换 3 种实现方式"),
       help: [
-        '开启后即可在下方选择多判定方式与单回合上限（2 次或 3 次）。',
-        '关闭后立刻恢复为单回合单次主检定，不产生任何额外调用或工具开销。'
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.5c809779") ?? "开启后即可在下方选择多判定方式与单回合上限（2 次或 3 次）。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.ea6c8a55") ?? "关闭后立刻恢复为单回合单次主检定，不产生任何额外调用或工具开销。")
       ].join('\n')
     },
     h(FdSwitch, {
       on: Boolean(settings.multiCheckEnabled),
-      label: '开启单回合多判定',
+      label: (globalThis.__dshTavernT?.("fateDiceTabSettings.231d97a8") ?? "开启单回合多判定"),
       onChange: next => apply({ multiCheckEnabled: next })
     })),
 
     settings.multiCheckEnabled
       ? h(Fragment, null,
         h(FdField, {
-          label: '多判定方式',
+          label: (globalThis.__dshTavernT?.("fateDiceTabSettings.80a56e1b") ?? "多判定方式"),
           help: [
-            '「发前条件拆解」作为共同底座已融入全部三种方式（先在发前拆解玩家输入里的多个独立动作），下方区别在于如何处理生成中突发的次生判定：',
-            '1. 仅发前条件拆解：只做发前拆解，正文生成中不再追加新骰。防偷看、支持连招前置失败短路、完美兼容发前逆命与阻尼器。',
-            '2. 发前拆解 + Agent 实时真骰工具：发前先拆解多动作，剩余配额开放 fate_dice_roll 工具给主模型在写到一半遇到突发陷阱/伏兵时现掷真骰。最贴近跑团 DM，需主模型支持工具调用。',
-            '3. 发前拆解 + 备用宿命序列：发前先拆解多动作，剩余配额顺延编号（②/③）附带备用真骰列，遇到突发风险顺位取用并在文末静默回传。零额外延迟、兼容所有模型。'
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.ea3bbd71") ?? "「发前条件拆解」作为共同底座已融入全部三种方式（先在发前拆解玩家输入里的多个独立动作），下方区别在于如何处理生成中突发的次生判定："),
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.1a74d82c") ?? "1. 仅发前条件拆解：只做发前拆解，正文生成中不再追加新骰。防偷看、支持连招前置失败短路、完美兼容发前逆命与阻尼器。"),
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.7b1aba00") ?? "2. 发前拆解 + Agent 实时真骰工具：发前先拆解多动作，剩余配额开放 fate_dice_roll 工具给主模型在写到一半遇到突发陷阱/伏兵时现掷真骰。最贴近跑团 DM，需主模型支持工具调用。"),
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.a736e0e8") ?? "3. 发前拆解 + 备用宿命序列：发前先拆解多动作，剩余配额顺延编号（②/③）附带备用真骰列，遇到突发风险顺位取用并在文末静默回传。零额外延迟、兼容所有模型。")
           ].join('\n')
         },
         h(FdSelect, {
@@ -17122,21 +15608,21 @@ function SettingsTab(props) {
               h('span', { className: 'fd-mode-badge' }, detail.badge),
               h('strong', { className: 'fd-mode-title' }, detail.title)),
             h('p', { className: 'fd-mode-line' }, detail.summary),
-            h('p', { className: 'fd-mode-line' }, h('strong', null, '适用场景：'), detail.scene),
-            h('p', { className: 'fd-mode-line' }, h('strong', null, '运作方式：'), detail.flow),
-            h('p', { className: 'fd-mode-line' }, h('strong', null, '主要优势：'), detail.pros),
-            h('p', { className: 'fd-mode-line is-note' }, h('strong', null, '注意点：'), detail.note),
+            h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.168333e5") ?? "适用场景：")), detail.scene),
+            h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.7435fc8e") ?? "运作方式：")), detail.flow),
+            h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.e9357588") ?? "主要优势：")), detail.pros),
+            h('p', { className: 'fd-mode-line is-note' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.ebe669bc") ?? "注意点：")), detail.note),
             activeKey === 'agent-tool' && view && view.agentToolAvailable === false
-              ? h('p', { className: 'fd-mode-warn' }, '⚠️ 当前宿主环境未检测到前台工具通道，切换后仍会保留主检定；若需发前多动作拆解建议改用「发前条件拆解」。')
+              ? h('p', { className: 'fd-mode-warn' }, (globalThis.__dshTavernT?.("fateDiceTabSettings.d8f3d8ea") ?? "⚠️ 当前宿主环境未检测到前台工具通道，切换后仍会保留主检定；若需发前多动作拆解建议改用「发前条件拆解」。"))
               : null)
         })(),
 
         h(FdField, {
-          label: '单回合判定上限',
+          label: (globalThis.__dshTavernT?.("fateDiceTabSettings.b4e4df9c") ?? "单回合判定上限"),
           help: [
-            '限制同一回合内最多允许的真骰判定总数（含主检定），避免一回合塞入过多骰子导致叙事碎片化或拖慢生成。',
-            '最多 2 次：节奏更紧凑，适合轻度多动作或一次主动作 + 一次突发判定。',
-            '最多 3 次（默认）：兼顾复杂连招与多线行动的经典上限。'
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.8902f753") ?? "限制同一回合内最多允许的真骰判定总数（含主检定），避免一回合塞入过多骰子导致叙事碎片化或拖慢生成。"),
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.b0566a1a") ?? "最多 2 次：节奏更紧凑，适合轻度多动作或一次主动作 + 一次突发判定。"),
+            (globalThis.__dshTavernT?.("fateDiceTabSettings.c8d2ec99") ?? "最多 3 次（默认）：兼顾复杂连招与多线行动的经典上限。")
           ].join('\n')
         },
         h(FdSelect, {
@@ -17146,8 +15632,8 @@ function SettingsTab(props) {
         })),
 
         h(FdCollapse, {
-          title: '📖 三种方案完整详解与横向对比',
-          sub: '点击展开查看全部方案差异，随时按需切换'
+          title: (globalThis.__dshTavernT?.("fateDiceTabSettings.7ebdb91e") ?? "📖 三种方案完整详解与横向对比"),
+          sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.5249b98e") ?? "点击展开查看全部方案差异，随时按需切换")
         },
         ['decompose', 'agent-tool', 'hybrid-tape'].map(key => {
           const item = FD_MULTI_CHECK_MODE_DETAILS[key]
@@ -17157,44 +15643,44 @@ function SettingsTab(props) {
             className: 'fd-mode-card is-compact' + (isCurrent ? ' is-current' : '')
           },
           h('div', { className: 'fd-mode-card-head' },
-            h('span', { className: 'fd-mode-badge' }, isCurrent ? `${item.badge} · 当前` : item.badge),
+            h('span', { className: 'fd-mode-badge' }, isCurrent ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabSettings.bb14618b", { p0: item.badge }) : (`${item.badge} · 当前`)) : item.badge),
             h('strong', { className: 'fd-mode-title' }, item.title)),
-          h('p', { className: 'fd-mode-line' }, h('strong', null, '适用：'), item.scene),
-          h('p', { className: 'fd-mode-line' }, h('strong', null, '机制：'), item.flow),
-          h('p', { className: 'fd-mode-line' }, h('strong', null, '优势：'), item.pros),
-          h('p', { className: 'fd-mode-line is-note' }, h('strong', null, '注意：'), item.note))
+          h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.7029cdfc") ?? "适用：")), item.scene),
+          h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.12a991a4") ?? "机制：")), item.flow),
+          h('p', { className: 'fd-mode-line' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.16f102ba") ?? "优势：")), item.pros),
+          h('p', { className: 'fd-mode-line is-note' }, h('strong', null, (globalThis.__dshTavernT?.("fateDiceTabSettings.4c956186") ?? "注意：")), item.note))
         })))
       : null),
 
     h(FdSection, {
-      title: '✦ 失败时暂停发送',
-      note: '默认关闭 · 开启后失败先问你要不要逆命',
+      title: (globalThis.__dshTavernT?.("fateDiceTabSettings.cd2f12fd") ?? "✦ 失败时暂停发送"),
+      note: (globalThis.__dshTavernT?.("fateDiceTabSettings.cf99e8fd") ?? "默认关闭 · 开启后失败先问你要不要逆命"),
       help: [
-        '开启后，每一次自动检定只要掷出「失败」或「大失败」，正文请求会先被按住不发送：屏幕中央弹出「骰已落定 · 正文还没发送」小窗，让你当场决定 ✦ 消耗 1 点命运点逆命重投、🔥 零消耗孤注一掷，或者接受这次的坏运气照常推进。',
-        '和楼层胶囊里的重投按钮不同：胶囊是正文写完之后再重投（要再点一次重新生成），这里是发送前就拦下来，所以重投结果会直接决定这一段正文怎么写，不会白写一段再推翻。',
-        '暂停期间宿主请求处在等待状态，最多等 10~24 秒（见下方「暂停等待时长」）；倒计时结束会自动按原骰点发送，绝不会把正文卡死。',
-        '暗骰（感知/洞察类）不参与暂停：提前拦截会剧透成败，所以仍按原有规则只在正文里给主观感受。每轮最多重投 1 次的硬限制不变，孤注一掷失败照样会恶化为大失败。'
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.1287149a") ?? "开启后，每一次自动检定只要掷出「失败」或「大失败」，正文请求会先被按住不发送：屏幕中央弹出「骰已落定 · 正文还没发送」小窗，让你当场决定 ✦ 消耗 1 点命运点逆命重投、🔥 零消耗孤注一掷，或者接受这次的坏运气照常推进。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.57b65399") ?? "和楼层胶囊里的重投按钮不同：胶囊是正文写完之后再重投（要再点一次重新生成），这里是发送前就拦下来，所以重投结果会直接决定这一段正文怎么写，不会白写一段再推翻。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.5410b818") ?? "暂停期间宿主请求处在等待状态，最多等 10~24 秒（见下方「暂停等待时长」）；倒计时结束会自动按原骰点发送，绝不会把正文卡死。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.b0572383") ?? "暗骰（感知/洞察类）不参与暂停：提前拦截会剧透成败，所以仍按原有规则只在正文里给主观感受。每轮最多重投 1 次的硬限制不变，孤注一掷失败照样会恶化为大失败。")
       ].join('\n')
     },
     h(FdRow, {
       plain: true,
-      title: '失败 / 大失败时暂停正文发送',
-      sub: '发送前弹窗询问：✦ 逆命重投 / 🔥 孤注一掷 / 接受命运',
+      title: (globalThis.__dshTavernT?.("fateDiceTabSettings.8fef196a") ?? "失败 / 大失败时暂停正文发送"),
+      sub: (globalThis.__dshTavernT?.("fateDiceTabSettings.7a014b2a") ?? "发送前弹窗询问：✦ 逆命重投 / 🔥 孤注一掷 / 接受命运"),
       help: [
-        '开启后，检定结果一落定为失败或大失败，就把这一轮的正文请求按住，先弹窗问你怎么处理：掷骰面板里那颗失败骰已经看得见，但字还没开始写。',
-        '选择「✦ 逆命重投」会立刻消耗 1 点命运点重新掷骰，新结果直接进入这一次正文生成；选择「🔥 孤注一掷」不耗命运点，但失败会强制恶化成大失败、翻盘成功也要背负挂彩代价；选择「接受命运」则按原骰点照常生成。',
-        '适合不想让「一段失败的正文」先写出来再推翻的玩法；如果你更喜欢读完整段再决定，保持关闭即可，楼层胶囊里的重投按钮随时可用。'
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.ac099ff4") ?? "开启后，检定结果一落定为失败或大失败，就把这一轮的正文请求按住，先弹窗问你怎么处理：掷骰面板里那颗失败骰已经看得见，但字还没开始写。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.bd021afb") ?? "选择「✦ 逆命重投」会立刻消耗 1 点命运点重新掷骰，新结果直接进入这一次正文生成；选择「🔥 孤注一掷」不耗命运点，但失败会强制恶化成大失败、翻盘成功也要背负挂彩代价；选择「接受命运」则按原骰点照常生成。"),
+        (globalThis.__dshTavernT?.("fateDiceTabSettings.3f7eab94") ?? "适合不想让「一段失败的正文」先写出来再推翻的玩法；如果你更喜欢读完整段再决定，保持关闭即可，楼层胶囊里的重投按钮随时可用。")
       ].join('\n')
     },
-    h(FdSwitch, { on: Boolean(settings.preSendPause), label: '失败 / 大失败时暂停正文发送', onChange: next => apply({ preSendPause: next }) })),
+    h(FdSwitch, { on: Boolean(settings.preSendPause), label: (globalThis.__dshTavernT?.("fateDiceTabSettings.8fef196a") ?? "失败 / 大失败时暂停正文发送"), onChange: next => apply({ preSendPause: next }) })),
 
     settings.preSendPause
       ? h(FdField, {
-        label: '暂停触发范围',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.5f2c2d15") ?? "暂停触发范围"),
         help: [
-          '「失败与大失败都暂停」：只要没打出成功或代价成功，就停下来问你一次，最容易接住坏运气。',
-          '「仅大失败时暂停」：普通失败照常推进，只有骰子最狠的那种翻车才拦下来，正文节奏更连贯、打断更少。',
-          '代价成功算成功，不会触发暂停。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.6ba14cc8") ?? "「失败与大失败都暂停」：只要没打出成功或代价成功，就停下来问你一次，最容易接住坏运气。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.cbbe01e7") ?? "「仅大失败时暂停」：普通失败照常推进，只有骰子最狠的那种翻车才拦下来，正文节奏更连贯、打断更少。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.2b4034cd") ?? "代价成功算成功，不会触发暂停。")
         ].join('\n')
       },
       h(FdSelect, { value: settings.preSendScope, options: FD_PRE_SEND_SCOPE_OPTIONS, onChange: value => apply({ preSendScope: value }) }))
@@ -17202,11 +15688,11 @@ function SettingsTab(props) {
 
     settings.preSendPause
       ? h(FdField, {
-        label: '暂停等待时长',
+        label: (globalThis.__dshTavernT?.("fateDiceTabSettings.650a7928") ?? "暂停等待时长"),
         help: [
-          '弹窗最多等你多久，倒计时归零就按原骰点自动发送，不会让正文一直卡着。',
-          '宿主给插件组装提示词的时间上限是 30 秒，所以这里最长只到 24 秒，剩下的时间留给「重投后重新判难 + 阻尼器同步」。',
-          '拿不定主意时按默认 18 秒即可；手速党选 10 秒，边想剧情边决定选 24 秒。'
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.fa1ad9f1") ?? "弹窗最多等你多久，倒计时归零就按原骰点自动发送，不会让正文一直卡着。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.c580ef17") ?? "宿主给插件组装提示词的时间上限是 30 秒，所以这里最长只到 24 秒，剩下的时间留给「重投后重新判难 + 阻尼器同步」。"),
+          (globalThis.__dshTavernT?.("fateDiceTabSettings.c3678ab6") ?? "拿不定主意时按默认 18 秒即可；手速党选 10 秒，边想剧情边决定选 24 秒。")
         ].join('\n')
       },
       h(FdSelect, {
@@ -17216,7 +15702,7 @@ function SettingsTab(props) {
       }))
       : null),
 
-    h('div', { className: 'fd-hint' }, '以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。'))
+    h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.4d88a9b1") ?? "以上改动即时生效并自动保存，无需手动提交；面板重新打开或切换对话都会保留。")))
 }
 
 /* ===== src/client/main.js ===== */
@@ -17266,7 +15752,7 @@ function fdMountEnabledViews(ui) {
   // 4) 楼层可选视图胶囊：无检定时原样返回 children（与自动媒体胶囊互斥防重）
   register('fate-dice: turn view', () => ui.registerTurnView({
     id: 'fate-dice-turn',
-    label: '检定胶囊',
+    label: (globalThis.__dshTavernT?.("fateDiceMain.8aa91490") ?? "检定胶囊"),
     render: ({ gameId, turn, settled, greeting, children } = {}) => {
       if (!settled || greeting || !turn) return children || null
       return h(TurnRollCapsule, { ui, gameId, turn, children, fromTurnView: true })
@@ -17276,7 +15762,7 @@ function fdMountEnabledViews(ui) {
   // 4) 酒馆状态页精简状态卡
   register('fate-dice: status section', () => ui.registerStatusSection({
     id: 'fate-dice-status',
-    title: '命运之骰检定',
+    title: (globalThis.__dshTavernT?.("fateDiceMain.98683c08") ?? "命运之骰检定"),
     render: ({ gameId } = {}) => h(StatusDiceSection, { ui, gameId })
   }))
   return () => stops.forEach(stop => fdSafe(stop))
@@ -17362,7 +15848,7 @@ function apply(ctx) {
   if (typeof ui.registerMessageAction === 'function') {
     fdRegisterSafely(ctx, 'fate-dice: session probe', () => ui.registerMessageAction({
       id: 'fate-dice-session-probe',
-      label: '检定状态',
+      label: (globalThis.__dshTavernT?.("fateDiceMain.4e69accc") ?? "检定状态"),
       when: ({ gameId } = {}) => {
         if (gameId) fdNoteActiveGameId(gameId)
         return false
@@ -17372,7 +15858,7 @@ function apply(ctx) {
   }
   fdRegisterSafely(ctx, 'fate-dice: workbench panel', () => ui.registerPanel({
     id: FD_PANEL_ID,
-    title: '命运之骰',
+    title: (globalThis.__dshTavernT?.("fateDiceMain.cd3973d8") ?? "命运之骰"),
     render: ({ gameId } = {}) => h(FateDicePanel, { ui, gameId })
   }))
   fdRegisterSafely(ctx, 'fate-dice: enabled views', () => fdWatchEnabledViews(ui))

@@ -6,6 +6,7 @@ import { validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { createMvuWriteGate } from '../tavern-plugin/lib/domain/mvu-write-gate.js'
 import { createPluginVariableWriter } from '../tavern-plugin/lib/domain/plugin-variables.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
+import { cardWriteGate } from '../tavern-plugin/lib/mod-tools.js'
 
 // Every host write of MVU variables passes the card's write gate (tavern-plugin/lib/domain/mvu-write-gate.js).
 const card = { 好感: 10, 体力: '2/3', 资质: 1, $meta: { limits: { 好感: { min: 0, max: 100, clamp: true }, 体力: { meter: true }, 资质: { min: 0, integer: true } } } }
@@ -79,3 +80,26 @@ test('card update migration: meter joins current and cap into one value; the gat
   assert.deepEqual(broken.messages[0].variables[0].stat_data, { 资质保证: '3/12' })
 })
 
+test('a rules card: its gate owns the rule paths, checks their relations and settles what reads a changed value', () => {
+  const rules = { format: 'dsh-rules', version: 2, name: 'r', party: { path: '/特工', label: '特工', player: '玩家', initial: {} },
+    state: { loose: { path: '/散逸端', label: '散逸端', min: 0, integer: true },
+      storm: { path: '/风暴', label: '风暴', meter: true, cap: 'due', initial: '0/0' } },
+    derived: { due: { path: '/应掷', label: '应掷', value: 'max(0, 3 - loose)' } },
+    actions: { lose: { label: '散逸端', effects: [{ var: 'loose', add: '1' }] } } }
+  const gate = cardWriteGate({ extensions: { 'dsh.rules': rules } })
+  const before = { stat_data: { 散逸端: 0, 风暴: '2/3', 应掷: 3, 特工: { 玩家: {} } } }
+  const write = statData => ({ stat_data: { ...structuredClone(before.stat_data), ...statData } })
+  // A page script may not write a rule path; the panel may, and what reads it is worked out again and saved.
+  assert.deepEqual(gate.check({ source: 'script', before, after: write({ 散逸端: 2 }) }).failures.map(row => [row.path, row.rule]), [['/stat_data/散逸端', 'owner'], ['/stat_data/风暴', 'relation']])
+  const panel = gate.check({ source: 'panel', before, after: write({ 散逸端: 2 }) })
+  assert.deepEqual(panel.failures, [])
+  assert.deepEqual([panel.corrected.stat_data.应掷, panel.corrected.stat_data.风暴], [1, '1/1'])
+  assert.equal(gate.check({ source: 'panel', before, after: write({ 散逸端: 1.5 }) }).failures[0].rule, 'range')
+  assert.match(gate.describe(), /散逸端（\/stat_data\/散逸端）：整数/)
+  assert.equal(cardWriteGate({}), null)
+
+  // Rules that key the player by the game's user name build the gate of one game (its chat).
+  const byName = { extensions: { 'dsh.rules': { ...rules, party: { ...rules.party, player: '{{user}}' } } } }
+  assert.throws(() => cardWriteGate(byName), /cannot key the player/)
+  assert.equal(cardWriteGate(byName, { macroState: { userName: '高坂月' } }).check({ source: 'panel', before, after: write({ 散逸端: 2 }) }).failures.length, 0)
+})

@@ -74,7 +74,7 @@
 					}
 					return heardAny;
 				} catch (error) {
-					if (!lease.cancelled) tavernErrorHub.report("配音", error);
+					if (!lease.cancelled) tavernErrorHub.report((globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"), error);
 					return false;
 				} finally {
 					if (current === lease) current = null;

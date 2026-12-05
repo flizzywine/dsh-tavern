@@ -3,8 +3,8 @@
 // use the latest reply; historical rollback has its own action.
 
 const RECEIPT_TITLES = {
-    pending: "变量结算中", updated: "变量已更新", partial: "变量部分更新失败", error: "变量更新失败",
-    stale: "变量结算已过期", interrupted: "变量结算已中断", unchanged: "本轮无需更新变量"
+    pending: (globalThis.__dshTavernT?.("turnActions.c2026374") ?? "变量结算中"), updated: (globalThis.__dshTavernT?.("turnActions.c0809daa") ?? "变量已更新"), partial: (globalThis.__dshTavernT?.("turnActions.98aef609") ?? "变量部分更新失败"), error: (globalThis.__dshTavernT?.("turnActions.6b57726e") ?? "变量更新失败"),
+    stale: (globalThis.__dshTavernT?.("turnActions.53377752") ?? "变量结算已过期"), interrupted: (globalThis.__dshTavernT?.("common.a8ffd900") ?? "变量结算已中断"), unchanged: (globalThis.__dshTavernT?.("turnActions.bd3232a2") ?? "本轮无需更新变量")
 };
 
 // DSH turn of a reply: the host's fork map, else the Chat node carrying that message.
@@ -53,24 +53,24 @@ function TurnReceiptButton({ sessionId, view, receipt, storyTurn }) {
     const busy = Boolean(view && view.activity && view.activity.busy);
     const changes = Array.isArray(receipt.changes) ? receipt.changes.length : 0;
     const failures = Array.isArray(receipt.failures) ? receipt.failures.length : 0;
-    const title = RECEIPT_TITLES[status] + (status === "updated" && changes ? " · " + changes + " 项" : "") + (failures ? " · 失败 " + failures + " 项" : "") + "（点击查看详情）";
+    const title = RECEIPT_TITLES[status] + (status === "updated" && changes ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.b873553e", { p0: changes }) : (" · " + changes + " 项")) : "") + (failures ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.3bb7c6f0", { p0: failures }) : (" · 失败 " + failures + " 项")) : "") + (globalThis.__dshTavernT?.("turnActions.734148ed") ?? "（点击查看详情）");
     const shown = status === "pending" && busy ? "running" : status;
     // Sliders icon + an inline count (not a corner badge); other states tint the icon.
     const detail = status === "updated" && changes ? (changes > 99 ? "99+" : String(changes)) : status === "partial" ? changes + "/" + (changes + failures) : "";
-    const subtitle = "第 " + storyTurn + " 轮 · " + (status === "updated" ? (changes ? changes + " 项" : "已更新") : status === "partial" ? changes + " 项 · 失败 " + failures + " 项" : RECEIPT_TITLES[status]);
+    const subtitle = (globalThis.__dshTavernT?.("common.f495347d") ?? "第 ") + storyTurn + (globalThis.__dshTavernT?.("common.d80c1ec5") ?? " 轮 · ") + (status === "updated" ? (changes ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: changes }) : (changes + " 项")) : (globalThis.__dshTavernT?.("turnActions.112f9867") ?? "已更新")) : status === "partial" ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.04d03bab", { p0: changes, p1: failures }) : (changes + " 项 · 失败 " + failures + " 项")) : RECEIPT_TITLES[status]);
     return h(React.Fragment, null,
         h("button", { type: "button", className: "fork-receipt-icon", "data-receipt": shown, title: title, "aria-label": title, onClick: function () { setOpen(true); } },
             detail ? h("span", { className: "fork-receipt-count" }, detail) : null),
         open ? bodyPortal(h("div", { className: "fork-dialog-backdrop", onPointerDown: function (event) { if (event.target === event.currentTarget) setOpen(false); } },
-            h("div", { className: "fork-dialog", role: "dialog", "aria-label": "第 " + storyTurn + " 轮变量结算",
+            h("div", { className: "fork-dialog", role: "dialog", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.f3e3bc37", { p0: storyTurn }) : ("第 " + storyTurn + " 轮变量结算")),
                 ref: function (node) { if (node && !node.contains(document.activeElement)) node.focus(); }, tabIndex: -1,
                 onKeyDown: function (event) { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setOpen(false); } } },
                 h("header", { className: "fork-dialog-head" },
                     h("div", { className: "fork-dialog-title" },
-                        h("strong", null, "变量变化"),
+                        h("strong", null, (globalThis.__dshTavernT?.("turnActions.64ebdebe") ?? "变量变化")),
                         h("span", { className: "fork-dialog-subtitle", "data-status": status }, subtitle),
                         storyTurn === view?.settlementTurn ? h(VariableRetryButton, { sessionId, turn: storyTurn, status: status, busy }) : null),
-                    h("button", { type: "button", className: "fork-dialog-close", "aria-label": "关闭", onClick: function () { setOpen(false); } }, "×")),
+                    h("button", { type: "button", className: "fork-dialog-close", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: function () { setOpen(false); } }, "×")),
                 h("div", { className: "fork-dialog-body fork-var-body" },
                     h(VariableReceipt, { receipt, visibility: view && view.mvuVisibility, sessionId, turn: storyTurn, latest: storyTurn === view?.settlementTurn, busy }))))) : null);
 }
@@ -86,11 +86,11 @@ function TurnMenu(props) {
         setOpen(!open);
     }
     return h("span", { "data-fork-turn": "more" },
-        h("button", { ref: anchor, type: "button", className: "fork-turn-more", title: "更多", "aria-label": "更多", "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }),
+        h("button", { ref: anchor, type: "button", className: "fork-turn-more", title: (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-label": (globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"), "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }),
         open && position ? bodyPortal(h("div", { ref: layer, className: "fork-turn-menu", role: "menu", style: { left: position.left + "px", top: position.top + "px" },
             onClick: function (event) { if (event.target.closest("button:not(:disabled)")) window.setTimeout(function () { setOpen(false); }, 0); } },
             props.onEdit
-                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: props.onEdit }, "编辑正文")
+                ? h("button", { type: "button", role: "menuitem", disabled: props.editBusy, onClick: props.onEdit }, (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文"))
                 : h(TavernEditBodyAction, props),
             props.latest ? h(TavernUndoRollbackAction, props) : null,
             props.latest ? h(TavernRollbackAction, props) : null)) : null);
@@ -118,12 +118,12 @@ function CardWorkbenchTurnActions(props) {
             publishSessionMode(sessionId, "card");
             notifyTavernDataChanged(["sessions"], "conversation.workbench-fork");
             await props.openSession(sessionId);
-        } catch (error) { tavernErrorHub.report("工作台对话分支", error); }
+        } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("turnActions.e019c887") ?? "工作台对话分支"), error); }
         finally { busy.current = false; setForking(false); }
     }
-    const label = "在新对话中分支";
+    const label = (globalThis.__dshTavernT?.("turnActions.d7cd3faa") ?? "在新对话中分支");
     return h("span", { ref: marker, className: "dsh-tavern-workbench-turn-actions" },
-        allowed && props.messageId ? h(DshUi.Tooltip, { label: forking ? "正在创建分支…" : label, side: "bottom" },
+        allowed && props.messageId ? h(DshUi.Tooltip, { label: forking ? (globalThis.__dshTavernT?.("turnActions.99eb83b7") ?? "正在创建分支…") : label, side: "bottom" },
             h("button", { type: "button", className: "dsh-tavern-message-fork", "aria-label": label, disabled: forking, onClick: fork },
                 h(DshUi.IconBranchOutlineRegular))) : null);
 }
@@ -136,7 +136,7 @@ function TurnActions(props) {
     const latest = props.messageId === latestMessageId;
     const h = React.createElement;
     return h("span", { className: "dsh-fork-turn-actions" },
-        latest ? h("span", { "data-fork-turn": "edit", title: "编辑正文" }, h(TavernEditBodyAction, props)) : null,
+        latest ? h("span", { "data-fork-turn": "edit", title: (globalThis.__dshTavernT?.("common.85a86377") ?? "编辑正文") }, h(TavernEditBodyAction, props)) : null,
         h("span", { "data-fork-turn": "receipt" }, h(ReceiptButton, props)),
         latest ? h(LatestReplyActions, props) : h(TurnMenu, props));
 }
@@ -166,9 +166,9 @@ const compactionRuns = (function () {
 // `data-fork-compaction` lets a later success supersede an earlier failure line (tavern.css).
 function compactionSucceededRow(summary) {
     if (!summary) return React.createElement("div", { className: "fork-compaction-line", "data-fork-compaction": "succeeded" },
-        React.createElement("span", { className: "fork-compaction-text" }, "已整理较早的剧情"));
+        React.createElement("span", { className: "fork-compaction-text" }, (globalThis.__dshTavernT?.("turnActions.ed73856a") ?? "已整理较早的剧情")));
     return React.createElement("details", { className: "fork-compaction-result", "data-fork-compaction": "succeeded" },
-        React.createElement("summary", { className: "fork-compaction-line" }, "已整理较早的剧情"),
+        React.createElement("summary", { className: "fork-compaction-line" }, (globalThis.__dshTavernT?.("turnActions.ed73856a") ?? "已整理较早的剧情")),
         React.createElement("div", { className: "fork-compaction-summary" }, summary));
 }
 function ManualCompactionNodeView(props) {
@@ -176,7 +176,7 @@ function ManualCompactionNodeView(props) {
     const outcome = data.command.outcome;
     if (data.compaction && outcome?.kind !== "error") return compactionSucceededRow(data.compaction.summary);
     const phase = outcome === null ? "running" : outcome.kind === "error" ? "failed" : "ended";
-    const fallback = { running: "正在整理较早的剧情…", failed: "这次未能整理较早的剧情。", ended: "剧情整理已结束。" }[phase];
+    const fallback = { running: (globalThis.__dshTavernT?.("turnActions.6ed525d7") ?? "正在整理较早的剧情…"), failed: (globalThis.__dshTavernT?.("turnActions.883f3fa5") ?? "这次未能整理较早的剧情。"), ended: (globalThis.__dshTavernT?.("turnActions.51d00732") ?? "剧情整理已结束。") }[phase];
     const detail = phase === "failed" && outcome?.text
         ? (typeof debugViewOn === "function" && debugViewOn() ? compactionMessage(outcome.text) : compactionPlayerMessage(outcome.text))
         : "";
@@ -194,27 +194,27 @@ function CompactionNodeView(props) {
 
 function compactionMessage(message) {
     return String(message || "").replace(/Compacted (\d+) history items \(~([\d,]+) tokens\)\./g, function (_, count, tokens) {
-        return "已压缩 " + count + " 条历史记录（原文约 " + Number(tokens.replace(/,/g, "")).toLocaleString("en-US") + " tokens）";
+        return (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.ad9b276e", { p0: count, p1: Number(tokens.replace(/,/g, "")).toLocaleString("en-US") }) : ("已压缩 " + count + " 条历史记录（原文约 " + Number(tokens.replace(/,/g, "")).toLocaleString("en-US") + " tokens）"));
     });
 }
 // Receipts carry host/provider prose (English, diagnostics). Players read known
 // receipts as plain Chinese and anything else as its status; the 调试视图 shows the raw text.
 function compactionPlayerMessage(message) {
     const text = String(message || "").trim();
-    if (/^(No compactable history yet\.?|没有可压缩的历史)$/.test(text)) return "暂时没有可以整理的较早剧情";
+    if (/^(No compactable history yet\.?|没有可压缩的历史)$/.test(text)) return (globalThis.__dshTavernT?.("turnActions.0d7878cd") ?? "暂时没有可以整理的较早剧情");
     if (/^Compacted \d+ history items/.test(text)) return compactionMessage(text);
     return /[A-Za-z]/.test(text) ? "" : text;
 }
 function compactionSideText(side) {
-    if (!side) return "等待中";
-    if (side.status === "dispatching") return "压缩中…";
-    if (side.status === "pending") return "等待中";
-    const label = { succeeded: "压缩完成", skipped: "无需压缩", failed: "压缩失败" }[side.status] || "等待中";
+    if (!side) return (globalThis.__dshTavernT?.("turnActions.bd3488d0") ?? "等待中");
+    if (side.status === "dispatching") return (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…");
+    if (side.status === "pending") return (globalThis.__dshTavernT?.("turnActions.bd3488d0") ?? "等待中");
+    const label = { succeeded: (globalThis.__dshTavernT?.("turnActions.cd6980f3") ?? "压缩完成"), skipped: (globalThis.__dshTavernT?.("turnActions.bfeb0832") ?? "无需压缩"), failed: (globalThis.__dshTavernT?.("turnActions.27a1b968") ?? "压缩失败") }[side.status] || (globalThis.__dshTavernT?.("turnActions.bd3488d0") ?? "等待中");
     if (debugViewOn()) return compactionMessage(side.message) || label;
     return side.status === "failed" ? label : compactionPlayerMessage(side.message) || label;
 }
 function compactionProgressTitle(operation) {
-    return operation ? "前台：" + compactionSideText(operation.foreground) + "；后台：" + compactionSideText(operation.background) : "";
+    return operation ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("turnActions.bf3cb852", { p0: compactionSideText(operation.foreground), p1: compactionSideText(operation.background) }) : ("前台：" + compactionSideText(operation.foreground) + "；后台：" + compactionSideText(operation.background))) : "";
 }
 function useCompactionState(sessionId, paths) {
     const local = React.useSyncExternalStore(compactionRuns.subscribe, function () { return compactionRuns.get(sessionId); });
@@ -233,14 +233,14 @@ function CompactionLine(props) {
     // A failed run's text is diagnostic; players see only the history line 「这次未能整理较早的剧情。」.
     const failedRun = local && local.phase === "failed" || warning && status.operation && status.operation.status !== "completed";
     if (failedRun && !debugViewOn()) return null;
-    if (local && local.phase === "failed") { phase = "failed"; text = local.message || "压缩未完成"; }
+    if (local && local.phase === "failed") { phase = "failed"; text = local.message || (globalThis.__dshTavernT?.("turnActions.da641c5a") ?? "压缩未完成"); }
     else if (warning) { phase = "failed"; text = compactionMessage(warning); }
     if (!phase) return null;
     function dismiss() {
         compactionRuns.set(props.sessionId, null);
-        if (warning) rpc("dismissCompactionWarning", { sessionId: props.sessionId }, props.sessionId).then(function () { liveTavernView.invalidate(props.sessionId); }, function (error) { tavernErrorHub.report("关闭压缩提示", error); });
+        if (warning) rpc("dismissCompactionWarning", { sessionId: props.sessionId }, props.sessionId).then(function () { liveTavernView.invalidate(props.sessionId); }, function (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.ea28ccdf") ?? "关闭压缩提示"), error); });
     }
     return h("div", { className: "fork-compaction-line", "data-phase": phase, role: "status" },
         h("span", { className: "fork-compaction-text", title: text }, phase === "running" ? h(Spinner, { className: "fork-compaction-dots" }) : null, text),
-        phase === "failed" ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": "关闭", title: "关闭", onClick: dismiss }, "×") : null);
+        phase === "failed" ? h("button", { type: "button", className: "fork-compaction-dismiss", "aria-label": (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"), onClick: dismiss }, "×") : null);
 }

@@ -129,14 +129,62 @@ export function createPluginTurnReader(deps) {
     return { sessionId: game.sessionId, turn, key, greeting, settled }
   }
 
+  async function readHistory(sessionId, from, to) {
+    const start = Math.max(1, Math.trunc(Number(from) || 1))
+    const end = Math.trunc(Number(to) || 0)
+    if (end < start) return []
+    let game = await resolveGame(sessionId)
+    if (!game) return []
+    let messages = Array.isArray(game.state.messages) ? game.state.messages : []
+    if (game.from > 0 && !messages.some(message => message?.role === 'assistant' && storyTurnOf(message) <= start)) {
+      game = await resolveGame(sessionId, { whole: true })
+      if (!game) return []
+      messages = Array.isArray(game.state.messages) ? game.state.messages : []
+    }
+    const turns = []
+    const seen = new Set()
+    for (const message of messages) {
+      if (message?.role !== 'assistant') continue
+      const turn = storyTurnOf(message)
+      if (turn >= start && turn <= end && !seen.has(turn)) {
+        seen.add(turn)
+        turns.push(turn)
+      }
+    }
+    if (!turns.length) return []
+    const headerFields = ['macroState']
+    if (typeof deps.regexScripts === 'function') headerFields.push('mode', 'cardId', 'runtimePresetSnapshot', 'regexOverrides')
+    const [header, chat] = await Promise.all([
+      deps.header(game.sessionId, headerFields),
+      deps.sceneState(game.sessionId, turns)
+    ])
+    if (!header || !chat) return []
+    const regexScripts = typeof deps.regexScripts === 'function' ? await deps.regexScripts(game.sessionId, header) : undefined
+    const options = regexScripts ? { regexScripts } : undefined
+    const rows = []
+    for (const turn of turns) {
+      const target = targetFrom(chat, turn)
+      if (!target) continue
+      const text = projectedSceneText(target.source, header.macroState, options)
+      if (text) rows.push({ turn, text })
+    }
+    return rows
+  }
+
   return Object.freeze({
     resolveGame: async sessionId => {
+      if (typeof deps.header === 'function') {
+        const header = await deps.header(sessionId, ['mode'])
+        if (!header || !isPlay(header)) return null
+        return { chatId: header.id, sessionId: header.sessionId || sessionId }
+      }
       const game = await resolveGame(sessionId)
       return game ? { chatId: game.chatId, sessionId: game.sessionId } : null
     },
     currentKey,
     currentKeys,
     readTurn: (sessionId, turn) => material(sessionId, turn),
+    readHistory,
     readTurnState,
     readLatestSettledTurn: sessionId => material(sessionId, undefined, { requireLatest: true }),
     // The latest turn while its settlement is still to come (plugin tasks that run before it).

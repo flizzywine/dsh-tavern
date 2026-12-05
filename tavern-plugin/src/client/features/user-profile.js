@@ -34,28 +34,28 @@
 				return h("section", null,
 					h("h3", { className: "dsh-tavern-status-label" }, title),
 					text ? h("div", { className: "dsh-tavern-user-profile-text" }, text) : null,
-					details.length ? h("details", null, h("summary", null, "偏好维度和访谈记录"),
+					details.length ? h("details", null, h("summary", null, (globalThis.__dshTavernT?.("userProfile.7c0f16fc") ?? "偏好维度和访谈记录")),
 						h("div", { className: "dsh-tavern-user-profile-text" }, details.join("\n\n"))) : null);
 			}
 			const loading = !record || Boolean(profileId && record.profileId !== profileId);
 			const profiles = record?.profiles || [];
 			return h("div", { className: "dsh-tavern-user-profile" },
 				h("div", { className: "dsh-tavern-status-head" },
-					h("div", { className: "dsh-tavern-status-title" }, "长期偏好"),
+					h("div", { className: "dsh-tavern-status-title" }, (globalThis.__dshTavernT?.("common.9bf05d45") ?? "长期偏好")),
 					h("div", { className: "dsh-tavern-question-sub" }, tavernUserProfileRemovalNotice)),
 				record && profiles.length ? h("div", { className: "dsh-tavern-profile-controls" },
 					h("section", { className: "dsh-tavern-profile-library" },
 						h("div", { className: "dsh-tavern-profile-library-bar" },
-							h("select", { "aria-label": "查看长期偏好", value: profileId || record.profileId, disabled: exporting, onChange: function (event) { setProfileId(event.target.value); } },
+							h("select", { "aria-label": (globalThis.__dshTavernT?.("userProfile.7d28b438") ?? "查看长期偏好"), value: profileId || record.profileId, disabled: exporting, onChange: function (event) { setProfileId(event.target.value); } },
 								profiles.map(function (item) { return h("option", { key: item.id, value: item.id }, item.name); })),
-							h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || exporting || !record.hasConfirmed, onClick: exportProfile }, "导出")))) : null,
+							h("button", { type: "button", className: "dsh-tavern-btn", disabled: loading || exporting || !record.hasConfirmed, onClick: exportProfile }, (globalThis.__dshTavernT?.("common.18889679") ?? "导出"))))) : null,
 				h("div", { className: "dsh-tavern-user-profile-body", "aria-busy": loading && !error },
 					error ? h("div", { className: "dsh-card-error", role: "alert" }, error) : null,
-					loading ? (error ? null : h("div", { className: "dsh-tavern-status-empty" }, "正在读取长期偏好…")) :
+					loading ? (error ? null : h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("userProfile.26551f5f") ?? "正在读取长期偏好…"))) :
 						h(React.Fragment, null,
-							archiveSection("已确认内容", record.confirmed),
-							archiveSection("未确认草案", record.draft),
-							!record.confirmed && !record.draft ? h("div", { className: "dsh-tavern-status-empty" }, "暂无已保存的长期偏好。") : null)));
+							archiveSection((globalThis.__dshTavernT?.("userProfile.e20f17e7") ?? "已确认内容"), record.confirmed),
+							archiveSection((globalThis.__dshTavernT?.("userProfile.5788a1ed") ?? "未确认草案"), record.draft),
+							!record.confirmed && !record.draft ? h("div", { className: "dsh-tavern-status-empty" }, (globalThis.__dshTavernT?.("userProfile.c231e29d") ?? "暂无已保存的长期偏好。")) : null)));
 		}
 
-		const tavernUserProfileRemovalNotice = "长期偏好功能已废弃。历史内容仍可查看，已确认的偏好可导出。";
+		const tavernUserProfileRemovalNotice = (globalThis.__dshTavernT?.("userProfile.86b7548e") ?? "长期偏好功能已废弃。历史内容仍可查看，已确认的偏好可导出。");

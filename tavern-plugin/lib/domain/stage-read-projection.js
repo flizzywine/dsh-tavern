@@ -10,7 +10,7 @@ export const stageReadHeaderFields = [
   'backgroundConfigVersion','conversationFeaturesVersion','requestMode','macroState',
   'timeline.branchId','timeline.revision','timeline.operations','regenInProgress',
   'cardDefinitionSnapshot','runtimePresetSnapshot','openingWorldbookSnapshot','openingText',
-  'presentation','foregroundCapabilities','variables','promptTemplateInitialVariables','ledger','mvu.enabled','mvu.owner',
+  'presentation','foregroundCapabilities','temporarySpeakerColors','variables','promptTemplateInitialVariables','ledger','mvu.enabled','mvu.owner',
   'tavernHelperLifecycleRevision','updatedAt'
 ]
 export const stageReadIdentityFields = ['id','role','turn','greeting','swipeId','swipes','sourceText','text','polishedFrom']
@@ -97,7 +97,7 @@ export function createStageReads({open, whole}) {
         if (row.sourceText == null) { const text = await snapshot.get(ref, 'text'); if (text !== undefined) row.text = text }
         return row
       }
-      return snapshot.fields(ref, configOnly ? [...stageReadIdentityFields, 'stageDirectionAssetPacks.stats.judge.probabilities']
+      return snapshot.fields(ref, configOnly ? [...stageReadIdentityFields, 'stageDirectionAssetPacks.stats.judge.probabilities', 'stageDirectionAssetPacks.end.cast']
         : [...stageReadIdentityFields, ...stageReadDisplayFields, ...stageReadRecordFields, ...stageReadFloorFields(), ...(position === index ? stageReadCurrentFields : [])])
     })
     indices.forEach((position, i) => { chat.messages[position] = {...chat.messages[position], ...values[i]} })

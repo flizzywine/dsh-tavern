@@ -91,7 +91,11 @@ export function createMvuSettlementReconciler(options = {}) {
     return start(scanKey, async ({ alive, signal }) => {
       const rows = await list({ signal })
       if (!alive()) return false
-      await Promise.all(rows.map(row => wake(row.sessionId)))
+      // 顺序扫描而非全量并发，避免启动时把所有会话一次性塞满单并发后台读通道。
+      for (const row of rows) {
+        if (!alive()) return false
+        await wake(row.sessionId)
+      }
       return alive()
     })
   }

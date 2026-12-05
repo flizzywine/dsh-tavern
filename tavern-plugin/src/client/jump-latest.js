@@ -61,7 +61,7 @@ function useJumpLatest(box, options) {
 // props.focusAfter() (the list / the composer) once the control hides.
 function JumpLatest(props) {
     const h = React.createElement;
-    const label = props.label || "回到最新";
+    const label = props.label || (globalThis.__dshTavernT?.("common.5bf60b31") ?? "回到最新");
     return h("button", { type: "button", className: "fork-jump-latest is-" + (props.skin || "chat") + (props.className ? " " + props.className : ""),
         "data-shown": props.away ? "true" : undefined, "aria-hidden": props.away ? undefined : "true", tabIndex: props.away ? undefined : -1,
         title: label, "aria-label": label,

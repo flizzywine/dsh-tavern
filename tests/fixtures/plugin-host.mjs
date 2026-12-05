@@ -30,7 +30,7 @@ export async function createPluginHost({ withTools = false, composition, config,
       row.hooks.onChange?.()
     },
   }
-  const browserPeer = { principal: { kind: 'owner' } }
+  const browserPeer = { principal: { kind: 'owner' }, signal: { aborted: false } }
   const hasRequestRejection = typeof HostConnectionService.prototype.requestRejection === 'function'
   const connection = {
     trustedHosts: [],
@@ -39,18 +39,16 @@ export async function createPluginHost({ withTools = false, composition, config,
     browserPeer,
     admit: HostConnectionService.prototype.admit,
     isTrusted: HostConnectionService.prototype.isTrusted,
+    isTrustedRequest: HostConnectionService.prototype.isTrustedRequest,
+    browserAuth: { isAuthenticated: req => req.headers.cookie === 'test-cookie', authenticateApi: () => undefined },
+    authentication: {
+      authenticate: req => req.headers.cookie === 'test-cookie'
+        ? { peer: browserPeer }
+        : { rejection: 401 },
+    },
     ...(hasRequestRejection
-      ? {
-          browserAuth: { isAuthenticated: req => req.headers.cookie === 'test-cookie', authenticateApi: () => undefined },
-          requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) },
-        }
-      : {
-          authentication: {
-            authenticate: req => req.headers.cookie === 'test-cookie'
-              ? { peer: browserPeer }
-              : { rejection: 401 },
-          },
-        }),
+      ? { requestRejection(req) { return HostConnectionService.prototype.requestRejection.call(this, req) } }
+      : {}),
   }
   const services = new Map([
     ['settings', settings], ['llm', { listProviders: () => [] }],

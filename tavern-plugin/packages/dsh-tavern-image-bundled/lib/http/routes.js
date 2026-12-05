@@ -31,6 +31,7 @@ const CONSOLE_ROUTES = [
   ["cards","cards"],
   ["delete-job","delete-job"],
   ["worldbook","worldbook"],
+  ["worldbook-library","worldbook-library"],
   ["worldbook-import","worldbook-import"],
   ["worldbook-entry","worldbook-entry"],
   ["worldbook-add","worldbook-add"],
@@ -61,13 +62,14 @@ const CONSOLE_ROUTES = [
 ]
 
 export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, sendJson, handlers }) {
-  const route = (path, handler) => {
+  const route = (path, handler, auth = 'required') => {
     const paths = [path]
     if (path.startsWith(base + '/')) paths.push(legacyBase + path.slice(base.length))
     for (const routePath of paths) {
       const install = () => ctx.webServer.register({
         kind: 'exact',
         path: routePath,
+        auth,
         handler: (request, response) => {
           const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`)
           Promise.resolve(ready().then(engine => handler(request, response, url, engine)))
@@ -84,7 +86,12 @@ export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, send
   }
 
   route(base + '/console', handlers.console)
-  for (const [path, action] of CONSOLE_ROUTES) route(base + '/' + path, (request, response, url, engine) => engine.handleConsole(action, request, response, url))
+  for (const [path, action] of CONSOLE_ROUTES) {
+    const auth = action === 'img'
+      ? request => request?.method === 'GET' || request?.method === 'HEAD' ? 'anonymous' : 'required'
+      : 'required'
+    route(base + '/' + path, (request, response, url, engine) => engine.handleConsole(action, request, response, url), auth)
+  }
   route(base + '/jobs', handlers.jobs)
   route(base + '/attach-turn', handlers.attachTurn)
   route(base + '/draw-turn', handlers.attachTurn)

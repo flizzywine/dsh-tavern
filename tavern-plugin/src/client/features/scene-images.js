@@ -16,19 +16,19 @@
 				.filter(scope => scope.getAttribute("data-conversation-session") === sessionId && !scope.closest("[hidden], [inert]"))
 				.flatMap(scope => Array.from(scope.querySelectorAll('[data-composer-card] input[type="file"]:not(:disabled)')))
 				.find(input => input.closest(scopeSelector)?.getAttribute("data-conversation-session") === sessionId);
-			if (!fileInput) throw new Error("当前对话暂时无法添加图片");
+			if (!fileInput) throw new Error((globalThis.__dshTavernT?.("sceneImages.8fcf6746") ?? "当前对话暂时无法添加图片"));
 			const response = await fetch(url, { redirect: "error" }).catch(() => null);
-			if (!response?.ok) throw new Error("读取这张图片失败，请刷新后重试");
+			if (!response?.ok) throw new Error((globalThis.__dshTavernT?.("sceneImages.e27fc69d") ?? "读取这张图片失败，请刷新后重试"));
 			const image = await response.blob();
 			const extension = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" }[image.type];
-			if (!image.size || !extension) throw new Error("这张图片的格式不受支持");
+			if (!image.size || !extension) throw new Error((globalThis.__dshTavernT?.("sceneImages.967d8874") ?? "这张图片的格式不受支持"));
 			if (!fileInput.isConnected || fileInput.disabled || fileInput.closest("[hidden]:not(input), [inert]")
 				|| fileInput.closest(scopeSelector)?.getAttribute("data-conversation-session") !== sessionId) {
-				throw new Error("原对话暂时无法添加图片");
+				throw new Error((globalThis.__dshTavernT?.("sceneImages.0195e930") ?? "原对话暂时无法添加图片"));
 			}
 			// Use the host's file picker intake so its draft, upload limits and attachment previews stay in sync.
 			const transfer = new DataTransfer();
-			transfer.items.add(new File([image], name || ("工作台生图." + extension), { type: image.type }));
+			transfer.items.add(new File([image], name || ((globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.88626d05", { p0: extension }) : ("工作台生图." + extension))), { type: image.type }));
 			fileInput.files = transfer.files;
 			try { fileInput.dispatchEvent(new Event("change", { bubbles: true })); }
 			finally { fileInput.value = ""; }
@@ -44,7 +44,7 @@
 						const mode = liveTavernView.getSnapshot(sessionId)?.view?.mode || tavernSessionModes.values[sessionId];
 						const path = mode === "card" && tavernGeneratedCardImagePath(target.url);
 						return path ? [{
-							id: "reference", label: "引用这张图", failureLabel: "无法引用图片，请检查图片和当前输入框",
+							id: "reference", label: (globalThis.__dshTavernT?.("sceneImages.4996c0cf") ?? "引用这张图"), failureLabel: (globalThis.__dshTavernT?.("sceneImages.554ddbc9") ?? "无法引用图片，请检查图片和当前输入框"),
 							run: () => addTavernCardImageToDraft(sessionId, path, path.split("/").pop()),
 						}] : [];
 					},
@@ -126,10 +126,10 @@
 				const sessionId = props.gallerySessionId;
 				const hasProviderItems = list.some(function (shot) { return Boolean(shot.item.provider); });
 				if (!list.length || !await askConfirm(hasProviderItems
-					? (list.length === 1 ? "这会调用插件的删除方法，可能同时删除本地图片文件。" : "这会调用对应插件的删除方法，可能同时删除本地图片文件。")
-					: "只移除图片，不影响正文与存档。", {
-					title: list.length > 1 ? "删除选中的 " + list.length + " 张图片？" : list[0].item.provider ? "删除「" + list[0].item.provider + "」图库里的这张图片？" : "删除第 " + list[0].item.turn + " 轮的这张图片？",
-					confirmText: "删除", danger: true, hide: list.length > 1 ? "scene-image-bulk" : "scene-image" })) return;
+					? (list.length === 1 ? (globalThis.__dshTavernT?.("sceneImages.6f6e3ccf") ?? "这会调用插件的删除方法，可能同时删除本地图片文件。") : (globalThis.__dshTavernT?.("sceneImages.ed064061") ?? "这会调用对应插件的删除方法，可能同时删除本地图片文件。"))
+					: (globalThis.__dshTavernT?.("sceneImages.ba20cb43") ?? "只移除图片，不影响正文与存档。"), {
+					title: list.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.100d1cc8", { p0: list.length }) : ("删除选中的 " + list.length + " 张图片？")) : list[0].item.provider ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.1f9f3d18", { p0: list[0].item.provider }) : ("删除「" + list[0].item.provider + "」图库里的这张图片？")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.7380ba4d", { p0: list[0].item.turn }) : ("删除第 " + list[0].item.turn + " 轮的这张图片？")),
+					confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: list.length > 1 ? "scene-image-bulk" : "scene-image" })) return;
 				if (revision !== galleryRevision.current) return;
 				setBusy(true); setNotice("");
 				try {
@@ -139,7 +139,7 @@
 					}, sessionId)).results;
 					const failed = results.filter(function (row) { return !row.ok; });
 					if (revision === galleryRevision.current) {
-						if (failed.length || list.length > 1) setNotice("已删除 " + (results.length - failed.length) + " 张" + (failed.length ? "，" + failed.length + " 张失败：" + failed[0].error : ""));
+						if (failed.length || list.length > 1) setNotice((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + (results.length - failed.length) + (globalThis.__dshTavernT?.("common.972cc4b6") ?? " 张") + (failed.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.9d65060c", { p0: failed.length, p1: failed[0].error }) : ("，" + failed.length + " 张失败：" + failed[0].error)) : ""));
 						setPicked({}); setPicking(false);
 					}
 					// Turns showing a removed picture refresh; this listener reloads the gallery too.
@@ -149,40 +149,40 @@
 			}
 			return h("section", { className: "dsh-tavern-full-context dsh-tavern-gallery" + (picking ? " is-picking" : "") },
 				h("header", { className: "dsh-context-header" },
-					h("div", null, h("h3", null, "画廊"), h("p", null, currentItems ? "本局共 " + shots.length + " 张，按轮次排列" : notice ? "读取失败" : "读取中…")),
+					h("div", null, h("h3", null, (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊")), h("p", null, currentItems ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.526fe979", { p0: shots.length }) : ("本局共 " + shots.length + " 张，按轮次排列")) : notice ? (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败") : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))),
 					h("div", { className: "dsh-tavern-gallery-tools" },
-						h("button", { type: "button", className: "dsh-gallery-icon", "aria-label": "刷新", title: "刷新", disabled: busy, onClick: load },
+						h("button", { type: "button", className: "dsh-gallery-icon", "aria-label": (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"), title: (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"), disabled: busy, onClick: load },
 							h("svg", { viewBox: "0 0 16 16", width: 16, height: 16, fill: "none", "aria-hidden": true },
 								h("path", { d: "M13.5 7a5.5 5.5 0 1 0-.8 4.3M13.5 3.5V7H10", stroke: "currentColor", strokeWidth: 1.4, strokeLinecap: "round", strokeLinejoin: "round" }))),
-						shots.length && !picking ? h("button", { type: "button", disabled: busy, onClick: function () { setRevealed(""); setPicking(true); } }, "批量删除") : null)),
+						shots.length && !picking ? h("button", { type: "button", disabled: busy, onClick: function () { setRevealed(""); setPicking(true); } }, (globalThis.__dshTavernT?.("sceneImages.362aedce") ?? "批量删除")) : null)),
 				picking ? h("div", { className: "dsh-context-toolbar" },
-						h("button", { type: "button", disabled: busy, onClick: function () { setPicked(chosen.length === shots.length ? {} : Object.fromEntries(shots.map(function (shot) { return [shot.id, true]; }))); } }, chosen.length === shots.length ? "取消全选" : "全选"),
-						h("button", { type: "button", className: "danger", disabled: busy || !chosen.length, onClick: function () { void remove(chosen); } }, "删除选中的 " + chosen.length + " 张"),
-						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, "完成")) : null,
+						h("button", { type: "button", disabled: busy, onClick: function () { setPicked(chosen.length === shots.length ? {} : Object.fromEntries(shots.map(function (shot) { return [shot.id, true]; }))); } }, chosen.length === shots.length ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
+						h("button", { type: "button", className: "danger", disabled: busy || !chosen.length, onClick: function () { void remove(chosen); } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.1a662166", { p0: chosen.length }) : ("删除选中的 " + chosen.length + " 张"))),
+						h("button", { type: "button", disabled: busy, onClick: function () { setPicking(false); setPicked({}); } }, (globalThis.__dshTavernT?.("common.33246f6a") ?? "完成"))) : null,
 				notice ? h("p", { role: "status" }, notice) : null,
-				currentItems && !shots.length ? h("p", { className: "dsh-context-empty" }, "这一局还没有插图。") : null,
+				currentItems && !shots.length ? h("p", { className: "dsh-context-empty" }, (globalThis.__dshTavernT?.("sceneImages.ee94dcab") ?? "这一局还没有插图。")) : null,
 				rows.map(function (row) {
 					return h("section", { key: row.provider || "turn-" + row.turn, className: "dsh-tavern-gallery-turn" },
-						h("h4", null, row.provider ? "本局生图 · " + row.provider : row.turn > 0 ? "第 " + row.turn + " 轮" : "开场", h("span", null, row.shots.length + " 张")),
+						h("h4", null, row.provider ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.0db72bef", { p0: row.provider }) : ("本局生图 · " + row.provider)) : row.turn > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f42378a0", { p0: row.turn }) : ("第 " + row.turn + " 轮")) : (globalThis.__dshTavernT?.("common.413be2b2") ?? "开场"), h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.30a97706", { p0: row.shots.length }) : (row.shots.length + " 张")))),
 						h(MasonryGrid, { pressure: !picking, reserveFooter: true, className: "dsh-tavern-gallery-row" + (row.shots.length < 3 ? " is-compact" : "") }, row.shots.map(function (shot) {
 							return h("article", { key: shot.id, className: "dsh-tavern-gallery-shot" + (picked[shot.id] ? " is-picked" : ""),
 								"data-selecting": picking || undefined, "data-revealed": revealed === shot.id || undefined,
 								onBlur: function (event) { if (!event.currentTarget.contains(event.relatedTarget)) setRevealed(value => value === shot.id ? "" : value); } },
-									h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": shot.item.provider ? "放大「" + shot.item.provider + "」图库图片" : "放大第 " + shot.item.turn + " 轮插图", onClick: function (event) {
+									h("button", { type: "button", className: "dsh-tavern-image-preview", "aria-label": shot.item.provider ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.c740b600", { p0: shot.item.provider }) : ("放大「" + shot.item.provider + "」图库图片")) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.550e4f13", { p0: shot.item.turn }) : ("放大第 " + shot.item.turn + " 轮插图")), onClick: function (event) {
 									if (picking) toggle(shot, !picked[shot.id]);
 									else if (event.nativeEvent.pointerType === "touch" && revealed !== shot.id) {
 										event.currentTarget.focus({ preventScroll: true }); setRevealed(shot.id);
 									} else openSceneImagePreview(shot.url, event.currentTarget, null, { urls: urls, index: urls.indexOf(shot.url), previews: true });
-								} }, h("img", { src: shot.url, alt: shot.version.description || "插图", loading: "lazy" })),
-								picking ? h("label", { className: "dsh-tavern-gallery-pick" }, h("input", { type: "checkbox", "aria-label": "选择第 " + shot.item.turn + " 轮插图", checked: Boolean(picked[shot.id]), disabled: busy, onChange: function (event) { toggle(shot, event.target.checked); } }))
+								} }, h("img", { src: shot.url, alt: shot.version.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"), loading: "lazy" })),
+								picking ? h("label", { className: "dsh-tavern-gallery-pick" }, h("input", { type: "checkbox", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sceneImages.6ad151b9", { p0: shot.item.turn }) : ("选择第 " + shot.item.turn + " 轮插图")), checked: Boolean(picked[shot.id]), disabled: busy, onChange: function (event) { toggle(shot, event.target.checked); } }))
 									: h("footer", { className: "dsh-tavern-gallery-actions" },
 										h("span", { title: shot.version.description }, shot.version.description),
-										h("button", { type: "button", className: "dsh-tavern-gallery-delete", "aria-label": "删除这张图片", title: "删除这张图片", disabled: busy, onClick: function () { void remove([shot]); } }, h(DshUi.IconTrashOutlineRegular, null)),
+										h("button", { type: "button", className: "dsh-tavern-gallery-delete", "aria-label": (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), title: (globalThis.__dshTavernT?.("sceneImages.4d1f719e") ?? "删除这张图片"), disabled: busy, onClick: function () { void remove([shot]); } }, h(DshUi.IconTrashOutlineRegular, null)),
 										cardMode && shot.item.provider ? h("button", {
-											type: "button", className: "dsh-tavern-btn", "aria-label": "引用这张图",
+											type: "button", className: "dsh-tavern-btn", "aria-label": (globalThis.__dshTavernT?.("sceneImages.4996c0cf") ?? "引用这张图"),
 											disabled: referencing?.sessionId === props.gallerySessionId,
 											onClick: function (event) { void reference(shot, event.currentTarget); },
-										}, referencing?.sessionId === props.gallerySessionId && referencing.id === shot.id ? "正在添加…" : "引用") : null));
+										}, referencing?.sessionId === props.gallerySessionId && referencing.id === shot.id ? (globalThis.__dshTavernT?.("sceneImages.12c5c83f") ?? "正在添加…") : (globalThis.__dshTavernT?.("common.23c0e102") ?? "引用")) : null));
 						})));
 				}));
 		}

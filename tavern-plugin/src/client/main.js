@@ -12,6 +12,8 @@ window.__ModuleLoader__.load({
 			// portals the sidebar theme menu into the host logo row.
 			let ReactDOM = (function () { try { return require("react-dom"); } catch (_) { return null; } })();
 
+		// @include i18n.js
+
 		// @include-shared play-features.cjs
 
 		// @include crypto-digest.js
@@ -73,7 +75,7 @@ window.__ModuleLoader__.load({
 			return card && card.script ? "script" : "story";
 		}
 		function modeLabel(mode) {
-			return mode === "script" ? "剧本" : mode === "card" ? "卡片" : "故事";
+			return mode === "script" ? (globalThis.__dshTavernT?.("common.16d62386") ?? "剧本") : mode === "card" ? (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片") : (globalThis.__dshTavernT?.("main.b8bfe646") ?? "故事");
 		}
 
 		function ascii(bytes, off, len) {
@@ -81,6 +83,15 @@ window.__ModuleLoader__.load({
 			for (let i = 0; i < len; i++) s += String.fromCharCode(bytes[off + i]);
 			return s;
 		}
+
+		// A card's cover. The page keeps an image it has shown under its address, so a cover changed here
+		// (new picture, card updated) gets a fresh address: noteTavernCardCoverChanged(path).
+		const tavernCardCoverRevisions = new Map();
+		function tavernCardImageUrl(path) {
+			const revision = tavernCardCoverRevisions.get(path);
+			return "/api/dsh-tavern/card-image?path=" + encodeURIComponent(path) + (revision ? "&v=" + revision : "");
+		}
+		function noteTavernCardCoverChanged(path) { tavernCardCoverRevisions.set(path, (tavernCardCoverRevisions.get(path) || 0) + 1); }
 
 		function bytesToBase64(bytes) {
 			let binary = "";
@@ -111,25 +122,25 @@ window.__ModuleLoader__.load({
 					const way = await askTavernCardPackWay(file, staged);
 					if (!way) {
 						await call("discardCardUpload", { uploadId: staged.uploadId }).catch(() => {});
-						throw Object.assign(new Error('已取消人物卡导入'), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
+						throw Object.assign(new Error((globalThis.__dshTavernT?.("common.598c9bb5") ?? "已取消人物卡导入")), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
 					}
 					packDecisions = tavernCardPackDecisions(staged.packs, way);
 					progress = beginTavernCardImportProgress(file.name);
 				}
-				report('正在导入素材…');
+				report((globalThis.__dshTavernT?.("main.5f3c2183") ?? "正在导入素材…"));
 				return await commitTavernCardFile(file, staged, call, { packDecisions });
 			} finally { progress?.close(); }
 		}
 		/** CHARX and DSH cards: archives that can carry packs, read by the server before they are imported. */
 		function isTavernCardPackArchive(file) { return /\.(dshcard|charx)$/i.test(String(file.name || "")); }
 		async function uploadTavernCardFile(file, report, call) {
-			report(isTavernCardPackArchive(file) ? '正在上传卡包…' : '正在上传人物卡…');
+			report(isTavernCardPackArchive(file) ? (globalThis.__dshTavernT?.("main.dddd822b") ?? "正在上传卡包…") : (globalThis.__dshTavernT?.("main.430d269e") ?? "正在上传人物卡…"));
 			const route = '/api/dsh-tavern/card-upload';
 			async function upload(url, body) {
 				const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body });
 				let reply = null;
 				try { reply = await response.json(); } catch (_error) {}
-				if (!reply?.ok) throw new Error(reply?.error || '上传失败（HTTP ' + response.status + '）');
+				if (!reply?.ok) throw new Error(reply?.error || (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4de32a66", { p0: response.status }) : ('上传失败（HTTP ' + response.status + '）')));
 				return reply;
 			}
 			if (!isTavernCardPackArchive(file) || !(file.size > 1024 ** 3)) return (await upload(route, file)).uploadId;
@@ -142,8 +153,8 @@ window.__ModuleLoader__.load({
 					if (uploadId) query.set('uploadId', uploadId);
 					const reply = await upload(route + '?' + query, file.slice(offset, end));
 					uploadId = reply.uploadId;
-					if (reply.size !== end) throw new Error('卡包上传进度不一致，请重新导入');
-					report('正在上传卡包… ' + Math.floor(end / file.size * 100) + '%');
+					if (reply.size !== end) throw new Error((globalThis.__dshTavernT?.("main.b41a3b95") ?? "卡包上传进度不一致，请重新导入"));
+					report((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.eab98942", { p0: Math.floor(end / file.size * 100) }) : ('正在上传卡包… ' + Math.floor(end / file.size * 100) + '%')));
 				}
 				return uploadId;
 			} catch (error) {
@@ -159,10 +170,10 @@ window.__ModuleLoader__.load({
 			try {
 				const preview = await importTavernPasswordCard(value => {
 					password = value;
-					report(value === undefined ? '正在读取卡包…' : '正在校验密码…');
+					report(value === undefined ? (globalThis.__dshTavernT?.("main.8fb8e8ef") ?? "正在读取卡包…") : (globalThis.__dshTavernT?.("main.001df323") ?? "正在校验密码…"));
 					return call("previewCardUpload", { uploadId, name: file.name, ...(value === undefined ? {} : { password: value }) });
 				}, file.name, null, options => {
-					report('等待输入密码…');
+					report((globalThis.__dshTavernT?.("main.fb52e53d") ?? "等待输入密码…"));
 					return askTavernCardPassword(options);
 				});
 				return { uploadId, ...(password === undefined ? {} : { password }), card: preview.card, packs: preview.packs, packNotices: preview.packNotices };
@@ -170,9 +181,9 @@ window.__ModuleLoader__.load({
 		}
 		/** Import a new upload, or commit an archive already uploaded for preview. */
 		async function commitTavernCardFile(file, staged, call, { replacePath, packDecisions, report = () => {} } = {}) {
-			if (/\.(dshcard|charx)\.png$/i.test(String(file.name || ''))) throw new Error('卡包请使用 .dshcard 文件');
+			if (/\.(dshcard|charx)\.png$/i.test(String(file.name || ''))) throw new Error((globalThis.__dshTavernT?.("main.b5d098b9") ?? "卡包请使用 .dshcard 文件"));
 			const uploadId = staged?.uploadId ?? await uploadTavernCardFile(file, report, call);
-			if (!staged) report('正在导入…');
+			if (!staged) report((globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"));
 			try {
 				return await call("importCardUpload", { uploadId, name: file.name, ...(replacePath ? { replacePath } : {}), ...(staged?.password === undefined ? {} : { password: staged.password }), packDecisions: packDecisions || {}, previewed: Boolean(staged?.card), acceptMissingPacks: Boolean(staged?.packNotices?.length) });
 			} catch (error) {
@@ -183,9 +194,9 @@ window.__ModuleLoader__.load({
 		/** What a card file brought into its character material, for the import notice. */
 		function tavernCardAssetNotice(assets, card) {
 			const extra = [];
-			if (card && card.plugins && card.plugins.length) extra.push(card.pluginError ? "卡内插件没有启用：" + card.pluginError : "卡内插件 " + card.plugins.map(function (plugin) { return plugin.name; }).join("、") + " 已启用，刷新页面后完整生效");
-			if (card && card.startDefaults) extra.push("用这张卡开新局时默认" + (card.startDefaults.preset ? "使用卡里的预设「" + card.startDefaults.preset.replace(/\.json$/i, "") + "」" + (card.startDefaults.settings ? "和推荐设置" : "") : "使用卡里的推荐设置") + "，开局后可在本局设置里改");
-			if (card && card.packs && card.packs.length) extra.push("素材包 " + card.packs.map(function (pack) { return pack.title || pack.id; }).join("、") + (card.packs.some(function (pack) { return pack.reused; }) ? "（已有的包直接复用）" : ""));
+			if (card && card.plugins && card.plugins.length) extra.push(card.pluginError ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.82d76de3", { p0: card.pluginError }) : ("卡内插件没有启用：" + card.pluginError)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.964c3a2e", { p0: card.plugins.map(function (plugin) { return plugin.name; }).join("、") }) : ("卡内插件 " + card.plugins.map(function (plugin) { return plugin.name; }).join("、") + " 已启用，刷新页面后完整生效")));
+			if (card && card.startDefaults) extra.push((globalThis.__dshTavernT?.("main.6d174b48") ?? "用这张卡开新局时默认") + (card.startDefaults.preset ? (globalThis.__dshTavernT?.("main.ed738bc8") ?? "使用卡里的预设「") + card.startDefaults.preset.replace(/\.json$/i, "") + "」" + (card.startDefaults.settings ? (globalThis.__dshTavernT?.("main.f5a6cb03") ?? "和推荐设置") : "") : (globalThis.__dshTavernT?.("main.981959f8") ?? "使用卡里的推荐设置")) + (globalThis.__dshTavernT?.("main.aed2293e") ?? "，开局后可在本局设置里改"));
+			if (card && card.packs && card.packs.length) extra.push((globalThis.__dshTavernT?.("main.a252b27e") ?? "素材包 ") + card.packs.map(function (pack) { return pack.title || pack.id; }).join("、") + (card.packs.some(function (pack) { return pack.reused; }) ? (globalThis.__dshTavernT?.("main.67ddbd7e") ?? "（已有的包直接复用）") : ""));
 			// What could not go into the asset library (the stage reads packs from there).
 			if (card && card.libraryNotices && card.libraryNotices.length) extra.push(card.libraryNotices.join("；"));
 			const base = tavernCardAssetText(assets);
@@ -193,16 +204,16 @@ window.__ModuleLoader__.load({
 		}
 		function tavernCardAssetText(assets) {
 			if (!assets) return "";
-			if (assets.error) return "角色素材导入失败：" + assets.error;
+			if (assets.error) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.9678f278", { p0: assets.error }) : ("角色素材导入失败：" + assets.error));
 			const parts = [];
-			if (assets.sprites) parts.push(assets.sprites + " 张立绘");
-			if (assets.backgrounds) parts.push(assets.backgrounds + " 张背景");
-			if (assets.avatars) parts.push(assets.avatars + " 个头像");
-			const notes = parts.length ? ["带入" + parts.join("、")] : [];
+			if (assets.sprites) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e99a5452", { p0: assets.sprites }) : (assets.sprites + " 张立绘")));
+			if (assets.backgrounds) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.c442d3af", { p0: assets.backgrounds }) : (assets.backgrounds + " 张背景")));
+			if (assets.avatars) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.76f998a8", { p0: assets.avatars }) : (assets.avatars + " 个头像")));
+			const notes = parts.length ? [(globalThis.__dshTavernT ? globalThis.__dshTavernT("main.8cb162e2", { p0: parts.join("、") }) : ("带入" + parts.join("、")))] : [];
 			const unmatched = assets.unmatched || [];
-			if (unmatched.length) notes.push(unmatched.length + " 个表情名未识别（" + unmatched.slice(0, 5).join("、") + (unmatched.length > 5 ? "…" : "") + "），已保留，导出 CHARX 时写回");
-			else if (assets.kept) notes.push("另有 " + assets.kept + " 个素材原样保留，导出 CHARX 时写回");
-			if (assets.skipped) notes.push(assets.skipped + " 个素材读不到，已跳过");
+			if (unmatched.length) notes.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.68c60fed", { p0: unmatched.length, p1: unmatched.slice(0, 5).join("、"), p2: unmatched.length > 5 ? "…" : "" }) : (unmatched.length + " 个表情名未识别（" + unmatched.slice(0, 5).join("、") + (unmatched.length > 5 ? "…" : "") + "），已保留，导出 CHARX 时写回")));
+			else if (assets.kept) notes.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.925ec5b8", { p0: assets.kept }) : ("另有 " + assets.kept + " 个素材原样保留，导出 CHARX 时写回")));
+			if (assets.skipped) notes.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0d0d760e", { p0: assets.skipped }) : (assets.skipped + " 个素材读不到，已跳过")));
 			return notes.join("；");
 		}
 
@@ -220,7 +231,7 @@ window.__ModuleLoader__.load({
 		function tavernCardImportError(error) {
 			const message = String(error?.message || error);
 			if (error?.code === 'TAVERN_ZIP_INVALID' || /\p{Script=Han}/u.test(message)) return message;
-			return playerErrorText(error, {codes:{ENOSPC:'磁盘空间不够，未能导入；请腾出空间后再试', EACCES:'无法读取或写入卡片文件，请检查文件和酒馆目录的权限'}, fallback:'无法读取人物卡，请确认文件类型正确，或重新获取完整文件后再试。'});
+			return playerErrorText(error, {codes:{ENOSPC:(globalThis.__dshTavernT?.("main.c89d7c8e") ?? "磁盘空间不够，未能导入；请腾出空间后再试"), EACCES:(globalThis.__dshTavernT?.("main.ee3eb808") ?? "无法读取或写入卡片文件，请检查文件和酒馆目录的权限")}, fallback:(globalThis.__dshTavernT?.("main.92fa855f") ?? "无法读取人物卡，请确认文件类型正确，或重新获取完整文件后再试。")});
 		}
 
 		async function importTavernCardSelection(picked, call, { cardZip, onProgress, onTransfer } = {}) {
@@ -231,23 +242,23 @@ window.__ModuleLoader__.load({
 			const { cards, zips } = cardZip ? await splitCardFiles(picked) : { cards: picked, zips: [] };
 			let imported = 0, existing = 0, incomplete = 0, lastPath = "";
 			for (const [index, file] of cards.entries()) {
-				onProgress?.("正在导入 " + (index + 1) + "/" + cards.length + "：" + file.name);
+				onProgress?.((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f0026272", { p0: index + 1, p1: cards.length, p2: file.name }) : ("正在导入 " + (index + 1) + "/" + cards.length + "：" + file.name)));
 				try {
 					const { card } = await importTavernCardFile(file, call, onTransfer);
 					lastPath = card.path;
 					if (card.status === "partial") {
 						incomplete++;
-						notices.push(file.name + "：素材未完整导入\n" + card.libraryNotices.join("\n"));
+						notices.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.3b4ea314", { p0: file.name, p1: card.libraryNotices.join("\n") }) : (file.name + "：素材未完整导入\n" + card.libraryNotices.join("\n"))));
 					} else if (card.duplicate) {
 						existing++;
-						notices.push(file.name + "：已在卡库中（「" + card.name + "」）");
+						notices.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.1aa2730b", { p0: file.name, p1: card.name }) : (file.name + "：已在卡库中（「" + card.name + "」）")));
 					} else {
 						imported++;
 						const notice = tavernCardAssetNotice(card.assets, card);
 						if (notice) notices.push((cards.length > 1 ? file.name + "：" : "") + notice);
 					}
 				} catch (error) {
-					if (error?.code === 'TAVERN_CARD_IMPORT_CANCELLED') notices.push(file.name + "：已取消");
+					if (error?.code === 'TAVERN_CARD_IMPORT_CANCELLED') notices.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.d3a129ec", { p0: file.name }) : (file.name + "：已取消")));
 					else failures.push({ name: file.name, message: tavernCardImportError(error) });
 				}
 			}
@@ -255,22 +266,22 @@ window.__ModuleLoader__.load({
 				// The interactive ZIP sheet handles one archive at a time, after any password prompts.
 				try { await cardZip.openFile(zips[0]); }
 				catch (error) { failures.push({ name: zips[0].name, message: String(error?.message || error) }); }
-				if (zips.length > 1) notices.push("卡片 ZIP 每次处理一个，其余 " + (zips.length - 1) + " 个请单独选择。");
+				if (zips.length > 1) notices.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.3bbec773", { p0: zips.length - 1 }) : ("卡片 ZIP 每次处理一个，其余 " + (zips.length - 1) + " 个请单独选择。")));
 			}
-			const summary = cards.length || failures.length ? "已导入 " + imported + " 张"
-				+ (existing ? "，" + existing + " 张已在卡库中" : "")
-				+ (incomplete ? "，" + incomplete + " 张素材未完整导入" : "")
-				+ (failures.length ? "，" + failures.length + " 个文件失败" : "") : "";
-			if (failures.length) notices.unshift("失败文件：" + failures.map(file => file.name).join("、"));
+			const summary = cards.length || failures.length ? (globalThis.__dshTavernT?.("main.b3099af7") ?? "已导入 ") + imported + (globalThis.__dshTavernT?.("common.972cc4b6") ?? " 张")
+				+ (existing ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0fd7cd6c", { p0: existing }) : ("，" + existing + " 张已在卡库中")) : "")
+				+ (incomplete ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.3ab1d21f", { p0: incomplete }) : ("，" + incomplete + " 张素材未完整导入")) : "")
+				+ (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.ab1efd63", { p0: failures.length }) : ("，" + failures.length + " 个文件失败")) : "") : "";
+			if (failures.length) notices.unshift((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.fabe80c1", { p0: failures.map(file => file.name).join("、") }) : ("失败文件：" + failures.map(file => file.name).join("、"))));
 			return { lastPath, failures: failures.map(file => file.plain ? file.message : file.name + "：" + file.message), summary: [summary, ...notices].filter(Boolean).join("\n") };
 		}
 
 		// A save or chat log picked in 「导入人物卡」 (and a card in 「导入存档」, sidebar.js) is told where it belongs, in one plain line.
 		function misplacedFileHint(file, wantsSave) {
 			const name = String(file && file.name || "").toLowerCase();
-			if (wantsSave) return /\.(png|json|charx|dshcard|zip)$/.test(name) ? "这是人物卡文件，不是存档。请关闭后点「导入人物卡」导入。" : "";
-			if (name.endsWith(".dshsave") || name.endsWith(".jsonl")) return "这是存档或聊天记录，不是人物卡。请改用「导入存档」导入。";
-			if (name.endsWith(".dshtransfer")) return "这是备份包，不是人物卡。请在侧栏「导出与导入」里导入。";
+			if (wantsSave) return /\.(png|json|charx|dshcard|zip)$/.test(name) ? (globalThis.__dshTavernT?.("main.f7ea2cd0") ?? "这是人物卡文件，不是存档。请关闭后点「导入人物卡」导入。") : "";
+			if (name.endsWith(".dshsave") || name.endsWith(".jsonl")) return (globalThis.__dshTavernT?.("main.6b6208cb") ?? "这是存档或聊天记录，不是人物卡。请改用「导入存档」导入。");
+			if (name.endsWith(".dshtransfer")) return (globalThis.__dshTavernT?.("main.e2805513") ?? "这是备份包，不是人物卡。请在侧栏「导出与导入」里导入。");
 			return "";
 		}
 		// No file filter on card import: macOS file dialogs (Chrome, Safari) grey out .dshcard and
@@ -284,13 +295,13 @@ window.__ModuleLoader__.load({
 				return file.text().then(function (text) { return { kind: "text", name: name, text: text }; });
 			}
 			// a card bundle ZIP picked here gets pointed at its own importer.
-			const ZIP_CARD_HINT = "这是卡 ZIP，请用「导入卡 ZIP」打开";
+			const ZIP_CARD_HINT = (globalThis.__dshTavernT?.("main.85e4af42") ?? "这是卡 ZIP，请用「导入卡 ZIP」打开");
 			if (name.toLowerCase().endsWith(".zip")) return Promise.reject(new Error(ZIP_CARD_HINT));
 			return file.arrayBuffer().then(function (buf) {
 				const bytes = new Uint8Array(buf);
 				if (bytes.length > 4 && ascii(bytes, 0, 4) === "PK\x03\x04") throw new Error(ZIP_CARD_HINT);
 				if (bytes.length <= 8 || ascii(bytes, 0, 8) !== "\x89PNG\r\n\x1a\n") {
-					throw new Error("无法识别的人物卡文件（需要 PNG、JSON、CHARX 或 DSH 人物卡 .dshcard）");
+					throw new Error((globalThis.__dshTavernT?.("main.ca68c1fa") ?? "无法识别的人物卡文件（需要 PNG、JSON、CHARX 或 DSH 人物卡 .dshcard）"));
 				}
 				let off = 8;
 				while (off + 8 <= bytes.length) {
@@ -311,19 +322,19 @@ window.__ModuleLoader__.load({
 					if (type === "IEND") break;
 					off += 12 + len;
 				}
-				throw new Error("PNG 中未找到角色卡数据（chara/ccv3 文本块）");
+				throw new Error((globalThis.__dshTavernT?.("main.9e6ae9ab") ?? "PNG 中未找到角色卡数据（chara/ccv3 文本块）"));
 			});
 		}
 
 		const MOBILE_IMPORT_SORTS = Object.freeze([
-			{ id: "modified-desc", label: "修改时间 新→旧" },
-			{ id: "modified-asc", label: "修改时间 旧→新" },
-			{ id: "name-asc", label: "文件名 A→Z" },
-			{ id: "name-desc", label: "文件名 Z→A" },
-			{ id: "size-desc", label: "大小 大→小" },
-			{ id: "size-asc", label: "大小 小→大" },
-			{ id: "png-first", label: "PNG 优先" },
-			{ id: "json-first", label: "JSON 优先" }
+			{ id: "modified-desc", label: (globalThis.__dshTavernT?.("main.ae437a46") ?? "修改时间 新→旧") },
+			{ id: "modified-asc", label: (globalThis.__dshTavernT?.("main.5db61d85") ?? "修改时间 旧→新") },
+			{ id: "name-asc", label: (globalThis.__dshTavernT?.("main.0c84905a") ?? "文件名 A→Z") },
+			{ id: "name-desc", label: (globalThis.__dshTavernT?.("main.fb1bc16d") ?? "文件名 Z→A") },
+			{ id: "size-desc", label: (globalThis.__dshTavernT?.("main.a5c9f295") ?? "大小 大→小") },
+			{ id: "size-asc", label: (globalThis.__dshTavernT?.("main.6ab0f460") ?? "大小 小→大") },
+			{ id: "png-first", label: (globalThis.__dshTavernT?.("main.fd084f56") ?? "PNG 优先") },
+			{ id: "json-first", label: (globalThis.__dshTavernT?.("main.78f7c450") ?? "JSON 优先") }
 		]);
 		const MOBILE_IMPORT_SORT_STORAGE = "dsh-tavern-mobile-import-sort";
 		const MOBILE_IMPORT_SORT_DEFAULT = "modified-desc";
@@ -344,8 +355,8 @@ window.__ModuleLoader__.load({
 			const packs = Array.isArray(result && result.packs) ? result.packs : [];
 			const titles = function (status) { return packs.filter(function (pack) { return pack.status === status; }).map(function (pack) { return "「" + pack.title + "」"; }).join("、"); };
 			const lines = [];
-			if (titles("installed")) lines.push(name + "：已装入素材库 " + titles("installed"));
-			if (titles("existing")) lines.push(name + "：素材库里已有 " + titles("existing"));
+			if (titles("installed")) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.2144d5a8", { p0: name, p1: titles("installed") }) : (name + "：已装入素材库 " + titles("installed"))));
+			if (titles("existing")) lines.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0cd77dad", { p0: name, p1: titles("existing") }) : (name + "：素材库里已有 " + titles("existing"))));
 			return lines.concat((result && result.notices) || []).join("\n");
 		}
 
@@ -446,13 +457,13 @@ window.__ModuleLoader__.load({
 							const way = needsChoice ? await askTavernCardPackWay(null, stage) : 'update';
 							if (!way) {
 								await rpc("importMobileCard", { id, discard: true });
-								throw Object.assign(new Error('已取消人物卡导入'), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
+								throw Object.assign(new Error((globalThis.__dshTavernT?.("common.598c9bb5") ?? "已取消人物卡导入")), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
 							}
 							return rpc("importMobileCard", { ...args, previewed: true, acceptMissingPacks: Boolean(stage.packNotices?.length), packDecisions: tavernCardPackDecisions(stage.packs, way) });
 						}, name);
 						if (result.card) {
 							last = result.card;
-							if (last.status === "partial") notes.push(name + "：素材未完整导入\n" + last.libraryNotices.join("\n"));
+							if (last.status === "partial") notes.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.3b4ea314", { p0: name, p1: last.libraryNotices.join("\n") }) : (name + "：素材未完整导入\n" + last.libraryNotices.join("\n"))));
 						} else notes.push(mobileImportPackNote(name, result));
 					}
 					catch (err) { if (err?.code !== 'TAVERN_CARD_IMPORT_CANCELLED') failures.push(mobileImportNameOf(queue[index]) + "：" + String(err && err.message || err)); }
@@ -461,7 +472,7 @@ window.__ModuleLoader__.load({
 				if (notes.length) setNotice(notes.join("\n"));
 				if (last) { if (!failures.length && !notes.length) close(); await props.onImported(last); }
 				if (failures.length) {
-					setError(failures.length + " 个文件导入失败：\n" + failures.slice(0, 4).join("\n") + (failures.length > 4 ? "\n…" : ""));
+					setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.7ce70f4d", { p0: failures.length, p1: failures.slice(0, 4).join("\n"), p2: failures.length > 4 ? "\n…" : "" }) : (failures.length + " 个文件导入失败：\n" + failures.slice(0, 4).join("\n") + (failures.length > 4 ? "\n…" : ""))));
 					await load();
 				}
 			}
@@ -504,38 +515,38 @@ window.__ModuleLoader__.load({
 			}
 			function emptyState() {
 				if (needle) return h(EmptyState, { query: filter, onClear: function () { setFilter(""); } });
-				return catalog && catalog.storageAccessible === false ? h("div", { className: "dsh-tavern-empty" }, "DSHA 无法读取下载目录。请在系统设置中允许 DSHA ‘访问所有文件’，然后点刷新；也可尝试系统文件选择器。") : h(EmptyState, { text: "下载目录里还没有人物卡或素材包" });
+				return catalog && catalog.storageAccessible === false ? h("div", { className: "dsh-tavern-empty" }, (globalThis.__dshTavernT?.("main.8727e23f") ?? "DSHA 无法读取下载目录。请在系统设置中允许 DSHA ‘访问所有文件’，然后点刷新；也可尝试系统文件选择器。")) : h(EmptyState, { text: (globalThis.__dshTavernT?.("main.ccbb6f3d") ?? "下载目录里还没有人物卡或素材包") });
 			}
-			const countText = "共 " + allFiles.length + " 个文件"
-				+ (needle ? "，匹配 " + files.length + " 个" : "")
-				+ (selected.size ? "，已选 " + selected.size + " 个" : "")
-				+ (progress ? "，正在导入 " + progress.done + "/" + progress.total : "");
+			const countText = (globalThis.__dshTavernT?.("common.497064be") ?? "共 ") + allFiles.length + (globalThis.__dshTavernT?.("main.753bd807") ?? " 个文件")
+				+ (needle ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.14c301b9", { p0: files.length }) : ("，匹配 " + files.length + " 个")) : "")
+				+ (selected.size ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e5a46832", { p0: selected.size }) : ("，已选 " + selected.size + " 个")) : "")
+				+ (progress ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.db314331", { p0: progress.done, p1: progress.total }) : ("，正在导入 " + progress.done + "/" + progress.total)) : "");
 			// activateRef: a caller with its own entry (人物卡库's 「导入」 menu) starts it there and the button is not drawn.
 			if (props.activateRef) props.activateRef.current = activate;
 			return h(React.Fragment, null,
-				props.activateRef ? null : h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: props.disabled || busy, onClick: activate }, props.batch ? "批量导入" : "导入人物卡"),
-				open ? h("div", { className: "dsh-tavern-mobile-import", role: "dialog", "aria-modal": "true", "aria-label": "从手机下载目录导入人物卡" }, h("div", { className: "dsh-tavern-mobile-import-shell" }, h("div", { className: "dsh-tavern-mobile-import-panel" },
-					h("div", { className: "dsh-tavern-mobile-import-title" }, "从手机下载目录导入"),
-					h("div", { className: "dsh-tavern-question-sub" }, "把人物卡（PNG、JSON、卡包）或素材包 ZIP 放进手机 Download，回到这里点选；大文件也能直接导入。"),
+				props.activateRef ? null : h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: props.disabled || busy, onClick: activate }, props.batch ? (globalThis.__dshTavernT?.("main.14b1962e") ?? "批量导入") : (globalThis.__dshTavernT?.("common.0d4948c9") ?? "导入人物卡")),
+				open ? h("div", { className: "dsh-tavern-mobile-import", role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("main.d8ad3ae6") ?? "从手机下载目录导入人物卡") }, h("div", { className: "dsh-tavern-mobile-import-shell" }, h("div", { className: "dsh-tavern-mobile-import-panel" },
+					h("div", { className: "dsh-tavern-mobile-import-title" }, (globalThis.__dshTavernT?.("main.4a4b088c") ?? "从手机下载目录导入")),
+					h("div", { className: "dsh-tavern-question-sub" }, (globalThis.__dshTavernT?.("main.32a8a112") ?? "把人物卡（PNG、JSON、卡包）或素材包 ZIP 放进手机 Download，回到这里点选；大文件也能直接导入。")),
 					h("div", { className: "dsh-tavern-mobile-import-count", role: 'status', 'aria-busy': !!progress }, progress ? h(Spinner) : null, countText),
 					error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null,
 					notice ? h("div", { className: "dsh-tavern-question-sub dsh-tavern-mobile-import-notice", role: "status" }, notice) : null,
 					h("div", { className: "dsh-tavern-mobile-import-tools" },
-						h("input", { className: "dsh-tavern-mobile-import-search", type: "search", value: filter, placeholder: "筛选文件名", disabled: busy, onChange: function (event) { setFilter(event.target.value); } }),
-						h("select", { className: "dsh-tavern-mobile-import-sort", value: sort, disabled: busy, "aria-label": "排序方式", onChange: function (event) { const value = event.target.value; setSort(value); saveMobileImportSort(value); } },
+						h("input", { className: "dsh-tavern-mobile-import-search", type: "search", value: filter, placeholder: (globalThis.__dshTavernT?.("main.ab99db5a") ?? "筛选文件名"), disabled: busy, onChange: function (event) { setFilter(event.target.value); } }),
+						h("select", { className: "dsh-tavern-mobile-import-sort", value: sort, disabled: busy, "aria-label": (globalThis.__dshTavernT?.("main.3bf3689a") ?? "排序方式"), onChange: function (event) { const value = event.target.value; setSort(value); saveMobileImportSort(value); } },
 							MOBILE_IMPORT_SORTS.map(function (option) { return h("option", { key: option.id, value: option.id }, option.label); }))),
 					selecting ? h("div", { className: "dsh-tavern-mobile-import-selection" },
-						h("span", { className: "dsh-tavern-mobile-import-selection-copy" }, selected.size ? "已选 " + selected.size + " 个（可跨筛选累计）" : "点条目勾选，可跨筛选累计"),
-						h("button", { className: "dsh-tavern-btn", disabled: busy || !files.length, onClick: selectAllVisible }, everyVisibleSelected ? "取消全选" : "全选 " + files.length + " 项"),
-						h("button", { className: "dsh-tavern-btn", disabled: busy || !selected.size, onClick: function () { setSelected(new Set()); } }, "清空选择"),
-						h("button", { className: "dsh-tavern-btn primary dsh-tavern-mobile-import-selection-primary", disabled: busy || !selectedFiles.length, onClick: function () { importQueue(selectedFiles); } }, "导入选中 " + selectedFiles.length + " 个")
+						h("span", { className: "dsh-tavern-mobile-import-selection-copy" }, selected.size ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.3b19a9ae", { p0: selected.size }) : ("已选 " + selected.size + " 个（可跨筛选累计）")) : (globalThis.__dshTavernT?.("main.1c99e64a") ?? "点条目勾选，可跨筛选累计")),
+						h("button", { className: "dsh-tavern-btn", disabled: busy || !files.length, onClick: selectAllVisible }, everyVisibleSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.8a4ef8c6", { p0: files.length }) : ("全选 " + files.length + " 项"))),
+						h("button", { className: "dsh-tavern-btn", disabled: busy || !selected.size, onClick: function () { setSelected(new Set()); } }, (globalThis.__dshTavernT?.("main.a6d3de0e") ?? "清空选择")),
+						h("button", { className: "dsh-tavern-btn primary dsh-tavern-mobile-import-selection-primary", disabled: busy || !selectedFiles.length, onClick: function () { importQueue(selectedFiles); } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e49bcd35", { p0: selectedFiles.length }) : ("导入选中 " + selectedFiles.length + " 个")))
 					) : null,
 					h("div", { className: "dsh-tavern-mobile-import-list" }, files.length ? files.map(rowOf) : emptyState()),
 					h("div", { className: "dsh-tavern-library-head-actions dsh-tavern-mobile-import-actions" },
-						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: load }, "刷新"),
-						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { close(); if (props.inputRef.current) props.inputRef.current.click(); } }, "使用系统文件选择器"),
-						h("button", { className: "dsh-tavern-btn", disabled: busy || !allFiles.length, onClick: function () { setSelecting(!selecting); } }, selecting ? "退出多选" : "多选"),
-						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: close }, "关闭"))
+						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: load }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新")),
+						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: function () { close(); if (props.inputRef.current) props.inputRef.current.click(); } }, (globalThis.__dshTavernT?.("main.ca2de87f") ?? "使用系统文件选择器")),
+						h("button", { className: "dsh-tavern-btn", disabled: busy || !allFiles.length, onClick: function () { setSelecting(!selecting); } }, selecting ? (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选") : (globalThis.__dshTavernT?.("common.83c68005") ?? "多选")),
+						h("button", { className: "dsh-tavern-btn", disabled: busy, onClick: close }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")))
 				))) : null
 			);
 		}
@@ -566,14 +577,14 @@ window.__ModuleLoader__.load({
 				error.retryable = retryable;
 				return error;
 			}
-			if (response.status === 401) throw failure("连接认证已失效，请通过服务启动时提供的地址重新打开页面", false);
-			if (response.status === 403) throw failure("请求被拒绝，请检查访问地址和权限", false);
-			if (!response.ok) throw failure("服务请求失败（HTTP " + response.status + "），请稍后重试", [404, 408, 429, 502, 503, 504].includes(response.status));
+			if (response.status === 401) throw failure((globalThis.__dshTavernT?.("main.aed42e7e") ?? "连接认证已失效，请通过服务启动时提供的地址重新打开页面"), false);
+			if (response.status === 403) throw failure((globalThis.__dshTavernT?.("main.f4bce2f8") ?? "请求被拒绝，请检查访问地址和权限"), false);
+			if (!response.ok) throw failure((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.d8882b67", { p0: response.status }) : ("服务请求失败（HTTP " + response.status + "），请稍后重试")), [404, 408, 429, 502, 503, 504].includes(response.status));
 			const body = await response.text();
             if (onBody) onBody(body);
-			if (!body.trim()) throw failure("服务返回空响应，可能仍在启动或重启，请稍后重试", true);
+			if (!body.trim()) throw failure((globalThis.__dshTavernT?.("main.8baf8516") ?? "服务返回空响应，可能仍在启动或重启，请稍后重试"), true);
 			try { return JSON.parse(body); }
-			catch (_error) { throw failure("服务返回非 JSON 或不完整的响应，请稍后重试", true); }
+			catch (_error) { throw failure((globalThis.__dshTavernT?.("common.a8ec907d") ?? "服务返回非 JSON 或不完整的响应，请稍后重试"), true); }
 		}
 
         // Bounded, metadata-only startup trace, persisted by the read-only scenario collector.
@@ -844,7 +855,7 @@ window.__ModuleLoader__.load({
 			function checkCancelled() {
 				if (request.signal && request.signal.aborted) {
 					if (typeof request.signal.throwIfAborted === "function") request.signal.throwIfAborted();
-					const error = new Error("会话读取已取消");
+					const error = new Error((globalThis.__dshTavernT?.("common.919e68b8") ?? "会话读取已取消"));
 					error.name = "AbortError";
 					throw error;
 				}
@@ -855,7 +866,7 @@ window.__ModuleLoader__.load({
 				tavernRuntimeGenerationMonitor.observe(result && result.runtimeGeneration);
 				if (!result || !result.ok) {
 					const detail = result?.error && typeof result.error === "object" ? result.error : null;
-					const error = new Error(detail?.message || result?.error || "操作失败");
+					const error = new Error(detail?.message || result?.error || (globalThis.__dshTavernT?.("main.09e424b5") ?? "操作失败"));
 					if (detail) { error.code = detail.code; error.retryable = detail.retryable === true; error.mayHaveCharged = detail.mayHaveCharged === true; }
 					if (typeof result?.errorCode === "string" && result.errorCode) error.code = result.errorCode;
 					// the cycle ids / conflicting mods the player message names (UI-CONTRACT.md 错误).
@@ -894,7 +905,7 @@ window.__ModuleLoader__.load({
 			const controller = new AbortController();
 			const timer = window.setTimeout(function () { controller.abort(); }, 15000);
 			return rpc(method, args, sessionId, { signal: controller.signal }).catch(function (error) {
-				if (controller.signal.aborted) throw new Error("读取超时，请重新读取");
+				if (controller.signal.aborted) throw new Error((globalThis.__dshTavernT?.("main.9ac7fd86") ?? "读取超时，请重新读取"));
 				throw error;
 			}).finally(function () { window.clearTimeout(timer); });
 		}
@@ -902,7 +913,7 @@ window.__ModuleLoader__.load({
 		function worldBookCatalogDiagnostic(result) {
 			const diagnostics = result && Array.isArray(result.diagnostics) ? result.diagnostics : [];
 			if (!diagnostics.length) return "";
-			return "已跳过 " + diagnostics.length + " 个损坏资源：\n" + diagnostics.map(function (item) { return String(item.path || "未知资源") + "：" + String(item.message || "无法读取"); }).join("\n");
+			return (globalThis.__dshTavernT?.("main.04c7018c") ?? "已跳过 ") + diagnostics.length + (globalThis.__dshTavernT?.("main.f3e24d58") ?? " 个损坏资源：\n") + diagnostics.map(function (item) { return String(item.path || (globalThis.__dshTavernT?.("main.099d8850") ?? "未知资源")) + "：" + String(item.message || (globalThis.__dshTavernT?.("main.0bc1dc2c") ?? "无法读取")); }).join("\n");
 		}
 
 		function notifyTavernDataChanged(kinds, source) {
@@ -941,7 +952,7 @@ window.__ModuleLoader__.load({
                         if (main ? main.id !== scope.sessionId : snapshotNow.current !== scope.sessionId) return false;
                     }
                 }
-            })().catch(error => { tavernErrorHub.report("打开酒馆侧栏", error); return false; }).finally(() => tavernSidebarOpens.delete(key));
+            })().catch(error => { tavernErrorHub.report((globalThis.__dshTavernT?.("main.795a5f51") ?? "打开酒馆侧栏"), error); return false; }).finally(() => tavernSidebarOpens.delete(key));
             tavernSidebarOpens.set(key, operation);
             return operation;
         }
@@ -952,7 +963,7 @@ window.__ModuleLoader__.load({
 				const timer = window.setTimeout(function () {
 					if (settled) return;
 					settled = true;
-					reject(new Error("卡片工作台没有响应，请重试"));
+					reject(new Error((globalThis.__dshTavernT?.("main.c5b711f0") ?? "卡片工作台没有响应，请重试")));
 				}, 15000);
 				function finish(callback, value) {
 					if (settled) return;
@@ -1019,6 +1030,7 @@ window.__ModuleLoader__.load({
 
 		const liveTavernView = createLiveTavernViewModule({
 			deduplicateViews: true,
+			deferUntilVisible: !window.__dshTavernHeadless,
 			loadTimeoutMs: 10000,
 			cacheRetentionMs: 10 * 60 * 1000,
 			timeoutRetryDelayMs: 5000,
@@ -1090,10 +1102,10 @@ window.__ModuleLoader__.load({
 			const role = String(activity.role || "");
 			// Next-turn preparation (worldbook prefilter, style reference) yields to any other task, so it never blocks the player.
 			const busy = activity.busy === true && role !== "worldbook-filter" && role !== "style-reference";
-			let label = "生成候选项";
+			let label = (globalThis.__dshTavernT?.("common.255b4811") ?? "生成候选项");
 			let blockReason = "";
-			if (busy && role === "candidate") { label = "生成中…"; blockReason = "正在生成候选项，请稍候…"; }
-			else if (busy) { label = "后台结算中…"; blockReason = "后台结算中，请稍候…"; }
+			if (busy && role === "candidate") { label = (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…"); blockReason = (globalThis.__dshTavernT?.("main.2590f1a6") ?? "正在生成候选项，请稍候…"); }
+			else if (busy) { label = (globalThis.__dshTavernT?.("common.a9df036b") ?? "后台结算中…"); blockReason = (globalThis.__dshTavernT?.("main.2d246344") ?? "后台结算中，请稍候…"); }
 			return { phase: String(activity.phase || "idle"), busy: busy, role: role, label: label, blockReason: blockReason };
 		}
 
@@ -1181,6 +1193,8 @@ window.__ModuleLoader__.load({
 // @include features/reasoning-stream.js
 
 // @include features/disable-enter-send.js
+
+// @include features/composer-selection-guard.js
 
 // @include features/play-events.js
 
@@ -1305,6 +1319,8 @@ window.__ModuleLoader__.load({
 
 // @include features/card-library.js
 
+// @include features/story-graph-panel.js
+
 // @include features/turn-history.js
 
 // @include modules/conversation-settings.js
@@ -1367,7 +1383,10 @@ function clipReplayCore() {
 		function apply(ctx) {
 			// The Tavern profile switch page names itself by side from this flag.
 			window.__dshTavernLoaded = true;
+			const syncLocale = typeof ctx.get === "function" ? ctx.get("locale") : ctx.locale;
+			if (syncLocale) ctx.effect(() => attachTavernLocale(syncLocale), "dsh-tavern: i18n locale (sync)");
 			ctx.inject(["locale"], child => {
+				if (child.locale !== syncLocale) child.effect(() => attachTavernLocale(child.locale), "dsh-tavern: i18n locale");
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
@@ -1424,6 +1443,67 @@ function clipReplayCore() {
 			ctx.effect(() => forkStageAudio.install(window), "dsh-tavern: audio resume gesture");
 			ctx.effect(() => installForkFonts(ctx), "dsh-tavern: layered local fonts");
 			ctx.effect(function () { return tavernTextLayoutFeature.register(ctx); }, "dsh-tavern: text layout in appearance settings");
+			// 每个模型服务自己的最大并行数，放在「模型」页该服务点「编辑」后展开的设置里（「自定义设置」上方）；
+			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
+			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
+			ctx.inject(["remote.llm"], scope => {
+				// The editor is a direct child of the row; its 「自定义设置」 details is a direct child of the editor.
+				function parallelismMount(row) {
+					const editor = [...row.children].find(el => el.querySelector(":scope > details"));
+					if (!editor) return null;
+					const details = editor.querySelector(":scope > details");
+					let node = editor.querySelector(":scope > .dsh-tavern-provider-parallelism");
+					if (!node) { node = document.createElement("div"); node.className = "dsh-tavern-provider-parallelism"; editor.insertBefore(node, details); }
+					return { node };
+				}
+				function ProviderParallelism(props) {
+					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);
+					const [mount, setMount] = React.useState(null), [value, setValue] = React.useState(null);
+					const [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
+					const read = settings => setValue(settings.providerParallelism[provider] ?? 4);
+					React.useEffect(() => {
+						const row = anchor.current?.closest("li");
+						if (!row) return;
+						// Only the row's own children: opening or closing the editor. Our field lives deeper and never retriggers this.
+						const update = () => { const next = parallelismMount(row); setMount(current => current?.node === next?.node ? current : next); };
+						update();
+						const observer = new MutationObserver(update);
+						observer.observe(row, { childList: true });
+						return () => observer.disconnect();
+					}, []);
+					React.useEffect(() => {
+						if (!mount) return;
+						setError("");
+						rpc("getTavernSettings").then(({settings}) => read(settings), error => setError("读取失败：" + error.message));
+						return () => mount.node.remove();
+					}, [mount, provider]);
+					const field = mount && value !== null ? ReactDOM.createPortal(h(InlineField, { kind: "number", label: "最大并行数", integer: true, min: 1, max: 16, value, disabled: busy, error,
+						help: h(HelpTip, { label: "最大并行数说明" }, "同时发给这个服务的请求最多这么多：正文、导演、后台任务和玩法卡都算在内，超出的排队。服务返回请求太多时会自动暂停一会并少发一些。改完立即生效，不用点应用。"),
+						onCommit: async limit => {
+							setBusy(true); setError("");
+							try { read((await rpc("updateTavernSettings", { patch: { providerParallelism: { provider, limit } } })).settings); }
+							catch (error) { setError(error.message); }
+							finally { setBusy(false); }
+						}
+					}), mount.node) : null;
+					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
+				}
+				const registered = new Set();
+				function sync() {
+					scope.remote.llm.listConfigurableProviders().then(result => {
+						if (!result.ok) return;
+						for (const { settingsNs } of result.value) {
+							if (registered.has(settingsNs)) continue;
+							registered.add(settingsNs);
+							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
+								name: "settings.models.provider-card", id: "dsh-tavern-provider-parallelism", key: settingsNs
+							}, ProviderParallelism)), "dsh-tavern: provider parallelism for " + settingsNs);
+						}
+					});
+				}
+				sync();
+				scope.remote.$on("llm/adapters-updated", sync);
+			});
 			ctx.effect(() => displayPreferences.start(), "dsh-tavern: global display preferences");
 			ctx.effect(() => tavernInteractionDiagnostics.start(), "dsh-tavern: interaction diagnostics");
 			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {
@@ -1433,7 +1513,8 @@ function clipReplayCore() {
 				ctx.effect(() => {
 					const client = createTavernWsRpcClient({
 						openSocket: () => openTavernWsSocket(ctx.connection)
-					}).start();
+					});
+					if (typeof document === "undefined" || document.visibilityState !== "hidden") client.start();
 					tavernWsRpc = client;
 					if (ttsEnabledFeedBridge) ttsEnabledFeedBridge.attach(client);
 					const onWake = () => {
@@ -1463,8 +1544,24 @@ function clipReplayCore() {
 			// with "Failed to load plugins".
 			tavernUiExtensions.service.ctx = ctx;
 			tavernUiExtensions.attachHost(ctx);
-			tavernUiExtensions.attachPanelOpener(function (tabId, sessionId) {
-				return openTavernSidebarTab(ctx, { type: tabId }, { sessionId: sessionId });
+			tavernUiExtensions.attachPanelOpener(function (tabId, sessionId, meta) {
+				const seed = meta && typeof meta === "object" ? { type: tabId, meta: meta } : { type: tabId };
+				return openTavernSidebarTab(ctx, seed, { sessionId: sessionId }).then(function (opened) {
+					if (opened && typeof ctx.betterSidebar?.getSnapshot === "function" && typeof ctx.betterSidebar?.updateTab === "function" && meta && typeof meta === "object") {
+						try {
+							const snap = ctx.betterSidebar.getSnapshot();
+							const existing = (snap?.tabs || []).find(function (t) { return t && t.type === tabId; });
+							if (existing) ctx.betterSidebar.updateTab(existing.id, { meta: Object.assign({}, meta, { _openNonce: Date.now() }) });
+						} catch (_) {}
+					}
+					if (opened) {
+						try {
+							const column = typeof ctx.get === "function" ? ctx.get("sidebarRight") : null;
+							if (column && typeof column.isExpanded === "function" && column.isExpanded() === false && typeof column.toggleExpanded === "function") column.toggleExpanded();
+						} catch (_) {}
+					}
+					return opened;
+				});
 			});
 			if (typeof ctx.provide === "function") ctx.provide("tavernUi", tavernUiExtensions.service);
 			// The asset workbench is a plain render endpoint this plugin owns (the library tab body).
@@ -1476,38 +1573,51 @@ function clipReplayCore() {
 			if (slots === undefined) return;
 			if (ctx.betterSidebar) {
 				ctx.effect(() => registerTab(ctx.betterSidebar, {
-					id: "dsh-tavern:stage-config", title: "舞台引擎", order: 9.75, single: true,
+					id: "dsh-tavern:stage-config", title: (globalThis.__dshTavernT?.("common.62fff889") ?? "舞台引擎"), order: 9.75, single: true,
 					component: TavernStageConfigTab
 				}), "dsh-tavern: stage config tab");
-				tavernUiExtensions.service.registerStartGroup({ title: "舞台装置", tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
+				tavernUiExtensions.service.registerStartGroup({ title: (globalThis.__dshTavernT?.("main.c488f281") ?? "舞台装置"), tabs: ["dsh-tavern:bubbles", "dsh-tavern:stage-config"] });
 			}
 			// Registered with the core, not with the optional stage client: its page holds and waits for the client itself
 			// (StageClientWait), so a tab left open while the client is unloaded keeps its view.
 			if (ctx.betterSidebar) ctx.effect(() => registerTab(ctx.betterSidebar, {
 				// the tab reads 「舞台设置」 (「Tavern 舞台」 was cut off).
-				id: "dsh-tavern:bubbles", title: "舞台设置", order: 9, single: true,
+				id: "dsh-tavern:bubbles", title: (globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"), order: 9, single: true,
 				icon: function (size) { const s = size || 16; return React.createElement("svg", { width: s, height: s, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
 					React.createElement("rect", { x: 1.5, y: 2.5, width: 4, height: 4, rx: 1.2, stroke: "currentColor", strokeWidth: 1.2 }),
 					React.createElement("path", { d: "M7.5 3.5h6.5M7.5 6h4.5M1.5 10.5h13M1.5 13h9", stroke: "currentColor", strokeWidth: 1.2, strokeLinecap: "round" })); },
 				component: props => React.createElement(TavernStageTab, props)
 			}), "dsh-tavern: dialogue bubbles tab");
 			if (ctx.betterSidebar) ctx.effect(() => registerTab(ctx.betterSidebar, {
-				id: "dsh-tavern:card-scripts", title: "卡片脚本", order: 10, single: true,
+				id: "dsh-tavern:card-scripts", title: (globalThis.__dshTavernT?.("common.e885e041") ?? "卡片脚本"), order: 10, single: true,
 				component: props => React.createElement(CardScriptsTab, props)
 			}), "dsh-tavern: card helper scripts tab");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:full-context", order: 11,
-                label: "完整上下文", inject: sessionId => ({ contextSessionId: sessionId })
-            }, FullRequestContextView)), "dsh-tavern: full request context");
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:gallery", order: 12,
-                label: "画廊", inject: sessionId => ({ gallerySessionId: sessionId })
-            }, SceneImageGallery)), "dsh-tavern: picture gallery");
+            const registerLocalizedViewSlot = function (id, order, key, fallback, injectFn, Component) {
+                return slots.inject("conversation.view", () => {
+                    const currentLabel = () => (globalThis.__dshTavernT?.(key) ?? fallback);
+                    let label = currentLabel();
+                    let disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    if (typeof subscribeTavernLocale !== "function") return disposeSlot;
+                    let disposed = false;
+                    const unsub = subscribeTavernLocale(() => {
+                        if (disposed) return;
+                        const next = currentLabel();
+                        if (next === label) return;
+                        label = next;
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                        disposeSlot = slots.register({ name: "conversation.view", id, order, label, inject: injectFn }, Component);
+                    });
+                    return () => {
+                        disposed = true;
+                        try { unsub(); } catch (_) {}
+                        if (typeof disposeSlot === "function") { try { disposeSlot(); } catch (_) {} }
+                    };
+                });
+            };
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:full-context", 11, "common.b05d4d87", (globalThis.__dshTavernT?.("common.b05d4d87") ?? "完整上下文"), sessionId => ({ contextSessionId: sessionId }), FullRequestContextView), "dsh-tavern: full request context");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:gallery", 12, "common.7032f8c7", (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊"), sessionId => ({ gallerySessionId: sessionId }), SceneImageGallery), "dsh-tavern: picture gallery");
             registerTavernCardImageMenu(ctx);
-            ctx.effect(() => slots.inject("conversation.view", () => slots.register({
-                name: "conversation.view", id: "dsh-tavern:polish", order: 13,
-                label: "精修", inject: sessionId => ({ polishSessionId: sessionId })
-            }, PolishComparisonView)), "dsh-tavern: polish comparison");
+            ctx.effect(() => registerLocalizedViewSlot("dsh-tavern:polish", 13, "common.9b35f7e7", (globalThis.__dshTavernT?.("common.9b35f7e7") ?? "精修"), sessionId => ({ polishSessionId: sessionId }), PolishComparisonView), "dsh-tavern: polish comparison");
             // 顶部标签（对话/轨迹/完整上下文/画廊/精修）的设置：设置页读这份
             // 目录，标签行由 installTavernViewTabLayout 按保存的顺序显示或隐藏。
             ctx.effect(function () {
@@ -1518,7 +1628,7 @@ function clipReplayCore() {
             }, "dsh-tavern: view tab catalog");
             ctx.effect(function () { return installTavernViewTabLayout({ document: document, slots: slots }); }, "dsh-tavern: view tab layout");
 			const signals = ctx.tavernSessionSignals;
-			if (!signals || typeof signals.subscribe !== "function") throw new Error("DSH Tavern Remote 状态流不可用");
+			if (!signals || typeof signals.subscribe !== "function") throw new Error((globalThis.__dshTavernT?.("main.38b601a9") ?? "DSH Tavern Remote 状态流不可用"));
 			tavernSessionSignals = signals;
 			ctx.effect(function () { return function () { if (tavernSessionSignals === signals) tavernSessionSignals = undefined; }; }, "dsh-tavern: remote session signals");
 			ctx.effect(function () { return tavernRuntimeGenerationMonitor.start(); }, "dsh-tavern: runtime generation monitor");
@@ -1548,6 +1658,8 @@ function clipReplayCore() {
 					(node.tabs || []).forEach(function (tab) {
 						// 系统提示词与长期偏好已并入“预设”标签页。
 						if (tab.type === "dsh-tavern:boundary-prompts" || tab.type === "dsh-tavern:bypass-plans" || tab.type === "dsh-tavern:system-prompts" || tab.type === "dsh-tavern:user-profile") { retiredTabs.push(tab.id); return; }
+						if (tab.title === "开始" && typeof isTavernZh === "function" && !isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: "Start" }); return; }
+						if (tab.title === "Start" && typeof isTavernZh === "function" && isTavernZh()) { ctx.betterSidebar.updateTab(tab.id, { title: (globalThis.__dshTavernT?.("common.79cc871c") ?? "开始") }); return; }
 						const title = expectedTitle(tab.type);
 						if (title && tab.title !== title) ctx.betterSidebar.updateTab(tab.id, { title: title });
 					});
@@ -1558,7 +1670,7 @@ function clipReplayCore() {
 			}
 			function resourceMention(kind, path, label) {
 				const safePath = String(path || "").replace(/\\/g, "/").replace(/["\r\n]/g, "");
-				const safeLabel = String(label || safePath.split("/").pop() || "世界书").replace(/[\]\r\n]/g, "");
+				const safeLabel = String(label || safePath.split("/").pop() || (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书")).replace(/[\]\r\n]/g, "");
 				return kind === "worldbook" ? "@[" + safeLabel + "](tavern-worldbook:" + encodeURIComponent(safePath) + ")" : "@\"" + safePath + "\"";
 			}
 			function withMention(draft, mention) {
@@ -1569,12 +1681,27 @@ function clipReplayCore() {
 				try {
 					const actx = ctx.sessions.scope(sessionId);
 					const conversation = ctx.get("conversation");
-					if (!actx || !conversation) throw new Error("当前对话输入框不可用");
+					if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
 					const input = conversation.input.for(actx);
 					input.setDraft(withMention(input.state.getSnapshot().draft, resourceMention(kind, path, label)));
 				} catch (err) {
 					console.warn("dsh-tavern: resource mention failed", err);
-					tavernErrorHub.report("在对话中引用", err);
+					tavernErrorHub.report((globalThis.__dshTavernT?.("common.93c71c2e") ?? "在对话中引用"), err);
+				}
+			}
+			function appendDraftBlock(sessionId, text) {
+				try {
+					const block = String(text || "").trim();
+					if (!block) return;
+					const actx = ctx.sessions.scope(sessionId);
+					const conversation = ctx.get("conversation");
+					if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
+					const input = conversation.input.for(actx);
+					const current = String(input.state.getSnapshot().draft || "");
+					input.setDraft(current.trim() === "" ? block : current.trimEnd() + "\n\n" + block);
+				} catch (err) {
+					console.warn("dsh-tavern: append draft block failed", err);
+					tavernErrorHub.report((globalThis.__dshTavernT?.("main.3a31f6ec") ?? "填充游玩记录引用"), err);
 				}
 			}
 			function cleanWorkspaceDraft(sessionId) {
@@ -1590,7 +1717,7 @@ function clipReplayCore() {
 						const result = await rpc("getCardTaskPrompt", { task: "edit" }, sessionId);
 						const normalize = text => String(text || "").replace(/\s+/g, " ").trim();
 						if (!stopped && result.legacyWorkspaceText && normalize(draft.slice(0, taskStart)) === normalize(result.legacyWorkspaceText) && input.state.getSnapshot().draft === draft) input.setDraft(draft.slice(taskStart));
-					} catch (error) { tavernErrorHub.report("整理工作区说明", error); }
+					} catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("main.f31e47e0") ?? "整理工作区说明"), error); }
 					finally { busy = false; }
 				}
 				const unsubscribe = input.state.subscribe(clean);
@@ -1602,7 +1729,7 @@ function clipReplayCore() {
 			async function injectTaskPrompt(sessionId, task, label, card, resources, taskSupplement) {
 				const actx = ctx.sessions.scope(sessionId);
 				const conversation = ctx.get("conversation");
-				if (!actx || !conversation) throw new Error("当前对话输入框不可用");
+				if (!actx || !conversation) throw new Error((globalThis.__dshTavernT?.("common.55a6bee6") ?? "当前对话输入框不可用"));
 				const input = conversation.input.for(actx);
 				const targetPath = card && card.path ? String(card.path).replace(/\\/g, "/").replace(/["\r\n]/g, "") : "";
 				const mentions = (resources || []).map(function (resource) { return resourceMention(resource.kind, resource.path, resource.title); }).join(" ");
@@ -1610,26 +1737,26 @@ function clipReplayCore() {
 				const appendMentions = function () { if (mentions) input.setDraft(withMention(String(input.state.getSnapshot().draft || ""), mentions)); };
 				if (task === "writing-skill") {
 					const references = String(input.state.getSnapshot().draft || "");
-					input.setDraft("/create-writing-skill\n\n请根据引用的素材创建前台写作 Skill。\n\n" + tagged("reference_materials", withMention(references, mentions)));
+					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.a661ffcb", { p0: tagged("reference_materials", withMention(references, mentions)) }) : ("/create-writing-skill\n\n请根据引用的素材创建前台写作 Skill。\n\n" + tagged("reference_materials", withMention(references, mentions)))));
 					return;
 				}
 				if (task === "gentle") {
-					if (!targetPath) throw new Error("温和改写缺少目标人物卡");
-					input.setDraft("/gentle-rewrite\n\n@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。");
+					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.3cea472e") ?? "温和改写缺少目标人物卡"));
+					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.9a3b2e0a", { p0: targetPath }) : ("/gentle-rewrite\n\n@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
 					appendMentions();
 					return;
 				}
 				if (task === "mvu") {
-					if (!targetPath) throw new Error("MVU 转换缺少目标人物卡");
+					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.f0c1a3ef") ?? "MVU 转换缺少目标人物卡"));
 					input.setDraft(
-						"/card-to-mvu\n\n" + tagged("target_card", "@\"" + targetPath + "\"") + "\n\n" +
-						"请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。"
+						(globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0777b8cb", { p0: tagged("target_card", "@\"" + targetPath + "\"") }) : ("/card-to-mvu\n\n" + tagged("target_card", "@\"" + targetPath + "\"") + "\n\n" +
+						"请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。"))
 					);
 					appendMentions();
 					return;
 				}
 				if (task === "create") {
-					input.setDraft("/create-card\n\n我想新建一张人物卡。\n\n我的初步想法：");
+					input.setDraft((globalThis.__dshTavernT?.("main.afb9fe7a") ?? "/create-card\n\n我想新建一张人物卡。\n\n我的初步想法："));
 					appendMentions();
 					return;
 				}
@@ -1644,12 +1771,12 @@ function clipReplayCore() {
 				const targetSection = targetPath ? "\n\n" + tagged("target_card", "@\"" + targetPath + "\"") : "";
 				const resourceSection = mentions ? "\n\n" + tagged(task === "worldbook" || task === "preset" || task === "script" ? "edit_target" : "initial_script", mentions) : "";
 				if (task === "debug-play") {
-					input.setDraft(taskPrompt + targetSection + "\n\n" + supplement.trim() + "\n\n请排查引用的游玩记录，说明异常原因和修改建议。");
+					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.2802ca60", { p0: taskPrompt + targetSection, p1: supplement.trim() }) : (taskPrompt + targetSection + "\n\n" + supplement.trim() + "\n\n请排查引用的游玩记录，说明异常原因和修改建议。")));
 					appendMentions();
 					return;
 				}
 				if (task === "edit") {
-					const target = targetPath ? "\n\n目标卡：@\"" + targetPath + "\"" : "";
+					const target = targetPath ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.e39898b7", { p0: targetPath }) : ("\n\n目标卡：@\"" + targetPath + "\"")) : "";
 					input.setDraft(taskPrompt.replace("/edit-card", "/edit-card" + target) + resourceSection + (supplement ? "\n\n" + supplement : ""));
 					return;
 				}
@@ -1680,25 +1807,25 @@ function clipReplayCore() {
 				}, TavernSettingsSection); });
 			}, "dsh-tavern: settings section");
 			if (typeof document !== "undefined") ctx.effect(() => installSettingsNavIcons(slots, document), "dsh-tavern: settings navigation icons");
-			createVertexRegionFeature({ React: React, rpc: rpc }).register(ctx);
+			createVertexRegionFeature({ React: React, rpc: rpc, SearchBox: SearchBox, InlineField: InlineField }).register(ctx);
 			// The voice plugin's 配音 page lists browser speech as a 语音服务 row; the 🔊 line button speaks through the voice
 			// service, so the Tavern has no speech settings of its own.
 			ctx.provide("ttsBrowserSpeech", browserSpeechService);
             // 叙事阻尼器的设置面板不在这里：它是内置插件 dsh-tavern-narrative-damper 的侧栏面板，
             // 宿主设置里不再有这一页（宿主只管引擎，面板随插件启停）。
             ctx.effect(function () {
-                return slots.inject("settings.section", function () { return slots.register({ name:"settings.section", id:"dsh-tavern-plugins", order:113, label:() => "酒馆插件" }, TavernPluginsSettingsSection); });
+                return slots.inject("settings.section", function () { return slots.register({ name:"settings.section", id:"dsh-tavern-plugins", order:113, label:() => (globalThis.__dshTavernT?.("common.18b29b1e") ?? "酒馆插件") }, TavernPluginsSettingsSection); });
             }, "dsh-tavern: plugins settings section");
 			// 系统提示词与长期偏好在「预设」标签页（preset-hub.js）。
 
 			presetLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
-			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: "人设管理", order: 5, single: true,
+			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:player-personas", title: (globalThis.__dshTavernT?.("common.3a7693f9") ?? "人设管理"), order: 5, single: true,
 				component: props => React.createElement(PlayerPersonaTab, { sessionId: props.scope.sessionId, invalidateView: liveTavernView.invalidate }) }), "dsh-tavern: player personas tab");
 			resourcesLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
-            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: "Guide 库", order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
-			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: "Skill 库", order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");
-            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:card-memory", title: "改卡记忆", order: 9, single: true, component: props => React.createElement(TavernCardMemoryTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: card memory");
-            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:regex-library", title: "正则库", order: 9, single: true, component: RegexLibraryTab }), "dsh-tavern: regex library");
+            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:guide-library", title: (globalThis.__dshTavernT?.("common.75f5f0a8") ?? "Guide 库"), order: 9, single: true, component: GuideLibraryTab }), "dsh-tavern: guide library");
+			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:skills", title: (globalThis.__dshTavernT?.("common.7b0eeec8") ?? "Skill 库"), order: 8, single: true, component: props => React.createElement(TavernSkillsTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: Skill library");
+            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:card-memory", title: (globalThis.__dshTavernT?.("common.d8bab27c") ?? "改卡记忆"), order: 9, single: true, component: props => React.createElement(TavernCardMemoryTab, { sessionId: props.scope.sessionId }) }), "dsh-tavern: card memory");
+            ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:regex-library", title: (globalThis.__dshTavernT?.("common.195e738d") ?? "正则库"), order: 9, single: true, component: RegexLibraryTab }), "dsh-tavern: regex library");
 			worldBookLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 			ctx.effect(function () {
 				return worldBookSwitcherFeature.register({
@@ -1709,18 +1836,23 @@ function clipReplayCore() {
 				});
 			}, "dsh-tavern: worldbook switcher panel");
 cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
+			storyGraphPanelFeature.register({ ctx: ctx });
 			transferFeature.register({ ctx: ctx });
 			ctx.effect(function () {
 				reconcileLibraryTabTitles();
-				if (typeof ctx.betterSidebar.subscribeState !== "function") return;
-				return ctx.betterSidebar.subscribeState(reconcileLibraryTabTitles);
+				const unsubState = typeof ctx.betterSidebar.subscribeState === "function" ? ctx.betterSidebar.subscribeState(reconcileLibraryTabTitles) : function () {};
+				const unsubLocale = typeof subscribeTavernLocale === "function" ? subscribeTavernLocale(reconcileLibraryTabTitles) : function () {};
+				return function () {
+					try { unsubLocale(); } catch (_) {}
+					if (typeof unsubState === "function") unsubState();
+				};
 			}, "dsh-tavern: reconcile persisted library tab titles");
 			ctx.effect(function () {
 				function invalidateLiveView(event) { if (tavernDataChangeAffects(event, ["sessions", "cards", "presets", "worldbooks", "scripts"], "live-view")) liveTavernView.invalidate(); }
 				window.addEventListener("dsh-tavern-data-changed", invalidateLiveView);
 				return function () { window.removeEventListener("dsh-tavern-data-changed", invalidateLiveView); };
 			}, "dsh-tavern: live Tavern view invalidation");
-			tavernShellFeature.register({ ctx: ctx, slots: slots, appendMention: appendMention, injectTaskPrompt: injectTaskPrompt, cleanWorkspaceDraft: cleanWorkspaceDraft });
+			tavernShellFeature.register({ ctx: ctx, slots: slots, appendMention: appendMention, appendDraftBlock: appendDraftBlock, injectTaskPrompt: injectTaskPrompt, cleanWorkspaceDraft: cleanWorkspaceDraft });
 		}
 
 		exports.TavernMessageFrame = TavernMessageFrame;

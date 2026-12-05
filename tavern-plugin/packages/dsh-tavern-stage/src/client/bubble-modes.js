@@ -34,11 +34,11 @@ function newEmotionId(taken, random) {
 function emotionLabelError(label, emotions, editingId) {
     const text = String(label || "").trim();
     const length = Array.from(text).length;
-    if (!length) return "请填写名称";
-    if (length > EMOTION_LABEL_MAX) return "名称最多 " + EMOTION_LABEL_MAX + " 个字";
-    if (/[|｜\[\]@\s]/.test(text)) return "名称不能含空格或 | [ ] @";
-    if ((emotions || []).some(item => item.id !== editingId && item.id === text.toLowerCase())) return "不能和表情编号重名";
-    if ((emotions || []).some(item => item.id !== editingId && item.label.toLowerCase() === text.toLowerCase())) return "已有同名表情";
+    if (!length) return (globalThis.__dshTavernT?.("common.1502ce6c") ?? "请填写名称");
+    if (length > EMOTION_LABEL_MAX) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("stageBubbleModes.6a49ddc3", { p0: EMOTION_LABEL_MAX }) : ("名称最多 " + EMOTION_LABEL_MAX + " 个字"));
+    if (/[|｜\[\]@\s]/.test(text)) return (globalThis.__dshTavernT?.("stageBubbleModes.4fba8ad3") ?? "名称不能含空格或 | [ ] @");
+    if ((emotions || []).some(item => item.id !== editingId && item.id === text.toLowerCase())) return (globalThis.__dshTavernT?.("stageBubbleModes.2051b3e9") ?? "不能和表情编号重名");
+    if ((emotions || []).some(item => item.id !== editingId && item.label.toLowerCase() === text.toLowerCase())) return (globalThis.__dshTavernT?.("stageBubbleModes.ad20f3d5") ?? "已有同名表情");
     return "";
 }
 // Add (no id) or edit one emotion → the new list; throws when the label is invalid or the list is full.
@@ -49,7 +49,7 @@ function emotionUpsert(emotions, value, random) {
     const item = { id: value.id || "", label: String(value.label).trim(), note: Array.from(String(value.note || "").trim()).slice(0, EMOTION_NOTE_MAX).join("") };
     const index = item.id ? list.findIndex(entry => entry.id === item.id) : -1;
     if (index >= 0) { list[index] = {...list[index], ...item}; return list; }
-    if (list.length >= CUSTOM_MOOD_MAX) throw new Error("最多 " + CUSTOM_MOOD_MAX + " 个表情");
+    if (list.length >= CUSTOM_MOOD_MAX) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageBubbleModes.ca338a6b", { p0: CUSTOM_MOOD_MAX }) : ("最多 " + CUSTOM_MOOD_MAX + " 个表情")));
     item.id = newEmotionId(list.map(entry => entry.id), random);
     return list.concat([item]);
 }
@@ -86,11 +86,11 @@ function characterIssues(character, models, voiceOn) {
     const item = character || {}, issues = [];
     const list = models || [];
     if (item.offstage) return issues;
-    if ((!item.portrait || (list.length && !list.some(model => model.id === item.portrait && !model.retired)))) issues.push("立绘");
-    if (voiceOn && !item.voice) issues.push("配音");
+    if ((!item.portrait || (list.length && !list.some(model => model.id === item.portrait && !model.retired)))) issues.push((globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"));
+    if (voiceOn && !item.voice) issues.push((globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"));
     return issues;
 }
-function characterLabel(character) { return character && (character.name || character.alias) || "未命名"; }
+function characterLabel(character) { return character && (character.name || character.alias) || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"); }
 
 // ---------- Components ----------
 // the old 简单 / 高级 panels, their rows and switches had no caller and were

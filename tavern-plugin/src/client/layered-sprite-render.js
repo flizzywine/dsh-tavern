@@ -53,7 +53,7 @@ function layeredSpriteReplacePatch(ctx, image, rect) {
 }
 function layeredSpritePaint(canvas, bundle, images, event, blink) {
     const v = bundle.view, a = layeredSpriteAtlas(bundle.pack, bundle.state), base = images.get(v.src), atlas = images.get(a?.src);
-    if (!base || base.width !== v.width || base.height !== v.height) throw new Error('分层底图尺寸不匹配');
+    if (!base || base.width !== v.width || base.height !== v.height) throw new Error((globalThis.__dshTavernT?.("layeredSpriteRender.8aacd8da") ?? "分层底图尺寸不匹配"));
     if (canvas.width !== v.width) canvas.width = v.width;
     if (canvas.height !== v.height) canvas.height = v.height;
     const ctx = canvas.getContext('2d');
@@ -62,7 +62,7 @@ function layeredSpritePaint(canvas, bundle, images, event, blink) {
     if (eyes?.blend === 'replace' && (blink === 'closed' || blink === 'half') && eyes[blink]) layeredSpriteReplacePatch(ctx, images.get(eyes[blink]), eyes.rect);
     const frame = layeredSpriteFrame(bundle.pack, bundle.state, event, v);
     if (!frame) return;
-    if (!atlas || atlas.width !== a.width || atlas.height !== a.height) throw new Error('分层 atlas 尺寸不匹配');
+    if (!atlas || atlas.width !== a.width || atlas.height !== a.height) throw new Error((globalThis.__dshTavernT?.("layeredSpriteRender.066488e8") ?? "分层 atlas 尺寸不匹配"));
     const f = frame.rect, r = v.mouthByFrame?.[frame.id] || v.mouth;
     const before = v.mouthOcclusionMask ? ctx.getImageData(r.x, r.y, r.w, r.h) : null;
     // clear only explicitly authored replacement patches.
@@ -85,7 +85,7 @@ function layeredSpritePaint(canvas, bundle, images, event, blink) {
     }
     if (before) {
         const mask = images.get(v.mouthOcclusionMask);
-        if (!mask || mask.width !== v.width || mask.height !== v.height) throw new Error('分层遮挡 mask 尺寸不匹配');
+        if (!mask || mask.width !== v.width || mask.height !== v.height) throw new Error((globalThis.__dshTavernT?.("layeredSpriteRender.84adc6c3") ?? "分层遮挡 mask 尺寸不匹配"));
         // Luminance is the mask, not alpha. Composite(base, patched, grayscale) like the asset tool.
         const work = document.createElement('canvas'); work.width = r.w; work.height = r.h;
         const mctx = work.getContext('2d'); mctx.drawImage(mask, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h);

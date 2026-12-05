@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { connectionRequestRejection } from './host-fence.js'
 import { isSameOriginRequest, requestAuthorityOrigin } from './request-origin.js'
 
 export const TAVERN_WS_RPC_PATH = '/api/dsh-tavern/ws'
@@ -124,13 +125,7 @@ export function createTavernWsRpcServer({
     heartbeatTimer.unref?.()
   }
 
-  function handleUpgrade(req, socket, head, peer) {
-    function currentAuthRejection() {
-      const liveConn = ctx?.get?.('connection')
-      if (typeof liveConn?.requestRejection === 'function') return liveConn.requestRejection(req)
-      if (peer !== undefined) return peer.signal?.aborted ? 401 : undefined
-      return 503
-    }
+  function handleUpgrade(req, socket, head, peer = undefined) {
     if (closed) {
       rejectWsUpgrade(socket, 503)
       return
@@ -139,7 +134,7 @@ export function createTavernWsRpcServer({
       rejectWsUpgrade(socket, 400)
       return
     }
-    const rejection = currentAuthRejection()
+    const rejection = connectionRequestRejection(ctx?.get?.('connection'), req, { peer, ctx })
     if (rejection) {
       rejectWsUpgrade(socket, rejection)
       return
@@ -375,7 +370,7 @@ export function createTavernWsRpcServer({
     }
 
     function runTask({ reqId, method, rawBody }) {
-      const liveRejection = currentAuthRejection()
+      const liveRejection = connectionRequestRejection(ctx?.get?.('connection'), req, { peer, ctx })
       if (liveRejection) {
         client.closeWithCode(1008, 'unauthorized')
         return
@@ -450,7 +445,7 @@ export function createTavernWsRpcServer({
       }
 
       if (text.startsWith('S\t')) {
-        const liveRejection = currentAuthRejection()
+        const liveRejection = connectionRequestRejection(ctx?.get?.('connection'), req, { peer, ctx })
         if (liveRejection) {
           client.closeWithCode(1008, 'unauthorized')
           return

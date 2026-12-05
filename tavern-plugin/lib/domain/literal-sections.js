@@ -1,6 +1,8 @@
 // Tavern's sections carry card, worldbook, variable and player text verbatim. The
 // host interpolates unmarked sections strictly and throws on every {{name}} it has
 // not registered, so a card macro such as {{user}} would fail the whole request.
+// DSH 0.2.3+ also rejects `order: undefined` in system/message session snapshots,
+// so any section missing a finite numeric order receives its array index here.
 // Marking at the two assembly exits covers every Tavern section, including events
 // recorded before the mark existed, without rewriting them.
 // DSH 0.2.3 sorts sections by `a.order - b.order || compareNames(a.name, b.name)` and

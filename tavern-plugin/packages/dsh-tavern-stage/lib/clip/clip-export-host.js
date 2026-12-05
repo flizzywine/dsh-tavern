@@ -16,6 +16,16 @@ import {readStageClientChunk} from '../client-assets.js'
 import {resolveTavernRuntimeAsset} from '../../../../lib/domain/tavern-runtime-assets.js'
 import {PACK_LEASE_PATH} from '../../../dsh-asset-library/lib/pack-v2/service.js'
 
+// First-party replay files are independent of the chat and its leased assets.
+export async function readClipReplayAsset({pathname}) {
+  const client=await readTavernClientAsset(pathname);if(client)return client
+  if(pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)) {
+    const chunk=await readStageClientChunk(pathname.slice(TAVERN_CLIENT_ASSET_PREFIX.length));if(chunk)return chunk
+  }
+  const runtime=await resolveTavernRuntimeAsset(pathname)
+  if(runtime)return {body:await readFile(runtime.file),mediaType:runtime.mediaType}
+}
+
 // The carrier supplies existing host readers (paragraphSpeech: a paragraph's spoken line, the core's voice selection);
 // browser code receives only a frozen export projection.
 export function createClipHost(options) {
@@ -115,11 +125,7 @@ export function createClipHost(options) {
           return voice?{body:Buffer.from(voice.audio,'base64'),mediaType:'audio/wav'}:null
         }
         if(url.pathname.startsWith(PACK_LEASE_PATH))return clipLeaseAsset(library(),url,tickets)
-        const client=await readTavernClientAsset(url.pathname);if(client)return client
-        // The stage's lazy chunks (the Live2D module, the skin overlay) load from the replayed stage as on the live page.
-        if(url.pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)){const chunk=await readStageClientChunk(url.pathname.slice(TAVERN_CLIENT_ASSET_PREFIX.length));if(chunk)return chunk}
-        const runtime=await resolveTavernRuntimeAsset(url.pathname);if(runtime)return {body:await readFile(runtime.file),mediaType:runtime.mediaType}
-        return readHostAsset(url)
+        return await readClipReplayAsset(url) ?? readHostAsset(url)
       }
       const projections=[]
       const transport=async(method,args={})=>{

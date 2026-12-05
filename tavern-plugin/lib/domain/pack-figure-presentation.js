@@ -33,8 +33,11 @@ export function selectPackFigure(figure, sprites, {outfitKey, emotion, imageSele
   const order = figureEmotionOrder(figure,outfit), pools = outfit.sprite?.imagePools
   const imageId = pools ? imageContract.stateImageId(outfit,emotion,imageSelection) : null
   const image = imageId ? spriteEmotions.spriteEmotionState(manifest,imageId) : null
+  const shown = !pools ? null : imageSelection?.imageId || pools[emotion] ? emotion : pools[outfit.fallbackTo?.[emotion]] ? outfit.fallbackTo[emotion] : pools[outfit.defaultEmotion] ? outfit.defaultEmotion : null
+  const own = !!image && shown === emotion
   const resolved = pools
-    ? {requestedEmotion:emotion,resolvedEmotion:image ? emotion : null,state:image,missing:!image,intentionalFallback:false,reason:image ? 'own' : 'missing-sprite',fallback:image ? null : 'avatar'}
+    ? {requestedEmotion:emotion,resolvedEmotion:image ? shown : null,state:image,missing:!own,intentionalFallback:!own && !!image && emotion !== outfit.defaultEmotion && !!outfit.fallbackEmotions?.includes(emotion),
+      reason:own ? 'own' : image ? 'missing-emotion' : 'missing-sprite',fallback:own ? null : image ? 'first-emotion' : 'avatar'}
     : spriteEmotions.resolveSpriteDisplay(manifest, emotion, order,outfit.fallbackEmotions,outfit.fallbackTo)
   // The default and calm may both be missing. Use another image from this outfit, but never replace a recorded image ID.
   if (!resolved.state && !(pools && imageSelection?.imageId)) {

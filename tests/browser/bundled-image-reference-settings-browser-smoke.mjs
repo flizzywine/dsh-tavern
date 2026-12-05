@@ -49,8 +49,13 @@ const workflowDetail = { file: 'workflow-a.json', outputNode: '25', nodeSchemas:
 }, bindings: { positive: [], negative: [], loras: [{ node: '19', name: 'original.safetensors', strengthModel: 1, strengthClip: 1 }] } }
 const books = format => [{ key: 'main', name: format + '规则', count: 1, entries: [{ index: 0, comment: format + '条目', content: format + ' content', enabled: true, activation: 'always', backends: [] }] }, { key: 'outfits', name: format + '服装规则', count: 0, entries: [] }]
 const worldbooks = Object.fromEntries(['tags', 'natural', 'mixed', 'structured'].map(format => [format, books(format)]))
+const namedWorldbooks = new Map([
+  ['book-image', { id: 'book-image', name: '测试配图书', purpose: 'image', entries: [{ comment: '配图专用规则', content: 'image rule' }] }],
+  ['book-character', { id: 'book-character', name: '测试人物书', purpose: 'character', entries: [{ comment: '人物专用规则', content: 'character rule' }] }],
+])
+let markHeldImageEditStarted, releaseImageEdit
 const state = {
-  referenceSupported: true, configurationWarning: '旧版 ComfyUI 简易模式已停用；原配置和数据已保留。', imageProvider: 'openai', config: { promptSystem: 'workbench', imageEnabled: true, imageBackend: 'openai', comfyMode: 'simple', comfySimple: { checkpoint: 'keep-legacy-checkpoint' }, generationMode: 'text', promptMode: 'tags', promptEffectiveFormat: 'tags', activeImageChannel: 'openai-channel',
+  referenceSupported: true, configurationWarning: '旧版 ComfyUI 简易模式已停用；原配置和数据已保留。', imageProvider: 'openai', config: { promptSystem: 'workbench', imageEnabled: true, imageBackend: 'openai', comfyMode: 'simple', comfySimple: { checkpoint: 'keep-legacy-checkpoint' }, generationMode: 'text', promptMode: 'tags', promptEffectiveFormat: 'tags', activeImageChannel: 'openai-channel', storyImageBackgroundAvailable: true,
     designPromptMode: 'tags', characterDesignRequirements: 'Keep the established character details.', outfitDesignRequirements: 'Preserve garment colors.', tavernApi: { apiVersion: 2 }, libraryPromptEditing: true, libraryDetailsEditing: true, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true, promptEntries: [], promptModuleTypes: listTemplateModules(), promptPresetLibrary: [STRUCTURED_PROMPT_TEMPLATE], promptEntryLimit: 200, promptPresetLimit: 200, promptRevision: 'prompt-1', promptDefaultSections: ['人物与表情', '服装', '动作', '环境', '镜头与光线', '风格', '约束'],
     imageChannels: [{ id: 'openai-channel', provider: 'openai', name: 'OpenAI 渠道', baseUrl: 'https://openai.mock.invalid/v1', model: 'keep-exact-model', options: {} }], stylePresets: [{ id: 'preset-fold', name: '折叠测试套', artist: 'artist:fold_test', negative: 'lowres', position: 'prefix', enabled: true }], promptPresets: [{ id: 'legacy-entry', name: '旧提示词条目', positive: 'legacy positive', negative: 'legacy negative', enabled: true,
       structure: { format: 'auto', blocks: [], targets: [], generationRules: '优先写当前画面的主体。' } }] },
@@ -148,6 +153,12 @@ try {
     }
     else if (path === '/state') response = publicState()
     else if (path === '/runtime') response = { tasks: clone(state.tasks) }
+    else if (path === '/worldbook-library') {
+      const id = url.searchParams.get('book')
+      const purpose = url.searchParams.get('purpose')
+      response = id ? { ok: true, book: clone(namedWorldbooks.get(id)) }
+        : { ok: true, books: [...namedWorldbooks.values()].filter(book => book.purpose === purpose).map(({ id, name }) => ({ id, name })) }
+    }
     else if (path === '/worldbook-entry') {
       const book = worldbooks[body.format].find(item => item.key === body.book)
       if (Number.isInteger(body.moveTo)) {
@@ -200,6 +211,11 @@ try {
     }
     else if (path === '/image-edit') {
       const id = 'edited-image-' + calls.length
+      if (markHeldImageEditStarted) await new Promise(resolve => {
+        releaseImageEdit = resolve
+        markHeldImageEditStarted()
+        markHeldImageEditStarted = null
+      })
       response = { ok: true, jobId: id, job: { id, state: 'done' } }
     }
     else if (path === '/image-channel-test') response = { ok: true, status: 'reachable', message: 'mock connection' }
@@ -282,8 +298,27 @@ try {
   await page.addScriptTag({ content: clientSource })
   await page.evaluate(() => {
     let Settings, Overlay, Placement
-    window.__plugin.apply({ slots: { inject(_name, install) { return install() }, register(spec, component) { if (spec.name === 'settings.section') Settings = component; if (spec.id === 'dsh-tavern-image-overlay') Overlay = component; if (spec.id === 'dsh-tavern-image-placement') Placement = component; return () => {} } }, inject() {} })
+    const panels = [], messageActions = []
+    const tavernUi = {
+      apiVersion: 2,
+      registerPanel(spec) { panels.push(spec.id); return () => {} },
+      registerMessageAction(spec) { messageActions.push(spec.id); return () => {} },
+      registerTextMarker() { return () => {} },
+      registerMediaRenderer() { return () => {} },
+    }
+    window.__plugin.apply({
+      slots: { inject(_name, install) { return install() }, register(spec, component) {
+        if (spec.name === 'settings.section') Settings = component
+        if (spec.id === 'dsh-tavern-image-overlay') Overlay = component
+        if (spec.id === 'dsh-tavern-image-placement') Placement = component
+        return () => {}
+      } },
+      inject(names, install) { if (names.length === 1 && names[0] === 'tavernUi') install({ tavernUi }) },
+    })
     if (!Settings) throw new Error('SettingsPanel not registered')
+    if (panels.includes('character-history') || !messageActions.includes('dsh-tavern-image-draw')) {
+      throw new Error('Illustration action must remain available without the Character History panel')
+    }
     const root = modules['react-dom/client'].createRoot(document.querySelector('#root'))
     const h = modules.react.createElement
     root.render(h(modules.react.Fragment, null, h(Settings), h(Overlay), h(Placement)))
@@ -411,6 +446,15 @@ try {
   }
   await settings.getByText('任务记录', { exact: true }).click()
   await settings.getByText('高级选项', { exact: true }).click()
+  await settings.locator('summary').filter({ hasText: 'Agent 生图' }).click()
+  const agentSetting = settings.getByRole('switch', { name: '启用 Agent 生图' })
+  assert.equal(await agentSetting.isChecked(), false)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), agentSetting.check()])
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')),
+    settings.getByRole('switch', { name: '并入后台任务' }).check()])
+  assert.deepEqual(calls.filter(call => call.path === '/config').at(-1).body.config, { storyImageInBackground: true })
+  await settings.getByText(/自动配图可并入变量结算/).waitFor()
+  await settings.locator('summary').filter({ hasText: 'Agent 生图' }).click()
   await page.screenshot({ path: join(tmpdir(), 'dti-new-home-wide.png') })
   await settings.getByText('暂无后台任务', { exact: true }).waitFor()
   await settings.getByText('任务记录', { exact: true }).click()
@@ -491,7 +535,12 @@ try {
     await summary.waitFor()
     if (!await summary.evaluate(node => node.parentElement.open)) await summary.click()
   }
+  const openTemplateEditor = async () => {
+    const edit = page.locator('.dti-workbench-toolbar').getByRole('button', { name: '编辑模板', exact: true })
+    if (await edit.getAttribute('aria-expanded') !== 'true') await edit.click()
+  }
   const openPromptModule = async title => {
+    await openTemplateEditor()
     const details = page.locator('[data-prompt-block]').filter({ has: page.locator('summary strong', { hasText: new RegExp('^' + title + '$') }) }).locator(':scope > details')
     if (!await details.evaluate(node => node.open)) await details.locator(':scope > summary').click()
   }
@@ -506,6 +555,7 @@ try {
   const styleLibrary = page.locator('summary').filter({ hasText: /^画风库/ })
   await styleLibrary.click()
   const styleCard = page.locator('[data-preset-card="preset-fold"]')
+  await styleCard.waitFor()
   assert.equal(await styleCard.getByRole('button').count(), 1)
   await styleCard.getByText('折叠测试套', { exact: true }).click()
   assert.equal(await page.getByLabel('这套画风的正面词', { exact: true }).inputValue(), 'artist:fold_test')
@@ -637,8 +687,7 @@ try {
   await page.getByLabel('正在编辑的模板').selectOption('legacy-entry')
   await openPromptModule('生成方式')
   assert.equal(await page.getByLabel('生成规则', { exact: true }).inputValue(), '优先写当前画面的主体。')
-  await ensureDisclosure('模板操作')
-  await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
+  await page.getByRole('button', { name: '用于正文配图', exact: true }).click()
   await page.locator('.dti-workbench-current').getByText('旧提示词条目', { exact: true }).waitFor()
   assert.equal(state.config.activePromptPreset, 'legacy-entry')
   assert.equal(state.config.promptPresets[0].positive, 'legacy positive')
@@ -653,6 +702,7 @@ try {
   await cardFilter.selectOption('cards/story.json')
   assert.equal(await page.getByRole('button', { name: '打开角色编辑 另一张卡的角色', exact: true }).count(), 0)
   assert.equal(await characterTile.locator('img').count(), 0)
+  await characterTile.waitFor()
   assert.equal(await characterTile.locator('xpath=..').getByRole('button').count(), 1)
   await page.locator('.dti-roster .dti-masonry').waitFor()
   const batch = page.getByRole('button', { name: '批量编辑', exact: true })
@@ -673,8 +723,11 @@ try {
   await role.getByRole('button', { name: /^外貌背面/ }).click()
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), 'dark hair tied loosely')
   await role.getByLabel('角色资料原文').fill('背影可见松挽的长发。')
-  assert.equal(await page.getByRole('button', { name: '撤销人物修改', exact: true }).count(), 0)
-  assert.equal(await page.getByRole('button', { name: '放弃人物草稿', exact: true }).count(), 0)
+  const undoPerson = page.getByRole('button', { name: '撤销人物修改', exact: true })
+  await page.getByRole('button', { name: '放弃人物草稿', exact: true }).waitFor()
+  await undoPerson.click()
+  assert.equal(await role.getByLabel('角色资料原文').inputValue(), 'dark hair tied loosely')
+  await role.getByLabel('角色资料原文').fill('背影可见松挽的长发。')
   assert.equal(await role.getByLabel('角色资料原文').inputValue(), '背影可见松挽的长发。')
   await role.getByRole('button', { name: '添加资料', exact: true }).click()
   await role.getByLabel('资料名称', { exact: true }).fill('辨识物')
@@ -1101,6 +1154,17 @@ try {
   await page.getByRole('button', { name: '试出图' }).click()
   await page.getByRole('img', { name: '试出图结果' }).waitFor()
   assert.equal(calls.filter(call => call.path === '/prompt-tryout').length, 2)
+  await tryout.getByLabel('试写画风', { exact: true }).selectOption('preset-fold')
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/prompt-tryout')),
+    tryout.getByRole('button', { name: 'Agent 生图', exact: true }).click()])
+  assert.equal(calls.filter(call => call.path === '/prompt-plan').at(-1).body.agent, true)
+  assert.equal(calls.filter(call => call.path === '/prompt-tryout').at(-1).body.tryoutStyle, 'preset-fold')
+  const previewsBeforeReuse = calls.filter(call => call.path === '/prompt-preview').length
+  const plansBeforeReuse = calls.filter(call => call.path === '/prompt-plan').length
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/prompt-tryout')),
+    tryout.getByRole('button', { name: 'Agent 生图', exact: true }).click()])
+  assert.equal(calls.filter(call => call.path === '/prompt-plan').length, plansBeforeReuse)
+  assert.equal(calls.filter(call => call.path === '/prompt-preview').length, previewsBeforeReuse)
   await page.setViewportSize({ width: 390, height: 760 })
   assert.equal(await draftResult.isVisible(), true)
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true, 'narrow prompt editor does not overflow horizontally')
@@ -1139,7 +1203,6 @@ try {
   const sharedDefault = await downloadJson(page.getByRole('button', { name: '导出当前模板', exact: true }))
   assert.equal(sharedDefault[0].name, '模块化模板')
   assert.deepEqual(sharedDefault[0].structure, state.config.promptDefault.structure)
-  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板')
   const customTemplateId = await page.getByLabel('正在编辑的模板', { exact: true }).inputValue()
@@ -1174,7 +1237,6 @@ try {
   await ensureDisclosure('试写台')
   await page.getByLabel('测试场景', { exact: true }).fill('窗外下雨')
   await page.getByLabel('最终提示词', { exact: true }).getByText('窗外下雨，电影雨光', { exact: false }).waitFor()
-  await ensureDisclosure('模板操作')
   await page.getByRole('button', { name: '复制模板', exact: true }).click()
   await page.getByLabel('预设名称', { exact: true }).fill('自制模块模板副本')
   await openPromptModule('雨景增强')
@@ -1195,8 +1257,7 @@ try {
   assert.deepEqual(importedTemplate.structure.targets, [{ kind: 'workflow', id: 'workflow-a' }])
   assert.deepEqual(importedTemplate.structure.blocks, sharedTemplate[0].structure.blocks)
   // Deletion is an explicit in-panel action: native dialogs may be disabled in the desktop host.
-  await ensureDisclosure('模板操作')
-  await page.getByRole('button', { name: '保存并设为默认', exact: true }).click()
+  await page.getByRole('button', { name: '用于正文配图', exact: true }).click()
   await page.waitForFunction(id => window.document.querySelector('[aria-label="正在编辑的模板"]')?.value === id, importedTemplateId)
   assert.equal(state.config.activePromptPreset, importedTemplateId)
   const savedBeforeDelete = clone(state.config.promptPresets)
@@ -1298,9 +1359,17 @@ try {
   await legacyEditor.getByLabel('世界书条目内容', { exact: true }).fill('structured content')
   await legacyEditor.getByLabel('OpenAI 兼容', { exact: true }).uncheck()
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/worldbook-entry')), legacyEditor.getByRole('button', { name: '保存条目', exact: true }).click()])
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')),
+    storyWorldbook.getByLabel('配图使用的世界书', { exact: true }).selectOption('book-image')])
+  assert.equal(state.config.worldbookBookId, 'book-image')
+  assert.equal(await storyWorldbook.getByLabel('规则组', { exact: true }).inputValue(), 'main')
+  await storyWorldbook.getByLabel('规则组', { exact: true }).selectOption('book-image')
+  await storyWorldbook.getByText('配图专用规则', { exact: true }).waitFor()
+  assert.equal(await storyWorldbook.getByLabel('配图使用的世界书', { exact: true }).inputValue(), 'book-image')
   await page.getByRole('button', { name: '设置', exact: true }).click()
   await page.getByLabel('生图系统模式', { exact: true }).selectOption('workbench')
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
+  await openTemplateEditor()
   await page.getByRole('button', { name: '保存工作台', exact: true }).waitFor()
   assert.deepEqual(state.config.promptPresets, templatesBeforeModeSwitch)
   assert.equal(await page.getByRole('button', { name: '世界书', exact: true }).count(), 0)
@@ -1381,6 +1450,24 @@ try {
   await page.getByRole('button', { name: '生图工作台', exact: true }).click()
   await page.getByRole('button', { name: '人物与服装', exact: true }).click()
   if (await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).getAttribute('aria-expanded') !== 'true') await page.getByRole('button', { name: 'Agent 角色工具', exact: true }).click()
+  await ensureDisclosure('角色与服装生成规则')
+  const roleRequirements = page.getByLabel('角色生成要求', { exact: true })
+  assert.equal(await roleRequirements.inputValue(), 'Keep the established character details.')
+  await roleRequirements.fill('Keep the visual identity across outfits.')
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.characterDesignRequirements),
+    page.getByRole('button', { name: '保存生成规则', exact: true }).click(),
+  ])
+  assert.equal(state.config.characterDesignRequirements, 'Keep the visual identity across outfits.')
+  const characterBook = page.locator('details > summary').filter({ hasText: /^人物与服装世界书$/ })
+  assert.equal(await page.getByLabel('人物与服装生成使用的世界书', { exact: true }).count(), 0)
+  await characterBook.click()
+  const characterBookSelect = page.getByLabel('人物与服装生成使用的世界书', { exact: true })
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), characterBookSelect.selectOption('book-character')])
+  assert.equal(state.config.characterWorldbookBookId, 'book-character')
+  assert.equal(state.config.worldbookBookId, 'book-image')
+  await page.getByText('人物专用规则', { exact: true }).waitFor()
+  await characterBook.click()
   await page.getByRole('button', { name: '世界书导入', exact: true }).click()
   await page.getByLabel('选择要导入的卡').selectOption('cards/other.json')
   await page.getByRole('button', { name: '读取世界书并生成', exact: true }).click()
@@ -1497,6 +1584,21 @@ try {
   assert.deepEqual(compared[0].sourceImages, compared[1].sourceImages)
   assert.notEqual(compared[0].requestId, compared[1].requestId)
   if (process.env.DSH_SETTINGS_QA_DIR) await editImages.screenshot({ path: join(process.env.DSH_SETTINGS_QA_DIR, 'image-edit-compare.png') })
+  await editImages.getByRole('button', { name: '返回画廊', exact: true }).click()
+  await galleryImageAction('图生图')
+  await editImages.getByRole('img', { name: onlineLabel, exact: true }).waitFor()
+  assert.equal(await editImages.getByLabel('图片编辑指令').inputValue(), '把选区内的颜色改成蓝色')
+  assert.equal(calls.slice(compareStart).filter(call => call.path === '/image-edit').length, 2)
+  await editImages.locator('summary').filter({ hasText: /^对比方案/ }).click()
+  await editImages.getByLabel('对比方案', { exact: true }).selectOption('')
+  const editStarted = new Promise(resolve => { markHeldImageEditStarted = resolve })
+  await Promise.all([page.waitForRequest(request => request.url().endsWith('/image-edit')),
+    editImages.getByRole('button', { name: '生成编辑图片', exact: true }).click()])
+  await editStarted
+  await editImages.getByRole('button', { name: '返回画廊', exact: true }).click()
+  releaseImageEdit()
+  await galleryImageAction('图生图')
+  await editImages.getByRole('img', { name: '编辑结果', exact: true }).waitFor()
   await editImages.getByRole('button', { name: '返回画廊', exact: true }).click()
   await page.getByRole('img', { name: '剧情配图', exact: true }).hover()
   await page.getByLabel('收藏 剧情配图', { exact: true }).click()

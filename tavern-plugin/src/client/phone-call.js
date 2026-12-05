@@ -58,11 +58,11 @@ function callResampler(sampleRate) {
 // it is her own next words leaking in - the echo test (phoneModCall) reads the own words, not the whole transcript.
 const phoneCallSpeech = (function () {
     const PUNCTUATION = /[\s\p{P}\p{S}]/gu;
-    const PHRASES = ['原来是这样', '原来如此', '这样子啊', '这样子', '这样啊', '这样', '真的假的', '真的吗', '真的呀', '真的', '是这样', '是吗', '是嘛', '是吧', '是呗', '是的', '是啊', '也是', '那是', '那倒是',
-        '没错', '确实', '当然', '可以', '有道理', '有意思', '明白了', '明白', '懂了', '我懂', '我知道了', '知道了', '我知道', '了解', '好的', '好吧', '好啊', '好嘞', '好滴', '好了', '行吧', '行啊', '行了', '对的', '对啊', '对呀', '对吧',
-        '不错', '厉害', '哇塞', '我的天', '天哪', '天啊', '哎呀', '哎哟', '哎呦', '嗯哼', '不会吧', '不是吧', '然后呢', '所以呢',
+    const PHRASES = [(globalThis.__dshTavernT?.("phoneCall.695cb980") ?? "原来是这样"), (globalThis.__dshTavernT?.("phoneCall.6594a92a") ?? "原来如此"), (globalThis.__dshTavernT?.("phoneCall.9624d1f4") ?? "这样子啊"), (globalThis.__dshTavernT?.("phoneCall.83a3b5db") ?? "这样子"), (globalThis.__dshTavernT?.("phoneCall.bbfef505") ?? "这样啊"), (globalThis.__dshTavernT?.("phoneCall.99f13929") ?? "这样"), (globalThis.__dshTavernT?.("phoneCall.f3517950") ?? "真的假的"), (globalThis.__dshTavernT?.("phoneCall.20b3baf5") ?? "真的吗"), (globalThis.__dshTavernT?.("phoneCall.afe9faaa") ?? "真的呀"), (globalThis.__dshTavernT?.("phoneCall.bcf00e3e") ?? "真的"), (globalThis.__dshTavernT?.("phoneCall.9ab1a036") ?? "是这样"), (globalThis.__dshTavernT?.("phoneCall.57685721") ?? "是吗"), (globalThis.__dshTavernT?.("phoneCall.7d6e1ca5") ?? "是嘛"), (globalThis.__dshTavernT?.("phoneCall.45cdd017") ?? "是吧"), (globalThis.__dshTavernT?.("phoneCall.ee2d6454") ?? "是呗"), (globalThis.__dshTavernT?.("phoneCall.43de9ee2") ?? "是的"), (globalThis.__dshTavernT?.("phoneCall.bae66643") ?? "是啊"), (globalThis.__dshTavernT?.("phoneCall.e483f1e4") ?? "也是"), (globalThis.__dshTavernT?.("phoneCall.6b85d464") ?? "那是"), (globalThis.__dshTavernT?.("phoneCall.5c36b219") ?? "那倒是"),
+        (globalThis.__dshTavernT?.("phoneCall.758d7664") ?? "没错"), (globalThis.__dshTavernT?.("phoneCall.9f4b9510") ?? "确实"), (globalThis.__dshTavernT?.("phoneCall.a084ce6d") ?? "当然"), (globalThis.__dshTavernT?.("phoneCall.79176103") ?? "可以"), (globalThis.__dshTavernT?.("phoneCall.3ee4f5b1") ?? "有道理"), (globalThis.__dshTavernT?.("phoneCall.c924451b") ?? "有意思"), (globalThis.__dshTavernT?.("phoneCall.3278ce79") ?? "明白了"), (globalThis.__dshTavernT?.("phoneCall.b3b23d1a") ?? "明白"), (globalThis.__dshTavernT?.("phoneCall.399501b9") ?? "懂了"), (globalThis.__dshTavernT?.("phoneCall.e88c37c3") ?? "我懂"), (globalThis.__dshTavernT?.("phoneCall.dd3760c8") ?? "我知道了"), (globalThis.__dshTavernT?.("common.cb63c62e") ?? "知道了"), (globalThis.__dshTavernT?.("phoneCall.396f73d6") ?? "我知道"), (globalThis.__dshTavernT?.("phoneCall.dcd61f0c") ?? "了解"), (globalThis.__dshTavernT?.("phoneCall.e8b67408") ?? "好的"), (globalThis.__dshTavernT?.("phoneCall.4c56bae6") ?? "好吧"), (globalThis.__dshTavernT?.("phoneCall.861b245c") ?? "好啊"), (globalThis.__dshTavernT?.("phoneCall.09c545ca") ?? "好嘞"), (globalThis.__dshTavernT?.("phoneCall.2df34351") ?? "好滴"), (globalThis.__dshTavernT?.("phoneCall.fac14ac6") ?? "好了"), (globalThis.__dshTavernT?.("phoneCall.fe64b62e") ?? "行吧"), (globalThis.__dshTavernT?.("phoneCall.1630776b") ?? "行啊"), (globalThis.__dshTavernT?.("phoneCall.00a5f7b9") ?? "行了"), (globalThis.__dshTavernT?.("phoneCall.779ba5ce") ?? "对的"), (globalThis.__dshTavernT?.("phoneCall.2d71bbb7") ?? "对啊"), (globalThis.__dshTavernT?.("phoneCall.c0482055") ?? "对呀"), (globalThis.__dshTavernT?.("phoneCall.d5b1b71f") ?? "对吧"),
+        (globalThis.__dshTavernT?.("phoneCall.56e00434") ?? "不错"), (globalThis.__dshTavernT?.("phoneCall.0bffa73f") ?? "厉害"), (globalThis.__dshTavernT?.("phoneCall.4d45825f") ?? "哇塞"), (globalThis.__dshTavernT?.("phoneCall.b7dffd18") ?? "我的天"), (globalThis.__dshTavernT?.("phoneCall.933978cd") ?? "天哪"), (globalThis.__dshTavernT?.("phoneCall.14c2a4c4") ?? "天啊"), (globalThis.__dshTavernT?.("phoneCall.d4b27be2") ?? "哎呀"), (globalThis.__dshTavernT?.("phoneCall.e66716f6") ?? "哎哟"), (globalThis.__dshTavernT?.("phoneCall.0e324f93") ?? "哎呦"), (globalThis.__dshTavernT?.("phoneCall.7b4655e7") ?? "嗯哼"), (globalThis.__dshTavernT?.("phoneCall.3ac28cfd") ?? "不会吧"), (globalThis.__dshTavernT?.("phoneCall.fbe21827") ?? "不是吧"), (globalThis.__dshTavernT?.("phoneCall.2d085e08") ?? "然后呢"), (globalThis.__dshTavernT?.("phoneCall.d4b0cf32") ?? "所以呢"),
         'okay', 'ok', 'yeah', 'yes', 'sure', 'uhhuh', 'hmm', 'mm', 'uh', 'oh', 'wow'];
-    const TOKENS = '嗯啊哦噢喔呃唔哈嘿诶欸哎唉呵哼对好行是哇咦嘻呗呐牛', PARTICLES = '啊哦呀嘛吧呢啦哟呦吗咯喽的';
+    const TOKENS = (globalThis.__dshTavernT?.("phoneCall.ca6432c5") ?? "嗯啊哦噢喔呃唔哈嘿诶欸哎唉呵哼对好行是哇咦嘻呗呐牛"), PARTICLES = (globalThis.__dshTavernT?.("phoneCall.53ffbe7c") ?? "啊哦呀嘛吧呢啦哟呦吗咯喽的");
     const HEAD = new RegExp('^(?:' + PHRASES.join('|') + '|[' + TOKENS + PARTICLES + '])+', 'u'), TAIL = new RegExp('(?:' + PHRASES.join('|') + '|[' + PARTICLES + '])+$', 'u');
     const FLOOR = /^[不没别等停错喂啥谁]$/u;
     const plain = text => (text || '').normalize('NFKC').replace(PUNCTUATION, '');
@@ -109,14 +109,14 @@ const phoneModCall = (function () {
     const FIRST_PCM_LATE_MS = 1500, SLOW_RTF = 2.5, VOICE_LATE_MS = 6000, WATCH_MS = 250;
     // The dial cue (hidden, never the player's words): she picks up and speaks first; with her cached greeting (「喂？」,
     // played the moment she picks up) she has already said it and goes on from there.
-    const CUE = '（电话接通了。你接起电话，先开口。）', GREETED_CUE = said => '（电话接通了。你接起电话，已经说了「' + said + '」，接着往下说。）';
+    const CUE = (globalThis.__dshTavernT?.("phoneCall.887ac7e5") ?? "（电话接通了。你接起电话，先开口。）"), GREETED_CUE = said => (globalThis.__dshTavernT ? globalThis.__dshTavernT("phoneCall.952d288c", { p0: said }) : ('（电话接通了。你接起电话，已经说了「' + said + '」，接着往下说。）'));
     let state = {status:'idle'}, stageKey = '', call = null;
     // FaceTime: the stage's call view - her figure, the player's own when the camera is on,
     // where the phone page leaves the video area clear (`layout`) - and the frame source the stage registers for the shutter.
     // It outlives the call by its frozen hang-up until the page lets the screen go (layout null).
     const videoListeners = new Set();
     let screen = null, videoKey = 0, frameSource = null;
-    const CAMERA_NOTE = {true:'（对方打开了摄像头，你能看到对方）', false:'（对方关闭了摄像头，你看不到对方了）'};
+    const CAMERA_NOTE = {true:(globalThis.__dshTavernT?.("phoneCall.50dfd3db") ?? "（对方打开了摄像头，你能看到对方）"), false:(globalThis.__dshTavernT?.("phoneCall.f6192902") ?? "（对方关闭了摄像头，你看不到对方了）")};
     const probe = globalThis.phoneModCallProbe = {turns:[], attempts:[], events:[], ring:{minMs:4200, maxMs:15000}};
     function emit() {
         const key = state.status !== 'idle' && state.status !== 'ended' && state.status !== 'error' ? [state.contactId, state.status === 'speaking'].join('|') : '';
@@ -167,7 +167,7 @@ const phoneModCall = (function () {
     function report(c, method, args) {
         if (c.turn?.id === args.turnId && !args.timing) args = {...args, timing:timingReceipt(c.turn)};
         c.reporting = (c.reporting || Promise.resolve()).then(() => rpc(method, {callId:c.id, ...args}, c.sessionId)).catch(() => {
-            if (call === c) sync(c, {notice:'通话内容没能保存'});
+            if (call === c) sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.0cb1dc38") ?? "通话内容没能保存")});
         });
         return c.reporting;
     }
@@ -270,7 +270,7 @@ const phoneModCall = (function () {
     // The language is the recognition service's setting (speech-recognition/settings.json), never the page's.
     async function hear(c, frames) {
         try { return {...await rpc('phoneCallHear', {audio:pcmBase64(frames)}, c.sessionId), at:performance.now()}; }
-        catch (error) { if (call === c) sync(c, {notice:'通话暂时不顺畅，请稍后再试'}); return null; }
+        catch (error) { if (call === c) sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")}); return null; }
     }
 
     // ---- the live line: one recognition session per utterance (BACKEND-CONTRACT: start / append / poll / cancel) ----
@@ -308,7 +308,7 @@ const phoneModCall = (function () {
     function partialFail(c, p, error) {
         if (p.closed || call !== c) return;
         partialClose(c, true);
-        sync(c, {notice:'通话暂时不顺畅，请稍后再试'});
+        sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")});
     }
     // Release the session; `clear` also takes the live line off the screen.
     function partialClose(c, clear) {
@@ -458,7 +458,7 @@ const phoneModCall = (function () {
                 turn.timing.hostStartedAt = turn.timing.rpcSentAt + turn.timing.clockErrorMs;
             }
         }
-        catch (error) { if (turn.over || call !== c) return; turn.over = true; turn.measure.outcome = 'failed'; if (!turn.held) sync(c, {status:'listening', notice:'通话暂时不顺畅，请稍后再试'}); return; }
+        catch (error) { if (turn.over || call !== c) return; turn.over = true; turn.measure.outcome = 'failed'; if (!turn.held) sync(c, {status:'listening', notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")}); return; }
         turn.measure.turnId = turn.id;
         if (turn.over || call !== c) { void rpc('phoneCallInterrupt', {callId:c.id, turnId:turn.id, heard:[], retract:turn.retractOnStart === true, timing:timingReceipt(turn)}, c.sessionId).catch(() => {}); return; }
         turn.timing.turnStarted = performance.now();
@@ -466,7 +466,7 @@ const phoneModCall = (function () {
         while (!turn.over && call === c) {
             let result;
             try { result = await rpc('phoneCallPoll', {callId:c.id, turnId:turn.id, says:turn.segments.length, subs:turn.subs, waitMs:8000}, c.sessionId); }
-            catch (error) { if (turn.over || call !== c) break; turn.over = true; turn.measure.outcome = 'failed'; void report(c, 'phoneCallHeard', {turnId:turn.id, heard:heard(c, turn)}); sync(c, {status:'listening', notice:'通话暂时不顺畅，请稍后再试'}); break; }
+            catch (error) { if (turn.over || call !== c) break; turn.over = true; turn.measure.outcome = 'failed'; void report(c, 'phoneCallHeard', {turnId:turn.id, heard:heard(c, turn)}); sync(c, {status:'listening', notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")}); break; }
             if (turn.over || call !== c) break;
             for (const segment of result.segments) {
                 const known = turn.segments[segment.index];
@@ -481,7 +481,7 @@ const phoneModCall = (function () {
             }
             turn.subs = result.segments.filter(row => row.sub !== null).length;
             sync(c);
-            if (result.error) sync(c, {notice:'通话暂时不顺畅，请稍后再试'});
+            if (result.error) sync(c, {notice:(globalThis.__dshTavernT?.("phoneCall.59c410bc") ?? "通话暂时不顺畅，请稍后再试")});
             if (result.done || result.superseded) { turn.done = true; turn.timing.model = result.timing || null; turn.timing.modelDoneMs = result.timing?.totalMs; turn.timing.firstSayModelMs = result.timing?.firstSayMs; break; }
         }
         if (!turn.done || turn.over || call !== c || turn.held) return;
@@ -835,7 +835,7 @@ const phoneModCall = (function () {
             const since = performance.now();
             void say(c, c.greeting ? GREETED_CUE(c.greeting.sub) : CUE, {ringAt:since}, true, true);
             const greeting = c.turn;
-            try { await openMic(c); } catch { throw new Error('无法使用麦克风'); }
+            try { await openMic(c); } catch { throw new Error((globalThis.__dshTavernT?.("phoneCall.4320fb23") ?? "无法使用麦克风")); }
             if (call !== c) { closeMic(c); return; }
             await new Promise(resolve => { const check = () => { if (call !== c || answered(c, greeting, since)) resolve(); else c.waiting = setTimeout(check, 50); }; check(); });
             if (call !== c) return;
@@ -854,7 +854,7 @@ const phoneModCall = (function () {
             if (call !== c) return; // ended meanwhile: end() let it go
             call = null; hangUp(c);
             if (c.id) void rpc('phoneCallEnd', {callId:c.id}, c.sessionId).catch(() => {});
-            set({status:'error', error:'暂时无法接通，请稍后再试', connected:false});
+            set({status:'error', error:(globalThis.__dshTavernT?.("phoneCall.cbc9c230") ?? "暂时无法接通，请稍后再试"), connected:false});
         }
     }
     // Everything a call holds: her reply, the ring, the clock, the microphone, the line's audio.
@@ -948,7 +948,7 @@ const phoneModCall = (function () {
     }
     // The shutter: the frame the player sees (backdrop, her, the self view) goes into the phone's Photos.
     async function snapshot() {
-        if (!screen || screen.frozen || !frameSource) throw Object.assign(new Error('没能拍下这一帧'), {code:'NO_FRAME'});
+        if (!screen || screen.frozen || !frameSource) throw Object.assign(new Error((globalThis.__dshTavernT?.("phoneCall.dfa7084e") ?? "没能拍下这一帧")), {code:'NO_FRAME'});
         return frameSource();
     }
     function command({sessionId, action, contactId, name, muted, voices, at, on, video}) {

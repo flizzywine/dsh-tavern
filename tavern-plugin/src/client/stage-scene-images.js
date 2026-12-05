@@ -78,23 +78,23 @@ function StageSceneImageButton(props) {
         finally { if (!accepted && id === request.current) setSending(false); }
     }
     const stop = event => event.stopPropagation();
-    const label = busy ? "正在整理画面…" : "场景生图";
+    const label = busy ? (globalThis.__dshTavernT?.("common.3ba01997") ?? "正在整理画面…") : (globalThis.__dshTavernT?.("stageSceneImages.e71f6b3c") ?? "场景生图");
     return h("span", { className: "fork-scene-image-entry" },
         h("button", Object.assign({ ref: chip, type: "button", className: "fork-gal-scene-image", title: TAVERN_ILLUSTRATE_TITLE, "aria-label": label,
             "aria-haspopup": "dialog", "aria-expanded": open, "aria-busy": busy || undefined, disabled: busy }, press.handlers,
             { onClick: event => { event.stopPropagation(); return press.handlers.onClick(event); } }),
             busy ? h(Spinner, { delay: 0 }) : h(Icon, { name: "image", size: 16 })),
-        open ? h("form", { ref: panel, "data-level": "popover", className: "fk-surface fork-bgm fork-bgm-panel fork-scene-image-panel", role: "dialog", "aria-label": "本次画面要求",
+        open ? h("form", { ref: panel, "data-level": "popover", className: "fk-surface fork-bgm fork-bgm-panel fork-scene-image-panel", role: "dialog", "aria-label": (globalThis.__dshTavernT?.("stageSceneImages.b9b46e3c") ?? "本次画面要求"),
             onSubmit: submit, onClick: stop, onWheel: stop, onContextMenu: stop, onKeyDown: stop },
-            h("div", { className: "fork-bgm-head" }, h("i", { className: "fork-bgm-gem", "aria-hidden": true }), h("b", { className: "fork-bgm-title" }, "本次画面要求")),
-            h(TextArea, { inputRef: field, value: text, maxLength: 2000, rows: 3, disabled: sending, label: "本次画面要求（最多 2000 字）",
-                placeholder: "例如：从门外侧拍摄，镜头略低；角色正在推开窗户。", onChange: setText,
+            h("div", { className: "fork-bgm-head" }, h("i", { className: "fork-bgm-gem", "aria-hidden": true }), h("b", { className: "fork-bgm-title" }, (globalThis.__dshTavernT?.("stageSceneImages.b9b46e3c") ?? "本次画面要求"))),
+            h(TextArea, { inputRef: field, value: text, maxLength: 2000, rows: 3, disabled: sending, label: (globalThis.__dshTavernT?.("stageSceneImages.fe9e84d5") ?? "本次画面要求（最多 2000 字）"),
+                placeholder: (globalThis.__dshTavernT?.("common.afe7afdd") ?? "例如：从门外侧拍摄，镜头略低；角色正在推开窗户。"), onChange: setText,
                 onKeyDown: event => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) submit(event); } }),
-            failed ? h("p", { className: "fork-bgm-error", role: "alert" }, "⚠ 没能开始配图") : null,
+            failed ? h("p", { className: "fork-bgm-error", role: "alert" }, (globalThis.__dshTavernT?.("stageSceneImages.09f950cf") ?? "⚠ 没能开始配图")) : null,
             h("div", { className: "fork-scene-image-actions" },
-                h("button", { type: "button", className: "fork-scene-image-cancel", disabled: sending, onClick: () => { forkUiSfx.play("close"); close(); if (chip.current) chip.current.focus({ preventScroll: true }); } }, "取消"),
-                h("button", { type: "submit", className: "fork-scene-image-submit", disabled: sending }, sending ? "正在提交…" : "按要求配图"))) : null);
+                h("button", { type: "button", className: "fork-scene-image-cancel", disabled: sending, onClick: () => { forkUiSfx.play("close"); close(); if (chip.current) chip.current.focus({ preventScroll: true }); } }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
+                h("button", { type: "submit", className: "fork-scene-image-submit", disabled: sending }, sending ? (globalThis.__dshTavernT?.("common.10b2dbd5") ?? "正在提交…") : (globalThis.__dshTavernT?.("common.9eb42e1d") ?? "按要求配图")))) : null);
 }
 // After 电影模式's place: the top bar's features read 手机 / 模组, 场景生图, 电影模式 (stageEntryOrder: higher first).
-if (typeof stageEntries === "object") stageEntries.register({ id: "scene-image", priority: 31, group: "feature", icon: "image", label: "场景生图",
+if (typeof stageEntries === "object") stageEntries.register({ id: "scene-image", priority: 31, group: "feature", icon: "image", label: (globalThis.__dshTavernT?.("stageSceneImages.e71f6b3c") ?? "场景生图"),
     render: ctx => React.createElement(StageSceneImageEntry, { sessionId: ctx.sessionId, turn: ctx.turn || 0 }) });

@@ -27,7 +27,7 @@ test('the inline voice editor puts the controls above five voices per page', asy
       voiceId: 'voice-' + (i + 1), name: '音色 ' + (i + 1), languages: ['zh'],
       toneTags: i >= 10 ? ['叙事'] : ['闲聊'],
     }))
-    const service = { id: 'fish', kind: 'fish-audio', label: 'Fish Audio', state: 'configured', sources: ['voice-id', 'reference-list'],
+    const service = { id: 'fish', kind: 'fish-audio', label: 'Fish Audio', state: 'configured', portable: true, sources: ['voice-id', 'reference-list'],
       defaultModel: 'base', models: [{ id: 'base', label: '默认模型' }, { id: 'second', label: '备选模型' }] }
     const binding = { tts: { call: async (method, input) => {
       if (method === 'voiceServices') return { services: [service] }

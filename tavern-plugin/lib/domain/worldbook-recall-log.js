@@ -63,12 +63,14 @@ export function createWorldbookRecallLog({ store, now = Date.now }) {
     return { log: target ? await store.readJson(target.path) : null, availableTurns: [...new Set(records.filter(record => !chat.timeline?.branchId || record.branchId === chat.timeline.branchId).map(record => record.turn))],
       message: target ? '' : '这一轮没有保存详细召回日志；旧轮次不从当前世界书反推。' }
   }
-  async function requested(chat, options, requestId) {
+  async function requested(chat, options, requestId, activeFrame) {
     const messages = options.messages || []
     const frame = [...messages].reverse().find(message => message.source?.form === 'foreground-frame')
     const frameId = frame?.source?.trace?.frameId
     if (!frameId) return
-    const saved = Object.values(chat.foregroundFrames || {}).find(value => value.frameId === frameId)
+    const saved = activeFrame?.frameId === frameId
+      ? activeFrame
+      : Object.values(chat.foregroundFrames || {}).find(value => value.frameId === frameId)
     const path = saved?.source?.worldBook?.recallLog
     if (!path || path !== base(chat.id) + segment(saved.operationId) + '.json') return
     const requestText = messages.flatMap(message => message.content || []).filter(part => part.type === 'text').map(part => part.text).join('\n')

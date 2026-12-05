@@ -31,7 +31,7 @@ function createCardLibraryRefreshModule(options) {
 }
 
 function createWorldBookLibraryRefreshModule(options) {
-	if (!options || typeof options.load !== "function") throw new Error("世界书库刷新缺少 load adapter");
+	if (!options || typeof options.load !== "function") throw new Error((globalThis.__dshTavernT?.("libraryRefresh.53eff79f") ?? "世界书库刷新缺少 load adapter"));
 	let active = null;
 	let queued = false;
 	let disposed = false;

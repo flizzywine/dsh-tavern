@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { buildStructuredReferenceText, referenceScopedDefinitions, resolveImageReferences } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/reference-images.js'
 import { compileChannelJob, expandRosterCalls } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js'
 import { imagePluginFixture, imageJson, IMAGE_PNG } from './fixtures/image-plugin-runtime.mjs'
@@ -46,6 +48,68 @@ test('规则组拖拽保存真实条目顺序，旧快照无法覆盖现有规�
   assert.equal((await runtime.request('worldbook-entry', move)).status, 200)
   assert.deepEqual((await read()).slice(0, 3).map(entry => entry.comment), [entries[1], entries[2], entries[0]].map(entry => entry.comment))
   assert.equal((await runtime.request('worldbook-entry', move)).status, 400)
+  const current = await read()
+  const staleEdit = { format: 'structured', book: 'main', index: 0, expectedEntry: entries[0] }
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, patch: { content: '旧窗口草稿' } })).status, 400)
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, remove: true })).status, 400)
+  assert.deepEqual(await read(), current)
+  assert.equal((await runtime.request('worldbook-entry', { ...staleEdit, expectedEntry: current[0], patch: { content: '当前条目' } })).status, 200)
+})
+
+test('play gallery returns older images as summaries and loads the full prompt on demand', async t => {
+  const fixture = await imagePluginFixture(t)
+  const file = join(fixture.pluginRoot, 'gallery-fixture.png')
+  await writeFile(file, IMAGE_PNG)
+  const jobs = Object.fromEntries(Array.from({ length: 65 }, (_, index) => {
+    const id = 'play-' + index
+    return [id, { id, file, state: 'done', createdAt: 1000 + index, byteLength: IMAGE_PNG.byteLength, mediaType: 'image/png',
+      favorite: index === 0, trashedAt: index === 1 ? 1100 : null, positive: 'full-prompt-' + index }]
+  }))
+  await writeFile(join(fixture.pluginRoot, 'jobs-store.json'), JSON.stringify(jobs))
+  const runtime = await fixture.start()
+  const gallery = (await runtime.request('history?source=play&view=gallery')).body.jobs
+  assert.equal(gallery.length, 64)
+  assert.ok(gallery.some(job => job.id === 'play-0' && job.hasImage && !Object.hasOwn(job, 'positive')))
+  assert.equal((await runtime.request('history?source=play')).body.jobs.length, 60)
+  assert.deepEqual((await runtime.request('history?source=play&view=gallery&gallery=favorite')).body.jobs.map(job => job.id), ['play-0'])
+  assert.equal((await runtime.request('jobs?id=play-0')).body.job.positive, 'full-prompt-0')
+})
+
+test('global resolution and negative opt-out reach a custom single-prompt channel from the workbench', async t => {
+  const fixture = await imagePluginFixture(t, {
+    config: {
+      imageBackend: 'custom', activeImageChannel: 'relay', generationMode: 'text', promptMode: 'structured',
+      imageChannels: [{ id: 'relay', provider: 'custom', baseUrl: 'https://relay.example.test/v1', model: 'gpt-image-1',
+        options: { apiProtocol: 'openai', size: '1024x1536' } }],
+    },
+    definitions: { characters: [{ id: 'mira', name: 'Mira', traits: { face: 'black hair', negative: 'green lipstick' } }] },
+  })
+  const runtime = await fixture.start()
+  const requests = []
+  globalThis.fetch = async (_url, init) => {
+    requests.push(JSON.parse(init.body))
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const input = {
+    text: 'Mira reads in the library. <negative>purple scarf</negative>',
+    negative: 'oversaturated colors', size: '832x1216',
+  }
+  const before = await runtime.request('prompt-preview', input)
+  assert.equal(before.status, 200, JSON.stringify(before.body))
+  assert.match(before.body.result.negative, /green lipstick/)
+  const saved = await runtime.request('config', { imageStoryResolution: '1216×832', negativePromptEnabled: false })
+  assert.equal(saved.body.state.config.imageStoryResolution, '1216x832')
+  assert.equal(saved.body.state.config.negativePromptEnabled, false)
+  const preview = await runtime.request('prompt-preview', input)
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  assert.equal(preview.body.result.negative, '')
+  assert.match(preview.body.result.combined, /black hair/)
+  assert.doesNotMatch(preview.body.result.combined, /green lipstick|purple scarf|oversaturated colors/)
+  const sent = await runtime.request('prompt-tryout', { ...input, token: preview.body.result.token, requestId: 'b'.repeat(32) })
+  assert.equal(sent.status, 200, JSON.stringify(sent.body))
+  assert.equal((await runtime.terminal(sent.body.job.id)).state, 'done')
+  assert.equal(requests[0].size, '1536x1024')
+  assert.equal(requests[0].prompt, preview.body.result.combined)
 })
 
 const image = { id: 'a'.repeat(64), mediaType: 'image/png', byteLength: IMAGE_PNG.length, name: '身份.png' }

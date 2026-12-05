@@ -219,7 +219,7 @@ button.dtts-help:is(:hover, :focus-visible), .dtts-help-anchor[data-open] button
 .dtts-state-test > .dtts-warn { max-width: none; }
 .dtts button.dtts-line-main:focus-visible { outline-offset: -2px; }
 .dtts-line-title { min-width: 0; overflow: hidden; font-size: 13.5px; font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.dtts-line-main code { flex: none; color: var(--dtts-ink-3); font: 11.5px ui-monospace, "Cascadia Code", Consolas, monospace; }
+.dtts-line-main > .dtts-badge { flex: none; }
 .dtts-line-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
 .dtts-line > .dtts-value { flex: 1; }
 .dtts-icon-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--dtts-ink-2); cursor: pointer; transition: background .15s, color .15s; }
@@ -291,7 +291,7 @@ input:has(+ .dtts-endpoints) { padding-right: 36px; }
 .dtts-result[data-state=error] { color: var(--dtts-error); }
 .dtts-spinner { flex: none; width: 13px; height: 13px; border: 1.5px solid var(--dtts-line-strong); border-top-color: var(--dtts-accent); border-radius: 50%; animation: dtts-spin .8s linear infinite; }
 @keyframes dtts-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .dtts-spinner { animation-duration: 2.4s; } }
+:root[data-dsh-motion="reduced"] .dtts-spinner { animation-duration: 2.4s; }
 .dtts-loading { display: flex; align-items: center; gap: 8px; }
 
 /* Custom choices (no native select): chips in a radiogroup. */

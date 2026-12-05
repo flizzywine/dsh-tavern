@@ -48,7 +48,7 @@ try {
       }
     }
     const retention = {
-      onLeave() {}, hold() { return () => {} }, mount() { return () => {} }, onSelect() { return () => {} }
+      onLeave() {}, hold() { return () => {} }, mount() { return () => {} }, onSelect() { return () => {} }, isDiscarded() { return false }
     }
     const frames = client.createRetainedTavernFrames({
       window, retention,

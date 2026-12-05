@@ -30,10 +30,16 @@ function safeFailure(code, status) {
   error.message = describeTtsError(code)
   return error
 }
-function providerFailure(code, message = '', status) {
-  return safeFailure(failureCode(code, message, status), status)
+// Volcengine's own reason (e.g. "speaker not found") goes along as `detail`, so a refused voice ID says why in its words.
+// The API key is masked in case a message ever echoes the request headers.
+function providerFailure(code, message = '', status, secret = {}) {
+  const error = safeFailure(failureCode(code, message, status), status)
+  let detail = String(message || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()
+  if (String(secret.key || '').length >= 8) detail = detail.split(secret.key).join('***')
+  if (detail) error.detail = detail.slice(0, 200)
+  return error
 }
-export function parseVolcengine(text) {
+export function parseVolcengine(text, secret) {
   const chunks = []; let ended = false
   for (let line of text.split(/\r?\n/)) {
     line = line.trim(); if (!line || line.startsWith(':') || /^(event|id|retry):/.test(line)) continue
@@ -42,25 +48,31 @@ export function parseVolcengine(text) {
     let chunk
     try { chunk = JSON.parse(line) } catch { throw safeFailure('VOLCENGINE_INVALID_AUDIO') }
     if (chunk.code === 20000000) { ended = true; break }
-    if (chunk.code !== 0) throw providerFailure(chunk.code, chunk.message || chunk.msg)
+    if (chunk.code !== 0) throw providerFailure(chunk.code, chunk.message || chunk.msg, undefined, secret)
     if (chunk.data) { if (typeof chunk.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(chunk.data)) throw safeFailure('VOLCENGINE_INVALID_AUDIO'); chunks.push(Buffer.from(chunk.data, 'base64')) }
   }
   if (!ended || !chunks.length) throw safeFailure('VOLCENGINE_INVALID_AUDIO')
   return pcmWav(Buffer.concat(chunks))
 }
-const headers = (provider, secret) => ({'Content-Type':'application/json',...(secret.key ? {'X-Api-Key':secret.key} : {}),'X-Api-Resource-Id':provider.config.resourceId,'X-Api-Request-Id':randomUUID()})
+const speakerResources = new Map(speakers.map(({id,resourceId}) => [id,resourceId]))
+function voiceResource(configured, speaker) {
+  const resource = speakerResources.get(speaker)
+  // Retain the service's billing variant when it belongs to the same model.
+  return !resource || configured === `${resource}-concurr` ? configured : resource
+}
+const headers = (resourceId, secret) => ({'Content-Type':'application/json',...(secret.key ? {'X-Api-Key':secret.key} : {}),'X-Api-Resource-Id':resourceId,'X-Api-Request-Id':randomUUID()})
 export function createVolcengineAdapter({ fetch: fetchImpl = globalThis.fetch } = {}) {
   const adapter = {
     async catalog() { return { items: structuredClone(speakers), manual: true } },
     // Explicit paid check only. A refused speaker is an actionable failure, not a successful synthesis.
-    async verify(provider, secret, speaker = speakers[0].id) {
+    async verify(provider, secret, speaker = 'zh_female_vv_uranus_bigtts') {
       await adapter.synthesize(provider, secret, {text:'嗯',language:'zh',params:{speaker}})
       return {status:'connected',synthesisTested:true}
     },
     async probe(provider, secret) {
       // Connectivity only; a HEAD rejection does not establish API key or speaker authorization.
       let response
-      try { response = await fetchImpl(ENDPOINT, {method:'HEAD',headers:headers(provider,secret),redirect:'error',signal:AbortSignal.timeout(10000)}) }
+      try { response = await fetchImpl(ENDPOINT, {method:'HEAD',headers:headers(provider.config.resourceId,secret),redirect:'error',signal:AbortSignal.timeout(10000)}) }
       catch { throw safeFailure('VOLCENGINE_CONNECTION_FAILED') }
       if (!response.ok && ![400,404,405].includes(response.status)) throw providerFailure(response.status,'',response.status)
     },
@@ -69,12 +81,12 @@ export function createVolcengineAdapter({ fetch: fetchImpl = globalThis.fetch } 
       // Keep Chinese/English mixing; V3 requires a JSON string, not an object, for additions.
       const additions = ['zh','en'].includes(spec.language) ? {} : {explicit_language:spec.language === 'es' ? 'es-mx' : spec.language}
       let response
-      try { response = await fetchImpl(ENDPOINT, {method:'POST',headers:headers(provider,secret),body:JSON.stringify({req_params:{text:spec.text,speaker:spec.params.speaker,audio_params:{format:'pcm',sample_rate:24000,speech_rate:spec.params.speechRate ?? 0,loudness_rate:0,...(emotion ? {emotion,emotion_scale:1} : {})},additions:JSON.stringify(additions)}}),redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(45000),...(spec.signal ? [spec.signal] : [])])}) }
+      try { response = await fetchImpl(ENDPOINT, {method:'POST',headers:headers(voiceResource(provider.config.resourceId,spec.params.speaker),secret),body:JSON.stringify({req_params:{text:spec.text,speaker:spec.params.speaker,audio_params:{format:'pcm',sample_rate:24000,speech_rate:spec.params.speechRate ?? 0,loudness_rate:0,...(emotion ? {emotion,emotion_scale:1} : {})},additions:JSON.stringify(additions)}}),redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(45000),...(spec.signal ? [spec.signal] : [])])}) }
       catch { throw safeFailure(spec.signal?.aborted ? 'ABORTED' : 'VOLCENGINE_CONNECTION_FAILED') }
-      if (!response.ok) { const detail = await response.json().catch(() => ({})); throw providerFailure(detail.code || response.status,detail.message || detail.msg,response.status) }
+      if (!response.ok) { const detail = await response.json().catch(() => ({})); throw providerFailure(detail.code || response.status,detail.message || detail.msg,response.status,secret) }
       let text
       try { text = await response.text() } catch { throw safeFailure(spec.signal?.aborted ? 'ABORTED' : 'VOLCENGINE_CONNECTION_FAILED') }
-      return parseVolcengine(text)
+      return parseVolcengine(text, secret)
     }
   }
   return adapter

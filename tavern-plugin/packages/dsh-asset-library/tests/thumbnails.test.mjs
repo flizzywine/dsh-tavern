@@ -27,7 +27,8 @@ test('startup and update warm-up yield, pause while busy, skip cache hits and st
   blobs[second] = {ext:'webp'}; listener({packId,revision:'r2'})
   await sleep(30); assert.equal(encodes,1)
   busy = false
-  for (let i=0;i<100 && encodes<2;i++) await sleep(5)
+  // Encoding precedes the atomic disk write; wait for the warm-up result to be published.
+  await t.waitFor(async () => assert.deepEqual((await cache.manifest(packId)).hashes,[first,second]))
   assert.equal(encodes,2); assert.equal(reads,2)
   cache.warm(packId); await sleep(40)
   assert.equal(encodes,2); assert.deepEqual((await cache.manifest(packId)).hashes,[first,second])

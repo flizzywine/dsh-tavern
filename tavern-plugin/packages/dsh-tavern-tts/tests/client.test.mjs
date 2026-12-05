@@ -29,6 +29,7 @@ test('tts client submits scoped synthesis, polls and reads ticket audio only thr
   assert.ok(calls.every(call => call.url.startsWith('/api/dsh-tts/v1/')))
   assert.ok(calls.every(call => call.options.credentials === 'same-origin'))
   assert.ok(calls.some(call => call.url.includes('/synthesis/status?') && call.url.endsWith('&wait=1') && call.options.method !== 'DELETE'))
+  assert.ok(!calls.some(call => call.options.method === 'DELETE'), 'settled jobs do not send a redundant cancel DELETE')
   let stopped = false; client.subscribe(() => { stopped = true }); dispose()
   assert.equal(client.available(),false); assert.equal(stopped,true)
   await assert.rejects(client.audio('ticket'),{code:'PLUGIN_UNAVAILABLE'})

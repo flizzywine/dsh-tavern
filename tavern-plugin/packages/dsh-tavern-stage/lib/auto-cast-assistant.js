@@ -88,7 +88,7 @@ export async function runCastingAssistant({runAgent, selection, sessionId, turn,
       const found = await search(String(query || ''))
       for (const row of found.figures) seen.figures.set(row.packId + '/' + row.ref.figureId, row)
       return JSON.stringify({ok:true,
-        figures:found.figures.map(row => ({packId:row.packId, figureId:row.ref.figureId, name:row.name, aliases:row.aliases, pack:row.packName, ...(row.description ? {description:row.description} : {}), canCopy:row.copyable, ...(voices ? {voice:row.voice ? {name:row.voice.name, language:row.voice.language} : null} : {})})),
+        figures:found.figures.map(row => ({packId:row.packId, figureId:row.ref.figureId, name:row.name, aliases:row.aliases, pack:row.packName, ...(row.description ? {description:row.description} : {}), ...(voices ? {voice:row.voice ? {name:row.voice.name, language:row.voice.language} : null} : {})})),
         ...(voices ? {voices:found.voices.map(voiceRow)} : {})})
     },
     same_as({figure, existing}) {
@@ -107,7 +107,6 @@ export async function runCastingAssistant({runAgent, selection, sessionId, turn,
       const target = speaker(figure), row = seen.figures.get(packId + '/' + figureId)
       if (!target) return unknown(figure)
       if (!row) return fail('先用 search_library 搜到这个人物，再用结果里的 packId 和 figureId')
-      if (!row.copyable) return fail('这个人物的图片格式不能复制，换一个或改为写外貌')
       result.copy[target.name] = {source:{packId, figureId}, revision:row.revision}
       return JSON.stringify({ok:true})
     },

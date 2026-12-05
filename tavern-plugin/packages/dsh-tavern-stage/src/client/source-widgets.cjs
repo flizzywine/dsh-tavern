@@ -254,10 +254,10 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const resolver=figureResolution;
     const peers=[...characters,...turns.flatMap(row=>row.pages.filter(line=>line.kind==='line' && line.name))].map(row=>({...row,actorKey:row.alias}));
     const nameOf=id=>{
-        if (id===PHONE_PLAYER) return '你';
+        if (id===PHONE_PLAYER) return (globalThis.__dshTavernT?.("common.5630b886") ?? "你");
         const known=directory?.contacts?.find(row=>row.id===id);if (known?.name) return known.name;
         const resolved=resolver.resolveFigureName(peers,id || '');
-        return resolved.status==='resolved' && resolved.row.name?.trim() ? resolved.row.name : '未知联系人';
+        return resolved.status==='resolved' && resolved.row.name?.trim() ? resolved.row.name : (globalThis.__dshTavernT?.("stageSourceWidgets.b3c9dc75") ?? "未知联系人");
     };
     const groups=phoneModGroups(rows,cursor);
     const threads=new Map();
@@ -269,7 +269,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
             // A direct conversation is its two people (sorted, as the shared helper orders them); a group its members.
             const participants=groupKind ? listed?.participants?.map(row=>({id:row.id,name:row.name || nameOf(row.id)})) || (group?.participants?.length ? group.participants : [PHONE_PLAYER]).map(person=>({id:person,name:nameOf(person)}))
                 : [message.sender,message.recipient].sort().map(person=>({id:person,name:nameOf(person)}));
-            threads.set(id,{id,kind:groupKind?'group':'direct',name:groupKind ? listed?.name || group?.name || '群聊' : nameOf(id),participants,messages:[],typing:null,unread:0,activity:-1});
+            threads.set(id,{id,kind:groupKind?'group':'direct',name:groupKind ? listed?.name || group?.name || (globalThis.__dshTavernT?.("stageSourceWidgets.89ed6783") ?? "群聊") : nameOf(id),participants,messages:[],typing:null,unread:0,activity:-1});
         }
         return threads.get(id);
     };
@@ -288,7 +288,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     const listed=[...threads.values()].filter(row=>row.id!==playerId).sort((a,b)=>b.activity-a.activity).slice(0,64).map(({activity,...row})=>row);
     const owned=protocol.phoneModOwnership(listed,all[0] || null,playerId);
     const phones=owned.phones.filter(row=>row.id===PHONE_PLAYER || row.threads.some(item=>!item.participants.some(person=>person.id===PHONE_PLAYER))).slice(0,16);
-    if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:'你',threads:[]});
+    if (!phones.some(row=>row.id===PHONE_PLAYER)) phones.unshift({id:PHONE_PLAYER,name:(globalThis.__dshTavernT?.("common.5630b886") ?? "你"),threads:[]});
     const phoneOf=id=>phones.find(row=>row.id===id) || null;
     // The phone a new line belongs to: an NPC→NPC message is read on its recipient's phone (the shared recipient hint), a
     // player conversation on the player's, a group on the phone already in hand when it is a member.
@@ -325,7 +325,7 @@ function stageWidgetThread({rows, ref, cursor, characters=[], visibleText='', re
     // The shown history is projected through the same owner helper, so its bubbles face this phone's owner.
     if (shownThread) body.messages=protocol.phoneModOwnership([{...shownThread,messages:body.messages,typing:null}],null,playerId).phones.find(row=>row.id===phoneId)?.threads[0]?.messages || body.messages;
     const playerName=(playerId && nameOf(playerId)!=='未知联系人' ? nameOf(playerId) : '') || all.find(message=>message.sender===PHONE_PLAYER && message.name)?.name || '';
-    const contactName=(shownThread || (shown ? threads.get(shown) : null))?.name || '未知联系人';
+    const contactName=(shownThread || (shown ? threads.get(shown) : null))?.name || (globalThis.__dshTavernT?.("stageSourceWidgets.b3c9dc75") ?? "未知联系人");
     // Only the shown phone's threads carry previews and members; the other phones list their conversations' names and
     // unread counts, which bounds what reaches the view.
     return {...body,loadedTurns:turns.length,threadId:shown,liveThreadId:carriesLine || !currentCandidate ? live : '',threads:shownPhone.threads.map(row=>({...row,participants:row.participants.slice(0,16)})),
@@ -430,6 +430,14 @@ async function stageWidgetRasterImage(asset,signal) {
         throw stageWidgetImageError('image-projection');
     } finally {bitmap.close();}
 }
+// The phone's skin look from its resolved options (mod-options.js answer): the look sheet's text and the named pictures'
+// URLs, or null when the skin gives none (the built-in iPhone). The sheet is a skin asset the pack checked on install.
+function phoneModLook(answer) {
+    const media=answer?.media || {},values=answer?.values || {},sheet=values.look ? media[values.look] : null,prefix='data:text/css;base64,';
+    if (typeof sheet!=='string' || !sheet.startsWith(prefix)) return null;
+    const css=new TextDecoder().decode(Uint8Array.from(atob(sheet.slice(prefix.length)),char=>char.charCodeAt(0)));
+    return {css,images:Object.fromEntries(Object.entries(values.lookImages || {}).flatMap(([name,key])=>media[key] ? [[name,media[key]]] : []))};
+}
 function useWidgetSettingImages(items) {
     const [projection,setProjection]=React.useState({key:'',assets:{}});
     const selected=items.filter(item=>!item.presentation.suspended).map(item=>[item.identity,item.definition.settingAssets || {}]);
@@ -494,7 +502,7 @@ const phoneModChoice = choice => { const at = choice.indexOf(':'); return at < 0
 const PHONE_PHOTOS_MAX = 30;
 // 照片 after adding `file` to a layer (newest last); a full library refuses rather than dropping the player's pictures.
 function phoneModPhotosAfterAdd(rows, file, name, anchor) {
-    if (rows.length >= PHONE_PHOTOS_MAX) throw Object.assign(new Error('照片已满（最多 ' + PHONE_PHOTOS_MAX + ' 张），请先删除一些照片'), { code: 'PHOTOS_FULL' });
+    if (rows.length >= PHONE_PHOTOS_MAX) throw Object.assign(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageSourceWidgets.54e0c23d", { p0: PHONE_PHOTOS_MAX }) : ('照片已满（最多 ' + PHONE_PHOTOS_MAX + ' 张），请先删除一些照片'))), { code: 'PHOTOS_FULL' });
     return [...rows.map(row => ({ ...row })), { file, ...(name ? { name } : {}), ...(anchor ? { anchor: { ...anchor } } : {}) }];
 }
 function phoneModTakePhoto(snapshot, request, anchor) {
@@ -530,7 +538,7 @@ function phoneModWriteOf(layer, value) {
 }
 // FORK-PHONE-SETTINGS-END
 // Player wording through the one shared playerErrorText (asset-pack-ui.js): no code, no English.
-const phoneModErrorText = error => playerErrorText(error || '出错了');
+const phoneModErrorText = error => playerErrorText(error || (globalThis.__dshTavernT?.("modConfigUi.ad118b22") ?? "出错了"));
 // The automatic colours (the stage source's values the colour fields follow when 自动), from listModConfigSources.
 function phoneModAutoColours(sources, list) {
     const stage = (sources || []).find(row => row.id === 'stage'), find = (nodes, path) => {
@@ -559,7 +567,7 @@ async function phoneModPhotoMedia(src) {
         const url = await phoneModScaled(src, max, 'image/webp', quality), data = url.replace(/^data:[^,]*,/, '');
         if (data.length * 3 / 4 <= PHONE_PHOTO_BYTES) return { mime: 'image/webp', data, url };
     }
-    throw new Error('这张图片太大');
+    throw new Error((globalThis.__dshTavernT?.("stageSourceWidgets.c8712de9") ?? "这张图片太大"));
 }
 const phoneModConflict = e => !!e && /REVISION_CONFLICT$/.test(e.code || '');
 function usePhoneSettings({ sessionId, call: callProp }) {
@@ -598,7 +606,7 @@ function usePhoneSettings({ sessionId, call: callProp }) {
             catch (e) {
                 if (mine !== life.current) return;
                 if (phoneModConflict(e)) await load();
-                setState(old => ({ ...old, error: phoneModConflict(e) ? '设置刚在别处改过，请再试一次' : phoneModErrorText(e) }));
+                setState(old => ({ ...old, error: phoneModConflict(e) ? (globalThis.__dshTavernT?.("stageSourceWidgets.10ee1063") ?? "设置刚在别处改过，请再试一次") : phoneModErrorText(e) }));
                 throw e;
             }
         });
@@ -664,17 +672,17 @@ function usePhoneSettings({ sessionId, call: callProp }) {
         if (op === 'load') return load();
         if (op === 'open' && typeof choice === 'string') return open(choice);
         if (op === 'remove' && typeof choice === 'string') return remove(choice);
-        if (!['card', 'global'].includes(layer)) return Promise.reject(new Error('未知的设置'));
+        if (!['card', 'global'].includes(layer)) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
         if (op === 'pick') return pick(layer);
         if (op === 'add' && value && typeof value.src === 'string' && value.src.startsWith('data:image/')) return write(() => addPhoto(layer, value.src, value.name, value.anchor ? { ...value.anchor } : undefined));
-        if (!PHONE_SETTING_KEYS.includes(key)) return Promise.reject(new Error('未知的设置'));
+        if (!PHONE_SETTING_KEYS.includes(key)) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
         if (op === 'clear') return write(() => clear(key, layer));
         if (op === 'save' && key === 'wallpaper' && typeof choice === 'string') return write(() => wallpaper(layer, choice));
         if (op === 'save' && value && typeof value === 'object') return write(() => {
             const plan = phoneModWriteOf(layer, value);
             return plan.clear ? clear(key, layer) : set(key, layer, plan.set);
         });
-        return Promise.reject(new Error('未知的设置'));
+        return Promise.reject(new Error((globalThis.__dshTavernT?.("stageSourceWidgets.02fd3af2") ?? "未知的设置")));
     }, [call, sessionId, full]);
     // Thumbnails of both layers' pictures and wallpapers, read once per file (readModConfigFile), scaled for the grid.
     React.useEffect(() => {
@@ -893,8 +901,6 @@ function useWidgetStage(props) {
         phoneModReads.set(readScope,next);setPhoneReads({scope:readScope,marks:next});
     };
     const [foreground,setForeground]=React.useState(!document.hidden);
-    const motionQuery=React.useMemo(()=>matchMedia('(prefers-reduced-motion: reduce)'),[]);
-    React.useEffect(()=>{const change=()=>redraw(n=>n+1);motionQuery.addEventListener?.('change',change);return()=>motionQuery.removeEventListener?.('change',change);},[motionQuery]);
     const audioEvents=React.useRef(new Map());
     const lastPositions=React.useRef(new Map()), previousInput=React.useRef(''), focusReturn=React.useRef(null), enabledBefore=React.useRef(props.enabled);
     React.useEffect(()=>{const wake=()=>setForeground(!document.hidden);document.addEventListener('visibilitychange',wake);return()=>document.removeEventListener('visibilitychange',wake);},[]);
@@ -957,6 +963,9 @@ function useWidgetStage(props) {
         return()=>{live=false;};
     },[directoryKey]);
     const directory=phoneDirectory?.scope===scope ? phoneDirectory.value : null;
+    // The drawn skin's look for the phone (mods.dsh.phone look + lookImages).
+    const phoneLookOptions=useModOptions(props.sessionId,phoneDevice?.modId,{enabled:hasPhone && Boolean(props.sessionId),skinKey:props.skinKey || ''});
+    const phoneLook=React.useMemo(()=>phoneModLook(phoneLookOptions),[phoneLookOptions]);
     // Whether a source widget shows the page being typed (onVisible below).
     let carriesPage=false;
     const items=[...byRef].slice(0,64).map(([key,value])=>{
@@ -1261,7 +1270,7 @@ function useWidgetStage(props) {
         if (state==='compact') compacts++;
         if (bounds) {if (surface==='stage') lastPositions.current.set(item.key,bounds);occupied.push({...bounds,height:bounds.height+8});}
         const suspended=paused || item.checking || state==='hidden' || state==='compact' && !declaration.compact;
-        const reducedMotion=props.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const reducedMotion=Boolean(props.reducedMotion || (typeof document !== 'undefined' && document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced'));
         const presentation={state,bounds:{width:bounds?.width || declaration.open.width,height:bounds?.height || declaration.open.height},surface,...(device ? {device} : {}),pinned:entry.pinned,attention:stageWidgetAttention(entry,cursor),suspended,
             reducedMotion,transitionMs:props.mode!=='live' || paused || state!==entry.requestedState ? 0 : reducedMotion ? 100 : 160};
         const isReady=ready[item.identity]===true && !failed[item.identity];
@@ -1312,8 +1321,11 @@ function useWidgetStage(props) {
     const projected=[...layouts.values()].sort((a,b)=>a.key.localeCompare(b.key));
     useWidgetVariables(props,projected);
     useWidgetSettingImages(projected);
+    for (const item of projected) if (isPhoneRef(item.ref)) item.settings.skinLook=phoneLook;
     useWidgetSettingsFeedback(props,projected,context);
     const phoneBeat=projected.some(item=>isPhoneRef(item.ref) && item.source?.current);
+    // the current phone beat is a voice message whose line has a voice: the stage's replay key (V) plays it as the voice bar does.
+    const phoneVoice=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && item.source.messages.some(row=>row.id===item.source.current.id && row.form==='voice' && row.voice));
     // phone lines are read in the phone (or its banner) while the dialogue box stays up with
     // the last line from outside the phone; only a failed phone gives its line back to the box.
     const phoneLine=projected.some(item=>isPhoneRef(item.ref) && item.source?.current && !item.failed);
@@ -1362,7 +1374,7 @@ function useWidgetStage(props) {
         }
         if (changed) redraw(n=>n+1);
     });
-    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
+    return {items:projected,readingKey,claim:Boolean(claimed),phoneBeat,phoneVoice,phoneLine,phoneOpen,phoneShade,phoneHeld,covered,paused,scrollOwner:scrollOwner?.key || null,
         scroll:event=>{if (scrollOwner && !closed) sandbox.scroll(scrollOwner.identity,event.deltaY,event.deltaMode);},viewport:geometry?.viewport,narrow:geometry?.viewport.width<700,portrait,action,place,clampPlace,adjust,resize,openKey:projected.find(item=>item.requestedState==='open')?.key,
         // The typed text reaches the widgets only while one of them shows this page's line: every typing step re-renders
         // the whole stage, which on other pages only cost a phone's main thread.

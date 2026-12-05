@@ -13,13 +13,15 @@ function startedAt(item) {
 // for a plugin's task) and was queued while that task ran.
 function ranFor(jobRun, run, now) {
   const task = String(jobRun.task || '')
-  const mine = task === run.task || (run.task === 'plugin' && run.plugin && task.startsWith('plugin:' + run.plugin + ':'))
+  const mine = task === run.task || (run.task === 'plugin' && run.plugin && (run.pluginTask
+    ? task === 'plugin:' + run.plugin + ':' + run.pluginTask
+    : task.startsWith('plugin:' + run.plugin + ':')))
   return mine && run.queuedAt >= jobRun.at && run.queuedAt <= (jobRun.endedAt ?? now) + 1000
 }
 
 function agentLine(run) {
   const line = { id: run.id, status: run.status, member: run.member || '', lane: run.lane || '', queuedAt: run.queuedAt }
-  for (const key of ['startedAt', 'endedAt', 'model', 'error']) if (run[key] !== undefined && run[key] !== null && run[key] !== '') line[key] = run[key]
+  for (const key of ['startedAt', 'endedAt', 'model', 'error', 'agentSessionId']) if (run[key] !== undefined && run[key] !== null && run[key] !== '') line[key] = run[key]
   return line
 }
 
@@ -56,6 +58,7 @@ export function buildRunTree({ moments = [], jobRuns = [], runs = [], catalog = 
     if (jobRun.endedAt !== undefined) node.endedAt = jobRun.endedAt
     if (jobRun.error) node.error = jobRun.error
     if (jobRun.condition) node.condition = jobRun.condition
+    if (jobRun.updates?.length) node.updates = jobRun.updates
     for (const run of runs) {
       if (!used.has(run.id) && ranFor(jobRun, run, now)) { node.agents.push(agentLine(run)); used.add(run.id) }
     }
@@ -67,7 +70,7 @@ export function buildRunTree({ moments = [], jobRuns = [], runs = [], catalog = 
   for (const run of [...runs].sort((a, b) => a.queuedAt - b.queuedAt)) {
     if (used.has(run.id)) continue
     const segment = segmentAt(run.queuedAt)
-    const node = { key: 'run:' + run.id, name: run.task === 'plugin' ? '插件「' + (run.plugin || '未知') + '」任务' : run.name || nameOf(run.task), task: run.task,
+    const node = { key: 'run:' + run.id, name: run.name || (run.task === 'plugin' ? '插件「' + (run.plugin || '未知') + '」任务' : nameOf(run.task)), task: run.task,
       status: run.status, at: run.queuedAt, agents: [agentLine(run)], then: [], event: run.task === 'settlement' ? 'reply-committed' : '' }
     if (run.endedAt) node.endedAt = run.endedAt
     if (run.error) node.error = run.error

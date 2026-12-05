@@ -18,11 +18,13 @@ export const foregroundCapabilityEpoch = session => completedCompactionEpoch(ses
 export function foregroundRecalledFigures(config,chat,{userText='',judge}={}) {
   const message=(chat.messages || []).findLast(row=>row.role==='assistant')
   const probabilities=message?.stageDirectionAssetPacks?.stats?.judge?.probabilities
-  const rows=config.characters.map(character=>({...character,actorKey:character.alias,enabled:true}))
+  const cast=new Set(message?.stageDirectionAssetPacks?.end?.cast)
+  const rows=config.characters.filter(row=>row.ref).map(character=>({...character,actorKey:character.alias,enabled:true}))
   const judgeRecall=probabilities && judgeEnabled(judge) ? selectJudgeRecall(rows.map(row=>({id:figureJudgeId(row.ref),kind:'figures'})),new Map(probabilities),judge) : undefined
   const user = userText || (chat.messages || []).findLast(row=>row.role==='user')?.text || ''
   const selected=recallFigures({rows,units:[message?.sourceText ?? message?.text ?? chat.openingText ?? '',user],judgeRecall}).rows
-  return new Set(selected.map(row=>row.actorKey))
+  const recalled=new Set(selected.map(row=>row.actorKey))
+  return new Set(config.characters.filter(row=>!row.recall || cast.has(row.alias) || recalled.has(row.alias)).map(row=>row.alias))
 }
 
 export function foregroundCapabilityEntries(config,chat,{userText='',judge,aliases=foregroundRecalledFigures(config,chat,{userText,judge})}={}) {

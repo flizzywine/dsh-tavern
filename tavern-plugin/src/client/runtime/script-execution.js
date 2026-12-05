@@ -14,9 +14,12 @@
 			// A visible desktop page executes card scripts itself; a hidden page
 			// or a phone lets the server run them (the page keeps its card UI).
 			const mobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(String(hostWindow.navigator && hostWindow.navigator.userAgent || ""));
-			function pageActive() {
+			function pageVisible() {
 				const documentState = hostWindow.document && hostWindow.document.visibilityState;
-				return foreground && !mobileDevice && documentState !== "hidden";
+				return documentState !== "hidden";
+			}
+			function pageActive() {
+				return foreground && !mobileDevice && pageVisible();
 			}
 			let stopVisibility = null;
 			let workStop = null;
@@ -185,7 +188,7 @@
 				const deadline = new Promise(function (_resolve, reject) {
 					deadlineTimer = hostWindow.setTimeout(function () {
 						if (controller) controller.abort();
-						reject(new Error("Tavern Script Host 请求超时"));
+						reject(new Error((globalThis.__dshTavernT?.("scriptExecution.f0f4247f") ?? "Tavern Script Host 请求超时")));
 					}, requestTimeoutMs);
 				});
 				return Promise.race([request, deadline]).finally(function () {
@@ -277,13 +280,14 @@
 						if (initialization?.phase === "failed" && initialization.retries === chatInitDelays.length
 							&& !initialization.timer && !inspection.initializationError) inspection.initializationError = initialization.error;
 					}
-					const result = await invokeWithDeadline("claimTavernScriptWork", currentLease, inspection, {contextBaseline: inspection.contextBaseline || {workContextVersion:1,full:true}, foreground: foreground, pageActive: pageActive()});
+					const visible = pageVisible();
+					const result = await invokeWithDeadline("claimTavernScriptWork", currentLease, inspection, {contextBaseline: inspection.contextBaseline || {workContextVersion:1,full:true}, foreground: foreground, pageActive: pageActive(), pageVisible: visible});
 					if (lease !== currentLease) {
 						if (result && result.active) releaseLease(currentLease);
 						return;
 					}
 					if (result && result.active) claimRetryCount = 0;
-					else scheduleClaimRetry(currentLease);
+					else if (pageVisible()) scheduleClaimRetry(currentLease);
 					if (!ownershipKnown || Boolean(result && result.active) !== active) {
 						ownershipKnown = true;
 						active = Boolean(result && result.active);
@@ -323,7 +327,13 @@
 				// Claim also renews the lease and recovers work when its signal was lost.
 				if (heartbeatTimer === null && startHeartbeat) heartbeatTimer = startHeartbeat(function () { void claimWork(); }, heartbeatIntervalMs);
 				if (stopVisibility === null && hostWindow.document && typeof hostWindow.document.addEventListener === "function") {
-					const onVisibility = function () { void claimWork(); };
+					const onVisibility = function () {
+						if (pageVisible()) {
+							claimRetryCount = 0;
+							if (claimRetryTimer !== null) { hostWindow.clearTimeout(claimRetryTimer); claimRetryTimer = null; }
+						}
+						void claimWork();
+					};
 					hostWindow.document.addEventListener("visibilitychange", onVisibility);
 					stopVisibility = function () { hostWindow.document.removeEventListener("visibilitychange", onVisibility); };
 				}
@@ -332,13 +342,13 @@
 			return Object.freeze({
 				sync: sync, dispose: dispose,
 				parseMvuMessage: function (message, baseline, lifecycleRevision) {
-					if (!runtime) throw new Error("人物卡脚本尚未运行");
+					if (!runtime) throw new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行"));
 					return runtime.parseMvuMessage(message, baseline, lifecycleRevision);
 				},
                 setForeground: function (value) { const changed = foreground !== value; foreground = value; if (runtime && runtime.setForeground) runtime.setForeground(value); if (changed && lease) void claimWork(); },
 				retryMvuLoad: function () { return Boolean(runtime && active && runtime.retryMvuLoad()); },
 				triggerButton: function (scriptId, name) {
-					if (!runtime || !ownershipKnown) return Promise.reject(new Error("人物卡脚本尚未加载完成"));
+					if (!runtime || !ownershipKnown) return Promise.reject(new Error((globalThis.__dshTavernT?.("scriptExecution.e218d796") ?? "人物卡脚本尚未加载完成")));
 					return runtime.triggerButton(scriptId, name);
 				},
 				inspect: function () { return { active: active, busy: Boolean(delivery || claimBusy), input: input, runtime: runtime && runtime.inspect() }; }
@@ -370,8 +380,8 @@
 			const retention = options.retention || (options.window ? createTavernSessionRetention({ window: hostWindow, now: options.now, durationMs: options.retentionMs }) : tavernSessionRetention);
 			const listeners = new Set(), records = new Map();
 			let snapshot = { sessionId: "", loadState: null, buttons: [] };
-			let current = null, stopSessions = null, stopTransition = null;
-			let started = false, observing = false;
+			let current = null, stopSessions = null, stopTransition = null, stopInitialVisible = null;
+			let started = false, observing = false, waitingInitialVisible = false;
 			function publish() {
 				snapshot = { sessionId: current ? current.sessionId : "", loadState: current ? current.loadState : null, buttons: current?.buttons || [] };
 				listeners.forEach(function (listener) { listener(); });
@@ -503,7 +513,7 @@
 				publish();
 			}
 			function resume() {
-				if (!started || observing) return;
+				if (!started || observing || waitingInitialVisible) return;
 				observing = true;
 				stopSessions = sessions.list.subscribe(select);
 				stopTransition = transition.subscribe(function () { records.forEach(syncView); });
@@ -525,14 +535,14 @@
 				const requested = String(sessionId || "");
 				const ownerId = requested ? ownerOfSession(requested) : "";
 				const target = requested ? (records.get(requested) || (ownerId ? records.get(ownerId) : null)) : current;
-				if (!target) return Promise.reject(new Error("人物卡脚本尚未运行"));
+				if (!target) return Promise.reject(new Error((globalThis.__dshTavernT?.("common.d62b4a33") ?? "人物卡脚本尚未运行")));
 				return target.execution.triggerButton(scriptId, name);
 			}
 			async function parseMvuMessage(sessionId, message, baseline, lifecycleRevision) {
 				const target = current;
-				if (target?.sessionId !== sessionId || tavernMainSessionId(sessions) !== sessionId) throw new Error("会话已变化，请重新读取变量");
+				if (target?.sessionId !== sessionId || tavernMainSessionId(sessions) !== sessionId) throw new Error((globalThis.__dshTavernT?.("common.66c9ac5c") ?? "会话已变化，请重新读取变量"));
 				const parsed = await target.execution.parseMvuMessage(message, baseline, lifecycleRevision);
-				if (current !== target || tavernMainSessionId(sessions) !== sessionId) throw new Error("会话已变化，请重新读取变量");
+				if (current !== target || tavernMainSessionId(sessions) !== sessionId) throw new Error((globalThis.__dshTavernT?.("common.66c9ac5c") ?? "会话已变化，请重新读取变量"));
 				return parsed;
 			}
 			return Object.freeze({
@@ -543,10 +553,29 @@
 					hostWindow.__dshTavernTriggerScriptButton = triggerButton;
 					hostWindow.addEventListener("pagehide", suspend);
 					hostWindow.addEventListener("pageshow", resume);
-					resume();
+					// A desktop tab restored in the background stays dormant until
+					// it is shown for the first time, avoiding cold-start getSession bursts.
+					const doc = !hostWindow.__dshTavernHeadless && hostWindow.document;
+					if (doc && doc.visibilityState === "hidden" && typeof doc.addEventListener === "function") {
+						waitingInitialVisible = true;
+						const onVisible = function () {
+							if (doc.visibilityState === "hidden") return;
+							waitingInitialVisible = false;
+							if (stopInitialVisible) stopInitialVisible();
+							stopInitialVisible = null;
+							resume();
+						};
+						doc.addEventListener("visibilitychange", onVisible);
+						stopInitialVisible = function () { if (typeof doc.removeEventListener === "function") doc.removeEventListener("visibilitychange", onVisible); };
+					} else {
+						resume();
+					}
 				},
 				dispose: function () {
 					started = false;
+					waitingInitialVisible = false;
+					if (stopInitialVisible) stopInitialVisible();
+					stopInitialVisible = null;
 					if (parseTavernMessageMvu === parseMvuMessage) parseTavernMessageMvu = undefined;
 					if (hostWindow.__dshTavernTriggerScriptButton === triggerButton) delete hostWindow.__dshTavernTriggerScriptButton;
 					hostWindow.removeEventListener("pagehide", suspend);
@@ -564,7 +593,7 @@
 			const { sessionId: activeSessionId, buttons } = React.useSyncExternalStore(owner.subscribe, owner.getSnapshot, owner.getSnapshot);
 			const trigger = React.useRef(null);
 			if (sessionId !== activeSessionId || !buttons.length) return null;
-			const h = React.createElement, label = "脚本按钮";
+			const h = React.createElement, label = (globalThis.__dshTavernT?.("common.7ff7a3c9") ?? "脚本按钮");
 			return h("div", { className: "ap-ui dsh-tavern-script-buttons", ref: trigger }, h(packUi.Popover, {
 				label, className: "dsh-tavern-script-menu", stopClicks: true,
 				trigger: ({ open, toggle }) => h(packUi.Button, { "aria-haspopup": "menu", "aria-expanded": open, onClick: toggle }, label),
@@ -591,13 +620,13 @@
 			const companionFailed = state.phase === "companion-failed" || state.phase === "companion-timeout";
 			const failed = state.phase === "failed" || state.phase === "error" || companionFailed;
 			let message;
-			if (companionFailed) message = (state.phase === "companion-timeout" ? "配套脚本初始化超时" : "配套脚本初始化失败") + "，变量结算已暂停。可以重新加载人物卡脚本后继续。";
-			else if (state.phase === "failed") message = "MVU 下载失败，已自动重试两次。变量结算已暂停，重新加载成功后会自动继续。";
-			else if (state.phase === "error") message = "MVU 初始化失败，请刷新页面或重启酒馆。为避免重复修改变量，不自动重跑初始化。";
-			else if (state.phase === "evaluating") message = "正在初始化 MVU…";
-			else message = "正在加载 MVU…" + (state.attempt > 1 ? "（自动重试 " + (state.attempt - 1) + "/2）" : "");
+			if (companionFailed) message = (state.phase === "companion-timeout" ? (globalThis.__dshTavernT?.("scriptExecution.688f89e2") ?? "配套脚本初始化超时") : (globalThis.__dshTavernT?.("scriptExecution.99781be5") ?? "配套脚本初始化失败")) + (globalThis.__dshTavernT?.("scriptExecution.b1cf6091") ?? "，变量结算已暂停。可以重新加载人物卡脚本后继续。");
+			else if (state.phase === "failed") message = (globalThis.__dshTavernT?.("scriptExecution.dd9db119") ?? "MVU 下载失败，已自动重试两次。变量结算已暂停，重新加载成功后会自动继续。");
+			else if (state.phase === "error") message = (globalThis.__dshTavernT?.("scriptExecution.e347618c") ?? "MVU 初始化失败，请刷新页面或重启酒馆。为避免重复修改变量，不自动重跑初始化。");
+			else if (state.phase === "evaluating") message = (globalThis.__dshTavernT?.("scriptExecution.f674d6eb") ?? "正在初始化 MVU…");
+			else message = (globalThis.__dshTavernT?.("scriptExecution.8e75d876") ?? "正在加载 MVU…") + (state.attempt > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptExecution.6737f52a", { p0: state.attempt - 1 }) : ("（自动重试 " + (state.attempt - 1) + "/2）")) : "");
 			return React.createElement("div", { role: failed ? "alert" : "status", style: { padding: "8px 12px", fontSize: "13px", maxWidth: "min(420px, 80vw)" } },
 				React.createElement("div", null, message),
 				failed && state.error ? React.createElement("div", { style: { color: "var(--fork-ink-2, inherit)", overflowWrap: "anywhere" } }, state.error) : null,
-				state.canRetry ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: props.retry }, companionFailed ? "重新加载人物卡脚本" : "重新加载 MVU") : null);
+				state.canRetry ? React.createElement("button", { type: "button", className: "dsh-tavern-btn", onClick: props.retry }, companionFailed ? (globalThis.__dshTavernT?.("scriptExecution.894fc623") ?? "重新加载人物卡脚本") : (globalThis.__dshTavernT?.("scriptExecution.ad42b58a") ?? "重新加载 MVU")) : null);
 		}

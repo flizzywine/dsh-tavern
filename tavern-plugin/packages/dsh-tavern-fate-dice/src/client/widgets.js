@@ -45,26 +45,26 @@ function DieGlyph(props) {
 
 function formatRollSummary(roll, revealed) {
   if (!roll) return ''
-  if (roll.hidden && !revealed) return `${roll.check}暗骰 · 等待揭晓`
-  if (roll.autoSuccess) return `${roll.check}稳压 · 免骰直通`
+  if (roll.hidden && !revealed) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.6a11b6b1", { p0: roll.check }) : (`${roll.check}暗骰 · 等待揭晓`))
+  if (roll.autoSuccess) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.a26689a2", { p0: roll.check }) : (`${roll.check}稳压 · 免骰直通`))
   if (roll.checkType === 'contest' && roll.contest) {
     const z = Number(roll.contest.margin) || 0
     const zText = z > 0 ? `+${z}` : String(z)
-    return `${roll.check}交锋 · ${roll.total} vs ${roll.contest.rivalTotal}(z${zText}) · ${roll.tierLabel}`
+    return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.4365451e", { p0: roll.check, p1: roll.total, p2: roll.contest.rivalTotal, p3: zText, p4: roll.tierLabel }) : (`${roll.check}交锋 · ${roll.total} vs ${roll.contest.rivalTotal}(z${zText}) · ${roll.tierLabel}`))
   }
   const mod = roll.modifier ? (roll.modifier > 0 ? `+${roll.modifier}` : String(roll.modifier)) : ''
   const dicePart = Array.isArray(roll.dice) && roll.dice.length > 1
     ? `[${roll.dice.join('+')}]${mod}=${roll.total}`
     : `${roll.total}${mod ? `(${mod})` : ''}`
-  return `${roll.check}检定 · ${dicePart} · ${roll.tierLabel}`
+  return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.bf9bda81", { p0: roll.check, p1: dicePart, p2: roll.tierLabel }) : (`${roll.check}检定 · ${dicePart} · ${roll.tierLabel}`))
 }
 
 function fdFormatProfileChanges(changes) {
   if (!Array.isArray(changes) || !changes.length) return ''
   return changes.map(item => {
     if (!item) return ''
-    if (item.kind === 'init') return `初始建档(${item.count}项)`
-    if (item.kind === 'removed') return `移除「${item.name}」`
+    if (item.kind === 'init') return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.223f5fa3", { p0: item.count }) : (`初始建档(${item.count}项)`))
+    if (item.kind === 'removed') return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.eb30bb59", { p0: item.name }) : (`移除「${item.name}」`))
     const val = Number(item.delta)
     const sign = Number.isFinite(val) && val > 0 ? `+${val}` : (Number.isFinite(val) ? String(val) : '')
     return `${item.name}${sign ? `(${sign})` : ''}`
@@ -84,10 +84,10 @@ function fdDamperChip(roll) {
   const damper = roll.damper || roll.damperLink || roll.linkage
   if (!damper) return null
   const applied = damper.applied !== false
-  const text = damper.quotaLabel || damper.label || (applied ? '阻尼联动' : '阻尼未联动')
+  const text = damper.quotaLabel || damper.label || (applied ? (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.70dc4782") ?? "阻尼未联动"))
   return h('span', {
     className: 'fd-event-pill',
-    title: damper.reason || '叙事阻尼器联动标记'
+    title: damper.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cc131922") ?? "叙事阻尼器联动标记")
   }, `${applied ? '⛓' : '⛓̶'} ${text}`)
 }
 
@@ -98,14 +98,14 @@ function fdRerollChip(roll) {
     return h('span', {
       className: 'fd-event-pill',
       title: roll.pushedFumble
-        ? '孤注一掷失手：普通失败已强制恶化为大失败'
-        : '孤注一掷：强行逆转亦须承受挂彩/透支等叙事代价'
-    }, '🔥 孤注一掷')
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.81f9eb6e") ?? "孤注一掷失手：普通失败已强制恶化为大失败")
+        : (globalThis.__dshTavernT?.("fateDiceWidgets.e1a6679c") ?? "孤注一掷：强行逆转亦须承受挂彩/透支等叙事代价")
+    }, (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"))
   }
   return h('span', {
     className: 'fd-event-pill',
-    title: '消耗 1 点命运点发动的逆命重投'
-  }, '✦ 逆命重投')
+    title: (globalThis.__dshTavernT?.("fateDiceWidgets.cd511c3a") ?? "消耗 1 点命运点发动的逆命重投")
+  }, (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"))
 }
 
 function LiveRollBanner(props) {
@@ -152,7 +152,7 @@ function LiveRollBanner(props) {
       }, 3600)
       return () => clearTimeout(hider)
     }
-    const reduced = fdSafe(() => typeof window !== 'undefined' && Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), false)
+    const reduced = fdSafe(() => typeof document !== 'undefined' && Boolean(document.documentElement && document.documentElement.getAttribute('data-dsh-motion') === 'reduced'), false)
     if (animation === 'none' || reduced) {
       setRolling(false)
       return undefined
@@ -194,15 +194,15 @@ function LiveRollBanner(props) {
     },
     h('div', { className: 'fd-guide-banner-head' },
       h('span', { className: 'fd-guide-banner-icon', 'aria-hidden': 'true' }, '⚠️'),
-      h('span', { className: 'fd-guide-banner-title' }, '命运之骰尚未配置决策模型')),
+      h('span', { className: 'fd-guide-banner-title' }, (globalThis.__dshTavernT?.("fateDiceWidgets.5802ff63") ?? "命运之骰尚未配置决策模型"))),
     h('div', { className: 'fd-guide-banner-step' },
-      '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key（轻触收起）')))
+      (globalThis.__dshTavernT?.("fateDiceWidgets.bbbd2361") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key（轻触收起）"))))
   }
 
   if (isSkipped || isTape || isDelayedReveal) {
     const noteText = isTape
-      ? (event.message || '宿命序列已就绪')
-      : (isDelayedReveal ? '命运真骰已暗定，待本轮正文落定揭晓' : (event.message || '本轮无需检定'))
+      ? (event.message || (globalThis.__dshTavernT?.("fateDiceWidgets.437a647d") ?? "宿命序列已就绪"))
+      : (isDelayedReveal ? (globalThis.__dshTavernT?.("fateDiceWidgets.049bf54d") ?? "命运真骰已暗定，待本轮正文落定揭晓") : (event.message || (globalThis.__dshTavernT?.("fateDiceWidgets.795f1cc6") ?? "本轮无需检定")))
     return h('div', { className: 'fd-root', style: { padding: '2px 0' } },
       h('div', {
         className: 'fd-skip-note',
@@ -227,16 +227,16 @@ function LiveRollBanner(props) {
   const sides = fdNumber(roll && roll.sides, fdNumber(freeResult && freeResult.sides, 6))
 
   const titleText = isFree
-    ? `自由骰 ${freeResult.expression || ''}`
-    : `${roll.check}检定（${roll.difficultyLabel || '判定'}）`
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8f1e6e90", { p0: freeResult.expression || '' }) : (`自由骰 ${freeResult.expression || ''}`))
+    : `${roll.check}检定（${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`
 
   const subText = rolling
-    ? '正在投掷命运真骰…'
+    ? (globalThis.__dshTavernT?.("fateDiceWidgets.bd9c9401") ?? "正在投掷命运真骰…")
     : isFree
-      ? `骰面 [${(freeResult.dice || []).join(', ')}]${freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : ''} · 轻触收起`
+      ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.22db6ae1", { p0: (freeResult.dice || []).join(', '), p1: freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : '' }) : (`骰面 [${(freeResult.dice || []).join(', ')}]${freeResult.bonus ? (freeResult.bonus > 0 ? ' +' : ' ') + freeResult.bonus : ''} · 轻触收起`))
       : hidden
-        ? (isReused ? '已复用本轮首次暗骰结果（轻触偷看）' : '结果已暗中注入本轮裁定（轻触偷看）')
-        : (isReused ? `已锁定复用首次真骰 · ${formatRollSummary(roll, true)}` : `${formatRollSummary(roll, true)} · 轻触收起`)
+        ? (isReused ? (globalThis.__dshTavernT?.("fateDiceWidgets.e166548d") ?? "已复用本轮首次暗骰结果（轻触偷看）") : (globalThis.__dshTavernT?.("fateDiceWidgets.603d4b02") ?? "结果已暗中注入本轮裁定（轻触偷看）"))
+        : (isReused ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.127c0b1b", { p0: formatRollSummary(roll, true) }) : (`已锁定复用首次真骰 · ${formatRollSummary(roll, true)}`)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.790e7a70", { p0: formatRollSummary(roll, true) }) : (`${formatRollSummary(roll, true)} · 轻触收起`)))
 
   const use3DBanner = Boolean(FD3D.canUseWebGL2() && FD3D.resolveTheme(animation, FD3D.resolveThemeMode(roll, hidden), hidden))
 
@@ -278,13 +278,13 @@ function LiveRollBanner(props) {
       !rolling
         ? h('span', { className: 'fd-tier-pill', 'data-tier': tier },
           isFree
-            ? `总计 ${freeResult.total}`
+            ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.dfe4d727", { p0: freeResult.total }) : (`总计 ${freeResult.total}`))
             : hidden
-              ? '暗骰 · 点按揭晓'
+              ? (globalThis.__dshTavernT?.("fateDiceWidgets.71619b99") ?? "暗骰 · 点按揭晓")
               : `${roll.tierLabel || ''} · ${roll.total}`)
         : null,
       !rolling && isReused
-        ? h('span', { className: 'fd-event-pill', title: '同一楼层输入未变，重新生成已强制复用首次已结算的真骰结果' }, '🔒 锁骰复用')
+        ? h('span', { className: 'fd-event-pill', title: (globalThis.__dshTavernT?.("fateDiceWidgets.d6e3a0b0") ?? "同一楼层输入未变，重新生成已强制复用首次已结算的真骰结果") }, (globalThis.__dshTavernT?.("fateDiceWidgets.be9827d1") ?? "🔒 锁骰复用"))
         : null,
       !rolling ? fdRerollChip(roll) : null,
       !rolling ? fdDamperChip(roll) : null),
@@ -369,8 +369,8 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
   if (awaitingLiveRoll) {
     return {
       tone: 'skipped',
-      pillText: '🎲 真骰定难中…',
-      tooltip: '命运之骰正在读取本轮情境并投掷真骰…',
+      pillText: (globalThis.__dshTavernT?.("fateDiceWidgets.e0e43633") ?? "🎲 真骰定难中…"),
+      tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.f6694f0b") ?? "命运之骰正在读取本轮情境并投掷真骰…"),
       covered: false
     }
   }
@@ -387,8 +387,8 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
       return {
         tone: 'hidden',
         covered: true,
-        pillText: `暗骰 · ${rolls.length}项检定 · 点按偷看`,
-        tooltip: `本轮共 ${rolls.length} 项感知/洞察暗骰（点击揭晓并展开详情）`
+        pillText: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f8effb15", { p0: rolls.length }) : (`暗骰 · ${rolls.length}项检定 · 点按偷看`)),
+        tooltip: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f9a1a0cc", { p0: rolls.length }) : (`本轮共 ${rolls.length} 项感知/洞察暗骰（点击揭晓并展开详情）`))
       }
     }
     const visible = rolls.filter(r => !r.hidden || peeked)
@@ -396,15 +396,15 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
     const failCount = visible.filter(r => r.tier === 'failure' || r.tier === 'fumble').length
     const hiddenCount = rolls.length - visible.length
     const parts = []
-    if (okCount) parts.push(`${okCount}成`)
-    if (failCount) parts.push(`${failCount}败`)
-    if (hiddenCount) parts.push(`${hiddenCount}暗`)
+    if (okCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.e66783f3", { p0: okCount }) : (`${okCount}成`)))
+    if (failCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.762eecaf", { p0: failCount }) : (`${failCount}败`)))
+    if (hiddenCount) parts.push((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.48ca3c3a", { p0: hiddenCount }) : (`${hiddenCount}暗`)))
     return {
       tone,
       covered: false,
-      pillText: `🎲 ${rolls.length}项检定 · ${parts.join('/') || '已裁定'}`,
-      tooltip: rolls.map((r, i) => `#${i + 1} ${r.check || '检定'}：${r.hidden && !peeked ? '暗骰' : (r.tierLabel || '已定')}`).join(' | ')
-        + ` · ✦ 命运点 ${fate.points}/${fate.max}（点击展开逐项详情）`
+      pillText: `🎲 ${rolls.length}项检定 · ${parts.join('/') || (globalThis.__dshTavernT?.("fateDiceWidgets.a2c8557f") ?? "已裁定")}`,
+      tooltip: rolls.map((r, i) => `#${i + 1} ${r.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}：${r.hidden && !peeked ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : (r.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.8a7fd868") ?? "已定"))}`).join(' | ')
+        + (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.26f2343b", { p0: fate.points, p1: fate.max }) : (` · ✦ 命运点 ${fate.points}/${fate.max}（点击展开逐项详情）`))
     }
   }
 
@@ -414,47 +414,47 @@ function fdResolveFloorToneAndLabel(record, peeked, awaitingLiveRoll) {
       return {
         tone,
         covered: true,
-        pillText: `暗骰 · ${roll.check || '感知'} · 点按偷看`,
-        tooltip: '感知/洞察暗骰（点击揭晓并展开详情）'
+        pillText: `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`,
+        tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
       }
     }
     const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-      ? ' · 🔥孤注'
+      ? (globalThis.__dshTavernT?.("fateDiceWidgets.c2f664bd") ?? " · 🔥孤注")
       : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-        ? ' · ✦逆命'
-        : (roll.reusedOnRegenerate ? ' · 🔒锁骰' : ''))
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.e5e6b57f") ?? " · ✦逆命")
+        : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.c3f9edfa") ?? " · 🔒锁骰") : ''))
     return {
       tone,
       covered: false,
-      pillText: `🎲 ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`,
-      tooltip: `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· ✦ 命运点 ${fate.points}/${fate.max}（点击打开裁定小窗）`
+      pillText: `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`,
+      tooltip: `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· ✦ 命运点 ${fate.points}/${fate.max}（点击打开裁定小窗）`
     }
   }
   if (setupReason) {
     return {
       tone: 'skipped',
       covered: false,
-      pillText: '🎲 待配决策模型',
-      tooltip: '尚未配置决策模型 API Key（点击查看指引）'
+      pillText: (globalThis.__dshTavernT?.("fateDiceWidgets.ad590e0b") ?? "🎲 待配决策模型"),
+      tooltip: (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
     }
   }
   if (judged && judged.shouldRoll === false) {
     const prob = Number(judged.needProbability)
     const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-      ? '场景放行'
-      : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
+      ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+      : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
     return {
       tone: 'skipped',
       covered: false,
       pillText: `🎲 ${probPart}`,
-      tooltip: `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      tooltip: `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
     }
   }
   return {
     tone: 'idle',
     covered: false,
-    pillText: '🎲 命运之骰',
-    tooltip: `打开命运之骰裁定小窗（✦ 命运点 ${fate.points}/${fate.max}）`
+    pillText: (globalThis.__dshTavernT?.("common.4092b979") ?? "🎲 命运之骰"),
+    tooltip: (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f64aa3f9", { p0: fate.points, p1: fate.max }) : (`打开命运之骰裁定小窗（✦ 命运点 ${fate.points}/${fate.max}）`))
   }
 }
 
@@ -472,7 +472,7 @@ function ComposerDicePopover(props) {
 
   const rerollState = record && record.rerollState && typeof record.rerollState === 'object'
     ? record.rerollState
-    : { allowed: false, reason: '本轮骰点已锁定' }
+    : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定") }
 
   const breakdown = (roll && roll.modifierBreakdown) || {}
   const skillBonus = roll ? fdNumber(breakdown.skillBonus ?? roll.skillBonus, 0) : 0
@@ -480,19 +480,19 @@ function ComposerDicePopover(props) {
   const quota = damper ? (damper.quota || damper.quotaSync || '') : ''
 
   const titleText = roll
-    ? `命运之骰裁定 · ${roll.check || '行动'}检定（${covered ? '暗骰已揭晓' : (roll.tierLabel || '判定')}）`
+    ? `命运之骰裁定 · ${roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.d9bd769e") ?? "暗骰已揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}）`
     : (setupReason
-      ? '命运之骰 · 待配置决策模型'
+      ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型")
       : (judged && judged.shouldRoll === false
-        ? '命运之骰 · 本轮免检定'
-        : '命运之骰 · 本局尚未检定'))
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定")
+        : (globalThis.__dshTavernT?.("fateDiceWidgets.1dc25a14") ?? "命运之骰 · 本局尚未检定")))
 
   return h('section', {
     ref: popoverRef,
     className: 'fd-root fd-floor-panel fd-composer-popover',
     'data-tone': tone,
     role: 'dialog',
-    'aria-label': '命运之骰本轮裁定详情',
+    'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情"),
     style: popoverStyle || undefined
   },
   h('div', { className: 'fd-floor-panel-head' },
@@ -500,14 +500,14 @@ function ComposerDicePopover(props) {
     h('div', { className: 'fd-floor-panel-tags' },
       roll ? h('span', { className: 'fd-floor-tag' }, String(roll.rule || '2d6')) : null,
       !roll && record && record.rule ? h('span', { className: 'fd-floor-tag' }, String(record.rule)) : null,
-      roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, `难度：${roll.difficultyLabel}`) : null,
-      roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || '阻尼联动'}`) : null,
-      h('span', { className: 'fd-floor-tag' }, `✦ 命运点 ${fate.points}/${fate.max}`),
+      roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: roll.difficultyLabel }) : (`难度：${roll.difficultyLabel}`))) : null,
+      roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`) : null,
+      h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))),
       h('button', {
         type: 'button',
         className: 'fd-popover-close',
-        'aria-label': '关闭裁定窗口',
-        title: '关闭',
+        'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.a815b68c") ?? "关闭裁定窗口"),
+        title: (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),
         onClick: e => {
           if (e && typeof e.stopPropagation === 'function') e.stopPropagation()
           if (typeof onClose === 'function') onClose()
@@ -538,10 +538,10 @@ function ComposerDicePopover(props) {
       }))
     : h('div', { className: 'fd-hint' },
       setupReason
-        ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
         : (judged && judged.shouldRoll === false
-          ? (judged.reason || '本轮行动无显著不确定性，免于投骰。')
-          : '发送一条行动消息触发检定后，可在此直接查看骰面详情并执行逆命重投或孤注一掷。'))
+          ? (judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))
+          : (globalThis.__dshTavernT?.("fateDiceWidgets.903d5c02") ?? "发送一条行动消息触发检定后，可在此直接查看骰面详情并执行逆命重投或孤注一掷。")))
   )
 }
 
@@ -802,20 +802,20 @@ function ComposerLiveDock(props) {
             turn: effectiveTurn,
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate),
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情'
-            : '✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.b34bdf32") ?? "🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.4876ae9b") ?? "✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -892,37 +892,37 @@ function fdBuildTurnDetails(record, peeked) {
   const covered = Boolean(roll.hidden && !peeked)
   if (covered) {
     return h('dl', { className: 'fd-turn-details' },
-      h('dt', { className: 'fd-turn-dt' }, '暗骰'),
-      h('dd', { className: 'fd-turn-dd' }, '结果尚未揭晓，点按胶囊头部偷看'))
+      h('dt', { className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰")),
+      h('dd', { className: 'fd-turn-dd' }, (globalThis.__dshTavernT?.("fateDiceWidgets.f76226a1") ?? "结果尚未揭晓，点按胶囊头部偷看")))
   }
 
   const rows = []
   if (roll.autoSuccess) {
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '免骰直通'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `⚡ 能力稳压「${roll.difficultyLabel || '容易'}」（保底 ${roll.total} ≥ 目标 ${roll.target === undefined ? '—' : roll.target}）· 直接达成`))
+      `⚡ 能力稳压「${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.d293c4d7") ?? "容易")}」（保底 ${roll.total} ≥ 目标 ${roll.target === undefined ? '—' : roll.target}）· 直接达成`))
   } else if (roll.checkType === 'contest' && roll.contest) {
     const c = roll.contest
     const zSign = c.margin > 0 ? `+${c.margin}` : String(c.margin)
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '交锋对抗'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `我方 ${roll.rule || '2d6'} [${(roll.dice || []).join(', ')}] = ${roll.total} vs ${c.rivalName || '对手'} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`))
+      `我方 ${roll.rule || '2d6'} [${(roll.dice || []).join(', ')}] = ${roll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`))
   } else {
-    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, '骰面算式'))
+    rows.push(h('dt', { key: 'dt-rule', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.024fcbb1") ?? "骰面算式")))
     rows.push(h('dd', { key: 'dd-rule', className: 'fd-turn-dd' },
-      `${roll.rule || 'd6'} 原骰 [${(roll.dice || []).join(', ')}]`
-      + ` = ${roll.total}（目标${roll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${roll.target === undefined ? '—' : roll.target}）`))
+      (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b08bf517", { p0: roll.rule || 'd6', p1: (roll.dice || []).join(', ') }) : (`${roll.rule || 'd6'} 原骰 [${(roll.dice || []).join(', ')}]`))
+      + (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f1e1499e", { p0: roll.total, p1: roll.rule === 'd100' ? ' ≤ ' : ' ≥ ', p2: roll.target === undefined ? '—' : roll.target }) : (` = ${roll.total}（目标${roll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${roll.target === undefined ? '—' : roll.target}）`))))
   }
 
   const skillBonus = fdNumber(breakdown.skillBonus ?? roll.skillBonus, 0)
-  rows.push(h('dt', { key: 'dt-skill', className: 'fd-turn-dt' }, '角色能力修正'))
+  rows.push(h('dt', { key: 'dt-skill', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.e862934c") ?? "角色能力修正")))
   rows.push(h('dd', { key: 'dd-skill', className: 'fd-turn-dd' },
-    `${roll.check || '检定'} ${skillBonus >= 0 ? '+' : ''}${skillBonus}`
-    + (roll.modifier ? `（总修正 ${roll.modifier > 0 ? '+' : ''}${roll.modifier}）` : '')))
+    `${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${skillBonus >= 0 ? '+' : ''}${skillBonus}`
+    + (roll.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.2b924b85", { p0: roll.modifier > 0 ? '+' : '', p1: roll.modifier }) : (`（总修正 ${roll.modifier > 0 ? '+' : ''}${roll.modifier}）`)) : '')))
 
   const factors = fdCollectResistanceFactors(roll)
   if (factors.length) {
-    rows.push(h('dt', { key: 'dt-factors', className: 'fd-turn-dt' }, '外部阻力'))
+    rows.push(h('dt', { key: 'dt-factors', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.cc179c2c") ?? "外部阻力")))
     rows.push(h('dd', { key: 'dd-factors', className: 'fd-turn-dd' },
       h('div', { className: 'fd-factor-row' },
         factors.map((f, idx) => h('span', { key: idx, className: 'fd-factor-chip' }, `${f.label} ${f.delta}`)))))
@@ -930,29 +930,29 @@ function fdBuildTurnDetails(record, peeked) {
 
   if (fdNumber(breakdown.varModifier, 0) || (Array.isArray(breakdown.matchedVars) && breakdown.matchedVars.length)) {
     const matched = Array.isArray(breakdown.matchedVars) ? breakdown.matchedVars : []
-    rows.push(h('dt', { key: 'dt-var', className: 'fd-turn-dt' }, 'MVU 变量修正'))
+    rows.push(h('dt', { key: 'dt-var', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.99289ec9") ?? "MVU 变量修正")))
     rows.push(h('dd', { key: 'dd-var', className: 'fd-turn-dd' },
       `${fdNumber(breakdown.varModifier, 0) >= 0 ? '+' : ''}${fdNumber(breakdown.varModifier, 0)}`
-      + (matched.length ? ` · ${matched.map(v => `${v.label || v.path || '变量'}(${v.raw ?? v.value ?? ''})`).join('、')}` : '')))
+      + (matched.length ? ` · ${matched.map(v => `${v.label || v.path || (globalThis.__dshTavernT?.("fateDiceWidgets.b418ca60") ?? "变量")}(${v.raw ?? v.value ?? ''})`).join('、')}` : '')))
   }
 
   const damper = roll.damper || roll.damperSync || null
   if (damper) {
     const quota = damper.quota || damper.quotaSync || null
-    rows.push(h('dt', { key: 'dt-damper', className: 'fd-turn-dt' }, '叙事阻尼器'))
+    rows.push(h('dt', { key: 'dt-damper', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器")))
     rows.push(h('dd', { key: 'dd-damper', className: 'fd-turn-dd' },
-      `${damper.applied === false ? '未联动' : '联动'}`
-      + (damper.modifier ? ` · 修正 ${damper.modifier > 0 ? '+' : ''}${damper.modifier}` : '')
-      + (quota ? ` · 配额同步 ${typeof quota === 'string' ? quota : `推动 ${fdNumber(quota.plotPush, 0)}/${fdNumber(quota.maxPlotPush, 0)}、氛围 ${fdNumber(quota.ambience, 0)}/${fdNumber(quota.maxAmbience, 0)}`}` : '')
+      `${damper.applied === false ? (globalThis.__dshTavernT?.("fateDiceWidgets.9734c667") ?? "未联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.6bd1450c") ?? "联动")}`
+      + (damper.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.3f3be4e3", { p0: damper.modifier > 0 ? '+' : '', p1: damper.modifier }) : (` · 修正 ${damper.modifier > 0 ? '+' : ''}${damper.modifier}`)) : '')
+      + (quota ? ` · 配额同步 ${typeof quota === 'string' ? quota : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.f64d1a3a", { p0: fdNumber(quota.plotPush, 0), p1: fdNumber(quota.maxPlotPush, 0), p2: fdNumber(quota.ambience, 0), p3: fdNumber(quota.maxAmbience, 0) }) : (`推动 ${fdNumber(quota.plotPush, 0)}/${fdNumber(quota.maxPlotPush, 0)}、氛围 ${fdNumber(quota.ambience, 0)}/${fdNumber(quota.maxAmbience, 0)}`))}` : '')
       + (damper.reason ? ` · ${damper.reason}` : '')))
   }
 
-  rows.push(h('dt', { key: 'dt-diff', className: 'fd-turn-dt' }, '难度理由'))
-  rows.push(h('dd', { key: 'dd-diff', className: 'fd-turn-dd' }, `${roll.difficultyLabel || '判定'} · ${roll.reason || '本地启发式快判'}`))
+  rows.push(h('dt', { key: 'dt-diff', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.9225f6ca") ?? "难度理由")))
+  rows.push(h('dd', { key: 'dd-diff', className: 'fd-turn-dd' }, `${roll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")} · ${roll.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.22136c87") ?? "本地启发式快判")}`))
 
   const deltaText = fdFormatProfileChanges(record.profileChanges)
   if (deltaText) {
-    rows.push(h('dt', { key: 'dt-delta', className: 'fd-turn-dt' }, '能力演进'))
+    rows.push(h('dt', { key: 'dt-delta', className: 'fd-turn-dt' }, (globalThis.__dshTavernT?.("fateDiceWidgets.1404c3e8") ?? "能力演进")))
     rows.push(h('dd', { key: 'dd-delta', className: 'fd-turn-dd' }, `✦ ${deltaText}`))
   }
 
@@ -1031,10 +1031,10 @@ function TurnRollCapsule(props) {
       fatePoints: fate.points,
       fateMax: fate.max,
       reason: roll.hidden
-        ? '感知/洞察类暗骰不可重投'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.9680d22f") ?? "感知/洞察类暗骰不可重投")
         : (roll.rerollMeta && roll.rerollMeta.count >= 1
-          ? '本轮已重投锁定（每轮限 1 次）'
-          : ((roll.tier === 'critical' || roll.tier === 'success') ? '检定已达成成功，无需重投' : ''))
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）")
+          : ((roll.tier === 'critical' || roll.tier === 'success') ? (globalThis.__dshTavernT?.("fateDiceWidgets.46142f28") ?? "检定已达成成功，无需重投") : ''))
     }
 
   const manualReroll = (mode, power) => {
@@ -1051,20 +1051,20 @@ function TurnRollCapsule(props) {
             ...(prev || {}),
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate) || fate,
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '已孤注一掷并同步配额（点酒馆「重新生成」按新结果与代价重写正文）'
-            : '已消耗 1 点命运点逆命重投（点酒馆「重新生成」按新点数重写正文）')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.a29784cb") ?? "已孤注一掷并同步配额（点酒馆「重新生成」按新结果与代价重写正文）")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.b6641e88") ?? "已消耗 1 点命运点逆命重投（点酒馆「重新生成」按新点数重写正文）"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -1084,11 +1084,11 @@ function TurnRollCapsule(props) {
         h('span', { className: 'fd-turn-head-left' },
           h('span', { 'aria-hidden': 'true' }, covered ? '🎴' : '🎲'),
           h('span', { className: 'fd-turn-summary' }, summary),
-          roll.reusedOnRegenerate ? h('span', { className: 'fd-event-pill', title: '重新生成已复用本轮已锁定的真骰结果' }, '🔒 锁骰') : null,
+          roll.reusedOnRegenerate ? h('span', { className: 'fd-event-pill', title: (globalThis.__dshTavernT?.("fateDiceWidgets.f8574638") ?? "重新生成已复用本轮已锁定的真骰结果") }, (globalThis.__dshTavernT?.("fateDiceWidgets.4d79c56b") ?? "🔒 锁骰")) : null,
           fdRerollChip(roll),
-          roll.damper ? h('span', { className: 'fd-event-pill' }, '⛓ 阻尼') : null),
+          roll.damper ? h('span', { className: 'fd-event-pill' }, (globalThis.__dshTavernT?.("common.23ad45bb") ?? "⛓ 阻尼")) : null),
         h('span', { className: 'fd-tier-pill', 'data-tier': tier },
-          covered ? '点按揭晓' : (roll.tierLabel || '结果'))),
+          covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.80838b8b") ?? "点按揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("common.0a2c91ce") ?? "结果")))),
         open
           ? h(Fragment, null,
             !covered
@@ -1140,7 +1140,7 @@ function FdRerollActionBox(props) {
 
   if (isStreaming) {
     return h('div', { className: 'fd-reroll-status' + compactCls },
-      '⏳ 正文正在按上述真骰结果生成；待本轮生成落盘后，可在此执行逆命重投或孤注一掷')
+      (globalThis.__dshTavernT?.("fateDiceWidgets.08fcdeb1") ?? "⏳ 正文正在按上述真骰结果生成；待本轮生成落盘后，可在此执行逆命重投或孤注一掷"))
   }
 
   if (state.allowed) {
@@ -1148,41 +1148,41 @@ function FdRerollActionBox(props) {
     const maxPoints = fdNumber(state.fateMax, safeFate.max)
     return h('div', { className: 'fd-reroll-bar' + compactCls },
       h('div', { className: 'fd-reroll-prompt' },
-        h('span', null, '⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）'),
-        h('span', { className: 'fd-hint' }, '蓄力移出按钮可取消 · 重投后点「重新生成正文」生效')),
+        h('span', null, (globalThis.__dshTavernT?.("fateDiceWidgets.e4198e70") ?? "⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）")),
+        h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceWidgets.0b109949") ?? "蓄力移出按钮可取消 · 重投后点「重新生成正文」生效"))),
       h('div', { className: 'fd-reroll-grid' },
         state.canFate
           ? h('button', {
             type: 'button',
             className: 'fd-reroll-btn is-fate' + (fateHold.charging ? ' is-charging' : ''),
             disabled: Boolean(rerolling),
-            title: '消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活反重力星轨蓄力，松手冲霄逆命，移出按钮可无损取消）',
+            title: (globalThis.__dshTavernT?.("fateDiceWidgets.ff6ad485") ?? "消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活反重力星轨蓄力，松手冲霄逆命，移出按钮可无损取消）"),
             ...fateHold.bindProps
           },
           h('span', { className: 'fd-reroll-btn-top' },
             h('span', { className: 'fd-reroll-btn-title' },
               rerolling
-                ? '⏳ 重投中…'
-                : (fateHold.charging ? `✦ 逆命蓄力 ${fateHold.chargePct}% · 松手改命` : '✦ 逆命重投')),
-            h('span', { className: 'fd-reroll-btn-tag' }, `-1 点 · 余 ${remPoints}/${maxPoints} ▸`)),
-          h('span', { className: 'fd-reroll-btn-sub' }, '无恶化与挂彩惩罚 · 长按反重力星轨蓄力'))
+                ? (globalThis.__dshTavernT?.("fateDiceWidgets.23868204") ?? "⏳ 重投中…")
+                : (fateHold.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.55007876", { p0: fateHold.chargePct }) : (`✦ 逆命蓄力 ${fateHold.chargePct}% · 松手改命`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"))),
+            h('span', { className: 'fd-reroll-btn-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.920e6b5e", { p0: remPoints, p1: maxPoints }) : (`-1 点 · 余 ${remPoints}/${maxPoints} ▸`)))),
+          h('span', { className: 'fd-reroll-btn-sub' }, (globalThis.__dshTavernT?.("fateDiceWidgets.4ffd27ed") ?? "无恶化与挂彩惩罚 · 长按反重力星轨蓄力")))
           : null,
         h('button', {
           type: 'button',
           className: 'fd-reroll-btn is-push' + (pushHold.charging ? ' is-charging' : ''),
           disabled: Boolean(rerolling),
-          title: '不耗命运点强行一搏（点按即投；长按按钮激活掌心紧攥剧颤蓄力，松手雷霆猛砸，移出按钮可无损取消）',
+          title: (globalThis.__dshTavernT?.("fateDiceWidgets.acce9df7") ?? "不耗命运点强行一搏（点按即投；长按按钮激活掌心紧攥剧颤蓄力，松手雷霆猛砸，移出按钮可无损取消）"),
           ...pushHold.bindProps
         },
         h('span', { className: 'fd-reroll-btn-top' },
           h('span', { className: 'fd-reroll-btn-title' },
             rerolling
-              ? '⏳ 搏命中…'
-              : (pushHold.charging ? `🔥 搏命蓄力 ${pushHold.chargePct}% · 松手猛砸` : '🔥 孤注一掷')),
-          h('span', { className: 'fd-reroll-btn-tag' }, '0 点 · 成王败寇 ▸')),
-        h('span', { className: 'fd-reroll-btn-sub' }, '败则恶化大失败 · 长按紧攥剧颤蓄力'))),
+              ? (globalThis.__dshTavernT?.("fateDiceWidgets.79e77fba") ?? "⏳ 搏命中…")
+              : (pushHold.charging ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6daf0847", { p0: pushHold.chargePct }) : (`🔥 搏命蓄力 ${pushHold.chargePct}% · 松手猛砸`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"))),
+          h('span', { className: 'fd-reroll-btn-tag' }, (globalThis.__dshTavernT?.("fateDiceWidgets.62a1cbf9") ?? "0 点 · 成王败寇 ▸"))),
+        h('span', { className: 'fd-reroll-btn-sub' }, (globalThis.__dshTavernT?.("fateDiceWidgets.6cc1e0f7") ?? "败则恶化大失败 · 长按紧攥剧颤蓄力")))),
       h('div', { className: 'fd-reroll-foot' },
-        rerollHint || '直接点「重新生成正文」将自动复用原骰点；不重投认栽可攒回命运点'))
+        rerollHint || (globalThis.__dshTavernT?.("fateDiceWidgets.056b24f7") ?? "直接点「重新生成正文」将自动复用原骰点；不重投认栽可攒回命运点")))
   }
 
   if (rerollHint) {
@@ -1190,7 +1190,7 @@ function FdRerollActionBox(props) {
   }
 
   return h('div', { className: 'fd-reroll-status' + compactCls },
-    `🔒 ${state.reason || '本轮骰点已锁定'}`)
+    `🔒 ${state.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定")}`)
 }
 const fdHeaderMountListeners = new Set()
 
@@ -1218,7 +1218,7 @@ function MediaTurnRollCapsule(props) {
 
 function fdFormatCompactDice(roll) {
   if (!roll) return ''
-  if (roll.autoSuccess) return '免骰直通'
+  if (roll.autoSuccess) return (globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通")
   if (roll.checkType === 'contest' && roll.contest) {
     return `${roll.total}vs${roll.contest.rivalTotal}`
   }
@@ -1317,40 +1317,40 @@ function StoryFloorDiceItem(props) {
   const isStreaming = Boolean(streaming || record.streaming)
 
   let tone = 'skipped'
-  let pillText = '骰子 · 免检定'
-  let tooltip = '点击展开命运之骰本轮详情'
+  let pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.01d9a212") ?? "骰子 · 免检定")
+  let tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.4d2d7cc3") ?? "点击展开命运之骰本轮详情")
 
   if (roll) {
     tone = covered ? 'hidden' : fdTierOf(roll.tier)
     if (covered) {
-      pillText = `暗骰 · ${roll.check || '感知'} · 点按偷看`
-      tooltip = '感知/洞察暗骰（点击揭晓并展开详情）'
+      pillText = `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`
+      tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
     } else {
       const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-        ? ' · 孤注'
+        ? (globalThis.__dshTavernT?.("fateDiceWidgets.68f12d55") ?? " · 孤注")
         : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-          ? ' · 逆命'
-          : (roll.reusedOnRegenerate ? ' · 锁骰' : ''))
-      pillText = `真骰 · ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
-      tooltip = `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.af4a6469") ?? " · 逆命")
+          : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.7222b4f2") ?? " · 锁骰") : ''))
+      pillText = `真骰 · ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
+      tooltip = `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
     }
   } else if (setupReason) {
     tone = 'skipped'
-    pillText = '真骰 · 待配决策模型'
-    tooltip = '尚未配置决策模型 API Key（点击查看指引）'
+    pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.3ad261d3") ?? "真骰 · 待配决策模型")
+    tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
   } else if (judged && judged.shouldRoll === false) {
     tone = 'skipped'
     const prob = Number(judged.needProbability)
     const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-      ? '场景放行'
-      : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
-    pillText = `真骰 · ${probPart}`
-    tooltip = `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+      : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
+    pillText = (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.5f9b37ab", { p0: probPart }) : (`真骰 · ${probPart}`))
+    tooltip = `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
   }
 
   const rerollState = record.rerollState && typeof record.rerollState === 'object'
     ? record.rerollState
-    : { allowed: false, reason: '本轮无重投项' }
+    : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.28e08740") ?? "本轮无重投项") }
 
   const runManualReroll = (mode, power) => {
     if (rerolling || !effectiveTurn) return
@@ -1366,20 +1366,20 @@ function StoryFloorDiceItem(props) {
             ...(prev || {}),
             roll: nextRoll,
             fate: data.fate || (prev && prev.fate) || fate,
-            rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+            rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
           }))
           fdPlayFloorRollAnim(null, null, nextRoll, record && record.animation, { power })
           setRerollHint(data.mode === 'push'
-            ? '已孤注一掷并同步阻尼配额！点击下方「重新生成正文」即可按新结果与代价改写剧情'
-            : '已消耗 1 点命运点逆命重投！点击下方「重新生成正文」即可按新点数改写剧情')
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.89a06eb9") ?? "已孤注一掷并同步阻尼配额！点击下方「重新生成正文」即可按新结果与代价改写剧情")
+            : (globalThis.__dshTavernT?.("fateDiceWidgets.c5a6621a") ?? "已消耗 1 点命运点逆命重投！点击下方「重新生成正文」即可按新点数改写剧情"))
         } else {
           if (data && data.rerollState) {
             setRecord(prev => ({ ...(prev || {}), fate: data.fate || (prev && prev.fate), rerollState: data.rerollState }))
           }
-          setRerollHint((data && data.error) || (res && res.error) || '当前条件不允许重投')
+          setRerollHint((data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投"))
         }
       })
-      .catch(() => setRerollHint('手动重投失败'))
+      .catch(() => setRerollHint((globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败")))
       .finally(() => setRerolling(false))
   }
 
@@ -1410,18 +1410,18 @@ function StoryFloorDiceItem(props) {
       h('section', {
         className: 'fd-root fd-floor-panel',
         'data-tone': tone,
-        'aria-label': '命运之骰本轮裁定详情'
+        'aria-label': (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情")
       },
       h('div', { className: 'fd-floor-panel-head' },
         h('strong', { className: 'fd-floor-panel-title' },
           roll
-            ? `命运之骰裁定 · ${roll.check || '行动'}检定（${covered ? '暗骰已揭晓' : (roll.tierLabel || '判定')}）`
-            : (setupReason ? '命运之骰 · 待配置决策模型' : '命运之骰 · 本轮免检定')),
+            ? `命运之骰裁定 · ${roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${covered ? (globalThis.__dshTavernT?.("fateDiceWidgets.d9bd769e") ?? "暗骰已揭晓") : (roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}）`
+            : (setupReason ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型") : (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定"))),
         h('div', { className: 'fd-floor-panel-tags' },
           roll ? h('span', { className: 'fd-floor-tag' }, String(roll.rule || '2d6')) : null,
-          roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, `难度：${roll.difficultyLabel}`) : null,
-          roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || '阻尼联动'}`) : null,
-          h('span', { className: 'fd-floor-tag' }, `✦ 命运点 ${fate.points}/${fate.max}`))),
+          roll && roll.difficultyLabel ? h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: roll.difficultyLabel }) : (`难度：${roll.difficultyLabel}`))) : null,
+          roll && roll.damper ? h('span', { className: 'fd-floor-tag' }, `⛓ ${roll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`) : null,
+          h('span', { className: 'fd-floor-tag' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))))),
       roll
         ? h(Fragment, null,
           h(Fd3DDiceStage, {
@@ -1435,8 +1435,8 @@ function StoryFloorDiceItem(props) {
           fdBuildTurnDetails(record, true))
         : h('div', { className: 'fd-hint' },
           setupReason
-            ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。'
-            : ((judged && judged.reason) || '本轮行动无显著不确定性，免于投骰。')),
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.dab206f0") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配置后即可自动定难并投掷真骰。")
+            : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))),
       roll
         ? h(FdRerollActionBox, {
           rerollState,
@@ -1614,28 +1614,28 @@ function fdGetActiveFloorRollStage() {
 }
 
 function fdBuildFloorRollKickerText(roll, hidden, mode, power) {
-  const checkTitle = String((roll && roll.check) || '行动')
-  if (hidden) return `✦ 命运暗骰 · ${checkTitle}检定 ✦`
+  const checkTitle = String((roll && roll.check) || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"))
+  if (hidden) return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.50a15b61", { p0: checkTitle }) : (`✦ 命运暗骰 · ${checkTitle}检定 ✦`))
   const diffTitle = roll && roll.difficultyLabel ? ` · ${roll.difficultyLabel}` : ''
   const pwrNum = Number(power) || 0
-  const pwrText = pwrNum > 0.1 ? `（蓄力 ${Math.round(pwrNum * 100)}%）` : ''
+  const pwrText = pwrNum > 0.1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.4b1761fa", { p0: Math.round(pwrNum * 100) }) : (`（蓄力 ${Math.round(pwrNum * 100)}%）`)) : ''
   const rerollBadge = mode === 'push'
-    ? ` · 🔥孤注一掷${pwrText}`
-    : (mode === 'fate' ? ` · ✦逆命重投${pwrText}` : (pwrText ? ` · ${pwrText}` : ''))
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b69def92", { p0: pwrText }) : (` · 🔥孤注一掷${pwrText}`))
+    : (mode === 'fate' ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.5fca4bfa", { p0: pwrText }) : (` · ✦逆命重投${pwrText}`)) : (pwrText ? ` · ${pwrText}` : ''))
   if (roll && roll.checkType === 'contest' && roll.contest && !rerollBadge) {
-    return `⚔ 双骰交锋对抗 · ${checkTitle} vs ${roll.contest.rivalName || '对手'}${diffTitle} ✦`
+    return `⚔ 双骰交锋对抗 · ${checkTitle} vs ${roll.contest.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")}${diffTitle} ✦`
   }
-  return `✦ 命运真骰裁定 · ${checkTitle}检定${diffTitle}${rerollBadge} ✦`
+  return (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.985c06ad", { p0: checkTitle, p1: diffTitle, p2: rerollBadge }) : (`✦ 命运真骰裁定 · ${checkTitle}检定${diffTitle}${rerollBadge} ✦`))
 }
 
 function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
   if (!doc || !readout || !roll) return
   readout.textContent = ''
   if (Array.isArray(readout.children)) readout.children.length = 0
-  const checkTitle = String(roll.check || '行动')
+  const checkTitle = String(roll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动"))
   if (hidden) {
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-formula', `${checkTitle}检定`))
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', '暗骰封存'))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-formula', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.33354090", { p0: checkTitle }) : (`${checkTitle}检定`))))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', (globalThis.__dshTavernT?.("fateDiceWidgets.f0c295a6") ?? "暗骰封存")))
     return
   }
   if (roll.checkType === 'contest' && roll.contest) {
@@ -1645,16 +1645,16 @@ function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
       doc,
       'span',
       'fd-floor-roll-readout-formula',
-      `我方 ${roll.total} vs ${c.rivalName || '对手'} ${c.rivalTotal}（z = ${zSign}）`
+      `我方 ${roll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} ${c.rivalTotal}（z = ${zSign}）`
     ))
-    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || '判定'))
+    readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")))
     return
   }
   const rawDiceText = Array.isArray(roll.dice) && roll.dice.length ? `[${roll.dice.join('+')}]` : String(roll.total ?? '')
   const netMod = fdNumber(roll.totalModifier ?? ((fdNumber(roll.skillBonus, 0)) + (fdNumber(roll.modifier, 0))), 0)
   const modText = netMod ? (netMod > 0 ? ` +${netMod}` : ` ${netMod}`) : ''
   const targetText = roll.target !== undefined && roll.target !== null
-    ? `（目标${roll.rule === 'd100' ? '≤' : '≥'}${roll.target}）`
+    ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.c8dbaa00", { p0: roll.rule === 'd100' ? '≤' : '≥', p1: roll.target }) : (`（目标${roll.rule === 'd100' ? '≤' : '≥'}${roll.target}）`))
     : ''
   readout.appendChild(fdEl(
     doc,
@@ -1662,7 +1662,7 @@ function fdPopulateFloorRollReadout(doc, readout, roll, hidden) {
     'fd-floor-roll-readout-formula',
     `${checkTitle} · ${roll.rule || '2d6'} ${rawDiceText}${modText} = ${roll.total}${targetText}`
   ))
-  readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || '判定'))
+  readout.appendChild(fdEl(doc, 'span', 'fd-floor-roll-readout-tier', roll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")))
 }
 
 function fdBuildFloorRollStageSpec(roll, hidden, tier) {
@@ -1677,7 +1677,7 @@ function fdBuildFloorRollStageSpec(roll, hidden, tier) {
     tier,
     mode: hidden ? 'hidden' : 'normal',
     total: fdNumber(roll && roll.total, 0),
-    checkName: (roll && roll.check) || '检定',
+    checkName: (roll && roll.check) || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定"),
     pace: 0.58
   }
 }
@@ -2390,15 +2390,15 @@ function fdMountImperativeFloorHeaders(ui) {
       const pendingBtn = fdEl(doc, 'button', 'fd-floor-pill')
       pendingBtn.type = 'button'
       pendingBtn.setAttribute('data-tone', 'skipped')
-      pendingBtn.title = '命运之骰正在读取本轮情境并投掷真骰…'
+      pendingBtn.title = (globalThis.__dshTavernT?.("fateDiceWidgets.f6694f0b") ?? "命运之骰正在读取本轮情境并投掷真骰…")
       const dot = fdEl(doc, 'span', 'fd-floor-dot')
       dot.setAttribute('aria-hidden', 'true')
       pendingBtn.appendChild(dot)
       const pendingIcon = fdEl(doc, 'span', 'fd-floor-pill-icon')
       pendingIcon.setAttribute('aria-hidden', 'true')
       pendingBtn.appendChild(pendingIcon)
-      pendingBtn.setAttribute('aria-label', '真骰定难中…')
-      pendingBtn.appendChild(fdEl(doc, 'span', 'fd-floor-pill-text', '🎲 真骰定难中…'))
+      pendingBtn.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDiceWidgets.c0bd68ce") ?? "真骰定难中…"))
+      pendingBtn.appendChild(fdEl(doc, 'span', 'fd-floor-pill-text', (globalThis.__dshTavernT?.("fateDiceWidgets.e0e43633") ?? "🎲 真骰定难中…")))
       headSlot.appendChild(pendingBtn)
       return
     }
@@ -2424,38 +2424,38 @@ function fdMountImperativeFloorHeaders(ui) {
     const covered = Boolean(roll && ((roll.hidden && !entry.peeked) || delayedCover))
 
     let tone = 'skipped'
-    let pillText = '真骰 · 免检定'
-    let tooltip = '点击展开命运之骰本轮详情'
+    let pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.9520f188") ?? "真骰 · 免检定")
+    let tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.4d2d7cc3") ?? "点击展开命运之骰本轮详情")
 
     if (roll) {
       tone = covered ? 'hidden' : fdTierOf(roll.tier)
       if (delayedCover) {
-        pillText = `🎲 ${roll.check || '检定'} · 待正文落定揭晓`
-        tooltip = '已设置随正文落定揭晓（点击可提前偷看，或待正文写完自动播骰）'
+        pillText = `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · 待正文落定揭晓`
+        tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.100b8732") ?? "已设置随正文落定揭晓（点击可提前偷看，或待正文写完自动播骰）")
       } else if (covered) {
-        pillText = `暗骰 · ${roll.check || '感知'} · 点按偷看`
-        tooltip = '感知/洞察暗骰（点击揭晓并展开详情）'
+        pillText = `暗骰 · ${roll.check || (globalThis.__dshTavernT?.("fateDiceWidgets.1ccc9bf6") ?? "感知")} · 点按偷看`
+        tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.f2f44163") ?? "感知/洞察暗骰（点击揭晓并展开详情）")
       } else {
         const suffix = roll.rerollMeta && roll.rerollMeta.mode === 'push'
-          ? ' · 🔥孤注'
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.c2f664bd") ?? " · 🔥孤注")
           : (roll.rerollMeta && roll.rerollMeta.mode === 'fate'
-            ? ' · ✦逆命'
-            : (roll.reusedOnRegenerate ? ' · 🔒锁骰' : ''))
-        pillText = `🎲 ${roll.check || '检定'} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
-        tooltip = `${roll.rule || '2d6'} ${roll.check || '检定'}（难度：${roll.difficultyLabel || '普通'}）· ✦ 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
+            ? (globalThis.__dshTavernT?.("fateDiceWidgets.e5e6b57f") ?? " · ✦逆命")
+            : (roll.reusedOnRegenerate ? (globalThis.__dshTavernT?.("fateDiceWidgets.c3f9edfa") ?? " · 🔒锁骰") : ''))
+        pillText = `🎲 ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${fdFormatCompactDice(roll)} · ${roll.tierLabel || ''}${suffix}`
+        tooltip = `${roll.rule || '2d6'} ${roll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")}（难度：${roll.difficultyLabel || (globalThis.__dshTavernT?.("imagePromptStructureEditor.7cda072d") ?? "普通")}）· ✦ 命运点 ${fate.points}/${fate.max}（点击展开详情与重投）`
       }
     } else if (setupReason) {
       tone = 'skipped'
-      pillText = '🎲 待配决策模型'
-      tooltip = '尚未配置决策模型 API Key（点击查看指引）'
+      pillText = (globalThis.__dshTavernT?.("fateDiceWidgets.ad590e0b") ?? "🎲 待配决策模型")
+      tooltip = (globalThis.__dshTavernT?.("fateDiceWidgets.945235e1") ?? "尚未配置决策模型 API Key（点击查看指引）")
     } else if (judged && judged.shouldRoll === false) {
       tone = 'skipped'
       const prob = Number(judged.needProbability)
       const probPart = judged.damperSync && judged.damperSync.skipped === 'scene-shift'
-        ? '场景放行'
-        : (Number.isFinite(prob) ? `免检定 ${Math.round(prob * 100)}%` : '免检定')
+        ? (globalThis.__dshTavernT?.("narrativeDamperStatus.76482998") ?? "场景放行")
+        : (Number.isFinite(prob) ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.8eb7079f", { p0: Math.round(prob * 100) }) : (`免检定 ${Math.round(prob * 100)}%`)) : (globalThis.__dshTavernT?.("fateDiceWidgets.71750058") ?? "免检定"))
       pillText = `🎲 ${probPart}`
-      tooltip = `${judged.reason || '本轮行动无显著不确定性，免于投骰'}（点击展开详情）`
+      tooltip = `${judged.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.cbb15d95") ?? "本轮行动无显著不确定性，免于投骰")}（点击展开详情）`
     }
 
     const pillBtn = fdEl(doc, 'button', 'fd-floor-pill')
@@ -2503,7 +2503,7 @@ function fdMountImperativeFloorHeaders(ui) {
 
     const panel = fdEl(doc, 'section', 'fd-root fd-floor-panel')
     panel.setAttribute('data-tone', tone)
-    panel.setAttribute('aria-label', '命运之骰本轮裁定详情')
+    panel.setAttribute('aria-label', (globalThis.__dshTavernT?.("fateDiceWidgets.dcec344e") ?? "命运之骰本轮裁定详情"))
 
     const pHead = fdEl(doc, 'div', 'fd-floor-panel-head')
     const pTitle = fdEl(
@@ -2512,15 +2512,15 @@ function fdMountImperativeFloorHeaders(ui) {
       'fd-floor-panel-title',
       activeRoll
         ? (rolls.length > 1
-          ? `命运之骰裁定（${activeIdx + 1}/${rolls.length}）· ${activeRoll.check || '行动'}检定（${activeRoll.tierLabel || '判定'}）`
-          : `命运之骰裁定 · ${activeRoll.check || '行动'}检定（${activeRoll.tierLabel || '判定'}）`)
-        : (setupReason ? '命运之骰 · 待配置决策模型' : '命运之骰 · 本轮免检定')
+          ? `命运之骰裁定（${activeIdx + 1}/${rolls.length}）· ${activeRoll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${activeRoll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`
+          : `命运之骰裁定 · ${activeRoll.check || (globalThis.__dshTavernT?.("common.8af638ba") ?? "行动")}检定（${activeRoll.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")}）`)
+        : (setupReason ? (globalThis.__dshTavernT?.("fateDiceWidgets.1fd1a29f") ?? "命运之骰 · 待配置决策模型") : (globalThis.__dshTavernT?.("fateDiceWidgets.0db1b50f") ?? "命运之骰 · 本轮免检定"))
     )
     const pTags = fdEl(doc, 'div', 'fd-floor-panel-tags')
     if (activeRoll) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', String(activeRoll.rule || '2d6')))
-    if (activeRoll && activeRoll.difficultyLabel) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `难度：${activeRoll.difficultyLabel}`))
-    if (activeRoll && activeRoll.damper) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `⛓ ${activeRoll.damper.quotaLabel || '阻尼联动'}`))
-    pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `✦ 命运点 ${fate.points}/${fate.max}`))
+    if (activeRoll && activeRoll.difficultyLabel) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b7db2bdb", { p0: activeRoll.difficultyLabel }) : (`难度：${activeRoll.difficultyLabel}`))))
+    if (activeRoll && activeRoll.damper) pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', `⛓ ${activeRoll.damper.quotaLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.28880e52") ?? "阻尼联动")}`))
+    pTags.appendChild(fdEl(doc, 'span', 'fd-floor-tag', (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`))))
     pHead.appendChild(pTitle)
     pHead.appendChild(pTags)
     panel.appendChild(pHead)
@@ -2533,7 +2533,7 @@ function fdMountImperativeFloorHeaders(ui) {
           doc,
           'button',
           'fd-multi-tab' + (idx === activeIdx ? ' is-active' : ''),
-          `#${idx + 1} ${item.check || '检定'} · ${item.hidden && !entry.peeked ? '暗骰' : (item.tierLabel || '判定')}`
+          `#${idx + 1} ${item.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} · ${item.hidden && !entry.peeked ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : (item.tierLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定"))}`
         )
         tabBtn.type = 'button'
         tabBtn.setAttribute('data-tier', tTier)
@@ -2593,29 +2593,29 @@ function fdMountImperativeFloorHeaders(ui) {
         dl.appendChild(fdEl(doc, 'dd', 'fd-turn-dd', value))
       }
       if (displayRoll.attempt) {
-        addRow('判定动作', displayRoll.attempt)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.3fa8d9fa") ?? "判定动作"), displayRoll.attempt)
       }
       if (displayRoll.autoSuccess) {
-        addRow('免骰直通', `⚡ 能力稳压「${displayRoll.difficultyLabel || '容易'}」（保底 ${displayRoll.total} ≥ 目标 ${displayRoll.target === undefined ? '—' : displayRoll.target}）· 直接达成`)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.2a26363b") ?? "免骰直通"), `⚡ 能力稳压「${displayRoll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.d293c4d7") ?? "容易")}」（保底 ${displayRoll.total} ≥ 目标 ${displayRoll.target === undefined ? '—' : displayRoll.target}）· 直接达成`)
       } else if (displayRoll.checkType === 'contest' && displayRoll.contest) {
         const c = displayRoll.contest
         const zSign = c.margin > 0 ? `+${c.margin}` : String(c.margin)
-        addRow('交锋对抗', `我方 ${displayRoll.rule || '2d6'} [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total} vs ${c.rivalName || '对手'} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`)
+        addRow((globalThis.__dshTavernT?.("common.a5e2e3b3") ?? "交锋对抗"), `我方 ${displayRoll.rule || '2d6'} [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total} vs ${c.rivalName || (globalThis.__dshTavernT?.("common.4f76b088") ?? "对手")} [${(c.rivalDice || []).join(', ')}] = ${c.rivalTotal}（差值 z = ${zSign}）`)
       } else {
         addRow(
-          '骰面算式',
-          `${displayRoll.rule || '2d6'} 原骰 [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total}（目标${displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${displayRoll.target === undefined ? '—' : displayRoll.target}）`
+          (globalThis.__dshTavernT?.("fateDiceWidgets.024fcbb1") ?? "骰面算式"),
+          (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.9672b270", { p0: displayRoll.rule || '2d6', p1: (displayRoll.dice || []).join(', '), p2: displayRoll.total, p3: displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ ', p4: displayRoll.target === undefined ? '—' : displayRoll.target }) : (`${displayRoll.rule || '2d6'} 原骰 [${(displayRoll.dice || []).join(', ')}] = ${displayRoll.total}（目标${displayRoll.rule === 'd100' ? ' ≤ ' : ' ≥ '}${displayRoll.target === undefined ? '—' : displayRoll.target}）`))
         )
       }
       const breakdown = displayRoll.modifierBreakdown || {}
       const skillBonus = fdNumber(breakdown.skillBonus ?? displayRoll.skillBonus, 0)
       addRow(
-        '能力修正',
-        `${displayRoll.check || '检定'} ${skillBonus >= 0 ? '+' : ''}${skillBonus}${displayRoll.modifier ? `（环境/基调修正 ${displayRoll.modifier > 0 ? '+' : ''}${displayRoll.modifier}）` : ''}`
+        (globalThis.__dshTavernT?.("fateDiceWidgets.439b875e") ?? "能力修正"),
+        `${displayRoll.check || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")} ${skillBonus >= 0 ? '+' : ''}${skillBonus}${displayRoll.modifier ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.b2660170", { p0: displayRoll.modifier > 0 ? '+' : '', p1: displayRoll.modifier }) : (`（环境/基调修正 ${displayRoll.modifier > 0 ? '+' : ''}${displayRoll.modifier}）`)) : ''}`
       )
       const factors = fdCollectResistanceFactors(displayRoll)
       if (factors.length) {
-        dl.appendChild(fdEl(doc, 'dt', 'fd-turn-dt', '外部阻力'))
+        dl.appendChild(fdEl(doc, 'dt', 'fd-turn-dt', (globalThis.__dshTavernT?.("fateDiceWidgets.cc179c2c") ?? "外部阻力")))
         const ddFactors = fdEl(doc, 'dd', 'fd-turn-dd')
         const row = fdEl(doc, 'div', 'fd-factor-row')
         factors.forEach(f => row.appendChild(fdEl(doc, 'span', 'fd-factor-chip', `${f.label} ${f.delta}`)))
@@ -2626,28 +2626,28 @@ function fdMountImperativeFloorHeaders(ui) {
       if (damper) {
         const quota = damper.quota || damper.quotaSync || ''
         addRow(
-          '叙事阻尼器',
-          `${damper.applied === false ? '未联动' : '双向联动'}${quota ? ` · 配额 ${quota}` : ''}${damper.reason ? ` · ${damper.reason}` : ''}`
+          (globalThis.__dshTavernT?.("common.55081499") ?? "叙事阻尼器"),
+          `${damper.applied === false ? (globalThis.__dshTavernT?.("fateDiceWidgets.9734c667") ?? "未联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.86cd6a9d") ?? "双向联动")}${quota ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.50b34f89", { p0: quota }) : (` · 配额 ${quota}`)) : ''}${damper.reason ? ` · ${damper.reason}` : ''}`
         )
       }
-      addRow('难度理由', `${displayRoll.difficultyLabel || '判定'} · ${displayRoll.reason || 'AI 综合评定'}`)
+      addRow((globalThis.__dshTavernT?.("fateDiceWidgets.9225f6ca") ?? "难度理由"), `${displayRoll.difficultyLabel || (globalThis.__dshTavernT?.("fateDiceWidgets.b6cb2164") ?? "判定")} · ${displayRoll.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.51f0e09e") ?? "AI 综合评定")}`)
       const deltaText = fdFormatProfileChanges(record.profileChanges)
       if (deltaText) {
-        addRow('能力演进', `✦ ${deltaText}`)
+        addRow((globalThis.__dshTavernT?.("fateDiceWidgets.1404c3e8") ?? "能力演进"), `✦ ${deltaText}`)
       }
       panel.appendChild(dl)
 
       const rerollState = record.rerollState && typeof record.rerollState === 'object'
         ? record.rerollState
-        : { allowed: false, reason: '本轮骰点已锁定' }
+        : { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定") }
 
       if (isStreaming) {
-        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', '⏳ 正文正在按上述真骰结果生成；生成完成后可在此执行逆命重投或孤注一掷'))
+        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', (globalThis.__dshTavernT?.("fateDiceWidgets.db85651d") ?? "⏳ 正文正在按上述真骰结果生成；生成完成后可在此执行逆命重投或孤注一掷")))
       } else if (rerollState.allowed) {
         const bar = fdEl(doc, 'div', 'fd-reroll-bar is-compact')
         const prompt = fdEl(doc, 'div', 'fd-reroll-prompt')
-        prompt.appendChild(fdEl(doc, 'span', '', '⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）'))
-        prompt.appendChild(fdEl(doc, 'span', 'fd-hint', '蓄力移出按钮可取消 · 重投后点「重新生成正文」生效'))
+        prompt.appendChild(fdEl(doc, 'span', '', (globalThis.__dshTavernT?.("fateDiceWidgets.e4198e70") ?? "⚡ 点按即投 · 长按按钮可蓄力聚能（每轮限 1 次）")))
+        prompt.appendChild(fdEl(doc, 'span', 'fd-hint', (globalThis.__dshTavernT?.("fateDiceWidgets.0b109949") ?? "蓄力移出按钮可取消 · 重投后点「重新生成正文」生效")))
         bar.appendChild(prompt)
 
         const grid = fdEl(doc, 'div', 'fd-reroll-grid')
@@ -2670,22 +2670,22 @@ function fdMountImperativeFloorHeaders(ui) {
                   roll: nextRoll,
                   rolls: Array.isArray(data.rolls) && data.rolls.length ? data.rolls : [nextRoll],
                   fate: data.fate || fate,
-                  rerollState: data.rerollState || { allowed: false, reason: '本轮已重投锁定（每轮限 1 次）' }
+                  rerollState: data.rerollState || { allowed: false, reason: (globalThis.__dshTavernT?.("fateDiceWidgets.b4b80d39") ?? "本轮已重投锁定（每轮限 1 次）") }
                 }
                 fdRememberTurnRecord(activeId, effectiveTurn, entry.record)
                 /* 重投同样是「结果一到就投」：中央爆发，胶囊里只更新静态骰面 */
                 fdPlayFloorRollAnim(entry.article, entry, animRoll, entry.record.animation, { power })
                 entry.rerollHint = data.mode === 'push'
-                  ? '🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情'
-                  : '✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情'
+                  ? (globalThis.__dshTavernT?.("fateDiceWidgets.b34bdf32") ?? "🔥 已孤注一掷并同步配额！现在点下方「重新生成正文」即可按新结果与代价改写剧情")
+                  : (globalThis.__dshTavernT?.("fateDiceWidgets.4876ae9b") ?? "✦ 已消耗 1 点命运点逆命重投！现在点下方「重新生成正文」即可按新点数改写剧情")
               } else {
                 if (data && data.rerollState) {
                   entry.record = { ...(entry.record || {}), fate: data.fate || fate, rerollState: data.rerollState }
                 }
-                entry.rerollHint = (data && data.error) || (res && res.error) || '当前条件不允许重投'
+                entry.rerollHint = (data && data.error) || (res && res.error) || (globalThis.__dshTavernT?.("fateDiceWidgets.1fca7faf") ?? "当前条件不允许重投")
               }
             })
-            .catch(() => { entry.rerollHint = '手动重投失败' })
+            .catch(() => { entry.rerollHint = (globalThis.__dshTavernT?.("fateDiceWidgets.2bdbbbd9") ?? "手动重投失败") })
             .finally(() => {
               entry.rerolling = false
               renderEntry(entry)
@@ -2716,30 +2716,30 @@ function fdMountImperativeFloorHeaders(ui) {
           const maxPoints = fdNumber(rerollState.fateMax, fate.max)
           grid.appendChild(buildRerollBtn(
             'is-fate',
-            entry.rerolling ? '⏳ 重投中…' : '✦ 逆命重投',
-            `-1 点 · 余 ${remPoints}/${maxPoints} ▸`,
-            '无恶化与挂彩惩罚 · 长按按钮可聚能蓄力',
-            '消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活 3D 星晶旋涡蓄力，移出取消）',
+            entry.rerolling ? (globalThis.__dshTavernT?.("fateDiceWidgets.23868204") ?? "⏳ 重投中…") : (globalThis.__dshTavernT?.("fateDiceWidgets.538bfbb1") ?? "✦ 逆命重投"),
+            (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.920e6b5e", { p0: remPoints, p1: maxPoints }) : (`-1 点 · 余 ${remPoints}/${maxPoints} ▸`)),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.3c3e3016") ?? "无恶化与挂彩惩罚 · 长按按钮可聚能蓄力"),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.21be8638") ?? "消耗 1 点命运点稳妥重掷（点按即投；长按按钮激活 3D 星晶旋涡蓄力，移出取消）"),
             'fate'
           ))
         }
 
         grid.appendChild(buildRerollBtn(
           'is-push',
-          entry.rerolling ? '⏳ 搏命中…' : '🔥 孤注一掷',
-          '0 点 · 成王败寇 ▸',
-          '败则恶化大失败 · 长按按钮可熔炉蓄力',
-          '不耗命运点强行一搏（点按即投；长按按钮激活 3D 焚天熔炉蓄力，移出取消）',
+          entry.rerolling ? (globalThis.__dshTavernT?.("fateDiceWidgets.79e77fba") ?? "⏳ 搏命中…") : (globalThis.__dshTavernT?.("fateDiceWidgets.f7504aee") ?? "🔥 孤注一掷"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.62a1cbf9") ?? "0 点 · 成王败寇 ▸"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.5105693b") ?? "败则恶化大失败 · 长按按钮可熔炉蓄力"),
+          (globalThis.__dshTavernT?.("fateDiceWidgets.ef6df746") ?? "不耗命运点强行一搏（点按即投；长按按钮激活 3D 焚天熔炉蓄力，移出取消）"),
           'push'
         ))
 
         bar.appendChild(grid)
-        bar.appendChild(fdEl(doc, 'div', 'fd-reroll-foot', entry.rerollHint || '直接点「重新生成正文」将强制复用原骰点；不重投认栽可攒回命运点'))
+        bar.appendChild(fdEl(doc, 'div', 'fd-reroll-foot', entry.rerollHint || (globalThis.__dshTavernT?.("fateDiceWidgets.e80234c2") ?? "直接点「重新生成正文」将强制复用原骰点；不重投认栽可攒回命运点")))
         panel.appendChild(bar)
       } else if (entry.rerollHint) {
         panel.appendChild(fdEl(doc, 'div', 'fd-reroll-done is-compact', entry.rerollHint))
       } else {
-        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', `🔒 ${rerollState.reason || '本轮骰点已锁定'}`))
+        panel.appendChild(fdEl(doc, 'div', 'fd-reroll-status is-compact', `🔒 ${rerollState.reason || (globalThis.__dshTavernT?.("fateDiceWidgets.84e40b35") ?? "本轮骰点已锁定")}`))
       }
     } else {
       panel.appendChild(fdEl(
@@ -2747,8 +2747,8 @@ function fdMountImperativeFloorHeaders(ui) {
         'div',
         'fd-hint',
         setupReason
-          ? '请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。'
-          : ((judged && judged.reason) || '本轮行动无显著不确定性，免于投骰。')
+          ? (globalThis.__dshTavernT?.("fateDiceWidgets.fc5cebd8") ?? "请前往酒馆「设置 › 叙事阻尼器」填写决策模型与 API Key，配好后即可自动定难并投掷真骰。")
+          : ((judged && judged.reason) || (globalThis.__dshTavernT?.("fateDiceWidgets.ee990ed0") ?? "本轮行动无显著不确定性，免于投骰。"))
       ))
     }
 
@@ -3032,37 +3032,37 @@ function StatusDiceSection(props) {
 
   return h('div', { className: 'fd-root fd-status' },
     h('div', { className: 'fd-badge-row' },
-      h(FdBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? '🎲 已开启' : '🎲 已关闭'),
+      h(FdBadge, { tone: enabled ? 'ok' : 'off' }, enabled ? (globalThis.__dshTavernT?.("fateDiceWidgets.f661e419") ?? "🎲 已开启") : (globalThis.__dshTavernT?.("fateDiceWidgets.3bca4a14") ?? "🎲 已关闭")),
       h(FdBadge, { tone: judgeReady ? 'ok' : 'warn' },
         judgeReady
-          ? `⚡ 决策模型 ${current.judgeStatus.provider || '就绪'}`
-          : '⚠️ 待配决策模型'),
+          ? `⚡ 决策模型 ${current.judgeStatus.provider || (globalThis.__dshTavernT?.("fateDiceWidgets.b796f2d4") ?? "就绪")}`
+          : (globalThis.__dshTavernT?.("fateDiceWidgets.08b9335b") ?? "⚠️ 待配决策模型")),
       h(FdBadge, { tone: current.damper && current.damper.linkage ? 'ok' : 'off' },
-        current.damper && current.damper.linkage ? '⛓ 阻尼联动' : '⛓ 阻尼未联动'),
-      h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, `✦ 命运点 ${fate.points}/${fate.max}`)),
+        current.damper && current.damper.linkage ? (globalThis.__dshTavernT?.("fateDiceWidgets.9a421c0a") ?? "⛓ 阻尼联动") : (globalThis.__dshTavernT?.("fateDiceWidgets.2df54670") ?? "⛓ 阻尼未联动")),
+      h(FdBadge, { tone: fate.points > 0 ? 'ok' : 'warn' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceWidgets.254b2fa6", { p0: fate.points, p1: fate.max }) : (`✦ 命运点 ${fate.points}/${fate.max}`)))),
     !enabled
       ? h('div', { className: 'fd-guide-banner is-lite', role: 'note' },
         h('div', { className: 'fd-guide-banner-step' },
-          '在「命运之骰」面板标题旁可开启检定'))
+          (globalThis.__dshTavernT?.("fateDiceWidgets.21a272e2") ?? "在「命运之骰」面板标题旁可开启检定")))
       : (judgeReady
         ? null
         : h('div', { className: 'fd-guide-banner is-lite', role: 'note' },
           h('div', { className: 'fd-guide-banner-step' },
-            '需前往「设置 › 叙事阻尼器」配置决策模型与 API Key 后方可启用 AI 自动检定'))),
+            (globalThis.__dshTavernT?.("fateDiceWidgets.6ce1e356") ?? "需前往「设置 › 叙事阻尼器」配置决策模型与 API Key 后方可启用 AI 自动检定")))),
     h('div', { className: 'fd-stat-grid' },
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.total || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '累计检定')),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("common.f81a7446") ?? "累计检定"))),
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.good || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '大成功+成功')),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceWidgets.92d666db") ?? "大成功+成功"))),
       h('div', { className: 'fd-stat-cell' },
         h('span', { className: 'fd-stat-num' }, String(stats.bad || 0)),
-        h('span', { className: 'fd-stat-lbl' }, '代价+失手'))),
+        h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceWidgets.971d9cb1") ?? "代价+失手")))),
     recent.length
       ? h('div', { className: 'fd-list' },
         recent.map(item => h('div', { key: `${item.turn}-${item.rolledAt}`, className: 'fd-list-item' },
-          h('span', null, `第 ${item.turn} 轮 · ${item.check}`),
-          h('span', { className: 'fd-hint' }, item.hidden ? '暗骰' : `${item.total} ${item.tierLabel}`))))
-      : h('div', { className: 'fd-hint' }, '本局尚无检定记录，发送一轮行动后开始记录'))
+          h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.7eea25f7", { p0: item.turn, p1: item.check }) : (`第 ${item.turn} 轮 · ${item.check}`))),
+          h('span', { className: 'fd-hint' }, item.hidden ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : `${item.total} ${item.tierLabel}`))))
+      : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.06acebdd") ?? "本局尚无检定记录，发送一轮行动后开始记录")))
 }

@@ -2,7 +2,7 @@ import {STORY_ROW_FIELDS} from './chat-field-transaction.js'
 import {createHash} from 'node:crypto'
 import {ScenePrefixHash} from './scene-prefix-hash.js'
 import {latestTavernMessageVariableSnapshot,projectTavernHelperContext,projectTavernHelperMessage,tavernMessageVariableSnapshot} from './tavern-helper-context.js'
-import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState} from './chat-session-state.js'
+import {projectSessionMessage,projectChatSessionState,projectSceneImageState,projectDisplayRuntimeState,sessionStateHeaderFields,displayRuntimeHeaderFields,sceneImageHeaderFields} from './chat-session-state.js'
 import {createScopedMessages} from './scoped-messages.js'
 import {createBufferedJsonRecords} from './buffered-json-records.js'
 import path from 'node:path'
@@ -12,6 +12,8 @@ import {createIncrementalJsonState,createDecodedJsonCache} from './incremental-j
 import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
 import {isMobileRuntime} from './mobile-runtime.js'
+import {normalizeJsonCopy} from './copy-json-tree.js'
+import {freezeJson} from './freeze-json.js'
 
 const pointer=parts=>parts.length?'/'+parts.map(part=>String(part).replace(/~/g,'~0').replace(/\//g,'~1')).join('/'):''
 const failure=(code,message)=>Object.assign(new Error(message),{code})
@@ -19,7 +21,7 @@ const header=({messages,...value})=>value
 // Same JSON contract as the state tree. A value the JSON round-trip cannot
 // reproduce (undefined member, NaN, Date, class instance) is normalized to what
 // the store would read back instead of aborting the whole chat transaction.
-const jsonValue=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value))
+const jsonValue=value=>value===undefined?undefined:normalizeJsonCopy(value)
 const CHANGE_WINDOW=64
 const WORLD_SOURCE_FIELDS=new Set(['variables','swipeId','role','tavernRole'])
 
@@ -55,7 +57,7 @@ export async function mapRead(values,read,newestFirst=false){
  */
 export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
  const mobile=isMobileRuntime()
- const summaryEntryMax=(mobile?4:8)*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?8:24)*1024*1024
+ const summaryEntryMax=8*1024*1024,summaryCountMax=12,summaryBytesMax=(mobile?16:24)*1024*1024
  const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
  const summaryCache=new Map(),summaryLoads=new Map()
@@ -109,7 +111,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  // Share one bounded decoded cache across conversations; sidebar/background
  // reads must not evict the active game's entire decoder. Public reads remain
  // detached and every request resolves the authoritative head from disk.
- const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?32:128)*1024*1024)
+ const decodedCache=createDecodedJsonCache(decodedCacheBytes??(mobile?64:128)*1024*1024)
  function tree(id,{shared=false}={}){
   // Tree operations never mutate stored nodes. Reuse the page store's bounded
   // immutable cache; public projections detach, while the journal's private
@@ -178,14 +180,15 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const t=tree(id,{shared}),root=view.state.chatHeaderRef
   // Cache resource fields independently: a new task revision must not retain
   // another whole header containing the same large card and evict the card.
-  const complete=!Array.isArray(fields)&&fields!=='settlement'
+  const projection=fields==='settlement'||fields==='helper'?fields:null
+  const complete=!Array.isArray(fields)&&!projection
   const result={}
   const paths=Array.isArray(fields)?fields:await t.keys(root)
   const selected=paths.map(field=>({field,parts:complete?[field]:String(field).split('.').filter(Boolean)}))
-   .filter(({parts})=>parts.length&&parts[0]!=='messages'&&(complete||!parts.some(part=>['__proto__','prototype','constructor'].includes(part))))
+   .filter(({parts})=>parts.length&&parts[0]!=='messages'&&(projection!=='helper'||parts[0]!=='foregroundFrames')&&(complete||!parts.some(part=>['__proto__','prototype','constructor'].includes(part))))
   const values=await mapRead(selected,async({field,parts})=>{
    let value
-   if(fields==='settlement'&&field==='timeline'&&await t.type(root,'/timeline')==='object'){
+   if(projection&&field==='timeline'&&await t.type(root,'/timeline')==='object'){
     value={}
     for(const key of await t.keys(root,'/timeline'))if(key!=='checkpoints')Object.defineProperty(value,key,{value:await t.get(root,pointer(['timeline',key])),enumerable:true,writable:true,configurable:true})
     value.checkpoints=[]
@@ -203,7 +206,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  }
  // A window is explicitly NOT a writable Chat: coordinates refer to the pinned
  // full archive, while chat.messages contains only this bounded page.
- async function readWindow(id,{limit=48,before,revision,stamp,includeCheckpoints=false,requirePartial=false,fields,messageFields}={}){
+ async function readWindow(id,{limit=48,before,revision,stamp,includeCheckpoints=false,requirePartial=false,fields,messageFields,readOnly=false}={}){
   if(!Number.isSafeInteger(limit)||limit<1||limit>500)throw Error('Invalid history window limit')
   const view=await headAtRevision(id,revision??Infinity,stamp)
   if(!view)return null
@@ -213,12 +216,15 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   // Opening callers fall back to the complete view when no history is omitted.
   // Reject using pinned metadata before materializing the card and worldbook.
   if(requirePartial && from===0)return null
-  const chat=await selectedHeader(id,view,fields ?? (includeCheckpoints?undefined:'settlement')),t=tree(id)
+  const chat=await selectedHeader(id,view,fields ?? (includeCheckpoints?undefined:'settlement')),t=tree(id,{shared:readOnly})
   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit})
   chat.messages=[]
   const paths=messageFields?.map(field=>pointer(field.split('.')))
-  chat.messages=await mapRead(page.messages,row=>paths===undefined
-   ? t.get(row.message.runtimeRef) : t.getFields(row.message.runtimeRef,paths),true)
+  chat.messages=await mapRead(page.messages,async row=>{
+   const item=paths===undefined ? await t.get(row.message.runtimeRef) : await t.getFields(row.message.runtimeRef,paths)
+   return readOnly ? freezeJson(item) : item
+  },true)
+  if(readOnly)Object.freeze(chat.messages)
   return {chat,messageCount:view.messageCount,from,to:end-1,revision:view.state.chatRevision,stamp:snapshotStamp(view),worldMessage:view.state.worldMessage??null,
    worldMessageUid:view.state.worldMessageUid??null,worldSwipe:view.state.worldSwipe,
    ...(messageFields===undefined?{}:{messageFields:[...messageFields]})}
@@ -379,7 +385,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readHelperContext(id,range){
   const view=await headAtRevision(id,range?.revision??Infinity)
   if(!view)return null
-  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'settlement'),t=tree(id)
+  const chat=await selectedHeader(id,view,range?['id','sessionId','_storageRevision','backgroundConfigVersion','conversationFeaturesVersion']:'helper'),t=tree(id,{shared:true})
   const from=range?Math.max(0,Number(range.from)||0):0
   const to=range?Math.min(view.messageCount-1,Number.isSafeInteger(Number(range.to))?Number(range.to):view.messageCount-1):view.messageCount-1
   if(!Number.isSafeInteger(from))throw Error('消息楼层不存在: '+from)
@@ -468,7 +474,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const view=await headAtRevision(id,options.revision??Infinity)
   if(!view)return null
   if(!view.state.sceneIndexRef||view.state.sceneIndexRevision!==view.state.chatRevision)return undefined
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','backgroundConfigVersion','conversationFeaturesVersion'])
+  const chat=await selectedHeader(id,view,[...sceneImageHeaderFields,'_storageRevision'])
   const t=tree(id),targets={},root=view.state.sceneIndexRef
   for(const turn of new Set(options.turns)){
    if(!Number.isSafeInteger(turn)||turn<1)continue
@@ -492,7 +498,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   }
   const view=await headAtRevision(id,options?.revision??Infinity)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','mode','backgroundConfigVersion','conversationFeaturesVersion'])
+  const chat=await selectedHeader(id,view,sceneImageHeaderFields)
   const t=tree(id),messages=new Array(view.messageCount)
   let cursor=view.snapshotCursor
   while(cursor){
@@ -518,7 +524,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readDisplayRuntimeState(id,turn){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','backgroundConfigVersion','conversationFeaturesVersion','updatedAt','rollbackUndo'])
+  const chat=await selectedHeader(id,view,displayRuntimeHeaderFields)
   const t=tree(id),root=view.state.sceneIndexRef
   const display=root&&view.state.sceneIndexRevision===view.state.chatRevision&&view.state.displayIndexRevision===view.state.chatRevision?await t.get(root,'/display'):null
   if(display?.complete===true){
@@ -543,10 +549,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
  async function readSessionState(id,options={}){
   const view=await head(id)
   if(!view)return null
-  const chat=await selectedHeader(id,view,['id','sessionId','_storageRevision','mode','cardPath','cardContextRevision',
-   'backgroundConfigVersion','conversationFeaturesVersion','backgroundTasks','disabledWritingSkills','contextCompaction','updatedAt','timeline','candidateAgent',
-   'cardName','requestMode','statusBarPlacement','statusSections','webSearchEnabled','candidates','taskMailbox','regenInProgress','settleError','scriptState',
-   'hiddenDshErrorTurns','suppressedDshTurns','replacingDshTurns','failedRegenerationTarget','regeneratedDshTurns','tavernHelperLifecycleRevision','importHistory','rollbackUndo','pendingMvuSettlement'])
+  const chat=await selectedHeader(id,view,sessionStateHeaderFields)
   if(Object.values(chat.timeline?.operations??{}).some(op=>op?.kind==='body'&&op.status==='foreground-completed'))return projectChatSessionState((await read(id)).chat,{detach:false})
   // Cached rows never leave this module: full projections detach them below,
   // scoped projections clone each row on access. Snapshot identity pins validity.
@@ -718,8 +721,10 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    if(position===old.position)return null // needs an earlier world lookup
   }
   const next={...nextHeader,messages:createScopedMessages(nextCount,rows)}
-  const saved=await write(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
-  return {...saved,chat:{...nextHeader,messages:[]}}
+  const {saved,sourceUidChanges}=await commitWrite(id,result({...originalHeader,messages:[]},view),next,normalized,assertCurrent,{old,selected})
+  // The caller's cached Chat replays its own changes; it also needs the source
+  // messageUid this commit stamped, or the cache and disk diverge.
+  return {...saved,chat:{...nextHeader,messages:[]},sourceUidChanges}
  }
  async function readWorldSnapshot(id){
   const view=await head(id)
@@ -756,9 +761,10 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   await domain.create(id,{world:selected.world,messages:rows,metadata:{runtimeLayout:1,...(migration?{legacyInitialRevision:chat._storageRevision}: {})},runtimeState:{displayIndexRevision:chat._storageRevision,sceneIndexRevision:chat._storageRevision,sceneIndexRef,chatHeaderRef,chatRevision:chat._storageRevision,worldMessage:selected.position,worldMessageUid:selected.messageUid,worldSwipe:selected.swipe}},{assertCurrent,verifyBeforePublish:verifyBeforePublish?async snapshotId=>verifyBeforePublish((await read(id,Infinity,snapshotId)).chat):undefined})
   return result(chat,await head(id))
  }
- async function write(id,stored,next,changes,assertCurrent,worldSelection){
+ async function write(...args){return (await commitWrite(...args)).saved}
+ async function commitWrite(id,stored,next,changes,assertCurrent,worldSelection){
   const batch=createBufferedJsonRecords({read:ref=>pages.readRecord(id,ref),writeMany:(values,refs)=>pages.writeRecords(id,values,refs)})
-  const view=stored.native.view,t=batch.tree,grouped=new Map(),headChanges=[]
+  const view=stored.native.view,t=batch.tree,grouped=new Map(),headChanges=[],sourceUidChanges=[]
   let from=Infinity
   for(const change of changes){
    if(!change.path.length){from=0;headChanges.splice(0,headChanges.length,{op:'set',path:[],value:header(next)});continue}
@@ -801,23 +807,32 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const producesSnapshot=selected.position!==null&&(selected.position>=retained||(grouped.get(selected.position)??[]).some(snapshotMutation))
    if(!producesSnapshot)selected={...old,world:withCurrentPosture(old.world)}
   }
+  const rowOverrides=new Map()
   if(selected.position!==null){
    const sourceRow=next.messages[selected.position]
    if(sourceRow){
-    const source=ensureMessageUid(sourceRow,selected.position,old.position===selected.position?old.messageUid:selected.messageUid)
-    selected.messageUid=source.messageUid
-    if(source.created&&selected.position<retained){
-     if(!grouped.has(selected.position))grouped.set(selected.position,[])
-     grouped.get(selected.position).push({op:'set',path:['messageUid'],value:source.messageUid})
+    const preferred=old.position===selected.position?old.messageUid:selected.messageUid
+    const created=!validMessageUid(sourceRow.messageUid)
+    const messageUid=created?(validMessageUid(preferred)?preferred:legacyMessageUid(sourceRow,selected.position)):sourceRow.messageUid
+    selected.messageUid=messageUid
+    if(created){
+     if(Object.isExtensible(sourceRow))sourceRow.messageUid=messageUid
+     else rowOverrides.set(selected.position,{...sourceRow,messageUid})
+     sourceUidChanges.push({op:'set',path:['messages',selected.position,'messageUid'],value:messageUid})
+     if(selected.position<retained){
+      if(!grouped.has(selected.position))grouped.set(selected.position,[])
+      grouped.get(selected.position).push({op:'set',path:['messageUid'],value:messageUid})
+     }
     }
    }else if(!validMessageUid(selected.messageUid))throw Error('Missing world message uid')
   }else selected.messageUid??=null
+  const rowAt=position=>rowOverrides.get(position)??next.messages[position]
   for(const [position,mutations] of grouped){
    if(position>=retained)continue
    const previous=(await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:position+1},limit:1})).messages[0].message
-   edits.push({position,message:await encode(id,next.messages[position],previous,mutations,t)})
+   edits.push({position,message:await encode(id,rowAt(position),previous,mutations,t)})
   }
-  for(let position=retained;position<next.messages.length;position++)append.push(await encode(id,next.messages[position],undefined,undefined,t))
+  for(let position=retained;position<next.messages.length;position++)append.push(await encode(id,rowAt(position),undefined,undefined,t))
   const changedMessageIndices=edits.map(edit=>edit.position)
   let sceneFrom=from
   for(const [position,mutations] of grouped)if(mutations.some(change=>!change.path.length||STORY_ROW_FIELDS.includes(change.path[0])))sceneFrom=Math.min(sceneFrom,position)
@@ -864,7 +879,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const extraRecords=[...flushed.refs.map((ref,i)=>({ref,value:flushed.values[i]})),{ref:changeBlock.ref,value:changeFrame,bytes:changeBlock.bytes}]
   await pages.commit(id,{expectedRevision:view.revision,state,edits,append,truncateTo:retained,extraRecords,
    records:[['chat-revision:'+stored.revision,view.snapshotCursor.snapshotId],['chat-change:'+next._storageRevision,changeBlock.ref]]},{assertCurrent})
-  return result(next,await head(id))
+  return {saved:result(next,await head(id)),sourceUidChanges}
  }
  // Physically drop revisions nothing can reach any more. `retain(revision)`
  // names the revisions rollback, undo, recovery and forks still need; the

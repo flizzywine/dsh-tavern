@@ -5,8 +5,8 @@
 // the old value one click away. Object values render as nested key/value lists. Upstream's TavernMvuReceipt stays untouched for the
 // non-play views; this only replaces what the fork dialog renders.
 
-const VARIABLE_OPERATION_TAGS = { insert: "新增", add: "新增", delete: "删除", remove: "删除", move: "移动" };
-const VARIABLE_MISSING = "（不存在）";
+const VARIABLE_OPERATION_TAGS = { insert: (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"), add: (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"), delete: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), remove: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), move: (globalThis.__dshTavernT?.("common.591f3aa5") ?? "移动") };
+const VARIABLE_MISSING = (globalThis.__dshTavernT?.("variableReceipt.7e10add3") ?? "（不存在）");
 const VARIABLE_HIDDEN_ROOTS = /^\/(?:delta_data|display_data|schema)(?:\/|$)/;
 
 function variableText(value) {
@@ -28,7 +28,7 @@ function variableSegmentName(segment) {
 // { section, trail, key } for a change path. Array items read as "可能出现的敌人 #2".
 function variableLabel(path) {
     const segments = variableSegments(path);
-    if (!segments.length) return { section: "", trail: [], key: "全部变量" };
+    if (!segments.length) return { section: "", trail: [], key: (globalThis.__dshTavernT?.("variableReceipt.4643f06e") ?? "全部变量") };
     let key = segments.pop();
     if (/^\d+$/.test(key) && segments.length) key = segments.pop() + " #" + (Number(key) + 1);
     const section = segments.length ? segments.shift() : "";
@@ -111,7 +111,7 @@ function variableNumber(text) {
 function variableTree(h, value, depth) {
     if (value === null || typeof value !== "object") return variableText(value);
     const entries = Array.isArray(value) ? value.map(function (item, index) { return ["#" + (index + 1), item]; }) : Object.entries(value);
-    if (!entries.length) return Array.isArray(value) ? "（空列表）" : "（空）";
+    if (!entries.length) return Array.isArray(value) ? (globalThis.__dshTavernT?.("variableReceipt.0b74aec2") ?? "（空列表）") : (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）");
     if (Array.isArray(value) && value.every(function (item) { return item === null || typeof item !== "object"; })) return value.map(variableText).join("、");
     if (depth >= 4) return JSON.stringify(value);
     return h("dl", { className: "fork-var-object" }, entries.flatMap(function (entry, index) {
@@ -133,9 +133,9 @@ function VariableValue(props) {
         const hidden = change.hidden;
         if (hidden.mode === "tiered") {
             if (!hidden.afterTier) return h("div", { className: "fork-var-value", "data-kind": "removed", "data-hidden-mode": "tiered" },
-                h("span", { className: "fork-var-old" }, hidden.beforeTier || "（空）"), h("span", { className: "fork-var-tag", "data-mark": "removed" }, "已移除"));
+                h("span", { className: "fork-var-old" }, hidden.beforeTier || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")), h("span", { className: "fork-var-tag", "data-mark": "removed" }, (globalThis.__dshTavernT?.("variableReceipt.4e5c4958") ?? "已移除")));
             if (!hidden.beforeTier) return h("div", { className: "fork-var-value", "data-kind": "added", "data-hidden-mode": "tiered" },
-                h("span", { className: "fork-var-new" }, hidden.afterTier), h("span", { className: "fork-var-tag", "data-mark": "added" }, "新增"));
+                h("span", { className: "fork-var-new" }, hidden.afterTier), h("span", { className: "fork-var-tag", "data-mark": "added" }, (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增")));
             if (hidden.crossed) {
                 const arrowBadge = hidden.direction === "up" ? (hidden.strength === "major" ? "↑↑" : "↑") : hidden.direction === "down" ? (hidden.strength === "major" ? "↓↓" : "↓") : "";
                 return h("div", { className: "fork-var-value", "data-kind": "short", "data-hidden-mode": "tiered" },
@@ -143,17 +143,17 @@ function VariableValue(props) {
                     h("span", { className: "fork-var-new" }, hidden.afterTier),
                     arrowBadge ? h("span", { className: "fork-var-delta", "data-sign": hidden.direction }, arrowBadge) : null);
             }
-            const trendText = hidden.direction === "up" ? (hidden.strength === "major" ? "大幅上升 ↑↑" : "略有上升 ↑")
-                : hidden.direction === "down" ? (hidden.strength === "major" ? "大幅下降 ↓↓" : "略有下降 ↓") : "";
+            const trendText = hidden.direction === "up" ? (hidden.strength === "major" ? (globalThis.__dshTavernT?.("variableReceipt.af52b446") ?? "大幅上升 ↑↑") : (globalThis.__dshTavernT?.("variableReceipt.d226a3cf") ?? "略有上升 ↑"))
+                : hidden.direction === "down" ? (hidden.strength === "major" ? (globalThis.__dshTavernT?.("variableReceipt.6ec9b93e") ?? "大幅下降 ↓↓") : (globalThis.__dshTavernT?.("variableReceipt.1706cb2e") ?? "略有下降 ↓")) : "";
             return h("div", { className: "fork-var-value", "data-kind": "short", "data-hidden-mode": "tiered" },
                 h("span", { className: "fork-var-new" }, hidden.afterTier),
                 trendText ? h("span", { className: "fork-var-delta", "data-sign": hidden.direction }, trendText)
-                    : h("span", { className: "fork-var-tag", "data-mark": "masked" }, "已发生变化"));
+                    : h("span", { className: "fork-var-tag", "data-mark": "masked" }, (globalThis.__dshTavernT?.("variableReceipt.ab8eb95f") ?? "已发生变化")));
         }
         return h("div", { className: "fork-var-value", "data-kind": "short", "data-hidden-mode": hidden.mode || "masked" },
             hidden.direction
                 ? h("span", { className: "fork-var-delta", "data-sign": hidden.direction }, String(hidden.text || ""))
-                : h("span", { className: "fork-var-tag", "data-mark": hidden.after === "" ? "removed" : "masked" }, String(hidden.text || "已发生变化")));
+                : h("span", { className: "fork-var-tag", "data-mark": hidden.after === "" ? "removed" : "masked" }, String(hidden.text || (globalThis.__dshTavernT?.("variableReceipt.ab8eb95f") ?? "已发生变化"))));
     }
     const before = variableText(change.before), after = variableText(change.after);
     const operation = String(change.operation || "");
@@ -163,9 +163,9 @@ function VariableValue(props) {
     const removed = operation === "delete" || operation === "remove" || (before !== "" && after === "");
     const added = !removed && (VARIABLE_OPERATION_TAGS[operation] === "新增" || before === "");
     if (removed) return h("div", { className: "fork-var-value", "data-kind": "removed" },
-        h("span", { className: "fork-var-old" }, before || "（空）"), h("span", { className: "fork-var-tag", "data-mark": "removed" }, operation === "delete" || operation === "remove" ? "已删除" : "已清空"));
+        h("span", { className: "fork-var-old" }, before || (globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")), h("span", { className: "fork-var-tag", "data-mark": "removed" }, operation === "delete" || operation === "remove" ? (globalThis.__dshTavernT?.("common.fb5fe1e2") ?? "已删除") : (globalThis.__dshTavernT?.("variableReceipt.f8a66770") ?? "已清空")));
     if (added) return h("div", { className: "fork-var-value", "data-kind": "added" },
-        variableRich(h, after, "fork-var-new"), h("span", { className: "fork-var-tag", "data-mark": "added" }, "新增"));
+        variableRich(h, after, "fork-var-new"), h("span", { className: "fork-var-tag", "data-mark": "added" }, (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增")));
     const beforeNumber = variableNumber(before), afterNumber = variableNumber(after);
     if (beforeNumber !== null && afterNumber !== null) {
         const delta = Math.round((afterNumber - beforeNumber) * 1000) / 1000;
@@ -183,11 +183,11 @@ function VariableValue(props) {
         h("span", { className: "fork-var-old" }, before), h("span", { className: "fork-var-new" }, after));
     return h("div", { className: "fork-var-value", "data-kind": "long" },
         variableRich(h, after, "fork-var-new"),
-        h("details", { className: "fork-var-before" }, h("summary", null, "之前"), variableRich(h, before, "fork-var-old")));
+        h("details", { className: "fork-var-before" }, h("summary", null, (globalThis.__dshTavernT?.("variableReceipt.d1aa62c0") ?? "之前")), variableRich(h, before, "fork-var-old")));
 }
 
 function variableMark(h, mark) {
-    return mark ? h("span", { className: "fork-var-tag", "data-mark": mark }, mark === "added" ? "新增" : "已移除") : null;
+    return mark ? h("span", { className: "fork-var-tag", "data-mark": mark }, mark === "added" ? (globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增") : (globalThis.__dshTavernT?.("variableReceipt.4e5c4958") ?? "已移除")) : null;
 }
 
 function VariableGroups(props) {
@@ -216,13 +216,13 @@ function VariableReceipt(props) {
     const failures = Array.isArray(receipt.failures) ? receipt.failures : [];
     const status = ["pending", "updated", "partial", "error", "stale", "interrupted", "unchanged"].includes(receipt.status) ? receipt.status : "unchanged";
     const notices = {
-        pending: props.busy ? "正在结算本轮变量…" : "变量结算排队中，等待后台处理。",
-        interrupted: "变量结算被中断，本轮变量可能没有更新。",
-        partial: "有 " + failures.length + " 项变量没能写入，其余已更新。",
-        error: "变量更新失败，本轮变量没有变化。",
-        stale: "这次结算已过期，没有覆盖当前状态。",
-        unchanged: changes.length ? "" : "本轮没有需要更新的变量。",
-        updated: changes.length ? "" : "变量已更新（旧记录没有明细）。"
+        pending: props.busy ? (globalThis.__dshTavernT?.("variableReceipt.2f8a7cbc") ?? "正在结算本轮变量…") : (globalThis.__dshTavernT?.("variableReceipt.2d845389") ?? "变量结算排队中，等待后台处理。"),
+        interrupted: (globalThis.__dshTavernT?.("variableReceipt.28006f03") ?? "变量结算被中断，本轮变量可能没有更新。"),
+        partial: (globalThis.__dshTavernT ? globalThis.__dshTavernT("variableReceipt.17b155c9", { p0: failures.length }) : ("有 " + failures.length + " 项变量没能写入，其余已更新。")),
+        error: (globalThis.__dshTavernT?.("variableReceipt.22552881") ?? "变量更新失败，本轮变量没有变化。"),
+        stale: (globalThis.__dshTavernT?.("variableReceipt.a75644f0") ?? "这次结算已过期，没有覆盖当前状态。"),
+        unchanged: changes.length ? "" : (globalThis.__dshTavernT?.("variableReceipt.c1419328") ?? "本轮没有需要更新的变量。"),
+        updated: changes.length ? "" : (globalThis.__dshTavernT?.("variableReceipt.d9c63a5b") ?? "变量已更新（旧记录没有明细）。")
     };
     const runtime = (status === "error" || status === "partial") && Array.isArray(receipt.runtimeDiagnostics)
         ? receipt.runtimeDiagnostics.filter(function (item) { return item && item.message && ["warn", "error"].includes(item.level); }).slice(-3) : [];
@@ -234,12 +234,12 @@ function VariableReceipt(props) {
             failures.map(function (failure, index) {
                 const label = variableLabel(failure.path || failure.command);
                 return h("li", { key: "failure:" + index, title: String(failure.path || failure.command || "") },
-                    h("strong", null, [label.section].concat(label.trail, [label.key]).filter(Boolean).join(" › ")), String(failure.message || "未知错误"));
+                    h("strong", null, [label.section].concat(label.trail, [label.key]).filter(Boolean).join(" › ")), String(failure.message || (globalThis.__dshTavernT?.("common.5f76edc5") ?? "未知错误")));
             }),
-            runtime.map(function (item, index) { return h("li", { key: "runtime:" + index }, h("strong", null, "运行时"), String(item.message)); })) : null,
+            runtime.map(function (item, index) { return h("li", { key: "runtime:" + index }, h("strong", null, (globalThis.__dshTavernT?.("variableReceipt.cef81543") ?? "运行时")), String(item.message)); })) : null,
         changes.length ? h(VariableGroups, { changes: changes }) : null,
         sideEffects.length ? h("details", { className: "fork-var-side-effects" },
-            h("summary", null, "人物卡脚本联动 · " + sideEffects.length + " 项"),
+            h("summary", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("variableReceipt.b54c7958", { p0: sideEffects.length }) : ("人物卡脚本联动 · " + sideEffects.length + " 项"))),
             h(VariableGroups, { changes: sideEffects })) : null);
 }
 
@@ -258,15 +258,15 @@ function VariableRetryButton(props) {
                 return;
             }
             await askTavernText({
-                title: "重新结算变量", description: "指导意见（选填），仅对本次结算生效。正文保持不变。",
-                placeholder: "例如：这轮还没有交付物品，不要扣除库存。",
-                allowEmpty: true, maxLength: 4000, confirmLabel: "重新结算",
+                title: (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量"), description: (globalThis.__dshTavernT?.("common.9f08d4e9") ?? "指导意见（选填），仅对本次结算生效。正文保持不变。"),
+                placeholder: (globalThis.__dshTavernT?.("common.12a49b24") ?? "例如：这轮还没有交付物品，不要扣除库存。"),
+                allowEmpty: true, maxLength: 4000, confirmLabel: (globalThis.__dshTavernT?.("common.dc633887") ?? "重新结算"),
                 onSubmit: function (guidance) { return rpc("retrySettlement", { turn: props.turn, guidance: guidance }, props.sessionId); }
             });
             liveTavernView.invalidate(props.sessionId);
-        } catch (error) { tavernErrorHub.report("重试变量结算", error); }
+        } catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算"), error); }
         finally { setRetrying(false); }
     }
-    const label = props.busy ? "结算中…" : retrying ? "重试中…" : status === "pending" ? "重新投递结算" : ["error", "stale", "interrupted", "partial"].includes(status) ? "重试变量结算" : "重新结算变量";
+    const label = props.busy ? (globalThis.__dshTavernT?.("common.87b143ef") ?? "结算中…") : retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : status === "pending" ? (globalThis.__dshTavernT?.("common.fd7386ab") ?? "重新投递结算") : ["error", "stale", "interrupted", "partial"].includes(status) ? (globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算") : (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量");
     return h("button", { type: "button", className: "fork-var-retry", "data-busy": props.busy || retrying || undefined, title: label, "aria-label": label, disabled: retrying || props.busy, onClick: retry });
 }

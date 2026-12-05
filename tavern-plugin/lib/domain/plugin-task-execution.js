@@ -3,6 +3,7 @@ import { bounded, untilAborted } from './plugin-callback.js'
 import { pluginMember, pluginMemberId, pluginMemberPrefix } from './background-members.js'
 import { assertToolParameterKeys } from './tool-schema-keys.js'
 import { HISTORY_RECALL_TOOL, renderHistoryRecall } from './history-recall.js'
+import { VARIABLE_READ_TOOL, renderVariableRead } from './read-variables.js'
 
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
 export const MAX_PLUGIN_TASK_TOOL_RESULT = 20000
@@ -21,8 +22,8 @@ const TASK_HISTORY_TOOL = {
 function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
-export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory,
-  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks }) {
+export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory, readTaskVariables,
+  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
   function staleVersion() { return Object.assign(new Error('这一轮的正文版本已不是当前显示的版本'), { code: 'TAVERN_PLUGIN_STALE_VERSION' }) }
@@ -68,7 +69,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     return byName
   }
 
-  async function taskHistoryTool(sessionId, anchor, signal) {
+  async function taskReadTools(sessionId, anchor, signal, variableRead) {
     if (typeof recallTaskHistory !== 'function') throw new Error('当前 Tavern 不支持任务历史召回')
     if (!Number.isSafeInteger(anchor?.turn) || anchor.turn < 0 ||
         (anchor.turn === 0 ? anchor.textVersion !== null : typeof anchor.textVersion !== 'string' || !anchor.textVersion)) {
@@ -84,7 +85,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     const current = await checkAnchor()
     const throughTurn = current.settled ? turn : Math.max(0, turn - 1)
     const scope = {}
-    return {
+    const historyTool = {
       ...TASK_HISTORY_TOOL,
       async execute(args) {
         if (typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(TASK_HISTORY_TOOL.parameters.properties, key))) {
@@ -99,9 +100,24 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         return renderHistoryRecall(result, { referenceOnly: true })
       }
     }
+    if (!variableRead || typeof readTaskVariables !== 'function') return [historyTool]
+    return [historyTool, {
+      ...VARIABLE_READ_TOOL,
+      async execute(args) {
+        if (!args || typeof args !== 'object' || Array.isArray(args) || Object.keys(args).some(key => !Object.hasOwn(VARIABLE_READ_TOOL.parameters.properties, key))) {
+          throw new TypeError('变量查询只接受 action、path、query、cursor、limit')
+        }
+        await checkAnchor()
+        const report = await readTaskVariables(sessionId, args)
+        await checkAnchor()
+        return renderVariableRead(report, { showTurn: true })
+      }
+    }]
   }
 
-  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText, onProgress, history, opening, historyRecall, preset } = {}, { writingPreparation, onToolResult } = {}) {
+  async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls,
+    stopToolsWhen, acceptWithoutText, includeIntermediateText, onProgress, history, opening, historyRecall, variableRead, preset, idleTimeoutMs } = {},
+  { writingPreparation, onToolResult, taskInfo } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
     const memberId = member === undefined ? '' : pluginMemberId(owner, String(member))
@@ -114,6 +130,12 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     if (fromUser !== undefined && typeof fromUser !== 'boolean') throw new TypeError('fromUser 必须是布尔值')
     if (system !== undefined && typeof system !== 'string') throw new TypeError('system 必须是字符串')
     if (onProgress !== undefined && typeof onProgress !== 'function') throw new TypeError('onProgress 必须是函数')
+    let normalizedIdleTimeoutMs
+    if (idleTimeoutMs !== undefined) {
+      const parsedIdle = Number(idleTimeoutMs)
+      if (!Number.isFinite(parsedIdle) || parsedIdle <= 0) throw new TypeError('idleTimeoutMs 必须是正数')
+      normalizedIdleTimeoutMs = Math.max(1000, Math.min(TASK_TIMEOUT_MS, Math.round(parsedIdle)))
+    }
     let normalizedPreset
     if (preset !== undefined) {
       if (preset === 'off' || preset === false) normalizedPreset = 'off'
@@ -138,11 +160,16 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     const systemPrompt = prefix ? prefix.system : system
     const byName = prefix ? new Map(prefix.tools) : checkTools(tools)
     let recallTool
+    if (variableRead !== undefined && typeof variableRead !== 'boolean') throw new TypeError('variableRead 必须是布尔值')
+    if (variableRead && historyRecall === undefined) throw new Error('variableRead 需要 historyRecall 的正文版本')
     if (historyRecall !== undefined) {
       if (systemPrompt === undefined || writingPreparation) throw new Error('historyRecall 需要独立系统提示词的插件任务')
-      recallTool = await taskHistoryTool(game.sessionId, historyRecall, signal)
-      if (byName.has(recallTool.name)) throw new Error('工具名 ' + recallTool.name + ' 已被占用')
-      byName.set(recallTool.name, recallTool)
+      const readTools = await taskReadTools(game.sessionId, historyRecall, signal, variableRead)
+      recallTool = readTools[0]
+      for (const tool of readTools) {
+        if (byName.has(tool.name)) throw new Error('工具名 ' + tool.name + ' 已被占用')
+        byName.set(tool.name, tool)
+      }
     }
     const callLimit = Number.isSafeInteger(Number(maxToolCalls)) ? Math.max(1, Math.min(32, Number(maxToolCalls))) : MAX_TOOL_CALLS_PER_TASK
     let calls = 0
@@ -204,6 +231,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
             if (!signal?.aborted) return onProgress(structuredClone(event))
           }).catch(error => recordError(game.sessionId, owner, '后台任务进度', error))
         } } : {}),
+        ...(taskInfo ? { taskInfo } : {}),
+        ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
         ...(writingPreparation ? { writingPreparation } : {}),
         ...(systemPrompt !== undefined ? { system: systemPrompt } : {}),
         ...(modelOverride ? { selection: modelOverride } : {}),
@@ -211,10 +240,12 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(Number.isSafeInteger(Number(maxToolCalls)) ? { maxToolCalls: callLimit } : {}),
         ...(typeof stopToolsWhen === 'function' ? { stopToolsWhen } : {}),
         ...(typeof acceptWithoutText === 'function' ? { acceptWithoutText } : acceptWithoutText === true ? { acceptWithoutText: () => true } : {}),
-        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {})
+        ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {}),
+        ...(normalizedIdleTimeoutMs !== undefined ? { idleTimeoutMs: normalizedIdleTimeoutMs } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
       return {
         text: String(result?.text || ''),
+        ...(includeIntermediateText === true && result?.intermediateText ? { intermediateText: result.intermediateText } : {}),
         ...(result?.traceSessionId ? { traceSessionId: String(result.traceSessionId) } : {})
       }
     } catch (error) {
@@ -224,7 +255,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
   /** One plugin task under Tavern's watch: bounded, stoppable, its failure recorded for the panel. */
-  async function executeTask(entry, kind, context, signal, onStart, operationId) {
+  async function executeTask(entry, kind, context, signal, onStart, operationId, event = 'reply-committed') {
     const controller = new AbortController()
     // A settlement task also stops once its text version is replaced (rollback, regenerate, edit).
     const version = kind === 'settlement' && context.textVersion ? watchVersion(context.gameId, context.turn, context.textVersion, entry.owner) : null
@@ -233,16 +264,25 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     taskRuns.set(context.gameId, run)
     const finish = onStart?.(entry.owner + ' · ' + entry.title)
     const stage = (kind === 'manual' ? '手动任务 ' : '结算任务 ') + entry.title
+    const timeline = kind === 'settlement' ? workflow?.track?.({
+      id: 'plugin:' + entry.owner + ':' + entry.name, name: entry.title, gameId: context.gameId, turn: context.turn, event
+    }) : null
     // A task registered on a member runs there unless the call names another.
-    const runAgent = (input = {}) => runTaskAs(entry.owner, { ...(entry.member ? { member: entry.member } : {}), ...input, gameId: context.gameId, signal: combined })
+    const runAgent = (input = {}) => runTaskAs(entry.owner, {
+      ...(entry.member ? { member: entry.member } : {}), ...input, gameId: context.gameId,
+      signal: input.signal ? AbortSignal.any([combined, input.signal]) : combined
+    }, { taskInfo: { name: entry.name, title: entry.title, turn: context.turn } })
     try {
       combined.throwIfAborted()
-      const scope = { owner: entry.owner, gameId: context.gameId, textVersion: context.textVersion, phase: context.phase, run, signal: combined, operationId }
-      const work = taskContext.run(scope, () => entry.run({ ...structuredClone(context), signal: combined, runAgent }))
+      const scope = { owner: entry.owner, gameId: context.gameId, turn: context.turn, textVersion: context.textVersion, phase: context.phase, runOnReply: entry.runOnReply, run, signal: combined, operationId }
+      const work = taskContext.run(scope, () => entry.run({ ...structuredClone(context), signal: combined, runAgent,
+        ...(timeline && { report: timeline.report }) }))
       await bounded(untilAborted(work, combined), stage,
         kind === 'manual' ? MANUAL_TASK_TIMEOUT_MS : SETTLEMENT_TASK_TIMEOUT_MS)
+      timeline?.end('completed')
       return true
     } catch (error) {
+      timeline?.end(combined.aborted ? 'cancelled' : 'failed', combined.aborted ? undefined : error)
       if (!combined.aborted) recordError(context.gameId, entry.owner, stage, error)
       return false
     } finally {
@@ -260,23 +300,39 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       .sort((a, b) => rank(taskKey(a.owner, a.name)) - rank(taskKey(b.owner, b.name)) || a.owner.localeCompare(b.owner) || a.name.localeCompare(b.name))
   }
 
+  function enabledTasks(phase, choices, replyOnly) {
+    return orderedTasks(phase, choices).filter(entry => (!replyOnly || entry.runOnReply)
+      && !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+  }
+
+  async function hasSettlementTasks(gameId, phase, { replyOnly = false } = {}) {
+    if (![...settlementTasks.values()].some(entry => entry.phase === phase && (!replyOnly || entry.runOnReply))) return false
+    const choices = await choicesFor(gameId)
+    return Boolean(choices.game) && enabledTasks(phase, choices, replyOnly).length > 0
+  }
+
+  function markRun(id) {
+    phasesRan.add(id)
+    if (phasesRan.size > 2000) phasesRan.delete(phasesRan.values().next().value)
+  }
+
   /**
    * Seam: run a game's settlement tasks of one phase, once per text version, one after another.
    * `around(work)` lets Tavern wrap the run (only called when there is something to run).
    */
-  async function runSettlementTasks({ gameId, phase, signal, onStart, around }) {
+  async function runSettlementTasks({ gameId, phase, signal, onStart, around, event, replyOnly = false }) {
     if (!settlementTasks.size) return
     const choices = await choicesFor(gameId)
-    const tasks = orderedTasks(phase, choices).filter(entry => !choices.disabledTasks.has(taskKey(entry.owner, entry.name)))
+    const tasks = enabledTasks(phase, choices, replyOnly)
     if (!tasks.length) return
-    // Before and alongside Tavern's settlement the turn is still pending; after it, settled.
+    // Before and parallel tasks can read the committed reply while settlement is pending.
     const read = () => phase === 'after' ? readLatestSettledTurn(gameId) : readPendingTurn(gameId)
     const material = await read()
     if (!material || material.greeting) return
-    const id = phase + '\u0000' + material.chatId + '\u0000' + material.key
+    const versionKey = material.chatId + '\u0000' + material.key
+    const id = (replyOnly ? 'reply' : phase) + '\u0000' + versionKey
     if (phasesRan.has(id)) return
-    phasesRan.add(id)
-    if (phasesRan.size > 2000) phasesRan.delete(phasesRan.values().next().value)
+    markRun(id)
     let started = false
     const work = async operationId => {
       started = true
@@ -285,7 +341,14 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         // Read again for each task: an earlier one may have changed the variables.
         const current = await read()
         if (!current || current.key !== material.key) return
-        await executeTask(entry, 'settlement', { ...(await snapshotOf(current)), phase }, signal, onStart, operationId)
+        const taskId = 'reply-task\u0000' + taskKey(entry.owner, entry.name) + '\u0000' + versionKey
+        const snapshot = await snapshotOf(current)
+        if (signal?.aborted) return
+        if (entry.runOnReply) {
+          if (phasesRan.has(taskId)) continue
+          markRun(taskId)
+        }
+        await executeTask(entry, 'settlement', { ...snapshot, phase }, signal, onStart, operationId, event)
       }
     }
     try { await (around ? around(work) : work()) }
@@ -327,6 +390,15 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
 
+  // The task can finish planning before settlement commits. Its renderer callbacks
+  // can still address this committed reply by the same turn and text version.
+  async function pendingReply(gameId, turn, callerOwner) {
+    const task = taskContext.getStore()
+    if (!task?.runOnReply || task.gameId !== gameId || task.turn !== turn || task.owner !== callerOwner()) return null
+    const material = await readPendingTurn(gameId)
+    return material?.turn === turn && material.key === task.textVersion ? material : null
+  }
+
   function writeGuard(owner, material) {
     const task = taskContext.getStore()
     // Keep the captured task's identity, but check its authority again at write time.
@@ -339,6 +411,6 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       return task.operationId
     }
   }
-  return Object.freeze({ checkTools, runAgent: runTaskAs, runSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask,
-    orderedTasks, watchVersion, checkVersions, staleSignal: () => AbortSignal.abort(staleVersion()), writeGuard })
+  return Object.freeze({ checkTools, runAgent: runTaskAs, runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask,
+    orderedTasks, watchVersion, checkVersions, pendingReply, staleSignal: () => AbortSignal.abort(staleVersion()), writeGuard })
 }

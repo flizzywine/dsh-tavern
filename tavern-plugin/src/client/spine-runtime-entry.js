@@ -24,12 +24,12 @@ const RUNTIMES = {
         installedOf: status => !!(status && (status.installed || status.runtime)),
         importable: status => status.importSupported === true, accept: () => ".js,text/javascript",
         pieces: status => [{ key: "spine", name: "pixi-spine 3.1.2", installed: !!(status.installed || status.runtime),
-            links: [{ label: "获取 Spine 授权", href: status.purchaseUrl || "https://esotericsoftware.com/spine-purchase" },
-                { label: "下载", href: status.downloadUrl || "https://www.npmjs.com/package/pixi-spine/v/3.1.2" }] }],
-        help: (status, a) => [["pixi-spine 含 Spine 运行库，要有你自己的 Spine 授权；未安装时舞台用静态立绘。"],
-            status.importSupported === true ? ["导入包里 dist 文件夹的 pixi-spine.umd.js。许可：",
-                a(status.licenseUrl || "https://esotericsoftware.com/spine-runtimes-license", "Spine 运行库许可"), "。文件会在页面里运行，只用这个页面下载的。"]
-                : ["暂不能在应用内导入。"]] }
+            links: [{ label: (globalThis.__dshTavernT?.("spineRuntimeEntry.f38b58b9") ?? "获取 Spine 授权"), href: status.purchaseUrl || "https://esotericsoftware.com/spine-purchase" },
+                { label: (globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"), href: status.downloadUrl || "https://www.npmjs.com/package/pixi-spine/v/3.1.2" }] }],
+        help: (status, a) => [[(globalThis.__dshTavernT?.("spineRuntimeEntry.a1fcf275") ?? "pixi-spine 含 Spine 运行库，要有你自己的 Spine 授权；未安装时舞台用静态立绘。")],
+            status.importSupported === true ? [(globalThis.__dshTavernT?.("spineRuntimeEntry.60a1a191") ?? "导入包里 dist 文件夹的 pixi-spine.umd.js。许可："),
+                a(status.licenseUrl || "https://esotericsoftware.com/spine-runtimes-license", (globalThis.__dshTavernT?.("spineRuntimeEntry.d7ef5ee2") ?? "Spine 运行库许可")), (globalThis.__dshTavernT?.("spineRuntimeEntry.79efd98f") ?? "。文件会在页面里运行，只用这个页面下载的。")]
+                : [(globalThis.__dshTavernT?.("spineRuntimeEntry.ec4cf75b") ?? "暂不能在应用内导入。")]] }
 };
 async function runtimeFileBase64(file) {
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -40,7 +40,7 @@ async function runtimeFileBase64(file) {
 // Contract limits: a bare script ≤ 8 MiB, a downloaded archive ≤ 50 MiB.
 function runtimeTooLarge(file) {
     const script = /\.js$/i.test(file.name), limit = (script ? 8 : 50) * RUNTIME_MIB;
-    return file.size > limit ? file.name + " 太大（上限 " + (script ? 8 : 50) + " MB）" : "";
+    return file.size > limit ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("spineRuntimeEntry.4de4eaf3", { p0: file.name, p1: script ? 8 : 50 }) : (file.name + " 太大（上限 " + (script ? 8 : 50) + " MB）")) : "";
 }
 // {status, error, retry, settle} of one runtime; re-read whenever any entry installs it. settle(value) takes an import
 // result directly (a Live2D import that brought one piece tells nobody else: only a usable runtime is announced).
@@ -83,7 +83,7 @@ function RuntimeConsentDialog({ consent, status, link, onConfirm, onClose }) {
             h("header", null, h("h2", null, consent.title)),
             consent.body(status, link).map((line, i) => h("p", { key: i }, ...line)),
             h("div", { className: "ap-actions" },
-                h("button", { type: "button", onClick: onClose }, "取消"),
+                h("button", { type: "button", onClick: onClose }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
                 h("button", { type: "button", onClick: onConfirm }, consent.confirm)))));
     return typeof ReactDOM !== "undefined" && ReactDOM.createPortal && document.body ? ReactDOM.createPortal(dialog, document.body) : dialog;
 }
@@ -126,7 +126,7 @@ function RuntimeEntry({ request, kind, head = true }) {
     }
     const Tip = typeof HelpTip === "function" ? HelpTip : null;
     const link = (href, label) => h("a", { key: label, href, target: "_blank", rel: "noopener noreferrer" }, label);
-    const tip = status && Tip ? h(Tip, { label: spec.title + " 说明", interactive: true },
+    const tip = status && Tip ? h(Tip, { label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: spec.title }) : (spec.title + " 说明")), interactive: true },
         ...spec.help(status, link).map((line, i) => h("span", { key: i }, ...line))) : null;
     const loading = !status && !read.error;
     const state = read.installed ? "installed" : busy ? "importing" : status ? "missing" : read.error ? "error" : "loading";
@@ -138,21 +138,21 @@ function RuntimeEntry({ request, kind, head = true }) {
     const hover = value => event => { event.preventDefault(); setOver(value); };
     const action = !canImport ? null : spec.download
         ? h("button", { type: "button", className: "fork-runtime-import", disabled: !!busy, onClick: () => setAsking(true) },
-            busy ? h(React.Fragment, null, h(Spinner, { key: "import" }), busy === "download" ? "正在下载…" : "正在导入…") : dropping ? spec.consent.retry : spec.consent.action)
+            busy ? h(React.Fragment, null, h(Spinner, { key: "import" }), busy === "download" ? (globalThis.__dshTavernT?.("spineRuntimeEntry.7dada587") ?? "正在下载…") : (globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…")) : dropping ? spec.consent.retry : spec.consent.action)
         : h(React.Fragment, null,
             h("button", { type: "button", className: "fork-runtime-import", disabled: !!busy, onClick: () => picker.current?.click() },
-                busy ? h(React.Fragment, null, h(Spinner, { key: "import" }), "正在导入…") : "同意许可并导入…"),
+                busy ? h(React.Fragment, null, h(Spinner, { key: "import" }), (globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…")) : (globalThis.__dshTavernT?.("spineRuntimeEntry.35c0d6af") ?? "同意许可并导入…")),
             h("input", { ref: picker, type: "file", hidden: true, tabIndex: -1, "aria-hidden": true, multiple: !!spec.multiple, accept: spec.accept(status),
                 onChange: event => { const files = [...(event.target.files || [])]; event.target.value = ""; pick(files); } }));
     return h("div", { ref: root, tabIndex: -1, className: "fork-runtime", "data-runtime": kind, "data-state": state, "aria-busy": !!busy || loading || undefined,
             role: "group", "aria-label": spec.title },
         head ? h("div", { className: "fork-runtime-head" }, h("strong", null, spec.title), tip,
-            read.installed ? h("span", { className: "fork-runtime-state", role: "status" }, "✓ 已安装") : null) : null,
+            read.installed ? h("span", { className: "fork-runtime-state", role: "status" }, (globalThis.__dshTavernT?.("spineRuntimeEntry.c071bf46") ?? "✓ 已安装")) : null) : null,
         pieces.length ? h("ul", { className: "fork-runtime-pieces" }, pieces.map(piece =>
             h("li", { key: piece.key, className: "fork-runtime-piece", "data-piece": piece.key, "data-installed": piece.installed || undefined },
                 h("span", { className: "fork-runtime-name" }, piece.name),
-                piece.installed ? h("span", { className: "fork-runtime-state" }, "✓ 已安装")
-                    : h("span", { className: "fork-runtime-links" }, h("span", { className: "fork-runtime-state" }, "未安装"),
+                piece.installed ? h("span", { className: "fork-runtime-state" }, (globalThis.__dshTavernT?.("spineRuntimeEntry.c071bf46") ?? "✓ 已安装"))
+                    : h("span", { className: "fork-runtime-links" }, h("span", { className: "fork-runtime-state" }, (globalThis.__dshTavernT?.("common.6f7dc945") ?? "未安装")),
                         showLinks ? piece.links.map(item => h("a", { key: item.label, className: "fork-runtime-link", href: item.href, target: "_blank", rel: "noopener noreferrer" },
                             item.label, h("span", { className: "fork-runtime-out", "aria-hidden": true }, "↗"))) : null)))) : null,
         canImport || (!head && pieces.length) ? h("div", { className: "fork-runtime-actions" }, action, head ? null : tip) : null,
@@ -161,7 +161,7 @@ function RuntimeEntry({ request, kind, head = true }) {
         loading ? h(Spinner, { key: "read" }) : null,
         errors.map((error, i) => h("span", { key: i, className: "fork-runtime-alert", role: "alert" }, "⚠ " + error)),
         read.error && !status ? h("span", { className: "fork-runtime-alert", role: "alert" }, "⚠ " + read.error,
-            h("button", { type: "button", className: "fork-runtime-retry", onClick: read.retry }, "重新检测")) : null,
+            h("button", { type: "button", className: "fork-runtime-retry", onClick: read.retry }, (globalThis.__dshTavernT?.("spineRuntimeEntry.7bdecac3") ?? "重新检测"))) : null,
         asking ? h(RuntimeConsentDialog, { consent: spec.consent, status, link, onConfirm: fetchRuntime, onClose: () => setAsking(false) }) : null);
 }
 // The Spine entry (settings, the asset library's Spine outfits).

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createTaskStateReader, taskStateFields } from '../tavern-plugin/lib/domain/task-state-reader.js'
+import { createMvuSettlementEngine } from '../tavern-plugin/lib/domain/mvu-settlement-engine.js'
 
 const chat = { id: 'chat', sessionId: 'session', cardPath: 'card', cardName: 'card name', _storageRevision: 9,
   timeline: { schemaVersion: 1, branchId: 'branch', revision: 2, operations: {}, participants: {}, checkpoints: [] },
@@ -27,4 +28,17 @@ test('task reads never materialize rollback snapshots',async()=>{
  const {reader}=harness(source)
  assert.equal((await reader.read('chat')).timeline.branchId,'branch')
  assert.equal((await reader.forSession('session')).timeline.checkpoints,undefined)
+})
+
+test('narrow task reads preserve the owner that selects the MVU settlement engine', async () => {
+ const engine = createMvuSettlementEngine({})
+ const message = {role:'assistant',mvu:{pending:true}}
+ for (const owner of ['official','script']) {
+  const {reader,fullReads} = harness({...chat,mvu:{enabled:true,owner}})
+  for (const state of [await reader.read('chat'),await reader.forSession('session')]) {
+   const target = engine.target({...state,messages:[message]})
+   assert.equal(target?.message, owner === 'official' ? message : undefined)
+  }
+  assert.equal(fullReads(),0)
+ }
 })

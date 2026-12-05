@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { createServerTemplateRuntime } from '../tavern-plugin/lib/domain/server-template-runtime.js'
 import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foreground-worldbook.js'
 import { registerTurnLifecycleHooks } from '../tavern-plugin/lib/hooks/turn-lifecycle.js'
@@ -144,4 +145,168 @@ test('worldbook templates can read the bound worldbook through read-only TavernH
   assert.equal(result.text, '城市+剧情|current|function')
   assert.equal((await engine.render('<%= window.TavernHelper.getCharWorldbookNames().primary %>')).text, '主线')
   assert.ok(calls.some(call => call.method === 'getFullTemplateWorldbook' && call.args.name === 'current'))
+})
+
+test('renderMany refreshes once for a successful batch without host writes', async t => {
+  const { engine, calls } = fixture(t)
+  const items = [
+    { randomRef: 'controller', template: '<% setvar("route", "updated", { scope: "global" }); %>controller' },
+    { randomRef: 'reader', template: '<%= getvar("route", { scope: "global" }) %>:<%= Math.floor(Math.random() * 10000) %>' },
+    { randomRef: 'last', template: '<%= getvar("route", { scope: "global" }) %>' }
+  ]
+  const context = {
+    scopes: { global: { route: 'initial' }, local: {}, initial: {}, message: {} },
+    randomSeed: 'render-many-regression',
+    captureScopeChanges: true
+  }
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items, context)
+  const batchCalls = calls.slice(start)
+
+  assert.equal(batchCalls.filter(call => call.method === 'getFullPromptTemplateState').length, 1)
+  assert.equal(batchCalls.some(call => call.method.startsWith('saveFullPromptTemplate')), false)
+  assert.deepEqual(results.map(result => result.ok), [true, true, true])
+  assert.deepEqual(results[0].scopeChanges, [{ op: 'set', path: ['global', 'route'], value: 'updated' }])
+  assert.match(results[1].text, /^updated:\d+$/)
+  assert.equal(results[1].randomCalls, 1)
+  assert.equal(results[2].text, 'updated')
+  assert.deepEqual(await engine.renderProjections(items, context), results)
+})
+
+test('renderMany refreshes before the next entry after a host write', async t => {
+  const { engine, state, calls } = fixture(t)
+  const items = [
+    { template: '<% setvar("route", "saved", { scope: "global" }); await window.SillyTavern.getContext().saveSettingsDebounced(); %>writer' },
+    { template: '<%= getvar("route", { scope: "global" }) %>' },
+    { template: 'last' }
+  ]
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items)
+
+  assert.deepEqual(results.map(result => result.text), ['writer', 'saved', 'last'])
+  assert.equal(state('s').environment.extension_settings.variables.global.route, 'saved')
+  assert.deepEqual(calls.slice(start).map(call => call.method).filter(method =>
+    method === 'getFullPromptTemplateState' || method.startsWith('saveFullPromptTemplate')), [
+    'getFullPromptTemplateState', 'saveFullPromptTemplateGlobals', 'saveFullPromptTemplateSettings', 'getFullPromptTemplateState'
+  ])
+})
+
+test('renderMany refreshes after a failed entry and preserves the preceding successful scopes', async t => {
+  const { engine, state, calls } = fixture(t)
+  state('s').state.chat_metadata.marker = 'from-host'
+  const items = [
+    { template: '<% setvar("route", "updated", { scope: "global" }); %>controller' },
+    { template: '<% setvar("route", "broken", { scope: "global" }); window.SillyTavern.getContext().chat_metadata.marker = "leaked"; throw new Error("broken entry"); %>' },
+    { template: '<%= getvar("route", { scope: "global" }) %>:<%= window.SillyTavern.getContext().chat_metadata.marker %>' },
+    { template: 'last' }
+  ]
+  const context = { scopes: { global: { route: 'initial' }, local: {}, initial: {}, message: {} } }
+
+  await engine.render('warm')
+  const start = calls.length
+  const results = await engine.renderProjections(items, context)
+  const batchCalls = calls.slice(start)
+
+  assert.equal(batchCalls.filter(call => call.method === 'getFullPromptTemplateState').length, 2)
+  assert.equal(batchCalls.some(call => call.method.startsWith('saveFullPromptTemplate')), false)
+  assert.deepEqual(results.map(result => result.ok), [true, false, true, true])
+  assert.match(results[1].error, /broken entry/)
+  assert.equal(results[2].text, 'updated:from-host')
+})
+
+test('模板运行时冷启动默认串行排队，前台渲染优先于后台同步，取消立即释放等待', async t => {
+  const spawned = []
+  class FakeTemplateChild extends EventEmitter {
+    constructor() {
+      super()
+      this.stderr = { setEncoding() {}, on() {} }
+      this.stdio = [null, null, null, null, null]
+      this.sent = []
+      this.killed = false
+    }
+    send(message, cb) {
+      this.sent.push(message)
+      if (cb) cb()
+      if (message.type !== 'initialize') {
+        queueMicrotask(() => this.emit('message', { type: 'result', id: message.id, result: { ok: true, op: message.operation || message.type } }))
+      }
+      return true
+    }
+    finishInit() {
+      const init = this.sent.find(m => m.type === 'initialize')
+      this.emit('message', { type: 'result', id: init.id, result: true })
+    }
+    kill() { this.killed = true; return true }
+  }
+  const runtime = createServerTemplateRuntime({
+    rpc: async () => ({}),
+    maxSessions: 4,
+    spawn: () => { const c = new FakeTemplateChild(); spawned.push(c); return c }
+  })
+  t.after(() => runtime.dispose())
+
+  const p1 = runtime.synchronize('s1')
+  const p2 = runtime.synchronize('s2')
+  const p3 = runtime.forSession('s3').render('hello')
+  const p4 = runtime.synchronize('s4')
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(spawned.length, 1, '一次只冷启动一个模板子进程')
+  assert.equal(spawned[0].sent[0].sessionId, 's1')
+
+  // 取消排队中的 s4 应立即报错，不会等冷启动
+  runtime.cancel('s4')
+  await assert.rejects(p4, /已取消/)
+
+  // s1 初始化完成后，前台 render(s3) 优先于后台 synchronize(s2) 启动
+  spawned[0].finishInit()
+  await p1
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(spawned.length, 2)
+  assert.equal(spawned[1].sent[0].sessionId, 's3')
+
+  spawned[1].finishInit()
+  assert.equal((await p3).ok, true)
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(spawned.length, 3)
+  assert.equal(spawned[2].sent[0].sessionId, 's2')
+  spawned[2].finishInit()
+  assert.equal((await p2).ok, true)
+})
+
+test('模板运行时环境变量可配置 maxSessions、idleMs 与冷启动并发并校验范围', async t => {
+  const keys = ['DSH_TAVERN_TEMPLATE_MAX_SESSIONS', 'DSH_TAVERN_TEMPLATE_IDLE_MS', 'DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS']
+  const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]))
+  t.after(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  })
+
+  process.env.DSH_TAVERN_TEMPLATE_MAX_SESSIONS = '3'
+  process.env.DSH_TAVERN_TEMPLATE_IDLE_MS = '10000'
+  process.env.DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS = '2'
+  const spawned = []
+  class FakeChild extends EventEmitter {
+    constructor() { super(); this.stderr = { setEncoding() {}, on() {} }; this.stdio = [null, null, null, null, null]; this.sent = [] }
+    send(message, cb) { this.sent.push(message); if (cb) cb(); return true }
+    kill() { return true }
+  }
+  const runtime = createServerTemplateRuntime({ rpc: async () => ({}), spawn: () => { const c = new FakeChild(); spawned.push(c); return c } })
+  t.after(() => runtime.dispose())
+  void runtime.synchronize('a').catch(() => {})
+  void runtime.synchronize('b').catch(() => {})
+  void runtime.synchronize('c').catch(() => {})
+  await new Promise(resolve => setImmediate(resolve))
+  assert.equal(spawned.length, 2, '冷启动并发上限应按环境变量生效')
+
+  process.env.DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS = '0'
+  assert.throws(() => createServerTemplateRuntime({ rpc: async () => ({}) }), RangeError)
+  process.env.DSH_TAVERN_TEMPLATE_MAX_SESSIONS = '99'
+  process.env.DSH_TAVERN_TEMPLATE_MAX_CONCURRENT_STARTS = '1'
+  assert.throws(() => createServerTemplateRuntime({ rpc: async () => ({}) }), RangeError)
 })

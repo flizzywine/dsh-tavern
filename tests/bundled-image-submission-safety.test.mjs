@@ -16,6 +16,8 @@ const section = (startText, endText) => {
 }
 const persistenceSource = section('let jobsDirty = false', '\n    await mkdir(cacheRoot(config)')
 const drainSource = section('function drainImages()', '\n    function startJob(')
+const retentionSource = section('const preserveJob =', '\n    let jobsDirty')
+const cacheSource = section('async function cacheJobImage(', '\n    async function hydrateLegacyJob(')
 const copy = value => JSON.parse(JSON.stringify(value))
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex')
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
@@ -23,7 +25,7 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
 
 function persistence(jobs, writer) {
   const warnings = [], snapshots = []
-  const persist = vm.runInNewContext(section('function jobSource(job)', '\n    function publicJob(') + '\n' + persistenceSource + '\npersistJobs;', {
+  const persist = vm.runInNewContext(section('function jobSource(job)', '\n    function publicJob(') + '\n' + retentionSource + '\n' + persistenceSource + '\npersistJobs;', {
     jobs, JOBS_STORE: 'virtual-jobs-store', diag: { finishJob() {} },
     writeJsonAtomic: async (_path, snapshot) => { snapshots.push(copy(snapshot)); await writer?.(snapshot, snapshots.length) },
     logger: { warn: message => warnings.push(message) },
@@ -125,7 +127,7 @@ test('内存 sweep 与落盘使用相同风险边界，不能先删掉 uncertain
     const card = trackedJob({ id: 'card-' + i, source: 'card', state: 'done', createdAt: 1000 + i })
     jobs.set(card.id, card)
   }
-  vm.runInNewContext(section('function sweep()', '\n    function publicJob(') + '\nsweep();', { jobs, byKey })
+  vm.runInNewContext(retentionSource + '\n' + section('function sweep()', '\n    function publicJob(') + '\nsweep();', { jobs, byKey })
   assert.equal(jobs.size, 400)
   for (const job of retained) {
     assert.equal(jobs.get(job.id), job)
@@ -192,10 +194,10 @@ async function drainHarness({ failRequiredWrite = 0, localFailure = '', stop = '
     // 成品路径由 outputFileFor 决定（卡片作业进画廊目录，其余进 cache），这里只验证“写了一次”。
     outputFileFor: () => 'virtual-cache/output.png', dirname: () => 'virtual-cache', mkdir: async () => {},
     cacheRoot: () => 'virtual-cache', join: (...parts) => parts.join('/'),
-    writeFile: async () => { outputWrites++; if (localFailure === 'write') throw new Error('mock local output write failure') },
+    writeFileAtomic: async () => { outputWrites++; if (localFailure === 'write') throw new Error('mock local output write failure') },
     rm: async () => {}, logger: { warn() {} },
   }
-  vm.runInNewContext(drainSource + '\ndrainImages();', context)
+  vm.runInNewContext(cacheSource + '\n' + drainSource + '\ndrainImages();', context)
   await finished.promise
   assert.equal(context.imageRunning, 0)
   return { job, disk, events, requiredWrites, uploads, posts, outputWrites }

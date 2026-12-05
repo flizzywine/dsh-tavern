@@ -61,7 +61,8 @@ test('closing an entry page leaves the stage; continueGame enters it; only an en
  assert.match(source,/onClose: configOpen \? closeConfig : galleryOpen \? closeGallery : backlog \? closeBacklog : entryOpen \? leaveEntryPage : closeCardPage/)
  assert.match(source,/if \(kind === 'continue'\) \{ closeCardPage\(\); return; \}/)
  const reveal=source.slice(source.indexOf('    const stageRevealed ='),source.indexOf('\n',source.indexOf('    const stageRevealed =')))
- assert.match(reveal,/&& !entryOpen;\r?$/,'the reveal holds for the entry page only, not any open page')
+ assert.match(reveal,/&& !entryOpen\b/,'the reveal holds for the entry page')
+ assert.doesNotMatch(reveal,/\bpageOpen\b/,'ordinary open pages do not hold the reveal')
 })
 
 test('turning past the last opening line opens the declared page only once at that position', async () => {

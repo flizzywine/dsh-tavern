@@ -9,7 +9,7 @@ function installTavernHelperPromptApi({ window: w, request, copy }) {
         // Observe synchronous transport throws and async rejection immediately,
         // since the public API returns a removal handle rather than a Promise.
         const task = Promise.resolve().then(() => request("updateTavernHelperPrompts", { operation })).then(result => {
-            if (result && result.stale) throw new Error("聊天已变化，提示词未保存");
+            if (result && result.stale) throw new Error((globalThis.__dshTavernT?.("common.d35bb574") ?? "聊天已变化，提示词未保存"));
         }).then(() => { pending.delete(task); }, error => {
             pending.delete(task);
             failures.push(error instanceof Error ? error : new Error(String(error && error.message || error)));
@@ -17,14 +17,14 @@ function installTavernHelperPromptApi({ window: w, request, copy }) {
         pending.add(task);
     }
     function injectPrompts(prompts, options) {
-        if (!Array.isArray(prompts)) throw new TypeError("提示词必须是数组");
-        if (prompts.some(prompt => prompt && prompt.filter !== undefined)) throw new Error("DSH 暂不支持提示词 filter 回调");
+        if (!Array.isArray(prompts)) throw new TypeError((globalThis.__dshTavernT?.("common.e52aacf0") ?? "提示词必须是数组"));
+        if (prompts.some(prompt => prompt && prompt.filter !== undefined)) throw new Error((globalThis.__dshTavernT?.("common.2d9fe49d") ?? "DSH 暂不支持提示词 filter 回调"));
         const ids = prompts.map(prompt => prompt.id);
         write({ kind: "inject", prompts: copy(prompts), once: !!(options && options.once) });
         return { uninject: () => w.uninjectPrompts(ids) };
     }
     function uninjectPrompts(ids) {
-        if (!Array.isArray(ids)) throw new TypeError("提示词编号必须是数组");
+        if (!Array.isArray(ids)) throw new TypeError((globalThis.__dshTavernT?.("helperPromptApi.978f4cc7") ?? "提示词编号必须是数组"));
         write({ kind: "remove", ids: copy(ids) });
     }
     function drainPromptWrites() {

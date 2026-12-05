@@ -314,6 +314,7 @@ try {
           TAVERN_E2E_LLM_MODULE: join(modules, '@deepseek-ai/dsh-llm/lib/index.js'),
           // Server card scripts are the default; ordinary scenarios keep exercising the page path.
           DSH_TAVERN_SERVER_SCRIPTS: process.argv.includes('--server-scripts') ? '1' : '0',
+          ...(process.argv.includes('--server-scripts') ? { DSH_TAVERN_SCRIPT_LINGER_MS: '30000' } : {}),
           TAVERN_E2E_WRONG_GOLD: process.env.TAVERN_E2E_WRONG_GOLD || '' }, stdio: ['ignore', 'pipe', 'pipe']
       })
       let spawnError
@@ -413,8 +414,8 @@ try {
         return response.json()
       }
       assert.deepEqual((await rpc('listSessions')).sessions, [])
-      await page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).click()
-      const picker = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+      await page.getByRole('button', { name: /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/ }).click()
+      const picker = page.getByRole('dialog', { name: /^(?:选择人物卡开始游玩|Select a Character Card to start playing)$/ })
       await picker.getByText('E2E 奖励验收', { exact: true }).waitFor()
       const stage = await rpc('prepareStageWorkbench')
       assert.equal(stage.status, 'ready', stage.error || '发布包舞台未就绪')
@@ -482,8 +483,8 @@ try {
         buffer: Buffer.from(JSON.stringify({ spec: 'chara_card_v2', spec_version: '2.0',
           data: { name, description: '批量导入验收', first_mes: '你好。' } })) })
       const first = cardFile('批量验收甲'), second = cardFile('批量验收乙'), third = cardFile('批量验收丙')
-      await page.getByRole('button', { name: /选择人物卡.*新开游玩/ }).click()
-      const picker = page.getByRole('dialog', { name: '选择人物卡开始游玩' })
+      await page.getByRole('button', { name: /选择人物卡.*新开游玩|Select Character Card.*New Playthrough/ }).click()
+      const picker = page.getByRole('dialog', { name: /^(?:选择人物卡开始游玩|Select a Character Card to start playing)$/ })
       async function choose(label, files) {
         const [chooser] = await Promise.all([
           page.waitForEvent('filechooser'),
@@ -1432,16 +1433,15 @@ try {
       assert.equal(row.mvu.receipt.status, 'updated', label + '：应完成结算')
       return { row, ms: Date.now() - begun }
     }
-    // A hidden tab hands its game to the server once its last visible report ages out.
+    // A hidden idle tab stays lazy and does not fork a server runtime until work arrives.
     await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
       document.dispatchEvent(new Event('visibilitychange'))
     })
-    const hiddenDeadline = Date.now() + 60000
-    while (starts() === 0 && Date.now() < hiddenDeadline) await pause(500)
-    assert.ok(starts() > 0, '页面切到后台后应启动服务端运行时')
     await pause(30000)
+    assert.equal(starts(), 0, '页面切到后台且空闲时不应启动服务端运行时')
     const hidden = await resettle(latest.mvu, '页面在后台')
+    assert.ok(starts() > 0, '后台页面出现待结算任务后应按需启动服务端运行时')
     await page.goto('about:blank')
     const closed = await resettle(hidden.row.mvu, '页面关闭')
     report.serverScripts = { hiddenSettleMs: hidden.ms, closedSettleMs: closed.ms }

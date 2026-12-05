@@ -40,8 +40,10 @@ export function normalizeBubbleInjection(value) {
   if (typeof template !== 'string' || template.length > 12000) throw new Error('模板正文最多 12000 字')
   const extra = value.extra === undefined ? '' : value.extra
   if (typeof extra !== 'string' || extra.length > 2000) throw new Error('补充要求最多 2000 字')
+  const format = value.format === undefined ? '' : value.format
+  if (typeof format !== 'string' || format.length > 8000) throw new Error('格式规则最多 8000 字')
   const placement = normalizeBubblePlacement(value.placement)
-  const settings = { extra, ...(placement === undefined ? {} : { placement }) }
+  const settings = { extra, ...(format.trim() ? { format } : {}), ...(placement === undefined ? {} : { placement }) }
   if (!template.trim() || BUILTIN_BUBBLE_TEMPLATES.includes(template)) return { template: '', ...settings }
   for (const token of REQUIRED) if (!template.includes('{{' + token + '}}')) throw new Error('模板必须保留 {{' + token + '}} 占位符')
   return { template, ...settings }

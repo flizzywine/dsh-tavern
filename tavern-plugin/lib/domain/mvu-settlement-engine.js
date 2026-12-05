@@ -95,8 +95,11 @@ export function createMvuSettlementEngine(deps) {
         stage: 'settlement', chat: snapshot, turn: turnNumber, guideSections: deps.pluginApi?.guideSections
       })).items,
       variableSchema: mvuTarget.variables.schema,
-      variableLimits: cardMvuLimits(card) || [],
-      variableConstraints: deps.variableConstraints?.(card) || null,
+      variableLimits: [
+        ...(cardMvuLimits(card) || []),
+        ...(typeof deps.extraVariableLimits === 'function' ? (await deps.extraVariableLimits(card, snapshot) || []) : [])
+      ],
+      variableConstraints: deps.variableConstraints?.(card, snapshot) || null,
       charName: card && card.name,
       macroState: snapshot.macroState,
       updateRules: damperBudgetRule ? [...(Array.isArray(baseUpdateRules) ? baseUpdateRules : []), damperBudgetRule] : baseUpdateRules,

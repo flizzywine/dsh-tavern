@@ -75,3 +75,36 @@ test('reader input stops the short hold loop', async () => {
   assert.equal(scroller.scrollTop, 3200)
   assert.equal(host.frames(), 0)
 })
+
+test('uses ResizeObserver instead of continuous 60fps rAF polling when supported', async () => {
+  const client = await loadClient()
+  const scroller = scrollport()
+  const row = replyRow(scroller)
+  let resizeCb = null, disconnected = 0, timeoutFn = null
+  const host = {
+    ...fakeHost(),
+    ResizeObserver: class {
+      constructor(cb) { resizeCb = cb }
+      observe() {}
+      disconnect() { disconnected++ }
+    },
+    setTimeout(fn) { timeoutFn = fn; return 1 },
+    clearTimeout() { timeoutFn = null },
+  }
+  client.tavernReplyReveal(row, { host, padding: 24, holdMs: 1600 })
+  host.flush()
+  assert.equal(scroller.scrollTop, 1176)
+  assert.equal(host.frames(), 0, '首帧定位完成后不排队空转 rAF')
+
+  // 模拟异步高度变化后，仅触发单次 rAF 重对齐
+  scroller.scrollTop = 3200
+  resizeCb()
+  assert.equal(host.frames(), 1)
+  host.flush()
+  assert.equal(scroller.scrollTop, 1176)
+  assert.equal(host.frames(), 0)
+
+  // 到期自动释放观察器
+  timeoutFn()
+  assert.equal(disconnected, 1)
+})

@@ -7,13 +7,26 @@
     let config=null,detail=null,asked=0,configSerial=0;
     const send=(type,data={})=>parent.postMessage({channel:'dsh-widget',version:2,token,type,...data},'*');
     const $=id=>document.getElementById(id),body=document.body,root=document.documentElement.style;
-    const phone=$('phone'),messages=$('messages'),island=$('island'),reducedQuery=matchMedia('(prefers-reduced-motion: reduce)');
+    const phone=$('phone'),messages=$('messages'),island=$('island');
     const STICKER=/^(?:\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
     const ink=hex=>{const rgb=hex.slice(1).match(/../g).map(value=>parseInt(value,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);return .2126*rgb[0]+.7152*rgb[1]+.0722*rgb[2]>.179?'#000000':'#ffffff';};
-    const reduced=()=>presentation.reducedMotion===true || reducedQuery.matches;
+    const reduced=()=>presentation.reducedMotion===true;
+    // The active skin's look (mods.dsh.phone options look + lookImages): the stage resolves it to
+    // settings.skinLook {css, images}; its sheet follows the built-in one and each picture is the property --look-<name>.
+    const lookSheet=document.head.appendChild(document.createElement('style'));
+    let lookNames=[];
+    function skinLook() {
+        const look=settings.skinLook,css=look?.css || '';
+        if(lookSheet.textContent!==css)lookSheet.textContent=css;
+        for(const name of lookNames)root.removeProperty('--look-'+name);
+        lookNames=Object.keys(look?.images || {});
+        for(const name of lookNames)root.setProperty('--look-'+name,`url(${JSON.stringify(look.images[name])})`);
+        if(css)body.dataset.look='skin';else delete body.dataset.look;
+    }
     const live=()=>playback.mode==='live' && !playback.skipping && !presentation.suspended;
     function appearance(transitionMs=0) {
         // Paint immediate edits while the existing store acknowledges them.
+        skinLook();
         const settings=shownSettings();
         // Nine stage tokens arrive already contrast-checked; custom colours only override the matching token.
         const tokens={accent:'--gal-ui-accent',accentText:'--gal-ui-accent-ink',surface:'--gal-ui-surface',surfaceText:'--gal-ui-ink',muted:'--gal-ui-ink-2',border:'--gal-ui-line',fontFamily:'--gal-ui-font',headingFont:'--gal-ui-title-font'};
@@ -246,7 +259,9 @@
         const device=presentation.surface==='sheet' && presentation.device?.kind==='phone' ? presentation.device : null;
         if(device){body.dataset.device='phone';body.style.setProperty('--safe-top',(device.safe?.top || 0)+'px');body.style.setProperty('--safe-bottom',(device.safe?.bottom || 0)+'px');}
         else{delete body.dataset.device;body.style.removeProperty('--safe-top');body.style.removeProperty('--safe-bottom');}
-        body.dataset.presentation=state;body.dataset.surface=presentation.surface==='sheet'?'sheet':'stage';body.dataset.motion=reduced()?'reduced':'full';body.dataset.route=list?'list':'thread';body.dataset.app=app || 'home';body.dataset.source=source ? 'ready' : 'waiting';fit();
+        const isReduced=reduced();
+        if(isReduced)document.documentElement.setAttribute('data-dsh-motion','reduced');else document.documentElement.removeAttribute('data-dsh-motion');
+        body.dataset.presentation=state;body.dataset.surface=presentation.surface==='sheet'?'sheet':'stage';body.dataset.motion=isReduced?'reduced':'full';body.dataset.route=list?'list':'thread';body.dataset.app=app || 'home';body.dataset.source=source ? 'ready' : 'waiting';fit();
         home.hidden=!(app===null || motion);
         for(const [name,node] of Object.entries(apps))node.hidden=!(app===name || motion?.app===name);
         apps.settings.dataset.page=settingsPage;
@@ -1103,7 +1118,6 @@
     // The press answers at once (the stage confirms a moment later).
     $('call-end').onclick=()=>{if(call?.status && call.status!=='error'){ending=true;renderCall();}send('phone.call',{action:'end'});};
     $('call-mute').onclick=()=>send('phone.call',{action:'mute',muted:!call?.muted});
-    reducedQuery.addEventListener?.('change',()=>{appearance();render();});
     // The incoming tone, once per playback event: a live line's arrival, or (playback.replay = that message's id) a settled
     // history page replaying its line. A replay waits for the source that holds its message.
     function ring(){

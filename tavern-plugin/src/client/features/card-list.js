@@ -6,7 +6,7 @@
 				paths.add(card.path);
 				try {
 					const result = await remove(card.path);
-					if (!result || result.deleted !== true) throw new Error("人物卡未删除");
+					if (!result || result.deleted !== true) throw new Error((globalThis.__dshTavernT?.("cardList.426c6e59") ?? "人物卡未删除"));
 					results.push({ path: card.path, name: card.name, ok: true });
 				} catch (error) { results.push({ path: card.path, name: card.name, ok: false, error: String(error && error.message || error) }); }
 			}
@@ -100,8 +100,8 @@
 			if (!chats.length) return [];
 			const counts = new Map();
 			for (const entry of chats) { const key = tavernCardPathKey(entry.cardPath); counts.set(key, { name: entry.cardName || key, count: (counts.get(key)?.count || 0) + 1 }); }
-			const lines = paths.length > 1 ? "\n\n" + Array.from(counts.values()).slice(0, 20).map(item => "• " + item.name + "：" + item.count + " 个").join("\n") + (counts.size > 20 ? "\n……共 " + counts.size + " 张卡" : "") : "";
-			const accepted = await askConfirm((paths.length > 1 ? "所选人物卡中有 " + counts.size + " 张" : "这张人物卡") + "还有 " + chats.length + " 个游玩记录，要一起彻底删除吗？" + lines + "\n\n此操作不可撤销。", { confirmText: "一起彻底删除", cancelText: "保留游玩记录" });
+			const lines = paths.length > 1 ? "\n\n" + Array.from(counts.values()).slice(0, 20).map(item => (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.aacc88af", { p0: item.name, p1: item.count }) : ("• " + item.name + "：" + item.count + " 个"))).join("\n") + (counts.size > 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.801288a5", { p0: counts.size }) : ("\n……共 " + counts.size + " 张卡")) : "") : "";
+			const accepted = await askConfirm((paths.length > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.80db9373", { p0: counts.size }) : ("所选人物卡中有 " + counts.size + " 张")) : (globalThis.__dshTavernT?.("common.44fd2492") ?? "这张人物卡")) + (globalThis.__dshTavernT?.("cardList.e2698ec3") ?? "还有 ") + chats.length + (globalThis.__dshTavernT?.("cardList.26b3a3db") ?? " 个游玩记录，要一起彻底删除吗？") + lines + (globalThis.__dshTavernT?.("cardList.a3afd9d5") ?? "\n\n此操作不可撤销。"), { confirmText: (globalThis.__dshTavernT?.("cardList.e6ac1714") ?? "一起彻底删除"), cancelText: (globalThis.__dshTavernT?.("cardList.e7177ec5") ?? "保留游玩记录") });
 			return accepted ? chats : [];
 		}
 
@@ -112,8 +112,8 @@
 			if (!items.length) return { notice: "", sessionIds: [] };
 			let outcome;
 			try { outcome = await deleteTavernChats(items, archiveSession, call); }
-			catch (error) { return { notice: "游玩记录删除失败：" + String(error && error.message || error), sessionIds: [] }; }
-			return { notice: "游玩记录删除 " + outcome.removed.length + " 个" + (outcome.failures.length ? "，" + outcome.failures.length + " 个失败，可在左侧历史中重试" : ""), sessionIds: outcome.unavailableSessionIds };
+			catch (error) { return { notice: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.fd54aaf6", { p0: String(error && error.message || error) }) : ("游玩记录删除失败：" + String(error && error.message || error))), sessionIds: [] }; }
+			return { notice: (globalThis.__dshTavernT?.("cardList.9082f574") ?? "游玩记录删除 ") + outcome.removed.length + (globalThis.__dshTavernT?.("common.6ee50f2d") ?? " 个") + (outcome.failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.54c3b94d", { p0: outcome.failures.length }) : ("，" + outcome.failures.length + " 个失败，可在左侧历史中重试")) : ""), sessionIds: outcome.unavailableSessionIds };
 		}
 
 		// An archived session leaves the active history even if its save could not be deleted.
@@ -137,10 +137,10 @@
 			async function removeSelected() {
 				if (busy || running.current || !selected.length) return;
 				const names = selected.slice(0, 20).map(card => "• " + card.name + "（" + card.path + "）").join("\n");
-				if (!await askConfirm(names + (selected.length > 20 ? "\n……共 " + selected.length + " 张" : "") + "\n\n此操作不可撤销。", { title: "删除所选的 " + selected.length + " 张人物卡？", confirmText: "删除", danger: true, hide: "card-bulk" })) return;
+				if (!await askConfirm(names + (selected.length > 20 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.1e912c29", { p0: selected.length }) : ("\n……共 " + selected.length + " 张")) : "") + (globalThis.__dshTavernT?.("cardList.a3afd9d5") ?? "\n\n此操作不可撤销。"), { title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.2864205b", { p0: selected.length }) : ("删除所选的 " + selected.length + " 张人物卡？")), confirmText: (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"), danger: true, hide: "card-bulk" })) return;
 				let chats;
 				try { chats = archiveSession ? await askTavernCardChatRemoval(selected.map(card => card.path), askConfirm) : []; }
-				catch (error) { setNotice("读取游玩记录失败，未删除人物卡：" + String(error && error.message || error)); return; }
+				catch (error) { setNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9d9aaea3", { p0: String(error && error.message || error) }) : ("读取游玩记录失败，未删除人物卡：" + String(error && error.message || error)))); return; }
 				running.current = true; setBusy(true); setNotice("");
 				try {
 					const results = await deleteTavernCards(selected, path => rpc("deleteCard", { path }));
@@ -149,10 +149,10 @@
 					const chatNotice = chatRemoval.notice;
 					announceTavernSessionsUnavailable(chatRemoval.sessionIds);
 					setPaths(failed.map(item => item.path));
-					setNotice("已删除 " + (results.length - failed.length) + " 张" + (failed.length ? "，" + failed.length + " 张失败，可重试：" + failed.map(item => item.name + "：" + item.error).join("；") : "。") + (chatNotice ? " " + chatNotice + "。" : ""));
+					setNotice((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + (results.length - failed.length) + (globalThis.__dshTavernT?.("common.972cc4b6") ?? " 张") + (failed.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.650374f5", { p0: failed.length, p1: failed.map(item => item.name + "：" + item.error).join("；") }) : ("，" + failed.length + " 张失败，可重试：" + failed.map(item => item.name + "：" + item.error).join("；"))) : "。") + (chatNotice ? " " + chatNotice + "。" : ""));
 					await refresh();
 					notifyTavernDataChanged(["cards", "sessions"], "cards");
-				} catch (error) { setNotice(previous => previous + " 刷新失败：" + String(error && error.message || error)); }
+				} catch (error) { setNotice(previous => (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.a2ca3df1", { p0: previous, p1: String(error && error.message || error) }) : (previous + " 刷新失败：" + String(error && error.message || error)))); }
 				finally { running.current = false; setBusy(false); }
 			}
 			// Esc leaves selecting (after any menu or dialog above it took its own Esc).
@@ -173,12 +173,12 @@
 				}
 				return h("div", { className: "dsh-tavern-card-batch-dock" },
 					notice ? h("div", { role: "status", className: "dsh-tavern-card-batch-notice" }, notice) : null,
-					h("div", { className: "dsh-tavern-card-batch", role: "toolbar", "aria-label": "多选" },
-						h("button", { type: "button", className: "dsh-tavern-btn quiet dsh-tavern-card-batch-exit", disabled: busy, "aria-label": "退出多选", title: "退出多选", onClick: reset }, "✕"),
-						h("span", { className: "dsh-tavern-card-batch-count" }, selected.length ? "已选 " + selected.length + " 张" : "点卡片选择"),
-						h("button", { type: "button", className: "dsh-tavern-btn quiet", disabled: busy || !visible.length, onClick: toggleAll }, allSelected ? "取消全选" : "全选"),
+					h("div", { className: "dsh-tavern-card-batch", role: "toolbar", "aria-label": (globalThis.__dshTavernT?.("common.83c68005") ?? "多选") },
+						h("button", { type: "button", className: "dsh-tavern-btn quiet dsh-tavern-card-batch-exit", disabled: busy, "aria-label": (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"), title: (globalThis.__dshTavernT?.("common.c194fdd6") ?? "退出多选"), onClick: reset }, "✕"),
+						h("span", { className: "dsh-tavern-card-batch-count" }, selected.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.ecf401e4", { p0: selected.length }) : ("已选 " + selected.length + " 张")) : (globalThis.__dshTavernT?.("cardList.f43e0937") ?? "点卡片选择")),
+						h("button", { type: "button", className: "dsh-tavern-btn quiet", disabled: busy || !visible.length, onClick: toggleAll }, allSelected ? (globalThis.__dshTavernT?.("common.78fe5b03") ?? "取消全选") : (globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选")),
 						extra || null,
-						h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy || !selected.length, onClick: removeSelected }, running.current ? "正在删除…" : "删除")));
+						h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy || !selected.length, onClick: removeSelected }, running.current ? (globalThis.__dshTavernT?.("common.91647936") ?? "正在删除…") : (globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"))));
 			}
 			function checkbox(card) {
 				return managing ? React.createElement("input", {
@@ -186,7 +186,7 @@
 					className: "dsh-tavern-card-batch-checkbox",
 					checked: paths.includes(card.path),
 					disabled: busy,
-					"aria-label": "选择人物卡：" + card.name + "（" + card.path + "）",
+					"aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.5d67c4df", { p0: card.name, p1: card.path }) : ("选择人物卡：" + card.name + "（" + card.path + "）")),
 					onClick: function (event) { event.stopPropagation(); },
 					onChange: function () { toggle(card.path); }
 				}) : null;
@@ -247,7 +247,7 @@
 			const groups = new Map();
 			for (const item of history.slice().sort((a, b) => timestamp(b.createdAt) - timestamp(a.createdAt))) {
 				const key = tavernHistoryCardKey(item);
-				if (!groups.has(key)) groups.set(key, { key, name: item.cardName || "未命名人物卡", path: item.cardPath || "", items: [], activity: 0 });
+				if (!groups.has(key)) groups.set(key, { key, name: item.cardName || (globalThis.__dshTavernT?.("common.79091c93") ?? "未命名人物卡"), path: item.cardPath || "", items: [], activity: 0 });
 				const group = groups.get(key);
 				group.items.push(item);
 				group.activity = Math.max(group.activity, activity(item));
@@ -283,7 +283,7 @@
 			const isOpeningOnly = Boolean(preview) && turnCount === 0 && !userText && !replyText;
 			const lines = (replyText || openingText).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 			const detailText = lines.slice(0, 5).join(" ");
-			const floorBadge = isOpeningOnly && openingText ? "仅开场" : floorNo > 0 ? floorNo + " 楼" : preview && messageCount === 0 ? "空对话" : "";
+			const floorBadge = isOpeningOnly && openingText ? (globalThis.__dshTavernT?.("common.f336e1e2") ?? "仅开场") : floorNo > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.9f876281", { p0: floorNo }) : (floorNo + " 楼")) : preview && messageCount === 0 ? (globalThis.__dshTavernT?.("cardList.f975906b") ?? "空对话") : "";
 			return {
 				hasPreview: detailText !== "",
 				turnCount,

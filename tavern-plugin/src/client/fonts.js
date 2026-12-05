@@ -96,7 +96,7 @@ function createTavernFonts(options) {
         const pending = providing.get(id);
         if (pending && pending.blob === source.blob) return pending.ready;
         const weight = Number.isInteger(source.weight) && source.weight >= 100 && source.weight <= 900 ? source.weight : 400, current = generation;
-        const entry = { id: id, label: "皮肤自带字体", category: "sans", family: "DSH Skin " + id, fallback: validId(source.fallback) ? source.fallback : null, blob: source.blob, face: null, files: [] };
+        const entry = { id: id, label: (globalThis.__dshTavernT?.("fonts.34d47f39") ?? "皮肤自带字体"), category: "sans", family: "DSH Skin " + id, fallback: validId(source.fallback) ? source.fallback : null, blob: source.blob, face: null, files: [] };
         const url = URL.createObjectURL(source.blob);
         entry.ready = new FaceType(entry.family, "url(" + JSON.stringify(url) + ")", { weight: String(weight), style: "normal", display: "swap" }).load().finally(function () {
             URL.revokeObjectURL(url);

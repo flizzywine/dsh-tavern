@@ -1,0 +1,330 @@
+/* The dice mod's stage styles (mods/dice/client: throw.js, check.js, check-throw.js, check-result.js, show.js), added after the stage theme sheet (src/client/features.cjs). */
+:is(.fork-gal-stage, .fork-gal-theme-scope) {
+  /* the dice throw (mods/dice/client/throw.js): the tens die in the panel paint with accent numbers, the ones die in
+     the accent paint; the critical burst's gold; the hidden roll's 骰盅 is a physical prop - black-red lacquer with grain,
+     brass bands, a talisman of aged paper and cinnabar - with its contact shadow and dust. */
+  --gal-dice-a: var(--gal-ui-surface); --gal-dice-a-ink: var(--gal-ui-accent);
+  --gal-dice-b: var(--gal-ui-accent); --gal-dice-b-ink: var(--gal-ui-accent-ink);
+  --gal-dice-gold: #f2c75c;
+  --gal-dice-lacquer: #3a0f0b; --gal-dice-lacquer-grain: #8a3220; --gal-dice-brass: #c9993f;
+  --gal-dice-paper: #eadcb8; --gal-dice-paper-edge: #c9b07a; --gal-dice-cinnabar: #b3261e;
+  --gal-dice-shadow: #0b0608; --gal-dice-dust: #e8dcc0;
+  /* a check outcome's performance (mods/dice/client/show.js): the stage bleached to office paper, black geometric type;
+     the figure and the field are the rules' mark colour (faces.markColor, e.g. a signal red), else the accent. */
+  --gal-check-show-paper: #f2f0eb; --gal-check-show-ink: #121212;
+  /* a rule check's tones (outcomes[].tone; mods/dice/client/check-throw.js, check-result.js): great a deep gold, good
+     the accent, mixed the warning, bad the muted ink, terrible the alarm pink; a skin's dsh.dice tones option overrides. */
+  --gal-check-tone-great: color-mix(in srgb, var(--gal-base-ink) 30%, var(--gal-dice-gold)); --gal-check-tone-good: var(--gal-ui-accent);
+  --gal-check-tone-mixed: var(--gal-ui-widget-warning); --gal-check-tone-bad: var(--gal-ui-ink-2); --gal-check-tone-terrible: var(--gal-ui-widget-pink);
+  --gal-check-show-font: var(--gal-base-font);
+}
+/* Stage: on the text box's top edge, out of its flow (the box never moves or re-wraps); details open upward. */
+.fork-gal-stage .fork-gal-box > .fork-roll-list { position: absolute; right: var(--box-pad, 16px); bottom: calc(100% + 8px); z-index: 4; align-items: flex-end; width: max-content; max-width: min(72%, 460px); margin: 0; }
+/* The list's own box takes no clicks: a card hidden while its roll plays must not cover the result page beneath it. */
+.fork-gal-stage .fork-gal-box > .fork-roll-list { pointer-events: none; }
+.fork-gal-stage .fork-gal-box > .fork-roll-list > * { pointer-events: auto; }
+/* A long list of choices scrolls within the card, so the card stays short and its confirm in view. */
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check-buttons { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll { --fork-ink: var(--gal-ui-ink); --fork-ink-2: var(--gal-ui-ink-2); --fork-ink-3: var(--gal-ui-ink-2); --fork-hover: var(--gal-ui-hover); --fork-focus: var(--gal-ui-focus); --fork-font-ui: var(--gal-ui-font);
+  --roll-critical: var(--gal-ui-accent); --roll-success: var(--gal-ui-ink); --roll-costly: var(--gal-ui-widget-warning); --roll-failure: var(--gal-ui-ink-2); --roll-fumble: var(--gal-ui-widget-pink);
+  background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); font-size: var(--gal-ui-meta-size); }
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll-head { min-height: 30px; }
+/* The strip's one-shot end: the reader moved to another page. */
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll.is-leaving { opacity: 0; pointer-events: none; transition: opacity .3s ease-out; }
+/* 履历: the check's line among the round's rows, in the panel's normal ink (a text card's row layout, not its muted tone). */
+.fork-gal-backlog-roll { --roll-critical: var(--gal-ui-accent); --roll-success: var(--gal-ui-ink); --roll-costly: var(--gal-ui-widget-warning); --roll-failure: var(--gal-ui-ink-2); --roll-fumble: var(--gal-ui-widget-pink);
+  align-items: center; color: var(--gal-ui-ink); }
+.fork-gal-backlog-roll[data-tier="critical"] { --roll-tier: var(--roll-critical); }
+.fork-gal-backlog-roll[data-tier="success"] { --roll-tier: var(--roll-success); }
+.fork-gal-backlog-roll[data-tier="costly"] { --roll-tier: var(--roll-costly); }
+.fork-gal-backlog-roll[data-tier="failure"] { --roll-tier: var(--roll-failure); }
+.fork-gal-backlog-roll[data-tier="fumble"] { --roll-tier: var(--roll-fumble); }
+.fork-gal-backlog-roll > .fork-icon { flex: none; width: max(16px, calc(var(--bl-body-fs) * .86)); height: max(16px, calc(var(--bl-body-fs) * .86)); }
+.fork-gal-stage.is-film .fork-gal-box > .fork-roll-list { display: none; }
+/* The stage's notice of what changed (mods/dice/client/check.js CheckNotices; owner 11-25): a classic galgame system notice -
+   one band per change slides in at the top left over the scene, holds and fades, in the skin's own surface, ink and fonts. */
+.fork-gal-stage > .fork-check-notices { position: absolute; left: 0; top: 9%; z-index: 6; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.fork-check-notices:empty { display: none; }
+.fork-check-notice-group { display: contents; }
+.fork-check-notice { display: flex; align-items: baseline; gap: .6em; width: max-content; max-width: min(72vw, 640px); padding: 8px 3.2em 8px 1.4em;
+  color: var(--gal-ui-ink); font-family: var(--gal-ui-font); font-size: var(--gal-ui-choice-size); text-shadow: var(--gal-ui-text-shadow);
+  background: linear-gradient(90deg, var(--gal-ui-surface) 0%, var(--gal-ui-surface) 62%, transparent 100%);
+  animation: fork-check-notice 5.2s ease-out calc(var(--notice-index) * .18s) both; }
+.fork-check-notice-who, .fork-check-notice.is-text .fork-check-notice-value { font-family: var(--gal-ui-title-font, var(--gal-ui-font)); font-size: calc(var(--gal-ui-choice-size) * 1.4); }
+.fork-check-notice-who { color: var(--gal-ui-accent); }
+.fork-check-notice-what { color: var(--gal-ui-ink-2); }
+.fork-check-notice.is-up .fork-check-notice-value { color: var(--gal-ui-accent); font-size: calc(var(--gal-ui-choice-size) * 1.2); }
+.fork-check-notice.is-down .fork-check-notice-value { color: var(--gal-ui-muted); font-size: calc(var(--gal-ui-choice-size) * 1.2); }
+@keyframes fork-check-notice { 0% { opacity: 0; transform: translateX(-24px); } 7% { opacity: 1; transform: none; } 85% { opacity: 1; transform: none; } 100% { opacity: 0; transform: none; } }
+.fork-gal-stage.is-film > .fork-check-notices { display: none; }
+@media (max-width: 720px) { .fork-gal-stage .fork-gal-box > .fork-roll-list { max-width: calc(100% - 2 * var(--box-pad, 16px)); } .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-roll-head { min-height: 36px; } }
+/* The ledger card (dsh.dice option result.card: ledger; mods/dice/client/check.js CheckLedger): a ruled form - a head of
+   cells (tags, title, id) over one row read as a sum: the dice that do not count (outlined) | the dice that counted
+   as rolled (filled in the mark colour) | each step the rules took | the main number | the outcome on its tone. */
+/* --check-source: the colour of where the check comes from (check.js checkToneStyle, the skin's result.tagColors) rules the form. */
+.fork-check.is-ledger { --check-tone: var(--gal-ui-ink); --check-rule: 2px solid var(--check-source, var(--gal-ui-ink)); --check-hair: color-mix(in srgb, var(--gal-ui-ink) 35%, var(--gal-ui-surface)); }
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-ledger {
+  width: min(460px, 100%); padding: 0; border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); }
+.fork-check.is-ledger[data-tone="great"] { --check-tone: var(--gal-check-tone-great); }
+.fork-check.is-ledger[data-tone="good"] { --check-tone: var(--gal-check-tone-good); }
+.fork-check.is-ledger[data-tone="mixed"] { --check-tone: var(--gal-check-tone-mixed); }
+.fork-check.is-ledger[data-tone="bad"] { --check-tone: var(--gal-check-tone-bad); }
+.fork-check.is-ledger[data-tone="terrible"] { --check-tone: var(--gal-check-tone-terrible); }
+.fork-check-ledger-head { display: flex; align-items: stretch; width: 100%; min-height: 30px; margin: 0; padding: 0; border: 0; border-bottom: var(--check-rule); border-radius: 0; background: none;
+  color: var(--gal-ui-ink-2); font: 700 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); text-align: left; cursor: pointer; }
+.fork-check-ledger-head:hover { background: var(--gal-ui-hover); }
+.fork-check-ledger-head:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }
+.fork-check-ledger-head > span { display: flex; align-items: center; padding: 2px 8px; border-right: 1px solid var(--check-hair); }
+.fork-check-ledger-tag { background: var(--check-tag, var(--gal-ui-ink)); color: var(--check-tag-ink, var(--gal-ui-surface)); border-right: 0 !important; }
+.fork-check-ledger-id { margin-left: auto; border-right: 0 !important; border-left: 1px solid var(--check-hair); font-weight: 500; font-variant-numeric: tabular-nums; }
+.fork-check-ledger-row { display: flex; align-items: stretch; min-height: 52px; }
+.fork-check-ledger-row > div { display: flex; align-items: center; justify-content: center; padding: 6px; border-right: 1px solid var(--check-hair); }
+.fork-check-ledger-miss { flex: 1 1 auto; flex-wrap: wrap; gap: 1px; min-width: 0; justify-content: flex-start !important; border-right: var(--check-rule) !important; }
+.fork-check-ledger-hit { flex: none; gap: 3px; background: color-mix(in srgb, var(--fork-check-mark, var(--check-tone)) 9%, var(--gal-ui-surface)); }
+.fork-check-ledger-step { flex: none; flex-direction: column; gap: 2px; padding: 0 6px !important; }
+.fork-check-ledger-step > b { font: 900 calc(var(--gal-ui-choice-size) * 1.2)/1 var(--gal-ui-title-font); }
+.fork-check-ledger-step > small { font: 700 var(--gal-ui-meta-size)/1 var(--gal-ui-font); white-space: nowrap; }
+.fork-check-ledger-sum { flex: none; flex-direction: column; min-width: 54px; border-right: var(--check-rule) !important; color: var(--check-tone); }
+.fork-check-ledger-sum > b { font: 900 calc(var(--gal-ui-choice-size) * 2.2)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
+.fork-check-ledger-sum > small { color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); white-space: nowrap; }
+.fork-check-ledger-verdict { position: relative; flex: none; min-width: 96px; padding: 6px 12px !important; border-right: 0 !important; background: var(--check-tone); color: var(--gal-ui-surface);
+  font: 900 calc(var(--gal-ui-choice-size) * 1.6)/1.05 var(--gal-ui-title-font); letter-spacing: .06em; white-space: nowrap; }
+/* The best outcome is its tone, plain (owner 11-27: no gold stripes beside a skin's own colours; a skin gives the tone, dsh.dice tones). */
+.fork-check.is-ledger[data-tone="great"] .fork-check-ledger-verdict { letter-spacing: .02em; }
+.fork-check-ledger-pending { position: absolute; right: 0; top: 0; padding: 1px 6px; background: var(--gal-ui-surface); color: var(--check-tone); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); letter-spacing: 0; }
+.fork-check.is-awaiting .fork-check-ledger-verdict { padding-top: 18px !important; }
+/* The dice in the ledger: the top face only (no corner numbers, no band); counted faces filled, the rest outlined, all one size. */
+.fork-check.is-ledger :is(.fork-check-d4-band, .fork-check-d4-window, .fork-check-d4-corner) { display: none; }
+.fork-check.is-ledger .fork-check-d4-face { fill: var(--gal-ui-surface); stroke: var(--check-hair); stroke-width: 6; stroke-linejoin: round; }
+.fork-check.is-ledger .fork-check-d4 text { fill: color-mix(in srgb, var(--gal-ui-ink) 60%, var(--gal-ui-surface)); }
+.fork-check-ledger-row :is(.fork-check-d4, .fork-check-d8) { width: 36px; height: 32px; }
+.fork-check-ledger-hit .fork-check-d4.is-marked .fork-check-d4-face { fill: var(--fork-check-mark, var(--check-tone)); stroke: var(--fork-check-mark, var(--check-tone)); }
+.fork-check-ledger-hit .fork-check-d4.is-marked text { fill: var(--gal-ui-surface); }
+.fork-check.is-ledger .is-changed { outline: 1.5px dashed var(--gal-ui-ink-2); outline-offset: 1px; }
+.fork-check.is-ledger .fork-check-strike { stroke: var(--gal-ui-ink); stroke-width: 8; }
+.fork-check-ledger-none { width: 30px; height: 26px; overflow: visible; fill: none; stroke: var(--check-hair); stroke-width: 6; stroke-dasharray: 10 7; stroke-linejoin: round; }
+div.fork-check-ledger-head { cursor: default; }
+div.fork-check-ledger-head:hover { background: none; }
+/* The round's settled rulings without dice (CheckNoteSheet): one record sheet under a 「已记录」 head, each ruling a block -
+   its title, tags and whose it is - over full-width lines: what changed on the left, its amount or new value on the right.
+   As wide as its lines need (a short sheet stays short), never wider than about half the box: it stays low over the box. */
+.fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-note { width: max-content; min-width: 280px; max-width: min(560px, 46vw); }
+.fork-check.is-note > .fork-check-ledger-head { min-height: 30px; cursor: default; }
+.fork-check.is-note > .fork-check-ledger-head:hover { background: none; }
+.fork-check-note-stamp { flex: none; background: var(--check-source, var(--gal-ui-ink)); color: var(--check-source-ink, var(--gal-ui-surface)); letter-spacing: .12em; }
+/* On a phone the head folds the sheet: it names the rulings while folded and opens them on a tap. */
+.fork-check-ledger-head > .fork-check-note-fold { display: flex; flex: 1 1 auto; align-items: stretch; min-width: 0; min-height: 36px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fork-check-ledger-head > .fork-check-note-fold:hover { background: var(--gal-ui-hover); }
+.fork-check-ledger-head > .fork-check-note-fold:focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
+.fork-check-note-fold > span { display: flex; align-items: center; padding: 2px 8px; }
+.fork-check-note-brief { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--gal-ui-ink); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.fork-check-note-chevron { flex: none; color: var(--gal-ui-ink-2); }
+.fork-check.is-note.is-folded > .fork-check-ledger-head { border-bottom: 0; }
+.fork-check-ledger-head > .fork-check-note-close { display: flex; align-items: center; justify-content: center; min-width: 30px; margin: 0 0 0 auto; padding: 2px 8px; border: 0; border-left: 1px solid var(--check-hair); border-radius: 0; background: none; color: var(--gal-ui-ink-2); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); cursor: pointer; }
+.fork-check-ledger-head > .fork-check-note-close:hover { background: var(--gal-ui-hover); color: var(--gal-ui-ink); }
+.fork-check-ledger-head > .fork-check-note-close:focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
+.fork-check-note-block { padding: 8px 12px 10px; }
+.fork-check-note-block + .fork-check-note-block { border-top: 1px solid var(--check-hair); }
+.fork-check-note-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-bottom: 4px; }
+.fork-check-note-title > b { color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.1)/1.25 var(--gal-ui-title-font); }
+.fork-check-note-title > .fork-check-ledger-tag { align-self: center; padding: 1px 6px; font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+.fork-check-note-who { color: var(--gal-ui-ink-2); font: 700 calc(var(--gal-ui-choice-size) * .85)/1.3 var(--gal-ui-font); }
+/* A line reads at the stage's small type (the choice size a step down), its value bold at the choice size. */
+.fork-check-note-lines { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; align-items: baseline; margin: 0; }
+.fork-check-note-lines > dt { min-width: 0; color: var(--gal-ui-ink-2); font: 600 calc(var(--gal-ui-choice-size) * .9)/1.45 var(--gal-ui-font); overflow-wrap: anywhere; }
+.fork-check-note-lines > dd { max-width: 14em; margin: 0; color: var(--gal-ui-ink); font: 900 var(--gal-ui-choice-size)/1.3 var(--gal-ui-font); font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.fork-check-note-lines > dd.is-up { color: var(--fork-check-mark, var(--check-source, var(--gal-ui-accent))); }
+.fork-check-note-lines > dd.is-down { color: var(--gal-ui-ink-2); }
+
+/* A record without dice (a settlement): its report rows are the cells, value large and label small. */
+.fork-check-ledger-row.is-report > .fork-check-ledger-cell { flex: 1 1 0; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-width: 0; padding: 6px 10px; }
+.fork-check-ledger-cell > b { color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.4)/1.1 var(--gal-ui-title-font); overflow-wrap: anywhere; }
+.fork-check-ledger-cell.is-false > b { color: var(--check-hair); }
+.fork-check-ledger-cell > small { color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+.fork-check-ledger-row.is-report > .fork-check-ledger-cell:last-child { border-right: 0; }
+.fork-check.is-ledger > :is(.fork-check-line, .fork-check-choices) { padding: 6px 10px 0; }
+.fork-check.is-ledger > :last-child:not(.fork-check-ledger-row, .fork-check-ledger-changes) { padding-bottom: 8px; }
+.fork-check.is-ledger > .fork-roll-details { padding: 6px 10px 8px; border-top: 1px solid var(--check-hair); }
+@media (max-width: 720px) {
+  .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-ledger { width: 100%; }
+  .fork-gal-stage .fork-gal-box > .fork-roll-list .fork-check.is-note { width: 100%; min-width: 0; max-width: none; }
+
+  .fork-check-ledger-row :is(.fork-check-d4, .fork-check-d8) { width: 28px; height: 25px; }
+  .fork-check-ledger-verdict { min-width: 72px; font-size: calc(var(--gal-ui-choice-size) * 1.3); }
+  .fork-check-ledger-sum { min-width: 40px; }
+  .fork-check-ledger-sum > b { font-size: calc(var(--gal-ui-choice-size) * 1.7); }
+}
+/* The ledger's decisions (CheckButtons with ledger, on the result page and on the card): each choice a ruled block under
+   a short heading - options as one-line tiles (what one does said on the confirm bar, the outcome it leads to as a tone bar on the
+   left), an int as a stepper, a pick as tiles that count - and one confirm bar that says what it does. */
+.fork-check-page-ledger { flex: none; border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); }
+.fork-check-choices.is-ledger { --check-rule: 2px solid var(--check-source, var(--gal-ui-ink)); --check-hair: color-mix(in srgb, var(--gal-ui-ink) 35%, var(--gal-ui-surface)); display: flex; flex-direction: column; gap: 10px; }
+.fork-check-choices.is-ledger .fork-check-choice-label { display: block; margin-bottom: 4px; padding-left: 6px; border-left: 4px solid var(--check-source, var(--gal-ui-ink)); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+/* 收起 is a quiet text control with a small chevron at the top right, not a box of its own; 展开 (the folded line) keeps its frame. */
+.fork-check-choices.is-ledger .fork-check-unfold { border: var(--check-rule); border-radius: 0; background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+.fork-check-choices.is-ledger .fork-check-unfold:hover { background: var(--gal-ui-hover); }
+:is(.fork-check-choices.is-ledger > .fork-check-fold, .fork-check-page-fold) { display: inline-flex; align-items: center; gap: 6px; align-self: flex-end; min-height: 30px; margin: 0 0 -6px; padding: 2px 6px; border: 0; border-radius: 0; background: none; color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); cursor: pointer; }
+:is(.fork-check-choices.is-ledger > .fork-check-fold, .fork-check-page-fold)::after { content: ""; width: 6px; height: 6px; margin-top: 3px; border: solid currentColor; border-width: 1.5px 0 0 1.5px; transform: rotate(45deg); }
+:is(.fork-check-choices.is-ledger > .fork-check-fold, .fork-check-page-fold):hover { background: none; color: var(--gal-ui-ink); text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 720px) { :is(.fork-check-choices.is-ledger > .fork-check-fold, .fork-check-page-fold) { min-height: 36px; } }
+.fork-check-choices.is-ledger.is-folded { align-items: flex-start; padding-bottom: 8px; }
+.fork-check-choices.is-ledger .fork-check-common { margin: 0 0 4px; color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.4 var(--gal-ui-font); }
+.fork-check-choices.is-ledger .fork-check-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5em, 1fr)); gap: 0; margin: 0; border: var(--check-rule); background: var(--check-hair); }
+.fork-check-choices.is-ledger .fork-check-buttons > * { margin: 0 1px 1px 0; }
+.fork-check-choices.is-ledger .fork-check-button { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; width: 100%; min-height: 48px; padding: 8px 10px; border: 0; border-radius: 0;
+  background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 700 var(--gal-ui-choice-size)/1.25 var(--gal-ui-font); white-space: nowrap; }
+.fork-check-choices.is-ledger .fork-check-button > small { color: var(--gal-ui-ink-2); font: 500 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+.fork-check-choices.is-ledger .fork-check-button[data-tone] { box-shadow: inset 4px 0 0 var(--check-tone); }
+.fork-check-choices.is-ledger .fork-check-button[data-tone]::before { content: none; }
+.fork-check-choices.is-ledger .fork-check-button:hover:not(:disabled):not(.is-on) { background: var(--gal-ui-hover); }
+.fork-check-choices.is-ledger .fork-check-button.is-on { background: var(--check-source, var(--gal-ui-accent)); color: var(--check-source-ink, var(--gal-ui-accent-ink)); }
+.fork-check-choices.is-ledger .fork-check-button.is-on > small { color: inherit; }
+.fork-check-choices.is-ledger .fork-check-button:focus-visible { outline: var(--gal-ui-focus); outline-offset: -3px; }
+/* On the result page the ledger and its decisions are the page: no panel around them, only their own ruled forms over the
+   scene, in one column (收起 at its top right). Clicks beside the column reach the stage. */
+.fork-check-page.is-ledger { padding: 0; background: none; box-shadow: none; pointer-events: none; }
+.fork-check-page.is-ledger > .fork-check-page-column { display: flex; flex-direction: column; gap: 6px; align-self: center; width: min(720px, 100%); pointer-events: auto; }
+.fork-check-page.is-ledger .fork-check-choices.is-ledger { padding: 10px 12px 12px; border: var(--check-rule); background: var(--gal-ui-surface); }
+.fork-check-choices.is-ledger .fork-check-pick { display: flex; }
+.fork-check-choices.is-ledger .fork-check-pick > .fork-check-button { flex: 1 1 auto; flex-direction: row; align-items: center; justify-content: space-between; min-width: 0; white-space: nowrap; }
+.fork-check-choices.is-ledger .fork-check-pick-count { color: inherit; font: 900 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); }
+.fork-check-choices.is-ledger .fork-check-pick-less { flex: none; min-width: 36px; border: 0; border-left: 1px solid var(--check-hair); border-radius: 0; background: var(--gal-ui-surface); color: var(--gal-ui-ink); font: 900 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); }
+.fork-check-stepper { display: inline-flex; align-items: stretch; border: var(--check-rule); background: var(--gal-ui-surface); }
+.fork-check-stepper > button { min-width: 44px; min-height: 44px; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.3)/1 var(--gal-ui-title-font); cursor: pointer; }
+.fork-check-stepper > button:hover:not(:disabled) { background: var(--gal-ui-hover); }
+.fork-check-stepper > button:disabled { color: var(--check-hair); cursor: default; }
+.fork-check-stepper > button:focus-visible { outline: var(--gal-ui-focus); outline-offset: -3px; }
+.fork-check-step-value { display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 72px; padding: 4px 12px; border-inline: 1px solid var(--check-hair);
+  color: var(--gal-ui-ink); font: 900 calc(var(--gal-ui-choice-size) * 1.6)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
+.fork-check-step-value > small { margin-top: 2px; color: var(--gal-ui-ink-2); font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); white-space: nowrap; }
+.fork-check-choices.is-ledger .fork-check-confirm { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 14px; border: 0; border-radius: 0;
+  background: var(--check-source, var(--gal-ui-accent)); color: var(--check-source-ink, var(--gal-ui-accent-ink)); font: 700 var(--gal-ui-choice-size)/1.25 var(--gal-ui-font); }
+.fork-check-choices.is-ledger .fork-check-confirm > b { flex: none; white-space: nowrap; font: 900 calc(var(--gal-ui-choice-size) * 1.1)/1 var(--gal-ui-title-font); letter-spacing: .12em; }
+.fork-check-confirm-effect { margin-left: auto; font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); text-align: right; }
+.fork-check-choices.is-ledger .fork-check-confirm:hover:not(:disabled) { background: color-mix(in srgb, var(--check-source, var(--gal-ui-accent)) 85%, var(--gal-ui-ink)); }
+.fork-check-choices.is-ledger .fork-check-confirm:disabled { background: var(--check-hair); color: var(--gal-ui-surface); }
+@media (max-width: 720px) {
+  .fork-check-choices.is-ledger .fork-check-buttons { grid-template-columns: repeat(auto-fit, minmax(7em, 1fr)); }
+}
+/* ==== end round dice rolls ==== */
+
+
+.fork-dice-throw { --dice-tier: var(--gal-ui-ink); position: absolute; z-index: 4; pointer-events: none; container-type: size; }
+.fork-dice-throw[hidden] { display: none; }
+/* The throw's critical is gold, one with its burst and rays (its card keeps the accent). */
+.fork-dice-throw[data-tier="critical"] { --dice-tier: var(--gal-dice-gold); }
+.fork-dice-throw[data-tier="success"] { --dice-tier: var(--gal-ui-ink); }
+.fork-dice-throw[data-tier="costly"] { --dice-tier: var(--gal-ui-widget-warning); }
+.fork-dice-throw[data-tier="failure"] { --dice-tier: var(--gal-ui-ink-2); }
+.fork-dice-throw[data-tier="fumble"] { --dice-tier: var(--gal-ui-widget-pink); }
+.fork-dice-throw-gl, .fork-dice-throw-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* The band has no frame: what enters from above (the cup, a high hop) fades in through its top edge. */
+.fork-dice-throw-gl { -webkit-mask: linear-gradient(transparent, var(--gal-dice-shadow) var(--dice-fade, 22%)); mask: linear-gradient(transparent, var(--gal-dice-shadow) var(--dice-fade, 22%)); }
+/* (「数字压在骰子和光圈上」; the ring around the stamp removed, 「莫名其妙的圈」): nothing crosses. The script lays the band out (mods/dice/client/throw.js
+   diceLayout): the stake line on top; a row with the tens die, the number (--dice-num-y), the ones die; under it the
+   seal row - the stamp centred on --dice-seal-y in its seal box (--dice-seal-w / -h, the box the burst spreads out to), the
+   critical's burst filling that box, its rays and the fumble's cracks behind everything from the same centre. Sizes follow
+   the band's height (cqh), so each device profile's band scales the whole performance; a short band shrinks the seal
+   (--dice-seal-k). The fallbacks are the layout before the script places them. */
+.fork-dice-throw-burst { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); width: var(--dice-seal-w, 90cqh); height: var(--dice-seal-h, 90cqh); translate: -50% -50%; border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--gal-dice-gold) 70%, transparent) 0 13%, transparent 14% 71%, var(--gal-dice-gold) 74% 78%, transparent 82%), repeating-conic-gradient(var(--gal-dice-gold) 0 3deg, transparent 3deg 30deg);
+  -webkit-mask: radial-gradient(closest-side, transparent 23%, var(--gal-dice-gold) 24% 85%, transparent 99%); mask: radial-gradient(closest-side, transparent 23%, var(--gal-dice-gold) 24% 85%, transparent 99%); }
+.fork-dice-throw-rays { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); width: 200cqh; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--gal-dice-gold) 55%, transparent) 0 4deg, transparent 4deg 18deg);
+  -webkit-mask: radial-gradient(circle, var(--gal-dice-gold) 10%, transparent 62%); mask: radial-gradient(circle, var(--gal-dice-gold) 10%, transparent 62%); }
+.fork-dice-throw-dust { position: absolute; left: 0; top: 0; aspect-ratio: 5 / 2; translate: -50% -50%;
+  background: radial-gradient(ellipse closest-side, color-mix(in srgb, var(--gal-dice-dust) 70%, transparent) 0 18%, transparent 46%), radial-gradient(ellipse closest-side, transparent 52%, color-mix(in srgb, var(--gal-dice-dust) 55%, transparent) 68%, transparent 100%); }
+.fork-dice-throw-cracks { position: absolute; inset: 0; background: radial-gradient(circle at 50% var(--dice-seal-y, 64%), color-mix(in srgb, var(--gal-dice-dust) 50%, transparent), transparent 42%); }
+.fork-dice-throw-crack { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.fork-dice-throw-cracks > .fork-dice-throw-crack { translate: 0 calc(var(--dice-seal-y, 64cqh) - 64cqh); }
+.fork-dice-throw-crack path { fill: none; stroke: var(--gal-dice-dust); stroke-width: 2.5; stroke-linejoin: bevel; vector-effect: non-scaling-stroke; }
+/* The stake: what is attempted, against what. */
+.fork-dice-throw-line { position: absolute; left: 50%; top: 0; translate: -50% 0; box-sizing: border-box; max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: .15em .9em; border-radius: 999px;
+  background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--gal-ui-ink); font: 600 clamp(calc(var(--gal-ui-choice-size) * .8), 7.5cqh, calc(var(--gal-ui-choice-size) * 1.15))/1.45 var(--gal-ui-title-font); letter-spacing: .04em; white-space: nowrap; }
+.fork-dice-throw-part { position: absolute; left: 0; top: 0; margin: -.5em 0 0 -1em; width: 2em; text-align: center; color: var(--dice-tier); font: 700 var(--gal-ui-choice-size)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 6px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
+.fork-dice-throw-num { position: absolute; left: 0; right: 0; top: var(--dice-num-y, 11%); width: max-content; margin: 0 auto; text-align: center; color: var(--dice-tier); font: 800 clamp(calc(var(--gal-ui-choice-size) * 1.6), 22cqh, calc(var(--gal-ui-choice-size) * 4.8))/1.1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 2px var(--gal-ui-surface), 0 2px 14px color-mix(in srgb, var(--gal-ui-surface) 80%, transparent); }
+/* The result seal: the tier word in the tier colour inside a double frame on the stage panel, tilted as stamped. */
+.fork-dice-throw-stamp { position: absolute; left: 50%; top: var(--dice-seal-y, 64%); translate: -50% -50%; padding: .04em .2em .08em .32em; border: .06em solid var(--dice-tier); border-radius: .14em;
+  background: var(--gal-ui-surface); box-shadow: inset 0 0 0 .09em var(--gal-ui-surface), inset 0 0 0 .12em var(--dice-tier), var(--gal-ui-shadow);
+  color: var(--dice-tier); font: 900 calc(clamp(calc(var(--gal-ui-choice-size) * 1.6), 24cqh, calc(var(--gal-ui-choice-size) * 5.4)) * var(--dice-seal-k, 1))/1.15 var(--gal-tc-mincho); letter-spacing: .12em; white-space: nowrap; }
+.fork-dice-throw-stamp .fork-dice-throw-crack { display: none; }
+.fork-dice-throw-stamp .fork-dice-throw-crack path { stroke: var(--gal-ui-surface); stroke-width: 5; }
+.fork-dice-throw[data-tier="costly"] .fork-dice-throw-stamp .fork-dice-throw-crack, .fork-dice-throw[data-tier="fumble"] .fork-dice-throw-stamp .fork-dice-throw-crack { display: block; }
+/* 代价成功: half-inked - the right of the seal pressed faintly. */
+.fork-dice-throw[data-tier="costly"] .fork-dice-throw-stamp { -webkit-mask: linear-gradient(100deg, var(--gal-dice-shadow) 48%, color-mix(in srgb, var(--gal-dice-shadow) 38%, transparent) 62%, color-mix(in srgb, var(--gal-dice-shadow) 70%, transparent));
+  mask: linear-gradient(100deg, var(--gal-dice-shadow) 48%, color-mix(in srgb, var(--gal-dice-shadow) 38%, transparent) 62%, color-mix(in srgb, var(--gal-dice-shadow) 70%, transparent)); }/* ==== end round dice throw ==== */
+
+/* ==== check outcome performance (mods/dice/client/show.js) ==== */
+/* Over the whole stage for its few seconds - the text box, the top bar and the notices included (band 8; an opened
+   backlog, CONFIG or menu stays above): one canvas the script paints whole each frame (show-art.js) in the paper, ink
+   and mark colours and this family. */
+/* A rule check's 3D throw (mods/dice/client/check-throw.js): the d100 throw's band and stake line, its dice landing in a row. */
+.fork-check-throw { position: absolute; z-index: 4; pointer-events: none; container-type: size; }
+.fork-check-throw[hidden] { display: none; }
+/* The check's tone colour, on the band and the result page. */
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now) { --check-tone: var(--gal-ui-ink); }
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="great"] { --check-tone: var(--gal-check-tone-great); }
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="good"] { --check-tone: var(--gal-check-tone-good); }
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="mixed"] { --check-tone: var(--gal-check-tone-mixed); }
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="bad"] { --check-tone: var(--gal-check-tone-bad); }
+:is(.fork-check-throw, .fork-check-page, .fork-check-read-now, .fork-check-button)[data-tone="terrible"] { --check-tone: var(--gal-check-tone-terrible); }
+/* ③ the read row under the dice (the script raises the dice row when it shows, data-reads): the main number with its
+   label and target, the outcome so far (a record that asks) or the outcome's seal, and the changes under them. Each
+   part shows on its beat (opacity and scale from the script); an empty part takes no room. */
+.fork-check-read { position: absolute; left: 0; right: 0; top: 60%; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; align-content: center; justify-content: center; gap: .15em 1.1em;
+  color: var(--gal-ui-ink); text-shadow: 0 0 2px var(--gal-ui-surface), 0 1px 10px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
+.fork-check-read > :empty, .fork-check-read-headline:has(> .fork-check-read-number:empty) { display: none; }
+.fork-check-read-headline { display: flex; align-items: baseline; gap: .45em; }
+.fork-check-read-label, .fork-check-read-target { font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); }
+.fork-check-read-number { color: var(--check-tone); font: 800 clamp(calc(var(--gal-ui-choice-size) * 1.4), 17cqh, calc(var(--gal-ui-choice-size) * 3.2))/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
+.fork-check-read-now { padding: .15em .9em; border-radius: 999px; background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--check-tone); font: 700 var(--gal-ui-choice-size)/1.4 var(--gal-ui-title-font); text-shadow: none; }
+/* The outcome's seal: the d100 throw's stamp, smaller, in the tone's colour. */
+.fork-check-read-seal { padding: .04em .2em .08em .32em; border: .06em solid var(--check-tone); border-radius: .14em; background: var(--gal-ui-surface);
+  box-shadow: inset 0 0 0 .09em var(--gal-ui-surface), inset 0 0 0 .12em var(--check-tone), var(--gal-ui-shadow); color: var(--check-tone);
+  font: 900 clamp(calc(var(--gal-ui-choice-size) * 1.2), 13cqh, calc(var(--gal-ui-choice-size) * 2.6))/1.15 var(--gal-tc-mincho); letter-spacing: .12em; white-space: nowrap; text-shadow: none; }
+/* A skin's seal (the dsh.dice option result.seal): plain is the word alone, none shows no seal. */
+.fork-check-throw[data-seal="plain"] .fork-check-read-seal { border: 0; background: none; box-shadow: none; text-shadow: 0 0 2px var(--gal-ui-surface), 0 1px 10px color-mix(in srgb, var(--gal-ui-surface) 85%, transparent); }
+.fork-check-throw[data-seal="none"] .fork-check-read-seal { display: none; }
+.fork-check-read-changes { flex-basis: 100%; text-align: center; font: 600 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); }
+/* ④ the result page, in the band's place over the text box: the check's head and tags, its dice and main number, the
+   outcome so far and the choices (check.js CheckButtons), on the stage panel. It grows upward when the choices need room. */
+.fork-check-page { position: absolute; z-index: 5; box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px 14px; overflow-y: auto;
+  border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--gal-ui-ink); font: 400 var(--gal-ui-choice-size)/1.45 var(--gal-ui-font);
+  --fork-ink: var(--gal-ui-ink); --fork-ink-2: var(--gal-ui-ink-2); --fork-ink-3: var(--gal-ui-ink-2); --fork-hover: var(--gal-ui-hover); --fork-focus: var(--gal-ui-focus); --fork-font-ui: var(--gal-ui-font);
+  --fork-surface: var(--gal-ui-surface-2); --fork-surface-2: var(--gal-ui-surface); --fork-accent: var(--gal-ui-accent); --fork-accent-soft: var(--gal-ui-active); }
+.fork-check-page:focus { outline: none; }
+/* The page's column (the ledger look lays it out, above) and its choices (kept mounted while folded) are no boxes of their own. */
+.fork-check-page-column, .fork-check-page-body:not([hidden]) { display: contents; }
+/* 收起 at the top right; folded, the page is one strip at the right over the scene - what the check is, its outcome so far,
+   展开 - and the rest of the page lets clicks through. */
+.fork-check-page-fold { flex: none; }
+.fork-check-page.is-folded { padding: 0; background: none; box-shadow: none; pointer-events: none; }
+.fork-check-page.is-folded > .fork-check-page-column { display: flex; flex-direction: row; justify-content: flex-end; align-self: stretch; width: auto; pointer-events: none; }
+.fork-check-page-strip { display: flex; align-items: stretch; max-width: 100%; min-height: 36px; margin: 0; padding: 0; border: 2px solid var(--check-source, var(--gal-ui-ink)); border-radius: var(--gal-ui-radius);
+  background: var(--gal-ui-surface); box-shadow: var(--gal-ui-shadow); color: var(--gal-ui-ink); font: 700 var(--gal-ui-meta-size)/1.3 var(--gal-ui-font); text-align: left; cursor: pointer; pointer-events: auto; overflow: hidden; }
+.fork-check-page.is-ledger .fork-check-page-strip { border-radius: 0; box-shadow: none; }
+.fork-check-page-strip > span { display: flex; align-items: center; padding: 4px 12px; white-space: nowrap; }
+.fork-check-page-strip-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fork-check-page-strip-now { background: var(--check-tone); color: var(--gal-ui-surface); font-family: var(--gal-ui-title-font); }
+.fork-check-page-strip-open { border-left: 1px solid var(--check-hair, color-mix(in srgb, var(--gal-ui-ink) 35%, var(--gal-ui-surface))); }
+:is(.fork-check-page-strip):hover { background: var(--gal-ui-hover); }
+:is(.fork-check-page-strip, .fork-check-page-fold):focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }
+.fork-check-page-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.fork-check-page-title { font: 700 var(--gal-ui-choice-size)/1.3 var(--gal-ui-title-font); }
+.fork-check-page-tag { padding: .05em .65em; border-radius: 999px; background: var(--gal-ui-hover); font: 600 var(--gal-ui-meta-size)/1.5 var(--gal-ui-font); }
+.fork-check-page-read { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
+.fork-check-page :is(.fork-check-dice, .fork-check-line, .fork-check-choices) { padding-left: 0; padding-right: 0; }
+.fork-check-page-headline, .fork-check-page-now { display: flex; align-items: baseline; gap: .45em; }
+.fork-check-page-label, .fork-check-page-target { font: 600 var(--gal-ui-meta-size)/1.2 var(--gal-ui-font); }
+.fork-check-page-number { color: var(--check-tone); font: 800 calc(var(--gal-ui-choice-size) * 2)/1 var(--gal-ui-title-font); font-variant-numeric: tabular-nums; }
+.fork-check-page-tier { color: var(--check-tone); font: 800 calc(var(--gal-ui-choice-size) * 1.3)/1.1 var(--gal-ui-title-font); }
+/* A previewed button leads with a dot in the colour of the outcome it gives. */
+.fork-check-page .fork-check-button[data-tone]::before { content: ""; display: inline-block; width: .55em; height: .55em; margin: 0 .45em .08em 0; border-radius: 50%; background: var(--check-tone); vertical-align: middle; }
+.fork-check-show { --check-show-mark: var(--gal-ui-accent); position: absolute; inset: 0; z-index: 8; pointer-events: none; overflow: hidden; font-family: var(--gal-check-show-font); }
+.fork-check-show[hidden] { display: none; }
+.fork-check-show-field { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+:root[data-dsh-motion="reduced"] .fork-check-card,
+.fork-gal-stage[data-reduced-motion] .fork-check-card { animation: none; transition: none; }
+/* ==== end check outcome performance ==== */

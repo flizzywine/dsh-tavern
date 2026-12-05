@@ -59,7 +59,7 @@ export interface AutomaticWriteEntry {
 export interface LibrarySearchResult {
   query: string; identity: {status: 'resolved'; ref: FigureRef} | {status: 'ambiguous' | 'unknown'};
   figures: Array<{packId: string; packName: string; revision: string; ref: FigureRef; name: string; aliases: string[]; description?: string; guidance?: string;
-    outfits: number; emotions: number; stage: boolean; voice: {voiceId: string; name: string; guidance?: string} | null; copyable: boolean; match: 'exact' | 'name' | 'text'}>;
+    outfits: number; emotions: number; stage: boolean; voice: {voiceId: string; name: string; guidance?: string} | null; match: 'exact' | 'name' | 'text'}>;
   voices: Array<{packId: string; packName: string; revision: string; voiceId: string; name: string; language: string; sound: string; fallback?: true; guidance?: string; figures: string[]}>;
   more: {figures: number; voices: number};
 }
@@ -72,7 +72,7 @@ export type AutomaticWriteAuthority = object;
 export interface VoiceTemplate {templateId:string; revision:string; name:string; voiceSpec:VoiceSpec; binding:Voice}
 /** 通用声音 (`general`), 旁白 (`narrator`) or a card's own 旁白 (`narrator:<cardId>`): a pack-voice-shaped voice with its binding (voice 'voice'). */
 export type VoiceCatalogueRef = {packId:string; voiceId:string} | {templateId:string};
-export interface VoiceCatalogueEntry {ref:VoiceCatalogueRef; name:string; packName?:string; revision:string; voiceSpec:VoiceSpec; binding:Voice; users?:Array<{id:string; name:string; imageColor?:string}>; previewFigureId?:string}
+export interface VoiceCatalogueEntry {ref:VoiceCatalogueRef; name:string; packName?:string; revision:string; voiceSpec:VoiceSpec; binding:Voice; users?:Array<{id:string; name:string; imageColor?:string}>; previewFigureId?:string; sound?:string|null; automatic?:true}
 export interface PackRemoval { status: 'removed'; packId: string }
 export interface PackMutation { status: 'installed' | 'updated' | 'noop'; snapshot: PackSnapshot }
 export interface FigureDelivery {
@@ -267,10 +267,11 @@ export interface AssetPackService extends CatalogueService {
   resolveAssets(input: {refs: AssetRef[]}): Promise<Array<{ref: AssetRef; value: PackManifest['assets'][number] | null; revision: string | null; contentHash: string | null; diagnostics: string[]}>>;
   /** Resolved clone references expand textFile to verified UTF-8 text (64 KiB / 16384 code points maximum), from the returned revision. Authored documents are unchanged. */
   resolveFigures(input: {refs: FigureRef[]}): Promise<Array<{ref: FigureRef; value: Figure | null; voiceSpec: VoiceSpec | null; revision: string | null; contentHash: string | null; diagnostics: string[]}>>;
+  figureProfiles(input: {refs: FigureRef[]}): Promise<Array<{name: string; work: string; description?: string; guidance?: string} | null>>;
   /** Host-only disk input; never exposed by browser transport. */
   inspectImportFile(input: {file: string; copy?: boolean}): Promise<PackInspection | PackSetInspection>;
   /** Host-only entry streams from a card archive. */
-  inspectImportEntries(input: {entries: {path: string; size: number; stream(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>}[]; uploadHash: string}): Promise<PackInspection & {sourceMedia: Record<string, {sha256: string; size: number}>}>;
+  inspectImportEntries(input: {entries: {path: string; size: number; stream(): AsyncIterable<Uint8Array> | Promise<AsyncIterable<Uint8Array>>}[]; uploadHash: string; strictSkins?: boolean}): Promise<PackInspection & {sourceMedia: Record<string, {sha256: string; size: number}>; skippedSkins?: {id: string; name: string}[]}>;
   inspectCardBundleFile(input: {file: string; path: string}): Promise<CardBundleInspection>;
   inspectImport(input: {bytes: Uint8Array; copy?: boolean}): Promise<PackInspection | PackSetInspection>;
   /** restore (host only, not in the transport): with 'update', the archive is this pack's backup from before a card update being undone; the identities it had are no longer retired. */

@@ -1,7 +1,7 @@
 // This entire function is serialized into QuickJS. Nothing here is a host bridge.
 // Compatibility surface follows Tavern Helper's public event/macro contracts;
 // browser objects below are private, in-memory objects with no I/O capability.
-export async function helperGuest(input, installBrowser, createTools) {
+export async function helperGuest(input, installBrowser, createTools, createStartup) {
   const clone = value => JSON.parse(JSON.stringify(value));
   const stringify = JSON.stringify.bind(JSON), parse = JSON.parse.bind(JSON);
   const evaluate = (0, eval), NativeDate = Date;
@@ -163,7 +163,9 @@ export async function helperGuest(input, installBrowser, createTools) {
   Object.assign(win, { SillyTavern, TavernHelper: api, localStorage, sessionStorage: localStorage, ...api });
   win.window = win; win.parent = win; win.top = win; win.self = win;
 
-  installBrowser({ isBundled, bootstrapIds: input.bootstrapIds, ready, eventOn, eventRemoveListener, deny });
+  const browserOptions = { isBundled, bootstrapIds: input.bootstrapIds, ready, eventOn, eventRemoveListener, deny };
+  const startup = createStartup({ installBrowser, browserOptions, deny });
+  installBrowser({ ...browserOptions, LocalAbortController: startup.LocalAbortController });
   Object.assign(globalThis, { window: win, parent: win, top: win, self: win, document: win.document, localStorage, SillyTavern, TavernHelper: api, $: win.$ });
 
   class Headers {
@@ -262,24 +264,37 @@ export async function helperGuest(input, installBrowser, createTools) {
       return new Response(copy, this);
     }
   }
+  const invalidOption = key => !['method', 'body', 'headers', 'signal'].includes(key);
+  function localSignal(value, options) {
+    const from = 'signal' in options ? options : value;
+    if (!from || typeof from !== 'object' || !('signal' in from)) return;
+    const signal = from.signal;
+    return { signal, state: startup.signalState(signal) }; // A local brand check, not duck typing.
+  }
   class Request {
     constructor(value, options = {}) {
-      if (Object.keys(options).some(key => !['method', 'body', 'headers'].includes(key))) return deny('Request 传输参数');
+      if (Object.keys(options).some(invalidOption)) return deny('Request 传输参数');
       this.url = typeof value === 'string' ? value : value.url; this.method = options.method || value.method || 'GET'; this.body = options.body ?? value.body;
       this.headers = new Headers(options.headers || value.headers);
+      const local = localSignal(value, options);
+      if (local) this.signal = local.signal;
     }
     clone() { return new Request(this); }
     async text() { return this.body || ''; }
   }
   Object.assign(globalThis, { Headers, Response, Request, ReadableStream, TextEncoder, TextDecoder });
   const endpoint = '/api/backends/chat-completions/generate';
+  let cancellation;
+  const checkCancellation = () => { if (cancellation?.aborted) throw Error('助手已取消虚拟生成请求'); };
   const baseFetch = async (url, options = {}) => {
     const rawUrl = typeof url === 'string' ? url : url?.url;
     if (isBundled && rawUrl !== endpoint && typeof rawUrl === 'string' && /^(?:https?:\/\/localhost)?\/api\//i.test(rawUrl)) {
       throw Error('本地管理接口未启用');
     }
     if (!active || rawUrl !== endpoint || ++calls !== 1) return deny('网络访问或额外生成');
-    if (String(options.method || url?.method || 'GET').toUpperCase() !== 'POST' || Object.keys(options).some(key => !['method', 'body', 'headers'].includes(key))) return deny('生成传输参数');
+    if (String(options.method || url?.method || 'GET').toUpperCase() !== 'POST' || Object.keys(options).some(invalidOption)) return deny('生成传输参数');
+    cancellation = localSignal(url, options)?.state;
+    checkCancellation(); // The local transport signal never enters the captured JSON or provider call.
     const headers = new Headers(options.headers || url?.headers);
     if ([...headers].some(([key, value]) => key !== 'content-type' || value !== 'application/json')) return deny('生成传输 headers');
     const body = options.body ?? url.body;
@@ -295,15 +310,21 @@ export async function helperGuest(input, installBrowser, createTools) {
   for (const script of input.scripts) {
     currentScript = script.id;
     const start = ready.length;
+    const session = script.deferredFetch === true ? startup.open() : null;
+    const previousFetch = win.fetch;
     try {
-      const initialized = evaluate(script.content);
+      const initialized = session ? session.run(script.content) : evaluate(script.content);
       if (initialized && typeof initialized.then === 'function') await initialized;
-      for (let i = start; i < ready.length; i++) await ready[i]();
+      // Drain in the registering script's scope, before any generation event.
+      for (let i = start; i < ready.length || session?.pending;) {
+        if (i < ready.length) await ready[i++]();
+        else await session.next();
+      }
     } catch (error) {
       throw Error('初始化「' + script.name + '」失败：' + (error?.message || error));
-    }
-    // Each script is initialized once; callbacks run in its script ID scope.
+    } finally { session?.close(); }
     if (failures.length) throw Error(failures[0]);
+    if (session && win.fetch === previousFetch) notes.push('「' + script.name + '」本轮初始化后未安装请求包装器；请检查启用条件。');
   }
   await emit(events.GENERATION_STARTED, input.trigger, {}, false);
   if (isBundled || listeners.has(events.GENERATION_AFTER_COMMANDS)) {
@@ -405,6 +426,7 @@ export async function helperGuest(input, installBrowser, createTools) {
   const request = await Promise.race([capturedPromise, pending.then(() => { throw Error('助手没有转交生成请求'); })]);
   await Promise.resolve();
   if (rejected) throw rejected;
+  checkCancellation();
   if (failures.length) throw Error(failures[0]);
   if (input.phase === 'request') return { request, handledTools: tools.handledNames(), notes, intercepts: win.fetch !== baseFetch };
   const response = await (await pending).json();

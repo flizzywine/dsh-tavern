@@ -99,10 +99,15 @@ export function createTemplateHandlers(deps) {
     },
     async getTavernHelperContext(args) {
       if (!args?.eventId && args?.openingWindow === 1) {
-        const window = await readOpeningWindow(args.sessionId)
-        if (window) {
-          const projected = await projectOpeningWindow(window)
-          return { contextWindow: {historyWindow:projected.historyWindow,tavernHelper:projected.tavernHelper} }
+        if (typeof sessionViews?.openingHelperContext === 'function') {
+          const contextWindow = await sessionViews.openingHelperContext(args.sessionId)
+          if (contextWindow) return { contextWindow }
+        } else {
+          const window = await readOpeningWindow(args.sessionId)
+          if (window) {
+            const projected = await projectOpeningWindow(window)
+            return { contextWindow: {historyWindow:projected.historyWindow,tavernHelper:projected.tavernHelper} }
+          }
         }
       }
       return { context: args?.eventId ? await tavernScriptHostAdapter.transactionContext(args.sessionId,args.eventId) : await tavernScriptHostAdapter.context(args && args.sessionId) }
@@ -214,14 +219,33 @@ export function createTemplateHandlers(deps) {
       return await tavernScriptHostAdapter.replaceWorldbook(args && args.sessionId, args && args.name, args && args.entries, args && args.expectedEntries)
     },
     async claimTavernScriptWork(args) {
-      // A visible desktop page runs its game's card scripts; a hidden one or a
-      // phone hands them to the server. Background games run nowhere.
-      if (deps.serverScripts && args?.foreground === true && !String(args?.runtimeId || '').startsWith('server-')) {
-        if (args?.pageActive === true) pagesInFront.set(String(args.sessionId || ''), Date.now())
-        else deps.serverScripts.demand(args?.sessionId)
+      const sessionId = String(args?.sessionId || '')
+      const runtimeId = String(args?.runtimeId || '')
+      const isServer = runtimeId.startsWith('server-')
+      // A visible desktop page runs its game's card scripts; a visible phone
+      // keeps the server runtime warm; a hidden tab (inactive desktop tab or
+      // hidden mobile tab) stays lazy and only wakes the server when this game
+      // actually has active or pending script work.
+      if (deps.serverScripts && args?.foreground === true && !isServer) {
+        if (args?.pageActive === true) {
+          pagesInFront.set(sessionId, (deps.now || Date.now)())
+        } else if (args?.pageVisible === true) {
+          deps.serverScripts.demand(sessionId, { priority: 1 })
+        } else if (!deps.pageInFront?.(sessionId)) {
+          const dispatchBusy = deps.tavernScriptDispatch?.status?.(sessionId)?.busy === true
+          const needed = dispatchBusy || await Promise.resolve(deps.serverScriptsNeeded?.(sessionId)).catch(() => false)
+          if (needed) deps.serverScripts.demand(sessionId)
+          if (args?.pageVisible === false && !dispatchBusy) {
+            tavernScriptHostAdapter.releaseRuntime(sessionId, runtimeId)
+            return { active: false, ready: false, event: null }
+          }
+        }
       }
       const claimed = await tavernScriptHostAdapter.claimWork(args && args.sessionId, args && args.runtimeId, args && args.ready, args && args.initializationError, args && args.contextBaseline)
-      if (claimed?.event && String(args?.runtimeId || '').startsWith('server-')) console.log('dsh-tavern: 服务端卡脚本运行时领取事件', claimed.event.name, claimed.event.id)
+      if (claimed?.event && isServer) {
+        deps.serverScripts?.touch?.(sessionId)
+        console.log('dsh-tavern: 服务端卡脚本运行时领取事件', claimed.event.name, claimed.event.id)
+      }
       return claimed
     },
     async startTavernScriptWork(args) {

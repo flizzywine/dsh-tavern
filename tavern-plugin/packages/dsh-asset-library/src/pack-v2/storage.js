@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createReadStream } from 'node:fs'
 import { channel } from 'node:diagnostics_channel'
 const readTiming = channel('dsh.asset.read')
@@ -296,6 +297,8 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
   }
   function enter(ids, task, readOnly, reading) {
     ids.forEach(validateUuid)
+    // The previous holder may pump this request; keep the submitting caller's card-lock context.
+    const runTask = AsyncLocalStorage.bind(task)
     const queued = performance.now()
     return new Promise((resolve, reject) => {
       shared.queue.push({reading, reject,
@@ -308,7 +311,7 @@ export function createPackStorage({assetRoot, limits, cardTransactions, mediaSto
           if (reading) shared.readers++
           if (readTiming.hasSubscribers) readTiming.publish({name:'pack.gate.wait', packIds:ids, mode:reading?'read':'write', durationMs:performance.now() - queued})
           const held = performance.now()
-          Promise.resolve().then(task).then(resolve, reject).finally(() => {
+          Promise.resolve().then(runTask).then(resolve, reject).finally(() => {
             if (reading) shared.readers--; else shared.exclusive = false
             if (readTiming.hasSubscribers) readTiming.publish({name:'pack.gate.hold', packIds:ids, mode:reading?'read':'write', durationMs:performance.now() - held})
             pump()

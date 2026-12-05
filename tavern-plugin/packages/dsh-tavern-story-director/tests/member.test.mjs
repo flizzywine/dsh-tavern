@@ -32,11 +32,27 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   let runtime
   const requests = []
   const finishStream = Promise.withResolvers()
-  let nextRecall
+  let nextRecall, nextRead, replyWithRank
   native = await createBackgroundNativeRuntime(process.env.DSH_BOOT_MODULE, {
     setupHost(ctx) { runtime = ctx },
     beforeModelRequest({ provider, model }) { requests.push({ provider, model }) },
-    async *modelResponse(_input, count) {
+    async *modelResponse(input, count) {
+      if (nextRead) {
+        nextRead = false
+        replyWithRank = true
+        yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'read-rank',
+          name: 'tavern_read_variables', arguments: '{"action":"read","path":"/rank"}' } }
+        yield { type: 'finish', reason: { kind: 'tool-calls' } }
+        return
+      }
+      if (replyWithRank) {
+        replyWithRank = false
+        const result = JSON.stringify(input.messages.filter(message => message.role === 'tool'))
+        assert.match(result, /第 3 轮保存的变量/)
+        assert.match(result, /\/rank 为 30/)
+        assert.doesNotMatch(result, /\/rank 为 28/)
+      }
       if (nextRecall) {
         const args = nextRecall
         nextRecall = undefined
@@ -81,9 +97,9 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
     macroState: { userName: '阿遥', local: {}, global: {} },
     openingWorldbookSnapshot: { version: 1, source: { kind: 'card', cardPath }, document: { entries } },
     backgroundModelSelection: background, settleStatus: 'done', messages: [
-      { role: 'assistant', turn: 1, text: '旅人在旧桥下拾起青铜钥匙。' },
+      { role: 'assistant', turn: 1, text: '旅人在旧桥下拾起青铜钥匙，目标是升到 28 级。' },
       { role: 'assistant', turn: 2, text: '守门人合上了茶馆的窗。' },
-      { role: 'assistant', turn: 3, text: '旅人来到钟楼。' }
+      { role: 'assistant', turn: 3, text: '旅人来到钟楼。', variables: [{ stat_data: { rank: 30 }, schema: {} }] }
     ]
   })
   releaseIdentity = registerRunningUserPlugin(name, { folder: name, runtimeName: name, origin: 'global', bound: false, cardIds: [] })
@@ -143,7 +159,14 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.match(system, /<player_persona>.*阿遥是港口的信使。.*<\/故事设定>/s)
   assert.doesNotMatch(system, /已禁用的旧灯塔规则|需要检索的暗门|{{char}}|{{user}}/)
   assert.equal(openingReads, 1)
-  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), ['get_guide', 'set_guide', 'tavern_recall_history'])
+  assert.deepEqual(native.requests[0].tools.map(tool => tool.name).sort(), [
+    'get_character_design', 'get_guide', 'remove_character_design', 'save_character_design', 'set_guide', 'tavern_read_variables', 'tavern_recall_history'
+  ])
+  const readSchema = native.requests[0].tools.find(tool => tool.name === 'tavern_read_variables').parameters
+  assert.equal(readSchema.type, 'object')
+  assert.equal(readSchema.additionalProperties, false)
+  assert.deepEqual(Object.keys(readSchema.properties).sort(), ['action', 'cursor', 'limit', 'path', 'query'])
+  assert.deepEqual(readSchema.properties.action.enum, ['list', 'search', 'read'])
   const userEvents = native.traceEvents(first.traceSessionId).filter(event => event.type === 'user/message')
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'user' && event.data?.content?.[0]?.text === '从当前剧情继续聊。'))
   assert.ok(userEvents.some(event => event.data?.source?.kind === 'plugin:dsh-tavern' && event.data?.source?.form === 'task-context'
@@ -165,6 +188,10 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   assert.equal(openingReads, 1)
   assert.equal(native.traceEvents(first.traceSessionId).filter(event => event.data?.id?.startsWith('tavern-session-prefix:')).length, 1)
   assert.match(JSON.stringify(native.requests.at(-1).messages), /按相关度命中的轮次.*青铜钥匙.*<\/history_recall>/)
+
+  nextRead = true
+  await call('send', { requestId: 'variable-read', question: '现在等级是多少？' })
+  assert.equal(replyWithRank, false)
 
   const reset = await call('reset')
   nextRecall = { turn: 1, radius: 0 }

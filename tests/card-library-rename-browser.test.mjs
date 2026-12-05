@@ -98,7 +98,7 @@ test('重命名人物卡修改详情和列表里的展示名，保留文件路�
   assert.deepEqual(errors, [])
 })
 
-test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的播放图标', async t => {
+test('人物卡详情点击封面查看大图，独立的「开始游玩」按钮在宽屏居右、窄屏通栏且触发开局', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
   const coverImage = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
   const browser = await chromium.launch(browserOptions)
@@ -122,22 +122,47 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   await cover.waitFor()
   await play.waitFor()
   await tags.waitFor()
-  assert.equal(await play.innerText(), '')
-  assert.equal(await play.getAttribute('title'), '开始游玩')
-  for (const [width, coverWidth] of [[1100, 192], [520, 120], [320, 120]]) {
+  assert.equal(await play.innerText(), '开始游玩')
+  const hero = page.locator('.dsh-card-hero')
+  for (const [width, coverWidth, narrow] of [[1100, 192, false], [520, 120, true], [375, 120, true], [320, 120, true]]) {
     await page.setViewportSize({ width, height: 850 })
-    const [coverBox, playBox, glyphBox, tagsBox] = await Promise.all([cover.boundingBox(), play.boundingBox(), glyph.boundingBox(), tags.boundingBox()])
+    const [heroBox, coverBox, playBox, glyphBox, tagsBox] = await Promise.all([hero.boundingBox(), cover.boundingBox(), play.boundingBox(), glyph.boundingBox(), tags.boundingBox()])
     assert.equal(coverBox.width, coverWidth, `cover width at ${width}px`)
     assert.equal(coverBox.height, coverWidth * 4 / 3, `cover keeps its aspect ratio at ${width}px`)
-    assert.equal(playBox.width, playBox.height, `play button keeps equal dimensions at ${width}px`)
-    assert.ok(Math.abs(playBox.x + playBox.width / 2 - glyphBox.x - glyphBox.width / 2) < 1, `play icon is horizontally centered at ${width}px`)
-    assert.ok(Math.abs(playBox.y + playBox.height / 2 - glyphBox.y - glyphBox.height / 2) < 1, `play icon is vertically centered at ${width}px`)
+    assert.ok(playBox.width > glyphBox.width && playBox.x + playBox.width <= width, `play button fits inside viewport at ${width}px`)
+    assert.ok(glyphBox.x >= playBox.x && glyphBox.x + glyphBox.width <= playBox.x + playBox.width, `play icon sits inside play button at ${width}px`)
     assert.ok(tagsBox.x >= coverBox.x + coverBox.width && tagsBox.x + tagsBox.width <= width, `tags fit beside the cover at ${width}px`)
+    const overlapsCover = !(playBox.x + playBox.width <= coverBox.x || playBox.x >= coverBox.x + coverBox.width || playBox.y + playBox.height <= coverBox.y || playBox.y >= coverBox.y + coverBox.height)
+    assert.equal(overlapsCover, false, `play button must not sit on top of the cover at ${width}px`)
+    if (narrow) {
+      assert.ok(playBox.y >= coverBox.y + coverBox.height, `play button sits below the cover on narrow screen (${width}px)`)
+      assert.ok(Math.abs(playBox.width - heroBox.width) < 1, `play button spans full width on narrow screen (${width}px: ${playBox.width} vs ${heroBox.width})`)
+      assert.ok(playBox.height >= 36, `play button meets mobile tap target height (${width}px)`)
+    } else {
+      assert.ok(playBox.x >= coverBox.x + coverBox.width, `play button sits in the info column beside the cover (${width}px)`)
+      assert.ok(playBox.y >= tagsBox.y + tagsBox.height, `play button sits below tags/counts (${width}px)`)
+      assert.ok(playBox.height >= 36, `play button meets desktop height (${width}px)`)
+    }
   }
-  await cover.click({ position: { x: 12, y: 12 } })
+  await page.setViewportSize({ width: 1100, height: 850 })
+  // Clicking the center of the cover (previously blocked by the centered play button) opens the shared image viewer.
+  await cover.click()
   const viewer = page.getByRole('dialog', { name: card.name, exact: true })
   await viewer.waitFor()
+  await page.keyboard.press('Escape')
+  await viewer.waitFor({ state: 'detached' })
+  // Re-open and close via × button.
+  await cover.click()
+  await viewer.waitFor()
   await viewer.getByRole('button', { name: '关闭', exact: true }).click()
+  await viewer.waitFor({ state: 'detached' })
+  // Re-open and close via backdrop click (wait for the cover image to settle into its fitted transform).
+  await cover.click()
+  await viewer.waitFor()
+  await viewer.locator('img[data-shown="true"]').waitFor()
+  await page.mouse.click(10, 10)
+  await viewer.waitFor({ state: 'detached' })
+  // Standalone 「开始游玩」 button dispatches the original play-card event.
   await page.evaluate(() => {
     window.addEventListener('dsh-tavern-play-card', event => { window.startedCardPath = event.detail.path }, { once: true })
   })
@@ -145,6 +170,66 @@ test('人物卡详情在宽屏和窄屏支持封面预览和带悬停提示的�
   assert.equal(await page.evaluate(() => window.startedCardPath), card.path)
 })
 
+test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCARD 卡文件进入「更新人物卡」', async t => {
+  const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
+  const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
+  // a card PNG: the same picture with a chara text chunk before IEND (what 导入 reads as card data).
+  const chara = Buffer.from(JSON.stringify({ spec: 'chara_card_v2', data: { name: '示例角色', character_version: '2.0' } })).toString('base64')
+  const text = Buffer.concat([Buffer.from('chara\0'), Buffer.from(chara)])
+  const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from('tEXt'), text, Buffer.alloc(4)]); chunk.writeUInt32BE(text.length, 0)
+  const cardPng = Buffer.concat([pngBytes.subarray(0, pngBytes.length - 12), chunk, pngBytes.subarray(pngBytes.length - 12)])
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(5000)
+  const errors = [], covers = [], images = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route('http://tavern.test/**', route => {
+    const url = new URL(route.request().url())
+    switch (url.pathname.split('/').at(-1)) {
+      case '': return route.fulfill({ contentType: 'text/html', body: '<main style="container-type: inline-size"></main>' })
+      case 'getCard': return route.fulfill({ json: { ok: true, card } })
+      case 'listCards': return route.fulfill({ json: { ok: true, cards: [card] } })
+      case 'setCardCover': covers.push(route.request().postDataJSON()); return route.fulfill({ json: { ok: true, path: card.path } })
+      case 'card-image': images.push(url.search); return route.fulfill({ contentType: 'image/png', body: pngBytes })
+      default: return route.fulfill({ json: { ok: true } })
+    }
+  })
+  await openCardDetail(page, card.path)
+  const upload = page.getByRole('button', { name: '上传封面或人物卡', exact: true })
+  const cover = page.getByRole('button', { name: '查看封面', exact: true })
+  await cover.waitFor()
+  for (const width of [1100, 375]) {
+    await page.setViewportSize({ width, height: 850 })
+    const [coverBox, uploadBox] = await Promise.all([cover.boundingBox(), upload.boundingBox()])
+    assert.ok(uploadBox.x + uploadBox.width <= coverBox.x + coverBox.width && uploadBox.y + uploadBox.height <= coverBox.y + coverBox.height, `upload sits inside the cover at ${width}px`)
+    assert.ok(uploadBox.x > coverBox.x + coverBox.width / 2 && uploadBox.y > coverBox.y + coverBox.height / 2, `upload sits in the bottom-right corner at ${width}px`)
+    assert.ok(uploadBox.width >= 30 && uploadBox.width < coverBox.width / 3, `upload is a small tap target at ${width}px`)
+  }
+  const pick = async (name, mimeType, buffer) => {
+    const chooser = page.waitForEvent('filechooser')
+    await upload.click()
+    await (await chooser).setFiles({ name, mimeType, buffer })
+  }
+  // a picture (a PNG without card data, or a JPG) becomes the cover; the page reads the new cover again.
+  await pick('新封面.png', 'image/png', pngBytes)
+  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').includes('&v='))
+  await pick('新封面.jpg', 'image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]))
+  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=2'))
+  assert.deepEqual(covers.map(args => [args.path, Buffer.from(args.image, 'base64').length]), [[card.path, pngBytes.length], [card.path, 6]])
+  assert.ok(images.some(search => search.endsWith('&v=2')), 'the new cover is fetched again')
+  // card files open 更新人物卡 with the file already chosen, never the cover write.
+  const dialog = page.getByRole('dialog', { name: '更新人物卡', exact: true })
+  for (const [name, mimeType, buffer] of [['卡.png', 'image/png', cardPng], ['卡.json', 'application/json', Buffer.from('{"name":"示例角色"}')], ['卡.dshcard', 'application/zip', Buffer.from('PK\x03\x04')]]) {
+    await pick(name, mimeType, buffer)
+    await dialog.waitFor()
+    await dialog.getByText(name + ' · ', { exact: false }).waitFor()
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    await dialog.waitFor({ state: 'detached' })
+  }
+  assert.equal(covers.length, 2)
+  assert.deepEqual(errors, [])
+})
 test('人物卡文风参考在剧本下方，可选小说、沿用全局或关闭', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
   const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }
@@ -154,26 +239,28 @@ test('人物卡文风参考在剧本下方，可选小说、沿用全局或关�
   const page = await browser.newPage()
   page.setDefaultTimeout(5000)
   const writes = []
-  let pluginEnabled = true
   let source = ''
+  const global = { source: script.path, enabled: true }
   await page.route('http://tavern.test/**', async route => {
     const method = new URL(route.request().url()).pathname.split('/').at(-1)
     if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
     if (method === 'getCard') return route.fulfill({ json: { ok: true, card } })
     if (method === 'listCards') return route.fulfill({ json: { ok: true, cards: [card] } })
     if (method === 'getScriptInfo') return route.fulfill({ json: { ok: true, script } })
-    if (method === 'listResources') return route.fulfill({ json: { ok: true, resources: [script, novel] } })
-    if (method === 'callPluginHandler') {
-      const { name, args } = route.request().postDataJSON()
-      assert.equal(args.cardId, card.path)
-      if (!pluginEnabled) return route.fulfill({ json: { ok: false, error: '插件未加载', errorCode: 'TAVERN_PLUGIN_NOT_FOUND' } })
-      if (name === 'dsh-tavern-style-recall/save-card') {
-        writes.push(args)
-        source = args.source
-      } else assert.equal(name, 'dsh-tavern-style-recall/card-source')
-      return route.fulfill({ json: { ok: true, result: { cardId: card.path, source } } })
+    if (method === 'listResources') return route.fulfill({ json: { ok: true, resources: [script, novel], globalStyleReference: global } })
+    if (method === 'getCardStyleReference') {
+      const args = route.request().postDataJSON()
+      assert.equal(args.cardPath, card.path)
+      return route.fulfill({ json: { ok: true, cardPath: card.path, source, global } })
     }
-    assert.ok(!['bindScript', 'deleteScript', 'updateCard'].includes(method), method)
+    if (method === 'setCardStyleReference') {
+      const args = route.request().postDataJSON()
+      assert.equal(args.cardPath, card.path)
+      writes.push({ cardPath: args.cardPath, source: args.source })
+      source = args.source
+      return route.fulfill({ json: { ok: true, cardPath: card.path, source } })
+    }
+    assert.ok(!['bindScript', 'deleteScript', 'updateCard', 'callPluginHandler'].includes(method), method)
     return route.fulfill({ json: { ok: true } })
   })
 
@@ -189,27 +276,19 @@ test('人物卡文风参考在剧本下方，可选小说、沿用全局或关�
   await menu.getByRole('menuitemradio', { name: '小说.txt', exact: true }).click()
   const boundMenu = page.getByRole('button', { name: '文风参考：小说.txt', exact: true })
   await boundMenu.waitFor()
-  assert.deepEqual(writes, [{ cardId: card.path, source: novel.path }])
+  assert.deepEqual(writes, [{ cardPath: card.path, source: novel.path }])
   await boundMenu.click()
   await menu.getByRole('menuitemradio', { name: '关闭文风参考', exact: true }).click()
   const offMenu = page.getByRole('button', { name: '文风参考：关闭文风参考', exact: true })
   await offMenu.waitFor()
-  assert.deepEqual(writes.at(-1), { cardId: card.path, source: null })
+  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: null })
 
-  const reload = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
+  const reload = page.waitForResponse(response => response.url().endsWith('/getCardStyleReference'))
   await page.evaluate(() => window.reopenCardLibrary())
   await reload
   await offMenu.click()
-  await menu.getByRole('menuitemradio', { name: '沿用全局默认', exact: true }).click()
+  await menu.getByRole('menuitemradio', { name: /沿用全局默认/ }).click()
   await defaultMenu.waitFor()
-  assert.deepEqual(writes.at(-1), { cardId: card.path, source: '' })
+  assert.deepEqual(writes.at(-1), { cardPath: card.path, source: '' })
   assert.equal(await scriptMenu.count(), 1)
-
-  pluginEnabled = false
-  const disabledRead = page.waitForResponse(response => response.url().endsWith('/callPluginHandler'))
-  await openCardDetail(page, card.path)
-  await disabledRead
-  await scriptMenu.waitFor()
-  assert.equal(await page.getByRole('button', { name: /^文风参考：/ }).count(), 0)
-  assert.equal(await page.getByText('插件未加载').count(), 0)
 })

@@ -3,11 +3,14 @@ import { createMacroEnvironment, renderMacros, inspectMacros } from './macros.mj
 import { nativeRegexes, applyRegexOnce } from './regex.mjs';
 import { inspectHelpers, formatHelperOutput } from './helper.mjs';
 import { inspectNative } from './diagnostics.mjs';
-import { inspectSpreset, transformSpresetRequest, formatSpresetOutput } from './spreset.mjs';
+import { hasParameterOverride, presetParameters } from './preset-parameters.mjs';
+import { activePromptIds, inspectSpreset, transformSpresetRequest, formatSpresetOutput } from './spreset.mjs';
+import { rulingPrompt, assertRulingPromptPreserved } from './ruling-prompt.mjs';
 import { executeScript } from './sandbox.mjs';
 import { validateRequestProtocol, assertMaterialsPreserved } from './request.mjs';
 import { generationError, outputStage } from './errors.mjs';
 import { createMaterialProtection } from './material-protection.mjs';
+import { inspectMaterialDelivery } from './material-delivery.mjs';
 import { createPromptTemplates } from './prompt-template.mjs';
 import { MAX_PRESET_BYTES, formatBytes } from './limits.mjs';
 import { createReverieShortMacros, reverieLiteralTags, reverieMacros } from './reverie.mjs';
@@ -51,9 +54,9 @@ function selectOrder(doc) {
   throw new Error('预设没有 100001 顺序，且存在多套候选顺序');
 }
 export function inspectPreset(doc, settings = {}) {
-  return buildReport(doc, settings.trigger, inspectHelpers(doc));
+  return buildReport(doc, settings.trigger, inspectHelpers(doc), presetParameters(doc, settings).diagnostics);
 }
-function buildReport(doc, trigger, helper) {
+function buildReport(doc, trigger, helper, parameterIssues = []) {
   const group = selectOrder(doc);
   const reverie = helper.scripts.find(script => script.reverie)?.reverie;
   const warnings = [], blockers = [];
@@ -70,6 +73,7 @@ function buildReport(doc, trigger, helper) {
   const diagnostics = [...inspectNative(doc, group, { allowScript: deferredMacros, trigger, dynamicMacros: reverie && reverieMacros }), ...extensionReport.diagnostics, ...helper.diagnostics];
   if (reverie?.noiseEnabled) diagnostics.push({ severity: 'error', stage: 'helper', path: 'Reverie.noise_padding',
     message: '当前适配支持关闭输入噪声的剧情生成，请关闭助手设置中的输入噪声。' });
+  diagnostics.push(...parameterIssues);
   for (const item of diagnostics) (item.severity === 'error' ? blockers : warnings).push(item.path + '：' + item.message);
   return { diagnostics, hooks: [...extensionReport.hooks, ...helper.executable.map(script => 'TavernHelper: ' + script.name)], validation: 'static', order: Number(group.character_id), enabledPrompts: group.order.filter(x => x.enabled !== false).length, regexCount: nativeRegexes(doc).length,
     protocol, deferredMacros, scripts: helper.reports,
@@ -126,6 +130,11 @@ export function compilePreset(doc, materials, settings = {}) {
   const inputDepth = trigger === 'continue' ? -1 : 0;
   const history = sourceHistory.map((row, index) => project(row.role, 'history', row.text, rows.length - index + inputDepth));
   const input = project('user', 'input', inputSourceText, inputDepth);
+  const rulings = rulingPrompt(settings, materials.turnRulings);
+  // Attach to this floor's send copy *after* both regex passes (including
+  // Reverie's sentinel omission). Canonical chat, macros and receipts that
+  // track the player's source all continue to see only inputSourceText.
+  if (rulings.appendix) input.content = [input.content, rulings.appendix].filter(Boolean).join('\n\n');
   const protection = createMaterialProtection(reverie ? reverieLiteralTags : undefined);
   const env = createMacroEnvironment({ userName: materials.persona?.name || '你', charName: materials.card?.name || '',
     history: sourceHistory, input: inputSourceText, dynamicMacros: reverie && reverieMacros });
@@ -172,18 +181,24 @@ export function compilePreset(doc, materials, settings = {}) {
   // expects system injections here and moves them into its rules section.
   const turnRole = reverie ? 'system' : 'user';
   const turnMaterial = (title, text) => ({ role: turnRole, content: title + '\n' + text, rawContent: text, source: 'materials', turnMaterial: true });
+  const expected = { constantWorldbook: materials.worldbook?.constantContext, worldbook: materials.worldbook?.context,
+    writingRequirements: requirements.join('\n\n'), state: hasState ? JSON.stringify(state) : '' };
   const turnMaterials = [
-    ...(materials.worldbook?.context ? [turnMaterial('【本轮世界书参考资料】', materials.worldbook.context)] : []),
-    ...(requirements.length ? [turnMaterial('【本轮写作要求与指导】', requirements.join('\n\n'))] : []),
-    ...(hasState ? [{ role: turnRole, content: '【正文生成前的权威状态】\n' + JSON.stringify(state), source: 'materials', turnMaterial: true }] : []),
+    ...(expected.worldbook ? [turnMaterial('【本轮世界书参考资料】', expected.worldbook)] : []),
+    ...(requirements.length ? [turnMaterial('【本轮写作要求与指导】', expected.writingRequirements)] : []),
+    ...(hasState ? [{ role: turnRole, content: '【正文生成前的权威状态】\n' + expected.state, source: 'materials', turnMaterial: true }] : []),
   ];
   const historyBlock = [...history, input], used = new Set(), normal = [], depth = [];
-  const group = selectOrder(doc), definitions = new Map(doc.prompts.map(item => [item.identifier, item]));
-  for (const order of group.order) {
-    if (order.enabled === false) continue;
-    const entry = definitions.get(order.identifier);
-    if (Array.isArray(entry.injection_trigger) && entry.injection_trigger.length && !entry.injection_trigger.includes(trigger)) continue;
-    const identifier = entry.identifier, role = entry.role === 'model' ? 'assistant' : ROLES.has(entry.role) ? entry.role : 'system';
+  const active = activePromptIds(doc, trigger), definitions = new Map(doc.prompts.map(item => [item.identifier, item]));
+  if (rulings.guide) {
+    // If neither slot is active the existing missing-marker path supplies the
+    // after slot (together with any constant lore) exactly once.
+    const slot = active.includes('worldInfoBefore') ? 'worldInfoBefore' : 'worldInfoAfter';
+    markers[slot] = [rulings.guide, markers[slot]].filter(Boolean).join('\n\n');
+  }
+  for (const identifier of active) {
+    const entry = definitions.get(identifier);
+    const role = entry.role === 'model' ? 'assistant' : ROLES.has(entry.role) ? entry.role : 'system';
     if (Number(entry.injection_position) === 1 && !MARKERS.has(identifier)) {
       depth.push({ role, content: rendered(entry.content || ''), source: 'preset', depth: Math.max(0, Number(entry.injection_depth) || 0), order: Number(entry.injection_order) || 0 }); continue;
     }
@@ -216,20 +231,16 @@ export function compilePreset(doc, materials, settings = {}) {
   if (doc.squash_system_messages) messages = squash(messages);
   const rawMessages = messages.map(message => ({ ...message, content: protection.restoreText(message.content) }));
   const logicalMessages = rawMessages.map(({ role, content }) => ({ role, content }));
-  let plan = { messages: logicalMessages };
-  const parameter = (override, preset, fallback) => override === '' || override === undefined || override === null ? preset ?? fallback : Number(override);
-  plan.temperature = parameter(settings.temperature, doc.temperature, undefined);
-  plan.maxTokens = parameter(settings.maxTokens, doc.openai_max_tokens ?? doc.max_tokens, 8192);
-  plan.contextLimit = parameter(settings.contextLimit, undefined, undefined);
+  // Keep the compiler's validation stage and first-error precedence. Inspection
+  // uses the same effective controls but can expose all independent problems.
+  const { controls, diagnostics: parameterIssues } = presetParameters(doc, settings);
+  let plan = { messages: logicalMessages, ...controls };
   if (settings.model) plan.model = structuredClone(settings.model);
-  for (const key of ['temperature', 'contextLimit']) if (plan[key] === undefined) delete plan[key];
-  if (!Number.isSafeInteger(plan.maxTokens) || plan.maxTokens <= 0) throw new Error('输出 token 上限必须是正整数');
-  if (plan.contextLimit !== undefined && (!Number.isSafeInteger(plan.contextLimit) || plan.contextLimit <= plan.maxTokens)) throw new Error('上下文上限必须大于输出 token 上限');
-  if (plan.temperature !== undefined && (!Number.isFinite(plan.temperature) || plan.temperature < 0 || plan.temperature > 2)) throw new Error('温度必须在 0–2 之间');
+  if (parameterIssues.length) throw new Error(parameterIssues[0].message);
   const transformed = transformSpresetRequest(doc, protection.protectMessages(messages), plan, {
     execute: executeScript, env, trigger, protection, pendingMacros: [...pendingMacros], scriptState: materials.scriptState, templates,
     materials: { ...materials, history: sourceHistory, input: { ...materials.input, projected: inputSourceText } },
-    temperatureOverride: settings.temperature !== undefined && settings.temperature !== null && settings.temperature !== '',
+    temperatureOverride: hasParameterOverride(settings.temperature),
   });
   plan = transformed.plan;
   validateRequestProtocol(plan);
@@ -237,10 +248,15 @@ export function compilePreset(doc, materials, settings = {}) {
   // material. The authoritative host snapshot is independent of this request.
   const post = doc.extensions?.SPreset?.ChatSquash;
   if (!report.deferredMacros && !post?.enabled) assertMaterialsPreserved(rawMessages, plan);
+  // Compiler-owned requirements are independent of message.rawContent and
+  // remain mandatory even when the preset may rewrite ordinary host material.
+  assertRulingPromptPreserved(rulings, plan);
+  const { materialDelivery, warning } = inspectMaterialDelivery(expected, plan);
   report.warnings.push(...(transformed.notes || []));
+  if (warning) report.warnings.push(warning);
   return { request: plan, ...(reverie && doc.use_sysprompt === true && { reverieSystemPrompt: true }),
     logicalMessages, helperState: transformed.helperState, scriptState: transformed.scriptState, inputSourceText,
-    report: { ...report, trigger, historyProjections }, presetDigest: digest(doc), historyMessages: history.length };
+    report: { ...report, trigger, historyProjections, materialDelivery }, presetDigest: digest(doc), historyMessages: history.length };
 }
 export function processOutput({ document, response, helperState, toolNames = [], projectDisplay = true }) {
   if (!response || typeof response !== 'object') throw generationError('EMPTY_RESPONSE', '模型未返回结果，服务商未提供具体原因', 'response');

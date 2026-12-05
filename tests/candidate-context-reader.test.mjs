@@ -35,7 +35,10 @@ test('worldbook prewarm reads only the latest assistant identity even when the s
  await persistence.write({
   id: 'game', sessionId: 's', mode: 'story', cardPath: 'cards/test.json',
   cardDefinitionSnapshot: { name: 'Test' }, openingWorldbookSnapshot: { version: 1, document: null },
-  messages: Array.from({ length: 512 }, (_, turn) => ({ role: turn === 511 ? 'user' : 'assistant', turn, text: 'story ' + turn }))
+  messages: [
+    ...Array.from({ length: 512 }, (_, turn) => ({ role: turn === 511 ? 'user' : 'assistant', turn, text: 'story ' + turn })),
+    { role: 'assistant', turn: 512, text: '', placeholder: true }
+  ]
  })
  const windows = []
  const reader = createCandidateContextReader({
@@ -46,6 +49,6 @@ test('worldbook prewarm reads only the latest assistant identity even when the s
  const chat = await reader.worldbookForSession('s')
  assert.equal(windows.length, 1)
  assert.equal(windows[0].limit, 32)
- assert.deepEqual(windows[0].messageFields, ['role', 'turn'])
+ assert.deepEqual(windows[0].messageFields, ['role', 'turn', 'placeholder', 'regenerationDiscarded'])
  assert.deepEqual(chat.messages, [{ role: 'assistant', turn: 510 }])
 })

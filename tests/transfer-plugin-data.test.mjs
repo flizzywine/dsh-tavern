@@ -91,3 +91,40 @@ test('collect 递归剥离凭据：嵌套对象、数组里的对象都换占位
     count: 3
   }, '不能改原对象')
 })
+
+test('按 packageName 读写插件数据：卡内插件目录名与包名不同仍可正确导出与导入', async () => {
+  const cardPlugins = [
+    { folder: 'card-dsh-tavern-outcast-c8d4d954eabb', packageName: 'dsh-tavern-outcast', name: '放逐军事', enabled: true }
+  ]
+  const sourceStore = fakeStore({ 'dsh-tavern-outcast': { difficulty: 'hard', apiKey: 'secret-1' } })
+  const exporter = createTransferPluginData({ pluginDataStore: sourceStore, listPlugins: async () => cardPlugins })
+
+  const rows = await exporter.list()
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].key, 'dsh-tavern-outcast')
+  assert.equal(rows[0].title, '放逐军事')
+
+  const [exported] = await exporter.collect(['dsh-tavern-outcast'])
+  assert.equal(exported.key, 'dsh-tavern-outcast')
+  assert.equal(exported.fileName, 'dsh-tavern-outcast.json')
+  const parsed = parseContent(exported)
+  assert.equal(parsed.plugin, 'dsh-tavern-outcast')
+  assert.deepEqual(parsed.data, { difficulty: 'hard', apiKey: '[已移除]' })
+
+  // 目标机尚未安装该插件时，直接按包名写入，后续安装即可读到。
+  const cleanStore = fakeStore({})
+  const cleanImporter = createTransferPluginData({ pluginDataStore: cleanStore, listPlugins: async () => [] })
+  const imported = await cleanImporter.importOne({ key: exported.key, title: exported.title, content: exported.content })
+  assert.deepEqual(imported, { plugin: 'dsh-tavern-outcast', redacted: true })
+  assert.deepEqual(await cleanStore.read('dsh-tavern-outcast'), { difficulty: 'hard', apiKey: '[已移除]' })
+
+  // 兼容旧包（plugin 字段为 folder）：目标机已安装同名插件时映射到 packageName 保存。
+  const legacyStore = fakeStore({})
+  const legacyImporter = createTransferPluginData({ pluginDataStore: legacyStore, listPlugins: async () => cardPlugins })
+  const legacyPayload = Buffer.from(JSON.stringify({
+    spec: SPEC, version: 1, plugin: 'card-dsh-tavern-outcast-c8d4d954eabb', data: { difficulty: 'normal' }, redacted: false
+  }))
+  const legacyImported = await legacyImporter.importOne({ key: 'card-dsh-tavern-outcast-c8d4d954eabb', title: '放逐军事', content: legacyPayload })
+  assert.deepEqual(legacyImported, { plugin: 'dsh-tavern-outcast', redacted: false })
+  assert.deepEqual(await legacyStore.read('dsh-tavern-outcast'), { difficulty: 'normal' })
+})

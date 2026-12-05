@@ -11,7 +11,7 @@
 - `presentation: 'page'` 使用独立游戏页面，隐藏正文内重复的玩法界面；默认在正文内展示。宿主提供进入游戏、返回酒馆和再次进入的入口。
 - `presentation: 'stage'` 另需 `stage: { scene(props), hud?(props) }`，让玩法借用舞台（见下文「舞台借用」）；舞台不可用时与 `'page'` 完全相同，`render` 仍是页面视图。缺少 `stage.scene` 函数或 `stage.hud` 不是函数时注册直接报错。
 - 可选 `lobby({ busy, start })` 返回开局大厅，调用 `start()` 创建本局；当前大厅入口不接收自定义开局参数，服务端 `create` 收到的 `input` 为 null。卡想跳过大厅、新开一局就开玩（舞台开着时直接在舞台上开局），在人物卡里声明 `dsh_tavern.gameMode`（内置 Skill `create-dsh-card` 的 `references/format-and-stage.md`「新游戏直接开玩法」）；这时大厅只在开局失败时出现，带着报错让玩家重试。
-- `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物），认不出时是人形剪影，舞台关着时页面也有头像。
+- `render({ gameId, data, revision, busy, paused, error, resume, advance, page, foreground, Avatar })` 返回 React 元素。`data` 仅为服务端 `project` 的玩家可见投影；`page` 表示独立页面，`foreground` 表示原生正文投射模式。`Avatar({ name, size? })` 画这个名字在聊天里的头像（本卡人物，以及下文「舞台借用」从素材库借来的人物），认不出时是人形剪影，舞台关着时页面也有头像。
 - `advance(input)` 提交结构化行动，成功返回 true，失败返回 false。自动推进应尊重 busy、paused、error，按 revision 去重；`resume()` 清除错误并恢复推进。
 
 宿主提供停止、回退和撤销回退控件；停止、失败或回退后暂停自动推进。页面关闭会卸载视图，已提交状态仍保存；再次进入读取同一局进度。自动推进由页面驱动，插件应在组件卸载时清理定时器和订阅。
@@ -44,6 +44,8 @@ ctx.tavernUi.registerGameModeView({
 
 只要这一局没有舞台在消费借用，就渲染 `render` 页面视图，与 `presentation: 'page'` 相同。这包括：玩家关闭舞台（模组四态开关或本卡设置）、舞台未加载、舞台出错、片段导出。`scene()` 抛错时同样回到页面视图，并显示错误。不用舞台的卡不会加载舞台代码。
 
+舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层显示「回到舞台」，点了回到舞台上的这一局。
+
 **`scene(props)` → `StageScene | null`**
 
 `props` 与 `render` 相同（`gameId`、`data`、`revision`、`busy`、`paused`、`error`、`resume`、`advance`、`page`、`foreground`），另加 `GameControls`。
@@ -51,15 +53,29 @@ ctx.tavernUi.registerGameModeView({
 ```js
 {
   actors: [{ name, emotion?, focus? }],          // 从左到右，最多 4 个
-  lines:  [{ id, speaker?, text, emotion? }]     // 只追加；没有 speaker 是旁白
+  hudNames?: [name],                             // HUD 要显示的座位名单，按顺序
+  textbox?: false,                               // 这一段不要文本框（开局配置、亮身份这类整屏界面）
+  figures?: { [name]: { packId, figureId } },    // 玩家为某个名字选定的素材库人物（FigureInput 选出的）
+  lines:  [{ id, speaker?, text, emotion?, tag?, background? }], // 只追加；没有 speaker 是旁白
+  music?: { packId, kind: 'music', assetId } | null, // 这一段的背景音乐
+  choices?: [{ id, label }],                     // 读完最后一句后的选项（同故事里的选项条）
+  onChoice?(id),                                 // 有它 choices 才显示
+  input?: { key, value?, placeholder?, submitLabel?, onSubmit(text), actions?: [{ id, label, onSelect }], name?, tag? }
 }
 ```
 
 - `actors`：按顺序保留前 4 个能解析的人物；认不出、有歧义或重复的名字直接跳过。`focus: true` 的人物（只认第一个）点亮并向前一步，其余人物变暗；说话人仍有原有的高亮。
+- `hudNames`（可选）：卡声明的座位名单（名字字符串数组，按顺序）。HUD 的 `Avatar` 据此取真头像和名字，所以开局还没发言、也不在 `actors` 里的座位同样有头像；它只影响 HUD，不增加站在舞台上的人物。名字解析同下；未列出的 `actors` 和说话人仍会追加在名单之后。
+- `textbox: false`（可选）：这一段整个不显示文本框和框上的按钮，面板区域从顶端铺到底部（右上角仍是舞台的菜单和退出，卡自己留出这一角）。适合开局配置、翻身份牌这类整屏界面；这时 `lines`、`choices`、`input` 都不显示，确认按钮由卡画在面板里。旧版舞台不认这个字段，照常显示文本框。
 - `lines`：每行要有稳定的 `id`，新内容只追加在末尾，不改已有行的 `id`。台词经舞台自己的控制器播放：皮肤的文本框、AUTO、SKIP、LOG、菜单，配音走舞台原有的语音通道，一行在首次未读显示时朗读。
-- 名字只经已有的 `resolveFigureName` 在本卡绑定的素材包里解析（精确名字或别名）。**一个名字对应多个人物即视为认不出**：没有立绘、没有配音，不猜。说话人认不出的行保留文字，但不配音。
+- 名字只经已有的 `resolveFigureName` 解析（精确名字或别名）：先在本卡的人物里找；本卡没有这个名字时，再在玩家装的全部素材包里找（不含别的卡的自动素材包；一个人物和它的复制件算同一人），找到的人物借来上台、给 HUD 头像，但没有配音。**一个名字对应多个人物即视为认不出**：没有立绘、没有配音，不猜。说话人认不出的行保留文字，但不配音。
+- `figures`（可选）：名字 → 素材库人物引用。本卡人物里没有这个名字时，直接借这个人物（立绘、头像、它的包绑定的声音），不再按名字找，同名的几个人物也能精确选中；引用的人物已不在库里时回到按名字找。本卡自己的人物始终按卡的来。引用通常来自下文 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。旧版舞台不认这个字段，照样按名字找。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
+- `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。
+- `tag`（可选）：一句的小标签（如「狼队密谈」「遗言」），显示在名字牌旁和 LOG 里。
+- `choices` + `onChoice`：读完最后一句后给一排选项，玩家点了舞台调 `onChoice(id)`；`id` 为空或没有 `label` 的选项不显示。适合「天亮了」「进入夜晚」这类确认，或「确认目标 / 弃权」。
+- `input`：轮到玩家说话时，文本框换成输入框（名字牌显示 `name` 和 `tag`）。`value` 是草稿初值，`key` 或 `value` 变了草稿就重置（例如点座位后预填「本轮我投票给 3号 某某」）；`Ctrl+Enter` 或发送按钮调 `onSubmit(text)`，返回 Promise 时按钮显示发送中。`actions` 是发送按钮旁的附加按钮（如「弃票」）。
 - 手机上只站一个人物：有 `focus` 时是它，否则是最新一行的说话人。
 
 **`read`：阅读游标**
@@ -68,10 +84,14 @@ ctx.tavernUi.registerGameModeView({
 
 **`hud(props)`：舞台上的控制面板**
 
-`hud` 收到 `{ ...props, read, device, Avatar, GameControls }`：
+`hud` 收到 `{ ...props, read, device, Avatar, Seats, playSound, FigureInput, FigureFace, GameControls }`：
 
 - `device`：`'desktop'`、`'mobile-landscape'` 或 `'mobile-portrait'`（舞台已有的设备档位）。
-- `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时显示名字首字的圆形占位。
+- `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时是一个人形剪影，底色按名字固定取一种颜色，几个没素材的人也分得清。
+- `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`，即窄屏上的两行座位，有人物站着时缩成贴着左右边缘的两列小头像，不显示名字；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
+- `playSound(url)`：按舞台音效音量播放一个卡自带的短音效（如翻牌声），静音和音效开关都照舞台设置。
+- `FigureInput({ value, onChange(text), onPick({ name, figure, face }), className?, placeholder?, maxLength?, disabled?, 'aria-label'? })`：会联想的名字输入框。玩家打字时从玩家装的全部素材包（不含别的卡的自动素材包）里找名字或别名包含这段字的人物，在框下列出头像、名字、命中的别名和素材包名（最多 8 个，完全相同的排前）；↑↓ 选、回车或点击确定，Esc 收起。选中调 `onPick`：`figure` 是人物引用（放进场景的 `figures`），`face` 是它的头像（交给 `FigureFace`）。打字只调 `onChange`，库里没有的名字照样可以手打。列表画在面板层里，不会被卡自己的滚动区裁掉。只在舞台上有；页面视图和没有它的旧版舞台里卡用普通输入框。
+- `FigureFace({ face, name, size? })`：画 `onPick` 给的头像，没有头像时同 `Avatar` 的剔影。
 - `GameControls`：宿主的「停止 / 回退一步 / 撤销回退」按钮组件，页面视图里的同一组，可放进面板。
 
 面板区域位于顶栏与文本框之间，在皮肤的主题作用域内（`data-device` 标在容器上）。卡的样式**只用 `--gal-ui-*` 令牌**（如 `--gal-ui-ink`、`--gal-ui-muted`、`--gal-ui-surface`、`--gal-ui-surface-2`、`--gal-ui-line`、`--gal-ui-accent`、`--gal-ui-accent-ink`、`--gal-ui-radius`、`--gal-ui-font`、`--gal-ui-shadow`、`--gal-ui-focus`），这样换皮肤自动跟着变。容器是 `pointer-events: none`，点击会穿透到舞台；卡自己的按钮等可交互元素要设回 `pointer-events: auto`。`hud` 抛错时面板显示「玩法面板出错了，舞台仍可继续」，舞台照常运行。
@@ -340,6 +360,51 @@ ctx.tavernUi.registerComposerTool({
 ctx.tavernUi.submitInput({ gameId, text: '我举盾格挡，然后反击。' })
 ```
 
+## `registerModeLauncher({ id, open })`
+
+为宿主侧 `workbenchTask({ id, modeTab })` 注册自定义的新建对话启动器（例如弹出宫格书架选择小说再开始阅读）。两端插件归属和 `id` 必须一致；注册随插件卸载撤销。
+
+```js
+ctx.tavernUi.registerModeLauncher({
+  id: 'reading',
+  open({ createConversation }) {
+    ctx.tavernUi.openOverlay({
+      render: ({ close }) => h(BookGridModal, {
+        onPick: async (book) => {
+          await createConversation({
+            title: book.title,
+            beforeOpen: ({ gameId }) => ctx.tavernUi.callHost('my-reader/select-book', { gameId, bookPath: book.path })
+          })
+          close()
+        },
+        onClose: close
+      })
+    })
+  }
+})
+```
+
+- 用户点击该顶层模式下的新建按钮（或切换到尚无历史的该模式标签页）时，宿主调用 `open({ task, label, createConversation })`。
+- `createConversation({ title?, resources?, beforeOpen? })` 创建并打开一条该模式的对话，返回 `{ gameId }`。`beforeOpen({ gameId })` 在对话创建后、右侧面板展开前执行，适合预先绑定书目或初始化会话状态；`title` 会将新会话命名为指定标题。
+- 未注册启动器或启动器抛错时，宿主退回直接创建空白模式对话。
+
+## `registerScriptReaderExtension({ id, render })`
+
+在本体「剧本库」阅读器底部挂载插件自己的联动控制区（如防剧透开关、总结当前页、划词问 AI、跳转总结面板），不用在插件里重复实现正文阅读器。注册随插件卸载撤销。
+
+```js
+ctx.tavernUi.registerScriptReaderExtension({
+  id: 'companion',
+  render({ gameId, path, title, mode, chapterTitle, page, pageCount, startChunk, endChunk, totalChunks, selection, goToChapter, goToPage, goToChunk }) {
+    return h(CompanionBar, { gameId, path, title, mode, chapterTitle, page, pageCount, startChunk, endChunk, selection })
+  }
+})
+```
+
+- `id` 使用小写字母、数字、点、下划线和连字符。
+- `render` 收到当前正在阅读的书目与章节/页码上下文：`mode` 为 `'chapter'`（识别到章节标题时按章阅读）或 `'page'`（无章节标题时按页阅读），`chapterTitle` 为当前章节标题，`page` / `pageCount` 为当前章节序号或页码，`startChunk` / `endChunk` 为对应的内部 1-based 块号范围，以及划选文字 `selection`、`clearSelection()`、`goToChapter(n)`、`goToPage(n)`、`goToChunk(n)`。
+- 配合 `tavernUi.openPanel('dsh-tavern:resources', gameId, { scriptPath, read: true, page? })`，插件可以直接打开本体剧本库阅读器并定位到指定书籍与章节（或页码）。
+
 ## `openOverlay({ gameId?, render, dismissible?, onClose? })`（第 2 版）
 
 打开一层盖住整个页面的插件界面，适合战斗、地图这类需要大空间的玩法。返回 `{ close }`。
@@ -369,7 +434,7 @@ const open = url => typeof ctx.tavernUi.openImage === 'function'
 - 关闭时调用一次 `onClose`。插件卸载时查看器自动关闭。
 - 旧宿主没有这个方法，先检查 `typeof ctx.tavernUi.openImage === 'function'`（或 `apiVersion >= 11`）。
 
-## `registerPanel({ id, title, render, stage?, stageOnly?, stageSize?, stageReader?, roundAction? })`（第 2 版）
+## `registerPanel({ id, title, render, icon?, stage?, stageOnly?, stageSize?, stageReader?, roundAction? })`（第 2 版）
 
 随卡插件可以设置 `stage: true`，让本卡舞台页面调用 `await DshCardPage.openPluginPanel({ plugin: '插件名', panelId: 'memory' })`。其中 `plugin` 填插件浏览器端注册的 `name`。只接受当前游戏所属卡片中已启用且明确开放给舞台的面板。舞台内的 `render({ gameId, visible, stagePageId })` 收到当前游戏 ID、`visible: true` 和宿主确认的来源卡页 ID，可用同一个面板处理多个页面入口。侧栏与旧宿主中 `stagePageId` 为 `undefined`。关闭面板会回到原卡片页面。旧宿主中可检查 `typeof DshCardPage.openPluginPanel === 'function'` 后再显示入口。
 
@@ -392,6 +457,7 @@ ctx.tavernUi.registerPanel({ id: 'memory', title: '记忆', render: ({ gameId, v
 ```
 
 - `id` 用小写字母、数字、点、下划线和连字符；`title` 1–40 字。
+- `icon` 可选：传 `24×24` 坐标系的 SVG `<path d>` 字符串（默认使用 `stroke="currentColor"`、`strokeWidth="1.8"` 线性渲染），或渲染函数 `(size) => ReactElement`；未传时，内置插件自动使用专属图标，第三方插件回退为通用插件图标。
 - `render` 收到当前侧栏对应的 `gameId`，返回 React 元素；没有打开游戏时，Tavern 显示提示，不调用 `render`。
 - 面板出错时只显示一行错误，不影响侧栏其他页。插件卸载时面板自动移除。
 

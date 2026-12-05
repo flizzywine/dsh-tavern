@@ -81,16 +81,16 @@ const FD_RPC_ALIASES = {
 }
 
 function fdCall(ui, rpc, payload) {
-  if (!ui || typeof ui.callHost !== 'function') return Promise.resolve({ ok: false, error: '宿主未提供 callHost' })
+  if (!ui || typeof ui.callHost !== 'function') return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.deb43a50") ?? "宿主未提供 callHost") })
   const names = [rpc].concat(FD_RPC_ALIASES[rpc] || [])
-  let lastError = '宿主调用失败'
+  let lastError = (globalThis.__dshTavernT?.("fateDiceBridge.79374066") ?? "宿主调用失败")
   const attempt = index => {
     if (index >= names.length) return Promise.resolve({ ok: false, error: lastError })
     return Promise.resolve()
       .then(() => ui.callHost(names[index], payload))
       .then(data => ({ ok: true, data, rpc: names[index] }))
       .catch(error => {
-        lastError = (error && error.message) || String(error || '宿主调用失败')
+        lastError = (error && error.message) || String(error || (globalThis.__dshTavernT?.("fateDiceBridge.79374066") ?? "宿主调用失败"))
         return attempt(index + 1)
       })
   }
@@ -179,10 +179,10 @@ function fdNormalizeRecent(raw) {
   if (!Array.isArray(raw)) return []
   return raw.filter(item => item && typeof item === 'object').map(item => ({
     turn: fdNumber(item.turn, 0),
-    check: String(item.check || item.skill || '检定'),
+    check: String(item.check || item.skill || (globalThis.__dshTavernT?.("common.f6751247") ?? "检定")),
     total: fdNumber(item.total, 0),
     tier: String(item.tier || 'success'),
-    tierLabel: String(item.tierLabel || item.tier || '结果'),
+    tierLabel: String(item.tierLabel || item.tier || (globalThis.__dshTavernT?.("common.0a2c91ce") ?? "结果")),
     hidden: Boolean(item.hidden),
     damper: Boolean(item.damperSynced ?? item.damper ?? false),
     rolledAt: fdNumber(item.rolledAt, 0)
@@ -243,13 +243,13 @@ function fdEmptyContextSources() {
   }
 }
 
-const FD_PROFILE_SOURCES = ['角色卡', '世界书', 'MVU', '正文', '综合']
+const FD_PROFILE_SOURCES = [(globalThis.__dshTavernT?.("fateDiceBridge.5faece5e") ?? "角色卡"), (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), 'MVU', (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"), (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")]
 
 function fdNormalizeProfileTrait(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const label = String(src.label || src.name || src.trait || src.title || '').trim()
   if (!label) return null
-  const source = FD_PROFILE_SOURCES.includes(src.source) ? src.source : '综合'
+  const source = FD_PROFILE_SOURCES.includes(src.source) ? src.source : (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")
   const bonus = fdClamp(fdNumber(src.bonus ?? src.value ?? src.mod, 0), -50, 50)
   return {
     id: String(src.id || (source + ':' + label)),
@@ -585,7 +585,7 @@ function fdReadTurnBatched(ui, options) {
   const force = Boolean(opts.force)
 
   if (!ui || typeof ui.callHost !== 'function') {
-    return Promise.resolve({ ok: false, error: '宿主未提供 callHost' })
+    return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.deb43a50") ?? "宿主未提供 callHost") })
   }
   if (!gameId && turn <= 0 && !streaming && !latest) {
     return Promise.resolve({ ok: true, data: null })
@@ -769,7 +769,7 @@ function fdPersistSettings(ui, settings) {
 
 /* 本局绑定同步「本局启用开关 / 自动行动检定 / 骰制」 */
 function fdPersistBinding(ui, gameId, binding) {
-  if (!gameId) return Promise.resolve({ ok: false, error: '需要进入对话后绑定' })
+  if (!gameId) return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.dea0978e") ?? "需要进入对话后绑定") })
   const src = binding && typeof binding === 'object' ? binding : {}
   const payload = {}
   if (typeof src.enabled === 'boolean') payload.enabled = src.enabled
@@ -810,7 +810,7 @@ function fdFreeRoll(ui, gameId, expression, options) {
 
 function fdRefreshProfile(ui, gameId) {
   if (!gameId) {
-    return Promise.resolve({ ok: false, error: '需要进入对话后才能提取角色能力画像' })
+    return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.7e60ca79") ?? "需要进入对话后才能提取角色能力画像") })
   }
   return fdCall(ui, FD_RPC.refreshProfile, { gameId }).then(res => {
     const data = (res && res.data) || null
@@ -824,7 +824,7 @@ function fdRefreshProfile(ui, gameId) {
     if (hasProfile) fdSaveProfileCache(gameId, profile)
     return {
       ok: Boolean(res && res.ok && (!data || data.ok !== false)) && hasProfile,
-      error: (data && data.error) || (res && res.error) || (hasProfile ? '' : '宿主尚未返回画像数据'),
+      error: (data && data.error) || (res && res.error) || (hasProfile ? '' : (globalThis.__dshTavernT?.("fateDiceBridge.eb4b88af") ?? "宿主尚未返回画像数据")),
       characterProfile: hasProfile ? profile : null,
       contextSources,
       raw: data

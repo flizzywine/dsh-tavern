@@ -30,8 +30,8 @@ function installTavernHelperMacroApi({window, context}) {
         const id = options.message_id === undefined ? window.getCurrentMessageId?.() : options.message_id;
         return String(input ?? '').replace(/{{\s*(user|char|lastMessageId|messageId)\s*}}|<(user|char)>/gi, function (_match, name, legacy) {
             switch ((name || legacy).toLowerCase()) {
-                case 'user': return String((typeof state.chatVariables?.playerName === 'string' && state.chatVariables.playerName.trim()) || state.playerName || '你');
-                case 'char': return String(options.character_name ?? state.characterName ?? state.character?.name ?? '角色');
+                case 'user': return String((typeof state.chatVariables?.playerName === 'string' && state.chatVariables.playerName.trim()) || state.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
+                case 'char': return String(options.character_name ?? state.characterName ?? state.character?.name ?? (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
                 case 'lastmessageid': return String(window.getLastMessageId?.() ?? -1);
                 default: return String(id ?? -1);
             }
