@@ -1513,6 +1513,31 @@ test('独立插件任务的原生历史召回只读本局已完成正文，版�
   await assert.rejects(tavern.runTask({ ...task, historyRecall }), /正文版本已不是当前显示的版本/)
 })
 
+test('runTask ephemeral 选项校验并向常驻成员会话传递 ephemeralTurn', { skip: !cordis }, async t => {
+  const seen = []
+  const h = await harness(t, {
+    async runTask(input) {
+      seen.push(input)
+      return { text: 'ok' }
+    }
+  })
+  let tavern
+  await h.root.plugin({
+    name: 'ephemeral-plugin',
+    inject: ['tavern'],
+    apply(ctx) {
+      tavern = ctx.tavern
+      tavern.member({ name: 'actor', title: '演员', system: '扮演角色' })
+    }
+  })
+  await assert.rejects(tavern.runTask({ gameId: 'game-1', member: 'actor', prompt: 'hi', ephemeral: 'yes' }), /ephemeral 必须是布尔值/)
+  await assert.rejects(tavern.runTask({ gameId: 'game-1', member: 'actor', prompt: 'hi', ephemeral: true }), /ephemeral 需要配合 history: conversation 使用/)
+  await tavern.runTask({ gameId: 'game-1', member: 'actor', history: 'conversation', ephemeral: true, prompt: '生成候选项' })
+  assert.equal(seen.length, 1)
+  assert.equal(seen[0].continueOwnConversation, true)
+  assert.equal(seen[0].ephemeralTurn, true)
+})
+
 test('独立任务按需查本局变量，查询期间改写正文时拒绝返回', { skip: !cordis }, async t => {
   let summary = { sessionId: 'game-1', turn: 3, key: 'key-3', settled: true }
   let reads = 0

@@ -672,11 +672,19 @@ export function createBackgroundAgentTask(options) {
               : input.task === 'character-design' ? '人物设计任务没有返回结果' : '后台 Agent 没有返回候选文本')
         }
       }
-      if (input.task === 'polish' || input.continueOwnConversation) await options.flushSession?.(agent.session)
       const text = rawResult === null ? '' : rawResult.text.trim()
       const events = sessionEvents(agent.session)
-      return { text, traceSessionId, persistent, traceBoundary: completedBoundary(events),
-        ...(input.includeIntermediateText === true ? { intermediateText: events.slice(eventStart).map(assistantText).filter(Boolean) } : {}) }
+      const intermediateText = input.includeIntermediateText === true ? events.slice(eventStart).map(assistantText).filter(Boolean) : undefined
+      let traceBoundary = completedBoundary(events)
+      if (input.ephemeralTurn === true && conversationBoundary !== undefined && !state.abandoned) {
+        rewindBackgroundSurface(agent.session, conversationBoundary, agent)
+        await options.flushSession?.(agent.session)
+        traceBoundary = conversationBoundary
+      } else if (input.task === 'polish' || input.continueOwnConversation) {
+        await options.flushSession?.(agent.session)
+      }
+      return { text, traceSessionId, persistent, traceBoundary,
+        ...(intermediateText !== undefined ? { intermediateText } : {}) }
     } catch (error) {
       if (conversationBoundary !== undefined && !state.abandoned) {
         try {

@@ -116,7 +116,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   }
 
   async function runTaskAs(owner, { gameId, prompt, context, fromUser, tools = [], signal, member, selection, system, temperature, maxToolCalls,
-    stopToolsWhen, acceptWithoutText, includeIntermediateText, onProgress, history, opening, historyRecall, variableRead, preset, idleTimeoutMs } = {},
+    stopToolsWhen, acceptWithoutText, includeIntermediateText, onProgress, history, opening, ephemeral, historyRecall, variableRead, preset, idleTimeoutMs } = {},
   { writingPreparation, onToolResult, taskInfo } = {}) {
     const game = await requireGame(gameId)
     // A member of this plugin only (tavern.member): its resident Session, its queue.
@@ -154,6 +154,12 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     }
     if (opening !== undefined && (history !== 'conversation' || typeof opening !== 'function')) {
       throw new TypeError('opening 需要使用 history: conversation 并提供读取开局背景的函数')
+    }
+    if (ephemeral !== undefined && typeof ephemeral !== 'boolean') {
+      throw new TypeError('ephemeral 必须是布尔值')
+    }
+    if (ephemeral && history !== 'conversation') {
+      throw new Error('ephemeral 需要配合 history: conversation 使用')
     }
     if (prefix && tools.length) throw new Error('成员 ' + member + ' 有自己的系统提示词和工具，任务里不能再传 tools')
     if (prefix && system !== undefined) throw new Error('成员 ' + member + ' 已有自己的系统提示词，任务里不能覆盖 system')
@@ -212,6 +218,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(history !== undefined ? {
           ...(history === 'current-task' ? { rewindTo: -1, rewindFormatVersion: 4 } : {
             continueOwnConversation: true,
+            ...(ephemeral ? { ephemeralTurn: true } : {}),
             ...(opening ? { conversationOpening: async () => {
               signal?.throwIfAborted()
               const initial = await opening()
