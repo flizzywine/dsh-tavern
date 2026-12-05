@@ -844,12 +844,12 @@ const DSHCARD_FAILURE={TAVERN_NOT_FOUND:(globalThis.__dshTavernT?.("stageAssetPa
 // a failed save says its own cause and what helps with that cause (pack-transport.js saveExportFile). The browser may
 // leave its 「….crswap」 working file beside the target; the page cannot reach it, so the sentence names it.
 const DSHCARD_SAVE_FAILURE={
-  QuotaExceededError:()=>(globalThis.__dshTavernT?.("stageAssetPackCardUi.8d7e2886") ?? "保存位置空间不够。清出空间或换个保存位置后再导出一次。"),
-  NoModificationAllowedError:error=>(globalThis.__dshTavernT?.("stageAssetPackCardUi.b63c61d5") ?? "文件写到一半被别的程序占住了（常见是杀毒软件在扫描刚写入的文件，「下载」文件夹里最容易碰到）")+(error.tries?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.649f254e", { p0: error.tries }) : ('，自动重试 '+error.tries+' 次都没写完')):'')+(globalThis.__dshTavernT?.("stageAssetPackCardUi.3e590df3") ?? "。换一个不在「下载」里的文件夹再导出一次。")};
+  QuotaExceededError:()=>'保存位置空间不够。清出空间或换个保存位置后再导出一次。',
+  NoModificationAllowedError:error=>'文件写到一半被别的程序占住了（常见是杀毒软件在扫描刚写入的文件，「下载」文件夹里最容易碰到）'+(error.tries?'，自动重试 '+error.tries+' 次都没写完':'')+'。换一个不在「下载」里的文件夹再导出一次。'};
 const dshCardFailure=(error,saving)=>DSHCARD_FAILURE[error?.code]||(error?.step?error.message:saving
-  ?(globalThis.__dshTavernT?.("stageAssetPackCardUi.830b3106") ?? "保存文件时出错：")+(DSHCARD_SAVE_FAILURE[error?.name]?.(error)||(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.87ee52c7", { p0: (error?.name&&error.name!=='Error'?error.name+' ':'')+String(error?.message||error) }) : ((error?.name&&error.name!=='Error'?error.name+' ':'')+String(error?.message||error)+'。请再导出一次。')))
-    +(globalThis.__dshTavernT?.("stageAssetPackCardUi.74647081") ?? "没写完的文件已删除；如果文件夹里留下了同名的 .crswap 文件，可以直接删掉。")
-  :playerErrorText(error,{fallback:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.b147868b", { p0: String(error?.message||error) }) : ('导出时出错：'+String(error?.message||error)))}));
+  ?'保存文件时出错：'+(DSHCARD_SAVE_FAILURE[error?.name]?.(error)||(error?.name&&error.name!=='Error'?error.name+' ':'')+String(error?.message||error)+'。请再导出一次。')
+    +'没写完的文件已删除；如果文件夹里留下了同名的 .crswap 文件，可以直接删掉。'
+  :playerErrorText(error,{fallback:'导出时出错：'+String(error?.message||error)}));
 const dshCardClock=ms=>{const s=Math.max(0,Math.round(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
 // 导出方式: 完整包, or an 更新包 on top of a release the card was exported as before (card-files.js listCardReleases): it
 // leaves out the pack files that release brought, and the player who has it updates the card with it (更新这张卡).
