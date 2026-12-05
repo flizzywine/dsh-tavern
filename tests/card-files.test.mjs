@@ -116,15 +116,15 @@ test('DSHCARD carries the card’s script and style texts and restores bindings 
   assert.equal((await target.fileResources.list('source')).length, 3)
 
   const earlier = await target.files.importCard({ kind: 'text', name: '本地卡.json', text: JSON.stringify({ name: '本地卡' }) })
-  await target.fileResources.setCardStyleReference(earlier.path, null)
+  await target.fileResources.setCardStyleReference(earlier.path, 'global')
   const updated = await target.files.replaceCard(earlier.path, { file: exportFile.file, name: '渡口.dshcard' })
   assert.equal(await target.fileResources.readText(await target.fileResources.scriptForCard(earlier.path)), scriptText)
   assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), matching)
   await target.files.revertCardUpdate(updated.updateId)
   assert.equal(await target.fileResources.scriptForCard(earlier.path), undefined)
-  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), null)
+  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), 'global')
   const earlierExport = await exportedEntries(await target.files.exportCardFile(earlier.path))
-  assert.deepEqual(JSON.parse(earlierExport.get('dsh.json')).textAssets, { styleReference: false })
+  assert.equal(JSON.parse(earlierExport.get('dsh.json')).textAssets, undefined)
   assert.ok(![...earlierExport.keys()].some(name => name.startsWith('assets/x_dsh_text/')))
 })
 

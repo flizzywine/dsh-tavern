@@ -14,8 +14,10 @@ export function createStyleReferenceRecall({ readBindings, cardPathOf, readHisto
     const boundSource = cardPath && Object.prototype.hasOwnProperty.call(bindings.cards, cardPath)
       ? bindings.cards[cardPath]
       : ''
-    if (boundSource === null) return null
-    const source = boundSource || (bindings.global.enabled ? bindings.global.source : '')
+    const followGlobal = cardPath ? boundSource === 'global' : true
+    const source = followGlobal
+      ? (bindings.global.enabled ? bindings.global.source : '')
+      : (typeof boundSource === 'string' ? boundSource : '')
     if (!source || signal?.aborted) return null
     const effectiveTurn = Number(storyTurn) || 0
     const previous = effectiveTurn > 1 && gameId
@@ -32,7 +34,7 @@ export function createStyleReferenceRecall({ readBindings, cardPathOf, readHisto
       ? current.cards[cardPath]
       : ''
     if (currentBound !== boundSource) return null
-    if (!boundSource && (!current.global.enabled || current.global.source !== source)) return null
+    if (followGlobal && (!current.global.enabled || current.global.source !== source)) return null
     const text = formatStyleReference(excerpt)
     if (!text) return null
     return {

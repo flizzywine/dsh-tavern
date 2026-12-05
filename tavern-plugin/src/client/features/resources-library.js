@@ -373,9 +373,9 @@
 				const styleCardChoices = props.cards
 					.filter(function (card) { return !card.readError && card.styleReference !== item.path; })
 					.map(function (card) {
-						const note = card.styleReference === null ? (globalThis.__dshTavernT?.("resourcesLibrary.a2fedaf2") ?? "已关闭文风参考")
+						const note = card.styleReference === "global" ? (globalThis.__dshTavernT?.("common.9d728e90") ?? "沿用全局默认")
 							: card.styleReference ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.d1a49683", { p0: props.titleOf(card.styleReference) }) : ("当前绑定 · " + props.titleOf(card.styleReference)))
-							: (globalThis.__dshTavernT?.("common.9d728e90") ?? "沿用全局默认");
+							: "无参考";
 						return { value: card.path, name: card.name || card.path, note: note };
 					});
 
@@ -584,10 +584,7 @@
 					if (!cardPath) return;
 					const card = cards.find(function (entry) { return entry.path === cardPath; });
 					const cardName = card ? (card.name || card.path) : cardPath;
-					if (card && card.styleReference === null) {
-						if (!await askConfirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.a5d9d233", { p0: cardName, p1: item.title }) : ("「" + cardName + "」当前已关闭文风参考。改为绑定《" + item.title + "》？")),
-							{ title: (globalThis.__dshTavernT?.("resourcesLibrary.e87e735a") ?? "更换人物卡的文风参考"), confirmText: (globalThis.__dshTavernT?.("resourcesLibrary.6aed7c48") ?? "绑定") })) return;
-					} else if (card && card.styleReference && card.styleReference !== item.path) {
+					if (card && card.styleReference && card.styleReference !== "global" && card.styleReference !== item.path) {
 						if (!await askConfirm((globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.bec055ff", { p0: cardName, p1: titleOf(card.styleReference), p2: item.title }) : ("「" + cardName + "」当前绑定《" + titleOf(card.styleReference) + "》。换为《" + item.title + "》？")),
 							{ title: (globalThis.__dshTavernT?.("resourcesLibrary.e87e735a") ?? "更换人物卡的文风参考"), confirmText: (globalThis.__dshTavernT?.("common.b1a3fede") ?? "更换") })) return;
 					}
