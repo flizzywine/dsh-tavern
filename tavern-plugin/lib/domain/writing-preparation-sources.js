@@ -90,14 +90,50 @@ function matchingVariableFacts(facts, words) {
   return [...rows].map(([title, lines]) => ({ title, text: lines.join('\n') }))
 }
 
+function variableScopeFieldHints(facts, words) {
+  if (!words.length) return []
+  const byScope = new Map()
+  for (const fact of facts) {
+    const scope = [...fact.names.slice(0, -1), ...fact.aliases]
+    const matched = scope.find(part => {
+      const normalized = normalize(part)
+      return normalized && words.some(word => normalized.includes(word))
+    })
+    if (!matched) continue
+    const field = writingMaterialText(fact.field)
+    if (!field) continue
+    const fields = byScope.get(matched) || new Set()
+    if (fields.size < 8) fields.add(field)
+    byScope.set(matched, fields)
+    if (byScope.size >= 4) break
+  }
+  return [...byScope].map(([scope, fields]) => `${writingMaterialText(scope)}（${[...fields].join('、')}）`)
+}
+
 function ranked(rows, query, fields) {
-  const words = wordsOf(query)
+  const words = [...new Set(wordsOf(query))]
   if (!words.length) return rows.slice(0, BROWSE_LIMIT)
-  return rows.map(row => {
+  const scored = rows.map(row => {
     const [title, text] = fields(row).map(normalize)
-    return { row, score: words.reduce((score, word) => score + (title.includes(word) ? 4 : 0) + (text.includes(word) ? 1 : 0), 0) }
-  }).filter(item => item.score > 0).sort((left, right) => right.score - left.score)
-    .slice(0, BROWSE_LIMIT).map(item => item.row)
+    let matchedWords = 0
+    let score = 0
+    for (const word of words) {
+      const inTitle = title.includes(word)
+      const inText = text.includes(word)
+      if (inTitle || inText) {
+        matchedWords++
+        score += (inTitle ? 4 : 0) + (inText ? 1 : 0)
+      }
+    }
+    return { row, matchedWords, score }
+  }).filter(item => item.score > 0)
+  if (!scored.length) return []
+  const maxMatched = scored.reduce((best, item) => Math.max(best, item.matchedWords), 0)
+  return scored
+    .filter(item => maxMatched <= 1 || item.matchedWords === maxMatched)
+    .sort((left, right) => right.score - left.score)
+    .slice(0, BROWSE_LIMIT)
+    .map(item => item.row)
 }
 
 export function createWritingPreparationSources({ tavernSkills, chatForSession, worldbookForChat, historyRecall }) {
@@ -172,6 +208,14 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
           ...changedVariableFacts(changes, structured),
           ...variableFacts([], structured || {})
         ], words)
+      },
+      variableFieldHints: async ({ query }) => {
+        const words = [...new Set(wordsOf(query))]
+        if (!words.length) return []
+        const state = context?.generationState
+        const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
+        if (!structured || typeof structured !== 'object') return []
+        return variableScopeFieldHints([...variableFacts([], structured)], words)
       }
     }
   }

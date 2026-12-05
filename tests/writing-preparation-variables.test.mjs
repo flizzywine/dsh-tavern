@@ -57,7 +57,9 @@ test('white glove keeps variable lookup receipts private and hands off only subm
         onToolResult('read_variable_summary', result)
         return result.then(({ text }) => text)
       }
-      assert.equal(await call({}), '没有查到资料。')
+      assert.match(await call({}), /^没有查到资料。/)
+      const missedWithHint = await call({ query: '林婉 不存在字段' })
+      assert.match(missedWithHint, /没有查到匹配变量[\s\S]*林婉（.*occupation.*recentGoal.*）/)
       const occupation = await call({ query: '林婉 occupation' })
       assert.match(occupation, /char_001的occupation为 律师/)
       const overlap = await call({ query: 'char_001 occupation recentGoal' })

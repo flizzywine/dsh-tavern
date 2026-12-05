@@ -2,7 +2,6 @@ import { untilAborted } from './plugin-callback.js'
 import { writingMaterialText } from './writing-material-text.js'
 import { stripWritingSystemReminders } from './writing-system-reminders.js'
 import { pureWritingInjection } from './pure-writing-request.js'
-import { MAX_PLUGIN_TASK_TOOL_RESULT } from './plugin-task-execution.js'
 import receipts from './writing-material-receipts.cjs'
 
 const SOURCE_LIMITS = {
@@ -14,6 +13,7 @@ const SOURCE_LIMITS = {
 
 const TIMEOUT_MS = 120000
 const NO_MATERIAL = '没有查到资料。'
+const NO_VARIABLE_MATERIAL = '没有查到资料。当前变量中不存在匹配字段，请勿换词重复猜测。'
 const ALREADY_IN_CONTEXT = '命中的世界书条目已在上下文中，可以直接沿用。'
 const VARIABLES_ALREADY_READ = '命中的变量已在本轮查询结果中。'
 const VARIABLE_QUERY_HEADER = '【变量查询结果】\n'
@@ -74,8 +74,7 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
     const automatic = pureWritingInjection(frame, frame.source?.worldBook?.automaticContext)
     const currentWorldbook = worldbookInContext(automatic ? [automatic] : [])
     const historicalWorldbook = worldbookInContext(context.messages)
-    const worldbookSeen = new Set(context.preparation ? currentWorldbook : [...historicalWorldbook, ...currentWorldbook])
-    const worldbookHandoffs = new Map()
+    const worldbookSeen = new Set([...historicalWorldbook, ...currentWorldbook])
     const variablesSeen = new Set()
     const titleHints = stripWritingSystemReminders(frame.context?.worldbookTitleHints || '')
     const queryContext = {
@@ -112,7 +111,15 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
         const title = writingMaterialText(row.title).slice(0, 120)
         return text ? [{ text: '【' + limits.label + (title ? ' · ' + title : '') + '】\n' + text, repeatOnLookup: row.repeatOnLookup }] : []
       })
-      if (!material.length) return variables && rows.length ? VARIABLES_ALREADY_READ : NO_MATERIAL
+      if (!material.length) {
+        if (!variables) return NO_MATERIAL
+        if (rows.length) return VARIABLES_ALREADY_READ
+        const hints = await sourceReaders.variableFieldHints?.(args ?? {})
+        if (hints?.length) {
+          return VARIABLE_QUERY_HEADER + '没有查到匹配变量。相关可用字段：' + hints.join('；') + '。不要猜测不存在的字段。'
+        }
+        return NO_VARIABLE_MATERIAL
+      }
       if (kind !== 'worldbook') {
         const text = material.map(row => row.text).join('\n\n')
         if (!variables) return text
@@ -121,28 +128,21 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
       }
       const found = material.flatMap(({ text, repeatOnLookup }) => {
         const entry = tavernFormatPlotWorldbookReceipt(text)
-        if (repeatOnLookup) return [{ entry, handoff: true }]
+        if (repeatOnLookup) return [entry]
         const key = entry.trimEnd()
         if (worldbookSeen.has(key)) return []
         worldbookSeen.add(key)
-        return [{ entry, handoff: !historicalWorldbook.has(key) || !context.preparation }]
+        return [entry]
       })
       if (!found.length) return ALREADY_IN_CONTEXT
-      const toolText = found.map(row => row.entry).join('\n\n')
-      if (found.some(row => !row.handoff)) {
-        // The task runner caps its outgoing tool receipts. Keep the foreground
-        // handoff separate so re-opening an old reference doesn't append it again.
-        const handoff = found.filter(row => row.handoff).map(row => row.entry).join('\n\n').slice(0, MAX_PLUGIN_TASK_TOOL_RESULT)
-        worldbookHandoffs.set(toolText.slice(0, MAX_PLUGIN_TASK_TOOL_RESULT), handoff)
-      }
-      return toolText
+      return found.join('\n\n')
     }
 
     function collectToolText() {
       return untilAborted(Promise.all(toolResults), requestSignal).then(results => {
-        const material = results.filter(result => result.ok && result.text !== NO_MATERIAL && result.text !== ALREADY_IN_CONTEXT
-          && result.text !== VARIABLES_ALREADY_READ && !result.text.startsWith(VARIABLE_QUERY_HEADER))
-          .map(result => worldbookHandoffs.get(result.text) ?? result.text).filter(Boolean)
+        const material = results.filter(result => result.ok && result.text !== NO_MATERIAL && result.text !== NO_VARIABLE_MATERIAL
+          && result.text !== ALREADY_IN_CONTEXT && result.text !== VARIABLES_ALREADY_READ && !result.text.startsWith(VARIABLE_QUERY_HEADER))
+          .map(result => result.text).filter(Boolean)
         if (variableFacts) material.push(variableFacts)
         return material.join('\n\n')
       })
