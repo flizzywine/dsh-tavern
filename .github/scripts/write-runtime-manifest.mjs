@@ -16,6 +16,7 @@ const executables = []
 const developmentOnly = [
   { prefix: 'bin/build-website.mjs' },
   { prefix: 'bin/sync-wiki-references.mjs' },
+  { prefix: 'android/native/' },
   { prefix: 'tavern-plugin/packages/dsh-tavern-image-bundled/src/client/' },
   // These packages run from lib/. Their build inputs stay in source archives.
   { prefix: 'tavern-plugin/packages/dsh-asset-library/src/' },
@@ -23,6 +24,10 @@ const developmentOnly = [
   { prefix: 'tavern-plugin/packages/dsh-tavern-stage/src/' },
   { prefix: 'tavern-plugin/packages/dsh-tavern-plot-compass/src/' },
   { prefix: 'tavern-plugin/packages/dsh-tavern-fate-dice/src/' },
+  { prefix: 'tavern-plugin/packages/dsh-dream-skin/src/' },
+  { prefix: 'tavern-plugin/packages/dsh-tavern-audiobook/src/' },
+  { prefix: 'tavern-plugin/packages/dsh-tavern-narrative-damper/src/' },
+  { prefix: 'tavern-plugin/packages/dsh-tavern-remote/src/' },
   // These pure contracts are also imported by the server and must survive CDN packaging.
   { prefix: 'tavern-plugin/src/', keep: ['client/bubble-line.cjs', 'client/widget-contracts.cjs', 'client/stage-page-index.cjs', 'client/mod-projection.cjs', 'client/stage-performance-kinds.cjs', 'client/stage-auto-timing.cjs', 'client/stage-widgets.cjs', 'client/widget-definitions.cjs', 'client/widgets/countdown.cjs', 'client/widgets/notification.cjs', 'client/widgets/note.cjs', 'client/widgets/chat-thread.cjs'] },
   { prefix: 'tavern-plugin/lib/vendor/st-prompt-template/upstream/', keep: ['LICENSE', 'settings.html'] },
@@ -37,7 +42,13 @@ async function collect(relative) {
     const portable = relative.replaceAll('\\', '/')
     // Keep the catalog and license assets; binaries are verified and cached on demand.
     // Source/Git archives intentionally retain them during the backward-compatible rollout.
-    if (/^tavern-plugin\/(?:packages\/dsh-dream-skin\/)?fonts\/.*\.(?:woff2?|ttf|otf)$/i.test(portable) || isDevelopmentOnly(portable)) return
+    if (
+      /^tavern-plugin\/(?:packages\/dsh-dream-skin\/)?fonts\/.*\.(?:woff2?|ttf|otf)$/i.test(portable) ||
+      /^tavern-plugin\/lib\/vendor\/runtime-assets\/fontawesome\/webfonts\/.*\.ttf$/i.test(portable) ||
+      /\.d\.ts$/i.test(portable) ||
+      /(?:^|\/)README(?:\.[^/]+)?\.md$/i.test(portable) ||
+      isDevelopmentOnly(portable)
+    ) return
     const [content, info] = await Promise.all([readFile(absolute), stat(absolute)])
     files.push({ path: portable, sha256: createHash('sha256').update(content).digest('hex'), size: content.length })
     if (info.mode & 0o111) executables.push(portable)
