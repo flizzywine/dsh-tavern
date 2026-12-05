@@ -2171,7 +2171,10 @@
               h('section', { className: 'dti-roster-browser', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.368ab604") ?? "浏览人物") }, peoplePicker()),
               peopleTidyOpen ? h('div', { className: 'dti-content-card dti-wardrobe-card' }, tidyPanel()) : null,
               wardrobeSection()),
-            h(CharacterDesignWorldbook, { selection: config.characterWorldbookBookId, save, providers: data.imageProviders || [] }),
+            h(CharacterDesignWorldbook, {
+              initialFormat: config.designPromptMode === 'tags' ? 'tags' : config.designPromptMode === 'chinese' ? 'natural' : data.worldbookFormat,
+              selection: config.characterWorldbookBookId, save, providers: data.imageProviders || [],
+            }),
             h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? (globalThis.__dshTavernT?.("imageSettings.18b4e26f") ?? "保存失败，请重试")
               : libraryDirty.current ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : saveState === 'saved' ? (globalThis.__dshTavernT?.("imageSettings.7587c075") ?? "人物库已保存") : '')),
         )

@@ -94,6 +94,14 @@ test('an existing named worldbook is selected independently of the editor and re
   assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE|EDITED_UNSELECTED_RULE/)
   assert.equal((await runtime.request('import-all', { bundle })).status, 200)
   assert.equal((await runtime.request('worldbook-export?bookId=' + bookId)).body.worldbook.name, '旧版配图书')
+  assert.equal((await runtime.request('worldbook-import', { format: 'mixed', book: 'main', worldbook: { entries: [
+    { content: 'PINNED_MIXED_RULE', backends: ['mixed'] },
+  ] } })).status, 200)
+  assert.equal((await runtime.request('worldbook-library?purpose=image&book=mixed:outfits')).status, 400)
+  assert.equal((await runtime.request('config', { config: { worldbookBookId: 'mixed:main' } })).status, 200)
+  assert.equal((await runtime.request('prompt-plan', input)).status, 200)
+  assert.match(systems.at(-1), /PINNED_MIXED_RULE/)
+  assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE/)
 })
 
 test('automatic image plan reuse follows edits to the active worldbook', async t => {

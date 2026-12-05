@@ -47,7 +47,7 @@ const workflowDetail = { file: 'workflow-a.json', outputNode: '25', nodeSchemas:
   '18': { class_type: 'LoadImage', inputs: { image: 'outfit.png' }, _meta: { title: 'Outfit reference input' } },
   '19': { class_type: 'LoraLoader', inputs: { lora_name: 'original.safetensors', strength_model: 1, strength_clip: 1 } },
 }, bindings: { positive: [], negative: [], loras: [{ node: '19', name: 'original.safetensors', strengthModel: 1, strengthClip: 1 }] } }
-const books = format => [{ key: 'main', name: format + '规则', count: 1, entries: [{ index: 0, comment: format + '条目', content: format + ' content', enabled: true, activation: 'always', backends: [] }] }, { key: 'outfits', name: format + '服装规则', count: 0, entries: [] }]
+const books = format => [{ key: 'main', name: format + '规则', count: 1, entries: [{ index: 0, comment: format + '条目', content: format + ' content', enabled: true, activation: 'always', backends: [] }] }, { key: 'outfits', name: format + '服装规则', count: 1, entries: [{ comment: format + '服装条目', content: 'outfit rule' }] }]
 const worldbooks = Object.fromEntries(['tags', 'natural', 'mixed', 'structured'].map(format => [format, books(format)]))
 const namedWorldbooks = new Map([
   ['book-image', { id: 'book-image', name: '测试配图书', purpose: 'image', entries: [{ comment: '配图专用规则', content: 'image rule' }] }],
@@ -156,8 +156,14 @@ try {
     else if (path === '/worldbook-library') {
       const id = url.searchParams.get('book')
       const purpose = url.searchParams.get('purpose')
-      response = id ? { ok: true, book: clone(namedWorldbooks.get(id)) }
-        : { ok: true, books: [...namedWorldbooks.values()].filter(book => book.purpose === purpose).map(({ id, name }) => ({ id, name })) }
+      if (id?.includes(':')) {
+        const [format, key] = id.split(':')
+        assert.equal(key, purpose === 'image' ? 'main' : 'outfits')
+        response = { ok: true, book: clone(worldbooks[format].find(item => item.key === key)) }
+      } else {
+        response = id ? { ok: true, book: clone(namedWorldbooks.get(id)) }
+          : { ok: true, books: [...namedWorldbooks.values()].filter(book => book.purpose === purpose).map(({ id, name }) => ({ id, name })) }
+      }
     }
     else if (path === '/worldbook-entry') {
       const book = worldbooks[body.format].find(item => item.key === body.book)
@@ -1344,6 +1350,14 @@ try {
   })
   const storyRuleGeometry = await ruleGeometry(page.locator('.dti-worldbook-row-summary').first())
   const storyWorldbook = page.getByRole('region', { name: '生图世界书', exact: true })
+  const storyEditBook = storyWorldbook.getByLabel('正在编辑的世界书', { exact: true })
+  const storySelectBook = storyWorldbook.getByLabel('配图使用的世界书', { exact: true })
+  assert.equal(await storyEditBook.locator('option[value="outfits"]').count(), 0)
+  assert.equal(await storySelectBook.locator('option[value$=":outfits"]').count(), 0)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), storySelectBook.selectOption('mixed:main')])
+  assert.equal(await storySelectBook.locator('option:checked').textContent(), '内置配图规则 · 混合')
+  assert.equal(await storyWorldbook.getByLabel('世界书格式', { exact: true }).inputValue(), 'structured')
+  assert.equal(await storyEditBook.inputValue(), 'main')
   await storyWorldbook.getByRole('button', { name: '管理规则组', exact: true }).click()
   await storyWorldbook.getByRole('link', { name: '导出世界书', exact: true }).waitFor()
   await storyWorldbook.getByRole('button', { name: '管理规则组', exact: true }).click()
@@ -1362,8 +1376,8 @@ try {
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')),
     storyWorldbook.getByLabel('配图使用的世界书', { exact: true }).selectOption('book-image')])
   assert.equal(state.config.worldbookBookId, 'book-image')
-  assert.equal(await storyWorldbook.getByLabel('规则组', { exact: true }).inputValue(), 'main')
-  await storyWorldbook.getByLabel('规则组', { exact: true }).selectOption('book-image')
+  assert.equal(await storyEditBook.inputValue(), 'main')
+  await storyEditBook.selectOption('book-image')
   await storyWorldbook.getByText('配图专用规则', { exact: true }).waitFor()
   assert.equal(await storyWorldbook.getByLabel('配图使用的世界书', { exact: true }).inputValue(), 'book-image')
   await page.getByRole('button', { name: '设置', exact: true }).click()
@@ -1462,11 +1476,19 @@ try {
   const characterBook = page.locator('details > summary').filter({ hasText: /^人物与服装世界书$/ })
   assert.equal(await page.getByLabel('人物与服装生成使用的世界书', { exact: true }).count(), 0)
   await characterBook.click()
-  const characterBookSelect = page.getByLabel('人物与服装生成使用的世界书', { exact: true })
+  const characterPanel = page.getByRole('region', { name: '人物与服装世界书', exact: true })
+  const characterBookSelect = characterPanel.getByLabel('人物与服装生成使用的世界书', { exact: true })
+  const characterBookEditor = characterPanel.getByLabel('正在编辑的世界书', { exact: true })
+  await characterPanel.getByText('tags服装条目', { exact: true }).waitFor()
+  assert.equal(await characterBookEditor.inputValue(), 'outfits')
+  assert.equal(await characterBookEditor.locator('option[value="main"]').count(), 0)
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), characterBookSelect.selectOption('natural:outfits')])
+  assert.equal(await characterBookSelect.locator('option:checked').textContent(), '内置人物与服装规则 · 自然语言')
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), characterBookSelect.selectOption('book-character')])
   assert.equal(state.config.characterWorldbookBookId, 'book-character')
   assert.equal(state.config.worldbookBookId, 'book-image')
-  await page.getByText('人物专用规则', { exact: true }).waitFor()
+  await characterBookEditor.selectOption('book-character')
+  await characterPanel.getByText('人物专用规则', { exact: true }).waitFor()
   await characterBook.click()
   await page.getByRole('button', { name: '世界书导入', exact: true }).click()
   await page.getByLabel('选择要导入的卡').selectOption('cards/other.json')

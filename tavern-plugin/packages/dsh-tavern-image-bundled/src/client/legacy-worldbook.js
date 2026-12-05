@@ -3,6 +3,7 @@
 .dti-worldbook :is(select, input, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .dti-worldbook-config { padding: var(--dti-worldbook-inset); }
 .dti-worldbook-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.dti-worldbook-fields > :last-child { grid-column: 1 / -1; }
 .dti-worldbook-config select { width: 100%; }
 .dti-worldbook-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .dti-worldbook-heading { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px var(--dti-worldbook-inset); }
@@ -74,6 +75,13 @@
         galleryIcon('settings', 'M4 7h16M4 17h16M9 4v6m6 4v6'))
     }
 
+    function WorldbookSelectField({ label, children, ...props }) {
+      const id = React.useId()
+      return h('div', { className: 'dti-card-worldbook-field' },
+        h('label', { htmlFor: id }, label),
+        h('select', { ...props, id, className: 'dti-control' }, children))
+    }
+
     function WorldbookRuleList({ label, count, add, disabled, note, error, children }) {
       return h('section', { className: 'dti-ui-card dti-worldbook-list', 'aria-label': label },
         h('div', { className: 'dti-worldbook-heading' },
@@ -136,10 +144,13 @@
 
     function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', save, providers = [] }) {
       const character = purpose === 'character'
+      const group = character ? 'outfits' : 'main'
       const selectionKey = character ? 'characterWorldbookBookId' : 'worldbookBookId'
       const title = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterLibrary") ?? "人物与服装世界书")
         : (globalThis.__dshTavernT?.("imageLegacyWorldbook.35eca28f") ?? "生图世界书")
-      const [format, setFormat] = React.useState(initialFormat)
+      const formats = PROMPT_MODES_UI.filter(([key]) => key !== 'auto')
+      const [format, setFormat] = React.useState(() => character
+        ? formats.find(([key]) => selection === key + ':' + group)?.[0] || initialFormat : initialFormat)
       const [book, setBook] = React.useState(selection.startsWith('book-') ? selection : '')
       const [catalog, setCatalog] = React.useState(null)
       const [library, setLibrary] = React.useState(null)
@@ -148,12 +159,13 @@
       const [drafts, setDrafts] = React.useState({})
       const [busy, setBusy] = React.useState(false)
       const [note, setNote] = React.useState('')
-      const books = [...(character || catalog?.format !== format ? [] : catalog.books),
+      const builtIn = catalog?.format === format ? catalog.book : null
+      const books = [...(builtIn ? [builtIn] : []),
         ...(library || []).map(item => ({ key: item.id, name: item.name }))]
       const editing = books.find(item => item.key === book) || books[0]
       const custom = editing?.key?.startsWith('book-')
       const current = custom ? (detail?.key === editing.key ? detail : null) : editing
-      const loading = !library || (!character && catalog?.format !== format) || Boolean(custom && !current && !note)
+      const loading = !library || catalog?.format !== format || Boolean(custom && !current && !note)
       const activeBook = current?.key
       const entries = current?.entries || []
       const draftPrefix = custom ? activeBook + ':' : format + ':' + activeBook + ':'
@@ -163,6 +175,9 @@
         const result = await jsonFetch(BASE + libraryPath + '&book=' + encodeURIComponent(id))
         return { ...result.book, key: id }
       }
+      const builtInRequest = async () => ({
+        format, book: { ...await detailRequest(format + ':' + group), key: group },
+      })
       const postBook = (path, payload) => jsonFetch(BASE + path, {
         method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
       })
@@ -178,19 +193,17 @@
       }
       async function refresh() {
         if (custom) { setDetail(await detailRequest(activeBook)); return }
-        const result = await jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format))
-        setCatalog({ format, books: result.worldbookBooks || [] })
+        setCatalog(await builtInRequest())
       }
       React.useEffect(() => {
-        if (character) return
         let alive = true
-        jsonFetch(BASE + '/worldbook?format=' + encodeURIComponent(format)).then(result => {
-          if (alive) setCatalog({ format, books: result.worldbookBooks || [] })
+        builtInRequest().then(result => {
+          if (alive) setCatalog(result)
         }).catch(error => {
-          if (alive) { setCatalog({ format, books: [] }); setNote(error.message) }
+          if (alive) { setCatalog({ format }); setNote(error.message) }
         })
         return () => { alive = false }
-      }, [character, format])
+      }, [group, format])
       React.useEffect(() => {
         let alive = true
         libraryRequest().then(items => { if (alive) setLibrary(items) }).catch(error => {
@@ -208,6 +221,7 @@
       }, [custom, editing?.key, purpose])
       async function changeFormat(next) {
         const previous = format
+        if (character) { setFormat(next); setNote(''); return }
         setFormat(next); setBusy(true); setNote('')
         const result = await save({ worldbookEditorFormat: next })
         if (!result) { setFormat(previous); setNote((globalThis.__dshTavernT?.("imageLegacyWorldbook.493befdf") ?? "格式保存失败，请重试")) }
@@ -234,8 +248,10 @@
       }
       const generationLabel = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterSelection") ?? "人物与服装生成使用的世界书")
         : (globalThis.__dshTavernT?.("imageLegacyWorldbook.imageSelection") ?? "配图使用的世界书")
-      const selectionOptions = [...(library || []),
-        ...(character || catalog?.format !== format ? [] : catalog.books.filter(item => item.key === 'main').map(item => ({ id: format + ':' + item.key, name: item.name })))]
+      const editingLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.editingBook") ?? "正在编辑的世界书"
+      const builtInLabel = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInCharacter") ?? "内置人物与服装规则")
+        : (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInImage") ?? "内置配图规则")
+      const selectionOptions = [...formats.map(([key, label]) => ({ id: key + ':' + group, name: builtInLabel + ' · ' + label })), ...(library || [])]
       const nameLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.bookName") ?? "世界书名称"
       const createLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.createBook") ?? "新建世界书"
       const [toolsOpen, setToolsOpen] = React.useState(false)
@@ -245,22 +261,22 @@
         h('section', { className: 'dti-ui-card dti-worldbook-config', 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.a0d76fb9") ?? "规则组设置") },
           h('div', { className: 'dti-worldbook-fields' },
             h('div', { className: 'dti-worldbook-group' },
-              promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.editingBook") ?? "正在编辑的世界书"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.bdfa3bd8") ?? "规则组"), className: 'dti-control', title: globalThis.__dshTavernI18n?.translateText?.(editing?.name) ?? editing?.name, value: editing?.key || '', disabled: busy || !books.length, onChange: event => { setBook(event.target.value); setNote(''); setNameForm(null) } },
+              h(WorldbookSelectField, { label: editingLabel, title: globalThis.__dshTavernI18n?.translateText?.(editing?.name) ?? editing?.name, value: editing?.key || '', disabled: busy || !books.length, onChange: event => { setBook(event.target.value); setNote(''); setNameForm(null) } },
                 books.length ? books.map(item => h('option', { key: item.key, value: item.key }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))
-                  : h('option', { value: '' }, loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.5414239f") ?? "暂无规则组")))),
+                  : h('option', { value: '' }, loading ? (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…") : (globalThis.__dshTavernT?.("imageLegacyWorldbook.5414239f") ?? "暂无规则组"))),
               h(WorldbookManageButton, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.36b8cd59") ?? "管理规则组"), disabled: busy,
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
-            !character && !custom ? promptField((globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式"), className: 'dti-control', value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
-              PROMPT_MODES_UI.filter(([key]) => key !== 'auto').map(([key, label]) => h('option', { key, value: key }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label)))) : null,
-            promptField(generationLabel, h('select', { 'aria-label': generationLabel, className: 'dti-control', value: selection, disabled: busy || !library, onChange: async event => {
+            !custom ? h(WorldbookSelectField, { label: globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式", value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
+              formats.map(([key, label]) => h('option', { key, value: key }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label))) : null,
+            h(WorldbookSelectField, { label: generationLabel, value: selection, disabled: busy || !library, onChange: async event => {
               setBusy(true); setNote('')
               try { if (!await save({ [selectionKey]: event.target.value })) setNote(globalThis.__dshTavernT?.("imageLegacyWorldbook.selectionFailed") ?? "选书保存失败，请重试") }
               finally { setBusy(false) }
             } },
               h('option', { value: '' }, globalThis.__dshTavernT?.("imageLegacyWorldbook.defaultSelection") ?? "使用默认规则"),
-              selection && !selectionOptions.some(item => item.id === selection) ? h('option', { value: selection }, selection.startsWith('book-')
-                ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则") : selection) : null,
-              selectionOptions.map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))))),
+              selection && !selectionOptions.some(item => item.id === selection) ? h('option', { value: selection },
+                globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则") : null,
+              selectionOptions.map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name)))),
           toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
             h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: () => setNameForm({ name: '' }) }, createLabel),
@@ -331,10 +347,11 @@
         } }) : !loading && current ? h('p', { className: 'dti-worldbook-status' }, (globalThis.__dshTavernT?.("imageLegacyWorldbook.38f8d6b9") ?? "该规则组还没有条目。")) : null))
     }
 
-    function CharacterDesignWorldbook({ selection, save, providers }) {
+    function CharacterDesignWorldbook({ initialFormat, selection, save, providers }) {
       const [opened, setOpened] = React.useState(false)
       const label = globalThis.__dshTavernT?.("imageLegacyWorldbook.characterLibrary") ?? "人物与服装世界书"
-      return h('details', { className: 'dti-content-card dti-wardrobe-card', onToggle: event => {
+      return h('details', { className: 'dti-content-card dti-library-card dti-setting-section', onToggle: event => {
         if (event.currentTarget.open) setOpened(true)
-      } }, settingSummary(label), opened ? h(LegacyWorldbookPanel, { purpose: 'character', selection, save, providers }) : null)
+      } }, settingSummary(label), opened ? h('div', { className: 'dti-setting-body' },
+        h(LegacyWorldbookPanel, { purpose: 'character', initialFormat, selection, save, providers })) : null)
     }

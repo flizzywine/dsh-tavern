@@ -3155,11 +3155,11 @@ function createRuntime(ctx, overrides, logger, deps) {
     async function readSelectedWorldbook(id, purpose) {
       const builtIn = /^(tags|natural|mixed|structured):(main|outfits)$/.exec(id)
       if (builtIn && (builtIn[2] === 'outfits' ? 'character' : 'image') === purpose) {
-        return loadOneBook(builtIn[2], builtIn[1])
+        return { book: await loadOneBook(builtIn[2], builtIn[1]), format: builtIn[1] }
       }
       const book = await requireLibraryBook(id)
       if (book.purpose !== purpose) throw new Error('世界书用途不符')
-      return book
+      return { book }
     }
     async function selectedWorldbook(id, purpose) {
       if (!id) return null
@@ -3170,10 +3170,11 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
     async function designBookRules() {
-      const book = await selectedWorldbook(config.characterWorldbookBookId, 'character')
-      if (!book) return () => ''
-      const promptMode = config.designPromptMode === 'tags' ? 'tags'
-        : config.designPromptMode === 'chinese' ? 'natural' : worldbookFormat()
+      const selection = await selectedWorldbook(config.characterWorldbookBookId, 'character')
+      if (!selection) return () => ''
+      const { book, format } = selection
+      const promptMode = format || (config.designPromptMode === 'tags' ? 'tags'
+        : config.designPromptMode === 'chinese' ? 'natural' : worldbookFormat())
       return text => {
         const { staticRules, dynamicRules } = selectPlannerContext({ entries: book.entries, text, promptMode,
           backend: effectiveConfiguredProvider(), backendAliases: config.imageBackend === 'custom' ? ['custom'] : [] })
@@ -3472,14 +3473,16 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
       const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
-      const selectedBook = usesWorldbook(cfg) ? await selectedWorldbook(cfg.worldbookBookId, 'image') : null
+      const bookSelection = usesWorldbook(cfg) ? await selectedWorldbook(cfg.worldbookBookId, 'image') : null
+      const selectedBook = bookSelection?.book
       const legacyEntries = usesWorldbook(cfg) ? (selectedBook || await loadWorldbook(plannerMode)).entries : []
       const agentWorldbook = !selectedBook && useStoryAgent && usesWorldbook(cfg) ? await defaultStoryAgentWorldbook : []
       const plannerContext = selectPlannerContext({
         entries: [...agentWorldbook, ...legacyEntries],
         recentText: priorTail,
         text: body + plannerMaterials.selected.map(item => '\n' + item.characterName).join(''), definitions: scoped,
-        backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [], promptMode: plannerMode, characterUpdates,
+        backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [],
+        promptMode: bookSelection?.format || plannerMode, characterUpdates,
       })
       const identityReferences = imageGeneration && planningGenerationMode === 'reference' && ['natural', 'structured'].includes(plannerMode)
       const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
@@ -5208,7 +5211,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             const id = _url?.searchParams?.get('book')
             const purpose = _url?.searchParams?.get('purpose') || 'image'
             if (id) {
-              const book = await readSelectedWorldbook(id, purpose)
+              const { book } = await readSelectedWorldbook(id, purpose)
               sendJson(response, 200, { ok: true, book: { id, ...book } })
               return
             }

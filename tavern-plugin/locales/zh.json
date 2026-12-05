@@ -3746,6 +3746,8 @@
   "imageLegacyWorldbook.f67f1852": "触发方式",
   "imageLegacyWorldbook.fd31faa5": "旧版默认，可更新",
   "imageLegacyWorldbook.bookName": "世界书名称",
+  "imageLegacyWorldbook.builtInCharacter": "内置人物与服装规则",
+  "imageLegacyWorldbook.builtInImage": "内置配图规则",
   "imageLegacyWorldbook.characterLibrary": "人物与服装世界书",
   "imageLegacyWorldbook.characterSelection": "人物与服装生成使用的世界书",
   "imageLegacyWorldbook.createBook": "新建世界书",
