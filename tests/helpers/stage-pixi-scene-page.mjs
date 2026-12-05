@@ -17,8 +17,8 @@ async function source(name) {
 }
 const HOST = ['shared/canvas-resolution.cjs', 'shared/canvas-empty.cjs', 'packages/dsh-presentation-protocol/src/figure-scale.cjs', 'shared/color-math.cjs',
   'packages/dsh-presentation-protocol/src/stage-light.cjs', 'shared/stage-look-math.cjs', 'src/client/gal-looks.js', 'src/client/figure-measure.js']
-export const SCENE_EXPOSE_SEAM = ['        figureRects,\n        debug,',
-  '        figureRects,\n        get app(){return app;},\n        layers:{get world(){return world;},get figures(){return figuresBox;},get emotes(){return emotesBox;}},\n        debug,']
+export const SCENE_EXPOSE_SEAM = ['{figureRects,debug,set(desc){',
+  '{figureRects,get app(){return app;},layers:{get world(){return world;},get figures(){return figuresBox;},get emotes(){return emotesBox;}},debug,set(desc){']
 
 export async function stageScenePage({seams = []} = {}) {
   const host = (await Promise.all(HOST.map(async name => (await readFile(new URL(name, root), 'utf8')).replace(/^'use strict';/m, '').replace(/^module\.exports = [^\n]*$/m, '')))).join('\n;\n')
