@@ -490,7 +490,7 @@ exports.apply = function(ctx) {
       // a preset is a starting point: picking one fills the whole connection (the typed address stays when it has none).
       if (f.type === 'preset') { const presets = descriptor(editor.kind).presets
         return h(Field,{key:f.key,label:f.label},menu({label:f.label,value,options:f.options,onChange:v => commit({config:{...presets[v],url:presets[v].url || editor.config.url || ''}})})) }
-      if (f.type === 'select') return h(Field,{key:f.key,label:f.label,help:f.help},menu({label:f.label,value,options:f.options,onChange:set,search:f.search,placeholder:f.search ? (globalThis.__dshTavernT?.("common.4e769dd2") ?? "选择模型") : undefined}))
+      if (f.type === 'select') return h(Field,{key:f.key,label:f.label,help:f.help},menu({label:f.label,value,options:f.options,onChange:set,search:f.search,placeholder:f.search ? '选择模型' : undefined}))
       // a saved service's Base URL carries its 最近用过的网址 (⌄) inside the field's end.
       const saved = f.key === 'url' && editor.mode === 'edit' && configured.find(c => c.id === editor.id)
       if (saved?.recent?.length) return h(Field,{key:f.key,label:f.label,help:f.help},h('span',{className:'dtts-recent-field'},
@@ -506,8 +506,8 @@ exports.apply = function(ctx) {
         h('span',{className:'dtts-key-row'},h('span',{className:'dtts-key-field'},textField({secret:true,label:f.label,value:editor.secrets[f.key] || '',
           placeholder:stored ? (globalThis.__dshTavernT?.("speechRecognitionUi.8a239abd") ?? "•••••••••• 已保存") : editor.custom ? (globalThis.__dshTavernT?.("speechRecognitionUi.924b8c1d") ?? "选填") : '',onCommit:value => commit({secrets:{...editor.secrets,[f.key]:value}})})),
           // × sits beside the box, not inside it: the box's own end holds the shared edit ✎ (ui-design R23).
-          stored && h('button',{type:'button',className:'dtts-key-clear','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("ttsClient.a78010b4", { p0: f.label }) : ('清除 ' + f.label)),title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("ttsClient.9152b2e2", { p0: f.label }) : ('清除已保存的 ' + f.label)),disabled:busy,onClick:() => commit({secrets:{...editor.secrets,[f.key]:''}})},h(Icon,{name:'close',size:14})),
-          last && (music || editor.mode !== 'edit') && h(Button,{link:true,disabled:testing || busy,title:costly ? (globalThis.__dshTavernT?.("ttsClient.429f0c77") ?? "会真的合成一个字来验证 API Key，可能产生极少费用") : undefined,onClick:probe},music ? (globalThis.__dshTavernT?.("ttsClient.7470494d") ?? "获取模型") : (globalThis.__dshTavernT?.("ttsClient.0b5d7ed5") ?? "测试")))) }
+          stored && h('button',{type:'button',className:'dtts-key-clear','aria-label':'清除 ' + f.label,title:'清除已保存的 ' + f.label,disabled:busy,onClick:() => commit({secrets:{...editor.secrets,[f.key]:''}})},h(Icon,{name:'close',size:14})),
+          last && (music || editor.mode !== 'edit') && h(Button,{link:true,disabled:testing || busy,title:costly ? '会真的合成一个字来验证 API Key，可能产生极少费用' : undefined,onClick:probe},music ? '获取模型' : '测试'))) }
     // 默认模型: what a figure's voice that picks no model of its own speaks with. A service with one model just names it.
     const modelField = () => {
       const saved = editor.mode === 'edit' && configured.find(c => c.id === editor.id), models = saved?.models || []
@@ -526,17 +526,17 @@ exports.apply = function(ctx) {
         h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称")},textField({label:(globalThis.__dshTavernT?.("ttsClient.75ae6a8a") ?? "显示名称"),value:editor.label,onCommit:label => commit({label})})),
         kind.fields.filter(f => !f.secret && !f.more && (!music || f.key !== 'model')).map(fieldView),
         kind.fields.filter(f => f.secret).map((f,i,all) => secretField(f,i === all.length - 1)),
-        music && (editor.probe?.models?.length > 0 ? fieldView({...kind.fields.find(f => f.key === 'model'), search:(globalThis.__dshTavernT?.("ttsClient.2ff212d6") ?? "按模型名称或 ID 筛选"), options:editor.probe.models.map(m => [m.id,m.label])}) : h(Field,{label:(globalThis.__dshTavernT?.("common.b5bff31c") ?? "默认模型")},h('span',{className:'dtts-muted'},testing ? (globalThis.__dshTavernT?.("ttsClient.8323dbe9") ?? "正在获取模型…") : editor.probe ? (globalThis.__dshTavernT?.("ttsClient.bdebe951") ?? "未获取到可选模型，可手填 ID") : (globalThis.__dshTavernT?.("ttsClient.1b08fbe3") ?? "填写 Base URL 和 API Key 后，点击获取模型")))),
-        music && editor.probe && h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.a1349707") ?? "手填模型 ID")},textField({label:(globalThis.__dshTavernT?.("ttsClient.a1349707") ?? "手填模型 ID"),value:editor.config.model || '',onCommit:model => commit({config:{...editor.config,model}})})),
+        music && (editor.probe?.models?.length > 0 ? fieldView({...kind.fields.find(f => f.key === 'model'), search:'按模型名称或 ID 筛选', options:editor.probe.models.map(m => [m.id,m.label])}) : h(Field,{label:'默认模型'},h('span',{className:'dtts-muted'},testing ? '正在获取模型…' : editor.probe ? '未获取到可选模型，可手填 ID' : '填写 Base URL 和 API Key 后，点击获取模型'))),
+        music && editor.probe && h(Field,{label:'手填模型 ID'},textField({label:'手填模型 ID',value:editor.config.model || '',onCommit:model => commit({config:{...editor.config,model}})})),
         modelField(),
         // 自定义语音服务: the preset fills the request and response; they sit under 高级.
         kind.fields.some(f => f.more) && h('details',{className:'dtts-details'},h('summary',null,(globalThis.__dshTavernT?.("ttsClient.54e90333") ?? "高级：请求与返回格式")),kind.fields.filter(f => f.more).map(fieldView)),
         // a new service with no key field (a local server) tests from its own row before it is added.
         editor.mode !== 'edit' && !kind.fields.some(f => f.secret) && h(Field,{label:(globalThis.__dshTavernT?.("ttsClient.7328deeb") ?? "连接")},h('span',{className:'dtts-key-row'},h('span',{className:'dtts-value'}),h(Button,{link:true,disabled:testing || busy,onClick:probe},(globalThis.__dshTavernT?.("ttsClient.0b5d7ed5") ?? "测试")))),
         (music || editor.mode !== 'edit') && h('div',{className:'dtts-actions'},
-          h('span',{className:'dtts-actions-start'},(testing || editor.probe) && (testing ? h('p',{className:'dtts-result',role:'status','aria-label':(globalThis.__dshTavernT?.("ttsClient.99b0c70c") ?? "测试结果")},h('span',{className:'dtts-spinner','aria-hidden':true}),(globalThis.__dshTavernT?.("ttsClient.703c7fdd") ?? "正在连接…")) : resultView(editor.probe))),
-          h(Button,{onClick:close},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-          h(Button,{primary:true,disabled:busy || (music && (!editor.probe || !editor.config.model)),onClick:save},music ? (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存") : (globalThis.__dshTavernT?.("common.94191ce2") ?? "添加"))))
+          h('span',{className:'dtts-actions-start'},(testing || editor.probe) && (testing ? h('p',{className:'dtts-result',role:'status','aria-label':'测试结果'},h('span',{className:'dtts-spinner','aria-hidden':true}),'正在连接…') : resultView(editor.probe))),
+          h(Button,{onClick:close},'取消'),
+          h(Button,{primary:true,disabled:busy || (music && (!editor.probe || !editor.config.model)),onClick:save},music ? '保存' : '添加')))
     }
     const editing = id => editor?.mode === 'edit' && editor.id === id
     // Fish Audio / 通义千问 / Azure are listed before they are set up (the row opens its key form); a registered local engine row opens
@@ -561,8 +561,8 @@ exports.apply = function(ctx) {
       },50)
     },[!!state,kinds.length,focusAsked])
     const count = state ? configured.length + external.length + unset.length + (browserSpeech ? 1 : 0) : undefined
-    return h(Section,{title:music ? (globalThis.__dshTavernT?.("ttsClient.91747ff3") ?? "音乐生成") : (globalThis.__dshTavernT?.("ttsClient.b3496ecc") ?? "语音合成"),meta:count,help:music ? (globalThis.__dshTavernT?.("ttsClient.c3d52dff") ?? "未配置时只播放曲库里的音乐。") : (globalThis.__dshTavernT?.("ttsClient.a58e377f") ?? "合成声音的服务，这台电脑设一次，所有卡通用。人物用哪一个，在素材编辑器的人物「声音」里选。")},
-      !state ? h('p',{className:'dtts-muted dtts-loading',role:loadError ? 'alert' : undefined},loadError ? h(Warn,null,loadError) : h('span',{className:'dtts-spinner','aria-label':(globalThis.__dshTavernT?.("common.95b55abf") ?? "正在载入")})) :
+    return h(Section,{title:music ? '音乐生成' : '语音合成',meta:count,help:music ? '未配置时只播放曲库里的音乐。' : '合成声音的服务，这台电脑设一次，所有卡通用。人物用哪一个，在素材编辑器的人物「声音」里选。'},
+      !state ? h('p',{className:'dtts-muted dtts-loading',role:loadError ? 'alert' : undefined},loadError ? h(Warn,null,loadError) : h('span',{className:'dtts-spinner','aria-label':'正在载入'})) :
       h('ul',{className:'dtts-list',ref:root},
         browserSpeech && h('li',{key:'browser','data-open':browserOpen || undefined},
           h(Line,{title:(globalThis.__dshTavernT?.("assetPackVoiceUi.1bc10dff") ?? "浏览器朗读"),open:browserOpen,onOpen:() => setBrowserOpen(!browserOpen),warn:StateWord(!browserSpeech.available() ? ['warn',(globalThis.__dshTavernT?.("assetPackVoiceUi.07e79d29") ?? "这台设备不支持")] : ['ready',(globalThis.__dshTavernT?.("speechRecognitionUi.e91365cf") ?? "可用")])}),
@@ -580,12 +580,12 @@ exports.apply = function(ctx) {
           h(Line,{title:kindLabel(kind),open,onOpen:() => startKind(kind),warn:StateWord(['idle',(globalThis.__dshTavernT?.("common.55a04b58") ?? "未设置")])}),open && h('div',{className:'dtts-adding-fixed'},Form())) }),
         external.map(p => h('li',{key:p.id},h(Line,{title:p.label || kindLabel(p.kind),warn:StateWord(runningState(p))})))),
       editor?.mode === 'add' && !editor.fixed ? h('div',{className:'dtts-adding'},
-          h('div',{className:'dtts-adding-head'},h('span',{className:'dtts-label'},(globalThis.__dshTavernT?.("speechRecognitionUi.e206897e") ?? "选择协议类型")),!editor.kind && h(Button,{link:true,onClick:close},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"))),
-          h('div',{className:'dtts-kinds',role:'radiogroup','aria-label':(globalThis.__dshTavernT?.("speechRecognitionUi.993df7d0") ?? "协议类型")},!music && h('button',{type:'button',role:'radio',className:'dtts-kind','aria-checked':!!editor.custom && editor.kind === 'fish-audio',onClick:() => chooseKind('fish-audio',true)},(globalThis.__dshTavernT?.("ttsClient.f087a588") ?? "自定义 Fish 协议")),kinds.map(k => h('button',{key:k.kind,type:'button',role:'radio',className:'dtts-kind','aria-checked':editor.kind === k.kind && !(editor.custom && k.kind === 'fish-audio'),
+          h('div',{className:'dtts-adding-head'},h('span',{className:'dtts-label'},'选择协议类型'),!editor.kind && h(Button,{link:true,onClick:close},'取消')),
+          h('div',{className:'dtts-kinds',role:'radiogroup','aria-label':'协议类型'},!music && h('button',{type:'button',role:'radio',className:'dtts-kind','aria-checked':!!editor.custom && editor.kind === 'fish-audio',onClick:() => chooseKind('fish-audio',true)},'自定义 Fish 协议'),kinds.map(k => h('button',{key:k.kind,type:'button',role:'radio',className:'dtts-kind','aria-checked':editor.kind === k.kind && !(editor.custom && k.kind === 'fish-audio'),
             title:KIND_NOTES[k.kind] || undefined,onClick:() => chooseKind(k.kind)},music ? k.label + ' · ' + k.protocolLabel : k.label))),
           editor.kind && Form())
-        : state && h(AddRow,{label:music ? (globalThis.__dshTavernT?.("ttsClient.cd344db5") ?? "添加音乐生成服务") : (globalThis.__dshTavernT?.("ttsClient.dad2c788") ?? "添加其他语音服务"),disabled:busy,onClick:startAdd}),
-      h(Status,{label:(globalThis.__dshTavernT?.("ttsClient.d42da9e2") ?? "服务状态")},message))
+        : state && h(AddRow,{label:music ? '添加音乐生成服务' : '添加其他语音服务',disabled:busy,onClick:startAdd}),
+      h(Status,{label:'服务状态'},message))
   }
   // 上限 / 保留天数 save when a field is left (R17 即改即存; no 「保存缓存设置」). `loading` is a cold
   // snapshot, not the final total: read again until it is done (CONTRACT).
