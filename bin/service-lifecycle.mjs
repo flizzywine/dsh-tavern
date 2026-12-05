@@ -13,6 +13,7 @@ import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from '.
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
+import { compileCacheEnv, deduplicateRuntimePackages, patchAppBootResolutionCache } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
 import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
@@ -373,11 +374,37 @@ function ensureVertexRoute(profileText, project) {
  * @param dsh - the resolved DSH command for this host.
  * @param host - the runtime host kind.
  */
+const RUNTIME_PATCHES_STAMP_VERSION = 1
+
+function runtimePatchesStampKey(cliEntry) {
+  const mtimeOf = file => { try { return statSync(file).mtimeMs } catch { return 0 } }
+  const resolvedEntry = (() => { try { return realpathSync(cliEntry) } catch { return cliEntry } })()
+  return JSON.stringify({
+    v: RUNTIME_PATCHES_STAMP_VERSION,
+    entry: resolvedEntry,
+    entryMtime: mtimeOf(resolvedEntry),
+    profileMtime: mtimeOf(path.join(PROFILE_DIR, 'cordis.patch.yml')),
+    credMtime: mtimeOf(path.join(DSH_ROOT, '.credentials.yaml')),
+  })
+}
+
 async function ensureRuntimePatches(dsh, host) {
+  let stampFile = ''
+  let stampKey = ''
   try {
     const cliEntry = resolveDshCliEntry({ dsh })
     if (cliEntry && !isAsarPath(cliEntry)) {
-      const sdkDirectory = path.resolve(path.dirname(realpathSync(cliEntry)), '..', '..', '..', '@earendil-works', 'pi-ai')
+      stampFile = path.join(DSH_ROOT, '.cache', 'runtime-patches-stamp-v1.json')
+      stampKey = runtimePatchesStampKey(cliEntry)
+      if (existsSync(stampFile)) {
+        try {
+          if (readFileSync(stampFile, 'utf8') === stampKey) return
+        } catch {}
+      }
+      const runtimeNodeModules = path.resolve(path.dirname(realpathSync(cliEntry)), '..', '..', '..')
+      deduplicateRuntimePackages({ runtimeNodeModules })
+      patchAppBootResolutionCache({ runtimeNodeModules })
+      const sdkDirectory = path.resolve(runtimeNodeModules, '@earendil-works', 'pi-ai')
       const adapterDirectory = path.resolve(path.dirname(sdkDirectory), '..', 'dsh-llm-pi-ai')
       if (existsSync(path.join(sdkDirectory, 'package.json'))) {
         // Vertex's global endpoint is a resource path, so the model catalog can only name
@@ -449,6 +476,12 @@ async function ensureRuntimePatches(dsh, host) {
     if (patched === null) console.log(`当前 DSH 的「设置 › 模型」与最近网址补丁不符（补丁按 ${SETTINGS_MODELS_PATCHED_VERSION} 写），已跳过；模型提供商暂时没有「最近用过的网址」。`)
     else if (patched) console.log('已为 DSH「设置 › 模型」的 API 地址加上「最近用过的网址」。')
   } catch (error) { console.log(`「设置 › 模型」最近网址补丁没有打上：${error?.message ?? error}`) }
+  if (stampFile && stampKey) {
+    try {
+      mkdirSync(path.dirname(stampFile), { recursive: true })
+      writeFileSync(stampFile, stampKey, 'utf8')
+    } catch {}
+  }
 }
 
 export function syncBundledTavernPlugins({
@@ -523,22 +556,23 @@ export async function startService() {
     state.portOpen = false
   }
 
+  const runtimeHost = RUNTIME_HOST
+  const dsh = findDshCommand(runtimeHost)
   const prefixScanStarted = performance.now()
-  const prefixRepairs = await migrateSessionPrefixEvents({
-    sessionsRoot: path.join(DSH_ROOT, 'profile-data', PROFILE, 'sessions'),
-    backupRoot: path.join(BACKUP_ROOT, 'tavern-stable-prefix-v1'),
-  })
+  const [prefixRepairs] = await Promise.all([
+    migrateSessionPrefixEvents({
+      sessionsRoot: path.join(DSH_ROOT, 'profile-data', PROFILE, 'sessions'),
+      backupRoot: path.join(BACKUP_ROOT, 'tavern-stable-prefix-v1'),
+    }),
+    ensureRuntimePatches(dsh, runtimeHost),
+    Promise.resolve().then(() => syncBundledTavernPlugins()),
+  ])
   const prefixScanMs = Math.round(performance.now() - prefixScanStarted)
   if (prefixRepairs.length) console.log(`已兼容修复 ${prefixRepairs.length} 份旧会话的固定背景事件，原文件已备份。`)
-
-  syncBundledTavernPlugins()
 
   if (!isLoopbackHost(state.bindHost)) {
     console.warn(`安全提示：正在监听 ${state.bindHost}；此端口可执行远程代码，token 是访问凭证，请仅用于可信内网或 VPN，勿暴露到公网或分享完整链接。`)
   }
-  const runtimeHost = RUNTIME_HOST
-  const dsh = findDshCommand(runtimeHost)
-  await ensureRuntimePatches(dsh, runtimeHost)
   const invocation = resolveDshInvocation(
     dsh,
     serviceDshArgs(state.bindHost, state.port),
@@ -574,7 +608,7 @@ export async function startService() {
       cwd: SOURCE_ROOT,
       // Track the actual Node service, not a cmd shim that can exit separately.
       detached: true,
-      env: { ...runtimeEnvironment({ installation: false }), ...(invocation.env ?? {}) },
+      env: { DSH_TELEMETRY_DISABLED: '1', ...compileCacheEnv({ dshHome: DSH_ROOT }), ...runtimeEnvironment({ installation: false }), ...(invocation.env ?? {}) },
       shell: false,
       windowsHide: true,
       stdio: ['ignore', logDescriptor, logDescriptor],

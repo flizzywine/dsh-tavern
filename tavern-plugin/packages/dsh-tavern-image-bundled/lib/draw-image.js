@@ -107,7 +107,7 @@ export function drawSubjects(plan, definitions, outfitsFor) {
 }
 
 // Turn the same scene into independent subject descriptions before the provider assembles its request.
-export async function compileDrawImage(plan, definitions, { mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, rewriteMaterial, bareTraits, barefoot }) {
+export async function compileDrawImage(plan, definitions, { mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, rewriteMaterial, bareTraits, barefoot, negativePromptEnabled = true }) {
   const { call, people, mount } = plan
   const tags = mode === 'tags'
   const native = backend === 'novelai'
@@ -140,7 +140,7 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
     const x = centers[i]
     const position = x < 0.4 ? 'left' : x > 0.6 ? 'right' : 'center'
     const visibleOutfit = noClothes ? (zh ? '未着衣物' : 'unclothed') : custom
-    return { c, x, position, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: facts.negative, relations: [] }
+    return { c, x, position, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: negativePromptEnabled ? facts.negative : [], relations: [] }
   })
   const phrases = [call.scene, ...rows.flatMap(r => [r.c.action, ...r.identity, ...r.negative])]
   const material = rows.flatMap(r => [...r.identity, ...r.negative])

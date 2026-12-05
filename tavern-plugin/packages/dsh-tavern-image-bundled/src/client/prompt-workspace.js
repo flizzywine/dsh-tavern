@@ -660,7 +660,9 @@
         finally { setPending(null) }
       }
       const help = !backgroundAvailable ? (globalThis.__dshTavernT?.("imagePromptWorkspace.bf96d52d") ?? "当前酒馆不支持配图后台任务。")
-        : (globalThis.__dshTavernT?.("imagePromptWorkspace.0a027315") ?? "开启后，手动配图点击即走后台。自动配图可并入变量结算，结算完成后启动。")
+        : config.storyImageBackgroundOnReply
+          ? (globalThis.__dshTavernT?.("imagePromptWorkspace.77bd70b1") ?? "开启后，手动配图点击即进入后台。自动配图在正文定稿后开始规划，可与变量结算同时进行。")
+          : (globalThis.__dshTavernT?.("imagePromptWorkspace.0a027315") ?? "开启后，手动配图点击即走后台。自动配图可并入变量结算，结算完成后启动。")
       const toggle = (key, label, checked, disabled = false, describedBy) => h('label', { className: 'dti-switch-row' }, label,
         h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: pending?.[key] ?? checked,
           disabled: Boolean(pending) || disabled, 'aria-describedby': describedBy,

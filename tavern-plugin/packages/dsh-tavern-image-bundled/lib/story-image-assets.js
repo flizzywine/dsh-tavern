@@ -106,8 +106,9 @@ export function readStoryDrawing(input, read, assets) {
   const { styleId, ...drawing } = typeof input === 'string' ? JSON.parse(input) : input ?? {}
   const plan = read(drawing)
   if (styleId !== undefined) {
-    if (typeof styleId !== 'string' || !assets.knownStyle(styleId)) throw Error('styleId 应使用查库得到的准确画风 ID，或省略以沿用默认画风')
-    plan.call.styleId = styleId
+    const style = typeof styleId === 'string' && assets.knownStyle(styleId.trim())
+    if (style) plan.call.styleId = style.id
+    else plan.styleFallback = true
   }
   return plan
 }

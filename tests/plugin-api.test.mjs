@@ -467,7 +467,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   } })
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
-  assert.deepEqual(tavern.capabilities, { turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
+  assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
@@ -957,6 +957,42 @@ test('结算任务：按阶段依次运行，每个正文版本一次，出错�
   assert.deepEqual(ran, ['alpha.notes:after:key-3c', 'beta.broken'])
   assert.ok(!h.errors().some(item => item.plugin === 'gamma'), 'stopping is not an error')
   assert.equal(h.api.runningTask('game-1'), null)
+})
+
+test('正文定稿触发的并行任务可读取并挂图，同一正文有无结算都只运行一次', { skip: !cordis }, async t => {
+  let latest = turnMaterial()
+  let settled = false
+  const h = await harness(t, {
+    currentKey: async () => latest.key,
+    readTurn: async () => settled ? latest : null,
+    readPendingTurn: async () => latest,
+    readLatestSettledTurn: async () => settled ? latest : null,
+  })
+  const ran = []
+  let imageTavern
+  await h.root.plugin({ name: 'illustrator', inject: ['tavern'], apply({ tavern }) {
+    imageTavern = tavern
+    tavern.settlementTask({ name: 'illustrate', phase: 'parallel', runOnReply: true, async run({ gameId, turn, textVersion }) {
+      assert.equal((await tavern.getTurn({ gameId, turn })).textVersion, textVersion)
+      const picture = await tavern.attach({ gameId, turn, textVersion,
+        item: { kind: 'image', status: 'pending', anchor: '她推开门。' } })
+      assert.ok(picture.id)
+      ran.push('image:' + textVersion)
+    } })
+    tavern.settlementTask({ name: 'ordinary', phase: 'parallel', run: async ({ textVersion }) => ran.push('ordinary:' + textVersion) })
+  } })
+  await tick()
+  const work = replyOnly => h.api.runSettlementTasks({ gameId: 'game-1', phase: 'parallel', replyOnly })
+  assert.equal(await imageTavern.getTurn({ gameId: 'game-1', turn: 3 }), null)
+  await work(false)
+  assert.deepEqual(ran, ['image:key-3', 'ordinary:key-3'])
+  assert.equal(await imageTavern.getTurn({ gameId: 'game-1', turn: 3 }), null)
+  latest = turnMaterial({ key: 'key-4' })
+  settled = true
+  assert.equal(await h.api.hasSettlementTasks('game-1', 'parallel', { replyOnly: true }), true)
+  await work(true)
+  await work(false)
+  assert.deepEqual(ran, ['image:key-3', 'ordinary:key-3', 'image:key-4', 'ordinary:key-4'])
 })
 
 test('手动任务：玩家或插件启动，带输入，可停止；任务不存在时拒绝', { skip: !cordis }, async t => {

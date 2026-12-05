@@ -1687,9 +1687,10 @@
 			if (!markers.length && !anchored.length) return null;
 			const byId = new Map(input.items.map(function (item) { return [item.id, item]; }));
 			const placed = new Set();
-			const anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
+			let anchors = input.streaming ? [] : anchored.map(function (item) { return { id: item.id, anchor: item.anchor, anchorPoint: item.anchorPoint }; });
 			return {
 				placed: placed,
+				prepare: function (parts) { anchors = resolvePluginTextAnchors(parts, anchors); },
 				render: function (text, key, renderText, scripted) {
 					const result = segmentPluginText(text, { part: key, markers: markers.map(function (marker) { return marker.pattern; }), anchors: anchors.filter(function (anchor) { return !placed.has(anchor.id); }) });
 					result.placed.forEach(function (id) { placed.add(id); });

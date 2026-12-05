@@ -28,11 +28,51 @@ function pluginAnchorInsertion(text, anchor, projection = pluginAnchorProjection
   const found = projection.normalized.indexOf(needle)
   if (found < 0) return -1
   const end = projection.positions[found + needle.length - 1] + 1
+  return pluginParagraphEnd(text, end)
+}
+
+function pluginParagraphEnd(text, end) {
   // Card text often keeps Windows line endings: a blank line is then "\r\n\r\n".
   const paragraph = /\r?\n[ \t\r]*\n/g
   paragraph.lastIndex = end
   const next = paragraph.exec(text)
   return next ? next.index : text.length
+}
+
+/** Reconcile saved coordinates against the Markdown parts actually shown. */
+function resolvePluginTextAnchors(parts, anchors) {
+  if (!anchors.some(item => item.anchorPoint?.part !== undefined)) return anchors
+  const prose = parts.flatMap((part, index) => {
+    if (part?.kind !== 'markdown') return []
+    const text = String(part.text || '')
+    return [{ index, text, ...pluginAnchorProjection(text) }]
+  })
+  const byIndex = new Map(prose.map(part => [part.index, part]))
+  return anchors.map(item => {
+    const point = item.anchorPoint
+    if (point?.part === undefined) return item
+    const needle = pluginAnchorProjection(String(item.anchor || '')).normalized
+    const saved = byIndex.get(point.part)
+    if (saved && needle && point.end > 0 && point.end <= saved.text.length && /^[ \t]*(?:\r?\n|$)/.test(saved.text.slice(point.end))) {
+      const next = saved.positions.findIndex(position => position >= point.end)
+      if (saved.normalized.slice(0, next < 0 ? saved.normalized.length : next).endsWith(needle)) return item
+      // Stored full-paragraph anchors were capped at 500 characters.
+      if (item.anchor.length === 500) {
+        const end = pluginAnchorInsertion(saved.text, item.anchor, saved)
+        if (end >= point.end && !saved.text.slice(point.end, end).trim()) return item
+      }
+    }
+    if (!needle) return item
+    let recovered = null
+    for (const part of prose) {
+      const found = part.normalized.indexOf(needle)
+      if (found < 0) continue
+      if (recovered || part.normalized.indexOf(needle, found + 1) >= 0) { recovered = null; break }
+      const end = part.positions[found + needle.length - 1] + 1
+      recovered = { part: part.index, end: /^[ \t]*(?:\r?\n|$)/.test(part.text.slice(end)) ? end : pluginParagraphEnd(part.text, end) }
+    }
+    return recovered ? { ...item, anchorPoint: { ...point, ...recovered } } : { ...item, anchorPoint: null, anchor: '' }
+  })
 }
 
 function pluginGlobalPattern(pattern) {
@@ -101,4 +141,4 @@ function extractPluginMarkers(html, markers = []) {
   }
 }
 
-export { pluginAnchorInsertion, segmentPluginText, extractPluginMarkers }
+export { pluginAnchorInsertion, resolvePluginTextAnchors, segmentPluginText, extractPluginMarkers }

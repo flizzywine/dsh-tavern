@@ -7,7 +7,7 @@ import { channelConfigPatch, publicChannels } from '../tavern-plugin/packages/ds
 
 // Focused: node bin/test-tavern.mjs tests/bundled-image-atlascloud-ui.test.mjs
 // Without the DSH integration preload: node --test tests/bundled-image-atlascloud-ui.test.mjs
-const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/client.js', import.meta.url), 'utf8')
+const settings = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/src/client/settings.js', import.meta.url), 'utf8')
 // No browser, parser package, or host installation is needed. Explicit adjacent
 // function boundaries fail loudly if the source is reorganized; VM compilation
 // then checks that the extracted bodies remain complete, executable JavaScript.
@@ -20,8 +20,6 @@ function between(input, start, next) {
   return input.slice(from, to)
 }
 
-// Scope the extraction: WorkflowGraphEditor has another function named save.
-const settings = between(source, '\n    function SettingsPanel() {', '\n    function apply(ctx) {')
 function binding(name) {
   const matches = [...settings.matchAll(new RegExp(`^      const ${name} = [^\\r\\n]+`, 'gm'))]
   assert.equal(matches.length, 1, `SettingsPanel declares exactly one single-line ${name}`)

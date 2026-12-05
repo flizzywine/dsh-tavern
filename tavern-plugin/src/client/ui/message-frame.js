@@ -481,6 +481,7 @@
 				}).join("\n")) + '</div></div></div>';
 				return h(TavernMessageFrame, Object.assign({}, options, { key: "opening-runtime", content: content, partIndex: 0, eager: options.eagerFrame }));
 			}
+			options.plugin?.prepare?.(parts);
 			return parts.map(function (part, index) {
 				if (part.kind === "markdown") {
 					const renderMarkdown = function (text, key, offset = 0) { return h(bubblePublicationType(), { key: key, sessionId: options.sessionId, voiceScope: String(options.turn) + ":" + index + (offset ? ":plugin:" + key : ""), stageSource: options.forkStageSource, stageParaBase: parts.slice(0, index).reduce((n, part) => n + (part.kind === "markdown" ? galParagraphCount(part.text) : 0), 0), stageParaOffset: pluginTextPosition(part.text, offset), interrupted: options.interrupted, voiceAuto: options.voiceAuto, text: text, streaming: options.streaming, labels: tavernMarkdownLabels(options.codeLabels), codeLabels: options.codeLabels, fileMentions: options.mentions }); };
@@ -634,6 +635,7 @@
 				return key;
 			};
 			const codeLabels = input.codeLabels || tavernCodeLabels(translate);
+			if (input.plugin?.prepare && !input.projection && !input.htmlSketches) input.plugin.prepare(blocks.map(block => block?.kind === "text" ? { kind: "markdown", text: String(block.text || "") } : null));
 			const rendered = [];
 			let projected = false;
 			for (let index = 0; index < blocks.length; index += 1) {
