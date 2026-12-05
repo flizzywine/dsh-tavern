@@ -185,12 +185,12 @@ export function createTransferChats(deps) {
       let exported
       try {
         exported = await exportSave(chat.sessionId, { images: options.images !== false,
-          embedWorldbook: options.embedWorldbook !== false, embedPreset: options.embedPreset !== false })
+          embedWorldbook: options.embedWorldbook !== false, embedPreset: options.embedPreset !== false, format: 'buffer' })
       }
       catch (error) { throw new Error('导出「' + title + '」失败：' + messageOf(error)) }
-      const base64 = str(exported && exported.base64)
-      if (!base64) throw new Error('导出「' + title + '」失败：存档内容为空')
-      items.push({ key, title, fileName: fileNameOf(exported, title), content: Buffer.from(base64, 'base64') })
+      const content = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
+      if (!content || content.length === 0) throw new Error('导出「' + title + '」失败：存档内容为空')
+      items.push({ key, title, fileName: fileNameOf(exported, title), content })
       if (onItem) onItem({ phase: 'done', key, title })
     }
     return items

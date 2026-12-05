@@ -162,18 +162,26 @@
 				async function exportSave() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportGameSave", { images: true }, props.sessionId);
-						const bytes = decodeBase64Bytes(result.base64);
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportGameSave", { images: true, delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.66e46ff1") ?? "导出存档"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportLogs() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportTavernLogs", {}, props.sessionId);
-						const bytes = decodeBase64Bytes(result.base64);
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportTavernLogs", { delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.252fed94") ?? "导出日志"), err); }
 					finally { setBusy(false); }
 				}

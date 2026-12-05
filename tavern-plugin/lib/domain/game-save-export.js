@@ -88,7 +88,9 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
         card: null, script, scene, plugins,
         tavernVersion: tavernVersion, exportedAt: Date.now() })
       const name = (sessionTitleOf(session.events) || str(chat.title) || str(chat.cardName) || 'game').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60)
-      return { filename: name + '.dshsave', base64: buffer.toString('base64'), bytes: buffer.length, revisions: revisions.length, images: attachments.length }
+      const filename = name + '.dshsave'
+      if (options.format === 'buffer') return { filename, buffer, bytes: buffer.length, revisions: revisions.length, images: attachments.length }
+      return { filename, base64: buffer.toString('base64'), bytes: buffer.length, revisions: revisions.length, images: attachments.length }
     })
   }
   // Plugin data and media of the story line shown now, with the files the media point at.

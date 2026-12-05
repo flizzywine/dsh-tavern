@@ -67,6 +67,18 @@ export function createConversationHandlers(deps) {
       finally { await upload.remove() }
     },
     async exportGameSave(args) {
+      if (args?.delivery === 'url' && deps.transferExports) {
+        const exported = await exportGameSave(args && args.sessionId, { images: args && args.images !== false, format: 'buffer' })
+        const buffer = Buffer.isBuffer(exported?.buffer) ? exported.buffer : Buffer.from(str(exported?.base64), 'base64')
+        const stored = await deps.transferExports.put(buffer, exported.filename)
+        return {
+          filename: exported.filename,
+          downloadUrl: '/api/dsh-tavern/transfer-export/' + encodeURIComponent(exported.filename) + '?token=' + stored.token,
+          bytes: stored.bytes,
+          revisions: exported.revisions,
+          images: exported.images
+        }
+      }
       return await exportGameSave(args && args.sessionId, { images: args && args.images !== false })
     },
     async previewChatImport(args) {

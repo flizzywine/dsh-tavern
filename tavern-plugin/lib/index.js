@@ -4129,7 +4129,7 @@ export async function apply(ctx) {
       hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, pluginApi, preparedSaveSessions,
       readChat, readChatCard, readSessionMap, readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession,
       sessionStore, str, worldbookRecallLog, backgroundTasks, deploymentActivity, deploymentWork, autoChoices,
-      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle,
+      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle, transferExports,
     }),
     createCardHandlers({
       agentRegistry, cardMemory, cardOrganization, cardPacksOf, cardPlugins, cardPreparation, cardTaskPrompts,
@@ -4192,7 +4192,7 @@ export async function apply(ctx) {
       appendStoryRounds, chatForSession, chatHistoryImporter, conversationForks, deleteChat, deleteChats,
       exportConversation, exportGameSave, importChatHistoryText, importGameSave, listTavernSessions,
       readTavernSettings, sessionInventory, str, updateChat,
-      get conversationRegistry() { return conversationRegistry }, uploads,
+      get conversationRegistry() { return conversationRegistry }, uploads, transferExports,
     }),
     createPlayHandlers({
       agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
