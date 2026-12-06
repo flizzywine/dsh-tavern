@@ -10,8 +10,11 @@ window.__ModuleLoader__.load({
       const style = document.createElement('style')
       style.id = STYLE_ID
       style.textContent = `
-        .rg-root { position: fixed; inset: 0; z-index: 10001; box-sizing: border-box; width: 100vw; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(320px, 0.92fr); gap: 12px; padding: 12px; background: radial-gradient(circle at 18% 12%, #281f36 0%, #13121b 50%, #0b0b11 100%); color: #f4effa; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; overflow: hidden; }
-        @media (max-width: 880px) { .rg-root { grid-template-columns: 1fr; overflow-y: auto; } }
+        .rg-root { position: fixed; inset: 0; z-index: 10001; box-sizing: border-box; width: 100vw; height: 100vh; display: flex; gap: 0; padding: 12px; background: radial-gradient(circle at 18% 12%, #281f36 0%, #13121b 50%, #0b0b11 100%); color: #f4effa; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; overflow: hidden; }
+        .rg-resizer { width: 12px; flex-shrink: 0; cursor: col-resize; display: flex; align-items: center; justify-content: center; user-select: none; touch-action: none; }
+        .rg-resizer::after { content: ""; width: 3px; height: 42px; border-radius: 999px; background: rgba(255,255,255,0.16); transition: background 150ms ease, height 150ms ease; }
+        .rg-resizer:hover::after, .rg-resizer-active::after { background: rgba(244,155,186,0.75); height: 68px; }
+        @media (max-width: 880px) { .rg-root { flex-direction: column; overflow-y: auto; gap: 10px; } .rg-resizer { display: none; } }
         .rg-lobby { position: fixed; inset: 0; z-index: 10001; box-sizing: border-box; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 22% 18%, #281f36, #0d0d14); color: #f4effa; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
         .rg-panel { background: rgba(255,255,255,0.055); border: 1px solid rgba(255,255,255,0.11); backdrop-filter: blur(16px); border-radius: 16px; display: flex; flex-direction: column; overflow: hidden; }
         .rg-hud { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(10,10,16,0.45); }
@@ -46,9 +49,9 @@ window.__ModuleLoader__.load({
         .rg-player-strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px dashed rgba(255,255,255,0.1); font-size: 11.5px; }
         .rg-input { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 9px; color: #fff; padding: 8px 11px; font-size: 13px; outline: none; }
         .rg-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: rgba(0,0,0,0.42); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; color: #e2d8f8; margin: 6px 0 0; }
-        /* iPhone 风格随身手机（占满右侧栏） */
-        .rg-phone-wrap { display: flex; flex-direction: column; align-items: stretch; flex: 1; height: 100%; min-height: 0; padding: 0; }
-        .rg-phone { position: relative; width: 100%; flex: 1; height: 100%; min-height: 0; border: 2.5px solid #48464d; border-radius: 28px; padding: 5px; background: #0c0c12; box-shadow: 0 14px 36px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.08); overflow: hidden; display: flex; flex-direction: column; }
+        /* iPhone 风格随身手机（随右侧栏缩放，保持优雅手机比例） */
+        .rg-phone-wrap { display: flex; flex-direction: column; align-items: center; flex: 1; height: 100%; min-height: 0; padding: 0; }
+        .rg-phone { position: relative; width: 100%; max-width: 440px; flex: 1; height: 100%; min-height: 0; border: 2.5px solid #48464d; border-radius: 30px; padding: 5px; background: #0c0c12; box-shadow: 0 14px 36px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.08); overflow: hidden; display: flex; flex-direction: column; }
         .rg-phone::after { content: ""; position: absolute; inset: 0; border-radius: 25.5px; pointer-events: none; box-shadow: inset 0 0 0 5px #060607, inset 0 0 0 5.5px rgba(255,255,255,0.1); z-index: 6; }
         .rg-phone-screen { position: relative; flex: 1; min-height: 0; border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(165deg, #2d2140 0%, #171525 56%, #0f101a 100%); color: #f6f3ff; }
         .rg-phone-top { position: relative; z-index: 5; height: 34px; display: grid; grid-template-columns: 1fr 78px 1fr; align-items: center; padding: 4px 16px 0; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
@@ -117,6 +120,14 @@ window.__ModuleLoader__.load({
           const [pendingPhoneText, setPendingPhoneText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
           const [openLogs, setOpenLogs] = React.useState({})
+          const [sideWidth, setSideWidth] = React.useState(() => {
+            try {
+              const saved = Number(localStorage.getItem('rg_side_width'))
+              if (Number.isFinite(saved) && saved >= 320 && saved <= 760) return saved
+            } catch {}
+            return 420
+          })
+          const [resizing, setResizing] = React.useState(false)
           const inputRef = React.useRef(null)
           const endRef = React.useRef(null)
           const phoneEndRef = React.useRef(null)
@@ -151,6 +162,25 @@ window.__ModuleLoader__.load({
             setSelectedChats([])
             setStagedTool(null)
           }, [state?.choices])
+
+          React.useEffect(() => {
+            if (!resizing) return
+            const onMove = (e) => {
+              const maxW = Math.min(760, Math.max(360, window.innerWidth - 360))
+              const nextW = Math.max(320, Math.min(maxW, Math.round(window.innerWidth - e.clientX - 18)))
+              setSideWidth(nextW)
+            }
+            const onUp = () => {
+              setResizing(false)
+              try { localStorage.setItem('rg_side_width', String(sideWidth)) } catch {}
+            }
+            window.addEventListener('pointermove', onMove)
+            window.addEventListener('pointerup', onUp)
+            return () => {
+              window.removeEventListener('pointermove', onMove)
+              window.removeEventListener('pointerup', onUp)
+            }
+          }, [resizing, sideWidth])
 
           if (!state || !scene || !stage || !catalog) return h('div', { className: 'rg-lobby' }, '正在载入…')
 
@@ -224,7 +254,7 @@ window.__ModuleLoader__.load({
 
           return h('div', { className: 'rg-root' },
             // 左侧主舞台
-            h('div', { className: 'rg-panel' },
+            h('div', { className: 'rg-panel', style: { flex: 1, minWidth: 0 } },
               h('div', { className: 'rg-hud' },
                 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
                   h('span', { className: 'rg-pill' }, `${scene.icon} ${scene.label}`),
@@ -333,8 +363,15 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 右侧 4 页签控制台：时空（时间+地图+日程）/ 状态（双人状态+女主服装生理+男主钱包背包）/ 阶段 / 手机
-            h('div', { className: 'rg-panel' },
+            // 可拖动分隔条
+            h('div', {
+              className: `rg-resizer ${resizing ? 'rg-resizer-active' : ''}`,
+              title: '左右拖动调整右侧栏宽度',
+              onPointerDown: (e) => { e.preventDefault(); setResizing(true) },
+            }),
+
+            // 右侧 4 页签控制台（可拖动宽度）：时空 / 状态 / 阶段 / 手机
+            h('div', { className: 'rg-panel', style: { width: sideWidth, flexShrink: 0, minWidth: 320, maxWidth: '62vw' } },
               h('div', { className: 'rg-tabs' },
                 ...[['world', '🗺️ 时空'], ['status', '👤 状态'], ['stage', '🎯 阶段'], ['phone', '📱 手机']].map(([id, lb]) =>
                   h('button', {
