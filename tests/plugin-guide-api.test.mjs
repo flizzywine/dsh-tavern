@@ -3,9 +3,12 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
-const start = source.indexOf('function createTavernUiExtensions()')
-const factory = source.slice(start, source.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
+const [extensionsSource, observerSource] = await Promise.all([
+  readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8'),
+  readFile(new URL('../tavern-plugin/src/client/features/reply-observer.js', import.meta.url), 'utf8'),
+])
+const start = extensionsSource.indexOf('function createTavernUiExtensions()')
+const factory = extensionsSource.slice(start, extensionsSource.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
 
 function load(extra = {}) {
   const context = {
@@ -112,9 +115,10 @@ test('registerComposerSlot：先注册者优先，卸载后让位；id 与 modes
   assert.throws(() => second.registerComposerSlot({ id: 'x', modes: ['card'], render: 1 }), /render/)
 })
 
-test('tavernReplyState：流式取 partial，结束后取最后一条终稿，工具名与轮次跟着走', () => {  const start = source.indexOf('function tavernReplyText(blocks)')
-  const end = source.indexOf('// Always mounted with the composer', start)
-  const state = vm.runInNewContext(source.slice(start, end) + '; tavernReplyState', {})
+test('tavernReplyState：流式取 partial，结束后取最后一条终稿，工具名与轮次跟着走', () => {
+  const start = observerSource.indexOf('function tavernReplyText(blocks)')
+  const end = observerSource.indexOf('function TavernReplyObserver(', start)
+  const state = vm.runInNewContext(observerSource.slice(start, end) + '; tavernReplyState', {})
   const nodes = [
     { kind: 'user', turn: 2, messageId: 'u2' },
     { kind: 'assistant', turn: 2, messageId: 'a2', blocks: [{ kind: 'text', text: '上一轮回复' }] }

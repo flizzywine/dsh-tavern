@@ -1,3 +1,29 @@
+    function CharacterDesignSettings({ config, save, disabled }) {
+      const [draft, setDraft] = React.useState({})
+      const [busy, setBusy] = React.useState(false)
+      const field = (key, label) => promptField(label, h('textarea', {
+        'aria-label': label, value: draft[key] ?? config[key] ?? '', maxLength: 4000, style: promptArea(64),
+        onChange: event => setDraft(current => ({ ...current, [key]: event.target.value })),
+      }))
+      const mode = draft.designPromptMode ?? config.designPromptMode ?? 'auto'
+      return h('details', { className: 'dti-setting-section' }, settingSummary(
+        (globalThis.__dshTavernT?.("imageSettings.designRules") ?? "角色与服装生成规则")),
+        h('fieldset', { className: 'dti-setting-body', style: { ...PROMPT_FIELDS, border: 0 }, disabled: disabled || busy },
+          promptField((globalThis.__dshTavernT?.("imageSettings.designFormat") ?? "生成写法"),
+            h('select', { value: mode, style: S.input, onChange: event => setDraft(current => ({ ...current, designPromptMode: event.target.value })) },
+              h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")),
+              h('option', { value: 'chinese' }, (globalThis.__dshTavernT?.("imageSettings.designChinese") ?? "中文整句")),
+              h('option', { value: 'tags' }, (globalThis.__dshTavernT?.("imageSettings.designTags") ?? "英文标签")))),
+          field('characterDesignRequirements', (globalThis.__dshTavernT?.("imageSettings.characterRequirements") ?? "角色生成要求")),
+          field('outfitDesignRequirements', (globalThis.__dshTavernT?.("imageSettings.outfitRequirements") ?? "服装生成要求")),
+          h('div', null, h('button', { type: 'button', className: 'dti-primary', disabled: !Object.keys(draft).length,
+            onClick: async () => {
+              setBusy(true)
+              try { if (await save(draft)) setDraft({}) }
+              finally { setBusy(false) }
+            } }, (globalThis.__dshTavernT?.("imageSettings.saveDesignRules") ?? "保存生成规则")))))
+    }
+
     const GALLERY_IMAGE_EXTENSIONS = new Map([
       ['image/png', 'png'], ['image/jpeg', 'jpg'], ['image/webp', 'webp'], ['image/gif', 'gif'],
     ])
@@ -67,6 +93,7 @@
       dataRef.current = data
       const libraryDraft = useImageDraft('people', null)
       const libraryDirty = React.useRef(false)
+      const savedLibrary = React.useRef(null)
       const libraryRevision = React.useRef(0)
       const librarySaveQueue = React.useRef(Promise.resolve())
       const configSaveQueue = React.useRef(Promise.resolve())
@@ -78,6 +105,9 @@
       function receiveState(next, requestRevision, savedRevision) {
         if (!next) return
         const current = dataRef.current
+        if (next.definitions && (!libraryDirty.current || savedRevision)) {
+          savedLibrary.current = { definitions: next.definitions, outfits: next.outfits }
+        }
         if (!current && libraryDraft.value) {
           libraryDirty.current = true
           next = { ...next, definitions: libraryDraft.value.definitions, outfits: libraryDraft.value.outfits }
@@ -93,6 +123,14 @@
         const next = typeof update === 'function' ? update(dataRef.current) : update
         libraryDraft.update({ definitions: next.definitions, outfits: next.outfits })
         setData(next)
+        setSaveState('')
+      }
+      function undoLibraryEdit() {
+        const previous = libraryDraft.undo()
+        if (previous === undefined) return
+        libraryDirty.current = Boolean(previous)
+        libraryRevision.current += 1
+        setData(current => ({ ...current, ...(previous ?? savedLibrary.current) }))
         setSaveState('')
       }
       const [tab, setTab] = React.useState('plan')
@@ -1292,7 +1330,8 @@
             libraryDirty.current = false
             libraryDraft.reset(null)
             libraryRevision.current += 1
-            setData(current => Object.assign({}, current, { definitions: next.definitions, outfits: next.outfits }))
+            savedLibrary.current = { definitions: next.definitions, outfits: next.outfits }
+            setData(current => ({ ...current, ...savedLibrary.current }))
             setLibraryConflict(false)
             setSaveState('')
             setNote((globalThis.__dshTavernT?.("imageSettings.f2b1b254") ?? "已载入最新人物库"))
@@ -1500,6 +1539,7 @@
                 importCards.map(item => h('option', { key: item.path, value: item.path }, item.label)))),
               h('button', { type: 'button', style: buttonStyle, disabled: !importCard || designPanelBusy, onClick: importFromCard }, (globalThis.__dshTavernT?.("imageSettings.8ccf678f") ?? "读取世界书并生成")),
               importPreviewPanel()) : h(React.Fragment, null,
+            h(CharacterDesignSettings, { config, save, disabled: designPanelBusy }),
             !isNew && target ? h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.022febaf") ?? "当前角色：") + (target.name || (globalThis.__dshTavernT?.("imageSettings.702e1c50") ?? "未命名角色"))) : null,
             !isPhoto ? h('fieldset', { className: 'dti-people-subsection' },
               h('legend', null, (globalThis.__dshTavernT?.("imageSettings.54709db3") ?? "参考资料")),
@@ -2118,8 +2158,11 @@
                     setDesignMediaType('')
                     setDesignName('')
                   } }, (globalThis.__dshTavernT?.("imageSettings.1895dc13") ?? "Agent 角色工具")),
-                libraryConflict ? h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving',
-                  onClick: reloadLibrary }, (globalThis.__dshTavernT?.("imageSettings.2849d6bf") ?? "重新载入最新人物库")) : null,
+                libraryDirty.current && libraryDraft.canUndo ? h('button', { type: 'button', className: 'dti-secondary', disabled: saveState === 'saving',
+                  onClick: undoLibraryEdit }, (globalThis.__dshTavernT?.("imageSettings.undoCharacterEdit") ?? "撤销人物修改")) : null,
+                (libraryConflict || libraryDirty.current) ? h('button', { type: 'button', style: buttonStyle, disabled: saveState === 'saving',
+                  onClick: reloadLibrary }, libraryConflict ? (globalThis.__dshTavernT?.("imageSettings.2849d6bf") ?? "重新载入最新人物库")
+                    : (globalThis.__dshTavernT?.("imageSettings.discardCharacterDraft") ?? "放弃人物草稿")) : null,
                 h('button', { type: 'button', className: 'dti-primary', disabled: saveState === 'saving',
                   onClick: () => commit(false) }, saveState === 'saving' ? (globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…") : (globalThis.__dshTavernT?.("imageSettings.a138e120") ?? "保存人物库")))),
             designPanel(),
@@ -2128,6 +2171,10 @@
               h('section', { className: 'dti-roster-browser', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.368ab604") ?? "浏览人物") }, peoplePicker()),
               peopleTidyOpen ? h('div', { className: 'dti-content-card dti-wardrobe-card' }, tidyPanel()) : null,
               wardrobeSection()),
+            h(CharacterDesignWorldbook, {
+              initialFormat: config.designPromptMode === 'tags' ? 'tags' : config.designPromptMode === 'chinese' ? 'natural' : data.worldbookFormat,
+              selection: config.characterWorldbookBookId, save, providers: data.imageProviders || [],
+            }),
             h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? (globalThis.__dshTavernT?.("imageSettings.18b4e26f") ?? "保存失败，请重试")
               : libraryDirty.current ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : saveState === 'saved' ? (globalThis.__dshTavernT?.("imageSettings.7587c075") ?? "人物库已保存") : '')),
         )
@@ -2640,7 +2687,7 @@
       const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
         'data-save': tab === 'plan' && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
       const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") }) })
-      const editor = imageEditSource ? h(ImageEditWorkbench, { workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
+      const editor = imageEditSource ? h(ImageEditWorkbench, { key: imageEditSource.url, workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
         onClose: () => setWfGraphFile(''),
         onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("imageSettings.512202a7") ?? "工作流已保存")) },
@@ -2800,15 +2847,15 @@
             imageBackend === 'comfyui' ? h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流") },
               h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流")), h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: (data.workflows || []).length }) : ((data.workflows || []).length + ' 个')))),
               workflowCard()) : null)) : null,
-        !worldbookMode && tab === 'style' ? h(PromptWorkspace, { config, workflows: data.workflows, definitions: data.definitions, save,
+        !worldbookMode && tab === 'style' ? h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows: data.workflows, definitions: data.definitions, save,
           editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }) : null,
         tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.319f7a42") ?? "生图资料库") },
           h(ImageStyleLibrary, { config, save }),
-          !worldbookMode && config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,
+          config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,
         tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.0973ef28") ?? "人物库") },
           peopleTab()) : null,
         tab === 'gallery' ? gallery() : null,
-        worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', save, providers: data.imageProviders || [] }) : null,
+        worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', selection: config.worldbookBookId, save, providers: data.imageProviders || [] }) : null,
         cardWorldbookVisited || cardEnabled === true && tab === 'card-worldbook' ? h('section', {
           'aria-label': (globalThis.__dshTavernT?.("imageSettings.0e7c1bae") ?? "卡片模式世界书"), hidden: cardEnabled !== true || tab !== 'card-worldbook',
         }, h(CardWorldbookPanel)) : null,

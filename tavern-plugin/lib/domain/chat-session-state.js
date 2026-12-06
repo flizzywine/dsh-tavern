@@ -3,7 +3,7 @@ import { createMvuReceiptIndex } from './mvu-receipt-index.js'
 import { copyJsonTree } from './copy-json-tree.js'
 import { copyLazyHistoryHeader } from './lazy-history-read.js'
 import { rollbackAvailability, failedTurnReplayAvailability, foregroundSuppressedTurns, supersededRegenerationErrorTurns, supersededRegenerationTurns, projectedReplyTurns, regenerationInputTurns, keptPlayerInputTurns } from './rollback-surface.js'
-import { canUndoRollback } from './surface-restoration.js'
+import { canUndoRollback, canUndoRollbackForChat } from './surface-restoration.js'
 import { failedErrorTurnStates } from './failed-error-visibility.js'
 import { surfaceTurns } from './host-turn-rail.js'
 
@@ -37,6 +37,7 @@ export const sessionStateHeaderFields = Object.freeze([
   'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization',
   'regenRecovery.targetMessageUid', 'regenRecovery.unansweredTail', 'regenRecovery.storyTurn',
   'regenRecovery.temporaryReplacingTurn', 'regenRecovery.damperOutcome', 'regenRecovery.candidateFrame.source.narrativeDamperOutcome',
+  'compaction.throughTurn', 'compaction.throughMessageUid', 'compaction.updatedAt',
   'importHistory', 'rollbackUndo', 'pendingMvuSettlement'
 ])
 
@@ -87,6 +88,13 @@ export function projectChatSessionState(chat, options = {}) {
   if (chat.importHistory) selected.importHistory = {
     rescue: Boolean(chat.importHistory.rescue), operationId: chat.importHistory.operationId
   }
+  if (chat.compaction && typeof chat.compaction === 'object') {
+    selected.compaction = {
+      ...(Number.isSafeInteger(Number(chat.compaction.throughTurn)) ? { throughTurn: Number(chat.compaction.throughTurn) } : {}),
+      ...(typeof chat.compaction.throughMessageUid === 'string' ? { throughMessageUid: chat.compaction.throughMessageUid } : {}),
+      ...(Number.isFinite(Number(chat.compaction.updatedAt)) ? { updatedAt: Number(chat.compaction.updatedAt) } : {})
+    }
+  }
   if (chat.rollbackUndo) {
     const saved = chat.rollbackUndo
     selected.rollbackUndo = {
@@ -134,8 +142,75 @@ export function settlementTurn(chat) {
     return 0
   }
 
+/**
+ * 游玩模式（story/script）纯基于权威 Chat 派生回退、重生成、失败尾与撤销回退状态，
+ * 零依赖 session.surface.nodes 与原生事件流。
+ */
+export function chatBackedRollbackViewFields(chat, { running = false, regeneratedDshTurns = {}, replacingDshTurns = [] } = {}) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  let hasRound = false
+  let latestCommittedAssistantTurn = 0
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]
+    if (!message || message.role !== 'assistant' || message.greeting === true) continue
+    if (message.placeholder === true && message.regenerationDiscarded !== true) continue
+    hasRound = true
+    const turn = Number(message.turn)
+    if (Number.isSafeInteger(turn) && turn > 0) latestCommittedAssistantTurn = turn
+    break
+  }
+  const tail = messages.at(-1)
+  const canClearIncompleteReply = Boolean(
+    !running && tail?.role === 'assistant' && tail.greeting !== true && tail.incomplete === true
+  )
+  const clearIncompleteReplyTarget = canClearIncompleteReply ? {
+    turn: Number(tail.turn) || 0,
+    ...(typeof tail.messageUid === 'string' && tail.messageUid !== '' ? { messageUid: tail.messageUid } : {}),
+    ...(Number.isSafeInteger(Number(tail.nativeAnchor?.turn)) && Number(tail.nativeAnchor.turn) > 0
+      ? { nativeTurn: Number(tail.nativeAnchor.turn) } : {})
+  } : null
+
+  let failedTailTurn = null
+  let failedTailPersisted = false
+  if (!running) {
+    if (tail?.role === 'user' && tail.greeting !== true && tail.placeholder === true) {
+      failedTailTurn = Number.isSafeInteger(Number(tail.turn)) && Number(tail.turn) > 0 ? Number(tail.turn) : 0
+      failedTailPersisted = true
+    } else if (chat?.foregroundError && Number.isSafeInteger(Number(chat.foregroundError.turn)) && Number(chat.foregroundError.turn) > 0) {
+      const errorTurn = Number(chat.foregroundError.turn)
+      const suppressed = new Set((Array.isArray(chat.suppressedDshTurns) ? chat.suppressedDshTurns : []).map(Number))
+      if (!suppressed.has(errorTurn) && errorTurn > latestCommittedAssistantTurn) {
+        failedTailTurn = errorTurn
+        failedTailPersisted = false
+      }
+    }
+  }
+
+  return {
+    hiddenDshErrorTurns: chat?.hiddenDshErrorTurns || [],
+    suppressedDshTurns: [],
+    keptInputTurns: [],
+    replacingDshTurns,
+    supersededDshTurns: [],
+    regeneratedDshTurns,
+    suppressedDshErrorTurns: [],
+    staleDshErrorTurns: [],
+    filteredFailureStreak: 0,
+    canRegenerate: true,
+    canEditBody: hasRound,
+    rollbackTargetTurn: settlementTurn(chat),
+    failedTailTurn,
+    failedTailPersisted,
+    canRollback: hasRound,
+    canClearIncompleteReply,
+    clearIncompleteReplyTarget,
+    undoRollbackTurn: canUndoRollbackForChat(chat) ? chat.rollbackUndo.turn : null,
+    rollbackUnavailableReason: hasRound ? '' : '当前还没有可回退的剧情正文。'
+  }
+}
+
 export function createSessionStateView({ activity: activityOf, evidence: evidenceOf, visibility: visibilityOf,
-  foregroundRunning = () => false, sharedReceipts = false, sharedMappings = false }) {
+  foregroundRunning = () => false, sharedReceipts = false, sharedMappings = false, chatBackedPlay = false }) {
   const receiptIndex = createMvuReceiptIndex({shared:sharedReceipts, visibilityOf})
   const rollbackCache = new Map()
   const mappingCache = new Map(), mappingIds = new WeakMap(), mappingFields = createImmutableTurnFields()
@@ -195,7 +270,15 @@ export function createSessionStateView({ activity: activityOf, evidence: evidenc
     if (frozen) projectedCache.set(events, { stamp, value })
     return value
   }
-  function rollbackViewFields(chat, evidence = evidenceOf(chat.sessionId), changes) {
+  function rollbackViewFields(chat, evidence, changes) {
+    if (chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story')) {
+      return chatBackedRollbackViewFields(chat, {
+        running: foregroundRunning(chat.sessionId) === true,
+        regeneratedDshTurns: normalizedMappings(chat, changes),
+        replacingDshTurns: replacingDshTurnsOf(chat)
+      })
+    }
+    evidence = evidence || evidenceOf(chat.sessionId)
     const session = evidence.session, events = evidence.events
     const nodes = session?.surface?.nodes
     // The save records the synthetic generation turn, but the committed body is

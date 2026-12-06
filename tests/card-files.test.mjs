@@ -116,15 +116,15 @@ test('DSHCARD carries the card’s script and style texts and restores bindings 
   assert.equal((await target.fileResources.list('source')).length, 3)
 
   const earlier = await target.files.importCard({ kind: 'text', name: '本地卡.json', text: JSON.stringify({ name: '本地卡' }) })
-  await target.fileResources.setCardStyleReference(earlier.path, null)
+  await target.fileResources.setCardStyleReference(earlier.path, 'global')
   const updated = await target.files.replaceCard(earlier.path, { file: exportFile.file, name: '渡口.dshcard' })
   assert.equal(await target.fileResources.readText(await target.fileResources.scriptForCard(earlier.path)), scriptText)
   assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), matching)
   await target.files.revertCardUpdate(updated.updateId)
   assert.equal(await target.fileResources.scriptForCard(earlier.path), undefined)
-  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), null)
+  assert.equal(await target.fileResources.styleReferenceForCard(earlier.path), 'global')
   const earlierExport = await exportedEntries(await target.files.exportCardFile(earlier.path))
-  assert.deepEqual(JSON.parse(earlierExport.get('dsh.json')).textAssets, { styleReference: false })
+  assert.equal(JSON.parse(earlierExport.get('dsh.json')).textAssets, undefined)
   assert.ok(![...earlierExport.keys()].some(name => name.startsWith('assets/x_dsh_text/')))
 })
 
@@ -618,4 +618,39 @@ test('card replacement backs up bindings without embedding packs, even with lega
     assert.equal(backup.packs.length, 0)
   } finally { await zip.close() }
   assert.ok(await files.exportCardFile(original.path))
+})
+
+test('replacing a card replaces its previous auto-imported material pack instead of binding both', async t => {
+  let assetService
+  const { root, files, fileResources, service } = await library(t, {
+    withCardBackup: (_file, input, consume) => assetService.withCardExport(input, consume)
+  }, { withAssetLibrary: true })
+  assetService = service
+  const pngA = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
+  const pngB = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  const dshJson = JSON.stringify({ format: 'dshcard', formatVersion: 1, card: { title: '林微', version: '1.0.0' } })
+  const v1Path = join(root, 'v1.dshcard')
+  await writeFile(v1Path, writeZipEntries([
+    { path: 'card.json', content: JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data: { name: '林微', assets: [{ type: 'emotion', uri: 'embeded://assets/emotion/neutral.png', name: '平静', ext: 'png' }] } }) },
+    { path: 'assets/emotion/neutral.png', content: pngA },
+    { path: 'dsh.json', content: dshJson }
+  ]))
+  const v2Path = join(root, 'v2.dshcard')
+  await writeFile(v2Path, writeZipEntries([
+    { path: 'card.json', content: JSON.stringify({ spec: 'chara_card_v3', spec_version: '3.0', data: { name: '林微', extensions: { dsh_tavern: { cast: { characters: [{ name: '林微', avatar: 'embeded://assets/avatar/head.png', sprites: {} }] } } } } }) },
+    { path: 'assets/avatar/head.png', content: pngB },
+    { path: 'dsh.json', content: dshJson }
+  ]))
+  const imported = await files.importCardArchiveFile(v1Path, 'v1.dshcard')
+  const beforeIds = (await fileResources.readCard(imported.path)).raw.data.extensions.dsh_tavern.assetBindings.boundPackIds
+  assert.equal(beforeIds.length, 1)
+
+  const updated = await files.replaceCard(imported.path, { file: v2Path, name: 'v2.dshcard' })
+  const afterIds = (await fileResources.readCard(imported.path)).raw.data.extensions.dsh_tavern.assetBindings.boundPackIds
+  assert.equal(afterIds.length, 1, '更新卡内素材后应替换旧自动素材包，而非同时绑定两个同名包')
+  assert.notEqual(afterIds[0], beforeIds[0])
+
+  await files.revertCardUpdate(updated.updateId)
+  const revertedIds = (await fileResources.readCard(imported.path)).raw.data.extensions.dsh_tavern.assetBindings.boundPackIds
+  assert.deepEqual(revertedIds, beforeIds)
 })

@@ -128,6 +128,7 @@ export function createRequestPerformance({ now = () => performance.now(), wall =
         if (Number.isSafeInteger(helperMessageCount) && helperMessageCount >= 0) row.helperMessageCount = helperMessageCount
       }
     },
+    activeCount() { return active },
     dispose() { reads.unsubscribe(collect); chatReads.unsubscribe(collect); modReads.unsubscribe(collect) },
     read() { return structuredClone({ recent, slow, openings }) }
   }

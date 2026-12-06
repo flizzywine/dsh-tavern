@@ -31,10 +31,10 @@ test('文风参考绑定支持自动迁移旧插件数据、重命名同步、�
   }))
   assert.deepEqual(await fileResources.styleReferenceBindings(), {
     global: { source: globalNovel, enabled: false },
-    cards: { [cardA]: cardNovel, [cardB]: null }
+    cards: { [cardA]: cardNovel }
   })
   assert.equal(await fileResources.styleReferenceForCard(cardA), cardNovel)
-  assert.equal(await fileResources.styleReferenceForCard(cardB), null)
+  assert.equal(await fileResources.styleReferenceForCard(cardB), '')
 
   // 2. 重命名小说与人物卡时自动同步文风参考绑定
   const renamedGlobal = await fileResources.rename(globalNovel, '春雨.txt')
@@ -62,7 +62,14 @@ test('文风参考绑定支持自动迁移旧插件数据、重命名同步、�
   assert.equal(cardASection.name, 'style-reference')
   assert.equal(cardASection.writingReference, true)
   assert.equal(cardASection.text, '<文风参考>\n模仿以下文风。\n\n城墙把斜阳截成两半。\n</文风参考>')
-  assert.equal(await recall.resolveTurnSection({ gameId: 'g2', turn: 8, storyTurn: 3, input: '继续' }), null, '明确关闭文风参考的卡跳过全局默认')
+  assert.equal(await recall.resolveTurnSection({ gameId: 'g2', turn: 8, storyTurn: 3, input: '继续' }), null, '未设置文风参考的新卡默认无参考，不自动沿用全局默认')
+
+  await fileResources.setCardStyleReference(cardB, 'global')
+  const cardBGlobalSection = await recall.resolveTurnSection({ gameId: 'g2', turn: 8, storyTurn: 3, input: '继续' })
+  assert.equal(cardBGlobalSection.writingReference, true)
+  assert.match(cardBGlobalSection.text, /雨水从长街尽头的挑檐滴落/)
+  await fileResources.setCardStyleReference(cardB, '')
+  assert.equal(await recall.resolveTurnSection({ gameId: 'g2', turn: 8, storyTurn: 3, input: '继续' }), null, '切回无参考后不再沿用全局默认')
 
   const globalSection = await recall.resolveTurnSection({ gameId: 'g3', turn: 8, storyTurn: 3, input: '继续' })
   assert.equal(globalSection.writingReference, true)

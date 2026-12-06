@@ -22,7 +22,10 @@ test('手机窄屏的宿主设置改为顶部导航，内容栏占满宽度', { 
   const settingsCss = extractCss(source).find(css => css.includes('_navList{') && css.includes('_panel{'))
   assert.ok(settingsCss, '宿主设置面板合约已变化')
   const key = settingsCss.match(/\.([\w-]+)_panel\{/)[1]
-  const tavernCss = await readFile(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  const readCss = path => readFile(new URL(`../tavern-plugin/${path}`, import.meta.url), 'utf8')
+  const tavernCss = (await Promise.all([
+    'lib/client-assets/tavern.css', 'lib/client-assets/theme.css',
+  ].map(readCss))).join('\n')
   const browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
     ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
     : process.platform === 'win32' ? { channel: 'msedge' } : {})
@@ -37,7 +40,21 @@ test('手机窄屏的宿主设置改为顶部导航，内容栏占满宽度', { 
       await page.setContent(`<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${settingsCss}</style><style>${tavernCss}</style></head>
 <body class="dsh-tavern-shell-active"><div id="root"><div data-slot="root"><div class="shell_frame" data-rightbar-collapsed="true"></div></div></div>
 ${dialogHtml}</body></html>`)
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const strip = page.locator(`.${key}_navList`)
+      await strip.evaluate(el => {
+        const buttons = [...el.children]
+        for (let i = 0; i < 3; i++) for (const button of buttons) el.append(button.cloneNode(true))
+      })
+      const edges = () => strip.evaluate(async el => {
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        const style = getComputedStyle(el)
+        return [style.getPropertyValue('--fork-hscroll-start'), style.getPropertyValue('--fork-hscroll-end')]
+      })
+      assert.ok(await strip.evaluate(el => el.scrollWidth > el.clientWidth), `${label} 页签列表应真实溢出`)
+      assert.equal(await strip.evaluate(el => getComputedStyle(el).scrollbarWidth), 'none', `${label} 不显示滚动条`)
+      assert.deepEqual(await edges(), ['0px', '24px'], `${label} 起点只淡出右边`)
+      await strip.evaluate(el => { el.scrollLeft = el.scrollWidth })
+      assert.deepEqual(await edges(), ['24px', '0px'], `${label} 终点只淡出左边`)
       const provider = await page.locator('#provider').boundingBox()
       assert.ok(provider.width >= size.width - 48, `${label} ${size.width}px 宽下提供商行占满内容栏：${JSON.stringify(provider)}`)
       assert.equal(await page.locator(`nav.${key}_nav`).evaluate(el => getComputedStyle(el).flexDirection), 'row', `${label} ${size.width}px 导航栏横排`)

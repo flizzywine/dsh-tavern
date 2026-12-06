@@ -30,12 +30,20 @@ test('Agent 设计按选择读取卡片、世界书和最近的玩家输入与�
     { id: 'chat-b', sessionId: 'game-b', title: '另一局', mode: 'story', updatedAt: 1 },
   ] }))
   const runtime = await fixture.start()
+  const book = await runtime.request('worldbook-library', { purpose: 'character', name: '人物专用', worldbook: { entries: [
+    { content: 'MATCHED_DESIGN_RULE', activation: 'keywords', keywords: ['林月'] },
+    { content: 'NON_MATCHING_DESIGN_RULE', activation: 'keywords', keywords: ['车站'] },
+  ] } })
+  assert.equal(book.status, 200)
+  assert.equal((await runtime.request('config', { config: { characterWorldbookBookId: book.body.id } })).status, 200)
   const cards = await runtime.request('cards', {})
   assert.deepEqual(cards.body.games.map(game => game.id), ['game-a', 'game-b'])
   const response = await runtime.request('design', { sessionId: 'game-a', current: { name: '林月', traits: {}, outfits: [{ name: '旧衣' }] },
     designType: 'outfit', brief: '', sources: { card: true, worldbook: true, worldbookCard: 'cards/story.json', recentTurns: 2 } })
   assert.equal(response.status, 200)
   assert.equal(response.body.people[0].outfits[0].name, '蓝裙')
+  assert.match(calls[0].system, /MATCHED_DESIGN_RULE/)
+  assert.doesNotMatch(calls[0].system, /NON_MATCHING_DESIGN_RULE/)
   const prompt = calls[0].messages[0].content.find(item => item.type === 'text').text
   assert.match(prompt, /当前卡的设定/)
   assert.match(prompt, /世界书中的黑发/)

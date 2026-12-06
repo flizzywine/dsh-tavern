@@ -219,17 +219,50 @@
       }, 'image/png'))
     }
 
-    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose, compact = false }) {
-      const [images, setImages] = React.useState([])
-      const [target, setTarget] = React.useState('')
-      const [prompt, setPrompt] = React.useState('')
-      const [usage, setUsage] = React.useState('plugin')
-      const [busy, setBusy] = React.useState(false)
-      const [runs, setRuns] = React.useState([])
-      const [compare, setCompare] = React.useState('')
-      const [note, setNote] = React.useState('')
+    const imageEditDrafts = new Map()
+    function trimImageEditDrafts() {
+      for (const [key, draft] of imageEditDrafts) {
+        if (imageEditDrafts.size <= 24) break
+        if (!draft.listeners.size && !draft.values.busy) imageEditDrafts.delete(key)
+      }
+    }
+    function makeImageEditDraft(key) {
+      const draft = imageEditDrafts.get(key) || { values: {}, listeners: new Set() }
+      if (key) {
+        imageEditDrafts.delete(key)
+        imageEditDrafts.set(key, draft)
+      }
+      return draft
+    }
+    function ImageEditWorkbench({ workflows = [], config = {}, source, onClose, compact = false, draftKey = source?.url }) {
+      const [draft] = React.useState(() => makeImageEditDraft(draftKey))
+      const [values, setValues] = React.useState(draft.values)
+      React.useLayoutEffect(() => {
+        draft.listeners.add(setValues)
+        setValues(draft.values)
+        trimImageEditDrafts()
+        return () => {
+          draft.listeners.delete(setValues)
+          trimImageEditDrafts()
+        }
+      }, [draft])
+      const field = (key, fallback) => [values[key] ?? fallback, value => {
+        const next = typeof value === 'function' ? value(draft.values[key] ?? fallback) : value
+        draft.values = { ...draft.values, [key]: next }
+        for (const listener of draft.listeners) listener(draft.values)
+        if (key === 'busy' && !next) trimImageEditDrafts()
+      }]
+      const [images, setImages] = field('images', [])
+      const [target, setTarget] = field('target', '')
+      const [prompt, setPrompt] = field('prompt', '')
+      const [usage, setUsage] = field('usage', 'plugin')
+      const [busy, setBusy] = field('busy', false)
+      const [runs, setRuns] = field('runs', [])
+      const [compare, setCompare] = field('compare', '')
+      const [note, setNote] = field('note', '')
+      const [, setSourceLoaded] = field('sourceLoaded', false)
       const [marking, setMarking] = React.useState(false)
-      const [marked, setMarked] = React.useState(null)
+      const [marked, setMarked] = field('marked', null)
       const original = React.useRef(null)
       const markToggle = React.useRef(null)
       const pending = React.useRef(false)
@@ -243,8 +276,8 @@
       }, [])
       React.useEffect(() => {
         const controller = new AbortController(); lifetime.current = controller
-        return () => controller.abort()
-      }, [])
+        return () => { if (!draftKey) controller.abort() }
+      }, [draftKey])
       const worldbook = config.promptSystem === 'worldbook'
       const templates = (worldbook ? [] : [...(config.promptDefault?.structure ? [{ ...config.promptDefault, id: '__default__' }] : []), ...(config.promptPresets || [])])
         .filter(item => item.enabled !== false && item.structure && item.structure.purpose !== 'generate')
@@ -277,7 +310,10 @@
       const originalId = images[0]?.id
       const region = marked?.id === originalId ? marked?.region : null
       const useGuide = region && limits.length > 0 && limits.every(limit => limit > images.length) && images.length < 16
-      React.useLayoutEffect(() => { setMarked(null); setMarking(false) }, [originalId])
+      React.useLayoutEffect(() => {
+        if (draft.values.marked && draft.values.marked.id !== originalId) setMarked(null)
+        setMarking(false)
+      }, [originalId])
       function endMarking() {
         setMarking(false)
         markToggle.current?.focus({ preventScroll: true })
@@ -292,17 +328,19 @@
         return result.referenceImage
       }
       React.useEffect(() => {
-        if (!source?.url) return
+        if (!source?.url || draft.values.sourceLoaded || draft.values.busy) return
         let alive = true
         setBusy(true)
         fetch(source.url, { signal: lifetime.current?.signal }).then(response => { if (!response.ok) throw new Error((globalThis.__dshTavernT?.("imageImageEditor.9919efe2") ?? "无法读取原图")); return response.blob() })
-          .then(blob => putBlob(blob, source.name || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片"))).then(image => { if (alive) setImages([image]) })
-          .catch(error => { if (alive) setNote(error.message) }).finally(() => { if (alive) setBusy(false) })
+          .then(blob => putBlob(blob, source.name || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片"))).then(image => {
+            if (alive || draftKey) { setImages([image]); setSourceLoaded(true) }
+          })
+          .catch(error => { if (alive || draftKey) setNote(error.message) }).finally(() => { if (alive || draftKey) setBusy(false) })
         return () => { alive = false }
       }, [source?.url])
       async function upload(event) {
         const files = Array.from(event.target.files || []); event.target.value = ''
-        if (busy || pending.current) return
+        if (draft.values.busy || pending.current) return
         if (files.length + images.length > capacity) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageImageEditor.162f9254", { p0: capacity }) : ('所选方案最多接收 ' + capacity + ' 张图片'))); return }
         setBusy(true); setNote('')
         try {
@@ -320,7 +358,7 @@
         setRuns(current => current.map((run, at) => index === at ? { ...run, ...update } : run))
       }
       async function generate() {
-        if (busy || pending.current || marking || !chosen || !images.length || excess) return
+        if (draft.values.busy || pending.current || draft.values.runs?.some(run => isRunning(run.job)) || marking || !chosen || !images.length || excess) return
         pending.current = true; setBusy(true); setNote(''); setRuns([])
         try {
           let editPrompt = prompt
@@ -365,6 +403,7 @@
       const locked = busy || running
       const resultUrl = job => job?.state === 'done' ? BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1' : ''
       async function continueFrom(url, target) {
+        if (draft.values.busy) return
         setBusy(true)
         setNote('')
         try {
@@ -471,7 +510,7 @@
         jsonFetch(BASE + '/state', { signal: controller.signal }).then(setState).catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
         return () => controller.abort()
       }, [source])
-      return h(React.Fragment, null, h(ImageOverlay), source && state ? h(ImageEditWorkbench, { workflows: state.workflows || [], config: state.config || {}, source, onClose: () => setSource(null) }) : null,
+      return h(React.Fragment, null, h(ImageOverlay), source && state ? h(ImageEditWorkbench, { key: source.url, workflows: state.workflows || [], config: state.config || {}, source, onClose: () => setSource(null) }) : null,
         source && error ? h('div', { role: 'alert', style: { position: 'fixed', zIndex: 2147483250, top: 70, left: '10%', background: 'Canvas', color: 'CanvasText', padding: 16 } }, error,
           h('button', { type: 'button', onClick: () => setSource(null) }, (globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"))) : null)
     }

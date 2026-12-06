@@ -112,30 +112,42 @@ test('全量、缓存、脏读写与状态投影视图一致暴露 storageRevisi
   assert.equal(settledView.streamingStoryTurn, null)
 })
 
-test('重新生成期间视图点名被替换的原生行，行计划只撤掉旧正文、留下玩家输入', async () => {
-  const model = { kind: 'model', provider: 'p', model: 'm' }
-  const events = [
-    { seq: 0, type: 'turn/start', data: { turn: 1 } },
-    { seq: 1, type: 'user/message', surfaceOp: 'append', data: { turn: 1, role: 'user', content: [{ type: 'text', text: '推门' }], source: { kind: 'user' } } },
-    { seq: 2, type: 'assistant/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: { role: 'assistant', content: [{ type: 'text', text: '旧正文' }], source: model } } },
-    { seq: 3, type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
-    { seq: 4, type: 'turn/start', data: { turn: 2 } },
-    { seq: 5, type: 'user/message', surfaceOp: 'append', data: { turn: 2, role: 'user', content: [{ type: 'text', text: '重新生成' }], source: { kind: 'plugin', plugin: 'dsh-tavern' } } }
-  ]
-  const f = projectionFixture({ sessionDebugEvidence: () => ({ loaded: true, events, nodes: [0, 1, 2, 3, 4, 5] }) })
+test('游玩模式下线 transcript-row-plan，视图状态与流式定位完全基于权威 Chat 派生', async () => {
+  let evidenceCalls = 0
+  const f = projectionFixture({ sessionDebugEvidence: () => { evidenceCalls++; return { loaded: false, events: [], nodes: [] } } })
   const chat = { ...f.chat, regenInProgress: true, regenRecovery: { id: 'op', phase: 'prepared', temporaryReplacingTurn: 1 },
-    messages: [{ role: 'assistant', turn: 1, greeting: true, text: '开场白' }, { role: 'user', text: '推门' },
-      { role: 'assistant', turn: 1, text: '旧正文' }] }
+    messages: [
+      { role: 'assistant', turn: 1, greeting: true, messageUid: 'uid-open', text: '开场白' },
+      { role: 'user', turn: 2, text: '推门' },
+      { role: 'assistant', turn: 2, messageUid: 'uid-floor-2', text: '旧正文' }
+    ] }
   const view = await f.projection.project.full(chat)
-  assert.deepEqual(view.replacingDshTurns, [1], '生成中的恢复标记必须出现在视图里')
-  assert.equal(planShowsRow(view.transcriptTurns, { turn: 1, kind: 'assistant-step' }, view.transcriptFrom), false, '旧正文先离开页面')
-  assert.equal(planShowsRow(view.transcriptTurns, { turn: 1, kind: 'user' }, view.transcriptFrom), true, '玩家输入保留')
-  // 生成结束后恢复默认显示：旧正文（此时已是新正文的那一行）照常画。
+  assert.equal(evidenceCalls, 0, '游玩模式全量视图不得扫描原生 sessionDebugEvidence')
+  assert.equal(view.transcriptTurns, null, '游玩模式下线 transcriptTurns')
+  assert.equal(view.transcriptFrom, null, '游玩模式下线 transcriptFrom')
+  assert.deepEqual(view.replacingDshTurns, [1], '生成中的恢复标记仍透出')
+  assert.equal(view.canRollback, true, '有已提交剧情楼层即可回退，不依赖原生 surface')
+  assert.equal(view.latestAssistantMessageId, 'uid-floor-2')
+  assert.deepEqual(view.forkTurnsByMessageId, { 'uid-floor-2': 2 })
+
+  // 普通新回合准备阶段写入尾部 placeholder 行时同步暴露 streamingMessageUid
+  const normalStreaming = await f.projection.project.full({
+    ...chat,
+    regenInProgress: false,
+    regenRecovery: undefined,
+    messages: [
+      ...chat.messages,
+      { role: 'user', turn: 3, text: '继续前行' },
+      { role: 'assistant', turn: 3, messageUid: 'uid-placeholder-3', placeholder: true, text: '' }
+    ]
+  })
+  assert.equal(normalStreaming.streamingMessageUid, 'uid-placeholder-3')
+  assert.equal(normalStreaming.streamingStoryTurn, 3)
+
+  // 生成结束后恢复默认显示
   const settled = await f.projection.project.full({ ...chat, regenInProgress: false })
-  assert.deepEqual(settled.replacingDshTurns ?? [], [], '成功提交后不再藏任何正文')
+  assert.deepEqual(settled.replacingDshTurns ?? [], [], '成功提交后不再保留替换标记')
   const failed = await f.projection.project.full({ ...chat, regenInProgress: false,
     failedRegenerationTarget: { dshTurn: 1, assistant: { messageUid: 'uid-old' } } })
-  assert.deepEqual(failed.replacingDshTurns, [1], '失败后原生旧正文仍保持撤下')
-  assert.equal(planShowsRow(failed.transcriptTurns, { turn: 1, kind: 'assistant-step' }, failed.transcriptFrom), false)
-  assert.equal(planShowsRow(failed.transcriptTurns, { turn: 1, kind: 'user' }, failed.transcriptFrom), true, '失败也不误藏玩家输入')
+  assert.deepEqual(failed.replacingDshTurns, [1], '失败后仍保留失败重生成目标标记')
 })

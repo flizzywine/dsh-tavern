@@ -1443,6 +1443,67 @@ function clipReplayCore() {
 			ctx.effect(() => forkStageAudio.install(window), "dsh-tavern: audio resume gesture");
 			ctx.effect(() => installForkFonts(ctx), "dsh-tavern: layered local fonts");
 			ctx.effect(function () { return tavernTextLayoutFeature.register(ctx); }, "dsh-tavern: text layout in appearance settings");
+			// 每个模型服务自己的最大并行数，放在「模型」页该服务点「编辑」后展开的设置里（「自定义设置」上方）；
+			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
+			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
+			ctx.inject(["remote.llm"], scope => {
+				// The editor is a direct child of the row; its 「自定义设置」 details is a direct child of the editor.
+				function parallelismMount(row) {
+					const editor = [...row.children].find(el => el.querySelector(":scope > details"));
+					if (!editor) return null;
+					const details = editor.querySelector(":scope > details");
+					let node = editor.querySelector(":scope > .dsh-tavern-provider-parallelism");
+					if (!node) { node = document.createElement("div"); node.className = "dsh-tavern-provider-parallelism"; editor.insertBefore(node, details); }
+					return { node };
+				}
+				function ProviderParallelism(props) {
+					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);
+					const [mount, setMount] = React.useState(null), [value, setValue] = React.useState(null);
+					const [error, setError] = React.useState(""), [busy, setBusy] = React.useState(false);
+					const read = settings => setValue(settings.providerParallelism[provider] ?? 4);
+					React.useEffect(() => {
+						const row = anchor.current?.closest("li");
+						if (!row) return;
+						// Only the row's own children: opening or closing the editor. Our field lives deeper and never retriggers this.
+						const update = () => { const next = parallelismMount(row); setMount(current => current?.node === next?.node ? current : next); };
+						update();
+						const observer = new MutationObserver(update);
+						observer.observe(row, { childList: true });
+						return () => observer.disconnect();
+					}, []);
+					React.useEffect(() => {
+						if (!mount) return;
+						setError("");
+						rpc("getTavernSettings").then(({settings}) => read(settings), error => setError("读取失败：" + error.message));
+						return () => mount.node.remove();
+					}, [mount, provider]);
+					const field = mount && value !== null ? ReactDOM.createPortal(h(InlineField, { kind: "number", label: "最大并行数", integer: true, min: 1, max: 16, value, disabled: busy, error,
+						help: h(HelpTip, { label: "最大并行数说明" }, "同时发给这个服务的请求最多这么多：正文、导演、后台任务和玩法卡都算在内，超出的排队。服务返回请求太多时会自动暂停一会并少发一些。改完立即生效，不用点应用。"),
+						onCommit: async limit => {
+							setBusy(true); setError("");
+							try { read((await rpc("updateTavernSettings", { patch: { providerParallelism: { provider, limit } } })).settings); }
+							catch (error) { setError(error.message); }
+							finally { setBusy(false); }
+						}
+					}), mount.node) : null;
+					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
+				}
+				const registered = new Set();
+				function sync() {
+					scope.remote.llm.listConfigurableProviders().then(result => {
+						if (!result.ok) return;
+						for (const { settingsNs } of result.value) {
+							if (registered.has(settingsNs)) continue;
+							registered.add(settingsNs);
+							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
+								name: "settings.models.provider-card", id: "dsh-tavern-provider-parallelism", key: settingsNs
+							}, ProviderParallelism)), "dsh-tavern: provider parallelism for " + settingsNs);
+						}
+					});
+				}
+				sync();
+				scope.remote.$on("llm/adapters-updated", sync);
+			});
 			ctx.effect(() => displayPreferences.start(), "dsh-tavern: global display preferences");
 			ctx.effect(() => tavernInteractionDiagnostics.start(), "dsh-tavern: interaction diagnostics");
 			if (!window.__dshTavernHeadless && window.location?.hostname !== "clip-export.invalid") {

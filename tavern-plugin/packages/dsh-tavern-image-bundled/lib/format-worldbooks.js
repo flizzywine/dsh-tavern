@@ -27,6 +27,17 @@ const WRITE_QUEUES = new Map()
 const json = value => JSON.stringify(value, null, 2) + '\n'
 const clone = value => JSON.parse(JSON.stringify(value))
 
+export function isCustomWorldbookId(id) {
+  return typeof id === 'string' && /^book-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(id)
+}
+
+const libraryDocument = raw => {
+  const book = normalizeFormatWorldbook(raw)
+  const purpose = book.purpose === undefined ? 'image' : book.purpose
+  if (!['image', 'character'].includes(purpose)) throw new Error('世界书用途无效')
+  return { ...book, purpose }
+}
+
 function assertMode(mode) {
   if (!FORMAT_WORLDBOOK_MODES.includes(mode)) throw new Error('世界书格式必须是 tags、natural、mixed 或 structured；auto 请先解析为实际格式')
   return mode
@@ -500,5 +511,41 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     for (const book of books) for (const entry of book.entries) entries.push({ ...entry, book: book.key, bookIndex: entry.index, index: entries.length })
     return { format: mode, name: books[0].name, entries, books }
   }
-  return { ensure, readBook, writeBook, readFormat, listBooks, getUpgradeStatus, applyDefaultUpgrade }
+  const library = join(folder, 'library')
+  const libraryFile = id => {
+    if (!isCustomWorldbookId(id)) throw new Error('世界书标识无效')
+    return join(library, id + '.json')
+  }
+  async function readLibraryBook(id) {
+    const file = libraryFile(id)
+    const source = await readText(file)
+    return source === null ? null : libraryDocument(parse(source, file))
+  }
+  async function listLibraryBooks() {
+    const files = await io.readdir(library).catch(error => {
+      if (error.code === 'ENOENT') return []
+      throw error
+    })
+    return files.sort().filter(file => file.endsWith('.json')).map(file => file.slice(0, -5)).filter(isCustomWorldbookId)
+  }
+  async function writeLibraryBook(id, raw, { create = false } = {}) {
+    const file = libraryFile(id)
+    const book = libraryDocument(raw)
+    return serialize(file, async () => {
+      if (create) return publish(file, json(book))
+      const old = await readText(file)
+      if (old !== null) {
+        await publish(join(base, 'backups', 'format-worldbooks-edits', id + '-' + randomUUID() + '.json'), old)
+      }
+      return publish(file, json(book), true)
+    })
+  }
+  async function createLibraryBook(raw) {
+    for (;;) {
+      const id = 'book-' + randomUUID()
+      if (await writeLibraryBook(id, raw, { create: true })) return id
+    }
+  }
+  return { ensure, readBook, writeBook, readFormat, listBooks, getUpgradeStatus, applyDefaultUpgrade,
+    readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook }
 }

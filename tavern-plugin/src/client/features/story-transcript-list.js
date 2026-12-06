@@ -489,10 +489,8 @@ function createTavernStoryTranscriptFeature(deps) {
 			? createTavernPluginTextContext({ items: pluginMedia.items, extras: [], sessionId: mediaSessionId, turn: projectionTurn, streaming: row.streaming === true })
 			: null
 		if (row.role === 'user') {
-			const editedText = props.helperView?.userInputEdits && row.nativeTurn > 0 ? props.helperView.userInputEdits[String(row.nativeTurn)] : undefined
-			const userText = typeof editedText === 'string' ? editedText : row.text
-			const templateDisplay = typeof editedText === 'string' ? null
-				: (row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey]))
+			const userText = row.text
+			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
 			return h('article', Object.assign({}, attributes, {
 				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input'
 			}),
@@ -746,15 +744,29 @@ function createTavernStoryTranscriptFeature(deps) {
 		const projectionView = liveView && Number.isSafeInteger(liveRevision) && Number.isSafeInteger(storyRevision) && liveRevision >= storyRevision ? liveView : props.view
 		const streamView = liveView && (!props.view || (Number.isSafeInteger(liveRevision) && Number.isSafeInteger(storyRevision) && liveRevision > storyRevision))
 			? liveView : (props.view || liveView)
-		// 正文重生成只读故事视图；UID 用来定位同一故事行，不用于任何失败过滤。
-		const storyStreamUid = streamView && streamView.regenInProgress === true
-			&& typeof streamView.streamingMessageUid === 'string' && streamView.streamingMessageUid !== ''
+		// 重生成与普通新回合统一优先由权威 Chat 的 streamingMessageUid / 末尾 placeholder 行定位，
+		// 不再依赖原生 turn 映射反推故事轮次。
+		const isRegenerating = Boolean(streamView && streamView.regenInProgress === true)
+		const placeholderTailEntry = !isRegenerating && transcript && Array.isArray(transcript.messages) ? transcript.messages.at(-1) : null
+		const placeholderTailUid = placeholderTailEntry && placeholderTailEntry.message
+			&& placeholderTailEntry.message.role === 'assistant' && placeholderTailEntry.message.placeholder === true
+			&& placeholderTailEntry.message.regenerationDiscarded !== true
+			&& typeof placeholderTailEntry.messageUid === 'string' && placeholderTailEntry.messageUid !== ''
+			? placeholderTailEntry.messageUid : null
+		const placeholderTailTurn = placeholderTailUid !== null && Number.isInteger(Number(placeholderTailEntry.message.turn))
+			&& Number(placeholderTailEntry.message.turn) > 0 ? Number(placeholderTailEntry.message.turn) : null
+		const viewStreamingUid = streamView && typeof streamView.streamingMessageUid === 'string' && streamView.streamingMessageUid !== ''
 			? streamView.streamingMessageUid : null
-		const regeneratingTarget = storyStreamUid
-		const regeneratingStoryTurn = streamView && streamView.regenInProgress === true
+		const storyStreamUid = isRegenerating ? viewStreamingUid : (viewStreamingUid || placeholderTailUid)
+		const regeneratingTarget = isRegenerating ? viewStreamingUid : null
+		const regeneratingStoryTurn = isRegenerating
 			&& Number.isInteger(streamView.streamingStoryTurn) && streamView.streamingStoryTurn > 0
 			? streamView.streamingStoryTurn : null
-		const regenDamperOutcome = streamView && streamView.regenInProgress === true
+		const normalStreamingTurn = !isRegenerating
+			? (Number.isInteger(streamView && streamView.streamingStoryTurn) && streamView.streamingStoryTurn > 0
+				? streamView.streamingStoryTurn : placeholderTailTurn)
+			: null
+		const regenDamperOutcome = isRegenerating
 			&& streamView.streamingDamperOutcome && typeof streamView.streamingDamperOutcome === 'object'
 			? streamView.streamingDamperOutcome : null
 		const activeLiveDamper = liveDamper && liveDamper.active === true && liveDamper.outcome && typeof liveDamper.outcome === 'object'
@@ -767,9 +779,6 @@ function createTavernStoryTranscriptFeature(deps) {
 			sessionId: sessionId, turn: null, nativeTurn: null, partial: null,
 			stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: props.running === true
 		})
-		function storyTurn(nativeTurn) {
-			return typeof tavernStoryTurnForDshTurn === 'function' ? tavernStoryTurnForDshTurn(streamView || props.view, nativeTurn) : Number(nativeTurn)
-		}
 		if (streamRef.current.sessionId !== sessionId) {
 			streamRef.current = {
 				sessionId: sessionId, turn: null, nativeTurn: null, partial: null,
@@ -782,13 +791,18 @@ function createTavernStoryTranscriptFeature(deps) {
 				stepReasonings: new Map(), activeStep: null, revision: null, settledTurn: null, running: true
 			}
 		} else if (props.running !== true) streamRef.current.running = false
-		// 重生成已有故事行 UID 时完全不看原生 turn；失败尾则使用预留的故事轮次。
-		// 两条路径都不能把宿主临时 turn（可能远大于剧情轮号）拿来找故事行。
-		const nativeLiveTurn = storyStreamUid === null && regeneratingStoryTurn === null
-			&& props.partial && Number.isInteger(storyTurn(props.partial.turn)) ? storyTurn(props.partial.turn) : null
-		const latestTurnHint = storyStreamUid !== null && streamView && Number.isInteger(streamView.latestAssistantTurn)
+		// 重生成与普通新回合均优先使用 Chat 权威 UID/轮号；仅当旧路径未写 placeholder 且收到实时流式块时回退。
+		const fallbackStreamTurn = storyStreamUid === null && regeneratingStoryTurn === null && normalStreamingTurn === null
+			&& props.partial
+			? (Number.isInteger(Number(props.partial.turn)) && Number(props.partial.turn) > 0
+				? Number(props.partial.turn)
+				: (Number.isInteger(Number(transcript && transcript.floorCount)) ? Number(transcript.floorCount) + 1 : null))
+			: null
+		const latestTurnHint = isRegenerating && storyStreamUid !== null && streamView && Number.isInteger(streamView.latestAssistantTurn)
 			? streamView.latestAssistantTurn : null
-		const liveTurn = latestTurnHint !== null ? latestTurnHint : (regeneratingStoryTurn !== null ? regeneratingStoryTurn : nativeLiveTurn)
+		const liveTurn = latestTurnHint !== null
+			? latestTurnHint
+			: (regeneratingStoryTurn !== null ? regeneratingStoryTurn : (normalStreamingTurn !== null ? normalStreamingTurn : fallbackStreamTurn))
 		if (liveTurn !== null) {
 			const previous = streamRef.current
 			const text = tavernStoryTranscriptStreamText(props.partial)

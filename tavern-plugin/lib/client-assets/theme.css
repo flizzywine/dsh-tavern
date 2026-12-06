@@ -6018,6 +6018,26 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* Floating (portal into <body>, inline-field.js useInlinePopup): placed by the script with position: fixed, above
    dialogs and the dock; never clipped by an overflow: hidden panel. */
 .fork-inline-pop[data-floating] { z-index: 10020; right: auto; bottom: auto; }
+/* A list taller than the window's room scrolls with no scrollbar (R22): a shade sits inside each edge that has more, the
+   vertical form of the horizontal strips' fade (scroll-driven, no script; nothing shows when the list fits), so a cut at a
+   group boundary never reads as the end. An inset shadow, not a mask: the popup keeps its drop shadow and menu tint.
+   A popup with a search box above its list (the 会话管理 card filter) scrolls the list inside it: the list gets the shade. */
+@property --fork-vscroll-start { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --fork-vscroll-end { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes fork-vscroll-edges {
+  0% { --fork-vscroll-start: 0px; --fork-vscroll-end: 22px; }
+  8% { --fork-vscroll-start: 22px; }
+  92% { --fork-vscroll-end: 22px; }
+  100% { --fork-vscroll-start: 22px; --fork-vscroll-end: 0px; }
+}
+@supports (animation-timeline: scroll()) {
+  :is(.fork-inline-pop, .dsh-tavern-history-card-options) { --fork-vscroll-edge: color-mix(in srgb, var(--fork-ink, CanvasText) 28%, transparent);
+    animation: fork-vscroll-edges linear both; animation-timeline: scroll(self block);
+    --fork-vscroll-shade: inset 0 var(--fork-vscroll-start) var(--fork-vscroll-start) calc(-1 * var(--fork-vscroll-start)) var(--fork-vscroll-edge),
+      inset 0 calc(-1 * var(--fork-vscroll-end)) var(--fork-vscroll-end) calc(-1 * var(--fork-vscroll-end)) var(--fork-vscroll-edge);
+    box-shadow: var(--fork-vscroll-shade); }
+  .fork-inline-pop { box-shadow: var(--fork-vscroll-shade), 0 10px 32px #0000002e; }
+}
 .fork-inline-pop button.fork-inline-option:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { display: flex; justify-content: flex-start; align-items: center; gap: 8px; width: 100%; min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: inherit; font-size: var(--fork-fs-body); text-align: left; white-space: nowrap; }
 .fork-inline-pop button.fork-inline-option:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):hover { background: var(--fork-hover); }
 .fork-inline-option > .fork-inline-glyph { margin-left: auto; color: var(--fork-accent); }
@@ -6636,8 +6656,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     .dsh-tavern-gallery-row,
     .dsh-tavern-panel-tabs,
     body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"],
-    body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]):has(> [class*="_header"]) > nav[class*="_nav"] [class*="_navList"],
-    body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) > nav
+    body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"]
   ) {
     animation: fork-hscroll-edges linear both;
     animation-timeline: scroll(self inline);

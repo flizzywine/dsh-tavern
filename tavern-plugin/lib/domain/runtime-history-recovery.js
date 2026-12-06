@@ -25,6 +25,7 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
       recoverCandidates: ids => requestPerformance.stage('recovery.candidates', () => candidateTasks.recover(ids, { startedBefore })),
       recoverCompaction: ids => requestPerformance.stage('recovery.compaction', () => autoCompaction?.recoverOrphaned?.(ids, { startedBefore })),
       scanSettlement: () => mvuSettlementReconciler.scan(),
+      shouldYield: () => (requestPerformance.activeCount?.() ?? 0) > 1,
       isCancelled: () => cancelled,
       logger,
     }))).catch(error => { if (!cancelled) logger.error('dsh-tavern: 后台恢复历史对话失败', error?.message || error) })
@@ -40,11 +41,18 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
 
 // Restart republishes sidebar metadata, not a new story observation. Actual
 // recovery writes still pass through the normal timeline/observer write ports.
-export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,recoverCompaction=async()=>{},scanSettlement,isCancelled=()=>false,logger=console}) {
+export async function recoverRuntimeHistory(index, {recoverRegeneration,readSlice,readChat,restoreChat,writeChat,syncSummary,recoverHandoff,recoverCandidates,recoverCompaction=async()=>{},scanSettlement,shouldYield=()=>false,isCancelled=()=>false,logger=console}) {
   const active=[]
   for (const row of index.chats || []) {
     if (isCancelled()) return
-    await new Promise(resolve => setImmediate(resolve))
+    await new Promise(resolve => {
+      if (shouldYield()) {
+        const t = setTimeout(resolve, 40)
+        t.unref?.()
+      } else {
+        setImmediate(resolve)
+      }
+    })
     if (isCancelled()) return
     try { await recoverRegeneration(row.id) }
     catch (error) { logger.error('dsh-tavern: regeneration recovery failed',row.id,error?.message || error) }

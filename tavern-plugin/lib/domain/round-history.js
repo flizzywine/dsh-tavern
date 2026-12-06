@@ -1,6 +1,6 @@
 import { projectPlayerContent } from './player-input-content.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
-import { canUndoRollback, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
+import { canUndoRollback, canUndoRollbackForChat, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
 import { createRollbackProjection } from './rollback-projection.js'
 import { closeBodyOperationAsTerminal, isUncommittedBodyPlaceholder, retireUncommittedBodyPlaceholders } from './story-timeline.js'
 import { releaseOpeningTurn, sessionEvents } from './session-events.js'
@@ -11,7 +11,7 @@ import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
 import { cloneJsonLike } from './copy-json-tree.js'
 import { promptSection } from './prompt-section.js'
-import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq } from './rollback-surface.js'
+import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq, lastFailedTurnBefore } from './rollback-surface.js'
 
 // Both regeneration paths (native and plugin) read the same tail rule.
 export { unansweredTailIndex }
@@ -32,6 +32,7 @@ import { commitRegeneratedRound, createRegeneratedRoundHandoff } from './regener
 import { compactUserInput, frameUserInput } from './agent-input-frame.js'
 import { legacyMessageUid } from './message-uid.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -399,7 +400,8 @@ function commitOfRound(commits, assistant, userText) {
 }
 
 export function createRoundHistory({ chats, sessions, scripts, timeline, queueSettlement, replyCommitted, cancelSettlement, present, diagnostics, sessionPatch,
-  readRegenerationMaterials, prepareRegenerationFrame, prepareRegenerationFrameCache, prepareRegenerationReply, extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace }) {
+  readRegenerationMaterials, prepareRegenerationFrame, prepareRegenerationFrameCache, prepareRegenerationReply, extractForegroundChoices = extractForegroundStoryChoices, notifyRegeneration, trace, chatBackedPlay = false }) {
+  const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   const { read: readChat, forSession: chatForSession, readCard: readChatCard, readState: readChatState,
     readRevision: readChatRevision, update: updateChat } = chats
   const stage = (name, task) => trace?.stage ? trace.stage(name, task) : task()
@@ -413,9 +415,9 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   // keyed by the current materials and still goes through the model request.
   const regenerationFrames = new Map()
   const REGENERATION_FRAME_CACHE_LIMIT = 8
-  const regenerationRecovery = createRegenerationRecovery({ chats, sessions, timeline, isActive: id => pendingRegenerations.has(id) })
+  const regenerationRecovery = createRegenerationRecovery({ chats, sessions, timeline, isActive: id => pendingRegenerations.has(id), chatBackedPlay })
   const acquireBackgroundSession = sessions.acquireBackground || sessions.acquire
-  const projectRollback = createRollbackProjection({ sessions, timeline, dispatchEvent: event => scripts.dispatchEvent(event) })
+  const projectRollback = createRollbackProjection({ sessions, timeline, dispatchEvent: event => scripts.dispatchEvent(event), chatBackedPlay })
   const finishRegeneratedRound = createRegeneratedRoundHandoff({ queueSettlement, readChat, updateChat, replyCommitted })
   const regenerateWithProvider = createPluginBodyRegeneration({ chats, sessions, scripts, timeline, queueSettlement, finishRegeneratedRound, cancelSettlement,
     sessionPatch, readRegenerationMaterials, prepareRegenerationReply, notifyRegeneration,
@@ -431,9 +433,9 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   // The save adopts the new body even when the native surface cannot place it
   // (ownership mismatch, old body gone): completion then repairs the native tail
   // from the save instead of refusing the regeneration.
-  function placeRegeneration(session, oldAssistantSeq, eventStart, data, operationId) {
+  function placeRegeneration(session, oldAssistantSeq, eventStart, data, operationId, { allowStreamedAttempt = false } = {}) {
     try {
-      const replacement = planRegenerationSurface({ events: sessionEvents(session), nodes: session.surface.nodes, oldAssistantSeq, eventStart })
+      const replacement = planRegenerationSurface({ events: sessionEvents(session), nodes: session.surface.nodes, oldAssistantSeq, eventStart, allowStreamedAttempt })
       return regenerationProjection(replacement, data, operationId)
     } catch (error) { return { unplaced: str(error?.message || error) || '原生位置对不上' } }
   }
@@ -478,7 +480,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
 
   function rollbackUndoRecord(chat, session, nodes, turn, beforeRevision) {
     return { version: 1, id: randomUUID(), ready: false, turn, beforeRevision,
-      foreground: { formatVersion: 4, sessionId: session.id || chat.sessionId, nodes: [...nodes] }, background: [] }
+      foreground: { formatVersion: 4, sessionId: session?.id || chat.sessionId, nodes: [...(nodes || [])] }, background: [] }
   }
 
   function applyRollbackHeader(chat, { undo, hiddenTurn, regeneratedVisibleTurn, rollbackCommitKey }) {
@@ -490,6 +492,13 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const suppressed = Array.isArray(chat.suppressedDshTurns) ? [...chat.suppressedDshTurns, hiddenTurn] : [hiddenTurn]
     if (Number.isSafeInteger(regeneratedVisibleTurn) && regeneratedVisibleTurn > 0) suppressed.push(regeneratedVisibleTurn)
     chat.suppressedDshTurns = [...new Set(suppressed)].sort((left, right) => left - right)
+    if (chat.compaction) {
+      const remaining = Array.isArray(chat.messages) && chat.messages.length > 0 ? chat.messages : null
+      const maxTurn = Number.isSafeInteger(Number(undo?.turn)) && Number(undo.turn) > 0 ? Number(undo.turn) - 1 : null
+      const trimmed = trimChatCompactionForTurn(chat.compaction, maxTurn, remaining)
+      if (trimmed) chat.compaction = trimmed
+      else delete chat.compaction
+    }
   }
 
   function readyRollbackUndo(undo, chat, session, storageRevision) {
@@ -597,9 +606,9 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     }
     // 面上没有这一轮的正文：没有可替换的位置，这一轮按「补写」处理，和失败尾一样是普通 append。
     const appending = failedTail || saveOnly
-    // Only a replacement needs the host's replace primitive; producing the body
-    // of an unanswered tail is an ordinary append and works on every host.
-    if (!appending && session.header?.version >= 3 && !replacementVerified.has(session)) {
+    // 游玩模式走权威 Chat 投影，不再对原生 session.surface 做 replace 预演。
+    const chatOnlyPlay = isChatBackedPlay(chat)
+    if (!chatOnlyPlay && !appending && session.header?.version >= 3 && !replacementVerified.has(session)) {
       const preview = session.constructor.fromRestore(session.id, structuredClone(sessionEvents(session)), structuredClone(session.header), session.inheritedEventCount, 'detached')
       try {
         replaceSessionSurface(preview, 'assistant/message', {
@@ -809,6 +818,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       const row = { role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0,
         swipes: [prose.projectionText],
         ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
+        ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
+        ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {}) }
       const candidateVariables = Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables
       if (candidateVariables !== undefined) row.variables = [cloneJsonLike(candidateVariables)]
@@ -887,34 +898,39 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       // A replacement rewrites the old reply in place; the answered tail only has
       // to record where its reply already landed, unless an interrupted attempt
       // left no committed reply on the surface and needs an explicit append.
-      const projection = rewriteFailedTail
-        ? {
-            kind: 'append-round',
-            attemptEventStart: eventStart,
-            failedTurn: syntheticTurn,
-            storyTurn,
-            input: {
-              id: 'tavern-regen-input:' + operationId,
-              role: 'user',
-              content: projectPlayerContent(inputRow?.inputAttachments, originalUserText),
-              source: { kind: 'user' }
-            },
-            data: {
-              turn: storyTurn,
-              step: 1,
-              message: {
-                id: 'tavern-regen:' + operationId,
-                role: 'assistant',
-                content: [{ type: 'text', text: prose.text }],
-                source: { ...(oldSource || attemptModelSource(session, eventStart)), tavernStoryTurn: storyTurn }
+      const priorFailedTurn = !chatOnlyPlay && rewriteFailedTail
+        ? lastFailedTurnBefore({ events: sessionEvents(session), nodes: session.surface?.nodes || [], eventStart })
+        : null
+      const projection = chatOnlyPlay
+        ? { kind: 'chat-only', storyTurn, native: appendAnchor, operationId }
+        : rewriteFailedTail
+          ? {
+              kind: 'append-round',
+              attemptEventStart: eventStart,
+              failedTurn: priorFailedTurn || syntheticTurn,
+              storyTurn,
+              input: {
+                id: 'tavern-regen-input:' + operationId,
+                role: 'user',
+                content: projectPlayerContent(inputRow?.inputAttachments, originalUserText),
+                source: { kind: 'user' }
+              },
+              data: {
+                turn: storyTurn,
+                step: 1,
+                message: {
+                  id: 'tavern-regen:' + operationId,
+                  role: 'assistant',
+                  content: [{ type: 'text', text: prose.text }],
+                  source: { ...(oldSource || attemptModelSource(session, eventStart)), tavernStoryTurn: storyTurn }
+                }
               }
             }
-          }
-        : appending
-          ? { kind: 'append-round', storyTurn, native: appendAnchor, operationId }
-          : placeRegeneration(session, oldSeq, eventStart, { turn: storyTurn, step: 1,
-            message: { id: 'tavern-regen:' + operationId, role: 'assistant', content: [{ type: 'text', text: prose.text }],
-              source: { ...oldSource, tavernStoryTurn: storyTurn } } }, operationId)
+          : appending
+            ? { kind: 'append-round', storyTurn, native: appendAnchor, operationId }
+            : placeRegeneration(session, oldSeq, eventStart, { turn: storyTurn, step: 1,
+              message: { id: 'tavern-regen:' + operationId, role: 'assistant', content: [{ type: 'text', text: prose.text }],
+                source: { ...oldSource, tavernStoryTurn: storyTurn } } }, operationId, { allowStreamedAttempt: keptStreamed })
       if (extractedForegroundChoices.choices) {
         const regenMessageId = appending && !rewriteFailedTail
           ? str(assistantResultForTurn(session, syntheticTurn)?.event?.data?.message?.id) || ('tavern-regen:' + operationId)
@@ -990,16 +1006,16 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   }
 
   async function rollbackTurn(sessionId, chatId, expectedTurn, { failedTailOnly = false } = {}) {
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     // Identity and task flags only; rollbackChat reads the story it changes.
     const chat = str(chatId) === '' ? await (chats.stateForSession || chatForSession)(sessionId) : await (chats.readState || readChat)(chatId)
     if (chat === undefined) throw new Error('聊天不存在: ' + chatId)
+    if (!isChatBackedPlay(chat) && sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     if (!failedTailOnly) await settleStaleRegeneration(chat)
     if (pendingRollbacks.has(chat.id)) throw new Error('正在回退本轮，请等待完成')
     pendingRollbacks.add(chat.id)
     let restoredHandle
     try {
-      if (sessions.acquire || (!sessions.get(chat.sessionId)?.session && !sessions.getSession?.(chat.sessionId) && typeof sessions.resume === 'function')) {
+      if (!isChatBackedPlay(chat) && (sessions.acquire || (!sessions.get(chat.sessionId)?.session && !sessions.getSession?.(chat.sessionId) && typeof sessions.resume === 'function'))) {
         restoredHandle = await (sessions.acquire || sessions.resume)(chat.sessionId)
       }
       return await rollbackChat(chat, expectedTurn, restoredHandle?.agent, failedTailOnly)
@@ -1052,15 +1068,15 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   async function rollbackToTurn(sessionId, chatId, targetTurn, messageUid) {
     const target = Number(targetTurn)
     if (!Number.isSafeInteger(target) || target < 1) throw new Error('回退目标轮次无效')
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     const state = str(chatId) === '' ? await (chats.stateForSession || chatForSession)(sessionId) : await (chats.readState || readChat)(chatId)
     if (state === undefined) throw new Error('聊天不存在: ' + chatId)
+    if (!isChatBackedPlay(state) && sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     await settleStaleRegeneration(state)
     if (pendingRollbacks.has(state.id)) throw new Error('正在回退本轮，请等待完成')
     pendingRollbacks.add(state.id)
     let restoredHandle
     try {
-      if (sessions.acquire || (!sessions.get(state.sessionId)?.session && !sessions.getSession?.(state.sessionId) && typeof sessions.resume === 'function')) {
+      if (!isChatBackedPlay(state) && (sessions.acquire || (!sessions.get(state.sessionId)?.session && !sessions.getSession?.(state.sessionId) && typeof sessions.resume === 'function'))) {
         restoredHandle = await (sessions.acquire || sessions.resume)(state.sessionId)
       }
       if (messageUid !== undefined) {
@@ -1134,7 +1150,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   }
 
   async function rollbackChat(chat, requestedTurn, restoredAgent, failedTailOnly = false) {
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
+    if (!isChatBackedPlay(chat) && sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     if (!failedTailOnly) {
       await stopRollbackGeneration(chat)
       const bounded = await rollbackRecent(chat, requestedTurn, restoredAgent)
@@ -1146,10 +1162,10 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     if (mode !== 'story' && mode !== 'script') throw new Error('仅游玩模式支持回退本轮')
     const card = await readChatCard(chat)
     const agent = sessions.get(chat.sessionId) || (restoredAgent?.session?.id === chat.sessionId ? restoredAgent : undefined)
-    const session = agent?.session || sessions.getSession?.(chat.sessionId)
-    if (!session) throw new Error('无法访问 DSH 会话: ' + chat.sessionId)
-    const events = sessionEvents(session)
-    const nodes = session.surface !== undefined && Array.isArray(session.surface.nodes) ? session.surface.nodes : []
+    const session = agent?.session || sessions.getSession?.(chat.sessionId) || null
+    if (!isChatBackedPlay(chat) && !session) throw new Error('无法访问 DSH 会话: ' + chat.sessionId)
+    const events = session ? sessionEvents(session) : []
+    const nodes = session?.surface !== undefined && Array.isArray(session.surface.nodes) ? session.surface.nodes : []
     const availability = rollbackAvailability(chat, { events, nodes })
     if (failedTailOnly) {
       const started = events.findLastIndex(event => event?.type === 'turn/start')
@@ -1178,7 +1194,9 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       ? [...new Set([...(availability.unclearedTurns || []), persistedTail.turn])].sort((a, b) => a - b)
       : (availability.unclearedTurns || [])
     if (failedTurns.length || persistedTail || orphanPlaceholders.length) {
-      for (const turn of unclearedTurns) clearFailedTurnSurface({ session, turn })
+      if (!isChatBackedPlay(chat)) {
+        for (const turn of unclearedTurns) clearFailedTurnSurface({ session, turn })
+      }
       let withdrawnTail = persistedTail
       chat = await updateChat(chat.id, current => {
         // Clearing only hides uncommitted residue. The failed turn's own deferred
@@ -1245,8 +1263,12 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       return result
     }
     if (!hasRollbackRound(chat)) throw new Error(availability.reason || '当前没有可回退的已提交轮次')
-    // A proven shadowed round uses its original checkpoint and may still have a visible input.
-    const rollbackSurface = surfaceShowsLatest(chat, availability, events) ? availability.target : null
+    // 游玩模式权威历史在 Chat，即使原生 surface 已找不到该轮也允许直接回退 Chat。
+    const chatOnlyRollback = isChatBackedPlay(chat)
+    const fallbackStoryTurn = Number((chat.messages || []).findLast(m => m?.role === 'assistant' && m.greeting !== true)?.turn) || 1
+    const rollbackSurface = chatOnlyRollback
+      ? (surfaceShowsLatest(chat, availability, events) ? availability.target : { turn: fallbackStoryTurn, alreadyShadowed: false, chatOnly: true })
+      : (surfaceShowsLatest(chat, availability, events) ? availability.target : null)
     if (rollbackSurface === null) throw new Error(availability.target ? '该轮已不在当前模型上下文中，不能直接回退；历史正文仍可通过 history_recall 检索' : availability.reason)
     const hiddenTurn = rollbackSurface.turn
     const regeneratedDshTurns = originalChat.regeneratedDshTurns && typeof originalChat.regeneratedDshTurns === 'object' && !Array.isArray(originalChat.regeneratedDshTurns)
@@ -1499,20 +1521,22 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const changed = []
     let committed = false
     try {
+      const chatOnlyUndo = isChatBackedPlay(chat)
       let agent = sessions.get(chat.sessionId)
       let session = agent?.session || sessions.getSession?.(chat.sessionId)
-      if (sessions.acquire || (!session && typeof sessions.resume === 'function')) {
+      if (!chatOnlyUndo && (sessions.acquire || (!session && typeof sessions.resume === 'function'))) {
         const handle = await (sessions.acquire || sessions.resume)(chat.sessionId)
         handles.push(handle)
         agent = handle.agent
         session = agent?.session
       }
-      if (agent?.phase?.kind === 'running' || !canUndoRollback(chat, session)) throw new Error('撤销回退已失效：对话已有新操作，请刷新页面')
+      const undoAllowed = chatOnlyUndo ? canUndoRollbackForChat(chat) : canUndoRollback(chat, session)
+      if (agent?.phase?.kind === 'running' || !undoAllowed) throw new Error('撤销回退已失效：对话已有新操作，请刷新页面')
       const saved = chat.rollbackUndo
       const before = bounded ? bounded.header : saved.before || await readChatRevision(chat.id, saved.beforeRevision)
       if (!before || before.id !== chat.id) throw new Error('找不到回退前的恢复点')
-      const targets = [{ session, saved: saved.foreground }]
-      for (const checkpoint of saved.background) {
+      const targets = chatOnlyUndo ? [] : [{ session, saved: saved.foreground }]
+      for (const checkpoint of saved.background || []) {
         let worker = sessions.get(checkpoint.sessionId)
         let background = worker?.session || sessions.getSession?.(checkpoint.sessionId)
         if (acquireBackgroundSession || (!background && sessions.resume)) {
@@ -1522,9 +1546,11 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
         if (!background || worker?.phase?.kind === 'running' || !unchangedSinceRollback(background, checkpoint.afterCount, checkpoint.formatVersion || 3)) throw new Error('后台上下文已有变化，不能撤销回退')
         targets.push({ session: background, saved: checkpoint })
       }
-      // The foreground context comes back from the save if its saved nodes cannot be restored.
-      try { preflightSurfaceRestore(session, saved.foreground.nodes, saved.foreground.formatVersion || 3) }
-      catch (error) { throw error }
+      // 游玩模式撤销回退只恢复权威 Chat（及仍挂接原生 surface 的后台 Agent），不再改写前台 surface。
+      if (!chatOnlyUndo) {
+        try { preflightSurfaceRestore(session, saved.foreground.nodes, saved.foreground.formatVersion || 3) }
+        catch (error) { throw error }
+      }
       for (const target of targets) if (target.session !== session) preflightSurfaceRestore(target.session, target.saved.nodes, target.saved.formatVersion || 3)
       for (const target of targets) {
         changed.push({ session: target.session, nodes: [...target.session.surface.nodes] })

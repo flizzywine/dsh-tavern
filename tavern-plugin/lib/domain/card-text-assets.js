@@ -18,7 +18,7 @@ export async function readCardTextAssets(zip, value, { readText }) {
   for (const [key, asset] of Object.entries(ASSETS)) {
     if (!Object.hasOwn(value, key)) continue
     const ref = value[key]
-    if (ref === null || (key === 'styleReference' && ref === false)) { result[key] = ref; continue }
+    if (ref === null || (key === 'styleReference' && (ref === false || ref === 'global'))) { result[key] = ref; continue }
     let title
     try { title = typeof ref?.title === 'string' && safeResourceName(ref.title) } catch {}
     if (!title || title !== ref.title || ref.path !== asset.path) throw archiveError('卡包' + asset.label + '的文本素材声明无效')
@@ -43,7 +43,7 @@ export function createCardTextAssets({ fileResources }) {
       const source = key === 'script'
         ? await fileResources.scriptForCard(cardPath)
         : await fileResources.styleReferenceForCard(cardPath)
-      if (source === null && key === 'styleReference') { manifest[key] = false; continue }
+      if (source === 'global' && key === 'styleReference') { if (backup) manifest[key] = 'global'; continue }
       if (!source) { if (backup) manifest[key] = null; continue }
       const { path, label } = ASSETS[key]
       const text = await fileResources.readText(source)
@@ -61,7 +61,8 @@ export function createCardTextAssets({ fileResources }) {
     if (script === null) await fileResources.unbindMaterial(cardPath)
     else if (script) await fileResources.importBoundScript(cardPath, script)
     if (styleReference === undefined) return
-    const source = styleReference === false ? null : styleReference === null ? ''
+    const source = styleReference === false || styleReference === null ? ''
+      : styleReference === 'global' ? 'global'
       : await fileResources.importText('source', styleReference, undefined, { unique: true, reuse: true })
     await fileResources.setCardStyleReference(cardPath, source)
   }

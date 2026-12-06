@@ -350,7 +350,8 @@ test('人物卡筛选限高滚动，支持搜索、区分同名卡和清除', as
     if (document.activeElement !== input) throw new Error('打开人物卡筛选后应自动聚焦搜索框')
   })
   const bounds = await picker.boundingBox()
-  assert.ok(bounds.width <= 320 && bounds.height <= 320 && bounds.x >= 0 && bounds.x + bounds.width <= 390)
+  // the popup takes the window's room on its side (inline menus are not capped at a fixed height); the list scrolls inside it.
+  assert.ok(bounds.width <= 320 && bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 720)
   assert.equal(await list.evaluate(element => element.clientHeight < element.scrollHeight), true)
   assert.equal(await list.getByRole('menuitemradio').count(), 32)
 

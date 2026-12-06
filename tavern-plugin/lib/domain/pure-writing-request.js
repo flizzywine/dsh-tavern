@@ -10,8 +10,15 @@ import receipts from './writing-material-receipts.cjs'
 export const PURE_WRITING_REQUEST = 'pure-writing'
 export const WRITING_PREPARATION_REQUEST = 'writing-preparation'
 
-const KEEP_FIXED_SECTIONS = new Set(['tavern:character-card', 'tavern:player-persona', 'tavern:constant-worldbook'])
-const STORY_SECTIONS = new Set(['base', 'card', 'card-instruction', 'script', 'guide'])
+const KEEP_FIXED_SECTIONS = new Set([
+  'tavern:system-append',
+  'tavern:character-card',
+  'tavern:player-persona',
+  'tavern:card-system-prompt',
+  'tavern:constant-worldbook',
+  'tavern:session-context'
+])
+const SKIP_CONTEXT_PLAN_SECTIONS = new Set(['world-book-title-hints', 'variable-update'])
 const { tavernIsWritingInjection, tavernWithoutPrivateWritingReceipts, tavernWritingReceiptSections } = receipts
 
 export function pureWritingTools(tools) {
@@ -59,17 +66,27 @@ export function pureWritingSystemSections(fixedSections, frame, back = []) {
     .filter(entry => variableConstants.has(entry.ref)).map(entry => entry.text).join('\n\n')
   if (worldbook) sections.push({ name: 'tavern:constant-worldbook', text: promptSection('lorebook_constant', worldbook), writingPreparationTail: true })
   const cardSystem = frame.source?.card?.systemPromptText
-  if (cardSystem) sections.push({ name: 'tavern:card-system-prompt', text: promptSection('card_system', cardSystem) })
-  for (const item of frame.contributions) {
-    const source = item.source
+  if (cardSystem && !sections.some(section => section.name === 'tavern:card-system-prompt')) {
+    sections.push({ name: 'tavern:card-system-prompt', text: promptSection('card_system', cardSystem) })
+  }
+  const hasAutomaticWorldbook = Boolean(frame.source?.worldBook?.automaticContext && String(frame.source.worldBook.automaticContext).trim())
+  for (const item of frame.contributions || []) {
+    const source = item?.source || {}
+    if (!item?.text || source.writingReference === true) continue
     if (source.stage === 'runtime-preset') {
-      if (item.text) sections.push({ name: 'tavern:runtime-preset-middle', text: item.text })
-    } else if (source.stage === 'context-plan' && STORY_SECTIONS.has(source.sectionKind)) {
-      if (item.text) sections.push({ name: PURE_WRITING_SECTION_NAMES[source.sectionKind] || 'tavern:dsh-system', text: item.text })
+      sections.push({ name: 'tavern:runtime-preset-middle', text: item.text, ...(source.role ? { role: source.role } : {}) })
+    } else if (source.stage === 'context-plan') {
+      if (SKIP_CONTEXT_PLAN_SECTIONS.has(source.sectionKind)) continue
+      if (source.sectionKind === 'world-book' && hasAutomaticWorldbook) continue
+      sections.push({ name: PURE_WRITING_SECTION_NAMES[source.sectionKind] || 'tavern:dsh-system', text: item.text })
+    } else if (source.stage === 'plugin') {
+      sections.push({ name: source.plugin ? 'tavern:plugin:' + source.plugin : 'tavern:plugin', text: item.text })
+    } else if (source.stage && source.stage !== 'player-input') {
+      sections.push({ name: 'tavern:' + source.stage, text: item.text })
     }
   }
   for (const entry of back) {
-    if (entry?.content) sections.push({ name: 'tavern:runtime-preset-back', text: entry.content })
+    if (entry?.content) sections.push({ name: 'tavern:runtime-preset-back', text: entry.content, ...(entry.role ? { role: entry.role } : {}) })
   }
   return sections.filter(section => Boolean(section.text))
 }
@@ -92,7 +109,10 @@ export function pureWritingContext(system, messages, sections) {
     const middle = sections.filter(section => section.name === 'tavern:runtime-preset-middle')
     const back = sections.filter(section => section.name === 'tavern:runtime-preset-back')
     if (middle.length || back.length) {
-      const presetPhase = entries => ({ entries: entries.map(({ text }) => ({ role: 'user', content: stripWritingSystemReminders(text) })) })
+      const presetPhase = entries => ({ entries: entries.map(({ text, role }) => ({
+        role: role === 'system' || role === 'assistant' || role === 'user' ? role : 'user',
+        content: stripWritingSystemReminders(text)
+      })) })
       context.foregroundPreset = {
         middle: presetPhase(middle),
         back: presetPhase(back),
@@ -115,7 +135,7 @@ function writingPreparationHistory(messages) {
         else kept.push(text)
       }
       if (!references.length) return block
-      return { ...block, text: ['【已交接资料索引】\n需要原文时，按条目标题或剧情轮次查询。\n' + references.join('\n'), ...kept].join('\n\n') }
+      return { ...block, text: ['【已交接资料索引】\n以下资料的完整正文已在前台上下文中，前台可直接沿用，无需重复查询。\n' + references.join('\n'), ...kept].join('\n\n') }
     })
     return { ...message, content }
   })
