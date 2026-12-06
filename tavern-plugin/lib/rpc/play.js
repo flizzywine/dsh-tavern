@@ -121,6 +121,12 @@ export function createPlayHandlers(deps) {
       const result = await withCompactionSession(id, async agent => (await agentCompaction(agent)).compactNow(agent, compactionAbort.signal))
       return { result: { status: 'completed', foreground: { status: 'succeeded', message: result ? '压缩完成' : '没有可压缩的历史' }, background: { status: 'skipped' } } }
     },
+    async rotateForegroundSession(args) {
+      if (typeof deps.rotateForegroundSession !== 'function') throw new Error('当前运行时未启用前台会话换轨')
+      return await deps.rotateForegroundSession(str(args?.sessionId), {
+        ...(args?.purgeOld === false ? { purgeOld: false } : {})
+      })
+    },
     async dismissCompactionWarning(args) {
       const chat = await sessionStateForSession(str(args && args.sessionId))
       if (chat?.contextCompaction?.warning) await updateChat(chat.id, current => {

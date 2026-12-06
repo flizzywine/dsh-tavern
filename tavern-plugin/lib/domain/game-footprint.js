@@ -54,13 +54,17 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       if (!safeName(chatId)) throw new Error('无效的游戏编号')
       const foreground = str(chat.sessionId)
       const sceneAgent = await readJson('scene-images/' + sha(chatId) + '/agent.json')
+      const retiredForeground = new Set(
+        (Array.isArray(chat.retiredForegroundSessionIds) ? chat.retiredForegroundSessionIds : [])
+          .map(str).filter(id => id && id !== foreground)
+      )
       const background = new Set([
         currentBackgroundSessionId(chat), ...referencedBackgroundSessionIds(chat),
         ...(Array.isArray(chat.backgroundHistoryIds) ? chat.backgroundHistoryIds : []),
         chat.candidates?.traceSessionId, ...(Array.isArray(chat.candidates?.traceSessionIds) ? chat.candidates.traceSessionIds : []),
         sceneAgent?.sessionId
-      ].map(str).filter(id => id && id !== foreground))
-      prepared.push({ chat, chatId, foreground, background })
+      ].map(str).filter(id => id && id !== foreground && !retiredForeground.has(id)))
+      prepared.push({ chat, chatId, foreground, retiredForeground, background })
     }
     // Ownership is per game: one id can be a parent for one save and a stray for another.
     const ownership = new Map()
@@ -74,12 +78,12 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
         if (!owned) entry.background.delete(id)
       }
     }
-    const wanted = [...new Set(prepared.flatMap(entry => [entry.foreground, ...entry.background]))].filter(safeName)
+    const wanted = [...new Set(prepared.flatMap(entry => [entry.foreground, ...entry.retiredForeground, ...entry.background]))].filter(safeName)
     const directories = new Map()
     for (const session of await nativeSessionDirectories(wanted)) if (!directories.has(session.id)) directories.set(session.id, session.path)
     return prepared.map(function (entry) {
-      const { chat, chatId, foreground, background } = entry
-      const sessionIds = [foreground, ...background].filter(Boolean)
+      const { chat, chatId, foreground, retiredForeground, background } = entry
+      const sessionIds = [foreground, ...retiredForeground, ...background].filter(Boolean)
       const items = []
       const add = (category, relative, kind = 'file') => items.push({ category, kind, path: file(relative) })
       add('product', 'scene-images/' + sha(chatId), 'dir')

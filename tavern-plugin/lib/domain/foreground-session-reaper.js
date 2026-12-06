@@ -159,12 +159,40 @@ export function createForegroundSessionReaper({
     return reaping
   }
 
+  async function evictNow(sessionId) {
+    const id = typeof sessionId === 'string' ? sessionId : ''
+    if (!id || evicting.has(id)) return false
+    const entry = handles.get(id)
+    if (!entry) return false
+    const current = agents?.get?.(id)
+    if (!current || current !== entry.agent) {
+      handles.delete(id)
+      lastActiveAt.delete(id)
+      return false
+    }
+    if (!isAgentIdle(entry.agent)) return false
+    evicting.add(id)
+    try {
+      if (typeof sessions?.flush === 'function') await sessions.flush(entry.agent.session)
+      await entry.dispose()
+      handles.delete(id)
+      lastActiveAt.delete(id)
+      return true
+    } catch (error) {
+      logger.warn?.('dsh-tavern: 立即释放前台会话失败', id, error?.message || error)
+      return false
+    } finally {
+      evicting.delete(id)
+    }
+  }
+
   return Object.freeze({
     install,
     touch,
     trackHandle,
     forget,
     reap,
+    evictNow,
     trackedIds: () => [...handles.keys()]
   })
 }

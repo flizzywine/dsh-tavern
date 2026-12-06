@@ -33,6 +33,8 @@ import { createStoryReconciliation } from '../tavern-plugin/lib/domain/story-rec
 import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
 import { createBackgroundSessionRetirement } from '../tavern-plugin/lib/domain/background-session-retirement.js'
 import { createForegroundSessionReaper } from '../tavern-plugin/lib/domain/foreground-session-reaper.js'
+import { createForegroundSessionRotation } from '../tavern-plugin/lib/domain/foreground-session-rotation.js'
+import { createTavernConversationRegistry } from '../tavern-plugin/lib/domain/tavern-conversation-registry.js'
 import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -613,4 +615,162 @@ test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并�
   assert.equal(live.has('fg-recent'), true)
 
   uninstall()
+})
+
+test('createForegroundSessionRotation 将超长前台会话原子换轨到精简新轨，保留固定背景、轮号与全部权威存档', async t => {
+  const native = await loadNativeDshSession()
+  if (!native) return t.skip('需要原生 DSH Session 运行时')
+  const { Session, validateStoredEvents } = native
+
+  const root = await mkdtemp(path.join(tmpdir(), 'fg-rotate-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'tavern-data')
+  const sessionsRoot = path.join(root, 'sessions')
+  await mkdir(path.join(sessionsRoot, 'proj-1', 'fg-old'), { recursive: true })
+  await writeFile(path.join(sessionsRoot, 'proj-1', 'fg-old', 'v4.jsonl'), '{"seq":0}\n')
+
+  // 构造 20 轮带固定前缀的旧前台 Session
+  const oldSession = Session.create('fg-old', undefined, { id: 'fg-old', version: 4, createdAt: 0, isSeeded: false, delegationDepth: 0, cwd: '/tmp/w', agentPreset: 'tavern' })
+  ensureSessionSystemHead(oldSession)
+  oldSession.append('user/message', {
+    id: 'tavern-session-prefix:fg-old',
+    role: 'user',
+    content: [],
+    source: { kind: 'plugin:dsh-tavern', form: 'snapshot', sections: [{ name: 'tavern:character-card', text: '人物设定正文' }] }
+  }, { surfaceOp: 'append' })
+  releaseOpeningTurn(oldSession)
+  for (let turn = 2; turn <= 21; turn++) {
+    oldSession.append('turn/start', { turn })
+    oldSession.append('step/start', { turn, step: 1 })
+    oldSession.append('user/message', { id: `u-${turn}`, role: 'user', content: [{ type: 'text', text: `行动 ${turn}` }], source: { kind: 'user' } }, { surfaceOp: 'append' })
+    oldSession.append('assistant/message', {
+      turn, step: 1, stream: [],
+      message: { id: `a-${turn}`, role: 'assistant', content: [{ type: 'text', text: `超长正文 ${turn}`.repeat(20) }], source: { kind: 'model', provider: 'p', model: 'm' } }
+    }, { surfaceOp: 'append' })
+    oldSession.append('step/end', { turn, step: 1 })
+    oldSession.append('turn/end', { turn, reason: { kind: 'completed' } })
+  }
+
+  let savedChat = {
+    id: 'chat-1',
+    sessionId: 'fg-old',
+    mode: 'story',
+    title: '冒险物语',
+    cardName: '勇者',
+    cardContextRevision: 2,
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场', variables: [{ stat_data: { hp: 100 } }] },
+      { role: 'user', turn: 21, text: '行动 21' },
+      { role: 'assistant', turn: 21, text: '正文 21' }
+    ],
+    nativeCommits: { 21: { turn: 21 } },
+    compaction: { version: 1, throughTurn: 10, volumes: [{ id: 'v1', text: '前十轮摘要' }] },
+    timeline: {
+      schemaVersion: 1,
+      branchId: 'b1',
+      revision: 30,
+      participants: { background: { sessionId: 'bg-old-1', status: 'ready' } },
+      operations: {},
+      checkpoints: []
+    },
+    rollbackUndo: { version: 1, ready: true }
+  }
+  let linksDoc = { 'fg-old': 'chat-1' }
+  let indexDoc = { chats: [{ id: 'chat-1', sessionId: 'fg-old', title: '冒险物语', mode: 'story', createdAt: 1000 }] }
+
+  const registry = createTavernConversationRegistry({
+    store: {
+      readLinks: async () => structuredClone(linksDoc),
+      updateLinks: async fn => { const n = await fn(structuredClone(linksDoc)); if (n !== undefined) linksDoc = n; return linksDoc },
+      readIndex: async () => structuredClone(indexDoc),
+      updateIndex: async fn => { const n = await fn(structuredClone(indexDoc)); if (n !== undefined) indexDoc = n; return indexDoc },
+      readChat: async id => id === 'chat-1' ? structuredClone(savedChat) : undefined,
+      writeChat: async c => { savedChat = structuredClone(c) },
+      removeChat: async () => {}
+    }
+  })
+
+  const liveSessions = new Map([['fg-old', oldSession]])
+  const liveAgents = new Map([['fg-old', { id: 'fg-old', session: oldSession, phase: { kind: 'idle', lastTurn: 21 } }]])
+  const evicted = []
+  const releasedBg = []
+  const retiredBg = []
+  const renamed = []
+  const signals = []
+
+  const reaper = createForegroundSessionReaper({
+    agents: { get: id => liveAgents.get(id) },
+    sessions: { flush: async () => {} },
+    sweepIntervalMs: 0
+  })
+  reaper.trackHandle({
+    agent: liveAgents.get('fg-old'),
+    async dispose() {
+      evicted.push('fg-old')
+      liveAgents.delete('fg-old')
+      liveSessions.delete('fg-old')
+    }
+  })
+
+  const footprint = createGameFootprint({ dataRoot, sessionsRoot })
+  const rotation = createForegroundSessionRotation({
+    chats: {
+      forSession: async id => savedChat.sessionId === id ? structuredClone(savedChat) : undefined,
+      update: async (_id, fn) => { savedChat = await fn(structuredClone(savedChat)); return structuredClone(savedChat) }
+    },
+    conversationRegistry: registry,
+    sessions: { get: id => liveSessions.get(id), flush: async () => {} },
+    agents: {
+      get: id => liveAgents.get(id),
+      async create({ meta }) {
+        const s = Session.create('fg-new', undefined, { id: 'fg-new', version: 4, createdAt: 0, isSeeded: false, delegationDepth: 0, ...meta })
+        const agent = { id: 'fg-new', session: s, phase: { kind: 'idle', lastTurn: 0 } }
+        liveSessions.set('fg-new', s)
+        liveAgents.set('fg-new', agent)
+        return { agent, async dispose() { liveAgents.delete('fg-new'); liveSessions.delete('fg-new') } }
+      }
+    },
+    getSessionController: () => ({
+      async rename(args) { renamed.push(args) }
+    }),
+    foregroundSessionReaper: reaper,
+    backgroundAgentRunner: { async releaseFor(id) { releasedBg.push(id) } },
+    backgroundRetirement: { async retire(id, parent) { retiredBg.push([id, parent]) }, async prune() {} },
+    gameFootprint: footprint,
+    sessionSignals: { publish(id, payload) { signals.push([id, payload.kind, payload.sessionId]) } }
+  })
+
+  const result = await rotation.rotate('fg-old')
+  assert.equal(result.rotated, true)
+  assert.equal(result.previousSessionId, 'fg-old')
+  assert.equal(result.sessionId, 'fg-new')
+  assert.equal(result.reservedTurns, 21)
+  assert.ok(result.newEventCount < result.previousEventCount)
+
+  // 新轨合法通过 V4 存储校验，保留固定前缀与变量目录，且 surfaceNodes 精简到极少
+  const newSession = liveSessions.get('fg-new')
+  validateStoredEvents(newSession.header, structuredClone(newSession.snapshotEvents()))
+  assert.equal(readSessionStablePrefix(newSession)?.text, '人物设定正文')
+  assert.equal(liveAgents.get('fg-new').phase.lastTurn, 21)
+  assert.ok(newSession.surface.nodes.length <= 3)
+
+  // 权威存档、压缩分卷与映射全部无缝切转
+  assert.equal(savedChat.sessionId, 'fg-new')
+  assert.deepEqual(savedChat.retiredForegroundSessionIds, ['fg-old'])
+  assert.equal(savedChat.compaction.throughTurn, 10)
+  assert.equal(savedChat.rollbackUndo, undefined)
+  assert.equal(savedChat.timeline.participants.background.status, 'needs-session')
+  assert.equal(savedChat.timeline.participants.background.sessionId, '')
+  assert.equal(linksDoc['fg-old'], undefined)
+  assert.equal(linksDoc['fg-new'], 'chat-1')
+  assert.equal(indexDoc.chats[0].sessionId, 'fg-new')
+  assert.deepEqual(evicted, ['fg-old'])
+  assert.deepEqual(releasedBg, ['fg-old'])
+  assert.deepEqual(retiredBg, [['bg-old-1', 'fg-old']])
+  assert.deepEqual(renamed, [{ sessionId: 'fg-new', title: '冒险物语' }])
+  assert.ok(signals.some(([id, kind, next]) => id === 'fg-old' && kind === 'session-rotated' && next === 'fg-new'))
+
+  // 等待异步磁盘清理完成：旧前台目录应已被移除
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await assert.rejects(() => access(path.join(sessionsRoot, 'proj-1', 'fg-old')))
 })

@@ -301,6 +301,7 @@ import { readZipEntries } from './domain/zip-entries.js'
 import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
+import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
 import { createGameSaveExporter } from './domain/game-save-export.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { readdir, readFile, rm, mkdir, stat, writeFile } from 'node:fs/promises'
@@ -4113,6 +4114,24 @@ export async function apply(ctx) {
   ctx.on('session/event', session => { if (session?.id) foregroundSessionReaper.touch(session.id) })
   ctx.on('agent/disposed', agent => { if (agent?.id) foregroundSessionReaper.forget(agent.id) })
 
+  const foregroundSessionRotation = createForegroundSessionRotation({
+    chats: { forSession: chatForSession, update: updateChat },
+    conversationRegistry,
+    sessions: sessionStore,
+    agents: agentRegistry,
+    getSessionController: () => ctx.get('sessionController'),
+    stablePrefixStorage,
+    foregroundSessionReaper,
+    backgroundAgentRunner,
+    backgroundRetirement,
+    activity: chat => backgroundTasks.activity(chat),
+    autoCompaction,
+    bodyEditor,
+    gameFootprint,
+    sessionSignals,
+    notifyPluginTimeline
+  })
+
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
   stageRuntime.services({profileData, sessionSignals, conversationRegistry, tavernScriptDispatch, tavernScriptHostAdapter, readSessionMap, chatForSession, readRoundView, chatPersistence, storyTimeline, patchChat, cardStorage, presentationObservers, cardPageOpening:projectCardPageOpening})
 
@@ -4328,7 +4347,7 @@ export async function apply(ctx) {
       conversationGuides, ctx, ledgerEditor, manualLedger, messageDeletion,
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
       reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
-      rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,
+      rollbackToTurn, rotateForegroundSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options), runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,
       sessionStore, sessionView, sessionViews, setPlayerName, setPlayerPersona, stopBackground, str, syncBoundPlayerPersona, templateHistoryFrom,
       turnOrchestrator, undoRollbackTurn, updateChat, view, withCompactionSession, withForegroundTaskAgent,
       get autoCompaction() { return autoCompaction }, pluginBodyGeneration, interruptTurn, backgroundTasks,
