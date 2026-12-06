@@ -282,6 +282,22 @@ window.__ModuleLoader__.load({
                     h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wait', label: '发呆一会儿（+30 分）' }) }, '⏳ 发呆（+30分）'),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '睡到明早 09:00' }) }, '🌙 睡到明早'),
+                      h('button', {
+                        className: 'rg-btn', disabled: busy,
+                        onClick: () => {
+                          const hasOuter = (state.playerOutfit?.outer || 'hoodie') !== 'none'
+                          actBtn({ action: 'player_wear', target: hasOuter ? 'outer:none' : 'outer:hoodie', label: hasOuter ? '自己脱下外套' : '自己穿上外套' })
+                        },
+                      }, (state.playerOutfit?.outer || 'hoodie') !== 'none' ? '🧥 自己脱外套' : '🧥 自己穿外套'),
+                      h('button', {
+                        className: 'rg-btn', disabled: busy,
+                        onClick: () => {
+                          const curTop = state.playerOutfit?.top || 'tee'
+                          const nextTop = curTop === 'tee' ? 'shirt' : curTop === 'shirt' ? 'none' : 'tee'
+                          const lb = nextTop === 'shirt' ? '换上浅蓝衬衫' : nextTop === 'none' ? '脱下上衣' : '换上居家 T 恤'
+                          actBtn({ action: 'player_wear', target: `top:${nextTop}`, label: `自己${lb}` })
+                        },
+                      }, '👕 自己换/脱上衣'),
                     ),
                     state.sceneId === 'office'
                       ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
@@ -323,6 +339,12 @@ window.__ModuleLoader__.load({
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}轻轻拥抱她`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
+                      ...((state.ownedClothes || []).includes('top:dress') ? [
+                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wear', target: 'top:dress', label: '请林微换上碎花连衣裙' }) }, '👗 请她换碎花裙'),
+                      ] : []),
+                      ...((state.ownedClothes || []).includes('inner:lace_lingerie') ? [
+                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wear', target: 'inner:lace_lingerie', label: '请林微换上酒红蕾丝内衣' }) }, '💗 请她换蕾丝款'),
+                      ] : []),
                     ),
                   ),
 
@@ -432,10 +454,12 @@ window.__ModuleLoader__.load({
                       ),
                     ),
 
-                    // 男主（你）状态：仅现金
-                    h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                      h('span', { style: { fontSize: 12, fontWeight: 700, opacity: 0.85 } }, '🧑 你的钱包'),
-                      h('strong', { style: { fontSize: 14, color: '#ffd97d' } }, `💵 ${state.cash} 元`),
+                    // 男主（你）状态：现金 + 当前服装
+                    h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+                        h('span', { style: { fontSize: 12, fontWeight: 700, opacity: 0.85 } }, '🧑 你的状态'),
+                        h('strong', { style: { fontSize: 13.5, color: '#ffd97d' } }, `💵 ${state.cash} 元`)),
+                      h('div', { style: { fontSize: 11.5, opacity: 0.78 } }, `👕 当前服装：${data.playerOutfitText || '深灰连帽外套 · 纯色居家 T 恤'}`),
                     ),
                   ]
                 })() : null,
