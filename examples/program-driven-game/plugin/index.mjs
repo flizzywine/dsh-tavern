@@ -694,7 +694,7 @@ function createInitialState() {
     ],
     memories: [{ day: 1, text: '第 1 天正午刚搬进合租公寓，林微正在客厅整理插画工具，两人初见还有些拘谨。', tags: ['开局', '合租'] }],
     currentAction: '林微正站在画架旁收拢画笔，略显客气地朝你点点头。',
-    choices: [], pendingForAgent: [], lastAnchorKey: '',
+    choices: [], pendingForAgent: [], lastAnchorKey: '', lastChoiceStep: -1,
     history: [{
       id: 'init', step: 0, kind: 'system', playerText: '第 1 天 12:00 · 陌生合租（阶段 1/4）',
       narration: '正午的阳光洒在客厅沙发上，刚搬来合租的插画师林微正站在画架旁收拢画笔，礼貌地朝你点点头。',
@@ -1053,7 +1053,7 @@ function getValidChoiceSceneTools(state) {
   return list
 }
 
-function buildChoiceAdvisorPrompt(state) {
+function buildChoiceAdvisorTurn(state) {
   const phase = getPhase(state)
   const quests = getPhaseQuests(state)
   const pendingQuests = quests.filter((q) => !state.completedTasks?.[q.id])
@@ -1062,30 +1062,53 @@ function buildChoiceAdvisorPrompt(state) {
   const cyc = getCyclePhase(state.cycleDay)
   const validActions = getValidChoiceActions(state)
   const validTools = getValidChoiceSceneTools(state)
-  const recentChats = (state.history || [])
-    .filter((h) => h.kind === 'chat' || h.step === 0)
-    .slice(-3)
+
+  // 持久化增量 prompt：只写入自上次生成候选项以来的「玩家实际选择 + 最新进展」
+  const sinceStep = Number.isFinite(state.lastChoiceStep) ? state.lastChoiceStep : -1
+  const deltaEntries = (state.history || [])
+    .filter((h) => (h.step ?? 0) > sinceStep)
+    .slice(-8)
     .map((h) => {
+      if (h.step === 0) {
+        const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 60)}」`).join(' ')
+        return `- [开局] ${sp || h.narration || ''}`
+      }
+      if (h.kind === 'ui-action') {
+        const ex = (h.executed || []).join('；')
+        const rj = (h.rejected || []).join('；')
+        return `- [玩家行动] ${h.playerText}${ex ? ` → ${ex}` : ''}${rj ? `（受阻：${rj}）` : ''}`
+      }
       const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 60)}」`).join(' ')
-      return `${h.step > 0 ? `玩家：「${String(h.playerText || '').slice(0, 40)}」 -> ` : ''}${sp}`
+      const ex = (h.executed || []).join('；')
+      return `- [玩家对话] 「${String(h.playerText || '').slice(0, 50)}」${sp ? ` → ${sp}` : ''}${ex ? `（进展：${ex}）` : ''}`
     })
     .filter(Boolean)
 
-  return [
-    `【当前阶段】${phase.badge} · ${phase.title}（好感 ${state.affection}/100，现金 ${state.cash}，时间第 ${state.day} 天 ${formatClock(state.timeMinutes)}）`,
-    `【位置与状态】玩家在「${(SCENES[state.sceneId] || SCENES.living).label}」，林微在「${(SCENES[sch.sceneId] || SCENES.living).label}」（${together ? '同处一室' : '未在一起'}，${sch.activity}）${cyc.feeling ? `；${cyc.feeling}` : ''}`,
-    '【未完成任务（重点引导）】',
+  const anchor = `[第 ${state.day} 天 ${formatClock(state.timeMinutes)} · ${(SCENES[state.sceneId] || SCENES.living).label} · ${phase.title} · 好感 ${state.affection}/100]`
+  const prompt = [
+    anchor,
+    ...(deltaEntries.length
+      ? ['【自上次以来的实际选择与最新进展】', ...deltaEntries]
+      : ['（玩家尚未执行新操作，请求换一批不同思路的候选项，请避开刚才刚给过的重复项）']),
+    '请结合上述进展与末尾最新状态/白名单，调用 submit_choices 提交 3 条候选项。',
+  ].join('\n')
+
+  // 瞬时 context（阅后即焚，不留在历史里膨胀）：当前任务清单 + 实时状态 + 实时白名单
+  const context = [
+    '【实时状态与动作白名单（仅本轮有效，阅后即焚）】',
+    `当前阶段：${phase.badge} · ${phase.title}（好感 ${state.affection}/100，现金 ${state.cash}）`,
+    `位置与状态：玩家在「${(SCENES[state.sceneId] || SCENES.living).label}」，林微在「${(SCENES[sch.sceneId] || SCENES.living).label}」（${together ? '同处一室' : '未在一起'}，${sch.activity}）${cyc.feeling ? `；${cyc.feeling}` : ''}`,
+    '未完成任务（重点引导）：',
     ...(pendingQuests.length
       ? pendingQuests.map((q) => `- [${q.type === 'auto' ? '程序/行为任务' : '对话剧情任务'}] ${q.title}${q.hint ? `（${q.hint}）` : ''}`)
       : ['- 当前阶段任务已全部完成，可自由推进日常互动']),
-    '【最近对话】',
-    ...(recentChats.length ? recentChats : ['- 刚进入场景，尚未展开对话']),
-    '【可执行程序动作白名单（kind="action"）】',
+    '可执行程序动作白名单（kind="action"）：',
     ...(validActions.length ? validActions.map((a) => `- action="${a.action}", target="${a.target}"：${a.desc}`) : ['- 当前无推荐程序动作']),
-    '【可用场景工具白名单（kind="scene_tool"）】',
+    '可用场景工具白名单（kind="scene_tool"）：',
     ...(validTools.length ? validTools.map((t) => `- sceneTool="${t.sceneTool}"：${t.desc}`) : ['- 当前场景无可用专属工具']),
-    '请调用 submit_choices 提交 3 条候选项。',
   ].join('\n')
+
+  return { prompt, context }
 }
 
 function sanitizeChoice(raw, state, validActions, validTools) {
@@ -1296,15 +1319,17 @@ export function apply(ctx) {
         const working = structuredClone(state)
         const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [] }
         fallbackSlot = slot
-        const advisorPrompt = buildChoiceAdvisorPrompt(working)
+        const advisorTurn = buildChoiceAdvisorTurn(working)
         if (typeof tavern.runTask === 'function') {
           try {
             await turnStorage.run(slot, () => tavern.runTask({
-              gameId, member: 'choice-advisor', prompt: advisorPrompt, signal, acceptWithoutText: true,
+              gameId, member: 'choice-advisor', history: 'conversation', fromUser: true,
+              prompt: advisorTurn.prompt, context: advisorTurn.context, signal, acceptWithoutText: true,
             }))
           } finally { if (fallbackSlot === slot) fallbackSlot = null }
         }
         working.choices = slot.choices.length ? slot.choices : buildFallbackChoices(working)
+        working.lastChoiceStep = working.step || 0
         return toCleanJson({ state: working, events: [{ type: 'choices-generated' }] })
       }
 
