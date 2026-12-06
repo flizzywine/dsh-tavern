@@ -376,6 +376,7 @@ const SUBSYSTEMS = [
       if (state.sceneId === 'cafe') return [{
         name: 'order_coffee', signature: 'order_coffee()', desc: '在街角咖啡馆点两杯手冲和甜点（花费 40 现金，好感 +8，耗时 40 分）',
         execute(_p, next, executed, rejected) {
+          if (!isTogether(next)) { rejected.push('林微此刻不在咖啡馆'); return }
           if (next.cash < 40) { rejected.push(`现金不足（需要 40，当前 ${next.cash}）`); return }
           next.cash -= 40
           next.affection = clamp(next.affection + 8, 0, 100)
@@ -387,6 +388,7 @@ const SUBSYSTEMS = [
       if (state.sceneId === 'park') return [{
         name: 'ride_wheel', signature: 'ride_wheel()', desc: '一起坐晚风摩天轮（花费 50 现金，好感 +12，耗时 45 分）',
         execute(_p, next, executed, rejected) {
+          if (!isTogether(next)) { rejected.push('林微此刻不在游乐场'); return }
           if (next.cash < 50) { rejected.push(`现金不足（需要 50，当前 ${next.cash}）`); return }
           next.cash -= 50
           next.affection = clamp(next.affection + 12, 0, 100)
@@ -398,6 +400,7 @@ const SUBSYSTEMS = [
       if (state.sceneId === 'love_hotel') return [{
         name: 'hotel_checkin', signature: 'hotel_checkin()', desc: '在情趣酒店开一间私密情侣套房（花费 180 现金，好感 +18，耗时 90 分）',
         execute(_p, next, executed, rejected) {
+          if (!isTogether(next)) { rejected.push('林微此刻不在情趣酒店'); return }
           if (next.cash < 180) { rejected.push(`现金不足（需要 180，当前 ${next.cash}）`); return }
           next.cash -= 180
           next.affection = clamp(next.affection + 18, 0, 100)
@@ -428,8 +431,8 @@ const SUBSYSTEMS = [
       if (action === 'move' && target === 'bathroom' && sch.sceneId === 'bathroom' && state.stageIndex < 2) {
         return '浴室门反锁着，里面传来哗哗的水声——林微正在洗澡，现在还不能贸然推门'
       }
-      if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear' || action === 'use') && !isTogether(state)) {
-        return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}），没法当面互动或送礼`
+      if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear' || action === 'use' || action === 'invite') && !isTogether(state)) {
+        return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}），没法当面互动、邀约或送礼`
       }
       return null
     },
@@ -1038,12 +1041,12 @@ function getValidChoiceActions(state) {
 
 function getValidChoiceSceneTools(state) {
   const together = isTogether(state)
+  if (!together) return []
   const log = state.interactionLog || {}
   const list = []
   const sceneToolIds = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin'])
   for (const t of getActiveDynamicTools(state)) {
     if (!sceneToolIds.has(t.name)) continue
-    if ((t.name === 'sketch_together' || t.name === 'brew_tea') && !together) continue
     if ((t.name === 'sketch_together' || t.name === 'brew_tea') && log[t.name]?.day === state.day && (log[t.name]?.dailyEffective || 0) >= 1) continue
     if (t.name === 'order_coffee' && state.cash < 40) continue
     if (t.name === 'ride_wheel' && state.cash < 50) continue
