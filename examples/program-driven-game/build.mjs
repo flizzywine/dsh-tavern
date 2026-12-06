@@ -6,7 +6,7 @@ import { writeZipEntries } from '../../tavern-plugin/lib/domain/zip-entries.js'
 import { pluginManifestProblem } from '../../tavern-plugin/lib/domain/plugin-manifest.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const target = process.argv[2] || path.join(here, '同居女友-教学版.dshcard')
+const target = process.argv[2] || path.join(here, '同居女友.dshcard')
 const iconSource = path.join(here, '../dshcard-hello/assets/avra-icon.webp')
 const pluginDir = path.join(here, 'plugin')
 
@@ -18,7 +18,7 @@ const card = {
   spec: 'chara_card_v3',
   spec_version: '3.0',
   data: {
-    name: '同居女友（程序主导型 AI 游戏教学版）',
+    name: '同居女友（林微）',
     description: '程序主导型 AI 游戏（Program as Harness, LLM as Function）教学样板：从陌生合租 → 渐渐熟络 → 心照不宣 → 正式恋爱。程序强控 4 阶段跳转与解锁门槛，正文 Agent 通过末尾临时汇报工具零成本判定剧情进度。',
     personality: '温柔细腻、真实有分寸感的合租插画师林微，随 4 个关系阶段自然递进。',
     scenario: '第 1 天午后，刚搬进合租公寓的客厅。',
@@ -50,7 +50,7 @@ const manifest = {
   formatVersion: 1,
   card: {
     version: '1.0.0',
-    title: '同居女友（程序主导型 AI 游戏教学版）',
+    title: '同居女友（林微）',
     author: 'DSH Tavern Examples',
   },
   requires: { tavernApi: 2 },
