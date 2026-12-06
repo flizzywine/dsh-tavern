@@ -127,8 +127,9 @@ export function registerRequestHooks({
     const decision = await next()
     if (decision.kind === 'reject') return decision
     const chat = await stage('prep.chatRead', () => chatForSession(sessionId))
-    if (chat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
-    if (chat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
+    const playChat = Boolean(chat && isPlayMode(chat.mode || 'story'))
+    if (chat && !playChat) await stage('prep.variables', () => synchronizeTemplateHistory(payload.agent.session, chat, session => sessionStore.flush(session)))
+    if (chat && !playChat) await stage('prep.bodyEdits', () => synchronizeBodyEdits(payload.agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits))
     const prepared = await foregroundStrategies.prepareStep({
       sessionId,
       payload,

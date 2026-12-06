@@ -1678,6 +1678,7 @@ export async function apply(ctx) {
     updateChat,
     readChatRevision,
     synchronizeTemplateHistory: async chat => {
+      if (['story', 'script'].includes(chat?.mode || 'story')) return
       const session = sessionStore.get(chat.sessionId) || agentRegistry.get(chat.sessionId)?.session
       if (session) await synchronizeTemplateHistory(session, chat, session => sessionStore.flush(session))
     },
@@ -3958,6 +3959,7 @@ export async function apply(ctx) {
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
   const { regenerate: nativeRegenBody, regenerateWithProvider, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
+    chatBackedPlay: true,
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
@@ -4055,6 +4057,7 @@ export async function apply(ctx) {
     finally { clearLiveDamperState(id) }
   }
   const bodyEditor = createBodyEditor({
+    chatBackedPlay: true,
     // Story editing resolves an absolute row/UID and must not read a sparse
     // request-hook window that can omit the selected floor.
     chats: { forSession: chatForSession, update: updateChat, patch: patchChat },
@@ -4076,6 +4079,7 @@ export async function apply(ctx) {
   })
 
   const messageDeletion = createMessageDeletion({
+    chatBackedPlay: true,
     // Deletion resolves absolute story indices and may follow a persisted UID
     // across the whole history; request-hook bounded projections are not writable
     // Chat reads and can omit the selected row.

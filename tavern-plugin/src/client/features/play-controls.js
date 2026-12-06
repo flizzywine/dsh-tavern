@@ -1475,11 +1475,13 @@
 			}, [props.sessionId, latestMessageId, running, backgroundRevision]);
 			// Background Agent sessions have no row plan: their rolled-back turns hide whole.
 			const backgroundTurnsRevision = backgroundTurns.join(",");
-			// The row plan decides which rows show (Wiki「设计：transcript-row-plan」).
-			// Immutable and keyed by turn: a changed plan is a new object, never serialized here.
-			const transcriptTurns = suppressionState.view && suppressionState.view.transcriptTurns || null;
-			const transcriptFrom = suppressionState.view ? suppressionState.view.transcriptFrom : null;
+			const isBackgroundSession = String(props.sessionId || "").startsWith("background-");
+			// 游玩会话主聊天区已完全由 Story Transcript 接管，短路 DOM 行计划隐藏逻辑与 MutationObserver。
+			const isPlaySession = !isBackgroundSession && isPlayMode(suppressionState.view && suppressionState.view.mode);
+			const transcriptTurns = isPlaySession ? null : (suppressionState.view && suppressionState.view.transcriptTurns || null);
+			const transcriptFrom = isPlaySession ? null : (suppressionState.view ? suppressionState.view.transcriptFrom : null);
 			React.useEffect(function () {
+				if (isPlaySession) return;
 				let frame = null;
 				function applyProjectionState() {
 					frame = null;
@@ -1503,7 +1505,7 @@
 				});
 				observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-chat-flow-kind", "data-chat-turn", "data-turn-tail"] });
 				return function () { observer.disconnect(); if (frame !== null) window.cancelAnimationFrame(frame); };
-			}, [props.sessionId, latestMessageId, running, backgroundTurnsRevision, transcriptTurns, transcriptFrom]);
+			}, [props.sessionId, latestMessageId, running, backgroundTurnsRevision, transcriptTurns, transcriptFrom, isPlaySession]);
 			return null;
 		}
         const { CandidateQuestion, CandidateGuidePanel, RegenPanel } = createPlayInteractionPanels({
