@@ -200,7 +200,11 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   const checkExpiry = (p, c) => selfHosted(p) ? SELF_HOSTED_CHECK_MS : ['error','offline'].includes(c.status) ? OFFLINE_CHECK_MS : Infinity
   const checkOf = (p, revision) => { const c = checks.get(p.id); return c?.revision === revision && Date.now() - c.at <= checkExpiry(p, c) ? c : null }
   const remember = (p, result) => { const {status, message} = checkOutcome(p, result); checks.set(p.id, { revision:hash(p), status, ...(message ? {message} : {}), voiceCount:result.voices.length, at:Date.now() }); changed() }
-  // Typed secrets win; otherwise reuse the stored credential of the same saved service. Never returned.
+  // Every kind with an API Key field needs one to connect; only 自定义协议 says itself whether its requests carry it.
+  const keyRequired = kind => kind !== 'openai-compatible' && providerKind(kind).fields.some(f => f.secret)
+  // Typed secrets win; otherwise reuse the stored credential (or the optional Fish env key) of the same saved service. A
+  // service not saved yet has only what was typed: its form shows an empty key, so 测试 (probe) says it is missing, as 添加 does.
+  // Never returned.
   async function draftSecrets(kind, id, given = {}, config) {
     const result = {}, c = credentials()
     for (const f of providerKind(kind).fields.filter(f => f.secret)) {
@@ -209,7 +213,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const saved = get().providers.find(p => p.id === id && p.kind === kind)
       // A changed endpoint must never inherit another server's stored or environment key.
       const sameEndpoint = saved && (!config || (saved.config.url || '') === (config.url || ''))
-      const value = typed !== undefined ? typed : (sameEndpoint ? (await c?.resolve(credentialRef(id,f.key)))?.value : undefined) || envKey(config ? {kind,config} : saved)
+      const value = typed !== undefined ? typed : sameEndpoint ? (await c?.resolve(credentialRef(id,f.key)))?.value || envKey(saved) : undefined
       result[f.key] = value
     }
     return result
@@ -425,7 +429,10 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const typed = Object.values(input.secrets || {}).some(Boolean)
       const savedAtStart = get().providers.find(s => s.id === input.id)
       const capabilities = savedAtStart?.kind === p.kind && canonical(savedAtStart.config) === canonical(p.config) ? registrations.get(input.id)?.capabilities : undefined
-      const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config), { error, ...result } = await check(p, secret)
+      const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config)
+      // The form's 测试 follows the rule of 添加 (save): with no key there is no request and no 可用.
+      if (keyRequired(p.kind) && !secret.key) return { status:'credentials-required', message:'请填写 API Key', voices:[], models:[], source:'none' }
+      const { error, ...result } = await check(p, secret)
       const saved = get().providers.find(s => s.id === input.id)
       if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret, capabilities); remember(saved, {...result, error}) }
       return result
