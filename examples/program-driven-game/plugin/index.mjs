@@ -1605,12 +1605,75 @@ export function apply(ctx) {
         const after = res.state
         after.step = nextStep
         after.choices = []
-        if (res.executed.length) after.pendingForAgent = [...(state.pendingForAgent || []), ...res.executed].slice(-5)
-        after.history = [
+
+        // 与林微的互动/共同活动/送礼/换装/邀约/发消息：程序先算好数值，再交由林微演出 Agent 给出实时回应
+        const LLM_REACT_TOOLS = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin', 'send_msg'])
+        const LLM_REACT_ACTIONS = new Set(['use', 'wear', 'pat', 'hold_hand', 'hug', 'invite'])
+        const shouldReact = res.rejected.length === 0 && res.executed.length > 0 && (
+          (payload.sceneTool && LLM_REACT_TOOLS.has(payload.sceneTool)) ||
+          (payload.action && LLM_REACT_ACTIONS.has(payload.action))
+        )
+
+        if (!shouldReact) {
+          if (res.executed.length) after.pendingForAgent = [...(state.pendingForAgent || []), ...res.executed].slice(-5)
+          after.history = [
+            ...(state.history || []).slice(-39),
+            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: false },
+          ]
+          return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
+        }
+
+        const iso = buildIsolatedContext(after)
+        const slot = { state: after, executed: [...res.executed], rejected: [...res.rejected], speeches: [], narration: '', choices: [] }
+        fallbackSlot = slot
+        const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
+        const anchorKey = `${after.day}|${after.sceneId}|${after.stageIndex}`
+        const anchorLine = anchorKey !== state.lastAnchorKey ? `[第 ${after.day} 天 ${formatClock(after.timeMinutes)} · ${(SCENES[after.sceneId] || SCENES.living).label} · ${getPhase(after).title}]` : ''
+        const actionDesc = payload.label || payload.action || payload.sceneTool
+        const persistedPrompt = [
+          anchorLine,
+          ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
+          `（玩家执行互动：${actionDesc}；程序已结算：${res.executed.join('；')}）`,
+        ].filter(Boolean).join('\n')
+        const ephemeralContext = [
+          '【实时状态与本轮演出要求（仅本轮有效，阅后即焚）】',
+          iso.perceptionBlock,
+          ...(iso.sceneToolsBlock ? ['当前子系统临时工具（通过 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
+          payload.sceneTool === 'send_msg'
+            ? '【注意】玩家刚用手机给你发了消息且程序已结算；请不要重复调用 send_msg，直接用 speak 给出林微在手机里回复的台词。'
+            : '【注意】本轮互动与数值已由程序结算完毕，请不要重复调用刚才的动作/道具工具；请直接用 speak 给出林微当下自然的神态旁白与回应台词（如顺带满足当前剧情任务可调用 complete_quest）。',
+        ].join('\n')
+
+        let resText = ''
+        try {
+          const llmRes = await turnStorage.run(slot, async () => {
+            if (typeof tavern.runTask === 'function') {
+              return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, context: ephemeralContext, signal, acceptWithoutText: true })
+            }
+            if (typeof agent === 'function') {
+              return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: `${ephemeralContext}\n\n${persistedPrompt}` })
+            }
+            return { text: '' }
+          })
+          resText = llmRes?.text || ''
+        } finally { if (fallbackSlot === slot) fallbackSlot = null }
+
+        const finalState = slot.state
+        evaluateStoryProgress(finalState, slot.executed)
+        if (!slot.speeches.length && resText.trim()) {
+          slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
+        }
+        if (payload.sceneTool === 'send_msg' && slot.speeches[0]?.text) {
+          finalState.phoneMessages = [...(finalState.phoneMessages || []), { id: `m-r-${Date.now() % 10000}`, from: '林微', to: '你', time: formatClock(finalState.timeMinutes).slice(0, 5), text: slot.speeches[0].text }].slice(-16)
+        }
+        finalState.choices = []
+        finalState.pendingForAgent = []
+        finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
+        finalState.history = [
           ...(state.history || []).slice(-39),
-          { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: false },
+          { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText: actionDesc, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },
         ]
-        return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
+        return toCleanJson({ state: finalState, events: [{ type: 'step-completed', step: nextStep, usedAi: true }] })
       }
 
       // 语言输入：事实留存进 prompt，各子系统实时状态与临时工具汇总进末尾 context

@@ -140,7 +140,19 @@ window.__ModuleLoader__.load({
 
           if (!state || !scene || !stage || !catalog) return h('div', { className: 'rg-lobby' }, '正在载入…')
 
-          const actBtn = (payload) => { if (!busy) advance({ kind: 'ui-action', ...payload }) }
+          const LLM_REACT_TOOLS = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin', 'send_msg'])
+          const LLM_REACT_ACTIONS = new Set(['use', 'wear', 'pat', 'hold_hand', 'hug', 'invite'])
+          const actBtn = (payload) => {
+            if (busy) return
+            const willReact = (payload.sceneTool && LLM_REACT_TOOLS.has(payload.sceneTool)) || (payload.action && LLM_REACT_ACTIONS.has(payload.action))
+            if (willReact) {
+              setPendingUserText(payload.label || payload.action || payload.sceneTool || '')
+              setPendingMode('chat')
+            } else {
+              setPendingMode('ui')
+            }
+            advance({ kind: 'ui-action', ...payload })
+          }
           const sendChat = (textArg) => {
             const text = String(textArg ?? draft).trim()
             if (!text || busy) return
@@ -237,7 +249,7 @@ window.__ModuleLoader__.load({
                     )
                   }),
                   busy && pendingUserText ? h('div', { className: 'rg-user' }, pendingUserText) : null,
-                  busy && pendingMode !== 'choices' && pendingMode !== 'moments' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
+                  busy && pendingMode === 'chat' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
                   h('div', { ref: endRef }),
                 ),
               ),
@@ -680,7 +692,7 @@ window.__ModuleLoader__.load({
                                   h('div', { className: 'rg-phone-composer' },
                                     h('input', {
                                       className: 'rg-phone-input', value: phoneDraft, disabled: busy,
-                                      placeholder: '发消息（0 LLM，好感+2）…',
+                                      placeholder: '给林微发消息（她会即时回复）…',
                                       onChange: (e) => setPhoneDraft(e.target.value),
                                       onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); sendPhoneMsg() } },
                                     }),
