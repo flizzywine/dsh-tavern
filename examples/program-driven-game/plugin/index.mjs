@@ -10,6 +10,7 @@ export const inject = ['tavern']
 const SCENES = {
   living: { id: 'living', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
   kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
+  shop: { id: 'shop', label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
   cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
   park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
 }
@@ -33,6 +34,10 @@ const CLOTHING = {
     { id: 'tee', name: '纯白短袖 T 恤', unlockStage: 0 },
     { id: 'knit', name: '雾蓝软针织衫', unlockStage: 0 },
     { id: 'dress', name: '碎花连衣裙', unlockStage: 1 },
+  ],
+  inner: [
+    { id: 'cotton', name: '素白纯棉款', unlockStage: 0 },
+    { id: 'lace_lingerie', name: '酒红蕾丝情趣内衣', unlockStage: 2 },
   ],
   acc: [
     { id: 'socks', name: '白色中筒棉袜', unlockStage: 0 },
@@ -77,19 +82,50 @@ const QUESTS = [
 
 const ITEMS = {
   tea: {
-    id: 'tea', name: '温热桂花茶', price: 30, desc: '体力 +20，好感 +4（生理期翻倍 +8）',
+    id: 'tea', category: '日常', name: '温热桂花茶', price: 30, unlockStage: 0, desc: '递给她暖胃（好感 +4，生理期翻倍 +8）',
     apply(state) {
       const bonus = getCyclePhase(state.cycleDay).id === 'period' ? 8 : 4
-      state.energy = clamp(state.energy + 20, 0, 100)
       state.affection = clamp(state.affection + bonus, 0, 100)
-      return bonus > 4 ? `递给她一杯温热桂花茶，生理期喝热的格外受用（体力 +20，好感 +${bonus}）` : `递给她一杯温热桂花茶（体力 +20，好感 +${bonus}）`
+      return bonus > 4 ? `递给她一杯温热桂花茶，生理期喝热的格外受用（好感 +${bonus}）` : `递给她一杯温热桂花茶（好感 +${bonus}）`
     },
   },
   cake: {
-    id: 'cake', name: '草莓千层蛋糕', price: 60, desc: '送她甜点（好感 +10）',
+    id: 'cake', category: '日常', name: '草莓千层蛋糕', price: 60, unlockStage: 0, desc: '送她甜点（好感 +10）',
     apply(state) {
       state.affection = clamp(state.affection + 10, 0, 100)
       return '把草莓千层蛋糕推到她面前，她眼睛亮了一下（好感 +10）'
+    },
+  },
+  perfume: {
+    id: 'perfume', category: '日常', name: '雪松淡香水', price: 120, unlockStage: 1, desc: '送她清雅木质香（熟悉阶段起，好感 +14）',
+    apply(state) {
+      state.affection = clamp(state.affection + 14, 0, 100)
+      return '送给她一瓶雪松淡香水，她轻轻喷在手腕上笑了（好感 +14）'
+    },
+  },
+  dress_gift: {
+    id: 'dress_gift', category: '服装', name: '碎花连衣裙礼盒', price: 140, unlockStage: 1, desc: '送她新裙子并换上（熟悉阶段起，好感 +12）',
+    apply(state) {
+      state.outfit = { ...(state.outfit || {}), top: 'dress' }
+      state.affection = clamp(state.affection + 12, 0, 100)
+      return '她收下礼盒换上了「碎花连衣裙」，在你面前轻轻转了个圈（好感 +12）'
+    },
+  },
+  lace_lingerie: {
+    id: 'lace_lingerie', category: '私密', name: '酒红蕾丝情趣内衣', price: 220, unlockStage: 2, intimate: true, desc: '私密贴身礼物（暧昧阶段起，收下并更新贴身服装，好感 +16）',
+    apply(state) {
+      state.outfit = { ...(state.outfit || {}), inner: 'lace_lingerie' }
+      state.mood = 'shy'
+      state.affection = clamp(state.affection + 16, 0, 100)
+      return '她耳根通红地收下了「酒红蕾丝情趣内衣」，小声说晚上换给你看（贴身服装已更新，好感 +16）'
+    },
+  },
+  intimate_toy: {
+    id: 'intimate_toy', category: '私密', name: '温热香薰精油与私密情趣礼盒', price: 260, unlockStage: 3, intimate: true, desc: '恋人专属私密情趣用品（正式恋爱阶段，生理期婉拒，好感 +20）',
+    apply(state) {
+      state.mood = 'sweet'
+      state.affection = clamp(state.affection + 20, 0, 100)
+      return '递给她私密情趣礼盒，她红着脸靠进你怀里低声应下（好感 +20）'
     },
   },
 }
@@ -100,7 +136,7 @@ const CATALOG = {
   scenes: SCENES,
   schedule: LINWEI_SCHEDULE.map(({ range, sceneId, activity }) => ({ range, sceneId, activity })),
   clothing: CLOTHING,
-  items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, price: v.price, desc: v.desc }])),
+  items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, category: v.category, name: v.name, price: v.price, unlockStage: v.unlockStage, intimate: Boolean(v.intimate), desc: v.desc }])),
   stages: PHASES.map((ph) => ({
     index: ph.index, id: ph.id, title: ph.title, badge: ph.badge, unlockHint: ph.unlockHint,
     tasks: QUESTS.filter((q) => q.phaseIndex === ph.index).map((q) => ({ id: q.id, type: q.type, title: q.title })),
@@ -134,7 +170,8 @@ function getCyclePhase(cycleDay) {
 function describeOutfit(outfit = {}) {
   const findName = (slot, id) => (CLOTHING[slot] || []).find((c) => c.id === id)?.name || ''
   const outer = outfit.outer && outfit.outer !== 'none' ? findName('outer', outfit.outer) : ''
-  return [outer || '未穿外套', findName('top', outfit.top || 'tee'), findName('acc', outfit.acc || 'socks')].filter(Boolean).join(' · ')
+  const inner = outfit.inner && outfit.inner !== 'cotton' ? `内搭${findName('inner', outfit.inner)}` : ''
+  return [outer || '未穿外套', findName('top', outfit.top || 'tee'), inner, findName('acc', outfit.acc || 'socks')].filter(Boolean).join(' · ')
 }
 
 function getPlannedScheduleSlot(state) {
@@ -173,30 +210,25 @@ const isTogether = (state) => { const sch = getLinweiSchedule(state); return !sc
 // ============================================================================
 
 const SUBSYSTEMS = [
-  // 子系统 1：时空系统（时钟、地点、场景专属工具、男主体力体感）
+  // 子系统 1：时空系统（时钟、地点、场景专属工具）
   {
     id: 'time-space',
     injectPrompt(state) {
       const playerScene = SCENES[state.sceneId] || SCENES.living
       const sch = getLinweiSchedule(state)
       const linweiScene = SCENES[sch.sceneId] || SCENES.living
-      const lines = [
-        isTogether(state)
-          ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你和林微同在【${playerScene.label}】，林微正在：${sch.activity}。`
-          : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你独自在【${playerScene.label}】；林微此刻不在身边，她按日程在【${linweiScene.label}】（${sch.activity}）。注意：未同处一室时禁止面对面互动，只能通过手机联系或描述独处情景。`,
-      ]
-      if (state.energy < 30) lines.push('- 男主体感：看起来有些疲惫，适合喝杯热茶或早点休息。')
-      return lines.join('\n')
+      return isTogether(state)
+        ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你和林微同在【${playerScene.label}】，林微正在：${sch.activity}。`
+        : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你独自在【${playerScene.label}】；林微此刻不在身边，她按日程在【${linweiScene.label}】（${sch.activity}）。注意：未同处一室时禁止面对面互动，只能通过手机联系或描述独处情景。`
     },
     getTools(state) {
       if (state.phoneOpen) return []
       if (state.sceneId === 'kitchen') return [{
-        name: 'brew_tea', signature: 'brew_tea()', desc: '在厨房泡两杯热桂花茶（体力 +15，好感 +5，耗时 20 分）',
+        name: 'brew_tea', signature: 'brew_tea()', desc: '在厨房泡两杯热桂花茶（好感 +5，耗时 20 分）',
         execute(_p, next, executed) {
-          next.energy = clamp(next.energy + 15, 0, 100)
           next.affection = clamp(next.affection + 5, 0, 100)
           next.currentAction = '在厨房煮好两杯桂花茶，端到她手边'
-          executed.push('一起泡了热桂花茶（体力 +15，好感 +5）')
+          executed.push('一起泡了热桂花茶（好感 +5）')
           advanceClock(next, 20, executed)
         },
       }]
@@ -230,13 +262,9 @@ const SUBSYSTEMS = [
   {
     id: 'schedule',
     beforeAction(action, target, state) {
-      if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear') && !isTogether(state)) {
+      if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear' || action === 'use') && !isTogether(state)) {
         const sch = getLinweiSchedule(state)
-        return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}）`
-      }
-      if (action === 'use' && target === 'cake' && !isTogether(state)) {
-        const sch = getLinweiSchedule(state)
-        return `林微不在身边（她此刻在「${SCENES[sch.sceneId]?.label}」），没法当面送蛋糕`
+        return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}），没法当面互动或送礼`
       }
       return null
     },
@@ -287,6 +315,7 @@ const SUBSYSTEMS = [
       if (getCyclePhase(state.cycleDay).id !== 'period') return null
       if (action === 'wear' && target === 'outer:none') return '她正处于生理期有些怕冷，拢紧了外套没有脱下'
       if (action === 'invite' && (target === 'cafe' || target === 'park')) return '她正处于生理期有些怕冷，婉拒了出门，想留在家里休息'
+      if (action === 'use' && target === 'intimate_toy') return '她正处于生理期身体不太舒服，红着脸轻声婉拒了现在用这个'
       return null
     },
     injectPrompt(state) {
@@ -318,6 +347,10 @@ const SUBSYSTEMS = [
         const [slot, itemId] = target.split(':')
         const def = (CLOTHING[slot] || []).find((c) => c.id === itemId)
         if (def && state.stageIndex < def.unlockStage) return `「${def.name}」需达到【${PHASES[def.unlockStage].title}】阶段后解锁`
+      }
+      if (action === 'use' && ITEMS[target] && state.stageIndex < (ITEMS[target].unlockStage || 0)) {
+        const def = ITEMS[target]
+        return `现在送「${def.name}」还太唐突了（需达到【${PHASES[def.unlockStage].title}】阶段）`
       }
       if (action === 'pat' || action === 'hold_hand' || action === 'hug') {
         const req = action === 'pat' ? { phase: 0, aff: 10, label: '轻拍肩膀' } : action === 'hold_hand' ? { phase: 2, aff: 55, label: '牵起她的手' } : { phase: 3, aff: 80, label: '轻轻拥抱她' }
@@ -360,7 +393,35 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 7：手机虚拟场景（锁屏时 0 字隔离 + 0 工具；解锁时挂载信息/朋友圈工具）
+  // 子系统 7：物品与商店模块（在商店场景挂载 buy_item；平时 0 字隔离）
+  {
+    id: 'inventory',
+    beforeAction(action, _target, state) {
+      if (action === 'buy' && state.sceneId !== 'shop') return '需要先前往【街区商店】才能购买商品'
+      return null
+    },
+    getTools(state) {
+      if (state.phoneOpen || state.sceneId !== 'shop') return []
+      return [{
+        name: 'buy_item',
+        signature: `buy_item({ itemId: ${Object.keys(ITEMS).map((k) => `"${k}"`).join('|')} })`,
+        desc: '在街区商店购买礼物、服装或私密用品（扣除现金并放入背包）',
+        execute(params, next, executed, rejected) {
+          const def = ITEMS[params?.itemId]
+          if (!def) { rejected.push(`商店没有商品「${params?.itemId}」`); return }
+          if (next.cash < def.price) { rejected.push(`现金不足（需 ${def.price}，当前 ${next.cash}）`); return }
+          next.cash -= def.price
+          const row = (next.inventory || []).find((i) => i.id === def.id)
+          if (row) row.qty += 1
+          else next.inventory.push({ id: def.id, qty: 1 })
+          executed.push(`在街区商店购入「${def.name}」（现金 -${def.price}）`)
+          advanceClock(next, 10, executed)
+        },
+      }]
+    },
+  },
+
+  // 子系统 8：手机虚拟场景（锁屏时 0 字隔离 + 0 工具；解锁时挂载信息/朋友圈工具）
   {
     id: 'phone',
     injectPrompt(state) {
@@ -428,8 +489,8 @@ function createInitialState() {
     step: 0, day: 1, timeMinutes: 720, lastTimeNotifyAbs: 1 * 1440 + 720, lastTimeSlot: '午后',
     stageIndex: 0, sceneId: 'living', linweiSceneId: 'living', visitedScenes: { living: true },
     togetherUntil: 0, togetherSceneId: '', stayReason: '', customSchedules: [], phoneOpen: false,
-    affection: 15, energy: 75, cash: 150, mood: 'polite', cycleDay: 27,
-    outfit: { outer: 'cardigan', top: 'tee', acc: 'socks' },
+    affection: 15, cash: 240, mood: 'polite', cycleDay: 27,
+    outfit: { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' },
     completedTasks: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [{ id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' }],
@@ -456,7 +517,6 @@ function advanceClock(next, mins, executed) {
   if (!delta) return
   const prevSlot = next.lastTimeSlot || getTimeSlotLabel(next.timeMinutes ?? 720)
   const total = (next.timeMinutes ?? 720) + delta
-  next.energy = clamp(next.energy - Math.round((delta / 60) * 8), 0, 100)
   let crossedDay = false
   if (total >= 1440) {
     next.day += 1
@@ -601,11 +661,10 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   if (actKey === 'sleep') {
     const cur = next.timeMinutes ?? 720
     const delta = cur < 540 ? 540 - cur : 1440 - cur + 540
-    next.energy = clamp(next.energy + 60, 0, 100)
     next.togetherUntil = 0
     next.togetherSceneId = ''
     next.stayReason = ''
-    executed.push('各自回房睡到明早 09:00（体力 +60）')
+    executed.push('各自回房睡到明早 09:00')
     advanceClock(next, delta, executed)
     next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
     return { state: next, executed, rejected, mode: 'rule' }
