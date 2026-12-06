@@ -372,8 +372,8 @@ const SUBSYSTEMS = [
       const sch = getLinweiSchedule(state)
       const linweiScene = SCENES[sch.sceneId] || SCENES.living
       return isTogether(state)
-        ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你和林微同在【${playerScene.label}】，林微正在：${sch.activity}。`
-        : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你独自在【${playerScene.label}】；林微此刻不在身边，她按日程在【${linweiScene.label}】（${sch.activity}）。注意：未同处一室时禁止面对面互动，只能通过手机联系或描述独处情景。`
+        ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你（林微）和主角同在【${playerScene.label}】，你正在：${sch.activity}。`
+        : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你（林微）此刻独自在【${linweiScene.label}】（${sch.activity}），主角不在你身边。你看不到也不知晓主角此刻身处哪个房间或去了哪里（除非他主动告诉你）；未同处一室时禁止面对面互动，只能通过手机回复或描写你自己的视角。`
     },
     getTools(state) {
       if (state.phoneOpen) return []
@@ -711,7 +711,10 @@ function buildPromptDiff(state) {
     const curText = String(s.injectPrompt?.(state) || '').trim()
     let sig = curText
     if (s.id === 'time-space') {
-      sig = `${state.day}|${getTimeSlotLabel(state.timeMinutes)}|${state.sceneId}|${sch.sceneId}|${isTogether(state)}`
+      const together = isTogether(state)
+      sig = together
+        ? `${state.day}|${getTimeSlotLabel(state.timeMinutes)}|together|${state.sceneId}`
+        : `${state.day}|${getTimeSlotLabel(state.timeMinutes)}|away|${sch.sceneId}`
     } else if (s.id === 'story-phase') {
       sig = `${state.stageIndex}`
     }
@@ -1305,6 +1308,14 @@ function buildFallbackMoments(state, playerPostText = '') {
   return { posts: [pick], reactions: [] }
 }
 
+function appendFallbackSpeech(slot, resText, finalState) {
+  const extra = String(resText || '').trim()
+  if (!extra) return
+  const already = slot.speeches.some((s) => s.text && (s.text === extra || s.text.includes(extra) || extra.includes(s.text)))
+  if (already) return
+  slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: extra.slice(0, 240) })
+}
+
 export function apply(ctx) {
   const tavern = ctx.tavern
   if (!tavern || !tavern.capabilities?.gameMode) return
@@ -1645,7 +1656,14 @@ export function apply(ctx) {
         )
 
         if (!shouldReact) {
-          if (res.executed.length) after.pendingForAgent = [...(state.pendingForAgent || []), ...res.executed].slice(-5)
+          // 角色视野隔离：林微不在场时，主角独自移动/打工/购物/独处/开关手机等行为绝不泄露给林微
+          const perceivableByLinwei = res.rejected.length === 0 && (
+            payload.sceneTool === 'like_moment' ||
+            (isTogether(after) && payload.action !== 'toggle_phone' && payload.action !== 'buy')
+          )
+          if (perceivableByLinwei && res.executed.length) {
+            after.pendingForAgent = [...(state.pendingForAgent || []), ...res.executed].slice(-5)
+          }
           after.history = [
             ...(state.history || []).slice(-39),
             { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: false },
@@ -1686,11 +1704,13 @@ export function apply(ctx) {
 
         const finalState = slot.state
         evaluateStoryProgress(finalState, slot.executed)
-        if (!slot.speeches.length && resText.trim()) {
-          slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
-        }
-        if (payload.sceneTool === 'send_msg' && slot.speeches[0]?.text) {
-          finalState.phoneMessages = [...(finalState.phoneMessages || []), { id: `m-r-${Date.now() % 10000}`, from: '林微', to: '你', time: formatClock(finalState.timeMinutes).slice(0, 5), text: slot.speeches[0].text }].slice(-16)
+        appendFallbackSpeech(slot, resText, finalState)
+        if (payload.sceneTool === 'send_msg' && slot.speeches.length) {
+          const replyTime = formatClock(finalState.timeMinutes).slice(0, 5)
+          const addedMsgs = slot.speeches
+            .filter((s) => s.text)
+            .map((s, i) => ({ id: `m-r-${Date.now() % 10000}-${i}`, from: '林微', to: '你', time: replyTime, text: s.text }))
+          finalState.phoneMessages = [...(finalState.phoneMessages || []), ...addedMsgs].slice(-16)
         }
         finalState.choices = []
         finalState.pendingForAgent = []
@@ -1735,9 +1755,7 @@ export function apply(ctx) {
       const finalState = slot.state
       if (getAbsMinutes(finalState) === getAbsMinutes(state)) advanceClock(finalState, 5, slot.executed)
       evaluateStoryProgress(finalState, slot.executed)
-      if (!slot.speeches.length && resText.trim()) {
-        slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
-      }
+      appendFallbackSpeech(slot, resText, finalState)
       finalState.choices = []
       finalState.pendingForAgent = []
       finalState.injectedSnapshots = diff.nextSnapshots
