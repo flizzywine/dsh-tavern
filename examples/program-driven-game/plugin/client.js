@@ -425,6 +425,13 @@ window.__ModuleLoader__.load({
                           }),
                         ),
                       )),
+                    data.nextAppointment
+                      ? h('button', {
+                          className: 'rg-btn rg-btn-primary',
+                          disabled: busy,
+                          onClick: () => actBtn({ action: 'wait_until', target: data.nextAppointment.id, label: `等到 ${data.nextAppointment.time} 的约定（${data.nextAppointment.title}）` }),
+                        }, `⏰ 等到 ${data.nextAppointment.time}（约定：${data.nextAppointment.title} · +${data.nextAppointment.waitMins}分）`)
+                      : null,
                     h('div', { style: { display: 'grid', gridTemplateColumns: (scene.area || 'home') === 'home' && state.sceneId !== 'toilet' && state.sceneId !== 'bathroom' ? '1fr 1fr' : '1fr', gap: 6 } },
                       state.sceneId !== 'toilet' && state.sceneId !== 'bathroom'
                         ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wait', label: '发呆一会儿（+30 分）' }) }, '⏳ 发呆（+30分）')

@@ -982,13 +982,51 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  if (actKey === 'wait') {
-    advanceClock(next, 30, executed)
+  if (actKey === 'wait' || actKey === 'wait_until') {
+    const nowAbs = getAbsMinutes(next)
+    const upcomingCustom = (next.customSchedules || [])
+      .map((c) => ({ ...c, abs: c.day * 1440 + c.timeMinutes }))
+      .filter((c) => c.abs > nowAbs)
+      .sort((a, b) => a.abs - b.abs)
+
+    if (actKey === 'wait_until') {
+      const targetAppt = upcomingCustom.find((c) => c.id === tgt) || upcomingCustom[0]
+      if (!targetAppt || targetAppt.day !== next.day) {
+        rejected.push('今天没有尚未到点的约定日程')
+        return { state: next, executed, rejected, mode: 'rule' }
+      }
+      const delta = targetAppt.abs - nowAbs
+      advanceClock(next, delta, executed)
+      if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== next.sceneId) {
+        next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
+      }
+      const hhmm = fmtHM(targetAppt.timeMinutes)
+      const label = SCENES[targetAppt.sceneId]?.label || targetAppt.sceneId
+      next.currentAction = `等到约定时间 ${hhmm}（${label} · ${targetAppt.title}）`
+      executed.push(`⏰ 准时等到约定时间 ${hhmm}（${label} · ${targetAppt.title}，等待 ${delta} 分）`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+
+    // 常规发呆（+30分）：遇到约定日程到点或林微刚出洗手间时自动截断，避免跳过关键时间点
+    let delta = 30
+    let stopReason = ''
+    const nextAppt = upcomingCustom[0]
+    if (nextAppt && nextAppt.abs - nowAbs < delta) {
+      delta = nextAppt.abs - nowAbs
+      const hhmm = fmtHM(nextAppt.timeMinutes)
+      const label = SCENES[nextAppt.sceneId]?.label || nextAppt.sceneId
+      stopReason = `⏰ 已到约定时间 ${hhmm}（${label} · ${nextAppt.title}），自动停止发呆（经过 ${delta} 分）`
+    }
+    if (next.toiletUntil && next.toiletUntil > nowAbs && (next.toiletUntil - nowAbs) < delta) {
+      delta = next.toiletUntil - nowAbs
+      stopReason = `🚽 等到林微从洗手间出来（经过 ${delta} 分）`
+    }
+    advanceClock(next, delta, executed)
     if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== next.sceneId) {
       next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
     }
-    next.currentAction = '你静静发了半小时呆，看着窗外光线慢慢变化'
-    executed.push('发呆了 30 分钟')
+    next.currentAction = stopReason || `你静静发了 ${delta} 分钟呆，看着窗外光线慢慢变化`
+    executed.push(stopReason || `发呆了 ${delta} 分钟`)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
@@ -1954,12 +1992,21 @@ export function apply(ctx) {
       const sch = getLinweiSchedule(state)
       const travelMins = Object.fromEntries(Object.keys(SCENES).map((id) => [id, getTravelMinutes(state.sceneId, id)]))
       const dailySchedule = Array.isArray(state.dailySchedule) && state.dailySchedule.length ? state.dailySchedule : generateDailySchedule(state.cycleDay)
+      const nowAbs = getAbsMinutes(state)
+      const nextApptRaw = (state.customSchedules || [])
+        .map((c) => ({ ...c, abs: c.day * 1440 + c.timeMinutes }))
+        .filter((c) => c.day === state.day && c.abs > nowAbs)
+        .sort((a, b) => a.abs - b.abs)[0] || null
+      const nextAppointment = nextApptRaw
+        ? { id: nextApptRaw.id, time: fmtHM(nextApptRaw.timeMinutes), sceneId: nextApptRaw.sceneId, sceneLabel: SCENES[nextApptRaw.sceneId]?.label || nextApptRaw.sceneId, title: nextApptRaw.title, waitMins: nextApptRaw.abs - nowAbs }
+        : null
       return toCleanJson({
         state,
         clock: formatClock(state.timeMinutes ?? 720),
         scene: SCENES[state.sceneId] || SCENES.living,
         travelMins,
         dailySchedule,
+        nextAppointment,
         linweiScene: SCENES[sch.sceneId] || SCENES.living,
         linweiSchedule: sch,
         together: isTogether(state),
