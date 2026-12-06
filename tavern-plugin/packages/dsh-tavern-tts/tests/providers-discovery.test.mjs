@@ -434,9 +434,11 @@ test('custom Fish never inherits a cloud environment key or cloud catalogue', as
   services.sync()
   assert.equal((await services.list())[0].secrets.key.configured,false)
   assert.deepEqual(services.listRecommendedFishVoices({serviceId:'custom'}).voices,[])
+  // every Fish service needs its own key: 测试 without one says so before any request (the cloud env key is not lent)
   const result = await services.probe({id:'custom',kind:'fish-audio',config:settings.providers[0].config})
-  assert.equal(result.status,'connected'); assert.equal(result.models[0].id,'server-model')
+  assert.equal(result.status,'credentials-required')
   assert.ok(calls.every(c => c.headers.Authorization === undefined && c.url.endsWith('/v1/info')))
+  assert.equal((await services.probe({id:'custom',kind:'fish-audio',config:settings.providers[0].config,secrets:{key:'server-token'}})).models[0].id,'server-model')
 })
 
 test('keyless Fish cloud rejection remains an actionable authentication error, not a local credential gate', async () => {

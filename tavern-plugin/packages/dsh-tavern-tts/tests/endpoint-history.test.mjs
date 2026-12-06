@@ -62,12 +62,12 @@ test('a working check records the pair; picking a recorded pair saves its Base U
   const services = createServiceSettings({ get: () => settings, replace: async value => { settings = value }, credentials: () => s.api, warn: m => warnings.push(m), tts: { registerVoiceSource: () => ({ dispose() {} }), registerProvider: () => () => {}, providerVoiceSources: () => [], listServiceVoices: () => [], exportVoicePresets: () => [] } })
   t.after(() => services.dispose())
   assert.equal((await services.test({ id: 'fish-local' })).ok, true)
-  // the local worker, typed in with no key, then checked
+  // the local worker, typed in with its own token, then checked (every Fish service needs its key)
   let row = (await services.list())[0]
-  row = await services.save({ id: 'fish-local', kind: 'fish-audio', label: row.label, config: { url: local }, secrets: { key: '' }, expectedRevision: row.revision })
+  row = await services.save({ id: 'fish-local', kind: 'fish-audio', label: row.label, config: { url: local }, secrets: { key: 'local-token-1234' }, expectedRevision: row.revision })
   assert.equal((await services.test({ id: 'fish-local' })).ok, true)
   row = (await services.list())[0]
-  assert.deepEqual(row.recent.map(e => [e.url, e.keyTail, !!e.current]), [[local, '', true], [relay, '4321', false]])
+  assert.deepEqual(row.recent.map(e => [e.url, e.keyTail, !!e.current]), [[local, '1234', true], [relay, '4321', false]])
   // a switch: one save of both, and the next request goes to that address with that key
   auth.length = 0
   row = await services.useEndpoint({ id: 'fish-local', entry: row.recent[1].id, expectedRevision: row.revision })
@@ -77,9 +77,9 @@ test('a working check records the pair; picking a recorded pair saves its Base U
   assert.equal(s.refs.get('DSH_TAVERN_TTS_FISH_LOCAL_KEY'), 'relay-secret-key-4321')
   await services.test({ id: 'fish-local' })
   assert.ok(auth.length && auth.every(a => a === 'Bearer relay-secret-key-4321'))
-  // and back: the keyless pair clears the stored key
+  // and back: the local pair brings its own token back
   row = await services.useEndpoint({ id: 'fish-local', entry: row.recent[1].id, expectedRevision: row.revision })
-  assert.equal(row.config.url, local); assert.equal(s.refs.has('DSH_TAVERN_TTS_FISH_LOCAL_KEY'), false)
+  assert.equal(row.config.url, local); assert.equal(s.refs.get('DSH_TAVERN_TTS_FISH_LOCAL_KEY'), 'local-token-1234')
   // a stale revision is refused like any save
   await assert.rejects(services.useEndpoint({ id: 'fish-local', entry: row.recent[1].id, expectedRevision: 'stale' }), { code: 'REVISION_CONFLICT' })
   // the key never reaches settings, the services list or a log line
@@ -95,7 +95,7 @@ test('a working check records the pair; picking a recorded pair saves its Base U
   settings = { ...settings, providers: [...settings.providers, { id: 'fish', kind: 'fish-audio', label: 'Fish', config: { url: 'https://api.fish.audio' } }] }
   s.refs.set('DSH_TAVERN_TTS_FISH_KEY', 'cloud-secret-key-8765')
   let added = await services.addEndpoint({ id: 'fish-local', from: 'fish', label: '云端' })
-  assert.deepEqual(added.recent.map(e => [e.label, e.url, e.keyTail, !!e.current]), [['云端', 'https://api.fish.audio', '8765', false], ['127.0.0.1:' + server.address().port, local, '', true], ['localhost:' + server.address().port, relay, '4321', false]])
+  assert.deepEqual(added.recent.map(e => [e.label, e.url, e.keyTail, !!e.current]), [['云端', 'https://api.fish.audio', '8765', false], ['127.0.0.1:' + server.address().port, local, '1234', true], ['localhost:' + server.address().port, relay, '4321', false]])
   added = await services.addEndpoint({ id: 'fish-local', label: '本地' })
   assert.deepEqual(added.recent.map(e => e.label).slice(0, 2), ['本地', '云端'])
   assert.equal((await services.list())[0].config.url, local)
