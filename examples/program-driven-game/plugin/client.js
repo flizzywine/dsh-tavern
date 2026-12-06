@@ -95,6 +95,9 @@ window.__ModuleLoader__.load({
           const [phoneApp, setPhoneApp] = React.useState('messages')
           const [phoneDraft, setPhoneDraft] = React.useState('')
           const [draft, setDraft] = React.useState('')
+          const [pendingUserText, setPendingUserText] = React.useState('')
+          const [pendingMode, setPendingMode] = React.useState('')
+          const inputRef = React.useRef(null)
           const endRef = React.useRef(null)
 
           const state = data?.state
@@ -103,8 +106,15 @@ window.__ModuleLoader__.load({
           const catalog = data?.catalog
 
           React.useEffect(() => {
+            if (!busy) {
+              if (pendingUserText) setPendingUserText('')
+              if (pendingMode) setPendingMode('')
+            }
+          }, [busy, state?.history?.length])
+
+          React.useEffect(() => {
             if (endRef.current?.scrollIntoView) endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' })
-          }, [state?.history?.length, busy])
+          }, [state?.history?.length, busy, pendingUserText])
 
           if (!state || !scene || !stage || !catalog) return h('div', { className: 'rg-lobby' }, '正在载入…')
 
@@ -113,7 +123,18 @@ window.__ModuleLoader__.load({
             const text = String(textArg ?? draft).trim()
             if (!text || busy) return
             setDraft('')
+            setPendingUserText(text)
+            setPendingMode('chat')
             advance({ kind: 'chat', text })
+          }
+          const pickChoice = (text) => {
+            setDraft(text)
+            setTimeout(() => inputRef.current?.focus(), 0)
+          }
+          const generateChoices = () => {
+            if (busy) return
+            setPendingMode('choices')
+            advance({ kind: 'generate-choices' })
           }
 
           const trace = state.lastTrace
@@ -169,21 +190,22 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-                busy ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
+                busy && pendingUserText ? h('div', { className: 'rg-user' }, pendingUserText) : null,
+                busy && pendingMode !== 'choices' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
                 h('div', { ref: endRef }),
               ),
 
               h('div', { style: { padding: '8px 12px 4px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, '✨ 候选项（借缓存 + 自动裁尾）'),
-                  h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11 }, onClick: () => advance({ kind: 'generate-choices' }) }, choices.length ? '🔄 重新生成' : '✨ 生成候选项'),
+                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, '✨ 候选项（点击填入输入框，可修改后发送）'),
+                  h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11 }, onClick: generateChoices }, busy && pendingMode === 'choices' ? '生成中…' : (choices.length ? '🔄 重新生成' : '✨ 生成候选项')),
                 ),
-                ...choices.map((c, idx) => h('button', { key: idx, className: 'rg-btn', disabled: busy, style: { textAlign: 'left', fontSize: 12 }, onClick: () => sendChat(c) }, `${idx + 1}. ${c}`)),
+                ...choices.map((c, idx) => h('button', { key: idx, className: 'rg-btn', disabled: busy, style: { textAlign: 'left', fontSize: 12 }, onClick: () => pickChoice(c) }, `${idx + 1}. ${c}`)),
               ),
 
               h('div', { style: { display: 'flex', gap: 8, padding: '8px 12px 12px' } },
                 h('input', {
-                  className: 'rg-input', value: draft, disabled: busy,
+                  ref: inputRef, className: 'rg-input', value: draft, disabled: busy,
                   placeholder: '和林微聊天，或输入任意自由动作…',
                   onChange: (e) => setDraft(e.target.value),
                   onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat() } },
