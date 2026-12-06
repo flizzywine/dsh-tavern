@@ -36,15 +36,59 @@ function getTravelMinutes(fromId, toId) {
   return Math.max(6, Math.round(dist * 7 + 2))
 }
 
-const LINWEI_SCHEDULE = [
-  { start: 420, end: 570, range: '07:00–09:30', sceneId: 'kitchen', activity: '煮早茶、烤吐司吃早餐' },
-  { start: 570, end: 810, range: '09:30–13:30', sceneId: 'easel', activity: '在客厅画架旁赶插画商稿' },
-  { start: 810, end: 1050, range: '13:30–17:30', sceneId: 'cafe', activity: '在街角咖啡馆靠窗写生找灵感', periodOverride: { sceneId: 'living', activity: '生理期怕冷，取消外出，裹着毛毯在客厅休息' } },
-  { start: 1050, end: 1200, range: '17:30–20:00', sceneId: 'kitchen', activity: '在厨房洗菜准备晚饭' },
-  { start: 1200, end: 1320, range: '20:00–22:00', sceneId: 'living', activity: '窝在客厅沙发追剧、刷手机放松' },
-  { start: 1320, end: 1360, range: '22:00–22:40', sceneId: 'bathroom', activity: '在浴室洗热水澡放松' },
-  { start: 1360, end: 1860, range: '22:40–07:00', sceneId: 'her_room', activity: '已回自己卧室休息（深夜请保持安静）', sleeping: true },
-]
+// 每日动态日程生成器（0 LLM）：保留作息锚点，白天活动按池随机抽选，生理期自动过滤外出项
+const SCHEDULE_POOLS = {
+  morning: [
+    { sceneId: 'easel', activity: '在客厅画架旁赶插画商稿' },
+    { sceneId: 'living', activity: '窝在客厅沙发翻画册找灵感' },
+    { sceneId: 'shop', activity: '去街区商店采买颜料与零食', outdoor: true },
+  ],
+  afternoon: [
+    { sceneId: 'cafe', activity: '在街角咖啡馆靠窗写生找灵感', outdoor: true },
+    { sceneId: 'easel', activity: '在画架前专心给插画上色' },
+    { sceneId: 'living', activity: '在客厅沙发伴着午后阳光小憩' },
+  ],
+  evening: [
+    { sceneId: 'kitchen', activity: '在厨房洗菜准备晚饭' },
+    { sceneId: 'living', activity: '在客厅沙发点外卖边吃边追剧' },
+  ],
+}
+
+function fmtHM(mins) {
+  const m = ((Math.round(mins) % 1440) + 1440) % 1440
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+function pickRandom(list) {
+  return list[Math.floor(Math.random() * list.length)]
+}
+
+function generateDailySchedule(cycleDay) {
+  const isPeriod = getCyclePhase(cycleDay).id === 'period'
+  const pickSlot = (pool) => {
+    const allowed = isPeriod ? pool.filter((x) => !x.outdoor) : pool
+    return pickRandom(allowed.length ? allowed : pool)
+  }
+  const bathStart = 1290 + Math.floor(Math.random() * 45) // 21:30–22:15 随机时段洗热水澡
+  const bathEnd = bathStart + 35
+  const mAct = pickSlot(SCHEDULE_POOLS.morning)
+  const aAct = isPeriod ? { sceneId: 'living', activity: '生理期怕冷，裹着毛毯在客厅休息' } : pickSlot(SCHEDULE_POOLS.afternoon)
+  const eAct = pickSlot(SCHEDULE_POOLS.evening)
+  const rows = [
+    { start: 420, end: 570, sceneId: 'kitchen', activity: '煮早茶、烤吐司吃早餐' },
+    { start: 570, end: 810, sceneId: mAct.sceneId, activity: mAct.activity },
+    { start: 810, end: 1050, sceneId: aAct.sceneId, activity: aAct.activity },
+    { start: 1050, end: 1200, sceneId: eAct.sceneId, activity: eAct.activity },
+    { start: 1200, end: bathStart, sceneId: 'living', activity: '在客厅沙发刷手机、放松聊天' },
+    { start: bathStart, end: bathEnd, sceneId: 'bathroom', activity: '在浴室洗热水澡放松' },
+    { start: bathEnd, end: 1860, sceneId: 'her_room', activity: '已回自己卧室休息（深夜请保持安静）', sleeping: true },
+  ]
+  return rows.map((r) => ({ ...r, range: `${fmtHM(r.start)}–${fmtHM(r.end)}` }))
+}
+
+function nextRandomToiletAbs(absNow) {
+  return absNow + 120 + Math.floor(Math.random() * 121) // 2–4 小时随机触发一次
+}
 
 const CLOTHING = {
   outer: [
@@ -108,6 +152,7 @@ const ITEMS = {
     apply(state) {
       const bonus = getCyclePhase(state.cycleDay).id === 'period' ? 8 : 4
       state.affection = clamp(state.affection + bonus, 0, 100)
+      if (state.nextToiletAbs) state.nextToiletAbs = Math.max(getAbsMinutes(state) + 15, state.nextToiletAbs - 40)
       return bonus > 4 ? `递给她一杯温热桂花茶，生理期喝热的格外受用（好感 +${bonus}）` : `递给她一杯温热桂花茶（好感 +${bonus}）`
     },
   },
@@ -160,7 +205,6 @@ const MOODS = { polite: '礼貌克制', calm: '放松温和', shy: '微红脸颊
 
 const CATALOG = {
   scenes: SCENES,
-  schedule: LINWEI_SCHEDULE.map(({ range, sceneId, activity }) => ({ range, sceneId, activity })),
   clothing: CLOTHING,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, category: v.category, name: v.name, price: v.price, unlockStage: v.unlockStage, intimate: Boolean(v.intimate), desc: v.desc }])),
   stages: PHASES.map((ph) => ({
@@ -247,6 +291,11 @@ function pickLinweiOutfit(state) {
 function getPlannedScheduleSlot(state) {
   const m = ((Math.round(Number(state.timeMinutes) || 720) % 1440) + 1440) % 1440
   const absNow = getAbsMinutes(state)
+  // 1) 临时随机上厕所事件（持续 8 分钟）
+  if (state.toiletUntil && absNow < state.toiletUntil) {
+    return { sceneId: 'toilet', range: `${fmtHM(m)}`, activity: '去了一趟洗手间（稍等片刻）', sleeping: false, isCustom: false, isToilet: true }
+  }
+  // 2) 自定义约定日程优先覆写当日日常
   const custom = (state.customSchedules || []).find((c) => {
     const startAbs = c.day * 1440 + c.timeMinutes
     return absNow >= startAbs && absNow < startAbs + (c.durationMinutes || 90)
@@ -254,15 +303,17 @@ function getPlannedScheduleSlot(state) {
   if (custom) {
     return { sceneId: custom.sceneId, range: `第${custom.day}天 ${formatClock(custom.timeMinutes).slice(0, 5)}`, activity: `约定日程：${custom.title}`, sleeping: false, isCustom: true }
   }
+  // 3) 当日随机生成的日程表
+  const daily = Array.isArray(state.dailySchedule) && state.dailySchedule.length ? state.dailySchedule : generateDailySchedule(state.cycleDay)
   const norm = m < 420 ? m + 1440 : m
-  const slot = LINWEI_SCHEDULE.find((s) => norm >= s.start && norm < s.end) || LINWEI_SCHEDULE[1]
-  const effective = getCyclePhase(state.cycleDay).id === 'period' && slot.periodOverride ? { ...slot, ...slot.periodOverride } : slot
-  return { sceneId: effective.sceneId, range: effective.range, activity: effective.activity, sleeping: Boolean(effective.sleeping), isCustom: false }
+  const slot = daily.find((s) => norm >= s.start && norm < s.end) || daily[1]
+  return { sceneId: slot.sceneId, range: slot.range, activity: slot.activity, sleeping: Boolean(slot.sleeping), isCustom: false }
 }
 
 function getLinweiSchedule(state) {
   const planned = getPlannedScheduleSlot(state)
   const absNow = getAbsMinutes(state)
+  if (planned.isToilet) return { ...planned, accompanied: false, dueReminder: null }
   if (state.togetherUntil && absNow < state.togetherUntil && state.togetherSceneId) {
     return { ...planned, sceneId: state.togetherSceneId, activity: state.stayReason || `正陪你在【${SCENES[state.togetherSceneId]?.label || ''}】`, sleeping: false, accompanied: true, dueReminder: null }
   }
@@ -350,11 +401,20 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 2：全 Soft 日程调度系统（到点注入软提醒 + decide_schedule 工具）
+  // 子系统 2：全 Soft 日程调度系统（每日随机生成日程 + 随机上厕所事件 + 到点软提醒）
   {
     id: 'schedule',
+    onDayChange(state, executed) {
+      state.dailySchedule = generateDailySchedule(state.cycleDay)
+      state.toiletUntil = 0
+      state.nextToiletAbs = nextRandomToiletAbs(getAbsMinutes(state))
+      executed.push('📅 已生成林微今日随机日程')
+    },
     beforeAction(action, target, state) {
       const sch = getLinweiSchedule(state)
+      if (action === 'move' && target === 'toilet' && sch.sceneId === 'toilet') {
+        return '洗手间门反锁着，林微正在里面，稍等几分钟吧'
+      }
       if (action === 'move' && target === 'bathroom' && sch.sceneId === 'bathroom' && state.stageIndex < 2) {
         return '浴室门反锁着，里面传来哗哗的水声——林微正在洗澡，现在还不能贸然推门'
       }
@@ -591,10 +651,15 @@ function buildIsolatedContext(state) {
 // ============================================================================
 
 function createInitialState() {
+  const initAbs = 1 * 1440 + 720
+  const initSchedule = generateDailySchedule(27)
+  // 第 1 天上午开局固定在画架旁，方便自然开场
+  initSchedule[1] = { start: 570, end: 810, range: '09:30–13:30', sceneId: 'easel', activity: '在客厅画架旁赶插画商稿' }
   return {
-    step: 0, day: 1, timeMinutes: 720, lastTimeNotifyAbs: 1 * 1440 + 720, lastTimeSlot: '午后',
+    step: 0, day: 1, timeMinutes: 720, lastTimeNotifyAbs: initAbs, lastTimeSlot: '午后',
     stageIndex: 0, sceneId: 'easel', linweiSceneId: 'easel', visitedScenes: { easel: true, living: true },
-    togetherUntil: 0, togetherSceneId: '', stayReason: '', customSchedules: [], phoneOpen: false,
+    togetherUntil: 0, togetherSceneId: '', stayReason: '', customSchedules: [], dailySchedule: initSchedule,
+    toiletUntil: 0, nextToiletAbs: nextRandomToiletAbs(initAbs), phoneOpen: false,
     affection: 15, cash: 240, mood: 'polite', cycleDay: 27,
     outfit: { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' },
     ownedClothes: ['outer:cardigan', 'outer:none', 'top:tee', 'top:knit', 'inner:cotton', 'acc:socks', 'acc:slippers'],
@@ -634,6 +699,17 @@ function advanceClock(next, mins, executed) {
     next.timeMinutes = total
   }
   const nowAbs = getAbsMinutes(next)
+  // 随机上厕所生理事件（在家且清醒时触发 8 分钟）
+  if (!crossedDay && next.nextToiletAbs && nowAbs >= next.nextToiletAbs && (!next.toiletUntil || nowAbs >= next.toiletUntil)) {
+    const curSlot = getPlannedScheduleSlot(next)
+    if (!curSlot.sleeping && SCENES[curSlot.sceneId]?.area === 'home') {
+      next.toiletUntil = nowAbs + 8
+      next.nextToiletAbs = nextRandomToiletAbs(nowAbs + 8)
+      executed.push('🚽 林微起身去了一趟洗手间（约 8 分钟）')
+    } else {
+      next.nextToiletAbs = nextRandomToiletAbs(nowAbs)
+    }
+  }
   const nowSlot = getTimeSlotLabel(next.timeMinutes)
   const lastAbs = next.lastTimeNotifyAbs ?? nowAbs
   if (crossedDay || nowSlot !== prevSlot || nowAbs - lastAbs >= 30) {
@@ -1040,11 +1116,13 @@ export function apply(ctx) {
       const phase = getPhase(state)
       const sch = getLinweiSchedule(state)
       const travelMins = Object.fromEntries(Object.keys(SCENES).map((id) => [id, getTravelMinutes(state.sceneId, id)]))
+      const dailySchedule = Array.isArray(state.dailySchedule) && state.dailySchedule.length ? state.dailySchedule : generateDailySchedule(state.cycleDay)
       return toCleanJson({
         state,
         clock: formatClock(state.timeMinutes ?? 720),
         scene: SCENES[state.sceneId] || SCENES.living,
         travelMins,
+        dailySchedule,
         linweiScene: SCENES[sch.sceneId] || SCENES.living,
         linweiSchedule: sch,
         together: isTogether(state),

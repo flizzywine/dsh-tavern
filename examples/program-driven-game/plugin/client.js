@@ -349,7 +349,7 @@ window.__ModuleLoader__.load({
                             h('div', { key: c.id, style: { fontSize: 11, color: '#fde68a', background: 'rgba(251,191,36,0.12)', borderRadius: 6, padding: '4px 7px' } },
                               `⭐ 约定：第${c.day}天 ${String(Math.floor(c.timeMinutes / 60)).padStart(2, '0')}:${String(c.timeMinutes % 60).padStart(2, '0')} · ${catalog.scenes[c.sceneId]?.label || c.sceneId}（${c.title}）`)))
                       : null,
-                    ...(catalog.schedule || []).slice(0, 6).map((row, i) => {
+                    ...(data.dailySchedule || []).slice(0, 6).map((row, i) => {
                       const active = !linweiSchedule.isCustom && row.range === linweiSchedule.range
                       return h('div', {
                         key: i,
