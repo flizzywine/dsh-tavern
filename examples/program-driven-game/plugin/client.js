@@ -292,9 +292,18 @@ window.__ModuleLoader__.load({
                     }
 
                     const expanded = Boolean(openLogs[key])
+                    const hasSpeeches = (item.speeches || []).length > 0
                     return h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                       item.step > 0 && item.playerText ? h('div', { className: 'rg-user' }, item.playerText) : null,
-                      item.narration ? h('div', { className: 'rg-narr' }, item.narration) : null,
+                      item.narration
+                        ? (hasSpeeches || item.kind === 'narration'
+                            ? h('div', { className: 'rg-narr', style: { whiteSpace: 'pre-wrap' } }, item.narration)
+                            : h('div', { className: 'rg-npc', style: { whiteSpace: 'pre-wrap' } },
+                                h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 5 } },
+                                  h('strong', { style: { color: '#f49bba' } }, '林微'),
+                                  item.mood ? h('span', { style: { opacity: 0.55 } }, catalog.moods[item.mood] || item.mood) : null),
+                                h('div', null, item.narration)))
+                        : null,
                       ...(item.speeches || []).map((sp, si) =>
                         h('div', { key: `sp${si}`, className: 'rg-npc' },
                           h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 } },

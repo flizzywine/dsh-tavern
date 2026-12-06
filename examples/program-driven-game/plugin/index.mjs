@@ -542,7 +542,7 @@ const SUBSYSTEMS = [
       return null
     },
     injectPrompt(state) {
-      return `- 林微当前服装：${describeOutfit(state.outfit)}（可按心情自主调用 self_act({ actor:"linwei", action:"wear", target:"slot:id" }) 换衣或脱外套）。`
+      return `- 林微当前服装：${describeOutfit(state.outfit)}（可按心情自主调用 state_act({ actor:"linwei", action:"wear", target:"slot:id" }) 换衣或脱外套）。`
     },
   },
 
@@ -1040,19 +1040,17 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 // ============================================================================
 
 const DIRECTOR_SYSTEM = [
-  '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感）。',
-  '游戏的时间、日程、好感、金钱、体力、生理周期与阶段解锁全部由程序模拟，你不要自己算数字。',
-  '严格按本轮末尾给出的「当前关系阶段」把握分寸感，不要跨阶段越界。',
-  '【你的 8 个基础常驻工具 + 1 个临时工具壳】',
-  '1. self_act({ actor, action, target?, detail? })：自身行动（换地点 action="move"，其余任意自由动作直接写中文）。',
-  '2. item_act({ actor, action, target?, detail? })：物品互动（用/送道具 action="use"，其余自由描写）。',
-  '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
-  '4. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
+  '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感），同时负责以轻小说叙事风格写出本轮的现场画面与她的回应。',
+  '游戏的时间、日程、好感、金钱、生理周期与阶段解锁全部由程序模拟，你不要自己算数字；严格按当前关系阶段把握分寸感，不要跨阶段越界。',
+  '【核心输出原则】',
+  '- 面对面场景：直接输出自然叙事正文（融合神态、细微动作与林微的对话，60~180 字），无需调用任何“说话/动作”工具。',
+  '- 工具只用来做「改变程序硬状态」或「跨信道发微信」的操作：',
+  '1. state_act({ actor?, action, target? })：仅在需要变更程序硬状态时调用（move 换地点 / wear 换衣或脱外套 / use 用道具 / pat / hold_hand / hug）；普通神态与小动作直接写进正文，切勿调此工具。',
+  '2. feel({ affectionDelta, mood?, reason })：自主调整对主角的好感度（-8~+8）与当前心情状态。',
+  '3. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（跨信道进入右侧手机屏，可自然带 emoji，可连发 1~2 条短微信）。',
+  '4. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
-  '6. speak({ speech, mood, narration? })：面对面开口说话——输出简短神态旁白（可选）与林微的台词（30~100字）。调用完 speak 后直接结束本轮，不要再输出任何复述正文！',
-  '7. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（可自然带上 emoji 表情，可连发 1~2 条短消息；线上发微信只用此工具，不要用 speak；调用完后直接结束本轮，不要输出复述正文）。',
-  '8. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '9. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
+  '6. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
 ].join('\n')
 
 const CHOICE_ADVISOR_SYSTEM = [
@@ -1158,7 +1156,7 @@ function buildChoiceAdvisorTurn(state) {
         const rj = (h.rejected || []).join('；')
         return `- [玩家行动] ${h.playerText}${ex ? ` → ${ex}` : ''}${rj ? `（受阻：${rj}）` : ''}`
       }
-      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 60)}」`).join(' ')
+      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 60)}」`).join(' ') || String(h.narration || '').slice(0, 80)
       const ex = (h.executed || []).join('；')
       return `- [玩家对话] 「${String(h.playerText || '').slice(0, 50)}」${sp ? ` → ${sp}` : ''}${ex ? `（进展：${ex}）` : ''}`
     })
@@ -1259,7 +1257,7 @@ function buildMomentsSimPrompt(state, playerPostText = '') {
     .slice(-6)
     .map((h) => {
       if (h.kind === 'ui-action') return `- [行动] ${h.playerText}${(h.executed || []).length ? `（${h.executed.join('；')}）` : ''}`
-      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 50)}」`).join(' ')
+      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 50)}」`).join(' ') || String(h.narration || '').slice(0, 70)
       return `- [对话] 玩家：「${String(h.playerText || '').slice(0, 40)}」 ${sp}`
     })
     .filter(Boolean)
@@ -1320,7 +1318,7 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
   const summary = held.map((m) => `（${m.time}）「${m.text}」`).join('；')
   const persistedPrompt = [
     ...diff.blocks,
-    `【微信未读消息送达】你刚忙完回到【${linweiScene.label}】（${sch.activity}），拿起手机看到了主角之前发来的未读微信：${summary}\n请直接调用 phone_reply({ content, emoji?, mood? }) 补回微信（可自然带上 emoji 表情，切勿调用 speak）。`,
+    `【微信未读消息送达】你刚忙完回到【${linweiScene.label}】（${sch.activity}），拿起手机看到了主角之前发来的未读微信：${summary}\n请直接调用 phone_reply({ content, emoji?, mood? }) 补回微信（可自然带上 emoji 表情）；若伴随现实环境/动作描写，可直接写在回复文本中，否则调用完工具即可结束。`,
   ].filter(Boolean).join('\n')
 
   let resText = ''
@@ -1398,12 +1396,15 @@ export function apply(ctx) {
     title: '林微（同居女友常驻 Agent）',
     system: DIRECTOR_SYSTEM,
     tools: [
-      { name: 'self_act', description: '角色自身行动（move 切换地点，或任意自由动作）', parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] }, execute: async (args) => runPhysical(args) },
-      { name: 'item_act', description: '对物品行动（use 使用/赠送道具，或任意自由互动）', parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] }, execute: async (args) => runPhysical(args) },
-      { name: 'social_act', description: '两人间的肢体或社交动作（pat / hold_hand / hug 或自由动作）', parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] }, execute: async (args) => runPhysical(args) },
+      {
+        name: 'state_act',
+        description: '仅在需要变更程序硬状态时调用（move 换地点 / wear 换衣脱外套 / use 用道具 / pat / hold_hand / hug）；普通描写直接写正文',
+        parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' } }, required: ['action'] },
+        execute: async (args) => runPhysical(args),
+      },
       {
         name: 'phone_reply',
-        description: '林微通过随身手机微信给主角发/回消息（可带 emoji 表情，不触发面对面主舞台气泡）',
+        description: '林微通过随身手机微信给主角发/回消息（可带 emoji 表情，跨信道进入手机聊天窗）',
         parameters: {
           type: 'object',
           properties: {
@@ -1448,11 +1449,12 @@ export function apply(ctx) {
         },
       },
       {
-        name: 'feel', description: '自主调整林微对主角的好感度（-8~+8）',
-        parameters: { type: 'object', properties: { affectionDelta: { type: 'integer' }, reason: { type: 'string' } }, required: ['affectionDelta', 'reason'] },
+        name: 'feel', description: '自主调整林微对主角的好感度（-8~+8）与当前心情状态',
+        parameters: { type: 'object', properties: { affectionDelta: { type: 'integer' }, mood: { type: 'string', enum: Object.keys(MOODS) }, reason: { type: 'string' } }, required: ['affectionDelta', 'reason'] },
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false }
+          if (MOODS[args.mood]) slot.state.mood = args.mood
           const da = clamp(args.affectionDelta || 0, -8, 8)
           const aff = addAffection(slot.state, da)
           slot.executed.push(`林微${fmtAffTag(aff)}（${args.reason}）`)
@@ -1469,18 +1471,6 @@ export function apply(ctx) {
           const all = slot?.state?.memories || []
           const hits = all.filter((m) => m.text.toLowerCase().includes(q) || (m.tags || []).some((t) => t.toLowerCase().includes(q)))
           return { ok: true, memories: (hits.length ? hits : all.slice(-3)).map((m) => `第${m.day}天：${m.text}`) }
-        },
-      },
-      {
-        name: 'speak', description: '输出简短旁白及林微的台词',
-        parameters: { type: 'object', properties: { speech: { type: 'string' }, mood: { type: 'string', enum: Object.keys(MOODS) }, narration: { type: 'string' } }, required: ['speech'] },
-        execute: async (args) => {
-          const slot = getSlot()
-          if (!slot) return { ok: false }
-          if (MOODS[args.mood]) slot.state.mood = args.mood
-          if (args.narration) slot.narration = String(args.narration).trim()
-          slot.speeches.push({ actor: 'linwei', name: '林微', mood: args.mood || slot.state.mood || 'calm', text: String(args.speech || '').trim() })
-          return { ok: true }
         },
       },
       {
@@ -1676,7 +1666,7 @@ export function apply(ctx) {
         const persistedPrompt = [
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
-          `【收到微信消息】${heldLine}主角通过微信给你发来：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请直接调用 phone_reply({ content, emoji?, mood? }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak）。`,
+          `【收到微信消息】${heldLine}主角通过微信给你发来：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请直接调用 phone_reply({ content, emoji?, mood? }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信）；若伴随现实环境/动作描写，可直接写在回复文本中，否则调用完工具即可结束。`,
         ].filter(Boolean).join('\n')
 
         let resText = ''
@@ -1878,9 +1868,7 @@ export function apply(ctx) {
         const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
         const actionDesc = payload.label || payload.action || payload.sceneTool
         const displayPlayerText = extraText ? `【${actionDesc}】${extraText}` : actionDesc
-        const reactHint = payload.sceneTool === 'send_msg'
-          ? '（提示：玩家刚用手机发了消息且程序已结算，请勿重复调用 send_msg，直接用 speak 给出林微在手机里回复的台词。）'
-          : '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用刚才的动作/道具工具，直接用 speak 给出林微当下的神态旁白与回应台词。）'
+        const reactHint = '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用 state_act，直接写出林微当下的神态动作与回应对话。）'
         const persistedPrompt = [
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
@@ -1905,26 +1893,19 @@ export function apply(ctx) {
 
         const finalState = slot.state
         evaluateStoryProgress(finalState, slot.executed)
-        appendFallbackSpeech(slot, resText, finalState)
-        if (payload.sceneTool === 'send_msg' && slot.speeches.length) {
-          const replyTime = formatClock(finalState.timeMinutes).slice(0, 5)
-          const addedMsgs = slot.speeches
-            .filter((s) => s.text)
-            .map((s, i) => ({ id: `m-r-${Date.now() % 10000}-${i}`, from: '林微', to: '你', time: replyTime, text: s.text }))
-          finalState.phoneMessages = [...(finalState.phoneMessages || []), ...addedMsgs].slice(-16)
-        }
+        const prose = String(resText || '').trim()
         finalState.choices = []
         finalState.pendingForAgent = []
         finalState.injectedSnapshots = diff.nextSnapshots
         finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
         finalState.history = [
           ...(state.history || []).slice(-39),
-          { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText: displayPlayerText, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },
+          { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText: displayPlayerText, narration: prose, mood: finalState.mood || 'calm', speeches: [], executed: slot.executed, rejected: slot.rejected, usedAi: true },
         ]
         return toCleanJson({ state: finalState, events: [{ type: 'step-completed', step: nextStep, usedAi: true }] })
       }
 
-      // 语言输入：按切换时机在对话流 prompt 中直接挂载变化的子系统提示词块（不再藏在末尾瞬时 context）
+      // 语言输入：按切换时机在对话流 prompt 中直接挂载变化的子系统提示词块，正文直接输出叙事文本
       const playerText = String(payload.text || '').trim()
       const working = structuredClone(state)
       working.step = nextStep
@@ -1956,14 +1937,14 @@ export function apply(ctx) {
       const finalState = slot.state
       if (getAbsMinutes(finalState) === getAbsMinutes(state)) advanceClock(finalState, 5, slot.executed)
       evaluateStoryProgress(finalState, slot.executed)
-      appendFallbackSpeech(slot, resText, finalState)
+      const prose = String(resText || '').trim()
       finalState.choices = []
       finalState.pendingForAgent = []
       finalState.injectedSnapshots = diff.nextSnapshots
       finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
       finalState.history = [
         ...(state.history || []).slice(-39),
-        { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },
+        { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText, narration: prose, mood: finalState.mood || 'calm', speeches: [], executed: slot.executed, rejected: slot.rejected, usedAi: true },
       ]
       return toCleanJson({ state: finalState, events: [{ type: 'step-completed', step: nextStep, usedAi: true }] })
     },
