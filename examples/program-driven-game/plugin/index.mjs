@@ -10,6 +10,7 @@ export const inject = ['tavern']
 const SCENES = {
   living: { id: 'living', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
   kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
+  office: { id: 'office', label: '公司', icon: '🏢', unlockStage: 0, desc: '你的上班地点，打工赚取现金（会离开家并消耗时间）。' },
   shop: { id: 'shop', label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
   cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
   park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
@@ -645,10 +646,15 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   }
 
   if (actKey === 'work') {
-    next.cash += 80
-    next.currentAction = '赶完一单兼职稿件，拿到 80 元零花钱'
-    executed.push('兼职赚取 +80 现金（耗时 60 分）')
-    advanceClock(next, 60, executed)
+    if (next.sceneId !== 'office') {
+      next.sceneId = 'office'
+      next.phoneOpen = false
+    }
+    next.cash += 120
+    advanceClock(next, 120, executed)
+    if (next.togetherUntil <= getAbsMinutes(next)) next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
+    next.currentAction = '在公司埋头打工 2 小时，领到 120 元薪水'
+    executed.push('在公司打工 2 小时，现金 +120')
     return { state: next, executed, rejected, mode: 'rule' }
   }
 

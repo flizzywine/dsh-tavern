@@ -315,10 +315,11 @@ window.__ModuleLoader__.load({
                               h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0 }, disabled: busy || state.cash < def.price, onClick: () => actBtn({ action: 'buy', target: def.id, label: `在商店购买「${def.name}」` }) }, `💵 ${def.price}`))),
                         )
                       : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                          state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房泡热桂花茶' }) }, '🍵 泡热桂花茶（好感+5）')
-                            : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆点手冲与甜点' }) }, '☕ 点手冲与甜点（-40 现金 / 好感+8）')
-                              : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '一起乘坐晚风摩天轮' }) }, '🎡 乘坐晚风摩天轮（-50 现金 / 好感+12）')
-                                : h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在客厅赶一单兼职稿件' }) }, '💻 赶兼职稿件（+80 现金 / +60分）'),
+                          state.sceneId === 'office' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
+                            : state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房泡热桂花茶' }) }, '🍵 泡热桂花茶（好感+5）')
+                              : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆点手冲与甜点' }) }, '☕ 点手冲与甜点（-40 现金 / 好感+8）')
+                                : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '一起乘坐晚风摩天轮' }) }, '🎡 乘坐晚风摩天轮（-50 现金 / 好感+12）')
+                                  : null,
                           h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
                             h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
                             h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
