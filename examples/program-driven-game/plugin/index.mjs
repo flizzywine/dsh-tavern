@@ -41,41 +41,38 @@ const CLOTHING = {
   ],
 }
 
-const STAGES = [
+// 剧情系统配置：剧情阶段（PHASES）与任务表（QUESTS）解耦
+const PHASES = [
   {
     index: 0, id: 'stranger', title: '陌生合租', badge: '阶段 1/4',
     personaSlice: '你们刚合租不久，她礼貌客气、保持分寸感，会自然地用敬语或保持半步距离。',
     unlockHint: '初始阶段：客厅/厨房日常，亲密接触会被礼貌挡开。',
-    tasks: [
-      { id: 'aff_25', type: 'auto', title: '好感度达到 25', check: (s) => s.affection >= 25 },
-      { id: 'icebreak_talk', type: 'llm', title: '破冰谈心（聊出彼此的生活习惯或小秘密）', minAffection: 15, hint: '当你们在对话中真正破冰、聊到生活习惯或心事时调用汇报' },
-    ],
   },
   {
     index: 1, id: 'familiar', title: '渐渐熟络', badge: '阶段 2/4',
     personaSlice: '你们已熟悉彼此作息，她语气松弛自然、爱开小玩笑，愿意主动分享日常。',
     unlockHint: '已解锁：邀约去「街角咖啡馆」与更多穿搭。',
-    tasks: [
-      { id: 'visit_cafe', type: 'auto', title: '下午去「街角咖啡馆」和她偶遇或约会', check: (s) => Boolean(s.visitedScenes?.cafeTogether) },
-      { id: 'aff_55', type: 'auto', title: '好感度达到 55', check: (s) => s.affection >= 55 },
-      { id: 'warm_comfort', type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 40, hint: '当玩家在对话中真诚倾听或安抚了她的烦恼时调用汇报' },
-    ],
   },
   {
     index: 2, id: 'crush', title: '心照不宣', badge: '阶段 3/4',
     personaSlice: '你们之间有了明显暧昧张力，她会悄悄留意你的反应，被夸或靠近时容易脸红躲闪。',
     unlockHint: '已解锁：「晚风游乐场」与「牵手」互动。',
-    tasks: [
-      { id: 'aff_80', type: 'auto', title: '好感度达到 80', check: (s) => s.affection >= 80 },
-      { id: 'formal_confess', type: 'llm', title: '在对话中正式告白并获得回应', minAffection: 75, hint: '当玩家明确向她表白且氛围到位（好感≥75）时调用汇报' },
-    ],
   },
   {
     index: 3, id: 'lover', title: '正式恋爱', badge: '阶段 4/4',
     personaSlice: '你们已正式确立恋爱关系，她自然亲昵、会轻微撒娇依赖，把你当成最亲密的人。',
     unlockHint: '已解锁：全部场景与「拥抱」互动，进入自由同居恋爱日常。',
-    tasks: [],
   },
+]
+
+const QUESTS = [
+  { id: 'aff_25', phaseIndex: 0, type: 'auto', title: '好感度达到 25', check: (s) => s.affection >= 25 },
+  { id: 'icebreak_talk', phaseIndex: 0, type: 'llm', title: '破冰谈心（聊出彼此的生活习惯或小秘密）', minAffection: 15, hint: '当你们在对话中真正破冰、聊到生活习惯或心事时调用汇报' },
+  { id: 'visit_cafe', phaseIndex: 1, type: 'auto', title: '下午去「街角咖啡馆」和她偶遇或约会', check: (s) => Boolean(s.visitedScenes?.cafeTogether) },
+  { id: 'aff_55', phaseIndex: 1, type: 'auto', title: '好感度达到 55', check: (s) => s.affection >= 55 },
+  { id: 'warm_comfort', phaseIndex: 1, type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 40, hint: '当玩家在对话中真诚倾听或安抚了她的烦恼时调用汇报' },
+  { id: 'aff_80', phaseIndex: 2, type: 'auto', title: '好感度达到 80', check: (s) => s.affection >= 80 },
+  { id: 'formal_confess', phaseIndex: 2, type: 'llm', title: '在对话中正式告白并获得回应', minAffection: 75, hint: '当玩家明确向她表白且氛围到位（好感≥75）时调用汇报' },
 ]
 
 const ITEMS = {
@@ -104,7 +101,10 @@ const CATALOG = {
   schedule: LINWEI_SCHEDULE.map(({ range, sceneId, activity }) => ({ range, sceneId, activity })),
   clothing: CLOTHING,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, price: v.price, desc: v.desc }])),
-  stages: STAGES.map((st) => ({ index: st.index, id: st.id, title: st.title, badge: st.badge, unlockHint: st.unlockHint, tasks: st.tasks.map((t) => ({ id: t.id, type: t.type, title: t.title })) })),
+  stages: PHASES.map((ph) => ({
+    index: ph.index, id: ph.id, title: ph.title, badge: ph.badge, unlockHint: ph.unlockHint,
+    tasks: QUESTS.filter((q) => q.phaseIndex === ph.index).map((q) => ({ id: q.id, type: q.type, title: q.title })),
+  })),
   moods: MOODS,
 }
 
@@ -117,8 +117,9 @@ const toCleanJson = (value) => JSON.parse(JSON.stringify(value))
 const getAbsMinutes = (state) => (state.day || 1) * 1440 + (((Math.round(Number(state.timeMinutes) || 720) % 1440) + 1440) % 1440)
 const getTimeSlotLabel = (minutes) => { const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440; return m < 360 ? '深夜' : m < 660 ? '上午' : m < 1020 ? '午后' : m < 1140 ? '傍晚' : '夜晚' }
 const formatClock = (minutes) => { const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} ${getTimeSlotLabel(m)}` }
-const getStage = (state) => STAGES[clamp(state.stageIndex ?? 0, 0, STAGES.length - 1)]
-const getPendingLlmTasks = (state) => getStage(state).tasks.filter((t) => t.type === 'llm' && !state.completedTasks?.[t.id])
+const getPhase = (state) => PHASES[clamp(state.stageIndex ?? 0, 0, PHASES.length - 1)]
+const getPhaseQuests = (state) => QUESTS.filter((q) => q.phaseIndex === getPhase(state).index)
+const getPendingLlmQuests = (state) => getPhaseQuests(state).filter((q) => q.type === 'llm' && !state.completedTasks?.[q.id])
 const addMemory = (state, text, tags = []) => { state.memories = [...(state.memories || []), { day: state.day, text, tags }].slice(-25) }
 
 function getCyclePhase(cycleDay) {
@@ -300,40 +301,64 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 5：4 阶段关系与任务系统（其他阶段 0 字隔离 + 软任务末尾汇报工具）
+  // 子系统 5：剧情系统 · 剧情阶段控制（阶段人设 0 字隔离 + 全局阶段门槛拦截）
   {
-    id: 'stage',
-    injectPrompt(state) {
-      const stage = getStage(state)
-      return `- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100）。${stage.personaSlice}`
+    id: 'story-phase',
+    beforeAction(action, target, state) {
+      if (action === 'move' && SCENES[target] && state.stageIndex < SCENES[target].unlockStage) {
+        return `尚未解锁「${SCENES[target].label}」（需达到【${PHASES[SCENES[target].unlockStage].title}】阶段）`
+      }
+      if (action === 'invite' && SCENES[target]) {
+        const req = Math.max(1, SCENES[target].unlockStage)
+        if (state.stageIndex < req) return `邀约去「${SCENES[target].label}」需达到【${PHASES[req].title}】阶段`
+      }
+      if (action === 'wear' && target.includes(':')) {
+        const [slot, itemId] = target.split(':')
+        const def = (CLOTHING[slot] || []).find((c) => c.id === itemId)
+        if (def && state.stageIndex < def.unlockStage) return `「${def.name}」需达到【${PHASES[def.unlockStage].title}】阶段后解锁`
+      }
+      if (action === 'pat' || action === 'hold_hand' || action === 'hug') {
+        const req = action === 'pat' ? { phase: 0, aff: 10, label: '轻拍肩膀' } : action === 'hold_hand' ? { phase: 2, aff: 55, label: '牵起她的手' } : { phase: 3, aff: 80, label: '轻轻拥抱她' }
+        if (state.stageIndex < req.phase || state.affection < req.aff) return `现在还太早了——「${req.label}」需要进入【${PHASES[req.phase].title}】且好感 ≥ ${req.aff}`
+      }
+      return null
     },
+    injectPrompt(state) {
+      const phase = getPhase(state)
+      return `- 当前剧情阶段：【${phase.badge} · ${phase.title}】（好感 ${state.affection}/100）。${phase.personaSlice}`
+    },
+  },
+
+  // 子系统 6：剧情系统 · 任务系统（硬任务自动检测 + 软任务末尾汇报工具 complete_quest）
+  {
+    id: 'story-quests',
     getTools(state) {
-      const pendingLlm = getPendingLlmTasks(state)
+      const pendingLlm = getPendingLlmQuests(state)
       if (!pendingLlm.length) return []
-      const taskSpec = pendingLlm.map((t) => `"${t.id}"(${t.title}；条件：${t.hint})`).join(' | ')
+      const questSpec = pendingLlm.map((q) => `"${q.id}"(${q.title}；条件：${q.hint})`).join(' | ')
       return [{
-        name: 'complete_stage_task',
-        signature: `complete_stage_task({ taskId: ${pendingLlm.map((t) => `"${t.id}"`).join('|')}, summary: string })`,
-        desc: `【阶段剧情汇报工具】当本轮对话自然达成以下任一剧情任务时调用，向程序汇报完成：${taskSpec}`,
+        name: 'complete_quest',
+        signature: `complete_quest({ questId: ${pendingLlm.map((q) => `"${q.id}"`).join('|')}, summary: string })`,
+        desc: `【任务系统汇报工具】当本轮对话自然达成以下任一剧情任务时调用，向程序汇报完成：${questSpec}`,
         execute(params, next, executed, rejected) {
-          const id = String(params?.taskId || '').trim()
-          const task = getPendingLlmTasks(next).find((t) => t.id === id)
-          if (!task) { rejected.push(`当前阶段没有待完成的剧情任务「${id}」`); return }
-          if (task.minAffection && next.affection < task.minAffection) {
-            rejected.push(`好感度尚未达到「${task.title}」的门槛（需 ${task.minAffection}，当前 ${next.affection}）`)
+          const id = String(params?.questId || params?.taskId || '').trim()
+          const quest = getPendingLlmQuests(next).find((q) => q.id === id)
+          if (!quest) { rejected.push(`当前阶段没有待完成的剧情任务「${id}」`); return }
+          if (quest.minAffection && next.affection < quest.minAffection) {
+            rejected.push(`好感度尚未达到「${quest.title}」的门槛（需 ${quest.minAffection}，当前 ${next.affection}）`)
             return
           }
-          const summary = String(params?.summary || task.title).trim().slice(0, 80)
-          next.completedTasks[task.id] = { day: next.day, by: 'llm-report', summary }
+          const summary = String(params?.summary || quest.title).trim().slice(0, 80)
+          next.completedTasks[quest.id] = { day: next.day, by: 'llm-report', summary }
           next.affection = clamp(next.affection + 6, 0, 100)
-          executed.push(`✅ 剧情任务达成：「${task.title}」（${summary}，好感 +6）`)
-          addMemory(next, `达成剧情节点「${task.title}」：${summary}`, ['剧情任务', getStage(next).title])
+          executed.push(`✅ 任务达成：「${quest.title}」（${summary}，好感 +6）`)
+          addMemory(next, `达成剧情任务「${quest.title}」：${summary}`, ['剧情任务', getPhase(next).title])
         },
       }]
     },
   },
 
-  // 子系统 6：手机虚拟场景（锁屏时 0 字隔离 + 0 工具；解锁时挂载信息/朋友圈工具）
+  // 子系统 7：手机虚拟场景（锁屏时 0 字隔离 + 0 工具；解锁时挂载信息/朋友圈工具）
   {
     id: 'phone',
     injectPrompt(state) {
@@ -449,23 +474,23 @@ function advanceClock(next, mins, executed) {
   }
 }
 
-function evaluateStageProgress(next, executed) {
+function evaluateStoryProgress(next, executed) {
   let progressed = true
   while (progressed) {
     progressed = false
-    const stage = getStage(next)
-    if (!stage.tasks.length) break
-    for (const task of stage.tasks) {
-      if (task.type === 'auto' && !next.completedTasks[task.id] && task.check(next)) {
-        next.completedTasks[task.id] = { day: next.day, by: 'program' }
-        executed.push(`🎯 自动达成任务：「${task.title}」`)
+    const quests = getPhaseQuests(next)
+    if (!quests.length) break
+    for (const q of quests) {
+      if (q.type === 'auto' && !next.completedTasks[q.id] && q.check(next)) {
+        next.completedTasks[q.id] = { day: next.day, by: 'program' }
+        executed.push(`🎯 自动达成任务：「${q.title}」`)
       }
     }
-    if (stage.tasks.every((t) => Boolean(next.completedTasks[t.id])) && next.stageIndex < STAGES.length - 1) {
+    if (quests.every((q) => Boolean(next.completedTasks[q.id])) && next.stageIndex < PHASES.length - 1) {
       next.stageIndex += 1
-      const nextStage = getStage(next)
-      executed.push(`✨ 关系跃迁：进入【${nextStage.badge} · ${nextStage.title}】！${nextStage.unlockHint}`)
-      addMemory(next, `两人的关系正式进入「${nextStage.title}」阶段。`, ['阶段跃迁', nextStage.title])
+      const nextPhase = getPhase(next)
+      executed.push(`✨ 关系跃迁：进入【${nextPhase.badge} · ${nextPhase.title}】！${nextPhase.unlockHint}`)
+      addMemory(next, `两人的关系正式进入「${nextPhase.title}」阶段。`, ['阶段跃迁', nextPhase.title])
       progressed = true
     }
   }
@@ -483,7 +508,6 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 
   if (actKey === 'move' && SCENES[tgt]) {
     const dest = SCENES[tgt]
-    if (next.stageIndex < dest.unlockStage) { rejected.push(`尚未解锁「${dest.label}」（需达到【${STAGES[dest.unlockStage].title}】阶段）`); return { state: next, executed, rejected, mode: 'rule' } }
     next.sceneId = dest.id
     next.phoneOpen = false
     if (prevState.sceneId !== dest.id) advanceClock(next, 20, executed)
@@ -494,13 +518,12 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' && met ? { cafeTogether: true } : {}) }
     next.currentAction = met ? `你来到【${dest.label}】，正好遇见林微（${sch.activity}）` : `你独自来到【${dest.label}】（林微此刻在【${SCENES[sch.sceneId]?.label}】）`
     executed.push(met ? `你前往「${dest.label}」（遇见林微：${sch.activity}）` : `你独自前往「${dest.label}」（林微在「${SCENES[sch.sceneId]?.label}」）`)
-    evaluateStageProgress(next, executed)
+    evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
   if (actKey === 'invite' && SCENES[tgt]) {
     const dest = SCENES[tgt]
-    if (next.stageIndex < Math.max(1, dest.unlockStage)) { rejected.push(`邀约去「${dest.label}」需达到【${STAGES[Math.max(1, dest.unlockStage)].title}】阶段`); return { state: next, executed, rejected, mode: 'rule' } }
     next.sceneId = dest.id
     next.linweiSceneId = dest.id
     next.phoneOpen = false
@@ -512,7 +535,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     next.affection = clamp(next.affection + 4, 0, 100)
     next.currentAction = `林微答应了你的邀约，一起来到【${dest.label}】`
     executed.push(`邀约林微同去「${dest.label}」（好感 +4，同行 2 小时）`)
-    evaluateStageProgress(next, executed)
+    evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
@@ -525,7 +548,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     next.currentAction = msg
     executed.push(msg)
     advanceClock(next, 10, executed)
-    evaluateStageProgress(next, executed)
+    evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
@@ -544,7 +567,6 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     const [slot, itemId] = tgt.split(':')
     const def = (CLOTHING[slot] || []).find((c) => c.id === itemId)
     if (!def) { rejected.push('衣柜里没有这件衣物'); return { state: next, executed, rejected, mode: 'rule' } }
-    if (next.stageIndex < def.unlockStage) { rejected.push(`「${def.name}」需达到【${STAGES[def.unlockStage].title}】阶段后解锁`); return { state: next, executed, rejected, mode: 'rule' } }
     next.outfit = { ...(next.outfit || { outer: 'cardigan', top: 'tee', acc: 'socks' }), [slot]: itemId }
     next.currentAction = itemId === 'none' ? '她把外套脱下叠好搭在沙发扶手上' : `林微换上了「${def.name}」`
     executed.push(itemId === 'none' ? '脱下外套' : `林微换上「${def.name}」`)
@@ -552,12 +574,11 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   }
 
   if (actKey === 'pat' || actKey === 'hold_hand' || actKey === 'hug') {
-    const req = actKey === 'pat' ? { stage: 0, aff: 10, label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { stage: 2, aff: 55, label: '牵起她的手', gain: 6 } : { stage: 3, aff: 80, label: '轻轻拥抱她', gain: 8 }
-    if (next.stageIndex < req.stage || next.affection < req.aff) { rejected.push(`现在还太早了——「${req.label}」需要进入【${STAGES[req.stage].title}】且好感 ≥ ${req.aff}`); return { state: next, executed, rejected, mode: 'rule' } }
+    const req = actKey === 'pat' ? { label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { label: '牵起她的手', gain: 6 } : { label: '轻轻拥抱她', gain: 8 }
     next.affection = clamp(next.affection + req.gain, 0, 100)
     next.currentAction = `${req.label}（好感 +${req.gain}）`
     executed.push(`${req.label}（好感 +${req.gain}）`)
-    evaluateStageProgress(next, executed)
+    evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
@@ -612,7 +633,7 @@ const DIRECTOR_SYSTEM = [
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
   '6. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
   '7. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_stage_task 等）。',
+  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest 等）。',
   '9. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家下一步候选项；此时不要调用 speak。',
 ].join('\n')
 
@@ -653,11 +674,11 @@ export function apply(ctx) {
           const next = structuredClone(slot.state)
           const ex = [], rj = []
           def.execute(args.params || {}, next, ex, rj)
-          evaluateStageProgress(next, ex)
+          evaluateStoryProgress(next, ex)
           slot.state = next
           slot.executed.push(...ex)
           slot.rejected.push(...rj)
-          return { ok: rj.length === 0, executed: ex, rejected: rj, stage: getStage(next).title }
+          return { ok: rj.length === 0, executed: ex, rejected: rj, phase: getPhase(next).title }
         },
       },
       {
@@ -669,8 +690,8 @@ export function apply(ctx) {
           const da = clamp(args.affectionDelta || 0, -8, 8)
           slot.state.affection = clamp(slot.state.affection + da, 0, 100)
           slot.executed.push(`林微好感 ${da >= 0 ? '+' : ''}${da}（${args.reason}）`)
-          evaluateStageProgress(slot.state, slot.executed)
-          return { ok: true, affection: slot.state.affection, stage: getStage(slot.state).title }
+          evaluateStoryProgress(slot.state, slot.executed)
+          return { ok: true, affection: slot.state.affection, phase: getPhase(slot.state).title }
         },
       },
       {
@@ -768,7 +789,7 @@ export function apply(ctx) {
           const next = structuredClone(state)
           const ex = [], rj = []
           const def = getActiveDynamicTools(next).find((t) => t.name === payload.sceneTool)
-          if (def) { def.execute(payload.params || {}, next, ex, rj); evaluateStageProgress(next, ex) }
+          if (def) { def.execute(payload.params || {}, next, ex, rj); evaluateStoryProgress(next, ex) }
           else rj.push(`当前场景/阶段无工具：${payload.sceneTool}`)
           res = { state: next, executed: ex, rejected: rj }
         } else {
@@ -795,7 +816,7 @@ export function apply(ctx) {
 
       const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
       const anchorKey = `${working.day}|${working.sceneId}|${working.stageIndex}`
-      const anchorLine = anchorKey !== state.lastAnchorKey ? `[第 ${working.day} 天 ${formatClock(working.timeMinutes)} · ${(SCENES[working.sceneId] || SCENES.living).label} · ${getStage(working).title}]` : ''
+      const anchorLine = anchorKey !== state.lastAnchorKey ? `[第 ${working.day} 天 ${formatClock(working.timeMinutes)} · ${(SCENES[working.sceneId] || SCENES.living).label} · ${getPhase(working).title}]` : ''
       const persistedPrompt = [anchorLine, ...(pending.length ? [`【刚刚发生：${pending.join('；')}】`] : []), playerText].filter(Boolean).join('\n')
       const ephemeralContext = [
         '【实时状态与本轮临时工具（仅本轮有效，阅后即焚）】',
@@ -821,7 +842,7 @@ export function apply(ctx) {
 
       const finalState = slot.state
       if (getAbsMinutes(finalState) === getAbsMinutes(state)) advanceClock(finalState, 5, slot.executed)
-      evaluateStageProgress(finalState, slot.executed)
+      evaluateStoryProgress(finalState, slot.executed)
       if (!slot.speeches.length && resText.trim()) {
         slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
       }
@@ -836,7 +857,7 @@ export function apply(ctx) {
     },
 
     project({ state }) {
-      const stage = getStage(state)
+      const phase = getPhase(state)
       const sch = getLinweiSchedule(state)
       return toCleanJson({
         state,
@@ -845,7 +866,7 @@ export function apply(ctx) {
         linweiScene: SCENES[sch.sceneId] || SCENES.living,
         linweiSchedule: sch,
         together: isTogether(state),
-        stage: { index: stage.index, id: stage.id, title: stage.title, badge: stage.badge, unlockHint: stage.unlockHint },
+        stage: { index: phase.index, id: phase.id, title: phase.title, badge: phase.badge, unlockHint: phase.unlockHint },
         cycle: getCyclePhase(state.cycleDay),
         outfitText: describeOutfit(state.outfit),
         catalog: CATALOG,
