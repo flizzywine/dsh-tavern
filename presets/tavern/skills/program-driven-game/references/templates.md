@@ -158,7 +158,10 @@ export function apply(ctx) {
       const kind = payload.kind === 'chat' ? 'chat' : payload.kind === 'generate-choices' ? 'generate-choices' : 'ui-action'
       // 路径 0: kind === 'generate-choices' → tavern.runTask({ gameId, member: 'director', history: 'conversation', ephemeral: true, fromUser: true, ... })
       // 路径 A: kind === 'ui-action' → 直接走 SCENE_TOOLS 或 dispatchAction（0 LLM），结果推入 pendingForAgent
-      // 路径 B: kind === 'chat' → turnStorage.run(slot, () => tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: playerText, context: ephemeralContext, signal, acceptWithoutText: true }))
+      // 路径 B: kind === 'chat' → 遵循「事实留存、状态与工具临时」准则：
+      //   - persistedPrompt（留存历史）= [时间/地点/阶段切换锚点(仅变化时)] + 【刚刚发生：pendingForAgent】 + playerText
+      //   - ephemeralContext（末尾阅后即焚）= iso.perceptionBlock + 当前场景与阶段临时工具 + affordanceBlock
+      //   - turnStorage.run(slot, () => tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, context: ephemeralContext, signal, acceptWithoutText: true }))
       // 出口全部用 return toCleanJson({ state: ..., events: [...] })
     },
     project({ state }) {

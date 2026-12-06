@@ -227,6 +227,7 @@ function createInitialState() {
     currentAction: '林微正把一只浅米色帆布包放到沙发边，略显客气地朝你点点头。',
     choices: [],
     pendingForAgent: [],
+    lastAnchorKey: '',
     history: [
       {
         id: 'init',
@@ -819,9 +820,15 @@ export function apply(ctx) {
       fallbackSlot = slot
 
       const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
-      const persistedPrompt = pending.length
-        ? `【刚刚发生：${pending.join('；')}】\n${playerText}`
-        : playerText
+      const anchorKey = `${working.day}|${working.sceneId}|${working.stageIndex}`
+      const anchorLine = anchorKey !== state.lastAnchorKey
+        ? `[第 ${working.day} 天 ${formatClock(working.timeMinutes)} · ${(SCENES[working.sceneId] || SCENES.living).label} · ${getStage(working).title}]`
+        : ''
+      const persistedPrompt = [
+        anchorLine,
+        ...(pending.length ? [`【刚刚发生：${pending.join('；')}】`] : []),
+        playerText,
+      ].filter(Boolean).join('\n')
       const ephemeralContext = [
         '【实时状态与本轮工具（仅本轮有效，阅后即焚）】',
         iso.perceptionBlock,
@@ -856,6 +863,7 @@ export function apply(ctx) {
       }
       finalState.choices = []
       finalState.pendingForAgent = []
+      finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
       finalState.history = [
         ...(state.history || []).slice(-39),
         { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },

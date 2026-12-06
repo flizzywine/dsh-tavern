@@ -20,8 +20,9 @@
    - `use_scene_tool` 执行前按 `getActiveDynamicTools(slot.state)` 校验，非当前场景/阶段的工具必须拒绝并返回错误。
 7. **无事模块 0 字隔离**：
    - 非当前阶段设定、离场 NPC、其他场景、正常范围数值、收起的虚拟场景、历史记忆库在平时均不写入 `perceptionBlock`；调试时直接退出游戏查看 DSH 自带轨迹，不在游戏 UI 里堆砌调试页签。
-8. **按钮 0 LLM + `pendingForAgent` 同步**：
-   - 所有确定性按钮发 `{ kind: 'ui-action', ... }`，不调用 `runTask` / `agent`；执行结果写入 `pendingForAgent`，在下一轮 `chat` 的 `ephemeralContext` 中带出并清空。
+8. **事实留存、状态与工具临时（0 LLM 按钮同步）**：
+   - 所有确定性按钮发 `{ kind: 'ui-action', ... }`，不调用 `runTask` / `agent`；执行结果写入 `pendingForAgent`，在下一轮 `chat` 中拼入**持久化 `prompt`** 留存历史（时间/地点/阶段变化时一并写入 1 行极简锚点）并清空 `pendingForAgent`；
+   - 当前阶段人设说明、异常体感、临时工具清单放末尾 `context`（阅后即焚，不进历史）。
 9. **候选项借缓存裁尾巴**：
    - `{ kind: 'generate-choices' }` 调用 `tavern.runTask` 时带 `history: 'conversation'` 与 `ephemeral: true`，结果不写入 `state.history`。
 10. **真全屏覆盖与 JSON 清洗、打包验证**：
