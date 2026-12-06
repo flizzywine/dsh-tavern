@@ -5,7 +5,7 @@ description: "开发「程序主导型 AI 游戏」（Program as Harness, LLM as
 
 # 程序主导型 AI 游戏（Program as Harness, LLM as Function）
 
-一句话原则：**程序是世界模拟器与唯一状态主权（Harness），LLM 是被程序按需调用的语义函数（Function）**。  
+一句话原则：**画龙点睛：龙让程序来画，LLM 是点睛之笔。** 程序是世界模拟器与唯一状态主权（Harness），LLM 是被程序按需调用、赋予角色灵魂的语义函数（Function）。  
 每轮末尾临时注入的 `context` = **函数入参**；LLM 发出的 Tool Call = **函数返回值**。
 
 先用 `tavern_read_skill_reference`（`name` 为 `program-driven-game`）按顺序读取：

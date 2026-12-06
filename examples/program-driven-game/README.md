@@ -1,7 +1,7 @@
 # 程序主导型 AI 游戏教学样板：《同居女友》
 
-> **一句话概括：`Program as Harness, LLM as Function`**  
-> 程序负责全部确定性世界模拟、剧情阶段状态机与唯一状态主权，LLM 退居幕后作为被程序按需调用的语义函数，并通过末尾临时汇报工具零成本向程序汇报剧情进度。
+> **一句话概括：`Program as Harness, LLM as Function` — 画龙点睛：龙让程序来画，LLM 是点睛之笔。**  
+> 程序负责全部确定性世界模拟、剧情阶段状态机与唯一状态主权，LLM 退居幕后作为被程序按需调用的语义函数，赋予角色灵魂并通过末尾临时汇报工具零成本汇报剧情进度。
 
 本目录是配套内置 Skill `program-driven-game`（位于 [SKILL.md](../../presets/tavern/skills/program-driven-game/SKILL.md)）的最小完整教学项目，讲述从 **陌生合租 → 渐渐熟络 → 心照不宣 → 正式恋爱** 的 4 阶段同居过程。
 
