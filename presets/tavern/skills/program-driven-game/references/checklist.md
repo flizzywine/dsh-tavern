@@ -15,9 +15,9 @@
 5. **恒定前缀 + 开放双轨**：
    - `tavern.member('director')` 固定挂载 6 基础工具 + `use_scene_tool` + `submit_choices`；
    - `self_act` / `item_act` / `social_act` 的 `action` 不写死 `enum`，未命中规则时走自由动作兜底。
-6. **场景工具末尾挂载与跨场景拦截**：
-   - `SCENE_TOOLS` 仅在 `buildIsolatedContext()` 中拼入本轮 `context`；
-   - `use_scene_tool` 执行前按 `activeSceneId(slot.state)` 校验，非当前场景的工具必须拒绝并返回错误。
+6. **场景/阶段工具末尾挂载与跨场景拦截**：
+   - `SCENE_TOOLS` 与当前阶段未完成的软任务汇报工具（`complete_stage_task`）仅在 `buildIsolatedContext()` 中拼入本轮 `context`；阶段推进或任务完成后旧工具立即消失；
+   - `use_scene_tool` 执行前按 `getActiveDynamicTools(slot.state)` 校验，非当前场景/阶段的工具必须拒绝并返回错误。
 7. **无事模块 0 字隔离**：
    - 离场 NPC、其他场景、正常范围数值、收起的虚拟场景、历史记忆库在平时均不写入 `perceptionBlock`，并在 `lastTrace.isolation.isolatedModules` 中可见。
 8. **按钮 0 LLM + `pendingForAgent` 同步**：

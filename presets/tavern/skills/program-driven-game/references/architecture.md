@@ -44,3 +44,10 @@
 - 复用同一个 `director` 会话（`history: 'conversation'`），**100% 吃满正文历史缓存**；
 - 传 `ephemeral: true`，要求只调 `submit_choices` 不调 `speak`；
 - 跑完后 DSH 自动裁掉这轮尾巴，UI 对话流和后续上下文 **0 残留**。
+
+### 机制 E：剧情阶段状态机 + 末尾临时汇报工具（零额外成本的语义进度判定）
+纯 LLM 很难控制长线节奏（例如从陌生到恋爱），而单开“任务裁判 Agent”又太费 Token。标准解法是**程序管阶段与硬任务 + 正文 Agent 末尾临时汇报软任务**：
+1. **声明式 `STAGES` 表**：每个阶段定义 `personaSlice`（非当前阶段 **0 字隔离**）和 `tasks`：
+   - `type: 'auto'`（硬任务，如好感达标、去过某地点）：程序在每次动作后通过 `evaluateStageProgress()` 自动打勾并触发阶段跳转（**0 LLM**）；
+   - `type: 'llm'`（软任务，如破冰谈心、安抚烦恼、正式告白）：由 `getActiveDynamicTools(state)` 临时在末尾挂出 `complete_stage_task({ taskId, summary })`（通过固定外壳 `use_scene_tool` 调用）。
+2. **用完即毁**：正文 Agent 在对话自然达成节点时顺手调一次 `complete_stage_task` 向程序汇报，程序校验前置门槛后自动跳入下一阶段；旧阶段的汇报工具与人设切片瞬间消失，**0 额外 Agent、0 破缓存、0 历史残留**。

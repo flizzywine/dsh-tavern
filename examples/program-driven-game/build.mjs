@@ -1,4 +1,4 @@
-// 把本教学项目打成一张 .dshcard 卡包：node examples/program-driven-game/build.mjs [输出路径]
+// 把《同居女友》教学项目打成一张 .dshcard 卡包：node examples/program-driven-game/build.mjs [输出路径]
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -6,7 +6,7 @@ import { writeZipEntries } from '../../tavern-plugin/lib/domain/zip-entries.js'
 import { pluginManifestProblem } from '../../tavern-plugin/lib/domain/plugin-manifest.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const target = process.argv[2] || path.join(here, '雨夜便利店-教学版.dshcard')
+const target = process.argv[2] || path.join(here, '同居女友-教学版.dshcard')
 const iconSource = path.join(here, '../dshcard-hello/assets/avra-icon.webp')
 const pluginDir = path.join(here, 'plugin')
 
@@ -18,16 +18,16 @@ const card = {
   spec: 'chara_card_v3',
   spec_version: '3.0',
   data: {
-    name: '雨夜便利店（程序主导型 AI 游戏教学版）',
-    description: '程序主导型 AI 游戏（Program as Harness, LLM as Function）最小完整教学样板：2 个地点 + 手机虚拟场景 + 2 位 NPC 离场隔离 + 1d100 程序掷骰 + 借缓存裁尾候选项。',
-    personality: '深夜雨景、温和写实、带点街区烟火气。',
-    scenario: '第 1 天 22:30，微雨中的 24H 便利店与店后雨巷。',
-    first_mes: '雨点敲打着玻璃门，风铃轻响。林姨把刚煮好的热咖啡推到你手边。',
+    name: '同居女友（程序主导型 AI 游戏教学版）',
+    description: '程序主导型 AI 游戏（Program as Harness, LLM as Function）教学样板：从陌生合租 → 渐渐熟络 → 心照不宣 → 正式恋爱。程序强控 4 阶段跳转与解锁门槛，正文 Agent 通过末尾临时汇报工具零成本判定剧情进度。',
+    personality: '温柔细腻、真实有分寸感的合租插画师林微，随 4 个关系阶段自然递进。',
+    scenario: '第 1 天午后，刚搬进合租公寓的客厅。',
+    first_mes: '你好呀，刚才听见开门声，我还以为快递到了。厨房我已经顺手收拾干净了——以后合租有什么作息习惯，我们可以先对一下？',
     mes_example: '',
-    creator_notes: 'Program as Harness, LLM as Function 架构教学样板卡。',
+    creator_notes: 'Program as Harness, LLM as Function 架构教学样板卡（含 4 阶段状态机与末尾阶段汇报工具）。',
     system_prompt: '',
     post_history_instructions: '',
-    tags: ['教学样板', '程序主导', '全屏游戏', 'DSHT'],
+    tags: ['教学样板', '程序主导', '同居女友', '全屏游戏', 'DSHT'],
     creator: 'DSH Tavern Examples',
     character_version: '1.0.0',
     alternate_greetings: [],
@@ -36,7 +36,7 @@ const card = {
         schemaVersion: 1,
         assetBindings: { boundPackIds: [] },
         stage: { enabled: false },
-        gameMode: 'rainy-shop-demo:rainy-shop',
+        gameMode: 'roommate-gf-demo:roommate-gf',
       },
     },
     assets: [
@@ -50,15 +50,15 @@ const manifest = {
   formatVersion: 1,
   card: {
     version: '1.0.0',
-    title: '雨夜便利店（程序主导型 AI 游戏教学版）',
+    title: '同居女友（程序主导型 AI 游戏教学版）',
     author: 'DSH Tavern Examples',
   },
   requires: { tavernApi: 2 },
   plugins: [
     {
       name: pluginManifest.name,
-      path: 'plugins/rainy-shop-demo/',
-      purpose: '程序主导型 AI 游戏教学插件：确定性世界模拟 + 末尾场景工具热插拔 + 全屏 UI 隔离透视',
+      path: 'plugins/roommate-gf-demo/',
+      purpose: '程序主导型 AI 游戏教学插件：4 阶段状态机 + 末尾临时汇报工具 + 0 字上下文隔离 + 真全屏 UI',
     },
   ],
 }
@@ -78,7 +78,7 @@ const entries = [
   { path: 'card.json', content: JSON.stringify(card, null, 2) },
   { path: 'assets/icon/images/main.webp', content: await readFile(iconSource) },
   { path: 'dsh.json', content: JSON.stringify(manifest, null, 2) },
-  ...(await collect(pluginDir, 'plugins/rainy-shop-demo/')),
+  ...(await collect(pluginDir, 'plugins/roommate-gf-demo/')),
 ]
 
 await mkdir(path.dirname(target), { recursive: true })

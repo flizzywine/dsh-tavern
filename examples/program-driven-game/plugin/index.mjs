@@ -1,67 +1,105 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 
-export const name = 'rainy-shop-demo'
+export const name = 'roommate-gf-demo'
 export const inject = ['tavern']
 
 // ============================================================================
-// 第 1 区：静态世界目录（全部留在程序侧，按场景切片注入，绝不整包塞给 LLM）
+// 第 1 区：静态世界目录与 4 阶段状态机表（全部留在程序侧，按阶段/场景切片注入）
 // ============================================================================
 
 const SCENES = {
-  shop: {
-    id: 'shop',
-    label: '便利店柜台',
-    icon: '🏪',
-    desc: '深夜 24H 便利店，玻璃门外下着小雨，咖啡机冒着白气。',
-  },
-  alley: {
-    id: 'alley',
-    label: '店后雨巷',
-    icon: '🌧️',
-    desc: '路灯昏黄的窄巷，常有熟客躲雨、打听风声。',
-  },
-}
-
-const NPCS = {
-  linyi: {
-    id: 'linyi',
-    name: '林姨',
-    role: '便利店店长',
-    homeScene: 'shop',
-    persona: '爽朗细心、爱操心的中年店长，嘴硬心软。',
-  },
-  aqing: {
-    id: 'aqing',
-    name: '阿青',
-    role: '神秘夜班常客',
-    homeScene: 'alley',
-    persona: '冷静话少、眼力极毒的夜行快递员，知道不少街区暗账。',
-  },
+  living: { id: 'living', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
+  kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合一起泡茶或做晚饭。' },
+  cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 1, desc: '落地窗边安静温暖的手冲咖啡馆（熟悉阶段解锁）。' },
+  park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
 }
 
 const ITEMS = {
-  coffee: {
-    id: 'coffee',
-    name: '热黑咖',
-    desc: '精力 +25',
+  tea: {
+    id: 'tea',
+    name: '温热桂花茶',
+    price: 30,
+    desc: '体力 +20，好感 +4',
     apply(state) {
-      state.energy = clamp(state.energy + 25, 0, 100)
-      return '喝下一杯热黑咖（精力 +25）'
+      state.energy = clamp(state.energy + 20, 0, 100)
+      state.affection = clamp(state.affection + 4, 0, 100)
+      return '递给她一杯温热桂花茶（体力 +20，好感 +4）'
+    },
+  },
+  cake: {
+    id: 'cake',
+    name: '草莓千层蛋糕',
+    price: 60,
+    desc: '送她甜点（好感 +10）',
+    apply(state) {
+      state.affection = clamp(state.affection + 10, 0, 100)
+      return '把草莓千层蛋糕推到她面前，她眼睛亮了一下（好感 +10）'
     },
   },
 }
 
 const MOODS = {
-  calm: '平静',
-  warm: '温和',
-  alert: '警觉',
-  amused: '轻笑',
+  polite: '礼貌克制',
+  calm: '放松温和',
+  shy: '微红脸颊',
+  happy: '眉眼弯弯',
+  sweet: '依恋亲昵',
 }
+
+// 4 阶段状态机：程序强控阶段跳转与解锁边界；软任务挂成当前阶段临时汇报工具，用完即毁
+const STAGES = [
+  {
+    index: 0,
+    id: 'stranger',
+    title: '陌生合租',
+    badge: '阶段 1/4',
+    personaSlice: '你们刚合租不久，她礼貌客气、保持分寸感，会自然地用敬语或保持半步距离。',
+    unlockHint: '初始阶段：客厅/厨房日常，亲密接触会被礼貌挡开。',
+    tasks: [
+      { id: 'aff_25', type: 'auto', title: '好感度达到 25', check: (s) => s.affection >= 25 },
+      { id: 'icebreak_talk', type: 'llm', title: '破冰谈心（聊出彼此的生活习惯或小秘密）', minAffection: 15, hint: '当你们在对话中真正破冰、聊到生活习惯或心事时调用汇报' },
+    ],
+  },
+  {
+    index: 1,
+    id: 'familiar',
+    title: '渐渐熟络',
+    badge: '阶段 2/4',
+    personaSlice: '你们已熟悉彼此作息，她语气松弛自然、爱开小玩笑，愿意主动分享日常。',
+    unlockHint: '已解锁：出门去「街角咖啡馆」与日常送甜点。',
+    tasks: [
+      { id: 'visit_cafe', type: 'auto', title: '一起去一次「街角咖啡馆」', check: (s) => Boolean(s.visitedScenes?.cafe) },
+      { id: 'aff_55', type: 'auto', title: '好感度达到 55', check: (s) => s.affection >= 55 },
+      { id: 'warm_comfort', type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 40, hint: '当玩家在对话中真诚倾听或安抚了她的烦恼时调用汇报' },
+    ],
+  },
+  {
+    index: 2,
+    id: 'crush',
+    title: '心照不宣',
+    badge: '阶段 3/4',
+    personaSlice: '你们之间有了明显暧昧张力，她会悄悄留意你的反应，被夸或靠近时容易脸红躲闪。',
+    unlockHint: '已解锁：「晚风游乐场」与「牵手」互动。',
+    tasks: [
+      { id: 'aff_80', type: 'auto', title: '好感度达到 80', check: (s) => s.affection >= 80 },
+      { id: 'formal_confess', type: 'llm', title: '在对话中正式告白并获得回应', minAffection: 75, hint: '当玩家明确向她表白且氛围到位（好感≥75）时调用汇报' },
+    ],
+  },
+  {
+    index: 3,
+    id: 'lover',
+    title: '正式恋爱',
+    badge: '阶段 4/4',
+    personaSlice: '你们已正式确立恋爱关系，她自然亲昵、会轻微撒娇依赖，把你当成最亲密的人。',
+    unlockHint: '已解锁：全部场景与「拥抱」互动，进入自由同居恋爱日常。',
+    tasks: [],
+  },
+]
 
 const CATALOG = {
   scenes: SCENES,
-  npcs: NPCS,
-  items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, desc: v.desc }])),
+  items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, price: v.price, desc: v.desc }])),
+  stages: STAGES.map((st) => ({ index: st.index, id: st.id, title: st.title, badge: st.badge, unlockHint: st.unlockHint, tasks: st.tasks.map((t) => ({ id: t.id, type: t.type, title: t.title })) })),
   moods: MOODS,
 }
 
@@ -70,54 +108,61 @@ const toCleanJson = (value) => JSON.parse(JSON.stringify(value)) // DSH assertPl
 
 function formatClock(minutes) {
   const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+  const hh = String(Math.floor(m / 60)).padStart(2, '0')
+  const mm = String(m % 60).padStart(2, '0')
+  const slot = m < 360 ? '深夜' : m < 660 ? '上午' : m < 1020 ? '午后' : m < 1140 ? '傍晚' : '夜晚'
+  return `${hh}:${mm} ${slot}`
 }
 
-function getPresentNpcs(state) {
-  return Object.entries(state.contacts || {})
-    .filter(([, c]) => c?.present)
-    .map(([id, c]) => ({ id, ...NPCS[id], ...c }))
+function getStage(state) {
+  return STAGES[clamp(state.stageIndex ?? 0, 0, STAGES.length - 1)]
+}
+
+function getPendingLlmTasks(state) {
+  const stage = getStage(state)
+  return stage.tasks.filter((t) => t.type === 'llm' && !state.completedTasks?.[t.id])
 }
 
 function addMemory(state, text, tags = []) {
-  state.memories = [...(state.memories || []), { day: state.day, text, tags }].slice(-20)
+  state.memories = [...(state.memories || []), { day: state.day, text, tags }].slice(-25)
 }
 
 function createInitialState() {
   return {
     step: 0,
     day: 1,
-    timeMinutes: 1350, // 22:30
-    sceneId: 'shop',
+    timeMinutes: 900, // 15:00 午后
+    stageIndex: 0,
+    sceneId: 'living',
+    visitedScenes: { living: true },
     phoneOpen: false,
-    cash: 120,
-    energy: 65,
-    inventory: [{ id: 'coffee', qty: 2 }],
-    contacts: {
-      linyi: { present: true, trust: 50, mood: 'warm', note: '刚煮好一壶热黑咖，在柜台对账' },
-      aqing: { present: false, trust: 30, mood: 'calm', note: '在后巷躲雨，手里拎着一个防水牛皮纸袋' },
-    },
+    affection: 15,
+    energy: 75,
+    cash: 150,
+    mood: 'polite',
+    completedTasks: {},
+    inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [
-      { id: 'm-0', from: '房东', to: '你', text: '提醒：明晚记得把水电费转过来。' },
+      { id: 'm-0', from: '林微', to: '你', text: '我刚把行李收拾得差不多了，以后合租请多关照。' },
     ],
     memories: [
-      { day: 1, text: '雨夜 22:30 在便利店接夜班，林姨提醒后巷最近有个背牛皮纸袋的熟客。', tags: ['开局', '林姨', '后巷'] },
+      { day: 1, text: '第 1 天午后刚搬进合租公寓，林微正在客厅整理插画工具，两人初见还有些拘谨。', tags: ['开局', '合租'] },
     ],
-    currentAction: '你刚系好围裙站到收银台后，玻璃门外雨点渐密。',
+    currentAction: '林微正把一只浅米色帆布包放到沙发边，略显客气地朝你点点头。',
     choices: [],
-    pendingForAgent: [], // 按钮（0 LLM）产生的事实队列，等玩家下次发言时同步给 Agent
+    pendingForAgent: [],
     lastTrace: null,
     history: [
       {
         id: 'init',
         step: 0,
         kind: 'system',
-        playerText: '第 1 天 22:30 · 便利店柜台',
-        narration: '雨点敲打着玻璃门，风铃轻响。林姨把刚煮好的热咖啡推到你手边。',
+        playerText: '第 1 天 15:00 · 陌生合租（阶段 1/4）',
+        narration: '午后的阳光斜斜穿过落地窗，客厅茶几上摆着两只刚洗好的杯子。刚搬来合租的插画师林微收拢发梢，礼貌地看向你。',
         speeches: [
-          { actor: 'linyi', name: '林姨', mood: 'warm', text: '今晚雨大，累了就喝杯热咖啡。要是没事干就先值会儿班，或者去后巷看看垃圾桶盖好没。' },
+          { actor: 'linwei', name: '林微', mood: 'polite', text: '你好呀，刚才听见开门声，我还以为快递到了。厨房我已经顺手收拾干净了——以后合租有什么作息习惯，我们可以先对一下？' },
         ],
-        executed: ['初始场景：便利店柜台（在场：林姨；离场 0 字隔离：阿青）'],
+        executed: ['当前阶段：陌生合租（1/4）｜完成后自动解锁「渐渐熟络」与外出约会'],
         rejected: [],
         usedAi: false,
       },
@@ -126,73 +171,104 @@ function createInitialState() {
 }
 
 // ============================================================================
-// 第 2 区：确定性程序子系统 + 场景专属工具表（唯一状态主权，0 LLM 运算）
+// 第 2 区：确定性程序子系统 + 阶段自动跃迁 + 场景/阶段临时工具表（0 LLM 运算）
 // ============================================================================
+
+function evaluateStageProgress(next, executed) {
+  let progressed = true
+  while (progressed) {
+    progressed = false
+    const stage = getStage(next)
+    if (!stage.tasks.length) break
+    for (const task of stage.tasks) {
+      if (task.type === 'auto' && !next.completedTasks[task.id] && task.check(next)) {
+        next.completedTasks[task.id] = { day: next.day, by: 'program' }
+        executed.push(`🎯 自动达成任务：「${task.title}」`)
+      }
+    }
+    const allDone = stage.tasks.every((t) => Boolean(next.completedTasks[t.id]))
+    if (allDone && next.stageIndex < STAGES.length - 1) {
+      next.stageIndex += 1
+      const nextStage = getStage(next)
+      executed.push(`✨ 关系跃迁：进入【${nextStage.badge} · ${nextStage.title}】！${nextStage.unlockHint}`)
+      addMemory(next, `两人的关系正式进入「${nextStage.title}」阶段。`, ['阶段跃迁', nextStage.title])
+      progressed = true
+    }
+  }
+}
 
 function advanceClock(next, mins, executed) {
   const delta = Math.max(0, Math.round(Number(mins) || 0))
   if (!delta) return
-  const total = (next.timeMinutes ?? 1350) + delta
-  next.energy = clamp(next.energy - Math.round((delta / 60) * 10), 0, 100)
+  const total = (next.timeMinutes ?? 900) + delta
+  next.energy = clamp(next.energy - Math.round((delta / 60) * 8), 0, 100)
   if (total >= 1440) {
     next.day += 1
     next.timeMinutes = total % 1440
-    executed.push(`跨入第 ${next.day} 天 ${formatClock(next.timeMinutes)}`)
+    executed.push(`进入第 ${next.day} 天 ${formatClock(next.timeMinutes)}`)
   } else {
     next.timeMinutes = total
-    executed.push(`时间 +${delta} 分（当前 ${formatClock(total)}）`)
   }
 }
 
-// 场景专属工具：仅在对应场景（或手机虚拟场景）激活时临时挂在请求末尾，离开即销毁，0 破缓存
+// 场景专属工具（仅在对应场景或打开手机时挂载在末尾，离开即销毁）
 const SCENE_TOOLS = {
-  shop: [
+  kitchen: [
     {
-      name: 'work_shift',
-      signature: 'work_shift({ hours: 1~2 })',
-      desc: '在便利店收银值班赚钱（每小时 +40 现金，消耗精力与时间）',
-      execute(params, next, executed) {
-        const hrs = clamp(params?.hours ?? 1, 1, 2)
-        const earn = hrs * 40
-        next.cash += earn
-        next.currentAction = `在柜台值班 ${hrs} 小时`
-        executed.push(`收银值班 ${hrs} 小时，现金 +${earn}`)
-        advanceClock(next, hrs * 60, executed)
+      name: 'brew_tea',
+      signature: 'brew_tea()',
+      desc: '在厨房泡两杯热桂花茶（体力 +15，好感 +5，耗时 20 分）',
+      execute(_params, next, executed) {
+        next.energy = clamp(next.energy + 15, 0, 100)
+        next.affection = clamp(next.affection + 5, 0, 100)
+        next.currentAction = '在厨房煮好两杯桂花茶，端到她手边'
+        executed.push('一起泡了热桂花茶（体力 +15，好感 +5）')
+        advanceClock(next, 20, executed)
       },
     },
   ],
-  alley: [
+  cafe: [
     {
-      name: 'roll_luck',
-      signature: 'roll_luck({ reason: string, difficulty?: 30~80 })',
-      desc: '由程序掷 1d100 检定打听情报或交涉的成败（真随机，非模型编造）',
-      execute(params, next, executed) {
-        const diff = clamp(params?.difficulty ?? 50, 20, 85)
-        const roll = Math.floor(Math.random() * 100) + 1
-        const ok = roll >= diff
-        const reason = String(params?.reason || '后巷试探')
-        executed.push(`程序 1d100 检定[${reason}]：掷出 ${roll} vs 难度 ${diff} → ${ok ? '成功' : '失败'}`)
-        if (ok) {
-          next.cash += 60
-          executed.push('顺手接了一单跑腿小费 +60 现金')
-        }
-        advanceClock(next, 20, executed)
+      name: 'order_coffee',
+      signature: 'order_coffee()',
+      desc: '在街角咖啡馆点两杯手冲和甜点（花费 40 现金，好感 +8，耗时 40 分）',
+      execute(_params, next, executed, rejected) {
+        if (next.cash < 40) { rejected.push(`现金不足（需要 40，当前 ${next.cash}）`); return }
+        next.cash -= 40
+        next.affection = clamp(next.affection + 8, 0, 100)
+        next.currentAction = '在咖啡馆靠窗位点了两杯手冲，聊得很投机'
+        executed.push('咖啡馆约会点单（现金 -40，好感 +8）')
+        advanceClock(next, 40, executed)
+      },
+    },
+  ],
+  park: [
+    {
+      name: 'ride_wheel',
+      signature: 'ride_wheel()',
+      desc: '一起坐晚风摩天轮（花费 50 现金，好感 +12，耗时 45 分）',
+      execute(_params, next, executed, rejected) {
+        if (next.cash < 50) { rejected.push(`现金不足（需要 50，当前 ${next.cash}）`); return }
+        next.cash -= 50
+        next.affection = clamp(next.affection + 12, 0, 100)
+        next.currentAction = '在摩天轮升到最高点时并肩看着城市夜景'
+        executed.push('一起乘坐摩天轮（现金 -50，好感 +12）')
+        advanceClock(next, 45, executed)
       },
     },
   ],
   phone: [
     {
       name: 'send_msg',
-      signature: 'send_msg({ to: "linyi"|"aqing", content: string })',
-      desc: '通过手机给联系人发消息',
+      signature: 'send_msg({ content: string })',
+      desc: '用手机给林微发一条微信消息',
       execute(params, next, executed, rejected) {
-        const toId = String(params?.to || 'aqing')
-        const toName = NPCS[toId]?.name || toId
         const content = String(params?.content || '').trim().slice(0, 100)
         if (!content) { rejected.push('消息内容不能为空'); return }
-        next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: toName, text: content }].slice(-12)
-        executed.push(`发短信给 ${toName}：「${content}」`)
-        addMemory(next, `给${toName}发了短信：「${content}」`, ['手机', toName])
+        next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', text: content }].slice(-12)
+        next.affection = clamp(next.affection + 2, 0, 100)
+        executed.push(`发消息给林微：「${content}」（好感 +2）`)
+        addMemory(next, `用手机给林微发了消息：「${content}」`, ['手机'])
       },
     },
   ],
@@ -200,7 +276,35 @@ const SCENE_TOOLS = {
 
 const activeSceneId = (state) => (state.phoneOpen ? 'phone' : state.sceneId)
 
-// 统一动作分发器：按钮（0 LLM）与 Agent 物理工具共用同一套规则
+// 获取本轮末尾动态挂载的全部工具（当前场景工具 + 当前阶段未完成的软任务汇报工具）
+function getActiveDynamicTools(state) {
+  const list = [...(SCENE_TOOLS[activeSceneId(state)] || [])]
+  const pendingLlm = getPendingLlmTasks(state)
+  if (pendingLlm.length) {
+    const taskSpec = pendingLlm.map((t) => `"${t.id}"(${t.title}；条件：${t.hint})`).join(' | ')
+    list.push({
+      name: 'complete_stage_task',
+      signature: `complete_stage_task({ taskId: ${pendingLlm.map((t) => `"${t.id}"`).join('|')}, summary: string })`,
+      desc: `【阶段剧情汇报工具】当本轮对话自然达成以下任一剧情任务时调用，向程序汇报完成：${taskSpec}`,
+      execute(params, next, executed, rejected) {
+        const id = String(params?.taskId || '').trim()
+        const task = getPendingLlmTasks(next).find((t) => t.id === id)
+        if (!task) { rejected.push(`当前阶段没有待完成的剧情任务「${id}」`); return }
+        if (task.minAffection && next.affection < task.minAffection) {
+          rejected.push(`好感度尚未达到「${task.title}」的门槛（需 ${task.minAffection}，当前 ${next.affection}）`)
+          return
+        }
+        const summary = String(params?.summary || task.title).trim().slice(0, 80)
+        next.completedTasks[task.id] = { day: next.day, by: 'llm-report', summary }
+        next.affection = clamp(next.affection + 6, 0, 100)
+        executed.push(`✅ 剧情任务达成：「${task.title}」（${summary}，好感 +6）`)
+        addMemory(next, `达成剧情节点「${task.title}」：${summary}`, ['剧情任务', getStage(next).title])
+      },
+    })
+  }
+  return list
+}
+
 function dispatchAction(prevState, action, target, detail = '', actor = 'player') {
   const next = structuredClone(prevState)
   const executed = []
@@ -208,161 +312,182 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   const actKey = String(action || '').trim()
   const tgt = String(target || '').trim()
 
-  // 规则 1：切换地点（自动更新在场人物，实现离场 0 字隔离）
+  // 1) 地点移动（带阶段解锁门槛校验）
   if (actKey === 'move' && SCENES[tgt]) {
-    next.sceneId = tgt
-    next.phoneOpen = false
-    for (const [id, npc] of Object.entries(NPCS)) {
-      if (next.contacts[id]) next.contacts[id].present = npc.homeScene === tgt
+    const dest = SCENES[tgt]
+    if (next.stageIndex < dest.unlockStage) {
+      rejected.push(`尚未解锁「${dest.label}」（需达到【${STAGES[dest.unlockStage].title}】阶段）`)
+      return { state: next, executed, rejected, mode: 'rule' }
     }
-    const names = getPresentNpcs(next).map((n) => n.name).join('、') || '无人'
-    next.currentAction = `来到【${SCENES[tgt].label}】（在场：${names}）`
-    executed.push(`移动到「${SCENES[tgt].label}」（在场：${names}）`)
-    if (prevState.sceneId !== tgt) advanceClock(next, 15, executed)
+    next.sceneId = dest.id
+    next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true }
+    next.phoneOpen = false
+    next.currentAction = `来到【${dest.label}】`
+    executed.push(`移动到「${dest.label}」`)
+    if (prevState.sceneId !== dest.id) advanceClock(next, 20, executed)
+    evaluateStageProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 规则 2：使用背包道具
+  // 2) 使用/赠送背包物品
   if (actKey === 'use' && ITEMS[tgt]) {
     const row = (next.inventory || []).find((i) => i.id === tgt)
-    if (!row || row.qty <= 0) {
-      rejected.push(`背包里没有「${ITEMS[tgt].name}」`)
-      return { state: next, executed, rejected, mode: 'rule' }
-    }
+    if (!row || row.qty <= 0) { rejected.push(`背包里没有「${ITEMS[tgt].name}」`); return { state: next, executed, rejected, mode: 'rule' } }
     row.qty -= 1
     if (row.qty <= 0) next.inventory = next.inventory.filter((i) => i.id !== tgt)
     const msg = ITEMS[tgt].apply(next)
     next.currentAction = msg
     executed.push(msg)
     advanceClock(next, 10, executed)
+    evaluateStageProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 规则 3：开关手机虚拟场景（无需另建手机 Agent）
+  // 3) 购买道具
+  if (actKey === 'buy' && ITEMS[tgt]) {
+    const def = ITEMS[tgt]
+    if (next.cash < def.price) { rejected.push(`现金不足（需 ${def.price}，当前 ${next.cash}）`); return { state: next, executed, rejected, mode: 'rule' } }
+    next.cash -= def.price
+    const row = (next.inventory || []).find((i) => i.id === tgt)
+    if (row) row.qty += 1
+    else next.inventory.push({ id: tgt, qty: 1 })
+    executed.push(`购入「${def.name}」（现金 -${def.price}）`)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
+  // 4) 亲密互动（按阶段强校验，绝不穿帮！）
+  if (actKey === 'pat' || actKey === 'hold_hand' || actKey === 'hug') {
+    const req = actKey === 'pat' ? { stage: 0, aff: 10, label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { stage: 2, aff: 55, label: '牵起她的手', gain: 6 } : { stage: 3, aff: 80, label: '轻轻拥抱她', gain: 8 }
+    if (next.stageIndex < req.stage || next.affection < req.aff) {
+      rejected.push(`现在还太早了——「${req.label}」需要进入【${STAGES[req.stage].title}】且好感 ≥ ${req.aff}`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    next.affection = clamp(next.affection + req.gain, 0, 100)
+    next.currentAction = `${req.label}（好感 +${req.gain}）`
+    executed.push(`${req.label}（好感 +${req.gain}）`)
+    evaluateStageProgress(next, executed)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
+  // 5) 打工赚零花钱
+  if (actKey === 'work') {
+    next.cash += 80
+    next.currentAction = '赶完一单兼职稿件，拿到 80 元零花钱'
+    executed.push('兼职赚取 +80 现金（耗时 60 分）')
+    advanceClock(next, 60, executed)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
+  // 6) 开关手机虚拟场景 / 睡到明早
   if (actKey === 'toggle_phone') {
     next.phoneOpen = !next.phoneOpen
     executed.push(next.phoneOpen ? '打开手机（进入手机虚拟场景）' : '收起手机（恢复 0 字隔离）')
     return { state: next, executed, rejected, mode: 'rule' }
   }
-
-  // 规则 4：切换 NPC 在场/离场
-  if (actKey === 'toggle_presence' && next.contacts[tgt]) {
-    next.contacts[tgt].present = !next.contacts[tgt].present
-    const nm = NPCS[tgt]?.name || tgt
-    executed.push(next.contacts[tgt].present ? `${nm} 来到现场` : `${nm} 离场（0 字隔离）`)
-    return { state: next, executed, rejected, mode: 'rule' }
-  }
-
-  // 规则 5：休息到次日 08:00
   if (actKey === 'sleep') {
-    const cur = next.timeMinutes ?? 1350
-    const delta = cur < 480 ? 480 - cur : 1440 - cur + 480
-    next.energy = clamp(next.energy + 55, 0, 100)
-    executed.push('回休息间睡了一觉（精力 +55）')
+    const cur = next.timeMinutes ?? 900
+    const delta = cur < 540 ? 540 - cur : 1440 - cur + 540
+    next.energy = clamp(next.energy + 60, 0, 100)
+    executed.push('各自回房睡到明早 09:00（体力 +60）')
     advanceClock(next, delta, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 开放双轨兜底：未命中特定规则的任意自由动作，直接放行并记入记忆库
-  const actorName = NPCS[actor]?.name || '你'
-  const summary = String(detail || '').trim() || `${actorName}${actKey}${tgt ? `（${tgt}）` : ''}`
+  // 开放双轨兜底：任意自由动作不拦截，直接记录并写入记忆库
+  const summary = String(detail || '').trim() || `${actor === 'linwei' ? '林微' : '你'}${actKey}${tgt ? `（${tgt}）` : ''}`
   next.currentAction = summary
   executed.push(`自由行动：${summary}`)
-  addMemory(next, summary, ['自由行动', actorName])
+  addMemory(next, summary, ['自由行动'])
   return { state: next, executed, rejected, mode: 'freeform' }
 }
 
 // ============================================================================
-// 第 3 区：四层上下文隔离（无事模块 0 字隔离，把数值翻译成人话体感）
+// 第 3 区：四层上下文隔离（非当前阶段 0 字、正常数值 0 字、收起手机 0 字）
 // ============================================================================
 
 function buildIsolatedContext(state) {
-  const scene = SCENES[state.sceneId] || SCENES.shop
-  const present = getPresentNpcs(state)
-  const absent = Object.entries(state.contacts || {}).filter(([, c]) => !c?.present).map(([id]) => NPCS[id]?.name || id)
+  const stage = getStage(state)
+  const scene = SCENES[state.sceneId] || SCENES.living
+  const otherStages = STAGES.filter((s) => s.id !== stage.id).map((s) => s.title)
 
   const perceptions = []
   const activeModules = []
   const isolatedModules = []
 
-  // 1) 当前地点与时间（其他地点 0 字隔离）
-  const locText = `第 ${state.day} 天 ${formatClock(state.timeMinutes)}，位于【${scene.label}】（${scene.desc}）。`
-  perceptions.push(`- ${locText}`)
-  activeModules.push({ id: 'scene', title: `当前场景(${scene.label})` })
+  // 1) 当前剧情阶段切片（其余 3 个阶段 0 字隔离！）
+  perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100）。${stage.personaSlice}`)
+  activeModules.push({ id: 'stage', title: `当前阶段(${stage.title})` })
+  isolatedModules.push({ id: 'other-stages', title: `其他阶段设定(${otherStages.join('/')})` })
 
-  // 2) 在场人物（离场人物 0 字隔离）
-  if (present.length) {
-    const line = present.map((n) => `${n.id}(${n.name}，${n.role}，信任${n.trust}，${n.persona}；近况：${n.note})`).join('；')
-    perceptions.push(`- 在场人物：${line}`)
-    activeModules.push({ id: 'npcs', title: `在场人物(${present.map((n) => n.name).join('、')})` })
-  }
-  if (absent.length) isolatedModules.push({ id: 'absent', title: `离场人物(${absent.join('、')})` })
+  // 2) 当前地点与时钟
+  perceptions.push(`- 当前时间与地点：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，位于【${scene.label}】（${scene.desc}）。`)
+  activeModules.push({ id: 'scene', title: `当前地点(${scene.label})` })
 
-  // 3) 精力状态（正常时 0 字隔离，仅低于 30 时注入人话体感）
+  // 3) 体力状态（正常时 0 字隔离）
   if (state.energy < 30) {
-    perceptions.push('- 主角体感：眼皮发沉、精力告急，急需热咖啡或休息。')
-    activeModules.push({ id: 'energy', title: '精力告急体感' })
+    perceptions.push('- 主角体感：看起来有些疲惫，适合喝杯热茶或早点休息。')
+    activeModules.push({ id: 'energy', title: '体力告急体感' })
   } else {
-    isolatedModules.push({ id: 'energy', title: '精力与现金数值（正常）' })
+    isolatedModules.push({ id: 'energy', title: '体力与现金数值（正常）' })
   }
 
   // 4) 手机虚拟场景（收起时 0 字隔离）
   if (state.phoneOpen) {
     const msgs = (state.phoneMessages || []).slice(-3).map((m) => `${m.from}→${m.to}:${m.text}`).join('；')
-    perceptions.push(`- 已打开手机，最近短信：${msgs}`)
+    perceptions.push(`- 已打开手机，最近消息：${msgs}`)
     activeModules.push({ id: 'phone', title: '手机虚拟场景' })
   } else {
     isolatedModules.push({ id: 'phone', title: '手机短信' })
   }
 
-  // 5) 记忆库默认 0 字隔离，按需由 recall 工具检索
-  isolatedModules.push({ id: 'memories', title: `程序记忆库(${(state.memories || []).length}条，需用recall查)` })
+  // 5) 记忆库默认 0 字隔离
+  isolatedModules.push({ id: 'memories', title: `程序记忆库(${(state.memories || []).length}条，按需recall)` })
 
-  const sceneKey = activeSceneId(state)
-  const sceneTools = SCENE_TOOLS[sceneKey] || []
-  const sceneToolsBlock = sceneTools.map((t) => `- ${t.signature}：${t.desc}`).join('\n')
-  const otherScenes = Object.values(SCENES).filter((s) => s.id !== state.sceneId).map((s) => `${s.id}(${s.label})`).join(' / ')
-  const usableItems = (state.inventory || []).map((i) => `${i.id}(${ITEMS[i.id]?.name}×${i.qty})`).join(' / ')
+  // 末尾临时动态工具（当前场景工具 + 当前阶段待汇报的软任务工具）
+  const dynamicTools = getActiveDynamicTools(state)
+  const sceneToolsBlock = dynamicTools.map((t) => `- ${t.signature}：${t.desc}`).join('\n')
+  const unlockedScenes = Object.values(SCENES).filter((s) => s.id !== state.sceneId && state.stageIndex >= s.unlockStage).map((s) => `${s.id}(${s.label})`).join(' / ')
   const affordanceBlock = state.phoneOpen
     ? '- 手机已打开，优先用 use_scene_tool 调用 send_msg'
-    : [`- self_act.move: ${otherScenes}`, ...(usableItems ? [`- item_act.use: ${usableItems}`] : [])].join('\n')
+    : [`- self_act.move: ${unlockedScenes || '暂无其他已解锁地点'}`, '- social_act: pat(轻拍) / hold_hand(牵手) / hug(拥抱) 或任意自由互动'].join('\n')
 
   return {
     perceptionBlock: perceptions.join('\n'),
     affordanceBlock,
     sceneToolsBlock,
     report: {
-      activeScene: sceneKey,
+      activeScene: activeSceneId(state),
+      stageTitle: `${stage.badge} · ${stage.title}`,
       activeModules,
       isolatedModules,
-      sceneTools: sceneTools.map((t) => ({ name: t.name, signature: t.signature })),
+      sceneTools: dynamicTools.map((t) => ({ name: t.name, signature: t.signature })),
     },
   }
 }
 
 // ============================================================================
-// 第 4 区：恒定前缀 Agent（6 基础工具 + 1 场景壳 + 候选项工具，永不改前缀）
+// 第 4 区：恒定前缀 Agent（固定 8 工具，整局 1 字不改以 100% 命中缓存）
 // ============================================================================
 
 const DIRECTOR_SYSTEM = [
-  '你是《雨夜便利店》的共用演出 Agent，负责扮演当前在场的所有 NPC（如林姨、阿青），文风自然有雨夜烟火气。',
-  '时间、现金、精力、背包、地点和 1d100 掷骰全部由程序模拟，你绝对不要自己算数字。',
+  '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感）。',
+  '游戏的时间、好感、金钱、体力、阶段解锁与亲密门槛全部由程序模拟，你绝对不要自己算数字。',
+  '严格按本轮末尾给出的「当前关系阶段」把握分寸感，不要跨阶段越界。',
   '【你的固定工具】',
-  '1. self_act({ actor, action, target?, detail? })：自身行动（换地点用 action="move"，其余任意自由动作直接写中文）。',
-  '2. item_act({ actor, action, target?, detail? })：物品互动（喝咖啡用 action="use", target="coffee"，其余自由描写）。',
-  '3. social_act({ actor, action, target?, detail? })：人与人之间的互动动作。',
-  '4. use_scene_tool({ tool, params })：调用本轮末尾列出的「当前场景专属工具」。',
-  '5. feel({ actor, trustDelta, reason })：自主调整某位在场 NPC 的信任度（-10~+10）。',
-  '6. recall({ query })：需要回忆往事时检索程序记忆库。',
-  '7. speak({ actor, speech, mood, narration? })：输出简短旁白与在场 NPC 台词（30~90字）。禁止让离场人物开口！',
-  '8. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家候选项；此时不要调用 speak。',
+  '1. self_act({ actor, action, target?, detail? })：自身行动（换地点 action="move"，其余任意自由动作直接写中文）。',
+  '2. item_act({ actor, action, target?, detail? })：物品互动（用/送道具 action="use"，其余自由描写）。',
+  '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
+  '4. use_scene_tool({ tool, params })：调用本轮末尾临时挂载的场景工具或「阶段剧情汇报工具 complete_stage_task」。一旦对话自然达成了末尾列出的剧情任务，请立刻调用它向程序汇报！',
+  '5. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
+  '6. recall({ query })：需要回忆往事时按需检索程序记忆库。',
+  '7. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
+  '8. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家下一步候选项；此时不要调用 speak。',
 ].join('\n')
 
 export function apply(ctx) {
   const tavern = ctx.tavern
   if (!tavern || !tavern.capabilities?.gameMode) return
 
-  // 用 AsyncLocalStorage 隐式传递当前回合 slot，彻底避免所有工具参数被 gameId 污染
   const turnStorage = new AsyncLocalStorage()
   let fallbackSlot = null
   const getSlot = () => turnStorage.getStore() || fallbackSlot
@@ -379,7 +504,7 @@ export function apply(ctx) {
 
   tavern.member({
     name: 'director',
-    title: '雨夜便利店演出 Agent',
+    title: '林微（同居女友常驻 Agent）',
     system: DIRECTOR_SYSTEM,
     tools: [
       {
@@ -390,51 +515,51 @@ export function apply(ctx) {
       },
       {
         name: 'item_act',
-        description: '对物品行动（use 使用道具，或任意自由互动）',
+        description: '对物品行动（use 使用/赠送道具，或任意自由互动）',
         parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] },
         execute: async (args) => runPhysical(args),
       },
       {
         name: 'social_act',
-        description: '角色间的肢体或社交动作',
+        description: '两人间的肢体或社交动作（pat / hold_hand / hug 或自由动作）',
         parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] },
         execute: async (args) => runPhysical(args),
       },
       {
         name: 'use_scene_tool',
-        description: '调用本轮末尾临时挂载的当前场景专属工具',
+        description: '调用本轮末尾临时挂载的场景工具或阶段剧情汇报工具',
         parameters: { type: 'object', properties: { tool: { type: 'string' }, params: { type: 'object' } }, required: ['tool'] },
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false, error: '当前没有活跃回合' }
-          const sceneKey = activeSceneId(slot.state)
-          const def = (SCENE_TOOLS[sceneKey] || []).find((t) => t.name === args.tool)
+          const def = getActiveDynamicTools(slot.state).find((t) => t.name === args.tool)
           if (!def) {
-            const msg = `当前场景（${sceneKey}）没有工具「${args.tool}」`
+            const msg = `当前场景/阶段没有工具「${args.tool}」`
             slot.rejected.push(msg)
             return { ok: false, error: msg }
           }
           const next = structuredClone(slot.state)
           const ex = [], rj = []
           def.execute(args.params || {}, next, ex, rj)
+          evaluateStageProgress(next, ex)
           slot.state = next
           slot.executed.push(...ex)
           slot.rejected.push(...rj)
-          return { ok: rj.length === 0, executed: ex, rejected: rj }
+          return { ok: rj.length === 0, executed: ex, rejected: rj, stage: getStage(next).title }
         },
       },
       {
         name: 'feel',
-        description: '调整某位在场 NPC 的信任度（-10~+10）',
-        parameters: { type: 'object', properties: { actor: { type: 'string' }, trustDelta: { type: 'integer' }, reason: { type: 'string' } }, required: ['actor', 'reason'] },
+        description: '自主调整林微对主角的好感度（-8~+8）',
+        parameters: { type: 'object', properties: { affectionDelta: { type: 'integer' }, reason: { type: 'string' } }, required: ['affectionDelta', 'reason'] },
         execute: async (args) => {
           const slot = getSlot()
-          const c = slot?.state?.contacts?.[args.actor]
-          if (!c) return { ok: false, error: '未知人物' }
-          const dt = clamp(args.trustDelta || 0, -10, 10)
-          c.trust = clamp(c.trust + dt, 0, 100)
-          slot.executed.push(`${NPCS[args.actor]?.name} 信任 ${dt >= 0 ? '+' : ''}${dt}（${args.reason}）`)
-          return { ok: true, trust: c.trust }
+          if (!slot) return { ok: false }
+          const da = clamp(args.affectionDelta || 0, -8, 8)
+          slot.state.affection = clamp(slot.state.affection + da, 0, 100)
+          slot.executed.push(`林微好感 ${da >= 0 ? '+' : ''}${da}（${args.reason}）`)
+          evaluateStageProgress(slot.state, slot.executed)
+          return { ok: true, affection: slot.state.affection, stage: getStage(slot.state).title }
         },
       },
       {
@@ -451,30 +576,28 @@ export function apply(ctx) {
       },
       {
         name: 'speak',
-        description: '输出简短旁白及在场 NPC 台词',
+        description: '输出简短旁白及林微的台词',
         parameters: {
           type: 'object',
           properties: {
-            actor: { type: 'string' },
             speech: { type: 'string' },
             mood: { type: 'string', enum: Object.keys(MOODS) },
             narration: { type: 'string' },
           },
-          required: ['actor', 'speech'],
+          required: ['speech'],
         },
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false }
-          const actorId = String(args.actor || 'narrator')
-          if (slot.state.contacts?.[actorId] && MOODS[args.mood]) slot.state.contacts[actorId].mood = args.mood
+          if (MOODS[args.mood]) slot.state.mood = args.mood
           if (args.narration) slot.narration = String(args.narration).trim()
-          slot.speeches.push({ actor: actorId, name: NPCS[actorId]?.name || '旁白', mood: args.mood || 'calm', text: String(args.speech || '').trim() })
+          slot.speeches.push({ actor: 'linwei', name: '林微', mood: args.mood || slot.state.mood || 'calm', text: String(args.speech || '').trim() })
           return { ok: true }
         },
       },
       {
         name: 'submit_choices',
-        description: '仅在收到生成候选项工单时调用，提交 3 条玩家候选项',
+        description: '仅在收到生成候选项工单时调用，提交 3 条玩家下一步候选项',
         parameters: { type: 'object', properties: { choices: { type: 'array', items: { type: 'string' } } }, required: ['choices'] },
         execute: async (args) => {
           const slot = getSlot()
@@ -487,12 +610,12 @@ export function apply(ctx) {
   })
 
   // ============================================================================
-  // 第 5 区：三路径 gameMode（0: 裁尾巴候选项 / A: 按钮 0 LLM / B: 语言进 Agent）
+  // 第 5 区：三路径 gameMode（0: 裁尾候选项 / A: 按钮 0 LLM / B: 语言进 Agent）
   // ============================================================================
 
   tavern.gameMode({
-    name: 'rainy-shop',
-    title: '雨夜便利店（程序主导型教学版）',
+    name: 'roommate-gf',
+    title: '同居女友（程序主导型教学版）',
     version: 1,
 
     async create() {
@@ -504,25 +627,25 @@ export function apply(ctx) {
       const kind = payload.kind === 'chat' ? 'chat' : payload.kind === 'generate-choices' ? 'generate-choices' : 'ui-action'
       const nextStep = (state.step || 0) + 1
 
-      // 路径 0：生成候选项 → 借正文 director 缓存，ephemeral:true 跑完自动裁尾巴
+      // 路径 0：借正文缓存 + ephemeral:true 裁尾巴生成 3 条候选项
       if (kind === 'generate-choices') {
         const working = structuredClone(state)
         const iso = buildIsolatedContext(working)
         const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [] }
         fallbackSlot = slot
-        const ctxText = ['【内部工单：仅生成 3 条候选项，跑完自动裁尾】', iso.perceptionBlock, '请只调用 submit_choices，不要调用 speak。'].join('\n')
+        const ctxText = ['【内部工单：仅生成 3 条符合当前关系阶段的下一步玩家候选项，跑完自动裁尾】', iso.perceptionBlock, '请只调用 submit_choices，不要调用 speak。'].join('\n')
         if (typeof tavern.runTask === 'function') {
           try {
             await turnStorage.run(slot, () => tavern.runTask({
               gameId, member: 'director', history: 'conversation', ephemeral: true, fromUser: true,
-              prompt: '（内部工单：调用 submit_choices 提交 3 条下一步玩家候选项）',
+              prompt: '（内部工单：调用 submit_choices 提交 3 条玩家下一步候选项）',
               context: ctxText, signal, acceptWithoutText: true,
             }))
           } finally {
             if (fallbackSlot === slot) fallbackSlot = null
           }
         }
-        working.choices = slot.choices.length ? slot.choices : ['和在场的人聊两句', '去另一个地方转转', '打开手机看看短信']
+        working.choices = slot.choices.length ? slot.choices : ['顺着话题和她多聊几句', '去厨房泡两杯热茶', '问问她最近画稿累不累']
         return toCleanJson({ state: working, events: [{ type: 'choices-generated' }] })
       }
 
@@ -532,9 +655,9 @@ export function apply(ctx) {
         if (payload.sceneTool) {
           const next = structuredClone(state)
           const ex = [], rj = []
-          const def = (SCENE_TOOLS[activeSceneId(next)] || []).find((t) => t.name === payload.sceneTool)
-          if (def) def.execute(payload.params || {}, next, ex, rj)
-          else rj.push(`当前场景无工具：${payload.sceneTool}`)
+          const def = getActiveDynamicTools(next).find((t) => t.name === payload.sceneTool)
+          if (def) { def.execute(payload.params || {}, next, ex, rj); evaluateStageProgress(next, ex) }
+          else rj.push(`当前场景/阶段无工具：${payload.sceneTool}`)
           res = { state: next, executed: ex, rejected: rj }
         } else {
           res = dispatchAction(state, payload.action, payload.target, payload.detail, 'player')
@@ -551,7 +674,7 @@ export function apply(ctx) {
         return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
       }
 
-      // 路径 B：语言输入 → 常驻 director Agent（末尾临时注入 context，阅后即焚）
+      // 路径 B：语言输入 → 常驻 director Agent（末尾临时注入当前阶段切片与动态工具，阅后即焚）
       const playerText = String(payload.text || '').trim()
       const working = structuredClone(state)
       working.step = nextStep
@@ -564,7 +687,7 @@ export function apply(ctx) {
         '【实时系统提醒（仅本轮有效，阅后即焚）】',
         ...(pending.length ? [`刚才主角点按钮执行了：${pending.join('；')}`] : []),
         iso.perceptionBlock,
-        ...(iso.sceneToolsBlock ? ['当前场景专属工具（用 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
+        ...(iso.sceneToolsBlock ? ['当前场景与阶段临时工具（通过 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
         '基础行动参考（也支持任意自由动作）：',
         iso.affordanceBlock,
       ].join('\n')
@@ -589,9 +712,9 @@ export function apply(ctx) {
       }
 
       const finalState = slot.state
+      evaluateStageProgress(finalState, slot.executed)
       if (!slot.speeches.length && resText.trim()) {
-        const first = getPresentNpcs(finalState)[0]
-        slot.speeches.push({ actor: first ? first.id : 'narrator', name: first ? first.name : '旁白', mood: 'calm', text: resText.trim().slice(0, 180) })
+        slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
       }
       finalState.choices = []
       finalState.pendingForAgent = []
@@ -612,11 +735,12 @@ export function apply(ctx) {
     },
 
     project({ state }) {
+      const stage = getStage(state)
       return toCleanJson({
         state,
-        clock: formatClock(state.timeMinutes ?? 1350),
-        scene: SCENES[state.sceneId] || SCENES.shop,
-        presentNpcs: getPresentNpcs(state),
+        clock: formatClock(state.timeMinutes ?? 900),
+        scene: SCENES[state.sceneId] || SCENES.living,
+        stage: { index: stage.index, id: stage.id, title: stage.title, badge: stage.badge, unlockHint: stage.unlockHint },
         catalog: CATALOG,
       })
     },

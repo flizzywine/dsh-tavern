@@ -36,17 +36,20 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 export const name = '<插件名>' // 必须与 package.json 的 name 一致
 export const inject = ['tavern']
 
-// ==================== [业务填空 1] 静态目录 ====================
+// ==================== [业务填空 1] 静态目录与阶段状态机 ====================
 const SCENES = {
-  // sceneId: { id, label, icon, desc }
+  // sceneId: { id, label, icon, unlockStage: 0, desc }
 }
-const NPCS = {
-  // npcId: { id, name, role, homeScene, persona }
-}
+const STAGES = [
+  // { index: 0, id: 'stranger', title: '陌生合租', badge: '阶段 1/4', personaSlice: '...', unlockHint: '...', tasks: [
+  //   { id: 'aff_25', type: 'auto', title: '好感达到 25', check: (s) => s.affection >= 25 },
+  //   { id: 'icebreak', type: 'llm', title: '破冰谈心', minAffection: 15, hint: '对话真正破冰时调用汇报' },
+  // ] }
+]
 const ITEMS = {
-  // itemId: { id, name, desc, apply(state) { ...; return '执行说明' } }
+  // itemId: { id, name, price, desc, apply(state) { ...; return '执行说明' } }
 }
-const MOODS = { calm: '平静', warm: '温和', alert: '警觉', amused: '轻笑' }
+const MOODS = { polite: '礼貌克制', calm: '放松温和', shy: '微红脸颊', sweet: '依恋亲昵' }
 
 // ==================== [固定底座 - 照抄勿改] 工具函数 ====================
 const clamp = (v, min, max) => Math.max(min, Math.min(max, Math.round(Number(v) || 0)))
@@ -68,6 +71,17 @@ const SCENE_TOOLS = {
 }
 
 const activeSceneId = (state) => (state.phoneOpen ? 'phone' : state.sceneId)
+
+// [固定模式] 合并当前场景工具 + 当前阶段待完成的软任务汇报工具（complete_stage_task）
+function getActiveDynamicTools(state) {
+  const list = [...(SCENE_TOOLS[activeSceneId(state)] || [])]
+  // 若当前阶段仍有未完成的 type === 'llm' 任务，则追加 complete_stage_task 工具；全部完成后自动消失（0 字残留）
+  return list
+}
+
+function evaluateStageProgress(next, executed) {
+  // 自动检测当前阶段所有 type === 'auto' 任务；全部任务完成后 next.stageIndex += 1 并写入 executed
+}
 
 function dispatchAction(prevState, action, target, detail = '', actor = 'player') {
   const next = structuredClone(prevState)
