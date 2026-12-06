@@ -324,19 +324,31 @@ window.__ModuleLoader__.load({
                         className: 'rg-btn', disabled: busy,
                         onClick: () => {
                           const hasOuter = (state.outfit?.outer || 'cardigan') !== 'none'
-                          actBtn({ action: 'wear', target: hasOuter ? 'outer:none' : 'outer:cardigan', label: hasOuter ? '请林微脱下外套' : '帮林微披上针织开衫' })
+                          actBtn({ action: 'wear', target: hasOuter ? 'outer:none' : 'outer:cardigan', label: hasOuter ? '请林微脱下外套' : '请林微穿上外套' })
                         },
-                      }, (state.outfit?.outer || 'cardigan') !== 'none' ? '🧥 请她脱下外套' : '🧥 帮她披上外套'),
+                      }, (state.outfit?.outer || 'cardigan') !== 'none' ? '🧥 请她脱下外套' : '🧥 请她穿上外套'),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵起她的手`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}轻轻拥抱她`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'love_hotel', label: '邀林微同去情趣酒店' }) }, `${state.stageIndex < 3 ? '🔒 ' : '🏩 '}邀去情趣酒店`),
                       ...((state.ownedClothes || []).includes('top:dress') ? [
-                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wear', target: 'top:dress', label: '请林微换上碎花连衣裙' }) }, '👗 请她换碎花裙'),
+                        (() => {
+                          const wearing = state.outfit?.top === 'dress'
+                          return h('button', {
+                            className: 'rg-btn', disabled: busy,
+                            onClick: () => actBtn({ action: 'wear', target: wearing ? 'top:tee' : 'top:dress', label: wearing ? '请林微换回纯白短袖 T 恤' : '请林微换上碎花连衣裙' }),
+                          }, wearing ? '👕 请她换回 T 恤' : '👗 请她换碎花裙')
+                        })(),
                       ] : []),
                       ...((state.ownedClothes || []).includes('inner:lace_lingerie') ? [
-                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wear', target: 'inner:lace_lingerie', label: '请林微换上酒红蕾丝内衣' }) }, '💗 请她换蕾丝款'),
+                        (() => {
+                          const wearing = state.outfit?.inner === 'lace_lingerie'
+                          return h('button', {
+                            className: 'rg-btn', disabled: busy,
+                            onClick: () => actBtn({ action: 'wear', target: wearing ? 'inner:cotton' : 'inner:lace_lingerie', label: wearing ? '请林微换回素白纯棉款' : '请林微换上酒红蕾丝内衣' }),
+                          }, wearing ? '🤍 请她换回纯棉款' : '💗 请她换蕾丝款')
+                        })(),
                       ] : []),
                     ),
                   ),
