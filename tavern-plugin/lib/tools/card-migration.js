@@ -66,6 +66,10 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
       readIndices: { type: 'array', items: { type: 'integer' }, description: '可选：顺便读取正文的指定世界书索引（如 [0, 4, 42]，建议不超过 6 条）' },
       maxEntryChars: { type: 'integer', description: '可选：每条精读正文最大字符数，默认 3500' },
     },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
+    },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       const chat = await requireCardMode(exec)
@@ -147,6 +151,10 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
       creator: { type: 'string', description: '作者名，默认 DSH Tavern' },
       tags: { type: 'array', items: { type: 'string' }, description: '标签列表' },
       purpose: { type: 'string', description: '插件用途说明（写入 dsh.json）' },
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value, null, 2) }],
     },
     isConcurrencySafe: () => false,
     async execute(args, exec) {
