@@ -144,10 +144,30 @@ window.__ModuleLoader__.load({
         }
         // GameView Props：{ view, onAction, busy }
         // view 即服务端 project({ state }) 的返回值；onAction(payload) 触发服务端 advance({ input: payload })
+        // 必须包含 4 项标配体验：
+        // 1. 统一渲染 state.history（每条含 playerText 玩家气泡、narration 叙事气泡、里程碑高亮条、openLogs[item.id] 可折叠程序结算明细）
+        // 2. choice-advisor 候选项支持：kind==='action' 点击切换 stagedAction 暂存胶囊（可附带输入框台词一起发送），kind==='chat' 点击多选拼装 selectedChats
+        // 3. 中间可拖拽分隔条（pointermove 动态调节 rightW 在 320~720px）
+        // 4. 右侧顶部只读状态摘要 + 3~4 个功能页签
         function GameView({ view, onAction, busy }) {
           const state = view?.state || {}
-          // 左侧舞台（HUD + 消息流 + 建议胶囊/多选 + 输入框）+ 中间可拖拽分隔条 + 右侧只读状态头 & 3-4 个页签
-          return h('div', { className: 'gm-root' }, /* ... */)
+          const [draft, setDraft] = React.useState('')
+          const [stagedAction, setStagedAction] = React.useState(null)
+          const [selectedChats, setSelectedChats] = React.useState([])
+          const [openLogs, setOpenLogs] = React.useState({})
+          const [rightW, setRightW] = React.useState(420)
+          const handleSend = () => {
+            if (busy) return
+            const merged = [...selectedChats, draft.trim()].filter(Boolean).join(' ')
+            if (stagedAction) {
+              onAction?.({ kind: 'ui-action', action: stagedAction.action, target: stagedAction.target || '', label: stagedAction.label, text: merged })
+              setStagedAction(null); setSelectedChats([]); setDraft(''); return
+            }
+            if (!merged) return
+            onAction?.({ kind: 'chat', text: merged })
+            setSelectedChats([]); setDraft('')
+          }
+          return h('div', { className: 'gm-root' }, /* 左侧舞台 + .gm-resizer + 右侧控制台 */)
         }
         ui.registerGameModeView({ name: '__MODE_NAME__', presentation: 'page', lobby: Lobby, render: GameView })
       },
@@ -222,10 +242,13 @@ let gm = null, members = []
 mod.apply({ tavern: { capabilities: { gameMode: true }, member: (m) => members.push(m), gameMode: (g) => { gm = g } } })
 if (!gm || gm.name !== MODE_NAME || members.length < 1) throw new Error('gameMode/member 注册失败')
 if (members.some((m) => (m.tools || []).some((t) => t.name === 'speak'))) throw new Error('红线 3 失败：禁止注册 speak 工具')
+const advisor = members.find((m) => m.name === 'choice-advisor')
+if (advisor && !(advisor.tools || []).some((t) => t.name === 'submit_choices')) throw new Error('红线失败：choice-advisor 必须通过 submit_choices 工具提交结构化候选项')
 let { state } = await gm.create()
+if (!Array.isArray(state?.history)) throw new Error('红线失败：state.history 必须是统一回合历史数组')
 const view = gm.project({ state })
 if (!view || !view.state) throw new Error('project() 返回异常')
-console.log('ALL CHECKS PASSED:', { pluginId: PLUGIN_ID, mode: gm.name, members: members.map((m) => m.name) })
+console.log('ALL CHECKS PASSED:', { pluginId: PLUGIN_ID, mode: gm.name, members: members.map((m) => m.name), historyLen: state.history.length })
 
 // 2. 自动检测并继承原卡封面图（若存在）
 const extraEntries = [], assets = []
