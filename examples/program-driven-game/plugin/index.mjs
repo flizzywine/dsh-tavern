@@ -8,20 +8,32 @@ export const inject = ['tavern']
 // ============================================================================
 
 const SCENES = {
-  // 公寓室内
-  living: { id: 'living', area: 'home', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
-  easel: { id: 'easel', area: 'home', label: '客厅画架', icon: '🎨', unlockStage: 0, desc: '客厅落地窗旁的木质画架与颜料小推车，林微上午常在这里画插画。' },
-  kitchen: { id: 'kitchen', area: 'home', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
-  my_room: { id: 'my_room', area: 'home', label: '我的卧室', icon: '🛏️', unlockStage: 0, desc: '你的独立卧室，安静整洁，适合独处或休息。' },
-  her_room: { id: 'her_room', area: 'home', label: '林微卧室', icon: '🚪', unlockStage: 1, desc: '飘着淡淡雪松香的女生卧室，窗边摆着画册与台灯（熟悉阶段解锁）。' },
-  toilet: { id: 'toilet', area: 'home', label: '厕所', icon: '🚽', unlockStage: 0, desc: '干净明亮的公共洗手间。' },
-  bathroom: { id: 'bathroom', area: 'home', label: '浴室', icon: '🛁', unlockStage: 0, desc: '带暖风与磨砂玻璃门的独立浴室，林微每晚十点左右会在这里洗热水澡。' },
-  // 城市室外
-  office: { id: 'office', area: 'out', label: '公司', icon: '🏢', unlockStage: 0, desc: '你的上班地点，打工赚取现金（会离开家并消耗时间）。' },
-  shop: { id: 'shop', area: 'out', label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
-  cafe: { id: 'cafe', area: 'out', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
-  park: { id: 'park', area: 'out', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
-  love_hotel: { id: 'love_hotel', area: 'out', label: '情趣酒店', icon: '🏩', unlockStage: 3, desc: '暖昧灯光与超大浴缸的私密情侣套房（正式恋爱阶段解锁）。' },
+  // 公寓室内（统一公寓坐标 0,0）
+  living: { id: 'living', area: 'home', pos: [0, 0], label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
+  easel: { id: 'easel', area: 'home', pos: [0, 0], label: '客厅画架', icon: '🎨', unlockStage: 0, desc: '客厅落地窗旁的木质画架与颜料小推车，林微上午常在这里画插画。' },
+  kitchen: { id: 'kitchen', area: 'home', pos: [0, 0], label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
+  my_room: { id: 'my_room', area: 'home', pos: [0, 0], label: '我的卧室', icon: '🛏️', unlockStage: 0, desc: '你的独立卧室，安静整洁，适合独处或休息。' },
+  her_room: { id: 'her_room', area: 'home', pos: [0, 0], label: '林微卧室', icon: '🚪', unlockStage: 1, desc: '飘着淡淡雪松香的女生卧室，窗边摆着画册与台灯（熟悉阶段解锁）。' },
+  toilet: { id: 'toilet', area: 'home', pos: [0, 0], label: '厕所', icon: '🚽', unlockStage: 0, desc: '干净明亮的公共洗手间。' },
+  bathroom: { id: 'bathroom', area: 'home', pos: [0, 0], label: '浴室', icon: '🛁', unlockStage: 0, desc: '带暖风与磨砂玻璃门的独立浴室，林微每晚十点左右会在这里洗热水澡。' },
+  // 城市室外（pos 为街区坐标，按坐标距离自动计算通勤时间）
+  shop: { id: 'shop', area: 'out', pos: [1, 0], label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
+  cafe: { id: 'cafe', area: 'out', pos: [1, 1], label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
+  love_hotel: { id: 'love_hotel', area: 'out', pos: [2, 2], label: '情趣酒店', icon: '🏩', unlockStage: 3, desc: '暖昧灯光与超大浴缸的私密情侣套房（正式恋爱阶段解锁）。' },
+  office: { id: 'office', area: 'out', pos: [3, 1], label: '公司', icon: '🏢', unlockStage: 0, desc: '你的上班地点，打工赚取现金（会离开家并消耗时间）。' },
+  park: { id: 'park', area: 'out', pos: [4, 3], label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
+}
+
+// 地图两点移动耗时（分钟）：同室内互走 0 分钟，跨室外按坐标距离算真实通勤耗时
+function getTravelMinutes(fromId, toId) {
+  if (!fromId || !toId || fromId === toId) return 0
+  const a = SCENES[fromId], b = SCENES[toId]
+  if (!a || !b) return 10
+  if (a.area === 'home' && b.area === 'home') return 0
+  const [ax, ay] = a.pos || [0, 0]
+  const [bx, by] = b.pos || [0, 0]
+  const dist = Math.hypot(ax - bx, ay - by)
+  return Math.max(6, Math.round(dist * 7 + 2))
 }
 
 const LINWEI_SCHEDULE = [
@@ -665,26 +677,29 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 
   if (actKey === 'move' && SCENES[tgt]) {
     const dest = SCENES[tgt]
+    const mins = getTravelMinutes(prevState.sceneId, dest.id)
     next.sceneId = dest.id
     next.phoneOpen = false
-    if (prevState.sceneId !== dest.id) advanceClock(next, 20, executed)
+    if (mins > 0) advanceClock(next, mins, executed)
     const planned = getPlannedScheduleSlot(next)
     if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== dest.id) next.linweiSceneId = planned.sceneId
     const sch = getLinweiSchedule(next)
     const met = !sch.sleeping && sch.sceneId === dest.id
     next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' && met ? { cafeTogether: true } : {}) }
-    next.currentAction = met ? `你来到【${dest.label}】，正好遇见林微（${sch.activity}）` : `你独自来到【${dest.label}】（林微此刻在【${SCENES[sch.sceneId]?.label}】）`
-    executed.push(met ? `你前往「${dest.label}」（遇见林微：${sch.activity}）` : `你独自前往「${dest.label}」（林微在「${SCENES[sch.sceneId]?.label}」）`)
+    const costTag = mins > 0 ? `，耗时 ${mins} 分` : ''
+    next.currentAction = met ? `你来到【${dest.label}】（遇见林微：${sch.activity}）` : `你独自来到【${dest.label}】（林微此刻在【${SCENES[sch.sceneId]?.label}】）`
+    executed.push(met ? `你前往「${dest.label}」（遇见林微${costTag}）` : `你独自前往「${dest.label}」（林微在「${SCENES[sch.sceneId]?.label}」${costTag}）`)
     evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
   if (actKey === 'invite' && SCENES[tgt]) {
     const dest = SCENES[tgt]
+    const mins = Math.max(10, getTravelMinutes(prevState.sceneId, dest.id))
     next.sceneId = dest.id
     next.linweiSceneId = dest.id
     next.phoneOpen = false
-    advanceClock(next, 25, executed)
+    advanceClock(next, mins, executed)
     next.togetherSceneId = dest.id
     next.togetherUntil = getAbsMinutes(next) + 120
     next.stayReason = `正陪你在【${dest.label}】约会`
@@ -1024,10 +1039,12 @@ export function apply(ctx) {
     project({ state }) {
       const phase = getPhase(state)
       const sch = getLinweiSchedule(state)
+      const travelMins = Object.fromEntries(Object.keys(SCENES).map((id) => [id, getTravelMinutes(state.sceneId, id)]))
       return toCleanJson({
         state,
         clock: formatClock(state.timeMinutes ?? 720),
         scene: SCENES[state.sceneId] || SCENES.living,
+        travelMins,
         linweiScene: SCENES[sch.sceneId] || SCENES.living,
         linweiSchedule: sch,
         together: isTogether(state),

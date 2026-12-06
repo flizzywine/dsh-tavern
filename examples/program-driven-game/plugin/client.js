@@ -273,13 +273,15 @@ window.__ModuleLoader__.load({
                             const locked = state.stageIndex < s.unlockStage
                             const isMe = state.sceneId === s.id
                             const isHer = linweiSchedule.sceneId === s.id
+                            const mins = data.travelMins?.[s.id] ?? 0
+                            const sub = [isMe ? '🧑你' : '', isHer ? '💗她' : '', !isMe && mins > 0 ? `+${mins}分` : ''].filter(Boolean).join(' ')
                             return h('button', {
                               key: s.id, className: `rg-btn ${isMe ? 'rg-btn-active' : ''}`, disabled: busy,
                               style: { textAlign: 'left', padding: '5px 7px', opacity: locked ? 0.52 : 1, display: 'flex', flexDirection: 'column', gap: 2 },
                               onClick: () => actBtn({ action: 'move', target: s.id, label: `前往 ${s.label}` }),
                             },
                               h('span', { style: { fontSize: 11 } }, `${locked ? '🔒' : s.icon} ${s.label}`),
-                              h('span', { style: { fontSize: 9.5, opacity: 0.78 } }, [isMe ? '🧑你' : '', isHer ? '💗她' : ''].filter(Boolean).join(' ') || '前往'))
+                              h('span', { style: { fontSize: 9.5, opacity: 0.78 } }, sub || '前往'))
                           }),
                         ),
                       )),
