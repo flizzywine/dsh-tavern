@@ -8,6 +8,32 @@ import { hostRequireCandidates } from '../domain/host-package-resolution.js'
 // moved them onto context.toolStep.declarations / ctx.tools.getAll(agent).
 // Keep that compatibility contract here.
 const ADMITTED = Symbol('tavern.host.admitted-tools')
+const KNOWN = Symbol('tavern.host.known-tools')
+
+function collectKnownToolNames(ctx, agent, assembly, tools) {
+  const names = new Set()
+  let collected = false
+  if (assembly?.[KNOWN] instanceof Set) {
+    collected = true
+    for (const name of assembly[KNOWN]) names.add(name)
+  }
+  if (typeof ctx.tools?.getAll === 'function') {
+    try {
+      const all = ctx.tools.getAll(agent)
+      if (Array.isArray(all)) {
+        collected = true
+        for (const tool of all) if (tool?.name) names.add(tool.name)
+      }
+    } catch {
+      // Ignore host registry errors; fall back to pre-transform declarations or generic denial text.
+    }
+  }
+  if (Array.isArray(tools)) {
+    collected = true
+    for (const tool of tools) if (tool?.name) names.add(tool.name)
+  }
+  return collected ? names : undefined
+}
 
 // One instance owns one policy for the lifetime of its mounting context. The
 // transform returns its assembly with the approved tools; nested policies consume
@@ -53,9 +79,20 @@ export async function resolveHostToolSchemas(tools, { agent, session, sessionId,
 
 export function createHostToolPolicy(ctx, { denial } = {}) {
   const admissions = new Map()
+  const knownNames = new Map()
+  const clearSession = sessionId => {
+    admissions.delete(sessionId)
+    knownNames.delete(sessionId)
+  }
   const admissionDenial = exec => {
-    const allowed = admissions.get(exec.agent?.session?.id)
-    return allowed && !allowed.has(exec.name) ? '该工具未在当前任务开放。' : undefined
+    const sessionId = exec.agent?.session?.id
+    const allowed = admissions.get(sessionId)
+    if (!allowed || allowed.has(exec.name)) return undefined
+    const known = knownNames.get(sessionId)
+    if (known && !known.has(exec.name)) {
+      return `未知工具 "${exec.name}"。请核对并使用当前工具列表中的准确名称。`
+    }
+    return '该工具未在当前任务开放。'
   }
 
   async function assemble(assembly, context, transform) {
@@ -67,11 +104,17 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
           : typeof ctx.tools?.schemas === 'function' ? await ctx.tools.schemas(agent)
             : Array.isArray(context?.toolStep?.declarations) ? context.toolStep.declarations.map(projectHostToolSchema)
               : typeof ctx.tools?.getAll === 'function' ? ctx.tools.getAll(agent).map(projectHostToolSchema) : undefined)
+    const known = collectKnownToolNames(ctx, agent, assembly, tools)
     const result = await transform(assembly, tools)
     if (Array.isArray(tools) && Array.isArray(result.tools)) {
       result[ADMITTED] = result.tools
-      if (agent?.session?.id) admissions.set(agent.session.id, new Set(result.tools.map(tool => tool.name)))
-    } else if (agent?.session?.id) admissions.delete(agent.session.id)
+      if (known) result[KNOWN] = known
+      if (agent?.session?.id) {
+        admissions.set(agent.session.id, new Set(result.tools.map(tool => tool.name)))
+        if (known) knownNames.set(agent.session.id, known)
+        else knownNames.delete(agent.session.id)
+      }
+    } else if (agent?.session?.id) clearSession(agent.session.id)
     return result
   }
 
@@ -87,10 +130,10 @@ export function createHostToolPolicy(ctx, { denial } = {}) {
   })
   ctx.tools?.guard?.(admissionDenial)
   ctx.on('session/event', (session, event) => {
-    if (event?.type === 'turn/end') admissions.delete(session.id)
+    if (event?.type === 'turn/end') clearSession(session.id)
   })
-  ctx.on('agent/error', ({ agent }) => { admissions.delete(agent?.session?.id) })
-  ctx.effect?.(() => () => admissions.clear())
+  ctx.on('agent/error', ({ agent }) => { clearSession(agent?.session?.id) })
+  ctx.effect?.(() => () => { admissions.clear(); knownNames.clear() })
   return Object.freeze({ assemble })
 }
 
