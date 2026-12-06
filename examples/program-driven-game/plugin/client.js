@@ -315,66 +315,114 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                   h('div', { key: 'soc', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, '💞 面对面互动（需同处一室 + 阶段门槛）'),
-                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 } },
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'pat', label: '轻拍她的肩膀' }) }, '轻拍'),
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵手`),
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}拥抱`),
+                    h('div', { className: 'rg-title' }, '💞 面对面互动（需同处一室 + 阶段/生理期校验）'),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 } },
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'pat', label: '轻拍她的肩膀' }) }, '轻拍肩膀'),
+                      h('button', {
+                        className: 'rg-btn', disabled: busy,
+                        onClick: () => {
+                          const hasOuter = (state.outfit?.outer || 'cardigan') !== 'none'
+                          actBtn({ action: 'wear', target: hasOuter ? 'outer:none' : 'outer:cardigan', label: hasOuter ? '请林微脱下外套' : '帮林微披上针织开衫' })
+                        },
+                      }, (state.outfit?.outer || 'cardigan') !== 'none' ? '🧥 请她脱下外套' : '🧥 帮她披上外套'),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵起她的手`),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}轻轻拥抱她`),
                     ),
                   ),
                 ] : null,
 
-                // Tab 2: 独立人物状态面板（女主状态 + 衣柜换装 + 男主状态）
-                tab === 'status' ? [
-                  h('div', { key: 'her-st', className: 'rg-card', style: { background: 'linear-gradient(155deg, rgba(214,104,155,0.14), rgba(127,106,232,0.08))', display: 'flex', flexDirection: 'column', gap: 10 } },
-                    h('div', { className: 'rg-char-head' },
-                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
-                        h('div', { className: 'rg-char-avatar' }, '微'),
-                        h('div', { style: { minWidth: 0 } },
-                          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-                            h('strong', { style: { fontSize: 15 } }, '林微'),
-                            h('span', { style: { fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: 'rgba(244,155,186,0.24)', color: '#ffd1e3', fontWeight: 600 } }, `${stage.badge} · ${stage.title}`),
+                // Tab 2: 独立人物状态面板（女主好感 + 28天生理周期展开图 + 只读服装状态 + 男主状态）
+                tab === 'status' ? (() => {
+                  const findCloth = (slot, id) => (catalog.clothing?.[slot] || []).find((c) => c.id === id)?.name || '无'
+                  const outerId = state.outfit?.outer || 'cardigan'
+                  const topId = state.outfit?.top || 'tee'
+                  const accId = state.outfit?.acc || 'socks'
+                  const cyclePhases = [
+                    { id: 'period', label: '生理期', days: 'D1–5', span: 5, color: '#f87171', note: '怕冷拒脱外套/出门，递热茶好感翻倍' },
+                    { id: 'follicular', label: '卵泡期', days: 'D6–13', span: 8, color: '#34d399', note: '精力充沛、心情明快（0 字隔离）' },
+                    { id: 'ovulation', label: '排卵期', days: 'D14–16', span: 3, color: '#f472b6', note: '气色红润、状态舒展（0 字隔离）' },
+                    { id: 'luteal', label: '黄体期', days: 'D17–24', span: 8, color: '#60a5fa', note: '步调平稳、专注画稿（0 字隔离）' },
+                    { id: 'pms', label: '经前敏感', days: 'D25–28', span: 4, color: '#fbbf24', note: '情绪略微脆弱，需要温柔倾听' },
+                  ]
+                  const markerPct = Math.min(98, Math.max(2, (((cycle.day || 1) - 0.5) / 28) * 100))
+
+                  return [
+                    h('div', { key: 'her-st', className: 'rg-card', style: { background: 'linear-gradient(155deg, rgba(214,104,155,0.14), rgba(127,106,232,0.08))', display: 'flex', flexDirection: 'column', gap: 10 } },
+                      h('div', { className: 'rg-char-head' },
+                        h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
+                          h('div', { className: 'rg-char-avatar' }, '微'),
+                          h('div', { style: { minWidth: 0 } },
+                            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                              h('strong', { style: { fontSize: 15 } }, '林微'),
+                              h('span', { style: { fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: 'rgba(244,155,186,0.24)', color: '#ffd1e3', fontWeight: 600 } }, `${stage.badge} · ${stage.title}`),
+                            ),
+                            h('div', { style: { fontSize: 11, opacity: 0.72, marginTop: 2 } }, '24岁 · 自由插画师'),
                           ),
-                          h('div', { style: { fontSize: 11, opacity: 0.72, marginTop: 2 } }, '24岁 · 自由插画师'),
                         ),
+                        h('span', { className: 'rg-pill', style: { color: '#f49bba', flexShrink: 0 } }, catalog.moods[state.mood] || state.mood),
                       ),
-                      h('span', { className: 'rg-pill', style: { color: '#f49bba', flexShrink: 0 } }, catalog.moods[state.mood] || state.mood),
+                      h('div', null,
+                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5 } }, h('span', { style: { opacity: 0.8 } }, '♥ 好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
+                        h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
+                      ),
                     ),
-                    h('div', null,
-                      h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5 } }, h('span', { style: { opacity: 0.8 } }, '♥ 好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
-                      h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
+
+                    // 女主当前服装状态（只读状态，脱穿属于面对面交互）
+                    h('div', { key: 'her-outfit', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+                      h('div', { className: 'rg-title' }, h('span', null, '👗 当前服装状态'), h('span', null, '只读状态')),
+                      h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 } },
+                        ...[['外套', outerId === 'none' ? '未穿外套' : findCloth('outer', outerId)], ['上装', findCloth('top', topId)], ['配饰/鞋袜', findCloth('acc', accId)]].map(([slot, val]) =>
+                          h('div', { key: slot, style: { padding: '7px 8px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' } },
+                            h('div', { style: { fontSize: 10, opacity: 0.58 } }, slot),
+                            h('div', { style: { fontSize: 11.5, fontWeight: 600, marginTop: 3, color: val === '未穿外套' ? '#ffb3d1' : '#f4effa' } }, val))),
+                      ),
                     ),
-                    h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, padding: '6px 9px', borderRadius: 8, background: 'rgba(0,0,0,0.22)' } },
-                      h('span', { style: { opacity: 0.8 } }, '🌙 生理周期'),
-                      h('strong', { style: { color: cycle.id === 'period' ? '#ffb8b8' : cycle.id === 'pms' ? '#fde68a' : '#a8f5cc' } }, `${cycle.label}（第 ${cycle.day} / 28 天）`),
-                    ),
-                    h('div', { style: { fontSize: 11.5, opacity: 0.82 } }, `👗 当前服装：${outfitText}`),
-                  ),
-                  h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-                    h('div', { className: 'rg-title' }, h('span', null, '🧑 你的状态'), h('span', { style: { color: '#ffd97d' } }, `💵 现金 ${state.cash}`)),
-                    h('div', null,
-                      h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5 } }, h('span', { style: { opacity: 0.8 } }, '⚡ 体力'), h('strong', { style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8' } }, `${state.energy} / 100`)),
-                      h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.energy}%`, background: state.energy < 30 ? '#f87171' : 'linear-gradient(90deg, #34d399, #38bdf8)' } })),
-                    ),
-                  ),
-                  ...[['outer', '🧥 服装 · 外套'], ['top', '👚 服装 · 上装'], ['acc', '🎀 服装 · 配饰/鞋袜']].map(([slot, label]) =>
-                    h('div', { key: `w-${slot}`, className: 'rg-card' },
-                      h('div', { className: 'rg-title' }, h('span', null, label), h('span', null, '0 LLM')),
-                      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-                        ...(catalog.clothing?.[slot] || []).map((item) => {
-                          const active = (state.outfit?.[slot] || '') === item.id
-                          const locked = state.stageIndex < item.unlockStage
-                          return h('button', {
-                            key: item.id,
-                            className: `rg-btn ${active ? 'rg-btn-active' : ''}`,
-                            disabled: busy,
-                            style: { opacity: locked ? 0.55 : 1 },
-                            onClick: () => actBtn({ action: 'wear', target: `${slot}:${item.id}`, label: item.id === 'none' ? '请林微脱下外套' : `请林微换上「${item.name}」` }),
-                          }, `${locked ? '🔒 ' : ''}${item.name}`)
+
+                    // 28 天生理周期展开图
+                    h('div', { key: 'her-cycle', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('div', { className: 'rg-title' },
+                        h('span', null, '🌙 28 天生理周期'),
+                        h('span', { style: { color: cycle.id === 'period' ? '#ffb8b8' : cycle.id === 'pms' ? '#fde68a' : '#a8f5cc' } }, `${cycle.label} · 第 ${cycle.day}/28 天`)),
+                      // 分段 28 天彩条 + 当前天游标
+                      h('div', { style: { position: 'relative', paddingTop: 10, paddingBottom: 4 } },
+                        h('div', { style: { display: 'flex', height: 10, borderRadius: 999, overflow: 'hidden', gap: 2 } },
+                          ...cyclePhases.map((p) =>
+                            h('div', { key: p.id, title: `${p.label} (${p.days})`, style: { flex: p.span, background: p.color, opacity: p.id === cycle.id ? 1 : 0.35 } })),
+                        ),
+                        h('div', { style: { position: 'absolute', top: 0, left: `${markerPct}%`, transform: 'translateX(-50%)', fontSize: 10, lineHeight: 1, color: '#fff', fontWeight: 800 } }, '▼'),
+                      ),
+                      // 5 阶段列表（高亮当前阶段）
+                      h('div', { style: { display: 'flex', flexDirection: 'column', gap: 4 } },
+                        ...cyclePhases.map((p) => {
+                          const active = p.id === cycle.id
+                          return h('div', {
+                            key: p.id,
+                            style: {
+                              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                              padding: '5px 7px', borderRadius: 7, fontSize: 11,
+                              background: active ? 'rgba(255,255,255,0.09)' : 'transparent',
+                              border: active ? `1px solid ${p.color}88` : '1px solid transparent',
+                            },
+                          },
+                            h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 } },
+                              h('span', { style: { width: 8, height: 8, borderRadius: '50%', background: p.color, display: 'inline-block' } }),
+                              h('strong', { style: { color: active ? '#fff' : 'rgba(244,239,250,0.75)' } }, p.label),
+                              h('span', { style: { opacity: 0.55, fontSize: 10 } }, p.days)),
+                            h('span', { style: { opacity: active ? 0.92 : 0.55, textAlign: 'right', fontSize: 10.5 } }, p.note))
                         }),
                       ),
-                    )),
-                ] : null,
+                    ),
+
+                    // 男主（你）状态：仅金钱与体力
+                    h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('div', { className: 'rg-title' }, h('span', null, '🧑 你的状态'), h('span', { style: { color: '#ffd97d' } }, `💵 现金 ${state.cash}`)),
+                      h('div', null,
+                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5 } }, h('span', { style: { opacity: 0.8 } }, '⚡ 体力'), h('strong', { style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8' } }, `${state.energy} / 100`)),
+                        h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.energy}%`, background: state.energy < 30 ? '#f87171' : 'linear-gradient(90deg, #34d399, #38bdf8)' } })),
+                      ),
+                    ),
+                  ]
+                })() : null,
 
                 // Tab 3: 剧情阶段与任务面板
                 tab === 'stage' ? [

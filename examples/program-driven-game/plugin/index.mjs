@@ -124,9 +124,11 @@ const addMemory = (state, text, tags = []) => { state.memories = [...(state.memo
 
 function getCyclePhase(cycleDay) {
   const d = ((Math.round(Number(cycleDay) || 1) - 1) % 28 + 28) % 28 + 1
-  if (d <= 5) return { id: 'period', day: d, label: '生理期', tone: 'warn', feeling: '她正处于生理期，小腹微凉有点怕冷，偏爱热饮与安静陪伴。' }
-  if (d >= 25) return { id: 'pms', day: d, label: '经前敏感', tone: 'soft', feeling: '她正处于经前敏感期，情绪略微脆弱，更需要温柔倾听。' }
-  return { id: 'normal', day: d, label: '平稳期', tone: 'normal', feeling: '' }
+  if (d <= 5) return { id: 'period', day: d, label: '生理期', tone: 'warn', desc: '怕冷拒脱外套/出门，递热茶好感翻倍', feeling: '她正处于生理期，小腹微凉有点怕冷，偏爱热饮与安静陪伴。' }
+  if (d <= 13) return { id: 'follicular', day: d, label: '卵泡期', tone: 'mint', desc: '精力充沛、心情明快（0 字隔离）', feeling: '' }
+  if (d <= 16) return { id: 'ovulation', day: d, label: '排卵期', tone: 'pink', desc: '气色红润、状态舒展（0 字隔离）', feeling: '' }
+  if (d <= 24) return { id: 'luteal', day: d, label: '黄体期', tone: 'blue', desc: '步调平稳、专注画稿（0 字隔离）', feeling: '' }
+  return { id: 'pms', day: d, label: '经前敏感', tone: 'soft', desc: '情绪略微脆弱，需要温柔倾听', feeling: '她正处于经前敏感期，情绪略微脆弱，更需要温柔倾听。' }
 }
 
 function describeOutfit(outfit = {}) {
@@ -228,7 +230,7 @@ const SUBSYSTEMS = [
   {
     id: 'schedule',
     beforeAction(action, target, state) {
-      if ((action === 'pat' || action === 'hold_hand' || action === 'hug') && !isTogether(state)) {
+      if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear') && !isTogether(state)) {
         const sch = getLinweiSchedule(state)
         return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}）`
       }
