@@ -53,5 +53,6 @@ test('lines carry their tag, and the scene its choices (with onChoice) and the p
 test('a scene keeps the text box unless it says textbox: false (a setup screen takes the whole stage)',()=>{
  assert.equal(lease({lines:[{id:'L1',text:'x'}]}).textbox,true)
  assert.equal(lease({lines:[],textbox:false}).textbox,false)
- assert.equal(lease({lines:[],textbox:0}).textbox,true,'only false hides it')
+ assert.equal(lease({lines:[],textbox:0}).textbox,true,'other values keep the box')
+ assert.equal(lease({lines:[{id:'L1',text:'x'}],textbox:'until-end'}).textbox,'until-end')
 })
