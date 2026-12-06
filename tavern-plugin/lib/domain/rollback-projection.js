@@ -8,50 +8,53 @@ function str(value) {
   return value === undefined || value === null ? '' : String(value)
 }
 
-export function createRollbackProjection({ sessions, timeline, dispatchEvent }) {
+export function createRollbackProjection({ sessions, timeline, dispatchEvent, chatBackedPlay = false }) {
   const acquireBackgroundSession = sessions.acquireBackground || sessions.acquire
 
   // After the story commit: hide the round on the native surface (aborting the
   // commit if the host refuses), rewind background contexts, notify scripts and
   // publish the undo point. Shared by the complete and the bounded rollback.
   return async function projectRollback({ chat, agent, session, rollbackSurface, undo, rollbackWarning, messageCount, dispatchChat, abort, saveUndoPoint }) {
-    // 3) 原生消息面：用空消息替换最近一轮的所有 surface 节点（模型不再看到），UI 由客户端隐藏对应 turn tail
-    try {
-      if (rollbackSurface.alreadyShadowed && !isDeepStrictEqual(session.surface.nodes, undo.foreground.nodes)) {
-        throw new Error('回退期间模型上下文已变化，请刷新后重试')
-      }
-      const shadow = rollbackSurface.alreadyShadowed ? rollbackSurface.cleanup : rollbackSurface
-      if (shadow) {
-        // A rollback runs between turns. The replacement needs a native edit
-        // turn so the session can still be loaded from the append-only log.
-        const { toolReplay: _toolReplay, replayState: _replayState, ...source } = shadow.source
-        withSurfaceEditTurn(session, agent, (turn, step) => replaceSessionSurface(session, 'assistant/message', {
-          turn,
-          step,
-          message: {
-            id: randomUUID(),
-            role: 'assistant',
-            content: [],
-            source
-          }
-        }, { start: shadow.userSeq, end: shadow.endSeq, sourceEventSeqs: shadow.shadowedSeqs }))
-      }
-    } catch (error) {
-      // Keep append-only history intact. A rejected surface replacement must not
-      // consume the story checkpoint, and nothing is rewritten behind the save.
+    const skipForegroundSurface = chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story')
+    // 3) 仅非游玩或旧模式才修补前台原生消息面；游玩模式请求与视图已完全基于权威 Chat。
+    if (!skipForegroundSurface) {
       try {
-        await abort()
-      } catch (restoreError) {
-        throw new Error('回退失败且剧情恢复未完成：' + str(error?.message || error) + '；' + str(restoreError?.message || restoreError), { cause: error })
+        if (rollbackSurface.alreadyShadowed && !isDeepStrictEqual(session.surface.nodes, undo.foreground.nodes)) {
+          throw new Error('回退期间模型上下文已变化，请刷新后重试')
+        }
+        const shadow = rollbackSurface.alreadyShadowed ? rollbackSurface.cleanup : rollbackSurface
+        if (shadow) {
+          // A rollback runs between turns. The replacement needs a native edit
+          // turn so the session can still be loaded from the append-only log.
+          const { toolReplay: _toolReplay, replayState: _replayState, ...source } = shadow.source
+          withSurfaceEditTurn(session, agent, (turn, step) => replaceSessionSurface(session, 'assistant/message', {
+            turn,
+            step,
+            message: {
+              id: randomUUID(),
+              role: 'assistant',
+              content: [],
+              source
+            }
+          }, { start: shadow.userSeq, end: shadow.endSeq, sourceEventSeqs: shadow.shadowedSeqs }))
+        }
+      } catch (error) {
+        // Keep append-only history intact. A rejected surface replacement must not
+        // consume the story checkpoint, and nothing is rewritten behind the save.
+        try {
+          await abort()
+        } catch (restoreError) {
+          throw new Error('回退失败且剧情恢复未完成：' + str(error?.message || error) + '；' + str(restoreError?.message || restoreError), { cause: error })
+        }
+        throw error
       }
-      throw error
-    }
-    // The Chat commit above already hides this round. Persist its model-side
-    // shadow now, not on the host's delayed live buffer behind slower background
-    // and script steps: a crash in between would leave the round in the context.
-    if (typeof sessions.flush === 'function') {
-      try { await sessions.flush(session) }
-      catch (error) { rollbackWarning = [rollbackWarning, '正文已回退，模型上下文保存失败：' + str(error?.message || error)].filter(Boolean).join('；') }
+      // The Chat commit above already hides this round. Persist its model-side
+      // shadow now, not on the host's delayed live buffer behind slower background
+      // and script steps: a crash in between would leave the round in the context.
+      if (typeof sessions.flush === 'function') {
+        try { await sessions.flush(session) }
+        catch (error) { rollbackWarning = [rollbackWarning, '正文已回退，模型上下文保存失败：' + str(error?.message || error)].filter(Boolean).join('；') }
+      }
     }
     // Rewind immediately after the foreground commit; retain the timeline's retry
     // boundary so the next task can safely retry if this best-effort step fails.
@@ -98,7 +101,7 @@ export function createRollbackProjection({ sessions, timeline, dispatchEvent }) 
       await dispatchEvent({ sessionId: chat.sessionId, ...(dispatchChat ? { chat: dispatchChat } : { recent: true }), name: 'MESSAGE_DELETED', args: [messageCount] })
     } catch (error) { rollbackWarning = '回退已完成，但脚本联动失败：' + str(error?.message || error) }
     try {
-      if (typeof sessions.flush === 'function') await sessions.flush(session)
+      if (!skipForegroundSurface && typeof sessions.flush === 'function') await sessions.flush(session)
       chat = await saveUndoPoint()
     } catch (error) { rollbackWarning = [rollbackWarning, '回退已完成，但撤销恢复点保存失败：' + str(error?.message || error)].filter(Boolean).join('；') }
     return { chat, warning: rollbackWarning }

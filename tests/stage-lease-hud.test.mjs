@@ -94,3 +94,21 @@ test('lease input seeds its draft from the card, sends it with Ctrl+Enter or the
   })
   assert.notEqual(views.leaseInputKey(input),views.leaseInputKey({...input,value:'本轮我弃票'}),'a new value is a new draft')
 })
+
+test('a wheel over a card panel that scrolls stays with the panel; elsewhere in the HUD it reaches the stage',async()=>{
+  const hud=()=>React.createElement('div',null,
+    React.createElement('div',{className:'sheet',style:{overflowY:'auto'}},React.createElement('p',{className:'inside'},'notes')),
+    React.createElement('button',{className:'seat'},'1'))
+  const stageWheels=[]
+  const host=React.createElement('div',{onWheel:event=>stageWheels.push(event.target.className)},
+    React.createElement(views.StageLeaseHud,{lease:{owner:'game',hud,props:{}},rows:[],device:'desktop'}))
+  await mount(stage(host),async document=>{
+    const sheet=document.querySelector('.sheet')
+    Object.defineProperty(sheet,'scrollHeight',{value:900});Object.defineProperty(sheet,'clientHeight',{value:400})
+    const wheel=el=>act(()=>{el.dispatchEvent(new document.defaultView.WheelEvent('wheel',{bubbles:true,deltaY:-120}))})
+    await wheel(document.querySelector('.inside'))
+    assert.deepEqual(stageWheels,[],'up at the top of a scrolling sheet does not open the log')
+    await wheel(document.querySelector('.seat'))
+    assert.deepEqual(stageWheels,['seat'],'a wheel over a control that does not scroll still turns pages or opens the log')
+  })
+})

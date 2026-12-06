@@ -15,11 +15,33 @@ function parseJson(value) {
   try { return JSON.parse(value) } catch { return null }
 }
 
-/** Recent successful model-visible lookups. Native turn numbers may have gaps,
- * so count completed story replies, and use their turns only to identify results. */
-export function recentWorldbookLookups(session, messages) {
+/** Recent successful model-visible lookups. 优先读权威 Chat 持久化记录，老存档回退扫描原生 session.surface。 */
+export function recentWorldbookLookups(session, messages, { chat = null } = {}) {
   const paths = new Set(), ids = new Set()
   const lookups = { paths, ids }
+  let collectedFromChat = false
+
+  if (Array.isArray(chat?.worldBookLookups) && chat.worldBookLookups.length > 0) {
+    collectedFromChat = true
+    for (const entry of chat.worldBookLookups.slice(-RECENT_STORY_ROUNDS)) {
+      for (const p of Array.isArray(entry?.paths) ? entry.paths : []) if (typeof p === 'string' && p) paths.add(p)
+      for (const id of Array.isArray(entry?.ids) ? entry.ids : []) if (typeof id === 'string' && id) ids.add(id)
+    }
+  }
+  if (!collectedFromChat && Array.isArray(messages)) {
+    let seenReplies = 0
+    for (let i = messages.length - 1; i >= 0 && seenReplies < RECENT_STORY_ROUNDS; i--) {
+      const message = messages[i]
+      if (message?.role !== 'assistant' || message.placeholder === true) continue
+      seenReplies += 1
+      if (message.worldbookLookups && typeof message.worldbookLookups === 'object') {
+        collectedFromChat = true
+        for (const p of Array.isArray(message.worldbookLookups.paths) ? message.worldbookLookups.paths : []) if (typeof p === 'string' && p) paths.add(p)
+        for (const id of Array.isArray(message.worldbookLookups.ids) ? message.worldbookLookups.ids : []) if (typeof id === 'string' && id) ids.add(id)
+      }
+    }
+  }
+  if (collectedFromChat) return lookups
   if (!session?.surface?.nodes || typeof session.eventAt !== 'function') return lookups
   const turns = new Set()
   for (let i = (messages?.length || 0) - 1; i >= 0 && turns.size < RECENT_STORY_ROUNDS; i--) {

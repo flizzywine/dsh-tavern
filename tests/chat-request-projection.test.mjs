@@ -1,0 +1,502 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
+import {
+  checkCleanPlayRequestInvariants,
+  projectChatHistoryMessages,
+  resolveHistoryCompactionBoundary
+} from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import {
+  applyRegenerationProjection,
+  lastFailedTurnBefore,
+  planRegenerationSurface,
+  regenerationProjection
+} from '../tavern-plugin/lib/domain/rollback-surface.js'
+import { STORY_SUMMARY_NOTE } from '../tavern-plugin/lib/domain/story-compaction.js'
+
+function textMsg(role, text, extra = {}) {
+  return {
+    role,
+    content: [{ type: 'text', text }],
+    ...extra
+  }
+}
+
+function makeFakeSession(events = []) {
+  const list = events.map((event, idx) => ({ seq: idx, ...event }))
+  const nodes = []
+  for (const ev of list) {
+    if (ev.surfaceOp === 'append') nodes.push(ev.seq)
+    else if (ev.surfaceOp?.op === 'replace') {
+      const start = nodes.indexOf(ev.surfaceOp.startSeq)
+      const end = nodes.indexOf(ev.surfaceOp.endSeq)
+      if (start >= 0 && end >= start) nodes.splice(start, end - start + 1, ev.seq)
+      else nodes.push(ev.seq)
+    }
+  }
+  const session = {
+    id: 'session-test',
+    header: { version: 4, id: 'session-test' },
+    events: list,
+    surface: { nodes },
+    eventAt(seq) { return list.find(item => item.seq === Number(seq)) || null },
+    append(type, data, intent = {}) {
+      const seq = list.length
+      const ev = { seq, type, data, ...(intent.surfaceOp ? { surfaceOp: intent.surfaceOp } : {}), ...(intent.sourceEventSeqs ? { sourceEventSeqs: intent.sourceEventSeqs } : {}) }
+      list.push(ev)
+      if (intent.surfaceOp === 'append') {
+        nodes.push(seq)
+      } else if (intent.surfaceOp?.op === 'replace') {
+        const start = nodes.indexOf(intent.surfaceOp.startSeq)
+        const end = nodes.indexOf(intent.surfaceOp.endSeq)
+        if (start >= 0 && end >= start) nodes.splice(start, end - start + 1, seq)
+        else nodes.push(seq)
+      }
+      return ev
+    }
+  }
+  return session
+}
+
+test('混沌回归：脏 surface 含已禁用世界书/失败尾/重生成残留时，实际发送严格只含权威 Chat 历史与当前生效上下文', async () => {
+  const authoritativeChat = {
+    id: 'chat-chaos',
+    mode: 'story',
+    cardName: '通用自适应MVU示范卡',
+    regenInProgress: true,
+    regenRecovery: {
+      id: 'regen-op-3',
+      targetMessageUid: 'msg-a2',
+      unansweredTail: false
+    },
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1', text: '第一轮玩家指令' },
+      { role: 'assistant', turn: 2, messageUid: 'msg-a1', text: '第一轮已编辑后的权威正文' },
+      { role: 'tavern-helper', tavernRole: 'user', messageUid: 'msg-h1', text: '脚本注入的可见事件' },
+      { role: 'tavern-helper', tavernRole: 'user', tavernHidden: true, messageUid: 'msg-h2', text: '隐藏脚本不应发送' },
+      { role: 'user', turn: 3, messageUid: 'msg-u2', text: '太千篇一律了 毫无创意' },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2', regenerationDiscarded: true, text: '旧拒答正文不应发送' }
+    ]
+  }
+
+  const currentFrame = {
+    kind: 'foreground',
+    frameId: 'frame-regen-3',
+    operationId: 'regen-op-3',
+    turn: 9,
+    userInput: { sourceText: '太千篇一律了 毫无创意', projectedText: '太千篇一律了 毫无创意' },
+    contributions: [
+      {
+        slot: 'writingRules',
+        text: '<story_rules>只写当前有效规则</story_rules>',
+        source: { stage: 'context-plan', sectionKind: 'base' }
+      },
+      {
+        slot: 'activeWorldbook',
+        text: '<lorebook_activated>当前生效条目：现代写实文风</lorebook_activated>',
+        entries: [{ ref: 'wb:modern', text: '当前生效条目：现代写实文风' }],
+        source: { stage: 'context-plan', sectionKind: 'worldbook' }
+      },
+      {
+        slot: 'currentStateProjection',
+        text: '【RunningHub】本轮玩家指引：太千篇一律了 毫无创意',
+        source: { stage: 'plugin', plugin: 'dsh-runninghub', name: 'auto-insert' }
+      }
+    ],
+    source: {
+      regenerationMaterials: {
+        worldbookEntries: [
+          { ref: 'wb:modern', text: '当前生效条目：现代写实文风' },
+          { ref: 'wb:unchanged', text: '未变更但仍生效的常驻动态设定' }
+        ]
+      }
+    }
+  }
+
+  const strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({ frame: currentFrame }),
+      appendFrame: ({ messages }) => ({
+        messages: messages.concat([
+          textMsg('user', '【RunningHub】本轮玩家指引：太千篇一律了 毫无创意', {
+            id: 'fg-frame-9',
+            source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }
+          })
+        ]),
+        receipt: { appended: true }
+      }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook'])
+    }
+  })
+
+  const session = makeFakeSession()
+  const regenInput = textMsg('user', '太千篇一律了 毫无创意', {
+    id: 'regen-input-9',
+    source: { kind: 'plugin:dsh-tavern-regen', regenerationId: 'regen-op-3' }
+  })
+
+  await strategies.prepareStep({
+    sessionId: 'session-test',
+    chat: authoritativeChat,
+    payload: { turn: 9, step: 1, messages: [regenInput], agent: { session } },
+    decision: { kind: 'enter', messages: [regenInput] },
+    requestId: 'req-9'
+  })
+
+  // 模拟 DSH surface 极度污染：含已禁用的「贾平凹」旧世界书、旧失败尾重复 user、未清重生成尝试、旧 foreground-frame、已删除楼层
+  const dirtySurfaceMessages = [
+    textMsg('system', '当前最新系统提示词', { id: 'sys-9', source: { kind: 'system-prompt' } }),
+    textMsg('assistant', '【导演席已就绪】', { id: 'op-0', source: { kind: 'model', provider: 'dsh-tavern', model: 'character-card' } }),
+    textMsg('user', '第一轮玩家指令', { id: 'u1', source: { kind: 'user' } }),
+    textMsg('user', '<lorebook_activated>\n<write_style>文风要完全模仿作家贾平凹的文风</write_style>\n</lorebook_activated>', {
+      id: 'old-wb-1',
+      source: { kind: 'plugin:dsh-tavern', form: 'worldbook-snapshot' }
+    }),
+    textMsg('user', '旧第一轮前台帧（含旧提示词）', {
+      id: 'old-fg-1',
+      source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }
+    }),
+    textMsg('assistant', '第一轮未编辑的过期正文', { id: 'a1-stale', source: { kind: 'model', provider: 'anthropic', model: 'claude' } }),
+    // 已删除楼层的残留 foreground-frame
+    textMsg('user', '已删除楼层的旧前台提示词', {
+      id: 'deleted-fg',
+      source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }
+    }),
+    // 失败尾遗留（类似 session-8333313d seq=225..229）
+    textMsg('user', '太千篇一律了 毫无创意', { id: 'failed-tail-u', source: { kind: 'user' } }),
+    textMsg('user', '<lorebook_activated>失败轮残留：贾平凹文风</lorebook_activated>', {
+      id: 'failed-tail-wb',
+      source: { kind: 'plugin:dsh-tavern', form: 'worldbook-snapshot' }
+    }),
+    textMsg('user', '失败轮旧前景帧', {
+      id: 'failed-tail-fg',
+      source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }
+    }),
+    // 未清重生成尝试残留
+    textMsg('user', '<lorebook_files_update>新增（2 条）：贾平凹；乡土文</lorebook_files_update>', {
+      id: 'tavern-worldbook-skills:stale',
+      source: { kind: 'plugin:dsh-tavern' }
+    }),
+    // 本轮输入与本轮新帧
+    regenInput,
+    textMsg('user', '【RunningHub】本轮玩家指引：太千篇一律了 毫无创意', {
+      id: 'fg-frame-9',
+      source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' }
+    })
+  ]
+
+  const projected = strategies.projectRequest({
+    sessionId: 'session-test',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: dirtySurfaceMessages
+  })
+
+  assert.ok(projected, '应返回投影后的请求')
+  const check = checkCleanPlayRequestInvariants(projected.messages)
+  assert.equal(check.ok, true, `白名单不变量应全部通过，实际违规: ${check.violations.join(', ')}`)
+
+  const fullText = projected.messages.map(m => m.content.map(b => b.text || '').join('')).join('\n')
+  assert.equal(fullText.includes('贾平凹'), false, '已移除的「贾平凹」提示词绝不可出现在实际发送请求中')
+  assert.equal(fullText.includes('过期正文'), false, '历史应使用 Chat 中已编辑后的正文')
+  assert.equal(fullText.includes('第一轮已编辑后的权威正文'), true, '应保留 Chat 已编辑后的权威正文')
+  assert.equal(fullText.includes('脚本注入的可见事件'), true, '应包含非隐藏 tavern-helper 消息')
+  assert.equal(fullText.includes('隐藏脚本不应发送'), false, '隐藏脚本消息必须排除')
+  assert.equal(fullText.includes('旧拒答正文不应发送'), false, '重生成目标旧正文必须排除')
+  assert.equal(fullText.includes('已删除楼层的旧前台提示词'), false, '已删除楼层的残留帧必须排除')
+  assert.equal(fullText.includes('未变更但仍生效的常驻动态设定'), true, '当轮自包含世界书应完整携带未变更但仍生效的虚拟世界书条目')
+  assert.equal(fullText.includes('只写当前有效规则'), true, '当轮应自包含正文固定规则')
+
+  // 本轮玩家输入只出现一次（绝不与失败尾重复）
+  const playerInputs = projected.messages.filter(m => m.role === 'user' && m.source?.kind === 'user' && m.content[0]?.text === '太千篇一律了 毫无创意')
+  assert.equal(playerInputs.length, 1, '本轮玩家输入只能出现一次')
+})
+
+test('单轮多步工具循环（step 1 → completeRequest → step 2）：前缀逐字节恒定且保留本轮 Anthropic 思考签名', async () => {
+  const chat = {
+    id: 'chat-tool-loop',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+      { role: 'user', turn: 2, messageUid: 'u1', text: '我推开书房门' },
+      { role: 'assistant', turn: 2, messageUid: 'a1', text: '书房里弥漫着墨香。' },
+      // 模拟普通发送时 appendPlayerInput 已提前将本轮输入落盘并建占位行
+      { role: 'user', turn: 3, messageUid: 'u2', text: '查一下桌上的信件', source: { rpcId: 'rpc-3' } },
+      { role: 'assistant', turn: 3, messageUid: 'a2-ph', placeholder: true, text: '' }
+    ]
+  }
+
+  const frame = {
+    kind: 'foreground',
+    frameId: 'frame-3',
+    operationId: 'op-3',
+    turn: 3,
+    userInput: { sourceText: '查一下桌上的信件', projectedText: '查一下桌上的信件' },
+    contributions: [
+      { slot: 'writingRules', text: '规则正文', source: { stage: 'context-plan', sectionKind: 'base' } }
+    ],
+    source: { regenerationMaterials: { worldbookEntries: [{ ref: 'wb:1', text: '书房设定' }] } }
+  }
+
+  const strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({ frame }),
+      appendFrame: ({ messages }) => ({
+        messages: messages.concat([
+          textMsg('user', '本轮前景提示', { id: 'fg-3', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' } })
+        ]),
+        receipt: { appended: true }
+      }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook'])
+    }
+  })
+
+  const session = makeFakeSession()
+  const turnInput = textMsg('user', '查一下桌上的信件', { id: 'in-3', source: { kind: 'user', rpcId: 'rpc-3' } })
+
+  // Step 1
+  await strategies.prepareStep({
+    sessionId: 'session-test',
+    chat,
+    payload: { turn: 3, step: 1, messages: [turnInput], agent: { session } },
+    decision: { kind: 'enter', messages: [turnInput] },
+    requestId: 'rpc-3'
+  })
+
+  const req1 = strategies.projectRequest({
+    sessionId: 'session-test',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: [
+      textMsg('system', '系统提示词', { id: 'sys-1', source: { kind: 'system-prompt' } }),
+      // 模拟历史里带着一个旧的 Anthropic 签名思考块（应被 Chat 投影彻底替换掉）
+      {
+        id: 'old-a1',
+        role: 'assistant',
+        content: [
+          { type: 'reasoning', text: '旧轮次思考' },
+          { type: 'text', text: '书房里弥漫着墨香。' }
+        ],
+        source: {
+          kind: 'model',
+          provider: 'anthropic',
+          model: 'claude-sonnet-4-5',
+          replayState: { response: { api: 'anthropic-messages' }, blocks: [{ type: 'reasoning', thinkingSignature: 'old-sig' }, { type: 'text' }] }
+        }
+      },
+      turnInput,
+      textMsg('user', '本轮前景提示', { id: 'fg-3', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' } })
+    ]
+  })
+
+  assert.ok(req1)
+  // 历史轮次不带旧思考签名，且本轮玩家输入只出现 1 次（不会因已落盘 chat.messages 重复）
+  assert.equal(req1.messages.some(m => m.content?.some?.(b => b.type === 'reasoning')), false)
+  assert.equal(req1.messages.filter(m => m.role === 'user' && m.source?.kind === 'user' && m.content[0]?.text === '查一下桌上的信件').length, 1)
+
+  // Step 1 完成触发 completeRequest（删除 stagedRequests，但不应清空 frozenTurnContexts）
+  strategies.completeRequest(req1, true)
+
+  // Step 2 进入工具循环
+  await strategies.prepareStep({
+    sessionId: 'session-test',
+    chat,
+    payload: { turn: 3, step: 2, messages: [], agent: { session } },
+    decision: { kind: 'enter', messages: [] },
+    requestId: 'rpc-3'
+  })
+
+  const step1AssistantCall = {
+    id: 'step1-ai',
+    role: 'assistant',
+    content: [
+      { type: 'reasoning', text: '本轮工具前思考' },
+      { type: 'tool-call', id: 'call-1', name: 'query_lorebook', arguments: '{"query":"信件"}' }
+    ],
+    source: {
+      kind: 'model',
+      provider: 'anthropic',
+      model: 'claude-sonnet-4-5',
+      replayState: { response: { api: 'anthropic-messages' }, blocks: [{ type: 'reasoning', thinkingSignature: 'current-turn-sig' }, { type: 'tool-call' }] }
+    }
+  }
+  const step1ToolResult = {
+    id: 'step1-tool',
+    role: 'tool',
+    toolCallId: 'call-1',
+    content: [{ type: 'text', text: '信件内容：密约' }]
+  }
+
+  const req2 = strategies.projectRequest({
+    sessionId: 'session-test',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: [
+      textMsg('system', '系统提示词', { id: 'sys-1', source: { kind: 'system-prompt' } }),
+      turnInput,
+      textMsg('user', '本轮前景提示', { id: 'fg-3', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' } }),
+      step1AssistantCall,
+      step1ToolResult
+    ]
+  })
+
+  assert.ok(req2)
+  // Step 2 的前缀与 Step 1 逐字节完全一致
+  assert.deepEqual(req2.messages.slice(0, req1.messages.length), req1.messages)
+  // 尾部完整保留本轮 tool-call 的思考签名与工具结果
+  assert.equal(req2.messages.length, req1.messages.length + 2)
+  assert.equal(req2.messages.at(-2).source?.replayState?.blocks?.[0]?.thinkingSignature, 'current-turn-sig')
+  assert.equal(req2.messages.at(-1).toolCallId, 'call-1')
+})
+
+test('老存档压缩检查点兼容：无轮号旧总览含 <recent_transcript> 时精确退位不丢原文；权威 chat.compaction 优先', () => {
+  const chat = {
+    id: 'chat-legacy',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场' },
+      { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+      { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+      { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+      { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+      { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+      { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+      { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+      { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' }
+    ]
+  }
+
+  // 构造老存档 session：shadowedSeqs 覆盖到第 4 轮，但 checkpoint 末尾携带了最近 2 轮原文（第3、4轮）
+  const session = makeFakeSession([
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '第2轮输入', { id: 'su2', source: { kind: 'user' } }) },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 2, message: textMsg('assistant', '第2轮正文', { id: 'sa2', source: { kind: 'model' } }) } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '第3轮输入', { id: 'su3', source: { kind: 'user' } }) },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 3, message: textMsg('assistant', '第3轮正文', { id: 'sa3', source: { kind: 'model' } }) } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '第4轮输入', { id: 'su4', source: { kind: 'user' } }) },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 4, message: textMsg('assistant', '第4轮正文', { id: 'sa4', source: { kind: 'model' } }) } },
+    {
+      type: 'compaction/summary',
+      data: { compactionId: 'cmp-legacy', shadowedSeqs: [0, 1, 2, 3, 4, 5] }
+    },
+    {
+      type: 'user/message',
+      surfaceOp: { op: 'replace', startSeq: 0, endSeq: 5 },
+      sourceEventSeqs: [0, 1, 2, 3, 4, 5],
+      data: {
+        id: 'cp-1',
+        role: 'user',
+        source: { kind: 'compact-checkpoint', compactionId: 'cmp-legacy' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【前情总览】\n第2轮发生的事。' },
+          { type: 'text', text: '<recent_transcript>\n最近 2 轮原文（未压缩，按时间顺序）\n\n[玩家]\n第3轮输入\n\n[正文]\n第3轮正文\n\n[玩家]\n第4轮输入\n\n[正文]\n第4轮正文\n</recent_transcript>' },
+          { type: 'text', text: '</compacted-summary>' }
+        ]
+      }
+    }
+  ])
+
+  const boundary = resolveHistoryCompactionBoundary({ chat, session })
+  assert.equal(boundary.source, 'legacy-session')
+  assert.equal(boundary.throughTurn, 2, '应从第4轮往前退 2 轮，精准截止在第2轮')
+
+  const projected = projectChatHistoryMessages({ chat, session })
+  const texts = projected.map(m => m.content.map(b => b.text).join('\n'))
+  assert.equal(texts[0].includes('第2轮发生的事'), true, '应保留前情总览')
+  assert.equal(texts[0].includes('<recent_transcript>'), false, '摘要中不重复夹带 recent_transcript')
+  assert.equal(texts.some(t => t === '第2轮正文'), false, '已压缩的第2轮不再重复发送原文')
+  assert.equal(texts.some(t => t === '第3轮正文'), true, '第3轮原文绝不可丢失')
+  assert.equal(texts.some(t => t === '第4轮正文'), true, '第4轮原文绝不可丢失')
+  assert.equal(texts.some(t => t === '第5轮正文'), true, '第5轮原文必须保留')
+
+  // 存在权威 chat.compaction 时，完全优先使用 chat.compaction 并忽略 session
+  const chatWithAuth = {
+    ...chat,
+    compaction: {
+      version: 1,
+      throughMessageUid: 'a3',
+      throughTurn: 3,
+      volumes: [{ id: 'v1', kind: 'volume', text: '【第 1–3 轮剧情摘要】\n权威摘要', throughTurn: 3 }]
+    }
+  }
+  const authProjected = projectChatHistoryMessages({ chat: chatWithAuth, session })
+  const authTexts = authProjected.map(m => m.content.map(b => b.text).join('\n'))
+  assert.equal(authTexts[0].includes('权威摘要'), true)
+  assert.equal(authTexts.some(t => t === '第3轮正文'), false)
+  assert.equal(authTexts.some(t => t === '第4轮正文'), true)
+})
+
+test('源头修复：rewriteFailedTail 精准定位并清理原失败轮；流式救回正文不再因无 assistant/message 返回 unplaced', () => {
+  // 场景 A：Turn 18 失败（seq 1..4 仍在 surface），Turn 19 重生成尝试在 seq 6..9
+  const session = makeFakeSession([
+    { type: 'turn/start', data: { turn: 18 } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '原失败输入', { id: 'u-18', source: { kind: 'user' } }) },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '旧世界书', { id: 'wb-18', source: { kind: 'plugin:dsh-tavern', form: 'worldbook-snapshot' } }) },
+    { type: 'turn/end', data: { turn: 18, reason: { kind: 'error', error: { message: 'content_filter' } } } },
+    { type: 'turn/start', data: { turn: 19 } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '原失败输入', { id: 'regen-19', source: { kind: 'plugin:dsh-tavern-regen' } }) },
+    { type: 'turn/end', data: { turn: 19, reason: { kind: 'max-tokens' } } }
+  ])
+  const eventStart = 4
+  const priorFailed = lastFailedTurnBefore({ events: session.events, nodes: session.surface.nodes, eventStart })
+  assert.equal(priorFailed, 18, '应定位到原失败轮 18 而不是重生成轮 19')
+
+  applyRegenerationProjection(session, {
+    kind: 'append-round',
+    attemptEventStart: eventStart,
+    failedTurn: priorFailed,
+    storyTurn: 2,
+    input: textMsg('user', '原失败输入', { id: 'tavern-regen-input:op1', source: { kind: 'user' } }),
+    data: {
+      turn: 2,
+      step: 1,
+      message: textMsg('assistant', '救回正文', { id: 'tavern-regen:op1', source: { kind: 'model', provider: 'p', model: 'm', tavernStoryTurn: 2 } })
+    }
+  })
+
+  const visibleEvents = session.surface.nodes.map(seq => session.eventAt(seq))
+  assert.equal(visibleEvents.some(e => e?.data?.id === 'wb-18'), false, '原失败轮的旧世界书必须已被清理')
+  assert.equal(visibleEvents.some(e => e?.data?.id === 'u-18'), false, '原失败轮的旧输入必须已被清理')
+  assert.equal(visibleEvents.filter(e => e?.type === 'user/message' && e?.data?.source?.kind === 'user').length, 1, '只保留 1 条干净的玩家输入')
+
+  // 场景 B：已有正文重生成时，流式救回仅有尝试 user/message（无 assistant/message）
+  const session2 = makeFakeSession([
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '指令', { id: 'u1', source: { kind: 'user' } }) },
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 1, step: 1, message: textMsg('assistant', '旧正文', { id: 'a1', source: { kind: 'model', provider: 'p', model: 'm' } }) } },
+    { type: 'turn/end', data: { turn: 1, reason: { kind: 'completed' } } },
+    { type: 'turn/start', data: { turn: 2 } },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '指令', { id: 'regen-2', source: { kind: 'plugin:dsh-tavern-regen' } }) },
+    { type: 'user/message', surfaceOp: 'append', data: textMsg('user', '旧尝试前景帧', { id: 'fg-2', source: { kind: 'plugin:dsh-tavern', form: 'foreground-frame' } }) },
+    { type: 'turn/end', data: { turn: 2, reason: { kind: 'error', error: { message: 'content_filter' } } } }
+  ])
+  const plan = planRegenerationSurface({
+    events: session2.events,
+    nodes: session2.surface.nodes,
+    oldAssistantSeq: 2,
+    eventStart: 4,
+    allowStreamedAttempt: true
+  })
+  const proj = regenerationProjection(plan, {
+    turn: 1,
+    step: 1,
+    message: textMsg('assistant', '流式救回正文', { id: 'regen-a2', source: { kind: 'model', provider: 'p', model: 'm', tavernStoryTurn: 1 } })
+  }, 'op-streamed')
+  applyRegenerationProjection(session2, proj)
+  const visible2 = session2.surface.nodes.map(seq => session2.eventAt(seq))
+  assert.equal(visible2.some(e => e?.data?.id === 'fg-2'), false, '流式救回落位后旧尝试前景帧应一并被替换清理')
+  assert.equal(visible2.some(e => e?.data?.id === 'regen-2'), false, '流式救回落位后旧 regen 载体应一并被替换清理')
+  assert.equal(visible2.some(e => e?.type === 'assistant/message' && e?.data?.message?.content?.[0]?.text === '流式救回正文'), true)
+})

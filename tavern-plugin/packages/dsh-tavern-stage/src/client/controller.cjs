@@ -580,7 +580,8 @@ function GalStage(props) {
     const leaseTurn = leasing && !leaseView.borrow && !readerPanel && atEnd ? leaseView.scene : null;
     // A game lease whose scene says textbox: false (a setup screen) takes the whole stage: no text box, choices or input, its HUD
     // from the top bar down.
-    const leaseFull = leasing && !readerPanel && leaseView.scene?.textbox === false;
+    const leaseTextbox = leaseView.scene?.textbox;
+    const leaseFull = leasing && !readerPanel && (leaseTextbox === false || (leaseTextbox === 'until-end' && (atEnd || !pages.length)));
     const leaseChoices = !leaseFull && leaseTurn?.choices?.length ? leaseTurn.choices : null;
     const leaseInput = !leaseFull && leaseTurn?.input && stageViews.lease?.Input ? leaseTurn.input : null;
     const [leaseChoicePending, setLeaseChoicePending] = React.useState(false);

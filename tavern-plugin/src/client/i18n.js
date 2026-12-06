@@ -7,9 +7,11 @@ const TAVERN_LOCALE_EN = __TAVERN_LOCALE_EN__;
 
 let tavernLocaleService = null;
 let tavernLocaleOverride = null;
+let tavernResolvedLocaleCache = null;
 const tavernLocaleListeners = new Set();
 
 function notifyTavernLocaleListeners() {
+	tavernResolvedLocaleCache = null;
 	for (const listener of tavernLocaleListeners) {
 		try { listener(); } catch (_) {}
 	}
@@ -37,7 +39,7 @@ function writeCachedTavernLocale(locale) {
 	} catch (_) {}
 }
 
-function getTavernLocale() {
+function resolveTavernLocaleUncached() {
 	if (tavernLocaleOverride) return normalizeTavernLocale(tavernLocaleOverride);
 	if (tavernLocaleService && typeof tavernLocaleService.getSnapshot === "function") {
 		const snap = tavernLocaleService.getSnapshot();
@@ -52,6 +54,13 @@ function getTavernLocale() {
 		return normalizeTavernLocale(navigator.language);
 	}
 	return "zh";
+}
+
+function getTavernLocale() {
+	if (tavernResolvedLocaleCache !== null) return tavernResolvedLocaleCache;
+	const resolved = resolveTavernLocaleUncached();
+	if (tavernLocaleOverride || tavernLocaleService) tavernResolvedLocaleCache = resolved;
+	return resolved;
 }
 
 function isTavernZh() {

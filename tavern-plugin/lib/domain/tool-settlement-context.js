@@ -23,11 +23,27 @@ export function settleToolResults(tool, results) {
   return { tool: tool.name, note: String(declared?.note || '').trim(), operations: Array.isArray(declared?.operations) ? declared.operations : [], results }
 }
 
-/** The named tools' successful results of turns `after` < turn <= `upTo` on the surface, as text, oldest first. */
-export function toolResultTexts(session, names, { after = 0, upTo }) {
+/** The named tools' successful results of turns `after` < turn <= `upTo` from Chat (preferred) or surface fallback, oldest first. */
+export function toolResultTexts(session, names, { after = 0, upTo, chat = null }) {
   const wanted = new Set(names)
+  const texts = new Map()
+  let hasChatRecords = false
+  if (Array.isArray(chat?.messages)) {
+    for (const row of chat.messages) {
+      if (!row || row.role !== 'assistant' || row.placeholder === true || row.regenerationDiscarded === true) continue
+      const turn = Number(row.turn)
+      if (!(turn > after && turn <= upTo) || !Array.isArray(row.modToolResults) || row.modToolResults.length === 0) continue
+      for (const entry of row.modToolResults) {
+        if (!entry || !wanted.has(entry.tool) || typeof entry.text !== 'string' || !entry.text) continue
+        hasChatRecords = true
+        texts.set(entry.tool, [...(texts.get(entry.tool) || []), entry.text])
+      }
+    }
+  }
+  if (hasChatRecords || !session) return texts
+
   const visible = Array.isArray(session?.surface?.nodes) ? new Set(session.surface.nodes.map(Number)) : null
-  const calls = new Map(), texts = new Map()
+  const calls = new Map()
   let open = null
   for (const [index, event] of sessionEvents(session).entries()) {
     const data = event?.data
