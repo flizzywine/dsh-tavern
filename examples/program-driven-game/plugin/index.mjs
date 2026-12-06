@@ -269,14 +269,20 @@ function getOccasion(state) {
   return m >= 1200 || m < 360 ? 'night' : 'home'
 }
 
+const DEFAULT_OWNED_CLOTHES = ['outer:cardigan', 'top:tee', 'top:knit', 'inner:cotton', 'acc:socks', 'acc:slippers']
+
+function getOwnedClothes(state) {
+  return new Set([...DEFAULT_OWNED_CLOTHES, ...(Array.isArray(state?.ownedClothes) ? state.ownedClothes : [])])
+}
+
 function pickLinweiOutfit(state) {
   const occasion = getOccasion(state)
   const isPeriod = getCyclePhase(state.cycleDay).id === 'period'
-  const owned = new Set(state.ownedClothes || ['outer:cardigan', 'outer:none', 'top:tee', 'top:knit', 'inner:cotton', 'acc:socks', 'acc:slippers'])
+  const owned = getOwnedClothes(state)
   const nextOutfit = { ...(state.outfit || { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' }) }
   for (const slot of ['outer', 'top', 'inner', 'acc']) {
     const pool = (CLOTHING[slot] || []).filter((item) => {
-      if (!owned.has(`${slot}:${item.id}`)) return false
+      if (item.id !== 'none' && !owned.has(`${slot}:${item.id}`)) return false
       if ((state.stageIndex ?? 0) < (item.unlockStage || 0)) return false
       if (item.occasions && !item.occasions.includes(occasion)) return false
       if (isPeriod && !item.warm) return false
@@ -488,8 +494,9 @@ const SUBSYSTEMS = [
     },
     beforeAction(action, target, state) {
       if (action === 'wear' && target.includes(':')) {
-        const owned = new Set(state.ownedClothes || [])
-        if (!owned.has(target)) return '林微还没有这件衣服（可以先去街区商店买给她）'
+        const [, itemId] = target.split(':')
+        if (itemId === 'none') return null // 脱下衣物不需要拥有权检查
+        if (!getOwnedClothes(state).has(target)) return '林微还没有这件衣服（可以先去街区商店买给她）'
       }
       return null
     },
