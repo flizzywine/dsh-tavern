@@ -494,8 +494,16 @@ const SUBSYSTEMS = [
     },
     beforeAction(action, target, state) {
       if (action === 'wear' && target.includes(':')) {
-        const [, itemId] = target.split(':')
-        if (itemId === 'none') return null // 脱下衣物不需要拥有权检查
+        const [slot, itemId] = target.split(':')
+        const curId = state.outfit?.[slot]
+        if (itemId === 'none') {
+          if (curId === 'none') return '她现在已经没穿外套了'
+          return null
+        }
+        if (curId === itemId) {
+          const nm = (CLOTHING[slot] || []).find((c) => c.id === itemId)?.name || itemId
+          return `她现在正穿着「${nm}」呢`
+        }
         if (!getOwnedClothes(state).has(target)) return '林微还没有这件衣服（可以先去街区商店买给她）'
       }
       return null
