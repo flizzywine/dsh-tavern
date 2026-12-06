@@ -12,7 +12,7 @@ import { createCardPreparation, projectCardSummary, rawData } from '../tavern-pl
 import { createCardSummaryCache } from '../tavern-plugin/lib/domain/card-summary-cache.js'
 import { createCastAssets } from '../tavern-plugin/lib/domain/cast-assets.js'
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
-import { readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { buildGameSave, readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { createGameSaveResources } from '../tavern-plugin/lib/domain/game-save-resources.js'
 import { createTransferCatalog } from '../tavern-plugin/lib/domain/transfer-catalog.js'
@@ -175,7 +175,7 @@ test('a CHARX reimport restores illustrations past the old asset limit on the sa
   assert.equal(portable.art.legacy, portable.art.uri)
 })
 
-test('transfer bundles and individual saves migrate a CHARX card using the native card archive', async t => {
+test('transfer bundles migrate a CHARX card using the native card archive; individual saves omit cards while legacy saves still restore', async t => {
   const source = await setup(t), target = await setup(t)
   const path = 'assets/x_art/images/scene.png', art = png([21, 34, 55])
   const card = { spec: 'chara_card_v3', data: { name: 'Illustrated', first_mes: 'An opening.',
@@ -209,18 +209,23 @@ test('transfer bundles and individual saves migrate a CHARX card using the nativ
   const session = { header: { id: 'session' }, events: [] }
   const exportSave = createGameSaveExporter({ chatForSession: async () => chat,
     gameSaveSnapshot: async (_chatId, _sessionId, task) => task({ chat, session }),
-    fileResources: source.fileResources, cardArchives: source.files.cardArchives,
+    fileResources: source.fileResources,
     exportPluginData: async () => null, tavernVersion: '3.5.0' })
   const { base64 } = await exportSave('session', { images: false })
   const save = readGameSave(Buffer.from(base64, 'base64'))
-  assert.ok(save.card.payload, 'older readers still get the card payload')
-  assert.deepEqual(readZipEntries(save.card.archive).get(path), art)
+  assert.equal(save.card, null, 'game saves must not embed character cards')
+  assert.equal(save.manifest.contents.card, false)
   assert.deepEqual(await readdir(join(source.root, 'exports')), [])
+
+  const legacyArchive = await source.files.cardArchives.packBytes(cardPath, { purpose: 'migration' })
+  const legacySave = readGameSave(buildGameSave({ chat, revisions: [], session,
+    card: { path: cardPath, archive: legacyArchive }, tavernVersion: '3.5.0', exportedAt: 1 }))
+  assert.deepEqual(readZipEntries(legacySave.card.archive).get(path), art)
 
   const clean = await setup(t)
   const prepare = createGameSaveResources({ resources: clean.fileResources, cardPreparation: clean.cardPreparation,
     cardArchives: clean.files.cardArchives })
-  const restored = await prepare(save)
+  const restored = await prepare(legacySave)
   const [savedImage] = (await clean.castAssets.read(restored.cardPath)).extras
   assert.equal(savedImage.uri, extra.uri)
   assert.deepEqual(await clean.castAssets.readFile(restored.cardPath, savedImage.file), art)

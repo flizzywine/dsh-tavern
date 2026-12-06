@@ -169,7 +169,8 @@ test('at the end a new page keeps the end in view; scrolled up it keeps the rows
   const gap = () => box.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop)
   for (const next of [10]) {
     await page.evaluate(next => window.show(next), next)
-    await page.waitForTimeout(150)
+    // Wait for the list to land on its end rather than a fixed pause (a loaded gate saw it 72 px short after 150 ms).
+    await box.evaluate(node => new Promise(resolve => { const end = performance.now() + 5000; const tick = () => node.scrollHeight - node.clientHeight - node.scrollTop <= 2 || performance.now() > end ? resolve() : requestAnimationFrame(tick); tick() }))
     assert.ok(await gap() <= 2, 'page ' + next + ' at the end: ' + await gap())
     assert.equal(await page.locator('.fork-gal-backlog-row.is-here').textContent().then(text => text.match(/R-now\d+/)[0]), 'R-now' + next)
   }

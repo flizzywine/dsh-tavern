@@ -92,7 +92,7 @@ export function installWorldbookHost(ctx, {
 
   async function projectForeground(input) {
     const agent = input.purpose === 'history-import' ? null : getAgent(input.chat.sessionId)
-    const lookups = recentWorldbookLookups(agent?.session, input.chat.messages)
+    const lookups = recentWorldbookLookups(agent?.session, input.chat.messages, { chat: input.chat })
     return strategies.project({ ...input, worldbookEpoch: completedCompactionEpoch(agent?.session),
       recentlyReadRefs: files.refsForLookups(agent, lookups) })
   }

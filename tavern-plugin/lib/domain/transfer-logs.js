@@ -100,12 +100,11 @@ export function createTransferLogs(deps) {
       const title = str(session.title) || str(session.cardName) || '未命名对话'
       if (onItem) onItem({ phase: 'start', key: value, title })
       let exported
-      try { exported = await exportLogs(str(session.sessionId) || str(session.chatId)) } catch (error) { throw new Error('导出「' + title + '」日志失败：' + errorText(error)) }
-      const base64 = str(exported && exported.base64)
-      if (!base64) throw new Error('导出「' + title + '」日志失败：日志内容为空')
+      try { exported = await exportLogs(str(session.sessionId) || str(session.chatId), { format: 'buffer' }) } catch (error) { throw new Error('导出「' + title + '」日志失败：' + errorText(error)) }
+      const rawBytes = Buffer.isBuffer(exported?.buffer) ? exported.buffer : (str(exported && exported.base64) ? Buffer.from(str(exported.base64), 'base64') : null)
+      if (!rawBytes || rawBytes.length === 0) throw new Error('导出「' + title + '」日志失败：日志内容为空')
       const name = str(exported && exported.filename).trim() || title + '.zip'
       const fileName = /\.zip$/i.test(name) ? name : name + '.zip'
-      const rawBytes = Buffer.from(base64, 'base64')
       const content = deduplicateGlobals ? deduplicateDiagnosticsZip(rawBytes, fileName, seenGlobalEntries) : rawBytes
       items.push({ key: value, title, fileName, content })
       if (onItem) onItem({ phase: 'done', key: value, title })

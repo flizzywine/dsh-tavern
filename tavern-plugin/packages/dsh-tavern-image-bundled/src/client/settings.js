@@ -2171,6 +2171,10 @@
               h('section', { className: 'dti-roster-browser', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.368ab604") ?? "浏览人物") }, peoplePicker()),
               peopleTidyOpen ? h('div', { className: 'dti-content-card dti-wardrobe-card' }, tidyPanel()) : null,
               wardrobeSection()),
+            h(CharacterDesignWorldbook, {
+              initialFormat: config.designPromptMode === 'tags' ? 'tags' : config.designPromptMode === 'chinese' ? 'natural' : data.worldbookFormat,
+              selection: config.characterWorldbookBookId, save, providers: data.imageProviders || [],
+            }),
             h('div', { role: 'status', className: 'dti-library-save-state', style: STRUCTURE_MUTED }, saveState.startsWith('failed') ? (globalThis.__dshTavernT?.("imageSettings.18b4e26f") ?? "保存失败，请重试")
               : libraryDirty.current ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : saveState === 'saved' ? (globalThis.__dshTavernT?.("imageSettings.7587c075") ?? "人物库已保存") : '')),
         )
@@ -2683,7 +2687,7 @@
       const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
         'data-save': tab === 'plan' && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
       const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") }) })
-      const editor = imageEditSource ? h(ImageEditWorkbench, { workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
+      const editor = imageEditSource ? h(ImageEditWorkbench, { key: imageEditSource.url, workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
         onClose: () => setWfGraphFile(''),
         onSaved: () => { setWfGraphFile(''); setWfOpen(''); setWfDetail(null); setWfNote((globalThis.__dshTavernT?.("imageSettings.512202a7") ?? "工作流已保存")) },
@@ -2851,7 +2855,7 @@
         tab === 'people' ? h('section', { className: 'dti-people-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.0973ef28") ?? "人物库") },
           peopleTab()) : null,
         tab === 'gallery' ? gallery() : null,
-        worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', save, providers: data.imageProviders || [] }) : null,
+        worldbookMode && tab === 'worldbook' ? h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags', selection: config.worldbookBookId, save, providers: data.imageProviders || [] }) : null,
         cardWorldbookVisited || cardEnabled === true && tab === 'card-worldbook' ? h('section', {
           'aria-label': (globalThis.__dshTavernT?.("imageSettings.0e7c1bae") ?? "卡片模式世界书"), hidden: cardEnabled !== true || tab !== 'card-worldbook',
         }, h(CardWorldbookPanel)) : null,

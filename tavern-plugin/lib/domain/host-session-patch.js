@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
@@ -212,17 +212,33 @@ export async function prepareExpandedPatch(runtime) {
             } catch {}
           }
           let flushTimer = null
+          let flushing = false
+          let flushDirty = false
+          let flushDisposed = false
+          const flushHeaderCache = async () => {
+            if (!headerCacheFile || flushDisposed) return
+            if (flushing) { flushDirty = true; return }
+            flushing = true
+            try {
+              do {
+                flushDirty = false
+                const payload = JSON.stringify({ v: 1, entries: Object.fromEntries(headerCache) })
+                await mkdir(join(headerHome, '.cache'), { recursive: true })
+                const tmp = `${headerCacheFile}.tmp-${process.pid}-${Date.now()}`
+                await writeFile(tmp, payload, 'utf8')
+                await rename(tmp, headerCacheFile)
+              } while (flushDirty && !flushDisposed)
+            } catch {} finally {
+              flushing = false
+            }
+          }
           const scheduleFlush = () => {
-            if (!headerCacheFile || flushTimer) return
+            if (!headerCacheFile || flushDisposed) return
+            if (flushTimer) return
             flushTimer = setTimeout(() => {
               flushTimer = null
-              try {
-                mkdirSync(join(headerHome, '.cache'), { recursive: true })
-                const tmp = `${headerCacheFile}.tmp-${process.pid}`
-                writeFileSync(tmp, JSON.stringify({ v: 1, entries: Object.fromEntries(headerCache) }), 'utf8')
-                renameSync(tmp, headerCacheFile)
-              } catch {}
-            }, 400)
+              void flushHeaderCache()
+            }, 1500)
             flushTimer.unref?.()
           }
           instance.readGenerationHeader = async function cachedReadGenerationHeader(selected, expectedId, signal) {
@@ -248,18 +264,49 @@ export async function prepareExpandedPatch(runtime) {
             }
             return rawReadGenerationHeader.call(this, selected, expectedId, signal)
           }
-          undoPersistence.push(() => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
+          undoPersistence.push(() => { flushDisposed = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
         }
         const rawListGenerations = instance.listGenerations
         if (typeof rawListGenerations === 'function' && typeof instance.listProjectDirs === 'function') {
           const genHome = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
           const genCacheFile = genHome ? join(genHome, '.cache', 'session-generations-cache-v1.json') : ''
           let genCache = null
+          let genCheckedAt = 0
+          let genInFlight = null
+          let genFlushTimer = null
+          let genFlushing = false
+          let genFlushDirty = false
+          let genDisposed = false
           if (genCacheFile) {
             try {
               const parsed = JSON.parse(readFileSync(genCacheFile, 'utf8'))
               if (parsed && parsed.v === 1 && typeof parsed.stamp === 'string' && Array.isArray(parsed.generations)) genCache = parsed
             } catch {}
+          }
+          const flushGenCache = async () => {
+            if (!genCacheFile || !genCache || genDisposed) return
+            if (genFlushing) { genFlushDirty = true; return }
+            genFlushing = true
+            try {
+              do {
+                genFlushDirty = false
+                const payload = JSON.stringify(genCache)
+                await mkdir(join(genHome, '.cache'), { recursive: true })
+                const tmp = `${genCacheFile}.tmp-${process.pid}-${Date.now()}`
+                await writeFile(tmp, payload, 'utf8')
+                await rename(tmp, genCacheFile)
+              } while (genFlushDirty && !genDisposed)
+            } catch {} finally {
+              genFlushing = false
+            }
+          }
+          const scheduleGenFlush = () => {
+            if (!genCacheFile || genDisposed || genFlushTimer) return
+            genFlushTimer = setTimeout(() => {
+              genFlushTimer = null
+              void flushGenCache()
+            }, 1500)
+            genFlushTimer.unref?.()
           }
           const computeProjectStamp = async (signal) => {
             const projects = await instance.listProjectDirs(signal)
@@ -276,25 +323,33 @@ export async function prepareExpandedPatch(runtime) {
           instance.listGenerations = async function cachedListGenerations(signal) {
             if (genCacheFile) {
               try {
-                const stamp = await computeProjectStamp(signal)
-                if (genCache && genCache.stamp === stamp) {
+                const now = Date.now()
+                if (genCache && now - genCheckedAt < 250) {
                   return structuredClone(genCache.generations)
                 }
-                const generations = await rawListGenerations.call(this, signal)
-                genCache = { v: 1, stamp, generations: structuredClone(generations) }
-                try {
-                  mkdirSync(join(genHome, '.cache'), { recursive: true })
-                  const tmp = `${genCacheFile}.tmp-${process.pid}`
-                  writeFileSync(tmp, JSON.stringify(genCache), 'utf8')
-                  renameSync(tmp, genCacheFile)
-                } catch {}
-                return generations
+                if (!genInFlight) {
+                  genInFlight = (async () => {
+                    const stamp = await computeProjectStamp(signal)
+                    if (genCache && genCache.stamp === stamp) {
+                      genCheckedAt = Date.now()
+                      return genCache.generations
+                    }
+                    const generations = await rawListGenerations.call(this, signal)
+                    genCache = { v: 1, stamp, generations: structuredClone(generations) }
+                    genCheckedAt = Date.now()
+                    scheduleGenFlush()
+                    return genCache.generations
+                  })().finally(() => { genInFlight = null })
+                }
+                const list = await genInFlight
+                return structuredClone(list)
               } catch (error) {
                 if (signal?.aborted) throw error
               }
             }
             return rawListGenerations.call(this, signal)
           }
+          undoPersistence.push(() => { genDisposed = true; if (genFlushTimer) { clearTimeout(genFlushTimer); genFlushTimer = null } })
         }
         instance.generationFormat = {
           ...format,

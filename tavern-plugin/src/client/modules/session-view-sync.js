@@ -73,7 +73,11 @@ function createSessionViewReader(maxSessions = 12) {
               && projectionEdits.every(([path]) => path[1] === "length" || Number.isSafeInteger(path[1]));
 
             const fieldUpdates = new Map();
-            for (const field of ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns", "transcriptTurns"]) {
+            const isPlayView = ["story", "script"].includes(base.view?.mode || "");
+            const turnFieldNames = isPlayView
+              ? ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns"]
+              : ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns", "transcriptTurns"];
+            for (const field of turnFieldNames) {
               const source = base.view?.[field];
               const sets = delta.set.filter(([path]) => path[0] === field);
               const removes = delta.remove.filter(path => path[0] === field);
@@ -162,9 +166,15 @@ function createSessionViewReader(maxSessions = 12) {
           if (!index.info(view.replyProjections)) view = {...view,replyProjections:index.from(view.replyProjections)};
           projectionLookup.remember(view.replyProjections);
         }
-        if (turnFields) for (const field of ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns", "transcriptTurns"]) {
-          const value = turnFields.from(view?.[field]);
-          if (value !== view?.[field]) view = {...view, [field]: value};
+        if (turnFields) {
+          const isPlayView = ["story", "script"].includes(view?.mode || "");
+          const turnFieldNames = isPlayView
+            ? ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns"]
+            : ["inputSources", "inputTemplateDisplays", "regeneratedDshTurns", "transcriptTurns"];
+          for (const field of turnFieldNames) {
+            const value = turnFields.from(view?.[field]);
+            if (value !== view?.[field]) view = {...view, [field]: value};
+          }
         }
         storyChanges = storyTurnLookup.remember(view?.regeneratedDshTurns, base?.view?.regeneratedDshTurns, storyKeys);
         const accepted = Object.assign({}, result, { view, viewBase: result.viewDelta ? base.view : undefined, projectionChanges, storyChanges });

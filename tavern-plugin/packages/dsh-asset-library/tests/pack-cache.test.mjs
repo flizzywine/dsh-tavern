@@ -257,7 +257,9 @@ test('lease byte reads share the read gate with unrelated metadata', async t => 
   const read = service.respondLease({ticket:lease.ticket,resource:'media',request:new Request('http://localhost'+lease.url)}).then(response => response.arrayBuffer())
   try {
     await waiting
-    const result = await Promise.race([f.service.getPackSnapshot({packId:PACK_ID}),new Promise(resolve => setTimeout(() => resolve(null),1000))])
+    // No time race (a loaded gate took over 1 s): if metadata waited on the blocked file, this would never resolve and the
+    // test would end on its timeout.
+    const result = await f.service.getPackSnapshot({packId:PACK_ID})
     assert.ok(result, 'metadata must finish while the lease file is blocked')
   } finally { release(); await read }
 })

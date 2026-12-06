@@ -77,7 +77,7 @@ import { compactComfySchema, comfyWorkflowFields, comfyPromptMarkers, applyComfy
 import { comfyLoadImageBindings, applyComfyReferenceImages, validateComfyImageBindings } from './comfy-reference-images.js'
 import { createDiagnostics } from './diagnostics.js'
 import { deleteWorkflow } from './workflow-delete.js'
-import { createFormatWorldbooks } from './format-worldbooks.js'
+import { createFormatWorldbooks, isCustomWorldbookId, normalizeFormatWorldbook } from './format-worldbooks.js'
 import { listDesignGames, resolveDesignSources } from './design-sources.js'
 import { activeArtistText, applyWeights, resolveWeightMode, prepareImagePrompt, stripNegativeBlocks } from './prompt-assembly.js'
 export { convertWeights, stripWeights, resolveWeightMode } from './prompt-assembly.js'
@@ -147,6 +147,8 @@ const DEFAULTS = {
   activePromptPreset: '',
   promptMode: 'auto',
   worldbookEditorFormat: '',
+  worldbookBookId: '',
+  characterWorldbookBookId: '',
   designPromptMode: 'auto',
   closestMountTolerance: false,
   characterDesignRequirements: '',
@@ -3139,6 +3141,46 @@ function createRuntime(ctx, overrides, logger, deps) {
     const loadOneBook = (key, format) => formatWorldbooks.readBook(worldbookFormat(format), normalizeBookKey(key))
     const saveOneBook = (key, doc, format) => formatWorldbooks.writeBook(worldbookFormat(format), normalizeBookKey(key), doc)
     const worldbookBookIndex = (format) => formatWorldbooks.listBooks(worldbookFormat(format))
+    function worldbookTarget({ bookId, book, format }) {
+      if (bookId) return { id: bookId, read: () => requireLibraryBook(bookId), write: doc => formatWorldbooks.writeLibraryBook(bookId, doc) }
+      const key = normalizeBookKey(book)
+      const mode = worldbookFormat(format)
+      return { id: key, read: () => loadOneBook(key, mode), write: doc => saveOneBook(key, doc, mode) }
+    }
+    async function requireLibraryBook(id) {
+      const book = await formatWorldbooks.readLibraryBook(id)
+      if (!book) throw new Error('世界书不存在')
+      return book
+    }
+    async function readSelectedWorldbook(id, purpose) {
+      const builtIn = /^(tags|natural|mixed|structured):(main|outfits)$/.exec(id)
+      if (builtIn && (builtIn[2] === 'outfits' ? 'character' : 'image') === purpose) {
+        return { book: await loadOneBook(builtIn[2], builtIn[1]), format: builtIn[1] }
+      }
+      const book = await requireLibraryBook(id)
+      if (book.purpose !== purpose) throw new Error('世界书用途不符')
+      return { book }
+    }
+    async function selectedWorldbook(id, purpose) {
+      if (!id) return null
+      try { return await readSelectedWorldbook(id, purpose) }
+      catch (error) {
+        logger.warn?.('配图世界书读取失败，使用内置规则：' + error.message)
+        return null
+      }
+    }
+    async function designBookRules() {
+      const selection = await selectedWorldbook(config.characterWorldbookBookId, 'character')
+      if (!selection) return () => ''
+      const { book, format } = selection
+      const promptMode = format || (config.designPromptMode === 'tags' ? 'tags'
+        : config.designPromptMode === 'chinese' ? 'natural' : worldbookFormat())
+      return text => {
+        const { staticRules, dynamicRules } = selectPlannerContext({ entries: book.entries, text, promptMode,
+          backend: effectiveConfiguredProvider(), backendAliases: config.imageBackend === 'custom' ? ['custom'] : [] })
+        return [staticRules, dynamicRules].filter(Boolean).join('\n\n')
+      }
+    }
     let lastPlannerContext = null
     const plansByMessage = new Map()
     // 计划落盘：重启 DSH 之后已经生成过的插图位置还能恢复
@@ -3431,13 +3473,16 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
       const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
       const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
-      const legacyEntries = usesWorldbook(cfg) ? (await loadWorldbook(plannerMode)).entries : []
-      const agentWorldbook = useStoryAgent && usesWorldbook(cfg) ? await defaultStoryAgentWorldbook : []
+      const bookSelection = usesWorldbook(cfg) ? await selectedWorldbook(cfg.worldbookBookId, 'image') : null
+      const selectedBook = bookSelection?.book
+      const legacyEntries = usesWorldbook(cfg) ? (selectedBook || await loadWorldbook(plannerMode)).entries : []
+      const agentWorldbook = !selectedBook && useStoryAgent && usesWorldbook(cfg) ? await defaultStoryAgentWorldbook : []
       const plannerContext = selectPlannerContext({
         entries: [...agentWorldbook, ...legacyEntries],
         recentText: priorTail,
         text: body + plannerMaterials.selected.map(item => '\n' + item.characterName).join(''), definitions: scoped,
-        backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [], promptMode: plannerMode, characterUpdates,
+        backend: effectiveConfiguredProvider(cfg), backendAliases: cfg.imageBackend === 'custom' ? ['custom'] : [],
+        promptMode: bookSelection?.format || plannerMode, characterUpdates,
       })
       const identityReferences = imageGeneration && planningGenerationMode === 'reference' && ['natural', 'structured'].includes(plannerMode)
       const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
@@ -3671,7 +3716,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
         '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
       ].filter(Boolean).join('\n\n') : buildPlannerSystem({
-        rules: usesWorldbook(cfg) ? plannerContext.staticRules || BASIC_IMAGE_WORLDBOOK : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
+        rules: usesWorldbook(cfg) ? plannerContext.staticRules || (selectedBook ? '' : BASIC_IMAGE_WORLDBOOK) : activePromptBlocks(template?.structure).some(block => block.kind === 'output') ? '' : BASIC_IMAGE_WORLDBOOK,
         dynamicRules: usesWorldbook(cfg) ? plannerContext.dynamicRules : '',
         roster, rosterIndex: plannerContext.rosterIndex, count: want, visualEntries: [entryGuidance, plannerMaterials.selected.length
           ? '本次明确选择的主体与服装，只用于这次画面：\n' + JSON.stringify(plannerMaterials.selected.map(({ characterId, characterName, outfitId, outfitName, angle, state }) =>
@@ -4265,7 +4310,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         : '【生成语言：英文 Tag】所有新增人物外貌与服装描述均用英文绘图 Tag；已有资料只在用户明确要求时翻译或改写。'
       const roleRequirements = String(config.characterDesignRequirements ?? '').trim()
       const outfitRequirements = String(config.outfitDesignRequirements ?? '').trim()
-      const rules = [baseRules,
+      const designRules = (await designBookRules())([brief, current?.name, context].filter(Boolean).join('\n'))
+      const rules = [baseRules, designRules,
         roleRequirements ? '【用户自定义：角色生成要求】\n' + roleRequirements : '',
         outfitRequirements ? '【用户自定义：服装生成要求】\n' + outfitRequirements : '',
         languageRules + ' 语言选择优先于设计规范及自定义写法要求。',
@@ -4371,7 +4417,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       if (jobs.size <= 200) return
       // 两种来源各保留 200 条，避免任一来源的历史挤掉另一边仍要查看的结果。
       for (const source of ['play', 'card']) {
-        const history = [...jobs.values()].filter(job => jobSource(job) === source)
+        const history = [...jobs.values()].filter(job => !(job.state === 'done' && job.byteLength) && jobSource(job) === source)
         if (history.length <= 200) continue
         const ordered = history.filter(job => !preserveJob(job))
           .sort((a, b) => a.createdAt - b.createdAt)
@@ -4725,6 +4771,8 @@ function createRuntime(ctx, overrides, logger, deps) {
           activePromptPreset: String(config.activePromptPreset ?? ''),
           promptMode: ['auto', 'tags', 'natural', 'mixed', 'structured'].includes(config.promptMode) ? config.promptMode : 'auto',
           worldbookEditorFormat: ['tags', 'natural', 'mixed', 'structured'].includes(config.worldbookEditorFormat) ? config.worldbookEditorFormat : '',
+          worldbookBookId: config.worldbookBookId,
+          characterWorldbookBookId: config.characterWorldbookBookId,
           allowChinesePrompt: config.allowChinesePrompt === true,
           promptEffectiveFormat: resolvePromptMode(promptConfig, promptBackend),
           libraryPromptEditing: true,
@@ -5143,6 +5191,11 @@ function createRuntime(ctx, overrides, logger, deps) {
         }
         if (action === 'worldbook' || action === 'worldbook-export') {
           try {
+            const id = _url?.searchParams?.get('bookId')
+            if (action === 'worldbook-export' && id) {
+              sendJson(response, 200, { ok: true, worldbook: await requireLibraryBook(id) })
+              return
+            }
             const format = worldbookFormat(_url?.searchParams?.get('format'))
             const book = _url?.searchParams?.get('book')
             const singleBook = action === 'worldbook-export' && book
@@ -5151,6 +5204,28 @@ function createRuntime(ctx, overrides, logger, deps) {
               worldbookBooks: singleBook ? await worldbookBookIndex(format) : wb.books })
           }
           catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
+          return
+        }
+        if (action === 'worldbook-library') {
+          try {
+            const id = _url?.searchParams?.get('book')
+            const purpose = _url?.searchParams?.get('purpose') || 'image'
+            if (id) {
+              const { book } = await readSelectedWorldbook(id, purpose)
+              sendJson(response, 200, { ok: true, book: { id, ...book } })
+              return
+            }
+            const books = []
+            for (const id of await formatWorldbooks.listLibraryBooks()) {
+              try {
+                const book = await formatWorldbooks.readLibraryBook(id)
+                if (book?.purpose === purpose) books.push({ id, name: book.name })
+              } catch (error) {
+                logger.warn?.('跳过无效的世界书 ' + id + '：' + error.message)
+              }
+            }
+            sendJson(response, 200, { ok: true, books })
+          } catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
           return
         }
         if (action === 'state') {
@@ -5163,7 +5238,16 @@ function createRuntime(ctx, overrides, logger, deps) {
           if (source && !['play', 'card'].includes(source)) { sendJson(response, 400, { ok: false, error: 'source 必须是 play 或 card' }); return }
           const gallery = _url?.searchParams?.get('gallery') || ''
           const visible = job => gallery === 'trash' ? Boolean(job.trashedAt) : !job.trashedAt && (gallery !== 'favorite' || job.favorite === true)
-          sendJson(response, 200, { ok: true, jobs: [...jobs.values()].filter(job => (!source || jobSource(job) === source) && visible(job)).sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob) })
+          const history = [...jobs.values()].filter(job => (!source || jobSource(job) === source) && visible(job))
+          const results = _url?.searchParams?.get('view') === 'gallery'
+            ? history.filter(job => job.state === 'done' && job.byteLength).map(job => ({
+              id: job.id, source: jobSource(job), hasImage: true, label: job.label ?? '',
+              gameId: job.gameId ?? '', size: job.size ? job.size.width + 'x' + job.size.height : '',
+              createdAt: job.createdAt, completedAt: job.completedAt ?? null, favorite: job.favorite === true,
+              trashedAt: job.trashedAt || null,
+            }))
+            : history.sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob)
+          sendJson(response, 200, { ok: true, jobs: results })
           return
         }
         if (action === 'plans') {
@@ -5864,6 +5948,30 @@ function createRuntime(ctx, overrides, logger, deps) {
           return
         }
 
+        if (action === 'worldbook-library') {
+          try {
+            let source = body?.worldbook
+            if (typeof source === 'string') {
+              try { source = JSON.parse(source) } catch { /* Plain text is supported. */ }
+            }
+            const imported = source === undefined ? null : normalizeFormatWorldbook(source, { name: body?.fileName || '导入的世界书' })
+            if (imported && !imported.entries.length) throw new Error('没能从这份内容里读出任何条目')
+            const name = String(body?.name ?? imported?.name ?? '').trim()
+            if (!name || name.length > 100) throw new Error('世界书名称需要 1–100 个字符')
+            const purpose = body?.purpose
+            if (!['image', 'character'].includes(purpose)) throw new Error('世界书用途无效')
+            const id = await queueWorldbookWrite(async () => {
+              if (!body.bookId) return formatWorldbooks.createLibraryBook({ ...imported, name, purpose, entries: imported?.entries ?? [] })
+              const book = await requireLibraryBook(body.bookId)
+              if (book.purpose !== purpose) throw new Error('世界书用途不符')
+              await formatWorldbooks.writeLibraryBook(body.bookId, { ...book, name })
+              return body.bookId
+            })
+            sendJson(response, 200, { ok: true, id })
+          } catch (error) { sendJson(response, 400, { ok: false, error: String(error?.message ?? error) }) }
+          return
+        }
+
         // ---- 导入世界书（接受 ST 格式 / 本插件格式 / 数组 / 纯文本）----
         if (action === 'worldbook-import') {
           try {
@@ -5895,11 +6003,10 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (patch.andKeywords !== undefined && (!Array.isArray(patch.andKeywords) || patch.andKeywords.length > 64 || patch.andKeywords.some(key => typeof key !== 'string' || key.length > 200))) throw new Error('附加条件最多 64 个，每个最多 200 字')
             const backendIds = new Set(['comfyui', 'custom', ...PROMPT_FORMATS, ...IMAGE_API_PROTOCOLS, ...IMAGE_PROVIDERS.map(item => item.id)])
             if (patch.backends !== undefined && (!Array.isArray(patch.backends) || patch.backends.some(id => !backendIds.has(id)))) throw new Error('请选择支持的生图渠道类型')
-            const bookKey = normalizeBookKey(body?.book)
-            const format = worldbookFormat(body?.format)
+            const targetBook = worldbookTarget(body || {})
             const count = await queueWorldbookWrite(async () => {
               // Edit the single book so an update cannot copy another book's entries into it.
-              const wb = await loadOneBook(bookKey, format)
+              const wb = await targetBook.read()
               if (!Number.isInteger(index) || index < 0 || index >= wb.entries.length) throw new Error('条目不存在')
               const entry = wb.entries[index]
               if (body.expectedEntry !== undefined) {
@@ -5925,10 +6032,10 @@ function createRuntime(ctx, overrides, logger, deps) {
                 if (patch.backends !== undefined) e.backends = [...patch.backends]
                 Object.assign(e, normalizeEntryActivation({ ...e, ...patch }))
               }
-              await saveOneBook(bookKey, wb, format)
+              await targetBook.write(wb)
               return wb.entries.length
             })
-            sendJson(response, 200, { ok: true, book: bookKey, count })
+            sendJson(response, 200, { ok: true, book: targetBook.id, count })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
@@ -5938,15 +6045,14 @@ function createRuntime(ctx, overrides, logger, deps) {
         // ---- 新增一条空条目 ----
         if (action === 'worldbook-add') {
           try {
-            const bookKey = normalizeBookKey(body?.book)
-            const format = worldbookFormat(body?.format)
-    const count = await queueWorldbookWrite(async () => {
-      const wb = await loadOneBook(bookKey, format)
+            const targetBook = worldbookTarget(body || {})
+            const count = await queueWorldbookWrite(async () => {
+              const wb = await targetBook.read()
               wb.entries.push({ comment: String(body?.comment ?? '新条目'), content: String(body?.content ?? ''), enabled: true, ...normalizeEntryActivation({}) })
-              await saveOneBook(bookKey, wb, format)
+              await targetBook.write(wb)
               return wb.entries.length
             })
-            sendJson(response, 200, { ok: true, book: bookKey, count, index: count - 1 })
+            sendJson(response, 200, { ok: true, book: targetBook.id, count, index: count - 1 })
           } catch (error) {
             sendJson(response, 400, { ok: false, error: String(error?.message ?? error) })
           }
@@ -5967,6 +6073,14 @@ function createRuntime(ctx, overrides, logger, deps) {
 
       if (action === 'config') {
         const patch = body?.config ?? body ?? {}
+        const selections = {}
+        try {
+          for (const [key, purpose] of [['worldbookBookId', 'image'], ['characterWorldbookBookId', 'character']]) {
+            if (!Object.hasOwn(patch, key)) continue
+            if (patch[key] !== '') await readSelectedWorldbook(patch[key], purpose)
+            selections[key] = patch[key]
+          }
+        } catch (error) { sendJson(response, 400, { ok: false, error: error.message }); return }
         if (patch.promptRevision && patch.promptRevision !== promptRevision()) {
           sendJson(response, 409, { ok: false, code: 'REVISION_CONFLICT', error: '模板或词条库已在别处更新，本地草稿已保留，请重新载入后再保存。' })
           return
@@ -6013,6 +6127,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         config.autoImageGen = config.plannerEnabled !== false
         if (typeof patch.promptMode === 'string' && ['auto', 'tags', 'natural', 'mixed', 'structured'].includes(patch.promptMode)) config.promptMode = patch.promptMode
         if (['tags', 'natural', 'mixed', 'structured'].includes(patch.worldbookEditorFormat)) config.worldbookEditorFormat = patch.worldbookEditorFormat
+        Object.assign(config, selections)
         if (typeof patch.designPromptMode === 'string' && ['auto', 'chinese', 'tags'].includes(patch.designPromptMode)) config.designPromptMode = patch.designPromptMode
         for (const key of ['characterDesignRequirements', 'outfitDesignRequirements']) {
           if (typeof patch[key] === 'string') config[key] = patch[key].slice(0, 4000)
@@ -6150,6 +6265,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const characters = Array.isArray(definitions.characters) ? definitions.characters : []
       const results = []
       const missing = []
+      const activeRules = nsfw ? () => '' : await designBookRules()
       for (const key of wanted) {
         const character = characters.find(c => c && (c.id === key || c.name === key))
         if (!character) { missing.push(key); continue }
@@ -6158,6 +6274,8 @@ function createRuntime(ctx, overrides, logger, deps) {
           promptMode: config.designPromptMode,
           requirements: config.outfitDesignRequirements,
         })
+        const rules = activeRules([character.name, preference].filter(Boolean).join('\n'))
+        if (rules) prompt.system += '\n\n' + rules
         let text = ''
         try {
           const result = await runPlanner(deps.llm, {
@@ -6300,6 +6418,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       prompt.system += '\n\n' + languageRules
       if (config.characterDesignRequirements) prompt.system += '\n\n【用户自定义：角色生成要求】\n' + config.characterDesignRequirements
       if (config.outfitDesignRequirements) prompt.system += '\n\n【用户自定义：服装生成要求】\n' + config.outfitDesignRequirements
+      const designRules = (await designBookRules())([preference, cardContext, ...existing.map(item => item?.name)].filter(Boolean).join('\n'))
+      if (designRules) prompt.system += '\n\n' + designRules
 
       let text = ''
       try {
@@ -6375,6 +6495,11 @@ function createRuntime(ctx, overrides, logger, deps) {
     for (const mode of ['tags', 'natural', 'mixed', 'structured']) {
       formatBooks[mode] = { main: await loadOneBook('main', mode), outfits: await loadOneBook('outfits', mode) }
     }
+    const namedWorldbooks = []
+    for (const id of await formatWorldbooks.listLibraryBooks()) {
+      const document = await formatWorldbooks.readLibraryBook(id)
+      if (document) namedWorldbooks.push({ id, document })
+    }
     const pkg = await readJson(join(ROOT, 'package.json'), {}).catch(() => ({}))
     const bundle = {
       kind: 'dsh-tavern-image/backup',
@@ -6388,7 +6513,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         worldbookOutfits: Array.isArray(wbOutfits?.entries) ? wbOutfits.entries.length : 0,
         jobs: Array.isArray(jobs?.jobs) ? jobs.jobs.length : Object.keys(jobs ?? {}).length,
       },
-      data: { definitions: defs, worldbook: wbMain, worldbookOutfits: wbOutfits, formatWorldbooks: formatBooks, config: cfg, jobsStore: jobs, plansStore: plans },
+      data: { definitions: defs, worldbook: wbMain, worldbookOutfits: wbOutfits, formatWorldbooks: formatBooks, namedWorldbooks, config: cfg, jobsStore: jobs, plansStore: plans },
     }
     sendJson(response, 200, { ok: true, bundle })
     return
@@ -6416,6 +6541,19 @@ function createRuntime(ctx, overrides, logger, deps) {
     const backupDir = join(ROOT, 'backups')
     const written = []
     const skipped = []
+    let namedWorldbooks
+    try {
+      const ids = new Set()
+      namedWorldbooks = (data.namedWorldbooks ?? []).map(({ id, document }) => {
+        if (!isCustomWorldbookId(id) || ids.has(id)) throw new Error('命名世界书备份标识无效或重复')
+        ids.add(id)
+        const book = normalizeFormatWorldbook(document)
+        if (book.purpose !== undefined && !['image', 'character'].includes(book.purpose)) throw new Error('命名世界书用途无效')
+        return { id, book }
+      })
+    } catch (error) {
+      return sendJson(response, 400, { ok: false, error: '世界书备份无效：' + error.message })
+    }
     try {
       if (nextDefinitions) {
         await definitionStore.update(() => nextDefinitions)
@@ -6429,6 +6567,10 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (doc) { await saveOneBook(key, doc, mode); written.push(mode + '/' + key + ' 世界书') }
             else skipped.push(mode + '/' + key + ' 世界书')
           }
+        }
+        for (const { id, book } of namedWorldbooks) {
+          await formatWorldbooks.writeLibraryBook(id, book)
+          written.push('世界书「' + book.name + '」')
         }
       })
       if (data.config && typeof data.config === 'object') {
@@ -7338,6 +7480,12 @@ async function loadConfig(overrides) {
   config.promptEntries = normalizePromptEntries(config.promptEntries)
   if (!['auto', 'tags', 'natural', 'mixed', 'structured'].includes(config.promptMode)) config.promptMode = 'auto'
   if (!['tags', 'natural', 'mixed', 'structured'].includes(config.worldbookEditorFormat)) config.worldbookEditorFormat = ''
+  for (const [key, group] of [['worldbookBookId', 'main'], ['characterWorldbookBookId', 'outfits']]) {
+    const value = config[key]
+    const legacy = typeof value === 'string' && /^(tags|natural|mixed|structured):(main|outfits)$/.exec(value)
+    if (key === 'worldbookBookId' && legacy?.[2] === 'outfits') config.worldbookEditorFormat = legacy[1]
+    if (!isCustomWorldbookId(value) && legacy?.[2] !== group) config[key] = ''
+  }
   if (!['auto', 'chinese', 'tags'].includes(config.designPromptMode)) config.designPromptMode = 'auto'
   for (const key of ['characterDesignRequirements', 'outfitDesignRequirements']) config[key] = String(config[key] ?? '').slice(0, 4000)
   config.activePromptPreset = validPromptPresetId(config, String(config.activePromptPreset ?? '').slice(0, 80))

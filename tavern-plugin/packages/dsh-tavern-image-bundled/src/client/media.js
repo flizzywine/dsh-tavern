@@ -896,7 +896,8 @@ function versionsOf(jobId) {
         redrawPanel,
         canEditImage ? h('div', { id: panelId + '-edit-panel', role: 'tabpanel', 'aria-labelledby': panelId + '-edit', hidden: view.mode !== 'edit' },
           view.editOpened && view.editorConfig ? h(ImageEditWorkbench, { key: view.openRequestId,
-            workflows: view.workflows, config: view.editorConfig, source, compact: true }) :
+            workflows: view.workflows, config: view.editorConfig, source, compact: true,
+            draftKey: JSON.stringify([view.mediaContext?.gameId, view.mediaContext?.mediaId, view.mediaContext?.textVersion, view.jobId, source.url]) }) :
             view.editOpened ? h('p', { role: 'status', className: 'dti-remake-status' }, view.channelLoadFailed ? (globalThis.__dshTavernT?.("imageMedia.a8f3e9a6") ?? "读取改图渠道失败，请收起后重试。") : (globalThis.__dshTavernT?.("imageMedia.42c377bb") ?? "正在读取改图渠道…")) : null) : null)
       if (view.inlineTarget) {
         return require('react-dom').createPortal(h('section', { className: 'dti-remake', 'aria-label': (globalThis.__dshTavernT?.("common.a038dfa6") ?? "图片编辑"), 'data-compact': compact || undefined,

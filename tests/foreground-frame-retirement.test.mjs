@@ -19,7 +19,18 @@ test('production compaction keeps frames intact until the host summary transacti
   const start = source.indexOf('    async compact(id, side, options, signal) {')
   const method = source.slice(start, source.indexOf('\n  })', start))
   const context = {
-    // upstream skips compaction when its verbatim retention covers the history.
+    // 前台游玩模式现已迁移至 Chat 侧压缩，后台/原生仍通过宿主 summary 事务执行，二者均不提前调用 retireForegroundFrames。
+    backgroundAgentRunner: {
+      owns: id => id === 'bg',
+      compact: async () => {
+        assert.equal(JSON.stringify(session.deriveMessages()), before)
+        calls.push('summary')
+      }
+    },
+    compactChatForeground: async () => {
+      assert.equal(JSON.stringify(session.deriveMessages()), before)
+      calls.push('chat-foreground-summary')
+    },
     storyRetention: async () => ({ rounds: 0 }), storyHistoryFullyRetained: () => false,
     withCompactionSession: async (_id, work) => work({ session, phase: { kind: 'idle' } }),
     configureAgentCompaction: async () => ({ compactNow: async () => {
@@ -29,7 +40,8 @@ test('production compaction keeps frames intact until the host summary transacti
   }
   const entry = vm.runInNewContext('({' + method + '})', context)
   await entry.compact('front', 'foreground', {}, undefined)
-  assert.deepEqual(calls, ['summary'])
+  await entry.compact('bg', 'background', {}, undefined)
+  assert.deepEqual(calls, ['chat-foreground-summary', 'summary'])
   assert.doesNotMatch(source, /retireOldForegroundFrames|retireForegroundFrames/)
 })
 

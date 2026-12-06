@@ -64,3 +64,16 @@ function downloadTavernBlob(blob, filename) {
         window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
     }
 }
+
+function downloadTavernUrl(url, filename) {
+    const link = document.createElement("a");
+    try {
+        link.href = url;
+        link.download = filename || "dsh-tavern-download";
+        link.rel = "noopener";
+        document.body.appendChild(link);
+        link.click();
+    } finally {
+        link.remove();
+    }
+}

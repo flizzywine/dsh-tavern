@@ -126,11 +126,13 @@
             // The copy gives scripts the prose and the media positions. Move each
             // live portal only after takeover, preserving its React state and handlers.
             function placeMedia() {
+                const nativeSlots = native.querySelectorAll(slots);
+                if (!nativeSlots.length) return;
                 const destinations = takenOver ? new Map(Array.from(layer.querySelectorAll(slots), function (slot) {
                     return [slot.getAttribute("data-dsh-script-media"), slot];
                 })) : null;
                 let prose;
-                for (const slot of native.querySelectorAll(slots)) {
+                for (const slot of nativeSlots) {
                     const host = slot.tavernMediaHost;
                     if (!host) continue;
                     const target = destinations ? destinations.get(slot.getAttribute("data-dsh-script-media"))

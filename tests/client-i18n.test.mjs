@@ -53,10 +53,11 @@ test('i18n runtime follows DSH locale service, interpolates params, and falls ba
 
   // Simulate DSH locale service
   let active = 'zh'
+  let snapshotReads = 0
   const listeners = new Set()
   const registered = []
   const localeService = {
-    getSnapshot: () => ({ active }),
+    getSnapshot: () => { snapshotReads++; return { active } },
     subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
     register: (ns, lang, dict) => {
       registered.push({ ns, lang, keys: Object.keys(dict) })
@@ -76,9 +77,12 @@ test('i18n runtime follows DSH locale service, interpolates params, and falls ba
 
   assert.ok(notifications >= 1)
   assert.equal(i18n.getLocale(), 'en')
+  const readsAfterSwitch = snapshotReads
   assert.equal(i18n.getLocaleTag(), 'en-US')
   assert.equal(i18n.t('common.cancel'), 'Cancel')
   assert.equal(i18n.t('common.count', { p0: 5 }), '5 items')
+  // 缓存命中时高频 t() 不应重复读取 localeService.getSnapshot()
+  assert.equal(snapshotReads, readsAfterSwitch)
   // Empty en entry falls back to zh automatically
   assert.equal(i18n.t('common.pending'), '待翻译文案')
   // Unknown key returns undefined so `?? "fallback"` takes over

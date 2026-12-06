@@ -78,7 +78,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     const cards = {}
     for (const [cardPath, value] of Object.entries(rawCards)) {
       if (typeof cardPath !== 'string' || !cardPath) continue
-      if (value === null) cards[cardPath] = null
+      if (value === 'global') cards[cardPath] = 'global'
       else if (typeof value === 'string' && value) cards[cardPath] = value
     }
     return { global: { source, enabled }, cards }
@@ -114,7 +114,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     const bindings = await readStyleBindings()
     if (!Object.prototype.hasOwnProperty.call(bindings.cards, card)) return ''
     const value = bindings.cards[card]
-    return value === null || typeof value === 'string' ? value : ''
+    return typeof value === 'string' ? value : ''
   }
 
   async function setGlobalStyleReference(patch = {}) {
@@ -145,12 +145,12 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
     const current = await readStyleBindings()
     const cards = { ...current.cards }
     let nextSource = ''
-    if (source === null) {
-      cards[card] = null
-      nextSource = null
-    } else if (source === '') {
+    if (source === null || source === '') {
       delete cards[card]
       nextSource = ''
+    } else if (source === 'global') {
+      cards[card] = 'global'
+      nextSource = 'global'
     } else {
       const material = normalizeResourcePath(source, 'source')
       if (!await exists(absolute(material))) throw new Error('剧本库里已找不到这本小说')
