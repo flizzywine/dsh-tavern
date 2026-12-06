@@ -1414,6 +1414,17 @@
         "maximum": 4096
        }
       },
+      "slot": {
+       "description": "An empty socket drawn in the plate image: centre x, y and size in design px from the plate's top left; a game line's badge (a seat number) is set in it.",
+       "type": "array",
+       "minItems": 3,
+       "maxItems": 3,
+       "items": {
+        "type": "number",
+        "minimum": -4096,
+        "maximum": 4096
+       }
+      },
       "image": {
        "description": "The plate drawn from this image at its natural size (the layout's own plate steps aside).",
        "$ref": "#/$defs/image"
