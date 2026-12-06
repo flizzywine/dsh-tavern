@@ -662,6 +662,7 @@ window.__ModuleLoader__.load({
                 tab === 'phone' ? (() => {
                   const clockShort = String(data.clock || '15:00').slice(0, 5)
                   const msgs = state.phoneMessages || []
+                  const phoneUnavailable = Boolean(linweiSchedule.sleeping || linweiSchedule.sceneId === 'bathroom')
                   const visibleMoments = (state.phoneMoments || []).filter((m) => (m.unlockStage ?? 0) <= state.stageIndex)
                   const QUICK_EMOJIS = ['😊', '😳', '😂', '🥺', '🍵', '🎨', '❤️', '🙏']
                   const sendPhoneMsg = () => {
@@ -714,9 +715,9 @@ window.__ModuleLoader__.load({
                                   busy && pendingPhoneText
                                     ? h('div', { className: 'rg-b-me' },
                                         h('div', null, pendingPhoneText),
-                                        h('div', { style: { fontSize: 9, opacity: 0.68, textAlign: 'right', marginTop: 2 } }, clockShort))
+                                        h('div', { style: { fontSize: 9, opacity: 0.68, textAlign: 'right', marginTop: 2 } }, `${phoneUnavailable ? '未读 · ' : ''}${clockShort}`))
                                     : null,
-                                  busy && pendingMode === 'phone'
+                                  busy && pendingMode === 'phone' && !phoneUnavailable
                                     ? h('div', { className: 'rg-b-her', style: { opacity: 0.65, fontSize: 11 } }, '对方正在输入…')
                                     : null,
                                   h('div', { ref: phoneEndRef }),
