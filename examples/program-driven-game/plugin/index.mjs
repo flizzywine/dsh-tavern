@@ -641,15 +641,22 @@ const SUBSYSTEMS = [
           },
         },
         {
-          name: 'like_moment', signature: 'like_moment({ momentId: string })', desc: '给林微的一条朋友圈动态点赞（好感 +3）',
+          name: 'like_moment', signature: 'like_moment({ momentId: string })', desc: '给一条朋友圈动态点赞（点赞林微好感 +3）',
           execute(params, next, executed, rejected) {
             const row = (next.phoneMoments || []).find((m) => m.id === params?.momentId)
             if (!row) { rejected.push('找不到该条朋友圈动态'); return }
+            if (row.author === '我') { rejected.push('不用给自己点赞啦'); return }
             if (row.liked) { rejected.push('已经点过赞了'); return }
             row.liked = true
-            next.affection = clamp(next.affection + 3, 0, 100)
-            executed.push('点赞了林微的朋友圈（好感 +3）')
-            addMemory(next, `点赞了林微的朋友圈：「${row.text.slice(0, 24)}」`, ['手机', '朋友圈'])
+            row.likes = [...new Set([...(row.likes || []), '你'])]
+            const author = row.author || '林微'
+            if (author === '林微') {
+              next.affection = clamp(next.affection + 3, 0, 100)
+              executed.push('点赞了林微的朋友圈（好感 +3）')
+              addMemory(next, `点赞了林微的朋友圈：「${row.text.slice(0, 24)}」`, ['手机', '朋友圈'])
+            } else {
+              executed.push(`点赞了${author}的朋友圈`)
+            }
           },
         },
       ]
@@ -699,10 +706,12 @@ function createInitialState() {
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [{ id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' }],
     phoneMoments: [
-      { id: 'mom-0', unlockStage: 0, time: '今天 14:10', text: '搬进新公寓啦，客厅午后的阳光刚好洒在沙发上，希望新室友好相处～', liked: false },
-      { id: 'mom-1', unlockStage: 1, time: '昨天 19:20', text: '原来有人一起在客厅喝热茶聊天，赶稿也没那么孤单了。', liked: false },
-      { id: 'mom-2', unlockStage: 2, time: '昨晚 22:05', text: '今天风很温柔，心跳好像比平时快了一点点。', liked: false },
-      { id: 'mom-3', unlockStage: 3, time: '刚刚', text: '以后每天回家都有你在，真好。', liked: false },
+      { id: 'mom-0', author: '林微', tag: '室友', unlockStage: 0, time: '今天 14:10', text: '搬进新公寓啦，客厅午后的阳光刚好洒在沙发上，希望新室友好相处～', liked: false, likes: ['苏晴'], comments: [{ from: '苏晴', text: '新画室采光好棒！改天去蹭茶喝' }] },
+      { id: 'mom-f1', author: '阿泽', tag: '死党/同事', unlockStage: 0, time: '今天 11:30', text: '需求又改第三版了……下班谁陪我去吃烧烤，在线等一个救命恩人。', liked: false, likes: [], comments: [] },
+      { id: 'mom-f2', author: '老陈', tag: '街角咖啡馆', unlockStage: 0, time: '今天 09:45', text: '新烘了一批耶加雪菲手冲豆，柑橘尾调很干净，午后靠窗位留着呢。', liked: false, likes: ['林微'], comments: [] },
+      { id: 'mom-1', author: '林微', tag: '室友', unlockStage: 1, time: '昨天 19:20', text: '原来有人一起在客厅喝热茶聊天，赶稿也没那么孤单了。', liked: false, likes: ['苏晴'], comments: [] },
+      { id: 'mom-2', author: '林微', tag: '室友', unlockStage: 2, time: '昨晚 22:05', text: '今天风很温柔，心跳好像比平时快了一点点。', liked: false, likes: [], comments: [] },
+      { id: 'mom-3', author: '林微', tag: '室友', unlockStage: 3, time: '刚刚', text: '以后每天回家都有你在，真好。', liked: false, likes: ['苏晴'], comments: [] },
     ],
     memories: [{ day: 1, text: '第 1 天正午刚搬进合租公寓，林微正在客厅整理插画工具，两人初见还有些拘谨。', tags: ['开局', '合租'] }],
     currentAction: '林微正站在画架旁收拢画笔，略显客气地朝你点点头。',
@@ -1188,6 +1197,68 @@ function buildFallbackChoices(state) {
   return out.slice(0, 3)
 }
 
+const MOMENT_FRIENDS = {
+  林微: { tag: '室友' },
+  阿泽: { tag: '死党/同事' },
+  苏晴: { tag: '画友/闺蜜' },
+  老陈: { tag: '街角咖啡馆' },
+}
+
+const MOMENTS_SIM_SYSTEM = [
+  '你是《同居女友》手机朋友圈生态的一次性轻量生成器。',
+  '好友圈固定角色：',
+  '- 林微（24岁自由插画师，主角的合租室友，温柔细腻，发言严格符合当前关系阶段）',
+  '- 阿泽（主角的大学死党/同事，爱吐槽加班与夜宵，嘴贫但热心）',
+  '- 苏晴（林微的插画圈闺蜜，爱看展、嗑糖、逛咖啡馆）',
+  '- 老陈（街角咖啡馆主理人，佛系观察往来客人，偶尔晒手冲与甜点）',
+  '【任务要求】',
+  '1. 只调用一次 submit_moments({ posts?, reactions? })，不要输出多余正文。',
+  '2. posts：结合最近正文剧情与世界状态，生成 1~2 条贴合当下生活气息的新朋友圈（优先让阿泽/苏晴/老陈发，也可让林微发 1 条含蓄呼应最近事件的动态，每条 15~55 字）。',
+  '3. reactions（仅当玩家刚发了朋友圈时填写）：为玩家这条朋友圈生成 1~3 条真实的点赞/短评（每条评论 6~26 字），符合各自人设与当前关系阶段。',
+].join('\n')
+
+function buildMomentsSimPrompt(state, playerPostText = '') {
+  const phase = getPhase(state)
+  const recentEvents = (state.history || [])
+    .slice(-6)
+    .map((h) => {
+      if (h.kind === 'ui-action') return `- [行动] ${h.playerText}${(h.executed || []).length ? `（${h.executed.join('；')}）` : ''}`
+      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 50)}」`).join(' ')
+      return `- [对话] 玩家：「${String(h.playerText || '').slice(0, 40)}」 ${sp}`
+    })
+    .filter(Boolean)
+  const existingTexts = (state.phoneMoments || []).slice(0, 5).map((m) => `- ${m.author || '林微'}：${m.text.slice(0, 36)}`)
+  return [
+    `【当前时间与关系】第 ${state.day} 天 ${formatClock(state.timeMinutes)} · 关系阶段：${phase.title}（好感 ${state.affection}/100）`,
+    '【最近发生的事（请自然化作朋友圈彩蛋或回应，不要生硬复述）】',
+    ...(recentEvents.length ? recentEvents : ['- 两人刚合租不久，正在熟悉彼此作息']),
+    '【已有近期朋友圈（避免重复）】',
+    ...existingTexts,
+    ...(playerPostText
+      ? [`【玩家刚刚发了一条朋友圈】「${playerPostText}」`, '请调用 submit_moments 为这条动态生成好友与林微的 reactions（点赞/短评），并可顺带生成 1 条新的背景好友动态。']
+      : ['【玩家正在刷新朋友圈】请调用 submit_moments 生成 1~2 条结合最近剧情的新朋友圈（至少 1 条来自阿泽/苏晴/老陈）。']),
+  ].join('\n')
+}
+
+function buildFallbackMoments(state, playerPostText = '') {
+  const fallbackPool = [
+    { author: '阿泽', text: '今天写方案写到怀疑人生，好想准点下班回家躺平。' },
+    { author: '苏晴', text: '整理完这周插画展的图录，顺路买了束小雏菊心情瞬间变好～' },
+    { author: '老陈', text: '傍晚的阳光斜着照进店里，手冲壶冒热气的样子最治愈了。' },
+  ]
+  const pick = fallbackPool[(state.day + (state.phoneMoments?.length || 0)) % fallbackPool.length]
+  if (playerPostText) {
+    return {
+      posts: [],
+      reactions: [
+        { from: '阿泽', like: true, comment: '哟，这小日子过得挺滋润啊' },
+        ...(state.affection >= 20 ? [{ from: '林微', like: true, comment: '看到啦，今天辛苦你了～' }] : []),
+      ],
+    }
+  }
+  return { posts: [pick], reactions: [] }
+}
+
 export function apply(ctx) {
   const tavern = ctx.tavern
   if (!tavern || !tavern.capabilities?.gameMode) return
@@ -1336,6 +1407,61 @@ export function apply(ctx) {
     ],
   })
 
+  // 朋友圈生态一次性轻量 Agent（不挂长历史，按发帖/刷新触发）
+  tavern.member({
+    name: 'moments-sim',
+    title: '朋友圈生态生成器（一次性 Agent）',
+    system: MOMENTS_SIM_SYSTEM,
+    tools: [
+      {
+        name: 'submit_moments',
+        description: '提交生成的朋友圈新动态与好友互动（点赞/评论）',
+        parameters: {
+          type: 'object',
+          properties: {
+            posts: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  author: { type: 'string', enum: Object.keys(MOMENT_FRIENDS) },
+                  text: { type: 'string' },
+                },
+                required: ['author', 'text'],
+              },
+            },
+            reactions: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  from: { type: 'string', enum: Object.keys(MOMENT_FRIENDS) },
+                  like: { type: 'boolean' },
+                  comment: { type: 'string' },
+                },
+                required: ['from'],
+              },
+            },
+          },
+        },
+        execute: async (args) => {
+          const slot = getSlot()
+          if (!slot) return { ok: false, error: '当前没有活跃朋友圈任务' }
+          const posts = (Array.isArray(args?.posts) ? args.posts : [])
+            .filter((p) => p && MOMENT_FRIENDS[p.author] && String(p.text || '').trim())
+            .map((p) => ({ author: p.author, text: String(p.text).trim().slice(0, 80) }))
+            .slice(0, 2)
+          const reactions = (Array.isArray(args?.reactions) ? args.reactions : [])
+            .filter((r) => r && MOMENT_FRIENDS[r.from])
+            .map((r) => ({ from: r.from, like: r.like !== false, comment: String(r.comment || '').trim().slice(0, 40) }))
+            .slice(0, 3)
+          slot.momentResult = { posts, reactions }
+          return { ok: true, posts: posts.length, reactions: reactions.length }
+        },
+      },
+    ],
+  })
+
   tavern.gameMode({
     name: 'roommate-gf',
     title: '同居女友',
@@ -1347,8 +1473,86 @@ export function apply(ctx) {
 
     async advance({ gameId, state, input, signal, agent }) {
       const payload = input && typeof input === 'object' ? input : {}
-      const kind = payload.kind === 'chat' ? 'chat' : payload.kind === 'generate-choices' ? 'generate-choices' : 'ui-action'
+      const kind = payload.kind === 'chat'
+        ? 'chat'
+        : payload.kind === 'generate-choices'
+          ? 'generate-choices'
+          : payload.kind === 'post-moment'
+            ? 'post-moment'
+            : payload.kind === 'refresh-moments'
+              ? 'refresh-moments'
+              : 'ui-action'
       const nextStep = (state.step || 0) + 1
+
+      if (kind === 'post-moment' || kind === 'refresh-moments') {
+        const working = structuredClone(state)
+        const executed = []
+        const postText = kind === 'post-moment' ? String(payload.text || '').trim().slice(0, 120) : ''
+        if (kind === 'post-moment' && !postText) {
+          return toCleanJson({ state: working, events: [{ type: 'moments-noop' }] })
+        }
+        const nowStr = `第${working.day}天 ${formatClock(working.timeMinutes).slice(0, 5)}`
+        let newPost = null
+        if (kind === 'post-moment') {
+          newPost = { id: `mom-me-${Date.now() % 100000}`, author: '我', tag: '本人', unlockStage: 0, time: nowStr, text: postText, liked: false, likes: [], comments: [] }
+          working.phoneMoments = [newPost, ...(working.phoneMoments || [])].slice(0, 18)
+          advanceClock(working, 5, executed)
+          executed.push(`发了条朋友圈：「${postText.slice(0, 24)}」`)
+          working.pendingForAgent = [...(state.pendingForAgent || []), `你刚发了条朋友圈：「${postText}」`].slice(-5)
+          addMemory(working, `发了条朋友圈：「${postText.slice(0, 30)}」`, ['手机', '朋友圈'])
+        }
+
+        const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [], momentResult: null }
+        fallbackSlot = slot
+        if (typeof tavern.runTask === 'function') {
+          try {
+            await turnStorage.run(slot, () => tavern.runTask({
+              gameId, member: 'moments-sim', prompt: buildMomentsSimPrompt(working, postText), signal, acceptWithoutText: true,
+            }))
+          } finally { if (fallbackSlot === slot) fallbackSlot = null }
+        }
+        const sim = slot.momentResult && ((slot.momentResult.posts?.length || 0) + (slot.momentResult.reactions?.length || 0) > 0)
+          ? slot.momentResult
+          : buildFallbackMoments(working, postText)
+
+        if (newPost && sim.reactions?.length) {
+          const seen = new Set()
+          let linweiReacted = false
+          for (const r of sim.reactions) {
+            if (seen.has(r.from)) continue
+            seen.add(r.from)
+            if (r.like) newPost.likes.push(r.from)
+            if (r.comment) newPost.comments.push({ from: r.from, text: r.comment })
+            if (r.from === '林微') linweiReacted = true
+          }
+          if (linweiReacted) {
+            working.affection = clamp(working.affection + 2, 0, 100)
+            executed.push('林微在你的朋友圈点赞/留言了（好感 +2）')
+          }
+        }
+        if (sim.posts?.length) {
+          const added = sim.posts.map((p, idx) => ({
+            id: `mom-ai-${Date.now() % 100000}-${idx}`,
+            author: p.author,
+            tag: MOMENT_FRIENDS[p.author]?.tag || '好友',
+            unlockStage: 0,
+            time: nowStr,
+            text: p.text,
+            liked: false,
+            likes: [],
+            comments: [],
+          }))
+          working.phoneMoments = [...added, ...(working.phoneMoments || [])].slice(0, 18)
+          executed.push(`刷出 ${added.length} 条好友新动态（${added.map((a) => a.author).join('、')}）`)
+        }
+        working.step = nextStep
+        evaluateStoryProgress(working, executed)
+        working.history = [
+          ...(state.history || []).slice(-39),
+          { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: kind === 'post-moment' ? `发朋友圈：「${postText.slice(0, 16)}」` : '刷新朋友圈', narration: '', speeches: [], executed, rejected: [], usedAi: true },
+        ]
+        return toCleanJson({ state: working, events: [{ type: 'moments-updated' }] })
+      }
 
       if (kind === 'generate-choices') {
         const working = structuredClone(state)

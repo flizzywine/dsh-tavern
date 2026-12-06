@@ -109,6 +109,7 @@ window.__ModuleLoader__.load({
           const [tab, setTab] = React.useState('world')
           const [phoneApp, setPhoneApp] = React.useState('messages')
           const [phoneDraft, setPhoneDraft] = React.useState('')
+          const [momentDraft, setMomentDraft] = React.useState('')
           const [draft, setDraft] = React.useState('')
           const [pendingUserText, setPendingUserText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
@@ -236,7 +237,7 @@ window.__ModuleLoader__.load({
                     )
                   }),
                   busy && pendingUserText ? h('div', { className: 'rg-user' }, pendingUserText) : null,
-                  busy && pendingMode !== 'choices' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
+                  busy && pendingMode !== 'choices' && pendingMode !== 'moments' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
                   h('div', { ref: endRef }),
                 ),
               ),
@@ -673,27 +674,75 @@ window.__ModuleLoader__.load({
                                     h('button', { className: 'rg-phone-send', disabled: busy || !phoneDraft.trim(), onClick: sendPhoneMsg }, '↑'),
                                   ),
                                 )
-                              : h('div', { className: 'rg-phone-body' },
-                                  h('div', { className: 'rg-appbar' },
-                                    h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
-                                    h('span', { className: 'rg-appbar-pill' }, '朋友圈'),
-                                    h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
-                                  ),
-                                  h('div', { className: 'rg-msg-list' },
-                                    ...visibleMoments.map((mom) =>
-                                      h('div', { key: mom.id, style: { padding: '9px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)' } },
-                                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 } },
-                                          h('strong', { style: { color: '#f49bba' } }, '林微'),
-                                          h('span', { style: { opacity: 0.6 } }, mom.time)),
-                                        h('div', { style: { fontSize: 12, lineHeight: 1.5, marginBottom: 7 } }, mom.text),
-                                        h('button', {
-                                          className: `rg-btn ${mom.liked ? 'rg-btn-active' : ''}`,
-                                          disabled: busy || mom.liked,
-                                          style: { padding: '3px 9px', fontSize: 11, borderRadius: 999 },
-                                          onClick: () => actBtn({ sceneTool: 'like_moment', params: { momentId: mom.id }, label: '给林微朋友圈点赞' }),
-                                        }, mom.liked ? '❤️ 已赞' : '🤍 点赞（好感+3）'))),
-                                  ),
-                                ),
+                              : (() => {
+                                  const AUTHOR_COLORS = { 林微: '#f49bba', 我: '#a8f5cc', 阿泽: '#93c5fd', 苏晴: '#c4b5fd', 老陈: '#fcd34d' }
+                                  const postMoment = () => {
+                                    const txt = momentDraft.trim()
+                                    if (!txt || busy) return
+                                    setMomentDraft('')
+                                    setPendingMode('moments')
+                                    advance({ kind: 'post-moment', text: txt })
+                                  }
+                                  const refreshMoments = () => {
+                                    if (busy) return
+                                    setPendingMode('moments')
+                                    advance({ kind: 'refresh-moments' })
+                                  }
+                                  return h('div', { className: 'rg-phone-body' },
+                                    h('div', { className: 'rg-appbar' },
+                                      h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
+                                      h('span', { className: 'rg-appbar-pill' }, '朋友圈'),
+                                      h('div', { style: { display: 'flex', gap: 4 } },
+                                        h('button', { className: 'rg-btn', disabled: busy, title: '结合最近剧情刷出好友新动态', style: { padding: '3px 7px', fontSize: 10.5, borderRadius: 999 }, onClick: refreshMoments }, busy && pendingMode === 'moments' ? '…' : '🔄'),
+                                        h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 7px', fontSize: 10.5, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
+                                      ),
+                                    ),
+                                    h('div', { className: 'rg-phone-composer', style: { borderTop: 'none', borderBottom: '1px solid rgba(255,255,255,0.08)', padding: '6px 8px' } },
+                                      h('input', {
+                                        className: 'rg-phone-input', value: momentDraft, disabled: busy,
+                                        placeholder: '发一条朋友圈，看看好友和林微的反应…',
+                                        onChange: (e) => setMomentDraft(e.target.value),
+                                        onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); postMoment() } },
+                                      }),
+                                      h('button', { className: 'rg-phone-send', disabled: busy || !momentDraft.trim(), title: '发布朋友圈', onClick: postMoment }, '发'),
+                                    ),
+                                    h('div', { className: 'rg-msg-list' },
+                                      ...visibleMoments.map((mom) => {
+                                        const author = mom.author || '林微'
+                                        const isMe = author === '我'
+                                        const isLinwei = author === '林微'
+                                        const likes = Array.isArray(mom.likes) ? mom.likes : (mom.liked ? ['你'] : [])
+                                        const comments = Array.isArray(mom.comments) ? mom.comments : []
+                                        return h('div', { key: mom.id, style: { padding: '9px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
+                                          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 } },
+                                            h('span', { style: { display: 'flex', alignItems: 'center', gap: 5 } },
+                                              h('strong', { style: { color: AUTHOR_COLORS[author] || '#f49bba' } }, author),
+                                              mom.tag ? h('span', { style: { fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', opacity: 0.72 } }, mom.tag) : null,
+                                            ),
+                                            h('span', { style: { opacity: 0.55, fontSize: 10 } }, mom.time)),
+                                          h('div', { style: { fontSize: 12, lineHeight: 1.5 } }, mom.text),
+                                          !isMe ? h('div', null,
+                                            h('button', {
+                                              className: `rg-btn ${mom.liked ? 'rg-btn-active' : ''}`,
+                                              disabled: busy || mom.liked,
+                                              style: { padding: '2px 8px', fontSize: 10.5, borderRadius: 999 },
+                                              onClick: () => actBtn({ sceneTool: 'like_moment', params: { momentId: mom.id }, label: `给${author}的朋友圈点赞` }),
+                                            }, mom.liked ? '❤️ 已赞' : (isLinwei ? '🤍 点赞（好感+3）' : '🤍 赞')),
+                                          ) : null,
+                                          likes.length || comments.length
+                                            ? h('div', { style: { padding: '5px 7px', borderRadius: 8, background: 'rgba(0,0,0,0.22)', fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 3 } },
+                                                likes.length ? h('div', { style: { color: '#f49bba', opacity: 0.9 } }, `♥ ${likes.join('、')}`) : null,
+                                                ...comments.map((cm, ci) =>
+                                                  h('div', { key: ci, style: { lineHeight: 1.4 } },
+                                                    h('strong', { style: { color: AUTHOR_COLORS[cm.from] || '#ddd' } }, `${cm.from}：`),
+                                                    h('span', { style: { opacity: 0.88 } }, cm.text))),
+                                              )
+                                            : null,
+                                        )
+                                      }),
+                                    ),
+                                  )
+                                })(),
 
                         // 底部 Home 指示条（点击回主屏或解锁）
                         h('button', {
