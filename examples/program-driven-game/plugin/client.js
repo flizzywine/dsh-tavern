@@ -46,11 +46,11 @@ window.__ModuleLoader__.load({
         .rg-player-strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px dashed rgba(255,255,255,0.1); font-size: 11.5px; }
         .rg-input { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 9px; color: #fff; padding: 8px 11px; font-size: 13px; outline: none; }
         .rg-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: rgba(0,0,0,0.42); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; color: #e2d8f8; margin: 6px 0 0; }
-        /* iPhone 15 Pro Max 风格仿真手机（学习内置 phone mod） */
-        .rg-phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0; flex: 1; min-height: 460px; }
-        .rg-phone { position: relative; width: 100%; max-width: 292px; height: 520px; border: 2.5px solid #48464d; border-radius: 40px; padding: 5px; background: #0c0c12; box-shadow: 0 18px 42px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.08); overflow: hidden; display: flex; flex-direction: column; }
-        .rg-phone::after { content: ""; position: absolute; inset: 0; border-radius: 37.5px; pointer-events: none; box-shadow: inset 0 0 0 5px #060607, inset 0 0 0 5.5px rgba(255,255,255,0.1); z-index: 6; }
-        .rg-phone-screen { position: relative; flex: 1; border-radius: 33px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(165deg, #2d2140 0%, #171525 56%, #0f101a 100%); color: #f6f3ff; }
+        /* iPhone 风格随身手机（占满右侧栏） */
+        .rg-phone-wrap { display: flex; flex-direction: column; align-items: stretch; flex: 1; height: 100%; min-height: 0; padding: 0; }
+        .rg-phone { position: relative; width: 100%; flex: 1; height: 100%; min-height: 0; border: 2.5px solid #48464d; border-radius: 28px; padding: 5px; background: #0c0c12; box-shadow: 0 14px 36px rgba(0,0,0,0.5), inset 0 0 0 1px rgba(255,255,255,0.08); overflow: hidden; display: flex; flex-direction: column; }
+        .rg-phone::after { content: ""; position: absolute; inset: 0; border-radius: 25.5px; pointer-events: none; box-shadow: inset 0 0 0 5px #060607, inset 0 0 0 5.5px rgba(255,255,255,0.1); z-index: 6; }
+        .rg-phone-screen { position: relative; flex: 1; min-height: 0; border-radius: 22px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(165deg, #2d2140 0%, #171525 56%, #0f101a 100%); color: #f6f3ff; }
         .rg-phone-top { position: relative; z-index: 5; height: 34px; display: grid; grid-template-columns: 1fr 78px 1fr; align-items: center; padding: 4px 16px 0; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
         .rg-island { width: 74px; height: 20px; border-radius: 10px; background: #050506; margin: 0 auto; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.12); }
         .rg-phone-sys { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 10px; opacity: 0.9; }
@@ -344,7 +344,7 @@ window.__ModuleLoader__.load({
                     onClick: () => setTab(id),
                   }, lb)),
               ),
-              h('div', { className: 'rg-body' },
+              h('div', { className: 'rg-body', style: tab === 'phone' ? { overflow: 'hidden', padding: 8 } : undefined },
                 // Tab 1: 时空系统（时间 + 双方位置 + 地图移动 + 场景行动 + 24小时日程）
                 tab === 'world' ? [
                   h('div', { key: 'st-now', className: 'rg-card', style: { background: 'linear-gradient(155deg, rgba(214,104,155,0.12), rgba(56,189,248,0.08))' } },

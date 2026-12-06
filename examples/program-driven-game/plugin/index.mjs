@@ -1337,14 +1337,14 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
     resText = llmRes?.text || ''
   } finally { setFallbackSlot(null) }
 
-  if (!slot.phoneReplies.length && slot.speeches.length) {
-    for (const sp of slot.speeches) {
-      if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+  if (!slot.phoneReplies.length) {
+    if (slot.speeches.length) {
+      for (const sp of slot.speeches) {
+        if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+      }
+    } else if (String(resText || '').trim()) {
+      slot.phoneReplies.push({ text: String(resText).trim().slice(0, 140), emoji: '' })
     }
-  }
-  const extra = String(resText || '').trim()
-  if (extra && !slot.phoneReplies.some((r) => r.text && (r.text === extra || r.text.includes(extra) || extra.includes(r.text)))) {
-    slot.phoneReplies.push({ text: extra.slice(0, 140), emoji: '' })
   }
   const replyHM = formatClock(state.timeMinutes).slice(0, 5)
   if (slot.phoneReplies.length) {
@@ -1684,15 +1684,15 @@ export function apply(ctx) {
         } finally { if (fallbackSlot === slot) fallbackSlot = null }
 
         const finalState = slot.state
-        // 兜底：若模型误调了 speak 或直接输出纯文本，也归入手机微信气泡，绝不串到面对面主舞台
-        if (!slot.phoneReplies.length && slot.speeches.length) {
-          for (const sp of slot.speeches) {
-            if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+        // 兜底：仅当模型未调用 phone_reply 时才回退提取文本，防止旁白漏进微信气泡
+        if (!slot.phoneReplies.length) {
+          if (slot.speeches.length) {
+            for (const sp of slot.speeches) {
+              if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+            }
+          } else if (String(resText || '').trim()) {
+            slot.phoneReplies.push({ text: String(resText).trim().slice(0, 140), emoji: '' })
           }
-        }
-        const extra = String(resText || '').trim()
-        if (extra && !slot.phoneReplies.some((r) => r.text && (r.text === extra || r.text.includes(extra) || extra.includes(r.text)))) {
-          slot.phoneReplies.push({ text: extra.slice(0, 140), emoji: '' })
         }
         const replyHM = formatClock(finalState.timeMinutes).slice(0, 5)
         if (slot.phoneReplies.length) {
