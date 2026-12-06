@@ -5654,6 +5654,10 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
    一层正文一根刻度，点了滚到那一层的开头。 */
 /* 只做视觉隐藏：display:none 会让宿主的虚拟列表量到 0 高度，连它自己的刻度都不再渲染。 */
 [data-dsh-tavern-rail-hidden] { visibility: hidden !important; pointer-events: none !important; }
+/* 卡片工作台没有故事楼层：右侧改由宿主自己的轮次导航接手（同样贴右边一列刻度，带悬停预览，
+   还能「加载并跳转」尚未载入的轮次）。宿主按会话列宽度用容器查询（<=900px）把整列藏起来，
+   酒馆的会话列一直这么窄，卡片会话里给它挂上标记后放回来（modules/turn-rail.js 的 adoptHostTurnRail）。 */
+[data-dsh-tavern-host-turn-rail] { display: block !important; }
 /* right / top 是脚本还没定位时的落脚点：贴右边居中，绝不停在页面末尾（手机上就是左下角）。 */
 .dsh-tavern-turn-rail { position: fixed; z-index: 6; right: 12px; top: 50%; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin: 0; padding: 0; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; transform: translateY(-50%); }
 /* 收起时只设了 hidden：上面那条 display:flex 压掉了 UA 的 [hidden] 规则，这里补回来。 */
