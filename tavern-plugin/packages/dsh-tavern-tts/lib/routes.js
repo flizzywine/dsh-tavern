@@ -65,10 +65,12 @@ export async function handleControl(request, dispatch, logger = console) {
   catch (e) {
     const code = /^[A-Z_]+$/.test(e.code || '') ? e.code : 'REQUEST_FAILED', text = describeTtsError(code)
     // Trusted identifiers only, never e.message: JSON.parse and provider errors can echo request text or keys.
-    // An unknown code's text echoes the code itself, so the log uses the generic text instead.
+    // An unknown code's text echoes the code itself, so the log uses the generic text instead; an unexpected error also
+    // logs where it was thrown (file:line, no data), so a player's log names the step.
     const message = text.includes(code) ? describeTtsError('-') : text
-    logger.warn('[tts control] method=%s code=%s name=%s message=%s', typeof method === 'string' && CONTROL_METHODS.has(method) ? method : '-', code, LOGGED_NAMES.has(e.name) ? e.name : '-', message)
-    return json({error:code,message:text},400)
+    const at = code === 'REQUEST_FAILED' && String(e?.stack || '').split('\n').slice(1).map(line => line.match(/([\w.-]+\.m?js):(\d+)/)).find(Boolean)
+    logger.warn('[tts control] method=%s code=%s name=%s message=%s%s', typeof method === 'string' && CONTROL_METHODS.has(method) ? method : '-', code, LOGGED_NAMES.has(e.name) ? e.name : '-', message, at ? ' at=' + at[1] + ':' + at[2] : '')
+    return json({error:code,message:typeof e.userMessage === 'string' ? e.userMessage : text},400)
   }
 }
 
