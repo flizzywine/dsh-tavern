@@ -660,7 +660,7 @@ window.__ModuleLoader__.load({
                     // 男主（你）人物状态子系统：金钱 + 随身背包（纯只读，赠送归交互栏、购物归地图）
                     h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                       h('div', { className: 'rg-title', style: { marginBottom: 0 } },
-                        h('span', null, '🧑 你的状态 · 钱包与随身背包'),
+                        h('span', null, '🧑 陈言（你）· 钱包与随身背包'),
                         h('strong', { style: { fontSize: 13, color: '#ffd97d' } }, `💵 ${state.cash} 元`),
                       ),
                       (state.inventory || []).length
