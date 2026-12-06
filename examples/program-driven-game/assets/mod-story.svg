@@ -46,6 +46,7 @@
   <!-- 汇合箭头 -->
   <path d="M 264 119 C 312 119, 312 152, 354 152" fill="none" stroke="var(--c1)" stroke-width="2.2" marker-end="url(#s1)"/>
   <path d="M 264 189 C 312 189, 312 158, 354 158" fill="none" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#s2)"/>
+  <text x="309" y="203" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--c2)">工具调用</text>
 
   <!-- 汇合门 -->
   <rect x="362" y="114" width="154" height="82" rx="14" fill="var(--card)" stroke="var(--c4)" stroke-width="1.8"/>
@@ -54,6 +55,7 @@
   <text x="439" y="183" text-anchor="middle" font-size="11.5" fill="var(--muted)">防止光速跳级或卡死</text>
 
   <path d="M 516 155 L 556 155" stroke="var(--c3)" stroke-width="2.4" marker-end="url(#s3)"/>
+  <text x="536" y="145" text-anchor="middle" font-size="10.5" font-weight="700" fill="var(--c3)">注入</text>
 
   <!-- 解锁结果 -->
   <rect x="564" y="106" width="168" height="98" rx="14" fill="var(--card)" stroke="var(--c3)" stroke-width="1.8"/>
