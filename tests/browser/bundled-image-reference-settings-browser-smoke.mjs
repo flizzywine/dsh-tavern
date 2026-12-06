@@ -1354,8 +1354,12 @@ try {
   const storySelectBook = storyWorldbook.getByLabel('配图使用的世界书', { exact: true })
   assert.equal(await storyEditBook.locator('option[value="outfits"]').count(), 0)
   assert.equal(await storySelectBook.locator('option[value$=":outfits"]').count(), 0)
-  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), storySelectBook.selectOption('mixed:main')])
-  assert.equal(await storySelectBook.locator('option:checked').textContent(), '内置配图规则 · 混合')
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.worldbookBookId === 'mixed:main'),
+    storySelectBook.selectOption('mixed:main'),
+  ])
+  await storySelectBook.locator('option:checked', { hasText: /^内置配图规则 · 混合$/ }).waitFor({ state: 'attached' })
+  assert.equal(state.config.worldbookBookId, 'mixed:main')
   assert.equal(await storyWorldbook.getByLabel('世界书格式', { exact: true }).inputValue(), 'structured')
   assert.equal(await storyEditBook.inputValue(), 'main')
   await storyWorldbook.getByRole('button', { name: '管理规则组', exact: true }).click()
@@ -1482,7 +1486,10 @@ try {
   await characterPanel.getByText('tags服装条目', { exact: true }).waitFor()
   assert.equal(await characterBookEditor.inputValue(), 'outfits')
   assert.equal(await characterBookEditor.locator('option[value="main"]').count(), 0)
-  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), characterBookSelect.selectOption('natural:outfits')])
+  await Promise.all([
+    page.waitForResponse(response => response.url().endsWith('/config') && response.request().postDataJSON()?.config?.characterWorldbookBookId === 'natural:outfits'),
+    characterBookSelect.selectOption('natural:outfits'),
+  ])
   await characterBookSelect.locator('option:checked', { hasText: /^内置人物与服装规则 · 自然语言$/ }).waitFor({ state: 'attached' })
   assert.equal(state.config.characterWorldbookBookId, 'natural:outfits')
   await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), characterBookSelect.selectOption('book-character')])
