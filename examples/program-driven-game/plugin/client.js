@@ -114,10 +114,12 @@ window.__ModuleLoader__.load({
           const [selectedChats, setSelectedChats] = React.useState([])
           const [stagedTool, setStagedTool] = React.useState(null)
           const [pendingUserText, setPendingUserText] = React.useState('')
+          const [pendingPhoneText, setPendingPhoneText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
           const [openLogs, setOpenLogs] = React.useState({})
           const inputRef = React.useRef(null)
           const endRef = React.useRef(null)
+          const phoneEndRef = React.useRef(null)
 
           const state = data?.state
           const scene = data?.scene
@@ -132,13 +134,18 @@ window.__ModuleLoader__.load({
           React.useEffect(() => {
             if (!busy) {
               if (pendingUserText) setPendingUserText('')
+              if (pendingPhoneText) setPendingPhoneText('')
               if (pendingMode) setPendingMode('')
             }
-          }, [busy, state?.history?.length])
+          }, [busy, state?.history?.length, state?.phoneMessages?.length])
 
           React.useEffect(() => {
             if (endRef.current?.scrollIntoView) endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' })
           }, [state?.history?.length, busy, pendingUserText])
+
+          React.useEffect(() => {
+            if (phoneEndRef.current?.scrollIntoView) phoneEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' })
+          }, [state?.phoneMessages?.length, pendingPhoneText, busy, tab, phoneApp])
 
           React.useEffect(() => {
             setSelectedChats([])
@@ -661,6 +668,7 @@ window.__ModuleLoader__.load({
                     const txt = phoneDraft.trim()
                     if (!txt || busy) return
                     setPhoneDraft('')
+                    setPendingPhoneText(txt)
                     setPendingMode('phone')
                     advance({ kind: 'phone-msg', text: txt })
                   }
@@ -703,9 +711,15 @@ window.__ModuleLoader__.load({
                                     h('div', { key: m.id, className: m.from === '你' ? 'rg-b-me' : 'rg-b-her' },
                                       h('div', null, `${m.text || ''}${m.emoji ? `${m.text ? ' ' : ''}${m.emoji}` : ''}`),
                                       (m.time || m.unread) ? h('div', { style: { fontSize: 9, opacity: 0.68, textAlign: 'right', marginTop: 2 } }, `${m.unread ? '未读 · ' : ''}${m.time || ''}`) : null)),
+                                  busy && pendingPhoneText
+                                    ? h('div', { className: 'rg-b-me' },
+                                        h('div', null, pendingPhoneText),
+                                        h('div', { style: { fontSize: 9, opacity: 0.68, textAlign: 'right', marginTop: 2 } }, clockShort))
+                                    : null,
                                   busy && pendingMode === 'phone'
                                     ? h('div', { className: 'rg-b-her', style: { opacity: 0.65, fontSize: 11 } }, '对方正在输入…')
                                     : null,
+                                  h('div', { ref: phoneEndRef }),
                                 ),
                                 h('div', { style: { display: 'flex', gap: 4, padding: '4px 8px 0', overflowX: 'auto', borderTop: '1px solid rgba(255,255,255,0.06)' } },
                                   ...QUICK_EMOJIS.map((em) =>
