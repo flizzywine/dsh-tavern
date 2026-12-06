@@ -1049,8 +1049,8 @@ const DIRECTOR_SYSTEM = [
   '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
   '4. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
-  '6. speak({ speech, mood, narration? })：面对面开口说话——输出简短神态旁白（可选）与林微的台词（30~100字）。',
-  '7. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（可自然带上 emoji 表情，可连发 1~2 条短消息；线上发微信只用此工具，不要用 speak）。',
+  '6. speak({ speech, mood, narration? })：面对面开口说话——输出简短神态旁白（可选）与林微的台词（30~100字）。调用完 speak 后直接结束本轮，不要再输出任何复述正文！',
+  '7. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（可自然带上 emoji 表情，可连发 1~2 条短消息；线上发微信只用此工具，不要用 speak；调用完后直接结束本轮，不要输出复述正文）。',
   '8. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
   '9. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
 ].join('\n')
@@ -1296,10 +1296,10 @@ function buildFallbackMoments(state, playerPostText = '') {
 }
 
 function appendFallbackSpeech(slot, resText, finalState) {
+  // 已调用 speak 时，忽略模型在工具调用后习惯性输出的复述正文，避免重复气泡冲突
+  if (slot.speeches.length > 0) return
   const extra = String(resText || '').trim()
   if (!extra) return
-  const already = slot.speeches.some((s) => s.text && (s.text === extra || s.text.includes(extra) || extra.includes(s.text)))
-  if (already) return
   slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: extra.slice(0, 240) })
 }
 
