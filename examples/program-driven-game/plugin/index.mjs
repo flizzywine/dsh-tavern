@@ -201,7 +201,7 @@ const ITEMS = {
   },
 }
 
-const MOODS = { polite: '礼貌克制', calm: '放松温和', shy: '微红脸颊', happy: '眉眼弯弯', sweet: '依恋亲昵' }
+const MOODS = { polite: '礼貌克制', calm: '放松温和', shy: '微红脸颊', happy: '眉眼弯弯', sweet: '依恋亲昵', annoyed: '略显无奈' }
 
 const CATALOG = {
   scenes: SCENES,
@@ -351,21 +351,25 @@ const SUBSYSTEMS = [
     getTools(state) {
       if (state.phoneOpen) return []
       if (state.sceneId === 'easel') return [{
-        name: 'sketch_together', signature: 'sketch_together()', desc: '在画架旁陪林微画画或当她的速写模特（好感 +6，耗时 30 分）',
+        name: 'sketch_together', signature: 'sketch_together()', desc: '在画架旁陪林微画画或当她的速写模特（每日首次好感 +6，耗时 30 分）',
         execute(_p, next, executed, rejected) {
           if (!isTogether(next)) { rejected.push('林微此刻不在画架旁'); return }
-          next.affection = clamp(next.affection + 6, 0, 100)
+          const gain = consumeDailyActivityGain(next, 'sketch_together', 6, 1)
+          next.affection = clamp(next.affection + gain, 0, 100)
           next.currentAction = '你安静坐在落地窗边当林微的速写模特，炭笔沙沙作响'
-          executed.push('在客厅画架旁陪她画画/当模特（好感 +6）')
+          executed.push(gain > 0 ? `在客厅画架旁陪她画画/当模特（好感 +${gain}）` : '在客厅画架旁陪她画画/当模特（今日好感收益已达上限）')
           advanceClock(next, 30, executed)
         },
       }]
       if (state.sceneId === 'kitchen') return [{
-        name: 'brew_tea', signature: 'brew_tea()', desc: '在厨房泡两杯热桂花茶（好感 +5，耗时 20 分）',
-        execute(_p, next, executed) {
-          next.affection = clamp(next.affection + 5, 0, 100)
+        name: 'brew_tea', signature: 'brew_tea()', desc: '在厨房泡两杯热桂花茶（每日首次好感 +5，耗时 20 分）',
+        execute(_p, next, executed, rejected) {
+          if (!isTogether(next)) { rejected.push('林微此刻不在厨房'); return }
+          const gain = consumeDailyActivityGain(next, 'brew_tea', 5, 1)
+          next.affection = clamp(next.affection + gain, 0, 100)
+          if (next.nextToiletAbs) next.nextToiletAbs = Math.max(getAbsMinutes(next) + 25, next.nextToiletAbs - 35)
           next.currentAction = '在厨房煮好两杯桂花茶，端到她手边'
-          executed.push('一起泡了热桂花茶（好感 +5）')
+          executed.push(gain > 0 ? `一起泡了热桂花茶（好感 +${gain}）` : '一起泡了热桂花茶（今日好感收益已达上限）')
           advanceClock(next, 20, executed)
         },
       }]
@@ -679,6 +683,7 @@ function createInitialState() {
     outfit: { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' },
     ownedClothes: ['outer:cardigan', 'outer:none', 'top:tee', 'top:knit', 'inner:cotton', 'acc:socks', 'acc:slippers'],
     completedTasks: {},
+    interactionLog: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [{ id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' }],
     phoneMoments: [
@@ -754,6 +759,66 @@ function evaluateStoryProgress(next, executed) {
       progressed = true
     }
   }
+}
+
+const SOCIAL_INTERACTIONS = {
+  pat: {
+    label: '轻拍肩膀', gain: 3, cooldown: 60, dailyCap: 2,
+    repeatNote: '刚轻拍过她的肩膀，她轻轻笑了笑（短时间内重复不再加好感）',
+    annoyNote: '你一直不停地拍她肩膀，林微有些无奈地侧身躲开（好感 -2）',
+  },
+  hold_hand: {
+    label: '牵起她的手', gain: 6, cooldown: 60, dailyCap: 2,
+    repeatNote: '你们刚才已经牵过手了，她轻轻回握了一下（短时间内重复不再加好感）',
+    annoyNote: '你反复拉扯她的手，林微皱了皱眉抽回手（好感 -2）',
+  },
+  hug: {
+    label: '轻轻拥抱她', gain: 8, cooldown: 90, dailyCap: 2,
+    repeatNote: '刚抱过不久，她轻拍了拍你的背（短时间内重复不再加好感）',
+    annoyNote: '你一直黏着抱个不停，林微有点吃不消地推开了你（好感 -2）',
+  },
+}
+
+function consumeDailyActivityGain(next, key, gain, dailyCap = 1) {
+  const log = next.interactionLog || {}
+  const prev = log[key]
+  const count = prev && prev.day === next.day ? (prev.dailyEffective || 0) : 0
+  if (count >= dailyCap) return 0
+  next.interactionLog = { ...log, [key]: { day: next.day, lastAbs: getAbsMinutes(next), streak: 1, dailyEffective: count + 1 } }
+  return gain
+}
+
+function applySocialInteraction(next, actKey, executed) {
+  const cfg = SOCIAL_INTERACTIONS[actKey]
+  const nowAbs = getAbsMinutes(next)
+  const log = next.interactionLog || {}
+  const prev = log[actKey]
+  let dailyEffective = prev && prev.day === next.day ? (prev.dailyEffective || 0) : 0
+  const withinCooldown = Boolean(prev && (nowAbs - (prev.lastAbs ?? -9999)) < cfg.cooldown)
+  let streak = withinCooldown ? (prev.streak || 1) + 1 : 1
+
+  if (withinCooldown) {
+    if (streak >= 3) {
+      next.affection = clamp(next.affection - 2, 0, 100)
+      next.mood = 'annoyed'
+      next.currentAction = cfg.annoyNote
+      executed.push(cfg.annoyNote)
+    } else {
+      next.currentAction = cfg.repeatNote
+      executed.push(cfg.repeatNote)
+    }
+  } else if (dailyEffective >= cfg.dailyCap) {
+    next.currentAction = `${cfg.label}（今日同类互动好感已达上限）`
+    executed.push(`${cfg.label}（今日同类互动好感已达上限）`)
+  } else {
+    dailyEffective += 1
+    next.affection = clamp(next.affection + cfg.gain, 0, 100)
+    next.currentAction = `${cfg.label}（好感 +${cfg.gain}）`
+    executed.push(`${cfg.label}（好感 +${cfg.gain}）`)
+  }
+
+  advanceClock(next, 5, executed)
+  next.interactionLog = { ...log, [actKey]: { day: next.day, lastAbs: getAbsMinutes(next), streak, dailyEffective } }
 }
 
 function dispatchAction(prevState, action, target, detail = '', actor = 'player') {
@@ -837,10 +902,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   }
 
   if (actKey === 'pat' || actKey === 'hold_hand' || actKey === 'hug') {
-    const req = actKey === 'pat' ? { label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { label: '牵起她的手', gain: 6 } : { label: '轻轻拥抱她', gain: 8 }
-    next.affection = clamp(next.affection + req.gain, 0, 100)
-    next.currentAction = `${req.label}（好感 +${req.gain}）`
-    executed.push(`${req.label}（好感 +${req.gain}）`)
+    applySocialInteraction(next, actKey, executed)
     evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
