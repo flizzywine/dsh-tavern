@@ -382,6 +382,26 @@ window.__ModuleLoader__.load({
                         })(),
                       ] : []),
                     ),
+                    (state.inventory || []).length
+                      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5, paddingTop: 6, borderTop: '1px dashed rgba(255,255,255,0.08)' } },
+                          h('div', { style: { fontSize: 10.5, opacity: 0.68 } }, '🎁 赠送随身物品（需同处一室）'),
+                          h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 } },
+                            ...(state.inventory || []).map((row) => {
+                              const def = catalog.items[row.id]
+                              if (!def) return null
+                              const locked = state.stageIndex < (def.unlockStage || 0)
+                              return h('button', {
+                                key: row.id,
+                                className: 'rg-btn',
+                                style: { opacity: locked ? 0.65 : 1 },
+                                disabled: busy,
+                                title: def.desc,
+                                onClick: () => actBtn({ action: 'use', target: def.id, label: `把「${def.name}」送给林微` }),
+                              }, `${locked ? '🔒 ' : '🎁 '}送${def.name} ×${row.qty}`)
+                            }),
+                          ),
+                        )
+                      : null,
                   ),
 
                   h('div', { key: 'sch', className: 'rg-card' },
@@ -490,30 +510,25 @@ window.__ModuleLoader__.load({
                       ),
                     ),
 
-                    // 男主（你）人物状态子系统：金钱 + 随身背包
+                    // 男主（你）人物状态子系统：金钱 + 随身背包（纯只读，赠送归交互栏、购物归地图）
                     h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                       h('div', { className: 'rg-title', style: { marginBottom: 0 } },
                         h('span', null, '🧑 你的状态 · 钱包与随身背包'),
                         h('strong', { style: { fontSize: 13, color: '#ffd97d' } }, `💵 ${state.cash} 元`),
                       ),
                       (state.inventory || []).length
-                        ? h('div', { style: { display: 'flex', flexDirection: 'column' } },
+                        ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 5 } },
                             ...state.inventory.map((row) => {
                               const def = catalog.items[row.id]
                               if (!def) return null
-                              const locked = state.stageIndex < (def.unlockStage || 0)
-                              return h('div', { key: row.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
-                                h('div', { style: { minWidth: 0 } },
-                                  h('div', { style: { fontSize: 12, fontWeight: 600 } }, `${def.name} ×${row.qty}`),
-                                  h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc)),
-                                h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0, opacity: locked ? 0.6 : 1 }, disabled: busy, onClick: () => actBtn({ action: 'use', target: def.id, label: `把「${def.name}」送给林微` }) }, locked ? '🔒 赠送' : '🎁 赠送'))
+                              return h('div', { key: row.id, style: { padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', border: '1px solid rgba(255,255,255,0.07)' } },
+                                h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12, fontWeight: 600 } },
+                                  h('span', null, def.name),
+                                  h('span', { style: { fontSize: 11, color: '#ffd97d' } }, `×${row.qty}`)),
+                                h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc))
                             }),
                           )
-                        : h('div', { style: { fontSize: 11.5, opacity: 0.6 } }, '随身背包空空的，可前往街区商店采购礼物或服装。'),
-                      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, borderTop: '1px dashed rgba(255,255,255,0.08)' } },
-                        h('span', { style: { fontSize: 11, opacity: 0.7 } }, '🛍️ 买礼物、服装与私密用品需前往街区商店'),
-                        h('button', { className: 'rg-btn', style: { padding: '4px 9px', fontSize: 11, flexShrink: 0 }, disabled: busy, onClick: () => { setTab('world'); if (state.sceneId !== 'shop') actBtn({ action: 'move', target: 'shop', label: '前往街区商店' }) } }, '去商店'),
-                      ),
+                        : h('div', { style: { fontSize: 11.5, opacity: 0.58 } }, '随身背包暂无物品'),
                     ),
                   ]
                 })() : null,
