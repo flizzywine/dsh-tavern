@@ -30,8 +30,8 @@
   <!-- 上分支：清醒直通 -->
   <path d="M 350 94 C 386 94, 386 60, 420 60" fill="none" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#p2)"/>
   <rect x="428" y="24" width="308" height="76" rx="12" fill="var(--card)" stroke="var(--c2)" stroke-width="1.6"/>
-  <text x="582" y="47" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c2)">✅ 清醒态：直通 phone_reply 信道</text>
-  <text x="582" y="68" text-anchor="middle" font-size="11.5" fill="var(--fg)">LLM 调 phone_reply 连发微信 + emoji 进手机屏</text>
+  <text x="582" y="47" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c2)">✅ 清醒态：直通独立微信信道</text>
+  <text x="582" y="68" text-anchor="middle" font-size="11.5" fill="var(--fg)">角色直接发微信 + 表情进手机屏，不污染主舞台</text>
   <text x="582" y="86" text-anchor="middle" font-size="11.5" fill="var(--muted)">若有现实环境旁白，自动分流至左侧主叙事舞台</text>
 
   <!-- 下分支：洗澡/睡觉程序扣押 -->
@@ -39,7 +39,7 @@
   <rect x="428" y="122" width="144" height="92" rx="12" fill="var(--card)" stroke="var(--c3)" stroke-width="1.6"/>
   <text x="500" y="145" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c3)">🚫 强行扣押消息</text>
   <text x="500" y="166" text-anchor="middle" font-size="11.5" fill="var(--fg)">不发给 LLM（0 Token）</text>
-  <text x="500" y="185" text-anchor="middle" font-size="11.5" fill="var(--muted)">进 unread 队列</text>
+  <text x="500" y="185" text-anchor="middle" font-size="11.5" fill="var(--muted)">暂存未读队列</text>
   <text x="500" y="203" text-anchor="middle" font-size="11.5" fill="var(--muted)">气泡标「未读」</text>
 
   <path d="M 572 168 L 600 168" stroke="var(--c4)" stroke-width="2.2" marker-end="url(#p4)"/>

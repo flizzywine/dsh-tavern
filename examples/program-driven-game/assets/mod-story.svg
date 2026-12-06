@@ -36,12 +36,12 @@
 
   <!-- 下方双轨汇合判定 -->
   <rect x="28" y="92" width="236" height="54" rx="12" fill="var(--card)" stroke="var(--c1)" stroke-width="1.6"/>
-  <text x="146" y="114" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c1)">⚙️ 硬变量条件（程序 0 Token 自动查）</text>
-  <text x="146" y="134" text-anchor="middle" font-size="11.5" fill="var(--muted)">例如：好感 ≥ 25、已一起去过咖啡馆</text>
+  <text x="146" y="114" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c1)">⚙️ 数值与行动条件（程序自动核验）</text>
+  <text x="146" y="134" text-anchor="middle" font-size="11.5" fill="var(--muted)">好感达标 · 一起去过咖啡馆等</text>
 
   <rect x="28" y="160" width="236" height="58" rx="12" fill="var(--card)" stroke="var(--c2)" stroke-width="1.6"/>
-  <text x="146" y="182" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c2)">✨ 软剧情条件（达门槛才挂载工具）</text>
-  <text x="146" y="202" text-anchor="middle" font-size="11.5" fill="var(--muted)">满足语义时 LLM 调 complete_quest 汇报</text>
+  <text x="146" y="182" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c2)">✨ 剧情对话条件（达标才给汇报能力）</text>
+  <text x="146" y="202" text-anchor="middle" font-size="11.5" fill="var(--muted)">聊到破冰/告白时，LLM 通知程序达成</text>
 
   <!-- 汇合箭头 -->
   <path d="M 264 119 C 312 119, 312 152, 354 152" fill="none" stroke="var(--c1)" stroke-width="2.2" marker-end="url(#s1)"/>
@@ -50,8 +50,8 @@
   <!-- 汇合门 -->
   <rect x="362" y="114" width="154" height="82" rx="14" fill="var(--card)" stroke="var(--c4)" stroke-width="1.8"/>
   <text x="439" y="142" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">🔒 阶段闸门</text>
-  <text x="439" y="163" text-anchor="middle" font-size="12" fill="var(--c4)">硬变量 AND 软汇报</text>
-  <text x="439" y="183" text-anchor="middle" font-size="11.5" fill="var(--muted)">两者全满才放行</text>
+  <text x="439" y="163" text-anchor="middle" font-size="12" fill="var(--c4)">数值达标 + 剧情达成</text>
+  <text x="439" y="183" text-anchor="middle" font-size="11.5" fill="var(--muted)">防止光速跳级或卡死</text>
 
   <path d="M 516 155 L 556 155" stroke="var(--c3)" stroke-width="2.4" marker-end="url(#s3)"/>
 
@@ -60,5 +60,5 @@
   <text x="648" y="132" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--c3)">✨ 关系跃迁</text>
   <text x="648" y="154" text-anchor="middle" font-size="11.5" fill="var(--fg)">• 切换下一阶段人设</text>
   <text x="648" y="173" text-anchor="middle" font-size="11.5" fill="var(--fg)">• 解封更高好感上限</text>
-  <text x="648" y="192" text-anchor="middle" font-size="11.5" fill="var(--muted)">• 撤除旧汇报工具</text>
+  <text x="648" y="192" text-anchor="middle" font-size="11.5" fill="var(--muted)">• 解锁新场景与互动</text>
 </svg>

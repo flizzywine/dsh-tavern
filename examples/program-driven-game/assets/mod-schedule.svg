@@ -53,5 +53,5 @@
   <text x="203" y="193" text-anchor="middle" font-size="11.5" fill="var(--muted)">🚽 穿插随机生理事件：每 2–4 小时上洗手间（8 分，喝茶提前）</text>
 
   <rect x="388" y="174" width="338" height="30" rx="8" fill="var(--card)" stroke="var(--border)"/>
-  <text x="557" y="193" text-anchor="middle" font-size="11.5" fill="var(--muted)">⏰ 全 Soft 软提醒：到点可由 LLM 调 decide_schedule 延后陪伴</text>
+  <text x="557" y="193" text-anchor="middle" font-size="11.5" fill="var(--muted)">⏰ 柔性日程提醒：到点可由角色自主决定离开或延后陪伴</text>
 </svg>

@@ -17,15 +17,15 @@
   <text x="103" y="88" text-anchor="middle" font-size="12" fill="var(--muted)">“明晚 19:00 一起</text>
   <text x="103" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">去游乐场坐摩天轮”</text>
   <rect x="34" y="122" width="138" height="44" rx="8" fill="var(--bg)" stroke="var(--c2)"/>
-  <text x="103" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c2)">LLM 调 plan_schedule</text>
-  <text x="103" y="157" text-anchor="middle" font-size="11" fill="var(--muted)">写入时间与地点</text>
+  <text x="103" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c2)">LLM 调用约定工具</text>
+  <text x="103" y="157" text-anchor="middle" font-size="11" fill="var(--muted)">把约定交给程序记录</text>
 
   <path d="M 186 110 L 214 110" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#b1)"/>
 
   <!-- 2. 程序持久化保管 -->
   <rect x="220" y="34" width="164" height="152" rx="14" fill="var(--card)" stroke="var(--c2)" stroke-width="1.8"/>
   <text x="302" y="60" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">2. 程序可靠保管</text>
-  <text x="302" y="90" text-anchor="middle" font-size="12" fill="var(--muted)">存入 customSchedules</text>
+  <text x="302" y="90" text-anchor="middle" font-size="12" fill="var(--muted)">写入程序日程表</text>
   <text x="302" y="114" text-anchor="middle" font-size="12" fill="var(--fg)">哪怕中间隔了 50 轮</text>
   <text x="302" y="134" text-anchor="middle" font-size="12" fill="var(--fg)">上下文被压缩</text>
   <text x="302" y="164" text-anchor="middle" font-size="12" font-weight="700" fill="var(--c2)">绝不会遗忘</text>
