@@ -49,6 +49,11 @@ function createEmptyScanState() {
     hasCompactionCheckpoint: false,
     hasTemplateEdit: false,
     stablePrefixEvents: [],
+    variableDirectoryById: new Map(),
+    hasRequestHeader: false,
+    latestWorldbookSkills: null,
+    capabilityUpdatesByPrefix: new Map(),
+    toolEvents: [],
     lastUpgradeMarker: null,
     eventTypes: new Set(),
     toolCallsByTurn: new Map()
@@ -106,7 +111,10 @@ function advanceScanState(state, events) {
       if (event.data?.compactionId !== undefined) state.compactionSummaries.push(event.data.compactionId)
     } else if (type === 'dsh-tavern/session-upgrade-v1' && event.data?.version === 1) {
       state.lastUpgradeMarker = event
+    } else if (type === 'request/header') {
+      state.hasRequestHeader = true
     } else if (type === 'tool/call' || type === 'tool/result') {
+      state.toolEvents.push({ index: i, openTurn: state.openTurn, event })
       const turn = event.data?.turn
       if (turn !== undefined && turn !== null) {
         let bucket = state.toolCallsByTurn.get(turn)
@@ -124,6 +132,17 @@ function advanceScanState(state, events) {
         if (typeof id === 'string') {
           if (id.startsWith('tavern-template-edit:')) state.hasTemplateEdit = true
           if (id.startsWith('tavern-session-prefix:')) state.stablePrefixEvents.push(event)
+          if (id.startsWith('tavern-variable-directory:') && !state.variableDirectoryById.has(id)) {
+            state.variableDirectoryById.set(id, event)
+          }
+        }
+      }
+      const source = event.data?.source
+      if (source && typeof source === 'object') {
+        if (source.worldbookSkills !== undefined) state.latestWorldbookSkills = source.worldbookSkills
+        const capUpdate = source.trace?.foregroundCapabilityUpdate
+        if (capUpdate && typeof capUpdate === 'object' && capUpdate.prefix !== undefined) {
+          state.capabilityUpdatesByPrefix.set(capUpdate.prefix, capUpdate)
         }
       }
       if (!state.hasCompactionCheckpoint && isCompactionCheckpoint(event)) {
@@ -407,6 +426,11 @@ function cloneScanState(source) {
     hasCompactionCheckpoint: source.hasCompactionCheckpoint,
     hasTemplateEdit: source.hasTemplateEdit,
     stablePrefixEvents: source.stablePrefixEvents.slice(),
+    variableDirectoryById: new Map(source.variableDirectoryById),
+    hasRequestHeader: source.hasRequestHeader,
+    latestWorldbookSkills: source.latestWorldbookSkills,
+    capabilityUpdatesByPrefix: new Map(source.capabilityUpdatesByPrefix),
+    toolEvents: source.toolEvents.slice(),
     lastUpgradeMarker: source.lastUpgradeMarker,
     eventTypes: new Set(source.eventTypes),
     toolCallsByTurn

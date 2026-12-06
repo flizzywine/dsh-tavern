@@ -1,4 +1,4 @@
-import { sessionEvents } from './session-events.js'
+import { sessionScanState } from './session-events.js'
 import { toolResultsOf } from './tool-result-message.js'
 
 /**
@@ -44,13 +44,10 @@ export function toolResultTexts(session, names, { after = 0, upTo, chat = null }
 
   const visible = Array.isArray(session?.surface?.nodes) ? new Set(session.surface.nodes.map(Number)) : null
   const calls = new Map()
-  let open = null
-  for (const [index, event] of sessionEvents(session).entries()) {
+  for (const { index, openTurn, event } of sessionScanState(session).toolEvents) {
     const data = event?.data
-    if (event?.type === 'turn/start') open = data?.turn ?? null
-    else if (event?.type === 'turn/end') open = null
     if (event?.type === 'tool/call' && wanted.has(data?.name)) calls.set(String(data.callId), data.name)
-    const turn = Number(data?.turn ?? open)
+    const turn = Number(data?.turn ?? openTurn)
     if (event?.type !== 'tool/result' || data?.error || !(turn > after && turn <= upTo)) continue
     if (visible && !visible.has(Number(event.seq ?? index))) continue
     for (const result of toolResultsOf(data?.message)) {

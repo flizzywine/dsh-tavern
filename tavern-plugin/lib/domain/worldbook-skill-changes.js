@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { appendSessionEvent, sessionEvents } from './session-events.js'
+import { appendSessionEvent, sessionScanState } from './session-events.js'
 import { promptSection } from './prompt-section.js'
 
 export function worldbookSkillSnapshot(event) {
@@ -7,7 +7,7 @@ export function worldbookSkillSnapshot(event) {
 }
 
 export function latestWorldbookSkillSnapshot(session) {
-  return worldbookSkillSnapshot(sessionEvents(session).findLast(event => worldbookSkillSnapshot(event))) ?? null
+  return sessionScanState(session).latestWorldbookSkills ?? null
 }
 
 /** Persist the comparison baseline in native history, outside model-visible text.

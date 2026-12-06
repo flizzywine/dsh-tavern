@@ -4776,6 +4776,7 @@ export async function apply(ctx) {
     writingPreparation: pluginApi.writingPreparation,
     turnOrchestrator,
     userMessageForTurn,
+    chatBackedPlay: true,
   })
 
   // ---------- 模型可选工具 ----------

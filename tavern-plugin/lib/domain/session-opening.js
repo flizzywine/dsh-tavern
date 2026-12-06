@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { cardOpeningChoices, cardOpeningSwipes } from './card-openings.js'
 import { nativeOpeningMessageId } from './native-opening.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents } from './session-events.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { isNewTurnInput } from './session-turn-input.js'
 import { isDisplayOnlyGreeting, projectOpeningGreeting } from './opening-greeting.js'
@@ -163,13 +163,9 @@ export function projectSessionOpening(session, chat, decision) {
   if (!(index >= 0)) return decision
   const nodes = session.surface?.nodes
   if (!nodes?.length) return decision
-  const read = typeof session.eventAt === 'function' ? seq => session.eventAt(seq) : (() => {
-    const events = new Map(sessionEvents(session).map(event => [event.seq, event]))
-    return seq => events.get(seq)
-  })()
   let opening
   for (const seq of nodes) {
-    const event = read(seq)
+    const event = sessionEventAt(session, seq)
     if (event?.type !== 'assistant/message' || event.data?.message?.id !== id) continue
     opening = event
     break

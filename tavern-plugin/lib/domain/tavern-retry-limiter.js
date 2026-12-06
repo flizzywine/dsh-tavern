@@ -15,12 +15,15 @@ function retryable(payload) {
 
 function priorRetry(session, payload) {
   const events = sessionEvents(session)
-  return events.findLast(function (event) {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i]
     const data = event && event.data
-    return event && event.type === 'llm/retry' && data &&
+    if (event?.type === 'llm/retry' && data &&
       data.turn === payload.turn && data.step === payload.step &&
-      data.provider === payload.provider && data.policyKey === POLICY_KEY
-  })
+      data.provider === payload.provider && data.policyKey === POLICY_KEY) return event
+    if (event?.type === 'turn/start' && data?.turn === payload.turn) break
+  }
+  return undefined
 }
 
 function cancellableDelay(delayMs, signal) {

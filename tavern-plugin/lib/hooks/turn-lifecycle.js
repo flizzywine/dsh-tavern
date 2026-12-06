@@ -106,6 +106,7 @@ export function registerTurnLifecycleHooks({
   turnOrchestrator,
   turnStarted,
   userMessageForTurn,
+  chatBackedPlay = false,
 }) {
   const hostTools = createHostToolPolicy(ctx)
 
@@ -186,10 +187,11 @@ export function registerTurnLifecycleHooks({
     const saved = requestPerformance ? await requestPerformance.run('generateCommit', sessionId, finalize) : await finalize()
     // A submit_story call and its receipt both carry the body; fold them into one
     // plain reply so context, regeneration and rollback see an ordinary round.
+    // 游玩模式（chatBackedPlay）下权威正文与投影文本已落盘 Chat，普通回复不再往原生 session.surface 双写一份替换正文。
     if (assistant.storyToolSubmission) {
       replaceAssistantReply(session, assistant, saved.reply ? saved.reply.sessionText : assistant.content, projectedMessageId)
       replyMessageId = projectedMessageId
-    } else if (saved.reply) {
+    } else if (saved.reply && !chatBackedPlay) {
       if (assistant.text !== saved.reply.sessionText) replyMessageId = projectedMessageId
       replaceAssistantReply(session, assistant, saved.reply.sessionText, projectedMessageId)
     }
