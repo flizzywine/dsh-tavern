@@ -1509,6 +1509,7 @@ bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box
 .fork-gal-stage .fork-gal-choices .fork-gal-choice::before, .fork-gal-stage .fork-gal-choices .fork-gal-choice::after,
 .fork-gal-stage [data-dsh-dream-skin-composer][data-dsh-dream-skin-composer]::before, .fork-gal-stage [data-dsh-dream-skin-composer][data-dsh-dream-skin-composer]::after { content: none; display: none; }
 .fork-gal-stage .fork-gal-choices[data-dsh-dream-skin-composer] { background: none; }
+.fork-gal-stage .fork-gal-box[data-dsh-dream-skin-composer][data-dsh-dream-skin-composer] { position: absolute; }
 .fork-gal-stage .fork-gal-choice:not(.is-editing, .is-loading, .is-error):is(:hover, :focus-within) { border-block-color: var(--gal-ui-accent); background: linear-gradient(var(--gal-ui-hover), var(--gal-ui-hover)), var(--gal-ui-veil); }
 .fork-gal-stage .fork-gal-choice:not(.is-editing, .is-loading, .is-error):active { background: linear-gradient(var(--gal-ui-active), var(--gal-ui-active)), var(--gal-ui-veil); transition-duration: 0s; }
 .fork-gal-stage .fork-gal-choice-main { position: relative; display: flex; flex: 1; align-items: center; justify-content: center; gap: .5em; align-self: stretch; min-width: 0; margin: 0; padding: calc(var(--gal-ui-choice-size) * .55) calc(34px + .9em); border: 0; border-radius: 0; background: transparent; color: var(--gal-ui-ink); font: 500 var(--gal-ui-choice-size)/1.5 var(--gal-ui-font); letter-spacing: .05em; text-align: center; text-shadow: var(--gal-ui-text-shadow); cursor: pointer; }
