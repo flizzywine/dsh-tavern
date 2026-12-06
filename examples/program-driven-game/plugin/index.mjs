@@ -47,19 +47,6 @@ const CLOTHING = {
   ],
 }
 
-const PLAYER_CLOTHING = {
-  outer: [
-    { id: 'hoodie', name: '深灰连帽外套' },
-    { id: 'jacket', name: '简约休闲夹克' },
-    { id: 'none', name: '未穿外套' },
-  ],
-  top: [
-    { id: 'tee', name: '纯色居家 T 恤' },
-    { id: 'shirt', name: '浅蓝长袖衬衫' },
-    { id: 'none', name: '赤膊' },
-  ],
-}
-
 // 剧情系统配置：剧情阶段（PHASES）与任务表（QUESTS）解耦
 const PHASES = [
   {
@@ -154,7 +141,6 @@ const CATALOG = {
   scenes: SCENES,
   schedule: LINWEI_SCHEDULE.map(({ range, sceneId, activity }) => ({ range, sceneId, activity })),
   clothing: CLOTHING,
-  playerClothing: PLAYER_CLOTHING,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, category: v.category, name: v.name, price: v.price, unlockStage: v.unlockStage, intimate: Boolean(v.intimate), desc: v.desc }])),
   stages: PHASES.map((ph) => ({
     index: ph.index, id: ph.id, title: ph.title, badge: ph.badge, unlockHint: ph.unlockHint,
@@ -191,12 +177,6 @@ function describeOutfit(outfit = {}) {
   const outer = outfit.outer && outfit.outer !== 'none' ? findName('outer', outfit.outer) : ''
   const inner = outfit.inner && outfit.inner !== 'cotton' ? `内搭${findName('inner', outfit.inner)}` : ''
   return [outer || '未穿外套', findName('top', outfit.top || 'tee'), inner, findName('acc', outfit.acc || 'socks')].filter(Boolean).join(' · ')
-}
-
-function describePlayerOutfit(outfit = {}) {
-  const findName = (slot, id) => (PLAYER_CLOTHING[slot] || []).find((c) => c.id === id)?.name || ''
-  const outer = outfit.outer && outfit.outer !== 'none' ? findName('outer', outfit.outer) : '未穿外套'
-  return `${outer} · ${findName('top', outfit.top || 'tee')}`
 }
 
 // 两步自动换装：Step 1 按场合与生理期过滤候选池 -> Step 2 按好感/心情权重概率抽选
@@ -408,7 +388,7 @@ const SUBSYSTEMS = [
       return null
     },
     injectPrompt(state) {
-      return `- 双方当前服装：林微穿着「${describeOutfit(state.outfit)}」；主角穿着「${describePlayerOutfit(state.playerOutfit)}」。`
+      return `- 林微当前服装：${describeOutfit(state.outfit)}（可按心情自主调用 self_act({ actor:"linwei", action:"wear", target:"slot:id" }) 换衣或脱外套）。`
     },
   },
 
@@ -572,7 +552,6 @@ function createInitialState() {
     affection: 15, cash: 240, mood: 'polite', cycleDay: 27,
     outfit: { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' },
     ownedClothes: ['outer:cardigan', 'outer:none', 'top:tee', 'top:knit', 'inner:cotton', 'acc:socks', 'acc:slippers'],
-    playerOutfit: { outer: 'hoodie', top: 'tee' },
     completedTasks: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [{ id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' }],
@@ -704,17 +683,6 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     if (row) row.qty += 1
     else next.inventory.push({ id: tgt, qty: 1 })
     executed.push(`购入「${def.name}」（现金 -${def.price}）`)
-    return { state: next, executed, rejected, mode: 'rule' }
-  }
-
-  if (actKey === 'player_wear' && tgt.includes(':')) {
-    const [slot, itemId] = tgt.split(':')
-    const def = (PLAYER_CLOTHING[slot] || []).find((c) => c.id === itemId)
-    if (!def) { rejected.push('没有这件服装'); return { state: next, executed, rejected, mode: 'rule' } }
-    next.playerOutfit = { ...(next.playerOutfit || { outer: 'hoodie', top: 'tee' }), [slot]: itemId }
-    const msg = itemId === 'none' ? (slot === 'outer' ? '你脱下了外套' : '你脱下了上衣') : `你换上了「${def.name}」`
-    next.currentAction = msg
-    executed.push(msg)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
@@ -1032,7 +1000,6 @@ export function apply(ctx) {
         stage: { index: phase.index, id: phase.id, title: phase.title, badge: phase.badge, unlockHint: phase.unlockHint },
         cycle: getCyclePhase(state.cycleDay),
         outfitText: describeOutfit(state.outfit),
-        playerOutfitText: describePlayerOutfit(state.playerOutfit),
         catalog: CATALOG,
       })
     },
