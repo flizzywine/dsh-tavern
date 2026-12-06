@@ -24,6 +24,7 @@
    - 所有确定性按钮发 `{ kind: 'ui-action', ... }`，不调用 `runTask` / `agent`；执行结果写入 `pendingForAgent`，在下一轮 `chat` 的 `ephemeralContext` 中带出并清空。
 9. **候选项借缓存裁尾巴**：
    - `{ kind: 'generate-choices' }` 调用 `tavern.runTask` 时带 `history: 'conversation'` 与 `ephemeral: true`，结果不写入 `state.history`。
-10. **JSON 清洗与打包验证**：
+10. **真全屏覆盖与 JSON 清洗、打包验证**：
+    - `Lobby` 与 `GameView` 根容器使用 `position: fixed; inset: 0; z-index: 10001; width: 100vw; height: 100vh;` 完全覆盖整个页面（不露出底层酒馆与停止/回退按钮），并在游戏顶栏提供轻量的「退出」按钮；
     - `create`、`advance`、`project` 出口全部调用 `toCleanJson()`；
     - 实际运行 `node build.mjs` 生成 `.dshcard` 成功；若提醒用户在 DSH Tavern 中试玩，明确告知导入后需重启 `dsh-tavern` 并刷新页面。

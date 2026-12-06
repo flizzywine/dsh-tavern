@@ -10,8 +10,9 @@ window.__ModuleLoader__.load({
       const style = document.createElement('style')
       style.id = STYLE_ID
       style.textContent = `
-        .rs-root { box-sizing: border-box; width: 100%; height: 100%; min-height: 600px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.9fr); gap: 12px; padding: 12px; background: linear-gradient(155deg, #101b27 0%, #090d14 100%); color: #e8f1f8; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; overflow: hidden; }
-        @media (max-width: 860px) { .rs-root { grid-template-columns: 1fr; height: auto; overflow-y: auto; } }
+        .rs-root { position: fixed; inset: 0; z-index: 10001; box-sizing: border-box; width: 100vw; height: 100vh; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 0.9fr); gap: 12px; padding: 12px; background: linear-gradient(155deg, #101b27 0%, #090d14 100%); color: #e8f1f8; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; overflow: hidden; }
+        @media (max-width: 860px) { .rs-root { grid-template-columns: 1fr; overflow-y: auto; } }
+        .rs-lobby { position: fixed; inset: 0; z-index: 10001; box-sizing: border-box; width: 100vw; height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(155deg, #101b27 0%, #090d14 100%); color: #e8f1f8; padding: 24px; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; }
         .rs-panel { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; display: flex; flex-direction: column; overflow: hidden; }
         .rs-hud { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(0,0,0,0.28); }
         .rs-pill { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: rgba(255,255,255,0.08); }
@@ -41,9 +42,16 @@ window.__ModuleLoader__.load({
         const ui = ctx.tavernUi
         if (!ui || typeof ui.registerGameModeView !== 'function') return
 
+        function exitToTavern() {
+          if (typeof document === 'undefined') return
+          const backBtn = document.querySelector('.dsh-tavern-game-page > .page-nav button')
+          if (backBtn && typeof backBtn.click === 'function') backBtn.click()
+        }
+
         function Lobby({ busy, start }) {
           ensureStyles()
-          return h('div', { style: { width: '100%', height: '100%', minHeight: 520, display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#0c131d', color: '#e8f1f8', padding: 24 } },
+          return h('div', { className: 'rs-lobby' },
+            h('button', { className: 'rs-btn', style: { position: 'absolute', top: 16, right: 16 }, onClick: exitToTavern }, '退出'),
             h('div', { className: 'rs-panel', style: { maxWidth: 440, width: '100%', padding: 24, textAlign: 'center', gap: 12 } },
               h('div', { style: { fontSize: 19, fontWeight: 800 } }, '雨夜便利店 · 程序主导型 AI 游戏教学版'),
               h('div', { style: { fontSize: 13, opacity: 0.78, lineHeight: 1.6 } }, 'Program as Harness, LLM as Function：时间/精力/背包/掷骰全由程序托管，按钮 0 LLM 直达，语言交给隐藏演出 Agent。'),
@@ -93,6 +101,7 @@ window.__ModuleLoader__.load({
                 h('div', { style: { display: 'flex', gap: 6 } },
                   h('button', { className: `rs-btn ${state.phoneOpen ? 'rs-btn-active' : ''}`, disabled: busy, onClick: () => { if (!state.phoneOpen) setTab('phone'); actBtn({ action: 'toggle_phone', label: state.phoneOpen ? '收起手机' : '打开手机' }) } }, state.phoneOpen ? '📱 收起' : '📱 手机'),
                   h('button', { className: 'rs-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '回休息间睡到明早 08:00' }) }, '🌙 休息'),
+                  h('button', { className: 'rs-btn', onClick: exitToTavern }, '退出'),
                 ),
               ),
 

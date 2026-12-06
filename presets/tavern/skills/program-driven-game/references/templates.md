@@ -174,19 +174,33 @@ window.__ModuleLoader__.load({
         const ui = ctx.tavernUi
         if (!ui || typeof ui.registerGameModeView !== 'function') return
 
+        function exitToTavern() {
+          if (typeof document === 'undefined') return
+          document.querySelector('.dsh-tavern-game-page > .page-nav button')?.click()
+        }
+
+        // [固定底座 - 照抄勿改] 真全屏覆盖整个视口，盖住宿主顶栏与停止/回退按钮
+        const FULLSCREEN_STYLE = {
+          position: 'fixed', inset: 0, zIndex: 10001, width: '100vw', height: '100vh',
+          boxSizing: 'border-box', background: '#0b121c', color: '#e8f1f8', overflow: 'hidden',
+        }
+
         function Lobby({ busy, start }) {
-          return h('div', { style: { padding: 24 } },
+          return h('div', { style: { ...FULLSCREEN_STYLE, display: 'flex', alignItems: 'center', justifyContent: 'center' } },
+            h('button', { style: { position: 'absolute', top: 16, right: 16 }, onClick: exitToTavern }, '退出'),
             h('button', { disabled: busy, onClick: () => start() }, busy ? '载入中…' : '开始游戏'))
         }
 
         function GameView({ data, busy, error, resume, advance }) {
           const state = data?.state
-          if (!state) return h('div', null, '载入中…')
+          if (!state) return h('div', { style: FULLSCREEN_STYLE }, '载入中…')
+          // 根容器必须应用 FULLSCREEN_STYLE（position: fixed; inset: 0; z-index: 10001; width: 100vw; height: 100vh）
           // 1) 按钮调用 advance({ kind: 'ui-action', action, target, label }) 或 advance({ kind: 'ui-action', sceneTool, params, label })
           // 2) 对话发送 advance({ kind: 'chat', text })
           // 3) 生成候选项 advance({ kind: 'generate-choices' })
-          // 4) 必须提供「🧠 隔离」页签展示 state.lastTrace.isolation 与 promptPreview
-          // 5) 静态图片必须用 ui.assetUrl('文件名.webp')（不要带 assets/ 前缀）
+          // 4) 游戏顶栏放一个轻量「退出」按钮调用 exitToTavern()，不要保留宿主的停止/回退栏
+          // 5) 必须提供「🧠 隔离」页签展示 state.lastTrace.isolation 与 promptPreview
+          // 6) 静态图片必须用 ui.assetUrl('文件名.webp')（不要带 assets/ 前缀）
         }
 
         ui.registerGameModeView({ name: '<玩法名>', presentation: 'page', lobby: Lobby, render: GameView })
