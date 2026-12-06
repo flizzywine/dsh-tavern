@@ -582,6 +582,12 @@ const SUBSYSTEMS = [
   // 子系统 6：剧情系统 · 任务系统（硬任务自动检测 + 软任务末尾汇报工具 complete_quest）
   {
     id: 'story-quests',
+    injectPrompt(state) {
+      const pendingLlm = getPendingLlmQuests(state)
+      if (!pendingLlm.length) return ''
+      const list = pendingLlm.map((q) => `「${q.title}」(questId="${q.id}"，条件：${q.hint})`).join('；')
+      return `- 🎯 待达成剧情任务：${list}。若本轮对话自然满足条件，请务必在 speak 同时调用 use_scene_tool({ tool: "complete_quest", params: { questId, summary } }) 汇报完成。`
+    },
     getTools(state) {
       const pendingLlm = getPendingLlmQuests(state)
       if (!pendingLlm.length) return []
@@ -600,8 +606,8 @@ const SUBSYSTEMS = [
           }
           const summary = String(params?.summary || quest.title).trim().slice(0, 80)
           next.completedTasks[quest.id] = { day: next.day, by: 'llm-report', summary }
-          next.affection = clamp(next.affection + 6, 0, 100)
-          executed.push(`✅ 任务达成：「${quest.title}」（${summary}，好感 +6）`)
+          const aff = addAffection(next, 6)
+          executed.push(`✅ 任务达成：「${quest.title}」（${summary}，${fmtAffTag(aff)}）`)
           addMemory(next, `达成剧情任务「${quest.title}」：${summary}`, ['剧情任务', getPhase(next).title])
         },
       }]
