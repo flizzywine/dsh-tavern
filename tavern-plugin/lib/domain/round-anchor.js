@@ -1,5 +1,5 @@
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents } from './session-events.js'
 
 // A story round records where it first entered the native session: the seq of
 // the player's input and of the reply, as appended. Those events never change;
@@ -19,11 +19,10 @@ export function validAnchor(anchor) {
 
 /** The original appended events each event's content descends from. */
 function lineage(events) {
-  const bySeq = new Map(events.filter(event => Number.isSafeInteger(event?.seq)).map(event => [event.seq, event]))
   const roots = new Map()
   function of(seq) {
     if (roots.has(seq)) return roots.get(seq)
-    const event = bySeq.get(seq)
+    const event = sessionEventAt(events, seq)
     const sources = event?.surfaceOp && typeof event.surfaceOp === 'object' && Array.isArray(event.sourceEventSeqs) ? event.sourceEventSeqs : null
     // Guard cycles from damaged logs: a seq is its own root while being resolved.
     roots.set(seq, new Set([seq]))

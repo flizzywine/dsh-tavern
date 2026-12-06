@@ -1,7 +1,7 @@
 import { createHostToolPolicy } from '../host/tools.js'
 import { randomUUID } from 'node:crypto'
 import { assistantResultForTurn } from '../domain/session-turn-result.js'
-import { inputEventForTurn } from '../domain/session-turn-input.js'
+import { inputEventForTurn, turnStartIndex } from '../domain/session-turn-input.js'
 import { roundAnchor } from '../domain/round-anchor.js'
 import { inputAttachments } from '../domain/player-input-content.js'
 import { prependSystemInstruction } from '../domain/system-append.js'
@@ -36,7 +36,11 @@ export function recoveredSubmissionBody(session, turn) {
   const consider = text => {
     if (typeof text === 'string' && text.length > best.length) best = text
   }
-  for (const event of sessionEvents(session)) {
+  const events = sessionEvents(session)
+  const start = turnStartIndex(events, turn)
+  for (let i = start >= 0 ? start + 1 : 0; i < events.length; i++) {
+    const event = events[i]
+    if (start >= 0 && event?.type === 'turn/start' && Number(event.data?.turn) !== Number(turn)) break
     if (Number(event?.data?.turn) !== Number(turn)) continue
     if (event.type === 'assistant/message') {
       for (const block of event.data.message?.content || []) {

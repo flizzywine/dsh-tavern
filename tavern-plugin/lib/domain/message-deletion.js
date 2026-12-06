@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createSessionSurfaceMutator } from './session-surface-mutations.js'
-import { createDetachedSessionPreview, sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents, sessionScanState } from './session-events.js'
 import { inputKind } from './session-turn-input.js'
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
 import { ensureMessageUid, legacyMessageUid } from './message-uid.js'
@@ -371,8 +371,8 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
   const pending = new Set()
   const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   function idle(chat, agent) {
-    const events = sessionEvents(agent?.session)
-    const started = events.findLastIndex(event => event?.type === 'turn/start'), ended = events.findLastIndex(event => event?.type === 'turn/end')
+    const scan = agent?.session ? sessionScanState(agent.session) : null
+    const started = scan ? scan.lastTurnStartIndex : -1, ended = scan ? scan.lastTurnEndIndex : -1
     if ((agent?.phase?.kind && agent.phase.kind !== 'idle') || started > ended || chat.regenInProgress || ['pending', 'running', 'waiting-runtime'].includes(chat.settleStatus) || activity?.(chat)?.busy) {
       throw new Error('请等待当前生成或后台处理完成后再删除消息')
     }

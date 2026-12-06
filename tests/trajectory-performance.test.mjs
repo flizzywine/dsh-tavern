@@ -23,6 +23,13 @@ import {
   shouldRotateBackgroundSession
 } from '../tavern-plugin/lib/domain/background-session-rotation.js'
 import { createBackgroundAgentSessions } from '../tavern-plugin/lib/background-agent-sessions.js'
+import { resolveHistoryCompactionBoundary } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { readSessionStablePrefix } from '../tavern-plugin/lib/domain/session-stable-prefix.js'
+import { upgradeReferences } from '../tavern-plugin/lib/domain/session-upgrade-references.js'
+import { turnStartIndex } from '../tavern-plugin/lib/domain/session-turn-input.js'
+import { activeStoryTurn } from '../tavern-plugin/lib/domain/story-tool-submission.js'
+import { uncommittedRounds } from '../tavern-plugin/lib/domain/uncommitted-rounds.js'
+import { createStoryReconciliation } from '../tavern-plugin/lib/domain/story-reconciliation.js'
 
 async function loadNativeDshSession() {
   if (!process.env.DSH_BOOT_MODULE) return null
@@ -355,4 +362,112 @@ test('createBackgroundAgentSessions 在常驻后台事件数超阈值时自动�
   assert.ok(texts.includes('done:third'))
 
   await sessions.dispose()
+})
+
+test('前台每轮热路径（压缩边界/固定前缀/升级映射/轮次索引/未提交轮次）增量 O(1) 不重扫旧事件', () => {
+  let oldEventReads = 0
+  const events = [
+    {
+      seq: 0,
+      type: 'user/message',
+      data: {
+        id: 'tavern-session-prefix:fg-hot',
+        role: 'user',
+        content: [],
+        source: { kind: 'plugin:dsh-tavern', form: 'snapshot', sections: [{ name: 'tavern:character-card', text: '卡设定' }] }
+      }
+    }
+  ]
+  // 写入 500 轮历史（1500 条旧事件），给每条历史事件加访问计数探针
+  for (let turn = 2; turn <= 501; turn++) {
+    const base = events.length
+    events.push(
+      { seq: base, get type() { oldEventReads++; return 'turn/start' }, data: { turn } },
+      { seq: base + 1, get type() { oldEventReads++; return 'assistant/message' }, data: { turn, step: 1, message: { id: 'a-' + turn, role: 'assistant', content: [{ type: 'text', text: '旧正文' }], source: { kind: 'model', provider: 'p', model: 'm' } } } },
+      { seq: base + 2, get type() { oldEventReads++; return 'turn/end' }, data: { turn, reason: { kind: 'completed' } } }
+    )
+  }
+  const session = {
+    id: 'fg-hot',
+    snapshotEvents: () => events.slice(),
+    eventAt: seq => events[seq],
+    surface: { nodes: [0, events.length - 2] }
+  }
+
+  // 首次热身建立增量扫描基线
+  assert.equal(readSessionStablePrefix(session)?.text, '卡设定')
+  const baselineReads = oldEventReads
+  assert.equal(baselineReads, 1500)
+
+  // 追加第 502 轮（最新活跃轮），snapshotEvents 返回全新数组
+  const seq502 = events.length
+  events.push(
+    { seq: seq502, type: 'turn/start', data: { turn: 502 } },
+    { seq: seq502 + 1, type: 'user/message', data: { id: 'u-502', role: 'user', content: [{ type: 'text', text: '新行动' }], source: { kind: 'user', rpcId: 'rpc-502' } } },
+    { seq: seq502 + 2, type: 'assistant/message', data: { turn: 502, step: 1, message: { id: 'a-502', role: 'assistant', content: [{ type: 'text', text: '新回复' }], source: { kind: 'model', provider: 'p', model: 'm' } } } }
+  )
+  session.surface.nodes.push(seq502 + 1, seq502 + 2)
+
+  assert.equal(activeStoryTurn(session), 502)
+  events.push({ seq: seq502 + 3, type: 'turn/end', data: { turn: 502, reason: { kind: 'completed' } } })
+  assert.equal(activeStoryTurn(session), null)
+
+  // 验证所有前台热路径都不重扫前 1500 条历史事件
+  assert.equal(readSessionStablePrefix(session)?.text, '卡设定')
+  assert.equal(resolveHistoryCompactionBoundary({ chat: { messages: [] }, session }).source, 'none')
+  assert.equal(upgradeReferences(sessionEvents(session)).sequence(42, 3), 42)
+  assert.equal(turnStartIndex(sessionEvents(session), 502), seq502)
+  const adopted = uncommittedRounds(session, { nativeCommits: { 501: true } })
+  assert.equal(adopted.length, 1)
+  assert.equal(adopted[0].turn, 502)
+  assert.equal(adopted[0].assistantText, '新回复')
+  assert.equal(oldEventReads, baselineReads, '追加后前台热路径不得重扫前 1500 条旧事件')
+})
+
+test('createStoryReconciliation 在 chatBackedPlay 下跳过历史窗口与原生 Surface 修复，仅补记尾部未落盘轮次', async () => {
+  const events = [
+    { seq: 0, type: 'turn/start', data: { turn: 2 } },
+    { seq: 1, type: 'user/message', data: { id: 'u-2', role: 'user', content: [{ type: 'text', text: '玩家行动' }], source: { kind: 'user', rpcId: 'r2' } } },
+    { seq: 2, type: 'assistant/message', data: { turn: 2, step: 1, message: { id: 'a-2', role: 'assistant', content: [{ type: 'text', text: '模型正文' }], source: { kind: 'model', provider: 'p', model: 'm' } } } },
+    { seq: 3, type: 'turn/end', data: { turn: 2, reason: { kind: 'completed' } } }
+  ]
+  const session = {
+    id: 'fg-chat-backed',
+    snapshotEvents: () => events,
+    eventAt: seq => events[seq],
+    surface: { nodes: [1, 2] },
+    append() { assert.fail('chatBackedPlay 模式下不得往旧原生 Surface 写 reshadow') }
+  }
+  let windowReads = 0
+  let fullReads = 0
+  const adoptedTurns = []
+  const service = createStoryReconciliation({
+    agentRegistry: new Map(),
+    sessionStore: new Map([['fg-chat-backed', session]]),
+    chatBackedPlay: true,
+    chatForSession: async () => { fullReads++; return null },
+    chatSliceForSession: async (_id, indices) => {
+      assert.deepEqual(indices, [], '只需读取头部元数据')
+      return {
+        chat: { id: 'c1', mode: 'story', _storageRevision: 5, nativeCommits: { 1: true }, suppressedDshTurns: [1] },
+        messageCount: 2000
+      }
+    },
+    readWindow: async () => { windowReads++; return null },
+    updateChat: async () => {},
+    turns: {
+      async finalize(payload) {
+        adoptedTurns.push(payload)
+        return { saved: true, duplicate: false }
+      }
+    }
+  })
+
+  const report = await service.reconcileStory('fg-chat-backed')
+  assert.equal(report.aligned, true)
+  assert.equal(windowReads, 0, '不得读取历史楼层窗口')
+  assert.equal(fullReads, 0, '不得回退读取整份存档')
+  assert.equal(adoptedTurns.length, 1)
+  assert.equal(adoptedTurns[0].turn, 2)
+  assert.equal(adoptedTurns[0].assistantText, '模型正文')
 })

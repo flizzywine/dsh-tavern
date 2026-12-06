@@ -1683,6 +1683,7 @@ export async function apply(ctx) {
       if (session) await synchronizeTemplateHistory(session, chat, session => sessionStore.flush(session))
     },
     prepareTemplateHistory: (before, after) => {
+      if (['story', 'script'].includes(before?.mode || 'story')) return after
       const session = sessionStore.get(before.sessionId) || agentRegistry.get(before.sessionId)?.session
       return session ? prepareTemplateHistory(session, before, after) : after
     },
@@ -3756,7 +3757,8 @@ export async function apply(ctx) {
     shellToolName: process.platform === 'win32' ? 'pwsh' : 'bash'
   })
   const storyReconciliation = createStoryReconciliation({
-    agentRegistry, sessionStore, chatForSession, chatSliceForSession, readWindow: chatPersistence.readWindow, updateChat, turns: turnOrchestrator
+    agentRegistry, sessionStore, chatForSession, chatSliceForSession, readWindow: chatPersistence.readWindow, updateChat, turns: turnOrchestrator,
+    chatBackedPlay: true
   })
   const { reconcileStory, reconcileWhenIdle } = storyReconciliation
   const conversationForks = createConversationForkRuntime({

@@ -1,10 +1,16 @@
 import { producerSource } from './message-source.js'
+import { isCompactionCheckpoint } from './compaction-checkpoint.js'
+const arrayOwnerSession = new WeakMap()
+
 // DSH rc.1 exposes immutable history through snapshotEvents(); older hosts
 // expose events. Keep version differences here, without changing the Session.
 export function sessionEvents(session) {
   if (!session) return []
-  if (typeof session.snapshotEvents === 'function') return session.snapshotEvents()
-  return Array.isArray(session.events) ? session.events : []
+  const list = typeof session.snapshotEvents === 'function'
+    ? session.snapshotEvents()
+    : (Array.isArray(session.events) ? session.events : [])
+  if (Array.isArray(list) && typeof session === 'object') arrayOwnerSession.set(list, session)
+  return list
 }
 
 const arraySeqCache = new WeakMap()
@@ -27,7 +33,12 @@ function createEmptyScanState() {
     anyTurn: false,
     lastTurn: 0,
     lastTurnEnd: 0,
+    lastTurnStartIndex: -1,
+    lastTurnEndIndex: -1,
     lastStep: new Map(),
+    turnStartIndexByTurn: new Map(),
+    turnEndReasonByTurn: new Map(),
+    turnEndList: [],
     hasTurn1Start: false,
     hasTurn1Step1Start: false,
     messageIds: new Set(),
@@ -35,7 +46,10 @@ function createEmptyScanState() {
     compactionCompleted: new Set(),
     compactionReplaced: new Set(),
     compactionSummaries: [],
+    hasCompactionCheckpoint: false,
     hasTemplateEdit: false,
+    stablePrefixEvents: [],
+    lastUpgradeMarker: null,
     eventTypes: new Set(),
     toolCallsByTurn: new Map()
   }
@@ -52,14 +66,24 @@ function advanceScanState(state, events) {
       state.openTurn = turn
       state.openStep = null
       state.anyTurn = true
+      state.lastTurnStartIndex = i
       const numeric = Number(turn)
-      if (Number.isFinite(numeric) && numeric > state.lastTurn) state.lastTurn = numeric
+      if (Number.isFinite(numeric)) {
+        if (numeric > state.lastTurn) state.lastTurn = numeric
+        state.turnStartIndexByTurn.set(numeric, i)
+      }
       if (turn === 1) state.hasTurn1Start = true
     } else if (type === 'turn/end') {
       state.openTurn = null
       state.openStep = null
+      state.lastTurnEndIndex = i
       const numeric = Number(event.data?.turn)
-      if (Number.isFinite(numeric) && numeric > state.lastTurnEnd) state.lastTurnEnd = numeric
+      const reasonKind = event.data?.reason?.kind || ''
+      if (Number.isFinite(numeric)) {
+        if (numeric > state.lastTurnEnd) state.lastTurnEnd = numeric
+        state.turnEndReasonByTurn.set(numeric, reasonKind)
+        state.turnEndList.push({ index: i, seq: event.seq, turn: numeric, reasonKind, event })
+      }
     } else if (type === 'step/start') {
       const step = event.data?.step ?? null
       state.openStep = step
@@ -80,6 +104,8 @@ function advanceScanState(state, events) {
       state.compactionOpen = false
     } else if (type === 'compaction/summary') {
       if (event.data?.compactionId !== undefined) state.compactionSummaries.push(event.data.compactionId)
+    } else if (type === 'dsh-tavern/session-upgrade-v1' && event.data?.version === 1) {
+      state.lastUpgradeMarker = event
     } else if (type === 'tool/call' || type === 'tool/result') {
       const turn = event.data?.turn
       if (turn !== undefined && turn !== null) {
@@ -95,7 +121,13 @@ function advanceScanState(state, events) {
       const id = event.data?.id
       if (id !== undefined && id !== null) {
         state.messageIds.add(id)
-        if (typeof id === 'string' && id.startsWith('tavern-template-edit:')) state.hasTemplateEdit = true
+        if (typeof id === 'string') {
+          if (id.startsWith('tavern-template-edit:')) state.hasTemplateEdit = true
+          if (id.startsWith('tavern-session-prefix:')) state.stablePrefixEvents.push(event)
+        }
+      }
+      if (!state.hasCompactionCheckpoint && isCompactionCheckpoint(event)) {
+        state.hasCompactionCheckpoint = true
       }
       if (event.surfaceOp?.op === 'replace' && event.data?.source?.compactionId !== undefined) {
         state.compactionReplaced.add(event.data.source.compactionId)
@@ -129,9 +161,10 @@ export function sessionScanState(sessionOrEvents, providedEvents) {
   const isArrayInput = Array.isArray(sessionOrEvents)
   const events = isArrayInput ? sessionOrEvents : (providedEvents ?? sessionEvents(sessionOrEvents))
   if (!Array.isArray(events)) return createEmptyScanState()
-  const useSessionCache = !isArrayInput && sessionOrEvents && typeof sessionOrEvents === 'object'
+  const owner = isArrayInput ? arrayOwnerSession.get(events) : (sessionOrEvents && typeof sessionOrEvents === 'object' ? sessionOrEvents : null)
+  const useSessionCache = Boolean(owner)
   const store = useSessionCache ? sessionScanCache : arrayScanCache
-  const key = useSessionCache ? sessionOrEvents : events
+  const key = useSessionCache ? owner : events
   let state = store.get(key)
   if (!state || !isPrefixContinuation(events, state)) {
     state = createEmptyScanState()
@@ -358,7 +391,12 @@ function cloneScanState(source) {
     anyTurn: source.anyTurn,
     lastTurn: source.lastTurn,
     lastTurnEnd: source.lastTurnEnd,
+    lastTurnStartIndex: source.lastTurnStartIndex,
+    lastTurnEndIndex: source.lastTurnEndIndex,
     lastStep: new Map(source.lastStep),
+    turnStartIndexByTurn: new Map(source.turnStartIndexByTurn),
+    turnEndReasonByTurn: new Map(source.turnEndReasonByTurn),
+    turnEndList: source.turnEndList.slice(),
     hasTurn1Start: source.hasTurn1Start,
     hasTurn1Step1Start: source.hasTurn1Step1Start,
     messageIds: new Set(source.messageIds),
@@ -366,7 +404,10 @@ function cloneScanState(source) {
     compactionCompleted: new Set(source.compactionCompleted),
     compactionReplaced: new Set(source.compactionReplaced),
     compactionSummaries: source.compactionSummaries.slice(),
+    hasCompactionCheckpoint: source.hasCompactionCheckpoint,
     hasTemplateEdit: source.hasTemplateEdit,
+    stablePrefixEvents: source.stablePrefixEvents.slice(),
+    lastUpgradeMarker: source.lastUpgradeMarker,
     eventTypes: new Set(source.eventTypes),
     toolCallsByTurn
   }

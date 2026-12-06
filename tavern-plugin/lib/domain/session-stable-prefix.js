@@ -1,7 +1,7 @@
 import { promptSection, promptSectionBody } from './prompt-section.js'
 import { sessionVariableDirectorySection } from './session-variable-directory.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
-import { ensureSessionSystemHead, matchesEventType, sessionEvents, appendSessionEvent } from './session-events.js'
+import { ensureSessionSystemHead, matchesEventType, sessionEvents, sessionScanState, appendSessionEvent } from './session-events.js'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { createDurableFilePromotion } from '../durable-file-promotion.js'
@@ -133,7 +133,7 @@ export function withoutLongTermPreference(value) {
 export function readSessionStablePrefix(session) {
   if (!session) return null
   let legacy = null, fixed = null
-  for (const event of sessionEvents(session)) {
+  for (const event of sessionScanState(session).stablePrefixEvents) {
     const record = messageRecord(event)
     if (!record) continue
     if (hasReleasedSnapshot(record.message) || typeof record.message.source.fixedSystemText === 'string') {
@@ -178,7 +178,7 @@ export async function ensureSessionStablePrefix(session, text, storage, revision
     return messageRecord(appendSessionEvent(session, 'user/message', message, { surfaceOp: 'append' }))
   }
   if (existing) {
-    const activeLegacy = sessionEvents(session).find(event => messageRecord(event)?.message.content.length && session.surface?.nodes.includes(event.seq))
+    const activeLegacy = sessionScanState(session).stablePrefixEvents.find(event => messageRecord(event)?.message.content.length && session.surface?.nodes.includes(event.seq))
     const needsSnapshot = !hasReleasedSnapshot(existing.message)
     if (needsSnapshot || activeLegacy) {
       // Old EJS prefixes used the saved play-card snapshot at the request boundary.
