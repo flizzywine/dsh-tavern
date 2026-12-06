@@ -1043,15 +1043,16 @@ const DIRECTOR_SYSTEM = [
   '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感）。',
   '游戏的时间、日程、好感、金钱、体力、生理周期与阶段解锁全部由程序模拟，你不要自己算数字。',
   '严格按本轮末尾给出的「当前关系阶段」把握分寸感，不要跨阶段越界。',
-  '【你的 7 个基础工具 + 1 个临时工具壳（共 8 个）】',
+  '【你的 8 个基础常驻工具 + 1 个临时工具壳】',
   '1. self_act({ actor, action, target?, detail? })：自身行动（换地点 action="move"，其余任意自由动作直接写中文）。',
   '2. item_act({ actor, action, target?, detail? })：物品互动（用/送道具 action="use"，其余自由描写）。',
   '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
   '4. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
-  '6. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
-  '7. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest）。',
+  '6. speak({ speech, mood, narration? })：面对面开口说话——输出简短神态旁白（可选）与林微的台词（30~100字）。',
+  '7. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（可自然带上 emoji 表情，可连发 1~2 条短消息；线上发微信只用此工具，不要用 speak）。',
+  '8. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
+  '9. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
 ].join('\n')
 
 const CHOICE_ADVISOR_SYSTEM = [
@@ -1319,7 +1320,7 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
   const summary = held.map((m) => `（${m.time}）「${m.text}」`).join('；')
   const persistedPrompt = [
     ...diff.blocks,
-    `[挂载 · 手机微信未读消息送达]\n你刚忙完回到【${linweiScene.label}】（${sch.activity}），拿起手机看到了主角之前发来的未读微信：${summary}\n请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 补回微信（可自然带上 emoji 表情，切勿调用 speak）。`,
+    `【微信未读消息送达】你刚忙完回到【${linweiScene.label}】（${sch.activity}），拿起手机看到了主角之前发来的未读微信：${summary}\n请直接调用 phone_reply({ content, emoji?, mood? }) 补回微信（可自然带上 emoji 表情，切勿调用 speak）。`,
   ].filter(Boolean).join('\n')
 
   let resText = ''
@@ -1391,20 +1392,39 @@ export function apply(ctx) {
       { name: 'item_act', description: '对物品行动（use 使用/赠送道具，或任意自由互动）', parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] }, execute: async (args) => runPhysical(args) },
       { name: 'social_act', description: '两人间的肢体或社交动作（pat / hold_hand / hug 或自由动作）', parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' }, detail: { type: 'string' } }, required: ['action'] }, execute: async (args) => runPhysical(args) },
       {
-        name: 'use_scene_tool', description: '调用本轮末尾由各子系统临时注册的工具',
+        name: 'phone_reply',
+        description: '林微通过随身手机微信给主角发/回消息（可带 emoji 表情，不触发面对面主舞台气泡）',
+        parameters: {
+          type: 'object',
+          properties: {
+            content: { type: 'string' },
+            emoji: { type: 'string' },
+            mood: { type: 'string', enum: Object.keys(MOODS) },
+          },
+          required: ['content'],
+        },
+        execute: async (args) => {
+          const slot = getSlot()
+          if (!slot) return { ok: false, error: '当前没有活跃回合' }
+          const content = String(args?.content || args?.text || '').trim().slice(0, 140)
+          const emoji = String(args?.emoji || '').trim().slice(0, 8)
+          if (!content && !emoji) return { ok: false, error: '消息内容和表情不能同时为空' }
+          if (MOODS[args?.mood]) slot.state.mood = args.mood
+          if (Array.isArray(slot.phoneReplies)) {
+            slot.phoneReplies.push({ text: content, emoji })
+            return { ok: true, sent: slot.phoneReplies.length }
+          }
+          const replyHM = formatClock(slot.state.timeMinutes).slice(0, 5)
+          slot.state.phoneMessages = [...(slot.state.phoneMessages || []), { id: `m-r-${Date.now() % 10000}`, from: '林微', to: '你', time: replyHM, text: content, ...(emoji ? { emoji } : {}) }].slice(-20)
+          return { ok: true, sent: 1 }
+        },
+      },
+      {
+        name: 'use_scene_tool', description: '调用临时挂载的场景工具、到点日程或阶段任务工具',
         parameters: { type: 'object', properties: { tool: { type: 'string' }, params: { type: 'object' } }, required: ['tool'] },
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false, error: '当前没有活跃回合' }
-          if (args.tool === 'reply_msg' && Array.isArray(slot.phoneReplies)) {
-            const p = args.params || args
-            const content = String(p.content || p.text || '').trim().slice(0, 140)
-            const emoji = String(p.emoji || '').trim().slice(0, 8)
-            if (!content && !emoji) return { ok: false, error: '消息内容和表情不能同时为空' }
-            if (MOODS[p.mood]) slot.state.mood = p.mood
-            slot.phoneReplies.push({ text: content, emoji })
-            return { ok: true, sent: slot.phoneReplies.length }
-          }
           const def = getActiveDynamicTools(slot.state).find((t) => t.name === args.tool)
           if (!def) { const msg = `当前没有可用临时工具「${args.tool}」`; slot.rejected.push(msg); return { ok: false, error: msg } }
           const next = structuredClone(slot.state)
@@ -1646,7 +1666,7 @@ export function apply(ctx) {
         const persistedPrompt = [
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
-          `[挂载 · 手机微信回复通道]\n${heldLine}主角通过手机微信给你发来消息：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak，这是线上发微信不是面对面说话）。`,
+          `【收到微信消息】${heldLine}主角通过微信给你发来：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请直接调用 phone_reply({ content, emoji?, mood? }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak）。`,
         ].filter(Boolean).join('\n')
 
         let resText = ''
