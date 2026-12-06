@@ -633,7 +633,8 @@ export function projectChatBackedPlayMessages({
   frame,
   staged,
   turn,
-  rawUserText = ''
+  rawUserText = '',
+  stagedTurnContext = []
 } = {}) {
   const split = splitCurrentTurnFromRequestMessages(messages)
   if (!split) return null
@@ -654,10 +655,14 @@ export function projectChatBackedPlayMessages({
   })
   if (historyMessages === null) return null
 
+  const combinedTurnContext = Array.isArray(stagedTurnContext) && stagedTurnContext.length > 0
+    ? [...stagedTurnContext, ...split.rawTurnContext]
+    : split.rawTurnContext
+
   const turnContext = projectSelfContainedTurnContext({
     frame,
     session,
-    turnContextMessages: split.rawTurnContext
+    turnContextMessages: combinedTurnContext
   })
 
   const prefixMessages = [

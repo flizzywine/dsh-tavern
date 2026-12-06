@@ -4,6 +4,7 @@ import { sessionEvents } from './session-events.js'
 import { inputKind } from './session-turn-input.js'
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
 import { ensureMessageUid, legacyMessageUid } from './message-uid.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 
 function str(value) { return typeof value === 'string' ? value : value == null ? '' : String(value) }
 function integer(value, minimum = 0) {
@@ -427,6 +428,11 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
         clearTurnReferences(current, latest.selected)
         preserveSplitRoundMarkers(current, latest.selected, removed)
         current.messages = current.messages.filter((_, index) => !removed.has(index))
+        if (current.compaction) {
+          const trimmed = trimChatCompactionForTurn(current.compaction, null, current.messages)
+          if (trimmed) current.compaction = trimmed
+          else delete current.compaction
+        }
         current.tavernHelperLifecycleRevision = Math.max(0, Number(current.tavernHelperLifecycleRevision) || 0) + 1
         current.messageDeletion = {
           version: 1, id: operationId, at: Date.now(), status: 'pending', deletedCount: removed.size, items: auditItems,

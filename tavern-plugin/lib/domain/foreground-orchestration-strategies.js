@@ -525,8 +525,11 @@ export function createNativePlayOrchestrationStrategy(options) {
           worldbookSection.text = virtualWorldbookPromptText(worldbookPrefix)
         }
         agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText)
-        const adapted = options.appendFrame({ messages: agentMessages, frame: prepared.frame, step: payload.step, session: payload.agent?.session })
-        agentMessages = adapted.messages
+        const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
+        const adapted = keepOffSurface
+          ? options.appendFrame({ messages: [], frame: prepared.frame, step: payload.step, session: null })
+          : options.appendFrame({ messages: agentMessages, frame: prepared.frame, step: payload.step, session: payload.agent?.session })
+        if (!keepOffSurface) agentMessages = adapted.messages
         options.recordFrame(sessionId, prepared.frame, adapted.receipt)
         frozenTurnContexts.set(sessionId, {
           turn: Math.max(0, Number(payload.turn) || 0),
@@ -534,6 +537,8 @@ export function createNativePlayOrchestrationStrategy(options) {
           session: payload.agent?.session,
           frame: prepared.frame,
           rawUserText,
+          keepOffSurface,
+          stagedTurnContext: keepOffSurface ? (Array.isArray(adapted.messages) ? adapted.messages.slice() : []) : [],
           projectedTurn: null
         })
       } else if (str(prepared.text).trim() !== '') {
@@ -660,7 +665,8 @@ export function createNativePlayOrchestrationStrategy(options) {
           frame: turnContext.frame,
           staged: turnContext,
           turn: staged.turn,
-          rawUserText: turnContext.rawUserText
+          rawUserText: turnContext.rawUserText,
+          stagedTurnContext: turnContext.stagedTurnContext || []
         })
       : null
     const regeneratedMessages = chatProjected !== null ? chatProjected : projectRegenerationRequestMessages(baseVisible)
@@ -917,8 +923,20 @@ export function createNativePlayOrchestrationStrategy(options) {
     return assembly
   }
 
+  function stageTurnContext(sessionId, extraMessages = []) {
+    const entry = frozenTurnContexts.get(str(sessionId))
+    if (!entry || !Array.isArray(extraMessages) || extraMessages.length === 0) return false
+    entry.stagedTurnContext = [...(entry.stagedTurnContext || []), ...extraMessages]
+    entry.projectedTurn = null
+    return true
+  }
+
+  function keepsTransientFramesOffSurface(sessionId) {
+    return frozenTurnContexts.get(str(sessionId))?.keepOffSurface === true
+  }
+
   const pureWritingTurn = sessionId => Boolean(stagedRequests.get(sessionId)?.pureWriter)
-  return Object.freeze({ kind: 'native-play', prepareStep, prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection, recordSystemSections, systemSectionsFor, pureWritingTurn })
+  return Object.freeze({ kind: 'native-play', prepareStep, prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection, recordSystemSections, systemSectionsFor, pureWritingTurn, stageTurnContext, keepsTransientFramesOffSurface })
 }
 
 export function createForegroundOrchestrationStrategies(options) {
@@ -953,5 +971,5 @@ export function createForegroundOrchestrationStrategies(options) {
     return await nativePlay.assembleSystemPrompt(assembly, input)
   }
 
-  return Object.freeze({ prepareStep, prepareWritingRequest: nativePlay.prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection: nativePlay.stageWorldbookSection, recordSystemSections: nativePlay.recordSystemSections, systemSectionsFor: nativePlay.systemSectionsFor, pureWritingTurn: nativePlay.pureWritingTurn })
+  return Object.freeze({ prepareStep, prepareWritingRequest: nativePlay.prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection: nativePlay.stageWorldbookSection, recordSystemSections: nativePlay.recordSystemSections, systemSectionsFor: nativePlay.systemSectionsFor, pureWritingTurn: nativePlay.pureWritingTurn, stageTurnContext: nativePlay.stageTurnContext, keepsTransientFramesOffSurface: nativePlay.keepsTransientFramesOffSurface })
 }

@@ -37,6 +37,7 @@ export const sessionStateHeaderFields = Object.freeze([
   'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization',
   'regenRecovery.targetMessageUid', 'regenRecovery.unansweredTail', 'regenRecovery.storyTurn',
   'regenRecovery.temporaryReplacingTurn', 'regenRecovery.damperOutcome', 'regenRecovery.candidateFrame.source.narrativeDamperOutcome',
+  'compaction.throughTurn', 'compaction.throughMessageUid', 'compaction.updatedAt',
   'importHistory', 'rollbackUndo', 'pendingMvuSettlement'
 ])
 
@@ -86,6 +87,13 @@ export function projectChatSessionState(chat, options = {}) {
   }
   if (chat.importHistory) selected.importHistory = {
     rescue: Boolean(chat.importHistory.rescue), operationId: chat.importHistory.operationId
+  }
+  if (chat.compaction && typeof chat.compaction === 'object') {
+    selected.compaction = {
+      ...(Number.isSafeInteger(Number(chat.compaction.throughTurn)) ? { throughTurn: Number(chat.compaction.throughTurn) } : {}),
+      ...(typeof chat.compaction.throughMessageUid === 'string' ? { throughMessageUid: chat.compaction.throughMessageUid } : {}),
+      ...(Number.isFinite(Number(chat.compaction.updatedAt)) ? { updatedAt: Number(chat.compaction.updatedAt) } : {})
+    }
   }
   if (chat.rollbackUndo) {
     const saved = chat.rollbackUndo

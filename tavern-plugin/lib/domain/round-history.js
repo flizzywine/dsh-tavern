@@ -32,6 +32,7 @@ import { commitRegeneratedRound, createRegeneratedRoundHandoff } from './regener
 import { compactUserInput, frameUserInput } from './agent-input-frame.js'
 import { legacyMessageUid } from './message-uid.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -490,6 +491,13 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const suppressed = Array.isArray(chat.suppressedDshTurns) ? [...chat.suppressedDshTurns, hiddenTurn] : [hiddenTurn]
     if (Number.isSafeInteger(regeneratedVisibleTurn) && regeneratedVisibleTurn > 0) suppressed.push(regeneratedVisibleTurn)
     chat.suppressedDshTurns = [...new Set(suppressed)].sort((left, right) => left - right)
+    if (chat.compaction) {
+      const remaining = Array.isArray(chat.messages) && chat.messages.length > 0 ? chat.messages : null
+      const maxTurn = Number.isSafeInteger(Number(undo?.turn)) && Number(undo.turn) > 0 ? Number(undo.turn) - 1 : null
+      const trimmed = trimChatCompactionForTurn(chat.compaction, maxTurn, remaining)
+      if (trimmed) chat.compaction = trimmed
+      else delete chat.compaction
+    }
   }
 
   function readyRollbackUndo(undo, chat, session, storageRevision) {
@@ -809,6 +817,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       const row = { role: 'assistant', ...prose, native: true, turn: storyTurn, ts: Date.now(), swipeId: 0,
         swipes: [prose.projectionText],
         ...(oldRow?.nativeAnchor ? { nativeAnchor: cloneJsonLike(oldRow.nativeAnchor) } : {}),
+        ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
+        ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {}) }
       const candidateVariables = Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables
       if (candidateVariables !== undefined) row.variables = [cloneJsonLike(candidateVariables)]

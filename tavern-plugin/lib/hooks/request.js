@@ -1,6 +1,6 @@
 import { virtualWorldbookRestoreRefs } from '../domain/worldbook-virtual-surface.js'
 import { worldbookContextDelta } from '../domain/worldbook-context-delta.js'
-import { normalizeProviderOverflow } from '../domain/provider-overflow.js'
+import { isContextOverflow, normalizeProviderOverflow } from '../domain/provider-overflow.js'
 import { synchronizeBodyEdits } from '../domain/body-editor.js'
 import { randomUUID } from 'node:crypto'
 import { promptSection } from '../domain/prompt-section.js'
@@ -48,6 +48,7 @@ export function registerRequestHooks({
   projectWorldbookRecovery,
   chatForSession,
   chatHeaderForSession = chatForSession,
+  chatOverflowCompaction,
   ctx,
   foregroundStrategies,
   openingRequest,
@@ -64,6 +65,30 @@ export function registerRequestHooks({
     if (!requestPerformance || sessionId === '' || backgroundAgentRunner.owns(sessionId)) return await next()
     return await requestPerformance.run('generateRequest', sessionId, () => next())
   })
+
+  // 前台 story/script 上下文溢出时，在 Chat 侧直接执行强制压缩并触发重试，
+  // 不依赖 DSH 宿主检查 session.surface.replaceGeneration。
+  if (typeof chatOverflowCompaction === 'function') {
+    const overflowAttempts = new Map()
+    ctx.on('agent/request-error', async function (payload, next) {
+      const sessionId = payload?.agent?.session?.id
+      if (!sessionId || backgroundAgentRunner.owns(sessionId) || !isContextOverflow(payload?.failure)) return await next()
+      const head = await chatHeaderForSession(sessionId, ['mode'])
+      if (!head || !['story', 'script'].includes(head.mode)) return await next()
+      const key = `${sessionId}:${Number(payload.turn) || 0}`
+      const used = overflowAttempts.get(key) || 0
+      if (used >= 2) return await next()
+      overflowAttempts.set(key, used + 1)
+      if (overflowAttempts.size > 64) overflowAttempts.delete(overflowAttempts.keys().next().value)
+      try {
+        const result = await chatOverflowCompaction(sessionId, { agent: payload.agent, signal: payload.signal })
+        if (result?.changed) return { kind: 'retry' }
+      } catch (error) {
+        console.warn('dsh-tavern: Chat 侧溢出强制压缩失败', sessionId, error?.message || error)
+      }
+      return await next()
+    }, { prepend: true })
+  }
 
   ctx.on('agent/request-error', tavernRetryLimiter.handle, { prepend: true })
   // Registered last with prepend, so it runs first: the retry limiter and DSH's
@@ -115,9 +140,20 @@ export function registerRequestHooks({
     // Turn preparation waits for the preceding settlement and may also persist
     // a new worldbook state. Both projections need the post-preparation snapshot.
     const firstMvuStep = Number(payload.step) === 1 && chat?.mvu?.enabled === true
-    const currentChat = projectWorldbookRecovery || firstMvuStep ? await stage('prep.chatRead', () => chatForSession(sessionId)) : chat
-    const recovered = await stage('prep.worldbookRecovery', () => appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery }))
-    const withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered })
+    const offSurface = foregroundStrategies.keepsTransientFramesOffSurface?.(sessionId) === true
+    const currentChat = (!offSurface && projectWorldbookRecovery) || firstMvuStep ? await stage('prep.chatRead', () => chatForSession(sessionId)) : chat
+    // 前台游玩启用 off-surface 投影时，全量生效世界书已由当轮自包含投影提供，无需从旧 surface 恢复；
+    // variable-changes 同样暂存至当轮内存尾部注入，不写入原生 session.surface。
+    const recovered = offSurface
+      ? prepared
+      : await stage('prep.worldbookRecovery', () => appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery }))
+    let withChanges = recovered
+    if (offSurface) {
+      const stagedVar = appendVariableChanges({ chat: currentChat, payload, decision: { kind: 'enter', messages: [] } })
+      if (stagedVar.messages.length > 0) foregroundStrategies.stageTurnContext?.(sessionId, stagedVar.messages)
+    } else {
+      withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered })
+    }
     if (chat?.mode === 'card' && Number(payload.step) === 1 &&
         (await workbenchTaskForChat?.(chat))?.inherit.memory === false) return withChanges
     try { return await stage('prep.cardMemory', () => cardMemory.appendRecall({ chat, payload, decision: withChanges })) }
