@@ -1,7 +1,7 @@
 import { isScopedMessages, presentMessages } from './scoped-messages.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { randomUUID } from 'node:crypto'
-import { openTurnStep, sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents, sessionScanState, sessionSurfaceEvents } from './session-events.js'
 import { agentForSession } from './agent-lookup.js'
 import { createRoundAnchorResolver, validAnchor } from './round-anchor.js'
 import { isCompactionCheckpoint } from './compaction-checkpoint.js'
@@ -13,12 +13,12 @@ const textOf = message => (message?.content || []).filter(block => block.type ==
 // A player row is followed by its round's reply row, which records where the
 // round's input sits natively (round-anchor.js). Rows saved before anchors
 // existed fall back to matching by text.
-function anchoredInputs(events, nodes) {
+function anchoredInputs(session, nodes) {
   let resolve = null
   return function anchoredInput(messages, index) {
     const anchor = messages[index]?.role === 'user' ? messages[index + 1]?.nativeAnchor : null
     if (!validAnchor(anchor)) return -1
-    resolve ??= createRoundAnchorResolver({ events, nodes: nodes.map(event => event.seq) })
+    resolve ??= createRoundAnchorResolver({ events: sessionEvents(session), nodes: nodes.map(event => event.seq) })
     const resolved = resolve(anchor)
     const at = resolved && resolved.input !== null ? nodes.findIndex(event => event.seq === resolved.input) : -1
     // A round inside compacted history resolves to the checkpoint: it has no own input left.
@@ -28,9 +28,8 @@ function anchoredInputs(events, nodes) {
 
 /** Journal a template rewrite against its exact existing native message; never edit old events. */
 export function prepareTemplateHistory(session, before, after) {
-  const events = sessionEvents(session), bySeq = new Map(events.map(event => [event.seq, event]))
-  const nodes = (session.surface?.nodes || []).map(seq => bySeq.get(seq)).filter(Boolean)
-  const anchoredInput = anchoredInputs(events, nodes)
+  const nodes = sessionSurfaceEvents(session)
+  const anchoredInput = anchoredInputs(session, nodes)
   // Index each active message once. Archived/unmatched chat rows must not
   // repeatedly rescan the entire remaining surface either.
   const positions = new Map()
@@ -74,9 +73,8 @@ export function prepareTemplateHistory(session, before, after) {
 
 /** Bounded history: align its contiguous recent rows from the end of the surface. */
 function markRecentInputRewrites(session, messages) {
-  const events = sessionEvents(session), bySeq = new Map(events.map(event => [event.seq, event]))
-  const nodes = (session.surface?.nodes || []).map(seq => bySeq.get(seq)).filter(Boolean)
-  const anchoredInput = anchoredInputs(events, nodes)
+  const nodes = sessionSurfaceEvents(session)
+  const anchoredInput = anchoredInputs(session, nodes)
   let cursor = nodes.length - 1
   for (let index = messages.length - 1; index >= 0 && Object.hasOwn(messages, String(index)); index--) {
     const message = messages[index]
@@ -96,15 +94,14 @@ function markRecentInputRewrites(session, messages) {
 }
 
 /** Undo template edits that overwrote a compaction checkpoint (#202): restore the summary it was written with. */
-function restoreCompactionCheckpoints(session, events) {
+function restoreCompactionCheckpoints(session) {
   const templateCheckpoint = event => isCompactionCheckpoint(event) && String(event.data?.id || '').startsWith(EDIT_PREFIX)
-  if (!events.some(templateCheckpoint)) return false
-  const bySeq = new Map(events.map(event => [event.seq, event]))
+  if (!sessionScanState(session).hasTemplateEdit) return false
   let changed = false
   for (const seq of [...(session.surface?.nodes || [])]) {
-    let event = bySeq.get(seq)
+    let event = sessionEventAt(session, seq)
     if (!templateCheckpoint(event)) continue
-    while (templateCheckpoint(event)) event = bySeq.get(event.sourceEventSeqs?.[0])
+    while (templateCheckpoint(event)) event = sessionEventAt(session, event.sourceEventSeqs?.[0])
     if (!isCompactionCheckpoint(event)) continue
     replaceSessionSurface(session, 'user/message', event.data, { start: seq, end: seq, sourceEventSeqs: [seq] })
     changed = true
@@ -121,7 +118,7 @@ function restoreCompactionCheckpoints(session, events) {
  * belong to the turn being prepared.
  */
 export async function synchronizeTemplateHistory(session, chat, flush) {
-  const restored = restoreCompactionCheckpoints(session, sessionEvents(session))
+  const restored = restoreCompactionCheckpoints(session)
   const rows = presentMessages(chat.messages)
   if (rows.some(message => message?.templateInputSource)) {
     if (isScopedMessages(chat.messages)) markRecentInputRewrites(session, chat.messages)
@@ -132,14 +129,14 @@ export async function synchronizeTemplateHistory(session, chat, flush) {
     if (restored) await flush(session)
     return
   }
-  const events = sessionEvents(session)
-  const idle = openTurnStep(events).turn === null && (agentForSession(session)?.phase?.kind ?? 'idle') === 'idle'
-  const ids = new Set(events.map(event => event.type === 'assistant/message' ? event.data.message?.id : event.data?.id))
+  const scan = sessionScanState(session)
+  const idle = scan.openTurn === null && (agentForSession(session)?.phase?.kind ?? 'idle') === 'idle'
+  const ids = scan.messageIds
   let changed = restored
   for (const message of edited) {
     const edit = message.templateHistoryEdit
     if (ids.has(edit.id) || !session.surface?.nodes.includes(edit.seq) || (edit.role === 'assistant' && !idle)) continue
-    const target = events.find(event => event.seq === edit.seq)
+    const target = sessionEventAt(session, edit.seq)
     if (isCompactionCheckpoint(target)) continue
     const original = target.type === 'assistant/message' ? target.data.message : target.data
     let replaced = false

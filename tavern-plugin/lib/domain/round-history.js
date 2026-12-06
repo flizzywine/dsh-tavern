@@ -3,7 +3,7 @@ import { replaceSessionSurface } from './session-surface-mutations.js'
 import { canUndoRollback, canUndoRollbackForChat, restoreSurface, preflightSurfaceRestore, unchangedSinceRollback } from './surface-restoration.js'
 import { createRollbackProjection } from './rollback-projection.js'
 import { closeBodyOperationAsTerminal, isUncommittedBodyPlaceholder, retireUncommittedBodyPlaceholders } from './story-timeline.js'
-import { releaseOpeningTurn, sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, releaseOpeningTurn, sessionEvents } from './session-events.js'
 import { randomUUID } from 'node:crypto'
 import { createRegenerationRecovery } from './regeneration-recovery.js'
 import { isDeepStrictEqual } from 'node:util'
@@ -609,8 +609,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     // 游玩模式走权威 Chat 投影，不再对原生 session.surface 做 replace 预演。
     const chatOnlyPlay = isChatBackedPlay(chat)
     if (!chatOnlyPlay && !appending && session.header?.version >= 3 && !replacementVerified.has(session)) {
-      const preview = session.constructor.fromRestore(session.id, structuredClone(sessionEvents(session)), structuredClone(session.header), session.inheritedEventCount, 'detached')
-      try {
+      const preview = createDetachedSessionPreview(session)
+      if (preview) try {
         replaceSessionSurface(preview, 'assistant/message', {
           turn: oldTurn, step: 1,
           message: { id: randomUUID(), role: 'assistant', content: [{ type: 'text', text: msgs0[oldAssistantIndex].text }], source: oldSource }

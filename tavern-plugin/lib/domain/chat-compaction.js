@@ -15,7 +15,7 @@ import {
   storyVolumePlan
 } from './story-compaction.js'
 import { isCompactionCheckpoint } from './compaction-checkpoint.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt } from './session-events.js'
 import { promptSection } from './prompt-section.js'
 
 const COMPACTION_VERSION = 1
@@ -107,11 +107,9 @@ export function migrateSessionCompactionToChat(chat, session) {
   }
 
   const nodes = Array.isArray(session?.surface?.nodes) ? session.surface.nodes : []
-  const events = sessionEvents(session)
-  const bySeq = new Map(events.filter(ev => Number.isSafeInteger(Number(ev?.seq))).map(ev => [Number(ev.seq), ev]))
   let checkpointEvent = null
   for (let i = nodes.length - 1; i >= 0; i -= 1) {
-    const ev = bySeq.get(Number(nodes[i]))
+    const ev = sessionEventAt(session, nodes[i])
     if (isCompactionCheckpoint(ev)) { checkpointEvent = ev; break }
   }
   const checkpointData = checkpointEvent?.data || boundary.summaryMessage

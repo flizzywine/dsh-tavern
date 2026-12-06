@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createSessionSurfaceMutator } from './session-surface-mutations.js'
-import { sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents } from './session-events.js'
 import { inputKind } from './session-turn-input.js'
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
 import { ensureMessageUid, legacyMessageUid } from './message-uid.js'
@@ -362,8 +362,9 @@ function preserveSplitRoundMarkers(chat, selected, removed) {
 }
 
 function detached(session) {
-  if (typeof session?.constructor?.fromRestore !== 'function') throw new Error('当前会话不支持删除预演')
-  return session.constructor.fromRestore(session.id, structuredClone(sessionEvents(session)), structuredClone(session.header), session.inheritedEventCount, 'detached')
+  const preview = createDetachedSessionPreview(session)
+  if (!preview) throw new Error('当前会话不支持删除预演')
+  return preview
 }
 
 export function createMessageDeletion({ chats, sessions, activity, view, sessionPatch, chatBackedPlay = false }) {

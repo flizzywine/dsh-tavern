@@ -1,6 +1,6 @@
 import { promptSection } from './prompt-section.js'
 import { createHash } from 'node:crypto'
-import { sessionEvents } from './session-events.js'
+import { sessionSurfaceEvents } from './session-events.js'
 import { sessionStablePrefixSections, stableSectionBody } from './session-stable-prefix.js'
 import { isProducerSource } from './message-source.js'
 
@@ -23,8 +23,7 @@ export function cardSystemPromptText(text) {
  * was rewound or compacted away must be resent.
  */
 export function liveContextUpdate(session, field, pendingMessages = []) {
-  const events = new Map(sessionEvents(session).map(event => [event.seq, event]))
-  const messages = (session?.surface?.nodes || []).map(seq => events.get(seq))
+  const messages = sessionSurfaceEvents(session)
     .filter(event => event?.type === 'user/message').map(event => event.data).concat(pendingMessages)
   let live = null
   for (const message of messages) {

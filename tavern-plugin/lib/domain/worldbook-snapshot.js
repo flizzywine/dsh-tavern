@@ -1,5 +1,5 @@
 import { promptSection } from './prompt-section.js'
-import { sessionEvents } from './session-events.js'
+import { sessionSurfaceEvents } from './session-events.js'
 import { isProducerSource } from './message-source.js'
 
 // Entries are already rendered. Only structural tags spanning entry boundaries
@@ -39,8 +39,7 @@ function renderDelta(entries, changed) {
 // Surface, not Chat read/cooldown records, is the reusable version authority.
 // Rewinding or compacting a node removes its entries from this derived index.
 export function worldbookSnapshot(session, entries, pendingMessages = []) {
-  const events = typeof session?.eventAt === 'function' ? null : new Map(sessionEvents(session).map(event => [event.seq, event]))
-  const messages = (session?.surface?.nodes || []).map(seq => events ? events.get(seq) : session.eventAt(seq))
+  const messages = sessionSurfaceEvents(session)
     .filter(event => event?.type === 'user/message').map(event => event.data).concat(pendingMessages)
   const visible = new Map()
   for (const message of messages) {

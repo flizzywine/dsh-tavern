@@ -1,5 +1,5 @@
 import { storyEventTurn } from './session-upgrade-references.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents } from './session-events.js'
 import { assistantResultForTurn } from './session-turn-result.js'
 import { inputEventForTurn, isFailedTurnEnd } from './session-turn-input.js'
 import { roundAnchor } from './round-anchor.js'
@@ -49,9 +49,8 @@ function surfaceShowsText(session, nodes, wanted) {
   const compact = value => String(value ?? '').replace(/\s+/g, '')
   const target = compact(wanted)
   if (target === '') return false
-  const events = sessionEvents(session)
   for (const seq of nodes) {
-    const event = events.find(item => Number(item.seq) === Number(seq))
+    const event = sessionEventAt(session, seq)
     if (!event || event.type !== 'assistant/message') continue
     if (compact(contentText(event.data?.message)) === target) return true
   }

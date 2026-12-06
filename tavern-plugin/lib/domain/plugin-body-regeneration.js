@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { computeSceneTarget } from './scene-illustration.js'
-import { sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents, sessionScanState } from './session-events.js'
 import { isNewPlayerInput } from './session-turn-input.js'
 import { regenerationProjection, applyRegenerationProjection, failedTurnReplayAvailability, surfaceTurnOfSeq } from './rollback-surface.js'
 import { assertPluginRegenerationTarget } from './last-round-replacement.js'
@@ -124,7 +124,7 @@ export function createPluginBodyRegeneration(deps) {
       delete materials.digest
       materials.digest = createHash('sha256').update(JSON.stringify(materials)).digest('hex')
       if (failedMode && textVersion !== undefined && textVersion !== materials.target?.textVersion) throw error('TAVERN_PLUGIN_STALE_VERSION', '失败输入版本已经变化')
-      const bodyTurn = failedMode ? sessionEvents(session).reduce((highest, event) => event.type === 'turn/start' ? Math.max(highest, Number(event.data?.turn) || 0) : highest, 0) + 1 : oldTurn
+      const bodyTurn = failedMode ? sessionScanState(session).lastTurn + 1 : oldTurn
       signal?.throwIfAborted()
       // Validate native replacement support before a paid request, on an isolated session.
       const projectionData = { turn: bodyTurn, step: 1, message: { id: 'tavern-plugin-regen:' + operationId, role: 'assistant',
@@ -134,10 +134,8 @@ export function createPluginBodyRegeneration(deps) {
         input: { id: 'tavern-plugin-regen-input:' + operationId, role: 'user', content: projectPlayerContent(failed.inputAttachments, failedInput), source: { kind: 'user' } } }
         : saveOnly ? { kind: 'append-round', storyTurn: bodyTurn, data: projectionData, ...(inputSeq !== undefined ? { inputSeq } : {}) }
         : regenerationProjection({ start: oldSeq, end: oldSeq, shadowedSeqs: [oldSeq] }, projectionData, operationId)
-      if (session.constructor?.fromRestore) {
-        const preview = session.constructor.fromRestore(session.id, clone(sessionEvents(session)), clone(session.header), session.inheritedEventCount, 'detached')
-        applyRegenerationProjection(preview, projection)
-      }
+      const preview = createDetachedSessionPreview(session)
+      if (preview) applyRegenerationProjection(preview, projection)
       const eventStart = sessionEvents(session).length
       // The old prose is removed with the busy marker. Only an empty streaming
       // placeholder remains until the validated replacement commits.

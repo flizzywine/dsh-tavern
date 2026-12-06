@@ -11,7 +11,7 @@ import { prependSystemInstruction } from './domain/system-append.js'
 import { backgroundSystemPrompt, backgroundTaskPrompt, backgroundWorldbookUpdate, usesSharedBackgroundContext, directorTaskTools, assertDirectorToolSurface } from './domain/background-task-prompt.js'
 import { markTavernSectionsLiteral } from './domain/literal-sections.js'
 import { rewindBackgroundSurface } from './domain/background-surface.js'
-import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEvents } from './domain/session-events.js'
+import { appendSessionEvent, ensureSessionSystemHead, releaseOpeningTurn, sessionEventAt, sessionEvents } from './domain/session-events.js'
 // expose provider-reported director usage before the temporary agent is disposed.
 import { lastDirectorProviderUsage } from './domain/stage-director-tokens.js'
 import { randomUUID } from 'node:crypto'
@@ -523,10 +523,9 @@ export function createBackgroundAgentTask(options) {
   // Hide the latest task (its request and everything after) from the model's
   // surface in the same Session; raw events stay for the trace. Fixed seeds remain.
   async function undoLastTask(session, traceSessionId, agent) {
-    const events = new Map(sessionEvents(session).map(event => [event.seq, event]))
     const nodes = Array.isArray(session?.surface?.nodes) ? session.surface.nodes : []
     const start = nodes.findLast(seq => {
-      const event = events.get(seq)
+      const event = sessionEventAt(session, seq)
       return event?.type === 'user/message' && !String(event.data?.id || '').startsWith('tavern-session-prefix:')
     })
     if (start === undefined) return { traceSessionId, undone: false }
