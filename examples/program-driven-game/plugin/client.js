@@ -479,10 +479,23 @@ window.__ModuleLoader__.load({
                         ),
                         h('span', { className: 'rg-pill', style: { color: '#f49bba', flexShrink: 0 } }, catalog.moods[state.mood] || state.mood),
                       ),
-                      h('div', null,
-                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11.5 } }, h('span', { style: { opacity: 0.8 } }, '♥ 好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
-                        h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
-                      ),
+                      (() => {
+                        const cap = stage.affectionCap ?? 100
+                        const atCap = cap < 100 && state.affection >= cap
+                        return h('div', null,
+                          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5 } },
+                            h('span', { style: { opacity: 0.8 } }, '♥ 好感度'),
+                            h('span', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                              atCap ? h('span', { style: { fontSize: 10, padding: '1px 6px', borderRadius: 999, background: 'rgba(251,191,36,0.18)', color: '#fde68a' } }, '🔒 阶段上限，完成任务解锁') : null,
+                              h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / ${cap}${cap < 100 ? '（总100）' : ''}`),
+                            ),
+                          ),
+                          h('div', { className: 'rg-bar-track', style: { position: 'relative' } },
+                            h('div', { className: 'rg-bar-fill', style: { width: `${Math.min(100, state.affection)}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } }),
+                            cap < 100 ? h('div', { title: `当前阶段上限 ${cap}`, style: { position: 'absolute', top: 0, bottom: 0, left: `${cap}%`, width: 2, background: '#fde68a' } }) : null,
+                          ),
+                        )
+                      })(),
                     ),
 
                     // 女主当前服装状态（只读状态，含贴身内衣槽位）

@@ -115,24 +115,24 @@ const CLOTHING = {
 // 剧情系统配置：剧情阶段（PHASES）与任务表（QUESTS）解耦
 const PHASES = [
   {
-    index: 0, id: 'stranger', title: '陌生合租', badge: '阶段 1/4',
+    index: 0, id: 'stranger', title: '陌生合租', badge: '阶段 1/4', affectionCap: 25,
     personaSlice: '你们刚合租不久，她礼貌客气、保持分寸感，会自然地用敬语或保持半步距离。',
-    unlockHint: '初始阶段：客厅/厨房日常，亲密接触会被礼貌挡开。',
+    unlockHint: '初始阶段（好感上限 25）：客厅/厨房日常，亲密接触会被礼貌挡开。',
   },
   {
-    index: 1, id: 'familiar', title: '渐渐熟络', badge: '阶段 2/4',
+    index: 1, id: 'familiar', title: '渐渐熟络', badge: '阶段 2/4', affectionCap: 55,
     personaSlice: '你们已熟悉彼此作息，她语气松弛自然、爱开小玩笑，愿意主动分享日常。',
-    unlockHint: '已解锁：邀约去「街角咖啡馆」与更多穿搭。',
+    unlockHint: '已解锁（好感上限 55）：邀约去「街角咖啡馆」与更多穿搭。',
   },
   {
-    index: 2, id: 'crush', title: '心照不宣', badge: '阶段 3/4',
+    index: 2, id: 'crush', title: '心照不宣', badge: '阶段 3/4', affectionCap: 80,
     personaSlice: '你们之间有了明显暧昧张力，她会悄悄留意你的反应，被夸或靠近时容易脸红躲闪。',
-    unlockHint: '已解锁：「晚风游乐场」与「牵手」互动。',
+    unlockHint: '已解锁（好感上限 80）：「晚风游乐场」与「牵手」互动。',
   },
   {
-    index: 3, id: 'lover', title: '正式恋爱', badge: '阶段 4/4',
+    index: 3, id: 'lover', title: '正式恋爱', badge: '阶段 4/4', affectionCap: 100,
     personaSlice: '你们已正式确立恋爱关系，她自然亲昵、会轻微撒娇依赖，把你当成最亲密的人。',
-    unlockHint: '已解锁：全部场景与「拥抱」互动，进入自由同居恋爱日常。',
+    unlockHint: '已解锁（好感上限 100）：全部场景与「拥抱」互动，进入自由同居恋爱日常。',
   },
 ]
 
@@ -151,23 +151,23 @@ const ITEMS = {
     id: 'tea', category: '日常', name: '温热桂花茶', price: 30, unlockStage: 0, desc: '递给她暖胃（好感 +4，生理期翻倍 +8）',
     apply(state) {
       const bonus = getCyclePhase(state.cycleDay).id === 'period' ? 8 : 4
-      state.affection = clamp(state.affection + bonus, 0, 100)
+      const aff = addAffection(state, bonus)
       if (state.nextToiletAbs) state.nextToiletAbs = Math.max(getAbsMinutes(state) + 15, state.nextToiletAbs - 40)
-      return bonus > 4 ? `递给她一杯温热桂花茶，生理期喝热的格外受用（好感 +${bonus}）` : `递给她一杯温热桂花茶（好感 +${bonus}）`
+      return bonus > 4 ? `递给她一杯温热桂花茶，生理期喝热的格外受用（${fmtAffTag(aff)}）` : `递给她一杯温热桂花茶（${fmtAffTag(aff)}）`
     },
   },
   cake: {
     id: 'cake', category: '日常', name: '草莓千层蛋糕', price: 60, unlockStage: 0, desc: '送她甜点（好感 +10）',
     apply(state) {
-      state.affection = clamp(state.affection + 10, 0, 100)
-      return '把草莓千层蛋糕推到她面前，她眼睛亮了一下（好感 +10）'
+      const aff = addAffection(state, 10)
+      return `把草莓千层蛋糕推到她面前，她眼睛亮了一下（${fmtAffTag(aff)}）`
     },
   },
   perfume: {
     id: 'perfume', category: '日常', name: '雪松淡香水', price: 120, unlockStage: 1, desc: '送她清雅木质香（熟悉阶段起，好感 +14）',
     apply(state) {
-      state.affection = clamp(state.affection + 14, 0, 100)
-      return '送给她一瓶雪松淡香水，她轻轻喷在手腕上笑了（好感 +14）'
+      const aff = addAffection(state, 14)
+      return `送给她一瓶雪松淡香水，她轻轻喷在手腕上笑了（${fmtAffTag(aff)}）`
     },
   },
   dress_gift: {
@@ -176,8 +176,8 @@ const ITEMS = {
       const owned = new Set(state.ownedClothes || [])
       owned.add('top:dress')
       state.ownedClothes = [...owned]
-      state.affection = clamp(state.affection + 12, 0, 100)
-      return '她开心地收下「碎花连衣裙礼盒」放进房间收好（已入库，出门或经请求时会穿上，好感 +12）'
+      const aff = addAffection(state, 12)
+      return `她开心地收下「碎花连衣裙礼盒」放进房间收好（已入库，出门或经请求时会穿上，${fmtAffTag(aff)}）`
     },
   },
   lace_lingerie: {
@@ -187,16 +187,16 @@ const ITEMS = {
       owned.add('inner:lace_lingerie')
       state.ownedClothes = [...owned]
       state.mood = 'shy'
-      state.affection = clamp(state.affection + 16, 0, 100)
-      return '她耳根通红地收下「酒红蕾丝情趣内衣」藏进抽屉（已入库，夜晚有概率换上或可当面请求，好感 +16）'
+      const aff = addAffection(state, 16)
+      return `她耳根通红地收下「酒红蕾丝情趣内衣」藏进抽屉（已入库，夜晚有概率换上或可当面请求，${fmtAffTag(aff)}）`
     },
   },
   intimate_toy: {
     id: 'intimate_toy', category: '私密', name: '温热香薰精油与私密情趣礼盒', price: 260, unlockStage: 3, intimate: true, desc: '恋人专属私密情趣用品（正式恋爱阶段，生理期婉拒，好感 +20）',
     apply(state) {
       state.mood = 'sweet'
-      state.affection = clamp(state.affection + 20, 0, 100)
-      return '递给她私密情趣礼盒，她红着脸靠进你怀里低声应下（好感 +20）'
+      const aff = addAffection(state, 20)
+      return `递给她私密情趣礼盒，她红着脸靠进你怀里低声应下（${fmtAffTag(aff)}）`
     },
   },
 }
@@ -224,6 +224,24 @@ const getAbsMinutes = (state) => (state.day || 1) * 1440 + (((Math.round(Number(
 const getTimeSlotLabel = (minutes) => { const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440; return m < 360 ? '深夜' : m < 660 ? '上午' : m < 1020 ? '午后' : m < 1140 ? '傍晚' : '夜晚' }
 const formatClock = (minutes) => { const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')} ${getTimeSlotLabel(m)}` }
 const getPhase = (state) => PHASES[clamp(state.stageIndex ?? 0, 0, PHASES.length - 1)]
+const getAffectionCap = (state) => getPhase(state).affectionCap ?? 100
+function addAffection(state, delta) {
+  const cap = getAffectionCap(state)
+  const before = state.affection ?? 0
+  const nextVal = delta >= 0
+    ? Math.min(cap, Math.max(before, clamp(before + delta, 0, 100)))
+    : clamp(before + delta, 0, 100)
+  state.affection = nextVal
+  const actual = nextVal - before
+  const capped = delta > 0 && nextVal >= cap && (before + delta) > cap
+  return { actual, capped, cap }
+}
+const fmtAffTag = (r) => {
+  if (r.actual < 0) return `好感 ${r.actual}`
+  if (r.actual === 0 && r.capped) return `已达本阶段上限 ${r.cap}`
+  if (r.capped) return `好感 +${r.actual}，已达本阶段上限 ${r.cap}`
+  return `好感 +${r.actual}`
+}
 const getPhaseQuests = (state) => QUESTS.filter((q) => q.phaseIndex === getPhase(state).index)
 const getPendingLlmQuests = (state) => getPhaseQuests(state).filter((q) => q.type === 'llm' && !state.completedTasks?.[q.id])
 const addMemory = (state, text, tags = []) => { state.memories = [...(state.memories || []), { day: state.day, text, tags }].slice(-25) }
@@ -364,9 +382,9 @@ const SUBSYSTEMS = [
         execute(_p, next, executed, rejected) {
           if (!isTogether(next)) { rejected.push('林微此刻不在画架旁'); return }
           const gain = consumeDailyActivityGain(next, 'sketch_together', 6, 1)
-          next.affection = clamp(next.affection + gain, 0, 100)
+          const aff = gain > 0 ? addAffection(next, gain) : null
           next.currentAction = '你安静坐在落地窗边当林微的速写模特，炭笔沙沙作响'
-          executed.push(gain > 0 ? `在客厅画架旁陪她画画/当模特（好感 +${gain}）` : '在客厅画架旁陪她画画/当模特（今日好感收益已达上限）')
+          executed.push(aff ? `在客厅画架旁陪她画画/当模特（${fmtAffTag(aff)}）` : '在客厅画架旁陪她画画/当模特（今日好感收益已达上限）')
           advanceClock(next, 30, executed)
         },
       }]
@@ -375,10 +393,10 @@ const SUBSYSTEMS = [
         execute(_p, next, executed, rejected) {
           if (!isTogether(next)) { rejected.push('林微此刻不在厨房'); return }
           const gain = consumeDailyActivityGain(next, 'brew_tea', 5, 1)
-          next.affection = clamp(next.affection + gain, 0, 100)
+          const aff = gain > 0 ? addAffection(next, gain) : null
           if (next.nextToiletAbs) next.nextToiletAbs = Math.max(getAbsMinutes(next) + 25, next.nextToiletAbs - 35)
           next.currentAction = '在厨房煮好两杯桂花茶，端到她手边'
-          executed.push(gain > 0 ? `一起泡了热桂花茶（好感 +${gain}）` : '一起泡了热桂花茶（今日好感收益已达上限）')
+          executed.push(aff ? `一起泡了热桂花茶（${fmtAffTag(aff)}）` : '一起泡了热桂花茶（今日好感收益已达上限）')
           advanceClock(next, 20, executed)
         },
       }]
@@ -388,9 +406,9 @@ const SUBSYSTEMS = [
           if (!isTogether(next)) { rejected.push('林微此刻不在咖啡馆'); return }
           if (next.cash < 40) { rejected.push(`现金不足（需要 40，当前 ${next.cash}）`); return }
           next.cash -= 40
-          next.affection = clamp(next.affection + 8, 0, 100)
+          const aff = addAffection(next, 8)
           next.currentAction = '在咖啡馆靠窗位点了两杯手冲，聊得很投机'
-          executed.push('咖啡馆约会点单（现金 -40，好感 +8）')
+          executed.push(`咖啡馆约会点单（现金 -40，${fmtAffTag(aff)}）`)
           advanceClock(next, 40, executed)
         },
       }]
@@ -400,9 +418,9 @@ const SUBSYSTEMS = [
           if (!isTogether(next)) { rejected.push('林微此刻不在游乐场'); return }
           if (next.cash < 50) { rejected.push(`现金不足（需要 50，当前 ${next.cash}）`); return }
           next.cash -= 50
-          next.affection = clamp(next.affection + 12, 0, 100)
+          const aff = addAffection(next, 12)
           next.currentAction = '在摩天轮升到最高点时并肩看着城市夜景'
-          executed.push('一起乘坐摩天轮（现金 -50，好感 +12）')
+          executed.push(`一起乘坐摩天轮（现金 -50，${fmtAffTag(aff)}）`)
           advanceClock(next, 45, executed)
         },
       }]
@@ -412,10 +430,10 @@ const SUBSYSTEMS = [
           if (!isTogether(next)) { rejected.push('林微此刻不在情趣酒店'); return }
           if (next.cash < 180) { rejected.push(`现金不足（需要 180，当前 ${next.cash}）`); return }
           next.cash -= 180
-          next.affection = clamp(next.affection + 18, 0, 100)
+          const aff = addAffection(next, 18)
           next.mood = 'sweet'
           next.currentAction = '在暖昧灯光的情侣套房里共度只属于两人的私密时光'
-          executed.push('情趣酒店私密共度时光（现金 -180，好感 +18）')
+          executed.push(`情趣酒店私密共度时光（现金 -180，${fmtAffTag(aff)}）`)
           advanceClock(next, 90, executed)
         },
       }]
@@ -635,8 +653,8 @@ const SUBSYSTEMS = [
             const content = String(params?.content || '').trim().slice(0, 100)
             if (!content) { rejected.push('消息内容不能为空'); return }
             next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', time: formatClock(next.timeMinutes).slice(0, 5), text: content }].slice(-16)
-            next.affection = clamp(next.affection + 2, 0, 100)
-            executed.push(`发消息给林微：「${content}」（好感 +2）`)
+            const aff = addAffection(next, 2)
+            executed.push(`发消息给林微：「${content}」（${fmtAffTag(aff)}）`)
             addMemory(next, `用手机给林微发了消息：「${content}」`, ['手机'])
           },
         },
@@ -651,8 +669,8 @@ const SUBSYSTEMS = [
             row.likes = [...new Set([...(row.likes || []), '你'])]
             const author = row.author || '林微'
             if (author === '林微') {
-              next.affection = clamp(next.affection + 3, 0, 100)
-              executed.push('点赞了林微的朋友圈（好感 +3）')
+              const aff = addAffection(next, 3)
+              executed.push(`点赞了林微的朋友圈（${fmtAffTag(aff)}）`)
               addMemory(next, `点赞了林微的朋友圈：「${row.text.slice(0, 24)}」`, ['手机', '朋友圈'])
             } else {
               executed.push(`点赞了${author}的朋友圈`)
@@ -833,9 +851,9 @@ function applySocialInteraction(next, actKey, executed) {
     executed.push(`${cfg.label}（今日同类互动好感已达上限）`)
   } else {
     dailyEffective += 1
-    next.affection = clamp(next.affection + cfg.gain, 0, 100)
-    next.currentAction = `${cfg.label}（好感 +${cfg.gain}）`
-    executed.push(`${cfg.label}（好感 +${cfg.gain}）`)
+    const aff = addAffection(next, cfg.gain)
+    next.currentAction = `${cfg.label}（${fmtAffTag(aff)}）`
+    executed.push(`${cfg.label}（${fmtAffTag(aff)}）`)
   }
 
   advanceClock(next, 5, executed)
@@ -881,9 +899,9 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     next.togetherUntil = getAbsMinutes(next) + 120
     next.stayReason = `正陪你在【${dest.label}】约会`
     next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' ? { cafeTogether: true } : {}) }
-    next.affection = clamp(next.affection + 4, 0, 100)
+    const aff = addAffection(next, 4)
     next.currentAction = `林微答应了你的邀约，一起来到【${dest.label}】`
-    executed.push(`邀约林微同去「${dest.label}」（好感 +4，同行 2 小时）`)
+    executed.push(`邀约林微同去「${dest.label}」（${fmtAffTag(aff)}，同行 2 小时）`)
     evaluateStoryProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
@@ -1310,10 +1328,10 @@ export function apply(ctx) {
           const slot = getSlot()
           if (!slot) return { ok: false }
           const da = clamp(args.affectionDelta || 0, -8, 8)
-          slot.state.affection = clamp(slot.state.affection + da, 0, 100)
-          slot.executed.push(`林微好感 ${da >= 0 ? '+' : ''}${da}（${args.reason}）`)
+          const aff = addAffection(slot.state, da)
+          slot.executed.push(`林微${fmtAffTag(aff)}（${args.reason}）`)
           evaluateStoryProgress(slot.state, slot.executed)
-          return { ok: true, affection: slot.state.affection, phase: getPhase(slot.state).title }
+          return { ok: true, affection: slot.state.affection, affectionCap: aff.cap, capped: aff.capped, phase: getPhase(slot.state).title }
         },
       },
       {
@@ -1526,8 +1544,8 @@ export function apply(ctx) {
             if (r.from === '林微') linweiReacted = true
           }
           if (linweiReacted) {
-            working.affection = clamp(working.affection + 2, 0, 100)
-            executed.push('林微在你的朋友圈点赞/留言了（好感 +2）')
+            const aff = addAffection(working, 2)
+            executed.push(`林微在你的朋友圈点赞/留言了（${fmtAffTag(aff)}）`)
           }
         }
         if (sim.posts?.length) {
@@ -1659,7 +1677,7 @@ export function apply(ctx) {
         linweiScene: SCENES[sch.sceneId] || SCENES.living,
         linweiSchedule: sch,
         together: isTogether(state),
-        stage: { index: phase.index, id: phase.id, title: phase.title, badge: phase.badge, unlockHint: phase.unlockHint },
+        stage: { index: phase.index, id: phase.id, title: phase.title, badge: phase.badge, unlockHint: phase.unlockHint, affectionCap: phase.affectionCap ?? 100 },
         cycle: getCyclePhase(state.cycleDay),
         outfitText: describeOutfit(state.outfit),
         catalog: CATALOG,
