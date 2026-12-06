@@ -143,7 +143,13 @@ function createInitialState() {
     completedTasks: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [
-      { id: 'm-0', from: '林微', to: '你', text: '我刚把行李收拾得差不多了，以后合租请多关照。' },
+      { id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' },
+    ],
+    phoneMoments: [
+      { id: 'mom-0', unlockStage: 0, time: '今天 14:10', text: '搬进新公寓啦，客厅午后的阳光刚好洒在沙发上，希望新室友好相处～', liked: false },
+      { id: 'mom-1', unlockStage: 1, time: '昨天 19:20', text: '原来有人一起在客厅喝热茶聊天，赶稿也没那么孤单了。', liked: false },
+      { id: 'mom-2', unlockStage: 2, time: '昨晚 22:05', text: '今天风很温柔，心跳好像比平时快了一点点。', liked: false },
+      { id: 'mom-3', unlockStage: 3, time: '刚刚', text: '以后每天回家都有你在，真好。', liked: false },
     ],
     memories: [
       { day: 1, text: '第 1 天午后刚搬进合租公寓，林微正在客厅整理插画工具，两人初见还有些拘谨。', tags: ['开局', '合租'] },
@@ -265,10 +271,24 @@ const SCENE_TOOLS = {
       execute(params, next, executed, rejected) {
         const content = String(params?.content || '').trim().slice(0, 100)
         if (!content) { rejected.push('消息内容不能为空'); return }
-        next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', text: content }].slice(-12)
+        next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', time: formatClock(next.timeMinutes).slice(0, 5), text: content }].slice(-16)
         next.affection = clamp(next.affection + 2, 0, 100)
         executed.push(`发消息给林微：「${content}」（好感 +2）`)
         addMemory(next, `用手机给林微发了消息：「${content}」`, ['手机'])
+      },
+    },
+    {
+      name: 'like_moment',
+      signature: 'like_moment({ momentId: string })',
+      desc: '给林微的一条朋友圈动态点赞（好感 +3）',
+      execute(params, next, executed, rejected) {
+        const row = (next.phoneMoments || []).find((m) => m.id === params?.momentId)
+        if (!row) { rejected.push('找不到该条朋友圈动态'); return }
+        if (row.liked) { rejected.push('已经点过赞了'); return }
+        row.liked = true
+        next.affection = clamp(next.affection + 3, 0, 100)
+        executed.push(`点赞了林微的朋友圈（好感 +3）`)
+        addMemory(next, `点赞了林微的朋友圈：「${row.text.slice(0, 24)}」`, ['手机', '朋友圈'])
       },
     },
   ],

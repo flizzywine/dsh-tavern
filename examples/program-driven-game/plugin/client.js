@@ -31,6 +31,36 @@ window.__ModuleLoader__.load({
         .rg-title { font-size: 11px; font-weight: 700; color: rgba(244,239,250,0.72); margin-bottom: 8px; display: flex; justify-content: space-between; }
         .rg-input { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 9px; color: #fff; padding: 8px 11px; font-size: 13px; outline: none; }
         .rg-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: rgba(0,0,0,0.42); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; color: #e2d8f8; margin: 6px 0 0; }
+        /* iPhone 15 Pro Max 风格仿真手机（学习内置 phone mod） */
+        .rg-phone-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 4px 0; flex: 1; min-height: 460px; }
+        .rg-phone { position: relative; width: 100%; max-width: 292px; height: 520px; border: 2.5px solid #48464d; border-radius: 40px; padding: 5px; background: #0c0c12; box-shadow: 0 18px 42px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255,255,255,0.08); overflow: hidden; display: flex; flex-direction: column; }
+        .rg-phone::after { content: ""; position: absolute; inset: 0; border-radius: 37.5px; pointer-events: none; box-shadow: inset 0 0 0 5px #060607, inset 0 0 0 5.5px rgba(255,255,255,0.1); z-index: 6; }
+        .rg-phone-screen { position: relative; flex: 1; border-radius: 33px; overflow: hidden; display: flex; flex-direction: column; background: linear-gradient(165deg, #2d2140 0%, #171525 56%, #0f101a 100%); color: #f6f3ff; }
+        .rg-phone-top { position: relative; z-index: 5; height: 34px; display: grid; grid-template-columns: 1fr 78px 1fr; align-items: center; padding: 4px 16px 0; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+        .rg-island { width: 74px; height: 20px; border-radius: 10px; background: #050506; margin: 0 auto; box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.12); }
+        .rg-phone-sys { display: flex; align-items: center; justify-content: flex-end; gap: 4px; font-size: 10px; opacity: 0.9; }
+        .rg-phone-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        .rg-lock-clock { text-align: center; margin-top: 28px; }
+        .rg-lock-time { font-size: 46px; font-weight: 700; letter-spacing: -1px; line-height: 1; }
+        .rg-lock-date { font-size: 12px; opacity: 0.78; margin-top: 6px; }
+        .rg-lock-notif { margin: 22px 14px 0; padding: 10px 12px; border-radius: 16px; background: rgba(255,255,255,0.12); backdrop-filter: blur(14px); border: 1px solid rgba(255,255,255,0.14); text-align: left; }
+        .rg-home-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 10px; padding: 24px 18px 0; }
+        .rg-app-btn { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; color: #fff; cursor: pointer; }
+        .rg-app-tile { width: 52px; height: 52px; border-radius: 13px; display: grid; place-items: center; font-size: 24px; box-shadow: 0 4px 12px rgba(0,0,0,0.28); transition: transform 120ms; }
+        .rg-app-btn:active .rg-app-tile { transform: scale(0.92); }
+        .rg-app-badge { position: absolute; top: -4px; right: 12px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ff3b30; color: #fff; font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+        .rg-dock { margin: auto 12px 14px; padding: 10px 14px; border-radius: 26px; background: rgba(255,255,255,0.16); backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.22); display: flex; justify-content: space-around; align-items: center; }
+        .rg-appbar { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(15,14,24,0.65); backdrop-filter: blur(10px); }
+        .rg-appbar-pill { padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,0.1); font-size: 12px; font-weight: 700; }
+        .rg-msg-list { flex: 1; overflow-y: auto; padding: 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+        .rg-b-me { align-self: flex-end; max-width: 78%; padding: 7px 11px; border-radius: 16px 16px 4px 16px; background: linear-gradient(135deg, #34c759, #1fb148); color: #fff; font-size: 12px; line-height: 1.45; }
+        .rg-b-her { align-self: flex-start; max-width: 78%; padding: 7px 11px; border-radius: 16px 16px 16px 4px; background: rgba(255,255,255,0.14); color: #f6f3ff; font-size: 12px; line-height: 1.45; }
+        .rg-phone-composer { display: flex; gap: 6px; padding: 8px 10px 6px; background: rgba(10,10,16,0.72); border-top: 1px solid rgba(255,255,255,0.08); }
+        .rg-phone-input { flex: 1; min-width: 0; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.15); border-radius: 999px; padding: 6px 11px; color: #fff; font-size: 12px; outline: none; }
+        .rg-phone-send { width: 28px; height: 28px; border-radius: 50%; border: 0; background: #34c759; color: #fff; font-weight: 800; cursor: pointer; flex-shrink: 0; }
+        .rg-phone-send:disabled { opacity: 0.4; cursor: not-allowed; }
+        .rg-home-bar { height: 18px; display: flex; align-items: center; justify-content: center; cursor: pointer; flex-shrink: 0; background: transparent; border: 0; }
+        .rg-home-bar i { display: block; width: 96px; height: 4px; border-radius: 2px; background: rgba(255,255,255,0.55); }
       `
       document.head.appendChild(style)
     }
@@ -62,6 +92,8 @@ window.__ModuleLoader__.load({
         function GameView({ data, busy, error, resume, advance }) {
           ensureStyles()
           const [tab, setTab] = React.useState('stage')
+          const [phoneApp, setPhoneApp] = React.useState('messages')
+          const [phoneDraft, setPhoneDraft] = React.useState('')
           const [draft, setDraft] = React.useState('')
           const endRef = React.useRef(null)
 
@@ -253,11 +285,130 @@ window.__ModuleLoader__.load({
                   ),
                 ] : null,
 
-                // Tab 4: 手机虚拟场景
-                tab === 'phone' ? h('div', { className: 'rg-card' },
-                  h('div', { className: 'rg-title' }, state.phoneOpen ? '📱 手机虚拟场景已激活（末尾挂载 send_msg）' : '📱 手机已收起（0 字隔离）'),
-                  ...(state.phoneMessages || []).map((m) => h('div', { key: m.id, style: { fontSize: 12, padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } }, `${m.from} → ${m.to}：${m.text}`)),
-                ) : null,
+                // Tab 4: iPhone 仿真手机虚拟场景（学习内置 phone mod）
+                tab === 'phone' ? (() => {
+                  const clockShort = String(data.clock || '15:00').slice(0, 5)
+                  const msgs = state.phoneMessages || []
+                  const lastMsg = msgs[msgs.length - 1]
+                  const visibleMoments = (state.phoneMoments || []).filter((m) => (m.unlockStage ?? 0) <= state.stageIndex)
+                  const sendPhoneMsg = () => {
+                    const txt = phoneDraft.trim()
+                    if (!txt || busy) return
+                    setPhoneDraft('')
+                    actBtn({ sceneTool: 'send_msg', params: { content: txt }, label: `手机发消息：「${txt.slice(0, 14)}」` })
+                  }
+
+                  return h('div', { className: 'rg-phone-wrap' },
+                    h('div', { className: 'rg-phone' },
+                      h('div', { className: 'rg-phone-screen' },
+                        // 顶部状态栏 + 灵动岛
+                        h('div', { className: 'rg-phone-top' },
+                          h('span', null, clockShort),
+                          h('div', { className: 'rg-island' }),
+                          h('span', { className: 'rg-phone-sys' }, '5G 🔋92%'),
+                        ),
+
+                        // 屏幕内容区：锁屏态（0字隔离） vs 解锁态（主屏/信息/朋友圈）
+                        !state.phoneOpen
+                          ? h('div', { className: 'rg-phone-body', style: { justifyContent: 'space-between', paddingBottom: 18 } },
+                              h('div', null,
+                                h('div', { className: 'rg-lock-clock' },
+                                  h('div', { className: 'rg-lock-time' }, clockShort),
+                                  h('div', { className: 'rg-lock-date' }, `第 ${state.day} 天 · ${stage.title} · 已锁屏（0 字隔离）`),
+                                ),
+                                lastMsg ? h('div', { className: 'rg-lock-notif' },
+                                  h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 10, opacity: 0.72, marginBottom: 3 } },
+                                    h('span', null, '💬 信息 · 林微'),
+                                    h('span', null, lastMsg.time || '刚刚')),
+                                  h('div', { style: { fontSize: 12, lineHeight: 1.4 } }, lastMsg.text),
+                                ) : null,
+                              ),
+                              h('div', { style: { padding: '0 22px', textAlign: 'center' } },
+                                h('button', {
+                                  className: 'rg-btn rg-btn-primary',
+                                  disabled: busy,
+                                  style: { width: '100%', borderRadius: 999, padding: '9px 14px' },
+                                  onClick: () => { setPhoneApp('messages'); actBtn({ action: 'toggle_phone', label: '解锁打开手机' }) },
+                                }, '🔓 解锁手机（激活虚拟场景）'),
+                              ),
+                            )
+                          : phoneApp === 'home'
+                            ? h('div', { className: 'rg-phone-body' },
+                                h('div', { className: 'rg-home-grid' },
+                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') },
+                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬'),
+                                    msgs.length ? h('span', { className: 'rg-app-badge' }, msgs.length) : null,
+                                    h('span', { style: { fontSize: 11 } }, '信息')),
+                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') },
+                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨'),
+                                    h('span', { style: { fontSize: 11 } }, '朋友圈')),
+                                  h('button', { className: 'rg-app-btn', disabled: busy, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) },
+                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(180deg, #636366, #3a3a3c)' } }, '🔒'),
+                                    h('span', { style: { fontSize: 11 } }, '锁屏')),
+                                ),
+                                h('div', { className: 'rg-dock' },
+                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬')),
+                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨')),
+                                ),
+                              )
+                            : phoneApp === 'messages'
+                              ? h('div', { className: 'rg-phone-body' },
+                                  h('div', { className: 'rg-appbar' },
+                                    h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
+                                    h('span', { className: 'rg-appbar-pill' }, '林微'),
+                                    h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
+                                  ),
+                                  h('div', { className: 'rg-msg-list' },
+                                    ...msgs.map((m) =>
+                                      h('div', { key: m.id, className: m.from === '你' ? 'rg-b-me' : 'rg-b-her' },
+                                        h('div', null, m.text),
+                                        m.time ? h('div', { style: { fontSize: 9, opacity: 0.65, textAlign: 'right', marginTop: 2 } }, m.time) : null)),
+                                  ),
+                                  h('div', { className: 'rg-phone-composer' },
+                                    h('input', {
+                                      className: 'rg-phone-input', value: phoneDraft, disabled: busy,
+                                      placeholder: '发消息（0 LLM，好感+2）…',
+                                      onChange: (e) => setPhoneDraft(e.target.value),
+                                      onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); sendPhoneMsg() } },
+                                    }),
+                                    h('button', { className: 'rg-phone-send', disabled: busy || !phoneDraft.trim(), onClick: sendPhoneMsg }, '↑'),
+                                  ),
+                                )
+                              : h('div', { className: 'rg-phone-body' },
+                                  h('div', { className: 'rg-appbar' },
+                                    h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
+                                    h('span', { className: 'rg-appbar-pill' }, '朋友圈'),
+                                    h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
+                                  ),
+                                  h('div', { className: 'rg-msg-list' },
+                                    ...visibleMoments.map((mom) =>
+                                      h('div', { key: mom.id, style: { padding: '9px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)' } },
+                                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 } },
+                                          h('strong', { style: { color: '#f49bba' } }, '林微'),
+                                          h('span', { style: { opacity: 0.6 } }, mom.time)),
+                                        h('div', { style: { fontSize: 12, lineHeight: 1.5, marginBottom: 7 } }, mom.text),
+                                        h('button', {
+                                          className: `rg-btn ${mom.liked ? 'rg-btn-active' : ''}`,
+                                          disabled: busy || mom.liked,
+                                          style: { padding: '3px 9px', fontSize: 11, borderRadius: 999 },
+                                          onClick: () => actBtn({ sceneTool: 'like_moment', params: { momentId: mom.id }, label: '给林微朋友圈点赞' }),
+                                        }, mom.liked ? '❤️ 已赞' : '🤍 点赞（好感+3）'))),
+                                  ),
+                                ),
+
+                        // 底部 Home 指示条（点击回主屏或解锁）
+                        h('button', {
+                          className: 'rg-home-bar',
+                          title: state.phoneOpen ? '返回手机主屏幕' : '解锁手机',
+                          onClick: () => {
+                            if (!state.phoneOpen) { setPhoneApp('home'); actBtn({ action: 'toggle_phone', label: '解锁打开手机' }) }
+                            else setPhoneApp('home')
+                          },
+                        }, h('i')),
+                      ),
+                    ),
+                  )
+                })() : null,
 
                 // Tab 5: 上下文隔离透视
                 tab === 'iso' ? h('div', { className: 'rg-card' },
