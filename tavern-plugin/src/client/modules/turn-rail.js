@@ -737,12 +737,30 @@ function acquireStoryFloorRail(sessionId, options) {
 // 悬停预览、当前轮高亮，还能「加载并跳转」尚未载入的轮次）。宿主按会话列宽度用容器查询
 // （<=900px）整列藏起来，酒馆的会话列一直窄于 900，卡片会话里给它挂上标记，由 tavern.css
 // 放回来。故事会话不受影响：那边插件自己的楼层刻度列占同一块右边，两列并排反而更乱。
+// DSH 把访问过的会话容器留在 DOM 里，所以按 [data-conversation-session] 只认本会话那一列。
 function adoptHostTurnRail(options) {
 	const win = (options && options.window) || (typeof window !== "undefined" ? window : null);
 	const doc = (win && win.document) || (options && options.doc) || (typeof document !== "undefined" ? document : null);
+	const targetSessionId = options && typeof options.sessionId === "string" && options.sessionId ? options.sessionId : "";
 	if (!doc) return function () {};
 	const Observer = win && typeof win.MutationObserver === "function" ? win.MutationObserver : null;
 	let timer = 0;
+	// 这一列自己挂过标记的宿主 nav：卸载时只还自己动过的那几列。
+	const marked = new Set();
+	function sessionOwnerOf(node) {
+		if (!node || typeof node.closest !== "function") return null;
+		const owner = node.closest("[data-conversation-session]");
+		return owner ? (owner.getAttribute("data-conversation-session") || "") : null;
+	}
+	// 和 createStoryFloorRail 同一套归属判断：DSH 会把访问过的会话容器留在 DOM 里，
+	// 只认 data-conversation-session 等于本会话的那一列，后台卡片会话不碰游玩会话。
+	function owns(nav) {
+		if (!nav || nav.isConnected === false) return false;
+		if (!targetSessionId) return true;
+		const owner = sessionOwnerOf(nav);
+		if (owner !== null) return owner === targetSessionId;
+		return !(typeof doc.querySelector === "function" && doc.querySelector("[data-conversation-session]"));
+	}
 	function hostNavs() {
 		const out = [];
 		if (!doc.querySelectorAll) return out;
@@ -750,6 +768,7 @@ function adoptHostTurnRail(options) {
 			// 宿主刻度列的标记子节点 class 形如 <hash>_mark；插件自己那列的刻度不带这个。
 			if (!nav || !nav.querySelector || !nav.querySelector('[class*="_mark"]')) continue;
 			if (nav.classList && nav.classList.contains("dsh-tavern-turn-rail")) continue;
+			if (!owns(nav)) continue;
 			out.push(nav);
 		}
 		return out;
@@ -760,6 +779,7 @@ function adoptHostTurnRail(options) {
 			// 插件真画了楼层时收起来过的那列，卡片会话里也一并还回去。
 			if (nav.hasAttribute(railHiddenAttribute)) nav.removeAttribute(railHiddenAttribute);
 			if (nav.getAttribute(hostTurnRailAttribute) !== "") nav.setAttribute(hostTurnRailAttribute, "");
+			marked.add(nav);
 		}
 	}
 	function schedule() {
@@ -770,12 +790,13 @@ function adoptHostTurnRail(options) {
 	apply();
 	const observer = Observer ? new Observer(schedule) : null;
 	if (observer && doc.body) {
-		observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+		observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label", "data-conversation-session"] });
 	}
 	return function () {
 		if (observer) observer.disconnect();
 		if (timer && win && typeof win.clearTimeout === "function") win.clearTimeout(timer);
 		timer = 0;
-		for (const nav of hostNavs()) nav.removeAttribute(hostTurnRailAttribute);
+		for (const nav of marked) nav.removeAttribute(hostTurnRailAttribute);
+		marked.clear();
 	};
 }

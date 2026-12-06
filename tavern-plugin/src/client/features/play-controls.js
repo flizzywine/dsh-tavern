@@ -1443,7 +1443,7 @@
 			React.useEffect(function () {
 				const sessionId = String(props.sessionId || "");
 				if (!sessionId) return undefined;
-				if (sessionMode === "card" && typeof adoptHostTurnRail === "function") return adoptHostTurnRail();
+				if (sessionMode === "card" && typeof adoptHostTurnRail === "function") return adoptHostTurnRail({ sessionId: sessionId });
 				if (typeof acquireStoryFloorRail === "function") {
 					const lease = acquireStoryFloorRail(sessionId);
 					return function () { lease.release(); };
