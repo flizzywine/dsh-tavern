@@ -82,12 +82,29 @@ export function createSessionViewProjection({
     if (visibility && typeof visibility === 'object' && Object.keys(visibility).length) mvuVisibilityByCardPath.set(key, visibility)
     else mvuVisibilityByCardPath.delete(key)
   }
+  const replyExtensionsPending = new Map()
   async function replyExtensions(chat, settings) {
-    const extensions = await requestPerformance.stage('cardExtensions', () => readCardExtensions(chat.cardPath, chat, settings)) || {regexScripts:[],helperScripts:[]}
-    rememberCardMvuVisibility(chat.cardPath, extensions.mvuVisibility)
-    const pinned = await requestPerformance.stage('remoteAssets', () => tavernRemoteAssets.pinExtensions(extensions))
-    return {...extensions, helperScripts:pinned.helperScripts, regexScripts:pinned.regexScripts,
-      remoteAssetDiagnostics:pinned.diagnostics, remoteAssetPins:pinned.pins}
+    const rev = Number.isSafeInteger(chat._storageRevision) ? chat._storageRevision
+      : (Number.isSafeInteger(chat.windowRevision) ? chat.windowRevision : -1)
+    const key = rev >= 0 ? JSON.stringify([
+      str(chat.cardPath), str(chat.id), rev, Number(chat.cardContextRevision) || 0,
+      chat.cardDefinitionSnapshot ? 1 : 0, chat.regexOverrides || null, settings || null
+    ]) : ''
+    if (key) {
+      const inflight = replyExtensionsPending.get(key)
+      if (inflight) return inflight
+    }
+    const work = (async () => {
+      const extensions = await requestPerformance.stage('cardExtensions', () => readCardExtensions(chat.cardPath, chat, settings)) || {regexScripts:[],helperScripts:[]}
+      rememberCardMvuVisibility(chat.cardPath, extensions.mvuVisibility)
+      const pinned = await requestPerformance.stage('remoteAssets', () => tavernRemoteAssets.pinExtensions(extensions))
+      return {...extensions, helperScripts:pinned.helperScripts, regexScripts:pinned.regexScripts,
+        remoteAssetDiagnostics:pinned.diagnostics, remoteAssetPins:pinned.pins}
+    })()
+    if (!key) return work
+    replyExtensionsPending.set(key, work)
+    try { return await work }
+    finally { if (replyExtensionsPending.get(key) === work) replyExtensionsPending.delete(key) }
   }
   function compactStoryReplyProjection(projection) {
     const result = {...projection}
