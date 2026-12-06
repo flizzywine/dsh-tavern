@@ -128,7 +128,20 @@ function figureAutoSource(figure, sprites = {}) {
   const hash = binding.assets[state?.stage?.src || state?.src];
   return hash ? {hash,sprite:true} : null;
 }
-if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {
+// Black or white, whichever reads better on `background` (always >= 4.5:1: the two meet at 4.58:1 at worst).
+function figureInkOn(background) {
+  return figureContrast('#ffffff', background) >= figureContrast('#000000', background) ? '#ffffff' : '#000000';
+}
+// The placeholder tile's paint: the colour solid, its ink black or white by contrast.
+function figureInitialTile(color) {
+  return {background:color,color:figureInkOn(color)};
+}
+// The glyph an avatar placeholder shows: the first letter or digit of the name (a leading symbol such as 「 or * is
+// skipped), upper-cased; one code point, so a CJK character or kana is whole. '' when the name has none.
+function figureInitial(name) {
+  const glyph = String(name || '').match(/[\p{L}\p{N}]/u);
+  return glyph ? glyph[0].toUpperCase() : '';
+}if (typeof window === 'undefined' && typeof module !== 'undefined') module.exports = {
   FIGURE_AUTO_NEUTRAL, inferFigureAutoColor, figureColorRegion, figureTextColor, figurePlateColor, figureLightness, figureContrast,
-  figureAutoSource, figureBitmapAutoColor, figureColorShades
+  figureAutoSource, figureBitmapAutoColor, figureColorShades, figureInkOn, figureInitial, figureInitialTile
 };
