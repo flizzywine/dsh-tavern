@@ -111,6 +111,7 @@ window.__ModuleLoader__.load({
           const [phoneDraft, setPhoneDraft] = React.useState('')
           const [momentDraft, setMomentDraft] = React.useState('')
           const [draft, setDraft] = React.useState('')
+          const [selectedChats, setSelectedChats] = React.useState([])
           const [pendingUserText, setPendingUserText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
           const [openLogs, setOpenLogs] = React.useState({})
@@ -138,6 +139,10 @@ window.__ModuleLoader__.load({
             if (endRef.current?.scrollIntoView) endRef.current.scrollIntoView({ behavior: 'smooth', block: 'end' })
           }, [state?.history?.length, busy, pendingUserText])
 
+          React.useEffect(() => {
+            setSelectedChats([])
+          }, [state?.choices])
+
           if (!state || !scene || !stage || !catalog) return h('div', { className: 'rg-lobby' }, '正在载入…')
 
           const LLM_REACT_TOOLS = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin', 'send_msg'])
@@ -157,35 +162,44 @@ window.__ModuleLoader__.load({
             const text = String(textArg ?? draft).trim()
             if (!text || busy) return
             setDraft('')
+            setSelectedChats([])
             setPendingUserText(text)
             setPendingMode('chat')
             advance({ kind: 'chat', text })
           }
-          const pickChoice = (choice) => {
-            if (typeof choice === 'string') {
-              setDraft(choice)
-              setTimeout(() => inputRef.current?.focus(), 0)
-              return
+          const choices = Array.isArray(state.choices) ? state.choices : []
+          const pickChoice = (choice, idx) => {
+            if (choice && typeof choice === 'object') {
+              if (choice.kind === 'scene_tool' && choice.sceneTool) {
+                actBtn({ sceneTool: choice.sceneTool, label: choice.label || choice.sceneTool })
+                return
+              }
+              if (choice.kind === 'action' && choice.action) {
+                actBtn({ action: choice.action, target: choice.target || '', label: choice.label || choice.action })
+                return
+              }
             }
-            if (!choice || typeof choice !== 'object') return
-            if (choice.kind === 'scene_tool' && choice.sceneTool) {
-              actBtn({ sceneTool: choice.sceneTool, label: choice.label || choice.sceneTool })
-              return
-            }
-            if (choice.kind === 'action' && choice.action) {
-              actBtn({ action: choice.action, target: choice.target || '', label: choice.label || choice.action })
-              return
-            }
-            setDraft(choice.text || choice.label || '')
+            const nextIds = selectedChats.includes(idx)
+              ? selectedChats.filter((i) => i !== idx)
+              : [...selectedChats, idx]
+            setSelectedChats(nextIds)
+            const combined = nextIds
+              .map((i) => {
+                const item = choices[i]
+                return typeof item === 'string' ? item.trim() : String(item?.text || item?.label || '').trim()
+              })
+              .filter(Boolean)
+              .join(' ')
+            setDraft(combined)
             setTimeout(() => inputRef.current?.focus(), 0)
           }
           const generateChoices = () => {
             if (busy) return
+            setSelectedChats([])
             setPendingMode('choices')
             advance({ kind: 'generate-choices' })
           }
 
-          const choices = Array.isArray(state.choices) ? state.choices : []
           const curStageDef = catalog.stages[state.stageIndex] || catalog.stages[0]
 
           return h('div', { className: 'rg-root' },
@@ -256,22 +270,23 @@ window.__ModuleLoader__.load({
 
               h('div', { style: { padding: '8px 12px 4px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, '✨ 任务行动候选项（行动项直连工具 · 对话项填入输入框）'),
+                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, `✨ 任务行动候选项（对话项可多选组合${selectedChats.length ? ` · 已选 ${selectedChats.length} 项` : ''} · 行动项直连工具）`),
                   h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11 }, onClick: generateChoices }, busy && pendingMode === 'choices' ? '生成中…' : (choices.length ? '🔄 重新生成' : '✨ 生成候选项')),
                 ),
                 ...choices.map((raw, idx) => {
                   const c = typeof raw === 'string' ? { kind: 'chat', label: raw, text: raw } : (raw || { kind: 'chat', label: '', text: '' })
                   const isTool = c.kind === 'action' || c.kind === 'scene_tool'
-                  const badge = c.kind === 'scene_tool' ? '⚡ 场景工具' : c.kind === 'action' ? '⚡ 执行动作' : '💬 对话'
+                  const isPicked = !isTool && selectedChats.includes(idx)
+                  const badge = c.kind === 'scene_tool' ? '⚡ 场景工具' : c.kind === 'action' ? '⚡ 执行动作' : (isPicked ? '✓ 已选' : '💬 对话')
                   return h('button', {
                     key: idx,
-                    className: `rg-btn ${isTool ? 'rg-btn-primary' : ''}`,
+                    className: `rg-btn ${isTool ? 'rg-btn-primary' : isPicked ? 'rg-btn-active' : ''}`,
                     disabled: busy,
                     style: { textAlign: 'left', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
-                    onClick: () => pickChoice(c),
+                    onClick: () => pickChoice(c, idx),
                   },
                     h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-                      h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, flexShrink: 0, background: isTool ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.1)', color: isTool ? '#ffe3f0' : '#d8d0e5' } }, badge),
+                      h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, flexShrink: 0, background: isTool ? 'rgba(255,255,255,0.18)' : isPicked ? 'rgba(244,155,186,0.32)' : 'rgba(255,255,255,0.1)', color: isTool || isPicked ? '#ffe3f0' : '#d8d0e5' } }, badge),
                       h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.label || c.text),
                     ),
                     c.questHint ? h('span', { style: { fontSize: 10, opacity: 0.8, color: '#fde68a', flexShrink: 0 } }, `🎯 ${c.questHint}`) : null,
