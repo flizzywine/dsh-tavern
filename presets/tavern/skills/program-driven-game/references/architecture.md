@@ -1,0 +1,46 @@
+# 架构速览：程序主导型 AI 游戏
+
+> **核心公式**：`Program as Harness`（程序模拟世界并掌握唯一状态主权） + `LLM as Function`（上下文注入 = 函数入参，Tool Call = 函数返回值）。
+
+## 1. 为什么传统酒馆卡容易崩？
+
+传统重度 MVU 卡把上万字变量树与更新规则塞进 Prompt，让 LLM 每轮既写剧情又算加减法、改 JSON：
+- **Token 爆炸**：场景和变量越多，每轮上下文越重；
+- **数值漂移**：模型经常漏字段、算错账、让离场角色突然插话；
+- **延迟高**：连“换个房间”“喝杯咖啡”都要等 LLM 回复。
+
+**程序主导型架构的反制方式**：把所有确定性逻辑收归 JS 代码，每轮只给 LLM 喂 **~300–600 字的当前切片**。
+
+---
+
+## 2. 四大核心机制（缺一不可）
+
+### 机制 A：双通道对称输入
+底层只有一套 `dispatchAction()` + `SCENE_TOOLS`：
+- **按钮通道（`kind: 'ui-action'`）**：玩家点 UI 按钮 → 程序直接改状态，**0 延迟、0 LLM、0 Token**。执行结果写入 `state.pendingForAgent` 队列，等玩家下次打字时自动汇总告诉 Agent。
+- **语言通道（`kind: 'chat'`）**：玩家打字 → 交给隐藏的常驻 `director` Agent → Agent 调工具触发同一套底层规则 → 拿到程序返回的真实结果后调 `speak()` 演戏。
+
+### 机制 B：四层上下文隔离（Scalable Context Design）
+在 `buildIsolatedContext(state)` 里严格做到「无事模块 0 字隔离」：
+1. **职责隔离**：算钱、扣时间、掷骰、校验背包全在程序里，不进 Prompt。
+2. **场景隔离**：只注入当前地点与当前在场 NPC；其他地点与离场 NPC **0 字**。
+3. **表达隔离**：不喂 JSON 数值表，正常指标 **0 字**；只有超阈值/告急项才翻译成 1 句人话体感（例如精力 < 30 → `眼皮发沉、精力告急`）。
+4. **记忆隔离**：长期事件存在 `state.memories`，默认 **0 字**，Agent 需要回忆时主动调 `recall({ query })`。
+
+### 机制 C：恒定前缀 + 末尾场景工具热插拔（100% 命中 Prompt Cache）
+大模型 API 会把 `tools` 放在请求最前面，一旦动态增删工具定义就会击穿整段 KV Cache。解法：
+1. **前缀永远锁死**：`tavern.member('director')` 只声明 8 个固定工具，整局不变：
+   - 物理 3 工具（**开放双轨**）：`self_act`、`item_act`、`social_act`（命中已知规则走强校验 `mode: 'rule'`，未命中任意自由动作走兜底 `mode: 'freeform'`，绝不写死 `enum` 报错）。
+   - 场景工具壳：`use_scene_tool({ tool, params })`。
+   - 心智 3 工具：`feel`（自主调信任/好感）、`recall`（查记忆）、`speak`（输出旁白与在场 NPC 台词）。
+   - 候选项工具：`submit_choices`。
+2. **场景工具挂在末尾**：调用 `tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt, context, acceptWithoutText: true })`。
+   - `prompt` 只存玩家纯粹的一句话，写入持久化历史；
+   - `context` 放本轮体感摘要 + 当前 `SCENE_TOOLS[activeSceneId(state)]` 说明，DSH 仅在本轮末尾临时附加，**阅后即焚不进历史**。
+3. **虚拟场景技巧**：「手机」「战斗」「交易面板」不用另开新 Agent，直接当成虚拟场景 `activeSceneId(state) = state.phoneOpen ? 'phone' : state.sceneId`，打开时自动挂载手机工具，关闭即销毁，记忆与情绪 100% 连续。
+
+### 机制 D：借缓存 + 裁尾巴（`ephemeral: true`）
+玩家点「生成候选项」时，触发 `kind: 'generate-choices'`：
+- 复用同一个 `director` 会话（`history: 'conversation'`），**100% 吃满正文历史缓存**；
+- 传 `ephemeral: true`，要求只调 `submit_choices` 不调 `speak`；
+- 跑完后 DSH 自动裁掉这轮尾巴，UI 对话流和后续上下文 **0 残留**。

@@ -1,0 +1,17 @@
+{
+  "name": "rainy-shop-demo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "程序主导型 AI 游戏（Program as Harness, LLM as Function）最小完整教学样板：雨夜便利店",
+  "exports": {
+    ".": "./index.mjs",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": ["dsh-tavern-plugin"]
+    }
+  }
+}
