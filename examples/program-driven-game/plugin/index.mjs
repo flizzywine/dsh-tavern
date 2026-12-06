@@ -1622,10 +1622,13 @@ export function apply(ctx) {
           executed.push(`📱 微信暂存未读（${reason}，${fmtAffTag(aff)}）`)
           working.step = nextStep
           evaluateStoryProgress(working, executed)
-          working.history = [
-            ...(state.history || []).slice(-39),
-            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: `微信发给林微：「${content.slice(0, 18)}」`, narration: '', speeches: [], executed, rejected: [], usedAi: false },
-          ]
+          const milestones = executed.filter((l) => l.includes('关系跃迁') || l.includes('自动达成任务'))
+          if (milestones.length) {
+            working.history = [
+              ...(state.history || []).slice(-39),
+              { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: '微信互动', narration: '', speeches: [], executed: milestones, rejected: [], usedAi: false },
+            ]
+          }
           return toCleanJson({ state: working, events: [{ type: 'phone-held', unread: working.unreadPhoneMessages.length }] })
         }
 
@@ -1690,10 +1693,14 @@ export function apply(ctx) {
         finalState.pendingForAgent = []
         finalState.injectedSnapshots = diff.nextSnapshots
         evaluateStoryProgress(finalState, slot.executed)
-        finalState.history = [
-          ...(state.history || []).slice(-39),
-          { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: `微信发给林微：「${content.slice(0, 18)}」`, narration: '', speeches: [], executed: slot.executed, rejected: slot.rejected, usedAi: true },
-        ]
+        // 手机消息完全截胡在手机内，不写入左侧主对话列表（仅在触发任务/阶段跃迁时展示里程碑）
+        const milestones = slot.executed.filter((l) => l.includes('关系跃迁') || l.includes('自动达成任务'))
+        if (milestones.length) {
+          finalState.history = [
+            ...(state.history || []).slice(-39),
+            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: '微信互动', narration: '', speeches: [], executed: milestones, rejected: [], usedAi: true },
+          ]
+        }
         return toCleanJson({ state: finalState, events: [{ type: 'phone-sent', replied: slot.phoneReplies.length > 0 }] })
       }
 
