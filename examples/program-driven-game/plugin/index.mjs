@@ -9,9 +9,37 @@ export const inject = ['tavern']
 
 const SCENES = {
   living: { id: 'living', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
-  kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合一起泡茶或做晚饭。' },
-  cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 1, desc: '落地窗边安静温暖的手冲咖啡馆（熟悉阶段解锁）。' },
+  kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
+  cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
   park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
+}
+
+// 女主 24 小时日程表（与时间系统强绑定，0 LLM 驱动；生理期自动改为居家休息）
+const LINWEI_SCHEDULE = [
+  { start: 420, end: 570, range: '07:00–09:30', sceneId: 'kitchen', activity: '煮早茶、烤吐司吃早餐' },
+  { start: 570, end: 810, range: '09:30–13:30', sceneId: 'living', activity: '在客厅画架旁赶插画商稿' },
+  { start: 810, end: 1050, range: '13:30–17:30', sceneId: 'cafe', activity: '在街角咖啡馆靠窗写生找灵感', periodOverride: { sceneId: 'living', activity: '生理期怕冷，取消外出，裹着毛毯在客厅休息' } },
+  { start: 1050, end: 1200, range: '17:30–20:00', sceneId: 'kitchen', activity: '在厨房洗菜准备晚饭' },
+  { start: 1200, end: 1380, range: '20:00–23:00', sceneId: 'living', activity: '窝在客厅沙发追剧、刷手机放松' },
+  { start: 1380, end: 1860, range: '23:00–07:00', sceneId: 'living', activity: '已回房休息（深夜请保持安静）', sleeping: true },
+]
+
+function getLinweiSchedule(state) {
+  const m = ((Math.round(Number(state.timeMinutes) || 900) % 1440) + 1440) % 1440
+  const norm = m < 420 ? m + 1440 : m
+  const slot = LINWEI_SCHEDULE.find((s) => norm >= s.start && norm < s.end) || LINWEI_SCHEDULE[1]
+  const isPeriod = getCyclePhase(state.cycleDay).id === 'period'
+  const effective = isPeriod && slot.periodOverride ? { ...slot, ...slot.periodOverride } : slot
+  // 若玩家在当前地点正邀约同行（未过期），林微陪在玩家身边
+  if (state.togetherUntil && state.day * 1440 + m < state.togetherUntil && state.togetherSceneId) {
+    return { sceneId: state.togetherSceneId, range: effective.range, activity: `正陪你在【${SCENES[state.togetherSceneId]?.label || ''}】约会`, sleeping: false, accompanied: true }
+  }
+  return { sceneId: effective.sceneId, range: effective.range, activity: effective.activity, sleeping: Boolean(effective.sleeping), accompanied: false }
+}
+
+function isTogether(state) {
+  const sch = getLinweiSchedule(state)
+  return !sch.sleeping && state.sceneId === sch.sceneId
 }
 
 const CLOTHING = {
@@ -104,7 +132,7 @@ const STAGES = [
     personaSlice: '你们已熟悉彼此作息，她语气松弛自然、爱开小玩笑，愿意主动分享日常。',
     unlockHint: '已解锁：出门去「街角咖啡馆」与日常送甜点。',
     tasks: [
-      { id: 'visit_cafe', type: 'auto', title: '一起去一次「街角咖啡馆」', check: (s) => Boolean(s.visitedScenes?.cafe) },
+      { id: 'visit_cafe', type: 'auto', title: '下午去「街角咖啡馆」和她偶遇或约会', check: (s) => Boolean(s.visitedScenes?.cafeTogether) },
       { id: 'aff_55', type: 'auto', title: '好感度达到 55', check: (s) => s.affection >= 55 },
       { id: 'warm_comfort', type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 40, hint: '当玩家在对话中真诚倾听或安抚了她的烦恼时调用汇报' },
     ],
@@ -134,6 +162,7 @@ const STAGES = [
 
 const CATALOG = {
   scenes: SCENES,
+  schedule: LINWEI_SCHEDULE.map(({ range, sceneId, activity }) => ({ range, sceneId, activity })),
   clothing: CLOTHING,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, price: v.price, desc: v.desc }])),
   stages: STAGES.map((st) => ({ index: st.index, id: st.id, title: st.title, badge: st.badge, unlockHint: st.unlockHint, tasks: st.tasks.map((t) => ({ id: t.id, type: t.type, title: t.title })) })),
@@ -168,10 +197,12 @@ function createInitialState() {
   return {
     step: 0,
     day: 1,
-    timeMinutes: 900, // 15:00 午后
+    timeMinutes: 720, // 12:00 午间（林微正在客厅赶画稿，13:30 后会按日程去咖啡馆）
     stageIndex: 0,
     sceneId: 'living',
     visitedScenes: { living: true },
+    togetherUntil: 0,
+    togetherSceneId: '',
     phoneOpen: false,
     affection: 15,
     energy: 75,
@@ -201,12 +232,12 @@ function createInitialState() {
         id: 'init',
         step: 0,
         kind: 'system',
-        playerText: '第 1 天 15:00 · 陌生合租（阶段 1/4）',
-        narration: '午后的阳光斜斜穿过落地窗，客厅茶几上摆着两只刚洗好的杯子。刚搬来合租的插画师林微收拢发梢，礼貌地看向你。',
+        playerText: '第 1 天 12:00 · 陌生合租（阶段 1/4）',
+        narration: '正午的阳光洒在客厅沙发上，刚搬来合租的插画师林微正站在画架旁收拢画笔，礼貌地朝你点点头。',
         speeches: [
-          { actor: 'linwei', name: '林微', mood: 'polite', text: '你好呀，刚才听见开门声，我还以为快递到了。厨房我已经顺手收拾干净了——以后合租有什么作息习惯，我们可以先对一下？' },
+          { actor: 'linwei', name: '林微', mood: 'polite', text: '你好呀，刚才听见开门声，我还以为快递到了。我上午一般在客厅画稿，下午一点半后会去街角咖啡馆写生——以后合租有什么作息习惯，我们可以先对一下？' },
         ],
-        executed: ['当前阶段：陌生合租（1/4）｜完成后自动解锁「渐渐熟络」与外出约会'],
+        executed: ['当前阶段：陌生合租（1/4）｜林微位置与行动由 24 小时日程系统自动驱动'],
         rejected: [],
         usedAi: false,
       },
@@ -372,7 +403,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   const actKey = String(action || '').trim()
   const tgt = String(target || '').trim()
 
-  // 1) 地点移动（带阶段解锁门槛校验）
+  // 1) 玩家移动（只控制自己！林微按日程独立行动，碰面时自动记录同处状态）
   if (actKey === 'move' && SCENES[tgt]) {
     const dest = SCENES[tgt]
     if (next.stageIndex < dest.unlockStage) {
@@ -380,17 +411,48 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
       return { state: next, executed, rejected, mode: 'rule' }
     }
     next.sceneId = dest.id
-    next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true }
     next.phoneOpen = false
-    next.currentAction = `来到【${dest.label}】`
-    executed.push(`移动到「${dest.label}」`)
     if (prevState.sceneId !== dest.id) advanceClock(next, 20, executed)
+    const sch = getLinweiSchedule(next)
+    const met = !sch.sleeping && sch.sceneId === dest.id
+    next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' && met ? { cafeTogether: true } : {}) }
+    next.currentAction = met ? `你来到【${dest.label}】，正好遇见林微（${sch.activity}）` : `你独自来到【${dest.label}】（林微此刻在【${SCENES[sch.sceneId]?.label}】）`
+    executed.push(met ? `你前往「${dest.label}」（遇见林微：${sch.activity}）` : `你独自前往「${dest.label}」（林微在「${SCENES[sch.sceneId]?.label}」）`)
     evaluateStageProgress(next, executed)
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 2) 使用/赠送背包物品
+  // 1.5) 邀约林微同行（需同处一室且至少进入「渐渐熟络」阶段）
+  if (actKey === 'invite' && SCENES[tgt]) {
+    const dest = SCENES[tgt]
+    if (next.stageIndex < Math.max(1, dest.unlockStage)) {
+      rejected.push(`邀约去「${dest.label}」需达到【${STAGES[Math.max(1, dest.unlockStage)].title}】阶段`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    if (getCyclePhase(next.cycleDay).id === 'period' && (tgt === 'cafe' || tgt === 'park')) {
+      rejected.push('她正处于生理期有些怕冷，婉拒了出门，想留在家里休息')
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    next.sceneId = dest.id
+    next.phoneOpen = false
+    advanceClock(next, 25, executed)
+    next.togetherSceneId = dest.id
+    next.togetherUntil = next.day * 1440 + next.timeMinutes + 120
+    next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' ? { cafeTogether: true } : {}) }
+    next.affection = clamp(next.affection + 4, 0, 100)
+    next.currentAction = `林微答应了你的邀约，一起来到【${dest.label}】`
+    executed.push(`邀约林微同去「${dest.label}」（好感 +4，同行 2 小时）`)
+    evaluateStageProgress(next, executed)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
+  // 2) 使用/赠送背包物品（送蛋糕需同处一室）
   if (actKey === 'use' && ITEMS[tgt]) {
+    if (tgt === 'cake' && !isTogether(next)) {
+      const sch = getLinweiSchedule(next)
+      rejected.push(`林微不在身边（她此刻在「${SCENES[sch.sceneId]?.label}」），没法当面送蛋糕`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
     const row = (next.inventory || []).find((i) => i.id === tgt)
     if (!row || row.qty <= 0) { rejected.push(`背包里没有「${ITEMS[tgt].name}」`); return { state: next, executed, rejected, mode: 'rule' } }
     row.qty -= 1
@@ -434,8 +496,13 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 5) 亲密互动（按阶段强校验，绝不穿帮！）
+  // 5) 亲密互动（需同处一室 + 按阶段强校验，绝不穿帮！）
   if (actKey === 'pat' || actKey === 'hold_hand' || actKey === 'hug') {
+    if (!isTogether(next)) {
+      const sch = getLinweiSchedule(next)
+      rejected.push(`林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}）`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
     const req = actKey === 'pat' ? { stage: 0, aff: 10, label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { stage: 2, aff: 55, label: '牵起她的手', gain: 6 } : { stage: 3, aff: 80, label: '轻轻拥抱她', gain: 8 }
     if (next.stageIndex < req.stage || next.affection < req.aff) {
       rejected.push(`现在还太早了——「${req.label}」需要进入【${STAGES[req.stage].title}】且好感 ≥ ${req.aff}`)
@@ -486,14 +553,21 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 
 function buildIsolatedContext(state) {
   const stage = getStage(state)
-  const scene = SCENES[state.sceneId] || SCENES.living
+  const playerScene = SCENES[state.sceneId] || SCENES.living
+  const sch = getLinweiSchedule(state)
+  const linweiScene = SCENES[sch.sceneId] || SCENES.living
+  const together = isTogether(state)
   const perceptions = []
 
   // 1) 当前剧情阶段与穿搭切片（其余 3 个阶段、未穿衣柜均 0 字隔离）
-  perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100），当前穿搭：${describeOutfit(state.outfit)}。${stage.personaSlice}`)
+  perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100），林微穿搭：${describeOutfit(state.outfit)}。${stage.personaSlice}`)
 
-  // 2) 当前地点与时钟
-  perceptions.push(`- 当前时间与地点：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，位于【${scene.label}】（${scene.desc}）。`)
+  // 2) 时间、双方位置与女主日程（玩家只能控制自己，女主按日程独立行动）
+  perceptions.push(
+    together
+      ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你和林微同在【${playerScene.label}】，林微正在：${sch.activity}。`
+      : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你独自在【${playerScene.label}】；林微此刻不在身边，她按日程在【${linweiScene.label}】（${sch.activity}）。注意：未同处一室时禁止面对面互动，只能通过手机联系或描述独处情景。`,
+  )
 
   // 3) 女主生理周期（平稳期 0 字隔离，仅经前/生理期注入 1 句人话体感）
   const cycle = getCyclePhase(state.cycleDay)
@@ -788,10 +862,14 @@ export function apply(ctx) {
 
     project({ state }) {
       const stage = getStage(state)
+      const sch = getLinweiSchedule(state)
       return toCleanJson({
         state,
-        clock: formatClock(state.timeMinutes ?? 900),
+        clock: formatClock(state.timeMinutes ?? 720),
         scene: SCENES[state.sceneId] || SCENES.living,
+        linweiScene: SCENES[sch.sceneId] || SCENES.living,
+        linweiSchedule: sch,
+        together: isTogether(state),
         stage: { index: stage.index, id: stage.id, title: stage.title, badge: stage.badge, unlockHint: stage.unlockHint },
         cycle: getCyclePhase(state.cycleDay),
         outfitText: describeOutfit(state.outfit),

@@ -118,6 +118,9 @@ window.__ModuleLoader__.load({
 
           const state = data?.state
           const scene = data?.scene
+          const linweiScene = data?.linweiScene || scene
+          const linweiSchedule = data?.linweiSchedule || { sceneId: 'living', range: '09:30–13:30', activity: '画稿中' }
+          const together = data?.together !== false
           const stage = data?.stage
           const cycle = data?.cycle || { id: 'normal', day: 1, label: '平稳期' }
           const outfitText = data?.outfitText || ''
@@ -268,7 +271,9 @@ window.__ModuleLoader__.load({
                   h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '♥ 林微好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
                   h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
                 ),
-                state.currentAction ? h('div', { className: 'rg-char-action' }, `此刻：${state.currentAction}`) : null,
+                state.currentAction ? h('div', { className: 'rg-char-action' },
+                  h('div', null, `📍 她在【${linweiScene.label}】· ${linweiSchedule.activity}${together ? '（就在你身边）' : '（分处两地）'}`),
+                ) : null,
                 // 男主（你）状态：仅金钱与体力
                 h('div', { className: 'rg-player-strip' },
                   h('span', { style: { opacity: 0.78, fontWeight: 600 } }, '🧑 你的状态'),
@@ -314,30 +319,56 @@ window.__ModuleLoader__.load({
                   ),
                 ] : null,
 
-                // Tab 2: 地点、场景快捷工具与亲密互动
+                // Tab 2: 地点（只移动自己）+ 林微今日日程 + 邀约同行 + 亲密互动
                 tab === 'map' ? [
                   h('div', { key: 'sc', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, '🗺️ 切换地点（0 LLM，按阶段解锁）'),
+                    h('div', { className: 'rg-title' }, h('span', null, '🗺️ 移动（仅控制你自己，林微按日程行动）'), h('span', null, together ? '💞 同处一室' : '📍 分处两地')),
                     h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 } },
                       ...Object.values(catalog.scenes).map((s) => {
                         const locked = state.stageIndex < s.unlockStage
+                        const isMe = state.sceneId === s.id
+                        const isHer = linweiSchedule.sceneId === s.id
                         return h('button', {
-                          key: s.id, className: `rg-btn ${state.sceneId === s.id ? 'rg-btn-active' : ''}`, disabled: busy,
-                          style: { textAlign: 'left', opacity: locked ? 0.55 : 1 },
+                          key: s.id, className: `rg-btn ${isMe ? 'rg-btn-active' : ''}`, disabled: busy,
+                          style: { textAlign: 'left', opacity: locked ? 0.55 : 1, display: 'flex', flexDirection: 'column', gap: 3 },
                           onClick: () => actBtn({ action: 'move', target: s.id, label: `前往 ${s.label}` }),
-                        }, `${locked ? '🔒 ' : `${s.icon} `}${s.label}`)
+                        },
+                          h('span', null, `${locked ? '🔒 ' : `${s.icon} `}${s.label}`),
+                          h('span', { style: { fontSize: 10, opacity: 0.78 } }, [isMe ? '🧑 你' : '', isHer ? '💗 林微' : ''].filter(Boolean).join(' · ') || '点击前往'))
                       }),
                     ),
                   ),
+                  h('div', { key: 'sch', className: 'rg-card' },
+                    h('div', { className: 'rg-title' }, h('span', null, '📅 林微日程表（时间绑定 · 0 LLM）'), h('span', null, linweiSchedule.range)),
+                    ...(catalog.schedule || []).slice(0, 5).map((row, i) => {
+                      const active = row.range === linweiSchedule.range
+                      return h('div', {
+                        key: i,
+                        style: {
+                          display: 'flex', justifyContent: 'space-between', gap: 8, padding: '4px 6px', borderRadius: 6, fontSize: 11,
+                          background: active ? 'rgba(214,104,155,0.2)' : 'transparent',
+                          color: active ? '#ffe3f0' : 'rgba(244,239,250,0.62)',
+                        },
+                      },
+                        h('span', { style: { fontVariantNumeric: 'tabular-nums', flexShrink: 0 } }, row.range),
+                        h('span', { style: { textAlign: 'right' } }, `${catalog.scenes[row.sceneId]?.label || ''} · ${row.activity.slice(0, 12)}`))
+                    }),
+                  ),
                   h('div', { key: 'sc-tool', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, '⚡ 当前场景专属行动（0 LLM）'),
-                    state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', style: { width: '100%' }, disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房一起泡热桂花茶' }) }, '🍵 一起泡热桂花茶（体力+15 / 好感+5）')
-                      : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', style: { width: '100%' }, disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆点手冲与甜点' }) }, '☕ 点手冲与甜点（-40 现金 / 好感+8）')
-                        : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', style: { width: '100%' }, disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '一起乘坐晚风摩天轮' }) }, '🎡 乘坐晚风摩天轮（-50 现金 / 好感+12）')
-                          : h('button', { className: 'rg-btn', style: { width: '100%' }, disabled: busy, onClick: () => actBtn({ action: 'work', label: '在客厅赶一单兼职稿件' }) }, '💻 赶兼职稿件（+80 现金 / +60分）'),
+                    h('div', { className: 'rg-title' }, '⚡ 当前场景行动 & 邀约（0 LLM）'),
+                    h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
+                      state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房泡热桂花茶' }) }, '🍵 泡热桂花茶（体力+15 / 好感+5）')
+                        : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆点手冲与甜点' }) }, '☕ 点手冲与甜点（-40 现金 / 好感+8）')
+                          : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '一起乘坐晚风摩天轮' }) }, '🎡 乘坐晚风摩天轮（-50 现金 / 好感+12）')
+                            : h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在客厅赶一单兼职稿件' }) }, '💻 赶兼职稿件（+80 现金 / +60分）'),
+                      h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
+                        h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
+                      ),
+                    ),
                   ),
                   h('div', { key: 'soc', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, '💞 亲密互动（程序按阶段强校验）'),
+                    h('div', { className: 'rg-title' }, '💞 面对面互动（需同处一室 + 阶段门槛）'),
                     h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 } },
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'pat', label: '轻拍她的肩膀' }) }, '轻拍'),
                       h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵手`),
