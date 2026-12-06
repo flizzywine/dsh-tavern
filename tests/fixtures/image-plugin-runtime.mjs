@@ -81,7 +81,8 @@ export async function imagePluginFixture(t, { config = {}, definitions, files = 
         })
       },
       async terminal(id) {
-        for (let i = 0; i < 300; i++) {
+        // Poll by time, not a count of 5 ms turns: a loaded gate ran out of turns before the job finished.
+        for (const end = Date.now() + 30000; Date.now() < end;) {
           const result = await this.request('jobs?id=' + id)
           if (['done', 'failed', 'uncertain', 'cancelled'].includes(result.body?.job?.state)) return result.body.job
           await new Promise(resolve => setTimeout(resolve, 5))

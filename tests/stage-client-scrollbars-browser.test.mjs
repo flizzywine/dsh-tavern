@@ -71,7 +71,9 @@ const bar=(page,selector)=>page.locator(selector).evaluate(el=>{const s=getCompu
 const top=(page,selector)=>page.locator(selector).evaluate(el=>el.scrollTop)
 async function wheel(page,selector){
   const box=await page.locator(selector).boundingBox()
-  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,400);await page.waitForTimeout(150)
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,400)
+  // Wait for the scroll itself, not a fixed pause: a loaded gate (12-05) read scrollTop 0 after 150 ms.
+  await page.waitForFunction(selector=>document.querySelector(selector).scrollTop>0,selector,{timeout:5000}).catch(()=>{})
   return top(page,selector)
 }
 const launch=()=>chromium.launch({headless:true,args:['--mute-audio'],ignoreDefaultArgs:['--hide-scrollbars']})
