@@ -50,6 +50,7 @@
 2. **两类临时工具分工明确**：
    - **场景动作工具**（如厨房 `brew_tea`、咖啡馆 `order_coffee`、手机 `send_msg`）：LLM 判定意图并调用，程序负责扣钱/扣时间/改状态并返回真实结果。
    - **阶段剧情汇报工具**（如 `complete_stage_task({ taskId, summary })`）：程序不好用正则硬判断的语义节点（破冰谈心、安抚烦恼、正式告白），临时挂在当前阶段末尾；正文 Agent 顺手调用即零成本完成语义判定，程序校验前置硬门槛后推进阶段，**完成即销毁**。
+   - **全 Soft 日程决策与自主预约工具**（`decide_schedule({ action: 'go'|'stay', minutes?, reason })`、`plan_custom_schedule({ dayOffset, time, sceneId, title })`）：没人打扰时程序 0 LLM 按日程表自动推进 NPC 位置；正在同处一室聊天跨过日程节点时，程序不硬瞬移，只在末尾注入软提醒交由 LLM 自主决定起身离开或延后 `minutes` 分钟（到点再次提醒），同时允许角色自主写入未来约定日程、到点自动覆写默认日常。
 3. **参数零技术噪音 + 程序永远兜底校验**：
    - 绝不让模型传 `gameId`（用 `AsyncLocalStorage` 隐式透传当前回合状态）。
    - 工具入口必须再次核验当前场景、阶段门槛与同处一室条件；模型误调过期或越权工具时，程序直接返回 `{ ok: false, error }` 优雅挡回。

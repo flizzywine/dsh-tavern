@@ -24,17 +24,42 @@ const LINWEI_SCHEDULE = [
   { start: 1380, end: 1860, range: '23:00–07:00', sceneId: 'living', activity: '已回房休息（深夜请保持安静）', sleeping: true },
 ]
 
-function getLinweiSchedule(state) {
-  const m = ((Math.round(Number(state.timeMinutes) || 900) % 1440) + 1440) % 1440
+function getAbsMinutes(state) {
+  return (state.day || 1) * 1440 + (((Math.round(Number(state.timeMinutes) || 720) % 1440) + 1440) % 1440)
+}
+
+function getPlannedScheduleSlot(state) {
+  const m = ((Math.round(Number(state.timeMinutes) || 720) % 1440) + 1440) % 1440
+  const absNow = getAbsMinutes(state)
+  // 1) 自定义约定日程优先覆写默认日常（前后 90 分钟窗口内生效）
+  const custom = (state.customSchedules || []).find((c) => {
+    const startAbs = c.day * 1440 + c.timeMinutes
+    return absNow >= startAbs && absNow < startAbs + (c.durationMinutes || 90)
+  })
+  if (custom) {
+    return { sceneId: custom.sceneId, range: `第${custom.day}天 ${formatClock(custom.timeMinutes).slice(0, 5)}`, activity: `约定日程：${custom.title}`, sleeping: false, isCustom: true, customId: custom.id }
+  }
+  // 2) 默认 24 小时日程（生理期下午自动改居家休息）
   const norm = m < 420 ? m + 1440 : m
   const slot = LINWEI_SCHEDULE.find((s) => norm >= s.start && norm < s.end) || LINWEI_SCHEDULE[1]
   const isPeriod = getCyclePhase(state.cycleDay).id === 'period'
   const effective = isPeriod && slot.periodOverride ? { ...slot, ...slot.periodOverride } : slot
-  // 若玩家在当前地点正邀约同行（未过期），林微陪在玩家身边
-  if (state.togetherUntil && state.day * 1440 + m < state.togetherUntil && state.togetherSceneId) {
-    return { sceneId: state.togetherSceneId, range: effective.range, activity: `正陪你在【${SCENES[state.togetherSceneId]?.label || ''}】约会`, sleeping: false, accompanied: true }
+  return { sceneId: effective.sceneId, range: effective.range, activity: effective.activity, sleeping: Boolean(effective.sleeping), isCustom: false }
+}
+
+function getLinweiSchedule(state) {
+  const planned = getPlannedScheduleSlot(state)
+  const absNow = getAbsMinutes(state)
+  // 若正在同处一室延后（stay）且未到再次提醒时间，或正在邀约同行中，则保持当前停留地点
+  if (state.togetherUntil && absNow < state.togetherUntil && state.togetherSceneId) {
+    return { ...planned, sceneId: state.togetherSceneId, activity: state.stayReason || `正陪你在【${SCENES[state.togetherSceneId]?.label || ''}】`, sleeping: false, accompanied: true, dueReminder: null }
   }
-  return { sceneId: effective.sceneId, range: effective.range, activity: effective.activity, sleeping: Boolean(effective.sleeping), accompanied: false }
+  // 全 soft 机制：若林微此前与你同在 state.linweiSceneId，且新计划指向别的地点，不硬瞬移，标记 dueReminder 交由 LLM 自主 decide_schedule
+  const curScene = state.linweiSceneId || planned.sceneId
+  const dueReminder = curScene === state.sceneId && planned.sceneId !== curScene
+    ? { targetSceneId: planned.sceneId, targetLabel: SCENES[planned.sceneId]?.label || planned.sceneId, range: planned.range, activity: planned.activity, isCustom: planned.isCustom }
+    : null
+  return { ...planned, sceneId: dueReminder ? curScene : planned.sceneId, accompanied: false, dueReminder }
 }
 
 function isTogether(state) {
@@ -200,9 +225,12 @@ function createInitialState() {
     timeMinutes: 720, // 12:00 午间（林微正在客厅赶画稿，13:30 后会按日程去咖啡馆）
     stageIndex: 0,
     sceneId: 'living',
+    linweiSceneId: 'living',
     visitedScenes: { living: true },
     togetherUntil: 0,
     togetherSceneId: '',
+    stayReason: '',
+    customSchedules: [],
     phoneOpen: false,
     affection: 15,
     energy: 75,
@@ -368,9 +396,62 @@ const SCENE_TOOLS = {
 
 const activeSceneId = (state) => (state.phoneOpen ? 'phone' : state.sceneId)
 
-// 获取本轮末尾动态挂载的全部工具（当前场景工具 + 当前阶段未完成的软任务汇报工具）
+// 获取本轮末尾动态挂载的全部工具（当前场景工具 + 软日程决策/自主预约工具 + 当前阶段未完成的软任务汇报工具）
 function getActiveDynamicTools(state) {
   const list = [...(SCENE_TOOLS[activeSceneId(state)] || [])]
+  const sch = getLinweiSchedule(state)
+
+  // 1) 当同处一室且跨过日程切换点（或延后闹钟再次响起）时，临时挂载 decide_schedule，不硬瞬移
+  if (sch.dueReminder) {
+    const r = sch.dueReminder
+    list.push({
+      name: 'decide_schedule',
+      signature: 'decide_schedule({ action: "go"|"stay", minutes?: 15~90, reason: string })',
+      desc: `【软日程决策】已到计划时间（原计划去「${r.targetLabel}」：${r.activity}）。选 "go" 礼貌起身前往，或选 "stay" 延后 minutes 分钟继续陪玩家（到点会再次提醒）`,
+      execute(params, next, executed) {
+        const act = params?.action === 'go' ? 'go' : 'stay'
+        const reason = String(params?.reason || '').trim().slice(0, 50)
+        if (act === 'go') {
+          next.linweiSceneId = r.targetSceneId
+          next.togetherUntil = 0
+          next.togetherSceneId = ''
+          next.stayReason = ''
+          next.currentAction = `林微起身前往【${r.targetLabel}】（${r.activity}）`
+          executed.push(`林微按计划起身去了「${r.targetLabel}」${reason ? `（${reason}）` : ''}`)
+        } else {
+          const mins = clamp(params?.minutes ?? 45, 15, 90)
+          next.togetherSceneId = next.sceneId
+          next.togetherUntil = getAbsMinutes(next) + mins
+          next.stayReason = reason ? `决定先留下来（${reason}）` : `决定把日程延后 ${mins} 分钟，继续陪你`
+          next.currentAction = `林微决定把「${r.targetLabel}」的日程延后 ${mins} 分钟，继续留在你身边`
+          executed.push(`林微决定延后日程 ${mins} 分钟继续陪你${reason ? `（${reason}）` : ''}`)
+        }
+      },
+    })
+  }
+
+  // 2) 角色自主设定未来约定日程（覆写当天的默认日常，0 Token 长期记住约定）
+  list.push({
+    name: 'plan_custom_schedule',
+    signature: 'plan_custom_schedule({ dayOffset: 0~7, time: "HH:MM", sceneId: "living"|"kitchen"|"cafe"|"park", title: string })',
+    desc: '【自主约定日程】当两人在对话中约好某天某时去某地时调用，写入日程表并在到点时覆写默认日常',
+    execute(params, next, executed, rejected) {
+      const sceneId = String(params?.sceneId || 'cafe')
+      if (!SCENES[sceneId]) { rejected.push(`未知地点：${sceneId}`); return }
+      const offset = clamp(params?.dayOffset ?? 1, 0, 7)
+      const match = String(params?.time || '15:00').match(/^(\d{1,2}):(\d{2})$/)
+      const hh = match ? clamp(Number(match[1]), 7, 22) : 15
+      const mm = match ? clamp(Number(match[2]), 0, 59) : 0
+      const targetDay = (next.day || 1) + offset
+      const title = String(params?.title || `和你在${SCENES[sceneId].label}见面`).trim().slice(0, 40)
+      const entry = { id: `cs-${Date.now() % 10000}`, day: targetDay, timeMinutes: hh * 60 + mm, durationMinutes: 90, sceneId, title }
+      next.customSchedules = [...(next.customSchedules || []), entry].slice(-8)
+      executed.push(`📅 已写入约定日程：第 ${targetDay} 天 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SCENES[sceneId].label}（${title}）`)
+      addMemory(next, `和林微约好了第 ${targetDay} 天 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} 去${SCENES[sceneId].label}：${title}`, ['约定日程', SCENES[sceneId].label])
+    },
+  })
+
+  // 3) 当前阶段未完成的软任务汇报工具
   const pendingLlm = getPendingLlmTasks(state)
   if (pendingLlm.length) {
     const taskSpec = pendingLlm.map((t) => `"${t.id}"(${t.title}；条件：${t.hint})`).join(' | ')
@@ -404,7 +485,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   const actKey = String(action || '').trim()
   const tgt = String(target || '').trim()
 
-  // 1) 玩家移动（只控制自己！林微按日程独立行动，碰面时自动记录同处状态）
+  // 1) 玩家移动（只控制自己！分处两地时林微按计划表自动走，不硬打断）
   if (actKey === 'move' && SCENES[tgt]) {
     const dest = SCENES[tgt]
     if (next.stageIndex < dest.unlockStage) {
@@ -414,6 +495,11 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     next.sceneId = dest.id
     next.phoneOpen = false
     if (prevState.sceneId !== dest.id) advanceClock(next, 20, executed)
+    // 若玩家离开了林微，林微自动同步回当前计划地点
+    const planned = getPlannedScheduleSlot(next)
+    if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== dest.id) {
+      next.linweiSceneId = planned.sceneId
+    }
     const sch = getLinweiSchedule(next)
     const met = !sch.sleeping && sch.sceneId === dest.id
     next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' && met ? { cafeTogether: true } : {}) }
@@ -423,7 +509,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 1.5) 邀约林微同行（需同处一室且至少进入「渐渐熟络」阶段）
+  // 1.5) 邀约林微同行（需至少进入「渐渐熟络」阶段）
   if (actKey === 'invite' && SCENES[tgt]) {
     const dest = SCENES[tgt]
     if (next.stageIndex < Math.max(1, dest.unlockStage)) {
@@ -435,10 +521,12 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
       return { state: next, executed, rejected, mode: 'rule' }
     }
     next.sceneId = dest.id
+    next.linweiSceneId = dest.id
     next.phoneOpen = false
     advanceClock(next, 25, executed)
     next.togetherSceneId = dest.id
-    next.togetherUntil = next.day * 1440 + next.timeMinutes + 120
+    next.togetherUntil = getAbsMinutes(next) + 120
+    next.stayReason = `正陪你在【${dest.label}】约会`
     next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' ? { cafeTogether: true } : {}) }
     next.affection = clamp(next.affection + 4, 0, 100)
     next.currentAction = `林微答应了你的邀约，一起来到【${dest.label}】`
@@ -563,12 +651,15 @@ function buildIsolatedContext(state) {
   // 1) 当前剧情阶段与穿搭切片（其余 3 个阶段、未穿衣柜均 0 字隔离）
   perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100），林微穿搭：${describeOutfit(state.outfit)}。${stage.personaSlice}`)
 
-  // 2) 时间、双方位置与女主日程（玩家只能控制自己，女主按日程独立行动）
+  // 2) 时间、双方位置与全 soft 日程提醒
   perceptions.push(
     together
       ? `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你和林微同在【${playerScene.label}】，林微正在：${sch.activity}。`
       : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你独自在【${playerScene.label}】；林微此刻不在身边，她按日程在【${linweiScene.label}】（${sch.activity}）。注意：未同处一室时禁止面对面互动，只能通过手机联系或描述独处情景。`,
   )
+  if (sch.dueReminder) {
+    perceptions.push(`- ⏰ 日程软提醒：已到「${sch.dueReminder.range}」，林微原计划前往【${sch.dueReminder.targetLabel}】（${sch.dueReminder.activity}）。请结合当前好感与聊天氛围自主决定：调 decide_schedule("go") 礼貌离开，或调 decide_schedule("stay", minutes) 延后继续陪主角！`)
+  }
 
   // 3) 女主生理周期（平稳期 0 字隔离，仅经前/生理期注入 1 句人话体感）
   const cycle = getCyclePhase(state.cycleDay)

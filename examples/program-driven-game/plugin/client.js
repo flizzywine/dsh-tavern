@@ -280,9 +280,15 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                   h('div', { key: 'sch', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, h('span', null, '📅 林微 24h 日程表（时间绑定）'), h('span', null, linweiSchedule.range)),
+                    h('div', { className: 'rg-title' }, h('span', null, '📅 林微日程表（全 soft · 可商量延后/预约）'), h('span', null, linweiSchedule.range)),
+                    (state.customSchedules || []).length
+                      ? h('div', { style: { marginBottom: 6, paddingBottom: 6, borderBottom: '1px dashed rgba(255,255,255,0.1)', display: 'flex', flexDirection: 'column', gap: 4 } },
+                          ...(state.customSchedules || []).map((c) =>
+                            h('div', { key: c.id, style: { fontSize: 11, color: '#fde68a', background: 'rgba(251,191,36,0.12)', borderRadius: 6, padding: '4px 7px' } },
+                              `⭐ 约定：第${c.day}天 ${String(Math.floor(c.timeMinutes / 60)).padStart(2, '0')}:${String(c.timeMinutes % 60).padStart(2, '0')} · ${catalog.scenes[c.sceneId]?.label || c.sceneId}（${c.title}）`)))
+                      : null,
                     ...(catalog.schedule || []).slice(0, 5).map((row, i) => {
-                      const active = row.range === linweiSchedule.range
+                      const active = !linweiSchedule.isCustom && row.range === linweiSchedule.range
                       return h('div', {
                         key: i,
                         style: {
