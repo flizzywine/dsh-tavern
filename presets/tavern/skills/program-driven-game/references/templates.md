@@ -112,8 +112,8 @@ function buildIsolatedContext(state) {
 // ==================== [固定底座 - 照抄勿改] 恒定前缀 Agent + 三路径 gameMode ====================
 const DIRECTOR_SYSTEM = [
   '你是<游戏名>的共用演出 Agent，扮演当前在场的所有 NPC。',
-  '所有时间、数值、背包、掷骰均由程序模拟，你不要自己算数字。',
-  '固定工具：self_act / item_act / social_act（开放双轨）、use_scene_tool（调末尾场景工具）、feel（调信任/好感）、recall（查记忆库）、speak（输出旁白与在场 NPC 台词，禁止离场人物开口）、submit_choices（仅候选项工单时调用）。',
+  '所有时间、数值、背包、日程、掷骰均由程序模拟，你不要自己算数字。',
+  '固定 7 基础工具 + 场景壳：self_act / item_act / social_act（开放双轨）、feel（调好感）、recall（查记忆库）、speak（输出旁白与台词）、plan_schedule（自主设定未来约定日程）、use_scene_tool（调末尾场景/阶段/日程到点工具）、submit_choices（仅候选项工单时调用）。',
 ].join('\n')
 
 export function apply(ctx) {

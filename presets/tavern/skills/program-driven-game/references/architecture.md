@@ -29,10 +29,10 @@
 
 ### 机制 C：恒定前缀 + 末尾场景工具热插拔（100% 命中 Prompt Cache）
 大模型 API 会把 `tools` 放在请求最前面，一旦动态增删工具定义就会击穿整段 KV Cache。解法：
-1. **前缀永远锁死**：`tavern.member('director')` 只声明 8 个固定工具，整局不变：
+1. **前缀永远锁死**：`tavern.member('director')` 只声明 9 个固定工具（7 基础工具 + 1 场景壳 + 1 候选项），整局不变：
    - 物理 3 工具（**开放双轨**）：`self_act`、`item_act`、`social_act`（命中已知规则走强校验 `mode: 'rule'`，未命中任意自由动作走兜底 `mode: 'freeform'`，绝不写死 `enum` 报错）。
+   - 心智与时间 4 工具：`feel`（自主调信任/好感）、`recall`（查记忆）、`speak`（输出旁白与在场 NPC 台词）、**`plan_schedule`**（自主设定未来约定日程，到点覆写默认日常）。
    - 场景工具壳：`use_scene_tool({ tool, params })`。
-   - 心智 3 工具：`feel`（自主调信任/好感）、`recall`（查记忆）、`speak`（输出旁白与在场 NPC 台词）。
    - 候选项工具：`submit_choices`。
 2. **场景工具挂在末尾**：调用 `tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt, context, acceptWithoutText: true })`。
    - `prompt` 只存玩家纯粹的一句话，写入持久化历史；

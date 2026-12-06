@@ -20,7 +20,7 @@ description: "开发「程序主导型 AI 游戏」（Program as Harness, LLM as
 ## 6 条不可违反的铁律（写代码前必看）
 
 1. **禁止让 LLM 算数字或改状态**：时间、金钱、体力、背包、好感上限、1d100 掷骰全部写在 JS 子系统里，LLM 只能调工具申请动作，由程序校验后落盘。
-2. **禁止动态修改 Agent 前缀工具**：`tavern.member({ name: 'director', system, tools })` 只挂固定的 **6 基础工具**（`self_act` / `item_act` / `social_act` / `feel` / `recall` / `speak`）+ **`use_scene_tool` 外壳** + **`submit_choices`**，整局一字不改以保住 Prompt Cache。
+2. **禁止动态修改 Agent 前缀工具**：`tavern.member({ name: 'director', system, tools })` 只挂固定的 **7 基础工具**（物理 3 工具 `self_act` / `item_act` / `social_act` + 心智与时间 4 工具 `feel` / `recall` / `speak` / `plan_schedule`）+ **`use_scene_tool` 外壳** + **`submit_choices`**，整局一字不改。
 3. **禁止把非当前/正常状态塞进 Prompt**：遵循「无事模块 0 字隔离」——离场 NPC 0 字、其他场景 0 字、正常数值 0 字、收起的手机 0 字、长期记忆库默认 0 字（按需用 `recall` 查）。
 4. **禁止工具参数里出现 `gameId`**：在 `advance()` 内用 Node 原生 `AsyncLocalStorage` 包裹 `tavern.runTask()`，工具执行时从 `getSlot()` 隐式读取当前回合状态。
 5. **禁止按钮触发 LLM**：换地点、用道具、休息、开关手机、场景快捷操作等确定性按钮必须走 `kind: 'ui-action'`（**0 延迟、0 LLM、0 Token**），结果记入 `pendingForAgent`，等玩家下次发言时自然带给 Agent。

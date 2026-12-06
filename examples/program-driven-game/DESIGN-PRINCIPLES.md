@@ -45,13 +45,13 @@
 
 ## 4. 临时工具设计原则（Tool Call = LLM 向程序汇报的函数）
 
-1. **基础工具锁前缀 + 场景/阶段工具挂末尾**：
-   - 跨场景通用基础交互（`self_act` / `item_act` / `social_act` / `feel` / `recall` / `speak`）锁在前缀；物理动作**不写死 enum**（开放双轨：命中已知规则走强校验，未命中走自由动作兜底）。
-   - 仅在特定地点、虚拟场景（如手机）或剧情阶段才合法的能力，全部挂在末尾，通过统一外壳 `use_scene_tool({ tool, params })` 路由。
-2. **两类临时工具分工明确**：
+1. **7 基础工具锁前缀 + 场景/阶段工具挂末尾**：
+   - 跨场景通用的 **7 个 NPC 基础工具**锁在前缀：物理 3 工具（`self_act` / `item_act` / `social_act`，开放双轨不写死 enum）+ 心智与时间 4 工具（`feel` / `recall` / `speak` / `plan_schedule` 自主设定未来约定日程）。
+   - 仅在特定地点、虚拟场景（如手机）、日程到点或特定剧情阶段才合法的能力，全部挂在末尾，通过统一外壳 `use_scene_tool({ tool, params })` 路由。
+2. **三类末尾临时工具分工明确**：
    - **场景动作工具**（如厨房 `brew_tea`、咖啡馆 `order_coffee`、手机 `send_msg`）：LLM 判定意图并调用，程序负责扣钱/扣时间/改状态并返回真实结果。
    - **阶段剧情汇报工具**（如 `complete_stage_task({ taskId, summary })`）：程序不好用正则硬判断的语义节点（破冰谈心、安抚烦恼、正式告白），临时挂在当前阶段末尾；正文 Agent 顺手调用即零成本完成语义判定，程序校验前置硬门槛后推进阶段，**完成即销毁**。
-   - **全 Soft 日程决策与自主预约工具**（`decide_schedule({ action: 'go'|'stay', minutes?, reason })`、`plan_custom_schedule({ dayOffset, time, sceneId, title })`）：没人打扰时程序 0 LLM 按日程表自动推进 NPC 位置；正在同处一室聊天跨过日程节点时，程序不硬瞬移，只在末尾注入软提醒交由 LLM 自主决定起身离开或延后 `minutes` 分钟（到点再次提醒），同时允许角色自主写入未来约定日程、到点自动覆写默认日常。
+   - **全 Soft 日程到点决策工具**（`decide_schedule({ action: 'go'|'stay', minutes?, reason })`）：没人打扰时程序 0 LLM 按日程表自动推进 NPC 位置；正在同处一室聊天跨过日程节点时，程序不硬瞬移，只在末尾注入软提醒交由 LLM 自主决定起身离开或延后 `minutes` 分钟（到点再次提醒）。而长期约定日程则由基础工具 `plan_schedule` 随时写入、到点自动覆写默认日常。
 3. **参数零技术噪音 + 程序永远兜底校验**：
    - 绝不让模型传 `gameId`（用 `AsyncLocalStorage` 隐式透传当前回合状态）。
    - 工具入口必须再次核验当前场景、阶段门槛与同处一室条件；模型误调过期或越权工具时，程序直接返回 `{ ok: false, error }` 优雅挡回。

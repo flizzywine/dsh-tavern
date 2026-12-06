@@ -13,7 +13,7 @@
 4. **零 `gameId` 工具污染**：
    - 检查 `tavern.member` 的全部工具 `parameters`，没有任何工具要求模型传 `gameId`；均通过 `AsyncLocalStorage` 的 `getSlot()` 获取回合上下文。
 5. **恒定前缀 + 开放双轨**：
-   - `tavern.member('director')` 固定挂载 6 基础工具 + `use_scene_tool` + `submit_choices`；
+   - `tavern.member('director')` 固定挂载 7 基础工具（`self_act` / `item_act` / `social_act` / `feel` / `recall` / `speak` / `plan_schedule`）+ `use_scene_tool` + `submit_choices`；
    - `self_act` / `item_act` / `social_act` 的 `action` 不写死 `enum`，未命中规则时走自由动作兜底。
 6. **场景/阶段工具末尾挂载与跨场景拦截**：
    - `SCENE_TOOLS` 与当前阶段未完成的软任务汇报工具（`complete_stage_task`）仅在 `buildIsolatedContext()` 中拼入本轮 `context`；阶段推进或任务完成后旧工具立即消失；

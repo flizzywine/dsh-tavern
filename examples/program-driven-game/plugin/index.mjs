@@ -430,28 +430,7 @@ function getActiveDynamicTools(state) {
     })
   }
 
-  // 2) 角色自主设定未来约定日程（覆写当天的默认日常，0 Token 长期记住约定）
-  list.push({
-    name: 'plan_custom_schedule',
-    signature: 'plan_custom_schedule({ dayOffset: 0~7, time: "HH:MM", sceneId: "living"|"kitchen"|"cafe"|"park", title: string })',
-    desc: '【自主约定日程】当两人在对话中约好某天某时去某地时调用，写入日程表并在到点时覆写默认日常',
-    execute(params, next, executed, rejected) {
-      const sceneId = String(params?.sceneId || 'cafe')
-      if (!SCENES[sceneId]) { rejected.push(`未知地点：${sceneId}`); return }
-      const offset = clamp(params?.dayOffset ?? 1, 0, 7)
-      const match = String(params?.time || '15:00').match(/^(\d{1,2}):(\d{2})$/)
-      const hh = match ? clamp(Number(match[1]), 7, 22) : 15
-      const mm = match ? clamp(Number(match[2]), 0, 59) : 0
-      const targetDay = (next.day || 1) + offset
-      const title = String(params?.title || `和你在${SCENES[sceneId].label}见面`).trim().slice(0, 40)
-      const entry = { id: `cs-${Date.now() % 10000}`, day: targetDay, timeMinutes: hh * 60 + mm, durationMinutes: 90, sceneId, title }
-      next.customSchedules = [...(next.customSchedules || []), entry].slice(-8)
-      executed.push(`📅 已写入约定日程：第 ${targetDay} 天 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} · ${SCENES[sceneId].label}（${title}）`)
-      addMemory(next, `和林微约好了第 ${targetDay} 天 ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')} 去${SCENES[sceneId].label}：${title}`, ['约定日程', SCENES[sceneId].label])
-    },
-  })
-
-  // 3) 当前阶段未完成的软任务汇报工具
+  // 2) 当前阶段未完成的软任务汇报工具
   const pendingLlm = getPendingLlmTasks(state)
   if (pendingLlm.length) {
     const taskSpec = pendingLlm.map((t) => `"${t.id}"(${t.title}；条件：${t.hint})`).join(' | ')
@@ -694,22 +673,23 @@ function buildIsolatedContext(state) {
 }
 
 // ============================================================================
-// 第 4 区：恒定前缀 Agent（固定 8 工具，整局 1 字不改以 100% 命中缓存）
+// 第 4 区：恒定前缀 Agent（7 基础工具 + 1 场景壳 + 候选项工具，整局 1 字不改）
 // ============================================================================
 
 const DIRECTOR_SYSTEM = [
   '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感）。',
   '游戏的时间、好感、金钱、体力、阶段解锁与亲密门槛全部由程序模拟，你绝对不要自己算数字。',
   '严格按本轮末尾给出的「当前关系阶段」把握分寸感，不要跨阶段越界。',
-  '【你的固定工具】',
+  '【你的 7 个基础工具 + 1 个场景工具壳】',
   '1. self_act({ actor, action, target?, detail? })：自身行动（换地点 action="move"，其余任意自由动作直接写中文）。',
   '2. item_act({ actor, action, target?, detail? })：物品互动（用/送道具 action="use"，其余自由描写）。',
   '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
-  '4. use_scene_tool({ tool, params })：调用本轮末尾临时挂载的场景工具或「阶段剧情汇报工具 complete_stage_task」。一旦对话自然达成了末尾列出的剧情任务，请立刻调用它向程序汇报！',
-  '5. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
-  '6. recall({ query })：需要回忆往事时按需检索程序记忆库。',
-  '7. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
-  '8. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家下一步候选项；此时不要调用 speak。',
+  '4. feel({ affectionDelta, reason })：自主调整对主角的好感度（-8~+8）。',
+  '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
+  '6. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
+  '7. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
+  '8. use_scene_tool({ tool, params })：调用本轮末尾临时挂载的场景工具、日程到点软决策（decide_schedule）或阶段剧情汇报工具（complete_stage_task）。',
+  '9. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家下一步候选项；此时不要调用 speak。',
 ].join('\n')
 
 export function apply(ctx) {
@@ -821,6 +801,42 @@ export function apply(ctx) {
           if (args.narration) slot.narration = String(args.narration).trim()
           slot.speeches.push({ actor: 'linwei', name: '林微', mood: args.mood || slot.state.mood || 'calm', text: String(args.speech || '').trim() })
           return { ok: true }
+        },
+      },
+      {
+        name: 'plan_schedule',
+        description: '自主设定未来约定日程（覆写当天的默认日常，到点自动生效）',
+        parameters: {
+          type: 'object',
+          properties: {
+            dayOffset: { type: 'integer', description: '距今天数（0=今天，1=明天，最多 7）' },
+            time: { type: 'string', description: '时间 HH:MM（如 15:00）' },
+            sceneId: { type: 'string', description: '地点 ID（living / kitchen / cafe / park）' },
+            title: { type: 'string', description: '约定内容简述' },
+          },
+          required: ['sceneId', 'title'],
+        },
+        execute: async (args) => {
+          const slot = getSlot()
+          if (!slot) return { ok: false, error: '当前没有活跃回合' }
+          const sceneId = String(args?.sceneId || 'cafe')
+          if (!SCENES[sceneId]) {
+            const msg = `未知地点：${sceneId}`
+            slot.rejected.push(msg)
+            return { ok: false, error: msg }
+          }
+          const offset = clamp(args?.dayOffset ?? 1, 0, 7)
+          const match = String(args?.time || '15:00').match(/^(\d{1,2}):(\d{2})$/)
+          const hh = match ? clamp(Number(match[1]), 7, 22) : 15
+          const mm = match ? clamp(Number(match[2]), 0, 59) : 0
+          const targetDay = (slot.state.day || 1) + offset
+          const title = String(args?.title || `和你在${SCENES[sceneId].label}见面`).trim().slice(0, 40)
+          const entry = { id: `cs-${Date.now() % 10000}`, day: targetDay, timeMinutes: hh * 60 + mm, durationMinutes: 90, sceneId, title }
+          slot.state.customSchedules = [...(slot.state.customSchedules || []), entry].slice(-8)
+          const hhmm = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`
+          slot.executed.push(`📅 已写入约定日程：第 ${targetDay} 天 ${hhmm} · ${SCENES[sceneId].label}（${title}）`)
+          addMemory(slot.state, `和林微约好了第 ${targetDay} 天 ${hhmm} 去${SCENES[sceneId].label}：${title}`, ['约定日程', SCENES[sceneId].label])
+          return { ok: true, scheduled: { day: targetDay, time: hhmm, sceneId, title } }
         },
       },
       {
