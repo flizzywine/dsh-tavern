@@ -972,8 +972,163 @@ const DIRECTOR_SYSTEM = [
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
   '6. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
   '7. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest，以及候选项工单时的 submit_choices）。',
+  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest）。',
 ].join('\n')
+
+const CHOICE_ADVISOR_SYSTEM = [
+  '你是《同居女友》任务系统的衍生行动顾问 Agent（独立于林微演出 Agent）。',
+  '你的职责：根据当前剧情阶段、未完成任务、当下时空状态与最近对话，为玩家生成 3 条高质量的下一步候选项。',
+  '候选项不限于纯文字，可以直接包含合法的程序工具调用（移动、邀约、送礼、互动、场景专属工具）！',
+  '【输出规则】',
+  '1. 只调用一次 submit_choices({ choices })，提交 3 条候选项，不要输出多余正文。',
+  '2. 每条候选项必须符合以下三种之一：',
+  '   - kind="action"：直接触发程序动作（label 简短按钮名 + action + target，必须严格从【可执行程序动作白名单】选择）',
+  '   - kind="scene_tool"：直接触发当前场景工具（label 简短按钮名 + sceneTool，必须严格从【可用场景工具白名单】选择）',
+  '   - kind="chat"：玩家对话/自由行动话术（label 简短标题 + text 填入输入框的 12~40 字自然话术）',
+  '3. 可选填写 questHint（对应的未完成任务名，帮助玩家一眼看出该选项推进哪条任务）。',
+  '4. 组合策略：优先紧扣未完成任务；若白名单有合适项，至少给出 1 条 action/scene_tool 可执行项 + 1~2 条推进剧情/对话任务的 chat 项。',
+].join('\n')
+
+function getValidChoiceActions(state) {
+  const list = []
+  const sch = getLinweiSchedule(state)
+  const together = isTogether(state)
+  const log = state.interactionLog || {}
+  const nowAbs = getAbsMinutes(state)
+
+  // 1. 若未同处一室且林微所在地点合法，优先推荐过去找她
+  if (!together && sch.sceneId && SCENES[sch.sceneId] && !checkBeforeAction('move', sch.sceneId, state)) {
+    list.push({ action: 'move', target: sch.sceneId, desc: `前往「${SCENES[sch.sceneId].label}」找林微（${sch.activity}）` })
+  }
+  // 2. 常用任务/功能地点移动（商店、咖啡馆、公司）
+  for (const id of ['cafe', 'shop', 'office', 'living', 'easel']) {
+    if (id === state.sceneId || id === sch.sceneId) continue
+    if (SCENES[id] && !checkBeforeAction('move', id, state)) {
+      list.push({ action: 'move', target: id, desc: `前往「${SCENES[id].label}」` })
+    }
+  }
+  // 3. 邀约外出（仅在同处一室且未处于目标地点、未被阶段/生理期拦截时）
+  for (const id of ['cafe', 'park', 'love_hotel']) {
+    if (id === state.sceneId) continue
+    if (!checkBeforeAction('invite', id, state)) {
+      list.push({ action: 'invite', target: id, desc: `邀林微同去「${SCENES[id].label}」（同行 2 小时，好感 +4）` })
+    }
+  }
+  // 4. 背包礼物赠送（同处一室且未被拦截）
+  if (together) {
+    for (const row of (state.inventory || [])) {
+      if (row.qty > 0 && ITEMS[row.id] && !checkBeforeAction('use', row.id, state)) {
+        list.push({ action: 'use', target: row.id, desc: `送出背包里的「${ITEMS[row.id].name}」` })
+      }
+    }
+    // 5. 肢体互动（不在冷却且未达今日上限）
+    for (const act of ['pat', 'hold_hand', 'hug']) {
+      if (checkBeforeAction(act, '', state)) continue
+      const cfg = SOCIAL_INTERACTIONS[act]
+      const prev = log[act]
+      const daily = prev && prev.day === state.day ? (prev.dailyEffective || 0) : 0
+      const inCd = prev && (nowAbs - (prev.lastAbs ?? -9999)) < cfg.cooldown
+      if (!inCd && daily < cfg.dailyCap) {
+        list.push({ action: act, target: '', desc: `${cfg.label}（好感 +${cfg.gain}）` })
+      }
+    }
+  }
+  return list
+}
+
+function getValidChoiceSceneTools(state) {
+  const together = isTogether(state)
+  const log = state.interactionLog || {}
+  const list = []
+  const sceneToolIds = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin'])
+  for (const t of getActiveDynamicTools(state)) {
+    if (!sceneToolIds.has(t.name)) continue
+    if ((t.name === 'sketch_together' || t.name === 'brew_tea') && !together) continue
+    if ((t.name === 'sketch_together' || t.name === 'brew_tea') && log[t.name]?.day === state.day && (log[t.name]?.dailyEffective || 0) >= 1) continue
+    if (t.name === 'order_coffee' && state.cash < 40) continue
+    if (t.name === 'ride_wheel' && state.cash < 50) continue
+    if (t.name === 'hotel_checkin' && state.cash < 180) continue
+    list.push({ sceneTool: t.name, desc: t.desc })
+  }
+  return list
+}
+
+function buildChoiceAdvisorPrompt(state) {
+  const phase = getPhase(state)
+  const quests = getPhaseQuests(state)
+  const pendingQuests = quests.filter((q) => !state.completedTasks?.[q.id])
+  const sch = getLinweiSchedule(state)
+  const together = isTogether(state)
+  const cyc = getCyclePhase(state.cycleDay)
+  const validActions = getValidChoiceActions(state)
+  const validTools = getValidChoiceSceneTools(state)
+  const recentChats = (state.history || [])
+    .filter((h) => h.kind === 'chat' || h.step === 0)
+    .slice(-3)
+    .map((h) => {
+      const sp = (h.speeches || []).map((s) => `${s.name}：「${s.text.slice(0, 60)}」`).join(' ')
+      return `${h.step > 0 ? `玩家：「${String(h.playerText || '').slice(0, 40)}」 -> ` : ''}${sp}`
+    })
+    .filter(Boolean)
+
+  return [
+    `【当前阶段】${phase.badge} · ${phase.title}（好感 ${state.affection}/100，现金 ${state.cash}，时间第 ${state.day} 天 ${formatClock(state.timeMinutes)}）`,
+    `【位置与状态】玩家在「${(SCENES[state.sceneId] || SCENES.living).label}」，林微在「${(SCENES[sch.sceneId] || SCENES.living).label}」（${together ? '同处一室' : '未在一起'}，${sch.activity}）${cyc.feeling ? `；${cyc.feeling}` : ''}`,
+    '【未完成任务（重点引导）】',
+    ...(pendingQuests.length
+      ? pendingQuests.map((q) => `- [${q.type === 'auto' ? '程序/行为任务' : '对话剧情任务'}] ${q.title}${q.hint ? `（${q.hint}）` : ''}`)
+      : ['- 当前阶段任务已全部完成，可自由推进日常互动']),
+    '【最近对话】',
+    ...(recentChats.length ? recentChats : ['- 刚进入场景，尚未展开对话']),
+    '【可执行程序动作白名单（kind="action"）】',
+    ...(validActions.length ? validActions.map((a) => `- action="${a.action}", target="${a.target}"：${a.desc}`) : ['- 当前无推荐程序动作']),
+    '【可用场景工具白名单（kind="scene_tool"）】',
+    ...(validTools.length ? validTools.map((t) => `- sceneTool="${t.sceneTool}"：${t.desc}`) : ['- 当前场景无可用专属工具']),
+    '请调用 submit_choices 提交 3 条候选项。',
+  ].join('\n')
+}
+
+function sanitizeChoice(raw, state, validActions, validTools) {
+  if (typeof raw === 'string') {
+    const text = raw.trim()
+    return text ? { kind: 'chat', label: text.slice(0, 24), text } : null
+  }
+  if (!raw || typeof raw !== 'object') return null
+  const kind = raw.kind === 'action' || raw.kind === 'scene_tool' ? raw.kind : 'chat'
+  const questHint = String(raw.questHint || '').trim().slice(0, 24)
+  if (kind === 'scene_tool') {
+    const toolId = String(raw.sceneTool || '').trim()
+    const ok = validTools.find((t) => t.sceneTool === toolId)
+    if (!ok) return null
+    const label = String(raw.label || ok.desc).trim().slice(0, 28)
+    return { kind: 'scene_tool', label, sceneTool: toolId, ...(questHint ? { questHint } : {}) }
+  }
+  if (kind === 'action') {
+    const action = String(raw.action || '').trim()
+    const target = String(raw.target || '').trim()
+    const ok = validActions.find((a) => a.action === action && a.target === target)
+    if (!ok) return null
+    const label = String(raw.label || ok.desc).trim().slice(0, 28)
+    return { kind: 'action', label, action, target, ...(questHint ? { questHint } : {}) }
+  }
+  const text = String(raw.text || raw.label || '').trim().slice(0, 80)
+  if (!text) return null
+  const label = String(raw.label || text).trim().slice(0, 28)
+  return { kind: 'chat', label, text, ...(questHint ? { questHint } : {}) }
+}
+
+function buildFallbackChoices(state) {
+  const validActions = getValidChoiceActions(state)
+  const validTools = getValidChoiceSceneTools(state)
+  const pendingLlm = getPendingLlmQuests(state)
+  const out = []
+  if (validTools[0]) out.push({ kind: 'scene_tool', label: validTools[0].desc.split('（')[0], sceneTool: validTools[0].sceneTool })
+  else if (validActions[0]) out.push({ kind: 'action', label: validActions[0].desc.split('（')[0], action: validActions[0].action, target: validActions[0].target })
+  if (pendingLlm[0]) out.push({ kind: 'chat', label: pendingLlm[0].title, text: `对了，${pendingLlm[0].hint || pendingLlm[0].title}，可以跟我聊聊吗？`, questHint: pendingLlm[0].title })
+  if (out.length < 3) out.push({ kind: 'chat', label: '顺着话题和她多聊几句', text: '今天状态怎么样？画稿进展还顺利吗？' })
+  if (out.length < 3) out.push({ kind: 'chat', label: '关心她要不要休息一会儿', text: '忙了这么久，要不要歇一会儿喝杯热茶？' })
+  return out.slice(0, 3)
+}
 
 export function apply(ctx) {
   const tavern = ctx.tavern
@@ -1007,11 +1162,6 @@ export function apply(ctx) {
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false, error: '当前没有活跃回合' }
-          if (args.tool === 'submit_choices') {
-            const raw = args.params?.choices ?? args.choices
-            slot.choices = (Array.isArray(raw) ? raw : []).map((c) => String(c || '').trim()).filter(Boolean).slice(0, 3)
-            return { ok: true, count: slot.choices.length }
-          }
           const def = getActiveDynamicTools(slot.state).find((t) => t.name === args.tool)
           if (!def) { const msg = `当前没有可用临时工具「${args.tool}」`; slot.rejected.push(msg); return { ok: false, error: msg } }
           const next = structuredClone(slot.state)
@@ -1084,6 +1234,50 @@ export function apply(ctx) {
     ],
   })
 
+  // 任务系统衍生的独立候选项 Agent（不挂在林微演出 Agent 上，无长历史负担）
+  tavern.member({
+    name: 'choice-advisor',
+    title: '任务行动顾问（候选项 Agent）',
+    system: CHOICE_ADVISOR_SYSTEM,
+    tools: [
+      {
+        name: 'submit_choices',
+        description: '提交 3 条结构化下一步候选项（支持 chat 对话 / action 程序动作 / scene_tool 场景工具）',
+        parameters: {
+          type: 'object',
+          properties: {
+            choices: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  kind: { type: 'string', enum: ['chat', 'action', 'scene_tool'] },
+                  label: { type: 'string' },
+                  text: { type: 'string' },
+                  action: { type: 'string' },
+                  target: { type: 'string' },
+                  sceneTool: { type: 'string' },
+                  questHint: { type: 'string' },
+                },
+                required: ['kind', 'label'],
+              },
+            },
+          },
+          required: ['choices'],
+        },
+        execute: async (args) => {
+          const slot = getSlot()
+          if (!slot) return { ok: false, error: '当前没有活跃候选项任务' }
+          const validActions = getValidChoiceActions(slot.state)
+          const validTools = getValidChoiceSceneTools(slot.state)
+          const rawList = Array.isArray(args?.choices) ? args.choices : []
+          slot.choices = rawList.map((item) => sanitizeChoice(item, slot.state, validActions, validTools)).filter(Boolean).slice(0, 3)
+          return { ok: true, accepted: slot.choices.length }
+        },
+      },
+    ],
+  })
+
   tavern.gameMode({
     name: 'roommate-gf',
     title: '同居女友',
@@ -1100,19 +1294,17 @@ export function apply(ctx) {
 
       if (kind === 'generate-choices') {
         const working = structuredClone(state)
-        const iso = buildIsolatedContext(working)
         const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [] }
         fallbackSlot = slot
-        const ctxText = ['【内部工单：仅生成 3 条符合当前关系阶段的下一步玩家候选项，跑完自动裁尾】', iso.perceptionBlock, '请只调用一次 use_scene_tool({ tool: "submit_choices", params: { choices: ["选项1", "选项2", "选项3"] } })，不要调用 speak。'].join('\n')
+        const advisorPrompt = buildChoiceAdvisorPrompt(working)
         if (typeof tavern.runTask === 'function') {
           try {
             await turnStorage.run(slot, () => tavern.runTask({
-              gameId, member: 'director', history: 'conversation', ephemeral: true, fromUser: true,
-              prompt: '（内部工单：调用 use_scene_tool({ tool: "submit_choices", params: { choices: [...] } }) 提交 3 条玩家下一步候选项）', context: ctxText, signal, acceptWithoutText: true,
+              gameId, member: 'choice-advisor', prompt: advisorPrompt, signal, acceptWithoutText: true,
             }))
           } finally { if (fallbackSlot === slot) fallbackSlot = null }
         }
-        working.choices = slot.choices.length ? slot.choices : ['顺着话题和她多聊几句', '去厨房泡两杯热茶', '问问她最近画稿累不累']
+        working.choices = slot.choices.length ? slot.choices : buildFallbackChoices(working)
         return toCleanJson({ state: working, events: [{ type: 'choices-generated' }] })
       }
 

@@ -148,8 +148,22 @@ window.__ModuleLoader__.load({
             setPendingMode('chat')
             advance({ kind: 'chat', text })
           }
-          const pickChoice = (text) => {
-            setDraft(text)
+          const pickChoice = (choice) => {
+            if (typeof choice === 'string') {
+              setDraft(choice)
+              setTimeout(() => inputRef.current?.focus(), 0)
+              return
+            }
+            if (!choice || typeof choice !== 'object') return
+            if (choice.kind === 'scene_tool' && choice.sceneTool) {
+              actBtn({ sceneTool: choice.sceneTool, label: choice.label || choice.sceneTool })
+              return
+            }
+            if (choice.kind === 'action' && choice.action) {
+              actBtn({ action: choice.action, target: choice.target || '', label: choice.label || choice.action })
+              return
+            }
+            setDraft(choice.text || choice.label || '')
             setTimeout(() => inputRef.current?.focus(), 0)
           }
           const generateChoices = () => {
@@ -227,10 +241,27 @@ window.__ModuleLoader__.load({
 
               h('div', { style: { padding: '8px 12px 4px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, '✨ 候选项（点击填入输入框，可修改后发送）'),
+                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, '✨ 任务行动候选项（行动项直连工具 · 对话项填入输入框）'),
                   h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11 }, onClick: generateChoices }, busy && pendingMode === 'choices' ? '生成中…' : (choices.length ? '🔄 重新生成' : '✨ 生成候选项')),
                 ),
-                ...choices.map((c, idx) => h('button', { key: idx, className: 'rg-btn', disabled: busy, style: { textAlign: 'left', fontSize: 12 }, onClick: () => pickChoice(c) }, `${idx + 1}. ${c}`)),
+                ...choices.map((raw, idx) => {
+                  const c = typeof raw === 'string' ? { kind: 'chat', label: raw, text: raw } : (raw || { kind: 'chat', label: '', text: '' })
+                  const isTool = c.kind === 'action' || c.kind === 'scene_tool'
+                  const badge = c.kind === 'scene_tool' ? '⚡ 场景工具' : c.kind === 'action' ? '⚡ 执行动作' : '💬 对话'
+                  return h('button', {
+                    key: idx,
+                    className: `rg-btn ${isTool ? 'rg-btn-primary' : ''}`,
+                    disabled: busy,
+                    style: { textAlign: 'left', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+                    onClick: () => pickChoice(c),
+                  },
+                    h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+                      h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, flexShrink: 0, background: isTool ? 'rgba(255,255,255,0.18)' : 'rgba(255,255,255,0.1)', color: isTool ? '#ffe3f0' : '#d8d0e5' } }, badge),
+                      h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.label || c.text),
+                    ),
+                    c.questHint ? h('span', { style: { fontSize: 10, opacity: 0.8, color: '#fde68a', flexShrink: 0 } }, `🎯 ${c.questHint}`) : null,
+                  )
+                }),
               ),
 
               h('div', { style: { display: 'flex', gap: 8, padding: '8px 12px 12px' } },
