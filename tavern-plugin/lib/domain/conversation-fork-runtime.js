@@ -2,6 +2,7 @@ import { readHostSessionEvents, withHostSession } from '../host/sessions.js'
 import { assertConversationForkable, cardWorkbenchForkPoint, conversationForkReceipt, forkConversationChat } from './conversation-fork.js'
 import { conversationForkBoundary, conversationStateAtMessage, conversationStateAtTurn, FORK_BOUNDARY_MISSING, FORK_BOUNDARY_UNSAFE } from './conversation-fork-point.js'
 import { legacyMessageUid } from './message-uid.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 import { computeSceneTarget } from './scene-illustration.js'
 import { sessionEvents } from './session-events.js'
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
@@ -140,6 +141,11 @@ export function createConversationForkRuntime({
       // events a blank Session can write before publishing a new Chat for it.
       if (storyDirect && lastStoryTurn > 100_000) throw new Error('分叉前缀的轮号超过原生上下文可重建范围')
       const fork = forkConversationChat(state, { chatId: uid('chat'), sessionId: targetId, id: uid, now: Date.now, lastNativeTurn })
+      if (fork.compaction) {
+        const trimmed = trimChatCompactionForTurn(fork.compaction, turn > 0 ? turn : lastStoryTurn, fork.messages)
+        if (trimmed) fork.compaction = trimmed
+        else delete fork.compaction
+      }
       fork.forkedFrom = { ...fork.forkedFrom, chatId: source.id, sessionId: source.sessionId, storageRevision: source._storageRevision,
         stateChatId: state.id, stateRevision: state._storageRevision, turn, ...(storyDirect ? { messageIndex, atSeq: null } : { atSeq }) }
       if (storyDirect) {

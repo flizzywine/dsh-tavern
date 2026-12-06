@@ -6,7 +6,8 @@ import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { beginDesktopProfileInstallation } from '../bin/desktop-profile-installation.mjs'
-import { beginOriginalBridgeUpdate } from '../bin/original-bridge-update.mjs'
+import { beginOriginalBridgeUpdate, recoverInterruptedBridgeUpdate } from '../bin/original-bridge-update.mjs'
+import { spawnSync } from 'node:child_process'
 import { recordInstallationReceipt, readInstallationReceipt } from '../bin/installation-receipt.mjs'
 import { switchProfile, acquirePendingLock, installPublishGate, scheduleSwitch } from '../tavern-plugin/packages/dsh-tavern/lib/helper.mjs'
 import { launcherBundles } from '../tavern-plugin/packages/dsh-tavern/lib/state.mjs'
@@ -375,6 +376,31 @@ test('rollback failure retains recovery fence instead of claiming success or per
   assert.equal(management.bridgeUpdateId, tx.bridgeUpdateId)
   assert.throws(() => scheduleSwitch({ mode: 'unlink', stateDir: path.join(f.home, 'profile-bridge') }), error => error.recoveryRequired === true)
   assert.equal(text(path.join(journal.backup, 'previous-1/revision.mjs')), 'export default "old"\n')
+})
+
+// An installer killed mid-update never runs its own rollback; the next install
+// finishes it from the journal once the fence holder is gone.
+for (const published of [false, true]) test(`update killed ${published ? 'after publishing' : 'while staging'} is rolled back by the next install`, t => {
+  const f = fixture(t); f.newSource()
+  const state = path.join(f.home, 'profile-bridge')
+  const tx = beginOriginalBridgeUpdate(f)
+  if (published) tx.finish()
+  json(path.join(state, 'pending/worker.json'), { pid: spawnSync(process.execPath, ['-e', '']).pid, startedAt: 0 })
+  recoverInterruptedBridgeUpdate(f.home)
+  assert.equal(JSON.parse(text(path.join(state, 'bridge-update.json'))).phase, 'rolled-back')
+  assert.equal(fs.existsSync(path.join(state, 'installation-operation.json')), false)
+  assertOld(f.original); assertPreserved(f, f.original)
+  const retry = beginDesktopProfileInstallation(f); retry.finish(); retry.commit()
+  assertNew(f.original); assertPreserved(f, f.original)
+  const { lock } = acquirePendingLock(state); removeTreeSync(lock)
+})
+
+test('the next install recovers a killed update in one step', t => {
+  const f = fixture(t); f.newSource()
+  beginOriginalBridgeUpdate(f).finish()
+  json(path.join(f.home, 'profile-bridge/pending/worker.json'), { pid: spawnSync(process.execPath, ['-e', '']).pid, startedAt: 0 })
+  const retry = beginDesktopProfileInstallation(f); retry.finish(); retry.commit()
+  assertNew(f.original); assertPreserved(f, f.original)
 })
 
 for (const rollback of [false, true]) test(`node_modules-only legacy bridge ${rollback ? 'rolls back newly created vendor parent' : 'gains an independent vendor copy'}`, t => {

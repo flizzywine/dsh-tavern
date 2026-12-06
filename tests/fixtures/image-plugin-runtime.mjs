@@ -1,6 +1,6 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { cp, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { syntheticFixture } from '../helpers/synthetic-link-fixture.mjs'
 import { pathToFileURL } from 'node:url'
 import { Readable, Writable } from 'node:stream'
 
@@ -10,21 +10,22 @@ export const imageJson = value => new Response(JSON.stringify(value), { headers:
 
 /** Real plugin routes and on-disk state, only the external services are mocked. */
 export async function imagePluginFixture(t, { config = {}, definitions, files = {}, llm, tavern, tools, credentials, webOrigin = 'http://127.0.0.1:31867' } = {}) {
-  const root = await mkdtemp(join(tmpdir(), 'tavern-image-feature-'))
+  const savedFetch = globalThis.fetch
+  const runtimes = []
+  const logs = []
+  // Registered before the fixture so the runtimes close before its audited cleanup.
+  t.after(async () => {
+    for (const runtime of runtimes) runtime.close()
+    globalThis.fetch = savedFetch
+  })
+  // The plugin publishes with hard links: one registered synthetic fixture (tests/helpers/synthetic-link-fixture.mjs).
+  const root = syntheticFixture(t, 'tavern-image-feature-')
+  // The card studio keeps its gallery two levels above the plugin (data/image-cache), so mirror the installed layout.
   const pluginRoot = join(root, 'data', 'plugins', 'dsh-tavern-image')
   await mkdir(join(root, 'data', 'plugins'), { recursive: true })
   await cp(IMAGE_PLUGIN_SOURCE, pluginRoot, { recursive: true })
   if (definitions) await writeFile(join(pluginRoot, 'definitions.json'), JSON.stringify(definitions))
   for (const [name, value] of Object.entries(files)) await writeFile(join(pluginRoot, name), JSON.stringify(value))
-  const savedFetch = globalThis.fetch
-  const runtimes = []
-  const logs = []
-  t.after(async () => {
-    for (const runtime of runtimes) runtime.close()
-    globalThis.fetch = savedFetch
-    if (!resolve(root).startsWith(resolve(tmpdir())) || !root.includes('tavern-image-feature-')) throw new Error('unexpected fixture cleanup path')
-    await rm(root, { recursive: true, force: true, maxRetries: 4, retryDelay: 20 })
-  })
   const defaults = {
     imageEnabled: true,
     imageBackend: 'atlascloud', activeImageChannel: 'atlas', plannerProvider: 'mock', plannerModel: 'planner',
@@ -81,7 +82,8 @@ export async function imagePluginFixture(t, { config = {}, definitions, files = 
         })
       },
       async terminal(id) {
-        for (let i = 0; i < 300; i++) {
+        // Poll by time, not a count of 5 ms turns: a loaded gate ran out of turns before the job finished.
+        for (const end = Date.now() + 30000; Date.now() < end;) {
           const result = await this.request('jobs?id=' + id)
           if (['done', 'failed', 'uncertain', 'cancelled'].includes(result.body?.job?.state)) return result.body.job
           await new Promise(resolve => setTimeout(resolve, 5))

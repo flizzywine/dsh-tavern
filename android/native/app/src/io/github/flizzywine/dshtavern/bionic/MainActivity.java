@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
+import android.view.Window;
 import android.view.WindowInsetsController;
 import android.view.WindowInsets;
 import android.webkit.CookieManager;
@@ -544,13 +545,20 @@ public final class MainActivity extends Activity {
     // ---------------------------------------------------------------- 状态栏
 
     /** 状态栏区域的底色与图标深浅：浅底配深色图标，深底配浅色图标（酒馆切到深色主题时也看得清）。 */
+    @SuppressWarnings("deprecation")
     private void applyBarColor(int color) {
         if (color == barColor && root.getTag() != null) return;
         barColor = color;
         root.setTag(Boolean.TRUE);
         root.setBackgroundColor(color);
+        Window w = getWindow();
+        if (Build.VERSION.SDK_INT < 35) {
+            // Android 15 起才强制全面屏；更低版本上状态栏与导航栏透出 windowBackground，需同步窗口栏底色。
+            w.setStatusBarColor(color);
+            w.setNavigationBarColor(color);
+        }
         boolean light = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) > 150;
-        WindowInsetsController c = getWindow().getInsetsController();
+        WindowInsetsController c = w.getInsetsController();
         if (c == null) return;
         int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
         c.setSystemBarsAppearance(light ? mask : 0, mask);

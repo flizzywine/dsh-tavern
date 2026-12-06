@@ -840,6 +840,18 @@ export function planRegenerationSurface(input) {
       break
     }
   }
+  if (finalAssistantSeq === null && input?.allowStreamedAttempt === true) {
+    // 流式中断救回正文时，DSH 仅写入了 assistant/attempt 而未写 assistant/message；
+    // 将旧正文连同本次尝试追加的临时节点一并纳入替换区间，避免旧尝试帧永久残留在 surface 上。
+    for (let index = nodes.length - 1; index > oldAssistantIndex; index--) {
+      const seq = Number(nodes[index])
+      if (inAttempt(seq)) {
+        finalAssistantSeq = seq
+        break
+      }
+    }
+    if (finalAssistantSeq === null) finalAssistantSeq = oldAssistantSeq
+  }
   if (finalAssistantSeq === null) throw new SurfaceRecoveryError('重新生成流程未在当前模型消息面中产生正文')
 
   const failed = turnIntervals(events).filter(interval => interval.failed && interval.end < eventStart)
@@ -1075,6 +1087,21 @@ function applyIndependentRoundProjection(session, projection) {
   const anchor = { formatVersion: 4, turn: Number(found.reply.data.turn), reply: Number(found.reply.seq) }
   if (found.input) anchor.input = Number(found.input.seq)
   return { nativeAnchor: anchor }
+}
+
+/** 查找 eventStart 之前仍残留在 surface 上、最近一次失败轮的原生轮号（用于失败尾重生成清理原失败轮）。 */
+export function lastFailedTurnBefore({ events = [], nodes = [], eventStart = Infinity } = {}) {
+  const visible = new Set((Array.isArray(nodes) ? nodes : []).map(Number))
+  if (visible.size === 0) return null
+  const boundary = Number.isFinite(Number(eventStart)) ? Number(eventStart) : Infinity
+  const intervals = turnIntervals(Array.isArray(events) ? events : [])
+  for (let i = intervals.length - 1; i >= 0; i -= 1) {
+    const interval = intervals[i]
+    if (!interval.failed || interval.start >= boundary) continue
+    const hasVisibleNode = [...visible].some(seq => seq > interval.start && seq < interval.end)
+    if (hasVisibleNode) return interval.turn
+  }
+  return null
 }
 
 /** Turns cut off without ending (the server stopped mid-reply) whose nodes the model still sees. */

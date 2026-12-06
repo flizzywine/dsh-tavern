@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingInjection, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createWritingPreparationSources } from '../tavern-plugin/lib/domain/writing-preparation-sources.js'
 
@@ -33,7 +33,7 @@ test('白手套旧资料只留引用，动态快照留在本轮任务中，正�
   assert.equal(foreground.messages[0].content[0].text, original)
 })
 
-test('白手套能重查历史索引里的世界书，前台只追加新资料', async () => {
+test('白手套跳过历史索引里已有的世界书，仅返回并交接新资料', async () => {
   const previous = pureWritingInjection({ frameId: 'previous', turn: 1 }, '【世界书 · 旧塔】\n塔门朝南。')
   const context = { messages: [previous], preparation: { system: '', snapshot: '' } }
   const preparation = createWritingPreparation({
@@ -42,13 +42,31 @@ test('白手套能重查历史索引里的世界书，前台只追加新资料',
     runAgent: async (_owner, { tools: [find] }, _context, onToolResult) => {
       const result = find({ query: '塔' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.match((await result).text, /塔门朝南[\s\S]*塔门朝北/)
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：新塔/)
+      const repeat = find({ query: '旧塔' }).then(text => ({ ok: true, text }))
+      onToolResult('find_worldbook', repeat)
+      assert.equal((await repeat).text, '命中的世界书条目已在上下文中，可以直接沿用。')
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
   const entry = await preparation.forGame('game')
   const material = await preparation.prepare(entry, { gameId: 'game', frame: { frameId: 'current', turn: 2 }, context })
   assert.equal(material, '【世界书 · 新塔】\n塔门朝北。')
+})
+
+test('多词世界书检索优先返回命中全部关键词的条目，不混入仅命中泛词的无关角色', async () => {
+  const entries = [
+    { ref: 'a', title: '礼真私密穿搭', primaryKeys: ['礼真', '穿搭'], content: '礼真穿包臀裙。' },
+    { ref: 'b', title: '沛霖私密穿搭', primaryKeys: ['沛霖', '穿搭'], content: '沛霖穿旗袍。' },
+    { ref: 'c', title: '安媛私密穿搭', primaryKeys: ['安媛', '穿搭'], content: '安媛穿白大褂。' }
+  ]
+  const sources = createWritingPreparationSources({
+    chatForSession: async () => ({ messages: [] }),
+    worldbookForChat: async () => ({ view: { entries } })
+  })
+  const rows = await sources({ gameId: 'game', frame: { turn: 2 }, chat: {}, signal: new AbortController().signal })
+    .worldbook({ query: '礼真 穿搭 私密' })
+  assert.deepEqual(rows.map(row => row.title), ['礼真私密穿搭'])
 })
 
 test('白手套可以直接使用本轮自动注入正文，主动检索只交接缺少的资料', async () => {
@@ -62,7 +80,7 @@ test('白手套可以直接使用本轮自动注入正文，主动检索只交�
       assert.equal(projectWritingPreparationRequest({ messages: [task] }, context).messages[0].content[0].text, automatic)
       const result = find({ query: '钟楼' }).then(text => ({ ok: true, text }))
       onToolResult('find_worldbook', result)
-      assert.equal((await result).text, '【世界书 · 侧门】\n侧门朝北。')
+      assert.match((await result).text, /已查到并准备交接给前台的世界书：侧门/)
     }
   })
   preparation.register('white-glove', { prepare: ({ findWorldbook, runAgent }) => runAgent({ tools: [findWorldbook] }) })
@@ -127,7 +145,7 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
       for (const query of queries) {
         const result = find({ query }).then(text => ({ ok: true, text }))
         onToolResult('find_worldbook', result)
-        assert.equal((await result).text, receipt)
+        assert.match((await result).text, /已查到并准备交接给前台的世界书：\[mvu_plot\] 港城基调/)
       }
     }
   })
@@ -139,4 +157,46 @@ test('白手套每次查到前缀里的静态常驻 mvu_plot 都交接原文', a
   const request = projectPureWritingRequest({}, { context, injection: pureWritingInjection(frame, await prepare()) })
   assert.equal(request.messages.at(-1).content[0].text, [receipt, receipt].join('\n\n'))
   assert.equal(request.system, context.system)
+})
+
+test('白手套前台保留系统附加指令、预设原始角色、插件段落与非自动世界书，不剥离正文上下文', () => {
+  const fixed = pureWritingFixedSections([
+    { name: 'tavern:system-append', text: '全局附加指令。' },
+    { name: 'tavern:character-card', text: '人物卡设定。' },
+    { name: 'tavern:card-system-prompt', text: '卡片系统提示。' },
+    { name: 'tavern:constant-worldbook', text: '常驻世界书。' },
+    { name: 'tavern:session-context', text: '开局存档背景。' },
+    { name: 'tavern:worldbook-skills', text: '工具说明应移除。' }
+  ], {})
+  assert.deepEqual(fixed.map(section => section.name), ['tavern:system-append', 'tavern:character-card', 'tavern:card-system-prompt', 'tavern:constant-worldbook', 'tavern:session-context'])
+
+  const frame = {
+    frameId: 'f1',
+    turn: 2,
+    source: { worldBook: {}, card: { systemPromptText: '卡片系统提示。' } },
+    contributions: [
+      { text: '中段系统预设。', source: { stage: 'runtime-preset', phase: 'middle', role: 'system' } },
+      { text: '按需激活世界书。', source: { stage: 'context-plan', sectionKind: 'world-book' } },
+      { text: '标题提示应跳过。', source: { stage: 'context-plan', sectionKind: 'world-book-title-hints' } },
+      { text: '变量提示应跳过。', source: { stage: 'context-plan', sectionKind: 'variable-update' } },
+      { text: '阻尼器单轮裁定。', source: { stage: 'plugin', plugin: 'dsh-tavern-narrative-damper', name: 'damper' } },
+      { text: 'MVU 所有权规则。', source: { stage: 'mvu-background-owner' } }
+    ]
+  }
+  const back = [{ role: 'assistant', content: '后段预填。' }]
+  const sections = pureWritingSystemSections(fixed, frame, back)
+  const player = { role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '推门。' }] }
+  const context = pureWritingContext(sections.map(s => s.text).join('\n\n'), [player], sections)
+  const foreground = projectPureWritingRequest({}, { context, frame })
+
+  assert.match(foreground.system, /全局附加指令/)
+  assert.match(foreground.system, /常驻世界书/)
+  assert.match(foreground.system, /按需激活世界书/)
+  assert.match(foreground.system, /阻尼器单轮裁定/)
+  assert.match(foreground.system, /MVU 所有权规则/)
+  assert.doesNotMatch(foreground.system, /标题提示应跳过|变量提示应跳过|工具说明应移除/)
+  assert.equal(foreground.messages[1].role, 'system')
+  assert.equal(foreground.messages[1].content[0].text, '中段系统预设。')
+  assert.equal(foreground.messages[2].role, 'assistant')
+  assert.equal(foreground.messages[2].content[0].text, '后段预填。')
 })

@@ -4,6 +4,7 @@ import { sessionEvents } from './session-events.js'
 import { inputKind } from './session-turn-input.js'
 import { upgradeReferences, upgradedAnchor } from './session-upgrade-references.js'
 import { ensureMessageUid, legacyMessageUid } from './message-uid.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 
 function str(value) { return typeof value === 'string' ? value : value == null ? '' : String(value) }
 function integer(value, minimum = 0) {
@@ -365,8 +366,9 @@ function detached(session) {
   return session.constructor.fromRestore(session.id, structuredClone(sessionEvents(session)), structuredClone(session.header), session.inheritedEventCount, 'detached')
 }
 
-export function createMessageDeletion({ chats, sessions, activity, view, sessionPatch }) {
+export function createMessageDeletion({ chats, sessions, activity, view, sessionPatch, chatBackedPlay = false }) {
   const pending = new Set()
+  const isChatBackedPlay = chat => Boolean(chatBackedPlay && ['story', 'script'].includes(chat?.mode || 'story'))
   function idle(chat, agent) {
     const events = sessionEvents(agent?.session)
     const started = events.findLastIndex(event => event?.type === 'turn/start'), ended = events.findLastIndex(event => event?.type === 'turn/end')
@@ -377,7 +379,6 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
   async function remove(args) {
     const sessionId = str(args?.sessionId)
     if (!sessionId) throw new Error('缺少会话')
-    if (sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
     if (pending.has(sessionId)) throw new Error('正在删除消息，请稍候')
     const selectors = normalizeMessageDeletionSelectors(args?.items)
     const storyDirect = selectors.every(selector => Number.isSafeInteger(selector.messageIndex))
@@ -385,17 +386,16 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
     try {
       const chat = await chats.forSession(sessionId)
       if (!chat) throw new Error('会话不存在')
+      const chatOnly = isChatBackedPlay(chat)
+      if (!chatOnly && sessionPatch && !sessionPatch.replacementAllowed()) throw new Error(sessionPatch.blockReason())
       const agent = sessions.get(sessionId)
       const nativeSession = agent?.session || null
-      if (!storyDirect && !nativeSession) throw new Error('无法访问原生会话')
+      if (!chatOnly && !storyDirect && !nativeSession) throw new Error('无法访问原生会话')
       idle(chat, agent)
       const operationId = randomUUID()
-      const prepared = planMessageDeletion(chat, nativeSession, selectors, operationId)
-      // Host validation happens before any durable deletion. No Chat write is
-      // attempted when even one selector or one surface segment is stale. A
-      // Chat-only deletion (story direct selectors without a Surface match) has
-      // nothing to pre-validate, so the detached surface replay is skipped.
-      if (prepared.operations.length) {
+      const prepared = planMessageDeletion(chat, chatOnly ? null : nativeSession, selectors, operationId)
+      // 仅非游玩或旧模式才预演并写回原生 surface；游玩模式权威历史完全以 Chat 为准。
+      if (!chatOnly && prepared.operations.length) {
         const preview = detached(nativeSession)
         const previewMutator = createSessionSurfaceMutator(preview)
         for (const operation of prepared.operations) previewMutator.replace(operation.type, operation.data, operation)
@@ -408,16 +408,16 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
         // Backfill stable ids for old and new rows in the same CAS transaction;
         // deleted ids remain in the audit, survivors keep theirs across splices.
         for (const [index, row] of (current.messages || []).entries()) ensureMessageUid(row, index)
-        const latest = planMessageDeletion(current, nativeSession, selectors, operationId)
+        const latest = planMessageDeletion(current, chatOnly ? null : nativeSession, selectors, operationId)
         if (latest.operationSignature !== prepared.operationSignature) throw new Error('模型上下文已变化，请重新读取消息')
         const removed = new Set(latest.selected.map(item => item.index))
-        const auditItems = latest.selected.map(item => ({ ...item.selector, messageUid: item.row.messageUid, surfaceSeq: item.surfaceSeq }))
-        const operations = surfacePlan(latest.selected, nativeSession?.surface?.nodes || []).map(operation => ({
+        const auditItems = latest.selected.map(item => ({ ...item.selector, messageUid: item.row.messageUid, surfaceSeq: chatOnly ? null : item.surfaceSeq }))
+        const operations = chatOnly ? [] : surfacePlan(latest.selected, nativeSession?.surface?.nodes || []).map(operation => ({
           ...operation,
           data: { ...operation.data, id: `tavern-message-delete:${operationId}:${operation.data.id.split(':').at(-1)}`,
             source: { ...operation.data.source, deletionId: operationId } }
         }))
-        const missing = latest.selected.filter(item => item.surfaceSeq === null).map(item => ({
+        const missing = chatOnly ? [] : latest.selected.filter(item => item.surfaceSeq === null).map(item => ({
           messageUid: item.row.messageUid, role: item.row.role,
           turn: integer(item.selector.turn, 1) ?? integer(item.row.turn, 1)
         }))
@@ -427,16 +427,30 @@ export function createMessageDeletion({ chats, sessions, activity, view, session
         clearTurnReferences(current, latest.selected)
         preserveSplitRoundMarkers(current, latest.selected, removed)
         current.messages = current.messages.filter((_, index) => !removed.has(index))
+        if (current.compaction) {
+          const trimmed = trimChatCompactionForTurn(current.compaction, null, current.messages)
+          if (trimmed) current.compaction = trimmed
+          else delete current.compaction
+        }
         current.tavernHelperLifecycleRevision = Math.max(0, Number(current.tavernHelperLifecycleRevision) || 0) + 1
         current.messageDeletion = {
-          version: 1, id: operationId, at: Date.now(), status: 'pending', deletedCount: removed.size, items: auditItems,
+          version: 1, id: operationId, at: Date.now(), status: chatOnly ? 'synchronized' : 'pending',
+          ...(chatOnly ? { synchronizedAt: Date.now() } : {}),
+          deletedCount: removed.size, items: auditItems,
           surface: { sessionId, operations },
           ...(missing.length ? { contextRepair: { required: true, reason: 'compacted-or-absent', items: missing } } : {})
         }
-        current.nativeSync = { status: 'stale', reason: '消息删除等待原生上下文同步', at: Date.now(), deletionId: operationId }
+        if (chatOnly) {
+          if (current.nativeSync?.deletionId) delete current.nativeSync
+        } else {
+          current.nativeSync = { status: 'stale', reason: '消息删除等待原生上下文同步', at: Date.now(), deletionId: operationId }
+        }
         return current
       }, deletionMetadata)
       if (!saved?.messageDeletion || saved.messageDeletion.id !== operationId) throw new Error('消息删除未提交，请刷新后重试')
+      if (chatOnly) {
+        return { view: await view(sessionId), deletedCount: saved.messageDeletion.deletedCount, chat: saved }
+      }
       try {
         if (saved.messageDeletion.surface.operations.length) await synchronizeMessageDeletion(nativeSession, saved, sessions.flush)
       } catch (error) {

@@ -138,6 +138,13 @@
                     return function () { document.removeEventListener("pointerdown", outside, true); document.removeEventListener("keydown", escape); };
                 }, [open]);
 				if (!available) return null;
+				function decodeBase64Bytes(base64) {
+					if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(base64);
+					const raw = atob(base64);
+					const bytes = new Uint8Array(raw.length);
+					for (let index = 0; index < raw.length; index += 1) bytes[index] = raw.charCodeAt(index);
+					return bytes;
+				}
 				async function exportText() {
 					setBusy(true);
 					try {
@@ -146,7 +153,7 @@
 						const result = await rpc("exportConversation", { title: summary && summary.displayTitle || "" }, props.sessionId);
 						// With illustrations the Markdown and its pictures arrive together as a zip.
 						const blob = result.base64
-							? new Blob([Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); })], { type: "application/zip" })
+							? new Blob([decodeBase64Bytes(result.base64)], { type: "application/zip" })
 							: new Blob([result.text], { type: "text/markdown;charset=utf-8" });
 						downloadTavernBlob(blob, result.filename || (globalThis.__dshTavernT?.("playControls.febe7256") ?? "对话记录.md"));
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.4ca8d248") ?? "导出故事正文"), err); }
@@ -155,18 +162,26 @@
 				async function exportSave() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportGameSave", { images: true }, props.sessionId);
-						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportGameSave", { images: true, delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.66e46ff1") ?? "导出存档"), err); }
 					finally { setBusy(false); }
 				}
 				async function exportLogs() {
 					setBusy(true);
 					try {
-						const result = await rpc("exportTavernLogs", {}, props.sessionId);
-						const bytes = Uint8Array.from(atob(result.base64), function (value) { return value.charCodeAt(0); });
-						downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						const result = await rpc("exportTavernLogs", { delivery: "url" }, props.sessionId);
+						if (result && result.downloadUrl) {
+							downloadTavernUrl(result.downloadUrl, result.filename);
+						} else {
+							const bytes = decodeBase64Bytes(result.base64);
+							downloadTavernBlob(new Blob([bytes], { type: "application/zip" }), result.filename);
+						}
 					} catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.252fed94") ?? "导出日志"), err); }
 					finally { setBusy(false); }
 				}
@@ -680,6 +695,51 @@
 			const currentPanel = candidatePanelForRound(candidatePanelState, props.sessionId, props.messageId, frontRunning);
 			const candidateLoading = currentPanel?.phase === "loading";
 			const choiceBusy = busy || taskBusy || candidateLoading;
+			const hasReadyPanel = currentPanel?.phase === "ready";
+			const candidateHealTries = React.useRef(null);
+			const candidateTaskTerminal = taskForMessage?.terminal === true;
+			// Fallback polling while a candidate or background settlement task is active,
+			// in case the tavern-state SSE signal is missed or delayed.
+			React.useEffect(function () {
+				if (props.only === "regen" || compacting || !(choiceBusy || activity.busy || settlementActive) || !props.sessionId) return;
+				return pollTaskWhile(function () {
+					tavernCoordination.invalidate(props.sessionId);
+				}, { visibleMs: 3000 });
+			}, [props.only, compacting, choiceBusy, activity.busy, settlementActive, props.sessionId]);
+			// Bounded post-turn reconcile for auto-generated choices and tab-return wakeups.
+			React.useEffect(function () {
+				const sessionId = props.sessionId;
+				if (props.only === "regen" || frontRunning || hasReadyPanel || choiceBusy || activity.busy || settlementActive || compacting || candidateTaskTerminal || !sessionId || !latestMessageId) return;
+				let round = candidateHealTries.current;
+				if (round?.sessionId !== sessionId || round.messageId !== latestMessageId) {
+					round = { sessionId, messageId: latestMessageId, count: 0 };
+					candidateHealTries.current = round;
+				}
+				let timer = 0, disposed = false;
+				function schedule() {
+					if (disposed || round.count >= 3) return;
+					// Refresh may leave every effect dependency unchanged.
+					timer = window.setTimeout(function () {
+						timer = 0;
+						round.count += 1;
+						tavernCoordination.invalidate(sessionId);
+						schedule();
+					}, round.count === 0 ? 3500 : 4000);
+				}
+				schedule();
+				const onVisible = function () {
+					if (document.visibilityState === "hidden") return;
+					tavernCoordination.invalidate(sessionId);
+				};
+				document.addEventListener("visibilitychange", onVisible);
+				window.addEventListener("focus", onVisible);
+				return function () {
+					disposed = true;
+					if (timer) window.clearTimeout(timer);
+					document.removeEventListener("visibilitychange", onVisible);
+					window.removeEventListener("focus", onVisible);
+				};
+			}, [props.only, frontRunning, hasReadyPanel, choiceBusy, activity.busy, settlementActive, compacting, props.sessionId, latestMessageId, candidateTaskTerminal]);
 			async function generate() {
 				if (generateLockRef.current || choiceBusy || activity.busy || settlementActive || regenBusy || compacting) return;
 				generateLockRef.current = true;
@@ -713,7 +773,6 @@
 			}
 			const h = React.createElement;
 			const isScript = sessionMode === "script";
-			const hasReadyPanel = currentPanel?.phase === "ready";
 			if (!isPlayMode(sessionMode)) return null;
 			// 收起的「接下来的行动」在手机上不再单占一行：它的入口并进这一行操作，
 			// 点开还是同一个候选抽屉（候选卡自己在手机上隐藏收起态，见 tavern.css）。
@@ -1416,11 +1475,13 @@
 			}, [props.sessionId, latestMessageId, running, backgroundRevision]);
 			// Background Agent sessions have no row plan: their rolled-back turns hide whole.
 			const backgroundTurnsRevision = backgroundTurns.join(",");
-			// The row plan decides which rows show (Wiki「设计：transcript-row-plan」).
-			// Immutable and keyed by turn: a changed plan is a new object, never serialized here.
-			const transcriptTurns = suppressionState.view && suppressionState.view.transcriptTurns || null;
-			const transcriptFrom = suppressionState.view ? suppressionState.view.transcriptFrom : null;
+			const isBackgroundSession = String(props.sessionId || "").startsWith("background-");
+			// 游玩会话主聊天区已完全由 Story Transcript 接管，短路 DOM 行计划隐藏逻辑与 MutationObserver。
+			const isPlaySession = !isBackgroundSession && isPlayMode(suppressionState.view && suppressionState.view.mode);
+			const transcriptTurns = isPlaySession ? null : (suppressionState.view && suppressionState.view.transcriptTurns || null);
+			const transcriptFrom = isPlaySession ? null : (suppressionState.view ? suppressionState.view.transcriptFrom : null);
 			React.useEffect(function () {
+				if (isPlaySession) return;
 				let frame = null;
 				function applyProjectionState() {
 					frame = null;
@@ -1444,7 +1505,7 @@
 				});
 				observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-chat-flow-kind", "data-chat-turn", "data-turn-tail"] });
 				return function () { observer.disconnect(); if (frame !== null) window.cancelAnimationFrame(frame); };
-			}, [props.sessionId, latestMessageId, running, backgroundTurnsRevision, transcriptTurns, transcriptFrom]);
+			}, [props.sessionId, latestMessageId, running, backgroundTurnsRevision, transcriptTurns, transcriptFrom, isPlaySession]);
 			return null;
 		}
         const { CandidateQuestion, CandidateGuidePanel, RegenPanel } = createPlayInteractionPanels({

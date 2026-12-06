@@ -313,21 +313,26 @@ function policyDisposer(reference, token) {
     if (engine.compactIfNeeded === policy.routed) engine.compactIfNeeded = policy.original
     if (policy.region && engine.compactRegion === policy.region) engine.compactRegion = policy.originalRegion
     if (policy.manual && engine.compactNow === policy.manual) engine.compactNow = policy.originalNow
+    if (policy.pressure && engine.compactPressure === policy.pressure) engine.compactPressure = policy.originalPressure
     policies.delete(token)
     if (!policies.size) installedPolicies.delete(engine)
   }
 }
 
 /** Scope native automatic policy to bound Tavern sessions; other agents keep their host policy. */
-export function installCompactionPolicy(engine, handler, { beforeRegion, selectRegion, compactNow } = {}) {
+export function installCompactionPolicy(engine, handler, { beforeRegion, selectRegion, compactNow, compactPressure } = {}) {
   if (!engine || typeof engine.compactIfNeeded !== 'function') throw new Error('当前 DSH 缺少自动压缩策略接口，请检查宿主版本')
-  const original = engine.compactIfNeeded, originalRegion = engine.compactRegion, originalNow = engine.compactNow
+  const original = engine.compactIfNeeded, originalRegion = engine.compactRegion, originalNow = engine.compactNow, originalPressure = engine.compactPressure
   // Cordis can return different proxies for one service; the installed function is shared.
   if (original[installedPolicy]) return
   const manual = compactNow && function (agent, signal, sourceCommandId) {
     return compactNow(originalNow, agent, signal, sourceCommandId)
   }
   if (manual) engine.compactNow = manual
+  const pressure = compactPressure && typeof originalPressure === 'function' && function (agent, proposedHeader, signal, modelSwitch) {
+    return compactPressure(originalPressure, agent, proposedHeader, signal, modelSwitch)
+  }
+  if (pressure) engine.compactPressure = pressure
   if ((beforeRegion || selectRegion) && typeof originalRegion !== 'function') throw new Error('当前 DSH 缺少压缩区间保护接口')
   const region = (beforeRegion || selectRegion) && async function (start, end, agent, signal) {
     const selected = selectRegion ? await selectRegion(agent, { start, end }, signal) : { start, end }
@@ -345,6 +350,6 @@ export function installCompactionPolicy(engine, handler, { beforeRegion, selectR
   let policies = installedPolicies.get(engine)
   if (!policies) installedPolicies.set(engine, policies = new Map())
   const token = Symbol('compaction-policy')
-  policies.set(token, { original, routed, originalRegion, region, originalNow, manual })
+  policies.set(token, { original, routed, originalRegion, region, originalNow, manual, originalPressure, pressure })
   return policyDisposer(new WeakRef(engine), token)
 }

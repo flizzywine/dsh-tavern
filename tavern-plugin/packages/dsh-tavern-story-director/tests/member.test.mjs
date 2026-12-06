@@ -133,7 +133,8 @@ test('导演会话只导入一次故事设定，支持独立模型、流式回�
   const pending = ask('first')
   let live
   try {
-    for (let tries = 0; tries < 50; tries++) {
+    // Poll until the state is there (a loaded gate needed more than the old 50 × 30 ms).
+    for (const end = Date.now() + 15000; Date.now() < end;) {
       live = (await app.rpc('pluginState', { sessionId: gameId, plugin: name, name: 'director-run' })).data
       if (live?.text === '分段') break
       await delay(30)

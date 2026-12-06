@@ -35,6 +35,54 @@ function moveWithRetry(from, to, rename) {
     }
   }
 }
+function writeAtomic(file, value) {
+  const temporary = file + '.' + randomUUID() + '.tmp'
+  writeFileSync(temporary, value, { flag: 'wx' }); renameSync(temporary, file)
+}
+const managementFence = journal => JSON.stringify({ schemaVersion: 1, phase: 'preparing', mode: 'bridge-update', bridgeUpdateId: path.basename(journal.backup) })
+// Whether this transaction currently fences the management journal. Any owner
+// other than the one recorded before the transaction is never overwritten.
+function fencesManagement(file, journal) {
+  const current = present(file) ? readFileSync(file, 'utf8') : null
+  if (current === journal.previousManagement) return false
+  if (current !== null && JSON.parse(current).bridgeUpdateId === path.basename(journal.backup)) return true
+  throw Error('安装管理事务所有者已改变，未覆盖记录。')
+}
+function restoreManagement(file, journal) {
+  if (!fencesManagement(file, journal)) return
+  if (journal.previousManagement === null) unlinkSync(file)
+  else writeAtomic(file, journal.previousManagement)
+}
+// Undo every recorded move from the journal alone, so the same steps serve an
+// in-process failure and a transaction whose process was killed midway.
+function revertJournal(journal, journalFile, managementFile, rename) {
+  const save = () => writeAtomic(journalFile, JSON.stringify(journal, null, 2))
+  // commit cleanup can fail after writing completed. Re-fence before any
+  // reverse move so a crash can never expose a half-rolled-back pair as
+  // a successful receipt (including to an older in-memory helper).
+  journal.phase = 'preparing'; save()
+  if (journal.actions.length && !fencesManagement(managementFile, journal)) writeAtomic(managementFile, managementFence(journal))
+  for (const action of [...journal.actions].reverse()) {
+    if (action.reverted) continue
+    if (present(action.to)) {
+      if (present(action.from)) throw Error(`恢复路径冲突：${action.from}`)
+      moveWithRetry(action.to, action.from, rename)
+    }
+    action.reverted = true; save()
+  }
+  for (const parent of [...journal.createdParents].reverse()) {
+    if (present(parent)) rmdirSync(parent)
+  }
+  restoreManagement(managementFile, journal)
+  journal.phase = 'rolled-back'; save()
+}
+// The process that holds the transaction's switch fence; a dead one can no
+// longer roll back by itself. Nobody else can take that fence while the journal
+// is unfinished (acquirePendingLock refuses), so its worker is the owner.
+function transactionOwner(state, journal) {
+  try { return JSON.parse(readFileSync(path.join(state, journal.nextProfile ? 'install-pending' : 'pending', 'worker.json'), 'utf8')).pid }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error }
+}
 function holdProfileSwitches(state, launcherGate, trusted, prepareNext) {
   const gate = installPublishGate(state)
   if (launcherGate && same(trusted.map(launcherGate), gate)) {
@@ -63,6 +111,21 @@ function holdProfileSwitches(state, launcherGate, trusted, prepareNext) {
   catch (error) { rmdirSync(lock); throw error }
   return () => { unlinkSync(path.join(lock, 'worker.json')); rmdirSync(lock) }
 }
+// An installer killed mid-update (e.g. a stopped debug start) leaves its journal
+// in preparing. Once the process holding its switch fence is gone, finish that
+// rollback from the journal; the fence it left is then reclaimed as stale.
+export function recoverInterruptedBridgeUpdate(home, { rename = renameSync } = {}) {
+  home = installationLocation.trustedHome(home).physical
+  const state = path.join(home, 'profile-bridge'), journalFile = path.join(state, 'bridge-update.json')
+  ordinary(state)
+  if (!present(journalFile) || lstatSync(journalFile).isSymbolicLink()) return
+  const journal = JSON.parse(readFileSync(journalFile, 'utf8'))
+  if (journal.schemaVersion !== 1 || journal.phase !== 'preparing') return
+  const owner = transactionOwner(state, journal)
+  if (processAlive(owner)) throw unsafe(`切换组件更新仍在进程 ${owner} 中进行，请等它结束后重试；若该进程已不是安装器，结束它后重试会自动恢复。`)
+  try { revertJournal(journal, journalFile, path.join(state, 'installation-operation.json'), rename) }
+  catch (error) { throw unsafe(`上次中断的切换组件更新自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`) }
+}
 export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prepareNext = false, preparingForPid, checkStopped = () => assertDesktopStopped([home], { requireGuiClosed: true }), copy = copyTreeSync, rename = renameSync }) {
   // Trust only configured-home ancestors, never a redirect inside managed DSH.
   // Pin filesystem work to that physical identity for the whole transaction.
@@ -71,6 +134,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
   sourceRoot = trusted.map(path.resolve(sourceRoot))
   const profiles = path.join(home, 'profiles'), live = path.join(profiles, 'desktop')
   const state = path.join(home, 'profile-bridge'), journalFile = path.join(state, 'bridge-update.json')
+  const managementFile = path.join(state, 'installation-operation.json')
   ordinary(profiles); ordinary(state)
   let previous
   if (present(journalFile)) {
@@ -89,54 +153,14 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
     } catch { return false }
   })()
   if (!relocated) ordinary(path.join(profiles, 'tavern'))
-  const managementFile = path.join(state, 'installation-operation.json')
   const previousManagement = present(managementFile) ? readFileSync(managementFile, 'utf8') : null
   const release = holdProfileSwitches(state, launcherGate, trusted, prepareNext)
-  let journal, done = false, managementFenced = false
-  const writeManagement = value => {
-    const temporary = managementFile + '.' + randomUUID() + '.tmp'
-    writeFileSync(temporary, value, { flag: 'wx' }); renameSync(temporary, managementFile)
-  }
-  const restoreManagement = () => {
-    if (!managementFenced) return
-    const current = JSON.parse(readFileSync(managementFile, 'utf8'))
-    if (current.bridgeUpdateId !== path.basename(journal.backup)) throw Error('安装管理事务所有者已改变，未覆盖记录。')
-    if (previousManagement === null) unlinkSync(managementFile)
-    else writeManagement(previousManagement)
-    managementFenced = false
-  }
-  const save = () => {
-    const temporary = journalFile + '.' + randomUUID() + '.tmp'
-    writeFileSync(temporary, JSON.stringify(journal, null, 2), { flag: 'wx' }); renameSync(temporary, journalFile)
-  }
+  let journal, done = false
+  const save = () => writeAtomic(journalFile, JSON.stringify(journal, null, 2))
   const rollback = () => {
     if (done) return
     try {
-      if (journal) {
-        // commit cleanup can fail after writing completed. Re-fence before any
-        // reverse move so a crash can never expose a half-rolled-back pair as
-        // a successful receipt (including to an older in-memory helper).
-        journal.phase = 'preparing'; save()
-        if (journal.actions.length && !managementFenced) {
-          const current = present(managementFile) ? readFileSync(managementFile, 'utf8') : null
-          if (current !== previousManagement) throw Error('安装管理事务所有者已改变，未覆盖记录。')
-          writeManagement(JSON.stringify({ schemaVersion: 1, phase: 'preparing', mode: 'bridge-update', bridgeUpdateId: path.basename(journal.backup) }))
-          managementFenced = true
-        }
-      }
-      for (const action of [...(journal?.actions || [])].reverse()) {
-        if (action.reverted) continue
-        if (present(action.to)) {
-          if (present(action.from)) throw Error(`恢复路径冲突：${action.from}`)
-          moveWithRetry(action.to, action.from, rename)
-        }
-        action.reverted = true; save()
-      }
-      for (const parent of [...(journal?.createdParents || [])].reverse()) {
-        if (present(parent)) rmdirSync(parent)
-      }
-      restoreManagement()
-      if (journal) { journal.phase = 'rolled-back'; save() }
+      if (journal) revertJournal(journal, journalFile, managementFile, rename)
       release(); done = true
     } catch (error) { throw unsafe(`切换组件自动恢复失败，请勿启动桌面或切换；保留 ${journalFile} 与备份：${error.message}`) }
   }
@@ -221,8 +245,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
           if (originalBridgeDeferred) assertIndependentBridge()
           // The already-running Host may still have the previous helper loaded.
           // Fence crashes through its existing management-journal check too.
-          writeManagement(JSON.stringify({ schemaVersion: 1, phase: 'preparing', mode: 'bridge-update', bridgeUpdateId: path.basename(backup) }))
-          managementFenced = true
+          writeAtomic(managementFile, managementFence(journal))
           publishApp?.()
           if (!originalBridgeDeferred) {
             for (let i = 0; i < targets.length; i++) {
@@ -256,7 +279,7 @@ export function beginOriginalBridgeUpdate({ home, sourceRoot, launcherGate, prep
       commit() {
         if (done) return
         if (!finished) throw Error('切换组件尚未发布，不能确认安装。')
-        journal.phase = 'completed'; save(); restoreManagement(); release(); done = true
+        journal.phase = 'completed'; save(); restoreManagement(managementFile, journal); release(); done = true
       },
       rollback,
     }

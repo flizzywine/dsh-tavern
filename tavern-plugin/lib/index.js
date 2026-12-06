@@ -124,6 +124,8 @@ import { compactForegroundIfNeeded } from './domain/foreground-compaction.js'
 import { compactBackgroundIfNeeded, measureBackgroundBudget } from './domain/background-compaction.js'
 import { createAutoCompaction, installCompactionPolicy } from './domain/auto-compaction.js'
 import { RETAINED_ROUNDS_WINDOW_SHARE, STORY_VOLUMES_WINDOW_SHARE, storyHistoryFullyRetained, estimateStoryTokens } from './domain/story-compaction.js'
+import { chatHistoryFullyRetained, compactChatHistory, measureChatContextPressure } from './domain/chat-compaction.js'
+import { ensureMessageUid } from './domain/message-uid.js'
 import { createPerformanceDiagnostics } from './domain/performance-diagnostics.js'
 import { createBackgroundSuppressionReader } from './domain/background-surface.js'
 import { ensureCardWorkspaceMessage } from './domain/card-workspace-message.js'
@@ -325,7 +327,8 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
+import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { createSettingsTransfer } from './domain/settings-transfer.js'
@@ -1547,7 +1550,7 @@ export async function apply(ctx) {
     }
   })
   const exportGameSave = createGameSaveExporter({
-    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive, cardArchives,
+    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive,
     getAttachments: () => ctx.get('attachments'),
     exportPluginData: chatId => pluginApi.exportGame(chatId),
     // 没有绑定世界书的局只能靠自己那份快照，所以只有卡确实绑着世界书时才允许省略。
@@ -1612,6 +1615,9 @@ export async function apply(ctx) {
     presetRegexScripts,
     recordResourceSave: (sessionId, summary) => apiDiagnostics.recordResourceSave(sessionId, summary),
     publishCreatedMessages: async function (chat, targets) {
+      // 前台 story/script 模型请求直接从权威 Chat.messages 投影（已包含非隐藏 tavern-helper 消息），
+      // 不再向原生 session.surface 重复追加脚本消息；仅保留给 card 工作台等非游玩会话。
+      if (['story', 'script'].includes(chat?.mode || 'story')) return
       const session = sessionStore.get(chat.sessionId) || agentRegistry.get(chat.sessionId)?.session
       appendHelperUserSessionContext(session, chat, targets)
       await sessionStore.flush(session)
@@ -1672,6 +1678,7 @@ export async function apply(ctx) {
     updateChat,
     readChatRevision,
     synchronizeTemplateHistory: async chat => {
+      if (['story', 'script'].includes(chat?.mode || 'story')) return
       const session = sessionStore.get(chat.sessionId) || agentRegistry.get(chat.sessionId)?.session
       if (session) await synchronizeTemplateHistory(session, chat, session => sessionStore.flush(session))
     },
@@ -3023,9 +3030,97 @@ export async function apply(ctx) {
   function withCompactionSession(id, work) {
     return withHostAgent(foregroundSessionHost, id, work)
   }
+  async function resolveCompactionSelection(session, signal) {
+    const dedicated = (await readTavernSettings()).defaultCompactionModel
+    if (dedicated?.provider && dedicated?.model) return dedicated
+    const header = session?.requestHeader?.()?.config
+    if (header?.provider && header?.model) return header
+    const fallback = agentDefaultModel?.currentSelection?.()
+    if (fallback?.provider && fallback?.model) return fallback
+    return null
+  }
+  async function measureChatForegroundPressure({ agent, sessionId, signal, pendingMessages = [] }) {
+    const targetSessionId = str(agent?.session?.id || sessionId)
+    if (!targetSessionId) return null
+    const session = agent?.session || sessionStore.get(targetSessionId) || agentRegistry.get(targetSessionId)?.session || null
+    const header = session?.requestHeader?.()?.config || agentDefaultModel?.currentSelection?.()
+    const info = header?.provider && header?.model
+      ? await Promise.resolve(ctx.llm.resolveModelInfo?.(header.provider, header.model, signal)).catch(() => undefined)
+      : undefined
+    const modelWindow = Number(info?.context?.contextWindow) || 0
+    if (!(modelWindow > 0)) return null
+    const chat = await wholeReads.allow('计算权威上下文压力', () => chatForSession(targetSessionId))
+    if (!chat || !['story', 'script'].includes(chat.mode)) return null
+    const meter = ctx.get('tokenMeter')
+    return measureChatContextPressure({
+      chat,
+      session,
+      pendingMessages,
+      estimateMessage: meter?.estimateMessage ? message => meter.estimateMessage(message) : null,
+      modelWindow
+    })
+  }
+  async function streamCompactionText(selection, messages, signal) {
+    let closedText = ''
+    let deltaText = ''
+    for await (const event of ctx.llm.stream({
+      provider: selection.provider,
+      model: selection.model,
+      purpose: 'compaction',
+      signal,
+      ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+      messages
+    })) {
+      if (event?.type === 'block-end' && event.block?.type === 'text') closedText += event.block.text
+      else if (event?.type === 'text-delta' && typeof event.text === 'string') deltaText += event.text
+      if (event?.type === 'finish' && event.reason?.kind !== 'stop') {
+        throw new Error('剧情压缩未完成：' + (event.reason?.failure?.message || event.reason?.kind))
+      }
+    }
+    return (closedText || deltaText).trim()
+  }
+  async function compactChatForeground(sessionId, { agent = null, signal, retainRoundsOverride } = {}) {
+    const chat = await wholeReads.allow('剧情上下文压缩', () => chatForSession(sessionId))
+    if (!chat || !['story', 'script'].includes(chat.mode)) return null
+    const session = agent?.session || sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session || null
+    const header = session?.requestHeader?.()?.config || agentDefaultModel?.currentSelection?.()
+    const retention = await storyRetention({ sessionId, provider: header?.provider, model: header?.model, signal })
+    const retainRounds = Number.isInteger(retainRoundsOverride) ? retainRoundsOverride : retention.rounds
+    if (retainRounds > 0 && chatHistoryFullyRetained({ chat, session, retainRounds, budget: retention.budget, estimate: retention.estimate })) {
+      return { changed: false, compaction: chat.compaction || null, message: `最近 ${retainRounds} 轮剧情保留原文，暂无更早的历史需要压缩` }
+    }
+    const selection = await resolveCompactionSelection(session, signal)
+    if (!selection?.provider || !selection?.model) throw new Error('未找到可用的剧情压缩模型')
+    const notes = await pluginApi?.compactionNotes?.({ gameId: str(sessionId) }).catch(() => []) || []
+    const result = await compactChatHistory({
+      chat,
+      session,
+      retainRounds,
+      retainBudget: retention.budget,
+      volumeBudget: retention.volumeBudget,
+      estimate: retention.estimate,
+      baseInstruction: runtimePrompt('story-compaction'),
+      notes,
+      streamSummary: messages => streamCompactionText(selection, messages, signal),
+      mergeVolumes: mergeSpec => streamCompactionText(selection, [{ id: 'tavern-story-volume-merge', role: 'user', content: [{ type: 'text', text: mergeSpec.prompt }] }], signal)
+    })
+    if (result.changed && result.compaction) {
+      await updateChat(chat.id, current => {
+        if (result.compaction.throughMessageUid && Array.isArray(current.messages)) {
+          const cutIdx = current.messages.findLastIndex(row => row?.role === 'assistant' && Number(row.turn) === Number(result.compaction.throughTurn))
+          if (cutIdx >= 0 && !current.messages[cutIdx].messageUid) {
+            current.messages[cutIdx].messageUid = result.compaction.throughMessageUid
+          }
+        }
+        current.compaction = result.compaction
+        return current
+      }, { source: 'compaction.chat' })
+    }
+    return result
+  }
   autoCompaction = createAutoCompaction({
     readChat: chatForSession, readState: sessionStateForSession, readMetadata: taskStateReader.forSession,
-    readMetadataById: id => chatPersistence.readSlice(id, [], ['id', 'sessionId', 'mode', 'contextCompaction']).then(selected => selected?.chat),
+    readMetadataById: id => chatPersistence.readSlice(id, [], ['id', 'sessionId', 'mode', 'contextCompaction', 'compaction']).then(selected => selected?.chat),
     updateChat,
     onState: (id, chat) => { const sessionId = String(chat?.sessionId || ''); if (sessionId) sessionSignals.publish(sessionId, { kind: 'tavern-state', version: 'compaction:' + Date.now() }) },
     onForegroundCompacted: sessionId => { if (sessionId) storyEvents.emit('context-compacted', { sessionId }) },
@@ -3033,21 +3128,28 @@ export async function apply(ctx) {
     activity: chat => backgroundTasks.activity(chat),
     exclusive: backgroundTasks.exclusive,
     settle: chat => queueSettlement(chat.id),
-    pressure: (agent, signal, pendingMessages = [], sessionId) => {
-      const measure = target => measureForegroundPressure({
-        agent: target, signal, pendingMessages, projections: ctx.get('sessionProjections'),
-        defaultModel: agentDefaultModel, llm: ctx.llm, meter: ctx.get('tokenMeter'), logger: ctx.logger
-      })
-      return agent ? measure(agent) : withCompactionSession(sessionId, measure)
+    pressure: (agent, signal, pendingMessages = [], sessionId) => measureChatForegroundPressure({ agent, sessionId, signal, pendingMessages }),
+    checkpoint: async id => {
+      if (backgroundAgentRunner.owns(id)) return withCompactionSession(id, agent => agent.session.seq)
+      const head = await chatHeaderForSession(id, ['mode', 'compaction.updatedAt'])
+      if (head && ['story', 'script'].includes(head.mode)) return Number(head.compaction?.updatedAt || 0)
+      return withCompactionSession(id, agent => agent.session.seq)
     },
-    checkpoint: id => withCompactionSession(id, agent => agent.session.seq),
-    recover: (id, before) => withCompactionSession(id, agent => {
-      const events = sessionEvents(agent.session).filter(event => event.seq >= before)
-      const summary = events.find(event => event.type === 'compaction/summary')
-      const completed = summary && events.some(event => event.type === 'compaction/end' && event.data?.compactionId === summary.data.compactionId && !event.data?.error)
-      const replaced = summary && events.some(event => event.type === 'user/message' && event.surfaceOp?.op === 'replace' && event.data?.source?.compactionId === summary.data.compactionId)
-      return completed && replaced ? 'succeeded' : 'unknown'
-    }),
+    recover: async (id, before) => {
+      if (!backgroundAgentRunner.owns(id)) {
+        const head = await chatHeaderForSession(id, ['mode', 'compaction.updatedAt'])
+        if (head && ['story', 'script'].includes(head.mode)) {
+          return Number(head.compaction?.updatedAt || 0) > Number(before || 0) ? 'succeeded' : 'unknown'
+        }
+      }
+      return withCompactionSession(id, agent => {
+        const events = sessionEvents(agent.session).filter(event => event.seq >= before)
+        const summary = events.find(event => event.type === 'compaction/summary')
+        const completed = summary && events.some(event => event.type === 'compaction/end' && event.data?.compactionId === summary.data.compactionId && !event.data?.error)
+        const replaced = summary && events.some(event => event.type === 'user/message' && event.surfaceOp?.op === 'replace' && event.data?.source?.compactionId === summary.data.compactionId)
+        return completed && replaced ? 'succeeded' : 'unknown'
+      })
+    },
     markBackground: (id, target, member = 'background') => updateChat(id, chat => {
       const participant = chat.timeline?.participants?.[member]
       if (participant?.sessionId === target) { participant.requiresNewSessionOnRewind = true; participant.compactionPlannedAt = Date.now() }
@@ -3055,19 +3157,7 @@ export async function apply(ctx) {
     }, { source: 'compaction.background' }),
     async compact(id, side, options, signal) {
       if (side === 'background') return backgroundAgentRunner.compact({ sessionId: id, signal })
-      // Kept rounds stay verbatim, so a history they cover entirely has nothing to summarize.
-      const covered = async session => {
-        const header = session.requestHeader?.()?.config
-        const retention = await storyRetention({ sessionId: id, provider: header?.provider, model: header?.model, signal })
-        return storyHistoryFullyRetained(session, retention.rounds, retention) ? retention.rounds : 0
-      }
-      const compactForeground = async agent => {
-        const retained = await covered(agent.session)
-        if (retained) return { message: `最近 ${retained} 轮剧情保留原文，暂无更早的历史需要压缩` }
-        if (options.openTurnCompact) return options.openTurnCompact()
-        return (await configureAgentCompaction(agent)).compactNow(agent, signal)
-      }
-      return options.agent ? compactForeground(options.agent) : withCompactionSession(id, compactForeground)
+      return compactChatForeground(id, { agent: options.agent, signal })
     }
   })
   async function configureAgentCompaction(agent) {
@@ -3079,8 +3169,19 @@ export async function apply(ctx) {
       finally { overflowingCompactions.delete(target.session.id) }
     }, { compactNow: async (native, target, signal, sourceCommandId) => {
       const chat = backgroundAgentRunner.owns(target.session.id) ? null : await sessionStateForSession(target.session.id)
-      return backgroundAgentRunner.owns(target.session.id) || chat && ['story', 'script', 'card'].includes(chat.mode)
+      if (chat && ['story', 'script'].includes(chat.mode)) {
+        return autoCompaction.run(target.session.id, { manual: true, agent: target, signal })
+      }
+      return backgroundAgentRunner.owns(target.session.id) || chat?.mode === 'card'
         ? compactWholeTurnsNow(engine, native, target, signal, sourceCommandId) : native.call(engine, target, signal, sourceCommandId)
+    }, compactPressure: async (native, target, proposedHeader, signal, modelSwitch) => {
+      // 堵住 DSH 宿主切换模型时绕过 compactIfNeeded 直接调用 compactPressure 报错 MODEL_SWITCH_COMPACTION_FAILED 的缺口：
+      // 前台 story/script 的模型请求历史由权威 Chat 投影构建，不再以膨胀的原生 session.surface 判定压力。
+      if (!backgroundAgentRunner.owns(target.session.id)) {
+        const chat = await chatHeaderForSession(target.session.id, ['mode'])
+        if (chat && ['story', 'script'].includes(chat.mode)) return null
+      }
+      return native.call(engine, target, proposedHeader, signal, modelSwitch)
     }, selectRegion: async (target, range) => {
       if (backgroundAgentRunner.owns(target.session.id)) return wholeTurnCompactionRange(target.session, range.start, range.end)
       const chat = await sessionStateForSession(target.session.id)
@@ -3111,15 +3212,15 @@ export async function apply(ctx) {
       const chat = await chatHeaderForSession(target.session.id, ['mode'])
       if (!chat || !['story', 'script'].includes(chat.mode)) return fallback()
       const pendingMessages = pendingCompactionMessages.get(target) || []
+      const forcedChatCompact = () => compactChatForeground(target.session.id, { agent: target, signal, retainRoundsOverride: 0 })
       return compactForegroundIfNeeded({
         trigger, automatic: !(await manualPolicy()),
-        native: () => compactNativePlayIfNeeded(engine, target, trigger, signal, fallback), forced,
-        pressure: () => measureForegroundPressure({
-          agent: target, signal, pendingMessages, projections: ctx.get('sessionProjections'),
-          defaultModel: agentDefaultModel, llm: ctx.llm, meter: ctx.get('tokenMeter'), logger: ctx.logger
-        }),
+        // 前台游玩模式不再回落到改写原生 session.surface 的 compactNativePlayIfNeeded
+        native: async () => (trigger === 'context-overflow' ? forcedChatCompact() : null),
+        forced: forcedChatCompact,
+        pressure: () => measureChatForegroundPressure({ agent: target, sessionId: target.session.id, signal, pendingMessages }),
         record: () => autoCompaction.recordForeground(target.session.id),
-        scheduled: () => autoCompaction.run(target.session.id, { agent: target, signal, openTurnCompact: forced, pendingMessages })
+        scheduled: () => autoCompaction.run(target.session.id, { agent: target, signal, pendingMessages })
       })
     }
     async function compactionRegionGuard(target) {
@@ -3367,14 +3468,14 @@ export async function apply(ctx) {
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
     variableConstraints: (card, chat) => cardVariableRules(card, chat).constraints,
-    turnToolResults: async (chat, turns) => toolSettlementContext(await readSessionLog(chat.sessionId), modTools, turns),
+    turnToolResults: async (chat, turns) => toolSettlementContext(await readSessionLog(chat.sessionId), modTools, { ...turns, chat }),
     // The mod tools its background model may also use to backfill (their backfill in tools.js), for the card this game plays
     // with: each with this reply's results so far and run/settle over them.
     turnBackfillTools: async (chat, { variables, ...turns }) => {
       const card = await readChatCard(chat)
       const offered = modTools.filter(tool => tool.backfill?.offered(card))
       if (!offered.length) return []
-      const texts = toolResultTexts(await readSessionLog(chat.sessionId), offered.map(tool => tool.name), turns)
+      const texts = toolResultTexts(await readSessionLog(chat.sessionId), offered.map(tool => tool.name), { ...turns, chat })
       return offered.map(tool => ({ definition: tool.backfill.definition, owns: tool.backfill.owns(card), results: texts.get(tool.name) || [],
         run: (args, results) => tool.backfill.run(args, { card, chat, results, variables, turn: turns.upTo }), settle: results => settleToolResults(tool, results) }))
     } })
@@ -3858,6 +3959,7 @@ export async function apply(ctx) {
   }
   // ---------- 重新生成正文（生成即替换，无确认） ----------
   const { regenerate: nativeRegenBody, regenerateWithProvider, recover: recoverRegeneration, rollback: rollbackTurn, rollbackTo: rollbackToTurn, interrupt: interruptTurn, undoRollback: undoRollbackTurn } = createRoundHistory({
+    chatBackedPlay: true,
     diagnostics: mvuDiagnostics,
     extractForegroundChoices: extractConfiguredForegroundChoices,
     chats: { read: readChat, readState: taskStateReader.read, stateForSession: taskStateReader.forSession, forSession: chatForSession, readCard: readChatCard,
@@ -3955,6 +4057,7 @@ export async function apply(ctx) {
     finally { clearLiveDamperState(id) }
   }
   const bodyEditor = createBodyEditor({
+    chatBackedPlay: true,
     // Story editing resolves an absolute row/UID and must not read a sparse
     // request-hook window that can omit the selected floor.
     chats: { forSession: chatForSession, update: updateChat, patch: patchChat },
@@ -3976,6 +4079,7 @@ export async function apply(ctx) {
   })
 
   const messageDeletion = createMessageDeletion({
+    chatBackedPlay: true,
     // Deletion resolves absolute story indices and may follow a persisted UID
     // across the whole history; request-hook bounded projections are not writable
     // Chat reads and can omit the selected row.
@@ -4128,7 +4232,7 @@ export async function apply(ctx) {
       hostCompatibility, llm, modelRequestLog, modelSelection, mvuDiagnostics, pluginApi, preparedSaveSessions,
       readChat, readChatCard, readSessionMap, readTavernSettings, saveUpgrade, sessionPatch, sessionStateForSession,
       sessionStore, str, worldbookRecallLog, backgroundTasks, deploymentActivity, deploymentWork, autoChoices,
-      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle,
+      listTavernSessions, pluginSettlementProgress, taskStateReader, chatJournalStore, assertSaveIdle, transferExports,
     }),
     createCardHandlers({
       agentRegistry, cardMemory, cardOrganization, cardPacksOf, cardPlugins, cardPreparation, cardTaskPrompts,
@@ -4191,7 +4295,7 @@ export async function apply(ctx) {
       appendStoryRounds, chatForSession, chatHistoryImporter, conversationForks, deleteChat, deleteChats,
       exportConversation, exportGameSave, importChatHistoryText, importGameSave, listTavernSessions,
       readTavernSettings, sessionInventory, str, updateChat,
-      get conversationRegistry() { return conversationRegistry }, uploads,
+      get conversationRegistry() { return conversationRegistry }, uploads, transferExports,
     }),
     createPlayHandlers({
       agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
@@ -4501,6 +4605,7 @@ export async function apply(ctx) {
   const controlledToolNames = new Set([...modTools.map(tool => tool.name), STORY_SUBMIT_TOOL_NAME, STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, 'tavern_read_variables', QUERY_LOREBOOK_TOOL, ...WORLDBOOK_ACCESS_TOOLS, ...CARD_MEMORY_TOOLS, 'bash', 'pwsh', ...dshFileToolNames, USE_SKILL_TOOL, 'skill', 'tavern_read_skill_reference', 'tavern_read_skill', 'web_search', 'web_fetch', 'tavern_save_skill', ...cordisToolNames, 'tavern_read_card', 'tavern_read_card_raw', 'tavern_search_card', 'tavern_replace_card_text', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_read_play_chat', 'tavern_read_script', 'tavern_recall_history', 'worldbook_search', ...WORKBENCH_RUNTIME_TOOLS, WORKBENCH_READ_LOREBOOK_TOOL, WORKBENCH_UPDATE_LOREBOOK_TOOL, 'tavern_read_preset', 'tavern_update_preset', 'tavern_read_regex_library', 'tavern_copy_card', 'tavern_set_card_cover', 'tavern_export_card_png', 'tavern_update_card', 'tavern_restore_card', 'tavern_validate_card'])
   const foregroundStrategies = createForegroundOrchestrationStrategies({
     nativePlay: {
+      keepTransientFramesOffSurface: true,
       writingPreparation: pluginApi.writingPreparation,
       // Input side: replay past bodies as calls of the submission tool.
       pluginToolInstructions: pluginApi.toolInstructionSections,
@@ -4517,6 +4622,25 @@ export async function apply(ctx) {
       systemAppend: () => runtimePrompt('system-append'),
       stagedRequests: runtimePresetSnapshots,
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
+      readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
+        const chatId = currentChat?.id || (await readSessionMap())[str(sessionId)]
+        const total = Array.isArray(currentChat?.messages) ? currentChat.messages.length : 0
+        if (chatId && total > startIndex && typeof chatPersistence.readSlice === 'function') {
+          const indices = []
+          for (let i = startIndex; i < total; i += 1) {
+            if (currentChat.messages[i]?.stub) indices.push(i)
+          }
+          if (indices.length > 0) {
+            const sliced = await chatPersistence.readSlice(chatId, indices, [])
+            if (sliced?.chat && Array.isArray(sliced.chat.messages) && sliced.chat.messages.length === indices.length) {
+              const merged = currentChat.messages.slice()
+              indices.forEach((msgIndex, offset) => { merged[msgIndex] = sliced.chat.messages[offset] })
+              return { ...currentChat, messages: merged }
+            }
+          }
+        }
+        return await wholeReads.allow('构建权威请求历史', () => chatForSession(sessionId))
+      },
       filterMessages: appendWritingSkillState,
       resolvePreset: resolveChatRuntimePreset,
       prepareTurn: async function (input) { return await foregroundHandoff.prepare(input) },
@@ -4561,6 +4685,11 @@ export async function apply(ctx) {
     workbenchTaskForChat: pluginApi.workbenchTasks.forChat,
     chatForSession: hookChatForSession,
     chatHeaderForSession,
+    chatOverflowCompaction: async (sessionId, { agent, signal }) => {
+      const result = await compactChatForeground(sessionId, { agent, signal, retainRoundsOverride: 0 })
+      if (result?.changed) await autoCompaction.recordForeground(sessionId).catch(() => {})
+      return result
+    },
     ctx,
     foregroundStrategies,
     persistClearedBodyEdits,
@@ -4611,6 +4740,9 @@ export async function apply(ctx) {
     storyRetention,
     compactionModel: async () => (await readTavernSettings()).defaultCompactionModel,
   })
+  // After the request projections above, so a slot is taken only for the request
+  // actually sent and their own nested model calls never wait behind it.
+  ctx.on('llm/stream', createProviderConcurrency({ getLimit: provider => providerParallelism(tavernSettings.snapshot(), provider) }), { global: true })
   registerTurnLifecycleHooks({
     pluginBodyGeneration,
     followScriptBinding: boundScriptActivation.follow,

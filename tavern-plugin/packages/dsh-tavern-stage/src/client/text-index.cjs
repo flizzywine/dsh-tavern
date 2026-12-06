@@ -24,22 +24,27 @@ function createStageTextIndex({paginate, storyTurn, superseded, projectionForTur
             units:units.map(unit => ({...unit.source,para:unit.para,paragraphId:unit.paragraphId}))}};
     }
     function reconcile({chat,view,branchId}) {
-        const history = JSON.stringify(view?.regeneratedDshTurns || null);
-        if (activeBranch !== branchId || activeHistory !== history) {
-            bodies.clear(); snapshot = new Map(); activeBranch = branchId; activeHistory = history;
+        if (activeBranch !== branchId) {
+            bodies.clear(); snapshot = new Map(); activeBranch = branchId;
         }
         const represented = new Map(), running = new Set();
-        for (const node of chat?.nodes?.values() || []) {
-            if (node.kind !== 'assistant-step' || /^tavern-seed-trajectory:v1:.+:2$/.test(String(node.data.finalNode?.messageId || ''))) continue;
-            const nativeTurn = Number(node.location?.turn?.turn) || 0, turn = storyTurn(view,nativeTurn);
-            if (!superseded(view,nativeTurn,turn)) {
-                represented.set(turn,nativeTurn);
-                if (node.data.status === 'running') running.add(turn);
-            }
-        }
+        // 历史轮次 100% 由权威 Chat 投影（view.replyProjections）驱动，不再扫描原生历史 chat.nodes。
         for (const projection of view?.replyProjections || []) {
-            const turn = Number(projection.turn), nativeTurn = Number(view?.regeneratedDshTurns?.[turn]) || turn;
-            if (!superseded(view,nativeTurn,turn)) represented.set(turn,nativeTurn);
+            const turn = Number(projection.turn);
+            if (!Number.isFinite(turn) || turn <= 0) continue;
+            const nativeTurn = Number(projection.nativeTurn) || Number(view?.regeneratedDshTurns?.[turn]) || turn;
+            represented.set(turn, nativeTurn);
+        }
+        // 仅从原生实时流节点识别当前仍在生成中的活跃轮次（优先使用权威 streamingStoryTurn）。
+        for (const node of chat?.nodes?.values() || []) {
+            if (node.kind !== 'assistant-step' || node.data.status !== 'running') continue;
+            if (/^tavern-seed-trajectory:v1:.+:2$/.test(String(node.data.finalNode?.messageId || ''))) continue;
+            const nativeTurn = Number(node.location?.turn?.turn) || 0;
+            const streamTurn = Number(view?.streamingStoryTurn) > 0 ? Number(view.streamingStoryTurn) : storyTurn(view, nativeTurn);
+            if (Number.isFinite(streamTurn) && streamTurn > 0) {
+                represented.set(streamTurn, nativeTurn || streamTurn);
+                running.add(streamTurn);
+            }
         }
         const next = new Map();
         for (const [turn,nativeTurn] of represented) {

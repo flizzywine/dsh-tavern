@@ -422,13 +422,15 @@ export function registerTavernHttpRoutes({
             // 名字优先取服务端记录；URL 路径段只是给下载器的兜底（见 rpc 里 downloadUrl 的注释）。
             const requested = pathname.slice('/api/dsh-tavern/transfer-export/'.length)
             const name = String(found.filename || requested || 'DSH酒馆备份.dshtransfer').replace(/[\/:*?"<>|\r\n]/g, '_')
+            const extMatch = /\.([a-zA-Z0-9]{1,16})$/.exec(name)
+            const asciiFallback = 'tavern-export.' + (extMatch ? extMatch[1].toLowerCase() : 'bin')
             res.writeHead(200, {
               'Content-Type': 'application/zip',
               'Content-Length': found.bytes,
               'Cache-Control': 'no-store',
               'X-Content-Type-Options': 'nosniff',
               // ASCII 名给只认 filename= 的下载器，filename* 给浏览器，路径段给 Android WebView。
-              'Content-Disposition': 'attachment; filename="tavern-backup.dshtransfer"; filename*=UTF-8\'\'' + encodeURIComponent(name)
+              'Content-Disposition': 'attachment; filename="' + asciiFallback + '"; filename*=UTF-8\'\'' + encodeURIComponent(name)
             })
             if (req.method === 'HEAD' || found.bytes === 0) { res.end(); return }
             const stream = found.stream()

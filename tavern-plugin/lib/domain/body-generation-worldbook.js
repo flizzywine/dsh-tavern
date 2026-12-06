@@ -5,10 +5,23 @@ import { GREP_LOREBOOK_TOOL, LIST_LOREBOOK_TOOL, QUERY_LOREBOOK_TOOL, READ_LOREB
 
 const WORLD_BOOK_TOOLS = new Set([QUERY_LOREBOOK_TOOL, READ_LOREBOOK_TOOL, LIST_LOREBOOK_TOOL, GREP_LOREBOOK_TOOL, 'worldbook_search'])
 
-/** Copy only completed worldbook lookups from this turn's active surface.
+/** Copy only completed worldbook lookups from this turn's memory buffer (preferred) or active surface fallback.
  * Native read is shared with other features: its successful call must point at
  * a host-owned worldbook file. Never re-read files or execute templates here. */
-export function bodyGenerationWorldbookResults(session, turn, isWorldbookPath = () => false) {
+export function bodyGenerationWorldbookResults(session, turn, isWorldbookPath = () => false, { activeLookups = null } = {}) {
+  if (Array.isArray(activeLookups) && activeLookups.length > 0) {
+    const seen = new Set(), results = []
+    for (const item of activeLookups) {
+      const tool = typeof item?.tool === 'string' ? item.tool : ''
+      const text = typeof item?.text === 'string' ? item.text : ''
+      if (!tool || !text.trim()) continue
+      const key = JSON.stringify([tool, text])
+      if (seen.has(key)) continue
+      seen.add(key)
+      results.push({ tool, text })
+    }
+    return results
+  }
   const events = sessionEvents(session), start = turnStartIndex(events, turn)
   if (start < 0) return []
   const visible = Array.isArray(session?.surface?.nodes) ? new Set(session.surface.nodes.map(Number)) : null
