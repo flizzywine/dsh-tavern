@@ -36,11 +36,21 @@ function Avatar({name, size}) {
 // displayed: null or {lineId, speaker: string|null}, the text box's visible line (including backward navigation).
 // read remains the monotonic read high-water mark for pacing; it is not the visible speaker.
 // standing: how many figures the stage draws now; while one stands the seats' arc opens its middle (themes.css).
+// A wheel over a card panel that scrolls (a sheet, a result list) is that panel's, at its top or end too: it never reaches
+// the stage's wheel gestures (up opens the log, down turns a page), like the stage's own scrolling overlays.
+function leaseScrollOwner(target, layer) {
+    for (let node = target; node && node !== layer; node = node.parentElement) {
+        const overflow = node.ownerDocument.defaultView.getComputedStyle(node).overflowY;
+        if ((overflow === 'auto' || overflow === 'scroll') && node.scrollHeight > node.clientHeight + 1) return node;
+    }
+    return null;
+}
 function StageLeaseHud({lease, rows, device, read, displayed, standing}) {
     const h = React.createElement;
     const map = React.useMemo(() => new Map((rows || []).map(row => [row.name, {face: row.face, still: row.still, color: row.color || leaseNameColor(row.name)}])), [rows]);
     if (!lease?.hud) return null;
-    return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined},
+    return h('div', {className: 'fork-gal-lease-hud', 'data-device': device, 'data-standing': standing ? '' : undefined,
+        onWheel: event => { if (leaseScrollOwner(event.target, event.currentTarget)) event.stopPropagation(); }},
         h(faces().Provider, {value: map},
             h(Boundary, {key: lease.owner, owner: lease.owner, fallback: h('p', {className: 'fork-gal-lease-hud-error', role: 'status'}, (globalThis.__dshTavernT?.("stageLeaseHud.d28d2b0d") ?? "玩法面板出错了，舞台仍可继续"))},
                 h(lease.hud, {...lease.props, read, displayed, device, Avatar, Seats, playSound, FigureInput, FigureFace, FigurePortrait}))));
