@@ -21,10 +21,17 @@ window.__ModuleLoader__.load({
         .rg-btn:disabled { opacity: 0.42; cursor: not-allowed; }
         .rg-btn-primary { background: linear-gradient(135deg, #d6689b, #7f6ae8); border-color: transparent; color: #fff; }
         .rg-btn-active { background: rgba(214,104,155,0.26); border-color: rgba(244,155,186,0.75); }
-        .rg-feed { flex: 1; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
-        .rg-user { align-self: flex-end; max-width: 82%; padding: 8px 12px; border-radius: 13px 13px 3px 13px; background: rgba(214,104,155,0.22); border: 1px solid rgba(244,155,186,0.4); font-size: 13px; }
-        .rg-npc { align-self: flex-start; max-width: 86%; padding: 10px 13px; border-radius: 3px 13px 13px 13px; background: rgba(18,16,28,0.88); border: 1px solid rgba(255,255,255,0.11); font-size: 13px; line-height: 1.6; }
-        .rg-narr { padding: 7px 11px; border-radius: 9px; background: rgba(255,255,255,0.04); border-left: 3px solid #f49bba; font-size: 12px; color: rgba(244,239,250,0.82); }
+        .rg-feed { flex: 1; overflow-y: auto; padding: 18px 20px; display: flex; flex-direction: column; gap: 14px; }
+        .rg-feed-inner { width: 100%; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+        .rg-user { align-self: flex-end; max-width: 76%; padding: 9px 14px; border-radius: 16px 16px 4px 16px; background: rgba(214,104,155,0.24); border: 1px solid rgba(244,155,186,0.36); font-size: 13.5px; line-height: 1.55; }
+        .rg-npc { align-self: flex-start; max-width: 82%; padding: 11px 15px; border-radius: 4px 16px 16px 16px; background: rgba(22,20,34,0.9); border: 1px solid rgba(255,255,255,0.09); font-size: 13.5px; line-height: 1.65; }
+        .rg-narr { padding: 2px 10px; border-left: 2px solid rgba(244,155,186,0.5); font-size: 12.5px; line-height: 1.6; color: rgba(244,239,250,0.68); }
+        .rg-sys-note { align-self: center; font-size: 11.5px; color: rgba(244,239,250,0.5); padding: 2px 10px; text-align: center; }
+        .rg-sys-err { align-self: center; font-size: 11.5px; color: #ffadad; background: rgba(244,98,98,0.14); border: 1px solid rgba(244,98,98,0.28); border-radius: 999px; padding: 3px 12px; }
+        .rg-milestone { align-self: center; font-size: 12px; font-weight: 600; color: #ffe3f0; background: linear-gradient(90deg, rgba(214,104,155,0.22), rgba(127,106,232,0.22)); border: 1px solid rgba(244,155,186,0.45); border-radius: 999px; padding: 5px 14px; text-align: center; }
+        .rg-log-toggle { align-self: flex-start; background: none; border: 0; padding: 0; font-size: 11px; color: rgba(244,239,250,0.45); cursor: pointer; }
+        .rg-log-toggle:hover { color: rgba(244,239,250,0.78); }
+        .rg-log-box { align-self: flex-start; max-width: 82%; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); font-size: 11px; line-height: 1.55; color: rgba(244,239,250,0.65); display: flex; flex-direction: column; gap: 3px; }
         .rg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
         .rg-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .rg-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px; }
@@ -97,6 +104,7 @@ window.__ModuleLoader__.load({
           const [draft, setDraft] = React.useState('')
           const [pendingUserText, setPendingUserText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
+          const [openLogs, setOpenLogs] = React.useState({})
           const inputRef = React.useRef(null)
           const endRef = React.useRef(null)
 
@@ -164,35 +172,48 @@ window.__ModuleLoader__.load({
                 h('span', null, `出错：${error}`),
                 h('button', { className: 'rg-btn', onClick: () => resume() }, '恢复')) : null,
 
-              h('div', { style: { padding: '8px 12px', fontSize: 12, borderBottom: '1px solid rgba(255,255,255,0.08)', background: 'rgba(0,0,0,0.18)', display: 'flex', justifyContent: 'space-between', gap: 10 } },
-                h('span', { style: { opacity: 0.85 } }, `动态：${state.currentAction}`),
-                h('span', { style: { color: '#f49bba', flexShrink: 0 } }, `神态：${catalog.moods[state.mood] || state.mood}`),
-              ),
-
               h('div', { className: 'rg-feed' },
-                ...(state.history || []).map((item, idx) =>
-                  h('div', { key: item.id || idx, style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                    item.step > 0 ? h('div', { className: 'rg-user' },
-                      h('div', null, item.playerText),
-                      item.kind !== 'chat' ? h('div', { style: { fontSize: 10, opacity: 0.65, textAlign: 'right', marginTop: 2 } }, '⚡ 按钮直达 · 0 LLM') : null) : null,
-                    (item.executed?.length || item.rejected?.length)
-                      ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 5, justifyContent: 'center' } },
-                          ...(item.executed || []).map((ex, i) => h('span', { key: `e${i}`, style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(72,218,148,0.16)', color: '#a8f5cc' } }, `✓ ${ex}`)),
-                          ...(item.rejected || []).map((rj, i) => h('span', { key: `r${i}`, style: { fontSize: 11, padding: '2px 8px', borderRadius: 999, background: 'rgba(244,98,98,0.18)', color: '#ffb8b8' } }, `✗ ${rj}`)))
-                      : null,
-                    item.narration ? h('div', { className: 'rg-narr' }, item.narration) : null,
-                    ...(item.speeches || []).map((sp, si) =>
-                      h('div', { key: `sp${si}`, className: 'rg-npc' },
-                        h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 3 } },
-                          h('strong', { style: { color: '#f49bba' } }, sp.name),
-                          h('span', { style: { opacity: 0.6 } }, catalog.moods[sp.mood] || sp.mood)),
-                        h('div', null, sp.text)),
-                    ),
-                  ),
+                h('div', { className: 'rg-feed-inner' },
+                  ...(state.history || []).map((item, idx) => {
+                    const key = item.id || String(idx)
+                    const exList = item.executed || []
+                    const rjList = item.rejected || []
+                    const milestones = exList.filter((line) => line.includes('关系跃迁'))
+                    const detailLogs = exList.filter((line) => !line.includes('关系跃迁'))
+
+                    // 按钮操作（0 LLM）：单行居中轻提示，不占聊天气泡空间
+                    if (item.kind === 'ui-action') {
+                      return h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 5 } },
+                        ...milestones.map((m, i) => h('div', { key: `m${i}`, className: 'rg-milestone' }, m)),
+                        detailLogs.length ? h('div', { className: 'rg-sys-note' }, `· ${detailLogs.join(' · ')} ·`) : null,
+                        ...rjList.map((r, i) => h('div', { key: `r${i}`, className: 'rg-sys-err' }, r)),
+                      )
+                    }
+
+                    const expanded = Boolean(openLogs[key])
+                    return h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      item.step > 0 ? h('div', { className: 'rg-user' }, item.playerText) : null,
+                      item.narration ? h('div', { className: 'rg-narr' }, item.narration) : null,
+                      ...(item.speeches || []).map((sp, si) =>
+                        h('div', { key: `sp${si}`, className: 'rg-npc' },
+                          h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11, marginBottom: 4 } },
+                            h('strong', { style: { color: '#f49bba' } }, sp.name),
+                            h('span', { style: { opacity: 0.55 } }, catalog.moods[sp.mood] || sp.mood)),
+                          h('div', null, sp.text)),
+                      ),
+                      ...milestones.map((m, i) => h('div', { key: `m${i}`, className: 'rg-milestone' }, m)),
+                      ...rjList.map((r, i) => h('div', { key: `r${i}`, className: 'rg-sys-err' }, r)),
+                      detailLogs.length && item.step > 0 ? h('button', {
+                        className: 'rg-log-toggle',
+                        onClick: () => setOpenLogs((prev) => ({ ...prev, [key]: !prev[key] })),
+                      }, expanded ? `收起程序结算 (${detailLogs.length}) ▴` : `程序已结算 ${detailLogs.length} 项 ▾`) : null,
+                      expanded && detailLogs.length ? h('div', { className: 'rg-log-box' }, ...detailLogs.map((line, i) => h('div', { key: `d${i}` }, `• ${line}`))) : null,
+                    )
+                  }),
+                  busy && pendingUserText ? h('div', { className: 'rg-user' }, pendingUserText) : null,
+                  busy && pendingMode !== 'choices' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
+                  h('div', { ref: endRef }),
                 ),
-                busy && pendingUserText ? h('div', { className: 'rg-user' }, pendingUserText) : null,
-                busy && pendingMode !== 'choices' ? h('div', { className: 'rg-npc', style: { opacity: 0.7 } }, '林微正在回应…') : null,
-                h('div', { ref: endRef }),
               ),
 
               h('div', { style: { padding: '8px 12px 4px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
