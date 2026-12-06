@@ -165,6 +165,13 @@ window.__ModuleLoader__.load({
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const PLUGIN_ID = '__PLUGIN_ID__'
+const MODE_NAME = '__MODE_NAME__'
+const CARD_TITLE = '__CARD_TITLE__'
+const SOURCE_CARD_STEM = '__SOURCE_FILE__' // 如原卡是 cards/商业.json，填 "商业" 以自动继承同名封面
 
 function crc32(buf) {
   let c = 0xffffffff
@@ -203,22 +210,40 @@ function makeZip(entries) {
   return Buffer.concat([...lp, cd, eocd])
 }
 
-// 1. 离线冒烟测试
-const mod = await import('./plugins/__PLUGIN_ID__/index.mjs')
+// 1. 离线冒烟 + 红线自动断言（Windows 必须用 pathToFileURL）
+const pluginDir = path.join(here, 'plugins', PLUGIN_ID)
+const pkg = JSON.parse(fs.readFileSync(path.join(pluginDir, 'package.json'), 'utf8'))
+const clientSrc = fs.readFileSync(path.join(pluginDir, 'client.js'), 'utf8')
+const mod = await import(pathToFileURL(path.join(pluginDir, 'index.mjs')).href)
+if (pkg.name !== PLUGIN_ID || mod.name !== PLUGIN_ID || !clientSrc.includes(`id: '${PLUGIN_ID}'`) && !clientSrc.includes(`id: "${PLUGIN_ID}"`)) {
+  throw new Error('红线 1 失败：插件 ID 未对齐')
+}
 let gm = null, members = []
 mod.apply({ tavern: { capabilities: { gameMode: true }, member: (m) => members.push(m), gameMode: (g) => { gm = g } } })
-if (!gm || members.length < 1) throw new Error('gameMode/member 注册失败')
+if (!gm || gm.name !== MODE_NAME || members.length < 1) throw new Error('gameMode/member 注册失败')
+if (members.some((m) => (m.tools || []).some((t) => t.name === 'speak'))) throw new Error('红线 3 失败：禁止注册 speak 工具')
 let { state } = await gm.create()
 const view = gm.project({ state })
 if (!view || !view.state) throw new Error('project() 返回异常')
-console.log('SMOKE OK:', { members: members.map((m) => m.name), mode: gm.name })
+console.log('ALL CHECKS PASSED:', { pluginId: PLUGIN_ID, mode: gm.name, members: members.map((m) => m.name) })
 
-// 2. 组装 card.json + dsh.json + 插件文件并输出 .dshcard
+// 2. 自动检测并继承原卡封面图（若存在）
+const extraEntries = [], assets = []
+for (const ext of ['webp', 'png', 'jpg', 'jpeg']) {
+  const candidate = path.resolve(here, '..', '..', 'cards', `${SOURCE_CARD_STEM}.${ext}`)
+  if (fs.existsSync(candidate)) {
+    extraEntries.push({ path: `assets/icon/images/main.${ext}`, content: fs.readFileSync(candidate) })
+    assets.push({ type: 'icon', uri: `embeded://assets/icon/images/main.${ext}`, name: 'main', ext })
+    break
+  }
+}
+
+// 3. 组装 card.json + dsh.json + 插件文件并输出 .dshcard
 const card = {
   spec: 'chara_card_v3',
   spec_version: '3.0',
   data: {
-    name: '__CARD_TITLE__',
+    name: CARD_TITLE,
     description: '__CLEAN_DESCRIPTION__',
     personality: '__CLEAN_PERSONALITY__',
     scenario: '__CLEAN_SCENARIO__',
@@ -236,27 +261,28 @@ const card = {
         schemaVersion: 1,
         assetBindings: { boundPackIds: [] },
         stage: { enabled: false },
-        gameMode: '__PLUGIN_ID__:__MODE_NAME__',
+        gameMode: `${PLUGIN_ID}:${MODE_NAME}`,
       },
     },
-    assets: [],
+    assets,
   },
 }
 const manifest = {
   format: 'dshcard',
   formatVersion: 1,
-  card: { version: '1.0.0', title: '__CARD_TITLE__', author: '__CREATOR__' },
+  card: { version: '1.0.0', title: CARD_TITLE, author: '__CREATOR__' },
   requires: { tavernApi: 2 },
-  plugins: [{ name: '__PLUGIN_ID__', path: 'plugins/__PLUGIN_ID__/', purpose: '__PURPOSE__' }],
+  plugins: [{ name: PLUGIN_ID, path: `plugins/${PLUGIN_ID}/`, purpose: '__PURPOSE__' }],
 }
-const pluginDir = path.resolve('./plugins/__PLUGIN_ID__')
 const entries = [
   { path: 'card.json', content: JSON.stringify(card, null, 2) },
   { path: 'dsh.json', content: JSON.stringify(manifest, null, 2) },
-  ...fs.readdirSync(pluginDir).map((f) => ({ path: `plugins/__PLUGIN_ID__/${f}`, content: fs.readFileSync(path.join(pluginDir, f)) })),
+  ...extraEntries,
+  ...fs.readdirSync(pluginDir).map((f) => ({ path: `plugins/${PLUGIN_ID}/${f}`, content: fs.readFileSync(path.join(pluginDir, f)) })),
 ]
-fs.writeFileSync('./__CARD_TITLE__.dshcard', makeZip(entries))
-console.log('PACKED OK:', entries.map((e) => e.path))
+const outPath = path.join(here, `${CARD_TITLE}.dshcard`)
+fs.writeFileSync(outPath, makeZip(entries))
+console.log('PACKED OK:', outPath, entries.map((e) => e.path))
 ```
 
 ## 五、10 条迁移交付红线（逐条核验）

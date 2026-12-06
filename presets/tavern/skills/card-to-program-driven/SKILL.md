@@ -12,8 +12,9 @@ description: "将任意现有传统酒馆人物卡（MVU 变量卡、厚重世�
 1. **严禁反查宿主源码**：不要使用 `pwsh` 或 `read` 去搜索或阅读 `apps/dsh-tavern`、`tavern-plugin`、`node_modules` 或其他插件的源码。本 Skill 两份参考手册已提供 **100% 精确且实测通过的宿主接口契约、校验正则、零依赖 ZIP 打包代码与冒烟脚本**，直接照用即可。
 2. **禁止逐条轮询世界书**：不要连续多次调用 `tavern_read_lorebook` 翻看大世界书。直接用 `pwsh` 执行 [references/audit-and-architecture.md](references/audit-and-architecture.md) 中的**一键审计脚本**，1 步获取原卡全貌与全部世界书目录，再仅精读 2–3 条最关键的叙事指导条目。
 3. **严禁照抄占位符或无关题材**：参考手册中的 `__PLUGIN_ID__`、`__MODE_NAME__`、`__CARD_TITLE__`、`__PROTAGONIST_NAME__` 均为纯占位符，一切子系统、数值、页签与视觉配色必须完全从原卡提炼。
-4. **目标步数预算（10–15 步完成全流程）**：
-   - 读参考手册（1–2 步）→ 一键审计原卡 + 复制原卡（2 步）→ 依次 `write` 写入 `package.json`、`index.mjs`、`client.js`（3 步）→ 运行 1 次语法检查 + 冒烟测试 + 零依赖打包脚本（1–2 步）→ 交付。
+4. **目标步数预算（12–20 步完成全流程）**：
+   - 读参考手册（1–2 步）→ 一键审计原卡 + 复制原卡（2–3 步）→ 依次 `write` 写入 `package.json`、`index.mjs`、`client.js`、`pack.mjs`（4 步）→ 运行 1 次 `node --check` + `node pack.mjs`（1–2 步）→ 交付。
+5. **验证通过即交付，严禁过度重复验证**：参考手册的 `pack.mjs` 已内置离线冒烟与红线自动断言；只要 `node --check` 与 `node pack.mjs` 全部输出 `ALL CHECKS PASSED` / `PACKED OK`，立即停止额外 `pwsh` 校验并向用户交付，不要再拆分十几条命令反复复验。
 
 ## 4 步标准改写流程
 
