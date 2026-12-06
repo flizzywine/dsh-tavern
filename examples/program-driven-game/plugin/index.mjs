@@ -809,7 +809,8 @@ export function apply(ctx) {
         return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
       }
 
-      // 路径 B：语言输入 → 常驻 director Agent（末尾临时注入当前阶段切片与动态工具，阅后即焚）
+      // 路径 B：语言输入 → 常驻 director Agent
+      // 准则：「已发生的事实（pendingForAgent）」拼入持久化 prompt 留存历史；「当下状态与临时工具」放末尾 context 阅后即焚
       const playerText = String(payload.text || '').trim()
       const working = structuredClone(state)
       working.step = nextStep
@@ -818,9 +819,11 @@ export function apply(ctx) {
       fallbackSlot = slot
 
       const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
+      const persistedPrompt = pending.length
+        ? `【刚刚发生：${pending.join('；')}】\n${playerText}`
+        : playerText
       const ephemeralContext = [
-        '【实时系统提醒（仅本轮有效，阅后即焚）】',
-        ...(pending.length ? [`刚才主角点按钮执行了：${pending.join('；')}`] : []),
+        '【实时状态与本轮工具（仅本轮有效，阅后即焚）】',
         iso.perceptionBlock,
         ...(iso.sceneToolsBlock ? ['当前场景与阶段临时工具（通过 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
         '基础行动参考（也支持任意自由动作）：',
@@ -833,11 +836,11 @@ export function apply(ctx) {
           if (typeof tavern.runTask === 'function') {
             return tavern.runTask({
               gameId, member: 'director', history: 'conversation', fromUser: true,
-              prompt: playerText, context: ephemeralContext, signal, acceptWithoutText: true,
+              prompt: persistedPrompt, context: ephemeralContext, signal, acceptWithoutText: true,
             })
           }
           if (typeof agent === 'function') {
-            return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: `${ephemeralContext}\n\n${playerText}` })
+            return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: `${ephemeralContext}\n\n${persistedPrompt}` })
           }
           return { text: '' }
         })

@@ -5,6 +5,8 @@
 
 本目录是配套内置 Skill `program-driven-game`（位于 [SKILL.md](../../presets/tavern/skills/program-driven-game/SKILL.md)）的最小完整教学项目，讲述从 **陌生合租 → 渐渐熟络 → 心照不宣 → 正式恋爱** 的 4 阶段同居过程。
 
+> 架构核心设计准则（Agent 数量边界、**事实留存 vs 状态与工具临时注入**准则、临时工具设计方法）详见 [DESIGN-PRINCIPLES.md](DESIGN-PRINCIPLES.md)。
+
 ## 核心特征与代码对照
 
 | 核心特征 | 对应代码位置 | 说明 |
