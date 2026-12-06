@@ -10,6 +10,7 @@ export const inject = ['tavern']
 const SCENES = {
   // 公寓室内
   living: { id: 'living', area: 'home', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
+  easel: { id: 'easel', area: 'home', label: '客厅画架', icon: '🎨', unlockStage: 0, desc: '客厅落地窗旁的木质画架与颜料小推车，林微上午常在这里画插画。' },
   kitchen: { id: 'kitchen', area: 'home', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
   my_room: { id: 'my_room', area: 'home', label: '我的卧室', icon: '🛏️', unlockStage: 0, desc: '你的独立卧室，安静整洁，适合独处或休息。' },
   her_room: { id: 'her_room', area: 'home', label: '林微卧室', icon: '🚪', unlockStage: 1, desc: '飘着淡淡雪松香的女生卧室，窗边摆着画册与台灯（熟悉阶段解锁）。' },
@@ -25,7 +26,7 @@ const SCENES = {
 
 const LINWEI_SCHEDULE = [
   { start: 420, end: 570, range: '07:00–09:30', sceneId: 'kitchen', activity: '煮早茶、烤吐司吃早餐' },
-  { start: 570, end: 810, range: '09:30–13:30', sceneId: 'living', activity: '在客厅画架旁赶插画商稿' },
+  { start: 570, end: 810, range: '09:30–13:30', sceneId: 'easel', activity: '在客厅画架旁赶插画商稿' },
   { start: 810, end: 1050, range: '13:30–17:30', sceneId: 'cafe', activity: '在街角咖啡馆靠窗写生找灵感', periodOverride: { sceneId: 'living', activity: '生理期怕冷，取消外出，裹着毛毯在客厅休息' } },
   { start: 1050, end: 1200, range: '17:30–20:00', sceneId: 'kitchen', activity: '在厨房洗菜准备晚饭' },
   { start: 1200, end: 1320, range: '20:00–22:00', sceneId: 'living', activity: '窝在客厅沙发追剧、刷手机放松' },
@@ -280,6 +281,16 @@ const SUBSYSTEMS = [
     },
     getTools(state) {
       if (state.phoneOpen) return []
+      if (state.sceneId === 'easel') return [{
+        name: 'sketch_together', signature: 'sketch_together()', desc: '在画架旁陪林微画画或当她的速写模特（好感 +6，耗时 30 分）',
+        execute(_p, next, executed, rejected) {
+          if (!isTogether(next)) { rejected.push('林微此刻不在画架旁'); return }
+          next.affection = clamp(next.affection + 6, 0, 100)
+          next.currentAction = '你安静坐在落地窗边当林微的速写模特，炭笔沙沙作响'
+          executed.push('在客厅画架旁陪她画画/当模特（好感 +6）')
+          advanceClock(next, 30, executed)
+        },
+      }]
       if (state.sceneId === 'kitchen') return [{
         name: 'brew_tea', signature: 'brew_tea()', desc: '在厨房泡两杯热桂花茶（好感 +5，耗时 20 分）',
         execute(_p, next, executed) {
@@ -570,7 +581,7 @@ function buildIsolatedContext(state) {
 function createInitialState() {
   return {
     step: 0, day: 1, timeMinutes: 720, lastTimeNotifyAbs: 1 * 1440 + 720, lastTimeSlot: '午后',
-    stageIndex: 0, sceneId: 'living', linweiSceneId: 'living', visitedScenes: { living: true },
+    stageIndex: 0, sceneId: 'easel', linweiSceneId: 'easel', visitedScenes: { easel: true, living: true },
     togetherUntil: 0, togetherSceneId: '', stayReason: '', customSchedules: [], phoneOpen: false,
     affection: 15, cash: 240, mood: 'polite', cycleDay: 27,
     outfit: { outer: 'cardigan', top: 'tee', inner: 'cotton', acc: 'socks' },

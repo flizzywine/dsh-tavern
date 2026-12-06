@@ -310,7 +310,8 @@ window.__ModuleLoader__.load({
                     h('div', { className: 'rg-title', style: { marginBottom: 0 } },
                       h('span', null, '💞 互动行动（与林微交互）'),
                       h('span', { style: { color: together ? '#a8f5cc' : '#fde68a' } }, together ? '已同处一室' : `她在${linweiScene.label}`)),
-                    state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房和林微一起泡热桂花茶' }) }, '🍵 一起泡热桂花茶（好感+5）')
+                    state.sceneId === 'easel' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'sketch_together', label: '在画架旁陪林微画画/当模特' }) }, '🎨 陪她画画 / 当模特（好感+6）')
+                      : state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房和林微一起泡热桂花茶' }) }, '🍵 一起泡热桂花茶（好感+5）')
                       : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆和林微点手冲与甜点' }) }, '☕ 一起点手冲与甜点（-40 现金 / 好感+8）')
                         : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '和林微一起乘坐晚风摩天轮' }) }, '🎡 一起坐晚风摩天轮（-50 现金 / 好感+12）')
                           : state.sceneId === 'love_hotel' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'hotel_checkin', label: '在情趣酒店开情侣套房' }) }, '🏩 情侣套房私密时光（-180 现金 / 好感+18）')
