@@ -262,8 +262,9 @@ window.__ModuleLoader__.load({
                       h('div', null, `💗 林微：`, h('strong', { style: { color: '#ffb3d1' } }, `${linweiScene.icon} ${linweiScene.label}`), h('span', { style: { opacity: 0.78 } }, ` · ${linweiSchedule.activity}`)),
                     ),
                   ),
-                  h('div', { key: 'sc', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, h('span', null, '🗺️ 地图移动（仅控制你自己）'), h('span', null, '0 LLM')),
+                  // 行动类 1：自主行动（自己移动、打工、购物）
+                  h('div', { key: 'self-acts', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                    h('div', { className: 'rg-title', style: { marginBottom: 0 } }, h('span', null, '🧑 自主行动（自己做事 · 0 LLM）'), h('span', null, `${scene.icon} ${scene.label}`)),
                     h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 7 } },
                       ...Object.values(catalog.scenes).map((s) => {
                         const locked = state.stageIndex < s.unlockStage
@@ -278,7 +279,53 @@ window.__ModuleLoader__.load({
                           h('span', { style: { fontSize: 10, opacity: 0.78 } }, [isMe ? '🧑 你' : '', isHer ? '💗 林微' : ''].filter(Boolean).join(' · ') || '点击前往'))
                       }),
                     ),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wait', label: '发呆一会儿（+30 分）' }) }, '⏳ 发呆（+30分）'),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '睡到明早 09:00' }) }, '🌙 睡到明早'),
+                    ),
+                    state.sceneId === 'office'
+                      ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
+                      : null,
+                    state.sceneId === 'shop'
+                      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.08)' } },
+                          h('div', { style: { fontSize: 11, fontWeight: 700, opacity: 0.75 } }, '🛍️ 商店货架（购入后存入背包）'),
+                          ...Object.values(catalog.items).map((def) =>
+                            h('div', { key: def.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
+                              h('div', { style: { minWidth: 0 } },
+                                h('div', { style: { fontSize: 12, fontWeight: 600 } },
+                                  h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, marginRight: 5, background: def.intimate ? 'rgba(244,114,182,0.22)' : 'rgba(255,255,255,0.1)', color: def.intimate ? '#ffb3d1' : '#ddd' } }, def.category || '日常'),
+                                  def.name),
+                                h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc)),
+                              h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0 }, disabled: busy || state.cash < def.price, onClick: () => actBtn({ action: 'buy', target: def.id, label: `在商店购买「${def.name}」` }) }, `💵 ${def.price}`))),
+                        )
+                      : null,
                   ),
+
+                  // 行动类 2：互动行动（与林微交互：当面互动 + 共同活动 + 邀约同行）
+                  h('div', { key: 'inter-acts', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 7 } },
+                    h('div', { className: 'rg-title', style: { marginBottom: 0 } },
+                      h('span', null, '💞 互动行动（与林微交互）'),
+                      h('span', { style: { color: together ? '#a8f5cc' : '#fde68a' } }, together ? '已同处一室' : `她在${linweiScene.label}`)),
+                    state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房和林微一起泡热桂花茶' }) }, '🍵 一起泡热桂花茶（好感+5）')
+                      : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆和林微点手冲与甜点' }) }, '☕ 一起点手冲与甜点（-40 现金 / 好感+8）')
+                        : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '和林微一起乘坐晚风摩天轮' }) }, '🎡 一起坐晚风摩天轮（-50 现金 / 好感+12）')
+                          : null,
+                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 } },
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'pat', label: '轻拍她的肩膀' }) }, '轻拍肩膀'),
+                      h('button', {
+                        className: 'rg-btn', disabled: busy,
+                        onClick: () => {
+                          const hasOuter = (state.outfit?.outer || 'cardigan') !== 'none'
+                          actBtn({ action: 'wear', target: hasOuter ? 'outer:none' : 'outer:cardigan', label: hasOuter ? '请林微脱下外套' : '帮林微披上针织开衫' })
+                        },
+                      }, (state.outfit?.outer || 'cardigan') !== 'none' ? '🧥 请她脱下外套' : '🧥 帮她披上外套'),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵起她的手`),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}轻轻拥抱她`),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
+                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
+                    ),
+                  ),
+
                   h('div', { key: 'sch', className: 'rg-card' },
                     h('div', { className: 'rg-title' }, h('span', null, '📅 林微日程表（全 soft · 可商量延后/预约）'), h('span', null, linweiSchedule.range)),
                     (state.customSchedules || []).length
@@ -300,46 +347,6 @@ window.__ModuleLoader__.load({
                         h('span', { style: { fontVariantNumeric: 'tabular-nums', flexShrink: 0 } }, row.range),
                         h('span', { style: { textAlign: 'right' } }, `${catalog.scenes[row.sceneId]?.label || ''} · ${row.activity.slice(0, 12)}`))
                     }),
-                  ),
-                  h('div', { key: 'sc-tool', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, state.sceneId === 'shop' ? '🛍️ 街区商店货架（0 LLM 购买，放入背包）' : '⚡ 当前场景行动 & 邀约同行（0 LLM）'),
-                    state.sceneId === 'shop'
-                      ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                          ...Object.values(catalog.items).map((def) =>
-                            h('div', { key: def.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '5px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
-                              h('div', { style: { minWidth: 0 } },
-                                h('div', { style: { fontSize: 12, fontWeight: 600 } },
-                                  h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, marginRight: 5, background: def.intimate ? 'rgba(244,114,182,0.22)' : 'rgba(255,255,255,0.1)', color: def.intimate ? '#ffb3d1' : '#ddd' } }, def.category || '日常'),
-                                  def.name),
-                                h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc)),
-                              h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0 }, disabled: busy || state.cash < def.price, onClick: () => actBtn({ action: 'buy', target: def.id, label: `在商店购买「${def.name}」` }) }, `💵 ${def.price}`))),
-                        )
-                      : h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6 } },
-                          state.sceneId === 'office' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
-                            : state.sceneId === 'kitchen' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'brew_tea', label: '在厨房泡热桂花茶' }) }, '🍵 泡热桂花茶（好感+5）')
-                              : state.sceneId === 'cafe' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'order_coffee', label: '在咖啡馆点手冲与甜点' }) }, '☕ 点手冲与甜点（-40 现金 / 好感+8）')
-                                : state.sceneId === 'park' ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ sceneTool: 'ride_wheel', label: '一起乘坐晚风摩天轮' }) }, '🎡 乘坐晚风摩天轮（-50 现金 / 好感+12）')
-                                  : null,
-                          h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
-                            h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'cafe', label: '邀林微同去街角咖啡馆' }) }, `${state.stageIndex < 1 ? '🔒 ' : '☕ '}邀去咖啡馆`),
-                            h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'invite', target: 'park', label: '邀林微同去晚风游乐场' }) }, `${state.stageIndex < 2 ? '🔒 ' : '🎡 '}邀去游乐场`),
-                          ),
-                        ),
-                  ),
-                  h('div', { key: 'soc', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, '💞 面对面互动（需同处一室 + 阶段/生理期校验）'),
-                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 } },
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'pat', label: '轻拍她的肩膀' }) }, '轻拍肩膀'),
-                      h('button', {
-                        className: 'rg-btn', disabled: busy,
-                        onClick: () => {
-                          const hasOuter = (state.outfit?.outer || 'cardigan') !== 'none'
-                          actBtn({ action: 'wear', target: hasOuter ? 'outer:none' : 'outer:cardigan', label: hasOuter ? '请林微脱下外套' : '帮林微披上针织开衫' })
-                        },
-                      }, (state.outfit?.outer || 'cardigan') !== 'none' ? '🧥 请她脱下外套' : '🧥 帮她披上外套'),
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hold_hand', label: '试着牵起她的手' }) }, `${state.stageIndex < 2 ? '🔒 ' : ''}牵起她的手`),
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'hug', label: '轻轻拥抱她' }) }, `${state.stageIndex < 3 ? '🔒 ' : ''}轻轻拥抱她`),
-                    ),
                   ),
                 ] : null,
 

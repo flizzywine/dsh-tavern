@@ -664,6 +664,16 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
+  if (actKey === 'wait') {
+    advanceClock(next, 30, executed)
+    if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== next.sceneId) {
+      next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
+    }
+    next.currentAction = '你静静发了半小时呆，看着窗外光线慢慢变化'
+    executed.push('发呆了 30 分钟')
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
   if (actKey === 'sleep') {
     const cur = next.timeMinutes ?? 720
     const delta = cur < 540 ? 540 - cur : 1440 - cur + 540
