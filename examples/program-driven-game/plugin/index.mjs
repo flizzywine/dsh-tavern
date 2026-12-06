@@ -618,14 +618,14 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 }
 
 // ============================================================================
-// 5. 底层常驻演出 Agent（7 基础工具 + 1 场景壳 + 候选项工具）与三路径 gameMode
+// 5. 底层常驻演出 Agent（7 基础工具 + 1 场景壳 = 8 工具，贴合宿主上限）与三路径 gameMode
 // ============================================================================
 
 const DIRECTOR_SYSTEM = [
   '你是《同居女友》的女主角「林微」（24 岁自由插画师，温柔细腻、真实有分寸感）。',
   '游戏的时间、日程、好感、金钱、体力、生理周期与阶段解锁全部由程序模拟，你不要自己算数字。',
   '严格按本轮末尾给出的「当前关系阶段」把握分寸感，不要跨阶段越界。',
-  '【你的 7 个基础工具 + 1 个场景工具壳】',
+  '【你的 7 个基础工具 + 1 个临时工具壳（共 8 个）】',
   '1. self_act({ actor, action, target?, detail? })：自身行动（换地点 action="move"，其余任意自由动作直接写中文）。',
   '2. item_act({ actor, action, target?, detail? })：物品互动（用/送道具 action="use"，其余自由描写）。',
   '3. social_act({ actor, action, target?, detail? })：亲密或社交动作（pat / hold_hand / hug 或任意自由互动）。',
@@ -633,8 +633,7 @@ const DIRECTOR_SYSTEM = [
   '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
   '6. speak({ speech, mood, narration? })：输出简短神态旁白（可选）与林微的台词（30~100字）。',
   '7. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest 等）。',
-  '9. submit_choices({ choices })：仅在收到「生成候选项」内部工单时调用，提交 3 条玩家下一步候选项；此时不要调用 speak。',
+  '8. use_scene_tool({ tool, params })：调用本轮末尾由各子系统临时注册的工具（场景工具、decide_schedule、complete_quest，以及候选项工单时的 submit_choices）。',
 ].join('\n')
 
 export function apply(ctx) {
@@ -669,6 +668,11 @@ export function apply(ctx) {
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false, error: '当前没有活跃回合' }
+          if (args.tool === 'submit_choices') {
+            const raw = args.params?.choices ?? args.choices
+            slot.choices = (Array.isArray(raw) ? raw : []).map((c) => String(c || '').trim()).filter(Boolean).slice(0, 3)
+            return { ok: true, count: slot.choices.length }
+          }
           const def = getActiveDynamicTools(slot.state).find((t) => t.name === args.tool)
           if (!def) { const msg = `当前没有可用临时工具「${args.tool}」`; slot.rejected.push(msg); return { ok: false, error: msg } }
           const next = structuredClone(slot.state)
@@ -738,16 +742,6 @@ export function apply(ctx) {
           return { ok: true, scheduled: { day: targetDay, time: hhmm, sceneId, title } }
         },
       },
-      {
-        name: 'submit_choices', description: '仅在收到生成候选项工单时调用，提交 3 条玩家下一步候选项',
-        parameters: { type: 'object', properties: { choices: { type: 'array', items: { type: 'string' } } }, required: ['choices'] },
-        execute: async (args) => {
-          const slot = getSlot()
-          if (!slot) return { ok: false }
-          slot.choices = (Array.isArray(args?.choices) ? args.choices : []).map((c) => String(c || '').trim()).filter(Boolean).slice(0, 3)
-          return { ok: true, count: slot.choices.length }
-        },
-      },
     ],
   })
 
@@ -770,12 +764,12 @@ export function apply(ctx) {
         const iso = buildIsolatedContext(working)
         const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [] }
         fallbackSlot = slot
-        const ctxText = ['【内部工单：仅生成 3 条符合当前关系阶段的下一步玩家候选项，跑完自动裁尾】', iso.perceptionBlock, '请只调用 submit_choices，不要调用 speak。'].join('\n')
+        const ctxText = ['【内部工单：仅生成 3 条符合当前关系阶段的下一步玩家候选项，跑完自动裁尾】', iso.perceptionBlock, '请只调用一次 use_scene_tool({ tool: "submit_choices", params: { choices: ["选项1", "选项2", "选项3"] } })，不要调用 speak。'].join('\n')
         if (typeof tavern.runTask === 'function') {
           try {
             await turnStorage.run(slot, () => tavern.runTask({
               gameId, member: 'director', history: 'conversation', ephemeral: true, fromUser: true,
-              prompt: '（内部工单：调用 submit_choices 提交 3 条玩家下一步候选项）', context: ctxText, signal, acceptWithoutText: true,
+              prompt: '（内部工单：调用 use_scene_tool({ tool: "submit_choices", params: { choices: [...] } }) 提交 3 条玩家下一步候选项）', context: ctxText, signal, acceptWithoutText: true,
             }))
           } finally { if (fallbackSlot === slot) fallbackSlot = null }
         }
