@@ -223,11 +223,9 @@ function GalMenu(props) {
             // the clipped edges of a scrolling list (themes.css: art.menu.tiles.minScale)
             h("i", { className: "fork-gal-menu-more", "data-edge": "up", "aria-hidden": true }),
             h("i", { className: "fork-gal-menu-more", "data-edge": "down", "aria-hidden": true }),
-            // a skin's drawn menu screen carries the title, the focused
-            // item's description (its title, else its label) and the key guide on its own strips; hidden elsewhere (theme.css).
+            // A skin's drawn menu carries the title and focused item's description. Keyboard help has its own entry.
             h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word((globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), props.titleLetter === "ransom")),
-            h("div", { className: "fork-gal-menu-strip", "data-show": "info", "aria-hidden": true }, items[active] ? items[active].title || items[active].label : ""),
-            h("div", { className: "fork-gal-menu-strip", "data-show": "keys", "aria-hidden": true }, (globalThis.__dshTavernT?.("stageMenu.a350d7cc") ?? "Esc：返回　Enter：决定"))));
+            h("div", { className: "fork-gal-menu-strip", "data-show": "info", "aria-hidden": true }, items[active] ? items[active].title || items[active].label : "")));
 }
 
 return {Menu:GalMenu, items:galMenuItems, step:galMenuStep, dispose() {
