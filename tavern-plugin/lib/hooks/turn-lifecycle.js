@@ -104,7 +104,9 @@ export function registerTurnLifecycleHooks({
   async function synchronizeTemplateHistoryWhenIdle(session) {
     await agentForSession(session)?.whenIdle()
     const chat = await hookChatForSession(session.id)
-    if (chat) await synchronizeTemplateHistory(session, chat, value => sessionStore.flush(value))
+    if (chat && !['story', 'script'].includes(chat.mode || 'story')) {
+      await synchronizeTemplateHistory(session, chat, value => sessionStore.flush(value))
+    }
   }
 
   ctx.on('agent/turn-stopping', async function (payload) {
@@ -236,9 +238,10 @@ export function registerTurnLifecycleHooks({
     // variable directory into it, so the opening's MVU variables must be saved before that.
     if (variableDirectoryOpen(agent.session)) await timed('opening', () => foregroundHandoff.awaitOpening(agent.session.id))
     let chat = await hookChatForSession(agent.session.id)
+    const playChat = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     await timed('sync', async () => {
-      if (chat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
-      if (chat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
+      if (chat && !playChat) await synchronizeTemplateHistory(agent.session, chat, session => sessionStore.flush(session))
+      if (chat && !playChat) await synchronizeBodyEdits(agent.session, chat, session => sessionStore.flush(session), persistClearedBodyEdits)
     })
     // Before the first request, so its tools, frame and settlement all use the same mode.
     if (context.signal && agent.phase?.kind === 'running') {

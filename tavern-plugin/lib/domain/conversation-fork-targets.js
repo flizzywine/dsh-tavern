@@ -97,3 +97,30 @@ export function forkTurnsByMessageId(session, regeneratedDshTurns = {}) {
   for (const [messageId, turn] of Object.entries(result)) if (turn <= latest - FORK_HISTORY_TURNS) delete result[messageId]
   return result
 }
+
+/**
+ * 游玩模式（story/script）纯基于权威 Chat.messages 派生可分叉/可定位楼层映射，
+ * 不再依赖 session.surface.nodes 或原生事件扫描。
+ */
+export function forkTurnsByMessageIdFromChat(chat) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  const result = {}
+  let latest = 0
+  for (const message of messages) {
+    if (!message || message.role !== 'assistant' || message.greeting === true) continue
+    if (message.placeholder === true && message.regenerationDiscarded !== true) continue
+    const turn = Number(message.turn)
+    if (!Number.isSafeInteger(turn) || turn < 1) continue
+    latest = Math.max(latest, turn)
+    const keys = [message.messageUid, message.id, message.nativeAnchor?.messageId]
+    for (const key of keys) {
+      if (typeof key === 'string' && key !== '') result[key] = turn
+    }
+  }
+  if (latest > FORK_HISTORY_TURNS) {
+    for (const [messageId, turn] of Object.entries(result)) {
+      if (turn <= latest - FORK_HISTORY_TURNS) delete result[messageId]
+    }
+  }
+  return result
+}

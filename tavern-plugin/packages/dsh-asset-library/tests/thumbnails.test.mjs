@@ -23,7 +23,7 @@ test('startup and update warm-up yield, pause while busy, skip cache hits and st
   const cache = createThumbnailCache({assetRoot,service,delayMs:5,startupMs:5,isBusy:()=>busy,encodeImage:async()=>{encodes++;return Buffer.from('derived')}})
   t.after(()=>cache.dispose())
   await cache.get({packId,hash:first})
-  cache.start(); await sleep(30); assert.equal(encodes,1)
+  cache.start(); await t.waitFor(() => assert.equal(encodes,1))
   blobs[second] = {ext:'webp'}; listener({packId,revision:'r2'})
   await sleep(30); assert.equal(encodes,1)
   busy = false

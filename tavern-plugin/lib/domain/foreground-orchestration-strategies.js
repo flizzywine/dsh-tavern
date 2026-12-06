@@ -29,6 +29,7 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
+import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
 import { canonicalTavernSkillName } from './tavern-skills.js'
@@ -385,6 +386,10 @@ export function createNativePlayOrchestrationStrategy(options) {
   // Per-session dice seed: drawn on a turn's first step, so every step of one turn rolls
   // the same and a new turn or regeneration rolls again.
   const presetSeeds = new Map()
+  // 单轮内跨 step 的权威 Chat 投影前缀缓存：
+  // step 1 完成时 completeRequest 会清理 stagedRequests，但同一轮 step > 1 工具循环必须逐字节复用 step 1 的前缀，
+  // 确保 Prompt Cache 命中与 Anthropic 当轮思考签名不被破坏；仅在轮次结束/报错（clearRequestState）或新轮首步覆盖时释放。
+  const frozenTurnContexts = new Map()
   const assembledSystemSections = new Map()
   function recordSystemSections(sessionId, sections) {
     const key = str(sessionId)
@@ -425,15 +430,30 @@ export function createNativePlayOrchestrationStrategy(options) {
     // Render the three phases together; the persisted preset and prior messages stay authoritative.
     const randomSeed = rawSnapshot ? presetSeed(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : undefined
     const snapshot = resolveRuntimePresetMacros(rawSnapshot, { charName: input.chat?.cardName, macroState: input.chat?.macroState, randomSeed }).snapshot
+    const resolveAuthoritativeChat = async () => {
+      const current = input.chat
+      if (!current || !Array.isArray(current.messages)) return current
+      const boundary = resolveHistoryCompactionBoundary({ chat: current, session: payload.agent?.session })
+      const startIndex = Math.max(0, Math.min(current.messages.length, boundary.startIndex))
+      const hasStub = current.messages.slice(startIndex).some(row => row?.stub)
+      if (!hasStub || typeof options.readRequestHistoryChat !== 'function') return current
+      try {
+        const loaded = await options.readRequestHistoryChat(sessionId, current, payload.agent?.session, startIndex)
+        return loaded || current
+      } catch {
+        return current
+      }
+    }
+    const rawUserText = userTextOf(payload.messages)
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
-      userText: userTextOf(payload.messages), userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
+      userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
     if (pureWriter) {
       enteredSeriesPrompts.delete(sessionId)
       if (firstStep && typeof options.synchronizeTail === 'function') {
         await options.synchronizeTail({ sessionId, chat: input.chat, payload })
       }
       if (typeof options.ensureSessionPrefix === 'function') await options.ensureSessionPrefix(input)
-      const prepared = await prepareTurn()
+      const [prepared, authoritativeChat] = await Promise.all([prepareTurn(), resolveAuthoritativeChat()])
       if (prepared?.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
@@ -455,7 +475,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
       const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
       const storyToolThinking = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: input.chat, session: payload.agent.session, cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking })
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: authoritativeChat, session: payload.agent.session, rawUserText, turn: Math.max(0, Number(payload.turn) || 0), cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -495,6 +515,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       })
     }
     if (firstStep) {
+      const authoritativeChat = play ? await resolveAuthoritativeChat() : input.chat
       const prepared = await prepareTurn()
       if (prepared && prepared.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       if (play) {
@@ -504,9 +525,22 @@ export function createNativePlayOrchestrationStrategy(options) {
           worldbookSection.text = virtualWorldbookPromptText(worldbookPrefix)
         }
         agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText)
-        const adapted = options.appendFrame({ messages: agentMessages, frame: prepared.frame, step: payload.step, session: payload.agent?.session })
-        agentMessages = adapted.messages
+        const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
+        const adapted = keepOffSurface
+          ? options.appendFrame({ messages: [], frame: prepared.frame, step: payload.step, session: null })
+          : options.appendFrame({ messages: agentMessages, frame: prepared.frame, step: payload.step, session: payload.agent?.session })
+        if (!keepOffSurface) agentMessages = adapted.messages
         options.recordFrame(sessionId, prepared.frame, adapted.receipt)
+        frozenTurnContexts.set(sessionId, {
+          turn: Math.max(0, Number(payload.turn) || 0),
+          chat: authoritativeChat,
+          session: payload.agent?.session,
+          frame: prepared.frame,
+          rawUserText,
+          keepOffSurface,
+          stagedTurnContext: keepOffSurface ? (Array.isArray(adapted.messages) ? adapted.messages.slice() : []) : [],
+          projectedTurn: null
+        })
       } else if (str(prepared.text).trim() !== '') {
         agentMessages = agentMessages.concat([snapshotMessage(prepared.text)])
       }
@@ -527,7 +561,19 @@ export function createNativePlayOrchestrationStrategy(options) {
     const staged = stagedRequests.get(sessionId)
     if (!staged?.pureWriter) throw new Error('本轮写作上下文已失效')
     const { frame } = staged
-    const rawMessages = projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages))))
+    const split = splitCurrentTurnFromRequestMessages(request.messages)
+    const chatHistory = split && staged.chat
+      ? projectChatHistoryMessages({
+          chat: staged.chat,
+          session: staged.session,
+          currentTurn: staged.turn,
+          currentInputMessage: split.currentInput,
+          rawUserText: staged.rawUserText
+        })
+      : null
+    const rawMessages = chatHistory !== null && split
+      ? [...chatHistory, split.currentInput]
+      : projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages))))
     const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
@@ -609,7 +655,21 @@ export function createNativePlayOrchestrationStrategy(options) {
       if (priorMessages === sourceMessages && messages.length === sourceMessages.length) return null
       return markRequestHandled(Object.assign({}, optionsValue, { messages }), PROJECTED)
     }
-    const regeneratedMessages = projectRegenerationRequestMessages(visibleMessages.length === priorMessages.length ? priorMessages : visibleMessages)
+    const baseVisible = visibleMessages.length === priorMessages.length ? priorMessages : visibleMessages
+    const turnContext = staged.scope === 'foreground' ? frozenTurnContexts.get(sessionId) : null
+    const chatProjected = turnContext && turnContext.turn === staged.turn
+      ? projectChatBackedPlayMessages({
+          messages: baseVisible,
+          chat: turnContext.chat,
+          session: turnContext.session,
+          frame: turnContext.frame,
+          staged: turnContext,
+          turn: staged.turn,
+          rawUserText: turnContext.rawUserText,
+          stagedTurnContext: turnContext.stagedTurnContext || []
+        })
+      : null
+    const regeneratedMessages = chatProjected !== null ? chatProjected : projectRegenerationRequestMessages(baseVisible)
     const currentMessages = staged.scope === 'foreground' ? projectPriorWritingReferences(regeneratedMessages) : regeneratedMessages
     const nativeMessages = currentMessages.some(isNativeStablePrefix) ? currentMessages.filter(message => !isNativeStablePrefix(message)) : currentMessages
     const nativeRequest = nativeMessages === optionsValue.messages
@@ -742,6 +802,7 @@ export function createNativePlayOrchestrationStrategy(options) {
 
   function clearRequestState(sessionId) {
     stagedRequests.delete(str(sessionId))
+    frozenTurnContexts.delete(str(sessionId))
     frontTexts.delete(str(sessionId))
     assembledSystemSections.delete(str(sessionId))
   }
@@ -862,8 +923,20 @@ export function createNativePlayOrchestrationStrategy(options) {
     return assembly
   }
 
+  function stageTurnContext(sessionId, extraMessages = []) {
+    const entry = frozenTurnContexts.get(str(sessionId))
+    if (!entry || !Array.isArray(extraMessages) || extraMessages.length === 0) return false
+    entry.stagedTurnContext = [...(entry.stagedTurnContext || []), ...extraMessages]
+    entry.projectedTurn = null
+    return true
+  }
+
+  function keepsTransientFramesOffSurface(sessionId) {
+    return frozenTurnContexts.get(str(sessionId))?.keepOffSurface === true
+  }
+
   const pureWritingTurn = sessionId => Boolean(stagedRequests.get(sessionId)?.pureWriter)
-  return Object.freeze({ kind: 'native-play', prepareStep, prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection, recordSystemSections, systemSectionsFor, pureWritingTurn })
+  return Object.freeze({ kind: 'native-play', prepareStep, prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection, recordSystemSections, systemSectionsFor, pureWritingTurn, stageTurnContext, keepsTransientFramesOffSurface })
 }
 
 export function createForegroundOrchestrationStrategies(options) {
@@ -898,5 +971,5 @@ export function createForegroundOrchestrationStrategies(options) {
     return await nativePlay.assembleSystemPrompt(assembly, input)
   }
 
-  return Object.freeze({ prepareStep, prepareWritingRequest: nativePlay.prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection: nativePlay.stageWorldbookSection, recordSystemSections: nativePlay.recordSystemSections, systemSectionsFor: nativePlay.systemSectionsFor, pureWritingTurn: nativePlay.pureWritingTurn })
+  return Object.freeze({ prepareStep, prepareWritingRequest: nativePlay.prepareWritingRequest, projectRequest, completeRequest, clearRequestState, assembleSystemPrompt, stageWorldbookSection: nativePlay.stageWorldbookSection, recordSystemSections: nativePlay.recordSystemSections, systemSectionsFor: nativePlay.systemSectionsFor, pureWritingTurn: nativePlay.pureWritingTurn, stageTurnContext: nativePlay.stageTurnContext, keepsTransientFramesOffSurface: nativePlay.keepsTransientFramesOffSurface })
 }

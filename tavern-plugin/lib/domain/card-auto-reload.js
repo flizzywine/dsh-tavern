@@ -156,7 +156,7 @@ export function createPlayCardUpdate({ chats, cards, snapshots, liveUpdate, nati
           if (current._storageRevision !== chat._storageRevision) throw conflict
           return prepared
         }, { source: automatic ? 'card-context.auto-reload' : 'card-context.apply-update' })
-        if (session) await synchronizeTemplateHistory(session, saved, native.flush)
+        if (session && !['story', 'script'].includes(saved.mode || 'story')) await synchronizeTemplateHistory(session, saved, native.flush)
         return await present(saved, card)
       } catch (error) {
         // Rebuild from the new snapshot; never publish a prepared update over it.

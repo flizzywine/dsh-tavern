@@ -6,12 +6,14 @@ function cleanupStageSessionResources(actions) {
     for (const action of actions) try { action(); } catch (error) { errors.push(error); }
     if (errors.length) throw new AggregateError(errors, 'Stage session cleanup failed');
 }
-// the stage's failure notice belongs to one attempt, the latest native turn.
-// Its own end says so (the chat's turn-error node for a turn that ended in error, an interrupted reply for a stopped one);
-// a retry or regeneration is a newer turn and replaces it, a cleared failure (withdrawn) is a suppressed turn. The host
-// session's lastAgentError is not read: it is session-wide and outlives the attempt that set it (a host-side replay never
-// clears it). Returns null, {turn, error: null} (stopped) or {turn, error} (failed).
+// 舞台失败提示优先读取权威 Chat 视图（view.foregroundError / view.failedTailTurn），
+// 仅在无权威错误且未完成时兜底检查末轮手动停止（interrupted）状态，不再依赖 suppressedDshTurns。
 function stageAttemptFailure(chat, view) {
+    const fgError = view?.foregroundError;
+    if (fgError && (fgError.message || fgError.code)) {
+        const turn = Number(view?.failedTailTurn) || Number(fgError.turn) || (Number(view?.latestAssistantTurn) + 1) || 1;
+        return {turn, error: String(fgError.message || fgError.code || 'error')};
+    }
     const turnOf = node => Number(node.kind === 'turn-error' ? node.data?.turn : node.location?.turn?.turn) || 0;
     let turn = 0;
     for (const node of chat.nodes.values()) turn = Math.max(turn, turnOf(node));
@@ -142,8 +144,7 @@ function createStageSessionOwner(options) {
                     const authority = JSON.stringify([view?.chatId || '', view?.card?.path || coordination?.cardPath || '', coordination?.runtimeGeneration || '']);
                     // historyWindow.revision is a storage/cache revision (including
                     // playback metadata), not a branch reset. The text index invalidates its rows.
-                    const context = JSON.stringify([view?.chatId || '', view?.tavernHelper?.lifecycleRevision || 0,
-                        (view?.suppressedDshTurns || []).filter(turn => !Object.values(view?.regeneratedDshTurns || {}).includes(turn))]);
+                    const context = JSON.stringify([view?.chatId || '', view?.tavernHelper?.lifecycleRevision || 0]);
                     // A reload of this chat keeps the reader's place until the same round's text is back (stageReadingMark).
                     if ((record.authority !== null && record.authority !== authority) || (record.context !== null && record.context !== context)) record.held ||= stageReadingMark(store.getSnapshot(), record.chatId);
                     if (record.held && record.held.chatId !== (view?.chatId || '')) record.held = null;
