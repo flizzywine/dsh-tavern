@@ -196,6 +196,9 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
       if (!clientSrc.includes(`id: '${pluginId}'`) && !clientSrc.includes(`id: "${pluginId}"`) && !clientSrc.includes(`id:'${pluginId}'`)) {
         throw new Error(`红线 1 失败：client.js 中未找到 window.__ModuleLoader__.load({ id: '${pluginId}' })`)
       }
+      if (!/inject\s*:\s*\[\s*['"]tavernUi['"]\s*\]/.test(clientSrc) || !/apply\s*\(/.test(clientSrc)) {
+        throw new Error('红线失败：client.js 必须返回 { name, inject: ["tavernUi"], apply(ctx) { const ui = ctx.tavernUi; ... } }（禁止使用 register(ui)）')
+      }
 
       // 3. 离线导入冒烟 + 红线自动断言（加时间戳防 ESM 缓存旧版本）
       const modUrl = pathToFileURL(indexPath).href + '?v=' + Date.now()

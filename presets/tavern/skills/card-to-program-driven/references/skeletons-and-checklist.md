@@ -97,16 +97,23 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      register(ui) {
+      name: '__PLUGIN_ID__',
+      inject: ['tavernUi'],
+      apply(ctx) {
+        const ui = ctx.tavernUi
+        if (!ui || typeof ui.registerGameModeView !== 'function') return
         ensureStyles()
-        function Lobby({ onStart, busy }) {
+        // Lobby 真实 Props：{ busy, start }
+        function Lobby({ busy, start }) {
           return h('div', { className: 'gm-lobby' },
-            h('button', { disabled: busy, onClick: () => onStart?.() }, busy ? '启动中…' : '开始游戏'),
+            h('button', { disabled: busy, onClick: () => start?.() }, busy ? '启动中…' : '开始游戏'),
             h('button', { onClick: exitToTavern }, '返回酒馆'),
           )
         }
-        function GameView({ view, onAction, busy }) {
-          const state = view?.state || {}
+        // GameView 真实 Props：{ data, busy, error, resume, advance }
+        // data 即服务端 project({ state }) 的返回值；advance(input) 触发服务端 advance({ input })
+        function GameView({ data, busy, error, resume, advance }) {
+          const state = data?.state || {}
           const [draft, setDraft] = React.useState('')
           const [stagedAction, setStagedAction] = React.useState(null)
           const [selectedChats, setSelectedChats] = React.useState([])
@@ -117,11 +124,11 @@ window.__ModuleLoader__.load({
             if (busy) return
             const merged = [...selectedChats, draft.trim()].filter(Boolean).join(' ')
             if (stagedAction) {
-              onAction?.({ kind: 'ui-action', action: stagedAction.action, target: stagedAction.target || '', label: stagedAction.label, text: merged })
+              advance?.({ kind: 'ui-action', action: stagedAction.action, target: stagedAction.target || '', label: stagedAction.label, text: merged })
               setStagedAction(null); setSelectedChats([]); setDraft(''); return
             }
             if (!merged) return
-            onAction?.({ kind: 'chat', text: merged })
+            advance?.({ kind: 'chat', text: merged })
             setSelectedChats([]); setDraft('')
           }
           // 渲染 state.history（playerText 气泡 + narration 气泡 + openLogs[item.id] 可折叠结算日志）

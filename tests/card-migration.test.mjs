@@ -73,7 +73,7 @@ test('tavern_audit_card 和 tavern_pack_dshcard 端到端校验、继承封面�
     await writeFile(path.join(pluginAbs, 'client.js'), `
       window.__ModuleLoader__.load({
         id: 'demo-sim',
-        factory: () => ({ register(ui) { const staged = null; ui.registerGameModeView({ name: 'sim', presentation: 'page', lobby: () => null, render: () => null }) } }),
+        factory: () => ({ name: 'demo-sim', inject: ['tavernUi'], apply(ctx) { const ui = ctx.tavernUi; const staged = null; ui.registerGameModeView({ name: 'sim', presentation: 'page', lobby: () => null, render: () => null }) } }),
       })
     `)
 

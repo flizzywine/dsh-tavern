@@ -42,7 +42,7 @@ description: "将任意现有传统酒馆人物卡（MVU 变量卡、厚重世�
 
 ### 步骤 3 · 编写高品质真全屏前端 (`client.js`)
 
-在同一目录写入 `client.js`，采用 `window.__ModuleLoader__.load({ id: '<pluginId>', factory })` + `ui.registerGameModeView({ name: '<modeName>', presentation: 'page', lobby: Lobby, render: GameView })`，完整实现 4 项标配交互体验。
+在同一目录写入 `client.js`，采用 `window.__ModuleLoader__.load({ id: '<pluginId>', factory })` 返回 `{ name: '<pluginId>', inject: ['tavernUi'], apply(ctx) { const ui = ctx.tavernUi; ... ui.registerGameModeView({ name: '<modeName>', presentation: 'page', lobby: Lobby, render: GameView }) } }`（其中 `Lobby({ busy, start })`、`GameView({ data, busy, error, resume, advance })`），完整实现 4 项标配交互体验。
 
 ### 步骤 4 · 一键验收、继承封面并打包交付
 

@@ -61,10 +61,14 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      register(ui) {
+      name: 'era-startup-1980',
+      inject: ['tavernUi'],
+      apply(ctx) {
+        const ui = ctx.tavernUi
+        if (!ui || typeof ui.registerGameModeView !== 'function') return
         ensureStyles()
 
-        function Lobby({ onStart, busy }) {
+        function Lobby({ busy, start }) {
           return h('div', { className: 'es-lobby' },
             h('div', { className: 'es-panel', style: { maxWidth: 540, width: '100%', padding: 28, gap: 16, textAlign: 'center' } },
               h('div', { style: { fontSize: 12, letterSpacing: 2, color: '#e6be6c', fontWeight: 700 } }, 'PROGRAM-DRIVEN ERA SIM · 1980–2020'),
@@ -72,14 +76,14 @@ window.__ModuleLoader__.load({
               h('p', { style: { margin: 0, fontSize: 13.5, lineHeight: 1.7, color: 'rgba(244,241,232,0.78)' } },
                 '程序 0 Token 引擎精准模拟 5 大年代时钟、18 场历史大事件、四大股市行情、企业季报与三方资本博弈；大模型专注商战谈判、年代质感与平行世界蝴蝶效应。'),
               h('div', { style: { display: 'flex', justifyContent: 'center', gap: 10, marginTop: 6 } },
-                h('button', { className: 'es-btn es-btn-primary', style: { padding: '10px 22px', fontSize: 14 }, disabled: busy, onClick: () => onStart?.() }, busy ? '正在进入 1988 年…' : '开启 1988 下海创业'),
+                h('button', { className: 'es-btn es-btn-primary', style: { padding: '10px 22px', fontSize: 14 }, disabled: busy, onClick: () => start?.() }, busy ? '正在进入 1988 年…' : '开启 1988 下海创业'),
                 h('button', { className: 'es-btn', onClick: exitToTavern }, '返回酒馆'),
               ),
             ),
           )
         }
 
-        function GameView({ view, onAction, busy }) {
+        function GameView({ data: view, advance: onAction, busy }) {
           const state = view?.state || {}
           const era = view?.era || { label: '80年代', vibe: '' }
           const stage = view?.stage || { index: 0, title: '草根起家', badge: '阶段 1/5', hint: '' }
