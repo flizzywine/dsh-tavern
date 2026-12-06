@@ -11,7 +11,7 @@ import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
 import { cloneJsonLike } from './copy-json-tree.js'
 import { promptSection } from './prompt-section.js'
-import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq } from './rollback-surface.js'
+import { rollbackAvailability, clearFailedTurnSurface, locateRegenerationSurface, unclaimedRegenerationSurfaces, planRegenerationSurface, regenerationProjection, replayableFailedTurn, replayablePersistedTurn, anchoredToSaveRow, unansweredTailIndex, surfaceTurnOfSeq, lastFailedTurnBefore } from './rollback-surface.js'
 
 // Both regeneration paths (native and plugin) read the same tail rule.
 export { unansweredTailIndex }
@@ -431,9 +431,9 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   // The save adopts the new body even when the native surface cannot place it
   // (ownership mismatch, old body gone): completion then repairs the native tail
   // from the save instead of refusing the regeneration.
-  function placeRegeneration(session, oldAssistantSeq, eventStart, data, operationId) {
+  function placeRegeneration(session, oldAssistantSeq, eventStart, data, operationId, { allowStreamedAttempt = false } = {}) {
     try {
-      const replacement = planRegenerationSurface({ events: sessionEvents(session), nodes: session.surface.nodes, oldAssistantSeq, eventStart })
+      const replacement = planRegenerationSurface({ events: sessionEvents(session), nodes: session.surface.nodes, oldAssistantSeq, eventStart, allowStreamedAttempt })
       return regenerationProjection(replacement, data, operationId)
     } catch (error) { return { unplaced: str(error?.message || error) || '原生位置对不上' } }
   }
@@ -887,11 +887,14 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       // A replacement rewrites the old reply in place; the answered tail only has
       // to record where its reply already landed, unless an interrupted attempt
       // left no committed reply on the surface and needs an explicit append.
+      const priorFailedTurn = rewriteFailedTail
+        ? lastFailedTurnBefore({ events: sessionEvents(session), nodes: session.surface?.nodes || [], eventStart })
+        : null
       const projection = rewriteFailedTail
         ? {
             kind: 'append-round',
             attemptEventStart: eventStart,
-            failedTurn: syntheticTurn,
+            failedTurn: priorFailedTurn || syntheticTurn,
             storyTurn,
             input: {
               id: 'tavern-regen-input:' + operationId,
@@ -914,7 +917,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
           ? { kind: 'append-round', storyTurn, native: appendAnchor, operationId }
           : placeRegeneration(session, oldSeq, eventStart, { turn: storyTurn, step: 1,
             message: { id: 'tavern-regen:' + operationId, role: 'assistant', content: [{ type: 'text', text: prose.text }],
-              source: { ...oldSource, tavernStoryTurn: storyTurn } } }, operationId)
+              source: { ...oldSource, tavernStoryTurn: storyTurn } } }, operationId, { allowStreamedAttempt: keptStreamed })
       if (extractedForegroundChoices.choices) {
         const regenMessageId = appending && !rewriteFailedTail
           ? str(assistantResultForTurn(session, syntheticTurn)?.event?.data?.message?.id) || ('tavern-regen:' + operationId)

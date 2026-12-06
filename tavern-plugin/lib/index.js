@@ -4518,6 +4518,25 @@ export async function apply(ctx) {
       systemAppend: () => runtimePrompt('system-append'),
       stagedRequests: runtimePresetSnapshots,
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
+      readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
+        const chatId = currentChat?.id || (await readSessionMap())[str(sessionId)]
+        const total = Array.isArray(currentChat?.messages) ? currentChat.messages.length : 0
+        if (chatId && total > startIndex && typeof chatPersistence.readSlice === 'function') {
+          const indices = []
+          for (let i = startIndex; i < total; i += 1) {
+            if (currentChat.messages[i]?.stub) indices.push(i)
+          }
+          if (indices.length > 0) {
+            const sliced = await chatPersistence.readSlice(chatId, indices, [])
+            if (sliced?.chat && Array.isArray(sliced.chat.messages) && sliced.chat.messages.length === indices.length) {
+              const merged = currentChat.messages.slice()
+              indices.forEach((msgIndex, offset) => { merged[msgIndex] = sliced.chat.messages[offset] })
+              return { ...currentChat, messages: merged }
+            }
+          }
+        }
+        return await wholeReads.allow('构建权威请求历史', () => chatForSession(sessionId))
+      },
       filterMessages: appendWritingSkillState,
       resolvePreset: resolveChatRuntimePreset,
       prepareTurn: async function (input) { return await foregroundHandoff.prepare(input) },
