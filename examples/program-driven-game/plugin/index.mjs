@@ -889,6 +889,41 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 
   if (actKey === 'move' && SCENES[tgt]) {
     const dest = SCENES[tgt]
+    if (actor === 'linwei') {
+      const fromId = next.linweiSceneId || getPlannedScheduleSlot(next).sceneId
+      const mins = getTravelMinutes(fromId, dest.id)
+      next.linweiSceneId = dest.id
+      if (mins > 0) advanceClock(next, mins, executed)
+      if (dest.id === next.sceneId) {
+        next.togetherSceneId = dest.id
+        next.togetherUntil = Math.max(next.togetherUntil || 0, getAbsMinutes(next) + 45)
+        next.stayReason = `来到【${dest.label}】找你`
+        if (dest.id === 'cafe') next.visitedScenes = { ...(next.visitedScenes || {}), cafeTogether: true }
+      } else {
+        next.togetherUntil = 0
+        next.togetherSceneId = ''
+        next.stayReason = ''
+      }
+      next.currentAction = `林微前往【${dest.label}】`
+      executed.push(`林微前往「${dest.label}」${mins > 0 ? `（耗时 ${mins} 分）` : ''}`)
+      evaluateStoryProgress(next, executed)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    if (actor === 'both') {
+      const mins = getTravelMinutes(prevState.sceneId, dest.id)
+      next.sceneId = dest.id
+      next.linweiSceneId = dest.id
+      if (mins > 0) advanceClock(next, mins, executed)
+      next.togetherSceneId = dest.id
+      next.togetherUntil = getAbsMinutes(next) + 90
+      next.stayReason = `正和你在【${dest.label}】同行`
+      next.visitedScenes = { ...(next.visitedScenes || {}), [dest.id]: true, ...(dest.id === 'cafe' ? { cafeTogether: true } : {}) }
+      const costTag = mins > 0 ? `，耗时 ${mins} 分` : ''
+      next.currentAction = `你和林微一起来到【${dest.label}】`
+      executed.push(`你和林微一起前往「${dest.label}」${costTag ? `（${costTag.slice(1)}）` : ''}`)
+      evaluateStoryProgress(next, executed)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
     const mins = getTravelMinutes(prevState.sceneId, dest.id)
     next.sceneId = dest.id
     next.phoneOpen = false
@@ -1084,7 +1119,7 @@ const DIRECTOR_SYSTEM = [
   '【核心输出原则】',
   '- 面对面场景：直接输出自然叙事正文（融合神态、细微动作与林微的对话，60~180 字），无需调用任何“说话/动作”工具。',
   '- 工具只用来做「改变程序硬状态」或「跨信道发微信」的操作：',
-  '1. state_act({ actor?, action, target? })：仅在需要变更程序硬状态时调用（move 换地点 / wear 换衣或脱外套 / use 用道具 / pat / hold_hand / hug）；普通神态与小动作直接写进正文，切勿调此工具。',
+  '1. state_act({ actor?: "linwei"|"both", action, target? })：仅在需要变更程序硬状态时调用（move 换地点：默认 actor="linwei" 只移动林微，仅当陈言明确同意同行时用 actor="both"；wear 换衣或脱外套；use 用道具）；普通神态与小动作直接写进正文，切勿调此工具。',
   '2. feel({ affectionDelta, mood?, reason })：自主调整对主角的好感度（-8~+8）与当前心情状态。',
   '3. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（跨信道进入右侧手机屏，可自然带 emoji，可连发 1~2 条短微信）。',
   '4. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
@@ -1424,7 +1459,8 @@ export function apply(ctx) {
   const runPhysical = (args) => {
     const slot = getSlot()
     if (!slot) return { ok: false, error: '当前没有活跃回合' }
-    const res = dispatchAction(slot.state, args.action, args.target, args.detail, args.actor || 'player')
+    const actor = args.actor === 'both' ? 'both' : 'linwei'
+    const res = dispatchAction(slot.state, args.action, args.target, args.detail, actor)
     slot.state = res.state
     slot.executed.push(...res.executed)
     slot.rejected.push(...res.rejected)
@@ -1438,8 +1474,8 @@ export function apply(ctx) {
     tools: [
       {
         name: 'state_act',
-        description: '仅在需要变更程序硬状态时调用（move 换地点 / wear 换衣脱外套 / use 用道具 / pat / hold_hand / hug）；普通描写直接写正文',
-        parameters: { type: 'object', properties: { actor: { type: 'string' }, action: { type: 'string' }, target: { type: 'string' } }, required: ['action'] },
+        description: '仅在需要变更程序硬状态时调用（move 默认只移动林微 actor="linwei"，两人同行用 actor="both"；wear 换衣脱外套；use 用道具）；普通描写直接写正文',
+        parameters: { type: 'object', properties: { actor: { type: 'string', enum: ['linwei', 'both'] }, action: { type: 'string' }, target: { type: 'string' } }, required: ['action'] },
         execute: async (args) => runPhysical(args),
       },
       {
