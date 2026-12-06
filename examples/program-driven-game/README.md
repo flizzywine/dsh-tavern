@@ -22,23 +22,67 @@
 5. **程序 → LLM（同步注入）**：当场景、阶段、服装、生理期、日程或临时工具发生切换时，程序按变化将对应模块块直接注入对话流 `prompt`，并严格执行**角色视野隔离**（林微不在场时，绝不泄露陈言的独处动向；洗澡/睡觉时扣押未读微信，忙完后再放行送达）。
 6. **LLM → 程序（工具调用）**：LLM 只在需要**变更程序硬状态**或**跨信道通信**时调用强类型工具（`move_to`、`change_outfit`、`use_item`、`feel`、`phone_reply`、`plan_schedule`、`recall`、`use_scene_tool`），写回唯一真相源。
 
+---
+
+## 模块与子模块架构（Modules → Submodules）
+
+所有游戏规则通过统一的 `SUBSYSTEMS` 总线解耦注册，每个子系统按需实现 4 个生命周期钩子：`onDayChange`（跨天结算）、`beforeAction`（前置拦截）、`injectPrompt`（状态片段生成）、`getTools`（临时工具挂载）。
+
+| 一级模块 | 子模块（`SUBSYSTEMS` id） | 核心职责 |
+| :--- | :--- | :--- |
+| **时空与日程模块** | `time-space` | 12 地点（7 室内 0 分移动 + 5 室外坐标通勤耗时）、统一时钟推进、场景专属工具（`sketch_together` / `brew_tea` / `order_coffee` / `ride_wheel` / `hotel_checkin`）、发呆遇到约定时间或出洗手间自动截断。 |
+| | `schedule` | 每日随机生成作息（`generateDailySchedule`）、2–4 小时随机 8 分钟上厕所（喝热茶提前）、晚间洗澡、约定日程高优先级覆写（`plan_schedule`）、到点软提醒（`decide_schedule`）。 |
+| **人物状态模块** | 女主好感与情绪 | 阶段性好感硬上限（25 / 55 / 80 / 100）、互动短时冷却与连点反感（`-2` + 心情变差）、免费活动每日首次加好感。 |
+| | `cycle`（生理周期） | 28 天 5 阶段生理周期（生理期/卵泡期/排卵期/黄体期/经前敏感）；生理期跨系统拦截脱外套/外出/私密用品并令热茶好感翻倍，平稳期 D6–24 彻底 0 字隔离。 |
+| | `outfit`（服装） | 仅管理林微四槽位服装（外套/上装/贴身/鞋袜），跨天两步自动换装（场合与生理期过滤 → 好感权重抽选）；状态栏只读，穿脱按钮随状态动态切换；男主不记录服装状态。 |
+| | `inventory`（男主状态） | 陈言的钱包现金与随身背包（状态栏纯只读，赠送归互动栏、购物归街区商店地图）。 |
+| **剧情模块** | `story-phase` | 4 阶段状态机（陌生合租 → 渐渐熟络 → 心照不宣 → 正式恋爱），统一负责场景/服装/礼物/亲密动作的阶段门槛拦截。 |
+| | `story-quests` | 硬任务由程序自动检测；软剧情任务（如破冰谈心、安抚烦恼、正式告白）仅在达到好感与回合门槛后才挂载 `complete_quest`；衍生独立 `choice-advisor` 候选项 Agent。 |
+| **随身手机模块** | `phone` | 现代人常驻随身（无锁屏开关刷屏）；微信发/回消息走独立 `phone_reply` 信道与快捷表情；洗澡/睡觉时程序强行扣押消息至 `unreadPhoneMessages` 未读队列，忙完后自动放行补回；朋友圈支持发帖与 `moments-sim` 一次性好友生态生成。 |
+
+---
+
+## 如何避免注入过多 Token（四道防线）
+
+1. **子系统 0 字隔离**：非当前 3 个阶段人设、生理平稳期（D6–24）、未达门槛的软任务、不在当前场景的专属工具、历史记忆库（改为按需调用 `recall`），全部做到 **0 字不注入**。
+2. **按切换时机差分注入（`buildPromptDiff` + `injectedSnapshots`）**：程序记录每个子系统上次注入的签名快照，只在**首次进入**或**状态真正发生切换**（换场景/跨时段、进新阶段、服装变动、生理期切换、日程到点、任务或临时工具变化）时，才在当轮对话流 `prompt` 中挂载 `[挂载 · xxx]` 块；状态不变的连续对话只发送玩家原话，不每轮重复贴模板。
+3. **恒定工具前缀保 KV-Cache**：`director` 的 8 个常驻工具签名永恒不变；临时场景工具、到点日程决策（`decide_schedule`）与阶段任务汇报（`complete_quest`）统一复用同一个 `use_scene_tool({ tool, params })` 壳，仅在需要时用简短文本告知参数格式，前缀缓存持续命中。
+4. **多 Agent 上下文隔离**：
+   - `director`（林微）：常驻 `conversation`，只留核心叙事与状态变化锚点；
+   - `choice-advisor`（任务行动顾问）：独立 `conversation`，只接收增量选择与进展，不背负正文长历史；
+   - `moments-sim`（朋友圈生态）：一次性轻量调用，无长历史累积。
+
+---
+
+## 如何注入信息（程序 → LLM）
+
+程序侧通过两类机制把准确、克制的信息同步给 LLM：
+
+- **模块差分块注入（`buildPromptDiff`）**：汇总各子系统的 `injectPrompt(state)` 与 `getActiveDynamicTools(state)`，与 `state.injectedSnapshots` 对比后，只把发生变化的块以 `[挂载 · 子系统id]` 形式写入本轮 `prompt`。这样做在 DSH 原生「完整上下文」里具备清晰的时间线，方便直接调试哪一轮挂载了什么规则。
+- **角色视野隔离（Epistemic Isolation）**：
+  - 未同处一室时，`time-space` 切换为林微第一视角，绝不向 `director` 暴露陈言此刻身处哪个房间；
+  - 0-LLM 按钮产生的事实写入 `pendingForAgent` 前经过可见性过滤，陈言独自移动、打工、购物、独处等林微看不见的行为绝不泄露给她；
+  - 洗澡或睡觉时收到的微信先扣押在 `unreadPhoneMessages`，绝不提前交给模型，直到她洗完澡或醒来后再放行触发补回。
+
+---
+
+## 如何从 LLM 得到工具调用的反馈（LLM → 程序）
+
+1. **回合上下文槽（`AsyncLocalStorage`）**：每轮调用 `tavern.runTask` 前，引擎将当前回合可变状态包 `slot = { state, executed, rejected, phoneReplies }` 绑定到 `turnStorage`。所有工具的 `execute` 回调都直接读写这个 `slot`，确保多轮并发或异步调用互不串台。
+2. **强类型参数 + 即时结构化回执**：
+   - 工具参数尽量使用 `enum`（如 `move_to.sceneId`、`change_outfit.slot`、`use_item.itemId`、`feel.mood`），减少模型拼错参数；
+   - 每次工具执行后立即经过 `checkBeforeAction` 跨子系统拦截、好感阶段上限（`addAffection`）和任务进度检测（`evaluateStoryProgress`），并把结构化结果（如 `{ ok, executed, rejected, affection, affectionCap, capped, phase }`）同步返回给模型，让模型在**同一轮内**立刻知道动作成功、被拒还是触及阶段上限，据此写出贴合现实的后续叙事。
+3. **正文与工具职责分离**：面对面场景不再使用 `speak` 工具，模型直接输出自然轻小说叙事正文作为 `narration` 渲染到左侧主舞台；微信回复走 `phone_reply` 独立写入右侧手机聊天窗，若工具后还附带现实环境旁白，则自动分流到左侧主舞台，彻底避免正文复述与气泡冲突。
+
+---
+
 ## 三个协作 Agent 分工
 
 | Agent 名称 | 会话模式 | 职责边界 |
 | :--- | :--- | :--- |
-| **`director`**（林微） | 常驻 `conversation` | 沉浸式第一人称演出、直接输出叙事正文、微信回复与硬状态工具调用。 |
-| **`choice-advisor`**（任务行动顾问） | 常驻 `conversation` | 任务系统衍生 Agent，记录玩家实际选择与进展，结合未完成任务与合法动作白名单，产出可多选对话项与可挂载工具项。 |
+| **`director`**（林微） | 常驻 `conversation` | 沉浸式第一人称演出、直接输出叙事正文、微信回复（`phone_reply`）与硬状态工具调用（`move_to` / `change_outfit` / `use_item` / `feel` / `plan_schedule` / `recall` / `use_scene_tool`）。 |
+| **`choice-advisor`**（任务行动顾问） | 常驻 `conversation` | 任务系统衍生 Agent，记录玩家实际选择与进展，结合未完成任务与经 `checkBeforeAction` 预过滤的合法动作白名单，产出可多选对话项与可挂载工具项。 |
 | **`moments-sim`**（朋友圈生态） | 一次性轻量调用 | 仅在发朋友圈或刷新朋友圈时按需触发，结合近期剧情生成背景好友（阿泽、苏晴、老陈）与林微的新动态、点赞和短评。 |
-
-## 核心特性与代码对照
-
-| 核心特性 | 对应代码位置 | 说明 |
-| :--- | :--- | :--- |
-| **1. 4 阶段状态机 + 阶段好感上限** | `plugin/index.mjs` `PHASES` / `QUESTS` / `addAffection()` | 好感上限按阶段锁死（25 / 55 / 80 / 100），必须完成阶段任务跃迁后解封；软任务达门槛后才挂载 `complete_quest`。 |
-| **2. 地图耗时 + 全随机日程 + 关键事件截断** | `plugin/index.mjs` `getTravelMinutes()` / `generateDailySchedule()` | 室内 0 分、室外按坐标算通勤耗时；每日随机日程 + 随机上厕所 + 约定日程覆写；发呆遇到约定时间或出洗手间自动截断。 |
-| **3. 视野隔离 + 未读扣押队列** | `plugin/index.mjs` `time-space` / `deliverHeldPhoneMessages()` | 未同处一室时不向林微泄露陈言位置与独处行为；洗澡/睡觉时程序强行扣下微信为未读，忙完后自动放行补回。 |
-| **4. 强类型工具 + 直接叙事正文** | `plugin/index.mjs` `tavern.member('director')` | 去掉 `speak` 与自由动作壳，正文专注文学演出；工具只留 `move_to` / `change_outfit` / `use_item` / `feel` / `phone_reply` / `plan_schedule` / `recall` / `use_scene_tool`。 |
-| **5. 真全屏可调布局 + 随身手机** | `plugin/client.js` | 全屏覆盖、右侧 4 页签可拖拽调宽；状态栏纯只读、互动归互动栏、移动归地图；候选项支持动作胶囊挂载与对话多选组合。 |
 
 ## 打包与体验
 
