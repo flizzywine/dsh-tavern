@@ -6,7 +6,7 @@ import { writeZipEntries } from '../../tavern-plugin/lib/domain/zip-entries.js'
 import { pluginManifestProblem } from '../../tavern-plugin/lib/domain/plugin-manifest.js'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-const target = process.argv[2] || path.join(here, '../../output/雨夜便利店-教学版.dshcard')
+const target = process.argv[2] || path.join(here, '雨夜便利店-教学版.dshcard')
 const iconSource = path.join(here, '../dshcard-hello/assets/avra-icon.webp')
 const pluginDir = path.join(here, 'plugin')
 

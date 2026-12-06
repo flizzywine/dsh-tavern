@@ -18,11 +18,11 @@
 
 ## 打包与体验
 
-1. 打包 `.dshcard`：
+1. 直接使用本目录已打包好的 [`雨夜便利店-教学版.dshcard`](雨夜便利店-教学版.dshcard)，或修改源码后重新打包：
    ```bash
    node examples/program-driven-game/build.mjs
    ```
-   默认输出到 `output/雨夜便利店-教学版.dshcard`（也可传入自定义输出路径）。
+   默认生成 `examples/program-driven-game/雨夜便利店-教学版.dshcard`（也可传入自定义输出路径）。
 2. 在 DSH Tavern 中导入该 `.dshcard`。
 3. 重启 `dsh-tavern` 并刷新页面，新开一局即可体验全屏界面。
 4. 切到右侧 **`🧠 隔离`** 页签，对比点击按钮（0 LLM）与发言（精简末尾注入）的上下文差异。
