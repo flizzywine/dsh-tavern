@@ -263,7 +263,7 @@ window.__ModuleLoader__.load({
 
                     const expanded = Boolean(openLogs[key])
                     return h('div', { key, style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-                      item.step > 0 ? h('div', { className: 'rg-user' }, item.playerText) : null,
+                      item.step > 0 && item.playerText ? h('div', { className: 'rg-user' }, item.playerText) : null,
                       item.narration ? h('div', { className: 'rg-narr' }, item.narration) : null,
                       ...(item.speeches || []).map((sp, si) =>
                         h('div', { key: `sp${si}`, className: 'rg-npc' },

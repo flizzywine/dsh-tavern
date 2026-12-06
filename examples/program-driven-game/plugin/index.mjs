@@ -1337,6 +1337,7 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
     resText = llmRes?.text || ''
   } finally { setFallbackSlot(null) }
 
+  let trailingNarr = slot.narration || ''
   if (!slot.phoneReplies.length) {
     if (slot.speeches.length) {
       for (const sp of slot.speeches) {
@@ -1345,6 +1346,9 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
     } else if (String(resText || '').trim()) {
       slot.phoneReplies.push({ text: String(resText).trim().slice(0, 140), emoji: '' })
     }
+  } else if (String(resText || '').trim()) {
+    // 已通过 phone_reply 回复微信后，模型额外输出的现实环境/动作叙事路由到主叙事舞台
+    trailingNarr = [trailingNarr, String(resText).trim().slice(0, 260)].filter(Boolean).join('\n')
   }
   const replyHM = formatClock(state.timeMinutes).slice(0, 5)
   if (slot.phoneReplies.length) {
@@ -1360,6 +1364,12 @@ async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, 
     executed.push(`📱 林微忙完看到了你之前的 ${held.length} 条未读微信，并在手机里回复了你`)
   } else {
     executed.push(`📱 林微已读了你之前的 ${held.length} 条未读微信`)
+  }
+  if (trailingNarr) {
+    state.history = [
+      ...(state.history || []).slice(-39),
+      { id: `narr-${Date.now() % 100000}`, step: state.step || 0, kind: 'narration', playerText: '', narration: trailingNarr, speeches: [], executed: [], rejected: [], usedAi: true },
+    ]
   }
   state.injectedSnapshots = diff.nextSnapshots
   return true
@@ -1684,7 +1694,8 @@ export function apply(ctx) {
         } finally { if (fallbackSlot === slot) fallbackSlot = null }
 
         const finalState = slot.state
-        // 兜底：仅当模型未调用 phone_reply 时才回退提取文本，防止旁白漏进微信气泡
+        // 微信正文走 phone_reply 留在手机内；已发微信后的额外叙事文本路由到左侧主叙事列表
+        let trailingNarr = slot.narration || ''
         if (!slot.phoneReplies.length) {
           if (slot.speeches.length) {
             for (const sp of slot.speeches) {
@@ -1693,6 +1704,8 @@ export function apply(ctx) {
           } else if (String(resText || '').trim()) {
             slot.phoneReplies.push({ text: String(resText).trim().slice(0, 140), emoji: '' })
           }
+        } else if (String(resText || '').trim()) {
+          trailingNarr = [trailingNarr, String(resText).trim().slice(0, 260)].filter(Boolean).join('\n')
         }
         const replyHM = formatClock(finalState.timeMinutes).slice(0, 5)
         if (slot.phoneReplies.length) {
@@ -1713,12 +1726,12 @@ export function apply(ctx) {
         finalState.pendingForAgent = []
         finalState.injectedSnapshots = diff.nextSnapshots
         evaluateStoryProgress(finalState, slot.executed)
-        // 手机消息完全截胡在手机内，不写入左侧主对话列表（仅在触发任务/阶段跃迁时展示里程碑）
+        // 手机微信消息留在手机内；若有伴随的现实叙事文本或任务/阶段跃迁，则呈现在左侧主叙事列表
         const milestones = slot.executed.filter((l) => l.includes('关系跃迁') || l.includes('自动达成任务'))
-        if (milestones.length) {
+        if (trailingNarr || milestones.length) {
           finalState.history = [
             ...(state.history || []).slice(-39),
-            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: '微信互动', narration: '', speeches: [], executed: milestones, rejected: [], usedAi: true },
+            { id: `step-${nextStep}`, step: nextStep, kind: trailingNarr ? 'narration' : 'ui-action', playerText: '', narration: trailingNarr, speeches: [], executed: milestones, rejected: [], usedAi: true },
           ]
         }
         return toCleanJson({ state: finalState, events: [{ type: 'phone-sent', replied: slot.phoneReplies.length > 0 }] })
