@@ -1438,9 +1438,12 @@
 		// 楼层刻度列挂载在常驻会话层：不受 input.dock 卸载或 running/revision 变化影响，
 		// 并按 sessionId 绑定到所属会话容器，与故事流列表共享同一租约，避免跨会话错绑或重复挂载。
 		function StoryFloorRailHost(props) {
+			// 卡片工作台是宿主原生聊天，没有故事楼层：那边的右侧跳转用宿主自己的轮次导航。
+			const sessionMode = typeof useTavernSessionMode === "function" ? useTavernSessionMode(props.sessionId) : "";
 			React.useEffect(function () {
 				const sessionId = String(props.sessionId || "");
 				if (!sessionId) return undefined;
+				if (sessionMode === "card" && typeof adoptHostTurnRail === "function") return adoptHostTurnRail({ sessionId: sessionId });
 				if (typeof acquireStoryFloorRail === "function") {
 					const lease = acquireStoryFloorRail(sessionId);
 					return function () { lease.release(); };
@@ -1450,7 +1453,7 @@
 				const rail = createStoryFloorRail(root, { sessionId: sessionId });
 				rail.apply();
 				return function () { rail.dispose(); };
-			}, [props.sessionId]);
+			}, [props.sessionId, sessionMode]);
 			return null;
 		}
 		// @include background-suppression.js
