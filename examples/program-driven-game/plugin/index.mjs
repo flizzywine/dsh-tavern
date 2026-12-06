@@ -1634,10 +1634,12 @@ export function apply(ctx) {
         after.step = nextStep
         after.choices = []
 
-        // 与林微的互动/共同活动/送礼/换装/邀约/发消息：程序先算好数值，再交由林微演出 Agent 给出实时回应
+        // 与林微的互动/共同活动/送礼/换装/邀约/发消息，或附带了玩家台词：程序先算好数值，再交由林微演出 Agent 给出实时回应
+        const extraText = String(payload.text || '').trim()
         const LLM_REACT_TOOLS = new Set(['sketch_together', 'brew_tea', 'order_coffee', 'ride_wheel', 'hotel_checkin', 'send_msg'])
         const LLM_REACT_ACTIONS = new Set(['use', 'wear', 'pat', 'hold_hand', 'hug', 'invite'])
         const shouldReact = res.rejected.length === 0 && res.executed.length > 0 && (
+          Boolean(extraText) ||
           (payload.sceneTool && LLM_REACT_TOOLS.has(payload.sceneTool)) ||
           (payload.action && LLM_REACT_ACTIONS.has(payload.action))
         )
@@ -1656,6 +1658,7 @@ export function apply(ctx) {
         fallbackSlot = slot
         const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
         const actionDesc = payload.label || payload.action || payload.sceneTool
+        const displayPlayerText = extraText ? `【${actionDesc}】${extraText}` : actionDesc
         const reactHint = payload.sceneTool === 'send_msg'
           ? '（提示：玩家刚用手机发了消息且程序已结算，请勿重复调用 send_msg，直接用 speak 给出林微在手机里回复的台词。）'
           : '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用刚才的动作/道具工具，直接用 speak 给出林微当下的神态旁白与回应台词。）'
@@ -1663,6 +1666,7 @@ export function apply(ctx) {
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
           `（玩家执行互动：${actionDesc}；程序已结算：${res.executed.join('；')}）`,
+          ...(extraText ? [`玩家同时说道：「${extraText}」`] : []),
           reactHint,
         ].filter(Boolean).join('\n')
 
@@ -1694,7 +1698,7 @@ export function apply(ctx) {
         finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
         finalState.history = [
           ...(state.history || []).slice(-39),
-          { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText: actionDesc, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },
+          { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText: displayPlayerText, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },
         ]
         return toCleanJson({ state: finalState, events: [{ type: 'step-completed', step: nextStep, usedAi: true }] })
       }

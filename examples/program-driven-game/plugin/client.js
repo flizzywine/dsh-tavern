@@ -112,6 +112,7 @@ window.__ModuleLoader__.load({
           const [momentDraft, setMomentDraft] = React.useState('')
           const [draft, setDraft] = React.useState('')
           const [selectedChats, setSelectedChats] = React.useState([])
+          const [stagedTool, setStagedTool] = React.useState(null)
           const [pendingUserText, setPendingUserText] = React.useState('')
           const [pendingMode, setPendingMode] = React.useState('')
           const [openLogs, setOpenLogs] = React.useState({})
@@ -141,6 +142,7 @@ window.__ModuleLoader__.load({
 
           React.useEffect(() => {
             setSelectedChats([])
+            setStagedTool(null)
           }, [state?.choices])
 
           if (!state || !scene || !stage || !catalog) return h('div', { className: 'rg-lobby' }, '正在载入…')
@@ -149,9 +151,11 @@ window.__ModuleLoader__.load({
           const LLM_REACT_ACTIONS = new Set(['use', 'wear', 'pat', 'hold_hand', 'hug', 'invite'])
           const actBtn = (payload) => {
             if (busy) return
-            const willReact = (payload.sceneTool && LLM_REACT_TOOLS.has(payload.sceneTool)) || (payload.action && LLM_REACT_ACTIONS.has(payload.action))
+            const extraText = String(payload.text || '').trim()
+            const willReact = Boolean(extraText) || (payload.sceneTool && LLM_REACT_TOOLS.has(payload.sceneTool)) || (payload.action && LLM_REACT_ACTIONS.has(payload.action))
             if (willReact) {
-              setPendingUserText(payload.label || payload.action || payload.sceneTool || '')
+              const desc = payload.label || payload.action || payload.sceneTool || ''
+              setPendingUserText(extraText ? `【${desc}】${extraText}` : desc)
               setPendingMode('chat')
             } else {
               setPendingMode('ui')
@@ -160,24 +164,32 @@ window.__ModuleLoader__.load({
           }
           const sendChat = (textArg) => {
             const text = String(textArg ?? draft).trim()
-            if (!text || busy) return
+            if (busy || (!text && !stagedTool)) return
+            const toolToRun = stagedTool
             setDraft('')
             setSelectedChats([])
+            setStagedTool(null)
+            if (toolToRun) {
+              const base = toolToRun.kind === 'scene_tool'
+                ? { sceneTool: toolToRun.sceneTool, label: toolToRun.label || toolToRun.sceneTool }
+                : { action: toolToRun.action, target: toolToRun.target || '', label: toolToRun.label || toolToRun.action }
+              actBtn({ ...base, ...(text ? { text } : {}) })
+              return
+            }
             setPendingUserText(text)
             setPendingMode('chat')
             advance({ kind: 'chat', text })
           }
           const choices = Array.isArray(state.choices) ? state.choices : []
           const pickChoice = (choice, idx) => {
-            if (choice && typeof choice === 'object') {
-              if (choice.kind === 'scene_tool' && choice.sceneTool) {
-                actBtn({ sceneTool: choice.sceneTool, label: choice.label || choice.sceneTool })
-                return
+            if (choice && typeof choice === 'object' && (choice.kind === 'scene_tool' || choice.kind === 'action')) {
+              if (stagedTool && stagedTool.idx === idx) {
+                setStagedTool(null)
+              } else {
+                setStagedTool({ idx, ...choice })
+                setTimeout(() => inputRef.current?.focus(), 0)
               }
-              if (choice.kind === 'action' && choice.action) {
-                actBtn({ action: choice.action, target: choice.target || '', label: choice.label || choice.action })
-                return
-              }
+              return
             }
             const nextIds = selectedChats.includes(idx)
               ? selectedChats.filter((i) => i !== idx)
@@ -196,6 +208,7 @@ window.__ModuleLoader__.load({
           const generateChoices = () => {
             if (busy) return
             setSelectedChats([])
+            setStagedTool(null)
             setPendingMode('choices')
             advance({ kind: 'generate-choices' })
           }
@@ -270,23 +283,24 @@ window.__ModuleLoader__.load({
 
               h('div', { style: { padding: '8px 12px 4px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
                 h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, `✨ 任务行动候选项（对话项可多选组合${selectedChats.length ? ` · 已选 ${selectedChats.length} 项` : ''} · 行动项直连工具）`),
+                  h('span', { style: { fontSize: 11, opacity: 0.75 } }, `✨ 任务行动候选项（先选中可组合修改，点发送统一执行${selectedChats.length || stagedTool ? ` · 已选 ${(selectedChats.length) + (stagedTool ? 1 : 0)} 项` : ''}）`),
                   h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11 }, onClick: generateChoices }, busy && pendingMode === 'choices' ? '生成中…' : (choices.length ? '🔄 重新生成' : '✨ 生成候选项')),
                 ),
                 ...choices.map((raw, idx) => {
                   const c = typeof raw === 'string' ? { kind: 'chat', label: raw, text: raw } : (raw || { kind: 'chat', label: '', text: '' })
                   const isTool = c.kind === 'action' || c.kind === 'scene_tool'
-                  const isPicked = !isTool && selectedChats.includes(idx)
-                  const badge = c.kind === 'scene_tool' ? '⚡ 场景工具' : c.kind === 'action' ? '⚡ 执行动作' : (isPicked ? '✓ 已选' : '💬 对话')
+                  const isToolPicked = isTool && stagedTool?.idx === idx
+                  const isChatPicked = !isTool && selectedChats.includes(idx)
+                  const badge = isToolPicked ? '✓ 待执行' : c.kind === 'scene_tool' ? '⚡ 场景工具' : c.kind === 'action' ? '⚡ 执行动作' : (isChatPicked ? '✓ 已选' : '💬 对话')
                   return h('button', {
                     key: idx,
-                    className: `rg-btn ${isTool ? 'rg-btn-primary' : isPicked ? 'rg-btn-active' : ''}`,
+                    className: `rg-btn ${isToolPicked ? 'rg-btn-primary' : isChatPicked ? 'rg-btn-active' : ''}`,
                     disabled: busy,
                     style: { textAlign: 'left', fontSize: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
                     onClick: () => pickChoice(c, idx),
                   },
                     h('span', { style: { display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 } },
-                      h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, flexShrink: 0, background: isTool ? 'rgba(255,255,255,0.18)' : isPicked ? 'rgba(244,155,186,0.32)' : 'rgba(255,255,255,0.1)', color: isTool || isPicked ? '#ffe3f0' : '#d8d0e5' } }, badge),
+                      h('span', { style: { fontSize: 10, padding: '1px 5px', borderRadius: 4, flexShrink: 0, background: isToolPicked ? 'rgba(255,255,255,0.2)' : isTool ? 'rgba(214,104,155,0.22)' : isChatPicked ? 'rgba(244,155,186,0.32)' : 'rgba(255,255,255,0.1)', color: isTool || isChatPicked ? '#ffe3f0' : '#d8d0e5' } }, badge),
                       h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, c.label || c.text),
                     ),
                     c.questHint ? h('span', { style: { fontSize: 10, opacity: 0.8, color: '#fde68a', flexShrink: 0 } }, `🎯 ${c.questHint}`) : null,
@@ -294,14 +308,22 @@ window.__ModuleLoader__.load({
                 }),
               ),
 
+              stagedTool ? h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '5px 12px 0', fontSize: 11 } },
+                h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 9px', borderRadius: 999, background: 'linear-gradient(135deg, rgba(214,104,155,0.28), rgba(127,106,232,0.28))', border: '1px solid rgba(244,155,186,0.55)', color: '#ffe3f0', fontWeight: 600 } },
+                  `⚡ 待执行：${stagedTool.label}`,
+                  h('button', { style: { background: 'none', border: 0, color: '#ffe3f0', cursor: 'pointer', padding: '0 2px', fontSize: 12, lineHeight: 1 }, title: '取消该动作', onClick: () => setStagedTool(null) }, '×'),
+                ),
+                h('span', { style: { opacity: 0.58, fontSize: 10.5 } }, '可补充台词，或直接点发送'),
+              ) : null,
+
               h('div', { style: { display: 'flex', gap: 8, padding: '8px 12px 12px' } },
                 h('input', {
                   ref: inputRef, className: 'rg-input', value: draft, disabled: busy,
-                  placeholder: '和林微聊天，或输入任意自由动作…',
+                  placeholder: stagedTool ? `伴随「${stagedTool.label}」顺便说点什么（选填）…` : '和林微聊天，或输入任意自由动作…',
                   onChange: (e) => setDraft(e.target.value),
                   onKeyDown: (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat() } },
                 }),
-                h('button', { className: 'rg-btn rg-btn-primary', disabled: busy || !draft.trim(), onClick: () => sendChat() }, '发送'),
+                h('button', { className: 'rg-btn rg-btn-primary', disabled: busy || (!draft.trim() && !stagedTool), onClick: () => sendChat() }, '发送'),
               ),
             ),
 
