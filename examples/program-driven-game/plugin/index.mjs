@@ -157,7 +157,6 @@ function createInitialState() {
     currentAction: '林微正把一只浅米色帆布包放到沙发边，略显客气地朝你点点头。',
     choices: [],
     pendingForAgent: [],
-    lastTrace: null,
     history: [
       {
         id: 'init',
@@ -428,60 +427,37 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 function buildIsolatedContext(state) {
   const stage = getStage(state)
   const scene = SCENES[state.sceneId] || SCENES.living
-  const otherStages = STAGES.filter((s) => s.id !== stage.id).map((s) => s.title)
-
   const perceptions = []
-  const activeModules = []
-  const isolatedModules = []
 
-  // 1) 当前剧情阶段切片（其余 3 个阶段 0 字隔离！）
+  // 1) 当前剧情阶段切片（其余 3 个阶段 0 字隔离）
   perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100）。${stage.personaSlice}`)
-  activeModules.push({ id: 'stage', title: `当前阶段(${stage.title})` })
-  isolatedModules.push({ id: 'other-stages', title: `其他阶段设定(${otherStages.join('/')})` })
 
   // 2) 当前地点与时钟
   perceptions.push(`- 当前时间与地点：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，位于【${scene.label}】（${scene.desc}）。`)
-  activeModules.push({ id: 'scene', title: `当前地点(${scene.label})` })
 
   // 3) 体力状态（正常时 0 字隔离）
   if (state.energy < 30) {
     perceptions.push('- 主角体感：看起来有些疲惫，适合喝杯热茶或早点休息。')
-    activeModules.push({ id: 'energy', title: '体力告急体感' })
-  } else {
-    isolatedModules.push({ id: 'energy', title: '体力与现金数值（正常）' })
   }
 
   // 4) 手机虚拟场景（收起时 0 字隔离）
   if (state.phoneOpen) {
     const msgs = (state.phoneMessages || []).slice(-3).map((m) => `${m.from}→${m.to}:${m.text}`).join('；')
     perceptions.push(`- 已打开手机，最近消息：${msgs}`)
-    activeModules.push({ id: 'phone', title: '手机虚拟场景' })
-  } else {
-    isolatedModules.push({ id: 'phone', title: '手机短信' })
   }
-
-  // 5) 记忆库默认 0 字隔离
-  isolatedModules.push({ id: 'memories', title: `程序记忆库(${(state.memories || []).length}条，按需recall)` })
 
   // 末尾临时动态工具（当前场景工具 + 当前阶段待汇报的软任务工具）
   const dynamicTools = getActiveDynamicTools(state)
   const sceneToolsBlock = dynamicTools.map((t) => `- ${t.signature}：${t.desc}`).join('\n')
   const unlockedScenes = Object.values(SCENES).filter((s) => s.id !== state.sceneId && state.stageIndex >= s.unlockStage).map((s) => `${s.id}(${s.label})`).join(' / ')
   const affordanceBlock = state.phoneOpen
-    ? '- 手机已打开，优先用 use_scene_tool 调用 send_msg'
+    ? '- 手机已打开，优先用 use_scene_tool 调用 send_msg / like_moment'
     : [`- self_act.move: ${unlockedScenes || '暂无其他已解锁地点'}`, '- social_act: pat(轻拍) / hold_hand(牵手) / hug(拥抱) 或任意自由互动'].join('\n')
 
   return {
     perceptionBlock: perceptions.join('\n'),
     affordanceBlock,
     sceneToolsBlock,
-    report: {
-      activeScene: activeSceneId(state),
-      stageTitle: `${stage.badge} · ${stage.title}`,
-      activeModules,
-      isolatedModules,
-      sceneTools: dynamicTools.map((t) => ({ name: t.name, signature: t.signature })),
-    },
   }
 }
 
@@ -686,7 +662,6 @@ export function apply(ctx) {
         after.step = nextStep
         after.choices = []
         if (res.executed.length) after.pendingForAgent = [...(state.pendingForAgent || []), ...res.executed].slice(-5)
-        after.lastTrace = { step: nextStep, kind: 'ui-action', isolation: buildIsolatedContext(after).report, agent: { skipped: true } }
         after.history = [
           ...(state.history || []).slice(-39),
           { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: false },
@@ -738,15 +713,6 @@ export function apply(ctx) {
       }
       finalState.choices = []
       finalState.pendingForAgent = []
-      finalState.lastTrace = {
-        step: nextStep,
-        kind: 'chat',
-        isolation: iso.report,
-        agent: {
-          promptChars: ephemeralContext.length + playerText.length,
-          promptPreview: `【写入历史】${playerText}\n\n【末尾临时注入（阅后即焚）】\n${ephemeralContext}`,
-        },
-      }
       finalState.history = [
         ...(state.history || []).slice(-39),
         { id: `step-${nextStep}`, step: nextStep, kind: 'chat', playerText, narration: slot.narration, speeches: slot.speeches, executed: slot.executed, rejected: slot.rejected, usedAi: true },

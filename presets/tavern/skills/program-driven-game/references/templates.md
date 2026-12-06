@@ -97,17 +97,15 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
 
 // ==================== [业务填空 3] 四层 0 字隔离 ====================
 function buildIsolatedContext(state) {
-  const perceptions = [], activeModules = [], isolatedModules = []
-  // 必注入：当前场景与时间、当前在场 NPC
-  // 条件注入（正常时放入 isolatedModules 实现 0 字隔离）：告急生理状态、危机预警、打开时的虚拟场景
-  // 默认隔离：离场 NPC、历史记忆库 memories
-  const sceneKey = activeSceneId(state)
-  const sceneTools = SCENE_TOOLS[sceneKey] || []
+  const perceptions = []
+  // 必注入：当前阶段切片、当前场景与时间、当前在场 NPC
+  // 条件注入（正常时直接跳过，实现 0 字隔离）：告急生理状态、危机预警、打开时的虚拟场景
+  // 默认隔离：非当前阶段、离场 NPC、历史记忆库 memories
+  const dynamicTools = getActiveDynamicTools(state)
   return {
     perceptionBlock: perceptions.join('\n'),
     affordanceBlock: '...',
-    sceneToolsBlock: sceneTools.map((t) => `- ${t.signature}：${t.desc}`).join('\n'),
-    report: { activeScene: sceneKey, activeModules, isolatedModules, sceneTools: sceneTools.map((t) => ({ name: t.name, signature: t.signature })) },
+    sceneToolsBlock: dynamicTools.map((t) => `- ${t.signature}：${t.desc}`).join('\n'),
   }
 }
 
@@ -212,9 +210,8 @@ window.__ModuleLoader__.load({
           // 1) 按钮调用 advance({ kind: 'ui-action', action, target, label }) 或 advance({ kind: 'ui-action', sceneTool, params, label })
           // 2) 对话发送 advance({ kind: 'chat', text })
           // 3) 生成候选项 advance({ kind: 'generate-choices' })
-          // 4) 游戏顶栏放一个轻量「退出」按钮调用 exitToTavern()，不要保留宿主的停止/回退栏
-          // 5) 必须提供「🧠 隔离」页签展示 state.lastTrace.isolation 与 promptPreview
-          // 6) 静态图片必须用 ui.assetUrl('文件名.webp')（不要带 assets/ 前缀）
+          // 4) 游戏顶栏放一个轻量「退出」按钮调用 exitToTavern()，不要保留宿主的停止/回退栏，也不要自造调试/隔离页签（直接看 DSH 轨迹）
+          // 5) 静态图片必须用 ui.assetUrl('文件名.webp')（不要带 assets/ 前缀）
         }
 
         ui.registerGameModeView({ name: '<玩法名>', presentation: 'page', lobby: Lobby, render: GameView })

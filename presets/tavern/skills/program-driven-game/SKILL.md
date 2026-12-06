@@ -44,8 +44,8 @@ description: "开发「程序主导型 AI 游戏」（Program as Harness, LLM as
 ### 第 3 步：套用前端骨架（`plugin/client.js`）
 读取 `references/templates.md`：
 - 必须用 `window.__ModuleLoader__.load({ id: '<插件名>', factory: (require) => ... })` 包装；
-- 调用 `ui.registerGameModeView({ name: '<玩法名>', presentation: 'page', lobby, render })` 全屏接管界面；
-- 必须保留右侧 **`🧠 隔离`** 透视页签，展示 `lastTrace.isolation` 的 0 字隔离项与 `promptPreview`，方便玩家与开发者验证上下文没有膨胀。
+- 调用 `ui.registerGameModeView({ name: '<玩法名>', presentation: 'page', lobby, render })` 全屏接管界面，并在游戏顶栏放一个轻量「退出」按钮；
+- 保持游戏 UI 纯粹沉浸，**不要**在游戏界面里自造“上下文隔离/调试日志”页签——需要核验实际发给 Agent 的 Prompt 与工具调用时，点「退出」直接复用 DSH 自带的「轨迹 / 完整上下文」。
 
 ### 第 4 步：配置清单与打包脚本
 - `plugin/package.json`：声明 `"exports": { ".": "./index.mjs", "./client": "./client.js" }` 与 `"dsh": { "client": { "platform": "web", "inject": ["dsh-tavern-plugin"] } }`。
@@ -56,4 +56,4 @@ description: "开发「程序主导型 AI 游戏」（Program as Harness, LLM as
 按 `references/checklist.md` 逐项检查：
 1. 对 `plugin/index.mjs`、`plugin/client.js`、`build.mjs` 执行 `node --check`；
 2. 运行打包脚本生成 `.dshcard`，确认无报错；
-3. 若需在本机 DSH Tavern 体验，导入 `.dshcard` 后**重启 `dsh-tavern` 并刷新浏览器**，测试至少 1 次按钮操作（确认 0 LLM）和 1 次对话（确认在 `🧠 隔离` 中可见 0 字隔离项与精简 Prompt）。
+3. 若需在本机 DSH Tavern 体验，导入 `.dshcard` 后**重启 `dsh-tavern` 并刷新浏览器**，测试至少 1 次按钮操作（确认 0 LLM）和 1 次对话（点「退出」在 DSH 轨迹中确认 Prompt 精简且工具调用正常）。

@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
         .rg-log-toggle { align-self: flex-start; background: none; border: 0; padding: 0; font-size: 11px; color: rgba(244,239,250,0.45); cursor: pointer; }
         .rg-log-toggle:hover { color: rgba(244,239,250,0.78); }
         .rg-log-box { align-self: flex-start; max-width: 82%; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); font-size: 11px; line-height: 1.55; color: rgba(244,239,250,0.65); display: flex; flex-direction: column; gap: 3px; }
-        .rg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        .rg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
         .rg-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .rg-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px; }
         .rg-title { font-size: 11px; font-weight: 700; color: rgba(244,239,250,0.72); margin-bottom: 8px; display: flex; justify-content: space-between; }
@@ -145,7 +145,6 @@ window.__ModuleLoader__.load({
             advance({ kind: 'generate-choices' })
           }
 
-          const trace = state.lastTrace
           const choices = Array.isArray(state.choices) ? state.choices : []
           const curStageDef = catalog.stages[state.stageIndex] || catalog.stages[0]
 
@@ -235,10 +234,10 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 右侧 5 页签控制台
+            // 右侧 4 页签控制台
             h('div', { className: 'rg-panel' },
               h('div', { className: 'rg-tabs' },
-                ...[['stage', '🎯 阶段'], ['map', '🗺️ 地点'], ['bag', '🎒 背包'], ['phone', '📱 手机'], ['iso', '🧠 隔离']].map(([id, lb]) =>
+                ...[['stage', '🎯 阶段'], ['map', '🗺️ 地点'], ['bag', '🎒 背包'], ['phone', '📱 手机']].map(([id, lb]) =>
                   h('button', { key: id, className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`, style: { padding: '6px 2px', fontSize: 11 }, onClick: () => setTab(id) }, lb)),
               ),
               h('div', { className: 'rg-body' },
@@ -452,21 +451,6 @@ window.__ModuleLoader__.load({
                     ),
                   )
                 })() : null,
-
-                // Tab 5: 上下文隔离透视
-                tab === 'iso' ? h('div', { className: 'rg-card' },
-                  h('div', { className: 'rg-title' }, '🧠 上下文隔离与动态工具透视'),
-                  trace?.isolation
-                    ? h('div', { style: { fontSize: 12, lineHeight: 1.6, display: 'flex', flexDirection: 'column', gap: 6 } },
-                        h('div', null, h('strong', { style: { color: '#ffb3d1' } }, '🎯 当前阶段：'), trace.isolation.stageTitle),
-                        h('div', null, h('strong', { style: { color: '#9ef0b8' } }, '✓ 0 字隔离：'), (trace.isolation.isolatedModules || []).map((m) => m.title).join('、')),
-                        h('div', null, h('strong', { style: { color: '#7dd3fc' } }, '👁️ 本轮注入：'), (trace.isolation.activeModules || []).map((m) => m.title).join('、')),
-                        h('div', null, h('strong', { style: { color: '#ffd97d' } }, '🧩 末尾临时工具：'), (trace.isolation.sceneTools || []).map((t) => t.name).join('、') || '无'),
-                        trace.agent?.promptPreview
-                          ? h('div', null, h('strong', { style: { color: '#f5a5d8' } }, `📨 实际发给 Agent（${trace.agent.promptChars} 字）：`), h('pre', { className: 'rg-pre' }, trace.agent.promptPreview))
-                          : h('div', { style: { opacity: 0.65 } }, '本步为纯程序按钮（0 LLM，0 字上下文）。'))
-                    : h('div', { style: { fontSize: 12, opacity: 0.65 } }, '点击按钮或发一句话后，这里实时展示 0 字隔离项、当前阶段临时汇报工具与实际 Prompt。'),
-                ) : null,
               ),
             ),
           )

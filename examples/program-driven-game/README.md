@@ -14,7 +14,7 @@
 | **3. 双通道对称输入** | `plugin/index.mjs` `advance()` 路径 A / B | 按钮直连 `dispatchAction`（**0 LLM、0 Token**），事实写入 `pendingForAgent`；语言输入走常驻 `director` Agent。 |
 | **4. 四层 0 字隔离** | `plugin/index.mjs` `buildIsolatedContext()` | 非当前 3 个阶段设定、正常体力/现金、收起的手机、历史记忆库默认 **0 字隔离**。 |
 | **5. 恒定前缀 + 借缓存裁尾** | `tavern.member('director')` + 路径 0 | 前缀永远锁死 8 工具；手动生成候选项复用正文缓存 + `ephemeral: true` 自动裁尾，0 污染。 |
-| **6. 真全屏 UI + 阶段/隔离透视** | `plugin/client.js` | `position: fixed; inset: 0; z-index: 10001; width: 100vw; height: 100vh;` 全屏覆盖，右侧提供 `🎯 阶段` 与 `🧠 隔离` 透视面板。 |
+| **6. 真全屏 UI + 仿真手机** | `plugin/client.js` | `position: fixed; inset: 0; z-index: 10001; width: 100vw; height: 100vh;` 全屏覆盖，右侧提供 `🎯 阶段`、`🗺️ 地点`、`🎒 背包`、`📱 手机`（iOS 灵动岛仿真界面）；调试上下文与工具轨迹可直接点「退出」查看 DSH 自带轨迹。 |
 
 ## 打包与体验
 
@@ -23,4 +23,4 @@
    node examples/program-driven-game/build.mjs
    ```
 2. 在 DSH Tavern 中导入该 `.dshcard`，重启一次 `dsh-tavern` 并刷新页面即可体验全屏界面。
-3. 在右侧 **`🎯 阶段`** 观察硬/软任务与阶段解锁，在 **`🧠 隔离`** 核验每轮 0 字隔离项与末尾动态挂载的 `complete_stage_task`。
+3. 在右侧 **`🎯 阶段`** 观察硬/软任务与阶段解锁，如需检查实际发送给 Agent 的精简 Prompt 与工具调用，点右上角「退出」直接查看 DSH 的「轨迹 / 完整上下文」。

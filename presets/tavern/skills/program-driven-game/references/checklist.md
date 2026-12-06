@@ -19,7 +19,7 @@
    - `SCENE_TOOLS` 与当前阶段未完成的软任务汇报工具（`complete_stage_task`）仅在 `buildIsolatedContext()` 中拼入本轮 `context`；阶段推进或任务完成后旧工具立即消失；
    - `use_scene_tool` 执行前按 `getActiveDynamicTools(slot.state)` 校验，非当前场景/阶段的工具必须拒绝并返回错误。
 7. **无事模块 0 字隔离**：
-   - 离场 NPC、其他场景、正常范围数值、收起的虚拟场景、历史记忆库在平时均不写入 `perceptionBlock`，并在 `lastTrace.isolation.isolatedModules` 中可见。
+   - 非当前阶段设定、离场 NPC、其他场景、正常范围数值、收起的虚拟场景、历史记忆库在平时均不写入 `perceptionBlock`；调试时直接退出游戏查看 DSH 自带轨迹，不在游戏 UI 里堆砌调试页签。
 8. **按钮 0 LLM + `pendingForAgent` 同步**：
    - 所有确定性按钮发 `{ kind: 'ui-action', ... }`，不调用 `runTask` / `agent`；执行结果写入 `pendingForAgent`，在下一轮 `chat` 的 `ephemeralContext` 中带出并清空。
 9. **候选项借缓存裁尾巴**：
