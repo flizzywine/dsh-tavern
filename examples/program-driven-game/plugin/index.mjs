@@ -376,7 +376,6 @@ const SUBSYSTEMS = [
         : `- 时间与位置：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，你（林微）此刻独自在【${linweiScene.label}】（${sch.activity}），主角不在你身边。你看不到也不知晓主角此刻身处哪个房间或去了哪里（除非他主动告诉你）；未同处一室时禁止面对面互动，只能通过手机回复或描写你自己的视角。`
     },
     getTools(state) {
-      if (state.phoneOpen) return []
       if (state.sceneId === 'easel') return [{
         name: 'sketch_together', signature: 'sketch_together()', desc: '在画架旁陪林微画画或当她的速写模特（每日首次好感 +6，耗时 30 分）',
         execute(_p, next, executed, rejected) {
@@ -625,7 +624,7 @@ const SUBSYSTEMS = [
       return null
     },
     getTools(state) {
-      if (state.phoneOpen || state.sceneId !== 'shop') return []
+      if (state.sceneId !== 'shop') return []
       return [{
         name: 'buy_item',
         signature: `buy_item({ itemId: ${Object.keys(ITEMS).map((k) => `"${k}"`).join('|')} })`,
@@ -645,28 +644,14 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 8：手机虚拟场景（锁屏时 0 字隔离 + 0 工具；解锁时挂载信息/朋友圈工具）
+  // 子系统 8：随身手机（面对面聊天时 0 字隔离；微信发消息时按需激活专属回复信道 reply_msg）
   {
     id: 'phone',
-    injectPrompt(state) {
-      if (!state.phoneOpen) return ''
-      const msgs = (state.phoneMessages || []).slice(-3).map((m) => `${m.from}→${m.to}:${m.text}`).join('；')
-      return `- 已打开手机虚拟场景，最近消息：${msgs}`
+    injectPrompt() {
+      return ''
     },
-    getTools(state) {
-      if (!state.phoneOpen) return []
+    getTools() {
       return [
-        {
-          name: 'send_msg', signature: 'send_msg({ content: string })', desc: '用手机给林微发一条微信消息',
-          execute(params, next, executed, rejected) {
-            const content = String(params?.content || '').trim().slice(0, 100)
-            if (!content) { rejected.push('消息内容不能为空'); return }
-            next.phoneMessages = [...(next.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', time: formatClock(next.timeMinutes).slice(0, 5), text: content }].slice(-16)
-            const aff = addAffection(next, 2)
-            executed.push(`发消息给林微：「${content}」（${fmtAffTag(aff)}）`)
-            addMemory(next, `用手机给林微发了消息：「${content}」`, ['手机'])
-          },
-        },
         {
           name: 'like_moment', signature: 'like_moment({ momentId: string })', desc: '给一条朋友圈动态点赞（点赞林微好感 +3）',
           execute(params, next, executed, rejected) {
@@ -1348,6 +1333,15 @@ export function apply(ctx) {
         execute: async (args) => {
           const slot = getSlot()
           if (!slot) return { ok: false, error: '当前没有活跃回合' }
+          if (args.tool === 'reply_msg' && Array.isArray(slot.phoneReplies)) {
+            const p = args.params || args
+            const content = String(p.content || p.text || '').trim().slice(0, 140)
+            const emoji = String(p.emoji || '').trim().slice(0, 8)
+            if (!content && !emoji) return { ok: false, error: '消息内容和表情不能同时为空' }
+            if (MOODS[p.mood]) slot.state.mood = p.mood
+            slot.phoneReplies.push({ text: content, emoji })
+            return { ok: true, sent: slot.phoneReplies.length }
+          }
           const def = getActiveDynamicTools(slot.state).find((t) => t.name === args.tool)
           if (!def) { const msg = `当前没有可用临时工具「${args.tool}」`; slot.rejected.push(msg); return { ok: false, error: msg } }
           const next = structuredClone(slot.state)
@@ -1534,12 +1528,102 @@ export function apply(ctx) {
         ? 'chat'
         : payload.kind === 'generate-choices'
           ? 'generate-choices'
-          : payload.kind === 'post-moment'
-            ? 'post-moment'
-            : payload.kind === 'refresh-moments'
-              ? 'refresh-moments'
-              : 'ui-action'
+          : payload.kind === 'phone-msg'
+            ? 'phone-msg'
+            : payload.kind === 'post-moment'
+              ? 'post-moment'
+              : payload.kind === 'refresh-moments'
+                ? 'refresh-moments'
+                : 'ui-action'
       const nextStep = (state.step || 0) + 1
+
+      if (kind === 'phone-msg') {
+        const working = structuredClone(state)
+        const content = String(payload.text || '').trim().slice(0, 140)
+        if (!content) return toCleanJson({ state: working, events: [{ type: 'phone-noop' }] })
+        const executed = []
+        const nowHM = formatClock(working.timeMinutes).slice(0, 5)
+        working.phoneMessages = [...(working.phoneMessages || []), { id: `m-${Date.now() % 10000}`, from: '你', to: '林微', time: nowHM, text: content }].slice(-20)
+        const aff = addAffection(working, 2)
+        advanceClock(working, 3, executed)
+        addMemory(working, `用微信给林微发消息：「${content.slice(0, 40)}」`, ['手机', '微信'])
+
+        const sch = getLinweiSchedule(working)
+        const linweiScene = SCENES[sch.sceneId] || SCENES.living
+        const unavailable = sch.sleeping || sch.sceneId === 'bathroom'
+        if (unavailable) {
+          const reason = sch.sleeping ? '林微已经睡了，暂时没看手机' : '林微正在浴室洗澡，暂时没拿手机'
+          executed.push(`📱 微信已送达（${reason}，${fmtAffTag(aff)}）`)
+          working.pendingForAgent = [...(state.pendingForAgent || []), `主角之前给你发了条微信：「${content}」（当时你在${linweiScene.label}没看到）`].slice(-5)
+          working.step = nextStep
+          evaluateStoryProgress(working, executed)
+          working.history = [
+            ...(state.history || []).slice(-39),
+            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: `微信发给林微：「${content.slice(0, 18)}」`, narration: '', speeches: [], executed, rejected: [], usedAi: false },
+          ]
+          return toCleanJson({ state: working, events: [{ type: 'phone-sent', replied: false }] })
+        }
+
+        const diff = buildPromptDiff(working)
+        const slot = { state: working, executed, rejected: [], speeches: [], narration: '', choices: [], phoneReplies: [] }
+        fallbackSlot = slot
+        const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
+        const persistedPrompt = [
+          ...diff.blocks,
+          ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
+          `[挂载 · 手机微信回复通道]\n主角通过手机微信给你发来消息：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak，这是线上发微信不是面对面说话）。`,
+        ].filter(Boolean).join('\n')
+
+        let resText = ''
+        try {
+          const llmRes = await turnStorage.run(slot, async () => {
+            if (typeof tavern.runTask === 'function') {
+              return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, signal, acceptWithoutText: true })
+            }
+            if (typeof agent === 'function') {
+              return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: persistedPrompt })
+            }
+            return { text: '' }
+          })
+          resText = llmRes?.text || ''
+        } finally { if (fallbackSlot === slot) fallbackSlot = null }
+
+        const finalState = slot.state
+        // 兜底：若模型误调了 speak 或直接输出纯文本，也归入手机微信气泡，绝不串到面对面主舞台
+        if (!slot.phoneReplies.length && slot.speeches.length) {
+          for (const sp of slot.speeches) {
+            if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+          }
+        }
+        const extra = String(resText || '').trim()
+        if (extra && !slot.phoneReplies.some((r) => r.text && (r.text === extra || r.text.includes(extra) || extra.includes(r.text)))) {
+          slot.phoneReplies.push({ text: extra.slice(0, 140), emoji: '' })
+        }
+        const replyHM = formatClock(finalState.timeMinutes).slice(0, 5)
+        if (slot.phoneReplies.length) {
+          const msgs = slot.phoneReplies.map((r, i) => ({
+            id: `m-r-${Date.now() % 10000}-${i}`,
+            from: '林微',
+            to: '你',
+            time: replyHM,
+            text: r.text,
+            ...(r.emoji ? { emoji: r.emoji } : {}),
+          }))
+          finalState.phoneMessages = [...(finalState.phoneMessages || []), ...msgs].slice(-20)
+          slot.executed.push(`📱 微信收到林微 ${msgs.length} 条回复（${fmtAffTag(aff)}）`)
+        } else {
+          slot.executed.push(`📱 微信已发送给林微（${fmtAffTag(aff)}）`)
+        }
+        finalState.step = nextStep
+        finalState.pendingForAgent = []
+        finalState.injectedSnapshots = diff.nextSnapshots
+        evaluateStoryProgress(finalState, slot.executed)
+        finalState.history = [
+          ...(state.history || []).slice(-39),
+          { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: `微信发给林微：「${content.slice(0, 18)}」`, narration: '', speeches: [], executed: slot.executed, rejected: slot.rejected, usedAi: true },
+        ]
+        return toCleanJson({ state: finalState, events: [{ type: 'phone-sent', replied: slot.phoneReplies.length > 0 }] })
+      }
 
       if (kind === 'post-moment' || kind === 'refresh-moments') {
         const working = structuredClone(state)

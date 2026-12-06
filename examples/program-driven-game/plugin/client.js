@@ -225,19 +225,6 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'rg-pill', style: { color: '#ffd97d' } }, `💵 ${state.cash}`),
                 ),
                 h('div', { style: { display: 'flex', gap: 6 } },
-                  h('button', {
-                    className: `rg-btn ${state.phoneOpen ? 'rg-btn-active' : ''}`, disabled: busy,
-                    onClick: () => {
-                      if (state.phoneOpen) {
-                        if (tab === 'phone') setTab('world')
-                        actBtn({ action: 'toggle_phone', label: '合上收起手机' })
-                      } else {
-                        setTab('phone')
-                        setPhoneApp('messages')
-                        actBtn({ action: 'toggle_phone', label: '打开手机' })
-                      }
-                    },
-                  }, state.phoneOpen ? '📱 合上手机' : '📱 手机'),
                   (scene.area || 'home') === 'home'
                     ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '回卧室睡到明早 09:00' }) }, '🌙 休息')
                     : null,
@@ -347,15 +334,7 @@ window.__ModuleLoader__.load({
                     key: id,
                     className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`,
                     style: { padding: '6px 2px', fontSize: 11 },
-                    onClick: () => {
-                      setTab(id)
-                      if (id === 'phone' && !state.phoneOpen && !busy) {
-                        setPhoneApp('messages')
-                        actBtn({ action: 'toggle_phone', label: '打开手机' })
-                      } else if (id !== 'phone' && state.phoneOpen && !busy) {
-                        actBtn({ action: 'toggle_phone', label: '合上收起手机' })
-                      }
-                    },
+                    onClick: () => setTab(id),
                   }, lb)),
               ),
               h('div', { className: 'rg-body' },
@@ -672,17 +651,18 @@ window.__ModuleLoader__.load({
                   ),
                 ] : null,
 
-                // Tab 4: iPhone 仿真手机虚拟场景（学习内置 phone mod）
+                // Tab 4: iPhone 随身手机（随时可看消息/发微信/刷朋友圈，发微信走专属 reply_msg 信道）
                 tab === 'phone' ? (() => {
                   const clockShort = String(data.clock || '15:00').slice(0, 5)
                   const msgs = state.phoneMessages || []
-                  const lastMsg = msgs[msgs.length - 1]
                   const visibleMoments = (state.phoneMoments || []).filter((m) => (m.unlockStage ?? 0) <= state.stageIndex)
+                  const QUICK_EMOJIS = ['😊', '😳', '😂', '🥺', '🍵', '🎨', '❤️', '🙏']
                   const sendPhoneMsg = () => {
                     const txt = phoneDraft.trim()
                     if (!txt || busy) return
                     setPhoneDraft('')
-                    actBtn({ sceneTool: 'send_msg', params: { content: txt }, label: `手机发消息：「${txt.slice(0, 14)}」` })
+                    setPendingMode('phone')
+                    advance({ kind: 'phone-msg', text: txt })
                   }
 
                   return h('div', { className: 'rg-phone-wrap' },
@@ -695,150 +675,129 @@ window.__ModuleLoader__.load({
                           h('span', { className: 'rg-phone-sys' }, '5G 🔋92%'),
                         ),
 
-                        // 屏幕内容区：锁屏态（0字隔离） vs 解锁态（主屏/信息/朋友圈）
-                        !state.phoneOpen
-                          ? h('div', { className: 'rg-phone-body', style: { justifyContent: 'space-between', paddingBottom: 18 } },
-                              h('div', null,
-                                h('div', { className: 'rg-lock-clock' },
-                                  h('div', { className: 'rg-lock-time' }, clockShort),
-                                  h('div', { className: 'rg-lock-date' }, `第 ${state.day} 天 · ${stage.title} · 已锁屏（0 字隔离）`),
-                                ),
-                                lastMsg ? h('div', { className: 'rg-lock-notif' },
-                                  h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 10, opacity: 0.72, marginBottom: 3 } },
-                                    h('span', null, '💬 信息 · 林微'),
-                                    h('span', null, lastMsg.time || '刚刚')),
-                                  h('div', { style: { fontSize: 12, lineHeight: 1.4 } }, lastMsg.text),
-                                ) : null,
+                        phoneApp === 'home'
+                          ? h('div', { className: 'rg-phone-body' },
+                              h('div', { className: 'rg-home-grid' },
+                                h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') },
+                                  h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬'),
+                                  msgs.length ? h('span', { className: 'rg-app-badge' }, msgs.length) : null,
+                                  h('span', { style: { fontSize: 11 } }, '微信')),
+                                h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') },
+                                  h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨'),
+                                  h('span', { style: { fontSize: 11 } }, '朋友圈')),
                               ),
-                              h('div', { style: { padding: '0 22px', textAlign: 'center' } },
-                                h('button', {
-                                  className: 'rg-btn rg-btn-primary',
-                                  disabled: busy,
-                                  style: { width: '100%', borderRadius: 999, padding: '9px 14px' },
-                                  onClick: () => { setPhoneApp('messages'); actBtn({ action: 'toggle_phone', label: '解锁打开手机' }) },
-                                }, '🔓 解锁手机（激活虚拟场景）'),
+                              h('div', { className: 'rg-dock' },
+                                h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬')),
+                                h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨')),
                               ),
                             )
-                          : phoneApp === 'home'
+                          : phoneApp === 'messages'
                             ? h('div', { className: 'rg-phone-body' },
-                                h('div', { className: 'rg-home-grid' },
-                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') },
-                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬'),
-                                    msgs.length ? h('span', { className: 'rg-app-badge' }, msgs.length) : null,
-                                    h('span', { style: { fontSize: 11 } }, '信息')),
-                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') },
-                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨'),
-                                    h('span', { style: { fontSize: 11 } }, '朋友圈')),
-                                  h('button', { className: 'rg-app-btn', disabled: busy, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) },
-                                    h('span', { className: 'rg-app-tile', style: { background: 'linear-gradient(180deg, #636366, #3a3a3c)' } }, '🔒'),
-                                    h('span', { style: { fontSize: 11 } }, '锁屏')),
+                                h('div', { className: 'rg-appbar' },
+                                  h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
+                                  h('span', { className: 'rg-appbar-pill' }, '林微'),
+                                  h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('moments') }, '朋友圈'),
                                 ),
-                                h('div', { className: 'rg-dock' },
-                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('messages') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(180deg, #5bf675, #0cbd2a)' } }, '💬')),
-                                  h('button', { className: 'rg-app-btn', onClick: () => setPhoneApp('moments') }, h('span', { className: 'rg-app-tile', style: { width: 44, height: 44, fontSize: 20, background: 'linear-gradient(135deg, #f472b6, #8b5cf6)' } }, '✨')),
+                                h('div', { className: 'rg-msg-list' },
+                                  ...msgs.map((m) =>
+                                    h('div', { key: m.id, className: m.from === '你' ? 'rg-b-me' : 'rg-b-her' },
+                                      h('div', null, `${m.text || ''}${m.emoji ? `${m.text ? ' ' : ''}${m.emoji}` : ''}`),
+                                      m.time ? h('div', { style: { fontSize: 9, opacity: 0.65, textAlign: 'right', marginTop: 2 } }, m.time) : null)),
+                                  busy && pendingMode === 'phone'
+                                    ? h('div', { className: 'rg-b-her', style: { opacity: 0.65, fontSize: 11 } }, '对方正在输入…')
+                                    : null,
+                                ),
+                                h('div', { style: { display: 'flex', gap: 4, padding: '4px 8px 0', overflowX: 'auto', borderTop: '1px solid rgba(255,255,255,0.06)' } },
+                                  ...QUICK_EMOJIS.map((em) =>
+                                    h('button', {
+                                      key: em,
+                                      disabled: busy,
+                                      style: { background: 'rgba(255,255,255,0.08)', border: 0, borderRadius: 8, padding: '2px 5px', fontSize: 13, cursor: 'pointer', flexShrink: 0 },
+                                      onClick: () => setPhoneDraft((prev) => `${prev}${em}`),
+                                    }, em)),
+                                ),
+                                h('div', { className: 'rg-phone-composer', style: { borderTop: 'none' } },
+                                  h('input', {
+                                    className: 'rg-phone-input', value: phoneDraft, disabled: busy,
+                                    placeholder: '发微信给林微（可带表情）…',
+                                    onChange: (e) => setPhoneDraft(e.target.value),
+                                    onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); sendPhoneMsg() } },
+                                  }),
+                                  h('button', { className: 'rg-phone-send', disabled: busy || !phoneDraft.trim(), onClick: sendPhoneMsg }, '↑'),
                                 ),
                               )
-                            : phoneApp === 'messages'
-                              ? h('div', { className: 'rg-phone-body' },
+                            : (() => {
+                                const AUTHOR_COLORS = { 林微: '#f49bba', 我: '#a8f5cc', 阿泽: '#93c5fd', 苏晴: '#c4b5fd', 老陈: '#fcd34d' }
+                                const postMoment = () => {
+                                  const txt = momentDraft.trim()
+                                  if (!txt || busy) return
+                                  setMomentDraft('')
+                                  setPendingMode('moments')
+                                  advance({ kind: 'post-moment', text: txt })
+                                }
+                                const refreshMoments = () => {
+                                  if (busy) return
+                                  setPendingMode('moments')
+                                  advance({ kind: 'refresh-moments' })
+                                }
+                                return h('div', { className: 'rg-phone-body' },
                                   h('div', { className: 'rg-appbar' },
                                     h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
-                                    h('span', { className: 'rg-appbar-pill' }, '林微'),
-                                    h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
+                                    h('span', { className: 'rg-appbar-pill' }, '朋友圈'),
+                                    h('button', { className: 'rg-btn', disabled: busy, title: '结合最近剧情刷出好友新动态', style: { padding: '3px 8px', fontSize: 10.5, borderRadius: 999 }, onClick: refreshMoments }, busy && pendingMode === 'moments' ? '…' : '🔄 刷新'),
+                                  ),
+                                  h('div', { className: 'rg-phone-composer', style: { borderTop: 'none', borderBottom: '1px solid rgba(255,255,255,0.08)', padding: '6px 8px' } },
+                                    h('input', {
+                                      className: 'rg-phone-input', value: momentDraft, disabled: busy,
+                                      placeholder: '发一条朋友圈，看看好友和林微的反应…',
+                                      onChange: (e) => setMomentDraft(e.target.value),
+                                      onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); postMoment() } },
+                                    }),
+                                    h('button', { className: 'rg-phone-send', disabled: busy || !momentDraft.trim(), title: '发布朋友圈', onClick: postMoment }, '发'),
                                   ),
                                   h('div', { className: 'rg-msg-list' },
-                                    ...msgs.map((m) =>
-                                      h('div', { key: m.id, className: m.from === '你' ? 'rg-b-me' : 'rg-b-her' },
-                                        h('div', null, m.text),
-                                        m.time ? h('div', { style: { fontSize: 9, opacity: 0.65, textAlign: 'right', marginTop: 2 } }, m.time) : null)),
-                                  ),
-                                  h('div', { className: 'rg-phone-composer' },
-                                    h('input', {
-                                      className: 'rg-phone-input', value: phoneDraft, disabled: busy,
-                                      placeholder: '给林微发消息（她会即时回复）…',
-                                      onChange: (e) => setPhoneDraft(e.target.value),
-                                      onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); sendPhoneMsg() } },
+                                    ...visibleMoments.map((mom) => {
+                                      const author = mom.author || '林微'
+                                      const isMe = author === '我'
+                                      const isLinwei = author === '林微'
+                                      const likes = Array.isArray(mom.likes) ? mom.likes : (mom.liked ? ['你'] : [])
+                                      const comments = Array.isArray(mom.comments) ? mom.comments : []
+                                      return h('div', { key: mom.id, style: { padding: '9px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
+                                        h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 } },
+                                          h('span', { style: { display: 'flex', alignItems: 'center', gap: 5 } },
+                                            h('strong', { style: { color: AUTHOR_COLORS[author] || '#f49bba' } }, author),
+                                            mom.tag ? h('span', { style: { fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', opacity: 0.72 } }, mom.tag) : null,
+                                          ),
+                                          h('span', { style: { opacity: 0.55, fontSize: 10 } }, mom.time)),
+                                        h('div', { style: { fontSize: 12, lineHeight: 1.5 } }, mom.text),
+                                        !isMe ? h('div', null,
+                                          h('button', {
+                                            className: `rg-btn ${mom.liked ? 'rg-btn-active' : ''}`,
+                                            disabled: busy || mom.liked,
+                                            style: { padding: '2px 8px', fontSize: 10.5, borderRadius: 999 },
+                                            onClick: () => actBtn({ sceneTool: 'like_moment', params: { momentId: mom.id }, label: `给${author}的朋友圈点赞` }),
+                                          }, mom.liked ? '❤️ 已赞' : (isLinwei ? '🤍 点赞（好感+3）' : '🤍 赞')),
+                                        ) : null,
+                                        likes.length || comments.length
+                                          ? h('div', { style: { padding: '5px 7px', borderRadius: 8, background: 'rgba(0,0,0,0.22)', fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 3 } },
+                                              likes.length ? h('div', { style: { color: '#f49bba', opacity: 0.9 } }, `♥ ${likes.join('、')}`) : null,
+                                              ...comments.map((cm, ci) =>
+                                                h('div', { key: ci, style: { lineHeight: 1.4 } },
+                                                  h('strong', { style: { color: AUTHOR_COLORS[cm.from] || '#ddd' } }, `${cm.from}：`),
+                                                  h('span', { style: { opacity: 0.88 } }, cm.text))),
+                                            )
+                                          : null,
+                                      )
                                     }),
-                                    h('button', { className: 'rg-phone-send', disabled: busy || !phoneDraft.trim(), onClick: sendPhoneMsg }, '↑'),
                                   ),
                                 )
-                              : (() => {
-                                  const AUTHOR_COLORS = { 林微: '#f49bba', 我: '#a8f5cc', 阿泽: '#93c5fd', 苏晴: '#c4b5fd', 老陈: '#fcd34d' }
-                                  const postMoment = () => {
-                                    const txt = momentDraft.trim()
-                                    if (!txt || busy) return
-                                    setMomentDraft('')
-                                    setPendingMode('moments')
-                                    advance({ kind: 'post-moment', text: txt })
-                                  }
-                                  const refreshMoments = () => {
-                                    if (busy) return
-                                    setPendingMode('moments')
-                                    advance({ kind: 'refresh-moments' })
-                                  }
-                                  return h('div', { className: 'rg-phone-body' },
-                                    h('div', { className: 'rg-appbar' },
-                                      h('button', { className: 'rg-btn', style: { padding: '3px 8px', fontSize: 11, borderRadius: 999 }, onClick: () => setPhoneApp('home') }, '‹ 主屏'),
-                                      h('span', { className: 'rg-appbar-pill' }, '朋友圈'),
-                                      h('div', { style: { display: 'flex', gap: 4 } },
-                                        h('button', { className: 'rg-btn', disabled: busy, title: '结合最近剧情刷出好友新动态', style: { padding: '3px 7px', fontSize: 10.5, borderRadius: 999 }, onClick: refreshMoments }, busy && pendingMode === 'moments' ? '…' : '🔄'),
-                                        h('button', { className: 'rg-btn', disabled: busy, style: { padding: '3px 7px', fontSize: 10.5, borderRadius: 999 }, onClick: () => actBtn({ action: 'toggle_phone', label: '锁屏收起手机' }) }, '🔒'),
-                                      ),
-                                    ),
-                                    h('div', { className: 'rg-phone-composer', style: { borderTop: 'none', borderBottom: '1px solid rgba(255,255,255,0.08)', padding: '6px 8px' } },
-                                      h('input', {
-                                        className: 'rg-phone-input', value: momentDraft, disabled: busy,
-                                        placeholder: '发一条朋友圈，看看好友和林微的反应…',
-                                        onChange: (e) => setMomentDraft(e.target.value),
-                                        onKeyDown: (e) => { if (e.key === 'Enter') { e.preventDefault(); postMoment() } },
-                                      }),
-                                      h('button', { className: 'rg-phone-send', disabled: busy || !momentDraft.trim(), title: '发布朋友圈', onClick: postMoment }, '发'),
-                                    ),
-                                    h('div', { className: 'rg-msg-list' },
-                                      ...visibleMoments.map((mom) => {
-                                        const author = mom.author || '林微'
-                                        const isMe = author === '我'
-                                        const isLinwei = author === '林微'
-                                        const likes = Array.isArray(mom.likes) ? mom.likes : (mom.liked ? ['你'] : [])
-                                        const comments = Array.isArray(mom.comments) ? mom.comments : []
-                                        return h('div', { key: mom.id, style: { padding: '9px 10px', borderRadius: 12, background: 'rgba(255,255,255,0.07)', border: '1px solid rgba(255,255,255,0.08)', display: 'flex', flexDirection: 'column', gap: 5 } },
-                                          h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11 } },
-                                            h('span', { style: { display: 'flex', alignItems: 'center', gap: 5 } },
-                                              h('strong', { style: { color: AUTHOR_COLORS[author] || '#f49bba' } }, author),
-                                              mom.tag ? h('span', { style: { fontSize: 9.5, padding: '1px 5px', borderRadius: 4, background: 'rgba(255,255,255,0.08)', opacity: 0.72 } }, mom.tag) : null,
-                                            ),
-                                            h('span', { style: { opacity: 0.55, fontSize: 10 } }, mom.time)),
-                                          h('div', { style: { fontSize: 12, lineHeight: 1.5 } }, mom.text),
-                                          !isMe ? h('div', null,
-                                            h('button', {
-                                              className: `rg-btn ${mom.liked ? 'rg-btn-active' : ''}`,
-                                              disabled: busy || mom.liked,
-                                              style: { padding: '2px 8px', fontSize: 10.5, borderRadius: 999 },
-                                              onClick: () => actBtn({ sceneTool: 'like_moment', params: { momentId: mom.id }, label: `给${author}的朋友圈点赞` }),
-                                            }, mom.liked ? '❤️ 已赞' : (isLinwei ? '🤍 点赞（好感+3）' : '🤍 赞')),
-                                          ) : null,
-                                          likes.length || comments.length
-                                            ? h('div', { style: { padding: '5px 7px', borderRadius: 8, background: 'rgba(0,0,0,0.22)', fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 3 } },
-                                                likes.length ? h('div', { style: { color: '#f49bba', opacity: 0.9 } }, `♥ ${likes.join('、')}`) : null,
-                                                ...comments.map((cm, ci) =>
-                                                  h('div', { key: ci, style: { lineHeight: 1.4 } },
-                                                    h('strong', { style: { color: AUTHOR_COLORS[cm.from] || '#ddd' } }, `${cm.from}：`),
-                                                    h('span', { style: { opacity: 0.88 } }, cm.text))),
-                                              )
-                                            : null,
-                                        )
-                                      }),
-                                    ),
-                                  )
-                                })(),
+                              })(),
 
-                        // 底部 Home 指示条（点击回主屏或解锁）
+                        // 底部 Home 指示条（点击回主屏）
                         h('button', {
                           className: 'rg-home-bar',
-                          title: state.phoneOpen ? '返回手机主屏幕' : '解锁手机',
-                          onClick: () => {
-                            if (!state.phoneOpen) { setPhoneApp('home'); actBtn({ action: 'toggle_phone', label: '解锁打开手机' }) }
-                            else setPhoneApp('home')
-                          },
+                          title: '返回手机主屏幕',
+                          onClick: () => setPhoneApp('home'),
                         }, h('i')),
                       ),
                     ),
