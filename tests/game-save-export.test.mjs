@@ -1,9 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { createGameSaveExporter } from '../tavern-plugin/lib/domain/game-save-export.js'
 import { assertGameSaveExportable, createGameSaveSnapshot } from '../tavern-plugin/lib/domain/game-save-snapshot.js'
 import { readGameSave } from '../tavern-plugin/lib/domain/game-save.js'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
+import { createTransferExportStore } from '../tavern-plugin/lib/domain/transfer-store.js'
+import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
+import { createMaintenanceHandlers } from '../tavern-plugin/lib/rpc/maintenance.js'
 
 function fixture({ images = true, missing = false, pluginFailure = false, mutate = false, worldbook = false, boundWorldbook = worldbook, preset = false, presetPath = 'presets/play.json', world = null } = {}) {
   const chat = { id: 'chat-a', sessionId: 'session-a', cardPath: 'cards/a.json', cardName: '卡', mode: 'script',
@@ -60,6 +66,53 @@ test('同包带走预设时存档不再内嵌预设快照，但保留 runtimePre
   const noPath = fixture({ preset: true, presetPath: '' })
   const kept = readGameSave(Buffer.from((await noPath.exporter('session-a', { embedPreset: false })).base64, 'base64'))
   assert.ok(kept.chat.runtimePresetSnapshot)
+})
+
+test('导出存档不再内嵌人物卡文件或卡包，仅保留来源卡路径', async () => {
+  const { exporter } = fixture()
+  const exported = readGameSave(Buffer.from((await exporter('session-a')).base64, 'base64'))
+  assert.equal(exported.card, null)
+  assert.equal(exported.manifest.contents.card, false)
+  assert.equal(exported.manifest.source.cardPath, 'cards/a.json')
+  assert.equal(exported.manifest.source.cardName, '卡')
+})
+
+test('delivery=url 时存档和日志直接落盘并返回下载链接，不经过 base64', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'tavern-export-url-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const transferExports = createTransferExportStore({ root })
+  const { exporter } = fixture()
+
+  const raw = await exporter('session-a', { format: 'buffer' })
+  assert.ok(Buffer.isBuffer(raw.buffer))
+  assert.equal(raw.base64, undefined)
+
+  const conv = createConversationHandlers({ exportGameSave: exporter, transferExports, str: v => v == null ? '' : String(v) })
+  const saveRes = await conv.exportGameSave({ sessionId: 'session-a', delivery: 'url' })
+  assert.equal(saveRes.base64, undefined)
+  assert.match(saveRes.downloadUrl, /^\/api\/dsh-tavern\/transfer-export\/.+\.dshsave\?token=/)
+  const saveToken = new URL(saveRes.downloadUrl, 'http://x').searchParams.get('token')
+  const storedSave = await transferExports.take(saveToken)
+  assert.equal(saveRes.bytes, storedSave.bytes)
+  const saveChunks = []
+  for await (const chunk of storedSave.stream()) saveChunks.push(chunk)
+  const saveBytes = Buffer.concat(saveChunks)
+  assert.equal(saveBytes.length, saveRes.bytes)
+  const read = readGameSave(saveBytes)
+  assert.equal(read.manifest.source.cardPath, 'cards/a.json')
+
+  const logBuf = Buffer.from('PK-log-zip-bytes')
+  const maint = createMaintenanceHandlers({
+    exportTavernLogs: async (_id, options) => {
+      assert.equal(options?.format, 'buffer')
+      return { filename: 'logs.zip', buffer: logBuf, bytes: logBuf.length }
+    },
+    transferExports, str: v => v == null ? '' : String(v)
+  })
+  const logRes = await maint.exportTavernLogs({ sessionId: 'session-a', delivery: 'url' })
+  assert.equal(logRes.base64, undefined)
+  assert.match(logRes.downloadUrl, /^\/api\/dsh-tavern\/transfer-export\/logs\.zip\?token=/)
+  assert.equal(logRes.bytes, logBuf.length)
 })
 
 test('导出存档只挡正在运行的前台生成或后台结算，不被历史残留状态或未回复输入阻塞', () => {

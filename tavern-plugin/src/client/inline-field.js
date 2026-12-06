@@ -50,14 +50,17 @@ function ResetButton(props) {
 // `.ap-ui.ap-layer` (panel tokens, display: contents) with position: fixed, placed against the window: under the value,
 // or above it when the window has more room there, kept inside the window edges (the same rule as the stage panel's
 // popoverPlace). An overflow: hidden / scrolling panel or dialog therefore never clips it. It follows scrolling and
-// closes when its value scrolls out of sight. Without a DOM portal (tests, SSR) it stays inline, absolutely positioned.
+// closes when its value scrolls out of sight. Its height is the window's room on that side, not a fixed cap: scrollbars are
+// hidden (ui-design R22), so a list cut short at a group boundary read as complete and its later groups were never found.
+// A list taller than the room still scrolls, with the edge that has more fading (theme.css 「fork inline edit」).
+// Without a DOM portal (tests, SSR) it stays inline, absolutely positioned.
 function inlinePlace(anchor, size, view, alignEnd) {
     const gap = 4, edge = 8, below = view.height - anchor.bottom - gap - edge, above = anchor.top - gap - edge, up = size.height > below && above > below;
     const maxHeight = Math.max(0, Math.floor(up ? above : below)), height = Math.min(size.height, maxHeight);
     const top = up ? Math.max(edge, anchor.top - gap - height) : Math.max(edge, Math.min(anchor.bottom + gap, view.height - edge - height));
     const start = alignEnd ? anchor.right - size.width : anchor.left - 6;
     const left = Math.max(edge, Math.min(start, view.width - edge - size.width));
-    return { top: Math.round(top), left: Math.round(left), maxHeight: Math.min(320, maxHeight), up };
+    return { top: Math.round(top), left: Math.round(left), maxHeight, up };
 }
 function inlineCanPortal() { return typeof ReactDOM !== "undefined" && !!ReactDOM && typeof ReactDOM.createPortal === "function" && typeof document !== "undefined" && !!document.body; }
 // the one popup stack (ui-design §三.16). Every fork popup — dialogs (Modal, CatSheet,
@@ -163,7 +166,7 @@ function useInlinePopup({ focusSelector, alignEnd = false } = {}) {
             const anchor = trigger.current && trigger.current.getBoundingClientRect ? trigger.current.getBoundingClientRect() : null, node = pop.current;
             if (!anchor || !node) return;
             if (anchor.bottom < 0 || anchor.top > window.innerHeight) { setOpen(false); setPlace(null); return; }
-            const next = inlinePlace(anchor, { width: node.offsetWidth, height: Math.min(320, Math.max(node.offsetHeight, node.scrollHeight)) }, { width: window.innerWidth, height: window.innerHeight }, alignEnd);
+            const next = inlinePlace(anchor, { width: node.offsetWidth, height: Math.max(node.offsetHeight, node.scrollHeight) }, { width: window.innerWidth, height: window.innerHeight }, alignEnd);
             setPlace(p => p && p.top === next.top && p.left === next.left && p.maxHeight === next.maxHeight ? p : next);
         };
         update(); window.addEventListener("resize", update); window.addEventListener("scroll", update, true);

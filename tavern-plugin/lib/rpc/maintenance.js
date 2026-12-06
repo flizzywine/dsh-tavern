@@ -182,6 +182,16 @@ export function createMaintenanceHandlers(deps) {
       return work
     },
     async exportTavernLogs(args) {
+      if (args?.delivery === 'url' && deps.transferExports) {
+        const exported = await exportTavernLogs(args && args.sessionId, { format: 'buffer' })
+        const buffer = Buffer.isBuffer(exported?.buffer) ? exported.buffer : Buffer.from(str(exported?.base64), 'base64')
+        const stored = await deps.transferExports.put(buffer, exported.filename)
+        return {
+          filename: exported.filename,
+          downloadUrl: '/api/dsh-tavern/transfer-export/' + encodeURIComponent(exported.filename) + '?token=' + stored.token,
+          bytes: stored.bytes
+        }
+      }
       return await exportTavernLogs(args && args.sessionId)
     },
     async recordTavernCompatibilityCalls(args) {
