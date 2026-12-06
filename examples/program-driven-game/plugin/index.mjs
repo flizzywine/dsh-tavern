@@ -197,12 +197,16 @@ const CATALOG = {
 const clamp = (v, min, max) => Math.max(min, Math.min(max, Math.round(Number(v) || 0)))
 const toCleanJson = (value) => JSON.parse(JSON.stringify(value)) // DSH assertPluginJson 禁止 undefined
 
+function getTimeSlotLabel(minutes) {
+  const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440
+  return m < 360 ? '深夜' : m < 660 ? '上午' : m < 1020 ? '午后' : m < 1140 ? '傍晚' : '夜晚'
+}
+
 function formatClock(minutes) {
   const m = ((Math.round(Number(minutes) || 0) % 1440) + 1440) % 1440
   const hh = String(Math.floor(m / 60)).padStart(2, '0')
   const mm = String(m % 60).padStart(2, '0')
-  const slot = m < 360 ? '深夜' : m < 660 ? '上午' : m < 1020 ? '午后' : m < 1140 ? '傍晚' : '夜晚'
-  return `${hh}:${mm} ${slot}`
+  return `${hh}:${mm} ${getTimeSlotLabel(m)}`
 }
 
 function getStage(state) {
@@ -223,6 +227,8 @@ function createInitialState() {
     step: 0,
     day: 1,
     timeMinutes: 720, // 12:00 午间（林微正在客厅赶画稿，13:30 后会按日程去咖啡馆）
+    lastTimeNotifyAbs: 1 * 1440 + 720,
+    lastTimeSlot: '午后',
     stageIndex: 0,
     sceneId: 'living',
     linweiSceneId: 'living',
@@ -304,16 +310,31 @@ function evaluateStageProgress(next, executed) {
 function advanceClock(next, mins, executed) {
   const delta = Math.max(0, Math.round(Number(mins) || 0))
   if (!delta) return
-  const total = (next.timeMinutes ?? 900) + delta
+  const prevSlot = next.lastTimeSlot || getTimeSlotLabel(next.timeMinutes ?? 720)
+  const total = (next.timeMinutes ?? 720) + delta
   next.energy = clamp(next.energy - Math.round((delta / 60) * 8), 0, 100)
+  let crossedDay = false
   if (total >= 1440) {
     next.day += 1
     next.timeMinutes = total % 1440
     next.cycleDay = ((next.cycleDay ?? 27) % 28) + 1
-    const cyc = getCyclePhase(next.cycleDay)
-    executed.push(`进入第 ${next.day} 天 ${formatClock(next.timeMinutes)}（林微周期：${cyc.label} ${cyc.day}/28）`)
+    crossedDay = true
   } else {
     next.timeMinutes = total
+  }
+  const nowAbs = getAbsMinutes(next)
+  const nowSlot = getTimeSlotLabel(next.timeMinutes)
+  const lastAbs = next.lastTimeNotifyAbs ?? nowAbs
+  // 仅在跨天、跨时段或距上次提醒累计 ≥ 30 分钟时提醒一次，避免每轮小步推进刷屏
+  if (crossedDay) {
+    const cyc = getCyclePhase(next.cycleDay)
+    executed.push(`🕒 进入第 ${next.day} 天 ${formatClock(next.timeMinutes)}（林微周期：${cyc.label} ${cyc.day}/28）`)
+    next.lastTimeNotifyAbs = nowAbs
+    next.lastTimeSlot = nowSlot
+  } else if (nowSlot !== prevSlot || nowAbs - lastAbs >= 30) {
+    executed.push(`🕒 时间来到第 ${next.day} 天 ${formatClock(next.timeMinutes)}`)
+    next.lastTimeNotifyAbs = nowAbs
+    next.lastTimeSlot = nowSlot
   }
 }
 
@@ -964,6 +985,10 @@ export function apply(ctx) {
       }
 
       const finalState = slot.state
+      // 玩家每次对话行动也会自然推进时间（若本轮未触发大耗时工具，则静默推进 5 分钟；累计 ≥ 30 分或跨时段才提醒）
+      if (getAbsMinutes(finalState) === getAbsMinutes(state)) {
+        advanceClock(finalState, 5, slot.executed)
+      }
       evaluateStageProgress(finalState, slot.executed)
       if (!slot.speeches.length && resText.trim()) {
         slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: resText.trim().slice(0, 180) })
