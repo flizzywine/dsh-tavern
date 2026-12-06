@@ -78,6 +78,7 @@ import { createBoundedHistory, readRecentWindow, readRowsAt, storyContextMessage
 import { createStoryTranscriptReader, storyTranscriptMessageFields } from './domain/story-transcript-reader.js'
 import { createHelperHistoryAccess } from './domain/helper-history-access.js'
 import { isScopedMessages } from './domain/scoped-messages.js'
+import { isUnloadedChatRow } from './domain/chat-request-projection.js'
 import { readVariables, registerVariableReadTool, VARIABLE_READ_TOOL } from './domain/read-variables.js'
 import { installBackgroundSessionLifecycle } from './domain/background-session-lifecycle.js'
 import { startLegacySessionRepairs } from './domain/legacy-session-repairs.js'
@@ -4671,7 +4672,7 @@ export async function apply(ctx) {
         if (chatId && total > startIndex && typeof chatPersistence.readSlice === 'function') {
           const indices = []
           for (let i = startIndex; i < total; i += 1) {
-            if (currentChat.messages[i]?.stub) indices.push(i)
+            if (isUnloadedChatRow(currentChat.messages[i])) indices.push(i)
           }
           if (indices.length > 0) {
             const sliced = await chatPersistence.readSlice(chatId, indices, [])

@@ -29,7 +29,7 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
-import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { hasUnloadedChatRows, projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
 import { canonicalTavernSkillName } from './tavern-skills.js'
@@ -434,9 +434,13 @@ export function createNativePlayOrchestrationStrategy(options) {
       const current = input.chat
       if (!current || !Array.isArray(current.messages)) return current
       const boundary = resolveHistoryCompactionBoundary({ chat: current, session: payload.agent?.session })
-      const startIndex = Math.max(0, Math.min(current.messages.length, boundary.startIndex))
-      const hasStub = current.messages.slice(startIndex).some(row => row?.stub)
-      if (!hasStub || typeof options.readRequestHistoryChat !== 'function') return current
+      const needsFullAnchorScan = boundary.cutIndex < 0 && Boolean(boundary.summaryMessage)
+      const startIndex = needsFullAnchorScan
+        ? 0
+        : Math.max(0, Math.min(current.messages.length, boundary.startIndex))
+      if (!hasUnloadedChatRows(current.messages, startIndex) || typeof options.readRequestHistoryChat !== 'function') {
+        return current
+      }
       try {
         const loaded = await options.readRequestHistoryChat(sessionId, current, payload.agent?.session, startIndex)
         return loaded || current

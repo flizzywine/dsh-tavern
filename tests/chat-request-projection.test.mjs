@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import {
   checkCleanPlayRequestInvariants,
+  hasUnloadedChatRows,
+  isUnloadedChatRow,
   projectChatHistoryMessages,
   resolveHistoryCompactionBoundary
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import {
   applyRegenerationProjection,
   lastFailedTurnBefore,
@@ -499,4 +502,123 @@ test('源头修复：rewriteFailedTail 精准定位并清理原失败轮；流�
   assert.equal(visible2.some(e => e?.data?.id === 'fg-2'), false, '流式救回落位后旧尝试前景帧应一并被替换清理')
   assert.equal(visible2.some(e => e?.data?.id === 'regen-2'), false, '流式救回落位后旧 regen 载体应一并被替换清理')
   assert.equal(visible2.some(e => e?.type === 'assistant/message' && e?.data?.message?.content?.[0]?.text === '流式救回正文'), true)
+})
+
+test('回归 #1740：老存档长局在 createScopedMessages 稀疏消息下补齐缺失楼层，不丢失未压缩历史', async () => {
+  const fullMessages = [
+    { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+    { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+    { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+    { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+    { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' }
+  ]
+
+  // 仅加载末尾第 5 轮（模拟 boundedHistory.read 返回的 sparse Proxy，旧压缩截止第 2 轮落在未加载空洞中）
+  const sparseMessages = createScopedMessages(fullMessages.length, [
+    [7, fullMessages[7]],
+    [8, fullMessages[8]]
+  ])
+  const sparseChat = { id: 'chat-legacy-sparse', mode: 'story', messages: sparseMessages }
+
+  const session = makeFakeSession([
+    {
+      type: 'user/message',
+      surfaceOp: 'append',
+      data: {
+        id: 'cp-legacy-sparse',
+        role: 'user',
+        source: { kind: 'compact-checkpoint', compactionId: 'cmp-sparse' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【第 1–2 轮剧情摘要】\n前两轮已压缩。' },
+          { type: 'text', text: '</compacted-summary>' }
+        ]
+      }
+    }
+  ])
+
+  // 1. 直接投影稀疏老存档时，锚点落在未加载空洞中，必须返回 null 作为安全兜底而非仅返回摘要
+  const boundary = resolveHistoryCompactionBoundary({ chat: sparseChat, session })
+  assert.equal(boundary.source, 'legacy-session-unanchored')
+  assert.equal(boundary.cutIndex, -1)
+  assert.equal(hasUnloadedChatRows(sparseMessages, 0), true)
+  assert.equal(isUnloadedChatRow(sparseMessages[0]), true)
+  assert.equal(isUnloadedChatRow({ stub: true }), true)
+  assert.equal(isUnloadedChatRow(sparseMessages[7]), false)
+  assert.equal(projectChatHistoryMessages({ chat: sparseChat, session }), null, '未加载空洞下不可静默丢弃未压缩历史')
+
+  // 无压缩且 startIndex=0 但包含稀疏空洞时，同样必须返回 null
+  assert.equal(projectChatHistoryMessages({ chat: sparseChat, session: makeFakeSession() }), null)
+
+  // 2. 通过 foreground-orchestration-strategies 执行完整请求编排，验证强制从 startIndex=0 补齐并投影全部未压缩历史
+  let requestedStartIndex = null
+  let requestedMissingIndices = []
+  const strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({
+        frame: {
+          kind: 'foreground',
+          frameId: 'frame-sparse-6',
+          operationId: 'op-sparse-6',
+          turn: 6,
+          userInput: { sourceText: '第6轮输入', projectedText: '第6轮输入' },
+          contributions: [],
+          source: {}
+        }
+      }),
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook']),
+      readRequestHistoryChat: async (_sessionId, currentChat, _sess, startIndex = 0) => {
+        requestedStartIndex = startIndex
+        const indices = []
+        for (let i = startIndex; i < currentChat.messages.length; i += 1) {
+          if (isUnloadedChatRow(currentChat.messages[i])) indices.push(i)
+        }
+        requestedMissingIndices = indices
+        const merged = currentChat.messages.slice()
+        for (const idx of indices) merged[idx] = fullMessages[idx]
+        return { ...currentChat, messages: merged }
+      }
+    }
+  })
+
+  const currentInput = textMsg('user', '第6轮输入', { id: 'u6', source: { kind: 'user' } })
+  await strategies.prepareStep({
+    sessionId: 'session-test',
+    chat: sparseChat,
+    payload: { turn: 6, step: 1, messages: [currentInput], agent: { session } },
+    decision: { kind: 'enter', messages: [currentInput] },
+    requestId: 'req-sparse-6'
+  })
+
+  assert.equal(requestedStartIndex, 0, 'legacy-session-unanchored 且含稀疏空洞时必须从 0 补齐')
+  assert.deepEqual(requestedMissingIndices, [0, 1, 2, 3, 4, 5, 6], '应识别所有稀疏空洞索引')
+
+  const projectedRequest = strategies.projectRequest({
+    sessionId: 'session-test',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: [
+      textMsg('system', '系统提示词', { id: 'sys-6', source: { kind: 'system-prompt' } }),
+      currentInput
+    ]
+  })
+
+  const texts = projectedRequest.messages.map(m => m.content.map(b => b.text).join('\n'))
+  assert.equal(texts.some(t => t.includes('前两轮已压缩')), true, '应包含旧压缩摘要')
+  assert.equal(texts.some(t => t === '第2轮正文'), false, '已压缩的第2轮不应重复发送')
+  assert.equal(texts.some(t => t === '第3轮正文'), true, '第3轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第4轮正文'), true, '第4轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第5轮正文'), true, '第5轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第6轮输入'), true, '本轮输入必须保留')
 })

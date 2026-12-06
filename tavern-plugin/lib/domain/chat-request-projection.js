@@ -42,6 +42,19 @@ function contentText(message) {
     .trim()
 }
 
+export function isUnloadedChatRow(row) {
+  return !row || row.stub === true
+}
+
+export function hasUnloadedChatRows(messages, startIndex = 0) {
+  if (!Array.isArray(messages)) return false
+  const from = Math.max(0, Number(startIndex) || 0)
+  for (let i = from; i < messages.length; i += 1) {
+    if (isUnloadedChatRow(messages[i])) return true
+  }
+  return false
+}
+
 function isHiddenRow(row) {
   return row?.tavernHidden === true || row?.is_hidden === true || row?.hidden === true
 }
@@ -316,9 +329,14 @@ export function projectChatHistoryMessages({
   const boundary = resolveHistoryCompactionBoundary({ chat, session })
   const startIndex = Math.max(0, Math.min(messages.length, boundary.startIndex))
 
-  // 若截断点之后存在未加载的分页 stub，避免静默漏楼层
-  for (let i = startIndex; i < messages.length; i += 1) {
-    if (messages[i]?.stub) return null
+  // 若存在压缩摘要但未能锚定截断点，且前置消息含未加载的稀疏空洞或分页 stub，不可静默丢失未压缩历史
+  if (boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedChatRows(messages, 0)) {
+    return null
+  }
+
+  // 若截断点之后存在未加载的分页 stub 或稀疏空洞，避免静默漏楼层
+  if (hasUnloadedChatRows(messages, startIndex)) {
+    return null
   }
 
   const excludedIndices = new Set()
