@@ -1626,6 +1626,7 @@ function clipReplayCore() {
                 publish();
                 return dispose;
             }, "dsh-tavern: view tab catalog");
+            ctx.effect(function () { return installTavernHostSessionHeaderViewTabs({ slots: slots, ui: DshUi, reactDom: ReactDOM }); }, "dsh-tavern: host session header view tabs");
             ctx.effect(function () { return installTavernViewTabLayout({ document: document, slots: slots }); }, "dsh-tavern: view tab layout");
 			const signals = ctx.tavernSessionSignals;
 			if (!signals || typeof signals.subscribe !== "function") throw new Error((globalThis.__dshTavernT?.("main.38b601a9") ?? "DSH Tavern Remote 状态流不可用"));

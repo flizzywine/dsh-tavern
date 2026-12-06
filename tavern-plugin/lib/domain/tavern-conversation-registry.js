@@ -507,5 +507,35 @@ export function createTavernConversationRegistry(options = {}) {
     return { deleted: true }
   }
 
-  return { links, resolve, resolveReadOnly, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
+  async function rebindSession(chat, oldSessionId, newSessionId) {
+    const chatId = str(chat?.id)
+    const oldId = str(oldSessionId)
+    const nextId = str(newSessionId)
+    if (!chatId || !nextId) throw new Error('换绑会话缺少有效编号')
+    missing.delete(nextId)
+    await store.updateLinks(function (value) {
+      const current = Object.assign({}, normalizeLinks(value))
+      let changed = false
+      if (oldId && oldId !== nextId && current[oldId] === chatId) {
+        delete current[oldId]
+        changed = true
+      }
+      if (current[nextId] !== chatId) {
+        current[nextId] = chatId
+        changed = true
+      }
+      return changed ? current : undefined
+    })
+    await store.updateIndex(index => {
+      const rows = chatRows(index)
+      const pos = rows.findIndex(item => item && str(item.id) === chatId)
+      if (pos < 0) return { ...index, chats: rows.concat([chatSummary(chat)]) }
+      const nextRows = rows.slice()
+      nextRows[pos] = { ...chatSummary(chat, rows[pos]), sessionId: nextId }
+      return { ...index, chats: nextRows }
+    })
+    return chat
+  }
+
+  return { links, resolve, resolveReadOnly, resolveState, resolveSceneImageState, resolveBackgroundConfig, publish, rebindSession, sync, list, backfillPreviews, touch, remove, recoverUnlisted }
 }

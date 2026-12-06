@@ -4057,6 +4057,11 @@ body.dsh-tavern-shell-active [class*="_headerUtilities"]:has(.dsh-tavern-header-
    皮肤加高了标签内边距后它会浮到标签文字上方，这里让它与标签垂直居中。 */
 body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] { align-self: center; }
 body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class*="_viewsMore"] { margin-top: 0; }
+.dsh-tavern_viewsMoreAnchor { flex: none; }
+.dsh-tavern_viewsMore { width: 22px; height: 22px; margin-top: -3px; padding: 0; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern_viewsMoreActive { color: var(--dsw-alias-state-business-primary); }
+.dsh-tavern_viewsMore[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-tavern_viewsMoreMenu { width: 288px; max-width: calc(100vw - 24px); }
 .dsh-tavern-header-items {
   /* 尺寸走变量：手机和图标模式只改变量，不用和宿主规则比特异性。 */
   --dsh-tavern-header-button: 32px; --dsh-tavern-header-gap: 2px;
@@ -4343,8 +4348,10 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] {
-    flex-wrap: nowrap; min-width: 0;
+    flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; gap: 0 16px;
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"]::-webkit-scrollbar { display: none; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { flex: none; min-height: 36px; padding-bottom: 6px; }
   html.dsh-tavern-play-fullscreen body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) svg { display: block; flex-shrink: 0; }
@@ -5089,9 +5096,11 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 /* 窄屏手机上默认的 5 个视图标签要放得下：收紧标签间距，仍可左右滑动。 */
 @media (max-width: 430px) {
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] { gap: 12px; }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] { gap: 0 14px; }
 }
 @media (max-width: 380px) {
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] { gap: 10px; }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] { gap: 0 12px; }
 }
 
 /* 手机外壳兜底：移动插件（Pocket / dsh-web-mobile）与 DSH 0.2.2 抽屉（data-sidebar-drawer）

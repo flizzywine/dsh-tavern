@@ -2,10 +2,50 @@ import { TIMELINE_MEMBERS, participantOf } from './background-members.js'
 const path = 'background-session-retirement.json'
 
 /** Native Session logs remain readable; only retired Tavern workers lose discovery/reuse. */
-export function createBackgroundSessionRetirement(store, { readState, isRunning } = {}) {
+export function createBackgroundSessionRetirement(store, { readState, isRunning, retainPerParent = 2, purgeSessions = null } = {}) {
   async function records() { return (await store.readJson(path)) || {} }
   // Recorded retirements, kept in memory for synchronous readers (the catalog view).
   const known = new Set()
+  const keepCount = Number.isSafeInteger(retainPerParent) && retainPerParent >= 0 ? retainPerParent : 2
+  async function prune(parentId = '') {
+    if (typeof purgeSessions !== 'function') return { removed: [], deferred: [], missing: [] }
+    const all = await records()
+    const byParent = new Map()
+    for (const [id, entry] of Object.entries(all)) {
+      if (!entry || typeof entry !== 'object' || entry.purgedAt) continue
+      const owner = String(entry.parentId || '')
+      if (!owner || (parentId && owner !== parentId)) continue
+      if (isRunning?.(id) === true) continue
+      let list = byParent.get(owner)
+      if (!list) { list = []; byParent.set(owner, list) }
+      list.push({ id, retiredAt: Number(entry.retiredAt) || 0 })
+    }
+    const excess = []
+    for (const list of byParent.values()) {
+      if (list.length <= keepCount) continue
+      list.sort((a, b) => b.retiredAt - a.retiredAt)
+      for (let i = keepCount; i < list.length; i++) excess.push(list[i].id)
+    }
+    if (!excess.length) return { removed: [], deferred: [], missing: [] }
+    const result = await purgeSessions(excess)
+    const handled = new Set([...(result?.removed || []), ...(result?.deferred || []), ...(result?.missing || [])])
+    if (handled.size) {
+      const now = Date.now()
+      await store.updateJson(path, old => {
+        if (!old || typeof old !== 'object') return undefined
+        let changed = false
+        const next = { ...old }
+        for (const id of handled) {
+          if (next[id] && !next[id].purgedAt) {
+            next[id] = { ...next[id], purgedAt: now }
+            changed = true
+          }
+        }
+        return changed ? next : undefined
+      })
+    }
+    return result || { removed: [], deferred: [], missing: [] }
+  }
   return {
     async load() { for (const id of Object.keys(await records())) known.add(id) },
     ids() { return known },
@@ -15,6 +55,7 @@ export function createBackgroundSessionRetirement(store, { readState, isRunning 
       await store.updateJson(path, old => ({ ...old, [id]: { parentId, retiredAt: Date.now() } }))
       known.add(id)
     },
+    prune,
     async filter(rows, parentId) {
       const retired = await records()
       // Older releases did not record retirement. Fold only explicitly terminal,

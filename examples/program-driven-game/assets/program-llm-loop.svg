@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 228" width="760" height="228" role="img" aria-label="程序与 LLM 双向交互核心原理图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c-prog:#38bdf8; --c-llm:#f472b6; --c-inj:#34d399; --c-tool:#fbbf24; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c-prog:#0284c7; --c-llm:#db2777; --c-inj:#059669; --c-tool:#d97706; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <defs>
+    <marker id="l-inj" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c-inj)"/></marker>
+    <marker id="l-tool" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c-tool)"/></marker>
+  </defs>
+
+  <rect width="760" height="228" rx="18" fill="var(--bg)" stroke="var(--border)"/>
+
+  <!-- 左侧：程序 -->
+  <rect x="34" y="60" width="186" height="108" rx="16" fill="var(--card)" stroke="var(--c-prog)" stroke-width="2"/>
+  <text x="127" y="96" text-anchor="middle" font-size="16" font-weight="800" fill="var(--fg)">⚙️ 程序</text>
+  <text x="127" y="121" text-anchor="middle" font-size="12" fill="var(--c-prog)" font-weight="700">世界规则 · 唯一真相源</text>
+  <text x="127" y="144" text-anchor="middle" font-size="11.5" fill="var(--muted)">0 Token 模拟复杂世界</text>
+
+  <!-- 右侧：LLM -->
+  <rect x="540" y="60" width="186" height="108" rx="16" fill="var(--card)" stroke="var(--c-llm)" stroke-width="2"/>
+  <text x="633" y="96" text-anchor="middle" font-size="16" font-weight="800" fill="var(--fg)">✨ LLM</text>
+  <text x="633" y="121" text-anchor="middle" font-size="12" fill="var(--c-llm)" font-weight="700">语义理解 · 角色演出</text>
+  <text x="633" y="144" text-anchor="middle" font-size="11.5" fill="var(--muted)">专注对话与轻小说叙事</text>
+
+  <!-- 上弧线：程序 -> LLM（注入） -->
+  <path d="M 224 88 C 306 34, 454 34, 534 88" fill="none" stroke="var(--c-inj)" stroke-width="2.8" marker-end="url(#l-inj)"/>
+  <rect x="268" y="18" width="224" height="46" rx="11" fill="var(--card)" stroke="var(--c-inj)" stroke-width="1.4"/>
+  <text x="380" y="38" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c-inj)">① 程序通过「注入」通知 LLM</text>
+  <text x="380" y="55" text-anchor="middle" font-size="11.5" fill="var(--muted)">时间推进 · 日程/约定到点 · 体感变化</text>
+
+  <!-- 下弧线：LLM -> 程序（工具调用） -->
+  <path d="M 536 140 C 454 194, 306 194, 226 140" fill="none" stroke="var(--c-tool)" stroke-width="2.8" marker-end="url(#l-tool)"/>
+  <rect x="268" y="164" width="224" height="46" rx="11" fill="var(--card)" stroke="var(--c-tool)" stroke-width="1.4"/>
+  <text x="380" y="184" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c-tool)">② LLM 通过「工具调用」调用程序</text>
+  <text x="380" y="201" text-anchor="middle" font-size="11.5" fill="var(--muted)">记下约定 · 汇报剧情达成 · 改变状态</text>
+</svg>

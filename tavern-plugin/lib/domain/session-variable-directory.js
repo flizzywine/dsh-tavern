@@ -1,5 +1,5 @@
 import { promptSection } from './prompt-section.js'
-import { sessionEvents, appendSessionEvent } from './session-events.js'
+import { appendSessionEvent, sessionScanState } from './session-events.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -9,7 +9,8 @@ export const PROMPT_PROSE = Object.freeze({
 
 const name = 'tavern:variable-directory'
 export function sessionVariableDirectorySection(session) {
-  const event = sessionEvents(session).find(event => event.type === 'user/message' && event.data?.id === 'tavern-variable-directory:' + session.id)
+  if (!session) return null
+  const event = sessionScanState(session).variableDirectoryById.get('tavern-variable-directory:' + session.id)
   return event?.data?.source?.sections?.find(section => section.name === name) || null
 }
 
@@ -19,7 +20,9 @@ export function sessionVariableDirectorySection(session) {
  * be frozen before the session's first request; later stat_data never adds it.
  */
 export function variableDirectoryOpen(session) {
-  return !sessionVariableDirectorySection(session) && !sessionEvents(session).some(event => event.type === 'request/header')
+  if (!session) return true
+  const scan = sessionScanState(session)
+  return !sessionVariableDirectorySection(session) && !scan.hasRequestHeader
 }
 
 /** Freeze discovery once; current values remain available through the read tool. */

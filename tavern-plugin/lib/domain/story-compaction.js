@@ -1,5 +1,5 @@
 import { promptSection } from './prompt-section.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEvents, sessionSurfaceEvents } from './session-events.js'
 import { isPluginSource, isProducerSource } from './message-source.js'
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
 
@@ -91,13 +91,9 @@ function storyUnits(message) {
 }
 
 function surfaceMessages(session) {
-  const nodes = session?.surface?.nodes
-  if (!nodes) return []
-  const bySeq = typeof session.eventAt === 'function' ? null : new Map(sessionEvents(session).map(event => [event.seq, event]))
-  return [...nodes].flatMap(seq => {
-    const event = bySeq ? bySeq.get(seq) : session.eventAt(seq)
-    return event?.type === 'user/message' ? [event.data] : event?.type === 'assistant/message' ? [event.data.message] : []
-  })
+  return sessionSurfaceEvents(session).flatMap(event =>
+    event?.type === 'user/message' ? [event.data] : event?.type === 'assistant/message' ? [event.data.message] : []
+  )
 }
 
 /**

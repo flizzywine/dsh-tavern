@@ -3,7 +3,7 @@ import {bubbleInjection,bubbleInstructionPreview,bubbleRosterAddendum,bubbleRost
 import {judgeEnabled} from './engine-judge.js'
 import {recallFigures} from './figure-recall.js'
 import {figureJudgeId,selectJudgeRecall} from './stage-judge-recall.js'
-import {completedCompactionEpoch,sessionEvents} from './session-events.js'
+import {completedCompactionEpoch,sessionScanState} from './session-events.js'
 import {estimateDirectorTokens} from './stage-director-tokens.js'
 import {managedForegroundEntries,managedPromptSections} from './mod-system-prompt-adapter.js'
 import {promptSection} from './prompt-section.js'
@@ -50,7 +50,7 @@ export const FOREGROUND_CAPABILITY_UPDATE='foregroundCapabilityUpdate'
 // or compacted update is told again), or, with live false, the latest one in the whole session.
 function toldRecord(native,prefix,live) {
   const record=live ? liveContextUpdate(native,FOREGROUND_CAPABILITY_UPDATE)
-    : sessionEvents(native).filter(event=>event.type==='user/message').map(event=>event.data?.source?.trace?.[FOREGROUND_CAPABILITY_UPDATE]).findLast(row=>row?.prefix===prefix)
+    : sessionScanState(native).capabilityUpdatesByPrefix.get(prefix)
   return record?.schemaVersion===1 && record.prefix===prefix ? record : undefined
 }
 
@@ -109,8 +109,11 @@ export function createForegroundCapabilities({session,readConfig,render,save,mod
   let active=true
   const assertCurrent=()=>{if(!active)throw Object.assign(new Error('Stage presentation unavailable'),{code:'STAGE_UNAVAILABLE'})}
   const pending=new Map(),accepted=new Map()
-  const roundKey = (chat,epoch,native) => JSON.stringify([chat.id,chat.sessionId,epoch,
-    sessionEvents(native).findLast(event=>event.type==='turn/start')?.data?.turn ?? chat.messages?.at(-1)?.turn ?? 0])
+  const roundKey = (chat,epoch,native) => {
+    const scan = native ? sessionScanState(native) : null
+    return JSON.stringify([chat.id,chat.sessionId,epoch,
+      scan?.anyTurn ? scan.lastTurn : (chat.messages?.at(-1)?.turn ?? 0)])
+  }
   // Speakers a recompute keeps: every speaker this session's model was told about that the card still has.
   const carried=(chat,old,config)=>{
     if(old?.sessionId!==chat.sessionId)return []

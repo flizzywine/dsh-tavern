@@ -5,7 +5,7 @@ import { legacyMessageUid } from './message-uid.js'
 import { projectPlayerContent } from './player-input-content.js'
 import { promptSection, promptSectionBody } from './prompt-section.js'
 import { hasProviderContent } from './provider-message-content.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents, sessionScanState } from './session-events.js'
 import { sessionStablePrefixSections, stableSectionBody } from './session-stable-prefix.js'
 import { inputKind, isTurnInput } from './session-turn-input.js'
 import { STORY_SUMMARY_NOTE, storySummaryVolumes } from './story-compaction.js'
@@ -199,15 +199,13 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
 
   // 2. 老存档只读兼容：从 session.surface.nodes 读取最后一个压缩检查点
   const nodes = Array.isArray(session?.surface?.nodes) ? session.surface.nodes : []
-  if (nodes.length === 0) {
+  if (nodes.length === 0 || !sessionScanState(session).hasCompactionCheckpoint) {
     return { source: 'none', summaryMessage: null, startIndex: 0, cutIndex: -1, throughTurn: null }
   }
-  const events = sessionEvents(session)
-  const bySeq = new Map(events.filter(event => Number.isSafeInteger(Number(event?.seq))).map(event => [Number(event.seq), event]))
   let checkpointEvent = null
   let checkpointNodeIdx = -1
   for (let i = nodes.length - 1; i >= 0; i -= 1) {
-    const event = bySeq.get(Number(nodes[i]))
+    const event = sessionEventAt(session, nodes[i])
     if (isCompactionCheckpoint(event)) {
       checkpointEvent = event
       checkpointNodeIdx = i
@@ -232,6 +230,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 路径 B：无轮号旧总览，从 compaction/summary 的 shadowedSeqs 定位并扣减 <recent_transcript> 原文轮数
   const carriedRounds = countTranscriptRounds(checkpointData)
   if (cutIndex < 0) {
+    const events = sessionEvents(session)
     const summaryEvent = events.findLast(event =>
       event?.type === 'compaction/summary' &&
       str(event.data?.compactionId) === str(checkpointData?.source?.compactionId)
@@ -241,7 +240,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
       : (Array.isArray(checkpointEvent.sourceEventSeqs) ? checkpointEvent.sourceEventSeqs : [])
     let lastShadowedAssistantIdx = -1
     for (let i = shadowedSeqs.length - 1; i >= 0; i -= 1) {
-      const ev = bySeq.get(Number(shadowedSeqs[i]))
+      const ev = sessionEventAt(session, shadowedSeqs[i])
       if (ev?.type !== 'assistant/message') continue
       const evStoryTurn = Number(ev.data?.message?.source?.tavernStoryTurn || ev.data?.turn)
       lastShadowedAssistantIdx = findAssistantIndexByTurn(messages, evStoryTurn)
@@ -258,7 +257,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 路径 C：兜底从 checkpoint 之后首条未压缩玩家消息反推
   if (cutIndex < 0 && checkpointNodeIdx >= 0) {
     for (let i = checkpointNodeIdx + 1; i < nodes.length; i -= -1) {
-      const ev = bySeq.get(Number(nodes[i]))
+      const ev = sessionEventAt(session, nodes[i])
       if (ev?.type === 'user/message' && inputKind(ev.data) === 'player') {
         const text = contentText(ev.data)
         const userIdx = messages.findIndex(row => row && !row.stub && row.role === 'user' &&

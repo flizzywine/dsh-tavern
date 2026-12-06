@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
-import { appendSessionEvent, COMPACTION_OPEN_MESSAGE, compactionOpen, markSurfaceEditTurn, openTurnStep, sessionEvents, sessionEventData, surfaceReplacementRange } from './session-events.js'
+import { appendSessionEvent, COMPACTION_OPEN_MESSAGE, markSurfaceEditTurn, sessionEventAt, sessionEvents, sessionEventData, sessionScanState, surfaceReplacementRange } from './session-events.js'
 import { agentForSession } from './agent-lookup.js'
 
 /** Commit a replacement against the current surface, never the raw history.
@@ -16,25 +16,27 @@ export function replaceSessionSurface(session, type, data, { start, end, sourceE
 /** A synchronous batch owns all its appends. Never retain this index across
  * awaits or external session mutations; each new batch takes a fresh snapshot.
  */
-export function createSessionSurfaceMutator(session, events = sessionEvents(session)) {
-  const bySeq = new Map()
-  const replacements = new Map()
+export function createSessionSurfaceMutator(session, events) {
+  const hasExplicitEvents = events !== undefined
+  const baseScan = hasExplicitEvents ? sessionScanState(events) : sessionScanState(session)
+  const addedBySeq = new Map()
+  const addedReplacements = new Map()
   // Which turn and step are open, and the highest turn and step numbers used, kept up
   // to date from this batch's own appends, so a write never copies the whole log
   // again (restoring n messages stays O(n)).
-  let open = openTurnStep(events)
-  let compacting = compactionOpen(events)
-  let anyTurn = false
-  let lastTurn = 0
-  const lastStep = new Map()
+  let open = { turn: baseScan.openTurn, step: baseScan.openStep }
+  let compacting = baseScan.compactionOpen
+  let anyTurn = baseScan.anyTurn
+  let lastTurn = baseScan.lastTurn
+  const addedLastStep = new Map()
+  const lastStepOf = turn => Math.max(baseScan.lastStep.get(turn) || 0, addedLastStep.get(turn) || 0)
   function count(event) {
     if (event.type === 'turn/start') { anyTurn = true; lastTurn = Math.max(lastTurn, Number(event.data?.turn) || 0) }
     else if (event.type === 'step/start') {
       const turn = event.data?.turn
-      lastStep.set(turn, Math.max(lastStep.get(turn) || 0, Number(event.data?.step) || 0))
+      addedLastStep.set(turn, Math.max(lastStepOf(turn), Number(event.data?.step) || 0))
     }
   }
-  events.forEach(count)
   function track(event) {
     count(event)
     if (event.type === 'turn/start') open = { turn: event.data?.turn ?? null, step: null }
@@ -46,15 +48,26 @@ export function createSessionSurfaceMutator(session, events = sessionEvents(sess
   }
   function remember(event) {
     if (!event) return
-    bySeq.set(event.seq, event)
+    addedBySeq.set(event.seq, event)
     if (event.surfaceOp?.op !== 'replace') return
     const id = event.data?.message?.id || event.data?.id
-    if (!replacements.has(event.type)) replacements.set(event.type, new Map())
-    const ids = replacements.get(event.type)
+    if (!addedReplacements.has(event.type)) addedReplacements.set(event.type, new Map())
+    const ids = addedReplacements.get(event.type)
     if (!ids.has(id)) ids.set(id, [])
     ids.get(id).push(event)
   }
-  events.forEach(remember)
+  function hasEventSeq(seq) {
+    if (addedBySeq.has(seq)) return true
+    if (hasExplicitEvents) return sessionEventAt(events, seq) !== undefined
+    return sessionEventAt(session, seq) !== undefined
+  }
+  function priorReplacements(type, id) {
+    const base = baseScan.replacements.get(type)?.get(id)
+    const added = addedReplacements.get(type)?.get(id)
+    if (!base) return added || []
+    if (!added) return base
+    return [...base, ...added]
+  }
   function write(type, data, intent) {
     const event = appendSessionEvent(session, type, data, intent)
     const stored = typeof event === 'number' ? (session.eventAt?.(event) ?? session.events?.[event]) : event
@@ -75,7 +88,7 @@ export function createSessionSurfaceMutator(session, events = sessionEvents(sess
     const turn = open.turn ?? lastTurn + 1
     const opensTurn = open.turn === null
     if (opensTurn && compacting) throw new Error(COMPACTION_OPEN_MESSAGE)
-    const step = opensTurn ? 1 : (lastStep.get(turn) || 0) + 1
+    const step = opensTurn ? 1 : lastStepOf(turn) + 1
     if (opensTurn) { markSurfaceEditTurn(session, turn); write('turn/start', { turn }) }
     write('step/start', { turn, step })
     try {
@@ -102,7 +115,7 @@ export function createSessionSurfaceMutator(session, events = sessionEvents(sess
     const normalized = sessionEventData(session, type, data)
     const adoptsStep = misplaced(type, data)
     if (id) {
-      const prior = (replacements.get(type)?.get(id) || []).find(event => isDeepStrictEqual(event.sourceEventSeqs, sourceEventSeqs))
+      const prior = priorReplacements(type, id).find(event => isDeepStrictEqual(event.sourceEventSeqs, sourceEventSeqs))
       if (prior) {
         const range = surfaceReplacementRange(prior.surfaceOp)
         const same = adoptsStep ? sameWithoutPlacement(prior.data, normalized) : isDeepStrictEqual(prior.data, normalized)
@@ -121,7 +134,7 @@ export function createSessionSurfaceMutator(session, events = sessionEvents(sess
     const referenced = new Set(Array.isArray(sourceEventSeqs) ? sourceEventSeqs : [])
     // 两种失败要分开说：范围里混进了没被引用的消息，还是引用了日志里已经不存在的来源。
     // 合并成一句话时调用方只能看到「缺少有效的来源引用」，误以为是宿主能力问题。
-    if (!Array.isArray(sourceEventSeqs) || sourceEventSeqs.some(seq => !Number.isSafeInteger(seq) || !bySeq.has(seq))) {
+    if (!Array.isArray(sourceEventSeqs) || sourceEventSeqs.some(seq => !Number.isSafeInteger(seq) || !hasEventSeq(seq))) {
       throw new Error('消息替换引用了日志里已经不存在的来源，请按当前消息面重试')
     }
     if (targets.some(seq => !referenced.has(seq))) throw new Error('替换范围里混进了这次没有引用的消息，请按当前消息面重试')

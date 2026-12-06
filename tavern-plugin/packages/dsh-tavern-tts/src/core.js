@@ -7,6 +7,9 @@ export class TtsError extends Error {
   constructor(code, status) { super(code); this.code = code; this.status = status; this.retryable = status ? status === 408 || status === 429 || status >= 500 : ['TIMEOUT', 'SERVICE_OFFLINE'].includes(code) }
 }
 export function fail(code, status) { throw new TtsError(code, status) }
+// A refusal whose reason is our own sentence about what the player typed (which field, how to fix it): the control route
+// shows `userMessage` as it is, and logs only the code (the sentence may quote the typed text).
+export function failSaying(code, userMessage) { throw Object.assign(new TtsError(code), {userMessage}) }
 // One safe presentation boundary for control errors and asynchronous synthesis jobs; the messages live in the protocol.
 const managedServiceMessages = new Map([
   ['SERVICE_NOT_FOUND','找不到该服务，请刷新服务列表。'],

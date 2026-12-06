@@ -16,7 +16,7 @@
 //   placeholder, disabled, className, wide (spans both columns of a InlineGrid), title, controlRef, controlClassName,
 //   trail (small nodes after the value: a 「已修改」 tag, a reset button)
 //   text:   maxLength, trim (default true), multiline (wraps in the value column; one paragraph, Enter saves), lines (with
-//           multiline: keeps line breaks — Shift+Enter starts a new line, Enter still saves), count (with multiline +
+//           multiline: keeps line breaks — Enter starts a new line, Ctrl/Cmd+Enter or blur saves), count (with multiline +
 //           maxLength: a quiet 「n/max」 only near the limit)
 //   number: unit (text after the value), min, max, step (↑ / ↓), integer, optional (empty commits null)
 //   menu:   options [{value, label, title?, group?}] — consecutive options with the same `group` sit under that quiet heading
@@ -227,6 +227,7 @@ function InlineText(p) {
     }
     const step = dir => { const n = Number(draft); if (!Number.isFinite(n)) return; let v = n + dir * (p.step || 1); if (p.min !== undefined) v = Math.max(p.min, v); if (p.max !== undefined) v = Math.min(p.max, v); setDraft(String(+v.toFixed(6))); p.report(""); };
     const keys = event => {
+        if (event.isComposing || event.keyCode === 229) return;
         if (event.key === "Enter") { event.preventDefault(); if (commit() && event.currentTarget && event.currentTarget.blur) event.currentTarget.blur(); }
         else if (event.key === "Escape" && (draft !== last.current || p.error)) { event.stopPropagation(); event.preventDefault(); cancelled.current = true; setDraft(last.current); p.report(""); if (event.currentTarget && event.currentTarget.blur) event.currentTarget.blur(); }
         else if (number && (event.key === "ArrowUp" || event.key === "ArrowDown")) { event.preventDefault(); step(event.key === "ArrowUp" ? 1 : -1); }
@@ -234,7 +235,7 @@ function InlineText(p) {
     // `multiline` (text only) — a paragraph that wraps inside the value
     // column instead of scrolling sideways: a borderless text area that grows with its text (the same mirrored span sizes
     // it). It stays one paragraph: Enter saves like the one-line box, typed / pasted line breaks become spaces.
-    // `lines` keeps line breaks (a 演出风格 text); Shift+Enter adds one.
+    // `lines` keeps line breaks (世界书内容、人物卡长文本等): Enter 正常换行，Ctrl/Cmd+Enter 或失焦保存。
     // `count` (with maxLength) shows a quiet 「n/max」 under the text only
     // once the draft reaches 90% of the limit.
     const count = p.count && p.maxLength && draft.length >= p.maxLength * 0.9 ? h("span", { className: "fork-inline-count", "aria-live": "polite", "data-full": draft.length >= p.maxLength || undefined }, draft.length + "/" + p.maxLength) : null;
@@ -243,7 +244,7 @@ function InlineText(p) {
             value: draft, placeholder: p.placeholder, maxLength: p.maxLength, spellCheck: false, autoComplete: "off",
             disabled: p.disabled, title: p.title, "aria-label": p.name, "aria-invalid": p.error ? true : undefined, "aria-describedby": p.error ? p.errorId : undefined, "data-fork-draft": draft !== last.current || undefined,
             onFocus: () => { focused.current = true; }, onChange: event => { setDraft(p.lines ? event.target.value.replace(/\r\n?/g, "\n") : event.target.value.replace(/\s*[\r\n]+\s*/g, " ")); p.report(""); },
-            onKeyDown: event => { if (p.lines && event.key === "Enter" && event.shiftKey) return; keys(event); },
+            onKeyDown: event => { if (p.lines && event.key === "Enter" && !event.ctrlKey && !event.metaKey) return; keys(event); },
             onBlur: () => { focused.current = false; if (cancelled.current) { cancelled.current = false; return; } commit(); } })), count);
     // `secret` masks the value (a password box) and the sizing mirror only counts it.
     return h(React.Fragment, null,

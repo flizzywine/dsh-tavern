@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 224" width="760" height="224" role="img" aria-label="同一角色 LLM 复用手机工具示意图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c1:#f472b6; --c2:#34d399; --c3:#38bdf8; --c4:#fbbf24; --c5:#a78bfa; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c1:#db2777; --c2:#059669; --c3:#0284c7; --c4:#d97706; --c5:#6d28d9; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <defs>
+    <marker id="t1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c2)"/></marker>
+    <marker id="t2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c3)"/></marker>
+    <marker id="t3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c4)"/></marker>
+    <marker id="t4" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c5)"/></marker>
+  </defs>
+
+  <rect width="760" height="224" rx="16" fill="var(--bg)" stroke="var(--border)"/>
+
+  <!-- 左侧：同一个角色 LLM -->
+  <rect x="26" y="42" width="204" height="140" rx="16" fill="var(--card)" stroke="var(--c1)" stroke-width="2"/>
+  <text x="128" y="76" text-anchor="middle" font-size="15" font-weight="800" fill="var(--fg)">✨ 同一个角色 LLM</text>
+  <text x="128" y="100" text-anchor="middle" font-size="12" fill="var(--c1)" font-weight="700">无需单开“手机 Agent”</text>
+  <text x="128" y="126" text-anchor="middle" font-size="11.5" fill="var(--muted)">• 共享同一份记忆与人格</text>
+  <text x="128" y="146" text-anchor="middle" font-size="11.5" fill="var(--muted)">• 线上线下剧情无缝衔接</text>
+  <text x="128" y="166" text-anchor="middle" font-size="11.5" fill="var(--muted)">• 省去跨 Agent 同步成本</text>
+
+  <!-- 中间：4 条工具/输出分支 -->
+  <path d="M 230 82 C 276 82, 276 44, 320 44" fill="none" stroke="var(--c5)" stroke-width="2" marker-end="url(#t4)"/>
+  <path d="M 230 102 C 276 102, 276 92, 320 92" fill="none" stroke="var(--c2)" stroke-width="2" marker-end="url(#t1)"/>
+  <path d="M 230 124 C 276 124, 276 138, 320 138" fill="none" stroke="var(--c3)" stroke-width="2" marker-end="url(#t2)"/>
+  <path d="M 230 146 C 276 146, 276 184, 320 184" fill="none" stroke="var(--c4)" stroke-width="2" marker-end="url(#t3)"/>
+
+  <!-- 4 个能力胶囊 -->
+  <rect x="328" y="26" width="166" height="36" rx="9" fill="var(--card)" stroke="var(--c5)" stroke-width="1.3"/>
+  <text x="411" y="49" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">🗣️ 直接输出正文</text>
+
+  <rect x="328" y="74" width="166" height="36" rx="9" fill="var(--card)" stroke="var(--c2)" stroke-width="1.3"/>
+  <text x="411" y="97" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">💬 工具：发微信消息</text>
+
+  <rect x="328" y="120" width="166" height="36" rx="9" fill="var(--card)" stroke="var(--c3)" stroke-width="1.3"/>
+  <text x="411" y="143" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">📷 工具：发朋友圈</text>
+
+  <rect x="328" y="166" width="166" height="36" rx="9" fill="var(--card)" stroke="var(--c4)" stroke-width="1.3"/>
+  <text x="411" y="189" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">❤️ 工具：点赞/评论</text>
+
+  <!-- 连接到右侧对应 UI 界面 -->
+  <path d="M 494 44 L 544 44" stroke="var(--c5)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#t4)"/>
+  <path d="M 494 92 L 544 128" stroke="var(--c2)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#t1)"/>
+  <path d="M 494 138 L 544 146" stroke="var(--c3)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#t2)"/>
+  <path d="M 494 184 L 544 166" stroke="var(--c4)" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#t3)"/>
+
+  <!-- 右侧两个呈现端 -->
+  <rect x="552" y="22" width="182" height="52" rx="12" fill="var(--card)" stroke="var(--c5)" stroke-width="1.6"/>
+  <text x="643" y="45" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--fg)">📖 左侧主叙事舞台</text>
+  <text x="643" y="64" text-anchor="middle" font-size="11" fill="var(--muted)">面对面画面与对话</text>
+
+  <rect x="552" y="92" width="182" height="110" rx="12" fill="var(--card)" stroke="var(--c2)" stroke-width="1.6"/>
+  <text x="643" y="122" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c2)">📱 右侧手机界面</text>
+  <text x="643" y="146" text-anchor="middle" font-size="11.5" fill="var(--fg)">微信聊天窗 + 表情</text>
+  <text x="643" y="166" text-anchor="middle" font-size="11.5" fill="var(--fg)">朋友圈动态 / 点赞 / 评论</text>
+  <text x="643" y="188" text-anchor="middle" font-size="11" fill="var(--muted)">程序按工具自动分流呈现</text>
+</svg>
