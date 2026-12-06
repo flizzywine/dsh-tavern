@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 236" width="760" height="236" role="img" aria-label="随身手机模块工作原理示意图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c1:#38bdf8; --c2:#34d399; --c3:#f87171; --c4:#fbbf24; --c5:#f472b6; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c1:#0284c7; --c2:#059669; --c3:#dc2626; --c4:#d97706; --c5:#db2777; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <defs>
+    <marker id="p1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c1)"/></marker>
+    <marker id="p2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c2)"/></marker>
+    <marker id="p3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c3)"/></marker>
+    <marker id="p4" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c4)"/></marker>
+  </defs>
+  <rect width="760" height="236" rx="16" fill="var(--bg)" stroke="var(--border)"/>
+
+  <!-- 左侧：玩家发微信 -->
+  <rect x="20" y="72" width="136" height="92" rx="14" fill="var(--card)" stroke="var(--c1)" stroke-width="1.8"/>
+  <text x="88" y="102" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">📱 玩家发微信</text>
+  <text x="88" y="124" text-anchor="middle" font-size="12" fill="var(--muted)">即时上屏</text>
+  <text x="88" y="144" text-anchor="middle" font-size="11.5" fill="var(--c1)">支持文字 + 表情</text>
+
+  <path d="M 156 118 L 190 118" stroke="var(--c1)" stroke-width="2.2" marker-end="url(#p1)"/>
+
+  <!-- 中间：程序状态分流 -->
+  <rect x="196" y="64" width="154" height="108" rx="14" fill="var(--card)" stroke="var(--c4)" stroke-width="1.8"/>
+  <text x="273" y="94" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">⚙️ 程序查角色状态</text>
+  <text x="273" y="118" text-anchor="middle" font-size="12" fill="var(--muted)">检查林微当前日程：</text>
+  <text x="273" y="139" text-anchor="middle" font-size="12" fill="var(--c2)">清醒拿手机？</text>
+  <text x="273" y="158" text-anchor="middle" font-size="12" fill="var(--c3)">正在洗澡 / 睡着？</text>
+
+  <!-- 上分支：清醒直通 -->
+  <path d="M 350 94 C 386 94, 386 60, 420 60" fill="none" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#p2)"/>
+  <rect x="428" y="24" width="308" height="76" rx="12" fill="var(--card)" stroke="var(--c2)" stroke-width="1.6"/>
+  <text x="582" y="47" text-anchor="middle" font-size="13" font-weight="800" fill="var(--c2)">✅ 清醒态：直通 phone_reply 信道</text>
+  <text x="582" y="68" text-anchor="middle" font-size="11.5" fill="var(--fg)">LLM 调 phone_reply 连发微信 + emoji 进手机屏</text>
+  <text x="582" y="86" text-anchor="middle" font-size="11.5" fill="var(--muted)">若有现实环境旁白，自动分流至左侧主叙事舞台</text>
+
+  <!-- 下分支：洗澡/睡觉程序扣押 -->
+  <path d="M 350 144 C 386 144, 386 172, 420 172" fill="none" stroke="var(--c3)" stroke-width="2.2" marker-end="url(#p3)"/>
+  <rect x="428" y="122" width="144" height="92" rx="12" fill="var(--card)" stroke="var(--c3)" stroke-width="1.6"/>
+  <text x="500" y="145" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c3)">🚫 强行扣押消息</text>
+  <text x="500" y="166" text-anchor="middle" font-size="11.5" fill="var(--fg)">不发给 LLM（0 Token）</text>
+  <text x="500" y="185" text-anchor="middle" font-size="11.5" fill="var(--muted)">进 unread 队列</text>
+  <text x="500" y="203" text-anchor="middle" font-size="11.5" fill="var(--muted)">气泡标「未读」</text>
+
+  <path d="M 572 168 L 600 168" stroke="var(--c4)" stroke-width="2.2" marker-end="url(#p4)"/>
+
+  <rect x="606" y="122" width="130" height="92" rx="12" fill="var(--card)" stroke="var(--c4)" stroke-width="1.6"/>
+  <text x="671" y="145" text-anchor="middle" font-size="12.5" font-weight="800" fill="var(--c4)">🔔 忙完放行</text>
+  <text x="671" y="166" text-anchor="middle" font-size="11.5" fill="var(--fg)">洗完澡 / 睡醒后</text>
+  <text x="671" y="185" text-anchor="middle" font-size="11.5" fill="var(--fg)">自动送达未读</text>
+  <text x="671" y="203" text-anchor="middle" font-size="11.5" fill="var(--muted)">触发微信补回</text>
+</svg>

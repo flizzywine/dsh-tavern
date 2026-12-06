@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" width="760" height="220" role="img" aria-label="日程模块工作原理示意图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c1:#38bdf8; --c2:#34d399; --c3:#f472b6; --c4:#fbbf24; --c5:#a78bfa; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c1:#0284c7; --c2:#059669; --c3:#db2777; --c4:#d97706; --c5:#6d28d9; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <rect width="760" height="220" rx="16" fill="var(--bg)" stroke="var(--border)"/>
+
+  <text x="28" y="34" font-size="14" font-weight="800" fill="var(--fg)">📅 程序驱动的 24 小时生活作息（每日随机生成 · 0 Token 推进）</text>
+
+  <!-- 时间轴主线 -->
+  <line x1="36" y1="84" x2="724" y2="84" stroke="var(--border)" stroke-width="4" stroke-linecap="round"/>
+
+  <!-- 5 个时段卡片 -->
+  <g>
+    <circle cx="96" cy="84" r="6" fill="var(--c4)"/>
+    <rect x="34" y="102" width="124" height="58" rx="10" fill="var(--card)" stroke="var(--c4)" stroke-width="1.3"/>
+    <text x="96" y="122" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c4)">07:00–09:30</text>
+    <text x="96" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">🍳 开放厨房</text>
+    <text x="96" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">煮早茶吃早餐</text>
+  </g>
+  <g>
+    <circle cx="238" cy="84" r="6" fill="var(--c3)"/>
+    <rect x="176" y="102" width="124" height="58" rx="10" fill="var(--card)" stroke="var(--c3)" stroke-width="1.3"/>
+    <text x="238" y="122" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c3)">09:30–13:30</text>
+    <text x="238" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">🎨 客厅画架</text>
+    <text x="238" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">随机池：画稿/采买</text>
+  </g>
+  <g>
+    <circle cx="380" cy="84" r="6" fill="var(--c1)"/>
+    <rect x="318" y="102" width="124" height="58" rx="10" fill="var(--card)" stroke="var(--c1)" stroke-width="1.3"/>
+    <text x="380" y="122" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c1)">13:30–17:30</text>
+    <text x="380" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">☕ 街角咖啡馆</text>
+    <text x="380" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">靠窗写生（生理期留家）</text>
+  </g>
+  <g>
+    <circle cx="522" cy="84" r="6" fill="var(--c2)"/>
+    <rect x="460" y="102" width="124" height="58" rx="10" fill="var(--card)" stroke="var(--c2)" stroke-width="1.3"/>
+    <text x="522" y="122" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c2)">21:30–22:15</text>
+    <text x="522" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">🛁 浴室洗澡</text>
+    <text x="522" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">反锁门 · 手机暂离</text>
+  </g>
+  <g>
+    <circle cx="664" cy="84" r="6" fill="var(--c5)"/>
+    <rect x="602" y="102" width="124" height="58" rx="10" fill="var(--card)" stroke="var(--c5)" stroke-width="1.3"/>
+    <text x="664" y="122" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c5)">22:15–07:00</text>
+    <text x="664" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="var(--fg)">🌙 林微卧室</text>
+    <text x="664" y="154" text-anchor="middle" font-size="11" fill="var(--muted)">已入睡 · 次日刷新</text>
+  </g>
+
+  <!-- 随机事件与软决策浮条 -->
+  <rect x="34" y="174" width="338" height="30" rx="8" fill="var(--card)" stroke="var(--border)"/>
+  <text x="203" y="193" text-anchor="middle" font-size="11.5" fill="var(--muted)">🚽 穿插随机生理事件：每 2–4 小时上洗手间（8 分，喝茶提前）</text>
+
+  <rect x="388" y="174" width="338" height="30" rx="8" fill="var(--card)" stroke="var(--border)"/>
+  <text x="557" y="193" text-anchor="middle" font-size="11.5" fill="var(--muted)">⏰ 全 Soft 软提醒：到点可由 LLM 调 decide_schedule 延后陪伴</text>
+</svg>

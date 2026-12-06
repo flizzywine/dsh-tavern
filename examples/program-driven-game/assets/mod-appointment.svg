@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" width="760" height="220" role="img" aria-label="约定模块工作原理示意图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c1:#f472b6; --c2:#fbbf24; --c3:#38bdf8; --c4:#34d399; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c1:#db2777; --c2:#d97706; --c3:#0284c7; --c4:#059669; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <defs>
+    <marker id="b1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c2)"/></marker>
+    <marker id="b2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c3)"/></marker>
+    <marker id="b3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c4)"/></marker>
+  </defs>
+  <rect width="760" height="220" rx="16" fill="var(--bg)" stroke="var(--border)"/>
+
+  <!-- 1. 对话约定 -->
+  <rect x="20" y="34" width="166" height="152" rx="14" fill="var(--card)" stroke="var(--c1)" stroke-width="1.8"/>
+  <text x="103" y="60" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">1. 对话达成约定</text>
+  <text x="103" y="88" text-anchor="middle" font-size="12" fill="var(--muted)">“明晚 19:00 一起</text>
+  <text x="103" y="106" text-anchor="middle" font-size="12" fill="var(--muted)">去游乐场坐摩天轮”</text>
+  <rect x="34" y="122" width="138" height="44" rx="8" fill="var(--bg)" stroke="var(--c2)"/>
+  <text x="103" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c2)">LLM 调 plan_schedule</text>
+  <text x="103" y="157" text-anchor="middle" font-size="11" fill="var(--muted)">写入时间与地点</text>
+
+  <path d="M 186 110 L 214 110" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#b1)"/>
+
+  <!-- 2. 程序持久化保管 -->
+  <rect x="220" y="34" width="164" height="152" rx="14" fill="var(--card)" stroke="var(--c2)" stroke-width="1.8"/>
+  <text x="302" y="60" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">2. 程序可靠保管</text>
+  <text x="302" y="90" text-anchor="middle" font-size="12" fill="var(--muted)">存入 customSchedules</text>
+  <text x="302" y="114" text-anchor="middle" font-size="12" fill="var(--fg)">哪怕中间隔了 50 轮</text>
+  <text x="302" y="134" text-anchor="middle" font-size="12" fill="var(--fg)">上下文被压缩</text>
+  <text x="302" y="164" text-anchor="middle" font-size="12" font-weight="700" fill="var(--c2)">绝不会遗忘</text>
+
+  <path d="M 384 110 L 412 110" stroke="var(--c3)" stroke-width="2.2" marker-end="url(#b2)"/>
+
+  <!-- 3. 时钟走到约定时刻 -->
+  <rect x="418" y="34" width="156" height="152" rx="14" fill="var(--card)" stroke="var(--c3)" stroke-width="1.8"/>
+  <text x="496" y="60" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">3. 到点自动触发</text>
+  <text x="496" y="90" text-anchor="middle" font-size="12" fill="var(--c3)" font-weight="700">时钟到达 Day2 19:00</text>
+  <text x="496" y="116" text-anchor="middle" font-size="12" fill="var(--muted)">• 覆写默认日常日程</text>
+  <text x="496" y="138" text-anchor="middle" font-size="12" fill="var(--muted)">• 发呆自动截断停下</text>
+  <text x="496" y="160" text-anchor="middle" font-size="12" fill="var(--muted)">• 注入约定提醒块</text>
+
+  <path d="M 574 110 L 602 110" stroke="var(--c4)" stroke-width="2.2" marker-end="url(#b3)"/>
+
+  <!-- 4. LLM 准时想起 -->
+  <rect x="608" y="34" width="132" height="152" rx="14" fill="var(--card)" stroke="var(--c4)" stroke-width="1.8"/>
+  <text x="674" y="60" text-anchor="middle" font-size="13.5" font-weight="800" fill="var(--fg)">4. 准时赴约</text>
+  <text x="674" y="94" text-anchor="middle" font-size="12" fill="var(--fg)">“到点啦！</text>
+  <text x="674" y="114" text-anchor="middle" font-size="12" fill="var(--fg)">我们说好去</text>
+  <text x="674" y="134" text-anchor="middle" font-size="12" fill="var(--fg)">游乐场的～”</text>
+  <text x="674" y="166" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c4)">长线记忆零丢失</text>
+</svg>

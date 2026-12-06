@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 220" width="760" height="220" role="img" aria-label="时空模块工作原理示意图">
+  <style>
+    :root { --bg:#12111a; --card:#1c1929; --border:rgba(255,255,255,.13); --fg:#f4effa; --muted:#a9a1bc; --c1:#38bdf8; --c2:#34d399; --c3:#f472b6; --c4:#fbbf24; }
+    @media (prefers-color-scheme:light) { :root { --bg:#f8f7fc; --card:#ffffff; --border:rgba(30,27,46,.14); --fg:#1b1729; --muted:#5c5470; --c1:#0284c7; --c2:#059669; --c3:#db2777; --c4:#d97706; } }
+    text { font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif; }
+  </style>
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c1)"/></marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c2)"/></marker>
+    <marker id="a3" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1.2 L9 5 L0 8.8z" fill="var(--c4)"/></marker>
+  </defs>
+  <rect width="760" height="220" rx="16" fill="var(--bg)" stroke="var(--border)"/>
+
+  <!-- Step 1: 行动耗时间 -->
+  <rect x="24" y="34" width="186" height="152" rx="14" fill="var(--card)" stroke="var(--c1)" stroke-width="1.8"/>
+  <text x="117" y="60" text-anchor="middle" font-size="14" font-weight="800" fill="var(--fg)">🏃 每次行动消耗时间</text>
+  <text x="117" y="88" text-anchor="middle" font-size="12" fill="var(--muted)">室内房间互走　+0 分</text>
+  <text x="117" y="110" text-anchor="middle" font-size="12" fill="var(--muted)">对话 / 互动　　+5 分</text>
+  <text x="117" y="132" text-anchor="middle" font-size="12" fill="var(--muted)">室外通勤　按坐标算分</text>
+  <text x="117" y="154" text-anchor="middle" font-size="12" fill="var(--muted)">打工 / 约会　+30~120 分</text>
+  <text x="117" y="175" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c1)">0 Token 纯程序计算</text>
+
+  <!-- Arrow 1->2 -->
+  <path d="M 210 110 L 258 110" stroke="var(--c1)" stroke-width="2.2" marker-end="url(#a1)"/>
+
+  <!-- Step 2: 程序时钟引擎 -->
+  <rect x="266" y="34" width="218" height="152" rx="14" fill="var(--card)" stroke="var(--c4)" stroke-width="1.8"/>
+  <text x="375" y="60" text-anchor="middle" font-size="14" font-weight="800" fill="var(--fg)">🕒 程序时钟与阈值判断</text>
+  <rect x="286" y="76" width="178" height="36" rx="8" fill="var(--bg)" stroke="var(--border)"/>
+  <text x="375" y="99" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--c4)">第 1 天 12:00 → 14:30</text>
+  <text x="375" y="135" text-anchor="middle" font-size="12" fill="var(--muted)">细微变化（+5 分）：静默累计</text>
+  <text x="375" y="156" text-anchor="middle" font-size="12" fill="var(--c2)">较大变化（跨时段 / 跨天 / 换地点）</text>
+  <text x="375" y="175" text-anchor="middle" font-size="11.5" fill="var(--muted)">触发时间与场景切片更新</text>
+
+  <!-- Arrow 2->3 -->
+  <path d="M 484 110 L 534 110" stroke="var(--c2)" stroke-width="2.2" marker-end="url(#a2)"/>
+  <text x="509" y="100" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c2)">注入</text>
+
+  <!-- Step 3: LLM 感知 -->
+  <rect x="542" y="34" width="194" height="152" rx="14" fill="var(--card)" stroke="var(--c3)" stroke-width="1.8"/>
+  <text x="639" y="60" text-anchor="middle" font-size="14" font-weight="800" fill="var(--fg)">✨ LLM 自然演出</text>
+  <text x="639" y="90" text-anchor="middle" font-size="12" fill="var(--muted)">收到：[第1天 傍晚 · 咖啡馆]</text>
+  <text x="639" y="114" text-anchor="middle" font-size="12" fill="var(--fg)">“窗外天色暗下来了，</text>
+  <text x="639" y="134" text-anchor="middle" font-size="12" fill="var(--fg)">我们该回公寓做晚饭啦”</text>
+  <text x="639" y="168" text-anchor="middle" font-size="11.5" font-weight="700" fill="var(--c3)">无需模型自己算时间</text>
+</svg>
