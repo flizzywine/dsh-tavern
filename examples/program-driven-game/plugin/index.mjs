@@ -8,12 +8,19 @@ export const inject = ['tavern']
 // ============================================================================
 
 const SCENES = {
-  living: { id: 'living', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
-  kitchen: { id: 'kitchen', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
-  office: { id: 'office', label: '公司', icon: '🏢', unlockStage: 0, desc: '你的上班地点，打工赚取现金（会离开家并消耗时间）。' },
-  shop: { id: 'shop', label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
-  cafe: { id: 'cafe', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
-  park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
+  // 公寓室内
+  living: { id: 'living', area: 'home', label: '客厅沙发', icon: '🛋️', unlockStage: 0, desc: '午后暖光洒在布艺沙发上，茶几摆着两只马克杯。' },
+  kitchen: { id: 'kitchen', area: 'home', label: '开放厨房', icon: '🍳', unlockStage: 0, desc: '飘着淡淡茶香的小厨房，适合泡茶或做晚饭。' },
+  my_room: { id: 'my_room', area: 'home', label: '我的卧室', icon: '🛏️', unlockStage: 0, desc: '你的独立卧室，安静整洁，适合独处或休息。' },
+  her_room: { id: 'her_room', area: 'home', label: '林微卧室', icon: '🚪', unlockStage: 1, desc: '飘着淡淡雪松香的女生卧室，窗边摆着画册与台灯（熟悉阶段解锁）。' },
+  toilet: { id: 'toilet', area: 'home', label: '厕所', icon: '🚽', unlockStage: 0, desc: '干净明亮的公共洗手间。' },
+  bathroom: { id: 'bathroom', area: 'home', label: '浴室', icon: '🛁', unlockStage: 0, desc: '带暖风与磨砂玻璃门的独立浴室，林微每晚十点左右会在这里洗热水澡。' },
+  // 城市室外
+  office: { id: 'office', area: 'out', label: '公司', icon: '🏢', unlockStage: 0, desc: '你的上班地点，打工赚取现金（会离开家并消耗时间）。' },
+  shop: { id: 'shop', area: 'out', label: '街区商店', icon: '🛍️', unlockStage: 0, desc: '街角精品百货与隐蔽私密专柜，可购买日常礼物、服装与私密情趣用品。' },
+  cafe: { id: 'cafe', area: 'out', label: '街角咖啡馆', icon: '☕', unlockStage: 0, desc: '落地窗边安静温暖的手冲咖啡馆，林微下午常来这里写生。' },
+  park: { id: 'park', area: 'out', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
+  love_hotel: { id: 'love_hotel', area: 'out', label: '情趣酒店', icon: '🏩', unlockStage: 3, desc: '暖昧灯光与超大浴缸的私密情侣套房（正式恋爱阶段解锁）。' },
 }
 
 const LINWEI_SCHEDULE = [
@@ -21,8 +28,9 @@ const LINWEI_SCHEDULE = [
   { start: 570, end: 810, range: '09:30–13:30', sceneId: 'living', activity: '在客厅画架旁赶插画商稿' },
   { start: 810, end: 1050, range: '13:30–17:30', sceneId: 'cafe', activity: '在街角咖啡馆靠窗写生找灵感', periodOverride: { sceneId: 'living', activity: '生理期怕冷，取消外出，裹着毛毯在客厅休息' } },
   { start: 1050, end: 1200, range: '17:30–20:00', sceneId: 'kitchen', activity: '在厨房洗菜准备晚饭' },
-  { start: 1200, end: 1380, range: '20:00–23:00', sceneId: 'living', activity: '窝在客厅沙发追剧、刷手机放松' },
-  { start: 1380, end: 1860, range: '23:00–07:00', sceneId: 'living', activity: '已回房休息（深夜请保持安静）', sleeping: true },
+  { start: 1200, end: 1320, range: '20:00–22:00', sceneId: 'living', activity: '窝在客厅沙发追剧、刷手机放松' },
+  { start: 1320, end: 1360, range: '22:00–22:40', sceneId: 'bathroom', activity: '在浴室洗热水澡放松' },
+  { start: 1360, end: 1860, range: '22:40–07:00', sceneId: 'her_room', activity: '已回自己卧室休息（深夜请保持安静）', sleeping: true },
 ]
 
 const CLOTHING = {
@@ -303,6 +311,18 @@ const SUBSYSTEMS = [
           advanceClock(next, 45, executed)
         },
       }]
+      if (state.sceneId === 'love_hotel') return [{
+        name: 'hotel_checkin', signature: 'hotel_checkin()', desc: '在情趣酒店开一间私密情侣套房（花费 180 现金，好感 +18，耗时 90 分）',
+        execute(_p, next, executed, rejected) {
+          if (next.cash < 180) { rejected.push(`现金不足（需要 180，当前 ${next.cash}）`); return }
+          next.cash -= 180
+          next.affection = clamp(next.affection + 18, 0, 100)
+          next.mood = 'sweet'
+          next.currentAction = '在暖昧灯光的情侣套房里共度只属于两人的私密时光'
+          executed.push('情趣酒店私密共度时光（现金 -180，好感 +18）')
+          advanceClock(next, 90, executed)
+        },
+      }]
       return []
     },
   },
@@ -311,8 +331,11 @@ const SUBSYSTEMS = [
   {
     id: 'schedule',
     beforeAction(action, target, state) {
+      const sch = getLinweiSchedule(state)
+      if (action === 'move' && target === 'bathroom' && sch.sceneId === 'bathroom' && state.stageIndex < 2) {
+        return '浴室门反锁着，里面传来哗哗的水声——林微正在洗澡，现在还不能贸然推门'
+      }
       if ((action === 'pat' || action === 'hold_hand' || action === 'hug' || action === 'wear' || action === 'use') && !isTogether(state)) {
-        const sch = getLinweiSchedule(state)
         return `林微不在你身边（她此刻在「${SCENES[sch.sceneId]?.label}」：${sch.activity}），没法当面互动或送礼`
       }
       return null
@@ -363,7 +386,7 @@ const SUBSYSTEMS = [
     beforeAction(action, target, state) {
       if (getCyclePhase(state.cycleDay).id !== 'period') return null
       if (action === 'wear' && target === 'outer:none') return '她正处于生理期有些怕冷，拢紧了外套没有脱下'
-      if (action === 'invite' && (target === 'cafe' || target === 'park')) return '她正处于生理期有些怕冷，婉拒了出门，想留在家里休息'
+      if (action === 'invite' && (target === 'cafe' || target === 'park' || target === 'love_hotel')) return '她正处于生理期有些怕冷不舒服，婉拒了这次外出，想留在家里休息'
       if (action === 'use' && target === 'intimate_toy') return '她正处于生理期身体不太舒服，红着脸轻声婉拒了现在用这个'
       return null
     },
