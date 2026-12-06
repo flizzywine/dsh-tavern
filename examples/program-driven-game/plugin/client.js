@@ -702,7 +702,7 @@ window.__ModuleLoader__.load({
                                   ...msgs.map((m) =>
                                     h('div', { key: m.id, className: m.from === '你' ? 'rg-b-me' : 'rg-b-her' },
                                       h('div', null, `${m.text || ''}${m.emoji ? `${m.text ? ' ' : ''}${m.emoji}` : ''}`),
-                                      m.time ? h('div', { style: { fontSize: 9, opacity: 0.65, textAlign: 'right', marginTop: 2 } }, m.time) : null)),
+                                      (m.time || m.unread) ? h('div', { style: { fontSize: 9, opacity: 0.68, textAlign: 'right', marginTop: 2 } }, `${m.unread ? '未读 · ' : ''}${m.time || ''}`) : null)),
                                   busy && pendingMode === 'phone'
                                     ? h('div', { className: 'rg-b-her', style: { opacity: 0.65, fontSize: 11 } }, '对方正在输入…')
                                     : null,

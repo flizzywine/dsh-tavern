@@ -739,6 +739,7 @@ function createInitialState() {
     interactionLog: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [{ id: 'm-0', from: '林微', to: '你', time: '14:52', text: '我刚把行李收拾得差不多了，以后合租请多关照。' }],
+    unreadPhoneMessages: [],
     phoneMoments: [
       { id: 'mom-0', author: '林微', tag: '室友', unlockStage: 0, time: '今天 14:10', text: '搬进新公寓啦，客厅午后的阳光刚好洒在沙发上，希望新室友好相处～', liked: false, likes: ['苏晴'], comments: [{ from: '苏晴', text: '新画室采光好棒！改天去蹭茶喝' }] },
       { id: 'mom-f1', author: '阿泽', tag: '死党/同事', unlockStage: 0, time: '今天 11:30', text: '需求又改第三版了……下班谁陪我去吃烧烤，在线等一个救命恩人。', liked: false, likes: [], comments: [] },
@@ -1301,6 +1302,68 @@ function appendFallbackSpeech(slot, resText, finalState) {
   slot.speeches.push({ actor: 'linwei', name: '林微', mood: finalState.mood || 'calm', text: extra.slice(0, 240) })
 }
 
+async function deliverHeldPhoneMessages({ gameId, state, signal, agent, tavern, turnStorage, setFallbackSlot, executed }) {
+  const held = Array.isArray(state.unreadPhoneMessages) ? state.unreadPhoneMessages : []
+  if (!held.length) return false
+  const sch = getLinweiSchedule(state)
+  if (sch.sleeping || sch.sceneId === 'bathroom') return false
+
+  const linweiScene = SCENES[sch.sceneId] || SCENES.living
+  const heldIds = new Set(held.map((m) => m.id))
+  state.phoneMessages = (state.phoneMessages || []).map((m) => (heldIds.has(m.id) ? { ...m, unread: false } : m))
+  state.unreadPhoneMessages = []
+
+  const diff = buildPromptDiff(state)
+  const slot = { state, executed, rejected: [], speeches: [], narration: '', choices: [], phoneReplies: [] }
+  setFallbackSlot(slot)
+  const summary = held.map((m) => `（${m.time}）「${m.text}」`).join('；')
+  const persistedPrompt = [
+    ...diff.blocks,
+    `[挂载 · 手机微信未读消息送达]\n你刚忙完回到【${linweiScene.label}】（${sch.activity}），拿起手机看到了主角之前发来的未读微信：${summary}\n请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 补回微信（可自然带上 emoji 表情，切勿调用 speak）。`,
+  ].filter(Boolean).join('\n')
+
+  let resText = ''
+  try {
+    const llmRes = await turnStorage.run(slot, async () => {
+      if (typeof tavern.runTask === 'function') {
+        return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, signal, acceptWithoutText: true })
+      }
+      if (typeof agent === 'function') {
+        return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: persistedPrompt })
+      }
+      return { text: '' }
+    })
+    resText = llmRes?.text || ''
+  } finally { setFallbackSlot(null) }
+
+  if (!slot.phoneReplies.length && slot.speeches.length) {
+    for (const sp of slot.speeches) {
+      if (sp.text) slot.phoneReplies.push({ text: sp.text, emoji: '' })
+    }
+  }
+  const extra = String(resText || '').trim()
+  if (extra && !slot.phoneReplies.some((r) => r.text && (r.text === extra || r.text.includes(extra) || extra.includes(r.text)))) {
+    slot.phoneReplies.push({ text: extra.slice(0, 140), emoji: '' })
+  }
+  const replyHM = formatClock(state.timeMinutes).slice(0, 5)
+  if (slot.phoneReplies.length) {
+    const msgs = slot.phoneReplies.map((r, i) => ({
+      id: `m-r-${Date.now() % 10000}-${i}`,
+      from: '林微',
+      to: '你',
+      time: replyHM,
+      text: r.text,
+      ...(r.emoji ? { emoji: r.emoji } : {}),
+    }))
+    state.phoneMessages = [...(state.phoneMessages || []), ...msgs].slice(-20)
+    executed.push(`📱 林微忙完看到了你之前的 ${held.length} 条未读微信，并在手机里回复了你`)
+  } else {
+    executed.push(`📱 林微已读了你之前的 ${held.length} 条未读微信`)
+  }
+  state.injectedSnapshots = diff.nextSnapshots
+  return true
+}
+
 export function apply(ctx) {
   const tavern = ctx.tavern
   if (!tavern || !tavern.capabilities?.gameMode) return
@@ -1552,26 +1615,35 @@ export function apply(ctx) {
         const linweiScene = SCENES[sch.sceneId] || SCENES.living
         const unavailable = sch.sleeping || sch.sceneId === 'bathroom'
         if (unavailable) {
-          const reason = sch.sleeping ? '林微已经睡了，暂时没看手机' : '林微正在浴室洗澡，暂时没拿手机'
-          executed.push(`📱 微信已送达（${reason}，${fmtAffTag(aff)}）`)
-          working.pendingForAgent = [...(state.pendingForAgent || []), `主角之前给你发了条微信：「${content}」（当时你在${linweiScene.label}没看到）`].slice(-5)
+          const msgObj = working.phoneMessages[working.phoneMessages.length - 1]
+          if (msgObj) msgObj.unread = true
+          working.unreadPhoneMessages = [...(working.unreadPhoneMessages || []), { id: msgObj.id, time: nowHM, text: content }].slice(-8)
+          const reason = sch.sleeping ? '林微已经睡着了，消息暂由程序扣下，醒来后再送达' : '林微正在洗澡没拿手机，消息暂由程序扣下，洗完澡再送达'
+          executed.push(`📱 微信暂存未读（${reason}，${fmtAffTag(aff)}）`)
           working.step = nextStep
           evaluateStoryProgress(working, executed)
           working.history = [
             ...(state.history || []).slice(-39),
             { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: `微信发给林微：「${content.slice(0, 18)}」`, narration: '', speeches: [], executed, rejected: [], usedAi: false },
           ]
-          return toCleanJson({ state: working, events: [{ type: 'phone-sent', replied: false }] })
+          return toCleanJson({ state: working, events: [{ type: 'phone-held', unread: working.unreadPhoneMessages.length }] })
         }
 
+        const prevHeld = Array.isArray(working.unreadPhoneMessages) ? working.unreadPhoneMessages : []
+        if (prevHeld.length) {
+          const heldIds = new Set(prevHeld.map((m) => m.id))
+          working.phoneMessages = (working.phoneMessages || []).map((m) => (heldIds.has(m.id) ? { ...m, unread: false } : m))
+          working.unreadPhoneMessages = []
+        }
         const diff = buildPromptDiff(working)
         const slot = { state: working, executed, rejected: [], speeches: [], narration: '', choices: [], phoneReplies: [] }
         fallbackSlot = slot
         const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
+        const heldLine = prevHeld.length ? `（此外你刚看到此前未读的微信：${prevHeld.map((m) => `「${m.text}」`).join('；')}）\n` : ''
         const persistedPrompt = [
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
-          `[挂载 · 手机微信回复通道]\n主角通过手机微信给你发来消息：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak，这是线上发微信不是面对面说话）。`,
+          `[挂载 · 手机微信回复通道]\n${heldLine}主角通过手机微信给你发来消息：「${content}」\n你此刻在【${linweiScene.label}】（${sch.activity}）。请通过 use_scene_tool({ tool: "reply_msg", params: { content: "微信文字回复", emoji?: "😊", mood?: "calm" } }) 回复微信（可自然带上 emoji 表情，也可连发 1~2 条短微信；切勿调用 speak，这是线上发微信不是面对面说话）。`,
         ].filter(Boolean).join('\n')
 
         let resText = ''
@@ -1740,6 +1812,11 @@ export function apply(ctx) {
         )
 
         if (!shouldReact) {
+          // 若此前有因洗澡/睡觉扣下的未读微信，且此刻她已洗完/醒来，自动放行送达并触发微信补回
+          const delivered = await deliverHeldPhoneMessages({
+            gameId, state: after, signal, agent, tavern, turnStorage,
+            setFallbackSlot: (s) => { fallbackSlot = s }, executed: res.executed,
+          })
           // 角色视野隔离：林微不在场时，主角独自移动/打工/购物/独处/开关手机等行为绝不泄露给林微
           const perceivableByLinwei = res.rejected.length === 0 && (
             payload.sceneTool === 'like_moment' ||
@@ -1750,9 +1827,9 @@ export function apply(ctx) {
           }
           after.history = [
             ...(state.history || []).slice(-39),
-            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: false },
+            { id: `step-${nextStep}`, step: nextStep, kind: 'ui-action', playerText: payload.label || payload.action || payload.sceneTool, narration: '', speeches: [], executed: res.executed, rejected: res.rejected, usedAi: delivered },
           ]
-          return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
+          return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: delivered }] })
         }
 
         const diff = buildPromptDiff(after)
