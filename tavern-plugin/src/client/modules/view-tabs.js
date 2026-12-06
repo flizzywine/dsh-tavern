@@ -168,6 +168,166 @@
 			};
 		}
 
+		// DSH 0.2.2 的 ConversationSessionHeader 在检测到 conversation.session.header.views.actions
+		// 有注册时，会按固定 120px/个估算可见标签上限（Math.floor((clientWidth - 48) / 120)），
+		// 手机端宽度不足 408px 时只渲染前 2 个标签并把其余标签折叠进「⋯」，导致右侧大面积留白。
+		// 在插件侧包装 conversation.session.header：向宿主传入关闭截断的 useEntryActions，
+		// 由宿主完整渲染所有视图标签供 view-tabs 排序与移动端横向滚动，同时把原「⋯」更多菜单
+		// （conversation.session.header.views.actions）以 Portal 挂回同一标签行右侧。
+		const TAVERN_VIEW_TABS_EMPTY = Object.freeze([]);
+		function tavernDisableHostViewTruncation() { return false; }
+
+		function tavernResolveActiveViewTab(tabs, selectedId) {
+			if (!Array.isArray(tabs) || !tabs.length) return undefined;
+			if (selectedId) {
+				const hit = tabs.find(tab => tab && tab.id === selectedId);
+				if (hit) return hit;
+			}
+			return tabs.find(tab => tab && tab.id === TAVERN_VIEW_TAB_RESIDENT) || tabs[0];
+		}
+
+		function TavernHostViewsMoreMenu(props) {
+			const h = React.createElement;
+			const [open, setOpen] = React.useState(false);
+			const onDismiss = React.useCallback(function () { setOpen(false); }, []);
+			const onToggle = React.useCallback(function () { setOpen(value => !value); }, []);
+			const ui = props.ui;
+			const button = h(ui.Button, {
+				size: "sm",
+				className: "dsh-tavern_viewsMore" + (props.current ? " dsh-tavern_viewsMoreActive" : ""),
+				"aria-label": props.label,
+				"aria-haspopup": "menu",
+				"aria-expanded": open,
+				onClick: onToggle
+			}, ui.IconEllipsisOutlineRegular ? h(ui.IconEllipsisOutlineRegular, { size: 13 }) : "⋯");
+			const anchor = ui.Tooltip ? h(ui.Tooltip, { label: props.label, portal: true }, button) : button;
+			return h(ui.Menu, {
+				open: open,
+				onClose: onDismiss,
+				portal: true,
+				autoFocus: true,
+				className: "dsh-tavern_viewsMoreAnchor",
+				listClassName: "dsh-tavern_viewsMoreMenu",
+				anchor: anchor
+			}, props.renderSlot("conversation.session.header.views.actions", {
+				entries: props.entries,
+				onOpen: props.onOpen,
+				onPinnedChange: props.onPinnedChange,
+				onDismiss: onDismiss
+			}));
+		}
+
+		function installTavernHostSessionHeaderViewTabs(options) {
+			const slots = options && options.slots;
+			const ui = options && options.ui;
+			const reactDom = options && options.reactDom;
+			if (!slots || typeof slots.inject !== "function" || typeof slots.entries !== "function") return function () { };
+			if (!ui || !ui.Menu || !ui.Button || !reactDom || typeof reactDom.createPortal !== "function") return function () { };
+			const key = "conversation.session.header";
+			return slots.inject(key, function () {
+				let activeEntry = null, dispose = null, installing = false, stopped = false;
+				function detach() {
+					const current = dispose;
+					dispose = null;
+					activeEntry = null;
+					if (current) current();
+				}
+				function install() {
+					if (stopped || installing || (activeEntry && slots.entries(key).includes(activeEntry))) return;
+					installing = true;
+					try {
+						detach();
+						const entries = slots.entries(key).filter(entry => entry && entry.component);
+						const native = entries.find(entry => entry.children && entry.children["conversation.session.header.views.actions"]) || entries[0];
+						if (!native) return;
+						if (native.children !== undefined && !Object.getOwnPropertyDescriptor(native, "component")?.writable) return;
+						const original = native.component;
+						function TavernHostSessionHeader(props) {
+							const h = React.createElement;
+							if (!props || typeof props.useEntryActions !== "function" || typeof props.renderSlot !== "function") {
+								return h(original, props);
+							}
+							const hasEntryActions = Boolean(props.useEntryActions(registered => registered));
+							const tabs = typeof props.useConversationViews === "function" ? props.useConversationViews(value => value) : TAVERN_VIEW_TABS_EMPTY;
+							const selectedId = typeof props.useStore === "function" ? props.useStore(state => state && state.view) : undefined;
+							const unpinned = typeof props.useEntryPins === "function" ? props.useEntryPins(ids => ids) : TAVERN_VIEW_TABS_EMPTY;
+							const markerRef = React.useRef(null);
+							const [tabsRow, setTabsRow] = React.useState(null);
+							const tabList = Array.isArray(tabs) ? tabs : TAVERN_VIEW_TABS_EMPTY;
+							const unpinnedList = Array.isArray(unpinned) ? unpinned : TAVERN_VIEW_TABS_EMPTY;
+							const showTabs = !props.hideChrome && tabList.length > 1;
+							React.useLayoutEffect(function () {
+								if (!showTabs || !hasEntryActions) {
+									setTabsRow(prev => (prev === null ? prev : null));
+									return;
+								}
+								const marker = markerRef.current;
+								const parent = marker && marker.parentElement;
+								const tablistEl = parent ? parent.querySelector("[data-conversation-tabs]") : null;
+								const row = tablistEl && tablistEl.parentElement && tablistEl.parentElement !== parent ? tablistEl.parentElement : null;
+								setTabsRow(prev => (prev === row ? prev : row));
+							}, [showTabs, hasEntryActions, tabList.length, props.sessionId, props.hideChrome]);
+							const active = tavernResolveActiveViewTab(tabList, selectedId);
+							const moreTabs = React.useMemo(function () {
+								if (!tabList.length || !unpinnedList.length) return TAVERN_VIEW_TABS_EMPTY;
+								const unpinnedSet = new Set(unpinnedList);
+								return tabList.filter(tab => tab && tab.id !== TAVERN_VIEW_TAB_RESIDENT && unpinnedSet.has(tab.id));
+							}, [tabList, unpinnedList]);
+							const moreEntries = React.useMemo(function () {
+								return moreTabs.map(function (viewTab) {
+									return {
+										id: viewTab.id,
+										label: viewTab.label,
+										pinned: !unpinnedList.includes(viewTab.id),
+										active: Boolean(active && viewTab.id === active.id)
+									};
+								});
+							}, [moreTabs, unpinnedList, active && active.id]);
+							const currentInMore = Boolean(active && moreTabs.some(tab => tab.id === active.id));
+							const delegatedProps = Object.assign({}, props, { useEntryActions: tavernDisableHostViewTruncation });
+							const moreLabel = (typeof props.t === "function" ? props.t("session.moreViews") : "") || "";
+							const portal = showTabs && hasEntryActions && tabsRow && tabsRow.isConnected
+								? reactDom.createPortal(
+									h(TavernHostViewsMoreMenu, {
+										ui: ui,
+										label: moreLabel,
+										current: currentInMore,
+										entries: moreEntries,
+										onOpen: props.selectView,
+										onPinnedChange: props.setPinned,
+										renderSlot: props.renderSlot
+									}),
+									tabsRow
+								)
+								: null;
+							return h(React.Fragment, null,
+								h(original, delegatedProps),
+								h("span", { ref: markerRef, style: { display: "none" }, "aria-hidden": true }),
+								portal
+							);
+						}
+						if (native.children !== undefined) {
+							native.component = TavernHostSessionHeader;
+							dispose = function () { if (native.component === TavernHostSessionHeader) native.component = original; };
+						} else {
+							const registration = { name: key, priority: -1, registrant: "dsh-tavern" };
+							for (const field of ["inject", "store", "locale"]) if (native[field] !== undefined) registration[field] = native[field];
+							dispose = slots.register(registration, TavernHostSessionHeader);
+						}
+						activeEntry = native;
+					} finally { installing = false; }
+				}
+				const unsubscribe = typeof slots.subscribe === "function" ? slots.subscribe(key, install) : function () { };
+				function stop() {
+					if (stopped) return;
+					stopped = true;
+					try { unsubscribe(); } finally { detach(); }
+				}
+				try { install(); } catch (error) { stop(); throw error; }
+				return stop;
+			});
+		}
+
 		// 设置页用的标签目录：槽位注册什么就列什么。
 		function createTavernViewTabCatalog() {
 			let entries = [];
