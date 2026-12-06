@@ -698,14 +698,33 @@ const checkBeforeAction = (action, target, state) => {
   return null
 }
 
-function buildIsolatedContext(state) {
-  const perceptionBlock = SUBSYSTEMS.map((s) => s.injectPrompt?.(state)).filter(Boolean).join('\n')
+function buildPromptDiff(state) {
+  const prev = state.injectedSnapshots || {}
+  const nextSnapshots = {}
+  const blocks = []
+  const sch = getLinweiSchedule(state)
+
+  for (const s of SUBSYSTEMS) {
+    const curText = String(s.injectPrompt?.(state) || '').trim()
+    let sig = curText
+    if (s.id === 'time-space') {
+      sig = `${state.day}|${getTimeSlotLabel(state.timeMinutes)}|${state.sceneId}|${sch.sceneId}|${isTogether(state)}`
+    } else if (s.id === 'story-phase') {
+      sig = `${state.stageIndex}`
+    }
+    nextSnapshots[s.id] = curText ? sig : ''
+    if (curText && sig !== prev[s.id]) {
+      blocks.push(`[挂载 · ${s.id}]\n${curText}`)
+    }
+  }
+
   const sceneToolsBlock = getActiveDynamicTools(state).map((t) => `- ${t.signature}：${t.desc}`).join('\n')
-  const unlockedScenes = Object.values(SCENES).filter((s) => s.id !== state.sceneId && state.stageIndex >= s.unlockStage).map((s) => `${s.id}(${s.label})`).join(' / ')
-  const affordanceBlock = state.phoneOpen
-    ? '- 手机已打开，优先用 use_scene_tool 调用 send_msg / like_moment'
-    : [`- self_act.move: ${unlockedScenes || '暂无其他已解锁地点'}`, '- social_act: pat(轻拍) / hold_hand(牵手) / hug(拥抱) 或任意自由互动'].join('\n')
-  return { perceptionBlock, sceneToolsBlock, affordanceBlock }
+  nextSnapshots.tools = sceneToolsBlock
+  if (sceneToolsBlock && sceneToolsBlock !== prev.tools) {
+    blocks.push(`[挂载 · 临时工具（通过 use_scene_tool 调用）]\n${sceneToolsBlock}`)
+  }
+
+  return { blocks, nextSnapshots }
 }
 
 // ============================================================================
@@ -739,7 +758,7 @@ function createInitialState() {
     ],
     memories: [{ day: 1, text: '第 1 天正午刚搬进合租公寓，林微正在客厅整理插画工具，两人初见还有些拘谨。', tags: ['开局', '合租'] }],
     currentAction: '林微正站在画架旁收拢画笔，略显客气地朝你点点头。',
-    choices: [], pendingForAgent: [], lastAnchorKey: '', lastChoiceStep: -1,
+    choices: [], pendingForAgent: [], lastAnchorKey: '', lastChoiceStep: -1, injectedSnapshots: {},
     history: [{
       id: 'init', step: 0, kind: 'system', playerText: '第 1 天 12:00 · 陌生合租（阶段 1/4）',
       narration: '正午的阳光洒在客厅沙发上，刚搬来合租的插画师林微正站在画架旁收拢画笔，礼貌地朝你点点头。',
@@ -1629,35 +1648,29 @@ export function apply(ctx) {
           return toCleanJson({ state: after, events: [{ type: 'step-completed', step: nextStep, usedAi: false }] })
         }
 
-        const iso = buildIsolatedContext(after)
+        const diff = buildPromptDiff(after)
         const slot = { state: after, executed: [...res.executed], rejected: [...res.rejected], speeches: [], narration: '', choices: [] }
         fallbackSlot = slot
         const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
-        const anchorKey = `${after.day}|${after.sceneId}|${after.stageIndex}`
-        const anchorLine = anchorKey !== state.lastAnchorKey ? `[第 ${after.day} 天 ${formatClock(after.timeMinutes)} · ${(SCENES[after.sceneId] || SCENES.living).label} · ${getPhase(after).title}]` : ''
         const actionDesc = payload.label || payload.action || payload.sceneTool
+        const reactHint = payload.sceneTool === 'send_msg'
+          ? '（提示：玩家刚用手机发了消息且程序已结算，请勿重复调用 send_msg，直接用 speak 给出林微在手机里回复的台词。）'
+          : '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用刚才的动作/道具工具，直接用 speak 给出林微当下的神态旁白与回应台词。）'
         const persistedPrompt = [
-          anchorLine,
+          ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
           `（玩家执行互动：${actionDesc}；程序已结算：${res.executed.join('；')}）`,
+          reactHint,
         ].filter(Boolean).join('\n')
-        const ephemeralContext = [
-          '【实时状态与本轮演出要求（仅本轮有效，阅后即焚）】',
-          iso.perceptionBlock,
-          ...(iso.sceneToolsBlock ? ['当前子系统临时工具（通过 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
-          payload.sceneTool === 'send_msg'
-            ? '【注意】玩家刚用手机给你发了消息且程序已结算；请不要重复调用 send_msg，直接用 speak 给出林微在手机里回复的台词。'
-            : '【注意】本轮互动与数值已由程序结算完毕，请不要重复调用刚才的动作/道具工具；请直接用 speak 给出林微当下自然的神态旁白与回应台词（如顺带满足当前剧情任务可调用 complete_quest）。',
-        ].join('\n')
 
         let resText = ''
         try {
           const llmRes = await turnStorage.run(slot, async () => {
             if (typeof tavern.runTask === 'function') {
-              return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, context: ephemeralContext, signal, acceptWithoutText: true })
+              return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, signal, acceptWithoutText: true })
             }
             if (typeof agent === 'function') {
-              return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: `${ephemeralContext}\n\n${persistedPrompt}` })
+              return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: persistedPrompt })
             }
             return { text: '' }
           })
@@ -1674,6 +1687,7 @@ export function apply(ctx) {
         }
         finalState.choices = []
         finalState.pendingForAgent = []
+        finalState.injectedSnapshots = diff.nextSnapshots
         finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
         finalState.history = [
           ...(state.history || []).slice(-39),
@@ -1682,34 +1696,29 @@ export function apply(ctx) {
         return toCleanJson({ state: finalState, events: [{ type: 'step-completed', step: nextStep, usedAi: true }] })
       }
 
-      // 语言输入：事实留存进 prompt，各子系统实时状态与临时工具汇总进末尾 context
+      // 语言输入：按切换时机在对话流 prompt 中直接挂载变化的子系统提示词块（不再藏在末尾瞬时 context）
       const playerText = String(payload.text || '').trim()
       const working = structuredClone(state)
       working.step = nextStep
-      const iso = buildIsolatedContext(working)
+      const diff = buildPromptDiff(working)
       const slot = { state: working, executed: [], rejected: [], speeches: [], narration: '', choices: [] }
       fallbackSlot = slot
 
       const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
-      const anchorKey = `${working.day}|${working.sceneId}|${working.stageIndex}`
-      const anchorLine = anchorKey !== state.lastAnchorKey ? `[第 ${working.day} 天 ${formatClock(working.timeMinutes)} · ${(SCENES[working.sceneId] || SCENES.living).label} · ${getPhase(working).title}]` : ''
-      const persistedPrompt = [anchorLine, ...(pending.length ? [`【刚刚发生：${pending.join('；')}】`] : []), playerText].filter(Boolean).join('\n')
-      const ephemeralContext = [
-        '【实时状态与本轮临时工具（仅本轮有效，阅后即焚）】',
-        iso.perceptionBlock,
-        ...(iso.sceneToolsBlock ? ['当前子系统临时工具（通过 use_scene_tool 调用）：', iso.sceneToolsBlock] : []),
-        '基础行动参考（也支持任意自由动作）：',
-        iso.affordanceBlock,
-      ].join('\n')
+      const persistedPrompt = [
+        ...diff.blocks,
+        ...(pending.length ? [`【刚刚发生：${pending.join('；')}】`] : []),
+        playerText,
+      ].filter(Boolean).join('\n')
 
       let resText = ''
       try {
         const res = await turnStorage.run(slot, async () => {
           if (typeof tavern.runTask === 'function') {
-            return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, context: ephemeralContext, signal, acceptWithoutText: true })
+            return tavern.runTask({ gameId, member: 'director', history: 'conversation', fromUser: true, prompt: persistedPrompt, signal, acceptWithoutText: true })
           }
           if (typeof agent === 'function') {
-            return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: `${ephemeralContext}\n\n${persistedPrompt}` })
+            return agent({ id: 'director', member: 'director', system: DIRECTOR_SYSTEM, prompt: persistedPrompt })
           }
           return { text: '' }
         })
@@ -1724,6 +1733,7 @@ export function apply(ctx) {
       }
       finalState.choices = []
       finalState.pendingForAgent = []
+      finalState.injectedSnapshots = diff.nextSnapshots
       finalState.lastAnchorKey = `${finalState.day}|${finalState.sceneId}|${finalState.stageIndex}`
       finalState.history = [
         ...(state.history || []).slice(-39),
