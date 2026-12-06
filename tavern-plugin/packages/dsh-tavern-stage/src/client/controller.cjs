@@ -694,8 +694,8 @@ function GalStage(props) {
     pageListNow.current = pageList;
     const cardPagePerformer = React.useMemo(() => Object.freeze({ perform(source, cue, options) {
         const skinPage = source && typeof source === 'object' ? source : null, pageId = skinPage ? String(source.name || '') : source;
-        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("stageController.5b1894f9", { p0: String(pageId) }) : ('本卡没有页面「' + String(pageId) + '」'))));
-        if (pagePerformNow.current) return Promise.reject(new Error((globalThis.__dshTavernT?.("stageController.a24cc4fc") ?? "舞台正在演另一段页面")));
+        if (!skinPage && !pageListNow.current.some(declared => declared.id === pageId)) return Promise.reject(new Error('本卡没有页面「' + String(pageId) + '」'));
+        if (pagePerformNow.current) return Promise.reject(new Error('舞台正在演另一段页面'));
         return new Promise((resolve, reject) => {
             const root = rootRef.current, box = root?.querySelector('.fork-gal-box');
             const bottom = root && box ? Math.max(0, root.getBoundingClientRect().bottom - box.getBoundingClientRect().top) : 0;
