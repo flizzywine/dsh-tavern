@@ -17,6 +17,7 @@ import {
 import { isCompactionCheckpoint } from './compaction-checkpoint.js'
 import { sessionEventAt } from './session-events.js'
 import { promptSection } from './prompt-section.js'
+import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
 
 const COMPACTION_VERSION = 1
 
@@ -165,13 +166,17 @@ export function trimChatCompactionForTurn(compaction, maxTurn = null, remainingM
   const current = normalizeChatCompaction(compaction)
   if (!current) return null
 
-  let effectiveMaxTurn = Number.isSafeInteger(Number(maxTurn)) && Number(maxTurn) >= 0 ? Number(maxTurn) : null
+  const parsedMaxTurn = maxTurn === null || maxTurn === undefined || maxTurn === '' ? null : Number(maxTurn)
+  let effectiveMaxTurn = parsedMaxTurn !== null && Number.isSafeInteger(parsedMaxTurn) && parsedMaxTurn >= 0
+    ? parsedMaxTurn
+    : null
   const remainingUids = new Set()
-  if (Array.isArray(remainingMessages)) {
+  const hasCompleteRemaining = Array.isArray(remainingMessages) && !hasUnloadedMessages(remainingMessages, 0)
+  if (hasCompleteRemaining) {
     let highestAssistantTurn = 0
     for (let i = 0; i < remainingMessages.length; i += 1) {
       const row = remainingMessages[i]
-      if (!row || row.stub || isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
+      if (isUnloadedMessage(row) || isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
       const uid = rowUid(row, i)
       if (uid) remainingUids.add(uid)
       if (row.role === 'assistant' && !row.greeting) {
@@ -187,8 +192,8 @@ export function trimChatCompactionForTurn(compaction, maxTurn = null, remainingM
   if (effectiveMaxTurn === null) return current
   if (effectiveMaxTurn <= 0) return null
 
-  // 若当前截止点未超过有效轮次且截止 UID 未被删除（或未提供消息列表），保持原样
-  const uidStillPresent = !Array.isArray(remainingMessages) || !current.throughMessageUid || remainingUids.has(current.throughMessageUid)
+  // 若当前截止点未超过有效轮次且截止 UID 未被删除（或未提供完整消息列表），保持原样
+  const uidStillPresent = !hasCompleteRemaining || !current.throughMessageUid || remainingUids.has(current.throughMessageUid)
   if (Number.isSafeInteger(current.throughTurn) && current.throughTurn <= effectiveMaxTurn && uidStillPresent) {
     return current
   }
@@ -196,7 +201,7 @@ export function trimChatCompactionForTurn(compaction, maxTurn = null, remainingM
   // 逐卷筛选：仅保留明确截止在 effectiveMaxTurn 之内且截止 UID 仍在的卷
   const kept = current.volumes.filter(vol => {
     if (!Number.isSafeInteger(vol.throughTurn) || vol.throughTurn > effectiveMaxTurn) return false
-    if (Array.isArray(remainingMessages) && vol.throughMessageUid && !remainingUids.has(vol.throughMessageUid)) return false
+    if (hasCompleteRemaining && vol.throughMessageUid && !remainingUids.has(vol.throughMessageUid)) return false
     return true
   })
 
@@ -270,6 +275,10 @@ export function chatHistoryFullyRetained({
 } = {}) {
   if (!(retainRounds > 0)) return false
   const boundary = resolveHistoryCompactionBoundary({ chat, session })
+  if ((boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedMessages(chat?.messages, 0))
+    || hasUnloadedMessages(chat?.messages, boundary.startIndex)) {
+    return false
+  }
   const rounds = collectUncompactedStoryRounds(chat, boundary.startIndex)
   if (rounds.length === 0) return true
   if (rounds.length > retainRounds) return false
@@ -341,6 +350,10 @@ export async function compactChatHistory({
   const { compaction: initialCompaction, migrated } = migrateSessionCompactionToChat(chat, session)
   const workingChat = migrated ? { ...chat, compaction: initialCompaction } : chat
   const boundary = resolveHistoryCompactionBoundary({ chat: workingChat, session })
+  if ((boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedMessages(workingChat.messages, 0))
+    || hasUnloadedMessages(workingChat.messages, boundary.startIndex)) {
+    throw new Error('历史消息尚未完整加载，无法执行剧情压缩')
+  }
   const uncompactedRounds = collectUncompactedStoryRounds(workingChat, boundary.startIndex)
 
   // 计算尾部保留轮数（受 retainRounds 与 retainBudget 双重约束）

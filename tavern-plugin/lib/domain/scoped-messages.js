@@ -11,6 +11,73 @@ export function presentMessages(value) {
   return Object.keys(value).map(Number).sort((left, right) => left - right).map(index => value[index])
 }
 
+/** A floor is unloaded when it is a sparse hole (undefined/null) or a legacy pagination stub. */
+export function isUnloadedMessage(row) {
+  return !row || row.stub === true
+}
+
+/** Check by index so sparse Proxy holes are never skipped (unlike Array.prototype.some). */
+export function hasUnloadedMessages(messages, start = 0, end = messages?.length ?? 0) {
+  if (!Array.isArray(messages)) return false
+  const from = Math.max(0, Number(start) || 0)
+  const to = Math.min(messages.length, end === undefined || end === null ? messages.length : Number(end))
+  for (let i = from; i < to; i += 1) {
+    if (isUnloadedMessage(messages[i])) return true
+  }
+  return false
+}
+
+/** Collect indices of sparse holes or stub floors within [start, end). */
+export function unloadedMessageIndices(messages, start = 0, end = messages?.length ?? 0) {
+  if (!Array.isArray(messages)) return []
+  const from = Math.max(0, Number(start) || 0)
+  const to = Math.min(messages.length, end === undefined || end === null ? messages.length : Number(end))
+  const indices = []
+  for (let i = from; i < to; i += 1) {
+    if (isUnloadedMessage(messages[i])) indices.push(i)
+  }
+  return indices
+}
+
+/**
+ * Merge newly loaded rows into a sparse/stub message list.
+ * Preserves the scoped-messages marker if any unloaded floor remains, and
+ * promotes to a plain dense array once every floor in [0, length) is loaded.
+ */
+export function fillScopedMessages(messages, filledEntries = []) {
+  if (!Array.isArray(messages)) return []
+  const entries = new Map()
+  if (scoped.get(messages) === 'sparse') {
+    for (const key of Object.keys(messages)) {
+      const idx = Number(key)
+      if (Number.isSafeInteger(idx) && idx >= 0 && idx < messages.length) {
+        entries.set(idx, messages[idx])
+      }
+    }
+  } else {
+    for (let i = 0; i < messages.length; i += 1) {
+      if (i in messages && messages[i] !== undefined) entries.set(i, messages[i])
+    }
+  }
+  for (const [idx, row] of filledEntries) {
+    if (Number.isSafeInteger(idx) && idx >= 0 && idx < messages.length) {
+      entries.set(idx, row)
+    }
+  }
+  let complete = entries.size === messages.length
+  if (complete) {
+    for (let i = 0; i < messages.length; i += 1) {
+      if (isUnloadedMessage(entries.get(i))) { complete = false; break }
+    }
+  }
+  if (complete) {
+    const dense = new Array(messages.length)
+    for (let i = 0; i < messages.length; i += 1) dense[i] = entries.get(i)
+    return dense
+  }
+  return createScopedMessages(messages.length, [...entries.entries()])
+}
+
 export function createScopedMessages(length, entries = [], readBase) {
   if (!Number.isSafeInteger(length) || length < 0 || length > 0xffffffff) throw new Error('Invalid message count')
   const owned = new Map()

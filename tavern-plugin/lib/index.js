@@ -77,8 +77,7 @@ import { installHostTurnRailFilter } from './domain/host-turn-rail.js'
 import { createBoundedHistory, readRecentWindow, readRowsAt, storyContextMessageFields, windowCoversHistory } from './domain/bounded-history.js'
 import { createStoryTranscriptReader, storyTranscriptMessageFields } from './domain/story-transcript-reader.js'
 import { createHelperHistoryAccess } from './domain/helper-history-access.js'
-import { isScopedMessages } from './domain/scoped-messages.js'
-import { isUnloadedChatRow } from './domain/chat-request-projection.js'
+import { fillScopedMessages, isScopedMessages, unloadedMessageIndices } from './domain/scoped-messages.js'
 import { readVariables, registerVariableReadTool, VARIABLE_READ_TOOL } from './domain/read-variables.js'
 import { installBackgroundSessionLifecycle } from './domain/background-session-lifecycle.js'
 import { startLegacySessionRepairs } from './domain/legacy-session-repairs.js'
@@ -4670,15 +4669,14 @@ export async function apply(ctx) {
         const chatId = currentChat?.id || (await readSessionMap())[str(sessionId)]
         const total = Array.isArray(currentChat?.messages) ? currentChat.messages.length : 0
         if (chatId && total > startIndex && typeof chatPersistence.readSlice === 'function') {
-          const indices = []
-          for (let i = startIndex; i < total; i += 1) {
-            if (isUnloadedChatRow(currentChat.messages[i])) indices.push(i)
-          }
+          const indices = unloadedMessageIndices(currentChat.messages, startIndex, total)
           if (indices.length > 0) {
             const sliced = await chatPersistence.readSlice(chatId, indices, [])
             if (sliced?.chat && Array.isArray(sliced.chat.messages) && sliced.chat.messages.length === indices.length) {
-              const merged = currentChat.messages.slice()
-              indices.forEach((msgIndex, offset) => { merged[msgIndex] = sliced.chat.messages[offset] })
+              const merged = fillScopedMessages(
+                currentChat.messages,
+                indices.map((msgIndex, offset) => [msgIndex, sliced.chat.messages[offset]])
+              )
               return { ...currentChat, messages: merged }
             }
           }

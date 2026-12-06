@@ -10,6 +10,9 @@ import { sessionStablePrefixSections, stableSectionBody } from './session-stable
 import { inputKind, isTurnInput } from './session-turn-input.js'
 import { STORY_SUMMARY_NOTE, storySummaryVolumes } from './story-compaction.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
+import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
+
+export { hasUnloadedMessages as hasUnloadedChatRows, isUnloadedMessage as isUnloadedChatRow }
 
 const TRANSCRIPT_HEADER = /^(?:<recent_transcript>\n最近 \d+ 轮原文（未压缩，按时间顺序）|【最近 \d+ 轮原文（未压缩，按时间顺序）】)\n\n/
 const TOMBSTONE_PRODUCERS = new Set([
@@ -40,19 +43,6 @@ function contentText(message) {
     .map(block => block.text)
     .join('\n')
     .trim()
-}
-
-export function isUnloadedChatRow(row) {
-  return !row || row.stub === true
-}
-
-export function hasUnloadedChatRows(messages, startIndex = 0) {
-  if (!Array.isArray(messages)) return false
-  const from = Math.max(0, Number(startIndex) || 0)
-  for (let i = from; i < messages.length; i += 1) {
-    if (isUnloadedChatRow(messages[i])) return true
-  }
-  return false
 }
 
 function isHiddenRow(row) {
@@ -162,7 +152,8 @@ function stepBackAssistantRounds(messages, assistantIndex, rounds) {
     cursor -= 1
     while (cursor >= 0) {
       const row = messages[cursor]
-      if (row && !row.stub && !isHiddenRow(row) && row.placeholder !== true && row.regenerationDiscarded !== true && row.role === 'assistant' && row.greeting !== true) {
+      if (isUnloadedMessage(row)) return -1
+      if (!isHiddenRow(row) && row.placeholder !== true && row.regenerationDiscarded !== true && row.role === 'assistant' && row.greeting !== true) {
         break
       }
       cursor -= 1
@@ -277,7 +268,12 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
           (frozenHistoryProse(row).trim() === text || str(row.text).trim() === text))
         if (userIdx > 0) {
           let prevAssistant = userIdx - 1
-          while (prevAssistant >= 0 && messages[prevAssistant]?.role !== 'assistant') prevAssistant -= 1
+          while (prevAssistant >= 0) {
+            const prevRow = messages[prevAssistant]
+            if (isUnloadedMessage(prevRow)) { prevAssistant = -1; break }
+            if (prevRow.role === 'assistant') break
+            prevAssistant -= 1
+          }
           if (prevAssistant >= 0) cutIndex = stepBackAssistantRounds(messages, prevAssistant, carriedRounds)
         }
         break
@@ -330,12 +326,12 @@ export function projectChatHistoryMessages({
   const startIndex = Math.max(0, Math.min(messages.length, boundary.startIndex))
 
   // 若存在压缩摘要但未能锚定截断点，且前置消息含未加载的稀疏空洞或分页 stub，不可静默丢失未压缩历史
-  if (boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedChatRows(messages, 0)) {
+  if (boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedMessages(messages, 0)) {
     return null
   }
 
   // 若截断点之后存在未加载的分页 stub 或稀疏空洞，避免静默漏楼层
-  if (hasUnloadedChatRows(messages, startIndex)) {
+  if (hasUnloadedMessages(messages, startIndex)) {
     return null
   }
 

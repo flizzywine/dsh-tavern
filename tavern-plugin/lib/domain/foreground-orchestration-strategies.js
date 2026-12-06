@@ -29,7 +29,8 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
-import { hasUnloadedChatRows, projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
 import { canonicalTavernSkillName } from './tavern-skills.js'
@@ -438,7 +439,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const startIndex = needsFullAnchorScan
         ? 0
         : Math.max(0, Math.min(current.messages.length, boundary.startIndex))
-      if (!hasUnloadedChatRows(current.messages, startIndex) || typeof options.readRequestHistoryChat !== 'function') {
+      if (!hasUnloadedMessages(current.messages, startIndex) || typeof options.readRequestHistoryChat !== 'function') {
         return current
       }
       try {

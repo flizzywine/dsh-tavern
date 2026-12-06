@@ -7,6 +7,7 @@ import { assertPluginJson } from './tavern-chat-plugin-data.js'
 import { projectAgentContent, projectOpeningCommit } from './runtime-content-projection.js'
 import { projectProcessedReply } from './reply-presentation.js'
 import { plainReplyProse, writeReplyProse } from './reply-prose.js'
+import { hasUnloadedMessages } from './scoped-messages.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -390,5 +391,6 @@ export function replaceTavernHelperMessages(chat, patches, { regexScripts = [] }
 
 // Indexed production projections have a cached completeness aggregate.
 export function helperMessagesComplete(messages) {
-  return helperIndex.info(messages)?.complete ?? !messages.some(message=>message?.stub === true)
+  if (!Array.isArray(messages)) return false
+  return helperIndex.info(messages)?.complete ?? !hasUnloadedMessages(messages, 0)
 }

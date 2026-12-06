@@ -8,7 +8,19 @@ import {
   projectChatHistoryMessages,
   resolveHistoryCompactionBoundary
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
-import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
+import {
+  createScopedMessages,
+  fillScopedMessages,
+  hasUnloadedMessages,
+  isScopedMessages,
+  unloadedMessageIndices
+} from '../tavern-plugin/lib/domain/scoped-messages.js'
+import {
+  chatHistoryFullyRetained,
+  compactChatHistory,
+  trimChatCompactionForTurn
+} from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { helperMessagesComplete } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import {
   applyRegenerationProjection,
   lastFailedTurnBefore,
@@ -621,4 +633,86 @@ test('回归 #1740：老存档长局在 createScopedMessages 稀疏消息下补�
   assert.equal(texts.some(t => t === '第4轮正文'), true, '第4轮未压缩正文必须保留')
   assert.equal(texts.some(t => t === '第5轮正文'), true, '第5轮未压缩正文必须保留')
   assert.equal(texts.some(t => t === '第6轮输入'), true, '本轮输入必须保留')
+})
+
+test('稀疏消息收口：回溯退位不跨空洞误锚定、fillScopedMessages 保留局部标记、compaction/helper 具备稀疏防御', async () => {
+  const fullMessages = [
+    { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+    { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+    { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+    { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+    { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' }
+  ]
+
+  // 1. fillScopedMessages：部分补齐保持 isScopedMessages=true，全量补齐转为普通稠密数组
+  const partial = createScopedMessages(fullMessages.length, [[7, fullMessages[7]], [8, fullMessages[8]]])
+  assert.deepEqual(unloadedMessageIndices(partial, 5), [5, 6])
+  const halfFilled = fillScopedMessages(partial, [[5, fullMessages[5]], [6, fullMessages[6]]])
+  assert.equal(isScopedMessages(halfFilled), true, '前半段仍有空洞时必须保留 isScopedMessages 标记')
+  assert.equal(hasUnloadedMessages(halfFilled, 5), false)
+  assert.equal(hasUnloadedMessages(halfFilled, 0), true)
+
+  const fullyFilled = fillScopedMessages(
+    halfFilled,
+    unloadedMessageIndices(halfFilled, 0).map(idx => [idx, fullMessages[idx]])
+  )
+  assert.equal(isScopedMessages(fullyFilled), false, '全量补齐后应转为普通稠密数组')
+  assert.equal(hasUnloadedMessages(fullyFilled, 0), false)
+
+  // 2. 老存档路径 B/C 回溯遇到空洞立即中止，不可跨过空洞误锚定到窗口前零散加载的旧楼层（例如 index 2）
+  const scattered = createScopedMessages(fullMessages.length, [
+    [2, fullMessages[2]], // 模拟 changed.indices 顺带加载的更早楼层
+    [7, fullMessages[7]],
+    [8, fullMessages[8]]
+  ])
+  const legacyWithRecentTranscript = makeFakeSession([
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 5, message: textMsg('assistant', '第5轮正文', { id: 'sa5', source: { kind: 'model' } }) } },
+    { type: 'compaction/summary', data: { compactionId: 'cmp-gap', shadowedSeqs: [0] } },
+    {
+      type: 'user/message',
+      surfaceOp: { op: 'replace', startSeq: 0, endSeq: 0 },
+      sourceEventSeqs: [0],
+      data: {
+        id: 'cp-gap',
+        role: 'user',
+        source: { kind: 'compact-checkpoint', compactionId: 'cmp-gap' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【前情总览】\n早期摘要。' },
+          { type: 'text', text: '<recent_transcript>\n最近 1 轮原文（未压缩，按时间顺序）\n\n[玩家]\n第5轮输入\n\n[正文]\n第5轮正文\n</recent_transcript>' },
+          { type: 'text', text: '</compacted-summary>' }
+        ]
+      }
+    }
+  ])
+  const gapBoundary = resolveHistoryCompactionBoundary({ chat: { messages: scattered }, session: legacyWithRecentTranscript })
+  assert.equal(gapBoundary.cutIndex, -1, 'stepBackAssistantRounds 撞到空洞必须中止，不能跨空洞误锚定到第2轮')
+  assert.equal(projectChatHistoryMessages({ chat: { messages: scattered }, session: legacyWithRecentTranscript }), null)
+
+  // 3. chat-compaction 稀疏防御：不误删已有压缩、不误判 fullyRetained、拒绝在稀疏历史上执行压缩
+  const compaction = {
+    version: 1,
+    throughMessageUid: 'a2',
+    throughTurn: 2,
+    volumes: [{ id: 'v1', kind: 'volume', text: '【第 1–2 轮剧情摘要】\n已压缩。', throughTurn: 2, throughMessageUid: 'a2' }]
+  }
+  const trimmedSparse = trimChatCompactionForTurn(compaction, null, partial)
+  assert.equal(trimmedSparse?.volumes?.length, 1, '稀疏 remainingMessages 不可误将未加载楼层当成已删除而清空压缩')
+  const trimmedByTurn = trimChatCompactionForTurn(compaction, 1, partial)
+  assert.equal(trimmedByTurn, null, '显式传入 maxTurn 时仍应按 maxTurn 正常裁剪')
+
+  assert.equal(chatHistoryFullyRetained({ chat: { messages: partial, compaction }, retainRounds: 10 }), false)
+  await assert.rejects(
+    () => compactChatHistory({ chat: { messages: partial, compaction }, streamSummary: async () => '摘要' }),
+    /尚未完整加载/
+  )
+
+  // 4. helperMessagesComplete 对稀疏数组不再因 .some() 跳过空洞而误判为完整
+  assert.equal(helperMessagesComplete(partial), false)
+  assert.equal(helperMessagesComplete(fullyFilled), true)
 })
