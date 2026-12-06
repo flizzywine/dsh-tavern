@@ -225,7 +225,19 @@ window.__ModuleLoader__.load({
                   h('span', { className: 'rg-pill', style: { color: '#ffd97d' } }, `💵 ${state.cash}`),
                 ),
                 h('div', { style: { display: 'flex', gap: 6 } },
-                  h('button', { className: `rg-btn ${state.phoneOpen ? 'rg-btn-active' : ''}`, disabled: busy, onClick: () => { if (!state.phoneOpen) setTab('phone'); actBtn({ action: 'toggle_phone', label: state.phoneOpen ? '收起手机' : '打开手机' }) } }, state.phoneOpen ? '📱 收起' : '📱 手机'),
+                  h('button', {
+                    className: `rg-btn ${state.phoneOpen ? 'rg-btn-active' : ''}`, disabled: busy,
+                    onClick: () => {
+                      if (state.phoneOpen) {
+                        if (tab === 'phone') setTab('world')
+                        actBtn({ action: 'toggle_phone', label: '合上收起手机' })
+                      } else {
+                        setTab('phone')
+                        setPhoneApp('messages')
+                        actBtn({ action: 'toggle_phone', label: '打开手机' })
+                      }
+                    },
+                  }, state.phoneOpen ? '📱 合上手机' : '📱 手机'),
                   (scene.area || 'home') === 'home'
                     ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '回卧室睡到明早 09:00' }) }, '🌙 休息')
                     : null,
@@ -331,7 +343,20 @@ window.__ModuleLoader__.load({
             h('div', { className: 'rg-panel' },
               h('div', { className: 'rg-tabs' },
                 ...[['world', '🗺️ 时空'], ['status', '👤 状态'], ['stage', '🎯 阶段'], ['phone', '📱 手机']].map(([id, lb]) =>
-                  h('button', { key: id, className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`, style: { padding: '6px 2px', fontSize: 11 }, onClick: () => setTab(id) }, lb)),
+                  h('button', {
+                    key: id,
+                    className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`,
+                    style: { padding: '6px 2px', fontSize: 11 },
+                    onClick: () => {
+                      setTab(id)
+                      if (id === 'phone' && !state.phoneOpen && !busy) {
+                        setPhoneApp('messages')
+                        actBtn({ action: 'toggle_phone', label: '打开手机' })
+                      } else if (id !== 'phone' && state.phoneOpen && !busy) {
+                        actBtn({ action: 'toggle_phone', label: '合上收起手机' })
+                      }
+                    },
+                  }, lb)),
               ),
               h('div', { className: 'rg-body' },
                 // Tab 1: 时空系统（时间 + 双方位置 + 地图移动 + 场景行动 + 24小时日程）
