@@ -47,5 +47,6 @@ description: "将任意现有传统酒馆人物卡（MVU 变量卡、厚重世�
 ### 步骤 4 · 一键验收、继承封面并打包交付
 
 调用 `tavern_pack_dshcard({ pluginDir, output, gameMode, title, sourceCard, description, personality, scenario, firstMes, tags, purpose })`。
+- `title` 与输出 `.dshcard` 文件名默认在原卡名后追加 `（程序主导版）`（如 `<原卡名>（程序主导版）.dshcard`），方便与原卡区分。
 - 若工具报错（如语法或红线未通过），精准修复对应文件后重调一次 `tavern_pack_dshcard`。
 - 工具返回 `ok: true` 后**立即向用户汇报 `.dshcard` 路径、四象限剥离清单与打包结果**。
