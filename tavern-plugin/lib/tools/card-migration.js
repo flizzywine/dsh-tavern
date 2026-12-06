@@ -111,6 +111,9 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
           content: text.slice(0, maxChars),
         }
       })
+      if (excerpts.length) {
+        return { path: cardPath, name: str(d.name), lorebookTotal: entries.length, excerpts }
+      }
 
       const ext = d.extensions && typeof d.extensions === 'object' ? d.extensions : {}
       const regexCount = Array.isArray(ext.regex_scripts) ? ext.regex_scripts.length : 0
@@ -159,7 +162,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       const chat = await requireCardMode(exec)
-      const rootDir = fileResources.absolute('')
+      const rootDir = path.resolve(fileResources.absolute('materials/_probe'), '..', '..')
       const gmKey = str(args.gameMode).trim()
       if (!GAME_MODE_RE.test(gmKey)) {
         throw new Error('gameMode 格式不合法，须匹配 <pluginId>:<modeName>（modeName 仅小写字母/数字/._-）: ' + gmKey)
