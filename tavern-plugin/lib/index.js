@@ -300,6 +300,7 @@ import { canonicalTavernSkillName, createTavernSkillModule } from './domain/tave
 import { readZipEntries } from './domain/zip-entries.js'
 import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
+import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createGameSaveExporter } from './domain/game-save-export.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { readdir, readFile, rm, mkdir, stat, writeFile } from 'node:fs/promises'
@@ -4092,11 +4093,32 @@ export async function apply(ctx) {
     sessionPatch,
   })
 
+  // 非活跃前台长会话空闲卸载：切走多个超长对局时自动释放旧 Session.log 内存，下次打开由 DSH 无缝 resume。
+  const foregroundSessionReaper = createForegroundSessionReaper({
+    agents: agentRegistry,
+    sessions: sessionStore,
+    isOwnedForeground: id => !backgroundAgentRunner.owns(id),
+    isBusy: async id => {
+      const chat = await taskStateReader.forSession(id).catch(() => null)
+      // 只回收 Tavern 管理的对局，不干扰用户在同一进程中打开的其他原生 DSH 会话。
+      if (!chat) return true
+      if (chat.regenInProgress || ['pending', 'running', 'waiting-runtime'].includes(chat.settleStatus)) return true
+      if (backgroundTasks.activity(chat)?.busy) return true
+      if (autoCompaction?.blocked?.(chat)) return true
+      if (await bodyEditor.isBusy(id)) return true
+      return false
+    }
+  })
+  ctx.effect(() => foregroundSessionReaper.install())
+  ctx.on('session/event', session => { if (session?.id) foregroundSessionReaper.touch(session.id) })
+  ctx.on('agent/disposed', agent => { if (agent?.id) foregroundSessionReaper.forget(agent.id) })
+
   // 小组件变量、CG 图鉴、舞台计时器（stage-module.js）。
   stageRuntime.services({profileData, sessionSignals, conversationRegistry, tavernScriptDispatch, tavernScriptHostAdapter, readSessionMap, chatForSession, readRoundView, chatPersistence, storyTimeline, patchChat, cardStorage, presentationObservers, cardPageOpening:projectCardPageOpening})
 
   // ---------- HTTP RPC（客户端同源 fetch） ----------
   async function dispatch(method, args, authority) {
+    if (args?.sessionId) foregroundSessionReaper.touch(args.sessionId)
     performanceDiagnostics.browser(args?._performance)
     const started = performance.now()
     // A deleted game's card frames may still call in; do not recreate its diagnostics.

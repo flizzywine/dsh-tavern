@@ -32,6 +32,7 @@ import { uncommittedRounds } from '../tavern-plugin/lib/domain/uncommitted-round
 import { createStoryReconciliation } from '../tavern-plugin/lib/domain/story-reconciliation.js'
 import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
 import { createBackgroundSessionRetirement } from '../tavern-plugin/lib/domain/background-session-retirement.js'
+import { createForegroundSessionReaper } from '../tavern-plugin/lib/domain/foreground-session-reaper.js'
 import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -532,4 +533,84 @@ test('已退休后台会话磁盘回收：每局保留最新 N 条，其余未�
   // 所有已退休 ID 依然在 known 集合中，不会被旧 subagent/catalog 复活展示
   assert.equal(retirement.ids().has('bg-1'), true)
   assert.equal(retirement.ids().has('bg-2'), true)
+})
+
+test('createForegroundSessionReaper 自动卸载非活跃前台长会话，并保护忙碌/活跃/子代理会话', async () => {
+  let clock = 10_000
+  const live = new Map()
+  const flushed = []
+  const disposed = []
+  const busyIds = new Set(['fg-busy'])
+
+  function makeSession(id, count, { origin = 'user', open = false } = {}) {
+    const evs = []
+    for (let i = 0; i < count; i++) evs.push({ seq: i, type: 'turn/end', data: { turn: i + 1 } })
+    if (open) evs.push({ seq: evs.length, type: 'turn/start', data: { turn: count + 1 } })
+    return { id, header: { id, origin }, snapshotEvents: () => evs }
+  }
+
+  const agents = {
+    get: id => live.get(id),
+    async create({ sessionId, count = 10, origin = 'user', open = false, phase = 'idle' }) {
+      const session = makeSession(sessionId, count, { origin, open })
+      const agent = { id: sessionId, session, phase: { kind: phase }, status: phase === 'running' ? 'running' : 'idle' }
+      live.set(sessionId, agent)
+      return {
+        agent,
+        async dispose() {
+          disposed.push(sessionId)
+          live.delete(sessionId)
+        }
+      }
+    },
+    async resume(opts) { return this.create(opts) }
+  }
+  const sessions = {
+    async flush(session) { flushed.push(session.id) }
+  }
+
+  const reaper = createForegroundSessionReaper({
+    agents,
+    sessions,
+    isBusy: async id => busyIds.has(id),
+    idleMs: 60_000,
+    maxLive: 2,
+    minEvents: 50,
+    overCapacityGraceMs: 5_000,
+    sweepIntervalMs: 0,
+    now: () => clock
+  })
+  const uninstall = reaper.install()
+
+  await agents.create({ sessionId: 'fg-old-long', count: 80 })
+  clock += 1_000
+  await agents.create({ sessionId: 'fg-busy', count: 80 })
+  clock += 1_000
+  await agents.create({ sessionId: 'fg-open-turn', count: 80, open: true })
+  clock += 1_000
+  await agents.create({ sessionId: 'fg-recent', count: 10 })
+  await agents.create({ sessionId: 'bg-sub', count: 100, origin: 'subagent' })
+
+  // 推进 10 秒：总前台 4 > maxLive(2)，仅最老且彻底空闲的 fg-old-long 被卸载
+  clock += 10_000
+  const first = await reaper.reap()
+  assert.deepEqual(first, ['fg-old-long'])
+  assert.deepEqual(flushed, ['fg-old-long'])
+  assert.deepEqual(disposed, ['fg-old-long'])
+  assert.equal(live.has('fg-old-long'), false)
+  assert.equal(live.has('fg-busy'), true)
+  assert.equal(live.has('fg-open-turn'), true)
+  assert.equal(live.has('fg-recent'), true)
+  assert.equal(live.has('bg-sub'), true, '子代理不应进入前台卸载器')
+
+  // 解除 fg-busy 忙碌并推进超过 idleMs：fg-busy（事件数 80 >= 50）被空闲回收，而短会话 fg-recent（10 < 50）与未闭合回合保留
+  busyIds.delete('fg-busy')
+  reaper.touch('fg-recent')
+  clock += 70_000
+  const second = await reaper.reap()
+  assert.deepEqual(second, ['fg-busy'])
+  assert.equal(live.has('fg-busy'), false)
+  assert.equal(live.has('fg-recent'), true)
+
+  uninstall()
 })
