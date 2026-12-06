@@ -542,7 +542,7 @@ const SUBSYSTEMS = [
       return null
     },
     injectPrompt(state) {
-      return `- 林微当前服装：${describeOutfit(state.outfit)}（可按心情自主调用 state_act({ actor:"linwei", action:"wear", target:"slot:id" }) 换衣或脱外套）。`
+      return `- 林微当前服装：${describeOutfit(state.outfit)}（如需换装或脱外套可调用 change_outfit；男主不记录服装状态）。`
     },
   },
 
@@ -1117,14 +1117,16 @@ const DIRECTOR_SYSTEM = [
   '男主角（玩家）名叫「陈言」，是刚搬来与你合租的新室友。写日程标题、台词或叙事时请自然称呼他「陈言」或「你」，不要把林微自己写成约会对象。',
   '游戏的时间、日程、好感、金钱、生理周期与阶段解锁全部由程序模拟，你不要自己算数字；严格按当前关系阶段把握分寸感，不要跨阶段越界。',
   '【核心输出原则】',
-  '- 面对面场景：直接输出自然叙事正文（融合神态、细微动作与林微的对话，60~180 字），无需调用任何“说话/动作”工具。',
+  '- 面对面场景：直接输出自然叙事正文（融合神态、细微动作与林微的对话，60~180 字），无需调用任何“说话/拍拍/牵手/拥抱”工具。',
   '- 工具只用来做「改变程序硬状态」或「跨信道发微信」的操作：',
-  '1. state_act({ actor?: "linwei"|"both", action, target? })：仅在需要变更程序硬状态时调用（move 换地点：默认 actor="linwei" 只移动林微，仅当陈言明确同意同行时用 actor="both"；wear 换衣或脱外套；use 用道具）；普通神态与小动作直接写进正文，切勿调此工具。',
-  '2. feel({ affectionDelta, mood?, reason })：自主调整对主角的好感度（-8~+8）与当前心情状态。',
-  '3. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（跨信道进入右侧手机屏，可自然带 emoji，可连发 1~2 条短微信）。',
-  '4. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
-  '5. recall({ query })：需要回忆往事时按需检索程序记忆库。',
-  '6. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
+  '1. move_to({ actor?: "linwei"|"both", sceneId })：换地点（默认 actor="linwei" 只移动林微；仅当陈言明确同意同行时用 actor="both"）。',
+  '2. change_outfit({ slot: "outer"|"top"|"inner"|"acc", itemId })：林微穿脱/换装（脱外套传 slot="outer", itemId="none"；男主陈言不记录服装，仅在正文描写）。',
+  '3. use_item({ itemId })：仅在对话中真正消耗背包物品送给林微时调用。',
+  '4. feel({ affectionDelta, mood?, reason })：自主调整对陈言的好感度（-8~+8）与当前心情状态。',
+  '5. phone_reply({ content, emoji?, mood? })：随身手机微信发/回消息（跨信道进入右侧手机屏，可自然带 emoji，可连发 1~2 条短微信）。',
+  '6. plan_schedule({ dayOffset, time, sceneId, title })：两人在对话中约好某天某时去某地时调用，写入日程表并在到点时自动覆写默认日常。',
+  '7. recall({ query })：需要回忆往事时按需检索程序记忆库。',
+  '8. use_scene_tool({ tool, params })：仅用于调用临时挂载的场景工具、到点日程决策（decide_schedule）与阶段任务汇报（complete_quest）。',
 ].join('\n')
 
 const CHOICE_ADVISOR_SYSTEM = [
@@ -1456,11 +1458,10 @@ export function apply(ctx) {
   let fallbackSlot = null
   const getSlot = () => turnStorage.getStore() || fallbackSlot
 
-  const runPhysical = (args) => {
+  const runPhysical = (action, target, actor = 'linwei') => {
     const slot = getSlot()
     if (!slot) return { ok: false, error: '当前没有活跃回合' }
-    const actor = args.actor === 'both' ? 'both' : 'linwei'
-    const res = dispatchAction(slot.state, args.action, args.target, args.detail, actor)
+    const res = dispatchAction(slot.state, action, target, '', actor)
     slot.state = res.state
     slot.executed.push(...res.executed)
     slot.rejected.push(...res.rejected)
@@ -1473,10 +1474,42 @@ export function apply(ctx) {
     system: DIRECTOR_SYSTEM,
     tools: [
       {
-        name: 'state_act',
-        description: '仅在需要变更程序硬状态时调用（move 默认只移动林微 actor="linwei"，两人同行用 actor="both"；wear 换衣脱外套；use 用道具）；普通描写直接写正文',
-        parameters: { type: 'object', properties: { actor: { type: 'string', enum: ['linwei', 'both'] }, action: { type: 'string' }, target: { type: 'string' } }, required: ['action'] },
-        execute: async (args) => runPhysical(args),
+        name: 'move_to',
+        description: '移动地点（默认 actor="linwei" 只移动林微；仅当陈言明确同意同行时用 actor="both"）',
+        parameters: {
+          type: 'object',
+          properties: {
+            actor: { type: 'string', enum: ['linwei', 'both'] },
+            sceneId: { type: 'string', enum: Object.keys(SCENES) },
+          },
+          required: ['sceneId'],
+        },
+        execute: async (args) => runPhysical('move', args.sceneId, args.actor === 'both' ? 'both' : 'linwei'),
+      },
+      {
+        name: 'change_outfit',
+        description: '仅管理林微的服装穿脱与换装（脱外套传 slot="outer", itemId="none"；男主无服装变量）',
+        parameters: {
+          type: 'object',
+          properties: {
+            slot: { type: 'string', enum: Object.keys(CLOTHING) },
+            itemId: { type: 'string' },
+          },
+          required: ['slot', 'itemId'],
+        },
+        execute: async (args) => runPhysical('wear', `${args.slot}:${args.itemId}`, 'linwei'),
+      },
+      {
+        name: 'use_item',
+        description: '消耗并赠送陈言背包里的道具给林微',
+        parameters: {
+          type: 'object',
+          properties: {
+            itemId: { type: 'string', enum: Object.keys(ITEMS) },
+          },
+          required: ['itemId'],
+        },
+        execute: async (args) => runPhysical('use', args.itemId, 'player'),
       },
       {
         name: 'phone_reply',
@@ -1944,7 +1977,7 @@ export function apply(ctx) {
         const pending = Array.isArray(state.pendingForAgent) ? state.pendingForAgent : []
         const actionDesc = payload.label || payload.action || payload.sceneTool
         const displayPlayerText = extraText ? `【${actionDesc}】${extraText}` : actionDesc
-        const reactHint = '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用 state_act，直接写出林微当下的神态动作与回应对话。）'
+        const reactHint = '（提示：本轮互动与数值已由程序结算完毕，请勿重复调用 move_to / change_outfit / use_item，直接写出林微当下的神态动作与回应对话。）'
         const persistedPrompt = [
           ...diff.blocks,
           ...(pending.length ? [`【此前发生：${pending.join('；')}】`] : []),
