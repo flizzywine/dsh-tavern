@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { parse } from 'yaml'
-import { nativeSettingsEntryId } from './native-settings.js'
+import { nativeSettingsEntryId, nativeSettingsEntryFiber } from './native-settings.js'
 
 export const SETTINGS_IMPORT_MARKER = 'forkSettingsImported'
 export async function importLegacySettings(ctx, provider, fields, active = () => true) {
@@ -33,7 +33,7 @@ export function installSettingsMigration(ctx, fields) {
     const provider = child.get('settings')
     if (typeof provider.installSection === 'function') { finish(true); return }
     child.inject(['configEditor', 'profileContext'], owner => {
-      owner.effect(() => provider.configure({ auto: false }, ctx.fiber))
+      owner.effect(() => provider.configure({ auto: false }, nativeSettingsEntryFiber(ctx)))
       ctx.root.loader.await().then(() => importLegacySettings(ctx, provider, fields, () => active)).then(() => finish(active), error => {
         ctx.logger.error('Settings migration refused; legacy document retained (%s)', error.code || error.name)
         finish(false)
