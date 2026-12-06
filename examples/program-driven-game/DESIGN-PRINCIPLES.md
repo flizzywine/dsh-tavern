@@ -80,7 +80,7 @@
 程序世界引擎（Program as Harness）
 ├── 时空子系统（time-space：时钟 + 地图，行动自动推进，显著变化才提醒）
 ├── 日程子系统（schedule：按时空调度 NPC 在场与活动，全 soft 延后 + 自主预约）
-├── 人物状态子系统组（男主金钱/体力；女主好感、生理周期 cycle、服装衣柜 wardrobe）
+├── 人物状态子系统组（男主金钱/体力；女主好感、生理周期 cycle、服装 outfit）
 ├── 剧情系统
 │   ├── 剧情阶段控制（story-phase：阶段人设 0 字隔离 + 全局阶段门槛拦截 + 阶段跃迁）
 │   └── 任务系统（story-quests：硬任务自动检测 + 软任务末尾汇报 complete_quest）

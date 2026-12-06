@@ -293,11 +293,11 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 4：女主服装系统（仅注入当前穿搭，未穿衣柜 0 字隔离）
+  // 子系统 4：女主服装子模块（仅注入当前服装，未穿款式 0 字隔离）
   {
-    id: 'wardrobe',
+    id: 'outfit',
     injectPrompt(state) {
-      return `- 林微当前穿搭：${describeOutfit(state.outfit)}。`
+      return `- 林微当前服装：${describeOutfit(state.outfit)}。`
     },
   },
 
@@ -566,7 +566,7 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
   if (actKey === 'wear' && tgt.includes(':')) {
     const [slot, itemId] = tgt.split(':')
     const def = (CLOTHING[slot] || []).find((c) => c.id === itemId)
-    if (!def) { rejected.push('衣柜里没有这件衣物'); return { state: next, executed, rejected, mode: 'rule' } }
+    if (!def) { rejected.push('没有这件服装'); return { state: next, executed, rejected, mode: 'rule' } }
     next.outfit = { ...(next.outfit || { outer: 'cardigan', top: 'tee', acc: 'socks' }), [slot]: itemId }
     next.currentAction = itemId === 'none' ? '她把外套脱下叠好搭在沙发扶手上' : `林微换上了「${def.name}」`
     executed.push(itemId === 'none' ? '脱下外套' : `林微换上「${def.name}」`)

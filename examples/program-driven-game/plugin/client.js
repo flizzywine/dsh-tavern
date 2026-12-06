@@ -348,7 +348,7 @@ window.__ModuleLoader__.load({
                       h('span', { style: { opacity: 0.8 } }, '🌙 生理周期'),
                       h('strong', { style: { color: cycle.id === 'period' ? '#ffb8b8' : cycle.id === 'pms' ? '#fde68a' : '#a8f5cc' } }, `${cycle.label}（第 ${cycle.day} / 28 天）`),
                     ),
-                    h('div', { style: { fontSize: 11.5, opacity: 0.82 } }, `👗 当前穿搭：${outfitText}`),
+                    h('div', { style: { fontSize: 11.5, opacity: 0.82 } }, `👗 当前服装：${outfitText}`),
                   ),
                   h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                     h('div', { className: 'rg-title' }, h('span', null, '🧑 你的状态'), h('span', { style: { color: '#ffd97d' } }, `💵 现金 ${state.cash}`)),
@@ -357,7 +357,7 @@ window.__ModuleLoader__.load({
                       h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.energy}%`, background: state.energy < 30 ? '#f87171' : 'linear-gradient(90deg, #34d399, #38bdf8)' } })),
                     ),
                   ),
-                  ...[['outer', '🧥 林微衣柜 · 外套'], ['top', '👚 林微衣柜 · 上装'], ['acc', '🎀 林微衣柜 · 配饰/鞋袜']].map(([slot, label]) =>
+                  ...[['outer', '🧥 服装 · 外套'], ['top', '👚 服装 · 上装'], ['acc', '🎀 服装 · 配饰/鞋袜']].map(([slot, label]) =>
                     h('div', { key: `w-${slot}`, className: 'rg-card' },
                       h('div', { className: 'rg-title' }, h('span', null, label), h('span', null, '0 LLM')),
                       h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
