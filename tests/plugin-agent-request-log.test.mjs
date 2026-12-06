@@ -278,16 +278,43 @@ test('the real model-stream hook keeps foreground story text when a provider end
   assert.equal(beginnings.length, 1)
 })
 
-test('内容审核掐断仍走失败清理，不把被拦截的半截正文当成完整回复', async () => {
-  let cancelled = 0
-  const begin = () => ({ update() {}, cancel: () => cancelled++, discard() {} })
-  const send = install(memoryLog(), {}, null, begin, async function * () {
-    yield { type: 'text-delta', text: '被审核掐断的半截正文' }
-    yield { type: 'finish', reason: { kind: 'error', failure: { message: 'Provider finish_reason: content_filter', code: 'PI_AI_ERROR' } } }
+test('内容审核或安全策略提前结束时保留已流式输出的正文，仅空正文才走失败清理', async () => {
+  for (const message of ['Provider finish_reason: content_filter', 'Provider stopped with: SAFETY']) {
+    let shown = '', cancelled = 0
+    const begin = () => ({ update: text => { shown = text }, cancel: () => cancelled++, discard() {} })
+    const send = install(memoryLog(), {}, null, begin, async function * () {
+      yield { type: 'text-delta', text: '已经流式输出的半截正文' }
+      yield { type: 'finish', reason: { kind: 'error', failure: { message, code: 'PI_AI_ERROR' } } }
+    })
+    const chunks = await send('session-game')
+    assert.equal(chunks.at(-1).reason.kind, 'max-tokens', message)
+    assert.equal(chunks.at(-1).reason.recoveredFrom, 'error', message)
+    assert.equal(shown, '已经流式输出的半截正文')
+    assert.equal(cancelled, 0)
+  }
+
+  // 仅输出思考而没有正文时，仍走失败清理
+  let cancelledEmpty = 0
+  const beginEmpty = () => ({ update() {}, cancel: () => cancelledEmpty++, discard() {} })
+  const sendEmpty = install(memoryLog(), {}, null, beginEmpty, async function * () {
+    yield { type: 'reasoning-delta', text: '只有思考，没有正文' }
+    yield { type: 'finish', reason: { kind: 'error', failure: { message: 'Provider stopped with: SAFETY', code: 'PI_AI_ERROR' } } }
   })
-  const chunks = await send('session-game')
-  assert.equal(chunks.at(-1).reason.kind, 'error')
-  assert.equal(cancelled, 1)
+  const emptyChunks = await sendEmpty('session-game')
+  assert.equal(emptyChunks.at(-1).reason.kind, 'error')
+  assert.equal(cancelledEmpty, 1)
+
+  // submit_story 工具流已输出正文后遇到 SAFETY 也应转为 max-tokens 保留
+  let cancelledTool = 0
+  const beginTool = () => ({ update() {}, cancel: () => cancelledTool++, discard() {} })
+  const sendTool = install(memoryLog(), {}, null, beginTool, async function * () {
+    yield { type: 'tool-call-delta', id: 'c1', name: 'submit_story', argumentsDelta: '{"content":"工具流已写出的正文片段' }
+    yield { type: 'finish', reason: { kind: 'error', failure: { message: 'Provider stopped with: SAFETY', code: 'PI_AI_ERROR' } } }
+  })
+  const toolChunks = await sendTool('session-game')
+  assert.equal(toolChunks.at(-1).reason.kind, 'max-tokens')
+  assert.equal(toolChunks.at(-1).reason.recoveredFrom, 'error')
+  assert.equal(cancelledTool, 0)
 })
 
 test('a plugin settlement reports which plugin is settling and whether its agent is producing output', async () => {

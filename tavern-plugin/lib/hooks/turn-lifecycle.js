@@ -46,11 +46,17 @@ export function recoveredSubmissionBody(session, turn) {
       if (Array.isArray(event.data.stream)) consider(extractStreamedToolReplyContent(event.data.stream, STORY_SUBMIT_TOOL_NAME))
     } else if (event.type === 'assistant/attempt') {
       consider(extractStreamedToolReplyContent(event.data.stream, STORY_SUBMIT_TOOL_NAME))
+      let streamedText = ''
       for (const entry of event.data.stream || []) {
-        if (entry?.type === 'chunk' && entry.chunk?.type === 'block-end' && entry.chunk.block?.type === 'text') {
+        if (entry?.type === 'text-chunks' && Array.isArray(entry.texts)) {
+          streamedText += entry.texts.filter(part => typeof part === 'string').join('')
+        } else if (entry?.type === 'chunk' && entry.chunk?.type === 'text-delta' && typeof entry.chunk.text === 'string') {
+          streamedText += entry.chunk.text
+        } else if (entry?.type === 'chunk' && entry.chunk?.type === 'block-end' && entry.chunk.block?.type === 'text') {
           consider(entry.chunk.block.text)
         }
       }
+      consider(streamedText)
     }
   }
   return best.trim()

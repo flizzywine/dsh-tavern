@@ -69,6 +69,31 @@ test('a provider that stops mid-stream still keeps the body it already streamed'
   assert.equal(h.finalized[0].incomplete, true)
 })
 
+test('attempt 流中未闭合的 text-chunks 正文也能被完整抢救且不混入思考过程', async () => {
+  const h = harness([
+    { type: 'turn/start', data: { turn: 2 } },
+    {
+      type: 'assistant/attempt',
+      data: {
+        turn: 2,
+        step: 1,
+        stream: [
+          { type: 'chunk', chunk: { type: 'block-start', index: 0, blockType: 'reasoning' } },
+          { type: 'reasoning-chunks', index: 0, texts: ['这是一段很长的思考过程'] },
+          { type: 'chunk', chunk: { type: 'block-start', index: 1, blockType: 'text' } },
+          { type: 'text-chunks', index: 1, texts: ['第一段正文，', '第二段正文。'] },
+          { type: 'chunk', chunk: { type: 'finish', reason: { kind: 'error', failure: { message: 'Provider finish_reason: content_filter', code: 'PI_AI_ERROR' } } } }
+        ]
+      }
+    }
+  ])
+  await h.stop()
+  assert.equal(h.failures.length, 0)
+  assert.equal(h.finalized.length, 1)
+  assert.equal(h.finalized[0].assistantText, '第一段正文，第二段正文。')
+  assert.equal(h.finalized[0].incomplete, true)
+})
+
 test('未提交正文或空回的 turn/end 不触发自动候选项', async () => {
   const handlers = new Map()
   const autoChoiceCalls = []
