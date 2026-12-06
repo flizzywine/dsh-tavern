@@ -138,12 +138,12 @@ const PHASES = [
 
 const QUESTS = [
   { id: 'aff_25', phaseIndex: 0, type: 'auto', title: '好感度达到 25', check: (s) => s.affection >= 25 },
-  { id: 'icebreak_talk', phaseIndex: 0, type: 'llm', title: '破冰谈心（聊出彼此的生活习惯或小秘密）', minAffection: 15, hint: '当你们在对话中真正破冰、聊到生活习惯或心事时调用汇报' },
+  { id: 'icebreak_talk', phaseIndex: 0, type: 'llm', title: '破冰谈心（聊出彼此的生活习惯或小秘密）', minAffection: 22, minStep: 3, hint: '必须由玩家在对话中主动聊出生活习惯或心事、真正破冰时才可汇报，切勿为完成任务自顾自凑剧情' },
   { id: 'visit_cafe', phaseIndex: 1, type: 'auto', title: '下午去「街角咖啡馆」和她偶遇或约会', check: (s) => Boolean(s.visitedScenes?.cafeTogether) },
   { id: 'aff_55', phaseIndex: 1, type: 'auto', title: '好感度达到 55', check: (s) => s.affection >= 55 },
-  { id: 'warm_comfort', phaseIndex: 1, type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 40, hint: '当玩家在对话中真诚倾听或安抚了她的烦恼时调用汇报' },
+  { id: 'warm_comfort', phaseIndex: 1, type: 'llm', title: '在对话中关心并安抚她一次工作或生活烦恼', minAffection: 45, hint: '必须由玩家在对话中真诚倾听或安抚了她的烦恼时才可汇报' },
   { id: 'aff_80', phaseIndex: 2, type: 'auto', title: '好感度达到 80', check: (s) => s.affection >= 80 },
-  { id: 'formal_confess', phaseIndex: 2, type: 'llm', title: '在对话中正式告白并获得回应', minAffection: 75, hint: '当玩家明确向她表白且氛围到位（好感≥75）时调用汇报' },
+  { id: 'formal_confess', phaseIndex: 2, type: 'llm', title: '在对话中正式告白并获得回应', minAffection: 75, hint: '必须由玩家在对话中明确向她表白且氛围到位时才可汇报' },
 ]
 
 const ITEMS = {
@@ -579,23 +579,23 @@ const SUBSYSTEMS = [
     },
   },
 
-  // 子系统 6：剧情系统 · 任务系统（硬任务自动检测 + 软任务末尾汇报工具 complete_quest）
+  // 子系统 6：剧情系统 · 任务系统（硬任务自动检测 + 软任务达门槛后才挂载汇报工具 complete_quest）
   {
     id: 'story-quests',
     injectPrompt(state) {
-      const pendingLlm = getPendingLlmQuests(state)
-      if (!pendingLlm.length) return ''
-      const list = pendingLlm.map((q) => `「${q.title}」(questId="${q.id}"，条件：${q.hint})`).join('；')
-      return `- 🎯 待达成剧情任务：${list}。若本轮对话自然满足条件，请务必在 speak 同时调用 use_scene_tool({ tool: "complete_quest", params: { questId, summary } }) 汇报完成。`
+      const readyLlm = getPendingLlmQuests(state).filter((q) => (state.affection ?? 0) >= (q.minAffection || 0) && (state.step ?? 0) >= (q.minStep || 0))
+      if (!readyLlm.length) return ''
+      const list = readyLlm.map((q) => `「${q.title}」(questId="${q.id}"，条件：${q.hint})`).join('；')
+      return `- 🎯 可触发剧情任务：${list}。仅当玩家本轮真实发言已自然满足条件时，才调用 use_scene_tool({ tool: "complete_quest", params: { questId, summary } })；未满足时切勿强行凑剧情或提前汇报。`
     },
     getTools(state) {
-      const pendingLlm = getPendingLlmQuests(state)
-      if (!pendingLlm.length) return []
-      const questSpec = pendingLlm.map((q) => `"${q.id}"(${q.title}；条件：${q.hint})`).join(' | ')
+      const readyLlm = getPendingLlmQuests(state).filter((q) => (state.affection ?? 0) >= (q.minAffection || 0) && (state.step ?? 0) >= (q.minStep || 0))
+      if (!readyLlm.length) return []
+      const questSpec = readyLlm.map((q) => `"${q.id}"(${q.title}；条件：${q.hint})`).join(' | ')
       return [{
         name: 'complete_quest',
-        signature: `complete_quest({ questId: ${pendingLlm.map((q) => `"${q.id}"`).join('|')}, summary: string })`,
-        desc: `【任务系统汇报工具】当本轮对话自然达成以下任一剧情任务时调用，向程序汇报完成：${questSpec}`,
+        signature: `complete_quest({ questId: ${readyLlm.map((q) => `"${q.id}"`).join('|')}, summary: string })`,
+        desc: `【任务系统汇报工具】仅当玩家本轮对话真实满足以下条件时才调用汇报：${questSpec}`,
         execute(params, next, executed, rejected) {
           const id = String(params?.questId || params?.taskId || '').trim()
           const quest = getPendingLlmQuests(next).find((q) => q.id === id)
@@ -604,10 +604,13 @@ const SUBSYSTEMS = [
             rejected.push(`好感度尚未达到「${quest.title}」的门槛（需 ${quest.minAffection}，当前 ${next.affection}）`)
             return
           }
+          if (quest.minStep && (next.step ?? 0) < quest.minStep) {
+            rejected.push(`才刚认识没多久，还不到完成「${quest.title}」的时候`)
+            return
+          }
           const summary = String(params?.summary || quest.title).trim().slice(0, 80)
           next.completedTasks[quest.id] = { day: next.day, by: 'llm-report', summary }
-          const aff = addAffection(next, 6)
-          executed.push(`✅ 任务达成：「${quest.title}」（${summary}，${fmtAffTag(aff)}）`)
+          executed.push(`✅ 任务达成：「${quest.title}」（${summary}）`)
           addMemory(next, `达成剧情任务「${quest.title}」：${summary}`, ['剧情任务', getPhase(next).title])
         },
       }]
