@@ -14,16 +14,52 @@ const SCENES = {
   park: { id: 'park', label: '晚风游乐场', icon: '🎡', unlockStage: 2, desc: '灯光渐亮的摩天轮与微风长椅（暧昧阶段解锁）。' },
 }
 
+const CLOTHING = {
+  outer: [
+    { id: 'cardigan', name: '奶白针织开衫', unlockStage: 0 },
+    { id: 'trench', name: '浅灰长风衣', unlockStage: 1 },
+    { id: 'none', name: '脱下外套', unlockStage: 0 },
+  ],
+  top: [
+    { id: 'tee', name: '纯白短袖 T 恤', unlockStage: 0 },
+    { id: 'knit', name: '雾蓝软针织衫', unlockStage: 0 },
+    { id: 'dress', name: '碎花连衣裙', unlockStage: 1 },
+  ],
+  acc: [
+    { id: 'socks', name: '白色中筒棉袜', unlockStage: 0 },
+    { id: 'slippers', name: '毛绒居家拖鞋', unlockStage: 0 },
+    { id: 'necklace', name: '细银锁骨链', unlockStage: 2 },
+  ],
+}
+
+function getCyclePhase(cycleDay) {
+  const d = ((Math.round(Number(cycleDay) || 1) - 1) % 28 + 28) % 28 + 1
+  if (d <= 5) return { id: 'period', day: d, label: '生理期', tone: 'warn', feeling: '她正处于生理期，小腹微凉有点怕冷，偏爱热饮与安静陪伴。' }
+  if (d >= 25) return { id: 'pms', day: d, label: '经前敏感', tone: 'soft', feeling: '她正处于经前敏感期，情绪略微脆弱，更需要温柔倾听。' }
+  return { id: 'normal', day: d, label: '平稳期', tone: 'normal', feeling: '' } // 平时返回空串，实现 0 字隔离
+}
+
+function describeOutfit(outfit = {}) {
+  const findName = (slot, id) => (CLOTHING[slot] || []).find((c) => c.id === id)?.name || ''
+  const outer = outfit.outer && outfit.outer !== 'none' ? findName('outer', outfit.outer) : ''
+  const top = findName('top', outfit.top || 'tee')
+  const acc = findName('acc', outfit.acc || 'socks')
+  return [outer || '未穿外套', top, acc].filter(Boolean).join(' · ')
+}
+
 const ITEMS = {
   tea: {
     id: 'tea',
     name: '温热桂花茶',
     price: 30,
-    desc: '体力 +20，好感 +4',
+    desc: '体力 +20，好感 +4（生理期翻倍 +8）',
     apply(state) {
+      const bonus = getCyclePhase(state.cycleDay).id === 'period' ? 8 : 4
       state.energy = clamp(state.energy + 20, 0, 100)
-      state.affection = clamp(state.affection + 4, 0, 100)
-      return '递给她一杯温热桂花茶（体力 +20，好感 +4）'
+      state.affection = clamp(state.affection + bonus, 0, 100)
+      return bonus > 4
+        ? `递给她一杯温热桂花茶，生理期喝热的格外受用（体力 +20，好感 +${bonus}）`
+        : `递给她一杯温热桂花茶（体力 +20，好感 +${bonus}）`
     },
   },
   cake: {
@@ -98,6 +134,7 @@ const STAGES = [
 
 const CATALOG = {
   scenes: SCENES,
+  clothing: CLOTHING,
   items: Object.fromEntries(Object.entries(ITEMS).map(([k, v]) => [k, { id: v.id, name: v.name, price: v.price, desc: v.desc }])),
   stages: STAGES.map((st) => ({ index: st.index, id: st.id, title: st.title, badge: st.badge, unlockHint: st.unlockHint, tasks: st.tasks.map((t) => ({ id: t.id, type: t.type, title: t.title })) })),
   moods: MOODS,
@@ -140,6 +177,8 @@ function createInitialState() {
     energy: 75,
     cash: 150,
     mood: 'polite',
+    cycleDay: 27, // 开局第 27 天（经前），睡 2 天自动进入生理期，方便体验 0 LLM 跨天推进
+    outfit: { outer: 'cardigan', top: 'tee', acc: 'socks' },
     completedTasks: {},
     inventory: [{ id: 'tea', qty: 2 }],
     phoneMessages: [
@@ -210,7 +249,9 @@ function advanceClock(next, mins, executed) {
   if (total >= 1440) {
     next.day += 1
     next.timeMinutes = total % 1440
-    executed.push(`进入第 ${next.day} 天 ${formatClock(next.timeMinutes)}`)
+    next.cycleDay = ((next.cycleDay ?? 27) % 28) + 1
+    const cyc = getCyclePhase(next.cycleDay)
+    executed.push(`进入第 ${next.day} 天 ${formatClock(next.timeMinutes)}（林微周期：${cyc.label} ${cyc.day}/28）`)
   } else {
     next.timeMinutes = total
   }
@@ -374,7 +415,26 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
-  // 4) 亲密互动（按阶段强校验，绝不穿帮！）
+  // 4) 服装换装（0 LLM + 阶段解锁 + 生理期怕冷前置拦截）
+  if (actKey === 'wear' && tgt.includes(':')) {
+    const [slot, itemId] = tgt.split(':')
+    const def = (CLOTHING[slot] || []).find((c) => c.id === itemId)
+    if (!def) { rejected.push('衣柜里没有这件衣物'); return { state: next, executed, rejected, mode: 'rule' } }
+    if (next.stageIndex < def.unlockStage) {
+      rejected.push(`「${def.name}」需达到【${STAGES[def.unlockStage].title}】阶段后解锁`)
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    if (slot === 'outer' && itemId === 'none' && getCyclePhase(next.cycleDay).id === 'period') {
+      rejected.push('她正处于生理期有些怕冷，拢紧了外套没有脱下')
+      return { state: next, executed, rejected, mode: 'rule' }
+    }
+    next.outfit = { ...(next.outfit || { outer: 'cardigan', top: 'tee', acc: 'socks' }), [slot]: itemId }
+    next.currentAction = itemId === 'none' ? '她把外套脱下叠好搭在沙发扶手上' : `林微换上了「${def.name}」`
+    executed.push(itemId === 'none' ? '脱下外套' : `林微换上「${def.name}」`)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
+  // 5) 亲密互动（按阶段强校验，绝不穿帮！）
   if (actKey === 'pat' || actKey === 'hold_hand' || actKey === 'hug') {
     const req = actKey === 'pat' ? { stage: 0, aff: 10, label: '轻拍肩膀', gain: 3 } : actKey === 'hold_hand' ? { stage: 2, aff: 55, label: '牵起她的手', gain: 6 } : { stage: 3, aff: 80, label: '轻轻拥抱她', gain: 8 }
     if (next.stageIndex < req.stage || next.affection < req.aff) {
@@ -429,15 +489,21 @@ function buildIsolatedContext(state) {
   const scene = SCENES[state.sceneId] || SCENES.living
   const perceptions = []
 
-  // 1) 当前剧情阶段切片（其余 3 个阶段 0 字隔离）
-  perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100）。${stage.personaSlice}`)
+  // 1) 当前剧情阶段与穿搭切片（其余 3 个阶段、未穿衣柜均 0 字隔离）
+  perceptions.push(`- 当前关系阶段：【${stage.badge} · ${stage.title}】（好感 ${state.affection}/100），当前穿搭：${describeOutfit(state.outfit)}。${stage.personaSlice}`)
 
   // 2) 当前地点与时钟
   perceptions.push(`- 当前时间与地点：第 ${state.day} 天 ${formatClock(state.timeMinutes)}，位于【${scene.label}】（${scene.desc}）。`)
 
-  // 3) 体力状态（正常时 0 字隔离）
+  // 3) 女主生理周期（平稳期 0 字隔离，仅经前/生理期注入 1 句人话体感）
+  const cycle = getCyclePhase(state.cycleDay)
+  if (cycle.feeling) {
+    perceptions.push(`- 林微身体体感：${cycle.feeling}`)
+  }
+
+  // 4) 男主体力状态（正常时 0 字隔离）
   if (state.energy < 30) {
-    perceptions.push('- 主角体感：看起来有些疲惫，适合喝杯热茶或早点休息。')
+    perceptions.push('- 男主体感：看起来有些疲惫，适合喝杯热茶或早点休息。')
   }
 
   // 4) 手机虚拟场景（收起时 0 字隔离）
@@ -727,6 +793,8 @@ export function apply(ctx) {
         clock: formatClock(state.timeMinutes ?? 900),
         scene: SCENES[state.sceneId] || SCENES.living,
         stage: { index: stage.index, id: stage.id, title: stage.title, badge: stage.badge, unlockHint: stage.unlockHint },
+        cycle: getCyclePhase(state.cycleDay),
+        outfitText: describeOutfit(state.outfit),
         catalog: CATALOG,
       })
     },

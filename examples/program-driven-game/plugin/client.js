@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
         .rg-log-toggle { align-self: flex-start; background: none; border: 0; padding: 0; font-size: 11px; color: rgba(244,239,250,0.45); cursor: pointer; }
         .rg-log-toggle:hover { color: rgba(244,239,250,0.78); }
         .rg-log-box { align-self: flex-start; max-width: 82%; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); font-size: 11px; line-height: 1.55; color: rgba(244,239,250,0.65); display: flex; flex-direction: column; gap: 3px; }
-        .rg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        .rg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
         .rg-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .rg-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px; }
         .rg-title { font-size: 11px; font-weight: 700; color: rgba(244,239,250,0.72); margin-bottom: 8px; display: flex; justify-content: space-between; }
@@ -43,6 +43,7 @@ window.__ModuleLoader__.load({
         .rg-bar-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; margin-top: 4px; }
         .rg-bar-fill { height: 100%; border-radius: 999px; transition: width 240ms ease; }
         .rg-char-action { font-size: 11.5px; line-height: 1.45; color: rgba(244,239,250,0.74); background: rgba(0,0,0,0.22); border-radius: 8px; padding: 6px 9px; }
+        .rg-player-strip { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 7px; border-top: 1px dashed rgba(255,255,255,0.1); font-size: 11.5px; }
         .rg-input { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 9px; color: #fff; padding: 8px 11px; font-size: 13px; outline: none; }
         .rg-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: rgba(0,0,0,0.42); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; color: #e2d8f8; margin: 6px 0 0; }
         /* iPhone 15 Pro Max 风格仿真手机（学习内置 phone mod） */
@@ -118,6 +119,8 @@ window.__ModuleLoader__.load({
           const state = data?.state
           const scene = data?.scene
           const stage = data?.stage
+          const cycle = data?.cycle || { id: 'normal', day: 1, label: '平稳期' }
+          const outfitText = data?.outfitText || ''
           const catalog = data?.catalog
 
           React.useEffect(() => {
@@ -238,36 +241,45 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 右侧：常驻人物状态面板 + 4 页签控制台
+            // 右侧：常驻双人状态面板（女主：好感/周期/穿搭；男主：金钱/体力）+ 5 页签
             h('div', { className: 'rg-panel' },
               h('div', { className: 'rg-char-card' },
                 h('div', { className: 'rg-char-head' },
                   h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
                     h('div', { className: 'rg-char-avatar' }, '微'),
                     h('div', { style: { minWidth: 0 } },
-                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
                         h('strong', { style: { fontSize: 14 } }, '林微'),
                         h('span', { style: { fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: 'rgba(244,155,186,0.24)', color: '#ffd1e3', fontWeight: 600 } }, stage.title),
+                        h('span', {
+                          style: {
+                            fontSize: 10.5, padding: '1px 7px', borderRadius: 999, fontWeight: 600,
+                            background: cycle.id === 'period' ? 'rgba(248,113,113,0.26)' : cycle.id === 'pms' ? 'rgba(251,191,36,0.22)' : 'rgba(255,255,255,0.08)',
+                            color: cycle.id === 'period' ? '#ffb8b8' : cycle.id === 'pms' ? '#fde68a' : 'rgba(244,239,250,0.72)',
+                          },
+                        }, `🌙 ${cycle.label} ${cycle.day}/28`),
                       ),
-                      h('div', { style: { fontSize: 11, opacity: 0.68, marginTop: 2 } }, `24岁 · 自由插画师 · ${scene.label}`),
+                      h('div', { style: { fontSize: 11, opacity: 0.72, marginTop: 3 } }, `👗 ${outfitText}`),
                     ),
                   ),
                   h('span', { className: 'rg-pill', style: { color: '#f49bba', flexShrink: 0 } }, catalog.moods[state.mood] || state.mood),
                 ),
-                h('div', { className: 'rg-bars' },
-                  h('div', null,
-                    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '♥ 好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
-                    h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
-                  ),
-                  h('div', null,
-                    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '⚡ 体力'), h('strong', { style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8' } }, `${state.energy} / 100`)),
-                    h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.energy}%`, background: state.energy < 30 ? '#f87171' : 'linear-gradient(90deg, #34d399, #38bdf8)' } })),
-                  ),
+                h('div', null,
+                  h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '♥ 林微好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
+                  h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
                 ),
                 state.currentAction ? h('div', { className: 'rg-char-action' }, `此刻：${state.currentAction}`) : null,
+                // 男主（你）状态：仅金钱与体力
+                h('div', { className: 'rg-player-strip' },
+                  h('span', { style: { opacity: 0.78, fontWeight: 600 } }, '🧑 你的状态'),
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                    h('span', { style: { color: '#ffd97d', fontWeight: 700 } }, `💵 ${state.cash}`),
+                    h('span', { style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8', fontWeight: 700 } }, `⚡ 体力 ${state.energy}/100`),
+                  ),
+                ),
               ),
               h('div', { className: 'rg-tabs' },
-                ...[['stage', '🎯 阶段'], ['map', '🗺️ 地点'], ['bag', '🎒 背包'], ['phone', '📱 手机']].map(([id, lb]) =>
+                ...[['stage', '🎯 阶段'], ['map', '🗺️ 地点'], ['wardrobe', '👗 衣柜'], ['bag', '🎒 背包'], ['phone', '📱 手机']].map(([id, lb]) =>
                   h('button', { key: id, className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`, style: { padding: '6px 2px', fontSize: 11 }, onClick: () => setTab(id) }, lb)),
               ),
               h('div', { className: 'rg-body' },
@@ -334,7 +346,28 @@ window.__ModuleLoader__.load({
                   ),
                 ] : null,
 
-                // Tab 3: 背包与小店
+                // Tab 3: 林微衣柜（0 LLM 换装 + 生理期联动）
+                tab === 'wardrobe' ? [
+                  ...[['outer', '🧥 外套'], ['top', '👚 上装'], ['acc', '🎀 配饰 / 鞋袜']].map(([slot, label]) =>
+                    h('div', { key: slot, className: 'rg-card' },
+                      h('div', { className: 'rg-title' }, h('span', null, label), h('span', null, '0 LLM 换装')),
+                      h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
+                        ...(catalog.clothing?.[slot] || []).map((item) => {
+                          const active = (state.outfit?.[slot] || '') === item.id
+                          const locked = state.stageIndex < item.unlockStage
+                          return h('button', {
+                            key: item.id,
+                            className: `rg-btn ${active ? 'rg-btn-active' : ''}`,
+                            disabled: busy,
+                            style: { opacity: locked ? 0.55 : 1 },
+                            onClick: () => actBtn({ action: 'wear', target: `${slot}:${item.id}`, label: item.id === 'none' ? '请林微脱下外套' : `请林微换上「${item.name}」` }),
+                          }, `${locked ? '🔒 ' : ''}${item.name}`)
+                        }),
+                      ),
+                    )),
+                ] : null,
+
+                // Tab 4: 背包与小店
                 tab === 'bag' ? [
                   h('div', { key: 'inv', className: 'rg-card' },
                     h('div', { className: 'rg-title' }, '🎒 随身物品（点击即用，0 LLM）'),
