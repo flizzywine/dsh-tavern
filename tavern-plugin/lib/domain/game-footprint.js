@@ -183,5 +183,45 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
     }
     return removed
   }
-  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, processDeferredDeletions, sweepDeletedGameImages })
+  // 清理已退休的后台 Session 磁盘目录及其附属缓存文件。
+  // 若宿主内存仍加载着该 Session，改走延迟删除队列在下次启动加载前安全移除。
+  async function purgeRetiredSessions(sessionIds, { isLoaded = () => false } = {}) {
+    const candidates = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).map(str).filter(safeName))]
+    if (!candidates.length) return { removed: [], deferred: [], missing: [] }
+    const sessionsPrefix = path.resolve(sessionsRoot) + path.sep
+    const directories = await nativeSessionDirectories(candidates)
+    const dirById = new Map(directories.map(entry => [entry.id, entry.path]))
+    const removed = []
+    const deferred = []
+    const missing = []
+    const deferItems = []
+    for (const id of candidates) {
+      const targetDir = dirById.get(id)
+      // 同步清理关联的小缓存/请求日志，即使原生目录已不存在也顺带收尾。
+      for (const extra of [
+        file('session-prefixes/' + id + '.json'),
+        file('model-request-sessions/' + encodeURIComponent(id) + '.json')
+      ]) {
+        try { await rm(extra, { force: true }) } catch {}
+      }
+      if (!targetDir) { missing.push(id); continue }
+      const resolved = path.resolve(targetDir)
+      if (!resolved.startsWith(sessionsPrefix)) continue
+      if (isLoaded(id)) {
+        deferItems.push({ path: resolved })
+        deferred.push(id)
+        continue
+      }
+      try {
+        await rm(resolved, { recursive: true, force: true })
+        removed.push(id)
+      } catch {
+        deferItems.push({ path: resolved })
+        deferred.push(id)
+      }
+    }
+    if (deferItems.length) await deferSessionDeletion(deferItems)
+    return { removed, deferred, missing }
+  }
+  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, processDeferredDeletions, sweepDeletedGameImages, purgeRetiredSessions })
 }

@@ -2179,7 +2179,7 @@ export async function apply(ctx) {
     return { appended: rounds.length, lastTurn: appended.lastTurn }
   }
   const { backgroundRetirement, backgroundCatalog } = installBackgroundSessionLifecycle(ctx, {
-    profileData, readState: taskStateReader.forSession, agentRegistry, sessionSignals
+    profileData, readState: taskStateReader.forSession, agentRegistry, sessionStore, gameFootprint, sessionSignals
   })
   const branchOrigin = startLegacySessionRepairs(ctx, {
     dataRoot, loadCatalog: sessionPatch.loadSessionCatalog,

@@ -30,6 +30,11 @@ import { turnStartIndex } from '../tavern-plugin/lib/domain/session-turn-input.j
 import { activeStoryTurn } from '../tavern-plugin/lib/domain/story-tool-submission.js'
 import { uncommittedRounds } from '../tavern-plugin/lib/domain/uncommitted-rounds.js'
 import { createStoryReconciliation } from '../tavern-plugin/lib/domain/story-reconciliation.js'
+import { createGameFootprint } from '../tavern-plugin/lib/domain/game-footprint.js'
+import { createBackgroundSessionRetirement } from '../tavern-plugin/lib/domain/background-session-retirement.js'
+import { mkdtemp, mkdir, writeFile, rm, access } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 
 async function loadNativeDshSession() {
   if (!process.env.DSH_BOOT_MODULE) return null
@@ -470,4 +475,61 @@ test('createStoryReconciliation 在 chatBackedPlay 下跳过历史窗口与原�
   assert.equal(adoptedTurns.length, 1)
   assert.equal(adoptedTurns[0].turn, 2)
   assert.equal(adoptedTurns[0].assistantText, '模型正文')
+})
+
+test('已退休后台会话磁盘回收：每局保留最新 N 条，其余未加载目录直接删除、已加载走延迟队列', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'retired-purge-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'tavern-data')
+  const sessionsRoot = path.join(root, 'sessions')
+  const projDir = path.join(sessionsRoot, 'proj-a')
+  await mkdir(path.join(dataRoot, 'session-prefixes'), { recursive: true })
+  for (const id of ['bg-1', 'bg-2', 'bg-3', 'bg-4']) {
+    await mkdir(path.join(projDir, id), { recursive: true })
+    await writeFile(path.join(projDir, id, 'v4.jsonl'), '{"seq":0}\n')
+    await writeFile(path.join(dataRoot, 'session-prefixes', id + '.json'), '{}')
+  }
+  const footprint = createGameFootprint({ dataRoot, sessionsRoot })
+  let savedDoc = {}
+  const store = {
+    readJson: async () => structuredClone(savedDoc),
+    updateJson: async (_p, fn) => {
+      const next = fn(structuredClone(savedDoc))
+      if (next !== undefined) savedDoc = next
+      return savedDoc
+    }
+  }
+  const loadedIds = new Set(['bg-2'])
+  const retirement = createBackgroundSessionRetirement(store, {
+    retainPerParent: 2,
+    purgeSessions: ids => footprint.purgeRetiredSessions(ids, { isLoaded: id => loadedIds.has(id) })
+  })
+  // 按时间先后退休 4 个后台会话：bg-1(最老)、bg-2(次老但仍加载)、bg-3、bg-4(最新)
+  savedDoc = {
+    'bg-1': { parentId: 'fg-1', retiredAt: 100 },
+    'bg-2': { parentId: 'fg-1', retiredAt: 200 },
+    'bg-3': { parentId: 'fg-1', retiredAt: 300 },
+    'bg-4': { parentId: 'fg-1', retiredAt: 400 }
+  }
+  await retirement.load()
+  const res = await retirement.prune('fg-1')
+  assert.deepEqual(res.removed, ['bg-1'])
+  assert.deepEqual(res.deferred, ['bg-2'])
+  // bg-1 目录和附属 prefix 已被直接删除
+  await assert.rejects(() => access(path.join(projDir, 'bg-1')))
+  await assert.rejects(() => access(path.join(dataRoot, 'session-prefixes', 'bg-1.json')))
+  // bg-3 / bg-4 保留在磁盘上
+  await access(path.join(projDir, 'bg-3'))
+  await access(path.join(projDir, 'bg-4'))
+  // bg-2 仍在磁盘上，但下次启动 processDeferredDeletions 会将其清理
+  await access(path.join(projDir, 'bg-2'))
+  const deferredRemoved = await footprint.processDeferredDeletions()
+  assert.equal(deferredRemoved, 1)
+  await assert.rejects(() => access(path.join(projDir, 'bg-2')))
+  // 二次 prune 跳过已标记 purgedAt 的条目，不重复工作
+  const second = await retirement.prune('fg-1')
+  assert.deepEqual(second, { removed: [], deferred: [], missing: [] })
+  // 所有已退休 ID 依然在 known 集合中，不会被旧 subagent/catalog 复活展示
+  assert.equal(retirement.ids().has('bg-1'), true)
+  assert.equal(retirement.ids().has('bg-2'), true)
 })

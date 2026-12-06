@@ -401,6 +401,7 @@ export function createBackgroundAgentSessions(options, task) {
           try { await options.flushSession?.(oldSession) }
           finally { await oldHandle.dispose() }
           options.onRetired?.(oldTraceSessionId, str(input.sessionId))
+          await options.retirement?.prune?.(str(input.sessionId))
         }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
         handle = nextHandle
         state = nextState
@@ -490,7 +491,10 @@ export function createBackgroundAgentSessions(options, task) {
           try { await options.flushSession?.(handle.agent.session) }
           finally { await handle.dispose() }
           // Released: listings now leave it out, so the page may reload its session list.
-          if (persistent) options.onRetired?.(traceSessionId, str(input.sessionId))
+          if (persistent) {
+            options.onRetired?.(traceSessionId, str(input.sessionId))
+            await options.retirement?.prune?.(str(input.sessionId))
+          }
         }).catch(error => console.warn('dsh-tavern: 退休后台会话释放失败', traceSessionId, error))
       } else if (conversation && !conversation.closed) {
         // The next run of this conversation continues the same native session.
