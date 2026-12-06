@@ -32,7 +32,7 @@ window.__ModuleLoader__.load({
         .rg-log-toggle { align-self: flex-start; background: none; border: 0; padding: 0; font-size: 11px; color: rgba(244,239,250,0.45); cursor: pointer; }
         .rg-log-toggle:hover { color: rgba(244,239,250,0.78); }
         .rg-log-box { align-self: flex-start; max-width: 82%; padding: 7px 10px; border-radius: 10px; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.07); font-size: 11px; line-height: 1.55; color: rgba(244,239,250,0.65); display: flex; flex-direction: column; gap: 3px; }
-        .rg-tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+        .rg-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; padding: 8px; border-bottom: 1px solid rgba(255,255,255,0.08); }
         .rg-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .rg-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px; }
         .rg-title { font-size: 11px; font-weight: 700; color: rgba(244,239,250,0.72); margin-bottom: 8px; display: flex; justify-content: space-between; }
@@ -275,10 +275,10 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 右侧 5 页签控制台：时空（时间+地图+日程）/ 状态（双人状态+衣柜）/ 阶段 / 背包 / 手机
+            // 右侧 4 页签控制台：时空（时间+地图+日程）/ 状态（双人状态+女主服装生理+男主钱包背包）/ 阶段 / 手机
             h('div', { className: 'rg-panel' },
               h('div', { className: 'rg-tabs' },
-                ...[['world', '🗺️ 时空'], ['status', '👤 状态'], ['stage', '🎯 阶段'], ['bag', '🎒 背包'], ['phone', '📱 手机']].map(([id, lb]) =>
+                ...[['world', '🗺️ 时空'], ['status', '👤 状态'], ['stage', '🎯 阶段'], ['phone', '📱 手机']].map(([id, lb]) =>
                   h('button', { key: id, className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`, style: { padding: '6px 2px', fontSize: 11 }, onClick: () => setTab(id) }, lb)),
               ),
               h('div', { className: 'rg-body' },
@@ -490,10 +490,30 @@ window.__ModuleLoader__.load({
                       ),
                     ),
 
-                    // 男主（你）状态：仅现金
-                    h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                      h('span', { style: { fontSize: 12, fontWeight: 700, opacity: 0.85 } }, '🧑 你的钱包'),
-                      h('strong', { style: { fontSize: 14, color: '#ffd97d' } }, `💵 ${state.cash} 元`),
+                    // 男主（你）人物状态子系统：金钱 + 随身背包
+                    h('div', { key: 'me-st', className: 'rg-card', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+                      h('div', { className: 'rg-title', style: { marginBottom: 0 } },
+                        h('span', null, '🧑 你的状态 · 钱包与随身背包'),
+                        h('strong', { style: { fontSize: 13, color: '#ffd97d' } }, `💵 ${state.cash} 元`),
+                      ),
+                      (state.inventory || []).length
+                        ? h('div', { style: { display: 'flex', flexDirection: 'column' } },
+                            ...state.inventory.map((row) => {
+                              const def = catalog.items[row.id]
+                              if (!def) return null
+                              const locked = state.stageIndex < (def.unlockStage || 0)
+                              return h('div', { key: row.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '6px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
+                                h('div', { style: { minWidth: 0 } },
+                                  h('div', { style: { fontSize: 12, fontWeight: 600 } }, `${def.name} ×${row.qty}`),
+                                  h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc)),
+                                h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0, opacity: locked ? 0.6 : 1 }, disabled: busy, onClick: () => actBtn({ action: 'use', target: def.id, label: `把「${def.name}」送给林微` }) }, locked ? '🔒 赠送' : '🎁 赠送'))
+                            }),
+                          )
+                        : h('div', { style: { fontSize: 11.5, opacity: 0.6 } }, '随身背包空空的，可前往街区商店采购礼物或服装。'),
+                      h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 4, borderTop: '1px dashed rgba(255,255,255,0.08)' } },
+                        h('span', { style: { fontSize: 11, opacity: 0.7 } }, '🛍️ 买礼物、服装与私密用品需前往街区商店'),
+                        h('button', { className: 'rg-btn', style: { padding: '4px 9px', fontSize: 11, flexShrink: 0 }, disabled: busy, onClick: () => { setTab('world'); if (state.sceneId !== 'shop') actBtn({ action: 'move', target: 'shop', label: '前往街区商店' }) } }, '去商店'),
+                      ),
                     ),
                   ]
                 })() : null,
@@ -526,29 +546,6 @@ window.__ModuleLoader__.load({
                             h('span', { style: { fontSize: 10, padding: '2px 6px', borderRadius: 999, background: t.type === 'auto' ? 'rgba(56,189,248,0.18)' : 'rgba(244,155,186,0.22)', color: t.type === 'auto' ? '#9ee4ff' : '#ffb3d1', flexShrink: 0 } }, t.type === 'auto' ? '程序自动检测' : 'LLM 汇报工具'))
                         })
                       : h('div', { style: { fontSize: 12, color: '#a8f5cc' } }, '🎉 已进入最终阶段「正式恋爱」，享受自由同居日常！'),
-                  ),
-                ] : null,
-
-                // Tab 4: 随身物品背包（购物需前往「🗺️ 时空 → 🛍️ 街区商店」）
-                tab === 'bag' ? [
-                  h('div', { key: 'inv', className: 'rg-card' },
-                    h('div', { className: 'rg-title' }, h('span', null, '🎒 随身物品（需与林微同处一室赠送）'), h('span', null, `💵 ${state.cash}`)),
-                    (state.inventory || []).length
-                      ? state.inventory.map((row) => {
-                          const def = catalog.items[row.id]
-                          if (!def) return null
-                          const locked = state.stageIndex < (def.unlockStage || 0)
-                          return h('div', { key: row.id, style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, padding: '7px 0', borderBottom: '1px solid rgba(255,255,255,0.06)' } },
-                            h('div', { style: { minWidth: 0 } },
-                              h('div', { style: { fontSize: 12, fontWeight: 600 } }, `${def.name} ×${row.qty}`),
-                              h('div', { style: { fontSize: 10.5, opacity: 0.62, marginTop: 2 } }, def.desc)),
-                            h('button', { className: 'rg-btn rg-btn-primary', style: { flexShrink: 0, opacity: locked ? 0.6 : 1 }, disabled: busy, onClick: () => actBtn({ action: 'use', target: def.id, label: `把「${def.name}」送给林微` }) }, locked ? '🔒 赠送' : '🎁 赠送'))
-                        })
-                      : h('div', { style: { fontSize: 12, opacity: 0.6 } }, '背包空空的，去「🗺️ 时空 → 🛍️ 街区商店」逛逛吧。'),
-                  ),
-                  h('div', { key: 'go-shop', className: 'rg-card', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
-                    h('span', { style: { fontSize: 11.5, opacity: 0.78 } }, '🛍️ 买礼物、服装与私密用品请前往街区商店'),
-                    h('button', { className: 'rg-btn', disabled: busy, onClick: () => { setTab('world'); if (state.sceneId !== 'shop') actBtn({ action: 'move', target: 'shop', label: '前往街区商店' }) } }, '去商店'),
                   ),
                 ] : null,
 
