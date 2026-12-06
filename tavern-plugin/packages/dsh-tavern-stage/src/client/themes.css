@@ -467,6 +467,9 @@
 .fork-gal-stage .fork-gal-choices .fork-gal-choice::before, .fork-gal-stage .fork-gal-choices .fork-gal-choice::after,
 .fork-gal-stage [data-dsh-dream-skin-composer][data-dsh-dream-skin-composer]::before, .fork-gal-stage [data-dsh-dream-skin-composer][data-dsh-dream-skin-composer]::after { content: none; display: none; }
 .fork-gal-stage .fork-gal-choices[data-dsh-dream-skin-composer] { background: none; }
+/* A borderless field (the player's line written on the box) makes the text box itself the nearest rounded ancestor: the
+   skin's position: relative would lift the whole box to the stage's top. The box keeps its own anchoring. */
+.fork-gal-stage .fork-gal-box[data-dsh-dream-skin-composer][data-dsh-dream-skin-composer] { position: absolute; }
 /* Pointer over a ribbon or keyboard focus in it: the validated row paint and accent hairlines. No shared ▸ cursor before
    the words; a skin that owns a marker draws it in its own block. */
 .fork-gal-stage .fork-gal-choice:not(.is-editing, .is-loading, .is-error):is(:hover, :focus-within) { border-block-color: var(--gal-ui-accent); background: linear-gradient(var(--gal-ui-hover), var(--gal-ui-hover)), var(--gal-ui-veil); }
