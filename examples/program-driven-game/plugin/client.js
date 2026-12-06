@@ -36,6 +36,13 @@ window.__ModuleLoader__.load({
         .rg-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
         .rg-card { background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09); border-radius: 12px; padding: 10px; }
         .rg-title { font-size: 11px; font-weight: 700; color: rgba(244,239,250,0.72); margin-bottom: 8px; display: flex; justify-content: space-between; }
+        .rg-char-card { padding: 12px 14px; border-bottom: 1px solid rgba(255,255,255,0.08); background: linear-gradient(155deg, rgba(214,104,155,0.14), rgba(127,106,232,0.08)); display: flex; flex-direction: column; gap: 9px; flex-shrink: 0; }
+        .rg-char-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+        .rg-char-avatar { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; font-weight: 800; background: linear-gradient(135deg, #f49bba, #8b7ae8); color: #191224; flex-shrink: 0; box-shadow: 0 4px 12px rgba(214,104,155,0.3); }
+        .rg-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .rg-bar-track { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; margin-top: 4px; }
+        .rg-bar-fill { height: 100%; border-radius: 999px; transition: width 240ms ease; }
+        .rg-char-action { font-size: 11.5px; line-height: 1.45; color: rgba(244,239,250,0.74); background: rgba(0,0,0,0.22); border-radius: 8px; padding: 6px 9px; }
         .rg-input { flex: 1; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); border-radius: 9px; color: #fff; padding: 8px 11px; font-size: 13px; outline: none; }
         .rg-pre { white-space: pre-wrap; word-break: break-word; font-size: 11px; line-height: 1.5; background: rgba(0,0,0,0.42); border-radius: 8px; padding: 8px; max-height: 220px; overflow-y: auto; color: #e2d8f8; margin: 6px 0 0; }
         /* iPhone 15 Pro Max 风格仿真手机（学习内置 phone mod） */
@@ -153,12 +160,9 @@ window.__ModuleLoader__.load({
             h('div', { className: 'rg-panel' },
               h('div', { className: 'rg-hud' },
                 h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 6 } },
-                  h('span', { className: 'rg-pill', style: { background: 'rgba(214,104,155,0.28)', borderColor: 'rgba(244,155,186,0.5)' } }, `💗 ${stage.badge} · ${stage.title}`),
                   h('span', { className: 'rg-pill' }, `${scene.icon} ${scene.label}`),
                   h('span', { className: 'rg-pill' }, `第${state.day}天 ${data.clock}`),
-                  h('span', { className: 'rg-pill', style: { color: '#ffb3d1' } }, `♥ 好感 ${state.affection}`),
                   h('span', { className: 'rg-pill', style: { color: '#ffd97d' } }, `💵 ${state.cash}`),
-                  h('span', { className: 'rg-pill', style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8' } }, `⚡ ${state.energy}`),
                 ),
                 h('div', { style: { display: 'flex', gap: 6 } },
                   h('button', { className: `rg-btn ${state.phoneOpen ? 'rg-btn-active' : ''}`, disabled: busy, onClick: () => { if (!state.phoneOpen) setTab('phone'); actBtn({ action: 'toggle_phone', label: state.phoneOpen ? '收起手机' : '打开手机' }) } }, state.phoneOpen ? '📱 收起' : '📱 手机'),
@@ -234,8 +238,34 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 右侧 4 页签控制台
+            // 右侧：常驻人物状态面板 + 4 页签控制台
             h('div', { className: 'rg-panel' },
+              h('div', { className: 'rg-char-card' },
+                h('div', { className: 'rg-char-head' },
+                  h('div', { style: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 } },
+                    h('div', { className: 'rg-char-avatar' }, '微'),
+                    h('div', { style: { minWidth: 0 } },
+                      h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                        h('strong', { style: { fontSize: 14 } }, '林微'),
+                        h('span', { style: { fontSize: 10.5, padding: '1px 7px', borderRadius: 999, background: 'rgba(244,155,186,0.24)', color: '#ffd1e3', fontWeight: 600 } }, stage.title),
+                      ),
+                      h('div', { style: { fontSize: 11, opacity: 0.68, marginTop: 2 } }, `24岁 · 自由插画师 · ${scene.label}`),
+                    ),
+                  ),
+                  h('span', { className: 'rg-pill', style: { color: '#f49bba', flexShrink: 0 } }, catalog.moods[state.mood] || state.mood),
+                ),
+                h('div', { className: 'rg-bars' },
+                  h('div', null,
+                    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '♥ 好感度'), h('strong', { style: { color: '#ffb3d1' } }, `${state.affection} / 100`)),
+                    h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.affection}%`, background: 'linear-gradient(90deg, #f472b6, #e879f9)' } })),
+                  ),
+                  h('div', null,
+                    h('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: 11 } }, h('span', { style: { opacity: 0.78 } }, '⚡ 体力'), h('strong', { style: { color: state.energy < 30 ? '#ff9999' : '#9ef0b8' } }, `${state.energy} / 100`)),
+                    h('div', { className: 'rg-bar-track' }, h('div', { className: 'rg-bar-fill', style: { width: `${state.energy}%`, background: state.energy < 30 ? '#f87171' : 'linear-gradient(90deg, #34d399, #38bdf8)' } })),
+                  ),
+                ),
+                state.currentAction ? h('div', { className: 'rg-char-action' }, `此刻：${state.currentAction}`) : null,
+              ),
               h('div', { className: 'rg-tabs' },
                 ...[['stage', '🎯 阶段'], ['map', '🗺️ 地点'], ['bag', '🎒 背包'], ['phone', '📱 手机']].map(([id, lb]) =>
                   h('button', { key: id, className: `rg-btn ${tab === id ? 'rg-btn-active' : ''}`, style: { padding: '6px 2px', fontSize: 11 }, onClick: () => setTab(id) }, lb)),
