@@ -186,7 +186,9 @@ window.__ModuleLoader__.load({
                 ),
                 h('div', { style: { display: 'flex', gap: 6 } },
                   h('button', { className: `rg-btn ${state.phoneOpen ? 'rg-btn-active' : ''}`, disabled: busy, onClick: () => { if (!state.phoneOpen) setTab('phone'); actBtn({ action: 'toggle_phone', label: state.phoneOpen ? '收起手机' : '打开手机' }) } }, state.phoneOpen ? '📱 收起' : '📱 手机'),
-                  h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '睡到明早 09:00' }) }, '🌙 休息'),
+                  (scene.area || 'home') === 'home'
+                    ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '回卧室睡到明早 09:00' }) }, '🌙 休息')
+                    : null,
                   h('button', { className: 'rg-btn', onClick: exitToTavern }, '退出'),
                 ),
               ),
@@ -316,13 +318,27 @@ window.__ModuleLoader__.load({
                           }),
                         ),
                       )),
-                    h('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 } },
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wait', label: '发呆一会儿（+30 分）' }) }, '⏳ 发呆（+30分）'),
-                      h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '睡到明早 09:00' }) }, '🌙 睡到明早'),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: (scene.area || 'home') === 'home' && state.sceneId !== 'toilet' && state.sceneId !== 'bathroom' ? '1fr 1fr' : '1fr', gap: 6 } },
+                      state.sceneId !== 'toilet' && state.sceneId !== 'bathroom'
+                        ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'wait', label: '发呆一会儿（+30 分）' }) }, '⏳ 发呆（+30分）')
+                        : null,
+                      (scene.area || 'home') === 'home'
+                        ? h('button', { className: `rg-btn ${state.sceneId === 'my_room' ? 'rg-btn-primary' : ''}`, disabled: busy, onClick: () => actBtn({ action: 'sleep', label: '回卧室睡到明早 09:00' }) }, '🌙 睡到明早')
+                        : null,
                     ),
-                    state.sceneId === 'office'
-                      ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
-                      : null,
+                    state.sceneId === 'living'
+                      ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'solo_act', target: 'relax_sofa', label: '在沙发看书/刷剧' }) }, '📺 窝在沙发看书/刷剧（+30分）')
+                      : state.sceneId === 'kitchen'
+                        ? h('button', { className: 'rg-btn', disabled: busy, onClick: () => actBtn({ action: 'solo_act', target: 'cook_meal', label: '在厨房自己做顿简餐' }) }, '🍳 自己做顿简餐（+25分）')
+                        : state.sceneId === 'bathroom'
+                          ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'solo_act', target: 'shower', label: '在浴室洗热水澡' }) }, '🚿 洗个热水澡（+20分）')
+                          : state.sceneId === 'toilet'
+                            ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'solo_act', target: 'use_toilet', label: '上个洗手间' }) }, '🚽 上个洗手间（+5分）')
+                            : state.sceneId === 'cafe'
+                              ? h('button', { className: 'rg-btn', disabled: busy || state.cash < 15, onClick: () => actBtn({ action: 'solo_act', target: 'solo_coffee', label: '独自点杯手冲咖啡' }) }, '☕ 独自喝杯手冲（-15 现金 / +30分）')
+                              : state.sceneId === 'office'
+                                ? h('button', { className: 'rg-btn rg-btn-primary', disabled: busy, onClick: () => actBtn({ action: 'work', label: '在公司上班打工 2 小时' }) }, '💼 上班打工（+120 现金 / 消耗 2 小时）')
+                                : null,
                     state.sceneId === 'shop'
                       ? h('div', { style: { display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.08)' } },
                           h('div', { style: { fontSize: 11, fontWeight: 700, opacity: 0.75 } }, '🛍️ 商店货架（购入后存入背包）'),

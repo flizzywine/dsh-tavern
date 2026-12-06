@@ -340,6 +340,15 @@ const SUBSYSTEMS = [
   // 子系统 1：时空系统（时钟、地点、场景专属工具）
   {
     id: 'time-space',
+    beforeAction(action, _target, state) {
+      if (action === 'sleep' && SCENES[state.sceneId]?.area !== 'home') {
+        return '出门在外没法睡觉，先回公寓再休息吧'
+      }
+      if (action === 'work' && state.sceneId !== 'office') {
+        return '需要先去「公司」才能上班打工'
+      }
+      return null
+    },
     injectPrompt(state) {
       const playerScene = SCENES[state.sceneId] || SCENES.living
       const sch = getLinweiSchedule(state)
@@ -939,13 +948,36 @@ function dispatchAction(prevState, action, target, detail = '', actor = 'player'
     return { state: next, executed, rejected, mode: 'rule' }
   }
 
+  if (actKey === 'solo_act') {
+    const SOLO_ACTS = {
+      relax_sofa: { scene: 'living', mins: 30, cost: 0, text: '窝在客厅沙发看了会儿书、刷了会儿剧（+30 分）' },
+      cook_meal: { scene: 'kitchen', mins: 25, cost: 0, text: '在厨房给自己做了顿热乎简餐（+25 分）' },
+      shower: { scene: 'bathroom', mins: 20, cost: 0, text: '在浴室舒舒服服洗了个热水澡（+20 分）' },
+      use_toilet: { scene: 'toilet', mins: 5, cost: 0, text: '去了趟洗手间（+5 分）' },
+      solo_coffee: { scene: 'cafe', mins: 30, cost: 15, text: '在街角咖啡馆独自点了杯手冲慢慢喝（现金 -15，+30 分）' },
+    }
+    const cfg = SOLO_ACTS[tgt]
+    if (!cfg) { rejected.push('未知的自主行动'); return { state: next, executed, rejected, mode: 'rule' } }
+    if (next.sceneId !== cfg.scene) { rejected.push(`该行动只能在「${SCENES[cfg.scene]?.label}」进行`); return { state: next, executed, rejected, mode: 'rule' } }
+    if (cfg.cost > 0 && next.cash < cfg.cost) { rejected.push(`现金不足（需要 ${cfg.cost}，当前 ${next.cash}）`); return { state: next, executed, rejected, mode: 'rule' } }
+    if (cfg.cost > 0) next.cash -= cfg.cost
+    advanceClock(next, cfg.mins, executed)
+    if (next.togetherUntil <= getAbsMinutes(next) && next.linweiSceneId !== next.sceneId) {
+      next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
+    }
+    next.currentAction = cfg.text
+    executed.push(cfg.text)
+    return { state: next, executed, rejected, mode: 'rule' }
+  }
+
   if (actKey === 'sleep') {
     const cur = next.timeMinutes ?? 720
     const delta = cur < 540 ? 540 - cur : 1440 - cur + 540
+    next.sceneId = 'my_room'
     next.togetherUntil = 0
     next.togetherSceneId = ''
     next.stayReason = ''
-    executed.push('各自回房睡到明早 09:00')
+    executed.push('回卧室睡到明早 09:00')
     advanceClock(next, delta, executed)
     next.linweiSceneId = getPlannedScheduleSlot(next).sceneId
     return { state: next, executed, rejected, mode: 'rule' }
