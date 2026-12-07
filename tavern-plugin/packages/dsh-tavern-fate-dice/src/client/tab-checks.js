@@ -4,43 +4,32 @@
  * 依据【角色卡/人设 + 世界书 + MVU 变量 + 近期正文】实时评定。
  * ------------------------------------------------------------------ */
 
-const FD_PROFILE_SOURCE_TONE = {
-  '角色卡': 'ok',
-  '世界书': 'ok',
-  'MVU': 'warn',
-  '正文': 'off'
-}
+const FD_PROFILE_SOURCE_TONE = { '角色卡': 'ok', '世界书': 'ok', 'MVU': 'warn', '正文': 'off' }
 
 function fdProfileBonusText(bonus) {
   const value = fdNumber(bonus, 0)
-  if (value > 0) return '+' + value
-  if (value < 0) return String(value)
-  return '±0'
+  return value > 0 ? '+' + value : (value < 0 ? String(value) : '±0')
 }
 
 function fdProfileToneOf(trait) {
   const tone = trait && trait.tone
   if (tone === 'good' || tone === 'bad' || tone === 'neutral') return tone
   const bonus = fdNumber(trait && trait.bonus, 0)
-  if (bonus > 0) return 'good'
-  if (bonus < 0) return 'bad'
-  return 'neutral'
+  return bonus > 0 ? 'good' : (bonus < 0 ? 'bad' : 'neutral')
 }
 
 function ProfileTraitCard(props) {
   const { trait } = props || {}
   if (!trait) return null
   const tone = fdProfileToneOf(trait)
-  const sourceTone = FD_PROFILE_SOURCE_TONE[trait.source] || 'off'
   return h('div', { className: 'fd-profile-trait is-' + tone },
     h('div', { className: 'fd-profile-trait-head' },
       h('span', { className: 'fd-profile-trait-label' }, trait.label),
       h('span', { className: 'fd-profile-trait-bonus is-' + tone }, fdProfileBonusText(trait.bonus))),
     h('div', { className: 'fd-profile-trait-meta' },
-      h(FdBadge, { tone: sourceTone, title: (globalThis.__dshTavernT?.("fateDiceTabChecks.d749a685") ?? "该条能力的判定来源") }, trait.source || (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")),
+      h(FdBadge, { tone: FD_PROFILE_SOURCE_TONE[trait.source] || 'off', title: (globalThis.__dshTavernT?.("fateDiceTabChecks.d749a685") ?? "该条能力的判定来源") }, trait.source || (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")),
       trait.hidden ? h(FdBadge, { tone: 'off', title: (globalThis.__dshTavernT?.("fateDiceTabChecks.12c37662") ?? "暗骰：不向玩家展示具体骰面") }, (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰")) : null),
-    trait.reason ? h('span', { className: 'fd-profile-trait-reason' }, trait.reason) : null
-  )
+    trait.reason ? h('span', { className: 'fd-profile-trait-reason' }, trait.reason) : null)
 }
 
 function ContextSourceCell(props) {
@@ -49,8 +38,7 @@ function ContextSourceCell(props) {
     h('span', { className: 'fd-ctx-title' }, title),
     h('span', { className: 'fd-ctx-value' }, value),
     sub ? h('span', { className: 'fd-ctx-sub' }, sub) : null,
-    children || null
-  )
+    children || null)
 }
 
 function ChecksTab(props) {
@@ -71,9 +59,7 @@ function ChecksTab(props) {
   const [noteDraft, setNoteDraft] = useState(profile.customNote || '')
   const [savingNote, setSavingNote] = useState(false)
 
-  useEffect(() => {
-    setNoteDraft(profile.customNote || '')
-  }, [profile.customNote])
+  useEffect(() => { setNoteDraft(profile.customNote || '') }, [profile.customNote])
 
   const switchRule = nextRule => {
     if (actions && typeof actions.setRule === 'function') actions.setRule(nextRule)
@@ -90,9 +76,7 @@ function ChecksTab(props) {
     fdRefreshProfile(ui, gameId)
       .then(res => {
         if (res && res.ok && res.characterProfile) {
-          if (actions && typeof actions.setProfile === 'function') {
-            actions.setProfile(res.characterProfile, res.contextSources)
-          }
+          if (actions && typeof actions.setProfile === 'function') actions.setProfile(res.characterProfile, res.contextSources)
           if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.b167217f") ?? "✨ 已根据角色卡 / 世界书 / MVU / 正文更新角色能力画像"))
         } else if (notify) {
           notify((res && res.error) || (globalThis.__dshTavernT?.("fateDiceTabChecks.c1fe5163") ?? "宿主暂未返回画像：进入对话完成一轮回复后会自动建立"))
@@ -107,9 +91,7 @@ function ChecksTab(props) {
     setSavingNote(true)
     fdSaveProfileNote(ui, gameId, { customNote: noteDraft })
       .then(res => {
-        if (actions && typeof actions.setProfile === 'function') {
-          actions.setProfile({ ...profile, customNote: noteDraft }, null)
-        }
+        if (actions && typeof actions.setProfile === 'function') actions.setProfile({ ...profile, customNote: noteDraft }, null)
         if (notify) notify(fdToastResult(res, (globalThis.__dshTavernT?.("fateDiceTabChecks.987456dd") ?? "备注已保存，下次检定会一并参考")))
       })
       .catch(() => { if (notify) notify((globalThis.__dshTavernT?.("fateDiceTabChecks.e969ae29") ?? "备注已保存在本地")) })
@@ -117,10 +99,15 @@ function ChecksTab(props) {
   }
 
   const hasProfile = Boolean(traits.length)
+  const latestTurn = Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0))
   const nameText = profile.characterName || context.cardName || context.playerName || (globalThis.__dshTavernT?.("fateDiceTabChecks.dd034941") ?? "主角")
+  const statCells = [
+    [stats.total || 0, (globalThis.__dshTavernT?.("common.f81a7446") ?? "累计检定")],
+    [stats.good || 0, (globalThis.__dshTavernT?.("fateDiceTabChecks.d4e366a5") ?? "大成功/成功")],
+    [stats.bad || 0, (globalThis.__dshTavernT?.("fateDiceTabChecks.54c00355") ?? "代价/失手")]
+  ]
 
   return h(Fragment, null,
-    /* ---------------- 0. 状态徽章行 + 未配模型引导 ---------------- */
     h('div', { className: 'fd-badge-row' },
       h(FdBadge, { tone: judge.available ? 'ok' : (settings.allowHeuristicFallback ? 'off' : 'warn') },
         judge.available
@@ -133,7 +120,6 @@ function ChecksTab(props) {
       view.source === 'local' ? h(FdBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.9960f6e4") ?? "🖥 本地配置模式")) : null),
     h(DecisionModelGuideBanner, { view, onRecheck, checking }),
 
-    /* ---------------- 0.5 命运点与逆命重投醒目卡片 ---------------- */
     h(FdSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.a8916aea") ?? "✦ 命运点与逆命重投"),
       note: fate.points > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.e9b45e3b", { p0: fate.points, p1: fate.max }) : (`当前可用 ${fate.points}/${fate.max} 点`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.2ead4289") ?? "命运点已耗尽 · 仅可孤注一掷"),
@@ -146,17 +132,12 @@ function ChecksTab(props) {
         (globalThis.__dshTavernT?.("fateDiceTabChecks.b2475cb6") ?? "操作步骤：在本卡片下方或聊天楼层顶栏点开检定胶囊 → 点击「✦ 逆命重投」或「🔥 孤注一掷」掷出新点数 → 再点击聊天框下方的「重新生成正文」，AI 就会按新骰点重写本轮剧情。")
       ].join('\n')
     },
-      /* 顶部大号星芒点数槽 + 厄运蓄力进度 */
       h('div', { className: 'fd-fate-hero' + (fate.points <= 0 ? ' is-empty' : '') },
         h('div', { className: 'fd-fate-main' },
           h('span', { className: 'fd-fate-eyebrow' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.1cede0f4") ?? "当前可用命运点（每局初始 2 点 · 上限 3 点）")),
           h('div', { className: 'fd-fate-meter-row' },
             h('div', { className: 'fd-fate-orbs', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.01435703", { p0: fate.points, p1: fate.max }) : (`命运点 ${fate.points}/${fate.max}`)) },
-              Array.from({ length: fate.max }).map((_, idx) => h('span', {
-                key: idx,
-                className: 'fd-fate-orb' + (idx < fate.points ? ' is-lit' : ''),
-                'aria-hidden': 'true'
-              }, idx < fate.points ? '✦' : '✧'))),
+              Array.from({ length: fate.max }).map((_, idx) => h('span', { key: idx, className: 'fd-fate-orb' + (idx < fate.points ? ' is-lit' : ''), 'aria-hidden': 'true' }, idx < fate.points ? '✦' : '✧'))),
             h('span', { className: 'fd-fate-num' }, `${fate.points} / ${fate.max}`)),
           h('span', { className: 'fd-fate-status' },
             fate.points > 0
@@ -166,24 +147,15 @@ function ChecksTab(props) {
           h('div', { className: 'fd-fate-charge-head' },
             h('span', null, (globalThis.__dshTavernT?.("fateDiceTabChecks.1d85af52") ?? "厄运回充进度")),
             h('span', null, fate.points >= fate.max ? (globalThis.__dshTavernT?.("fateDiceTabChecks.1bdd8a21") ?? "已满额 (3/3)") : (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.751de6dd", { p0: Math.min(2, fate.failCount) }) : (`受挫累计 ${Math.min(2, fate.failCount)} / 2`)))),
-          h('div', { className: 'fd-fate-pips', 'aria-hidden': 'true' },
-            [0, 1].map(idx => h('span', {
-              key: idx,
-              className: 'fd-fate-pip' + (idx < fate.failCount ? ' is-lit' : '')
-            }))),
+          h('div', { className: 'fd-fate-pips', 'aria-hidden': 'true' }, [0, 1].map(idx => h('span', { key: idx, className: 'fd-fate-pip' + (idx < fate.failCount ? ' is-lit' : '') }))),
           h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.58cfa4c5") ?? "不重投认栽：1 次大失败 或 累计 2 次失败 → 自动 +1 ✦")))),
 
-      /* 当前最新一轮检定胶囊与高对比实心重投按钮（紧贴命运点槽下方，操作区置顶） */
-      hasGame && (fdNumber(view.lastTurn, 0) > 0 || (recent[0] && recent[0].turn > 0))
+      hasGame && latestTurn > 0
         ? h('div', { className: 'fd-fate-latest-box' },
           h('div', { className: 'fd-fate-latest-head' },
-            h('span', { className: 'fd-fate-latest-title' },
-              (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.ffea13c7", { p0: Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0)) }) : (`🎯 当前最新回合操作（第 ${Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0))} 轮）`)))),
+            h('span', { className: 'fd-fate-latest-title' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.ffea13c7", { p0: latestTurn }) : (`🎯 当前最新回合操作（第 ${latestTurn} 轮）`)))),
           h(TurnRollCapsule, {
-            ui,
-            gameId,
-            turn: Math.max(fdNumber(view.lastTurn, 0), fdNumber(recent[0] && recent[0].turn, 0)),
-            defaultOpen: true,
+            ui, gameId, turn: latestTurn, defaultOpen: true,
             emptyFallback: h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.5fe8ba6e") ?? "当前最新回合为免检定（或无待重投骰点）；发出下一条触发检定的行动后，可在此或楼层顶栏直接点击按钮重投。"))
           }))
         : h('div', { className: 'fd-fate-latest-box' },
@@ -192,13 +164,11 @@ function ChecksTab(props) {
             ? (globalThis.__dshTavernT?.("fateDiceTabChecks.34e6cd0b") ?? "发送一条行动消息触发检定后，若未达成功，将在此出现「✦ 逆命重投 / 🔥 孤注一掷」操作按钮。")
             : (globalThis.__dshTavernT?.("fateDiceTabChecks.4ba50135") ?? "进入对话后将在此展示最新回合检定结果与重投操作按钮。"))),
 
-      /* 静态规则附注：纯文本左竖线引注，彻底去除易误认为按钮的三宫格卡片外观 */
       h('div', { className: 'fd-fate-footnote', role: 'note' },
         h('span', { className: 'fd-fate-footnote-title' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.a1b0180c") ?? "📖 锁骰与重投规则说明")),
         h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.14c760e0") ?? "• 锁骰防刷：未改行动直接点「重新生成正文」必锁原骰；仅【最新楼层 · 非暗骰 · 首次未成功】开放 1 次重投，认栽吃瘪才能攒回命运点。")),
         h('p', { className: 'fd-fate-footnote-item' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.25bf7f0f") ?? "• 两种改命：耗 1 点命运点可无惩罚「逆命重投」；0 点「孤注一掷」若败强制恶化为大失败，就算翻盘也封顶普通成功且正文必写挂彩代价。")))),
 
-    /* ---------------- 1. 自动行动检定 ---------------- */
     h(FdSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.ceaaf59b") ?? "⚡ 自动行动检定"),
       note: (globalThis.__dshTavernT?.("fateDiceTabChecks.c004c1fd") ?? "发送前定难并投掷真骰"),
@@ -210,22 +180,13 @@ function ChecksTab(props) {
         (globalThis.__dshTavernT?.("fateDiceTabChecks.d0a8974b") ?? "关闭本开关后不再自动检定：正文照常生成，只是没有骰子与难度裁定。")
       ].join('\n')
     },
-      h(FdRow, {
-        plain: true,
-        title: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"),
-        sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.a807cea3") ?? "发送行动前毫秒定难并投掷密码学真骰，不额外占用对话轮次")
-      },
-      h(FdSwitch, {
-        on: Boolean(view.autoCheck),
-        label: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"),
-        onChange: next => (actions && actions.setAutoCheck ? actions.setAutoCheck(next) : undefined)
-      }),
-      h('div', { className: 'fd-hint' },
-        settings.alwaysRoll
-          ? (globalThis.__dshTavernT?.("fateDiceTabChecks.ff485bb7") ?? "已开启「每轮必检定」：每次发送行动都会投骰")
-          : (globalThis.__dshTavernT?.("fateDiceTabChecks.fd127035") ?? "想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关")))),
+      h(FdRow, { plain: true, title: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"), sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.a807cea3") ?? "发送行动前毫秒定难并投掷密码学真骰，不额外占用对话轮次") },
+        h(FdSwitch, { on: Boolean(view.autoCheck), label: (globalThis.__dshTavernT?.("fateDiceTabChecks.2b41abfd") ?? "自动行动检定"), onChange: next => (actions && actions.setAutoCheck ? actions.setAutoCheck(next) : undefined) }),
+        h('div', { className: 'fd-hint' },
+          settings.alwaysRoll
+            ? (globalThis.__dshTavernT?.("fateDiceTabChecks.ff485bb7") ?? "已开启「每轮必检定」：每次发送行动都会投骰")
+            : (globalThis.__dshTavernT?.("fateDiceTabChecks.fd127035") ?? "想每轮都看到骰子？到「检定设置 › 每轮必检定」打开开关")))),
 
-    /* ---------------- 2. 检定骰制 ---------------- */
     h(FdSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.6e3feef2") ?? "🎲 检定骰制"),
       note: meta.hint,
@@ -238,15 +199,9 @@ function ChecksTab(props) {
         (globalThis.__dshTavernT?.("fateDiceTabChecks.2ffe070e") ?? "切换骰制时，AI 评定的能力档位（−2 ~ +3）会自动按比例折算成对应骰制的检定加减值（例如 d20 的 +4 量级、d100 的 +10 量级），完全无需手改任何数值。")
       ].join('\n')
     },
-      h('div', { className: 'fd-chip-group' },
-        FD_RULES.map(item => h(FdChip, {
-          key: item.id,
-          active: rule === item.id,
-          onClick: () => switchRule(item.id)
-        }, item.label))),
+      h('div', { className: 'fd-chip-group' }, FD_RULES.map(item => h(FdChip, { key: item.id, active: rule === item.id, onClick: () => switchRule(item.id) }, item.label))),
       h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.8ffc6130") ?? "切换即同步宿主与后台画像，下方能力加值由 AI 自动重算"))),
 
-    /* ---------------- 3. AI 动态角色能力画像 ---------------- */
     h(FdSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.54f4af28") ?? "🤖 AI 动态角色能力画像"),
       note: hasProfile ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.52340edd", { p0: traits.length }) : (`已识别 ${traits.length} 条能力`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.70bffdb0") ?? "尚未建档"),
@@ -259,18 +214,11 @@ function ChecksTab(props) {
       ].join('\n')
     },
       h('div', { className: 'fd-profile-bar' },
-        h(FdBtn, {
-          small: true,
-          primary: true,
-          disabled: !hasGame || refreshing,
-          onClick: refresh
-        }, refreshing ? (globalThis.__dshTavernT?.("fateDiceTabChecks.74399c15") ?? "提取中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.e888cdeb") ?? "✨ 从本局设定与正文重新提取")),
-        hasProfile && profile.updatedTurn
-          ? h(FdBadge, { tone: 'off' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.36613d2f", { p0: profile.updatedTurn }) : (`更新于第 ${profile.updatedTurn} 轮`)))
-          : null,
+        h(FdBtn, { small: true, primary: true, disabled: !hasGame || refreshing, onClick: refresh },
+          refreshing ? (globalThis.__dshTavernT?.("fateDiceTabChecks.74399c15") ?? "提取中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.e888cdeb") ?? "✨ 从本局设定与正文重新提取")),
+        hasProfile && profile.updatedTurn ? h(FdBadge, { tone: 'off' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.36613d2f", { p0: profile.updatedTurn }) : (`更新于第 ${profile.updatedTurn} 轮`))) : null,
         !hasGame ? h('span', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.04e01e2f") ?? "进入对话后可用")) : null),
 
-      /* 四源上下文接入小卡片 */
       h('div', { className: 'fd-ctx-grid' },
         h(ContextSourceCell, {
           title: (globalThis.__dshTavernT?.("fateDiceTabChecks.feb4faea") ?? "角色卡 / 人设"),
@@ -289,14 +237,7 @@ function ChecksTab(props) {
           on: fdNumber(context.mvuKeyCount, 0) > 0,
           value: fdNumber(context.mvuKeyCount, 0) > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceTabChecks.129da3ac", { p0: context.mvuKeyCount }) : (`自动识别 ${context.mvuKeyCount} 项指标`)) : (globalThis.__dshTavernT?.("fateDiceTabChecks.7c754b00") ?? "暂无变量"),
           sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.238c6342") ?? "受伤/突破/装备变化会实时反映")
-        },
-          highlights.length
-            ? h('div', { className: 'fd-mvu-preview' },
-              highlights.slice(0, 4).map((item, idx) => h('span', {
-                key: (item && item.key) || idx,
-                className: 'fd-mvu-pill'
-              }, `${(item && item.key) || ''}${item && item.value !== '' ? '：' + item.value : ''}`)))
-            : null),
+        }, highlights.length ? h('div', { className: 'fd-mvu-preview' }, highlights.slice(0, 4).map((item, idx) => h('span', { key: (item && item.key) || idx, className: 'fd-mvu-pill' }, `${(item && item.key) || ''}${item && item.value !== '' ? '：' + item.value : ''}`))) : null),
         h(ContextSourceCell, {
           title: (globalThis.__dshTavernT?.("fateDiceTabChecks.8820cc8f") ?? "近期正文"),
           on: fdNumber(context.historyTurns, 0) > 0,
@@ -304,18 +245,14 @@ function ChecksTab(props) {
           sub: context.backgroundModelReady ? (globalThis.__dshTavernT?.("fateDiceTabChecks.97c3398f") ?? "后台结算模型已就绪") : (globalThis.__dshTavernT?.("fateDiceTabChecks.f15d92eb") ?? "后台结算模型待配置")
         })),
 
-      /* 特长 / 短板卡片网格 */
       hasProfile
         ? h(Fragment, null,
           h('div', { className: 'fd-profile-head' },
             h('span', { className: 'fd-profile-name' }, nameText),
             profile.archetype ? h('span', { className: 'fd-profile-arch' }, profile.archetype) : null),
-          h('div', { className: 'fd-profile-grid' },
-            traits.map(item => h(ProfileTraitCard, { key: item.id || item.label, trait: item }))))
-        : h('div', { className: 'fd-hint' },
-          (globalThis.__dshTavernT?.("fateDiceTabChecks.7af17a93") ?? "进入对话完成首轮回复后后台将自动建立角色能力画像；即使尚未建档，每轮发前检定仍会实时读取人设与 MVU 自动定加值。")),
+          h('div', { className: 'fd-profile-grid' }, traits.map(item => h(ProfileTraitCard, { key: item.id || item.label, trait: item }))))
+        : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.7af17a93") ?? "进入对话完成首轮回复后后台将自动建立角色能力画像；即使尚未建档，每轮发前检定仍会实时读取人设与 MVU 自动定加值。")),
 
-      /* 可选单行补充备注：默认折叠 */
       h(FdCollapse, {
         title: (globalThis.__dshTavernT?.("fateDiceTabChecks.ce48ccc0") ?? "补充角色背景备注（可选，默认无需填写）"),
         sub: (globalThis.__dshTavernT?.("fateDiceTabChecks.ef9915c5") ?? "仅补卡面未写明的设定"),
@@ -329,18 +266,11 @@ function ChecksTab(props) {
           ].join('\n')
         })
       },
-      h('div', { className: 'fd-field' },
-        h(FdText, {
-          value: noteDraft,
-          placeholder: (globalThis.__dshTavernT?.("fateDiceTabChecks.42ab64fd") ?? "例如：主角左眼失明但听觉极敏锐"),
-          maxLength: 120,
-          onChange: setNoteDraft
-        })),
+      h('div', { className: 'fd-field' }, h(FdText, { value: noteDraft, placeholder: (globalThis.__dshTavernT?.("fateDiceTabChecks.42ab64fd") ?? "例如：主角左眼失明但听觉极敏锐"), maxLength: 120, onChange: setNoteDraft })),
       h('div', { className: 'fd-btn-row' },
         h(FdBtn, { small: true, primary: true, disabled: savingNote, onClick: saveNote }, savingNote ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("fateDiceTabChecks.606e8209") ?? "保存备注")),
         h(FdBtn, { small: true, onClick: () => setNoteDraft('') }, (globalThis.__dshTavernT?.("common.84fcd70d") ?? "清空"))))),
 
-    /* ---------------- 4. 本局检定统计与最近记录 ---------------- */
     h(FdSection, {
       title: (globalThis.__dshTavernT?.("fateDiceTabChecks.057c39a0") ?? "📊 本局检定统计与最近记录"),
       note: hasGame ? (globalThis.__dshTavernT?.("fateDiceTabChecks.6fcd9181") ?? "最近 8 轮") : (globalThis.__dshTavernT?.("fateDiceTabChecks.c771c570") ?? "需要进入对话"),
@@ -351,15 +281,7 @@ function ChecksTab(props) {
       ].join('\n')
     },
       h('div', { className: 'fd-stat-grid' },
-        h('div', { className: 'fd-stat-cell' },
-          h('span', { className: 'fd-stat-num' }, String(stats.total || 0)),
-          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("common.f81a7446") ?? "累计检定"))),
-        h('div', { className: 'fd-stat-cell' },
-          h('span', { className: 'fd-stat-num' }, String(stats.good || 0)),
-          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.d4e366a5") ?? "大成功/成功"))),
-        h('div', { className: 'fd-stat-cell' },
-          h('span', { className: 'fd-stat-num' }, String(stats.bad || 0)),
-          h('span', { className: 'fd-stat-lbl' }, (globalThis.__dshTavernT?.("fateDiceTabChecks.54c00355") ?? "代价/失手")))),
+        statCells.map(([val, lbl], idx) => h('div', { key: idx, className: 'fd-stat-cell' }, h('span', { className: 'fd-stat-num' }, String(val)), h('span', { className: 'fd-stat-lbl' }, lbl)))),
       recent.length
         ? h('div', { className: 'fd-list' },
           recent.map(item => h('div', { key: `${item.turn}-${item.rolledAt}`, className: 'fd-list-item' },
@@ -369,13 +291,8 @@ function ChecksTab(props) {
               h('span', { className: 'fd-hint' }, item.hidden ? (globalThis.__dshTavernT?.("common.7d532117") ?? "暗骰") : `${item.total} ${item.tierLabel}`)))))
         : h('div', { className: 'fd-hint' }, (globalThis.__dshTavernT?.("common.06acebdd") ?? "本局尚无检定记录，发送一轮行动后开始记录"))),
 
-    /* ---------------- 5. 自由骰 / 局势奇遇骰（默认折叠） ---------------- */
     h(FreeRollCard, {
-      ui,
-      gameId,
-      notify,
-      animation: settings.animation,
-      pendingEncounter: view.pendingEncounter || null,
+      ui, gameId, notify, animation: settings.animation, pendingEncounter: view.pendingEncounter || null,
       onEncounterChange: enc => (actions && actions.setPendingEncounter ? actions.setPendingEncounter(enc) : undefined)
     }))
 }
