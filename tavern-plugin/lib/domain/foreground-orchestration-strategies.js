@@ -462,7 +462,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       if (prepared?.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
-      const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session), frame)
+      const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session, '', authoritativeChat), frame)
       const appendText = str(options.systemAppend?.()).trim()
       const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [

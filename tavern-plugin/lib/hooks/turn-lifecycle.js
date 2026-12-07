@@ -268,7 +268,7 @@ export function registerTurnLifecycleHooks({
     if (['story', 'script'].includes(mode) && await writingPreparation?.forGame(agent.session.id)) {
       return hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter: true,
-        fixedSystemSections: sessionStablePrefixSections(agent.session)
+        fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
       }))
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
@@ -293,7 +293,7 @@ export function registerTurnLifecycleHooks({
         }))
         : Promise.resolve([])
     ])
-    let fixedSystemSections = sessionStablePrefixSections(agent.session)
+    let fixedSystemSections = sessionStablePrefixSections(agent.session, '', chat)
     let deferWorldbook = false
     if (needWorldbook && projectedWorldbook) {
       deferWorldbook = nativeWorldbook && !!context.signal && projectedWorldbook.visibilityPending === true

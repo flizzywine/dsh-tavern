@@ -18,7 +18,7 @@ export const PROMPT_PROSE = Object.freeze({
   p006: "Player Guide (ongoing):",
   p007: "The player's standing requests for this game. Follow what they say about variable direction, numeric scale and state changes, but create no events the story hasn't shown.",
   p008: "Guidance for this re-settlement (this run only):",
-  p011: "Use facts confirmed in this turn's story and explicit initialization facts from its opening setup or Card Helper handoff. Ignore older turns, hidden reasoning and unrealized events, intentions and choices.",
+  p011: "Use facts confirmed in this turn's story and explicit initialization facts from its opening setup or Card Helper handoff. Ignore older turns, hidden reasoning and unrealized events, intentions and choices. If this turn's story is a model refusal, error notice, or contains no new narrative facts, submit an empty operations list immediately and ignore prose-writing length or format instructions.",
   p016: "Call mvu_submit_update with this turn's variable changes or an empty operations list.",
   p017: "If a number is uncertain, a reasonable value is enough; exactness isn't required."
 })

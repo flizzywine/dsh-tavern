@@ -336,9 +336,10 @@ export function projectChatHistoryMessages({
   }
 
   const excludedIndices = new Set()
+  const isRegenerating = chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object'
 
   // 1. 正在重生成：排除目标正文及其配对玩家输入（失败尾重生成则排除末尾未回答玩家输入）
-  if (chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object') {
+  if (isRegenerating) {
     const recovery = chat.regenRecovery
     if (recovery.unansweredTail === true) {
       for (let i = messages.length - 1; i >= startIndex; i -= 1) {
@@ -381,16 +382,25 @@ export function projectChatHistoryMessages({
 
   // 2. 普通新回合发送时，appendPlayerInput / prepareTurn 可能已将本轮玩家输入写入 Chat.messages 末尾。
   // 如果末尾有效楼层是一条与本轮对应的未配对玩家输入，则从历史中剔除，交由当轮 inputMessage 承载，避免重复。
-  if (entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
+  // 注意：正在重生成时，第 1 步已精确排除目标回复及其配对玩家输入；若其前还有另一条连续的玩家历史消息，
+  // 绝不能因后方的重生成占位行（placeholder + regenerationDiscarded）而将其误删。
+  if (!isRegenerating && entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
     const tail = entries.at(-1)
     const tailRpcId = str(tail.row.source?.rpcId || tail.row.rpcId).trim()
     const inputRpcId = str(currentInputMessage?.source?.rpcId).trim()
     const inputRaw = str(rawUserText || contentText(currentInputMessage)).trim()
     const tailRaw = str(tail.row.templateInputSource ?? tail.row.sourceText ?? tail.row.text).trim()
     const tailProse = tail.text.trim()
-    const trailingRows = messages.slice(tail.index + 1)
+    // 仅检查紧随该玩家输入之后、下一条非隐藏玩家输入之前的尾行，避免跨楼层误匹配占位行
+    const trailingRows = []
+    for (let i = tail.index + 1; i < messages.length; i += 1) {
+      const row = messages[i]
+      if (!row || isHiddenRow(row)) continue
+      if (row.role === 'user') break
+      trailingRows.push(row)
+    }
     const hasCommittedTrailingAssistant = trailingRows.some(row => row?.role === 'assistant' && row.placeholder !== true && row.regenerationDiscarded !== true)
-    const hasTrailingPlaceholder = !hasCommittedTrailingAssistant && trailingRows.some(row => row?.placeholder === true)
+    const hasTrailingPlaceholder = !hasCommittedTrailingAssistant && trailingRows.some(row => row?.placeholder === true && row.regenerationDiscarded !== true)
     const sameTurn = Number.isSafeInteger(currentTurn) && currentTurn > 0 && Number(tail.row.turn) === Number(currentTurn)
     const sameRpc = Boolean(tailRpcId && inputRpcId && tailRpcId === inputRpcId)
     const sameText = !hasCommittedTrailingAssistant && Boolean(inputRaw && (tailRaw === inputRaw || tailProse === inputRaw))

@@ -859,9 +859,13 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
         ...(Array.isArray(oldRow?.modToolResults) && oldRow.modToolResults.length ? { modToolResults: cloneJsonLike(oldRow.modToolResults) } : {}),
         ...(oldRow?.worldbookLookups ? { worldbookLookups: cloneJsonLike(oldRow.worldbookLookups) } : {}),
         ...(keptStreamed ? { incomplete: true, incompleteReason: '这次重新生成被中断，保留了已生成的部分正文' } : {}) }
-      const candidateVariables = Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables
+      const officialMvu = draft.mvu?.enabled && draft.mvu.owner === 'official'
+      // 官方 MVU 替换重生成时以回滚点之前的变量快照为起点，避免从运行期间 preserveWorld 保留的旧回复中继承已废弃状态。
+      const candidateVariables = officialMvu && !failedTail
+        ? previousVariables
+        : (Array.isArray(nativeCandidateRow?.variables) ? nativeCandidateRow.variables[0] : previousVariables)
       if (candidateVariables !== undefined) row.variables = [cloneJsonLike(candidateVariables)]
-      if (draft.mvu?.enabled && draft.mvu.owner === 'official') {
+      if (officialMvu) {
         row.variables = [cloneJsonLike(candidateVariables || {})]
         row.mvu = { pending: true, modified: false, diagnostics: [], events: [] }
       }
