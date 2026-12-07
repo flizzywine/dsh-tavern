@@ -29,12 +29,8 @@ function orderedPackItems(pack,kind) {
     return groups.get(x[0])-groups.get(y[0])||x[1]-y[1];
   });
 }
-// the one error → player sentence. Every panel, the
-// 舞台设置 alert, the catalogue, 生图 cells and the sidebar 最新错误 say errors through this. A known code gets its sentence
-// (the caller's table first, then the shared one); a host message that is already plain Chinese keeps its reason, minus
-// the 「（HTTP 401）：provider text」 tail; anything else (English, a bare code, a uuid) is the caller's fallback.
-// An error carrying `reason` (the sentence the failed check wrote for the player: what failed, how to fix it) says that.
-// The raw text goes to the console (and the 调试视图's 最新错误) only.
+// 统一错误文案入口：保留面向玩家的友好提示，同时附带脱敏后的可诊断摘要（错误码 / HTTP 状态 / 简短原因），
+// 方便玩家截图或复制反馈；完整原文仍记入 console 与「最新错误」详情区。
 const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0ff") ?? "内容已被修改，请重新载入"),
   DISK_FULL:(globalThis.__dshTavernT?.("assetPackUi.b3323e09") ?? "磁盘空间不够，没有完成，也没有留下半个文件；腾出素材库所在磁盘的空间后再试一次"),
   LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackUi.45c0af50") ?? "素材数据超过大小或数量限制，未能保存；请减少本次提交的内容后重试"),
@@ -90,19 +86,48 @@ const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0
   INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackUi.4ad17dfa") ?? "下载的文件不完整或与发布版本不符，请换一个下载来源"),
   PACK_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.4c588a4a") ?? "这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它"),
   AbortError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查"),TimeoutError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查")};
-// Names a player reads as words, not code: product names and short capitals (MP3、FLAC、CG、BGM — not HTTP or a CODE_NAME).
-const PLAYER_TERMS=/ffmpeg|Live2D|Spine|ComfyUI|Fish Audio|WebP|\b(?!HTTP\b)[A-Z][A-Z0-9]{1,4}\b(?!_)/g;
 const playerErrorSeen=new Set();
-function playerPlain(text){
-  const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
-  return t&&/\p{Script=Han}/u.test(t)&&!/[A-Za-z]/.test(t.replace(PLAYER_TERMS,''))?t:'';
+// 脱敏并规范化错误摘要：不再因包含英文而丢弃报错，只裁掉堆栈噪声、脱敏凭据并限制长度。
+function playerPlain(text,maxLen=220){
+  const raw=String(text||'').replace(/\r\n?/g,'\n').trim();
+  if(!raw)return '';
+  const first=raw.split('\n').map(line=>line.trim()).find(line=>line&&!/^at\s+\S+/.test(line))||'';
+  if(!first||/^(?:\[object [^\]]+\]|Error|undefined|null)$/i.test(first))return '';
+  const clean=first
+    .replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi,'[REDACTED]')
+    .replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi,'$1[REDACTED]')
+    .replace(/\s+/g,' ')
+    .trim();
+  if(!clean)return '';
+  return clean.length>maxLen?clean.slice(0,maxLen-1)+'…':clean;
+}
+function playerErrorStatus(error,message){
+  const candidates=[error?.httpStatus,error?.status,error?.statusCode,error?.details?.httpStatus];
+  for(const value of candidates){
+    const num=Number(value);
+    if(Number.isInteger(num)&&num>=400&&num<=599)return 'HTTP '+num;
+  }
+  const match=String(message||'').match(/\bHTTP\s*([45]\d{2})\b/i);
+  return match?'HTTP '+match[1]:'';
+}
+function playerErrorDiag(parts,baseText){
+  const seen=new Set();
+  const text=String(baseText||'');
+  const out=[];
+  for(const item of parts){
+    const s=String(item||'').trim();
+    if(!s||seen.has(s)||text.includes(s))continue;
+    seen.add(s);
+    out.push(s);
+  }
+  return out.join(' · ');
 }
 function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
   if(!error)return '';
   if (error.failure && typeof error.failure.message === 'string') {
     const failure = error.failure;
     const hints = {'content-filter':(globalThis.__dshTavernT?.("assetPackUi.983b77c0") ?? "正文生成被服务商审核拦截，请调整内容后再试"),'context-overflow':(globalThis.__dshTavernT?.("assetPackUi.5e361336") ?? "正文生成超过模型上下文容量，请减少上下文"),'output-limit':(globalThis.__dshTavernT?.("assetPackUi.7519ce7b") ?? "正文生成达到输出长度限制，请调整输出额度"),'reasoning-only':(globalThis.__dshTavernT?.("assetPackUi.8521fb82") ?? "模型只返回了思考，没有生成正文"),'empty-response':(globalThis.__dshTavernT?.("assetPackUi.904312ae") ?? "模型没有返回正文"),'timeout':(globalThis.__dshTavernT?.("assetPackUi.ea153df2") ?? "插件正文生成超时，请检查服务连接和超时设置"),'network':(globalThis.__dshTavernT?.("assetPackUi.c54492d0") ?? "正文生成网络请求失败，请检查服务连接"),'preset':(globalThis.__dshTavernT?.("assetPackUi.276f541d") ?? "正文生成预设处理失败，请检查预设配置")};
-    const message = hints[failure.category] || failure.message || fallback;
+    const message = hints[failure.category] || playerPlain(failure.message) || fallback;
     const details = [failure.stage, failure.code, failure.details?.httpStatus && 'HTTP ' + failure.details.httpStatus, failure.details?.providerCode, failure.details?.finishReason, failure.details?.blockReason].filter(Boolean).join(' · ');
     return message + (details ? '（' + details + '）' : '');
   }
@@ -110,7 +135,37 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
   const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
   const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
+  const obj=typeof error==='object'&&error?error:null;
+  const httpStatus=playerErrorStatus(obj,message);
+  const providerCode=obj?String(obj.providerCode||obj.details?.providerCode||''):'';
+  const reason=obj&&typeof obj.reason==='string'?playerPlain(obj.reason,400):'';
+  let said='';
+  if(reason){
+    const diag=playerErrorDiag([httpStatus,key,providerCode],reason);
+    said=reason+(diag?'（'+diag+'）':'');
+  }else if(named){
+    const friendly=key==='PACK_UNAVAILABLE'&&obj?.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: obj.packName }) : ('这张卡用到的素材包「'+obj.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named;
+    const diag=playerErrorDiag([httpStatus,key,providerCode],friendly);
+    said=friendly+(diag?'（'+diag+'）':'');
+  }else{
+    const plain=playerPlain(message);
+    const bareCode=plain&&/^[A-Z][A-Z0-9_]+$/.test(plain);
+    if(!plain){
+      const diag=playerErrorDiag([httpStatus,key,providerCode],fallback);
+      said=fallback?(fallback+(diag?'（'+diag+'）':'')):diag;
+    }else if(bareCode||(!/\p{Script=Han}/u.test(plain)&&fallback&&plain!==fallback)){
+      const diag=playerErrorDiag([
+        httpStatus&&!plain.includes(httpStatus)?httpStatus:'',
+        key&&!plain.includes(key)?key:'',
+        providerCode&&!plain.includes(providerCode)?providerCode:'',
+        plain
+      ],fallback);
+      said=fallback?(fallback+(diag?'（'+diag+'）':'')):(diag||plain);
+    }else{
+      const diag=playerErrorDiag([httpStatus,key,providerCode],plain);
+      said=plain+(diag?'（'+diag+'）':'');
+    }
+  }
   const raw=[code,message].filter(Boolean).join(': ');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;

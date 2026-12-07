@@ -11,6 +11,39 @@
 				resources: (Array.isArray(value.resources) ? value.resources : []).slice(0, 8).filter(function (entry) { return entry && Number.isInteger(entry.status) && entry.status >= 400 && entry.status <= 599; }).map(function (entry) { return { url: url(entry.url), status: entry.status }; }).filter(function (entry) { return entry.url; }) };
 		}
 
+		function redactErrorText(value) {
+			return String(value || "")
+				.replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi, "[REDACTED]")
+				.replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi, "$1[REDACTED]");
+		}
+
+		function extractErrorHttpStatus(error) {
+			if (!error || typeof error !== "object") return undefined;
+			const candidates = [error.httpStatus, error.status, error.statusCode, error.details && error.details.httpStatus];
+			for (const value of candidates) {
+				const num = Number(value);
+				if (Number.isInteger(num) && num >= 400 && num <= 599) return num;
+			}
+			return undefined;
+		}
+
+		function sanitizeTavernFailure(value) {
+			if (!value || typeof value !== "object" || typeof value.message !== "string") return undefined;
+			const details = value.details && typeof value.details === "object" ? {
+				httpStatus: Number.isInteger(Number(value.details.httpStatus)) ? Number(value.details.httpStatus) : undefined,
+				providerCode: typeof value.details.providerCode === "string" ? value.details.providerCode.slice(0, 120) : undefined,
+				finishReason: typeof value.details.finishReason === "string" ? value.details.finishReason.slice(0, 120) : undefined,
+				blockReason: typeof value.details.blockReason === "string" ? value.details.blockReason.slice(0, 120) : undefined
+			} : undefined;
+			return {
+				category: typeof value.category === "string" ? value.category.slice(0, 80) : undefined,
+				stage: typeof value.stage === "string" ? value.stage.slice(0, 80) : undefined,
+				code: typeof value.code === "string" ? value.code.slice(0, 120) : undefined,
+				message: redactErrorText(value.message).slice(0, 500),
+				details: details
+			};
+		}
+
 		const tavernErrorHub = (function () {
 			const storageKey = "dsh-tavern:error-history:v1";
 			function loadItems() {
@@ -18,7 +51,15 @@
 					const value = JSON.parse(window.sessionStorage.getItem(storageKey) || "[]");
 					return Array.isArray(value) ? value.filter(function (item) {
 						return item && typeof item.id === "string" && typeof item.source === "string" && typeof item.message === "string" && (item.code === undefined || typeof item.code === "string");
-					}).slice(0, 1).map(function (item) { return Object.assign({}, item, { moduleFailure: sanitizeTavernModuleFailure(item.moduleFailure) }); }) : [];
+					}).slice(0, 1).map(function (item) {
+						return Object.assign({}, item, {
+							httpStatus: extractErrorHttpStatus(item),
+							providerCode: typeof item.providerCode === "string" ? item.providerCode.slice(0, 120) : undefined,
+							reason: typeof item.reason === "string" ? redactErrorText(item.reason).slice(0, 500) : undefined,
+							failure: sanitizeTavernFailure(item.failure),
+							moduleFailure: sanitizeTavernModuleFailure(item.moduleFailure)
+						});
+					}) : [];
 				} catch (_) { return []; }
 			}
 			let items = loadItems();
@@ -33,17 +74,23 @@
 				subscribe: function (listener) { listeners.add(listener); return function () { listeners.delete(listener); }; },
 				report: function (source, error) {
 					if (isIgnoredTavernError(error) && !error?.dshTavernModuleFailure) return;
-					const message = String(error && error.message || error || "").trim();
+					const message = redactErrorText(error && error.message || error || "").trim();
 					if (!message) return;
 					const code = error && typeof error === "object" && error.code ? String(error.code) : "";
+					const httpStatus = extractErrorHttpStatus(error);
+					const providerCode = error && typeof error === "object" && typeof (error.providerCode || error.details?.providerCode) === "string"
+						? String(error.providerCode || error.details.providerCode).slice(0, 120) : undefined;
+					const reason = error && typeof error === "object" && typeof error.reason === "string"
+						? redactErrorText(error.reason).slice(0, 500) : undefined;
+					const failure = sanitizeTavernFailure(error && typeof error === "object" ? error.failure : undefined);
 					tavernPlayEvents.emit("error", "");
 					const scope = String(source || "DSH Tavern");
 					const now = Date.now();
 					const existing = items[0] && items[0].source === scope && items[0].message === message ? items[0] : null;
 					if (existing) {
-						items = [{ id: existing.id, source: scope, message: message, code: code, firstAt: existing.firstAt, lastAt: now, count: existing.count + 1, moduleFailure: sanitizeTavernModuleFailure(error && error.dshTavernModuleFailure) || existing.moduleFailure }];
+						items = [{ id: existing.id, source: scope, message: message, code: code, httpStatus: httpStatus ?? existing.httpStatus, providerCode: providerCode || existing.providerCode, reason: reason || existing.reason, failure: failure || existing.failure, firstAt: existing.firstAt, lastAt: now, count: existing.count + 1, moduleFailure: sanitizeTavernModuleFailure(error && error.dshTavernModuleFailure) || existing.moduleFailure }];
 					} else {
-						items = [{ id: "tavern-error-" + (++sequence), source: scope, message: message, code: code, firstAt: now, lastAt: now, count: 1, moduleFailure: sanitizeTavernModuleFailure(error && error.dshTavernModuleFailure) }];
+						items = [{ id: "tavern-error-" + (++sequence), source: scope, message: message, code: code, httpStatus: httpStatus, providerCode: providerCode, reason: reason, failure: failure, firstAt: now, lastAt: now, count: 1, moduleFailure: sanitizeTavernModuleFailure(error && error.dshTavernModuleFailure) }];
 					}
 					emit();
 				},
@@ -94,10 +141,30 @@
 			return String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0") + ":" + String(date.getSeconds()).padStart(2, "0");
 		}
 
-		function copyErrorText(text) {
+		async function copyErrorText(text) {
 			if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-				navigator.clipboard.writeText(text).catch(function () { console.warn("dsh-tavern: 复制失败，请手动选择文本。\n" + text); });
-			} else console.warn("dsh-tavern: 当前环境不支持剪贴板，请手动选择文本。\n" + text);
+				try {
+					await navigator.clipboard.writeText(text);
+					return true;
+				} catch (_) {}
+			}
+			if (typeof document !== "undefined" && document.body && typeof document.execCommand === "function") {
+				try {
+					const area = document.createElement("textarea");
+					area.value = text;
+					area.setAttribute("readonly", "");
+					area.style.position = "fixed";
+					area.style.top = "-9999px";
+					area.style.opacity = "0";
+					document.body.append(area);
+					area.select();
+					const ok = document.execCommand("copy");
+					area.remove();
+					if (ok) return true;
+				} catch (_) {}
+			}
+			console.warn("dsh-tavern: 复制失败，请手动选择文本。\n" + text);
+			return false;
 		}
 
 		// @include modules/confirm-dialog.js
@@ -228,39 +295,82 @@
 			});
 		}
 
-		// 面板是「刚才那一下出错了」的即时提示，不是常驻通知：显示 5 秒后自己收走。
+		// 面板是「刚才那一下出错了」的即时提示，不是常驻通知：默认显示 5 秒后自动收走；
+		// 悬停、聚焦、展开详情或刚复制时暂停自动收起，方便玩家查看详情、截图或复制反馈。
 		// 同一条错误再次上报会刷新 lastAt，倒计时跟着重来，所以连续失败时面板不会一闪一闪。
 		const ERROR_AUTO_DISMISS_MS = 5000;
+		const ERROR_COPY_FEEDBACK_MS = 2000;
 
 		function TavernErrorCenter() {
 			const [items, setItems] = React.useState(tavernErrorHub.getSnapshot());
+			const debugView = typeof document !== "undefined" && !!document.body && document.body.classList.contains("dsh-fork-debug");
+			const [paused, setPaused] = React.useState(false);
+			const [detailsOpen, setDetailsOpen] = React.useState(debugView);
+			const [copyState, setCopyState] = React.useState("");
 			React.useEffect(function () { return tavernErrorHub.subscribe(setItems); }, []);
 			const current = items[0] || null;
+			const currentId = current ? current.id : "";
 			const stamp = current ? current.id + ":" + current.lastAt : "";
 			React.useEffect(function () {
-				if (!stamp) return;
+				setDetailsOpen(debugView);
+				setCopyState("");
+			}, [currentId, debugView]);
+			React.useEffect(function () {
+				if (!stamp || paused || detailsOpen || copyState !== "") return;
 				const timer = setTimeout(function () { tavernErrorHub.clear(); }, ERROR_AUTO_DISMISS_MS);
 				return function () { clearTimeout(timer); };
-			}, [stamp]);
+			}, [stamp, paused, detailsOpen, copyState]);
+			React.useEffect(function () {
+				if (copyState !== "copied") return;
+				const timer = setTimeout(function () { setCopyState(""); }, ERROR_COPY_FEEDBACK_MS);
+				return function () { clearTimeout(timer); };
+			}, [copyState]);
 			if (!current) return null;
 			const h = React.createElement;
 			const item = current;
-			const text = "[" + formatErrorTime(item.lastAt) + "] " + item.source + (item.count > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.61a4dad1", { p0: item.count }) : ("（重复 " + item.count + " 次）")) : "") + "\n" + (item.code ? item.code + ": " : "") + item.message + (item.moduleFailure ? "\n" + JSON.stringify(item.moduleFailure, null, 2) : "");
-			// the player reads the shared Chinese sentence; the raw
-			// message (provider English, codes, ids) and the module-load details show only in the 调试视图 (body.dsh-fork-debug), and 复制 copies them.
-			const debugView = typeof document !== "undefined" && !!document.body && document.body.classList.contains("dsh-fork-debug");
 			const said = playerErrorText(item);
-			const panel = h("section", { className: "dsh-tavern-error-center", role: "region", "aria-label": (globalThis.__dshTavernT?.("errorCenter.9f571182") ?? "DSH Tavern 错误记录") },
-				h("div", { className: "dsh-tavern-error-center-head" }, h("span", null, (globalThis.__dshTavernT?.("errorCenter.c89853ea") ?? "最新错误")), h("button", { className: "dsh-tavern-btn", onClick: function () { copyErrorText(text); } }, (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")), h("button", { className: "dsh-tavern-btn", onClick: tavernErrorHub.clear }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除"))),
+			const rawMeta = [item.httpStatus ? "HTTP " + item.httpStatus : "", item.code || "", item.providerCode && item.providerCode !== item.code ? item.providerCode : ""].filter(Boolean).join(" · ");
+			const rawLine = (rawMeta ? rawMeta + ": " : "") + redactErrorText(item.message);
+			const text = "[" + formatErrorTime(item.lastAt) + "] " + item.source + (item.count > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.61a4dad1", { p0: item.count }) : ("（重复 " + item.count + " 次）")) : "")
+				+ (said && said !== rawLine && said !== item.message ? "\n" + said : "")
+				+ "\n" + rawLine
+				+ (item.moduleFailure ? "\n" + JSON.stringify(item.moduleFailure, null, 2) : "");
+			const copyLabel = copyState === "copied"
+				? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制")
+				: (globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制");
+			function handleCopy() {
+				void copyErrorText(text).then(function (ok) {
+					if (ok) { setCopyState("copied"); }
+					else { setCopyState("failed"); setDetailsOpen(true); }
+				});
+			}
+			const panel = h("section", {
+				className: "dsh-tavern-error-center",
+				role: "region",
+				"aria-label": (globalThis.__dshTavernT?.("errorCenter.9f571182") ?? "DSH Tavern 错误记录"),
+				onMouseEnter: function () { setPaused(true); },
+				onMouseLeave: function () { setPaused(false); },
+				onFocus: function () { setPaused(true); },
+				onBlur: function (event) { if (!event.currentTarget.contains(event.relatedTarget)) setPaused(false); }
+			},
+				h("div", { className: "dsh-tavern-error-center-head" }, h("span", null, (globalThis.__dshTavernT?.("errorCenter.c89853ea") ?? "最新错误")), h("button", { type: "button", className: "dsh-tavern-btn", onClick: handleCopy }, copyLabel), h("button", { type: "button", className: "dsh-tavern-btn", onClick: tavernErrorHub.clear }, (globalThis.__dshTavernT?.("common.7b15e5e8") ?? "清除"))),
 				h("div", { className: "dsh-tavern-error-list" }, h("article", { className: "dsh-tavern-error-item", key: item.id },
 					h("div", { className: "dsh-tavern-error-meta" }, h("span", null, item.source), item.count > 1 ? h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.8695ec5c", { p0: item.count }) : ("重复 " + item.count + " 次"))) : null, h("time", { dateTime: new Date(item.lastAt).toISOString() }, formatErrorTime(item.lastAt))),
 					h("div", { className: "dsh-tavern-error-message" }, said),
-					debugView && said !== item.message ? h("pre", { className: "dsh-tavern-error-raw" }, text) : null,
-					item.moduleFailure && !debugView ? h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试")) : null,
-					debugView && item.moduleFailure ? h("details", { className: "dsh-tavern-module-error-details" }, h("summary", null, (globalThis.__dshTavernT?.("errorCenter.faea8c1d") ?? "查看详情")),
-						h("pre", { style: { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } }, (globalThis.__dshTavernT?.("errorCenter.8fec2363") ?? "阶段：模块加载\n原因：") + ({ offline: (globalThis.__dshTavernT?.("errorCenter.041c0723") ?? "浏览器离线"), http: (globalThis.__dshTavernT?.("errorCenter.d54f6920") ?? "依赖请求返回 HTTP 错误"), unknown: (globalThis.__dshTavernT?.("errorCenter.f234b4fa") ?? "浏览器未提供确切原因") }[item.moduleFailure.reason] || (globalThis.__dshTavernT?.("common.d9c32a4c") ?? "未知")) + (globalThis.__dshTavernT?.("errorCenter.c4394c32") ?? "\n浏览器信息：") + (item.moduleFailure.message || (globalThis.__dshTavernT?.("common.071fb244") ?? "未提供")) + (globalThis.__dshTavernT?.("errorCenter.e2cacea9") ?? "\n脚本引用（不代表已确认失败）：\n") + (item.moduleFailure.references || []).join("\n") + (globalThis.__dshTavernT?.("errorCenter.427d7744") ?? "\n同期失败资源（浏览器可见范围）：\n") + (item.moduleFailure.resources || []).map(function (entry) { return entry.url + " — HTTP " + entry.status; }).join("\n")),
-						h("p", null, (globalThis.__dshTavernT?.("errorCenter.81008e4e") ?? "刷新将重新初始化页面脚本，请先保存未提交的输入。")),
-						h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试"))) : null
+					copyState === "failed" ? h("div", { className: "dsh-tavern-error-copy-hint", role: "status" }, (globalThis.__dshTavernT?.("imageCardGallery.06f128b3") ?? "复制失败，请选中下方内容手动复制")) : null,
+					item.moduleFailure ? h("div", { className: "dsh-tavern-error-actions" }, h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { window.location.reload(); } }, (globalThis.__dshTavernT?.("errorCenter.efb76932") ?? "刷新页面重试"))) : null,
+					h("details", {
+						className: item.moduleFailure ? "dsh-tavern-error-details dsh-tavern-module-error-details" : "dsh-tavern-error-details",
+						open: detailsOpen,
+						onToggle: function (event) { setDetailsOpen(Boolean(event.currentTarget.open)); }
+					},
+						h("summary", null, (globalThis.__dshTavernT?.("errorCenter.faea8c1d") ?? "查看详情")),
+						item.moduleFailure ? h("div", { className: "dsh-tavern-error-module-block" },
+							h("pre", { className: "dsh-tavern-error-raw" }, (globalThis.__dshTavernT?.("errorCenter.8fec2363") ?? "阶段：模块加载\n原因：") + ({ offline: (globalThis.__dshTavernT?.("errorCenter.041c0723") ?? "浏览器离线"), http: (globalThis.__dshTavernT?.("errorCenter.d54f6920") ?? "依赖请求返回 HTTP 错误"), unknown: (globalThis.__dshTavernT?.("errorCenter.f234b4fa") ?? "浏览器未提供确切原因") }[item.moduleFailure.reason] || (globalThis.__dshTavernT?.("common.d9c32a4c") ?? "未知")) + (globalThis.__dshTavernT?.("errorCenter.c4394c32") ?? "\n浏览器信息：") + (item.moduleFailure.message || (globalThis.__dshTavernT?.("common.071fb244") ?? "未提供")) + (globalThis.__dshTavernT?.("errorCenter.e2cacea9") ?? "\n脚本引用（不代表已确认失败）：\n") + (item.moduleFailure.references || []).join("\n") + (globalThis.__dshTavernT?.("errorCenter.427d7744") ?? "\n同期失败资源（浏览器可见范围）：\n") + (item.moduleFailure.resources || []).map(function (entry) { return entry.url + " — HTTP " + entry.status; }).join("\n")),
+							h("p", { className: "dsh-tavern-error-copy-hint" }, (globalThis.__dshTavernT?.("errorCenter.81008e4e") ?? "刷新将重新初始化页面脚本，请先保存未提交的输入。"))
+						) : null,
+						h("pre", { className: "dsh-tavern-error-raw" }, text)
+					)
 				))
 			);
 			// 手机端的侧栏是抽屉：宿主的 _sidebarCol 带 transform（收起时 translate3d(-101%) + visibility: hidden），

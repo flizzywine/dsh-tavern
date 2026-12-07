@@ -128,7 +128,8 @@ test('PCM16 speech passes through and remaining ffmpeg boundaries explain the re
     assert.match(error.clipUserMessage,/片段导出需要 ffmpeg 和 ffprobe/);return true
   })
   const ui=await readFile(new URL('../tavern-plugin/src/client/asset-pack-ui.js',import.meta.url),'utf8')
-  const terms=ui.slice(ui.indexOf('const PLAYER_TERMS='),ui.indexOf('\nfunction playerError',ui.indexOf('const PLAYER_TERMS=')))
-  const playerPlain=new Function(terms+';return playerPlain')()
+  const start=ui.indexOf('function playerPlain(')
+  const plainSrc=ui.slice(start,ui.indexOf('\nfunction playerErrorStatus(',start))
+  const playerPlain=new Function(plainSrc+';return playerPlain')()
   for(const message of ['请安装 ffmpeg 后重新导入素材包','插件配音需要 ffmpeg，请安装后重试'])assert.equal(playerPlain(message),message)
 })

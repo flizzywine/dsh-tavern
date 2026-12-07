@@ -105,9 +105,14 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-error-item + .dsh-tavern-error-item { margin-top: 8px; }
 .dsh-tavern-error-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: #c45f5f; font-size: 12px; font-weight: 700; }
 .dsh-tavern-error-meta time { margin-left: auto; color: var(--dsw-alias-label-secondary); font-weight: 400; }
-.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; }
-/* the raw text under the sentence, 调试视图 only. */
-.dsh-tavern-error-raw { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; opacity: .8; }
+.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; user-select: text; }
+.dsh-tavern-error-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsh-tavern-error-copy-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-error-details { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(196,95,95,.2); }
+.dsh-tavern-error-details > summary { cursor: pointer; font-size: 11.5px; color: var(--dsw-alias-label-secondary); user-select: none; }
+.dsh-tavern-error-details > summary:hover { color: var(--dsw-alias-label-primary); }
+/* 完整脱敏诊断文本：所有玩家展开详情即可查看、选区复制或截图。 */
+.dsh-tavern-error-raw { margin: 6px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent); border: 1px solid rgba(196,95,95,.2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; opacity: .92; user-select: text; }
 .dsh-tavern-assistant { display: flex; flex-direction: column; gap: 16px; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); }
 /* Use the host's live width preference, including while a handle is dragged. */
 [data-chat-flow]:has(.dsh-tavern-story-transcript-row) { width: 100%; max-width: var(--dsh-chat-user-width, var(--dsh-chat-content-width, 100%)); }
