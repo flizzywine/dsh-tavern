@@ -489,7 +489,7 @@ function compileAction(path, id, row, { sets, tables, state, read, global, check
   if (row.enlist !== undefined && row.enlist !== false && row.enlist !== true) fail(path + '.enlist', 'must be true')
   if (row.enlist === true && !party) fail(path + '.enlist', 'enlisting a member needs party')
   const action = { ...(row.enlist === true ? { enlist: true } : {}), ...(row.page !== undefined ? { page: row.page } : {}), ...(row.perform !== undefined ? { perform: row.perform } : {}), ...(row.internal === true ? { internal: true } : {}), id, path, label: text(path + '.label', row.label), title: template(path + '.title', row.title), summary: text(path + '.summary', row.summary, true), by: row.by || 'gm',
-    when: optionalFormula(path + '.when', row.when), params, dice, before, require, sequence, choices, after, ensure, outcomes, effects, report, tags, hidden,
+    when: optionalFormula(path + '.when', row.when), params, paramOrder: paramOrder(params, own), dice, before, require, sequence, choices, after, ensure, outcomes, effects, report, tags, hidden,
     text: template(path + '.text', row.text), stop: template(path + '.stop', row.stop) }
   // Every name a formula reads must be declared; a typo is the author's to fix, found when the card is checked.
   const known = new Set([...global, ...own, 'key', 'outcome'])
@@ -543,6 +543,26 @@ function compileAction(path, id, row, { sets, tables, state, read, global, check
       [...params, ...choices].some(item => item.kind === 'keyOf' && perMember(item.of))
   }
   return Object.freeze(action)
+}
+// The parameters in the order they are read: one whose when, range, default or names read another parameter follows it,
+// whatever order the card writes them in. A parameter reading itself through others, or reading a name worked out only
+// after the parameters (a dice group, a step, a choice), is the author's to fix, found when the card is checked.
+function paramOrder(params, own) {
+  const byId = new Map(params.map(param => [param.id, param])), order = [], seen = new Map()
+  const visit = (param, trail) => {
+    if (seen.get(param.id) === 'done') return
+    if (seen.get(param.id) === 'open') fail(param.path, 'parameters read each other in a circle: ' + [...trail.slice(trail.indexOf(param.id)), param.id].join(' → ') + '; one of them must not read the next')
+    seen.set(param.id, 'open')
+    const trees = [param.when, param.min, param.max, param.default, param.among].filter(tree => tree && typeof tree === 'object')
+    for (const name of trees.reduce((names, tree) => formulaNames(tree, names), new Set())) {
+      if (byId.has(name)) visit(byId.get(name), [...trail, param.id])
+      else if (own.has(name)) fail(param.path, 'reads ' + name + ', which this action works out only after its parameters (a dice group, a step or a choice); a parameter reads the game and the other parameters')
+    }
+    seen.set(param.id, 'done')
+    order.push(param)
+  }
+  for (const param of params) visit(param, [])
+  return order
 }
 function readCalls(tree, calls = []) {
   if (tree.n === 'call' && tree.f === 'read') calls.push(tree)
@@ -858,7 +878,7 @@ function scopeOf(rules, action, state, values) {
       if (Object.hasOwn(state, name)) return state[name]
       if (Object.hasOwn(rules.sets, name)) return rules.sets[name]
       if (Object.hasOwn(rules.tables, name)) return rules.tables[name]
-      throw new Error(name + ' is not known yet here')
+      throw new Error('the rules read ' + name + ' before working it out: a fault in this card\'s rules, not in the values given, so other values will not help')
     },
     attr(name, key) {
       const item = items.find(row => row.id === name), option = item?.kind === 'options' ? item.options[values[name]] : null
@@ -958,8 +978,8 @@ function prepare(rules, state, request, seed, actor = null) {
   if (!action) throw new Error('no action ' + JSON.stringify(request.action) + '; available now: ' + now())
   if (action.when && !evaluate(action.when, scopeOf(rules, null, state, {}))) throw new Error(action.label + ' (' + action.id + ') is not available now; available now: ' + now())
   const values = {}, scope = scopeOf(rules, action, state, values), given = request.params && typeof request.params === 'object' ? request.params : {}
-  for (const name of Object.keys(given)) if (!action.params.some(row => row.id === name)) throw new Error(action.label + ' takes no parameter ' + name + '; parameters: ' + (action.params.map(row => row.id).join(', ') || 'none'))
-  for (const param of action.params) {
+  for (const name of Object.keys(given)) if (!action.params.some(row => row.id === name)) throw new Error(action.label + ' takes no parameter ' + name + '; ' + (action.params.length ? 'its parameters, written by the name before the brackets: ' + action.params.map(row => row.id === row.label ? row.id : row.id + ' (' + row.label + ')').join(', ') + ', e.g. params: {"' + action.params[0].id + '": …}' : 'it takes none: give no params'))
+  for (const param of action.paramOrder) {
     if (param.when && !evaluate(param.when, scope)) { values[param.id] = null; continue }
     values[param.id] = readItem(param, given[param.id], scope, state)
   }
