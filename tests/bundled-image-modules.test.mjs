@@ -137,7 +137,7 @@ test('frontend build is reproducible and rejects stale or invalid sources before
   const target = join(directory, 'client.js'), original = await readFile(target, 'utf8')
   await writeFile(join(directory, 'src/client/settings.js'), '\nfunction broken( {')
   await assert.rejects(buildImageClient({ packageRoot: fixture }), error =>
-    error instanceof SyntaxError || error.errors?.some(issue => issue.location?.file === 'dsh-tavern-image/client.js'))
+    error instanceof SyntaxError || error.errors?.some(item => item.location?.file === 'dsh-tavern-image/client.js'))
   assert.equal(await readFile(target, 'utf8'), original)
   await cp(new URL('src/client/settings.js', packageRoot), join(directory, 'src/client/settings.js'))
   await writeFile(target, 'old artifact')
