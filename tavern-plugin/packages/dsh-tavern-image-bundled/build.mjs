@@ -7,7 +7,13 @@ const requireFromImageBuild = createRequire(import.meta.url)
 async function minifyImageJs(source) {
   let esbuild
   try { esbuild = requireFromImageBuild('esbuild') } catch { return source }
-  const result = await esbuild.transform(source, { loader: 'js', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: 'dsh-tavern-image/client.js' })
+  let processed = source
+  for (const m of [...source.matchAll(/(const\s+[A-Z0-9_]+_CSS\s*=\s*)`([^`\\]*)`/g)].reverse()) {
+    if (m[2].includes('${')) continue
+    const css = (await esbuild.transform(m[2], { loader: 'css', minifyWhitespace: true, minifySyntax: false, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8' })).code.trim()
+    processed = processed.slice(0, m.index) + m[1] + JSON.stringify(css) + processed.slice(m.index + m[0].length)
+  }
+  const result = await esbuild.transform(processed, { loader: 'js', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: 'dsh-tavern-image/client.js' })
   return result.code
 }
 
