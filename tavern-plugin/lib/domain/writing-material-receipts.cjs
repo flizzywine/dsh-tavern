@@ -1,5 +1,6 @@
 function tavernIsWritingInjection(message) {
-    return message?.source?.kind === 'plugin:dsh-tavern-pure-writer' && message.source.form === 'inject'
+    const kind = message?.source?.kind
+    return (kind === 'plugin:dsh-tavern-pure-writer' || kind === 'plugin:dsh-tavern-white-glove') && message.source.form === 'inject'
 }
 
 function tavernFormatPlotWorldbookReceipt(text) {

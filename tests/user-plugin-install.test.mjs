@@ -582,3 +582,16 @@ test('两条线路都不通时说清两边原因，并留 ZIP 上传的办法；
   })
   assert.ok(!missing.some(url => url.includes('jsdelivr')), '仓库不存在换线路也没用，别多发请求')
 })
+
+test('安装返回值优先使用 package.json 的 displayName，与列表名称一致', async t => {
+  const { installer } = await setup(t)
+  const zip = pluginZip({
+    'package.json': { name: 'dsh-tavern-pure-writer', displayName: 'dsh-tavern-white-glove', version: '0.2.24', main: 'index.mjs' },
+    'index.mjs': 'export default function () {}',
+  })
+  const installed = await installer.installFromZip(zip, 'dsh-tavern-white-glove.zip')
+  assert.equal(installed.name, 'dsh-tavern-white-glove')
+  const [listed] = await installer.list()
+  assert.equal(listed.name, 'dsh-tavern-white-glove')
+  assert.equal(listed.packageName, 'dsh-tavern-pure-writer')
+})
