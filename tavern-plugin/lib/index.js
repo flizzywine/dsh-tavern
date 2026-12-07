@@ -1425,6 +1425,7 @@ export async function apply(ctx) {
           sourceChars: Number(source.sourceChars) || 0,
           chunkCount: Number(source.chunkCount) || 0,
           chapterCount: Number(source.chapterCount) || 0,
+          ...(source.readError ? { readError: source.readError } : {}),
           boundCards,
           styleReferenceCards,
           styleReferenceGlobal: globalStyle.enabled === true && globalStyle.source === source.path
