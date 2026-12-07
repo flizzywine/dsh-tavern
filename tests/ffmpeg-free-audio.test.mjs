@@ -119,7 +119,13 @@ test('PCM16 speech passes through and remaining ffmpeg boundaries explain the re
   process.env.PATH='';delete process.env.FFMPEG_PATH
   t.after(()=>{process.env.PATH=oldPath;if(oldFfmpeg!==undefined)process.env.FFMPEG_PATH=oldFfmpeg})
   for(const bytes of voices) assert.deepEqual(await speechAudioToWav(bytes,'audio/wav'),bytes)
-  for(const mediaType of ['audio/mpeg','audio/ogg'])await assert.rejects(speechAudioToWav(Buffer.alloc(16),mediaType),/安装 ffmpeg.*WAV/)
+  // The host keeps the ffmpeg it found for the whole process, so a missing ffmpeg is a fresh process without one on PATH.
+  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^(path|ffmpeg_path)$/i.test(key)))
+  const missing=spawnSync(process.execPath,['--input-type=module','-e',`import {speechAudioToWav} from ${JSON.stringify(new URL('../tavern-plugin/lib/speech-wav.js',import.meta.url).href)}
+for(const type of ['audio/mpeg','audio/ogg'])console.log(await speechAudioToWav(Buffer.alloc(16),type).then(()=>'converted',error=>error.message))`],{env:{...env,PATH:''},encoding:'utf8'})
+  assert.equal(missing.status,0,missing.stderr)
+  const messages=missing.stdout.trim().split('\n')
+  assert.equal(messages.length,2);for(const message of messages)assert.match(message,/安装 ffmpeg.*WAV/)
   for(const kind of ['music','ambience']) {
     const manifest={assets:[{kind,id:kind,name:'测试',media:'audio'}],blobs:{audio:{ext:'wav'}}}
     await assert.rejects(authorAudioLoudness(manifest,new Map([['media/audio.wav',voices[0]]]),{measure:async()=>null}),/缺少响度.*安装 ffmpeg/)
