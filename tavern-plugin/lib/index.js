@@ -4108,6 +4108,45 @@ export async function apply(ctx) {
     view: sessionView,
   })
 
+  if (commands) ctx.effect(function* () {
+    for (const spec of [
+      {
+        name: 'hide',
+        hidden: true,
+        description: '隐藏指定编号或范围的消息（不发送给模型）',
+        hint: '<编号|起始-结束|all> [name=名称]'
+      },
+      {
+        name: 'unhide',
+        hidden: false,
+        description: '取消隐藏指定编号或范围的消息（留空则恢复全部）',
+        hint: '[编号|起始-结束|all] [name=名称]'
+      }
+    ]) {
+      yield commands.register({
+        name: spec.name,
+        description: spec.description,
+        input: { hint: spec.hint },
+        handler: async invocation => {
+          const sessionId = str(invocation?.agent?.session?.id)
+          if (!sessionId) return { kind: 'error', text: '缺少会话' }
+          autoChoices.cancel(sessionId)
+          try {
+            const result = await messageVisibility.setHiddenRange({
+              sessionId,
+              rawInput: str(invocation.rawInput),
+              hidden: spec.hidden
+            })
+            if (result.changedCount > 0) notifyPluginTimeline(sessionId, 'edit', { settled: true })
+            return { kind: 'success', text: result.text }
+          } catch (error) {
+            return { kind: 'error', text: str(error?.message || error) }
+          }
+        }
+      })
+    }
+  }, 'dsh-tavern: message visibility commands')
+
   // 非活跃前台长会话空闲卸载：切走多个超长对局时自动释放旧 Session.log 内存，下次打开由 DSH 无缝 resume。
   const foregroundSessionReaper = createForegroundSessionReaper({
     agents: agentRegistry,

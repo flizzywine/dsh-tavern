@@ -6,7 +6,11 @@ import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
-import { createMessageVisibility, isMessageHidden } from '../tavern-plugin/lib/domain/message-visibility.js'
+import {
+  createMessageVisibility,
+  isMessageHidden,
+  parseMessageVisibilityCommand
+} from '../tavern-plugin/lib/domain/message-visibility.js'
 import { legacyMessageUid } from '../tavern-plugin/lib/domain/message-uid.js'
 import { projectChatHistoryMessages } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { worldbookScanMessages } from '../tavern-plugin/lib/domain/worldbook-activation.js'
@@ -350,6 +354,8 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   // 点击用户消息的隐藏按钮：应调用 setMessageHidden(hidden: true) 并广播 dsh-tavern-story-mutated
   const userHideBtn = userRow.querySelector('.dsh-tavern-story-row-hide')
   assert.equal(userHideBtn.getAttribute('aria-pressed'), 'false')
+  assert.match(userHideBtn.getAttribute('aria-label'), /#0/)
+  assert.match(assistantHideBtn.getAttribute('aria-label'), /#1/)
   await act(async () => { userHideBtn.click() })
   assert.equal(rpcCalls.length, 1)
   assert.equal(rpcCalls[0].method, 'setMessageHidden')
@@ -359,4 +365,121 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   assert.equal(rpcCalls[0].args.hidden, true)
   assert.equal(rpcCalls[0].args.messageUid, legacyMessageUid({ role: 'user', turn: 2, text: '用户可见消息' }, 0))
   assert.equal(mutatedCount, 1)
+})
+
+test('酒馆 /hide 与 /unhide 斜杠命令解析：单编号、区间、负索引、宏、name 与 unhide 参数', () => {
+  const messages = [
+    { role: 'assistant', greeting: true, turn: 1, text: '开场' },
+    { role: 'user', turn: 2, text: '玩家一' },
+    { role: 'assistant', turn: 2, text: '回复一' },
+    { role: 'user', turn: 3, text: '玩家二' },
+    { role: 'assistant', turn: 3, text: '回复二' }
+  ]
+
+  // 单编号与负索引
+  assert.deepEqual(parseMessageVisibilityCommand('2', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 2, end: 2 })
+  assert.deepEqual(parseMessageVisibilityCommand('-1', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 4, end: 4 })
+
+  // 范围（正向、反序、开放、负端点、超界 clamp）
+  assert.deepEqual(parseMessageVisibilityCommand('1-3', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 1, end: 3 })
+  assert.deepEqual(parseMessageVisibilityCommand('3 - 1', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 1, end: 3 })
+  assert.deepEqual(parseMessageVisibilityCommand('2-', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 2, end: 4 })
+  assert.deepEqual(parseMessageVisibilityCommand('0--2', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 0, end: 3 })
+  assert.deepEqual(parseMessageVisibilityCommand('1-99', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 1, end: 4 })
+
+  // 宏替换
+  assert.deepEqual(parseMessageVisibilityCommand('0-{{lastMessageId}}', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 0, end: 4 })
+  assert.deepEqual(parseMessageVisibilityCommand('{{lastUserMessageId}}', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 3, end: 3 })
+  assert.deepEqual(parseMessageVisibilityCommand('{{lastCharMessageId}}', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: false, start: 4, end: 4 })
+
+  // 命名参数 name 与 unhide
+  assert.deepEqual(parseMessageVisibilityCommand('name="小 艾" 0-3', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '小 艾', all: false, start: 0, end: 3 })
+  assert.deepEqual(parseMessageVisibilityCommand('unhide=true 1-2', { defaultHidden: true, messages }),
+    { hidden: false, nameFilter: '', all: false, start: 1, end: 2 })
+
+  // 无参与 all
+  assert.deepEqual(parseMessageVisibilityCommand('', { defaultHidden: false, messages }),
+    { hidden: false, nameFilter: '', all: true, start: 0, end: 4 })
+  assert.deepEqual(parseMessageVisibilityCommand('all', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: '', all: true, start: 0, end: 4 })
+  assert.deepEqual(parseMessageVisibilityCommand('name=user', { defaultHidden: true, messages }),
+    { hidden: true, nameFilter: 'user', all: true, start: 0, end: 4 })
+
+  // 错误用法
+  assert.throws(() => parseMessageVisibilityCommand('', { defaultHidden: true, messages }), /用法：\/hide/)
+  assert.throws(() => parseMessageVisibilityCommand('10', { defaultHidden: true, messages }), /超出范围/)
+  assert.throws(() => parseMessageVisibilityCommand('name="未闭合', { defaultHidden: true, messages }), /引号未闭合/)
+  assert.throws(() => parseMessageVisibilityCommand('foo=bar 1', { defaultHidden: true, messages }), /不支持的参数/)
+})
+
+test('createMessageVisibility.setHiddenRange：批量隐藏/取消隐藏并联动 LLM 上下文投影', async () => {
+  const store = createStore({
+    id: 'chat-cmd',
+    sessionId: 'sess-cmd',
+    mode: 'story',
+    cardName: '爱丽丝',
+    macroState: { userName: '旅行者' },
+    _storageRevision: 1,
+    tavernHelperLifecycleRevision: 0,
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, text: '开场白', messageUid: 'c0' },
+      { role: 'user', turn: 2, text: '第一句输入', messageUid: 'c1' },
+      { role: 'assistant', turn: 2, text: '第一段回复', messageUid: 'c2' },
+      { role: 'user', turn: 3, text: '第二句输入', messageUid: 'c3' },
+      { role: 'assistant', turn: 3, text: '第二段回复', messageUid: 'c4' }
+    ]
+  })
+  const visibility = createMessageVisibility({
+    chats: store.chats,
+    sessions: { get: () => ({ phase: { kind: 'idle' } }) },
+    view: async () => ({ storageRevision: store.chat._storageRevision })
+  })
+
+  // /hide 1-3
+  const r1 = await visibility.setHiddenRange({ sessionId: 'sess-cmd', rawInput: '1-3', hidden: true })
+  assert.equal(r1.changedCount, 3)
+  assert.deepEqual(r1.indices, [1, 2, 3])
+  assert.match(r1.text, /已隐藏 3 条消息（#1–#3）/)
+  assert.equal(store.chat.tavernHelperLifecycleRevision, 1)
+
+  // 验证发给 LLM 的历史只剩 #0 与 #4
+  const afterHide = projectChatHistoryMessages({ chat: store.chat, currentTurn: 4 })
+  assert.deepEqual(afterHide.map(m => m.content.map(b => b.text).join('')), ['开场白', '第二段回复'])
+
+  // /unhide name=旅行者（仅恢复玩家消息 #1 与 #3）
+  const r2 = await visibility.setHiddenRange({ sessionId: 'sess-cmd', rawInput: 'name=旅行者', hidden: false })
+  assert.equal(r2.matchedCount, 2)
+  assert.equal(r2.changedCount, 2)
+  assert.deepEqual(r2.indices, [1, 3])
+  assert.equal(isMessageHidden(store.chat.messages[1]), false)
+  assert.equal(isMessageHidden(store.chat.messages[2]), true)
+  assert.equal(isMessageHidden(store.chat.messages[3]), false)
+
+  // /unhide（无参恢复全部剩余隐藏消息 #2）
+  const r3 = await visibility.setHiddenRange({ sessionId: 'sess-cmd', rawInput: '', hidden: false })
+  assert.equal(r3.changedCount, 1)
+  assert.equal(isMessageHidden(store.chat.messages[2]), false)
+
+  // 再次 /unhide 幂等，不触发新的 update 写入
+  const prevUpdates = store.updateCalls
+  const r4 = await visibility.setHiddenRange({ sessionId: 'sess-cmd', rawInput: '', hidden: false })
+  assert.equal(r4.changedCount, 0)
+  assert.match(r4.text, /已全部处于可见状态/)
+  assert.equal(store.chat._storageRevision, r3.revision)
+  assert.equal(store.updateCalls, prevUpdates + 1)
+
+  // 全部恢复后发给 LLM 的历史完整包含 5 条消息
+  const afterUnhide = projectChatHistoryMessages({ chat: store.chat, currentTurn: 4 })
+  assert.deepEqual(afterUnhide.map(m => m.content.map(b => b.text).join('')), ['开场白', '第一句输入', '第一段回复', '第二句输入', '第二段回复'])
 })

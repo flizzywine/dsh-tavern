@@ -463,7 +463,9 @@ function createTavernStoryTranscriptFeature(deps) {
 			// waits for that turn (fork still needs an idle round).
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-edit', disabled: Boolean(busy),
 				'aria-label': editLabel, onClick: edit }, h(DshUi.IconEditOutlineRegular, null)))
-		const hideLabel = row.hidden ? (globalThis.__dshTavernT?.("storyTranscriptList.f2a6d776") ?? "取消隐藏（恢复发送给模型）") : (globalThis.__dshTavernT?.("storyTranscriptList.7e5d98e0") ?? "隐藏消息（不发送给模型）")
+		const hideLabel = row.hidden
+			? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.f2a6d776", { p0: String(messageIndex) }) : ("取消隐藏 #" + String(messageIndex) + "（恢复发送给模型）"))
+			: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.7e5d98e0", { p0: String(messageIndex) }) : ("隐藏消息 #" + String(messageIndex) + "（不发送给模型）"))
 		const hideButton = h(DshUi.Tooltip, { label: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel, side: 'bottom' },
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-hide' + (row.hidden ? ' is-hidden' : ''),
 				'data-hidden': row.hidden ? 'true' : undefined, 'aria-pressed': row.hidden ? 'true' : 'false',
