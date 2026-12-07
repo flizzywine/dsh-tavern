@@ -6,7 +6,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
-import pngjs from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/vendor/pngjs/lib/png.js'
+import pngSync from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/vendor/pngjs/lib/png-sync.js'
 
 const execute = promisify(execFile)
 
@@ -58,13 +58,13 @@ public static class ReadWindowIcon {
   await execute('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-ExecutionPolicy', 'Bypass', '-File', fixture], { windowsHide: true, timeout: 20000 })
   const ico = await readFile(icoPath)
   for (const kind of [0, 1]) {
-    const actual = pngjs.PNG.sync.read(await readFile(path.join(root, `icon-${kind}.png`)))
+    const actual = pngSync.read(await readFile(path.join(root, `icon-${kind}.png`)))
     let expected
     for (let i = 0; i < ico.readUInt16LE(4); i++) {
       const entry = 6 + i * 16
       if ((ico[entry] || 256) !== actual.width) continue
       const offset = ico.readUInt32LE(entry + 12)
-      expected = pngjs.PNG.sync.read(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)))
+      expected = pngSync.read(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8)))
     }
     assert.ok(expected, `必须提供 ${actual.width}px 原生帧`)
     let compared = 0

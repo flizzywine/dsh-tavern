@@ -1,31 +1,7 @@
-/**
- * Tavern 官方插件接口适配层（接口版本 2）
- * ============================================================
- *
- * 为什么有这一层：
- *   以前"把图插进正文"是靠给 Tavern 打 5~8 处客户端补丁（造一个
- *   tavernAssistantTextRenderer 服务）+ 自建 /jobs?image=1 图片服务。
- *   Tavern 一更新、补丁被冲掉，插件就瞎了（正文不显示图、按钮消失）。
- *
- *   现在 Tavern 开放了官方接口，这条链路整个可以走正门：
- *     tavern.promptSection     自动生图规则进入**游玩时**的正文提示词
- *                              （DSH 自带的 systemPrompt.section 游玩时不生效，
- *                                以前那套注入其实一直是空的）
- *     tavern.on('reply-started') 正文开始时预读上一轮，供本轮规划消解指代
- *     tavern.onTurnSettled     每轮结算完成或失败后，用这一版正文启动规划
- *     tavern.getTurn           手动按钮配图时，用来取这一轮的 textVersion 与正文
- *     tavern.beforeImagePlan   （可选）规划这一轮之前，由宿主放行
- *     tavern.attach / update   图片按 anchor 挂进正文；与 textVersion 绑定，
- *                              回退或切版本时 Tavern 自己隐藏，切回来又出现
- *     attachments.saveImage    图片交给 DSH 附件服务，不再自建取图路由
- *
- * 这一层只做"和 Tavern 交互"；规划与 ComfyUI 出图仍用插件自己的实现。
- */
-
+/** Tavern 官方插件接口适配层（接口版本 2+）：提示词段落、轮次监听、后台任务、挂图与附件持久化。 */
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { editableJobPrompt } from './planner.js'
 
-/** 自动生图规则：让前台模型在正文里写 image###...### 标记（手动机不用它） */
 function markerRule(count) {
   const n = Math.max(1, Math.min(8, Number(count) || 3))
   return [
@@ -40,11 +16,9 @@ function markerRule(count) {
   ].join('\n')
 }
 
-/**
- * 安装官方桥。
- * @returns {{ dispose: Function, attachTurn: Function, available: boolean }}
- */
 const PLUGIN_IMAGE_KINDS = ['dsh-tavern-image/image', 'dsh-tavern-comfy/image']
+const isPluginImage = media => PLUGIN_IMAGE_KINDS.includes(media?.kind)
+const errMsg = error => String(error?.message ?? error)
 
 /**
  * 设置页删一张图时，撤下它挂在对话里的那个版本：当前图（由上一版顶上）或某个早期版本。
@@ -70,48 +44,41 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
   const disposes = []
   const log = msg => { try { logger?.info?.(`dsh-tavern-image[官方桥]: ${msg}`) } catch {} }
   const warn = msg => { try { logger?.warn?.(`dsh-tavern-image[官方桥]: ${msg}`) } catch {} }
-  const running = new Map()   // [gameId, turn, textVersion] → { promise, controller }
-  const completed = new Map()
-  const manuallyHandledTurns = new Map()
-  const previousReplyReads = new Map()
-  const manualTurnLimit = 200
-  const historyTails = new Map()
-  let manualRequestId = 0
-  let disposed = false
+  const running = new Map(), completed = new Map(), manuallyHandledTurns = new Map(), previousReplyReads = new Map(), historyTails = new Map()
+  let manualRequestId = 0, disposed = false, stopBackgroundTask = null
   let backgroundTaskAvailable = typeof tavern.settlementTask === 'function' && typeof tavern.backgroundModel === 'function'
-  let stopBackgroundTask = null
 
   const versionKey = turn => JSON.stringify([
     turn.gameId, turn.turn, turn.textVersion, turn.manual ? 'manual' : 'auto', Number(turn.count) || 0,
     turn.settings?.smartImageSelection !== false, turn.settings?.plannerEnabled !== false,
     turn.settings?.characterAutoUpdate !== false, turn.settings?.plannerSignature ?? '',
   ])
-  const manualTurnKey = turn => JSON.stringify([
-    String(turn.gameId ?? ''), Number(turn.turn), String(turn.textVersion ?? ''),
-  ])
+  const manualTurnKey = turn => JSON.stringify([String(turn.gameId ?? ''), Number(turn.turn), String(turn.textVersion ?? '')])
+  const trimMap = (map, limit) => { while (map.size > limit) map.delete(map.keys().next().value) }
+  const cancelActiveJob = id => {
+    const job = engine.getJob?.(id)
+    if (job && ['pending', 'running'].includes(job.state)) { try { engine.cancelJob?.(id) } catch {} }
+  }
   function rememberManualTurn(turn) {
     const key = manualTurnKey(turn)
     manuallyHandledTurns.delete(key)
     manuallyHandledTurns.set(key, true)
-    while (manuallyHandledTurns.size > manualTurnLimit) {
-      manuallyHandledTurns.delete(manuallyHandledTurns.keys().next().value)
-    }
+    trimMap(manuallyHandledTurns, 200)
   }
-  function forgetManualTurnsForGame(gameId) {
+  function clearGameState(gameId, reason, deleteRunning = false) {
     const target = String(gameId ?? '')
-    for (const key of manuallyHandledTurns.keys()) {
-      if (JSON.parse(key)[0] === target) manuallyHandledTurns.delete(key)
+    previousReplyReads.delete(gameId)
+    for (const [key, task] of running) if (task.gameId === gameId) {
+      abortTask(task, reason)
+      if (deleteRunning) running.delete(key)
     }
+    for (const key of completed.keys()) if (JSON.parse(key)[0] === gameId) completed.delete(key)
+    for (const key of manuallyHandledTurns.keys()) if (JSON.parse(key)[0] === target) manuallyHandledTurns.delete(key)
   }
   function abortTask(task, reason) {
     if (task.controller.signal.aborted) return
     task.controller.abort(new Error(reason))
-    for (const id of task.jobIds ?? []) {
-      const job = engine.getJob?.(id)
-      if (job && ['pending', 'running'].includes(job.state)) {
-        try { engine.cancelJob?.(id) } catch {}
-      }
-    }
+    for (const id of task.jobIds ?? []) cancelActiveJob(id)
   }
   async function withHistoryLock(gameId, operation) {
     const id = String(gameId ?? '')
@@ -274,15 +241,10 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       const beginImage = item => {
         const jobId = String(item?.jobId ?? '')
         if (jobId) task.jobIds.add(jobId)
-        if (task.controller.signal.aborted) {
-          const job = engine.getJob?.(jobId)
-          if (job && ['pending', 'running'].includes(job.state)) { try { engine.cancelJob?.(jobId) } catch {} }
-          return
-        }
+        if (task.controller.signal.aborted) { cancelActiveJob(jobId); return }
         if (pending.has(jobId)) return
-        // 每张图独立等待：后面的作业先完成，也能马上显示；不改变 GPU 队列。
         pending.set(jobId, mountImage(task, item, existing).catch(error => {
-          if (!task.controller.signal.aborted) warn('挂图失败：' + (error?.message ?? error))
+          if (!task.controller.signal.aborted) warn('挂图失败：' + errMsg(error))
           return 0
         }))
       }
@@ -380,7 +342,7 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       const successfulEmpty = result.total === 0 && !result.error && (result.skipped || !shouldGenerate)
       if (!task.manual && (ready || config.imageEnabled === false || config.plannerEnabled === false) && (successfulEmpty || (result.total > 0 && result.attached === result.total)) && !result.error && !plan?.partial) {
         completed.set(versionKey(task), { result, jobIds: plans.map(item => String(item.jobId ?? '')) })
-        if (completed.size > 200) completed.delete(completed.keys().next().value)
+        trimMap(completed, 200)
       }
       return result
     } finally {
@@ -491,10 +453,6 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       }
   }
 
-  function isPluginImage(media) {
-    return PLUGIN_IMAGE_KINDS.includes(media?.kind)
-  }
-
   async function removeSnapshotMedia(task, media) {
     if (!media?.id || !isPluginImage(media) || media.textVersion !== task.textVersion || typeof tavern.remove !== 'function') return false
     task.removedOld ||= new Set()
@@ -510,73 +468,60 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     task.removingOld.set(media.id, removal)
     try { return await removal }
     catch (error) {
-      if (!task.controller.signal.aborted) warn('替换旧图失败：' + (error?.message ?? error))
+      if (!task.controller.signal.aborted) warn('替换旧图失败：' + errMsg(error))
       return false
     } finally {
       if (task.removingOld.get(media.id) === removal) task.removingOld.delete(media.id)
     }
   }
 
-  // ── ① 自动生图规则：进游玩正文提示词 ────────────────────────────
-  try {
-    const off = tavern.promptSection({
-      name: 'auto-image-gen',
-      text: () => (!tavern.capabilities?.turnParagraphs && getConfig()?.imageEnabled !== false && getConfig()?.autoImageGen && getConfig()?.smartImageSelection === false ? engine.templateMarkerPrompt?.() || markerRule(getConfig()?.imageGenCount) : ''),
-    })
-    if (typeof off === 'function') disposes.push(off)
-    log('已注册提示词段落 auto-image-gen')
-  } catch (error) {
-    warn('注册提示词段落失败：' + (error?.message ?? error))
+  const register = (failLabel, setup, okMsg) => {
+    try {
+      const off = setup()
+      if (typeof off === 'function') disposes.push(off)
+      if (okMsg) log(okMsg)
+    } catch (error) { warn(failLabel + '：' + errMsg(error)) }
   }
+
+  register('注册提示词段落失败', () => tavern.promptSection({
+    name: 'auto-image-gen',
+    text: () => (!tavern.capabilities?.turnParagraphs && getConfig()?.imageEnabled !== false && getConfig()?.autoImageGen && getConfig()?.smartImageSelection === false ? engine.templateMarkerPrompt?.() || markerRule(getConfig()?.imageGenCount) : ''),
+  }), '已注册提示词段落 auto-image-gen')
 
   if (typeof tavern.turnSection === 'function' && engine.wardrobePrompt) {
-    try {
-      const off = tavern.turnSection({ name: 'outfit-wardrobe', text: engine.wardrobePrompt })
-      if (typeof off === 'function') disposes.push(off)
-    } catch (error) {
-      warn('注册服装提示失败：' + (error?.message ?? error))
-    }
+    register('注册服装提示失败', () => tavern.turnSection({ name: 'outfit-wardrobe', text: engine.wardrobePrompt }))
   }
 
-  // ── ② 每轮结算 → 自动配图 ───────────────────────────────────────
   if (typeof tavern.on === 'function' && typeof tavern.getTurn === 'function') {
-    try {
-      const off = tavern.on('reply-started', ({ gameId, turn }) => {
-        if (disposed || !gameId || !Number.isSafeInteger(turn) || turn <= 1 || previousReplyReads.get(gameId)?.turn === turn) return
-        const config = getConfig() ?? {}
-        const historyEnabled = Number(tavern.apiVersion) >= 2 && config.characterAutoUpdate !== false
-        if (!historyEnabled && (config.imageEnabled === false || config.plannerEnabled === false || engine.imageReady?.() === false)) return
-        const text = Promise.resolve().then(() => tavern.getTurn({ gameId, turn: turn - 1 })).then(row => row?.text).catch(() => undefined)
-        previousReplyReads.set(gameId, { turn, text })
-        if (previousReplyReads.size > 32) previousReplyReads.delete(previousReplyReads.keys().next().value)
-      })
-      if (typeof off === 'function') disposes.push(off)
-    } catch (error) { warn('注册正文预读失败：' + (error?.message ?? error)) }
+    register('注册正文预读失败', () => tavern.on('reply-started', ({ gameId, turn }) => {
+      if (disposed || !gameId || !Number.isSafeInteger(turn) || turn <= 1 || previousReplyReads.get(gameId)?.turn === turn) return
+      const config = getConfig() ?? {}
+      const historyEnabled = Number(tavern.apiVersion) >= 2 && config.characterAutoUpdate !== false
+      if (!historyEnabled && (config.imageEnabled === false || config.plannerEnabled === false || engine.imageReady?.() === false)) return
+      const text = Promise.resolve().then(() => tavern.getTurn({ gameId, turn: turn - 1 })).then(row => row?.text).catch(() => undefined)
+      previousReplyReads.set(gameId, { turn, text })
+      trimMap(previousReplyReads, 32)
+    }))
   }
+
   const startAutomatic = turn => {
     if (disposed || manuallyHandledTurns.has(manualTurnKey(turn))) return false
-    void attachTurn(turn).catch(error => warn('自动配图出错：' + (error?.message ?? error)))
+    void attachTurn(turn).catch(error => warn('自动配图出错：' + errMsg(error)))
     return true
   }
 
   function syncBackgroundTask() {
     const config = getConfig() ?? {}
-    const enabled = !disposed && backgroundTaskAvailable && config.storyImageInBackground === true
-      && config.imageEnabled !== false && config.plannerEnabled !== false
-    if (!enabled) {
-      stopBackgroundTask?.()
-      stopBackgroundTask = null
-      return
-    }
+    const enabled = !disposed && backgroundTaskAvailable && config.storyImageInBackground === true && config.imageEnabled !== false && config.plannerEnabled !== false
+    if (!enabled) { stopBackgroundTask?.(); stopBackgroundTask = null; return }
     if (stopBackgroundTask) return
     try {
       stopBackgroundTask = tavern.settlementTask({
-        name: 'story-image',
-        title: '正文配图',
+        name: 'story-image', title: '正文配图',
         ...(tavern.capabilities?.settlementTasksOnReply ? { phase: 'parallel', runOnReply: true } : { phase: 'after' }),
         async run({ signal, report, runAgent, ...turn }) {
-          const config = getConfig() ?? {}
-          if (disposed || config.storyImageInBackground !== true || config.imageEnabled === false || config.plannerEnabled === false
+          const cfg = getConfig() ?? {}
+          if (disposed || cfg.storyImageInBackground !== true || cfg.imageEnabled === false || cfg.plannerEnabled === false
             || manuallyHandledTurns.has(manualTurnKey(turn))) return
           if (engine.imageReady?.() === false) { report?.('当前没有可用的生图渠道或工作流。'); return }
           try { onTurn?.(turn) } catch {}
@@ -586,86 +531,49 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
       log('已注册正文配图后台任务')
     } catch (error) {
       backgroundTaskAvailable = false
-      warn('注册正文配图后台任务失败：' + (error?.message ?? error))
+      warn('注册正文配图后台任务失败：' + errMsg(error))
     }
   }
   syncBackgroundTask()
 
   let unreadyNoted = false
-  try {
-    const off = tavern.onTurnSettled(turn => {
-      if (disposed) return
-      // 每轮都先记下「这是哪张卡、第几轮」—— 按卡过滤角色、读卡上下文都要用它。
-      // 必须放在开关判断之前：规划关着的时候也要记，否则关着开关玩一局再打开，
-      // 「当前卡」还是空的（以前是去翻会话目录才拿到，那属于读 Tavern 的数据文件）。
-      try { onTurn?.(turn) } catch {}
-      if (manuallyHandledTurns.has(manualTurnKey(turn))) {
-        log('这一版正文已由手动请求处理，跳过迟到的结算事件')
-        return
-      }
-      const config = getConfig() ?? {}
-      if (config.imageEnabled === false) return
-      const canUpdate = Number(tavern.apiVersion) >= 2 && config.characterAutoUpdate !== false
-      // 没有可用的生图渠道或工作流（例如刚装好、还没配）：不规划配图，也就不会每轮出一张「生成失败」；只提示一次。
-      const ready = engine.imageReady?.() !== false
-      if (ready) unreadyNoted = false
-      else if (config.imageEnabled !== false && config.plannerEnabled !== false && !unreadyNoted) { unreadyNoted = true; warn('还没有可用的生图渠道或工作流，自动配图先不规划；在 配图 设置里添加并选中渠道后自动恢复') }
-      if ((config.imageEnabled === false || config.plannerEnabled === false || !ready) && !canUpdate) return
-      if (stopBackgroundTask && ready) return
-      startAutomatic(turn)
-    })
-    if (typeof off === 'function') disposes.push(off)
-    log('已注册 onTurnSettled')
-  } catch (error) {
-    warn('注册轮次监听失败：' + (error?.message ?? error))
-  }
+  register('注册轮次监听失败', () => tavern.onTurnSettled(turn => {
+    if (disposed) return
+    try { onTurn?.(turn) } catch {}
+    if (manuallyHandledTurns.has(manualTurnKey(turn))) { log('这一版正文已由手动请求处理，跳过迟到的结算事件'); return }
+    const config = getConfig() ?? {}
+    if (config.imageEnabled === false) return
+    const canUpdate = Number(tavern.apiVersion) >= 2 && config.characterAutoUpdate !== false
+    const ready = engine.imageReady?.() !== false
+    if (ready) unreadyNoted = false
+    else if (config.plannerEnabled !== false && !unreadyNoted) { unreadyNoted = true; warn('还没有可用的生图渠道或工作流，自动配图先不规划；在 配图 设置里添加并选中渠道后自动恢复') }
+    if ((config.plannerEnabled === false || !ready) && !canUpdate) return
+    if (stopBackgroundTask && ready) return
+    startAutomatic(turn)
+  }), '已注册 onTurnSettled')
 
   if (typeof tavern.onGameRemoved === 'function') {
-    try {
-      const off = tavern.onGameRemoved(({ gameId }) => {
-        previousReplyReads.delete(gameId)
-        for (const task of running.values()) if (task.gameId === gameId) abortTask(task, '这一局已删除')
-        for (const key of completed.keys()) if (JSON.parse(key)[0] === gameId) completed.delete(key)
-        forgetManualTurnsForGame(gameId)
-      })
-      if (typeof off === 'function') disposes.push(off)
-    } catch (error) { warn('注册删除监听失败：' + (error?.message ?? error)) }
+    register('注册删除监听失败', () => tavern.onGameRemoved(({ gameId }) => clearGameState(gameId, '这一局已删除')))
   }
 
-  // 玩家在对话或画廊里删了图：插件这边的作业记录和缓存一起删，设置页画廊不再留着（第 5 版）。
   if (typeof tavern.onMediaRemoved === 'function') {
-    try {
-      const off = tavern.onMediaRemoved(event => {
-        if (!isPluginImage(event)) return
-        const ids = new Set()
-        for (const picture of event.pictures ?? []) {
-          if (picture?.data?.jobId) ids.add(String(picture.data.jobId))
-          // 整项没了：还在重画的那张也不要了
-          if (event.itemRemoved && picture?.data?.replacement?.jobId) ids.add(String(picture.data.replacement.jobId))
-        }
-        return Promise.all([...ids].map(id => engine.deleteJob?.(id)))
-      })
-      if (typeof off === 'function') disposes.push(off)
-    } catch (error) { warn('注册删图监听失败：' + (error?.message ?? error)) }
+    register('注册删图监听失败', () => tavern.onMediaRemoved(event => {
+      if (!isPluginImage(event)) return
+      const ids = new Set()
+      for (const picture of event.pictures ?? []) {
+        if (picture?.data?.jobId) ids.add(String(picture.data.jobId))
+        if (event.itemRemoved && picture?.data?.replacement?.jobId) ids.add(String(picture.data.replacement.jobId))
+      }
+      return Promise.all([...ids].map(id => engine.deleteJob?.(id)))
+    }))
   }
 
   if (Number(tavern.apiVersion) >= 2 && typeof tavern.onTimelineChanged === 'function') {
-    try {
-      const off = tavern.onTimelineChanged(event => {
-        const gameId = String(event?.gameId ?? '')
-        if (gameId) {
-          previousReplyReads.delete(gameId)
-          for (const [key, task] of running) if (task.gameId === gameId) {
-            abortTask(task, '剧情线已变化，停止旧任务')
-            running.delete(key)
-          }
-          for (const key of completed.keys()) if (JSON.parse(key)[0] === gameId) completed.delete(key)
-          forgetManualTurnsForGame(gameId)
-        }
-        try { onTimeline?.(event) } catch {}
-      })
-      if (typeof off === 'function') disposes.push(off)
-    } catch (error) { warn('注册剧情线监听失败：' + (error?.message ?? error)) }
+    register('注册剧情线监听失败', () => tavern.onTimelineChanged(event => {
+      const gameId = String(event?.gameId ?? '')
+      if (gameId) clearGameState(gameId, '剧情线已变化，停止旧任务', true)
+      try { onTimeline?.(event) } catch {}
+    }))
   }
 
   return {

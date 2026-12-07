@@ -34,22 +34,20 @@
   main { padding: 0 20px 80px; max-width: 1180px; }
   section { display: none; } section.on { display: block; }
 
-  .lead { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 14px 18px; margin: 14px 0; }
+  .lead, .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin: 14px 0; }
+  .lead { padding: 14px 18px; }
   .lead h2 { font-size: 15px; margin: 0 0 8px; }
   .lead p { margin: 6px 0; color: var(--dim); font-size: 13px; }
   .lead ol, .lead ul { margin: 8px 0; padding-left: 22px; color: var(--dim); font-size: 13px; }
   .lead li { margin: 4px 0; }
   .lead b { color: var(--text); }
-
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
-    padding: 16px 18px; margin: 14px 0; }
+  .card { padding: 16px 18px; }
   .card.inuse { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(106,168,255,.25); }
   .card.bad { border-color: var(--err); }
   .card h3 { font-size: 15px; margin: 0 0 4px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
   .facts { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 10px 0; font-size: 13px; color: var(--dim); }
-  .facts span b { color: var(--text); font-weight: 500; }
+  .facts span b, .thumb .meta b { color: var(--text); font-weight: 500; }
 
   .badge { font-size: 11px; padding: 2px 9px; border-radius: 20px; border: 1px solid var(--line); color: var(--dim); font-weight: 400; }
   .badge.on { color: var(--accent); border-color: var(--accent); }
@@ -87,12 +85,12 @@
   .size-item input { width: 74px; }
 
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 14px; }
-  .thumb { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .thumb, .defcard { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; }
+  .thumb { overflow: hidden; }
   .thumb img { width: 100%; display: block; background: #0d0f12; min-height: 100px; object-fit: cover; cursor: zoom-in; }
   .thumb .meta { padding: 8px 10px; font-size: 12px; color: var(--dim); word-break: break-word; }
-  .thumb .meta b { color: var(--text); font-weight: 500; }
 
-  .defcard { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin: 12px 0; }
+  .defcard { padding: 14px; margin: 12px 0; }
   .defcard .head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
   .defcard .head input { flex: 1; font-size: 14px; }
   .defcard .field { margin: 10px 0; }
@@ -392,20 +390,13 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const $ = (sel) => document.querySelector(sel)
+const API = '/plugins/dsh-tavern-image'
+const $ = sel => document.querySelector(sel)
+const on = (sel, evt, fn) => $(sel).addEventListener(evt, fn)
+const jobImageUrl = id => `${API}/jobs?id=${encodeURIComponent(id)}&image=1`
 const comfySecretDrafts = { token: '', pass: '' }
-const text = (tag, className, value) => {
-  const el = document.createElement(tag)
-  if (className) el.className = className
-  if (value !== undefined) el.textContent = value
-  return el
-}
-const state = {
-  config: {}, workflows: [], definitions: { characters: [], settings: [], props: [] },
-  kinds: {}, jobs: [], sizes: {}, kind: 'characters',
-}
-
-const SIZE_NAMES = { 竖图: '竖图', 横图: '横图', 方图: '方图' }
+const state = { config: {}, workflows: [], definitions: { characters: [], settings: [], props: [] }, kinds: {}, jobs: [], sizes: {}, kind: 'characters' }
+const SIZE_NAMES = ['竖图', '横图', '方图']
 const FIELD_HELP = {
   name: { label: '名字', why: '提示词里会出现这个称呼' },
   match: { label: '还认哪些写法', why: '留空就只认名字。可以写英文名、译名，用逗号隔开' },
@@ -417,13 +408,32 @@ const FIELD_HELP = {
   lighting: { label: '时间与光照', why: '清晨、暖灯、窗光' },
 }
 
+function el(tag, props, ...children) {
+  const node = document.createElement(tag)
+  if (props) {
+    for (const [key, val] of Object.entries(props)) {
+      if (val === undefined || val === null) continue
+      if (key === 'style' && typeof val === 'object') Object.assign(node.style, val)
+      else if (key === 'on') for (const [evt, fn] of Object.entries(val)) node.addEventListener(evt, fn)
+      else node[key] = val
+    }
+  }
+  for (const child of children.flat()) if (child !== undefined && child !== null && child !== false) node.append(child)
+  return node
+}
+const text = (tag, className, value) => el(tag, className ? { className } : null, value)
+const settingRow = (name, why, control) => el('div', { className: 'setting' },
+  el('div', { className: 'label' }, text('div', 'name', name), text('div', 'why', why)),
+  el('div', { className: 'control' }, control))
+const previewImg = (src, style) => el('img', { src, style, on: { click: () => window.open(src, '_blank') } })
+
 function toast(message, isError) {
-  const el = $('#toast')
-  el.textContent = message
-  el.className = 'toast' + (isError ? ' err' : '')
-  el.style.display = 'block'
+  const node = $('#toast')
+  node.textContent = message
+  node.className = 'toast' + (isError ? ' err' : '')
+  node.style.display = 'block'
   clearTimeout(toast.timer)
-  toast.timer = setTimeout(() => { el.style.display = 'none' }, isError ? 7000 : 3000)
+  toast.timer = setTimeout(() => { node.style.display = 'none' }, isError ? 7000 : 3000)
 }
 
 async function api(path, body) {
@@ -431,353 +441,205 @@ async function api(path, body) {
     ? { cache: 'no-store' }
     : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' })
   const data = await response.json().catch(() => ({}))
-  if (!response.ok || data.ok === false) throw new Error((data && data.error) || ('HTTP ' + response.status))
+  if (!response.ok || data.ok === false) throw new Error(data?.error || ('HTTP ' + response.status))
   return data
 }
 
-// ================= 画风 =================
-function settingRow(name, why, control) {
-  const wrap = text('div', 'setting')
-  const label = text('div', 'label')
-  label.append(text('div', 'name', name), text('div', 'why', why))
-  const body = text('div', 'control')
-  body.appendChild(control)
-  wrap.append(label, body)
-  return wrap
+function fillWorkflowSelect(select) {
+  select.replaceChildren(...state.workflows.filter(wf => !wf.error && wf.enabled !== false).map(wf => new Option(wf.label, wf.id)))
+  select.value = state.config.defaultWorkflow
 }
 
 function renderWorkflows() {
   const host = $('#workflowCards')
   host.innerHTML = ''
-  if (!state.workflows.length) {
-    host.appendChild(text('div', 'card muted', '还没有任何工作流。把 JSON 放进 workflows 文件夹，然后点右上角「查找新工作流」。'))
-  }
+  if (!state.workflows.length) host.appendChild(text('div', 'card muted', '还没有任何工作流。把 JSON 放进 workflows 文件夹，然后点右上角「查找新工作流」。'))
   for (const wf of state.workflows) {
-    const card = text('div', 'card' + (wf.current ? ' inuse' : '') + (wf.error ? ' bad' : ''))
-    const title = text('h3')
-    title.appendChild(text('span', null, wf.label))
-    title.appendChild(text('span', 'badge' + (wf.current ? ' on' : ''), wf.current ? '正在使用' : '备用'))
-    if (wf.enabled === false) title.appendChild(text('span', 'badge', '已停用'))
-    if (wf.error) title.appendChild(text('span', 'badge err', '这个文件不能用'))
-    card.appendChild(title)
-
-    const facts = text('div', 'facts')
-    if (wf.summary && wf.summary.model) {
-      const s = text('span'); s.append('底模：', text('b', null, wf.summary.model)); facts.appendChild(s)
-    }
-    if (wf.summary && wf.summary.loras && wf.summary.loras.length) {
-      const s = text('span'); s.append('LoRA：', text('b', null, wf.summary.loras.join(' / '))); facts.appendChild(s)
-    }
-    if (wf.summary && wf.summary.base) {
-      const s = text('span'); s.append('工作流原始底图：', text('b', null, wf.summary.base)); facts.appendChild(s)
-    }
-    facts.appendChild(text('span', null, '文件：' + wf.file))
-    card.appendChild(facts)
-
-    if (wf.error) {
-      card.appendChild(text('div', 'hint', '读不了：' + wf.error + '　（需要是 ComfyUI 导出的 API 格式，或 Tavern 导入用的 dsh-tavern-image-v1 包装）'))
-    }
-
-    // 触发条件
-    const matchInput = document.createElement('input')
-    matchInput.type = 'text'
-    matchInput.value = (wf.match || []).join(', ')
-    matchInput.placeholder = '例如 nai-diffusion-5-full'
-    matchInput.addEventListener('change', () => saveWorkflow(wf.id, { match: matchInput.value.split(',').map(s => s.trim()).filter(Boolean) }))
-    card.appendChild(settingRow('插件里选这个时用它', '游戏里插件的「模型」下拉会传这个值过来。留空 = 只有被选成「正在使用」时才用它', matchInput))
-
-    // 尺寸
-    const sizesBox = text('div', 'sizes')
-    const usedSizes = wf.sizes || {}
-    for (const key of Object.keys(SIZE_NAMES)) {
-      const item = text('div', 'size-item')
-      item.appendChild(text('span', 'muted', key))
-      const pair = usedSizes[key] || {}
-      for (const dim of ['width', 'height']) {
-        const input = document.createElement('input')
-        input.type = 'number'
-        input.placeholder = dim === 'width' ? '宽' : '高'
-        input.value = pair[dim] || ''
-        input.addEventListener('change', () => {
-          const next = Object.assign({}, wf.sizes || {})
-          next[key] = Object.assign({}, next[key] || {}, { [dim]: Number(input.value) || 0 })
-          saveWorkflow(wf.id, { sizes: next })
-        })
-        item.appendChild(input)
-      }
-      sizesBox.appendChild(item)
-    }
-    card.appendChild(settingRow('这个画风的尺寸', '竖图/横图/方图分别用多大。留空时优先使用工作流绑定的节点尺寸，其次使用全局尺寸', sizesBox))
-
-    // 操作
-    const actions = text('div', 'row')
-    if (!wf.current && !wf.error) {
-      const use = text('button', 'primary sm', '换成这个画风')
-      use.addEventListener('click', () => saveConfig({ defaultWorkflow: wf.id }))
-      actions.appendChild(use)
-    }
-    const toggle = text('button', 'sm', wf.enabled === false ? '启用' : '停用')
-    toggle.addEventListener('click', () => saveWorkflow(wf.id, { enabled: wf.enabled === false }))
-    actions.appendChild(toggle)
-    if (wf.file && wf.file.indexOf('workflows/') === 0) {
-      const remove = text('button', 'danger sm', '从列表移除')
-      remove.addEventListener('click', () => {
+    const facts = [
+      wf.summary?.model && el('span', null, '底模：', text('b', null, wf.summary.model)),
+      wf.summary?.loras?.length && el('span', null, 'LoRA：', text('b', null, wf.summary.loras.join(' / '))),
+      wf.summary?.base && el('span', null, '工作流原始底图：', text('b', null, wf.summary.base)),
+      text('span', null, '文件：' + wf.file),
+    ]
+    const matchInput = el('input', {
+      type: 'text', value: (wf.match || []).join(', '), placeholder: '例如 nai-diffusion-5-full',
+      on: { change: e => saveWorkflow(wf.id, { match: e.target.value.split(',').map(s => s.trim()).filter(Boolean) }) },
+    })
+    const sizesBox = el('div', { className: 'sizes' }, SIZE_NAMES.map(key => {
+      const pair = wf.sizes?.[key] || {}
+      return el('div', { className: 'size-item' }, text('span', 'muted', key),
+        ['width', 'height'].map(dim => el('input', {
+          type: 'number', placeholder: dim === 'width' ? '宽' : '高', value: pair[dim] || '',
+          on: { change: e => saveWorkflow(wf.id, { sizes: { ...(wf.sizes || {}), [key]: { ...(wf.sizes?.[key] || {}), [dim]: Number(e.target.value) || 0 } } }) },
+        })))
+    }))
+    const actions = el('div', { className: 'row' },
+      !wf.current && !wf.error && el('button', { className: 'primary sm', on: { click: () => saveConfig({ defaultWorkflow: wf.id }) } }, '换成这个画风'),
+      el('button', { className: 'sm', on: { click: () => saveWorkflow(wf.id, { enabled: wf.enabled === false }) } }, wf.enabled === false ? '启用' : '停用'),
+      wf.file?.startsWith('workflows/') && el('button', { className: 'danger sm', on: { click: () => {
         if (confirm('把「' + wf.label + '」从列表里去掉？（文件不会被删，点「查找新工作流」能找回来）')) saveWorkflow(wf.id, { remove: true })
-      })
-      actions.appendChild(remove)
-    }
-    card.appendChild(actions)
-    host.appendChild(card)
+      } } }, '从列表移除'))
+    host.appendChild(el('div', { className: 'card' + (wf.current ? ' inuse' : '') + (wf.error ? ' bad' : '') },
+      el('h3', null, text('span', null, wf.label), text('span', 'badge' + (wf.current ? ' on' : ''), wf.current ? '正在使用' : '备用'),
+        wf.enabled === false && text('span', 'badge', '已停用'), wf.error && text('span', 'badge err', '这个文件不能用')),
+      el('div', { className: 'facts' }, facts),
+      wf.error && text('div', 'hint', '读不了：' + wf.error + '　（需要是 ComfyUI 导出的 API 格式，或 Tavern 导入用的 dsh-tavern-image-v1 包装）'),
+      settingRow('插件里选这个时用它', '游戏里插件的「模型」下拉会传这个值过来。留空 = 只有被选成「正在使用」时才用它', matchInput),
+      settingRow('这个画风的尺寸', '竖图/横图/方图分别用多大。留空时优先使用工作流绑定的节点尺寸，其次使用全局尺寸', sizesBox),
+      actions))
   }
-
-  const select = $('#currentWorkflow')
-  select.innerHTML = ''
-  for (const wf of state.workflows) {
-    if (wf.error || wf.enabled === false) continue
-    const option = document.createElement('option')
-    option.value = wf.id
-    option.textContent = wf.label
-    select.appendChild(option)
-  }
-  select.value = state.config.defaultWorkflow
-
-  const testSelect = $('#testWorkflow')
-  testSelect.innerHTML = ''
-  for (const wf of state.workflows) {
-    if (wf.error || wf.enabled === false) continue
-    const option = document.createElement('option')
-    option.value = wf.id
-    option.textContent = wf.label
-    testSelect.appendChild(option)
-  }
-  testSelect.value = state.config.defaultWorkflow
-  $('#lockName').textContent = (state.workflows.find(w => w.id === state.config.defaultWorkflow) || {}).label || '当前画风'
+  fillWorkflowSelect($('#currentWorkflow'))
+  fillWorkflowSelect($('#testWorkflow'))
+  $('#lockName').textContent = state.workflows.find(w => w.id === state.config.defaultWorkflow)?.label || '当前画风'
 }
 
 async function saveWorkflow(id, patch) {
-  try { applyState((await api('/plugins/dsh-tavern-image/workflow', { id, ...patch })).state); toast('已保存') }
+  try { applyState((await api(`${API}/workflow`, { id, ...patch })).state); toast('已保存') }
   catch (error) { toast(error.message, true) }
 }
 
 async function saveConfig(patch) {
   try {
-    applyState((await api('/plugins/dsh-tavern-image/config', { config: patch })).state)
+    applyState((await api(`${API}/config`, { config: patch })).state)
     if (Object.hasOwn(patch, 'comfyAuthToken') || patch.clearComfyAuthToken === true) comfySecretDrafts.token = ''
     if (Object.hasOwn(patch, 'comfyAuthPass') || patch.clearComfyAuthPass === true) comfySecretDrafts.pass = ''
-    renderSettings()
-    toast('已保存')
-    return true
-  }
-  catch (error) { toast(error.message, true) }
-  return false
+    renderSettings(); toast('已保存'); return true
+  } catch (error) { toast(error.message, true); return false }
 }
 
-// ================= 人物形象 =================
 function renderLibrary() {
-  const kind = state.kind
-  const fields = state.kinds[kind].fields.filter(f => f !== 'id')
+  const kind = state.kind, fields = state.kinds[kind].fields.filter(f => f !== 'id' && f !== 'name')
   const list = state.definitions[kind] || []
   $('#defCount').textContent = list.length + ' 条'
   const host = $('#defCards')
   host.innerHTML = ''
-  if (!list.length) {
-    host.appendChild(text('div', 'hint', '还没有记录。点「新增一条」开始，一条就是一个角色（或场景、物件）。'))
-    return
-  }
+  if (!list.length) { host.appendChild(text('div', 'hint', '还没有记录。点「新增一条」开始，一条就是一个角色（或场景、物件）。')); return }
   for (const def of list) {
-    const card = text('div', 'defcard')
-    const head = text('div', 'head')
-    const nameInput = document.createElement('input')
-    nameInput.type = 'text'
-    nameInput.value = def.name || ''
-    nameInput.placeholder = '名字，例如 小雨'
-    nameInput.addEventListener('input', () => { def.name = nameInput.value })
-    const remove = text('button', 'danger sm', '删除')
-    remove.addEventListener('click', () => {
-      state.definitions[kind] = list.filter(item => item !== def)
-      renderLibrary()
-    })
-    head.append(nameInput, remove)
-    card.appendChild(head)
-
-    for (const field of fields) {
-      if (field === 'name') continue
+    const fieldBlocks = fields.map(field => {
       const help = FIELD_HELP[field] || { label: field, why: '' }
-      const block = text('div', 'field')
-      const nameLine = text('div', 'name', help.label)
-      if (field !== 'match') {
-        const box = document.createElement('input')
-        box.type = 'checkbox'
-        const explicit = def.inject ? def.inject[field] : undefined
-        box.checked = explicit === undefined ? field !== 'continuity' : explicit !== false
-        box.title = '取消勾选 = 这栏只留着备忘，出图时不带上'
-        box.addEventListener('change', () => {
-          def.inject = def.inject || {}
-          def.inject[field] = box.checked
-        })
-        const label = text('label', 'muted')
-        label.style.marginLeft = 'auto'
-        label.append(box, '出图时用')
-        nameLine.appendChild(label)
-        nameLine.style.display = 'flex'
-      }
-      block.append(nameLine, text('div', 'why', help.why))
-      const input = document.createElement(field === 'match' ? 'input' : 'textarea')
-      if (field === 'match') input.type = 'text'
-      input.value = def[field] || ''
-      input.placeholder = field === 'appearance' ? '1girl, mature, short_hair, brown_eyes' : ''
-      input.addEventListener('input', () => { def[field] = input.value })
-      block.appendChild(input)
-      card.appendChild(block)
-    }
-    host.appendChild(card)
+      const explicit = def.inject?.[field]
+      const injectLabel = field !== 'match' && el('label', { className: 'muted', style: { marginLeft: 'auto' } },
+        el('input', { type: 'checkbox', checked: explicit === undefined ? field !== 'continuity' : explicit !== false, title: '取消勾选 = 这栏只留着备忘，出图时不带上',
+          on: { change: e => { def.inject = def.inject || {}; def.inject[field] = e.target.checked } } }), '出图时用')
+      return el('div', { className: 'field' },
+        el('div', { className: 'name', style: injectLabel ? { display: 'flex' } : null }, help.label, injectLabel),
+        text('div', 'why', help.why),
+        el(field === 'match' ? 'input' : 'textarea', {
+          type: field === 'match' ? 'text' : undefined, value: def[field] || '',
+          placeholder: field === 'appearance' ? '1girl, mature, short_hair, brown_eyes' : '',
+          on: { input: e => { def[field] = e.target.value } },
+        }))
+    })
+    host.appendChild(el('div', { className: 'defcard' },
+      el('div', { className: 'head' },
+        el('input', { type: 'text', value: def.name || '', placeholder: '名字，例如 小雨', on: { input: e => { def.name = e.target.value } } }),
+        el('button', { className: 'danger sm', on: { click: () => { state.definitions[kind] = list.filter(i => i !== def); renderLibrary() } } }, '删除')),
+      fieldBlocks))
   }
 }
 
 async function saveDefinitions() {
-  try { applyState((await api('/plugins/dsh-tavern-image/definitions', { definitions: state.definitions })).state); toast('人物形象已保存') }
+  try { applyState((await api(`${API}/definitions`, { definitions: state.definitions })).state); toast('人物形象已保存') }
   catch (error) { toast(error.message, true) }
 }
 
-// ================= 看结果 =================
 function renderJobs() {
   const grid = $('#jobGrid')
   grid.innerHTML = ''
-  if (!state.jobs.length) {
-    grid.appendChild(text('div', 'muted', '还没有画过。去「试一张」画一张看看。'))
-    return
-  }
+  if (!state.jobs.length) { grid.appendChild(text('div', 'muted', '还没有画过。去「试一张」画一张看看。')); return }
   for (const job of state.jobs) {
-    const card = text('div', 'thumb')
-    if (job.hasImage) {
-      const img = document.createElement('img')
-      img.src = '/plugins/dsh-tavern-image/jobs?id=' + encodeURIComponent(job.id) + '&image=1'
-      img.loading = 'lazy'
-      img.title = '点开看大图'
-      img.addEventListener('click', () => window.open(img.src, '_blank'))
-      card.appendChild(img)
-    } else {
-      const box = text('div', 'muted', job.state === 'failed' ? ('画失败了：' + (job.error || '')) : '正在画… ' + (job.percent || 0) + '%')
-      box.style.padding = '20px 10px'
-      card.appendChild(box)
-    }
-    const meta = text('div', 'meta')
-    const line1 = text('div')
-    line1.appendChild(text('b', null, job.workflow || ''))
-    if (job.size) line1.append(' · ' + job.size)
-    if (job.seed) line1.append(' · 种子 ' + job.seed)
-    meta.appendChild(line1)
-    if (job.hits && job.hits.length) meta.appendChild(text('div', null, '用到形象：' + job.hits.join('、')))
-    if (job.tag) meta.appendChild(text('div', null, job.tag.slice(0, 80)))
-    card.appendChild(meta)
-    grid.appendChild(card)
+    const src = jobImageUrl(job.id)
+    const media = job.hasImage
+      ? el('img', { src, loading: 'lazy', title: '点开看大图', on: { click: () => window.open(src, '_blank') } })
+      : el('div', { className: 'muted', style: { padding: '20px 10px' } }, job.state === 'failed' ? ('画失败了：' + (job.error || '')) : '正在画… ' + (job.percent || 0) + '%')
+    grid.appendChild(el('div', { className: 'thumb' }, media, el('div', { className: 'meta' },
+      el('div', null, text('b', null, job.workflow || ''), job.size && (' · ' + job.size), job.seed && (' · 种子 ' + job.seed)),
+      job.hits?.length && text('div', null, '用到形象：' + job.hits.join('、')),
+      job.tag && text('div', null, job.tag.slice(0, 80)))))
   }
 }
 
 async function refreshJobs() {
-  try { state.jobs = (await api('/plugins/dsh-tavern-image/history')).jobs || []; renderJobs() } catch {}
+  try { state.jobs = (await api(`${API}/history`)).jobs || []; renderJobs() } catch {}
 }
 
-// ================= 高级设置 =================
+// [selector, configKey, kind, defaultVal]
+const CONFIG_FIELDS = [
+  ['#cfgComfyUrl', 'comfyUrl', 'trim', ''],
+  ['#cfgComfyAuthMode', 'comfyAuthMode', 'str', 'none'],
+  ['#cfgComfyAuthUser', 'comfyAuthUser', 'str', ''],
+  ['#cfgStyleArtists', 'styleArtists', 'str', ''],
+  ['#cfgPlannerEnabled', 'plannerEnabled', 'boolDefTrue', true],
+  ['#cfgPlannerProvider', 'plannerProvider', 'trim', ''],
+  ['#cfgPlannerModel', 'plannerModel', 'trim', ''],
+  ['#cfgPlannerCount', 'plannerCount', 'num', 3],
+  ['#cfgPlannerStrategy', 'plannerStrategy', 'str', 'state'],
+  ['#cfgPlannerTemp', 'plannerTemperature', 'raw', 1],
+  ['#cfgPlannerExtra', 'plannerExtra', 'str', ''],
+  ['#cfgImageSize', 'imageSize', 'str', '竖图'],
+  ['#cfgArtistPosition', 'artistPosition', 'str', 'prefix'],
+  ['#cfgWeightMode', 'weightMode', 'str', 'auto'],
+  ['#cfgNegativeMode', 'negativeMode', 'str', 'plugin'],
+  ['#cfgInjectWeight', 'injectWeight', 'numZero', 1.1],
+  ['#cfgOverrideSteps', 'overrideSteps', 'bool', false],
+  ['#lockWorkflow', 'lockWorkflow', 'bool', false],
+]
+const syncAuthFields = mode => {
+  $('#cfgComfyBearerFields').hidden = mode !== 'bearer'
+  $('#cfgComfyBasicFields').hidden = mode !== 'basic'
+}
+function renderSecretInput(hasSaved, draft, inputSel, hintSel, clearSel, noun) {
+  const input = $(inputSel), sp = /^[A-Za-z]/.test(noun) ? ' ' : ''
+  input.value = draft
+  input.placeholder = hasSaved ? `已保存，留空保留原${sp}${noun}` : `输入${sp}${noun}`
+  $(hintSel).textContent = hasSaved ? `${noun}${sp}已保存；空输入会保留现有值。` : `尚未保存${sp}${noun}。`
+  $(clearSel).hidden = !hasSaved
+}
+
 function renderSettings() {
-  $('#cfgComfyUrl').value = state.config.comfyUrl || ''
-  $('#cfgComfyAuthMode').value = state.config.comfyAuthMode || 'none'
-  $('#cfgComfyBearerFields').hidden = $('#cfgComfyAuthMode').value !== 'bearer'
-  $('#cfgComfyBasicFields').hidden = $('#cfgComfyAuthMode').value !== 'basic'
-  $('#cfgComfyAuthToken').value = comfySecretDrafts.token
-  $('#cfgComfyAuthToken').placeholder = state.config.comfyHasAuthToken ? '已保存，留空保留原 Token' : '输入 Token'
-  $('#cfgComfyTokenSaved').textContent = state.config.comfyHasAuthToken ? 'Token 已保存；空输入会保留现有值。' : '尚未保存 Token。'
-  $('#btnClearComfyToken').hidden = !state.config.comfyHasAuthToken
-  $('#cfgComfyAuthUser').value = state.config.comfyAuthUser || ''
-  $('#cfgComfyAuthPass').value = comfySecretDrafts.pass
-  $('#cfgComfyAuthPass').placeholder = state.config.comfyHasAuthPass ? '已保存，留空保留原密码' : '输入密码'
-  $('#cfgComfyPassSaved').textContent = state.config.comfyHasAuthPass ? '密码已保存；空输入会保留现有值。' : '尚未保存密码。'
-  $('#btnClearComfyPass').hidden = !state.config.comfyHasAuthPass
-  $('#cfgStyleArtists').value = state.config.styleArtists || ''
-  $('#cfgPlannerEnabled').checked = state.config.plannerEnabled !== false
-  $('#cfgPlannerProvider').value = state.config.plannerProvider || ''
-  $('#cfgPlannerModel').value = state.config.plannerModel || ''
-  $('#cfgPlannerCount').value = state.config.plannerCount || 3
-  const plannerStrategy = $('#cfgPlannerStrategy')
-  if (state.config.plannerStrategies?.length) {
-    plannerStrategy.replaceChildren(...state.config.plannerStrategies.map(({ id, label }) => new Option(label, id)))
+  const cfg = state.config
+  if (cfg.plannerStrategies?.length) {
+    $('#cfgPlannerStrategy').replaceChildren(...cfg.plannerStrategies.map(({ id, label }) => new Option(label, id)))
   }
-  plannerStrategy.value = state.config.plannerStrategy || 'state'
-  $('#cfgPlannerTemp').value = state.config.plannerTemperature ?? 1
-  $('#cfgPlannerExtra').value = state.config.plannerExtra || ''
+  for (const [sel, key, kind, def] of CONFIG_FIELDS) {
+    const node = $(sel)
+    if (kind === 'bool') node.checked = Boolean(cfg[key])
+    else if (kind === 'boolDefTrue') node.checked = cfg[key] !== false
+    else if (kind === 'raw' || kind === 'numZero') node.value = cfg[key] ?? def
+    else node.value = cfg[key] || def
+  }
+  syncAuthFields($('#cfgComfyAuthMode').value)
+  renderSecretInput(cfg.comfyHasAuthToken, comfySecretDrafts.token, '#cfgComfyAuthToken', '#cfgComfyTokenSaved', '#btnClearComfyToken', 'Token')
+  renderSecretInput(cfg.comfyHasAuthPass, comfySecretDrafts.pass, '#cfgComfyAuthPass', '#cfgComfyPassSaved', '#btnClearComfyPass', '密码')
+  $('#autoGen').checked = cfg.autoImageGen === true
+  $('#genCount').value = cfg.imageGenCount || 2
   renderWorldbook()
-  $('#cfgImageSize').value = state.config.imageSize || '竖图'
-  $('#autoGen').checked = state.config.autoImageGen === true
-  $('#genCount').value = state.config.imageGenCount || 2
-  $('#cfgArtistPosition').value = state.config.artistPosition || 'prefix'
-  $('#cfgWeightMode').value = state.config.weightMode || 'auto'
-  $('#cfgNegativeMode').value = state.config.negativeMode || 'plugin'
-  $('#cfgInjectWeight').value = state.config.injectWeight ?? 1.1
-  $('#cfgOverrideSteps').checked = Boolean(state.config.overrideSteps)
-  $('#lockWorkflow').checked = Boolean(state.config.lockWorkflow)
-  const rows = $('#sizeRows')
-  rows.innerHTML = ''
-  for (const size of Object.keys(SIZE_NAMES)) {
-    const tr = document.createElement('tr')
-    const td1 = document.createElement('td')
-    td1.textContent = size
-    td1.style.paddingRight = '14px'
-    tr.appendChild(td1)
-    for (const dim of ['width', 'height']) {
-      const td = document.createElement('td')
-      td.style.paddingRight = '10px'
-      const input = document.createElement('input')
-      input.type = 'number'
-      input.value = (state.sizes[size] && state.sizes[size][dim]) || ''
-      input.addEventListener('input', () => {
-        state.sizes[size] = state.sizes[size] || {}
-        state.sizes[size][dim] = Number(input.value) || 0
-      })
-      td.appendChild(input)
-      tr.appendChild(td)
-    }
-    rows.appendChild(tr)
-  }
+  $('#sizeRows').replaceChildren(...SIZE_NAMES.map(size => el('tr', null,
+    el('td', { style: { paddingRight: '14px' } }, size),
+    ['width', 'height'].map(dim => el('td', { style: { paddingRight: '10px' } }, el('input', {
+      type: 'number', value: state.sizes[size]?.[dim] || '',
+      on: { input: e => { state.sizes[size] = state.sizes[size] || {}; state.sizes[size][dim] = Number(e.target.value) || 0 } },
+    }))))))
 }
 
-// ================= 世界书条目 =================
-function plannerEntries() {
-  return Array.isArray(state.config.plannerEntries) ? state.config.plannerEntries : []
-}
-function defaultEntries() {
-  return (state.worldbook || []).filter(e => e.index <= 19 || e.index === 142).map(e => e.index)
-}
+const plannerEntries = () => Array.isArray(state.config.plannerEntries) ? state.config.plannerEntries : []
+const defaultEntries = () => (state.worldbook || []).filter(e => e.index <= 19 || e.index === 142).map(e => e.index)
 function renderWorldbook() {
   const host = $('#wbList')
   if (!host) return
-  const list = state.worldbook || []
+  const list = state.worldbook || [], chosen = plannerEntries(), active = new Set(chosen.length ? chosen : defaultEntries())
   $('#wbTotal').textContent = list.length
-  const chosen = plannerEntries()
-  const active = chosen.length ? new Set(chosen) : new Set(defaultEntries())
-  host.innerHTML = ''
-  for (const entry of list) {
-    const label = document.createElement('label')
-    label.style.display = 'block'
-    label.style.fontSize = '12px'
-    label.style.padding = '2px 0'
-    const box = document.createElement('input')
-    box.type = 'checkbox'
-    box.style.width = 'auto'
-    box.checked = active.has(entry.index)
-    box.addEventListener('change', () => {
-      const next = new Set(active)
-      if (box.checked) next.add(entry.index); else next.delete(entry.index)
-      state.config.plannerEntries = [...next].sort((a, b) => a - b)
+  host.replaceChildren(...list.map(entry => el('label', { style: { display: 'block', fontSize: '12px', padding: '2px 0' } },
+    el('input', { type: 'checkbox', checked: active.has(entry.index), style: { width: 'auto' }, on: { change: e => {
+      if (e.target.checked) active.add(entry.index); else active.delete(entry.index)
+      state.config.plannerEntries = [...active].sort((a, b) => a - b)
       state.worldbookTouched = true
       $('#wbCount').textContent = '已选 ' + state.config.plannerEntries.length + ' 条'
-    })
-    label.append(box, ' ' + entry.index + '. ' + entry.comment + '（' + entry.length + ' 字）')
-    host.appendChild(label)
-  }
+    } } }),
+    ` ${entry.index}. ${entry.comment}（${entry.length} 字）`)))
   $('#wbCount').textContent = chosen.length ? ('已选 ' + chosen.length + ' 条') : ('默认 ' + active.size + ' 条')
 }
 
-// ================= 状态 =================
 function applyState(next) {
   Object.assign(state, {
     config: next.config || {}, workflows: next.workflows || [],
@@ -785,208 +647,123 @@ function applyState(next) {
     sizes: next.sizes || {}, jobs: next.jobs || state.jobs, worldbook: next.worldbook || state.worldbook || [],
   })
   renderWorkflows(); renderLibrary(); renderSettings(); renderJobs()
-  const comfy = next.comfy
-  if (comfy) {
-    const current = (state.workflows.find(w => w.id === state.config.defaultWorkflow) || {}).label || '未知'
-    $('#comfyDot').className = 'dot ' + (comfy.ok ? 'ok' : 'err')
-    $('#statusText').textContent = comfy.ok
-      ? ('一切正常 · 现在用「' + current + '」')
-      : ('ComfyUI 没开 · 出图会失败（' + (comfy.error || '') + '）')
+  if (next.comfy) {
+    const current = state.workflows.find(w => w.id === state.config.defaultWorkflow)?.label || '未知'
+    $('#comfyDot').className = 'dot ' + (next.comfy.ok ? 'ok' : 'err')
+    $('#statusText').textContent = next.comfy.ok ? `一切正常 · 现在用「${current}」` : `ComfyUI 没开 · 出图会失败（${next.comfy.error || ''}）`
   }
-}
-
-async function load() {
-  try { applyState(await api('/plugins/dsh-tavern-image/state')) }
-  catch (error) { toast('读不到状态：' + error.message, true) }
 }
 
 document.querySelectorAll('nav button').forEach(button => {
   button.addEventListener('click', () => {
     document.querySelectorAll('nav button').forEach(item => item.classList.toggle('on', item === button))
-    for (const section of document.querySelectorAll('main section')) {
-      section.classList.toggle('on', section.id === 'tab-' + button.dataset.tab)
-    }
+    document.querySelectorAll('main section').forEach(sec => sec.classList.toggle('on', sec.id === 'tab-' + button.dataset.tab))
     if (button.dataset.tab === 'results') refreshJobs()
   })
 })
 
-$('#btnReload').addEventListener('click', async () => {
-  try { applyState((await api('/plugins/dsh-tavern-image/reload', {})).state); toast('已重新查找 workflows 文件夹里的工作流') }
+on('#btnReload', 'click', async () => {
+  try { applyState((await api(`${API}/reload`, {})).state); toast('已重新查找 workflows 文件夹里的工作流') }
   catch (error) { toast(error.message, true) }
 })
-$('#currentWorkflow').addEventListener('change', event => saveConfig({ defaultWorkflow: event.target.value }))
-$('#btnRefreshJobs').addEventListener('click', refreshJobs)
-$('#libKind').addEventListener('change', event => { state.kind = event.target.value; renderLibrary() })
-$('#btnAddDef').addEventListener('click', () => {
-  const kind = state.kind
-  const def = { id: kind + '-' + Date.now(), enabled: true, inject: {} }
+on('#currentWorkflow', 'change', e => saveConfig({ defaultWorkflow: e.target.value }))
+on('#btnRefreshJobs', 'click', refreshJobs)
+on('#libKind', 'change', e => { state.kind = e.target.value; renderLibrary() })
+on('#btnAddDef', 'click', () => {
+  const kind = state.kind, def = { id: kind + '-' + Date.now(), enabled: true, inject: {} }
   for (const field of state.kinds[kind].fields) def[field] = ''
-  state.definitions[kind] = state.definitions[kind] || []
-  state.definitions[kind].push(def)
+  ;(state.definitions[kind] = state.definitions[kind] || []).push(def)
   renderLibrary()
 })
-$('#btnSaveDefs').addEventListener('click', saveDefinitions)
-$('#wbDefault').addEventListener('click', () => { state.config.plannerEntries = defaultEntries(); renderWorldbook() })
-$('#wbAll').addEventListener('click', () => { state.config.plannerEntries = (state.worldbook || []).map(e => e.index); renderWorldbook() })
-$('#wbNone').addEventListener('click', () => { state.config.plannerEntries = []; renderWorldbook() })
-$('#autoGen').addEventListener('change', event => saveConfig({ autoImageGen: event.target.checked }))
-$('#genCount').addEventListener('change', event => saveConfig({ imageGenCount: Number(event.target.value) || 2 }))
-$('#cfgPlannerEnabled').addEventListener('change', event => saveConfig({ plannerEnabled: event.target.checked }))
-$('#btnSaveConfig').addEventListener('click', () => {
-  const patch = {
-  plannerEnabled: $('#cfgPlannerEnabled').checked,
-  plannerProvider: $('#cfgPlannerProvider').value.trim(),
-  plannerModel: $('#cfgPlannerModel').value.trim(),
-  plannerCount: Number($('#cfgPlannerCount').value) || 3,
-  plannerStrategy: $('#cfgPlannerStrategy').value,
-  plannerTemperature: $('#cfgPlannerTemp').value,
-  plannerExtra: $('#cfgPlannerExtra').value,
-  plannerEntries: state.worldbookTouched || plannerEntries().length ? plannerEntries() : defaultEntries(),
-  comfyUrl: $('#cfgComfyUrl').value.trim(),
-  comfyAuthMode: $('#cfgComfyAuthMode').value,
-  comfyAuthUser: $('#cfgComfyAuthUser').value,
-  styleArtists: $('#cfgStyleArtists').value,
-  imageSize: $('#cfgImageSize').value,
-  artistPosition: $('#cfgArtistPosition').value,
-  weightMode: $('#cfgWeightMode').value,
-  negativeMode: $('#cfgNegativeMode').value,
-  injectWeight: Number($('#cfgInjectWeight').value) || 0,
-  overrideSteps: $('#cfgOverrideSteps').checked,
-  lockWorkflow: $('#lockWorkflow').checked,
-  sizes: state.sizes,
+on('#btnSaveDefs', 'click', saveDefinitions)
+on('#wbDefault', 'click', () => { state.config.plannerEntries = defaultEntries(); renderWorldbook() })
+on('#wbAll', 'click', () => { state.config.plannerEntries = (state.worldbook || []).map(e => e.index); renderWorldbook() })
+on('#wbNone', 'click', () => { state.config.plannerEntries = []; renderWorldbook() })
+on('#autoGen', 'change', e => saveConfig({ autoImageGen: e.target.checked }))
+on('#genCount', 'change', e => saveConfig({ imageGenCount: Number(e.target.value) || 2 }))
+on('#cfgPlannerEnabled', 'change', e => saveConfig({ plannerEnabled: e.target.checked }))
+on('#btnSaveConfig', 'click', () => {
+  const patch = { plannerEntries: state.worldbookTouched || plannerEntries().length ? plannerEntries() : defaultEntries(), sizes: state.sizes }
+  for (const [sel, key, kind, def] of CONFIG_FIELDS) {
+    const node = $(sel)
+    patch[key] = kind === 'bool' || kind === 'boolDefTrue' ? node.checked
+      : kind === 'trim' ? node.value.trim()
+      : kind === 'num' ? (Number(node.value) || def)
+      : kind === 'numZero' ? (Number(node.value) || 0) : node.value
   }
   if (comfySecretDrafts.token) patch.comfyAuthToken = comfySecretDrafts.token
   if (comfySecretDrafts.pass) patch.comfyAuthPass = comfySecretDrafts.pass
   return saveConfig(patch)
 })
+on('#cfgComfyAuthMode', 'change', e => syncAuthFields(e.target.value))
+on('#cfgComfyAuthToken', 'input', e => { comfySecretDrafts.token = e.target.value })
+on('#cfgComfyAuthPass', 'input', e => { comfySecretDrafts.pass = e.target.value })
+on('#btnClearComfyToken', 'click', () => saveConfig({ clearComfyAuthToken: true }))
+on('#btnClearComfyPass', 'click', () => saveConfig({ clearComfyAuthPass: true }))
 
-$('#cfgComfyAuthMode').addEventListener('change', event => {
-  $('#cfgComfyBearerFields').hidden = event.target.value !== 'bearer'
-  $('#cfgComfyBasicFields').hidden = event.target.value !== 'basic'
-})
-$('#cfgComfyAuthToken').addEventListener('input', event => { comfySecretDrafts.token = event.target.value })
-$('#cfgComfyAuthPass').addEventListener('input', event => { comfySecretDrafts.pass = event.target.value })
-$('#btnClearComfyToken').addEventListener('click', () => saveConfig({ clearComfyAuthToken: true }))
-$('#btnClearComfyPass').addEventListener('click', () => saveConfig({ clearComfyAuthPass: true }))
-
-$('#btnTest').addEventListener('click', async () => {
+on('#btnTest', 'click', async () => {
   const button = $('#btnTest')
-  button.disabled = true
-  $('#testStatus').textContent = '提交中…'
+  button.disabled = true; $('#testStatus').textContent = '提交中…'
   try {
-    const created = await api('/plugins/dsh-tavern-image/generate', {
-      workflow: $('#testWorkflow').value,
-      tag: $('#testTag').value,
-      artist: $('#testArtist').value,
-      negative: $('#testNegative').value,
-      size: $('#testSize').value,
+    const { jobId: id } = await api(`${API}/generate`, {
+      workflow: $('#testWorkflow').value, tag: $('#testTag').value, artist: $('#testArtist').value, negative: $('#testNegative').value, size: $('#testSize').value,
     })
-    const id = created.jobId
     for (let i = 0; i < 900; i++) {
       await new Promise(r => setTimeout(r, 1000))
-      const job = await api('/plugins/dsh-tavern-image/jobs?id=' + encodeURIComponent(id))
+      const job = await api(`${API}/jobs?id=${encodeURIComponent(id)}`)
       if (job.status === 'done' || job.status === 'failed') {
         if (job.status === 'failed') throw new Error(job.error || '画失败了')
-        const img = document.createElement('img')
-        img.src = '/plugins/dsh-tavern-image/jobs?id=' + encodeURIComponent(id) + '&image=1'
-        img.style.maxWidth = '420px'
-        img.style.borderRadius = '10px'
-        img.style.cursor = 'zoom-in'
-        img.addEventListener('click', () => window.open(img.src, '_blank'))
-        $('#testResult').innerHTML = ''
-        $('#testResult').appendChild(img)
+        $('#testResult').replaceChildren(previewImg(jobImageUrl(id), { maxWidth: '420px', borderRadius: '10px', cursor: 'zoom-in' }))
         $('#testStatus').textContent = '画好了（种子 ' + job.seed + '）'
-        refreshJobs()
-        break
+        refreshJobs(); break
       }
       $('#testStatus').textContent = '正在画… ' + (job.percent || 0) + '%'
     }
-  } catch (error) {
-    $('#testStatus').textContent = '失败：' + error.message
-    toast(error.message, true)
-  } finally { button.disabled = false }
+  } catch (error) { $('#testStatus').textContent = '失败：' + error.message; toast(error.message, true) }
+  finally { button.disabled = false }
 })
 
-$('#btnPlan').addEventListener('click', async () => {
-  const button = $('#btnPlan')
-  const source = $('#planText').value.trim()
+on('#btnPlan', 'click', async () => {
+  const button = $('#btnPlan'), source = $('#planText').value.trim()
   if (!source) { $('#planStatus').textContent = '先贴一段正文'; return }
-  button.disabled = true
-  $('#planResult').innerHTML = ''
+  button.disabled = true; $('#planResult').innerHTML = ''
   $('#planStatus').textContent = '规划中…（模型要读规则 + 写提示词，通常十几秒）'
   try {
-    const result = await api('/plugins/dsh-tavern-image/plan', {
-      messageId: 'console-' + Date.now(),
-      turn: 0,
-      text: source,
-    })
+    const result = await api(`${API}/plan`, { messageId: 'console-' + Date.now(), turn: 0, text: source })
     const plans = result.plans || []
     if (!plans.length) {
       $('#planStatus').textContent = '规划没产出内容：' + (result.error || '（模型没按格式返回）')
-      if (result.raw) {
-        const pre = document.createElement('pre')
-        pre.className = 'muted'
-        pre.style.whiteSpace = 'pre-wrap'
-        pre.style.maxHeight = '260px'
-        pre.style.overflow = 'auto'
-        pre.textContent = result.raw
-        $('#planResult').appendChild(pre)
-      }
+      if (result.raw) $('#planResult').appendChild(el('pre', { className: 'muted', style: { whiteSpace: 'pre-wrap', maxHeight: '260px', overflow: 'auto' } }, result.raw))
       return
     }
     $('#planStatus').textContent = '规划出 ' + plans.length + ' 张，正在画…'
     for (const [i, plan] of plans.entries()) {
-      const card = document.createElement('div')
-      card.className = 'card'
-      card.style.margin = '10px 0'
-      const title = document.createElement('h3')
-      title.style.fontSize = '13px'
-      title.textContent = (i + 1) + '. ' + (plan.title || '(无标题)') + '　' + (plan.sizeText || plan.size || '')
-      card.appendChild(title)
-      const mount = document.createElement('div')
-      mount.className = 'muted'
-      mount.style.fontSize = '12px'
-      mount.textContent = '插在这句之后：' + (plan.mount || '（没给挂载句 → 只能放文末）')
-      card.appendChild(mount)
-      const shot = document.createElement('div')
-      shot.className = 'muted'
-      shot.style.fontSize = '12px'
-      shot.style.marginTop = '4px'
-      shot.style.wordBreak = 'break-all'
-      shot.textContent = '提示词：' + String(plan.prompts || '').slice(0, 300)
-      card.appendChild(shot)
-      $('#planResult').appendChild(card)
-      if (plan.jobId) {
-        const img = document.createElement('img')
-        img.style.maxWidth = '360px'
-        img.style.borderRadius = '10px'
-        img.style.marginTop = '8px'
-        img.style.cursor = 'zoom-in'
-        img.alt = '正在画…'
-        card.appendChild(img)
-        void (async () => {
-          for (let i = 0; i < 240; i++) {
-            await new Promise(r => setTimeout(r, 2000))
-            try {
-              const j = await api('/plugins/dsh-tavern-image/jobs?id=' + encodeURIComponent(plan.jobId))
-              if (j.job.status === 'done') { img.src = '/plugins/dsh-tavern-image/jobs?id=' + encodeURIComponent(plan.jobId) + '&image=1'; img.addEventListener('click', () => window.open(img.src, '_blank')); $('#planStatus').textContent = '画好了'; break }
-              if (j.job.status === 'failed') { img.alt = '失败：' + (j.job.error || ''); img.removeAttribute('src'); $('#planStatus').textContent = '有一张失败：' + (j.job.error || ''); break }
-            } catch (error) { /* 继续等 */ }
-          }
-        })()
-      }
+      const img = plan.jobId && el('img', { alt: '正在画…', style: { maxWidth: '360px', borderRadius: '10px', marginTop: '8px', cursor: 'zoom-in' } })
+      $('#planResult').appendChild(el('div', { className: 'card', style: { margin: '10px 0' } },
+        el('h3', { style: { fontSize: '13px' } }, `${i + 1}. ${plan.title || '(无标题)'}　${plan.sizeText || plan.size || ''}`),
+        el('div', { className: 'muted', style: { fontSize: '12px' } }, '插在这句之后：' + (plan.mount || '（没给挂载句 → 只能放文末）')),
+        el('div', { className: 'muted', style: { fontSize: '12px', marginTop: '4px', wordBreak: 'break-all' } }, '提示词：' + String(plan.prompts || '').slice(0, 300)),
+        img))
+      if (img) void (async () => {
+        for (let k = 0; k < 240; k++) {
+          await new Promise(r => setTimeout(r, 2000))
+          try {
+            const j = await api(`${API}/jobs?id=${encodeURIComponent(plan.jobId)}`)
+            if (j.job.status === 'done') { img.src = jobImageUrl(plan.jobId); img.addEventListener('click', () => window.open(img.src, '_blank')); $('#planStatus').textContent = '画好了'; break }
+            if (j.job.status === 'failed') { img.alt = '失败：' + (j.job.error || ''); img.removeAttribute('src'); $('#planStatus').textContent = '有一张失败：' + (j.job.error || ''); break }
+          } catch {}
+        }
+      })()
     }
-  } catch (error) {
-    $('#planStatus').textContent = '失败：' + error.message
-  } finally { button.disabled = false }
+  } catch (error) { $('#planStatus').textContent = '失败：' + error.message }
+  finally { button.disabled = false }
 })
 
 setInterval(() => {
-  if (!$('#tab-results').classList.contains('on') || !$('#autoRefresh').checked) return
-  if (state.jobs.some(job => job.state === 'pending' || job.state === 'running')) refreshJobs()
+  if ($('#tab-results').classList.contains('on') && $('#autoRefresh').checked && state.jobs.some(j => j.state === 'pending' || j.state === 'running')) refreshJobs()
 }, 2000)
 
-load()
+api(`${API}/state`).then(applyState, error => toast('读不到状态：' + error.message, true))
 </script>
 </body>
 </html>
