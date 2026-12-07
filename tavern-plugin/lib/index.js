@@ -136,6 +136,7 @@ import { resolveHelperGenerationPreset } from './domain/helper-generation-prompt
 import { createHelperGenerationTasks } from './domain/helper-generation-tasks.js'
 import { createBodyEditor } from './domain/body-editor.js'
 import { createMessageDeletion } from './domain/message-deletion.js'
+import { createMessageVisibility } from './domain/message-visibility.js'
 import { appendHelperUserSessionContext } from './domain/helper-user-session-context.js'
 import { userMessageForTurn, requestIdForTurn, requestIdForMessages } from './domain/session-turn-input.js'
 import { createStoryReconciliation } from './domain/story-reconciliation.js'
@@ -4095,6 +4096,18 @@ export async function apply(ctx) {
     sessionPatch,
   })
 
+  const messageVisibility = createMessageVisibility({
+    chats: {
+      forSession: chatForSession,
+      headerForSession: chatHeaderForSession,
+      readSlice: chatPersistence.readSlice,
+      patch: patchChat,
+      update: updateChat,
+    },
+    sessions: { get: id => ctx.get('agents')?.get(id) },
+    view: sessionView,
+  })
+
   // 非活跃前台长会话空闲卸载：切走多个超长对局时自动释放旧 Session.log 内存，下次打开由 DSH 无缝 resume。
   const foregroundSessionReaper = createForegroundSessionReaper({
     agents: agentRegistry,
@@ -4345,7 +4358,7 @@ export async function apply(ctx) {
       agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
       pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
       candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings,
-      conversationGuides, ctx, ledgerEditor, manualLedger, messageDeletion,
+      conversationGuides, ctx, ledgerEditor, manualLedger, messageDeletion, messageVisibility,
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
       reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
       rollbackToTurn, rotateForegroundSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options), runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,

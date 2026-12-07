@@ -127,7 +127,9 @@ export function matchesWorldBookKeywords(entry, text) {
 
 export function worldbookScanMessages(input) {
   const messages = (input.chat?.messages || []).map((message, messageIndex) => ({ ...message, messageIndex }))
-    .filter(message => ['user', 'assistant'].includes(message?.role) && (!input.ignorePlaceholders || !message.placeholder))
+    .filter(message => ['user', 'assistant'].includes(message?.role)
+      && message?.tavernHidden !== true && message?.is_hidden !== true && message?.hidden !== true
+      && (!input.ignorePlaceholders || !message.placeholder))
     .map(message => ({ text: str(message.sourceText || message.text), source: 'history', messageIndex: message.messageIndex, role: message.role, turn: message.turn, greeting: message.greeting === true }))
   if (input.latestBody !== undefined) {
     const last = messages.length - 1

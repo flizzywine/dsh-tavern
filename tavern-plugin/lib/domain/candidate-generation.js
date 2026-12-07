@@ -322,13 +322,17 @@ function previousChoicesForSameReply(chat, messageId) {
   return out
 }
 
+function isHiddenHistoryMessage(message) {
+  return message?.tavernHidden === true || message?.is_hidden === true || message?.hidden === true
+}
+
 function buildMessages(chat, card, selection, now, limit = 3, { includeUser = false } = {}) {
   const history = chat.messages || []
   const maxAssistants = Math.max(1, Number(limit) || 3)
   const assistantIndices = []
   for (let index = history.length - 1; index >= 0 && assistantIndices.length < maxAssistants; index--) {
     const message = history[index]
-    if (message?.role !== 'assistant') continue
+    if (message?.role !== 'assistant' || isHiddenHistoryMessage(message)) continue
     const text = messageText(message, card, chat)
     if (text !== '') assistantIndices.unshift({ index, text })
   }
@@ -337,7 +341,9 @@ function buildMessages(chat, card, selection, now, limit = 3, { includeUser = fa
     let start = assistantIndices[0].index
     // 包含最早入选正文之前紧邻的玩家输入，帮助模型识别前几轮已经尝试过的方向。
     for (let index = start - 1; index >= 0; index--) {
-      const role = history[index]?.role
+      const candidate = history[index]
+      if (isHiddenHistoryMessage(candidate)) continue
+      const role = candidate?.role
       if (role === 'assistant') break
       if (role === 'user') {
         start = index
@@ -348,6 +354,7 @@ function buildMessages(chat, card, selection, now, limit = 3, { includeUser = fa
     const end = assistantIndices[assistantIndices.length - 1].index
     for (let index = start; index <= end; index++) {
       const message = history[index]
+      if (isHiddenHistoryMessage(message)) continue
       if (message?.role === 'assistant') {
         const text = assistantByIndex.get(index)
         if (text) source.push({ role: 'assistant', text })

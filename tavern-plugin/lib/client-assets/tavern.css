@@ -123,8 +123,13 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-story-floor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 18px; }
 .dsh-tavern-story-floor-no { color: var(--dsw-alias-label-secondary); font-weight: 600; }
 .dsh-tavern-story-floor-tag { padding: 0 6px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-tavern-story-hidden-tag { color: var(--dsw-alias-label-secondary); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; }
+.dsh-tavern-story-hidden > .dsh-tavern-user-bubble, .dsh-tavern-story-hidden > .dsh-tavern-story-body { opacity: .52; transition: opacity .15s ease; }
+.dsh-tavern-story-hidden:hover > .dsh-tavern-user-bubble, .dsh-tavern-story-hidden:hover > .dsh-tavern-story-body { opacity: .78; }
+.dsh-tavern-story-hidden > .dsh-tavern-user-bubble { outline: 1px dashed var(--dsw-alias-border-l2); }
 .dsh-tavern-story-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; min-height: 24px; color: var(--dsw-alias-label-tertiary); font-size: 12px; --story-actions-opacity: 0; }
 .dsh-tavern-story-row-actions > :not(.dsh-tavern-story-turn-footer) { opacity: var(--story-actions-opacity); transition: opacity .15s ease; }
+.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] { opacity: 1; color: var(--dsw-alias-label-secondary); }
 .dsh-tavern-story-floor > .dsh-tavern-story-row-actions { justify-content: flex-start; }
 .dsh-tavern-story-transcript-row:hover .dsh-tavern-story-row-actions, .dsh-tavern-story-row-actions:focus-within, .dsh-tavern-story-row-actions:has(.dsh-tavern-message-select, .dsh-tavern-illustration-instructions), .dsh-tavern-story-row-actions[data-story-latest-actions] { --story-actions-opacity: 1; }
 .dsh-tavern-story-row-actions > .dsh-tavern-illustration-instructions { order: 1; }

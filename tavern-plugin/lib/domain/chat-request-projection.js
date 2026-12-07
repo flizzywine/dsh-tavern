@@ -388,10 +388,12 @@ export function projectChatHistoryMessages({
     const inputRaw = str(rawUserText || contentText(currentInputMessage)).trim()
     const tailRaw = str(tail.row.templateInputSource ?? tail.row.sourceText ?? tail.row.text).trim()
     const tailProse = tail.text.trim()
-    const hasTrailingPlaceholder = messages.slice(tail.index + 1).some(row => row?.placeholder === true)
+    const trailingRows = messages.slice(tail.index + 1)
+    const hasCommittedTrailingAssistant = trailingRows.some(row => row?.role === 'assistant' && row.placeholder !== true && row.regenerationDiscarded !== true)
+    const hasTrailingPlaceholder = !hasCommittedTrailingAssistant && trailingRows.some(row => row?.placeholder === true)
     const sameTurn = Number.isSafeInteger(currentTurn) && currentTurn > 0 && Number(tail.row.turn) === Number(currentTurn)
     const sameRpc = Boolean(tailRpcId && inputRpcId && tailRpcId === inputRpcId)
-    const sameText = Boolean(inputRaw && (tailRaw === inputRaw || tailProse === inputRaw))
+    const sameText = !hasCommittedTrailingAssistant && Boolean(inputRaw && (tailRaw === inputRaw || tailProse === inputRaw))
     if (sameRpc || sameTurn || hasTrailingPlaceholder || sameText) {
       entries.pop()
     }
