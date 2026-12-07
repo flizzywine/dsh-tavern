@@ -37,22 +37,49 @@ function loadDefaultPrompt() {
   }
 }
 
-function str(value) {
-  return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
+const str = value => (typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)))
+const unwrapData = raw => (raw && typeof raw === 'object' && raw.data !== undefined ? raw.data : raw)
+const isPlainObject = value => Boolean(value && typeof value === 'object' && !Array.isArray(value))
+
+function formatModelMessages(messages) {
+  return (Array.isArray(messages) ? messages : []).map(msg => ({
+    role: msg.role === 'assistant' ? 'assistant' : 'user',
+    content: typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : msg.content
+  }))
+}
+
+async function consumeLlmStream(stream, signal, { textDeltaOnly = false } = {}) {
+  let out = ''
+  for await (const chunk of stream) {
+    signal?.throwIfAborted()
+    if (!textDeltaOnly && typeof chunk === 'string') {
+      out += chunk
+    } else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
+      throw new Error(chunk.reason?.failure?.message || '模型调用失败')
+    } else if (!textDeltaOnly && chunk?.type === 'error') {
+      throw new Error(str(chunk?.error?.message || chunk?.message || chunk?.error) || '模型调用失败')
+    } else if (textDeltaOnly) {
+      if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') out += chunk.text
+    } else if (typeof chunk?.text === 'string') {
+      out += chunk.text
+    } else if (typeof chunk?.delta === 'string') {
+      out += chunk.delta
+    }
+  }
+  return out.trim()
 }
 
 function normalizeGlobalDefaults(raw) {
-  const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  const src = isPlainObject(raw) ? raw : {}
   const interval = Number.isSafeInteger(Number(src.autoUpdateInterval))
     ? Math.max(0, Math.min(100, Number(src.autoUpdateInterval)))
     : 0
-  const maxRoutes = normalizePlotCompassMaxRoutes(src.maxRoutes) ?? PLOT_COMPASS_DEFAULT_MAX_ROUTES
   return {
     version: 1,
     enabled: typeof src.enabled === 'boolean' ? src.enabled : false,
     strength: normalizePlotCompassStrength(src.strength),
     autoUpdateInterval: interval,
-    maxRoutes,
+    maxRoutes: normalizePlotCompassMaxRoutes(src.maxRoutes) ?? PLOT_COMPASS_DEFAULT_MAX_ROUTES,
     attachPreset: normalizePlotCompassAttachPreset(src.attachPreset) || 'off',
     modelSelection: normalizePlotCompassModel(src.modelSelection) || 'background',
     idleTimeoutSec: normalizePlotCompassIdleTimeoutSec(src.idleTimeoutSec) || PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC,
@@ -64,8 +91,7 @@ export function apply(ctx, options = {}) {
   const tavern = ctx?.tavern
   if (!tavern || typeof tavern !== 'object') return
 
-  // Cordis 把 apply 的返回值当 effect 处理：只能是清理函数或空值。顺手把各家注册返回的
-  // disposer 收起来，插件被停用/重载时一起撤掉，而不是留一堆指向已卸载插件的处理函数。
+  // 收集注册返回的 disposer，插件停用/重载时统一清理。
   const disposers = []
   const keep = value => {
     if (typeof value === 'function') disposers.push(value)
@@ -111,28 +137,21 @@ export function apply(ctx, options = {}) {
     if (globalReadInflight) return globalReadInflight
     globalReadInflight = (async () => {
       let raw = null
-      let readable = false
+      let readable = true
       try {
-        if (typeof tavern.readPluginData === 'function') {
-          raw = await tavern.readPluginData()
-          readable = true
-        } else {
-          readable = true
-        }
+        if (typeof tavern.readPluginData === 'function') raw = await tavern.readPluginData()
       } catch {
         raw = null
         readable = false
       }
-      const payload = raw && typeof raw === 'object' && raw.data !== undefined ? raw.data : raw
-      if (payload && typeof payload === 'object' && !Array.isArray(payload) && normalizePlotCompassModel(payload.modelSelection)) {
+      const payload = unwrapData(raw)
+      if (isPlainObject(payload) && normalizePlotCompassModel(payload.modelSelection)) {
         hasExplicitGlobalModel = true
       }
       const normalized = normalizeGlobalDefaults(payload)
       if (readable) globalCache = normalized
       return normalized
-    })().finally(() => {
-      globalReadInflight = null
-    })
+    })().finally(() => { globalReadInflight = null })
     return globalReadInflight
   }
 
@@ -163,48 +182,30 @@ export function apply(ctx, options = {}) {
       } catch {}
       return updated
     })
-    if (modelChanged || broadcastAll) {
-      broadcastAllKnown(broadcastExcept)
-    }
+    if (modelChanged || broadcastAll) broadcastAllKnown(broadcastExcept)
     return next
   }
 
-  async function saveDefaults(patch = {}, { broadcastExcept = '' } = {}) {
-    return await updateDefaults(patch, { broadcastExcept })
-  }
+  const saveDefaults = (patch = {}, opts = {}) => updateDefaults(patch, opts)
 
-  async function saveGlobalModel(model, gameId) {
+  async function saveGlobalSetting(key, value, gameId) {
     const id = str(gameId)
     if (id) knownGameIds.add(id)
-    const saved = await saveDefaults({ modelSelection: model })
-    return saved.modelSelection
-  }
-
-  async function saveGlobalIdleTimeoutSec(idleTimeoutSec, gameId) {
-    const id = str(gameId)
-    if (id) knownGameIds.add(id)
-    const saved = await saveDefaults({ idleTimeoutSec })
-    return saved.idleTimeoutSec
+    return (await saveDefaults({ [key]: value }))[key]
   }
 
   const blueprintStore = {
-    async list() {
-      return structuredClone((await readDefaults()).novelBlueprints || [])
-    },
+    list: async () => structuredClone((await readDefaults()).novelBlueprints || []),
     async get(blueprintId) {
       const id = str(blueprintId).trim()
       if (!id) return null
-      const list = (await readDefaults()).novelBlueprints || []
-      const found = list.find(item => item.id === id)
+      const found = ((await readDefaults()).novelBlueprints || []).find(item => item.id === id)
       return found ? structuredClone(found) : null
     },
     async upsert(blueprint) {
       let savedBlueprint = blueprint
       const saved = await updateDefaults(prev => {
-        const list = normalizeNovelBlueprints([
-          blueprint,
-          ...(prev.novelBlueprints || []).filter(item => item.id !== blueprint.id)
-        ])
+        const list = normalizeNovelBlueprints([blueprint, ...(prev.novelBlueprints || []).filter(item => item.id !== blueprint.id)])
         savedBlueprint = list.find(item => item.id === blueprint.id) || blueprint
         return { novelBlueprints: list }
       })
@@ -215,13 +216,7 @@ export function apply(ctx, options = {}) {
       if (!id) return false
       let removed = false
       await updateDefaults(prev => {
-        const nextList = (prev.novelBlueprints || []).filter(item => {
-          if (item.id === id) {
-            removed = true
-            return false
-          }
-          return true
-        })
+        const nextList = (prev.novelBlueprints || []).filter(item => (item.id === id ? (removed = true, false) : true))
         return removed ? { novelBlueprints: nextList } : null
       })
       return removed
@@ -237,13 +232,9 @@ export function apply(ctx, options = {}) {
     let raw = null
     try {
       if (typeof tavern.readGameData === 'function') raw = await tavern.readGameData({ gameId: id })
-    } catch {
-      raw = null
-    }
-    const payload = raw && typeof raw === 'object' && raw.data !== undefined ? raw.data : raw
-    const legacyModel = !hasExplicitGlobalModel && payload && typeof payload === 'object' && !Array.isArray(payload)
-      ? normalizePlotCompassModel(payload.modelSelection)
-      : null
+    } catch {}
+    const payload = unwrapData(raw)
+    const legacyModel = !hasExplicitGlobalModel && isPlainObject(payload) ? normalizePlotCompassModel(payload.modelSelection) : null
     const record = normalizeGameRecord(payload, defaults)
     gameCache.set(id, record)
     if (legacyModel && legacyModel !== 'background') {
@@ -252,9 +243,7 @@ export function apply(ctx, options = {}) {
     return record
   }
 
-  async function readGame(gameId) {
-    return structuredClone(await readGameView(gameId))
-  }
+  const readGame = async gameId => structuredClone(await readGameView(gameId))
 
   async function updateGame(gameId, mutator) {
     const id = str(gameId)
@@ -262,15 +251,14 @@ export function apply(ctx, options = {}) {
       const defaults = await readDefaults()
       gameCache.delete(id)
       const current = await readGame(id)
-      const draft = structuredClone(current)
-      const mutated = await mutator(draft)
+      const mutated = await mutator(structuredClone(current))
       if (mutated === undefined) return current
       const next = normalizeGameRecord(mutated, defaults)
-      if (typeof tavern.saveGameData === 'function') {
-        await tavern.saveGameData({ gameId: id, data: next })
-      }
+      if (typeof tavern.saveGameData === 'function') await tavern.saveGameData({ gameId: id, data: next })
       gameCache.set(id, next)
-      if (next.enabled !== current.enabled || next.compass.autoUpdateInterval !== current.compass.autoUpdateInterval || next.compass.maxRoutes !== current.compass.maxRoutes) {
+      if (next.enabled !== current.enabled
+        || next.compass.autoUpdateInterval !== current.compass.autoUpdateInterval
+        || next.compass.maxRoutes !== current.compass.maxRoutes) {
         try { await tavern.notifyGameSettings?.({ gameId: id }) } catch {}
       }
       return structuredClone(next)
@@ -278,24 +266,24 @@ export function apply(ctx, options = {}) {
   }
 
   async function latestTurnOf(gameId) {
-    try {
-      const state = await tavern.getTurnState?.({ gameId })
-      return Math.max(0, Number(state?.turn) || 0)
-    } catch {
-      return 0
-    }
+    try { return Math.max(0, Number((await tavern.getTurnState?.({ gameId }))?.turn) || 0) } catch { return 0 }
   }
 
   async function publishChatStream(gameId, stream) {
     const id = str(gameId)
     if (!id || typeof tavern.publishState !== 'function') return
     try {
-      await tavern.publishState({
-        gameId: id,
-        name: 'chat-stream',
-        data: stream && typeof stream === 'object' ? stream : null
-      })
+      await tavern.publishState({ gameId: id, name: 'chat-stream', data: stream && typeof stream === 'object' ? stream : null })
     } catch {}
+  }
+
+  async function buildStateSnapshot(gameId) {
+    const [record, turn] = await Promise.all([readGame(gameId), latestTurnOf(gameId)])
+    const defaults = await readDefaults()
+    return service.viewState(record, gameId, turn, defaults.modelSelection, {
+      novelBlueprints: defaults.novelBlueprints,
+      idleTimeoutSec: defaults.idleTimeoutSec
+    })
   }
 
   async function publishCompassState(gameId) {
@@ -305,39 +293,28 @@ export function apply(ctx, options = {}) {
     publishSeqByGame.set(id, seq)
     const run = (publishLockByGame.get(id) || Promise.resolve()).then(async () => {
       if (publishSeqByGame.get(id) !== seq) return
-      const [record, turn] = await Promise.all([readGame(id), latestTurnOf(id)])
+      const fullData = await buildStateSnapshot(id)
       if (publishSeqByGame.get(id) !== seq) return
-      const defaults = await readDefaults()
-      if (publishSeqByGame.get(id) !== seq) return
-      const fullData = service.viewState(record, id, turn, defaults.modelSelection, {
-        novelBlueprints: defaults.novelBlueprints,
-        idleTimeoutSec: defaults.idleTimeoutSec
-      })
       try {
-        await tavern.publishState({
-          gameId: id,
-          name: 'compass',
-          data: fullData
-        })
+        await tavern.publishState({ gameId: id, name: 'compass', data: fullData })
       } catch (error) {
-        // 状态载荷过大（例如参考小说骨架较多）时，回退发送不含骨架详情的精简状态，确保失败原因与任务态必达前端。
+        // 状态载荷过大时回退发送精简状态，确保失败原因与任务态必达前端。
         try { console.warn('dsh-tavern-plot-compass: 推送状态失败，尝试精简回退:', str(error?.message || error)) } catch {}
         try {
           if (publishSeqByGame.get(id) !== seq) return
-          const compactData = {
-            enabled: fullData.enabled,
-            modelSelection: fullData.modelSelection,
-            idleTimeoutSec: fullData.idleTimeoutSec,
-            plotCompassTask: fullData.plotCompassTask,
-            debugLogs: Array.isArray(fullData.debugLogs) ? fullData.debugLogs.slice(0, 2) : [],
-            novelBlueprintTask: fullData.novelBlueprintTask,
-            latestAssistantTurn: fullData.latestAssistantTurn,
-            scriptLibraryAvailable: fullData.scriptLibraryAvailable
-          }
           await tavern.publishState({
             gameId: id,
             name: 'compass',
-            data: compactData
+            data: {
+              enabled: fullData.enabled,
+              modelSelection: fullData.modelSelection,
+              idleTimeoutSec: fullData.idleTimeoutSec,
+              plotCompassTask: fullData.plotCompassTask,
+              debugLogs: Array.isArray(fullData.debugLogs) ? fullData.debugLogs.slice(0, 2) : [],
+              novelBlueprintTask: fullData.novelBlueprintTask,
+              latestAssistantTurn: fullData.latestAssistantTurn,
+              scriptLibraryAvailable: fullData.scriptLibraryAvailable
+            }
           })
         } catch (fallbackError) {
           try { console.warn('dsh-tavern-plot-compass: 精简状态推送仍失败:', str(fallbackError?.message || fallbackError)) } catch {}
@@ -356,14 +333,14 @@ export function apply(ctx, options = {}) {
 
   const scriptLibrary = {
     available: hasScriptRead,
-    listSources: async () => hasScriptRead ? await tavern.listScriptSources() : [],
-    getInfo: async path => hasScriptRead ? await tavern.getScriptSourceInfo({ path }) : null,
+    listSources: async () => (hasScriptRead ? await tavern.listScriptSources() : []),
+    getInfo: async path => (hasScriptRead ? await tavern.getScriptSourceInfo({ path }) : null),
     readRange: async ({ path, start = 0, count = 8 } = {}) =>
-      hasScriptRead ? await tavern.readScriptRange({ path, start, count }) : null,
+      (hasScriptRead ? await tavern.readScriptRange({ path, start, count }) : null),
     search: async ({ path, query = '', limit = 6, selection = 'candidates' } = {}) =>
-      typeof tavern.searchScriptSource === 'function'
+      (typeof tavern.searchScriptSource === 'function'
         ? await tavern.searchScriptSource({ path, query, limit, selection })
-        : null
+        : null)
   }
 
   async function resolveModel(gameId, record) {
@@ -372,16 +349,11 @@ export function apply(ctx, options = {}) {
       || normalizePlotCompassModel(record?.modelSelection)
       || 'background'
     if (typeof spec === 'object') return spec
-    if (spec === 'foreground' && typeof tavern.foregroundModel === 'function') {
+    for (const fn of spec === 'foreground' ? [tavern.foregroundModel, tavern.backgroundModel] : [tavern.backgroundModel]) {
+      if (typeof fn !== 'function') continue
       try {
-        const fg = await tavern.foregroundModel({ gameId })
-        if (fg?.provider && fg?.model) return fg
-      } catch {}
-    }
-    if (typeof tavern.backgroundModel === 'function') {
-      try {
-        const bg = await tavern.backgroundModel({ gameId })
-        if (bg?.provider && bg?.model) return bg
+        const picked = await fn.call(tavern, { gameId })
+        if (picked?.provider && picked?.model) return picked
       } catch {}
     }
     return null
@@ -411,133 +383,80 @@ export function apply(ctx, options = {}) {
         turn > 0 ? tavern.getCardContext?.({ gameId, turn }).catch(() => null) : null,
         typeof tavern.getPlayMaterial === 'function' ? tavern.getPlayMaterial({ gameId }).catch(() => null) : null
       ])
-      const messages = historyToMessages(turns, turnSnap)
       const fallbackSections = extractSectionsFallback(reqContext)
       const loreList = Array.isArray(cardContext?.lore) ? cardContext.lore : []
-      const worldbookEntries = Array.isArray(playMaterial?.worldbookEntries)
-        ? playMaterial.worldbookEntries
-        : loreList.map(entry => ({
-            title: entry.title,
-            keys: entry.keys || [],
-            constant: entry.constant === true,
-            content: entry.content
-          }))
-      const constantWorldbookText = typeof playMaterial?.constantWorldbookText === 'string'
-        ? playMaterial.constantWorldbookText
-        : loreList.filter(entry => entry?.constant === true).map(entry => `[${entry.title || '设定'}]\n${entry.content}`).join('\n\n')
-      const posture = typeof playMaterial?.posture === 'string' ? playMaterial.posture : fallbackSections.posture
-      const guides = Array.isArray(playMaterial?.guides) ? playMaterial.guides : fallbackSections.guides
-      const scriptWindow = playMaterial?.scriptWindow || (fallbackSections.scriptText
-        ? { cursor: 0, total: 1, chunks: [{ id: 'current', text: fallbackSections.scriptText }] }
-        : null)
-
       return {
         card: card || { name: '角色' },
         playerName: str(playerName).trim() || '你',
-        messages,
+        messages: historyToMessages(turns, turnSnap),
         variables: turnSnap?.variables || null,
-        posture,
+        posture: typeof playMaterial?.posture === 'string' ? playMaterial.posture : fallbackSections.posture,
         ledger: playMaterial?.ledger || null,
-        guides,
-        worldbookEntries,
-        constantWorldbookText,
+        guides: Array.isArray(playMaterial?.guides) ? playMaterial.guides : fallbackSections.guides,
+        worldbookEntries: Array.isArray(playMaterial?.worldbookEntries)
+          ? playMaterial.worldbookEntries
+          : loreList.map(e => ({ title: e.title, keys: e.keys || [], constant: e.constant === true, content: e.content })),
+        constantWorldbookText: typeof playMaterial?.constantWorldbookText === 'string'
+          ? playMaterial.constantWorldbookText
+          : loreList.filter(e => e?.constant === true).map(e => `[${e.title || '设定'}]\n${e.content}`).join('\n\n'),
         activatedWorldbookTitles: Array.isArray(playMaterial?.activatedWorldbookTitles) ? playMaterial.activatedWorldbookTitles : [],
-        scriptWindow,
+        scriptWindow: playMaterial?.scriptWindow || (fallbackSections.scriptText
+          ? { cursor: 0, total: 1, chunks: [{ id: 'current', text: fallbackSections.scriptText }] }
+          : null),
         basedOnTurn: latestTurnFromHistory(turns, { turn })
       }
     }
   }
 
   async function runAgent({ gameId, selection, preset, idleTimeoutMs, temperature, signal, system, prompt, tools, maxToolCalls, stopToolsWhen, acceptWithoutText, onToolCall, onProgress }) {
-    if (typeof tavern.runTask !== 'function') {
-      throw new Error('当前宿主不支持插件后台任务 runTask')
-    }
+    if (typeof tavern.runTask !== 'function') throw new Error('当前宿主不支持插件后台任务 runTask')
     const wrappedTools = (Array.isArray(tools) ? tools : []).map(tool => ({
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters,
-      execute: async args => {
-        if (typeof onToolCall === 'function') {
-          return await onToolCall({ name: tool.name, arguments: args })
-        }
-        return JSON.stringify({ ok: true })
-      }
+      execute: async args => (typeof onToolCall === 'function'
+        ? await onToolCall({ name: tool.name, arguments: args })
+        : JSON.stringify({ ok: true }))
     }))
     return await tavern.runTask({
-      gameId,
-      prompt,
-      system,
-      selection,
+      gameId, prompt, system, selection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
+      tools: wrappedTools, signal,
       ...(preset !== undefined ? { preset } : {}),
       ...(Number.isFinite(Number(idleTimeoutMs)) && Number(idleTimeoutMs) > 0 ? { idleTimeoutMs: Number(idleTimeoutMs) } : {}),
-      temperature,
-      maxToolCalls,
-      stopToolsWhen,
-      acceptWithoutText,
-      tools: wrappedTools,
-      signal,
       ...(typeof onProgress === 'function' ? { onProgress } : {})
     })
   }
 
   async function callModel({ gameId, selection, temperature = 0.1, maxTokens = 512, system, messages, signal }) {
     if (runtimeLlm && typeof runtimeLlm.prepareCall === 'function') {
-      const cfg = { provider: selection.provider, model: selection.model }
-      if (selection.reasoningEffort) cfg.reasoningEffort = selection.reasoningEffort
-      if (typeof temperature === 'number' && selection.provider !== 'openai-codex') cfg.temperature = temperature
-      if (typeof maxTokens === 'number') cfg.maxTokens = maxTokens
-      const prepared = await runtimeLlm.prepareCall(cfg, signal)
-      const formattedMessages = (Array.isArray(messages) ? messages : []).map(msg => ({
-        role: msg.role === 'assistant' ? 'assistant' : 'user',
-        content: typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : msg.content
-      }))
-      const optionsObj = { ...prepared.config, system, messages: formattedMessages, ...(signal ? { signal } : {}) }
-      let text = ''
-      for await (const chunk of prepared.stream(optionsObj)) {
-        signal?.throwIfAborted()
-        if (chunk?.type === 'text-delta' && typeof chunk.text === 'string') text += chunk.text
-        else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
-          throw new Error(chunk.reason?.failure?.message || '模型调用失败')
-        }
+      const cfg = {
+        provider: selection.provider,
+        model: selection.model,
+        ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+        ...(typeof temperature === 'number' && selection.provider !== 'openai-codex' ? { temperature } : {}),
+        ...(typeof maxTokens === 'number' ? { maxTokens } : {})
       }
-      return text.trim()
+      const prepared = await runtimeLlm.prepareCall(cfg, signal)
+      const optionsObj = { ...prepared.config, system, messages: formatModelMessages(messages), ...(signal ? { signal } : {}) }
+      return await consumeLlmStream(prepared.stream(optionsObj), signal, { textDeltaOnly: true })
     }
     if (runtimeLlm && typeof runtimeLlm.stream === 'function') {
-      const formattedMessages = (Array.isArray(messages) ? messages : []).map(msg => ({
-        role: msg.role === 'assistant' ? 'assistant' : 'user',
-        content: typeof msg.content === 'string' ? [{ type: 'text', text: msg.content }] : msg.content
-      }))
       const streamed = await runtimeLlm.stream({
         provider: selection.provider,
         model: selection.model,
         ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
-        system,
-        temperature,
-        maxTokens,
-        messages: formattedMessages
+        system, temperature, maxTokens,
+        messages: formatModelMessages(messages)
       })
       if (typeof streamed === 'string') return streamed.trim()
-      let out = ''
       if (streamed && typeof streamed[Symbol.asyncIterator] === 'function') {
-        for await (const chunk of streamed) {
-          signal?.throwIfAborted()
-          if (typeof chunk === 'string') out += chunk
-          else if (chunk?.type === 'finish' && (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted')) {
-            throw new Error(chunk.reason?.failure?.message || '模型调用失败')
-          } else if (chunk?.type === 'error') {
-            throw new Error(str(chunk?.error?.message || chunk?.message || chunk?.error) || '模型调用失败')
-          } else if (typeof chunk?.text === 'string') out += chunk.text
-          else if (typeof chunk?.delta === 'string') out += chunk.delta
-        }
-      } else if (typeof streamed?.text === 'string') {
-        out = streamed.text
+        return await consumeLlmStream(streamed, signal)
       }
-      return out.trim()
+      return str(streamed?.text).trim()
     }
     if (typeof tavern.runTask === 'function') {
       const userPrompt = (Array.isArray(messages) ? messages : []).map(m => str(m.content)).join('\n\n')
-      const res = await tavern.runTask({ gameId, system, prompt: userPrompt, selection, temperature, signal })
-      return str(res?.text).trim()
+      return str((await tavern.runTask({ gameId, system, prompt: userPrompt, selection, temperature, signal }))?.text).trim()
     }
     throw new Error('没有可用的语言模型服务')
   }
@@ -547,9 +466,9 @@ export function apply(ctx, options = {}) {
       readGame,
       updateGame,
       readModel: async () => (await readDefaults()).modelSelection,
-      saveModel: saveGlobalModel,
+      saveModel: (model, gameId) => saveGlobalSetting('modelSelection', model, gameId),
       readIdleTimeoutSec: async () => (await readDefaults()).idleTimeoutSec,
-      saveIdleTimeoutSec: saveGlobalIdleTimeoutSec
+      saveIdleTimeoutSec: (sec, gameId) => saveGlobalSetting('idleTimeoutSec', sec, gameId)
     },
     contextReader,
     promptText: () => plannerPrompt,
@@ -566,117 +485,67 @@ export function apply(ctx, options = {}) {
   async function resolveBlueprintForCompass(compass) {
     const ref = compass?.novelRef
     if (!ref?.enabled || !ref?.blueprintId) return null
-    const defaults = await readDefaults()
-    const list = Array.isArray(defaults?.novelBlueprints) ? defaults.novelBlueprints : []
-    return list.find(item => item && item.id === ref.blueprintId) || null
+    const list = (await readDefaults())?.novelBlueprints
+    return Array.isArray(list) ? (list.find(item => item && item.id === ref.blueprintId) || null) : null
   }
 
   // ── 提示词与世界书扩展点 ──────────────────────────────────────────
+  function registerEnabledSection(registerFn, config, render) {
+    if (typeof registerFn !== 'function') return false
+    keep(registerFn.call(tavern, {
+      ...config,
+      async text({ gameId } = {}) {
+        if (!gameId) return ''
+        const record = await readGameView(gameId)
+        return record.enabled ? await render(record) : ''
+      }
+    }))
+    return true
+  }
+
   if (typeof tavern.turnSection === 'function') {
     let supportsLastPosition = false
     try {
-      keep(tavern.turnSection({
-        name: 'plot-compass-director',
-        position: 'last',
-        target: 'story',
-        async text({ gameId } = {}) {
-          if (!gameId) return ''
-          const record = await readGameView(gameId)
-          if (!record.enabled) return ''
+      supportsLastPosition = registerEnabledSection(
+        tavern.turnSection,
+        { name: 'plot-compass-director', position: 'last', target: 'story' },
+        async record => {
           const compass = readPlotCompass(record.compass)
           if (compass.strength === 'soft') return ''
-          const blueprint = await resolveBlueprintForCompass(compass)
-          return plotCompassBodyText(compass, { blueprint })
+          return plotCompassBodyText(compass, { blueprint: await resolveBlueprintForCompass(compass) })
         }
-      }))
-      supportsLastPosition = true
+      )
     } catch {
       supportsLastPosition = false
     }
-
-    keep(tavern.turnSection({
-      name: 'plot-compass',
-      position: 'after',
-      target: 'story',
-      async text({ gameId } = {}) {
-        if (!gameId) return ''
-        const record = await readGameView(gameId)
-        if (!record.enabled) return ''
+    registerEnabledSection(
+      tavern.turnSection,
+      { name: 'plot-compass', position: 'after', target: 'story' },
+      async record => {
         const compass = readPlotCompass(record.compass)
         if (supportsLastPosition && compass.strength !== 'soft') return ''
-        const blueprint = await resolveBlueprintForCompass(compass)
-        return plotCompassBodyText(compass, { blueprint })
+        return plotCompassBodyText(compass, { blueprint: await resolveBlueprintForCompass(compass) })
       }
-    }))
+    )
   }
 
-  if (typeof tavern.settlementSection === 'function') {
-    keep(tavern.settlementSection({
-      name: 'plot-compass',
-      async text({ gameId } = {}) {
-        if (!gameId) return ''
-        const record = await readGameView(gameId)
-        if (!record.enabled) return ''
-        return plotCompassSettlementNote(record)
-      }
-    }))
-  }
-
-  if (typeof tavern.candidateSection === 'function') {
-    keep(tavern.candidateSection({
-      name: 'plot-compass',
-      async text({ gameId } = {}) {
-        if (!gameId) return ''
-        const record = await readGameView(gameId)
-        if (!record.enabled) return ''
-        const compass = readPlotCompass(record.compass)
-        const blueprint = await resolveBlueprintForCompass(compass)
-        return plotCompassCandidateText(compass, { blueprint })
-      }
-    }))
-  }
-
-  if (typeof tavern.compactionSection === 'function') {
-    keep(tavern.compactionSection({
-      name: 'plot-compass',
-      async text({ gameId } = {}) {
-        if (!gameId) return ''
-        const record = await readGameView(gameId)
-        if (!record.enabled) return ''
-        return plotCompassCompactionNote(record)
-      }
-    }))
-  }
-
-  if (typeof tavern.worldbookScanText === 'function') {
-    keep(tavern.worldbookScanText({
-      name: 'plot-compass',
-      async text({ gameId } = {}) {
-        if (!gameId) return ''
-        const record = await readGameView(gameId)
-        if (!record.enabled) return ''
-        return plotCompassWorldbookScanText(record)
-      }
-    }))
-  }
+  registerEnabledSection(tavern.settlementSection, { name: 'plot-compass' }, record => plotCompassSettlementNote(record))
+  registerEnabledSection(tavern.candidateSection, { name: 'plot-compass' }, async record => {
+    const compass = readPlotCompass(record.compass)
+    return plotCompassCandidateText(compass, { blueprint: await resolveBlueprintForCompass(compass) })
+  })
+  registerEnabledSection(tavern.compactionSection, { name: 'plot-compass' }, record => plotCompassCompactionNote(record))
+  registerEnabledSection(tavern.worldbookScanText, { name: 'plot-compass' }, record => plotCompassWorldbookScanText(record))
 
   // ── 回合结算、压缩与生命周期监听 ───────────────────────────────────
   if (typeof tavern.onTurnSettled === 'function') {
-    keep(tavern.onTurnSettled(async ({ gameId, turn } = {}) => {
-      if (!gameId) return
-      await service.onTurnSettled({ gameId, turn })
-    }))
+    keep(tavern.onTurnSettled(async ({ gameId, turn } = {}) => { if (gameId) await service.onTurnSettled({ gameId, turn }) }))
   }
-
   if (typeof tavern.on === 'function') {
     try {
-      keep(tavern.on('context-compacted', async ({ gameId } = {}) => {
-        if (!gameId) return
-        await service.autoEvolveAfterCompaction(gameId)
-      }))
+      keep(tavern.on('context-compacted', async ({ gameId } = {}) => { if (gameId) await service.autoEvolveAfterCompaction(gameId) }))
     } catch {}
   }
-
   if (typeof tavern.onTimelineChanged === 'function') {
     keep(tavern.onTimelineChanged(({ gameId } = {}) => {
       if (!gameId) return
@@ -684,7 +553,6 @@ export function apply(ctx, options = {}) {
       void publishCompassState(gameId)
     }))
   }
-
   if (typeof tavern.onGameRemoved === 'function') {
     keep(tavern.onGameRemoved(({ gameId } = {}) => {
       if (!gameId) return
@@ -699,113 +567,55 @@ export function apply(ctx, options = {}) {
   }
 
   // ── 浏览器侧 RPC 处理 ─────────────────────────────────────────────
-  function handle(rpcName, fn) {
+  const handle = (rpcName, fn) => {
     if (typeof tavern.handle === 'function') keep(tavern.handle(rpcName, fn))
   }
+  const handleSpread = (rpcName, fn) => handle(rpcName, async (args = {}) => ({ ok: true, ...(await fn(args)) }))
+  const handleCompass = (rpcName, fn) => handle(rpcName, async (args = {}) => ({ ok: true, plotCompass: await fn(args) }))
+  const handleWithGameId = (rpcName, fn) => handle(rpcName, async (args = {}) => (
+    args.gameId ? { ok: true, ...(await fn(args)) } : { ok: false, error: '缺少 gameId' }
+  ))
 
-  handle('plot-compass:state', async ({ gameId } = {}) => {
-    if (!gameId) return { ok: false, error: '缺少 gameId' }
-    const [record, turn] = await Promise.all([readGame(gameId), latestTurnOf(gameId)])
-    const defaults = await readDefaults()
-    return {
-      ok: true,
-      ...service.viewState(record, gameId, turn, defaults.modelSelection, {
-        novelBlueprints: defaults.novelBlueprints,
-        idleTimeoutSec: defaults.idleTimeoutSec
-      })
-    }
-  })
-
-  handle('plot-compass:set-enabled', async ({ gameId, enabled } = {}) => {
-    const result = await service.setEnabled({ gameId, enabled })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:set-model', async ({ gameId, model } = {}) => {
-    const result = await service.setModel({ gameId, model })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:set-timeout', async ({ gameId, idleTimeoutSec } = {}) => {
-    const result = await service.setIdleTimeout({ gameId, idleTimeoutSec })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:debug-logs', async ({ gameId } = {}) => {
-    if (!gameId) return { ok: false, error: '缺少 gameId' }
-    const result = await service.getDebugLogs({ gameId })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:clear-debug-logs', async ({ gameId } = {}) => {
-    if (!gameId) return { ok: false, error: '缺少 gameId' }
-    const result = await service.clearDebugLogs({ gameId })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:generate', async ({ gameId, scope, guidance, wait, fresh } = {}) => {
-    const result = await service.generate({ gameId, scope, guidance, wait: wait === true, fresh: fresh === true })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:cancel', async ({ gameId } = {}) => {
-    const result = await service.cancel({ gameId })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:dismiss-error', async ({ gameId, kind } = {}) => {
-    const result = await service.dismissError({ gameId, kind })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:chat', async ({ gameId, message, focusedRoute, wait } = {}) => {
-    const result = await service.chat({ gameId, message, focusedRoute: focusedRoute || null, wait: wait === true })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:suggest-brainstorm', async ({ gameId, focusedRoute, force } = {}) => {
-    const result = await service.predictBrainstormSuggestions({
-      gameId,
-      focusedRoute: focusedRoute || null,
-      force: force === true
-    })
-    return { ok: true, ...result }
-  })
-
-  handle('plot-compass:clear-chat', async ({ gameId } = {}) => {
-    const plotCompass = await service.clearChat({ gameId })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:pin', async ({ gameId, horizon, routeId, exact } = {}) => {
-    const plotCompass = await service.pin({ gameId, horizon, routeId, exact: exact === true })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:toggle-step', async ({ gameId, horizon, routeId, stepIndex } = {}) => {
-    const plotCompass = await service.toggleStep({ gameId, horizon, routeId, stepIndex })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:set-archetypes', async ({ gameId, archetypes } = {}) => {
-    const plotCompass = await service.setArchetypes({ gameId, archetypes })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:set-goal', async ({ gameId, text, horizon, enabled } = {}) => {
-    const plotCompass = await service.setGoal({ gameId, text, horizon, enabled })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:set-preferences', async ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) => {
-    const plotCompass = await service.setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal })
-    return { ok: true, plotCompass }
-  })
+  handleWithGameId('plot-compass:state', ({ gameId }) => buildStateSnapshot(gameId))
+  handleSpread('plot-compass:set-enabled', ({ gameId, enabled }) => service.setEnabled({ gameId, enabled }))
+  handleSpread('plot-compass:set-model', ({ gameId, model }) => service.setModel({ gameId, model }))
+  handleSpread('plot-compass:set-timeout', ({ gameId, idleTimeoutSec }) => service.setIdleTimeout({ gameId, idleTimeoutSec }))
+  handleWithGameId('plot-compass:debug-logs', ({ gameId }) => service.getDebugLogs({ gameId }))
+  handleWithGameId('plot-compass:clear-debug-logs', ({ gameId }) => service.clearDebugLogs({ gameId }))
+  handleSpread('plot-compass:generate', ({ gameId, scope, guidance, wait, fresh }) =>
+    service.generate({ gameId, scope, guidance, wait: wait === true, fresh: fresh === true }))
+  handleSpread('plot-compass:cancel', ({ gameId }) => service.cancel({ gameId }))
+  handleSpread('plot-compass:dismiss-error', ({ gameId, kind }) => service.dismissError({ gameId, kind }))
+  handleSpread('plot-compass:chat', ({ gameId, message, focusedRoute, wait }) =>
+    service.chat({ gameId, message, focusedRoute: focusedRoute || null, wait: wait === true }))
+  handleSpread('plot-compass:suggest-brainstorm', ({ gameId, focusedRoute, force }) =>
+    service.predictBrainstormSuggestions({ gameId, focusedRoute: focusedRoute || null, force: force === true }))
+  handleCompass('plot-compass:clear-chat', ({ gameId }) => service.clearChat({ gameId }))
+  handleCompass('plot-compass:pin', ({ gameId, horizon, routeId, exact }) =>
+    service.pin({ gameId, horizon, routeId, exact: exact === true }))
+  handleCompass('plot-compass:toggle-step', ({ gameId, horizon, routeId, stepIndex }) =>
+    service.toggleStep({ gameId, horizon, routeId, stepIndex }))
+  handleCompass('plot-compass:set-archetypes', ({ gameId, archetypes }) => service.setArchetypes({ gameId, archetypes }))
+  handleCompass('plot-compass:set-goal', ({ gameId, text, horizon, enabled }) => service.setGoal({ gameId, text, horizon, enabled }))
+  handleCompass('plot-compass:set-preferences', ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal }) =>
+    service.setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal }))
+  handleSpread('plot-compass:list-script-sources', () => service.listScriptSources())
+  handleSpread('plot-compass:analyze-novel', ({ gameId, sourceKind, sourcePath, title, text, startChunk, batchChunks, maxBatches, force, wait, bindToGame }) =>
+    service.analyzeNovel({
+      gameId, sourceKind, sourcePath, title, text, startChunk, batchChunks, maxBatches,
+      force: force === true, wait: wait === true, bindToGame: bindToGame === true
+    }))
+  handleSpread('plot-compass:continue-novel', ({ gameId, blueprintId, batchChunks, maxBatches, wait }) =>
+    service.continueNovel({ gameId, blueprintId, batchChunks, maxBatches, wait: wait === true }))
+  handleSpread('plot-compass:cancel-novel', () => service.cancelNovel())
+  handleSpread('plot-compass:delete-novel', ({ blueprintId }) => service.deleteNovel({ blueprintId }))
+  handleCompass('plot-compass:set-novel-ref', ({ gameId, enabled, blueprintId, mode, weight, cursorUnit, resetProgress }) =>
+    service.setNovelRef({ gameId, enabled, blueprintId, mode, weight, cursorUnit, resetProgress: resetProgress === true }))
+  handle('plot-compass:set-defaults', async (patch = {}) => ({ ok: true, defaults: await saveDefaults(patch) }))
 
   handle('plot-compass:preset-catalog', async ({ gameId } = {}) => {
-    if (typeof tavern.listPresets !== 'function') {
-      return { ok: true, presets: [], gamePresetPath: '', gamePresetTitle: '' }
-    }
+    const empty = { ok: true, presets: [], gamePresetPath: '', gamePresetTitle: '' }
+    if (typeof tavern.listPresets !== 'function') return empty
     try {
       const cat = await tavern.listPresets({ gameId })
       return {
@@ -815,77 +625,15 @@ export function apply(ctx, options = {}) {
         gamePresetTitle: str(cat?.gamePresetTitle)
       }
     } catch {
-      return { ok: true, presets: [], gamePresetPath: '', gamePresetTitle: '' }
+      return empty
     }
-  })
-
-  handle('plot-compass:list-script-sources', async () => {
-    const res = await service.listScriptSources()
-    return { ok: true, ...res }
-  })
-
-  handle('plot-compass:analyze-novel', async ({ gameId, sourceKind, sourcePath, title, text, startChunk, batchChunks, maxBatches, force, wait, bindToGame } = {}) => {
-    const res = await service.analyzeNovel({
-      gameId,
-      sourceKind,
-      sourcePath,
-      title,
-      text,
-      startChunk,
-      batchChunks,
-      maxBatches,
-      force: force === true,
-      wait: wait === true,
-      bindToGame: bindToGame === true
-    })
-    return { ok: true, ...res }
-  })
-
-  handle('plot-compass:continue-novel', async ({ gameId, blueprintId, batchChunks, maxBatches, wait } = {}) => {
-    const res = await service.continueNovel({
-      gameId,
-      blueprintId,
-      batchChunks,
-      maxBatches,
-      wait: wait === true
-    })
-    return { ok: true, ...res }
-  })
-
-  handle('plot-compass:cancel-novel', async () => {
-    const res = await service.cancelNovel()
-    return { ok: true, ...res }
-  })
-
-  handle('plot-compass:delete-novel', async ({ blueprintId } = {}) => {
-    const res = await service.deleteNovel({ blueprintId })
-    return { ok: true, ...res }
-  })
-
-  handle('plot-compass:set-novel-ref', async ({ gameId, enabled, blueprintId, mode, weight, cursorUnit, resetProgress } = {}) => {
-    const plotCompass = await service.setNovelRef({
-      gameId,
-      enabled,
-      blueprintId,
-      mode,
-      weight,
-      cursorUnit,
-      resetProgress: resetProgress === true
-    })
-    return { ok: true, plotCompass }
-  })
-
-  handle('plot-compass:set-defaults', async (patch = {}) => {
-    const defaults = await saveDefaults(patch)
-    return { ok: true, defaults }
   })
 
   handle('plot-compass:model-catalog', async () => {
     if (!runtimeLlm || typeof runtimeLlm.listProviders !== 'function' || typeof runtimeLlm.listModels !== 'function') {
       return { ok: true, modelCatalog: [] }
     }
-    const providers = runtimeLlm.listProviders()
-    const groups = await Promise.all(providers.map(async provider => {
+    const groups = await Promise.all(runtimeLlm.listProviders().map(async provider => {
       try {
         const models = await runtimeLlm.listModels(provider.id)
         return {
@@ -916,7 +664,7 @@ export function apply(ctx, options = {}) {
       return {
         ok: true,
         reasoning: efforts.length
-          ? { efforts: efforts.map(e => typeof e === 'string' ? { id: e, name: e } : { id: e.id, name: e.name || e.id }) }
+          ? { efforts: efforts.map(e => (typeof e === 'string' ? { id: e, name: e } : { id: e.id, name: e.name || e.id })) }
           : null
       }
     } catch {

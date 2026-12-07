@@ -22,19 +22,16 @@ function fdDetectUrlGameId() {
       const sMatch = /\b(session-[a-zA-Z0-9_.:-]{6,})\b/.exec(routeText)
       if (sMatch && sMatch[1]) return sMatch[1]
     }
-    if (typeof document !== 'undefined' && typeof document.querySelectorAll === 'function') {
-      const els = document.querySelectorAll('[data-dsh-tavern-card-app-session], [data-session]')
+    if (typeof document !== 'undefined') {
+      const sel = '[data-dsh-tavern-card-app-session], [data-session]'
+      const els = typeof document.querySelectorAll === 'function'
+        ? document.querySelectorAll(sel)
+        : (typeof document.querySelector === 'function' ? [document.querySelector(sel)].filter(Boolean) : [])
       for (let i = els.length - 1; i >= 0; i--) {
         const el = els[i]
         if (!el || typeof el.getAttribute !== 'function') continue
         const sid = (el.getAttribute('data-dsh-tavern-card-app-session') || el.getAttribute('data-session') || '').trim()
         if (sid) return sid
-      }
-    } else if (typeof document !== 'undefined' && typeof document.querySelector === 'function') {
-      const el = document.querySelector('[data-dsh-tavern-card-app-session], [data-session]')
-      if (el && typeof el.getAttribute === 'function') {
-        const sid = el.getAttribute('data-dsh-tavern-card-app-session') || el.getAttribute('data-session') || ''
-        if (sid) return sid.trim()
       }
     }
     return ''
@@ -45,9 +42,7 @@ function fdNoteActiveGameId(gameId) {
   const next = typeof gameId === 'string' ? gameId.trim() : ''
   if (!next || next === '__fate_dice_global__' || next === fdCurrentGameId) return
   fdCurrentGameId = next
-  fdGameIdListeners.forEach(fn => {
-    try { fn(next) } catch {}
-  })
+  fdGameIdListeners.forEach(fn => { try { fn(next) } catch {} })
 }
 
 function fdGetActiveGameId() {
@@ -66,11 +61,7 @@ function fdSubscribeActiveGameId(listener) {
 }
 
 function fdSafe(fn, fallback) {
-  try {
-    return fn()
-  } catch {
-    return fallback
-  }
+  try { return fn() } catch { return fallback }
 }
 
 /* 别名表：宿主侧若采用不同命名仍可命中；主名始终优先 */
@@ -99,12 +90,10 @@ function fdCall(ui, rpc, payload) {
 
 function fdWatch(ui, gameId, name, handler) {
   if (!ui || typeof ui.watchState !== 'function') return fdNoop
-  try {
+  return fdSafe(() => {
     const off = ui.watchState(gameId, name, handler)
     return typeof off === 'function' ? off : fdNoop
-  } catch {
-    return fdNoop
-  }
+  }, fdNoop)
 }
 
 function fdStoreGet(key, fallback) {
@@ -130,7 +119,6 @@ function fdEnsureStyleInjected() {
     if (typeof document === 'undefined' || !document.head) return
     const existing = document.getElementById(FD_STYLE_ID)
     if (existing) {
-      /* 客户端热重载后旧 <style> 仍在 DOM 中：必须比对并覆写，否则新样式永远不生效 */
       if (existing.textContent !== CSS_TEXT) existing.textContent = CSS_TEXT
       return
     }
@@ -146,32 +134,35 @@ function fdNumber(value, fallback) {
   return Number.isFinite(num) ? num : fallback
 }
 
+function fdEvictLru(map, max) {
+  while (map.size > max) {
+    const oldest = map.keys().next().value
+    if (oldest === undefined) break
+    map.delete(oldest)
+  }
+}
+
 /* 仅保留白名单内的检定参数（含发前暂停闸门）；其余历史字段一律丢弃 */
 function fdNormalizeSettings(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const settings = { ...FD_DEFAULT_SETTINGS }
-  if (typeof src.enabled === 'boolean') settings.enabled = src.enabled
-  if (FD_SENSITIVITY_OPTIONS.some(o => o.value === src.sensitivity)) settings.sensitivity = src.sensitivity
-  if (FD_TONE_OPTIONS.some(o => o.value === src.toneBias)) settings.toneBias = src.toneBias
-  if (FD_ANIMATION_OPTIONS.some(o => o.value === src.animation)) settings.animation = src.animation
-  if (typeof src.alwaysRoll === 'boolean') settings.alwaysRoll = src.alwaysRoll
+  for (const k of ['enabled', 'alwaysRoll', 'damperLinkage', 'tapeFallbackEnabled', 'autoSuccessEnabled', 'contestEnabled', 'preSendPause', 'multiCheckEnabled']) {
+    if (typeof src[k] === 'boolean') settings[k] = src[k]
+  }
   if (typeof src.autoHidden === 'boolean') settings.autoHidden = src.autoHidden
   else if (typeof src.allowHidden === 'boolean') settings.autoHidden = src.allowHidden
-  if (typeof src.damperLinkage === 'boolean') settings.damperLinkage = src.damperLinkage
   if (typeof src.allowHeuristicFallback === 'boolean') settings.allowHeuristicFallback = src.allowHeuristicFallback
   else if (typeof src.heuristicFallback === 'boolean') settings.allowHeuristicFallback = src.heuristicFallback
-  if (typeof src.tapeFallbackEnabled === 'boolean') settings.tapeFallbackEnabled = src.tapeFallbackEnabled
-  if (typeof src.autoSuccessEnabled === 'boolean') settings.autoSuccessEnabled = src.autoSuccessEnabled
-  if (typeof src.contestEnabled === 'boolean') settings.contestEnabled = src.contestEnabled
-  if (FD_REVEAL_TIMING_OPTIONS.some(o => o.value === src.revealTiming)) settings.revealTiming = src.revealTiming
-  if (typeof src.preSendPause === 'boolean') settings.preSendPause = src.preSendPause
-  if (FD_PRE_SEND_SCOPE_OPTIONS.some(o => o.value === src.preSendScope)) settings.preSendScope = src.preSendScope
-  const waitSec = fdNumber(src.preSendWait, settings.preSendWait)
-  if (FD_PRE_SEND_WAIT_OPTIONS.some(o => Number(o.value) === Math.round(waitSec))) settings.preSendWait = Math.round(waitSec)
-  if (typeof src.multiCheckEnabled === 'boolean') settings.multiCheckEnabled = src.multiCheckEnabled
-  if (FD_MULTI_CHECK_MODE_OPTIONS.some(o => o.value === src.multiCheckMode)) settings.multiCheckMode = src.multiCheckMode
-  const maxChecks = fdNumber(src.multiCheckMax, settings.multiCheckMax)
-  if (FD_MULTI_CHECK_MAX_OPTIONS.some(o => Number(o.value) === Math.round(maxChecks))) settings.multiCheckMax = Math.round(maxChecks)
+  for (const [k, opts] of [
+    ['sensitivity', FD_SENSITIVITY_OPTIONS], ['toneBias', FD_TONE_OPTIONS], ['animation', FD_ANIMATION_OPTIONS],
+    ['revealTiming', FD_REVEAL_TIMING_OPTIONS], ['preSendScope', FD_PRE_SEND_SCOPE_OPTIONS], ['multiCheckMode', FD_MULTI_CHECK_MODE_OPTIONS]
+  ]) {
+    if (opts.some(o => o.value === src[k])) settings[k] = src[k]
+  }
+  for (const [k, opts] of [['preSendWait', FD_PRE_SEND_WAIT_OPTIONS], ['multiCheckMax', FD_MULTI_CHECK_MAX_OPTIONS]]) {
+    const rounded = Math.round(fdNumber(src[k], settings[k]))
+    if (opts.some(o => Number(o.value) === rounded)) settings[k] = rounded
+  }
   return settings
 }
 
@@ -192,11 +183,15 @@ function fdNormalizeRecent(raw) {
 function fdNormalizeFate(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
   const max = Math.max(1, fdNumber(src.max, 3))
-  const points = fdClamp(fdNumber(src.points, 2), 0, max)
+  return { points: fdClamp(fdNumber(src.points, 2), 0, max), max, failCount: Math.max(0, fdNumber(src.failCount, 0)) }
+}
+
+function fdStatsFromSummary(summary) {
+  const counts = summary.counts && typeof summary.counts === 'object' ? summary.counts : {}
   return {
-    points,
-    max,
-    failCount: Math.max(0, fdNumber(src.failCount, 0))
+    total: fdNumber(summary.total, 0),
+    good: fdNumber(counts.critical, 0) + fdNumber(counts.success, 0),
+    bad: fdNumber(counts.costly, 0) + fdNumber(counts.failure, 0) + fdNumber(counts.fumble, 0)
   }
 }
 
@@ -207,43 +202,28 @@ function fdBindStatusSummary(view, status) {
   if (status.fate) next.fate = fdNormalizeFate(status.fate)
   const summary = status.summary
   if (summary && typeof summary === 'object') {
-    const counts = summary.counts && typeof summary.counts === 'object' ? summary.counts : {}
     next.summary = summary
-    next.stats = {
-      total: fdNumber(summary.total, 0),
-      good: fdNumber(counts.critical, 0) + fdNumber(counts.success, 0),
-      bad: fdNumber(counts.costly, 0) + fdNumber(counts.failure, 0) + fdNumber(counts.fumble, 0)
-    }
+    next.stats = fdStatsFromSummary(summary)
     if (Array.isArray(summary.recent) && summary.recent.length) next.recent = fdNormalizeRecent(summary.recent)
   }
   return next
 }
 
 function fdEmptyCharacterProfile() {
-  return {
-    characterName: '',
-    archetype: '',
-    traits: [],
-    mvuHighlights: [],
-    customNote: '',
-    updatedTurn: 0,
-    updatedAt: 0
-  }
+  return { characterName: '', archetype: '', traits: [], mvuHighlights: [], customNote: '', updatedTurn: 0, updatedAt: 0 }
 }
 
 function fdEmptyContextSources() {
-  return {
-    playerName: '',
-    hasCard: false,
-    cardName: '',
-    loreCount: 0,
-    mvuKeyCount: 0,
-    historyTurns: 0,
-    backgroundModelReady: false
-  }
+  return { playerName: '', hasCard: false, cardName: '', loreCount: 0, mvuKeyCount: 0, historyTurns: 0, backgroundModelReady: false }
 }
 
-const FD_PROFILE_SOURCES = [(globalThis.__dshTavernT?.("fateDiceBridge.5faece5e") ?? "角色卡"), (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"), 'MVU', (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"), (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")]
+const FD_PROFILE_SOURCES = [
+  (globalThis.__dshTavernT?.("fateDiceBridge.5faece5e") ?? "角色卡"),
+  (globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"),
+  'MVU',
+  (globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文"),
+  (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")
+]
 
 function fdNormalizeProfileTrait(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
@@ -252,17 +232,10 @@ function fdNormalizeProfileTrait(raw) {
   const source = FD_PROFILE_SOURCES.includes(src.source) ? src.source : (globalThis.__dshTavernT?.("fateDiceBridge.a1bcc375") ?? "综合")
   const bonus = fdClamp(fdNumber(src.bonus ?? src.value ?? src.mod, 0), -50, 50)
   return {
-    id: String(src.id || (source + ':' + label)),
-    name: label,
-    label,
-    tier: fdClamp(fdNumber(src.tier, 0), -3, 3),
-    bonus,
-    tone: src.tone === 'good' || src.tone === 'bad' || src.tone === 'neutral'
-      ? src.tone
-      : (bonus > 0 ? 'good' : (bonus < 0 ? 'bad' : 'neutral')),
-    source,
-    hidden: Boolean(src.hidden ?? src.dark ?? false),
-    reason: String(src.reason || src.note || src.basis || '')
+    id: String(src.id || (source + ':' + label)), name: label, label,
+    tier: fdClamp(fdNumber(src.tier, 0), -3, 3), bonus,
+    tone: src.tone === 'good' || src.tone === 'bad' || src.tone === 'neutral' ? src.tone : (bonus > 0 ? 'good' : (bonus < 0 ? 'bad' : 'neutral')),
+    source, hidden: Boolean(src.hidden ?? src.dark ?? false), reason: String(src.reason || src.note || src.basis || '')
   }
 }
 
@@ -272,14 +245,12 @@ function fdNormalizeMvuHighlights(raw) {
     return raw.map(item => {
       if (item && typeof item === 'object') {
         const key = String(item.key || item.name || item.path || '').trim()
-        if (!key) return null
-        return { key, value: String(item.value === undefined || item.value === null ? '' : item.value) }
+        return key ? { key, value: String(item.value === undefined || item.value === null ? '' : item.value) } : null
       }
       const text = String(item || '').trim()
       if (!text) return null
       const idx = text.indexOf(':')
-      if (idx < 0) return { key: text, value: '' }
-      return { key: text.slice(0, idx).trim(), value: text.slice(idx + 1).trim() }
+      return idx < 0 ? { key: text, value: '' } : { key: text.slice(0, idx).trim(), value: text.slice(idx + 1).trim() }
     }).filter(Boolean).slice(0, 24)
   }
   if (typeof raw === 'object') {
@@ -289,13 +260,11 @@ function fdNormalizeMvuHighlights(raw) {
 }
 
 function fdNormalizeCharacterProfile(raw) {
-  const base = fdEmptyCharacterProfile()
-  if (!raw || typeof raw !== 'object') return base
-  const traits = Array.isArray(raw.traits) ? raw.traits.map(fdNormalizeProfileTrait).filter(Boolean).slice(0, 24) : []
+  if (!raw || typeof raw !== 'object') return fdEmptyCharacterProfile()
   return {
     characterName: String(raw.characterName || raw.name || raw.character || ''),
     archetype: String(raw.archetype || raw.tagline || raw.summary || ''),
-    traits,
+    traits: Array.isArray(raw.traits) ? raw.traits.map(fdNormalizeProfileTrait).filter(Boolean).slice(0, 24) : [],
     mvuHighlights: fdNormalizeMvuHighlights(raw.mvuHighlights || raw.mvu || raw.variables),
     customNote: String(raw.customNote || raw.note || ''),
     updatedTurn: Math.max(0, fdNumber(raw.updatedTurn ?? raw.turn, 0)),
@@ -304,8 +273,7 @@ function fdNormalizeCharacterProfile(raw) {
 }
 
 function fdNormalizeContextSources(raw) {
-  const base = fdEmptyContextSources()
-  if (!raw || typeof raw !== 'object') return base
+  if (!raw || typeof raw !== 'object') return fdEmptyContextSources()
   return {
     playerName: String(raw.playerName || raw.userName || ''),
     hasCard: Boolean(raw.hasCard ?? raw.cardReady ?? false),
@@ -317,14 +285,11 @@ function fdNormalizeContextSources(raw) {
   }
 }
 
-function fdProfileCacheKey(gameId) {
-  return String(gameId || '__global__')
-}
+function fdProfileCacheKey(gameId) { return String(gameId || '__global__') }
 
 function fdLoadProfileCache(gameId) {
   const cache = fdStoreGet(FD_STORAGE_KEYS.characterProfile, null)
-  const src = cache && typeof cache === 'object' && !Array.isArray(cache) ? cache[fdProfileCacheKey(gameId)] : null
-  return fdNormalizeCharacterProfile(src)
+  return fdNormalizeCharacterProfile(cache && typeof cache === 'object' && !Array.isArray(cache) ? cache[fdProfileCacheKey(gameId)] : null)
 }
 
 function fdSaveProfileCache(gameId, profile) {
@@ -335,23 +300,13 @@ function fdSaveProfileCache(gameId, profile) {
 }
 
 function fdEmptyWorkbench() {
-  const cachedSettings = fdNormalizeSettings(fdStoreGet(FD_STORAGE_KEYS.settings, FD_DEFAULT_SETTINGS))
-  const settings = { ...cachedSettings, enabled: false }
+  const settings = { ...fdNormalizeSettings(fdStoreGet(FD_STORAGE_KEYS.settings, FD_DEFAULT_SETTINGS)), enabled: false }
   return {
-    settings,
-    rule: '2d6',
-    autoCheck: true,
-    binding: { enabled: false, autoCheck: true },
-    damper: { available: false, linkage: settings.damperLinkage },
-    judgeStatus: { available: false },
-    fate: { points: 2, max: 3, failCount: 0 },
-    lastTurn: 0,
-    summary: { total: 0, counts: {}, recent: [] },
-    stats: { total: 0, good: 0, bad: 0 },
-    recent: [],
-    characterProfile: fdLoadProfileCache(''),
-    contextSources: fdEmptyContextSources(),
-    source: 'local'
+    settings, rule: '2d6', autoCheck: true, binding: { enabled: false, autoCheck: true },
+    damper: { available: false, linkage: settings.damperLinkage }, judgeStatus: { available: false },
+    fate: { points: 2, max: 3, failCount: 0 }, lastTurn: 0,
+    summary: { total: 0, counts: {}, recent: [] }, stats: { total: 0, good: 0, bad: 0 }, recent: [],
+    characterProfile: fdLoadProfileCache(''), contextSources: fdEmptyContextSources(), source: 'local'
   }
 }
 
@@ -364,12 +319,14 @@ function fdMergeWorkbench(base, raw) {
   if (settingsSrc || payload.sensitivity || payload.animation) {
     view.settings = fdNormalizeSettings({ ...view.settings, ...(settingsSrc || {}), ...(settingsSrc ? {} : payload) })
   }
-  if (payload.rule) view.rule = FD_RULES.some(r => r.id === payload.rule) ? payload.rule : view.rule
+  if (payload.rule && FD_RULES.some(r => r.id === payload.rule)) view.rule = payload.rule
   const binding = payload.binding || payload.bind || null
-  if (binding && typeof binding === 'object' && typeof binding.enabled === 'boolean' && (!settingsSrc || typeof settingsSrc.enabled !== 'boolean')) {
-    view.settings = fdNormalizeSettings({ ...view.settings, enabled: binding.enabled })
+  if (binding && typeof binding === 'object') {
+    if (typeof binding.enabled === 'boolean' && (!settingsSrc || typeof settingsSrc.enabled !== 'boolean')) {
+      view.settings = fdNormalizeSettings({ ...view.settings, enabled: binding.enabled })
+    }
+    if (typeof binding.autoCheck === 'boolean') view.autoCheck = binding.autoCheck
   }
-  if (binding && typeof binding === 'object' && typeof binding.autoCheck === 'boolean') view.autoCheck = binding.autoCheck
   if (typeof payload.autoCheck === 'boolean') view.autoCheck = payload.autoCheck
   else if (typeof payload.autoSkillCheck === 'boolean') view.autoCheck = payload.autoSkillCheck
   view.binding = { ...view.binding, enabled: Boolean(view.settings && view.settings.enabled), autoCheck: view.autoCheck }
@@ -382,116 +339,69 @@ function fdMergeWorkbench(base, raw) {
   if (payload.judgeStatus) view.judgeStatus = payload.judgeStatus
   if (typeof payload.agentToolAvailable === 'boolean') view.agentToolAvailable = payload.agentToolAvailable
   if (payload.fate) view.fate = fdNormalizeFate(payload.fate)
-  if (Object.prototype.hasOwnProperty.call(payload, 'pendingEncounter')) {
-    view.pendingEncounter = payload.pendingEncounter || null
-  }
+  if (Object.prototype.hasOwnProperty.call(payload, 'pendingEncounter')) view.pendingEncounter = payload.pendingEncounter || null
   if (payload.lastTurn !== undefined) view.lastTurn = Math.max(0, fdNumber(payload.lastTurn, view.lastTurn || 0))
   else if (payload.turn !== undefined && fdNumber(payload.turn, 0) > 0) view.lastTurn = Math.max(view.lastTurn || 0, fdNumber(payload.turn, 0))
   if (payload.summary) {
-    const summary = payload.summary
-    const counts = summary.counts && typeof summary.counts === 'object' ? summary.counts : {}
-    view.stats = {
-      total: fdNumber(summary.total, 0),
-      good: fdNumber(counts.critical, 0) + fdNumber(counts.success, 0),
-      bad: fdNumber(counts.costly, 0) + fdNumber(counts.failure, 0) + fdNumber(counts.fumble, 0)
-    }
-    view.recent = Array.isArray(summary.recent) ? fdNormalizeRecent(summary.recent) : view.recent
+    view.stats = fdStatsFromSummary(payload.summary)
+    if (Array.isArray(payload.summary.recent)) view.recent = fdNormalizeRecent(payload.summary.recent)
   }
   if (Array.isArray(payload.recent)) view.recent = fdNormalizeRecent(payload.recent)
-  if (payload.characterProfile || payload.profile) {
-    view.characterProfile = fdNormalizeCharacterProfile(payload.characterProfile || payload.profile)
-  }
-  if (payload.contextSources || payload.context) {
-    view.contextSources = fdNormalizeContextSources(payload.contextSources || payload.context)
-  }
+  if (payload.characterProfile || payload.profile) view.characterProfile = fdNormalizeCharacterProfile(payload.characterProfile || payload.profile)
+  if (payload.contextSources || payload.context) view.contextSources = fdNormalizeContextSources(payload.contextSources || payload.context)
   view.source = payload.source === 'local' ? 'local' : 'host'
   return view
 }
 
 /* ---- 运行态开关感知、按局楼层缓存与单帧微任务合批读取 ---- */
-const fdRuntimeFlags = {
-  known: false,
-  enabled: false,
-  autoCheck: true,
-  preSendPause: false,
-  byGame: new Map()
-}
-
+const fdRuntimeFlags = { known: false, enabled: false, autoCheck: true, preSendPause: false, byGame: new Map() }
 const fdTurnCacheByGame = new Map()
 const fdPendingTurnBatches = new Map()
 const fdBootstrapByUi = new WeakMap()
 const fdSavedSettingsListeners = new Set()
 const FD_MAX_CACHED_GAMES = 16
 const FD_MAX_CACHED_TURNS_PER_GAME = 256
+const FD_FLAG_KEYS = ['enabled', 'autoCheck', 'preSendPause']
 
 function fdNoteRuntimeFlags(gameId, raw) {
   if (!raw || typeof raw !== 'object') return
   const settings = raw.settings && typeof raw.settings === 'object' ? raw.settings : raw
   const globalSrc = raw.globalSettings && typeof raw.globalSettings === 'object' ? raw.globalSettings : null
-  const hasEnabled = typeof settings.enabled === 'boolean' || typeof raw.enabled === 'boolean'
-  const hasAuto = typeof settings.autoCheck === 'boolean' || typeof raw.autoCheck === 'boolean'
-  const hasPause = typeof settings.preSendPause === 'boolean' || typeof raw.preSendPause === 'boolean'
-  if (!hasEnabled && !hasAuto && !hasPause && !globalSrc) return
-
-  const nextEnabled = typeof raw.enabled === 'boolean'
-    ? raw.enabled
-    : (typeof settings.enabled === 'boolean' ? settings.enabled : fdRuntimeFlags.enabled)
-  const nextAuto = typeof raw.autoCheck === 'boolean'
-    ? raw.autoCheck
-    : (typeof settings.autoCheck === 'boolean' ? settings.autoCheck : fdRuntimeFlags.autoCheck)
-  const nextPause = typeof raw.preSendPause === 'boolean'
-    ? raw.preSendPause
-    : (typeof settings.preSendPause === 'boolean' ? settings.preSendPause : fdRuntimeFlags.preSendPause)
+  const picked = {}
+  let anyFlag = false
+  for (const k of FD_FLAG_KEYS) {
+    if (typeof raw[k] === 'boolean') { picked[k] = raw[k]; anyFlag = true }
+    else if (typeof settings[k] === 'boolean') { picked[k] = settings[k]; anyFlag = true }
+  }
+  if (!anyFlag && !globalSrc) return
 
   const gid = String(gameId || '').trim()
   const isGlobalScope = !gid || gid === '__fate_dice_global__'
   if (globalSrc) {
     fdRuntimeFlags.known = true
-    if (typeof globalSrc.enabled === 'boolean') fdRuntimeFlags.enabled = globalSrc.enabled
-    if (typeof globalSrc.autoCheck === 'boolean') fdRuntimeFlags.autoCheck = globalSrc.autoCheck
-    if (typeof globalSrc.preSendPause === 'boolean') fdRuntimeFlags.preSendPause = globalSrc.preSendPause
+    for (const k of FD_FLAG_KEYS) { if (typeof globalSrc[k] === 'boolean') fdRuntimeFlags[k] = globalSrc[k] }
   } else if (isGlobalScope) {
     fdRuntimeFlags.known = true
-    if (hasEnabled) fdRuntimeFlags.enabled = nextEnabled
-    if (hasAuto) fdRuntimeFlags.autoCheck = nextAuto
-    if (hasPause) fdRuntimeFlags.preSendPause = nextPause
+    Object.assign(fdRuntimeFlags, picked)
   }
   if (!isGlobalScope) {
-    const prev = fdRuntimeFlags.byGame.get(gid) || {
-      enabled: fdRuntimeFlags.enabled,
-      autoCheck: fdRuntimeFlags.autoCheck,
-      preSendPause: fdRuntimeFlags.preSendPause
-    }
-    if (fdRuntimeFlags.byGame.has(gid)) fdRuntimeFlags.byGame.delete(gid)
-    fdRuntimeFlags.byGame.set(gid, {
-      enabled: hasEnabled ? nextEnabled : prev.enabled,
-      autoCheck: hasAuto ? nextAuto : prev.autoCheck,
-      preSendPause: hasPause ? nextPause : prev.preSendPause
-    })
-    while (fdRuntimeFlags.byGame.size > FD_MAX_CACHED_GAMES) {
-      const oldest = fdRuntimeFlags.byGame.keys().next().value
-      if (!oldest) break
-      fdRuntimeFlags.byGame.delete(oldest)
-    }
+    const prev = fdRuntimeFlags.byGame.get(gid) || { enabled: fdRuntimeFlags.enabled, autoCheck: fdRuntimeFlags.autoCheck, preSendPause: fdRuntimeFlags.preSendPause }
+    fdRuntimeFlags.byGame.delete(gid)
+    fdRuntimeFlags.byGame.set(gid, { ...prev, ...picked })
+    fdEvictLru(fdRuntimeFlags.byGame, FD_MAX_CACHED_GAMES)
   }
 }
 
 function fdIsEnabledForGame(gameId) {
   const gid = String(gameId || '').trim()
   if (gid && fdRuntimeFlags.byGame.has(gid)) return fdRuntimeFlags.byGame.get(gid).enabled
-  if (fdRuntimeFlags.known) return fdRuntimeFlags.enabled
-  return null
+  return fdRuntimeFlags.known ? fdRuntimeFlags.enabled : null
 }
 
 function fdMayNeedPreSendGate(gameId) {
   const gid = String(gameId || '').trim()
-  if (gid && fdRuntimeFlags.byGame.has(gid)) {
-    const entry = fdRuntimeFlags.byGame.get(gid)
-    return Boolean(entry.enabled && entry.autoCheck && entry.preSendPause)
-  }
-  if (fdRuntimeFlags.known) {
-    return Boolean(fdRuntimeFlags.enabled && fdRuntimeFlags.autoCheck && fdRuntimeFlags.preSendPause)
-  }
+  const entry = (gid && fdRuntimeFlags.byGame.get(gid)) || (fdRuntimeFlags.known ? fdRuntimeFlags : null)
+  if (entry) return Boolean(entry.enabled && entry.autoCheck && entry.preSendPause)
   const localSettings = fdNormalizeSettings(fdStoreGet(FD_STORAGE_KEYS.settings, FD_DEFAULT_SETTINGS))
   return Boolean(localSettings.enabled && localSettings.preSendPause)
 }
@@ -499,56 +409,33 @@ function fdMayNeedPreSendGate(gameId) {
 function fdGetGameTurnCache(gameId) {
   const gid = String(gameId || '').trim()
   if (!gid) return null
-  let map = fdTurnCacheByGame.get(gid)
-  if (map) {
-    fdTurnCacheByGame.delete(gid)
-    fdTurnCacheByGame.set(gid, map)
-    return map
-  }
-  map = new Map()
+  const map = fdTurnCacheByGame.get(gid) || new Map()
+  fdTurnCacheByGame.delete(gid)
   fdTurnCacheByGame.set(gid, map)
-  while (fdTurnCacheByGame.size > FD_MAX_CACHED_GAMES) {
-    const oldest = fdTurnCacheByGame.keys().next().value
-    if (!oldest) break
-    fdTurnCacheByGame.delete(oldest)
-  }
+  fdEvictLru(fdTurnCacheByGame, FD_MAX_CACHED_GAMES)
   return map
 }
 
 function fdRememberTurnRecord(gameId, turn, record) {
   const t = Math.floor(fdNumber(turn, 0))
-  if (!gameId || t <= 0) return
-  if (record && record.streaming === true) return
+  if (!gameId || t <= 0 || (record && record.streaming === true)) return
   const map = fdGetGameTurnCache(gameId)
   if (!map) return
-  if (map.has(t)) map.delete(t)
+  map.delete(t)
   map.set(t, record || null)
-  while (map.size > FD_MAX_CACHED_TURNS_PER_GAME) {
-    const oldest = map.keys().next().value
-    if (oldest === undefined) break
-    map.delete(oldest)
-  }
+  fdEvictLru(map, FD_MAX_CACHED_TURNS_PER_GAME)
 }
 
 function fdInvalidateTurnCache(gameId, turn) {
   const gid = String(gameId || '').trim()
-  if (!gid) {
-    fdTurnCacheByGame.clear()
-    return []
-  }
-  const map = fdTurnCacheByGame.get(gid)
-  if (!map) return turn > 0 ? [Math.floor(fdNumber(turn, 0))] : []
+  if (!gid) { fdTurnCacheByGame.clear(); return [] }
   const targetTurn = Math.floor(fdNumber(turn, 0))
-  if (targetTurn <= 0) {
-    map.clear()
-    return []
-  }
+  const map = fdTurnCacheByGame.get(gid)
+  if (!map) return targetTurn > 0 ? [targetTurn] : []
+  if (targetTurn <= 0) { map.clear(); return [] }
   const affected = new Set([targetTurn])
-  // 新轮次落盘会使此前允许重投的上一最新轮变为锁定状态，顺带仅失效该轮
   map.forEach((cached, cachedTurn) => {
-    if (cached && cached.rerollState && cached.rerollState.allowed) {
-      affected.add(cachedTurn)
-    }
+    if (cached && cached.rerollState && cached.rerollState.allowed) affected.add(cachedTurn)
   })
   affected.forEach(t => map.delete(t))
   return Array.from(affected)
@@ -560,18 +447,14 @@ function fdBootstrapActiveGame(ui) {
   if (existing) return existing
   const task = fdCall(ui, FD_RPC.status, {})
     .then(res => {
-      if (res && res.ok && res.data) {
-        const active = res.data.activeGameId || res.data.gameId || ''
-        fdNoteRuntimeFlags(active, res.data)
-        if (active) fdNoteActiveGameId(String(active))
-        return res.data
-      }
-      return null
+      if (!res || !res.ok || !res.data) return null
+      const active = res.data.activeGameId || res.data.gameId || ''
+      fdNoteRuntimeFlags(active, res.data)
+      if (active) fdNoteActiveGameId(String(active))
+      return res.data
     })
     .catch(() => null)
-    .finally(() => {
-      fdBootstrapByUi.delete(ui)
-    })
+    .finally(() => { fdBootstrapByUi.delete(ui) })
   fdBootstrapByUi.set(ui, task)
   return task
 }
@@ -587,36 +470,18 @@ function fdReadTurnBatched(ui, options) {
   if (!ui || typeof ui.callHost !== 'function') {
     return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.deb43a50") ?? "宿主未提供 callHost") })
   }
-  if (!gameId && turn <= 0 && !streaming && !latest) {
+  if ((!gameId && turn <= 0 && !streaming && !latest) || (streaming && !latest && fdIsEnabledForGame(gameId) === false)) {
     return Promise.resolve({ ok: true, data: null })
   }
-
-  // 插件明确关闭时，流式中的新楼层不会产生检定，直接短路零请求
-  if (streaming && !latest && fdIsEnabledForGame(gameId) === false) {
-    return Promise.resolve({ ok: true, data: null })
-  }
-
   if (gameId && turn > 0 && !streaming && !latest && !force) {
     const map = fdTurnCacheByGame.get(gameId)
-    if (map && map.has(turn)) {
-      return Promise.resolve({ ok: true, data: map.get(turn), cached: true })
-    }
+    if (map && map.has(turn)) return Promise.resolve({ ok: true, data: map.get(turn), cached: true })
   }
 
   const batchKey = gameId || '__active__'
   let batch = fdPendingTurnBatches.get(batchKey)
   if (!batch || batch.ui !== ui) {
-    batch = {
-      ui,
-      gameId,
-      turns: new Set(),
-      streamingTurn: 0,
-      streamingOnly: false,
-      includeLatest: false,
-      latestTurn: 0,
-      latestStreaming: false,
-      waiters: []
-    }
+    batch = { ui, gameId, turns: new Set(), streamingTurn: 0, streamingOnly: false, includeLatest: false, latestTurn: 0, latestStreaming: false, waiters: [] }
     fdPendingTurnBatches.set(batchKey, batch)
     Promise.resolve().then(() => {
       if (fdPendingTurnBatches.get(batchKey) === batch) fdPendingTurnBatches.delete(batchKey)
@@ -626,11 +491,7 @@ function fdReadTurnBatched(ui, options) {
         turns: turnsList,
         ...(batch.streamingTurn > 0 ? { streamingTurn: batch.streamingTurn } : {}),
         ...(batch.streamingOnly ? { streaming: true } : {}),
-        ...(batch.includeLatest ? {
-          includeLatest: true,
-          latestTurn: batch.latestTurn,
-          latestStreaming: batch.latestStreaming
-        } : {})
+        ...(batch.includeLatest ? { includeLatest: true, latestTurn: batch.latestTurn, latestStreaming: batch.latestStreaming } : {})
       }
       fdCall(batch.ui, FD_RPC.readTurns, payload).then(res => {
         if (res && res.ok && res.data && typeof res.data === 'object' && res.data.turns && typeof res.data.turns === 'object') {
@@ -638,44 +499,28 @@ function fdReadTurnBatched(ui, options) {
           if (resolvedId) fdNoteActiveGameId(resolvedId)
           fdNoteRuntimeFlags(resolvedId, res.data)
           turnsList.forEach(t => {
-            const rec = Object.prototype.hasOwnProperty.call(res.data.turns, String(t))
-              ? res.data.turns[String(t)]
-              : null
-            if (t !== batch.streamingTurn && !(rec && rec.streaming === true)) {
-              fdRememberTurnRecord(resolvedId, t, rec)
-            }
+            const rec = Object.prototype.hasOwnProperty.call(res.data.turns, String(t)) ? res.data.turns[String(t)] : null
+            if (t !== batch.streamingTurn && !(rec && rec.streaming === true)) fdRememberTurnRecord(resolvedId, t, rec)
           })
           if (res.data.latest && res.data.latest.turn > 0 && res.data.latest.streaming !== true && (res.data.latest.roll || res.data.latest.judged)) {
             fdRememberTurnRecord(resolvedId, res.data.latest.turn, res.data.latest)
           }
           batch.waiters.forEach(w => {
-            let item = null
-            if (w.latest) {
-              item = res.data.latest || null
-            } else if (w.turn > 0) {
-              item = Object.prototype.hasOwnProperty.call(res.data.turns, String(w.turn))
-                ? res.data.turns[String(w.turn)]
-                : null
-            } else if (w.streaming) {
-              item = res.data.streamingRecord || null
-            }
+            const item = w.latest ? (res.data.latest || null)
+              : w.turn > 0 ? (Object.prototype.hasOwnProperty.call(res.data.turns, String(w.turn)) ? res.data.turns[String(w.turn)] : null)
+              : w.streaming ? (res.data.streamingRecord || null) : null
             w.resolve({ ok: true, data: item })
           })
           return
         }
-        // 兼容未注册 fate-dice:read-turns 的旧宿主或极简单测桩：逐个回退到单轮 read-turn
         batch.waiters.forEach(w => {
           fdCall(batch.ui, FD_RPC.readTurn, {
-            gameId: batch.gameId || '',
-            turn: w.turn,
-            ...(w.streaming ? { streaming: true } : {}),
-            ...(w.latest ? { latest: true } : {})
+            gameId: batch.gameId || '', turn: w.turn,
+            ...(w.streaming ? { streaming: true } : {}), ...(w.latest ? { latest: true } : {})
           }).then(single => {
             const singleData = single && single.ok ? single.data : null
             const resolvedId = String((singleData && singleData.gameId) || batch.gameId || '').trim()
-            if (singleData && typeof singleData === 'object') {
-              fdNoteRuntimeFlags(resolvedId, singleData)
-            }
+            if (singleData && typeof singleData === 'object') fdNoteRuntimeFlags(resolvedId, singleData)
             if (resolvedId && w.turn > 0 && !w.streaming && !w.latest && single && single.ok && !(singleData && singleData.streaming === true)) {
               fdRememberTurnRecord(resolvedId, w.turn, singleData || null)
             }
@@ -697,21 +542,15 @@ function fdReadTurnBatched(ui, options) {
     batch.streamingOnly = true
   }
 
-  return new Promise(resolve => {
-    batch.waiters.push({ turn, streaming, latest, resolve })
-  })
+  return new Promise(resolve => { batch.waiters.push({ turn, streaming, latest, resolve }) })
 }
 
-/* 初次装载：宿主 workbench 已包含完整状态与汇总，仅在失败或缺字段时才回退调用 status */
 function fdLoadWorkbench(ui, gameId) {
   const base = fdEmptyWorkbench()
   const finalizeView = view => {
     const cachedProfile = fdLoadProfileCache(gameId)
     const hasHostProfile = Boolean(view.characterProfile && (view.characterProfile.traits || []).length)
-    let next = view
-    if (!hasHostProfile && (cachedProfile.traits.length || cachedProfile.customNote)) {
-      next = { ...next, characterProfile: cachedProfile }
-    }
+    const next = (!hasHostProfile && (cachedProfile.traits.length || cachedProfile.customNote)) ? { ...view, characterProfile: cachedProfile } : view
     if (!gameId) next.source = 'local'
     return next
   }
@@ -720,9 +559,7 @@ function fdLoadWorkbench(ui, gameId) {
       if (res.ok && res.data && typeof res.data === 'object') {
         fdNoteRuntimeFlags(gameId, res.data)
         const view = fdMergeWorkbench(base, res.data)
-        if (res.data.summary !== undefined || res.data.judgeStatus !== undefined || res.data.settings !== undefined) {
-          return finalizeView(view)
-        }
+        if (res.data.summary !== undefined || res.data.judgeStatus !== undefined || res.data.settings !== undefined) return finalizeView(view)
       }
       return fdCall(ui, FD_RPC.status, { gameId: gameId || undefined }).then(status => {
         let view = res.ok && res.data ? fdMergeWorkbench(base, res.data) : base
@@ -741,18 +578,11 @@ function fdPersistSettings(ui, settings) {
   const src = settings && typeof settings === 'object' ? settings : {}
   const hasEnabled = Object.prototype.hasOwnProperty.call(src, 'enabled') && typeof src.enabled === 'boolean'
   const normalized = fdNormalizeSettings(src)
-  const stored = hasEnabled ? normalized : { ...normalized, enabled: false }
-  fdStoreSet(FD_STORAGE_KEYS.settings, stored)
+  fdStoreSet(FD_STORAGE_KEYS.settings, hasEnabled ? normalized : { ...normalized, enabled: false })
   const outgoing = { ...normalized }
   if (!hasEnabled) delete outgoing.enabled
-  if (hasEnabled) {
-    fdNoteRuntimeFlags('', { settings: normalized })
-  } else {
-    fdNoteRuntimeFlags('', { preSendPause: normalized.preSendPause })
-  }
-  fdRuntimeFlags.byGame.forEach(entry => {
-    entry.preSendPause = normalized.preSendPause
-  })
+  fdNoteRuntimeFlags('', hasEnabled ? { settings: normalized } : { preSendPause: normalized.preSendPause })
+  fdRuntimeFlags.byGame.forEach(entry => { entry.preSendPause = normalized.preSendPause })
   fdInvalidateTurnCache('')
   return fdCall(ui, FD_RPC.saveSettings, { settings: outgoing }).then(res => {
     if (res.ok && res.data?.ok && res.data.settings) {
@@ -775,9 +605,7 @@ function fdPersistBinding(ui, gameId, binding) {
   if (typeof src.enabled === 'boolean') payload.enabled = src.enabled
   if (typeof src.autoCheck === 'boolean') payload.autoCheck = src.autoCheck
   if (typeof src.rule === 'string' && src.rule) payload.rule = src.rule
-  if (typeof payload.enabled === 'boolean' || typeof payload.autoCheck === 'boolean') {
-    fdNoteRuntimeFlags(gameId, payload)
-  }
+  if (typeof payload.enabled === 'boolean' || typeof payload.autoCheck === 'boolean') fdNoteRuntimeFlags(gameId, payload)
   fdInvalidateTurnCache(gameId)
   return fdCall(ui, FD_RPC.saveBinding, { gameId, binding: payload }).then(res => {
     if (res && res.ok && res.data && res.data.ok !== false) {
@@ -785,10 +613,7 @@ function fdPersistBinding(ui, gameId, binding) {
         ? res.data.enabled
         : (typeof res.data.settings?.enabled === 'boolean' ? res.data.settings.enabled : payload.enabled)
       if (typeof resolvedEnabled === 'boolean') {
-        fdNoteRuntimeFlags(gameId, {
-          enabled: resolvedEnabled,
-          ...(res.data.settings ? { settings: res.data.settings } : {})
-        })
+        fdNoteRuntimeFlags(gameId, { enabled: resolvedEnabled, ...(res.data.settings ? { settings: res.data.settings } : {}) })
         fdSavedSettingsListeners.forEach(listener => listener({ enabled: resolvedEnabled, gameId }))
       }
     }
@@ -799,27 +624,19 @@ function fdPersistBinding(ui, gameId, binding) {
 function fdFreeRoll(ui, gameId, expression, options) {
   const opts = options && typeof options === 'object' ? options : {}
   return fdCall(ui, FD_RPC.freeRoll, {
-    gameId: gameId || null,
-    expression,
+    gameId: gameId || null, expression,
     ...(opts.injectAsEncounter ? { injectAsEncounter: true } : {}),
     ...(opts.clearEncounter ? { clearEncounter: true } : {})
   })
 }
 
 /* ---- AI 角色动态画像：刷新提取 / 备注保存 ---- */
-
 function fdRefreshProfile(ui, gameId) {
-  if (!gameId) {
-    return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.7e60ca79") ?? "需要进入对话后才能提取角色能力画像") })
-  }
+  if (!gameId) return Promise.resolve({ ok: false, error: (globalThis.__dshTavernT?.("fateDiceBridge.7e60ca79") ?? "需要进入对话后才能提取角色能力画像") })
   return fdCall(ui, FD_RPC.refreshProfile, { gameId }).then(res => {
     const data = (res && res.data) || null
-    const profile = fdNormalizeCharacterProfile(
-      (data && (data.characterProfile || data.profile)) || null
-    )
-    const contextSources = fdNormalizeContextSources(
-      (data && (data.contextSources || data.context)) || null
-    )
+    const profile = fdNormalizeCharacterProfile((data && (data.characterProfile || data.profile)) || null)
+    const contextSources = fdNormalizeContextSources((data && (data.contextSources || data.context)) || null)
     const hasProfile = Boolean(profile.characterName || profile.archetype || profile.traits.length)
     if (hasProfile) fdSaveProfileCache(gameId, profile)
     return {
@@ -836,18 +653,9 @@ function fdSaveProfileNote(ui, gameId, payload) {
   const src = payload && typeof payload === 'object' ? payload : {}
   const customNote = String(src.customNote || '')
   const rule = src.rule ? String(src.rule) : ''
-  const cached = fdLoadProfileCache(gameId)
-  if (gameId) {
-    fdSaveProfileCache(gameId, {
-      ...cached,
-      customNote,
-      updatedAt: Date.now()
-    })
-  }
+  if (gameId) fdSaveProfileCache(gameId, { ...fdLoadProfileCache(gameId), customNote, updatedAt: Date.now() })
   if (rule) fdInvalidateTurnCache(gameId || '')
-  const body = { gameId: gameId || null, customNote, rule }
-  if (!rule) delete body.rule
-  return fdCall(ui, FD_RPC.saveProfileNote, body).then(res => ({ ...res, customNote }))
+  return fdCall(ui, FD_RPC.saveProfileNote, { gameId: gameId || null, customNote, ...(rule ? { rule } : {}) }).then(res => ({ ...res, customNote }))
 }
 
 function fdTierOf(tier) {
@@ -855,14 +663,5 @@ function fdTierOf(tier) {
   return ['critical', 'success', 'costly', 'failure', 'fumble', 'hidden'].includes(value) ? value : 'success'
 }
 
-function fdTierColor(tier) {
-  const map = {
-    critical: '#c8941f',
-    success: '#2f8f66',
-    costly: '#b9772f',
-    failure: '#bb5044',
-    fumble: '#a8402f',
-    hidden: '#8a8a95'
-  }
-  return map[fdTierOf(tier)] || map.success
-}
+const FD_TIER_COLORS = { critical: '#c8941f', success: '#2f8f66', costly: '#b9772f', failure: '#bb5044', fumble: '#a8402f', hidden: '#8a8a95' }
+function fdTierColor(tier) { return FD_TIER_COLORS[fdTierOf(tier)] || FD_TIER_COLORS.success }
