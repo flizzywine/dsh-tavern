@@ -6,23 +6,19 @@ function cleanupStageSessionResources(actions) {
     for (const action of actions) try { action(); } catch (error) { errors.push(error); }
     if (errors.length) throw new AggregateError(errors, 'Stage session cleanup failed');
 }
-// 舞台失败提示优先读取权威 Chat 视图（view.foregroundError / view.failedTailTurn），
-// 仅在无权威错误且未完成时兜底检查末轮手动停止（interrupted）状态，不再依赖 suppressedDshTurns。
 function stageAttemptFailure(chat, view) {
-    const fgError = view?.foregroundError;
-    if (fgError && (fgError.message || fgError.code)) {
-        const turn = Number(view?.failedTailTurn) || Number(fgError.turn) || (Number(view?.latestAssistantTurn) + 1) || 1;
-        return {turn, error: String(fgError.message || fgError.code || 'error')};
-    }
+    const error = view?.foregroundError;
+    if (view?.failedTailTurn != null && error) return {error: error.message || error.code};
+    // Native events can distinguish a manual stop from an error, but a retained
+    // turn-error cannot restore a failure the Chat view has already withdrawn.
     const turnOf = node => Number(node.kind === 'turn-error' ? node.data?.turn : node.location?.turn?.turn) || 0;
     let turn = 0;
     for (const node of chat.nodes.values()) turn = Math.max(turn, turnOf(node));
-    if (!turn || (view?.suppressedDshTurns || []).map(Number).includes(turn)) return null;
     let stopped = null;
     for (const node of chat.nodes.values()) {
-        if (turnOf(node) !== turn) continue;
-        if (node.kind === 'turn-error') return {turn, error: String(node.data.message || node.data.code || 'error')};
-        if (node.kind === 'assistant-step' && node.data.status === 'interrupted') stopped = {turn, error: null};
+        if (!turn || turnOf(node) !== turn) continue;
+        if (node.kind === 'turn-error') return null;
+        if (node.kind === 'assistant-step' && node.data.status === 'interrupted') stopped = {error: null};
     }
     return stopped;
 }
@@ -120,6 +116,7 @@ function createStageSessionOwner(options) {
             widgetUi:{state:null,refs:new Map()}, widgetHistory:null, historyReads:new Map(), prefetches:new Map(), authority: null, context: null, chatId: null, held: null, lastTurns: [], lastNativeTurn: 0, lastRunning: false, dialogueAuthority: null, promptError: null, rejectedSend: null, settingsKey: '', prefsKey: '', revision: 0};
         records.set(id, record);
         const viewSource = options.views.select(id, options.viewPaths);
+        record.historyFrom = () => viewSource.getSnapshot().view?.historyWindow?.from ?? 0;
         function reconcile() {
             if (!record.active) return;
             if (record.reconciling) {record.dirty = true; return;}
@@ -175,7 +172,9 @@ function createStageSessionOwner(options) {
                         if (node.kind === 'user') latest = Math.max(latest || 0, options.storyTurn(view, Number(node.location?.turn?.turn) || 0));
                     }
                     const current = store.getSnapshot();
-                    if (!running && (record.lastRunning || current.interrupted) && current.latestSource?.branchId === branchId && current.latestSource.turn > (latest || 0)) latest = current.latestSource.turn;
+                    const attempt = running ? null : stageAttemptFailure(chat, view);
+                    const cleared = current.retryable && !attempt?.error;
+                    if (!running && !cleared && (record.lastRunning || current.interrupted) && current.latestSource?.branchId === branchId && current.latestSource.turn > (latest || 0)) latest = current.latestSource.turn;
                     if (latest !== undefined) {
                         const row = turns.get(latest);
                         const nativeTurn = row?.nativeTurn || Number(view?.regeneratedDshTurns?.[latest]) || latest;
@@ -217,10 +216,11 @@ function createStageSessionOwner(options) {
                             record.rejectedSend = session.promptError?.op === 'send' ? session.promptError.error?.message || 'send' : null;
                         }
                         if (running) record.rejectedSend = null;
-                        const attempt = running ? null : stageAttemptFailure(chat, view);
+                        if (cleared) store.dispatch({type:'SEND_RECOVERED',source});
                         const failure = record.rejectedSend || attempt?.error || null;
-                        const interrupted = !running && ((!row && record.lastRunning) || failure || attempt);
-                        if (interrupted && (!store.getSnapshot().interrupted || store.getSnapshot().pending.error !== (failure || 'cancelled'))) {
+                        const interrupted = !running && ((!cleared && !row && record.lastRunning) || failure || attempt);
+                        const after = store.getSnapshot();
+                        if (interrupted && (!after.interrupted || after.retryable !== !!attempt?.error || after.pending.error !== (failure || 'cancelled'))) {
                             store.dispatch({type: failure ? 'SEND_FAILED' : 'SEND_CANCELLED', source, error: failure, retryable: !!attempt?.error});
                         }
                     } else if (store.getSnapshot().source || view && !store.getSnapshot().empty) {
@@ -427,24 +427,23 @@ function createStageSessionOwner(options) {
             const valid = () => record.active && record.epoch === epoch && record.branch === branch && record.binding === binding;
             try { return !!(await hydrate(record,turn,valid)); } catch (_) { return false; }
         },
-        // the native conversation holds a window of recent events (its own 「加载更早」 pages);
-        // turns before it are not in the index at all. The backlog reaching its oldest turn pulls earlier pages, read-only,
-        // until an earlier turn is indexed or the history starts (a few pages per call). Their text then loads lazily
-        // like any other unloaded row (hydrateText).
-        hasOlder: id => records.get(id)?.binding?.session.getSnapshot()?.hasMore === true,
+        // Page the same Chat view that owns the turn index, not the native event window.
+        hasOlder: id => (records.get(id)?.historyFrom() ?? 0) > 0,
         async loadOlder(id) {
-            const record = records.get(id), session = record?.binding?.session;
-            if (!record || typeof session?.loadOlder !== 'function') return false;
-            const binding = record.binding, first = () => Math.min(...record.index.getSnapshot().keys());
+            const record = records.get(id);
+            if (!record || !options.readOlderHistory) return false;
+            const {binding, epoch, branch} = record;
+            const first = () => Math.min(...record.index.getSnapshot().keys());
             const before = first();
-            for (let page = 0; page < 4 && first() >= before; page++) {
-                if (!record.active || record.binding !== binding || session.getSnapshot()?.hasMore !== true) break;
-                await session.loadOlder();
-                // The chat target can publish a prepended page on the next frame.
-                await new Promise(resolve => setTimeout(resolve, 32));
-                if (record.active) record.reconcile();
+            for (let page = 0; page < 4; page++) {
+                const from = record.historyFrom();
+                if (from <= 0) break;
+                await options.readOlderHistory(id, from);
+                if (!record.active || record.binding !== binding || record.epoch !== epoch || record.branch !== branch) return false;
+                if (first() < before) return true;
+                if (record.historyFrom() >= from) break;
             }
-            return first() < before;
+            return false;
         },
         reconcile(id) {records.get(id)?.reconcile();},
         dispose() {
