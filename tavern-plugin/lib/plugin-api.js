@@ -153,7 +153,8 @@ function linkedRecordChange({ packId, figureId, release, identity } = {}) {
 export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
-  const pricingProviders = new Map(), galleryProviders = new Map(), mvuSettlementProviders = new Map()
+  const pricingProviders = new Map(), mvuSettlementProviders = new Map()
+  const galleryProviders = new Map()
   const damperQuestionProviders = new Map(), loaderOrigins = new Map()
   const settledHandlers = new Set(), removedHandlers = new Set(), mediaRemovedHandlers = new Set()
   const pictureObservers = new Set(), timelineHandlers = new Set(), castHandlers = new Set()
