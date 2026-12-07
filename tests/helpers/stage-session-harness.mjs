@@ -37,6 +37,7 @@ export function createStageTextIndex(helpers) {
       projections.set(turn,{version:2,turn,parts:[{kind:'markdown',text}],streaming})
     }
     const rows=[...projections.values()].map(p=>{
+      if(!p.body && !p.parts && p.text===undefined)return p
       const key=JSON.stringify([branchId,p]),hit=cache.get(p.turn)
       if(hit?.key===key)return hit.value
       const value={...p,body:p.body || roundBody(p.parts || [{kind:p.mode==='html'?'html':'markdown',text:p.text}],{branchId,turn:p.turn,streaming:!!p.streaming})}
