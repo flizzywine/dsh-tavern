@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
 				if (!isTavernCardPackArchive(file)) return await commitTavernCardFile(file, null, call, { report });
 				const staged = await previewTavernCardArchive(file, call, report);
 				let packDecisions = {};
-				if (staged.packs.length || staged.packNotices?.length) {
+				if (staged.packs.length || staged.packNotices?.length || staged.scriptPacks?.length) {
 					progress.close(); progress = null;
 					const way = await askTavernCardPackWay(file, staged);
 					if (!way) {
@@ -176,7 +176,7 @@ window.__ModuleLoader__.load({
 					report((globalThis.__dshTavernT?.("main.fb52e53d") ?? "等待输入密码…"));
 					return askTavernCardPassword(options);
 				});
-				return { uploadId, ...(password === undefined ? {} : { password }), card: preview.card, packs: preview.packs, packNotices: preview.packNotices };
+				return { uploadId, ...(password === undefined ? {} : { password }), card: preview.card, packs: preview.packs, packNotices: preview.packNotices, scriptPacks: preview.scriptPacks };
 			} catch (error) { await call("discardCardUpload", { uploadId }).catch(() => {}); throw error; }
 		}
 		/** Import a new upload, or commit an archive already uploaded for preview. */
@@ -185,7 +185,7 @@ window.__ModuleLoader__.load({
 			const uploadId = staged?.uploadId ?? await uploadTavernCardFile(file, report, call);
 			if (!staged) report((globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"));
 			try {
-				return await call("importCardUpload", { uploadId, name: file.name, ...(replacePath ? { replacePath } : {}), ...(staged?.password === undefined ? {} : { password: staged.password }), packDecisions: packDecisions || {}, previewed: Boolean(staged?.card), acceptMissingPacks: Boolean(staged?.packNotices?.length) });
+				return await call("importCardUpload", { uploadId, name: file.name, ...(replacePath ? { replacePath } : {}), ...(staged?.password === undefined ? {} : { password: staged.password }), packDecisions: packDecisions || {}, previewed: Boolean(staged?.card), acceptMissingPacks: Boolean(staged?.packNotices?.length), acceptScripts: Boolean(staged?.scriptPacks?.length) });
 			} catch (error) {
 				if (!staged) await call("discardCardUpload", { uploadId }).catch(() => {});
 				throw error;
@@ -453,13 +453,13 @@ window.__ModuleLoader__.load({
 							const reply = await rpc("importMobileCard", { ...args, preview: true });
 							const stage = reply.preview;
 							if (!stage) return reply;
-							const needsChoice = stage.packs.length || stage.packNotices?.length;
+							const needsChoice = stage.packs.length || stage.packNotices?.length || stage.scriptPacks?.length;
 							const way = needsChoice ? await askTavernCardPackWay(null, stage) : 'update';
 							if (!way) {
 								await rpc("importMobileCard", { id, discard: true });
 								throw Object.assign(new Error((globalThis.__dshTavernT?.("common.598c9bb5") ?? "已取消人物卡导入")), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
 							}
-							return rpc("importMobileCard", { ...args, previewed: true, acceptMissingPacks: Boolean(stage.packNotices?.length), packDecisions: tavernCardPackDecisions(stage.packs, way) });
+							return rpc("importMobileCard", { ...args, previewed: true, acceptMissingPacks: Boolean(stage.packNotices?.length), acceptScripts: Boolean(stage.scriptPacks?.length), packDecisions: tavernCardPackDecisions(stage.packs, way) });
 						}, name);
 						if (result.card) {
 							last = result.card;

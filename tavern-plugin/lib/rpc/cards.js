@@ -114,7 +114,7 @@ export function createCardHandlers(deps) {
       if (/\.zip$/i.test(archive.name) && !await cardArchiveExtension(archive.file)) return await importPackArchiveFile(archive.file)
       if (args?.discard) { await discardCardArchivePreview(archive.file); return {} }
       if (args?.preview) return { preview: await previewCardArchiveFile(archive.file, archive.name, { password: args.password }) }
-      return { card: await importCardArchiveFile(archive.file, archive.name, { password: args?.password, packDecisions: args?.packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, previewed: args?.previewed === true }) }
+      return { card: await importCardArchiveFile(archive.file, archive.name, { password: args?.password, packDecisions: args?.packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, acceptScripts: args?.acceptScripts === true, previewed: args?.previewed === true }) }
     },
     async importCard(args) {
       return { card: args?.replacePath ? await replaceCard(args.replacePath, { payload: args.payload }) : await importCard(args && args.payload) }
@@ -146,10 +146,10 @@ export function createCardHandlers(deps) {
           return { card: args?.replacePath ? await replaceCard(args.replacePath, { payload }) : await importCard(payload) }
         }
         if (args?.replacePath) {
-          if (/\.(charx|dshcard)$/i.test(name)) return { card: await replaceCard(args.replacePath, { file: upload.file, name, password: args.password, packDecisions, acceptMissingPacks: args.acceptMissingPacks === true, previewed: args.previewed === true }) }
+          if (/\.(charx|dshcard)$/i.test(name)) return { card: await replaceCard(args.replacePath, { file: upload.file, name, password: args.password, packDecisions, acceptMissingPacks: args.acceptMissingPacks === true, acceptScripts: args.acceptScripts === true, previewed: args.previewed === true }) }
           throw new Error('更新支持 PNG、JSON、CHARX 和 DSHCARD 人物卡')
         }
-        if (/\.(charx|dshcard)$/i.test(name)) return { card: await importCardArchiveFile(upload.file, name, { password: args?.password, packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, previewed: args?.previewed === true }) }
+        if (/\.(charx|dshcard)$/i.test(name)) return { card: await importCardArchiveFile(upload.file, name, { password: args?.password, packDecisions, acceptMissingPacks: args?.acceptMissingPacks === true, acceptScripts: args?.acceptScripts === true, previewed: args?.previewed === true }) }
         if (pluginImporter) return { card: await importPluginCardFile(upload.file, name) }
         throw new Error('无法识别的人物卡文件（需要 PNG、JSON、CHARX、DSH 人物卡 .dshcard，或装上能导入这种文件的插件）')
       }

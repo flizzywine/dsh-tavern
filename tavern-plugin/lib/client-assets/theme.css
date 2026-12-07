@@ -2690,6 +2690,10 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-card-update-request code { overflow-wrap: anywhere; font-size: 12px; margin-bottom: 8px; }
 .fork-card-update-request ul { margin: 0; padding-left: 18px; }
 .fork-card-update-removed li { padding: 2px 9px; border-radius: 999px; background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.fork-card-update-scripts-lead { margin: 0; color: var(--fork-ink-2); }
+.fork-card-update-scripts-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.fork-card-update-scripts-list li { display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--fork-radius); background: var(--fork-hover); }
+.fork-card-update-scripts-list span { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
 .fork-card-update-done { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 4px; text-align: center; }
 .fork-card-update-check { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--fork-accent-soft); color: var(--fork-accent); font-size: var(--fork-fs-title); }
 .fork-card-update-done strong { font-size: calc(var(--fork-fs-title) * 1.1); font-weight: 600; overflow-wrap: anywhere; }

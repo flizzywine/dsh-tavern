@@ -36,3 +36,13 @@ test('a PNG or JSON card is read in the browser; an archive is left to the serve
   await assert.rejects(api.readTavernCardUpdateMetadata({ name: 'big.json', size: 3 * 1024 * 1024 }), /更新时读取/)
   assert.deepEqual({ ...api.tavernCardPackDecisions(packs([]), 'merge') }, { a: 'merge', b: 'merge' })
 })
+
+test('import: the card\u2019s packs with program files are named with what they hold, and the button confirms them', () => {
+  const scriptPacks = [{ packId: 'a', title: '三角机构', scripts: { files: ['perform/award.html', 'perform/harm.html'], widgets: ['状态栏'] } }]
+  const shown = text(dialog({ mode: 'import', incoming: { name: '三角机构', version: '1.2.3' }, packs: [], scriptPacks, ready: true }))
+  assert.match(shown, /素材包里有程序1/)
+  assert.match(shown, /三角机构模组：状态栏程序文件：perform\/award\.html、perform\/harm\.html/)
+  assert.match(shown, /只导入你信任的卡/)
+  assert.match(shown, /确认导入$/)
+  assert.doesNotMatch(text(dialog({ mode: 'import', incoming: { name: '普通卡' }, packs: [], ready: true })), /程序|确认导入/)
+})

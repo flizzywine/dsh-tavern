@@ -23,14 +23,23 @@ function str(value) {
 const MAX_RELEASES = 20
 const COVER_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' }
 // An installed pack the card carries another version of: the player chooses 完全替换 (update) or, where the asset
-// library offers it, 增量更新 (merge). A pack with scripts is never installed from a card (the asset library asks).
-const packConflict = preview => preview.choices.includes('update') && !(preview.scriptRisk || []).length
-// What applies a preview without asking: an identical pack is left as it is, a new one installed; a pack with scripts
-// is never applied, and one that clashes with an installed version takes onConflict ('' leaves it to the player).
-const previewDecision = (preview, onConflict) => preview.choices.includes('noop') ? 'noop'
-  : (preview.scriptRisk || []).length ? ''
+// library offers it, 增量更新 (merge).
+const packConflict = preview => preview.choices.includes('update')
+// A pack with program files (the asset library's scriptRisk) is applied only when the player confirmed them in the
+// import dialog (acceptScripts), as the asset library's own install sheet asks.
+const packScripts = preview => (preview.scriptRisk || []).length > 0
+// What applies a preview: an identical pack is left as it is, a new one installed, and one that clashes with an
+// installed version takes onConflict ('' leaves it to the player); a changed pack with program files needs acceptScripts.
+const previewDecision = (preview, onConflict, acceptScripts = false) => preview.choices.includes('noop') ? 'noop'
+  : packScripts(preview) && !acceptScripts ? ''
     : preview.choices.includes('install') ? 'install'
       : packConflict(preview) ? onConflict : ''
+// The program files the import dialog names for one pack: the files (bundle-relative) and the 模组 they belong to.
+function packScriptSummary(preview) {
+  const rows = preview.scriptRisk || []
+  return { files: [...new Set(rows.map(row => String(row.path || '').replace(/^bundles\/[^/]+\//, '')).filter(Boolean))],
+    widgets: [...new Set(rows.map(row => row.widgetName).filter(Boolean))] }
+}
 
 
 // Card files in and out of the card library. pluginApi is a getter: it is built after the library.
@@ -124,19 +133,24 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       if (!library) { notices.push(packFailure(label, '素材库不可用，请启用素材库后重新导入')); continue }
       try {
         const preview = await inspectCardPack(library, zip, pack, archiveSha256)
-        if (previewDecision(preview, 'update')) ready.push({ pack, label, preview })
+        if (previewDecision(preview, 'update', true)) ready.push({ pack, label, preview })
         else {
           await cancelPack(library, preview)
-          notices.push(packFailure(label, (preview.scriptRisk || []).length ? '带脚本，请到素材库单独导入并确认脚本' : '与已有素材包冲突，请到素材库单独处理'))
+          notices.push(packFailure(label, '与已有素材包冲突，请到素材库单独处理'))
         }
       } catch (error) { notices.push(packFailure(label, packError(error))) }
     }
     return { library, ready, notices }
   }
-  async function installPacksInLibrary({ library, ready, notices }, { packDecisions = {}, packBackups } = {}) {
+  async function installPacksInLibrary({ library, ready, notices }, { packDecisions = {}, packBackups, acceptScripts = false } = {}) {
     for (const { pack, label, preview } of ready) {
       try {
-        const decision = previewDecision(preview, packDecisions[pack.id] || 'update')
+        const decision = previewDecision(preview, packDecisions[pack.id] || 'update', acceptScripts)
+        if (!decision) {
+          await cancelPack(library, preview)
+          notices.push(packFailure(label, '它带程序文件，导入时没有确认。再导入一次这张卡，在导入窗口里确认，就能装上'))
+          continue
+        }
         const kept = packBackups && packConflict(preview) ? { packId: pack.id, title: label, file: pack.id + '.zip' } : null
         if (kept) {
           await mkdir(packBackups.dir, { recursive: true })
@@ -144,7 +158,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
           // listed before it is replaced: putting back a version that was never replaced leaves it as it is.
           packBackups.list.push(kept)
         }
-        await library.applyImport({ inspectionId: preview.inspectionId, decision, expectedRevision: preview.expectedRevision })
+        await library.applyImport({ inspectionId: preview.inspectionId, decision, expectedRevision: preview.expectedRevision, ...(decision !== 'noop' && packScripts(preview) ? { acceptScriptRisk: true } : {}) })
         notices.push(...skinNotices(label, preview))
       } catch (error) {
         await cancelPack(library, preview)
@@ -167,11 +181,13 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const stage = await inspectCardPacks(zip, archive.packs, hash)
       const notices = [...stage.notices, ...stage.ready.flatMap(({label, preview}) => skinNotices(label, preview))]
       const packs = stage.ready.filter(({ preview }) => packConflict(preview)).map(({ pack, label, preview }) => ({ packId: pack.id, title: label, choices: preview.choices, removed: preview.removed || [] }))
+      const scriptPacks = stage.ready.filter(({ preview }) => previewDecision(preview, 'update') === '').map(({ pack, label, preview }) => ({ packId: pack.id, title: label, scripts: packScriptSummary(preview) }))
       const timer = setTimeout(() => { void discardCardArchivePreview(file) }, 15 * 60000).unref()
       preparedPacks.set(file, { ...stage, hash, timer, authentication: zip.authentication })
       return { card: { name: str(data.name), version: str(data.character_version).trim(), ...(coverBytes ? { cover: 'data:' + coverType + ';base64,' + coverBytes.toString('base64') } : {}),
         ...(archive.textAssets ? { textAssets: archive.textAssets } : {}),
         ...(archive.storyGraph?.graph ? { storyGraph: { id: archive.storyGraph.graph.id, title: archive.storyGraph.graph.title, nodeCount: archive.storyGraph.graph.nodes.length } } : {}) }, packs,
+        ...(scriptPacks.length ? { scriptPacks } : {}),
         ...(archive.base ? { base: archive.base } : {}),
         ...(notices.length ? { packNotices: notices } : {}) }
     } finally { await zip.close() }
@@ -230,7 +246,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     return notices
   }
   // Apply a parsed archive to the library using the same staging and pack decisions as preview.
-  async function installArchive({ file, name, zip: openedZip, archive, archiveSha256, existing }, { replacePath, pluginChoices, packDecisions, packBackups, keepEdits, acceptMissingPacks, previewed, purpose }) {
+  async function installArchive({ file, name, zip: openedZip, archive, archiveSha256, existing }, { replacePath, pluginChoices, packDecisions, packBackups, keepEdits, acceptMissingPacks, acceptScripts, previewed, purpose }) {
     const migration = purpose === 'migration'
     const zip = await completeUpdateArchive(openedZip, archive)
     const stage = preparedPacks.get(file)
@@ -245,7 +261,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     const prepared = duplicate ? null : prepareImportedCard(cardImportFromCard({ card: archive.card, resolve: archive.resolve, name }), keepEdits)
     if (stage) { preparedPacks.delete(file); clearTimeout(stage.timer) }
     const staged = stage || await inspectCardPacks(zip, archive.packs, archiveSha256)
-    const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups }), ...await dependencyNotices(archive.dependencies)]
+    const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups, acceptScripts: acceptScripts === true }), ...await dependencyNotices(archive.dependencies)]
     if (duplicate) {
       if (archive.kind === 'charx') {
         const { extras } = collectCardAssets(archive.card, archive.resolve)
@@ -618,7 +634,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
         await cardPlugins.disable({ cardPath: target, plugins })
         await castAssets.replaceManifest(target, null)
         const card = input.file
-          ? await cardArchives.restore(input.file, input.name, { password: input.password, replacePath: target, pluginChoices: choices, packDecisions: input.packDecisions, acceptMissingPacks: input.acceptMissingPacks, previewed: input.previewed, packBackups: { dir: path.join(dir, 'packs'), list: record.packs }, keepEdits })
+          ? await cardArchives.restore(input.file, input.name, { password: input.password, replacePath: target, pluginChoices: choices, packDecisions: input.packDecisions, acceptMissingPacks: input.acceptMissingPacks, acceptScripts: input.acceptScripts, previewed: input.previewed, packBackups: { dir: path.join(dir, 'packs'), list: record.packs }, keepEdits })
           : await importCard(input.payload, { replacePath: target, keepEdits })
         // The card's own bubble settings maintain an entry of its world book (the archive import syncs it too).
         if (!input.file) await syncBubbles(target)
