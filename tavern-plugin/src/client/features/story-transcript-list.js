@@ -470,7 +470,8 @@ function createTavernStoryTranscriptFeature(deps) {
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-hide' + (row.hidden ? ' is-hidden' : ''),
 				'data-hidden': row.hidden ? 'true' : undefined, 'aria-pressed': row.hidden ? 'true' : 'false',
 				disabled: Boolean(busy) || props.running === true, 'aria-label': hideLabel, onClick: toggleHidden },
-				h(StoryVisibilityIcon, { hidden: row.hidden })))
+				h(StoryVisibilityIcon, { hidden: row.hidden }),
+				row.hidden ? h('span', { className: 'dsh-tavern-story-row-hide-label' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null))
 		const forkButton = row.role === 'assistant' ? h(DshUi.Tooltip, { label: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), side: 'bottom' },
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-fork', disabled: Boolean(busy) || props.running === true,
 				'aria-label': (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), onClick: fork }, h(DshUi.IconBranchOutlineRegular, null))) : null

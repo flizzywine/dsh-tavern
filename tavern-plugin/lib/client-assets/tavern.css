@@ -123,13 +123,64 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-story-floor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 18px; }
 .dsh-tavern-story-floor-no { color: var(--dsw-alias-label-secondary); font-weight: 600; }
 .dsh-tavern-story-floor-tag { padding: 0 6px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-tavern-story-hidden-tag { color: var(--dsw-alias-label-secondary); border: 1px dashed var(--dsw-alias-border-l2); background: transparent; }
-.dsh-tavern-story-hidden > .dsh-tavern-user-bubble, .dsh-tavern-story-hidden > .dsh-tavern-story-body { opacity: .52; transition: opacity .15s ease; }
-.dsh-tavern-story-hidden:hover > .dsh-tavern-user-bubble, .dsh-tavern-story-hidden:hover > .dsh-tavern-story-body { opacity: .78; }
-.dsh-tavern-story-hidden > .dsh-tavern-user-bubble { outline: 1px dashed var(--dsw-alias-border-l2); }
+.dsh-tavern-story-hidden-tag { color: #b45309; border: 1px dashed rgba(217, 119, 6, .52); background: rgba(217, 119, 6, .12); font-weight: 600; }
+[data-ds-dark-theme] .dsh-tavern-story-hidden-tag { color: #fbbf24; border-color: rgba(245, 158, 11, .48); background: rgba(245, 158, 11, .16); }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble,
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-story-body { opacity: .44; filter: grayscale(.85); transition: opacity .15s ease, filter .15s ease; }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden:hover > .dsh-tavern-user-bubble,
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden:hover > .dsh-tavern-story-body { opacity: .72; filter: grayscale(.45); }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble {
+  border: 1.5px dashed rgba(180, 83, 9, .5);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(180, 83, 9, .06) 8px 16px);
+  box-shadow: none;
+}
+.dsh-tavern-story-floor.dsh-tavern-story-hidden > .dsh-tavern-story-body {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px dashed rgba(180, 83, 9, .38);
+  border-left: 3px dashed rgba(180, 83, 9, .68);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(180, 83, 9, .05) 8px 16px);
+}
+[data-ds-dark-theme] .dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble {
+  border-color: rgba(251, 191, 36, .46);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(251, 191, 36, .08) 8px 16px);
+}
+[data-ds-dark-theme] .dsh-tavern-story-floor.dsh-tavern-story-hidden > .dsh-tavern-story-body {
+  border-color: rgba(251, 191, 36, .34);
+  border-left-color: rgba(251, 191, 36, .64);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(251, 191, 36, .06) 8px 16px);
+}
 .dsh-tavern-story-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; min-height: 24px; color: var(--dsw-alias-label-tertiary); font-size: 12px; --story-actions-opacity: 0; }
 .dsh-tavern-story-row-actions > :not(.dsh-tavern-story-turn-footer) { opacity: var(--story-actions-opacity); transition: opacity .15s ease; }
-.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] { opacity: 1; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] {
+  opacity: 1;
+  width: auto;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, .44);
+  background: rgba(217, 119, 6, .13);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"]:hover:not(:disabled) {
+  background: rgba(217, 119, 6, .22);
+  border-color: rgba(217, 119, 6, .64);
+  color: #92400e;
+}
+[data-ds-dark-theme] .dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] {
+  border-color: rgba(245, 158, 11, .46);
+  background: rgba(245, 158, 11, .16);
+  color: #fbbf24;
+}
+[data-ds-dark-theme] .dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"]:hover:not(:disabled) {
+  background: rgba(245, 158, 11, .26);
+  border-color: rgba(245, 158, 11, .68);
+  color: #fde68a;
+}
+.dsh-tavern-story-row-hide-label { white-space: nowrap; }
 .dsh-tavern-story-floor > .dsh-tavern-story-row-actions { justify-content: flex-start; }
 .dsh-tavern-story-transcript-row:hover .dsh-tavern-story-row-actions, .dsh-tavern-story-row-actions:focus-within, .dsh-tavern-story-row-actions:has(.dsh-tavern-message-select, .dsh-tavern-illustration-instructions), .dsh-tavern-story-row-actions[data-story-latest-actions] { --story-actions-opacity: 1; }
 .dsh-tavern-story-row-actions > .dsh-tavern-illustration-instructions { order: 1; }

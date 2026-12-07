@@ -350,10 +350,12 @@ test('story-transcript-reader 透出并归一化隐藏状态，列表按钮位�
   const assistantHideBtn = assistantRow.querySelector('.dsh-tavern-story-row-hide')
   assert.equal(assistantHideBtn.getAttribute('aria-pressed'), 'true')
   assert.equal(assistantHideBtn.getAttribute('data-hidden'), 'true')
+  assert.equal(assistantHideBtn.querySelector('.dsh-tavern-story-row-hide-label')?.textContent, '已隐藏')
 
   // 点击用户消息的隐藏按钮：应调用 setMessageHidden(hidden: true) 并广播 dsh-tavern-story-mutated
   const userHideBtn = userRow.querySelector('.dsh-tavern-story-row-hide')
   assert.equal(userHideBtn.getAttribute('aria-pressed'), 'false')
+  assert.equal(userHideBtn.querySelector('.dsh-tavern-story-row-hide-label'), null)
   assert.match(userHideBtn.getAttribute('aria-label'), /#0/)
   assert.match(assistantHideBtn.getAttribute('aria-label'), /#1/)
   await act(async () => { userHideBtn.click() })
