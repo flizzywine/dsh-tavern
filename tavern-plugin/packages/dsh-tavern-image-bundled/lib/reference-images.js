@@ -352,8 +352,7 @@ function filterNonOverlapping(matches, entityKey, onAmbiguous) {
   for (const match of matches) {
     if (last && match.position < last.end) {
       if (match.position === last.position && match.end === last.end && match[entityKey] !== last[entityKey]) {
-        if (onAmbiguous) onAmbiguous(match)
-        else if (!accepted.some(item => item[entityKey] === match[entityKey])) accepted.push(match)
+        onAmbiguous(match)
       }
       continue
     }
@@ -461,7 +460,15 @@ function legacySubjects(text, lib) {
         .filter(match => preceding(match.position) === row.person && !NOT_WORN.test(sentenceAt(plain, match.position)))
         .sort((a, b) => a.position - b.position || b.end - a.end)
       const seenOutfits = new Set()
-      const selected = filterNonOverlapping(named, 'outfit').filter(m => !seenOutfits.has(m.outfit) && (seenOutfits.add(m.outfit), true))
+      const selected = []
+      for (const match of named) {
+        // A repeated alias must not block a new outfit at the same position.
+        if (seenOutfits.has(match.outfit)) continue
+        const prior = selected.at(-1)
+        if (prior && match.position < prior.end && (match.position !== prior.position || match.end !== prior.end)) continue
+        selected.push(match)
+        seenOutfits.add(match.outfit)
+      }
       const choice = unique(selected, '画面中的服装：' + displayName(row.person))
       if (choice) { row.explicit = true; row.outfit = choice.outfit; row.outfitPosition = choice.position }
     }

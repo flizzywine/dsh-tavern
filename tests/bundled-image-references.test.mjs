@@ -141,6 +141,16 @@ test('legacy outfits follow exact named costume, then current/default only witho
   assert.equal(resolveOutfit(macro({ name: 'Alice' }) + ' ' + macro({ name: 'Old Dress', upperBody: 'visible' })), 'dress')
 })
 
+test('a repeated outfit alias does not hide a conflicting outfit mention', () => {
+  const defs = { characters: [{ id: 'lin', name: '林月', outfits: [
+    { id: 'robe', name: '红袍', match: '青色制服' },
+    { id: 'uniform', name: '青色' },
+  ] }] }
+  const resolve = text => resolveImageReferences({ definitions: defs, text })
+  assert.equal(resolve('林月穿着青色制服。').subjects[0].outfitId, 'robe')
+  assert.throws(() => resolve('林月穿着红袍，青色制服。'), code('REFERENCE_ID_AMBIGUOUS'))
+})
+
 test('text-only shared costumes expose descriptions to planning and map body/back fields into actual compilation', async () => {
   const { compileChannelJob, expandRosterCalls } = await import('../tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js')
   const defs = definitions()
