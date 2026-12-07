@@ -265,9 +265,10 @@ export function registerTurnLifecycleHooks({
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
-    if (['story', 'script'].includes(mode) && await writingPreparation?.forGame(agent.session.id)) {
+    const pureWriter = ['story', 'script'].includes(mode) ? await writingPreparation?.forGame(agent.session.id) : null
+    if (pureWriter) {
       return hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
-        sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter: true,
+        sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
         fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
       }))
     }

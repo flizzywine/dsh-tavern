@@ -604,14 +604,15 @@ export function createNativePlayOrchestrationStrategy(options) {
       throw error
     }
     options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
-    let projected = projectPureWritingRequest(request, { context, injection, frame })
+    const allowSubmitStory = staged.pureWriter.keepSubmitStory !== false
+    let projected = projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory })
     const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
     if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
     const passbackMessages = projectDeepSeekThinkingPassback(projected.messages, projected)
     if (passbackMessages !== projected.messages) projected = Object.assign({}, projected, { messages: passbackMessages })
     const thinkingMessages = projectAnthropicPriorThinking(projected.messages)
     if (thinkingMessages !== projected.messages) projected = Object.assign({}, projected, { messages: thinkingMessages })
-    if (staged.storyOutputToolCall === true && projected.tools?.some(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)) {
+    if (allowSubmitStory && staged.storyOutputToolCall === true && projected.tools?.some(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)) {
       const submitPrompt = staged.storyToolThinking === true
         ? STORY_SUBMIT_PROMPT_STRICT.replace('</output_method>', STORY_SUBMIT_THINK_NOTE + '\n</output_method>')
         : STORY_SUBMIT_PROMPT_STRICT
@@ -817,7 +818,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       ...assembly,
       sections: pureWritingFixedSections(input.fixedSystemSections || []),
       contexts: [],
-      tools: pureWritingTools(input.toolDefinitions ?? assembly.tools)
+      tools: pureWritingTools(input.toolDefinitions ?? assembly.tools, { allowSubmitStory: input.pureWriter.keepSubmitStory !== false })
     })
     const mode = await options.modeFor(input.sessionId)
     const visible = new Set(await options.visibleTools(input.sessionId))
