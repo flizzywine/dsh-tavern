@@ -44,6 +44,11 @@ function parseBubbles(text, streaming, {callSpeaker} = {}) {
         // Calls omit identity; complete the same wire line before the one shared parser reads it.
         if (callSpeaker) line = "@bubble:" + (callSpeaker.handle || "") + "|" + (callSpeaker.name || "") + "|" + line;
         line = stripBubbleCodeQuote(line);
+        // The variant field is positional and never holds a bracket; a bracket there means the model skipped it
+        // (`@bubble:h|name|[text]|[voice]`). The line is rejected whole, like any unparsable line, so no field is read from the wrong place.
+        // The same holds past the voice text: a field after `|[voice]` is not part of the format.
+        const misplaced = /^\s*@bubble\s*[:：]\s*[^|｜\n]*[|｜][^|｜\n]*[|｜]\s*\[/.test(line) || /^\s*@bubble\s*[:：][^\n]*\]\s*[|｜]\s*\[[^\]\n]*\]\s*[|｜]\s*[^\s|｜]/.test(line);
+        if (misplaced) { const text = bubbleFallbackText(line); if (text) buffer.push(text); return; }
         // A fifth field opts into voice text, even before its closing bracket arrives.
         const voiceLine = /^\s*@bubble-voice/.test(line) || /^\s*@bubble\s*[:：]\s*[^|｜\n]*[|｜][^|｜\n]*[|｜][^|｜\n]*[|｜]\s*\[[^\]\n]*\]\s*[|｜]/.test(line);
         // Body models sometimes close a complete voice field with one more
