@@ -3303,8 +3303,9 @@ function fdHoldChargeLabel(mode, pctNum) {
   return globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceDice3d.81e496d9", { p0: pctNum }) : (`蓄力 ${pctNum}% · 松手甩投`)
 }
 
-function fdCreateHoldCharge({ mode, isDisabled, getStage, onTrigger, onStart, onProgress, onCleanup, minPct = 0 }) {
+function fdCreateHoldCharge({ mode, getMode, isDisabled, getStage, onTrigger, onStart, onProgress, onCleanup, minPct = 0 }) {
   const s = { timer: 0, raf: 0, downAt: 0, charging: false, pointerHandled: false }
+  const readMode = () => (typeof getMode === "function" ? getMode() : mode)
   const nowMs = () => (typeof performance !== "undefined" ? performance.now() : Date.now())
   const clearTimers = () => {
     if (s.timer) { clearTimeout(s.timer); s.timer = 0 }
@@ -3324,7 +3325,7 @@ function fdCreateHoldCharge({ mode, isDisabled, getStage, onTrigger, onStart, on
       s.charging = true
       if (onStart) onStart()
       const stg = getStage && getStage()
-      if (stg && typeof stg.startButtonCharge === "function") stg.startButtonCharge(mode)
+      if (stg && typeof stg.startButtonCharge === "function") stg.startButtonCharge(readMode())
       tick()
     }, FD_HOLD_THRESHOLD_MS)
     return true
@@ -3336,7 +3337,7 @@ function fdCreateHoldCharge({ mode, isDisabled, getStage, onTrigger, onStart, on
     const power = wasCharging ? Math.min(1, Math.max(0.18, (elapsed - FD_HOLD_THRESHOLD_MS) / FD_HOLD_FULL_MS)) : 0
     const stg = getStage && getStage()
     if (stg) stg.pendingChargePower = power
-    if (typeof onTrigger === "function") onTrigger(mode, power)
+    if (typeof onTrigger === "function") onTrigger(readMode(), power)
   }
   const onCancel = () => {
     if (!s.downAt && !s.charging) return
@@ -3349,7 +3350,7 @@ function fdCreateHoldCharge({ mode, isDisabled, getStage, onTrigger, onStart, on
   }
   const onClick = e => {
     if (s.pointerHandled) { s.pointerHandled = false; if (e && typeof e.preventDefault === "function") e.preventDefault(); return }
-    if (!(isDisabled && isDisabled()) && typeof onTrigger === "function") onTrigger(mode, 0)
+    if (!(isDisabled && isDisabled()) && typeof onTrigger === "function") onTrigger(readMode(), 0)
   }
   return { state: s, clearTimers, onPointerDown, onPointerUp, onCancel, onClick }
 }
@@ -3416,10 +3417,10 @@ function useFdHoldCharge(options) {
   const ctrlRef = useRef(null)
   if (!ctrlRef.current) {
     ctrlRef.current = fdCreateHoldCharge({
-      mode, minPct: 5,
+      getMode: () => optsRef.current.mode, minPct: 5,
       isDisabled: () => Boolean(optsRef.current.disabled),
       getStage: () => optsRef.current.stageRef && optsRef.current.stageRef.current,
-      onTrigger: (m, p) => { if (typeof optsRef.current.onTrigger === "function") optsRef.current.onTrigger(optsRef.current.mode, p) },
+      onTrigger: (m, p) => { if (typeof optsRef.current.onTrigger === "function") optsRef.current.onTrigger(m, p) },
       onStart: () => setCharging(true),
       onProgress: p => setChargePct(p),
       onCleanup: () => { setCharging(false); setChargePct(0) }

@@ -162,7 +162,7 @@ function readAnswerNum(answers, key, fields) {
   if (entry === undefined || entry === null) return NaN
   if (typeof entry === 'number') return entry
   for (const f of fields) {
-    if (entry[f] !== undefined) { const n = Number(entry[f]); return Number.isFinite(n) ? n : NaN }
+    if (entry[f] !== undefined && entry[f] !== null) { const n = Number(entry[f]); return Number.isFinite(n) ? n : NaN }
   }
   return NaN
 }

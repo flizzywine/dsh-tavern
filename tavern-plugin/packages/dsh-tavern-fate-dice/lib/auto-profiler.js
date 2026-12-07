@@ -205,7 +205,8 @@ function readHistory(history) {
   for (const item of pickArray(history, ['turns', 'items']).slice(-3)) {
     if (!item || typeof item !== 'object') continue
     const text = clip(item.text || item.content || item.output || item.reply || '', HISTORY_ITEM_CHARS)
-    if (text) lines.push(`[第${item.turn ?? item.index ?? '?'}轮] ${text}`)
+    const turn = item.turn ?? item.index
+    if (text) lines.push(`[第${turn || '?'}轮] ${text}`)
   }
   return { turns: lines.length, text: clip(lines.join('\n'), 820) }
 }

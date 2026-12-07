@@ -906,7 +906,7 @@ export function createPlotCompassService({
       const rawModelText = str(runResult?.text || '')
       const extractedSuggestions = extractBrainstormSuggestionsFromReply(rawModelText, { card: ctxData.card, playerName: ctxData.playerName })
       const scopeApplied = submitted ? submitted.targetScope : ''
-      const scopeLabel = PLOT_COMPASS_GOAL_HORIZON_LABELS[scopeApplied] || '全部层级'
+      const scopeLabel = scopeApplied === 'shortTerm' ? '今期' : scopeApplied === 'midTerm' ? '中期' : scopeApplied === 'longTerm' ? '长期' : '全部层级'
       const assistantText = cleanBrainstormReplyText(rawModelText)
         || (submitted ? `已根据我们的讨论为你更新「${scopeLabel}」路线卡片，你可以在下方查看或直接点亮使用。` : '')
       if (!assistantText) throw submissionError || new Error('剧情罗盘脑暴助手未返回有效回复，请重试')
@@ -1215,7 +1215,7 @@ export function createPlotCompassService({
     if (!id) throw new Error('请先打开游玩会话')
     const record = await store.readGame(id)
     if (!isPlotCompassEnabled(record)) throw new Error('剧情罗盘已关闭，请先开启')
-    const extra = typeof transform === 'function' ? await transform.prepare?.(record) : undefined
+    const extra = typeof transform === 'function' ? undefined : await transform.prepare?.(record)
     const applyFn = typeof transform === 'function' ? transform : transform.apply
     const saved = await store.updateGame(id, current => {
       if (!isPlotCompassEnabled(current)) throw new Error('剧情罗盘已关闭，请先开启')
