@@ -55,7 +55,7 @@ export const PROMPT_PROSE = Object.freeze({
   p024: "Variants: ",
   p025: "none",
   p026: "These speaker entries were added or changed after the speaker roster above was written; treat them as roster entries, each replacing any earlier entry for the same speaker.\n",
-  p023: "- Fields: handle identifies the speaker; name is their displayed name; variant selects the expression, mood or pose shown on stage; text is their words.",
+  p023: "- Fields: handle identifies the speaker; name is their displayed name; variant selects the expression, mood or pose shown on stage; text is their words. Every line carries all four fields in this order, each separated by `|`; a speaker with no variant options keeps the variant field empty, as in `@bubble:niangao|年糕||[喵～]`.",
 })
 
 export const BUBBLE_MOOD_GROUPS = moods
