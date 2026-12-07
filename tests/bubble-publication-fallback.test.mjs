@@ -3,11 +3,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from './fixtures/client-vm.mjs'
+import {clientI18nSource} from './helpers/client-i18n-source.mjs'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+// Slice the readable sources: the shipped client bundle is minified per fragment.
+const source = (await Promise.all(['../tavern-plugin/src/client/ui/error-center.js', '../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js'].map(path => readFile(new URL(path, import.meta.url), 'utf8')))).join('\n')
 const fragment = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 
 test('气泡渲染抛错时退回普通 Markdown，正文不消失', async t => {
@@ -27,7 +29,7 @@ test('气泡渲染抛错时退回普通 Markdown，正文不消失', async t => 
     tavernErrorHub: { report: (label, error) => reports.push([label, error.message]) },
     BubblePublication() { throw new Error('bubble failed') },
     TavernColoredMarkdown: props => React.createElement('p', { id: 'story' }, props.text) })
-  vm.runInContext(fragment('let tavernStageBoundaryClass = null', '\n\t\t}\n') + '\n\t\t}', context)
+  vm.runInContext(clientI18nSource + fragment('let tavernStageBoundaryClass = null', '\n\t\t}\n') + '\n\t\t}', context)
   const Safe = vm.runInContext(fragment('function bubbleProseText(', 'let bubblePublicationMemo') + '; BubbleSafePublication', context)
   root = createRoot(document.getElementById('root'), { onCaughtError() {} })
   await act(() => root.render(React.createElement(Safe, { text: '她走进客舱。', sessionId: 's', voiceScope: '2:0' })))
@@ -59,7 +61,7 @@ test('舞台关闭时 @bubble 行仍渲染为气泡（不显示原始标记）�
     tavernErrorHub: { report() {} },
     BubblePublication: props => { seen.push(props.staged); return React.createElement('div', { id: 'bubbles' }, props.text) },
     TavernColoredMarkdown: props => React.createElement('p', { id: 'story' }, props.text) })
-  vm.runInContext(fragment('let tavernStageBoundaryClass = null', '\n\t\t}\n') + '\n\t\t}', context)
+  vm.runInContext(clientI18nSource + fragment('let tavernStageBoundaryClass = null', '\n\t\t}\n') + '\n\t\t}', context)
   const Safe = vm.runInContext(fragment('function bubbleProseText(', 'let bubblePublicationMemo') + '; BubbleSafePublication', context)
   root = createRoot(document.getElementById('root'))
   await act(() => root.render(React.createElement(Safe, { text: '@bubble:kaguya|辉夜|喜悦|[好耶]', sessionId: 's', voiceScope: '2:0' })))

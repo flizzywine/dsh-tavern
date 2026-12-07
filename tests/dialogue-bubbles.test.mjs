@@ -1,4 +1,5 @@
 import {withVoiceCues} from './helpers/voice-cues-source.mjs'
+import {clientI18nSource} from './helpers/client-i18n-source.mjs'
 // tagged English defaults; retain protocol, payload, cache and budget assertions.
 // historical vocabulary is fixture data, not a runtime default.
 // include source literally, without String.replace replacement-token expansion.
@@ -9,6 +10,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
+import {createRequire} from 'node:module'
+const require = createRequire(import.meta.url), shared = require('../tavern-plugin/shared/figure-auto-color.cjs')
 import moods from '../tests/fixtures/legacy-dialogue-moods.json' with { type: 'json' }
 import { syncDialogueBubbleWorldbook, readDialogueBubblePlacement, bubbleInstructionPreview, bubbleInjection } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 
@@ -150,15 +153,16 @@ test('placement reports live fields, preserves untouched fields, moves across bo
   await assert.rejects(syncDialogueBubbleWorldbook(books, cardSource.cardPath, { enabled: true, injection: { placement: { book: 'standalone:unbound' } } }), /不在本卡绑定列表/)
   assert.deepEqual(await Promise.all([cardSource, standaloneSource].map(source => books.export(source))), before)
 })
-test('a figure without any face shows its name initial; unknown speakers and pending or failed leases stay empty', async () => {
+test('a speaker without any face shows its name initial on its saved colour; a pending or failed lease stays empty', async () => {
   const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
   const start = source.indexOf('function bubbleMediaDescriptor'), end = source.indexOf('// Transcript avatars are body text',start)
+  const colorStart = source.indexOf('function bubbleColor('), colorEnd = source.indexOf('\n// Per-session bubble settings', colorStart)
   const avatarStart = source.indexOf('function BubbleAvatar(props)')
   const rowEnd = source.indexOf('\nfunction ',source.indexOf('function BubbleRow(props)')+1)
   const context = {React:{createElement:(type,props,...children) => ({type,props,children}),useRef:value => ({current:value}),useState:value => [value,() => {}],useEffect() {},useSyncExternalStore:(subscribe,get) => get()},
-    bubbleMoodBadge:() => null,PackImage:() => {},Spinner:() => {},bubbleMood:() => null,bubbleMoodList:() => [],bubbleColor:() => '#888',useFigureTextContrast() {},useBubbleMedia:() => null,
+    bubbleMoodBadge:() => null,PackImage:() => {},Spinner:() => {},bubbleMood:() => null,bubbleMoodList:() => [],...require('../tavern-plugin/shared/figure-auto-color.cjs'),useFigureTextContrast() {},useBubbleMedia:() => null,
     bubbleViewport:{watch() {}},bubbleCharacter:(config,segment) => config.characters.find(row => row.alias === segment.alias),bubbleDisplayName:segment => segment.name}
-  vm.runInNewContext(source.slice(start,end)+source.slice(avatarStart,rowEnd)+'\n;this.avatar = BubbleAvatar;this.row = BubbleRow',context)
+  vm.runInNewContext(clientI18nSource+source.slice(colorStart,colorEnd)+source.slice(start,end)+source.slice(avatarStart,rowEnd)+'\n;this.avatar = BubbleAvatar;this.row = BubbleRow',context)
   const rowOf = (alias, name, characters, temporarySpeakerColors) => context.row({sessionId:'s',segment:{alias,name,text:'…'},config:{characters,temporarySpeakerColors}})
   const avatarOf = (...args) => rowOf(...args).children[0].children[0].props
   const faceless = {alias:'figure-7c1',name:'新来客'}, faced = {alias:'figure-2b9',name:'白井',avatarMedia:{default:{identity:'face'}}}
@@ -168,31 +172,36 @@ test('a figure without any face shows its name initial; unknown speakers and pen
     assert.equal(result.props['aria-hidden'],true)
     assert.match(result.props.className,/avatar-ph/)
   }
-  for (const props of [avatarOf('figure-2b9','白井',[faced]),avatarOf('stranger','路人甲',[faceless])]) {
-    const result = context.avatar(props)
-    assert.doesNotMatch(result.props.className,/avatar-ph/)
-    assert.equal(result.children[0],null)
-  }
+  const faceProps = avatarOf('figure-2b9','白井',[faced]), face = context.avatar(faceProps)
+  assert.doesNotMatch(face.props.className,/avatar-ph/)
+  assert.equal(face.children[0],null)
   const saved = {stranger:'#a3508d', 'figure-7c1':'#a3508d'}
-  assert.equal(rowOf('stranger','路人甲',[faceless],saved).props.style['--bubble-color'],saved.stranger)
+  assert.equal(rowOf('stranger','Raven',[faceless],saved).props.style['--bubble-color'],saved.stranger)
   assert.equal(rowOf('another','路人乙',[faceless],saved).props.style['--bubble-color'],'var(--fork-figure-fallback)')
   assert.equal(rowOf('figure-7c1','新来客',[{...faceless,color:'#3e6daf'}],saved).props.style['--bubble-color'],'#3e6daf')
+  // a speaker the card does not list is faceless too: same glyph, colour comes from the save's handle map
+  const stranger = context.avatar(avatarOf('stranger','Raven',[faceless],saved))
+  assert.equal(stranger.children[0],'R')
+  assert.equal(stranger.props.style.background,saved.stranger)
+  assert.equal(stranger.props.style.color,shared.figureInkOn(stranger.props.style.background))
+  assert.equal(context.avatar(avatarOf('stranger','Raven',[faceless],saved)).props.style.background,stranger.props.style.background)
   const loading = context.avatar({name:'白井',media:{loading:true}})
   assert.equal(loading.children[0].type,context.Spinner)
   const image = context.avatar({name:'白井',media:{src:'test.png'},zoomable:true})
   assert.equal(image.type,'button')
   assert.equal(image.children[0].type,context.PackImage)
 })
-test('bubbleColor resolves figure colour, temporary speaker colour, and fallback token', async () => {
+test('bubbleColor resolves figure colour or an own temporary speaker colour', async () => {
   const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/bubbles.js', import.meta.url), 'utf8')
   const start = source.indexOf('function bubbleColor(')
   assert.notEqual(start, -1, 'bubbles.js defines bubbleColor')
   const end = source.indexOf('\n// Per-session bubble settings', start)
   const bubbleColor = vm.runInNewContext(source.slice(start, end) + '\n;bubbleColor', {})
   assert.equal(bubbleColor({color:'#3e6daf'}), '#3e6daf')
-  assert.equal(bubbleColor({}), 'var(--fork-figure-fallback)')
-  assert.equal(bubbleColor(null), 'var(--fork-figure-fallback)')
-  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'stranger'), '#a3508d')
-  assert.equal(bubbleColor({alias:'stranger'}, {stranger:'#a3508d'}, 'stranger'), 'var(--fork-figure-fallback)')
-  assert.equal(bubbleColor(null, {stranger:'#a3508d'}, 'other'), 'var(--fork-figure-fallback)')
+  assert.equal(bubbleColor(null), undefined)
+  const colors = {stranger:'#a3508d'}
+  assert.equal(bubbleColor(null, colors, 'stranger'), colors.stranger)
+  assert.equal(bubbleColor({alias:'stranger'}, colors, 'stranger'), undefined)
+  assert.equal(bubbleColor(null, colors, 'other'), undefined)
+  assert.equal(bubbleColor(null, Object.create(colors), 'stranger'), undefined)
 })
