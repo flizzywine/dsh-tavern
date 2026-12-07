@@ -106,7 +106,12 @@ export function createPluginBodyRegeneration(deps) {
         : timeline.inspect({ chat: original }).checkpointCount ? original.timeline?.checkpoints?.at(-1) : null
       if (!checkpoint || Number(checkpoint.turn) !== Number(oldTurn)) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '找不到本轮开始前的可靠状态快照')
       const beforeChat = checkpoint.before !== undefined ? { ...clone(original), ...clone(checkpoint.before) }
-        : await chats.readRevision(chatId, checkpoint.beforeRevision)
+        : checkpoint.beforeRevision > 0
+          ? await chats.readRevision(chatId, checkpoint.beforeRevision).catch(cause => {
+              if (cause?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return undefined
+              throw cause
+            })
+          : undefined
       if (!beforeChat || beforeChat.id !== chatId) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '本轮起点快照已不可读取')
       const card = await chats.readCard(original)
       if (!card) throw new Error('人物卡不可读取')

@@ -527,9 +527,52 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
   async function prepareRollbackIntent(chat, intent) {
     const target = storyTimeline.rollbackTarget({ chat })
     if (target === null) return intent
-    const beforeChat = await readChatRevision(chat.id, target.beforeRevision)
-    if (beforeChat === undefined) throw new Error('找不到剧情 checkpoint 对应的历史 Chat revision: ' + target.beforeRevision)
+    const beforeChat = target.beforeRevision > 0 ? await readChatRevision(chat.id, target.beforeRevision) : undefined
+    if (beforeChat === undefined) {
+      throw Object.assign(new Error('找不到剧情 checkpoint 对应的历史 Chat revision: ' + target.beforeRevision), {
+        code: 'DSH_TAVERN_REVISION_NOT_FOUND',
+        beforeRevision: target.beforeRevision
+      })
+    }
     return Object.assign({}, intent, { beforeChat })
+  }
+
+  async function buildRegenerationLegacyBefore(chat, msgs, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState = false } = {}) {
+    let rollbackCommit = null
+    if (chat.nativeCommits !== null && typeof chat.nativeCommits === 'object') {
+      rollbackCommit = commitOfRound(chat.nativeCommits, msgs[oldAssistantIndex], originalUserText)
+    }
+    const before = rollbackCommit && rollbackCommit.before && typeof rollbackCommit.before === 'object' ? rollbackCommit.before : {}
+    const legacyBefore = {
+      ...(preserveCurrentState ? {
+        presentation: chat.presentation === undefined ? null : chat.presentation,
+        presentationWarnings: Array.isArray(chat.presentationWarnings) ? chat.presentationWarnings : [],
+        macroState: chat.macroState === undefined ? null : chat.macroState,
+        ...(Object.hasOwn(chat, 'variables') ? { variables: chat.variables } : {}),
+        ...(Object.hasOwn(chat, 'tavernPluginMetadata') ? { tavernPluginMetadata: chat.tavernPluginMetadata } : {}),
+        ...(Object.hasOwn(chat, 'tavernHelperScriptVariables') ? { tavernHelperScriptVariables: chat.tavernHelperScriptVariables } : {}),
+        tavernScriptPrompts: chat.tavernScriptPrompts || [],
+        runtimeInputs: chat.runtimeInputs === undefined ? null : chat.runtimeInputs,
+        worldBookReads: chat.worldBookReads === undefined ? null : chat.worldBookReads,
+        ...(Object.hasOwn(chat, 'worldBookVirtualState') ? { worldBookVirtualState: chat.worldBookVirtualState } : {})
+      } : {}),
+      messages: msgs.slice(0, inputIndex >= 0 ? inputIndex : oldAssistantIndex),
+      posture: str(before.posture) || (preserveCurrentState ? str(chat.posture) : ''),
+      ledger: before.ledger || (preserveCurrentState ? (chat.ledger || null) : null),
+      scriptState: chat.scriptState,
+      candidates: null, settleStatus: 'idle', settleError: null, lastSettle: null,
+      preparedWorldBookContext: str(before.preparedWorldBookContext) || (preserveCurrentState ? str(chat.preparedWorldBookContext) : ''),
+      preparedWorldBook: before.preparedWorldBook || (preserveCurrentState ? (chat.preparedWorldBook || null) : null),
+      participants: {}
+    }
+    if ((chat.mode || 'story') === 'script') {
+      const script = await readScript(chat.cardPath)
+      if (script === undefined || !Array.isArray(script.chunks)) throw new Error('剧本文件不存在，无法重新生成正文')
+      const revision = before.scriptRevision && typeof before.scriptRevision === 'object' ? before.scriptRevision : null
+      const reference = rollbackCommit && rollbackCommit.scriptReference && typeof rollbackCommit.scriptReference === 'object' ? rollbackCommit.scriptReference : null
+      legacyBefore.scriptState = scriptContinuity.transition({ script, state: chat.scriptState, event: { kind: 'restore', revision, reference } }).state
+    }
+    return legacyBefore
   }
   // The two reads between the begin marker and the commit only ask the save two
   // questions: which regeneration marker it holds, and what its last floor is.
@@ -693,27 +736,22 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     }
     let legacyBefore = null
     if (!failedTail && storyTimeline.inspect({ chat: originalChat }).checkpointCount === 0) {
-      let rollbackCommit = null
-      if (originalChat.nativeCommits !== null && typeof originalChat.nativeCommits === 'object') {
-        rollbackCommit = commitOfRound(originalChat.nativeCommits, msgs0[oldAssistantIndex], originalUserText)
-      }
-      const before = rollbackCommit && rollbackCommit.before && typeof rollbackCommit.before === 'object' ? rollbackCommit.before : {}
-      legacyBefore = {
-        messages: msgs0.slice(0, inputIndex >= 0 ? inputIndex : oldAssistantIndex), posture: str(before.posture), ledger: before.ledger || null, scriptState: originalChat.scriptState,
-        candidates: null, settleStatus: 'idle', settleError: null, lastSettle: null,
-        preparedWorldBookContext: str(before.preparedWorldBookContext),
-        preparedWorldBook: before.preparedWorldBook || null,
-        participants: {}
-      }
-      if ((originalChat.mode || 'story') === 'script') {
-        const script = await readScript(originalChat.cardPath)
-        if (script === undefined || !Array.isArray(script.chunks)) throw new Error('剧本文件不存在，无法重新生成正文')
-        const revision = before.scriptRevision && typeof before.scriptRevision === 'object' ? before.scriptRevision : null
-        const reference = rollbackCommit && rollbackCommit.scriptReference && typeof rollbackCommit.scriptReference === 'object' ? rollbackCommit.scriptReference : null
-        legacyBefore.scriptState = scriptContinuity.transition({ script, state: originalChat.scriptState, event: { kind: 'restore', revision, reference } }).state
+      legacyBefore = await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText)
+    }
+    let rollbackIntent = null
+    let missingHistoryFallback = false
+    if (!failedTail) {
+      try {
+        rollbackIntent = await prepareRollbackIntent(originalChat, { kind: 'turn.rollback', turn: oldTurn, legacyBefore })
+      } catch (error) {
+        if (error?.code !== 'DSH_TAVERN_REVISION_NOT_FOUND') throw error
+        // 存量存档若曾写入 beforeRevision=0 或历史版本已被压缩，降级用当前前缀与紧凑状态回退，
+        // 提交新正文时写入内联 checkpoint.before 使其自愈，避免无限报错。
+        missingHistoryFallback = true
+        const fallbackBefore = await buildRegenerationLegacyBefore(originalChat, msgs0, oldAssistantIndex, inputIndex, originalUserText, { preserveCurrentState: true })
+        rollbackIntent = { kind: 'turn.rollback', turn: oldTurn, legacyBefore: fallbackBefore, allowMissingHistory: true }
       }
     }
-    const rollbackIntent = failedTail ? null : await prepareRollbackIntent(originalChat, { kind: 'turn.rollback', turn: oldTurn, legacyBefore })
     // The unanswered input never became a round, so this round starts from the
     // state the generation begins on: that revision is the rollback baseline.
     const roundBaselineRevision = Number(originalChat._storageRevision || 0)
@@ -858,10 +896,27 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       const checkpoint = !failedTail && storyTimeline.inspect({ chat: originalChat }).checkpointCount ? originalChat.timeline?.checkpoints?.at(-1) : null
       const oldOperation = Object.values(originalChat.timeline?.operations || {}).find(operation =>
         operation?.kind === 'body' && Number(operation.turn) === Number(oldTurn))
+      const baselineRevision = failedTail
+        ? roundBaselineRevision
+        : missingHistoryFallback
+          ? 0
+          : (checkpoint?.beforeRevision ?? oldOperation?.beforeRevision ?? 0)
+      // 无有效历史 revision（如分支/旧存档首次重生成或历史版本已丢失）时，保留内联 before 快照，
+      // 避免写入 beforeRevision=0 的悬空 checkpoint 导致后续重生成持续失败。
+      const checkpointBefore = failedTail
+        ? undefined
+        : checkpoint?.before !== undefined
+          ? checkpoint.before
+          : missingHistoryFallback
+            ? rollbackIntent.legacyBefore
+            : !(baselineRevision > 0) && legacyBefore !== null
+              ? legacyBefore
+              : undefined
       const baseline = {
-        revision: failedTail ? roundBaselineRevision : (checkpoint?.beforeRevision ?? oldOperation?.beforeRevision ?? 0),
+        revision: baselineRevision,
         participants: failedTail ? originalChat.timeline?.participants || {}
-          : checkpoint?.participants || oldOperation?.beforeParticipants || rollbackIntent?.beforeChat?.timeline?.participants || {}
+          : checkpoint?.participants || oldOperation?.beforeParticipants || rollbackIntent?.beforeChat?.timeline?.participants || {},
+        ...(checkpointBefore !== undefined ? { checkpointBefore } : {})
       }
       // A failed tail already holds the player's input. Only append its missing reply.
       const failedTailMessages = failedTail ? cloneJsonLike(originalChat.messages) : null
@@ -1398,7 +1453,7 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     if (availability.target.alreadyShadowed) return undefined
     const { messages: msgs, ...header } = chat
     const target = storyTimeline.rollbackTarget({ chat: { ...header, messages: [] } })
-    if (target === null) return undefined
+    if (target === null || !(target.beforeRevision > 0)) return undefined
     const rollbackSurface = availability.target
     const hiddenTurn = rollbackSurface.turn
     const regeneratedDshTurns = header.regeneratedDshTurns && typeof header.regeneratedDshTurns === 'object' && !Array.isArray(header.regeneratedDshTurns) ? header.regeneratedDshTurns : {}

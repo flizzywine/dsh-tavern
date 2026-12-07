@@ -1186,3 +1186,68 @@ test('末尾残留 placeholder 玩家气泡时，重新生成正文以该气泡�
   assert.equal(h.chat.messages.at(-2).text, '第二条未进入原生轮的输入')
   assert.equal(h.chat.messages.at(-2).placeholder, undefined, '补写正文提交后应清除该用户气泡的 placeholder 标记')
 })
+
+test('无历史 checkpoint 的分支会话连续多次重新生成不会写入悬空 beforeRevision=0，且后续仍可回退', async () => {
+  const h = harness({ checkpoint: false, journal: true })
+  h.chat.timeline = { schemaVersion: 1, branchId: 'branch-fork', revision: 0, checkpoints: [], participants: {}, operations: {}, updatedAt: 1 }
+  h.options.chats.readRevision = async (_id, revision) => {
+    h.calls.push('readRevision:' + revision)
+    if (!(revision > 0)) throw Object.assign(new Error('Invalid native Chat revision'), { code: 'DSH_TAVERN_REVISION_NOT_FOUND' })
+    return h.revisions.get(revision)
+  }
+  const first = await h.create().regenerate('chat', '', 'session')
+  assert.equal(first.messages[2].text, '新正文3')
+  assert.ok(h.chat.timeline.checkpoints.at(-1)?.before, '首次无基线重生成应写入内联 before 快照')
+  const second = await h.create().regenerate('chat', '', 'session')
+  assert.equal(second.messages[2].text, '新正文4')
+  assert.ok(h.chat.timeline.checkpoints.at(-1)?.before, '第二次重生成应继续保留内联 before 快照')
+  const third = await h.create().regenerate('chat', '', 'session')
+  assert.equal(third.messages[2].text, '新正文5')
+  assert.equal(h.calls.some(call => call === 'readRevision:0'), false, '不应再去读取不存在的 revision 0')
+  const rolled = await h.create().rollback('session', 'chat')
+  assert.deepEqual(rolled.messages.map(m => m.text), ['开场'])
+})
+
+test('存量坏存档（checkpoint beforeRevision=0 且无内联 before）重新生成可降级自愈，且保留变量与元数据', async () => {
+  const h = harness({ checkpoint: false, journal: true })
+  h.chat._storageRevision = 21
+  h.chat.variables = { hp: 8 }
+  h.chat.macroState = { userName: '小王' }
+  h.chat.tavernHelperScriptVariables = { script: { flag: true } }
+  h.chat.timeline = {
+    schemaVersion: 1,
+    branchId: 'branch-poisoned',
+    revision: 2,
+    checkpoints: [{ id: 'checkpoint-bad', operationId: 'op-bad', turn: 2, userText: '推门', beforeRevision: 0, afterRevision: 21, participants: {}, committedAt: 1 }],
+    participants: {},
+    operations: {},
+    updatedAt: 1
+  }
+  h.options.chats.readRevision = async (_id, revision) => {
+    h.calls.push('readRevision:' + revision)
+    throw Object.assign(new Error('Native Chat revision not found: ' + revision), { code: 'DSH_TAVERN_REVISION_NOT_FOUND' })
+  }
+  const first = await h.create().regenerate('chat', '', 'session')
+  assert.equal(first.messages[2].text, '新正文3')
+  assert.deepEqual(h.chat.variables, { hp: 8 })
+  assert.deepEqual(h.chat.macroState, { userName: '小王' })
+  assert.deepEqual(h.chat.tavernHelperScriptVariables, { script: { flag: true } })
+  const healedCheckpoint = h.chat.timeline.checkpoints.at(-1)
+  assert.ok(healedCheckpoint?.before, '降级重生成提交后应补齐内联 before 快照以自愈存档')
+  assert.deepEqual(healedCheckpoint.before.messages.map(m => m.text), ['开场'])
+  const callsBeforeSecond = h.calls.length
+  const second = await h.create().regenerate('chat', '', 'session')
+  assert.equal(second.messages[2].text, '新正文4')
+  assert.equal(h.calls.slice(callsBeforeSecond).some(call => call.startsWith('readRevision:')), false, '自愈后的再次重生成不再尝试读取缺失 revision')
+})
+
+test('读取 checkpoint 历史版本遇到存储损坏等非缺失错误时拒绝降级并原样抛出', async () => {
+  const h = harness({ checkpoint: true, journal: true })
+  h.options.chats.readRevision = async () => {
+    throw Object.assign(new Error('Native Chat revision mismatch'), { code: 'CHAT_STORAGE_DAMAGED' })
+  }
+  await assert.rejects(
+    h.create().regenerate('chat', '', 'session'),
+    { code: 'CHAT_STORAGE_DAMAGED' }
+  )
+})
