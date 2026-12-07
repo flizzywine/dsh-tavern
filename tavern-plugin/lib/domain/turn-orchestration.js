@@ -26,7 +26,7 @@ import { playToolNames } from './play-request-policy.js'
 import { variableUpdateFor } from './variable-update.js'
 import { buildGuideRequest } from './turn-guides.js'
 import { replyProse } from './reply-prose.js'
-import { captureBodyRegenerationSource } from './body-regeneration-materials.js'
+import { captureBodyRegenerationSource, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
 import { readRowsAt } from './bounded-history.js'
@@ -827,16 +827,54 @@ export function createTurnOrchestrator(options) {
     if (mode === 'script') {
       const script = await store.readScript(cardPath)
       if (script === undefined || !Array.isArray(script.chunks) || script.chunks.length === 0) throw new Error('剧本文件不存在，请重新为人物卡导入剧本')
+      // 重新生成预览拿到的宿主轮号是新的尝试轮，但它改写的是剧情轮：剧本分块必须
+      // 按剧情轮号复用/推进，否则准备成下一块、提交时却按旧轮号核对。
+      const scriptTurn = Number.isSafeInteger(input.storyTurn) ? input.storyTurn : turn
+      const committed = commitFor(chat, scriptTurn)
+      const hinted = input.priorScriptReference && typeof input.priorScriptReference === 'object'
+        && (input.priorScriptReference.ended === true || str(input.priorScriptReference.chunkId) !== '')
+        ? input.priorScriptReference : null
+      // 预览从存档重新加载，调用方在 round-history 里算好的分块提示是唯一来源；
+      // 记账键刚好等于剧情轮号时，直接取那次提交的分块。
+      const rewindReference = hinted || (preview === true && committed && committed.scriptReference ? committed.scriptReference : null)
+      if (rewindReference) {
+        // 重新生成改写的是旧轮：先在预览内存态把它消费过的分块退回未消费。
+        // 随后照常准备同一块并按剧情轮号提交；只有提交会写存档，净不推进。
+        chat.scriptState = scripts.transition({ script, state: chat.scriptState,
+          event: { kind: 'restore', revision: null, reference: rewindReference } }).state
+        chatChanged = true
+      }
+      if (preview === true && rewindReference === null) {
+        // 存档的 nativeCommits 可能为空（旧存档没有提交账本），这时按轮号查不到
+        // 被替换轮消费的分块。原轮开跑前冻结的帧里留着那一刻的剧本状态，
+        // 即「上一轮末尾 + 本轮已准备的分块」，用它恢复比另准备下一块准确。
+        const frozen = findBodyRegenerationFrame(chat, scriptTurn)?.source?.regenerationState?.scriptState
+        const prepared = frozen?.prepared
+        const expectedText = str(input.scriptUserText).trim() || runtimeUserText
+        const expectedCursor = prepared && prepared.ended !== true
+          ? (Number.isInteger(prepared.cursorAfter) ? prepared.cursorAfter : (Number(prepared.cursorBefore) || 0) + 1)
+          : frozen?.cursor
+        if (prepared && prepared.ended !== true && Number(prepared.nativeTurn) === scriptTurn
+          && str(prepared.userText).trim() === expectedText
+          && Number.isSafeInteger(Number(frozen.cursor))
+          && Number(expectedCursor) === Number(chat.scriptState && chat.scriptState.cursor)) {
+          chat.scriptState = clone(frozen)
+          chatChanged = true
+        }
+      }
       const existing = chat.scriptState && chat.scriptState.prepared
-      if (existing !== null && existing !== undefined && Number(existing.nativeTurn) !== turn) {
+      if (existing !== null && existing !== undefined && Number(existing.nativeTurn) !== scriptTurn) {
         chat.scriptState = scripts.transition({ script, state: chat.scriptState, event: { kind: 'restore', revision: null, reference: existing } }).state
         chatChanged = true
       }
-      const prior = commitFor(chat, turn)
+      // 回退后必须重新准备同一块，不能再复用已提交的引用：提交侧要求 prepared 存在。
+      const prior = rewindReference ? null : committed
       if (prior && prior.scriptReference) {
         scriptReference = prior.scriptReference
       } else {
-        const prepared = scripts.transition({ script, state: chat.scriptState, event: { kind: 'prepare', userText: runtimeUserText, nativeTurn: turn } })
+        // 提交侧核对的是玩家那一轮的原文；重新生成带改写指引时 input.userText 会带上
+        // 指引段落，不能拿它做剧本准备，否则提交必然报内容不一致。
+        const prepared = scripts.transition({ script, state: chat.scriptState, event: { kind: 'prepare', userText: str(input.scriptUserText).trim() || runtimeUserText, nativeTurn: scriptTurn } })
         chat.scriptState = prepared.state
         scriptReference = prepared.reference
         chatChanged = chatChanged || prepared.changed

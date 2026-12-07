@@ -216,6 +216,67 @@ test('连续正文回合的实际 Frame 消息不重复基本信息和常驻世�
   }
 })
 
+test('重新生成预览按剧情轮号回退并重新准备剧本分块', async () => {
+  const run = harness('script')
+  const input = { sessionId: 'session-1', turn: 2, userText: '推门' }
+  await run.orchestrator.prepare(input)
+  await run.orchestrator.finalize({ ...input, assistantText: '旧正文' })
+  const committed = run.chat().nativeCommits['2'].scriptReference
+  assert.equal(committed.chunkId, 'chunk-1')
+  assert.equal(run.chat().scriptState.prepared, null)
+  run.plannerCalls.length = 0
+  const preview = await run.orchestrator.preview({ sessionId: 'session-1', turn: 3, storyTurn: 2, userText: '推门', requestId: 'regeneration:op-1' })
+  // 重新生成第三次尝试改写的是剧情第 2 轮：预览先把那一轮消费的分块退回未消费，
+  // 再重新准备同一块，提交时才能按剧情轮号正常推进。
+  assert.equal(run.plannerCalls.at(-1).scriptReference.chunkId, 'chunk-1')
+  const previewState = preview.frame.source.regenerationState.scriptState
+  assert.equal(previewState.cursor, 0)
+  assert.equal(previewState.prepared.chunkId, 'chunk-1')
+  assert.equal(previewState.prepared.nativeTurn, 2)
+  // 预览只改内存态，存档里的进度等到提交才动。
+  assert.equal(run.chat().scriptState.cursor, 1)
+  assert.equal(run.chat().scriptState.prepared, null)
+})
+
+test('重新生成预览在缺少提交账本时按旧帧冻结状态回退剧本', async () => {
+  const run = harness('script')
+  const input = { sessionId: 'session-1', turn: 2, userText: '推门' }
+  await run.orchestrator.prepare(input)
+  await run.orchestrator.finalize({ ...input, assistantText: '旧正文' })
+  assert.equal(run.chat().scriptState.cursor, 1)
+  assert.equal(run.chat().nativeCommits['2'].scriptReference.chunkId, 'chunk-1')
+  // 旧存档可能没有 nativeCommits；此时只能靠原轮冻结帧里的准备态找回分块。
+  run.replaceChat({ ...run.chat(), nativeCommits: {} })
+  run.plannerCalls.length = 0
+  const preview = await run.orchestrator.preview({ sessionId: 'session-1', turn: 3, storyTurn: 2,
+    userText: '推门', requestId: 'regeneration:op-3' })
+  assert.equal(run.plannerCalls.at(-1).scriptReference.chunkId, 'chunk-1')
+  const previewState = preview.frame.source.regenerationState.scriptState
+  assert.equal(previewState.cursor, 0)
+  assert.equal(previewState.prepared.chunkId, 'chunk-1')
+  assert.equal(previewState.prepared.nativeTurn, 2)
+  assert.equal(run.chat().scriptState.cursor, 1)
+})
+
+test('重新生成预览优先使用剧情轮对应的已提交分块', async () => {
+  const run = harness('script')
+  const input = { sessionId: 'session-1', turn: 2, userText: '推门' }
+  await run.orchestrator.prepare(input)
+  await run.orchestrator.finalize({ ...input, assistantText: '旧正文' })
+  const committed = run.chat().nativeCommits['2'].scriptReference
+  // 记账键仍可能是原生轮号；预览的剧情轮号查不到它时，调用方传入的分块提示
+  // 必须优先，否则准备侧会取下一块，正文与进度都会错位。
+  run.replaceChat({ ...run.chat(), nativeCommits: { 9: { ...run.chat().nativeCommits['2'], turn: 9 } } })
+  run.plannerCalls.length = 0
+  const preview = await run.orchestrator.preview({ sessionId: 'session-1', turn: 3, storyTurn: 2,
+    userText: '推门', requestId: 'regeneration:op-2', priorScriptReference: committed })
+  assert.equal(run.plannerCalls.at(-1).scriptReference.chunkId, 'chunk-1')
+  const previewState = preview.frame.source.regenerationState.scriptState
+  assert.equal(previewState.cursor, 0)
+  assert.equal(previewState.prepared.chunkId, 'chunk-1')
+  assert.equal(run.chat().scriptState.cursor, 1)
+})
+
 test('正文通过宏使用当前玩家称呼，无需额外称呼提示', async () => {
   const planner = createContextPlanner({ prompt: () => '正文写作规则' })
   const cardData = { name: '阿芙拉', post_history_instructions: '让{{user}}留在窗边。' }

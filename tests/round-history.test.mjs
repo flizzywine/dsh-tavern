@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
+import { createScriptContinuity } from '../tavern-plugin/lib/domain/script-continuity.js'
 import { createScopedMessages } from '../tavern-plugin/lib/domain/scoped-messages.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
@@ -574,6 +575,52 @@ test('旧剧本回退保留迁移恢复路径；非游玩模式拒绝回退', as
   const card = harness({ mode: 'card' })
   await assert.rejects(card.create().rollback('session', 'chat'), /仅游玩模式/)
   assert.deepEqual(card.calls, [])
+})
+
+test('重新生成剧本回合不改变剧本进度', async () => {
+  const h = harness({ mode: 'script' })
+  const script = { title: '银铃', importedAt: 1, chunks: [{ id: 'chunk-1', order: 0, text: '一' }, { id: 'chunk-2', order: 1, text: '二' }] }
+  const continuity = createScriptContinuity()
+  h.options.scripts.read = async () => script
+  h.options.scripts.continuity = continuity
+  h.chat.scriptState = continuity.start(script, 1)
+  h.chat.nativeCommits = { 2: { turn: 2, scriptReference: { chunkId: 'chunk-1', order: 0, text: '一', userText: '推门',
+    nativeTurn: 2, cursorBefore: 0, sourceOffsetBefore: 0, sourceOffsetAfter: 1 } } }
+  h.options.prepareRegenerationFrame = async input => {
+    assert.equal(input.priorScriptReference?.chunkId, 'chunk-1')
+    // 带改写指引时请求文本会加上指引段落，但剧本准备与提交都必须用玩家原文。
+    assert.equal(input.scriptUserText, '推门')
+    assert.match(input.userText, /写长一点/)
+    // 预览按提示把这一块退回未消费，随后重新准备同一块；提交照常推进，净不推进。
+    const rewound = continuity.transition({ script, state: h.chat.scriptState,
+      event: { kind: 'restore', revision: null, reference: input.priorScriptReference } }).state
+    const stateAtPrepare = continuity.transition({ script, state: rewound,
+      event: { kind: 'prepare', userText: input.scriptUserText, nativeTurn: 2 } }).state
+    return {
+      userText: input.userText,
+      frame: { kind: 'foreground', frameId: 'preview', operationId: 'preview', turn: input.turn, chatId: h.chat.id,
+        source: { postureAtPrepare: h.chat.posture, regenerationState: { version: 1, scriptState: stateAtPrepare } },
+        userInput: { sourceText: input.userText, projectedText: input.userText },
+        contributions: [{ slot: 'writingRules', text: '当前状态:' + h.chat.posture, source: { stage: 'context-plan' } }] }
+    }
+  }
+  const beginStates = []
+  const update = h.options.chats.update
+  h.options.chats.update = async (id, mutate, metadata) => {
+    const saved = await update(id, mutate, metadata)
+    if (metadata?.source === 'foreground.regen-begin') beginStates.push(structuredClone(saved.scriptState))
+    return saved
+  }
+  const result = await h.create().regenerate('chat', '写长一点', 'session')
+  assert.equal(result.adopted.text, '新正文3')
+  // 生成期间存档应停在上轮末尾（cursor 0、无 prepared），提交后再回到 cursor 1。
+  assert.equal(beginStates.length, 1)
+  assert.equal(beginStates[0].cursor, 0)
+  assert.equal(beginStates[0].prepared, null)
+  assert.equal(h.chat.scriptState.cursor, 1)
+  assert.equal(h.chat.scriptState.prepared, null)
+  assert.equal(h.chat.scriptState.lastReference.chunkId, 'chunk-1')
+  assert.deepEqual(h.chat.scriptState.recalledChunkIds, ['chunk-1'])
 })
 
 test('回退提交后立即保存模型消息面，早于后台回拨和脚本通知', async () => {

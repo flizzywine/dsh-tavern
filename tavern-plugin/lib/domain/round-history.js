@@ -103,7 +103,7 @@ function cloneFrame(value) {
  * body's frozen frame is not a request recipe: preset, worldbook, card and state
  * may all have changed since it was written.
  */
-async function candidateRegenerationFrame(chat, operationId, nativeTurn, inputText, prepareFrame, reuse = null) {
+async function candidateRegenerationFrame(chat, operationId, nativeTurn, storyTurn, inputText, prepareFrame, reuse = null, priorScriptReference = null, scriptUserText = '') {
   if (typeof prepareFrame !== 'function') throw new Error('当前宿主未提供正文重新生成准备接口')
   let prepared
   if (reuse?.frame) {
@@ -113,9 +113,12 @@ async function candidateRegenerationFrame(chat, operationId, nativeTurn, inputTe
       ...(reuse?.arguments && typeof reuse.arguments === 'object' ? reuse.arguments : {}),
       sessionId: chat.sessionId,
       turn: nativeTurn,
+      storyTurn,
       requestId: 'regeneration:' + operationId,
       userText: inputText,
-      userContent: { role: 'user', content: [{ type: 'text', text: inputText }] }
+      userContent: { role: 'user', content: [{ type: 'text', text: inputText }] },
+      ...(priorScriptReference ? { priorScriptReference } : {}),
+      ...(scriptUserText ? { scriptUserText } : {})
     })
   }
   const built = prepared?.frame
@@ -693,6 +696,12 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const inputRow = inputIndex >= 0 ? (chat.messages[inputIndex] ?? msgs0[inputIndex]) : null
     const originalUserText = str(inputRow?.text).trim()
     const originalChat = cloneChat(chat)
+    // 被替换的那一轮在存档里可能用剧情轮号而非原生轮号记账；按消息与输入文本
+    // 找到它的提交，才能把它消费过的剧本分块同时交给预览和提交两侧。
+    const rollbackCommit = !failedTail && originalChat.nativeCommits && typeof originalChat.nativeCommits === 'object'
+      ? commitOfRound(originalChat.nativeCommits, msgs0[oldAssistantIndex], originalUserText) : null
+    const priorScriptReference = rollbackCommit?.scriptReference && typeof rollbackCommit.scriptReference === 'object'
+      ? rollbackCommit.scriptReference : null
     const operationId = randomUUID()
     const guide = str(guidance).trim()
     // There is no body to revise on an unanswered tail, so guidance is only an
@@ -725,8 +734,20 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     const cacheKey = typeof cacheProbe?.key === 'string' ? cacheProbe.key : ''
     const cached = cacheKey !== '' ? regenerationFrames.get(chat.id) : null
     const reusable = cached && cached.key === cacheKey ? cached : null
-    const candidateFrame = await stage('regen.prepare-frame', () => candidateRegenerationFrame(originalChat, operationId, candidateTurn,
-      syntheticText, prepareRegenerationFrame, reusable || (cacheProbe?.arguments ? { arguments: cacheProbe.arguments } : null)))
+    // 重新生成改写的是 oldTurn（失败尾则为新的剧情轮），准备侧据此复用那一轮已提交的剧本分块。
+    const storyTurn = failedTail ? Math.max(0, ...msgs0.map(message => Number(message?.turn) || 0)) + 1 : oldTurn
+    const candidateFrame = await stage('regen.prepare-frame', () => candidateRegenerationFrame(originalChat, operationId, candidateTurn, storyTurn,
+      syntheticText, prepareRegenerationFrame, reusable || (cacheProbe?.arguments ? { arguments: cacheProbe.arguments } : null), priorScriptReference, originalUserText))
+    // 预览把剧本退回到被替换轮的起点并重新准备同一块，这一步只发生在内存里。
+    // 重新生成期间存档也应停在上轮末尾，等提交再恢复：否则界面上看不到回退。
+    const previewScriptState = candidateFrame?.source?.regenerationState?.scriptState
+    const previewPrepared = previewScriptState?.prepared
+    const rewoundScriptState = !failedTail && previewPrepared && previewPrepared.ended !== true
+      && Number(previewPrepared.nativeTurn) === storyTurn
+      && Number.isSafeInteger(Number(previewScriptState.cursor))
+      && Number(previewScriptState.cursor) + 1 === Number(originalChat.scriptState && originalChat.scriptState.cursor)
+      ? { ...cloneJsonLike(previewScriptState), prepared: null }
+      : null
     if (cacheKey !== '') {
       regenerationFrames.delete(chat.id)
       regenerationFrames.set(chat.id, { key: cacheKey, frame: cloneFrame(candidateFrame) })
@@ -755,9 +776,6 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     // The unanswered input never became a round, so this round starts from the
     // state the generation begins on: that revision is the rollback baseline.
     const roundBaselineRevision = Number(originalChat._storageRevision || 0)
-    // Greeting rows carry turn 1 without being a round: number the new round
-    // above every stored turn so the row never shares a turn with history.
-    const storyTurn = failedTail ? Math.max(0, ...msgs0.map(message => Number(message?.turn) || 0)) + 1 : oldTurn
     // The native row whose body this attempt rewrites stays hidden while the
     // story row contains only an empty placeholder. Hiding by story turn would
     // miss it whenever the two
@@ -772,7 +790,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
     await stage('regen.begin', () => attempt.begin(current => {
       assertPluginRegenerationTarget(current, expectedReply)
       if (agent.phase?.kind === 'running' || current.regenInProgress) throw new Error('前台正在生成，请完成或停止后再重新生成')
-    }, { candidateTurn, candidateFrame, ...(failedTail ? { unansweredTail: true, storyTurn } : {}) }))
+    }, { candidateTurn, candidateFrame, ...(rewoundScriptState ? { rewoundScriptState } : {}),
+      ...(failedTail ? { unansweredTail: true, storyTurn } : {}) }))
 
     let committedChat, body = '', syntheticTurn = candidateTurn, keptStreamed = false, stopped = false
     try {
@@ -894,6 +913,8 @@ export function createRoundHistory({ chats, sessions, scripts, timeline, queueSe
       if ((draft.mode || 'story') === 'script') {
         const script = await readScript(draft.cardPath)
         if (!script) throw new Error('剧本文件不可读取')
+        // 预览已在内存里退回被替换轮的那一块并重新准备；这里照常提交，进度回到
+        // 原值。不能在这里再 restore：那会得到 -1，且浪费预览准备的分块。
         draft.scriptState = scriptContinuity.transition({ script, state: draft.scriptState,
           event: { kind: 'commit', userText: str(originalUser?.text), nativeTurn: storyTurn } }).state
       }
