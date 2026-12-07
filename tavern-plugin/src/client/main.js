@@ -1736,28 +1736,28 @@ function clipReplayCore() {
 				const mentions = (resources || []).map(function (resource) { return resourceMention(resource.kind, resource.path, resource.title); }).join(" ");
 				const tagged = function (tag, text) { return "<" + tag + ">\n" + text + "\n</" + tag + ">"; };
 				const appendMentions = function () { if (mentions) input.setDraft(withMention(String(input.state.getSnapshot().draft || ""), mentions)); };
+				// Slash commands are skill IDs, not translatable prompt text.
 				if (task === "writing-skill") {
 					const references = String(input.state.getSnapshot().draft || "");
-					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.a661ffcb", { p0: tagged("reference_materials", withMention(references, mentions)) }) : ("/create-writing-skill\n\n请根据引用的素材创建前台写作 Skill。\n\n" + tagged("reference_materials", withMention(references, mentions)))));
+					const materials = tagged("reference_materials", withMention(references, mentions));
+					input.setDraft("/create-writing-skill\n\n" + (globalThis.__dshTavernT?.("main.a661ffcb", { p0: materials }) ?? ("请根据引用的素材创建前台写作 Skill。\n\n" + materials)));
 					return;
 				}
 				if (task === "gentle") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.3cea472e") ?? "温和改写缺少目标人物卡"));
-					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.9a3b2e0a", { p0: targetPath }) : ("/gentle-rewrite\n\n@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
+					input.setDraft("/gentle-rewrite\n\n" + (globalThis.__dshTavernT?.("main.9a3b2e0a", { p0: targetPath }) ?? ("@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
 					appendMentions();
 					return;
 				}
 				if (task === "mvu") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.f0c1a3ef") ?? "MVU 转换缺少目标人物卡"));
-					input.setDraft(
-						(globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0777b8cb", { p0: tagged("target_card", "@\"" + targetPath + "\"") }) : ("/card-to-mvu\n\n" + tagged("target_card", "@\"" + targetPath + "\"") + "\n\n" +
-						"请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。"))
-					);
+					const target = tagged("target_card", "@\"" + targetPath + "\"");
+					input.setDraft("/card-to-mvu\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
 					appendMentions();
 					return;
 				}
 				if (task === "create") {
-					input.setDraft((globalThis.__dshTavernT?.("main.afb9fe7a") ?? "/create-card\n\n我想新建一张人物卡。\n\n我的初步想法："));
+					input.setDraft("/create-card\n\n" + (globalThis.__dshTavernT?.("main.afb9fe7a") ?? "我想新建一张人物卡。\n\n我的初步想法："));
 					appendMentions();
 					return;
 				}

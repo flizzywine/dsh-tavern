@@ -183,6 +183,9 @@
   "tavern-plugin/lib/tools/card-editing.js": [
     "@deepseek-ai/dsh-tools"
   ],
+  "tavern-plugin/lib/tools/card-migration.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
   "tavern-plugin/lib/tools/card-reading.js": [
     "@deepseek-ai/dsh-tools"
   ],
