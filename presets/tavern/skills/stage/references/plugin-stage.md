@@ -87,3 +87,26 @@ ctx.tavernUi.registerPanel({
 - 按钮在普通选项（候选、自由输入、重新生成）旁边多一行，不替换它们、不关 AUTO；不点也照常玩。按过一次这一轮就不再显示。
 - 每轮最多一个插件按钮：几个插件都有时，用最先注册、这一轮返回了按钮的那个。`label` 1–20 字；`roundAction` 可以是异步的，抛错或返回格式不对时不显示按钮，原因打在浏览器控制台。重新生成这一轮会再问一次。
 - `run({ gameId, stage })` 里可以直接 `stage.borrow(...)` 开演，不必先打开面板。`run` 抛错时舞台上浮出一条提示。
+
+## 4. 玩法面板穿上皮肤自己的部件：皮肤部件令牌
+
+`registerGameModeView` 的 `hud` 只用 `--gal-ui-*` 令牌（见 tavern-plugin Skill 的 `plugin-api-ui.md`）。这样换皮肤时，面板的颜色会跟着变，但长相还是卡自己画的。想让面板像这款皮肤原作的菜单，可以再用下面这些令牌。
+
+- **来源**：皮肤数据里有这个部件时，舞台就把令牌设在舞台根节点上，面板直接继承。
+- **皮肤没有这个部件时**：令牌不设，卡用 `var(--gal-ui-row, …)` 退回自己的普通画法。
+
+| 令牌 | 取自皮肤 | 用法 |
+| --- | --- | --- |
+| `--gal-ui-cursor` | `cursor.color` | 焦点、选中、当前项的点缀色（例如携带版的焦点粉） |
+| `--gal-ui-plate` / `--gal-ui-plate-ink` | `nameplate.paint.bg` / `.fg` | 名牌式的底色和字色，例如标题条、人名牌 |
+| `--gal-ui-row` / `--gal-ui-row-focus` | `art.menu.rows.images.plain` / `.focus` | 菜单行条图（`url(...)`），用作 `border-image-source` |
+| `--gal-ui-row-slice` | `art.menu.rows.slice` | 行条的九宫格切片：上、右、下、左四个数，单位是图片像素，直接给 `border-image-slice` |
+| `--gal-ui-row-ink` | `art.menu.rows.ink` | 行条上的字色 |
+| `--gal-ui-sheet` | `art.menu.sheet` | 菜单底图（`url(...)`），用于整屏界面的底 |
+| `--gal-ui-info` | `art.menu.info.image` | 菜单的 INFO 说明条（`url(...)`） |
+
+- **是什么**：这些都是皮肤自己画的部件，不是从颜色推出来的近似值。用了它们，面板就是这款皮肤的样子；换一款有同样部件的皮肤，面板跟着换。
+- **怎么画**：
+  - 行条用 `border-image: var(--gal-ui-row) var(--gal-ui-row-slice) fill / …`，边框宽度按面板的尺寸换算；
+  - 字和触控尺寸照 `fork-ui-standard` 的规则，不拿图片画字。
+- **测试**：`tests/stage-skin-card-panel-tokens.test.mjs`。
