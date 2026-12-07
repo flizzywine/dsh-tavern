@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTts } from '../src/service.js'
-import { Settings, createServiceSettings, validateSettings } from '../src/settings.js'
-import { hash, portableVoice, voicePreset } from '../src/core.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { createTts } from '../lib/service.js'
+import { Settings, createServiceSettings, validateSettings } from '../lib/settings.js'
+import { hash, portableVoice, voicePreset } from '../lib/core.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 const neuro = {schemaVersion:1,id:'neuro-sama/neuro',label:'Neuro',kind:'azure',enabled:true,languages:['en'],params:{voiceName:'en-US-AshleyNeural',pitch:25,rate:8}}
 const bella = {schemaVersion:1,id:'deepseek-whale/dafeiyu',label:'Dafeiyu',kind:'qwen',enabled:true,languages:['zh','en'],params:{voice:'Bella',model:'qwen3-tts-instruct-flash',moods:{joy:'cheerful',sad:null}}}

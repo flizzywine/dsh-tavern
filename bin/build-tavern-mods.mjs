@@ -31,7 +31,7 @@ export async function buildTavernMods({ check = false } = {}) {
     const directory = path.join(root, 'tavern-plugin/mods', id)
     const manifest = JSON.parse(await fs.readFile(path.join(directory, 'mod.json'), 'utf8'))
     if (!check) await measureCoreAudio(directory, manifest)
-    const compiled = await build({ absWorkingDir: root, entryPoints: [path.join(directory, manifest.entry)], bundle: true, platform: 'node', format: 'esm', target: 'node22', write: false, logLevel: 'silent' })
+    const compiled = await build({ absWorkingDir: root, entryPoints: [path.join(directory, manifest.entry)], bundle: true, platform: 'node', format: 'esm', target: 'node22', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', write: false, logLevel: 'silent' })
     const bytes = Buffer.from(compiled.outputFiles[0].contents)
     const target = path.join(root, 'tavern-plugin/lib/host', 'mod-' + id + '.mjs')
     if (check) {

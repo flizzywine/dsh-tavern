@@ -1,16 +1,16 @@
 // current reading dictionary fixtures.
-import { normalizeReadingEntries } from '../tavern-plugin/packages/dsh-tavern-tts/src/reading-dictionary.js'
+import { normalizeReadingEntries } from '../tavern-plugin/packages/dsh-tavern-tts/lib/reading-dictionary.js'
 // real TTS sources prove pack/figure isolation, not a global preset mock.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
-import {validateVoice} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/figure-voice.js'
+import {validateVoice} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/figure-voice.js'
 import {createAssetPackSpeech} from '../tavern-plugin/lib/domain/asset-pack-speech.js'
-import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
+import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
 import {figureCatalogue, resolution} from '../tavern-plugin/lib/domain/figure-catalogue.js'
 import {figureTtsVoice} from '../tavern-plugin/lib/domain/figure-voice.js'
-import {portableVoice} from '../tavern-plugin/packages/dsh-tavern-tts/src/core.js'
-import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import {portableVoice} from '../tavern-plugin/packages/dsh-tavern-tts/lib/core.js'
+import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 import {syntheticPack,PACK_ID,OTHER_PACK_ID,FIGURE_ID,OTHER_FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 const require=createRequire(import.meta.url)
 const {createPackVoicePlayer}=require('../tavern-plugin/src/client/pack-playback.cjs')

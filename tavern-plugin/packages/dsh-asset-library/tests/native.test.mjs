@@ -5,8 +5,8 @@ import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { nativeSettingsProfile } from '../../../../tests/fixtures/native-settings-profile.mjs'
-import {createMediaStore} from '../src/pack-v2/media-store.js'
-import { PACK_CONTROL_PATH } from '../src/pack-v2/transport.js'
+import {createMediaStore} from '../lib/pack-v2/media-store.js'
+import { PACK_CONTROL_PATH } from '../lib/pack-v2/transport.js'
 const tick = () => new Promise(resolve => setTimeout(resolve, 30))
 const req = (method, args) => new Request('http://dsh.internal' + PACK_CONTROL_PATH, {method:'POST', headers:{host:'localhost:123', origin:'http://localhost:123', 'content-type':'application/json'}, body:JSON.stringify({method, args})})
 test('package root mounts only v2; native settings and Connection can arrive late and detach', async t => {

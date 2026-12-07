@@ -4,7 +4,7 @@ import {effectiveCardStage, validateCardStage} from '../tavern-plugin/lib/domain
 import {defaultAssetEngineSettings, validateAssetEngineSettings} from '../tavern-plugin/lib/domain/asset-engine-settings.js'
 import {bubbleInjection} from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 import {cardBubbleConfig} from '../tavern-plugin/packages/dsh-tavern-stage/lib/card-stage.js'
-import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 import {stageEnabledExtension} from './helpers/stage-enabled-settings.mjs'
 import {syntheticPack, cardExtension, FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 

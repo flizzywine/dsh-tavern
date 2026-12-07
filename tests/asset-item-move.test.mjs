@@ -4,9 +4,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
-import { sealPack, jsonBytes } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
-import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import { sealPack, jsonBytes } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
+import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 import { syntheticPack, PACK_ID, FIGURE_ID, OTHER_PACK_ID } from './fixtures/asset-packs/pack.mjs'
 
 const performance = () => ({schema:'dsh.performance/1', id:'paper-show', label:'Paper show', license:{privateUse:false}, packs:{audio:OTHER_PACK_ID, mine:PACK_ID}, levels:{default:2,1:{},2:{},3:{}},

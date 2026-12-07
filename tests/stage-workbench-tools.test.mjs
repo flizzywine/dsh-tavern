@@ -194,7 +194,7 @@ test('real approval policy never auto-rejects without answerer; ask waits, rejec
   assert.equal(f.calls.filter(c=>c.method==='saveAssetEngineSettings').length,1)
 })
 test('asset item, schema and removal accept canonical kinds, including props, not items',async t=>{
-  const {ASSET_KINDS}=await import('../tavern-plugin/packages/dsh-asset-library/src/asset-packs/manifest.js')
+  const {ASSET_KINDS}=await import('../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/manifest.js')
   const f=await workbenchFixture();t.after(()=>f.close())
   const packId=f.pack.manifest.id
   for(const kind of ASSET_KINDS) {

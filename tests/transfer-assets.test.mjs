@@ -6,7 +6,7 @@ import path from 'node:path'
 import { deflateSync } from 'node:zlib'
 import test from 'node:test'
 
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { createTransferAssets } from '../tavern-plugin/lib/domain/transfer-assets.js'
 import { readZipEntries, writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 

@@ -1,9 +1,9 @@
 // whole-turn cloud warming stays bounded and backs off provider quotas.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createTts} from '../src/service.js'
-import {pcmWav} from '../src/providers/audio.js'
-import {boundedFetch} from '../src/providers/fetch.js'
+import {createTts} from '../lib/service.js'
+import {pcmWav} from '../lib/providers/audio.js'
+import {boundedFetch} from '../lib/providers/fetch.js'
 const tick=()=>new Promise(resolve=>setImmediate(resolve))
 for(const kind of ['qwen','fish-audio']) test(kind+' endpoint concurrency is bounded',async t=>{
   const tts=createTts();t.after(()=>tts.dispose())

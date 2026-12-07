@@ -4,8 +4,8 @@ import {projectStageLease, leaseLibraryRows, leaseLentFigures, searchLeaseFigure
 import {standInKey} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-stand-in.js'
 import {resolution} from '../tavern-plugin/lib/domain/figure-catalogue.js'
 import {createAssetPackSpeech, lentVoiceAlias} from '../tavern-plugin/lib/domain/asset-pack-speech.js'
-import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
-import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
+import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 
 const rows = [
   {actorKey:'actor-one', name:'星野', aliases:['Hoshino'], ref:{packId:'11111111-1111-4111-8111-111111111111',figureId:'figure-one'}},

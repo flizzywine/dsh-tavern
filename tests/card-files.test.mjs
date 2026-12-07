@@ -13,12 +13,12 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { createCardHandlers } from '../tavern-plugin/lib/rpc/cards.js'
 import { createTransferExportStore } from '../tavern-plugin/lib/domain/transfer-store.js'
 import { createCardBundleAdapter } from '../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js'
-import { sealPack } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import { sealPack } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 import { exportDshCardSnapshot } from '../tavern-plugin/lib/domain/dsh-card-export.js'
 import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
 import { openZipFile } from '../tavern-plugin/lib/domain/zip-file.js'
 import { createAssetPacks } from '../tavern-plugin/lib/domain/asset-packs.js'
-import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/media-store.js'
+import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media-store.js'
 import { createCardFiles } from '../tavern-plugin/lib/domain/card-files.js'
 import { createCardPlugins } from '../tavern-plugin/lib/domain/card-plugins.js'
 import { createCardPreparation, projectCardSummary } from '../tavern-plugin/lib/domain/card-preparation.js'
@@ -609,10 +609,10 @@ test('撤回 puts the card and the packs it replaced back; only the latest updat
 
 
 test('card replacement backs up bindings without embedding packs, even with legacy metadata', async t => {
-  const {createAssetPackService} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js')
+  const {createAssetPackService} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js')
   const {createCardBundleAdapter} = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js')
   const {syntheticPack, PACK_ID} = await import('./fixtures/asset-packs/pack.mjs')
-  const {sealPack} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js')
+  const {sealPack} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js')
   let normal, options
   const {root, files, fileResources} = await library(t, {
     assetLibrary: () => normal,

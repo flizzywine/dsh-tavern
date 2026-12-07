@@ -7,7 +7,7 @@ import {tmpdir} from 'node:os'
 import {createServer} from 'node:http'
 import {chromium} from 'playwright'
 import {browserReactScript} from '../fixtures/browser-react.mjs'
-import {createAssetPackService} from '../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import {createAssetPackService} from '../../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 
 const root = new URL('../../', import.meta.url)
 const read = name => readFile(new URL(name, root), 'utf8')

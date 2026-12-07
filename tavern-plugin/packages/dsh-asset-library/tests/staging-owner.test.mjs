@@ -6,12 +6,12 @@ import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, lstat, mkdir, writeFile, readdir, utimes, unlink, rmdir } from 'node:fs/promises'
-import { createPackStorage } from '../src/pack-v2/storage.js'
-import { verifyPackFiles } from '../src/asset-packs/index.js'
-import { SpooledFile } from '../src/pack-v2/validation.js'
+import { createPackStorage } from '../lib/pack-v2/storage.js'
+import { verifyPackFiles } from '../lib/asset-packs/index.js'
+import { SpooledFile } from '../lib/pack-v2/validation.js'
 import { syntheticPack, PACK_ID, FIGURE_ID } from '../../../../tests/fixtures/asset-packs/pack.mjs'
 
-const storageUrl = new URL('../src/pack-v2/storage.js', import.meta.url).href
+const storageUrl = new URL('../lib/pack-v2/storage.js', import.meta.url).href
 const limits = {entrySize:1e8, totalSize:1e9, entries:10000}
 function child(code) {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], { windowsHide: true,encoding:'utf8', timeout:30000})

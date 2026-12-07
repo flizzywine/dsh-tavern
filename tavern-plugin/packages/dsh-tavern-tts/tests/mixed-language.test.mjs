@@ -1,11 +1,11 @@
 // provider language metadata must not filter English out of Chinese dialogue.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createVolcengineAdapter } from '../src/providers/volcengine.js'
-import { azureSsml } from '../src/providers/azure.js'
-import { createOpenAICompatibleAdapter } from '../src/providers/openai-compatible.js'
-import { createServiceSettings } from '../src/settings.js'
-import { hash } from '../src/core.js'
+import { createVolcengineAdapter } from '../lib/providers/volcengine.js'
+import { azureSsml } from '../lib/providers/azure.js'
+import { createOpenAICompatibleAdapter } from '../lib/providers/openai-compatible.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { hash } from '../lib/core.js'
 
 const text = '\u8ba9\u6211 call \u4e00\u4e0b tool\uff0c\u5199\u4e2a json \u7ed9\u4f60\u3002'
 

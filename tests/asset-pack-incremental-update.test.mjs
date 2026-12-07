@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {mkdtemp, rm, readFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
-import {jsonBytes, sealPack} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
-import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import {jsonBytes, sealPack} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
+import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 import {syntheticPack, png, digest, PACK_ID, FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 
 // 增量更新: an installed pack meets the author's new version. update (完全替换) deletes what only the installed version has;

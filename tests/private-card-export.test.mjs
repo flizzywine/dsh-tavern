@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import {createCardBundleAdapter} from '../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js'
 import {createCardPreparation} from '../tavern-plugin/lib/domain/card-preparation.js'
 import {syntheticPack, PACK_ID, OTHER_PACK_ID} from './fixtures/asset-packs/pack.mjs'
-import {sealPack} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {sealPack} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 
 async function inventory(root, prefix = '') {
   const rows = []

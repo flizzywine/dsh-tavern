@@ -6,7 +6,7 @@ import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { Readable } from 'node:stream'
 import { crc32, deflateRawSync } from 'node:zlib'
-import { openZip, writeZip } from '../src/zip.js'
+import { openZip, writeZip } from '../lib/zip.js'
 
 async function fixture(t) { const root = await mkdtemp(path.join(tmpdir(), 'fork-zip-')); t.after(() => rm(root, { recursive: true, force: true })); return root }
 // Independent descriptor fixture: the local header deliberately has zero sizes/CRC.

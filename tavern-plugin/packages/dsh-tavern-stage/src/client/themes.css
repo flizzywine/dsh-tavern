@@ -30,65 +30,15 @@
 .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here:active::after { transform: scale(.9); }
 @media (forced-colors: active) { .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { background: ButtonText; forced-color-adjust: none; } }
 :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::before, :root[data-dsh-motion="reduced"] .fork-stage-paragraph .fork-stage-enter-here.fork-stage-enter-here::after { transition: none; }
-.fork-bubble-hint, .fork-bubble-help p { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-bubble-help summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
-.fork-bubble-help p { margin-top: 6px; }
-.fork-bubble-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.fork-bubble-status { min-width: 0; max-width: 100%; overflow-wrap: anywhere; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
+.fork-bubble-hint { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 /* Roster card: one identity row (avatar, color dot, name, @alias, voice, delete), an
    optional note line, then the eight mood thumbnails with their labels underneath. */
-.fork-bubble-list { display: flex; flex-direction: column; gap: 8px; }
-.fork-bubble-card { display: grid; gap: 8px; padding: 10px 12px 12px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--dsw-alias-bg-layer-1, transparent); }
-.fork-bubble-card-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.fork-bubble-card-avatar { position: relative; flex: none; padding: 0; border: 0; border-radius: 12px; background: none; cursor: pointer; }
-.fork-bubble-card-avatar:hover .fork-bubble-avatar, .fork-bubble-card-avatar:focus-visible .fork-bubble-avatar { outline: 2px solid var(--bubble-color); outline-offset: 2px; }
-.fork-bubble-card .fork-bubble-avatar { width: 48px; height: 48px; font-size: 16px; }
-.fork-bubble-card-id { display: flex; flex: 1; align-items: center; gap: 4px; min-width: 0; }
-.fork-bubble-card input:not([type]) { box-sizing: border-box; min-width: 0; margin: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--fork-ink); font: inherit; }
-.fork-bubble-card input:not([type]):hover { border-color: var(--fork-hairline); }
-.fork-bubble-card input:not([type]):focus { border-color: var(--fork-accent); background: var(--dsw-specific-input-major, transparent); outline: none; }
-.fork-bubble-card .fork-bubble-name-input { flex: 0 1 auto; width: auto; max-width: 60%; height: 28px; padding: 0 6px; font-size: var(--fork-fs-body); font-weight: 600; }
-.fork-bubble-card .fork-bubble-alias input { flex: 1; height: 22px; padding: 0 4px; color: var(--fork-ink-3); font: inherit; }
-.fork-bubble-card-actions { display: flex; flex: none; align-items: center; gap: 2px; }
-.fork-bubble-settings .fork-bubble-remove:hover:not(:disabled) { color: var(--dsh-tavern-accent-error); }
-.fork-bubble-card .fork-bubble-note-input { width: 100%; height: 26px; padding: 0 8px; border-color: var(--fork-hairline); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-bubble-card .fork-bubble-note-input:placeholder-shown { border-style: dashed; }
-.fork-bubble-mood-slot { display: grid; justify-items: center; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: var(--mood-color); cursor: pointer; }
-.fork-bubble-mood-thumb { position: relative; display: grid; place-items: center; box-sizing: border-box; width: 100%; max-width: 64px; aspect-ratio: 1; overflow: hidden; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 50%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--mood-color) 7%, var(--fk-current-bgSolid, Canvas)); }
-.fork-bubble-mood-slot.has .fork-bubble-mood-thumb { border: 2px solid color-mix(in srgb, var(--mood-color) 70%, transparent); background: color-mix(in srgb, var(--mood-color) 10%, var(--fork-surface)); }
-.fork-bubble-mood-slot:hover .fork-bubble-mood-thumb, .fork-bubble-mood-slot:focus-visible .fork-bubble-mood-thumb { border-color: var(--mood-color); }
-.fork-bubble-mood-slot:focus-visible { outline: none; }
-.fork-bubble-mood-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.fork-bubble-mood-label { max-width: 100%; overflow: hidden; color: color-mix(in srgb, var(--mood-color) 80%, var(--fork-ink)); font: 500 11px/1.2 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
-.fork-bubble-mood-slot:not(.has) .fork-bubble-mood-label { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 
-.fork-bubble-roster .fork-bubble-section-head > strong { margin-right: auto; }
-.fork-bubble-count { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 500; }
-.fork-bubble-end { margin-left: auto; }
 .fork-bubble-settings .dsh-tavern-btn.fork-bubble-primary, .fork-bubble-settings .dsh-tavern-btn.fork-bubble-primary:hover:not(:disabled) { border-color: transparent; background: var(--dsw-alias-button-primary-fill, var(--fork-ink)); color: var(--dsw-alias-label-primary-foreground, var(--fork-surface)); }
 .fork-bubble-settings .dsh-tavern-btn.fork-bubble-primary:hover:not(:disabled) { filter: brightness(1.12); }
-.fork-bubble-save-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: -6px; }
-.fork-bubble-save-line.is-error .fork-bubble-status { color: var(--dsh-tavern-accent-error); }
-.fork-bubble-help > summary { width: fit-content; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
-.fork-bubble-help > summary:hover { color: var(--fork-ink); }
-.fork-bubble-help > p { margin: 6px 0 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); line-height: 1.55; }
 /* Scope groups: card-specific settings vs. the global voice library. */
-.fork-bubble-scope { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
-.fork-bubble-scope-label { display: flex; align-items: center; gap: 6px; min-width: 0; margin-top: 4px; color: var(--fork-ink-3); font: 500 11px/1.3 var(--fork-font-ui); letter-spacing: .04em; }
-.fork-bubble-scope-label b { color: var(--fork-ink-2); font-weight: 600; }
-.fork-bubble-scope-label span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fork-bubble-scope-label::after { content: ""; flex: 1; height: 1px; margin-left: 4px; background: var(--fork-hairline); }
-.fork-bubble-scope[data-scope="global"] { margin-top: 8px; padding: 10px 12px 12px; border: 1px solid var(--fork-hairline); border-radius: 14px; background: color-mix(in srgb, var(--fork-accent) 5%, var(--fk-current-bgSolid, Canvas)); }
-.fork-bubble-scope[data-scope="global"] .fork-bubble-scope-label { margin-top: 0; color: var(--fork-accent); }
-.fork-bubble-scope[data-scope="global"] .fork-bubble-scope-label b { color: var(--fork-accent); }
-.fork-bubble-scope[data-scope="global"] > .fork-bubble-section { padding-top: 0; border-top: 0; }
-.fork-bubble-scope > .fork-bubble-scope-label + .fork-bubble-section { padding-top: 0; border-top: 0; }
 /* Routine save progress: a quiet mark after the card name. */
-.fork-bubble-settings-head em.fork-bubble-saved { display: inline-flex; flex: none; align-items: center; gap: 3px; color: var(--fork-ink-3); font: 500 11px/1 var(--fork-font-ui); font-style: normal; }
-.fork-bubble-saved[data-state="done"] { color: #2fae6a; animation: fork-bubble-saved-out 2.2s ease-in forwards; }
 @keyframes fork-bubble-saved-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
-.fork-voice-entry-demo .fork-bubbles { font-size: 15px; }
-:root[data-dsh-motion="reduced"] .fork-bubble-saved[data-state="done"] { animation: none; }
 .fork-bubble-settings .fork-clip-player { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 28px; margin: 0; padding: 0 12px 0 8px; overflow: hidden; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--mood-color) 14%, var(--fork-surface)); color: var(--fork-ink); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
 .fork-clip-player .fork-icon { color: var(--mood-color); }
 .fork-clip-track { position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--clip-progress, 0) * 100%); background: var(--mood-color); transition: width .1s linear; }
@@ -363,16 +313,8 @@
 .fork-gal-meta { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; color: var(--gal-box-ink-2); font: 11px/1 var(--fork-font-ui); }
 .fork-gal-next { color: var(--bubble-color); font-size: 12px; animation: fork-gal-bob 1s ease-in-out infinite; }
 @keyframes fork-gal-bob { 50% { transform: translateY(3px); } }
-.fork-gal-end { color: var(--gal-box-ink-2); }
 :root[data-dsh-motion="reduced"] .fork-gal-next, :root[data-dsh-motion="reduced"] .fork-gal-voice[data-state="playing"], :root[data-dsh-motion="reduced"] .fork-gal-typing i { animation: none; }
 /* Portrait library */
-.fork-portrait-editor { display: grid; grid-template-columns: minmax(140px, 38%) minmax(0, 1fr); gap: 12px; padding-top: 10px; border-top: 1px dashed var(--fork-hairline); }
-.fork-portrait-preview { position: relative; aspect-ratio: 3 / 4; overflow: hidden; border-radius: 12px; background: radial-gradient(circle at 50% 30%, #4a3a6a, #1a1428); }
-.fork-portrait-moods { display: grid; align-content: start; gap: 10px; min-width: 0; }
-.fork-portrait-moods .fork-voice-slots { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.fork-portrait-expression { display: grid; gap: 4px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-portrait-expression select { width: 100%; height: 30px; }
-@media (max-width: 480px) { .fork-portrait-editor { grid-template-columns: 1fr; } }
 .fork-gal-controls { position: absolute; right: 14px; bottom: 8px; display: flex; gap: 2px; background: none; box-shadow: none; --gal-control-ink: var(--gal-control-idle); }
 .fork-gal-box:hover .fork-gal-controls, .fork-gal-controls:focus-within { --gal-control-ink: var(--gal-control-on); }
 .fork-gal-stage .fork-gal-control { display: inline-grid; place-items: center; width: 30px; height: 30px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--gal-control-ink); cursor: pointer; transition: color .2s, background .15s; }
@@ -859,45 +801,14 @@ body:not(.dsh-fork-debug) .fork-gal-runtime-status[data-tone="debug"] { display:
 .fork-gal-text .fork-gal-next { margin-left: 8px; vertical-align: -1px; }
 .fork-gal-frame .bow, .fork-gal-frame .spark { display: none; }
 
-.fork-stage-card .fork-bubble-section-head > strong { align-items: center; }
 /* Stage mode rows use the shared .fork-set-row / .fork-set-label / .fork-set-control layout (对话气泡 settings below). */
-.fork-stage-control { min-width: 0; }
-.fork-bubble-settings .fork-stage-bg-pick { position: relative; display: flex; align-items: flex-end; justify-content: space-between; width: 180px; max-width: 100%; aspect-ratio: 16 / 7; margin: 0; padding: 0; overflow: hidden; border: 1.5px solid var(--fork-hairline); border-radius: 10px; background: linear-gradient(135deg, #3b2d57, #120e1c) center / cover no-repeat; color: #fff; cursor: pointer; }
-.fork-bubble-settings .fork-stage-bg-pick:hover, .fork-bubble-settings .fork-stage-bg-pick[aria-expanded="true"] { border-color: var(--fork-accent); }
-.fork-stage-bg-pick span { flex: 1; padding: 12px 8px 5px; background: var(--fk-current-mediaScrim, none); font: 500 12px/1.3 var(--fork-font-ui); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fork-stage-bg-pick .fork-icon { position: absolute; top: 6px; right: 6px; padding: 2px; border-radius: 50%; background: var(--fk-current-mediaChip, #16141c); }
-.fork-stage-switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--fork-ink-3); font-size: 12px; cursor: pointer; }
-.fork-stage-range { display: grid; gap: 6px; }
-.fork-bubble-settings .fork-stage-range-summary { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin: 0; padding: 2px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-accent); font: 500 12px/1.4 var(--fork-font-ui); cursor: pointer; }
-.fork-bubble-settings .fork-stage-range-summary:hover { background: var(--fork-hover); }
-.fork-stage-control > .fork-bg-cell { width: fit-content; max-width: 100%; }
-.fork-stage-control > .fork-bg-cell .fork-bg-zoom { right: 30px; }
 /* The card's own floating widgets (e.g. its BGM ball) stay usable above the stage. Keyed on the
    body-level stage mount (a sibling), not an <html> attribute: toggling that would restyle every div. */
 body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) { z-index: 2147483001 !important; }
 /* Stage music control (top-left, next to the place name) */
 .fork-gal-topleft { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.fork-gal-music { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 30px; padding: 0 10px 0 4px; border-radius: 999px; background: none; box-shadow: none; filter: var(--gal-ui-hud-glow); color: var(--gal-ui-hud-ink); font: 500 12px/1 var(--fork-font-ui); }
-.fork-gal-stage .fork-gal-music-toggle { display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; }
-.fork-gal-stage .fork-gal-music-toggle:hover { background: var(--gal-ui-hud-hover); }
-.fork-gal-music:not(.is-muted) .fork-gal-music-toggle .fork-icon { animation: fork-gal-note 2.4s ease-in-out infinite; }
 @keyframes fork-gal-note { 50% { transform: translateY(-1px) rotate(-8deg); } }
-.fork-gal-music-name { max-width: 16em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; letter-spacing: .04em; }
-.fork-gal-music input[type="range"] { width: 0; visibility: hidden; transition: width .2s, visibility 0s .2s; accent-color: var(--gal-ui-accent); }
-.fork-gal-music:hover input[type="range"], .fork-gal-music:focus-within input[type="range"] { width: 90px; visibility: visible; transition: width .2s; }
-.fork-gal-music.is-muted { color: var(--gal-ui-hud-ink-idle); }
-.fork-bubble-card.is-folded { padding-bottom: 10px; }
-.fork-portrait-groups { display: grid; gap: 6px; }
-.fork-portrait-group { border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-portrait-group > .fork-voice-entries { padding: 0 8px 8px; }
-.fork-bubble-settings .fork-portrait-group-head { display: flex; align-items: center; gap: 8px; width: 100%; margin: 0; padding: 8px 10px; border: 0; border-radius: 12px; background: transparent; color: var(--fork-ink); text-align: left; cursor: pointer; }
-.fork-bubble-settings .fork-portrait-group-head:hover { background: var(--fork-hover); }
-.fork-portrait-group-head b { flex: none; font: 600 13px/1.2 var(--fork-font-ui); }
-.fork-portrait-group-head em { flex: none; padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--fork-accent) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--fork-accent); font: 500 10.5px/1.5 var(--fork-font-ui); font-style: normal; }
-.fork-portrait-strip { display: flex; flex: 1; justify-content: flex-end; min-width: 0; overflow: hidden; }
-.fork-portrait-strip img, .fork-portrait-strip i { flex: none; width: 30px; height: 30px; margin-left: -6px; border-radius: 50%; object-fit: cover; object-position: top; background: var(--fork-hover); box-shadow: 0 0 0 2px var(--fork-surface); }
 /* ---------- Stage staging DSL ---------- */
-.fork-stage-intensity .fork-bg-tag { min-width: 3.4em; text-align: center; }
 /* ---------- The face window (fork) ---------- */
 /* Face window: the speaker's head and shoulders rise out of the left end of the box. */
 .fork-gal-box { --face-w: clamp(116px, 12vw, 184px); --face-rise: 0px; --face-gap: clamp(12px, 1.4vw, 22px); }
@@ -911,10 +822,7 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
 .fork-gal-face-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; animation: fork-gal-face-in .45s cubic-bezier(.2,.7,.3,1) both; }
 @keyframes fork-gal-face-in { from { opacity: 0; transform: translateY(8%); } }
 @media (max-width: 640px) { .fork-gal-box { --face-w: 88px; } }
-.fork-stage-card .fork-stage-select { width: auto; min-width: min(180px, 100%); max-width: 100%; height: 30px; padding: 0 28px 0 10px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: var(--fork-raised, var(--fork-surface)); color: var(--fork-ink); font: inherit; font-size: 12.5px; }
 /* ---------- 本卡素材 (card asset pack) ---------- */
-.fork-bubble-scope[data-scope="pack"] { margin-top: 8px; padding: 10px 12px 12px; border: 1px solid var(--fork-hairline); border-radius: 14px; background: color-mix(in srgb, var(--fork-accent) 4%, var(--fk-current-bgSolid, Canvas)); }
-.fork-bubble-scope[data-scope="pack"] > .fork-bubble-section { padding-top: 0; border-top: 0; }
 /* ---------- Stage direction v2: film mode, title card, face-window emotes ---------- */
 /* The film subtitle look lives in these tokens: the in-stage subtitle and CONFIG → 文字's 字幕 preview both read them
    (skin-independent, like the letterbox), so the two cannot drift. */
@@ -1643,25 +1551,6 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
   .fork-gal-stage .fork-gal-backlog-clip { right: 40px; }
 }
 :root[data-dsh-motion="reduced"] .fork-clip-ring-fill, :root[data-dsh-motion="reduced"] .fork-clip-handle > i { transition: none; }
-.fork-director-rules { align-items: start; }
-.fork-director-rules-body { display: grid; gap: 8px; margin-top: 8px; }
-.fork-director-rules-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-director-vocab summary { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; }
-.fork-director-vocab { margin-top: 4px; }
-.fork-director-vocab > summary { display: flex; align-items: center; gap: 8px; padding: 6px 0; list-style: none; }
-.fork-director-vocab > summary::-webkit-details-marker { display: none; }
-.fork-director-vocab > summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--fork-ink-3); border-bottom: 1.5px solid var(--fork-ink-3); transform: rotate(-45deg); transition: transform .15s; }
-.fork-director-vocab[open] > summary::before { transform: rotate(45deg); }
-.fork-director-vocab > summary > span { color: var(--fork-ink); font: 600 12.5px/1.4 var(--fork-font-ui); }
-.fork-director-vocab > summary > em { color: var(--fork-ink-3); font: 400 11.5px/1.4 var(--fork-font-ui); font-style: normal; }
-.fork-director-vocab-group { margin: 6px 0 10px; }
-.fork-director-vocab-group h5 { margin: 0 0 4px; color: var(--fork-ink-3); font: 600 11px/1.4 var(--fork-font-ui); letter-spacing: .04em; }
-.fork-director-vocab ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
-.fork-director-vocab li { display: grid; align-content: start; grid-template-columns: 5em minmax(0, 1fr); column-gap: 10px; row-gap: 2px; padding: 7px 10px; border: 1px solid var(--fork-hairline); border-radius: 8px; background: var(--dsw-alias-bg-layer-1, transparent); font-size: var(--fork-fs-meta); color: var(--fork-ink-2); }
-.fork-director-vocab li > b { color: var(--fork-ink); font: 600 12.5px/1.5 var(--fork-font-ui); }
-.fork-director-vocab-meaning { line-height: 1.5; }
-.fork-director-vocab small { grid-column: 2; overflow-wrap: anywhere; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-director-vocab code { margin-right: 4px; color: var(--fork-accent); font: 600 11px/1.5 ui-monospace, Consolas, monospace; }
 /* ---------- Stage looks (gal-looks.js): the UI follows the scene at partial strength ---------- */
 /* Colour grade, flash tints and blackout dimming: one SVG colour matrix (updated per frame by galUiApplier) on the reading surfaces. */
 .fork-gal-look-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
@@ -1993,8 +1882,6 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 1.75px), currentColor calc(100% - 1.25px)); mask: radial-gradient(farthest-side, transparent calc(100% - 1.75px), currentColor calc(100% - 1.25px));
   animation: dsh-fork-busy-ring 1.3s linear infinite; }
 /* Failed: the reason first (warning tint), then the same button, now with a retry glyph. The bar stays fully visible. */
-.fork-gal-stage .fork-gal-history-direction-error { order: -1; display: -webkit-box; height: auto; max-width: min(34vw, 26em); padding: 7px 12px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  box-shadow: none; color: var(--gal-ui-hud-warning); line-height: 1.35; white-space: normal; overflow-wrap: anywhere; }
 :root[data-dsh-motion="reduced"] .fork-gal-scene-hold { transition: none; } :root[data-dsh-motion="reduced"] .fork-gal-stage .fork-gal-history-direction-progress::after { animation: none; }
 /* Between turns: the player's own move on the theme's box (same size: nothing jumps). A tab on the box's top edge names
    it, in the backlog's 「你」 pill language; the words hang from an accent rule; the old page count is hidden. The theme
@@ -2045,28 +1932,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 
 /* ==== stage rules from the body theme.css (after its stage theme slot) ==== */
 /* English director note field */
-.fork-director-note { display: grid; gap: 3px; min-width: 0; }
-.fork-director-note-label { display: inline-flex; align-items: center; gap: 4px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-stage-origin { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11px/1.6 var(--fork-font-ui); }
-.fork-stage-origin[data-origin="card"] { background: var(--fork-accent-soft); color: var(--fork-accent); }
 /* Director modal */
-.fork-director-rules { display: grid; gap: 8px; }
-.fork-director-rules-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.fork-director-template { display: inline-flex; align-items: center; gap: 5px; color: var(--fork-accent); }
-.fork-director-template select { height: 28px; }
-.fork-director-form { display: grid; gap: 14px; max-width: 760px; }
-.fork-director-form-heading { display: flex; align-items: center; gap: 6px; margin: 6px 0 -4px; padding-top: 12px; border-top: 1px solid var(--fork-hairline); color: var(--fork-ink); font: 600 12.5px/1.4 var(--fork-font-ui); }
-.fork-director-field { display: grid; grid-template-columns: 7em minmax(0, 1fr); align-items: center; column-gap: 14px; row-gap: 3px; }
-.fork-director-field-label { color: var(--fork-ink); font: 500 13px/1.4 var(--fork-font-ui); }
-.fork-director-field-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
-.fork-director-field-control input[type="number"] { width: 6em; box-sizing: border-box; padding: 5px 8px; border: 1px solid var(--fork-hairline); border-radius: 8px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 500 13px/1.4 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
-.fork-director-field-control em { color: var(--fork-ink-3); font: 400 11.5px/1.4 var(--fork-font-ui); font-style: normal; }
-.fork-director-field-hint { grid-column: 2; margin: 0; color: var(--fork-ink-3); font: 400 11.5px/1.55 var(--fork-font-ui); }
 /* 导演收到了什么: the asset list, then the prompt sections, as two quiet sub-headings in one view. */
 .fork-director-input-block { display: grid; gap: 8px; margin-top: 14px; }
 .fork-director-input-block + .fork-director-input-block { padding-top: 14px; border-top: 1px solid var(--fork-hairline); }
-.fork-director-input-heading { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fork-ink); font: 600 13px/1.4 var(--fork-font-ui); }
-.fork-director-input-block .fork-catalogue-summary { margin: 0; }
 
 /* ==== stage overlays: config + mixer ==== */
 /* gal-config.js (full-screen CONFIG) and gal-mixer.js (top-bar mixer): styled only through the stage UI
@@ -2594,50 +2463,36 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 
 /* ==== stage widgets: screen-space, never part of the world camera ==== */
 .fork-widget-layer { position: absolute; left: max(14px, env(safe-area-inset-left)); right: max(14px, env(safe-area-inset-right)); z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 14px; pointer-events: none; color: var(--gal-ui-ink); font: 15px/1.6 var(--gal-ui-font); }
-.fork-widget-slot { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; align-items: center; pointer-events: none; }
-.fork-widget-slot[data-slot="top-center"] { grid-column: 2; grid-row: 1; }
-.fork-widget-slot[data-slot="corner-left"] { grid-column: 1; grid-row: 2; align-self: end; align-items: flex-start; max-height: 100%; }
-.fork-widget-slot[data-slot="corner-right"] { grid-column: 3; grid-row: 2; align-self: end; align-items: flex-end; max-height: 100%; }
-.fork-widget-slot[data-slot="center-card"] { grid-column: 2; grid-row: 2; align-self: center; max-height: 100%; }
 .fork-widget { display: flex; flex-direction: column; position: relative; pointer-events: auto; min-width: 0; width: 100%; max-width: 280px; max-height: min(40vh, 100%); box-sizing: border-box; padding: 16px; overflow: hidden; border: 1px solid var(--gal-ui-line); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: var(--gal-ui-ornament-halo), var(--gal-ui-shadow); color: var(--gal-ui-ink); animation: fork-widget-in .2s ease-out; }
 .fork-widget[data-type="note"] { max-width: 560px; }
 .fork-widget[data-type="countdown"] { width: max-content; max-width: 100%; min-width: min(200px, 100%); padding: 10px 16px 12px; }
 .fork-widget header { display: flex; align-items: center; gap: 10px; flex: 0 0 auto; }
-.fork-widget-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.fork-widget-heading strong { display: block; font-family: var(--gal-ui-title-font); }
-.fork-widget-heading span { display: block; font-size: .8em; color: var(--gal-ui-accent); }
-.fork-widget button, .fork-widget-restore, .fork-widget-reader button { appearance: none; border: 0; padding: 6px 10px; margin: 0; border-radius: var(--gal-ui-radius); background: transparent; color: var(--gal-ui-ink); font: inherit; cursor: pointer; }
-.fork-widget button:hover, .fork-widget-restore:hover, .fork-widget-reader button:hover { background: var(--gal-ui-hover); }
-.fork-widget button:focus-visible, .fork-widget-restore:focus-visible, .fork-widget-reader :focus-visible, .fork-widget-scroll:focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
+.fork-widget button, .fork-widget-reader button { appearance: none; border: 0; padding: 6px 10px; margin: 0; border-radius: var(--gal-ui-radius); background: transparent; color: var(--gal-ui-ink); font: inherit; cursor: pointer; }
+.fork-widget button:hover, .fork-widget-reader button:hover { background: var(--gal-ui-hover); }
+.fork-widget button:focus-visible, .fork-widget-reader :focus-visible { outline: var(--gal-ui-focus); outline-offset: -2px; }
 .fork-widget header > button { margin-left: auto; font-size: 22px; line-height: 1; }
-.fork-widget-scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .fork-widget-body { white-space: pre-wrap; overflow-wrap: anywhere; margin: 14px 0 8px; }
 .fork-widget[data-style="letter"] .fork-widget-body { font-family: var(--gal-ui-title-font); line-height: 1.9; }
 .fork-widget[data-style="memo"] .fork-widget-body { padding-left: 12px; border-left: 2px solid var(--gal-ui-line); }
 .fork-widget[data-tone="pink"] header > svg { color: var(--gal-ui-widget-pink); }
 .fork-widget[data-tone="info"] header > svg { color: var(--gal-ui-widget-info); }
 .fork-widget[data-tone="warning"] header > svg { color: var(--gal-ui-widget-warning); }
-.fork-widget .fork-widget-pause, .fork-widget .fork-widget-expand { align-self: flex-end; font-size: .8em; color: var(--gal-ui-accent); }
 .fork-widget[data-frame="phone"] { border: 3px solid var(--gal-ui-line); border-radius: calc(var(--gal-ui-radius) + 16px); background: var(--gal-ui-surface-2); padding: 12px 14px 16px; }
-.fork-widget-phone-top { display: flex; justify-content: center; margin: 0 0 14px; }
-.fork-widget-phone-top i { width: 44px; height: 4px; border-radius: 8px; background: var(--gal-ui-line); }
 .fork-widget-messages { display: grid; gap: 12px; padding: 14px 0 6px; }
 .fork-widget-message { width: 88%; padding: 8px 10px; box-sizing: border-box; border-radius: var(--gal-ui-radius); background: var(--gal-ui-hover); }
 .fork-widget-message[data-side="out"] { justify-self: end; background: var(--gal-ui-active); }
 .fork-widget-message b { font-size: .8em; color: var(--gal-ui-accent); }
 .fork-widget-message p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.fork-widget-restore { position: absolute; right: 0; bottom: 0; pointer-events: auto; background: var(--gal-ui-surface-2); box-shadow: var(--gal-ui-shadow); }
 .fork-widget-layer.is-reading { z-index: 6; }
 .fork-widget-reader { position: fixed; inset: 0; z-index: 6; display: grid; place-items: center; padding: 20px; pointer-events: auto; background: var(--gal-ui-dim); }
 .fork-widget-reader article { width: min(680px, 100%); max-height: 90vh; display: flex; flex-direction: column; min-height: 0; padding: 22px; box-sizing: border-box; border: 1px solid var(--gal-ui-line); border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface-2); box-shadow: var(--gal-ui-ornament-halo), var(--gal-ui-shadow); }
 .fork-widget-reader header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .fork-widget-reader h2 { font: 600 22px/1.4 var(--gal-ui-title-font); margin: 0; }
-.fork-widget-reader-body { overflow: auto; min-height: 0; overscroll-behavior: contain; font-size: var(--gal-ui-reading-size); line-height: var(--gal-ui-reading-leading); }
 .fork-widget.is-leaving { animation: fork-widget-out .14s ease-in forwards; pointer-events: none; }
 .fork-widget-layer.is-static .fork-widget { animation: none; }
 @keyframes fork-widget-in { from { clip-path: inset(0 0 100% 0); translate: 0 -6px; } to { clip-path: inset(0 0 0 0); translate: 0 0; } }
 @keyframes fork-widget-out { from { clip-path: inset(0 0 0 0); } to { clip-path: inset(0 0 100% 0); translate: 0 -4px; } }
-@media (max-width: 650px) { .fork-widget-layer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .fork-widget-slot[data-slot="top-center"] { grid-column: 1 / -1; } .fork-widget-slot[data-slot="center-card"] { grid-column: 1 / -1; align-self: start; } .fork-widget-slot[data-slot="corner-left"] { grid-column: 1; } .fork-widget-slot[data-slot="corner-right"] { grid-column: 2; } .fork-widget { padding: 10px; } }
+@media (max-width: 650px) { .fork-widget-layer { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; } .fork-widget { padding: 10px; } }
 /* -- countdown (widgets/countdown.cjs): an atmospheric prop in three looks (data-cd-style watch | flip | deadline).
    Tone and urgency travel as `color` (the tone on .fork-cd, the warmer urgency mix on its children), and every tinted
    part paints currentColor, so no custom properties are needed. --gal-ui-hold is the stage's neutral dark in every theme;
@@ -2646,12 +2501,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    animation-delay), 1 s loops start on a tick, and hands/rings follow the host's 1 s tick with a 1 s linear transition.
    Entrance motion lives behind .fork-widget.is-entering (host hook: present only on the card element of a widget's first
    show in this page visit), and the zero ring only plays when the zero was reached while mounted or on that entrance. */
-.fork-widget[data-type="countdown"] .fork-widget-scroll { overflow: visible; }
 .fork-widget[data-type="countdown"] header { gap: 8px; }
-.fork-widget[data-type="countdown"] .fork-widget-heading strong { font-size: 13px; font-weight: 600; letter-spacing: .12em; color: var(--gal-ui-ink-2); }
 .fork-widget[data-type="countdown"] header > button { padding: 2px 6px; font-size: 18px; color: var(--gal-ui-ink-2); }
-.fork-widget[data-type="countdown"] .fork-widget-pause { padding: 2px 6px; margin-top: 2px; font-size: 11px; color: var(--gal-ui-ink-2); }
-.fork-widget[data-type="countdown"] .fork-widget-pause:is(:hover, :focus-visible) { color: var(--gal-ui-accent); }
 .fork-cd, .fork-cd *, .fork-cd *::before, .fork-cd *::after { corner-shape: round; }
 .fork-cd { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 6px 2px 0; color: var(--gal-ui-accent); }
 .fork-widget[data-tone="pink"] .fork-cd { color: var(--gal-ui-widget-pink); }
@@ -6140,7 +5991,6 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="rule"]:not(.is-film) .fork-gal-backlog-name::after { left: calc((var(--art-bl-rule-x) - var(--art-bl-name-x)) * var(--mu)); top: calc((var(--art-bl-rule-y) - var(--art-bl-name-y)) * var(--mu));
     width: calc(var(--art-bl-rule-w) * var(--mu)); height: calc(var(--art-bl-rule-h) * var(--mu)); background-image: var(--art-bl-rule-img); }
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="name"]:not(.is-film) .fork-gal-backlog-name > :is(.fork-gal-backlog-tag, .fork-gal-backlog-badge) { position: relative; z-index: 1; margin-left: .3em; font-size: var(--gal-ui-meta-size); }
-  .fork-gal-stage[data-fk-skin-art-backlog-parts~="name"]:not(.is-film) .fork-gal-backlog-name > .fork-gal-backlog-open { font-size: inherit; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-col > .fork-gal-backlog-card { box-sizing: border-box; width: calc(var(--bl-text) + var(--bl-text-w)); padding-left: var(--bl-text); }
   /* The turn's header spans the whole list, centred, and clears the next entry's drawn rule (art.backlog.name.rule sits above its name). */
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-col > :is(.fork-gal-backlog-turn, .fork-gal-backlog-input) { box-sizing: border-box; width: 100%; padding-left: 16px; padding-right: 16px; }
@@ -7582,7 +7432,6 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-stage[data-reduced-motion] .fork-item-showcase :is(.fork-item-show, .fork-item-dim) { animation: fork-item-fade 2.8s linear both !important; }
 .fork-gal-stage[data-reduced-motion] .fork-item-show * { animation: none !important; }
 .fork-gal-stage[data-reduced-motion] .fork-item-showcase :is(.fork-item-rays, .fork-item-sparks, .fork-item-glint, .fork-item-dust) { display: none; }
-.fork-gal-stage[data-reduced-motion] .fork-item-lose .fork-item-ic { -webkit-mask: none; mask: none; opacity: .55; filter: grayscale(.8); }
 /* a skin's own item frame (ForkSkinItemShowcase), placed in
    px by the showcase. It keeps the card's 2.8 s lifetime (createModStageSurface): rise + fade in over --fork-skin-item-ms, hold,
    and the mirror image to end exactly with it. The gain toast fades in and out over its own fade at the same ends. A gained
@@ -7606,7 +7455,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 :root[data-dsh-motion="reduced"] .fork-skin-item { --fork-skin-item-travel: 0; }
 
 /* Mod UI bands: stage-overlay < CG/presentation < audience < host input/menu. */
-.fork-gal-stage > .fork-item-showcase, .fork-gal-stage > .fork-item-history { z-index: 2; }
+.fork-gal-stage > .fork-item-showcase { z-index: 2; }
 .fork-gal-stage > .fork-cg-stage { z-index: 3; }
 .fork-gal-stage > :is(.fork-tc-layer, .fork-widget-layer, .fork-gal-title) { z-index: 4; }
 .fork-gal-stage > .fork-gal-box { z-index: 6; }

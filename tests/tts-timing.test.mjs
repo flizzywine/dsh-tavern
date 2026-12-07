@@ -2,8 +2,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
-import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
-import {createFishAudioAdapter} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/fish-audio.js'
+import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
+import {createFishAudioAdapter} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/fish-audio.js'
 
 test('a line\'s timing row splits its wait into the host\'s steps and the server\'s answer', async t => {
   const server = createServer(async (req, res) => {

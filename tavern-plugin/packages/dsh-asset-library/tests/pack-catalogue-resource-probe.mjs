@@ -8,10 +8,10 @@ import os from 'node:os'
 import { randomBytes, createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
 import { syntheticPack } from '../../../../tests/fixtures/asset-packs/pack.mjs'
-import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
-import { createAssetPackService } from '../src/pack-v2/service.js'
-import { PACK_BUDGET } from '../src/pack-v2/budget.js'
-import { writeZip } from '../src/zip.js'
+import { sealPack, jsonBytes } from '../lib/pack-v2/validation.js'
+import { createAssetPackService } from '../lib/pack-v2/service.js'
+import { PACK_BUDGET } from '../lib/pack-v2/budget.js'
+import { writeZip } from '../lib/zip.js'
 const root=await mkdtemp(path.join(os.tmpdir(),'pack-catalogue-resource-')), archive=path.join(root,'fixture.zip')
 let pack=await syntheticPack()
 for(let i=0;i<8;i++) {const name=`credits/probe-${i}.txt`;pack.files.set(name,Buffer.from(randomBytes(12*1024**2).toString('base64')));pack.manifest.credits.push(name)}

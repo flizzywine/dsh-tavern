@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createFishAudioAdapter } from '../src/providers/fish-audio.js'
-import { fishPricePerMillionBytes } from '../src/providers/fish-models.js'
+import { createFishAudioAdapter } from '../lib/providers/fish-audio.js'
+import { fishPricePerMillionBytes } from '../lib/providers/fish-models.js'
 
 const cloud = {kind:'fish-audio',config:{url:'https://api.fish.audio'}}
 const speak = (adapter, model, text = '你好') => adapter.synthesize(cloud, {key:'k'}, {text, textPrepared:true, references:[{bytes:Buffer.from('ref'), promptText:'x'}], params:{model}})

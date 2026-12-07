@@ -4,7 +4,7 @@ import {mkdtemp, rm, readFile, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {channel} from 'node:diagnostics_channel'
-import {createAssetPackService} from '../src/pack-v2/service.js'
+import {createAssetPackService} from '../lib/pack-v2/service.js'
 import {createCardBundleAdapter} from '../../dsh-tavern-stage/lib/card-bundle.js'
 import {createCardPreparation} from '../../../lib/domain/card-preparation.js'
 
@@ -142,7 +142,7 @@ test('detached automatic packs stay detached and the card fence rejects an unbou
 })
 
 test('field-level patch undo preserves unrelated voice edits and restores absence', async () => {
-  const {mutateAutomaticFigure,undoAutomaticDelta} = await import('../src/pack-v2/automatic-writes.js')
+  const {mutateAutomaticFigure,undoAutomaticDelta} = await import('../lib/pack-v2/automatic-writes.js')
   const figure = {id:'figure-id',schemaVersion:1,name:'Before',enabled:true,appearance:'avatar',outfits:[]}
   const manifest = {id:'pack-id',figures:[figure.id]}, files = new Map([['figures/figure-id.json',Buffer.from(JSON.stringify(figure))]])
   const delta = mutateAutomaticFigure({manifest,files,change:{op:'patch',ref:{packId:manifest.id,kind:'figures',figureId:figure.id},patch:{name:'After',description:'Automatic note'}}})

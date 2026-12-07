@@ -4,10 +4,10 @@ import assert from 'node:assert/strict'
 import { mkdtemp, rm, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createSampleCache } from '../src/sample-cache.js'
-import { createServiceSettings } from '../src/settings.js'
-import { handleSample } from '../src/routes.js'
-import { providerConfig } from '../src/providers/params.js'
+import { createSampleCache } from '../lib/sample-cache.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { handleSample } from '../lib/routes.js'
+import { providerConfig } from '../lib/providers/params.js'
 
 const temp = async t => { const dir = await mkdtemp(join(tmpdir(), 'dsh-tts-samples-')); t.after(() => rm(dir, { recursive:true, force:true })); return dir }
 const clip = (size = 64) => new Response(Buffer.alloc(size, 1), { headers:{ 'content-type':'audio/mpeg' } })

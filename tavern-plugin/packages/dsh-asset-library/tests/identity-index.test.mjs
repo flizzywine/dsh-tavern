@@ -4,7 +4,7 @@ import {mkdtemp,rm} from 'node:fs/promises'
 import {join} from 'node:path'
 import {tmpdir} from 'node:os'
 import {channel} from 'node:diagnostics_channel'
-import {createAssetPackService} from '../src/pack-v2/service.js'
+import {createAssetPackService} from '../lib/pack-v2/service.js'
 
 const figure={schemaVersion:1,name:'Identity fixture',enabled:false,appearance:'sprite',recall:{mode:'keyword'},emotions:[{id:'calm'}],outfits:[]}
 test('a new figure checks identities against the other packs\' manifests only, read again only after they change',async t=>{

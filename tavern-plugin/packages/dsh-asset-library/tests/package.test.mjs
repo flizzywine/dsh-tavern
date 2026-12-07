@@ -62,7 +62,8 @@ test('runtime source contains no Tavern imports, legacy media routes, resource-c
       }
     }
   }
-  await walk(new URL('../src/', import.meta.url))
+  await walk(new URL('../lib/', import.meta.url))
+  await walk(new URL('../lib/', import.meta.url))
 })
 
 test('P0 contracts import from a source-stripped standalone artifact without sibling packages', async t => {

@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createQwenAdapter, qwenVoices } from '../src/providers/qwen.js'
-import { providerConfig, presetParams, providerKind } from '../src/providers/params.js'
-import { portableVoice, id, serviceVoiceId as voiceId } from '../src/core.js'
-import { createTts } from '../src/service.js'
-import { createServiceSettings } from '../src/settings.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { createQwenAdapter, qwenVoices } from '../lib/providers/qwen.js'
+import { providerConfig, presetParams, providerKind } from '../lib/providers/params.js'
+import { portableVoice, id, serviceVoiceId as voiceId } from '../lib/core.js'
+import { createTts } from '../lib/service.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 const audio = pcmWav(Buffer.alloc(100, 1))
 const audioUrl = 'https://dashscope-result-bj.oss-cn-beijing.aliyuncs.com/test.wav?Signature=fake'
@@ -88,7 +88,7 @@ for (const [status, message] of [[401, /API Key 无效/], [403, /访问被拒绝
 
 // preserve safe categories through the native service and async job boundary.
 test('Qwen billing, auth and rate errors survive synthesis without exposing response messages', async t => {
-  const { createJobs } = await import('../src/jobs.js');
+  const { createJobs } = await import('../lib/jobs.js');
   for (const [status, code, expected] of [[403,'AllocationQuota.FreeTierOnly','QWEN_BILLING_REQUIRED'],[400,'Arrearage','QWEN_BILLING_REQUIRED'],[401,'InvalidApiKey','QWEN_AUTH_FAILED'],[429,'Throttling.RateQuota','QWEN_RATE_LIMITED'],[403,'AccessDenied','QWEN_ACCESS_DENIED']]) {
     const tts = createTts(), logs = [];
     const adapter = createQwenAdapter({fetch:async()=>Response.json({code,message:'private-key-and-dialogue',request_id:'private-request'},{status}),warn:line=>logs.push(line)});

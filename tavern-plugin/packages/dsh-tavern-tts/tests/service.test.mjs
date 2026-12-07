@@ -1,20 +1,20 @@
 // current reading dictionary fixtures.
-import { normalizeReadingEntries } from '../src/reading-dictionary.js'
-import { normalizeDashes } from '../src/pronunciation.js'
+import { normalizeReadingEntries } from '../lib/reading-dictionary.js'
+import { normalizeDashes } from '../lib/pronunciation.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { format } from 'node:util'
-import { createTts } from '../src/service.js'
-import { createCache } from '../src/cache.js'
-import { lexicon, hash, portableVoice, describeTtsError } from '../src/core.js'
-import { pcmWav } from '../src/providers/audio.js'
-import ttsMessages from '../src/shared/tts-messages.cjs'
-import { importProviders, createServiceSettings } from '../src/settings.js'
-import { azureSsml } from '../src/providers/azure.js'
-import { sameOrigin, handleControl, registerRoutes, CONTROL_BODY_LIMIT, CONTROL_METHODS } from '../src/routes.js'
+import { createTts } from '../lib/service.js'
+import { createCache } from '../lib/cache.js'
+import { lexicon, hash, portableVoice, describeTtsError } from '../lib/core.js'
+import { pcmWav } from '../lib/providers/audio.js'
+import ttsMessages from '../lib/shared/tts-messages.cjs'
+import { importProviders, createServiceSettings } from '../lib/settings.js'
+import { azureSsml } from '../lib/providers/azure.js'
+import { sameOrigin, handleControl, registerRoutes, CONTROL_BODY_LIMIT, CONTROL_METHODS } from '../lib/routes.js'
 const audio = pcmWav(Buffer.alloc(100,1))
 const voice = {schemaVersion:1,id:'v',label:'Voice',enabled:true,kind:'azure',languages:['ja','en'],params:{voiceName:'ja-JP-NanamiNeural'}}
 const deferred = () => { let resolve; const promise = new Promise(r => {resolve=r}); return {promise,resolve} }
@@ -226,7 +226,7 @@ test('control failures log bounded identifiers only, never the request text or k
   for (const line of logs) { for (const leak of [secret,'sk-test-SECRET123456',keyed]) assert.equal(line.includes(leak),false) }
 })
 test('control log methods are exactly the methods the control dispatch switches on',async () => {
-  const cases=[...(await readFile(new URL('../src/index.js',import.meta.url),'utf8')).matchAll(/case '(\w+)':/g)].map(m => m[1])
+  const cases=[...(await readFile(new URL('../lib/index.js',import.meta.url),'utf8')).matchAll(/case '(\w+)':/g)].map(m => m[1])
   assert.deepEqual([...CONTROL_METHODS].sort(),[...new Set(cases)].sort())
 })
 test('routes attach only to authenticated Connection and dispose all registrations',() => {

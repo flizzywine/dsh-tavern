@@ -4,11 +4,11 @@ import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import {fileURLToPath} from 'node:url'
 import {join} from 'node:path'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import {createFigureVoiceAuthoring} from '../tavern-plugin/packages/dsh-tavern-stage/lib/figure-voice-authoring.js'
-import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
+import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
 import {FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
-import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 const audio=pcmWav(Buffer.alloc(100,1))
 
 async function fixture(t) {

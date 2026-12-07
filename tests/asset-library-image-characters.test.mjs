@@ -7,7 +7,7 @@ import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createImageCharacterHandlers } from '../tavern-plugin/lib/rpc/image-characters.js'
 import { createFigurePictures } from '../tavern-plugin/lib/image-character-pictures.js'
 import { appearanceFromImageCharacter, imageCharacterFromFigure, imageCharacterExtension } from '../tavern-plugin/lib/domain/image-character-appearance.js'
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==', 'base64')
 

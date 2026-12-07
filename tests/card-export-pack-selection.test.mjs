@@ -9,10 +9,10 @@ import assert from 'node:assert/strict'
 import {mkdtemp, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import {createCardBundleAdapter} from '../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js'
 import {createCardPreparation, rawData} from '../tavern-plugin/lib/domain/card-preparation.js'
-import {openZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import {openZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 import {cardExtension} from './fixtures/asset-packs/pack.mjs'
 
 const clone = v => structuredClone(v)
@@ -61,7 +61,7 @@ test('card export embeds exactly the switched-on packs, global ones bound to the
 // service calls but the list lacks fails in the running app only (retainRaw did, on the first chosen-pack DSH export).
 test('the asset library plugin forwards every card adapter method the pack service calls', async () => {
   const {readFile, readdir} = await import('node:fs/promises')
-  const dir = new URL('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/', import.meta.url)
+  const dir = new URL('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/', import.meta.url)
   const plugin = await readFile(new URL('plugin.js', dir), 'utf8')
   const forwarded = new Set(JSON.parse(plugin.match(/const cards = Object\.fromEntries\((\[[^\]]+\])/)[1].replaceAll("'", '"')))
   const called = new Set()

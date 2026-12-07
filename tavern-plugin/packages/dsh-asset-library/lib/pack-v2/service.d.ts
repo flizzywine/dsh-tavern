@@ -267,6 +267,7 @@ export interface AssetPackService extends CatalogueService {
   resolveAssets(input: {refs: AssetRef[]}): Promise<Array<{ref: AssetRef; value: PackManifest['assets'][number] | null; revision: string | null; contentHash: string | null; diagnostics: string[]}>>;
   /** Resolved clone references expand textFile to verified UTF-8 text (64 KiB / 16384 code points maximum), from the returned revision. Authored documents are unchanged. */
   resolveFigures(input: {refs: FigureRef[]}): Promise<Array<{ref: FigureRef; value: Figure | null; voiceSpec: VoiceSpec | null; revision: string | null; contentHash: string | null; diagnostics: string[]}>>;
+  figureProfiles(input: {refs: FigureRef[]}): Promise<Array<{name: string; work: string; description?: string; guidance?: string} | null>>;
   /** Host-only disk input; never exposed by browser transport. */
   inspectImportFile(input: {file: string; copy?: boolean}): Promise<PackInspection | PackSetInspection>;
   /** Host-only entry streams from a card archive. */

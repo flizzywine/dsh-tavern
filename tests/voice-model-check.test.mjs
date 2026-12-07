@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
-import {createServiceSettings} from '../tavern-plugin/packages/dsh-tavern-tts/src/settings.js'
-import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
-import {hash} from '../tavern-plugin/packages/dsh-tavern-tts/src/core.js'
+import {createTts} from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
+import {createServiceSettings} from '../tavern-plugin/packages/dsh-tavern-tts/lib/settings.js'
+import {pcmWav} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
+import {hash} from '../tavern-plugin/packages/dsh-tavern-tts/lib/core.js'
 
 function setup(t, fetch) {
   const tts = createTts()

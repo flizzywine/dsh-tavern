@@ -66,6 +66,7 @@ export function apply(ctx, config = {}) {
     sctx.effect(() => () => clearTimeout(timer))
   })
   ctx.provide('assetLibrary',transport.service)
+  ctx.provide('assetFigureProfiles', Object.freeze({read: transport.service.figureProfiles}))
   // Internal rollback snapshots are not public downloads; never expose this callback in the transport.
   ctx.provide('assetLibraryCardBackup', async (file, input, consume) => {
     const backup = createAssetPackService({...config, mediaStore, ...figureExportOptions, limits:PACK_BUDGET, cardTransactions:cards, privateExportFile:file, globalEnabledPackIds:() => settings.read().values.globalEnabledPackIds})

@@ -6,7 +6,7 @@ import {workbenchFixture} from './fixtures/workbench-features.mjs'
 import {createWorkbenchFiles} from '../tavern-plugin/packages/dsh-tavern-stage/lib/workbench/files.js'
 import {featureProjection} from '../tavern-plugin/packages/dsh-tavern-stage/lib/workbench/projections.js'
 import {validateJsonSchemaValue} from '@deepseek-ai/dsh-tools'
-import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 function png() {
   const chunk=(name,data)=>{const b=Buffer.alloc(data.length+12);b.writeUInt32BE(data.length);b.write(name,4);data.copy(b,8);b.writeUInt32BE(crc32(b.subarray(4,-4)),b.length-4);return b}
   const h=Buffer.alloc(13);h.writeUInt32BE(2);h.writeUInt32BE(2,4);h[8]=8;h[9]=6
@@ -76,7 +76,7 @@ test('exported card ZIP inspects losslessly; missing target and malformed member
   assert.deepEqual(validateJsonSchemaValue({},bad),[])
 })
 test('bundle upload forwards every library bundle kind without a second kind list',async()=>{
-  const {BUNDLE_KINDS,validatePackManifest}=await import('../tavern-plugin/packages/dsh-asset-library/src/asset-packs/manifest.js')
+  const {BUNDLE_KINDS,validatePackManifest}=await import('../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/manifest.js')
   const {requestFor}=await import('./fixtures/workbench-features.mjs')
   const {runWorkbenchAction}=await import('../tavern-plugin/packages/dsh-tavern-stage/lib/workbench/actions.js')
   const f=await workbenchFixture()

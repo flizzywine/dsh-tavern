@@ -1,10 +1,10 @@
 // MiniMax T2A v2, ported from upstream speech.js. All HTTP is stubbed; no paid calls.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMinimaxAdapter } from '../src/providers/minimax.js'
-import { providerConfig, presetParams, PROVIDER_KINDS, credentialRef } from '../src/providers/params.js'
-import { createServiceSettings } from '../src/settings.js'
-import { wav } from '../src/core.js'
+import { createMinimaxAdapter } from '../lib/providers/minimax.js'
+import { providerConfig, presetParams, PROVIDER_KINDS, credentialRef } from '../lib/providers/params.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { wav } from '../lib/core.js'
 
 const provider = {id:'minimax',kind:'minimax',config:providerConfig('minimax',{groupId:'g-1'})}
 const pcm = Buffer.alloc(64, 1).toString('hex')

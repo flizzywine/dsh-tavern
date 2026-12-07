@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {skinOwnedFixture} from './helpers/skin-owned-fixture.mjs'
 import { syntheticPack, OTHER_PACK_ID } from './fixtures/asset-packs/pack.mjs'
-import {copyPackItems} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/copy-items.js'
-import {sealPack,verifyBytes} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {copyPackItems} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/copy-items.js'
+import {sealPack,verifyBytes} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 async function copy(source,refs,target) {
  const copied=copyPackItems(source,refs,target.manifest,target.files,new Set())
  await sealPack(target.manifest,target.files)

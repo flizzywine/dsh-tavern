@@ -7,7 +7,7 @@ import {createCallSections,roundPhoneMessages,storyRoundMessages} from '../taver
 
 import { effectiveBubbleMoods } from '../tavern-plugin/lib/domain/dialogue-bubbles.js'
 import {parseBubbles} from '../tavern-plugin/src/client/bubble-line.cjs'
-import {fishSpeechText} from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/fish-audio.js'
+import {fishSpeechText} from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/fish-audio.js'
 import {modLibrary} from '../tavern-plugin/lib/mod-library.js'
 // the phone's prompt sections, built with the core's mod library as the stage service builds them.
 const {callStorySection,callPhoneRecords,callRoundWorldbook,callRecognitionContext}=createCallSections(modLibrary)

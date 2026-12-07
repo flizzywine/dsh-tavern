@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {chooseService} from '../tavern-plugin/packages/dsh-tavern-tts/src/voice-resolver.js'
+import {chooseService} from '../tavern-plugin/packages/dsh-tavern-tts/lib/voice-resolver.js'
 import {migrateServiceSourceModels} from '../tavern-plugin/packages/dsh-tavern-stage/lib/service-model-migration.js'
 
 // The Fish / MiniMax model moves once from 语音后端 to the figures: a source with no model of its own, spoken by a service of

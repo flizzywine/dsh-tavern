@@ -1,5 +1,5 @@
 import {syntheticPack, PACK_ID} from '../fixtures/asset-packs/pack.mjs'
-import {sealPack,jsonBytes,verifyBytes} from '../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {sealPack,jsonBytes,verifyBytes} from '../../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 import skinContract from '../../tavern-plugin/packages/dsh-presentation-protocol/src/stage-skin.cjs'
 export async function skinOwnedFixture() {
   const pack=await syntheticPack()

@@ -1,5 +1,4 @@
 // P5 workbench mounted through the authenticated v2 browser port.
-// This file lives in the outer client factory; it never reaches into another feature closure.
 // @include-shared figure-auto-color.cjs
 // @include-shared asset-image-publication.cjs
 // @include-shared figure-outfit-removal.cjs
@@ -9,13 +8,10 @@
 // @include-protocol audio-categories.cjs
 // @include widget-contracts.cjs
 // @include audio-loudness.js
-// one kind order — built-in kinds as listed, then mod-brought kinds grouped by mod id
-// (stable: mods sorted by id, a mod's kinds in the order it lists them). modKinds rows are [kind, modId, label].
 function kindOrder(builtin, modKinds) {
   const mods=[...new Set(modKinds.map(row=>row[1]))].sort();
   return [...builtin, ...mods.flatMap(mod=>modKinds.filter(row=>row[1]===mod&&!builtin.includes(row[0])).map(row=>row[0]))];
 }
-// The manifest's entry order applies to every kind. Unassigned entries retain their original relative order at the end.
 function orderedPackItems(pack,kind) {
   const {manifest}=pack;
   const items=kind==='figures'?(manifest.figures||[]).map(id=>pack.figures?.[id]).filter(Boolean):manifest.assets.filter(a=>a.kind===kind);
@@ -29,8 +25,6 @@ function orderedPackItems(pack,kind) {
     return groups.get(x[0])-groups.get(y[0])||x[1]-y[1];
   });
 }
-// 统一错误文案入口：保留面向玩家的友好提示，同时附带脱敏后的可诊断摘要（错误码 / HTTP 状态 / 简短原因），
-// 方便玩家截图或复制反馈；完整原文仍记入 console 与「最新错误」详情区。
 const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0ff") ?? "内容已被修改，请重新载入"),
   DISK_FULL:(globalThis.__dshTavernT?.("assetPackUi.b3323e09") ?? "磁盘空间不够，没有完成，也没有留下半个文件；腾出素材库所在磁盘的空间后再试一次"),
   LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackUi.45c0af50") ?? "素材数据超过大小或数量限制，未能保存；请减少本次提交的内容后重试"),
@@ -87,23 +81,16 @@ const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0
   PACK_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.4c588a4a") ?? "这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它"),
   AbortError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查"),TimeoutError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查")};
 const playerErrorSeen=new Set();
-// 脱敏并规范化错误摘要：不再因包含英文而丢弃报错，只裁掉堆栈噪声、脱敏凭据并限制长度。
 function playerPlain(text,maxLen=220){
   const raw=String(text||'').replace(/\r\n?/g,'\n').trim();
   if(!raw)return '';
   const first=raw.split('\n').map(line=>line.trim()).find(line=>line&&!/^at\s+\S+/.test(line))||'';
   if(!first||/^(?:\[object [^\]]+\]|Error|undefined|null)$/i.test(first))return '';
-  const clean=first
-    .replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi,'[REDACTED]')
-    .replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi,'$1[REDACTED]')
-    .replace(/\s+/g,' ')
-    .trim();
-  if(!clean)return '';
-  return clean.length>maxLen?clean.slice(0,maxLen-1)+'…':clean;
+  const clean=first.replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi,'[REDACTED]').replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi,'$1[REDACTED]').replace(/\s+/g,' ').trim();
+  return !clean?'':clean.length>maxLen?clean.slice(0,maxLen-1)+'…':clean;
 }
 function playerErrorStatus(error,message){
-  const candidates=[error?.httpStatus,error?.status,error?.statusCode,error?.details?.httpStatus];
-  for(const value of candidates){
+  for(const value of [error?.httpStatus,error?.status,error?.statusCode,error?.details?.httpStatus]){
     const num=Number(value);
     if(Number.isInteger(num)&&num>=400&&num<=599)return 'HTTP '+num;
   }
@@ -111,15 +98,8 @@ function playerErrorStatus(error,message){
   return match?'HTTP '+match[1]:'';
 }
 function playerErrorDiag(parts,baseText){
-  const seen=new Set();
-  const text=String(baseText||'');
-  const out=[];
-  for(const item of parts){
-    const s=String(item||'').trim();
-    if(!s||seen.has(s)||text.includes(s))continue;
-    seen.add(s);
-    out.push(s);
-  }
+  const seen=new Set(),text=String(baseText||''),out=[];
+  for(const item of parts){const s=String(item||'').trim();if(!s||seen.has(s)||text.includes(s))continue;seen.add(s);out.push(s);}
   return out.join(' · ');
 }
 function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
@@ -133,38 +113,21 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   }
   const message=typeof error==='string'?error:String(error.message||''),name=typeof error==='string'?'':String(error.name||'');
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
-  const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
-  const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const obj=typeof error==='object'&&error?error:null;
-  const httpStatus=playerErrorStatus(obj,message);
+  const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:''),named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
+  const obj=typeof error==='object'&&error?error:null,httpStatus=playerErrorStatus(obj,message);
   const providerCode=obj?String(obj.providerCode||obj.details?.providerCode||''):'';
   const reason=obj&&typeof obj.reason==='string'?playerPlain(obj.reason,400):'';
+  const baseParts=[httpStatus,key,providerCode];
+  const withDiag=(base,parts=baseParts)=>{const diag=playerErrorDiag(parts,base);return base?(base+(diag?'（'+diag+'）':'')):diag;};
   let said='';
-  if(reason){
-    const diag=playerErrorDiag([httpStatus,key,providerCode],reason);
-    said=reason+(diag?'（'+diag+'）':'');
-  }else if(named){
-    const friendly=key==='PACK_UNAVAILABLE'&&obj?.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: obj.packName }) : ('这张卡用到的素材包「'+obj.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named;
-    const diag=playerErrorDiag([httpStatus,key,providerCode],friendly);
-    said=friendly+(diag?'（'+diag+'）':'');
-  }else{
-    const plain=playerPlain(message);
-    const bareCode=plain&&/^[A-Z][A-Z0-9_]+$/.test(plain);
-    if(!plain){
-      const diag=playerErrorDiag([httpStatus,key,providerCode],fallback);
-      said=fallback?(fallback+(diag?'（'+diag+'）':'')):diag;
-    }else if(bareCode||(!/\p{Script=Han}/u.test(plain)&&fallback&&plain!==fallback)){
-      const diag=playerErrorDiag([
-        httpStatus&&!plain.includes(httpStatus)?httpStatus:'',
-        key&&!plain.includes(key)?key:'',
-        providerCode&&!plain.includes(providerCode)?providerCode:'',
-        plain
-      ],fallback);
-      said=fallback?(fallback+(diag?'（'+diag+'）':'')):(diag||plain);
-    }else{
-      const diag=playerErrorDiag([httpStatus,key,providerCode],plain);
-      said=plain+(diag?'（'+diag+'）':'');
-    }
+  if(reason)said=withDiag(reason);
+  else if(named)said=withDiag(key==='PACK_UNAVAILABLE'&&obj?.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: obj.packName }) : ('这张卡用到的素材包「'+obj.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named);
+  else{
+    const plain=playerPlain(message),bareCode=plain&&/^[A-Z][A-Z0-9_]+$/.test(plain);
+    if(!plain)said=withDiag(fallback);
+    else if(bareCode||(!/\p{Script=Han}/u.test(plain)&&fallback&&plain!==fallback))
+      said=withDiag(fallback,[httpStatus&&!plain.includes(httpStatus)?httpStatus:'',key&&!plain.includes(key)?key:'',providerCode&&!plain.includes(providerCode)?providerCode:'',plain])||plain;
+    else said=withDiag(plain);
   }
   const raw=[code,message].filter(Boolean).join(': ');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
@@ -172,34 +135,15 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
 }
 function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, prepareImage: prepareImageOverride, live2d: live2dOption, spine: spineKit, timeGrade, modClients = typeof tavernModClients === 'undefined' ? { slot: () => [], register() {} } : tavernModClients} = {}) {
   const h = React.createElement;
-  // The Live2D preview kit: the stage's Live2D module, bound with the stage pages (stageScope.bind, views.live2dKit), else
-  // the one given here. The pages that read it draw only once the stage is bound.
   let live2dKit = live2dOption;
-  // timeGrade(projection) is the stage's compensating background colour matrix for a time without its
-  // variant (pack-playback.cjs createPackSceneLayers → backgroundGrade) or null; injected by the client.
-  // shared fixed figure emotion rows; no retired card emotion writer.
   const emotionKit = {moods:emotions?.moods || [], colors:emotions?.colors};
-  // one kind map and one order (人物 first) for tabs, counts and the add/copy menus.
-  // the user-facing word for widgets is 「模组」 (ids and APIs stay `widgets`).
-  // 演出风格 (`directions`) — text entries the director always receives
-  // while their pack is lit (蓝灯 全局 / 绿灯 本卡) and the entry is 启用.
-  // built-in kinds come first in their canonical order; kinds a mod brings (MOD_KINDS:
-  // kind → owning mod id, e.g. the timer mod's 计时器) follow them — mod id order, then the order listed. KIND_ORDER is
-  // the one order every kind list uses (library tabs + 更多, pack-row chips, pack window tabs, setup, add/copy menus).
-  // 入场演出 (`entrances`, dsh.entrance/1) - what the stage plays as it opens; 蓝灯 or 关闭.
   const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格")};
   const MOD_KINDS = modClients.slot('assetKind').map(part=>[part.value[0],part.modId,part.value[1]]);
   const KIND_ORDER = kindOrder(Object.keys(BUILTIN_KINDS), MOD_KINDS);
   const kinds = Object.fromEntries(KIND_ORDER.map(key => [key, BUILTIN_KINDS[key] ?? MOD_KINDS.find(row => row[0] === key)[2]]));
-  // shorter labels for the library's one-row kind filter (full name stays the tab's name).
   const KIND_TAB_LABELS = {skins:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤")};
   const clone = value => JSON.parse(JSON.stringify(value));
   const errorText = (error, fallback) => playerErrorText(error, {fallback});
-  // no grey helper text (panel-ui-design.md §一.5). Help is the one place explanations live: a small
-  // 「?」 button whose tooltip shows on hover / keyboard focus and toggles on click or tap; Esc or an outside tap closes.
-  // In the client the shared HelpTip is injected (viewport-placed popover, same look as the settings pages);
-  // LocalHelp is the self-contained fallback (tests, standalone harnesses).
-  // `face` replaces the 「?」 (a ⚠ whose hover / tap says what the check found).
   const Help=HelpTip?({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName})=>h(HelpTip,{label,face,faceClassName},text):LocalHelp;
   function LocalHelp({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName}) {
     const [open,setOpen]=React.useState(false),root=React.useRef(null),id=React.useId();
@@ -211,7 +155,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   function Actions({children}) { return h('div',{className:'ap-actions'},children); }
   function Button({children, primary, ...props}) { return h('button',{type:'button',className:primary?'ap-primary':'',...props},children); }
   function validDraft() { return typeof document==='undefined'||!document.querySelector?.('.ap-ui [aria-invalid="true"]'); }
-  // the JSON box of the old 导演风格 library is gone (its only user).
   function useTask(binding, toText=errorText) {
     const [busy,setBusy]=React.useState(false),[error,setError]=React.useState(''), life=React.useRef(0);
     React.useEffect(()=>{const generation=++life.current;return()=>{if(life.current===generation)life.current++;};},[binding]);
@@ -225,47 +168,29 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     React.useEffect(()=>{reload();return()=>{sequence.current++;};},[binding,...deps]);
     return {...work,value,setValue,reload};
   }
-  // dialogs and floating menus render in one top-level layer, a portal into <body> like LargeModal.
-  // A host container may establish the containing block for position: fixed (the bottom dock is translated and has
-  // contain: layout) and clip its content, so nothing that must cover or escape the window may stay inside a panel.
-  // The wrapper is .ap-ui (panel tokens and component styles) with display: contents; it adds no box of its own.
-  // Layers stack in mount order: a confirmation opened from the pack modal mounts later and sits above it.
   function canPortal() { return typeof ReactDOM!=='undefined'&&!!ReactDOM&&typeof ReactDOM.createPortal==='function'&&typeof document!=='undefined'&&!!document?.body; }
   function TopLayer({children}) { return canPortal()?ReactDOM.createPortal(h('div',{className:'ap-ui ap-layer'},children),document.body):h(React.Fragment,null,children); }
-  // initialFocus 'dialog' focuses the dialog itself (no ring on its × or name field when it
-  // opens; Tab enters the first control). Other dialogs keep focus on their first control, or on the control marked
-  // data-autofocus (the safe choice of a question, e.g. 「不启用」).
-  // `frame` adds props to the dialog element itself (获取素材包 takes a dropped ZIP anywhere on it).
-  // every dialog is in the shared popup stack (useOverlay, inline-field.js): a press
-  // outside the topmost dialog or Esc closes only that one (never while busy); a press during an unsaved text edit only ends the edit.
-  // `headless` — the content draws its own title line (a mod page's ‹ head); `title` stays the
-  // dialog's accessible name.
-  // a `frame.onKeyDown` runs before the dialog's own keys (the preview's ←→).
   function Modal({title,children,onClose,busy=false,className='',head,foot,closable=true,initialFocus='control',frame,headless=false}) {
     const ref=React.useRef(null);
     useOverlay(true,()=>[ref.current],()=>{if(!busy)onClose();});
-    // the scrim covers the whole window: in full screen on the Windows Desktop, so DSH's own window buttons are hidden (useWindowFullscreen)
     useWindowFullscreen(true);
     React.useEffect(()=>{const previous=typeof document==='undefined'?null:document.activeElement;(initialFocus==='dialog'?ref.current:ref.current?.querySelector('[data-autofocus]')||ref.current?.querySelector('button,input,select,textarea'))?.focus?.({preventScroll:true});return()=>previous?.focus?.();},[]);
     function key(event){frame?.onKeyDown?.(event);if(event.key==='Escape'){if(!overlayEscape(event)){event.preventDefault();event.stopPropagation();if(!busy)onClose();}}if(event.key==='Tab'){const nodes=[...(ref.current?.querySelectorAll('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex="0"]')||[])];if(!nodes.length)return;const first=nodes[0],last=nodes.at(-1);if(event.shiftKey&&(document.activeElement===first||document.activeElement===ref.current)){event.preventDefault();last.focus();}else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}}}
-    // The empty first child is a stopgap for the phone-access plugin dsh-pocket 2.12: its phone stylesheet takes every
-    // [aria-modal] whose first child's last child holds a <button> for DSH's settings dialog (height auto, title hidden), which
-    // collapsed the pack window to its ‹ row on phones. Delete it once pocket scopes that rule.
     return h(TopLayer,null,h('div',{className:'ap-modal-scrim'},h('section',{className:('ap-modal '+className).trim(),role:'dialog','aria-modal':true,'aria-label':title,ref,...(initialFocus==='dialog'?{tabIndex:-1}:{}),...frame,onKeyDown:key},h('i',{className:'ap-modal-guard',hidden:true}),head||(headless?null:h('header',null,h('h2',null,title),closable&&h(Button,{'aria-label':(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),disabled:busy,onClick:onClose},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")))),head?h('div',{className:'ap-modal-body'},children):children,foot)));
   }
-  // a single pack (a download or a local ZIP) is installed
-  // through PackInstallSheet — its 封面, what is inside in words, plain consequences. The chosen button is the decision; the
-  // backend's acceptScriptRisk acknowledgement goes with 「安装 / 更新」 (execution still needs a card's 模组 switch and the
-  // Engine grant). A card ZIP has its own sheet (CardImportSheet). onRetry: a CAS failure on a downloaded preview cancels it
-  // and downloads again (no overwrite). origin: {url} of the download, shown under 「详情」.
-  // `step` {index,count} — this pack's place in a 素材包合集 (PackSetInstall).
+  async function fillImportedPacksColors(binding, packs, onFilled) {
+    while(packs.length){
+      const pack=await binding.service.getPackSnapshot({packId:packs[0]});
+      const filled=await fillImportedFigureColors(binding,pack);
+      onFilled?.(filled);
+      packs.shift();
+    }
+  }
   function ConflictDialog({binding,preview,onDone,onClose:close,onRetry,origin,step}) {
-    const [stale,setStale]=React.useState(false),work=useTask(binding,catErrorText);
+    const [stale,setStale]=React.useState(false),work=useTask(binding,catErrorText),publication=React.useRef(null);
     const cancel=()=>binding.service.applyImport({inspectionId:preview.inspectionId,expectedRevision:preview.expectedRevision,decision:'cancel'});
     React.useEffect(()=>()=>{Promise.resolve().then(cancel).catch(()=>{});},[binding,preview.inspectionId]);
     async function onClose(){if(work.busy)return;await work.task(cancel);close();}
-    // import is already committed if sampling fails; retry only the remaining colour fill.
-    const publication=React.useRef(null);
     async function publish(decision,adoptLooks=[]){
       const result=await work.task(async()=>{
         if(!publication.current){
@@ -275,33 +200,20 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           publication.current={saved,packs:decision==='noop'?[]:[saved.snapshot?.manifest.id||preview.packId]};
         }
         const committed=publication.current;
-        try{while(committed.packs.length){const pack=await binding.service.getPackSnapshot({packId:committed.packs[0]});const filled=await fillImportedFigureColors(binding,pack);committed.saved={...committed.saved,snapshot:filled.snapshot};committed.packs.shift();}}
+        try{await fillImportedPacksColors(binding,committed.packs,filled=>{committed.saved={...committed.saved,snapshot:filled.snapshot};});}
         catch(error){throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.938d0f40", { p0: errorText(error) }) : ('素材包已导入，自动取色未完成：'+errorText(error)+'；请重试')));}
         return committed.saved;
-      });if(result)onDone(result);
+      });
+      if(result)onDone(result);
     }
     async function retry(){if(work.busy)return;await work.task(cancel);onRetry();}
     return h(PackInstallSheet,{preview,origin,step,busy:work.busy,error:work.error,stale,onClose,onRetry:onRetry&&retry,onInstall:publish});
   }
-  // ---------- 导入卡片: the card ZIP import (r3) ----------
-  // one sheet from the picked file to the imported card, in the install sheet's language. Reading (Spinner and words
-  // only after 150 ms) → what you get: the card's picture (its own PNG when the ZIP is this card's), its name and what comes
-  // with it in words; one plain line when it replaces this card's content (⚠ only when it is another card); a row only for
-  // a bundled pack that differs from an installed one (另存一份 by default — nothing installed changes — or 替换原来的,
-  // each with its consequence); and, when the card uses 模组, the one risk sentence beside its two answers 「不启用」 /
-  // 「启用」 — both import, only the card's 模组 switch differs (disableWidgets true / false); focus starts on 不启用.
-  // A card exported with 模组 off keeps them off (the import cannot switch them on), so it asks nothing. New, identical and
-  // id-clashing packs need no decision. Script files are acknowledged with the import (acceptScriptRisk) like a pack
-  // install. Each pack and what happens to it, widget files and the values they read or change sit in 「详情」. Errors are
-  // one plain line with one way out (换一个文件 / 重试). No checkbox, no ledger, no card count, no raw JSON.
   const RISK_SOURCES={mvu:(globalThis.__dshTavernT?.("common.9aa7a02c") ?? "MVU 变量"),'helper-chat':(globalThis.__dshTavernT?.("assetPackUi.2b985d31") ?? "会话变量")},RISK_OPS={replace:(globalThis.__dshTavernT?.("assetPackUi.3e0b21d3") ?? "改写"),insert:(globalThis.__dshTavernT?.("common.2cd9e6ce") ?? "新增"),delta:(globalThis.__dshTavernT?.("common.1ac6299a") ?? "增减"),remove:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")};
   const cardRawData=raw=>raw&&typeof raw==='object'&&(raw.spec==='chara_card_v2'||raw.spec==='chara_card_v3')&&raw.data&&typeof raw.data==='object'?raw.data:raw;
   const cardRawName=raw=>{const name=cardRawData(raw)?.name;return typeof name==='string'?name.trim():'';};
-  // The card's exported 模组 switch (stage.widgets is on only when exactly true).
   const cardWidgetsOn=raw=>cardRawData(raw)?.extensions?.dsh_tavern?.stage?.widgets===true;
-  // Same content → noop, new → install, an id clash → keep-both (the only choice); a different installed version starts
-  // on 另存一份 until the user picks 替换原来的 (no default update).
-  const cardPackDefault=choices=>['noop','install'].find(choice=>choices.includes(choice))||'keep-both';
+  const cardPackDefault=choices=>['noop','install'].find(c=>choices.includes(c))||'keep-both';
   const cardPackAsks=row=>(row.choices||[]).includes('update');
   const cardPackAction=(row,decision)=>({noop:(globalThis.__dshTavernT?.("assetPackUi.bd04ee1d") ?? "已装过相同的"),install:(globalThis.__dshTavernT?.("assetPackUi.5fc557b0") ?? "新安装"),update:(globalThis.__dshTavernT?.("assetPackUi.0b5c1436") ?? "替换原来的"),'keep-both':cardPackAsks(row)?(globalThis.__dshTavernT?.("common.f5e16bb7") ?? "另存一份"):(globalThis.__dshTavernT?.("assetPackUi.879a00dc") ?? "和已安装的重复，另存一份")})[decision]||'';
   const CARD_IMPORT_FILE=(globalThis.__dshTavernT?.("assetPackUi.7072eb47") ?? "这个文件不是卡片 ZIP，或者已经损坏。");
@@ -310,9 +222,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     DUPLICATE_ID:(globalThis.__dshTavernT?.("assetPackUi.a87f7b39") ?? "里面的素材和已安装的冲突，不能导入。"),REVISION_CONFLICT:(globalThis.__dshTavernT?.("assetPackUi.90c46b13") ?? "卡片或素材刚刚被改过，请重试。"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.a7922159") ?? "暂时无法导入，请重试。"),
     NOT_FOUND:(globalThis.__dshTavernT?.("assetPackUi.91c19925") ?? "找不到这张卡，请重新打开后再试。"),RECOVERY_REQUIRED:(globalThis.__dshTavernT?.("assetPackUi.f9d5b106") ?? "舞台素材需要恢复，请重启后再试。")};
   const CARD_IMPORT_PICK=new Set(['INVALID_INPUT','INVALID_PATH','FILE_CLOSURE_MISMATCH','TAVERN_ZIP_INCOMPLETE','TAVERN_ZIP_ENCRYPTED','LIMIT_EXCEEDED','DUPLICATE_ID']);
-  // reading a card from an address says what failed and what to do — the HTTP
-  // status the host passes in `detail` (pack-transport.js), no network, not a card ZIP, too large. `file` here means
-  // 「换一个网址」 (the address sheet again, address kept); `again` means 「重试」.
   function cardUrlFailure(error) {
     const code=error?.code||'',detail=String(error?.detail||'');
     if(['AbortError','TimeoutError'].includes(error?.name))return {text:(globalThis.__dshTavernT?.("assetPackUi.61ca921f") ?? "下载超时。请检查网络后重试。"),again:true};
@@ -332,21 +241,16 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     if(code==='ASSET_UNAVAILABLE')return {text:(globalThis.__dshTavernT?.("assetPackUi.6fde0bb0") ?? "暂时下载不了（可能有另一张卡正在下载），请稍后重试。"),again:true};
     return null;
   }
-  // One plain line per failure. `file`: another file is the way out; `again`: reading the same file again is.
   function cardImportFailure(error,stage,url) {
     if(url&&stage==='read'){const failure=cardUrlFailure(error);if(failure)return failure;}
     const code=error?.code||(/^[A-Z_]+$/.test(String(error?.message||''))?error.message:'');
     if(error?.colour)return {text:(globalThis.__dshTavernT?.("assetPackUi.4864dd01") ?? "卡片已导入，但人物的颜色还没设置好，请重试。")};
     if(['AbortError','TimeoutError'].includes(error?.name))return stage==='read'?{text:(globalThis.__dshTavernT?.("assetPackUi.a3f2cb07") ?? "读取超时，请重试。"),again:true}:{text:(globalThis.__dshTavernT?.("assetPackUi.3ee67adb") ?? "等待超时。导入可能已经完成，请稍后查看这张卡。")};
-    // A file problem is only told while reading; a refusal at import time is never blamed on the file.
     const file=stage==='read'&&CARD_IMPORT_PICK.has(code),known=stage==='read'||CARD_IMPORT_ERRORS[code]!==CARD_IMPORT_FILE?CARD_IMPORT_ERRORS[code]:'';
     const text=known||(!code&&/[\u3400-\u9fff]/.test(String(error?.message||''))?String(error.message):stage==='read'?(globalThis.__dshTavernT?.("assetPackUi.3db2270d") ?? "没能读取这个文件，请重试。"):(globalThis.__dshTavernT?.("assetPackUi.554c4d77") ?? "没能导入，请重试。"));
     return {text,file,again:stage==='read'||['REVISION_CONFLICT','ASSET_UNAVAILABLE'].includes(code)};
   }
-  // MB sent of a card ZIP: whole MB, one decimal under 10 MB (so a small file still moves).
   const cardUploadMb=(bytes,total)=>{const mb=bytes/1048576;return total<10*1048576?mb.toFixed(1):String(Math.floor(mb));};
-  // The card's picture: its own PNG (the card file it was imported from) when `path` is given, else its 封面 art — a card
-  // shape on a tint picked from the name, with a second card peeking out behind it.
   function CardCover({path,name}) {
     const [failed,setFailed]=React.useState(false);
     return h('span',{className:'ap-card-cover',style:{'--ap-cat-tint':catTint(name)},'aria-hidden':true},h(Glyph,{name:'card'}),
@@ -357,7 +261,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     React.useEffect(()=>{const timer=setTimeout(()=>setLate(true),ms);return()=>clearTimeout(timer);},[]);
     return late;
   }
-  // One bundled pack that differs from an installed one: its name, the two choices and the one consequence line.
   function CardPackChoice({row,decision,disabled,onChange}) {
     const name=row.current?.manifest?.name||row.incoming?.manifest?.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),replacing=decision==='update';
     const losses=replacing?catRemovedLocal({current:row.current,diff:row.diff}):[];
@@ -367,21 +270,18 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h('p',{className:'ap-card-pack-line'},replacing?(globalThis.__dshTavernT?.("assetPackUi.65edbfb3") ?? "你装过另一个版本。替换后，用到它的卡都会跟着变。"):(globalThis.__dshTavernT?.("assetPackUi.3531c482") ?? "你装过另一个版本。另存一份，原来的不变。")),
       losses.length>0&&h(CatBand,{list:h(CatItems,{items:losses})},(globalThis.__dshTavernT?.("common.98a6e01d") ?? "替换后，下面这些会被删除：")));
   }
-  // 「详情」: each bundled pack with what is in it and what happens to it; each 模组 with its pack, files and values.
   function CardImportFacts({preview,plan,decisions}) {
     const widgets=new Map(),files=new Map();
     for(const row of [...(plan?.cardWidgetRisks||[]),...(plan?.scriptRisk||[])]){
       const file=row.path?String(row.path).replace(/^bundles\//,''):null;
-      // Program files outside a 模组 are listed under their pack.
       if(!row.widgetName){if(file)files.set(row.packId,[...new Set([...(files.get(row.packId)||[]),file])]);continue;}
       const key=row.packId+'\n'+(row.widgetId||row.widgetName);
       if(!widgets.has(key))widgets.set(key,{name:row.widgetName,pack:row.packName||'',files:[],reads:[],writes:[]});
       const group=widgets.get(key);
       if(row.variables){group.reads.push(...(row.variables.reads||[]));group.writes.push(...(row.variables.writes||[]));}
-      if(file&&!group.files.includes(file))group.files.push(file);}
+      if(file&&!group.files.includes(file))group.files.push(file);
+    }
     const line=(label,source,path,extra)=>h('span',{className:'ap-cat-risk-line'},label+' '+(RISK_SOURCES[source]||source)+' ',h('code',null,path),extra?'（'+extra+'）':null);
-    // the facts show directly in the sheet (no 「详情」 disclosure), so a 模组 lists its pack
-    // and the values it reads / changes, not its own program files (always its entry page and script).
     if(!(preview.packs||[]).length&&!widgets.size)return null;
     return h(CatFacts,null,
       (preview.packs||[]).map(row=>h(CatFact,{key:row.packId,label:row.incoming?.manifest?.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")},
@@ -392,23 +292,18 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           group.reads.map((read,i)=>h(React.Fragment,{key:'r'+i},line((globalThis.__dshTavernT?.("assetPackUi.b6b97ac6") ?? "读取"),read.source,read.path))),
           group.writes.map((write,i)=>h(React.Fragment,{key:'w'+i},line((globalThis.__dshTavernT?.("assetPackUi.aaef5de1") ?? "改动"),write.source,write.path,(write.ops||[]).map(op=>RISK_OPS[op]||op).join('、'))))))));
   }
-  // file: the picked File (name + arrayBuffer). path: the card it imports into. onPick: choose another file (the caller's
-  // hidden file input). onDone(result) after the import (also when the sheet is closed after the card was committed).
   function CardImportSheet({binding,path,file,url,cardName,onPick,onClose:close,onDone}) {
     const service=binding.service,[read,setRead]=React.useState({phase:'reading'}),[sent,setSent]=React.useState(null),[decisions,setDecisions]=React.useState({}),[attempt,setAttempt]=React.useState(0);
     const [busy,setBusy]=React.useState(null),[problem,setProblem]=React.useState(null),[committed,setCommitted]=React.useState(false);
     const live=React.useRef(null),publication=React.useRef(null),mounted=React.useRef(true),late=useLater();
     const cancel=id=>{if(id)Promise.resolve().then(()=>service.applyCardBundle({inspectionId:id,cancel:true})).catch(()=>{});};
     React.useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
-    // Read: inspect the ZIP, then ask the host which 模组 the imported card would use (installed packs included).
     React.useEffect(()=>{
       let active=true;setRead({phase:'reading'});setProblem(null);setSent(null);
-      // the picked file goes up as it is (no copy in memory first) and the reading
-      // line counts the MB sent (「正在读取… 12 / 205 MB」) until the host has it all and inspects it.
       const onProgress=value=>{if(active)setSent(value.loaded<value.total?value:null);};
       (async()=>{
         try{
-          const preview=url ? await service.inspectCardBundleUrl({path,url}) : await service.inspectCardBundle({path,bytes:file,onProgress});
+          const preview=url?await service.inspectCardBundleUrl({path,url}):await service.inspectCardBundle({path,bytes:file,onProgress});
           if(!active)return cancel(preview.inspectionId);
           live.current=preview.inspectionId;
           const chosen=Object.fromEntries((preview.packs||[]).map(row=>[row.packId,cardPackDefault(row.choices||[])]));
@@ -423,7 +318,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const widgetsUsed=ready&&(plan.cardWidgetRisks||[]).length>0;
     const widgets=widgetsUsed&&cardWidgetsOn(preview.raw)?[...new Set(plan.cardWidgetRisks.map(w=>w.widgetName).filter(Boolean))]:[];
     const asksWidgets=widgets.length>0&&!committed;
-    // The safe answer has the focus (owner): 不启用.
     React.useEffect(()=>{if(asksWidgets&&typeof document!=='undefined')document.querySelector?.('.ap-card-import-sheet [data-autofocus]')?.focus?.({preventScroll:true});},[asksWidgets]);
     async function commit(disableWidgets){
       if(busy!==null||!ready)return;
@@ -431,15 +325,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       try{
         if(!publication.current){
           const acceptScriptRisk=(plan.scriptRisk||[]).length>0||(preview.packs||[]).some(row=>decisions[row.packId]!=='noop'&&(row.scriptRisk||[]).length>0);
-          // A card that uses 模组 needs the switch decision; one that arrives with them off stays off.
           const saved=await service.applyCardBundle({inspectionId:preview.inspectionId,expectedRevision:preview.expectedRevision,decisions,acceptScriptRisk,...(widgetsUsed?{disableWidgets:disableWidgets!==false}:{})});
           publication.current={saved,packs:(preview.packs||[]).filter(row=>decisions[row.packId]!=='noop').map(row=>saved?.mappings?.find(m=>m.from===row.packId)?.packId||row.packId)};
           live.current=null;if(mounted.current)setCommitted(true);
         }
-        const done=publication.current;
-        try{while(done.packs.length){const pack=await service.getPackSnapshot({packId:done.packs[0]});await fillImportedFigureColors(binding,pack);done.packs.shift();}}
+        try{await fillImportedPacksColors(binding,publication.current.packs);}
         catch(_){throw Object.assign(new Error('colour'),{colour:true});}
-        if(mounted.current)onDone(done.saved);
+        if(mounted.current)onDone(publication.current.saved);
       }catch(error){
         if(!mounted.current)return;
         const failure=cardImportFailure(error,'import');
@@ -448,18 +340,16 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     }
     function onClose(){if(busy!==null)return;if(publication.current)return onDone(publication.current.saved);const id=live.current;live.current=null;cancel(id);close();}
     const label=(key,text)=>catBusyLabel(busy===key,busy===key?(globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"):text);
-    // The name before the card is read: the file's, or the last part of the address.
     const sourceName=file?.name||(url?catFileLabel(url):'');
+    const hero=(name,sub,{coverPath,title}={})=>h('div',{className:'ap-cat-hero'},h(CardCover,{name,path:coverPath}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name',title},name),sub));
     let body,foot;
     if(read.phase==='reading'){
-      body=h('div',{className:'ap-cat-hero'},h(CardCover,{name:fileStem(sourceName)}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name'},fileStem(sourceName)),
-        h('p',{className:'ap-cat-hero-sub ap-card-import-status',role:'status'},late&&h(React.Fragment,null,h(Spinner,{delay:0}),(globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"),
-          sent&&h('span',{className:'ap-card-import-progress'},cardUploadMb(sent.loaded,sent.total)+' / '+cardUploadMb(sent.total,sent.total)+' MB')))));
+      body=hero(fileStem(sourceName),h('p',{className:'ap-cat-hero-sub ap-card-import-status',role:'status'},late&&h(React.Fragment,null,h(Spinner,{delay:0}),(globalThis.__dshTavernT?.("common.fcabadb2") ?? "正在读取…"),
+        sent&&h('span',{className:'ap-card-import-progress'},cardUploadMb(sent.loaded,sent.total)+' / '+cardUploadMb(sent.total,sent.total)+' MB'))));
       foot=h(Button,{onClick:onClose},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消"));
     } else if(read.phase==='error'){
       const failure=read.failure,fileName=file?.name||fileStem(sourceName);
-      body=h(React.Fragment,null,h('div',{className:'ap-cat-hero'},h(CardCover,{name:fileName}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name',title:fileName},fileName))),
-        h(CatBand,{role:'alert'},failure.text));
+      body=h(React.Fragment,null,hero(fileName,null,{title:fileName}),h(CatBand,{role:'alert'},failure.text));
       foot=h(React.Fragment,null,h(Button,{onClick:onClose},(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭")),
         failure.file&&onPick?h(Button,{primary:true,onClick:onPick},url?(globalThis.__dshTavernT?.("assetPackUi.b61c6786") ?? "换一个网址"):(globalThis.__dshTavernT?.("assetPackUi.6f5a9f10") ?? "换一个文件")):h(Button,{primary:true,onClick:()=>setAttempt(n=>n+1)},(globalThis.__dshTavernT?.("common.e2d53a6d") ?? "重试")));
     } else {
@@ -467,7 +357,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const other=!!preview.currentRaw&&!!current&&current!==name,asks=packs.filter(cardPackAsks);
       const contents=catContents({assets:packs.flatMap(row=>row.incoming?.manifest?.assets||[]),figures:packs.flatMap(row=>row.incoming?.manifest?.figures||[])});
       body=h(React.Fragment,null,
-        h('div',{className:'ap-cat-hero'},h(CardCover,{name,path:other?null:path}),h('div',{className:'ap-cat-hero-text'},h('h3',{className:'ap-cat-hero-name'},name),contents&&h(CatSub,null,contents))),
+        hero(name,contents&&h(CatSub,null,contents),{coverPath:other?null:path}),
         other?h(CatBand,null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.cab9f441", { p0: name, p1: current }) : ('会用「'+name+'」替换「'+current+'」现在的内容。'))):preview.currentRaw&&h('p',{className:'ap-cat-lead'},(globalThis.__dshTavernT?.("assetPackUi.6a261724") ?? "会替换这张卡现在的内容。")),
         asks.length>0&&h('div',{className:'ap-card-packs'},asks.map(row=>h(CardPackChoice,{key:row.packId,row,decision:decisions[row.packId],disabled:busy!==null||committed,onChange:value=>setDecisions(d=>({...d,[row.packId]:value}))}))),
         problem&&h(CatBand,{role:'alert'},problem),
@@ -481,9 +371,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     }
     return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackUi.f95dd446") ?? "导入卡片"),className:'ap-card-import-sheet',onClose,busy:busy!==null,initialFocus:'dialog',foot},body);
   }
-  // 「从网址导入卡」 — one address field and 「读取」 (Enter reads too). An address
-  // that cannot be read says why here; the download and its failures happen in 导入卡片 (CardImportSheet), whose
-  // 「换一个网址」 comes back here with the address kept. A #fragment is dropped (it never reaches the server).
   function cardUrlParse(text) {
     const value=String(text||'').trim();
     if(!value)return {problem:(globalThis.__dshTavernT?.("assetPackUi.7570e20d") ?? "请粘贴卡片的下载地址")};
@@ -493,7 +380,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     if(url.username||url.password)return {problem:(globalThis.__dshTavernT?.("assetPackUi.96a593a2") ?? "地址里不能带账号或密码")};
     url.hash='';return {url:url.href};
   }
-  // autoRead (「导入示例卡」): read the initial address on open, as if 读取 had been pressed.
   function CardUrlSheet({initial='',busy,autoRead=false,onClose,onRead}) {
     const field=React.useRef(null),mounted=React.useRef(true),[problem,setProblem]=React.useState(''),[reading,setReading]=React.useState(false);
     React.useEffect(()=>{mounted.current=true;const node=field.current;node?.focus?.({preventScroll:true});node?.select?.();if(autoRead)read();return()=>{mounted.current=false;};},[]);
@@ -514,30 +400,17 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           onCommit:()=>setProblem('')}),
         problem&&h('p',{role:'alert',className:'ap-cat-problem'},problem)));
   }
-  // the delete confirmation's one consequence, in plain words and without a card count. The dependency index only decides between 「有卡在用」 and 「没有卡在用」; unknown says the general rule.
   function Impact({binding,packId}) {
     const state=useLoad(binding,()=>binding.rpc('getAssetPackDependencies',{packId}),[packId]);
     const lose=(globalThis.__dshTavernT?.("assetPackUi.2dc1a14d") ?? "删除后，用到它的卡会少掉里面的素材，不会自动换成别的。"),used=state.value?.available?state.value.count>0:null;
     return h('p',{className:'ap-impact',role:'status'},binding.globalEnabledPackIds?.includes(packId)?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.2612ec3a", { p0: lose }) : ('它现在对所有卡启用。'+lose)):used===false?(globalThis.__dshTavernT?.("assetPackUi.e5e36a4e") ?? "现在没有卡在用它。"):used?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.0c94fb61", { p0: lose }) : ('有卡正在用它。'+lose)):lose);
   }
-  // panel language — hairlines instead of boxes. Neither 素材库 nor 舞台设置 has a
-  // basic/advanced split (option A).
-  function Section({title,meta,action,children}) { return h('section',{className:'ap-section'},h('header',{className:'ap-section-head'},h('h3',null,title,meta!==undefined&&h('span',{className:'ap-section-meta'},meta)),action),children); }
   function Loading(props) { return h(PanelLoading,props); }
   const kindCount=(manifest,kind)=>kind==='figures'?(manifest?.figures||[]).length:(manifest?.assets||[]).filter(a=>a.kind===kind).length;
   const totalCount=manifest=>(manifest?.assets||[]).length+(manifest?.figures||[]).length;
-  // a list row (summary) carries its counts; a full snapshot counts its manifest.
-  // list views read listPackSummaries (name, revision, counts, size, a few picture
-  // refs; the full list was 19 MB). A row gets the {id,name} manifest stub the shared rows read; a broken pack stays
-  // {packId,error}; a full snapshot passes through unchanged. A pack's full document is read per pack (loadPackDetail):
-  // the transport keeps it by revision, so reopening asks only for packs that changed.
   const packSummaryRow=entry=>!entry||entry.error||entry.manifest?entry:{...entry,summary:true,manifest:{id:entry.packId,name:entry.name,...(entry.description?{description:entry.description}:{})}};
   const loadPackRows=async binding=>(await binding.service.listPackSummaries()).map(packSummaryRow);
   const loadPackDetail=(binding,row)=>{const packId=row?.manifest?.id||row?.packId;return binding.service.packDetail?binding.service.packDetail({packId,revision:row?.revision}):binding.service.getPackSnapshot({packId});};
-  // The full documents of the packs (list rows or full snapshots) that hold entries of `kinds`: a summary row is read in full
-  // (loadPackDetail, one read per pack, kept by revision in the transport) only when its counts show one of the kinds; a full
-  // snapshot passes through. null while a read is still under way. Shared by the widget picture picker and the timer's
-  // 时间到演出 menu — a list summary has no `manifest.assets`, so no form reads entries off a row.
   function useFullPacksOfKinds(binding,packs,kinds) {
     const need=kinds.length?packs.filter(p=>!p?.error&&p?.manifest&&(!p.summary||kinds.some(kind=>p.counts?.[kind]>0))):[],partial=need.some(p=>p.summary);
     const key=need.map(p=>p.manifest.id+'@'+p.revision).join(','),[full,setFull]=React.useState(null);
@@ -547,37 +420,14 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return partial?full:need;
   }
   const packCount=(pack,kind)=>pack?.counts?(kind?pack.counts[kind]||0:Object.values(pack.counts).reduce((sum,n)=>sum+n,0)):kind?kindCount(pack?.manifest,kind):totalCount(pack?.manifest);
-  const kindCounts=manifest=>KIND_ORDER.map(key=>({key,label:kinds[key],count:kindCount(manifest,key)})).filter(c=>c.count);
-  // The library's entry search (name, note, tag, text, a figure's aliases, an entry's trigger words); 设置向导 › 挑选素材 reuses it.
   const entryMatches=(a,kind,needle)=>!needle||[a.name,a.directorNote,...(a.kind==='sfx'?[audioCategories[a.category]]:assetTags.paths(a.category)),a.text,...(kind==='figures'?[]:a.recall?.keywords||[]),...(a.aliases||[])].some(v=>String(v||'').toLowerCase().includes(needle));
   const packItems=orderedPackItems;
   const figureAvatar=(figure,sprites)=>selectFigureAvatar(figure,sprites);
-  // First outfit with a sprite: its default state's standing image (layered `stage.src` or static `src`), resolved to a pack hash.
-  const figureStanding=(figure,sprites)=>{for(const outfit of figure?.outfits||[]){const manifest=outfit.sprite&&sprites?.[outfit.sprite.manifestKey],state=emotionState(outfit,manifest,outfit.defaultEmotion || figure.emotions?.[0]?.id || 'calm'),path=state?.stage?.src||state?.src,hash=path&&outfit.sprite.assets?.[path];if(hash)return hash;}return null;};
-  const packCover=pack=>{const background=pack.manifest.assets.find(a=>a.kind==='backgrounds'&&a.enabled&&entryContent(a).media);return background?{hash:entryContent(background).media}:Object.values(pack.figures||{}).map(figure=>figureAvatar(figure,pack.sprites)).find(Boolean);};
-  // Leases media only once the thumbnail scrolls near view; a pack can hold hundreds of backgrounds.
-  // A revoked lease (pack written meanwhile) gets one fresh lease before the tile reports failure.
-  // No placeholder → image flash: while an image is on its way the box stays empty at its reserved size (no letter);
-  // the picture fades in once decoded, and one already leased/decoded (shared lease, browser cache) paints at once.
-  // Missing/failed media stays neutral; pending leases and image loads show the shared Spinner (only after 150ms;
-  // keyed by the artwork, so new artwork restarts the delay; first child, so the image arriving never moves it).
-  // the host keeps three longest-side tiers (THUMBNAIL_SIZES); a view
-  // asks for the smallest that covers its box in device pixels (box × devicePixelRatio, ÷ the crop share for a face cut
-  // from the picture). Past the largest tier the original is leased (null).
   function thumbUrl({packId,hash,size=256}) { return '/api/dsh-asset-library/v2/thumbnail?v=2&packId='+encodeURIComponent(packId)+'&hash='+encodeURIComponent(hash)+(size===256?'':'&size='+size); }
-  const THUMB_SIZES=[256,512,1024],screenDpr=()=>globalThis.devicePixelRatio||1;
-  const thumbTier=px=>THUMB_SIZES.find(size=>size>=px)||null;
-  async function thumbManifest(packId) {
-    const response=await fetch('/api/dsh-asset-library/v2/thumbnails?packId='+encodeURIComponent(packId));
-    if(!response.ok)throw new Error('Thumbnail manifest unavailable');
-    return new Set((await response.json()).hashes);
-  }
-  // The host warms installed packs even when no asset browser is mounted.
-  function thumbWarmup(binding,pack) { return ()=>{}; }
+  const THUMB_SIZES=[256,512,1024],screenDpr=()=>globalThis.devicePixelRatio||1,thumbTier=px=>THUMB_SIZES.find(size=>size>=px)||null;
   function Thumb({binding,packId,hash,crop,label,className='ap-thumb',style}) {
     const key=packId+'\n'+hash,cached=peekMedia(binding,packId,hash);
     const [visible,setVisible]=React.useState(typeof IntersectionObserver==='undefined'||!!cached),[lease,setLease]=React.useState(null),[failed,setFailed]=React.useState(false),[attempt,setAttempt]=React.useState(0);
-    // The tier is picked once the box is laid out (an unmeasurable box gets the smallest); a crop shows only its share.
     const [need,setNeed]=React.useState(null),tier=need===null?0:thumbTier(need);
     const url=visible&&hash&&attempt===0&&tier?thumbUrl({packId,hash,size:tier}):lease?.key===key?lease.url:cached,reveal=useReveal(),ref=reveal.ref;
     React.useEffect(()=>{if(visible||!ref.current)return;const io=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting)){setVisible(true);io.disconnect();}},{rootMargin:'240px'});io.observe(ref.current);return()=>io.disconnect();},[visible]);
@@ -588,76 +438,50 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const onError=()=>{if(attempt>0||!tier)dropMedia(binding,packId,hash);setLease(null);if(attempt<2)setAttempt(attempt+1);else setFailed(true);};
     return h('span',{ref,className,style,'data-empty':url?undefined:true,'data-failed':failed||undefined,'data-ap-media':url?reveal.phase:undefined,title:failed?(globalThis.__dshTavernT?.("assetPackUi.3fc98fa8") ?? "图片载入失败"):undefined},loading?h(Spinner,{key,fill:true}):null,url?(crop&&AvatarImage?h(AvatarImage,{key:url,identity:packId+':'+hash,src:url,crop,alt:'',decoding:'async',onError,onLoad:reveal.onLoad,style:{width:'100%',height:'100%'}}):h('img',{src:url,alt:'',decoding:'async',onError,onLoad:reveal.onLoad})):null);
   }
-  // Reveal phase of an element's image: 'loading' (kept hidden, its box reserved) → 'in' (fades in once, on decode) or
-  // 'shown' (already decoded when mounted: no animation). A later src change keeps showing the previous picture until
-  // the new one has loaded (HTML pending-request semantics), so it never blanks. ref goes on the img or its wrapper.
   function useReveal(){
     const ref=React.useRef(null),[phase,setPhase]=React.useState('loading');
     (React.useLayoutEffect||React.useEffect)(()=>{const el=ref.current;if(!el)return;const img=el.tagName==='IMG'?el:el.querySelector?.('img');
       if(!img){if(phase!=='loading')setPhase('loading');return;}
       if(phase==='loading'&&img.complete&&img.naturalWidth>0)setPhase('shown');});
-    const onLoad=()=>setPhase(p=>p==='loading'?'in':p);
-    return {ref,phase,onLoad};
+    return {ref,phase,onLoad:()=>setPhase(p=>p==='loading'?'in':p)};
   }
   function RevealImg({onLoad,...props}) {
     const reveal=useReveal();
     return h('img',{...props,ref:reveal.ref,'data-ap-media':reveal.phase,onLoad:e=>{reveal.onLoad();onLoad?.(e);}});
   }
-  // 查看大图 of a pack picture — the shared ImageViewer on the full picture,
-  // leased while it shows. `src` instead: a picture not in the pack (a candidate, a
-  // draft upload). `actions`: the corner icon buttons ({icon: glyph name, label, onClick, disabled, busy, pressed}).
   function PackImageView({binding,packId,hash,src,label,actions=[],onClose,onKeyDown,viewKey,onSwipe}) {
     const full=useStillPicture(binding,packId,src?null:hash);
     return h(ImageViewer,{src:src||full.url||null,failed:!src&&(full.failed||src===undefined&&!hash),alt:label,onClose,onKeyDown,viewKey,onSwipe,
       actions:actions.filter(Boolean).map(a=>({...a,icon:typeof a.icon==='string'?h(Glyph,{name:a.icon}):a.icon}))});
   }
-  // line glyphs for the library's icon buttons (16px, currentColor stroke).
   const glyphs={bubble:'M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7.5L4.5 14v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z',voice:'M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 5.5a3.5 3.5 0 0 1 0 5M12.2 3.8a6 6 0 0 1 0 8.4',voiceOff:'M2.5 6h2.5l3-2.5v9L5 10H2.5zM10.5 6l3 4M13.5 6l-3 4',language:'M2.5 4h6M5.5 2.5V4M7.5 4c-.6 2.6-2.4 4.6-4.8 5.6M4.3 6c.7 1.5 1.9 2.8 3.4 3.6M8.5 13.5l2.5-6 2.5 6M9.3 11.7h3.4',stage:'M2 2.5h12M3 2.5v11M13 2.5v11M3 2.5c0 3.5 2 5 4 5.5M13 2.5c0 3.5-2 5-4 5.5M2 13.5h12',globe:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM2.5 8h11M8 2.5c1.6 1.6 2.3 3.5 2.3 5.5S9.6 11.9 8 13.5M8 2.5C6.4 4.1 5.7 6 5.7 8s.7 3.9 2.3 5.5',offstage:'M2 8s2.2-4 6-4 6 4 6 4-2.2 4-6 4-6-4-6-4zM8 9.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM3 13 13 3',outfit:'M5.5 2.5 8 4l2.5-1.5 3 2-1.5 2.5-1-.5v7h-6v-7l-1 .5L2.5 4.5z',back:'M10 3.5 5.5 8l4.5 4.5',export:'M8 2.5v7.5M5 7l3 3 3-3M3 11.5v2h10v-2',
-    // 导出 in the 素材库 — an arrow up out of an open box (never the ⤓ of 获取素材包).
     share:'M8 9.5V2.5M5.5 5 8 2.5 10.5 5M6 7H4.5a1 1 0 0 0-1 1v4.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V8a1 1 0 0 0-1-1H10',copy:'M5.5 5.5h7v8h-7zM3.5 10.5v-8h7',remove:'M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.7 9h5.6l.7-9M7 7v4M9 7v4',card:'M4.5 2.5h7a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 8a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM5.8 11.2c.4-1 1.2-1.6 2.2-1.6s1.8.6 2.2 1.6',
-    // Character modal tools (panel-ui-design.md §六之二).
-    // 人物卡库's 导入 menu: 选择本地文件… and 从网址导入….
     folder:'M2 4.5a1 1 0 0 1 1-1h3l1.5 1.5H13a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z',
     link:'M6.8 9.2a2.5 2.5 0 0 0 3.5 0l2.2-2.2A2.5 2.5 0 0 0 9 3.5l-.9.9M9.2 6.8a2.5 2.5 0 0 0-3.5 0L3.5 9A2.5 2.5 0 0 0 7 12.5l.9-.9',
     plus:'M8 3v10M3 8h10',upload:'M8 10.5V3M5 6l3-3 3 3M3 10.5v2.5h10v-2.5',crop:'M4.5 1.5v10h10M1.5 4.5h10v10',ruler:'M2 10.5 10.5 2l3.5 3.5L5.5 14zM5.2 8.3l1.3 1.3M7.2 6.3l1.9 1.9M9.2 4.3l1.3 1.3',
-    // 查看大图 and 调整后重试… in the 差分 tile menus and the 生图 records.
     eye:'M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8zM8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',sliders:'M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6M10 3v3M6 10v3',
     openExternal:'M9.5 2.5h4v4M13.5 2.5 7.5 8.5M12 9.5v3a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3',edit:'M10.6 2.9a1.4 1.4 0 0 1 2 2L5.5 12 2.8 12.7l.7-2.7zM9.4 4.1l2 2',reset:INLINE_GLYPHS.reset,warning:'M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1',
-    // Character modal v2 (panel-ui-design.md §六之三): row icons and the figure tool group.
     swap:'M3 5.5h9.5M10 3l2.5 2.5L10 8M13 10.5H3.5M6 8l-2.5 2.5L6 13',avatarUpload:'M6.5 7a2.25 2.25 0 1 0 0-4.5 2.25 2.25 0 0 0 0 4.5zM2.5 13.5c.5-2.4 2-3.8 4-3.8.9 0 1.7.3 2.4.8M12.5 14V9.5M10.5 11.5l2-2 2 2',
     play:'M5.5 3.5v9l7-4.5z',mic:'M8 2.5a2 2 0 0 1 2 2V8a2 2 0 0 1-4 0V4.5a2 2 0 0 1 2-2zM4.5 7.5a3.5 3.5 0 0 0 7 0M8 11v2.5M6 13.5h4',
     palette:'M8 2.5a5.5 5.5 0 1 0 0 11c.9 0 1.3-.7 1-1.4-.3-.8.2-1.6 1.1-1.6H12a1.5 1.5 0 0 0 1.5-1.5A5.5 5.5 0 0 0 8 2.5zM5.2 7.6h.01M6.8 5h.01M9.8 5.2h.01',
     note:'M4 2.5h5.5L12 5v8.5H4zM9.5 2.5V5H12M6 8h4M6 10.5h2.5',hash:'M6.5 2.5 5 13.5M11 2.5 9.5 13.5M3 6h10.5M2.5 10H13',
-    // packs-v3: pack state (关闭 / 本卡使用 / 全局启用), menus and the pack modal tools.
     stateOff:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11z',stateCard:'M8 13.5a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM5.6 8.1l1.7 1.7 3.1-3.5',
     check:'M3.5 8.5l3 3 6-7',chevDown:'M5 6.5 8 9.5l3-3',chevRight:'M6 4l4 4-4 4',filter:'M2.5 4h11M4.5 8h7M6.5 12h3',close:'M4 4l8 8M12 4l-8 8',
     more:'M3.5 8h.01M8 8h.01M12.5 8h.01',select:'M2.5 4.6l1.3 1.3 2.2-2.4M2.5 10.6l1.3 1.3 2.2-2.4M8.5 5h5M8.5 11h5',search:'M7 11.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM10.3 10.3 13.5 13.5',stop:'M5 5h6v6H5z',
-    // the library sort icon; the image framer's zoom out.
     sort:'M4.5 2.5v11M2.5 11.5l2 2 2-2M8.5 4h5M8.5 8h3.5M8.5 12h2',minus:'M3 8h10',
-    // 世界书库「常驻排布」: three stacked layers, the always-on entries piled in request order.
     layers:'M8 2.5 13.5 5.25 8 8 2.5 5.25zM2.5 8 8 10.75 13.5 8M2.5 10.75 8 13.5 13.5 10.75',
-    // ↩ — a 差分 this outfit does not need falls back to its default picture.
     fallback:'M6 3.5 3 6.5l3 3M3 6.5h6.5a3.5 3.5 0 0 1 0 7H7',
-    // ★ — the default variant's mark on its chip.
     star:'M8 2.3l1.75 3.55 3.9.57-2.83 2.76.67 3.89L8 11.23l-3.49 1.84.67-3.89L2.35 6.42l3.9-.57z',
-    // 复原 — the preview's reset view (four corners).
     fit:'M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10',
-    // 智能判断 — a balance.
     judge:'M8 2.5v11M5.5 13.5h5M3.5 4.5h9M3.5 4.5 2 8.5a1.5 1.5 0 0 0 3 0zM12.5 4.5 11 8.5a1.5 1.5 0 0 0 3 0z',
-    // ✦ — generation's mark inside the dashed add tile.
     spark:'M7 2.5c.5 2.7 1.3 3.5 4 4-2.7.5-3.5 1.3-4 4-.5-2.7-1.3-3.5-4-4 2.7-.5 3.5-1.3 4-4zM12.2 9.8c.2 1.1.6 1.5 1.7 1.7-1.1.2-1.5.6-1.7 1.7-.2-1.1-.6-1.5-1.7-1.7 1.1-.2 1.5-.6 1.7-1.7z',
-    // the 舞台设置 › 模组 row icons of 物品 / 手机 / 文字演出 (MOD_GLYPHS).
     item:'M3.5 5.5h9l-.8 8h-7.4zM6 5.5v-1a2 2 0 0 1 4 0v1',phone:'M5 2h6a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM7 11.5h2',textcard:'M2.5 3.5h11v9h-11zM5.5 6h5M8 6v4',redact:'M2.5 4.5h11M2.5 11.5h6M3 7h8v2H3z'};
   function Glyph({name}) { return h('svg',{className:'ap-glyph',width:16,height:16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},h('path',{d:glyphs[name]||kindGlyphs[name],stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round',strokeLinejoin:'round'})); }
   function IconButton({icon,label,danger,...props}) { return h(Button,{className:'ap-icon-button'+(danger?' is-danger':''),'aria-label':label,title:label,...props},h(Glyph,{name:icon})); }
-  // the one multi-select mode. useSelection holds the checked
-  // ids (null when the mode is off); SelectBar is the heading's action area while it is on — 「已选 N」 (role=status) ·
-  // 取消 · the action (`danger`: the confirm dialog's red; disabled at N = 0). The tiles / rows draw the house check
-  // (.ap-check-mark, role=checkbox) and hide their other controls; the caller confirms (ConfirmDialog), Esc cancels.
   function useSelection() {
     const [ids,setIds]=React.useState(null);
     return {on:!!ids,ids,has:id=>!!ids?.has(id),start:()=>setIds(new Set()),stop:()=>setIds(null),
-      flip:id=>setIds(current=>{if(!current)return current;const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;})};
+      flip:id=>setIds(cur=>{if(!cur)return cur;const next=new Set(cur);if(next.has(id))next.delete(id);else next.add(id);return next;})};
   }
   function SelectBar({count,action,danger=false,busy=false,onAction,onCancel}) {
     return h(React.Fragment,null,
@@ -665,21 +489,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h(Button,{className:'ap-manage ap-pick-cancel',disabled:busy,onClick:onCancel},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
       h(Button,{className:'ap-manage ap-pick-action'+(danger?' ap-danger-text':' is-done'),disabled:busy||!count,onClick:onAction},action));
   }
-  // the one 「back to parent」 header of every settings sub-page — 引擎设置,
-  // a figure's 声音, an entry opened on a phone, a pack opened from a 基础设置 「›」. One row: a quiet ‹ icon button (its
-  // accessible name and tooltip 「返回<parent>」) right before the page title, the 「?」 after the title, `tools` at the far
-  // end. No breadcrumb line above the title. Esc on the page goes back as well (subpageKeys) unless something inside the
-  // page handled it first (an open menu, a text edit being cancelled). Styles: .ap-subhead in theme.css.
   function SubpageBack({parent,onBack,disabled}) { const label=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.7329a389", { p0: parent }) : ('返回'+parent)); return h('button',{type:'button',className:'ap-icon-button ap-subhead-back','aria-label':label,title:label,disabled,onClick:onBack},h(Glyph,{name:'back'})); }
   function SubpageHead({parent,title,onBack,level=2,titleRef,help,tools,className}) {
     return h('header',{className:'ap-subhead'+(className?' '+className:'')},h(SubpageBack,{parent,onBack}),
       h('h'+level,{className:'ap-subhead-title',ref:titleRef,tabIndex:titleRef?-1:undefined},h('span',{className:'ap-subhead-text'},title),help||null),
       tools?h('span',{className:'ap-subhead-tools'},tools):null);
   }
-  // Esc inside a portalled popover (a settings editor, a picker) bubbles here through React;
-  // it closes that popover only, never the page.
   const subpageKeys=onBack=>e=>{if(e.key!=='Escape'||e.defaultPrevented||!e.currentTarget.contains(e.target))return;e.preventDefault();e.stopPropagation();onBack();};
-  // inspect the next selected volume only after the preceding preview has been consumed.
   function PackFileQueue({binding,queue,onDone}) {
     const [index,setIndex]=React.useState(0),[preview,setPreview]=React.useState(queue.current),work=useTask(binding);
     async function next() {
@@ -693,14 +509,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return h(Modal,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.81d6d69e", { p0: queue.files[index].name }) : ('导入 '+queue.files[index].name)),busy:work.busy,onClose:onDone},
       work.busy?h(Loading,{shape:'fields',count:3}):h(React.Fragment,null,h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{onClick:onDone},(globalThis.__dshTavernT?.("assetPackUi.4f158bc3") ?? "结束导入")),h(Button,{onClick:next},(globalThis.__dshTavernT?.("assetPackUi.9200fe55") ?? "跳过此文件")))));
   }
-  // Export / copy / delete shared by the list rows and the detail ⋯ menu; delete keeps its confirmation.
   function usePackActions(binding,{onChanged,onRemoved}={}) {
     const work=useTask(binding),[preview,setPreview]=React.useState(null),[remove,setRemove]=React.useState(null),[pendingExport,setPendingExport]=React.useState(null);
-    // 导出 (owner 11-19 「点了没反应」): the click opens the save-as dialog at once (a folder for a batch, which may
-    // come back as several volumes), then the host packs with its real progress and the file streams to the chosen place.
-    // `exporting` {label,packId,phase:'pack'|'save',loaded,total} drives the status line and the row's spinner;
-    // `exported` is the result line. Without a picker (phones) the file goes to an ordinary download after packing.
-    const [exporting,setExporting]=React.useState(null),[exported,setExported]=React.useState(null);
+    const [exporting,setExporting]=React.useState(null),[exported,setExported]=React.useState(null),[hideRemove,setHideRemove]=React.useState(false);
     React.useEffect(()=>{if(!exported)return;const t=setTimeout(()=>setExported(null),8000);return()=>clearTimeout(t);},[exported]);
     async function saveTo(job,result){
       setExporting({...job.state,phase:'save',loaded:0,total:0});
@@ -709,7 +520,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     }
     const runExport=(job,start)=>work.task(async()=>{
       setExported(null);
-      // inside the click: the picker needs its activation, so nothing is awaited before it.
       let target=null;
       try{target=binding.pickSave?await binding.pickSave({name:job.name,many:job.many}):null;}catch(e){if(e?.name==='AbortError')return;throw e;}
       const state={label:job.label,packId:job.packId},ready={...job,target,state};
@@ -721,30 +531,23 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         return true;
       } finally {setExporting(null);}
     });
-    const one=pack=>onProgress=>binding.service.exportPack({packId:pack.manifest.id,expectedRevision:pack.revision,onProgress});
-    const exportPack=pack=>runExport({label:pack.manifest.name,name:pack.manifest.name,packId:pack.manifest.id},one(pack));
-    // the 素材库's batch export — a single pack is its own ZIP, two
-    // or more one 素材包合集 ZIP (exportPacks) that 「获取素材包」 installs pack by pack. Same external-dependency warning.
-    // Resolves true once the export is done (or waits on that warning), undefined on failure or a closed dialog.
+    const exportPack=pack=>runExport({label:pack.manifest.name,name:pack.manifest.name,packId:pack.manifest.id},onProgress=>binding.service.exportPack({packId:pack.manifest.id,expectedRevision:pack.revision,onProgress}));
     const exportPacks=list=>list.length===1?exportPack(list[0]):runExport({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.98284f54", { p0: list.length }) : (list.length+' 个素材包')),many:true},
-      onProgress=>binding.service.exportPacks({packs:list.map(pack=>({packId:pack.manifest.id,expectedRevision:pack.revision})),onProgress}));
-    // 取消 on the dependency warning: nothing is written, and the file the save-as dialog made goes again.
+      onProgress=>binding.service.exportPacks({packs:list.map(p=>({packId:p.manifest.id,expectedRevision:p.revision})),onProgress}));
     const dropExport=()=>{pendingExport?.job.target?.file?.remove?.().catch(()=>{});setPendingExport(null);};
     const pct=exporting?.total?Math.floor(exporting.loaded/exporting.total*100):null;
     const status=exporting?h('p',{className:'ap-loading ap-export-state',role:'status'},h(Spinner),
         h('span',null,(exporting.phase==='pack'?(globalThis.__dshTavernT?.("assetPackUi.30321145") ?? "正在导出「"):(globalThis.__dshTavernT?.("assetPackUi.8d50f969") ?? "正在保存「"))+exporting.label+'」…'),pct!==null&&h('span',{className:'ap-export-pct','aria-hidden':true},pct+'%')):
       exported&&h('p',{className:'ap-notice',role:'status'},h('span',null,exported.text));
     async function copyPack(pack){const result=await work.task(()=>binding.service.copyItems({sourcePackId:pack.manifest.id,itemRefs:[...pack.manifest.assets.map(a=>({kind:a.kind,id:a.id})),...pack.manifest.figures.map(id=>({kind:'figures',id}))],target:{newPackName:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: pack.manifest.name }) : (pack.manifest.name+' 副本'))}}));if(result)onChanged?.();}
-    // 删除素材包 keeps its own dialog (it lists the cards that use the pack); 「以后不再显示」 hides the kind 'asset-pack' only.
-    const [hideRemove,setHideRemove]=React.useState(false);
     async function removeNow(pack){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
     async function confirmRemove(){if(hideRemove)hiddenConfirms.hide('asset-pack');await removeNow(remove);}
     const askRemove=pack=>{if(hiddenConfirms.has('asset-pack'))removeNow(pack);else{setHideRemove(false);setRemove(pack);}};
     const dialogs=h(React.Fragment,null,
       pendingExport&&h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.7cf59835") ?? "模组默认外观依赖其它素材包"),className:'ap-export-warning',busy:work.busy,onClose:dropExport},
         h('p',{className:'ap-hint-line'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.eb57df7a") ?? "导出不自包含：以下外部图片只保留引用，不会暗中附带其它包")),h(Help,{text:(globalThis.__dshTavernT?.("assetPackUi.45accc0c") ?? "目标机器缺少或未使用这些素材时，模组显示默认外观。"),label:(globalThis.__dshTavernT?.("assetPackUi.734bc76e") ?? "外部依赖 说明")})),
-        h('ul',{className:'ap-dependency-list'},pendingExport.result.warnings.map((warning,index)=>h('li',{key:index,role:'status'},h(KindIcon,{kind:'widgets'}),h('span',{className:'ap-dependency-what'},h('strong',null,warning.widgetName),' · '+warning.settingLabel),
-          h('span',{className:'ap-dependency-from','data-missing':!warning.packName||!warning.assetName||undefined},(!warning.packName||!warning.assetName)&&h(Glyph,{name:'warning'}),(warning.packName || (globalThis.__dshTavernT?.("assetPackUi.63250061") ?? "缺失的素材包"))+' / '+(warning.assetName || (globalThis.__dshTavernT?.("assetPackUi.2258f4cb") ?? "缺失的图片")))))),
+        h('ul',{className:'ap-dependency-list'},pendingExport.result.warnings.map((w,i)=>h('li',{key:i,role:'status'},h(KindIcon,{kind:'widgets'}),h('span',{className:'ap-dependency-what'},h('strong',null,w.widgetName),' · '+w.settingLabel),
+          h('span',{className:'ap-dependency-from','data-missing':!w.packName||!w.assetName||undefined},(!w.packName||!w.assetName)&&h(Glyph,{name:'warning'}),(w.packName || (globalThis.__dshTavernT?.("assetPackUi.63250061") ?? "缺失的素材包"))+' / '+(w.assetName || (globalThis.__dshTavernT?.("assetPackUi.2258f4cb") ?? "缺失的图片")))))),
         h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{disabled:work.busy,onClick:dropExport},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:()=>work.task(async()=>{const {result,job}=pendingExport;setPendingExport(null);try{await saveTo(job,result);}finally{setExporting(null);}})},(globalThis.__dshTavernT?.("assetPackUi.3262b8ae") ?? "仍然导出")))),
       preview&&(preview.kind==='file-queue'?h(PackFileQueue,{binding,queue:preview,onDone:()=>{setPreview(null);onChanged?.();}}):preview.kind==='pack-set'?h(PackSetInstall,{binding,set:preview,onClose:changed=>{setPreview(null);if(changed)onChanged?.();},onDone:()=>{setPreview(null);onChanged?.();}}):
         h(ConflictDialog,{binding,preview,onClose:()=>setPreview(null),onDone:()=>{setPreview(null);onChanged?.();}})),
@@ -752,30 +555,15 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         h(Actions,null,h(HideCheck,{checked:hideRemove,disabled:work.busy,onToggle:()=>setHideRemove(v=>!v)}),h(Button,{onClick:()=>setRemove(null),disabled:work.busy},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:confirmRemove},(globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除")))));
     return {work,exportPack,exportPacks,exportingId:exporting?.packId||null,status,copyPack,askRemove,setPreview,dialogs};
   }
-  // ---------- packs-v3: one pack row, one state control, one shared pack modal (proposal §9) ----------
-  // State of a pack seen from a card, derived from the two stored fields only (no new field):
-  //   全局启用 (blue)  id ∈ globalEnabledPackIds — one cross-card flag (a binding may sit underneath)
-  //   本卡使用 (green) id ∈ card.boundPackIds, not global
-  //   关闭 (grey)      neither
-  // Without a card (素材库) the control offers 关闭 / 全局启用 only. Changes apply at once, with no confirmation and no undo
-  // (关闭 too — 「直接关就行了」).
-  // short, plain chips — green 本卡 / blue 全局; the meaning is the tooltip.
   const PACK_STATES={off:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),card:(globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡"),global:(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")};
-  // global (blue) is always shown before card (green), then 关闭.
   const PACK_STATE_ORDER=['global','card','off'];
-  // Stable partition: the ids that are 全局 first, then the rest, each keeping its current order.
   const globalFirst=(ids,global)=>[...ids.filter(id=>global.includes(id)),...ids.filter(id=>!global.includes(id))];
   const STATE_TITLES={off:(globalThis.__dshTavernT?.("assetPackUi.021a36a0") ?? "关闭：不参与演出"),card:(globalThis.__dshTavernT?.("assetPackUi.9dedd9a5") ?? "本卡：只在这张卡使用"),global:(globalThis.__dshTavernT?.("assetPackUi.2e44b138") ?? "全局：所有卡都可使用")};
-  // Re-render when the cross-card global flags change (this surface's write, or another surface via the change feed).
   function useGlobalPacks(binding) {
     const [,bump]=React.useState(0);
     React.useEffect(()=>binding?.onSettings?.(()=>bump(n=>n+1)),[binding]);
     return binding?.globalEnabledPackIds||[];
   }
-  // the rows no longer show 「N 张卡」 (cross-card counts) — a row only shows this
-  // card's view of the pack — so the client no longer reads getPackBindingCounts.
-  // One controller per surface: state of each pack and its transitions (existing writes only).
-  // card scope: ctx = the card context (ext, writer; the 舞台设置 page's, or the library's for a card without stage settings); library scope: ctx = null.
   function usePackScope({binding,ctx,packs}) {
     useGlobalPacks(binding);
     const [pending,setPending]=React.useState({}),[error,setError]=React.useState(''),alive=React.useRef(true);
@@ -784,14 +572,11 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const byId=id=>(packs||[]).find(p=>p?.manifest?.id===id);
     const stateOf=id=>global().includes(id)?'global':bound().includes(id)?'card':'off';
     const users=id=>card?stageFigureRows(ctx).filter(row=>row.ref.packId===id&&row.figure.enabled).map(row=>row.ref.packId+'/'+row.ref.figureId):[];
-    // A deleted pack can only be switched off; otherwise every state is offered (two without a card).
-    // menus list 全局 → 本卡 → 关闭, like every global / card choice.
     const options=id=>!byId(id)?PACK_STATE_ORDER.filter(s=>s==='off'||s===stateOf(id)):card?PACK_STATE_ORDER:PACK_STATE_ORDER.filter(s=>s!=='card');
     async function apply(id,plan){
       setPending(p=>({...p,[id]:true}));setError('');
       try{
         const writes=[];
-        // a card with no stage settings yet gets only its bindings, declared 本卡关闭 so a global 对话气泡 switch does not turn the stage on through it.
         if(plan.bind===true)writes.push(ctx.writer.write(current=>({assetBindings:{...current.assetBindings,boundPackIds:[...current.assetBindings.boundPackIds.filter(x=>x!==id),id]},...(ctx.fresh?{stage:{enabled:false}}:{})})));
         if(plan.bind===false)writes.push(ctx.writer.write(current=>unbindPatch(current,id)));
         if(plan.global!==undefined)writes.push(binding.setGlobalEnabled(id,plan.global));
@@ -800,7 +585,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       finally{if(alive.current)setPending(p=>{const next={...p};delete next[id];return next;});}
     }
     function set(id,next){
-      const from=stateOf(id);if(from===next)return;
+      if(stateOf(id)===next)return;
       const wasGlobal=global().includes(id),wasBound=bound().includes(id),plan={};
       if(next==='global')plan.global=true;
       if(next==='card'){if(wasGlobal)plan.global=false;if(!wasBound)plan.bind=true;}
@@ -809,17 +594,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     }
     return {type:card?'card':'global',binding,ctx,options,stateOf,users,pending,set,error};
   }
-  // the state only ever reads the current card's view — 全局 / 本卡 / 关闭. The r4
-  // 「按卡使用」 (a pack some other card uses, seen without a card) is gone: without a card a pack that is not global is 关闭.
   const stateLabel=(scope,state)=>PACK_STATES[state];
   const userNames=(ctx,aliases)=>aliases.map(a=>stageFigure(ctx,a).figure?.name||a).join('、');
-  // The state chip + styled menu (owner-approved).
-  // one state control everywhere — 素材包 rows (舞台设置 included), 模组 rows and the
-  // 模组库 pack rows. the one look is the small text-only tag — 「全局」
-  // 「本卡」「关闭」, 24px, no lamp and no chevron (the larger lamp pill is gone); it still opens the same menu, whose
-  // items keep their lamps (全局 blue dot, 本卡 green dot, 关闭 grey hollow dot).
   const StateLamp=({state})=>h('i',{className:'ap-state-lamp','data-state':state,'aria-hidden':true});
-  // `scope.titles` (optional) words the tooltips for what the scope switches (the 世界书库 says 世界书, not 演出).
   function PackStateTag({scope,id,name}) {
     const state=scope.stateOf(id),busy=!!scope.pending[id],label=s=>stateLabel(scope,s),titles=scope.titles||STATE_TITLES;
     return h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.3c2ce2cd", { p0: name }) : (name+' 使用状态')),className:'ap-state-anchor',stopClicks:true,trigger:({toggle,open})=>h('button',{type:'button',className:'ap-state-tag','data-state':state,'aria-haspopup':'menu','aria-expanded':open,'aria-busy':busy||undefined,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.2c7a1de2", { p0: name, p1: label(state) }) : (name+'：'+label(state)+'，更改')),title:titles[state],onClick:busy?undefined:toggle},
@@ -829,56 +606,37 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           h('span',{className:'ap-state-dot'},h(StateLamp,{state:s})),h('span',{className:'ap-state-label'},label(s)),
           state===s&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
   }
-  // One row everywhere. the title flexes and is followed directly by the
-  // faces of the card's characters from this pack (1 whole, 2 with a hair gap, 3+ overlapping tighter the more there are,
-  // at most PACK_FACES_MAX; only real pictures — a figure without one is named in the tooltip). 舞台设置's read-only rows
-  // (`control: 'static'`) and the library / 管理 rows end with the same state tag (stage panel). (
-  // v3.1 r2): no count cells any more (neither 「N 张卡」 nor the item count — 数量 is only a sort). The title only
-  // ellipsizes when the row is really full.
   const PACK_FACES_MAX=5;
-  // `badge` (library only) is the 「可更新」 chip of a pack installed from a catalogue.
-  // `lead` (舞台设置's selection check) goes before the title, `tail`
-  // (its size and 导出 icon) after the state tag.
-  // `aside` (the 素材库's size and 导出 icon) sits right before the state tag.
-  // `previews` (舞台设置) shows what the pack holds after the title
-  // (PackPreviews: faces → pictures → kind icons) in place of the card's faces.
-  // the whole row opens the pack (ui-design §19 「整行可点进入」) — the name,
-  // the previews and the empty space up to the chip. The name stays the keyboard target (Enter / Space; its focus ring is drawn
-  // around the row); the state chip keeps its menu (its Popover stops clicks), and the row's other controls (selection
-  // check, 导出, 可更新) keep their own action.
-  const packRowClick=open=>e=>{const target=e.target;
-    if(!e.currentTarget.contains(target)||target.closest?.('button,a,input,label,[role=menu],[role=checkbox]'))return;open();};
+  const packRowClick=open=>e=>{const target=e.target;if(!e.currentTarget.contains(target)||target.closest?.('button,a,input,label,[role=menu],[role=checkbox]'))return;open();};
   function AutomaticWriteReview({binding,packId,figureId,onClose,onChanged}) {
-    const [page,setPage]=React.useState(null),[error,setError]=React.useState(''),[busy,setBusy]=React.useState(false),[undo,setUndo]=React.useState(null);
-    const load=()=>binding.service.listAutomaticWrites({packId}).then(setPage);
-    React.useEffect(()=>{let active=true;binding.service.listAutomaticWrites({packId}).then(value=>{if(active)setPage(value);},e=>{if(active)setError(errorText(e));});return()=>{active=false;};},[binding,packId]);
-    const write=async(method,entry)=>{setBusy(true);setError('');try{await binding.service[method]({packId,expectedRevision:page.revision,writeId:entry.writeId});await load();onChanged?.();}catch(e){setError(e.code==='AUTOMATIC_WRITE_CHANGED'?(globalThis.__dshTavernT?.("assetPackUi.40c6b0ed") ?? "这些内容后来已被修改，不能自动撤销。"):errorText(e));}finally{setBusy(false);setUndo(null);}};
-    const entries=(page?.entries||[]).filter(entry=>!figureId||entry.changes.some(change=>change.ref.figureId===figureId));
+    const state=useLoad(binding,()=>binding.service.listAutomaticWrites({packId}),[packId]),page=state.value;
+    const work=useTask(binding,e=>e?.code==='AUTOMATIC_WRITE_CHANGED'?(globalThis.__dshTavernT?.("assetPackUi.40c6b0ed") ?? "这些内容后来已被修改，不能自动撤销。"):errorText(e));
+    const [undo,setUndo]=React.useState(null),busy=work.busy||state.busy;
+    const write=(method,entry)=>work.task(async()=>{
+      await binding.service[method]({packId,expectedRevision:page.revision,writeId:entry.writeId});
+      state.setValue(await binding.service.listAutomaticWrites({packId}));onChanged?.();
+    }).finally(()=>setUndo(null));
+    const entries=(page?.entries||[]).filter(e=>!figureId||e.changes.some(c=>c.ref.figureId===figureId));
     return h(React.Fragment,null,h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.217fd721") ?? "自动变更"),onClose,busy},
       h('p',{className:'ap-notice'},(globalThis.__dshTavernT?.("assetPackUi.2fa714ba") ?? "撤销只影响素材，不改变聊天、历史演出或素材包绑定。")),
       !page?h(Loading):entries.length?entries.map(entry=>h('section',{key:entry.writeId,className:'ap-section'},
         h('h3',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.161291b8", { p0: entry.source.turn }) : ('正文说话人 · 第 '+entry.source.turn+' 轮'))),
         h('p',null,new Date(entry.at).toLocaleString()+' · '+({pending:(globalThis.__dshTavernT?.("assetPackUi.28cc118f") ?? "待审阅"),reviewed:(globalThis.__dshTavernT?.("assetPackUi.334a5969") ?? "已阅"),undone:(globalThis.__dshTavernT?.("common.61063ba8") ?? "已撤销")}[entry.status])),
-        entry.changes.map(change=>h('div',{key:change.ref.figureId},h('strong',null,change.after.name||(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")),
-          h('p',null,change.before===null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.4e50a7aa", { p0: change.after.name }) : ('新增人物：'+change.after.name+'；声音未配置。')):Object.keys({...change.before,...change.after}).map(key=>key+': '+JSON.stringify(change.before[key]??null)+' → '+JSON.stringify(change.after[key]??null)).join('；')))),
+        entry.changes.map(c=>h('div',{key:c.ref.figureId},h('strong',null,c.after.name||(globalThis.__dshTavernT?.("common.b755b683") ?? "人物")),
+          h('p',null,c.before===null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.4e50a7aa", { p0: c.after.name }) : ('新增人物：'+c.after.name+'；声音未配置。')):Object.keys({...c.before,...c.after}).map(k=>k+': '+JSON.stringify(c.before[k]??null)+' → '+JSON.stringify(c.after[k]??null)).join('；')))),
         entry.status==='pending'&&h(Button,{disabled:busy,onClick:()=>write('reviewAutomaticWrite',entry)},(globalThis.__dshTavernT?.("assetPackUi.b7566eaa") ?? "标为已阅")),
         entry.status!=='undone'&&h(Button,{disabled:busy,onClick:()=>setUndo(entry)},(globalThis.__dshTavernT?.("assetPackUi.22b45719") ?? "撤销…")))):h(EmptyState,{text:(globalThis.__dshTavernT?.("assetPackUi.b0ebfe06") ?? "没有可审阅的本地变更记录")}),
-      page?.nextCursor!==null&&page?.nextCursor!==undefined&&h(Button,{disabled:busy,onClick:async()=>{setBusy(true);try{const next=await binding.service.listAutomaticWrites({packId,cursor:page.nextCursor});setPage({...next,entries:[...page.entries,...next.entries]});}catch(e){setError(errorText(e));}finally{setBusy(false);}}},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多")),
-      h(ErrorBox,{error})),
+      page?.nextCursor!==null&&page?.nextCursor!==undefined&&h(Button,{disabled:busy,onClick:()=>work.task(async()=>{const next=await binding.service.listAutomaticWrites({packId,cursor:page.nextCursor});state.setValue({...next,entries:[...page.entries,...next.entries]});})},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多")),
+      h(ErrorBox,{error:work.error||state.error})),
       undo&&h(ConfirmDialog,{title:(globalThis.__dshTavernT?.("assetPackUi.3b364b30") ?? "撤销自动变更"),body:(globalThis.__dshTavernT?.("assetPackUi.c17248fb") ?? "只撤销这次自动写入；后续手动修改会被保留，遇到冲突不会删除人物。"),confirmLabel:(globalThis.__dshTavernT?.("common.9fcefd8d") ?? "撤销"),danger:true,onClose:()=>setUndo(null),onConfirm:()=>write('undoAutomaticWrite',undo)}));
   }
-  // `menu(close)`: the row's right click / long press menu (useContextMenu; the 素材库 list: 打开 · 导出 · 复制 · 删除…).
-  // Installed packs named outside the library (更新人物卡, card-update-dialog.js): the 舞台设置 row look — name, then what the
-  // pack holds (PackPreviews), no state tag. packs [{packId,title}]; a pack's previews show once the rows are read.
   function PackPreviewList({binding,packs}) {
-    const state=useLoad(binding,()=>loadPackRows(binding),[]),byId=new Map((state.value||[]).filter(row=>!row.error).map(row=>[row.manifest.id,row]));
+    const state=useLoad(binding,()=>loadPackRows(binding),[]),byId=new Map((state.value||[]).filter(r=>!r.error).map(r=>[r.manifest.id,r]));
     return h('ul',{className:'ap-pack-list ap-pack-preview-list'},packs.map(({packId,title})=>h('li',{key:packId,className:'ap-pack-row'},
       h('span',{className:'ap-pack-title'},h('span',{className:'ap-pack-name',title},title),byId.has(packId)&&h(PackPreviews,{binding,pack:byId.get(packId)})))));
   }
   function PackRow({id,pack,scope,kind,onOpen,control,badge,lead,aside,tail,previews,menu=null}) {
     const rowMenu=useContextMenu({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: pack?.manifest.name||'' }) : ((pack?.manifest.name||'')+' 操作')),content:pack?menu:null});
-    // identify an uninstalled binding instead of hiding its identity behind a generic warning.
-    // UI standard R2: never the raw id as a name — an unknown, uninstalled pack reads 「未知素材包」, its id only in the tooltip.
     const name=pack?.manifest.name||scope.ctx?.writer?.pack?.(id)?.manifest?.name||(globalThis.__dshTavernT?.("assetPackUi.dc5a81d8") ?? "未知素材包"),users=previews?[]:scope.users(id),compact=control==='static';
     const faces=users.filter(a=>{const info=stageFigure(scope.ctx,a);return !!info.figure&&figureHasFace(info.pack,info.figure);}).slice(0,PACK_FACES_MAX);
     const open=()=>onOpen(id,kind||undefined);
@@ -897,97 +655,62 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         h(Button,{className:'ap-manage',disabled:!!scope.pending[id],'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.40a0d2d4", { p0: name }) : ('移除 '+name)),onClick:()=>scope.set(id,'off')},(globalThis.__dshTavernT?.("common.2f752c00") ?? "移除"))),
       tail||null);
   }
-  // Kind filter: 全部 + the kinds present in the listed packs. It filters the list and picks what 「按数量」 counts.
-  // one compact menu button on the search row instead of a full line of
-  // chips (used rarely). The button is the filter icon, plus the chosen kind's short name when it is not 全部.
   function PackKindFilter({packs,kind,setKind}) {
     const present=KIND_ORDER.filter(k=>k===kind||packs.some(p=>packCount(p,k)>0)),name=kind?kinds[kind]:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部");
-    return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.4eff65c5") ?? "按种类筛选"),className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':kind||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.04076f74", { p0: name }) : ('按种类筛选：'+name)),title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.04076f74", { p0: name }) : ('按种类筛选：'+name)),onClick:toggle},
+    const filterTitle=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.04076f74", { p0: name }) : ('按种类筛选：'+name));
+    return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.4eff65c5") ?? "按种类筛选"),className:'ap-kind-anchor',trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-menu','data-on':kind||undefined,'aria-haspopup':'menu','aria-expanded':open,'aria-label':filterTitle,title:filterTitle,onClick:toggle},
         h(Glyph,{name:'filter'}),kind&&h('span',null,KIND_TAB_LABELS[kind]||kinds[kind])),
       content:close=>['',...present].map(value=>h('button',{key:value||'all',type:'button',role:'menuitemradio','aria-checked':kind===value,className:'ap-menu-item ap-kind-option',onClick:()=>{close();if(kind!==value)setKind(value);}},
         value?h(KindIcon,{kind:value}):h(Glyph,{name:'filter'}),h('span',null,value?kinds[value]:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")),kind===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
   }
   const packFilter=(byId,query,kind)=>id=>{const p=byId.get(id),q=query.trim().toLowerCase();return p?(!kind||packCount(p,kind)>0)&&(!q||p.manifest.name.toLowerCase().includes(q)):!kind&&!q;};
-  // one flat list, no group heads. Whatever the sort, 全局 comes first,
-  // then 本卡 (only with a card), then 关闭; the chosen sort orders each band. `rank` is frozen per load by the caller
-  // so a row never jumps while its state changes. Sort: 名称 (default), 数量 (items of the selected kind), 时间 (latest commit),
-  // 来源 (ordinary packs, then automatic packs; names inside each group).
   const PACK_SORTS=[['name',(globalThis.__dshTavernT?.("common.1be7ae4f") ?? "名称")],['count',(globalThis.__dshTavernT?.("common.b9ae8931") ?? "数量")],['time',(globalThis.__dshTavernT?.("assetPackUi.89b4aa63") ?? "时间")],['source',(globalThis.__dshTavernT?.("common.c63f79e6") ?? "来源")]],PACK_SORT_KEY='dsh-tavern:pack-sort';
   function usePackSort() {
-    const read=()=>{try{const v=localStorage.getItem(PACK_SORT_KEY);return PACK_SORTS.some(([k])=>k===v)?v:'name';}catch(_){return 'name';}};
-    const [sort,setSort]=React.useState(read);
+    const [sort,setSort]=React.useState(()=>{try{const v=localStorage.getItem(PACK_SORT_KEY);return PACK_SORTS.some(([k])=>k===v)?v:'name';}catch(_){return 'name';}});
     return [sort,value=>{try{localStorage.setItem(PACK_SORT_KEY,value);}catch(_){}setSort(value);}];
   }
   const packCollator=typeof Intl!=='undefined'?new Intl.Collator('zh-Hans-CN',{numeric:true}):null;
   function orderPacks(ids,{byId,rank,sort,kind}) {
     const name=id=>byId.get(id)?.manifest.name||'',count=id=>{const p=byId.get(id);return p?packCount(p,kind):-1;};
     const byName=(a,b)=>packCollator?packCollator.compare(name(a),name(b)):name(a).localeCompare(name(b));
-    // commit time, newest first within each fixed state band; name breaks ties.
     const automatic=id=>byId.get(id)?.automatic?1:0;
     return [...ids].sort((a,b)=>(rank(a)-rank(b))||(sort==='time'?byId.get(b).updatedAt-byId.get(a).updatedAt:sort==='count'?count(b)-count(a):sort==='source'?automatic(a)-automatic(b):0)||byName(a,b));
   }
-  // `empty`: the caller's ListEmpty (it knows the search / kind filter and how to clear them).
   function PackList({ids,render,label=(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),empty}) {
-    if(!ids.length)return empty;
-    return h('ul',{className:'ap-pack-list','aria-label':label},ids.map(render));
+    return ids.length?h('ul',{className:'ap-pack-list','aria-label':label},ids.map(render)):empty;
   }
-  // `sorts` [[value, text]…], the first one the default (the 世界书库 passes its own two).
   function SortMenu({sort,onSort,sorts=PACK_SORTS}) {
     const current=sorts.find(([k])=>k===sort)?.[1]||sorts[0][1];
     return h(Popover,{label:(globalThis.__dshTavernT?.("common.dc35af8d") ?? "排序"),className:'ap-sort-anchor',trigger:({toggle,open})=>h(IconButton,{icon:'sort',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.c4368cea", { p0: current }) : ('排序：'+current)),'aria-expanded':open,'data-on':sort!==sorts[0][0]||undefined,onClick:toggle}),
       content:close=>sorts.map(([value,text])=>h('button',{key:value,type:'button',role:'menuitemradio','aria-checked':sort===value,className:'ap-menu-item',onClick:()=>{close();if(sort!==value)onSort(value);}},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.4ddcaa93", { p0: text }) : ('按'+text))),sort===value&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
   }
-  // The kind filter and the sort icon, placed on the search row (no line of their own).
-  function KindSortTools({packs,kind,setKind,sort,onSort}) {
-    return h(React.Fragment,null,h(PackKindFilter,{packs,kind,setKind}),h(SortMenu,{sort,onSort}));
-  }
-  function PackSearchBox({value,onChange,label,placeholder,className='',onKeyDown}) {
-    return h(SearchBox,{className:('ap-search '+className).trim(),icon:h(Glyph,{name:'search'}),label,placeholder:placeholder||label,value,onChange,onKeyDown});
-  }
-  // New pack: an inline row in edit state, right under the toolbar. Enter creates; Escape / ✕ cancels.
+  function KindSortTools({packs,kind,setKind,sort,onSort}) { return h(React.Fragment,null,h(PackKindFilter,{packs,kind,setKind}),h(SortMenu,{sort,onSort})); }
+  function PackSearchBox({value,onChange,label,placeholder,className='',onKeyDown}) { return h(SearchBox,{className:('ap-search '+className).trim(),icon:h(Glyph,{name:'search'}),label,placeholder:placeholder||label,value,onChange,onKeyDown}); }
   function NewPackRow({onCreate,onCancel,busy}) {
-    // InlineAdd, opened by the toolbar's ＋.
-    const [name,setName]=React.useState('');
-    const ok=()=>{if(name.trim()&&!busy)onCreate(name.trim());};
+    const [name,setName]=React.useState(''),ok=()=>{if(name.trim()&&!busy)onCreate(name.trim());};
     return h(InlineAdd,{open:true,className:'ap-pack-row is-new',inputClassName:'ap-new-input',label:(globalThis.__dshTavernT?.("assetPackUi.46a8f1c1") ?? "新素材包名称"),placeholder:(globalThis.__dshTavernT?.("assetPackUi.9db52707") ?? "素材包名称"),value:name,onChange:setName,busy,onConfirm:ok,onCancel},
       h(Button,{className:'ap-solid-pill',disabled:busy||!name.trim(),onClick:ok},(globalThis.__dshTavernT?.("assetPackUi.fcbd0932") ?? "创建")),
       h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("assetPackUi.e41a04b8") ?? "取消新建"),onClick:onCancel}));
   }
-  // 素材库 tab: one toolbar (search · kind filter · sort · 获取素材包 · plus), one flat list, the shared modal.
-  // the kind chips are a menu button beside search, so the list starts one
-  // line higher. the ⤒ 导入素材包 (link / ZIP) and 📖 浏览素材目录 icons
-  // are one ⤓ 「获取素材包」 dialog (PackGetSheet: link · ZIP · the catalogue list, one compact view); ＋ stays 新建素材包.
-  // with a chat open the library reads that card's bindings (card scope: 本卡 / 全局 / 关闭,
-  // the same writer as 舞台设置). no group heads; 全局 → 本卡 → 关闭 bands,
-  // each ordered by the chosen sort, in every kind tab.
   function Home({binding,open,onOpen,sessionId,cardPath,cardStamp,filter,nav}) {
     const state=useLoad(binding,async()=>{await binding.loadSettings?.();return loadPackRows(binding);},[]),[query,setQuery]=React.useState(''),[kind,setKind]=React.useState(''),[draft,setDraft]=React.useState(false),[sort,setSort]=usePackSort(),[getting,setGetting]=React.useState(false),[picking,setPicking]=React.useState(null);
     React.useEffect(()=>{if(filter)setKind(filter.kind||'');},[filter]);
     const list=state.value||[],packs=list.filter(p=>!p.error),broken=list.filter(p=>p.error);
     const cardState=useLoad(binding,async()=>cardPath&&binding.rpc?{card:await binding.rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true}),packs:[]}:null,[cardPath,cardStamp]);
     const writer=useStageWriter(binding,cardPath,cardState,sessionId),ext=cardPath&&cardState.value?writer.extension:null;
-    // bindings are the card's own data, whether or not its stage is on: a card without stage settings reads as no bindings.
     const cardCtx=cardPath&&cardState.value?{binding,ext:ext||{schemaVersion:1,assetBindings:{boundPackIds:[]}},fresh:!ext,writer,packs,path:cardPath,sessionId}:null;
     const scope=usePackScope({binding,ctx:cardCtx,packs}),actions=usePackActions(binding,{onChanged:()=>state.reload()});
-    // download tray · 可更新 chips · the sheets above 获取素材包 (null without the capability).
     const catalogue=useCatalogue(binding,{packs,reload:()=>state.reload(),openPack:packId=>onOpen({packId})});
     React.useEffect(()=>binding.service.subscribe?.(()=>{state.reload();cardState.reload();}),[binding,cardPath,cardStamp]);
-    // Bands are fixed per load (packs and the card's bindings), so a row never jumps while its state changes.
-    const bound=cardCtx?cardCtx.ext.assetBindings.boundPackIds:null;
-    const frozen=React.useRef({value:null,card:null,global:null,bound:null});
-    // Without a card there is no middle band (v3.1 r2: no 「按卡使用」): 全局, then 关闭.
+    const bound=cardCtx?cardCtx.ext.assetBindings.boundPackIds:null,frozen=React.useRef({value:null,card:null,global:null,bound:null});
     if(frozen.current.value!==state.value||frozen.current.card!==cardState.value){const global=new Set(binding.globalEnabledPackIds||[]);
       frozen.current={value:state.value,card:cardState.value,global,bound:new Set(cardCtx?(bound||[]).filter(id=>!global.has(id)):[])};}
     const ids=packs.map(p=>p.manifest.id),byId=new Map(packs.map(p=>[p.manifest.id,p])),pass=packFilter(byId,query,kind),on=frozen.current.global,mine=frozen.current.bound;
     const rank=id=>on.has(id)?0:mine.has(id)?1:2;
     async function create(name){const r=await state.task(()=>binding.service.createPack({name,expectedRevision:null}));if(!r)return;setDraft(false);await state.reload();onOpen({packId:r.snapshot.manifest.id});}
-    // each row shows its size and a quiet 导出 icon (that pack alone, the same
-    // exportPack as the pack's ⋯ menu) left of its state tag. The header's 导出 icon enters selection mode like 舞台设置's
-    // 「导出」: a house-style check before each title (none checked), the header's icons become 「已选 N」 · 取消 · 导出, and
-    // confirming downloads the checked packs as one file (actions.exportPacks), then leaves the mode. Esc leaves it too.
     const canBatch=(binding.service.capabilities||[]).includes('pack-set')&&packs.length>0,busy=actions.work.busy;
     const chosen=picking?orderPacks(ids,{byId,rank,sort,kind}).filter(id=>picking.has(id)).map(id=>byId.get(id)):[];
-    const flip=id=>setPicking(current=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;});
+    const flip=id=>setPicking(cur=>{const next=new Set(cur);if(next.has(id))next.delete(id);else next.add(id);return next;});
     const exportChosen=async()=>{if(chosen.length&&await actions.exportPacks(chosen))setPicking(null);};
     const home=React.useRef(null),wasPicking=React.useRef(false);
     React.useEffect(()=>{if(wasPicking.current!==!!picking)home.current?.querySelector?.(picking?'.ap-lib-cancel':'.ap-lib-batch')?.focus?.({preventScroll:true});wasPicking.current=!!picking;},[!!picking]);
@@ -1007,11 +730,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return h('div',{ref:home,className:'ap-home'+(picking?' is-picking':''),onKeyDown:e=>{if(picking&&e.key==='Escape'&&!e.defaultPrevented&&!busy){e.preventDefault();setPicking(null);}}},
       h('div',{className:'ap-pack-toolbar'},
         h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackUi.ea7fa6ac") ?? "搜索素材包"),placeholder:(globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),value:query,onChange:setQuery}),
-        packs.length>0&&h(KindSortTools,{packs,kind,setKind,sort,onSort:setSort}),
-        tools),
+        packs.length>0&&h(KindSortTools,{packs,kind,setKind,sort,onSort:setSort}),tools),
       h(ErrorBox,{error:state.error,reload:state.reload}),actions.status,h(ErrorBox,{error:actions.work.error}),h(ErrorBox,{error:scope.error}),
-      catalogue.tray,
-      draft&&h(NewPackRow,{busy:state.busy,onCreate:create,onCancel:()=>setDraft(false)}),
+      catalogue.tray,draft&&h(NewPackRow,{busy:state.busy,onCreate:create,onCancel:()=>setDraft(false)}),
       !state.value?(!state.error&&h(Loading,{count:8})):!list.length?h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")}):h(React.Fragment,null,
         h(PackList,{ids:orderPacks(ids.filter(pass),{byId,rank,sort,kind}),empty:h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),query,filter:kind&&kinds[kind],
           text:!query.trim()&&kind?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.d0cc86a8", { p0: kinds[kind] }) : ('没有含「'+kinds[kind]+'」的素材包')):undefined,onClear:()=>{setQuery('');setKind('');}}),
@@ -1024,19 +745,16 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
               h(MenuItem,{danger:true,disabled:busy,onClick:run(()=>actions.askRemove(pack))},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…")));})});}}),
         broken.length>0&&h('ul',{className:'ap-pack-list is-broken'},broken.map(p=>h('li',{key:p.packId,className:'ap-pack-row is-broken'},h('span',{className:'ap-pack-name is-missing'},h(Glyph,{name:'warning'}),(globalThis.__dshTavernT?.("assetPackUi.7e1eb819") ?? "无法读取的素材包")),h(ErrorBox,{error:errorText(p.error),reload:state.reload}))))),
       actions.dialogs,
-      getting&&h(PackGetSheet,{binding,packs,catalogueReady:catalogue.ready,onClose:()=>setGetting(false),onSources:catalogue.openSources,onInstalled:catalogue.installed,
-        onPreview:preview=>{setGetting(false);actions.setPreview(preview);}}),
+      getting&&h(PackGetSheet,{binding,packs,catalogueReady:catalogue.ready,onClose:()=>setGetting(false),onSources:catalogue.openSources,onInstalled:catalogue.installed,onPreview:preview=>{setGetting(false);actions.setPreview(preview);}}),
       catalogue.layer,
       open&&h(PackModal,{key:open.packId+':'+(open.at||''),binding,packId:open.packId,initial:open,scope,packs,ctx:null,nav,onPacksChanged:()=>state.reload(),onOpenPack:(id,k,item)=>onOpen({packId:id,kind:k,figureId:item}),onClose:changed=>{onOpen(null);if(changed)state.reload();}}));
   }
-  // ---------- The shared pack modal (素材库 and 舞台设置; editable everywhere) ----------
   function useNarrow() {
     const query='(max-width: 720px)',has=typeof matchMedia==='function';
     const [narrow,setNarrow]=React.useState(()=>has&&matchMedia(query).matches);
     React.useEffect(()=>{if(!has)return;const list=matchMedia(query),fn=()=>setNarrow(list.matches);list.addEventListener?.('change',fn);return()=>list.removeEventListener?.('change',fn);},[]);
     return narrow;
   }
-  // 「复制到…」 / upload target: 新建素材包 first (inline name), then the other packs (search above 8).
   function PackTargetMenu({packs,exclude,onPick,close,createLabel=(globalThis.__dshTavernT?.("common.f29e13e9") ?? "创建并复制")}) {
     const [creating,setCreating]=React.useState(false),[name,setName]=React.useState(''),[query,setQuery]=React.useState('');
     const q=query.trim().toLowerCase(),list=packs.filter(p=>p?.manifest&&p.manifest.id!==exclude&&(!q||p.manifest.name.toLowerCase().includes(q)));
@@ -1048,7 +766,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       packs.length>8&&h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackUi.ea7fa6ac") ?? "搜索素材包"),value:query,onChange:setQuery,className:'is-compact'}),
       list.length>0&&h('div',{className:'ap-target-list'},list.map(p=>h('button',{key:p.manifest.id,type:'button',role:'menuitem',className:'ap-menu-item',onClick:()=>{close();onPick({packId:p.manifest.id,name:p.manifest.name});}},p.manifest.name))));
   }
-  // 复制到… / 移动到… open the same pack list; 移动 then asks once (MoveConfirm).
   function EntryActionsMenu({packs,packId,busy,close,onCopy,onMove,remove,changeEnabled}) {
     const [picking,setPicking]=React.useState(null);
     if(picking)return h(PackTargetMenu,{packs,exclude:packId,close,onPick:picking==='move'?onMove:onCopy,createLabel:picking==='move'?(globalThis.__dshTavernT?.("common.a661ea9e") ?? "创建并移动"):(globalThis.__dshTavernT?.("common.f29e13e9") ?? "创建并复制")});
@@ -1058,8 +775,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       onMove&&h(MenuItem,{disabled:busy,onClick:()=>setPicking('move')},(globalThis.__dshTavernT?.("common.60f0d6d5") ?? "移动到…")),
       (changeEnabled||onCopy||onMove)&&h('div',{className:'ap-menu-sep',role:'separator'}),remove(close));
   }
-  // 移动到… asks once: what goes where, and — for the cards that use the source pack but not the target — whether to bind
-  // the target to them too (checked by default; unchecked, those cards and their saves no longer find the moved items).
   function MoveConfirm({move,onClose}) {
     const [bind,setBind]=React.useState(true);
     const names=move.cards.map(card=>'「'+(card.name||card.path)+'」').join('、');
@@ -1071,40 +786,27 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         h('button',{type:'button',role:'checkbox','aria-checked':bind,className:'ap-check-row',onClick:()=>setBind(v=>!v)},
           h('span',{className:'ap-check-mark','aria-hidden':true},bind&&h(Glyph,{name:'check'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.254ded91") ?? "同时把「")+move.target.name+(globalThis.__dshTavernT?.("assetPackUi.0f49b878") ?? "」绑到")+names+(move.cards.length>1?(globalThis.__dshTavernT?.("assetPackUi.3a151ea9") ?? " 这些卡上"):(globalThis.__dshTavernT?.("assetPackUi.4eac3a7a") ?? " 卡上"))))));
   }
-  // Every still-image picker: explicit extensions, so the system file dialog lists them all; prepareImage decodes any of
-  // them and re-encodes what the pack does not store (PNG / WebP) — a GIF becomes its first frame.
-  const IMAGE_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif';
-  // Audio: exactly the formats prepareAudio reads (audio/* would also list .aac / .wma, which it refuses).
-  const AUDIO_ACCEPT='.mp3,.ogg,.wav,.m4a,.flac';
-  // 新建条目: creating an entry is only creating it — a blank entry of the chosen kind with a default
-  // name; its picture / audio / text, generation and model import are actions on its own page. The kinds a player can
-  // create here, in KIND_ORDER, and their default names (a second one gets 「 2」, see newEntryName).
+  const IMAGE_ACCEPT='.png,.jpg,.jpeg,.webp,.gif,.bmp,.avif',AUDIO_ACCEPT='.mp3,.ogg,.wav,.m4a,.flac';
   const NEW_NAMES={figures:(globalThis.__dshTavernT?.("common.4b87d58c") ?? "新人物"),backgrounds:(globalThis.__dshTavernT?.("assetPackUi.10d62340") ?? "新背景"),cg:(globalThis.__dshTavernT?.("assetPackUi.bf528526") ?? "新 CG"),props:(globalThis.__dshTavernT?.("assetPackUi.97944b90") ?? "新物品"),music:(globalThis.__dshTavernT?.("assetPackUi.92016bde") ?? "新音乐"),sfx:(globalThis.__dshTavernT?.("assetPackUi.c80e1856") ?? "新音效"),ambience:(globalThis.__dshTavernT?.("assetPackUi.4b21299e") ?? "新环境音"),directions:(globalThis.__dshTavernT?.("assetPackUi.8c3c827a") ?? "新演出风格")};
   const NEW_KINDS=KIND_ORDER.filter(k=>NEW_NAMES[k]);
   const newKindLabel=k=>(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.5b4254ab", { p0: /^[A-Za-z]/.test(kinds[k])?' ':'', p1: kinds[k] }) : ('新建'+(/^[A-Za-z]/.test(kinds[k])?' ':'')+kinds[k]));
-  // A dropped file becomes an entry of the open tab's kind when that kind takes the file, else 背景 (pictures) / 音乐 (audio).
   const extOf=name=>(/\.([^.]+)$/.exec(String(name||''))?.[1]||'').toLowerCase();
   const dropKind=(file,current)=>{const ext='.'+extOf(file.name);
     if(IMAGE_ACCEPT.split(',').includes(ext))return ['backgrounds','cg','props','figures'].includes(current)?current:'backgrounds';
     if(AUDIO_ACCEPT.split(',').includes(ext))return AUDIO_KINDS.includes(current)?current:'music';
     return null;};
-  // The pack window's 「＋ 新建」 after the kind tabs: a short kind menu (the open tab's kind first). It floats, so on a
-  // phone it opens upwards or scrolls instead of being cut off by the window.
   function NewEntryMenu({current,onPick,disabled}) {
     const list=[...NEW_KINDS.filter(k=>k===current),...NEW_KINDS.filter(k=>k!==current)];
     return h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目"),className:'ap-kind-new-anchor',float:true,limit:420,
       trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-new','aria-haspopup':'menu','aria-expanded':open,disabled,onClick:toggle},h(Glyph,{name:'plus'}),(globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")),
       content:close=>h(KindMenu,{list,label:newKindLabel,icons:true,onPick:k=>{close();onPick(k);}})});
   }
-  // An empty pack: the same kinds as big buttons in the middle of the window (one per kind).
   function NewEntryChoices({onPick,disabled}) {
     return h('div',{className:'ap-new-kinds',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackUi.69dff110") ?? "新建条目")},
       h('p',{className:'ap-new-kinds-title'},(globalThis.__dshTavernT?.("common.0cda8d1c") ?? "新建")),
-      h('div',{className:'ap-new-kinds-grid'},NEW_KINDS.map(k=>h('button',{key:k,type:'button',className:'ap-new-kind','data-kind':k,'aria-label':newKindLabel(k),disabled,onClick:()=>onPick(k)},
-        h(KindIcon,{kind:k}),h('span',null,kinds[k])))));
+      h('div',{className:'ap-new-kinds-grid'},NEW_KINDS.map(k=>h('button',{key:k,type:'button',className:'ap-new-kind','data-kind':k,'aria-label':newKindLabel(k),disabled,onClick:()=>onPick(k)},h(KindIcon,{kind:k}),h('span',null,kinds[k])))));
   }
   const AUDIO_MIME={mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav',m4a:'audio/mp4',flac:'audio/flac'};
-  // Same signatures the pack service checks (media.js audioKind); the descriptor must match the bytes exactly.
   function audioExt(bytes) {
     if(bytes.length<12)return '';
     const ascii=(from,to)=>String.fromCharCode(...bytes.slice(from,to));
@@ -1122,35 +824,22 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     return {bytes,descriptor:{ext,mime:AUDIO_MIME[ext],size:bytes.length},loudness:await measureBrowserAudio(bytes, kind)};
   }
   const fileStem=name=>[...String(name||'').replace(/\.[^.]+$/,'').trim()].slice(0,120).join('')||(globalThis.__dshTavernT?.("common.35563060") ?? "未命名");
-  // The default name of a new entry, unique within its kind (新背景, 新背景 2, …).
   const newEntryName=(pack,kind,base=NEW_NAMES[kind])=>{const taken=new Set(packItems(pack,kind).map(a=>a.name));let name=base,n=1;while(taken.has(name))name=base+' '+(++n);return name;};
   let entrySerial=0;
-  // An added file starts 关闭 with no words; the player adds words (optional — the name alone is matched) in the opened entry.
   const newFileEntry=(kind,id,name,content)=>({kind,id,name,enabled:false,recall:{mode:'keyword',keywords:[]},directorNote:'',...content});
   const newEntryId=(pack,kind)=>{let id;do{id='u'+Date.now().toString(36)+(entrySerial++).toString(36)+Math.random().toString(36).slice(2,5);}while(pack.manifest.assets.some(a=>a.kind===kind&&a.id===id));return id;};
-  // One figure picture (立绘 / 头像) into a pack through its serialized writer `enqueue(job(snapshot) → {snapshot})`: the pack
-  // modal's uploads and every generation 采用 (useAssetGen), also the 新人物 page's (asset-pack-setup-ui.js).
   function figureImageImporter({binding,packId,enqueue}) {
     return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId}={})=>{
       const image=await prepareImage(file,kind,false),media=await assetImagePublication.closure(image),svc=binding.service;
       if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
       const committed=await enqueue(async c=>{
         if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackUi.66d3b3cf") ?? "原素材包或目标已变化，请刷新复核后再采用")),{code:'REVISION_CONFLICT'});
-        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,
-          auto:(...args)=>figureAutoPatch(binding,...args)}));
+        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,auto:(...args)=>figureAutoPatch(binding,...args)}));
       });
       await onImported?.({hash:media.hash,revision:committed.snapshot.revision});return image.warnings;
     };
   }
-  // initial: {kind?, figureId?, tab?: 'gen' | 'voice' (stage setup wizard: the figure opens on 生图 or its 声音 page)}. scope: the surface's usePackScope (its errors show in the foot; figure-editor r4:
-  // no state tag in the header — the pack's 全局 / 本卡 / 关闭 is set in the library list, not inside the pack). ctx: card context or null.
-  // onClose(changed): `changed` tells the caller its cached pack snapshots are stale.
-  // nav: the host's tab navigation (openTab) — the library's own, or the card context's (舞台设置).
-  // The pack window's title: the pack's name as plain text that edits in place (the shared inline edit look); Enter or
-  // leaving it saves, Esc reverts. `shown` is what reads while it is not being edited (「素材包」 when the one figure
-  // beside it already says the name); editing always starts from the real name.
   function PackTitle({name,shown,onRename}) {
-    // `sent` holds the new name while it is being written, so the old one does not flash back in between.
     const [editing,setEditing]=React.useState(false),[sent,setSent]=React.useState(null);
     React.useEffect(()=>setSent(null),[name]);
     const commit=v=>{const next=v.trim();if(next===name)return;setSent(next);Promise.resolve(onRename(next)).then(done=>{if(!done)setSent(null);});};
@@ -1159,51 +848,28 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         validate:v=>!v.trim()?(globalThis.__dshTavernT?.("common.ca898456") ?? "名称不能为空"):chars(v)>256?(globalThis.__dshTavernT?.("common.a1a47436") ?? "名称最多 256 字"):'',onCommit:commit}));
   }
   function PackModal({binding,packId,initial,scope,packs,ctx,nav=ctx?.nav,onPacksChanged,onOpenPack,onClose}) {
-    const state=useLoad(binding,()=>binding.service.getPackSnapshot({packId}),[packId]),pack=state.value,audio=useAudioPreview(binding,packId),narrow=useNarrow(),work=useTask(binding);
-    // a list lamp choice is a quiet write of its own — no 正在处理…, only an error in the foot.
-    const lampWork=useTask(binding);
+    const state=useLoad(binding,()=>binding.service.getPackSnapshot({packId}),[packId]),pack=state.value,audio=useAudioPreview(binding,packId),narrow=useNarrow(),work=useTask(binding),lampWork=useTask(binding);
     const [kind,setKind]=React.useState(initial?.kind||null),[sel,setSel]=React.useState(initial?.figureId||null),[query,setQuery]=React.useState(''),[filter,setFilter]=React.useState('all'),[detail,setDetail]=React.useState(!!initial?.figureId),[category,setCategory]=React.useState('');
     const [selecting,setSelecting]=React.useState(false),[picked,setPicked]=React.useState(()=>new Set()),[notice,setNotice]=React.useState(null),changed=React.useRef(false);
-    // the figure page's tab (编辑 / 生图) stays put while the user walks the figure list.
-    const [figureTab,setFigureTab]=React.useState(initial?.tab==='gen'||initial?.tab==='voice'?initial.tab:'edit');
-    // the entry just made from a dropped file — its detail opens on the 触发词 field with the hint (cleared by the next pick).
-    const [fresh,setFresh]=React.useState(null);
-    // the blank entry just made by 新建 — its page opens with the name field focused and selected (once).
-    const [naming,setNaming]=React.useState(null);
+    const [figureTab,setFigureTab]=React.useState(initial?.tab==='gen'||initial?.tab==='voice'?initial.tab:'edit'),[fresh,setFresh]=React.useState(null),[naming,setNaming]=React.useState(null);
     React.useEffect(()=>{if(!notice)return;const t=setTimeout(()=>setNotice(null),8000);return()=>clearTimeout(t);},[notice]);
-    const latest=React.useRef(null),queue=React.useRef(Promise.resolve());
-    const seen=React.useRef(null);if(pack!==seen.current){seen.current=pack;latest.current=pack;}
-    // Another surface wrote this pack: reload (own writes already carry the newest revision).
+    const latest=React.useRef(null),queue=React.useRef(Promise.resolve()),seen=React.useRef(null);
+    if(pack!==seen.current){seen.current=pack;latest.current=pack;}
     React.useEffect(()=>binding.service.subscribe?.(event=>{if(event?.packId===packId&&event.revision&&event.revision!==latest.current?.revision)state.reload();}),[binding,packId]);
-    // Every write is serialized on the newest revision (quick edits chain instead of conflicting).
     function enqueue(job){
       const run=queue.current.then(async()=>{const result=await job(latest.current);if(result?.status==='removed'){changed.current=true;onClose(true);}else if(result?.snapshot){latest.current=result.snapshot;state.setValue(result.snapshot);changed.current=true;}return result;});
       queue.current=run.catch(()=>{});return run;
     }
-    const commit=(k,id,update)=>enqueue(async c=>{
-      const attempt=snapshot=>binding.service.patchPack({packId,expectedRevision:snapshot.revision,patch:{assets:snapshot.manifest.assets.map(a=>a.kind===k&&a.id===id?update(a):a)}});
-      try{return await attempt(c);}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;return attempt(fresh);}
+    const enqueueRetry=(attempt,syncState=false)=>enqueue(async c=>{
+      try{return await attempt(c);}
+      catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const refreshed=await binding.service.getPackSnapshot({packId});latest.current=refreshed;if(syncState)state.setValue(refreshed);return attempt(refreshed);}
     });
-    // CG drafts publish their full media closure once; conflicts never auto-merge.
-    const saveCg=(asset,expectedRevision,fileUpdates,blobs)=>enqueue(c=>binding.service.patchPack({packId,expectedRevision,fileUpdates,
-      patch:{assets:c.manifest.assets.map(a=>a.kind==='cg'&&a.id===asset.id?asset:a),blobs:{...c.manifest.blobs,...blobs}}}));
-    const commitFigure=(figureId,make)=>enqueue(async c=>{
-      const attempt=snapshot=>binding.service.patchFigure({packId,expectedRevision:snapshot.revision,figureId,patch:make(snapshot.figures[figureId])});
-      try{return await attempt(c);}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;state.setValue(fresh);return attempt(fresh);}
-    });
+    const commit=(k,id,update)=>enqueueRetry(s=>binding.service.patchPack({packId,expectedRevision:s.revision,patch:{assets:s.manifest.assets.map(a=>a.kind===k&&a.id===id?update(a):a)}}));
+    const saveCg=(asset,expectedRevision,fileUpdates,blobs)=>enqueue(c=>binding.service.patchPack({packId,expectedRevision,fileUpdates,patch:{assets:c.manifest.assets.map(a=>a.kind==='cg'&&a.id===asset.id?asset:a),blobs:{...c.manifest.blobs,...blobs}}}));
+    const commitFigure=(figureId,make)=>enqueueRetry(s=>binding.service.patchFigure({packId,expectedRevision:s.revision,figureId,patch:make(s.figures[figureId])}),true);
     const assignFigureVoice=(figureId,choice)=>enqueue(c=>binding.rpc('assignFigureVoice',{packId,expectedRevision:c.revision,figureId,...choice}));
-    // the voice page's pack writes (voice, binding, variants, templates, reference blobs) join the same CAS queue.
-    const commitVoice=job=>enqueue(job);
-    // an existing figure already owns its destination; imports never ask for a target pack again.
-    // media identity is computed once for CAS addressing, not an integrity recheck.
-    const imageClosure=assetImagePublication.closure;
-    const jsonBytes=value=>new TextEncoder().encode(JSON.stringify(value));
+    const commitVoice=job=>enqueue(job),imageClosure=assetImagePublication.closure,jsonBytes=value=>new TextEncoder().encode(JSON.stringify(value));
     const importFigureImage=figureImageImporter({binding,packId,enqueue});
-    // the import sheet's result. The bundle goes in first (the pack
-    // service's validation is the one check), then the figure: a new figure with one outfit (createFigure), a new outfit, or
-    // the outfit's live2d / spine block (a new rig drops the old one's anatomy / skin / frame: they are in its units; a
-    // Spine outfit keeps bottomFade). Model textures are not a colour source. Resolves to the figure id.
-    // an outfit has one model — a Live2D import replaces its Spine and vice versa.
     const importModel=({kind,prepared,config,target})=>enqueue(async c=>{
       const svc=binding.service,bundleKey=newResourceKey(kind==='spine'?'spine':'model');
       const figure=target.figureId?c.figures[target.figureId]:null,outfit=figure&&target.outfitKey?figure.outfits.find(o=>o.key===target.outfitKey):null;
@@ -1215,17 +881,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         c=(await svc.putBundle({packId,expectedRevision:c.revision,bundleKey,descriptor:prepared.descriptor,files:prepared.files})).snapshot;
         if(!figure)return await svc.createFigure({packId,expectedRevision:c.revision,figure:{schemaVersion:1,name:target.name,enabled:true,appearance:kind,recall:{mode:'keyword'},
           emotions:target.emotions,outfits:[{key:'default',label:target.outfitLabel,enabled:true,defaultEmotion:target.defaultEmotion,[kind]:block}]}});
-        // a figure with nothing yet (新建条目) takes the model's 差分 and look (默认外观), as a figure made from the model would.
-        const bare=modelBareFigure(figure)&&!!target.emotions;
-        const known=(bare?target.emotions:figure.emotions||[]).some(e=>e.id===target.defaultEmotion);
+        const bare=modelBareFigure(figure)&&!!target.emotions,known=(bare?target.emotions:figure.emotions||[]).some(e=>e.id===target.defaultEmotion);
         const outfits=outfit?figure.outfits.map(o=>{if(o!==outfit)return o;const next={...o,[kind]:block};delete next[kind==='spine'?'live2d':'spine'];return next;}):
           [...figure.outfits,{key:newResourceKey('outfit'),label:target.outfitLabel,enabled:true,...(known?{defaultEmotion:target.defaultEmotion}:{}),[kind]:block}];
         return {...await svc.patchFigure({packId,expectedRevision:c.revision,figureId:figure.id,patch:{outfits,...(bare?{appearance:kind,emotions:target.emotions}:{})}}),figureId:figure.id};
       } catch(error) { latest.current=c;state.setValue(c);throw error; }
     });
-    // the Spine dialog's result — a new bundle when files were picked (the
-    // service's validateSpineBundle checks it), then the outfit's spine block. A new rig drops the old rig's skin, frame
-    // and anatomy (they are in its skeleton's units); editing without files keeps them.
     const importFigureSpine=(figureId,outfitKey,{prepared,config})=>enqueue(async c=>{
       const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey),svc=binding.service;
       if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
@@ -1233,41 +894,27 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       try {
         const bundleKey=prepared?newResourceKey('spine'):old.bundleKey;
         if(prepared)c=(await svc.putBundle({packId,expectedRevision:c.revision,bundleKey,descriptor:prepared.descriptor,files:prepared.files})).snapshot;
-        const spine={bundleKey,...config,...keep};
-        return await svc.patchFigure({packId,expectedRevision:c.revision,figureId,patch:{outfits:figure.outfits.map(o=>o.key===outfitKey?{...o,spine}:o)}});
+        return await svc.patchFigure({packId,expectedRevision:c.revision,figureId,patch:{outfits:figure.outfits.map(o=>o.key===outfitKey?{...o,spine:{bundleKey,...config,...keep}}:o)}});
       } catch(error) { latest.current=c;state.setValue(c);throw error; }
     });
-    // an uploaded 设定图 and a background picture use the same serialized CAS writer.
     const putThen=(file,kind,make)=>prepareImage(file,kind,false).then(async image=>{
       const media=await imageClosure(image);
-      return enqueue(async c=>{const patch=await make(c,media.hash,media.files);return binding.service.patchPack(assetImagePublication.publish(c,media,patch));});
+      return enqueue(async c=>binding.service.patchPack(assetImagePublication.publish(c,media,await make(c,media.hash,media.files))));
     });
-    // an uploaded 设定图 is one sheet: the old layout's second sheet (setteiParts) goes with the sheet it replaces.
     const importSettei=(figureId,outfitKey,file)=>putThen(file,'settei',(s,hash,files)=>{
       const figure=s.figures[figureId];files.set('figures/'+figureId+'.json',jsonBytes({...figure,outfits:figure.outfits.map(o=>{if(o.key!==outfitKey)return o;const{setteiParts,...rest}=o;return {...rest,settei:hash};})}));return {};
     });
-    // the figure's 人物设定图 (Figure.identitySettei) takes the same full
-    // resource write — image intake, then the figure document and its blob in one CAS patchPack (never the metadata fast
-    // path). The palette described the old board, so it is cleared; the version is the backend accept's own rule
-    // (SHA-256 of {board,palette}). Nothing is accepted or approved here.
     const importIdentitySettei=(figureId,file)=>putThen(file,'settei',async(s,hash,files)=>{
       const figure=s.figures[figureId];if(!figure)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));
       const palette=[],digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify({board:hash,palette})));
       const version=[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('');
       files.set('figures/'+figureId+'.json',jsonBytes({...figure,identitySettei:{board:hash,version,palette}}));return {};
     });
-    // 删除: the same write without the field. (patchFigure {identitySettei:null} does not drop the board's blob, so a board
-    // no other slot uses fails the closure check — 「Unused image cannot be installed」; patchPack trims it.)
     const removeIdentitySettei=figureId=>enqueue(c=>{
       const figure=c.figures[figureId];if(!figure)throw new Error((globalThis.__dshTavernT?.("assetPackUi.b843d5e5") ?? "人物已被删除，请重新载入"));if(!figure.identitySettei)return {snapshot:c};
       const next={...figure};delete next.identitySettei;
       return binding.service.patchPack({packId,expectedRevision:c.revision,patch:{},fileUpdates:new Map([['figures/'+figureId+'.json',jsonBytes(next)]])});
     });
-    // a 差分 tile's 「删除立绘 / 头像…」 and the 设定图 tile's 「删除设定图…」 — the figure
-    // document (and a rewritten simple 立绘) without that picture, in one CAS patchPack that trims the unused blob. The 差分
-    // itself stays (its tile turns empty). a talking / blinking (动态) 立绘 is
-    // deleted the same way — that 差分's entry with its mouth / blink frames (removeSpriteEmotion); every other 差分 keeps its
-    // structure. A manifest another outfit also uses is not rewritten: this outfit gets its own copy without the 差分.
     const removeFigureImage=(figureId,outfitKey,emotion,kind)=>enqueue(c=>{
       const figure=c.figures[figureId],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
       const files=new Map(),patch={};let next;
@@ -1294,57 +941,35 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         return asset.variants?{...asset,variants:{...asset.variants,entries:asset.variants.entries.map(row=>row.id===variantId?{...row,content:change(row.content)}:row)}}:change(asset);
       })}}));
     };
-    // the pack's 标签图标 (manifest.tagIcons, tag path → an image of this pack). An upload binds
-    // its image and the row in one CAS patchPack; rename / delete rewrite the list (patchPack trims an image nobody uses).
     const [tagSheet,setTagSheet]=React.useState(false),[automaticReview,setAutomaticReview]=React.useState(false);
-    const saveTagIcons=make=>enqueue(snapshot=>binding.service.patchPack({packId,expectedRevision:snapshot.revision,patch:{tagIcons:make(snapshot.manifest.tagIcons||[])}}));
+    const saveTagIcons=make=>enqueue(s=>binding.service.patchPack({packId,expectedRevision:s.revision,patch:{tagIcons:make(s.manifest.tagIcons||[])}}));
     const uploadTagIcon=async(tag,file)=>{
       const closure=await imageClosure(await prepareImage(file,'background'));
-      return enqueue(snapshot=>{const icons=snapshot.manifest.tagIcons||[],row={tag,media:closure.hash};
-        return binding.service.patchPack({packId,expectedRevision:snapshot.revision,fileUpdates:closure.files,patch:{blobs:{...snapshot.manifest.blobs,...closure.blobs},
-          tagIcons:icons.some(icon=>icon.tag===tag)?icons.map(icon=>icon.tag===tag?row:icon):[...icons,row]}});});
+      return enqueue(s=>{const icons=s.manifest.tagIcons||[],row={tag,media:closure.hash};
+        return binding.service.patchPack({packId,expectedRevision:s.revision,fileUpdates:closure.files,patch:{blobs:{...s.manifest.blobs,...closure.blobs},tagIcons:icons.some(i=>i.tag===tag)?icons.map(i=>i.tag===tag?row:i):[...icons,row]}});});
     };
     const uploadBackground=(assetId,file)=>putThen(file,'background',(s,hash)=>({assets:s.manifest.assets.map(a=>{if(a.kind!=='backgrounds'||a.id!==assetId)return a;const next={...a,media:hash};delete next.pendingMedia;return next;})}));
     const gen=useAssetGen({binding,packId,enqueue,importFigureImage,onPacksChanged,savePictureFile});
-    // the generation dialog's 「设为本包默认」 — the pack's default style preset.
-    // 画风 (asset-pack-style-ui.js): the head's tag, the lines of the 生图 tab / a background / a CG, 「按用途分别设」.
-    // 「设为本包默认」 of the generation dialog sets the pack's layer that decides this use (its own, else 「全部」).
     const genStyle=usePackGenStyle({binding,pack,enqueue});
     const saveStyle=(style,use)=>enqueue(c=>{const layer=use&&genStyle.menu?.pack?.value?.[use]!==undefined?use:'all';
       return binding.service.patchPack({packId,expectedRevision:c.revision,patch:{genStyle:genStyleWith(c.manifest.genStyle,layer,style)}});});
-    // a model folder / ZIP dropped on the pack window: a new figure (named after the folder) whose 默认 outfit the import
-    // sheet fills — the figure stays when the sheet is closed, like any other new entry.
     const [modelImport,setModelImport]=React.useState(null);
     const importModelHere=async result=>{const made=await importModel(result);
       setKind('figures');setQuery('');setFilter('all');setSel(made.figureId);setFigureTab('edit');if(narrow)setDetail(true);setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.d3b32e49") ?? "已导入模型")});onPacksChanged?.();};
     const close=()=>{audio.stop();onClose(changed.current);};
-    // A page in the window that opens a sidebar tab (the voice page's 「语音后端 ›」) closes the window first, so the tab it
-    // opens is in front and takes the focus instead of opening behind the window.
     const tabNav=nav?.openTab?{...nav,openTab:type=>{close();return nav.openTab(type);}}:nav;
-    // 演出风格 is the one kind added in place (no file), so its tab also shows while it is empty and asked for.
     const name=pack?.manifest.name||(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),present=pack?KIND_ORDER.filter(k=>kindCount(pack.manifest,k)>0):[];
     const current=kind&&present.includes(kind)?kind:present[0]||null;
-    // while a drop is being written the list already shows the new order.
     const [figureOrder,setFigureOrder]=React.useState(null),moving=React.useRef(0);
     const stored=pack&&current?packItems(pack,current):[],needle=query.trim().toLowerCase();
     const all=current==='figures'&&figureOrder?figureOrder.map(id=>stored.find(f=>f.id===id)).filter(Boolean):stored;
-    // the filter is the lamp model itself — 蓝灯 / 绿灯 / 关闭 (启用 / 关闭 for 演出风格 and 舞台皮肤),
-    // read with the rows' own entryLamp, so a 关闭 entry never also counts as 蓝灯. (The old 已启用 / 已停用 were 蓝灯+绿灯 / 关闭.)
-    // An 入场演出 has no state, so no filter.
     const stateless=STATELESS_KINDS.includes(current),lampless=LAMPLESS_KINDS.includes(current);
     const filterModes=stateless?[]:lampless?['on','off']:lampChoices(current)||['constant','keyword','off'];
-    const filterLabels={...ENTRY_LAMPS,all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")};
-    const activeFilter=filterModes.includes(filter)?filter:'all';
-    const pass=a=>activeFilter==='all'||entryLamp(a,lampless)===activeFilter;
-    // a 标签 (category) chip in the entry filters the list to that category level (and its children).
-    const inCategory=a=>assetTags.matches(a.category,category);
-    const shown=all.filter(a=>pass(a)&&inCategory(a)&&entryMatches(a,current,needle));
-    const pickedItems=shown.filter(a=>picked.has(a.id)),pickedIds=()=>pickedItems.map(a=>a.id);
-    const selected=all.find(a=>a.id===sel)||shown[0]||null;
-    // figures reorder in the full list only (a filtered or searched list has gaps), never in 多选.
-    // The drop is one CAS patchPack of manifest.figures, rebuilt on the newest snapshot — nothing else in the pack changes.
+    const filterLabels={...ENTRY_LAMPS,all:(globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")},activeFilter=filterModes.includes(filter)?filter:'all';
+    const shown=all.filter(a=>(activeFilter==='all'||entryLamp(a,lampless)===activeFilter)&&assetTags.matches(a.category,category)&&entryMatches(a,current,needle));
+    const pickedItems=shown.filter(a=>picked.has(a.id)),pickedIds=()=>pickedItems.map(a=>a.id),selected=all.find(a=>a.id===sel)||shown[0]||null;
     const moveFigure=(id,before)=>{
-      if(!sel&&selected)setSel(selected.id); // the open figure stays open (an unset selection would follow the new first row)
+      if(!sel&&selected)setSel(selected.id);
       const next=all.map(f=>f.id).filter(f=>f!==id);next.splice(before===null?next.length:next.indexOf(before),0,id);setFigureOrder(next);moving.current++;
       lampWork.task(()=>enqueue(c=>{
         const rest=c.manifest.figures.filter(f=>f!==id),at=before===null?rest.length:rest.indexOf(before);
@@ -1353,13 +978,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       })).finally(()=>{if(!--moving.current)setFigureOrder(null);});
     };
     const reorder=useListReorder({ids:all.map(f=>f.id),enabled:current==='figures'&&!pack?.manifest.extensions?.['dsh.entry-order']&&activeFilter==='all'&&!needle&&!category&&!selecting&&all.length>1,onMove:moveFigure});
-    // A newly selected item starts at the top of the detail column.
     const rightRef=React.useRef(null);React.useEffect(()=>{if(rightRef.current)rightRef.current.scrollTop=0;},[current,selected?.id]);
-    const toggle=id=>setPicked(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;});
-    const stopSelect=()=>{setSelecting(false);setPicked(new Set());};
+    const toggle=id=>setPicked(p=>{const n=new Set(p);n.has(id)?n.delete(id):n.add(id);return n;}),stopSelect=()=>{setSelecting(false);setPicked(new Set());};
     const switchKind=k=>{audio.stop();setFresh(null);setNaming(null);setKind(k);setSel(null);setQuery('');setFilter('all');setCategory('');setDetail(false);setPicked(new Set());pickAnchor.current=null;};
-    // 删除 (⋯ › 删除… of one entry, 多选 › 删除 of several): the entries, their bundles (when no other entry uses them) and the
-    // bundles' files leave in one CAS write; a 人物 is removed through removeFigure, one write each.
     const removeEntries=(k,ids)=>work.task(async()=>{
       if(k==='figures')for(const figureId of ids)await enqueue(c=>binding.service.removeFigure({packId,expectedRevision:c.revision,figureId}));
       else await enqueue(c=>{
@@ -1372,7 +993,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     });
     const removeEntry=(k,id)=>removeEntries(k,[id]),removeStyle=id=>removeEntries('directions',[id]);
     const [confirm,setConfirm]=React.useState(null),[moveAsk,setMoveAsk]=React.useState(null);
-    // Right click or long press opens the single entry's actions.
     const rowMenu=item=>close=>h(EntryActionsMenu,{packs:packs||[],packId,busy:work.busy,close,onCopy:target=>copyTo(target,item.id),onMove:target=>moveTo(target,item.id),
       remove:current==='figures'?(done=>h(MenuItem,{danger:true,disabled:work.busy,onClick:()=>{done();
           askDelete(setConfirm,'asset-figure',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.3c869a1c", { p0: item.name }) : ('删除人物「'+item.name+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.f88b197c", { p0: pack.manifest.name }) : ('从素材包「'+pack.manifest.name+'」中删除，所有使用此人物的卡都会受影响。')),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},()=>removeEntries('figures',[item.id]));}},(globalThis.__dshTavernT?.("common.57a44235") ?? "删除人物…"))):
@@ -1387,19 +1007,13 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           if(targets.length!==ids.size)throw new Error((globalThis.__dshTavernT?.("assetPackUi.40e1e7b1") ?? "条目已被删除，请重新载入"));
           const updates=new Map(targets.filter(a=>(a.enabled!==false)!==enabled).map(a=>[a.id,setEntryLamp(a,mode)]));
           if(!updates.size)return {count:0};
-          const request=current==='figures'?{fileUpdates:new Map([...updates].map(([id,a])=>['figures/'+id+'.json',jsonBytes(a)]))}:
-            {patch:{assets:c.manifest.assets.map(a=>a.kind===current?(updates.get(a.id)||a):a)}};
+          const request=current==='figures'?{fileUpdates:new Map([...updates].map(([id,a])=>['figures/'+id+'.json',jsonBytes(a)]))}:{patch:{assets:c.manifest.assets.map(a=>a.kind===current?(updates.get(a.id)||a):a)}};
           return {...await binding.service.patchPack({packId,expectedRevision:c.revision,...request}),count:updates.size};
         });
         stopSelect();setNotice({text:count?(enabled?(globalThis.__dshTavernT?.("assetPackUi.df13c43c") ?? "已开启 "):(globalThis.__dshTavernT?.("assetPackUi.c61beeaa") ?? "已关闭 "))+count+(globalThis.__dshTavernT?.("common.12de8e12") ?? " 项"):enabled?(globalThis.__dshTavernT?.("assetPackUi.2afa6b32") ?? "所选素材已开启"):(globalThis.__dshTavernT?.("assetPackUi.3b0a8e8f") ?? "所选素材已关闭")});
         if(count)onPacksChanged?.();
       });
     };
-    // 新建条目 — the one way an entry comes into the pack (the strip's 「＋ 新建」, a tab's 「＋ 新建<种类>」, the empty pack's
-    // buttons and a dropped file). A blank entry is written first, whatever is missing (library contract: media kinds
-    // `media: null, pendingMedia: true` and 关闭; a 演出风格 with empty text, 关闭; a figure with one empty 默认 outfit, its
-    // usual 启用). A `file` is then attached through the entry page's own upload (uploadBackground / uploadVariant /
-    // the CG pictures / importFigureImage), so a refused file leaves the blank entry in place with the error shown.
     const attachCg=(id,files)=>prepareCgFiles(files).then(prepared=>enqueue(c=>binding.service.patchPack({packId,expectedRevision:c.revision,fileUpdates:prepared.updates,
       patch:{blobs:{...c.manifest.blobs,...prepared.blobs},assets:c.manifest.assets.map(a=>{if(a.kind!=='cg'||a.id!==id)return a;
         const next={...a,variants:{default:prepared.variants[0].id,entries:prepared.variants}};delete next.media;delete next.pendingMedia;return next;})}})));
@@ -1407,11 +1021,9 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     async function makeEntry(k,{name,file}={}){
       const svc=binding.service,title=name||newEntryName(latest.current,k);let id;
       if(k==='figures'){
-        const made=await enqueue(c=>svc.createFigure({packId,expectedRevision:c.revision,figure:{schemaVersion:1,name:title,enabled:true,appearance:'sprite',recall:{mode:'keyword'},
-          emotions:[{id:'calm'}],outfits:[{key:'default',label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"),enabled:true,defaultEmotion:'calm'}]}}));
-        id=made.figureId;
+        id=(await enqueue(c=>svc.createFigure({packId,expectedRevision:c.revision,figure:{schemaVersion:1,name:title,enabled:true,appearance:'sprite',recall:{mode:'keyword'},emotions:[{id:'calm'}],outfits:[{key:'default',label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认"),enabled:true,defaultEmotion:'calm'}]}}))).figureId;
       } else {
-        const blank=k==='directions'?{text:''}:{media:null,pendingMedia:true},asset=newFileEntry(k,newEntryId(latest.current,k),title,blank);
+        const asset=newFileEntry(k,newEntryId(latest.current,k),title,k==='directions'?{text:''}:{media:null,pendingMedia:true});
         if(k==='directions')asset.recall={mode:'constant',keywords:[]};
         await enqueue(c=>svc.patchPack({packId,expectedRevision:c.revision,patch:{assets:[...c.manifest.assets,asset]}}));
         id=asset.id;
@@ -1426,9 +1038,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const made=await makeEntry(k,{name,file});showEntry(made,{name:!file,trigger:!!file&&k!=='figures'&&k!=='directions'});
       if(made.attach)await made.attach();return made;
     });
-    // Dropped files: one entry per file, named after the file; the first one opens.
     const dropFiles=files=>work.task(async()=>{
-      const list=files.map(file=>({file,kind:dropKind(file,current)})).filter(row=>row.kind);
+      const list=files.map(file=>({file,kind:dropKind(file,current)})).filter(r=>r.kind);
       if(!list.length)throw new Error((globalThis.__dshTavernT?.("assetPackUi.30d56752") ?? "请拖入图片、音频，或模型文件夹 / ZIP"));
       let first=null,failure=null;
       for(const {file,kind:k} of list){
@@ -1442,14 +1053,11 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       const made=await makeEntry('figures',{name:name||undefined});showEntry(made);
       setModelImport({pending:{entries:read,name},fixed:{figureId:made.id,outfitKey:'default'}});
     });
-    // A folder or ZIP is a model (the import sheet reads it); single pictures and audio become entries.
     const modelDrop=modelDropFrame(work.busy,(entries,name)=>{const read=entries();read.catch(()=>{});stopSelect();dropModel(read,name);},'pack');
     const packDrop={...modelDrop,onDrop:e=>{
       const transfer=e.dataTransfer,files=[...(transfer?.files||[])],items=[...(transfer?.items||[])];
       if(!files.length||modelDragFromPage(transfer)||files.some(f=>extOf(f.name)==='zip')||items.some(item=>item.webkitGetAsEntry?.()?.isDirectory))return modelDrop.onDrop(e);
       if(!modelDragHasFiles(e))return;e.stopPropagation();if(e.defaultPrevented)return;e.preventDefault();if(!work.busy)dropFiles(files);}};
-    // 复制到…: copyItems (one publication with the same-pack closure); 新建素材包 creates the target in the same write.
-    // `only`: one item (the figure page's ⋯ → 复制到…) instead of the multi-selection.
     const copyTo=(target,only)=>work.task(async()=>{
       const ids=only?[only]:pickedIds(),itemRefs=ids.map(id=>({kind:current,id}));
       let result;
@@ -1461,8 +1069,6 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       } else result=await binding.service.copyItems({sourcePackId:packId,itemRefs,target:{newPackName:target.name}});
       stopSelect();setNotice({text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.60a043d4", { p0: ids.length, p1: target.name }) : ('已复制 '+ids.length+' 项到「'+target.name+'」')),packId:result?.packId||target.packId});onPacksChanged?.();
     });
-    // 移动到…: moveItems keeps the items' ids (the stage finds them in whichever usable pack holds them). The cards that use
-    // this pack but not the target are offered the target's binding first, so their stories keep finding the items.
     const moveTo=(target,only)=>work.task(async()=>{
       const ids=only?[only]:pickedIds(),itemRefs=ids.map(id=>({kind:current,id}));
       const global=binding.globalEnabledPackIds||[],using=async id=>(await binding.rpc('getAssetPackDependencies',{packId:id})).cards||[];
@@ -1475,23 +1081,17 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           const held=await binding.rpc('getCardAssetBindings',{path:card.path,metadataOnly:true}),bindings=held.extension.assetBindings;
           if(!bindings.boundPackIds.includes(targetId))await binding.rpc('saveCardAssetBindings',{path:card.path,expectedRevision:held.revision,patch:{assetBindings:{...bindings,boundPackIds:[...bindings.boundPackIds,targetId]}}});
         }
-        const fresh=id=>binding.service.getPackSnapshot({packId:id}).then(snapshot=>snapshot.revision);
-        const result=await binding.service.moveItems({sourcePackId:packId,sourceExpectedRevision:await fresh(packId),itemRefs,target:{packId:targetId,expectedRevision:await fresh(targetId)}});
+        const rev=id=>binding.service.getPackSnapshot({packId:id}).then(s=>s.revision);
+        const result=await binding.service.moveItems({sourcePackId:packId,sourceExpectedRevision:await rev(packId),itemRefs,target:{packId:targetId,expectedRevision:await rev(targetId)}});
         stopSelect();setSel(null);setDetail(false);
         setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.84c342b7") ?? "已移动 ")+ids.length+(globalThis.__dshTavernT?.("assetPackUi.0a3196d3") ?? " 项到「")+target.name+'」'+(bindTo.length?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.28018763", { p0: bindTo.length }) : ('，并绑到 '+bindTo.length+' 张卡上')):''),packId:result.packId});onPacksChanged?.();
       })});
     });
-    // the figure page's ⋯ — 复制到… (copyItems) and 删除人物 (removeFigure, on the CAS queue).
     const figureActions=id=>({packs:packs||[],packId,copy:target=>copyTo(target,id),move:target=>moveTo(target,id),
       removeEmotion:emotionId=>enqueue(c=>binding.service.removeFigureEmotion({packId,expectedRevision:c.revision,figureId:id,emotionId})),
-      // mark / unmark one outfit × 差分 as 「不需要（用默认图）」 on the CAS
-      // queue. A conflict is not retried (the owner decides on what is current): the snapshot is reloaded and the error shown.
-      // `use` names the 差分 that stands in (回退); none = the default 差分.
       setFallback:typeof binding.service.setFigureEmotionFallback==='function'?(outfitKey,emotionId,enabled,use)=>enqueue(async c=>{
         try{return await binding.service.setFigureEmotionFallback({packId,expectedRevision:c.revision,figureId:id,outfitKey,emotionId,enabled,...(enabled&&use?{use}:{})});}
-        catch(error){if(error?.code==='REVISION_CONFLICT'){const fresh=await binding.service.getPackSnapshot({packId}).catch(()=>null);if(fresh){latest.current=fresh;state.setValue(fresh);}}throw error;}}):null,
-      // the 模型 view's 「删除模型…」 — the outfit without its Live2D / Spine block, then the bundle
-      // when no outfit of the pack uses it any more.
+        catch(error){if(error?.code==='REVISION_CONFLICT'){const refreshed=await binding.service.getPackSnapshot({packId}).catch(()=>null);if(refreshed){latest.current=refreshed;state.setValue(refreshed);}}throw error;}}):null,
       removeModel:outfitKey=>enqueue(async c=>{
         const svc=binding.service,figure=c.figures[id],outfit=figure?.outfits.find(o=>o.key===outfitKey);if(!outfit)throw new Error((globalThis.__dshTavernT?.("assetPackUi.1ca58d83") ?? "服装已被删除，请重新载入"));
         const keys=[outfit.live2d?.bundleKey,outfit.spine?.bundleKey].filter(Boolean),next={...outfit};delete next.live2d;delete next.spine;
@@ -1502,8 +1102,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           return {snapshot:c};
         } catch(error) { latest.current=c;state.setValue(c);throw error; }
       }),
-      // 「一起删除」 deletes the record first, which may write this pack (the figure's name goes back into it): remove on the newest revision.
-      remove:()=>work.task(async()=>{await enqueue(async c=>{try{return await binding.service.removeFigure({packId,expectedRevision:c.revision,figureId:id});}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;return binding.service.removeFigure({packId,expectedRevision:fresh.revision,figureId:id});}});setSel(null);setDetail(false);setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.164a4bb0") ?? "已删除人物")});onPacksChanged?.();})});
+      remove:()=>work.task(async()=>{await enqueueRetry(s=>binding.service.removeFigure({packId,expectedRevision:s.revision,figureId:id}));setSel(null);setDetail(false);setNotice({text:(globalThis.__dshTavernT?.("assetPackUi.164a4bb0") ?? "已删除人物")});onPacksChanged?.();})});
     const automaticChanged=()=>{changed.current=true;setSel(null);setDetail(false);state.reload();onPacksChanged?.();};
     const actions=usePackActions(binding,{onRemoved:()=>{changed.current=true;close();},onChanged:()=>onPacksChanged?.()});
     const menu=pack&&h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: name }) : (name+' 操作')),trigger:({toggle:t,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.6b8c4d2e", { p0: name }) : ('更多操作 '+name)),'aria-expanded':open,disabled:actions.work.busy,onClick:t}),content:closeMenu=>h(React.Fragment,null,
@@ -1512,24 +1111,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h(MenuItem,{disabled:actions.work.busy,onClick:()=>{closeMenu();actions.exportPack(pack);}},actions.exportingId?(globalThis.__dshTavernT?.("assetPackUi.5e0aa0b1") ?? "正在导出…"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
       h(MenuItem,{onClick:()=>{closeMenu();actions.copyPack(pack);}},(globalThis.__dshTavernT?.("common.4edd1d00") ?? "复制")),
       h(MenuItem,{danger:true,onClick:()=>{closeMenu();actions.askRemove(pack);}},(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除")))});
-    // a single-figure pack is usually named after its figure; then the title would repeat the
-    // heading beside it (大肥鱼 × 3), so it names the container instead.
     const title=current==='figures'&&selected&&selected.name===name?(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"):name;
-    // a pack opened from a 基础设置 「›」 (BGM / 音效 / 环境音 / 模组) carries
-    // `initial.back` ({label, open}); its head starts with the sub-page ‹ that closes the pack and returns there.
     const back=initial?.back&&typeof initial.back.open==='function'?initial.back:null;
-    // the pack's name is its head, renamed in place like an entry's name. Only the display name changes: cards, chats,
-    // exports and updates know the pack by its id. One CAS patchPack of manifest.name on the newest revision.
-    const rename=value=>work.task(async()=>{
-      const attempt=snapshot=>binding.service.patchPack({packId,expectedRevision:snapshot.revision,patch:{name:value}});
-      await enqueue(async c=>{try{return await attempt(c);}catch(error){if(error?.code!=='REVISION_CONFLICT')throw error;const fresh=await binding.service.getPackSnapshot({packId});latest.current=fresh;return attempt(fresh);}});
-      onPacksChanged?.();return true;});
+    const rename=value=>work.task(async()=>{await enqueueRetry(s=>binding.service.patchPack({packId,expectedRevision:s.revision,patch:{name:value}}));onPacksChanged?.();return true;});
     const head=h('header',{className:'ap-pack-head'+(back?' has-back':'')},back&&h(SubpageBack,{parent:back.label,onBack:()=>{close();back.open();}}),
-      pack?h(PackTitle,{name,shown:title,onRename:rename}):h('h2',null,title),
-      pack&&h(PackGenStyleTag),
+      pack?h(PackTitle,{name,shown:title,onRename:rename}):h('h2',null,title),pack&&h(PackGenStyleTag),
       h('span',{className:'ap-pack-head-tools'},menu,h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.6c14bd7f") ?? "关闭"),onClick:close})));
-    // in 多选 a click toggles the row; Shift+click sets the rows between the
-    // last clicked one and this one (in the shown order) to that row's state.
     const pickAnchor=React.useRef(null);
     const pick=(id,e)=>{setNaming(null);
       if(selecting){const ids=shown.map(a=>a.id),from=pickAnchor.current,a=ids.indexOf(from),b=ids.indexOf(id);
@@ -1538,22 +1125,18 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         else toggle(id);
         pickAnchor.current=id;setSel(id);setFresh(null);return;}
       setSel(id);setFresh(null);if(narrow)setDetail(true);};
-    // The lamp items read like LampMenu's own (dot + the same word: ENTRY_LAMPS).
     const filterMenu=filterModes.length>0&&h(Popover,{label:(globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"),className:'ap-filter-anchor',trigger:({toggle:t,open})=>h(Button,{className:'ap-icon-button','data-on':activeFilter!=='all'||undefined,'aria-label':activeFilter==='all'?(globalThis.__dshTavernT?.("common.51543d15") ?? "筛选条目"):(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.d246e184", { p0: filterLabels[activeFilter] }) : ('筛选条目：'+filterLabels[activeFilter])),'aria-expanded':open,title:(globalThis.__dshTavernT?.("common.dcce9a14") ?? "筛选"),onClick:t},h(Glyph,{name:'filter'})),
       content:closeMenu=>['all',...filterModes].map(v=>h('button',{key:v,type:'button',role:'menuitemradio','aria-checked':activeFilter===v,className:'ap-menu-item ap-lamp-opt','data-mode':v,onClick:()=>{setFilter(v);closeMenu();}},
         h('span',{className:'ap-lamp-dot'}),h('span',{className:'ap-lamp-opt-name'},filterLabels[v]),activeFilter===v&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
-    // Selection works on all matching entries, not just the mounted window.
     const allState=pickedItems.length===0?false:pickedItems.length===shown.length?true:'mixed';
-    const selectAll=()=>setPicked(new Set(shown.map(a=>a.id)));
-    const pickAll=()=>allState===true?setPicked(new Set()):selectAll();
+    const selectAll=()=>setPicked(new Set(shown.map(a=>a.id))),pickAll=()=>allState===true?setPicked(new Set()):selectAll();
     const leftRef=React.useRef(null),wasSelecting=React.useRef(false);
     useOverlay(selecting,()=>[leftRef.current?.closest?.('.ap-modal')],stopSelect);
     React.useEffect(()=>{if(wasSelecting.current!==selecting){const at=leftRef.current;
       if(at&&(!document.activeElement||document.activeElement===document.body||at.contains(document.activeElement)||!document.activeElement.isConnected))
         at.querySelector(selecting?'.ap-select-bar button':'.ap-select-toggle')?.focus?.({preventScroll:true});}
       wasSelecting.current=selecting;if(!selecting)pickAnchor.current=null;},[selecting]);
-    const selectKeys=e=>{if(!selecting||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||String(e.key).toLowerCase()!=='a'||e.target?.closest?.('input,textarea,[contenteditable=true]'))return;
-      e.preventDefault();selectAll();};
+    const selectKeys=e=>{if(!selecting||!(e.ctrlKey||e.metaKey)||e.altKey||e.shiftKey||String(e.key).toLowerCase()!=='a'||e.target?.closest?.('input,textarea,[contenteditable=true]'))return;e.preventDefault();selectAll();};
     const selbar=selecting&&h('div',{className:'ap-select-bar'},
       h('button',{type:'button',role:'checkbox',className:'ap-pack-check ap-select-all','aria-checked':allState,'aria-label':(globalThis.__dshTavernT?.("common.3e44b2a9") ?? "全选"),title:allState===true?(globalThis.__dshTavernT?.("assetPackUi.ba20eba2") ?? "全不选"):(globalThis.__dshTavernT?.("assetPackUi.f9320a2f") ?? "全选当前结果"),disabled:!shown.length,onClick:pickAll},
         h('span',{className:'ap-check-mark','aria-hidden':true},allState===true?h(Glyph,{name:'check'}):allState==='mixed'?h('i',{className:'ap-check-dash'}):null)),
@@ -1568,33 +1151,23 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       selbar||h('div',{className:'ap-pack-tools'},h(PackSearchBox,{label:(globalThis.__dshTavernT?.("common.50cd128d") ?? "搜索条目"),placeholder:(globalThis.__dshTavernT?.("common.f0409080") ?? "搜索"),value:query,onChange:setQuery}),filterMenu,
         category&&h('span',{className:'ap-category-filter',role:'status'},h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.93966fd0", { p0: category }) : ('标签：'+category))),h('button',{type:'button','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.a9b5a171", { p0: category }) : ('清除标签筛选 '+category)),title:(globalThis.__dshTavernT?.("assetPackUi.129ac14e") ?? "清除标签筛选"),onClick:()=>setCategory('')},h(Glyph,{name:'close'}))),
         h(Button,{className:'ap-icon-button ap-select-toggle','aria-label':(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),title:(globalThis.__dshTavernT?.("common.83c68005") ?? "多选"),onClick:()=>setSelecting(true)},h(Glyph,{name:'select'}))),
-      // the list starts with a centred ＋ (新建<种类>: a blank entry of this tab's kind; owner r1 q1), the same row height as an entry.
-      // a long list mounts only what is near view (WindowedItems, shared with 设置向导).
-      // the list and the opened entry each fail alone (PanelBoundary, §三.38).
       h(PanelBoundary,{name:'entry-list',resetKey:current+'@'+pack.revision},
-      shown.length?h(WindowedItems,{className:'ap-items',blockClassName:'ap-items-block',multi:selecting,label:kinds[current],items:shown,
+        shown.length?h(WindowedItems,{className:'ap-items',blockClassName:'ap-items-block',multi:selecting,label:kinds[current],items:shown,
           render:item=>h(EntryItem,{key:item.id,binding,pack,kind:current,item,focused:selected?.id===item.id,checked:selecting?picked.has(item.id):null,audio,ctx,onSelect:e=>pick(item.id,e),reorder:reorder.row(item.id),menu:selecting?null:rowMenu(item),
             onLamp:selecting?null:mode=>lampWork.task(()=>commit(current,item.id,c=>setEntryLamp(c,mode)))}),
-          head:NEW_NAMES[current]&&!selecting&&h('li',{key:'@new',role:'none',className:'ap-item-add-row'},h('button',{type:'button',className:'ap-item-add ap-item-new','aria-label':newKindLabel(current),title:newKindLabel(current),disabled:work.busy,onClick:()=>createBlankEntry(current)},
-            h('span',{className:'ap-item-add-mark'},h(Glyph,{name:'plus'}))))}):
-        h(EmptyState,{noun:kinds[current],query,filter:activeFilter!=='all'?filterLabels[activeFilter]:category,onClear:()=>{setQuery('');setFilter('all');setCategory('');}})));
+          head:NEW_NAMES[current]&&!selecting&&h('li',{key:'@new',role:'none',className:'ap-item-add-row'},h('button',{type:'button',className:'ap-item-add ap-item-new','aria-label':newKindLabel(current),title:newKindLabel(current),disabled:work.busy,onClick:()=>createBlankEntry(current)},h('span',{className:'ap-item-add-mark'},h(Glyph,{name:'plus'}))))}):
+          h(EmptyState,{noun:kinds[current],query,filter:activeFilter!=='all'?filterLabels[activeFilter]:category,onClear:()=>{setQuery('');setFilter('all');setCategory('');}})));
     const narrowBack=narrow?{parent:kinds[current],onBack:()=>setDetail(false)}:null;
     const right=pack&&h('section',{ref:rightRef,className:'ap-pack-right','aria-label':selected?.name||(globalThis.__dshTavernT?.("common.4e5f90ff") ?? "条目")},
-      // on a phone a figure carries its own top bar (‹ + its name + 启用) instead of this row.
-      // on a phone the opened entry starts with the shared sub-page ‹ 「返回<kind>」 —
-      // in the name row of an entry / style / CG (its name is the page title; cg-editor redesign: a CG has a name row now).
       h(PanelBoundary,{name:'entry-detail',lead:narrowBack&&h('div',{className:'ap-detail-title ap-subhead'},h(SubpageBack,narrowBack)),resetKey:current+'/'+(selected?.id||'')+'@'+pack.revision},
-      current==='directions'&&selected?h(StyleDetail,{key:'directions/'+selected.id,pack,asset:selected,commit,remove:removeStyle,busy:work.busy,back:narrowBack}):
-      !selected?null:current==='figures'?h(FigureDetail,{key:selected.id,binding,pack,figure:selected,commitFigure,assignFigureVoice,commitVoice,importFigureImage,importModel,importFigureSpine,figureActions:figureActions(selected.id),nav:tabNav,narrow,onBack:()=>setDetail(false),onClose:close,onChanged:automaticChanged,backLabel:kinds[current],
-          gen,importSettei,removeFigureImage,identityBoard:{upload:importIdentitySettei,remove:removeIdentitySettei},tab:figureTab,setTab:setFigureTab}):
+        current==='directions'&&selected?h(StyleDetail,{key:'directions/'+selected.id,pack,asset:selected,commit,remove:removeStyle,busy:work.busy,back:narrowBack}):
+        !selected?null:current==='figures'?h(FigureDetail,{key:selected.id,binding,pack,figure:selected,commitFigure,assignFigureVoice,commitVoice,importFigureImage,importModel,importFigureSpine,figureActions:figureActions(selected.id),nav:tabNav,narrow,onBack:()=>setDetail(false),onClose:close,onChanged:automaticChanged,backLabel:kinds[current],gen,importSettei,removeFigureImage,identityBoard:{upload:importIdentitySettei,remove:removeIdentitySettei},tab:figureTab,setTab:setFigureTab}):
         current==='cg'?h(CgEntryEditor,{key:current+'/'+selected.id,binding,pack,packs:packs||[],asset:selected,save:saveCg,remove:removeEntry,card:ctx||scope?.ctx||null,back:narrowBack,fresh:fresh===selected.id}):
         h(EntryDetail,{key:current+'/'+selected.id,binding,pack,packs,asset:selected,commit,audio,gen,uploadBackground,uploadVariant,card:ctx||scope?.ctx||null,remove:removeEntry,busy:work.busy,back:narrowBack,fresh:fresh===selected.id,
           onCategory:path=>{stopSelect();setCategory(path);setSel(selected.id);if(narrow)setDetail(false);},
           onOpenPack:onOpenPack&&((id,k,item)=>{audio.stop();onPacksChanged?.();onOpenPack(id,k,item);})})));
     const empty=pack&&!present.length&&h(NewEntryChoices,{disabled:work.busy,onPick:k=>createBlankEntry(k)});
-    // 新建 opens the entry with its name field focused and selected, ready to be renamed.
-    React.useEffect(()=>{if(!naming||selected?.id!==naming)return;const input=rightRef.current?.querySelector?.('.ap-title-input');if(!input)return;
-      setNaming(null);input.focus?.({preventScroll:true});input.select?.();},[naming,selected?.id,current,detail]);
+    React.useEffect(()=>{if(!naming||selected?.id!==naming)return;const input=rightRef.current?.querySelector?.('.ap-title-input');if(!input)return;setNaming(null);input.focus?.({preventScroll:true});input.select?.();},[naming,selected?.id,current,detail]);
     const busy=work.busy&&h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.ce9fd54c") ?? "正在处理…"));
     const foot=(notice||work.error||lampWork.error||busy||actions.status||actions.work.error||scope?.error||pack?.diagnostics?.length)&&h('div',{className:'ap-pack-foot'},busy,actions.status,
       pack?.diagnostics?.map(row=>h('p',{key:JSON.stringify(row.ref),className:'ap-hint-line',role:'status'},h(Glyph,{name:'warning'}),(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.070d2750", { p0: row.name||row.ref.assetId, p1: row.message }) : ('模组「'+(row.name||row.ref.assetId)+'」不可用：'+row.message+'。请安装新格式发行包；其它素材继续可用。')))),
@@ -1602,8 +1175,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       h(ErrorBox,{error:work.error}),h(ErrorBox,{error:lampWork.error}),h(ErrorBox,{error:actions.work.error}),h(ErrorBox,{error:scope?.error}));
     return h(React.Fragment,null,h(Modal,{title:name,onClose:close,className:'ap-pack-modal',head,foot,initialFocus:'dialog',frame:pack?{...packDrop,onKeyDown:selectKeys}:undefined},
       !pack?(state.error?h(ErrorBox,{error:state.error,reload:state.reload}):h(Loading,{lead:true,count:8,className:'ap-pack-loading'})):empty||h('div',{className:'ap-pack-cols','data-kind':current||undefined,'data-detail':narrow&&detail&&!selecting||undefined},left,right)),
-      actions.dialogs,
-      pack&&gen.sheet&&h(GenSheet,{key:gen.sheet.id,gen,binding,pack,importSettei}),
+      actions.dialogs,pack&&gen.sheet&&h(GenSheet,{key:gen.sheet.id,gen,binding,pack,importSettei}),
       pack&&gen.dialog&&h(GenDialog,{key:gen.dialog.id,gen,binding,pack,commitFigure,importSettei,saveStyle}),gen.dialogs,
       pack&&modelImport&&h(ModelImportSheet,{binding,pack,pending:modelImport.pending,fixed:modelImport.fixed,onClose:()=>setModelImport(null),onImport:importModelHere}),
       pack&&automaticReview&&h(AutomaticWriteReview,{binding,packId,onClose:()=>setAutomaticReview(false),onChanged:automaticChanged}),
@@ -1611,34 +1183,28 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
       confirm&&h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}),moveAsk&&h(MoveConfirm,{move:moveAsk,onClose:()=>setMoveAsk(null)}),
       pack&&h(PackGenStyleUses));
   }
-  // 素材包 ⋯ › 标签图标. An 物品 without its own picture shows the icon of its deepest
-  // tag from the same pack (assetTags.icon); the icons travel with the pack. The strip is one chip per icon (picture · tag)
-  // and a dashed ＋ that picks an image first and names it after the pack's most used tag still without an icon; the
-  // chosen chip's 标签 / 图标 rows sit under the strip; ⋯ › 删除… is the shared multi-select (§三.15).
   function packTagChoices(manifest) {
     const counts=new Map();
     for(const asset of manifest.assets||[])if(asset.kind!=='sfx')for(const tag of assetTags.ancestors(asset.category))counts.set(tag,(counts.get(tag)||0)+1);
     return [...counts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh')).map(([tag])=>tag);
   }
   function TagIconsSheet({binding,pack,save,upload,onClose}) {
-    const packId=pack.manifest.id,icons=pack.manifest.tagIcons||[],[selected,setSelected]=React.useState(null),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
-    const [confirm,setConfirm]=React.useState(null),pick=useSelection(),input=React.useRef(null),target=React.useRef(null);
-    const row=icons.find(icon=>icon.tag===selected),free=packTagChoices(pack.manifest).filter(tag=>!icons.some(icon=>icon.tag===tag));
-    const run=async job=>{setBusy(true);setError('');try{return await job();}catch(e){setError(errorText(e));return null;}finally{setBusy(false);}};
-    const newTag=()=>{if(free[0])return free[0];let name=(globalThis.__dshTavernT?.("assetPackUi.4a9223d8") ?? "新标签"),n=2;while(icons.some(icon=>icon.tag===name))name=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.b42e30ef", { p0: n++ }) : ('新标签 '+n++));return name;};
+    const packId=pack.manifest.id,icons=pack.manifest.tagIcons||[],[selected,setSelected]=React.useState(null),work=useTask(binding);
+    const [confirm,setConfirm]=React.useState(null),pick=useSelection(),input=React.useRef(null),target=React.useRef(null),busy=work.busy;
+    const row=icons.find(i=>i.tag===selected),free=packTagChoices(pack.manifest).filter(tag=>!icons.some(i=>i.tag===tag));
+    const newTag=()=>{if(free[0])return free[0];let name=(globalThis.__dshTavernT?.("assetPackUi.4a9223d8") ?? "新标签"),n=2;while(icons.some(i=>i.tag===name))name=(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.b42e30ef", { p0: n++ }) : ('新标签 '+n++));return name;};
     const choose=tag=>{target.current=tag;input.current?.click?.();};
-    const onFile=file=>{const tag=target.current;target.current=null;run(async()=>{await upload(tag,file);setSelected(tag);});};
-    const rename=value=>{const tag=assetTags.normalize([value])[0]||'';if(!tag||tag===row.tag)return;run(()=>save(list=>list.map(icon=>icon.tag===row.tag?{...icon,tag}:icon))).then(done=>{if(done)setSelected(tag);});};
-    const tagProblem=value=>{const tag=assetTags.normalize([value])[0]||'';return !tag?(globalThis.__dshTavernT?.("assetPackUi.53c4b648") ?? "请填写标签"):[...tag].length>120?(globalThis.__dshTavernT?.("assetPackUi.d4b0cbc8") ?? "标签最多 120 字"):tag!==row?.tag&&icons.some(icon=>icon.tag===tag)?(globalThis.__dshTavernT?.("assetPackUi.61c456e0") ?? "这个标签已有图标"):'';};
+    const onFile=file=>{const tag=target.current;target.current=null;work.task(async()=>{await upload(tag,file);setSelected(tag);});};
+    const rename=value=>{const tag=assetTags.normalize([value])[0]||'';if(!tag||tag===row.tag)return;work.task(()=>save(list=>list.map(i=>i.tag===row.tag?{...i,tag}:i))).then(done=>{if(done!==undefined)setSelected(tag);});};
+    const tagProblem=value=>{const tag=assetTags.normalize([value])[0]||'';return !tag?(globalThis.__dshTavernT?.("assetPackUi.53c4b648") ?? "请填写标签"):[...tag].length>120?(globalThis.__dshTavernT?.("assetPackUi.d4b0cbc8") ?? "标签最多 120 字"):tag!==row?.tag&&icons.some(i=>i.tag===tag)?(globalThis.__dshTavernT?.("assetPackUi.61c456e0") ?? "这个标签已有图标"):'';};
     const action=pick.on?h(SelectBar,{count:pick.ids.size,action:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true,busy,onCancel:pick.stop,
         onAction:()=>askDelete(setConfirm,'asset-tag-icon',{title:(globalThis.__dshTavernT?.("assetPackUi.516c5083") ?? "删除所选标签图标？"),body:(globalThis.__dshTavernT?.("assetPackUi.9765ec41") ?? "物品和它们的标签保留；没有自己图片的物品改用上一级标签的图标或只显示文字。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
-          async()=>{const gone=pick.ids;await run(()=>save(list=>list.filter(icon=>!gone.has(icon.tag))));pick.stop();setSelected(null);})}):
+          async()=>{const gone=pick.ids;await work.task(()=>save(list=>list.filter(i=>!gone.has(i.tag))));pick.stop();setSelected(null);})}):
       h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.476af43e") ?? "标签图标操作"),trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("assetPackUi.f36c33a3") ?? "标签图标更多操作"),'aria-expanded':open,onClick:toggle}),
         content:close=>h(MenuItem,{disabled:!icons.length||busy,onClick:()=>{close();setSelected(null);pick.start();}},(globalThis.__dshTavernT?.("common.fd45f58a") ?? "删除…"))});
     return h(CatSheet,{title:(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标"),className:'ap-tag-icons-sheet',onClose:()=>{if(pick.on)pick.stop();else onClose();},busy,headTools:action},
       h('div',{className:'ap-tag-icons',role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackUi.1bdc0a34") ?? "标签图标"),onKeyDown:e=>{if(e.key==='Escape'&&pick.on){e.stopPropagation();pick.stop();}}},
-        icons.map(icon=>h('button',{key:icon.tag,type:'button',className:'ap-mod-chip ap-tag-icon-chip',disabled:busy,'aria-pressed':pick.on?undefined:selected===icon.tag,
-          role:pick.on?'checkbox':undefined,'aria-checked':pick.on?pick.has(icon.tag):undefined,title:icon.tag,
+        icons.map(icon=>h('button',{key:icon.tag,type:'button',className:'ap-mod-chip ap-tag-icon-chip',disabled:busy,'aria-pressed':pick.on?undefined:selected===icon.tag,role:pick.on?'checkbox':undefined,'aria-checked':pick.on?pick.has(icon.tag):undefined,title:icon.tag,
           onClick:()=>pick.on?pick.flip(icon.tag):setSelected(selected===icon.tag?null:icon.tag)},
           h(Thumb,{binding,packId,hash:icon.media,label:icon.tag,className:'ap-mod-chip-art'}),h('span',{className:'ap-tag-icon-name'},icon.tag))),
         !pick.on&&icons.length<256?h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackUi.ad1b560a") ?? "添加标签图标"),className:'ap-mod-chip-add',onClick:()=>{if(!busy)choose(newTag());}}):null),
@@ -1647,22 +1213,16 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         h(InlineField,{kind:'text',label:(globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"),value:row.tag,maxLength:120,disabled:busy,validate:tagProblem,onCommit:rename}),
         h(InlineRow,{label:(globalThis.__dshTavernT?.("assetPackUi.1f24c1e5") ?? "图标")},h(Button,{className:'ap-inline-link',disabled:busy,onClick:()=>choose(row.tag)},h(Glyph,{name:'upload'}),(globalThis.__dshTavernT?.("assetPackUi.90dcbc9c") ?? "换图")))):null,
       busy?h('p',{className:'ap-loading',role:'status'},h(Spinner),(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…")):null,
-      h(ErrorBox,{error}),
+      h(ErrorBox,{error:work.error}),
       h('input',{ref:input,type:'file',hidden:true,tabIndex:-1,accept:IMAGE_ACCEPT,onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)onFile(file);else target.current=null;}}),
       confirm?h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}):null);
   }
-  // the kinds present in the pack as one underline tab strip. (figure-editor
-  // r6): names only — no superscript counts on the tabs or in 「更多」 (the list itself shows how many).
-  // Kinds that do not fit the column go into 「更多」; the current kind always shows (kept in order, so a late kind takes the
-  // last slot). Every tab stays rendered so it can be measured; overflowed ones are invisible. Arrow keys / Home / End
-  // walk all present kinds (automatic activation); the menu walks with ↑↓.
   const fitKinds=(present,current,box)=>{
     if(!box)return present;const w=k=>box.widths[k]||0;if(present.reduce((s,k)=>s+w(k),0)<=box.avail)return present;
     let used=w(current)+box.more;const keep=new Set([current]);
     for(const k of present){if(k===current)continue;if(used+w(k)>box.avail)break;keep.add(k);used+=w(k);}
     return present.filter(k=>keep.has(k));
   };
-  // `newMenu`: the strip ends with 「＋ 新建」 (NewEntryMenu); its width is kept free before the tabs are fitted.
   function PackKindNav({manifest,present,current,onSwitch,newMenu=null}) {
     const ref=React.useRef(null),refocus=React.useRef(false),[box,setBox]=React.useState(null),label=k=>kinds[k];
     (React.useLayoutEffect||React.useEffect)(()=>{const el=ref.current;if(!el||typeof ResizeObserver==='undefined')return;
@@ -1673,36 +1233,24 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const go=k=>{refocus.current=true;onSwitch(k);};
     const keys=e=>{const i=present.indexOf(current),n=present.length,step={ArrowRight:1,ArrowLeft:-1,Home:-i,End:n-1-i}[e.key];if(step===undefined)return;e.preventDefault();go(present[(i+step+n)%n]);};
     const shown=fitKinds(present,current,box),hidden=present.filter(k=>!shown.includes(k));
-    // (新建条目) the strip shows from one kind on: it also holds 「＋ 新建」. An empty pack has none (its page is the kinds).
     if(!present.length)return null;
     return h('div',{ref,className:'ap-pack-kinds'},
-      h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,
-        'data-overflow':hidden.includes(k)||undefined,'aria-selected':k===current,tabIndex:k===current?0:-1,'aria-label':label(k),onClick:()=>onSwitch(k)},h('span',null,kinds[k])))),
+      h('div',{role:'tablist','aria-label':(globalThis.__dshTavernT?.("assetPackUi.c7d30a46") ?? "素材分类"),className:'ap-kind-tabs-line',onKeyDown:keys},present.map(k=>h('button',{key:k,type:'button',role:'tab','data-kind':k,'data-overflow':hidden.includes(k)||undefined,'aria-selected':k===current,tabIndex:k===current?0:-1,'aria-label':label(k),onClick:()=>onSwitch(k)},h('span',null,kinds[k])))),
       h(Popover,{label:(globalThis.__dshTavernT?.("assetPackUi.78f402a5") ?? "更多分类"),className:'ap-kind-more-anchor'+(hidden.length?'':' is-idle'),
         trigger:({toggle,open})=>h('button',{type:'button',className:'ap-kind-more','aria-haspopup':'menu','aria-expanded':open,tabIndex:hidden.length?0:-1,onClick:toggle},(globalThis.__dshTavernT?.("common.9b0c6c78") ?? "更多"),h(Glyph,{name:'chevDown'})),
         content:close=>h(KindMenu,{list:hidden,label,onPick:k=>{close();go(k);}})}),
       newMenu);
   }
-  // `icons`: each item leads with its kind's glyph and reads its `label` (the 新建 menu: 「新建背景」).
   function KindMenu({list,label,onPick,icons=false}) {
     const ref=React.useRef(null);
     React.useEffect(()=>{ref.current?.querySelector('button')?.focus();},[]);
     const move=e=>{const items=[...ref.current.querySelectorAll('button')],i=items.indexOf(document.activeElement),n=items.length,next={ArrowDown:i+1,ArrowUp:i-1,Home:0,End:n-1}[e.key];if(next===undefined)return;e.preventDefault();items[(next+n)%n].focus();};
-    return h('div',{ref,className:'ap-kind-menu',onKeyDown:move},list.map(k=>h('button',{key:k,type:'button',role:'menuitem','aria-label':label(k),className:'ap-menu-item ap-kind-option',onClick:()=>onPick(k)},
-      icons&&h(KindIcon,{kind:k}),h('span',null,icons?label(k):kinds[k]))));
+    return h('div',{ref,className:'ap-kind-menu',onKeyDown:move},list.map(k=>h('button',{key:k,type:'button',role:'menuitem','aria-label':label(k),className:'ap-menu-item ap-kind-option',onClick:()=>onPick(k)},icons&&h(KindIcon,{kind:k}),h('span',null,icons?label(k):kinds[k]))));
   }
-  // Category glyphs for the pack navigation (the old 素材库 rail had one per kind).
   const kindGlyphs={timers:'M8 14a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM6.5 1.5h3M8 4V2M8 9V6.5M12 4.5l1-1',backgrounds:'M2.5 3.5h11v9h-11zM2.5 10.5l3-3 3 3 2-2 3 3',music:'M6 12.5V4l7-1.5V11M6 12.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z',sfx:'M3 8h1.5M6 5v6M8.5 3v10M11 5.5v5M13.5 7v2',ambience:'M2 6.5c2-1.5 4-1.5 6 0s4 1.5 6 0M2 10c2-1.5 4-1.5 6 0s4 1.5 6 0',looks:'M8 2.5l1.4 3.6 3.6 1.4-3.6 1.4L8 12.5l-1.4-3.6L3 7.5l3.6-1.4z',widgets:'M2.5 2.5h4.5v4.5H2.5zM9 2.5h4.5v4.5H9zM2.5 9h4.5v4.5H2.5zM9 9h4.5v4.5H9z',figures:'M8 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM3.5 13.5c.6-2.6 2.3-4 4.5-4s3.9 1.4 4.5 4',
-    // packs-v3: 舞台皮肤 (a screen with a dialogue box) and 演出 (a clapperboard) were missing.
     skins:'M3 2.5h10a.5.5 0 0 1 .5.5v10a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5V3a.5.5 0 0 1 .5-.5zM4.5 9h7v3h-7zM4.5 5h3',performances:'M2.5 7h11v6.5h-11zM2.5 7 3.6 3.4l9.6 1.2L12.8 7M6.3 3.8 5.4 7M9.8 4.2 9 7',
-    // 演出风格 — the director's megaphone.
-    directions:'M2.5 6.2h2.2l6.3-3.2v10l-6.3-3.2H2.5zM4.7 9.8l1 3.4M13 6.5v3',
-    // 入场演出: a point of light inside the rings of a tunnel.
-    entrances:'M8 9.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM8 12.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1',
-    // 视频: a film frame with a play triangle.
-    videos:'M2 3.5h12v9H2zM2 5.5h12M2 10.5h12M6.8 6.6v2.8L9.2 8z',
-    // 物品: a parcel.
-    props:'M2.5 5 8 2.5 13.5 5v6.5L8 14l-5.5-2.5zM2.5 5 8 7.5 13.5 5M8 7.5V14M5.2 3.8l5.5 2.5'};
+    directions:'M2.5 6.2h2.2l6.3-3.2v10l-6.3-3.2H2.5zM4.7 9.8l1 3.4M13 6.5v3',entrances:'M8 9.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM8 12.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1',
+    videos:'M2 3.5h12v9H2zM2 5.5h12M2 10.5h12M6.8 6.6v2.8L9.2 8z',props:'M2.5 5 8 2.5 13.5 5v6.5L8 14l-5.5-2.5zM2.5 5 8 7.5 13.5 5M8 7.5V14M5.2 3.8l5.5 2.5'};
   function KindIcon({kind}) { return h('svg',{className:'ap-kind-icon',width:16,height:16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},h('path',{d:kindGlyphs[kind==='cg'?'backgrounds':kind],stroke:'currentColor',strokeWidth:1.2,strokeLinecap:'round',strokeLinejoin:'round'})); }
   // @include asset-pack-widgets.js
   // @include widget-settings-ui.js

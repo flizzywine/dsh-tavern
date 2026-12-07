@@ -1,8 +1,8 @@
 // 发音字典 entries with several 写法 for one 读音, and 合并同读音 on the preset store.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseReadingForms, normalizeReadingEntries, compileReadingDictionary } from '../src/reading-dictionary.js'
-import { createReadingPresetStore } from '../src/reading-presets.js'
+import { parseReadingForms, normalizeReadingEntries, compileReadingDictionary } from '../lib/reading-dictionary.js'
+import { createReadingPresetStore } from '../lib/reading-presets.js'
 
 test('写法 splits on ASCII and full-width commas and 、, trimming and dropping empty parts', () => {
   assert.deepEqual(parseReadingForms('Alice, アリス，爱丽丝、 艾莉丝 ,,'), ['Alice', 'アリス', '爱丽丝', '艾莉丝'])

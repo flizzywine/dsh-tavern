@@ -1,13 +1,13 @@
 // 自定义语音服务: one adapter driven by the saved connection; the presets are plain values. All HTTP is mocked; no keys.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createOpenAICompatibleAdapter } from '../src/providers/openai-compatible.js'
-import { providerConfig } from '../src/providers/params.js'
-import { HTTP_PRESETS } from '../src/providers/http-config.js'
-import { createServiceSettings, validateSettings } from '../src/settings.js'
-import { createTts } from '../src/service.js'
-import { describeTtsError } from '../src/core.js'
-import { handleControl } from '../src/routes.js'
+import { createOpenAICompatibleAdapter } from '../lib/providers/openai-compatible.js'
+import { providerConfig } from '../lib/providers/params.js'
+import { HTTP_PRESETS } from '../lib/providers/http-config.js'
+import { createServiceSettings, validateSettings } from '../lib/settings.js'
+import { createTts } from '../lib/service.js'
+import { describeTtsError } from '../lib/core.js'
+import { handleControl } from '../lib/routes.js'
 
 const pcm = [Buffer.from([1,0,2,0]),Buffer.from([3,0,4,0])]
 const adapterWith = respond => { const calls = []; return {calls, adapter:createOpenAICompatibleAdapter({fetch:async (url,options) => { calls.push({url,options}); return respond(url,options) }})} }

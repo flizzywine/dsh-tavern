@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createJobs} from '../src/jobs.js'
-import {handleSynthesis} from '../src/routes.js'
+import {createJobs} from '../lib/jobs.js'
+import {handleSynthesis} from '../lib/routes.js'
 
 const deferred = () => { let resolve,reject; const promise = new Promise((a,b) => {resolve=a;reject=b}); return {promise,resolve,reject} }
 function fixture({ticket = async () => 'ticket'} = {}) {

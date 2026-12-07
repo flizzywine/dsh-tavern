@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { patchSettingsModelsSource } from '../bin/settings-models-endpoints-patch.mjs'
-import { createModelEndpoints } from '../tavern-plugin/packages/dsh-tavern-tts/src/model-endpoints.js'
+import { createModelEndpoints } from '../tavern-plugin/packages/dsh-tavern-tts/lib/model-endpoints.js'
 
 // The provider card's Base URL input and details fold as 0.2.1-rc.2 ships them, inside the editor's scope.
 const CARD = `function ProviderEditor(props) { const { namespace, settingsPath } = props; const keyRef = "X_API_KEY", keyDraft = "", disabled = false, fallback = props.fallback || {}, draft = props.draft || {}, probeApi = props.probeApi, stringAt = (s, k) => s[k];

@@ -7,14 +7,14 @@ import os from 'node:os'
 import fsPromises from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { mkdtemp, rm, readFile, writeFile, readdir, mkdir, lstat, utimes } from 'node:fs/promises'
-import { createAssetPackService } from '../src/pack-v2/service.js'
+import { createAssetPackService } from '../lib/pack-v2/service.js'
 import { createAssetPackService as createBuiltAssetPackService } from '../lib/pack-v2/service.js'
-import { checkedPath } from '../src/pack-v2/storage.js'
-import { castingVoiceKey } from '../src/pack-v2/library-search.js'
-import { sealPack, jsonBytes } from '../src/pack-v2/validation.js'
-import { upgradePackImages, upgradeFigureImages } from '../src/pack-v2/image-schema-upgrade.js'
-import skinContract from '../src/shared/stage-skin.cjs'
-import { writeZip } from '../src/zip.js'
+import { checkedPath } from '../lib/pack-v2/storage.js'
+import { castingVoiceKey } from '../lib/pack-v2/library-search.js'
+import { sealPack, jsonBytes } from '../lib/pack-v2/validation.js'
+import { upgradePackImages, upgradeFigureImages } from '../lib/pack-v2/image-schema-upgrade.js'
+import skinContract from '../lib/shared/stage-skin.cjs'
+import { writeZip } from '../lib/zip.js'
 import { syntheticPack, png, digest, PACK_ID, FIGURE_ID, OTHER_PACK_ID } from '../../../../tests/fixtures/asset-packs/pack.mjs'
 
 async function fixture(t, options = {}, createService = createAssetPackService) {
@@ -510,7 +510,7 @@ test('ZIP count, entry, expansion ratio and total spool limits are enforced inde
 })
 
 test('compressed media requires a trusted decoder and rejects inconsistent decoded dimensions', async t => {
-  const {inspectMedia} = await import('../src/pack-v2/validation.js')
+  const {inspectMedia} = await import('../lib/pack-v2/validation.js')
   // A real tiny WebP bitstream; this test exercises the decoder port, not a GPU.
   const bytes = Buffer.from('UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA','base64')
   const descriptor = {ext:'webp',mime:'image/webp',size:bytes.length}
@@ -531,7 +531,7 @@ test('built v2 entry works with no source, sibling protocol, DSH or live composi
     await assert.rejects(access(path.join(root,'isolated-profile')),{code:'ENOENT'})
     assert.equal((await service.createPack({name:'Standalone',expectedRevision:null})).status,'installed')
   } finally { await service.dispose() }
-  const entry = await readFile(new URL('../src/index.js',import.meta.url),'utf8')
+  const entry = await readFile(new URL('../lib/index.js',import.meta.url),'utf8')
   assert.match(entry,/pack-v2\/plugin\.js/)
 })
 
@@ -571,7 +571,7 @@ test('pack voice transcripts use verified revision bytes without changing author
 test('choosing a voice source service (serviceId) is a metadata edit; changing its clips is not', async t => {
   const {service,root} = await fixture(t)
   const saved = snap(await install(service,root)), voiceId = saved.figures[FIGURE_ID].voice.voice
-  const {isMetadataEdit} = await import('../src/pack-v2/metadata-edit.js')
+  const {isMetadataEdit} = await import('../lib/pack-v2/metadata-edit.js')
   const voiceSpec = structuredClone(saved.manifest.voiceLibrary.voices[voiceId]); voiceSpec.sources.fish.serviceId = 'svc-drama'
   const withVoice = spec => ({...saved.manifest,voiceLibrary:{...saved.manifest.voiceLibrary,voices:{...saved.manifest.voiceLibrary.voices,[voiceId]:spec}}})
   assert.equal(isMetadataEdit(saved,withVoice(voiceSpec),saved.figures),true)
@@ -642,7 +642,7 @@ test('owner remarks round-trip metadata CAS and ZIP for assets, figures and outf
   const figure=structuredClone(before.figures[FIGURE_ID]);figure.remark=remark
   for(const outfit of figure.outfits)outfit.remark=remark
   const input={packId:PACK_ID,expectedRevision:before.revision,patch:{assets},fileUpdates:new Map([[`figures/${FIGURE_ID}.json`,jsonBytes(figure)]])}
-  const {isMetadataEdit}=await import('../src/pack-v2/metadata-edit.js')
+  const {isMetadataEdit}=await import('../lib/pack-v2/metadata-edit.js')
   assert.equal(isMetadataEdit(before,{...before.manifest,assets},{...before.figures,[FIGURE_ID]:figure}),true)
   const current=snap(await service.patchPack(input))
   assert.ok(current.manifest.assets.every(asset=>asset.remark===remark))
@@ -657,8 +657,8 @@ test('owner remarks round-trip metadata CAS and ZIP for assets, figures and outf
 })
 
 test('all native entry kinds accept optional free-text remarks, never variant content',async()=>{
-  const {validateAsset}=await import('../src/asset-packs/manifest.js')
-  const {ASSET_CONTENT_FIELDS}=await import('../src/shared/asset-variant-content.js')
+  const {validateAsset}=await import('../lib/asset-packs/manifest.js')
+  const {ASSET_CONTENT_FIELDS}=await import('../lib/shared/asset-variant-content.js')
   const {entranceDoc}=await import('../../../../tests/fixtures/stage-entrance.mjs')
   const content={videos:{bundleKey:'video',entry:'clip.webm',poster:'poster.png',durationMs:1000,size:[16,16]},entrances:{entrance:entranceDoc()},audience:{content:{persona:'Viewer',tone:'Warm',catchphrases:[],examples:[]}},directions:{text:'Quiet.'},looks:{layer:'mood',params:{}},timers:{look:'default',seconds:60,mode:'story'}}
   for(const kind of Object.keys(ASSET_CONTENT_FIELDS)){

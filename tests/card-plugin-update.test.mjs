@@ -8,7 +8,7 @@ import { createCastAssets } from '../tavern-plugin/lib/domain/cast-assets.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { openZipFile } from '../tavern-plugin/lib/domain/zip-file.js'
 import { readCardArchive } from '../tavern-plugin/lib/domain/card-archive.js'
-import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import { writeZip } from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 
 const cardPath = 'cards/plugin-card.json', name = 'card-game-plugin'
 const pkg = version => Buffer.from(JSON.stringify({ name, version, main: 'main.js' }))

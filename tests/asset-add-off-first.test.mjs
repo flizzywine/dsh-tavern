@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
 import { browserReactScript } from './fixtures/browser-react.mjs'
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { recallFigures } from '../tavern-plugin/lib/domain/figure-recall.js'
 import { triggerEvidence } from '../tavern-plugin/lib/domain/asset-pack-lexical.js'
 

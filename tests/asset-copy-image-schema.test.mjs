@@ -7,9 +7,9 @@ import vm from 'node:vm'
 import {readFile, mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {createAssetPackTransport} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/transport.js'
-import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
-import {jsonBytes, sealPack} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {createAssetPackTransport} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/transport.js'
+import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
+import {jsonBytes, sealPack} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 import {syntheticPack, PACK_ID, FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 
 const source = await readFile(new URL('../tavern-plugin/src/client/pack-transport.js', import.meta.url), 'utf8')

@@ -138,23 +138,19 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-fork-turn-actions [data-fork-turn] { display: inline-flex; }
 .dsh-fork-turn-actions [data-fork-turn]:empty,
 .dsh-fork-turn-actions [data-fork-turn]:not(:has(> button)) { display: none; }
-.dsh-fork-turn-actions [data-fork-turn] > button,
-.dsh-fork-icon-slot > button {
+.dsh-fork-turn-actions [data-fork-turn] > button {
   --icon: none;
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0;
   border: 0; border-radius: 999px; background: transparent; color: var(--fork-ink-3);
   font-size: 0; line-height: 0; cursor: pointer;
 }
-.dsh-fork-turn-actions [data-fork-turn] > button::before,
-.dsh-fork-icon-slot > button::before {
+.dsh-fork-turn-actions [data-fork-turn] > button::before {
   content: ""; width: 16px; height: 16px; background: currentColor;
   -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat;
 }
-.dsh-fork-turn-actions [data-fork-turn] > button:hover:not(:disabled),
-.dsh-fork-icon-slot > button:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-fork-turn-actions [data-fork-turn] > button:disabled,
-.dsh-fork-icon-slot > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
+.dsh-fork-turn-actions [data-fork-turn] > button:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
+.dsh-fork-turn-actions [data-fork-turn] > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .dsh-fork-turn-actions [data-fork-turn="rollback"] > button:hover:not(:disabled) { color: var(--dsh-tavern-accent-error); background: var(--dsw-alias-interactive-bg-hover-danger, var(--fork-hover)); }
 .dsh-fork-turn-actions [data-fork-turn="regen"] > [data-fork-action="regen"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E"); }
 .dsh-fork-turn-actions [data-fork-turn="regen"] > [data-fork-action="replay"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
@@ -162,13 +158,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 .dsh-fork-turn-actions [data-fork-turn="rollback"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6'/%3E%3Cpath d='M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2'/%3E%3C/svg%3E"); }
 .dsh-fork-turn-actions [data-fork-turn="undo"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14 4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 0 11H11'/%3E%3C/svg%3E"); }
 /* Composer session-level icons */
-.dsh-fork-icon-slot { display: inline-flex; }
-.dsh-fork-icon-slot:empty { display: none; }
-.dsh-fork-inline-actions .dsh-fork-icon-slot > button { width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--fork-ink-2); font-size: 0; }
-.dsh-fork-inline-actions .dsh-fork-icon-slot > button:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-fork-icon-slot > button::before { width: 18px; height: 18px; }
-.dsh-fork-icon-slot[data-fork-icon="compact"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='3' width='15' height='5' rx='1'/%3E%3Crect x='2.5' y='9.5' width='17' height='5' rx='1'/%3E%3Crect x='5' y='16' width='16' height='5' rx='1'/%3E%3Cpath d='M7 3v5M5.5 9.5v5M8 16v5'/%3E%3Cpath d='M12 1.5v21' stroke-width='2.6'/%3E%3C/svg%3E"); } /* stacked volumes with a strap: compress history */
-.dsh-fork-icon-slot[data-fork-icon="stop"] > button { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Crect x='6' y='6' width='12' height='12' rx='2'/%3E%3C/svg%3E"); color: var(--fork-accent); }
+/* stacked volumes with a strap: compress history */
 
 /* Variable receipt: a single quiet line; details on demand. */
 .dsh-tavern-mvu-receipt {
@@ -204,41 +194,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 }
 
 /* ---------- Round actions inside the composer (play) ---------- */
-.dsh-tavern-dock-actions.dsh-fork-inline-actions {
-  width: auto;
-  max-width: none;
-  margin: 0;
-  padding: 0;
-  gap: 2px;
-  justify-content: flex-start;
-  flex-wrap: nowrap;
-}
-.dsh-fork-inline-actions [data-fork-action] {
-  display: inline-flex; align-items: center; justify-content: center;
-  --icon: none;
-  position: relative;
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--fork-ink-2);
-  font-size: 0;
-  line-height: 0;
-}
-.dsh-fork-inline-actions [data-fork-action]::before {
-  content: "";
-  width: 18px;
-  height: 18px;
-  background: currentColor;
-  -webkit-mask: var(--icon) center / contain no-repeat;
-  mask: var(--icon) center / contain no-repeat;
-}
-.dsh-fork-inline-actions [data-fork-action]:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
-.dsh-fork-inline-actions [data-fork-action]:disabled { filter: var(--fk-current-dim, grayscale(1)); }
 /* Busy toolbar buttons, one language for all (composer: candidates, compaction, scene image; under the reply: regenerate).
    The glyph never turns: it stays put in the accent at full strength, and a thin ring runs round the round button over a
    faint static track. aria-busy (and disabled where the action cannot run twice) come from the components, and their
@@ -256,7 +211,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 }
 @keyframes dsh-fork-busy-ring { to { transform: rotate(1turn); } }
 :root[data-dsh-motion="reduced"] :is(.dsh-fork-inline-actions [data-fork-action], .dsh-fork-icon-slot > button, .dsh-fork-turn-actions [data-fork-turn] > button):is([data-busy], [aria-busy="true"])::after { animation: none; }
-.dsh-fork-inline-actions [data-fork-action="more"][aria-expanded="true"] { background: var(--fork-hover); color: var(--fork-ink); }
 @keyframes dsh-fork-spin { to { transform: rotate(360deg); } }
 /* ---------- The one loading indicator: Spinner (spinner.js) ----------
    Every fork loading state (transcript avatars, pack thumbnails, emotion faces, the Live2D card, stage resource notices,
@@ -285,11 +239,8 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 @keyframes fork-spinner-out { to { opacity: 0; } }
 :root[data-dsh-motion="reduced"] .fork-spinner { --fork-spinner-period: 2.4s; }
 /* lucide-style strokes: list-plus / sparkles / rotate-cw / rotate-ccw / image / more-horizontal */
-.dsh-fork-inline-actions [data-fork-action="choices"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
-.dsh-fork-inline-actions [data-fork-action="choices-again"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='5' cy='6' r='1.8'/%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='5' cy='18' r='1.8'/%3E%3Cpath d='M10 6h11M10 12h11M10 18h7'/%3E%3C/svg%3E"); } /* a list of options */
-.dsh-fork-inline-actions [data-fork-action="regen"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8'/%3E%3Cpath d='M21 3v5h-5'/%3E%3C/svg%3E"); }
-.dsh-fork-inline-actions [data-fork-action="replay"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8'/%3E%3Cpath d='M3 3v5h5'/%3E%3C/svg%3E"); }
-.dsh-fork-inline-actions [data-fork-action="more"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='1'/%3E%3Ccircle cx='19' cy='12' r='1'/%3E%3Ccircle cx='5' cy='12' r='1'/%3E%3C/svg%3E"); }
+/* a list of options */
+/* a list of options */
 /* Scene illustration: full column width; tools float over the picture's corner on hover. */
 [data-dsh-fork-session="play"] .dsh-tavern-illustration { position: relative; align-items: stretch; gap: 8px; margin: 4px 0 2px; }
 [data-dsh-fork-session="play"] .dsh-tavern-illustration > .dsh-tavern-image-preview { overflow: hidden; border-radius: 14px; }
@@ -333,8 +284,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 [data-dsh-fork-session="play"] .dsh-tavern-image-adjust:not(.dsh-tavern-image-reference) > button:first-of-type:hover:not(:disabled) { background: var(--fork-accent-fill); }
 
 /* The more menu opens upward from the left edge of the composer. */
-.dsh-fork-inline-actions .dsh-tavern-more-menu { left: 0; right: auto; bottom: calc(100% + 10px); }
-.dsh-fork-inline-actions .dsh-tavern-settings-desc { font-size: var(--fork-fs-meta); }
 
 /* ---------- Dock panels (candidates, regen, guide): compact list ---------- */
 .dsh-tavern-question {
@@ -376,7 +325,6 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 }
 .dsh-tavern-question-option:hover .dsh-tavern-question-index { color: var(--fork-accent); }
 .dsh-tavern-question-option.selected .dsh-tavern-question-index { color: var(--dsw-alias-state-success-primary, #22c55e); }
-.dsh-tavern-question-radio { display: none; }
 .dsh-tavern-question-text { display: block; flex: 1; min-width: 0; }
 .dsh-tavern-question-option[data-type="scene"] .dsh-tavern-question-text { color: var(--fork-ink-2); font-style: italic; }
 .dsh-tavern-question-tags {
@@ -466,11 +414,6 @@ body:not(.dsh-fork-debug) [data-dsh-fork-session="play"] .dsh-tavern-question-fr
 @media (pointer: coarse) { .dsh-tavern-candidate-error-close { width: 36px; height: 36px; margin-block: -8px; } }
 
 /* Guide entry in the composer; the badge mirrors the side panel's guide count. */
-.dsh-fork-inline-actions [data-fork-action="guide"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 20h9'/%3E%3Cpath d='M16.38 3.62a1 1 0 0 1 3 3L7.37 18.64a2 2 0 0 1-.86.5l-2.87.84a.5.5 0 0 1-.62-.62l.84-2.87a2 2 0 0 1 .5-.86z'/%3E%3C/svg%3E"); }
-.dsh-fork-inline-actions [data-fork-action="guide"][data-count]::after {
-  content: attr(data-count); position: absolute; top: 3px; right: 2px; min-width: 14px; height: 14px; padding: 0 3px; box-sizing: border-box;
-  border-radius: 7px; background: var(--fork-accent-fill); color: var(--fork-on-accent); font: 600 10px/14px var(--fork-font-ui); text-align: center;
-}
 
 /* Use the active skin for the native composer's primary action. */
 body.dsh-tavern-shell-active [data-composer-card] button[class*="_primary"] {
@@ -532,30 +475,15 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-status-menu > div > button small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* ---------- Conversation settings tab: fewer words ---------- */
-.dsh-local-settings .dsh-local-intro,
-.dsh-local-settings .dsh-local-help,
-.dsh-local-settings .dsh-local-field > .dsh-tavern-settings-desc { display: none; }
-.dsh-local-settings .dsh-tavern-status-head { padding: 12px 14px 10px; }
-.dsh-local-settings .dsh-tavern-status-head strong { font-size: 14px; font-weight: 600; }
-.dsh-local-settings .dsh-local-warning { margin: 6px 0 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* ---------- Right panel: tavern status ---------- */
 .dsh-tavern-status { background: var(--fork-surface-2); }
 .dsh-tavern-status-head { padding: 16px 16px 12px; border-bottom-color: var(--fork-hairline); }
 .dsh-tavern-status-title { font-size: 15px; }
-.dsh-tavern-status-role { margin-top: 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); font-weight: 500; }
 .dsh-tavern-status-settle { color: var(--fork-ink-3); }
-.dsh-tavern-status-dot { background: var(--dsw-alias-state-success-primary, #22c55e); }
-.dsh-tavern-status-dot.running { background: var(--dsw-alias-state-warn-primary, #f59e0b); }
 .dsh-tavern-status-body { padding: 14px 14px 24px; }
 .dsh-tavern-status-section { margin-bottom: 20px; }
 .dsh-tavern-status-label { margin-bottom: 8px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); font-weight: 500; letter-spacing: 0; }
-.dsh-tavern-status-now {
-  border: 0;
-  border-radius: var(--fork-radius);
-  background: var(--fork-hover);
-  color: var(--fork-ink);
-}
 /* Status bar cards draw their own frame (sidebar and below the reply alike); no second box around them. */
 .dsh-tavern-status-runtime { border: 0; border-radius: 0; background: transparent; }
 .dsh-tavern-panel-toolbar { border-bottom-color: var(--fork-hairline); }
@@ -587,7 +515,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-body-edit .dsh-tavern-question-sub { padding: 6px 16px; }
 .fork-body-edit > .dsh-tavern-question-foot { display: flex; justify-content: flex-end; align-items: center; margin: 0; padding: 4px 10px 10px; }
 .fork-body-edit .dsh-tavern-question-free { order: -1; margin: 0; padding: 5px 12px; border-radius: 999px; }
-.dsh-tavern-debug-open { border-style: dashed; }
 
 /* ---------- Card picker: cover grid ---------- */
 .dsh-tavern-picker-overlay { background: var(--fk-s-modal-veil); }
@@ -616,7 +543,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > :not(.dsh-tavern-card-pick-wrap) { grid-column: 1 / -1; }
 /* Upstream grey helper sentence above the grid; the empty state uses .dsh-tavern-empty. */
 .dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] > .dsh-tavern-side-empty { display: none; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick-wrap { min-width: 0; align-items: flex-start; }
 .dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-pick {
   display: flex;
   flex-direction: column;
@@ -635,38 +561,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
   background: var(--fork-surface-2);
   box-shadow: var(--dsw-shadow-lv3);
 }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 3 / 4;
-  max-width: none;
-  max-height: none;
-  margin: 0;
-  border: 0;
-  border-radius: 0;
-  object-fit: cover;
-  object-position: center top;
-  background: var(--fork-hover);
-}
 /* No-cover cards: the upstream initial placeholder fills the same 3:4 box, centred on a tint. */
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-thumb.placeholder {
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  margin: 0;
-  border: 0;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--fork-accent) 22%, var(--fk-current-bgSolid, Canvas)), color-mix(in srgb, var(--fork-accent) 7%, var(--fk-current-bgSolid, Canvas)));
-  color: var(--fork-accent);
-  font-family: var(--fork-font-ui);
-  font-size: 44px;
-  font-weight: 600;
-  line-height: 1;
-}
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px 12px; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy b { font-size: var(--fork-fs-body); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span { margin: 0; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.dsh-tavern-card-picker[aria-label="选择人物卡开始游玩"] .dsh-tavern-card-list-copy > span[title] { display: none; }
 
 /* ==========================================================================
    Card Stage
@@ -764,12 +659,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 
 /* Settings tab */
 .fork-bubble-settings { display: flex; flex-direction: column; gap: 12px; padding: 14px; font: 13px/1.5 var(--fork-font-ui); color: var(--fork-ink); }
-.fork-bubble-settings-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.fork-bubble-settings-head > div { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.fork-bubble-settings-head strong { font-size: 14px; }
-.fork-bubble-settings-head span { overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-bubble-alias { display: flex; flex: 1; align-items: center; min-width: 0; color: var(--fork-ink-3); font: 12px/1 var(--dsw-font-mono, ui-monospace, monospace); }
-.fork-bubble-alias > span { flex: none; }
 .fork-voice-picker { position: relative; }
 .fork-bubble-settings .fork-bubble-voice-pick { display: inline-flex; align-items: center; gap: 4px; height: 28px; margin: 0; padding: 0 6px 0 8px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--fork-ink-3); font: 500 12px/1 var(--fork-font-ui); white-space: nowrap; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
 .fork-bubble-settings .fork-bubble-voice-pick:hover, .fork-voice-picker.is-open .fork-bubble-voice-pick { background: var(--fork-hover); color: var(--fork-ink-2); }
@@ -797,12 +686,7 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-voice-option-text small { overflow: hidden; color: var(--fork-ink-3); font: 11px/1.25 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-voice-option.is-missing small { color: var(--dsh-tavern-accent-error); }
 :root[data-dsh-motion="reduced"] .fork-voice-menu { animation: none; } :root[data-dsh-motion="reduced"] .fork-bubble-voice-pick > .fork-icon:last-child { transition: none; }
-.fork-bubble-moods { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
 /* Icon-only actions in bubble settings; the label lives in aria-label/title. */
-.fork-bubble-settings .fork-bubble-icon-button { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
-.fork-bubble-settings .fork-bubble-icon-button:hover:not(:disabled), .fork-bubble-settings .fork-bubble-icon-button.is-active { background: var(--fork-hover); color: var(--fork-accent); }
-.fork-bubble-settings .fork-bubble-icon-button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-bubble-settings .fork-bubble-icon-button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 /* ---------- Confirm / text prompt dialogs ---------- */
 /* Skins can make the sidebar fill translucent; the dialog stays opaque and readable. */
 .dsh-tavern-prompt {
@@ -1038,66 +922,15 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-help-tip-body > span + span { margin-top: 4px; }
 .fork-help-tip-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Output format */
-.fork-bubble-preview pre { box-sizing: border-box; max-height: 260px; margin: 6px 0 0; padding: 8px 10px; overflow: auto; border-radius: 8px; background: var(--fork-hover); color: var(--fork-ink-2); font: 11.5px/1.6 var(--dsw-font-mono, ui-monospace, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Injection preview (eye button) */
-.fork-bubble-preview-head { display: flex; align-items: center; gap: 5px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 /* Voice library entries */
-.fork-voice-entries { display: grid; gap: 8px; }
-.fork-voice-entry { display: grid; gap: 10px; padding: 8px 8px 8px 10px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-voice-entry-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fork-voice-option-badge.is-large { width: 40px; height: 40px; font-size: var(--fork-fs-body); --bubble-color: var(--fork-accent); }
-.fork-voice-users { display: inline-flex; flex: none; align-items: center; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
-.fork-voice-users .fork-bubble-avatar { width: 20px; height: 20px; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--fork-surface); font-size: 10px; }
-.fork-voice-users .fork-bubble-avatar:first-child { margin-left: 0; }
-.fork-voice-users > span:last-child { margin-left: 6px; }
-.fork-voice-entry-demo { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--fork-hairline); }
 .fork-voice-menu-title { display: flex; align-items: center; gap: 5px; }
 :is(.fork-bubble-settings, .fork-popover) .fork-voice-menu-foot { margin: 4px 0 0; padding: 8px 8px 4px; border: 0; border-top: 1px solid var(--fork-hairline); border-radius: 0; background: transparent; color: var(--fork-accent); font: 500 12px/1.2 var(--fork-font-ui); text-align: left; cursor: pointer; }
 :is(.fork-bubble-settings, .fork-popover) .fork-voice-menu-foot:hover { text-decoration: underline; }
 /* Voice library v2: kind + status chips, clone editor with reference slots. */
-.fork-voice-status { flex: none; padding: 2px 7px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-3); font: 500 11px/1.4 var(--fork-font-ui); white-space: nowrap; }
-.fork-voice-status[data-state="ready"] { background: color-mix(in srgb, #2fae6a 14%, var(--fk-current-bgSolid, Canvas)); color: #2a8f59; }
-.fork-voice-status:is([data-state="loading"], [data-state="experimental"]) { background: color-mix(in srgb, #d9942a 14%, var(--fk-current-bgSolid, Canvas)); color: #b0761c; }
-.fork-voice-status:is([data-state="missing-reference"], [data-state="offline"]) { background: color-mix(in srgb, var(--dsh-tavern-accent-error) 10%, var(--fk-current-bgSolid, Canvas)); color: var(--dsh-tavern-accent-error); }
 .fork-voice-option-badge.is-clone { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--fork-accent) 16%, var(--fork-surface)) 0 4px, color-mix(in srgb, var(--fork-accent) 8%, var(--fork-surface)) 4px 8px); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--fork-accent) 45%, transparent); }
-.fork-voice-entry.is-retired { filter: var(--fk-current-dim, grayscale(1)); }
-.fork-voice-entry.is-open { box-shadow: 0 4px 16px rgb(0 0 0 / .06); }
-.fork-voice-entry-body { display: grid; gap: 10px; padding-top: 10px; border-top: 1px dashed var(--fork-hairline); }
-.fork-voice-entry-meta { display: flex; align-items: center; gap: 6px; }
-.fork-voice-entry-meta input { box-sizing: border-box; flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12px/1.4 var(--fork-font-ui); }
-.fork-voice-entry-meta input:first-child { flex: 0 1 38%; font-weight: 600; font-size: var(--fork-fs-body); }
-.fork-voice-entry-meta input:focus { border-color: var(--fork-accent); outline: none; }
-.fork-voice-refs { display: grid; gap: 8px; }
-.fork-voice-refs-head { display: flex; align-items: center; gap: 6px; color: var(--fork-ink-2); font: 600 12px/1 var(--fork-font-ui); }
-.fork-voice-slots { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
-.fork-bubble-settings .fork-voice-slot { display: grid; justify-items: center; gap: 3px; min-width: 0; margin: 0; padding: 4px 0 3px; border: 1px solid transparent; border-radius: 9px; background: transparent; color: color-mix(in srgb, var(--mood-color) 80%, var(--fork-ink)); cursor: pointer; }
-.fork-voice-slot-mark { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 50%, transparent); border-radius: 50%; color: color-mix(in srgb, var(--mood-color) 70%, var(--fork-ink-3)); }
-.fork-voice-slot.has .fork-voice-slot-mark { border: 0; background: var(--mood-color); color: #fff; }
-.fork-voice-slot.is-default .fork-voice-slot-mark { width: 28px; height: 28px; }
-.fork-voice-slot-label { max-width: 100%; overflow: hidden; font: 500 10.5px/1.2 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
-.fork-voice-slot:not(.has) .fork-voice-slot-label { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
-.fork-bubble-settings .fork-voice-slot:hover { background: var(--fork-hover); }
-.fork-bubble-settings .fork-voice-slot[aria-selected="true"] { border-color: color-mix(in srgb, var(--mood-color) 45%, transparent); background: color-mix(in srgb, var(--mood-color) 10%, var(--fk-current-bgSolid, Canvas)); }
-.fork-voice-slot-panel { display: grid; gap: 8px; padding: 10px; border: 1px solid color-mix(in srgb, var(--mood-color) 30%, var(--fork-hairline)); border-radius: 12px; background: color-mix(in srgb, var(--mood-color) 4%, var(--fk-current-bgSolid, Canvas)); }
-.fork-bubble-settings .fork-voice-drop { display: grid; justify-items: center; gap: 4px; margin: 0; padding: 14px 10px; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 45%, transparent); border-radius: 10px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
-.fork-bubble-settings .fork-voice-drop:hover:not(:disabled) { border-color: var(--mood-color); background: color-mix(in srgb, var(--mood-color) 7%, var(--fk-current-bgSolid, Canvas)); }
-.fork-voice-drop b { font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-voice-drop small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-voice-slot-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.fork-voice-new { color: #b0761c; font-size: var(--fork-fs-meta); }
-.fork-voice-lang { display: inline-flex; margin-left: auto; padding: 2px; border-radius: 8px; background: var(--fork-hover); }
-.fork-bubble-settings .fork-voice-lang button { margin: 0; padding: 3px 9px; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); font: 500 11.5px/1.3 var(--fork-font-ui); cursor: pointer; }
-.fork-bubble-settings .fork-voice-lang button[aria-checked="true"] { background: var(--fork-surface); box-shadow: 0 1px 3px rgb(0 0 0 / .1); color: var(--fork-ink); }
-.fork-bubble-settings .fork-voice-transcript { box-sizing: border-box; width: 100%; resize: vertical; font: 12.5px/1.6 var(--fork-font-ui); }
-.fork-voice-retired { display: grid; gap: 6px; justify-items: start; }
-.fork-voice-retired > .fork-voice-entries { width: 100%; }
-@media (max-width: 480px) { .fork-voice-slots { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 /* Voice */
-.fork-voice-health { display: inline-flex; align-items: center; gap: 6px; min-width: 0; margin-left: auto; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-voice-health::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--fork-ink-3); filter: var(--fk-current-dim, grayscale(1)); }
-.fork-voice-health[data-state="ready"]::before { background: #2fae6a; opacity: 1; }
-.fork-voice-health:is([data-state="loading"], [data-state="checking"])::before { background: #d9942a; opacity: 1; }
-.fork-voice-health:is([data-state="offline"], [data-state="error"])::before { background: var(--dsh-tavern-accent-error); opacity: 1; }
 /* the CG entry page — preview, title, inline rows, then 差分 tiles,
    图中人物 chips with a searchable picker and 构图焦点 (asset-pack-cg-ui.js). Solid paints only. */
 .ap-cg-preview { position: relative; width: min(100%, calc(52vh * 16 / 9)); margin-inline: auto; }
@@ -1225,9 +1058,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-gal-opening-entry > button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; }
 /* Effects quality (machine preference): low = dimmed sparkle with a slash */
 /* Background library */
-.fork-bg-tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.fork-bubble-settings .fork-bg-tag { margin: 0; padding: 3px 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1.4 var(--fork-font-ui); cursor: pointer; }
-.fork-bubble-settings .fork-bg-tag:is([aria-selected="true"], [aria-pressed="true"]) { border-color: transparent; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
 .fork-bg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .fork-bubble-settings .fork-bg-thumb { position: relative; display: flex; align-items: flex-end; aspect-ratio: 16 / 9; margin: 0; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 10px; background: linear-gradient(135deg, #3b2d57, #120e1c) center / cover no-repeat; cursor: pointer; }
 .fork-bg-thumb span { width: 100%; padding: 14px 8px 5px; background: var(--fk-current-mediaScrim, none); color: #fff; font: 500 11.5px/1.3 var(--fork-font-ui); text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1236,46 +1066,13 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 .fork-bubble-settings .fork-bg-thumb:is(:hover, .is-active, [aria-checked="true"]) { border-color: var(--fork-accent); }
 .fork-bubble-settings .fork-bg-thumb[aria-checked="true"]::after { content: "✓"; position: absolute; top: 5px; right: 6px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--fork-accent-fill); color: var(--fork-on-accent); font: 700 11px/1 var(--fork-font-ui); }
 .fork-bg-thumb.is-none span { background: none; padding-bottom: 8px; color: rgb(255 255 255 / .75); text-align: center; }
-.fork-bg-editor { display: grid; grid-template-columns: minmax(150px, 42%) minmax(0, 1fr); gap: 10px; padding: 10px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-bubble-settings .fork-bg-editor-image { display: grid; place-items: center; align-self: start; aspect-ratio: 16 / 9; margin: 0; padding: 0; border: 1.5px dashed var(--fork-hairline); border-radius: 10px; background: var(--fork-hover) center / cover no-repeat; color: var(--fork-ink-3); font: 12px/1.4 var(--fork-font-ui); cursor: pointer; }
-.fork-bg-editor-image span { display: grid; justify-items: center; gap: 4px; }
-.fork-bg-editor-fields { display: grid; gap: 6px; min-width: 0; }
-.fork-bg-editor-fields input, .fork-bg-editor-fields textarea { box-sizing: border-box; width: 100%; padding: 5px 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.5 var(--fork-font-ui); resize: vertical; }
-@media (max-width: 480px) { .fork-bg-editor { grid-template-columns: 1fr; } }
 /* Theme picker (card stage settings) */
-.fork-stage-themes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.fork-bubble-settings .fork-stage-theme { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; margin: 0; padding: 8px 10px; border: 1.5px solid var(--fork-hairline); border-radius: 12px; background: transparent; color: var(--fork-ink); text-align: left; cursor: pointer; }
-.fork-bubble-settings .fork-stage-theme[aria-checked="true"] { border-color: var(--fork-accent); background: color-mix(in srgb, var(--fork-accent) 8%, var(--fk-current-bgSolid, Canvas)); }
-.fork-stage-theme b { font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-stage-theme small { grid-column: 2; color: var(--fork-ink-3); font-size: 11px; }
 /* Swatches: one set of flat, same-size boxes in the theme's text-box colour with its cue glyph centred
    (classic ▼, crt block, aero ▼); no borders, rings or gradients, so none reads as a frame in a frame. */
-.fork-stage-theme-swatch { grid-row: 1 / 3; display: grid; place-items: center; flex: none; box-sizing: border-box; width: 30px; height: 20px; padding: 0; border-radius: 5px; corner-shape: round; background: #1b1726; box-shadow: none; }
-.fork-stage-theme-swatch i { display: block; width: 8px; height: 6px; clip-path: polygon(0 0, 100% 0, 50% 100%); background: #f5f2fa; }
 /* 显像管 swatch: a scanned tube with a phosphor block cursor. */
-.fork-stage-theme[data-theme="crt"] .fork-stage-theme-swatch { background: repeating-linear-gradient(180deg, #0c2216 0 2px, #06110c 2px 3px); box-shadow: inset 0 0 0 1px #1d5a33; }
-.fork-stage-theme[data-theme="crt"] .fork-stage-theme-swatch i { width: 5px; height: 10px; clip-path: none; background: #4dff88; box-shadow: 0 0 4px #4dff88; }
 /* 千禧晴空 swatch: the sky-white glass with its glossy blue next-cue triangle. */
-.fork-stage-theme[data-theme="aero"] .fork-stage-theme-swatch { background: #dcefff; }
-.fork-stage-theme[data-theme="aero"] .fork-stage-theme-swatch i { width: 10px; height: 8px; clip-path: polygon(0 0, 100% 0, 50% 100%); background: linear-gradient(180deg, #8fd8ff 0%, #3aa2ea 30%, #1172c8 58%, #0a5fae 100%); }
 /* Section subtitle: a few words saying what the library is for */
-.fork-section-sub { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-bubble-section-head > .fork-section-sub + .fork-voice-health { margin-left: 0; }
-.fork-stage-themes { display: flex; gap: 8px; grid-template-columns: none; }
-.fork-bubble-settings .fork-stage-theme { display: inline-flex; grid-template-columns: none; align-items: center; gap: 8px; padding: 4px 12px 4px 5px; border-radius: 999px; }
-.fork-stage-theme .fork-stage-theme-swatch { grid-row: auto; }
-.fork-stage-bg-grid { margin-left: calc(var(--fork-set-label-w, 8.6em) + 10px); grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-.fork-bubble-settings .fork-bg-tag:is([aria-selected], [aria-pressed]):not(.is-on) { border-color: var(--fork-hairline); background: transparent; color: var(--fork-ink-2); }
-.fork-bubble-settings .fork-bg-tag.is-on { border-color: transparent; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
-.fork-bubble-settings .dsh-tavern-btn.fork-bg-paint { display: inline-flex; align-items: center; gap: 5px; border-color: color-mix(in srgb, var(--fork-accent) 45%, var(--fork-hairline)); color: var(--fork-accent); }
-.fork-bg-painting { display: grid; justify-items: center; gap: 8px; color: var(--fork-ink-2); }
 /* Magnifier on picture thumbnails */
-.fork-bg-cell { position: relative; min-width: 0; }
-.fork-bg-cell > .fork-bg-thumb, .fork-bg-cell > .fork-bg-editor-image { width: 100%; }
-.fork-bg-editor > .fork-bg-cell { align-self: start; }
-.fork-bubble-settings .fork-bg-zoom { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--fk-current-mediaChip, #16141c); color: var(--fk-current-mediaFg, #fff); cursor: zoom-in; transition: background .15s; }
-.fork-bubble-settings .fork-bg-cell:hover .fork-bg-zoom, .fork-bubble-settings .fork-bg-zoom:focus-visible { background: #2a2733; }
-.fork-bubble-settings .fork-bg-zoom:hover { background: #000; }
 .fork-bubble-settings .fork-bg-thumb[aria-checked="true"]::after { right: auto; left: 6px; }
 /* Outfits row on a roster card */
 .fork-outfits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -1295,28 +1092,8 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 :is(.fork-bubble-settings, .fork-popover) .fork-voice-menu-search { box-sizing: border-box; width: 100%; height: 30px; margin: 0 0 4px; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 8px; background-color: Canvas; background-image: linear-gradient(var(--dsw-specific-input-major, transparent), var(--dsw-specific-input-major, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink); font: 12.5px/1 var(--fork-font-ui); }
 .fork-voice-menu-group { position: sticky; top: 0; z-index: 1; padding: 6px 8px 3px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas; color: var(--fork-ink-3); font: 600 11px/1.2 var(--fork-font-ui); }
 /* Static portraits */
-.fork-static-editor { display: grid; gap: 8px; padding-top: 10px; border-top: 1px dashed var(--fork-hairline); }
-.fork-static-grid { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 6px; }
-.fork-static-slot { position: relative; display: grid; justify-items: center; gap: 3px; min-width: 0; color: color-mix(in srgb, var(--mood-color) 80%, var(--fork-ink)); font: 500 11px/1.2 var(--fork-font-ui); }
-.fork-bubble-settings .fork-static-pick { display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; margin: 0; padding: 0; overflow: hidden; border: 1.5px dashed color-mix(in srgb, var(--mood-color) 50%, transparent); border-radius: 8px; background: repeating-conic-gradient(var(--fk-current-hover, var(--fork-hover, Canvas)) 0 25%, var(--fk-current-bgSolid, Canvas) 0 50%) 0 0 / 10px 10px; color: var(--mood-color); cursor: pointer; }
-.fork-static-slot.has .fork-static-pick { border-style: solid; }
-.fork-static-pick img { width: 100%; height: 100%; object-fit: contain; }
-.fork-static-slot .fork-bg-zoom { top: 3px; right: 3px; width: 20px; height: 20px; }
-.fork-bubble-settings .fork-static-clear { position: absolute; top: 3px; left: 3px; display: grid; place-items: center; width: 18px; height: 18px; margin: 0; padding: 0; border: 0; border-radius: 50%; background: var(--fk-current-mediaChip, #16141c); color: #fff; font-size: var(--fork-fs-meta); line-height: 1; cursor: pointer; }
 .fork-voice-option-badge.is-large img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
-@media (max-width: 520px) { .fork-static-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 /* Music library */
-.fork-music-list { display: grid; gap: 2px; max-height: 320px; overflow-y: auto; }
-.fork-music-row { display: flex; align-items: center; gap: 4px; min-width: 0; padding: 2px 4px; border-radius: 8px; }
-.fork-music-row:hover, .fork-music-row.is-playing { background: var(--fork-hover); }
-.fork-music-row.is-playing .fork-bubble-icon-button { color: var(--fork-accent); }
-.fork-bubble-settings .fork-music-main { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; margin: 0; padding: 4px 2px; border: 0; background: transparent; color: var(--fork-ink); text-align: left; cursor: pointer; }
-.fork-music-main b { flex: none; font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-music-main small { overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-music-editor { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--fork-hairline); border-radius: 12px; background: var(--fork-surface); }
-.fork-music-editor input { box-sizing: border-box; width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.4 var(--fork-font-ui); }
-.fork-music-source { display: flex; align-items: center; gap: 6px; }
-.fork-music-file { display: inline-flex; flex: 1; align-items: center; gap: 6px; min-width: 0; overflow: hidden; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 /* ---------- Motion (unified single source of truth) ----------
    应用内 CONFIG「减少动态」同步至 <html data-dsh-motion="reduced">，作为全应用统一开关；
    Windows 系统开启减少动画时默认仍保留 Tavern 动效，并保留宿主思考微光，仅在用户开启应用内减少动态时关闭。 */
@@ -1338,11 +1115,6 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 }
 body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) { color-scheme: dark; }
 /* Folding: section chevrons, folded roster cards, portrait groups */
-.fork-bubble-settings .fork-section-fold, .fork-bubble-settings .fork-card-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px 0 -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
-.fork-bubble-settings .fork-card-fold { width: 28px; height: 28px; margin: 0; }
-.fork-section-fold .fork-icon, .fork-card-fold .fork-icon, .fork-portrait-group-head > .fork-icon { transition: transform .15s; }
-.fork-section-fold[aria-expanded="false"] .fork-icon, .fork-card-fold[aria-expanded="false"] .fork-icon, .fork-portrait-group-head[aria-expanded="false"] > .fork-icon { transform: rotate(-90deg); }
-.fork-bubble-settings .fork-section-fold:hover, .fork-bubble-settings .fork-card-fold:hover { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-voice-option-badge.is-portrait { border-radius: 12px; background: color-mix(in srgb, var(--fork-accent) 10%, var(--fork-surface)); box-shadow: 0 0 0 1px var(--fork-hairline); }
 .fork-voice-option-badge.is-portrait img { object-position: top; }
 /* Foldable sections: whole header toggles; folded sections show only the header */
@@ -1353,33 +1125,6 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-bubble-section-head[aria-expanded="false"] .fork-fold-chevron { transform: rotate(-90deg); }
 .fork-bubble-section.is-folded > :not(.fork-bubble-section-head) { display: none !important; }
 .fork-bubble-section.is-folded { padding-bottom: 2px; }
-.fork-pack-head { display: grid; gap: 8px; min-width: 0; }
-.fork-pack-head-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
-.fork-pack-title { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-accent); font: 600 11px/1.3 var(--fork-font-ui); letter-spacing: .04em; }
-.fork-pack-action { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; transition: background .15s var(--fork-ease), color .15s var(--fork-ease), border-color .15s var(--fork-ease); }
-.fork-pack-action:hover, .fork-pack-action[aria-expanded="true"] { border-color: color-mix(in srgb, var(--fork-accent) 45%, transparent); background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-pack-import { display: grid; gap: 10px; padding: 10px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius-lg); background: var(--fork-surface); }
-.fork-pack-items { display: grid; gap: 12px; max-height: 360px; overflow: auto; padding-right: 2px; }
-.fork-pack-kind { display: grid; gap: 6px; }
-.fork-pack-kind-head { display: flex; align-items: center; justify-content: space-between; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-pack-kind-head b { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
-.fork-pack-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
-.fork-pack-item { position: relative; display: grid; justify-items: center; gap: 4px; min-width: 0; padding: 6px 4px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: transparent; color: var(--fork-ink-2); font: 11.5px/1.25 var(--fork-font-ui); cursor: pointer; transition: border-color .15s var(--fork-ease), background .15s var(--fork-ease); }
-.fork-pack-item:hover { background: var(--fork-hover); }
-.fork-pack-item.is-on { border-color: var(--fork-accent); background: var(--fork-accent-soft); color: var(--fork-ink); }
-.fork-pack-item img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; object-position: 50% 20%; border-radius: 5px; background: var(--fork-surface-2); }
-.fork-pack-item span { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fork-pack-check { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
-.fork-pack-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-.fork-pack-run:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-pack-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.fork-pack-action:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-pack-dialog { gap: 8px; }
-.fork-pack-dialog-head { display: flex; align-items: center; gap: 8px; min-width: 0; color: var(--fork-ink); font-size: var(--fork-fs-body); }
-.fork-pack-dialog-head b { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fork-pack-dialog-head span { margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-pack-counts { margin: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-.fork-pack-body { margin: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-body); line-height: 1.6; }
 /* ---------- 卡片脚本 tab ---------- */
 .fork-scripts-tab { display: grid; gap: 12px; padding: 14px 16px; font-family: var(--fork-font-ui); }
 .fork-scripts-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -1401,9 +1146,6 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-scripts-name small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 .fork-scripts-row.is-off .fork-scripts-icon { background: var(--fork-hover); color: var(--fork-ink-3); }
 .fork-scripts-row.is-off .fork-scripts-name b { color: var(--fork-ink-2); }
-.fork-static-scale { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.fork-static-scale input { flex: 1; max-width: 220px; accent-color: var(--fork-accent); }
-.fork-static-scale b { min-width: 3em; color: var(--fork-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 /* ---------- 回到最新 jump-to-latest (jump-latest.js) ---------- */
 /* One control for the chat page and the backlog: a 36px disc that pops in only while scrolled away from the newest
    content. Hidden = visibility:hidden (no tab stop). `is-chat` paints from --fork-*, `is-stage` from the stage skin. */
@@ -1414,110 +1156,25 @@ body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu
 .fork-jump-latest.is-chat { background: var(--fork-raised, var(--fork-surface)); color: var(--fork-ink); box-shadow: 0 0 0 1px var(--fork-hairline), 0 4px 14px color-mix(in srgb, var(--fork-ink) 14%, transparent); }
 .fork-jump-latest.is-chat:hover { background: color-mix(in srgb, var(--fork-ink) 6%, var(--fork-raised, var(--fork-surface))); }
 .fork-jump-latest.is-chat:focus-visible { outline: var(--fork-focus); outline-offset: 2px; }
-.fork-director-rules-text { width: 100%; box-sizing: border-box; min-height: 150px; padding: 10px 12px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius); background: var(--fork-raised, var(--fork-surface)); color: var(--fork-ink); font: 12.5px/1.65 var(--fork-font-ui); resize: vertical; }
-.fork-director-rules-text:focus { outline: 2px solid color-mix(in srgb, var(--fork-accent) 45%, transparent); outline-offset: 1px; }
 /* @stage-theme-slot */
 /* Dialogs over the game (card picker, opening preparation): skins may make the surface colour translucent;
    paint it over an opaque base so what is behind never shows through. */
 .dsh-tavern-card-picker, .dsh-tavern-card-picker .dsh-tavern-greeting-preview {
   background-image: linear-gradient(var(--fork-surface), var(--fork-surface)), linear-gradient(Canvas, Canvas);
 }
-.dsh-tavern-card-picker .dsh-tavern-card-picker-foot, .dsh-tavern-card-picker > :last-child:not(.dsh-tavern-greeting-preview) { background-color: transparent; }
+.dsh-tavern-card-picker > :last-child:not(.dsh-tavern-greeting-preview) { background-color: transparent; }
 /* ---------- Asset libraries ---------- */
 /* Source badge on library items: subtle, read-only marker */
-.fork-asset-badge { flex: none; padding: 0 6px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: var(--fk-current-hover, var(--fork-hover, Canvas)); color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; }
-.fork-bg-thumb .fork-asset-badge { position: absolute; top: 6px; left: 6px; width: auto; padding: 0 6px; border: 0; background: var(--fk-current-mediaChip, #16141c); color: rgb(255 255 255 / .9); font-size: 10px; text-align: center; }
-.fork-bg-thumb em ~ .fork-asset-badge { top: 27px; }
 .fork-bubble-settings .fork-bg-thumb.is-library { cursor: zoom-in; }
-.fork-bubble-settings .fork-music-main.is-readonly { cursor: default; }
-.fork-music-row.is-library .fork-music-main b { font-weight: 500; }
 /* Worldview row and 素材来源 block in 舞台模式 */
-.fork-worldview { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fork-worldview .fork-stage-select { min-width: 140px; }
-.fork-worldview .fork-bubble-icon-button[aria-expanded="true"] { background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-asset-sources { display: grid; gap: 6px; min-width: 0; }
-.fork-bubble-section-head.fork-asset-sources-head { display: grid; grid-template-columns: var(--fork-stage-label-w, 6.4em) minmax(0, 1fr) auto; gap: 10px; min-height: 30px; }
-.fork-asset-sources-summary { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-asset-source-list { display: grid; padding: 2px 10px; border: 1px solid var(--fork-hairline); border-radius: var(--fork-radius-lg); background: var(--fork-surface); }
-.fork-asset-source { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; min-height: 32px; padding: 4px 0; }
-.fork-asset-source + .fork-asset-source { border-top: 1px solid var(--fork-hairline); }
-.fork-asset-source-name { flex: 0 0 4.6em; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.fork-asset-source-count { margin-left: auto; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; }
-.fork-asset-source-count.is-warning { color: #d9942a; }
-.fork-asset-source-count.is-muted { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
-.fork-asset-source.is-off .fork-asset-source-name { color: var(--fork-ink-3); }
 /* 本卡 / 素材库 switches: pills that fill with the accent when on */
-.fork-bubble-settings .fork-asset-chip { display: inline-flex; flex: none; align-items: center; gap: 4px; height: 24px; margin: 0; padding: 0 9px 0 7px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-3); font: 500 11.5px/1 var(--fork-font-ui); white-space: nowrap; cursor: pointer; }
-.fork-bubble-settings .fork-asset-chip:hover { background: var(--fork-hover); color: var(--fork-ink-2); }
-.fork-bubble-settings .fork-asset-chip.is-on { border-color: color-mix(in srgb, var(--fork-accent) 40%, transparent); background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-bubble-settings .fork-asset-chip:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-bubble-settings select.fork-asset-source-library:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-bubble-settings select.fork-asset-source-library { width: auto; max-width: 13em; height: 26px; padding: 0 22px 0 8px; font-size: var(--fork-fs-meta); }
-.fork-director-note-input { box-sizing: border-box; width: 100%; padding: 5px 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.5 var(--fork-font-ui); resize: vertical; }
-input.fork-director-note-input { height: 30px; padding-block: 0; }
-.fork-director-note-input::placeholder { color: var(--fork-ink-3); font-style: italic; color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
 /* Sound and look lists */
-.fork-asset-group { display: grid; gap: 2px; min-width: 0; }
-.fork-asset-group-head { display: flex; align-items: baseline; gap: 6px; padding: 2px 4px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-weight: 600; }
-.fork-asset-main { display: flex; flex: 1; align-items: baseline; gap: 8px; min-width: 0; padding: 4px 2px; }
-.fork-asset-main b { flex: none; color: var(--fork-ink); font: 600 12.5px/1.3 var(--fork-font-ui); }
-.fork-asset-main small { min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
-.fork-asset-row { min-height: 30px; }
-.fork-asset-row > .fork-asset-main:first-child { padding-left: 6px; }
-.fork-asset-tag { flex: none; padding: 0 5px; border-radius: 4px; background: var(--fork-accent-soft); color: var(--fork-accent); font: 500 10.5px/1.6 var(--fork-font-ui); }
-.fork-asset-id { flex: none; color: var(--fork-ink-3); font: 11px/1.4 var(--fork-font-mono, ui-monospace, monospace); }
-.fork-asset-note-editor { display: grid; gap: 6px; margin: 2px 0 6px; padding: 8px 10px; border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--fork-surface); }
 /* ---------- 对话气泡 settings: 简单 / 高级 (bubble-modes.js) ---------- */
-.fork-bubble-settings-head .fork-mode-switch { flex: none; }
-.fork-mode-switch, .fork-segmented { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; border-radius: 999px; background: var(--fork-hover); }
-.fork-bubble-settings .fork-mode-switch button, .fork-bubble-settings .fork-segmented button { min-width: 3.4em; height: 24px; margin: 0; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); white-space: nowrap; cursor: pointer; transition: background .15s var(--fork-ease), color .15s var(--fork-ease); }
-.fork-bubble-settings .fork-mode-switch button:hover:not(.is-on), .fork-bubble-settings .fork-segmented button:hover:not(.is-on) { color: var(--fork-ink); }
-.fork-bubble-settings .fork-mode-switch button.is-on, .fork-bubble-settings .fork-segmented button.is-on { background: var(--fork-accent-fill); color: var(--fork-on-accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
-.fork-bubble-settings .fork-mode-switch button:focus-visible, .fork-bubble-settings .fork-segmented button:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-settings-simple, .fork-settings-advanced { display: grid; gap: 12px; min-width: 0; }
 /* One label column for every row in both modes (对话 / 舞台与素材 / 角色与配音): fits the longest label (5 characters + its 「?」). */
-.fork-settings-simple, .fork-settings-advanced { --fork-set-label-w: 7.4em; }
-.fork-settings-group { display: grid; gap: 2px; min-width: 0; padding: 8px 12px 10px; border: 1px solid var(--fork-hairline); border-radius: 14px; background: var(--dsw-alias-bg-layer-1, transparent); }
-.fork-settings-group-title { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; color: var(--fork-ink-3); font: 600 11px/1.6 var(--fork-font-ui); letter-spacing: .06em; }
-.fork-settings-group.fork-bubble-section > .fork-bubble-section-head { margin-bottom: 2px; }
-.fork-settings-group > .fork-bubble-section { padding: 6px 0 2px; border-top: 1px solid var(--fork-hairline); }
-.fork-set-row { display: grid; grid-template-columns: var(--fork-set-label-w, 8.6em) minmax(0, 1fr); align-items: center; column-gap: 10px; row-gap: 4px; min-width: 0; min-height: 36px; padding: 4px 0; }
-.fork-set-row + .fork-set-row, .fork-stage-bg-grid + .fork-set-row { border-top: 1px dashed color-mix(in srgb, var(--fork-hairline) 80%, transparent); }
-.fork-set-row.is-wide { align-items: start; }
-.fork-set-row.is-wide > .fork-set-label { padding-top: 5px; }
-.fork-set-label { display: inline-flex; align-items: center; gap: 5px; min-width: 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; }
-.fork-set-label > .fork-icon { flex: none; color: var(--fork-accent); }
 /* Box styles wrap as whole pills on a narrow sidebar instead of squeezing their names onto two lines. */
-.fork-set-control > .fork-stage-themes { flex-wrap: wrap; }
-.fork-set-control .fork-stage-theme b { white-space: nowrap; }
 /* 演出规则 summary: on a narrow sidebar the snippet and 编辑 drop to a second line instead of overflowing the card. */
-.fork-set-control > .fork-stage-summary { flex: 1 1 auto; flex-wrap: wrap; row-gap: 4px; }
-.fork-set-control > .fork-stage-summary > .fork-stage-summary-text { flex: 1 1 0; min-width: 4em; }
-.fork-set-label .fork-help-tip { margin-left: 1px; }
-.fork-set-control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.fork-set-row > .dsh-tavern-settings-switch { justify-self: end; }
-.fork-set-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
-:is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open { display: inline-flex; align-items: center; gap: 5px; height: 26px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); white-space: nowrap; cursor: pointer; }
-:is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open:hover:not(:disabled) { border-color: color-mix(in srgb, var(--fork-accent) 45%, transparent); background: var(--fork-accent-soft); color: var(--fork-accent); }
-:is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-partial { margin-right: 6px; padding: 0 6px; border-radius: 999px; background: color-mix(in srgb, #d9942a 18%, var(--fk-current-bgSolid, Canvas)); color: #b8761a; font: 600 10.5px/1.6 var(--fork-font-ui); font-style: normal; }
 /* 角色: a row of small avatars */
-.fork-avatar-row { display: flex; flex-wrap: wrap; gap: 8px 6px; min-width: 0; padding: 2px 0; }
-.fork-bubble-settings .fork-avatar-chip { display: grid; justify-items: center; gap: 3px; width: 52px; margin: 0; padding: 2px 0; border: 0; border-radius: 10px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
-.fork-bubble-settings .fork-avatar-chip:hover { background: var(--fork-hover); }
-.fork-bubble-settings .fork-avatar-chip:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-avatar-chip-face { position: relative; display: grid; place-items: center; width: 40px; height: 40px; }
-.fork-avatar-chip .fork-bubble-avatar { width: 40px; height: 40px; border-radius: 50%; font-size: var(--fork-fs-body); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bubble-color) 50%, transparent); }
-.fork-avatar-chip.is-add .fork-avatar-chip-face { border: 1.5px dashed var(--fork-hairline); border-radius: 50%; color: var(--fork-ink-3); }
-.fork-avatar-chip.is-add:hover .fork-avatar-chip-face { border-color: var(--fork-accent); color: var(--fork-accent); }
-.fork-avatar-chip-name { max-width: 100%; overflow: hidden; font-size: var(--fork-fs-meta); line-height: 1.3; white-space: nowrap; text-overflow: ellipsis; }
-.fork-avatar-dot { position: absolute; top: 0; right: 0; width: 9px; height: 9px; border-radius: 50%; background: #e0704f; box-shadow: 0 0 0 2px var(--fork-surface); }
-.fork-avatar-chip.is-offstage .fork-bubble-avatar { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.6); }
-.fork-avatar-chip.is-offstage .fork-avatar-chip-name { color: var(--fork-ink-3); }
-.fork-avatar-badge { position: absolute; bottom: -3px; left: 50%; padding: 0 4px; transform: translateX(-50%); border-radius: 999px; background: var(--fork-ink-2); color: var(--fork-surface); font: 600 8.5px/1.5 var(--fork-font-ui); font-style: normal; white-space: nowrap; }
 /* 舞台 rows (advanced) */
-.fork-stage-summary { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.fork-stage-summary-text { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink-3); font-size: 12px; white-space: nowrap; text-overflow: ellipsis; }
 .fork-bubble-settings .fork-bubble-link > .fork-icon { margin-right: 3px; }
 
 /* ---------- The settings modal (modal.js) ---------- */
@@ -1548,30 +1205,21 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
 .fork-modal-close:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 .fork-modal-main { display: flex; flex: 1 1 auto; min-height: 0; }
 .fork-modal-nav { display: flex; flex: none; flex-direction: column; gap: 8px; box-sizing: border-box; width: 220px; padding: 12px 10px; overflow-y: auto; border-right: 1px solid var(--fork-hairline); background: color-mix(in srgb, var(--fork-ink) 3%, var(--fk-current-bgSolid, Canvas)); }
-.fork-modal-nav-tools { display: flex; align-items: center; gap: 4px; padding: 0 2px 4px; }
-.fork-modal-nav .fork-bubble-icon-button { display: inline-grid; flex: none; place-items: center; width: 28px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
-.fork-modal-nav .fork-bubble-icon-button:hover:not(:disabled) { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-modal-nav-list { display: grid; gap: 2px; }
 .fork-modal-nav-item { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 36px; margin: 0; padding: 4px 8px; border: 0; border-radius: 9px; background: transparent; color: var(--fork-ink-2); font: 500 13px/1.3 var(--fork-font-ui); text-align: left; cursor: pointer; }
 .fork-modal-nav-item:hover { background: var(--fork-hover); color: var(--fork-ink); }
 .fork-modal-nav-item.is-current { background: var(--fork-accent-soft); color: var(--fork-accent); font-weight: 600; }
 .fork-modal-nav-item:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; }
 .fork-modal-nav-item > .fork-icon { flex: none; }
-.fork-modal-nav-item.is-dim .fork-modal-nav-avatar { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.6); }
 .fork-modal-nav-label { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fork-modal-nav-badge { flex: none; max-width: 7em; overflow: hidden; padding: 0 6px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-modal-nav-sep { margin: 8px 8px 2px; color: var(--fork-ink-3); font: 600 10.5px/1.4 var(--fork-font-ui); letter-spacing: .08em; }
-.fork-modal-nav-avatar { position: relative; flex: none; }
-.fork-modal-nav-avatar .fork-bubble-avatar { width: 26px; height: 26px; border-radius: 50%; font-size: 11px; }
-.fork-modal-nav-avatar.has-dot::after { content: ""; position: absolute; top: -1px; right: -1px; width: 8px; height: 8px; border-radius: 50%; background: #e0704f; box-shadow: 0 0 0 2px var(--fork-surface); }
 .fork-modal-body.fork-bubble-settings { flex: 1 1 auto; min-width: 0; min-height: 0; padding: 16px 22px 28px; overflow-y: auto; overscroll-behavior: contain; }
 .fork-modal-body > .fork-bubble-section, .fork-modal-body .fork-modal-section { padding: 0; border: 0; }
 .fork-modal-section + .fork-modal-section { margin-top: 10px; padding-top: 12px !important; border-top: 1px solid var(--fork-hairline) !important; }
 .fork-modal-section > .fork-bubble-section-head > strong { align-items: center; font-size: 13.5px; }
 .fork-modal-section > .fork-bubble-section-head > strong > .fork-icon { color: var(--fork-accent); }
 .fork-modal-section { display: grid; gap: 10px; }
-.fork-format-modal { width: min(80vw, 900px); }
-.fork-format-modal .fork-bubble-preview pre { max-height: none; margin: 0; white-space: pre-wrap; font: 12px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
 @media (max-width: 720px) {
   .fork-modal { width: 96vw; height: 92vh; }
 }
@@ -1587,41 +1235,9 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
   .dsh-tavern-candidate-shortcut-chip, .dsh-tavern-candidate-shortcut-action { min-height: 32px; }
 }
 /* Characters modal: the editor */
-.fork-character-editor { display: grid; gap: 14px; min-width: 0; }
-.fork-character-id { display: flex; align-items: flex-start; gap: 14px; min-width: 0; padding-bottom: 12px; border-bottom: 1px solid var(--fork-hairline); }
-.fork-character-id .fork-bubble-avatar { width: 72px; height: 72px; font-size: 22px; }
-.fork-character-fields { display: grid; flex: 1 1 auto; gap: 6px; min-width: 0; }
-.fork-character-editor input:not([type]) { box-sizing: border-box; min-width: 0; margin: 0; border: 1px solid transparent; border-radius: 6px; background: transparent; color: var(--fork-ink); font: inherit; }
-.fork-character-editor input:not([type]):hover { border-color: var(--fork-hairline); }
-.fork-character-editor input:not([type]):focus { border-color: var(--fork-accent); background: var(--dsw-specific-input-major, transparent); outline: none; }
-.fork-character-editor .fork-bubble-name-input { flex: 0 1 12em; height: 32px; padding: 0 6px; font-size: 16px; font-weight: 650; }
-.fork-character-editor .fork-bubble-alias input { flex: 1; height: 26px; padding: 0 4px; color: var(--fork-ink-3); font: inherit; }
-.fork-character-editor .fork-bubble-note-input { height: 30px; padding: 0 8px; border-color: var(--fork-hairline) !important; font-size: var(--fork-fs-meta); }
-.fork-offstage { display: flex; align-items: center; gap: 6px; }
-.fork-offstage label { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink); font-size: var(--fork-fs-meta); cursor: pointer; }
-.fork-offstage input { width: 15px; height: 15px; margin: 0; accent-color: var(--fork-accent); }
-.fork-character-editor .fork-bubble-moods { max-width: 640px; }
 /* Assets modal: modules × sources grid */
-.fork-source-quick { margin-bottom: 4px; }
-.fork-source-grid { width: 100%; border-collapse: collapse; font-size: var(--fork-fs-body); }
-.fork-source-grid th, .fork-source-grid td { padding: 7px 10px; border-bottom: 1px solid var(--fork-hairline); text-align: center; white-space: nowrap; }
-.fork-source-grid tbody tr:last-child > * { border-bottom: 0; }
-.fork-source-grid thead th { position: sticky; top: 0; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink-2); font-weight: 600; }
-.fork-source-grid thead th small { display: block; color: #b8761a; font-size: 10px; font-weight: 500; }
-.fork-source-grid th[scope="row"], .fork-source-grid thead th:first-child { text-align: left; color: var(--fork-ink); }
-.fork-source-grid .is-card { color: var(--fork-accent); }
-.fork-source-grid tr.is-off th[scope="row"] { color: var(--fork-ink-3); }
-.fork-bubble-settings .fork-source-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 40px; height: 26px; margin: 0; padding: 0 7px; border: 1px solid var(--fork-hairline); border-radius: 8px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
-.fork-bubble-settings .fork-source-toggle:hover { border-color: color-mix(in srgb, var(--fork-accent) 40%, transparent); color: var(--fork-accent); }
-.fork-bubble-settings .fork-source-toggle.is-on { border-color: transparent; background: var(--fork-accent-fill); color: var(--fork-on-accent); }
-.fork-bubble-settings .fork-source-toggle:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-source-toggle small { font: 500 10.5px/1 var(--fork-font-ui); color: inherit; }
-.fork-source-count { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-align: right !important; }
-.fork-source-count.is-warning { color: #d9942a; }
-.fork-source-count.is-muted { color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); }
-.fork-modal-body .fork-director-rules-text { box-sizing: border-box; width: 100%; min-height: 0; padding: 10px 12px; border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.65 var(--dsw-font-mono, ui-monospace, monospace); resize: vertical; }
 /* Native select popups follow the page scheme, not the dark modal: give options the modal's colors. */
-.fork-modal select option, .fork-modal select optgroup, select.fork-stage-select option, select.fork-stage-select optgroup { background-color: var(--dsw-alias-bg-layer-1, var(--fork-surface)); color: var(--fork-ink); }
+.fork-modal select option, .fork-modal select optgroup { background-color: var(--dsw-alias-bg-layer-1, var(--fork-surface)); color: var(--fork-ink); }
 .fork-modal select optgroup { color: var(--fork-ink-3); }
 /* Worldbook-style lamps in 本轮输入 → 素材清单. */
 .fork-lamp { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--lamp, var(--fork-ink-3)); box-shadow: 0 0 0 2px color-mix(in srgb, var(--lamp, transparent) 22%, transparent); }
@@ -1636,7 +1252,6 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
 .fork-catalogue-legend > span:not(.fork-catalogue-summary) { display: inline-flex; align-items: center; gap: 6px; }
 .fork-catalogue-legend b { color: var(--fork-ink); font-weight: 600; }
 .fork-catalogue-legend small { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-catalogue-legend .fork-catalogue-summary { flex-basis: 100%; color: var(--fork-ink-3); }
 /* Chat: host surfaces may be glass (a frosted skin's bg tokens are ~20% alpha), so every paint comes from the validated
    surface table (popover level, resolved from the host on body): opaque panel, solid row states, an on-accent play glyph
    and an accent hover that keeps it at 4.5:1. */
@@ -1712,16 +1327,7 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
 .fork-bg-panel .fork-empty button.fork-empty-action { color: var(--bgm-accent); }
 .fork-bg-panel .fork-empty button.fork-empty-action:hover:not(:disabled) { background: var(--bgm-hover); }
 /* Character editor: 配音语言 beside the voice binding */
-.fork-voice-lang-pick { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-bubble-settings .fork-voice-lang-pick select { height: 28px; }
 /* Voice library: Azure voice editor (fork-voice-azure.js) */
-.fork-azure-editor { display: grid; gap: 8px; padding-top: 8px; border-top: 1px dashed var(--fork-hairline); }
-.fork-azure-slider { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) 3.6em; align-items: center; gap: 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
-.fork-azure-slider input[type="range"] { width: 100%; accent-color: var(--fork-accent); }
-.fork-azure-slider b { color: var(--fork-ink); font: 600 12px/1 var(--fork-font-ui); text-align: right; font-variant-numeric: tabular-nums; }
-.fork-azure-preview { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.fork-bubble-settings .fork-azure-preview input { flex: 1 1 auto; box-sizing: border-box; min-width: 0; height: 28px; padding: 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, transparent); color: var(--fork-ink); font: 12.5px/1.4 var(--fork-font-ui); }
-.fork-azure-preview .dsh-tavern-btn { display: inline-flex; align-items: center; gap: 4px; }
 
 /* ---------- Floating panels (FloatingPanel in settings-ui.js) ----------
    Rendered into <body> with fixed viewport coordinates from the trigger: above modals and their nav,
@@ -1735,22 +1341,8 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-popover.fork-help-tip-body { z-index: 2210; max-width: min(300px, calc(100vw - 16px)); overflow: visible; pointer-events: none; animation: fork-voice-menu-in .12s ease-out; }
 
 /* 高级 → 对白提示词 / 差分 */
-.fork-set-state { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11.5px/1 var(--fork-font-ui); }
-.fork-set-state.is-custom { background: var(--fork-accent-soft); color: var(--fork-accent); }
-.fork-set-warn { display: inline-flex; align-items: center; color: #b8761a; font: 500 11.5px/1.3 var(--fork-font-ui); white-space: nowrap; }
-.fork-emotion-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
 /* Builtin and card emotions are the same filled pill (see .ap-chip: surface-table chip ink, 4.5:1); only ＋ is outlined. */
-.fork-emotion-chip { display: inline-flex; align-items: center; height: 22px; box-sizing: border-box; padding: 0 8px; border: 1px solid color-mix(in srgb, var(--mood-color, var(--fork-ink-3)) 45%, var(--fk-current-bgSolid, Canvas)); border-radius: 999px; background: color-mix(in srgb, var(--mood-color, var(--fork-ink-3)) 14%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, var(--mood-color, var(--fork-ink-2)) var(--fk-current-chipInk, 62%), var(--fk-current-fg, var(--fork-ink))); font: 500 11.5px/1 var(--fork-font-ui); white-space: nowrap; }
-.fork-bubble-settings .fork-emotion-chip.is-custom { margin: 0; cursor: pointer; }
-.fork-bubble-settings .fork-emotion-chip.is-custom:hover { border-color: var(--mood-color, var(--fork-accent)); }
-.fork-bubble-settings .fork-emotion-add { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0; padding: 0; border: 1px dashed var(--fork-hairline); border-radius: 50%; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
-.fork-bubble-settings .fork-emotion-add:hover:not(:disabled) { border-color: var(--fork-accent); color: var(--fork-accent); }
-.fork-bubble-settings .fork-emotion-add:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-bubble-settings :is(.fork-emotion-chip.is-custom, .fork-emotion-add):focus-visible { outline: 2px solid var(--mood-color, var(--fork-accent)); outline-offset: 1px; }
-.fork-emotion-modal { width: min(440px, 94vw); height: auto; min-height: 0; }
-.fork-emotion-modal .fork-modal-body { overflow: visible; }
-.fork-emotion-form { display: grid; gap: 4px; --fork-set-label-w: 7.4em; }
-.fork-emotion-form .fork-bubble-tools { margin-top: 8px; }
 /* 「对白提示词」 modal: a flat list of sections, each one heading row (disclosure + label, 「?」 right after the label,
    tags, right-aligned actions) plus its content, separated by hairlines. No card frames; (inline-field
    sweep): no boxed fields either — 插入位置 is label + value rows, the text areas sit on an underline; only the full-text
@@ -1795,98 +1387,20 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 @media (max-width: 560px) { .fork-prompt-block-text { padding-left: 0; } }
 .fork-bubble-settings .fork-prompt-template { min-height: 26vh; font: 12px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
 .fork-prompt-preview { box-sizing: border-box; max-height: 60vh; margin: 0; padding: 0; overflow: auto; border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--fork-surface, Canvas); color: var(--fork-ink); white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
-.fork-prompt-modal .fork-modal-body > .fork-bubble-tools { margin-top: 12px; }
 /* Custom mood slots: a small dashed ring marks them (the colour stays neutral). */
-.fork-bubble-mood-slot.is-custom .fork-bubble-mood-thumb, .fork-static-slot.is-custom .fork-static-pick { border-style: dashed; }
-.fork-bubble-mood-slot.is-custom .fork-bubble-mood-label::after, .fork-voice-slot.is-custom .fork-voice-slot-label::after, .fork-static-slot.is-custom > span::after { content: "*"; margin-left: 1px; color: var(--fork-ink-3); }
-.fork-character-editor .fork-bubble-moods { grid-template-columns: repeat(auto-fill, minmax(56px, 1fr)); }
-.fork-character-note { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fork-character-note .fork-bubble-note-input { flex: 1 1 auto; min-width: 0; }
 
 /* 素材库 / 角色 (bubble-modals.js): the 「素材库」 icon button beside a row, empty states, 头像 */
-:is(.fork-bubble-settings, .fork-modal-nav) .fork-set-open.is-icon { justify-content: center; width: 26px; padding: 0; }
-.fork-modal-empty { display: grid; justify-items: center; gap: 10px; padding: 48px 16px; color: var(--fork-ink-2); text-align: center; }
-.fork-modal-empty > strong { font-size: 13.5px; font-weight: 600; }
-.fork-modal-empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-accent); }
-.fork-modal-empty .dsh-tavern-btn { display: inline-flex; align-items: center; gap: 5px; }
-.fork-avatar-assets { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
-.fork-bubble-settings .fork-avatar-asset { display: grid; justify-items: center; gap: 4px; min-width: 0; margin: 0; padding: 10px 6px 8px; border: 1px solid var(--fork-hairline); border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink); cursor: pointer; }
-.fork-bubble-settings .fork-avatar-asset:hover { border-color: color-mix(in srgb, var(--fork-accent) 45%, var(--fork-hairline)); background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-bubble-settings .fork-avatar-asset:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.fork-avatar-asset-face { position: relative; display: grid; place-items: center; width: 52px; height: 52px; }
-.fork-avatar-asset .fork-bubble-avatar { width: 52px; height: 52px; border-radius: 50%; font-size: 17px; box-shadow: 0 0 0 2px color-mix(in srgb, var(--bubble-color) 50%, transparent); }
-.fork-avatar-asset > b { max-width: 100%; overflow: hidden; font-size: var(--fork-fs-body); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-.fork-avatar-asset-count { color: var(--fork-ink-2); font: 500 11px/1.3 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
 /* 素材库 → 「＋ 添加」 (fork-asset-add.js): 本地导入 / 从链接下载 */
-.fork-asset-add { display: inline-flex; flex: none; margin-left: auto; }
-.fork-bubble-section-head > .fork-asset-add ~ .fork-asset-add, .fork-bubble-section-head > .fork-voice-health + .fork-asset-add { margin-left: 0; }
-:is(.fork-bubble-settings, .fork-modal-nav) .fork-asset-add-button { gap: 4px; padding: 0 8px 0 9px; }
-.fork-popover.fork-asset-add-menu { padding: 6px; border: 1px solid var(--fork-hairline); border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); box-shadow: 0 12px 34px rgb(0 0 0 / .22); }
-.fork-asset-add-list { display: grid; gap: 1px; }
-.fork-asset-add-item { display: flex; align-items: center; gap: 4px; padding-right: 4px; }
-.fork-asset-add-item > button { display: flex; flex: 1 1 auto; align-items: center; gap: 8px; min-height: 32px; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--fork-ink); font: 500 12.5px/1.2 var(--fork-font-ui); text-align: left; cursor: pointer; }
-.fork-asset-add-item > button:hover:not(:disabled), .fork-asset-add-item > button:focus-visible { background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); outline: none; }
-.fork-asset-add-item > button > .fork-icon { flex: none; color: var(--fork-accent); }
-.fork-asset-add-item > button:disabled { color: var(--fork-ink-3); cursor: default; }
-.fork-asset-add-item > button:disabled > .fork-icon { color: inherit; }
-.fork-asset-add-sep { height: 1px; margin: 4px 6px; background: var(--fork-hairline); }
-.fork-asset-url { display: grid; gap: 8px; width: min(360px, calc(100vw - 32px)); padding: 4px; }
-.fork-asset-url-head { display: flex; align-items: center; gap: 6px; }
-.fork-asset-url-head b { font-size: var(--fork-fs-body); }
-.fork-popover .fork-asset-url-back { display: inline-grid; place-items: center; width: 24px; height: 24px; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-2); cursor: pointer; }
-.fork-asset-url-back .fork-icon { transform: rotate(90deg); }
-.fork-popover .fork-asset-url-input, .fork-popover .fork-asset-url-fields select { box-sizing: border-box; width: 100%; height: 30px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 8px; background-color: Canvas; background-image: linear-gradient(var(--dsw-specific-input-major, transparent), var(--dsw-specific-input-major, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink); font: 12.5px/1 var(--fork-font-ui); }
-.fork-popover .fork-asset-url-input:focus { border-color: var(--fork-accent); outline: none; }
-.fork-asset-url-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.fork-popover .fork-segmented { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-popover .fork-segmented button { height: 24px; margin: 0; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-popover .fork-segmented button.is-on { background: var(--fork-accent-fill); color: var(--fork-on-accent); }
-.fork-popover .fork-segmented button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
 .fork-popover .fork-bubble-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .fork-popover .dsh-tavern-btn { display: inline-flex; align-items: center; gap: 5px; }
 .fork-popover .fork-bubble-note { margin: 0; font-size: var(--fork-fs-meta); }
 .fork-popover .fork-bubble-note.is-error { color: #c4513a; }
-.fork-asset-url-progress { display: inline-flex; align-items: center; gap: 6px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
 /* 素材库 → 配音: providers → presets (fork-voice-providers.js) */
-.fork-voice-providers { display: grid; gap: 12px; min-width: 0; }
-.fork-voice-provider { display: grid; gap: 8px; padding: 8px 12px 10px !important; border: 1px solid var(--fork-hairline) !important; border-radius: 12px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-voice-provider > .fork-bubble-section-head > strong { display: inline-flex; align-items: center; gap: 7px; }
-.fork-provider-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--fork-ink-3); }
-.fork-provider-dot[data-state="ready"] { background: #3aa66a; box-shadow: 0 0 0 3px color-mix(in srgb, #3aa66a 22%, transparent); }
-.fork-provider-dot[data-state="error"] { background: #d0533b; box-shadow: 0 0 0 3px color-mix(in srgb, #d0533b 22%, transparent); }
-.fork-provider-dot:is([data-state="unconfigured"], [data-state="loading"]) { background: #d9942a; }
-.fork-provider-kind { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-provider-state { margin-left: auto; padding: 0 8px; border-radius: 999px; background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink-2); font: 500 11px/1.8 var(--fork-font-ui); }
-.fork-provider-state[data-state="ready"] { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #3aa66a 14%, transparent), color-mix(in srgb, #3aa66a 14%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #2f8a57; }
-.fork-provider-state[data-state="error"] { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #d0533b 14%, transparent), color-mix(in srgb, #d0533b 14%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #b8452f; }
-.fork-provider-state:is([data-state="unconfigured"], [data-state="loading"]) { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #d9942a 16%, transparent), color-mix(in srgb, #d9942a 16%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #a86c14; }
-.fork-voice-provider-tools, .fork-voice-provider-foot { display: flex; align-items: center; gap: 8px; }
-.fork-voice-provider-foot { padding-top: 4px; }
-.fork-voice-langs { display: inline-flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
-.fork-lang-chip { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 999px; background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-accent); font: 500 10.5px/1 var(--fork-font-ui); white-space: nowrap; }
-.fork-lang-chip.is-soft { background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-ink-2); }
-.fork-voice-entry.is-preset .fork-voice-option-text { display: grid; }
-.fork-provider-modal, .fork-preset-modal { width: min(560px, 94vw); height: auto; min-height: 0; max-height: 90vh; }
-.fork-provider-form, .fork-preset-form, .fork-preset-params { display: grid; gap: 4px; --fork-set-label-w: 8em; }
-.fork-provider-form .fork-bubble-tools, .fork-preset-form .fork-bubble-tools { margin-top: 10px; }
-.fork-secret-state { letter-spacing: .04em; background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-secret-state.is-cleared { background-color: Canvas; background-image: linear-gradient(color-mix(in srgb, #d0533b 14%, transparent), color-mix(in srgb, #d0533b 14%, transparent)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: #b8452f; }
-.fork-bubble-settings .fork-danger { color: #b8452f; }
 .fork-bubble-note.is-ok { color: #2f8a57; }
-.fork-preset-tabs { justify-self: start; margin-bottom: 6px; }
-.fork-preset-catalog { display: grid; gap: 2px; max-height: 40vh; margin: 6px 0; overflow-y: auto; padding: 2px; border: 1px solid var(--fork-hairline); border-radius: 10px; background-color: Canvas; background-image: linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-bubble-settings .fork-preset-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0; padding: 6px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--fork-ink); font: 13px/1.3 var(--fork-font-ui); text-align: left; cursor: pointer; }
-.fork-bubble-settings .fork-preset-option:hover { background-color: Canvas; background-image: linear-gradient(var(--fork-hover), var(--fork-hover)), linear-gradient(var(--fork-surface), var(--fork-surface)); }
-.fork-bubble-settings .fork-preset-option.is-on { background-color: Canvas; background-image: linear-gradient(var(--fork-accent-soft), var(--fork-accent-soft)), linear-gradient(var(--fork-surface), var(--fork-surface)); color: var(--fork-accent); }
-.fork-preset-option .fork-voice-langs { margin: 0; }
-.fork-preset-editor { display: grid; gap: 6px; }
-.fork-preset-range { grid-template-columns: minmax(0, 1fr) 3em; }
 
 /* Narrow modals (< 900px wide, modal.js): the nav becomes an icon / avatar column. */
 .fork-modal.is-compact .fork-modal-nav { width: 60px; padding: 10px 6px; align-items: center; }
-.fork-modal.is-compact .fork-modal-nav-tools { flex-direction: column; padding: 0 0 4px; }
-.fork-modal.is-compact .fork-modal-nav-tools .fork-set-open { width: 30px; height: 30px; padding: 0; justify-content: center; }
-.fork-modal.is-compact .fork-set-open-label, .fork-modal.is-compact .fork-modal-nav-label, .fork-modal.is-compact .fork-modal-nav-badge { display: none; }
+.fork-modal.is-compact .fork-modal-nav-label, .fork-modal.is-compact .fork-modal-nav-badge { display: none; }
 .fork-modal.is-compact .fork-modal-nav-list { justify-items: center; }
 .fork-modal.is-compact .fork-modal-nav-item { justify-content: center; width: 42px; padding: 4px; }
 .fork-modal.is-compact .fork-modal-nav-sep { width: 28px; height: 1px; margin: 6px auto; overflow: hidden; background: var(--fork-hairline); font-size: 0; }
@@ -1897,131 +1411,38 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 
 /* ==== asset catalogue (素材目录, asset-catalogue.js) ==== */
 /* Settings group: the mode segmented control, three small cap fields, the diagnostics button. */
-.fork-catalogue-caps { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
-.fork-catalogue-caps.is-idle .fork-catalogue-cap label { filter: var(--fk-current-dim, grayscale(1)); }
-.fork-catalogue-cap { display: inline-flex; align-items: center; gap: 4px; }
-.fork-catalogue-cap label { display: inline-flex; align-items: center; gap: 5px; color: var(--fork-ink-2); font: 500 12px/1.3 var(--fork-font-ui); }
-.fork-bubble-settings .fork-catalogue-cap input { box-sizing: border-box; width: 4.2em; height: 26px; margin: 0; padding: 0 4px 0 8px; border: 1px solid var(--fork-hairline); border-radius: 7px; background: var(--dsw-specific-input-major, var(--fork-surface)); color: var(--fork-ink); font: 500 12.5px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
-.fork-bubble-settings .fork-catalogue-cap input:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 /* Recall chips (the 触发词 editor): pills, one line. */
-.fork-recall-chip, .fork-recall-flag { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; height: 20px; max-width: 9em; margin: 0; padding: 0 7px; overflow: hidden; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; background: var(--fork-surface); color: var(--fork-ink-2); font: 500 11px/1 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
-.fork-recall-chip.is-more { color: var(--fork-ink-3); }
 /* 「必发」 pill (read-only items, the scene grid). */
-.fork-recall-flag.is-on { border-color: transparent; background: color-mix(in srgb, var(--fork-accent) 16%, var(--fork-surface)); color: var(--fork-accent); }
-.fork-recall-flag.is-static { cursor: default; }
 /* 「缺关键词」: a card asset in 关键词 mode with no keyword (warning colours shared with the diagnostics pills). */
-.fork-recall-flag.is-warn { border-color: transparent; cursor: help; }
 /* Keywords do nothing under 必发: dimmed, still editable. */
-.fork-recall-chip.is-dim { filter: var(--fk-current-dim, grayscale(1)); }
-.fork-recall-editor-line.is-dim > .fork-recall-chips { filter: var(--fk-current-dim, grayscale(1)); }
 /* 「召回」 segmented control: 必发 / 关键词; compact in list rows. */
-.fork-recall-switch { display: inline-flex; flex: none; align-items: center; gap: 4px; }
-.fork-bubble-settings .fork-recall-segmented, .fork-bubble-settings .fork-recall-segmented button { corner-shape: round; }
-.fork-bubble-settings .fork-recall-segmented button { min-width: 0; height: 22px; padding: 0 9px; font-size: var(--fork-fs-meta); }
-.fork-bubble-settings .fork-recall-switch.is-compact .fork-recall-segmented button { height: 18px; padding: 0 7px; font-size: 10.5px; }
-.fork-bubble-settings .fork-recall-segmented button:disabled { cursor: default; }
-.fork-bubble-settings .fork-recall-segmented button:disabled { filter: var(--fk-current-dim, grayscale(1)); }
 /* Editor block inside a card item's editor. */
-.fork-recall-editor { display: grid; gap: 6px; min-width: 0; }
-.fork-recall-editor-line { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-width: 0; }
-.fork-recall-editor-label { display: inline-flex; align-items: center; gap: 4px; color: var(--fork-ink-2); font: 500 11.5px/1.4 var(--fork-font-ui); }
-.fork-recall-chips { display: flex; flex: 1 1 14em; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.fork-recall-chip.is-editable { gap: 2px; max-width: 14em; padding-right: 2px; background: color-mix(in srgb, var(--fork-accent) 10%, var(--fork-surface)); color: var(--fork-ink); }
-.fork-recall-chip.is-editable > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.fork-bubble-settings .fork-recall-chip-remove { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 50%; corner-shape: round; background: transparent; color: var(--fork-ink-3); font: 500 13px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-bubble-settings .fork-recall-chip-remove:hover:not(:disabled) { background: var(--fork-hover); color: var(--dsh-tavern-accent-error, #c4513a); }
-.fork-bubble-settings .fork-recall-input { flex: 1 1 7em; box-sizing: border-box; width: auto; min-width: 6em; height: 24px; margin: 0; padding: 0 8px; border: 1px dashed var(--fork-hairline); border-radius: 999px; corner-shape: round; background: var(--dsw-specific-input-major, var(--fork-surface)); color: var(--fork-ink); font: 12px/1 var(--fork-font-ui); }
-.fork-bubble-settings .fork-recall-input:focus { border-style: solid; border-color: var(--fork-accent); outline: none; }
-.fork-bubble-settings .fork-recall-add { flex: none; height: 24px; margin: 0; padding: 0 10px; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; background: transparent; color: var(--fork-ink-2); font: 500 12px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-bubble-settings .fork-recall-add:hover:not(:disabled) { border-color: var(--fork-accent); color: var(--fork-accent); }
-.fork-bubble-settings .fork-recall-add:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-recall-count { flex: none; color: var(--fork-ink-3); font: 500 11px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; }
-.fork-bg-editor-fields .fork-recall-input { width: auto; }
 /* 导演 → 本轮清单: one opaque block per module, counts as pills, one line per listed item. */
-.fork-catalogue-warnings { display: grid; gap: 2px; margin: 0; padding: 6px 10px 6px 24px; border: 1px solid color-mix(in srgb, #d9942a 40%, var(--fork-hairline)); border-radius: 10px; background: color-mix(in srgb, #d9942a 8%, var(--fork-surface)); color: #9a6212; font: 500 12px/1.5 var(--fork-font-ui); }
-.fork-catalogue-modules { display: grid; gap: 6px; }
 .fork-catalogue-module { border: 1px solid var(--fork-hairline); border-radius: 10px; background: var(--dsw-alias-bg-layer-1, var(--fork-surface)); }
 .fork-catalogue-module > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; cursor: pointer; list-style: none; }
 .fork-catalogue-module > summary::-webkit-details-marker { display: none; }
 .fork-catalogue-module > summary::before { content: ""; flex: none; width: 6px; height: 6px; border-right: 1.5px solid var(--fork-ink-3); border-bottom: 1.5px solid var(--fork-ink-3); transform: rotate(-45deg); transition: transform .15s; }
 .fork-catalogue-module[open] > summary::before { transform: rotate(45deg); }
 .fork-catalogue-module > summary > b { flex: none; min-width: 4em; font-weight: 600; }
-.fork-catalogue-counts { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.fork-catalogue-count { padding: 0 7px; border-radius: 999px; corner-shape: round; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11px/1.7 var(--fork-font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fork-catalogue-count[data-count="selected"] { background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); }
-.fork-catalogue-count.is-warn, .fork-recall-flag.is-warn { background: color-mix(in srgb, #d9942a 14%, var(--fork-surface)); color: #9a6212; }
 .fork-catalogue-items { display: grid; margin: 0; padding: 2px 12px 8px; border-top: 1px solid var(--fork-hairline); list-style: none; }
 .fork-catalogue-item { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 26px; }
 .fork-catalogue-item + .fork-catalogue-item { border-top: 1px dashed color-mix(in srgb, var(--fork-hairline) 80%, transparent); }
 .fork-catalogue-name { flex: 0 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink); font: 500 12.5px/1.4 var(--fork-font-ui); white-space: nowrap; text-overflow: ellipsis; }
 .fork-catalogue-item.is-out .fork-catalogue-name { color: var(--fork-ink-3); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--fork-ink-3) 60%, transparent); }
-.fork-catalogue-source { flex: none; padding: 0 6px; border: 1px solid var(--fork-hairline); border-radius: 999px; corner-shape: round; color: var(--fork-ink-3); font: 500 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; }
-.fork-catalogue-source.is-card { border-color: transparent; background: var(--fork-hover); color: var(--fork-ink-2); }
-.fork-catalogue-reasons { display: inline-flex; flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px; min-width: 0; }
-.fork-catalogue-reason { padding: 0 7px; border-radius: 999px; corner-shape: round; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11px/1.7 var(--fork-font-ui); white-space: nowrap; }
-.fork-catalogue-reason[data-reason="lexical"] { background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); }
-.fork-catalogue-reason[data-reason="always"], .fork-catalogue-reason[data-reason="curated"] { background: color-mix(in srgb, #2f8a57 14%, var(--fork-surface)); color: #2f7a4f; }
-.fork-catalogue-reason[data-reason="cap"] { background: color-mix(in srgb, #d9942a 14%, var(--fork-surface)); color: #9a6212; }
-.fork-catalogue-rest { margin: 0; padding: 0 12px 8px; color: var(--fork-ink-3); font: 500 11.5px/1.5 var(--fork-font-ui); }
-.fork-catalogue-digest { display: grid; gap: 2px; margin: 0 12px 10px; padding: 6px 10px; border-radius: 8px; background: var(--fork-hover); color: var(--fork-ink-2); font: 11.5px/1.5 var(--fork-font-ui); }
-.fork-catalogue-digest ul { margin: 0; padding-left: 16px; }
 /* 素材库 per-card choices (fork-asset-plan.js): 用 switch (in the item editors), 改过 pill, pack badge, filter counts, greyed-out hidden items. */
-.fork-asset-use { display: inline-flex; flex: none; align-items: center; gap: 4px; color: var(--fork-ink-2); font: 500 11px/1 var(--fork-font-ui); cursor: pointer; }
-.fork-asset-use .dsh-tavern-settings-switch { width: 28px; height: 16px; }
-.fork-asset-use .dsh-tavern-settings-track::after { top: 2px; left: 2px; width: 12px; height: 12px; }
-.fork-asset-use .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track::after { transform: translateX(12px); }
-.fork-asset-use:has(input:disabled) { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
-.fork-asset-changed { flex: none; padding: 0 6px; border-radius: 999px; corner-shape: round; background: color-mix(in srgb, var(--fork-accent) 14%, var(--fork-surface)); color: var(--fork-accent); font: 600 10.5px/1.6 var(--fork-font-ui); white-space: nowrap; cursor: help; }
-.fork-asset-badge { corner-shape: round; }
-.fork-asset-badge.is-card { border-color: transparent; background: var(--fork-hover); color: var(--fork-ink-2); }
 /* Long library names shorten; the full name is in the tooltip. */
-.fork-asset-plan-head > .fork-asset-badge { min-width: 0; max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
-.fork-asset-filter-count { color: inherit; color: var(--fk-current-fgMuted, var(--fork-ink-2, CanvasText)); font-variant-numeric: tabular-nums; }
 /* Hidden (用 off): just greyed out, no label. The tile keeps its magnifier and stays clickable. */
-.fork-bg-cell.is-hidden > .fork-bg-thumb { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.8); }
-.fork-asset-row.is-hidden > *, .fork-music-row.is-hidden > * { filter: var(--fk-current-dim, grayscale(1)); filter: grayscale(.8); }
-.fork-asset-use-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.fork-asset-use-line .fork-asset-use { font-size: var(--fork-fs-meta); }
-.fork-asset-plan-editor { display: grid; gap: 6px; min-width: 0; }
-.fork-asset-plan-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; font: 600 13px/1.4 var(--fork-font-ui); }
-.fork-bubble-settings .fork-bg-editor-image.is-static { border-style: solid; cursor: default; }
 /* 这张卡用哪些素材包: rows are packs, one small switch per kind, the last row counts what the card ends up with. */
-.fork-source-switch { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-.fork-source-switch .dsh-tavern-settings-switch { width: 30px; height: 18px; }
-.fork-source-switch .dsh-tavern-settings-track::after { top: 3px; left: 3px; width: 12px; height: 12px; }
-.fork-source-switch .dsh-tavern-settings-switch input:checked + .dsh-tavern-settings-track::after { transform: translateX(12px); }
-.fork-source-cell-count { min-width: 2ch; color: var(--fork-ink-3); font: 500 10.5px/1 var(--fork-font-ui); font-variant-numeric: tabular-nums; text-align: left; }
-.fork-source-grid tr.is-card > th[scope="row"] { color: var(--fork-accent); }
-.fork-source-grid tr.is-missing > th[scope="row"] { color: var(--fork-ink-3); }
-.fork-source-grid th[scope="row"] small { margin-left: 6px; color: #b8761a; font-size: 10.5px; font-weight: 500; }
-.fork-source-grid tr.fork-source-total > * { border-top: 1px solid var(--fork-hairline); color: var(--fork-ink-2); font-variant-numeric: tabular-nums; }
-.fork-source-grid tr.fork-source-total > td { text-align: center !important; }
 /* 本轮清单: items this card does not use. */
 .fork-catalogue-item.is-hidden .fork-catalogue-name { color: var(--fork-ink-3); }
-.fork-catalogue-reason[data-reason="hidden"] { background: var(--fork-hover); color: var(--fork-ink-3); }
 /* ==== end asset catalogue ==== */
 /* Lamp rows (after the older catalogue rules so these win). */
-.fork-catalogue-count.is-lamp { display: inline-flex; align-items: center; gap: 5px; background: color-mix(in srgb, var(--lamp) 12%, var(--fork-surface)); color: var(--fork-ink-2); }
-.fork-catalogue-lamp { display: inline-flex; flex: none; width: 12px; justify-content: center; }
-.fork-catalogue-keywords { display: inline-flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
-.fork-catalogue-keyword { padding: 0 6px; border-radius: 4px; background: color-mix(in srgb, #3fae6a 14%, var(--fork-surface)); color: color-mix(in srgb, #3fae6a 70%, var(--fork-ink)); font: 500 11px/1.6 var(--fork-font-ui); white-space: nowrap; }
-.fork-catalogue-reason[data-reason] { background: color-mix(in srgb, var(--lamp, var(--fork-ink-3)) 14%, var(--fork-surface)); color: color-mix(in srgb, var(--lamp, var(--fork-ink-3)) 75%, var(--fork-ink)); }
-.fork-catalogue-module > summary .fork-catalogue-tokens { margin-left: auto; color: var(--fork-ink-3); font: 400 11.5px/1.4 var(--fork-font-ui); font-style: normal; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.fork-catalogue-raw { display: grid; gap: 4px; margin-top: 8px; }
-.fork-catalogue-raw-section { border: 1px dashed var(--fork-hairline); border-radius: 8px; }
-.fork-catalogue-raw-section > summary { display: flex; align-items: center; gap: 8px; padding: 5px 10px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); cursor: pointer; list-style: none; }
-.fork-catalogue-raw-section > summary::-webkit-details-marker { display: none; }
-.fork-catalogue-raw-section > summary::before { content: ""; flex: none; width: 5px; height: 5px; border-right: 1.5px solid var(--fork-ink-3); border-bottom: 1.5px solid var(--fork-ink-3); transform: rotate(-45deg); transition: transform .15s; }
-.fork-catalogue-raw-section[open] > summary::before { transform: rotate(45deg); }
-.fork-catalogue-raw-section > summary em { margin-left: auto; color: var(--fork-ink-3); font-style: normal; font-variant-numeric: tabular-nums; }
-.fork-catalogue-raw-section pre { max-height: 40vh; margin: 0; padding: 8px 12px 10px; overflow: auto; border-top: 1px dashed var(--fork-hairline); white-space: pre-wrap; overflow-wrap: anywhere; font: 11.5px/1.6 var(--dsw-font-mono, ui-monospace, monospace); }
 /* Asset-library catalogue (dsh-asset-library client) renders an <img> inside the thumb instead of a background image. */
 .fork-bg-thumb > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 .fork-bg-thumb > span { position: relative; }
 
 /* asset-pack workbench, shared by header and card settings. */
 .fork-catalogue-item > code { min-width: 0; overflow-wrap: anywhere; font-size: var(--fork-fs-meta); }
-.fork-settings-simple .ap-actions { gap: 8px; }
 
 /* Panel language: one container, hairlines, accent-marked sections. */
 .ap-ui {
@@ -2874,8 +2295,6 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .dsh-tavern-global-settings .dsh-tavern-gs-card > .fork-runtime-list { gap: 0; padding: 4px 0; }
 .dsh-tavern-global-settings .fork-runtime { padding: 6px 0; }
 .dsh-tavern-global-settings .fork-runtime-head strong { font-weight: 400; }
-.dsh-tavern-settings-loading { display: flex; justify-content: center; padding: 12px 0; }
-.dsh-tavern-settings-alert { margin: 8px 0; color: var(--fork-warn); overflow-wrap: anywhere; }
 .dsh-tavern-text-btn { appearance: none; min-height: 30px; padding: 0 4px; border: 0; background: none; color: var(--fork-accent); font: inherit; cursor: pointer; }
 .dsh-tavern-text-btn:focus-visible { outline: var(--fork-focus); outline-offset: 2px; border-radius: 4px; }
 @media (max-width: 720px) { .dsh-tavern-global-settings .dsh-tavern-settings-control > .fork-inline-field { min-height: 36px; } }
@@ -6299,7 +5718,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   background: radial-gradient(circle, color-mix(in srgb, var(--gal-ui-item-light) 70%, var(--fork-item-tint)) 0%, color-mix(in srgb, var(--fork-item-tint) 40%, transparent) 26%, color-mix(in srgb, var(--fork-item-tint) 12%, transparent) 48%, transparent 68%);
   animation: fork-item-bloom 2.8s var(--dsh-motion-ease-out) both; }
 @keyframes fork-item-bloom { 0% { transform: scale(.15); opacity: 0; } 14% { transform: scale(1.18); opacity: 1; } 30%, 100% { transform: scale(1); opacity: .85; } }
-.fork-item-lose .fork-item-light { filter: saturate(.3); animation: fork-item-bloom-lose 2.8s ease-out both; }
 @keyframes fork-item-bloom-lose { 0% { opacity: 0; transform: scale(.9); } 10%, 34% { opacity: .6; transform: scale(1); } 70%, 100% { opacity: 0; transform: scale(.7); } }
 .fork-item-rays { position: absolute; left: calc(var(--s) * -.8); top: calc(var(--s) * -.8); width: calc(var(--s) * 1.6); height: calc(var(--s) * 1.6); border-radius: 50%;
   background: repeating-conic-gradient(from 0deg, color-mix(in srgb, var(--fork-item-tint) 26%, transparent) 0deg 5deg, transparent 5deg 22.5deg);
@@ -6310,7 +5728,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 @keyframes fork-item-rise { from { transform: translateY(calc(var(--s) * .3)) scale(.55); opacity: 0; } to { transform: none; opacity: 1; } }
 .fork-item-show[data-tone="show"] .fork-item-pic { animation: fork-item-rise .85s .18s cubic-bezier(.25, 1.45, .45, 1) both, fork-item-front 1.6s .9s cubic-bezier(.3, .8, .3, 1) forwards; }
 @keyframes fork-item-front { to { transform: scale(1.14); } }
-.fork-item-lose .fork-item-pic { animation: fork-item-appear .35s ease-out both; }
 @keyframes fork-item-appear { from { opacity: 0; transform: scale(.94); } }
 .fork-item-bob { width: 100%; height: 100%; animation: fork-item-bob 2.2s .9s ease-in-out infinite; }
 @keyframes fork-item-bob { 0%, 100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(calc(var(--s) * -.06)) rotate(1.5deg); } }
@@ -6330,10 +5747,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .fork-item-show[data-tone="show"] .fork-item-glint::before { animation-delay: 1.2s; }
 @keyframes fork-item-glint { 0% { opacity: 0; transform: translateX(-110%); } 15%, 85% { opacity: 1; } 100% { opacity: 0; transform: translateX(110%); } }
 /* 失去: a dissolve front crosses the item left to right and releases dust in the item's own colours. */
-.fork-item-lose .fork-item-ic { -webkit-mask: linear-gradient(90deg, transparent 40%, var(--gal-ui-hold) 58%) 100% 0 / 260% 100% no-repeat; mask: linear-gradient(90deg, transparent 40%, var(--gal-ui-hold) 58%) 100% 0 / 260% 100% no-repeat;
-  animation: fork-item-dissolve 1.1s .95s cubic-bezier(.45, 0, .6, 1) forwards; }
 @keyframes fork-item-dissolve { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
-.fork-item-lose .fork-item-glint { display: none; }
 .fork-item-dust { position: absolute; width: calc(var(--s) * .035); height: calc(var(--s) * .035); border-radius: 50%; opacity: 0; background: var(--fork-item-dust);
   animation: fork-item-dust 1.2s var(--fork-item-delay) cubic-bezier(.3, .2, .5, 1) both; }
 @keyframes fork-item-dust { 0% { opacity: 0; transform: none; } 8% { opacity: 1; } 100% { opacity: 0; transform: translate(calc(var(--s) * var(--fork-item-dx)), calc(var(--s) * var(--fork-item-dy))) scale(.25); } }
@@ -6360,7 +5774,6 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   :root[data-dsh-motion="reduced"] .fork-item-show * { animation: none !important; }
   :root[data-dsh-motion="reduced"] .fork-item-showcase :is(.fork-item-rays, .fork-item-sparks, .fork-item-glint, .fork-item-dust) { display: none; }
 @keyframes fork-item-fade { 0% { opacity: 0; } 8%, 90% { opacity: 1; } 100% { opacity: 0; } }
-.fork-item-history{position:absolute;top:65px;right:16px;z-index:35;padding:12px;background:var(--gal-ui-surface);color:var(--gal-ui-ink);font-size: var(--fork-fs-meta);max-width:260px}
 
 /* one colour for every 差分 in the figure editor — tiles (filled,
    selected, missing), the preview chip, the open 差分, the 生图 slot and the voice page all use the theme accent; no
@@ -6893,7 +6306,6 @@ button.fork-mod-manager-open:focus-visible { outline: var(--fork-focus); }
 .fork-mod-info-value { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px; flex: none; max-width: 60%; color: var(--fork-ink); font-size: var(--fork-fs-body); text-align: right; }
 .fork-mod-info-list { overflow-wrap: anywhere; }
 .fork-mod-danger { display: flex; justify-content: center; margin: 24px 0 4px; padding-top: 12px; box-shadow: 0 -1px 0 var(--fork-hairline); }
-.fork-mod-install-body { display: grid; margin: 0 0 12px; }
 @container (max-width: 560px) { .fork-mod-info-value { max-width: 55%; } }
 @media (max-width: 720px) {
   .ap-ui button.fork-mod-switch, button.fork-mod-manager-open { min-height: 36px; height: 36px; }
@@ -6935,8 +6347,6 @@ html.dsh-fork-phone-play body [data-dsh-fork-session="play"] [data-conversation-
 .fork-phone-readout { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 2px 0 0; }
 .dsh-tavern-more-actions > .fork-phone-more-menu .fork-phone-readout button { width: auto; min-width: 0; min-height: 36px; padding: 0 8px; font-weight: 400; color: var(--fork-ink-3); }
 .fork-phone-readout .fork-model-trigger { flex: 0 1 auto; max-width: 62%; }
-.fork-phone-readout .fork-model-trigger-effort { display: none; }
-.fork-phone-readout .fork-metrics { flex: none; }
 
 /* Composer: ＋ · input · send on one line. */
 /* Mock A: the card 10px from either edge (the host seat pads 16px), 50px tall: 7px around a 36px ＋ and send (its stroke
@@ -6999,66 +6409,8 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-compaction-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 0; }
 
 /* Speech settings are a form: keep editable values distinct from their labels. */
-.dsh-tavern-speech-settings { padding: 20px; }
-.dsh-tavern-speech-settings > .dsh-tavern-settings-row { padding: 0 0 18px; margin-bottom: 20px; border-bottom: 1px solid var(--fork-hairline); }
-.dsh-tavern-speech-form { display: grid; gap: 14px; }
-.dsh-tavern-speech-field { display: grid; gap: 7px; min-width: 0; }
-.dsh-tavern-speech-field > span { display: flex; align-items: center; gap: 5px; color: var(--fork-ink-2); font-size: 12px; font-weight: 600; }
-.dsh-tavern-speech-field > .fork-inline-field {
-  box-sizing: border-box; width: 100%; min-height: 38px; padding: 0;
-  border: 0; color: var(--fork-ink); font-size: 14px;
-}
-.dsh-tavern-speech-field .fork-inline-value { width: 100%; min-width: 0; }
-.dsh-tavern-speech-field .fork-inline-anchor { width: 100%; }
-.dsh-tavern-speech-field .fork-inline-trigger { width: 100%; justify-content: space-between; }
-.dsh-tavern-speech-actions { display: flex; flex-wrap: wrap; gap: 10px; padding-top: 18px; margin-top: 2px; border-top: 1px solid var(--fork-hairline); }
-.dsh-tavern-speech-actions > .dsh-tavern-btn { min-height: 36px; min-width: 76px; }
-.dsh-tavern-speech-actions > .dsh-tavern-speech-save { background: var(--fork-accent); color: var(--dsw-alias-label-on-brand, #fff); border-color: var(--fork-accent); }
-.dsh-tavern-speech-actions > .dsh-tavern-speech-save:hover:not(:disabled) { background: color-mix(in srgb, var(--fork-accent) 88%, black); color: var(--dsw-alias-label-on-brand, #fff); }
-@media (max-width: 600px) { .dsh-tavern-speech-settings { padding: 14px; } }
 
 /* Local settings use one label column across inline editors and legacy fields. */
-.dsh-local-settings .dsh-local-section { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }
-.dsh-local-settings .fork-inline-field,
-.dsh-local-settings .dsh-local-profile { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 10px 16px; align-items: start; }
-.dsh-local-settings .fork-inline-label,
-.dsh-local-settings .dsh-local-label { padding-top: 8px; color: var(--fork-ink-2); }
-.dsh-local-settings .fork-inline-value,
-.dsh-local-settings .fork-inline-anchor,
-.dsh-local-settings .fork-inline-edit { width: 100%; min-width: 0; }
-.dsh-local-settings .fork-inline-value { display: block; }
-.dsh-local-settings .fork-inline-trigger,
-.dsh-local-settings select,
-.dsh-local-settings input.fork-edit { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); border-radius: 6px; background: var(--dsw-alias-bg-base); box-shadow: none; }
-.dsh-local-settings .fork-inline-trigger { justify-content: space-between; }
-.dsh-local-settings .fork-inline-trigger:focus-visible,
-.dsh-local-settings select:focus-visible,
-.dsh-local-settings input.fork-edit:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
-.dsh-local-settings .dsh-local-profile > [role="alert"] { grid-column: 1 / -1; }
-.dsh-local-background-model { display: flex; align-items: center; gap: 8px; }
-.dsh-local-background-model > .fork-inline-field:first-child { flex: 1; }
-.dsh-local-settings .dsh-local-background-model > .fork-inline-field[data-bare] { grid-template-columns: minmax(0, 1fr); max-width: 40%; }
-@container (max-width: 479px) {
-  .dsh-local-settings .fork-inline-field,
-  .dsh-local-settings .dsh-local-profile { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-  .dsh-local-settings .dsh-local-background-model > .fork-inline-field:first-child { grid-template-columns: max-content minmax(0, 1fr); }
-}
-.dsh-local-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--dsw-alias-bg-base); justify-content: space-between; }
-.dsh-local-settings .dsh-local-profile .dsh-tavern-profile-game { min-width: 0; padding: 0; margin: 0; }
-.dsh-local-settings .dsh-local-profile select.dsh-tavern-settings-select { max-width: none; margin: 0; }
-.dsh-local-settings .fork-inline-field[data-kind] > .fork-inline-value { margin: 0; }
-.dsh-local-play-settings .fork-inline-field { min-height: 36px; }
-.dsh-local-play-settings .dsh-local-profile > .dsh-local-label { display: flex; align-items: center; gap: 4px; }
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value :is(button.fork-inline-trigger, input.fork-inline-input.fork-edit):not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]),
-.dsh-local-settings .dsh-local-play-settings select.dsh-tavern-settings-select {
-  height: 36px; min-height: 36px; padding-block: 0; padding-inline-start: 10px;
-  border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent);
-  border-radius: 6px; background-color: var(--dsw-alias-bg-base); box-shadow: none;
-  color: var(--fork-ink);
-}
-.dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value input.fork-inline-input.fork-edit:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):focus-visible {
-  outline: 2px solid var(--fork-accent); outline-offset: 1px;
-}
 
 /* Polish settings and results share a compact, clearly bounded layout. */
 .dsh-tavern-polish-compare { container-type: inline-size; padding: 24px; }

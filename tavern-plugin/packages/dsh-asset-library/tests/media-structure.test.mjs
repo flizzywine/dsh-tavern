@@ -4,9 +4,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { crc32 } from 'node:zlib'
-import { decodeMedia, STAGE_IMAGE_MAX_BYTES } from '../src/pack-v2/media.js'
-import { inspectMedia, SpooledFile } from '../src/pack-v2/validation.js'
-import { BLOB_MIME_TYPES } from '../src/asset-packs/index.js'
+import { decodeMedia, STAGE_IMAGE_MAX_BYTES } from '../lib/pack-v2/media.js'
+import { inspectMedia, SpooledFile } from '../lib/pack-v2/validation.js'
+import { BLOB_MIME_TYPES } from '../lib/asset-packs/index.js'
 
 // Header fixtures intentionally do not claim codec playability.
 function box(type, data) { const b = Buffer.alloc(8); b.writeUInt32BE(8 + data.length); b.write(type, 4); return Buffer.concat([b, data]) }

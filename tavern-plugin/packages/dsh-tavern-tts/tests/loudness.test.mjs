@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createCache } from '../src/cache.js'
-import { measureVoiceLoudness, voiceLoudnessGain } from '../src/loudness.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { createCache } from '../lib/cache.js'
+import { measureVoiceLoudness, voiceLoudnessGain } from '../lib/loudness.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 function tone(amplitude) {
   const pcm = Buffer.alloc(48000 * 2 * 2)

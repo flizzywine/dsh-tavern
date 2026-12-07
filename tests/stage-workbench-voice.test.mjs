@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {workbenchFixture} from './fixtures/workbench-features.mjs'
 
 test('reading returns normalized TTS settings without writes or approval and retains card authority',async t=>{
-  const {readingOf}=await import('../tavern-plugin/packages/dsh-tavern-tts/src/settings.js')
+  const {readingOf}=await import('../tavern-plugin/packages/dsh-tavern-tts/lib/settings.js')
   const calls=[],settings={}
   const f=await workbenchFixture({tts:{call(method,args){calls.push({method,args});assert.equal(method,'reading');return readingOf(settings)}}})
   t.after(()=>f.close())

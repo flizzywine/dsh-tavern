@@ -5,11 +5,11 @@ import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 import {syntheticPack, FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 import {entranceDoc} from './fixtures/stage-entrance.mjs'
-import {validateFigure, validateFigureClosure} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/figure.js'
-import {validatePackManifest} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/manifest.js'
+import {validateFigure, validateFigureClosure} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/figure.js'
+import {validatePackManifest} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/manifest.js'
 import {selectPackFigure, packFigureVideo} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/asset-pack-presentation.js'
-import {copyFigureAssets} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/copy-figure.js'
-import {copyPackItems} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/copy-items.js'
+import {copyFigureAssets} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/copy-figure.js'
+import {copyPackItems} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/copy-items.js'
 
 const require = createRequire(import.meta.url)
 const {createStageFigureVideos, videoCadence} = require('../tavern-plugin/packages/dsh-tavern-stage/src/client/figure-video.cjs')

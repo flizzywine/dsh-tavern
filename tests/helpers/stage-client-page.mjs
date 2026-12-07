@@ -22,7 +22,7 @@ const HOST_SOURCES = ['shared/color-math.cjs', 'packages/dsh-presentation-protoc
   // The core's pack figure/scene composition the controller reads (options.controller.figures, options.speaker.render),
   // with the shared sprite and avatar sources it reads in a browser.
   'shared/sprite-images.cjs', 'shared/sprite-emotions.cjs', 'lib/domain/pack-avatar.cjs',
-  'packages/dsh-asset-library/src/shared/emotion-identity.cjs', 'packages/dsh-asset-library/src/shared/layered-sprite.cjs',
+  'packages/dsh-asset-library/lib/shared/emotion-identity.cjs', 'packages/dsh-asset-library/lib/shared/layered-sprite.cjs',
   'src/client/pack-playback.cjs',
   // The runtime protocol kernels the core hands the stage (gal-stage.js runtimeProtocol).
   'packages/dsh-presentation-protocol/src/performance-state.cjs', 'src/client/mod-projection.cjs', 'src/client/source-beat.cjs',

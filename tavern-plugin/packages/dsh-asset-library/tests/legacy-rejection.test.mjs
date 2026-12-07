@@ -4,7 +4,7 @@ import { mkdtemp, rm, readFile, writeFile, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createAssetPackService } from '../lib/index.js'
-import { writeZip } from '../src/zip.js'
+import { writeZip } from '../lib/zip.js'
 
 for (const name of ['dsh-tavern-pack.json', 'dsh-tavern-library.json']) test('v2 rejects unsupported legacy ZIP manifest: ' + name, async t => {
   const root = await mkdtemp(join(tmpdir(), 'legacy-rejection-'))

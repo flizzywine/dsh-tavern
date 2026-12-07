@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { createServiceSettings } from '../src/settings.js'
-import { createMinimaxAdapter } from '../src/providers/minimax.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { createMinimaxAdapter } from '../lib/providers/minimax.js'
 
 const invalid = 'API Key 无效：请确认是中国版（api.minimaxi.com）还是国际版（api.minimax.io）的 API Key，并填对 Base URL'
 test('MiniMax connection uses live free listing, rejects HTTP 200 errors, and decodes synthesis hex', async t => {

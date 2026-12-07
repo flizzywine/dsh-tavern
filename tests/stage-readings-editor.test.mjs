@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import vm from 'node:vm'
 import {JSDOM} from 'jsdom'
-import {createReadingPresetStore} from '../tavern-plugin/packages/dsh-tavern-tts/src/reading-presets.js'
+import {createReadingPresetStore} from '../tavern-plugin/packages/dsh-tavern-tts/lib/reading-presets.js'
 
 const read = file => readFile(new URL('../tavern-plugin/' + file, import.meta.url), 'utf8')
 const [cardUi, inlineField] = await Promise.all([read('packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js'), read('src/client/inline-field.js')])

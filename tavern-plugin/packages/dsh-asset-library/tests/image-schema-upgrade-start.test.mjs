@@ -6,7 +6,7 @@ import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { nativeSettingsProfile } from '../../../../tests/fixtures/native-settings-profile.mjs'
 import { syntheticPack, PACK_ID } from '../../../../tests/fixtures/asset-packs/pack.mjs'
-import { createMediaStore } from '../src/pack-v2/media-store.js'
+import { createMediaStore } from '../lib/pack-v2/media-store.js'
 const tick = () => new Promise(resolve => setTimeout(resolve, 30))
 
 test('the startup image-schema upgrade waits for the figure records, media and card owners', async t => {

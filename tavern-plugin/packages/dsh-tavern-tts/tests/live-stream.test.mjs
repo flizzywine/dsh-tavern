@@ -1,12 +1,12 @@
 // a streaming provider's line is playable from its first audio.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTts } from '../src/service.js'
-import { pcmWav } from '../src/providers/audio.js'
-import { createLiveAudio } from '../src/live-audio.js'
-import { handleSynthesis } from '../src/routes.js'
-import { createCache } from '../src/cache.js'
-import { voiceLoudnessGain } from '../src/loudness.js'
+import { createTts } from '../lib/service.js'
+import { pcmWav } from '../lib/providers/audio.js'
+import { createLiveAudio } from '../lib/live-audio.js'
+import { handleSynthesis } from '../lib/routes.js'
+import { createCache } from '../lib/cache.js'
+import { voiceLoudnessGain } from '../lib/loudness.js'
 
 const deferred = () => { let resolve; const promise = new Promise(r => {resolve=r}); return {promise,resolve} }
 const read = async stream => Buffer.concat(await Array.fromAsync(stream, chunk => Buffer.from(chunk)))

@@ -1,7 +1,7 @@
 // 音乐生成 (music.js): the 'musicGeneration' service other plugins ask for a track.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createMusicGeneration } from '../src/music.js'
+import { createMusicGeneration } from '../lib/music.js'
 
 const lyria = {id:'music', kind:'lyria', label:'Lyria', config:{url:'https://gateway.example/gemini', model:'lyria-3.5'}}
 const track = Response.json({candidates:[{content:{parts:[{text:'ok'}, {inlineData:{mimeType:'audio/mpeg', data:'AQI='}}]}}]})

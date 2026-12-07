@@ -1,8 +1,8 @@
 // 画风: one chain 素材包 → 角色卡 → 配图插件.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {resolveGenStyle, readGenStyle, writeGenStyle, validateGenStyleValue, validateCarriedStyles} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/gen-style.js'
-import {validatePackManifest} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/manifest.js'
+import {resolveGenStyle, readGenStyle, writeGenStyle, validateGenStyleValue, validateCarriedStyles} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/gen-style.js'
+import {validatePackManifest} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/manifest.js'
 import {createAssetGenStyle} from '../tavern-plugin/lib/domain/asset-generation-style.js'
 import {cardAssetRawOperations} from '../tavern-plugin/lib/domain/card-asset-bindings.js'
 import {registerPromptPreset, withCardStyle, effectivePromptPreset, listPromptPresets} from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-presets.js'

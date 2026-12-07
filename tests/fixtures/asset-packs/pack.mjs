@@ -1,11 +1,11 @@
 // widgets declare content rectangles; the host owns presentation state.
 // Synthetic, in-memory pack: no real media, models, profiles or network inputs.
 import { deflateSync } from 'node:zlib'
-import {migratePackVoices} from '../../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/voice-migration.js'
-import {importFigureVariants} from '../../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/import-figure-variants.js'
-import {sealPack} from '../../../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {migratePackVoices} from '../../../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/voice-migration.js'
+import {importFigureVariants} from '../../../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/import-figure-variants.js'
+import {sealPack} from '../../../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 import { createHash } from 'node:crypto'
-import { canonicalJson, computeContentHash, computeBundleHash } from '../../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/index.js'
+import { canonicalJson, computeContentHash, computeBundleHash } from '../../../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/index.js'
 export const PACK_ID = '11111111-1111-4111-8111-111111111111'
 export const FIGURE_ID = '22222222-2222-4222-8222-222222222222'
 export const OTHER_PACK_ID = '33333333-3333-4333-8333-333333333333'

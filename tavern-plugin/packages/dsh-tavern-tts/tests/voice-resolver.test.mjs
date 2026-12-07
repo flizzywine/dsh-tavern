@@ -3,10 +3,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import vm from 'node:vm'
 import { readFile } from 'node:fs/promises'
-import { createTts } from '../src/service.js'
-import { validateVoiceSpec, activeSourceId } from '../src/shared/voice-schema.js'
-import { resolveVoiceSpec } from '../src/voice-resolver.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { createTts } from '../lib/service.js'
+import { validateVoiceSpec, activeSourceId } from '../lib/shared/voice-schema.js'
+import { resolveVoiceSpec } from '../lib/voice-resolver.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 const voice = {defaultSource:'cloud',sources:{cloud:{provider:'fish-audio',kind:'voice-id',voiceId:'akane'}}}, binding = {voice:'akane'}
 const fish = (id, extra = {}) => ({id,kind:'fish-audio',revision:'one',capabilities:{paid:false},health:async () => ({state:'ready'}),catalog:async () => [],synthesize:async () => pcmWav(Buffer.alloc(64,1)),...extra})

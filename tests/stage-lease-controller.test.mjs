@@ -12,7 +12,7 @@ const {createStageController}=client('controller')
 const {leaseScene,leaseCursor}=client('lease-scene')
 const {createStageSpeech}=client('speech')
 const {bubbleCharacter}=require('../tavern-plugin/src/client/bubble-line.cjs')
-const {matchBubbleMood}=require('../tavern-plugin/packages/dsh-asset-library/src/shared/emotion-identity.cjs')
+const {matchBubbleMood}=require('../tavern-plugin/packages/dsh-asset-library/lib/shared/emotion-identity.cjs')
 
 // Fixture actor keys differ from names and aliases; two characters share 葛城 (ambiguous: no figure, no voice).
 const character=(alias,name,latin,figureId)=>({alias,name,aliases:[latin],ref:{packId:'pk-'+figureId,figureId},voiceKey:'v-'+figureId})

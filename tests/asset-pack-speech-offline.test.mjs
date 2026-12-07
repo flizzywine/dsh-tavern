@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createAssetPackSpeech } from '../tavern-plugin/lib/domain/asset-pack-speech.js'
-import { createTts } from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
-import { pcmWav } from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import { createTts } from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
+import { pcmWav } from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 
 const extension = () => ({schemaVersion:1,assetBindings:{boundPackIds:[]}})
 

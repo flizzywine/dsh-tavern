@@ -237,15 +237,6 @@
   "tavern-plugin/packages/dsh-asset-library/src/client.cjs": [
     "@deepseek-ai/dsh-client-ui-primitives"
   ],
-  "tavern-plugin/packages/dsh-asset-library/src/pack-catalogue/settings.js": [
-    "@deepseek-ai/schemastery"
-  ],
-  "tavern-plugin/packages/dsh-asset-library/src/pack-v2/native-settings.js": [
-    "@deepseek-ai/schemastery"
-  ],
-  "tavern-plugin/packages/dsh-asset-library/src/pack-v2/settings-config.js": [
-    "@deepseek-ai/schemastery"
-  ],
   "tavern-plugin/packages/dsh-asset-library/tests/native.test.mjs": [
     "@deepseek-ai/cordis",
     "@deepseek-ai/dsh-client-connection"
@@ -318,15 +309,6 @@
     "@deepseek-ai/schemastery"
   ],
   "tavern-plugin/packages/dsh-tavern-tts/lib/types/index.d.ts": [
-    "@deepseek-ai/cordis"
-  ],
-  "tavern-plugin/packages/dsh-tavern-tts/src/settings-config.js": [
-    "@deepseek-ai/schemastery"
-  ],
-  "tavern-plugin/packages/dsh-tavern-tts/src/settings.js": [
-    "@deepseek-ai/schemastery"
-  ],
-  "tavern-plugin/packages/dsh-tavern-tts/src/types/index.d.ts": [
     "@deepseek-ai/cordis"
   ],
   "tavern-plugin/packages/dsh-tavern-tts/tests/native.test.mjs": [

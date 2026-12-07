@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createJobs} from '../src/jobs.js'
+import {createJobs} from '../lib/jobs.js'
 const tick=()=>new Promise(setImmediate)
 test('long warmup jobs survive five minutes, remain cancellable, and expire on the negotiated bound',async()=>{
   let now=0,signal

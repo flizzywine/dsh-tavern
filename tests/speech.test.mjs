@@ -2,8 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createMediaHandlers } from '../tavern-plugin/lib/rpc/media.js'
 import { createLineSpeech, createSpeechProviderBridge, speechText, TTS_UNAVAILABLE } from '../tavern-plugin/lib/domain/speech.js'
-import { createTts } from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
-import { pcmWav } from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
+import { createTts } from '../tavern-plugin/packages/dsh-tavern-tts/lib/service.js'
+import { pcmWav } from '../tavern-plugin/packages/dsh-tavern-tts/lib/providers/audio.js'
 
 const audio = pcmWav(Buffer.alloc(4800))
 const VOICES = '44444444-4444-4444-8444-444444444444'

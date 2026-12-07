@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import { createCache } from '../src/cache.js'
-import { pcmWav } from '../src/providers/audio.js'
-import { voiceLoudnessGain } from '../src/loudness.js'
-import { Settings, validateSettings } from '../src/settings.js'
+import { createCache } from '../lib/cache.js'
+import { pcmWav } from '../lib/providers/audio.js'
+import { voiceLoudnessGain } from '../lib/loudness.js'
+import { Settings, validateSettings } from '../lib/settings.js'
 
 const day = 86400000, audio = pcmWav(Buffer.alloc(100)), key = 'a'.repeat(64), other = 'b'.repeat(64)
 const limits = settings => ({maxBytes:settings.cacheMaxGB * 1024 ** 3,maxAgeDays:settings.cacheMaxAgeDays})

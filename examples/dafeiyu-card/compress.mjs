@@ -16,8 +16,8 @@ import { promisify } from 'node:util'
 import { openZipFile } from '../../tavern-plugin/lib/domain/zip-file.js'
 import { writeZipEntries } from '../../tavern-plugin/lib/domain/zip-entries.js'
 import { packContentHash } from '../../tavern-plugin/lib/domain/asset-packs.js'
-import { computeBundleHash, computeContentHash, verifyPackHashes } from '../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/index.js'
-import { groupBundleFiles } from '../../tavern-plugin/packages/dsh-asset-library/src/asset-packs/bundle-files.js'
+import { computeBundleHash, computeContentHash, verifyPackHashes } from '../../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/index.js'
+import { groupBundleFiles } from '../../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/bundle-files.js'
 
 const run = promisify(execFile)
 const [source, target] = process.argv.slice(2).filter(arg => !arg.startsWith('--'))

@@ -16,8 +16,8 @@ import { listEffectiveAssets } from '../tavern-plugin/lib/domain/effective-asset
 import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
 import { readZipEntries, writeZipEntries } from '../tavern-plugin/lib/domain/zip-entries.js'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
-import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/media-store.js'
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media-store.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { createCardBundleAdapter } from '../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js'
 
 async function profile(t, name) {

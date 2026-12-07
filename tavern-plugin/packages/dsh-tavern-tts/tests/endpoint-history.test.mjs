@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { endpointHistory, ENDPOINT_HISTORY_LIMIT } from '../src/endpoint-history.js'
-import { createServiceSettings } from '../src/settings.js'
-import { handleControl } from '../src/routes.js'
+import { endpointHistory, ENDPOINT_HISTORY_LIMIT } from '../lib/endpoint-history.js'
+import { createServiceSettings } from '../lib/settings.js'
+import { handleControl } from '../lib/routes.js'
 
 // An in-memory DSH credential store (resolve / set / unset / describe), counting writes.
 function store(initial = {}) {

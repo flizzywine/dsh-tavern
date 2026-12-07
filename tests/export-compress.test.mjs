@@ -9,10 +9,10 @@ import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {promisify} from 'node:util'
 import sharp from 'sharp'
-import {canonicalJson} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/index.js'
-import {compressExportPacks, createAssetPackService, writePackZip} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
-import {decodeMedia} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/media.js'
-import {sealPack} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
+import {canonicalJson} from '../tavern-plugin/packages/dsh-asset-library/lib/asset-packs/index.js'
+import {compressExportPacks, createAssetPackService, writePackZip} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import {decodeMedia} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/media.js'
+import {sealPack} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
 import {syntheticPack, digest, FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
 const run = promisify(execFile)
 
@@ -140,7 +140,7 @@ test('压缩素材 twice: what the first export compressed goes out byte for byt
 
 // The rule reads the file itself, never its name or a mark in the pack.
 test('alreadyCompressed: lossy WebP and animation stay, lossless WebP stays only as a patch; Opus / Vorbis at the rate stay', async t => {
-  const {alreadyCompressed, imageChunks} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/export-compress.js')
+  const {alreadyCompressed, imageChunks} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/export-compress.js')
   const pixels = await noise(64, 64, 5)
   const lossy = await sharp(pixels).webp({quality:80}).toBuffer(), lossless = await sharp(pixels).webp({lossless:true}).toBuffer()
   const alpha = await sharp(pixels).ensureAlpha(0.5).webp({quality:80}).toBuffer()
@@ -160,8 +160,8 @@ test('alreadyCompressed: lossy WebP and animation stay, lossless WebP stays only
 })
 
 test('the export sheet names the same import limit and audio rates as the library', async () => {
-  const {PACK_BUDGET} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/budget.js')
-  const {EXPORT_AUDIO_KBPS} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js')
+  const {PACK_BUDGET} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/budget.js')
+  const {EXPORT_AUDIO_KBPS} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js')
   const sheet = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js', import.meta.url), 'utf8')
   assert.equal(eval(/const DSHCARD_IMPORT_LIMIT=([^;]+);/.exec(sheet)[1]), PACK_BUDGET.spoolBytes)
   const help = /const DSHCARD_COMPRESS_HELP='([^']+)'/.exec(sheet)[1]

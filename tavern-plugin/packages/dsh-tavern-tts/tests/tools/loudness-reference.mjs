@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { measureVoiceLoudness } from '../../src/loudness.js'
-import { wav } from '../../src/core.js'
+import { measureVoiceLoudness } from '../../lib/loudness.js'
+import { wav } from '../../lib/core.js'
 const dir = new URL('../fixtures/loudness/', import.meta.url)
 const original = readFileSync(new URL('speech-32000-0.wav', dir))
 let start
@@ -22,7 +22,7 @@ for(const file of readdirSync(dir).filter(f=>f.endsWith('.wav'))) {
 writeFileSync(new URL('reference.json',dir),JSON.stringify(rows,null,2)+'\n')
 console.table(rows)
 const pcm=Buffer.alloc(32000*10*2)
-const {pcmWav}=await import('../../src/providers/audio.js')
+const {pcmWav}=await import('../../lib/providers/audio.js')
 for(let i=0;i<pcm.length/2;i++)pcm.writeInt16LE(Math.round(15000*Math.sin(i*0.1)),i*2)
 const clip=pcmWav(pcm,32000)
 const t=performance.now();measureVoiceLoudness(clip);console.log('10s 32kHz ms',performance.now()-t)

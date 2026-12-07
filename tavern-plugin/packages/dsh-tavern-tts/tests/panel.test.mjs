@@ -6,12 +6,12 @@ import { readFile } from 'node:fs/promises'
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
-import { voicePreset, hash } from '../src/core.js'
-import { PROVIDER_KINDS } from '../src/providers/params.js'
-import { qwenVoices, QWEN_MODELS } from '../src/providers/qwen.js'
-import { createServiceSettings, validateSettings } from '../src/settings.js'
-import { handleControl } from '../src/routes.js'
-import { createTts } from '../src/service.js'
+import { voicePreset, hash } from '../lib/core.js'
+import { PROVIDER_KINDS } from '../lib/providers/params.js'
+import { qwenVoices, QWEN_MODELS } from '../lib/providers/qwen.js'
+import { createServiceSettings, validateSettings } from '../lib/settings.js'
+import { handleControl } from '../lib/routes.js'
+import { createTts } from '../lib/service.js'
 
 const source = await readFile(new URL('../src/client.js',import.meta.url),'utf8')
 const keyed = {azure:'DSH_AZ',qwen:'DSH_QW',volcengine:'DSH_VO'}

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import { createAssetPackService } from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 import { castVoice, castVoiceFields } from '../tavern-plugin/packages/dsh-presentation-protocol/src/cast-voice.js'
 import { png } from './fixtures/asset-packs/pack.mjs'
 

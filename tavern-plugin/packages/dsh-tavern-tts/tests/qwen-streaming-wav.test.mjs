@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { qwenWav } from '../src/providers/qwen-audio.js'
-import { pcmWav } from '../src/providers/audio.js'
-import { wav, durationMs } from '../src/core.js'
-import { createTts } from '../src/service.js'
-import { createServiceSettings } from '../src/settings.js'
+import { qwenWav } from '../lib/providers/qwen-audio.js'
+import { pcmWav } from '../lib/providers/audio.js'
+import { wav, durationMs } from '../lib/core.js'
+import { createTts } from '../lib/service.js'
+import { createServiceSettings } from '../lib/settings.js'
 
 // Only the 44-byte header was captured; all samples in these tests are synthetic silence.
 const header = Buffer.from(readFileSync(new URL('./fixtures/qwen-flash-bella-header.hex', import.meta.url), 'utf8').trim(), 'hex')

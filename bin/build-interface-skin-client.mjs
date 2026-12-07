@@ -10,7 +10,7 @@ const lf = value => value.replace(/\r\n?/g, '\n')
 export async function integrateTavernThemes(client) {
   client = lf(client)
   const themes = JSON.parse(await readFile(new URL('tavern-themes.json', root), 'utf8'))
-  const block = themesStart + themes.map(theme => JSON.stringify(theme, null, 2) + ',\n').join('') + themesEnd
+  const block = themesStart + themes.map(theme => JSON.stringify(theme) + ',\n').join('') + themesEnd
   const start = client.indexOf(themesStart)
   if (start >= 0) {
     const end = client.indexOf(themesEnd, start)

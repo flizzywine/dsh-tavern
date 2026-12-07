@@ -1,7 +1,7 @@
 // Published pool images and avatars are edited in place; explicit declarations still validate against the published pack.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { retainPublishedStateImages } from '../src/pack-v2/state-images.js'
+import { retainPublishedStateImages } from '../lib/pack-v2/state-images.js'
 import { retainPublishedStateImages as builtRetain } from '../lib/pack-v2/state-images.js'
 
 const A = 'a'.repeat(64), B = 'b'.repeat(64), C = 'c'.repeat(64), ART = 'd'.repeat(64), ART2 = 'e'.repeat(64)

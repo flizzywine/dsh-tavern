@@ -1,17 +1,17 @@
-import {resolveVoiceSpec} from '../src/voice-resolver.js'
+import {resolveVoiceSpec} from '../lib/voice-resolver.js'
 // G12-G13. All HTTP is mocked; no keys or paid provider calls.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { createOpenAICompatibleAdapter } from '../src/providers/openai-compatible.js'
-import { createQwenAdapter } from '../src/providers/qwen.js'
-import { createVolcengineAdapter, parseVolcengine } from '../src/providers/volcengine.js'
-import { providerConfig, presetParams } from '../src/providers/params.js'
-import { createServiceSettings, validateSettings } from '../src/settings.js'
-import { createTts } from '../src/service.js'
-import { voicePreset, describeTtsError, describeTtsFailure } from '../src/core.js'
-import { createJobs } from '../src/jobs.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { createOpenAICompatibleAdapter } from '../lib/providers/openai-compatible.js'
+import { createQwenAdapter } from '../lib/providers/qwen.js'
+import { createVolcengineAdapter, parseVolcengine } from '../lib/providers/volcengine.js'
+import { providerConfig, presetParams } from '../lib/providers/params.js'
+import { createServiceSettings, validateSettings } from '../lib/settings.js'
+import { createTts } from '../lib/service.js'
+import { voicePreset, describeTtsError, describeTtsFailure } from '../lib/core.js'
+import { createJobs } from '../lib/jobs.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 const config = providerConfig('openai-compatible',{url:'https://speech.invalid',modelsPath:'/v1/models',voicesPath:'/v1/voices'})
 const preset = {schemaVersion:1,id:'custom/voice',label:'Voice',enabled:true,kind:'openai-compatible',providerId:'custom',languages:['en'],params:{voice:'alloy',model:'tts-1',speed:1.1,instructions:'Calm'}}
@@ -363,7 +363,7 @@ test('Volcengine new-console config and official 1.0 and 2.0 catalogue require n
 })
 test('keyless custom Fish discovers server models and prepares references only when advertised', async t => {
   const {createServer} = await import('node:http')
-  const {createFishAudioAdapter} = await import('../src/providers/fish-audio.js')
+  const {createFishAudioAdapter} = await import('../lib/providers/fish-audio.js')
   const calls = [], server = createServer((req,res) => {
     calls.push({url:req.url,authorization:req.headers.authorization})
     req.resume()
@@ -398,7 +398,7 @@ test('keyless custom Fish discovers server models and prepares references only w
 })
 
 test('custom Fish with a figure-chosen model synthesizes without info and retries discovery', async () => {
-  const {createFishAudioAdapter} = await import('../src/providers/fish-audio.js')
+  const {createFishAudioAdapter} = await import('../lib/providers/fish-audio.js')
   const calls = []
   let available = false
   const adapter = createFishAudioAdapter({fetch:async (url, options) => {
@@ -442,7 +442,7 @@ test('custom Fish never inherits a cloud environment key or cloud catalogue', as
 })
 
 test('keyless Fish cloud rejection remains an actionable authentication error, not a local credential gate', async () => {
-  const {createFishAudioAdapter} = await import('../src/providers/fish-audio.js')
+  const {createFishAudioAdapter} = await import('../lib/providers/fish-audio.js')
   const adapter = createFishAudioAdapter({fetch:async (_url,options) => {
     assert.equal(options.headers.Authorization,undefined)
     return new Response('',{status:401})
@@ -461,7 +461,7 @@ test('a pack voice source picks its own service instance; no global default serv
   assert.equal((await tts.listServices()).some(s => 'isDefault' in s),false)
 })
 test('empty authentication is omitted across Azure, Qwen and Volcengine',async () => {
-  const {createAzureAdapter} = await import('../src/providers/azure.js')
+  const {createAzureAdapter} = await import('../lib/providers/azure.js')
   const calls = [], fetch = async (url,options) => {calls.push({url,headers:options.headers}); return new Response('{}',{status:401})}
   await assert.rejects(createAzureAdapter({fetch}).catalog({config:{region:'eastasia'}},{}),/API Key/)
   await assert.rejects(createQwenAdapter({fetch}).probe({config:{region:'cn'}},{}),{code:'QWEN_AUTH_FAILED'})
@@ -710,7 +710,7 @@ test('a failed cloud check expires, so a service that came back stops reading �
 
 // bug:fish-preview-fails: the cloud's /model answers any key, so 测试连接 reported 可用 for a key Fish rejects.
 test('Fish cloud connection test asks an endpoint that checks the key', async () => {
-  const {createFishAudioAdapter} = await import('../src/providers/fish-audio.js')
+  const {createFishAudioAdapter} = await import('../lib/providers/fish-audio.js')
   // bug:voice-cloud-switch: Fish's wallet answered 503 billing_maintenance to every key while speech worked, so the check
   // must not depend on billing.
   const calls = [], fetch = async (url, options) => { calls.push({url, auth:options.headers.Authorization}); return url.includes('/wallet/') ? new Response('{"code":"billing_maintenance"}', {status:503}) : new Response('{}', {status:options.headers.Authorization === 'Bearer good' ? 200 : 401}) }

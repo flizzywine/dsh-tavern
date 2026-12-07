@@ -1,26 +1,11 @@
-// 舞台设置 — the per-card page of the 「Tavern 舞台」 tab.
-// The page starts from the card: switches (基础设置, sounds included), the packs it uses, its characters; at the end, folded
-// by default, the opening (skin, 主角, greetings) and the prompts of every stage. Every control saves at once through one serial queue (card CAS and pack
-// CAS chained on the newest revision); there is no save bar.
-// no 基础 / 高级 switch — one page; the old stored mode is ignored.
+// 舞台设置 — per-card page of the 「Tavern 舞台」 tab. Every control saves through one serial CAS queue.
 const STAGE_RETURN_KEY='dsh:settings-return', STAGE_TAB='dsh-tavern:bubbles';
-// no 「双语配音」 switch — a figure whose voice language differs from the text gets its
-// second line automatically (cardBubbleConfig / bubbleInstructionPreview).
-const STAGE_CORE=['dialogue','voice','stage'];
 const STAGE_ICONS={dialogue:'bubble',voice:'voice',stage:'stage'};
 const VOICE_LANGUAGES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "日语")],['zh',(globalThis.__dshTavernT?.("common.7be2d2d2") ?? "中文")],['en',(globalThis.__dshTavernT?.("common.e2c72f15") ?? "英语")]];
-// the director command toggles live only on 舞台模式 › 可用演出
-// (asset-pack-engine-ui.js); a card has no command chips and its stored stage.dimensions is never read or written.
 
 // ---------- Pure helpers (tests/card-stage-switch-ui.test.mjs) ----------
-// 基础设置's switches are four-state like a mod's (全局开启 / 全局关闭 / 本卡开启 / 本卡关闭, ModSwitchTag): the global layer
-// is the engine's stageToggles, the card layer this card's stage.switches ('on' / 'off'; a missing key follows the global
-// switch). 对话气泡 / 舞台模式 are two rows whose card layer is the card's own declaration (stage.enabled, or the
-// dialogue / stage pair for bubbles only; read through cardStageMode). Each resolves with the mods' own rule (modSwitchOn;
-// the host: card-stage-settings.js effectiveCardStage).
 const STAGE_SWITCH_DEFAULTS={dialogue:false,voice:true,stage:false,music:true,sfx:true,ambience:true,items:true,performance:true};
 const STAGE_DECLARED=['dialogue','stage'];
-// The card layer of 对话气泡 / 舞台模式 (the host: cardStageChoice); a card that declares nothing follows the global switch.
 function stageDeclared(stored,key) {
   if(stored?.enabled===undefined&&stored?.dialogue===undefined&&stored?.stage===undefined)return undefined;
   return cardStageMode(stored)[key]?'on':'off';
@@ -34,11 +19,7 @@ function stagePrefs(ext,engine) {
   const {global,card}=stageSwitchLayers(ext,engine);
   return {widgets:false,...(ext?.stage||{}),...Object.fromEntries(Object.keys(global).map(key=>[key,modSwitchOn(global[key],card[key])]))};
 }
-// What actually runs: every switch needs its upstream switches in effect.
 function stageActive(prefs) { const dialogue=prefs.dialogue!==false; return {dialogue,voice:dialogue&&!!prefs.voice,stage:dialogue&&!!prefs.stage}; }
-// The declaration is one choice for both rows: 本卡开启 / 本卡关闭 on either row writes stage.enabled (舞台模式 本卡开启 also
-// needs 对话气泡), a 全局 choice on either clears it. Only 对话气泡 on with 舞台模式 off writes the dialogue / stage pair
-// (bubbles without the stage).
 function stageDeclarePatch(stored,changes) {
   const clear={enabled:undefined,dialogue:undefined,stage:undefined};
   if(Object.values(changes).includes(undefined))return clear;
@@ -46,28 +27,20 @@ function stageDeclarePatch(stored,changes) {
   dialogue??=stage;stage??=dialogue;
   return dialogue==='on'&&stage==='off'?{...clear,dialogue:true,stage:false}:{...clear,enabled:dialogue==='on'};
 }
-// A card-layer change, `undefined` clearing the key (the switch follows the global one again). 对话气泡 / 舞台模式 write the
-// card's declaration (stageDeclarePatch), never stage.switches.
 function stageSwitchPatch(ext,changes) {
   const stored=ext?.stage||{},next={...(stored.switches||{})},declared={};
   for(const [key,value] of Object.entries(changes))(STAGE_DECLARED.includes(key)?declared:next)[key]=value;
   for(const key of Object.keys(next))if(next[key]===undefined||STAGE_DECLARED.includes(key))delete next[key];
   return stagePatch(ext,{switches:Object.keys(next).length?next:undefined,...(Object.keys(declared).length?stageDeclarePatch(stored,declared):{})});
 }
-// A stage patch replaces only card preferences; `undefined` removes an override.
 function stagePatch(ext,changes) {
-  const next={...(ext?.stage||{})};
-  Object.assign(next,changes);
+  const next={...(ext?.stage||{}),...changes};
   for(const key of Object.keys(next))if(next[key]===undefined)delete next[key];
   return {stage:next};
 }
-// 「需要… · 去开启」: like a mod's dependency 「开启」, the missing switches become 本卡开启 (a switch that is on and only waits for
-// 对话气泡 keeps its layer; the declared pair is always written).
 function stageEnable(key,active,prefs) { return Object.fromEntries(stageMissing(key,active).filter(k=>STAGE_DECLARED.includes(k)||prefs[k]!==true).map(k=>[k,'on'])); }
 // cards select packs; figure policy is authored in the library.
 function emptyExtension() { return {schemaVersion:1,assetBindings:{boundPackIds:[]}}; }
-// the packs whose entries 舞台设置 reads in full — lit for this card (全局 / 本卡:
-// figures, skins, the opening pickers) or holding 模组 (the 模组 section) — in list order. Every other row stays a summary.
 function stageDetailRows(rows,global,bound) {
   return rows.filter(row=>!row.error&&row.manifest&&(global.includes(row.manifest.id)||bound.includes(row.manifest.id)||packCount(row,'widgets')>0));
 }
@@ -81,62 +54,52 @@ async function stageReadDetails(binding,rows) {
   }))).filter(pack=>pack?.manifest);
 }
 function unbindPatch(ext,packId) { return {assetBindings:{...ext.assetBindings,boundPackIds:ext.assetBindings.boundPackIds.filter(id=>id!==packId)}}; }
-// Return intent shared with the 配音 panel (dsh-tavern-tts reads the same key, marks consumedBy and opens toTab).
 function writeStageReturn(storage,{label,payload},now=Date.now()) {
   try { storage?.setItem(STAGE_RETURN_KEY,JSON.stringify({toTab:STAGE_TAB,label,payload,createdAt:now})); return true; } catch(_) { return false; }
 }
 // ---------- Panel ----------
 function StagePanel({binding,sessionId,cardPath,cardName,loading,nav,prompts}) {
-  const [available,setAvailable]=React.useState(true),[view,setView]=React.useState('page');
+  const [available,setAvailable]=React.useState(true),[view,setView]=React.useState('page'),[engineFocus,setEngineFocus]=React.useState(null);
   React.useEffect(()=>{setAvailable(true);return binding?.onUnavailable?.(()=>setAvailable(false));},[binding]);
   const ready=available&&binding?.service?.apiVersion===2, name=cardName||cardPath&&cardPath.split(/[\\/]/).pop().replace(/\.[^.]+$/,'');
-  // 引擎设置 is a sub-page with the shared header (‹ 「返回舞台设置」 beside its
-  // title, Esc too); coming back puts the focus on the 「舞台模式 ›」 it was opened from (stage mode entry).
   const engineReturn=React.useRef(false),takeEngineFocus=()=>{const value=engineReturn.current;engineReturn.current=false;return value;};
-  // 智能判断 is a section of the 舞台模式 page; 提示词's ✎ opens that page at it
-  // (engineFocus 'judge'; back just shows the page).
-  const [engineFocus,setEngineFocus]=React.useState(null);
+  const openEngine=focus=>{setEngineFocus(focus);setView('engine');};
   if(view==='engine')return h('div',{className:'ap-ui ap-stage'},
     h(EnginePage,{binding,focus:engineFocus,onBack:()=>{engineReturn.current=!engineFocus;setView('page');}}));
   return h('div',{className:'ap-ui ap-stage'},
-    // no page title — the tab already says 「舞台设置」 (kept for screen
-    // readers only), so the content starts at the top.
     h('h2',{className:'ap-sr-only'},(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置")),
     loading?h(Loading,{shape:'fields'}):
-    // the empty page's one phrase + its action (R18) — the card library, where cards
-    // (and card ZIPs) are imported and opened.
     !cardPath?h('div',{className:'ap-stage-nocard'},h(EmptyState,{text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.0922b532") ?? "未打开人物卡"),icon:h(Glyph,{name:'card'})}),
       nav?.openTab&&h(Button,{className:'ap-manage',onClick:()=>nav.openTab('dsh-tavern:cards')},(globalThis.__dshTavernT?.("stageAssetPackCardUi.15b96440") ?? "打开人物卡库"))):
-    h(StagePage,{key:cardPath,binding,ready,sessionId,path:cardPath,cardName:name,nav,prompts,onEngine:()=>{setEngineFocus(null);setView('engine');},takeEngineFocus,onJudge:()=>{setEngineFocus('judge');setView('engine');},onCommands:()=>{setEngineFocus('commands');setView('engine');}}));
+    h(StagePage,{key:cardPath,binding,ready,sessionId,path:cardPath,cardName:name,nav,prompts,onEngine:()=>openEngine(null),takeEngineFocus,onJudge:()=>openEngine('judge'),onCommands:()=>openEngine('commands')}));
 }
 
-// Serial writer: card patches (functions of the newest saved extension) and pack mutations
-// share one queue so quick edits chain on fresh revisions. Pending card patches are applied optimistically
-// on top of the last saved extension; a revision conflict re-reads once and re-applies the same intent.
+// Serial CAS writer sharing one queue for card patches, global layers, and pack mutations.
 function useStageWriter(binding,path,state,sessionId) {
   const store=React.useRef(null),queue=React.useRef(Promise.resolve()),[,bump]=React.useState(0),[status,setStatus]=React.useState('idle');
-  // `rows` are the list summaries (every installed pack); `packs` the full documents
-  // of the packs this page reads entries of (lit for this card, or holding 模组: stageDetailRows), read per pack by revision.
   if(state.value&&store.current?.loadedFrom!==state.value)store.current={loadedFrom:state.value,server:state.value.card,engine:state.value.engine,reading:state.value.reading,autoCast:state.value.autoCast,pending:[],layers:[],rows:state.value.packs.filter(p=>!p.error),
     packs:new Map(),asked:new Map()};
   const s=store.current,render=()=>bump(n=>n+1);
   const conflict=e=>e?.code==='REVISION_CONFLICT'||/REVISION_CONFLICT|Card changed/i.test(String(e?.message||''));
   const apply=(base,fn)=>({...base,...fn(base)});
-  // Global-layer writes show at once like card writes: the unsaved patches sit on top of the last saved value and drop
-  // away when their write settles (saved: the server value replaces them; failed: the page falls back to the saved value).
   const layered=(kind,base,merge)=>base&&s.layers.some(layer=>layer.kind===kind)?{...base,values:s.layers.reduce((values,layer)=>layer.kind===kind?merge(values,layer.patch):values,base.values??base)}:base;
   const mergeValues=(values,patch)=>({...values,...patch});
   const mergeEngine=(values,patch)=>{const next={...values,...patch};for(const key of ['dimensions','actionCaps','stageToggles'])if(key in patch)next[key]={...values[key],...patch[key]};return next;};
   const mergeReading=(reading,patch)=>({...reading,...patch,...(patch.narrator?{narrator:{...reading.narrator,...patch.narrator}}:{})});
-  // job runs on the write queue; the patch is shown until it settles.
   function writeLayer(kind,patch,job){
     const layer={kind,patch};s.layers.push(layer);render();
     const done=enqueue(job).finally(()=>{s.layers=s.layers.filter(item=>item!==layer);render();});
     done.catch(()=>{});return done;
   }
+  function saveGlobalLayer(kind,patch,saveRpc,getRpc){
+    return writeLayer(kind,patch,async()=>{
+      const save=current=>binding.rpc(saveRpc,{expectedRevision:current.revision,patch});
+      try{s[kind]=await save(s[kind]);}catch(e){if(!conflict(e))throw e;s[kind]=await save(await binding.rpc(getRpc));}
+      render();return s[kind];
+    });
+  }
   async function refetchCard(){const fresh=await binding.rpc('getCardAssetBindings',{path,metadataOnly:true});s.server={...s.server,...fresh};render();return fresh;}
   async function refetchRows(){const list=await loadPackRows(binding);s.rows=list.filter(p=>!p.error);render();return list;}
-  // Mark revisions before awaiting so re-renders share the same bounded read.
   async function ensureDetails(){
     if(!s)return;const rows=stageDetailRows(s.rows,binding.globalEnabledPackIds||[],(s.server.extension||emptyExtension()).assetBindings.boundPackIds)
       .filter(row=>row.summary?s.asked.get(row.manifest.id)!==row.revision:!s.packs.has(row.manifest.id));
@@ -151,7 +114,6 @@ function useStageWriter(binding,path,state,sessionId) {
     if(details.length)render();
   }
   async function refetchPacks(){const list=await refetchRows();await ensureDetails();return list;}
-  // quiet: the caller says what failed where it happened (the 新人物 page's fields); the page head keeps no error for it.
   function enqueue(job,quiet=false){
     const run=queue.current.then(async()=>{setStatus('saving');const result=await job();setStatus('saved');return result;});
     queue.current=run.catch(e=>{setStatus(quiet?'idle':{error:errorText(e)});return refetchCard().catch(()=>{});});
@@ -159,23 +121,9 @@ function useStageWriter(binding,path,state,sessionId) {
   }
   return {status,
     get engine(){return s&&layered('engine',s.engine,mergeEngine);},
-    global(patch,key='stageToggles'){
-      return writeLayer('engine',{[key]:patch},async()=>{
-        const save=engine=>binding.rpc('saveAssetEngineSettings',{expectedRevision:engine.revision,patch:{[key]:patch}});
-        try{s.engine=await save(s.engine);}catch(e){if(!conflict(e))throw e;s.engine=await save(await binding.rpc('getAssetEngineSettings'));}
-        render();return s.engine;
-      });
-    },
-    // 自动素材's global layer: the stage's own settings section (getAutoCastSettings), {values:{enabled,level},revision}.
+    global(patch,key='stageToggles'){return saveGlobalLayer('engine',{[key]:patch},'saveAssetEngineSettings','getAssetEngineSettings');},
     get autoCast(){return s&&layered('autoCast',s.autoCast,mergeValues);},
-    autoCastGlobal(patch){
-      return writeLayer('autoCast',patch,async()=>{
-        const save=current=>binding.rpc('saveAutoCastSettings',{expectedRevision:current.revision,patch});
-        try{s.autoCast=await save(s.autoCast);}catch(e){if(!conflict(e))throw e;s.autoCast=await save(await binding.rpc('getAutoCastSettings'));}
-        render();return s.autoCast;
-      });
-    },
-    // 旁白配音's global layer lives in the tts plugin (tts.reading.narrator), written through its control call.
+    autoCastGlobal(patch){return saveGlobalLayer('autoCast',patch,'saveAutoCastSettings','getAutoCastSettings');},
     get reading(){return s?.reading&&s.layers.some(layer=>layer.kind==='reading')?s.layers.reduce((reading,layer)=>layer.kind==='reading'?mergeReading(reading,layer.patch):reading,s.reading):s?.reading;},
     setReading(patch){
       return writeLayer('reading',patch,async()=>{
@@ -196,9 +144,6 @@ function useStageWriter(binding,path,state,sessionId) {
         finally{s.pending=s.pending.filter(fn=>fn!==makePatch);render();}
       });
     },
-    // a card RPC of its own (setCardVariableBinding, copyWidgetToCardPack, …) on the same
-    // queue: fn(expectedRevision) → result; a revision conflict re-reads once and retries when `retry(error)` allows it.
-    // The card is re-read afterwards so the next write starts from the new revision.
     cardOp(fn,{retry=()=>true}={}){
       return enqueue(async()=>{
         let result;
@@ -207,7 +152,6 @@ function useStageWriter(binding,path,state,sessionId) {
         await refetchCard();return result;
       });
     },
-    // fn(snapshot) → pack mutation {snapshot,...}; the newest snapshot is kept for the next write.
     packOp(packId,fn,{quiet=false}={}){
       return enqueue(async()=>{
         const attempt=async()=>{let snapshot=s.packs.get(packId);if(!snapshot){snapshot=await binding.service.getPackSnapshot({packId});s.packs.set(packId,snapshot);}const result=await fn(snapshot);if(result?.status==='removed'){s.packs.delete(packId);s.asked.delete(packId);await refetchCard();await refetchRows();render();}else if(result?.snapshot){s.packs.set(packId,result.snapshot);s.asked.set(packId,result.snapshot.revision);render();void refetchRows().catch(()=>{});}return result;};
@@ -218,101 +162,61 @@ function useStageWriter(binding,path,state,sessionId) {
 }
 
 function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,takeEngineFocus,onJudge,onCommands}) {
-  // One round of small reads draws the page: the card's binding state (metadataOnly: the page reads its cardId, extension
-  // and revision, never the bound figures' documents), the pack list summaries and the settings layers. The full
-  // documents of the packs it reads entries of come after the first draw (writer.ensureDetails below); the sections that
-  // need them wait on their own (人物's placeholders).
   const state=useLoad(binding,async()=>{
     const card=binding.rpc('getCardAssetBindings',{path,metadataOnly:true});
     if(!ready)return {card:await card,packs:[],engine:null,reading:null,autoCast:null};
-    // reading: the tts plugin's tts.reading (旁白配音's global layer); null while the plugin is off.
     const [loaded,packs,engine,reading,autoCast]=await Promise.all([card,loadPackRows(binding),binding.rpc('getAssetEngineSettings').catch(()=>null),binding.tts?binding.tts.call('reading').catch(()=>null):null,binding.rpc('getAutoCastSettings').catch(()=>null),binding.loadSettings?.()]);
     return {card:loaded,packs,engine,reading,autoCast};
   },[path,ready]);
   const writer=useStageWriter(binding,path,state,sessionId);
-  // A pack lit after the load (or a changed revision) is read in full; the page renders again when it arrives.
   React.useEffect(()=>{void writer.ensureDetails().catch(()=>{});});
-  const [confirm,setConfirm]=React.useState(null),[layer,setLayer]=React.useState(null),[packModal,setPackModal]=React.useState(null),[modPage,setModPage]=React.useState(null),[itemsPage,setItemsPage]=React.useState(false),[performancePage,setPerformancePage]=React.useState(false),[voicePage,setVoicePage]=React.useState(false),[autoCastPage,setAutoCastPage]=React.useState(false);
-  // 设置向导 is a sub-page of this page (‹ / Esc back).
-  const [wizard,setWizard]=React.useState(false),wizardReturn=React.useRef(null),[setupComplete,setSetupComplete]=React.useState(0),pageRef=React.useRef(null);
-  // 人物's ＋ opens the 新人物 page as a sub-page (‹ / Esc back to the ＋).
-  const [newFigure,setNewFigure]=React.useState(false),newFigureReturn=React.useRef(null);
-  React.useEffect(()=>{if(!wizard && setupComplete){const section=pageRef.current?.querySelector(':scope > .ap-stage-basic');section?.scrollIntoView?.({block:'start'});section?.querySelector('.ap-section-toggle')?.focus?.({preventScroll:true});}},[wizard,setupComplete]);
-  // the mod whose page was just left, so its row's 「›」 takes the focus back.
-  const modReturn=React.useRef(null),voiceReturn=React.useRef(false),itemsReturn=React.useRef(false),performanceReturn=React.useRef(false),autoCastReturn=React.useRef(false);
-  // the 演出规则 editor and its in-place engine writes are gone.
+  const [confirm,setConfirm]=React.useState(null),[layer,setLayer]=React.useState(null),[packModal,setPackModal]=React.useState(null);
+  const [sub,setSub]=React.useState(null),[wizard,setWizard]=React.useState(false),[newFigure,setNewFigure]=React.useState(false),[setupComplete,setSetupComplete]=React.useState(0);
+  const pageRef=React.useRef(null),wizardReturn=React.useRef(null),newFigureReturn=React.useRef(null),subReturn=React.useRef(null);
+  const takeSubFocus=key=>{if(subReturn.current!==key)return false;subReturn.current=null;return true;};
+  React.useEffect(()=>{if(!wizard&&setupComplete){const section=pageRef.current?.querySelector(':scope > .ap-stage-basic');section?.scrollIntoView?.({block:'start'});section?.querySelector('.ap-section-toggle')?.focus?.({preventScroll:true});}},[wizard,setupComplete]);
   const ext=writer.extension;
   useStageSetupAutoOpen({binding,path,ready,stageOn:!!state.value&&!!ext?.assetBindings&&stageActive(stagePrefs(ext,writer.engine)).stage,open:()=>setWizard(true)});
   if(!state.value)return h('div',{className:'ap-card'},state.error?h(ErrorBox,{error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.99c43f43", { p0: state.error }) : ('读取舞台设置失败（'+state.error+'）')),reload:state.reload}):h(Loading,{shape:'fields'}));
   if(!ext?.assetBindings)return h(StageFirstRun,{writer,cardName});
-  const engine=writer.engine,prefs=stagePrefs(ext,engine),active=stageActive(prefs),packs=writer.packs;
-  // whether a figure can speak is each figure's own state (useStageVoiceProblems), not the length of the service list:
-  // browser speech needs no service.
-  const ttsState=binding.tts?'ok':'off';
+  const engine=writer.engine,prefs=stagePrefs(ext,engine),active=stageActive(prefs),packs=writer.packs,ttsState=binding.tts?'ok':'off',status=writer.status;
   const enable=key=>writer.write(current=>stageSwitchPatch(current,stageEnable(key,active,prefs)));
-  const status=writer.status;
   const saveState=h('span',{className:'ap-save-state',role:'status','data-state':typeof status==='object'?'error':status},status==='saving'?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):status==='saved'?(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"):'');
   const wizardButton=stageSetupReady(binding)&&h('button',{type:'button',className:'ap-manage ap-wizard-open',ref:wizardReturn,onClick:()=>setWizard(true)},(globalThis.__dshTavernT?.("assetPackSetupUi.b2a70890") ?? "设置向导"));
   const ctx={binding,path,sessionId,cardName,setupComplete,cardId:state.value.card.cardId,onEngine,takeEngineFocus,onJudge,onCommands,headTools:h('span',{className:'ap-stage-head-tools'},saveState,wizardButton),writer,ext,prefs,active,packs,engine,ttsState,nav,enable,setConfirm,openLayer:render=>setLayer(()=>render),
-    // tab (optional): 'gen' opens the figure on 生图, 'voice' on its 声音 page (设置向导 › 配角色).
     openPack:(packId,kind,figureId,tab)=>setPackModal({packId,kind,figureId,tab,at:Date.now()}),
     openNewFigure:stageSetupReady(binding)?()=>{newFigureReturn.current=typeof document==='undefined'?null:document.activeElement;setNewFigure(true);}:undefined,
-    // a mod's settings open in place as a sub-page of 舞台设置 (模组 rows and
-    // 提示词 › 模组 labels); the separate 模组库 tab is gone.
-    // 物品 is a built-in capability now — a request for the retired items mod opens its page.
-    openMod:state.value.card.cardId&&binding.engineRpc?modId=>modId==='core.items'?setItemsPage(true):setModPage(modId):undefined,
-    onPerformances:()=>setPerformancePage(true),takePerformanceFocus:()=>{const value=performanceReturn.current;performanceReturn.current=false;return value;},
-    onVoice:()=>setVoicePage(true),takeVoiceFocus:()=>{const value=voiceReturn.current;voiceReturn.current=false;return value;},
-    onItems:()=>setItemsPage(true),takeItemsFocus:()=>{const value=itemsReturn.current;itemsReturn.current=false;return value;},
-    onAutoCast:()=>setAutoCastPage(true),takeAutoCastFocus:()=>{const value=autoCastReturn.current;autoCastReturn.current=false;return value;},
-    takeModFocus:modId=>{if(modReturn.current!==modId)return false;modReturn.current=null;return true;}};
-  // Dialogs render outside the page's size container so they position against the viewport.
+    openMod:state.value.card.cardId&&binding.engineRpc?modId=>setSub(modId==='core.items'?'items':{mod:modId}):undefined,
+    onPerformances:()=>setSub('performance'),takePerformanceFocus:()=>takeSubFocus('performance'),
+    onVoice:()=>setSub('voice'),takeVoiceFocus:()=>takeSubFocus('voice'),
+    onItems:()=>setSub('items'),takeItemsFocus:()=>takeSubFocus('items'),
+    onAutoCast:()=>setSub('autoCast'),takeAutoCastFocus:()=>takeSubFocus('autoCast'),
+    takeModFocus:modId=>takeSubFocus('mod:'+modId)};
   const closeNewFigure=()=>{setNewFigure(false);setTimeout(()=>{const back=newFigureReturn.current;if(back?.isConnected)back.focus?.({preventScroll:true});},0);};
-  return h(React.Fragment,null,newFigure&&!wizard?h('div',{className:'ap-card ap-stage-page'},
-    h(NewFigurePage,{ctx,parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),ensurePack:()=>stageSetupCardPack(ctx),onBack:closeNewFigure,onCreated:closeNewFigure})):
-    wizard?h('div',{className:'ap-card ap-stage-page'},
-    h(StageSetupWizard,{ctx,onComplete:()=>{setWizard(false);setSetupComplete(value=>value+1);},onClose:()=>{setWizard(false);setTimeout(()=>wizardReturn.current?.focus?.(),0);}})):
-    performancePage?h('div',{className:'ap-card ap-stage-page'},
-    h(StagePerformancePage,{ctx,onBack:()=>{performanceReturn.current=true;setPerformancePage(false);}})):
-    voicePage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageVoicePage,{ctx,onBack:()=>{voiceReturn.current=true;setVoicePage(false);}})):
-    itemsPage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageItemsPage,{ctx,onBack:()=>{itemsReturn.current=true;setItemsPage(false);}})):
-    autoCastPage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageAutoCastPage,{ctx,onBack:()=>{autoCastReturn.current=true;setAutoCastPage(false);}})):
-    modPage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageModPage,{ctx,cardId:state.value.card.cardId,modId:modPage,onBack:()=>{modReturn.current=modPage;setModPage(null);}})):
+  const closeSub=key=>()=>{subReturn.current=key;setSub(null);};
+  const subPages={performance:StagePerformancePage,voice:StageVoicePage,items:StageItemsPage,autoCast:StageAutoCastPage};
+  const page=newFigure&&!wizard?h(NewFigurePage,{ctx,parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),ensurePack:()=>stageSetupCardPack(ctx),onBack:closeNewFigure,onCreated:closeNewFigure}):
+    wizard?h(StageSetupWizard,{ctx,onComplete:()=>{setWizard(false);setSetupComplete(value=>value+1);},onClose:()=>{setWizard(false);setTimeout(()=>wizardReturn.current?.focus?.(),0);}}):
+    typeof sub==='string'&&subPages[sub]?h(subPages[sub],{ctx,onBack:closeSub(sub)}):
+    sub?.mod?h(StageModPage,{ctx,cardId:state.value.card.cardId,modId:sub.mod,onBack:closeSub('mod:'+sub.mod)}):null;
+  return h(React.Fragment,null,
+    page?h('div',{className:'ap-card ap-stage-page'},page):
     h('div',{className:'ap-card ap-stage-page',ref:pageRef},
-    typeof status==='object'&&h(ErrorBox,{error:status.error,reload:()=>writer.reload()}),
-    !ready&&h('p',{className:'ap-alert',role:'status'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")),
-    // 基础设置 (the card's switches) → 模组 → 素材包 (pack section merge: with 导入导出) →
-    // 人物 → 开场设置 → 提示词 (the 读音词典 is global, in the 配音 page: ReadingsEditor). (prompt view complete) 导演指令 is a row of 提示词 › 2 导演, no section of its
-    // own. no 变量对照 section — each mod reads card variables through its own
-    // settings (自动 / 引用).
-    // no 全局设置 section. the
-    // 「舞台模式 ›」 row opens the 舞台模式 page (the former 舞台引擎 page); there is no separate engine row.
-    // 模组 sits directly below 基础设置, above 素材包.
-    h(StageSwitches,{ctx}),
-    h(StageModSection,{ctx,cardId:ctx.cardId}),
-    h(StagePackSection,{ctx,ready,state}),
-    ready&&h(StageCastEntry,{ctx}),
-    // 开场设置 and 提示词 always end the page, folded by default.
-    h(StageOpenings,{ctx}),
-    h(StagePrompts,{ctx,prompts})),
-    // packs-v3: the pack modal and other layers sit under the shared confirmation, so it always shows on top.
+      typeof status==='object'&&h(ErrorBox,{error:status.error,reload:()=>writer.reload()}),
+      !ready&&h('p',{className:'ap-alert',role:'status'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")),
+      h(StageSwitches,{ctx}),
+      h(StageModSection,{ctx,cardId:ctx.cardId}),
+      h(StagePackSection,{ctx,ready,state}),
+      ready&&h(StageCastEntry,{ctx}),
+      h(StageOpenings,{ctx}),
+      h(StagePrompts,{ctx,prompts})),
     packModal&&ready&&h(StagePackModal,{key:packModal.packId+':'+packModal.at,ctx,packId:packModal.packId,kind:packModal.kind,figureId:packModal.figureId,tab:packModal.tab,onClose:()=>setPackModal(null)}),
-    // The layer gets the live ctx as well, so a layer that stays open across saves renders the newest state.
     layer&&layer(()=>setLayer(null),ctx),
     confirm&&h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(null)}));
 }
 
-// 默认舞台皮肤 is the CONFIG skin select in the panel's paint — the trigger shows the
-// chosen skin's mini stage and name, the menu every skin with its own mini stage and a ✓; a search box once the list is
-// long. The thumbnails are the CONFIG's (.fork-gal-config-theme-art): a built-in paints its theme scope, a pack skin the
-// palette of its own document (default level), else its initial. Saves the engine's dialogueTheme at once.
 const STAGE_BUILTIN_SKINS=[['classic',(globalThis.__dshTavernT?.("stageAssetPackCardUi.c0ca4b88") ?? "经典")],['crt',(globalThis.__dshTavernT?.("stageAssetPackCardUi.b8e443f8") ?? "显像管")],['aero',(globalThis.__dshTavernT?.("stageAssetPackCardUi.aa12b97f") ?? "千禧晴空")]];
 const SKIN_SEARCH_MIN=8;
-// pack skin refs compare by identity; this module owns its key (the widget page's refKey is function-local).
 const stageSkinKey=value=>typeof value==='string'?value:JSON.stringify([value?.packId,value?.kind,value?.assetId]);
 function stageSkinPalette(document) {
   const level=document?.levels?.[document.levels.default];
@@ -323,8 +227,6 @@ function stageSkinPalette(document) {
   const fg=paint.fg||paint.bg,radius=look.ui?.radius??look.textbox?.shape?.radius;
   return {bg:paint.bg,fg,accent:paint.accent||look.textStyle?.emphasis||fg,border:paint.border||paint.fgMuted||fg,radius:typeof radius==='number'?radius:10};
 }
-// packs: the full documents of the packs whose skins are offered (the global default offers the globally enabled packs').
-// A skin switched off (关闭, enabled: false; protocol assetEntryEnabled) is not offered.
 function stageSkinChoices(packs) {
   const choices=STAGE_BUILTIN_SKINS.map(([value,label])=>({value,label}));
   for(const pack of packs) {
@@ -358,16 +260,12 @@ function StageSkinPicker({label,choices,value,onChange}) {
       !shown.length&&h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("assetPackUi.cd5778ae") ?? "皮肤"),query,onClear:()=>setQuery('')}))});
 }
 
-// 5.2: the only solid button on the page.
 function StageFirstRun({writer,cardName}) {
-  // The optimistic write swaps this page for the full one while it saves; a refused save brings this page back as a new
-  // instance, so the reason is the writer's own (status.error), not local state.
   const [busy,setBusy]=React.useState(false),error=typeof writer.status==='object'?writer.status.error:'';
   async function start(){setBusy(true);try{await writer.write(current=>({assetBindings:current.assetBindings,stage:{enabled:true}}));}catch(_){}finally{setBusy(false);}}
   return h('div',{className:'ap-first-run'},
     h('p',{className:'ap-first-title'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.7fccd333") ?? "这张卡还没有舞台设置")),
     h('div',{className:'ap-inline-actions is-start'},h(Button,{primary:true,disabled:busy,onClick:start},h(Glyph,{name:'bubble'}),busy?(globalThis.__dshTavernT?.("replyObserver.82ada826") ?? "正在开启…"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.0cad9ca2") ?? "启用舞台（对话气泡）")),
-      // this is the stage's prerequisite, so the button names the stage, not only the bubbles.
       h(Help,{text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f207b98a") ?? "开启后聊天顶栏出现「舞台」入口，正文按带头像的对话气泡显示；之后可以给角色配形象和声音。")})),
     error&&h('p',{className:'ap-alert',role:'alert'},error));
 }
@@ -435,16 +333,10 @@ function StageVoiceProblems({ctx}) {
     rest>0&&h('p',{className:'ap-voice-problems-more'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.ccdfdd68", { p0: rest }) : ('还有 '+rest+' 个'))));
 }
 const stageNeedText=(key,active)=>(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+stageMissing(key,active).filter(k=>k!==key).map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和"));
+const stageMissingText=missing=>missing.length?(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+missing.map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和")):undefined;
 
-// 「基础设置」 — the card's switches in one list, the sounds (used far more often than
-// 导演指令) right under 舞台模式. A sound on: this card plays that kind and the director may use it (stage.<key>
-// follows the default); off: neither (stage.<key> = false; cardEngineSettings / the audio projection). The engine
-// dimension of 环境音 is `soundscape`; a kind switched off for every card is the only warning.
 const STAGE_BASIC_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.02e656b0") ?? "每个开关和模组一样有四种状态：全局开启 / 关闭对没有单独设置的卡生效，并清除这张卡的设置；本卡开启 / 关闭只在这张卡生效，本卡关闭优先。“对话气泡”和“舞台模式”共用这张卡的一项设置，舞台模式需要对话气泡；带舞台的人物卡导入时已是本卡开启。某张卡没有对应素材时，导演不会收到相关说明。");
 const AUDIO_ROWS=[['music','BGM','music','music'],['sfx',(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"),'sfx','sfx'],['ambience',(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"),'ambience','soundscape']];
-// One 基础设置 switch as the mods' text switch (ModSwitchTag, the one implementation). 本卡 writes this card's layer; a 全局
-// choice clears it (when set), then writes the global layer (when it differs) - like a mod's two plans. `global` is the
-// global layer's boolean, `card` the card's 'on' / 'off' (undefined: not set).
 function StageSwitchTag({name,global,card,disabled,busy,writeCard,writeGlobal}) {
   const change=(scope,value)=>{
     if(scope==='card')return writeCard(value);
@@ -453,44 +345,43 @@ function StageSwitchTag({name,global,card,disabled,busy,writeCard,writeGlobal}) 
   };
   return h(ModSwitchTag,{name,switches:{global,card:card??null,effective:modSwitchOn(global,card)},cardScoped:true,busy,disabled,onChange:change});
 }
-// A stageToggles switch (对话气泡 … 演出组合): global = engine stageToggles.<key>, card = the declaration (对话气泡 / 舞台模式)
-// or stage.switches.<key>.
 function stageSwitchTag(ctx,key,name,disabled) {
   const {global,card}=stageSwitchLayers(ctx.ext,ctx.engine);
   return h(StageSwitchTag,{name,global:global[key]===true,card:card[key],disabled,
     writeCard:value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{[key]:value})),writeGlobal:value=>ctx.writer.global({[key]:value})});
+}
+function useFocusReturn(takeFocus) {
+  const ref=React.useRef(null);
+  React.useEffect(()=>{if(takeFocus?.())ref.current?.focus?.();},[]);
+  return ref;
+}
+function StageJumpBtn({jumpRef,label,disabled,onClick}) {
+  return h('button',{type:'button',ref:jumpRef,className:'ap-kind-jump','aria-label':label,title:label,disabled,onClick},h(Glyph,{name:'chevRight'}));
 }
 function StageSwitches({ctx}) {
   const {active}=ctx;
   const row=(key,status,onOpen)=>{const blocked=stageMissing(key,active).some(k=>k!==key);
     return h(SwitchRow,{key,label:STAGE_NAMES[key],icon:STAGE_ICONS[key],disabled:blocked,help:blocked?(key==='stage'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.5d71a3a8") ?? "先打开对话气泡"):stageNeedText(key,active)):undefined,
       tag:stageSwitchTag(ctx,key,STAGE_NAMES[key],blocked),status,onOpen});};
-  // Sounds play on the stage: greyed (stored choice kept) while 舞台模式 is not in effect, like a dependent switch.
   const sound=([key,label,icon])=>{const missing=stageMissing('stage',active);
-    return h(SwitchRow,{key,label,icon,disabled:missing.length>0,help:missing.length?(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+missing.map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和")):undefined,
+    return h(SwitchRow,{key,label,icon,disabled:missing.length>0,help:stageMissingText(missing),
       tag:stageSwitchTag(ctx,key,label,missing.length>0),status:h(StageKindJump,{ctx,kind:key,label}),onOpen:ctx.nav?.openLibrary&&stageKindPacks(ctx,key).length?pressRowJump:undefined});};
-  // a direct child of the page like every other section (no wrapper), so the page's first-section rule picks it, not 模组.
   return h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.35ff7705") ?? "基础设置"),help:STAGE_BASIC_HELP,className:'ap-stage-basic',action:ctx.headTools,reveal:ctx.setupComplete},
     row('dialogue'),
     h(StageVoiceRow,{key:'voice',ctx}),
     row('stage',h(StageModeJump,{ctx}),ctx.onEngine?()=>ctx.onEngine():undefined),
     h(StageAutoCastRow,{key:'auto-cast',ctx}),
     AUDIO_ROWS.map(sound),
-    h(StageItemsRow,{key:'items',ctx}),
-    h(StagePerformanceRow,{key:'performance',ctx}));
+    h(StageSubRow,{key:'items',ctx,switchKey:'items',label:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"),icon:'item',jumpLabel:(globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"),onOpen:ctx.onItems,takeFocus:ctx.takeItemsFocus}),
+    h(StageSubRow,{key:'performance',ctx,switchKey:'performance',label:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"),icon:'performances',jumpLabel:(globalThis.__dshTavernT?.("stageAssetPackCardUi.e220cb31") ?? "演出组合素材"),onOpen:ctx.onPerformances,takeFocus:ctx.takePerformanceFocus}));
 }
-// 旁白配音 — a row of 舞台设置 › 配音 (StageVoicePage). Its switch has two layers like a mod's settings (ui-design.md R8 /
-// §三.25): the global layer (the tts plugin's tts.reading.narrator) and this card's (stage.narrator.enabled). The host reads the
-// same layers (card-stage-settings.js effectiveNarrator).
 
 const NARRATOR_DEFAULT=Object.freeze({enabled:false});
-// its switch is four-state too: the card layer's enabled (true 本卡开启, false 本卡关闭) with the global one.
 const narratorCardSwitch=card=>card.enabled===undefined?undefined:card.enabled?'on':'off';
 function narratorLayers(ext,reading) {
   const global={...NARRATOR_DEFAULT,...reading?.narrator},card=ext?.stage?.narrator||{};
   return {global,card,effective:{enabled:modSwitchOn(global.enabled===true,narratorCardSwitch(card))}};
 }
-// A card layer patch: `undefined` removes a key; an empty layer removes stage.narrator.
 function narratorCardPatch(ext,changes) {
   const next={...(ext?.stage?.narrator||{}),...changes};
   for(const key of Object.keys(next))if(next[key]===undefined)delete next[key];
@@ -501,9 +392,6 @@ function narratorWrite(ctx,scope,changes) {
   const reset=Object.fromEntries(Object.entries(changes).map(([key,value])=>[key,value===undefined?NARRATOR_DEFAULT[key]:value]));
   return ctx.writer.setReading({narrator:reset});
 }
-// 通用声音 / 旁白 speak with the figure tts.reading() points at (any installed pack, lit or not; set in the 素材库, that
-// figure's voice page ⋯ › 用作…). rows: [{id, label, ref|null, pack, figure|null}] once read (null before); a figure
-// gone has ref but no figure. A pack of the card is the session's copy; another is read once per pointer.
 const STAGE_POINTERS=[['general',(globalThis.__dshTavernT?.("stageAssetPackCardUi.94cbdd48") ?? "默认声音")],['narrator',(globalThis.__dshTavernT?.("stageAssetPackCardUi.db8506c7") ?? "默认旁白")]];
 function useStagePointed(ctx) {
   const pointers=useReadingPointers(ctx.binding),reading=pointers.value,refs=STAGE_POINTERS.map(([id])=>reading?.[id]?.figure||null);
@@ -521,9 +409,7 @@ const VOICE_HELP={
   narr:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ee52eb0b") ?? "默认旁白的声音用于读出气泡外的叙述。点声音名换音色，点右侧箭头打开对应人物。"),
   cast:(globalThis.__dshTavernT?.("stageAssetPackCardUi.60a8db8e") ?? "本卡用到的人物；点一行在素材库里改它的声音。"),
   needBubble:(globalThis.__dshTavernT?.("stageAssetPackCardUi.e1c3a421") ?? "角色配音和旁白配音在对话气泡里播放，要先打开对话气泡。")};
-// 通用声音 / 旁白's one row: ▶ · its voice's name ⌄ — the same 选择声音 list (no 「通用声音」 row), which
-// writes the voice of the figure it points at — · where that voice comes from · › (that figure's 声音 tab). Pointing at none:
-// the browser's default voice; at a figure gone: silent. Both open the 素材库's 人物.
+// 通用声音 / 旁白's one row
 function StagePointedVoice({ctx,row,onChanged}) {
   if(!row)return null;
   const library=()=>ctx.nav?.openLibrary?.({kind:'figures'});
@@ -566,15 +452,12 @@ function StageVoicePage({ctx,onBack}) {
     h(StageVoiceProblems,{ctx}),
     h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.94cbdd48") ?? "默认声音"),foldKey:'voice/general',help:VOICE_HELP.general,action:stageVoiceBackendLink(ctx)},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[0],onChanged:pointed.reload})),
-    // The switch controls narration in play. Its voice can be edited at any time.
     h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.db8506c7") ?? "默认旁白"),foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
     h(StageCastVoices,{ctx}));
 }
-// 「语音后端 ›」 at the right of a section head (the TTS plugin's tab), like the 素材库 voice page's.
 const stageVoiceBackendLink=ctx=>ctx.nav?.openTab?h(Button,{className:'ap-link ap-voice-backend',onClick:()=>ctx.nav.openTab('dsh-tts:voice')},(globalThis.__dshTavernT?.("assetPackVoiceUi.5b5cb928") ?? "语音后端 ›")):null;
-// 角色声音: the card's enabled figures (cast order) with what each speaks with; a row opens that figure on its 声音 page
-// in the 素材库, 「素材库 ›」 the 素材库 itself.
+// 角色声音: the card's enabled figures (cast order)
 function StageCastVoices({ctx}) {
   const rows=stageFigureRows(ctx).filter(row=>row.figure?.enabled).map(row=>({...row,
     face:h(FigureCastFace,{binding:ctx.binding,packId:row.ref.packId,pack:row.pack,figure:row.figure,sprites:row.sprites,avatar:figureAvatar(row.figure,row.sprites),label:'',className:'ap-avatar is-mini',frame:'face'})}));
@@ -582,13 +465,11 @@ function StageCastVoices({ctx}) {
   return h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3fc3637f") ?? "角色声音"),meta:rows.length||undefined,foldKey:'voice/cast',help:VOICE_HELP.cast,action:library,className:'ap-cast-voices-section'},
     h(CastVoiceList,{binding:ctx.binding,rows,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3fc3637f") ?? "角色声音"),onOpen:ref=>ctx.openPack(ref.packId,'figures',ref.figureId,'voice')}));
 }
-function StagePerformanceRow({ctx}) {
-  const jump=React.useRef(null),missing=stageMissing('stage',ctx.active);
-  React.useEffect(()=>{if(ctx.takePerformanceFocus?.())jump.current?.focus?.();},[]);
-  return h(SwitchRow,{label:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"),icon:'performances',disabled:missing.length>0,
-    help:missing.length?(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+missing.map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和")):undefined,
-    tag:stageSwitchTag(ctx,'performance',(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"),missing.length>0),onOpen:ctx.onPerformances?pressRowJump:undefined,
-    status:ctx.onPerformances?h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.e220cb31") ?? "演出组合素材"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.e220cb31") ?? "演出组合素材"),onClick:()=>ctx.onPerformances()},h(Glyph,{name:'chevRight'})):null});
+function StageSubRow({ctx,switchKey,label,icon,jumpLabel,onOpen,takeFocus}) {
+  const jump=useFocusReturn(takeFocus),missing=stageMissing('stage',ctx.active);
+  return h(SwitchRow,{label,icon,disabled:missing.length>0,help:stageMissingText(missing),
+    tag:stageSwitchTag(ctx,switchKey,label,missing.length>0),onOpen:onOpen?pressRowJump:undefined,
+    status:onOpen?h(StageJumpBtn,{jumpRef:jump,label:jumpLabel,onClick:()=>onOpen()}):null});
 }
 function StagePerformancePage({ctx,onBack}) {
   const root=React.useRef(null);
@@ -597,47 +478,32 @@ function StagePerformancePage({ctx,onBack}) {
     h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"),onBack}),
     h(ModEntries,{ctx,modId:'core.performance',kind:'performances'}));
 }
-// 「物品 ›」 — the built-in item capability's four-state switch, placed like the sounds
-// (it plays on the stage: greyed while 舞台模式 is off); the name and the quiet 「›」 open its page (StageItemsPage).
-function StageItemsRow({ctx}) {
-  const jump=React.useRef(null),missing=stageMissing('stage',ctx.active);
-  React.useEffect(()=>{if(ctx.takeItemsFocus?.())jump.current?.focus?.();},[]);
-  return h(SwitchRow,{label:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"),icon:'item',disabled:missing.length>0,help:missing.length?(globalThis.__dshTavernT?.("backgroundWait.d6e5de19") ?? "需要")+missing.map(k=>STAGE_NAMES[k]).join((globalThis.__dshTavernT?.("stageAssetPackCardUi.9a3eb340") ?? "和")):undefined,
-    tag:stageSwitchTag(ctx,'items',(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"),missing.length>0),onOpen:ctx.onItems?pressRowJump:undefined,
-    status:ctx.onItems?h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"),title:(globalThis.__dshTavernT?.("modConfigPages.64942b59") ?? "物品设置"),onClick:()=>ctx.onItems()},h(Glyph,{name:'chevRight'})):null});
-}
-// 「舞台模式 ›」 like 「配音 ›」 — the switch on the right, the name and the quiet
-// 「›」 open the 舞台模式 page (导演模型 → 智能判断 → 可用演出 …; the director model is chosen there, default 跟随前台). Coming back
-// from the page focuses the 「›」.
 function StageModeJump({ctx}) {
-  const jump=React.useRef(null);
-  React.useEffect(()=>{if(ctx.takeEngineFocus?.())jump.current?.focus?.();},[]);
-  return ctx.onEngine?h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.ec69a10e") ?? "舞台模式设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ec69a10e") ?? "舞台模式设置"),onClick:()=>ctx.onEngine()},h(Glyph,{name:'chevRight'})):null;
+  const jump=useFocusReturn(ctx.takeEngineFocus);
+  return ctx.onEngine?h(StageJumpBtn,{jumpRef:jump,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ec69a10e") ?? "舞台模式设置"),onClick:()=>ctx.onEngine()}):null;
 }
-// 「自动素材 ›」: a stage core feature, not a mod. Four-state like the rest: the global layer is the stage's
-// tavern-auto-cast section (getAutoCastSettings), the card layer stage.switches.autoCast; the host decides with
-// effectiveAutoCast. It casts for the bubbles, so it is greyed while 对话气泡 is off. The 「›」 opens its page (生成策略).
 const AUTO_CAST_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.05c8eda8") ?? "正文出现未准备素材的人物时，后台自动搜库或实时生成人设、立绘与声音，放进这张卡的「自动素材」包；会用到生图和后台模型。");
 const AUTO_CAST_NEED=(globalThis.__dshTavernT?.("stageAssetPackCardUi.2717c379") ?? "自动素材给对话气泡里的人物配图和声音，要先打开对话气泡。");
 const AUTO_CAST_LEVELS=[['saving',(globalThis.__dshTavernT?.("stageAssetPackCardUi.a28efd69") ?? "节省")],['balanced',(globalThis.__dshTavernT?.("stageAssetPackCardUi.d86368ea") ?? "平衡")],['aggressive',(globalThis.__dshTavernT?.("stageAssetPackCardUi.5a628f65") ?? "激进")]];
 const AUTO_CAST_LEVEL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.dd9e5918") ?? "没有素材的新人物先借素材库里通用角色的立绘登场，后台再按这里的策略给他画自己的立绘和表情，重要的人先画。节省：只画故事的主要人物，表情多用一张平和顶替，最省额度。平衡：也画会再出场的人物，常用的表情补齐，一次性的路人一直借着通用角色。激进：说过话的人都画，用到的表情都补齐。");
 const AUTO_CAST_DEFAULT={enabled:false,level:'balanced',sprites:true,voices:true,music:false};
-// The levels before (用到才生成 / 常用预备 / 整卡补全) show as the ones they now read as.
 const autoCastLevel=level=>({late:'balanced',eager:'balanced',all:'aggressive'})[level]||level;
 function autoCastLayers(ctx) { const global={...AUTO_CAST_DEFAULT,...ctx.writer.autoCast?.values}; return {global:{...global,level:autoCastLevel(global.level)},card:ctx.ext?.stage||{}}; }
+function autoCastFieldControl(ctx,scope,key,global,card) {
+  const own=scope==='card'?card.autoCast?.[key]!==undefined:global[key]!==AUTO_CAST_DEFAULT[key];
+  const writeCard=value=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,key,value)}));
+  const set=value=>scope==='card'?writeCard(value):ctx.writer.autoCastGlobal({[key]:value});
+  const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({[key]:AUTO_CAST_DEFAULT[key]});
+  const resetLabel=scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认");
+  return {own,set,reset,resetLabel};
+}
 function StageAutoCastRow({ctx}) {
-  const jump=React.useRef(null),blocked=!ctx.active.dialogue,{global,card}=autoCastLayers(ctx),loading=!ctx.writer.autoCast;
-  React.useEffect(()=>{if(ctx.takeAutoCastFocus?.())jump.current?.focus?.();},[]);
+  const jump=useFocusReturn(ctx.takeAutoCastFocus),blocked=!ctx.active.dialogue,{global,card}=autoCastLayers(ctx),loading=!ctx.writer.autoCast;
   const tag=h(StageSwitchTag,{name:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),global:global.enabled===true,card:card.switches?.autoCast,disabled:blocked||loading,
     writeCard:value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{autoCast:value})),writeGlobal:value=>ctx.writer.autoCastGlobal({enabled:value})});
   return h(SwitchRow,{label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),icon:'figures',disabled:blocked,help:blocked?AUTO_CAST_NEED:AUTO_CAST_HELP,tag,onOpen:pressRowJump,
-    status:h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),disabled:blocked,onClick:()=>ctx.onAutoCast()},h(Glyph,{name:'chevRight'}))});
+    status:h(StageJumpBtn,{jumpRef:jump,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),disabled:blocked,onClick:()=>ctx.onAutoCast()})});
 }
-// 自动素材's page: 「全局 | 本卡」 (ScopeSwitch) picks the layer a change goes to, like a mod's settings (ui-design §三.25–26);
-// 生成策略 is one menu row, 自动立绘 / 自动配音 one switch row each, every row with its override dot and reset. 本卡
-// writes stage.autoCast.<key>, 全局 the section's <key>; the host reads them through effectiveAutoCast.
-// Each part's row ends in the way to its service's settings: 「›」, or 「⚠ 未配置」 (itself the way there) while the service is
-// not set up (getAutoCastStatus services). 配图 is a section of the 设置 window, 语音合成 is on the 语音后端 page.
 const AUTO_CAST_PARTS=[
   {key:'sprites',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f7e1d413") ?? "自动立绘"),service:(globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"),
     help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.54f6bc66") ?? "新人物没有立绘时，后台按生成策略给他画人设图和各表情的立绘；走配图的生图渠道，按渠道计费。关掉后新人物一直借着通用角色的立绘。"),
@@ -649,67 +515,50 @@ const AUTO_CAST_PARTS=[
     help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.d8d88fc6") ?? "后台按剧情为缺少合适配乐的段落申请新曲，按音乐服务计费，完成后写入本卡曲库供后续回合选用。默认关闭。"),
     open:ctx=>ctx.nav?.openTab?()=>openVoiceSettings(ctx.nav,'music'):null}];
 function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
-  const own=scope==='card'?card.autoCast?.[part.key]!==undefined:global[part.key]!==AUTO_CAST_DEFAULT[part.key];
-  const checked=(scope==='card'?card.autoCast?.[part.key]??global[part.key]:global[part.key])===true;
-  const writeCard=value=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,part.key,value)}));
-  const set=value=>scope==='card'?writeCard(value):ctx.writer.autoCastGlobal({[part.key]:value});
-  const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({[part.key]:AUTO_CAST_DEFAULT[part.key]});
-  const open=part.open(ctx);
+  const {own,set,reset,resetLabel}=autoCastFieldControl(ctx,scope,part.key,global,card);
+  const checked=(scope==='card'?card.autoCast?.[part.key]??global[part.key]:global[part.key])===true,open=part.open(ctx);
   const jump=!open?null:services&&services[part.key]===false?h(HintLine,{key:'hint',link:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.63595e95") ?? "未配置"),label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.b1e2779d", { p0: part.service }) : (part.service+'（未配置）')),onAction:open}):
     h('button',{key:'jump',type:'button',className:'ap-kind-jump','aria-label':part.service,title:part.service,onClick:open},h(Glyph,{name:'chevRight'}));
   return h(InlineRow,{label:part.label,className:'fork-cfg-field ap-auto-cast-part',help:h(React.Fragment,null,h(Help,{text:part.help,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: part.label }) : (part.label+' 说明'))}),own?h(OverrideDot,{layer:scope}):null)},
     h(Switch,{bare:true,label:part.label,checked,disabled:loading,onChange:set}),
-    own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null,jump);
+    own?h(ResetButton,{label:resetLabel,onClick:reset}):null,jump);
 }
-// The card layer stage.autoCast with one key set (undefined: removed); an emptied layer goes away.
 function autoCastCardLayer(ext,key,value) {
   const next={...(ext?.stage?.autoCast||{})};
   if(value===undefined)delete next[key];else next[key]=value;
   return Object.keys(next).length?next:undefined;
 }
-// What 自动素材 tells the player on its page (getAutoCastStatus): the latest thing that did not work, in words (11-12: a
-// refused write showed only in the host log). Bound packs not installed are not listed (主人 11-22: 删除).
 const AUTO_CAST_PROBLEM={cast:(globalThis.__dshTavernT?.("stageAssetPackCardUi.5c3a2ea7") ?? "选角助理没跑成，这一轮的新人物都按新建处理"),write:(globalThis.__dshTavernT?.("stageAssetPackCardUi.b3dbf4bd") ?? "没能写进自动素材包"),draw:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c3cf5220") ?? "有一张图没画成")};
 const AUTO_CAST_REASON={REVISION_CONFLICT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.698ee51b") ?? "素材在别处改动过，下一轮会重新写"),ASSET_UNAVAILABLE:(globalThis.__dshTavernT?.("stageAssetPackCardUi.1e960789") ?? "要用的素材包读不到"),LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("stageAssetPackCardUi.53db02ab") ?? "自动素材包超过了大小上限"),NOT_AUTHORIZED_WRITER:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ecba71af") ?? "素材库没有开放自动写入")};
 function autoCastNotes(status) {
-  const notes=[],p=status?.problem;
-  if(p){const when=new Date(p.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
-    notes.push(when+' '+AUTO_CAST_PROBLEM[p.kind]+(p.error?'：'+(AUTO_CAST_REASON[p.error.split(/[:：]/)[0].trim()]||p.error):''));}
-  return notes;
+  const p=status?.problem;
+  if(!p)return [];
+  const when=new Date(p.at).toLocaleString('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  return [when+' '+AUTO_CAST_PROBLEM[p.kind]+(p.error?'：'+(AUTO_CAST_REASON[p.error.split(/[:：]/)[0].trim()]||p.error):'')];
 }
 function StageAutoCastPage({ctx,onBack}) {
   const root=React.useRef(null),[scope,setScope]=React.useState(ctx.ext?.stage?.autoCast&&Object.keys(ctx.ext.stage.autoCast).length?'card':'global'),[status,setStatus]=React.useState(null);
   React.useEffect(()=>{root.current?.querySelector('button')?.focus();},[]);
   React.useEffect(()=>{let live=true;ctx.binding.rpc('getAutoCastStatus',{path:ctx.path}).then(value=>{if(live)setStatus(value);},()=>{});return ()=>{live=false;};},[ctx.path]);
-  const notes=autoCastNotes(status);
-  const {global,card}=autoCastLayers(ctx),own=scope==='card'?card.autoCast?.level!==undefined:global.level!==AUTO_CAST_DEFAULT.level;
-  const value=autoCastLevel(scope==='card'?card.autoCast?.level??global.level:global.level),loading=!ctx.writer.autoCast;
-  const writeCard=level=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,'level',level)}));
-  const set=level=>scope==='card'?writeCard(level):ctx.writer.autoCastGlobal({level});
-  const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({level:AUTO_CAST_DEFAULT.level});
-  const dot=own?h(OverrideDot,{layer:scope}):null;
+  const notes=autoCastNotes(status),{global,card}=autoCastLayers(ctx),loading=!ctx.writer.autoCast;
+  const {own,set,reset,resetLabel}=autoCastFieldControl(ctx,scope,'level',global,card);
+  const value=autoCastLevel(scope==='card'?card.autoCast?.level??global.level:global.level);
   return h('article',{ref:root,className:'ap-mod-detail ap-auto-cast-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),help:h(Help,{text:AUTO_CAST_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cf10f06a") ?? "自动素材 说明")}),onBack}),
     h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
     loading?h(Loading,{shape:'fields'}):h(InlineGrid,{columns:1,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),className:'fork-cfg-list'},
       h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3b1f7cc4") ?? "生成策略"),className:'fork-cfg-field',value,options:AUTO_CAST_LEVELS.map(([v,label])=>({value:v,label})),
-        help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),dot),onCommit:set,
-        trail:own?[h(ResetButton,{key:'reset',label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset})]:[]}),
+        help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),own?h(OverrideDot,{layer:scope}):null),onCommit:set,
+        trail:own?[h(ResetButton,{key:'reset',label:resetLabel,onClick:reset})]:[]}),
       AUTO_CAST_PARTS.map(part=>h(AutoCastPart,{key:part.key,ctx,part,scope,global,card,services:status?.services,loading}))),
     loading?null:h(AutoCastVoices,{ctx}),
     notes.map((text,index)=>h('p',{key:index,className:'ap-reading-note',role:'status'},h('span',null,text))));
 }
-// 可选声音: the voices the casting assistant may give a new figure. Preset 「默认」: every installed
-// voice with a 使用情景 and every voice of the packs 通用声音 / 旁白 point at (defaultCastVoices → voiceAutoCast, the one rule
-// library-search.js also reads). A row: ▶ · name +
-// 语言 · its 使用情景 on a second line, edited in place (R23; one not written is a grey placeholder). The 使用情景 is the voice's
-// own `guidance` (≤ 60 字), saved in its pack. With none, the head shows 「⚠ 未配置」 (主人 11-22).
 const AUTO_CAST_VOICES_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.384cade9") ?? "素材助手给新人物配声音时，只从这里的声音里挑。「默认」自动包含写了使用情景的声音，以及通用声音、旁白声音所在素材包里的声音，不能逐个开关；想自己增减，先复制成新预设再改。");
 function AutoCastVoices({ctx}) {
   const {binding}=ctx,[error,setError]=React.useState('');
   const list=useVoiceLoad(()=>binding.service.listVoiceCatalogue(),[binding],{keep:true}),preview=useVoicePreview(binding,null);
   const systemPacks=useSystemVoicePacks(binding),rows=list.value?defaultCastVoices(list.value,systemPacks):null;
-  // Two voices of one name (each pack may have its own 「通用男性声音」) are told apart by their pack.
   const shared=new Set((rows||[]).map(v=>v.name).filter((name,i,all)=>all.indexOf(name)!==i));
   const save=async(v,text)=>{
     setError('');
@@ -729,7 +578,6 @@ function AutoCastVoices({ctx}) {
         h('div',{className:'ap-vx-auto-name'},h('span',{className:'ap-vx-row-name'},v.name),h(VoiceLangChip,{tag:spec.language}),pack&&h('span',{className:'ap-vx-row-meta'},pack)),
         h(CommitInput,{className:'ap-vx-auto-guidance','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.bfb655e5", { p0: v.name+(pack?'（'+pack+'）':'') }) : (v.name+(pack?'（'+pack+'）':'')+'：使用情景')),value:spec.guidance||'',placeholder:(globalThis.__dshTavernT?.("stageAssetPackCardUi.14112321") ?? "适合什么样的人"),maxLength:60,onCommit:text=>save(v,text.trim())})));};
   const presets=h(VoiceOptionPick,{label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f0e88bd3") ?? "可选声音预设"),value:'default',options:[{id:'default',label:(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认")}],onPick:()=>{}});
-  // None yet: 「⚠ 未配置」 opens 舞台设置 › 配音, where 通用声音 / 旁白声音 are chosen (their packs' voices are the default set).
   const go=rows&&!rows.length&&ctx.onVoice?h(HintLine,{link:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.63595e95") ?? "未配置"),label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cfcbcd93") ?? "配音设置（未配置）"),onAction:()=>ctx.onVoice()}):null;
   return h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.05828d8d") ?? "可选声音"),meta:rows?.length||undefined,foldKey:'auto-cast/voices',help:AUTO_CAST_VOICES_HELP,aside:go,action:presets,className:'ap-vx-auto'},
     error&&h('p',{className:'ap-alert',role:'alert'},error),
@@ -737,18 +585,12 @@ function AutoCastVoices({ctx}) {
     rows===null?h(VoiceLoading,{count:3}):rows.length?h('ul',{className:'ap-vx-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.05828d8d") ?? "可选声音")},rows.map(row)):null,
     preview.dialog);
 }
-// the quiet 「›」 on a 基础设置 row — the 素材库 at that kind's tab (nav.openLibrary, the same
-// deep link the library consumes) for the packs this card uses (全局 first, then 本卡). One pack opens directly; several
-// list their names. Nothing when no pack the card uses has that kind or the library cannot be reached.
 function stageKindPacks(ctx,kind) {
   const global=ctx.binding?.globalEnabledPackIds||[],bound=ctx.ext.assetBindings.boundPackIds;
-  // 人物 are the pack's figures, not assets (the 素材清单 group of 人物 jumps there too).
-  const has=pack=>packCount(pack,kind)>0;
-  const used=ctx.packs.filter(pack=>!pack.error&&pack.manifest&&(global.includes(pack.manifest.id)||bound.includes(pack.manifest.id))&&has(pack));
+  const used=ctx.packs.filter(pack=>!pack.error&&pack.manifest&&(global.includes(pack.manifest.id)||bound.includes(pack.manifest.id))&&packCount(pack,kind)>0);
   return [...used.filter(pack=>global.includes(pack.manifest.id)),...used.filter(pack=>!global.includes(pack.manifest.id))];
 }
 function StageKindJump({ctx,kind,label,packIds}) {
-  // packIds (optional) narrows the choice to the packs a prompt group actually comes from.
   const packs=ctx.nav?.openLibrary?stageKindPacks(ctx,kind).filter(pack=>!packIds?.length||packIds.includes(pack.manifest.id)):[];
   if(!packs.length)return null;
   const go=pack=>ctx.nav.openLibrary({packId:pack.manifest.id,kind});
@@ -758,91 +600,48 @@ function StageKindJump({ctx,kind,label,packIds}) {
     content:close=>packs.map(pack=>h(MenuItem,{key:pack.manifest.id,onClick:()=>{close();go(pack);}},pack.manifest.name))});
 }
 
-
-// 「当前素材包」 lists the packs this card uses as
-// (global-first: 全局 rows first, then 本卡; each band keeps binding order, then global-only ones) the shared pack row with a read-only state tag. 「管理」 grows the same section in place into all
-// installed packs with the state tag (search, kind tabs, 当前使用 frozen on top); 「完成」 shrinks it back. A pack name
-// opens the shared pack modal. No undo; unbinding a pack that a character's figure comes from asks first.
-// 当前素材包 and 导入导出 are one section, 「素材包 N (?)」. Its head
-// holds 管理 · 导出 · 导入 (导入 = the 导入卡 ZIP flow). 导出 opens the one DSH card export sheet (DshCardExportSheet,
-// below; the 人物卡库 「导出」 opens it too).
-// a row is name, faces and the 全局 / 本卡 tag only — no size, no per-row
-// 导出 icon (a single pack is exported from the 素材库). A pack that holds only 模组 is not listed: the 「模组」 section
-// shows it.
 const STAGE_PACKS_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.95429a0b") ?? "这张卡用到的素材包，「导出」把人物卡连同本卡素材包和模组打成 DSH 人物卡，「导入」打开卡片 ZIP。");
 function StagePackSection({ctx,ready,state}) {
   const {binding,ext}=ctx,scope=usePackScope({binding,ctx,packs:ctx.packs});
   const [manage,setManage]=React.useState(false),[query,setQuery]=React.useState(''),[kind,setKind]=React.useState(''),[sort,setSort]=usePackSort(),frozen=React.useRef(null);
   const packs=ctx.packs.filter(p=>!stageWidgetOnlyPack(p)),hidden=new Set(ctx.packs.filter(stageWidgetOnlyPack).map(p=>p.manifest.id));
-  // the private config carrier is deliberately absent from the public catalogue, not missing.
   if(ext.modConfigPackId)hidden.add(ext.modConfigPackId);
   const ids=packs.map(p=>p.manifest.id),byId=new Map(packs.map(p=>[p.manifest.id,p])),bound=ext.assetBindings.boundPackIds.filter(id=>!hidden.has(id)),global=binding.globalEnabledPackIds||[];
   const automaticRank=id=>global.includes(id)?0:byId.get(id)?.automatic?1:2;
   const effective=globalFirst([...bound,...ids.filter(id=>global.includes(id)&&!bound.includes(id))],global).sort((a,b)=>automaticRank(a)-automaticRank(b));
   if(manage&&!frozen.current)frozen.current=new Map(effective.map(id=>[id,automaticRank(id)]));if(!manage)frozen.current=null;
-  // The card ZIP import: a picked file opens the 导入卡片 sheet (CardImportSheet, unchanged); 「换一个文件」 picks again.
   const picker=React.useRef(null),serial=React.useRef(0),pick=()=>picker.current?.click?.();
   const importFile=file=>{const key='card-import-'+(++serial.current);
     ctx.openLayer(close=>h(CardImportSheet,{key,binding,path:ctx.path,file,cardName:ctx.cardName,onPick:pick,onClose:close,onDone:()=>{close();ctx.writer.reload();state?.reload?.();}}));};
   const exportCard=()=>ctx.openLayer(close=>h(DshCardExportSheet,{binding,path:ctx.path,cardName:ctx.cardName,onClose:close}));
-  // every row previews the pack's content after its name.
   const row=control=>id=>h(PackRow,{key:id,id,pack:byId.get(id),scope,kind:manage?kind:'',onOpen:(packId,k)=>ctx.openPack(packId,k),control,previews:true});
-  const pass=packFilter(byId,query,kind);
-  const head=!ready?null:manage?h(Button,{className:'ap-manage is-done','aria-expanded':true,onClick:()=>{setManage(false);setQuery('');setKind('');}},(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成")):
+  const pass=packFilter(byId,query,kind),toggleManage=next=>{setManage(next);setQuery('');setKind('');};
+  const head=!ready?null:manage?h(Button,{className:'ap-manage is-done','aria-expanded':true,onClick:()=>toggleManage(false)},(globalThis.__dshTavernT?.("common.33246f6a") ?? "完成")):
     h('span',{className:'ap-pack-head-actions'},
-      h(Button,{className:'ap-manage','aria-expanded':false,onClick:()=>{setManage(true);setQuery('');setKind('');}},(globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理")),
+      h(Button,{className:'ap-manage','aria-expanded':false,onClick:()=>toggleManage(true)},(globalThis.__dshTavernT?.("common.4989b5cf") ?? "管理")),
       h(Button,{className:'ap-manage','aria-haspopup':'dialog',onClick:exportCard},(globalThis.__dshTavernT?.("common.18889679") ?? "导出")),
-      // UI standard §三.20 (acceptance U10): at most two .ap-manage buttons — 导入 (the card ZIP) moves into the heading's ⋯.
       h(Popover,{label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c5622030") ?? "素材包操作"),className:'ap-pack-more',
         trigger:({toggle,open})=>h(IconButton,{icon:'more',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c5622030") ?? "素材包操作"),'aria-haspopup':'menu','aria-expanded':open,onClick:toggle}),
         content:close=>[h(MenuItem,{key:'import',onClick:()=>{close();pick();}},(globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入"))]}));
   return h(StageSection,{title:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),meta:manage?ids.length:effective.length,help:STAGE_PACKS_HELP,className:'ap-pack-section',action:head,reveal:manage},
     ready&&h('input',{ref:picker,type:'file',accept:'.zip',hidden:true,tabIndex:-1,'aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.94e77f78") ?? "导入卡 ZIP"),onChange:e=>{const file=e.target.files?.[0];e.target.value='';if(file)importFile(file);}}),
     !ready?h('p',{className:'ap-empty'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")):manage?h(React.Fragment,null,
-      // the kind filter and sort sit on the search row, as in the library.
       h('div',{className:'ap-pack-toolbar'},h(PackSearchBox,{label:(globalThis.__dshTavernT?.("assetPackUi.ea7fa6ac") ?? "搜索素材包"),value:query,onChange:setQuery}),packs.length>0&&h(KindSortTools,{packs,kind,setKind,sort,onSort:setSort})),
-      // one flat list like the library — 全局 → 本卡 → 关闭 (frozen while managing), sorted.
       h(PackList,{ids:orderPacks([...ids,...[...frozen.current.keys()].filter(id=>!byId.has(id)&&effective.includes(id))].filter(pass),{byId,sort,kind,rank:id=>frozen.current.get(id)??3}),render:row(),
         empty:h(EmptyState,{noun:(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),query,filter:kind&&kinds[kind],text:!query.trim()&&kind?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.d0cc86a8", { p0: kinds[kind] }) : ('没有含「'+kinds[kind]+'」的素材包')):undefined,onClear:()=>{setQuery('');setKind('');}})}),
       ctx.nav?.openLibrary&&h('p',{className:'ap-more-link'},h(Button,{className:'ap-inline-link',onClick:()=>ctx.nav.openLibrary({})},(globalThis.__dshTavernT?.("stageAssetPackCardUi.387a85dc") ?? "去舞台素材安装或新建 ›")))):
     effective.length?h('ul',{className:'ap-pack-list is-current','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.03fb22dc") ?? "当前素材包")},effective.map(row('static'))):h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.07b15858") ?? "未使用素材包")}),
     h(ErrorBox,{error:scope.error}));
 }
-// 导出 DSH 人物卡 — the one card export with its packs and world books (core rpc exportLibraryCard → card-files.js
-// exportCardFile). Two groups of ticks, each folding under its heading (StageSection, folded by default when long; a long
-// list scrolls inside the group): 素材包 — the card's bound packs with sizes, all checked; an unchecked pack stays home and also leaves
-// the exported card's bindings (packIds); figures go with their pack. 世界书 — the books bound to the card (主书 first),
-// all checked; only the checked ones are merged into the exported card (worldBooks). No cover or card name on top: the
-// sheet is the settings and the lists, compact (主人 11-24).
-// 导出 first asks where to save (binding.pickSave, the native save-as dialog; none on phones), then the host packs (and
-// encrypts) the card into a transfer file as a job (binding.exportCard: its progress is bytes done of the total and the
-// pack being written; the host is the one place it is counted), then the file is saved through binding.download with
-// its bytes. The progress sits above the buttons, never under the lists: percent, what is being done, time used and left.
-// 取消导出 stops the host job or the save and discards the unfinished write. When done the sheet says
-// where the file went; a failure says the step, the file and the system's reason (the host's sentence for packing and
-// encrypting, the browser's for saving), never a bare 「请重试」.
-// The one 导出 for every format: 导出格式 is a menu (DSH 人物卡 by default; what each carries is in its 「?」); a DSH
-// card has 设置密码: typed, the export is encrypted (the button says 加密导出); empty, a plain one; and, with packs ticked,
-// 压缩素材, a menu like 导出格式 (压缩 by default, 主人 11-26; ⚠ on 不压缩 when the ticked packs are over the import
-// limit): the host converts their media as it exports (export-compress.js; media already compressed goes as it is), the
-// bar says 正在压缩 first, and when done the sheet says the packs' size before and after and how many it left as they were.
-// Rows: 导出格式 → 导出方式 → 版本 → 设置密码 → 压缩素材 (主人 11-26).
-// 素材包 go with a DSH card only; 世界书 with every format (JSON / PNG go through the card-export route with the chosen books,
-// saved with their bytes counted). `hasImage` false: the card has no cover, so no PNG.
+// 导出 DSH 人物卡 — card export with selected packs and world books.
 const DSHCARD_FORMATS={dshcard:{label:(globalThis.__dshTavernT?.("cardLibrary.3540fc1e") ?? "DSH 人物卡"),note:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bffddbb9") ?? "带素材包、插件和世界书，可以加密、压缩素材"),extension:'.dshcard',description:(globalThis.__dshTavernT?.("cardLibrary.3540fc1e") ?? "DSH 人物卡"),type:'application/zip'},
   json:{label:'JSON',note:(globalThis.__dshTavernT?.("stageAssetPackCardUi.9d30f1f9") ?? "只有卡片数据和世界书"),extension:'.json',description:(globalThis.__dshTavernT?.("cardLibrary.5e57a324") ?? "JSON 人物卡"),type:'application/json'},
   png:{label:'PNG',note:(globalThis.__dshTavernT?.("stageAssetPackCardUi.1eab087c") ?? "封面图里带卡片数据和世界书"),extension:'.png',description:(globalThis.__dshTavernT?.("cardLibrary.a77b5c33") ?? "PNG 人物卡"),type:'image/png'}};
-// the asset library's import budget (budget.js PACK_BUDGET.spoolBytes; tests/export-compress.test.mjs keeps them equal).
 const DSHCARD_IMPORT_LIMIT=8*1024**3;
-// the rates are export-compress.js EXPORT_AUDIO_KBPS (the same test keeps them equal).
 const DSHCARD_COMPRESS_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.9a0d3f24") ?? "导出时把随卡素材包里的素材压小，本机的原文件不变。图片转成 WebP（质量 80），音乐转成 Opus 96 kbps、环境音 80 kbps；口型和眨眼贴片保持无损，音效和配音参考不压。已经压缩过的素材原样带走，不会再压一次。");
 const DSHCARD_COMPRESS_OPTIONS=[{value:'on',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.4b8163f5") ?? "压缩")},{value:'off',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a8bc90c8") ?? "不压缩")}];
-// A card's 自动素材 pack (the library marks it `automatic`: its autoWrite names the card) starts unticked (主人 11-26):
-// what the stage wrote while playing is the player's own, not the card's; ticking it sends it along.
 const dshCardPackStartsLeft=pack=>pack.automatic===true;
 const DSHCARD_FAILURE={TAVERN_NOT_FOUND:(globalThis.__dshTavernT?.("stageAssetPackCardUi.2dbbb18e") ?? "找不到这张人物卡。"),REVISION_CONFLICT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cfc0ffe1") ?? "人物卡刚刚改过，请再导出一次。")};
-// a failed save says its own cause and what helps with that cause (pack-transport.js saveExportFile). The browser may
-// leave its 「….crswap」 working file beside the target; the page cannot reach it, so the sentence names it.
 const DSHCARD_SAVE_FAILURE={
   QuotaExceededError:()=>(globalThis.__dshTavernT?.("stageAssetPackCardUi.8d7e2886") ?? "保存位置空间不够。清出空间或换个保存位置后再导出一次。"),
   NoModificationAllowedError:error=>(globalThis.__dshTavernT?.("stageAssetPackCardUi.b63c61d5") ?? "文件写到一半被别的程序占住了（常见是杀毒软件在扫描刚写入的文件，「下载」文件夹里最容易碰到）")+(error.tries?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.649f254e", { p0: error.tries }) : ('，自动重试 '+error.tries+' 次都没写完')):'')+(globalThis.__dshTavernT?.("stageAssetPackCardUi.3e590df3") ?? "。换一个不在「下载」里的文件夹再导出一次。")};
@@ -851,18 +650,12 @@ const dshCardFailure=(error,saving)=>DSHCARD_FAILURE[error?.code]||(error?.step?
     +(globalThis.__dshTavernT?.("stageAssetPackCardUi.74647081") ?? "没写完的文件已删除；如果文件夹里留下了同名的 .crswap 文件，可以直接删掉。")
   :playerErrorText(error,{fallback:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.b147868b", { p0: String(error?.message||error) }) : ('导出时出错：'+String(error?.message||error)))}));
 const dshCardClock=ms=>{const s=Math.max(0,Math.round(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
-// 导出方式: 完整包, or an 更新包 on top of a release the card was exported as before (card-files.js listCardReleases): it
-// leaves out the pack files that release brought, and the player who has it updates the card with it (更新这张卡).
-// A file sent before releases were recorded becomes one through 「用以前发出的文件作基础…」 (only its pack lists are read).
-// 版本 is the card's character_version; after a release it suggests the next one (1.0 → 1.1), saved when exporting.
 const DSHCARD_BASE_FILE='#file';
 const DSHCARD_BASE_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.c1f0a5e4") ?? "更新包只带这张卡和对方还没有的素材文件。对方要已经装过所选的那一版，在人物卡库用它更新这张卡。");
-// 清空记录: forget every release of the card (no update package can then be made on an earlier version).
 const dshCardReleaseName=release=>(release.version?'v'+release.version:(globalThis.__dshTavernT?.("stageAssetPackCardUi.fb6d6cc3") ?? "未标版本"))+'　'+dshCardStamp(release.exportedAt)+(release.source==='file'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.b6abda5e") ?? "（来自文件）"):'');
 const dshCardStamp=ms=>{const at=new Date(ms),two=n=>String(n).padStart(2,'0');return (at.getMonth()+1)+'-'+at.getDate()+' '+two(at.getHours())+':'+two(at.getMinutes());};
 const dshCardNextVersion=version=>{const match=/^(.*?)(\d+)(\D*)$/.exec(version);return match?match[1]+(Number(match[2])+1)+match[3]:version;};
 const dshCardReleaseLabel=release=>{const at=new Date(release.exportedAt);return (globalThis.__dshTavernT?.("stageAssetPackCardUi.dba01a5d") ?? "更新包，相对 ")+(release.version?'v'+release.version:(globalThis.__dshTavernT?.("stageAssetPackCardUi.79ab42fb") ?? "上一版"))+'（'+(at.getMonth()+1)+'-'+at.getDate()+(release.source==='file'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.9badab4b") ?? "，来自文件"):'')+'）';};
-// an earlier export read back as a base: uploaded in pieces (the card-archive upload, any size), then only its lists read.
 async function dshCardUploadRelease(file){
   const route='/api/dsh-tavern/card-upload',size=16*1024**2;let uploadId;
   for(let offset=0;offset<file.size||offset===0;offset+=size){
@@ -880,10 +673,7 @@ function dshCardBooks(binding) {
   const bound=binding?.binding;
   return (!bound||bound.kind==='none'?[]:bound.kind==='multiple'?bound.books:[bound]).filter(book=>book.available);
 }
-// An export outlives its sheet: closing the sheet, switching the side tab or the view being rebuilt never stops it (a
-// silently cancelled save left a half-written .crswap and no word, 11-24); only 取消导出 does. Each card's last export is
-// kept here ({work, problem, saved}) so the sheet opened again shows where it is or how it ended; closing a finished one
-// forgets it.
+// Export jobs persist across sheet close / tab switches; only explicit cancel aborts.
 const DSHCARD_IDLE={work:null,problem:'',saved:null},dshCardJobs=new Map(),dshCardListeners=new Set();
 function dshCardPut(path,job,patch){
   if(dshCardJobs.get(path)!==job)return;
@@ -907,31 +697,20 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     });
     return {packs,books:dshCardBooks(books).map(book=>({...book,key:JSON.stringify(book.source)})),version:releases.version,releases:releases.releases};
   },[path]);
-  // leftPacks: the packs that stay home; null until the player ticks one, the 自动素材 packs meanwhile (dshCardPackStartsLeft).
   const [leftChoice,setLeftPacks]=React.useState(null),[leftBooks,setLeftBooks]=React.useState(()=>new Set());
-  const {work,problem,saved}=useDshCardJob(path);
-  const say=view=>dshCardStart(path,{view:{...DSHCARD_IDLE,...view}});
+  const {work,problem,saved}=useDshCardJob(path),say=view=>dshCardStart(path,{view:{...DSHCARD_IDLE,...view}});
   const [format,setFormat]=React.useState('dshcard'),[password,setPassword]=React.useState(''),[compress,setCompress]=React.useState(true);
   const [base,setBase]=React.useState(''),[typedVersion,setVersion]=React.useState(null),[adding,setAdding]=React.useState(false),[estimate,setEstimate]=React.useState(null),[asking,setAsking]=React.useState(false);
-  const baseFile=React.useRef(null);
-  // a password typed is the encryption (主人 11-24): none, no encryption.
+  const baseFile=React.useRef(null),picking=React.useRef(false);
   const dsh=format==='dshcard',encrypt=dsh&&password.length>0,file=DSHCARD_FORMATS[format];
-  // closing a finished export forgets it; one still running goes on (the top of DshCardExportSheet).
   const close=()=>{const current=dshCardJobs.get(path);if(current&&!current.view.work)dshCardJobs.delete(path);onClose();};
   const value=state.value,packs=value?.packs||[],books=value?.books||[];
-  // every pack the card binds goes along unless unticked (主人 11-24); a widget-only one is chosen in the 模组 section and goes, without a switch.
   const switchable=packs.filter(p=>!p.required&&!stageWidgetOnlyPack(p)).map(p=>p.manifest.id);
   const leftPacks=leftChoice??new Set(packs.filter(p=>switchable.includes(p.manifest.id)&&dshCardPackStartsLeft(p)).map(p=>p.manifest.id));
-  const picked=packs.filter(p=>!leftPacks.has(p.manifest.id));
-  const sizes=packs.map(stagePackBytes),total=picked.reduce((sum,pack)=>sum+(stagePackBytes(pack)||0),0);
-  const compressing=dsh&&compress&&picked.length>0;
-  const releases=value?.releases||[],release=releases.find(r=>r.id===base)||null,updating=dsh&&!!release&&picked.length>0;
-  const savedVersion=value?.version||'',version=typedVersion??(releases[0]&&releases[0].version===savedVersion?dshCardNextVersion(savedVersion):savedVersion);
-  const pickedIds=picked.map(p=>p.manifest.id).join(',');
-  async function clearReleases(){
-    await binding.rpc('clearCardReleases',{path});
-    setBase('');await state.reload();
-  }
+  const picked=packs.filter(p=>!leftPacks.has(p.manifest.id)),sizes=packs.map(stagePackBytes),total=picked.reduce((sum,pack)=>sum+(stagePackBytes(pack)||0),0);
+  const compressing=dsh&&compress&&picked.length>0,releases=value?.releases||[],release=releases.find(r=>r.id===base)||null,updating=dsh&&!!release&&picked.length>0;
+  const savedVersion=value?.version||'',version=typedVersion??(releases[0]&&releases[0].version===savedVersion?dshCardNextVersion(savedVersion):savedVersion),pickedIds=picked.map(p=>p.manifest.id).join(',');
+  async function clearReleases(){await binding.rpc('clearCardReleases',{path});setBase('');await state.reload();}
   React.useEffect(()=>{
     setEstimate(null);if(!updating)return;let live=true;
     binding.rpc('estimateCardUpdate',{path,releaseId:base,packIds:pickedIds.split(',')}).then(next=>{if(live)setEstimate(next);},()=>{});
@@ -940,7 +719,6 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   function chooseBase(next){
     if(next===DSHCARD_BASE_FILE){baseFile.current?.click();return;}
     setBase(next);const chosen=releases.find(r=>r.id===next);
-    // the same 压缩素材 as the base: otherwise every compressed file differs from what the player has.
     if(chosen&&typeof chosen.compressed==='boolean')setCompress(chosen.compressed);
   }
   async function addBaseFile(file){
@@ -955,13 +733,10 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const toggle=(current,id)=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;};
   const flipPack=id=>setLeftPacks(toggle(leftPacks,id)),flipBook=key=>setLeftBooks(current=>toggle(current,key));
   const allPacks=leftPacks.size===0,allBooks=leftBooks.size===0;
-  // `saved`: where the file went ({names, picked}), shown in place of the progress until the sheet is closed.
-  const picking=React.useRef(false);
   function stop(){const current=dshCardJobs.get(path);if(!current?.controller||!current.view.work)return;current.cancelled=true;current.controller.abort();}
   async function run(){
     if(work||picking.current||!value)return;
     say({});
-    // the save-as dialog needs the click's activation, so it opens before anything is fetched; closing it is no error.
     let target=null;picking.current=true;
     const name=(cardName||(globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡"))+(dsh&&version?'-v'+version:'')+(updating?(globalThis.__dshTavernT?.("stageAssetPackCardUi.051c8bf9") ?? "-更新包"):'')+(encrypt?(globalThis.__dshTavernT?.("cardLibrary.2f0a5f59") ?? "-加密"):'');
     try{target=binding.pickSave?await binding.pickSave({name,description:file.description,extension:file.extension,type:file.type}):null;}
@@ -971,14 +746,10 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     const current=dshCardStart(path,{controller:new AbortController(),cancelled:false,view:{...DSHCARD_IDLE,work:{stage:'pack',done:0,total:0,pack:'',startedAt,stageAt:startedAt}}});
     const put=patch=>dshCardPut(path,current,patch),setWork=next=>put(view=>({work:typeof next==='function'?next(view.work):next}));
     let saving=false,loaded=0,filename='';
-    // how the save ended goes to the host log too: the one record left once the page is gone.
     const tell=(outcome,total,reason)=>{if(saving)void binding.rpc?.('cardExportSaved',{outcome,filename,loaded,total,...(reason?{reason}:{})}).catch(()=>{});};
     try{
       const worldBooks=leftBooks.size?books.filter(book=>!leftBooks.has(book.key)).map(book=>book.source):undefined;
       if(dsh&&version!==savedVersion)await binding.rpc('setCardVersion',{path,version});
-      // the host's own count while a DSH card packs (and encrypts); polled, never guessed. JSON / PNG are small: the route
-      // builds them as the file is fetched, so the save step is all there is.
-      // 压缩素材 has its own bar; packing starts its clock again when it ends (packing and encrypting share one bar).
       const result=dsh?await binding.exportCard({path,...(leftPacks.size?{omitPackIds:[...leftPacks]}:{}),...(worldBooks?{worldBooks}:{}),...(encrypt?{password}:{}),...(compressing?{compress:true}:{}),...(updating?{baseRelease:base}:{})},{signal:current.controller.signal,
         onProgress:progress=>setWork(w=>w&&w.stage!=='save'?{...w,...progress,startedAt:w.startedAt,stageAt:w.stage==='compress'&&progress.stage!=='compress'?Date.now():w.stageAt}:w)})
         :{downloadUrl:'/api/dsh-tavern/card-export?'+new URLSearchParams({path,format,...(worldBooks?{worldBooks:JSON.stringify(worldBooks)}:{})}),filename:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8a6caaa8", { p0: file.extension }) : ('人物卡'+file.extension)),bytes:0};
@@ -994,7 +765,6 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
       put({saved:{...done,said:done.said+detail}});
     }catch(error){
       tell(current.cancelled?'cancelled':'failed',current.view.work?.total,current.cancelled?'':(error?.name?error.name+' ':'')+String(error?.message||error));
-      // Never remove an existing export when the new one was not committed.
       if(!saving&&target?.empty)await target.file.remove?.().catch(()=>{});
       put(current.cancelled?{saved:{said:(globalThis.__dshTavernT?.("stageAssetPackCardUi.121dcdc3") ?? "已取消导出，没有保存新文件。"),cancelled:true}}:{problem:dshCardFailure(error,saving)});
     }
@@ -1029,15 +799,13 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     dsh&&releases.length>0&&group('releases',(globalThis.__dshTavernT?.("stageAssetPackCardUi.f37ecd8a") ?? "发布记录"),releases.length,(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: String(releases.length) }) : (String(releases.length)+' 条')),
       (globalThis.__dshTavernT?.("stageAssetPackCardUi.4beb7dd3") ?? "每次导出人物卡都会记一条，更新包要以其中一条为基线；清空后只能导出完整包。"),
       h(Button,{className:'ap-manage',disabled:!!work,onClick:()=>setAsking(true)},(globalThis.__dshTavernT?.("stageAssetPackCardUi.471a44a6") ?? "清空记录")),
-      h(React.Fragment,null,
-        h('ul',{className:'ap-dshcard-list ap-dshcard-releases','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.f37ecd8a") ?? "发布记录")},releases.map((r,index)=>h('li',{key:r.id,className:'ap-pack-row ap-dshcard-row'},
-          h('span',{className:'ap-dshcard-name',title:dshCardReleaseName(r)},dshCardReleaseName(r)),
-          index===0&&h('span',{className:'ap-pack-size'},(globalThis.__dshTavernT?.("assetPackVoiceUi.7e805a12") ?? "最新")),
-          typeof r.size==='number'&&h('span',{className:'ap-pack-size'},stageBytesText(r.size))))))),
+      h('ul',{className:'ap-dshcard-list ap-dshcard-releases','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.f37ecd8a") ?? "发布记录")},releases.map((r,index)=>h('li',{key:r.id,className:'ap-pack-row ap-dshcard-row'},
+        h('span',{className:'ap-dshcard-name',title:dshCardReleaseName(r)},dshCardReleaseName(r)),
+        index===0&&h('span',{className:'ap-pack-size'},(globalThis.__dshTavernT?.("assetPackVoiceUi.7e805a12") ?? "最新")),
+        typeof r.size==='number'&&h('span',{className:'ap-pack-size'},stageBytesText(r.size)))))),
     (!dsh||!packs.length)&&!books.length&&h(EmptyState,{compact:true,text:dsh?(globalThis.__dshTavernT?.("stageAssetPackCardUi.f3cec7b9") ?? "这张卡没有素材包和世界书"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.0eab62e6") ?? "这张卡没有世界书")}),
     problem&&h(CatBand,{role:'alert'},problem));
   const verb=encrypt?(globalThis.__dshTavernT?.("stageAssetPackCardUi.6c17d84d") ?? "加密导出"):(globalThis.__dshTavernT?.("common.18889679") ?? "导出");
-  // what the bar says: percent, the step (the pack being written), time used and, once it can be told, time left.
   const progress=work&&(()=>{
     const fraction=work.total>0?Math.min(1,work.done/work.total):0,now=Date.now(),spent=now-work.startedAt,inStage=now-work.stageAt;
     const left=fraction>0.02&&fraction<1?inStage/fraction*(1-fraction):null;
@@ -1047,7 +815,6 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
       h('p',{className:'ap-cat-job-meta',role:'status'},h('span',{className:'ap-dshcard-pct'},Math.floor(fraction*100)+'%'),h('span',{className:'ap-dshcard-step'},step),
         h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.d716abaf", { p0: dshCardClock(spent) }) : ('已用 '+dshCardClock(spent)))),left!==null&&h('span',null,(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.185d6824", { p0: dshCardClock(left) }) : ('约剩 '+dshCardClock(left))))));
   })();
-  // re-render each second while working, so the clock moves between progress reports.
   const [,tick]=React.useState(0);
   React.useEffect(()=>{if(!work)return;const timer=setInterval(()=>tick(n=>n+1),1000);return()=>clearInterval(timer);},[!!work]);
   return h(CatSheet,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.d7a887d4") ?? "导出人物卡"),className:'ap-dshcard-sheet',onClose:close,initialFocus:'dialog',
@@ -1059,30 +826,16 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
       body:(globalThis.__dshTavernT?.("stageAssetPackCardUi.1fe940a2") ?? "清空发布记录以后，无法以更旧版本为基准导出增量更新版。导出任务卡时仅支持完整版导出，可能导致卡的体积过大，确定要这么做吗？"),
       onConfirm:clearReleases,onClose:()=>setAsking(false)}));
 }
-// Legacy widget entries remain asset/export data, not registry mod switches.
 function stageWidgetOnlyPack(pack) {
-  // a list row answers from its counts (asset kinds plus figures).
   if(pack?.counts){const kinds=Object.keys(pack.counts).filter(kind=>pack.counts[kind]>0);return kinds.length>0&&kinds.every(kind=>kind==='widgets');}
   const manifest=pack?.manifest,assets=manifest?.assets||[];
   return !!manifest&&!(manifest.figures||[]).length&&assets.length>0&&assets.every(asset=>asset.kind==='widgets');
 }
-function stageWidgetRows(ctx) {
-  const global=ctx.binding?.globalEnabledPackIds||[],bound=ctx.ext.assetBindings.boundPackIds,gate=ctx.ext.stage?.widgets===true;
-  // the rows holding 模组 are read in full (stageDetailRows); list order is kept.
-  return ctx.packs.filter(row=>!row.error&&row.manifest&&packCount(row,'widgets')>0).map(row=>ctx.writer.pack(row.manifest.id)).filter(Boolean).flatMap(pack=>{
-    const packId=pack.manifest.id,packState=global.includes(packId)?'global':bound.includes(packId)?'card':'off';
-    return pack.manifest.assets.filter(asset=>asset.kind==='widgets'&&pack.widgets?.[asset.id]).map(asset=>({key:packId+'/'+asset.id,packId,pack,asset,packState,
-      state:gate&&asset.enabled!==false?packState:'off'}));
-  });
-}
-// The pack modal opened from 舞台设置: card scope (three states), confirmations above it, characters link back.
 function StagePackModal({ctx,packId,kind,figureId,tab,onClose}) {
   const scope=usePackScope({binding:ctx.binding,ctx,packs:ctx.packs});
   return h(PackModal,{binding:ctx.binding,packId,initial:{kind,figureId,tab},scope,packs:ctx.packs,ctx,onPacksChanged:()=>ctx.writer.reload(),onOpenPack:(id,k,item)=>ctx.openPack(id,k,item),
     onClose:changed=>{onClose();if(changed)ctx.writer.reload();}});
 }
-// the card figure grid edits library lamps, never cast bindings.
-// figures from 全局 packs are listed before those from 本卡 packs.
 function stageFigureRows(ctx) {
   const global=ctx.binding.globalEnabledPackIds||[],ids=globalFirst([...new Set([...ctx.ext.assetBindings.boundPackIds,...global])],global);
   return ids.flatMap(packId=>{const pack=ctx.writer.pack(packId);return (pack?.manifest.figures||[]).map(figureId=>({ref:{packId,figureId},pack,figure:pack.figures[figureId],sprites:pack.sprites}));});
@@ -1094,13 +847,6 @@ function StageAvatar({ctx,alias,className='ap-avatar'}) {
   const info=stageFigure(ctx,alias),figure=info.figure;
   return h(FigureCastFace,{binding:ctx.binding,packId:info.ref?.packId,pack:info.pack,figure,sprites:info.sprites,avatar:figure&&figureAvatar(figure,info.sprites),label:figure?.name||'',className,frame:'face'});
 }
-// the old 「人物」 section (lamps, ＋ new figure) is gone — figures are 素材
-// and are edited in the 素材库 (a 素材包 row › its 人物, with their lamps and ＋); a card's characters are set up in 设置向导 › 配角色.
-// 「人物 N」 is back as a quick entry only — one compact row of the enabled
-// figures of the packs this card uses (全局 first), avatar + name; a click opens that figure in the pack window (人物 › it,
-// 编辑 / 生图). No lamps, no ＋, no (?): it writes nothing. A figure's pack read in full is still on its way → the spinner.
-// the row ends in the dashed ＋ (the 触发词 ＋'s look) that opens the 新人物
-// page (asset-pack-setup-ui.js NewFigurePage, the same page as 设置向导 › 自定义角色's ＋); with no figure yet only the ＋.
 function StageCastEntry({ctx}) {
   const global=ctx.binding.globalEnabledPackIds||[],installed=new Set(ctx.packs.filter(p=>!p.error&&p.manifest).map(p=>p.manifest.id));
   const waiting=[...new Set([...ctx.ext.assetBindings.boundPackIds,...global])].some(id=>installed.has(id)&&!ctx.writer.pack(id)&&packCount(ctx.packs.find(p=>p.manifest?.id===id),'figures')>0);
@@ -1113,18 +859,10 @@ function StageCastEntry({ctx}) {
         h('span',{className:'ap-cast-pill-name'},figure.name)))),
       add&&h('li',{key:'@add',className:'ap-cast-strip-add'},h(CatAddTile,{label:(globalThis.__dshTavernT?.("assetPackOpeningUi.0adc154b") ?? "添加人物"),onClick:add}))));
 }
-// The card's 绿灯 packs: installed packs bound to this card that are not globally enabled (全局 wins, like the pack state tag).
 function stageGreenPackIds(ctx) {
   const global=ctx.binding.globalEnabledPackIds||[];
   return ctx.ext.assetBindings.boundPackIds.filter(id=>!global.includes(id)&&ctx.writer.pack(id)?.manifest);
 }
-
-// 演出风格 are pack entries (kind `directions`) — the
-// old style library, its JSON box and the card's stage.directionStyle are gone. The 启用 entries of a 蓝灯 (全局) pack are
-// the player's, those of a pack lit only green for this card are the card author's; the 提示词 row shows them as sent.
-// Its pencil opens the 素材库 at 演出风格: the used packs that hold styles (全局 first); with none, the card's 绿灯 pack (the same
-// rule as ＋人物: one opens, several ask, none → a pack named after the card is created and lit green for it), where the
-// pack window starts a new style.
 function stageStyleTargets(ctx) {
   const global=ctx.binding.globalEnabledPackIds||[],used=stageKindPacks(ctx,'directions');
   if(used.length)return used.map(pack=>({packId:pack.manifest.id,name:pack.manifest.name,mode:global.includes(pack.manifest.id)?'constant':'keyword'}));
@@ -1147,27 +885,17 @@ function StageStyleEdit({ctx,onError}) {
       h('span',{className:'ap-lamp-dot','aria-hidden':true}),h('span',{className:'ap-lamp-opt-name'},target.name||(globalThis.__dshTavernT?.("assetPackSetupUi.d2d271f5") ?? "未命名素材包"))))});
   return h(IconButton,{icon:'edit',label,disabled:busy,'aria-busy':busy||undefined,onClick:()=>targets.length?go(targets[0].packId):create()});
 }
-// the one 读音词典 — global, in the 配音 page (dsh-tavern-tts places
-// it through the `ttsReadingsEditor` service and hands over its control RPC `call`). There is no per-card dictionary.
-// Named presets, one active for every card: a preset menu with its ⋯ (新建 / 重命名 / 复制 / 导出 / 导入 / 删除…), the search
-// box, the 写法 → 读音 rows and a dashed ＋ (InlineAdd). The list is windowed (fixed 36px rows, only the visible ones
-// mount), a row edits in its own InlineField and saves alone (editReading: one row under the preset's revision), so a
-// keystroke never re-renders or re-sends the list. Each entry's language shows as a small tag that is also its menu.
-// One entry may hold several 写法 for one 读音, separated by , ， or 、 (dsh-tavern-tts splits them once, on entry). A new entry
-// is scrolled into view and highlighted; the add line has its own 添加 button for touch screens; 合并同读音 (⋯) folds
-// entries with the same reading into one after showing the count.
+// the one 读音词典 — global reading presets editor in 配音 (self-contained for tests/stage-readings-editor.test.mjs).
 const READING_WARNINGS={LATIN_ASSUMED_EN:(globalThis.__dshTavernT?.("stageAssetPackCardUi.e39f0d5f") ?? "已按英语处理；拼音或日语罗马字可修改语言"),AMBIGUOUS_READING:(globalThis.__dshTavernT?.("stageAssetPackCardUi.55fa09dc") ?? "自动识别可能不准确，可修改语言")};
 const READING_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.1816600f") ?? "内容已在别处修改，已重新载入"),DUPLICATE_READING_FORM:(globalThis.__dshTavernT?.("stageAssetPackCardUi.fd94f77b") ?? "这个写法已经有读音了"),INVALID_READINGS:(globalThis.__dshTavernT?.("stageAssetPackCardUi.00162a3a") ?? "写法或读音无效"),
   DUPLICATE_PRESET_NAME:(globalThis.__dshTavernT?.("stageAssetPackCardUi.88783625") ?? "已有同名预设"),INVALID_PRESET_NAME:(globalThis.__dshTavernT?.("stageAssetPackCardUi.174bac1a") ?? "预设名称无效"),LAST_PRESET:(globalThis.__dshTavernT?.("stageAssetPackCardUi.909a7792") ?? "至少保留一个预设"),PRESET_LIMIT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.5fdfe35d") ?? "预设数量已达上限"),PRESET_NOT_FOUND:(globalThis.__dshTavernT?.("stageAssetPackCardUi.231dfd26") ?? "预设不存在，已重新载入"),UNKNOWN_FIELD:(globalThis.__dshTavernT?.("stageAssetPackCardUi.52b1fb18") ?? "不是有效的读音预设文件"),
   BODY_TOO_LARGE:(globalThis.__dshTavernT?.("stageAssetPackCardUi.dc17e7bb") ?? "文件太大，无法导入"),REQUEST_FAILED:(globalThis.__dshTavernT?.("modLibrary.51d3cb57") ?? "操作失败，请重试")};
 const READING_ROW=36, READING_VIEW=12, READING_OVERSCAN=8;
 const readingLanguageName=id=>VOICE_LANGUAGES.find(([k])=>k===id)?.[1]||id||(globalThis.__dshTavernT?.("common.4afad877") ?? "自动");
-function readingWarning(entry) { return entry.languageOverride||!entry.warnings?.length?'':READING_WARNINGS[entry.warnings[0]]||READING_WARNINGS.AMBIGUOUS_READING; }
+const readingWarning=entry=>entry.languageOverride||!entry.warnings?.length?'':READING_WARNINGS[entry.warnings[0]]||READING_WARNINGS.AMBIGUOUS_READING;
 const readingForms=entry=>entry.forms.join('，');
-// Input entries only: dsh-tavern-tts re-derives language / inferredLanguage / warnings from forms, reading and the override.
 const readingInput=e=>({forms:e.forms,reading:e.reading,...(e.languageOverride?{languageOverride:e.languageOverride}:{})});
 const readingErrorText=e=>e instanceof SyntaxError?(globalThis.__dshTavernT?.("stageAssetPackCardUi.52b1fb18") ?? "不是有效的读音预设文件"):READING_ERRORS[e?.code||e?.message]||errorText(e);
-// Rows keep their React identity while the list around them changes (entries are replaced, never mutated).
 const readingKeys=new WeakMap();let readingKeySeq=0;
 const readingKey=entry=>{let key=readingKeys.get(entry);if(!key){key='r'+(++readingKeySeq);readingKeys.set(entry,key);}return key;};
 function ReadingLanguage({entry,label,onPick}) {
@@ -1180,10 +908,6 @@ function ReadingLanguage({entry,label,onPick}) {
       h('button',{key:id||'auto',type:'button',role:'menuitemradio','aria-checked':value===id,className:'ap-menu-item',onClick:()=>{close();if(value!==id)onPick(id||null);}},
         h('span',null,name),value===id&&h('span',{className:'ap-state-check'},h(Glyph,{name:'check'}))))});
 }
-// One line: 写法 → 读音 · language tag · ✕. Memoized on the entry object, so an edit elsewhere re-renders nothing here.
-// A field commits on Enter or blur; while one is being edited the ✕ gives way to a ✓ that commits it (a phone has no
-// Enter key to rely on). The ✓ keeps the focus on press, then blurs the field, which commits through the same path.
-// `flash` marks the entry just added (a short highlight once it has been scrolled into view).
 const readingConfirm=e=>{const field=e.currentTarget.closest('.ap-readings-row')?.querySelector('input:focus');field?.blur?.();};
 const keepFocus=e=>e.preventDefault();
 function ReadingRowView({entry,position,flash,onSave,onRemove}) {
@@ -1199,9 +923,6 @@ function ReadingRowView({entry,position,flash,onSave,onRemove}) {
     h(Button,{className:'ap-icon-button ap-reading-remove','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.2703701f", { p0: forms }) : ('删除读音 '+forms)),title:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),onClick:()=>onRemove(entry)},'✕'));
 }
 const ReadingRow=typeof React.memo==='function'?React.memo(ReadingRowView):ReadingRowView;
-// The window: a fixed-height scroller (12 rows) once the list is longer; only the rows in view (+ overscan) mount.
-// `reveal` (an entry just added) scrolls the window to its row once it is among the rows (a search that hid it is
-// cleared first), then brings the row itself into the page's view.
 function ReadingList({entries,rows,onSave,onRemove,resetKey,reveal}) {
   const [top,setTop]=React.useState(0),box=React.useRef(null),frame=React.useRef(0),revealed=React.useRef(null),inView=React.useRef(null);
   React.useEffect(()=>{setTop(0);if(box.current)box.current.scrollTop=0;},[resetKey]);
@@ -1228,31 +949,21 @@ function ReadingList({entries,rows,onSave,onRemove,resetKey,reveal}) {
     style:{height:(windowed?READING_VIEW:rows.length)*READING_ROW+'px'}},
     h('div',{className:'ap-readings-track',role:'rowgroup',style:{height:rows.length*READING_ROW+'px'}},shown));
 }
-// The control RPC `call(method,args)` (dsh-tavern-tts): readingPresets, readingPreset, editReading, create / rename / delete /
-// setActive / export / importReadingPreset.
-// one 「发音字典」 on the 配音 page — the reading
-// presets' 写法 → 读音 rows and nothing else (the separate 「字母词」 list and its built-in readings are gone; a user adds a
-// reading here instead).
-function ReadingsEditor({call}) {
-  return h(ReadingPresetsEditor,{call});
-}
+function ReadingsEditor({call}) { return h(ReadingPresetsEditor,{call}); }
 function ReadingPresetsEditor({call}) {
   const [list,setList]=React.useState(null),[preset,setPreset]=React.useState(null),[loadError,setLoadError]=React.useState('');
   const [error,setError]=React.useState(''),[saving,setSaving]=React.useState(''),[query,setQuery]=React.useState('');
   const [naming,setNaming]=React.useState(null),[confirm,setConfirm]=React.useState(false),[busy,setBusy]=React.useState(false);
   const [adding,setAdding]=React.useState(false),[draft,setDraft]=React.useState({forms:'',reading:''});
-  // reveal: the entry just added (scrolled to, highlighted for a moment); note: a short line under the list (已删除 … 撤销,
-  // nothing to merge); merging: the 合并同读音 count waiting for its confirm.
   const [reveal,setReveal]=React.useState(null),[note,setNote]=React.useState(null),[merging,setMerging]=React.useState(null);
   React.useEffect(()=>{if(!reveal)return;const timer=setTimeout(()=>{if(live.current)setReveal(null);},2400);return()=>clearTimeout(timer);},[reveal]);
   const current=React.useRef(null),queue=React.useRef(Promise.resolve()),formsRef=React.useRef(null),readingRef=React.useRef(null),picker=React.useRef(null),live=React.useRef(true);
   React.useEffect(()=>()=>{live.current=false;},[]);
   const show=next=>{current.current=next;if(live.current)setPreset(next);};
-  // Writes run one after another, each on the newest revision (a row commits while the previous save is in flight).
+  const syncSummary=(id,count,revision)=>setList(l=>l&&{...l,presets:l.presets.map(x=>x.id===id?{...x,count,revision}:x)});
+  const cancelAdd=()=>{setAdding(false);setDraft({forms:'',reading:''});};
   const run=task=>{const next=queue.current.then(task,task);queue.current=next.catch(()=>{});return next;};
   const load=async()=>{
-    // Both requests leave together (the active preset needs no id), so the large one is not queued behind the page's
-    // first render; if the active preset changed in between, read it once more.
     let [summary,value]=await Promise.all([call('readingPresets'),call('readingPreset',{})]);
     if(value.id!==summary.active)value=await call('readingPreset',{id:summary.active});
     if(!live.current)return;setList(summary);show(value);setLoadError('');
@@ -1270,18 +981,15 @@ function ReadingPresetsEditor({call}) {
       const entries=p.entries.slice();
       if(op==='add')entries.push(r.entry);else if(op==='set')entries[index]=r.entry;else entries.splice(index,1);
       show({...p,revision:r.revision,entries});
-      if(live.current){setList(l=>l&&{...l,presets:l.presets.map(x=>x.id===p.id?{...x,count:entries.length,revision:r.revision}:x)});setSaving('saved');setError('');setNote(null);}
+      if(live.current){syncSummary(p.id,entries.length,r.revision);setSaving('saved');setError('');setNote(null);}
       return op==='add'?r.entry:true;
     }catch(e){await fail(e);return false;}
   });
-  // A deleted entry can be put back from the line under the list (added again at the end).
   const restore=async entry=>{const added=await edit('add',null,readingInput(entry));if(added&&live.current)setReveal(added);};
-  // Stable row callbacks (the rows are memoized on their entry): created once, they only read refs.
   const rowActions=React.useRef(null);
   if(!rowActions.current)rowActions.current={onSave:(entry,input)=>{edit('set',entry,input);},
     onRemove:async entry=>{if(await edit('remove',entry)&&live.current)setNote({text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.e6cdeb59", { p0: readingForms(entry) }) : ('已删除「'+readingForms(entry)+'」')),action:(globalThis.__dshTavernT?.("common.9fcefd8d") ?? "撤销"),onAction:()=>restore(entry)});}};
   const {onSave,onRemove}=rowActions.current;
-  // Preset operations answer with the new summary; the editor then shows the (possibly new) active preset.
   const presetOp=(method,args)=>run(async()=>{
     setBusy(true);setError('');
     try{const summary=await call(method,args),value=await call('readingPreset',{id:summary.active});if(live.current){setList(summary);show(value);setQuery('');setNote(null);}return true;}
@@ -1306,13 +1014,10 @@ function ReadingPresetsEditor({call}) {
     const added=await edit('add',null,{forms,reading});
     if(added&&live.current){
       setDraft({forms:'',reading:''});formsRef.current?.focus?.();setReveal(added);
-      // a search that would hide the new entry is cleared, so the list can show it.
       const term=query.trim().toLowerCase();if(term&&!(added.forms.join('\n')+'\n'+added.reading).toLowerCase().includes(term))setQuery('');
     }
     return false;
   }
-  // 合并同读音: entries with the same reading and language become one entry with all their 写法. The count comes first
-  // (dryRun); the merge itself runs only after the confirm, under the revision that was counted.
   async function countMerge(){
     const p=current.current;
     try{const r=await call('mergeReadings',{id:p.id,expectedRevision:p.revision,dryRun:true});if(!live.current)return;
@@ -1321,14 +1026,12 @@ function ReadingPresetsEditor({call}) {
   }
   const runMerge=()=>run(async()=>{
     const p=current.current,r=await call('mergeReadings',{id:p.id,expectedRevision:merging.revision,dryRun:false}),value=await call('readingPreset',{id:p.id});
-    if(!live.current)return;show(value);setList(l=>l&&{...l,presets:l.presets.map(x=>x.id===p.id?{...x,count:r.count,revision:r.revision}:x)});
+    if(!live.current)return;show(value);syncSummary(p.id,r.count,r.revision);
     setNote({text:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.88ac7298", { p0: r.count }) : ('已合并为 '+r.count+' 条'))});setError('');
   });
   const entries=preset?.entries;
-  // Search: one lower-cased line per entry, rebuilt only when the entries array changes; the filtered row list only when
-  // the entries or the (deferred) term change.
   const term=(React.useDeferredValue||(v=>v))(query).trim().toLowerCase(),memo=React.useRef({});
-  if(!memo.current.haystack||memo.current.entries!==entries){memo.current={entries,haystack:entries?entries.map(e=>(e.forms.join('\n')+'\n'+e.reading).toLowerCase()):[]};}
+  if(!memo.current.haystack||memo.current.entries!==entries)memo.current={entries,haystack:entries?entries.map(e=>(e.forms.join('\n')+'\n'+e.reading).toLowerCase()):[]};
   if(memo.current.rowsFor!==memo.current.haystack||memo.current.term!==term){const haystack=memo.current.haystack,out=[];for(let i=0;i<haystack.length;i++)if(!term||haystack[i].includes(term))out.push(i);Object.assign(memo.current,{rowsFor:haystack,term,rows:out});}
   const rows=memo.current.rows;
   const save=h('span',{className:'ap-save-state',role:'status','data-state':saving},saving==='saving'?(globalThis.__dshTavernT?.("common.9ca32f98") ?? "正在保存…"):saving==='saved'?(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"):'');
@@ -1358,16 +1061,15 @@ function ReadingPresetsEditor({call}) {
       (entries.length>8||query)&&h(PackSearchBox,{label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.5ebf1592") ?? "搜索读音"),placeholder:(globalThis.__dshTavernT?.("stageAssetPackCardUi.5939482e") ?? "搜索写法或读音"),value:query,onChange:setQuery,className:'fork-readings-search'}),
       entries.length?rows.length?h(ReadingList,{entries,rows,onSave,onRemove,reveal,resetKey:preset.id+'\n'+term}):h(EmptyState,{noun:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8cf7de9b") ?? "读音"),query,onClear:()=>setQuery('')})
         :h(EmptyState,{noun:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8cf7de9b") ?? "读音")}),
-      h(InlineAdd,{open:adding,onOpen:()=>setAdding(true),onCancel:()=>{setAdding(false);setDraft({forms:'',reading:''});},
+      h(InlineAdd,{open:adding,onOpen:()=>setAdding(true),onCancel:cancelAdd,
           className:'ap-readings-row is-new',tileClassName:'fork-readings-add',inputClassName:'fork-inline-add-input fork-readings-input',inputRef:formsRef,
           label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.6adc2564") ?? "新写法"),addLabel:(globalThis.__dshTavernT?.("stageAssetPackCardUi.835bb815") ?? "添加读音"),placeholder:(globalThis.__dshTavernT?.("stageAssetPackCardUi.4e010a33") ?? "写法，多个用逗号分开"),value:draft.forms,onChange:forms=>setDraft(d=>({...d,forms})),
           onConfirm:()=>{if(draft.reading.trim())return addDraft();readingRef.current?.focus?.();return false;}},
         h('span',{className:'ap-reading-arrow','aria-hidden':true},'→'),
         h(InlineAdd,{open:true,bare:true,inputRef:readingRef,inputClassName:'fork-inline-add-input fork-readings-input',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.64cf9edd") ?? "新读音"),placeholder:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8cf7de9b") ?? "读音"),value:draft.reading,
-          onChange:reading=>setDraft(d=>({...d,reading})),onConfirm:addDraft,onCancel:()=>{setAdding(false);setDraft({forms:'',reading:''});}}),
-        // Enter adds from either box; the buttons are the same for a touch screen.
+          onChange:reading=>setDraft(d=>({...d,reading})),onConfirm:addDraft,onCancel:cancelAdd}),
         h(Button,{primary:true,className:'ap-reading-add-confirm',disabled:saving==='saving'||undefined,onClick:addDraft},(globalThis.__dshTavernT?.("common.94191ce2") ?? "添加")),
-        h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.5e115ca3") ?? "取消添加"),className:'ap-reading-add-cancel',onClick:()=>{setAdding(false);setDraft({forms:'',reading:''});}})),
+        h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.5e115ca3") ?? "取消添加"),className:'ap-reading-add-cancel',onClick:cancelAdd})),
       note&&h('p',{className:'ap-reading-note',role:'status'},h('span',null,note.text),note.action&&h(Button,{className:'ap-hint-chip',onClick:()=>{setNote(null);note.onAction();}},note.action)),
       error&&h('p',{className:'ap-field-error',role:'alert'},error));
   }
@@ -1379,10 +1081,7 @@ function ReadingPresetsEditor({call}) {
       onConfirm:async()=>{try{await runMerge();}catch(e){await fail(e);throw e;}},onClose:()=>setMerging(null)}),
     confirm&&preset&&h(ConfirmDialog,{...confirm,onClose:()=>setConfirm(false)}));
 }
-// the card export helpers of 「素材包」 — a pack's size,
-// and the image packs a chosen pack's 模组 need but that stay behind. A 全局 pack that goes with the card is bound to
-// the exported card (the asset library's bundle export), so it works on another machine.
-// a list row carries the total of its file sizes (`bytes`); a full snapshot sums its files.
+// the card export helpers of 「素材包」 — pack byte size formatting.
 function stagePackBytes(pack) {
   if(Number.isFinite(pack?.bytes))return pack.bytes>0?pack.bytes:null;
   const files=pack?.manifest?.files;
@@ -1393,21 +1092,7 @@ function stageBytesText(n) {
   if(n<1024*1024)return Math.max(1,Math.round(n/1024))+' KB';
   const mb=n/1024/1024;return mb<1024?mb.toFixed(1)+' MB':(mb/1024).toFixed(1)+' GB';
 }
-// 「提示词」 — the one advanced place for prompts. It lists each stage in order and
-// exactly what this plugin adds there, verbatim, with where it comes from (全局 / 本卡 / the pack by name / 本轮) and a local token estimate:
-// 1. 正文模型 — the dialogue-format worldbook entries the host syncs (getDialogueBubbles `injection`): 对白格式 (global,
-//    编辑 / 恢复默认; it carries the 双语 rules only while a figure's voice language differs from the text language),
-//    then each figure's emotion entry (its figure owns it), then any other bubble entry the bound worldbooks still hold
-//    (one another card left behind is sent as well: 「旧条目」);
-// 2. 导演模型 — (prompt view complete) every byte of the real request (previewStageDirectorPrompt system,
-//    messages, tools), cut into rows by kind and listed in the order they are sent: 职责与协议, 导演指令 (the command
-//    guidance and frozen command schemas), 演出风格, 素材清单, 剧情, 演出指引, 临时要求, 工具定义, and
-//    拼接与封装 last (the joins between the parts and the message envelope). The row bytes add up to the request.
-// The host supplies `prompts`: usePrompts() → {story:{parts,custom,entries,userName}|null, director:{loading,error,result},
-// refresh}, dialogueEditor(close) → its editor dialog, resetDialogue() → Promise. No internal keys reach the page.
-// the 演出规则 row is now 演出风格 (style.* sections).
-// what each mod adds sits in its own row 模组, every block named by its mod
-// (the registered display name the preview carries) and what it is.
+// 「提示词」 — verbatim prompt inspection for 正文模型, 导演模型, and 判断模型.
 const DIRECTOR_PROMPT_ROWS=[['card',(globalThis.__dshTavernT?.("stageAssetPackCardUi.45512324") ?? "人物卡上下文")],['protocol',(globalThis.__dshTavernT?.("stageAssetPackCardUi.b4f3ea67") ?? "导演职责与协议")],['commands',(globalThis.__dshTavernT?.("stageAssetPackCardUi.2a5ee225") ?? "导演指令")],['styles',(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格")],['catalogue',(globalThis.__dshTavernT?.("assetCatalogue.67814344") ?? "素材清单")],['story',(globalThis.__dshTavernT?.("contextWindowModel.cbeffbe8") ?? "剧情")],['mods',(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")],['guidance',(globalThis.__dshTavernT?.("stageAssetPackCardUi.392cd665") ?? "演出指引")],['request',(globalThis.__dshTavernT?.("stageAssetPackCardUi.e4a516cc") ?? "临时要求")],['tool',(globalThis.__dshTavernT?.("requestContext.8089ce21") ?? "工具定义")],['frame',(globalThis.__dshTavernT?.("stageAssetPackCardUi.4d40b465") ?? "拼接与封装")]];
 const MOD_PROMPT_ROLES={commands:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a7b74927") ?? "命令说明"),candidates:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3ece751d") ?? "候选素材"),state:(globalThis.__dshTavernT?.("common.045859e7") ?? "当前状态"),context:(globalThis.__dshTavernT?.("stageAssetPackCardUi.d9aa9fe0") ?? "上下文"),rules:(globalThis.__dshTavernT?.("stageAssetPackCardUi.84bd36a8") ?? "使用规则")};
 const PROMPT_PIECE_NAMES={director:(globalThis.__dshTavernT?.("stageAssetPackCardUi.b4f3ea67") ?? "导演职责与协议"),role:(globalThis.__dshTavernT?.("stageAssetPackCardUi.b4f3ea67") ?? "导演职责与协议"),task:(globalThis.__dshTavernT?.("stageAssetPackCardUi.60849fa7") ?? "导演协议"),'incremental-task':(globalThis.__dshTavernT?.("stageAssetPackCardUi.d322a9ce") ?? "本次任务参数"),'sound-rules':(globalThis.__dshTavernT?.("stageAssetPackCardUi.1559ede9") ?? "声音规则"),'widget-rules':(globalThis.__dshTavernT?.("stageAssetPackCardUi.34ef7a38") ?? "模组规则"),'phone-rules':(globalThis.__dshTavernT?.("stageAssetPackCardUi.875e101c") ?? "手机短信规则"),
@@ -1416,8 +1101,6 @@ const PROMPT_PIECE_NAMES={director:(globalThis.__dshTavernT?.("stageAssetPackCar
   'cue-guidance':(globalThis.__dshTavernT?.("stageAssetPackCardUi.b31c5252") ?? "场景提示"),'music-state':(globalThis.__dshTavernT?.("stageAssetPackCardUi.29939e96") ?? "音乐状态"),'state-hints':(globalThis.__dshTavernT?.("stageAssetPackCardUi.1fd9efb7") ?? "状态提示"),progress:(globalThis.__dshTavernT?.("stageAssetPackCardUi.6af0b717") ?? "执行反馈"),
   carried:(globalThis.__dshTavernT?.("stageAssetPackCardUi.68b1153b") ?? "沿用的舞台状态"),state:(globalThis.__dshTavernT?.("stageAssetPackCardUi.68b1153b") ?? "沿用的舞台状态"),reply:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f2028600") ?? "本轮正文"),paragraphs:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f2028600") ?? "本轮正文"),backlog:(globalThis.__dshTavernT?.("stageAssetPackCardUi.07215487") ?? "前文"),messages:(globalThis.__dshTavernT?.("stageAssetPackCardUi.9328f1c0") ?? "剧情与素材"),guidance:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ca55f0b7") ?? "本次临时要求"),tools:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bf91bd4c") ?? "提交工具的参数格式"),'tool-schema':(globalThis.__dshTavernT?.("stageAssetPackCardUi.bf91bd4c") ?? "提交工具的参数格式"),
   'stable-prefix':(globalThis.__dshTavernT?.("stageAssetPackCardUi.84d41061") ?? "角色设定与常驻世界书"),worldbook:(globalThis.__dshTavernT?.("stageAssetPackCardUi.afdb3de2") ?? "本轮触发的世界书"),'foreground-reads':(globalThis.__dshTavernT?.("stageAssetPackCardUi.8212bea1") ?? "正文查阅过的世界书"),dynamic:(globalThis.__dshTavernT?.("stageAssetPackCardUi.938a70a1") ?? "指南与当前变量"),'card-system':(globalThis.__dshTavernT?.("stageAssetPackCardUi.b4f35369") ?? "人物卡系统指令"),'card-post-history':(globalThis.__dshTavernT?.("stageAssetPackCardUi.495544f7") ?? "人物卡后置指令")};
-// the turn-local director inputs kept out of the cached system prefix (场景提示,
-// 音乐状态, 状态提示) sit with the turn's other state in 剧情, not under 导演职责与协议.
 const PROMPT_ROW_OF={'command-guidance':'commands','allowed-commands':'guidance','admission-command-guidance':'guidance',performances:'guidance','cue-guidance':'story','music-state':'story','state-hints':'story',carried:'story',state:'story',reply:'story',paragraphs:'story',backlog:'story',messages:'story',progress:'story',
   tools:'tool','tool-schema':'tool',guidance:'request',outfits:'catalogue',roster:'catalogue','phone-roster':'catalogue',contacts:'catalogue','widget-catalogue':'catalogue',scenes:'catalogue',music:'catalogue',sfx:'catalogue',looks:'catalogue',
   'stable-prefix':'card',worldbook:'card','foreground-reads':'card',dynamic:'card','card-system':'card','card-post-history':'card'};
@@ -1425,8 +1108,6 @@ const promptTokens=value=>Number.isSafeInteger(value)&&value>=0?value:null;
 const promptSum=items=>items.every(item=>item.tokens!==null)?items.reduce((sum,item)=>sum+item.tokens,0):null;
 const promptTokenText=value=>value===null?'':(globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.502e09db", { p0: value.toLocaleString('en-US') }) : ('约 '+value.toLocaleString('en-US')+' tokens'));
 const promptBytes=text=>new TextEncoder().encode(String(text??'')).length;
-// The director's local estimate (lib/domain/stage-director-tokens.js estimateDirectorTokens, same weights), for the parts
-// the panel cuts out itself (the command schemas, the joins).
 function promptTokenEstimate(text) {
   let half=0;
   for(const piece of String(text??'').match(/[A-Za-z]+|[0-9]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|\r?\n|[^\p{L}\p{N}\s]+|[^\s]/gu)||[]){
@@ -1443,31 +1124,25 @@ function directorPromptRow(key) {
   if(/^catalogue[.-]/.test(key)||/^actors(\.|$)/.test(key))return 'catalogue';
   return PROMPT_ROW_OF[key]||'protocol';
 }
-// A piece of the director prompt is named by what it is; a catalogue entry carries no name of its own (its verbatim text
-// is the content, shown inside its kind's group). A 演出风格 entry is named by its title (the entry's name).
 function directorPieceName(key,text,title) {
   if(/^style\.(card|player)\./.test(key))return typeof title==='string'&&title?title:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格");
   if(/^catalogue\./.test(key))return '';
   if(/^catalogue-digest-/.test(key))return (globalThis.__dshTavernT?.("stageAssetPackCardUi.7f6d4982") ?? "分类摘要");
   return PROMPT_PIECE_NAMES[key]||(globalThis.__dshTavernT?.("stageAssetPackCardUi.eb401e2f") ?? "其他内容");
 }
-// 素材清单 groups — one per asset kind, in the library's kind order (人物 first).
 function catalogueGroup(key) {
   let m=/^catalogue\.([^.]+)\./.exec(key);if(m)return m[1];
   m=/^catalogue-digest-(.+)$/.exec(key);if(m)return kinds[m[1]]?m[1]:m[1]==='scenes'?'backgrounds':'other';
   if(/^actors(\.|$)/.test(key)||['outfits','roster','phone-roster'].includes(key))return 'figures';
   return {'widget-catalogue':'widgets',contacts:'widgets',scenes:'backgrounds',music:'music',sfx:'sfx',looks:'looks'}[key]||'other';
 }
-// The kind whose packs a pack-owned piece without explicit pack ids comes from (outfits, the turn's actors, performances).
 const promptPieceKind=(row,key)=>row==='catalogue'?catalogueGroup(key):key==='performances'?'performances':null;
 function directorSectionPieces(result) {
-  return (Array.isArray(result?.sections)?result.sections:[]).filter(Boolean).flatMap(item=>{
+  return (Array.isArray(result?.sections)?result.sections:[]).filter(Boolean).map(item=>{
     const key=String(item.key||''),text=typeof item.text==='string'?item.text:item.text==null?'':JSON.stringify(item.text),kind=item.source?.kind,row=directorPromptRow(key);
     const packIds=item.source?.packId?[item.source.packId]:Array.isArray(item.source?.packs)?item.source.packs.filter(id=>typeof id==='string'):[];
-    // A mod section: 「物品演出 · 命令说明」 (an older host without the name or role still says 模组).
     const mod=kind==='mod'?{modId:typeof item.source.modId==='string'?item.source.modId:'',modName:typeof item.source.name==='string'&&item.source.name?item.source.name:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"),role:MOD_PROMPT_ROLES[item.source.role]?item.source.role:''}:null;
-    const piece={key,row,name:mod?[mod.modName,MOD_PROMPT_ROLES[mod.role]].filter(Boolean).join(' · '):directorPieceName(key,text,item.title),...mod,kind,packIds,assetId:typeof item.source?.assetId==='string'?item.source.assetId:undefined,packKind:promptPieceKind(row,key),placement:item.source?.placement,tokens:promptTokens(item.tokens),text};
-    return [piece];
+    return {key,row,name:mod?[mod.modName,MOD_PROMPT_ROLES[mod.role]].filter(Boolean).join(' · '):directorPieceName(key,text,item.title),...mod,kind,packIds,assetId:typeof item.source?.assetId==='string'?item.source.assetId:undefined,packKind:promptPieceKind(row,key),placement:item.source?.placement,tokens:promptTokens(item.tokens),text};
   });
 }
 const promptRowName=id=>DIRECTOR_PROMPT_ROWS.find(([key])=>key===id)?.[1]||(globalThis.__dshTavernT?.("stageAssetPackCardUi.eb401e2f") ?? "其他内容");
@@ -1477,12 +1152,10 @@ function promptRowsOf(pieces,order) {
   return [...rows].sort(([a,ap],[b,bp])=>order(a,ap)-order(b,bp)).map(([id,own])=>({id,name:promptRowName(id),kinds:own.map(piece=>piece.kind),tokens:promptSum(own),
     bytes:own.reduce((sum,piece)=>sum+(piece.bytes??promptBytes(piece.text)),0),pieces:own}));
 }
-// previewStageDirectorPrompt without the request itself (an older host) → its sections grouped in the rows' order.
 function directorPromptRows(result) {
   const rank=id=>DIRECTOR_PROMPT_ROWS.findIndex(([key])=>key===id);
-  return promptRowsOf(directorSectionPieces(result).filter(piece=>piece.text||piece.row!=='commands'),(id)=>rank(id));
+  return promptRowsOf(directorSectionPieces(result).filter(piece=>piece.text||piece.row!=='commands'),rank);
 }
-// Every op schema list of the submit tool (the oneOf whose items each name one op).
 function commandSchemaLists(value,found=[]) {
   if(Array.isArray(value)){for(const item of value)commandSchemaLists(item,found);return found;}
   if(!value||typeof value!=='object')return found;
@@ -1492,13 +1165,6 @@ function commandSchemaLists(value,found=[]) {
   }
   return found;
 }
-// the real director request, byte for byte. Each place the request
-// carries text — the system prompt, every text part of the messages, the tools JSON — is cut at the preview sections
-// (found verbatim; a turn section is anchored on its key in the user JSON) and the op schemas; what
-// is left over (the joins: new lines, section tags, JSON keys and brackets) is a 拼接与封装 piece, and so is the
-// message envelope (roles, part wrappers and the JSON escaping of the texts). The escaping is counted in bytes only: the
-// provider decodes it, so the model never reads it as tokens. Rows come in the order the request first
-// uses them; within a row the pieces keep the request's order and say where they go (at). Null without `system`.
 const PROMPT_ANCHORS={'allowed-commands':'allowedCommands',carried:'carried',reply:'reply',outfits:'outfits','actors.turn':'actors',contacts:'contacts',progress:'progress'};
 function directorWire(result) {
   if(typeof result?.system!=='string')return null;
@@ -1510,8 +1176,7 @@ function directorWire(result) {
   const free=(place,start,end)=>place.claims.every(c=>end<=c.start||start>=c.end);
   const find=(place,text,anchor)=>{const needle=anchor?'"'+anchor+'":'+text:text,skip=needle.length-text.length;
     for(let i=place.text.indexOf(needle);i>=0;i=place.text.indexOf(needle,i+1))if(free(place,i+skip,i+skip+text.length))return i+skip;return -1;};
-  const unplaced=[],pieces=directorSectionPieces(result).filter(piece=>piece.row!=='tool');
-  // Longest first, so a short text never takes a place inside a longer one.
+  const unplaced=[],sectionPieces=directorSectionPieces(result),pieces=sectionPieces.filter(piece=>piece.row!=='tool');
   for(const piece of [...pieces].sort((a,b)=>b.text.length-a.text.length)){
     if(!piece.text)continue;
     const turn=piece.placement==='turn'||piece.kind==='turn'||piece.kind==='request'||Object.hasOwn(PROMPT_ANCHORS,piece.key);
@@ -1520,9 +1185,8 @@ function directorWire(result) {
       const start=find(place,piece.text,PROMPT_ANCHORS[piece.key]);if(start>=0){place.claims.push({start,end:start+piece.text.length,piece});placed=true;}}
     if(!placed)unplaced.push(piece.key);
   }
-  const tools=places.find(place=>place.at==='tools');
-  // The sending mods (id, display name, each command's 命令说明 by its key) name the mod commands in the reference.
-  const mods=[];for(const piece of directorSectionPieces(result))if(piece.kind==='mod'&&piece.modId){let mod=mods.find(row=>row.modId===piece.modId);if(!mod)mods.push(mod={modId:piece.modId,modName:piece.modName,commands:{}});if(piece.role==='commands')mod.commands[piece.key]=piece.text;}
+  const tools=places.find(place=>place.at==='tools'),mods=[];
+  for(const piece of sectionPieces)if(piece.kind==='mod'&&piece.modId){let mod=mods.find(row=>row.modId===piece.modId);if(!mod)mods.push(mod={modId:piece.modId,modName:piece.modName,commands:{}});if(piece.role==='commands')mod.commands[piece.key]=piece.text;}
   if(tools)for(const list of commandSchemaLists(result.tools)){const text=JSON.stringify(list),start=tools.text.indexOf(text);
     if(start>=0&&free(tools,start+1,start+text.length-1))tools.claims.push({start:start+1,end:start+text.length-1,piece:{key:'command-schema',row:'commands',name:PROMPT_PIECE_NAMES['command-schema'],kind:'engine',text:text.slice(1,-1),items:list.map(item=>JSON.stringify(item)),mods}});}
   const all=[],layout=[];
@@ -1538,7 +1202,6 @@ function directorWire(result) {
     }
     if(place.at!=='tools'&&segments.some(segment=>!segment.piece))layout.push({at:place.at,place:index,segments:segments.map(segment=>segment.piece?{slot:promptRowName(segment.piece.row)}:{text:segment.text})});
   });
-  // The message envelope: the messages JSON minus the texts it carries.
   const texts=places.filter(place=>place.message!==undefined),json=JSON.stringify(messages);
   const envelope=promptBytes(json)-texts.reduce((sum,place)=>sum+promptBytes(place.text),0);
   if(messages.length&&envelope>0){
@@ -1549,21 +1212,15 @@ function directorWire(result) {
       tokens:promptTokenEstimate(skeleton.split('"\\u0000"').join('""'))};
     all.push(piece);layout.push({at:'user',place:first,envelope:true,text:piece.text,bytes:envelope});
   }
-  const order=(a,b)=>a.place-b.place||a.offset-b.offset;
-  all.sort(order);
+  all.sort((a,b)=>a.place-b.place||a.offset-b.offset);
   const firstUse=new Map();all.forEach((piece,index)=>{if(!firstUse.has(piece.row))firstUse.set(piece.row,index);});
   const rows=promptRowsOf(all,id=>id==='frame'?Infinity:firstUse.get(id));
-  // The tools as sent, for 工具定义's readable view (its pieces are the JSON around the op schemas).
   const toolRow=rows.find(row=>row.id==='tool');if(toolRow&&Array.isArray(result.tools))toolRow.tools=result.tools;
   const frame=rows.find(row=>row.id==='frame');if(frame){frame.layout=layout.sort((a,b)=>a.place-b.place||(a.envelope?-1:0)-(b.envelope?-1:0));frame.overview=promptOverview(places,all);}
-  // 指令参数格式's chips: what this turn offers per kind, and the registry's own account of each command (describe()).
   const schema=all.find(piece=>piece.key==='command-schema');if(schema){schema.choices=promptChoices(all);schema.described=Array.isArray(result.commands)?result.commands:[];}
   const bytes={system:promptBytes(result.system),messages:promptBytes(json),tools:tools?promptBytes(tools.text):0};
   return {rows,unplaced,bytes:{...bytes,total:bytes.system+bytes.messages+bytes.tools},covered:rows.reduce((sum,row)=>sum+row.bytes,0)};
 }
-// 拼接与封装 as a map of the request — one block per place the request
-// carries text (系统 / 本轮消息 / 工具), in order: the rows as runs (a join between two pieces of the same row folds into its
-// run) and the joins between them; then the message envelope.
 function promptOverview(places,all) {
   const blocks=[];
   places.forEach((place,index)=>{
@@ -1578,11 +1235,8 @@ function promptOverview(places,all) {
   if(envelope)blocks.push({envelope:true,tokens:envelope.tokens,bytes:envelope.bytes});
   return blocks;
 }
-// What this turn offers per kind (素材清单, the cast and their outfits) as labels, for the chips of 指令参数格式; a kind
-// whose text this view cannot read is left out (its chip then shows no count).
 function promptChoices(pieces) {
-  const out={},unread=new Set();
-  const add=(kind,label)=>(out[kind]||(out[kind]=[])).push(label);
+  const out={},unread=new Set(),add=(kind,label)=>(out[kind]||(out[kind]=[])).push(label);
   for(const piece of pieces){
     if(piece.row!=='catalogue'&&piece.key!=='performances')continue;
     const kind=piece.key==='performances'?'performances':catalogueGroup(piece.key),entries=catalogueEntries(piece.text);
@@ -1592,18 +1246,12 @@ function promptChoices(pieces) {
   for(const kind of unread)delete out[kind];
   return {byKind:out,unread:[...unread]};
 }
-// A handle the director sees (素材清单, the cast, contacts) → its name, so 剧情 reads names where the text has handles.
 function promptHandleNames(pieces) {
   const names={};
   for(const piece of pieces)if(piece.row==='catalogue')for(const entry of catalogueEntries(piece.text)||[])if(entry.ref&&entry.label)names[entry.ref]=entry.label;
   return names;
 }
-// the source column names where a part comes from — 全局, 本卡, the packs by name, 本轮 —
-// never the bare word 素材包. A pack piece without its own pack ids falls back to the used packs that have its kind.
 const stagePackName=(ctx,id)=>ctx?.packs?.find(pack=>pack.manifest?.id===id)?.manifest.name||(globalThis.__dshTavernT?.("assetPackUi.63250061") ?? "缺失的素材包");
-// a pack-derived source counts its packs by lamp — 「全局素材包 2，本卡素材包 1」
-// (蓝灯 packs are 全局, the card's other packs 本卡; a side with none is left out). The names (display names only,
-// 「全局：A、B　本卡：C」) are only in the tooltip. → {owners,ownersTitle}
 function promptPackScope(ctx,ids) {
   const global=ctx?.binding?.globalEnabledPackIds||[],unique=[...new Set(ids)],names=list=>[...new Set(list.map(id=>stagePackName(ctx,id)))].join('、');
   const lit=unique.filter(id=>global.includes(id)),card=unique.filter(id=>!global.includes(id));
@@ -1615,19 +1263,14 @@ function promptPackIds(ctx,pieces) {
   for(const piece of pieces)if(piece.kind==='pack')for(const id of piece.packIds?.length?piece.packIds:piece.packKind?stageKindPacks(ctx,piece.packKind).map(pack=>pack.manifest.id):[])if(!ids.includes(id))ids.push(id);
   return ids;
 }
-// → {owners,ownersTitle}: a row with pack pieces counts its packs by lamp; any other keeps its short scope.
 function promptSources(ctx,pieces) {
   const ids=promptPackIds(ctx,pieces);
   if(ids.length)return promptPackScope(ctx,ids);
   const scopes=new Set(pieces.map(piece=>piece.kind==='request'?'turn':piece.kind));
-  // a mod's part is owned by the mod, by its display name.
   const mods=[...new Set(pieces.filter(piece=>piece.kind==='mod').map(piece=>piece.modName||(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")))];
   const owners=[...mods,...(scopes.has('engine')?[(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")]:[]),...(scopes.has('card')?[(globalThis.__dshTavernT?.("common.a03a7ec9") ?? "本卡")]:[]),...(scopes.has('pack')?[(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包")]:[]),...(scopes.has('turn')?[(globalThis.__dshTavernT?.("stageAssetPackCardUi.8214e43d") ?? "本轮")]:[])].join('、');
   return {owners,ownersTitle:owners};
 }
-// getDialogueBubbles `injection` → stage-1 rows: 对白格式, then one row per figure emotion entry (its pack by name).
-// an emotion entry's source is its packs by lamp (the shared roster: the
-// packs of the figures it covers); the sent text is untouched.
 function storyPartOwners(part,ctx) {
   const ids=Array.isArray(part.packs)?part.packs.filter(id=>typeof id==='string'):part.figure&&part.figure!=='common-roster'?[String(part.figure).split('/')[0]]:[];
   if(ctx&&ids.length)return promptPackScope(ctx,ids);
@@ -1638,31 +1281,24 @@ function storyPromptRows(story,ctx) {
   const rows=(story?.parts||[]).map((part,index)=>part.key==='figure'
     ?{id:'figure:'+(part.figure||index),name:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a552ae2b") ?? "说话人名单"),...storyPartOwners(part,ctx),tokens:promptTokens(part.tokens),figure:part.figure,recalled:!part.constant,pieces:[{text:part.text,tokens:promptTokens(part.tokens)}]}
     :{id:part.key,name:part.name||(part.key==='format'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.8555fe52") ?? "对白格式"):part.key),owners:part.owners||(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局"),tokens:promptTokens(part.tokens),voice:part.voice||null,pieces:[{text:part.text,tokens:promptTokens(part.tokens)}]});
-  // a bubble entry the worldbook holds that the settings no longer produce (another
-  // card's, left in a copied card's book) still reaches the story model: it is listed as it is sent ({{user}} filled in).
   const sent=new Set((story?.parts||[]).map(part=>part.text)),user=story?.userName||(globalThis.__dshTavernT?.("common.5630b886") ?? "你");
   for(const entry of story?.entries||[]){const text=String(entry.text||'').split('{{user}}').join(user);if(sent.has(text))continue;sent.add(text);
     rows.push({id:'entry:'+rows.length,name:String(entry.comment||(globalThis.__dshTavernT?.("stageAssetPackCardUi.8555fe52") ?? "对白格式")).replace(/（由「对话气泡」设置维护）$/,''),owners:entry.bookName||(globalThis.__dshTavernT?.("stageAssetPackCardUi.cbef3fd2") ?? "本卡世界书"),
       tokens:promptTokenEstimate(text),recalled:!entry.constant,leftover:true,pieces:[{text,tokens:promptTokenEstimate(text)}]});}
   return rows;
 }
-
-// The director rows with an empty 演出风格 row (its pencil opens the 素材库) and an empty 导演指令 row (holds the chips) when
-// nothing of theirs is sent.
 function promptWithStyles(rows) {
   const next=[...rows],after=(id,anchors)=>{if(next.some(row=>row.id===id))return;const at=anchors.map(key=>next.findIndex(row=>row.id===key)).find(index=>index>=0);
     next.splice(at===undefined?0:at+1,0,{id,name:promptRowName(id),kinds:[],tokens:0,bytes:0,pieces:[]});};
   after('commands',['protocol','card']);after('styles',['commands']);
   return next;
 }
-// 演出风格 opened — every piece verbatim, in the order sent: the lead-in
-// (引导语), then equal entries, card first and global next: the entry's name · its pack,
-// its tokens, a 「›」 to that entry in the 素材库, and the text.
+const promptRunAt=(items,index)=>items[index].at&&PROMPT_AT[items[index].at]&&(index===0||items[index-1].at!==items[index].at)?h(PromptAt,{at:items[index].at}):null;
+const promptJoinOr=(items,render)=>items.flatMap((item,j)=>j?[h('span',{key:'or'+j,className:'ap-cmd-or'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.30f4d7cf") ?? "或")),render(item,j)]:[render(item,j)]);
 function PromptStyles({ctx,row}) {
   if(!row.pieces.length)return h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.57efddd0") ?? "没有启用的演出风格，不加入内容")});
   return row.pieces.map((piece,index)=>{
-    const place=piece.at&&(index===0||row.pieces[index-1].at!==piece.at)?h(PromptAt,{at:piece.at}):null;
-    const packId=piece.packIds?.[0],entry=piece.key!=='style.lead'&&packId;
+    const place=promptRunAt(row.pieces,index),packId=piece.packIds?.[0],entry=piece.key!=='style.lead'&&packId;
     const name=entry?piece.name+' · '+stagePackName(ctx,packId):piece.name;
     const jump=entry&&piece.assetId&&h('button',{type:'button',className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.e1c0bbcd", { p0: piece.name }) : ('在舞台素材查看 '+piece.name)),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.b015af53") ?? "在舞台素材查看"),onClick:()=>ctx.openPack(packId,'directions',piece.assetId)},h(Glyph,{name:'chevRight'}));
     return h('div',{key:index,className:'ap-prompt-piece'+(entry?' is-style-entry':'')},
@@ -1670,17 +1306,11 @@ function PromptStyles({ctx,row}) {
         piece.tokens!==null&&h('span',{className:'ap-prompt-tokens',title:promptBytesTitle(piece)},promptTokenText(piece.tokens)),jump||null),
       h('pre',null,piece.text||(globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）")));});
 }
-// One verbatim text. Long or multi-line texts start as one line and open in place (Enter / click); short ones just show.
 function PromptRaw({text}) {
   const [open,setOpen]=React.useState(false),value=text||(globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）"),long=value.length>72||value.includes('\n');
   if(!long)return h('div',{className:'ap-prompt-raw'},h('code',null,value));
   return h('button',{type:'button',className:'ap-prompt-raw is-long','aria-expanded':open,title:open?(globalThis.__dshTavernT?.("common.5d581564") ?? "收起"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.cabb83a7") ?? "展开全文"),onClick:()=>setOpen(!open)},h('code',null,value));
 }
-// a JSON text reads structurally — values with their real line breaks, a
-// long string as a text block, a run of like objects (the judge's questions, candidates) as a counted list that folds,
-// one row per item — and 「原始」 shows the text exactly as sent. promptJson(text) is the ordered tree, and only when
-// writing it back gives the text byte for byte (else null: the text shows as it is), so the structured view never
-// drops or changes a byte; token and byte counts are the text's own.
 const PJ_STR=/"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y,PJ_NUM=/-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y,PJ_LIT=/true|false|null/y;
 function promptJson(text) {
   if(typeof text!=='string'||!/^[[{]/.test(text))return null;
@@ -1707,15 +1337,12 @@ const pjChildren=node=>node.type==='object'?node.entries:node.items.map((item,in
 const pjShort=node=>!pjNested(node)&&!(node.type==='string'&&(node.value.length>PJ_INLINE||node.value.includes('\n')));
 const pjCompact=node=>pjNested(node)&&pjChildren(node).length<=6&&pjChildren(node).every(([,item])=>pjShort(item));
 const pjList=node=>pjNested(node)&&pjChildren(node).length>=PJ_LIST_MIN&&pjChildren(node).every(([,item])=>item.type==='object');
-// A list item's id: its key in an object, else its own id / name field (shown first, not repeated among the fields).
 function pjItem(parent,[key,node]) {
   if(parent.type==='object')return {id:key,fields:node.entries};
   const own=node.entries.find(([name,item])=>['id','name'].includes(name)&&item.type==='string'&&pjShort(item));
   return own?{id:own[1].value,fields:node.entries.filter(entry=>entry!==own)}:{id:key,fields:node.entries};
 }
-function PromptJsonScalar({node}) {
-  return node.type==='string'?h('span',{className:'ap-json-string'},node.value||'“”'):h('span',{className:'ap-json-raw-value'},node.raw);
-}
+function PromptJsonScalar({node}) { return node.type==='string'?h('span',{className:'ap-json-string'},node.value||'“”'):h('span',{className:'ap-json-raw-value'},node.raw); }
 function PromptJsonInline({node}) {
   return h('span',{className:'ap-json-inline'},(node.type==='array'&&!node.items.length)||(node.type==='object'&&!node.entries.length)?h('span',{className:'ap-json-raw-value'},node.type==='array'?'[]':'{}'):
     pjChildren(node).map(([key,item],index)=>h('span',{key:index,className:'ap-json-pair'},node.type==='object'&&h('span',{className:'ap-json-key'},key),h(PromptJsonScalar,{node:item}))));
@@ -1738,20 +1365,7 @@ function PromptJsonNode({node,label}) {
   return h('div',{className:'ap-json-fields'},pjChildren(node).map(([key,item],index)=>pjList(item)?h(PromptJsonList,{key:index,label:key,node:item}):
     h('div',{key:index,className:'ap-json-field'+(pjShort(item)||pjCompact(item)?'':' is-block')},h('span',{className:'ap-json-key'},key),h(PromptJsonNode,{node:item}))));
 }
-// the text as sent is the row's 「查看原文」 (on its header), not a toggle here.
-function PromptJson({tree}) {
-  return h('div',{className:'ap-json'},h('div',{className:'ap-json-tree'},h(PromptJsonNode,{node:tree})));
-}
-// 指令参数格式 reads like the commands themselves. One row per command
-// target (the command name minus its last word: cast, music, cg.focus…) in 可用演出's groups (the registry's), then mods,
-// then the rest; under it one line per verb, each carrying its own arguments — the required ones, then one dashed box
-// 「可选」 holding the optional ones, where arguments the registry marks mutually exclusive (`exclusive`) read 「a 或 b」.
-// A value reads as what to give: an asset or an actor is a chip with how many this turn offers (it opens them), a value
-// set one segmented chip, a number its range, a flag `true`, text its length. The argument's own name comes first
-// (`name:`) only where the value alone does not say which argument it is. Hovering a verb shows its full command name
-// with the registry's Chinese label and help; hovering an argument, its name and the description the model gets.
-// Everything is derived from the schema shape and the registry, never from a command's name, so renamed or new
-// commands still read. 「查看原文」 (on the header) shows the text exactly as sent; the view never changes what is sent.
+function PromptJson({tree}) { return h('div',{className:'ap-json'},h('div',{className:'ap-json-tree'},h(PromptJsonNode,{node:tree}))); }
 const schemaObject=value=>value&&typeof value==='object'&&!Array.isArray(value);
 const schemaChip=value=>value===null?(globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空"):typeof value==='string'?value:JSON.stringify(value);
 const schemaNum=value=>typeof value==='number'&&Number.isFinite(value)?value:null;
@@ -1763,7 +1377,6 @@ const schemaProps=(schema,skip)=>schemaObject(schema.properties)?Object.entries(
 const schemaNote=s=>typeof s.description==='string'&&s.description?s.description:schemaObject(s.items)&&typeof s.items.description==='string'?s.items.description:'';
 const hasHan=text=>/\p{Script=Han}/u.test(String(text||''));
 const isActorRef=s=>schemaObject(s)&&typeof s.$ref==='string'&&/\/actor$/.test(s.$ref);
-// The fields of a registered command that take an actor (its own schema, built with every dimension on).
 function commandActorFields(def) {
   const fields=new Set();
   try{
@@ -1774,13 +1387,9 @@ function commandActorFields(def) {
   }catch(_){}
   return fields;
 }
-// `exclusive` (registry / describe()): one list of argument names, or a list of such lists.
 const commandExclusive=value=>!Array.isArray(value)?[]:value.every(item=>typeof item==='string')?[value]:value.filter(item=>Array.isArray(item)&&item.every(name=>typeof name==='string'));
-// → {title, help, group, rank, refs, actors, toggle, exclusive}: what the registry (its describe() rows from the preview,
-// `described`, else its definitions) or the sending mod says about a command.
 function commandInfo(name,mods,described) {
   const registry=typeof directorCommands!=='undefined'?directorCommands:null,def=registry?.byName?.[name];
-  // `exclusive` comes from the preview's describe() row (context-aware: only groups the schema offers), else the definition.
   const about=(Array.isArray(described)?described:[]).find(row=>row?.name===name),exclusive=commandExclusive(about?about.exclusive:def?.exclusive);
   if(def){
     const group=registry.dimensionGroups?.find(([,items])=>items.some(([key])=>key===def.toggle));
@@ -1788,8 +1397,6 @@ function commandInfo(name,mods,described) {
     return {title:hasHan(def.label)?def.label:registry.dimensions?.[def.toggle]||'',help:hasHan(def.help)?def.help:typeof def.summary==='string'?def.summary:'',
       group:groupName,rank:group?registry.dimensionGroups.indexOf(group):100,refs:schemaObject(def.refs)?def.refs:{},actors:commandActorFields(def),toggle:def.toggle,exclusive};
   }
-  // A mod command groups by the registry's ownership (describe() `mod`, named by the preview), not by whether its mod
-  // also sent a prompt piece; the sending mod only adds its 命令说明.
   const list=Array.isArray(mods)?mods:[],owner=typeof about?.mod?.id==='string'&&about.mod.id?about.mod.id:'';
   const mod=list.find(row=>row.modId===owner)||(!owner?list.filter(row=>String(name).startsWith('mod.'+row.modId+'.')).sort((a,b)=>b.modId.length-a.modId.length)[0]:null);
   const summary=typeof about?.summary==='string'?about.summary:'';
@@ -1798,11 +1405,8 @@ function commandInfo(name,mods,described) {
   return {title:'',help:summary,group:(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"),rank:300,refs:{},actors:new Set(),exclusive};
 }
 const countText=(lo,hi)=>lo!==null&&hi!==null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: lo===hi?lo:lo+'–'+hi }) : ((lo===hi?lo:lo+'–'+hi)+' 个')):lo!==null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.dca28d79", { p0: lo }) : ('≥'+lo+' 个')):hi!==null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.d0ece87d", { p0: hi }) : ('≤'+hi+' 个')):(globalThis.__dshTavernT?.("stageAssetPackCardUi.3f18f986") ?? "多个");
-// The asset kinds a command can take beyond the library's: a figure's outfits (listed with the cast).
 const commandKinds={...kinds,outfits:(globalThis.__dshTavernT?.("common.931a5af2") ?? "服装")};
 const rangeText=(lo,hi,none)=>lo!==null&&hi!==null?lo+'–'+hi:lo!==null?'≥'+lo:hi!==null?'≤'+hi:none;
-// What an argument takes: an asset of a kind (the registry's refs; a field named after its command's dimension when that
-// is an asset kind, like an outfit), an actor, a value set, a flag, a number, text, or something else.
 function commandArg(name,s,info) {
   const list=s.type==='array'&&schemaObject(s.items),item=list?s.items:s;
   const asset=info.refs?.[name]||(name===info.toggle&&commandKinds[name+'s']?name+'s':'');
@@ -1811,20 +1415,13 @@ function commandArg(name,s,info) {
   const variants=schemaVariants(item);
   if(Object.hasOwn(item,'const')||Array.isArray(item.enum)||variants.length&&!variants.some(variant=>schemaOpList(variant)||schemaOp(variant)))return {type:'set',list};
   const type=Array.isArray(item.type)?item.type.find(value=>value!=='null'):item.type;
-  if(type==='boolean')return {type:'flag',list};
-  if(type==='integer'||type==='number')return {type:'number',list};
-  if(type==='string')return {type:'text',list};
-  return {type:'other',list};
+  return {type:type==='boolean'?'flag':type==='integer'||type==='number'?'number':type==='string'?'text':'other',list};
 }
-// The name goes first where the value alone does not say which argument it is: text, numbers, flags, anything else;
-// a value set or an asset when the verb takes more than one argument (an asset only when another takes the same kind);
-// never when the name repeats a word of the command (weather.set weather, cg.focus.set focus).
 function commandArgNamed(op,arg,args) {
   if(arg.type!=='set'&&arg.type!=='asset')return true;
   if(op.split('.').includes(arg.name)||args.length<2)return false;
   return arg.type==='set'||args.filter(other=>other.type==='asset'&&other.kind===arg.kind).length>1;
 }
-// An asset / actor chip: 「背景 9」 (how many this turn offers), 「人物 · 多个」 for a list; it opens the real options.
 function CommandAsset({arg,count,choices}) {
   const label=arg.actor?(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"):commandKinds[arg.kind]||arg.kind;
   const known=choices&&!choices.unread.includes(arg.kind),list=known?choices.byKind[arg.kind]||[]:null;
@@ -1833,7 +1430,6 @@ function CommandAsset({arg,count,choices}) {
   return h(Popover,{label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.3a9b699b", { p0: label }) : (label+' 可选项')),className:'ap-cmd-asset-anchor',limit:280,trigger:({open,toggle})=>h('button',{type:'button',className:'ap-cmd-asset','aria-haspopup':'menu','aria-expanded':open,onClick:toggle},text),
     content:()=>list.length?list.map((value,i)=>h('div',{key:i,role:'menuitem',tabIndex:-1,className:'ap-menu-item ap-cmd-choice'},value)):h('div',{className:'ap-menu-item ap-cmd-choice is-empty'},(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.5cc2c358", { p0: label }) : ('本轮没有可选的'+label)))});
 }
-// One value set as a segmented chip; an alternative that is an actor reads as an actor chip inside it.
 function CommandSet({s,info}) {
   const parts=[];
   const add=item=>{
@@ -1858,7 +1454,6 @@ function CommandValue({s,arg,info,choices}) {
   if(arg.type==='text')return h('span',{className:'ap-cmd-val is-word'},arg.list?(globalThis.__dshTavernT?.("stageAssetPackCardUi.04b15451") ?? "文字 × ")+count+(length!==null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.2eee7050", { p0: length }) : ('，每条 ≤'+length+' 字')):''):length!==null?(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.ea8ef743", { p0: length }) : ('≤'+length+' 字')):(globalThis.__dshTavernT?.("dataPicker.f4d3dab8") ?? "文字"));
   return h('span',{className:'ap-cmd-val is-word'},arg.list?(globalThis.__dshTavernT?.("stageAssetPackCardUi.d46f82fd") ?? "列表"):commandWord(item));
 }
-// A verb's arguments: required first, then the dashed 「可选」 box.
 function CommandArgs({op,schema,info,choices}) {
   const required=new Set(Array.isArray(schema.required)?schema.required:[]);
   const args=schemaProps(schema,'op').map(([name,s])=>({name,s,...commandArg(name,s,info)}));
@@ -1869,7 +1464,7 @@ function CommandArgs({op,schema,info,choices}) {
     const members=set?optional.filter(other=>set.includes(other.name)):[arg];members.forEach(other=>seen.add(other.name));groups.push(members);}
   return h('span',{className:'ap-cmd-args'},args.filter(arg=>required.has(arg.name)).map(one),
     groups.length>0&&h('span',{className:'ap-cmd-optional'},h('span',{className:'ap-cmd-optional-label'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.53e32830") ?? "可选")),
-      groups.map((members,i)=>members.length>1?h('span',{key:i,className:'ap-cmd-alt'},members.flatMap((arg,j)=>j?[h('span',{key:'or'+j,className:'ap-cmd-or'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.30f4d7cf") ?? "或")),one(arg)]:[one(arg)])):one(members[0]))));
+      groups.map((members,i)=>members.length>1?h('span',{key:i,className:'ap-cmd-alt'},promptJoinOr(members,one)):one(members[0]))));
 }
 function CommandLine({schema,info,choices}) {
   const op=schemaOpName(schema),verb=op.includes('.')?op.slice(op.lastIndexOf('.')+1):op;
@@ -1877,12 +1472,9 @@ function CommandLine({schema,info,choices}) {
   return h('div',{className:'ap-cmd-line'},h('code',{className:'ap-cmd-verb',title:hover,'aria-label':hover},verb),h(CommandArgs,{op,schema,info,choices}));
 }
 const promptParse=text=>{try{return JSON.parse(text);}catch(_){return undefined;}};
-// 「查看原文」: a quiet toggle that sits on the header row of what it switches.
 function PromptRawToggle({raw,onChange}) {
   return h('button',{type:'button',className:'ap-schema-toggle','aria-pressed':raw,onClick:e=>{e.stopPropagation();onChange(!raw);}},(globalThis.__dshTavernT?.("stageAssetPackCardUi.46145cd3") ?? "查看原文"));
 }
-// 导演指令 · 指令参数格式 (`choices`: promptChoices; `described`: the preview's describe() rows); anything not an op schema
-// keeps the raw lines.
 function PromptOps({items,raw,mods,described,choices}) {
   const ops=items.map(promptParse);
   const lines=h('pre',{className:'ap-prompt-lines'},items.map((item,i)=>h('span',{key:i},item+(i<items.length-1?',':''))));
@@ -1896,14 +1488,11 @@ function PromptOps({items,raw,mods,described,choices}) {
     h('ul',{className:'ap-cmd-rows'},[...targets].map(([target,own])=>h('li',{key:target,className:'ap-cmd-row'},h('code',{className:'ap-cmd-target'},target),
       h('div',{className:'ap-cmd-lines'},own.map(({schema,info})=>h(CommandLine,{key:schemaOpName(schema),schema,info,choices})))))))));
 }
-// 工具定义: each tool (name, description, parameters) when the tools JSON has that shape, else null (the raw pieces).
 function promptToolDefs(row) {
   const tools=Array.isArray(row.tools)?row.tools:promptParse(row.pieces.find(piece=>piece.key==='tools')?.text??'');
   const defs=Array.isArray(tools)?tools.map(tool=>schemaObject(tool?.function)?tool.function:tool):[];
   return defs.length&&defs.every(def=>schemaObject(def)&&typeof def.name==='string'&&schemaObject(def.parameters))?defs:null;
 }
-// A tool's parameters in the same rows: the tool, then each nested object (`beats[]`), then each list of alternatives
-// (`ops[]`: the commands are under 导演指令) — 「a 或 b」.
 function toolRows(schema,path,out=[]) {
   out.push({path,schema});
   for(const [name,s] of schemaProps(schema)){
@@ -1927,17 +1516,14 @@ function PromptTools({row,defs,raw}) {
       typeof def.description==='string'&&def.description&&h(Help,{text:def.description,label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: def.name }) : (def.name+' 说明'))})),
     h('ul',{className:'ap-cmd-rows'},toolRows(def.parameters,def.name).map(item=>h('li',{key:item.path,className:'ap-cmd-row'},h('code',{className:'ap-cmd-target'},item.path),
       h('div',{className:'ap-cmd-lines'},h('div',{className:'ap-cmd-line is-bare'},item.variants?h('span',{className:'ap-cmd-args'},h('span',{className:'ap-cmd-alt'},
-        item.variants.flatMap((variant,j)=>j?[h('span',{key:'or'+j,className:'ap-cmd-or'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.30f4d7cf") ?? "或")),h(ToolVariant,{key:j,s:variant})]:[h(ToolVariant,{key:j,s:variant})]))):
+        promptJoinOr(item.variants,(variant,j)=>h(ToolVariant,{key:j,s:variant})))):
         h(CommandArgs,{op:'',schema:item.schema,info:TOOL_INFO})))))))));
 }
-// A piece's text: the op schemas as the command reference, a JSON text structurally, anything else verbatim; `raw`
-// always verbatim.
 function PromptText({text,items,raw}) {
   const tree=React.useMemo(()=>items||raw?null:promptJson(text),[text,items,raw]);
   if(items)return h(PromptOps,{items,raw});
   return tree?h(PromptJson,{tree}):h('pre',null,text||(globalThis.__dshTavernT?.("common.c6db2737") ?? "（空）"));
 }
-// where a piece goes, in words, with its one-sentence (?).
 const PROMPT_AT={system:(globalThis.__dshTavernT?.("common.1a1f6dff") ?? "系统"),user:(globalThis.__dshTavernT?.("stageAssetPackCardUi.0cfbbe80") ?? "本轮消息"),tools:(globalThis.__dshTavernT?.("common.a72ef18d") ?? "工具")};
 const PROMPT_AT_HELP={system:(globalThis.__dshTavernT?.("stageAssetPackCardUi.52795825") ?? "系统：每轮不变的固定说明，放在缓存前缀里，可以命中缓存。"),user:(globalThis.__dshTavernT?.("stageAssetPackCardUi.90238754") ?? "本轮消息：每轮单独发给模型的当轮信息，放在缓存前缀之外，不影响缓存命中。"),
   tools:(globalThis.__dshTavernT?.("stageAssetPackCardUi.193d006e") ?? "工具：模型可以调用的工具和参数格式，每轮不变，放在缓存前缀里。")};
@@ -1946,36 +1532,25 @@ function PromptAt({at}) {
   return h('span',{className:'ap-prompt-at-tag'},h('span',{className:'ap-prompt-at'},PROMPT_AT[at]),h(Help,{text:PROMPT_AT_HELP[at],label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.9f615526", { p0: PROMPT_AT[at] }) : (PROMPT_AT[at]+' 说明'))}));
 }
 const promptBytesTitle=piece=>(piece.bytes??promptBytes(piece.text)).toLocaleString('en-US')+' B';
-// 素材清单 opened — one region per kind (人物, 背景, 音乐, 音效, 环境音, CG, 模组…), each with its
-// name, how many entries, the packs it comes from, its tokens and the 基础设置 「›」 jump to that kind in the 素材库; inside,
-// each entry's text exactly as sent, marked with where it goes (system / 用户消息).
-// the entries read as a list — the asset's name, its note beside, and its
-// variants / outfits as chips with their own note; a run of entries going to the same place (系统 / 本轮消息) starts
-// with that tag once. The handle (what the director copies) is only in the raw text: 「查看原文」 on the row's header
-// swaps in every entry's text exactly as sent. An entry of another shape (or with nested fields this view does not
-// know) stays verbatim.
 const promptStr=value=>typeof value==='string'?value:undefined;
 const CATALOGUE_FIELDS=new Set(['label','name','ref','id','directorNote','guidance','description','variants','outfits','focus']);
 const CATALOGUE_VARIANT_FIELDS=new Set(['key','id','label','name','description','guidance','directorNote']);
 function catalogueEntry(value,handle) {
   if(!schemaObject(value))return null;
   const label=promptStr(value.label)??promptStr(value.name),ref=handle??promptStr(value.ref)??promptStr(value.id);
-  if(label===undefined&&ref===undefined)return null;
-  if(Object.hasOwn(value,'defaultVariant'))return null;
+  if(label===undefined&&ref===undefined||Object.hasOwn(value,'defaultVariant'))return null;
   const table=value.variants;
   if(table!==undefined&&(!schemaObject(table)||Object.keys(table).some(key=>!['default','entries'].includes(key))||typeof table.default!=='string'||!Array.isArray(table.entries)||!table.entries.length||!table.entries.every(item=>schemaObject(item)&&typeof item.id==='string'&&typeof item.name==='string'&&Object.keys(item).every(key=>['id','name'].includes(key)))||new Set(table.entries.map(item=>item.id)).size!==table.entries.length||!table.entries.some(item=>item.id===table.default)))return null;
   if(table!==undefined&&value.outfits!==undefined)return null;
-  const list=table?.entries??value.outfits;
   if(value.outfits!==undefined&&!(Array.isArray(value.outfits)&&value.outfits.every(item=>schemaObject(item)&&Object.entries(item).every(([key,field])=>CATALOGUE_VARIANT_FIELDS.has(key)&&typeof field==='string'))))return null;
   if(value.focus!==undefined&&!(Array.isArray(value.focus)&&value.focus.every(item=>schemaObject(item)&&typeof item.key==='string'&&typeof item.label==='string'&&Object.keys(item).every(key=>['key','label'].includes(key)))))return null;
   const extra=Object.entries(value).filter(([key])=>!CATALOGUE_FIELDS.has(key));
   if(extra.some(([,field])=>field&&typeof field==='object'))return null;
-  const fallback=table?.default;
+  const list=table?.entries??value.outfits,fallback=table?.default;
   return {label:label??'',ref:ref??'',note:promptStr(value.directorNote)??promptStr(value.guidance)??promptStr(value.description)??'',
     variants:(list||[]).map(item=>{const key=item.key??item.id??'';return {key,label:item.label??item.name??'',note:item.description??item.guidance??item.directorNote??'',fallback:fallback!==undefined&&key===fallback};}),
     extra:[...extra.map(([key,field])=>[key,typeof field==='string'?field:JSON.stringify(field)]),...(value.focus?.length?[[(globalThis.__dshTavernT?.("assetPackCgUi.07bc7861") ?? "构图焦点"),value.focus.map(item=>item.label).join('、')]]:[])]};
 }
-// An entry text → its entries (one asset, a handle → asset map like the cast, or a list like the contacts), else null.
 function catalogueEntries(text) {
   const value=promptParse(text);
   if(Array.isArray(value)){const list=value.map(item=>catalogueEntry(item));return list.length&&list.every(Boolean)?list:null;}
@@ -1993,7 +1568,6 @@ function CatalogueEntry({entry}) {
         item.fallback&&h('span',{className:'ap-pcat-default','aria-label':(globalThis.__dshTavernT?.("common.c8d09cf9") ?? "默认")},'★'),item.note&&h('span',{className:'ap-pcat-variant-note'},item.note)))),
       entry.extra.map(([key,field])=>h('span',{key,className:'ap-json-pair'},h('span',{className:'ap-json-key'},key),h('span',{className:'ap-json-string'},field)))));
 }
-// One kind's entries, readable: the place tag (and the piece's name, 常驻人物 / 手机联系人) once per run.
 function CatalogueList({pieces}) {
   const items=[];
   pieces.forEach((piece,index)=>{
@@ -2009,7 +1583,7 @@ function PromptCatalogue({ctx,pieces,raw}) {
   const groups=new Map();
   for(const piece of pieces){const kind=catalogueGroup(piece.key);if(!groups.has(kind))groups.set(kind,[]);groups.get(kind).push(piece);}
   const rank=kind=>{const at=KIND_ORDER.indexOf(kind);return at<0?KIND_ORDER.length:at;};
-  const count=piece=>/^catalogue\./.test(piece.key)?1:/^actors(\.|$)/.test(piece.key)?(()=>{try{const value=JSON.parse(piece.text);return value&&typeof value==='object'&&!Array.isArray(value)?Object.keys(value).length:1;}catch(_){return 1;}})():0;
+  const count=piece=>/^catalogue\./.test(piece.key)?1:/^actors(\.|$)/.test(piece.key)?(()=>{const value=promptParse(piece.text);return schemaObject(value)?Object.keys(value).length:1;})():0;
   return h('div',{className:'ap-prompt-groups'},[...groups].sort(([a],[b])=>rank(a)-rank(b)).map(([kind,own])=>{
     const name=kinds[kind]||(globalThis.__dshTavernT?.("sidebarStart.1a26edf9") ?? "其他"),total=own.reduce((sum,piece)=>sum+count(piece),0),tokens=promptSum(own),packIds=promptPackIds(ctx,own.map(piece=>({...piece,packKind:piece.packKind||kind}))),sources=packIds.length?promptPackScope(ctx,packIds):null;
     return h('section',{key:kind,className:'ap-prompt-group','aria-label':name},
@@ -2023,30 +1597,23 @@ function PromptCatalogue({ctx,pieces,raw}) {
         h(CatalogueList,{pieces:own}));
   }));
 }
-// A row's pieces as sent: a run of pieces going to the same place starts with that place (system / 用户消息 / 工具).
-// The op schemas show one op per line (the text itself is unchanged: the lines join back into it).
 function PromptPieces({pieces,raw}) {
   const many=pieces.length>1;
   const head=(piece,place,name,tokens,end)=>(place||name||tokens!==null||end)&&h('div',{className:'ap-prompt-piece-head'},place,name&&h('span',null,name),
     tokens!==null&&h('span',{className:'ap-prompt-tokens',title:promptBytesTitle(piece)},promptTokenText(tokens)),end&&h('span',{className:'ap-prompt-head-end'},end));
-  // the row head carries the row's tokens, so a lone piece has no token line
-  // of its own; in a row of several, each piece's head is name · tokens on one line.
-  return pieces.map((piece,index)=>{const place=piece.at&&PROMPT_AT[piece.at]&&(index===0||pieces[index-1].at!==piece.at)?h(PromptAt,{at:piece.at}):null,name=many?piece.name:'',tokens=many?piece.tokens??null:null;
+  return pieces.map((piece,index)=>{const place=promptRunAt(pieces,index),name=many?piece.name:'',tokens=many?piece.tokens??null:null;
     if(piece.items)return h(SchemaPiece,{key:index,piece,head:end=>head(piece,place,name,tokens,end)});
     return h('div',{key:index,className:'ap-prompt-piece'},head(piece,place,name,tokens,null),h(PromptText,{text:piece.text,raw}));});
 }
-// 指令参数格式: the command reference, with 「查看原文」 at the end of its header line.
 function SchemaPiece({piece,head}) {
   const [raw,setRaw]=React.useState(false);
   return h('div',{className:'ap-prompt-piece'},head(h(PromptRawToggle,{raw,onChange:setRaw})),h(PromptOps,{items:piece.items,raw,mods:piece.mods,described:piece.described,choices:piece.choices}));
 }
-// 模组 opened — a block per mod and kind, in the order sent: 「物品演出 ·
-// 命令说明」, 「物品演出 · 候选素材 3」… with its tokens; the label opens that mod's settings. Each text is as sent.
 function PromptMods({ctx,row,raw}) {
   const groups=[];
   for(const piece of row.pieces){const last=groups[groups.length-1];if(last&&last.modId===piece.modId&&last.role===piece.role&&last.at===piece.at)last.pieces.push(piece);else groups.push({modId:piece.modId,modName:piece.modName,role:piece.role,at:piece.at,pieces:[piece]});}
   return groups.map((group,index)=>{
-    const place=group.at&&(index===0||groups[index-1].at!==group.at)?h(PromptAt,{at:group.at}):null,label=group.pieces[0].name,tokens=promptSum(group.pieces);
+    const place=promptRunAt(groups,index),label=group.pieces[0].name,tokens=promptSum(group.pieces);
     const bytes=group.pieces.reduce((sum,piece)=>sum+(piece.bytes??promptBytes(piece.text)),0);
     return h('div',{key:index,className:'ap-prompt-piece'},
       h('div',{className:'ap-prompt-piece-head'},place,
@@ -2056,18 +1623,12 @@ function PromptMods({ctx,row,raw}) {
       group.pieces.map((piece,i)=>h(PromptText,{key:i,text:piece.text,raw})));
   });
 }
-// 拼接与封装 · 查看原文: each place that has joins, as its outline — the joins verbatim (a new line shows as ↵), every other part as
-// ⟨its row⟩ — then the message envelope with its texts as ⟨1⟩, ⟨2⟩….
 function PromptFrame({row}) {
   const line=text=>text.split('\n').flatMap((part,i)=>i?[h('span',{key:'n'+i,className:'ap-prompt-newline','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.156ab43e") ?? "换行")},'↵'),'\n',part]:[part]);
   return (row.layout||[]).map((item,index)=>h('div',{key:index,className:'ap-prompt-piece'},
     h('div',{className:'ap-prompt-piece-head'},h(PromptAt,{at:item.at}),item.envelope&&h('span',{title:item.bytes.toLocaleString('en-US')+' B'},(globalThis.__dshTavernT?.("stageAssetPackCardUi.518dd178") ?? "消息封装"))),
     h('pre',{className:'ap-prompt-outline'},item.envelope?item.text:item.segments.map((segment,i)=>segment.slot?h('span',{key:i,className:'ap-prompt-slot'},'⟨'+segment.slot+'⟩'):h(React.Fragment,{key:i},line(segment.text))))));
 }
-// 拼接与封装 opened — the request as a map: one block per place (系统 /
-// 本轮消息 / 工具, or the judge's `POST url`) with its tokens; inside, the parts in the order sent as solid chips (the row's
-// name and tokens) and the joins between them (tags, new lines ↵, JSON keys and brackets) as dashed chips — the dashed
-// ones are what this row counts; then the message envelope. 「查看原文」 shows the outline with the joins verbatim.
 const PROMPT_ENVELOPE_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.4bd13f08") ?? "把本轮消息包成 JSON 消息（role、content、type 和转义）所需的字符。");
 function promptJoinText(text) {
   const shown=text.replace(/\n/g,'↵').replace(/\t/g,'⇥').replace(/^ +| +$/g,m=>'␠'.repeat(m.length));
@@ -2082,16 +1643,12 @@ function PromptMap({blocks}) {
     block.items&&h('div',{className:'ap-map'},block.items.map((item,i)=>item.join!==undefined?h('code',{key:i,className:'ap-map-join',title:JSON.stringify(item.join)},promptJoinText(item.join)):
       h('span',{key:i,className:'ap-map-part'},item.name,Number.isFinite(item.tokens)&&h('span',{className:'ap-map-tokens'},item.tokens.toLocaleString('en-US'))))))));
 }
-// 剧情 opened — the reply by paragraph (its number, the speaker's name, the
-// text), a JSON object such as the carried state as rows (key | values; a handle reads as its name, the handle is its
-// hover), other JSON structurally and prose as it is. 「查看原文」 on the row's header gives every piece as sent.
 const promptParagraphs=value=>Array.isArray(value)&&value.length>0&&value.every(item=>schemaObject(item)&&typeof item.text==='string'&&Number.isFinite(item.at))?value:null;
 const promptName=(names,value)=>typeof value==='string'&&names&&Object.hasOwn(names,value)?names[value]:null;
 function PromptStory({row,raw,names}) {
   if(raw)return h(PromptPieces,{pieces:row.pieces,raw:true});
   return row.pieces.map((piece,index)=>{
-    const place=piece.at&&PROMPT_AT[piece.at]&&(index===0||row.pieces[index-1].at!==piece.at)?h(PromptAt,{at:piece.at}):null;
-    const value=promptParse(piece.text),paragraphs=promptParagraphs(value),state=!paragraphs&&schemaObject(value)&&promptJson(piece.text);
+    const place=promptRunAt(row.pieces,index),value=promptParse(piece.text),paragraphs=promptParagraphs(value),state=!paragraphs&&schemaObject(value)&&promptJson(piece.text);
     return h('div',{key:index,className:'ap-prompt-piece'},
       h('div',{className:'ap-prompt-piece-head'},place,piece.name&&h('span',null,piece.name),paragraphs&&h('span',{className:'ap-prompt-group-count'},paragraphs.length),
         piece.tokens!=null&&h('span',{className:'ap-prompt-tokens',title:promptBytesTitle(piece)},promptTokenText(piece.tokens))),
@@ -2119,19 +1676,6 @@ function PromptState({value,names}) {
         h('span',{className:'ap-cmd-verb is-name',title:promptName(names,inner)?inner:undefined},promptName(names,inner)||inner),h('span',{className:'ap-cmd-args'},h(StateValue,{value:v,names})))):
       h('div',{className:'ap-cmd-line is-bare'},h('span',{className:'ap-cmd-args'},h(StateValue,{value:item,names}))))))));
 }
-// 提示词 is a table — the section head, the stage heads and every row share
-// one grid (theme.css .ap-prompt-section): name (with its note right after it) | scope (全局 / 本卡 / 本轮, or the packs
-// by lamp) | actions (the pencil at the far right). On a narrow pane the scope drops under the name.
-// no per-row token count — the opened row shows its pieces' tokens and the
-// headings (提示词, 正文模型, 导演) keep the totals.
-// the whole row head opens the row — chevron, name, tokens, note, the empty
-// space and the scope — with one hover tint; the pencil, reset and (?) stay their own controls (a click on any control,
-// or inside a popover portalled out of the head, does not toggle). The chevron button is the row's only Tab stop
-// (Enter / Space) and its focus ring is drawn around the whole head. A row may be opened from outside (`open` / `onOpen`: 演出指引's pencil opens 导演指令).
-// the pencil (and its reset) sits right after the row's name — 「对白格式 ✎」 —
-// then the note; a row without an action shows nothing there. The scope is right-aligned at the row's right edge.
-// every row head is one line — name (✎), its tokens, (?), the note, and the
-// scope at the right edge; an empty row shows no tokens.
 function PromptRow({row,note,help,actions,extra,body,open:shown,onOpen}) {
   const [own,setOwn]=React.useState(false),id=React.useId(),noteId=React.useId(),open=shown??own,setOpen=onOpen||setOwn;
   const tokens=row.pieces.length&&Number.isSafeInteger(row.tokens)?row.tokens:null;
@@ -2139,7 +1683,6 @@ function PromptRow({row,note,help,actions,extra,body,open:shown,onOpen}) {
     h('div',{className:'ap-prompt-row-head',onClick:e=>{if(promptHeadClick(e))setOpen(!open);}},
       h('span',{className:'ap-prompt-lead'},
         h('button',{type:'button',className:'ap-prompt-toggle','aria-expanded':open,'aria-controls':id,'aria-describedby':note?noteId:undefined,onClick:()=>setOpen(!open)},h(Glyph,{name:'chevRight'}),h('span',{className:'ap-prompt-name'},row.name)),
-        // a quiet pencil on editable rows; generated rows have no action (the 「?」 says so).
         actions?h('span',{className:'ap-prompt-actions'},actions):null,
         Number.isSafeInteger(row.count)&&h('span',{className:'ap-prompt-count'},row.count),
         tokens!==null&&h('span',{className:'ap-prompt-tokens',title:(row.bytes??row.pieces.reduce((sum,piece)=>sum+(piece.bytes??promptBytes(piece.text)),0)).toLocaleString('en-US')+' B'},promptTokenText(tokens)),
@@ -2149,7 +1692,6 @@ function PromptRow({row,note,help,actions,extra,body,open:shown,onOpen}) {
       row.owners&&h('span',{className:'ap-prompt-owner',title:row.ownersTitle||row.owners},row.owners)),
     open&&h('div',{id,className:'ap-prompt-body'},body||(row.pieces.length?h(PromptPieces,{pieces:row.pieces}):h(EmptyState,{compact:true,text:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a59a52a4") ?? "不加入内容")}))));
 }
-// A click on the row head that is not on (or in) another control and not from a portalled popover.
 const PROMPT_HEAD_CONTROLS='button,a[href],input,textarea,select,label,[role=button],[role=menu],[role=menuitem],[role=dialog],[role=tooltip],[tabindex]';
 function promptHeadClick(e) {
   const target=e.target;
@@ -2157,8 +1699,6 @@ function promptHeadClick(e) {
   const control=target.closest?.(PROMPT_HEAD_CONTROLS);
   return !control||!e.currentTarget.contains(control);
 }
-// a heading's total is a heading count, not a row value — title → count → 「?」,
-// left-aligned in the muted heading-count style.
 function PromptStage({title,help,tokens,action,children}) {
   return h('div',{className:'ap-prompt-stage'},
     h('h4',{className:'ap-prompt-stage-head'},h('span',{className:'ap-prompt-stage-title'},h('span',null,title),
@@ -2167,14 +1707,8 @@ function PromptStage({title,help,tokens,action,children}) {
     children);
 }
 const promptIcon=(icon,label,onClick)=>h(IconButton,{icon,label,onClick});
-// the 说话人名单 snapshot lists the figures foregroundCapabilityEntries recalls
-// (recallFigures over the latest reply or opening and the player's message, plus the last judge's picks).
 const FIGURE_RECALL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.db83644a") ?? "只列蓝灯人物，和名字或触发词出现在最近一条回复或玩家消息里（或被判断模型选中）的绿灯人物。");
 function StagePrompts({ctx,prompts}) {
-  // the Tavern 舞台 tab always supplies the host adapter (stagePrompts); a host
-  // without one (offline harnesses, other embeddings) has nothing to show, so the section is left out instead of saying 不可用.
-  // folded by default at the end of the page; folded, it reads nothing (no story /
-  // director preview), so the view and its reads mount only once the heading opens it.
   const [folded,setFolded]=useStageFold(STAGE_PROMPTS_TITLE,true),opened=React.useRef(false);
   if(!prompts?.usePrompts)return null;
   const onFold=value=>{opened.current=!value;setFolded(value);};
@@ -2186,27 +1720,18 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
   const {story,director,refresh}=prompts.usePrompts(),[error,setError]=React.useState(''),[rawRows,setRawRows]=React.useState({});
   const wire=director.result?directorWire(director.result):null;
   const storyRows=storyPromptRows(story,ctx),directorRows=wire?wire.rows:director.result?directorPromptRows(director.result):[];
-  // The 演出风格 row always shows (its pencil opens the 素材库); with no style it injects nothing. So does 导演指令,
-  // even with every command off. 演出风格's scope is the packs its entries come from (the lead-in is fixed text, not a
-  // setting). 导演指令 is 全局 — 舞台模式 › 可用演出, no card chips here.
   const directorShown=promptWithStyles(directorRows).map(row=>({...row,
     ...(row.id==='styles'?promptSources(ctx,row.pieces.filter(piece=>piece.kind==='pack')):row.id==='commands'?{owners:(globalThis.__dshTavernT?.("common.a5644f4b") ?? "全局")}:promptSources(ctx,row.pieces))}));
   const storyTokens=story?promptSum(storyRows):null,directorTokens=directorRows.length?promptSum(directorRows):ctx.active.stage?null:0;
-  // 智能判断 — its own stage after 导演, only while the preview carries `judge` (a provider
-  // is set and the judge is on); one row per batch with the body exactly as sent.
   const judge=ctx.active.stage&&director.result?.judge?director.result.judge:null,judgeRows=judgePromptRows(judge),judgeTokens=judge?promptSum(judgeRows)??0:0;
   const confirmReset=()=>ctx.setConfirm({title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a2988e1a") ?? "恢复默认对白格式"),body:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bb975bb8") ?? "自定义的对白格式和补充要求会被清除，所有卡都改用默认格式。"),confirmLabel:(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),danger:true,onConfirm:()=>prompts.resetDialogue()});
   const storyActions=row=>row.leftover||row.figure==='common-roster'||(!row.figure&&row.id!=='format')?null:row.figure?promptIcon('edit',(globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: row.name }) : ('编辑 '+row.name)),()=>{const [packId,figureId]=row.figure.split('/');ctx.openPack(packId,'figures',figureId);}):
     h(React.Fragment,null,story?.custom&&promptIcon('reset',(globalThis.__dshTavernT?.("stageAssetPackCardUi.336d97ad") ?? "对白格式恢复默认"),confirmReset),promptIcon('edit',(globalThis.__dshTavernT?.("stageAssetPackCardUi.236ae1e0") ?? "编辑对白格式"),()=>ctx.openLayer(close=>prompts.dialogueEditor(close))));
-  // 导演指令 and 演出指引 (which follows the commands): the pencil opens 舞台模式 at 可用演出, like 智能判断's.
   const directorActions=row=>row.id==='styles'?h(StageStyleEdit,{ctx,onError:setError}):
     ctx.onCommands&&(row.id==='commands'||row.id==='guidance'&&row.kinds.includes('engine'))?promptIcon('edit',row.id==='commands'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.ad5b289c") ?? "编辑导演指令"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.00c66b2a") ?? "编辑演出指引"),()=>ctx.onCommands()):null;
-  // every row with a readable view — 工具定义, 素材清单, 剧情,
-  // 拼接与封装, any row holding JSON — has 「查看原文」 on its opened header; rows of prose are already the text as sent.
   const rawOf=row=>!!rawRows[row.id],rawToggle=row=>h(PromptRawToggle,{raw:rawOf(row),onChange:value=>setRawRows(before=>({...before,[row.id]:value}))});
   const readable=row=>row.id==='tool'&&!!promptToolDefs(row)||row.id==='catalogue'&&row.pieces.length>0||row.id==='frame'&&!!row.overview||row.pieces.some(piece=>!piece.items&&promptJson(piece.text));
   const names=React.useMemo(()=>wire?promptHandleNames(wire.rows.flatMap(row=>row.pieces)):{},[director.result]);
-  const directorExtra=row=>readable(row)?rawToggle(row):null;
   const directorBody=row=>row.id==='tool'&&promptToolDefs(row)?h(PromptTools,{row,defs:promptToolDefs(row),raw:rawOf(row)}):row.id==='catalogue'?h(PromptCatalogue,{ctx,pieces:row.pieces,raw:rawOf(row)}):
     row.id==='mods'?h(PromptMods,{ctx,row,raw:rawOf(row)}):row.id==='styles'?h(PromptStyles,{ctx,row}):row.id==='story'?h(PromptStory,{row,raw:rawOf(row),names}):
     row.id==='frame'&&row.overview?(rawOf(row)?h(PromptFrame,{row}):h(PromptMap,{blocks:row.overview})):row.pieces.length?h(PromptPieces,{pieces:row.pieces,raw:rawOf(row)}):null;
@@ -2214,9 +1739,8 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
     director.error?h(ErrorBox,{error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.3e8b4a8f", { p0: director.error }) : ('读取导演提示词失败（'+director.error+'）')),reload:refresh}):
     !director.result?h(Loading,{shape:'fields',count:4}):
     h(React.Fragment,null,h('ul',{className:'ap-prompt-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.4ea40eab") ?? "导演提示词")},directorShown.map(row=>h(PromptRow,{key:row.id,row,
-        actions:directorActions(row),extra:directorExtra(row),body:directorBody(row)}))),
+        actions:directorActions(row),extra:readable(row)?rawToggle(row):null,body:directorBody(row)}))),
       !directorRows.length&&h(EmptyState,{compact:true,noun:(globalThis.__dshTavernT?.("common.a0d95bc3") ?? "正文")}));
-  // no combined total — 正文 / 导演 / 判断 are separate requests; each model shows its own.
   return h(StageSection,{title:STAGE_PROMPTS_TITLE,className:'ap-prompt-section',help:STAGE_PROMPTS_HELP,defaultFolded:true,onFold,focusToggle,
       action:h(IconButton,{icon:'refresh',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.7648f7b1") ?? "重新读取提示词"),disabled:director.loading,onClick:refresh})},
     h(PromptStage,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.ce8b98cf") ?? "正文模型"),tokens:storyTokens,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.d4d522ff") ?? "这里只列正文实际使用的舞台能力快照，会话开始和压缩后首轮更新，其余回合保持不变。")},
@@ -2224,8 +1748,6 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
       h('ul',{className:'ap-prompt-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.39a7c0aa") ?? "正文模型提示词")},storyRows.map(row=>h(PromptRow,{key:row.id,row,
         note:row.leftover?(globalThis.__dshTavernT?.("stageAssetPackCardUi.735e9a6c") ?? "旧条目"):null,help:row.figure&&row.recalled&&!row.leftover?FIGURE_RECALL_HELP:undefined,actions:storyActions(row)})))),
     h(PromptStage,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.c155f01d") ?? "导演模型"),tokens:ctx.active.stage?directorTokens:null,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.0ae27688") ?? "正文写完后发给导演的全部内容，导演按它安排背景、人物、BGM 和演出。")},body),
-    // the judge request in three rows (剧情 / 待判断素材 / 拼接与封装), its
-    // pencil on the stage head.
     judge&&h(PromptStage,{title:(globalThis.__dshTavernT?.("assetCatalogue.40d96917") ?? "判断模型"),tokens:judgeTokens,help:(globalThis.__dshTavernT?.("stageAssetPackCardUi.fe9e87bf") ?? "导演之前，这些请求体原样发给判断模型，问哪些未命中的绿灯素材适合本轮。"),
         action:ctx.onJudge&&promptIcon('edit',(globalThis.__dshTavernT?.("stageAssetPackCardUi.20c0f957") ?? "编辑判断模型"),()=>ctx.onJudge())},
       judgeRows.length?h('ul',{className:'ap-prompt-rows','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.94a071ea") ?? "判断模型请求")},judgeRows.map(row=>h(PromptRow,{key:row.id,row,note:row.note,
@@ -2234,24 +1756,11 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
     error&&h('p',{className:'ap-alert',role:'alert'},error));
 }
 
-// 舞台设置 › 素材包 — right after a pack's name, tiny previews of what it
-// holds, in a fixed order: 人物 (one face per figure: its default outfit's 平和 avatar; a figure without one is skipped,
-// never a placeholder) → pictures (背景 / CG / 物品, overlapping tighter the more there are) → one small icon per audio
-// kind present (音乐 / 音效 / 环境音 / 配音) → one icon each for 舞台皮肤 / 滤镜 / 演出 / 演出风格 / 模组. No counts, no
-// labels; the strip clips (with a fade) instead of wrapping. At most PV_MAX pictures per row.
-// Caching, so a second open costs nothing:
-//  - the per-pack list is derived once per pack revision (the snapshot's own `revision`; a pack edit, install or
-//    reinstall brings a new one, a deleted pack's entry simply ages out of the bounded map);
-//  - each picture is a tiny WebP (≈48 px, made once from the leased original off the main thread: createImageBitmap
-//    → OffscreenCanvas), kept in memory and in localStorage keyed by the blob's content hash (+ crop and shape) —
-//    content-addressed, so it never goes stale and needs no invalidation. A warm open reads it synchronously: no
-//    lease RPC, no media request, no full-size decode. Lease URLs carry a one-off ticket, so the HTTP cache cannot
-//    serve a later lease of the same blob; this layer is what makes repeat opens free.
+// Pack preview strip: faces, interleaved pictures, and kind icons cached by revision and blob content hash.
 const PV_MAX=8,PV_FACES_WITH_PICTURES=5,PV_PREFIX='dsh-tavern:pack-tiny:v1:',PV_INDEX='dsh-tavern:pack-tiny-index:v2',PV_INDEX_V1='dsh-tavern:pack-tiny-index:v1',PV_STORE_MAX=480,PV_STORE_CHARS=900000;
 const PV_SIZES={face:[48,48],wide:[66,44],item:[48,48]},PV_PICTURE_KINDS=['backgrounds','cg','props'];
 const PV_AUDIO=['music','sfx','ambience'],PV_OTHER=['skins','looks','performances','directions','widgets'];
 const pvLists=new Map();
-// The default outfit (first enabled, else first) and its calm avatar only; another outfit or state never stands in.
 function pvFace(figure,sprites){
   const outfits=figure?.outfits||[],outfit=outfits.find(o=>o.enabled)||outfits[0];if(!outfit)return null;
   const view={...figure,enabled:true,outfits:outfits.map(o=>o===outfit?{...o,enabled:true}:o)};
@@ -2259,18 +1768,20 @@ function pvFace(figure,sprites){
   return avatar?.hash&&avatar.stateId==='calm'&&avatar.outfitKey===outfit.key?{hash:avatar.hash,crop:avatar.crop||null,shape:'face'}:null;
 }
 const pvPictureHash=asset=>asset.variants?asset.variants.entries.find(row=>row.id===asset.variants.default)?.content.media:asset.media;
+const pvPictureTile=(kind,id,hash)=>({key:kind+':'+id,hash,crop:null,shape:kind==='props'?'item':'wide'});
+function pvIconsAndNames(has,hasFigures,hasVoices){
+  const icons=[...PV_AUDIO.filter(has),...(hasVoices?['voice']:[]),...PV_OTHER.filter(has)];
+  const names=[...(hasFigures?['figures']:[]),...PV_PICTURE_KINDS.filter(has),...icons].map(k=>k==='voice'?(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"):kinds[k]);
+  return {icons,names};
+}
 function buildPackPreview(pack){
   const manifest=pack.manifest||{},assets=manifest.assets||[],has=kind=>assets.some(a=>a.kind===kind);
   const faces=(manifest.figures||[]).map(id=>{const figure=pack.figures?.[id],face=figure&&pvFace(figure,pack.sprites);return face&&{key:'f:'+id,...face};}).filter(Boolean);
-  // Pictures: enabled first, the three kinds interleaved so a pack of many backgrounds still shows its CG / items.
   const pools=PV_PICTURE_KINDS.map(kind=>assets.filter(a=>a.kind===kind&&pvPictureHash(a)).sort((a,b)=>(b.enabled!==false)-(a.enabled!==false))
-    .map(a=>({key:kind+':'+a.id,hash:pvPictureHash(a),crop:null,shape:kind==='props'?'item':'wide'})));
+    .map(a=>pvPictureTile(kind,a.id,pvPictureHash(a))));
   const pictures=[];for(let i=0;pictures.length<PV_MAX&&pools.some(p=>i<p.length);i++)for(const p of pools)if(i<p.length&&pictures.length<PV_MAX)pictures.push(p[i]);
   const shownFaces=faces.slice(0,pictures.length?PV_FACES_WITH_PICTURES:PV_MAX),shownPictures=pictures.slice(0,PV_MAX-shownFaces.length);
-  const voices=Object.keys(manifest.voiceLibrary?.voices||{}).length>0;
-  const icons=[...PV_AUDIO.filter(has),...(voices?['voice']:[]),...PV_OTHER.filter(has)];
-  const names=[...((manifest.figures||[]).length?['figures']:[]),...PV_PICTURE_KINDS.filter(has),...icons].map(k=>k==='voice'?(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"):kinds[k]);
-  return {faces:shownFaces,pictures:shownPictures,icons,names};
+  return {faces:shownFaces,pictures:shownPictures,...pvIconsAndNames(has,!!(manifest.figures||[]).length,Object.keys(manifest.voiceLibrary?.voices||{}).length>0)};
 }
 function packPreview(pack){
   const id=pack?.manifest?.id;if(!id)return null;
@@ -2281,14 +1792,10 @@ function packPreview(pack){
   pvLists.set(id,{pack,revision:pack.revision,value});
   return value;
 }
-// ---- tiny pictures (content-addressed) ----
 const pvMemory=new Map(),pvFailed=new Set(),pvPending=new Set(),pvListeners=new Map(),pvQueue=[];
 let pvActive=0,pvIndexCache=null;
 const pvKey=item=>item.hash+'|'+item.shape+(item.crop?'|'+[item.crop.x,item.crop.y,item.crop.w,item.crop.h].map(n=>Math.round(n*1e4)).join(','):'');
 function pvStore(){try{return typeof localStorage==='undefined'?null:localStorage;}catch(_){return null;}}
-// The stored tiny pictures are an LRU bounded twice: ≤ PV_STORE_MAX entries and ≤ PV_STORE_CHARS characters in total
-// (localStorage counts UTF-16, so ≈ 1.8 MB), far under the origin quota. The index ([key, length] oldest first) lives
-// in memory; a read moves its key to the end, and the next save writes the order back.
 function pvPeek(key){
   const known=pvMemory.get(key);if(known)return known;
   const store=pvStore();let url=null;try{url=store?.getItem(PV_PREFIX+key)||null;}catch(_){}
@@ -2315,7 +1822,8 @@ function pvSave(key,url){
     try{store.setItem(PV_PREFIX+key,url);index.push([key,url.length]);store.setItem(PV_INDEX,JSON.stringify(index));return;}
     catch(_){for(const row of index.splice(0,Math.max(32,index.length>>2)))drop(row);}
   }
-}function pvListen(key,fn){let set=pvListeners.get(key);if(!set){set=new Set();pvListeners.set(key,set);}set.add(fn);return()=>{set.delete(fn);if(!set.size&&pvListeners.get(key)===set)pvListeners.delete(key);};}
+}
+function pvListen(key,fn){let set=pvListeners.get(key);if(!set){set=new Set();pvListeners.set(key,set);}set.add(fn);return()=>{set.delete(fn);if(!set.size&&pvListeners.get(key)===set)pvListeners.delete(key);};}
 function pvNotify(key){for(const fn of [...(pvListeners.get(key)||[])])fn();}
 const pvCan=()=>typeof createImageBitmap==='function'&&typeof OffscreenCanvas==='function'&&typeof fetch==='function'&&typeof FileReader==='function';
 const pvIdle=()=>new Promise(resolve=>typeof requestIdleCallback==='function'?requestIdleCallback(()=>resolve(),{timeout:500}):setTimeout(resolve,16));
@@ -2325,7 +1833,6 @@ function pvRequest(binding,packId,item){
   if(!pvCan()||!binding?.previewMedia){pvFailed.add(key);pvNotify(key);return;}
   pvPending.add(key);pvQueue.push({binding,packId,item,key});pvPump();
 }
-// Two at a time, each started in idle time, so a cold open never competes with the panel's own first paint.
 function pvPump(){
   while(pvActive<2&&pvQueue.length){
     const job=pvQueue.shift();pvActive++;
@@ -2350,8 +1857,6 @@ async function pvMake({binding,packId,item}){
     return await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(reader.error);reader.readAsDataURL(blob);});
   }finally{source.close?.();small?.close?.();}
 }
-// One shared IntersectionObserver (start making a row's pictures once it nears view) and one shared ResizeObserver
-// (mark a strip that overflows, so only then does its end fade).
 let pvSeenObserver=null,pvClipObserver=null;const pvSeenCalls=new WeakMap();
 function pvWatch(node,fn){
   if(typeof IntersectionObserver==='undefined'){fn();return()=>{};}
@@ -2365,7 +1870,6 @@ function pvClip(node){
   pvClipObserver.observe(node);
   return()=>pvClipObserver.unobserve(node);
 }
-// Overlap as a share of a tile's own width: 1 whole, 2 slightly, up to ~60% at the cap.
 const pvOverlap=count=>count<=1?0:Math.min(.6,.1+.065*count).toFixed(3);
 function PreviewTile({binding,packId,item,seen}) {
   const key=pvKey(item),[url,setUrl]=React.useState(()=>pvPeek(key)),[failed,setFailed]=React.useState(()=>pvFailed.has(key));
@@ -2378,15 +1882,10 @@ function PreviewIcon({kind}) {
   return h('svg',{className:'ap-pv-icon',width:14,height:14,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},
     h('path',{d:kind==='voice'?glyphs.mic:kindGlyphs[kind],stroke:'currentColor',strokeWidth:1.3,strokeLinecap:'round',strokeLinejoin:'round'}));
 }
-// a list row is a summary. Its pictures and kind icons come with it (summaryPreview);
-// faces need the figures, so a row with figures whose full document the page does not hold (detail, the lit packs) reads it
-// once the row is seen (one read per pack, kept by revision in the transport).
 function summaryPreview(row){
   const counts=row.counts||{},has=kind=>counts[kind]>0;
-  const pictures=(row.pictures||[]).slice(0,PV_MAX).map(p=>({key:p.kind+':'+p.id,hash:p.hash,crop:null,shape:p.kind==='props'?'item':'wide'}));
-  const icons=[...PV_AUDIO.filter(has),...(row.voices>0?['voice']:[]),...PV_OTHER.filter(has)];
-  const names=[...(has('figures')?['figures']:[]),...PV_PICTURE_KINDS.filter(has),...icons].map(k=>k==='voice'?(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"):kinds[k]);
-  return {faces:[],pictures,icons,names};
+  const pictures=(row.pictures||[]).slice(0,PV_MAX).map(p=>pvPictureTile(p.kind,p.id,p.hash));
+  return {faces:[],pictures,...pvIconsAndNames(has,has('figures'),row.voices>0)};
 }
 function PackPreviews({binding,pack:row,detail}) {
   const [read,setRead]=React.useState(null),pack=detail||(row?.summary?read?.revision===row.revision?read:null:row);

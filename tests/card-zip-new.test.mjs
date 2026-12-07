@@ -9,7 +9,7 @@ import {createCardBundleAdapter} from '../tavern-plugin/packages/dsh-tavern-stag
 import {createCardPreparation} from '../tavern-plugin/lib/domain/card-preparation.js'
 import {createFileResourceStore} from '../tavern-plugin/lib/domain/file-resources.js'
 import {createCardStorage} from '../tavern-plugin/lib/card-storage.js'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
 
 import {Readable} from 'node:stream'
 
@@ -81,7 +81,7 @@ test('card URL downloads above 1 GiB reach the stream while the configured budge
 // ~206 MB body that takes minutes on a slow link. The real pinned-DNS network follows the redirect (resolve/request are
 // injected; loopback stays refused) and the download is not cut at the old 3-minute deadline.
 test('card URL download follows the GitHub release redirect and outlasts three minutes', async t => {
-  const {createPublicNetwork} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-catalogue/network.js')
+  const {createPublicNetwork} = await import('../tavern-plugin/packages/dsh-asset-library/lib/pack-catalogue/network.js')
   const {EventEmitter} = await import('node:events'), {PassThrough} = await import('node:stream')
   const hosts = [], body = new PassThrough()
   const network = createPublicNetwork({resolve:async () => [{address:'140.82.112.3', family:4}], request(url, options, respond) {

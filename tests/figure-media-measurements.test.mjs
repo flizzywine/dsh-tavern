@@ -7,9 +7,9 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {syntheticPack,png,PACK_ID,FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
-import {sealPack,jsonBytes} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
-import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import {sealPack,jsonBytes} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
+import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 
 test('删除差分 drops the face anchor and measured head of its picture, keeps the others and trims the image', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'figure-measurements-')), pack = await syntheticPack(), figure = pack.figures[FIGURE_ID]

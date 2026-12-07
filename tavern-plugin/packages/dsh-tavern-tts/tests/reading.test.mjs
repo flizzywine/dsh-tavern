@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { nativeSettingsProfile } from '../../../../tests/fixtures/native-settings-profile.mjs'
-import { describeTtsError } from '../src/core.js'
+import { describeTtsError } from '../lib/core.js'
 
 const tick = () => new Promise(r => setTimeout(r, 20))
 async function until(predicate) {
@@ -9,7 +9,7 @@ async function until(predicate) {
   while (!await predicate()) { if (Date.now() >= deadline) assert.fail('settings did not settle'); await tick() }
 }
 async function profile(t) {
-  const f = await nativeSettingsProfile(t, {ownerUrl:new URL('../src/index.js', import.meta.url).href, ownerId:'tts', ownerConfig:{profileId:'test'}, settings:true,
+  const f = await nativeSettingsProfile(t, {ownerUrl:new URL('../lib/index.js', import.meta.url).href, ownerId:'tts', ownerConfig:{profileId:'test'}, settings:true,
     setup(ctx) { ctx.provide('connection', {fetch:{register() { return () => {} }}}) }})
   await until(() => f.ctx.get('settings').describe().filter(row => row.ns === 'tts').every(row => row.value.forkSettingsImported === 1))
   await tick()

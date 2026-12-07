@@ -3,11 +3,11 @@ import assert from 'node:assert/strict'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { measureVoiceLoudness } from '../src/loudness.js'
-import { createCache } from '../src/cache.js'
-import { createSampleCache } from '../src/sample-cache.js'
-import { createTts } from '../src/service.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { measureVoiceLoudness } from '../lib/loudness.js'
+import { createCache } from '../lib/cache.js'
+import { createSampleCache } from '../lib/sample-cache.js'
+import { createTts } from '../lib/service.js'
+import { pcmWav } from '../lib/providers/audio.js'
 
 const fixtures = new URL('./fixtures/loudness/', import.meta.url)
 test('speech PCM16 fixtures agree with ffmpeg loudnorm within 0.5 LU / dB', async () => {

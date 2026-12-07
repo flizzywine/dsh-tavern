@@ -6,9 +6,9 @@ import os from 'node:os'
 import path from 'node:path'
 import {createHash} from 'node:crypto'
 import {syntheticPack,png,PACK_ID,FIGURE_ID,OTHER_FIGURE_ID} from './fixtures/asset-packs/pack.mjs'
-import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
-import {sealPack,jsonBytes} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/validation.js'
-import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/src/zip.js'
+import {createAssetPackService} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/service.js'
+import {sealPack,jsonBytes} from '../tavern-plugin/packages/dsh-asset-library/lib/pack-v2/validation.js'
+import {writeZip} from '../tavern-plugin/packages/dsh-asset-library/lib/zip.js'
 import {createRequire} from 'node:module'
 const publication=createRequire(import.meta.url)('../tavern-plugin/shared/asset-image-publication.cjs')
 async function fixture(t,{shared=false,last=false}={}){

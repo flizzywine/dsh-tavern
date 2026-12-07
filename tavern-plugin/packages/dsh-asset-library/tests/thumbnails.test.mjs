@@ -6,7 +6,7 @@ import {mkdtemp, rm} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {createThumbnailCache} from '../src/pack-v2/thumbnails.js'
+import {createThumbnailCache} from '../lib/pack-v2/thumbnails.js'
 
 const packId = '11111111-1111-4111-8111-111111111111', first = 'a'.repeat(64), second = 'b'.repeat(64)
 test('startup and update warm-up yield, pause while busy, skip cache hits and stop on dispose',async t => {

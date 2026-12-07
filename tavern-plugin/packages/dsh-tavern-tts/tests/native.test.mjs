@@ -2,11 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Context } from '@deepseek-ai/cordis'
 import { nativeSettingsProfile } from '../../../../tests/fixtures/native-settings-profile.mjs'
-import * as ttsPlugin from '../src/index.js'
+import * as ttsPlugin from '../lib/index.js'
 import { HostConnectionService } from '@deepseek-ai/dsh-client-connection'
-import { registerRoutes } from '../src/routes.js'
-import { createCache } from '../src/cache.js'
-import { pcmWav } from '../src/providers/audio.js'
+import { registerRoutes } from '../lib/routes.js'
+import { createCache } from '../lib/cache.js'
+import { pcmWav } from '../lib/providers/audio.js'
 import { mkdtemp, readdir, rm } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -20,7 +20,7 @@ async function until(predicate) {
 }
 async function profile(t, {legacy, dataDir, settings=true, setup, initialOverrides}={}) {
   const routes=new Map()
-  const f=await nativeSettingsProfile(t,{ownerUrl:new URL('../src/index.js',import.meta.url).href,ownerId:'tts',ownerConfig:{profileId:'test',...(dataDir ? {dataDir}: {})},settings,legacy,initialOverrides,
+  const f=await nativeSettingsProfile(t,{ownerUrl:new URL('../lib/index.js',import.meta.url).href,ownerId:'tts',ownerConfig:{profileId:'test',...(dataDir ? {dataDir}: {})},settings,legacy,initialOverrides,
     setup(ctx){ctx.provide('connection',{fetch:{register(route){routes.set(route.path,route);return () => routes.delete(route.path)}}});setup?.(ctx)}})
   if (settings) await until(() => f.ctx.get('settings').describe().filter(row => row.ns === 'tts').every(row => row.value.forkSettingsImported===1))
   await tick()
