@@ -1,9 +1,28 @@
 import { readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import vm from 'node:vm'
 
+const requireFromBuild = createRequire(import.meta.url)
 const root = new URL('./', import.meta.url)
 const normalize = value => value.replace(/\r\n?/g, '\n')
+
+async function minifyJs(source, filename) {
+  let esbuild
+  try { esbuild = requireFromBuild('esbuild') } catch { return source }
+  const result = await esbuild.transform(source, { loader: 'js', minifyWhitespace: true, minifySyntax: true, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8', sourcefile: filename })
+  return result.code
+}
+
+async function minifyStyleConst(source, styleConst) {
+  let esbuild
+  try { esbuild = requireFromBuild('esbuild') } catch { return source }
+  const re = new RegExp(`(const\\s+${styleConst}\\s*=\\s*)(?:String\\.raw)?\`([\\s\\S]*?)\``)
+  const m = source.match(re)
+  if (!m) return source
+  const css = (await esbuild.transform(m[2], { loader: 'css', minifyWhitespace: true, minifySyntax: false, minifyIdentifiers: false, legalComments: 'none', charset: 'utf8' })).code
+  return source.slice(0, m.index) + m[1] + JSON.stringify(css) + source.slice(m.index + m[0].length)
+}
 
 export const CLIENT_SOURCE_FILES = [
   'styles.js',
@@ -37,7 +56,7 @@ function wrapSource(bodies) {
   ].join('\n')
 
   const footer = ['', '    return module.exports', '  }', '})', ''].join('\n')
-  return HEADER + preamble + bodies.join('\n\n') + footer
+  return preamble + bodies.join('\n\n') + footer
 }
 
 function assertClientContract(text) {
@@ -55,10 +74,11 @@ function assertClientContract(text) {
 export async function buildNarrativeDamperClient({ check = false, packageRoot = root } = {}) {
   const bodies = []
   for (const file of CLIENT_SOURCE_FILES) {
-    const source = normalize(await readFile(new URL(`src/client/${file}`, packageRoot), 'utf8')).trimEnd()
+    let source = normalize(await readFile(new URL(`src/client/${file}`, packageRoot), 'utf8')).trimEnd()
+    if (file === 'styles.js') source = await minifyStyleConst(source, 'TND_CSS')
     bodies.push(`/* ===== src/client/${file} ===== */\n` + source)
   }
-  const outputText = wrapSource(bodies)
+  const outputText = HEADER + (await minifyJs(wrapSource(bodies), 'dsh-tavern-narrative-damper/client.js')).trimEnd() + '\n'
   new vm.Script(outputText, { filename: 'dsh-tavern-narrative-damper/client.js' })
   assertClientContract(outputText)
 
