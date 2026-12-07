@@ -752,14 +752,14 @@ test('连续玩家消息重生成：不得因后方重生成占位行误把前�
   assert.equal(history[1].role, 'user')
   assert.equal(history[1].content[0].text, longNovel, '前一条连续玩家长文必须完整保留')
 
-  // 普通新回合中存在连续两条 user 时，也只能剔除末尾本轮输入，绝不能跨 user 误删前一条历史
+  // 普通新回合中存在连续两条 user（即便文本相同、或仅后接空输入续写占位行），也不得误删前一条已提交历史
   const normalChat = {
     id: 'chat-double-user-normal',
     mode: 'story',
     messages: [
       { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
       { role: 'user', turn: 2, messageUid: 'msg-u1-novel', text: longNovel },
-      { role: 'user', turn: 3, messageUid: 'msg-u2-cmd', text: '本轮指令', source: { rpcId: 'rpc-3' } },
+      { role: 'user', turn: 3, messageUid: 'msg-u2-cmd', text: '本轮指令', placeholder: true, source: { rpcId: 'rpc-3' } },
       { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
     ]
   }
@@ -772,4 +772,45 @@ test('连续玩家消息重生成：不得因后方重生成占位行误把前�
   })
   assert.equal(normalHistory.length, 2)
   assert.equal(normalHistory[1].content[0].text, longNovel)
+
+  // 连续发两条文本完全相同的 user（前一条已提交，后一条本轮 placeholder）：前一条历史仍完整保留
+  const sameTextChat = {
+    id: 'chat-same-text-double-user',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1', text: '继续' },
+      { role: 'user', turn: 3, messageUid: 'msg-u2', text: '继续', placeholder: true, source: { rpcId: 'rpc-4' } },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
+    ]
+  }
+  const sameTextHistory = projectChatHistoryMessages({
+    chat: sameTextChat,
+    session: makeFakeSession(),
+    currentTurn: 3,
+    currentInputMessage: textMsg('user', '继续', { id: 'in-4', source: { kind: 'user', rpcId: 'rpc-4' } }),
+    rawUserText: '继续'
+  })
+  assert.equal(sameTextHistory.length, 2)
+  assert.equal(sameTextHistory[1].content[0].text, '继续')
+
+  // 仅后接空输入续写占位行时，前一条已提交 user 也不得被误删
+  const continuePlaceholderChat = {
+    id: 'chat-empty-continue-placeholder',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1-novel', text: longNovel },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
+    ]
+  }
+  const continueHistory = projectChatHistoryMessages({
+    chat: continuePlaceholderChat,
+    session: makeFakeSession(),
+    currentTurn: 3,
+    currentInputMessage: textMsg('user', '', { id: 'in-5', source: { kind: 'user', rpcId: 'rpc-5' } }),
+    rawUserText: ''
+  })
+  assert.equal(continueHistory.length, 2)
+  assert.equal(continueHistory[1].content[0].text, longNovel)
 })
