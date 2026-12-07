@@ -507,9 +507,9 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
   mask-repeat: no-repeat;
 }
 .dsh-tavern-side-row-turns { white-space: nowrap; opacity: .9; }
-.dsh-tavern-side-row-expand { position: absolute; right: 9px; bottom: 26px; z-index: 1; display: inline-flex; align-items: center; height: 16px; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: var(--dsh-tavern-accent, var(--dsw-alias-brand-primary, var(--dsw-alias-label-secondary))); cursor: pointer; font-size: 11px; line-height: 1.45; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; }
+.dsh-tavern-side-row-expand { position: absolute; right: 9px; bottom: 26px; z-index: 1; display: inline-flex; align-items: center; height: 16px; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: var(--dsh-tavern-accent, var(--dsw-alias-brand-primary, var(--dsw-alias-label-secondary))); cursor: pointer; font-size: 11px; line-height: 1.45; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
 .dsh-tavern-side-row:hover .dsh-tavern-side-row-expand, .dsh-tavern-side-row-expand:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
-.dsh-tavern-side-row-expand:hover { text-decoration: underline; }
+.dsh-tavern-side-row .dsh-tavern-side-row-expand:hover, .dsh-tavern-side-row-expand[aria-expanded="true"]:hover { opacity: .72; }
 .dsh-tavern-side-empty { padding: 18px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; text-align: center; }
 /* 选卡到开局准备之间、以及游戏初始化时的加载示意：转轮加一行状态。此前这里只有一句裸文字，
    点完卡什么都不动，看起来像卡住了（spinner.js 的 .fork-spinner 是唯一的加载指示器）。 */
