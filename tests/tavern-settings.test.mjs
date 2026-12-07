@@ -44,8 +44,11 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
     storyGenerationMode: 'plugin-tool-call',
     storyGenerationProvider: 'global:body',
     storyPluginOutputRegex: false,
-    defaultBodyGeneration: { mode: 'plugin-direct', provider: 'legacy:body', hostRegex: true }
+    defaultBodyGeneration: { mode: 'plugin-direct', provider: 'legacy:body', hostRegex: true },
+    defaultPlaySettings: { worldbookStrategy: 'legacy' }
   }
+  assert.equal(Object.hasOwn(presentTavernSettings(settingsDoc, {}).defaultPlaySettings, 'worldbookStrategy'), false)
+  assert.equal(settingsDoc.defaultPlaySettings.worldbookStrategy, 'legacy', 'reading does not rewrite old settings')
   assert.equal(presentTavernSettings(settingsDoc, {}).defaultPlaySettings.backgroundTasks.styleReference, undefined)
   const optedIn = applyTavernSettingsPatch(settingsDoc, { defaultPlaySettings: { backgroundTasks: { styleReference: true } } })
   assert.equal(presentTavernSettings(optedIn, {}).defaultPlaySettings.backgroundTasks.styleReference, undefined)
@@ -100,6 +103,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
       cardContextRevision: 1,
       backgroundModelSelection: null,
       backgroundTasks: { variables: true, posture: true, styleReference: true },
+      worldbookStrategy: 'plugin.example_strategy',
       webSearchEnabled: false,
       disabledForegroundTools: [],
       disabledWritingSkills: [],
@@ -178,6 +182,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(defaultProfileId, 'previous-default')
   assert.equal(chatsBySession.get('s1').userProfileContextSnapshot, '[偏好正文]')
   const savedSettings = await readTavernSettings()
+  assert.equal(Object.hasOwn(settingsDoc.defaultPlaySettings, 'worldbookStrategy'), false)
   assert.equal(savedSettings.defaultPlaySettings.playerName, '你')
   assert.equal(Object.hasOwn(savedSettings.defaultPlaySettings.backgroundTasks, 'posture'), false)
   assert.equal(savedSettings.defaultPlaySettings.backgroundTasks.styleReference, undefined)
@@ -198,6 +203,7 @@ test('本局默认模板保存、恢复与新局继承覆盖全部本局设置�
   assert.equal(restoreRes.restored, true)
   assert.deepEqual(restoreRes.warnings, [])
   const restored = chatsBySession.get('s2')
+  assert.equal(restored.worldbookStrategy, 'plugin.example_strategy')
   assert.equal(restored.macroState.userName, '你')
   assert.equal(restored.runtimePresetPath, 'presets/reborn.json')
   assert.equal(restored.userProfileEnabled, false)
