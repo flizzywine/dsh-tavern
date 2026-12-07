@@ -163,9 +163,13 @@
 				React.useEffect(function () {
 					return function () { if (publishedRef.current) { tavernStageLeases.release(sessionId, publishedRef.current); publishedRef.current = null; } };
 				}, [sessionId]);
+				const pageRenderer = snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : modes.map(mode => tavernUiExtensions.gameModeView(mode.key)).find(view => view?.page);
+				const pageVisible = Boolean(props.pageHost && !leasing && !autoStart && (snapshot || modes.length || error) && pageRenderer?.page && pageOpen);
+				// The dedicated game page covers the whole window: full screen on the Windows Desktop while open (inline-field.js),
+				// so the native caption buttons do not cover the game's top-right controls.
+				if (typeof useWindowFullscreen === "function") useWindowFullscreen(pageVisible);
 				if (leasing || autoStart) return null;
 				if (!snapshot && !modes.length && !error) return null;
-                const pageRenderer = snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : modes.map(mode => tavernUiExtensions.gameModeView(mode.key)).find(view => view?.page);
                 if (props.pageHost && !pageRenderer?.page) return null;
                 if (!props.pageHost && pageRenderer?.page) return null;
 				if (!props.pageHost && snapshot?.foreground && !props.foreground) return null;
@@ -182,7 +186,7 @@
 							h(renderer.render, renderProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
                 if (!pageOpen) return h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
-                return ReactDOM.createPortal(h('div', { className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', inset: '36px 0 0', zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', overflow: 'auto' } },
+                return ReactDOM.createPortal(h('div', { className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面") },
                     h('style', null, '.dsh-tavern-game-page>.page-nav{display:flex;align-items:center;justify-content:space-between;padding:12px 24px;border-bottom:1px solid var(--fork-hairline);font-family:inherit;font-size:var(--fork-fs-body)}.dsh-tavern-game-page button{cursor:pointer}.dsh-tavern-game-page>.dsh-tavern-game-mode{max-width:1600px;margin:auto;padding:12px 24px}.dsh-tavern-game-page>.dsh-tavern-game-mode>div>button{background:var(--fork-raised);border:1px solid var(--fork-hairline);color:var(--fork-ink);border-radius:6px;padding:7px 14px;margin:0 8px 10px 0}'),
                     h('nav', { className: 'page-nav' }, h('strong', null, (globalThis.__dshTavernT?.("replyObserver.33cfcef0") ?? "DSH Tavern · 游戏")), h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, (globalThis.__dshTavernT?.("replyObserver.9d166867") ?? "返回酒馆"))), surface), document.body);
 
