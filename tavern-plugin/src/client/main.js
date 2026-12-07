@@ -1400,8 +1400,10 @@ function clipReplayCore() {
             // Registered in the core (not with the stage client): opening the session is what makes the
             // on-demand loader start the stage, so the route must exist before the stage does.
             ctx.effect(() => {
-                // Debug launch fills this marker only in its isolated code copy; normal builds stay null.
-                const captureSlot = /* dsh-debug-capture-slot */ null;
+                // Debug launch fills this marker only in its isolated code copy; normal builds stay null. A string, not a
+                // comment: the minified client keeps a string the builder cannot fold away (scripts/debug/install-capture-slot.mjs).
+                const captureSlotMarker = "__DSH_DEBUG_CAPTURE_SLOT__";
+                const captureSlot = captureSlotMarker.startsWith("{") ? JSON.parse(captureSlotMarker) : null;
                 if (!captureSlot) return;
                 const until = async (ready, tries) => { for (let wait = 0; wait < tries && !ready(); wait++) await new Promise(resolve => setTimeout(resolve, 50)); return ready(); };
                 // plain: only open the session (the transcript as a player sees it), never entering its stage — also for a
