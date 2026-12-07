@@ -258,6 +258,10 @@ function InlineText(p) {
 }
 function InlineMenu(p) {
     const h = React.createElement, pop = useInlinePopup(), options = p.options || [], current = options.find(o => o.value === p.value);
+    const [query, setQuery] = React.useState("");
+    React.useEffect(() => { if (!pop.open) setQuery(""); }, [pop.open]);
+    const needle = query.trim().toLowerCase();
+    const visible = needle ? options.filter(o => [o.label, o.value].some(v => String(v).toLowerCase().includes(needle))) : options;
     const pick = value => { pop.close(true); if (value !== p.value) p.onCommit(value); };
     // `chip` ({ props, children }: InlineGrid's 「＋ 名称」 chip of an empty hideEmpty menu) is drawn as the trigger instead.
     const face = p.chip ? { ...p.chip.props, disabled: p.chip.props.disabled || p.disabled }
@@ -269,9 +273,11 @@ function InlineMenu(p) {
             onKeyDown: event => { if (event.key === "ArrowDown" && !pop.open) { event.preventDefault(); pop.setOpen(true); } } },
             ...(p.chip ? p.chip.children : [h("span", { key: "t", className: "fork-inline-text" }, current ? current.label : p.placeholder || "—"), h(InlineGlyph, { key: "g", name: "chevDown" })])),
         pop.open ? pop.layer({ className: "fork-inline-pop", role: "menu", "aria-label": p.name, onKeyDown: inlineMenuKeys },
-            options.flatMap((o, i) => [
+            p.search && h(SearchBox, { label: p.search, value: query, onChange: setQuery }),
+            p.search && !visible.length && h(EmptyState, { query, plain: true, compact: true }),
+            visible.flatMap((o, i) => [
                 // a group heading (e.g. the provider above its models).
-                o.group && (i === 0 || options[i - 1].group !== o.group) ? h("div", { key: "group:" + i, role: "presentation", className: "fork-inline-group" }, o.group) : null,
+                o.group && (i === 0 || visible[i - 1].group !== o.group) ? h("div", { key: "group:" + i, role: "presentation", className: "fork-inline-group" }, o.group) : null,
                 // `disabled` greys an option out (↑ ↓ skip it); `note` is a short
                 // reason after its label (「不支持工具调用」).
                 h("button", { key: String(o.value), type: "button", role: "menuitemradio", "aria-checked": o.value === p.value, className: "fork-inline-option" + (o.group ? " is-grouped" : ""), title: o.title, disabled: o.disabled || undefined, onClick: () => pick(o.value) },
