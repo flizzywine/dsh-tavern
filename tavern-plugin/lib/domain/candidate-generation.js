@@ -458,8 +458,13 @@ export function extractForegroundStoryChoices(rawText, { card, chat, expanded, l
 
 export const CANDIDATE_SUBMIT_TOOL_NAME = 'candidate_submit_choices'
 
+// The submission keeps its own attempts outside the round's lookup budget: reading the script never locks out the call
+// that saves the choices.
+const CANDIDATE_SUBMIT_ATTEMPTS = 5
+
 export const CANDIDATE_SUBMIT_TOOL = Object.freeze({
   name: CANDIDATE_SUBMIT_TOOL_NAME,
+  countsTowardLimit: false,
   description: '提交本轮候选项。自由故事提交 actors（按焦点对手戏角色优先排列的在场角色行动分组，含第一人称「我」或第三人称角色名）、event（1 条当前场景突发互动/事件）、scene（1 条场景切换），以及 featured（2–4 条由不同角色及可选事件/场景融合顺写而成的精简连贯精选调度）；剧本模式只提交 1 项变化，填入 actions 或 scene，另一项留空。',
   parameters: Object.freeze({
     type: 'object',
@@ -507,6 +512,7 @@ export const CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
   name: CANDIDATE_SUBMIT_TOOL_NAME,
+  countsTowardLimit: false,
   description: '提交本轮少量候选。actions 填 4 条行动，scene 填 1 条场景切换。',
   parameters: {
     type: 'object',
@@ -668,9 +674,11 @@ export function createCandidateGenerator(options) {
     }
     let submittedChoices = null
     let submissionError = null
+    let submitAttempts = 0
     let pointedPosition
     async function onToolCall(call) {
       if (call && call.name === CANDIDATE_SUBMIT_TOOL_NAME) {
+        if (++submitAttempts > CANDIDATE_SUBMIT_ATTEMPTS) return JSON.stringify({ ok: false, retryable: false, error: '候选已提交 ' + CANDIDATE_SUBMIT_ATTEMPTS + ' 次仍未通过，本轮结束。' })
         try {
           const args = call.arguments !== null && typeof call.arguments === 'object' ? call.arguments : parseJsonLenient(call.arguments)
           submittedChoices = parseSubmittedChoices(args, { card, chat, scriptMode, expanded, logger })
@@ -728,7 +736,7 @@ export function createCandidateGenerator(options) {
         run = await model.runCandidate(Object.assign({}, callOptions, {
           tools: scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, submitTool] : [submitTool],
           onToolCall,
-          maxToolCalls: scriptMode ? 15 : 10,
+          ...(scriptMode ? { maxToolCalls: 15 } : {}),
           stopToolsWhen: function () { return submittedChoices !== null },
           acceptWithoutText: function () { return submittedChoices !== null }
         }))
