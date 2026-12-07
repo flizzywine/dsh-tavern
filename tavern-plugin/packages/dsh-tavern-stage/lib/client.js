@@ -3876,7 +3876,7 @@ color: var(--fork-skin-item-ink, var(--gal-ui-hud-ink-on)); font-family: var(--g
 .fork-gal-stage > :is(.fork-gal-choices, .fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls) { z-index: 7; }
 .fork-gal-stage > .fork-gal-backlog { z-index: 8; }`],["ui-config",null],["",`.fork-gal-stage > .fork-widget-layer:is(.is-reading, .has-menu) { z-index: 9; }
 .fork-gal-stage > .fork-gal-menu { z-index: 10; }
-.fork-gal-stage.is-ui-hidden > :is(.fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls),
+.fork-gal-stage.is-ui-hidden > :is(.fork-gal-topbar, .fork-gal-notices, .fork-widget-source-controls, .fork-gal-lease-hud),
 .fork-gal-stage.is-ui-hidden > .fork-widget-layer .fork-widget-panel:not([data-presentation="open"]) { visibility: hidden; pointer-events: none; }
 .fork-gal-stage > .fork-performance-keyframes.is-above { z-index: 6; }
 .fork-gal-stage[data-look-ui] :is(.fork-performance-under, .fork-performance-over) { filter: url(#fork-gal-look-ui); }
