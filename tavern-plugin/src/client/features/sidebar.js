@@ -1688,7 +1688,7 @@
 							if (activePluginMode) launchPluginMode(activePluginMode);
 							else openPicker("cards");
 						}, 180);
-					} }, sidebarIcon("IconPlusOutlineRegular", 16, "＋"))
+					} }, sidebarIcon("IconNewChatOutlineRegular", 18, "＋"))
 				)
 			) : null;
 			const activeHistory = React.useMemo(function () {
@@ -2298,7 +2298,13 @@
 							if (activePluginMode) launchPluginMode(activePluginMode);
 							else openPicker();
 						}
-					}, uiMode === "play" ? (openingPicker ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.d1a701e2", { p0: openingPicker.card.name }) : ("继续开局 · " + openingPicker.card.name)) : (globalThis.__dshTavernT?.("sidebar.8d4384c1") ?? "＋ 选择人物卡 · 新开游玩")) : activePluginMode ? activePluginMode.modeTab.newLabel : (globalThis.__dshTavernT?.("sidebar.0a604ad3") ?? "＋ 新建卡片工作台对话"))
+					}, (function () {
+						const rawLabel = uiMode === "play" ? (openingPicker ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.d1a701e2", { p0: openingPicker.card.name }) : ("继续开局 · " + openingPicker.card.name)) : (globalThis.__dshTavernT?.("sidebar.8d4384c1") ?? "＋ 选择人物卡 · 新开游玩")) : activePluginMode ? activePluginMode.modeTab.newLabel : (globalThis.__dshTavernT?.("sidebar.0a604ad3") ?? "＋ 新建卡片工作台对话");
+						const NewChatIcon = typeof DshUi !== "undefined" && DshUi && (DshUi.IconNewChatOutlineMedium || DshUi.IconNewChatOutlineRegular);
+						if (typeof NewChatIcon !== "function") return rawLabel;
+						const label = String(rawLabel || "").replace(/^[＋+]\s*/, "");
+						return h(React.Fragment, null, h(NewChatIcon, { size: 14 }), h("span", null, label));
+					})())
 				),
 				h("input", { ref: fileRef, type: "file", multiple: true, accept: TAVERN_CARD_FILE_ACCEPT, style: { display: "none" }, onChange: function (event) {
 					const files = Array.from(event.target.files || []);
