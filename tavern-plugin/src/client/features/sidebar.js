@@ -1676,6 +1676,10 @@
 				props.syncHostTitle(current, item.cardName).catch(function (error) { console.warn("dsh-tavern: 同步会话标题失败", error); });
 			}, [current, currentHostTitle, history]);
 			const h = React.createElement;
+			const sidebarIcon = function (name, size, fallback) {
+				const Icon = typeof DshUi !== "undefined" && DshUi && DshUi[name];
+				return typeof Icon === "function" ? h(Icon, { size: size }) : fallback;
+			};
 			const collapsedSidebar = collapsed ? h(React.Fragment, null,
 				h("div", { className: "dsh-tavern-sidebar collapsed" },
 					h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.0001c0fa") ?? "新建对话（跟随当前模式）"), onClick: function () {
@@ -1684,7 +1688,7 @@
 							if (activePluginMode) launchPluginMode(activePluginMode);
 							else openPicker("cards");
 						}, 180);
-					} }, "＋")
+					} }, sidebarIcon("IconPlusOutlineRegular", 16, "＋"))
 				)
 			) : null;
 			const activeHistory = React.useMemo(function () {
@@ -1769,9 +1773,9 @@
 							preview.hasPreview || preview.messageCount ? h("span", { className: "dsh-tavern-side-row-turns" }, preview.floorBadge) : null,
 							// 自动标题本身就是「11/7 20:25 开局」，再重复一次时间只是占宽度。
 							generating || !stampIsInTitle ? h("span", null, generating ? (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中") : formatTime(stamp)) : null)),
-					preview.hasPreview ? h("button", { className: "dsh-tavern-side-row-expand", title: expanded ? (globalThis.__dshTavernT?.("sidebar.f629e49d") ?? "收起预览") : (globalThis.__dshTavernT?.("sidebar.41422281") ?? "展开预览"), "aria-label": (expanded ? (globalThis.__dshTavernT?.("sidebar.29d5dd53") ?? "收起预览：") : (globalThis.__dshTavernT?.("sidebar.4fd8a183") ?? "展开预览：")) + title, "aria-expanded": expanded ? "true" : "false", onClick: function (event) { event.stopPropagation(); togglePreview(item); } }, expanded ? "▴" : "▾") : null,
+					preview.hasPreview ? h("button", { className: "dsh-tavern-side-row-expand", title: expanded ? (globalThis.__dshTavernT?.("sidebar.f629e49d") ?? "收起预览") : (globalThis.__dshTavernT?.("sidebar.41422281") ?? "展开预览"), "aria-label": (expanded ? (globalThis.__dshTavernT?.("sidebar.29d5dd53") ?? "收起预览：") : (globalThis.__dshTavernT?.("sidebar.4fd8a183") ?? "展开预览：")) + title, "aria-expanded": expanded ? "true" : "false", onClick: function (event) { event.stopPropagation(); togglePreview(item); } }, expanded ? sidebarIcon("IconChevronUpOutlineRegular", 14, "▴") : sidebarIcon("IconChevronDownOutlineRegular", 14, "▾")) : null,
 					h("button", { type: "button", ref: menuOpen ? historyMenu.trigger : undefined, className: "dsh-tavern-side-row-more", title: (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-label": (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
-						onClick: () => setMenuSession(menuOpen ? null : item.sessionId) }, "⋯"),
+						onClick: () => setMenuSession(menuOpen ? null : item.sessionId) }, sidebarIcon("IconEllipsisOutlineRegular", 16, "⋯")),
 					menuOpen ? historyMenu.layer({ className: "fork-inline-pop dsh-tavern-side-row-menu", role: "menu", "aria-label": (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), onKeyDown: inlineMenuKeys },
 						!archived ? h("button", { type: "button", role: "menuitem", disabled: busy, onClick: () => renameConversation(item, title) }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")) : null,
 						!archived && isPlayMode(item.mode || "story") ? h("button", { type: "button", role: "menuitem", disabled: busy, onClick: () => { setMenuSession(null); void rescueConversation(item); } }, (globalThis.__dshTavernT?.("sidebar.67a00f61") ?? "存档救援")) : null,
@@ -1806,7 +1810,7 @@
 						onToggle: function () { toggle(); setMenuSession(null); },
 						onNewPlay: function () { newPlayFromGroup(group); },
 						onManage: function () { openHistoryManager(); setManagerCardFilter(group.key); }
-					}, h("span", { "aria-hidden": true }, expanded ? "▾" : "▸"),
+					}, h("span", { className: "dsh-tavern-history-group-chevron", "aria-hidden": true }, expanded ? sidebarIcon("IconChevronDownOutlineRegular", 14, "▾") : sidebarIcon("IconChevronRightOutlineRegular", 14, "▸")),
 						// A collapsed group hides its rows, so its head carries the same mark when one of them generates.
 						group.items.some(function (item) { return sessionGenerating(item.sessionId); }) ? h("span", { className: "dsh-tavern-history-group-spinner", role: "status", "aria-label": (globalThis.__dshTavernT?.("sidebar.fde439fe") ?? "有对话正在生成") }, h(Spinner, {})) : null,
 						h("span", { className: "dsh-tavern-history-group-name" }, group.name), h("span", { className: "dsh-tavern-history-group-count" }, group.items.length)),
@@ -1945,7 +1949,7 @@
 						ref: menuOpen ? node => { managerMenu.root.current = node; managerMenu.trigger.current = node; } : undefined,
 						"aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.df60446b", { p0: title }) : ("对话操作：" + title)), title: (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
 						onClick: () => { setManagerMenuSession(item.sessionId); managerMenu.setOpen(!menuOpen); } },
-						h("span", { "aria-hidden": "true" }, "⋯")),
+						h("span", { "aria-hidden": "true" }, sidebarIcon("IconEllipsisOutlineRegular", 16, "⋯"))),
 					menuOpen ? managerMenu.layer({ className: "fork-inline-pop dsh-tavern-side-row-menu", role: "menu", "aria-label": (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.df60446b", { p0: title }) : ("对话操作：" + title)), onKeyDown: inlineMenuKeys },
 						h("button", { type: "button", role: "menuitem", disabled: busy, onClick: () => { managerMenu.close(false); void openManagerSession(item); } }, (globalThis.__dshTavernT?.("common.65fc81e1") ?? "打开")),
 						h("button", { type: "button", role: "menuitem", disabled: busy, onClick: () => { managerMenu.close(false); setManagerRenaming({ chatId: item.chatId, value: play ? (item.title || "") : title }); } }, (globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名")),
@@ -2268,8 +2272,8 @@
 			return h(React.Fragment, null, h(TavernErrorCenter), debugTargetDialog, collapsedSidebar, h("div", { className: "dsh-tavern-sidebar", style: { display: collapsed ? "none" : undefined, position: "relative", width: props.embedded ? "100%" : props.width + "px" } },
 				h("div", { className: "dsh-tavern-side-top" },
 					// 手机宽度整屏铺开时宿主的抽屉把手被盖住，右上角留酒馆自己的收回按钮（桌面端由 CSS 隐藏）。
-					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, "‹"), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
-					h("div", { className: "dsh-tavern-side-head" }, h("div", { className: "dsh-tavern-side-brand dsh-tavern-lockup", role: "img", "aria-label": "DSH Tavern" }), props.embedded ? null : h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: props.toggleSidebar }, "◧")),
+					collapsed ? null : h("button", { className: "dsh-tavern-side-collapse", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), "aria-label": (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: function () { props.toggleSidebar(); } }, h("span", { "aria-hidden": "true" }, sidebarIcon("IconChevronLeftOutlineRegular", 14, "‹")), h("span", null, (globalThis.__dshTavernT?.("common.5d581564") ?? "收起"))),
+					h("div", { className: "dsh-tavern-side-head" }, h("div", { className: "dsh-tavern-side-brand dsh-tavern-lockup", role: "img", "aria-label": "DSH Tavern" }), props.embedded ? null : h("button", { className: "dsh-tavern-side-icon", title: (globalThis.__dshTavernT?.("sidebar.ae10326e") ?? "收起侧栏"), onClick: props.toggleSidebar }, sidebarIcon("IconPanelLeftOutlineRegular", 16, "◧"))),
 					h("div", {
 						className: "dsh-tavern-mode-switch",
 						style: pluginModeTabs.length ? { "--dsh-tavern-mode-count": String(2 + pluginModeTabs.length <= 4 ? 2 + pluginModeTabs.length : Math.ceil((2 + pluginModeTabs.length) / 2)) } : undefined

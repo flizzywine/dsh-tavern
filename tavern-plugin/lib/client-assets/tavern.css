@@ -335,7 +335,7 @@ button.dsh-tavern-message-select:disabled { cursor: wait; }
 .dsh-tavern-message-deletion-actions { display: flex; align-items: center; gap: 7px; }
 .dsh-tavern-message-deletion-actions .dsh-tavern-btn { min-height: 30px; padding: 4px 12px; }
 .dsh-tavern-message-deletion-error { flex: 0 0 100%; color: var(--dsh-tavern-accent-error, #c45f5f); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.dsh-tavern-sidebar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 12px; color: var(--dsw-alias-label-primary); background: transparent; }
+.dsh-tavern-sidebar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px; color: var(--dsw-alias-label-primary); background: transparent; }
 .dsh-tavern-sidebar.collapsed { padding: 12px 10px; align-items: center; }
 /* 桌面端不参与排布，子元素照常做侧栏弹性子项；移动端切为紧凑顶栏网格。 */
 .dsh-tavern-side-top { display: contents; }
@@ -436,7 +436,7 @@ body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { displa
 /* 酒馆标志已包含名称，隐藏宿主的标题与预览标记。 */
 body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display: none !important; }
 .dsh-tavern-logo { flex: none; display: inline-block; width: 22px; height: 22px; background: var(--dsh-tavern-logo) center / contain no-repeat; vertical-align: middle; }
-.dsh-tavern-side-icon { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
+.dsh-tavern-side-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
 .dsh-tavern-side-icon:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-side-new { height: 40px; flex: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-button-elevated-fill); color: inherit; cursor: pointer; font-weight: 650; }
 .dsh-tavern-side-new:hover { background: var(--dsw-alias-button-floating-hover); }
@@ -447,11 +447,11 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-picker-tabs button { flex: 1; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 6px 8px; cursor: pointer; font-size: 12px; }
 .dsh-tavern-picker-tabs button.active { border-color: var(--dsh-tavern-accent); color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); font-weight: 700; }
 .dsh-tavern-side-title { margin: 16px 4px 7px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-.dsh-tavern-side-list { min-height: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.dsh-tavern-side-list { min-height: 0; flex: 1; overflow-y: auto; overflow-y: overlay; scrollbar-width: thin; scrollbar-color: var(--dsh-scrollbar-thumb, var(--dsw-alias-scrollbar-bg-l2)) transparent; display: flex; flex-direction: column; gap: 4px; }
 .dsh-tavern-side-row { position: relative; flex-shrink: 0; display: flex; align-items: center; border: 0; border-radius: 8px; background: transparent; color: inherit; }
 .dsh-tavern-side-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-side-row.active { background: var(--dsw-alias-interactive-bg-selected, rgba(120,90,60,.14)); }
-.dsh-tavern-side-row-main { min-width: 0; flex: 1; border: 0; padding: 8px 5px 8px 9px; text-align: left; background: transparent; color: inherit; cursor: pointer; }
+.dsh-tavern-side-row-main { width: 100%; box-sizing: border-box; min-width: 0; flex: 1; border: 0; padding: 8px 9px; text-align: left; background: transparent; color: inherit; cursor: pointer; }
 /* 回到最新 (jump-latest.js, mounted in the composer's overlay anchor) sits in the
    composer's top-right corner instead of over the last lines of the story, and only while scrolled away from the newest
    message; while it shows, the input's first line wraps before it. The host's own 回到底部 is replaced. */
@@ -464,8 +464,8 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
    座位下面的最后一行正文涂成半透明，看上去像输入框上方的浮层图标挡住了那一行。座位自身没有实色背景，
    关掉渐变后内容只是正常滚到卡片后面，文字不再被“吃掉”一行。桌面与手机同一条规则，表现一致。 */
 [class*="_composerSeat"] { background-image: none !important; }
-.dsh-tavern-side-row-more { width: 28px; height: 28px; flex: none; margin-right: 3px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: 0; }
-.dsh-tavern-side-row:hover .dsh-tavern-side-row-more, .dsh-tavern-side-row-more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
+.dsh-tavern-side-row-more { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--dsw-specific-sidebar-fill, Canvas) 86%, transparent); backdrop-filter: blur(6px); color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: 0; pointer-events: none; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-more, .dsh-tavern-side-row-more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
 .dsh-tavern-side-row-more:hover { background: var(--dsw-alias-interactive-bg-hover); color: inherit; }
 .fork-inline-pop.dsh-tavern-side-row-menu { width: min(112px, calc(100vw - 16px)); min-width: 0; overscroll-behavior: contain; }
 .fork-inline-pop.dsh-tavern-side-row-menu > button { display: block; box-sizing: border-box; width: 100%; border: 0; border-radius: 6px; padding: 6px 8px; text-align: left; background: transparent; color: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
@@ -484,8 +484,8 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-side-row-preview { margin-top: 3px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .dsh-tavern-side-row-preview.expanded { -webkit-line-clamp: 9; }
 .dsh-tavern-side-row-turns { white-space: nowrap; opacity: .9; }
-.dsh-tavern-side-row-expand { width: 22px; height: 28px; flex: none; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; font-size: 11px; opacity: 0; }
-.dsh-tavern-side-row:hover .dsh-tavern-side-row-expand, .dsh-tavern-side-row-expand[aria-expanded="true"] { opacity: 1; }
+.dsh-tavern-side-row-expand { position: absolute; right: 33px; top: 50%; transform: translateY(-50%); z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: color-mix(in srgb, var(--dsw-specific-sidebar-fill, Canvas) 86%, transparent); backdrop-filter: blur(6px); color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: 0; pointer-events: none; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-expand, .dsh-tavern-side-row-expand:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
 .dsh-tavern-side-row-expand:hover { background: var(--dsw-alias-interactive-bg-hover); color: inherit; }
 .dsh-tavern-side-empty { padding: 18px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; text-align: center; }
 /* 选卡到开局准备之间、以及游戏初始化时的加载示意：转轮加一行状态。此前这里只有一句裸文字，
@@ -1337,7 +1337,8 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 /* A collapsed group hides its rows: its head keeps the mark while one of them generates. */
 .dsh-tavern-history-group-spinner { display: inline-flex; flex: 0 0 auto; color: inherit; opacity: .8; }
 .dsh-tavern-history-group-spinner > .fork-spinner { --fork-spinner-size: 11px; }
-.dsh-tavern-history-group-items { padding-left: 10px; display: flex; flex-direction: column; gap: 4px; }
+.dsh-tavern-history-group-chevron { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-history-group-items { display: flex; flex-direction: column; gap: 4px; }
 
 .dsh-tavern-history-group-items .dsh-tavern-side-row-meta > span:last-child { white-space: nowrap; flex-shrink: 0; }
 /* 分组内的行已经在「游玩历史」下，模式名（故事/剧本）是恒定的噪声；留给预览和轮数。 */
@@ -4326,7 +4327,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-close] { display: none; }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title]:not([data-dockkit-tab-clipped]) { mask-image: none; }
-  body.dsh-tavern-shell-active .dsh-tavern-side-row-more { opacity: 1; min-width: 40px; min-height: 40px; }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row-more { position: static; transform: none; background: transparent; backdrop-filter: none; opacity: 1; pointer-events: auto; min-width: 40px; min-height: 40px; }
 
   /* 每轮下方的变量回执、⋯ 等图标桌面是 28px；触屏放大命中区。 */
   body.dsh-tavern-shell-active .dsh-fork-turn-actions [data-fork-turn] > button { min-width: 36px; min-height: 36px; }
@@ -4436,7 +4437,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-side-title.dsh-tavern-history-heading { gap: 2px; }
   .dsh-tavern-side-list { gap: 2px; }
   .dsh-tavern-history-group-toggle { min-height: 30px; padding: 4px 6px; gap: 5px; font-size: 13px; }
-  .dsh-tavern-history-group-items { padding-left: 4px; gap: 2px; }
+  .dsh-tavern-history-group-items { gap: 2px; }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-main {
     padding: 6px 4px 6px 8px;
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px;
