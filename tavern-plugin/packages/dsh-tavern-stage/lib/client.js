@@ -3919,7 +3919,8 @@ border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-sha
 .fork-gal-page-perform[data-shown] { visibility: visible; }
 .fork-gal-page-perform-body { position: relative; display: flex; flex: 1; min-width: 0; min-height: 0; }
 .fork-gal-page-perform .fork-gal-status-frame { pointer-events: none; }
-.fork-gal-status[data-size="full"] { padding: 0; place-items: stretch; }
+.fork-gal-status[data-size="full"] { padding: 0; place-items: stretch; background: #000; }
+.fork-gal-status[data-size="full"] > .fork-gal-status-sheet { background-clip: content-box; }
 .fork-gal-status[data-size="full"] > .fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none;
 padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .fork-gal-stage > .fork-gal-status[data-size="full"] > .fork-gal-status-sheet > .fork-gal-status-head { position: absolute; z-index: 1;
@@ -3935,8 +3936,8 @@ top: calc(env(safe-area-inset-top) + 10px); right: calc(env(safe-area-inset-righ
 .fork-gal-stage .fork-gal-status-note > button:hover { background: var(--gal-ui-hover); }
 .fork-gal-stage .fork-gal-status-note > button:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
 @media (max-width: 680px) {
-.fork-gal-status { padding: 0; place-items: stretch; }
-.fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none;
+.fork-gal-status { padding: 0; place-items: stretch; background: #000; }
+.fork-gal-status-sheet { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; background-clip: content-box;
 padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 .fork-gal-stage > .fork-gal-status > .fork-gal-status-sheet > .fork-gal-status-head { padding: 10px 52px 8px; }
 .fork-gal-stage .fork-gal-status-close { width: 44px; height: 44px; margin-top: -22px; right: 6px; }
