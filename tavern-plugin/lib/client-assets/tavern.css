@@ -5304,8 +5304,13 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   top: env(titlebar-area-height, 0px);
   background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary);
 }
+.dsh-tavern-game-page {
+  box-sizing: border-box; position: fixed; inset: 0; z-index: 10000; overflow: auto;
+  top: env(titlebar-area-height, 0px);
+  background: var(--fork-surface); color: var(--fork-ink);
+}
 /* Full-screen plugins live below the host caption row, including its native window controls. */
-[data-windows-titlebar]:not(:fullscreen) .dsh-tavern-plugin-overlay { top: var(--dsh-windows-titlebar-height, 40px); }
+[data-windows-titlebar]:not(:fullscreen) :is(.dsh-tavern-plugin-overlay, .dsh-tavern-game-page) { top: var(--dsh-windows-titlebar-height, 40px); }
 .dsh-tavern-plugin-overlay-error { display: flex; gap: 12px; align-items: center; justify-content: center; min-height: 100%; }
 
 /* 手机全屏右侧栏的返回入口：并入顶部标签栏右侧的宿主收起按钮（[data-sidebar-right-toggle]），

@@ -69,3 +69,37 @@ test('page-root layout changes do not re-read every message; a theme change does
   await page.waitForFunction(() => window.ranges('dsh-tavern-text-quote-dark') === 5)
   assert.equal(await page.evaluate(() => window.walks), 5)
 })
+
+test('multi-paragraph and br-split quotes highlight across paragraphs without bleeding past boundaries', { skip: !process.env.TAVERN_BROWSER_TESTS }, async t => {
+  const { chromium } = await import('playwright')
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  await page.setContent(`
+    <style>body{color:rgb(30,30,30);--dsw-alias-brand-primary:blue}</style>
+    <div id="root">
+      <p>杏儿柳眉倒竖："停停停！什么霜华剑！</p>
+      <p>冷冰冰一张脸，从实招来！"</p>
+      <p>她说：“第一行<br><strong>第二行</strong>”</p>
+      <p>她说："忘了闭合</p>
+      <p>她又说："正常对白"</p>
+      <p>跨分割线："不会跨过</p>
+      <hr>
+      <p>分割线后面"</p>
+    </div>
+  `)
+  await page.addScriptTag({ content: await readFile(new URL('../tavern-plugin/src/client/text-colors.js', import.meta.url), 'utf8') + `
+    window.ranges = () => [...CSS.highlights.values()].flatMap(h=>[...h].map(r=>r.toString()));
+    window.view = installTavernTextColors(document.querySelector('#root'), {}, findTavernQuoteRanges);
+  ` })
+  await page.waitForTimeout(100)
+  assert.deepEqual(await page.evaluate(() => ranges()), [
+    '"停停停！什么霜华剑！',
+    '冷冰冰一张脸，从实招来！"',
+    '“第一行',
+    '第二行',
+    '”',
+    '"正常对白"'
+  ])
+  await page.evaluate(() => window.view.dispose())
+})

@@ -1,7 +1,77 @@
 function findTavernQuoteRanges(text) {
-    // Match only complete same-line pairs, including the delimiters.
+    const source = String(text);
     const pattern = /"[^"\r\n]+"|“[^”\r\n]+”|«[^»\r\n]+»|「[^」\r\n]+」|『[^』\r\n]+』|＂[^＂\r\n]+＂/g;
-    return Array.from(String(text).matchAll(pattern), match => [match.index, match.index + match[0].length]);
+    if (!/[\r\n]/.test(source)) {
+        return Array.from(source.matchAll(pattern), match => [match.index, match.index + match[0].length]);
+    }
+    const pairs = { '"': '"', '“': '”', '«': '»', '「': '」', '『': '』', '＂': '＂' };
+    const ranges = [];
+    let open = null;
+    function scanLine(line, lineStart, from) {
+        const matches = [];
+        pattern.lastIndex = from;
+        for (let match = pattern.exec(line); match; match = pattern.exec(line)) {
+            matches.push([match.index, match.index + match[0].length]);
+            ranges.push([lineStart + match.index, lineStart + match.index + match[0].length]);
+        }
+        let cursor = from;
+        for (let index = 0; index <= matches.length; index++) {
+            const limit = index < matches.length ? matches[index][0] : line.length;
+            for (let i = cursor; i < limit; i++) {
+                const ch = line[i], close = pairs[ch];
+                if (!close) continue;
+                if (line[i + 1] === close) { i++; continue; }
+                open = { start: lineStart + i, open: ch, close, symmetric: ch === close };
+                return;
+            }
+            if (index < matches.length) cursor = matches[index][1];
+        }
+    }
+    for (let pos = 0; pos < source.length;) {
+        let nl = source.indexOf('\n', pos);
+        const cr = source.indexOf('\r', pos);
+        if (cr >= 0 && (nl < 0 || cr < nl)) nl = cr;
+        const lineEnd = nl < 0 ? source.length : nl;
+        const line = source.slice(pos, lineEnd);
+        const lineStart = pos;
+        pos = nl < 0 ? source.length : (source[nl] === '\r' && source[nl + 1] === '\n' ? nl + 2 : nl + 1);
+        if (!line) continue;
+        if (!open) { scanLine(line, lineStart, 0); continue; }
+        const closePos = line.indexOf(open.close);
+        if (closePos < 0) {
+            if (!open.symmetric && line.indexOf(open.open) >= 0) {
+                open = null;
+                scanLine(line, lineStart, 0);
+            }
+            continue;
+        }
+        if (!open.symmetric) {
+            const nextOpenPos = line.indexOf(open.open);
+            if (nextOpenPos >= 0 && nextOpenPos < closePos) {
+                open = null;
+                scanLine(line, lineStart, 0);
+                continue;
+            }
+        } else {
+            let count = 0;
+            for (let i = closePos; i >= 0; i = line.indexOf(open.close, i + 1)) count++;
+            const looksLikeOpener = closePos + 1 < line.length && !/\s/.test(line[closePos + 1])
+                && (closePos === 0 || /[:：]/.test(line[closePos - 1]));
+            if (count % 2 === 0 || looksLikeOpener) {
+                open = null;
+                scanLine(line, lineStart, 0);
+                continue;
+            }
+        }
+        const end = lineStart + closePos + 1;
+        if (source.slice(open.start + 1, end - 1).trim().length > 0) {
+            while (ranges.length && ranges[ranges.length - 1][0] >= open.start) ranges.pop();
+            ranges.push([open.start, end]);
+        }
+        open = null;
+        if (closePos + 1 < line.length) scanLine(line, lineStart, closePos + 1);
+    }
+    return ranges;
 }
 
 function installTavernTextColors(root, options, findQuotes) {
@@ -117,10 +187,22 @@ function installTavernTextColors(root, options, findQuotes) {
         computedColors = new WeakMap(); explicitColors = new WeakMap();
         const walker = doc.createTreeWalker(root, 4); // SHOW_TEXT; never edit React/card-owned DOM.
         let group = [], block = null, text = '';
+        function sameParagraphRun(prev, next) {
+            if (!prev || prev.tagName !== 'P' || next.tagName !== 'P' || prev.parentElement !== next.parentElement) return false;
+            for (let el = prev.nextElementSibling; el && el !== next; el = el.nextElementSibling) {
+                if (el.tagName !== 'P' || /\S/.test(el.textContent)) return false;
+            }
+            return true;
+        }
         function flush() {
-            for (const [start, end] of findQuotes(text)) for (const entry of group) {
-                const from = Math.max(start, entry.offset), to = Math.min(end, entry.offset + entry.node.length);
-                if (from < to) add('quote', entry, from - entry.offset, to - entry.offset);
+            let index = 0;
+            for (const [start, end] of findQuotes(text)) {
+                while (index < group.length && group[index].offset + group[index].node.length <= start) index++;
+                for (let i = index; i < group.length && group[i].offset < end; i++) {
+                    const entry = group[i];
+                    const from = Math.max(start, entry.offset), to = Math.min(end, entry.offset + entry.node.length);
+                    if (from < to) add('quote', entry, from - entry.offset, to - entry.offset);
+                }
             }
             group = []; text = '';
         }
@@ -128,8 +210,16 @@ function installTavernTextColors(root, options, findQuotes) {
             const element = node.parentElement;
             if (!element || element.closest(excluded) || explicitColor(element)) { flush(); block = null; continue; }
             const owner = element.closest(blocks) || root;
-            // <br> is a rendered line break even without a newline text node.
-            if (owner !== block || (node.previousSibling && node.previousSibling.nodeName === 'BR')) flush();
+            if (!/\S/.test(node.data) && owner !== block) continue;
+            const afterBr = (node.previousSibling && node.previousSibling.nodeName === 'BR')
+                || (!node.previousSibling && element !== owner && element.previousSibling && element.previousSibling.nodeName === 'BR');
+            if (owner !== block) {
+                if (sameParagraphRun(block, owner)) text += '\n';
+                else flush();
+            } else if (afterBr) {
+                // <br> is a rendered line break even without a newline text node.
+                text += '\n';
+            }
             block = owner;
             const entry = { node, offset: text.length, palette: palette(element) };
             group.push(entry); text += node.data;

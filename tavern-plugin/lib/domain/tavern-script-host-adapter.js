@@ -783,8 +783,14 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function readFullPromptTemplateState(sessionId, cursor, windowed = false) {
-    const window = windowed ? await options.resolveTemplateWindow?.(sessionId) : undefined
-    const selected=!window && await (options.resolveChatMetadataSlice?.(sessionId) ?? options.resolveChatSlice?.(sessionId,[]))
+    // A long history is read as a window of its latest floors. Templates refresh before
+    // every entry; while the save has not moved, only the header is read again.
+    const priorWindow = windowed ? syncTemplateState.windowFor(cursor) : undefined
+    const head = priorWindow && priorWindow.requestedFrom === options.resolveTemplateWindow?.requestedFrom?.(sessionId)
+      ? await options.resolveChatMetadataSlice?.(sessionId) : undefined
+    const steady = Boolean(head?.denseMessages && syncTemplateState.matches(cursor, head.chat))
+    const window = windowed && !steady ? await options.resolveTemplateWindow?.(sessionId) : undefined
+    const selected = steady ? head : !window && await (options.resolveChatMetadataSlice?.(sessionId) ?? options.resolveChatSlice?.(sessionId,[]))
     const reuse=selected?.denseMessages && syncTemplateState.matches(cursor,selected.chat)
     const reader = syncTemplateState.reader(cursor)
     let changed = !reuse && selected?.denseMessages && reader?.chatId === selected.chat.id
@@ -822,7 +828,8 @@ export function createTavernScriptHostAdapter(options = {}) {
         worldbooks,
         dsh: { settling: settlement.has(str(sessionId)) || ['pending', 'running'].includes(chat.settleStatus), cardPath: chat.cardPath, model: options.modelFor ? await options.modelFor(chat) : chat.model?.model || chat.model || '', regexScripts: [...applyRegexOverrides(await options.presetRegexScripts?.(chat) || [], chat.regexOverrides && chat.regexOverrides.preset, 'preset'), ...applyRegexOverrides(card.extensions?.regex_scripts || [], chat.regexOverrides && chat.regexOverrides.card, 'card')] } }
     }
-    if (window) return {...snapshot,historyWindow:window.historyWindow}
+    if (window) return syncTemplateState.window(snapshot, cursor, { ...window.historyWindow, requestedFrom: window.requestedFrom })
+    if (steady) return syncTemplateState.windowUnchanged(snapshot, cursor) || await readFullPromptTemplateState(sessionId, undefined, true)
     if (changed) {
       const indices = [...changed.indices]
       if (chat.promptTemplateInput?.message) indices.push(changed.messageCount)
