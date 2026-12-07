@@ -365,6 +365,22 @@ test('卡片 raw 扩展修改先暂存，最终回复后才写入工作 raw', as
 
   await run.orchestrator.finalize({ sessionId: 'session-1', turn: 9, userText: '加入正则', assistantText: '已经加入。' })
   assert.deepEqual(run.cardWorkspace().raw.extensions.regex_scripts, [{ scriptName: '状态栏' }])
+  const messages = run.chat().messages
+  assert.deepEqual(messages.map(message => [message.role, message.turn, message.text]), [['user', 9, '加入正则'], ['assistant', 9, '已经加入。']])
+  assert.equal(messages[0].native, true)
+})
+
+test('卡片模式纯图片输入也保存带回合号的用户楼层', async () => {
+  const run = harness('card')
+  const userContent = [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AAAA' } }]
+  await run.orchestrator.finalize({ sessionId: 'session-1', turn: 9, userText: '', userContent, assistantText: '看到图了。' })
+  const messages = run.chat().messages
+  assert.equal(messages.length, 2)
+  assert.equal(messages[0].role, 'user')
+  assert.equal(messages[0].text, '')
+  assert.equal(messages[0].turn, 9)
+  assert.deepEqual(messages[0].inputAttachments, userContent)
+  assert.deepEqual([messages[1].role, messages[1].turn, messages[1].text], ['assistant', 9, '看到图了。'])
 })
 
 test('new card is created and bound before tool returns; next write updates the same file', async () => {

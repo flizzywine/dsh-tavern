@@ -915,8 +915,15 @@ export function createTurnOrchestrator(options) {
         chat.cardName = result.card.name
       }
       workspace.commit(chat, turn)
-      if (userText !== '') chat.messages.push({ role: 'user', text: userText, ts: now(), native: true })
-      chat.messages.push({ role: 'assistant', text: assistantText, ts: now(), native: true, changed })
+      // Card rounds are rows of the native chat too: the row plan anchors each
+      // round by its DSH turn, so a floor saved without one is treated as drift
+      // and the newest native turn is hidden once the stream ends.
+      if (userText !== '' || attachments.length) chat.messages.push({
+        role: 'user', text: userText, ts: now(), native: true, turn,
+        ...(requestId ? { source: { kind: 'user', rpcId: requestId } } : {}),
+        ...(attachments.length ? { inputAttachments: attachments } : {})
+      })
+      chat.messages.push({ role: 'assistant', text: assistantText, ts: now(), native: true, turn, changed })
       chat.foregroundError = null
       rememberCommit(chat, turn, { mode, userText, requestId, changed }, null, now)
       await writeChat(chat, { source: 'card.commit' })
