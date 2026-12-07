@@ -6762,7 +6762,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-sg-title-line h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
 .dsh-sg-subtitle { font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dsh-sg-header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dsh-sg-select { height: 28px; max-width: 240px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; }
+.dsh-sg-select { max-width: 240px; }
 .dsh-sg-mode-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
 .dsh-sg-mode-badge.is-live { border-color: var(--dsh-tavern-accent-border, var(--dsh-tavern-accent)); background: var(--dsh-tavern-accent-soft, color-mix(in srgb, var(--dsh-tavern-accent) 12%, transparent)); color: var(--dsh-tavern-accent-active, var(--dsh-tavern-accent)); }
 
