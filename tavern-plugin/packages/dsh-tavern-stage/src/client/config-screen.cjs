@@ -102,8 +102,8 @@ function GalConfigScreen(props) {
             // A held Esc (auto-repeat) is not a new press: it must not close Config and then reach the stage.
             if (event.repeat) { event.preventDefault(); event.stopImmediatePropagation(); return; }
             if (event.target && event.target.closest && event.target.closest(".fork-help-tip.is-open")) return;
-            // An open font picker or skin select (their lists are portaled to <body>) takes Esc first too.
-            if (event.target && event.target.closest && event.target.closest(".fork-font-pick.is-open, .fork-font-pop, .fork-gal-skin-pick.is-open, .fork-gal-skin-pop")) return;
+            // An open font picker, skin select or row dropdown (their lists are portaled to <body>) takes Esc first too.
+            if (event.target && event.target.closest && event.target.closest(".fork-font-pick.is-open, .fork-font-pop, .fork-gal-skin-pick.is-open, .fork-gal-skin-pop, .fork-inline-pop")) return;
             event.preventDefault(); event.stopImmediatePropagation(); props.onClose();
         }
         window.addEventListener("keydown", onKey, true);

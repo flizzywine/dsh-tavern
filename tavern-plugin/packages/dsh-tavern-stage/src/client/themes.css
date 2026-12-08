@@ -6890,6 +6890,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-popover:is(.fork-font-pop.is-stage.is-rows, .fork-gal-skin-pop)[data-fk-cs-list~="lmark"] :is(.fork-font-option-check, .fork-gal-skin-option-check) > * { display: none; }
 /* ---------- end picker lists ---------- */
 /* ==== end stage skin: config surface ==== */
+/* A CONFIG row's dropdown (the shared InlineField menu: a select item, a segmented row of more than 6) portals to body; lift the open one above the fullscreen stage. */
+body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inline-pop[data-floating] { z-index: 2147483001; }
 /* The box's voice control drawn from art.voice at every width (the box art is drawn on a phone too), at the image's own size
    on the frame: the plate's size rule ([data-fk-skin-layout] ... .fork-gal-name .fork-gal-voice, 1.5 plate em) must not win -
    with the name on a portrait frame the plate is gone and its 500-px vertical plate made a 211 px box round a 38 px image. */
