@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import z from '@deepseek-ai/schemastery'
 import { installSettingsSection, settingsSectionProvider } from './native-settings.js'
 import {check, shape, text} from '../packages/dsh-presentation-protocol/src/asset-pack-json.js'
@@ -58,7 +59,8 @@ export function createDirectorProbeRpc({store, resolveSelection, stream}) {
         const start = Date.now()
         let supported = false
         try {
-          for await (const event of stream({provider:selection.provider, model:selection.model,
+          const probeSessionId = args.sessionId ? `tavern-director-probe:${args.sessionId}` : `tavern-director-probe:${randomUUID()}`
+          for await (const event of stream({sessionId:probeSessionId, provider:selection.provider, model:selection.model,
             messages:[{role:'user',content:[{type:'text',text:'Call director_connection_probe once. Do not reply with text.'}]}],
             tools:[{name:'director_connection_probe',description:'Confirm native tool calling.',parameters:{type:'object',properties:{},additionalProperties:false}}],
             maxTokens:128, signal:AbortSignal.timeout(30000)})) {

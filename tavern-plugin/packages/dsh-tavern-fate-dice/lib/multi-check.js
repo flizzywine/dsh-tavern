@@ -7,6 +7,7 @@
  * 3. hybrid-tape —— 主骰 + 备用宿命序列真骰带（零额外延迟，额外风险按 ②→③ 顺位取用）
  */
 
+import { randomUUID } from 'node:crypto'
 import {
   DIFFICULTY_LABELS,
   normalizeDifficulty,
@@ -267,7 +268,9 @@ export async function decomposeMultiChecks({
   ].filter(Boolean).join('\n\n')
 
   try {
+    const scopedSessionId = gameId ? `dsh-fate-dice-multi-check:${gameId}` : `dsh-fate-dice-multi-check:${randomUUID()}`
     const streamed = await llm.stream({
+      sessionId: scopedSessionId,
       provider: selected.provider,
       model: selected.model,
       ...(selected.reasoningEffort ? { reasoningEffort: selected.reasoningEffort } : {}),

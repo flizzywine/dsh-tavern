@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { promptSection } from '../domain/prompt-section.js'
 import { createModelStreamProgress } from '../domain/model-stream-progress.js'
 import { assertFrozenStageRequest } from '../domain/stage-shared-context.js'
@@ -187,7 +188,9 @@ export function registerModelStreamHooks({
   async function mergeStoryVolumes(merge, request) {
     const { header, prompt } = storyVolumeMerge(merge)
     let text = ''
-    for await (const event of ctx.llm.stream({ provider: request.provider, model: request.model, purpose: 'compaction', signal: request.signal,
+    const rawSessionId = str(request?.sessionId)
+    const mergeSessionId = rawSessionId ? `tavern-compaction-merge:${rawSessionId}` : `tavern-compaction-merge:${randomUUID()}`
+    for await (const event of ctx.llm.stream({ sessionId: mergeSessionId, provider: request.provider, model: request.model, purpose: 'compaction', signal: request.signal,
       ...(request.reasoningEffort ? { reasoningEffort: request.reasoningEffort } : {}),
       ...(request.maxTokens ? { maxTokens: request.maxTokens } : {}),
       messages: [{ id: 'tavern-story-volume-merge', role: 'user', content: [{ type: 'text', text: prompt }] }] })) {

@@ -6,6 +6,8 @@
  * 核心概念：标准能力阶梯 tier ∈ [-3, +3]，按当前骰制等比换算为检定加值 bonus。
  */
 
+import { randomUUID } from 'node:crypto'
+
 export const TIER_MIN = -3
 export const TIER_MAX = 3
 export const MAX_DIGEST_CHARS = 2200
@@ -490,7 +492,9 @@ export async function refreshProfileWithBackgroundLlm({ llm = null, tavern = nul
 
   let rawText = ''
   try {
+    const scopedSessionId = gameId ? `dsh-fate-dice-profiler:${gameId}` : `dsh-fate-dice-profiler:${randomUUID()}`
     rawText = await readStreamText(await llm.stream({
+      sessionId: scopedSessionId,
       provider: selected.provider, model: selected.model,
       ...(selected.reasoningEffort ? { reasoningEffort: selected.reasoningEffort } : {}),
       system: PROFILE_SYSTEM_PROMPT, temperature: 0.3, maxTokens: 2500,

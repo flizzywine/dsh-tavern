@@ -317,3 +317,118 @@ test('前台剧情压缩只保留旧摘要、玩家输入与正文，剥离世�
   )
   assert.equal(leaked, null)
 })
+
+test('合并旧前情卷、导演连接探针与命运之骰后台请求均携带隔离前缀的 sessionId (#1802)', async () => {
+  const { registerModelStreamHooks } = await import('../tavern-plugin/lib/hooks/model-stream.js')
+  const { createDirectorProbeRpc } = await import('../tavern-plugin/lib/director-probe.js')
+  const { refreshProfileWithBackgroundLlm } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/auto-profiler.js')
+  const { decomposeMultiChecks } = await import('../tavern-plugin/packages/dsh-tavern-fate-dice/lib/multi-check.js')
+
+  // 1. mergeStoryVolumes: 合并旧卷请求应携带 tavern-compaction-merge:<sessionId> 且不被 ownsSession 再次投影
+  const hooks = [], sent = []
+  const dispatch = (request, index = 0) => index < hooks.length
+    ? hooks[index](request, () => dispatch(request, index + 1))
+    : (async function* () {
+        sent.push(request)
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: request.messages?.[0]?.id === 'tavern-story-volume-merge' ? '【前情总览（第 1–4 轮）】\n合并后的旧卷。' : '【第 5–6 轮剧情摘要】\n新卷。' } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+  const ctx = {
+    on: (name, hook) => { if (name === 'llm/stream') hooks.push(hook) },
+    get: () => null,
+    llm: { stream: dispatch, resolveModelInfo: async () => undefined }
+  }
+  const emptyMap = { get: () => null, set: () => {}, delete: () => {} }
+  registerModelStreamHooks({
+    agentRegistry: emptyMap,
+    backgroundAgentRunner: { owns: () => false, requestContext: () => null, requestSession: () => null },
+    chatForSession: async () => ({ mode: 'story', messages: [1, 2, 3, 4, 5, 6].map(turn => ({ role: 'assistant', turn })) }),
+    chatHeaderForSession: async id => id === 'fg-story' ? { id, mode: 'story' } : null,
+    compactionModel: async () => null,
+    ctx,
+    foregroundStrategies: { activeToolProtocol: () => null, activeStrategy: () => null, projectRequest: (_id, req) => req, completeRequest: () => {} },
+    fullTemplateRuntime: null,
+    modelRequestLog: { record: async () => null, list: async () => [] },
+    modelSelection: () => null,
+    openReplyObservers: null,
+    pluginBodyGeneration: null,
+    pluginCompactionNotes: null,
+    pluginSettlementProgress: null,
+    recentStateForSession: async () => ({ messagesFrom: 0, messages: [1, 2, 3, 4, 5, 6].map(turn => ({ role: 'assistant', turn })) }),
+    replyStarted: () => {},
+    replyStreamRewriters: null,
+    requestCoordinates: emptyMap,
+    runtimePrompt: () => '剧情压缩提示',
+    sessionStateForSession: async () => null,
+    sessionStore: emptyMap,
+    storyRetention: async () => ({ rounds: 0, budget: Infinity, volumeBudget: 10, estimate: message => JSON.stringify(message).length }),
+    str: v => String(v || ''),
+    updateChat: async () => {},
+    worldbookRecallLog: null
+  })
+  const checkpoint = {
+    role: 'user',
+    source: { kind: 'compact-checkpoint', compactionId: 'c1' },
+    content: [
+      { type: 'text', text: '【第 1–2 轮剧情摘要】\n' + '旧事甲。'.repeat(20) },
+      { type: 'text', text: '【第 3–4 轮剧情摘要】\n' + '旧事乙。'.repeat(20) }
+    ]
+  }
+  const instruction = { role: 'user', content: [{ type: 'text', text: 'Summarize' }], source: { kind: 'plugin', plugin: 'dsh-compaction-basic' } }
+  for await (const _ of dispatch({
+    purpose: 'compaction',
+    sessionId: 'fg-story',
+    provider: 'opencode-go',
+    model: 'glm-5',
+    messages: [checkpoint, { role: 'user', content: [{ type: 'text', text: '第5轮行动' }], source: { kind: 'human' } }, { role: 'assistant', content: [{ type: 'text', text: '第5轮正文' }] }, instruction]
+  })) { /* drain */ }
+  const mergeReq = sent.find(r => r.messages?.[0]?.id === 'tavern-story-volume-merge')
+  assert.ok(mergeReq, '应触发旧卷合并请求')
+  assert.equal(mergeReq.sessionId, 'tavern-compaction-merge:fg-story')
+
+  // 2. createDirectorProbeRpc: 有/无 sessionId 均注入 tavern-director-probe: 前缀
+  const probeCalls = []
+  const probeRpc = createDirectorProbeRpc({
+    store: { read: () => ({}), writable: () => true, save: async () => {} },
+    resolveSelection: async () => ({ provider: 'opencode-go', model: 'glm-5' }),
+    stream: req => {
+      probeCalls.push(req)
+      return (async function* () {
+        yield { type: 'block-end', index: 0, block: { type: 'tool-call', name: 'director_connection_probe' } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    }
+  })
+  await probeRpc.testDirectorConnection({ sessionId: 'sess-1' })
+  await probeRpc.testDirectorConnection({})
+  assert.equal(probeCalls[0].sessionId, 'tavern-director-probe:sess-1')
+  assert.match(probeCalls[1].sessionId, /^tavern-director-probe:[0-9a-f-]+$/i)
+
+  // 3. fate-dice auto-profiler & multi-check
+  const fateCalls = []
+  const fakeLlm = {
+    async stream(req) {
+      fateCalls.push(req)
+      return (async function* () {
+        const text = req.sessionId.startsWith('dsh-fate-dice-profiler:')
+          ? '{"characterName":"测试角色","archetype":"剑客","traits":[{"name":"剑术","tier":2,"source":"正文"}]}'
+          : '{"checks":[{"label":"翻窗","domain":"stealth","difficulty":"normal"},{"label":"撬锁","domain":"stealth","difficulty":"hard"}]}'
+        yield { type: 'text-delta', text }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      })()
+    }
+  }
+  const fakeTavern = {
+    backgroundModel: async () => ({ provider: 'opencode-go', model: 'glm-5' })
+  }
+  await refreshProfileWithBackgroundLlm({ llm: fakeLlm, tavern: fakeTavern, gameId: 'game-42', turn: 1 })
+  await decomposeMultiChecks({
+    llm: fakeLlm,
+    tavern: fakeTavern,
+    gameId: 'game-42',
+    input: '我先翻窗潜入大厅，再顺手撬开桌上的铁匣子。',
+    profile: { traits: [] }
+  })
+  assert.equal(fateCalls[0].sessionId, 'dsh-fate-dice-profiler:game-42')
+  assert.equal(fateCalls[1].sessionId, 'dsh-fate-dice-multi-check:game-42')
+})
