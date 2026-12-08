@@ -153,7 +153,7 @@ import { acquireHostSession, readHostSessionEvents, withHostAgent } from './host
 import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
-import { resolveRuntimePresetMacros } from './domain/runtime-presets.js'
+import { lastUserMessageOf, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
 import { createApplicationUpdater } from './application-updater.js'
 import { CANDIDATE_SUBMIT_TOOL, FOREGROUND_CHOICES_OPEN_TAG, SCRIPT_POINT_TOOL, SCRIPT_READ_TOOL, createCandidateGenerator, extractForegroundStoryChoices, foregroundCandidatePrompt } from './domain/candidate-generation.js'
 import { projectedSceneText } from './domain/scene-illustration.js'
@@ -2335,6 +2335,7 @@ export async function apply(ctx) {
       return resolveRuntimePresetMacros(rawSnapshot, {
         charName: chat.cardName,
         macroState: chat.macroState,
+        lastUserMessage: lastUserMessageOf(chat),
         randomSeed
       }).snapshot
     },

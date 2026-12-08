@@ -1,5 +1,6 @@
 import { promptSection } from './prompt-section.js'
 import { projectAgentContent } from './runtime-content-projection.js'
+import { lastUserMessageOf } from './runtime-presets.js'
 import { cardSystemPromptText } from './card-system-prompt.js'
 import { variableUpdateText } from './variable-update.js'
 import { scriptPassagesText } from './script-read-text.js'
@@ -29,9 +30,11 @@ function playProjector(input, warnings) {
     local: Object.assign({}, input.chat && input.chat.macroState && input.chat.macroState.local || {}),
     global: Object.assign({}, input.chat && input.chat.macroState && input.chat.macroState.global || {})
   }
+  const lastUserMessage = lastUserMessageOf(input.chat, input.rawUserText || input.userText)
   return function (text) {
     const result = projectAgentContent(text, {
       charName: str(input.card && input.card.name),
+      lastUserMessage,
       macroState
     })
     macroState = result.macroState

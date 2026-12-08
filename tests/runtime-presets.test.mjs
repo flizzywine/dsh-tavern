@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createRuntimePresetModule } from "../tavern-plugin/lib/domain/runtime-presets.js"
+import { createRuntimePresetModule, lastUserMessageOf, resolveRuntimePresetMacros } from "../tavern-plugin/lib/domain/runtime-presets.js"
 
 function preset(path, entries, regexScripts = []) {
   const occurrences = new Map()
@@ -74,4 +74,26 @@ test('失效预设修复后成功生成快照会清除持久错误', async () =>
 
   assert.equal((await value.module.snapshot()).text, '已修复')
   assert.equal((await value.module.state()).lastError, null)
+})
+
+test('resolveRuntimePresetMacros 替换 {{lastUserMessage}} 且 lastUserMessageOf 优先本轮输入并回退历史用户行', () => {
+  const chat = {
+    messages: [
+      { role: 'user', sourceText: '第一句', text: '第一句' },
+      { role: 'assistant', text: '回复' },
+      { role: 'user', sourceText: '隐藏句', hidden: true },
+      { role: 'user', sourceText: '废弃句', regenerationDiscarded: true }
+    ]
+  }
+  assert.equal(lastUserMessageOf(chat, '本轮输入'), '本轮输入')
+  assert.equal(lastUserMessageOf(chat, ''), '第一句')
+  assert.equal(lastUserMessageOf({ messages: [] }, ''), '')
+
+  const resolved = resolveRuntimePresetMacros({
+    front: { entries: [{ id: 'f', role: 'system', content: '前段' }], text: '前段' },
+    middle: { entries: [{ id: 'm', role: 'system', content: '{{if::lastUserMessage}}有输入：{{lastUserMessage}}{{/if}}' }], text: '' },
+    back: { entries: [{ id: 'b', role: 'user', content: '<input>{{lastusermessage}}</input>' }], text: '' }
+  }, { charName: '角色', lastUserMessage: '推开木门' })
+  assert.equal(resolved.snapshot.middle.text, '有输入：推开木门')
+  assert.equal(resolved.snapshot.back.text, '<input>推开木门</input>')
 })

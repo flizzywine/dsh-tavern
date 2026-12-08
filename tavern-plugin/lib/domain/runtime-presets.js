@@ -83,6 +83,19 @@ function presetPathOf(snapshot) {
   return ''
 }
 
+export function lastUserMessageOf(chat, currentUserText = '') {
+  const current = String(currentUserText ?? '').trim()
+  if (current !== '') return current
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const row = messages[index]
+    if (!row || row.role !== 'user' || row.hidden === true || row.regenerationDiscarded === true) continue
+    const text = String(row.sourceText ?? row.text ?? '').trim()
+    if (text !== '') return text
+  }
+  return ''
+}
+
 export function resolveRuntimePresetMacros(snapshot, options = {}) {
   const macroState = {
     userName: typeof options.macroState?.userName === 'string' && options.macroState.userName !== '' ? options.macroState.userName : '你',
@@ -111,6 +124,7 @@ export function resolveRuntimePresetMacros(snapshot, options = {}) {
     for (const entry of rawPhases[phase].entries) {
       const rendered = resolveRuntimeMacroText(entry.content, {
         charName: typeof options.charName === 'string' ? options.charName : '',
+        lastUserMessage: typeof options.lastUserMessage === 'string' ? options.lastUserMessage : '',
         macroState: state
       })
       state = rendered.macroState

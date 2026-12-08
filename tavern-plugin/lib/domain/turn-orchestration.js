@@ -9,7 +9,7 @@ import { commitChatFields, rebaseChatChanges, sameChatMessageIdentity, sameChatM
 import { validAnchor } from './round-anchor.js'
 import { CARD_MEMORY_TOOLS } from '../../packages/dsh-tavern-card-memory/index.js'
 import { inputAttachments } from './player-input-content.js'
-import { resolveRuntimePresetMacros } from './runtime-presets.js'
+import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { scriptPromptFrameInputs, consumeScriptPrompts } from './tavern-script-prompts.js'
 import { ledgerFrameInputs } from './story-ledger.js'
@@ -633,7 +633,7 @@ export function createTurnOrchestrator(options) {
       const templateMacros = templateWorldBook?.macroState
       const macroState = templateMacros && state.macroState?.userName !== plannedUserName ? { ...templateMacros, userName: state.macroState?.userName } : templateMacros
       return planner.plan({
-        purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText,
+        purpose: 'body', card, chat: macroState ? { ...state, macroState } : state, userText: runtimeUserText, rawUserText: userText,
         sessionId: input.sessionId, nativeTurn: turn, scriptReference, variableUpdate: variableUpdateFor(state),
         guideRequest: buildGuideRequest({ stage: 'body', turn, storyTurn, beforeBody: !preview, waitForGuide, signal: input.signal }),
         worldBookContext, worldBookTitleHints: foregroundWorldBook?.titleHints
@@ -675,7 +675,7 @@ export function createTurnOrchestrator(options) {
       chatId: state.id, branchId: foregroundOperation.basedOn.branchId, basedOnRevision: foregroundOperation.basedOn.revision,
       operationId: foregroundOperation.operationId, turn,
       inputs: foregroundFrameInputs(contextPlan, userText, runtimeUserText,
-        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, macroState: state.macroState }).snapshot, state, pluginSections),
+        Object.hasOwn(input, 'runtimePresetSnapshot') ? input.runtimePresetSnapshot : resolveRuntimePresetMacros(state.runtimePresetSnapshot, { charName: card.name, macroState: state.macroState, lastUserMessage: lastUserMessageOf(state, userText) }).snapshot, state, pluginSections),
       source: { ...source, card: { ...source.card, systemPromptText: contextPlan.systemPromptText }, ...regenerationState }
     })
     let frame = buildFrame(chat, plan, preparedState)

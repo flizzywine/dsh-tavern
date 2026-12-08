@@ -3,7 +3,7 @@ import { promptSection } from './prompt-section.js'
 import { sessionStablePrefixSections, stableCardName, stableSectionBody } from './session-stable-prefix.js'
 import { createHash, randomBytes } from 'node:crypto'
 import { projectPlayerContent } from './player-input-content.js'
-import { resolveRuntimePresetMacros } from './runtime-presets.js'
+import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
 import { projectRuntimePresetRequest } from './runtime-preset-lifecycle.js'
 import { BODY_GENERATION_PROMPT } from './plugin-body-generation.js'
 import {
@@ -135,13 +135,13 @@ function userContentOf(messages) {
   return Array.isArray(input?.content) ? input.content : []
 }
 
-function replaceTurnInput(messages, text) {
+function replaceTurnInput(messages, text, { fallback = true } = {}) {
   const result = Array.isArray(messages) ? messages.slice() : []
   for (let index = result.length - 1; index >= 0; index--) {
     const message = result[index]
     if (!isTurnInput(message)) continue
     result[index] = Object.assign({}, message, {
-      content: projectPlayerContent(message.content, str(text).trim())
+      content: projectPlayerContent(message.content, str(text).trim(), { fallback })
     })
     break
   }
@@ -389,10 +389,16 @@ export function createNativePlayOrchestrationStrategy(options) {
     let agentMessages = pureWriter ? input.decision.messages : options.filterMessages(input.decision.messages, mode, {
       session: payload.agent?.session, disabledWritingSkills: input.chat?.disabledWritingSkills
     })
+    const rawUserText = userTextOf(payload.messages)
     const rawSnapshot = play ? await options.resolvePreset(input.chat) : null
     // Render the three phases together; the persisted preset and prior messages stay authoritative.
     const randomSeed = rawSnapshot ? presetSeed(sessionId, Math.max(0, Number(payload.turn) || 0), Math.max(1, Number(payload.step) || 1)) : undefined
-    const snapshot = resolveRuntimePresetMacros(rawSnapshot, { charName: input.chat?.cardName, macroState: input.chat?.macroState, randomSeed }).snapshot
+    const snapshot = resolveRuntimePresetMacros(rawSnapshot, {
+      charName: input.chat?.cardName,
+      macroState: input.chat?.macroState,
+      lastUserMessage: lastUserMessageOf(input.chat, rawUserText),
+      randomSeed
+    }).snapshot
     const resolveAuthoritativeChat = async () => {
       const current = input.chat
       if (!current || !Array.isArray(current.messages)) return current
@@ -411,7 +417,6 @@ export function createNativePlayOrchestrationStrategy(options) {
         return current
       }
     }
-    const rawUserText = userTextOf(payload.messages)
     const prepareTurn = () => options.prepareTurn({ sessionId, turn: payload.turn, requestId: input.requestId,
       userText: rawUserText, userContent: userContentOf(payload.messages), runtimePresetSnapshot: snapshot, signal: payload.signal })
     if (pureWriter) {
@@ -491,7 +496,8 @@ export function createNativePlayOrchestrationStrategy(options) {
         if (worldbookSection && !input.chat?.regenInProgress && source?.worldBook?.virtualWorldbook && typeof worldbookPrefix === 'string') {
           worldbookSection.text = virtualWorldbookPromptText(worldbookPrefix)
         }
-        agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText)
+        const hasPresetBack = Array.isArray(snapshot?.back?.entries) && snapshot.back.entries.some(entry => str(entry?.content).trim() !== '')
+        agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText, { fallback: !hasPresetBack })
         const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
         const adapted = keepOffSurface
           ? options.appendFrame({ messages: [], frame: prepared.frame, step: payload.step, session: null })

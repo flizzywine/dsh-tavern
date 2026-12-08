@@ -91,6 +91,7 @@ function registerMacros() {
 
   MacroRegistry.registerMacro('user', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.user })
   MacroRegistry.registerMacro('char', { category: MacroCategory.NAMES, handler: ({ env }) => env.names.char })
+  MacroRegistry.registerMacro('lastUserMessage', { category: MacroCategory.CHAT, handler: ({ env }) => str(env.messages?.lastUserMessage) })
   MacroRegistry.registerMacro('//', {
     category: MacroCategory.UTILITY,
     unnamedArgs: [{ name: 'comment', optional: true, defaultValue: '' }],
@@ -170,6 +171,7 @@ export function renderTavernMacros(text, context = {}) {
   const env = {
     content: source,
     names: { user: str(context.userName) || '你', char: str(context.charName) },
+    messages: { lastUserMessage: str(context.lastUserMessage) },
     character: {},
     system: { model: '' },
     functions: { postProcess: value => value },

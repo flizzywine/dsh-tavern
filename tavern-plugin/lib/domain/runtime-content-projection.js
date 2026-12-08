@@ -22,6 +22,7 @@ function macroProjection(value, options = {}) {
   const rendered = renderTavernMacros(str(value), {
     charName: str(options.charName),
     userName: state.userName,
+    lastUserMessage: str(options.lastUserMessage),
     localVariables: state.local,
     globalVariables: state.global
   })

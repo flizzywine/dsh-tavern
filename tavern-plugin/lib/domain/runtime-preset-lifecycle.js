@@ -42,12 +42,19 @@ function squashTextRoles(messages) {
       return block && typeof block === 'object' ? Object.assign({}, block) : block
     }) : source && source.content
     const previous = merged[merged.length - 1]
-    if (previous && previous.role === message.role && textOnly(previous) && textOnly(message) &&
-      !hasToolSemantics(previous) && !hasToolSemantics(message)) {
-      previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
-      const sourceInfo = mergedSource(previous, message)
-      if (sourceInfo) previous.source = sourceInfo
-      continue
+    if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message)) {
+      if (textOnly(previous) && textOnly(message)) {
+        previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
+        const sourceInfo = mergedSource(previous, message)
+        if (sourceInfo) previous.source = sourceInfo
+        continue
+      }
+      if (Array.isArray(previous.content) && previous.content.length === 0 && textOnly(message)) {
+        previous.content = message.content
+        const sourceInfo = mergedSource(previous, message)
+        if (sourceInfo) previous.source = sourceInfo
+        continue
+      }
     }
     merged.push(message)
   }

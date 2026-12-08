@@ -514,3 +514,62 @@ test('pure writing protects saved worldbook macros from host interpolation and i
   } }
   assert.equal(pureWritingSystem([], frame), '<lorebook_constant>\n当前状态：港口已开放\n</lorebook_constant>')
 })
+
+test('预设后段使用 {{lastUserMessage}} 且输入被 promptOnly 正则清空时：正确替换本轮输入且不注入状态占位文本 (#1801)', async () => {
+  const preset = {
+    front: { entries: [{ id: 'f1', role: 'system', content: '预设前段' }], text: '预设前段' },
+    middle: { entries: [{ id: 'm1', role: 'system', content: '中段复述：{{lastUserMessage}}' }], text: '中段复述：{{lastUserMessage}}' },
+    back: { entries: [{ id: 'b1', role: 'user', content: '<post_history>\n{{lastUserMessage}}\n</user last input>' }], text: '<post_history>\n{{lastUserMessage}}\n</user last input>' }
+  }
+  let receivedMiddle = ''
+  const strategy = createNativePlayOrchestrationStrategy({
+    modeFor: async () => 'story',
+    filterMessages: value => value,
+    resolvePreset: async () => preset,
+    prepareTurn: async ({ runtimePresetSnapshot }) => {
+      receivedMiddle = runtimePresetSnapshot?.middle?.text || ''
+      return { frame: { userInput: { sourceText: '去看看窗外的雨', projectedText: '' } } }
+    },
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }),
+    recordFrame() {}
+  })
+  const messages = [userMessage('去看看窗外的雨')]
+  const entered = await strategy.prepareStep({
+    sessionId: 'native-last-user-msg',
+    chat: { cardName: '角色', macroState: { userName: '玩家' } },
+    payload: { turn: 10, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  assert.equal(receivedMiddle, '中段复述：去看看窗外的雨')
+  const projected = strategy.projectRequest({
+    sessionId: 'native-last-user-msg',
+    system: '系统提示',
+    messages: entered.messages
+  })
+  assert.ok(projected)
+  const lastUser = projected.messages.findLast(m => m.role === 'user')
+  assert.ok(lastUser)
+  const text = lastUser.content.map(b => b.text).join('')
+  assert.equal(text, '<post_history>\n去看看窗外的雨\n</user last input>')
+  assert.equal(text.includes('{{lastUserMessage}}'), false)
+  assert.equal(text.includes('（玩家已更新酒馆运行状态）'), false)
+})
+
+test('无预设后段且输入投影为空时仍保留状态更新占位文本', async () => {
+  const strategy = createNativePlayOrchestrationStrategy({
+    modeFor: async () => 'story',
+    filterMessages: value => value,
+    resolvePreset: async () => null,
+    prepareTurn: async () => ({ frame: { userInput: { sourceText: '{{setvar::mood::calm}}', projectedText: '' } } }),
+    appendFrame: ({ messages }) => ({ messages, receipt: {} }),
+    recordFrame() {}
+  })
+  const messages = [userMessage('{{setvar::mood::calm}}')]
+  const entered = await strategy.prepareStep({
+    sessionId: 'native-empty-no-back',
+    chat: { cardName: '角色' },
+    payload: { turn: 1, step: 1, messages },
+    decision: { kind: 'enter', messages }
+  })
+  assert.equal(entered.messages[0].content[0].text, '（玩家已更新酒馆运行状态）')
+})
