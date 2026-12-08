@@ -1102,6 +1102,54 @@ export function createTavernPluginApi(deps) {
       }))
     },
 
+    async listGames() {
+      if (typeof deps.listGames !== 'function') throw fail('当前版本不支持列出游玩局', 'TAVERN_PLUGIN_NOT_FOUND')
+      const scope = await accessScope(ownerOf(this))
+      return (await deps.listGames())
+        .filter(game => !scope || (game.card && scope.cards.includes(game.card)))
+        .map(game => structuredClone(game))
+    },
+
+    async exportGameMarkdown({ gameId, title } = {}) {
+      if (typeof deps.exportGameMarkdown !== 'function') throw fail('当前版本不支持导出对话 Markdown', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      if (title !== undefined && typeof title !== 'string') throw new TypeError('title 必须是字符串')
+      return structuredClone(await deps.exportGameMarkdown(game.sessionId, title))
+    },
+
+    async validateCard({ card } = {}) {
+      if (typeof deps.validateCard !== 'function') throw fail('当前版本不支持校验人物卡', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(await deps.validateCard(cardIdOf(card)))
+    },
+
+    async listWorldbooks() {
+      if (typeof deps.worldBooks?.list !== 'function') throw fail('当前版本不支持读取世界书目录', 'TAVERN_PLUGIN_NOT_FOUND')
+      const scope = await accessScope(ownerOf(this))
+      const catalog = await deps.worldBooks.list()
+      const standalone = scope ? [] : (Array.isArray(catalog?.standalone) ? catalog.standalone : [])
+      const embedded = (Array.isArray(catalog?.embedded) ? catalog.embedded : [])
+        .filter(book => !scope || (book.cardPath && scope.cards.includes(book.cardPath)))
+      return structuredClone([...standalone, ...embedded])
+    },
+
+    async readWorldbook({ path: bookPath, card } = {}) {
+      if (typeof deps.worldBooks?.read !== 'function') throw fail('当前版本不支持读取世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+      const cardRef = typeof card === 'string' && card.trim() ? card.trim() : ''
+      const rawPath = typeof bookPath === 'string' && bookPath.trim() ? bookPath.trim() : ''
+      if (!cardRef && !rawPath) throw new TypeError('需要提供 path（世界书路径）或 card（人物卡 id）')
+      if (cardRef || rawPath.startsWith('cards/')) {
+        const targetCard = cardRef || rawPath
+        await guardScope(ownerOf(this), { card: targetCard })
+        const record = await deps.worldBooks.read({ kind: 'card', cardPath: targetCard })
+        if (!record) throw fail('世界书不存在：' + targetCard, 'TAVERN_PLUGIN_NOT_FOUND')
+        return structuredClone(record)
+      }
+      await requireGlobal(this, '独立世界书仅向全局插件开放')
+      const record = await deps.worldBooks.read({ kind: 'standalone', path: rawPath })
+      if (!record) throw fail('世界书不存在：' + rawPath, 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(record)
+    },
+
     async listScriptSources() {
       await requireGlobal(this, '剧本库仅向全局插件开放')
       return await deps.scriptLibrary.listSourceTitles()
@@ -1363,6 +1411,27 @@ export function createTavernPluginApi(deps) {
       const result = await deps.regenerateLatest(game.sessionId, text, { turn: wanted, textVersion })
       if (result.aborted) throw fail('重新生成已停止', 'TAVERN_PLUGIN_ABORTED')
       return { turn: result.turn, textVersion: result.textVersion }
+    },
+
+    async sendPlayerInput({ gameId, text } = {}) {
+      const owner = ownerOf(this)
+      if (typeof deps.sendPlayerInput !== 'function') throw fail('当前版本不支持插件提交玩家输入', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireEnabledGame(owner, gameId)
+      if (typeof text !== 'string' || !text.trim()) throw new TypeError('text 必须是非空字符串')
+      if (text.length > MAX_EDIT_TEXT) throw new Error('text 太长')
+      const before = await turnState(game.sessionId)
+      if (before.generating) throw fail('前台正在写正文，写完再提交输入', 'TAVERN_PLUGIN_BUSY')
+      return structuredClone(await deps.sendPlayerInput(game.sessionId, text.trim()))
+    },
+
+    async rollbackToTurn({ gameId, turn } = {}) {
+      const owner = ownerOf(this)
+      if (typeof deps.rollbackToTurn !== 'function') throw fail('当前版本不支持插件回退轮次', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireEnabledGame(owner, gameId), wanted = positiveTurn(turn)
+      if (deps.data?.readMode && await gameModes.active(game.sessionId)) throw new Error('请使用玩法面板回退节点')
+      const before = await turnState(game.sessionId)
+      if (before.generating) throw fail('前台正在写正文，写完再回退', 'TAVERN_PLUGIN_BUSY')
+      return structuredClone(await deps.rollbackToTurn(game.sessionId, wanted))
     },
 
     async runTask(input = {}) {
