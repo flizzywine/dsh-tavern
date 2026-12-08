@@ -1,7 +1,7 @@
 // 画风: one chain 素材包 → 角色卡 → 配图插件.
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {resolveGenStyle, readGenStyle, writeGenStyle, validateGenStyleValue, validateCarriedStyles} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/gen-style.js'
+import {resolveGenStyle, readGenStyle, writeGenStyle, validateGenStyleValue, validateCarriedStyles, packRendering} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/gen-style.js'
 import {validatePackManifest} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/manifest.js'
 import {createAssetGenStyle} from '../tavern-plugin/lib/domain/asset-generation-style.js'
 import {cardAssetRawOperations} from '../tavern-plugin/lib/domain/card-asset-bindings.js'
@@ -114,4 +114,16 @@ test('the image plugin: the selected preset is `active`; a card style replaces o
     assert.ok(template.structure.blocks.some(b => b.kind === 'library'), 'its library block is kept')
     assert.throws(() => withCardStyle(config, 'gone.style'), /找不到/)
   } finally { undo() }
+})
+
+test('a carried style names its rendering and a pack reads it through the style it references', () => {
+  const real = {id:'fixture.photo', name:'写实', rendering:'photo'}, flat = {id:'x.flat', name:'平涂'}
+  assert.doesNotThrow(() => validateCarriedStyles([real, flat]))
+  assert.throws(() => validateCarriedStyles([{id:'x.bad', name:'坏', rendering:'oil'}]), /anime or photo/)
+  assert.equal(packRendering({genStyle:real.id, styles:[real]}), 'photo')
+  assert.equal(packRendering({genStyle:{figure:real.id}, styles:[real]}), 'photo')
+  assert.equal(packRendering({genStyle:{background:real.id}, styles:[real]}), 'anime', 'only the figure style decides')
+  assert.equal(packRendering({genStyle:'x.flat', styles:[real, flat]}), 'anime')
+  assert.equal(packRendering({genStyle:'galgame-anime'}), 'anime', 'a plugin preset with no carried definition stays anime')
+  assert.equal(packRendering({}), 'anime')
 })

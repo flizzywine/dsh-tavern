@@ -17,6 +17,7 @@ export const PACK_BACKGROUND_STYLE = 'pack-background'
 // Packs written before presets store one of the four former ids; they read as the plugin presets that replaced them.
 const LEGACY_GEN_STYLES = Object.freeze({clean:'galgame-clean', anime:'galgame-anime', polished:'galgame-polished', none:NO_STYLE})
 const MAX_CARRIED_STYLES = 8, MAX_CARRIED_BYTES = 64 * 1024
+export const STYLE_RENDERINGS = Object.freeze(['anime', 'photo'])
 
 export function validGenStyle(value) {
   return typeof value === 'string' && /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/.test(value) && value.length <= 80
@@ -63,6 +64,7 @@ export function validateCarriedStyles(value, path = '$.styles') {
     check(typeof style.id === 'string' && /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)+$/.test(style.id) && style.id.length <= 80, at + '.id',
       'A carried style id is namespaced like the plugin registers it, e.g. triangle-agency.style')
     check(typeof style.name === 'string' && style.name.trim() && style.name.length <= 80, at + '.name', 'Expected a name of 1-80 characters')
+    check(style.rendering === undefined || STYLE_RENDERINGS.includes(style.rendering), at + '.rendering', 'Expected anime or photo')
     check(!seen.has(style.id), at + '.id', 'Duplicate style id'); seen.add(style.id)
   })
 }
@@ -73,6 +75,13 @@ export function validateCarriedStyles(value, path = '$.styles') {
  * own pictures, its CG); plugin: the image plugin's current style id, null when it adds none. request: this one request's
  * choice. → {id, from: request | pack | card | plugin, layer: all | use | null}.
  */
+/** The rendering of the pictures a pack draws its figures in: its figure style's carried definition says photo, else anime. */
+export function packRendering(manifest) {
+  const own = readGenStyle(manifest?.genStyle), id = own.figure ?? own.all
+  const style = id ? (manifest.styles ?? []).find(row => row.id === id) : null
+  return style?.rendering === 'photo' ? 'photo' : 'anime'
+}
+
 export function resolveGenStyle({use, request, pack = null, card, plugin = null}) {
   check(GEN_STYLE_USES.includes(use), '$.use', 'Unknown use')
   const fromPlugin = {id:plugin || NO_STYLE, from:'plugin', layer:null}
