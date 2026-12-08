@@ -1611,9 +1611,9 @@ button.stage-wait:hover > .stage-wait-stop { visibility: visible; }
 .fork-gal-topbar { position: absolute; top: var(--fk-area-t, 0px); left: 0; right: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; padding: 10px 12px 10px 18px; background: none; cursor: default; pointer-events: none; --gal-ui-hud-ink: var(--gal-ui-hud-ink-idle); }
 .fork-gal-topbar > * { pointer-events: auto; }
 @media (min-width: 641px) {
-.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
-.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
-.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
+.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
+.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
+.fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
 }`],["skin",null],["",`.fork-gal-topbar:hover, .fork-gal-stage:hover .fork-gal-topbar, .fork-gal-topbar:focus-within,
 .fork-gal-stage:hover > .fork-gal-status[data-size="full"] .fork-gal-status-head, .fork-gal-status[data-size="full"] .fork-gal-status-head:focus-within { --gal-ui-hud-ink: var(--gal-ui-hud-ink-on); }`],["skin",null],["",`.fork-gal-stage .fork-gal-topbar :is(.fork-gal-place, .fork-gal-track, .fork-gal-generate-turn, .fork-gal-history-direction-progress, .fork-gal-history-direction-error, .fork-gal-mixer-toggle, .fork-gal-film, .fork-gal-scene-image, .fork-gal-page-entry, .fork-gal-quit),
 .fork-gal-stage > .fork-gal-status[data-size="full"] .fork-gal-status-close,
@@ -2944,7 +2944,7 @@ background: var(--gal-skin-fg); color: var(--gal-skin-bg); font: 400 calc(var(--
 .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] { display: block; left: calc(var(--art-nleft) * var(--art-ub)); right: calc(var(--art-nright) * var(--art-ub)); width: calc(var(--art-nbw) * var(--art-ub)); height: calc(var(--art-nbh) * var(--art-ub)); }
 .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > :not(.fork-stage-skin-phone) { display: none; }
 .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > img.fork-stage-skin-phone { display: block; width: 100%; height: 100%; }
-.fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
+.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
 }
 @media (hover: none) and (pointer: coarse) { .fork-gal-stage .fork-stage-skin-key { display: none; } }`],["skin-art",null],["","@keyframes fork-art-cue-blink { 50% { visibility: hidden; } }"],["skin",null],["skin-art",null],["",`.fork-gal-stage[data-covered] :is(.fork-gal-box, .fork-gal-topbar) *,
 .fork-gal-stage[data-covered] :is(.fork-gal-box, .fork-gal-topbar) *::before,
@@ -3755,6 +3755,8 @@ background: var(--art-cf-sel) 0 0 / 100% 100% no-repeat; color: var(--art-cf-sel
 .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger)::after { content: none; }
 .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger) > :not(.fork-gal-config-theme-art) { color: inherit; }
 .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) { background-image: var(--art-cf-sel-focus); }
+.fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger { width: calc(var(--art-cf-sel-w) * var(--mu)); height: auto; min-height: calc(var(--art-cf-sel-h) * var(--mu)); }
+.fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger > svg, .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-gal-skin-trigger > svg { display: none; }
 }`],["skin-art",null],["",".fork-gal-backlog-plate { display: none; }"],["skin-art",null],["",".fork-gal-backlog .fork-gal-ransom { display: none; }"],["skin-art",null],["",".fork-gal-backlog .fork-gal-backlog-avatar { display: none; }"],["skin-art",null],["",`.fork-gal-stage[data-fk-skin-art-backlog-avatar~="mask"]:not(.is-film) .fork-gal-backlog-avatar > b > span { -webkit-mask: var(--art-bl-av-mask) 0 0 / 100% 100% no-repeat; mask: var(--art-bl-av-mask) 0 0 / 100% 100% no-repeat; }
 .fork-gal-stage[data-fk-skin-art-backlog-avatar~="cutout"]:not(.is-film) .fork-gal-backlog-avatar:not([data-empty]) > b { --ba-cw: calc(var(--art-bl-av-cut-w) * var(--ba-u));
 filter: drop-shadow(var(--ba-cw) 0 0 var(--art-bl-av-cut)) drop-shadow(calc(-1 * var(--ba-cw)) 0 0 var(--art-bl-av-cut)) drop-shadow(0 var(--ba-cw) 0 var(--art-bl-av-cut)) drop-shadow(0 calc(-1 * var(--ba-cw)) 0 var(--art-bl-av-cut)); }`],["skin-art",null],["",'.fork-gal-stage[data-fk-skin-art-backlog-avatar~="mono"]:not(.is-film) .fork-gal-backlog-avatar img { filter: grayscale(1) contrast(1.35); }'],["skin-art",null],["",`.fork-gal-stage[data-fk-skin-art-backlog-avatar~="frame"]:not(.is-film) .fork-gal-backlog-avatar:not([data-empty])::after { content: ""; position: absolute; inset: 0;

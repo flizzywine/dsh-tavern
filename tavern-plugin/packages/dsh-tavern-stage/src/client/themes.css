@@ -642,11 +642,13 @@ button.stage-wait[data-busy] { cursor: default; }
    centre, clear of a skin's own corner HUD (スマコン视界's TSUKUYOMI LINK frame); the feature buttons and ✕ stay top right. Equal side
    tracks keep the middle truly centred. Drawn-button skins already lay the bar out as one centred row (「stage skin: art」); phones
    centre every icon as one group («reading controls §2.4», galTopbarGroup in gal-stage.js). While the menu is open (also its 重新生成
-   dialog) the drawn buttons step aside, so a drawn-button skin's feature buttons and ✕ go back to their right-edge home too. */
+   dialog) the drawn buttons step aside, so a drawn-button skin's feature buttons and ✕ go back to their right-edge home too; so
+   they do while a game's whole-stage screen (is-lease-full) draws no buttons: its top bar is the plain one, the folded menu
+   control in it, and on a phone the row is not narrowed for buttons that are not there. */
 @media (min-width: 641px) {
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
-  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar { display: grid; grid-template-columns: 1fr auto 1fr; column-gap: 12px; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topleft { grid-column: 2; grid-row: 1; justify-content: center; }
+  .fork-gal-stage:is(:not([data-fk-skin-buttons]), .is-film, .is-menu, .is-lease-full) .fork-gal-topbar > .fork-gal-topright { grid-column: 3; grid-row: 1; justify-self: end; }
 }
 /* Over a skin's open menu the chips need no scene halo (the menu's own ground carries them): no glow at rest. */
 .fork-gal-stage[data-fk-skin].is-menu:not(.is-film) .fork-gal-topbar :is(.fork-gal-mixer-toggle, .fork-gal-film, .fork-gal-scene-image, .fork-gal-page-entry, .fork-gal-quit):not(:hover, :focus-visible, [aria-expanded="true"]) { filter: none; }
@@ -4250,17 +4252,22 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
    control stands under the lowest right-hand button (the original has nothing there). The runtime notices start under the
    menu control; the box's AUTO label gives way to the lit AUTO button. */
 .fork-gal-stage[data-fk-skin-buttons] { --art-fold: max(44px, 9vh); }
-.fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar .fork-gal-menu-fold { --adv-orb: var(--art-fold); --adv-cap: var(--art-fold);
+.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { --adv-orb: var(--art-fold); --adv-cap: var(--art-fold);
   position: absolute; top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px); right: calc(var(--art-hud-r) * var(--art-ub)); visibility: visible; }
-.fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar > .fork-gal-notices { top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold)); }
+.fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 16px + var(--art-fold)); }
 /* A drawn menu button (art.buttons.menu) is the menu control: the fold steps aside and the notices start under the lowest
    top right-hand button (the menu when it hangs there; under SKIP when it stands in the left column, as a PAUSE button). */
-.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
-.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film) .fork-gal-topbar > .fork-gal-notices { top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px); }
+.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
+.fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""]:not(.is-film, .is-lease-full) .fork-gal-topbar > .fork-gal-notices { top: calc(var(--fk-area-t) + var(--art-hud-t) * var(--art-ub) + 8px); }
 .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-buttons]:not(.is-film) .fork-gal-box.is-auto:not(.is-skipping)::after { content: none; }
+/* A game's whole-stage screen (is-lease-full) draws none of the skin's corner buttons. On a phone its plain top bar carries the
+   folded menu control (the 44 px orb, controller menuFoldButton); on a desktop the orb is not shown (the menu is Esc), as before. */
 @media (min-width: 641px) {
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar { justify-content: center; gap: 6px; }
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright) { flex: none; }
+  .fork-gal-stage[data-fk-skin-buttons][data-fk-skin-menu=""].is-lease-full:not(.is-film) .fork-gal-topbar .fork-gal-menu-fold { display: none; }
+}
+@media (min-width: 641px) {
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar { justify-content: center; gap: 6px; }
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar > :is(.fork-gal-topleft, .fork-gal-topright) { flex: none; }
   /* art.textbox.tint.menu: while the speaker has a colour, the menu's accent and its accent-tinted
      paints are the speaker's (stageSkinMenuTint: the skin's accent in that hue, kept at 4.5:1; gal-stage.js puts them on
      the root); narration and a speaker without a colour keep the skin's own. */
@@ -4278,7 +4285,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > :not(.fork-stage-skin-phone) { display: none; }
   .fork-gal-stage .fork-stage-skin-buttons > .fork-stage-skin-button[data-narrow] > img.fork-stage-skin-phone { display: block; width: 100%; height: 100%; }
   /* the revealed top bar runs between the top row's buttons (--art-bar-l / -r: each side's reach), never over them */
-  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
+  .fork-gal-stage[data-fk-skin-buttons]:not(.is-film, .is-lease-full) .fork-gal-topbar { --bar-l: max(8px, calc(var(--art-bar-l) * var(--art-ub) + 6px)); --bar-r: max(8px, calc(var(--art-bar-r) * var(--art-ub) + 6px)); }
 }
 @media (hover: none) and (pointer: coarse) { .fork-gal-stage .fork-stage-skin-key { display: none; } }
 /* The cue bob is in the body em (art px over --art-font), so a narrow stage's drawn bubble bobs the same way. */
@@ -7095,6 +7102,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger)::after { content: none; }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger) > :not(.fork-gal-config-theme-art) { color: inherit; }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) { background-image: var(--art-cf-sel-focus); }
+  /* The font picker's own size rule (below, same weight) must not stretch the trigger past the drawn bar: the bar's width is the image's, its chevron is drawn in it (one frame, one chevron), and the bar starts at the control column like the 文字大小 value. */
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger { width: calc(var(--art-cf-sel-w) * var(--mu)); height: auto; min-height: calc(var(--art-cf-sel-h) * var(--mu)); }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger > svg, .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-gal-skin-trigger > svg { display: none; }
 }
 /* ==== end stage skin: art tiles, confirm, highlights ==== */
 
