@@ -457,19 +457,37 @@
                     h("summary", null, h("span", { className: "dsh-context-chevron", "aria-hidden": true }, "›"), (globalThis.__dshTavernT?.("requestContext.180b8944") ?? "来源与消息信息")),
                     h("pre", null, section.metadataText)) : null);
         }
-        async function executeSessionCompaction(sessionId) {
+        function resolveSharedCompactionRuns() {
+            if (typeof compactionRuns !== "undefined" && compactionRuns) return compactionRuns;
+            if (typeof playControlsFeature !== "undefined" && playControlsFeature && playControlsFeature.compactionRuns) return playControlsFeature.compactionRuns;
+            return null;
+        }
+        function resolveSharedUseCompactionState() {
+            if (typeof useCompactionState === "function") return useCompactionState;
+            if (typeof playControlsFeature !== "undefined" && playControlsFeature && typeof playControlsFeature.useCompactionState === "function") return playControlsFeature.useCompactionState;
+            return null;
+        }
+        async function executeSessionCompaction(sessionId, currentOperation) {
             if (!sessionId) throw new Error((globalThis.__dshTavernT?.("requestContext.75dec812") ?? "当前会话未就绪"));
-            if (typeof compactionRuns !== "undefined") compactionRuns.set(sessionId, { phase: "running" });
+            const runs = resolveSharedCompactionRuns();
+            const runToken = runs
+                ? (typeof runs.start === "function" ? runs.start(sessionId, currentOperation) : (runs.set(sessionId, { phase: "running", startedAt: Date.now() }), null))
+                : null;
             try {
                 const response = await rpc("runCompaction", {}, sessionId);
                 const operation = response && response.result;
                 if (!operation) throw new Error((globalThis.__dshTavernT?.("common.3f64fe84") ?? "当前会话不支持剧情压缩"));
                 if (operation.status !== "completed") throw new Error((globalThis.__dshTavernT?.("requestContext.a2a729e7") ?? "上下文压缩未全部完成"));
-                if (typeof compactionRuns !== "undefined") compactionRuns.set(sessionId, null);
+                if (runs) {
+                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, null);
+                    else runs.set(sessionId, null);
+                }
                 return operation;
             } catch (err) {
-                if (typeof compactionRuns !== "undefined") {
-                    compactionRuns.set(sessionId, { phase: "failed", message: String(err && err.message || err) });
+                if (runs) {
+                    const failed = { phase: "failed", message: String(err && err.message || err) };
+                    if (typeof runs.finish === "function" && runToken !== null) runs.finish(sessionId, runToken, failed);
+                    else runs.set(sessionId, failed);
                 }
                 throw err;
             } finally {
@@ -1122,9 +1140,17 @@
             const loaded = React.useRef(null);
             const listRef = React.useRef(null);
             const [loading, setLoading] = React.useState(true);
-            const compaction = typeof useCompactionState === "function"
-                ? useCompactionState(props.contextSessionId, [["contextCompaction"]])
-                : { running: false };
+            const sharedCompactionHook = resolveSharedUseCompactionState();
+            const compaction = sharedCompactionHook
+                ? sharedCompactionHook(props.contextSessionId, [["contextCompaction"]])
+                : { running: false, settled: false, operation: null };
+            const effectiveCompacting = compaction.running || (compacting && !compaction.settled);
+            React.useEffect(() => {
+                if (compacting && compaction.settled) {
+                    setCompacting(false);
+                    setRefresh(v => v + 1);
+                }
+            }, [compacting, compaction.settled]);
             // Contexts reach 100k+ characters; filter off the typing path.
             const deferredQuery = React.useDeferredValue(query.toLowerCase());
             React.useEffect(() => {
@@ -1204,11 +1230,11 @@
                 }));
             }
             async function handleCompact() {
-                if (compacting || compaction.running) return;
+                if (effectiveCompacting) return;
                 setCompacting(true);
                 setCompactionNotice("");
                 try {
-                    const op = await executeSessionCompaction(props.contextSessionId);
+                    const op = await executeSessionCompaction(props.contextSessionId, compaction.operation);
                     setCompactionNotice(op.backgroundSessionId ? (globalThis.__dshTavernT?.("requestContext.acb08efe") ?? "前后台压缩已启动") : (globalThis.__dshTavernT?.("requestContext.373ecf23") ?? "压缩已完成"));
                     setRefresh(v => v + 1);
                 } catch (err) {
@@ -1233,7 +1259,7 @@
                         onScopeChange: setScope,
                         onSelectSection: jumpToSection,
                         onCompact: handleCompact,
-                        compacting: compacting || compaction.running,
+                        compacting: effectiveCompacting,
                         compactionNotice,
                         loading,
                         onRefresh: () => setRefresh(value => value + 1),
@@ -1314,9 +1340,17 @@
             const [compactError, setCompactError] = React.useState("");
             const loadedRef = React.useRef(null);
             const popoverRef = React.useRef(null);
-            const compaction = typeof useCompactionState === "function"
-                ? useCompactionState(sessionId, [["contextCompaction"]])
-                : { running: false };
+            const sharedCompactionHook = resolveSharedUseCompactionState();
+            const compaction = sharedCompactionHook
+                ? sharedCompactionHook(sessionId, [["contextCompaction"]])
+                : { running: false, settled: false, operation: null };
+            const effectiveCompacting = compaction.running || (compacting && !compaction.settled);
+            React.useEffect(() => {
+                if (compacting && compaction.settled) {
+                    setCompacting(false);
+                    setRefresh(v => v + 1);
+                }
+            }, [compacting, compaction.settled]);
 
             React.useEffect(() => {
                 if (!sessionId || typeof tavernSessionSignals === "undefined") return;
@@ -1448,11 +1482,11 @@
             }
 
             async function handleCompact() {
-                if (compacting || compaction.running) return;
+                if (effectiveCompacting) return;
                 setCompacting(true);
                 setCompactError("");
                 try {
-                    await executeSessionCompaction(sessionId);
+                    await executeSessionCompaction(sessionId, compaction.operation);
                     setRefresh(v => v + 1);
                 } catch (err) {
                     setCompactError(String(err && err.message || err));
@@ -1499,7 +1533,7 @@
                         variant: "popover",
                         onSelectSection: key => openFullAnalysis(key),
                         onCompact: handleCompact,
-                        compacting: compacting || compaction.running,
+                        compacting: effectiveCompacting,
                         onOpenFull: () => openFullAnalysis(""),
                         onClose: () => setDesktopAnchor(null)
                     })
@@ -1550,7 +1584,7 @@
                                     variant: "sheet",
                                     onSelectSection: key => openSheetDetail(key),
                                     onCompact: handleCompact,
-                                    compacting: compacting || compaction.running,
+                                    compacting: effectiveCompacting,
                                     onClose: () => setSheetState({ open: false, view: "overview", detailKey: "" })
                                 })
                                 : h("div", { className: "dsh-ctx-card is-sheet" },
@@ -1563,9 +1597,9 @@
                             h("button", {
                                 type: "button",
                                 className: "dsh-ctx-action-btn",
-                                disabled: compacting || compaction.running,
+                                disabled: effectiveCompacting,
                                 onClick: handleCompact
-                            }, compacting || compaction.running ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
+                            }, effectiveCompacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")),
                             focusKey
                                 ? h("button", {
                                     type: "button",

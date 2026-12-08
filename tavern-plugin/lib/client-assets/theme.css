@@ -1333,10 +1333,10 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
    Tooltips (host DshUi.Tooltip uses opaque dark --dsw-alias-tooltip-bg + white --dsw-alias-tooltip-label;
    .dsh-ctx-tip is dark; .fork-help-tip-body and .dsh-polish-tip paint their own opaque Canvas base)
    must NOT receive the light menu background-image, otherwise light mode turns them white-on-white. */
-:is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) {
+:is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [role="dialog"][style*="--dsh-context-"], [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) {
   background-image: linear-gradient(var(--dsw-specific-menu, transparent), var(--dsw-specific-menu, transparent)), linear-gradient(Canvas, Canvas);
 }
-body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) { color-scheme: dark; }
+body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [role="dialog"][style*="--dsh-context-"], [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) { color-scheme: dark; }
 /* Folding: section chevrons, folded roster cards, portrait groups */
 .fork-bubble-settings .fork-section-fold, .fork-bubble-settings .fork-card-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px 0 -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
 .fork-bubble-settings .fork-card-fold { width: 28px; height: 28px; margin: 0; }

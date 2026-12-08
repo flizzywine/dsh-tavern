@@ -151,15 +151,51 @@ function LatestReplyActions(props) {
 // ---------------------------------------------------------------------------
 // joint progress belongs to the button; only native foreground
 // compaction owns a history divider. Keep dismissible failures below the story.
+const COMPACTION_TERMINAL_STATUSES = new Set(["completed", "partial", "failed", "deferred"]);
 const compactionRuns = (function () {
     const runs = new Map(), listeners = new Set();
+    let nextToken = 0;
     function emit() { listeners.forEach(function (fn) { fn(); }); }
     return {
         subscribe(fn) { listeners.add(fn); return function () { listeners.delete(fn); }; },
         get(sessionId) { return runs.get(sessionId) || null; },
-        set(sessionId, value) { if (value) runs.set(sessionId, value); else runs.delete(sessionId); emit(); }
+        set(sessionId, value) { if (value) runs.set(sessionId, value); else runs.delete(sessionId); emit(); },
+        start(sessionId, currentOperation) {
+            const token = ++nextToken;
+            const previousOperationId = currentOperation && currentOperation.id ? String(currentOperation.id) : null;
+            const previousStatus = currentOperation && currentOperation.status ? String(currentOperation.status) : null;
+            runs.set(sessionId, {
+                phase: "running",
+                token: token,
+                startedAt: Date.now(),
+                previousOperationId: previousOperationId,
+                previousStatus: previousStatus,
+                sawServerRunning: previousStatus === "running"
+            });
+            emit();
+            return token;
+        },
+        finish(sessionId, token, nextValue) {
+            const current = runs.get(sessionId);
+            if (!current || (token !== undefined && token !== null && current.token !== token)) return false;
+            if (nextValue) runs.set(sessionId, nextValue); else runs.delete(sessionId);
+            emit();
+            return true;
+        }
     };
 })();
+function isServerCompactionSettled(local, operation) {
+    if (!local || local.phase !== "running") return false;
+    if (operation && operation.status === "running") return false;
+    if (operation && COMPACTION_TERMINAL_STATUSES.has(operation.status)) {
+        if (local.sawServerRunning || local.previousStatus === "running") return true;
+        const operationId = operation.id ? String(operation.id) : null;
+        if (operationId && operationId !== local.previousOperationId) return true;
+        if (Number(operation.completedAt) > 0 && Number(local.startedAt) > 0 && Number(operation.completedAt) >= Number(local.startedAt)) return true;
+        return false;
+    }
+    return Boolean(!operation && local.sawServerRunning);
+}
 
 // The native command outcome is diagnostic prose, not player copy. Keep the
 // successful checkpoint available without exposing raw failure diagnostics.
@@ -220,8 +256,32 @@ function useCompactionState(sessionId, paths) {
     const local = React.useSyncExternalStore(compactionRuns.subscribe, function () { return compactionRuns.get(sessionId); });
     const live = useLiveTavernView(sessionId, "compaction:" + String(local && local.phase || ""), paths);
     const state = live.view && live.view.contextCompaction || null;
-    return { local: local, live: live, state: state, operation: state && state.operation,
-        running: Boolean(local && local.phase === "running" || state && state.operation && state.operation.status === "running") };
+    const operation = state && state.operation || null;
+    const serverRunning = Boolean(operation && operation.status === "running");
+    const localRunning = Boolean(local && local.phase === "running");
+    const settled = localRunning && isServerCompactionSettled(local, operation);
+    React.useEffect(function () {
+        if (!sessionId || !localRunning) return;
+        if (serverRunning && !local.sawServerRunning) {
+            compactionRuns.set(sessionId, Object.assign({}, local, {
+                sawServerRunning: true,
+                observedOperationId: operation && operation.id ? String(operation.id) : null
+            }));
+            return;
+        }
+        if (settled) {
+            if (typeof compactionRuns.finish === "function" && local.token !== undefined) compactionRuns.finish(sessionId, local.token, null);
+            else compactionRuns.set(sessionId, null);
+        }
+    }, [sessionId, local, localRunning, serverRunning, settled, operation && operation.id]);
+    return {
+        local: settled ? null : local,
+        live: live,
+        state: state,
+        operation: operation,
+        settled: settled,
+        running: Boolean(serverRunning || (localRunning && !settled))
+    };
 }
 function CompactionLine(props) {
     const h = React.createElement;

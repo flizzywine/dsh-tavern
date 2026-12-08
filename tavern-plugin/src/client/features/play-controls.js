@@ -207,13 +207,16 @@
 				const running = props.useSession(function (snapshot) { return snapshot.running; });
 				// all button instances share foreground + background progress.
 				const compaction = useCompactionState(props.sessionId);
-				const compacting = busy || compaction.running;
+				const compacting = compaction.running || (busy && !compaction.settled);
+				React.useEffect(function () {
+					if (busy && compaction.settled) setBusy(false);
+				}, [busy, compaction.settled]);
 				async function compactContext() {
 					if (compacting || running) return;
 					setBusy(true);
 					setResultLabel("");
 					setResultTitle("");
-					compactionRuns.set(props.sessionId, { phase: "running" }); // joint toolbar progress
+					const runToken = compactionRuns.start(props.sessionId, compaction.operation); // joint toolbar progress
 					try {
                         const response = await rpc("runCompaction", {}, props.sessionId);
                         const operation = response.result;
@@ -221,8 +224,8 @@
                         setResultTitle(compactionProgressTitle(operation));
                         if (operation.status !== "completed") throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.ea586400", { p0: compactionProgressTitle(operation) }) : ("上下文压缩未全部完成。" + compactionProgressTitle(operation))));
                         setResultLabel(operation.backgroundSessionId ? (globalThis.__dshTavernT?.("playControls.88d3eed0") ?? "前台和后台已压缩") : (globalThis.__dshTavernT?.("playControls.1fec6eab") ?? "前台已压缩"));
-						compactionRuns.set(props.sessionId, null);
-					} catch (err) { compactionRuns.set(props.sessionId, { phase: "failed", message: String(err && err.message || err) }); }
+						compactionRuns.finish(props.sessionId, runToken, null);
+					} catch (err) { compactionRuns.finish(props.sessionId, runToken, { phase: "failed", message: String(err && err.message || err) }); }
 					finally { setBusy(false); liveTavernView.invalidate(props.sessionId); }
 				}
 				const progress = compactionProgressTitle(compaction.operation);
@@ -1725,7 +1728,7 @@
 				function (props) { return React.createElement(React.Fragment, null, React.createElement(RegenPanel, props), React.createElement(BodyEditPanel, props)); }
 			)), "dsh-tavern: regen body panel");
 		}
-		return Object.freeze({ register: register, RollbackToTurnButton: TavernRollbackToTurnButton, TurnReceiptButton, LatestReplyActions, TurnMenu, useCompactionState, compactionProgressTitle });
+		return Object.freeze({ register: register, RollbackToTurnButton: TavernRollbackToTurnButton, TurnReceiptButton, LatestReplyActions, TurnMenu, compactionRuns, useCompactionState, compactionProgressTitle });
 		}
 		const playControlsFeature = createPlayControlsFeatureModule();
 		const assistantRendererFeature = createTavernAssistantRendererFeatureModule();
