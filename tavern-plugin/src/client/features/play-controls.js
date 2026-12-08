@@ -1630,12 +1630,6 @@
 					return React.createElement(TavernStatusTab, { sessions: ctx.sessions, uiConversation: uiConversation, sessionId: props.scope.sessionId, executeSlash: executeSlash, openStyleTab: function (type, meta) { openTavernSidebarTab(ctx, { type: type, meta: meta }, { sessionId: props.scope.sessionId }); } });
 				}
 			}), "dsh-tavern: Better Sidebar status tab");
-			ctx.effect(() => registerTab(ctx.betterSidebar, { id: "dsh-tavern:background-tasks", title: (globalThis.__dshTavernT?.("common.a69c7932") ?? "后台任务"), order: 7, single: true, keepMounted: false,
-				component: props => React.createElement(TavernBackgroundTasksTab, { sessionId: props.scope.sessionId,
-                    openAgent: async id => {
-                        try { await createSessionCompat(ctx.sessions, ctx.get("uiWorkspace")).open(id); }
-                        catch (error) { tavernErrorHub.report((globalThis.__dshTavernT?.("playControls.0dda3021") ?? "打开后台子智能体"), error); }
-                    } }) }), "dsh-tavern: background tasks tab");
 			ctx.effect(() => slots.inject("conversation.chat.assistant-actions", () => slots.register(
 				{ name: "conversation.chat.assistant-actions", id: "dsh-tavern-rollback-to", order: 19, inject: function (sessionId) { return { sessionId: sessionId }; } },
 				TavernRollbackToAction

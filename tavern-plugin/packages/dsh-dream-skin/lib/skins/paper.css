@@ -1626,7 +1626,6 @@ button[aria-label*="子智能体"]::before {
   .dsh-tavern-preset-row,
   .dsh-tavern-preset-entry,
   .dsh-tavern-resource-row,
-  .dsh-tavern-background-run,
   .dsh-tavern-character-design
 ) {
   border-radius: var(--r-md) !important;
@@ -1796,8 +1795,6 @@ button[aria-label*="子智能体"]::before {
 }
 .dsh-tavern-status-dashboard .dsh-tavern-guide-section > .dsh-tavern-status-label { justify-content: flex-start !important; }
 .dsh-tavern-status-dashboard .dsh-tavern-guide-caption { margin-left: auto; }
-/* 后台任务页里的「进行中 / 最近完成」是卡内分组标题，不加徽章 */
-.dsh-tavern-status-dashboard.dsh-tavern-background-tasks .dsh-tavern-status-section > .dsh-tavern-status-label::before { content: none !important; }
 /* 默认徽章（兜底：还没单独配图标的卡） */
 .dsh-tavern-status-dashboard .dsh-tavern-status-section > .dsh-tavern-status-label::before,
 .dsh-tavern-status-dashboard .dsh-tavern-character-design-head .dsh-tavern-status-label::before {
