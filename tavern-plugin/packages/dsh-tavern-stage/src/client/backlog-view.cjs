@@ -460,14 +460,14 @@ function GalBacklog(props) {
             : [column, h(React.Fragment, { key: "face" }, face), h("div", { key: "body", className: "fork-gal-backlog-body" }, nameRow, text)]);
     }
     return h("div", { "data-leaving": props.leaving || undefined, inert: props.leaving || undefined, className: "fork-gal-backlog" + (props.quote ? " is-quoted" : "") + (clip.on ? " is-clipping" : "") + (clip.on || clip.job ? " has-clip-bar" : ""), role: "dialog", "aria-modal": "true", "aria-label": (globalThis.__dshTavernT?.("common.9d53d63b") ?? "履历"),
-        "data-bl-layout": looks.layout, "data-bl-anchor": looks.anchor || undefined, "data-bl-close": looks.close, "data-bl-metrics": looks.metrics || undefined, style: looks.style,
+        "data-bl-layout": looks.layout, "data-bl-lease": props.lease ? "" : undefined, "data-bl-anchor": looks.anchor || undefined, "data-bl-close": looks.close, "data-bl-metrics": looks.metrics || undefined, style: looks.style,
         onClick: event => event.stopPropagation(),
         // A touch long press is the export start, not a close; in export mode right click (and Esc, clip-export.js) leave the mode first.
         onContextMenu: event => { event.preventDefault(); event.stopPropagation(); if (press.current.type === "touch" || press.current.type === "pen") return; if (clip.on) clip.close(); else props.onClose(); },
         // In export mode the wheel only scrolls (a drag to the end must not close the sheet).
         onWheel: clip.on ? event => event.stopPropagation() : onWheel },
         // art.backlog.decor: the skin's still or looping pictures over the sheet (theme.css 「art backlog decor」 draws them wide only).
-        looks.decor ? h("div", { className: "fork-gal-backlog-decor", "data-fk-layer": "", "aria-hidden": true }, looks.decor.map((motion, index) => h("i", { key: index, "data-motion": motion || undefined,
+        looks.decor ? h("div", { className: "fork-gal-backlog-decor", "data-fk-layer": "", "aria-hidden": true }, looks.decor.map((item, index) => h("i", { key: index, "data-motion": item.motion || undefined, "data-turn": item.turn || undefined,
             style: Object.fromEntries(["img", "x", "y", "w", "h", "period", "delay"].map(key => ["--bd-" + key, "var(--art-bl-decor-" + index + "-" + key + ")"])) }))) : null,
         // art.backlog.turn: the current turn's number on the sheet (a folio); the digits' count sizes a long number down (theme.css 「art backlog turn」).
         props.turn && !props.lease ? h("p", { className: "fork-gal-backlog-folio", style: { "--bl-turn-digits": String(props.turn).length } },

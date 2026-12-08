@@ -2382,6 +2382,40 @@
         }
        }
       },
+      "hidden": {
+       "type": "object",
+       "description": "The 隐藏信息 toggle of a game's 履历 (the private roles and choices) drawn as the skin's own image like help and clip, its top-left at x, y on the design screen at scale design px per image px; focus = under the pointer and keyboard focus, on = while the information is hidden. Omitted = a plain round button in the shared group.",
+       "additionalProperties": false,
+       "required": [
+        "image",
+        "x",
+        "y"
+       ],
+       "properties": {
+        "image": {
+         "$ref": "#/$defs/image"
+        },
+        "focus": {
+         "$ref": "#/$defs/image"
+        },
+        "on": {
+         "$ref": "#/$defs/image"
+        },
+        "scale": {
+         "$ref": "#/$defs/artScale"
+        },
+        "x": {
+         "type": "number",
+         "minimum": -4096,
+         "maximum": 4096
+        },
+        "y": {
+         "type": "number",
+         "minimum": -4096,
+         "maximum": 4096
+        }
+       }
+      },
       "turn": {
        "type": "object",
        "description": "The current turn's number (the turn the 第 N 轮 · 本轮 rule marks) drawn in the box x, y, w, h (design px), centred, at font design px in ink (default the screen's ink); a number too long for w at that size is set smaller to keep inside it. Nothing while the log shows no turn (a borrowed scene).",
@@ -2453,6 +2487,10 @@
           "type": "number",
           "minimum": -4096,
           "maximum": 4096
+         },
+         "turn": {
+          "type": "boolean",
+          "description": "true: the seal behind the turn's number; a game's 履历 shows no turn number, so it leaves the seal out."
          },
          "motion": {
           "type": "object",
