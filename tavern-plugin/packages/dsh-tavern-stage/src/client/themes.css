@@ -6890,7 +6890,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-popover:is(.fork-font-pop.is-stage.is-rows, .fork-gal-skin-pop)[data-fk-cs-list~="lmark"] :is(.fork-font-option-check, .fork-gal-skin-option-check) > * { display: none; }
 /* ---------- end picker lists ---------- */
 /* ==== end stage skin: config surface ==== */
-/* a plugin's own settings page that threw (config-screen.cjs): one line in its place, the rest of CONFIG unharmed */
+/* a leasing game's own settings page that threw (config-screen.cjs): one line in its place, the rest of CONFIG unharmed */
 .fork-gal-config .fork-gal-config-error { margin: 0; color: var(--gal-ui-ink-2); }
 /* A CONFIG row's dropdown (the shared InlineField menu: a select item, a segmented row of more than 6) portals to body; lift the open one above the fullscreen stage. */
 body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inline-pop[data-floating] { z-index: 2147483001; }
