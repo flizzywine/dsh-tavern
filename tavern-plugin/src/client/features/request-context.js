@@ -1399,18 +1399,33 @@
                 syncBootTriggerVisual(sessionId, summary);
             }, [sessionId, summary]);
 
-            // 桌面端捕获点击原生 .JObwrW_trigger，改为弹出 426px Magpie 浮层
+            const NATIVE_CONTEXT_TRIGGER_SELECTOR = [
+                '[data-composer-dock] [style*="--dsh-context-"] button',
+                '[data-composer-dock] button[aria-haspopup="dialog"][aria-label*="上下文"]',
+                '[data-composer-dock] button[aria-haspopup="dialog"][aria-label*="Context" i]',
+                '[data-composer-dock] button[aria-label*="上下文"]',
+                '[data-composer-dock] .JObwrW_trigger',
+                '[data-composer-dock] [data-composer-stat="context"]'
+            ].join(", ");
+
+            // 捕获点击原生上下文计量按钮（不依赖 CSS Module hash），桌面弹出 426px 浮层、窄屏弹出 Bottom Sheet
             React.useEffect(() => {
                 if (typeof document === "undefined") return;
                 function onDocClick(event) {
-                    if (window.innerWidth < 1024) return;
                     const trigger = event.target && typeof event.target.closest === "function"
-                        ? event.target.closest("[data-composer-dock] .JObwrW_trigger")
+                        ? event.target.closest(NATIVE_CONTEXT_TRIGGER_SELECTOR)
                         : null;
                     if (!trigger) return;
                     event.preventDefault();
                     if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
                     event.stopPropagation();
+                    if (window.innerWidth < 1024) {
+                        setDesktopAnchor(null);
+                        setCompactError("");
+                        setSheetState({ open: true, view: "overview", detailKey: "" });
+                        setRefresh(v => v + 1);
+                        return;
+                    }
                     setDesktopAnchor(prev => {
                         if (prev) return null;
                         const rect = trigger.getBoundingClientRect();
@@ -1453,7 +1468,7 @@
                 function onDocMouseDown(event) {
                     if (!desktopAnchor || !popoverRef.current) return;
                     if (popoverRef.current.contains(event.target)) return;
-                    if (event.target && typeof event.target.closest === "function" && event.target.closest("[data-composer-dock] .JObwrW_trigger")) return;
+                    if (event.target && typeof event.target.closest === "function" && event.target.closest(NATIVE_CONTEXT_TRIGGER_SELECTOR)) return;
                     setDesktopAnchor(null);
                 }
                 document.addEventListener("keydown", onKeyDown);

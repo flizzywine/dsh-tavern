@@ -111,7 +111,7 @@ export function generationStreamModeBootScript() {
   function resolveTriggerVisualForDock(dock) {
     if (contextVisual.triggerState) return contextVisual.triggerState
     if (!dock) return null
-    const triggerEl = dock.querySelector('.JObwrW_trigger, button[aria-label*="上下文"], [data-composer-stat="context"]')
+    const triggerEl = dock.querySelector('[style*="--dsh-context-"] button, .JObwrW_trigger, button[aria-label*="上下文"], button[aria-label*="Context" i], [data-composer-stat="context"]')
     const pctText = triggerEl ? (triggerEl.textContent || triggerEl.getAttribute('aria-label') || '') : ''
     const pctMatch = pctText.match(/(\\d+(?:\\.\\d+)?)\\s*%/)
     const percent = pctMatch ? Math.max(0, Math.min(100, Math.round(Number(pctMatch[1])))) : null

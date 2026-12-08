@@ -160,3 +160,26 @@ test('theme.css 为宿主上下文悬浮窗补齐半透明皮肤下的不透明�
   const matches = themeCssSource.match(/\[role="dialog"\]\[style\*="--dsh-context-"\]/g) || []
   assert.equal(matches.length, 2, '浅色衬底规则与深色 color-scheme 规则都应覆盖上下文悬浮窗')
 })
+
+test('桌面与窄屏上下文触发器拦截不依赖旧 CSS Module hash，可命中 DSH 0.2.2 X0HXfW_trigger 与英文标签', () => {
+  const requestContextSource = readFileSync(new URL('../tavern-plugin/src/client/features/request-context.js', import.meta.url), 'utf8')
+  const match = requestContextSource.match(/const NATIVE_CONTEXT_TRIGGER_SELECTOR = \[([\s\S]*?)\]\.join\(", "\);/)
+  assert.ok(match, 'request-context.js 应定义 NATIVE_CONTEXT_TRIGGER_SELECTOR')
+  const selector = vm.runInNewContext('[' + match[1] + '].join(", ")')
+  const dom = new JSDOM(`<!doctype html><html><body>
+    <div data-composer-dock>
+      <span style="anchor-name: --dsh-context-r1;" class="X0HXfW_root">
+        <button type="button" class="X0HXfW_trigger" aria-label="上下文已用 10%" aria-haspopup="dialog"><span>10%</span></button>
+      </span>
+      <span class="other_root">
+        <button type="button" class="other_trigger" aria-label="Context used 10%" aria-haspopup="dialog"><span>10%</span></button>
+      </span>
+    </div>
+  </body></html>`)
+  const zhBtn = dom.window.document.querySelector('.X0HXfW_trigger')
+  const zhSpan = zhBtn.querySelector('span')
+  const enBtn = dom.window.document.querySelector('.other_trigger')
+  assert.equal(zhSpan.closest(selector), zhBtn)
+  assert.equal(enBtn.closest(selector), enBtn)
+  dom.window.close()
+})
