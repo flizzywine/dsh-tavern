@@ -461,6 +461,20 @@ ctx.tavernUi.registerPanel({ id: 'memory', title: '记忆', render: ({ gameId, v
 - `render` 收到当前侧栏对应的 `gameId`，返回 React 元素；没有打开游戏时，Tavern 显示提示，不调用 `render`。
 - 面板出错时只显示一行错误，不影响侧栏其他页。插件卸载时面板自动移除。
 
+## `registerStageSettings({ id, title, render })`
+
+在舞台设置（Esc › 设置）里加一页插件自己的设置，排在舞台的「声音 / 文字 / 画面 / 模组」之后，标签文字是 `title`（如「狼人杀」）。放玩家在游戏中随时会改的设置，比如 AI 玩家用的模型。随卡插件只在这张卡的局里有这一页；插件卸载时这一页自动移除。不支持的旧宿主没有这个方法，调用前先检查 `typeof ctx.tavernUi.registerStageSettings === 'function'`。
+
+```js
+ctx.tavernUi.registerStageSettings({ id: 'game', title: '狼人杀', render: ({ gameId, Items }) =>
+  h(Items, { sections: [{ id: 'ai', title: 'AI 玩家', items: [{ key: 'model', type: 'select', label: '模型', value, choices, onChange: setModel }] }] }) })
+```
+
+- `id` 用小写字母、数字、点、下划线和连字符；`title` 1–12 字；`render` 是 React 组件，参数无效时抛出 `TypeError`，同一插件重复的 `id` 抛错。
+- `render` 收到 `gameId`（舞台上这一局）、`compact`（窄屏排布）和 `Items`：舞台共享的设置行，`h(Items, { sections: [{ id, title, help?, items: [{ key, type, label, value, onChange(value), help?, disabled?, ... }] }] })`。`type` 为 `toggle`、`slider`（`min`、`max`、`step`、`unit?`、`ends?`）、`segmented`（超过 6 项画成下拉）、`select`（`choices: [{ value, label, group? }]`，`group` 是下拉里的分组小标题）或 `text`。外观跟着皮肤的设置界面走，插件不写控件样式。
+- 值和保存都由插件自己管（自己的状态、`callHost` 或游戏的 `advance`），舞台不存任何值；返回 `null` 时这一页是空的。
+- 这一页出错时只显示一行出错提示，设置的其余页照常。
+
 ## `registerStartGroup({ title, tabs })`（第 2 版）
 
 把插件自己的几个侧栏页归成一组，显示在侧栏开始页（点「＋」看到的那一页）。不声明时，`registerPanel` 的面板在「插件」组，直接用 DSH `betterSidebar.registerTab` 注册的页在「其他」组。

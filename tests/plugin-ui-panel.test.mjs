@@ -493,6 +493,36 @@ test('状态分节与正文视图：注册校验；正文视图拿到 Tavern 自
   assert.equal(after.children[0].type(after.children[0].props), '附加正文')
 })
 
+test('舞台设置页 registerStageSettings：注册校验；只列出这局可用插件的页，按注册顺序；页在插件自己的边界里拿到 gameId、compact 和 Items；卸载后移除', () => {
+  const ui = loadWith({})
+  const owner = name => { const plugin = { ctx: { fiber: { name } } }; Object.setPrototypeOf(plugin, ui.service); return plugin }
+  const card = owner('dsh-card-werewolf'), other = owner('dsh-card-other')
+  const render = props => 'page:' + props.gameId + ':' + props.compact + ':' + props.Items
+  const stop = card.registerStageSettings({ id: 'game', title: ' 狼人杀 ', render })
+  other.registerStageSettings({ id: 'game', title: '别的卡', render() {} })
+  assert.throws(() => card.registerStageSettings({ id: 'game', title: '重复', render() {} }), /已注册/)
+  assert.throws(() => card.registerStageSettings({ id: 'Bad', title: 'x', render() {} }), /id/)
+  assert.throws(() => card.registerStageSettings({ id: 'x', title: '一二三四五六七八九十一二三', render() {} }), /title/)
+  assert.throws(() => card.registerStageSettings({ id: 'x', title: 'x' }), /render/)
+
+  const start = source.indexOf('function useTavernStagePluginSettings')
+  const code = source.slice(start, source.indexOf('async function findTavernStagePluginPanel', start))
+  const h = (type, props, ...children) => ({ type, props, children: children.flat() })
+  const view = vm.runInNewContext(code + '; ({ useTavernStagePluginSettings, TavernStagePluginSettings })', {
+    React: { createElement: h }, useTavernUiExtensions() {}, tavernUiExtensions: ui, tavernPluginBoundary: () => 'Boundary',
+    tavernPluginAllowed: (plugin, gameId) => plugin === 'dsh-card-werewolf' && gameId === 'wolf-game'
+  })
+  assert.deepEqual(JSON.parse(JSON.stringify(view.useTavernStagePluginSettings('wolf-game'))), [{ key: 'dsh-card-werewolf:game', title: '狼人杀' }])
+  assert.deepEqual(JSON.parse(JSON.stringify(view.useTavernStagePluginSettings('story-game'))), [], '别的局没有这张卡的页')
+  const page = view.TavernStagePluginSettings({ sessionId: 'wolf-game', pageKey: 'dsh-card-werewolf:game', compact: true, Items: 'Items', fallback: 'broke' })
+  assert.equal(page.type, 'Boundary')
+  assert.equal(page.props.owner, 'dsh-card-werewolf')
+  assert.equal(page.props.fallback, 'broke')
+  assert.equal(page.children[0].type(page.children[0].props), 'page:wolf-game:true:Items')
+  assert.equal(view.TavernStagePluginSettings({ sessionId: 'story-game', pageKey: 'dsh-card-werewolf:game' }), null)
+  stop()
+  assert.deepEqual(JSON.parse(JSON.stringify(view.useTavernStagePluginSettings('wolf-game'))), [])
+})
 test('消息按钮：when 拿得到这条消息的正文，可以只在合适的消息下显示', () => {
   const start = source.indexOf('function TavernPluginActionButtons(props)')
   const code = source.slice(start, source.indexOf('function TavernPluginComposerActions(', start))

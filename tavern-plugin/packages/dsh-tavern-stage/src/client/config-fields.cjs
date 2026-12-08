@@ -75,12 +75,12 @@ function GalConfigCycler(props) {
         "aria-valuenow": at + 1, "aria-valuetext": words, "aria-disabled": props.disabled || undefined, onKeyDown: keys, onClick: click },
         h("i", { className: "fork-gal-config-cycler-step", "data-to": "prev", "aria-hidden": true }), h("b", null, words), h("i", { className: "fork-gal-config-cycler-step", "data-to": "next", "aria-hidden": true }));
 }
-// A multi-way choice: the shared Segmented (≤ 6 choices), a menu (more), or the cycler when the surface draws one.
+// A multi-way choice: the shared Segmented (≤ 6 choices), a menu (more; an option's third entry is its group heading), or the cycler when the surface draws one.
 // look (optional): the look the caller draws it in (a toggle's own radio), else the surface's segmented look.
 function GalConfigChoice(props) {
     const surface = useGalConfigLook("segmented"), look = props.look || surface;
     if (look === "cycler") return React.createElement(GalConfigCycler, props);
-    if (props.menu) return React.createElement(InlineField, { kind: "menu", label: props.label, hideLabel: true, value: props.value, disabled: props.disabled, options: props.options.map(([value, label]) => ({ value, label })), onCommit: props.onChange });
+    if (props.menu) return React.createElement(InlineField, { kind: "menu", label: props.label, hideLabel: true, value: props.value, disabled: props.disabled, options: props.options.map(([value, label, group]) => ({ value, label, group })), onCommit: props.onChange });
     const keys = event => { if (["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"].includes(event.key)) forkUiSfx.play("move"); };
     const { menu, look: own, ...rest } = props;
     return React.createElement(Segmented, { ...rest, base: "fork-gal-config-seg", className: look === "radio" ? "is-radio" : undefined, onKeyDown: keys });
@@ -143,7 +143,7 @@ function galConfigItem(item) {
     const commit = item.onCommit || change, choices = item.choices || [], unit = item.unit ? " " + item.unit : "";
     let control;
     if (kind === "toggle") control = h(GalConfigSwitch, { label, checked: item.value === true, disabled: item.disabled, onChange: change });
-    else if (kind === "segmented" || kind === "select") control = h(GalConfigChoice, { label, value: item.value, disabled: item.disabled, options: choices.map(c => [c.value, c.label]), onChange: change, menu: kind === "select" });
+    else if (kind === "segmented" || kind === "select") control = h(GalConfigChoice, { label, value: item.value, disabled: item.disabled, options: choices.map(c => kind === "select" ? [c.value, c.label, c.group] : [c.value, c.label]), onChange: change, menu: kind === "select" });
     else if (kind === "slider") {
         const value = Number(item.value), words = String(value) + unit;
         control = galConfigSlider(item.ends || [String(item.min), String(item.max)], { min: item.min, max: item.max, step: item.step, value, label, valueText: words, output: words, disabled: item.disabled, onChange: change, onCommit: commit }, undefined, !item.ends);

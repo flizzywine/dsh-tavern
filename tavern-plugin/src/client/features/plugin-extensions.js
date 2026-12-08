@@ -20,6 +20,7 @@
 			const startGroups = [];
 			const cardListViews = [];
 			const statusSections = [];
+			const stageSettings = [];
 			const turnViews = [];
 			const illustrators = [];
 			const replyPresenters = [];
@@ -1060,6 +1061,18 @@
 						return addTo(statusSections, entry);
 					}, "tavernUi.registerStatusSection()");
 				},
+				// A page of the plugin's own in the stage's 设置 (CONFIG), after the stage's own tabs; a card's plugin shows it only in that card's games.
+				registerStageSettings(input) {
+					if (!input || typeof input.id !== "string" || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(input.id)) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.cbd54028") ?? "registerStageSettings 的 id 只能用小写字母、数字、点、下划线和连字符"));
+					if (typeof input.title !== "string" || !input.title.trim() || input.title.trim().length > 12) throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.c2c49c1e") ?? "registerStageSettings 需要 1–12 字的 title"));
+					if (typeof input.render !== "function") throw new TypeError((globalThis.__dshTavernT?.("pluginExtensions.3719aa5d") ?? "registerStageSettings 需要 render 函数"));
+					const owner = ownerOf(this);
+					const entry = { key: owner + ":" + input.id, owner: owner, title: input.title.trim(), render: input.render };
+					return owned(this, function () {
+						if (stageSettings.some(function (page) { return page.key === entry.key; })) throw new Error((globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.76378297", { p0: input.id }) : ("舞台设置页 " + input.id + " 已注册")));
+						return addTo(stageSettings, entry);
+					}, "tavernUi.registerStageSettings()");
+				},
 				// Another look for a whole turn's story text (bubbles, a script layout): the view gets Tavern's
 				// own rendering as children and may wrap it; Tavern's own is used when it fails or returns null.
 				registerTurnView(input) {
@@ -1173,6 +1186,7 @@
 				composerActions: function () { return composerActions.slice(); },
 				cardListViews: function () { return cardListViews.slice(); },
 				statusSections: function () { return statusSections.slice(); },
+				stageSettings: function () { return stageSettings.slice(); },
 				turnViews: function () { return turnViews.slice(); },
 				// The latest registered illustrator handling `kind`; without a kind, the latest one that can draw.
 				illustrator: function (kind) { for (let index = illustrators.length - 1; index >= 0; index -= 1) if (kind === undefined ? illustrators[index].draw : illustrators[index].kinds.indexOf(kind) >= 0) return illustrators[index]; return null; },
@@ -1329,6 +1343,19 @@
 			return h(tavernPluginBoundary(), {
 				owner: panel.owner, fallback: h("p", { role: "alert" }, (globalThis.__dshTavernT?.("pluginExtensions.e9f6e3ad") ?? "插件面板加载失败。"))
 			}, h(panel.render, { gameId: sessionId, visible: true, stagePageId, stage, ...(panel.stageReader && reader ? {reader, entryAnchor} : {}) }));
+		}
+		// The plugins' pages of the stage's 设置 for this game (registerStageSettings), in registration order: [{ key, title }].
+		function useTavernStagePluginSettings(sessionId) {
+			useTavernUiExtensions();
+			return tavernUiExtensions.stageSettings().filter(function (page) { return tavernPluginAllowed(page.owner, sessionId); }).map(function (page) { return { key: page.key, title: page.title }; });
+		}
+		// One of them: render({ gameId, compact, Items }) inside the plugin's own boundary; fallback is the stage's error line.
+		function TavernStagePluginSettings({ sessionId, pageKey, compact, Items, fallback }) {
+			useTavernUiExtensions();
+			const page = tavernUiExtensions.stageSettings().find(function (entry) { return entry.key === pageKey && tavernPluginAllowed(entry.owner, sessionId); });
+			if (!page) return null;
+			return React.createElement(tavernPluginBoundary(), { key: page.key + ":" + sessionId, owner: page.owner, fallback: fallback },
+				React.createElement(page.render, { gameId: sessionId, compact: compact, Items: Items }));
 		}
 		async function findTavernStagePluginPanel(sessionId, plugin, id) {
 			await tavernCardPluginScopes.load();

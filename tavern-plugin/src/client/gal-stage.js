@@ -225,7 +225,8 @@ function bindStageViews(createViews) {
         configAppearance:{getComputedStyle, rpc, cards:bubbleStore, reading:stageReading, quality:stageQuality, sounds:forkUiSfx, FloatingPanel, Icon, Spinner, ResetButton},
         configText:{reading:stageReading, limits:STAGE_READING_LIMITS, defaults:STAGE_READING_DEFAULTS, scale:STAGE_TEXT_SCALE, scaleOf:stageTextScaleOf, fonts:tavernFonts, clock:forkForeground, autoDelay:galAutoDelay},
         fontPicker:{Icon, FloatingPanel, fonts:tavernFonts},
-        configScreen:{matchMedia, rpc, sections:STAGE_CONFIG_SECTIONS, useSounds:useForkUiSfxControls, sounds:forkUiSfx, Icon, },
+        // pluginPages: the plugins' own 设置 pages of a game (registerStageSettings), PluginPage draws one in the plugin's boundary
+        configScreen:{matchMedia, rpc, sections:STAGE_CONFIG_SECTIONS, useSounds:useForkUiSfxControls, sounds:forkUiSfx, Icon, usePluginPages:useTavernStagePluginSettings, PluginPage:TavernStagePluginSettings},
         configFields:{HelpTip, Segmented, Slider, ResetButton, InlineField, sounds:forkUiSfx, classify:type=>type===GalConfigSwitch?"toggle":null},
         phoneLayout:{storage:(() => {try {return localStorage;} catch (_) {return null;}})(), width:()=>innerWidth, ResetButton, sections:STAGE_CONFIG_SECTIONS},
         cg:{ResizeObserver, clock:forkForeground, consumer:createCgConsumer, paint:cgPaintFrame, policy:cgMotionPolicy, rpc},

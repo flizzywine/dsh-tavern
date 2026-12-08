@@ -1,4 +1,4 @@
-function createStageConfigScreen({React:react, window, document, matchMedia, rpc, sections:STAGE_CONFIG_SECTIONS, useSounds:useForkUiSfxControls, sounds:forkUiSfx, Icon, Sound:GalConfigSound, Text:GalConfigText, Appearance:GalConfigScreenTab, Looks:GalConfigLooks}) {
+function createStageConfigScreen({React:react, window, document, matchMedia, rpc, sections:STAGE_CONFIG_SECTIONS, useSounds:useForkUiSfxControls, sounds:forkUiSfx, Icon, Sound:GalConfigSound, Text:GalConfigText, Appearance:GalConfigScreenTab, Looks:GalConfigLooks, Items:GalConfigItems, usePluginPages = () => [], PluginPage}) {
 let disposed=false;
 const cleanups=new Set();
 const React={...react,useEffect(setup,deps){react.useEffect(()=>{
@@ -28,6 +28,9 @@ function useStageMods(sessionId) {
 }
 const GAL_CONFIG_TABS = [["sound", (globalThis.__dshTavernT?.("common.ab9ff81d") ?? "声音")], ["text", (globalThis.__dshTavernT?.("dataPicker.f4d3dab8") ?? "文字")], ["screen", (globalThis.__dshTavernT?.("stageConfigScreen.bfffd007") ?? "画面")]];
 const GAL_CONFIG_MODS_TAB = ["mods", (globalThis.__dshTavernT?.("common.da121cbc") ?? "模组")];
+// Plugins' own pages (tavernUi.registerStageSettings, plugin-api-ui.md): one tab each after the stage's, titled by the plugin;
+// a card's plugin has its page only in that card's games. Tab ids are "plugin:" + the page key.
+const GAL_CONFIG_PLUGIN_TAB = "plugin:";
 // nav.lead line (§18 N32): what each tab holds, one line under the tabs; the 模组 tab of one mod says the mod's own (its
 // section's desc).
 const GAL_CONFIG_LEADS = { sound: (globalThis.__dshTavernT?.("stageConfigScreen.8bd7c356") ?? "音量与配音。"), text: (globalThis.__dshTavernT?.("stageConfigScreen.8634c942") ?? "阅读节奏与字体。"), screen: (globalThis.__dshTavernT?.("stageConfigScreen.e9de87ab") ?? "外观与效果。"), mods: (globalThis.__dshTavernT?.("stageConfigScreen.1f203352") ?? "已启用模组的舞台设置。") };
@@ -83,7 +86,8 @@ function GalConfigScreen(props) {
     const mods = useStageMods(props.sessionId);
     // one 模组 tab with a section per enabled mod that has stage preferences.
     const sections = mods.filter(row => row.scope === 'global' && STAGE_CONFIG_SECTIONS[row.id]).map(row => STAGE_CONFIG_SECTIONS[row.id]);
-    const tabs = sections.length ? [...GAL_CONFIG_TABS, GAL_CONFIG_MODS_TAB] : GAL_CONFIG_TABS;
+    const pluginPages = usePluginPages(props.sessionId);
+    const tabs = [...GAL_CONFIG_TABS, ...(sections.length ? [GAL_CONFIG_MODS_TAB] : []), ...pluginPages.map(page => [GAL_CONFIG_PLUGIN_TAB + page.key, page.title])];
     const [selected, setTab] = React.useState(() => galConfigLastTab);
     const tab = tabs.some(([id]) => id === selected) ? selected : 'sound';
     const root = React.useRef(null);
@@ -133,7 +137,9 @@ function GalConfigScreen(props) {
         choose(tabs[(next + tabs.length) % tabs.length][0], true);
     }
     // Mount only the active tab: hidden font pickers/previews would still load fonts and run effects.
-    const page = tab === "mods" ? sections.map(section => h(section.Component, { key: section.label, rpc, sessionId: props.sessionId, compact })) : tab === "sound" ? h(GalConfigSound, props) : tab === "text" ? h(GalConfigText, props) : h(GalConfigScreenTab, props);
+    const page = tab.startsWith(GAL_CONFIG_PLUGIN_TAB) ? h(PluginPage, { key: tab, sessionId: props.sessionId, pageKey: tab.slice(GAL_CONFIG_PLUGIN_TAB.length), compact, Items: GalConfigItems,
+            fallback: h("p", { className: "fork-gal-config-error", role: "status" }, (globalThis.__dshTavernT?.("stageConfigScreen.a58c7bba") ?? "⚠ 这页设置出错了")) })
+        : tab === "mods" ? sections.map(section => h(section.Component, { key: section.label, rpc, sessionId: props.sessionId, compact })) : tab === "sound" ? h(GalConfigSound, props) : tab === "text" ? h(GalConfigText, props) : h(GalConfigScreenTab, props);
     const lead = tab === "mods" && sections.length === 1 && sections[0].desc || GAL_CONFIG_LEADS[tab];
     // one small, quiet ✕ at the end of the header row, inside the sheet, in both layouts.
     const close = h("button", { type: "button", className: "fork-gal-config-close", title: (globalThis.__dshTavernT?.("stageConfigScreen.6d77abfe") ?? "关闭（Esc / 右键）"), "aria-label": (globalThis.__dshTavernT?.("stageConfigScreen.7346c035") ?? "关闭设置"), onClick: props.onClose }, h(Icon, { name: "close", size: compact ? 22 : 20 }));
