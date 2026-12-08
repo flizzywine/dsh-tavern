@@ -26,6 +26,9 @@ function transportMessage(message, includeDisplayParts) {
   for (const field of transportFields) {
     if (Object.hasOwn(message, field)) result[field] = message[field]
   }
+  if (result.tavernHidden !== true && (message.is_hidden === true || message.hidden === true)) {
+    result.tavernHidden = true
+  }
   // 视图的玩家行靠请求号认领宿主的提交回声：落盘行带上它，回声才能原位让位。
   // 少了它，同一条输入在回声退休前会被画成两个气泡。只带请求号，不搬整段 source。
   const rpcId = message.source && typeof message.source.rpcId === 'string' ? message.source.rpcId : ''

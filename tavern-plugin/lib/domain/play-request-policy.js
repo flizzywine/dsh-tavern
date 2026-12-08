@@ -62,7 +62,7 @@ function labelledSystem(text, systemSections) {
 function playMessage(message, systemSections, writingPreparationActive) {
   const source = message?.source
   const producer = sourceProducerName(source)
-  const tavernSource = tavernProducers.has(producer) || (writingPreparationActive && producer === 'dsh-tavern-pure-writer')
+  const tavernSource = tavernProducers.has(producer) || (writingPreparationActive && (producer === 'dsh-tavern-pure-writer' || producer === 'dsh-tavern-white-glove'))
   if (message?.role === 'system') {
     if (tavernSource) return message
     if (!isSystemPromptSource(source)) return null

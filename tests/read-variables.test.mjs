@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {defineTool} from '@deepseek-ai/dsh-tools'
 import {readVariables,registerVariableReadTool,renderVariableRead,settledVariables} from '../tavern-plugin/lib/domain/read-variables.js'
 import {captureBodyRegenerationSource} from '../tavern-plugin/lib/domain/body-regeneration-materials.js'
+import { pendingMvuTarget } from '../tavern-plugin/lib/domain/settlement-turn.js'
+import { lastTavernHelperVariables } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import {toolResultsOf} from '../tavern-plugin/lib/domain/tool-result-message.js'
 import {createBackgroundNativeRuntime} from './fixtures/background-native-runtime.mjs'
 const chat=state=>({id:'game',mode:'story',_storageRevision:1,messages:[{turn:1,variables:[{stat_data:state}]}]})
@@ -110,4 +112,27 @@ test('当前查询和重生成读取开局楼层，历史结算继续使用已�
  assert.equal(readVariables(c,{action:'read',path:'/ready'}).value,true)
  assert.equal(captureBodyRegenerationSource({chat:c,card:{}}).regenerationMaterials.generationState.messageVariables.stat_data.ready,true)
  assert.deepEqual(settledVariables(c),{snapshot:{ready:false},turn:1})
+})
+
+test('隐藏、占位与重生成丢弃楼层的变量不得泄露到变量查询、历史基线或待结算目标',()=>{
+ const visible={stat_data:{人物:{兰婶:{状态:'正常'}}},schema:{}}
+ const hidden={stat_data:{人物:{阿成:{状态:'隐藏楼层'}}},schema:{}}
+ const discarded={stat_data:{人物:{二勇:{状态:'已丢弃'}}},schema:{}}
+ const ph={stat_data:{人物:{占位:{状态:'未完成'}}},schema:{}}
+ const c={
+  id:'chat-hidden-mvu',mode:'story',_storageRevision:1,
+  messages:[
+   {role:'assistant',turn:1,variables:[visible]},
+   {role:'assistant',turn:2,tavernHidden:true,mvu:{pending:true},variables:[hidden]},
+   {role:'assistant',turn:3,regenerationDiscarded:true,mvu:{pending:true},variables:[discarded]},
+   {role:'assistant',turn:4,placeholder:true,mvu:{pending:true},variables:[ph]}
+  ]
+ }
+ assert.equal(readVariables(c,{action:'read',path:'/人物/兰婶/状态'}).value,'正常')
+ assert.equal(readVariables(c,{action:'read',path:'/人物/阿成'}).found,false)
+ assert.equal(readVariables(c,{action:'read',path:'/人物/二勇'}).found,false)
+ assert.equal(readVariables(c,{action:'read',path:'/人物/占位'}).found,false)
+ assert.deepEqual(settledVariables(c),{snapshot:visible.stat_data,turn:1})
+ assert.deepEqual(lastTavernHelperVariables(c.messages),visible)
+ assert.equal(pendingMvuTarget(c),null,'隐藏、占位与丢弃楼层不得成为待结算目标')
 })

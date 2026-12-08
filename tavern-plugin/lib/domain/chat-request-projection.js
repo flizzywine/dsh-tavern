@@ -336,9 +336,10 @@ export function projectChatHistoryMessages({
   }
 
   const excludedIndices = new Set()
+  const isRegenerating = chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object'
 
   // 1. 正在重生成：排除目标正文及其配对玩家输入（失败尾重生成则排除末尾未回答玩家输入）
-  if (chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object') {
+  if (isRegenerating) {
     const recovery = chat.regenRecovery
     if (recovery.unansweredTail === true) {
       for (let i = messages.length - 1; i >= startIndex; i -= 1) {
@@ -379,20 +380,12 @@ export function projectChatHistoryMessages({
     entries.push({ index: i, row, role, text })
   }
 
-  // 2. 普通新回合发送时，appendPlayerInput / prepareTurn 可能已将本轮玩家输入写入 Chat.messages 末尾。
-  // 如果末尾有效楼层是一条与本轮对应的未配对玩家输入，则从历史中剔除，交由当轮 inputMessage 承载，避免重复。
-  if (entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
-    const tail = entries.at(-1)
-    const tailRpcId = str(tail.row.source?.rpcId || tail.row.rpcId).trim()
+  // 2. 普通新回合的未完成玩家输入在落盘时统一带 placeholder: true，已在上方循环过滤；
+  // 此处仅保留按精确 rpcId 的幂等去重，不用文本、轮号或后方占位行做猜测，避免误删连续玩家历史消息。
+  if (!isRegenerating && entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
+    const tailRpcId = str(entries.at(-1).row.source?.rpcId || entries.at(-1).row.rpcId).trim()
     const inputRpcId = str(currentInputMessage?.source?.rpcId).trim()
-    const inputRaw = str(rawUserText || contentText(currentInputMessage)).trim()
-    const tailRaw = str(tail.row.templateInputSource ?? tail.row.sourceText ?? tail.row.text).trim()
-    const tailProse = tail.text.trim()
-    const hasTrailingPlaceholder = messages.slice(tail.index + 1).some(row => row?.placeholder === true)
-    const sameTurn = Number.isSafeInteger(currentTurn) && currentTurn > 0 && Number(tail.row.turn) === Number(currentTurn)
-    const sameRpc = Boolean(tailRpcId && inputRpcId && tailRpcId === inputRpcId)
-    const sameText = Boolean(inputRaw && (tailRaw === inputRaw || tailProse === inputRaw))
-    if (sameRpc || sameTurn || hasTrailingPlaceholder || sameText) {
+    if (tailRpcId && inputRpcId && tailRpcId === inputRpcId) {
       entries.pop()
     }
   }

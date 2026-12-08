@@ -34,6 +34,20 @@ function TavernCardPacks(props) {
             h('ul', null, removed.map((item, index) => h('li', { key: index }, item.name)))) : null);
 }
 
+// 「素材包里有程序」: the packs the card brings that hold program files (scriptPacks [{packId, title, scripts: {files,
+// widgets}}]). They install with the card once the player imports from this dialog: the button says 确认导入 and the
+// one sentence says where the files come from and what runs them, as the asset library's install sheet does.
+function TavernCardScriptPacks(props) {
+    const h = React.createElement;
+    return h('section', { className: 'fork-card-update-packs fork-card-update-scripts' },
+        h('h3', null, (globalThis.__dshTavernT?.("cardUpdateDialog.c64d34c4") ?? "素材包里有程序"), h('span', { className: 'fork-card-update-count' }, props.packs.length)),
+        h('p', { className: 'fork-card-update-scripts-lead' }, (globalThis.__dshTavernT?.("cardUpdateDialog.3e33ae9e") ?? "这张卡自带的素材包里有程序文件，舞台演出和模组要用到。确认导入就和卡一起装上；只导入你信任的卡。")),
+        h('ul', { className: 'fork-card-update-scripts-list' }, props.packs.map(pack => h('li', { key: pack.packId },
+            h('strong', null, pack.title),
+            pack.scripts.widgets.length ? h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardUpdateDialog.9696cbcd", { p0: pack.scripts.widgets.join('、') }) : ('模组：' + pack.scripts.widgets.join('、')))) : null,
+            pack.scripts.files.length ? h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardUpdateDialog.f1219730", { p0: pack.scripts.files.join('、') }) : ('程序文件：' + pack.scripts.files.join('、')))) : null))));
+}
+
 // The packs as 舞台设置 lists them: name and what each holds (packUi.PackPreviewList, read from the installed version).
 function TavernCardPackList(props) {
     const h = React.createElement;
@@ -87,12 +101,13 @@ function TavernCardUpdateDialog(props) {
             error);
     }
     const request = p.request, incoming = request ? request.incoming : p.incoming, loading = Boolean(p.file) && !incoming && !p.error;
-    const packs = p.packs || [], packNotices = p.packNotices || [];
+    const packs = p.packs || [], packNotices = p.packNotices || [], scriptPacks = p.scriptPacks || [];
     const textAssets = incoming?.textAssets;
+    const confirmLabel = importing ? (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入") : (globalThis.__dshTavernT?.("cardUpdateDialog.91b82db8") ?? "确认更新");
     return h(ui.Modal, { title, head, busy: p.busy, onClose: p.close, className: 'fork-card-update',
         foot: h('div', { className: 'ap-actions fork-card-update-foot' },
             h(ui.Button, { disabled: p.busy, onClick: p.close }, (globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),
-            h(ui.Button, { primary: true, disabled: p.busy || !p.ready, onClick: p.replace }, p.busy ? (importing ? (globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…") : (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…")) : packNotices.length ? (importing ? (globalThis.__dshTavernT?.("cardUpdateDialog.f4ebbd0d") ?? "仍然导入") : (globalThis.__dshTavernT?.("cardUpdateDialog.cc5d40f2") ?? "仍然更新")) : importing ? (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入") : (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"))) },
+            h(ui.Button, { primary: true, disabled: p.busy || !p.ready, onClick: p.replace }, p.busy ? (importing ? (globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…") : (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…")) : packNotices.length ? (importing ? (globalThis.__dshTavernT?.("cardUpdateDialog.f4ebbd0d") ?? "仍然导入") : (globalThis.__dshTavernT?.("cardUpdateDialog.cc5d40f2") ?? "仍然更新")) : scriptPacks.length ? confirmLabel : importing ? (globalThis.__dshTavernT?.("common.60e2bcad") ?? "导入") : (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新"))) },
         h(TavernCardUpdateCard, { cover: incoming?.cover || p.current?.cover, name: incoming?.name || p.current?.name || p.name || '',
             from: importing ? '' : p.current?.version, to: incoming?.version, file: p.file, pick: importing ? null : p.pick, busy: p.busy }),
         request ? h('div', { className: 'fork-card-update-request' }, h('span', null, (globalThis.__dshTavernT?.("common.c63f79e6") ?? "来源")), h('code', null, request.source || (globalThis.__dshTavernT?.("cardUpdateDialog.3b2f6257") ?? "这张卡的脚本")), h('span', null, (globalThis.__dshTavernT?.("cardUpdateDialog.be8d291f") ?? "会改动")),
@@ -104,6 +119,7 @@ function TavernCardUpdateDialog(props) {
                 textAssets.styleReference?.title ? h('li', null, (globalThis.__dshTavernT?.("cardUpdateDialog.0c6bfb00") ?? "文风参考 · "), textAssets.styleReference.title) : null,
                 textAssets.styleReference === false ? h('li', null, (globalThis.__dshTavernT?.("cardUpdateDialog.dfa76933") ?? "本卡关闭文风参考")) : null) : null,
         packs.length ? h(TavernCardPacks, { packs, way: p.way, onWay: p.onWay, busy: p.busy }) : null,
+        scriptPacks.length ? h(TavernCardScriptPacks, { packs: scriptPacks }) : null,
         packNotices.length ? h('ul', { className: 'fork-card-update-error', role: 'alert' }, packNotices.map((note, index) => h('li', { key: index }, note))) : null,
         error);
 }
@@ -168,13 +184,14 @@ function useTavernCardUpdate({ call, onChanged }) {
             const file = event.target.files?.[0]; event.target.value = '';
             if (file && latest.current) void choose(file);
         } }),
-        element: open ? h(TavernCardUpdateDialog, { current: state.current || { name: state.name, version: '' }, incoming: state.stage?.card || null, packs: state.stage?.packs || [], packNotices: state.stage?.packNotices,
+        element: open ? h(TavernCardUpdateDialog, { current: state.current || { name: state.name, version: '' }, incoming: state.stage?.card || null, packs: state.stage?.packs || [], packNotices: state.stage?.packNotices, scriptPacks: state.stage?.scriptPacks,
             way: state.way, onWay: way => patch({ way }), file: state.file, pick: () => picker.current?.click(), error: state.error, result: state.result, busy: state.busy,
             ready: Boolean(state.stage && state.current), close, replace, revert }) : null
     };
 }
 
-// 导入人物卡 when the card carries another version of an installed pack: resolves to 'update' or 'merge', or null (取消).
+// 导入人物卡 when the card carries another version of an installed pack, or packs with program files: resolves to
+// 'update' or 'merge', or null (取消).
 function askTavernCardPackWay(file, staged) {
     return new Promise(resolve => {
         const container = document.createElement('div');
@@ -183,7 +200,7 @@ function askTavernCardPackWay(file, staged) {
         function Dialog() {
             const [way, setWay] = React.useState('update');
             function settle(value) { root.unmount(); container.remove(); resolve(value); }
-            return React.createElement(TavernCardUpdateDialog, { mode: 'import', file, incoming: staged.card, packs: staged.packs, packNotices: staged.packNotices, way, onWay: setWay, ready: true,
+            return React.createElement(TavernCardUpdateDialog, { mode: 'import', file, incoming: staged.card, packs: staged.packs, packNotices: staged.packNotices, scriptPacks: staged.scriptPacks, way, onWay: setWay, ready: true,
                 close: () => settle(null), replace: () => settle(way) });
         }
         root.render(React.createElement(Dialog));

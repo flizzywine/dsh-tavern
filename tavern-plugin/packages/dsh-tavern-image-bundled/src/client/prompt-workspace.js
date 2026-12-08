@@ -732,8 +732,9 @@
           templates.map(item => h('option', { key: item.id, value: item.id }, (item.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.2d93206d") ?? "未命名模板")) + (item.registered ? ' · ' + item.source : '') + (item.status === 'experimental' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.6f24f134") ?? " · 实验") : ''))),
           h('option', { value: '__random__' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c71a0e48") ?? "随机模板")))),
           h('button', { type: 'button', style: buttonStyle, onClick: () => onEdit(selected) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f5b7afe7") ?? "编辑模板"))),
-        // The current card paints its pictures in its own 画风 (set on the card or its 自动素材 pack): only the style part of
-        // the template above changes for it; 「跟随配图插件」 on the card gives this choice back.
-        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: (globalThis.__dshTavernT?.("imagePromptWorkspace.2390f66a") ?? "这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。") },
-          (globalThis.__dshTavernT?.("imagePromptWorkspace.e2bcc2d4") ?? "本卡：") + config.cardImageStyle.name + (globalThis.__dshTavernT?.("imagePromptWorkspace.73e57d90") ?? "（来自") + (config.cardImageStyle.from === 'pack' ? (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") : (globalThis.__dshTavernT?.("imagePromptWorkspace.9419fd04") ?? "卡")) + '）') : null)
+        // Only the style part of the template changes for this card, including a local player override.
+        config.cardImageStyle ? h('div', { role: 'note', style: STRUCTURE_MUTED, title: config.cardImageStyle.from === 'player'
+            ? '这张卡配的插图用你在人物卡详情「自动素材画风」里选的画风（只在本机），只替换模板里的画风段；在那里换回就用卡片内置的画风。'
+            : (globalThis.__dshTavernT?.("imagePromptWorkspace.2390f66a") ?? "这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。") },
+          (globalThis.__dshTavernT?.("imagePromptWorkspace.e2bcc2d4") ?? "本卡：") + config.cardImageStyle.name + (globalThis.__dshTavernT?.("imagePromptWorkspace.73e57d90") ?? "（来自") + (config.cardImageStyle.from === 'player' ? '我的画风' : config.cardImageStyle.from === 'pack' ? (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") : (globalThis.__dshTavernT?.("imagePromptWorkspace.9419fd04") ?? "卡")) + '）') : null)
     }

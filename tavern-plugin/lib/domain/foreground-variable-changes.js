@@ -52,13 +52,23 @@ function settlementChanges(receipt, state) {
   })
 }
 
+function isExcludedChangeRow(message) {
+  return !message
+    || message.placeholder === true
+    || message.regenerationDiscarded === true
+    || message.tavernHidden === true
+    || message.is_hidden === true
+    || message.hidden === true
+}
+
 function lastRoundChanges(chat) {
   const messages = chat?.messages
   if (!messages || !['story', 'script'].includes(chat.mode || 'story') || chat.mvu?.enabled !== true) return null
+  if (chat.regenInProgress === true) return null
   let latest = -1, previous = -1
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]
-    if (message?.role !== 'assistant' || !statDataOf(message)) continue
+    if (isExcludedChangeRow(message) || message.role !== 'assistant' || !statDataOf(message)) continue
     if (latest < 0) latest = index
     else { previous = index; break }
   }

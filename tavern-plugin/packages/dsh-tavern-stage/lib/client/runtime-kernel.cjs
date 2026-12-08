@@ -738,6 +738,13 @@ function reduceStageRuntime(previous, event) {
         if (!event.text.streaming && previous.text.streaming) { requestRead(); requestCarry(); }
         break;
     }
+    case 'SEND_RECOVERED':
+        if (scoped() && state.retryable) {
+            patch({interrupted: false, retryable: false});
+            pending({error: null, text: state.text.streaming});
+            requestRead();
+        }
+        break;
     case 'SEND_FAILED':
     case 'SEND_CANCELLED':
         if (state.round && sameSource(event.source, state.round.source)) dropRound();

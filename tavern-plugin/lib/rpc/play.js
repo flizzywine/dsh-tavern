@@ -16,7 +16,7 @@ export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 export function createPlayHandlers(deps) {
   const { agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow, pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
     candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings, conversationGuides, ctx,
-    ledgerEditor, manualLedger, messageDeletion, notifyPluginTimeline,
+    ledgerEditor, manualLedger, messageDeletion, messageVisibility, notifyPluginTimeline,
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
     reconcileStory, reconcileWhenIdle, regenBody, removeCharacterDesign, requestPerformance, retrySettlement,
     rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
@@ -192,6 +192,19 @@ export function createPlayHandlers(deps) {
       const result = await messageDeletion.remove(args || {})
       notifyPluginTimeline(args && args.sessionId, 'edit', { settled: true })
       return { view: result.view, deletedCount: result.deletedCount }
+    },
+    async setMessageHidden(args) {
+      autoChoices.cancel(args && args.sessionId)
+      const result = await messageVisibility.setHidden(args || {})
+      if (result.changed) notifyPluginTimeline(args && args.sessionId, 'edit', { settled: true })
+      return {
+        view: result.view,
+        hidden: result.hidden,
+        changed: result.changed,
+        messageIndex: result.messageIndex,
+        messageUid: result.messageUid,
+        revision: result.revision
+      }
     },
     async getBodyEdit(args) {
       // Editing or regenerating the reply drops its waiting automatic candidates.

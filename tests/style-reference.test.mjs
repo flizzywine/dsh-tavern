@@ -99,6 +99,18 @@ test('文风参考绑定支持自动迁移旧插件数据、重命名同步、�
   // 5. 批量绑定与删除小说自动清理绑定
   await fileResources.setBookStyleReferenceCards({ source: renamedGlobal.path, add: [cardB], remove: [] })
   assert.equal(await fileResources.styleReferenceForCard(cardB), renamedGlobal.path)
+
+  // 直接放入 materials/ 的 GBK 文本同样可用于文风参考选段
+  await writeFile(
+    join(dataRoot, 'resources', 'materials', 'gbk文风.txt'),
+    Buffer.from([0xa1, 0xef, 0xa1, 0xee, 0xc7, 0xe1, 0xd0, 0xa1, 0xc9, 0xfa, 0xc3, 0xfc])
+  )
+  await fileResources.setCardStyleReference(cardB, 'materials/gbk文风.txt')
+  const gbkStyleSection = await recall.resolveTurnSection({ gameId: 'g2', turn: 8, storyTurn: 3, input: '生命' })
+  assert.equal(gbkStyleSection?.text, '<文风参考>\n模仿以下文风。\n\n★☆轻小生命\n</文风参考>')
+  await fileResources.setCardStyleReference(cardB, renamedGlobal.path)
+  await fileResources.remove('materials/gbk文风.txt')
+
   await fileResources.remove(renamedGlobal.path)
   assert.deepEqual(await fileResources.styleReferenceBindings(), {
     global: { source: '', enabled: false },

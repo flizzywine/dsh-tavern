@@ -31,7 +31,7 @@
 // <InlineRow label help? multiline?> — the same row around any other control (switch, slider, text area).
 const INLINE_GLYPHS = { chevDown: "M4.5 6.5 8 10l3.5-3.5", chevRight: "M6.5 4.5 10 8l-3.5 3.5", check: "M3.5 8.5l3 3 6-7", plus: "M8 3.5v9M3.5 8h9", close: "M5 5l6 6M11 5l-6 6",
     // the one rotate-arrow reset glyph (the panel's IconButton icon:'reset' reads this path too).
-    reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
+    reset: "M3.2 6.5A5 5 0 1 1 3.5 10M3 3v3.5h3.5", eyedropper: "M10 3.2l2.8 2.8M11.6 2.4a1.4 1.4 0 0 1 2 2L12 6 10 4zM9.4 4.6l2 2-5.6 5.6-2.6.9.9-2.6z", warning: "M8 2.5 14 13H2zM8 6.5v3M8 11.4v.1" };
 function InlineGlyph(props) {
     const h = React.createElement;
     return h("svg", { className: "fork-inline-glyph", width: 16, height: 16, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
@@ -258,6 +258,10 @@ function InlineText(p) {
 }
 function InlineMenu(p) {
     const h = React.createElement, pop = useInlinePopup(), options = p.options || [], current = options.find(o => o.value === p.value);
+    const [query, setQuery] = React.useState("");
+    React.useEffect(() => { if (!pop.open) setQuery(""); }, [pop.open]);
+    const needle = query.trim().toLowerCase();
+    const visible = needle ? options.filter(o => [o.label, o.value].some(v => String(v).toLowerCase().includes(needle))) : options;
     const pick = value => { pop.close(true); if (value !== p.value) p.onCommit(value); };
     // `chip` ({ props, children }: InlineGrid's 「＋ 名称」 chip of an empty hideEmpty menu) is drawn as the trigger instead.
     const face = p.chip ? { ...p.chip.props, disabled: p.chip.props.disabled || p.disabled }
@@ -269,9 +273,11 @@ function InlineMenu(p) {
             onKeyDown: event => { if (event.key === "ArrowDown" && !pop.open) { event.preventDefault(); pop.setOpen(true); } } },
             ...(p.chip ? p.chip.children : [h("span", { key: "t", className: "fork-inline-text" }, current ? current.label : p.placeholder || "—"), h(InlineGlyph, { key: "g", name: "chevDown" })])),
         pop.open ? pop.layer({ className: "fork-inline-pop", role: "menu", "aria-label": p.name, onKeyDown: inlineMenuKeys },
-            options.flatMap((o, i) => [
+            p.search && h(SearchBox, { label: p.search, value: query, onChange: setQuery }),
+            p.search && !visible.length && h(EmptyState, { query, plain: true, compact: true }),
+            visible.flatMap((o, i) => [
                 // a group heading (e.g. the provider above its models).
-                o.group && (i === 0 || options[i - 1].group !== o.group) ? h("div", { key: "group:" + i, role: "presentation", className: "fork-inline-group" }, o.group) : null,
+                o.group && (i === 0 || visible[i - 1].group !== o.group) ? h("div", { key: "group:" + i, role: "presentation", className: "fork-inline-group" }, o.group) : null,
                 // `disabled` greys an option out (↑ ↓ skip it); `note` is a short
                 // reason after its label (「不支持工具调用」).
                 h("button", { key: String(o.value), type: "button", role: "menuitemradio", "aria-checked": o.value === p.value, className: "fork-inline-option" + (o.group ? " is-grouped" : ""), title: o.title, disabled: o.disabled || undefined, onClick: () => pick(o.value) },
@@ -293,8 +299,12 @@ function InlineColor(p) {
                 h("span", { className: "fork-inline-swatch", style: { "--swatch": p.auto || "#808080" } }), h("span", null, autoLabel), !value ? h(InlineGlyph, { name: "check" }) : null) : null,
             palette.length ? h("div", { className: "fork-inline-palette", role: "group", "aria-label": (globalThis.__dshTavernT?.("inlineField.01a046b0") ?? "常用颜色") }, palette.map(c => h("button", { key: c, type: "button", className: "fork-inline-palette-swatch",
                 "aria-label": p.name + " " + c, "aria-pressed": c.toLowerCase() === value.toLowerCase(), style: { "--swatch": c }, onClick: () => pick(c) }))) : null,
-            h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("inlineField.3def4d30") ?? "色值"), controlLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.2bb15ac8", { p0: p.name }) : (p.name + "色值")), value, placeholder: "#RRGGBB", maxLength: 7,
-                validate: v => /^#[0-9a-f]{6}$/i.test(v) ? "" : (globalThis.__dshTavernT?.("inlineField.713facec") ?? "请输入 #RRGGBB"), onCommit: v => pick(v) })) : null);
+            h("div", { className: "fork-inline-color-row" },
+                h(InlineField, { kind: "text", label: (globalThis.__dshTavernT?.("inlineField.3def4d30") ?? "色值"), controlLabel: (globalThis.__dshTavernT ? globalThis.__dshTavernT("inlineField.2bb15ac8", { p0: p.name }) : (p.name + "色值")), value, placeholder: "#RRGGBB", maxLength: 7,
+                    validate: v => /^#[0-9a-f]{6}$/i.test(v) ? "" : (globalThis.__dshTavernT?.("inlineField.713facec") ?? "请输入 #RRGGBB"), onCommit: v => pick(v) }),
+                // native EyeDropper (Chromium / Electron) only; where it is missing the button is not drawn.
+                typeof EyeDropper === "function" ? h("button", { type: "button", className: "fork-cfg-icon fork-inline-eyedropper", title: "从屏幕取色", "aria-label": "从屏幕取色",
+                    onClick: () => { new EyeDropper().open().then(r => pick(r.sRGBHex), () => {}); } }, h(InlineGlyph, { name: "eyedropper" })) : null)) : null);
 }
 // `suggest` (string[], best first) turns the ＋ field into a combobox. Focus shows
 // the candidates not yet chosen; typing filters them live (case-insensitive substring, prefix matches first); ↑ ↓ move,

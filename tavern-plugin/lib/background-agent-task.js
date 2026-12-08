@@ -475,10 +475,17 @@ export function createBackgroundAgentTask(options) {
     async function removeTools() {
       if (removed) return
       removed = true
-      for (let index = disposers.length - 1; index >= 0; index--) await disposers[index]()
+      for (let index = disposers.length - 1; index >= 0; index--) await disposers[index].dispose()
+    }
+    // The budget closes the tools it counts; one outside it (a task's own submission, which keeps its own attempts) stays
+    // callable, so lookups never lock out the call that saves the task's result.
+    async function removeCountedTools() {
+      for (let index = disposers.length - 1; index >= 0; index--) {
+        if (disposers[index].counted) { await disposers[index].dispose(); disposers.splice(index, 1) }
+      }
     }
     const disposers = tools.map(function (tool) {
-      return state.ctx.tools.register({
+      return { counted: tool.countsTowardLimit !== false, dispose: state.ctx.tools.register({
           name: tool.name,
           description: tool.description,
           parameters: tool.parameters,
@@ -506,7 +513,8 @@ export function createBackgroundAgentTask(options) {
             const result = str(shared ? await shared.execute({ input, args, execution }) : await input.onToolCall(call, { signal: input.signal }))
             const complete = stopWhen?.()
             if (complete) execution?.concludeTurn?.()
-            if (input.task !== 'polish' && (complete || (closeAtLimit && toolCallCount >= maxToolCalls))) await removeTools()
+            if (input.task !== 'polish' && complete) await removeTools()
+            else if (input.task !== 'polish' && closeAtLimit && toolCallCount >= maxToolCalls) await removeCountedTools()
             // Rejections are native tool errors, not successful submissions. The
             // same session/step budget remains available for the model's repair.
             if (input.task === 'stage-director' && !shared) {
@@ -515,8 +523,8 @@ export function createBackgroundAgentTask(options) {
             }
             return result
           }
-        })
-    }).filter(function (dispose) { return typeof dispose === 'function' })
+        }) }
+    }).filter(function (entry) { return typeof entry.dispose === 'function' })
     return removeTools
   }
 

@@ -81,3 +81,20 @@ test('普通正文准备时等待上一轮结算，实际模型请求收到刚�
   assert.equal(updates.length, 1)
   assert.match(updates[0].content[0].text, /\/金币 = 8/)
 })
+
+test('隐藏、占位、丢弃楼层与重生成期间不向模型注入废弃楼层的变量变化', () => {
+  const base = message({ 人物: { 兰婶: { 状态: '在家' } } })
+  const visibleNext = message({ 人物: { 兰婶: { 状态: '出门' } } })
+  const hiddenGhost = message({ 人物: { 兰婶: { 状态: '出门' }, 阿成: { 身份: '隐藏角色' } } }, { tavernHidden: true })
+  const discardedGhost = message({ 人物: { 二勇: { 身份: '已丢弃角色' } } }, { regenerationDiscarded: true, placeholder: true })
+
+  // 隐藏/丢弃楼层被跳过，只反映最新可见楼层的真实变动
+  const changes = lastRoundVariableChanges(chat([base, visibleNext, hiddenGhost, discardedGhost]))
+  assert.ok(changes)
+  assert.match(changes, /\/人物\/兰婶\/状态 = "出门"/)
+  assert.doesNotMatch(changes, /阿成|二勇/)
+
+  // 正在重生成时不注入旧楼层的变量变化
+  const regenChat = { ...chat([base, visibleNext]), regenInProgress: true }
+  assert.equal(lastRoundVariableChanges(regenChat), null)
+})

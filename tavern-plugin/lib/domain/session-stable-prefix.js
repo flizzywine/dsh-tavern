@@ -1,5 +1,5 @@
 import { promptSection, promptSectionBody } from './prompt-section.js'
-import { sessionVariableDirectorySection } from './session-variable-directory.js'
+import { projectVariableDirectorySection, sessionVariableDirectorySection } from './session-variable-directory.js'
 import { replaceSessionSurface } from './session-surface-mutations.js'
 import { ensureSessionSystemHead, matchesEventType, sessionEvents, sessionScanState, appendSessionEvent } from './session-events.js'
 import { readFile } from 'node:fs/promises'
@@ -208,7 +208,7 @@ export async function ensureSessionStablePrefix(session, text, storage, revision
 }
 
 /** Native system assembly is the only model-visible owner of fixed background. */
-export function sessionStablePrefixSections(session, openingText = '') {
+export function sessionStablePrefixSections(session, openingText = '', chat = null) {
   const prefix = readSessionStablePrefix(session)
   const stored = prefix?.message?.source
   const text = Array.isArray(stored?.sections) && stored.sections.length && typeof stored.fixedSystemText !== 'string'
@@ -217,7 +217,8 @@ export function sessionStablePrefixSections(session, openingText = '') {
   const active = withoutLongTermPreference(text)
   // Imports prepare their events before a native Session is published.
   const sections = active ? sourceSections(active) : []
-  const directory = sessionVariableDirectorySection(session)
+  const rawDirectory = sessionVariableDirectorySection(session)
+  const directory = chat ? projectVariableDirectorySection(rawDirectory, chat) : rawDirectory
   return directory ? [...sections, directory] : sections
 }
 

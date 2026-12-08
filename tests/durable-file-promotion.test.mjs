@@ -105,3 +105,24 @@ test('a durable write fsyncs its data but not the write-lock owner record', asyn
   assert.equal(callers.filter(caller => caller === 'writeTarget').length, 3, 'each write fsyncs its data')
   assert.equal(callers.filter(caller => caller === 'withWriteLock').length, 0, 'the lock owner record is not fsynced')
 })
+
+test('readWithVersion matches version() across missing, promoted, and pending files', async function (t) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-read-version-'))
+  t.after(async function () { await rm(root, { recursive: true, force: true }) })
+  const target = path.join(root, 'novel.txt')
+  const files = createDurableFilePromotion({ writerId: 'writer-a' })
+
+  assert.equal(await files.readWithVersion(target), undefined)
+
+  await files.write(target, 'first')
+  const first = await files.readWithVersion(target)
+  assert.equal(first.bytes.toString('utf8'), 'first')
+  assert.equal(first.version, await files.version(target))
+  assert.ok(first.version.length > 0)
+
+  await files.write(target, 'second version')
+  const second = await files.readWithVersion(target)
+  assert.equal(second.bytes.toString('utf8'), 'second version')
+  assert.equal(second.version, await files.version(target))
+  assert.notEqual(second.version, first.version)
+})

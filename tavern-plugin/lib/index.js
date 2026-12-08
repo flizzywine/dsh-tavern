@@ -52,6 +52,7 @@ import { registerCardReadingTools } from './tools/card-reading.js'
 import { registerCardCoverTools } from './tools/card-cover.js'
 import { registerCardMigrationTools } from './tools/card-migration.js'
 import { createCardValidationCheck } from './tools/card-validation-check.js'
+import { validateCardFile } from './domain/card-validation.js'
 import { createSkillGatedTools } from './domain/skill-gated-tools.js'
 import { registerPlayChatTool } from './tools/play-chat.js'
 import { registerRuntimeHealthTool } from './tools/runtime-health.js'
@@ -136,6 +137,7 @@ import { resolveHelperGenerationPreset } from './domain/helper-generation-prompt
 import { createHelperGenerationTasks } from './domain/helper-generation-tasks.js'
 import { createBodyEditor } from './domain/body-editor.js'
 import { createMessageDeletion } from './domain/message-deletion.js'
+import { createMessageVisibility } from './domain/message-visibility.js'
 import { appendHelperUserSessionContext } from './domain/helper-user-session-context.js'
 import { userMessageForTurn, requestIdForTurn, requestIdForMessages } from './domain/session-turn-input.js'
 import { createStoryReconciliation } from './domain/story-reconciliation.js'
@@ -1424,6 +1426,7 @@ export async function apply(ctx) {
           sourceChars: Number(source.sourceChars) || 0,
           chunkCount: Number(source.chunkCount) || 0,
           chapterCount: Number(source.chapterCount) || 0,
+          ...(source.readError ? { readError: source.readError } : {}),
           boundCards,
           styleReferenceCards,
           styleReferenceGlobal: globalStyle.enabled === true && globalStyle.source === source.path
@@ -2836,6 +2839,48 @@ export async function apply(ctx) {
     },
     removeCharacterDesign: removeCharacterDesignEntry,
     listCards,
+    listGames: async () => (await listTavernSessions())
+      .filter(row => groupOfMode(row?.mode) === 'play')
+      .map(row => ({
+        gameId: str(row.sessionId),
+        chatId: str(row.id),
+        title: str(row.title),
+        card: str(row.cardPath),
+        cardName: str(row.cardName),
+        mode: str(row.mode || 'story'),
+        updatedAt: Number(row.updatedAt) || 0,
+        createdAt: Number(row.createdAt) || 0,
+      })),
+    exportGameMarkdown: async (sessionId, title) => await exportConversation('', sessionId, title),
+    validateCard: async card => {
+      const cardPath = normalizeResourcePath(card, 'card')
+      if (await readCardWorkspace(cardPath) === undefined) throw Object.assign(new Error('人物卡不存在：' + card), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      return await validateCardFile({ path: cardPath, readText: fileResources.readText, cardChecks: modTools.filter(tool => tool.checkCard).map(tool => tool.checkCard) })
+    },
+    worldBooks: {
+      list: async () => await worldBooks.catalog(),
+      read: async locator => {
+        const record = await worldBooks.get(locator)
+        return record ? {
+          source: record.source,
+          name: str(record.view?.displayName),
+          revision: record.revision ?? null,
+          globalEnabled: Boolean(record.globalEnabled),
+          entries: Array.isArray(record.view?.entries) ? record.view.entries.map(({ rawEntry: _raw, ...entry }) => entry) : [],
+        } : null
+      },
+    },
+    sendPlayerInput: async (sessionId, text) => {
+      const requestId = randomUUID()
+      await ctx.get('sessionController').prompt({ sessionId, requestId, content: [{ type: 'text', text }], mode: 'followup' }, new AbortController().signal)
+      return { requestId }
+    },
+    rollbackToTurn: async (sessionId, turn) => {
+      await reconcileStory(sessionId)
+      const view = await rollbackToTurn(sessionId, '', turn)
+      notifyPluginTimeline(sessionId, 'rollback', { turn: view?.rolledBackTo?.latest ?? turn })
+      return { turn: view?.rolledBackTo?.latest ?? turn }
+    },
     readCardRaw: async card => {
       const cardPath = normalizeResourcePath(card, 'card')
       const workspace = await readCardWorkspace(cardPath)
@@ -4095,6 +4140,57 @@ export async function apply(ctx) {
     sessionPatch,
   })
 
+  const messageVisibility = createMessageVisibility({
+    chats: {
+      forSession: chatForSession,
+      headerForSession: chatHeaderForSession,
+      readSlice: chatPersistence.readSlice,
+      patch: patchChat,
+      update: updateChat,
+    },
+    sessions: { get: id => ctx.get('agents')?.get(id) },
+    view: sessionView,
+  })
+
+  if (commands) ctx.effect(function* () {
+    for (const spec of [
+      {
+        name: 'hide',
+        hidden: true,
+        description: '隐藏指定编号或范围的消息（不发送给模型）',
+        hint: '<编号|起始-结束|all> [name=名称]'
+      },
+      {
+        name: 'unhide',
+        hidden: false,
+        description: '取消隐藏指定编号或范围的消息（留空则恢复全部）',
+        hint: '[编号|起始-结束|all] [name=名称]'
+      }
+    ]) {
+      yield commands.register({
+        name: spec.name,
+        description: spec.description,
+        input: { hint: spec.hint },
+        handler: async invocation => {
+          const sessionId = str(invocation?.agent?.session?.id)
+          if (!sessionId) return { kind: 'error', text: '缺少会话' }
+          autoChoices.cancel(sessionId)
+          try {
+            const result = await messageVisibility.setHiddenRange({
+              sessionId,
+              rawInput: str(invocation.rawInput),
+              hidden: spec.hidden
+            })
+            if (result.changedCount > 0) notifyPluginTimeline(sessionId, 'edit', { settled: true })
+            return { kind: 'success', text: result.text }
+          } catch (error) {
+            return { kind: 'error', text: str(error?.message || error) }
+          }
+        }
+      })
+    }
+  }, 'dsh-tavern: message visibility commands')
+
   // 非活跃前台长会话空闲卸载：切走多个超长对局时自动释放旧 Session.log 内存，下次打开由 DSH 无缝 resume。
   const foregroundSessionReaper = createForegroundSessionReaper({
     agents: agentRegistry,
@@ -4345,7 +4441,7 @@ export async function apply(ctx) {
       agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow,
       pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
       candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings,
-      conversationGuides, ctx, ledgerEditor, manualLedger, messageDeletion,
+      conversationGuides, ctx, ledgerEditor, manualLedger, messageDeletion, messageVisibility,
       notifyPluginTimeline, pluginSettlementProgress, readBackgroundSuppression, readTavernSettings, reconcileStory,
       reconcileWhenIdle, regenBody, requestPerformance, retrySettlement, rollbackTurn,
       rollbackToTurn, rotateForegroundSession: (sessionId, options) => foregroundSessionRotation.rotate(sessionId, options), runtimeGeneration, sessionActivity, sessionOperation, sessionSignals, sessionStateForSession,

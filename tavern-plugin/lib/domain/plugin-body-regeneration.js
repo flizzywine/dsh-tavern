@@ -106,7 +106,12 @@ export function createPluginBodyRegeneration(deps) {
         : timeline.inspect({ chat: original }).checkpointCount ? original.timeline?.checkpoints?.at(-1) : null
       if (!checkpoint || Number(checkpoint.turn) !== Number(oldTurn)) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '找不到本轮开始前的可靠状态快照')
       const beforeChat = checkpoint.before !== undefined ? { ...clone(original), ...clone(checkpoint.before) }
-        : await chats.readRevision(chatId, checkpoint.beforeRevision)
+        : checkpoint.beforeRevision > 0
+          ? await chats.readRevision(chatId, checkpoint.beforeRevision).catch(cause => {
+              if (cause?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return undefined
+              throw cause
+            })
+          : undefined
       if (!beforeChat || beforeChat.id !== chatId) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '本轮起点快照已不可读取')
       const card = await chats.readCard(original)
       if (!card) throw new Error('人物卡不可读取')
@@ -195,7 +200,10 @@ export function createPluginBodyRegeneration(deps) {
       const originalUser = failedMode ? { role: 'user', text: failedInput, native: true,
         ...(failed.inputAttachments?.length ? { inputAttachments: clone(failed.inputAttachments) } : {}) }
         : inputRow ? clone(inputRow) : null
-      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeChat.messages)
+      const priorOriginalMessages = !failedMode && index >= 0 ? original.messages.slice(0, index) : []
+      const hasPriorStub = priorOriginalMessages.some(row => !row || row.stub === true)
+      const beforeMessages = !hasPriorStub && priorOriginalMessages.length > 0 ? priorOriginalMessages : beforeChat.messages
+      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
         ...(hostRegex ? { bodyHostRegexApplied: true } : {}),

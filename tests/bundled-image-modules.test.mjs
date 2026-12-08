@@ -137,7 +137,7 @@ test('frontend build is reproducible and rejects stale or invalid sources before
   const target = join(directory, 'client.js'), original = await readFile(target, 'utf8')
   await writeFile(join(directory, 'src/client/settings.js'), '\nfunction broken( {')
   await assert.rejects(buildImageClient({ packageRoot: fixture }), error =>
-    error instanceof SyntaxError || error.errors?.some(issue => issue.location?.file === 'dsh-tavern-image/client.js'))
+    error instanceof SyntaxError || error.errors?.some(item => item.location?.file === 'dsh-tavern-image/client.js'))
   assert.equal(await readFile(target, 'utf8'), original)
   await cp(new URL('src/client/settings.js', packageRoot), join(directory, 'src/client/settings.js'))
   await writeFile(target, 'old artifact')
@@ -148,7 +148,7 @@ test('frontend build is reproducible and rejects stale or invalid sources before
   await assert.rejects(assembleImageClient(fixture), /Incomplete/)
 })
 
-test('runtime manifests retain independent SDK entries and the browser artifact, excluding frontend source fragments', async t => {
+test('runtime manifests retain executable SDK entries and the browser artifact, excluding development files', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'image-modular-manifest-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   for (const name of ['android', 'bin', 'config', 'presets', 'patches', 'tavern-plugin']) await mkdir(join(directory, name))
@@ -166,6 +166,6 @@ test('runtime manifests retain independent SDK entries and the browser artifact,
   })
   const manifest = JSON.parse(await readFile(join(directory, 'dsh-tavern-runtime.json'), 'utf8'))
   const paths = new Set(manifest.files.map(file => file.path))
-  for (const name of included) assert.ok(paths.has(base + name), name)
-  for (const name of excluded) assert.equal(paths.has(base + name), false, name)
+  for (const name of included) assert.ok(paths.has(base + name), `missing runtime file: ${name}`)
+  for (const name of excluded) assert.equal(paths.has(base + name), false, `unexpected development file: ${name}`)
 })

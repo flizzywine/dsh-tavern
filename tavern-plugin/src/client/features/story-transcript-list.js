@@ -284,6 +284,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			'data-role': row.role,
 			'data-floor': row.floorNo === null ? undefined : String(row.floorNo),
 			'data-greeting': row.greeting ? '' : undefined,
+			'data-hidden': row.hidden ? 'true' : undefined,
 			'data-legacy-turn': row.legacyTurn === null ? undefined : String(row.legacyTurn),
 			'data-revision': transcript && transcript.revision !== undefined ? String(transcript.revision) : undefined,
 			'data-from': transcript && Number.isInteger(transcript.from) ? String(transcript.from) : undefined,
@@ -354,6 +355,19 @@ function createTavernStoryTranscriptFeature(deps) {
 		}, { entryKey: node.kind, hookContext: hookContext }))
 	}
 
+	function StoryVisibilityIcon(props) {
+		if (props.hidden) {
+			return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '1.8', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+				h('path', { d: 'M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49' }),
+				h('path', { d: 'M14.084 14.158a3 3 0 0 1-4.242-4.242' }),
+				h('path', { d: 'M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143' }),
+				h('path', { d: 'm2 2 20 20' }))
+		}
+		return h('svg', { viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: '1.8', strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': 'true' },
+			h('path', { d: 'M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0' }),
+			h('circle', { cx: '12', cy: '12', r: '3' }))
+	}
+
 	function StoryTranscriptActions(props) {
 		const row = props.row, transcript = props.transcript
 		const [busy, setBusy] = React.useState('')
@@ -403,6 +417,29 @@ function createTavernStoryTranscriptFeature(deps) {
 			catch (error) { report((globalThis.__dshTavernT?.("common.f8dd25ca") ?? "分叉对话"), error) }
 			finally { setBusy('') }
 		}
+		async function toggleHidden() {
+			if (busy || typeof rpc !== 'function') return
+			const nextHidden = !row.hidden
+			setBusy('hide')
+			try {
+				const id = String(props.sessionId || '')
+				const payload = Object.assign({}, target, { hidden: nextHidden })
+				let result
+				try { result = await rpc('setMessageHidden', payload, id) }
+				catch (error) {
+					if (!/剧情已变化|这条消息已变化/.test(String(error && error.message || error))) throw error
+					const latest = await rpc('getStoryTranscript', { sessionId: id }, id)
+					const latestRevision = Number(latest && latest.revision !== undefined ? latest.revision : latest && latest.storyTranscript && latest.storyTranscript.revision)
+					if (!Number.isSafeInteger(latestRevision) || latestRevision < 0) throw error
+					result = await rpc('setMessageHidden', Object.assign({}, payload, { revision: latestRevision }), id)
+				}
+				if (result && result.view && typeof liveTavernView !== 'undefined' && liveTavernView && typeof liveTavernView.setView === 'function') {
+					liveTavernView.setView(id, result.view)
+				}
+				if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('dsh-tavern-story-mutated', { detail: { sessionId: id } }))
+			} catch (error) { report(nextHidden ? (globalThis.__dshTavernT?.("storyTranscriptList.0426a4fe") ?? "隐藏消息") : (globalThis.__dshTavernT?.("storyTranscriptList.0524a6a6") ?? "取消隐藏消息"), error) }
+			finally { setBusy('') }
+		}
 		async function copy() {
 			try {
 				const ok = await DshUi.writeClipboard(String(row.text === undefined || row.text === null ? '' : row.text))
@@ -426,6 +463,15 @@ function createTavernStoryTranscriptFeature(deps) {
 			// waits for that turn (fork still needs an idle round).
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-edit', disabled: Boolean(busy),
 				'aria-label': editLabel, onClick: edit }, h(DshUi.IconEditOutlineRegular, null)))
+		const hideLabel = row.hidden
+			? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.f2a6d776", { p0: String(messageIndex) }) : ("取消隐藏 #" + String(messageIndex) + "（恢复发送给模型）"))
+			: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.7e5d98e0", { p0: String(messageIndex) }) : ("隐藏消息 #" + String(messageIndex) + "（不发送给模型）"))
+		const hideButton = h(DshUi.Tooltip, { label: busy === 'hide' ? (globalThis.__dshTavernT?.("common.30ea1651") ?? "正在更新…") : hideLabel, side: 'bottom' },
+			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-hide' + (row.hidden ? ' is-hidden' : ''),
+				'data-hidden': row.hidden ? 'true' : undefined, 'aria-pressed': row.hidden ? 'true' : 'false',
+				disabled: Boolean(busy) || props.running === true, 'aria-label': hideLabel, onClick: toggleHidden },
+				h(StoryVisibilityIcon, { hidden: row.hidden }),
+				row.hidden ? h('span', { className: 'dsh-tavern-story-row-hide-label' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null))
 		const forkButton = row.role === 'assistant' ? h(DshUi.Tooltip, { label: busy === 'fork' ? (globalThis.__dshTavernT?.("common.a45a4265") ?? "正在分叉…") : (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), side: 'bottom' },
 			h('button', { type: 'button', className: 'dsh-tavern-story-row-action dsh-tavern-story-row-fork', disabled: Boolean(busy) || props.running === true,
 				'aria-label': (globalThis.__dshTavernT?.("common.8bda78f5") ?? "从这一轮分叉"), onClick: fork }, h(DshUi.IconBranchOutlineRegular, null))) : null
@@ -435,8 +481,9 @@ function createTavernStoryTranscriptFeature(deps) {
 		const assistantActions = replyActions && row.role === 'assistant' && isPlayMode(props.view?.mode)
 		const actionProps = { sessionId: props.sessionId, turn }
 		return h('div', { className: 'dsh-tavern-story-row-actions', 'data-story-latest-actions': props.latest || undefined },
-			row.role === 'user' ? editButton : copyButton,
-			row.role === 'user' ? copyButton : editButton,
+			row.role === 'user' ? hideButton : copyButton,
+			editButton,
+			row.role === 'user' ? copyButton : hideButton,
 			assistantActions ? h('span', { className: 'dsh-fork-turn-actions' },
 				turn ? h('span', { 'data-fork-turn': 'receipt' }, h(StoryTranscriptMvuReceipt, actionProps)) : null,
 				props.latest && props.host ? h(replyActions.Latest, {
@@ -492,7 +539,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			const userText = row.text
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
 			return h('article', Object.assign({}, attributes, {
-				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input'
+				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input' + (row.hidden ? ' dsh-tavern-story-hidden' : '')
 			}),
 				h('div', { className: 'dsh-tavern-user-bubble' },
 					templateDisplay && typeof TavernMessageFrame === 'function'
@@ -566,12 +613,13 @@ function createTavernStoryTranscriptFeature(deps) {
 			: null
 		return h('article', Object.assign({}, attributes, {
 			ref: props.windowRef,
-			className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor' + (row.streaming ? ' dsh-tavern-story-streaming' : ''),
+			className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor' + (row.streaming ? ' dsh-tavern-story-streaming' : '') + (row.hidden ? ' dsh-tavern-story-hidden' : ''),
 			'aria-live': row.streaming ? 'polite' : undefined
 		}),
 			row.floorNo === null ? null : h('div', { className: 'dsh-tavern-story-floor-head' },
 				h('span', { className: 'dsh-tavern-story-floor-no' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.ebe98e33", { p0: String(row.floorNo) }) : ('第 ' + String(row.floorNo) + ' 楼'))),
 				row.greeting ? h('span', { className: 'dsh-tavern-story-floor-tag' }, (globalThis.__dshTavernT?.("common.413be2b2") ?? "开场")) : null,
+				row.hidden ? h('span', { className: 'dsh-tavern-story-floor-tag dsh-tavern-story-hidden-tag' }, (globalThis.__dshTavernT?.("modClients.5fce4fb2") ?? "已隐藏")) : null,
 				row.streaming ? h('span', { className: 'dsh-tavern-story-floor-tag' }, row.tool ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyTranscriptList.485769b8", { p0: row.tool }) : ('正在调用 ' + row.tool)) : (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成")) : null,
 				damperOutcome && typeof StoryFloorDamperPill === 'function' ? h(StoryFloorDamperPill, {
 					outcome: damperOutcome,

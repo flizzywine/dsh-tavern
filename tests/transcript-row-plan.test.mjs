@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createTranscriptFold, planTranscriptRows, planShowsRow, planStoryTurn } from '../tavern-plugin/lib/domain/transcript-row-plan.js'
+import { createTranscriptFold, planTranscriptRows, planShowsRow, planStoryTurn, repairCardFloorTurns } from '../tavern-plugin/lib/domain/transcript-row-plan.js'
 
 const model = { kind: 'model', provider: 'test', model: 'test' }
 const story = n => ({ source: { ...model, tavernStoryTurn: n } })
@@ -64,4 +64,46 @@ test('#311 旧存档：只画存档里五轮各一份输入与正文，修复副
   assert.deepEqual(shown('user'), [1, 2, 3, 5, 12])
   assert.deepEqual(shown('assistant-step'), [1, 2, 3, 11, 14])
   assert.deepEqual([11, 14].map(turn => planStoryTurn(plan, turn)), [5, 12])
+})
+
+// 卡片模式提交的楼层曾不带 DSH 回合号，计划按位置推断；一轮纯图片输入没有用户楼层，
+// 之后每轮都错位，流式结束（不再是进行中的回合）后最新一轮被当成漂移藏掉。
+test('卡片模式存档缺少回合号：修复后最新一轮和纯图片输入都不再被藏起来', () => {
+  const events = [...round(0, 1), ...round(5, 2), ...round(10, 3)]
+  const messages = [
+    { role: 'user', text: '一' },
+    { role: 'assistant', text: '甲' },
+    { role: 'assistant', text: '乙' },
+    { role: 'user', text: '三' },
+    { role: 'assistant', text: '丙' }
+  ]
+  const chat = { mode: 'card', messages, nativeCommits: {
+    1: { turn: 1, userText: '一' }, 2: { turn: 2, userText: '' }, 3: { turn: 3, userText: '三' }
+  } }
+  assert.deepEqual(plain(planTranscriptRows({ chat, events })), {})
+  const imageOnly = { mode: 'card', messages: messages.slice(0, 3), nativeCommits: { 1: { turn: 1, userText: '一' }, 2: { turn: 2, userText: '' } } }
+  const plan = planTranscriptRows({ chat: imageOnly, events: events.slice(0, 10) })
+  assert.deepEqual(plain(plan), {})
+  assert.equal(planShowsRow(plan, { turn: 2, kind: 'user' }), true)
+  assert.equal(planShowsRow(plan, { turn: 2, kind: 'assistant-step' }), true)
+  // 用户文本对不上说明提交与楼层错位，宁可不修也不猜。
+  const mismatch = messages.slice(0, 2)
+  assert.equal(repairCardFloorTurns(mismatch, { 1: { turn: 1, userText: '别的话' } }), mismatch)
+})
+
+// 缓存命中的视图只拿会话状态重算可见性字段，楼层摘要里没有正文：按位置配对，
+// 否则线上「全量修复一次、之后被旧计划覆盖」的问题会重现。
+test('会话状态投影的楼层没有正文，也按位置补回回合号', () => {
+  const events = [...round(0, 1), ...round(5, 2), ...round(10, 3)]
+  const stateMessages = [
+    { role: 'user' }, { role: 'assistant' }, { role: 'assistant' }, { role: 'user' }, { role: 'assistant' }
+  ]
+  const chat = { mode: 'card', messages: stateMessages, nativeCommits: {
+    1: { turn: 1, userText: '一' }, 2: { turn: 2, userText: '' }, 3: { turn: 3, userText: '三' }
+  } }
+  const repaired = repairCardFloorTurns(stateMessages, chat.nativeCommits)
+  assert.deepEqual(repaired.map(message => [message.role, message.turn ?? null]),
+    [['user', 1], ['assistant', 1], ['user', 2], ['assistant', 2], ['user', 3], ['assistant', 3]])
+  assert.deepEqual(plain(planTranscriptRows({ chat, events })), {})
+  assert.equal(planShowsRow(planTranscriptRows({ chat, events }), { turn: 3, kind: 'user' }), true)
 })

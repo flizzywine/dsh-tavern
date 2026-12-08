@@ -20,22 +20,14 @@
     }
 
     function PlannerImageCount({ count, save }) {
-      const [draft, setDraft] = React.useState(null)
-      const [invalid, setInvalid] = React.useState(false)
-      const input = React.useRef(null)
-      const pending = React.useRef(null)
-      const timer = React.useRef(0)
-      const wheel = React.useRef(null)
-      const motion = React.useRef(null)
-
+      const [draft, setDraft] = React.useState(null), [invalid, setInvalid] = React.useState(false)
+      const input = React.useRef(null), pending = React.useRef(null), timer = React.useRef(0), wheel = React.useRef(null), motion = React.useRef(null)
+      const clearTimer = () => { clearTimeout(timer.current); timer.current = 0 }
       function edit(value) {
         const entry = { value }
-        pending.current = entry
-        setDraft(entry)
-        setInvalid(false)
+        pending.current = entry; setDraft(entry); setInvalid(false)
         return entry
       }
-
       function persist(entry) {
         const value = Number(entry.value)
         if (entry.value === '' || !Number.isInteger(value) || value < 1 || value > MAX_PLANNER_IMAGE_COUNT) {
@@ -47,7 +39,6 @@
           if (pending.current === entry) { pending.current = null; setDraft(null) }
         })
       }
-
       wheel.current = event => {
         if (!event.deltaY || event.ctrlKey || event.metaKey || !event.cancelable) return
         event.preventDefault()
@@ -56,28 +47,18 @@
         const next = Math.max(1, Math.min(MAX_PLANNER_IMAGE_COUNT, previous + direction))
         if (next === previous) return
         const entry = edit(String(next))
-        clearTimeout(timer.current)
+        clearTimer()
         timer.current = setTimeout(() => { timer.current = 0; persist(entry) }, 180)
         if (document.documentElement?.getAttribute('data-dsh-motion') !== 'reduced') {
           motion.current?.cancel()
-          motion.current = event.currentTarget.animate([
-            { transform: 'translateY(' + -direction * 2 + 'px)' },
-            { transform: 'translateY(' + direction + 'px)' },
-            { transform: 'translateY(0)' },
-          ], { duration: 165, easing: 'ease-out' })
+          motion.current = event.currentTarget.animate([{ transform: 'translateY(' + -direction * 2 + 'px)' }, { transform: 'translateY(' + direction + 'px)' }, { transform: 'translateY(0)' }], { duration: 165, easing: 'ease-out' })
         }
       }
-
       React.useEffect(() => {
-        const element = input.current
-        const change = event => wheel.current(event)
+        const element = input.current, change = event => wheel.current(event)
         element.addEventListener('wheel', change, { passive: false })
-        return () => {
-          element.removeEventListener('wheel', change)
-          motion.current?.cancel()
-        }
+        return () => { element.removeEventListener('wheel', change); motion.current?.cancel() }
       }, [])
-
       return h('label', { className: 'dti-overview-row' },
         h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettingsFields.e5bc2b18") ?? "每轮张数")),
         h('span', { className: 'dti-count-control' },
@@ -85,33 +66,22 @@
             ref: input, 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.e5bc2b18") ?? "每轮张数"), type: 'number', inputMode: 'numeric', min: 1, max: MAX_PLANNER_IMAGE_COUNT, step: 1, required: true,
             title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.3dbdf4c1", { p0: MAX_PLANNER_IMAGE_COUNT }) : ('滚动或输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 张')), className: 'dti-control',
             value: draft?.value ?? count,
-            onChange: event => { clearTimeout(timer.current); timer.current = 0; edit(event.currentTarget.value) },
-            onKeyDown: event => {
-              if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
-              event.preventDefault()
-              event.currentTarget.blur()
-            },
-            onBlur: () => {
-              clearTimeout(timer.current)
-              timer.current = 0
-              if (pending.current) persist(pending.current)
-            },
+            onChange: event => { clearTimer(); edit(event.currentTarget.value) },
+            onKeyDown: event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.blur() } },
+            onBlur: () => { clearTimer(); if (pending.current) persist(pending.current) },
           }),
           h('span', { 'aria-hidden': true }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.9273cc90") ?? "张"))),
         invalid ? h('span', { className: 'dti-count-note', role: 'status' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.8340a540", { p0: MAX_PLANNER_IMAGE_COUNT }) : ('请输入 1–' + MAX_PLANNER_IMAGE_COUNT + ' 的整数。'))) : null)
     }
 
     function ImagePowerSwitch({ checked, disabled, onChange }) {
-      const gesture = React.useRef(null)
-      const swallowClick = React.useRef(false)
+      const gesture = React.useRef(null), swallowClick = React.useRef(false)
       function start(event) {
         if (disabled || !event.isPrimary || event.button !== 0) return
-        const button = event.currentTarget
-        const travel = Number.parseFloat(getComputedStyle(button).getPropertyValue('--dti-power-travel'))
+        const button = event.currentTarget, travel = Number.parseFloat(getComputedStyle(button).getPropertyValue('--dti-power-travel'))
         swallowClick.current = false
         gesture.current = { id: event.pointerId, x: event.clientX, travel, start: checked ? travel : 0, moved: false }
-        button.setPointerCapture(event.pointerId)
-        button.dataset.pressing = ''
+        button.setPointerCapture(event.pointerId); button.dataset.pressing = ''
       }
       function move(event) {
         const drag = gesture.current
@@ -119,8 +89,7 @@
         const delta = event.clientX - drag.x
         if (Math.abs(delta) > 3) drag.moved = true
         if (!drag.moved) return
-        const button = event.currentTarget
-        const position = Math.max(0, Math.min(drag.travel, drag.start + delta))
+        const button = event.currentTarget, position = Math.max(0, Math.min(drag.travel, drag.start + delta))
         button.dataset.dragging = ''
         button.style.setProperty('--dti-power-x', position + 'px')
         button.style.setProperty('--dti-power-fill', String(position / drag.travel))
@@ -130,15 +99,10 @@
         if (drag?.id !== event.pointerId) return
         const button = event.currentTarget
         gesture.current = null
-        delete button.dataset.pressing
-        delete button.dataset.dragging
-        button.style.removeProperty('--dti-power-x')
-        button.style.removeProperty('--dti-power-fill')
+        delete button.dataset.pressing; delete button.dataset.dragging
+        button.style.removeProperty('--dti-power-x'); button.style.removeProperty('--dti-power-fill')
         swallowClick.current = drag.moved || !commit
-        if (commit && drag.moved) {
-          const next = drag.start + event.clientX - drag.x >= drag.travel / 2
-          if (next !== checked) onChange(next)
-        }
+        if (commit && drag.moved && (drag.start + event.clientX - drag.x >= drag.travel / 2) !== checked) onChange(!checked)
       }
       return h('button', { type: 'button', role: 'switch', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.6e1d45e4") ?? "生图插件总开关"), 'aria-checked': checked,
         disabled, className: 'dti-power', onPointerDown: start, onPointerMove: move,
@@ -147,11 +111,9 @@
         onKeyDown: event => {
           if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return
           event.preventDefault()
-          const next = event.key === 'ArrowRight'
-          if (checked !== next) onChange(next)
+          if (checked !== (event.key === 'ArrowRight')) onChange(event.key === 'ArrowRight')
         },
-      }, h('span', { className: 'dti-power-track', 'aria-hidden': true }),
-      h('span', { className: 'dti-power-thumb', 'aria-hidden': true }))
+      }, h('span', { className: 'dti-power-track', 'aria-hidden': true }), h('span', { className: 'dti-power-thumb', 'aria-hidden': true }))
     }
 
     function AdvancedBranch({ title, children, ...props }) {
@@ -161,18 +123,13 @@
     }
 
     function AdvancedNumberField({ label, value, min, max, step, onCommit }) {
-      return h('input', { key: value, 'aria-label': label, type: 'number', className: 'dti-control',
-        defaultValue: value, min, max, step,
-        onKeyDown: event => {
-          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() }
-        },
+      return h('input', { key: value, 'aria-label': label, type: 'number', className: 'dti-control', defaultValue: value, min, max, step,
+        onKeyDown: event => { if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur() } },
         onBlur: async event => {
-          const input = event.currentTarget
-          const next = input.valueAsNumber
+          const input = event.currentTarget, next = input.valueAsNumber
           if (!input.validity.valid || !Number.isFinite(next)) { input.value = value; return }
           if (next === value) return
-          const saved = await onCommit(next)
-          if (!saved && input.valueAsNumber === next) input.value = value
+          if (!(await onCommit(next)) && input.valueAsNumber === next) input.value = value
         } })
     }
 
@@ -181,93 +138,58 @@
     }
 
     function SettingsNavigation({ tabs, active, onSelect }) {
-      const nav = React.useRef(null)
-      const [preview, setPreview] = React.useState('')
+      const nav = React.useRef(null), [preview, setPreview] = React.useState('')
       const visible = tabs.some(([key]) => key === preview) ? preview : active
       React.useLayoutEffect(() => {
-        const container = nav.current
-        const buttons = Array.from(container.querySelectorAll('button[data-page]'))
+        const container = nav.current, buttons = Array.from(container.querySelectorAll('button[data-page]'))
         const option = buttons.find(button => button.dataset.page === visible)
         if (!option) { delete container.dataset.indicator; return }
         const placeIndicator = () => {
-          container.style.setProperty('--dti-nav-x', option.offsetLeft + 'px')
-          container.style.setProperty('--dti-nav-y', option.offsetTop + 'px')
-          container.style.setProperty('--dti-nav-width', option.offsetWidth + 'px')
-          container.style.setProperty('--dti-nav-height', option.offsetHeight + 'px')
+          for (const [k, v] of [['x', option.offsetLeft], ['y', option.offsetTop], ['width', option.offsetWidth], ['height', option.offsetHeight]]) container.style.setProperty('--dti-nav-' + k, v + 'px')
           container.dataset.indicator = visible
         }
         placeIndicator()
         const observer = new ResizeObserver(placeIndicator)
-        observer.observe(container)
-        buttons.forEach(button => observer.observe(button))
+        observer.observe(container); buttons.forEach(button => observer.observe(button))
         return () => observer.disconnect()
       }, [active, visible, tabs.length])
       return h('nav', { ref: nav, 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.2234cb45") ?? "配图页面"), className: 'dti-settings-nav', onPointerLeave: () => setPreview('') },
         tabs.map(([key, label]) => h('button', {
-          key, type: 'button', 'data-page': key, 'data-highlighted': visible === key || undefined,
-          'aria-current': active === key ? 'page' : undefined,
+          key, type: 'button', 'data-page': key, 'data-highlighted': visible === key || undefined, 'aria-current': active === key ? 'page' : undefined,
           onPointerEnter: event => { if (event.pointerType === 'mouse' || event.pointerType === 'pen') setPreview(key) },
           onClick: () => { setPreview(''); onSelect(key) },
         }, label)))
     }
 
     function ProgressiveMasonry({ items, render }) {
-      const batchSize = 48
-      const [limit, setLimit] = React.useState(batchSize)
-      const sentinel = React.useRef(null)
-      const hasMore = limit < items.length
-      const loadMore = () => setLimit(limit + batchSize)
+      const batchSize = 48, [limit, setLimit] = React.useState(batchSize), sentinel = React.useRef(null)
+      const hasMore = limit < items.length, loadMore = () => setLimit(limit + batchSize)
       React.useEffect(() => {
         if (!hasMore || !sentinel.current || typeof IntersectionObserver === 'undefined') return
-        const observer = new IntersectionObserver(entries => {
-          if (!entries.some(entry => entry.isIntersecting)) return
-          observer.disconnect()
-          loadMore()
-        }, { rootMargin: '320px' })
+        const observer = new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting)) { observer.disconnect(); loadMore() } }, { rootMargin: '320px' })
         observer.observe(sentinel.current)
         return () => observer.disconnect()
       }, [hasMore, limit])
-      return h(React.Fragment, null,
-        render(items.slice(0, limit)),
+      return h(React.Fragment, null, render(items.slice(0, limit)),
         hasMore ? h('div', { className: 'dti-masonry-more', ref: sentinel },
           h('button', { type: 'button', className: 'dti-secondary', onClick: loadMore }, (globalThis.__dshTavernT?.("imageSettingsFields.3a0fab49") ?? "加载更多"))) : null)
     }
 
-    // 设置页的原生控件统一外观：自画下拉箭头、焦点用强调色描边（行内样式管不到伪类和 appearance）。
     function LibraryFilter({ label, children }) {
       return h('label', { className: 'dti-library-filter' }, h('span', null, label), children)
     }
 
     const SETTINGS_CSS = `
 .dti-settings {
-  --dti-canvas: var(--dsw-alias-bg-base, Canvas);
-  --dti-surface: var(--dsw-specific-input-major, Canvas);
-  --dti-surface-raised: var(--dsw-alias-bg-layer-1, Canvas);
-  --dti-ink: var(--dsw-alias-label-primary, CanvasText);
-  --dti-muted: var(--dsw-alias-label-secondary, GrayText);
-  --dti-border: var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 13%, Canvas));
-  --dti-line: color-mix(in srgb, var(--dti-ink) 7%, var(--dti-canvas));
-  --dti-subtle: color-mix(in srgb, var(--dti-ink) 4%, var(--dti-canvas));
-  --dti-control-line: var(--dsw-alias-border-l1, color-mix(in srgb, CanvasText 21%, Canvas));
-  --dti-accent-hover: color-mix(in srgb, var(--dti-accent) 88%, CanvasText);
-  --dti-accent: var(--dsw-alias-brand-primary, #a7573f);
-  --dti-accent-soft: color-mix(in srgb, var(--dti-accent) 10%, var(--dti-surface));
-  --dti-positive: #3d7555; --dti-success: #32654a;
-  --dti-warning: #a16207;
-  --dti-danger: #dc2626;
-  color: var(--dti-ink);
-  background: var(--dti-canvas);
-  --dti-segment: color-mix(in srgb, var(--dti-ink) 6%, var(--dti-canvas));
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto minmax(0, 1fr);
-  box-sizing: border-box;
-  width: min(100%, 880px);
-  height: 100%;
-  max-height: min(86dvh, 720px);
-  min-width: 0;
-  font-size: 13px;
-  container: dti-shell / inline-size;
+  --dti-canvas: var(--dsw-alias-bg-base, Canvas); --dti-surface: var(--dsw-specific-input-major, Canvas); --dti-surface-raised: var(--dsw-alias-bg-layer-1, Canvas);
+  --dti-ink: var(--dsw-alias-label-primary, CanvasText); --dti-muted: var(--dsw-alias-label-secondary, GrayText);
+  --dti-border: var(--dsw-alias-border-l2, color-mix(in srgb, CanvasText 13%, Canvas)); --dti-line: color-mix(in srgb, var(--dti-ink) 7%, var(--dti-canvas));
+  --dti-subtle: color-mix(in srgb, var(--dti-ink) 4%, var(--dti-canvas)); --dti-control-line: var(--dsw-alias-border-l1, color-mix(in srgb, CanvasText 21%, Canvas));
+  --dti-accent: var(--dsw-alias-brand-primary, #a7573f); --dti-accent-hover: color-mix(in srgb, var(--dti-accent) 88%, CanvasText);
+  --dti-accent-soft: color-mix(in srgb, var(--dti-accent) 10%, var(--dti-surface)); --dti-segment: color-mix(in srgb, var(--dti-ink) 6%, var(--dti-canvas));
+  --dti-positive: #3d7555; --dti-success: #32654a; --dti-warning: #a16207; --dti-danger: #dc2626;
+  color: var(--dti-ink); background: var(--dti-canvas); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
+  box-sizing: border-box; width: min(100%, 880px); height: 100%; max-height: min(86dvh, 720px); min-width: 0; font-size: 13px; container: dti-shell / inline-size;
 }
 .dti-settings > .dti-settings-header { min-width: 0; padding: 8px clamp(10px, 3cqi, 22px); border-bottom: 1px solid var(--dti-border); background: var(--dti-canvas); }
 .dti-settings > .dti-settings-viewport { container: dti-settings / inline-size; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 16px clamp(10px, 3cqi, 22px) 24px; }
@@ -324,7 +246,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings-feedback:empty { margin: 0; }
 .dti-settings-feedback[data-save=true] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .dti-settings-feedback[data-error=true] { color: var(--dsw-alias-state-error-primary); }
-.dti-settings-home { display: grid; gap: 16px; max-width: 920px; --dti-settings-inset: clamp(10px, 2.5cqi, 18px); --dti-divider: .5px solid var(--dsw-alias-border-l2); }
+.dti-settings-home { display: grid; gap: 16px; max-width: 920px; --dti-settings-inset: clamp(10px, 2.5cqi, 18px); --dti-divider: .5px solid var(--dsw-alias-border-l2); --dti-control-height: 34px; --dti-surface: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major, Canvas)); --dti-tint: var(--dsw-alias-brand-primary); }
 .dti-settings-home :is(select, input) { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .dti-power-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px var(--dti-settings-inset) 6px; }
 .dti-power-header h2 { margin: 0; color: var(--dsw-alias-label-primary, CanvasText); font-size: 22px; font-weight: 680; }
@@ -343,13 +265,9 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
   :root:not([data-dsh-motion="reduced"]) .dti-power-thumb { transition: translate .29s cubic-bezier(.22,.84,.3,1.13), scale .21s cubic-bezier(.22,.84,.3,1.13); }
   :root:not([data-dsh-motion="reduced"]) .dti-power-track::after { transition: opacity .2s ease; }
   :root:not([data-dsh-motion="reduced"]) .dti-power[data-dragging] .dti-power-thumb, :root:not([data-dsh-motion="reduced"]) .dti-power[data-dragging] .dti-power-track::after { transition: none; }
-.dti-settings-home { --dti-control-height: 34px; --dti-surface: var(--dsw-alias-bg-layer-1, var(--dsw-specific-input-major, Canvas)); --dti-tint: var(--dsw-alias-brand-primary); }
 .dti-settings .dti-control { box-sizing: border-box; min-width: 0; width: 100%; height: var(--dti-control-height); padding: 0 9px; border: .5px solid var(--dsw-alias-border-l2); border-radius: 7px; background-color: var(--dti-surface); color: var(--dsw-alias-label-primary); font: inherit; }
 .dti-overview .dti-control { background-color: var(--dti-surface-raised); border-color: var(--dti-control-line); }
-.dti-model-select { --dti-tint: var(--dti-accent); }
-.dti-effort-select, .dti-strategy-select { --dti-tint: var(--dti-accent); }
-.dti-source-select { --dti-tint: var(--dti-accent); }
-.dti-count-control { --dti-tint: var(--dti-accent); }
+.dti-model-select, .dti-effort-select, .dti-strategy-select, .dti-source-select, .dti-count-control { --dti-tint: var(--dti-accent); }
 .dti-settings .dti-mode { display: inline-grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: max-content; max-width: 100%; gap: 2px; padding: 3px; border: 0; border-radius: 8px; background: var(--dti-segment); }
 .dti-mode button { min-height: 0; border: .5px solid transparent; border-radius: 5px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 0 9px; font: inherit; white-space: nowrap; cursor: pointer; }
 .dti-mode button[aria-pressed=true] { color: var(--dti-ink); background: var(--dti-surface-raised); box-shadow: 0 1px 3px rgb(0 0 0 / .08); font-weight: 650; }
@@ -372,8 +290,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-home-trial-status { margin-inline-end: auto; min-width: 0; font-size: 12px; color: var(--dti-muted); overflow-wrap: anywhere; }
 .dti-home-trial-status[data-error] { color: var(--dsw-alias-state-error-primary); }
 .dti-home-actions > :is(button, a) { flex-shrink: 0; }
-.dti-home-demo { margin: 0 var(--dti-settings-inset) 18px; }
-.dti-home-demo { color: var(--dsw-alias-label-secondary); }
+.dti-home-demo { margin: 0 var(--dti-settings-inset) 18px; color: var(--dsw-alias-label-secondary); }
 .dti-advanced-branch { min-width: 0; margin: 0; }
 .dti-settings-home > .dti-advanced-branch { padding: 0 var(--dti-settings-inset) 4px; }
 .dti-advanced-branch > summary, .dti-advanced-branch .dti-setting-section > summary { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 3px 7px; border: 0; border-radius: 6px; color: var(--dti-muted); list-style: none; cursor: pointer; }
@@ -501,7 +418,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings select:disabled { cursor: default; opacity: .6; }
 .dti-settings select:focus, .dti-settings input:focus, .dti-settings textarea:focus { outline: none;
   border-color: var(--dsw-alias-brand-primary) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--dsw-alias-brand-primary) 16%, transparent); }
-.dti-settings input[type=checkbox] { accent-color: var(--dsw-alias-brand-primary); }
 .dti-switch { appearance: none; -webkit-appearance: none; flex-shrink: 0; width: 36px; height: 20px; margin: 0; border-radius: 10px; cursor: pointer; position: relative;
   background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 35%, transparent); transition: background .15s; }
 .dti-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: transform .15s; }
@@ -509,8 +425,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-switch:checked::after { transform: translateX(16px); }
 .dti-field-label { font-size: 12px; color: var(--dsw-alias-label-secondary); margin-bottom: 6px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .dti-field-label small { font-size: 11px; color: var(--dsw-alias-label-tertiary); }
-.dti-template-library, .dti-structure-editor, .dti-structure-inspector { min-width: 0; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-specific-input-major); border-radius: 8px; overflow: hidden; }
-.dti-template-library { margin: 12px 0; }
+.dti-template-library { min-width: 0; margin: 12px 0; border: 1px solid var(--dsw-alias-border-l2); background: var(--dsw-specific-input-major); border-radius: 8px; overflow: hidden; }
 .dti-inline-blocks { list-style: none; display: grid; gap: 2px; margin: 0; padding: 4px 0; }
 .dti-inline-block { min-width: 0; border-top: 1px solid var(--dsw-alias-border-l2); }
 .dti-module-summary { display: flex; align-items: center; gap: 8px; min-height: 36px; box-sizing: border-box; cursor: pointer; padding: 6px 8px; border-radius: 5px; }
@@ -525,7 +440,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-inline-block-title { display: flex; gap: 10px; align-items: end; flex-wrap: wrap; }
 .dti-inline-block-title label { flex: 1 1 140px; }
 .dti-inline-block :is(input, select) { min-width: 0; max-width: 100%; box-sizing: border-box; }
-.dti-template-toolbar { position: sticky; top: 0; z-index: 2; background: var(--dsw-specific-input-major); padding-block: 8px; }
 .dti-entry-library { min-width: 0; border: 0; margin: 0; padding: 8px 12px 12px; display: grid; gap: 10px; }
 .dti-entry-library p { margin: 0; }
 .dti-entry-library .dti-template-list { max-height: 220px; overflow: auto; }
@@ -534,8 +448,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-template-library > summary { cursor: pointer; }
 .dti-template-library:not([open]) > summary { border-bottom: 0; }
 .dti-template-library > details:last-child { padding-block: 8px; }
-.dti-template-toolbar { align-items: end !important; }
-.dti-template-toolbar select { width: min(100%, 330px); }
 .dti-prompt-tryout { container: dti-tryout / inline-size; min-width: 0; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; overflow: hidden; background: var(--dsw-specific-input-major); }
 .dti-tryout-header { padding: 9px 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
 .dti-tryout-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); }
@@ -550,8 +462,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-prompt-tryout .dti-tryout-terms li small { margin-inline-start: 6px; color: var(--dsw-alias-label-secondary); }
 .dti-prompt-tryout .dti-tryout-terms li p { margin: 1px 0; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .dti-prompt-tryout .dti-tryout-terms li button { min-height: 28px; padding: 2px 8px; }
-.dti-tryout-fixed { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr)); gap: 8px; }
-.dti-tryout-fixed > span { grid-column: 1 / -1; }
 .dti-tryout-results { min-width: 0; min-height: 150px; border-inline-start: 1px solid var(--dsw-alias-border-l2); background: color-mix(in srgb, var(--dsw-alias-label-primary) 3%, var(--dsw-specific-input-major)); }
 .dti-tryout-empty { padding: 14px; color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .dti-tryout-output + .dti-tryout-output { border-top: 1px solid var(--dsw-alias-border-l2); }
@@ -559,26 +469,14 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-tryout-meta { color: var(--dsw-alias-label-secondary); font-size: 12px; padding: 6px 10px; overflow-wrap: anywhere; }
 .dti-tryout-text { padding: 4px 10px 8px; font-size: 12px; }
 .dti-tryout-output pre { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(38vh, 300px); overflow: auto; font: inherit; line-height: 1.55; color: var(--dsw-alias-label-primary); }
-@container dti-tryout (max-width: 650px) {
-  .dti-tryout-grid { grid-template-columns: minmax(0, 1fr); }
-  .dti-tryout-results { border-inline-start: 0; border-top: 1px solid var(--dsw-alias-border-l2); min-height: 68px; }
-}
+@container dti-tryout (max-width: 650px) { .dti-tryout-grid { grid-template-columns: minmax(0, 1fr); } .dti-tryout-results { border-inline-start: 0; border-top: 1px solid var(--dsw-alias-border-l2); min-height: 68px; } }
 .dti-template-filters { padding-inline: 10px; }
 .dti-template-filters input { flex: 1 1 140px; min-width: 0; }
 .dti-template-filters select { min-width: 0; max-width: 100%; }
-.dti-template-list, .dti-structure-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr)); gap: 6px; margin: 0; padding: 8px 10px; overflow-y: auto; max-height: 132px; }
+.dti-template-list { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 132px), 1fr)); gap: 6px; margin: 0; padding: 8px 10px; overflow-y: auto; max-height: 132px; }
 .dti-template-list button { width: 100%; min-height: 40px; text-align: left; overflow-wrap: anywhere; }
 .dti-template-list small { display: block; font-size: 10px; color: var(--dsw-alias-label-secondary); }
-.dti-structure-workspace { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px; margin: 12px 0; min-width: 0; align-items: start; }
 .dti-structure-heading { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--dsw-alias-border-l2); }
-.dti-structure-block-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 6px; width: 100%; height: 100%; align-items: center; text-align: left; padding: 6px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
-.dti-structure-block-head strong { overflow-wrap: anywhere; }
-.dti-structure-block-head:hover, .dti-structure-block-head[aria-pressed=true] { background: color-mix(in srgb, var(--dsw-alias-brand-primary) 10%, transparent); }
-.dti-structure-block-head[aria-pressed=true] { border-color: var(--dsw-alias-brand-primary); }
-.dti-structure-number { font: 12px ui-monospace, monospace; color: var(--dsw-alias-brand-primary); }
-.dti-structure-kind { grid-column: 2; color: var(--dsw-alias-label-secondary); font-size: 10px; }
-.dti-structure-excerpt { grid-column: 1 / -1; font-size: 11px; color: var(--dsw-alias-label-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.dti-prompt-source-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr)); gap: 8px; }
 .dti-people-card, .dti-materials-page { --dti-settings-inset: 6px; max-width: 920px; margin-inline: auto; }
 .dti-people-card, .dti-materials-page, .dti-people, .dti-roster-panel, .dti-roster-detail { display: grid; gap: 14px; min-width: 0; }
 .dti-library-card.dti-content-card { margin: 0; padding-block: 2px; }
@@ -703,8 +601,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-roster-image img[hidden], .dti-roster-image:has(img:not([hidden])) .dti-roster-initials { display: none; }
 .dti-roster-initials { max-width: 100%; overflow: hidden; text-overflow: ellipsis; padding: 8px; color: var(--dti-muted); font-size: 14px; font-weight: 550; white-space: nowrap; }
 .dti-roster-tile-caption { display: block; overflow: hidden; padding: 7px 8px; font-size: 12px; text-align: start; text-overflow: ellipsis; white-space: nowrap; }
-.dti-roster-disabled { position: absolute; top: 5px; }
-.dti-roster-disabled { inset-inline-end: 5px; }
+.dti-roster-disabled { position: absolute; top: 5px; inset-inline-end: 5px; }
 .dti-outfit-assign { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 0; font-size: 12px; }
 .dti-roster-profile { display: flex; align-items: flex-start; gap: 14px; margin-top: 10px; }
 .dti-roster-profile-fields { min-width: 0; flex: 1; }
@@ -725,42 +622,20 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-library-parts button { text-align: left; min-width: 0; overflow-wrap: anywhere; }
 .dti-library-parts strong { display: block; margin-bottom: 4px; }
 .dti-library-parts span { display: block; white-space: pre-wrap; font-size: 12px; }
-.dti-structure-block-head[data-kind=positive] .dti-structure-number { color: var(--dsw-alias-state-success-primary); }
-.dti-structure-block-head[data-kind=negative] .dti-structure-number { color: var(--dsw-alias-state-error-primary); }
-.dti-structure-block-body { padding: 8px 10px; display: grid; gap: 8px; }
-.dti-structure-block-body :is(input, select) { min-width: 0; width: 100%; box-sizing: border-box; }
-.dti-structure-add { padding-inline: 10px; }
 .dti-structure-targets { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 10px; }
 .dti-structure-target-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 0; }
 .dti-structure-target-list li { display: flex; align-items: center; gap: 6px; padding: 2px 2px 2px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; overflow-wrap: anywhere; }
 `
 
     function WorkflowGraphEditor(props) {
-      const embedded = props?.embedded === true
-      const editorRef = React.useRef(null)
-      const file = String(props?.file || '')
-      const post = props?.post
-      const [raw, setRaw] = React.useState(null)
-      const [revision, setRevision] = React.useState('')
-      const [draft, setDraft] = React.useState({})
-      const [positions, setPositions] = React.useState({})
-      const [selected, setSelected] = React.useState('')
-      const [nodeSearch, setNodeSearch] = React.useState('')
-      const [referenceDraft, setReferenceDraft] = React.useState(null)
-      const [outputDraft, setOutputDraft] = React.useState('')
-      const [connections, setConnections] = React.useState([])
-      const [loraDraft, setLoraDraft] = React.useState({})
-      const [filter, setFilter] = React.useState('all')
-      const [dynamicDraft, setDynamicDraft] = React.useState(null)
-      const [fields, setFields] = React.useState([])
-      const [recognition, setRecognition] = React.useState('')
-      const [view, setView] = React.useState({ x: 36, y: 36, scale: 1 })
-      const [busy, setBusy] = React.useState(false)
-      const [error, setError] = React.useState('')
-      const [drag, setDrag] = React.useState(null)
-      const canvasRef = React.useRef(null)
-      const initialPositions = React.useRef({})
-      const nodeWidth = 280
+      const embedded = props?.embedded === true, editorRef = React.useRef(null), file = String(props?.file || ''), post = props?.post
+      const [raw, setRaw] = React.useState(null), [revision, setRevision] = React.useState(''), [draft, setDraft] = React.useState({})
+      const [positions, setPositions] = React.useState({}), [selected, setSelected] = React.useState(''), [nodeSearch, setNodeSearch] = React.useState('')
+      const [referenceDraft, setReferenceDraft] = React.useState(null), [outputDraft, setOutputDraft] = React.useState(''), [connections, setConnections] = React.useState([])
+      const [loraDraft, setLoraDraft] = React.useState({}), [filter, setFilter] = React.useState('all'), [dynamicDraft, setDynamicDraft] = React.useState(null)
+      const [fields, setFields] = React.useState([]), [recognition, setRecognition] = React.useState(''), [view, setView] = React.useState({ x: 36, y: 36, scale: 1 })
+      const [busy, setBusy] = React.useState(false), [error, setError] = React.useState(''), [drag, setDrag] = React.useState(null)
+      const canvasRef = React.useRef(null), initialPositions = React.useRef({}), nodeWidth = 280
       const colors = { prompt: '#54c6eb', sampler: '#ec8c42', model: '#b87bec', image: '#59cf8a', decode: '#66a9f5', other: '#d5ac5b' }
 
       React.useEffect(() => {
@@ -769,48 +644,28 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         Promise.resolve(post('/workflow-graph', { file })).then(result => {
           if (!alive) return
           if (!result?.ok || !result?.workflow?.prompt) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettingsFields.3a6eebf1") ?? "工作流格式不正确"))
-          const workflow = result.workflow
-          const ids = Object.keys(workflow.prompt)
+          const workflow = result.workflow, ids = Object.keys(workflow.prompt)
           const stored = workflow.graphPositions && typeof workflow.graphPositions === 'object' ? workflow.graphPositions : {}
-          const depth = Object.fromEntries(ids.map(id => [id, 0]))
-          const indegree = Object.fromEntries(ids.map(id => [id, 0]))
-          const outgoing = Object.fromEntries(ids.map(id => [id, []]))
+          const depth = Object.fromEntries(ids.map(id => [id, 0])), indegree = Object.fromEntries(ids.map(id => [id, 0])), outgoing = Object.fromEntries(ids.map(id => [id, []]))
           for (const target of ids) for (const value of Object.values(workflow.prompt[target]?.inputs || {})) {
-            if (Array.isArray(value) && value.length >= 2 && Object.hasOwn(workflow.prompt, String(value[0]))) {
-              const source = String(value[0]); outgoing[source].push(target); indegree[target] += 1
-            }
+            if (Array.isArray(value) && value.length >= 2 && Object.hasOwn(workflow.prompt, String(value[0]))) { outgoing[String(value[0])].push(target); indegree[target] += 1 }
           }
           const queue = ids.filter(id => indegree[id] === 0)
           for (let cursor = 0; cursor < queue.length; cursor += 1) {
             const source = queue[cursor]
             for (const target of outgoing[source]) {
               depth[target] = Math.max(depth[target], depth[source] + 1)
-              indegree[target] -= 1
-              if (indegree[target] === 0) queue.push(target)
+              if (--indegree[target] === 0) queue.push(target)
             }
           }
-          const maxDepth = Math.max(0, ...Object.values(depth))
-          const layerOrder = {}
-          for (const id of ids) {
-            const layer = indegree[id] > 0 ? maxDepth + 1 + (ids.indexOf(id) % 2) : depth[id]
-            ;(layerOrder[layer] ||= []).push(id)
-          }
-          const layout = {}
-          const defaultPositions = {}
+          const maxDepth = Math.max(0, ...Object.values(depth)), layerOrder = {}, layout = {}
+          for (const id of ids) (layerOrder[indegree[id] > 0 ? maxDepth + 1 + (ids.indexOf(id) % 2) : depth[id]] ||= []).push(id)
           for (const [layer, layerIds] of Object.entries(layerOrder)) layerIds.forEach((id, row) => {
-            defaultPositions[id] = { x: 80 + Number(layer) * 370, y: 70 + row * 245 }
-          })
-          ids.forEach(id => {
-            const position = stored[id]
-            layout[id] = position && Number.isFinite(position.x) && Number.isFinite(position.y)
-              ? { x: position.x, y: position.y }
-              : defaultPositions[id]
+            const p = stored[id]
+            layout[id] = p && Number.isFinite(p.x) && Number.isFinite(p.y) ? { x: p.x, y: p.y } : { x: 80 + Number(layer) * 370, y: 70 + row * 245 }
           })
           initialPositions.current = JSON.parse(JSON.stringify(layout))
-          setPositions(layout)
-          setRevision(String(result.revision || ''))
-          setRaw(workflow)
-          setFields(result.fields || [])
+          setPositions(layout); setRevision(String(result.revision || '')); setRaw(workflow); setFields(result.fields || [])
           const first = workflow.bindings?.positive?.[0]?.node || ids[0]
           if (first && layout[first]) { setSelected(String(first)); setView({ x: 24 - layout[first].x, y: 24 - layout[first].y, scale: 1 }) }
           else setView({ x: 36, y: 36, scale: 1 })
@@ -818,15 +673,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         return () => { alive = false }
       }, [file])
 
-      const nodes = raw?.prompt || {}
-      const ids = Object.keys(nodes)
-      const displayNodes = JSON.parse(JSON.stringify(nodes))
+      const nodes = raw?.prompt || {}, ids = Object.keys(nodes), displayNodes = JSON.parse(JSON.stringify(nodes))
       connections.forEach(item => { if (displayNodes[item.node]) displayNodes[item.node].inputs[item.input] = [item.source, item.output] })
       const links = []
       ids.forEach(targetId => Object.entries(displayNodes[targetId]?.inputs || {}).forEach(([field, value]) => {
         if (Array.isArray(value) && value.length >= 2 && Object.hasOwn(nodes, String(value[0]))) links.push({ source: String(value[0]), target: targetId, field })
       }))
-      function nodeColor(classType) {
+      const nodeColor = classType => {
         const name = String(classType || '').toLowerCase()
         if (/clip|text|prompt|conditioning/.test(name)) return colors.prompt
         if (/sampler|scheduler/.test(name)) return colors.sampler
@@ -835,22 +688,17 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (/decode|vae/.test(name)) return colors.decode
         return colors.other
       }
-      function inputValue(nodeId, field, value) {
-        const draftValue = draft[nodeId]?.[field]
-        return draftValue === undefined ? String(value ?? '') : String(draftValue)
-      }
+      const inputValue = (nodeId, field, value) => String(draft[nodeId]?.[field] ?? value ?? '')
       function isDirty() {
         if (!raw) return false
         if (referenceDraft || outputDraft || connections.length || Object.keys(loraDraft).length || dynamicDraft !== null) return true
         for (const id of ids) {
           for (const [field, value] of Object.entries(nodes[id]?.inputs || {})) {
             if (Array.isArray(value) || (value !== null && typeof value === 'object')) continue
-            const changed = draft[id]?.[field]
-            if (changed !== undefined && String(changed) !== String(value ?? '')) return true
+            if (draft[id]?.[field] !== undefined && String(draft[id][field]) !== String(value ?? '')) return true
           }
-          const original = initialPositions.current[id]
-          const current = positions[id]
-          if (original && current && (original.x !== current.x || original.y !== current.y)) return true
+          const orig = initialPositions.current[id], cur = positions[id]
+          if (orig && cur && (orig.x !== cur.x || orig.y !== cur.y)) return true
         }
         return false
       }
@@ -859,28 +707,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         if (isDirty() && !confirm((globalThis.__dshTavernT?.("imageSettingsFields.92c8fa0f") ?? "有未保存的工作流修改，确定关闭吗？"))) return
         props?.onClose?.()
       }
-      function setField(nodeId, field, value) {
-        if (busy) return
-        setDraft(current => Object.assign({}, current, { [nodeId]: Object.assign({}, current[nodeId], { [field]: value }) }))
-      }
+      const setField = (nodeId, field, value) => { if (!busy) setDraft(cur => ({ ...cur, [nodeId]: { ...cur[nodeId], [field]: value } })) }
       function focusNode(id) {
         setSelected(id)
-        const position = positions[id]
-        if (position) setView(current => { const scale = Math.max(0.85, current.scale); return { scale, x: 24 - position.x * scale, y: 24 - position.y * scale } })
+        const p = positions[id]
+        if (p) setView(cur => { const scale = Math.max(0.85, cur.scale); return { scale, x: 24 - p.x * scale, y: 24 - p.y * scale } })
       }
       async function recognizeNodes() {
         if (busy || !raw) return
-        setBusy(true)
-        setError('')
+        setBusy(true); setError('')
         try {
           const result = await post('/workflow-bindings', { file, refreshNodes: true, revision })
-          setRaw(result.workflow)
-          setFields(result.fields || [])
-          setRevision(result.revision)
+          setRaw(result.workflow); setFields(result.fields || []); setRevision(result.revision)
           const count = result.discovery?.recognized || 0
           setRecognition(count ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.5cbaa371", { p0: count }) : ('已识别 ' + count + ' 种节点')) : (globalThis.__dshTavernT?.("imageSettingsFields.97c60ab3") ?? "ComfyUI 未返回节点定义，可继续编辑工作流参数。"))
-        } catch (e) { setError(String(e?.message ?? e)) }
-        finally { setBusy(false) }
+        } catch (e) { setError(String(e?.message ?? e)) } finally { setBusy(false) }
       }
       React.useEffect(() => {
         const key = event => {
@@ -891,12 +732,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         target?.addEventListener('keydown', key, true)
         return () => target?.removeEventListener('keydown', key, true)
       })
-      function changeZoom(amount) {
-        setView(current => Object.assign({}, current, { scale: Math.max(0.2, Math.min(2.5, current.scale + amount)) }))
-      }
-      function resetView() {
-        setView({ x: 36, y: 36, scale: 1 })
-      }
+      const changeZoom = amount => setView(cur => ({ ...cur, scale: Math.max(0.2, Math.min(2.5, cur.scale + amount)) }))
+      const resetView = () => setView({ x: 36, y: 36, scale: 1 })
       function fitView() {
         const box = canvasRef.current
         if (!box || !ids.length) { resetView(); return }
@@ -906,83 +743,78 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
         setView({ x: 35 - minX * scale, y: 35 - minY * scale, scale })
       }
       function beginDrag(event, id) {
-        if (busy) return
-        if (event.button !== undefined && event.button !== 0) return
-        event.preventDefault?.()
-        setSelected(id)
+        if (busy || (event.button !== undefined && event.button !== 0)) return
+        event.preventDefault?.(); setSelected(id)
         setDrag({ kind: 'node', id, startX: event.clientX, startY: event.clientY, origin: positions[id] || { x: 0, y: 0 } })
       }
       function beginPan(event) {
-        if (event.target !== event.currentTarget || (event.button !== undefined && event.button !== 0)) return
-        setDrag({ kind: 'pan', startX: event.clientX, startY: event.clientY, origin: { x: view.x, y: view.y } })
+        if (event.target === event.currentTarget && (event.button === undefined || event.button === 0)) setDrag({ kind: 'pan', startX: event.clientX, startY: event.clientY, origin: { x: view.x, y: view.y } })
       }
       function movePointer(event) {
         if (busy || !drag) return
-        const dx = (event.clientX - drag.startX) / (drag.kind === 'node' ? view.scale : 1)
-        const dy = (event.clientY - drag.startY) / (drag.kind === 'node' ? view.scale : 1)
-        if (drag.kind === 'node') setPositions(current => Object.assign({}, current, { [drag.id]: { x: Math.max(-100000, Math.min(100000, drag.origin.x + dx)), y: Math.max(-100000, Math.min(100000, drag.origin.y + dy)) } }))
-        else setView(current => Object.assign({}, current, { x: drag.origin.x + dx, y: drag.origin.y + dy }))
+        const div = drag.kind === 'node' ? view.scale : 1, dx = (event.clientX - drag.startX) / div, dy = (event.clientY - drag.startY) / div
+        if (drag.kind === 'node') setPositions(cur => ({ ...cur, [drag.id]: { x: Math.max(-100000, Math.min(100000, drag.origin.x + dx)), y: Math.max(-100000, Math.min(100000, drag.origin.y + dy)) } }))
+        else setView(cur => ({ ...cur, x: drag.origin.x + dx, y: drag.origin.y + dy }))
       }
       function save() {
         if (!raw || busy) return
-        const inputs = {}
-        for (const [id, fields] of Object.entries(draft)) {
-          for (const [field, typed] of Object.entries(fields)) {
+        const inputs = {}, moved = {}
+        for (const [id, nodeFields] of Object.entries(draft)) {
+          for (const [field, typed] of Object.entries(nodeFields)) {
             const original = nodes[id]?.inputs?.[field]
-            if (typeof original === 'string') {
-              if (String(typed) !== original) (inputs[id] ||= {})[field] = String(typed)
-            } else if (typeof original === 'number') {
+            if (typeof original === 'string') { if (String(typed) !== original) (inputs[id] ||= {})[field] = String(typed) }
+            else if (typeof original === 'number') {
               if (String(typed).trim() === '') { setError((globalThis.__dshTavernT?.("imageSettingsFields.94de31f6") ?? "数字参数不能为空。")); return }
               const number = Number(typed)
-              if (Number.isFinite(number) && number !== original) (inputs[id] ||= {})[field] = number
-              else if (!Number.isFinite(number)) { setError((globalThis.__dshTavernT?.("imageSettingsFields.9b78e8e8") ?? "请输入有效数字后再保存。")); return }
+              if (!Number.isFinite(number)) { setError((globalThis.__dshTavernT?.("imageSettingsFields.9b78e8e8") ?? "请输入有效数字后再保存。")); return }
+              if (number !== original) (inputs[id] ||= {})[field] = number
             } else if (typeof original === 'boolean') {
               const bool = typed === true || typed === 'true'
               if (bool !== original) (inputs[id] ||= {})[field] = bool
             }
           }
         }
-        const moved = {}
-        for (const [id, position] of Object.entries(positions)) {
+        for (const [id, p] of Object.entries(positions)) {
           const before = initialPositions.current[id]
-          if (!before || before.x !== position.x || before.y !== position.y) moved[id] = { x: position.x, y: position.y }
+          if (!before || before.x !== p.x || before.y !== p.y) moved[id] = { x: p.x, y: p.y }
         }
         setBusy(true); setError('')
         const patch = { inputs, positions: moved, connections, loras: Object.values(loraDraft),
-          ...(dynamicDraft !== null ? { dynamicImages: dynamicDraft } : {}), ...(referenceDraft ? { referenceImages: referenceDraft } : {}),
-          ...(outputDraft ? { outputNode: outputDraft } : {}) }
+          ...(dynamicDraft !== null ? { dynamicImages: dynamicDraft } : {}), ...(referenceDraft ? { referenceImages: referenceDraft } : {}), ...(outputDraft ? { outputNode: outputDraft } : {}) }
         Promise.resolve(post('/workflow-graph', { file, patch, revision })).then(result => {
           if (!result?.ok) throw new Error(result?.error || (globalThis.__dshTavernT?.("imageSettingsFields.40525a73") ?? "保存失败"))
           const workflow = result.workflow || raw
-          setRaw(workflow); setRevision(String(result.revision || revision)); setDraft({})
-          setFields(result.fields || []); setReferenceDraft(null); setOutputDraft(''); setConnections([]); setLoraDraft({}); setDynamicDraft(null)
+          setRaw(workflow); setRevision(String(result.revision || revision)); setDraft({}); setFields(result.fields || [])
+          setReferenceDraft(null); setOutputDraft(''); setConnections([]); setLoraDraft({}); setDynamicDraft(null)
           initialPositions.current = JSON.parse(JSON.stringify(positions))
           props?.onSaved?.(workflow)
         }).catch(e => setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: String(e?.message ?? e) }) : ('保存失败：' + String(e?.message ?? e))))).finally(() => setBusy(false))
       }
       const chosen = nodes[selected]
-      const primitiveFields = chosen ? Object.entries(chosen.inputs || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value) || value === null) : []
-      const chosenFields = new Map(fields.filter(field => field.node === selected).map(field => [field.input, field]))
-      const schema = raw?.nodeSchemas?.[chosen?.class_type]
-      const referenceFields = referenceDraft ?? raw?.bindings?.referenceImages ?? []
+      const primitiveFields = chosen ? Object.entries(chosen.inputs || {}).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) || v === null) : []
+      const chosenFields = new Map(fields.filter(f => f.node === selected).map(f => [f.input, f]))
+      const schema = raw?.nodeSchemas?.[chosen?.class_type], referenceFields = referenceDraft ?? raw?.bindings?.referenceImages ?? []
       const results = ids.filter(id => {
-        const category = nodeColor(nodes[id].class_type)
-        return filter === 'all' || filter === 'text' && category === colors.prompt || filter === 'image' && fields.some(field => field.node === id && field.image) || filter === 'lora' && /lora/i.test(nodes[id].class_type)
-      }).filter(id => {
-        const query = nodeSearch.trim().toLowerCase()
-        const node = nodes[id]
-        return [id, node.class_type, node._meta?.title, ...Object.keys(node.inputs || {})].some(value => String(value || '').toLowerCase().includes(query))
+        const category = nodeColor(nodes[id].class_type), query = nodeSearch.trim().toLowerCase(), node = nodes[id]
+        const matchesFilter = filter === 'all' || filter === 'text' && category === colors.prompt || filter === 'image' && fields.some(f => f.node === id && f.image) || filter === 'lora' && /lora/i.test(node.class_type)
+        return matchesFilter && [id, node.class_type, node._meta?.title, ...Object.keys(node.inputs || {})].some(v => String(v || '').toLowerCase().includes(query))
       })
-      function referenceBinding(field) {
+      const referenceBinding = field => {
         const index = referenceFields.findIndex(item => String(item.node) === selected && item.input === field)
         setReferenceDraft(index >= 0 ? referenceFields.filter((_, at) => index !== at) : [...referenceFields, { node: selected, input: field }])
       }
-      function insertPromptToken(field, value, token) {
+      const insertPromptToken = (field, value, token) => {
         const text = inputValue(selected, field, value)
         if (!text.includes(token)) setField(selected, field, [text, token].filter(Boolean).join('\n'))
       }
-      const typeStyle = type => ({ borderLeft: '4px solid ' + nodeColor(type) })
+      const fullInput = { ...S.input, width: '100%', boxSizing: 'border-box' }
       const button = { background: 'var(--dsw-specific-input-major, Canvas)', color: 'var(--dsw-alias-label-primary, CanvasText)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '6px 10px', cursor: 'pointer', fontSize: '12px' }
+      const zoomTools = [
+        [(globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"), '−', () => changeZoom(-0.15)],
+        [(globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"), '+', () => changeZoom(0.15)],
+        [(globalThis.__dshTavernT?.("imageSettingsFields.aafe57b1") ?? "适配画布"), (globalThis.__dshTavernT?.("imageSettingsFields.b72c8bf4") ?? "适配"), fitView],
+        [(globalThis.__dshTavernT?.("imageSettingsFields.89c9eeaf") ?? "重置视图"), (globalThis.__dshTavernT?.("imageSettingsFields.3d813453") ?? "重置"), resetView],
+      ]
       return h('div', { ref: editorRef, tabIndex: -1, 'data-workflow-editor': true, className: 'dti-workflow-editor', role: embedded ? 'region' : 'dialog', 'aria-modal': embedded ? undefined : 'true', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.847c8a27") ?? "工作流可视化编辑器"), style: embedded ? { position: 'relative', height: 'min(80vh, 900px)', minHeight: 560 } : { position: 'fixed', inset: '48px 12px 12px', zIndex: 2147483200 } },
         h('header', { className: 'dti-workflow-editor-header' },
           h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.57ae57d6") ?? "关闭工作流图"), disabled: busy, className: 'dti-secondary', onClick: close }, embedded ? (globalThis.__dshTavernT?.("imageSettingsFields.bdee5ea9") ?? "收起节点图") : (globalThis.__dshTavernT?.("imageSettingsFields.f3b15420") ?? "返回设置")),
@@ -990,18 +822,13 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
           h('span', { role: 'status', className: 'dti-status-chip', 'data-tone': isDirty() ? 'warning' : 'neutral' },
             isDirty() ? (globalThis.__dshTavernT?.("common.b2680641") ?? "有未保存修改") : (raw ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.d592960c", { p0: ids.length, p1: links.length }) : (ids.length + ' 节点 · ' + links.length + ' 连线')) : (globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))),
           h('div', { className: 'dti-workflow-editor-tools', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.7d60c223") ?? "画布视图") },
-            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"), disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(-0.15) }, '−'),
-            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"), disabled: busy, className: 'dti-secondary', onClick: () => changeZoom(0.15) }, '+'),
-            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.aafe57b1") ?? "适配画布"), disabled: busy, className: 'dti-secondary', onClick: fitView }, (globalThis.__dshTavernT?.("imageSettingsFields.b72c8bf4") ?? "适配")),
-            h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.89c9eeaf") ?? "重置视图"), disabled: busy, className: 'dti-secondary', onClick: resetView }, (globalThis.__dshTavernT?.("imageSettingsFields.3d813453") ?? "重置"))),
+            zoomTools.map(([aria, text, onClick]) => h('button', { key: aria, type: 'button', 'aria-label': aria, disabled: busy, className: 'dti-secondary', onClick }, text))),
           h('button', { type: 'button', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.e1688636") ?? "保存工作流图"), disabled: !raw || !isDirty() || busy, className: 'dti-primary', onClick: save }, busy ? (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…") : (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存")),
         ),
-          h('div', { className: 'dti-workflow-body' },
+        h('div', { className: 'dti-workflow-body' },
           h('div', { ref: canvasRef, role: 'application', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.4c06bc19") ?? "工作流节点画布"), className: 'dti-workflow-canvas',
             'data-panning': drag?.kind === 'pan' || undefined, onMouseDown: event => { if (!busy) beginPan(event) }, onMouseMove: movePointer,
-            onMouseUp: () => setDrag(null), onMouseLeave: () => setDrag(null), onWheel: event => {
-              event.preventDefault?.(); if (!busy) changeZoom(event.deltaY < 0 ? 0.08 : -0.08)
-            } },
+            onMouseUp: () => setDrag(null), onMouseLeave: () => setDrag(null), onWheel: event => { event.preventDefault?.(); if (!busy) changeZoom(event.deltaY < 0 ? 0.08 : -0.08) } },
             error ? h('div', { role: 'alert', style: { position: 'absolute', zIndex: 4, top: '12px', left: '12px', color: 'var(--dsw-alias-state-error-primary)', background: 'var(--dsw-specific-input-major, Canvas)', border: '1px solid var(--dsw-alias-border-l2, ButtonBorder)', borderRadius: '7px', padding: '8px 12px', fontSize: '12px' } }, error) : null,
             raw ? h('div', { style: { position: 'absolute', left: 0, top: 0, transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')', transformOrigin: '0 0' } },
               h('svg', { 'aria-hidden': 'true', width: 1, height: 1, style: { position: 'absolute', left: 0, top: 0, overflow: 'visible', pointerEvents: 'none' } },
@@ -1009,75 +836,64 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 links.map((link, index) => {
                   const from = positions[link.source] || { x: 0, y: 0 }, to = positions[link.target] || { x: 0, y: 0 }
                   const x1 = from.x + nodeWidth, y1 = from.y + 56, x2 = to.x, y2 = to.y + 56, curve = Math.max(50, Math.abs(x2 - x1) * 0.45)
-                  return h('path', { key: index, d: 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + curve) + ' ' + y1 + ', ' + (x2 - curve) + ' ' + y2 + ', ' + x2 + ' ' + y2, fill: 'none', stroke: 'var(--dsw-alias-label-tertiary, GrayText)', strokeWidth: selected === link.source || selected === link.target ? 3.5 : 1.6, opacity: !selected || selected === link.source || selected === link.target ? 0.95 : 0.22, markerEnd: 'url(#workflow-graph-arrow)' })
+                  const hit = selected === link.source || selected === link.target
+                  return h('path', { key: index, d: `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`, fill: 'none', stroke: 'var(--dsw-alias-label-tertiary, GrayText)', strokeWidth: hit ? 3.5 : 1.6, opacity: !selected || hit ? 0.95 : 0.22, markerEnd: 'url(#workflow-graph-arrow)' })
                 })),
-              ids.map((id, index) => {
+              ids.map(id => {
                 const node = nodes[id], position = positions[id] || { x: 0, y: 0 }, classType = node.class_type || (globalThis.__dshTavernT?.("imageSettingsFields.e27f1d70") ?? "未知节点")
-                const primitiveCount = Object.values(node.inputs || {}).filter(value => value === null || ['string', 'number', 'boolean'].includes(typeof value)).length
+                const primitiveCount = Object.values(node.inputs || {}).filter(v => v === null || ['string', 'number', 'boolean'].includes(typeof v)).length
+                const refIdx = referenceFields.findIndex(item => String(item.node) === id)
                 return h('div', { key: id, role: 'button', tabIndex: 0, 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.cac87835", { p0: id, p1: classType }) : ('节点 ' + id + ' ' + classType)), onClick: () => setSelected(id), onKeyDown: event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault?.(); setSelected(id) } }, onMouseDown: event => { if (!busy) beginDrag(event, id) }, onMouseMove: movePointer, onMouseUp: () => setDrag(null), style: { position: 'absolute', left: position.x, top: position.y, width: nodeWidth, boxSizing: 'border-box', border: '1px solid ' + (selected === id ? 'var(--dsw-alias-label-primary, CanvasText)' : nodeColor(classType)), borderRadius: '9px', background: 'var(--dsw-specific-input-major, Canvas)', boxShadow: selected === id ? '0 0 0 2px color-mix(in srgb, var(--dsw-alias-label-tertiary, GrayText) 28%, transparent), 0 8px 24px #0009' : '0 6px 18px #0008', overflow: 'hidden', cursor: drag?.id === id ? 'grabbing' : 'grab' } },
-                  h('div', { style: Object.assign({ padding: '9px 11px', background: 'var(--dsw-specific-input-major, Canvas)', fontWeight: 650, fontSize: '12px', display: 'flex', justifyContent: 'space-between', gap: '8px' }, typeStyle(classType)) }, h('span', null, classType), h('span', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontWeight: 400 } }, '#' + id)),
+                  h('div', { style: { padding: '9px 11px', background: 'var(--dsw-specific-input-major, Canvas)', fontWeight: 650, fontSize: '12px', display: 'flex', justifyContent: 'space-between', gap: '8px', borderLeft: '4px solid ' + nodeColor(classType) } }, h('span', null, classType), h('span', { style: { color: 'var(--dsw-alias-label-secondary, GrayText)', fontWeight: 400 } }, '#' + id)),
                   h('div', { style: { padding: '8px 11px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '11px', lineHeight: '1.5' } }, primitiveCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.838d6a48", { p0: primitiveCount }) : (primitiveCount + ' 个可编辑参数')) : (globalThis.__dshTavernT?.("imageSettingsFields.bfb28fc5") ?? "参数由连线提供"), node._meta?.title ? h('div', { style: { marginTop: '3px', color: 'var(--dsw-alias-label-tertiary, GrayText)' } }, node._meta.title) : null,
-                    referenceFields.some(item => String(item.node) === id) ? h('strong', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.198f3ffc", { p0: referenceFields.findIndex(item => String(item.node) === id) + 1 }) : ('输入图片 ' + (referenceFields.findIndex(item => String(item.node) === id) + 1)))) : null,
-                    Object.entries(node.inputs || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value)).slice(0, 2).map(([field, value]) => h('div', { key: field, title: String(value), style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, field + ': ' + inputValue(id, field, value)))),
-                )
+                    refIdx >= 0 ? h('strong', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.198f3ffc", { p0: refIdx + 1 }) : ('输入图片 ' + (refIdx + 1)))) : null,
+                    Object.entries(node.inputs || {}).filter(([, value]) => ['string', 'number', 'boolean'].includes(typeof value)).slice(0, 2).map(([field, value]) => h('div', { key: field, title: String(value), style: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, field + ': ' + inputValue(id, field, value)))))
               }),
             ) : h('div', { style: { padding: '24px', color: 'var(--dsw-alias-label-secondary, GrayText)', fontSize: '13px' } }, error || (globalThis.__dshTavernT?.("imageSettingsFields.d9adc7c6") ?? "正在读取工作流…")),
           ),
           h('aside', { className: 'dti-workflow-inspector', 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.4cbd37d6") ?? "节点属性") },
             h('h3', null, (globalThis.__dshTavernT?.("imageSettingsFields.4cbd37d6") ?? "节点属性")),
-            h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.b4938f0d") ?? "查找工作流节点"), placeholder: (globalThis.__dshTavernT?.("imageSettingsFields.de67206b") ?? "查找节点或字段"), value: nodeSearch, style: { ...S.input, width: '100%', boxSizing: 'border-box' },
-              onChange: event => setNodeSearch(event.target.value) }),
+            h('input', { 'aria-label': (globalThis.__dshTavernT?.("imageSettingsFields.b4938f0d") ?? "查找工作流节点"), placeholder: (globalThis.__dshTavernT?.("imageSettingsFields.de67206b") ?? "查找节点或字段"), value: nodeSearch, style: fullInput, onChange: event => setNodeSearch(event.target.value) }),
             nodeSearch.trim() ? h('div', { style: { ...PROMPT_FIELDS, maxHeight: 160, overflow: 'auto' } }, results.length
               ? results.map(id => h('button', { key: id, type: 'button', style: button, onClick: () => focusNode(id) }, '#' + id + ' ' + (nodes[id]._meta?.title || nodes[id].class_type)))
               : h('small', null, (globalThis.__dshTavernT?.("imageSettingsFields.eb4e0237") ?? "没有匹配节点"))) : null,
             recognition ? h('p', { role: 'status', style: STRUCTURE_MUTED }, recognition) : null,
             h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettingsFields.e54524b1") ?? "查找其他节点")),
-            h('button', { type: 'button', style: button, disabled: busy, onClick: recognizeNodes }, (globalThis.__dshTavernT?.("imageSettingsFields.6b78b139") ?? "重新识别节点")),
-            h('div', { style: S.row }, [['all', (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ['text', (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词")], ['image', (globalThis.__dshTavernT?.("common.be8da62e") ?? "图片")], ['lora', 'LoRA']].map(([key, label]) =>
-              h('button', { key, type: 'button', style: { ...button, fontWeight: filter === key ? 700 : 400 }, onClick: () => setFilter(key) }, label))),
-            !nodeSearch.trim() ? h('div', { style: { display: 'grid', gap: 4, maxHeight: 160, overflow: 'auto', margin: '8px 0' } }, results.map(id =>
-              h('button', { key: id, type: 'button', style: { ...button, textAlign: 'left' }, onClick: () => focusNode(id) }, '#' + id + ' · ' + (nodes[id]._meta?.title || nodes[id].class_type)))) : null,
-            ),
+              h('button', { type: 'button', style: button, disabled: busy, onClick: recognizeNodes }, (globalThis.__dshTavernT?.("imageSettingsFields.6b78b139") ?? "重新识别节点")),
+              h('div', { style: S.row }, [['all', (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ['text', (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词")], ['image', (globalThis.__dshTavernT?.("common.be8da62e") ?? "图片")], ['lora', 'LoRA']].map(([key, label]) =>
+                h('button', { key, type: 'button', style: { ...button, fontWeight: filter === key ? 700 : 400 }, onClick: () => setFilter(key) }, label))),
+              !nodeSearch.trim() ? h('div', { style: { display: 'grid', gap: 4, maxHeight: 160, overflow: 'auto', margin: '8px 0' } }, results.map(id =>
+                h('button', { key: id, type: 'button', style: { ...button, textAlign: 'left' }, onClick: () => focusNode(id) }, '#' + id + ' · ' + (nodes[id]._meta?.title || nodes[id].class_type)))) : null),
             fields.some(field => field.image) ? h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imageSettingsFields.f6364a38") ?? "图生图设置")),
-            h('label', { style: { ...STRUCTURE_MUTED, display: 'flex', gap: 6, margin: '8px 0' } },
-              h('input', { type: 'checkbox', checked: (dynamicDraft ?? raw?.dynamicImages) !== false, disabled: busy,
-                onChange: event => setDynamicDraft(event.target.checked) }), (globalThis.__dshTavernT?.("imageSettingsFields.efd5ca51") ?? "按输入数量展开多图节点"))) : null,
+              h('label', { style: { ...STRUCTURE_MUTED, display: 'flex', gap: 6, margin: '8px 0' } },
+                h('input', { type: 'checkbox', checked: (dynamicDraft ?? raw?.dynamicImages) !== false, disabled: busy, onChange: event => setDynamicDraft(event.target.checked) }),
+                (globalThis.__dshTavernT?.("imageSettingsFields.efd5ca51") ?? "按输入数量展开多图节点"))) : null,
             chosen ? h('div', null,
               h('div', { style: { padding: '10px', borderRadius: '8px', background: 'var(--dsw-specific-input-major, Canvas)', borderLeft: '4px solid ' + nodeColor(chosen.class_type), marginBottom: '12px' } },
                 h('div', { style: { fontSize: '13px', fontWeight: 650 } }, chosen._meta?.title || chosen.class_type || (globalThis.__dshTavernT?.("imageSettingsFields.e27f1d70") ?? "未知节点")),
                 h('div', { style: { fontSize: '11px', color: 'var(--dsw-alias-label-secondary, GrayText)', marginTop: '4px' } }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.8ec4d12b", { p0: selected, p1: Object.keys(chosen.inputs || {}).length }) : ('节点 #' + selected + ' · ' + Object.keys(chosen.inputs || {}).length + ' 个输入')))),
               (/SaveImage|PreviewImage/i.test(chosen.class_type) || schema?.outputNode && Object.values(schema.inputs || {}).some(input => input.type === 'IMAGE'))
-                ? h('button', { type: 'button', style: button, disabled: busy || (outputDraft || raw.outputNode) === selected,
-                  onClick: () => setOutputDraft(selected === raw.outputNode ? '' : selected) },
+                ? h('button', { type: 'button', style: button, disabled: busy || (outputDraft || raw.outputNode) === selected, onClick: () => setOutputDraft(selected === raw.outputNode ? '' : selected) },
                   (outputDraft || raw.outputNode) === selected ? (globalThis.__dshTavernT?.("imageSettingsFields.daea542a") ?? "当前图片输出") : (globalThis.__dshTavernT?.("imageSettingsFields.da2b4314") ?? "设为图片输出")) : null,
               primitiveFields.map(([field, value]) => {
-                const info = chosenFields.get(field)
-                const contract = schema?.inputs?.[field]
-                const text = typeof value === 'string' && info?.text === true && !info.image
-                const fieldValue = inputValue(selected, field, value)
-                const common = { disabled: busy || info?.editable === false, 'aria-label': field,
-                  style: { ...S.input, width: '100%', boxSizing: 'border-box' } }
-                const choices = contract?.choices || []
-                const large = text && (contract?.multiline || fieldValue.length > 100)
-                const write = event => setField(selected, field, event.target.value)
+                const info = chosenFields.get(field), contract = schema?.inputs?.[field], text = typeof value === 'string' && info?.text === true && !info.image
+                const fieldValue = inputValue(selected, field, value), common = { disabled: busy || info?.editable === false, 'aria-label': field, style: fullInput }
+                const choices = contract?.choices || [], large = text && (contract?.multiline || fieldValue.length > 100), write = event => setField(selected, field, event.target.value)
                 const control = value === null ? h('small', null, (globalThis.__dshTavernT?.("imageSettingsFields.f152f119") ?? "空值"))
-                  : typeof value === 'boolean' ? h('input', { ...common, type: 'checkbox',
-                    checked: fieldValue === 'true', onChange: event => setField(selected, field, event.target.checked) })
-                  : choices.length ? h('select', { ...common, value: fieldValue, onChange: write },
-                    [...new Set([fieldValue, ...choices])].map(option => h('option', { key: option, value: option }, option)))
-                  : h(large ? 'textarea' : 'input', { ...common, type: typeof value === 'number' ? 'number' : 'text',
-                    min: contract?.min, max: contract?.max, step: contract?.step || 'any', value: fieldValue, onChange: write });
+                  : typeof value === 'boolean' ? h('input', { ...common, type: 'checkbox', checked: fieldValue === 'true', onChange: event => setField(selected, field, event.target.checked) })
+                  : choices.length ? h('select', { ...common, value: fieldValue, onChange: write }, [...new Set([fieldValue, ...choices])].map(option => h('option', { key: option, value: option }, option)))
+                  : h(large ? 'textarea' : 'input', { ...common, type: typeof value === 'number' ? 'number' : 'text', min: contract?.min, max: contract?.max, step: contract?.step || 'any', value: fieldValue, onChange: write })
                 const slot = referenceFields.findIndex(item => String(item.node) === selected && item.input === field)
                 return h('div', { key: field, style: { marginBottom: 12 } },
                   promptField(field + ' · ' + (info?.image ? (globalThis.__dshTavernT?.("imageSettingsFields.99f106d4") ?? "图片加载") : contract?.type || typeof value), control),
                   text && info?.editable !== false ? h('div', { style: S.row }, ['%prompt', '%negative'].map(token =>
                     h('button', { key: token, type: 'button', style: button, disabled: busy, onClick: () => insertPromptToken(field, value, token) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.417033c2", { p0: token }) : ('插入 ' + token))))) : null,
-                  (info?.image || slot >= 0) && typeof value === 'string' ? h('button', { type: 'button', style: button, disabled: busy,
-                    onClick: () => referenceBinding(field) }, slot >= 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.62982ceb", { p0: slot + 1 }) : ('移除参考图 ' + (slot + 1) + ' 接入')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.0461f7c2", { p0: referenceFields.length + 1 }) : ('接入参考图 ' + (referenceFields.length + 1)))) : null)
+                  (info?.image || slot >= 0) && typeof value === 'string' ? h('button', { type: 'button', style: button, disabled: busy, onClick: () => referenceBinding(field) },
+                    slot >= 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.62982ceb", { p0: slot + 1 }) : ('移除参考图 ' + (slot + 1) + ' 接入')) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.0461f7c2", { p0: referenceFields.length + 1 }) : ('接入参考图 ' + (referenceFields.length + 1)))) : null)
               }),
               (raw.bindings?.loras || []).filter(item => String(item.node) === selected).map(item => {
                 const key = imageLoraKey(item), value = loraDraft[key] || item
-                const change = patch => setLoraDraft(current => ({ ...current, [key]: { ...(current[key] || item), ...patch } }))
+                const change = patch => setLoraDraft(cur => ({ ...cur, [key]: { ...(cur[key] || item), ...patch } }))
                 return h('details', { key, style: { ...S.card, padding: 8 } }, h('summary', null, value.name || (globalThis.__dshTavernT?.("imageSettingsFields.b4057d64") ?? "LoRA 槽位")),
                   promptField((globalThis.__dshTavernT?.("common.42a7b739") ?? "LoRA 文件"), h('input', { style: S.input, value: value.name, onChange: event => change({ name: event.target.value }) })),
                   h('label', null, h('input', { type: 'checkbox', checked: value.enabled !== false, onChange: event => change({ enabled: event.target.checked }) }), (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),
@@ -1086,8 +902,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
               }),
               schema ? h('details', { style: S.card }, h('summary', null, (globalThis.__dshTavernT?.("imageSettingsFields.70f8f1b9") ?? "输入连线")),
                 Object.entries(schema.inputs || {}).filter(([, contract]) => contract.type !== 'COMFY_AUTOGROW_V3').map(([field, contract]) => {
-                  const current = displayNodes[selected].inputs[field]
-                  const selectedLink = Array.isArray(current) ? JSON.stringify(current) : ''
+                  const current = displayNodes[selected].inputs[field], selectedLink = Array.isArray(current) ? JSON.stringify(current) : ''
                   const options = ids.filter(id => id !== selected).flatMap(id => (raw.nodeSchemas?.[nodes[id].class_type]?.outputs || []).flatMap((type, output) =>
                     type === contract.type || type === '*' || contract.type === '*' ? [{ id, output, type }] : []))
                   if (!options.length && !selectedLink) return null
@@ -1102,8 +917,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
                 })) : null,
               h('div', { style: PROMPT_FIELDS },
                 links.filter(link => link.target === selected || link.source === selected).map(link => {
-                  const incoming = link.target === selected
-                  const other = incoming ? link.source : link.target
+                  const incoming = link.target === selected, other = incoming ? link.source : link.target
                   const type = incoming ? chosenFields.get(link.field)?.type : raw.nodeSchemas?.[nodes[other].class_type]?.inputs?.[link.field]?.type
                   return h('button', { key: link.target + ':' + link.field, type: 'button', style: button, onClick: () => focusNode(other) },
                     (incoming ? (globalThis.__dshTavernT?.("imageSettingsFields.5b89b6f5") ?? "来自 #") : (globalThis.__dshTavernT?.("imageSettingsFields.a33e5d8a") ?? "连到 #")) + other + ' · ' + link.field + (type ? ' · ' + type : ''))
@@ -1201,23 +1015,18 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
     }
 
     function LibraryPromptEditor({ record, kind, mode, traitMode, editable, detailsEditable, onChange }) {
-      const custom = libraryPromptOverride(record) !== null
-      const character = kind === '角色'
-      const kindLabel = globalThis.__dshTavernI18n?.translateText?.(kind) ?? kind
-      // 通用服装与角色服装同字段；旧 body/fullBack 数据在这里先归一，编辑面板不会显示成空。
+      const custom = libraryPromptOverride(record) !== null, character = kind === '角色'
       const parts = character ? record.traits || {} : normalizeOutfitParts(record)
       const fields = (LIBRARY_PROMPT_PARTS[kind] || LIBRARY_PROMPT_PARTS['服装'] || []).filter(([key]) => !['accessory', 'full', 'back'].includes(key) || parts[key])
       const filled = fields.filter(([key]) => String(parts[key] || '').trim())
       const [view, setView] = React.useState(() => !custom && filled.length > 1 ? 'all' : 'prompt')
       const [selected, select] = React.useState('')
       const updatePart = (key, value) => onChange(character ? { traits: { ...parts, [key]: value } } : { [key]: value })
-      const fallback = character ? characterLibraryPrompt(record, { mode, traitMode })
-        : outfitLibraryPrompt(record, { mode })
+      const fallback = character ? characterLibraryPrompt(record, { mode, traitMode }) : outfitLibraryPrompt(record, { mode })
       const imageDetails = libraryImageDetails(record)
       const editor = (label, value, onEdit, rows, readOnly = false) => h('label', { style: { display: 'grid', gap: 4, margin: '8px 0', minWidth: 0 } },
         h('span', { style: { fontSize: 12, fontWeight: 600 } }, label),
-        h('textarea', { 'aria-label': kind + label, value, rows, maxLength: 8000, readOnly,
-          onChange: event => onEdit(event.target.value),
+        h('textarea', { 'aria-label': kind + label, value, rows, maxLength: 8000, readOnly, onChange: event => onEdit(event.target.value),
           style: { ...S.input, width: '100%', boxSizing: 'border-box', resize: 'vertical', maxHeight: 'min(42vh, 300px)', fontFamily: 'inherit' } }))
       return h('div', { className: 'dti-library-prompt', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.e40f21b5", { p0: kind }) : (kind + '提示词')) },
         h('div', { style: STRUCTURE_MUTED }, character ? (globalThis.__dshTavernT?.("imageSettingsFields.bdf88719") ?? "人物栏只写长相和体型。衣服填在服装里。") : !custom && !filled.length ? (globalThis.__dshTavernT?.("imageSettingsFields.a501164d") ?? "这套服装还没有描述。打开「全部资料」填写上衣、下装和鞋袜，否则生图模型会自行决定穿着。") : (globalThis.__dshTavernT?.("imageSettingsFields.58059a2c") ?? "背影按部位使用背面描述，空白部位沿用正面。")),

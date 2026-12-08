@@ -111,6 +111,10 @@ function stageSkinPanelTokens(document,fonts,theme,builtin=false,lead=false) {
             '--fk-s-stage-panel-fgDisabled':mix(ink,raised,.42),'--fk-s-stage-panel-icon':ink,'--fk-s-stage-panel-accent':accent,'--fk-s-stage-panel-onAccent':onAccent,
             '--fk-s-stage-panel-hover':hover,'--fk-s-stage-panel-selected':selected,'--fk-s-stage-panel-line':border,
             '--fk-s-stage-panel-border':'color-mix(in srgb, '+accent+' 24%, transparent)'} : {}),
+        // a card's game panel (registerGameModeView hud) may dress itself in the skin's own signature pieces, set only when
+        // the skin has them: the cursor colour and the name plate's ground and ink (plugin-api-ui.md «皮肤部件令牌»)
+        ...(document.cursor?.color ? {'--gal-ui-cursor':document.cursor.color} : {}),
+        ...(document.nameplate?.paint?.bg ? {'--gal-ui-plate':document.nameplate.paint.bg,'--gal-ui-plate-ink':document.nameplate.paint.fg} : {}),
         '--gal-ui-hud-plate':surface,'--gal-ui-hud-ink-idle':muted,'--gal-ui-hud-ink-on':ink,'--gal-ui-hud-active':accent,
         '--gal-ui-hud-hover':hover,'--gal-ui-hud-selected':selected,'--gal-ui-hud-line':border,
         // hud.plate (§18 N13): the top bar chips' own opaque ground and ink
@@ -653,6 +657,8 @@ function stageSkinArt(document, files, entry = '') {
         Object.assign(tokens,{'--art-mr':url(r.images.plain),'--art-mr-focus':url(r.images.focus),'--art-mr-off':url(r.images.off || r.images.plain),'--art-mr-w':String(rw),'--art-mr-h':String(rh),
             '--art-mr-st':String(st),'--art-mr-sr':String(sr),'--art-mr-sb':String(sb),'--art-mr-sl':String(sl),'--art-mr-l':String(left),'--art-mr-r':String(right),'--art-mr-y':String(middle),
             '--art-mr-font':String(r.font),'--art-mr-x':String(r.x),'--art-mr-top':String(r.y),'--art-mr-gap':String(r.gap),'--art-mr-weight':String(r.weight || 500)});
+        // the same bars for a card's game panel: images, border-image slice (image px) and ink (plugin-api-ui.md «皮肤部件令牌»)
+        Object.assign(tokens,{'--gal-ui-row':url(r.images.plain),'--gal-ui-row-focus':url(r.images.focus),'--gal-ui-row-slice':[st,sr,sb,sl].join(' '),...(r.ink ? {'--gal-ui-row-ink':r.ink} : {})});
         if (r.align) tokens['--art-mr-justify']=r.align === 'center' ? 'center' : r.align === 'end' ? 'flex-end' : 'flex-start';
         // slant (§18 N27): the bars set along a leaning axis drawn on the sheet, each this many design px right of the one above
         if (r.slant) {marks['data-fk-skin-art-menu-slant']=''; tokens['--art-mr-slant']=String(r.slant);}
@@ -746,7 +752,9 @@ function stageSkinArt(document, files, entry = '') {
     if (art.menu) {
         const m=art.menu;
         // sheet: drawn at its own aspect (contained in the game area, the panel ground round it); -w / -h its natural size
-        if (m.sheet) {const [w,h]=size(m.sheet); marks['data-fk-skin-art-menu-sheet']=''; Object.assign(tokens,{'--art-menu-sheet':url(m.sheet),'--art-menu-sheet-w':String(w),'--art-menu-sheet-h':String(h)});}
+        if (m.sheet) {const [w,h]=size(m.sheet); marks['data-fk-skin-art-menu-sheet']=''; Object.assign(tokens,{'--art-menu-sheet':url(m.sheet),'--art-menu-sheet-w':String(w),'--art-menu-sheet-h':String(h),'--gal-ui-sheet':url(m.sheet)});}
+        // the menu's INFO strip for a card's game panel (plugin-api-ui.md «皮肤部件令牌»)
+        if (m.info?.image) tokens['--gal-ui-info']=url(m.info.image);
         // dim / blur / grey: the stage behind the menu darkened, blurred (design px) and greyed
         if (m.dim !== undefined || m.blur || m.grey) {marks['data-fk-skin-art-menu-dim']=''; Object.assign(tokens,{'--art-menu-dim':String(m.dim ?? 0),'--art-menu-blur':String(m.blur || 0),'--art-menu-grey':String(m.grey || 0)});}
         if (m.decor === 'hide') marks['data-fk-skin-art-menu-decor']='hide';

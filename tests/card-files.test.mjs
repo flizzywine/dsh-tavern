@@ -396,7 +396,9 @@ test('an export carries only the chosen world books, in every format', async t =
 
 // A fake asset library: installed pack id → {hash, data}; a pack with a different hash previews `conflict` choices.
 // backupPack writes the installed data to the file, so a restore can be checked.
-function fakeLibrary(installed, { conflict = ['update', 'keep-both', 'cancel'], removed } = {}) {
+// scripted: pack ids whose preview reports program files (scriptRisk); applyImport records acceptScriptRisk in `accepted`.
+function fakeLibrary(installed, { conflict = ['update', 'keep-both', 'cancel'], removed, scripted = new Set() } = {}) {
+  const accepted = []
   const applied = [], previews = new Map()
   const service = {
     async getPackSnapshot({ packId }) { return installed.has(packId) ? { manifest: { contentHash: installed.get(packId).hash } } : null },
@@ -409,12 +411,14 @@ function fakeLibrary(installed, { conflict = ['update', 'keep-both', 'cancel'], 
         const before = installed.get(manifest.id), inspectionId = 'inspection-' + (previews.size + 1)
         const choices = !before ? ['install', 'keep-both', 'cancel'] : before.hash === manifest.contentHash ? ['noop', 'cancel'] : conflict
         previews.set(inspectionId, { id: manifest.id, hash: manifest.contentHash, data })
-        return { inspectionId, packId: manifest.id, contentHash: manifest.contentHash, incoming: { manifest: { name: manifest.name } }, expectedRevision: before ? 'r-' + before.hash : null, choices, scriptRisk: [], ...(removed && choices === conflict ? { removed } : {}) }
+        const scriptRisk = scripted.has(manifest.id) ? [{ packId: manifest.id, path: 'bundles/skin-x/perform/award.html' }, { packId: manifest.id, path: 'bundles/hud/index.html', widgetId: 'w1', widgetName: '状态栏' }] : []
+        return { inspectionId, packId: manifest.id, contentHash: manifest.contentHash, incoming: { manifest: { name: manifest.name } }, expectedRevision: before ? 'r-' + before.hash : null, choices, scriptRisk, ...(removed && choices === conflict ? { removed } : {}) }
       } finally { await zip.close() }
     },
-    async applyImport({ inspectionId, decision }) {
+    async applyImport({ inspectionId, decision, acceptScriptRisk }) {
       const { id, hash, data } = previews.get(inspectionId)
       applied.push([id, decision])
+      if (acceptScriptRisk) accepted.push(id)
       if (['install', 'update', 'merge'].includes(decision)) installed.set(id, { hash, data })
       return { status: decision }
     },
@@ -424,7 +428,7 @@ function fakeLibrary(installed, { conflict = ['update', 'keep-both', 'cancel'], 
     assert.equal(expectedRevision, 'r-' + before.hash, 'the backup is of the revision the preview saw')
     await writeFile(file, writeZipEntries([{ path: 'manifest.json', content: JSON.stringify({ id: packId, contentHash: before.hash }) }, { path: 'media/a.png', content: before.data }]))
   }
-  return { assetLibrary: () => service, backupPack, applied }
+  return { assetLibrary: () => service, backupPack, applied, accepted }
 }
 const sha = text => createHash('sha256').update(text).digest('hex')
 const packEntries = (id, name, hash = 'v1', data = 'png') => [{ path: `assets/${name}/manifest.json`, content: JSON.stringify({ id, contentHash: sha(hash) }) }, { path: `assets/${name}/media/a.png`, content: data }]
@@ -447,6 +451,35 @@ test('the preview lists only the packs to decide about; merge is applied as chos
   applied.length = 0
   await files.importCardArchiveFile(card, 'merge.dshcard', { packDecisions: { [changed]: 'merge' } })
   assert.deepEqual(applied, [[fresh, 'install'], [same, 'noop'], [changed, 'merge']])
+})
+
+// A card's own pack with program files is listed in the preview and installed with the card once the player confirms
+// it in the import dialog (acceptScripts); without that it is left out and the notice says how to get it.
+test('a bundled pack with program files installs with the card when the import confirms it', async t => {
+  const own = '99999999-9999-4999-8999-999999999999', changed = '66666666-6666-4666-8666-666666666666', plain = '55555555-5555-4555-8555-555555555555'
+  const installed = new Map([[changed, { hash: 'other-version', data: 'old' }]])
+  const { assetLibrary, applied, accepted } = fakeLibrary(installed, { scripted: new Set([own, changed]) })
+  const { root, files } = await library(t, { assetLibrary })
+  const card = join(root, 'scripts.dshcard')
+  await writeFile(card, writeZipEntries([...dshCard('脚本卡', [[own, 'own', '卡自带'], [changed, 'old', '旧版脚本包'], [plain, 'plain', '普通包']]), ...packEntries(own, 'own'), ...packEntries(changed, 'old'), ...packEntries(plain, 'plain')]))
+  const preview = await files.previewCardArchiveFile(card, 'scripts.dshcard')
+  assert.equal(preview.packNotices, undefined, 'a pack with program files is not a failure to import')
+  assert.deepEqual(preview.packs.map(pack => pack.packId), [changed], 'an installed other version is still a way to choose')
+  const listed = { files: ['perform/award.html', 'index.html'], widgets: ['状态栏'] }
+  assert.deepEqual(preview.scriptPacks, [{ packId: own, title: '卡自带', scripts: listed }, { packId: changed, title: '旧版脚本包', scripts: listed }])
+  const result = await files.importCardArchiveFile(card, 'scripts.dshcard', { previewed: true, acceptScripts: true, packDecisions: { [changed]: 'update' } })
+  assert.equal(result.status, undefined)
+  assert.deepEqual(applied, [[own, 'install'], [changed, 'update'], [plain, 'install']])
+  assert.deepEqual(accepted, [own, changed], 'only the packs with program files carry the confirmation')
+
+  const { assetLibrary: refused, applied: none } = fakeLibrary(new Map(), { scripted: new Set([own]) })
+  const { root: other, files: unconfirmed } = await library(t, { assetLibrary: refused })
+  const copy = join(other, 'scripts.dshcard')
+  await writeFile(copy, writeZipEntries([...dshCard('脚本卡', [[own, 'own', '卡自带']]), ...packEntries(own, 'own')]))
+  const partial = await unconfirmed.importCardArchiveFile(copy, 'scripts.dshcard')
+  assert.equal(partial.status, 'partial')
+  assert.match(partial.libraryNotices[0], /卡自带.*程序文件.*再导入一次这张卡/)
+  assert.deepEqual(none, [[own, 'cancel']])
 })
 
 test('a damaged audio file rejects the whole attached pack and requires consent before importing the card', async t => {

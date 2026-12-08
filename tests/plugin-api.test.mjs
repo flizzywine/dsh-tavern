@@ -2084,3 +2084,76 @@ test('加载器来源：宿主/profile 条目加载的插件是全局；Tavern g
   await assert.rejects(caller(fiber('dsh-tavern-local', 'tavern-user-plugin-spoof')).readCardRaw({ card: 'cards/b.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
   await assert.rejects(caller(hostLocal).readCardRaw({ card: 'cards/b.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
 })
+
+test('薄开放接口：listGames、exportGameMarkdown、validateCard、世界书读取、sendPlayerInput 与 rollbackToTurn 遵循作用域与忙碌检查', async () => {
+  const fiber = (name, entry) => ({ name, entry: { id: entry } })
+  const globalFiber = fiber('ext-bridge', 'ext-bridge')
+  const cardFiber = fiber('card-only', 'tavern-user-plugin-card-only')
+  const loader = { locate: value => value.entry?.id }
+  let generating = false
+  const calls = []
+  const api = createTavernPluginApi({
+    logger: { warn() {} },
+    runningUserPlugins: new Map([['card-only', { runtimeName: 'card-only', origin: 'card', cardIds: ['cards/a.json'] }]]),
+    loaderOrigin: value => loaderOrigin(loader, value),
+    cardScope: async () => new Map([['card-only', { cards: ['cards/a.json'] }]]),
+    cardPathOf: async gameId => ({ 'g-1': 'cards/a.json', 'g-2': 'cards/b.json' }[gameId] || null),
+    resolveGame: async gameId => ({ 'g-1': { chatId: 'c-1', sessionId: 'g-1' }, 'g-2': { chatId: 'c-2', sessionId: 'g-2' } }[gameId] || null),
+    readTurnState: async gameId => ({ sessionId: gameId, turn: 3, key: 'v3', greeting: false, settled: true }),
+    readActivity: async () => ({ generating, settling: false }),
+    listGames: async () => [
+      { gameId: 'g-1', chatId: 'c-1', title: '第一局', card: 'cards/a.json', cardName: 'A', mode: 'story', updatedAt: 20, createdAt: 10 },
+      { gameId: 'g-2', chatId: 'c-2', title: '第二局', card: 'cards/b.json', cardName: 'B', mode: 'story', updatedAt: 30, createdAt: 15 },
+    ],
+    exportGameMarkdown: async (gameId, title) => ({ filename: (title || gameId) + '.md', text: '# ' + (title || gameId) + '\n' }),
+    validateCard: async card => ({ valid: card === 'cards/a.json', errors: card === 'cards/a.json' ? [] : [{ path: '/name', message: '空' }], warnings: [] }),
+    worldBooks: {
+      list: async () => ({
+        standalone: [{ kind: 'standalone', path: 'worldbooks/lore.json', name: '世界设定', entryCount: 2, enabledCount: 2 }],
+        embedded: [
+          { kind: 'card', cardPath: 'cards/a.json', cardName: 'A', name: 'A书', entryCount: 1, enabledCount: 1 },
+          { kind: 'card', cardPath: 'cards/b.json', cardName: 'B', name: 'B书', entryCount: 1, enabledCount: 1 },
+        ],
+      }),
+      read: async locator => ({ source: locator, name: locator.path || locator.cardPath, revision: 1, globalEnabled: false, entries: [{ ref: 'entry:0', comment: '序', content: '正文' }] }),
+    },
+    sendPlayerInput: async (gameId, text) => { calls.push(['input', gameId, text]); return { requestId: 'req-1' } },
+    rollbackToTurn: async (gameId, turn) => { calls.push(['rollback', gameId, turn]); return { turn } },
+  })
+  const caller = value => Object.assign(Object.create(api.service), { ctx: { fiber: value } })
+  const globalApi = caller(globalFiber)
+  const cardApi = caller(cardFiber)
+
+  // listGames & scope
+  assert.deepEqual((await globalApi.listGames()).map(g => g.gameId), ['g-1', 'g-2'])
+  assert.deepEqual((await cardApi.listGames()).map(g => g.gameId), ['g-1'])
+
+  // exportGameMarkdown & scope
+  assert.deepEqual(await globalApi.exportGameMarkdown({ gameId: 'g-2', title: '导出版' }), { filename: '导出版.md', text: '# 导出版\n' })
+  await assert.rejects(cardApi.exportGameMarkdown({ gameId: 'g-2' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // validateCard & scope
+  assert.equal((await globalApi.validateCard({ card: 'cards/a.json' })).valid, true)
+  assert.equal((await globalApi.validateCard({ card: 'cards/b.json' })).valid, false)
+  await assert.rejects(cardApi.validateCard({ card: 'cards/b.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // listWorldbooks & readWorldbook & scope
+  assert.equal((await globalApi.listWorldbooks()).length, 3)
+  assert.deepEqual((await cardApi.listWorldbooks()).map(b => b.cardPath), ['cards/a.json'])
+  assert.equal((await globalApi.readWorldbook({ path: 'worldbooks/lore.json' })).name, 'worldbooks/lore.json')
+  assert.equal((await cardApi.readWorldbook({ card: 'cards/a.json' })).name, 'cards/a.json')
+  await assert.rejects(cardApi.readWorldbook({ path: 'worldbooks/lore.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(cardApi.readWorldbook({ path: 'cards/b.json' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // sendPlayerInput & rollbackToTurn
+  assert.deepEqual(await globalApi.sendPlayerInput({ gameId: 'g-1', text: '  推门进去  ' }), { requestId: 'req-1' })
+  assert.deepEqual(await globalApi.rollbackToTurn({ gameId: 'g-1', turn: 2 }), { turn: 2 })
+  assert.deepEqual(calls, [['input', 'g-1', '推门进去'], ['rollback', 'g-1', 2]])
+  await assert.rejects(globalApi.sendPlayerInput({ gameId: 'g-1', text: '   ' }), TypeError)
+  await assert.rejects(globalApi.rollbackToTurn({ gameId: 'g-1', turn: 0 }), /正整数/)
+
+  // 忙碌时拒绝输入与回退
+  generating = true
+  await assert.rejects(globalApi.sendPlayerInput({ gameId: 'g-1', text: '继续' }), { code: 'TAVERN_PLUGIN_BUSY' })
+  await assert.rejects(globalApi.rollbackToTurn({ gameId: 'g-1', turn: 1 }), { code: 'TAVERN_PLUGIN_BUSY' })
+})

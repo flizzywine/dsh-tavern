@@ -117,7 +117,7 @@ window.__ModuleLoader__.load({
 				if (!isTavernCardPackArchive(file)) return await commitTavernCardFile(file, null, call, { report });
 				const staged = await previewTavernCardArchive(file, call, report);
 				let packDecisions = {};
-				if (staged.packs.length || staged.packNotices?.length) {
+				if (staged.packs.length || staged.packNotices?.length || staged.scriptPacks?.length) {
 					progress.close(); progress = null;
 					const way = await askTavernCardPackWay(file, staged);
 					if (!way) {
@@ -176,7 +176,7 @@ window.__ModuleLoader__.load({
 					report((globalThis.__dshTavernT?.("main.fb52e53d") ?? "等待输入密码…"));
 					return askTavernCardPassword(options);
 				});
-				return { uploadId, ...(password === undefined ? {} : { password }), card: preview.card, packs: preview.packs, packNotices: preview.packNotices };
+				return { uploadId, ...(password === undefined ? {} : { password }), card: preview.card, packs: preview.packs, packNotices: preview.packNotices, scriptPacks: preview.scriptPacks };
 			} catch (error) { await call("discardCardUpload", { uploadId }).catch(() => {}); throw error; }
 		}
 		/** Import a new upload, or commit an archive already uploaded for preview. */
@@ -185,7 +185,7 @@ window.__ModuleLoader__.load({
 			const uploadId = staged?.uploadId ?? await uploadTavernCardFile(file, report, call);
 			if (!staged) report((globalThis.__dshTavernT?.("common.cd74f096") ?? "正在导入…"));
 			try {
-				return await call("importCardUpload", { uploadId, name: file.name, ...(replacePath ? { replacePath } : {}), ...(staged?.password === undefined ? {} : { password: staged.password }), packDecisions: packDecisions || {}, previewed: Boolean(staged?.card), acceptMissingPacks: Boolean(staged?.packNotices?.length) });
+				return await call("importCardUpload", { uploadId, name: file.name, ...(replacePath ? { replacePath } : {}), ...(staged?.password === undefined ? {} : { password: staged.password }), packDecisions: packDecisions || {}, previewed: Boolean(staged?.card), acceptMissingPacks: Boolean(staged?.packNotices?.length), acceptScripts: Boolean(staged?.scriptPacks?.length) });
 			} catch (error) {
 				if (!staged) await call("discardCardUpload", { uploadId }).catch(() => {});
 				throw error;
@@ -453,13 +453,13 @@ window.__ModuleLoader__.load({
 							const reply = await rpc("importMobileCard", { ...args, preview: true });
 							const stage = reply.preview;
 							if (!stage) return reply;
-							const needsChoice = stage.packs.length || stage.packNotices?.length;
+							const needsChoice = stage.packs.length || stage.packNotices?.length || stage.scriptPacks?.length;
 							const way = needsChoice ? await askTavernCardPackWay(null, stage) : 'update';
 							if (!way) {
 								await rpc("importMobileCard", { id, discard: true });
 								throw Object.assign(new Error((globalThis.__dshTavernT?.("common.598c9bb5") ?? "已取消人物卡导入")), { code: 'TAVERN_CARD_IMPORT_CANCELLED' });
 							}
-							return rpc("importMobileCard", { ...args, previewed: true, acceptMissingPacks: Boolean(stage.packNotices?.length), packDecisions: tavernCardPackDecisions(stage.packs, way) });
+							return rpc("importMobileCard", { ...args, previewed: true, acceptMissingPacks: Boolean(stage.packNotices?.length), acceptScripts: Boolean(stage.scriptPacks?.length), packDecisions: tavernCardPackDecisions(stage.packs, way) });
 						}, name);
 						if (result.card) {
 							last = result.card;
@@ -1400,8 +1400,10 @@ function clipReplayCore() {
             // Registered in the core (not with the stage client): opening the session is what makes the
             // on-demand loader start the stage, so the route must exist before the stage does.
             ctx.effect(() => {
-                // Debug launch fills this marker only in its isolated code copy; normal builds stay null.
-                const captureSlot = /* dsh-debug-capture-slot */ null;
+                // Debug launch fills this marker only in its isolated code copy; normal builds stay null. A string, not a
+                // comment: the minified client keeps a string the builder cannot fold away (scripts/debug/install-capture-slot.mjs).
+                const captureSlotMarker = "__DSH_DEBUG_CAPTURE_SLOT__";
+                const captureSlot = captureSlotMarker.startsWith("{") ? JSON.parse(captureSlotMarker) : null;
                 if (!captureSlot) return;
                 const until = async (ready, tries) => { for (let wait = 0; wait < tries && !ready(); wait++) await new Promise(resolve => setTimeout(resolve, 50)); return ready(); };
                 // plain: only open the session (the transcript as a player sees it), never entering its stage — also for a
@@ -1736,28 +1738,28 @@ function clipReplayCore() {
 				const mentions = (resources || []).map(function (resource) { return resourceMention(resource.kind, resource.path, resource.title); }).join(" ");
 				const tagged = function (tag, text) { return "<" + tag + ">\n" + text + "\n</" + tag + ">"; };
 				const appendMentions = function () { if (mentions) input.setDraft(withMention(String(input.state.getSnapshot().draft || ""), mentions)); };
+				// Slash commands are skill IDs, not translatable prompt text.
 				if (task === "writing-skill") {
 					const references = String(input.state.getSnapshot().draft || "");
-					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.a661ffcb", { p0: tagged("reference_materials", withMention(references, mentions)) }) : ("/create-writing-skill\n\n请根据引用的素材创建前台写作 Skill。\n\n" + tagged("reference_materials", withMention(references, mentions)))));
+					const materials = tagged("reference_materials", withMention(references, mentions));
+					input.setDraft("/create-writing-skill\n\n" + (globalThis.__dshTavernT?.("main.a661ffcb", { p0: materials }) ?? ("请根据引用的素材创建前台写作 Skill。\n\n" + materials)));
 					return;
 				}
 				if (task === "gentle") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.3cea472e") ?? "温和改写缺少目标人物卡"));
-					input.setDraft((globalThis.__dshTavernT ? globalThis.__dshTavernT("main.9a3b2e0a", { p0: targetPath }) : ("/gentle-rewrite\n\n@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
+					input.setDraft("/gentle-rewrite\n\n" + (globalThis.__dshTavernT?.("main.9a3b2e0a", { p0: targetPath }) ?? ("@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
 					appendMentions();
 					return;
 				}
 				if (task === "mvu") {
 					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.f0c1a3ef") ?? "MVU 转换缺少目标人物卡"));
-					input.setDraft(
-						(globalThis.__dshTavernT ? globalThis.__dshTavernT("main.0777b8cb", { p0: tagged("target_card", "@\"" + targetPath + "\"") }) : ("/card-to-mvu\n\n" + tagged("target_card", "@\"" + targetPath + "\"") + "\n\n" +
-						"请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。"))
-					);
+					const target = tagged("target_card", "@\"" + targetPath + "\"");
+					input.setDraft("/card-to-mvu\n\n" + (globalThis.__dshTavernT?.("main.0777b8cb", { p0: target }) ?? (target + "\n\n请为这张卡制作 MVU 副本，并改用 DSH Tavern 内置候选项。")));
 					appendMentions();
 					return;
 				}
 				if (task === "create") {
-					input.setDraft((globalThis.__dshTavernT?.("main.afb9fe7a") ?? "/create-card\n\n我想新建一张人物卡。\n\n我的初步想法："));
+					input.setDraft("/create-card\n\n" + (globalThis.__dshTavernT?.("main.afb9fe7a") ?? "我想新建一张人物卡。\n\n我的初步想法："));
 					appendMentions();
 					return;
 				}

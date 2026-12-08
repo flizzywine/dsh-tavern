@@ -85,6 +85,18 @@ export function replaceLastRound(input = {}) {
   // imported text: keeping the import identity would keep a rescued save locked out
   // of rollback and of every later regeneration of that row.
   delete replacement.importSource
+  // 旧回复绑定的 MVU/编辑/中断/插件展示状态不可跨正文沿用到新替换的回复上，
+  // 否则会导致旧 mvuBaseline 复活废弃角色、旧 variableEdits 阻断新轮结算或旧中断标记残留。
+  delete replacement.mvuBaseline
+  delete replacement.variableEdits
+  delete replacement.placeholder
+  delete replacement.regenerationDiscarded
+  if (!Object.hasOwn(regeneratedAssistant, 'mvu')) delete replacement.mvu
+  if (!Object.hasOwn(regeneratedAssistant, 'incomplete')) delete replacement.incomplete
+  if (!Object.hasOwn(regeneratedAssistant, 'incompleteReason')) delete replacement.incompleteReason
+  if (!Object.hasOwn(regeneratedAssistant, 'tavernPluginData')) delete replacement.tavernPluginData
+  if (!Object.hasOwn(regeneratedAssistant, 'narrativeDamper')) delete replacement.narrativeDamper
+  if (!Object.hasOwn(regeneratedAssistant, 'damperState')) delete replacement.damperState
   // The synthetic turn has its own transient storage row. The adopted reply keeps
   // the original story message identity, including when its variables settle later.
   if (originalAssistant.messageUid) replacement.messageUid = originalAssistant.messageUid

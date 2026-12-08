@@ -18,6 +18,15 @@ function galUncover() { releaseCover?.(); }
 // what a phone pays for on every page. Each region is its own cover: a host read inside one (a panel's polled visibility)
 // restyles only that region, never the whole app. A desktop keeps them: its title strip's window drag region is in the app
 // and works through the stage (drag regions go by position).
+// iOS pans the page up to show the keyboard for a text field on the stage (a card page's login box, the stage's input) and,
+// once the keyboard is gone, can leave the document scrolled: the stage's screen then sits shifted with an empty strip at
+// the bottom. Nothing behind the stage is meant to scroll while it stands, so whenever the visual viewport is back to the
+// full window (no keyboard up) and the document is still scrolled, it goes back to the top.
+function galSettleViewport() {
+    const viewport = window.visualViewport;
+    if (viewport && viewport.height < window.innerHeight - 1) return;
+    if (window.scrollX || window.scrollY || viewport?.offsetTop) window.scrollTo(0, 0);
+}
 function galCoverPieces(node) {
     return window.getComputedStyle(node).display === 'contents' ? [...node.children].flatMap(galCoverPieces) : [node];
 }
@@ -37,7 +46,13 @@ function galCoverChat({wholeApp = false} = {}) {
         return [node, inline];
     });
     document.documentElement.setAttribute('data-fork-gal-stage', '');
+    const viewport = window.visualViewport;
+    viewport?.addEventListener('resize', galSettleViewport);
+    window.addEventListener('scroll', galSettleViewport);
+    galSettleViewport();
     releaseCover = () => {
+        viewport?.removeEventListener('resize', galSettleViewport);
+        window.removeEventListener('scroll', galSettleViewport);
         document.documentElement.removeAttribute('data-fork-gal-stage');
         saved.forEach(([node, inline]) => {
             node.removeAttribute('data-fork-gal-covered');

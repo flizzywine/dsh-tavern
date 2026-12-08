@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
+import { pendingMvuTarget } from '../tavern-plugin/lib/domain/settlement-turn.js'
 
 function harness() {
   let counter = 0
@@ -85,4 +86,36 @@ test('改过最后一条输入后重新生成：只换正文，输入原样留�
   assert.equal(h.chat.messages[2].text, '新正文')
   assert.equal(result.messages.length, 3)
   assert.equal(result.messages[1].text, '改过的输入')
+})
+
+test('官方 MVU 替换重生成：以回滚点之前的变量为起点，不继承运行期候选行带入的旧楼层角色', async () => {
+  const h = harness()
+  const initialVars = { stat_data: { 人物: { 兰婶: { 状态: '初始' } } }, schema: {} }
+  const staleVars = { stat_data: { 人物: { 兰婶: { 状态: '旧' }, 阿成: { 身份: '旧回复残留' }, 二勇: { 身份: '旧回复残留' } } }, schema: {} }
+  h.chat.mvu = { enabled: true, owner: 'official' }
+  h.chat.messages[0].variables = [structuredClone(initialVars)]
+  h.chat.messages[2].variables = [structuredClone(staleVars)]
+  // 模拟旧回复已冻结了带废弃角色的 mvuBaseline，且残留手动编辑标记、中断标记与旧插件渲染数据
+  h.chat.messages[2].mvuBaseline = { swipeId: 0, variables: structuredClone(staleVars) }
+  h.chat.messages[2].variableEdits = [{ editedAfterSettlement: true, feedbackPaths: ['/人物/阿成'] }]
+  h.chat.messages[2].incomplete = true
+  h.chat.messages[2].incompleteReason = '旧正文被中断'
+  h.chat.messages[2].tavernPluginData = { template_display: '旧正文渲染缓存' }
+  const origWhenIdle = h.agent.whenIdle
+  h.agent.whenIdle = async () => {
+    await origWhenIdle()
+    // 模拟运行期间因 preserveWorld 导致原生候选行继承了旧楼层的污染变量
+    h.chat.messages.push({ role: 'assistant', turn: h.agent.phase.lastTurn, text: '新正文', variables: [structuredClone(staleVars)] })
+  }
+  await h.create().regenerate('', '', 'session')
+  const committedRow = h.chat.messages[2]
+  assert.deepEqual(committedRow.variables?.[0], initialVars, '新正文应以回滚点前的变量为 MVU 起点，而非旧楼层的阿成/二勇')
+  assert.equal(committedRow.mvuBaseline, undefined, '替换后的新正文必须清除旧回复遗留的 mvuBaseline')
+  assert.equal(committedRow.variableEdits, undefined, '替换后的新正文必须清除旧回复的 variableEdits，避免阻断新轮结算')
+  assert.equal(committedRow.incomplete, undefined, '完整的新正文不得继承旧回复的 incomplete 标记')
+  assert.equal(committedRow.incompleteReason, undefined)
+  assert.equal(committedRow.tavernPluginData, undefined, '替换后的新正文不得继承旧回复的 tavernPluginData')
+  assert.equal(committedRow.mvu?.pending, true)
+  const target = pendingMvuTarget(h.chat)
+  assert.deepEqual(target?.variables, initialVars, 'pendingMvuTarget 结算起点必须是干净的开局基线，不得被旧 mvuBaseline 覆盖')
 })
