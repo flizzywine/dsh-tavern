@@ -24,7 +24,7 @@ for(const count of [20,400,10000])test(`warm scoped session input stays bounded 
  assert.deepEqual(state.messages[count-1],(await store.readSessionState('c')).messages[count-1])
 })
 
-import {createSessionStateView} from '../tavern-plugin/lib/domain/chat-session-state.js'
+import {createSessionStateView,projectChatSessionState} from '../tavern-plugin/lib/domain/chat-session-state.js'
 test('rollback view reuses native immutable evidence for variable-only revisions',()=>{
  let visits=0
  const events=Object.freeze(new Proxy(Array.from({length:400},(_,seq)=>Object.freeze({seq,type:'session/note',data:{}})),{get(t,k,r){if(/^\d+$/.test(String(k)))visits++;return Reflect.get(t,k,r)}}))
@@ -123,4 +123,23 @@ test('cold native readSessionState matches warm projectChatSessionState across v
   assert.deepEqual(cold.regenRecovery, {
     targetMessageUid: 'uid-2', unansweredTail: true, storyTurn: 2, temporaryReplacingTurn: 2, damperOutcome: { kind: 'ok' }
   })
+})
+
+test('card 会话状态带 nativeCommits，story 不带，冷读与内存投影一致', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'session-card-commits-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const commits = { 1: { turn: 1, userText: '一', before: { ledger: { summary: '大对象' } } } }
+  const messages = [{ role: 'user', turn: 1, text: '一' }, { role: 'assistant', turn: 1, text: '正文' }]
+  const writer = createChatJournalStore({ dataRoot: root, newConversations: true })
+  for (const mode of ['card', 'story']) await writer.update(mode, () => ({
+    id: mode, sessionId: 's', mode, _storageRevision: 1, nativeCommits: commits, messages
+  }))
+  const cold = createChatJournalStore({ dataRoot: root })
+  const cardChat = { id: 'card', sessionId: 's', mode: 'card', _storageRevision: 1, nativeCommits: commits, messages }
+  const warm = projectChatSessionState(cardChat)
+  const cardState = await cold.readSessionState('card')
+  assert.deepEqual(cardState.nativeCommits, warm.nativeCommits)
+  assert.equal(warm.nativeCommits[1].before.ledger.summary, '大对象')
+  assert.equal((await cold.readSessionState('story')).nativeCommits, undefined)
+  assert.equal(projectChatSessionState({ ...cardChat, mode: 'story' }).nativeCommits, undefined)
 })

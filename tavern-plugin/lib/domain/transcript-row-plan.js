@@ -321,6 +321,72 @@ export function createTranscriptFold() {
 
 const floorOf = message => ({ role: message?.role, turn: message?.turn, greeting: message?.greeting })
 
+// Card-mode commits used to save their user and assistant floors without the DSH
+// turn they answered. The plan then infers a floor's story turn from its position,
+// so one round with no user row (an image-only input) shifts every later round and
+// the newest native turn is drawn as an exception that hides it. nativeCommits still
+// records the turn of the recent commits, so anchor those floors again: the commits
+// are written in order, one assistant floor each, and a mismatch (or a missing user
+// row whose text disagrees) leaves the messages untouched rather than guessing.
+export function repairCardFloorTurns(messages, nativeCommits) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages
+  if (nativeCommits === null || typeof nativeCommits !== 'object') return messages
+  const committed = []
+  for (const value of Object.values(nativeCommits)) {
+    const turn = Number(value?.turn)
+    if (Number.isSafeInteger(turn) && turn > 0) committed.push({ turn, userText: typeof value?.userText === 'string' ? value.userText.trim() : '' })
+  }
+  if (committed.length === 0) return messages
+  committed.sort((left, right) => left.turn - right.turn)
+  const floors = []
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index]?.role === 'assistant' && messages[index]?.greeting !== true) floors.push(index)
+  }
+  if (floors.length < committed.length) return messages
+  let repaired = null
+  const assign = (index, turn) => {
+    if (Number(messages[index]?.turn) === turn) return
+    if (repaired === null) repaired = messages.slice()
+    repaired[index] = { ...messages[index], turn }
+  }
+  const missingUser = new Map()
+  for (let offset = 0; offset < committed.length; offset++) {
+    const index = floors[offset]
+    const commit = committed[committed.length - 1 - offset]
+    const previous = messages[index - 1]
+    // The session-state projection remembers a floor's role and turn but not its
+    // text. Without text the pairing is still fixed by position; a text-carrying
+    // save must match, so a stale commit can never renumber another round.
+    const previousText = typeof previous?.text === 'string' ? previous.text.trim() : null
+    if (commit.userText !== '') {
+      if (previous?.role !== 'user') {
+        // The save dropped an input floor the native log still holds.
+        missingUser.set(index, commit.turn)
+      } else if (previousText !== null && previousText !== commit.userText) return messages
+      else assign(index - 1, commit.turn)
+    } else if (previous?.role === 'user' && (previousText === null || previousText === '')) {
+      // An image-only input saved a bare user floor; it owns this turn.
+      assign(index - 1, commit.turn)
+    } else {
+      // Older saves dropped the image-only user floor entirely. Without an input
+      // floor the plan hides the native user row, so give the round one.
+      missingUser.set(index, commit.turn)
+    }
+    assign(index, commit.turn)
+  }
+  if (missingUser.size > 0) {
+    if (repaired === null) repaired = messages.slice()
+    const withInputs = []
+    for (let index = 0; index < repaired.length; index++) {
+      const turn = missingUser.get(index)
+      if (turn !== undefined) withInputs.push({ role: 'user', text: '', native: true, turn })
+      withInputs.push(repaired[index])
+    }
+    repaired = withInputs
+  }
+  return repaired ?? messages
+}
+
 /**
  * The plan for what a view holds: its save floors (the whole history, or the bounded
  * window long games are shown with) and the log from the turn the first of those rounds
@@ -360,8 +426,10 @@ export function planTranscriptWindow({ messages = [], events = [], partial = fal
 
 /** The whole plan at once, for tests and the replay: the same fold fed everything. */
 export function planTranscriptRows({ chat, events = [], regeneration, keepInput }) {
+  const messages = (Array.isArray(chat?.messages) ? chat.messages : [])
+  const floors = chat?.mode === 'card' ? repairCardFloorTurns(messages, chat.nativeCommits) : messages
   const fold = createTranscriptFold()
-  fold.setFloors(0, (Array.isArray(chat?.messages) ? chat.messages : []).map(floorOf))
+  fold.setFloors(0, floors.map(floorOf))
   fold.addEvents(events, 0)
   fold.setRegeneration(regeneration)
   fold.setKeepInput(keepInput)
