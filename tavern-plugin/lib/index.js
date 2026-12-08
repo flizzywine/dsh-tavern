@@ -3261,10 +3261,13 @@ export async function apply(ctx) {
       modelWindow
     })
   }
-  async function streamCompactionText(selection, messages, signal) {
+  async function streamCompactionText(selection, messages, signal, sessionId) {
     let closedText = ''
     let deltaText = ''
+    const rawSessionId = str(sessionId)
+    const compactionSessionId = rawSessionId ? `tavern-compaction:${rawSessionId}` : `tavern-compaction:${randomUUID()}`
     for await (const event of ctx.llm.stream({
+      sessionId: compactionSessionId,
       provider: selection.provider,
       model: selection.model,
       purpose: 'compaction',
@@ -3302,8 +3305,8 @@ export async function apply(ctx) {
       estimate: retention.estimate,
       baseInstruction: runtimePrompt('story-compaction'),
       notes,
-      streamSummary: messages => streamCompactionText(selection, messages, signal),
-      mergeVolumes: mergeSpec => streamCompactionText(selection, [{ id: 'tavern-story-volume-merge', role: 'user', content: [{ type: 'text', text: mergeSpec.prompt }] }], signal)
+      streamSummary: messages => streamCompactionText(selection, messages, signal, sessionId),
+      mergeVolumes: mergeSpec => streamCompactionText(selection, [{ id: 'tavern-story-volume-merge', role: 'user', content: [{ type: 'text', text: mergeSpec.prompt }] }], signal, sessionId)
     })
     if (result.changed && result.compaction) {
       await updateChat(chat.id, current => {
