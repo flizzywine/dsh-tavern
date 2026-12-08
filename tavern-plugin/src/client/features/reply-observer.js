@@ -138,7 +138,12 @@
 								: h('svg', { viewBox: '0 0 64 64' }, h('circle', { cx: 32, cy: 25, r: 12 }), h('path', { d: 'M9 64c0-15 10-24 23-24s23 9 23 24z' })));
 					};
 				}, [sessionId]);
-				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); } } : null;
+				// invalidate(): the view's scene (and page) also read the plugin's own state - a pick, an open sheet - that the game
+				// data does not carry; calling it evaluates them again for this game with the same registration and lease. A call after
+				// this game's page has gone (another chat, closed) changes nothing.
+				const [, setOwnState] = React.useState(0);
+				const invalidate = React.useCallback(function () { setOwnState(function (n) { return n + 1; }); }, []);
+				const renderProps = snapshot ? { gameId: sessionId, data: snapshot.data, Avatar: Avatar, foreground: props.pageHost ? false : snapshot.foreground, page: !!props.pageHost, revision: snapshot.revision, paused: paused, error: error, resume: function () { setError(''); setPaused(false); }, busy: pending || snapshot.busy, advance: function (input) { return act({ op: 'advance', input: input }); }, invalidate: invalidate } : null;
 				// presentation 'stage': while a stage consumer is attached, the page host lends the game the
 				// stage as one in-memory lease and renders no page; scene null releases it (story returns).
 				const stageView = props.pageHost && snapshot ? tavernUiExtensions.gameModeView(snapshot.key) : null;
