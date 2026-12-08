@@ -38,7 +38,8 @@
             system: (globalThis.__dshTavernT?.("common.1a1f6dff") ?? "系统")
         };
         function isWhiteGloveMessage(message, form) {
-            return message?.source?.kind === "plugin:dsh-tavern-pure-writer" && message.source.form === form;
+            const kind = message?.source?.kind;
+            return (kind === "plugin:dsh-tavern-pure-writer" || kind === "plugin:dsh-tavern-white-glove") && message.source.form === form;
         }
         function isCurrentWhiteGloveInjection(message, turn) {
             if (!isWhiteGloveMessage(message, "inject")) return false;

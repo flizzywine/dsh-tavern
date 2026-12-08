@@ -1,5 +1,4 @@
-import { storyEventTurn } from './session-upgrade-references.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionScanState } from './session-events.js'
 import { assistantResultForTurn } from './session-turn-result.js'
 import { inputEventForTurn, isFailedTurnEnd } from './session-turn-input.js'
 import { roundAnchor } from './round-anchor.js'
@@ -27,11 +26,17 @@ export function uncommittedRounds(session, header = {}) {
   const nodes = new Set((session.surface?.nodes || []).map(Number))
   const rounds = []
   const inverse = new Map(Object.entries(header.regeneratedDshTurns || {}).map(([story, host]) => [Number(host), Number(story)]))
-  for (const event of sessionEvents(session)) {
-    if (event?.type !== 'turn/end') continue
-    const hostTurn = storyEventTurn(event)
+  const turnEnds = sessionScanState(session).turnEndList
+  // turnEndList 按时间追加；尾部未提交轮次只在最后，倒序遍历遇到过低轮次时可尽早收束。
+  for (let i = turnEnds.length - 1; i >= 0; i--) {
+    const entry = turnEnds[i]
+    const hostTurn = entry.turn
     const turn = inverse.get(hostTurn) ?? hostTurn
-    if (!(turn > latest) || skipped.has(hostTurn) || isFailedTurnEnd(event.data?.reason?.kind)) continue
+    if (!(turn > latest)) {
+      if (hostTurn <= latest && !inverse.has(hostTurn)) break
+      continue
+    }
+    if (skipped.has(hostTurn) || isFailedTurnEnd(entry.reasonKind)) continue
     const inputEvent = inputEventForTurn(session, turn), input = inputEvent?.data
     if (!input || input.source?.kind !== 'user') continue
     const reply = assistantResultForTurn(session, turn)
@@ -49,9 +54,8 @@ function surfaceShowsText(session, nodes, wanted) {
   const compact = value => String(value ?? '').replace(/\s+/g, '')
   const target = compact(wanted)
   if (target === '') return false
-  const events = sessionEvents(session)
   for (const seq of nodes) {
-    const event = events.find(item => Number(item.seq) === Number(seq))
+    const event = sessionEventAt(session, seq)
     if (!event || event.type !== 'assistant/message') continue
     if (compact(contentText(event.data?.message)) === target) return true
   }

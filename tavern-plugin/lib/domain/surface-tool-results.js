@@ -1,4 +1,4 @@
-import { sessionEvents } from './session-events.js'
+import { sessionScanState } from './session-events.js'
 import { toolResultsOf } from './tool-result-message.js'
 
 /**
@@ -63,11 +63,10 @@ export function surfaceToolResults(session, name, turn, { chat = null, activeRes
     return texts.concat(active)
   }
 
-  const events = sessionEvents(session)
   const visible = Array.isArray(session?.surface?.nodes) ? new Set(session.surface.nodes.map(Number)) : null
   const calls = new Set()
-  for (let index = 0; index < events.length; index++) {
-    const event = events[index], data = event?.data
+  for (const { index, event } of sessionScanState(session).toolEvents) {
+    const data = event?.data
     if (event?.type === 'tool/call' && data?.name === name) calls.add(data.callId)
     if (event?.type !== 'tool/result' || data?.error) continue
     if (visible && !visible.has(Number(event.seq ?? index)) && Number(data?.turn) !== Number(turn)) continue

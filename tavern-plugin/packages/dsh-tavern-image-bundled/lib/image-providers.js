@@ -99,31 +99,38 @@ function abortScope(signal, timeoutMs = DEFAULT_TIMEOUT) {
   timer.unref?.()
   return { signal: controller.signal, close() { clearTimeout(timer); signal?.removeEventListener('abort', abort) } }
 }
+function parseHttpError(bytes, status, channel, parseJson = true) {
+  let message = bytes.toString('utf8')
+  if (parseJson) { try { const j = JSON.parse(message); message = j.error?.message || j.message || j.detail || message } catch {} }
+  return new Error(`生图服务 HTTP ${status}${message ? `：${redact(message, channel)}` : ''}`)
+}
 async function fetchBytes(fetchImpl, url, init, max, signal, channel) {
   const response = await fetchImpl(url, { ...init, redirect: 'error', signal })
-  if (!response.ok) {
-    const raw = await readLimited(response, Math.min(max, 64 * 1024)).catch(() => Buffer.alloc(0))
-    let message = raw.toString('utf8')
-    try { const j = JSON.parse(message); message = j.error?.message || j.message || j.detail || message } catch {}
-    throw new Error(`生图服务 HTTP ${response.status}${message ? `：${redact(message, channel)}` : ''}`)
-  }
+  if (!response.ok) throw parseHttpError(await readLimited(response, Math.min(max, 64 * 1024)).catch(() => Buffer.alloc(0)), response.status, channel)
   const bytes = await readLimited(response, max)
-  const type = imageType(bytes, response.headers?.get?.('content-type') || '')
-  return { bytes, mediaType: type }
+  return { bytes, mediaType: imageType(bytes, response.headers?.get?.('content-type') || '') }
 }
 async function fetchJson(fetchImpl, url, init, limit, signal, channel, onMetadata) {
   const response = await fetchImpl(url, { ...init, redirect: 'error', signal })
   const bytes = await readLimited(response, limit)
-  if (!response.ok) {
-    let message = bytes.toString('utf8')
-    try { const j = JSON.parse(message); message = j.error?.message || j.message || j.detail || message } catch {}
-    throw new Error(`生图服务 HTTP ${response.status}${message ? `：${redact(message, channel)}` : ''}`)
-  }
+  if (!response.ok) throw parseHttpError(bytes, response.status, channel)
   let value
   try { value = JSON.parse(bytes.toString('utf8')) } catch { throw new Error('生图服务返回了无效 JSON') }
   onMetadata?.(value)
   return value
 }
+async function fetchRaw(fetchImpl, url, init, max, signal, channel) {
+  const response = await fetchImpl(url, { ...init, redirect: 'error', signal })
+  if (!response.ok) throw parseHttpError(await readLimited(response, Math.min(max, 64 * 1024)).catch(() => Buffer.alloc(0)), response.status, channel, false)
+  return readLimited(response, max)
+}
+const fetchRemoteImage = (fetchImpl, url, max, signal, channel) => fetchBytes(fetchImpl, checkedRemoteUrl(url), { method: 'GET', headers: {} }, max, signal, channel)
+const resolveFoundImage = (found, fetchImpl, max, signal, channel) =>
+  found?.bytes ? found : found?.url ? fetchRemoteImage(fetchImpl, found.url, max, signal, channel) : null
+const postJson = (ctx, provider, path, body, { base = ctx.base, headers, rawBody = false } = {}) =>
+  fetchJson(ctx.fetchImpl, joinUrl(base, path), { method: 'POST', headers: { ...requestHeaders(ctx.channel, provider, !rawBody), ...headers }, body: rawBody ? body : JSON.stringify(body) }, ctx.jsonLimit, ctx.signal, ctx.channel, ctx.onMetadata)
+const postCompatibleImage = async (ctx, provider, path, body, opts) =>
+  fromDataObject(compatibleImageData(await postJson(ctx, provider, path, body, opts)), ctx.fetchImpl, ctx.max, ctx.signal, ctx.channel)
 export function combinedPrompt(request, channel) {
   const positive = String(request.positive ?? '').trim()
   const negative = request.negativePromptEnabled === false ? '' : String(request.negative ?? '').trim()
@@ -157,14 +164,6 @@ function findImage(value, max) {
   if (/^[A-Za-z0-9+/\r\n]+={0,2}$/.test(value) && value.length > 100) return decodeBase64(value, max)
   return null
 }
-async function fetchRaw(fetchImpl, url, init, max, signal, channel) {
-  const response = await fetchImpl(url, { ...init, redirect: 'error', signal })
-  if (!response.ok) {
-    const raw = await readLimited(response, Math.min(max, 64 * 1024)).catch(() => Buffer.alloc(0))
-    throw new Error(`生图服务 HTTP ${response.status}${raw.length ? `：${redact(raw.toString('utf8'), channel)}` : ''}`)
-  }
-  return readLimited(response, max)
-}
 function decodeBase64(value, max, declared = '') {
   const clean = String(value).replace(/\s/g, '')
   if (clean.length > Math.ceil(max * 4 / 3) + 8 || (clean.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(clean))) throw new Error('服务返回的图片编码无效或过大')
@@ -189,7 +188,7 @@ async function fromDataObject(data, fetchImpl, max, signal, channel) {
     const image = findImage(url, max)
     if (image?.bytes) return image
   }
-  if (url) return fetchBytes(fetchImpl, checkedRemoteUrl(url), { method: 'GET', headers: {} }, max, signal, channel)
+  if (url) return fetchRemoteImage(fetchImpl, url, max, signal, channel)
   throw new Error('生图服务没有返回可用图片数据')
 }
 function compatibleImageData(data) {
@@ -224,11 +223,11 @@ function zipImage(bytes, max) {
 }
 function endpointFromOption(channel, key, fallback) { return String(option(channel, key, fallback)) }
 
-function imageExtension(mediaType) { return ({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[mediaType] }
+const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
 function referenceFiles(references, max) {
   if (references === undefined) return []
   if (!Array.isArray(references)) throw new Error('参考图必须是数组')
-  return references.map((reference, index) => {
+  return Array.from(references, (reference, index) => {
     const label = `第 ${index + 1} 张参考图`
     if (!(reference?.data instanceof Uint8Array) || !reference.data.byteLength) throw new Error(`${label}缺少本地图片数据`)
     if (reference.data.byteLength > max) throw new Error(`${label}超过允许大小`)
@@ -238,18 +237,15 @@ function referenceFiles(references, max) {
     let detected
     try { detected = imageType(bytes) } catch { throw new Error(`${label}不是有效图片`) }
     if (detected !== mediaType) throw new Error(`${label}内容与声明的图片格式不符`)
-    return { bytes, mediaType }
+    return { bytes, mediaType, name: `reference-${index + 1}.${IMAGE_EXT[mediaType]}` }
   })
 }
-function imageDataUrl(reference) { return `data:${reference.mediaType};base64,${reference.bytes.toString('base64')}` }
+const imageDataUrl = reference => `data:${reference.mediaType};base64,${reference.bytes.toString('base64')}`
 
-// 对话格式：有些中转站把 NovelAI 包成 chat/completions。它按固定的中文字段模板校验
-// 用户消息、优先读 nai 对象里的值；每个采样器单列一个模型（nai-diffusion-4-5-full:k_euler）；
-// 回复文字里带图片链接。移植自 Tavern 原生生图的 novelaiChatRequest。
 export const novelaiChatPrompt = text => String(text || '').replace(/\s*,?\s*\n+\s*/g, ', ').trim()
 
 async function generateNovelaiChat(ch, request, ctx) {
-  const { base, fetchImpl, signal, max, jsonLimit } = ctx
+  const { base, fetchImpl, signal, max } = ctx
   const { width, height } = requestedDims(ch, request)
   const tags = novelaiChatPrompt(request.positive), negative = novelaiChatPrompt(request.negative)
   const sampler = String(option(ch, 'sampler', 'k_euler_ancestral'))
@@ -260,14 +256,12 @@ async function generateNovelaiChat(ch, request, ctx) {
   const content = ['提示词:' + tags, '画师串:', '尺寸:' + size, '提示词引导值:' + scale, '缩放引导值:' + cfg, '负面提示词:' + negative, '采样器:' + sampler].join('\n')
   const payload = { model: model.includes(':') ? model : model + ':' + sampler, stream: false, messages: [{ role: 'user', content }],
     nai: { tag: tags, artist: '', size, scale, cfg, negative, sampler, noise_schedule: String(option(ch, 'noiseSchedule', 'karras')) } }
-  // 只填了域名的地址，OpenAI 风格接口在 /v1 下。
   const path = new URL(base).pathname.replace(/\/+$/, '') ? '/chat/completions' : '/v1/chat/completions'
-  const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(ch, 'generatePath', path)), { method: 'POST', headers: requestHeaders(ch, 'novelai'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
+  const data = await postJson(ctx, 'novelai', endpointFromOption(ch, 'generatePath', path), payload)
   const text = String(data.choices?.[0]?.message?.content ?? '')
   const link = text.match(/!\[[^\]]*\]\(((?:https?:\/\/|data:image\/[^;]+;base64,)[^\s)]+)\)/)?.[1] || text.match(/https?:\/\/[^\s)\]"'<>]+/)?.[0]
-  const found = link ? findImage(link, max) : null
-  if (found?.bytes) return found
-  if (found?.url) return fetchBytes(fetchImpl, checkedRemoteUrl(found.url), { method: 'GET', headers: {} }, max, signal, ch)
+  const resolved = await resolveFoundImage(link ? findImage(link, max) : null, fetchImpl, max, signal, ch)
+  if (resolved) return resolved
   throw new Error(text.trim() ? '该接口没有返回图片链接：' + redact(text.trim().slice(0, 200), ch) : '该接口没有返回图片链接')
 }
 
@@ -383,70 +377,54 @@ async function generateOpenai(channel, request, ctx, provider) {
   }
   if (editing) {
     const refs = referenceFiles(request.references, max)
+    const editPath = endpointFromOption(ch, 'editPath', '/images/edits')
     if (provider === 'grok') {
       if (refs.length !== 1) throw new Error('Grok Images 编辑接口一次只接受 1 张参考图')
-      const edit = { model: payload.model, prompt: payload.prompt,
-        ...(payload.aspect_ratio ? { aspect_ratio: payload.aspect_ratio } : {}),
-        image: { url: imageDataUrl(refs[0]), type: 'image_url' } }
-      const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(ch, 'editPath', '/images/edits')),
-        { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(edit) }, jsonLimit, signal, ch, ctx.onMetadata)
-      return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, ch)
+      return postCompatibleImage(ctx, provider, editPath, {
+        model: payload.model, prompt: payload.prompt, ...(payload.aspect_ratio ? { aspect_ratio: payload.aspect_ratio } : {}),
+        image: { url: imageDataUrl(refs[0]), type: 'image_url' },
+      })
     }
     if (provider === 'seedream') {
       payload.image = refs.map(imageDataUrl)
-      const data = await fetchJson(fetchImpl, joinUrl(base, path), { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
-      return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, ch)
+      return postCompatibleImage(ctx, provider, path, payload)
     }
-    const editPath = endpointFromOption(ch, 'editPath', '/images/edits')
     if (editFormat === 'jsonImageUrlArray') {
-      const edit = { ...payload, size: request.resolutionOverride || option(ch, 'editSizeMode', 'auto') === 'selected' ? payload.size : 'auto',
-        images: refs.map(ref => ({ image_url: imageDataUrl(ref) })), response_format: 'url' }
-      const data = await fetchJson(fetchImpl, joinUrl(base, editPath),
-        { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(edit) }, jsonLimit, signal, ch, ctx.onMetadata)
-      return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, ch)
+      return postCompatibleImage(ctx, provider, editPath, {
+        ...payload, size: request.resolutionOverride || option(ch, 'editSizeMode', 'auto') === 'selected' ? payload.size : 'auto',
+        images: refs.map(ref => ({ image_url: imageDataUrl(ref) })), response_format: 'url',
+      })
     }
     const body = new FormData()
-    body.append('model', payload.model)
-    body.append('prompt', payload.prompt)
-    body.append('size', payload.size)
-    body.append('n', String(payload.n))
-    for (const name of ['quality', 'moderation', 'output_format', 'background']) {
-      if (payload[name]) body.append(name, String(payload[name]))
+    for (const name of ['model', 'prompt', 'size', 'n', 'quality', 'moderation', 'output_format', 'background']) {
+      if (payload[name] !== undefined && payload[name] !== '') body.append(name, String(payload[name]))
     }
     if (editFormat === 'formReferenceImages') {
       body.append('response_format', 'b64_json')
       body.append('reference_images', JSON.stringify(refs.map(ref => ref.bytes.toString('base64'))))
     } else {
-      for (const [index, ref] of refs.entries()) body.append('image[]', new Blob([ref.bytes], { type: ref.mediaType }), `reference-${index + 1}.${imageExtension(ref.mediaType)}`)
+      for (const ref of refs) body.append('image[]', new Blob([ref.bytes], { type: ref.mediaType }), ref.name)
     }
-    const data = await fetchJson(fetchImpl, joinUrl(base, editPath),
-      { method: 'POST', headers: requestHeaders(ch, provider, false), body }, jsonLimit, signal, ch, ctx.onMetadata)
-    return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, ch)
+    return postCompatibleImage(ctx, provider, editPath, body, { rawBody: true })
   }
-  const data = await fetchJson(fetchImpl, joinUrl(base, path), { method: 'POST', headers: requestHeaders(ch, provider), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
-  return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, ch)
+  return postCompatibleImage(ctx, provider, path, payload)
 }
 
 const siliconFlowQwenSizes = { '1:1': '1328x1328', '3:2': '1584x1056', '2:3': '1056x1584',
   '4:3': '1472x1140', '3:4': '1140x1472', '16:9': '1664x928', '9:16': '928x1664' }
 
 async function generateSiliconFlow(ctx, path, { model, prompt }, request, { width, height, editing }) {
-  const { base, fetchImpl, signal, max, channel, jsonLimit } = ctx
+  const { max, channel } = ctx
   const payload = { model, prompt }
   if (editing) {
     const limit = imageReferenceLimit(channel)
     if (request.references.length > limit) throw new Error(`当前硅基流动编辑模型最多支持 ${limit} 张参考图`)
-    for (const [index, ref] of referenceFiles(request.references, max).entries()) {
-      payload[index ? 'image' + (index + 1) : 'image'] = imageDataUrl(ref)
-    }
+    for (const [index, ref] of referenceFiles(request.references, max).entries()) payload[index ? 'image' + (index + 1) : 'image'] = imageDataUrl(ref)
   } else {
     const ratio = closestRatio(width, height, Object.keys(siliconFlowQwenSizes))
-    const recommendedSize = model.startsWith('Qwen/Qwen-Image') ? siliconFlowQwenSizes[ratio] : `${width}x${height}`
-    payload.image_size = request.exactSize === true ? `${width}x${height}` : option(channel, 'size', recommendedSize)
+    payload.image_size = request.exactSize === true ? `${width}x${height}` : option(channel, 'size', model.startsWith('Qwen/Qwen-Image') ? siliconFlowQwenSizes[ratio] : `${width}x${height}`)
   }
-  const data = await fetchJson(fetchImpl, joinUrl(base, path),
-    { method: 'POST', headers: requestHeaders(channel, 'openai'), body: JSON.stringify(payload) }, jsonLimit, signal, channel, ctx.onMetadata)
-  return fromDataObject(compatibleImageData(data), fetchImpl, max, signal, channel)
+  return postCompatibleImage(ctx, 'openai', path, payload)
 }
 
 async function generateModelScope(ctx, generatePath, payload) {
@@ -455,9 +433,7 @@ async function generateModelScope(ctx, generatePath, payload) {
   joinUrl(base, taskPath)
   let taskId = ctx.resumeTaskId
   if (!taskId) {
-    const headers = { ...requestHeaders(channel, 'openai'), 'X-ModelScope-Async-Mode': 'true' }
-    const result = await fetchJson(fetchImpl, joinUrl(base, generatePath),
-      { method: 'POST', headers, body: JSON.stringify(payload) }, jsonLimit, signal, channel, ctx.onMetadata)
+    const result = await postJson(ctx, 'openai', generatePath, payload, { headers: { 'X-ModelScope-Async-Mode': 'true' } })
     taskId = result?.task_id
     if (!validTaskId(taskId)) throw new Error('魔搭 ModelScope 没有返回有效的平台任务编号')
     await ctx.onTask?.({ provider: 'openai', taskId })
@@ -471,9 +447,8 @@ async function generateModelScope(ctx, generatePath, payload) {
       const status = String(task?.task_status || '').toUpperCase()
       if (['SUCCEED', 'SUCCEEDED'].includes(status)) {
         const output = task.output_images?.find?.(item => typeof item === 'string' && item)
-        const result = findImage(output, max)
-        if (result?.bytes) return result
-        if (result?.url) return await fetchBytes(fetchImpl, checkedRemoteUrl(result.url), { method: 'GET', headers: {} }, max, polling.signal, channel)
+        const resolved = await resolveFoundImage(findImage(output, max), fetchImpl, max, polling.signal, channel)
+        if (resolved) return resolved
         throw new Error('魔搭 ModelScope 任务完成但没有返回图片地址')
       }
       if (['FAILED', 'CANCELED', 'CANCELLED'].includes(status)) {
@@ -492,7 +467,6 @@ const zhipuSizes = { '1:1': '1280x1280', '3:2': '1568x1056', '2:3': '1056x1568',
   '3:4': '1088x1472', '16:9': '1728x960', '9:16': '960x1728' }
 
 async function generateZhipu(channel, request, ctx) {
-  const { base, fetchImpl, signal, max, jsonLimit } = ctx
   const { width, height } = dims(request)
   const nearest = closestRatio(width, height, Object.keys(zhipuSizes))
   const ratio = option(channel, 'aspectRatio', nearest)
@@ -506,13 +480,12 @@ async function generateZhipu(channel, request, ctx) {
     throw new Error('智谱 GLM-Image 尺寸的宽高须为 32 的倍数，且总像素数不能超过 4194304')
   }
   const payload = { model: channel.model || PROVIDERS.zhipu[2], prompt: combinedPrompt(request), size: size.toLowerCase(), quality: 'hd' }
-  const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(channel, 'generatePath', '/images/generations')),
-    { method: 'POST', headers: requestHeaders(channel, 'zhipu'), body: JSON.stringify(payload) }, jsonLimit, signal, channel, ctx.onMetadata)
-  return fromDataObject(data.data, fetchImpl, max, signal, channel)
+  const data = await postJson(ctx, 'zhipu', endpointFromOption(channel, 'generatePath', '/images/generations'), payload)
+  return fromDataObject(data.data, ctx.fetchImpl, ctx.max, ctx.signal, channel)
 }
 
 async function generateGemini(channel, request, ctx) {
-  const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
+  const { base, max, channel: ch } = ctx
   const model = ch.model || PROVIDERS.gemini[2]
   const { width, height } = dims(request)
   const ratio = request.exactSize === true ? closestRatio(width, height) : option(ch, 'aspectRatio', closestRatio(width, height))
@@ -530,9 +503,7 @@ async function generateGemini(channel, request, ctx) {
       ]), { type: 'text', text },
     ] : text
     const payload = { model, input, response_format: { type: 'image', mime_type: 'image/jpeg', aspect_ratio: ratio, image_size: imageSize } }
-    const endpoint = geminiInteractionsBase(base)
-    const data = await fetchJson(fetchImpl, joinUrl(endpoint, endpointFromOption(ch, 'generatePath', '/interactions')),
-      { method: 'POST', headers: requestHeaders(ch, 'gemini'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
+    const data = await postJson(ctx, 'gemini', endpointFromOption(ch, 'generatePath', '/interactions'), payload, { base: geminiInteractionsBase(base) })
     const imageContent = Array.isArray(data?.steps) ? data.steps.flatMap(step =>
       step?.type === 'model_output' && Array.isArray(step.content) ? step.content.filter(item => item?.type === 'image') : []) : []
     const image = [data?.output_image, ...imageContent].find(item => typeof item?.data === 'string' && item.data)
@@ -540,23 +511,21 @@ async function generateGemini(channel, request, ctx) {
     return decodeBase64(image.data, max, image.mime_type)
   }
   const parts = [...refs.map(ref => ({ inlineData: { mimeType: ref.mediaType, data: ref.bytes.toString('base64') } })), { text }]
-  const payload = { contents: [{ parts }], generationConfig: {
-    responseModalities: ['IMAGE'], responseFormat: { image: { aspectRatio: ratio, imageSize } }
-  } }
-  const data = await fetchJson(fetchImpl, joinUrl(base, `/models/${encodeURIComponent(model)}:generateContent`), { method: 'POST', headers: requestHeaders(ch, 'gemini'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
-  const responseParts = data.candidates?.flatMap(candidate => candidate.content?.parts || []) || []
-  for (const part of responseParts) if (part.inlineData?.data || part.inline_data?.data) {
+  const data = await postJson(ctx, 'gemini', `/models/${encodeURIComponent(model)}:generateContent`, {
+    contents: [{ parts }], generationConfig: { responseModalities: ['IMAGE'], responseFormat: { image: { aspectRatio: ratio, imageSize } } },
+  })
+  for (const part of data.candidates?.flatMap(candidate => candidate.content?.parts || []) || []) {
     const blob = part.inlineData || part.inline_data
-    return decodeBase64(blob.data, max, blob.mimeType || blob.mime_type || '')
+    if (blob?.data) return decodeBase64(blob.data, max, blob.mimeType || blob.mime_type || '')
   }
   throw new Error('Gemini 没有返回图片内容')
 }
 function geminiInteractionsBase(base) {
-  if (base === PROVIDERS.gemini[1]) return 'https://generativelanguage.googleapis.com/v1beta'
-  return base.replace(/\/interactions$/, '')
+  return base === PROVIDERS.gemini[1] ? 'https://generativelanguage.googleapis.com/v1beta' : base.replace(/\/interactions$/, '')
 }
 function closestRatio(w, h, ratios = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9']) {
-  return ratios.reduce((best, ratio) => Math.abs(Math.log(w / h / ratio.split(':').map(Number).reduce((a, b) => a / b))) < Math.abs(Math.log(w / h / best.split(':').map(Number).reduce((a, b) => a / b))) ? ratio : best, ratios[0])
+  const val = r => { const [a, b] = r.split(':').map(Number); return a / b }
+  return ratios.reduce((best, r) => Math.abs(Math.log(w / h / val(r))) < Math.abs(Math.log(w / h / val(best))) ? r : best, ratios[0])
 }
 // Seedream validates pixel area by model generation. Scale to its supported area while preserving composition.
 function seedreamSize(model, width, height) {
@@ -601,20 +570,18 @@ function requestedDims(channel, request) {
   return { width, height }
 }
 async function generateGeminiChat(channel, request, ctx) {
-  const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
+  const { fetchImpl, signal, max, channel: ch } = ctx
   const prompt = combinedPrompt(request, ch)
   const content = [...referenceFiles(request.references, max).map(ref => ({ type: 'image_url', image_url: { url: imageDataUrl(ref) } })), { type: 'text', text: prompt }]
   const payload = { model: ch.model || PROVIDERS['gemini-chat'][2], messages: [{ role: 'user', content: request.references?.length ? content : prompt }], n: 1 }
-  const data = await fetchJson(fetchImpl, joinUrl(base, endpointFromOption(ch, 'generatePath', '/chat/completions')), { method: 'POST', headers: requestHeaders(ch, 'gemini-chat'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
+  const data = await postJson(ctx, 'gemini-chat', endpointFromOption(ch, 'generatePath', '/chat/completions'), payload)
   const message = data.choices?.[0]?.message || data
   const contents = [message.content, ...(Array.isArray(message.images) ? message.images.map(x => x.image_url?.url || x.url || x) : [])]
-  for (const content of contents) {
-    const parts = Array.isArray(content) ? content : [content]
-    for (const part of parts) {
-      const value = typeof part === 'string' ? part : (part.image_url?.url || part.url || part.text || part.image?.url || '')
-      const found = findImage(value, max)
-      if (found?.bytes) return found
-      if (found?.url) return fetchBytes(fetchImpl, checkedRemoteUrl(found.url), { method: 'GET', headers: {} }, max, signal, ch)
+  for (const item of contents) {
+    for (const part of Array.isArray(item) ? item : [item]) {
+      const value = typeof part === 'string' ? part : (part?.image_url?.url || part?.url || part?.text || part?.image?.url || '')
+      const resolved = await resolveFoundImage(findImage(value, max), fetchImpl, max, signal, ch)
+      if (resolved) return resolved
     }
   }
   throw new Error('聊天兼容服务没有返回图片或图片地址')
@@ -625,51 +592,40 @@ async function generateQwen(channel, request, ctx) {
   const legacyAsync = Boolean(ctx.resumeTaskId) || option(ch, 'apiMode', 'sync') === 'async'
   if (request.references?.length && legacyAsync) throw new Error('Qwen 旧版异步任务接口不支持参考图；请切换为同步 Qwen-Image 接口')
   const content = [...referenceFiles(request.references, max).map(ref => ({ image: imageDataUrl(ref) })), { text: String(request.positive || '') }]
-  const payload = legacyAsync ? {
-    model: ch.model || 'wanx-v1', input: { prompt: String(request.positive || '') }, parameters: { negative_prompt: String(request.negative || ''), size: `${width}*${height}`, n: 1 }
-  } : {
-    model: ch.model || PROVIDERS.qwen[2], input: { messages: [{ role: 'user', content }] }, parameters: {
+  const payload = legacyAsync
+    ? { model: ch.model || 'wanx-v1', input: { prompt: String(request.positive || '') }, parameters: { negative_prompt: String(request.negative || ''), size: `${width}*${height}`, n: 1 } }
+    : { model: ch.model || PROVIDERS.qwen[2], input: { messages: [{ role: 'user', content }] }, parameters: {
       negative_prompt: String(request.negative || ''), size: `${width}*${height}`, n: 1,
-      ...(Number.isFinite(Number(request.seed)) ? { seed: ((Math.trunc(Number(request.seed)) % 2147483648) + 2147483648) % 2147483648 } : {})
-    }
-  }
+      ...(Number.isFinite(Number(request.seed)) ? { seed: ((Math.trunc(Number(request.seed)) % 2147483648) + 2147483648) % 2147483648 } : {}),
+    } }
   const path = endpointFromOption(ch, 'generatePath', legacyAsync ? '/services/aigc/text2image/image-synthesis' : '/services/aigc/multimodal-generation/generation')
-  const headers = requestHeaders(ch, 'qwen')
-  if (legacyAsync) headers['X-DashScope-Async'] = 'enable'
   const response = ctx.resumeTaskId ? { output: { task_id: ctx.resumeTaskId } }
-    : await fetchJson(fetchImpl, joinUrl(base, path), { method: 'POST', headers, body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
+    : await postJson(ctx, 'qwen', path, payload, { headers: legacyAsync ? { 'X-DashScope-Async': 'enable' } : undefined })
   if (!legacyAsync) {
-    const content = response.output?.choices?.[0]?.message?.content || []
-    const image = content.find?.(part => part.image)?.image
-    if (image) {
-      const embedded = findImage(image, max)
-      if (embedded?.bytes) return embedded
-      return fetchBytes(fetchImpl, checkedRemoteUrl(embedded?.url || image), { method: 'GET', headers: {} }, max, signal, ch)
-    }
+    const image = (response.output?.choices?.[0]?.message?.content || []).find?.(part => part.image)?.image
+    if (image) return (await resolveFoundImage(findImage(image, max), fetchImpl, max, signal, ch)) || fetchRemoteImage(fetchImpl, image, max, signal, ch)
     throw new Error(redact(response.message || response.code || 'Qwen-Image 没有返回图片', ch))
   }
   const taskId = response.output?.task_id
   if (!taskId) {
     const image = response.output?.choices?.[0]?.message?.content?.find?.(item => item.image)?.image
-    if (image) return fetchBytes(fetchImpl, checkedRemoteUrl(image), { method: 'GET', headers: {} }, max, signal, ch)
+    if (image) return fetchRemoteImage(fetchImpl, image, max, signal, ch)
     throw new Error(redact(response.message || response.code || 'DashScope 没有返回任务编号', ch))
   }
   await ctx.onTask?.({ provider: effectiveImageProvider(ch), taskId: String(taskId) })
-  const pollPath = endpointFromOption(ch, 'taskPath', '/tasks/')
+  const pollPath = endpointFromOption(ch, 'taskPath', '/tasks/').replace(/\/?$/, '/')
   const deadline = Date.now() + bounded(option(ch, 'pollTimeoutMs', 240000), 1000, 600000)
   while (Date.now() < deadline) {
     await wait(bounded(option(ch, 'pollIntervalMs', 1500), 1, 30_000), signal)
-    const task = await fetchJson(fetchImpl, joinUrl(base, `${pollPath.replace(/\/?$/, '/')}${encodeURIComponent(taskId)}`), { method: 'GET', headers: requestHeaders(ch, 'qwen', false) }, jsonLimit, signal, ch, ctx.onMetadata)
-    const output = task.output || task
-    if (['SUCCEEDED', 'succeeded', 'done', 'completed'].includes(output.task_status || output.status)) {
+    const task = await fetchJson(fetchImpl, joinUrl(base, pollPath + encodeURIComponent(taskId)), { method: 'GET', headers: requestHeaders(ch, 'qwen', false) }, jsonLimit, signal, ch, ctx.onMetadata)
+    const output = task.output || task, st = String(output.task_status || output.status || '').toLowerCase()
+    if (['succeeded', 'done', 'completed'].includes(st)) {
       const urls = output.results?.map(item => item.url) || output.choices?.flatMap(choice => choice.message?.content?.map(part => part.image).filter(Boolean) || []) || []
-      if (urls[0]) return fetchBytes(fetchImpl, checkedRemoteUrl(urls[0]), { method: 'GET', headers: {} }, max, signal, ch)
+      if (urls[0]) return fetchRemoteImage(fetchImpl, urls[0], max, signal, ch)
       throw new Error('DashScope 任务完成但没有返回图片地址')
     }
-    if (['FAILED', 'failed', 'CANCELED', 'cancelled'].includes(output.task_status || output.status)) {
-      const error = new Error(redact(task.message || output.message || 'DashScope 生图任务失败', ch))
-      error.providerDefinitiveFailure = true
-      throw error
+    if (['failed', 'canceled', 'cancelled'].includes(st)) {
+      throw Object.assign(new Error(redact(task.message || output.message || 'DashScope 生图任务失败', ch)), { providerDefinitiveFailure: true })
     }
   }
   throw new Error('DashScope 生图任务等待超时')
@@ -706,36 +662,9 @@ async function fetchAtlasJson(ctx, path, init) {
   return task
 }
 
-// Official upload contract: multipart POST /model/uploadMedia, field `file`,
-// response data.download_url (official skill) or top-level url (docs examples).
-// Seedream/GPT Image multi-image endpoints accept these URLs in top-level
-// `images` on /model/generateImage:
-// https://github.com/AtlasCloudAI/atlas-cloud-skills/blob/main/atlas-cloud/references/upload.md
-// https://www.atlascloud.ai/docs/upload-files
-// https://www.atlascloud.ai/docs/more-models/bytedance/seedream-v5.0-pro-edit/generateImage
-// No model allowlist, automatic model switch, reference selection or truncation:
-// the caller supplies only this picture's references, in prompt-number order.
-function atlasReferenceFiles(references, max) {
-  return Array.from(references ?? [], (reference, index) => {
-    const label = `第 ${index + 1} 张参考图`
-    if (!(reference?.data instanceof Uint8Array) || !reference.data.byteLength) throw new Error(`${label}缺少本地图片数据`)
-    if (reference.data.byteLength > max) throw new Error(`${label}超过允许大小`)
-    const mediaType = String(reference.mediaType ?? '').split(';')[0].trim().toLowerCase()
-    if (!imageTypes.has(mediaType)) throw new Error(`${label}格式不受支持`)
-    const bytes = Buffer.from(reference.data.buffer, reference.data.byteOffset, reference.data.byteLength)
-    let detected
-    try { detected = imageType(bytes) } catch { throw new Error(`${label}不是有效图片`) }
-    if (detected !== mediaType) throw new Error(`${label}内容与声明的图片格式不符`)
-    const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[mediaType]
-    // `name`, local paths and other caller metadata are deliberately never sent.
-    return { bytes, mediaType, name: `reference-${index + 1}.${extension}` }
-  })
-}
-
+// Upload references via /model/uploadMedia before billable POST; validate every image first.
 async function uploadAtlasReferences(references, ctx) {
-  // Validate every image before uploading any, rather than drawing with a
-  // successful subset when a later reference is invalid or fails to upload.
-  const files = atlasReferenceFiles(references, ctx.max)
+  const files = referenceFiles(references, ctx.max)
   const urls = []
   for (const [index, file] of files.entries()) {
     ctx.signal.throwIfAborted()
@@ -761,11 +690,9 @@ async function generateAtlascloud(channel, request, ctx) {
   if (ctx.resumeTaskId) task = { id: ctx.resumeTaskId, status: 'created' }
   else {
     const payload = { model: ch.model || PROVIDERS.atlascloud[2], prompt: combinedPrompt(request, ch) }
-    const { width, height } = dims(request)
-    const sizeMode = option(ch, 'sizeMode', 'size')
+    const { width, height } = dims(request), sizeMode = option(ch, 'sizeMode', 'size')
     if (sizeMode === 'size') {
-      const pixels = `${width}*${height}`
-      const sizeText = request.exactSize === true ? pixels : String(option(ch, 'size', pixels)).trim()
+      const pixels = `${width}*${height}`, sizeText = request.exactSize === true ? pixels : String(option(ch, 'size', pixels)).trim()
       const size = sizeText.match(/^(\d{2,5})\s*[x×*]\s*(\d{2,5})$/i)
       if (!size || Number(size[1]) <= 0 || Number(size[2]) <= 0) throw new Error('atlas cloud 尺寸请填写宽×高，例如 1024x1536')
       payload.size = sizeText
@@ -773,39 +700,30 @@ async function generateAtlascloud(channel, request, ctx) {
       const ratio = closestRatio(width, height)
       payload.aspect_ratio = request.exactSize === true ? ratio : String(option(ch, 'aspectRatio', ratio)).trim()
     } else if (sizeMode !== 'none') throw new Error('atlas cloud 尺寸参数模式无效')
-    // Resolve the endpoint and construct the request before the tracked POST.
-    // Reference uploads use uploadFetch, so they never mark a paid submission.
     const path = endpointFromOption(ch, 'generatePath', '/model/generateImage')
     joinUrl(ctx.base, path)
     if (request.references?.length) payload.images = await uploadAtlasReferences(request.references, ctx)
-    const init = { method: 'POST', headers: requestHeaders(ch, 'atlascloud'), body: JSON.stringify(payload) }
-    task = await fetchAtlasJson(ctx, path, init)
+    task = await fetchAtlasJson(ctx, path, { method: 'POST', headers: requestHeaders(ch, 'atlascloud'), body: JSON.stringify(payload) })
   }
   const taskId = task?.id
   if (taskId !== undefined && !validTaskId(taskId)) throw new Error('atlas cloud 返回了无效的平台任务编号')
   if (taskId) await ctx.onTask?.({ provider: effectiveImageProvider(ch), taskId })
   const deadline = Date.now() + bounded(option(ch, 'pollTimeoutMs', 240000), 1000, 600000)
-  const pollPath = endpointFromOption(ch, 'taskPath', '/model/prediction/')
+  const pollPath = endpointFromOption(ch, 'taskPath', '/model/prediction/').replace(/\/?$/, '/')
   while (true) {
     const status = atlasStatus(task)
     if (ATLAS_SUCCESS.has(status)) {
-      const outputs = task.outputs ?? task.output
-      const output = Array.isArray(outputs) ? outputs[0] : outputs
-      const image = findImage(output, max)
-      if (image?.bytes) return image
-      if (image?.url) return fetchBytes(fetchImpl, checkedRemoteUrl(image.url), { method: 'GET', headers: {} }, max, signal, ch)
+      const outputs = task.outputs ?? task.output, output = Array.isArray(outputs) ? outputs[0] : outputs
+      const resolved = await resolveFoundImage(findImage(output, max), fetchImpl, max, signal, ch)
+      if (resolved) return resolved
       if (output && typeof output === 'object') return fromDataObject({ ...output, url: output.url || output.download_url }, fetchImpl, max, signal, ch)
-      const error = new Error('atlas cloud 任务完成但没有返回图片地址' + (task.has_nsfw_contents?.some?.(Boolean) ? '（平台内容过滤）' : ''))
-      error.providerDefinitiveFailure = true
-      throw error
+      throw Object.assign(new Error('atlas cloud 任务完成但没有返回图片地址' + (task.has_nsfw_contents?.some?.(Boolean) ? '（平台内容过滤）' : '')), { providerDefinitiveFailure: true })
     }
     if (!taskId) throw new Error('atlas cloud 没有返回平台任务编号')
     if (status && !ATLAS_PENDING.has(status)) throw new Error('atlas cloud 返回了未知任务状态：' + redact(status, ch))
     if (Date.now() >= deadline) throw new Error('atlas cloud 生图任务等待超时')
     await wait(bounded(option(ch, 'pollIntervalMs', 2000), 1, 30_000), signal)
-    task = await fetchAtlasJson(ctx, `${pollPath.replace(/\/?$/, '/')}${encodeURIComponent(taskId)}`, {
-      method: 'GET', headers: requestHeaders(ch, 'atlascloud', false),
-    })
+    task = await fetchAtlasJson(ctx, pollPath + encodeURIComponent(taskId), { method: 'GET', headers: requestHeaders(ch, 'atlascloud', false) })
   }
 }
 
@@ -878,9 +796,9 @@ function runCurl(argv, { timeoutMs = 180_000, signal, headers } = {}) {
   })
 }
 
-async function animaScratch() {
+async function withAnimaScratch(fn) {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-anima-'))
-  return { dir, dispose: () => rm(dir, { recursive: true, force: true }).catch(() => {}) }
+  try { return await fn(dir) } finally { await rm(dir, { recursive: true, force: true }).catch(() => {}) }
 }
 
 const animaPick = (value, allowed, fallback) => typeof value === 'string' && allowed.includes(value) ? value : fallback
@@ -957,69 +875,46 @@ function animaPayload(channel, request) {
   return payload
 }
 
-// Platform ids are stored in the job record and must survive `validTaskId` ([\w-] only),
-// so they are hex-encoded on the way in and decoded on the way out.
 const encodeAnimaTaskId = value => Buffer.from(String(value ?? ''), 'utf8').toString('hex')
-function decodeAnimaTaskId(value) {
-  try {
-    const text = Buffer.from(String(value ?? ''), 'hex').toString('utf8')
-    return text || String(value ?? '')
-  } catch {
-    return String(value ?? '')
-  }
-}
+const decodeAnimaTaskId = value => { try { return Buffer.from(String(value ?? ''), 'hex').toString('utf8') || String(value ?? '') } catch { return String(value ?? '') } }
+const parseJsonQuiet = raw => { try { return JSON.parse(raw) } catch { return null } }
 
-async function animaRequest(channel, ctx, { path, method = 'GET', body, timeoutMs = 60_000, billable = false, headers = [] }) {
-  const scratch = await animaScratch()
-  try {
-    const outPath = join(scratch.dir, 'response.bin')
-    // Only idempotent GETs are retried: a retried POST could create a second paid task.
+function animaRequest(channel, ctx, { path, method = 'GET', body, timeoutMs = 60_000, billable = false, headers = [] }) {
+  return withAnimaScratch(async dir => {
+    const outPath = join(dir, 'response.bin')
     const retry = method === 'GET' ? ['--retry', '2', '--retry-delay', '2', '--retry-all-errors'] : []
-    const argv = [...retry, joinUrl(ctx.base, path), ...headers, '-o', outPath, '-w', '%{http_code}']
-    if (method !== 'GET') argv.unshift('-X', method)
-    let bodyPath = ''
+    const argv = [...(method !== 'GET' ? ['-X', method] : []), ...retry, joinUrl(ctx.base, path), ...headers, '-o', outPath, '-w', '%{http_code}']
     if (body !== undefined) {
-      bodyPath = join(scratch.dir, 'body.json')
+      const bodyPath = join(dir, 'body.json')
       await writeFile(bodyPath, JSON.stringify(body), 'utf8')
       argv.push('--data-binary', '@' + bodyPath)
     }
     const { code, stdout, stderr } = await runCurl(argv, { timeoutMs, signal: ctx.signal, headers: animaHeaders(channel, Boolean(body)) })
     const status = Number(String(stdout).trim()) || 0
-    // A paid submission counts from the moment the request leaves, not from its response.
     if (billable) ctx.noteSubmission?.(status || null)
     if (code !== 0) {
       const detail = (stderr || '').trim().slice(0, 300)
-      const error = new Error(`anima 请求失败：curl 退出码 ${code}${detail ? `，${detail}` : ''}`)
-      error.providerDefinitiveFailure = false
-      throw error
+      throw Object.assign(new Error(`anima 请求失败：curl 退出码 ${code}${detail ? `，${detail}` : ''}`), { providerDefinitiveFailure: false })
     }
     const raw = await readFile(outPath, 'utf8').catch(() => '')
-    let data = null
-    try { data = JSON.parse(raw) } catch { data = null }
-    return { status, data, raw }
-  } finally {
-    await scratch.dispose()
-  }
+    return { status, data: parseJsonQuiet(raw), raw }
+  })
 }
 
 function animaError(status, data, raw, channel) {
   const detail = data?.error?.message || data?.error || data?.message || data?.msg || raw.slice(0, 300) || '无返回内容'
-  const error = new Error(`anima HTTP ${status}：${redact(typeof detail === 'string' ? detail : JSON.stringify(detail), channel)}`)
-  // A 4xx rejection proves no paid task was created; 5xx and timeouts do not.
-  error.providerDefinitiveFailure = status >= 400 && status < 500
-  return error
+  return Object.assign(new Error(`anima HTTP ${status}：${redact(typeof detail === 'string' ? detail : JSON.stringify(detail), channel)}`), { providerDefinitiveFailure: status >= 400 && status < 500 })
 }
 
 async function animaSubmit(channel, request, ctx) {
   await ctx.onGenerationSubmit?.()
   ctx.signal.throwIfAborted()
-  // Marked before the request leaves: a killed curl or a lost response still counts as
-  // "may have succeeded" and never turns into an automatic second submission.
   ctx.noteSubmission?.(null)
   const path = endpointFromOption(channel, 'generatePath', '/api/generate')
-  // Idempotency-Key 让平台在同一个请求被重复投递时只建一个任务（官方流程里也有这个头）。
-  const idempotency = ['-H', `idempotency-key: dsh-${randomBytes(8).toString('hex')}`]
-  const { status, data, raw } = await animaRequest(channel, ctx, { path, method: 'POST', body: animaPayload(channel, request), timeoutMs: 180_000, billable: true, headers: idempotency })
+  const { status, data, raw } = await animaRequest(channel, ctx, {
+    path, method: 'POST', body: animaPayload(channel, request), timeoutMs: 180_000, billable: true,
+    headers: ['-H', `idempotency-key: dsh-${randomBytes(8).toString('hex')}`],
+  })
   if (status < 200 || status >= 300) throw animaError(status, data, raw, channel)
   if (!data || typeof data.id !== 'string' || !data.id) throw new Error('anima 没有返回任务编号：' + raw.slice(0, 300))
   return data
@@ -1028,60 +923,43 @@ async function animaSubmit(channel, request, ctx) {
 async function animaWait(channel, jobId, ctx) {
   const interval = bounded(option(channel, 'pollIntervalMs', 4000), 500, 30_000)
   const deadline = Date.now() + bounded(option(channel, 'pollTimeoutMs', 240_000), 1000, 600_000)
-  const path = endpointFromOption(channel, 'taskPath', '/api/generate/')
+  const path = endpointFromOption(channel, 'taskPath', '/api/generate/').replace(/\/?$/, '/')
   while (true) {
     ctx.signal.throwIfAborted()
-    const { status, data, raw } = await animaRequest(channel, ctx, {
-      path: `${path.replace(/\/?$/, '/')}${encodeURIComponent(jobId)}`, timeoutMs: 60_000,
-    })
+    const { status, data, raw } = await animaRequest(channel, ctx, { path: path + encodeURIComponent(jobId), timeoutMs: 60_000 })
     if (status < 200 || status >= 300) throw animaError(status, data, raw, channel)
     if (!data) throw new Error('anima 查询返回了无效 JSON')
     const state = String(data.status || '').toLowerCase()
     if (ANIMA_SUCCESS.has(state)) return data
     if (ANIMA_FAILURE.has(state)) {
       const detail = data.errorCode || data.error?.message || data.error || state
-      const error = new Error('anima 任务失败：' + String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 300))
-      error.providerDefinitiveFailure = true
-      throw error
+      throw Object.assign(new Error('anima 任务失败：' + String(typeof detail === 'string' ? detail : JSON.stringify(detail)).slice(0, 300)), { providerDefinitiveFailure: true })
     }
-    // An unknown state is treated as still running: a new intermediate state must not look
-    // like a failure and trigger a second paid submission.
     if (Date.now() >= deadline) {
-      throw new Error(`anima 任务 ${jobId} 等待超时（当前 ${state || '未知'}，队列 ${data.queuePosition ?? '?'}）；`
-        + '平台可能仍在生成，作业里保留了任务号，稍后重新查询即可，不要重新提交')
+      throw new Error(`anima 任务 ${jobId} 等待超时（当前 ${state || '未知'}，队列 ${data.queuePosition ?? '?'}）；平台可能仍在生成，作业里保留了任务号，稍后重新查询即可，不要重新提交`)
     }
     await wait(interval, ctx.signal)
   }
 }
 
-async function animaDownload(channel, ctx, artworkId) {
-  const scratch = await animaScratch()
-  try {
-    const outPath = join(scratch.dir, 'image.bin')
+function animaDownload(channel, ctx, artworkId) {
+  return withAnimaScratch(async dir => {
+    const outPath = join(dir, 'image.bin')
     const path = `/api/media/${encodeURIComponent(artworkId)}?size=${encodeURIComponent(String(option(channel, 'mediaSize', 'original')))}`
-    const { code, stderr } = await runCurl(['--retry', '2', '--retry-delay', '2', '--retry-all-errors',
-      joinUrl(ctx.base, path), '-o', outPath], { timeoutMs: 120_000, signal: ctx.signal, headers: animaHeaders(channel) })
+    const { code, stderr } = await runCurl(['--retry', '2', '--retry-delay', '2', '--retry-all-errors', joinUrl(ctx.base, path), '-o', outPath], { timeoutMs: 120_000, signal: ctx.signal, headers: animaHeaders(channel) })
     if (code !== 0) throw new Error(`anima 取图失败：curl 退出码 ${code}${(stderr || '').trim() ? `，${stderr.trim().slice(0, 200)}` : ''}`)
     const bytes = await readFile(outPath)
     if (!bytes.length) throw new Error('anima 取图为空')
     if (bytes.length > ctx.max) throw new Error('anima 返回的图片超过允许大小')
     return { bytes, mediaType: imageType(bytes) }
-  } finally {
-    await scratch.dispose()
-  }
+  })
 }
 
 async function generateAnima(channel, request, ctx) {
   if (request.references?.length) throw new Error('anima 渠道不支持参考图；请改用文生图，或换支持参考图的渠道')
-  let job
-  if (ctx.resumeTaskId) {
-    job = { id: decodeAnimaTaskId(ctx.resumeTaskId) }
-  } else {
-    job = await animaSubmit(channel, request, ctx)
-    if (job.seed !== undefined) ctx.onMetadata?.({ seed: job.seed })
-  }
-  const taskId = encodeAnimaTaskId(job.id)
-  await ctx.onTask?.({ provider: 'anima', taskId })
+  const job = ctx.resumeTaskId ? { id: decodeAnimaTaskId(ctx.resumeTaskId) } : await animaSubmit(channel, request, ctx)
+  if (!ctx.resumeTaskId && job.seed !== undefined) ctx.onMetadata?.({ seed: job.seed })
+  await ctx.onTask?.({ provider: 'anima', taskId: encodeAnimaTaskId(job.id) })
   const done = await animaWait(channel, job.id, ctx)
   const artworkId = done.artworkId || done.artwork?.id || done.image?.id
   if (!artworkId) throw new Error('anima 任务完成但没有返回作品编号')
@@ -1091,40 +969,43 @@ async function generateAnima(channel, request, ctx) {
 
 /** Probe only the free task-status endpoint through curl; never submits a billable job. */
 export async function testAnimaChannel(channel, { signal } = {}) {
-  const base = validateBase(channel)
-  const path = endpointFromOption(channel, 'testPath', '/api/generate/status')
-  const scratch = await animaScratch()
+  const base = validateBase(channel), path = endpointFromOption(channel, 'testPath', '/api/generate/status')
   try {
-    const outPath = join(scratch.dir, 'status.json')
-    const { code, stdout, stderr } = await runCurl([joinUrl(base, path), '-o', outPath, '-w', '%{http_code}'], { timeoutMs: 15_000, signal, headers: animaHeaders(channel) })
-    if (code !== 0) return { ok: false, status: 'configured', message: redact(`curl 退出码 ${code}${(stderr || '').trim() ? `：${stderr.trim().slice(0, 200)}` : ''}`, channel) }
-    const status = Number(String(stdout).trim()) || 0
-    const raw = await readFile(outPath, 'utf8').catch(() => '')
-    let parsed = null
-    try { parsed = JSON.parse(raw) } catch { parsed = null }
-    if (status === 401 || status === 403) return { ok: false, status: 'reachable', message: '服务已响应 ' + status + '；请检查 API Key' }
-    if (!parsed) return { ok: false, status: 'reachable', message: `服务已响应 HTTP ${status}，但返回内容不是有效 JSON。` }
-    return { ok: true, status: 'reachable', message: '任务状态接口正常；实际生图仍需要可用额度和在线 worker。' }
+    return await withAnimaScratch(async dir => {
+      const outPath = join(dir, 'status.json')
+      const { code, stdout, stderr } = await runCurl([joinUrl(base, path), '-o', outPath, '-w', '%{http_code}'], { timeoutMs: 15_000, signal, headers: animaHeaders(channel) })
+      if (code !== 0) return { ok: false, status: 'configured', message: redact(`curl 退出码 ${code}${(stderr || '').trim() ? `：${stderr.trim().slice(0, 200)}` : ''}`, channel) }
+      const status = Number(String(stdout).trim()) || 0
+      const parsed = parseJsonQuiet(await readFile(outPath, 'utf8').catch(() => ''))
+      if (status === 401 || status === 403) return { ok: false, status: 'reachable', message: '服务已响应 ' + status + '；请检查 API Key' }
+      if (!parsed) return { ok: false, status: 'reachable', message: `服务已响应 HTTP ${status}，但返回内容不是有效 JSON。` }
+      return { ok: true, status: 'reachable', message: '任务状态接口正常；实际生图仍需要可用额度和在线 worker。' }
+    })
   } catch (error) {
     if (signal?.aborted) throw error
     return { ok: false, status: 'configured', message: redact(error?.message || '连接失败', channel) }
-  } finally {
-    await scratch.dispose()
   }
 }
 
 async function generateSdwebui(channel, request, ctx) {
-  const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
+  const { max, channel: ch } = ctx
   const { width, height } = requestedDims(ch, request)
   const payload = { prompt: String(request.positive || ''), negative_prompt: String(request.negative || ''), width, height,
-    steps: bounded(request.steps ?? option(ch, 'steps', 20), 1, 200), cfg_scale: clampedNumber(request.cfg ?? option(ch, 'cfg', 7), 0, 50, 7), seed: Number.isFinite(Number(request.seed)) ? Number(request.seed) : -1, sampler_name: option(ch, 'sampler', 'Euler a'), batch_size: 1 }
+    steps: bounded(request.steps ?? option(ch, 'steps', 20), 1, 200), cfg_scale: clampedNumber(request.cfg ?? option(ch, 'cfg', 7), 0, 50, 7),
+    seed: Number.isFinite(Number(request.seed)) ? Number(request.seed) : -1, sampler_name: option(ch, 'sampler', 'Euler a'), batch_size: 1 }
   const refs = referenceFiles(request.references, max)
   if (refs.length > 1) throw new Error('SD WebUI img2img 一次只支持 1 张参考图；请改用支持多图参考的协议或减少所选参考图')
   const path = refs.length ? endpointFromOption(ch, 'editPath', '/sdapi/v1/img2img') : endpointFromOption(ch, 'generatePath', '/sdapi/v1/txt2img')
   if (refs.length) payload.init_images = refs.map(ref => ref.bytes.toString('base64'))
-  const data = await fetchJson(fetchImpl, joinUrl(base, path), { method: 'POST', headers: requestHeaders(ch, 'sdwebui'), body: JSON.stringify(payload) }, jsonLimit, signal, ch, ctx.onMetadata)
+  const data = await postJson(ctx, 'sdwebui', path, payload)
   if (!Array.isArray(data.images) || !data.images[0]) throw new Error('SD WebUI 没有返回图片')
   return decodeBase64(String(data.images[0]).replace(/^data:image\/[^;]+;base64,/i, ''), max)
+}
+
+const PROVIDER_GENERATORS = {
+  novelai: generateNovelai, openai: generateOpenai, grok: generateOpenai, seedream: generateOpenai,
+  zhipu: generateZhipu, gemini: generateGemini, 'gemini-chat': generateGeminiChat, qwen: generateQwen,
+  atlascloud: generateAtlascloud, anima: generateAnima, sdwebui: generateSdwebui,
 }
 
 /**
@@ -1204,15 +1085,7 @@ export async function generateImage(channel, request = {}, { signal, fetchImpl =
         const reported = reportedImageSeed(value); if (reported !== undefined) seed = reported
         if (value?.usage && typeof value.usage === 'object' && !Array.isArray(value.usage)) usage = structuredClone(value.usage)
       } }
-    const result = provider === 'novelai' ? await generateNovelai(channel, request, ctx)
-      : ['openai', 'grok', 'seedream'].includes(provider) ? await generateOpenai(channel, request, ctx, provider)
-      : provider === 'zhipu' ? await generateZhipu(channel, request, ctx)
-      : provider === 'gemini' ? await generateGemini(channel, request, ctx)
-      : provider === 'gemini-chat' ? await generateGeminiChat(channel, request, ctx)
-      : provider === 'qwen' ? await generateQwen(channel, request, ctx)
-      : provider === 'atlascloud' ? await generateAtlascloud(channel, request, ctx)
-      : provider === 'anima' ? await generateAnima(channel, request, ctx)
-      : await generateSdwebui(channel, request, ctx)
+    const result = await (PROVIDER_GENERATORS[provider] || generateSdwebui)(channel, request, ctx, provider)
     return { ...result, ...(seed === undefined ? {} : { seed }), ...(usage ? { usage } : {}) }
   } catch (error) {
     const message = scope?.signal.aborted && !signal?.aborted ? '生图请求超时' : redact(error?.message || '生图请求失败', channel)

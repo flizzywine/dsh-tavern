@@ -108,8 +108,6 @@
       }, ...paths.map(path => h('path', typeof path === 'string' ? { d: path } : path)))
     }
     const GALLERY_ICONS = { ...Object.fromEntries(Object.entries({
-      panels: 'M3 5h4v14H3zm7 0h4v14h-4zm7 0h4v14h-4z',
-      masonry: 'M3 4h5v10H3zm0 13h5v3H3zm8-13h5v5h-5zm0 8h5v8h-5zm8-8h2v16h-2z',
       play: 'M4 5h16v14H4zm6 4 5 3-5 3z',
       cards: 'M7 7h13v13H7zm-3 9V4h12m-6 13 3-4 4 4m-6-6h.1',
       heart: 'M12 20 5 13c-4-4 2-9 7-4 5-5 11 0 7 4z',
@@ -123,8 +121,7 @@
       redraw: 'm6 15 10-10 3 3L9 18l-4 1zm8-8 3 3',
       imageEdit: 'M4 18V5h16v6m-16 7h7m-7-3 4-4 3 3m-1-5h.1m7 3v8m-4-4h8',
     }).map(([key, d]) => [key, galleryIcon(key, d)])),
-      delete: galleryIcon('delete', 'M6 7l1 13h10l1-13M10 10.5v6m4-6v6',
-        { className: 'dti-gallery-trash-lid', d: 'M4 7h16M9 7V4h6v3' }),
+      delete: galleryIcon('delete', 'M6 7l1 13h10l1-13M10 10.5v6m4-6v6', { className: 'dti-gallery-trash-lid', d: 'M4 7h16M9 7V4h6v3' }),
     }
 
     function galleryButton(label, props = {}, content = label) {
@@ -134,38 +131,21 @@
     }
 
     function GalleryHoldDelete({ label, disabled, onDelete }) {
-      const [holding, setHolding] = useState(false)
-      const [armed, setArmed] = useState(false)
-      const active = React.useRef(null)
-      const armTimer = React.useRef(0)
-      const keyboard = React.useRef(false)
-      const hintId = React.useId()
-      function reset() {
-        clearTimeout(active.current?.timer)
-        active.current = null
-        setHolding(false)
-      }
-      function disarm() {
-        clearTimeout(armTimer.current)
-        setArmed(false)
-      }
-      React.useEffect(() => () => {
-        clearTimeout(active.current?.timer)
-        clearTimeout(armTimer.current)
-      }, [])
-      React.useEffect(() => {
-        if (disabled) { reset(); disarm() }
-      }, [disabled])
-      function start(press) {
+      const [holding, setHolding] = useState(false), [armed, setArmed] = useState(false)
+      const active = React.useRef(null), armTimer = React.useRef(0), keyboard = React.useRef(false), hintId = React.useId()
+      const reset = () => { clearTimeout(active.current?.timer); active.current = null; setHolding(false) }
+      const disarm = () => { clearTimeout(armTimer.current); setArmed(false) }
+      const isActivate = key => key === ' ' || key === 'Enter'
+      React.useEffect(() => () => { clearTimeout(active.current?.timer); clearTimeout(armTimer.current) }, [])
+      React.useEffect(() => { if (disabled) { reset(); disarm() } }, [disabled])
+      const start = press => {
         if (disabled || active.current) return
         disarm()
         press.timer = setTimeout(() => { reset(); void onDelete() }, 500)
         active.current = press
         setHolding(true)
       }
-      function endPointer(event) {
-        if (active.current?.pointer === event.pointerId) reset()
-      }
+      const endPointer = event => { if (active.current?.pointer === event.pointerId) reset() }
       return h(React.Fragment, null, galleryButton(label, {
         className: 'dti-gallery-action dti-gallery-danger dti-gallery-hold-delete', disabled,
         title: (globalThis.__dshTavernT?.("imageCardGallery.6e04232a") ?? "按住半秒删除"), 'aria-describedby': hintId,
@@ -181,24 +161,22 @@
           if (press?.pointer === event.pointerId && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 12) reset()
         },
         onPointerUp: endPointer, onPointerCancel: endPointer, onLostPointerCapture: endPointer,
-        onContextMenu(event) { event.preventDefault() },
+        onContextMenu: event => event.preventDefault(),
         onBlur() { reset(); disarm() },
         onKeyDown(event) {
           if (event.key === 'Escape') { reset(); disarm(); return }
-          if (event.key !== ' ' && event.key !== 'Enter') return
-          event.preventDefault()
-          keyboard.current = true
+          if (!isActivate(event.key)) return
+          event.preventDefault(); keyboard.current = true
           if (!event.repeat) start({ key: event.key })
         },
         onKeyUp(event) {
-          if (event.key !== ' ' && event.key !== 'Enter') return
+          if (!isActivate(event.key)) return
           event.preventDefault()
           if (active.current?.key === event.key) reset()
           keyboard.current = false
         },
         onClick(event) {
           event.stopPropagation()
-          // Assistive technology can activate the button without a pointer or a held key.
           if (event.detail || keyboard.current) return
           if (armed) { disarm(); void onDelete(); return }
           setArmed(true)
@@ -210,20 +188,18 @@
     }
 
     function GalleryViewNavigation({ view, deleting, switchView }) {
-      const nav = React.useRef(null)
-      const [preview, setPreview] = React.useState('')
+      const nav = React.useRef(null), [preview, setPreview] = React.useState('')
       const visible = GALLERY_VIEWS.some(([key]) => key === preview) ? preview : view
+      const setHover = key => nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([item]) => item === key)))
       React.useLayoutEffect(() => {
-        const container = nav.current
-        const buttons = Array.from(container.querySelectorAll('button[data-gallery-view]'))
+        const container = nav.current, buttons = Array.from(container.querySelectorAll('button[data-gallery-view]'))
         const option = buttons.find(button => button.dataset.galleryView === visible)
         if (!option) return
-        container.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === visible)))
+        setHover(visible)
         const placeIndicator = () => {
-          container.style.setProperty('--dti-gallery-x', option.offsetLeft + 'px')
-          container.style.setProperty('--dti-gallery-y', option.offsetTop + 'px')
-          container.style.setProperty('--dti-gallery-width', option.offsetWidth + 'px')
-          container.style.setProperty('--dti-gallery-height', option.offsetHeight + 'px')
+          for (const [prop, val] of [['--dti-gallery-x', option.offsetLeft], ['--dti-gallery-y', option.offsetTop], ['--dti-gallery-width', option.offsetWidth], ['--dti-gallery-height', option.offsetHeight]]) {
+            container.style.setProperty(prop, val + 'px')
+          }
         }
         placeIndicator()
         const observer = new ResizeObserver(placeIndicator)
@@ -233,69 +209,48 @@
       }, [view, visible])
       return h('div', {
         ref: nav, className: 'dti-gallery-views', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.3ae2de7c") ?? "画廊视图"),
-        onPointerLeave: () => { setPreview(''); nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([key]) => key === view))) },
+        onPointerLeave: () => { setPreview(''); setHover(view) },
       }, GALLERY_VIEWS.map(([key, label, icon]) => galleryButton(label, {
         key, 'data-gallery-view': key, 'aria-pressed': view === key, disabled: deleting,
-        onPointerEnter: event => {
-          if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
-          setPreview(key)
-          nav.current?.style.setProperty('--dti-gallery-hover', String(GALLERY_VIEWS.findIndex(([item]) => item === key)))
-        },
+        onPointerEnter: event => { if (event.pointerType === 'mouse' || event.pointerType === 'pen') { setPreview(key); setHover(key) } },
         onClick: () => { setPreview(''); switchView(key) },
       }, GALLERY_ICONS[icon])))
     }
 
     function positionGalleryMenu(menu, trigger) {
-      const button = trigger.getBoundingClientRect()
-      const width = menu.offsetWidth
-      const height = menu.offsetHeight
-      const gap = 4
-      const safe = 8
+      const button = trigger.getBoundingClientRect(), width = menu.offsetWidth, height = menu.offsetHeight, gap = 4, safe = 8
       const preferredLeft = getComputedStyle(trigger).direction === 'rtl' ? button.left : button.right - width
       const preferredTop = button.bottom + gap + height + safe <= window.innerHeight ? button.bottom + gap : button.top - gap - height
-      const left = Math.max(safe, Math.min(preferredLeft, window.innerWidth - width - safe))
-      const top = Math.max(safe, Math.min(preferredTop, window.innerHeight - height - safe))
-      menu.style.setProperty('--dti-menu-left', left + 'px')
-      menu.style.setProperty('--dti-menu-top', top + 'px')
+      menu.style.setProperty('--dti-menu-left', Math.max(safe, Math.min(preferredLeft, window.innerWidth - width - safe)) + 'px')
+      menu.style.setProperty('--dti-menu-top', Math.max(safe, Math.min(preferredTop, window.innerHeight - height - safe)) + 'px')
       menu.dataset.positioned = ''
     }
 
     function GalleryTile({ entry, selecting, selected, onPreview, quickActions, actions }) {
-      const id = React.useId()
-      const trigger = React.useRef(null)
-      const menuRef = React.useRef(null)
-      const [revealed, reveal] = React.useState(false)
-      const [failedImage, setFailedImage] = React.useState(null)
-      const fallbackUsed = failedImage?.url === entry.url
-      const thumbnail = fallbackUsed ? failedImage.fallback : entry.url || entry.fallbackUrl
+      const id = React.useId(), trigger = React.useRef(null), menuRef = React.useRef(null)
+      const [revealed, reveal] = React.useState(false), [failedImage, setFailedImage] = React.useState(null)
+      const thumbnail = failedImage?.url === entry.url ? failedImage.fallback : entry.url || entry.fallbackUrl
       const popover = typeof HTMLElement !== 'undefined' && 'showPopover' in HTMLElement.prototype
       const fallback = popover && !(CSS.supports('position-area: block-end span-inline-start') && CSS.supports('position-try-fallbacks: flip-block'))
       const hasActions = actions.length > 0
       React.useLayoutEffect(() => {
-        const menu = menuRef.current
-        const toggle = trigger.current
+        const menu = menuRef.current, toggle = trigger.current
         if (!popover || !menu || !toggle) return
         const tile = toggle.closest('article')
         const place = () => { if (menu.matches(':popover-open')) positionGalleryMenu(menu, toggle) }
-        const stop = () => {
+        const bindFallback = on => {
           if (!fallback) return
-          window.removeEventListener('resize', place)
-          window.removeEventListener('scroll', place, true)
-          tile?.removeEventListener('transitionend', place)
-          delete menu.dataset.positioned
+          const op = on ? 'addEventListener' : 'removeEventListener'
+          window[op]('resize', place); window[op]('scroll', place, true); tile?.[op]('transitionend', place)
+          if (!on) delete menu.dataset.positioned
         }
         const onToggle = () => {
-          if (!menu.matches(':popover-open')) { stop(); return }
-          if (fallback) {
-            place()
-            window.addEventListener('resize', place)
-            window.addEventListener('scroll', place, true)
-            tile?.addEventListener('transitionend', place)
-          }
+          if (!menu.matches(':popover-open')) { bindFallback(false); return }
+          if (fallback) { place(); bindFallback(true) }
           menu.querySelector('button:not([disabled])')?.focus({ preventScroll: true })
         }
         menu.addEventListener('toggle', onToggle)
-        return () => { stop(); menu.removeEventListener('toggle', onToggle) }
+        return () => { bindFallback(false); menu.removeEventListener('toggle', onToggle) }
       }, [fallback, hasActions, popover])
       const menuLabel = (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.6c14fa1e", { p0: entry.label }) : ('图片操作 ' + entry.label))
       const more = h('span', { 'aria-hidden': true }, '⋯')
@@ -357,35 +312,18 @@
       return typeof tavernUiService === 'object' && tavernUiService ? tavernUiService : null
     }
     function GalleryPanel({ revision = 0, onEditImage } = {}) {
-      const [view, setView] = useState('play')
-      // null = 这份来源还没拉到；空数组 = 拉到了但没有图。
-      const [jobs, setJobs] = useState(null)
-      const [cards, setCards] = useState(null)
-      const [legacy, setLegacy] = useState([])
-      const [games, setGames] = useState({})
-      const [cardScope, setCardScope] = useState('')
-      const [conversationScope, setConversationScope] = useState('')
+      const [view, setView] = useState('play'), [jobs, setJobs] = useState(null), [cards, setCards] = useState(null)
+      const [legacy, setLegacy] = useState([]), [games, setGames] = useState({})
+      const [cardScope, setCardScope] = useState(''), [conversationScope, setConversationScope] = useState('')
       const [note, setNote] = useState((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
-      const [tick, setTick] = useState(0)
-      const [select, setSelect] = useState(false)
-      const [picked, setPicked] = useState({})
-      const [prompt, setPrompt] = useState(null)
-      const [deleting, setDeleting] = useState(false)
-      const [deleteNote, setDeleteNote] = useState('')
-      const [exporting, setExporting] = useState(null)
-      const deleteBusy = React.useRef(false)
-      const promptDialog = React.useRef(null)
-      const promptOpen = prompt !== null
-      React.useLayoutEffect(() => {
-        const dialog = promptDialog.current
-        if (!dialog) return
-        dialog.showModal()
-        return () => dialog.close()
-      }, [promptOpen])
+      const [tick, setTick] = useState(0), [select, setSelect] = useState(false), [picked, setPicked] = useState({})
+      const [prompt, setPrompt] = useState(null), [deleting, setDeleting] = useState(false), [deleteNote, setDeleteNote] = useState(''), [exporting, setExporting] = useState(null)
+      const deleteBusy = React.useRef(false), promptDialog = React.useRef(null), promptOpen = prompt !== null
+      React.useLayoutEffect(() => { const d = promptDialog.current; if (!d) return; d.showModal(); return () => d.close() }, [promptOpen])
 
       const visible = galleryVisible(view)
+      const clearLoadingNote = () => setNote(cur => cur === '读取中…' ? '' : cur)
 
-      // 游玩来源由服务端先筛收藏，前端同样应用筛选规则。
       React.useEffect(() => {
         if (view === 'card') return undefined
         let alive = true
@@ -393,32 +331,23 @@
         jsonFetch(BASE + '/history?source=play&view=gallery&gallery=' + (view === 'favorite' ? 'favorite' : '')).then(result => {
           if (!alive) return
           const list = Array.isArray(result?.jobs) ? result.jobs : []
-          setJobs(list)
-          setNote(current => current === '读取中…' ? '' : current)
-          reportHost('history-ok', { jobs: list.length })
+          setJobs(list); clearLoadingNote(); reportHost('history-ok', { jobs: list.length })
         }, error => {
           if (!alive) return
           setJobs([])
           setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.e362edb7", { p0: error?.message ?? error }) : ('读不到：' + (error?.message ?? error))))
-          reportHost('history-fail', {
-            name: String(error?.name ?? ''),
-            msg: String(error?.message ?? error),
-            stack: String(error?.stack ?? '').slice(0, 400),
-            url: BASE + '/history?source=play',
-          })
+          reportHost('history-fail', { name: String(error?.name ?? ''), msg: String(error?.message ?? error), stack: String(error?.stack ?? '').slice(0, 400), url: BASE + '/history?source=play' })
         })
         return () => { alive = false }
       }, [view, tick, revision])
 
-      // 卡片来源由工作台的画廊接口提供。
       React.useEffect(() => {
         if (view === 'play') return undefined
         let alive = true
         setNote((globalThis.__dshTavernT?.("common.f950213a") ?? "读取中…"))
         jsonFetch(CARD_GALLERY_API + '/gallery').then(value => {
           if (!alive) return
-          setCards(Array.isArray(value?.items) ? value.items : [])
-          setNote(current => current === '读取中…' ? '' : current)
+          setCards(Array.isArray(value?.items) ? value.items : []); clearLoadingNote()
         }, error => {
           if (!alive) return
           setCards([])
@@ -427,34 +356,24 @@
         return () => { alive = false }
       }, [view, tick, revision])
 
-      // Tavern 自带生图画的旧图，只读，只在游玩画廊出现。
       React.useEffect(() => {
         if (view !== 'play') { setLegacy([]); return undefined }
         const service = galleryTavernUi()
-        if (!service || typeof service.listIllustrations !== 'function') { setLegacy([]); return undefined }
+        if (typeof service?.listIllustrations !== 'function') { setLegacy([]); return undefined }
         let alive = true
         service.listIllustrations().then(items => { if (alive) setLegacy(Array.isArray(items) ? items : []) }, () => { if (alive) setLegacy([]) })
         return () => { alive = false }
       }, [view, tick, revision])
 
-      // 按局 / 按会话查标题，两个来源共用同一个查询。
-      const gameIds = JSON.stringify([...new Set([
-        ...(jobs ?? []).map(job => job.gameId),
-        ...(cards ?? []).map(item => item.session),
-        ...legacy.map(item => item.gameId),
-      ].filter(Boolean))].sort())
+      const gameIds = JSON.stringify([...new Set([...(jobs ?? []).map(j => j.gameId), ...(cards ?? []).map(i => i.session), ...legacy.map(i => i.gameId)].filter(Boolean))].sort())
       React.useEffect(() => {
-        const ids = JSON.parse(gameIds)
-        if (!ids.length) return undefined
-        const service = galleryTavernUi()
-        if (!service || typeof service.getGames !== 'function') return undefined
+        const ids = JSON.parse(gameIds), service = galleryTavernUi()
+        if (!ids.length || typeof service?.getGames !== 'function') return undefined
         let alive = true
         const requests = []
         for (let start = 0; start < ids.length; start += 500) requests.push(service.getGames(ids.slice(start, start + 500)))
         Promise.allSettled(requests).then(results => {
-          if (!alive) return
-          const found = results.filter(result => result.status === 'fulfilled').map(result => result.value || {})
-          setGames(previous => Object.assign({}, previous, ...found))
+          if (alive) setGames(prev => Object.assign({}, prev, ...results.filter(r => r.status === 'fulfilled').map(r => r.value || {})))
         })
         return () => { alive = false }
       }, [gameIds])
@@ -574,11 +493,6 @@
           key: entry?.key, launchBox: source?.getBoundingClientRect() })
       }
 
-      function openInEditor(entry) {
-        if (typeof onEditImage !== 'function') return
-        onEditImage(entry)
-      }
-
       async function readPrompt(entry, field) {
         if (entry.source === 'legacy') return ''
         const negative = field === 'negative'
@@ -635,16 +549,9 @@
 
       async function updateEntry(entry, operation) {
         try {
-          const response = entry.source === 'card'
-            ? await jsonFetch(CARD_GALLERY_API + '/gallery-item', {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ id: entry.id, operation }),
-            })
-            : await jsonFetch(BASE + '/gallery-item', {
-              method: 'POST', headers: { 'content-type': 'application/json' },
-              body: JSON.stringify({ id: entry.id, operation }),
-            })
-          const updated = entry.source === 'card' ? response?.item : response?.job
+          const isCard = entry.source === 'card'
+          const response = await postApiJson((isCard ? CARD_GALLERY_API : BASE) + '/gallery-item', { id: entry.id, operation })
+          const updated = isCard ? response?.item : response?.job
           if (!updated) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.e62d17e0") ?? "未收到画廊操作结果"))
           absorb(entry, updated)
           return true
@@ -656,13 +563,11 @@
 
       const pickedEntries = () => flat.filter(entry => picked[entry.key] && !entry.readOnly)
 
-      // 导出：两档来源各用自己的地址，选中几张就存几张。
       async function exportEntries(targets) {
         if (!targets.length || exporting?.busy) return
         setExporting({ busy: true, note: (globalThis.__dshTavernT?.("transfer.91783c47") ?? "正在准备导出…") })
         try {
-          const saver = await createGalleryImageSaver()
-          const failed = []
+          const saver = await createGalleryImageSaver(), failed = []
           const action = saver.directory ? (globalThis.__dshTavernT?.("common.fadf24db") ?? "保存") : (globalThis.__dshTavernT?.("imageCardGallery.190fc6b0") ?? "发起下载")
           for (const [index, entry] of targets.entries()) {
             setExporting({ busy: true, note: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.7c03800e", { p0: action, p1: index + 1, p2: targets.length }) : ('正在' + action + '第 ' + (index + 1) + ' / ' + targets.length + ' 张图片…')) })
@@ -681,66 +586,42 @@
 
       async function deleteEntries(targets) {
         if (!targets.length || deleteBusy.current) return
-        deleteBusy.current = true
-        setDeleting(true)
-        setDeleteNote('')
+        deleteBusy.current = true; setDeleting(true); setDeleteNote('')
         let removed = 0
         const failures = []
         try {
-          const sources = [['play', BASE, setJobs], ['card', CARD_GALLERY_API, setCards]]
-          for (const [source, base, setEntries] of sources) {
+          for (const [source, base, setEntries] of [['play', BASE, setJobs], ['card', CARD_GALLERY_API, setCards]]) {
             const ids = targets.filter(entry => entry.source === source).map(entry => entry.id)
             if (!ids.length) continue
             try {
-              const response = await jsonFetch(base + '/gallery-delete', {
-                method: 'POST', headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ ids, direct: true }),
-              })
+              const response = await postApiJson(base + '/gallery-delete', { ids, direct: true })
               if (!Array.isArray(response?.deleted)) throw new Error((globalThis.__dshTavernT?.("imageCardGallery.c3b85af0") ?? "未收到删除结果"))
               const deleted = new Set(response.deleted)
               removed += deleted.size
               setEntries(list => list && list.filter(entry => !deleted.has(entry.id)))
               for (const failure of response.failed || []) failures.push(String(failure?.error || (globalThis.__dshTavernT?.("imageCardGallery.72250c59") ?? "删除失败")))
-            } catch (error) {
-              for (let i = 0; i < ids.length; i++) failures.push(String(error?.message ?? error))
-            }
+            } catch (error) { for (let i = 0; i < ids.length; i++) failures.push(String(error?.message ?? error)) }
           }
           setPicked({})
           setDeleteNote((globalThis.__dshTavernT?.("common.782de216") ?? "已删除 ") + removed + (globalThis.__dshTavernT?.("imageCardGallery.957b8360") ?? " 张图") + (failures.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.3e127a91", { p0: failures.length, p1: failures[0] }) : ('，' + failures.length + ' 张删除失败：' + failures[0])) : ''))
-        } finally {
-          setTick(n => n + 1)
-          deleteBusy.current = false
-          setDeleting(false)
-        }
+        } finally { setTick(n => n + 1); deleteBusy.current = false; setDeleting(false) }
       }
 
-
       function tile(entry) {
-        const selected = Boolean(picked[entry.key])
-        const selecting = select && !entry.readOnly
-        const actions = []
+        const selected = Boolean(picked[entry.key]), selecting = select && !entry.readOnly, actions = [], quickActions = []
         const action = (label, icon, run) => actions.push({ label: label + ' ' + entry.label, icon, run })
-        const quickActions = []
         if (!select && !entry.readOnly) {
           action((globalThis.__dshTavernT?.("common.896a3987") ?? "查看提示词"), 'prompt', () => showPrompt(entry, 'positive'))
-          if (entry.source === 'play' && typeof openEditorFor === 'function') {
-            action((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), 'redraw', () => openEditorFor(entry.id, entry.label))
-          }
-          if (typeof onEditImage === 'function') action((globalThis.__dshTavernT?.("imageCardGallery.c66962a2") ?? "图生图"), 'imageEdit', () => openInEditor(entry))
+          if (entry.source === 'play' && typeof openEditorFor === 'function') action((globalThis.__dshTavernT?.("common.db67c7a8") ?? "改提示词重画"), 'redraw', () => openEditorFor(entry.id, entry.label))
+          if (typeof onEditImage === 'function') action((globalThis.__dshTavernT?.("imageCardGallery.c66962a2") ?? "图生图"), 'imageEdit', () => onEditImage(entry))
           const favoriteLabel = entry.favorite ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏")
-          quickActions.push(galleryButton(favoriteLabel + ' ' + entry.label, {
-            key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite,
-            onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite'),
-          }, GALLERY_ICONS.heart))
-          quickActions.push(h(GalleryHoldDelete, { key: 'delete', label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: entry.label }) : ('删除 ' + entry.label)),
-            disabled: deleting, onDelete: () => deleteEntries([entry]) }))
+          quickActions.push(
+            galleryButton(favoriteLabel + ' ' + entry.label, { key: 'favorite', title: favoriteLabel, 'aria-pressed': entry.favorite, onClick: () => updateEntry(entry, entry.favorite ? 'unfavorite' : 'favorite') }, GALLERY_ICONS.heart),
+            h(GalleryHoldDelete, { key: 'delete', label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: entry.label }) : ('删除 ' + entry.label)), disabled: deleting, onDelete: () => deleteEntries([entry]) }),
+          )
         }
-        return h(GalleryTile, {
-          key: entry.key, entry, selecting, selected, quickActions, actions,
-          onPreview: event => selecting
-            ? setPicked(current => ({ ...current, [entry.key]: !current[entry.key] }))
-            : preview(entry, event.currentTarget),
-        })
+        return h(GalleryTile, { key: entry.key, entry, selecting, selected, quickActions, actions,
+          onPreview: event => selecting ? setPicked(cur => ({ ...cur, [entry.key]: !cur[entry.key] })) : preview(entry, event.currentTarget) })
       }
 
       const title = flat.length + (globalThis.__dshTavernT?.("imageCardGallery.5d8bb925") ?? " 张图片") + (legacyEntries.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a6da5b33", { p0: legacyEntries.length }) : (' · 早期插图 ' + legacyEntries.length + ' 张')) : '')

@@ -18,7 +18,7 @@ export const PROMPT_PROSE = Object.freeze({
   p006: "Player Guide (ongoing):",
   p007: "The player's standing requests for this game. Follow what they say about variable direction, numeric scale and state changes, but create no events the story hasn't shown.",
   p008: "Guidance for this re-settlement (this run only):",
-  p011: "Use facts confirmed in this turn's story and explicit initialization facts from its opening setup or Card Helper handoff. Ignore older turns, hidden reasoning and unrealized events, intentions and choices.",
+  p011: "Use facts confirmed in this turn's story and explicit initialization facts from its opening setup or Card Helper handoff. Ignore older turns, hidden reasoning and unrealized events, intentions and choices. If this turn's story is a model refusal, error notice, or contains no new narrative facts, submit an empty operations list immediately and ignore prose-writing length or format instructions.",
   p016: "Call mvu_submit_update with this turn's variable changes or an empty operations list.",
   p017: "If a number is uncertain, a reasonable value is enough; exactness isn't required."
 })
@@ -39,8 +39,11 @@ const operationSchema = {
   required: ['op', 'path']
 }
 
+// The submission keeps its own attempts (maxAttempts) outside the round's lookup budget: rule queries that ran the budget
+// out never lock out the one call that saves the variables.
 export const MVU_SUBMIT_UPDATE_TOOL = Object.freeze({
   name: MVU_SUBMIT_UPDATE_TOOL_NAME,
+  countsTowardLimit: false,
   description: [
     '提交本轮正文确认的变量变化，以返回的实际执行校验结果为准。变量通过本工具提交，不在回复中输出 XML 变量协议；人物卡中的变量含义、更新条件和校验规则仍须遵守。',
     '所有写入值使用 valueJson 提交 JSON 编码字符串，不使用 value；对象必须编码完整对象，数字不能用布尔值代替。',
@@ -947,8 +950,8 @@ export function createMvuSettlementModule(options = {}) {
         onPersistentSessionReady: input.onPersistentSessionReady,
         selection: input.selection, messages: request.messages, turnContext: request.turnContext,
         system: [str(input.system).trim(), request.system].filter(Boolean).join('\n\n'),
-        tools: request.tools, maxToolCalls: maxAttempts + 12,
-        toolLimitMessage: '本轮后台工具调用已到上限，请停止额外查询，用已有材料完成变量提交（提交仍会校验）。',
+        tools: request.tools, maxToolCalls: 12,
+        toolLimitMessage: '本轮规则查询和补记次数已用完，这个工具不能再调用；mvu_submit_update 不受影响，现在用已有材料提交变量（提交仍会校验）。',
         stopToolsWhen: () => feedback !== null && (feedback.ok || !feedback.retryable),
         acceptWithoutText: () => result !== null,
         sessionId: input.sessionId, turn: Math.max(0, Number(input.turn) || 0), signal: input.signal,

@@ -5,11 +5,14 @@ import { legacyMessageUid } from './message-uid.js'
 import { projectPlayerContent } from './player-input-content.js'
 import { promptSection, promptSectionBody } from './prompt-section.js'
 import { hasProviderContent } from './provider-message-content.js'
-import { sessionEvents } from './session-events.js'
+import { sessionEventAt, sessionEvents, sessionScanState } from './session-events.js'
 import { sessionStablePrefixSections, stableSectionBody } from './session-stable-prefix.js'
 import { inputKind, isTurnInput } from './session-turn-input.js'
 import { STORY_SUMMARY_NOTE, storySummaryVolumes } from './story-compaction.js'
 import { isWithdrawnEntryText } from './worldbook-virtual-state.js'
+import { hasUnloadedMessages, isUnloadedMessage } from './scoped-messages.js'
+
+export { hasUnloadedMessages as hasUnloadedChatRows, isUnloadedMessage as isUnloadedChatRow }
 
 const TRANSCRIPT_HEADER = /^(?:<recent_transcript>\n最近 \d+ 轮原文（未压缩，按时间顺序）|【最近 \d+ 轮原文（未压缩，按时间顺序）】)\n\n/
 const TOMBSTONE_PRODUCERS = new Set([
@@ -149,7 +152,8 @@ function stepBackAssistantRounds(messages, assistantIndex, rounds) {
     cursor -= 1
     while (cursor >= 0) {
       const row = messages[cursor]
-      if (row && !row.stub && !isHiddenRow(row) && row.placeholder !== true && row.regenerationDiscarded !== true && row.role === 'assistant' && row.greeting !== true) {
+      if (isUnloadedMessage(row)) return -1
+      if (!isHiddenRow(row) && row.placeholder !== true && row.regenerationDiscarded !== true && row.role === 'assistant' && row.greeting !== true) {
         break
       }
       cursor -= 1
@@ -199,15 +203,13 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
 
   // 2. 老存档只读兼容：从 session.surface.nodes 读取最后一个压缩检查点
   const nodes = Array.isArray(session?.surface?.nodes) ? session.surface.nodes : []
-  if (nodes.length === 0) {
+  if (nodes.length === 0 || !sessionScanState(session).hasCompactionCheckpoint) {
     return { source: 'none', summaryMessage: null, startIndex: 0, cutIndex: -1, throughTurn: null }
   }
-  const events = sessionEvents(session)
-  const bySeq = new Map(events.filter(event => Number.isSafeInteger(Number(event?.seq))).map(event => [Number(event.seq), event]))
   let checkpointEvent = null
   let checkpointNodeIdx = -1
   for (let i = nodes.length - 1; i >= 0; i -= 1) {
-    const event = bySeq.get(Number(nodes[i]))
+    const event = sessionEventAt(session, nodes[i])
     if (isCompactionCheckpoint(event)) {
       checkpointEvent = event
       checkpointNodeIdx = i
@@ -232,6 +234,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 路径 B：无轮号旧总览，从 compaction/summary 的 shadowedSeqs 定位并扣减 <recent_transcript> 原文轮数
   const carriedRounds = countTranscriptRounds(checkpointData)
   if (cutIndex < 0) {
+    const events = sessionEvents(session)
     const summaryEvent = events.findLast(event =>
       event?.type === 'compaction/summary' &&
       str(event.data?.compactionId) === str(checkpointData?.source?.compactionId)
@@ -241,7 +244,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
       : (Array.isArray(checkpointEvent.sourceEventSeqs) ? checkpointEvent.sourceEventSeqs : [])
     let lastShadowedAssistantIdx = -1
     for (let i = shadowedSeqs.length - 1; i >= 0; i -= 1) {
-      const ev = bySeq.get(Number(shadowedSeqs[i]))
+      const ev = sessionEventAt(session, shadowedSeqs[i])
       if (ev?.type !== 'assistant/message') continue
       const evStoryTurn = Number(ev.data?.message?.source?.tavernStoryTurn || ev.data?.turn)
       lastShadowedAssistantIdx = findAssistantIndexByTurn(messages, evStoryTurn)
@@ -258,14 +261,19 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 路径 C：兜底从 checkpoint 之后首条未压缩玩家消息反推
   if (cutIndex < 0 && checkpointNodeIdx >= 0) {
     for (let i = checkpointNodeIdx + 1; i < nodes.length; i -= -1) {
-      const ev = bySeq.get(Number(nodes[i]))
+      const ev = sessionEventAt(session, nodes[i])
       if (ev?.type === 'user/message' && inputKind(ev.data) === 'player') {
         const text = contentText(ev.data)
         const userIdx = messages.findIndex(row => row && !row.stub && row.role === 'user' &&
           (frozenHistoryProse(row).trim() === text || str(row.text).trim() === text))
         if (userIdx > 0) {
           let prevAssistant = userIdx - 1
-          while (prevAssistant >= 0 && messages[prevAssistant]?.role !== 'assistant') prevAssistant -= 1
+          while (prevAssistant >= 0) {
+            const prevRow = messages[prevAssistant]
+            if (isUnloadedMessage(prevRow)) { prevAssistant = -1; break }
+            if (prevRow.role === 'assistant') break
+            prevAssistant -= 1
+          }
           if (prevAssistant >= 0) cutIndex = stepBackAssistantRounds(messages, prevAssistant, carriedRounds)
         }
         break
@@ -317,15 +325,21 @@ export function projectChatHistoryMessages({
   const boundary = resolveHistoryCompactionBoundary({ chat, session })
   const startIndex = Math.max(0, Math.min(messages.length, boundary.startIndex))
 
-  // 若截断点之后存在未加载的分页 stub，避免静默漏楼层
-  for (let i = startIndex; i < messages.length; i += 1) {
-    if (messages[i]?.stub) return null
+  // 若存在压缩摘要但未能锚定截断点，且前置消息含未加载的稀疏空洞或分页 stub，不可静默丢失未压缩历史
+  if (boundary.cutIndex < 0 && boundary.summaryMessage && hasUnloadedMessages(messages, 0)) {
+    return null
+  }
+
+  // 若截断点之后存在未加载的分页 stub 或稀疏空洞，避免静默漏楼层
+  if (hasUnloadedMessages(messages, startIndex)) {
+    return null
   }
 
   const excludedIndices = new Set()
+  const isRegenerating = chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object'
 
   // 1. 正在重生成：排除目标正文及其配对玩家输入（失败尾重生成则排除末尾未回答玩家输入）
-  if (chat.regenInProgress === true && chat.regenRecovery && typeof chat.regenRecovery === 'object') {
+  if (isRegenerating) {
     const recovery = chat.regenRecovery
     if (recovery.unansweredTail === true) {
       for (let i = messages.length - 1; i >= startIndex; i -= 1) {
@@ -366,20 +380,12 @@ export function projectChatHistoryMessages({
     entries.push({ index: i, row, role, text })
   }
 
-  // 2. 普通新回合发送时，appendPlayerInput / prepareTurn 可能已将本轮玩家输入写入 Chat.messages 末尾。
-  // 如果末尾有效楼层是一条与本轮对应的未配对玩家输入，则从历史中剔除，交由当轮 inputMessage 承载，避免重复。
-  if (entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
-    const tail = entries.at(-1)
-    const tailRpcId = str(tail.row.source?.rpcId || tail.row.rpcId).trim()
+  // 2. 普通新回合的未完成玩家输入在落盘时统一带 placeholder: true，已在上方循环过滤；
+  // 此处仅保留按精确 rpcId 的幂等去重，不用文本、轮号或后方占位行做猜测，避免误删连续玩家历史消息。
+  if (!isRegenerating && entries.length > 0 && entries.at(-1).role === 'user' && entries.at(-1).row.role === 'user') {
+    const tailRpcId = str(entries.at(-1).row.source?.rpcId || entries.at(-1).row.rpcId).trim()
     const inputRpcId = str(currentInputMessage?.source?.rpcId).trim()
-    const inputRaw = str(rawUserText || contentText(currentInputMessage)).trim()
-    const tailRaw = str(tail.row.templateInputSource ?? tail.row.sourceText ?? tail.row.text).trim()
-    const tailProse = tail.text.trim()
-    const hasTrailingPlaceholder = messages.slice(tail.index + 1).some(row => row?.placeholder === true)
-    const sameTurn = Number.isSafeInteger(currentTurn) && currentTurn > 0 && Number(tail.row.turn) === Number(currentTurn)
-    const sameRpc = Boolean(tailRpcId && inputRpcId && tailRpcId === inputRpcId)
-    const sameText = Boolean(inputRaw && (tailRaw === inputRaw || tailProse === inputRaw))
-    if (sameRpc || sameTurn || hasTrailingPlaceholder || sameText) {
+    if (tailRpcId && inputRpcId && tailRpcId === inputRpcId) {
       entries.pop()
     }
   }

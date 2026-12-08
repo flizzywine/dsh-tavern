@@ -207,6 +207,24 @@ export function createDurableFilePromotion(options = {}) {
     },
     async size(target) { return await inspectTarget(path.resolve(target), async file => (await stat(file)).size) ?? 0 },
     async read(target) { return readTarget(path.resolve(target)) },
+    async readWithVersion(target) {
+      return await inspectTarget(path.resolve(target), async (file, revision) => {
+        const handle = await open(file, 'r')
+        try {
+          const before = await handle.stat({ bigint: true })
+          const data = await handle.readFile()
+          const after = await handle.stat({ bigint: true })
+          const stable = before.dev === after.dev && before.ino === after.ino
+            && before.size === after.size && before.mtimeNs === after.mtimeNs
+            && Number(after.size) === data.length
+          if (!stable) return { bytes: data, version: '' }
+          const identity = [after.dev, after.ino, after.size, after.mtimeNs].join(':')
+          return { bytes: data, version: revision === undefined ? identity : `pending:${revision}:${identity}` }
+        } finally {
+          await handle.close().catch(function () {})
+        }
+      })
+    },
     // Newline-framed diagnostic logs: ordinary commits append and fsync only
     // the new frame. Creation, rotation and torn-tail recovery use the same
     // durable promotion protocol as snapshots, under the same writer lock.

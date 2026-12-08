@@ -41,10 +41,30 @@ export function createTransferHandlers(deps) {
     deleteCard, deletePreset, deleteResource, readRawTavernSettings, updateChat, assetLibrary, profileData,
     cardArchives } = deps
 
+  function sessionTimestamp(value) {
+    const number = Number(value)
+    return Number.isFinite(number) ? number : (Date.parse(value) || 0)
+  }
+
   let sessionsInFlight = null
   function listSessionsShared() {
     if (!sessionsInFlight) {
-      sessionsInFlight = Promise.resolve().then(() => listTavernSessions()).finally(() => { sessionsInFlight = null })
+      sessionsInFlight = Promise.all([
+        Promise.resolve().then(() => listTavernSessions()),
+        typeof readTavernSettings === 'function'
+          ? Promise.resolve().then(() => readTavernSettings()).catch(() => null)
+          : Promise.resolve(null)
+      ]).then(([rows, settings]) => {
+        const list = Array.isArray(rows) ? rows.slice() : []
+        if (settings && settings.recentReplyFirst === true) {
+          list.sort((left, right) =>
+            sessionTimestamp(right && right.updatedAt) - sessionTimestamp(left && left.updatedAt) ||
+            sessionTimestamp(right && right.lastOpenedAt) - sessionTimestamp(left && left.lastOpenedAt) ||
+            sessionTimestamp(right && right.createdAt) - sessionTimestamp(left && left.createdAt)
+          )
+        }
+        return list
+      }).finally(() => { sessionsInFlight = null })
     }
     return sessionsInFlight
   }

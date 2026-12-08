@@ -1,59 +1,22 @@
 import { createHash } from 'node:crypto'
 import {
-  DICE_RULES,
-  DIFFICULTY_LABELS,
-  DIFFICULTY_TIERS,
-  OUTCOME_LABELS,
-  OUTCOME_TIERS,
-  RULE_LABELS,
-  RULE_TARGETS,
-  SKILL_BUDGET_SPECS,
-  aggregateRollTier,
-  generateFateTape,
-  normalizeDifficulty,
-  normalizeRule,
-  parseAllTapeUsagesFromText,
-  parseTapeUsageFromText,
-  rollCheck,
-  rollExpression
+  DICE_RULES, DIFFICULTY_LABELS, DIFFICULTY_TIERS, OUTCOME_LABELS, OUTCOME_TIERS,
+  RULE_LABELS, RULE_TARGETS, SKILL_BUDGET_SPECS,
+  aggregateRollTier, generateFateTape, normalizeDifficulty, normalizeRule,
+  parseAllTapeUsagesFromText, rollCheck, rollExpression
 } from './dice-engine.js'
 import {
-  SKILL_CATEGORIES,
-  buildProfileDigest,
-  collectCharacterMaterial,
-  diffCharacterProfiles,
-  normalizeCharacterProfile,
-  refreshProfileWithBackgroundLlm,
-  resolveDomainChoice,
-  resolveEffectiveCapability,
-  summarizeMvuVariables
+  SKILL_CATEGORIES, buildProfileDigest, collectCharacterMaterial, diffCharacterProfiles,
+  normalizeCharacterProfile, refreshProfileWithBackgroundLlm, resolveDomainChoice,
+  resolveEffectiveCapability, summarizeMvuVariables
 } from './auto-profiler.js'
 import { buildDamperJudgeQuestions, resolveCheckFromDamperContext } from './damper-bridge.js'
 import { judgeActionDifficulty } from './difficulty-judge.js'
+import { MULTI_CHECK_MAX_DEFAULT, MULTI_CHECK_MODES, decomposeMultiChecks, normalizeMultiCheckSettings, normalizeRollList } from './multi-check.js'
+import { buildEncounterInjection, buildFateTapeInjection, buildHybridTapeInjection, buildMultiTurnInjection, buildTurnInjection, extractContextSnippet } from './prompt-builder.js'
 import {
-  MULTI_CHECK_MAX_DEFAULT,
-  MULTI_CHECK_MODES,
-  decomposeMultiChecks,
-  normalizeMultiCheckSettings,
-  normalizeRollList
-} from './multi-check.js'
-import {
-  buildEncounterInjection,
-  buildFateTapeInjection,
-  buildHybridTapeInjection,
-  buildMultiTurnInjection,
-  buildTurnInjection,
-  extractContextSnippet
-} from './prompt-builder.js'
-import {
-  PRE_SEND_GATE_HOST_BUDGET_MS,
-  PRE_SEND_GATE_IDLE_MS,
-  PRE_SEND_GATE_REROLL_RESERVE_MS,
-  PRE_SEND_GATE_WAIT_DEFAULT_SEC,
-  createPreSendGateBroker,
-  normalizePreSendGateSettings,
-  planPreSendGate,
-  resolvePreSendGateAction
+  PRE_SEND_GATE_HOST_BUDGET_MS, PRE_SEND_GATE_IDLE_MS, PRE_SEND_GATE_REROLL_RESERVE_MS, PRE_SEND_GATE_WAIT_DEFAULT_SEC,
+  createPreSendGateBroker, normalizePreSendGateSettings, planPreSendGate, resolvePreSendGateAction
 } from './pre-send-gate.js'
 
 export const name = 'dsh-tavern-fate-dice'
@@ -63,21 +26,8 @@ export const PLUGIN_VERSION = '1.4.2'
 const TONE_BIAS_BONUS = Object.freeze({ balanced: 0, heroic: 1, gritty: -1 })
 const SENSITIVITY_VALUES = Object.freeze(['strict', 'normal', 'rare'])
 const ANIMATION_VALUES = Object.freeze([
-  'atelier',
-  'pixel',
-  'etching',
-  'urushi',
-  'bauhaus',
-  'murano',
-  'monogatari',
-  'bounce',
-  'prism',
-  'inferno',
-  'cyber',
-  'jianxin',
-  'singularity',
-  'compact',
-  'none'
+  'atelier', 'pixel', 'etching', 'urushi', 'bauhaus', 'murano', 'monogatari',
+  'bounce', 'prism', 'inferno', 'cyber', 'jianxin', 'singularity', 'compact', 'none'
 ])
 const MONOGATARI_ACTOR_VALUES = Object.freeze(['auto', 'hitagi', 'shinobu', 'hanekawa', 'mayoi', 'dual', 'dual2'])
 const MONOGATARI_INTRO_VALUES = Object.freeze(['full', 'fast'])
@@ -90,33 +40,25 @@ const DEFAULT_FATE_POINTS = 2
 const MAX_FATE_POINTS = 3
 const FAILS_PER_FATE_RECHARGE = 2
 const AGENT_DICE_TOOL_NAME = 'fate_dice_roll'
+const GAME_CONFIG_OVERRIDE_KEYS = Object.freeze(['autoCheck', 'enabled', 'rule'])
+const BOOL_SETTING_KEYS = Object.freeze([
+  'enabled', 'autoCheck', 'alwaysRoll', 'damperLinkage', 'allowHidden',
+  'allowHeuristicFallback', 'tapeFallbackEnabled', 'autoSuccessEnabled',
+  'contestEnabled', 'preSendPause', 'multiCheckEnabled'
+])
+const ENUM_SETTING_LISTS = Object.freeze([
+  ['sensitivity', SENSITIVITY_VALUES], ['animation', ANIMATION_VALUES],
+  ['monogatariActor', MONOGATARI_ACTOR_VALUES], ['monogatariIntroMode', MONOGATARI_INTRO_VALUES],
+  ['toneBias', TONE_VALUES], ['revealTiming', REVEAL_TIMING_VALUES], ['multiCheckMode', MULTI_CHECK_MODES]
+])
 
 export const DEFAULT_GLOBAL_SETTINGS = Object.freeze({
-  enabled: false,
-  autoCheck: true,
-  alwaysRoll: false,
-  damperLinkage: true,
-  allowHeuristicFallback: false,
-  tapeFallbackEnabled: false,
-  autoSuccessEnabled: true,
-  contestEnabled: true,
-  revealTiming: 'immediate',
-  rule: '2d6',
-  sensitivity: 'normal',
-  toneBias: 'balanced',
-  allowHidden: true,
-  animation: 'atelier',
-  monogatariActor: 'auto',
-  monogatariIntroMode: 'full',
-  monogatariMediaBase: '',
-  /* 失败 / 大失败时暂停正文发送，等玩家选择是否用命运点逆命重投或孤注一掷 */
-  preSendPause: false,
-  preSendScope: 'both',
-  preSendWait: PRE_SEND_GATE_WAIT_DEFAULT_SEC,
-  /* 单回合多判定：支持发前条件拆解 / Agent 实时真骰工具 / 主骰+备用宿命序列 */
-  multiCheckEnabled: false,
-  multiCheckMode: 'decompose',
-  multiCheckMax: MULTI_CHECK_MAX_DEFAULT
+  enabled: false, autoCheck: true, alwaysRoll: false, damperLinkage: true,
+  allowHeuristicFallback: false, tapeFallbackEnabled: false, autoSuccessEnabled: true, contestEnabled: true,
+  revealTiming: 'immediate', rule: '2d6', sensitivity: 'normal', toneBias: 'balanced', allowHidden: true,
+  animation: 'atelier', monogatariActor: 'auto', monogatariIntroMode: 'full', monogatariMediaBase: '',
+  preSendPause: false, preSendScope: 'both', preSendWait: PRE_SEND_GATE_WAIT_DEFAULT_SEC,
+  multiCheckEnabled: false, multiCheckMode: 'decompose', multiCheckMax: MULTI_CHECK_MAX_DEFAULT
 })
 
 function hashText(text) {
@@ -131,22 +73,14 @@ function extractActionInput(raw) {
     .trim()
 }
 
-function settingsCacheSignature(settings) {
-  if (!settings || typeof settings !== 'object') return ''
+function settingsCacheSignature(s) {
+  if (!s || typeof s !== 'object') return ''
   return [
-    settings.rule || '2d6',
-    settings.sensitivity || 'normal',
-    settings.toneBias || 'balanced',
-    settings.alwaysRoll ? 1 : 0,
-    settings.allowHidden ? 1 : 0,
-    settings.damperLinkage ? 1 : 0,
-    settings.allowHeuristicFallback ? 1 : 0,
-    settings.tapeFallbackEnabled ? 1 : 0,
-    settings.autoSuccessEnabled !== false ? 1 : 0,
-    settings.contestEnabled !== false ? 1 : 0,
-    settings.multiCheckEnabled ? 1 : 0,
-    settings.multiCheckMode || 'decompose',
-    settings.multiCheckMax || MULTI_CHECK_MAX_DEFAULT
+    s.rule || '2d6', s.sensitivity || 'normal', s.toneBias || 'balanced',
+    s.alwaysRoll ? 1 : 0, s.allowHidden ? 1 : 0, s.damperLinkage ? 1 : 0,
+    s.allowHeuristicFallback ? 1 : 0, s.tapeFallbackEnabled ? 1 : 0,
+    s.autoSuccessEnabled !== false ? 1 : 0, s.contestEnabled !== false ? 1 : 0,
+    s.multiCheckEnabled ? 1 : 0, s.multiCheckMode || 'decompose', s.multiCheckMax || MULTI_CHECK_MAX_DEFAULT
   ].join(':')
 }
 
@@ -156,11 +90,7 @@ function toInt(value, fallback = 0) {
 }
 
 function emptySummary() {
-  return {
-    total: 0,
-    counts: { critical: 0, success: 0, costly: 0, failure: 0, fumble: 0 },
-    recent: []
-  }
+  return { total: 0, counts: { critical: 0, success: 0, costly: 0, failure: 0, fumble: 0 }, recent: [] }
 }
 
 function appendToSummary(prev, roll, turn, damperSynced = false, options = {}) {
@@ -173,249 +103,149 @@ function appendToSummary(prev, roll, turn, damperSynced = false, options = {}) {
     ? rawRecent.filter(item => (Number(item?.turn) || 0) <= turnNum)
     : rawRecent
   const existingForTurn = turnNum > 0 ? prevRecent.find(item => Number(item?.turn) === turnNum) : null
-  const replaceExistingTurn = Boolean(options?.replaceExistingTurn || existingForTurn)
-
   const counts = { ...emptySummary().counts, ...(base.counts || {}) }
   let total = Number(base.total) || 0
 
-  if (reusedSettled && existingForTurn) {
-    // 重新生成复用本轮首次已结算真骰：不重复累加统计次数
-  } else if (replaceExistingTurn && existingForTurn) {
-    if (existingForTurn.tier && Object.hasOwn(counts, existingForTurn.tier)) {
-      counts[existingForTurn.tier] = Math.max(0, (Number(counts[existingForTurn.tier]) || 0) - 1)
+  if (!(reusedSettled && existingForTurn)) {
+    if ((options?.replaceExistingTurn || existingForTurn) && existingForTurn) {
+      if (existingForTurn.tier && Object.hasOwn(counts, existingForTurn.tier)) {
+        counts[existingForTurn.tier] = Math.max(0, (Number(counts[existingForTurn.tier]) || 0) - 1)
+      }
+      if (Object.hasOwn(counts, roll.tier)) counts[roll.tier] += 1
+    } else {
+      if (Object.hasOwn(counts, roll.tier)) counts[roll.tier] += 1
+      total += 1
     }
-    if (Object.hasOwn(counts, roll.tier)) counts[roll.tier] += 1
-  } else {
-    if (Object.hasOwn(counts, roll.tier)) counts[roll.tier] += 1
-    total += 1
   }
 
+  const synced = Boolean(damperSynced || roll.damper?.applied)
   const entry = {
-    turn: turnNum,
-    rule: roll.rule,
-    check: roll.check,
-    skillId: roll.skillId || 'general',
-    skillBonus: Number(roll.skillBonus) || 0,
-    difficulty: roll.difficulty,
-    difficultyLabel: roll.difficultyLabel,
-    total: roll.total,
-    target: roll.target,
-    tier: roll.tier,
-    tierLabel: roll.tierLabel,
-    hidden: Boolean(roll.hidden),
-    damperSynced: Boolean(damperSynced || roll.damper?.applied),
-    damper: Boolean(damperSynced || roll.damper?.applied),
-    rolledAt: roll.rolledAt || Date.now()
+    turn: turnNum, rule: roll.rule, check: roll.check, skillId: roll.skillId || 'general',
+    skillBonus: Number(roll.skillBonus) || 0, difficulty: roll.difficulty, difficultyLabel: roll.difficultyLabel,
+    total: roll.total, target: roll.target, tier: roll.tier, tierLabel: roll.tierLabel,
+    hidden: Boolean(roll.hidden), damperSynced: synced, damper: synced, rolledAt: roll.rolledAt || Date.now()
   }
-  const recent = [entry, ...prevRecent.filter(item => item.turn !== entry.turn)].slice(0, 10)
-  return {
-    total,
-    counts,
-    recent
-  }
+  return { total, counts, recent: [entry, ...prevRecent.filter(item => item.turn !== entry.turn)].slice(0, 10) }
 }
 
 function sanitizeSettings(input = {}, fallback = DEFAULT_GLOBAL_SETTINGS) {
-  const base = { ...DEFAULT_GLOBAL_SETTINGS, ...(fallback || {}) }
-  const next = { ...base }
+  const next = { ...DEFAULT_GLOBAL_SETTINGS, ...(fallback || {}) }
   const source = input && typeof input === 'object' ? input : {}
-  for (const key of [
-    'enabled', 'autoCheck', 'alwaysRoll', 'damperLinkage',
-    'allowHidden', 'allowHeuristicFallback', 'tapeFallbackEnabled',
-    'autoSuccessEnabled', 'contestEnabled', 'preSendPause', 'multiCheckEnabled'
-  ]) {
-    if (source[key] !== undefined) next[key] = Boolean(source[key])
-  }
+  for (const key of BOOL_SETTING_KEYS) { if (source[key] !== undefined) next[key] = Boolean(source[key]) }
   if (source.autoHidden !== undefined && source.allowHidden === undefined) next.allowHidden = Boolean(source.autoHidden)
-  if (source.heuristicFallback !== undefined && source.allowHeuristicFallback === undefined) {
-    next.allowHeuristicFallback = Boolean(source.heuristicFallback)
-  }
+  if (source.heuristicFallback !== undefined && source.allowHeuristicFallback === undefined) next.allowHeuristicFallback = Boolean(source.heuristicFallback)
   if (source.rule !== undefined) next.rule = normalizeRule(source.rule)
-  if (source.sensitivity !== undefined && SENSITIVITY_VALUES.includes(source.sensitivity)) next.sensitivity = source.sensitivity
-  if (source.animation !== undefined && ANIMATION_VALUES.includes(source.animation)) next.animation = source.animation
-  if (source.monogatariActor !== undefined && MONOGATARI_ACTOR_VALUES.includes(source.monogatariActor)) {
-    next.monogatariActor = source.monogatariActor
+  for (const [key, allowed] of ENUM_SETTING_LISTS) {
+    if (source[key] !== undefined && allowed.includes(source[key])) next[key] = source[key]
   }
-  if (source.monogatariIntroMode !== undefined && MONOGATARI_INTRO_VALUES.includes(source.monogatariIntroMode)) {
-    next.monogatariIntroMode = source.monogatariIntroMode
-  }
-  if (source.monogatariMediaBase !== undefined) {
-    next.monogatariMediaBase = String(source.monogatariMediaBase || '').trim().slice(0, 320)
-  }
-  if (source.toneBias !== undefined && TONE_VALUES.includes(source.toneBias)) next.toneBias = source.toneBias
-  if (source.revealTiming !== undefined && REVEAL_TIMING_VALUES.includes(source.revealTiming)) next.revealTiming = source.revealTiming
+  if (source.monogatariMediaBase !== undefined) next.monogatariMediaBase = String(source.monogatariMediaBase || '').trim().slice(0, 320)
   if (source.preSendScope !== undefined) next.preSendScope = source.preSendScope
   if (source.preSendWait !== undefined) next.preSendWait = source.preSendWait
-  if (source.multiCheckMode !== undefined && MULTI_CHECK_MODES.includes(source.multiCheckMode)) {
-    next.multiCheckMode = source.multiCheckMode
-  }
   if (source.multiCheckMax !== undefined) next.multiCheckMax = source.multiCheckMax
   const gateDefaults = normalizePreSendGateSettings(next)
-  next.preSendScope = gateDefaults.scope
-  next.preSendWait = gateDefaults.waitSec
   const multiDefaults = normalizeMultiCheckSettings(next)
-  next.multiCheckEnabled = multiDefaults.enabled
-  next.multiCheckMode = multiDefaults.mode
-  next.multiCheckMax = multiDefaults.maxChecks
-  return next
+  return {
+    ...next,
+    preSendScope: gateDefaults.scope, preSendWait: gateDefaults.waitSec,
+    multiCheckEnabled: multiDefaults.enabled, multiCheckMode: multiDefaults.mode, multiCheckMax: multiDefaults.maxChecks
+  }
 }
 
 function normalizeGlobalStore(raw) {
   const data = raw && typeof raw === 'object' ? raw : {}
   const prevVersion = toInt(data.version, 0)
   const settings = sanitizeSettings(data.settings, DEFAULT_GLOBAL_SETTINGS)
-  /* v4 起命运之骰的开启/关闭改为按会话记忆：迁移旧版存盘（version < 4）时重置历史全局 enabled，避免污染所有会话 */
+  /* v4 起命运之骰的开启/关闭改为按会话记忆：迁移旧版存盘（version < 4）时重置历史全局 enabled */
   if (prevVersion > 0 && prevVersion < 4) settings.enabled = false
-  return {
-    version: 4,
-    settings,
-    updatedAt: toInt(data.updatedAt, Date.now())
-  }
+  return { version: 4, settings, updatedAt: toInt(data.updatedAt, Date.now()) }
 }
 
 function normalizeFateState(raw) {
   const src = raw && typeof raw === 'object' ? raw : {}
-  const max = MAX_FATE_POINTS
   const rawPoints = src.points === undefined ? DEFAULT_FATE_POINTS : toInt(src.points, DEFAULT_FATE_POINTS)
   return {
-    points: Math.max(0, Math.min(max, rawPoints)),
-    max,
-    failCount: Math.max(0, toInt(src.failCount, 0)),
-    lastAwardTurn: Math.max(0, toInt(src.lastAwardTurn, 0))
+    points: Math.max(0, Math.min(MAX_FATE_POINTS, rawPoints)), max: MAX_FATE_POINTS,
+    failCount: Math.max(0, toInt(src.failCount, 0)), lastAwardTurn: Math.max(0, toInt(src.lastAwardTurn, 0))
   }
 }
 
 function applyPushRollConsequences(roll) {
   if (!roll || typeof roll !== 'object') return roll
-  if (roll.tier === 'failure') {
-    roll.tier = 'fumble'
-    roll.tierLabel = OUTCOME_LABELS.fumble
-    roll.pushedFumble = true
-  } else if (roll.tier === 'critical') {
-    roll.tier = 'success'
-    roll.tierLabel = OUTCOME_LABELS.success
-    roll.pushedCapped = true
-  }
-  if (roll.tier === 'success' || roll.tier === 'costly') {
-    roll.pushedCostRequired = true
-  }
-  roll.rerollMeta = {
-    count: 1,
-    mode: 'push',
-    label: '孤注一掷'
+  if (roll.tier === 'failure') { roll.tier = 'fumble'; roll.tierLabel = OUTCOME_LABELS.fumble; roll.pushedFumble = true }
+  else if (roll.tier === 'critical') { roll.tier = 'success'; roll.tierLabel = OUTCOME_LABELS.success; roll.pushedCapped = true }
+  if (roll.tier === 'success' || roll.tier === 'costly') roll.pushedCostRequired = true
+  roll.rerollMeta = { count: 1, mode: 'push', label: '孤注一掷' }
+  return roll
+}
+
+function applyRerollMode(roll, mode, fate) {
+  if (mode === 'push') applyPushRollConsequences(roll)
+  else if (mode === 'fate') {
+    roll.rerollMeta = { count: 1, mode: 'fate', label: '逆命重投', fateRemaining: Math.max(0, normalizeFateState(fate).points - 1) }
   }
   return roll
 }
 
-function evaluateRerollEligibility({
-  turn,
-  game,
-  roll,
-  rolls = null,
-  pending = null,
-  settledLock = null,
-  liveLatestTurn = 0,
-  inFlightPreSend = false
-} = {}) {
+function cleanRollsForLock(rolls) {
+  return normalizeRollList(rolls).map(item => {
+    const copy = structuredClone(item)
+    delete copy.reusedOnRegenerate
+    return copy
+  })
+}
+
+function isUnconfiguredDamper(damperContext) {
+  const code = damperContext?.outcome?.status === 'bypassed' ? String(damperContext.outcome.code || '') : ''
+  return code === 'DAMPER_NO_KEY' || code === 'DAMPER_INVALID_CONFIG' || code === 'DAMPER_AUTH_ERROR' ? code : ''
+}
+
+function evaluateRerollEligibility({ turn, game, roll, rolls = null, pending = null, settledLock = null, liveLatestTurn = 0, inFlightPreSend = false } = {}) {
   const fate = normalizeFateState(game?.fate)
   const list = normalizeRollList(rolls && rolls.length ? rolls : roll)
   const primaryRoll = list[0] || roll || null
   const base = {
-    allowed: false,
-    canFate: false,
-    canPush: false,
-    recommendedMode: null,
-    fatePoints: fate.points,
-    fateMax: fate.max,
-    failCount: fate.failCount,
-    rerollCount: 0,
-    rerollableIndices: [],
-    code: 'NO_ROLL',
-    reason: '本轮无检定记录'
+    allowed: false, canFate: false, canPush: false, recommendedMode: null,
+    fatePoints: fate.points, fateMax: fate.max, failCount: fate.failCount,
+    rerollCount: 0, rerollableIndices: [], code: 'NO_ROLL', reason: '本轮无检定记录'
   }
   const turnNum = toInt(turn, 0)
   if (!primaryRoll || typeof primaryRoll !== 'object' || turnNum <= 0) return base
 
-  const rerollCount = Math.max(
-    toInt(primaryRoll.rerollMeta?.count, 0),
-    ...list.map(r => toInt(r?.rerollMeta?.count, 0)),
-    toInt(settledLock?.rerollCount, 0),
-    toInt(pending?.rerollCount, 0)
-  )
+  const rerollCount = Math.max(toInt(primaryRoll.rerollMeta?.count, 0), ...list.map(r => toInt(r?.rerollMeta?.count, 0)), toInt(settledLock?.rerollCount, 0), toInt(pending?.rerollCount, 0))
   base.rerollCount = rerollCount
-  if (rerollCount >= 1) {
-    return { ...base, code: 'ALREADY_REROLLED', reason: '本轮已重投锁定（每轮限 1 次）' }
-  }
+  if (rerollCount >= 1) return { ...base, code: 'ALREADY_REROLLED', reason: '本轮已重投锁定（每轮限 1 次）' }
+
   const isActivePending = Boolean(inFlightPreSend || (pending && toInt(pending.turn, 0) === turnNum))
-  const liveTurn = toInt(liveLatestTurn, 0)
-  const storedLastTurn = toInt(game?.lastTurn, 0)
-  /* 回退/删楼或宿主原生轮号跳变后，game.lastTurn 可能残留大于当前最新楼层的旧轮号；
-     以宿主实时最新楼层或当前已存锁表核对，绝不把当前最新轮误判为历史楼层 */
-  const effectiveStoredLastTurn = (
-    liveTurn > 0
-    && storedLastTurn > liveTurn
-    && !game?.settledRolls?.[String(storedLastTurn)]
-  )
-    ? liveTurn
-    : storedLastTurn
+  const liveTurn = toInt(liveLatestTurn, 0), storedLastTurn = toInt(game?.lastTurn, 0)
+  const effectiveStoredLastTurn = (liveTurn > 0 && storedLastTurn > liveTurn && !game?.settledRolls?.[String(storedLastTurn)]) ? liveTurn : storedLastTurn
   const latestTurn = Math.max(effectiveStoredLastTurn, toInt(pending?.turn, 0))
   const isCurrentLiveFloor = liveTurn > 0 && turnNum >= liveTurn && !game?.settledRolls?.[String(latestTurn)]
   if (!isActivePending && !(liveTurn > 0 && turnNum === liveTurn) && !isCurrentLiveFloor && latestTurn > 0 && turnNum < latestTurn) {
     return { ...base, code: 'HISTORY_LOCKED', reason: '仅最新楼层可重投，历史因果已锁定' }
   }
+
   const rerollableIndices = []
   list.forEach((item, idx) => {
-    if (!item || item.hidden) return
-    if (item.tier === 'critical' || item.tier === 'success') return
-    rerollableIndices.push(idx)
+    if (item && !item.hidden && item.tier !== 'critical' && item.tier !== 'success') rerollableIndices.push(idx)
   })
   if (!rerollableIndices.length) {
-    if (list.every(item => item?.hidden)) {
-      return { ...base, code: 'HIDDEN_LOCKED', reason: '感知/洞察类暗骰不可重投' }
-    }
-    return { ...base, code: 'ALREADY_SUCCEEDED', reason: '检定已达成成功，无需重投' }
+    return list.every(item => item?.hidden)
+      ? { ...base, code: 'HIDDEN_LOCKED', reason: '感知/洞察类暗骰不可重投' }
+      : { ...base, code: 'ALREADY_SUCCEEDED', reason: '检定已达成成功，无需重投' }
   }
   const canFate = fate.points > 0
-  return {
-    ...base,
-    allowed: true,
-    canFate,
-    canPush: true,
-    recommendedMode: canFate ? 'fate' : 'push',
-    rerollableIndices,
-    code: 'OK',
-    reason: ''
-  }
+  return { ...base, allowed: true, canFate, canPush: true, recommendedMode: canFate ? 'fate' : 'push', rerollableIndices, code: 'OK', reason: '' }
 }
 
 function advanceFateOnSettle(prevFate, { turnNum, roll, reusedSettled, forceReroll, hadPriorLock } = {}) {
   const fate = normalizeFateState(prevFate)
-  if (!roll || reusedSettled || forceReroll || hadPriorLock) return fate
-  if ((Number(roll.rerollMeta?.count) || 0) > 0) return fate
-  if (turnNum <= 0 || turnNum <= fate.lastAwardTurn) return fate
-  if (roll.tier === 'fumble') {
-    return {
-      ...fate,
-      points: Math.min(fate.max, fate.points + 1),
-      failCount: 0,
-      lastAwardTurn: turnNum
-    }
-  }
+  if (!roll || reusedSettled || forceReroll || hadPriorLock || (Number(roll.rerollMeta?.count) || 0) > 0 || turnNum <= 0 || turnNum <= fate.lastAwardTurn) return fate
+  if (roll.tier === 'fumble') return { ...fate, points: Math.min(fate.max, fate.points + 1), failCount: 0, lastAwardTurn: turnNum }
   if (roll.tier === 'failure') {
     const nextFail = fate.failCount + 1
-    if (nextFail >= FAILS_PER_FATE_RECHARGE) {
-      return {
-        ...fate,
-        points: Math.min(fate.max, fate.points + 1),
-        failCount: 0,
-        lastAwardTurn: turnNum
-      }
-    }
-    return {
-      ...fate,
-      failCount: nextFail,
-      lastAwardTurn: turnNum
-    }
+    return nextFail >= FAILS_PER_FATE_RECHARGE
+      ? { ...fate, points: Math.min(fate.max, fate.points + 1), failCount: 0, lastAwardTurn: turnNum }
+      : { ...fate, failCount: nextFail, lastAwardTurn: turnNum }
   }
   return fate
 }
@@ -428,21 +258,14 @@ function normalizeSettledRolls(raw) {
     const turn = toInt(item.turn ?? key, 0)
     const inputHash = typeof item.inputHash === 'string' ? item.inputHash.trim() : ''
     if (turn <= 0 || !inputHash || !item.roll || typeof item.roll !== 'object') continue
-    entries.push([
-      String(turn),
-      {
-        turn,
-        input: typeof item.input === 'string' ? item.input : '',
-        inputHash,
-        roll: item.roll,
-        rolls: normalizeRollList(item.rolls?.length ? item.rolls : item.roll),
-        judged: item.judged && typeof item.judged === 'object' ? item.judged : null,
-        damperUsed: Boolean(item.damperUsed),
-        rerollCount: Math.max(0, toInt(item.rerollCount, item.roll?.rerollMeta?.count || 0)),
-        preSendHandled: Boolean(item.preSendHandled),
-        lockedAt: toInt(item.lockedAt, Date.now())
-      }
-    ])
+    entries.push([String(turn), {
+      turn, input: typeof item.input === 'string' ? item.input : '', inputHash,
+      roll: item.roll, rolls: normalizeRollList(item.rolls?.length ? item.rolls : item.roll),
+      judged: item.judged && typeof item.judged === 'object' ? item.judged : null,
+      damperUsed: Boolean(item.damperUsed),
+      rerollCount: Math.max(0, toInt(item.rerollCount, item.roll?.rerollMeta?.count || 0)),
+      preSendHandled: Boolean(item.preSendHandled), lockedAt: toInt(item.lockedAt, Date.now())
+    }])
   }
   entries.sort((a, b) => a[1].turn - b[1].turn)
   return Object.fromEntries(entries.slice(-MAX_SETTLED_LOCKS))
@@ -453,11 +276,8 @@ function normalizeGameState(raw, fallbackRule = '2d6') {
   const config = data.config && typeof data.config === 'object' ? { ...data.config } : {}
   const rule = normalizeRule(config.rule || fallbackRule)
   return {
-    version: 3,
-    config,
-    characterProfile: data.characterProfile && typeof data.characterProfile === 'object'
-      ? normalizeCharacterProfile(data.characterProfile, rule)
-      : normalizeCharacterProfile({}, rule),
+    version: 3, config,
+    characterProfile: normalizeCharacterProfile(data.characterProfile && typeof data.characterProfile === 'object' ? data.characterProfile : {}, rule),
     fate: normalizeFateState(data.fate),
     settledRolls: normalizeSettledRolls(data.settledRolls),
     summary: data.summary && typeof data.summary === 'object' ? data.summary : emptySummary(),
@@ -495,14 +315,18 @@ export function apply(ctx) {
   const MAX_GAME_CACHE = 32
   const MAX_STORED_TURN_CACHE = 512
   const LIVE_TURN_TTL_MS = 250
-  /* 发前重投闸门：一次「暂停发送」= 一个 broker 等待，由浏览器 RPC 或超时收口 */
   const preSendGateBroker = createPreSendGateBroker()
   const activeGatePayloadByGame = new Map()
   let globalCache = null
   let lastActiveGameId = ''
 
+  const publish = (gameId, stateName, data) => tavern.publishState?.({ gameId, name: stateName, data }).catch(() => {})
+  const deletePrefix = (map, prefix) => {
+    for (const key of [...map.keys()]) { if (key.startsWith(prefix)) map.delete(key) }
+  }
+
   function rememberBounded(map, key, value, limit) {
-    if (map.has(key)) map.delete(key)
+    map.delete(key)
     map.set(key, value)
     while (map.size > limit) {
       const oldest = map.keys().next().value
@@ -515,32 +339,40 @@ export function apply(ctx) {
   function invalidateGameReadCaches(gameId, turn = 0) {
     if (!gameId) return
     liveTurnCache.delete(gameId)
-    if (turn > 0) {
-      storedTurnDataCache.delete(`${gameId}:${turn}`)
-      return
-    }
+    if (turn > 0) { storedTurnDataCache.delete(`${gameId}:${turn}`); return }
     gameStateCache.delete(gameId)
     gameReadInflight.delete(gameId)
-    for (const key of [...storedTurnDataCache.keys()]) {
-      if (key.startsWith(`${gameId}:`)) storedTurnDataCache.delete(key)
-    }
+    deletePrefix(storedTurnDataCache, `${gameId}:`)
+  }
+
+  function clearGameTurnCaches(gameId) {
+    deletePrefix(turnCacheByGame, `${gameId}:`)
+    deletePrefix(storedTurnDataCache, `${gameId}:`)
   }
 
   function gameHasAnyHistory(game) {
     if (!game || typeof game !== 'object') return false
-    if (toInt(game.lastTurn, 0) > 0 || Boolean(game.lastRoll)) return true
-    if (game.settledRolls && Object.keys(game.settledRolls).length > 0) return true
-    if (game.summary && toInt(game.summary.total, 0) > 0) return true
-    return false
+    return toInt(game.lastTurn, 0) > 0 || Boolean(game.lastRoll)
+      || Boolean(game.settledRolls && Object.keys(game.settledRolls).length > 0)
+      || Boolean(game.summary && toInt(game.summary.total, 0) > 0)
+  }
+
+  async function saveTurnDataCached(gameId, turn, textVersion, payload) {
+    const turnNum = toInt(turn, 0)
+    try {
+      await tavern.saveTurnData?.({ gameId, turn, textVersion, data: payload })
+      if (turnNum > 0) {
+        rememberBounded(storedTurnDataCache, `${gameId}:${turnNum}`, { turn: turnNum, textVersion: textVersion ?? null, data: structuredClone(payload) }, MAX_STORED_TURN_CACHE)
+      }
+    } catch {
+      invalidateGameReadCaches(gameId, turnNum)
+    }
   }
 
   async function readStoredTurnCached(gameId, turn, game = null) {
     const turnNum = toInt(turn, 0)
     if (!gameId || turnNum <= 0 || typeof tavern.readTurnData !== 'function') return null
-    // saveTurnData 仅在 writeGame 写入本局历史之后才会被调用；空局无需扫描历史楼层
-    if (game && typeof tavern.readGameData === 'function' && !gameHasAnyHistory(game)) {
-      return null
-    }
+    if (game && typeof tavern.readGameData === 'function' && !gameHasAnyHistory(game)) return null
     const cacheKey = `${gameId}:${turnNum}`
     if (storedTurnDataCache.has(cacheKey)) {
       const cached = storedTurnDataCache.get(cacheKey)
@@ -549,20 +381,15 @@ export function apply(ctx) {
     let stored = null
     try {
       const raw = await tavern.readTurnData({ gameId, turn: turnNum })
-      if (raw && toInt(raw.turn, 0) === turnNum && raw.data) {
-        stored = raw
-      }
-    } catch {
-      stored = null
-    }
+      if (raw && toInt(raw.turn, 0) === turnNum && raw.data) stored = raw
+    } catch {}
     rememberBounded(storedTurnDataCache, cacheKey, stored ? structuredClone(stored) : null, MAX_STORED_TURN_CACHE)
     return stored
   }
 
   async function readLiveLatestTurn(gameId) {
     if (!gameId || typeof tavern.getTurnState !== 'function') return 0
-    const now = Date.now()
-    const entry = liveTurnCache.get(gameId)
+    const now = Date.now(), entry = liveTurnCache.get(gameId)
     if (entry) {
       if (entry.inflight) return entry.inflight
       if (now - entry.at < LIVE_TURN_TTL_MS) return entry.turn
@@ -573,41 +400,25 @@ export function apply(ctx) {
         if (st && st.greeting !== true) return Math.max(0, toInt(st.turn, 0))
       } catch {}
       return 0
-    })().then(value => {
-      liveTurnCache.set(gameId, { turn: value, at: Date.now(), inflight: null })
-      return value
-    })
+    })().then(value => { liveTurnCache.set(gameId, { turn: value, at: Date.now(), inflight: null }); return value })
     rememberBounded(liveTurnCache, gameId, { turn: entry ? entry.turn : 0, at: now, inflight }, MAX_GAME_CACHE)
     return inflight
   }
 
   async function readGlobal() {
     if (globalCache) return globalCache
-    let raw = null
-    let readable = false
+    let raw = null, readable = false
     try {
-      if (typeof tavern.readPluginData === 'function') {
-        raw = await tavern.readPluginData()
-        readable = true
-      } else if (typeof tavern.readGameData === 'function') {
-        raw = await tavern.readGameData({ gameId: GLOBAL_GAME_ID })
-        readable = true
-      }
-    } catch {
-      raw = null
-      readable = false
-    }
+      if (typeof tavern.readPluginData === 'function') { raw = await tavern.readPluginData(); readable = true }
+      else if (typeof tavern.readGameData === 'function') { raw = await tavern.readGameData({ gameId: GLOBAL_GAME_ID }); readable = true }
+    } catch { raw = null; readable = false }
     const data = raw && typeof raw === 'object' && raw.data !== undefined ? raw.data : raw
     if (!data || typeof data !== 'object' || !data.settings) {
-      /* 读不到（宿主接口缺失或异常）时只用内存默认值，绝不拿默认值覆盖已存设置：
-         否则任何一次读取失败都会把用户的开关冲回默认，表现为「打开了又自动关闭」 */
-      if (!readable) return normalizeGlobalStore({ settings: DEFAULT_GLOBAL_SETTINGS })
       const fresh = normalizeGlobalStore({ settings: DEFAULT_GLOBAL_SETTINGS })
-      await saveGlobal(fresh)
+      if (readable) await saveGlobal(fresh)
       return fresh
     }
-    globalCache = normalizeGlobalStore(data)
-    return globalCache
+    return (globalCache = normalizeGlobalStore(data))
   }
 
   async function saveGlobal(store) {
@@ -622,71 +433,43 @@ export function apply(ctx) {
 
   async function readGame(gameId, fallbackRule = '2d6') {
     if (!gameId) return normalizeGameState(null, fallbackRule)
-    if (gameStateCache.has(gameId)) {
-      return normalizeGameState(structuredClone(gameStateCache.get(gameId)), fallbackRule)
-    }
-    if (gameReadInflight.has(gameId)) {
-      const shared = await gameReadInflight.get(gameId)
-      return normalizeGameState(structuredClone(shared), fallbackRule)
-    }
+    if (gameStateCache.has(gameId)) return normalizeGameState(structuredClone(gameStateCache.get(gameId)), fallbackRule)
+    if (gameReadInflight.has(gameId)) return normalizeGameState(structuredClone(await gameReadInflight.get(gameId)), fallbackRule)
     const work = (async () => {
-      let raw = null
-      let loaded = false
+      let raw = null, loaded = false
       try {
-        if (typeof tavern.readGameData === 'function') {
-          raw = await tavern.readGameData({ gameId })
-          loaded = true
-        }
-      } catch {
-        raw = null
-      }
+        if (typeof tavern.readGameData === 'function') { raw = await tavern.readGameData({ gameId }); loaded = true }
+      } catch {}
       const normalized = normalizeGameState(raw && raw.data !== undefined ? raw.data : raw, fallbackRule)
       if (loaded) rememberBounded(gameStateCache, gameId, structuredClone(normalized), MAX_GAME_CACHE)
       return normalized
-    })().finally(() => {
-      if (gameReadInflight.get(gameId) === work) gameReadInflight.delete(gameId)
-    })
+    })().finally(() => { if (gameReadInflight.get(gameId) === work) gameReadInflight.delete(gameId) })
     gameReadInflight.set(gameId, work)
-    const result = await work
-    return structuredClone(result)
+    return structuredClone(await work)
   }
 
   async function writeGame(gameId, data) {
     if (!gameId) return data
     const next = { ...data, updatedAt: Date.now() }
     rememberBounded(gameStateCache, gameId, structuredClone(next), MAX_GAME_CACHE)
-    try {
-      if (typeof tavern.saveGameData === 'function') await tavern.saveGameData({ gameId, data: next })
-    } catch {}
+    try { if (typeof tavern.saveGameData === 'function') await tavern.saveGameData({ gameId, data: next }) } catch {}
     return next
   }
-
-  /* 本局 config 只允许覆盖「自动检定开关 / 启用 / 骰制」三项；
-     其余全局检定设置（alwaysRoll 等）不再被本局历史残留值覆盖，否则全局开关会被锁死在旧值 */
-  const GAME_CONFIG_OVERRIDE_KEYS = Object.freeze(['autoCheck', 'enabled', 'rule'])
 
   function effectiveSettings(globalStore, game) {
     const config = game && game.config && typeof game.config === 'object' ? game.config : {}
     const override = {}
-    for (const key of GAME_CONFIG_OVERRIDE_KEYS) {
-      if (config[key] !== undefined) override[key] = config[key]
-    }
-    return sanitizeSettings(
-      { ...(globalStore?.settings || {}), ...override },
-      globalStore?.settings || DEFAULT_GLOBAL_SETTINGS
-    )
+    for (const key of GAME_CONFIG_OVERRIDE_KEYS) { if (config[key] !== undefined) override[key] = config[key] }
+    return sanitizeSettings({ ...(globalStore?.settings || {}), ...override }, globalStore?.settings || DEFAULT_GLOBAL_SETTINGS)
   }
 
-  function profileOf(game, rule) {
-    return normalizeCharacterProfile(game?.characterProfile || {}, normalizeRule(rule))
-  }
+  const profileOf = (game, rule) => normalizeCharacterProfile(game?.characterProfile || {}, normalizeRule(rule))
 
   function buildContextSources(profile, material = null) {
     const src = material?.contextSources || {}
     return {
       playerName: String(src.playerName || profile?.characterName || ''),
-      hasCard: Boolean(src.hasCard),
-      cardName: String(src.cardName || ''),
+      hasCard: Boolean(src.hasCard), cardName: String(src.cardName || ''),
       loreCount: toInt(src.loreCount, 0),
       mvuKeyCount: toInt(src.mvuKeyCount, Array.isArray(profile?.mvuHighlights) ? profile.mvuHighlights.length : 0),
       historyTurns: toInt(src.historyTurns, 0),
@@ -697,39 +480,24 @@ export function apply(ctx) {
   async function readLatestContextAndVars(gameId, currentTurn) {
     const prevTurnNum = Math.max(1, Number(currentTurn) - 1)
     let turnSnap = null
-    try {
-      turnSnap = await tavern.getTurn?.({ gameId, turn: prevTurnNum })
-    } catch {
-      turnSnap = null
-    }
+    try { turnSnap = await tavern.getTurn?.({ gameId, turn: prevTurnNum }) } catch {}
     if (!turnSnap && prevTurnNum > 1) {
-      try {
-        turnSnap = await tavern.getTurn?.({ gameId, turn: 1 })
-      } catch {
-        turnSnap = null
-      }
+      try { turnSnap = await tavern.getTurn?.({ gameId, turn: 1 }) } catch {}
     }
-    return {
-      recentContext: extractContextSnippet(turnSnap),
-      variables: turnSnap?.variables || null
-    }
+    return { recentContext: extractContextSnippet(turnSnap), variables: turnSnap?.variables || null }
   }
 
   async function readDamperContext(gameId, turn) {
     if (typeof tavern.getDamperTurnContext !== 'function') return null
     let raw = null
-    try {
-      raw = await tavern.getDamperTurnContext({ gameId, turn })
-    } catch {
-      raw = null
-    }
+    try { raw = await tavern.getDamperTurnContext({ gameId, turn }) } catch {}
     if (!raw || typeof raw !== 'object') return null
-    const context = raw.answers || raw.ruling || raw.explicitSceneShift !== undefined
-      ? raw
-      : (raw.data && typeof raw.data === 'object' ? raw.data : (raw.context && typeof raw.context === 'object' ? raw.context : raw))
-    if (!context || typeof context !== 'object') return null
-    if (!context.answers && !context.ruling && context.explicitSceneShift === undefined && !context.stateSnapshot) return null
-    return context
+    const context = (raw.answers || raw.ruling || raw.explicitSceneShift !== undefined) ? raw : (raw.data && typeof raw.data === 'object' ? raw.data : (raw.context && typeof raw.context === 'object' ? raw.context : raw))
+    return (context && typeof context === 'object' && (context.answers || context.ruling || context.explicitSceneShift !== undefined || context.stateSnapshot)) ? context : null
+  }
+
+  async function readDamperForTurn(gameId, damperTurn, storyTurn) {
+    return (await readDamperContext(gameId, damperTurn)) || (damperTurn !== storyTurn ? await readDamperContext(gameId, storyTurn) : null)
   }
 
   function trimCache(gameId) {
@@ -738,34 +506,22 @@ export function apply(ctx) {
     let removed = 0
     for (const key of keys) {
       if (removed >= keys.length - MAX_CACHE_ENTRIES) break
-      if (key.startsWith(`${gameId}:`)) {
-        turnCacheByGame.delete(key)
-        removed += 1
-      }
+      if (key.startsWith(`${gameId}:`)) { turnCacheByGame.delete(key); removed += 1 }
     }
   }
 
   function settingsForClient(settings) {
+    const gate = normalizePreSendGateSettings(settings)
+    const multi = normalizeMultiCheckSettings(settings)
     return {
-      enabled: Boolean(settings.enabled),
-      sensitivity: settings.sensitivity,
-      toneBias: settings.toneBias,
-      autoHidden: settings.allowHidden,
-      allowHidden: settings.allowHidden,
-      alwaysRoll: Boolean(settings.alwaysRoll),
-      damperLinkage: settings.damperLinkage,
-      allowHeuristicFallback: Boolean(settings.allowHeuristicFallback),
-      tapeFallbackEnabled: Boolean(settings.tapeFallbackEnabled),
-      autoSuccessEnabled: settings.autoSuccessEnabled !== false,
-      contestEnabled: settings.contestEnabled !== false,
-      revealTiming: settings.revealTiming || 'immediate',
-      animation: settings.animation,
-      preSendPause: Boolean(settings.preSendPause),
-      preSendScope: normalizePreSendGateSettings(settings).scope,
-      preSendWait: normalizePreSendGateSettings(settings).waitSec,
-      multiCheckEnabled: Boolean(settings.multiCheckEnabled),
-      multiCheckMode: normalizeMultiCheckSettings(settings).mode,
-      multiCheckMax: normalizeMultiCheckSettings(settings).maxChecks
+      enabled: Boolean(settings.enabled), sensitivity: settings.sensitivity, toneBias: settings.toneBias,
+      autoHidden: settings.allowHidden, allowHidden: settings.allowHidden, alwaysRoll: Boolean(settings.alwaysRoll),
+      damperLinkage: settings.damperLinkage, allowHeuristicFallback: Boolean(settings.allowHeuristicFallback),
+      tapeFallbackEnabled: Boolean(settings.tapeFallbackEnabled), autoSuccessEnabled: settings.autoSuccessEnabled !== false,
+      contestEnabled: settings.contestEnabled !== false, revealTiming: settings.revealTiming || 'immediate',
+      animation: settings.animation, preSendPause: Boolean(settings.preSendPause),
+      preSendScope: gate.scope, preSendWait: gate.waitSec,
+      multiCheckEnabled: Boolean(settings.multiCheckEnabled), multiCheckMode: multi.mode, multiCheckMax: multi.maxChecks
     }
   }
 
@@ -776,12 +532,8 @@ export function apply(ctx) {
       try {
         const st = await tavern.getTurnState({ gameId })
         const latestStoryTurn = toInt(st?.turn, 0)
-        if (latestStoryTurn > 0 && st?.greeting !== true) {
-          if (st?.settled === false) return latestStoryTurn
-          if (st?.generating === false) return latestStoryTurn
-          if (/<(?:current_body|rewrite_request|turn_extra_request)>/i.test(String(rawInput || ''))) {
-            return latestStoryTurn
-          }
+        if (latestStoryTurn > 0 && st?.greeting !== true && (st?.settled === false || st?.generating === false || /<(?:current_body|rewrite_request|turn_extra_request)>/i.test(String(rawInput || '')))) {
+          return latestStoryTurn
         }
       } catch {}
     }
@@ -792,20 +544,14 @@ export function apply(ctx) {
     const turnNum = toInt(storyTurn, 0)
     if (turnNum <= 0 || !inputHash) return null
     const fromGame = game?.settledRolls?.[String(turnNum)]
-    if (fromGame && fromGame.inputHash === inputHash && fromGame.roll) {
-      return fromGame
-    }
+    if (fromGame && fromGame.inputHash === inputHash && fromGame.roll) return fromGame
     if (typeof tavern.readTurnData === 'function') {
       try {
-        const stored = await tavern.readTurnData({ gameId, turn: turnNum })
-        const data = stored?.data
+        const data = (await tavern.readTurnData({ gameId, turn: turnNum }))?.data
         if (data && data.inputHash === inputHash && data.roll && typeof data.roll === 'object') {
           return {
-            turn: turnNum,
-            input: typeof data.input === 'string' ? data.input : '',
-            inputHash,
-            roll: data.roll,
-            rolls: normalizeRollList(data.rolls?.length ? data.rolls : data.roll),
+            turn: turnNum, input: typeof data.input === 'string' ? data.input : '', inputHash,
+            roll: data.roll, rolls: normalizeRollList(data.rolls?.length ? data.rolls : data.roll),
             judged: data.judged && typeof data.judged === 'object' ? data.judged : null,
             damperUsed: Boolean(data.damperUsed ?? data.roll?.damper),
             rerollCount: Math.max(0, toInt(data.rerollCount, data.roll?.rerollMeta?.count || 0)),
@@ -828,28 +574,20 @@ export function apply(ctx) {
     if (damperUsed && primaryRoll && settings.damperLinkage && typeof tavern.applyDamperDiceShift === 'function') {
       try {
         damperShiftResult = await tavern.applyDamperDiceShift({
-          gameId,
-          turn,
-          tier: effectiveTier,
-          check: list.length > 1 ? `${primaryRoll.check}等${list.length}项` : primaryRoll.check,
-          summary: summaryText
+          gameId, turn, tier: effectiveTier,
+          check: list.length > 1 ? `${primaryRoll.check}等${list.length}项` : primaryRoll.check, summary: summaryText
         })
-      } catch {
-        damperShiftResult = null
-      }
+      } catch {}
     }
     if (primaryRoll && (damperUsed || primaryRoll.damperSync || primaryRoll.damper)) {
       const syncedRuling = damperShiftResult?.ruling || null
       const prevDamper = primaryRoll.damper && typeof primaryRoll.damper === 'object' ? primaryRoll.damper : null
-      const fallbackModifier = prevDamper?.modifier ?? (Number(judged?.edgeBonus) || 0)
       primaryRoll.damper = {
         applied: Boolean(damperShiftResult?.applied ?? prevDamper?.applied ?? true),
         blockedByViolation: Boolean(damperShiftResult?.blockedByViolation ?? prevDamper?.blockedByViolation),
-        modifier: Number(judged?.edgeBonus ?? fallbackModifier) || 0,
+        modifier: Number(judged?.edgeBonus ?? prevDamper?.modifier ?? 0) || 0,
         quota: syncedRuling ? `${syncedRuling.rulingTier} / ${syncedRuling.deltaBudget}` : (prevDamper?.quota || null),
-        quotaLabel: syncedRuling
-          ? `配额:${syncedRuling.deltaBudget}`
-          : (damperShiftResult?.blockedByViolation ? '越权锁定' : (prevDamper?.quotaLabel || '阻尼联动')),
+        quotaLabel: syncedRuling ? `配额:${syncedRuling.deltaBudget}` : (damperShiftResult?.blockedByViolation ? '越权锁定' : (prevDamper?.quotaLabel || '阻尼联动')),
         reason: Array.isArray(primaryRoll.damperSync?.notes) && primaryRoll.damperSync.notes.length
           ? primaryRoll.damperSync.notes.join('；')
           : (judged?.reason || prevDamper?.reason || '')
@@ -858,11 +596,21 @@ export function apply(ctx) {
     return damperShiftResult
   }
 
+  function isGameDisabledFast(gameId) {
+    if (!gameId || !globalCache || !gameStateCache.has(gameId)) return false
+    const cached = gameStateCache.get(gameId)
+    return (cached?.config?.enabled !== undefined ? cached.config.enabled : globalCache.settings?.enabled) === false
+  }
+
+  async function readGameView(gameId, fallbackRule = '2d6') {
+    if (!gameId) return normalizeGameState(null, fallbackRule)
+    return gameStateCache.has(gameId) ? gameStateCache.get(gameId) : await readGame(gameId, fallbackRule)
+  }
+
   async function isAgentDiceToolActive(gameId) {
     if (!gameId || isGameDisabledFast(gameId)) return false
     const globalStore = await readGlobal()
-    const game = await readGameView(gameId, globalStore.settings.rule)
-    const settings = effectiveSettings(globalStore, game)
+    const settings = effectiveSettings(globalStore, await readGameView(gameId, globalStore.settings.rule))
     const multiCfg = normalizeMultiCheckSettings(settings)
     return Boolean(settings.enabled && settings.autoCheck && multiCfg.enabled && multiCfg.mode === 'agent-tool')
   }
@@ -870,9 +618,7 @@ export function apply(ctx) {
   const executeAgentRoll = async (args = {}, execCtx = {}) => {
     const gameId = String(execCtx?.agent?.session?.id || args?.gameId || lastActiveGameId || '').trim()
     if (!gameId) throw new Error('无法定位当前对话会话')
-    if (!await isAgentDiceToolActive(gameId)) {
-      throw new Error('当前对话未开启「单回合多判定 · Agent 实时真骰工具」')
-    }
+    if (!await isAgentDiceToolActive(gameId)) throw new Error('当前对话未开启「单回合多判定 · Agent 实时真骰工具」')
     const globalStore = await readGlobal()
     const game = await readGame(gameId, globalStore.settings.rule)
     const settings = effectiveSettings(globalStore, game)
@@ -884,27 +630,11 @@ export function apply(ctx) {
     const storyTurn = pending?.turn || (await readLiveLatestTurn(gameId)) || (toInt(game.lastTurn, 0) + 1)
     if (!pending || Number(pending.turn) !== Number(storyTurn)) {
       pending = {
-        gameId,
-        turn: storyTurn,
-        rawTurn: storyTurn,
-        input: '',
-        inputHash: '',
-        injection: '',
-        roll: null,
-        rolls: [],
-        judged: null,
-        fateTape: null,
-        encounterRoll: null,
-        revealTiming: settings.revealTiming || 'immediate',
-        damperUsed: false,
-        damperShiftResult: null,
-        rerollCount: 0,
-        forceReroll: false,
-        setupRequiredReason: '',
-        settings,
-        characterProfile: profile,
-        animation: settings.animation,
-        createdAt: Date.now()
+        gameId, turn: storyTurn, rawTurn: storyTurn, input: '', inputHash: '', injection: '',
+        roll: null, rolls: [], judged: null, fateTape: null, encounterRoll: null,
+        revealTiming: settings.revealTiming || 'immediate', damperUsed: false, damperShiftResult: null,
+        rerollCount: 0, forceReroll: false, setupRequiredReason: '', settings, characterProfile: profile,
+        animation: settings.animation, createdAt: Date.now()
       }
       pendingByGame.set(gameId, pending)
     }
@@ -912,11 +642,9 @@ export function apply(ctx) {
     const existingRolls = normalizeRollList(pending)
     if (existingRolls.length >= multiCfg.maxChecks) {
       return JSON.stringify({
-        ok: false,
-        code: 'MAX_CHECKS_REACHED',
+        ok: false, code: 'MAX_CHECKS_REACHED',
         message: `本回合已达到最多 ${multiCfg.maxChecks} 次检定上限，请勿再掷骰，直接顺畅收束剧情。`,
-        used: existingRolls.length,
-        max: multiCfg.maxChecks
+        used: existingRolls.length, max: multiCfg.maxChecks
       })
     }
 
@@ -925,105 +653,47 @@ export function apply(ctx) {
 
     const domainKey = String(args?.domain || args?.skill || '').trim()
     const resolvedDomain = resolveDomainChoice(profile, domainKey)
-    const effectiveCap = resolveEffectiveCapability({
-      profileDomain: resolvedDomain,
-      capability: null,
-      fallbackSkillBonus: 0,
-      rule: activeRule
-    })
+    const effectiveCap = resolveEffectiveCapability({ profileDomain: resolvedDomain, capability: null, fallbackSkillBonus: 0, rule: activeRule })
     const requestedDiff = normalizeDifficulty(args?.difficulty || 'moderate')
-    // 反讨好护栏：若无明确说明极易，限制 Agent 自填的最低难度不低于 easy
     const safeDiff = requestedDiff === 'trivial' && existingRolls.length > 0 ? 'easy' : requestedDiff
     const category = resolvedDomain?.category || 'physical'
-    const checkName = (resolvedDomain?.kind === 'domain' ? resolvedDomain.name : '')
-      || resolvedDomain?.name
-      || String(args?.check || domainKey || '突发行动').replace(/检定$/, '').slice(0, 16)
-      || '突发行动'
-    const skillId = resolvedDomain?.kind === 'trait'
-      ? String(resolvedDomain.trait.id)
-      : (resolvedDomain?.kind === 'domain' ? domainKey : 'general')
+    const checkName = (resolvedDomain?.kind === 'domain' ? resolvedDomain.name : '') || resolvedDomain?.name || String(args?.check || domainKey || '突发行动').replace(/检定$/, '').slice(0, 16) || '突发行动'
+    const skillId = resolvedDomain?.kind === 'trait' ? String(resolvedDomain.trait.id) : (resolvedDomain?.kind === 'domain' ? domainKey : 'general')
     const hidden = Boolean(settings.allowHidden && (args?.hidden === true || resolvedDomain?.hidden || category === 'insight'))
-    const checkType = settings.contestEnabled !== false && !hidden && args?.checkType === 'contest'
-      ? 'contest'
-      : 'normal'
     const toneBonus = TONE_BIAS_BONUS[settings.toneBias] || 0
 
     const nextRoll = rollCheck({
-      rule: activeRule,
-      checkType,
-      allowAutoSuccess: settings.autoSuccessEnabled !== false,
-      skillId,
-      skillName: checkName,
-      check: checkName,
-      skillBonus: effectiveCap.bonus,
-      difficulty: safeDiff,
-      modifier: toneBonus,
-      hidden,
+      rule: activeRule, checkType: settings.contestEnabled !== false && !hidden && args?.checkType === 'contest' ? 'contest' : 'normal',
+      allowAutoSuccess: settings.autoSuccessEnabled !== false, skillId, skillName: checkName, check: checkName,
+      skillBonus: effectiveCap.bonus, difficulty: safeDiff, modifier: toneBonus, hidden,
       rivalName: typeof args?.rivalName === 'string' ? args.rivalName : undefined,
-      attempt,
-      reason: `Agent 实时真骰 #${existingRolls.length + 1}`,
-      stakes: '按真骰五档裁定实时兑现后续剧情'
+      attempt, reason: `Agent 实时真骰 #${existingRolls.length + 1}`, stakes: '按真骰五档裁定实时兑现后续剧情'
     })
-    nextRoll.index = existingRolls.length + 1
-    nextRoll.sourceKind = 'agent-tool'
-    nextRoll.judgeSource = 'agent-tool'
-    nextRoll.modifierBreakdown = {
-      skillBonus: effectiveCap.bonus,
-      capabilityBreakdown: {
-        baseTraitTier: effectiveCap.baseTraitTier,
-        baseTraitBonus: effectiveCap.baseTraitBonus,
-        tempStateBonus: effectiveCap.tempStateBonus
-      },
-      edgeBonus: 0,
-      varModifier: 0,
-      matchedVars: [],
-      toneBonus,
-      resistanceFactors: []
-    }
+    Object.assign(nextRoll, {
+      index: existingRolls.length + 1, sourceKind: 'agent-tool', judgeSource: 'agent-tool',
+      modifierBreakdown: {
+        skillBonus: effectiveCap.bonus,
+        capabilityBreakdown: { baseTraitTier: effectiveCap.baseTraitTier, baseTraitBonus: effectiveCap.baseTraitBonus, tempStateBonus: effectiveCap.tempStateBonus },
+        edgeBonus: 0, varModifier: 0, matchedVars: [], toneBonus, resistanceFactors: []
+      }
+    })
 
     const nextRolls = [...existingRolls, nextRoll]
     pending.rolls = nextRolls
     if (!pending.roll) pending.roll = nextRolls[0]
 
-    await tavern.publishState?.({
-      gameId,
-      name: 'live-roll',
-      data: {
-        id: `${storyTurn}-${nextRoll.rolledAt}-tool-${nextRolls.length}`,
-        turn: storyTurn,
-        kind: 'check',
-        roll: nextRoll,
-        rolls: nextRolls,
-        revealTiming: settings.revealTiming || 'immediate',
-        animation: settings.animation,
-        emittedAt: Date.now()
-      }
-    }).catch(() => {})
-    await tavern.publishState?.({
-      gameId,
-      name: 'turn-check',
-      data: { turn: storyTurn, at: Date.now(), hasRoll: true, count: nextRolls.length, streaming: true }
-    }).catch(() => {})
+    await publish(gameId, 'live-roll', {
+      id: `${storyTurn}-${nextRoll.rolledAt}-tool-${nextRolls.length}`, turn: storyTurn, kind: 'check',
+      roll: nextRoll, rolls: nextRolls, revealTiming: settings.revealTiming || 'immediate', animation: settings.animation, emittedAt: Date.now()
+    })
+    await publish(gameId, 'turn-check', { turn: storyTurn, at: Date.now(), hasRoll: true, count: nextRolls.length, streaming: true })
 
     return JSON.stringify({
-      ok: true,
-      index: nextRoll.index,
-      totalUsed: nextRolls.length,
-      maxChecks: multiCfg.maxChecks,
-      check: nextRoll.check,
-      attempt: nextRoll.attempt,
-      rule: nextRoll.rule,
-      difficulty: nextRoll.difficulty,
-      difficultyLabel: nextRoll.difficultyLabel,
-      dice: nextRoll.dice,
-      skillBonus: nextRoll.skillBonus,
-      total: nextRoll.total,
-      target: nextRoll.target,
-      tier: nextRoll.tier,
-      tierLabel: nextRoll.tierLabel,
-      hidden: nextRoll.hidden,
-      contest: nextRoll.contest || null,
-      guidance: buildTurnInjection(nextRoll)
+      ok: true, index: nextRoll.index, totalUsed: nextRolls.length, maxChecks: multiCfg.maxChecks,
+      check: nextRoll.check, attempt: nextRoll.attempt, rule: nextRoll.rule, difficulty: nextRoll.difficulty,
+      difficultyLabel: nextRoll.difficultyLabel, dice: nextRoll.dice, skillBonus: nextRoll.skillBonus,
+      total: nextRoll.total, target: nextRoll.target, tier: nextRoll.tier, tierLabel: nextRoll.tierLabel,
+      hidden: nextRoll.hidden, contest: nextRoll.contest || null, guidance: buildTurnInjection(nextRoll)
     })
   }
 
@@ -1031,9 +701,7 @@ export function apply(ctx) {
     name: AGENT_DICE_TOOL_NAME,
     description: '在叙事展开中为额外的独立高风险行动或突发次生判定（陷阱、伏兵、二次交锋等）实时投掷密码学真骰并返回五档裁定。',
     parameters: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['attempt'],
+      type: 'object', additionalProperties: false, required: ['attempt'],
       properties: {
         attempt: { type: 'string', description: '本次需要裁定的具体行动或应对（不超过 40 字）' },
         domain: { type: 'string', description: '最贴合的能力名或通用能力域（如 潜行/察觉/说服/体魄/技艺/意志）' },
@@ -1049,9 +717,7 @@ export function apply(ctx) {
     async instruction({ gameId } = {}) {
       if (!await isAgentDiceToolActive(gameId)) return ''
       const globalStore = await readGlobal()
-      const game = await readGameView(gameId, globalStore.settings.rule)
-      const settings = effectiveSettings(globalStore, game)
-      const multiCfg = normalizeMultiCheckSettings(settings)
+      const multiCfg = normalizeMultiCheckSettings(effectiveSettings(globalStore, await readGameView(gameId, globalStore.settings.rule)))
       return [
         `【命运之骰 · Agent 实时真骰工具（${AGENT_DICE_TOOL_NAME}）】`,
         `- 本轮主行动已由系统发前裁定（若存在）；仅当玩家输入还包含其他独立高风险行动，或剧情展开中突发陷阱、伏兵、二次对抗等不确定风险时，调用 ${AGENT_DICE_TOOL_NAME} 现掷密码学真骰。`,
@@ -1059,11 +725,7 @@ export function apply(ctx) {
         '- 必须严格按工具返回的五档裁定（大成功/成功/代价成功/失败/大失败）续写剧情，严禁篡改结果或在正文写出骰点数字与规则字眼。'
       ].join('\n')
     },
-    when: async ({ agent, signal } = {}) => {
-      if (signal?.aborted) return false
-      const active = await isAgentDiceToolActive(agent?.session?.id).catch(() => false)
-      return !signal?.aborted && active
-    }
+    when: async ({ agent, signal } = {}) => !signal?.aborted && Boolean(await isAgentDiceToolActive(agent?.session?.id).catch(() => false)) && !signal?.aborted
   }
 
   function registerLegacyAgentDiceTool(tools) {
@@ -1071,38 +733,23 @@ export function apply(ctx) {
     const disposers = []
     if (typeof tavern.toolModes === 'function') {
       try {
-        const offScope = tavern.toolModes({
-          name: agentDiceToolSpec.name,
-          modes: agentDiceToolSpec.modes,
-          instruction: agentDiceToolSpec.instruction
-        })
-        if (typeof offScope === 'function') disposers.push(offScope)
+        const off = tavern.toolModes({ name: agentDiceToolSpec.name, modes: agentDiceToolSpec.modes, instruction: agentDiceToolSpec.instruction })
+        if (typeof off === 'function') disposers.push(off)
       } catch {}
     }
     try {
-      const offTool = tools.register({
-        name: agentDiceToolSpec.name,
-        description: agentDiceToolSpec.description,
-        parameters: agentDiceToolSpec.parameters,
-        output: agentDiceToolSpec.output,
-        execute: agentDiceToolSpec.execute
-      }, { when: agentDiceToolSpec.when })
-      if (typeof offTool === 'function') disposers.push(offTool)
+      const { name: n, description, parameters, output, execute, when } = agentDiceToolSpec
+      const off = tools.register({ name: n, description, parameters, output, execute }, { when })
+      if (typeof off === 'function') disposers.push(off)
     } catch {}
-    return () => {
-      for (const off of disposers) {
-        try { off() } catch {}
-      }
-    }
+    return () => { for (const off of disposers) { try { off() } catch {} } }
   }
 
   if (typeof tavern.registerTool === 'function') {
     try {
       tavern.registerTool(agentDiceToolSpec)
       agentToolRegistered = true
-      if (typeof ctx?.effect === 'function') {
-        ctx.effect(() => () => { agentToolRegistered = false })
-      }
+      ctx?.effect?.(() => () => { agentToolRegistered = false })
     } catch {}
   } else if (typeof ctx?.inject === 'function') {
     try {
@@ -1110,15 +757,8 @@ export function apply(ctx) {
         const tools = scoped?.tools || null
         const off = registerLegacyAgentDiceTool(tools)
         agentToolRegistered = Boolean(tools && typeof tools.register === 'function')
-        const cleanup = () => {
-          if (typeof off === 'function') {
-            try { off() } catch {}
-          }
-          agentToolRegistered = false
-        }
-        if (typeof scoped?.effect === 'function') {
-          scoped.effect(() => cleanup)
-        }
+        const cleanup = () => { if (typeof off === 'function') try { off() } catch {}; agentToolRegistered = false }
+        scoped?.effect?.(() => cleanup)
         return cleanup
       })
     } catch {}
@@ -1127,10 +767,7 @@ export function apply(ctx) {
     agentToolRegistered = true
   }
 
-  /**
-   * 核心回合检定闭环：合并阻尼器单趟裁定 / 四源独立判定 → 真骰（含单回合多判定 1/2/3 模式）→ 配额反向同步 → 注入文本。
-   * 同一楼层 turn 且玩家输入 inputHash 未变时，重新生成正文强制复用首次已结算的真骰结果并重新同步阻尼器配额。
-   */
+  /** 核心回合检定闭环：合并阻尼器单趟裁定 / 四源独立判定 → 真骰 → 配额反向同步 → 注入文本。 */
   async function computeTurn({ gameId, turn, storyTurn: explicitStoryTurn = 0, input, overrideSettings = null, force = false, rerollMode = null } = {}) {
     const cleanInput = extractActionInput(input)
     if (gameId) lastActiveGameId = gameId
@@ -1138,12 +775,9 @@ export function apply(ctx) {
 
     const globalStore = await readGlobal()
     const game = await readGame(gameId, globalStore.settings.rule)
-    const settings = sanitizeSettings(
-      { ...effectiveSettings(globalStore, game), ...(overrideSettings || {}) },
-      globalStore.settings
-    )
+    const settings = sanitizeSettings({ ...effectiveSettings(globalStore, game), ...(overrideSettings || {}) }, globalStore.settings)
     if (!settings.enabled || !settings.autoCheck) {
-      await tavern.publishState?.({ gameId, name: 'live-roll', data: null }).catch(() => {})
+      await publish(gameId, 'live-roll', null)
       return { skipped: 'disabled', injection: '' }
     }
 
@@ -1151,10 +785,7 @@ export function apply(ctx) {
     const storyTurn = await resolveStoryTurn(gameId, turn, explicitStoryTurn, input)
     const inputHash = hashText(cleanInput)
     const cacheKey = `${gameId}:${storyTurn}:${settingsCacheSignature(settings)}:${inputHash}`
-    if (!force) {
-      const cached = turnCacheByGame.get(cacheKey)
-      if (cached) return cached
-    }
+    if (!force && turnCacheByGame.has(cacheKey)) return turnCacheByGame.get(cacheKey)
 
     const activeRule = normalizeRule(settings.rule)
     const characterProfile = profileOf(game, activeRule)
@@ -1163,135 +794,60 @@ export function apply(ctx) {
       const lockedSettled = (await findLockedSettledRoll(game, gameId, storyTurn, inputHash))
         || (damperTurn > 0 && damperTurn !== storyTurn ? await findLockedSettledRoll(game, gameId, damperTurn, inputHash) : null)
       if (lockedSettled?.roll) {
-        const reusedRolls = normalizeRollList(lockedSettled.rolls?.length ? lockedSettled.rolls : lockedSettled.roll)
-          .map(item => {
-            const copy = structuredClone(item)
-            copy.reusedOnRegenerate = true
-            return copy
-          })
+        const reusedRolls = normalizeRollList(lockedSettled.rolls?.length ? lockedSettled.rolls : lockedSettled.roll).map(item => ({ ...structuredClone(item), reusedOnRegenerate: true }))
         const reusedRoll = reusedRolls[0]
         const reusedJudged = lockedSettled.judged ? structuredClone(lockedSettled.judged) : null
         let reusedDamperUsed = false
         if (settings.damperLinkage) {
-          const damperContext = (await readDamperContext(gameId, damperTurn))
-            || (damperTurn !== storyTurn ? await readDamperContext(gameId, storyTurn) : null)
-          if (damperContext) {
-            const bypassedCode = damperContext.outcome?.status === 'bypassed' ? String(damperContext.outcome.code || '') : ''
-            const unconfiguredDamper = bypassedCode === 'DAMPER_NO_KEY' || bypassedCode === 'DAMPER_INVALID_CONFIG' || bypassedCode === 'DAMPER_AUTH_ERROR'
-            if (!unconfiguredDamper || settings.allowHeuristicFallback) {
-              reusedDamperUsed = true
-            }
-          } else if (lockedSettled.damperUsed || reusedRoll.damper) {
-            reusedDamperUsed = true
-          }
+          const damperContext = await readDamperForTurn(gameId, damperTurn, storyTurn)
+          if (damperContext) reusedDamperUsed = !isUnconfiguredDamper(damperContext) || settings.allowHeuristicFallback
+          else if (lockedSettled.damperUsed || reusedRoll.damper) reusedDamperUsed = true
         }
-        const damperShiftResult = await syncDamperQuotaWithRoll({
-          gameId,
-          turn: damperTurn || storyTurn,
-          roll: reusedRoll,
-          rolls: reusedRolls,
-          judged: reusedJudged,
-          damperUsed: reusedDamperUsed,
-          settings
-        })
-        const injection = buildMultiTurnInjection(reusedRolls)
+        const damperShiftResult = await syncDamperQuotaWithRoll({ gameId, turn: damperTurn || storyTurn, roll: reusedRoll, rolls: reusedRolls, judged: reusedJudged, damperUsed: reusedDamperUsed, settings })
         const reusedRecord = {
-          gameId,
-          turn: storyTurn,
-          rawTurn: damperTurn,
-          input: cleanInput,
-          inputHash,
-          injection,
-          roll: reusedRoll,
-          rolls: reusedRolls,
-          judged: reusedJudged,
-          damperUsed: reusedDamperUsed,
-          damperShiftResult,
-          reusedSettled: true,
+          gameId, turn: storyTurn, rawTurn: damperTurn, input: cleanInput, inputHash,
+          injection: buildMultiTurnInjection(reusedRolls), roll: reusedRoll, rolls: reusedRolls, judged: reusedJudged,
+          damperUsed: reusedDamperUsed, damperShiftResult, reusedSettled: true,
           rerollCount: Math.max(toInt(lockedSettled.rerollCount, 0), toInt(reusedRoll.rerollMeta?.count, 0)),
-          preSendHandled: Boolean(lockedSettled.preSendHandled),
-          settings,
-          characterProfile,
-          animation: settings.animation,
-          createdAt: Date.now()
+          preSendHandled: Boolean(lockedSettled.preSendHandled), settings, characterProfile, animation: settings.animation, createdAt: Date.now()
         }
-        turnCacheByGame.set(cacheKey, reusedRecord)
-        trimCache(gameId)
-        pendingByGame.set(gameId, reusedRecord)
-        await tavern.publishState?.({
-          gameId,
-          name: 'live-roll',
-          data: {
-            id: `${storyTurn}-${reusedRoll.rolledAt}-reused-${reusedRecord.createdAt}`,
-            turn: storyTurn,
-            kind: 'check',
-            roll: reusedRoll,
-            rolls: reusedRolls,
-            reused: true,
-            animation: settings.animation,
-            emittedAt: Date.now()
-          }
-        }).catch(() => {})
-        await tavern.publishState?.({
-          gameId,
-          name: 'turn-check',
-          data: { turn: storyTurn, at: Date.now(), hasRoll: true, count: reusedRolls.length, reused: true, streaming: true }
-        }).catch(() => {})
+        turnCacheByGame.set(cacheKey, reusedRecord); trimCache(gameId); pendingByGame.set(gameId, reusedRecord)
+        await publish(gameId, 'live-roll', { id: `${storyTurn}-${reusedRoll.rolledAt}-reused-${reusedRecord.createdAt}`, turn: storyTurn, kind: 'check', roll: reusedRoll, rolls: reusedRolls, reused: true, animation: settings.animation, emittedAt: Date.now() })
+        await publish(gameId, 'turn-check', { turn: storyTurn, at: Date.now(), hasRoll: true, count: reusedRolls.length, reused: true, streaming: true })
         return reusedRecord
       }
     }
 
     const { recentContext, variables } = await readLatestContextAndVars(gameId, storyTurn)
     const mvuNow = summarizeMvuVariables(variables)
-    if (mvuNow.highlights?.length && !characterProfile.mvuHighlights?.length) {
-      characterProfile.mvuHighlights = mvuNow.highlights.slice(0, 12)
-    }
+    if (mvuNow.highlights?.length && !characterProfile.mvuHighlights?.length) characterProfile.mvuHighlights = mvuNow.highlights.slice(0, 12)
 
-    let judged = null
-    let damperUsed = false
-    let setupRequiredReason = ''
-    let fateTape = null
-
+    let judged = null, damperUsed = false, setupRequiredReason = '', fateTape = null
     if (settings.damperLinkage) {
-      const damperContext = (await readDamperContext(gameId, damperTurn))
-        || (damperTurn !== storyTurn ? await readDamperContext(gameId, storyTurn) : null)
+      const damperContext = await readDamperForTurn(gameId, damperTurn, storyTurn)
       if (damperContext) {
-        const bypassedCode = damperContext.outcome?.status === 'bypassed' ? String(damperContext.outcome.code || '') : ''
-        const unconfiguredDamper = bypassedCode === 'DAMPER_NO_KEY' || bypassedCode === 'DAMPER_INVALID_CONFIG' || bypassedCode === 'DAMPER_AUTH_ERROR'
-        if (unconfiguredDamper && !settings.allowHeuristicFallback && !settings.tapeFallbackEnabled) {
-          setupRequiredReason = bypassedCode
-        } else if (!unconfiguredDamper || settings.allowHeuristicFallback) {
+        const unconfiguredCode = isUnconfiguredDamper(damperContext)
+        if (unconfiguredCode && !settings.allowHeuristicFallback && !settings.tapeFallbackEnabled) {
+          setupRequiredReason = unconfiguredCode
+        } else if (!unconfiguredCode || settings.allowHeuristicFallback) {
           damperUsed = true
-          judged = resolveCheckFromDamperContext({
-            damperContext,
-            input: cleanInput,
-            profile: characterProfile,
-            rule: activeRule,
-            sensitivity: settings.sensitivity,
-            allowHidden: settings.allowHidden,
-            damperLinkage: settings.damperLinkage
-          })
+          judged = resolveCheckFromDamperContext({ damperContext, input: cleanInput, profile: characterProfile, rule: activeRule, sensitivity: settings.sensitivity, allowHidden: settings.allowHidden, damperLinkage: settings.damperLinkage })
         }
       }
     }
 
     const multiCfg = normalizeMultiCheckSettings(settings)
-    // 方案 1（发前条件拆解）作为发前底座融入全部三种模式：
-    // decompose 仅发前拆解；agent-tool / hybrid-tape 在发前拆解后把剩余配额留给生成中的突发判定
     const wantMultiDecompose = Boolean(multiCfg.enabled && !rerollMode)
     let characterMaterialForDecompose = ''
 
     if (!damperUsed && !setupRequiredReason) {
-      let judgeReady = false
-      let judgeReason = 'NOT_CONFIGURED'
+      let judgeReady = false, judgeReason = 'NOT_CONFIGURED'
       if (tavern?.capabilities?.decisionJudge && typeof tavern.decisionJudgeStatus === 'function') {
         try {
           const st = await tavern.decisionJudgeStatus()
           judgeReady = Boolean(st?.available)
           if (!judgeReady && st?.reason) judgeReason = String(st.reason)
-        } catch {
-          judgeReady = false
-        }
+        } catch {}
       }
       if (!judgeReady && !settings.allowHeuristicFallback) {
         if (settings.tapeFallbackEnabled) {
@@ -1302,322 +858,137 @@ export function apply(ctx) {
         }
       } else {
         const material = await collectCharacterMaterial({ tavern, gameId, turn: storyTurn }).catch(() => null)
-        const characterMaterial = buildProfileDigest(
-          characterProfile,
-          [
-            material?.promptDigest || '',
-            mvuNow.summary ? `【MVU 实时状态】${mvuNow.summary}` : ''
-          ].filter(Boolean).join('\n')
-        )
-        characterMaterialForDecompose = characterMaterial
+        characterMaterialForDecompose = buildProfileDigest(characterProfile, [material?.promptDigest || '', mvuNow.summary ? `【MVU 实时状态】${mvuNow.summary}` : ''].filter(Boolean).join('\n'))
         judged = await judgeActionDifficulty({
-          tavern,
-          gameId,
-          input: cleanInput,
-          recentContext,
-          characterMaterial,
-          profile: characterProfile,
-          rule: activeRule,
-          sensitivity: settings.sensitivity,
-          allowHidden: settings.allowHidden,
-          multiCheckDecompose: wantMultiDecompose,
-          timeoutMs: 2500
+          tavern, gameId, input: cleanInput, recentContext, characterMaterial: characterMaterialForDecompose,
+          profile: characterProfile, rule: activeRule, sensitivity: settings.sensitivity, allowHidden: settings.allowHidden,
+          multiCheckDecompose: wantMultiDecompose, timeoutMs: 2500
         })
       }
     }
 
-    // 「每轮必检定」：AI 判为低不确定性时也强制投骰（场景切换/越权拦截仍然跳过）
     if ((settings.alwaysRoll || rerollMode) && judged && judged.shouldRoll !== true) {
-      const hardSkip = judged.damperSync?.skipped === 'scene-shift' || judged.damperSync?.blockedByViolation === true
-      if (!hardSkip) {
-        judged = {
-          ...judged,
-          shouldRoll: true,
-          reason: rerollMode
-            ? `${judged.reason || ''}`.trim()
-            : `${judged.reason || ''}（每轮必检定：已强制投骰）`.trim()
-        }
+      if (judged.damperSync?.skipped !== 'scene-shift' && judged.damperSync?.blockedByViolation !== true) {
+        judged = { ...judged, shouldRoll: true, reason: (rerollMode ? `${judged.reason || ''}` : `${judged.reason || ''}（每轮必检定：已强制投骰）`).trim() }
       }
     }
 
-    let roll = null
-    let rolls = []
-    let hybridTape = null
+    let roll = null, rolls = [], hybridTape = null
     if (judged?.shouldRoll) {
       const toneBonus = TONE_BIAS_BONUS[settings.toneBias] || 0
       const edgeBonus = Number(judged.edgeBonus) || 0
       const skillBonus = Number(judged.skillBonus) || 0
       const resistanceFactors = [
         ...(Array.isArray(judged.resistanceFactors) ? judged.resistanceFactors : []),
-        ...(Array.isArray(mvuNow.environmentCues)
-          ? mvuNow.environmentCues.map(c => ({ label: c.label, delta: '场景', source: c.source }))
-          : [])
+        ...(Array.isArray(mvuNow.environmentCues) ? mvuNow.environmentCues.map(c => ({ label: c.label, delta: '场景', source: c.source })) : [])
       ]
       if (toneBonus > 0) resistanceFactors.push({ label: '英雄基调', delta: `+${toneBonus}`, source: 'tone' })
       else if (toneBonus < 0) resistanceFactors.push({ label: '严苛基调', delta: `${toneBonus}`, source: 'tone' })
 
-      // 方案 1（发前条件拆解）：仅在门控识别到多动作（或本地启发式兜底）时拆解 2~maxChecks 项子检定
       let decomposedItems = []
       if (wantMultiDecompose && (judged.multiCheckNeeded === true || judged.source === 'heuristic')) {
         decomposedItems = await decomposeMultiChecks({
-          llm: runtimeLlm,
-          tavern,
-          gameId,
-          input: cleanInput,
-          recentContext,
+          llm: runtimeLlm, tavern, gameId, input: cleanInput, recentContext,
           characterMaterial: characterMaterialForDecompose || buildProfileDigest(characterProfile),
-          profile: characterProfile,
-          rule: activeRule,
-          sensitivity: settings.sensitivity,
-          allowHidden: settings.allowHidden,
-          maxChecks: multiCfg.maxChecks,
-          primaryJudged: judged
+          profile: characterProfile, rule: activeRule, sensitivity: settings.sensitivity,
+          allowHidden: settings.allowHidden, maxChecks: multiCfg.maxChecks, primaryJudged: judged
         }).catch(() => [])
       }
 
+      const matchedVars = mvuNow.highlights?.slice(0, 4).map(h => ({ label: h.key, value: h.value })) || []
       if (decomposedItems.length >= 2) {
         rolls = decomposedItems.map((sub, idx) => {
-          const subCheckType = settings.contestEnabled !== false && sub.checkType === 'contest' && !sub.hidden
-            ? 'contest'
-            : 'normal'
           const subEdge = idx === 0 ? edgeBonus : 0
           const subRoll = rollCheck({
-            rule: activeRule,
-            checkType: subCheckType,
-            allowAutoSuccess: settings.autoSuccessEnabled !== false,
-            forceRoll: false,
-            skillId: sub.skillId,
-            skillName: sub.skillName || sub.check,
-            check: sub.check,
-            skillBonus: Number(sub.skillBonus) || 0,
-            difficulty: normalizeDifficulty(sub.difficulty),
-            modifier: subEdge + toneBonus,
-            hidden: Boolean(sub.hidden),
-            attempt: sub.attempt || cleanInput.slice(0, 120),
-            reason: sub.reason,
-            stakes: '成功推动预期进展；失败产生真实阻力与新变化'
+            rule: activeRule, checkType: settings.contestEnabled !== false && sub.checkType === 'contest' && !sub.hidden ? 'contest' : 'normal',
+            allowAutoSuccess: settings.autoSuccessEnabled !== false, forceRoll: false,
+            skillId: sub.skillId, skillName: sub.skillName || sub.check, check: sub.check,
+            skillBonus: Number(sub.skillBonus) || 0, difficulty: normalizeDifficulty(sub.difficulty),
+            modifier: subEdge + toneBonus, hidden: Boolean(sub.hidden),
+            attempt: sub.attempt || cleanInput.slice(0, 120), reason: sub.reason, stakes: '成功推动预期进展；失败产生真实阻力与新变化'
           })
-          subRoll.index = idx + 1
-          subRoll.sourceKind = 'decomposed'
-          if (sub.dependsOn) subRoll.dependsOn = sub.dependsOn
-          subRoll.resistanceFactors = idx === 0 ? resistanceFactors.slice(0, 6) : []
-          subRoll.modifierBreakdown = {
-            skillBonus: Number(sub.skillBonus) || 0,
-            capabilityBreakdown: sub.capabilityBreakdown || null,
-            edgeBonus: subEdge,
-            varModifier: 0,
-            matchedVars: idx === 0 ? (mvuNow.highlights?.slice(0, 4).map(h => ({ label: h.key, value: h.value })) || []) : [],
-            toneBonus,
-            resistanceFactors: subRoll.resistanceFactors
-          }
-          subRoll.judgeSource = sub.source || 'multi-decompose'
-          subRoll.judgeTier = judged.judgeTier || null
-          subRoll.damperSync = idx === 0 ? (judged.damperSync || null) : null
+          const factors = idx === 0 ? resistanceFactors.slice(0, 6) : []
+          Object.assign(subRoll, {
+            index: idx + 1, sourceKind: 'decomposed', ...(sub.dependsOn ? { dependsOn: sub.dependsOn } : {}),
+            resistanceFactors: factors,
+            modifierBreakdown: { skillBonus: Number(sub.skillBonus) || 0, capabilityBreakdown: sub.capabilityBreakdown || null, edgeBonus: subEdge, varModifier: 0, matchedVars: idx === 0 ? matchedVars : [], toneBonus, resistanceFactors: factors },
+            judgeSource: sub.source || 'multi-decompose', judgeTier: judged.judgeTier || null, damperSync: idx === 0 ? (judged.damperSync || null) : null
+          })
           return subRoll
         })
         roll = rolls[0]
       } else {
-        const checkType = settings.contestEnabled !== false && judged.checkType === 'contest' && !judged.hidden
-          ? 'contest'
-          : 'normal'
-
         roll = rollCheck({
-          rule: activeRule,
-          checkType,
-          allowAutoSuccess: settings.autoSuccessEnabled !== false && !rerollMode,
-          forceRoll: Boolean(rerollMode),
-          skillId: judged.skillId,
-          skillName: judged.skillName || judged.check,
-          check: judged.check,
-          skillBonus,
-          difficulty: normalizeDifficulty(judged.difficulty),
-          modifier: edgeBonus + toneBonus,
-          hidden: Boolean(judged.hidden),
-          attempt: cleanInput.slice(0, 120),
-          reason: judged.reason,
-          stakes: '成功推动预期进展；失败产生真实阻力与新变化'
+          rule: activeRule, checkType: settings.contestEnabled !== false && judged.checkType === 'contest' && !judged.hidden ? 'contest' : 'normal',
+          allowAutoSuccess: settings.autoSuccessEnabled !== false && !rerollMode, forceRoll: Boolean(rerollMode),
+          skillId: judged.skillId, skillName: judged.skillName || judged.check, check: judged.check, skillBonus,
+          difficulty: normalizeDifficulty(judged.difficulty), modifier: edgeBonus + toneBonus, hidden: Boolean(judged.hidden),
+          attempt: cleanInput.slice(0, 120), reason: judged.reason, stakes: '成功推动预期进展；失败产生真实阻力与新变化'
         })
-        roll.index = 1
-        roll.sourceKind = 'primary'
-        roll.resistanceFactors = resistanceFactors.slice(0, 6)
-        roll.modifierBreakdown = {
-          skillBonus,
-          capabilityBreakdown: judged.capabilityBreakdown || null,
-          edgeBonus,
-          varModifier: 0,
-          matchedVars: mvuNow.highlights?.slice(0, 4).map(h => ({ label: h.key, value: h.value })) || [],
-          toneBonus,
-          resistanceFactors: roll.resistanceFactors
-        }
-        roll.judgeSource = judged.source || 'heuristic'
-        roll.judgeTier = judged.judgeTier || null
-        roll.retriedSafetyFallback = Boolean(judged.retriedSafetyFallback)
-        roll.damperSync = judged.damperSync || null
-        if (rerollMode === 'push') {
-          applyPushRollConsequences(roll)
-        } else if (rerollMode === 'fate') {
-          const fateLeft = Math.max(0, normalizeFateState(game.fate).points - 1)
-          roll.rerollMeta = {
-            count: 1,
-            mode: 'fate',
-            label: '逆命重投',
-            fateRemaining: fateLeft
-          }
-        }
+        const factors = resistanceFactors.slice(0, 6)
+        Object.assign(roll, {
+          index: 1, sourceKind: 'primary', resistanceFactors: factors,
+          modifierBreakdown: { skillBonus, capabilityBreakdown: judged.capabilityBreakdown || null, edgeBonus, varModifier: 0, matchedVars, toneBonus, resistanceFactors: factors },
+          judgeSource: judged.source || 'heuristic', judgeTier: judged.judgeTier || null,
+          retriedSafetyFallback: Boolean(judged.retriedSafetyFallback), damperSync: judged.damperSync || null
+        })
+        applyRerollMode(roll, rerollMode, game.fate)
         rolls = [roll]
       }
 
-      // 方案 3（主骰 + 备用宿命序列真骰带）：在主检定后附带 ②~③ 备用真骰列
       if (multiCfg.enabled && multiCfg.mode === 'hybrid-tape' && rolls.length < multiCfg.maxChecks) {
         const spareCount = Math.max(1, multiCfg.maxChecks - rolls.length)
         hybridTape = generateFateTape({ rule: activeRule, count: spareCount, startIndex: rolls.length + 1 })
-        pendingTapeByGame.set(gameId, {
-          turn: storyTurn,
-          rawTurn: damperTurn,
-          tape: hybridTape,
-          hybrid: true,
-          maxExtra: spareCount
-        })
+        pendingTapeByGame.set(gameId, { turn: storyTurn, rawTurn: damperTurn, tape: hybridTape, hybrid: true, maxExtra: spareCount })
       }
     }
 
-    const damperShiftResult = await syncDamperQuotaWithRoll({
-      gameId,
-      turn: damperTurn || storyTurn,
-      roll,
-      rolls,
-      judged,
-      damperUsed,
-      settings
-    })
-
+    const damperShiftResult = await syncDamperQuotaWithRoll({ gameId, turn: damperTurn || storyTurn, roll, rolls, judged, damperUsed, settings })
     const encounterRoll = pendingEncounterByGame.get(gameId) || null
-    const baseInjection = rolls.length
-      ? buildMultiTurnInjection(rolls)
-      : (fateTape ? buildFateTapeInjection(fateTape) : '')
-    const hybridTapeInjection = hybridTape ? buildHybridTapeInjection(hybridTape) : ''
-    const encounterInjection = encounterRoll ? buildEncounterInjection(encounterRoll) : ''
-    const injection = [baseInjection, hybridTapeInjection, encounterInjection].filter(Boolean).join('\n\n')
+    const injection = [
+      rolls.length ? buildMultiTurnInjection(rolls) : (fateTape ? buildFateTapeInjection(fateTape) : ''),
+      hybridTape ? buildHybridTapeInjection(hybridTape) : '',
+      encounterRoll ? buildEncounterInjection(encounterRoll) : ''
+    ].filter(Boolean).join('\n\n')
     const revealTiming = roll?.autoSuccess && rolls.length <= 1 ? 'immediate' : (settings.revealTiming || 'immediate')
 
     const record = {
-      gameId,
-      turn: storyTurn,
-      rawTurn: damperTurn,
-      input: cleanInput,
-      inputHash,
-      injection,
-      roll,
-      rolls,
-      multiCheckMode: multiCfg.enabled ? multiCfg.mode : null,
-      judged,
-      fateTape: fateTape || hybridTape,
-      encounterRoll,
-      revealTiming,
-      damperUsed,
-      damperShiftResult,
-      rerollCount: rerollMode ? 1 : 0,
-      forceReroll: Boolean(rerollMode),
-      setupRequiredReason: setupRequiredReason || '',
-      settings,
-      characterProfile,
-      animation: settings.animation,
-      createdAt: Date.now()
+      gameId, turn: storyTurn, rawTurn: damperTurn, input: cleanInput, inputHash, injection, roll, rolls,
+      multiCheckMode: multiCfg.enabled ? multiCfg.mode : null, judged, fateTape: fateTape || hybridTape,
+      encounterRoll, revealTiming, damperUsed, damperShiftResult, rerollCount: rerollMode ? 1 : 0,
+      forceReroll: Boolean(rerollMode), setupRequiredReason: setupRequiredReason || '',
+      settings, characterProfile, animation: settings.animation, createdAt: Date.now()
     }
-
-    turnCacheByGame.set(cacheKey, record)
-    trimCache(gameId)
-    pendingByGame.set(gameId, record)
+    turnCacheByGame.set(cacheKey, record); trimCache(gameId); pendingByGame.set(gameId, record)
 
     if (roll) {
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `${storyTurn}-${roll.rolledAt}`,
-          turn: storyTurn,
-          kind: 'check',
-          roll,
-          rolls,
-          revealTiming,
-          animation: settings.animation,
-          emittedAt: Date.now()
-        }
-      }).catch(() => {})
+      await publish(gameId, 'live-roll', { id: `${storyTurn}-${roll.rolledAt}`, turn: storyTurn, kind: 'check', roll, rolls, revealTiming, animation: settings.animation, emittedAt: Date.now() })
     } else if (fateTape) {
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `tape-${storyTurn}-${fateTape.createdAt}`,
-          turn: storyTurn,
-          kind: 'tape',
-          tape: fateTape,
-          message: `宿命序列已注入 ${fateTape.slots.length} 组 ${fateTape.rule} 真骰（按需顺位取用）`,
-          animation: 'compact'
-        }
-      }).catch(() => {})
+      await publish(gameId, 'live-roll', { id: `tape-${storyTurn}-${fateTape.createdAt}`, turn: storyTurn, kind: 'tape', tape: fateTape, message: `宿命序列已注入 ${fateTape.slots.length} 组 ${fateTape.rule} 真骰（按需顺位取用）`, animation: 'compact' })
     } else if (setupRequiredReason) {
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `setup-${storyTurn}-${Date.now()}`,
-          turn: storyTurn,
-          kind: 'setup-required',
-          reason: setupRequiredReason,
-          message: '请先前往酒馆「设置 › 叙事阻尼器」配置决策模型与 API Key，配好后即可启用 AI 自动检定',
-          animation: settings.animation === 'none' ? 'compact' : settings.animation
-        }
-      }).catch(() => {})
+      await publish(gameId, 'live-roll', { id: `setup-${storyTurn}-${Date.now()}`, turn: storyTurn, kind: 'setup-required', reason: setupRequiredReason, message: '请先前往酒馆「设置 › 叙事阻尼器」配置决策模型与 API Key，配好后即可启用 AI 自动检定', animation: settings.animation === 'none' ? 'compact' : settings.animation })
     } else if (judged && judged.shouldRoll === false) {
-      const prob = Number(judged.needProbability)
-      const gate = Number(judged.threshold)
-      const probText = Number.isFinite(prob) ? `触发概率 ${Math.round(prob * 100)}%` : '模型判定无不确定性'
-      const gateText = Number.isFinite(gate) ? ` < 阈值 ${Math.round(gate * 100)}%` : ''
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `skip-${storyTurn}-${inputHash}`,
-          turn: storyTurn,
-          kind: 'skipped',
-          check: judged.check || '',
-          needProbability: Number.isFinite(prob) ? prob : null,
-          threshold: Number.isFinite(gate) ? gate : null,
-          sensitivity: settings.sensitivity,
-          reason: judged.reason || '',
-          message: judged.damperSync?.skipped === 'scene-shift'
-            ? '场景切换过渡：本轮免检定'
-            : `本轮无需检定（${probText}${gateText}）`,
-          animation: 'compact'
-        }
-      }).catch(() => {})
+      const prob = Number(judged.needProbability), gate = Number(judged.threshold)
+      await publish(gameId, 'live-roll', {
+        id: `skip-${storyTurn}-${inputHash}`, turn: storyTurn, kind: 'skipped', check: judged.check || '',
+        needProbability: Number.isFinite(prob) ? prob : null, threshold: Number.isFinite(gate) ? gate : null,
+        sensitivity: settings.sensitivity, reason: judged.reason || '',
+        message: judged.damperSync?.skipped === 'scene-shift' ? '场景切换过渡：本轮免检定' : `本轮无需检定（${Number.isFinite(prob) ? `触发概率 ${Math.round(prob * 100)}%` : '模型判定无不确定性'}${Number.isFinite(gate) ? ` < 阈值 ${Math.round(gate * 100)}%` : ''}）`,
+        animation: 'compact'
+      })
     } else {
-      await tavern.publishState?.({ gameId, name: 'live-roll', data: null }).catch(() => {})
+      await publish(gameId, 'live-roll', null)
     }
-    await tavern.publishState?.({
-      gameId,
-      name: 'turn-check',
-      data: {
-        turn: storyTurn,
-        at: Date.now(),
-        hasRoll: Boolean(roll),
-        skipped: Boolean(!roll && judged && judged.shouldRoll === false),
-        setupRequired: Boolean(setupRequiredReason),
-        streaming: true
-      }
-    }).catch(() => {})
-
+    await publish(gameId, 'turn-check', { turn: storyTurn, at: Date.now(), hasRoll: Boolean(roll), skipped: Boolean(!roll && judged && judged.shouldRoll === false), setupRequired: Boolean(setupRequiredReason), streaming: true })
     return record
   }
 
-  // ── 发前暂停闸门：失败 / 大失败时先别发正文，等玩家决定要不要逆命 ────────
+  // ── 发前暂停闸门 ────────────────────────────────────────────────
   async function publishPreSendGate(gameId, data) {
     if (!gameId) return
     if (data && data.gateId) activeGatePayloadByGame.set(gameId, structuredClone(data))
     else activeGatePayloadByGame.delete(gameId)
-    await tavern.publishState?.({ gameId, name: 'pre-send-gate', data: data || null }).catch(() => {})
+    await publish(gameId, 'pre-send-gate', data || null)
   }
 
   function pickGateTargetRoll(record, settings) {
@@ -1626,235 +997,100 @@ export function apply(ctx) {
     const scope = normalizePreSendGateSettings(settings).scope
     const failedIndices = []
     list.forEach((item, idx) => {
-      if (!item || item.hidden) return
-      if (scope === 'fumble' ? item.tier === 'fumble' : (item.tier === 'failure' || item.tier === 'fumble')) {
-        failedIndices.push(idx)
-      }
+      if (item && !item.hidden && (scope === 'fumble' ? item.tier === 'fumble' : (item.tier === 'failure' || item.tier === 'fumble'))) failedIndices.push(idx)
     })
-    if (!failedIndices.length) return { roll: list[0], rollIndex: 0, failedIndices: [] }
-    const targetIdx = failedIndices[0]
-    return { roll: list[targetIdx], rollIndex: targetIdx, failedIndices }
+    return failedIndices.length ? { roll: list[failedIndices[0]], rollIndex: failedIndices[0], failedIndices } : { roll: list[0], rollIndex: 0, failedIndices: [] }
   }
 
   function buildGatePayload({ gameId, record, plan, fate, waitMs, deadlineAt, round, error, targetRoll = null, rollIndex = 0, failedIndices = [] }) {
     const list = normalizeRollList(record)
     const roll = targetRoll || record.roll || {}
     return {
-      gateId: '',
-      gameId,
-      turn: record.turn,
-      rawTurn: record.rawTurn,
-      round,
-      rollIndex,
-      failedIndices,
-      rollCount: list.length,
-      rolls: list.length > 1
-        ? list.map((item, idx) => ({
-            index: idx,
-            check: item.check || item.skillName || '行动',
-            tier: item.tier || '',
-            tierLabel: item.tierLabel || '',
-            total: item.total,
-            target: item.target,
-            hidden: Boolean(item.hidden)
-          }))
-        : null,
-      rule: roll.rule || '',
-      check: roll.check || '',
-      skillName: roll.skillName || '',
-      tier: roll.tier || '',
-      tierLabel: roll.tierLabel || '',
-      total: roll.total,
-      target: roll.target,
-      dice: Array.isArray(roll.dice) ? roll.dice.slice(0, 6) : [],
+      gateId: '', gameId, turn: record.turn, rawTurn: record.rawTurn, round, rollIndex, failedIndices, rollCount: list.length,
+      rolls: list.length > 1 ? list.map((item, idx) => ({ index: idx, check: item.check || item.skillName || '行动', tier: item.tier || '', tierLabel: item.tierLabel || '', total: item.total, target: item.target, hidden: Boolean(item.hidden) })) : null,
+      rule: roll.rule || '', check: roll.check || '', skillName: roll.skillName || '', tier: roll.tier || '', tierLabel: roll.tierLabel || '',
+      total: roll.total, target: roll.target, dice: Array.isArray(roll.dice) ? roll.dice.slice(0, 6) : [],
       modifier: Number(roll.totalModifier ?? ((Number(roll.skillBonus) || 0) + (Number(roll.modifier) || 0))) || 0,
-      difficultyLabel: roll.difficultyLabel || roll.difficulty || '',
-      reason: roll.reason || '',
-      rolledAt: roll.rolledAt || 0,
+      difficultyLabel: roll.difficultyLabel || roll.difficulty || '', reason: roll.reason || '', rolledAt: roll.rolledAt || 0,
       animation: record.animation || (record.settings && record.settings.animation) || '',
       fate: { points: fate.points, max: fate.max, failCount: fate.failCount },
-      modes: plan.modes,
-      scope: plan.scope,
-      waitMs,
-      deadlineAt,
-      error: error || '',
-      at: Date.now()
+      modes: plan.modes, scope: plan.scope, waitMs, deadlineAt, error: error || '', at: Date.now()
     }
   }
 
-  /**
-   * 真骰已在发送前落下：若命中「失败 / 大失败」且设置允许，就把正文请求按在这里，
-   * 广播 pre-send-gate 让浏览器弹窗，等玩家选「命运点重投 / 孤注一掷 / 接受」后再返回注入文本。
-   */
   async function awaitPreSendReroll({ gameId, record, startedAt = Date.now() } = {}) {
     const baseInjection = record?.injection || ''
-    if (!record || !record.roll) {
-      await publishPreSendGate(gameId, null)
-      return baseInjection
-    }
+    if (!record || !record.roll) { await publishPreSendGate(gameId, null); return baseInjection }
     const settings = record.settings || {}
-    let game = null
-    try {
-      game = await readGame(gameId, normalizeRule(settings.rule))
-    } catch {
-      game = null
-    }
-    if (!game) {
-      await publishPreSendGate(gameId, null)
-      return baseInjection
-    }
+    const game = await readGame(gameId, normalizeRule(settings.rule)).catch(() => null)
+    if (!game) { await publishPreSendGate(gameId, null); return baseInjection }
     let fate = normalizeFateState(game.fate)
     const liveLatestTurn = await readLiveLatestTurn(gameId)
     const gateTarget = pickGateTargetRoll(record, settings)
     const targetRoll = gateTarget.roll || record.roll
-    const rerollState = evaluateRerollEligibility({
-      turn: record.turn,
-      game,
-      roll: targetRoll,
-      rolls: normalizeRollList(record),
-      pending: record,
-      liveLatestTurn,
-      inFlightPreSend: true
-    })
+    const rerollState = evaluateRerollEligibility({ turn: record.turn, game, roll: targetRoll, rolls: normalizeRollList(record), pending: record, liveLatestTurn, inFlightPreSend: true })
     const plan = planPreSendGate({
-      settings,
-      roll: targetRoll,
-      turn: record.turn,
-      fatePoints: fate.points,
-      rerollState,
+      settings, roll: targetRoll, turn: record.turn, fatePoints: fate.points, rerollState,
       reused: Boolean(record.reusedSettled && record.preSendHandled),
       rerolled: Boolean(record.forceReroll) || toInt(record.rerollCount, 0) > 0
     })
-    if (!plan.pause) {
-      await publishPreSendGate(gameId, null)
-      return baseInjection
-    }
-    /* 宿主 turnSection 30 秒上限：扣掉已经花掉的时间，并给重投结算预留 4 秒 */
     const budget = PRE_SEND_GATE_HOST_BUDGET_MS - (Date.now() - startedAt) - PRE_SEND_GATE_REROLL_RESERVE_MS
-    if (budget < PRE_SEND_GATE_IDLE_MS) {
-      /* 判难本身就吃掉了大半预算：宁可不拦，也不要让宿主 30 秒超时把整段注入丢掉 */
-      await publishPreSendGate(gameId, null)
-      return baseInjection
-    }
+    if (!plan.pause || budget < PRE_SEND_GATE_IDLE_MS) { await publishPreSendGate(gameId, null); return baseInjection }
     const waitMs = Math.max(PRE_SEND_GATE_IDLE_MS, Math.min(plan.waitMs, budget))
 
-    let injection = baseInjection
-    let round = 0
-    let gateError = ''
+    let injection = baseInjection, round = 0, gateError = ''
     try {
       while (round < 2) {
-        /* 每一轮都按剩余预算重新收口：宿主 30 秒一到就会跳过本段，宁可自动接受也不丢注入 */
         const remaining = PRE_SEND_GATE_HOST_BUDGET_MS - (Date.now() - startedAt) - PRE_SEND_GATE_REROLL_RESERVE_MS
         if (remaining < PRE_SEND_GATE_IDLE_MS) break
         const roundWaitMs = Math.max(PRE_SEND_GATE_IDLE_MS, Math.min(waitMs, remaining))
         round += 1
         const gateId = `${gameId}#${record.turn}#${targetRoll.rolledAt || 0}#${round}#${Date.now().toString(36)}`
-        const deadlineAt = Date.now() + roundWaitMs
         const opened = preSendGateBroker.open({
-          id: gateId,
-          waitMs: roundWaitMs,
-          meta: {
-            gameId,
-            turn: record.turn,
-            modes: plan.modes.slice(),
-            fatePoints: fate.points,
-            rollIndex: gateTarget.rollIndex,
-            failedIndices: gateTarget.failedIndices
-          }
+          id: gateId, waitMs: roundWaitMs,
+          meta: { gameId, turn: record.turn, modes: plan.modes.slice(), fatePoints: fate.points, rollIndex: gateTarget.rollIndex, failedIndices: gateTarget.failedIndices }
         })
-        const payload = buildGatePayload({
-          gameId,
-          record,
-          plan,
-          fate,
-          waitMs: roundWaitMs,
-          deadlineAt,
-          round,
-          error: gateError,
-          targetRoll,
-          rollIndex: gateTarget.rollIndex,
-          failedIndices: gateTarget.failedIndices
-        })
+        const payload = buildGatePayload({ gameId, record, plan, fate, waitMs: roundWaitMs, deadlineAt: Date.now() + roundWaitMs, round, error: gateError, targetRoll, rollIndex: gateTarget.rollIndex, failedIndices: gateTarget.failedIndices })
         payload.gateId = gateId
         await publishPreSendGate(gameId, payload)
 
-        let decision = null
-        try {
-          decision = await opened.promise
-        } catch {
-          decision = { action: 'accept', code: 'WAIT_FAILED' }
-        }
+        const decision = await opened.promise.catch(() => ({ action: 'accept', code: 'WAIT_FAILED' }))
         if (!decision || decision.action === 'accept') break
-
         const freshGame = await readGame(gameId, normalizeRule(settings.rule)).catch(() => game)
         fate = normalizeFateState(freshGame?.fate ?? fate)
         const resolved = resolvePreSendGateAction(decision.action, { fatePoints: fate.points, modes: plan.modes })
         if (!resolved.ok) {
-          gateError = resolved.code === 'NO_FATE_POINTS'
-            ? '命运点已耗尽，只能孤注一掷或接受命运'
-            : '该重投方式本轮不可用'
+          gateError = resolved.code === 'NO_FATE_POINTS' ? '命运点已耗尽，只能孤注一掷或接受命运' : '该重投方式本轮不可用'
           continue
         }
-        const chosenIndex = Number.isInteger(Number(decision.rollIndex))
-          ? Number(decision.rollIndex)
-          : gateTarget.rollIndex
-        const reroll = await handleRerollTurn({
-          gameId,
-          turn: record.turn,
-          input: record.input,
-          mode: resolved.mode,
-          rollIndex: chosenIndex
-        })
-        if (reroll && reroll.ok) {
-          injection = reroll.injection || record.injection || baseInjection
-          gateError = ''
-          break
-        }
+        const chosenIndex = Number.isInteger(Number(decision.rollIndex)) ? Number(decision.rollIndex) : gateTarget.rollIndex
+        const reroll = await handleRerollTurn({ gameId, turn: record.turn, input: record.input, mode: resolved.mode, rollIndex: chosenIndex })
+        if (reroll && reroll.ok) { injection = reroll.injection || record.injection || baseInjection; gateError = ''; break }
         gateError = (reroll && (reroll.error || reroll.code)) || '重投失败'
       }
       record.preSendHandled = true
       const latestPending = pendingByGame.get(gameId)
-      if (latestPending && Number(latestPending.turn) === Number(record.turn)) {
-        latestPending.preSendHandled = true
-      }
+      if (latestPending && Number(latestPending.turn) === Number(record.turn)) latestPending.preSendHandled = true
     } finally {
       await publishPreSendGate(gameId, null)
     }
     return injection
   }
 
-  function isGameDisabledFast(gameId) {
-    if (!gameId || !globalCache || !gameStateCache.has(gameId)) return false
-    const cached = gameStateCache.get(gameId)
-    const effectiveEnabled = cached?.config?.enabled !== undefined ? cached.config.enabled : globalCache.settings?.enabled
-    return effectiveEnabled === false
-  }
-
-  async function readGameView(gameId, fallbackRule = '2d6') {
-    if (!gameId) return normalizeGameState(null, fallbackRule)
-    if (gameStateCache.has(gameId)) return gameStateCache.get(gameId)
-    return await readGame(gameId, fallbackRule)
-  }
-
-  // ── 发前无感检定注入 ────────────────────────────────────────────
+  // ── 宿主钩子注册 ────────────────────────────────────────────────
   if (typeof tavern.turnSection === 'function') {
     tavern.turnSection({
-      name: 'fate-dice',
-      position: 'after',
+      name: 'fate-dice', position: 'after',
       async text({ gameId, turn, input } = {}) {
         if (!gameId || isGameDisabledFast(gameId)) return ''
         const startedAt = Date.now()
         const record = await computeTurn({ gameId, turn, input })
-        if (!record?.injection) {
-          await publishPreSendGate(gameId, null)
-          return record?.injection || ''
-        }
+        if (!record?.injection) { await publishPreSendGate(gameId, null); return '' }
         return await awaitPreSendReroll({ gameId, record, startedAt })
       }
     })
   }
 
-  // ── 叙事阻尼器单趟合并提问 ──────────────────────────────────────
   if (tavern.capabilities?.narrativeDamper && typeof tavern.damperTurnQuestions === 'function') {
     try {
       tavern.damperTurnQuestions({
@@ -1866,22 +1102,17 @@ export function apply(ctx) {
           const settings = effectiveSettings(globalStore, game)
           if (!settings.enabled || !settings.autoCheck || !settings.damperLinkage) return []
           const activeRule = normalizeRule(settings.rule)
-          const resolvedProto = dynamicProtocol || (dynCaps?.choice && dynCaps?.score ? 'gemini' : 'noul')
-          const multiCfg = normalizeMultiCheckSettings(settings)
           return buildDamperJudgeQuestions({
-            profile: profileOf(game, activeRule),
-            rule: activeRule,
-            protocol: resolvedProto,
-            allowHidden: settings.allowHidden,
-            autoProfile: true,
-            multiCheckDecompose: Boolean(multiCfg.enabled)
+            profile: profileOf(game, activeRule), rule: activeRule,
+            protocol: dynamicProtocol || (dynCaps?.choice && dynCaps?.score ? 'gemini' : 'noul'),
+            allowHidden: settings.allowHidden, autoProfile: true,
+            multiCheckDecompose: Boolean(normalizeMultiCheckSettings(settings).enabled)
           })
         }
       })
     } catch {}
   }
 
-  // ── 后台结算：自动建立与演进主角能力画像 ─────────────────────────
   async function profileSyncContext(gameId) {
     if (!gameId || isGameDisabledFast(gameId)) return null
     const globalStore = await readGlobal()
@@ -1891,16 +1122,14 @@ export function apply(ctx) {
   }
 
   function buildProfileSyncSection(game, settings) {
-    const profile = game.characterProfile
-    const traits = Array.isArray(profile?.traits) ? profile.traits.filter(item => item && item.name) : []
-    const rule = normalizeRule(settings?.rule)
+    const traits = Array.isArray(game.characterProfile?.traits) ? game.characterProfile.traits.filter(item => item && item.name) : []
     if (!traits.length) {
       return [
         '【命运之骰·主角能力画像（自动建档）】',
         '本局尚未建立主角能力画像。请调用工具 fate_dice_profile_sync，依据【角色卡 / 用户人设 / 启用世界书 / 当前 MVU 变量 / 本轮正文】推演主角的能力画像：',
         '- characterName：受控主角名；archetype：一句话实力与当前状态定位；',
         '- traits：4~8 条，覆盖特长、短板与当前伤病/装备/境界状态；每条给 name（≤8字）、tier（-2..3 整数）、hidden（感知洞察类为 true）、source（角色卡|世界书|MVU|正文）、reason（简短依据）。',
-        `- 当前骰制 ${rule}：tier 会自动换算为检定加值，无需玩家手动设置。`
+        `- 当前骰制 ${normalizeRule(settings?.rule)}：tier 会自动换算为检定加值，无需玩家手动设置。`
       ].join('\n')
     }
     return [
@@ -1927,15 +1156,12 @@ export function apply(ctx) {
     const payload = envelope.arguments && typeof envelope.arguments === 'object' ? envelope.arguments : envelope
     const gameId = envelope.gameId || toolCtx?.gameId || ''
     if (!await profileSyncContext(gameId)) return { ok: false, error: '本局未启用命运之骰自动画像' }
-    const rawTraits = Array.isArray(payload.traits) ? payload.traits : (Array.isArray(payload.report?.traits) ? payload.report.traits : [])
     const report = {
       characterName: String(payload.characterName || envelope.characterName || ''),
       archetype: String(payload.archetype || envelope.archetype || ''),
-      traits: rawTraits
+      traits: Array.isArray(payload.traits) ? payload.traits : (Array.isArray(payload.report?.traits) ? payload.report.traits : [])
     }
-    if (gameId && (report.traits.length || report.characterName || report.archetype)) {
-      pendingProfileByGame.set(gameId, report)
-    }
+    if (gameId && (report.traits.length || report.characterName || report.archetype)) pendingProfileByGame.set(gameId, report)
     return { ok: true, gameId: gameId || null, accepted: report.traits.length }
   }
 
@@ -1950,8 +1176,7 @@ export function apply(ctx) {
           characterName: { type: 'string', description: '受控主角名' },
           archetype: { type: 'string', description: '一句话实力与当前状态定位' },
           traits: {
-            type: 'array',
-            description: '4~8 条能力特征',
+            type: 'array', description: '4~8 条能力特征',
             items: {
               type: 'object',
               properties: {
@@ -1965,26 +1190,23 @@ export function apply(ctx) {
           }
         }
       },
-      handler: profileSyncTool,
-      execute: profileSyncTool
+      handler: profileSyncTool, execute: profileSyncTool
     })
   }
 
-  // ── 正式落盘结算 ────────────────────────────────────────────────
   if (typeof tavern.onTurnSettled === 'function') {
     tavern.onTurnSettled(async ({ gameId, turn, textVersion } = {}) => {
       if (!gameId) return
       lastActiveGameId = gameId
       const pending = pendingByGame.get(gameId)
       const queuedProfile = pendingProfileByGame.get(gameId)
-      const matchesPending = Boolean(
-        pending && (
-          Number(pending.turn) === Number(turn)
-          || (Number(pending.rawTurn) > 0 && Number(pending.rawTurn) === Number(turn))
-        )
-      )
+      const matchesPending = Boolean(pending && (Number(pending.turn) === Number(turn) || (Number(pending.rawTurn) > 0 && Number(pending.rawTurn) === Number(turn))))
       if (!matchesPending && !queuedProfile) return
       const activePending = matchesPending ? pending : null
+      const clearPending = () => {
+        if (activePending && pendingByGame.get(gameId) === activePending) pendingByGame.delete(gameId)
+        if (queuedProfile && pendingProfileByGame.get(gameId) === queuedProfile) pendingProfileByGame.delete(gameId)
+      }
 
       try {
         const globalStore = await readGlobal()
@@ -1993,14 +1215,11 @@ export function apply(ctx) {
         if (!currentSettings.enabled) return
         const syncedProfile = currentSettings.autoCheck ? queuedProfile : null
         if (!activePending && !syncedProfile) return
-        const settings = activePending?.settings || currentSettings
-        const activeRule = normalizeRule(settings.rule)
+        const activeRule = normalizeRule((activePending?.settings || currentSettings).rule)
 
-        const latestVars = (await readLatestContextAndVars(gameId, Number(turn) + 1)).variables
-        const mvuNow = summarizeMvuVariables(latestVars)
+        const mvuNow = summarizeMvuVariables((await readLatestContextAndVars(gameId, Number(turn) + 1)).variables)
         const prevCharacterProfile = profileOf(game, activeRule)
-        let characterProfile = prevCharacterProfile
-        let profileChanges = []
+        let characterProfile = prevCharacterProfile, profileChanges = []
         if (syncedProfile) {
           characterProfile = normalizeCharacterProfile({
             ...characterProfile,
@@ -2008,87 +1227,50 @@ export function apply(ctx) {
             archetype: syncedProfile.archetype || characterProfile.archetype,
             traits: syncedProfile.traits?.length ? syncedProfile.traits : characterProfile.traits,
             mvuHighlights: mvuNow.highlights?.length ? mvuNow.highlights : characterProfile.mvuHighlights,
-            customNote: characterProfile.customNote,
-            updatedTurn: Number(turn) || game.lastTurn,
-            updatedAt: Date.now()
+            customNote: characterProfile.customNote, updatedTurn: Number(turn) || game.lastTurn, updatedAt: Date.now()
           }, activeRule)
           profileChanges = diffCharacterProfiles(prevCharacterProfile, characterProfile)
         } else if (mvuNow.highlights?.length) {
           characterProfile = { ...characterProfile, mvuHighlights: mvuNow.highlights.slice(0, 12) }
         }
 
-        // 若本轮走了无小模型「宿命序列」或方案 3「主骰 + 备用宿命序列」，在结算时提取全部顺位取骰并合并入 rolls[]
         const pendingTape = pendingTapeByGame.get(gameId)
-        if (activePending && pendingTape && pendingTape.tape && typeof tavern.getTurn === 'function') {
+        if (activePending && pendingTape?.tape && typeof tavern.getTurn === 'function') {
           try {
-            const settledTurnSnap = await tavern.getTurn({ gameId, turn: Number(turn) })
-            const turnText = String(settledTurnSnap?.text || settledTurnSnap?.content || settledTurnSnap?.output || '')
-            const tapeRolls = parseAllTapeUsagesFromText(turnText, pendingTape.tape, {
-              maxCount: pendingTape.hybrid ? (pendingTape.maxExtra || 2) : 6
-            })
+            const snap = await tavern.getTurn({ gameId, turn: Number(turn) })
+            const tapeRolls = parseAllTapeUsagesFromText(String(snap?.text || snap?.content || snap?.output || ''), pendingTape.tape, { maxCount: pendingTape.hybrid ? (pendingTape.maxExtra || 2) : 6 })
             if (tapeRolls.length) {
               const baseRolls = normalizeRollList(activePending)
               if (pendingTape.hybrid && baseRolls.length) {
-                const merged = [
-                  ...baseRolls,
-                  ...tapeRolls.map((r, i) => ({ ...r, index: baseRolls.length + i + 1 }))
-                ]
-                activePending.rolls = merged
-                activePending.roll = merged[0]
+                activePending.rolls = [...baseRolls, ...tapeRolls.map((r, i) => ({ ...r, index: baseRolls.length + i + 1 }))]
+                activePending.roll = activePending.rolls[0]
               } else if (!baseRolls.length) {
-                const numbered = tapeRolls.map((r, i) => ({ ...r, index: i + 1 }))
-                activePending.rolls = numbered
-                activePending.roll = numbered[0]
+                activePending.rolls = tapeRolls.map((r, i) => ({ ...r, index: i + 1 }))
+                activePending.roll = activePending.rolls[0]
               }
             }
           } catch {}
         }
-        if (pendingTape && Number(pendingTape.turn) === Number(turn)) {
-          pendingTapeByGame.delete(gameId)
-        }
-        if (activePending?.encounterRoll && pendingEncounterByGame.get(gameId) === activePending.encounterRoll) {
-          pendingEncounterByGame.delete(gameId)
-        }
+        if (pendingTape && Number(pendingTape.turn) === Number(turn)) pendingTapeByGame.delete(gameId)
+        if (activePending?.encounterRoll && pendingEncounterByGame.get(gameId) === activePending.encounterRoll) pendingEncounterByGame.delete(gameId)
 
         const turnNum = toInt(turn, 0)
         const nextSettledRolls = { ...(game.settledRolls || {}) }
         const hadPriorLock = Boolean(turnNum > 0 && nextSettledRolls[String(turnNum)])
         if (turnNum > 0 && activePending) {
-          for (const key of Object.keys(nextSettledRolls)) {
-            if (toInt(key, 0) > turnNum) delete nextSettledRolls[key]
-          }
-          const turnKey = String(turnNum)
-          const existingLock = nextSettledRolls[turnKey]
+          for (const key of Object.keys(nextSettledRolls)) { if (toInt(key, 0) > turnNum) delete nextSettledRolls[key] }
+          const turnKey = String(turnNum), existingLock = nextSettledRolls[turnKey]
           const activeRolls = normalizeRollList(activePending)
           if (activeRolls.length) {
-            const shouldUpdateLock = !existingLock
-              || existingLock.inputHash !== activePending.inputHash
-              || Boolean(activePending.forceReroll)
-              || activeRolls.length > normalizeRollList(existingLock).length
-            if (shouldUpdateLock) {
-              const cleanLockedRolls = activeRolls.map(item => {
-                const copy = structuredClone(item)
-                delete copy.reusedOnRegenerate
-                return copy
-              })
-              const cleanLockedRoll = cleanLockedRolls[0]
-              const rerollCount = Math.max(
-                toInt(activePending.rerollCount, 0),
-                ...cleanLockedRolls.map(r => toInt(r.rerollMeta?.count, 0))
-              )
+            if (!existingLock || existingLock.inputHash !== activePending.inputHash || activePending.forceReroll || activeRolls.length > normalizeRollList(existingLock).length) {
+              const cleanLockedRolls = cleanRollsForLock(activeRolls)
               nextSettledRolls[turnKey] = {
-                turn: turnNum,
-                input: activePending.input || '',
-                inputHash: activePending.inputHash || hashText(activePending.input || ''),
-                roll: cleanLockedRoll,
-                rolls: cleanLockedRolls,
+                turn: turnNum, input: activePending.input || '', inputHash: activePending.inputHash || hashText(activePending.input || ''),
+                roll: cleanLockedRolls[0], rolls: cleanLockedRolls,
                 judged: activePending.judged ? structuredClone(activePending.judged) : null,
                 damperUsed: Boolean(activePending.damperUsed),
-                rerollCount,
-                preSendHandled: Boolean(
-                  activePending.preSendHandled
-                  || (existingLock && existingLock.inputHash === activePending.inputHash && existingLock.preSendHandled)
-                ),
+                rerollCount: Math.max(toInt(activePending.rerollCount, 0), ...cleanLockedRolls.map(r => toInt(r.rerollMeta?.count, 0))),
+                preSendHandled: Boolean(activePending.preSendHandled || (existingLock && existingLock.inputHash === activePending.inputHash && existingLock.preSendHandled)),
                 lockedAt: Date.now()
               }
             } else if (existingLock && activePending.preSendHandled && !existingLock.preSendHandled) {
@@ -2100,108 +1282,42 @@ export function apply(ctx) {
         }
 
         const baseFate = normalizeFateState(game.fate)
-        if (turnNum > 0 && activePending && baseFate.lastAwardTurn > turnNum) {
-          baseFate.lastAwardTurn = hadPriorLock ? turnNum : Math.max(0, turnNum - 1)
-        }
-        const nextFate = advanceFateOnSettle(baseFate, {
-          turnNum,
-          roll: activePending?.roll || null,
-          reusedSettled: Boolean(activePending?.reusedSettled),
-          forceReroll: Boolean(activePending?.forceReroll),
-          hadPriorLock
-        })
+        if (turnNum > 0 && activePending && baseFate.lastAwardTurn > turnNum) baseFate.lastAwardTurn = hadPriorLock ? turnNum : Math.max(0, turnNum - 1)
+        const nextFate = advanceFateOnSettle(baseFate, { turnNum, roll: activePending?.roll || null, reusedSettled: Boolean(activePending?.reusedSettled), forceReroll: Boolean(activePending?.forceReroll), hadPriorLock })
         const preservedLock = turnNum > 0 ? nextSettledRolls[String(turnNum)] : null
         let priorTurnStored = null
         if (!activePending && !preservedLock && turnNum > 0 && typeof tavern.readTurnData === 'function') {
-          try {
-            priorTurnStored = await tavern.readTurnData({ gameId, turn: turnNum })
-          } catch {
-            priorTurnStored = null
-          }
+          try { priorTurnStored = await tavern.readTurnData({ gameId, turn: turnNum }) } catch {}
         }
-        const effectiveRolls = activePending
-          ? normalizeRollList(activePending)
-          : normalizeRollList(preservedLock || priorTurnStored?.data)
+        const effectiveRolls = activePending ? normalizeRollList(activePending) : normalizeRollList(preservedLock || priorTurnStored?.data)
         const effectiveRoll = effectiveRolls[0] || null
-        const effectiveJudged = activePending
-          ? (activePending.judged || null)
-          : (preservedLock?.judged || priorTurnStored?.data?.judged || null)
-        const effectiveInput = activePending
-          ? (activePending.input || '')
-          : (preservedLock?.input || priorTurnStored?.data?.input || '')
-        const effectiveInputHash = activePending
-          ? (activePending.inputHash || null)
-          : (preservedLock?.inputHash || priorTurnStored?.data?.inputHash || null)
-        const effectiveDamperUsed = activePending
-          ? Boolean(activePending.damperUsed)
-          : Boolean(preservedLock?.damperUsed ?? priorTurnStored?.data?.damperUsed)
+        const fallbackSrc = preservedLock || priorTurnStored?.data || {}
         const effectiveRerollCount = activePending
           ? Math.max(toInt(activePending.rerollCount, 0), toInt(activePending.roll?.rerollMeta?.count, 0))
           : Math.max(toInt(preservedLock?.rerollCount, 0), toInt(priorTurnStored?.data?.rerollCount, 0), toInt(effectiveRoll?.rerollMeta?.count, 0))
-        const effectivePreSendHandled = Boolean(
-          activePending?.preSendHandled
-          || preservedLock?.preSendHandled
-          || priorTurnStored?.data?.preSendHandled
-        )
 
-        const nextSummary = activePending?.roll
-          ? appendToSummary(game.summary, activePending.roll, turn, activePending.damperUsed, {
-            reusedSettled: Boolean(activePending.reusedSettled)
-          })
-          : game.summary
+        const nextSummary = activePending?.roll ? appendToSummary(game.summary, activePending.roll, turn, activePending.damperUsed, { reusedSettled: Boolean(activePending.reusedSettled) }) : game.summary
         const nextGame = {
-          ...game,
-          characterProfile,
-          fate: nextFate,
-          settledRolls: normalizeSettledRolls(nextSettledRolls),
-          summary: nextSummary,
-          lastRoll: activePending?.roll || game.lastRoll,
-          /* 以当前已结算轮次为准，避免回退/删楼后残留更大的旧轮号锁死后续最新轮重投与发前暂停 */
-          lastTurn: turnNum > 0 ? turnNum : toInt(game.lastTurn, 0),
-          updatedAt: Date.now()
+          ...game, characterProfile, fate: nextFate, settledRolls: normalizeSettledRolls(nextSettledRolls),
+          summary: nextSummary, lastRoll: activePending?.roll || game.lastRoll,
+          lastTurn: turnNum > 0 ? turnNum : toInt(game.lastTurn, 0), updatedAt: Date.now()
         }
         const latestSettings = effectiveSettings(globalCache || globalStore, gameStateCache.get(gameId) || game)
         if (!latestSettings.enabled || (syncedProfile && !latestSettings.autoCheck)) return
         await writeGame(gameId, nextGame)
 
-        const savedTurnPayload = {
-          input: effectiveInput,
-          inputHash: effectiveInputHash,
-          damperUsed: effectiveDamperUsed,
+        await saveTurnDataCached(gameId, turn, textVersion, {
+          input: activePending ? (activePending.input || '') : (fallbackSrc.input || ''),
+          inputHash: activePending ? (activePending.inputHash || null) : (fallbackSrc.inputHash || null),
+          damperUsed: activePending ? Boolean(activePending.damperUsed) : Boolean(fallbackSrc.damperUsed),
           rerollCount: effectiveRerollCount,
-          preSendHandled: effectivePreSendHandled,
-          roll: effectiveRoll,
-          rolls: effectiveRolls,
-          judged: effectiveJudged,
-          characterProfile,
-          profileChanges
-        }
-        try {
-          await tavern.saveTurnData?.({
-            gameId,
-            turn,
-            textVersion,
-            data: savedTurnPayload
-          })
-          if (turnNum > 0) {
-            rememberBounded(storedTurnDataCache, `${gameId}:${turnNum}`, {
-              turn: turnNum,
-              textVersion: textVersion ?? null,
-              data: structuredClone(savedTurnPayload)
-            }, MAX_STORED_TURN_CACHE)
-          }
-        } catch {
-          invalidateGameReadCaches(gameId, turnNum)
-        }
+          preSendHandled: Boolean(activePending?.preSendHandled || preservedLock?.preSendHandled || priorTurnStored?.data?.preSendHandled),
+          roll: effectiveRoll, rolls: effectiveRolls,
+          judged: activePending ? (activePending.judged || null) : (fallbackSrc.judged || null),
+          characterProfile, profileChanges
+        })
         liveTurnCache.delete(gameId)
-
-        // 必须在 writeGame 与 saveTurnData 都完成后再移除内存 pending，杜绝结算异步窗口期前端 read-turn 读空导致胶囊闪烁消失
-        if (activePending && pendingByGame.get(gameId) === activePending) {
-          pendingByGame.delete(gameId)
-        }
-        if (queuedProfile && pendingProfileByGame.get(gameId) === queuedProfile) {
-          pendingProfileByGame.delete(gameId)
-        }
+        clearPending()
 
         if (effectiveRoll && turnNum > 0 && typeof textVersion === 'string' && textVersion && typeof tavern.attach === 'function') {
           const attachKey = `${gameId}:${turnNum}:${textVersion}`
@@ -2211,58 +1327,21 @@ export function apply(ctx) {
               const oldest = attachedCapsuleKeys.values().next().value
               if (oldest) attachedCapsuleKeys.delete(oldest)
             }
-            try {
-              await tavern.attach({
-                gameId,
-                turn: turnNum,
-                textVersion,
-                item: {
-                  kind: 'dsh-tavern-fate-dice/roll-capsule',
-                  status: 'ready',
-                  data: { turn: turnNum }
-                }
-              })
-            } catch {}
+            try { await tavern.attach({ gameId, turn: turnNum, textVersion, item: { kind: 'dsh-tavern-fate-dice/roll-capsule', status: 'ready', data: { turn: turnNum } } }) } catch {}
           }
         }
 
-        await tavern.publishState?.({ gameId, name: 'summary', data: nextSummary }).catch(() => {})
-        await tavern.publishState?.({
-          gameId,
-          name: 'turn-check',
-          data: { turn: toInt(turn, 0), at: Date.now() }
-        }).catch(() => {})
-        await tavern.publishState?.({
-          gameId,
-          name: 'workbench-sync',
-          data: {
-            turn,
-            lastTurn: nextGame.lastTurn,
-            fate: nextFate,
-            summary: nextSummary,
-            characterProfile,
-            profileChanges,
-            pendingEncounter: pendingEncounterByGame.get(gameId) || null,
-            lastRoll: nextGame.lastRoll
-          }
-        }).catch(() => {})
-
-        for (const key of [...turnCacheByGame.keys()]) {
-          if (
-            key.startsWith(`${gameId}:${turn}:`)
-            || (activePending?.turn && key.startsWith(`${gameId}:${activePending.turn}:`))
-            || (activePending?.rawTurn && key.startsWith(`${gameId}:${activePending.rawTurn}:`))
-          ) {
-            turnCacheByGame.delete(key)
-          }
+        await publish(gameId, 'summary', nextSummary)
+        await publish(gameId, 'turn-check', { turn: toInt(turn, 0), at: Date.now() })
+        await publish(gameId, 'workbench-sync', {
+          turn, lastTurn: nextGame.lastTurn, fate: nextFate, summary: nextSummary, characterProfile,
+          profileChanges, pendingEncounter: pendingEncounterByGame.get(gameId) || null, lastRoll: nextGame.lastRoll
+        })
+        for (const pfx of [`${gameId}:${turn}:`, activePending?.turn ? `${gameId}:${activePending.turn}:` : '', activePending?.rawTurn ? `${gameId}:${activePending.rawTurn}:` : ''].filter(Boolean)) {
+          deletePrefix(turnCacheByGame, pfx)
         }
       } finally {
-        if (activePending && pendingByGame.get(gameId) === activePending) {
-          pendingByGame.delete(gameId)
-        }
-        if (queuedProfile && pendingProfileByGame.get(gameId) === queuedProfile) {
-          pendingProfileByGame.delete(gameId)
-        }
+        clearPending()
       }
     })
   }
@@ -2270,38 +1349,25 @@ export function apply(ctx) {
   if (typeof tavern.onTimelineChanged === 'function') {
     tavern.onTimelineChanged(({ gameId, kind } = {}) => {
       if (!gameId) return
-      // 宿主在 regenBody 返回后立即发 timelineChanged('regenerate')，此时后台结算（onTurnSettled）往往仍在运行；
-      // 仅清内存帧缓存，保留待落盘的 pendingByGame / pendingProfileByGame 供随后到达的 onTurnSettled 消费。
       if (kind !== 'regenerate' && kind !== 'edit') {
-        pendingByGame.delete(gameId)
-        pendingProfileByGame.delete(gameId)
-        pendingTapeByGame.delete(gameId)
+        pendingByGame.delete(gameId); pendingProfileByGame.delete(gameId); pendingTapeByGame.delete(gameId)
       }
       invalidateGameReadCaches(gameId)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-      }
+      deletePrefix(turnCacheByGame, `${gameId}:`)
     })
   }
 
   if (typeof tavern.onGameRemoved === 'function') {
     tavern.onGameRemoved(({ gameId } = {}) => {
       if (!gameId) return
-      pendingByGame.delete(gameId)
-      pendingProfileByGame.delete(gameId)
-      pendingEncounterByGame.delete(gameId)
-      pendingTapeByGame.delete(gameId)
+      pendingByGame.delete(gameId); pendingProfileByGame.delete(gameId); pendingEncounterByGame.delete(gameId); pendingTapeByGame.delete(gameId)
       invalidateGameReadCaches(gameId)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-      }
+      deletePrefix(turnCacheByGame, `${gameId}:`)
     })
   }
 
   // ── 浏览器侧极简 RPC ────────────────────────────────────────────
-  function handle(rpcName, fn) {
-    if (typeof tavern.handle === 'function') tavern.handle(rpcName, fn)
-  }
+  const handle = (rpcName, fn) => { if (typeof tavern.handle === 'function') tavern.handle(rpcName, fn) }
 
   async function buildWorkbenchView(params = {}) {
     const gameId = params.gameId || ''
@@ -2311,82 +1377,46 @@ export function apply(ctx) {
     const settings = effectiveSettings(globalStore, game)
     const activeRule = normalizeRule(settings.rule)
     const characterProfile = profileOf(game, activeRule)
-
     let judgeStatus = { available: false }
     if (typeof tavern.decisionJudgeStatus === 'function') {
-      try {
-        judgeStatus = await tavern.decisionJudgeStatus()
-      } catch {
-        judgeStatus = { available: false }
-      }
+      try { judgeStatus = await tavern.decisionJudgeStatus() } catch {}
     }
-
     let profileMaterial = null
     if (gameId) {
-      profileMaterial = await collectCharacterMaterial({
-        tavern,
-        gameId,
-        turn: Math.max(2, toInt(game.lastTurn, 1) + 1)
-      }).catch(() => null)
-      if (profileMaterial?.mvuHighlights?.length && !characterProfile.mvuHighlights?.length) {
-        characterProfile.mvuHighlights = profileMaterial.mvuHighlights.slice(0, 12)
-      }
+      profileMaterial = await collectCharacterMaterial({ tavern, gameId, turn: Math.max(2, toInt(game.lastTurn, 1) + 1) }).catch(() => null)
+      if (profileMaterial?.mvuHighlights?.length && !characterProfile.mvuHighlights?.length) characterProfile.mvuHighlights = profileMaterial.mvuHighlights.slice(0, 12)
     }
-
+    const damperAvail = Boolean(tavern.capabilities?.narrativeDamper)
     return {
-      ok: true,
-      name,
-      version: PLUGIN_VERSION,
-      gameId: gameId || null,
-      activeGameId: gameId || lastActiveGameId || null,
+      ok: true, name, version: PLUGIN_VERSION, gameId: gameId || null, activeGameId: gameId || lastActiveGameId || null,
       rules: DICE_RULES.map(rule => ({ value: rule, label: RULE_LABELS[rule], targets: RULE_TARGETS[rule], budget: SKILL_BUDGET_SPECS[rule] })),
       difficulties: DIFFICULTY_TIERS.map(value => ({ value, label: DIFFICULTY_LABELS[value] })),
       outcomes: OUTCOME_TIERS.map(value => ({ value, label: OUTCOME_LABELS[value] })),
-      categories: SKILL_CATEGORIES,
-      settings: settingsForClient(settings),
-      globalSettings: globalStore.settings,
-      rule: activeRule,
-      autoCheck: settings.autoCheck,
-      characterProfile,
+      categories: SKILL_CATEGORIES, settings: settingsForClient(settings), globalSettings: globalStore.settings,
+      rule: activeRule, autoCheck: settings.autoCheck, characterProfile,
       contextSources: buildContextSources(characterProfile, profileMaterial),
       binding: { enabled: Boolean(settings.enabled), autoCheck: settings.autoCheck, rule: activeRule },
-      damper: { available: Boolean(tavern.capabilities?.narrativeDamper), linkage: settings.damperLinkage },
-      damperBridgeAvailable: Boolean(tavern.capabilities?.narrativeDamper),
-      damperLinkage: settings.damperLinkage,
-      agentToolAvailable: agentToolRegistered,
-      judgeStatus,
-      fate: game.fate,
+      damper: { available: damperAvail, linkage: settings.damperLinkage }, damperBridgeAvailable: damperAvail, damperLinkage: settings.damperLinkage,
+      agentToolAvailable: agentToolRegistered, judgeStatus, fate: game.fate,
       pendingEncounter: gameId ? (pendingEncounterByGame.get(gameId) || null) : null,
-      summary: game.summary || emptySummary(),
-      lastRoll: game.lastRoll,
-      lastTurn: game.lastTurn,
-      source: 'host'
+      summary: game.summary || emptySummary(), lastRoll: game.lastRoll, lastTurn: game.lastTurn, source: 'host'
     }
   }
-
   handle('fate-dice:workbench', buildWorkbenchView)
   handle('fate-dice:bootstrap', buildWorkbenchView)
   handle('fate-dice:status', buildWorkbenchView)
 
   async function handleSaveGlobalSettings(params = {}) {
     const globalStore = await readGlobal()
-    const incoming = params.settings || params.data || params.config || params
-    const settings = sanitizeSettings(incoming, globalStore.settings)
+    const settings = sanitizeSettings(params.settings || params.data || params.config || params, globalStore.settings)
     const saved = await saveGlobal({ ...globalStore, version: 4, settings })
-    turnCacheByGame.clear()
-    storedTurnDataCache.clear()
-    const clientSettings = settingsForClient(saved.settings)
+    turnCacheByGame.clear(); storedTurnDataCache.clear()
     const syncGameId = params.gameId || lastActiveGameId || ''
     if (syncGameId) {
       const activeGame = await readGameView(syncGameId, saved.settings.rule)
-      const effectiveClient = settingsForClient(effectiveSettings(saved, activeGame))
-      await tavern.publishState?.({
-        gameId: syncGameId,
-        name: 'workbench-sync',
-        data: { settings: effectiveClient }
-      }).catch(() => {})
+      await publish(syncGameId, 'workbench-sync', { settings: settingsForClient(effectiveSettings(saved, activeGame)) })
     }
-    return { ok: true, settings: clientSettings }
+    return { ok: true, settings: settingsForClient(saved.settings) }
   }
   handle('fate-dice:save-global-settings', handleSaveGlobalSettings)
   handle('fate-dice:save-settings', handleSaveGlobalSettings)
@@ -2403,374 +1433,172 @@ export function apply(ctx) {
     if (typeof incoming.enabled === 'boolean') config.enabled = incoming.enabled
     if (typeof incoming.rule === 'string' && incoming.rule) config.rule = normalizeRule(incoming.rule)
     const activeRule = normalizeRule(config.rule || globalStore.settings.rule)
-    const characterProfile = profileOf(game, activeRule)
-    const nextGame = await writeGame(gameId, { ...game, config, characterProfile })
-    for (const key of [...turnCacheByGame.keys()]) {
-      if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-    }
-    for (const key of [...storedTurnDataCache.keys()]) {
-      if (key.startsWith(`${gameId}:`)) storedTurnDataCache.delete(key)
-    }
+    const nextGame = await writeGame(gameId, { ...game, config, characterProfile: profileOf(game, activeRule) })
+    clearGameTurnCaches(gameId)
     const effective = effectiveSettings(globalStore, nextGame)
     const clientSettings = settingsForClient(effective)
-    if (!effective.enabled) {
-      await publishPreSendGate(gameId, null)
-    }
-    await tavern.publishState?.({
-      gameId,
-      name: 'workbench-sync',
-      data: {
-        settings: clientSettings,
-        binding: { enabled: Boolean(effective.enabled), autoCheck: effective.autoCheck, rule: activeRule },
-        rule: activeRule,
-        autoCheck: effective.autoCheck
-      }
-    }).catch(() => {})
-    return {
-      ok: true,
-      gameId,
-      enabled: Boolean(effective.enabled),
-      config,
-      settings: clientSettings,
-      rule: activeRule,
-      autoCheck: effective.autoCheck
-    }
+    if (!effective.enabled) await publishPreSendGate(gameId, null)
+    await publish(gameId, 'workbench-sync', {
+      settings: clientSettings, binding: { enabled: Boolean(effective.enabled), autoCheck: effective.autoCheck, rule: activeRule },
+      rule: activeRule, autoCheck: effective.autoCheck
+    })
+    return { ok: true, gameId, enabled: Boolean(effective.enabled), config, settings: clientSettings, rule: activeRule, autoCheck: effective.autoCheck }
   }
   handle('fate-dice:save-binding', handleSaveBinding)
   handle('fate-dice:save-game-config', handleSaveBinding)
 
-  async function handleRefreshProfile(params = {}) {
+  handle('fate-dice:refresh-profile', async (params = {}) => {
     const gameId = params.gameId || lastActiveGameId || ''
     if (!gameId) return { ok: false, error: '缺少 gameId' }
     const globalStore = await readGlobal()
     const game = await readGame(gameId, globalStore.settings.rule)
     const settings = effectiveSettings(globalStore, game)
     const turn = Math.max(2, toInt(Number(params.turn) || toInt(game.lastTurn, 1) + 1, 2))
-    const result = await refreshProfileWithBackgroundLlm({
-      llm: runtimeLlm,
-      tavern,
-      gameId,
-      turn,
-      rule: settings.rule,
-      existingProfile: game.characterProfile || null
-    })
+    const result = await refreshProfileWithBackgroundLlm({ llm: runtimeLlm, tavern, gameId, turn, rule: settings.rule, existingProfile: game.characterProfile || null })
     const characterProfile = normalizeCharacterProfile(result.characterProfile, settings.rule)
     const contextSources = buildContextSources(characterProfile, { contextSources: result.contextSources })
     if (!result.ok || !characterProfile.traits.length) {
-      return {
-        ok: false,
-        error: result.error || '未推演出有效的角色能力画像',
-        characterProfile,
-        contextSources
-      }
+      return { ok: false, error: result.error || '未推演出有效的角色能力画像', characterProfile, contextSources }
     }
     const saved = { ...characterProfile, updatedTurn: turn, updatedAt: Date.now() }
     await writeGame(gameId, { ...game, characterProfile: saved })
-    await tavern.publishState?.({
-      gameId,
-      name: 'workbench-sync',
-      data: { characterProfile: saved, contextSources, refreshedAt: Date.now(), turn }
-    }).catch(() => {})
+    await publish(gameId, 'workbench-sync', { characterProfile: saved, contextSources, refreshedAt: Date.now(), turn })
     return { ok: true, turn, characterProfile: saved, contextSources }
-  }
-  handle('fate-dice:refresh-profile', handleRefreshProfile)
+  })
 
-  async function handleSaveProfileNote(params = {}) {
+  handle('fate-dice:save-profile-note', async (params = {}) => {
     const gameId = params.gameId || ''
     const globalStore = await readGlobal()
     if (!gameId) {
       if (params.rule !== undefined && params.rule !== '') {
-        const nextRule = normalizeRule(params.rule)
-        const saved = await saveGlobal({ ...globalStore, settings: { ...globalStore.settings, rule: nextRule } })
-        turnCacheByGame.clear()
-        storedTurnDataCache.clear()
+        const saved = await saveGlobal({ ...globalStore, settings: { ...globalStore.settings, rule: normalizeRule(params.rule) } })
+        turnCacheByGame.clear(); storedTurnDataCache.clear()
         return { ok: true, rule: saved.settings.rule, characterProfile: null, contextSources: null }
       }
       return { ok: false, error: '缺少 gameId' }
     }
     const game = await readGame(gameId, globalStore.settings.rule)
-    const settings = effectiveSettings(globalStore, game)
-    const nextRule = params.rule !== undefined && params.rule !== ''
-      ? normalizeRule(params.rule)
-      : normalizeRule(settings.rule)
-    const config = { ...game.config }
-    if (params.rule !== undefined && params.rule !== '') config.rule = nextRule
+    const nextRule = (params.rule !== undefined && params.rule !== '') ? normalizeRule(params.rule) : normalizeRule(effectiveSettings(globalStore, game).rule)
+    const config = { ...game.config, ...(params.rule !== undefined && params.rule !== '' ? { rule: nextRule } : {}) }
     const characterProfile = normalizeCharacterProfile(game.characterProfile || {}, nextRule)
     if (params.customNote !== undefined) characterProfile.customNote = String(params.customNote || '').slice(0, 200)
     characterProfile.updatedAt = Date.now()
     await writeGame(gameId, { ...game, config, characterProfile })
-    for (const key of [...turnCacheByGame.keys()]) {
-      if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-    }
-    for (const key of [...storedTurnDataCache.keys()]) {
-      if (key.startsWith(`${gameId}:`)) storedTurnDataCache.delete(key)
-    }
+    clearGameTurnCaches(gameId)
     const contextSources = buildContextSources(characterProfile)
-    await tavern.publishState?.({
-      gameId,
-      name: 'workbench-sync',
-      data: { characterProfile, contextSources, rule: nextRule }
-    }).catch(() => {})
+    await publish(gameId, 'workbench-sync', { characterProfile, contextSources, rule: nextRule })
     return { ok: true, rule: nextRule, characterProfile, contextSources }
-  }
-  handle('fate-dice:save-profile-note', handleSaveProfileNote)
+  })
 
   function inferLatestTurn({ game, pending, liveLatestTurn }) {
     const settledTurns = Object.keys(game.settledRolls || {}).map(k => toInt(k, 0)).filter(n => n > 0)
     const recentTurn = Array.isArray(game.summary?.recent) && game.summary.recent[0] ? toInt(game.summary.recent[0].turn, 0) : 0
-    const storedLatest = (liveLatestTurn > 0 && toInt(game.lastTurn, 0) > liveLatestTurn && !game.settledRolls?.[String(game.lastTurn)])
-      ? liveLatestTurn
-      : toInt(game.lastTurn, 0)
-    return Math.max(
-      0,
-      toInt(pending?.turn, 0),
-      storedLatest,
-      recentTurn,
-      settledTurns.length ? Math.max(...settledTurns) : 0
-    )
+    const storedLatest = (liveLatestTurn > 0 && toInt(game.lastTurn, 0) > liveLatestTurn && !game.settledRolls?.[String(game.lastTurn)]) ? liveLatestTurn : toInt(game.lastTurn, 0)
+    return Math.max(0, toInt(pending?.turn, 0), storedLatest, recentTurn, settledTurns.length ? Math.max(...settledTurns) : 0)
   }
 
-  async function resolveSingleTurnView({
-    gameId,
-    turn: rawTurn,
-    streaming = false,
-    wantLatest = false,
-    game,
-    settings,
-    pending,
-    liveLatestTurn
-  }) {
+  async function resolveSingleTurnView({ gameId, turn: rawTurn, streaming = false, wantLatest = false, game, settings, pending, liveLatestTurn }) {
     let turn = toInt(rawTurn, 0)
-    if (turn <= 0 && wantLatest) {
-      turn = inferLatestTurn({ game, pending, liveLatestTurn })
-    }
-    const baseMeta = {
-      enabled: Boolean(settings.enabled),
-      rule: normalizeRule(settings.rule),
-      autoCheck: Boolean(settings.autoCheck),
-      preSendPause: Boolean(settings.preSendPause),
-      revealTiming: settings.revealTiming || 'immediate',
-      animation: settings.animation || 'atelier'
-    }
-    // 重新生成流式期间，DOM 楼层带目标 storyTurn 且 streaming=true，兼容 storyTurn / rawTurn / streaming 读取
-    if (pending && (
-      Number(pending.turn) === turn
-      || (Number(pending.rawTurn) > 0 && Number(pending.rawTurn) === turn)
-      || Boolean(streaming)
-    )) {
+    if (turn <= 0 && wantLatest) turn = inferLatestTurn({ game, pending, liveLatestTurn })
+    const makeView = extra => ({
+      enabled: Boolean(settings.enabled), rule: normalizeRule(settings.rule), autoCheck: Boolean(settings.autoCheck),
+      preSendPause: Boolean(settings.preSendPause), revealTiming: settings.revealTiming || 'immediate',
+      animation: settings.animation || 'atelier', gameId, turn, streaming: false, textVersion: null, fate: game.fate, ...extra
+    })
+
+    if (pending && (Number(pending.turn) === turn || (Number(pending.rawTurn) > 0 && Number(pending.rawTurn) === turn) || Boolean(streaming))) {
       const pTurn = turn > 0 ? turn : toInt(pending.turn, turn)
-      const pLock = game.settledRolls?.[String(pTurn)] || null
-      const pRolls = normalizeRollList(pending)
-      return {
-        ...baseMeta,
-        gameId,
-        turn: pTurn,
-        streaming: true,
-        textVersion: null,
-        roll: pRolls[0] || pending.roll || null,
-        rolls: pRolls,
-        judged: pending.judged,
-        setupRequiredReason: pending.setupRequiredReason || null,
-        characterProfile: pending.characterProfile || null,
-        fate: game.fate,
-        rerollState: evaluateRerollEligibility({ turn: pTurn, game, roll: pRolls[0] || pending.roll, rolls: pRolls, pending, settledLock: pLock })
-      }
+      const pRolls = normalizeRollList(pending), pRoll = pRolls[0] || pending.roll || null
+      return makeView({
+        turn: pTurn, streaming: true, roll: pRoll, rolls: pRolls, judged: pending.judged,
+        setupRequiredReason: pending.setupRequiredReason || null, characterProfile: pending.characterProfile || null,
+        rerollState: evaluateRerollEligibility({ turn: pTurn, game, roll: pRoll, rolls: pRolls, pending, settledLock: game.settledRolls?.[String(pTurn)] || null })
+      })
     }
+
     const settledLock = turn > 0 ? (game.settledRolls?.[String(turn)] || null) : null
     if (settledLock?.roll) {
-      const memTurnKey = `${gameId}:${turn}`
-      const memStored = storedTurnDataCache.has(memTurnKey) ? storedTurnDataCache.get(memTurnKey) : null
-      const storedRolledAt = Number(memStored?.data?.roll?.rolledAt) || 0
-      const lockRolledAt = Number(settledLock.roll?.rolledAt) || 0
-      const lockRolls = normalizeRollList(settledLock)
-      if (!memStored?.data?.roll || lockRolledAt >= storedRolledAt) {
-        return {
-          ...baseMeta,
-          gameId,
-          turn,
-          streaming: false,
-          textVersion: memStored?.textVersion ?? null,
-          roll: lockRolls[0] || settledLock.roll,
-          rolls: lockRolls,
+      const memStored = storedTurnDataCache.get(`${gameId}:${turn}`) || null
+      if (!memStored?.data?.roll || (Number(settledLock.roll?.rolledAt) || 0) >= (Number(memStored?.data?.roll?.rolledAt) || 0)) {
+        const lockRolls = normalizeRollList(settledLock), lockRoll = lockRolls[0] || settledLock.roll
+        return makeView({
+          textVersion: memStored?.textVersion ?? null, roll: lockRoll, rolls: lockRolls,
           judged: settledLock.judged || memStored?.data?.judged || null,
           characterProfile: memStored?.data?.characterProfile || game.characterProfile || null,
-          fate: game.fate,
-          rerollState: evaluateRerollEligibility({ turn, game, roll: lockRolls[0] || settledLock.roll, rolls: lockRolls, settledLock, liveLatestTurn })
-        }
-      }
-    }
-    const stored = turn > 0 ? await readStoredTurnCached(gameId, turn, game) : null
-    const legacyLastRoll = (!settledLock?.roll && !stored?.data?.roll && !stored?.data?.judged && turn === toInt(game.lastTurn, 0) && game.lastRoll)
-      ? game.lastRoll
-      : null
-    if (legacyLastRoll) {
-      return {
-        ...baseMeta,
-        gameId,
-        turn,
-        streaming: false,
-        textVersion: stored?.textVersion ?? null,
-        roll: legacyLastRoll,
-        rolls: [legacyLastRoll],
-        judged: null,
-        characterProfile: stored?.data?.characterProfile || game.characterProfile || null,
-        fate: game.fate,
-        rerollState: evaluateRerollEligibility({ turn, game, roll: legacyLastRoll, rolls: [legacyLastRoll], settledLock, liveLatestTurn })
-      }
-    }
-    if (stored && stored.turn === turn && stored.data) {
-      const storedRolls = normalizeRollList(stored.data)
-      const storedRoll = storedRolls[0] || stored.data.roll || null
-      return {
-        ...baseMeta,
-        gameId,
-        turn,
-        streaming: false,
-        textVersion: stored.textVersion ?? null,
-        roll: storedRoll,
-        rolls: storedRolls,
-        judged: stored.data.judged || null,
-        characterProfile: stored.data.characterProfile || null,
-        profileChanges: Array.isArray(stored.data.profileChanges) ? stored.data.profileChanges : [],
-        fate: game.fate,
-        rerollState: evaluateRerollEligibility({
-          turn,
-          game,
-          roll: storedRoll,
-          rolls: storedRolls,
-          settledLock: stored.data.rerollCount ? { rerollCount: stored.data.rerollCount } : settledLock,
-          liveLatestTurn
+          rerollState: evaluateRerollEligibility({ turn, game, roll: lockRoll, rolls: lockRolls, settledLock, liveLatestTurn })
         })
       }
     }
-    if (wantLatest) {
-      return {
-        ...baseMeta,
-        gameId,
-        turn,
-        streaming: false,
-        textVersion: null,
-        roll: null,
-        judged: null,
-        setupRequiredReason: null,
-        characterProfile: game.characterProfile || null,
-        fate: game.fate,
-        rerollState: null
-      }
+
+    const stored = turn > 0 ? await readStoredTurnCached(gameId, turn, game) : null
+    if (!settledLock?.roll && !stored?.data?.roll && !stored?.data?.judged && turn === toInt(game.lastTurn, 0) && game.lastRoll) {
+      return makeView({
+        textVersion: stored?.textVersion ?? null, roll: game.lastRoll, rolls: [game.lastRoll], judged: null,
+        characterProfile: stored?.data?.characterProfile || game.characterProfile || null,
+        rerollState: evaluateRerollEligibility({ turn, game, roll: game.lastRoll, rolls: [game.lastRoll], settledLock, liveLatestTurn })
+      })
     }
-    return null
+    if (stored && stored.turn === turn && stored.data) {
+      const storedRolls = normalizeRollList(stored.data), storedRoll = storedRolls[0] || stored.data.roll || null
+      return makeView({
+        textVersion: stored.textVersion ?? null, roll: storedRoll, rolls: storedRolls, judged: stored.data.judged || null,
+        characterProfile: stored.data.characterProfile || null,
+        profileChanges: Array.isArray(stored.data.profileChanges) ? stored.data.profileChanges : [],
+        rerollState: evaluateRerollEligibility({ turn, game, roll: storedRoll, rolls: storedRolls, settledLock: stored.data.rerollCount ? { rerollCount: stored.data.rerollCount } : settledLock, liveLatestTurn })
+      })
+    }
+    return wantLatest ? makeView({ roll: null, judged: null, setupRequiredReason: null, characterProfile: game.characterProfile || null, rerollState: null }) : null
   }
 
-  async function handleReadTurn(params = {}) {
+  handle('fate-dice:read-turn', async (params = {}) => {
     const gameId = params.gameId || lastActiveGameId || ''
-    const wantLatest = Boolean(params.latest)
-    const turn = toInt(params.turn, 0)
+    const wantLatest = Boolean(params.latest), turn = toInt(params.turn, 0)
     if (!gameId || (turn <= 0 && !params.streaming && !wantLatest)) return null
     const globalStore = await readGlobal()
     const game = await readGame(gameId, globalStore.settings.rule)
-    const settings = effectiveSettings(globalStore, game)
     const pending = pendingByGame.get(gameId)
-    const needsLiveTurn = wantLatest || Boolean(pending) || gameHasAnyHistory(game) || typeof tavern.readGameData !== 'function'
-    const liveLatestTurn = needsLiveTurn ? await readLiveLatestTurn(gameId) : 0
-    return resolveSingleTurnView({
-      gameId,
-      turn,
-      streaming: Boolean(params.streaming),
-      wantLatest,
-      game,
-      settings,
-      pending,
-      liveLatestTurn
-    })
-  }
-  handle('fate-dice:read-turn', handleReadTurn)
+    const liveLatestTurn = (wantLatest || Boolean(pending) || gameHasAnyHistory(game) || typeof tavern.readGameData !== 'function') ? await readLiveLatestTurn(gameId) : 0
+    return resolveSingleTurnView({ gameId, turn, streaming: Boolean(params.streaming), wantLatest, game, settings: effectiveSettings(globalStore, game), pending, liveLatestTurn })
+  })
 
-  async function handleReadTurns(params = {}) {
+  handle('fate-dice:read-turns', async (params = {}) => {
     const gameId = params.gameId || lastActiveGameId || ''
     const rawTurns = Array.isArray(params.turns) ? params.turns : []
     const streamingTurn = toInt(params.streamingTurn, 0)
-    const includeStreamingOnly = Boolean(params.streaming) && streamingTurn <= 0 && rawTurns.length === 0
-    const includeLatest = Boolean(params.includeLatest)
     const globalStore = await readGlobal()
     const game = gameId ? await readGame(gameId, globalStore.settings.rule) : normalizeGameState(null, globalStore.settings.rule)
     const settings = effectiveSettings(globalStore, game)
-    const baseResponse = {
-      ok: true,
-      gameId: gameId || null,
-      enabled: Boolean(settings.enabled),
-      autoCheck: Boolean(settings.autoCheck),
-      preSendPause: Boolean(settings.preSendPause),
-      rule: normalizeRule(settings.rule),
-      animation: settings.animation || 'atelier',
-      fate: game.fate,
-      turns: {},
-      latest: null
+    const res = {
+      ok: true, gameId: gameId || null, enabled: Boolean(settings.enabled), autoCheck: Boolean(settings.autoCheck),
+      preSendPause: Boolean(settings.preSendPause), rule: normalizeRule(settings.rule), animation: settings.animation || 'atelier',
+      fate: game.fate, turns: {}, latest: null
     }
-    if (!gameId) return baseResponse
+    if (!gameId) return res
 
-    const uniqueTurns = []
-    const seen = new Set()
+    const seen = new Set(), uniqueTurns = []
     for (let i = 0; i < rawTurns.length && uniqueTurns.length < 200; i++) {
       const t = toInt(rawTurns[i], 0)
-      if (t > 0 && !seen.has(t)) {
-        seen.add(t)
-        uniqueTurns.push(t)
-      }
+      if (t > 0 && !seen.has(t)) { seen.add(t); uniqueTurns.push(t) }
     }
-    if (streamingTurn > 0 && !seen.has(streamingTurn)) {
-      seen.add(streamingTurn)
-      uniqueTurns.push(streamingTurn)
-    }
+    if (streamingTurn > 0 && !seen.has(streamingTurn)) { seen.add(streamingTurn); uniqueTurns.push(streamingTurn) }
 
     const pending = pendingByGame.get(gameId)
     const hasHistory = gameHasAnyHistory(game) || Boolean(pending) || typeof tavern.readGameData !== 'function'
-    const liveLatestTurn = (hasHistory || includeLatest) ? await readLiveLatestTurn(gameId) : 0
+    const liveLatestTurn = (hasHistory || params.includeLatest) ? await readLiveLatestTurn(gameId) : 0
+    const ctxBase = { gameId, game, settings, pending, liveLatestTurn }
 
-    for (let i = 0; i < uniqueTurns.length; i++) {
-      const t = uniqueTurns[i]
+    for (const t of uniqueTurns) {
       const isStream = streamingTurn > 0 && t === streamingTurn
-      if (!hasHistory && !isStream) {
-        baseResponse.turns[String(t)] = null
-        continue
-      }
-      baseResponse.turns[String(t)] = await resolveSingleTurnView({
-        gameId,
-        turn: t,
-        streaming: isStream,
-        wantLatest: false,
-        game,
-        settings,
-        pending,
-        liveLatestTurn
-      })
+      res.turns[String(t)] = (!hasHistory && !isStream) ? null : await resolveSingleTurnView({ ...ctxBase, turn: t, streaming: isStream, wantLatest: false })
     }
-    if (includeStreamingOnly) {
-      baseResponse.streamingRecord = await resolveSingleTurnView({
-        gameId,
-        turn: 0,
-        streaming: true,
-        wantLatest: false,
-        game,
-        settings,
-        pending,
-        liveLatestTurn
-      })
+    if (params.streaming && streamingTurn <= 0 && rawTurns.length === 0) {
+      res.streamingRecord = await resolveSingleTurnView({ ...ctxBase, turn: 0, streaming: true, wantLatest: false })
     }
-    if (includeLatest) {
-      baseResponse.latest = await resolveSingleTurnView({
-        gameId,
-        turn: toInt(params.latestTurn, 0),
-        streaming: Boolean(params.latestStreaming),
-        wantLatest: true,
-        game,
-        settings,
-        pending,
-        liveLatestTurn
-      })
+    if (params.includeLatest) {
+      res.latest = await resolveSingleTurnView({ ...ctxBase, turn: toInt(params.latestTurn, 0), streaming: Boolean(params.latestStreaming), wantLatest: true })
     }
-    return baseResponse
-  }
-  handle('fate-dice:read-turns', handleReadTurns)
+    return res
+  })
 
   async function handleRerollTurn(params = {}) {
     const gameId = params.gameId || lastActiveGameId || ''
@@ -2781,453 +1609,183 @@ export function apply(ctx) {
     const turn = toInt(params.turn, pendingRecord?.turn || game.lastTurn || 0)
     if (turn <= 0) return { ok: false, code: 'INVALID_TURN', error: '缺少有效楼层 turn', turn: 0 }
 
-    const turnKey = String(turn)
-    const settledLock = game.settledRolls?.[turnKey] || null
+    const turnKey = String(turn), settledLock = game.settledRolls?.[turnKey] || null
     const storedTurn = await readStoredTurnCached(gameId, turn, game)
-
     const activePending = pendingRecord && Number(pendingRecord.turn) === turn ? pendingRecord : null
     const liveLatestTurn = await readLiveLatestTurn(gameId)
-    const legacyRoll = (!activePending && !settledLock?.roll && !storedTurn?.data?.roll && turn === toInt(game.lastTurn, 0) && game.lastRoll)
-      ? game.lastRoll
-      : null
+    const legacyRoll = (!activePending && !settledLock?.roll && !storedTurn?.data?.roll && turn === toInt(game.lastTurn, 0) && game.lastRoll) ? game.lastRoll : null
     const currentRolls = normalizeRollList(activePending || settledLock || storedTurn?.data || legacyRoll)
     const effectiveLock = settledLock || (storedTurn?.data?.rerollCount ? { rerollCount: storedTurn.data.rerollCount } : null)
-    const check = evaluateRerollEligibility({
-      turn,
-      game,
-      roll: currentRolls[0] || null,
-      rolls: currentRolls,
-      pending: activePending,
-      settledLock: effectiveLock,
-      liveLatestTurn
-    })
-    if (!check.allowed) {
-      return {
-        ok: false,
-        turn,
-        code: check.code,
-        error: check.reason,
-        fate: game.fate,
-        rerollState: check
-      }
-    }
+    const check = evaluateRerollEligibility({ turn, game, roll: currentRolls[0] || null, rolls: currentRolls, pending: activePending, settledLock: effectiveLock, liveLatestTurn })
+    if (!check.allowed) return { ok: false, turn, code: check.code, error: check.reason, fate: game.fate, rerollState: check }
 
-    const requestedIdx = params.rollIndex !== undefined && params.rollIndex !== null && params.rollIndex !== ''
-      ? Math.trunc(Number(params.rollIndex))
-      : NaN
-    const targetIdx = Number.isInteger(requestedIdx) && check.rerollableIndices?.includes(requestedIdx)
-      ? requestedIdx
-      : (Array.isArray(check.rerollableIndices) && check.rerollableIndices.length ? check.rerollableIndices[0] : 0)
+    const requestedIdx = params.rollIndex !== undefined && params.rollIndex !== null && params.rollIndex !== '' ? Math.trunc(Number(params.rollIndex)) : NaN
+    const targetIdx = Number.isInteger(requestedIdx) && check.rerollableIndices?.includes(requestedIdx) ? requestedIdx : (check.rerollableIndices?.[0] || 0)
     const currentRoll = currentRolls[targetIdx] || currentRolls[0] || null
-
     const requestedMode = params.mode === 'fate' || params.mode === 'push' ? params.mode : 'auto'
-    if (requestedMode === 'fate' && !check.canFate) {
-      return {
-        ok: false,
-        turn,
-        code: 'NO_FATE_POINTS',
-        error: '命运点已耗尽，仅可选择孤注一掷',
-        fate: game.fate,
-        rerollState: check
-      }
-    }
+    if (requestedMode === 'fate' && !check.canFate) return { ok: false, turn, code: 'NO_FATE_POINTS', error: '命运点已耗尽，仅可选择孤注一掷', fate: game.fate, rerollState: check }
     const chosenMode = requestedMode === 'auto' ? check.recommendedMode : requestedMode
 
-    const sourceInput = String(
-      activePending?.input
-      || settledLock?.input
-      || storedTurn?.data?.input
-      || currentRoll?.attempt
-      || params.input
-      || ''
-    ).trim()
-    if (!sourceInput) {
-      return { ok: false, code: 'MISSING_INPUT', error: '缺少原始输入，无法重投该轮', turn, fate: game.fate, rerollState: check }
-    }
+    const sourceInput = String(activePending?.input || settledLock?.input || storedTurn?.data?.input || currentRoll?.attempt || params.input || '').trim()
+    if (!sourceInput) return { ok: false, code: 'MISSING_INPUT', error: '缺少原始输入，无法重投该轮', turn, fate: game.fate, rerollState: check }
 
     const wasSettled = Boolean((settledLock || storedTurn?.data?.roll || legacyRoll) && !activePending)
     const settings = effectiveSettings(globalStore, game)
     const existingJudged = activePending?.judged || settledLock?.judged || storedTurn?.data?.judged || null
-    const damperUsed = Boolean(
-      activePending?.damperUsed
-      ?? settledLock?.damperUsed
-      ?? storedTurn?.data?.damperUsed
-      ?? Boolean(currentRoll?.damperSync || currentRoll?.damper)
-    )
+    const damperUsed = Boolean(activePending?.damperUsed ?? settledLock?.damperUsed ?? storedTurn?.data?.damperUsed ?? Boolean(currentRoll?.damperSync || currentRoll?.damper))
     const damperTurn = activePending?.rawTurn ?? turn
     const inputHash = activePending?.inputHash || settledLock?.inputHash || storedTurn?.data?.inputHash || hashText(sourceInput)
 
+    invalidateGameReadCaches(gameId, turn)
+    deletePrefix(turnCacheByGame, `${gameId}:${turn}:`)
+
     let record = null
     if (currentRoll && typeof currentRoll === 'object') {
-      // 锁定首投已确立的检定快照（动作、技能、难度、加值），仅重掷骰面，避免二次判难耗时/失败或动作被篡改
-      const activeRule = normalizeRule(currentRoll.rule || settings.rule)
-      const checkType = currentRoll.checkType === 'contest' && !currentRoll.hidden ? 'contest' : 'normal'
       const rerolled = rollCheck({
-        rule: activeRule,
-        checkType,
-        allowAutoSuccess: false,
-        forceRoll: true,
-        skillId: currentRoll.skillId,
-        skillName: currentRoll.skillName || currentRoll.check,
-        check: currentRoll.check,
-        skillBonus: Number(currentRoll.skillBonus) || 0,
-        difficulty: normalizeDifficulty(currentRoll.difficulty),
-        modifier: Number(currentRoll.modifier) || 0,
-        hidden: Boolean(currentRoll.hidden),
-        attempt: currentRoll.attempt || sourceInput.slice(0, 120),
-        reason: currentRoll.reason || existingJudged?.reason || '',
-        stakes: currentRoll.stakes || '成功推动预期进展；失败产生真实阻力与新变化',
-        rivalName: currentRoll.contest?.rivalName
+        rule: normalizeRule(currentRoll.rule || settings.rule),
+        checkType: currentRoll.checkType === 'contest' && !currentRoll.hidden ? 'contest' : 'normal',
+        allowAutoSuccess: false, forceRoll: true, skillId: currentRoll.skillId, skillName: currentRoll.skillName || currentRoll.check,
+        check: currentRoll.check, skillBonus: Number(currentRoll.skillBonus) || 0, difficulty: normalizeDifficulty(currentRoll.difficulty),
+        modifier: Number(currentRoll.modifier) || 0, hidden: Boolean(currentRoll.hidden),
+        attempt: currentRoll.attempt || sourceInput.slice(0, 120), reason: currentRoll.reason || existingJudged?.reason || '',
+        stakes: currentRoll.stakes || '成功推动预期进展；失败产生真实阻力与新变化', rivalName: currentRoll.contest?.rivalName
       })
-      if (Array.isArray(currentRoll.resistanceFactors)) {
-        rerolled.resistanceFactors = structuredClone(currentRoll.resistanceFactors)
-      }
-      if (currentRoll.modifierBreakdown) {
-        rerolled.modifierBreakdown = structuredClone(currentRoll.modifierBreakdown)
-      }
-      rerolled.index = currentRoll.index || (targetIdx + 1)
-      rerolled.sourceKind = currentRoll.sourceKind || 'primary'
-      if (currentRoll.dependsOn) rerolled.dependsOn = currentRoll.dependsOn
-      rerolled.judgeSource = currentRoll.judgeSource || existingJudged?.source || 'heuristic'
-      rerolled.judgeTier = currentRoll.judgeTier ?? existingJudged?.judgeTier ?? null
-      rerolled.retriedSafetyFallback = Boolean(currentRoll.retriedSafetyFallback)
-      rerolled.damperSync = currentRoll.damperSync ? structuredClone(currentRoll.damperSync) : (existingJudged?.damperSync ? structuredClone(existingJudged.damperSync) : null)
-      if (chosenMode === 'push') {
-        applyPushRollConsequences(rerolled)
-      } else if (chosenMode === 'fate') {
-        const fateLeft = Math.max(0, normalizeFateState(game.fate).points - 1)
-        rerolled.rerollMeta = {
-          count: 1,
-          mode: 'fate',
-          label: '逆命重投',
-          fateRemaining: fateLeft
-        }
-      }
+      if (Array.isArray(currentRoll.resistanceFactors)) rerolled.resistanceFactors = structuredClone(currentRoll.resistanceFactors)
+      if (currentRoll.modifierBreakdown) rerolled.modifierBreakdown = structuredClone(currentRoll.modifierBreakdown)
+      Object.assign(rerolled, {
+        index: currentRoll.index || (targetIdx + 1), sourceKind: currentRoll.sourceKind || 'primary',
+        ...(currentRoll.dependsOn ? { dependsOn: currentRoll.dependsOn } : {}),
+        judgeSource: currentRoll.judgeSource || existingJudged?.source || 'heuristic',
+        judgeTier: currentRoll.judgeTier ?? existingJudged?.judgeTier ?? null,
+        retriedSafetyFallback: Boolean(currentRoll.retriedSafetyFallback),
+        damperSync: currentRoll.damperSync ? structuredClone(currentRoll.damperSync) : (existingJudged?.damperSync ? structuredClone(existingJudged.damperSync) : null)
+      })
+      applyRerollMode(rerolled, chosenMode, game.fate)
 
-      const nextRolls = currentRolls.length > 1
-        ? currentRolls.map((item, idx) => (idx === targetIdx ? rerolled : structuredClone(item)))
-        : [rerolled]
+      const nextRolls = currentRolls.length > 1 ? currentRolls.map((item, idx) => (idx === targetIdx ? rerolled : structuredClone(item))) : [rerolled]
       const primaryRoll = nextRolls[0]
-
-      const damperShiftResult = !wasSettled
-        ? await syncDamperQuotaWithRoll({
-            gameId,
-            turn: damperTurn || turn,
-            roll: primaryRoll,
-            rolls: nextRolls,
-            judged: existingJudged,
-            damperUsed,
-            settings
-          })
-        : null
-
+      const damperShiftResult = !wasSettled ? await syncDamperQuotaWithRoll({ gameId, turn: damperTurn || turn, roll: primaryRoll, rolls: nextRolls, judged: existingJudged, damperUsed, settings }) : null
       const encounterRoll = activePending?.encounterRoll || pendingEncounterByGame.get(gameId) || null
-      const baseInjection = buildMultiTurnInjection(nextRolls)
-      const hybridTapeInjection = activePending?.fateTape && nextRolls.length >= 1 && settings.multiCheckEnabled && settings.multiCheckMode === 'hybrid-tape'
-        ? buildHybridTapeInjection(activePending.fateTape)
-        : ''
-      const encounterInjection = encounterRoll ? buildEncounterInjection(encounterRoll) : ''
-      const injection = [baseInjection, hybridTapeInjection, encounterInjection].filter(Boolean).join('\n\n')
+      const injection = [
+        buildMultiTurnInjection(nextRolls),
+        activePending?.fateTape && nextRolls.length >= 1 && settings.multiCheckEnabled && settings.multiCheckMode === 'hybrid-tape' ? buildHybridTapeInjection(activePending.fateTape) : '',
+        encounterRoll ? buildEncounterInjection(encounterRoll) : ''
+      ].filter(Boolean).join('\n\n')
       const revealTiming = settings.revealTiming || 'immediate'
 
       record = {
-        gameId,
-        turn,
-        rawTurn: damperTurn,
-        input: sourceInput,
-        inputHash,
-        injection,
-        roll: primaryRoll,
-        rolls: nextRolls,
-        rerolledIndex: targetIdx,
-        rerolledRoll: rerolled,
-        judged: existingJudged ? structuredClone(existingJudged) : null,
-        fateTape: activePending?.fateTape || null,
-        encounterRoll,
-        revealTiming,
-        damperUsed,
-        damperShiftResult,
-        rerollCount: 1,
-        forceReroll: true,
-        setupRequiredReason: '',
-        settings,
+        gameId, turn, rawTurn: damperTurn, input: sourceInput, inputHash, injection, roll: primaryRoll, rolls: nextRolls,
+        rerolledIndex: targetIdx, rerolledRoll: rerolled, judged: existingJudged ? structuredClone(existingJudged) : null,
+        fateTape: activePending?.fateTape || null, encounterRoll, revealTiming, damperUsed, damperShiftResult,
+        rerollCount: 1, forceReroll: true, setupRequiredReason: '', settings,
         characterProfile: activePending?.characterProfile || storedTurn?.data?.characterProfile || game.characterProfile,
-        animation: settings.animation,
-        createdAt: Date.now()
+        animation: settings.animation, createdAt: Date.now()
       }
-
-      invalidateGameReadCaches(gameId, turn)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:${turn}:`)) turnCacheByGame.delete(key)
-      }
-      const cacheKey = `${gameId}:${turn}:${inputHash}`
-      turnCacheByGame.set(cacheKey, record)
-      trimCache(gameId)
-      pendingByGame.set(gameId, record)
-
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: {
-          id: `${turn}-${rerolled.rolledAt}`,
-          turn,
-          kind: 'check',
-          roll: rerolled,
-          rolls: nextRolls,
-          revealTiming,
-          animation: settings.animation,
-          emittedAt: Date.now()
-        }
-      }).catch(() => {})
+      turnCacheByGame.set(`${gameId}:${turn}:${inputHash}`, record); trimCache(gameId); pendingByGame.set(gameId, record)
+      await publish(gameId, 'live-roll', { id: `${turn}-${rerolled.rolledAt}`, turn, kind: 'check', roll: rerolled, rolls: nextRolls, revealTiming, animation: settings.animation, emittedAt: Date.now() })
     } else {
-      invalidateGameReadCaches(gameId, turn)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:${turn}:`)) turnCacheByGame.delete(key)
-      }
       record = await computeTurn({ gameId, turn, storyTurn: turn, input: sourceInput, force: true, rerollMode: chosenMode })
-      record.forceReroll = true
-      record.rerollCount = 1
+      record.forceReroll = true; record.rerollCount = 1
     }
 
     if (!record || !record.roll) {
-      return {
-        ok: false,
-        turn,
-        mode: chosenMode,
-        code: 'REROLL_NO_RESULT',
-        error: '重投未产出有效骰果，未扣减命运点',
-        fate: game.fate,
-        rerollState: check,
-        roll: null
-      }
+      return { ok: false, turn, mode: chosenMode, code: 'REROLL_NO_RESULT', error: '重投未产出有效骰果，未扣减命运点', fate: game.fate, rerollState: check, roll: null }
     }
 
     const baseFate = normalizeFateState(game.fate)
-    const nextFate = chosenMode === 'fate'
-      ? { ...baseFate, points: Math.max(0, baseFate.points - 1), failCount: 0 }
-      : { ...baseFate, failCount: 0 }
+    const nextFate = chosenMode === 'fate' ? { ...baseFate, points: Math.max(0, baseFate.points - 1), failCount: 0 } : { ...baseFate, failCount: 0 }
 
     if (wasSettled) {
-      const nextSettledRolls = { ...(game.settledRolls || {}) }
-      const cleanRolls = normalizeRollList(record).map(item => {
-        const copy = structuredClone(item)
-        delete copy.reusedOnRegenerate
-        return copy
-      })
-      const cleanRoll = cleanRolls[0] || structuredClone(record.roll)
-      nextSettledRolls[turnKey] = {
-        turn,
-        input: record.input,
-        inputHash: record.inputHash,
-        roll: cleanRoll,
-        rolls: cleanRolls,
-        judged: record.judged ? structuredClone(record.judged) : null,
-        damperUsed: Boolean(record.damperUsed),
-        rerollCount: 1,
-        lockedAt: Date.now()
+      const cleanRolls = cleanRollsForLock(record)
+      const nextSettledRolls = {
+        ...(game.settledRolls || {}),
+        [turnKey]: { turn, input: record.input, inputHash: record.inputHash, roll: cleanRolls[0] || structuredClone(record.roll), rolls: cleanRolls, judged: record.judged ? structuredClone(record.judged) : null, damperUsed: Boolean(record.damperUsed), rerollCount: 1, lockedAt: Date.now() }
       }
       const nextSummary = appendToSummary(game.summary, record.roll, turn, record.damperUsed, { replaceExistingTurn: true })
-      const nextGame = {
-        ...game,
-        fate: nextFate,
-        settledRolls: normalizeSettledRolls(nextSettledRolls),
-        summary: nextSummary,
-        lastRoll: record.roll || game.lastRoll,
-        updatedAt: Date.now()
-      }
+      const nextGame = { ...game, fate: nextFate, settledRolls: normalizeSettledRolls(nextSettledRolls), summary: nextSummary, lastRoll: record.roll || game.lastRoll, updatedAt: Date.now() }
       await writeGame(gameId, nextGame)
-      const rerolledPayload = {
-        input: record.input,
-        inputHash: record.inputHash,
-        damperUsed: Boolean(record.damperUsed),
-        rerollCount: 1,
-        roll: record.roll || null,
-        rolls: cleanRolls,
-        judged: record.judged || null,
-        characterProfile: record.characterProfile || game.characterProfile
-      }
-      try {
-        await tavern.saveTurnData?.({
-          gameId,
-          turn,
-          textVersion: storedTurn?.textVersion ?? undefined,
-          data: rerolledPayload
-        })
-        rememberBounded(storedTurnDataCache, `${gameId}:${turn}`, {
-          turn,
-          textVersion: storedTurn?.textVersion ?? null,
-          data: structuredClone(rerolledPayload)
-        }, MAX_STORED_TURN_CACHE)
-      } catch {
-        invalidateGameReadCaches(gameId, turn)
-      }
-      await tavern.publishState?.({ gameId, name: 'summary', data: nextSummary }).catch(() => {})
-      await tavern.publishState?.({
-        gameId,
-        name: 'turn-check',
-        data: { turn: toInt(turn, 0), at: Date.now() }
-      }).catch(() => {})
-      await tavern.publishState?.({
-        gameId,
-        name: 'workbench-sync',
-        data: {
-          turn,
-          fate: nextFate,
-          summary: nextSummary,
-          characterProfile: game.characterProfile,
-          lastRoll: nextGame.lastRoll
-        }
-      }).catch(() => {})
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:${turn}:`)) turnCacheByGame.delete(key)
-      }
+      await saveTurnDataCached(gameId, turn, storedTurn?.textVersion ?? undefined, {
+        input: record.input, inputHash: record.inputHash, damperUsed: Boolean(record.damperUsed), rerollCount: 1,
+        roll: record.roll || null, rolls: cleanRolls, judged: record.judged || null, characterProfile: record.characterProfile || game.characterProfile
+      })
+      await publish(gameId, 'summary', nextSummary)
+      await publish(gameId, 'turn-check', { turn: toInt(turn, 0), at: Date.now() })
+      await publish(gameId, 'workbench-sync', { turn, fate: nextFate, summary: nextSummary, characterProfile: game.characterProfile, lastRoll: nextGame.lastRoll })
+      deletePrefix(turnCacheByGame, `${gameId}:${turn}:`)
       pendingByGame.delete(gameId)
     } else {
       await writeGame(gameId, { ...game, fate: nextFate })
-      await tavern.publishState?.({
-        gameId,
-        name: 'workbench-sync',
-        data: {
-          turn,
-          fate: nextFate,
-          summary: game.summary,
-          characterProfile: game.characterProfile,
-          lastRoll: record.roll || game.lastRoll
-        }
-      }).catch(() => {})
+      await publish(gameId, 'workbench-sync', { turn, fate: nextFate, summary: game.summary, characterProfile: game.characterProfile, lastRoll: record.roll || game.lastRoll })
     }
 
-    const afterState = evaluateRerollEligibility({
-      turn,
-      game: { ...game, fate: nextFate },
-      roll: record.roll,
-      pending: wasSettled ? null : record,
-      settledLock: wasSettled ? { rerollCount: 1 } : null
-    })
-
     return {
-      ok: true,
-      turn,
-      mode: chosenMode,
-      rollIndex: targetIdx,
-      fate: nextFate,
-      rerollState: afterState,
-      roll: record.roll || null,
-      rolls: normalizeRollList(record),
-      rerolledRoll: record.rerolledRoll || record.roll || null,
-      injection: record.injection || ''
+      ok: true, turn, mode: chosenMode, rollIndex: targetIdx, fate: nextFate,
+      rerollState: evaluateRerollEligibility({ turn, game: { ...game, fate: nextFate }, roll: record.roll, pending: wasSettled ? null : record, settledLock: wasSettled ? { rerollCount: 1 } : null }),
+      roll: record.roll || null, rolls: normalizeRollList(record), rerolledRoll: record.rerolledRoll || record.roll || null, injection: record.injection || ''
     }
   }
   handle('fate-dice:reroll-turn', handleRerollTurn)
 
-  /* 浏览器弹窗的选择：解决正在等待的发前闸门（命运点重投 / 孤注一掷 / 接受命运） */
-  async function handleGateResolve(params = {}) {
+  handle('fate-dice:gate-resolve', async (params = {}) => {
     const gateId = String(params.gateId || '')
     if (!gateId) return { ok: false, code: 'MISSING_GATE', error: '缺少 gateId' }
     const openGate = preSendGateBroker.peek(gateId)
     if (!openGate) return { ok: false, code: 'NO_PENDING_GATE', error: '当前没有等待中的发前重投' }
-    const gateGameId = String(openGate.meta?.gameId || '')
-    const requestedGameId = String(params.gameId || '')
-    if (gateGameId && requestedGameId && gateGameId !== requestedGameId) {
-      return { ok: false, code: 'GATE_MISMATCH', error: '该发前重投不属于当前对话' }
-    }
+    const gateGameId = String(openGate.meta?.gameId || ''), requestedGameId = String(params.gameId || '')
+    if (gateGameId && requestedGameId && gateGameId !== requestedGameId) return { ok: false, code: 'GATE_MISMATCH', error: '该发前重投不属于当前对话' }
     let fatePoints = toInt(openGate.meta?.fatePoints, 0)
     if (gateGameId) {
       try {
         const globalStore = await readGlobal()
-        const game = await readGame(gateGameId, globalStore.settings.rule)
-        fatePoints = normalizeFateState(game?.fate).points
+        fatePoints = normalizeFateState((await readGame(gateGameId, globalStore.settings.rule))?.fate).points
       } catch {}
     }
     const resolved = resolvePreSendGateAction(params.action, { fatePoints, modes: openGate.meta?.modes })
-    if (!resolved.ok) {
-      return {
-        ok: false,
-        code: resolved.code,
-        error: resolved.code === 'NO_FATE_POINTS' ? '命运点已耗尽，仅可选择孤注一掷或接受命运' : '该选择本轮不可用',
-        fatePoints
-      }
-    }
-    const requestedIdx = params.rollIndex !== undefined && params.rollIndex !== null && params.rollIndex !== ''
-      ? Math.trunc(Number(params.rollIndex))
-      : undefined
-    const settled = preSendGateBroker.resolve(
-      gateId,
-      resolved.action,
-      resolved.code,
-      Number.isInteger(requestedIdx) ? { rollIndex: requestedIdx } : null
-    )
+    if (!resolved.ok) return { ok: false, code: resolved.code, error: resolved.code === 'NO_FATE_POINTS' ? '命运点已耗尽，仅可选择孤注一掷或接受命运' : '该选择本轮不可用', fatePoints }
+    const requestedIdx = params.rollIndex !== undefined && params.rollIndex !== null && params.rollIndex !== '' ? Math.trunc(Number(params.rollIndex)) : undefined
+    const settled = preSendGateBroker.resolve(gateId, resolved.action, resolved.code, Number.isInteger(requestedIdx) ? { rollIndex: requestedIdx } : null)
     if (!settled.ok) return { ok: false, code: settled.code, error: '该发前重投已结束' }
     return { ok: true, gateId, action: resolved.action, mode: resolved.mode, code: resolved.code, fatePoints }
-  }
-  handle('fate-dice:gate-resolve', handleGateResolve)
+  })
 
-  async function handleGatePeek(params = {}) {
+  handle('fate-dice:gate-peek', async (params = {}) => {
     const requestedGameId = String(params.gameId || '').trim()
     const targetGameId = requestedGameId || lastActiveGameId || ''
     let payload = targetGameId ? (activeGatePayloadByGame.get(targetGameId) || null) : null
-    if (!payload && !requestedGameId && activeGatePayloadByGame.size === 1) {
-      payload = activeGatePayloadByGame.values().next().value || null
-    } else if (!payload && requestedGameId && activeGatePayloadByGame.size === 1) {
-      /* 浏览器侧尚未从 SPA 同步到最新会话 ID 时，若全局唯一一个活跃闸门正在等待，直接返回以修正绑定 */
+    if (!payload && activeGatePayloadByGame.size === 1) {
       const sole = activeGatePayloadByGame.values().next().value || null
-      if (sole && sole.gameId && sole.gameId === lastActiveGameId) payload = sole
+      if (!requestedGameId || (sole?.gameId && sole.gameId === lastActiveGameId)) payload = sole
     }
-    if (payload && payload.gateId && !preSendGateBroker.peek(payload.gateId)) {
+    if (payload?.gateId && !preSendGateBroker.peek(payload.gateId)) {
       if (payload.gameId) activeGatePayloadByGame.delete(payload.gameId)
       payload = null
     }
-    return {
-      ok: true,
-      gameId: (payload && payload.gameId) || targetGameId || null,
-      gate: payload ? structuredClone(payload) : null
-    }
-  }
-  handle('fate-dice:gate-peek', handleGatePeek)
+    return { ok: true, gameId: (payload && payload.gameId) || targetGameId || null, gate: payload ? structuredClone(payload) : null }
+  })
 
-  async function handleFreeRoll(params = {}) {
+  handle('fate-dice:free-roll', async (params = {}) => {
     const gameId = params.gameId || ''
     if (params.clearEncounter && gameId) {
       pendingEncounterByGame.delete(gameId)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-      }
-      await tavern.publishState?.({
-        gameId,
-        name: 'workbench-sync',
-        data: { pendingEncounter: null }
-      }).catch(() => {})
+      deletePrefix(turnCacheByGame, `${gameId}:`)
+      await publish(gameId, 'workbench-sync', { pendingEncounter: null })
       return { ok: true, cleared: true }
     }
     const globalStore = await readGlobal()
-    const game = gameId ? await readGame(gameId, globalStore.settings.rule) : null
-    const settings = effectiveSettings(globalStore, game)
+    const settings = effectiveSettings(globalStore, gameId ? await readGame(gameId, globalStore.settings.rule) : null)
     const result = rollExpression(params.expression || '2d6')
     const injectAsEncounter = Boolean(params.injectAsEncounter && gameId)
     if (injectAsEncounter) {
       result.injectAsEncounter = true
       pendingEncounterByGame.set(gameId, result)
-      for (const key of [...turnCacheByGame.keys()]) {
-        if (key.startsWith(`${gameId}:`)) turnCacheByGame.delete(key)
-      }
+      deletePrefix(turnCacheByGame, `${gameId}:`)
     }
     if (gameId) {
-      await tavern.publishState?.({
-        gameId,
-        name: 'live-roll',
-        data: { id: `free-${result.rolledAt}`, turn: 0, kind: 'free', result, animation: settings.animation }
-      }).catch(() => {})
-      if (injectAsEncounter) {
-        await tavern.publishState?.({
-          gameId,
-          name: 'workbench-sync',
-          data: { pendingEncounter: result }
-        }).catch(() => {})
-      }
+      await publish(gameId, 'live-roll', { id: `free-${result.rolledAt}`, turn: 0, kind: 'free', result, animation: settings.animation })
+      if (injectAsEncounter) await publish(gameId, 'workbench-sync', { pendingEncounter: result })
     }
     return { ok: true, result, injectAsEncounter }
-  }
-  handle('fate-dice:free-roll', handleFreeRoll)
+  })
 }
 
 export default { name, inject, apply }

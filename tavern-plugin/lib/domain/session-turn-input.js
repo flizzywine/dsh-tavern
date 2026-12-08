@@ -1,4 +1,4 @@
-import { sessionEvents } from './session-events.js'
+import { sessionEvents, sessionScanState } from './session-events.js'
 import { isPluginSource, sourceProducerName } from './message-source.js'
 
 // The one place that decides which message is a turn's input. Readers that
@@ -51,11 +51,10 @@ export function requestIdForMessages(messages) {
 
 /** Index of the latest turn/start event of this turn, or -1. */
 export function turnStartIndex(events, turn) {
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]
-    if (event && event.type === 'turn/start' && Number(event.data && event.data.turn) === Number(turn)) return index
-  }
-  return -1
+  const target = Number(turn)
+  if (!Number.isFinite(target)) return -1
+  const found = sessionScanState(events).turnStartIndexByTurn.get(target)
+  return found === undefined ? -1 : found
 }
 
 /** The input event that started this turn, from the session log in event order. */

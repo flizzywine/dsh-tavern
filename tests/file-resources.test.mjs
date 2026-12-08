@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
@@ -237,4 +237,77 @@ test('同名剧本按内容导入，相同内容跨卡也保持独立绑定', as
     await assert.rejects(store.importBoundScript('cards/missing.json', { name: 'lost.txt', text: 'lost' }))
     assert.equal((await store.list('source')).some(path => path.includes('lost')), false)
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('直接放入 materials/ 和 scripts/ 的 GBK/UTF-16 文本自动探测编码、按 revision 缓存，坏文件拒绝且不阻断其他操作', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-text-encoding-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const store = createFileResourceStore({ dataRoot: root })
+  await store.ensure()
+
+  // Issue #1780 样本字节：无 BOM GBK/GB18030（「★☆★☆★☆轻小」+ 正文换行）
+  const gbkBytes = Buffer.from([
+    0xa1, 0xef, 0xa1, 0xee, 0xa1, 0xef, 0xa1, 0xee, 0xa1, 0xef, 0xa1, 0xee,
+    0xc7, 0xe1, 0xd0, 0xa1, 0x0d, 0x0a, 0xc9, 0xfa, 0xc3, 0xfc
+  ])
+  const subDir = path.join(root, 'resources', 'materials', '普通')
+  await mkdir(subDir, { recursive: true })
+  const gbkFile = path.join(subDir, '命运.txt')
+  await writeFile(gbkFile, gbkBytes)
+
+  // scripts/ 旧目录同样支持编码探测
+  const legacyScriptDir = path.join(root, 'resources', 'scripts', '角色')
+  await mkdir(legacyScriptDir, { recursive: true })
+  await writeFile(path.join(legacyScriptDir, '旧剧本.txt'), gbkBytes)
+
+  // 带 BOM 的 UTF-16LE 与 UTF-8 文件都能正确解码且剥离 BOM
+  await writeFile(
+    path.join(root, 'resources', 'materials', 'utf16.txt'),
+    Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('雨夜灯火', 'utf16le')])
+  )
+  await writeFile(
+    path.join(root, 'resources', 'materials', 'utf8-bom.txt'),
+    Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from('第一章 启程', 'utf8')])
+  )
+
+  // 无法解码的二进制/含 NUL 文件应明确拒绝
+  await writeFile(path.join(root, 'resources', 'materials', '损坏.txt'), Buffer.from([0x41, 0x00, 0x42, 0x00]))
+
+  // 角色卡 JSON 中的 U+FFFD 装饰字符不受影响
+  await writeFile(path.join(root, 'resources', 'cards', 'glitch.json'), JSON.stringify({ name: '信号\uFFFD中断' }))
+
+  assert.equal(await store.readText('materials/普通/命运.txt'), '★☆★☆★☆轻小\r\n生命')
+  assert.equal(await store.readText('scripts/角色/旧剧本.txt'), '★☆★☆★☆轻小\r\n生命')
+  assert.equal(await store.readText('materials/utf16.txt'), '雨夜灯火')
+  assert.equal(await store.readText('materials/utf8-bom.txt'), '第一章 启程')
+  await assert.rejects(store.readText('materials/损坏.txt'), err => err?.code === 'DSH_TAVERN_TEXT_ENCODING' && /UTF-8/.test(err.message))
+  assert.deepEqual(await store.readCard('cards/glitch.json'), { name: '信号\uFFFD中断' })
+
+  // 命中同一 revision 的缓存后不再重复走 UTF-8 探测失败路径
+  const attemptedEncodings = []
+  const OriginalTextDecoder = globalThis.TextDecoder
+  globalThis.TextDecoder = class TrackingTextDecoder extends OriginalTextDecoder {
+    constructor(label, options) {
+      attemptedEncodings.push(String(label).toLowerCase())
+      super(label, options)
+    }
+  }
+  try {
+    assert.equal(await store.readText('materials/普通/命运.txt'), '★☆★☆★☆轻小\r\n生命')
+    assert.deepEqual(attemptedEncodings, ['gb18030'])
+
+    // 外部覆盖为 UTF-8 后 revision 变化，自动失效重判为 utf-8
+    attemptedEncodings.length = 0
+    await writeFile(gbkFile, Buffer.from('已另存为 UTF-8 的全新正文', 'utf8'))
+    assert.equal(await store.readText('materials/普通/命运.txt'), '已另存为 UTF-8 的全新正文')
+    assert.deepEqual(attemptedEncodings, ['utf-8'])
+  } finally {
+    globalThis.TextDecoder = OriginalTextDecoder
+  }
+
+  // 目录中存在同名无法解码文件时，importBoundScript 不崩溃，安全生成新编号文件
+  const card = await store.importCard({ name: 'hero.json', text: '{}' }, { name: 'hero' })
+  const bound = await store.importBoundScript(card, { name: '损坏.txt', text: '正常新剧本' })
+  assert.equal(bound, 'materials/损坏 (1).txt')
+  assert.equal(await store.readText(bound), '正常新剧本')
 })

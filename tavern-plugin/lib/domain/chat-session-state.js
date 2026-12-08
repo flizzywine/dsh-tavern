@@ -38,7 +38,7 @@ export const sessionStateHeaderFields = Object.freeze([
   'regenRecovery.targetMessageUid', 'regenRecovery.unansweredTail', 'regenRecovery.storyTurn',
   'regenRecovery.temporaryReplacingTurn', 'regenRecovery.damperOutcome', 'regenRecovery.candidateFrame.source.narrativeDamperOutcome',
   'compaction.throughTurn', 'compaction.throughMessageUid', 'compaction.updatedAt',
-  'importHistory', 'rollbackUndo', 'pendingMvuSettlement'
+  'importHistory', 'rollbackUndo', 'pendingMvuSettlement', 'nativeCommits'
 ])
 
 // Detached inputs for session activity, retry eligibility and cache-hit view fields.
@@ -105,6 +105,11 @@ export function projectChatSessionState(chat, options = {}) {
         ...(saved.foreground?.sessionId ? { sessionId: saved.foreground.sessionId } : {}) },
       ...(saved.background ? { background: saved.background.map(checkpoint => ({ sessionId: checkpoint.sessionId, formatVersion: checkpoint.formatVersion })) } : {})
     }
+  }
+  // 缓存命中的视图只拿这份会话状态重算可见性字段：卡片模式的回合归属要靠提交记录，
+  // 楼层摘要只留 role/turn、不留正文，所以没有它就修不回旧存档楼层缺的回合号。
+  if ((chat.mode || 'story') === 'card' && chat.nativeCommits && typeof chat.nativeCommits === 'object') {
+    selected.nativeCommits = chat.nativeCommits
   }
   if (options.messages) return {...copyLazyHistoryHeader(selected,{detach}),messages:options.messages}
   selected.messages = (Array.isArray(chat.messages) ? chat.messages : []).map(projectSessionMessage)

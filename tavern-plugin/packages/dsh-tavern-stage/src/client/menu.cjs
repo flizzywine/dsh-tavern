@@ -223,7 +223,8 @@ function GalMenu(props) {
             // the clipped edges of a scrolling list (themes.css: art.menu.tiles.minScale)
             h("i", { className: "fork-gal-menu-more", "data-edge": "up", "aria-hidden": true }),
             h("i", { className: "fork-gal-menu-more", "data-edge": "down", "aria-hidden": true }),
-            // A skin's drawn menu carries the title and focused item's description. Keyboard help has its own entry.
+            // a skin's drawn menu screen carries the title and the focused item's description (its title, else its label) on its own
+            // strips; hidden elsewhere (theme.css). No key guide (owner 12-05): the menu has its own 快捷键 entry.
             h("div", { className: "fork-gal-menu-strip", "data-show": "title", "aria-hidden": true }, word((globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), props.titleLetter === "ransom")),
             h("div", { className: "fork-gal-menu-strip", "data-show": "info", "aria-hidden": true }, items[active] ? items[active].title || items[active].label : "")));
 }

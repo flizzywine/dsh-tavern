@@ -21,7 +21,8 @@ const KEEP_FIXED_SECTIONS = new Set([
 const SKIP_CONTEXT_PLAN_SECTIONS = new Set(['world-book-title-hints', 'variable-update'])
 const { tavernIsWritingInjection, tavernWithoutPrivateWritingReceipts, tavernWritingReceiptSections } = receipts
 
-export function pureWritingTools(tools) {
+export function pureWritingTools(tools, { allowSubmitStory = true } = {}) {
+  if (!allowSubmitStory) return []
   return (tools || []).filter(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)
 }
 
@@ -169,7 +170,7 @@ export function pureWritingInjection(frame, material) {
   }
 }
 
-export function projectPureWritingRequest(request, { context, injection, frame }) {
+export function projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory = true }) {
   const messages = structuredClone(context.messages)
   const preset = context.foregroundPreset
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'middle'))
@@ -180,5 +181,5 @@ export function projectPureWritingRequest(request, { context, injection, frame }
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'back'))
   // Existing host protocol choices refer to the tool list that was replaced.
   const { toolChoice, ...base } = request
-  return { ...base, system: preset?.system ?? context.system, messages, tools: pureWritingTools(request.tools) }
+  return { ...base, system: preset?.system ?? context.system, messages, tools: pureWritingTools(request.tools, { allowSubmitStory }) }
 }

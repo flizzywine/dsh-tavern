@@ -21,8 +21,12 @@ function fixture(saved) {
       revisions[ns]++; writes.push(ns)
     },
   }
-  const entry = id => ({fiber: {entry: {options: {id}}, get config() { return Object.fromEntries(Object.entries(documents[id]).map(([key, value]) => [key, {get: () => value}])) }}})
-  const context = id => ({...entry(id), get: name => name === 'settings' ? provider : undefined, inject: (_names, fn) => fn({get: () => provider}), effect() {}, on() {}})
+  const context = id => {
+    const entry = {options: {id}}
+    const fiber = {entry, get config() { return Object.fromEntries(Object.entries(documents[id]).map(([key, value]) => [key, {get: () => value}])) }}
+    entry.fiber = fiber
+    return {fiber, get: name => name === 'settings' ? provider : undefined, inject: (_names, fn) => fn({get: () => provider}), effect() {}, on() {}}
+  }
   return {host: context('dsh-tavern'), stage: context('dsh-tavern-stage'), documents, writes}
 }
 
@@ -44,7 +48,7 @@ test('the stage reads and writes its settings sections in the dsh-tavern entry, 
 
 test('the stage plugin hands the host context to the runtime as its settings owner', async () => {
   let installed
-  const host = {name: 'host'}, own = {get: name => name === 'tavernStageControl' ? {install: async load => { installed = await load() }} : undefined, effect() {}}
+  const host = {name: 'host'}, own = {get: name => name === 'tavernStageControl' ? {install: async load => { installed = await load() }} : undefined, provide() {}, effect() {}}
   await stage.apply(own)
   let seen
   const factories = {assets: core => { seen = core; throw Object.assign(new Error('stop'), {code: 'STOP'}) }, start() {}, services() {}}

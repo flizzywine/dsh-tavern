@@ -21,7 +21,7 @@ const zhLocalePath = path.join(root, 'tavern-plugin/locales/zh.json')
 const enLocalePath = path.join(root, 'tavern-plugin/locales/en.json')
 
 const ZH_RE = /[\u4e00-\u9fff]/
-const FONT_OR_CODE_RE = /(?:PingFang SC|Microsoft YaHei|Hiragino Sans|Noto Sans|Source Han|WenQuanYi|SimSun|SimHei|KaiTi|FangSong|font-family\s*:|<!doctype|<style[\s>]|<script[\s>]|data:image\/)/i
+const FONT_OR_CODE_RE = /(?:PingFang SC|Microsoft YaHei|Hiragino Sans|Noto Sans|Source Han|WenQuanYi|SimSun|SimHei|KaiTi|FangSong|font-family\s*:|<!doctype|<style[\s>]|<script[\s>]|data:image\/|#version\s+300\s+es)/i
 
 const SKIP_FILES = new Set([
   'i18n.js',

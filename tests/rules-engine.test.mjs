@@ -207,6 +207,40 @@ test('a free text parameter writes a passage into a variable: lines and any punc
   assert.match(play.call(2, { op: 'act', action: 'write', params: { body: 'x'.repeat(601) }, reason: 'r' }).refused, /must be a text of at most 600 characters/)
 })
 
+// A parameter's when may read a parameter the card writes after it (a published card's keys came back sorted: closest
+// before item): the parameters are read in the order their formulas need them, whatever order the card writes.
+test('a parameter reads another written after it: the parameters are read in the order they need each other', () => {
+  const rules = compileRulesV2({ format: 'dsh-rules', version: 2, name: 'enrol',
+    state: { bonds: { path: '/特工/关系', label: '关系', keys: '*', min: 0, max: 9 }, notes: { path: '/特工/自评', label: '自评', initial: '' } },
+    actions: { enrol: { label: '登记档案',
+      params: {
+        closest: { label: '最亲近的人', when: "item == 'bonds'", text: { max: 20 } },
+        item: { label: '登记哪一项', options: { bonds: '关系', assessment: '自我评估' } },
+        picks: { label: '自我评估', when: "item == 'assessment'", text: { max: 20 } },
+        second: { label: '第二亲近', when: "item == 'bonds'", text: { max: 20 } }
+      },
+      effects: [{ var: 'bonds', key: 'closest', set: '6', when: "item == 'bonds'" }, { var: 'bonds', key: 'second', set: '3', when: "item == 'bonds'" },
+        { var: 'notes', set: 'picks', when: "item == 'assessment'" }] } } })
+  assert.deepEqual(rules.actions.enrol.params.map(row => row.id), ['closest', 'item', 'picks', 'second'], 'the card\'s own order is kept for what the model is told')
+  const play = game(rules)
+  Object.assign(play.variables, { 特工: { 关系: { $meta: { extensible: true } }, 自评: '' } })
+  assert.deepEqual(play.call(2, { op: 'act', action: 'enrol', params: { item: 'bonds', closest: '阿岚', second: '周野' }, reason: 'r' }).changes.map(row => [row.path, row.to]),
+    [['/特工/关系/阿岚', 6], ['/特工/关系/周野', 3]])
+  assert.deepEqual(play.call(2, { op: 'act', action: 'enrol', params: { item: 'assessment', picks: '冷静' }, reason: 'r' }).changes.map(row => row.to), ['冷静'])
+  // A parameter named by its label is told the names to write, so the model fixes the key, not the value.
+  assert.match(play.call(2, { op: 'act', action: 'enrol', params: { 登记哪一项: 'bonds' }, reason: 'r' }).refused,
+    /takes no parameter 登记哪一项; its parameters, written by the name before the brackets: closest \(最亲近的人\), item \(登记哪一项\)[\s\S]*e\.g\. params: \{"closest"/)
+})
+
+test('parameters reading each other in a circle, a name read before it is worked out, or an unknown name are refused when the card is checked', () => {
+  const card = params => ({ format: 'dsh-rules', version: 2, name: 'x', state: {}, actions: { pick: { label: '选', params, dice: { d: { count: 1, sides: 6 } } } } })
+  assert.throws(() => compileRulesV2(card({ a: { when: 'b', type: 'boolean' }, b: { when: 'c', type: 'boolean' }, c: { when: 'a', type: 'boolean' } })),
+    /actions\.pick\.params\.a: parameters read each other in a circle: a → b → c → a; one of them must not read the next/)
+  assert.throws(() => compileRulesV2(card({ a: { when: 'a', type: 'boolean' } })), /actions\.pick\.params\.a: parameters read each other in a circle: a → a/)
+  assert.throws(() => compileRulesV2(card({ a: { when: 'd', type: 'boolean' } })), /actions\.pick\.params\.a: reads d, which this action works out only after its parameters/)
+  assert.throws(() => compileRulesV2(card({ a: { when: 'itme', type: 'boolean' } })), /actions\.pick\.params\.a: reads unknown name itme/)
+})
+
 // Dice expressions: NdS terms joined by the formula language; the name reads as the value and the record keeps each die
 // with its sides, the expression and its total.
 test('a dice expression rolls dice of different sides with a modifier, and its name reads as the total', () => {

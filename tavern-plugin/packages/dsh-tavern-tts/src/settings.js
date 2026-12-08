@@ -11,7 +11,7 @@ import { createFishAudioAdapter } from './providers/fish-audio.js'
 import { createVoicePilot, maxAudioBytes } from './providers/fish-voice-design.js'
 import { createVolcengineAdapter } from './providers/volcengine.js'
 import { createMinimaxAdapter, MINIMAX_MODELS } from './providers/minimax.js'
-import { hash, canonical, fail, voicePreset, describeTtsError, describeTtsFailure, wav, durationMs } from './core.js'
+import { hash, canonical, fail, failSaying, voicePreset, describeTtsError, describeTtsFailure, wav, durationMs } from './core.js'
 import { boundedFetch } from './providers/fetch.js'
 import { createModelValidation } from './model-validation.js'
 import { endpointHistory } from './endpoint-history.js'
@@ -200,7 +200,11 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
   const checkExpiry = (p, c) => selfHosted(p) ? SELF_HOSTED_CHECK_MS : ['error','offline'].includes(c.status) ? OFFLINE_CHECK_MS : Infinity
   const checkOf = (p, revision) => { const c = checks.get(p.id); return c?.revision === revision && Date.now() - c.at <= checkExpiry(p, c) ? c : null }
   const remember = (p, result) => { const {status, message} = checkOutcome(p, result); checks.set(p.id, { revision:hash(p), status, ...(message ? {message} : {}), voiceCount:result.voices.length, at:Date.now() }); changed() }
-  // Typed secrets win; otherwise reuse the stored credential of the same saved service. Never returned.
+  // Every kind with an API Key field needs one to connect; only 自定义协议 says itself whether its requests carry it.
+  const keyRequired = kind => kind !== 'openai-compatible' && providerKind(kind).fields.some(f => f.secret)
+  // Typed secrets win; otherwise reuse the stored credential (or the optional Fish env key) of the same saved service. A
+  // service not saved yet has only what was typed: its form shows an empty key, so 测试 (probe) says it is missing, as 添加 does.
+  // Never returned.
   async function draftSecrets(kind, id, given = {}, config) {
     const result = {}, c = credentials()
     for (const f of providerKind(kind).fields.filter(f => f.secret)) {
@@ -209,7 +213,7 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const saved = get().providers.find(p => p.id === id && p.kind === kind)
       // A changed endpoint must never inherit another server's stored or environment key.
       const sameEndpoint = saved && (!config || (saved.config.url || '') === (config.url || ''))
-      const value = typed !== undefined ? typed : (sameEndpoint ? (await c?.resolve(credentialRef(id,f.key)))?.value : undefined) || envKey(config ? {kind,config} : saved)
+      const value = typed !== undefined ? typed : sameEndpoint ? (await c?.resolve(credentialRef(id,f.key)))?.value || envKey(saved) : undefined
       result[f.key] = value
     }
     return result
@@ -425,7 +429,10 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const typed = Object.values(input.secrets || {}).some(Boolean)
       const savedAtStart = get().providers.find(s => s.id === input.id)
       const capabilities = savedAtStart?.kind === p.kind && canonical(savedAtStart.config) === canonical(p.config) ? registrations.get(input.id)?.capabilities : undefined
-      const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config), { error, ...result } = await check(p, secret)
+      const secret = await draftSecrets(p.kind, input.id, input.secrets || {}, p.config)
+      // The form's 测试 follows the rule of 添加 (save): with no key there is no request and no 可用.
+      if (keyRequired(p.kind) && !secret.key) return { status:'credentials-required', message:'请填写 API Key', voices:[], models:[], source:'none' }
+      const { error, ...result } = await check(p, secret)
       const saved = get().providers.find(s => s.id === input.id)
       if (saved && saved.kind === p.kind && canonical(saved.config) === canonical(p.config) && !typed) { await noteWorking(saved, result, secret, capabilities); remember(saved, {...result, error}) }
       return result
@@ -616,28 +623,35 @@ export function createServiceSettings({ tts, get, replace, credentials, localMod
       const before = get(), old = before.providers.find(p => p.id === input.id)
       if (old && (input.expectedRevision !== hash(old) || old.kind !== input.kind)) fail('REVISION_CONFLICT')
       if (!PROVIDER_ID.test(input.id)) fail('INVALID_INPUT')
-      const next = { id:input.id, kind:input.kind, label:String(input.label || input.id).slice(0,160), config:providerConfig(input.kind,input.config) }
+      // Each step that can refuse says which step and what to change: the connection's own check names the field.
+      let config
+      try { config = providerConfig(input.kind,input.config) } catch (error) { failSaying('SERVICE_CONFIG_INVALID', '没有保存：' + error.message) }
+      const next = { id:input.id, kind:input.kind, label:String(input.label || input.id).slice(0,160), config }
       const fields = providerKind(next.kind).fields.filter(f => f.secret), writes = [], c = credentials()
       if (old && old.config.url !== next.config.url && fields.some(f => !Object.hasOwn(input.secrets || {},f.key))) fail('INVALID_INPUT')
       if (Object.keys(input.secrets || {}).some(k => !fields.some(f => f.key === k))) fail('INVALID_INPUT')
       for (const f of fields) if (input.secrets?.[f.key] !== undefined) {
         const value = input.secrets[f.key], ref = credentialRef(next.id,f.key)
         if (!c && value === '') continue
-        if (!c || typeof value !== 'string' || value.length > 4096 || /[\r\n]/.test(value)) fail('CREDENTIALS_REQUIRED')
-        if ((await c.describe(ref)).writable === false) fail('CREDENTIALS_READ_ONLY')
-        writes.push({ref,value,previous:(await c.resolve(ref))?.value})
+        if (typeof value !== 'string' || value.length > 4096 || /[\r\n]/.test(value)) failSaying('API_KEY_INVALID', '没有保存：API Key 只能是一行，不超过 4096 个字符')
+        if (!c) fail('CREDENTIALS_WRITE_FAILED')
+        let state, previous
+        try { state = await c.describe(ref); previous = (await c.resolve(ref))?.value } catch { fail('CREDENTIALS_WRITE_FAILED') }
+        if (state?.writable === false) fail('CREDENTIALS_READ_ONLY')
+        writes.push({ref,value,previous})
       }
-      const applied = []
-      try {
-        for (const w of writes) { applied.push(w); if (w.value) await c.set(w.ref,w.value); else await c.unset(w.ref) }
-        await replace({ ...before, providers:[...before.providers.filter(p => p.id !== next.id), next] })
-      } catch {
+      const applied = [], undo = async code => {
         let failed = false
         for (const w of applied.reverse()) try { if (w.previous) await c.set(w.ref,w.previous); else await c.unset(w.ref) } catch { failed = true }
-        fail(failed ? 'ROLLBACK_FAILED' : 'SETTINGS_WRITE_FAILED')
+        fail(failed ? 'ROLLBACK_FAILED' : code)
       }
+      try { for (const w of writes) { applied.push(w); if (w.value) await c.set(w.ref,w.value); else await c.unset(w.ref) } } catch { await undo('CREDENTIALS_WRITE_FAILED') }
+      try { await replace({ ...before, providers:[...before.providers.filter(p => p.id !== next.id), next] }) } catch { await undo('SETTINGS_WRITE_FAILED') }
       if (writes.length) { checks.delete(next.id); credentialEpochs.set(next.id,(credentialEpochs.get(next.id) || 0) + 1) }
-      api.sync(); changed(); return (await api.list()).find(p => p.id === next.id)
+      // Saved from here on: registering the service for synthesis and telling listeners are not the save, and a fault in
+      // them is logged, not reported as a failed save (the row is there when the page reads it).
+      try { api.sync(); changed() } catch (error) { warn?.('dsh-tavern-tts: saved service ' + next.id + ' not registered (' + (error?.code || error?.name || 'error') + ')') }
+      return (await api.list()).find(p => p.id === next.id)
     }) },
     delete({ id, expectedRevision, force }) { return serial(async () => {
       const p = record(id); if (expectedRevision !== hash(p)) fail('REVISION_CONFLICT')

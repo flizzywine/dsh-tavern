@@ -9,10 +9,13 @@ import { JSDOM } from 'jsdom'
 import { voicePreset, hash } from '../src/core.js'
 import { PROVIDER_KINDS } from '../src/providers/params.js'
 import { qwenVoices, QWEN_MODELS } from '../src/providers/qwen.js'
+import { createServiceSettings, validateSettings } from '../src/settings.js'
+import { handleControl } from '../src/routes.js'
+import { createTts } from '../src/service.js'
 
 const source = await readFile(new URL('../src/client.js',import.meta.url),'utf8')
 const keyed = {azure:'DSH_AZ',qwen:'DSH_QW',volcengine:'DSH_VO'}
-export function fixture({sidebar = true, configured: initial, external = true, returnIntent, focus, failNavigation = false, blockedStorage = false, readingsEditor, browserSpeech, deleteGuard, testResult, modelStatus = () => ({issues:[],modelInstructions:null})} = {}) {
+export function fixture({server, sidebar = true, configured: initial, external = true, returnIntent, focus, failNavigation = false, blockedStorage = false, readingsEditor, browserSpeech, deleteGuard, testResult, modelStatus = () => ({issues:[],modelInstructions:null})} = {}) {
   const services = new Map(), tabs = new Map(), slots = new Map(), effects = [], calls = [], opened = []
   // The panel remembers its basic/advanced mode in localStorage.
   const storage = new Map(), localStorage = {getItem:key => storage.get(key) ?? null,setItem:(key,value) => storage.set(key,String(value))}
@@ -37,6 +40,8 @@ export function fixture({sidebar = true, configured: initial, external = true, r
       return {ok:true,json:async () => options.method === 'POST' ? {requestId:'preview'} : {state:'ready',result:{ticket:'offline-ticket'}}}
     }
     const {method,args} = JSON.parse(options.body); calls.push({url,method,args})
+    // `server`: the real control route and service settings answer the 语音后端 service methods.
+    if (server?.methods.has(method)) return server.call(options.body)
     let result
     if (method === 'services') result = {configured:listed(),running:[...configured.map(p => ({id:p.id,kind:p.kind,revision:'r',capabilities:{},status:{state:keys.has(p.id) ? 'configured' : 'credentials-required'}})),
       ...(external ? [{id:'local:default',label:'外部语音服务',kind:'fish-audio',revision:'r',capabilities:{},status:{state:'ready'}}] : [])]}
@@ -354,6 +359,47 @@ test('Fish service is a connection only and saves without synthesis',async () =>
     assert.equal(service.kind,'fish-audio');assert.deepEqual(service.config,{url:'https://api.fish.audio'})
     assert.equal(f.calls.some(c => c.method === 'synthesis'),false)
     assert.equal(document.body.innerHTML.includes('fake-fish-key'),false)
+  })
+  f.dispose()
+})
+
+// The add form against the real control route and service settings (only the provider's network is faked): 测试 and 添加
+// follow one rule, so a passing 测试 is followed by a save that stands, an empty key is refused by both before any
+// request, and a refusal is shown in its own words, never as 「配音请求失败…检查服务状态」.
+test('add Fish Audio end to end: no key refused by 测试 and 添加 alike, a refused key in its own words, a passing 测试 then saves', async t => {
+  let settings = validateSettings({enabled:true,providers:[{id:'qwen',kind:'qwen',label:'通义千问',config:{region:'cn'}}],voices:[],cacheMaxGB:1,cacheMaxAgeDays:30}), refuseWrite = false
+  const store = new Map(), upstream = [], tts = createTts()
+  const credentials = {resolve:async ref => store.has(ref) ? {value:store.get(ref)} : undefined,describe:async ref => ({configured:store.has(ref),writable:true}),set:async (ref,value) => store.set(ref,value),unset:async ref => store.delete(ref)}
+  const services = createServiceSettings({tts,get:() => settings,replace:async next => { if (refuseWrite) throw new Error('locked'); settings = validateSettings(next) },credentials:() => credentials,
+    fetch:async (url,options) => { upstream.push({url:String(url),auth:options?.headers?.Authorization}); return new Response('{}',{status:options?.headers?.Authorization === 'Bearer good-key' ? 200 : 401}) }})
+  t.after(async () => { services.dispose(); await tts.dispose() })
+  const dispatch = {services:async () => ({configured:await services.list(),running:[]}),providerKinds:() => services.kinds(),probeService:services.probe,saveService:services.save,testService:services.test}
+  const call = body => handleControl(new Request('http://127.0.0.1/api/dsh-tts/v1/control',{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://127.0.0.1',Host:'127.0.0.1'},body}),
+    (method,args) => dispatch[method](args),{warn() {}})
+  const f = fixture({configured:[],external:false,server:{methods:new Set(Object.keys(dispatch)),call}})
+  await withDom(async root => {
+    await act(async () => root.render(React.createElement(f.tabs.get('dsh-tts:voice').component))); await settle()
+    await click(byLabel('添加其他语音服务')); await click(radio('协议类型','Fish Audio'))
+    // no key: 测试 says so (never 可用) and 添加 refuses the same way, with no request to Fish
+    await click('测试'); await settle()
+    assert.match(byLabel('测试结果').textContent,/缺少 API Key/); assert.doesNotMatch(byLabel('测试结果').textContent,/可用/)
+    await click('添加'); await settle()
+    assert.match(document.querySelector('.dtts-adding')?.parentElement?.textContent || document.body.textContent,/缺少 API Key/)
+    assert.equal(f.calls.some(c => c.method === 'saveService'),false)
+    assert.deepEqual(upstream.filter(r => r.url.includes('fish.audio')),[]); assert.deepEqual(settings.providers.map(p => p.id),['qwen'])
+    // a key Fish refuses: 测试 shows Fish's refusal in plain words
+    await change('API Key','bad-key'); await click('测试'); await settle()
+    assert.match(byLabel('测试结果').textContent,/API Key/); assert.doesNotMatch(byLabel('测试结果').textContent,/可用|REQUEST_FAILED|服务状态/)
+    // a write that fails names the step, not 「配音请求失败」
+    await change('API Key','good-key'); await click('测试'); await settle()
+    assert.match(byLabel('测试结果').textContent,/可用/)
+    refuseWrite = true; await click('添加'); await settle()
+    assert.doesNotMatch(document.body.textContent,/配音请求失败|检查语音后端中的服务状态/); assert.match(document.body.textContent,/设置|写/)
+    // the passing 测试 is followed by a save that stands, next to the services already saved
+    refuseWrite = false; await click('添加'); await settle()
+    assert.ok(row('Fish Audio')); assert.ok(row('通义千问'))
+    assert.deepEqual(settings.providers.map(p => p.id),['qwen','fish']); assert.equal(store.get('DSH_TAVERN_TTS_FISH_KEY'),'good-key')
+    assert.equal(document.body.innerHTML.includes('good-key'),false)
   })
   f.dispose()
 })

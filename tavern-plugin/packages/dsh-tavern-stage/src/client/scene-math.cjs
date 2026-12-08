@@ -307,8 +307,13 @@ function galLipSyncIds(settings) {
     const ids = groups.filter(group => group.Target === "Parameter" && group.Name === "LipSync").flatMap(group => group.Ids || []);
     return ids.length ? ids : ["ParamMouthOpenY"];
 }
+// Some game-ripped models (ParamTeethON, default 1) draw a flat white tooth band along the upper lip once the mouth opens;
+// their own lip sync never shows it. While a figure talks the stage keeps those teeth off.
+const GAL_TEETH_PARAM = "ParamTeethON";
 function galApplyLipSync(core, ids, entry) {
-    if (entry.mouthActive) ids.forEach(id => core.setParameterValueById(id, entry.mouth));
+    if (!entry.mouthActive) return;
+    ids.forEach(id => core.setParameterValueById(id, entry.mouth));
+    if (core.getParameterIndex(GAL_TEETH_PARAM) >= 0) core.setParameterValueById(GAL_TEETH_PARAM, 0);
 }
 // Director head moves (gaze, nod/shake/bow acts) are offsets on the model's own pose, like Cubism's look-at: idle and
 // gesture head motion keep playing while a figure looks aside. Applied on afterMotionUpdate, i.e. before physics, so the

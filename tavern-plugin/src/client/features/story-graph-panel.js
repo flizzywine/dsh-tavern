@@ -383,12 +383,15 @@
 				const cardSelectValue = isLiveMode ? "__live__" : (activeGraph.cardPath || "");
 				const headerControls = h("div", { className: "dsh-sg-header-actions" },
 					(catalog.length > 1 || (liveGraph && catalog.some(function (c) { return c.cardPath !== liveGraph.cardPath; })))
-						? h("select", {
-							className: "dsh-sg-select",
+						? h(InlineMenu, {
+							controlClassName: "dsh-sg-select",
 							value: cardSelectValue,
-							"aria-label": (globalThis.__dshTavernT?.("storyGraphPanel.5665f6dc") ?? "选择要查看的剧情图"),
-							onChange: function (e) {
-								const v = e.target.value;
+							name: (globalThis.__dshTavernT?.("storyGraphPanel.5665f6dc") ?? "选择要查看的剧情图"),
+							options: [
+								...(liveGraph ? [{ value: "__live__", label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.eb2b8e41", { p0: liveGraph.cardName || liveGraph.title }) : ("本局实况：" + (liveGraph.cardName || liveGraph.title))) }] : []),
+								...catalog.filter(c => c.cardPath !== liveGraph?.cardPath).map(c => ({ value: c.cardPath, label: (globalThis.__dshTavernT ? globalThis.__dshTavernT("storyGraphPanel.760251f9", { p0: c.cardName, p1: c.nodeCount }) : ("预览卡片：" + c.cardName + "（" + c.nodeCount + " 阶段）")) }))
+							],
+							onCommit: function (v) {
 								setGateResult(null);
 								setActionError("");
 								setSelectedId("");
@@ -630,12 +633,12 @@
 												onClick: function () { setEntryFilter(pair[0]); }
 											}, pair[1]);
 										}),
-										h("input", {
-											type: "search",
-											className: "dsh-sg-search",
+										h(SearchBox, {
+											bare: true,
+											inputClassName: "dsh-sg-search",
 											value: entryQuery,
-											placeholder: (globalThis.__dshTavernT?.("storyGraphPanel.161909ad") ?? "搜索条目标题、关键词或正文…"),
-											onChange: function (e) { setEntryQuery(e.target.value); }
+											label: (globalThis.__dshTavernT?.("storyGraphPanel.161909ad") ?? "搜索条目标题、关键词或正文…"),
+											onChange: setEntryQuery
 										})
 									)
 								),

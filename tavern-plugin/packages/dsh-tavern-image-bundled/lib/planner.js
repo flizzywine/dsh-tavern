@@ -1,83 +1,42 @@
 import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
-
-export function drawingTool({ agentLayout, storyTools }) {
-  const tool = agentLayout ? drawImageToolWithLayout : drawImageTool
-  return !storyTools ? tool : { ...tool, parameters: { ...tool.parameters, properties: {
-    ...tool.parameters.properties, styleId: { type: 'string', description: '本张临时画风。填写 find_image_assets 返回的准确画风 ID。省略沿用当前设置。' }
-  } } }
-}
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { STRUCTURED_PROMPT_GUIDANCE } from './prompt-presets.js'
 import { characterLibraryPrompt, libraryImageDetails, libraryPromptOverride } from './library-prompts.js'
 
-/**
- * 生图规划：把正文交给"图图"（一个后台模型调用），换回一组 <image> 块。
- *
- * 这一层让前台模型完全不用管图 —— 它只管写正文；配哪几张、插在哪、
- * 用什么提示词，全部由这里另起一次模型调用决定。
- *
- * 规则和输出格式沿用「comfyui 正文生图变量」世界书的约定：
- *   <images><image>
- *     <regex>原文里一字不差的一句话</regex>      ← 图插在这句之后
- *     <title_styled>标题</title_styled>
- *     <Tag_think>画面思考</Tag_think>
- *     <size>分辨率</size>
- *     <prompts>女主姓名, 英文自然语言长句, 句尾Booru标签</prompts>
- *   </image></images>
- */
+export function drawingTool({ agentLayout, storyTools }) {
+  const tool = agentLayout ? drawImageToolWithLayout : drawImageTool
+  return !storyTools ? tool : { ...tool, parameters: { ...tool.parameters, properties: {
+    ...tool.parameters.properties, styleId: { type: 'string', description: '本张临时画风。填写 find_image_assets 返回的准确画风 ID。省略沿用当前设置。' },
+  } } }
+}
 
-/** 世界书条目的默认选择：任务规则区（0-19）、思考模式、以及角色/服装库的说明。 */
 export const RULE_ENTRY_HINT = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 142]
 
 export function worldbookEntries(raw) {
   const inner = raw && typeof raw === 'object' ? Object.values(raw)[0] : null
   const list = inner && typeof inner === 'object' && Array.isArray(inner.entries) ? inner.entries : []
-  return list.map((entry, index) => ({
-    index,
-    comment: String(entry?.comment ?? entry?.name ?? `条目 ${index}`),
-    content: String(entry?.content ?? ''),
-    length: String(entry?.content ?? '').length,
-  }))
+  return list.map((entry, index) => {
+    const content = String(entry?.content ?? '')
+    return { index, comment: String(entry?.comment ?? entry?.name ?? `条目 ${index}`), content, length: content.length }
+  })
 }
 
-/**
- * 剥掉"给别的引擎看的"语法，只留给人/模型读的规则正文。
- *
- * 世界书常被 MVU 复用，条目开头会有 {@setvar::生图数量::3-5@}、
- * <system_override> 这类标记 —— 它们是给 Tavern/MVU 的，发给画图规划模型只会干扰，
- * 尤其像"生图数量"这种参数，应该由插件设置说了算，不能被世界书覆盖。
- */
 export function stripEngineSyntax(text) {
-  let out = String(text ?? '')
-  // MVU 的变量赋值：{@setvar::名字::值@} / {@getvar::名字@} / {@setvar:id@}
-  out = out.replace(/\{@\s*(?:set|get|add|inc|dec)var[^@]*@\}/gi, '')
-  // 别的插件常用的 {{...}} 宏
-  out = out.replace(/\{\{[^{}]{0,80}\}\}/g, '')
-  // 纯包装标签：<system_override> </system_override> 之类
-  out = out.replace(/<\/?(?:system_override|system|override|attention|hint)>/gi, '')
-  // 收尾：清掉多余空行
-  return out.split('\n').map(l => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return String(text ?? '')
+    .replace(/\{@\s*(?:set|get|add|inc|dec)var[^@]*@\}/gi, '')
+    .replace(/\{\{[^{}]{0,80}\}\}/g, '')
+    .replace(/<\/?(?:system_override|system|override|attention|hint)>/gi, '')
+    .split('\n').map(l => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
 
-/**
- * 把世界书条目拼成一段规则文本。
- *
- * 开关只有一个：条目自己的 enabled（在世界书 tab 里勾）。
- * 之所以还留 selected 参数，是为了兼容"条目上没有 enabled 字段"的旧数据 ——
- * 那种情况才回退到用 plannerEntries / 默认规则区。
- */
 export function rulesFromEntries(entries, selected) {
   const hasEnabled = entries.some(e => e && 'enabled' in e)
   const wanted = Array.isArray(selected) && selected.length ? new Set(selected.map(Number)) : new Set(RULE_ENTRY_HINT)
   const blocks = []
   for (const entry of entries) {
-    // enabled 是唯一开关；没有 enabled 字段时才用老的 chosen 列表
-    if (hasEnabled) {
-      if (entry.enabled === false) continue
-    } else if (!wanted.has(entry.index)) continue
+    if (hasEnabled ? entry.enabled === false : !wanted.has(entry.index)) continue
     const body = stripEngineSyntax(entry.content)
-    if (!body.trim()) continue
-    blocks.push(`<!-- ${entry.comment} -->\n${body}`)
+    if (body.trim()) blocks.push(`<!-- ${entry.comment} -->\n${body}`)
   }
   return blocks.join('\n\n')
 }
@@ -90,12 +49,12 @@ function tagInner(chunk, tag) {
 
 const CHARACTER_BLOCK_RE = /<character_(\d+)\b[^>]*>([\s\S]*?)<\/character_\1>/gi
 
-function collectCharacterBlocks(chunk) {
+function collectCharacterBlocks(chunk, withNumber = false) {
   const list = []
   for (const hit of String(chunk ?? '').matchAll(CHARACTER_BLOCK_RE)) {
     const prompt = tagInner(hit[2], 'prompt')
     if (!prompt) continue
-    list.push({ prompt, centers: tagInner(hit[2], 'centers') || tagInner(hit[2], 'center'), uc: tagInner(hit[2], 'uc') || tagInner(hit[2], 'negative') })
+    list.push({ ...(withNumber ? { number: Number(hit[1]) } : {}), prompt, centers: tagInner(hit[2], 'centers') || tagInner(hit[2], 'center'), uc: tagInner(hit[2], 'uc') || tagInner(hit[2], 'negative') })
   }
   return list
 }
@@ -145,16 +104,15 @@ export function parsePromptsBlock(text) {
   return splitPromptsBlock(raw, raw)
 }
 
-export function formatPromptsBlock(scene, characters) {
+export function formatPromptsBlock(scene, characters, { keepNumbers = false } = {}) {
   const lines = ['<scene_composition>' + String(scene ?? '').trim() + '</scene_composition>']
   ;(Array.isArray(characters) ? characters : []).forEach((item, index) => {
     const prompt = String(item?.prompt ?? '').trim()
     if (!prompt) return
-    const n = index + 1
+    const n = keepNumbers && item?.number != null ? item.number : index + 1
     lines.push('<character_' + n + '>', '<prompt>' + prompt + '</prompt>')
-    const centers = String(item?.centers ?? '').trim()
+    const centers = String(item?.centers ?? '').trim(), uc = String(item?.uc ?? '').trim()
     if (centers) lines.push('<centers>' + centers + '</centers>')
-    const uc = String(item?.uc ?? '').trim()
     if (uc) lines.push('<uc>' + uc + '</uc>')
     lines.push('</character_' + n + '>')
   })
@@ -170,37 +128,23 @@ export function editableJobPrompt(job) {
 
 /** Merge a model's edited structure with original per-character metadata. */
 export function preserveCharacterMetadata(originalText, revisedText, fallbackCharacters = []) {
-  const before = parsePromptsBlock(originalText)
-  const revised = stripSubjectBlocks(revisedText ?? '')
+  const before = parsePromptsBlock(originalText), revised = stripSubjectBlocks(revisedText ?? '')
   const after = /<scene_composition|<character_\d/i.test(revised)
-    ? parsePromptsBlock(revised)
-    : { scene: revised.replace(/<[^>]+>/g, '').trim(), characters: [] }
-  const numberedBlocks = text => [...stripSubjectBlocks(text ?? '').matchAll(CHARACTER_BLOCK_RE)]
-    .filter(hit => tagInner(hit[2], 'prompt'))
-    .map(hit => ({ number: Number(hit[1]), prompt: tagInner(hit[2], 'prompt'), centers: tagInner(hit[2], 'centers') || tagInner(hit[2], 'center'), uc: tagInner(hit[2], 'uc') || tagInner(hit[2], 'negative') }))
-  const originalByNumber = new Map(numberedBlocks(originalText).map(item => [item.number, item]))
-  const revisedBlocks = numberedBlocks(revised)
-  // If the model returns unnumbered/plain text, keep the source roster as before.
+    ? parsePromptsBlock(revised) : { scene: revised.replace(/<[^>]+>/g, '').trim(), characters: [] }
+  const origBlocks = collectCharacterBlocks(stripSubjectBlocks(originalText ?? ''), true)
+  const revisedBlocks = collectCharacterBlocks(revised, true)
   if (!revisedBlocks.length) {
     return formatPromptsBlock(after.scene || before.scene, before.characters.length ? before.characters : fallbackCharacters)
   }
+  const origByNum = new Map(origBlocks.map(item => [item.number, item]))
   const seen = new Set()
   const merged = revisedBlocks.map(item => {
     seen.add(item.number)
-    const original = originalByNumber.get(item.number)
-    return { number: item.number, prompt: item.prompt, centers: item.centers || original?.centers || '', uc: item.uc || original?.uc || '' }
+    const orig = origByNum.get(item.number)
+    return { number: item.number, prompt: item.prompt, centers: item.centers || orig?.centers || '', uc: item.uc || orig?.uc || '' }
   })
-  for (const item of numberedBlocks(originalText)) {
-    if (!seen.has(item.number)) merged.push({ ...item })
-  }
-  const lines = ['<scene_composition>' + String(after.scene || before.scene).trim() + '</scene_composition>']
-  for (const item of merged) {
-    lines.push('<character_' + item.number + '>', '<prompt>' + item.prompt + '</prompt>')
-    if (item.centers) lines.push('<centers>' + item.centers + '</centers>')
-    if (item.uc) lines.push('<uc>' + item.uc + '</uc>')
-    lines.push('</character_' + item.number + '>')
-  }
-  return lines.join('\n')
+  for (const item of origBlocks) if (!seen.has(item.number)) merged.push({ ...item })
+  return formatPromptsBlock(after.scene || before.scene, merged, { keepNumbers: true })
 }
 
 function normalizeImageSubjects(value) {
@@ -789,104 +733,48 @@ function fieldOf(body, label) {
   return String(hit[1]).trim().replace(/^\*+|\*+$/g, '').trim()
 }
 
+const DESIGN_TRAIT_FIELDS = [
+  ['feature', '角色特征'], ['face', '五官外貌'], ['faceBack', '五官外貌背面'],
+  ['bodySFW', '上半身SFW'], ['bodySFWBack', '上半身SFW背面'], ['lowerSFW', '下半身SFW'], ['lowerSFWBack', '下半身SFW背面'],
+  ['bodyNSFW', '上半身NSFW'], ['bodyNSFWBack', '上半身NSFW背面'], ['lowerNSFW', '下半身NSFW'], ['lowerNSFWBack', '下半身NSFW背面'],
+  ['negative', '负面'],
+]
+const parseOutfitBlock = (inner, includeAlias = false) => ({
+  name: fieldOf(inner, '服装名称') || (includeAlias ? fieldOf(inner, '名称') : '') || '服装',
+  upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
+  lower: fieldOf(inner, '下装'), shoes: fieldOf(inner, '鞋袜'), accessory: fieldOf(inner, '配饰'),
+  full: fieldOf(inner, '整体'), back: fieldOf(inner, '背面'), negative: fieldOf(inner, '负面'),
+})
+const normDesignKey = v => String(v ?? '').toLowerCase().replace(/[\s_\-.]/g, '')
+
 export function parseDesign(text) {
-  const source = String(text ?? '')
-  const people = []
+  const source = String(text ?? ''), people = []
   for (const match of source.matchAll(/<人物[^>]*>([\s\S]*?)<\/人物>/g)) {
     const body = match[1]
     const person = {
-      name: fieldOf(body, '中文名称'),
-      match: fieldOf(body, '英文名称'),
-      note: fieldOf(body, '角色说明'),
-      traits: {
-        feature: fieldOf(body, '角色特征'),
-        face: fieldOf(body, '五官外貌'),
-        faceBack: fieldOf(body, '五官外貌背面'),
-        bodySFW: fieldOf(body, '上半身SFW'),
-        bodySFWBack: fieldOf(body, '上半身SFW背面'),
-        lowerSFW: fieldOf(body, '下半身SFW'),
-        lowerSFWBack: fieldOf(body, '下半身SFW背面'),
-        bodyNSFW: fieldOf(body, '上半身NSFW'),
-        bodyNSFWBack: fieldOf(body, '上半身NSFW背面'),
-        lowerNSFW: fieldOf(body, '下半身NSFW'),
-        lowerNSFWBack: fieldOf(body, '下半身NSFW背面'),
-        negative: fieldOf(body, '负面'),
-      },
-      outfits: [],
-    }
-    for (const fit of body.matchAll(/<服装[^>]*>([\s\S]*?)<\/服装>/g)) {
-      const inner = fit[1]
-      person.outfits.push({
-        name: fieldOf(inner, '服装名称') || '服装',
-        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
-        lower: fieldOf(inner, '下装'),
-        shoes: fieldOf(inner, '鞋袜'),
-        accessory: fieldOf(inner, '配饰'),
-        full: fieldOf(inner, '整体'),
-        back: fieldOf(inner, '背面'),
-        negative: fieldOf(inner, '负面'),
-      })
+      name: fieldOf(body, '中文名称'), match: fieldOf(body, '英文名称'), note: fieldOf(body, '角色说明'),
+      traits: Object.fromEntries(DESIGN_TRAIT_FIELDS.map(([key, label]) => [key, fieldOf(body, label)])),
+      outfits: [...body.matchAll(/<服装[^>]*>([\s\S]*?)<\/服装>/g)].map(fit => parseOutfitBlock(fit[1])),
     }
     if (person.name || person.traits.face) people.push(person)
   }
-
-  // 服装块也可能写在 <人物> 外面（规范里就是"人物1 → 人物1的服装 → 人物2 → …"），
-  // 靠「归属人」关联到对应角色。这里把没被上面吃掉的服装块补挂上去。
   if (people.length) {
-    const inside = people.reduce((n, p) => n + (p.outfits?.length ?? 0), 0)
     for (const fit of source.matchAll(/<服装[^>]*>([\s\S]*?)<\/服装>/g)) {
-      const inner = fit[1]
-      const item = {
-        name: fieldOf(inner, '服装名称') || fieldOf(inner, '名称') || '服装',
-        upper: fieldOf(inner, '上衣'), upperBack: fieldOf(inner, '上衣背面'), lowerBack: fieldOf(inner, '下装背面'),
-        lower: fieldOf(inner, '下装'),
-        shoes: fieldOf(inner, '鞋袜'),
-        accessory: fieldOf(inner, '配饰'),
-        full: fieldOf(inner, '整体'),
-        back: fieldOf(inner, '背面'),
-        negative: fieldOf(inner, '负面'),
-      }
+      const inner = fit[1], item = parseOutfitBlock(inner, true)
       if (!item.name && !item.upper && !item.lower && !item.full) continue
-      const owner = fieldOf(inner, '归属人') || fieldOf(inner, '角色')
-      const key = String(owner).toLowerCase().replace(/[\s_\-.]/g, '')
-      let target = null
-      if (key) {
-        target = people.find(p => {
-          const a = String(p.name ?? '').toLowerCase().replace(/[\s_\-.]/g, '')
-          const b = String(p.match ?? '').toLowerCase().replace(/[\s_\-.]/g, '')
-          // 前缀/全等而不是 includes：空格标点已剔除，includes 会让短名吃到长名（归属人 li 命中 lina）。
-      return (a && (a === key || a.startsWith(key) || key.startsWith(a))) || (b && (b === key || b.startsWith(key) || key.startsWith(b)))
-        })
-      }
+      const key = normDesignKey(fieldOf(inner, '归属人') || fieldOf(inner, '角色'))
+      const matchName = v => v && (v === key || v.startsWith(key) || key.startsWith(v))
+      let target = key ? people.find(p => matchName(normDesignKey(p.name)) || matchName(normDesignKey(p.match))) : null
       if (!target && people.length === 1) target = people[0]
-      if (!target) continue
-      const dup = (target.outfits ?? []).some(o => o.name === item.name)
-      if (dup) continue
+      if (!target || (target.outfits ?? []).some(o => o.name === item.name)) continue
       target.outfits = (target.outfits ?? []).concat([item])
     }
-    // 静默统计，方便排查
-    const after = people.reduce((n, p) => n + (p.outfits?.length ?? 0), 0)
-    if (after !== inside) {
-      // 只在真的补挂了服装时才动
-    }
-  }
-  // 没有 <人物> 包起来时，退一步：整篇里直接找 <服装>。
-  // 但必须能定位到归属人，否则会产出"名字和字段全空的角色"污染人物库（曾经因此入库两个空条目）。
-  if (!people.length) {
+  } else {
     for (const fit of source.matchAll(/<服装[^>]*>([\s\S]*?)<\/服装>/g)) {
-      const inner = fit[1]
-      const owner = fieldOf(inner, '归属人')
-      const fitName = fieldOf(inner, '服装名称')
-      const upper = fieldOf(inner, '上衣')
+      const inner = fit[1], owner = fieldOf(inner, '归属人'), fitName = fieldOf(inner, '服装名称'), upper = fieldOf(inner, '上衣')
       if (!owner || (!fitName && !upper)) continue
-      people.push({
-        name: owner, match: owner, note: '', traits: {}, outfits: [{
-          name: fitName || '服装',
-          upper, lower: fieldOf(inner, '下装'), shoes: fieldOf(inner, '鞋袜'),
-          accessory: fieldOf(inner, '配饰'), full: fieldOf(inner, '整体'), back: fieldOf(inner, '背面'),
-          negative: fieldOf(inner, '负面'),
-        }],
-      })
+      const { upperBack, lowerBack, ...outfit } = parseOutfitBlock(inner)
+      people.push({ name: owner, match: owner, note: '', traits: {}, outfits: [outfit] })
     }
   }
   return people

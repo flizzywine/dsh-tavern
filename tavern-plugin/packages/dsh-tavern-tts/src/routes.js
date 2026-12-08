@@ -58,17 +58,28 @@ export async function handleSynthesis(request, jobs) {
 // The control methods dispatched by src/index.js control(); a request naming anything else is logged as '-'.
 export const CONTROL_METHODS = new Set(['getEnabled','setEnabled','reading','setReading','capabilities','settings','services','voiceServices','providerKinds','listRecommendedFishVoices','validateFishVoice','searchFishVoices','searchPresetVoices','fishSample','voicePilot','voiceSynth','voiceSynthExport','credentialNames','voiceModelStatus','validateVoiceModel','listOnlinePresetVoices','probeService','providerVoices','listModels','listVoices','saveService','deleteService','useEndpoint','addEndpoint','renameEndpoint','forgetEndpoint','clearEndpoints','modelEndpoints','serviceUsage','testService','voicePresets','saveVoicePreset','deleteVoicePreset','importVoicePresets','voices','catalog','health','cache','clearCache','deleteCacheEntry','saveCacheSettings','readingPresets','readingPreset','editReading','mergeReadings','createReadingPreset','renameReadingPreset','deleteReadingPreset','setActiveReadingPreset','exportReadingPreset','importReadingPreset'])
 const LOGGED_NAMES = new Set(['Error','TypeError','SyntaxError','RangeError'])
+// The 语音后端 page's own steps, named in the sentence of a failure that has none of its own: 「配音请求失败…检查服务状态」
+// is about speaking a line and sent the player to the wrong place.
+const CONTROL_STEPS = {saveService:'保存语音服务', deleteService:'删除语音服务', probeService:'测试连接', testService:'测试连接', useEndpoint:'切换网址',
+  addEndpoint:'记下网址', renameEndpoint:'改网址名称', forgetEndpoint:'删除网址记录', clearEndpoints:'清空网址记录', setEnabled:'开关语音', saveCacheSettings:'保存缓存设置',
+  saveVoicePreset:'保存声音', deleteVoicePreset:'删除声音', importVoicePresets:'导入声音', setReading:'保存朗读设置'}
 export async function handleControl(request, dispatch, logger = console) {
   if (!sameOrigin(request)) return json({error:'FORBIDDEN'},403)
   let method
   try { const input = await body(request, CONTROL_BODY_LIMIT); method = input.method; return json(await dispatch(input.method, input.args || {})) }
   catch (e) {
     const code = /^[A-Z_]+$/.test(e.code || '') ? e.code : 'REQUEST_FAILED', text = describeTtsError(code)
+    const step = typeof method === 'string' && Object.hasOwn(CONTROL_STEPS, method) ? CONTROL_STEPS[method] : null
     // Trusted identifiers only, never e.message: JSON.parse and provider errors can echo request text or keys.
-    // An unknown code's text echoes the code itself, so the log uses the generic text instead.
+    // An unknown code's text echoes the code itself, so the log uses the generic text instead; an unexpected error also
+    // logs where it was thrown (file:line, no data), so a player's log names the step.
     const message = text.includes(code) ? describeTtsError('-') : text
-    logger.warn('[tts control] method=%s code=%s name=%s message=%s', typeof method === 'string' && CONTROL_METHODS.has(method) ? method : '-', code, LOGGED_NAMES.has(e.name) ? e.name : '-', message)
-    return json({error:code,message:text},400)
+    const at = code === 'REQUEST_FAILED' && String(e?.stack || '').split('\n').slice(1).map(line => line.match(/([\w.-]+\.m?js):(\d+)/)).find(Boolean)
+    logger.warn('[tts control] method=%s code=%s name=%s message=%s%s', typeof method === 'string' && CONTROL_METHODS.has(method) ? method : '-', code, LOGGED_NAMES.has(e.name) ? e.name : '-', message, at ? ' at=' + at[1] + ':' + at[2] : '')
+    // A step's failure without a sentence of its own names the step and the code; an unexpected fault also where it happened.
+    const said = typeof e.userMessage === 'string' ? e.userMessage : !step || !text.includes(code) ? text
+      : '「' + step + '」没有完成（' + code + (at ? '，' + at[1] + ':' + at[2] : '') + '）。' + (code === 'REQUEST_FAILED' ? '这是 DSH 自己的错误，请把这句话发给开发者。' : '')
+    return json({error:code,message:said},400)
   }
 }
 

@@ -22,6 +22,8 @@ export function pendingMvuTarget(chat) {
   for (let messageId = messages.length - 1; messageId >= 0; messageId--) {
     const message = messages[messageId]
     if (!message || message.role !== 'assistant' || !message.mvu || message.mvu.pending !== true) continue
+    if (message.placeholder === true || message.regenerationDiscarded === true
+      || message.tavernHidden === true || message.is_hidden === true || message.hidden === true) continue
     const swipeId = Math.max(0, Number(message.swipeId) || 0)
     const variables = message.mvuBaseline?.swipeId === swipeId ? message.mvuBaseline.variables : (Array.isArray(message.variables) ? message.variables[swipeId] : undefined)
     return {

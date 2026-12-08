@@ -88,7 +88,7 @@ async function main() {
   if (action === 'update') process.once('exit', code => updateDiagnostic('updater.exit', { code }))
   const installHost = action === 'install' ? (await import('./profile-installation.mjs')).parseInstallHost(args) : undefined
   const updateOptions = action === 'update' ? (await import('./application-update.mjs')).parseUpdateOptions(args) : undefined
-  if (RUNTIME_HOST === 'next' && action !== 'install') {
+  if (RUNTIME_HOST === 'next' && action !== 'install' && action !== 'chat') {
     throw new Error('Next 由应用管理启动与切换。更新源码后重新运行 install --host next。')
   }
   updateDiagnostic('updater.started', { execPath: process.execPath, electron: process.versions.electron || '', runtimeHost: RUNTIME_HOST, cwd: process.cwd() })
@@ -144,6 +144,9 @@ async function main() {
       break
     case 'window':
       await (await import('./tavern-window.mjs')).openTavernWindow()
+      break
+    case 'chat':
+      await (await import('./chat-cli.mjs')).runChatCommand(args)
       break
     default:
       failUnknown(action)

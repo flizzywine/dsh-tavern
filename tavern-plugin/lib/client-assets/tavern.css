@@ -105,9 +105,14 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-error-item + .dsh-tavern-error-item { margin-top: 8px; }
 .dsh-tavern-error-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: #c45f5f; font-size: 12px; font-weight: 700; }
 .dsh-tavern-error-meta time { margin-left: auto; color: var(--dsw-alias-label-secondary); font-weight: 400; }
-.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; }
-/* the raw text under the sentence, 调试视图 only. */
-.dsh-tavern-error-raw { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; opacity: .8; }
+.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; user-select: text; }
+.dsh-tavern-error-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
+.dsh-tavern-error-copy-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-error-details { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(196,95,95,.2); }
+.dsh-tavern-error-details > summary { cursor: pointer; font-size: 11.5px; color: var(--dsw-alias-label-secondary); user-select: none; }
+.dsh-tavern-error-details > summary:hover { color: var(--dsw-alias-label-primary); }
+/* 完整脱敏诊断文本：所有玩家展开详情即可查看、选区复制或截图。 */
+.dsh-tavern-error-raw { margin: 6px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent); border: 1px solid rgba(196,95,95,.2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; opacity: .92; user-select: text; }
 .dsh-tavern-assistant { display: flex; flex-direction: column; gap: 16px; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); }
 /* Use the host's live width preference, including while a handle is dragged. */
 [data-chat-flow]:has(.dsh-tavern-story-transcript-row) { width: 100%; max-width: var(--dsh-chat-user-width, var(--dsh-chat-content-width, 100%)); }
@@ -118,8 +123,64 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-story-floor-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; color: var(--dsw-alias-label-tertiary); font-size: 11px; line-height: 18px; }
 .dsh-tavern-story-floor-no { color: var(--dsw-alias-label-secondary); font-weight: 600; }
 .dsh-tavern-story-floor-tag { padding: 0 6px; border-radius: 999px; background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-tavern-story-hidden-tag { color: #b45309; border: 1px dashed rgba(217, 119, 6, .52); background: rgba(217, 119, 6, .12); font-weight: 600; }
+[data-ds-dark-theme] .dsh-tavern-story-hidden-tag { color: #fbbf24; border-color: rgba(245, 158, 11, .48); background: rgba(245, 158, 11, .16); }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble,
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-story-body { opacity: .44; filter: grayscale(.85); transition: opacity .15s ease, filter .15s ease; }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden:hover > .dsh-tavern-user-bubble,
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden:hover > .dsh-tavern-story-body { opacity: .72; filter: grayscale(.45); }
+.dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble {
+  border: 1.5px dashed rgba(180, 83, 9, .5);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(180, 83, 9, .06) 8px 16px);
+  box-shadow: none;
+}
+.dsh-tavern-story-floor.dsh-tavern-story-hidden > .dsh-tavern-story-body {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1.5px dashed rgba(180, 83, 9, .38);
+  border-left: 3px dashed rgba(180, 83, 9, .68);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(180, 83, 9, .05) 8px 16px);
+}
+[data-ds-dark-theme] .dsh-tavern-story-transcript-row.dsh-tavern-story-hidden > .dsh-tavern-user-bubble {
+  border-color: rgba(251, 191, 36, .46);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(251, 191, 36, .08) 8px 16px);
+}
+[data-ds-dark-theme] .dsh-tavern-story-floor.dsh-tavern-story-hidden > .dsh-tavern-story-body {
+  border-color: rgba(251, 191, 36, .34);
+  border-left-color: rgba(251, 191, 36, .64);
+  background: repeating-linear-gradient(-45deg, transparent 0 8px, rgba(251, 191, 36, .06) 8px 16px);
+}
 .dsh-tavern-story-row-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 5px; min-height: 24px; color: var(--dsw-alias-label-tertiary); font-size: 12px; --story-actions-opacity: 0; }
 .dsh-tavern-story-row-actions > :not(.dsh-tavern-story-turn-footer) { opacity: var(--story-actions-opacity); transition: opacity .15s ease; }
+.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] {
+  opacity: 1;
+  width: auto;
+  gap: 4px;
+  padding: 0 8px 0 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(217, 119, 6, .44);
+  background: rgba(217, 119, 6, .13);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"]:hover:not(:disabled) {
+  background: rgba(217, 119, 6, .22);
+  border-color: rgba(217, 119, 6, .64);
+  color: #92400e;
+}
+[data-ds-dark-theme] .dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"] {
+  border-color: rgba(245, 158, 11, .46);
+  background: rgba(245, 158, 11, .16);
+  color: #fbbf24;
+}
+[data-ds-dark-theme] .dsh-tavern-story-row-actions > .dsh-tavern-story-row-hide[data-hidden="true"]:hover:not(:disabled) {
+  background: rgba(245, 158, 11, .26);
+  border-color: rgba(245, 158, 11, .68);
+  color: #fde68a;
+}
+.dsh-tavern-story-row-hide-label { white-space: nowrap; }
 .dsh-tavern-story-floor > .dsh-tavern-story-row-actions { justify-content: flex-start; }
 .dsh-tavern-story-transcript-row:hover .dsh-tavern-story-row-actions, .dsh-tavern-story-row-actions:focus-within, .dsh-tavern-story-row-actions:has(.dsh-tavern-message-select, .dsh-tavern-illustration-instructions), .dsh-tavern-story-row-actions[data-story-latest-actions] { --story-actions-opacity: 1; }
 .dsh-tavern-story-row-actions > .dsh-tavern-illustration-instructions { order: 1; }
@@ -274,7 +335,7 @@ button.dsh-tavern-message-select:disabled { cursor: wait; }
 .dsh-tavern-message-deletion-actions { display: flex; align-items: center; gap: 7px; }
 .dsh-tavern-message-deletion-actions .dsh-tavern-btn { min-height: 30px; padding: 4px 12px; }
 .dsh-tavern-message-deletion-error { flex: 0 0 100%; color: var(--dsh-tavern-accent-error, #c45f5f); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-.dsh-tavern-sidebar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; padding: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-specific-sidebar-fill); }
+.dsh-tavern-sidebar { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; margin-top: -20px; padding: 0 6px; color: var(--dsw-alias-label-primary); background: transparent; }
 .dsh-tavern-sidebar.collapsed { padding: 12px 10px; align-items: center; }
 /* 桌面端不参与排布，子元素照常做侧栏弹性子项；移动端切为紧凑顶栏网格。 */
 .dsh-tavern-side-top { display: contents; }
@@ -352,8 +413,12 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
    logo row altogether while retaining the window controls and drag area. */
 body.dsh-tavern-shell-active [class*="_logoRow"] > [class*="_brand"] { display: none !important; }
 body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { display: none !important; }
-/* Windows 标题栏下方只留一层侧栏边距，去掉隐藏的会话入口和全局导航留下的间隔。 */
 @media (min-width: 1024px) {
+  /* 随工作区撑高，让侧栏上移时底部的版本行仍贴近设置。 */
+  body.dsh-tavern-shell-active [data-sidebar-scrollport] [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed) {
+    height: auto;
+  }
+  /* Windows 标题栏下方只留一层侧栏边距，去掉隐藏的会话入口和全局导航留下的间隔。 */
   :root[data-windows-titlebar] body.dsh-tavern-shell-active [class*="_newSessionRow"]:has(> [data-slot="sidebar.session.action"] :is(button[aria-label="新建会话"], button[aria-label="New session"])):has(~ [class*="_scrollRegion"] [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
     margin-block-start: 0;
   }
@@ -364,6 +429,7 @@ body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { displa
     grid-template-rows: 0 max-content 0 minmax(0, 1fr);
   }
   :root[data-windows-titlebar] body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed) {
+    margin-top: 0;
     padding-block-start: 4px !important;
   }
   :root[data-windows-titlebar] body.dsh-tavern-shell-active .dsh-tavern-sidebar:not(.collapsed) .dsh-tavern-side-head {
@@ -375,9 +441,10 @@ body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { displa
 /* 酒馆标志已包含名称，隐藏宿主的标题与预览标记。 */
 body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display: none !important; }
 .dsh-tavern-logo { flex: none; display: inline-block; width: 22px; height: 22px; background: var(--dsh-tavern-logo) center / contain no-repeat; vertical-align: middle; }
-.dsh-tavern-side-icon { width: 34px; height: 34px; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
+.dsh-tavern-side-icon { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 9px; background: transparent; color: inherit; cursor: pointer; font-size: 17px; }
 .dsh-tavern-side-icon:hover { background: var(--dsw-alias-interactive-bg-hover); }
-.dsh-tavern-side-new { height: 40px; flex: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-button-elevated-fill); color: inherit; cursor: pointer; font-weight: 650; }
+.dsh-tavern-side-new { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 40px; flex: none; border: 1px solid var(--dsw-alias-border-l2); border-radius: 11px; background: var(--dsw-alias-button-elevated-fill); color: inherit; cursor: pointer; font-weight: 650; }
+.dsh-tavern-side-new > svg { flex: none; }
 .dsh-tavern-side-new:hover { background: var(--dsw-alias-button-floating-hover); }
 .dsh-tavern-mode-switch { display: grid; grid-template-columns: repeat(var(--dsh-tavern-mode-count, 2), minmax(0, 1fr)); gap: 3px; margin-bottom: 8px; padding: 3px; border-radius: 10px; background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-mode-switch button { height: 30px; min-width: 0; padding: 0 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; font-size: 12px; }
@@ -386,11 +453,11 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-picker-tabs button { flex: 1; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: transparent; color: var(--dsw-alias-label-secondary); padding: 6px 8px; cursor: pointer; font-size: 12px; }
 .dsh-tavern-picker-tabs button.active { border-color: var(--dsh-tavern-accent); color: var(--dsh-tavern-accent); background: color-mix(in srgb, var(--dsh-tavern-accent) 10%, transparent); font-weight: 700; }
 .dsh-tavern-side-title { margin: 16px 4px 7px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
-.dsh-tavern-side-list { min-height: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.dsh-tavern-side-list { min-height: 0; flex: 1; overflow-y: auto; overflow-y: overlay; scrollbar-width: thin; scrollbar-color: var(--dsh-scrollbar-thumb, var(--dsw-alias-scrollbar-bg-l2)) transparent; display: flex; flex-direction: column; gap: 4px; }
 .dsh-tavern-side-row { position: relative; flex-shrink: 0; display: flex; align-items: center; border: 0; border-radius: 8px; background: transparent; color: inherit; }
 .dsh-tavern-side-row:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-side-row.active { background: var(--dsw-alias-interactive-bg-selected, rgba(120,90,60,.14)); }
-.dsh-tavern-side-row-main { min-width: 0; flex: 1; border: 0; padding: 8px 5px 8px 9px; text-align: left; background: transparent; color: inherit; cursor: pointer; }
+.dsh-tavern-side-row-main { width: 100%; box-sizing: border-box; min-width: 0; flex: 1; border: 0; padding: 8px 9px; text-align: left; background: transparent; color: inherit; cursor: pointer; }
 /* 回到最新 (jump-latest.js, mounted in the composer's overlay anchor) sits in the
    composer's top-right corner instead of over the last lines of the story, and only while scrolled away from the newest
    message; while it shows, the input's first line wraps before it. The host's own 回到底部 is replaced. */
@@ -403,29 +470,51 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
    座位下面的最后一行正文涂成半透明，看上去像输入框上方的浮层图标挡住了那一行。座位自身没有实色背景，
    关掉渐变后内容只是正常滚到卡片后面，文字不再被“吃掉”一行。桌面与手机同一条规则，表现一致。 */
 [class*="_composerSeat"] { background-image: none !important; }
-.dsh-tavern-side-row-more { width: 28px; height: 28px; flex: none; margin-right: 3px; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: 0; }
-.dsh-tavern-side-row:hover .dsh-tavern-side-row-more, .dsh-tavern-side-row-more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; }
-.dsh-tavern-side-row-more:hover { background: var(--dsw-alias-interactive-bg-hover); color: inherit; }
+.dsh-tavern-side-row-more { position: absolute; right: 5px; top: 5px; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; opacity: 0; pointer-events: none; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-more, .dsh-tavern-side-row-more:is(:focus-visible, [aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
+.dsh-tavern-side-row-more:hover, .dsh-tavern-side-row-more[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); color: inherit; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-name, .dsh-tavern-side-row:has(.dsh-tavern-side-row-more[aria-expanded="true"]) .dsh-tavern-side-row-name { padding-right: 26px; }
 .fork-inline-pop.dsh-tavern-side-row-menu { width: min(112px, calc(100vw - 16px)); min-width: 0; overscroll-behavior: contain; }
 .fork-inline-pop.dsh-tavern-side-row-menu > button { display: block; box-sizing: border-box; width: 100%; border: 0; border-radius: 6px; padding: 6px 8px; text-align: left; background: transparent; color: inherit; font-size: 13px; white-space: nowrap; cursor: pointer; }
 .dsh-tavern-side-row-menu button:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dsh-tavern-side-row-menu button.danger { color: #c34f4f; }
-.dsh-tavern-side-row-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
+.dsh-tavern-side-row-name { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; font-weight: bold; color: color-mix(in srgb, var(--dsw-alias-label-primary) 75%, var(--dsw-alias-label-secondary)); }
 .dsh-tavern-side-row-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A conversation the host is generating in: the house spinner before the title, 「生成中」 in place of the time.
    The Tavern sidebar occupies sidebar.workspaces, so the host's session tree (and its 进行中 StateDot) is not on
    screen; the row is where that state has to live. */
 .dsh-tavern-side-row-spinner { display: inline-flex; flex: 0 0 auto; color: inherit; opacity: .8; }
 .dsh-tavern-side-row-spinner > .fork-spinner { --fork-spinner-size: 12px; }
-.dsh-tavern-side-row-meta { margin-top: 3px; display: flex; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.dsh-tavern-side-row-meta { margin-top: 3px; display: flex; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 15px; }
 /* 行内常驻正文预览：默认 3 行，点 ▾ 原地展开到 9 行。
    -webkit-line-clamp 数的是渲染出来的行数，所以文本里不保留硬换行。 */
-.dsh-tavern-side-row-preview { margin-top: 3px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.dsh-tavern-side-row-preview.expanded { -webkit-line-clamp: 9; }
+.dsh-tavern-side-row-preview { margin-top: 3px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; height: calc(1.45em * 3); }
+.dsh-tavern-side-row-preview.expanded { -webkit-line-clamp: 9; height: auto; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-preview:not(.expanded),
+.dsh-tavern-side-row:has(.dsh-tavern-side-row-expand:focus-visible) .dsh-tavern-side-row-preview:not(.expanded) {
+  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 calc(100% - 68px), transparent calc(100% - 48px));
+  -webkit-mask-position: 0 0, 0 100%;
+  -webkit-mask-size: 100% calc(100% - 17px), 100% 17px;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 calc(100% - 68px), transparent calc(100% - 48px));
+  mask-position: 0 0, 0 100%;
+  mask-size: 100% calc(100% - 17px), 100% 17px;
+  mask-repeat: no-repeat;
+}
+.dsh-tavern-side-row:has(.dsh-tavern-side-row-expand[aria-expanded="true"]) .dsh-tavern-side-row-preview.expanded {
+  -webkit-mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 calc(100% - 44px), transparent calc(100% - 26px));
+  -webkit-mask-position: 0 0, 0 100%;
+  -webkit-mask-size: 100% calc(100% - 17px), 100% 17px;
+  -webkit-mask-repeat: no-repeat;
+  mask-image: linear-gradient(#000, #000), linear-gradient(to right, #000 calc(100% - 44px), transparent calc(100% - 26px));
+  mask-position: 0 0, 0 100%;
+  mask-size: 100% calc(100% - 17px), 100% 17px;
+  mask-repeat: no-repeat;
+}
 .dsh-tavern-side-row-turns { white-space: nowrap; opacity: .9; }
-.dsh-tavern-side-row-expand { width: 22px; height: 28px; flex: none; border: 0; border-radius: 7px; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; font-size: 11px; opacity: 0; }
-.dsh-tavern-side-row:hover .dsh-tavern-side-row-expand, .dsh-tavern-side-row-expand[aria-expanded="true"] { opacity: 1; }
-.dsh-tavern-side-row-expand:hover { background: var(--dsw-alias-interactive-bg-hover); color: inherit; }
+.dsh-tavern-side-row-expand { position: absolute; right: 9px; bottom: 26px; z-index: 1; display: inline-flex; align-items: center; height: 16px; padding: 0 2px; border: 0; border-radius: 4px; background: transparent; color: var(--dsh-tavern-accent, var(--dsw-alias-brand-primary, var(--dsw-alias-label-secondary))); cursor: pointer; font-size: 11px; line-height: 1.45; font-weight: 500; white-space: nowrap; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.dsh-tavern-side-row:hover .dsh-tavern-side-row-expand, .dsh-tavern-side-row-expand:is(:focus-visible, [aria-expanded="true"]) { opacity: .72; pointer-events: auto; }
+.dsh-tavern-side-row .dsh-tavern-side-row-expand:hover, .dsh-tavern-side-row-expand[aria-expanded="true"]:hover { opacity: 1; }
 .dsh-tavern-side-empty { padding: 18px 8px; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; text-align: center; }
 /* 选卡到开局准备之间、以及游戏初始化时的加载示意：转轮加一行状态。此前这里只有一句裸文字，
    点完卡什么都不动，看起来像卡住了（spinner.js 的 .fork-spinner 是唯一的加载指示器）。 */
@@ -1268,7 +1357,7 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 
 /* Conversation groups are a sidebar projection, not folders in stored chat data. */
 .dsh-tavern-history-group { flex-shrink: 0; min-width: 0; }
-.dsh-tavern-history-group-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 9px 12px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.dsh-tavern-history-group-toggle { display: flex; align-items: center; gap: 7px; width: 100%; padding: 8px 8px 8px 2px; border: 0; border-radius: 6px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
 .dsh-tavern-history-group-toggle:hover { background: rgba(128,128,128,.12); }
 .dsh-tavern-history-group-toggle:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .dsh-tavern-history-group-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
@@ -1276,7 +1365,8 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 /* A collapsed group hides its rows: its head keeps the mark while one of them generates. */
 .dsh-tavern-history-group-spinner { display: inline-flex; flex: 0 0 auto; color: inherit; opacity: .8; }
 .dsh-tavern-history-group-spinner > .fork-spinner { --fork-spinner-size: 11px; }
-.dsh-tavern-history-group-items { padding-left: 10px; display: flex; flex-direction: column; gap: 4px; }
+.dsh-tavern-history-group-chevron { display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern-history-group-items { display: flex; flex-direction: column; gap: 4px; }
 
 .dsh-tavern-history-group-items .dsh-tavern-side-row-meta > span:last-child { white-space: nowrap; flex-shrink: 0; }
 /* 分组内的行已经在「游玩历史」下，模式名（故事/剧本）是恒定的噪声；留给预览和轮数。 */
@@ -4057,6 +4147,11 @@ body.dsh-tavern-shell-active [class*="_headerUtilities"]:has(.dsh-tavern-header-
    皮肤加高了标签内边距后它会浮到标签文字上方，这里让它与标签垂直居中。 */
 body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] { align-self: center; }
 body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class*="_viewsMore"] { margin-top: 0; }
+.dsh-tavern_viewsMoreAnchor { flex: none; }
+.dsh-tavern_viewsMore { width: 22px; height: 22px; margin-top: -3px; padding: 0; color: var(--dsw-alias-label-secondary); }
+.dsh-tavern_viewsMoreActive { color: var(--dsw-alias-state-business-primary); }
+.dsh-tavern_viewsMore[aria-expanded="true"] { background: var(--dsw-alias-interactive-bg-hover); }
+.dsh-tavern_viewsMoreMenu { width: 288px; max-width: calc(100vw - 24px); }
 .dsh-tavern-header-items {
   /* 尺寸走变量：手机和图标模式只改变量，不用和宿主规则比特异性。 */
   --dsh-tavern-header-button: 32px; --dsh-tavern-header-gap: 2px;
@@ -4260,7 +4355,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"][aria-selected="false"] [data-dockkit-tab-close] { display: none; }
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title]:not([data-dockkit-tab-clipped]) { mask-image: none; }
-  body.dsh-tavern-shell-active .dsh-tavern-side-row-more { opacity: 1; min-width: 40px; min-height: 40px; }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row-more { position: static; transform: none; background: transparent; backdrop-filter: none; opacity: 1; pointer-events: auto; min-width: 40px; min-height: 40px; }
 
   /* 每轮下方的变量回执、⋯ 等图标桌面是 28px；触屏放大命中区。 */
   body.dsh-tavern-shell-active .dsh-fork-turn-actions [data-fork-turn] > button { min-width: 36px; min-height: 36px; }
@@ -4343,12 +4438,14 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
     overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] {
-    flex-wrap: nowrap; min-width: 0;
+    flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; gap: 0 16px;
+    overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
   }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"]::-webkit-scrollbar { display: none; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [role="tab"] { flex: none; min-height: 36px; padding-bottom: 6px; }
   html.dsh-tavern-play-fullscreen body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_label"]:has(> svg) { display: none !important; }
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) svg { display: block; flex-shrink: 0; }
-  .dsh-tavern-sidebar { padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
+  .dsh-tavern-sidebar { margin-top: 0; padding: 8px 10px max(10px, env(safe-area-inset-bottom, 0px)); }
   .dsh-tavern-side-top {
     display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
     gap: 6px 8px; flex: none;
@@ -4368,7 +4465,7 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   .dsh-tavern-side-title.dsh-tavern-history-heading { gap: 2px; }
   .dsh-tavern-side-list { gap: 2px; }
   .dsh-tavern-history-group-toggle { min-height: 30px; padding: 4px 6px; gap: 5px; font-size: 13px; }
-  .dsh-tavern-history-group-items { padding-left: 4px; gap: 2px; }
+  .dsh-tavern-history-group-items { gap: 2px; }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-main {
     padding: 6px 4px 6px 8px;
     display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px;
@@ -4383,9 +4480,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active .dsh-tavern-side-row-preview {
     grid-column: 1 / -1; grid-row: 2; margin-top: 2px; font-size: 11px; line-height: 1.38;
   }
-  body.dsh-tavern-shell-active .dsh-tavern-side-row-preview:not(.expanded) { -webkit-line-clamp: 2; }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row-preview:not(.expanded) { -webkit-line-clamp: 2; height: auto; }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-expand {
-    min-width: 26px; min-height: 32px; width: 26px; height: 32px;
+    bottom: 6px; right: 4px; height: 16px; min-width: auto; min-height: auto; width: auto;
   }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-more {
     min-width: 28px; min-height: 32px; width: 28px; height: 32px; margin-right: 2px;
@@ -5010,7 +5107,7 @@ body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar
   contain-intrinsic-size: auto 56px;
 }
 body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-sidebar-drawer]:not([data-sidebar-collapsed]) .dsh-tavern-sidebar:not(.collapsed) {
-  position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important;
+  position: fixed !important; inset: 0 !important; width: auto !important; max-width: none !important; margin-top: 0;
   padding-top: max(8px, env(safe-area-inset-top, 0px));
   padding-left: calc(10px + env(safe-area-inset-left, 0px));
   padding-right: calc(10px + env(safe-area-inset-right, 0px));
@@ -5089,9 +5186,11 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
 /* 窄屏手机上默认的 5 个视图标签要放得下：收紧标签间距，仍可左右滑动。 */
 @media (max-width: 430px) {
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] { gap: 12px; }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] { gap: 0 14px; }
 }
 @media (max-width: 380px) {
   body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] { gap: 10px; }
+  body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"] > [role="tablist"] { gap: 0 12px; }
 }
 
 /* 手机外壳兜底：移动插件（Pocket / dsh-web-mobile）与 DSH 0.2.2 抽屉（data-sidebar-drawer）
@@ -5234,8 +5333,13 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   top: env(titlebar-area-height, 0px);
   background: var(--dsw-specific-sidebar-fill); color: var(--dsw-alias-label-primary);
 }
+.dsh-tavern-game-page {
+  box-sizing: border-box; position: fixed; inset: 0; z-index: 10000; overflow: auto;
+  top: env(titlebar-area-height, 0px);
+  background: var(--fork-surface); color: var(--fork-ink);
+}
 /* Full-screen plugins live below the host caption row, including its native window controls. */
-[data-windows-titlebar]:not(:fullscreen) .dsh-tavern-plugin-overlay { top: var(--dsh-windows-titlebar-height, 40px); }
+[data-windows-titlebar]:not(:fullscreen) :is(.dsh-tavern-plugin-overlay, .dsh-tavern-game-page) { top: var(--dsh-windows-titlebar-height, 40px); }
 .dsh-tavern-plugin-overlay-error { display: flex; gap: 12px; align-items: center; justify-content: center; min-height: 100%; }
 
 /* 手机全屏右侧栏的返回入口：并入顶部标签栏右侧的宿主收起按钮（[data-sidebar-right-toggle]），
@@ -5508,7 +5612,7 @@ body :is(
   html.dsh-tavern-viewport-pinned .dsh-tavern-candidate-question:not(.collapsed),
   html.dsh-tavern-short-viewport .dsh-tavern-candidate-question .dsh-tavern-question-head
 ) { background: var(--dsh-tavern-solid); }
-body[data-ds-dark-theme] :is(.dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky) { color-scheme: dark; }
+body[data-ds-dark-theme] :is(.dsh-ctx-popover, .dsh-ctx-modal, .dsh-ctx-sheet, .dsh-ctx-sheet-sticky, .dsh-polish-tip) { color-scheme: dark; }
 /* 宿主的设置窗口画的是上浮层 token（--dsw-alias-bg-layer-2），玻璃皮肤把它做成半透明且没有模糊，窗口后面的正文会透出来：
    同样叠在 Canvas 上，保留宿主的色调。 */
 body [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) { background: linear-gradient(var(--dsw-alias-bg-layer-2, var(--dsw-alias-bg-base, transparent)) 0 0) Canvas; }
@@ -5654,6 +5758,10 @@ body .dsh-tavern-picker-error { background: linear-gradient(color-mix(in srgb, v
    一层正文一根刻度，点了滚到那一层的开头。 */
 /* 只做视觉隐藏：display:none 会让宿主的虚拟列表量到 0 高度，连它自己的刻度都不再渲染。 */
 [data-dsh-tavern-rail-hidden] { visibility: hidden !important; pointer-events: none !important; }
+/* 卡片工作台没有故事楼层：右侧改由宿主自己的轮次导航接手（同样贴右边一列刻度，带悬停预览，
+   还能「加载并跳转」尚未载入的轮次）。宿主按会话列宽度用容器查询（<=900px）把整列藏起来，
+   酒馆的会话列一直这么窄，卡片会话里给它挂上标记后放回来（modules/turn-rail.js 的 adoptHostTurnRail）。 */
+[data-dsh-tavern-host-turn-rail] { display: block !important; }
 /* right / top 是脚本还没定位时的落脚点：贴右边居中，绝不停在页面末尾（手机上就是左下角）。 */
 .dsh-tavern-turn-rail { position: fixed; z-index: 6; right: 12px; top: 50%; display: flex; flex-direction: column; align-items: flex-end; gap: 10px; margin: 0; padding: 0; max-height: min(60vh, 420px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; transform: translateY(-50%); }
 /* 收起时只设了 hidden：上面那条 display:flex 压掉了 UA 的 [hidden] 规则，这里补回来。 */
@@ -6749,7 +6857,7 @@ body :is(.ap-ui.dsh-card-detail, .dsh-tavern-resource-row) button.dsh-tavern-car
 .dsh-sg-title-line h2 { margin: 0; font-size: 17px; font-weight: 700; line-height: 1.3; }
 .dsh-sg-subtitle { font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dsh-sg-header-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.dsh-sg-select { height: 28px; max-width: 240px; padding: 0 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 7px; background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font-size: 12px; }
+.dsh-sg-select { max-width: 240px; }
 .dsh-sg-mode-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); }
 .dsh-sg-mode-badge.is-live { border-color: var(--dsh-tavern-accent-border, var(--dsh-tavern-accent)); background: var(--dsh-tavern-accent-soft, color-mix(in srgb, var(--dsh-tavern-accent) 12%, transparent)); color: var(--dsh-tavern-accent-active, var(--dsh-tavern-accent)); }
 

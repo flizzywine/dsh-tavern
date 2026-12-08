@@ -19,15 +19,13 @@
 [data-dti-inline-separation]:not([data-dti-inline-wrap], [data-dti-picture-pair]) { padding-block-start: min(1.5rem, 24px); }
 [data-dti-inline-layout] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-inline-layout] > [data-dti-inline-picture] > .dti-inline-picture-frame { margin-inline: var(--dti-inline-start, auto) var(--dti-inline-end, auto) !important; }
-[data-dti-inline-layout=left] { --dti-inline-start: 0; }
-[data-dti-inline-layout=right] { --dti-inline-end: 0; }
+[data-dti-inline-layout=left] { --dti-inline-start: 0; --dti-inline-text: left; }
+[data-dti-inline-layout=right] { --dti-inline-end: 0; --dti-inline-text: right; }
 [data-dti-inline-layout=custom] > :is(.dsh-tavern-image-preview, .dti-inline-picture-frame, img),
 [data-dti-inline-layout=custom] > [data-dti-inline-picture] > .dti-inline-picture-frame {
   position: relative; left: var(--dti-inline-offset); translate: calc(-1 * var(--dti-inline-offset)) 0; margin-inline: 0 !important;
 }
 [data-dti-inline-layout] > figcaption { text-align: var(--dti-inline-text, center); }
-[data-dti-inline-layout=left] { --dti-inline-text: left; }
-[data-dti-inline-layout=right] { --dti-inline-text: right; }
 [data-dti-inline-layout][data-dti-ready-controls] { row-gap: 4px; }
 [data-dti-inline-layout][data-dti-ready-controls] > :is(.dsh-tavern-image-actions, .dti-inline-actions),
 [data-dti-inline-layout][data-dti-ready-controls] > [data-dti-inline-picture] > .dti-inline-actions {
@@ -100,8 +98,7 @@
 [data-dti-layout-flow] > .fork-bubbles > [data-dti-wrap-prose=side] ~ :not([data-dti-wrap-prose=side]),
 [data-dti-layout-flow] > :is([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) + :not([data-dti-wrap-prose=side], .fork-bubbles:has(> [data-dti-wrap-prose=side])) { clear: both; }
 [data-dti-layout-flow] .fork-bubbles > [data-dti-wrap-prose=side]:has(.fork-bubble) { display: flow-root; }
-[data-dti-inline-editing] { cursor: pointer; }
-[data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
+[data-dti-inline-editing], [data-dti-inline-editing] > :is(img, .dsh-tavern-image-preview) { cursor: pointer; }
 [data-dti-inline-selected] { position: relative; }
 [data-dti-inline-selected] > :is(img, .dsh-tavern-image-preview),
 [data-dti-inline-selected] .dti-inline-picture-frame { outline: 2px solid var(--dsw-alias-brand-primary, Highlight); outline-offset: 2px; border-radius: 8px; }
@@ -134,9 +131,16 @@ button.dti-inline-resize {
     const placementListeners = new Set()
     let openInlineLayout = null
 
+    const setCssVar = (el, name, value) => value !== null && value !== undefined && value !== '' ? el.style.setProperty(name, String(value)) : el.style.removeProperty(name)
+    const isPortraitImage = img => Boolean(img?.naturalWidth && img.naturalHeight > img.naturalWidth * 1.18)
+    const rootFontSize = () => parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+    const clearDatasetAndVars = (el, attrs, vars) => { for (const a of attrs) delete el.dataset[a]; for (const v of vars) el.style.removeProperty(v) }
+    const mutationTouchesFigures = change => change.target.closest?.(DISPLAY_FIGURES)
+      || (change.type !== 'attributes' && [...change.addedNodes, ...change.removedNodes].some(node => node.nodeType === 1 && (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES))))
+    const postDisplayConfig = config => postApiJson(BASE + '/config', { config })
+
     function inlinePictureRoots() {
-      return Array.from(document.querySelectorAll(DISPLAY_FIGURES)).filter(element =>
-        !element.parentElement?.closest(DISPLAY_FIGURES) && element.querySelector('img[src]'))
+      return Array.from(document.querySelectorAll(DISPLAY_FIGURES)).filter(el => !el.parentElement?.closest(DISPLAY_FIGURES) && el.querySelector('img[src]'))
     }
 
     function storyConversationTab() {
@@ -158,7 +162,7 @@ button.dti-inline-resize {
       function openWhenReady() {
         if (openInlineLayout?.()) return
         if (Date.now() < until) setTimeout(openWhenReady, 50)
-        else if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageImageDisplay.0dfaa793") ?? "这段正文还没有可以调整的配图"), 'fail')
+        else showToast?.((globalThis.__dshTavernT?.("imageImageDisplay.0dfaa793") ?? "这段正文还没有可以调整的配图"), 'fail')
       }
       requestAnimationFrame(() => {
         const chat = storyConversationTab()
@@ -175,8 +179,7 @@ button.dti-inline-resize {
     }
 
     function agentRoundLayouts(items) {
-      const layouts = new Map()
-      const wideByTurn = new Map()
+      const layouts = new Map(), wideByTurn = new Map()
       for (const item of items) {
         const { dtiPlanAlign: align, dtiPlanWidth: width, dtiPlanWrap: wrap } = item.dataset
         const layout = normalizePlannedImageLayout({ align, width: Number(width), ...(wrap && { wrap }) })
@@ -190,14 +193,11 @@ button.dti-inline-resize {
       }
       for (const figures of wideByTurn.values()) {
         if (figures.length < 2) continue
-        // When a turn repeats wide standalone layouts, retain its strongest major illustration.
         const main = figures.reduce((best, item) => layouts.get(item).width > layouts.get(best).width ? item : best)
         let side = 'right'
         for (const item of figures) {
           if (item === main) continue
-          const image = item.querySelector('img[src]')
-          const portrait = image.naturalHeight > image.naturalWidth * 1.18
-          layouts.set(item, { align: side, width: portrait ? 36 : 42, wrap: 'auto' })
+          layouts.set(item, { align: side, width: isPortraitImage(item.querySelector('img[src]')) ? 36 : 42, wrap: 'auto' })
           side = side === 'right' ? 'left' : 'right'
         }
       }
@@ -212,13 +212,11 @@ button.dti-inline-resize {
         : settings.wrap ? (align === 'center' ? 'both' : 'side') : 'none'
       const offset = align === 'custom' ? adjustment?.offset ?? settings.offset : null
       item.dataset.dtiInlineLayout = align
-      if (offset !== null) item.style.setProperty('--dti-inline-offset', offset + '%')
-      else item.style.removeProperty('--dti-inline-offset')
+      setCssVar(item, '--dti-inline-offset', offset !== null ? offset + '%' : null)
       item.toggleAttribute('data-dti-hide-caption', !settings.caption)
       item.toggleAttribute('data-dti-hide-actions', !settings.actions)
       item.toggleAttribute('data-dti-width-active', Boolean(width))
-      if (width) item.style.setProperty('--dti-inline-width', typeof width === 'number' ? width + 'px' : width)
-      else item.style.removeProperty('--dti-inline-width')
+      setCssVar(item, '--dti-inline-width', width ? (typeof width === 'number' ? width + 'px' : width) : null)
       return { width, wrap, agent, offset, textScale: agent ? 100 : adjustment?.textScale ?? settings.textScale }
     }
 
@@ -342,43 +340,33 @@ button.dti-inline-resize {
     }
 
     function agentIndependentWidth(item, width, requestedWrap) {
-      const image = item.querySelector('img[src]')
-      const portrait = image?.naturalWidth && image.naturalHeight / image.naturalWidth > 1.18
+      const portrait = isPortraitImage(item.querySelector('img[src]'))
       const wasSide = requestedWrap === 'auto' || requestedWrap === 'side'
-      if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) {
-        return Math.max(54, Math.min(68, parseFloat(width))) + '%'
-      }
+      if (wasSide && (inlineLayoutSlot(item).parentElement?.clientWidth ?? 500) < 500) return Math.max(54, Math.min(68, parseFloat(width))) + '%'
       const percent = Math.min(parseFloat(width), wasSide ? 48 : portrait ? 67 : 100) + '%'
       return wasSide ? `min(${percent}, ${portrait ? 280 : 320}px)` : percent
     }
 
     function inlineWrapWidth(item, mode) {
       const available = inlineLayoutSlot(item).parentElement?.clientWidth || IMAGE_WIDTH_LIMIT.max
-      const rem = Number.parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      const rem = rootFontSize()
       if (mode === 'both') return Math.floor(Math.min(available * .44, available - 22 * rem - 28))
       if (mode === 'side' && available >= 500) return Math.floor(Math.min(available * .64, available - 13 * rem))
       return available
     }
 
     function setCustomWrap(item, available, width, offset) {
-      if (offset === null || !available) {
-        delete item.dataset.dtiCustomSide
-        item.style.removeProperty('--dti-custom-inset')
-        return
-      }
-      const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16
+      if (offset === null || !available) { clearDatasetAndVars(item, ['dtiCustomSide'], ['--dti-custom-inset']); return }
       const pictureWidth = Math.min(width || available * .42, inlineWrapWidth(item, 'side'))
       const free = available - pictureWidth
       const desired = free * Math.min(offset, 100 - offset) / 100
       item.dataset.dtiCustomSide = offset < 50 ? 'left' : 'right'
-      item.style.setProperty('--dti-custom-inset', Math.min(desired, Math.max(0, free - 13 * rem - 14)) + 'px')
+      item.style.setProperty('--dti-custom-inset', Math.min(desired, Math.max(0, free - 13 * rootFontSize() - 14)) + 'px')
     }
 
     function clearCenteredResume(prose) {
       const resume = prose.querySelector('[data-dti-center-resume]')
-      if (!resume) return
-      delete resume.dataset.dtiCenterResume
-      resume.style.removeProperty('--dti-resume-padding')
+      if (resume) clearDatasetAndVars(resume, ['dtiCenterResume'], ['--dti-resume-padding'])
     }
 
     function fitCenteredProse(prose, pictureBox) {
@@ -533,8 +521,7 @@ button.dti-inline-resize {
               item.style.setProperty('--dti-side-width', Math.round(expanded) + 'px')
             } else if (shortProse && !pair) {
               const sideWidth = agentSideWidth(item, width, container.clientWidth)
-              const tall = photo.naturalHeight > photo.naturalWidth * 1.18
-              item.style.setProperty('--dti-side-width', (tall ? Math.min(sideWidth, 220) : sideWidth) + 'px')
+              item.style.setProperty('--dti-side-width', (isPortraitImage(photo) ? Math.min(sideWidth, 220) : sideWidth) + 'px')
             } else item.style.removeProperty('--dti-side-width')
             item.removeAttribute('data-dti-agent-independent')
             setCustomWrap(item, effectiveWrap === 'side' ? container.clientWidth : 0, width, offset)
@@ -544,9 +531,8 @@ button.dti-inline-resize {
                 else if (wideAgentSide && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
                 const sideWidth = wideAgentSide ? agentSideWidth(item, width, container.clientWidth) + 'px' : null
                 item.style.setProperty('--dti-inline-width', sideWidth || agentIndependentWidth(item, width, wrap))
-                if (!pair) item.dataset.dtiAgentIndependent = photo.naturalHeight > photo.naturalWidth * 1.18 ? 'portrait' : ''
+                if (!pair) item.dataset.dtiAgentIndependent = isPortraitImage(photo) ? 'portrait' : ''
                 if (pair) {
-                  // Reserve room in the previous passage and keep both nodes in their original reading order.
                   clearProse(pair)
                   delete item.dataset.dtiInlineWrap
                   item.dataset.dtiPicturePair = ''
@@ -557,19 +543,12 @@ button.dti-inline-resize {
                   pair.style.setProperty('--dti-pair-height', height)
                   pair.style.setProperty('--dti-pair-width', sideWidth)
                   pair.dataset.dtiBeforePicture = item.dataset.dtiInlineLayout
-                  nextContexts.add(pairContext)
-                  nextProse.add(pair)
-                  nextObserved.add(item)
+                  nextContexts.add(pairContext); nextProse.add(pair); nextObserved.add(item)
                 }
               }
-              delete item.dataset.dtiInlineWrap
-              item.style.removeProperty('--dti-center-width')
-              item.style.removeProperty('--dti-center-overlap')
+              clearDatasetAndVars(item, ['dtiInlineWrap'], ['--dti-center-width', '--dti-center-overlap'])
               if (prose && markedProse.has(prose)) clearProse(prose)
-              if (prose && !settings.caption && !settings.actions) {
-                prose.dataset.dtiCompactProse = ''
-                nextProse.add(prose)
-              }
+              if (prose && !settings.caption && !settings.actions) { prose.dataset.dtiCompactProse = ''; nextProse.add(prose) }
               continue
             }
             if (effectiveWrap === 'side' && item.dataset.dtiInlineLayout === 'center') item.dataset.dtiInlineLayout = 'right'
@@ -580,19 +559,15 @@ button.dti-inline-resize {
               block.dataset.dtiWrapProse = effectiveWrap
               block.toggleAttribute('data-dti-compact-prose', block === prose && !settings.caption && !settings.actions)
               block.toggleAttribute('data-dti-text-scaled', textScale !== 100)
-              if (textScale === 100) block.style.removeProperty('--dti-text-scale')
-              else block.style.setProperty('--dti-text-scale', textScale / 100)
+              setCssVar(block, '--dti-text-scale', textScale === 100 ? null : textScale / 100)
               nextProse.add(block)
             }
             nextContexts.add(container)
             if (effectiveWrap === 'both') {
               const requested = typeof width === 'string' ? container.clientWidth * parseFloat(width) / 100 : width || container.clientWidth * .38
               const centerWidth = Math.min(requested, inlineWrapWidth(item, 'both')) + 'px'
-              item.style.setProperty('--dti-center-width', centerWidth)
-              prose.style.setProperty('--dti-center-width', centerWidth)
               const overlap = Math.ceil(item.getBoundingClientRect().height) + 'px'
-              item.style.setProperty('--dti-center-overlap', overlap)
-              prose.style.setProperty('--dti-center-overlap', overlap)
+              for (const node of [item, prose]) { node.style.setProperty('--dti-center-width', centerWidth); node.style.setProperty('--dti-center-overlap', overlap) }
               const fitKey = [container.clientWidth, centerWidth, overlap, textScale, prose.textContent.length].join(':')
               let fit = centerFits.get(prose)
               if (fit?.key !== fitKey || fit.resume && (!prose.contains(fit.resume) || !fit.resume.hasAttribute('data-dti-center-resume'))) {
@@ -600,52 +575,30 @@ button.dti-inline-resize {
                 fit = { key: fitKey, okay, resume: prose.querySelector('[data-dti-center-resume]') }
                 centerFits.set(prose, fit)
               }
-              if (!fit.okay) {
-                delete item.dataset.dtiInlineWrap
-                clearProse(prose)
-                prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions)
-              }
+              if (!fit.okay) { delete item.dataset.dtiInlineWrap; clearProse(prose); prose.toggleAttribute('data-dti-compact-prose', !settings.caption && !settings.actions) }
               nextObserved.add(item)
             }
           }
           for (const item of previous) if (!next.has(item)) clear(item)
           for (const el of contexts) if (!nextContexts.has(el)) delete el.dataset.dtiLayoutFlow
           for (const el of markedProse) if (!nextProse.has(el)) clearProse(el)
-          const controlWidths = [...controlImages].map(([item, image]) => [item, image.getBoundingClientRect().width])
-          for (const [item, width] of controlWidths) {
+          for (const [item, width] of [...controlImages].map(([item, img]) => [item, img.getBoundingClientRect().width])) {
             item.toggleAttribute('data-dti-ready-controls', width > 0)
             if (width > 0) item.style.setProperty('--dti-control-width', width + 'px')
           }
           for (const el of observed) if (!nextObserved.has(el)) resize.unobserve(el)
           for (const el of nextObserved) if (!observed.has(el)) resize.observe(el)
-          previous = next
-          contexts = nextContexts
-          markedProse = nextProse
-          observed = nextObserved
+          previous = next; contexts = nextContexts; markedProse = nextProse; observed = nextObserved
           if (active && !next.has(active)) setFigure(null)
         }
-        function clear(item) {
-          for (const attr of ['dtiInlineLayout', 'dtiInlineSeparation', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair', 'dtiReadyControls']) delete item.dataset[attr]
-          for (const name of ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset', '--dti-pair-height', '--dti-control-width']) item.style.removeProperty(name)
-        }
-        function clearProse(prose) {
-          clearCenteredResume(prose)
-          delete prose.dataset.dtiWrapProse
-          delete prose.dataset.dtiCompactProse
-          delete prose.dataset.dtiTextScaled
-          delete prose.dataset.dtiBeforePicture
-          for (const name of ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap', '--dti-pair-width', '--dti-pair-height']) prose.style.removeProperty(name)
-        }
-        const resize = new ResizeObserver(() => { if (!scheduled) scheduled = requestAnimationFrame(sync) })
-        const loaded = event => {
-          if (!scheduled && event.target.matches?.('img') && event.target.closest(DISPLAY_FIGURES)) scheduled = requestAnimationFrame(sync)
-        }
-        const observer = new MutationObserver(changes => {
-          if (scheduled || !changes.some(change => change.target.closest?.(DISPLAY_FIGURES) ||
-            [...change.addedNodes, ...change.removedNodes].some(node => node.nodeType === 1 &&
-              (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES))))) return
-          scheduled = requestAnimationFrame(sync)
-        })
+        const clear = item => clearDatasetAndVars(item,
+          ['dtiInlineLayout', 'dtiInlineSeparation', 'dtiInlineWrap', 'dtiInlineEditing', 'dtiInlineSelected', 'dtiWidthActive', 'dtiHideCaption', 'dtiHideActions', 'dtiCustomSide', 'dtiAgentIndependent', 'dtiPicturePair', 'dtiReadyControls'],
+          ['--dti-inline-width', '--dti-inline-offset', '--dti-side-width', '--dti-center-width', '--dti-center-overlap', '--dti-custom-inset', '--dti-pair-height', '--dti-control-width'])
+        const clearProse = prose => { clearCenteredResume(prose); clearDatasetAndVars(prose, ['dtiWrapProse', 'dtiCompactProse', 'dtiTextScaled', 'dtiBeforePicture'], ['--dti-text-scale', '--dti-center-width', '--dti-center-overlap', '--dti-pair-width', '--dti-pair-height']) }
+        const scheduleSync = () => { if (!scheduled) scheduled = requestAnimationFrame(sync) }
+        const resize = new ResizeObserver(scheduleSync)
+        const loaded = event => { if (event.target.matches?.('img') && event.target.closest(DISPLAY_FIGURES)) scheduleSync() }
+        const observer = new MutationObserver(changes => { if (!scheduled && changes.some(mutationTouchesFigures)) scheduleSync() })
         syncRef.current = () => { cancelAnimationFrame(scheduled); sync() }
         sync()
         document.body.addEventListener('load', loaded, true)
@@ -708,18 +661,11 @@ button.dti-inline-resize {
 
       async function saveInline(next) {
         if (saving) return
-        setDraft(next)
-        setSaving(true)
-        setNote('')
+        setDraft(next); setSaving(true); setNote('')
         try {
-          const payload = {}
-          if (next.width !== undefined) payload.imageDisplayWidth = next.width
-          if (next.align) payload.imageDisplayAlign = next.align
-          if (next.offset !== undefined) payload.imageDisplayOffset = next.offset
-          if (next.textScale !== undefined) payload.imageDisplayTextScale = next.textScale
-          const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ config: payload }) })
-          publishInlineConfig(response.state?.config)
+          const payload = { ...(next.width !== undefined && { imageDisplayWidth: next.width }), ...(next.align && { imageDisplayAlign: next.align }),
+            ...(next.offset !== undefined && { imageDisplayOffset: next.offset }), ...(next.textScale !== undefined && { imageDisplayTextScale: next.textScale }) }
+          publishInlineConfig((await postDisplayConfig(payload)).state?.config)
           setNote((globalThis.__dshTavernT?.("imageImageDisplay.b5377a3d") ?? "图片显示默认设置已保存"))
         } catch (error) { setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: error.message }) : ('保存失败：' + error.message))) }
         finally { setDraft(null); setSaving(false) }
@@ -893,8 +839,7 @@ button.dti-inline-resize {
             const width = pendingWidth.current
             pendingWidth.current = null
             try {
-              const response = await jsonFetch(BASE + '/config', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ config: { imageDisplayWidth: width } }) })
-              // A completed request must not reset a newer live preview.
+              const response = await postDisplayConfig({ imageDisplayWidth: width })
               if (pendingWidth.current === null && !resize.current && imagePlacement.width === width) {
                 window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: response.state?.config }))
                 setSizeNote('')
@@ -977,21 +922,15 @@ button.dti-inline-resize {
               item.src === records[index].src && item.title === records[index].title && item.element === records[index].element) ? previous : records)
           }
           if (!records.length) { select(''); return }
-          if (settings.follow === 'off') {
-            select(current => records.some(record => record.src === current) ? current : records.at(-1).src)
-            return
-          }
-          if (settings.follow === 'pointer' && !pointer) {
+          if (settings.follow === 'off' || (settings.follow === 'pointer' && !pointer)) {
             select(current => records.some(record => record.src === current) ? current : records.at(-1).src)
             return
           }
           const line = settings.follow === 'pointer' ? pointer.y : window.innerHeight * 0.46
           const inTurn = pointer?.target?.closest?.('[data-chat-turn]')
           const sameTurn = settings.follow === 'pointer' && inTurn ? records.filter(record => record.anchor === inTurn) : []
-          const candidates = sameTurn.length ? sameTurn : records
-          let closest = null
-          let distance = Infinity
-          for (const record of candidates) {
+          let closest = null, distance = Infinity
+          for (const record of sameTurn.length ? sameTurn : records) {
             const rect = record.element.getBoundingClientRect()
             if (!rect.width || !rect.height) continue
             const current = Math.abs((rect.top + rect.bottom) / 2 - line)
@@ -1001,14 +940,8 @@ button.dti-inline-resize {
         }
         const schedule = () => { if (!frame) frame = requestAnimationFrame(sample) }
         const observe = new MutationObserver(changes => {
-          if (!changes.some(change => {
-            if (change.type === 'attributes') return change.target.closest?.(DISPLAY_FIGURES)
-            return [...change.addedNodes, ...change.removedNodes].some(node =>
-              node.nodeType === 1 && (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES)))
-                || change.target.closest?.(DISPLAY_FIGURES)
-          })) return
-          needsScan = true
-          schedule()
+          if (!changes.some(mutationTouchesFigures)) return
+          needsScan = true; schedule()
         })
         const trackPointer = event => {
           if (!event.target.closest?.('[data-chat-turn], [data-chat-flow-kind]') || event.target.closest?.('[data-dti-placement]')) return

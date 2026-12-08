@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto'
-import { sessionEvents } from './session-events.js'
+import { sessionSurfaceEvents } from './session-events.js'
 import { isProducerSource } from './message-source.js'
 import { promptSection } from './prompt-section.js'
 
 const hash = text => createHash('sha256').update(text).digest('hex')
 export function visibleContextMessages(session, pending = []) {
-  const events = new Map(sessionEvents(session).map(event => [event.seq, event]))
-  return (session?.surface?.nodes || []).map(seq => events.get(seq))
+  return sessionSurfaceEvents(session)
     .filter(event => event?.type === 'user/message').map(event => event.data).concat(pending)
 }
 

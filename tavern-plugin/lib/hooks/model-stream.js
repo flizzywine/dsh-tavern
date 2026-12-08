@@ -13,7 +13,6 @@ import { installWorkspaceInstructionPresentation } from '../domain/workspace-ins
 import { isTavernAgentSession } from '../domain/tavern-agent-scope.js'
 import { presentModelError } from '../domain/model-error-presentation.js'
 import { markRequestHandled, requestHandledBy } from '../domain/request-lineage.js'
-import { bodyGenerationFailure } from '../domain/body-generation-failure.js'
 import { toolProtocolDirectiveOf } from '../domain/foreground-orchestration-strategies.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/tool-protocol-enforcement.js'
@@ -346,20 +345,23 @@ export function registerModelStreamHooks({
       let responseText = ''
       let toolStreamedText = ''
       const toolReplyTracker = createToolReplyStreamTracker(STORY_SUBMIT_TOOL_NAME)
-      // A provider can end after emitting visible prose with finish_reason=error,
-      // or drop the terminal chunk altogether. The host normally records only an
-      // assistant/attempt for those turns, and the failed-turn cleanup then removes
-      // the story placeholder: the player watches a reply vanish after it streamed.
-      // Let the ordinary max-tokens path commit that visible prefix instead. Content
-      // moderation is deliberately excluded; its interrupted text stays discarded.
+      // A provider can end early after emitting visible prose (finish_reason=error,
+      // content_filter, SAFETY, MALFORMED_RESPONSE, etc.), or drop the terminal chunk
+      // altogether. The host normally records only an assistant/attempt for those turns,
+      // and the failed-turn cleanup then removes the story placeholder: the player
+      // watches a reply vanish after it streamed. Let the ordinary max-tokens path
+      // commit that visible prefix instead; only turns with no body text (or explicit
+      // user aborts) stay discarded as failures.
       const preservePartial = !backgroundContext && !child && options.purpose === undefined && ['story', 'script'].includes(chat?.mode)
+      function hasVisibleBody() {
+        const text = (rewriter ? replyBlocks.map(block => block.text).join('') : responseText) || toolStreamedText
+        return text.trim() !== ''
+      }
       function recoveredFinish(reason) {
-        if (!preservePartial || responseText.trim() === '' || options.signal?.aborted) return null
+        if (!preservePartial || !hasVisibleBody() || options.signal?.aborted) return null
         const kind = typeof reason?.kind === 'string' ? reason.kind : ''
-        if (kind === 'aborted' || kind === 'content-filter') return null
-        const failure = reason?.failure || reason?.error || reason
-        if (bodyGenerationFailure(failure).category === 'content-filter') return null
-        return { kind: 'max-tokens', recoveredFrom: kind === 'error' ? 'error' : 'interrupted' }
+        if (kind === 'aborted') return null
+        return { kind: 'max-tokens', recoveredFrom: kind === 'error' || kind === 'content-filter' ? 'error' : 'interrupted' }
       }
       // Optional observers initialize independently; they never hold up model tokens.
       const replyObserver = openReplyObservers?.({signal:options.signal, sessionId:ownerSessionId,
@@ -466,7 +468,7 @@ export function registerModelStreamHooks({
           }
           if (chunk && chunk.type === 'finish') {
             const reason = chunk.reason === undefined ? chunk : chunk.reason
-            const recovered = reason?.kind === 'error' ? recoveredFinish(reason) : null
+            const recovered = reason?.kind === 'error' || reason?.kind === 'content-filter' ? recoveredFinish(reason) : null
             if (recovered) {
               chunk = chunk.reason === undefined ? { ...chunk, ...recovered } : { ...chunk, reason: recovered }
               finish = recovered

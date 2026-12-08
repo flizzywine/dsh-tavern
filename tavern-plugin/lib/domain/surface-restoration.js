@@ -1,7 +1,7 @@
 import { upgradeReferences, SESSION_UPGRADE_EVENT } from './session-upgrade-references.js'
 import { createSessionSurfaceMutator } from './session-surface-mutations.js'
 import { randomUUID } from 'node:crypto'
-import { sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents } from './session-events.js'
 
 export function restoredSurfaceSeqs(events) {
   return new Set(events.flatMap(event => Array.isArray(event.data?.tavernRestoredSurfaceSeqs) ? event.data.tavernRestoredSurfaceSeqs : []))
@@ -53,8 +53,8 @@ export function restoreSurface(session, targetNodes, formatVersion = 4) {
 }
 
 export function preflightSurfaceRestore(session, nodes, formatVersion = 4) {
-  if (typeof session.constructor?.fromRestore !== 'function') return
-  const preview = session.constructor.fromRestore(session.id, structuredClone(sessionEvents(session)), structuredClone(session.header), session.inheritedEventCount, 'detached')
+  const preview = createDetachedSessionPreview(session)
+  if (!preview) return
   restoreSurface(preview, nodes, formatVersion)
 }
 

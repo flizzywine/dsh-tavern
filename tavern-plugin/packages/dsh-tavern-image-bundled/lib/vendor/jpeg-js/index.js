@@ -1,7 +1,5 @@
-var encode = require('./lib/encoder'),
-    decode = require('./lib/decoder');
+var encode = require('./lib/encoder');
 
 module.exports = {
-  encode: encode,
-  decode: decode
+  encode: encode
 };

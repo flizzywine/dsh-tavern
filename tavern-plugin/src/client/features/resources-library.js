@@ -328,7 +328,9 @@
 					},
 					content: menuItems });
 				const styleBadgeText = styleCards.length === 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.b9b45436", { p0: styleCards[0].name }) : ("文风 · " + styleCards[0].name)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.2a1871a0", { p0: styleCards.length }) : ("文风 · " + styleCards.length + " 张卡"));
-				const rowMeta = item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.b158618b", { p0: item.chapterCount }) : (item.chapterCount + " 章")) : formatCharsCompact(item.sourceChars);
+				const rowMeta = item.readError
+					? (globalThis.__dshTavernT?.("common.d9f607a2") ?? "读取失败")
+					: (item.chapterCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.b158618b", { p0: item.chapterCount }) : (item.chapterCount + " 章")) : formatCharsCompact(item.sourceChars));
 				return h("li", Object.assign({ className: "ap-pack-row dsh-tavern-wblib-row dsh-tavern-script-row is-openable", onClick: open }, rowMenu.target),
 					rowMenu.layer,
 					h("span", { className: "ap-pack-title" },
@@ -338,7 +340,7 @@
 						isGlobalStyle ? h("span", { className: "dsh-tavern-script-badge is-global", title: (globalThis.__dshTavernT?.("resourcesLibrary.882a613e") ?? "当前设为全局默认文风参考") }, (globalThis.__dshTavernT?.("resourcesLibrary.6e11572b") ?? "全局文风")) : null,
 						boundCard ? h("span", { className: "dsh-tavern-script-badge is-script", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.feacc5a3", { p0: boundCard.name }) : ("已绑定为「" + boundCard.name + "」的剧本")) }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.33678960", { p0: boundCard.name }) : ("剧本 · " + boundCard.name))) : null,
 						styleCards.length ? h("span", { className: "dsh-tavern-script-badge is-style", title: (globalThis.__dshTavernT ? globalThis.__dshTavernT("resourcesLibrary.c4747b60", { p0: styleCards.map(c => c.name).join("、") }) : ("文风参考绑定：" + styleCards.map(c => c.name).join("、"))) }, styleBadgeText) : null),
-					rowMeta ? h("span", { className: "dsh-tavern-wblib-count", title: formatScriptStats(item) }, rowMeta) : null,
+					rowMeta ? h("span", { className: "dsh-tavern-wblib-count", title: item.readError || formatScriptStats(item) }, rowMeta) : null,
 					more);
 			}
 

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -138,5 +138,42 @@ test('SillyTavern JSONL 导入剧本库后可预览、绑定，原始 JSONL 保�
     const plainToc = await host.rpc('getResourceHeadings', { path: plain.source.path })
     assert.equal(plainToc.mode, 'page')
     assert.deepEqual(plainToc.chapters, [])
+  })
+
+  await t.test('直接放入 materials/ 子目录的 GBK 文件可在剧本库列出、按章阅读并识别损坏文件', async () => {
+    const materialsSubdir = join(home, 'profile-data/tavern/data/resources/materials/普通')
+    await mkdir(materialsSubdir, { recursive: true })
+    // GBK 编码：「第一章 轻小\r\n★☆生命\r\n\r\n第二章 轻小\r\n生命」
+    const gbkChapterText = Buffer.from([
+      0xb5, 0xda, 0xd2, 0xbb, 0xd5, 0xc2, 0x20, 0xc7, 0xe1, 0xd0, 0xa1, 0x0d, 0x0a,
+      0xa1, 0xef, 0xa1, 0xee, 0xc9, 0xfa, 0xc3, 0xfc, 0x0d, 0x0a, 0x0d, 0x0a,
+      0xb5, 0xda, 0xb6, 0xfe, 0xd5, 0xc2, 0x20, 0xc7, 0xe1, 0xd0, 0xa1, 0x0d, 0x0a,
+      0xc9, 0xfa, 0xc3, 0xfc
+    ])
+    const gbkPath = 'materials/普通/命运.txt'
+    const corruptPath = 'materials/普通/损坏.txt'
+    await writeFile(join(materialsSubdir, '命运.txt'), gbkChapterText)
+    await writeFile(join(materialsSubdir, '损坏.txt'), Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x00]))
+
+    const listed = (await host.rpc('listResources')).resources
+    const gbkItem = listed.find(item => item.path === gbkPath)
+    const corruptItem = listed.find(item => item.path === corruptPath)
+    assert.ok(gbkItem)
+    assert.equal(gbkItem.chapterCount, 2)
+    assert.ok(gbkItem.sourceChars > 0)
+    assert.equal(gbkItem.readError, undefined)
+    assert.ok(corruptItem)
+    assert.match(corruptItem.readError, /UTF-8/)
+
+    assert.equal((await host.rpc('getResource', { path: gbkPath })).text, '第一章 轻小\r\n★☆生命\r\n\r\n第二章 轻小\r\n生命')
+    const page1 = await host.rpc('getResource', { path: gbkPath, page: 1, byChapter: true })
+    assert.equal(page1.mode, 'chapter')
+    assert.equal(page1.chapterTitle, '第一章 轻小')
+    assert.match(page1.text, /★☆生命/)
+    const toc = await host.rpc('getResourceHeadings', { path: gbkPath })
+    assert.deepEqual(toc.chapters.map(c => c.title), ['第一章 轻小', '第二章 轻小'])
+
+    await assert.rejects(host.rpc('getResource', { path: corruptPath }), /UTF-8/)
+    await assert.rejects(host.rpc('getResource', { path: corruptPath, page: 1, byChapter: true }), /UTF-8/)
   })
 })

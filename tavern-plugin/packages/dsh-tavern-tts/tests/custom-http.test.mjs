@@ -6,6 +6,8 @@ import { providerConfig } from '../src/providers/params.js'
 import { HTTP_PRESETS } from '../src/providers/http-config.js'
 import { createServiceSettings, validateSettings } from '../src/settings.js'
 import { createTts } from '../src/service.js'
+import { describeTtsError } from '../src/core.js'
+import { handleControl } from '../src/routes.js'
 
 const pcm = [Buffer.from([1,0,2,0]),Buffer.from([3,0,4,0])]
 const adapterWith = respond => { const calls = []; return {calls, adapter:createOpenAICompatibleAdapter({fetch:async (url,options) => { calls.push({url,options}); return respond(url,options) }})} }
@@ -91,4 +93,39 @@ test('services saved before 自定义语音服务 load as the OpenAI preset and 
   assert.deepEqual(upgraded.config,{...HTTP_PRESETS.openai,url:'https://speech.invalid',modelsPath:'/v1/models'})
   assert.equal(JSON.stringify(settings).includes('mock-key'),false)
   assert.deepEqual(await services.upgradeHttpServices(),{upgraded:0}); assert.equal(writes,1)
+})
+
+// A player saw 「配音请求失败（REQUEST_FAILED），请检查语音后端中的服务状态」 when 添加 failed after a passing 测试: a save names the
+// step that refused it and what to change, and a save that went through is not reported as failed.
+test('saving a service says which step refused it; what happens after the write never fails the save', async t => {
+  let settings = validateSettings({enabled:true,providers:[],voices:[],cacheMaxGB:1,cacheMaxAgeDays:30}), refuseWrite = false, refuseKey = false, warned = []
+  const store = new Map(), tts = createTts()
+  const credentials = {resolve:async ref => ({value:store.get(ref)}),describe:async ref => ({configured:store.has(ref),writable:true}),
+    set:async (ref,value) => { if (refuseKey) throw new Error('disk full'); store.set(ref,value) },unset:async ref => store.delete(ref)}
+  const services = createServiceSettings({tts,get:() => settings,replace:async next => { if (refuseWrite) throw new Error('locked'); settings = validateSettings(next) },credentials:() => credentials,
+    fetch:async () => new Response(null,{status:500}),warn:line => warned.push(line)})
+  t.after(async () => { services.dispose(); await tts.dispose() })
+  const config = {...HTTP_PRESETS['volc-agent-plan']}
+  // the connection's own check names the field
+  await assert.rejects(services.save({id:'custom',kind:'openai-compatible',label:'A',config:{...config,headers:'X-Api-Key {{key}}'},secrets:{key:'k'}}),
+    e => e.code === 'SERVICE_CONFIG_INVALID' && /^没有保存：请求头「X-Api-Key \{\{key\}\}」无效/.test(e.userMessage))
+  await assert.rejects(services.save({id:'custom',kind:'openai-compatible',label:'A',config,secrets:{key:'a\nb'}}),e => e.code === 'API_KEY_INVALID' && /API Key/.test(e.userMessage))
+  refuseKey = true
+  await assert.rejects(services.save({id:'custom',kind:'openai-compatible',label:'A',config,secrets:{key:'k'}}),{code:'CREDENTIALS_WRITE_FAILED'})
+  refuseKey = false; refuseWrite = true
+  await assert.rejects(services.save({id:'custom',kind:'openai-compatible',label:'A',config,secrets:{key:'k'}}),{code:'SETTINGS_WRITE_FAILED'})
+  assert.equal(store.has('DSH_TAVERN_TTS_CUSTOM_KEY'),false)
+  refuseWrite = false
+  // a listener that throws on the new service is logged; the save stands
+  const off = tts.subscribe(event => { if (event.type === 'providerChanged') throw new Error('listener fault') })
+  const saved = await services.save({id:'custom',kind:'openai-compatible',label:'A',config,secrets:{key:'k'}})
+  off()
+  assert.equal(saved.id,'custom'); assert.equal(settings.providers.length,1); assert.match(warned.join(),/saved service custom not registered/)
+  for (const code of ['SERVICE_CONFIG_INVALID','CREDENTIALS_WRITE_FAILED','SETTINGS_WRITE_FAILED','ROLLBACK_FAILED']) assert.doesNotMatch(describeTtsError(code),/配音请求失败|服务状态/)
+  // the control route shows our sentence and logs only the code
+  const lines = [], request = body => new Request('http://127.0.0.1/api/dsh-tts/v1/control',{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://127.0.0.1',Host:'127.0.0.1'},body:JSON.stringify(body)})
+  const response = await handleControl(request({method:'saveService',args:{}}),async () => services.save({id:'custom-2',kind:'openai-compatible',label:'B',config:{...config,headers:'X-Api-Key: sk-secret-9\nbad line'},secrets:{key:'k'}}),{warn:(...a) => lines.push(a.join(' '))})
+  const body = await response.json()
+  assert.equal(body.error,'SERVICE_CONFIG_INVALID'); assert.match(body.message,/^没有保存：请求头「bad line」无效/)
+  assert.equal(lines.join().includes('sk-secret'),false); assert.equal(lines.join().includes('bad line'),false)
 })

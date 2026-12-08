@@ -493,8 +493,9 @@ export function createUserPluginInstaller({ dataRoot, fetchImpl = fetch, now = (
       releases.clear()
       await sync()
       // warning 只在「有话说」时出现（比如限流后退回默认分支），不污染正常返回值。
+      const displayName = typeof pkg.displayName === 'string' ? pkg.displayName.trim() : ''
       return {
-        folder, name: String(pkg.name || folder), version: String(pkg.version || ''), replaced: Boolean(replaced),
+        folder, name: displayName || String(pkg.name || folder), version: String(pkg.version || ''), replaced: Boolean(replaced),
         ...(source.warning ? { warning: String(source.warning) } : {}),
       }
     } finally { await rm(staging, { recursive: true, force: true }) }

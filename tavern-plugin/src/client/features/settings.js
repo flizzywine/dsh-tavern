@@ -252,6 +252,7 @@
         }
         function HeaderItemsSettings(props) {
             const h = React.createElement;
+            const locale = typeof useTavernLocale === "function" ? useTavernLocale() : "";
             // The settings page folds this block; the 顶栏设置 dialog is already
             // that one block, so folding there would hide everything behind a
             // title that repeats the dialog's own heading.
@@ -270,7 +271,7 @@
                 push({ id: "dsh-tavern:status", label: (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态") });
                 catalog.forEach(push);
                 return list;
-            }, [catalog]);
+            }, [catalog, locale]);
             const byId = React.useMemo(function () {
                 const map = new Map(known.map(entry => [entry.id, entry]));
                 return id => map.get(id) || { id: id, label: String(id).replace(/^[^:]+:/, "") };
@@ -278,7 +279,7 @@
             const groups = React.useMemo(function () {
                 const headerTools = known.filter(entry => entry.id === "header:export");
                 return [[(globalThis.__dshTavernT?.("settings.883b0829") ?? "顶栏工具"), headerTools]].concat(tavernStartGroups(known.filter(entry => entry.id !== "header:export"), tavernUiExtensions.startGroups()));
-            }, [known]);
+            }, [known, locale]);
             async function save(next) {
                 setBusy(true); setNotice("");
                 try { await displayPreferences.save({ headerItems: { display: next.display, items: next.items } }); setNotice((globalThis.__dshTavernT?.("common.9aa2ecbd") ?? "已保存，对所有对话立即生效")); }

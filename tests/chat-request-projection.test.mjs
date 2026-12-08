@@ -3,9 +3,24 @@ import assert from 'node:assert/strict'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import {
   checkCleanPlayRequestInvariants,
+  hasUnloadedChatRows,
+  isUnloadedChatRow,
   projectChatHistoryMessages,
   resolveHistoryCompactionBoundary
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import {
+  createScopedMessages,
+  fillScopedMessages,
+  hasUnloadedMessages,
+  isScopedMessages,
+  unloadedMessageIndices
+} from '../tavern-plugin/lib/domain/scoped-messages.js'
+import {
+  chatHistoryFullyRetained,
+  compactChatHistory,
+  trimChatCompactionForTurn
+} from '../tavern-plugin/lib/domain/chat-compaction.js'
+import { helperMessagesComplete } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
 import {
   applyRegenerationProjection,
   lastFailedTurnBefore,
@@ -499,4 +514,303 @@ test('源头修复：rewriteFailedTail 精准定位并清理原失败轮；流�
   assert.equal(visible2.some(e => e?.data?.id === 'fg-2'), false, '流式救回落位后旧尝试前景帧应一并被替换清理')
   assert.equal(visible2.some(e => e?.data?.id === 'regen-2'), false, '流式救回落位后旧 regen 载体应一并被替换清理')
   assert.equal(visible2.some(e => e?.type === 'assistant/message' && e?.data?.message?.content?.[0]?.text === '流式救回正文'), true)
+})
+
+test('回归 #1740：老存档长局在 createScopedMessages 稀疏消息下补齐缺失楼层，不丢失未压缩历史', async () => {
+  const fullMessages = [
+    { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+    { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+    { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+    { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+    { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' }
+  ]
+
+  // 仅加载末尾第 5 轮（模拟 boundedHistory.read 返回的 sparse Proxy，旧压缩截止第 2 轮落在未加载空洞中）
+  const sparseMessages = createScopedMessages(fullMessages.length, [
+    [7, fullMessages[7]],
+    [8, fullMessages[8]]
+  ])
+  const sparseChat = { id: 'chat-legacy-sparse', mode: 'story', messages: sparseMessages }
+
+  const session = makeFakeSession([
+    {
+      type: 'user/message',
+      surfaceOp: 'append',
+      data: {
+        id: 'cp-legacy-sparse',
+        role: 'user',
+        source: { kind: 'compact-checkpoint', compactionId: 'cmp-sparse' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【第 1–2 轮剧情摘要】\n前两轮已压缩。' },
+          { type: 'text', text: '</compacted-summary>' }
+        ]
+      }
+    }
+  ])
+
+  // 1. 直接投影稀疏老存档时，锚点落在未加载空洞中，必须返回 null 作为安全兜底而非仅返回摘要
+  const boundary = resolveHistoryCompactionBoundary({ chat: sparseChat, session })
+  assert.equal(boundary.source, 'legacy-session-unanchored')
+  assert.equal(boundary.cutIndex, -1)
+  assert.equal(hasUnloadedChatRows(sparseMessages, 0), true)
+  assert.equal(isUnloadedChatRow(sparseMessages[0]), true)
+  assert.equal(isUnloadedChatRow({ stub: true }), true)
+  assert.equal(isUnloadedChatRow(sparseMessages[7]), false)
+  assert.equal(projectChatHistoryMessages({ chat: sparseChat, session }), null, '未加载空洞下不可静默丢弃未压缩历史')
+
+  // 无压缩且 startIndex=0 但包含稀疏空洞时，同样必须返回 null
+  assert.equal(projectChatHistoryMessages({ chat: sparseChat, session: makeFakeSession() }), null)
+
+  // 2. 通过 foreground-orchestration-strategies 执行完整请求编排，验证强制从 startIndex=0 补齐并投影全部未压缩历史
+  let requestedStartIndex = null
+  let requestedMissingIndices = []
+  const strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({
+        frame: {
+          kind: 'foreground',
+          frameId: 'frame-sparse-6',
+          operationId: 'op-sparse-6',
+          turn: 6,
+          userInput: { sourceText: '第6轮输入', projectedText: '第6轮输入' },
+          contributions: [],
+          source: {}
+        }
+      }),
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook']),
+      readRequestHistoryChat: async (_sessionId, currentChat, _sess, startIndex = 0) => {
+        requestedStartIndex = startIndex
+        const indices = []
+        for (let i = startIndex; i < currentChat.messages.length; i += 1) {
+          if (isUnloadedChatRow(currentChat.messages[i])) indices.push(i)
+        }
+        requestedMissingIndices = indices
+        const merged = currentChat.messages.slice()
+        for (const idx of indices) merged[idx] = fullMessages[idx]
+        return { ...currentChat, messages: merged }
+      }
+    }
+  })
+
+  const currentInput = textMsg('user', '第6轮输入', { id: 'u6', source: { kind: 'user' } })
+  await strategies.prepareStep({
+    sessionId: 'session-test',
+    chat: sparseChat,
+    payload: { turn: 6, step: 1, messages: [currentInput], agent: { session } },
+    decision: { kind: 'enter', messages: [currentInput] },
+    requestId: 'req-sparse-6'
+  })
+
+  assert.equal(requestedStartIndex, 0, 'legacy-session-unanchored 且含稀疏空洞时必须从 0 补齐')
+  assert.deepEqual(requestedMissingIndices, [0, 1, 2, 3, 4, 5, 6], '应识别所有稀疏空洞索引')
+
+  const projectedRequest = strategies.projectRequest({
+    sessionId: 'session-test',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: [
+      textMsg('system', '系统提示词', { id: 'sys-6', source: { kind: 'system-prompt' } }),
+      currentInput
+    ]
+  })
+
+  const texts = projectedRequest.messages.map(m => m.content.map(b => b.text).join('\n'))
+  assert.equal(texts.some(t => t.includes('前两轮已压缩')), true, '应包含旧压缩摘要')
+  assert.equal(texts.some(t => t === '第2轮正文'), false, '已压缩的第2轮不应重复发送')
+  assert.equal(texts.some(t => t === '第3轮正文'), true, '第3轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第4轮正文'), true, '第4轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第5轮正文'), true, '第5轮未压缩正文必须保留')
+  assert.equal(texts.some(t => t === '第6轮输入'), true, '本轮输入必须保留')
+})
+
+test('稀疏消息收口：回溯退位不跨空洞误锚定、fillScopedMessages 保留局部标记、compaction/helper 具备稀疏防御', async () => {
+  const fullMessages = [
+    { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '开场白' },
+    { role: 'user', turn: 2, messageUid: 'u2', text: '第2轮输入' },
+    { role: 'assistant', turn: 2, messageUid: 'a2', text: '第2轮正文' },
+    { role: 'user', turn: 3, messageUid: 'u3', text: '第3轮输入' },
+    { role: 'assistant', turn: 3, messageUid: 'a3', text: '第3轮正文' },
+    { role: 'user', turn: 4, messageUid: 'u4', text: '第4轮输入' },
+    { role: 'assistant', turn: 4, messageUid: 'a4', text: '第4轮正文' },
+    { role: 'user', turn: 5, messageUid: 'u5', text: '第5轮输入' },
+    { role: 'assistant', turn: 5, messageUid: 'a5', text: '第5轮正文' }
+  ]
+
+  // 1. fillScopedMessages：部分补齐保持 isScopedMessages=true，全量补齐转为普通稠密数组
+  const partial = createScopedMessages(fullMessages.length, [[7, fullMessages[7]], [8, fullMessages[8]]])
+  assert.deepEqual(unloadedMessageIndices(partial, 5), [5, 6])
+  const halfFilled = fillScopedMessages(partial, [[5, fullMessages[5]], [6, fullMessages[6]]])
+  assert.equal(isScopedMessages(halfFilled), true, '前半段仍有空洞时必须保留 isScopedMessages 标记')
+  assert.equal(hasUnloadedMessages(halfFilled, 5), false)
+  assert.equal(hasUnloadedMessages(halfFilled, 0), true)
+
+  const fullyFilled = fillScopedMessages(
+    halfFilled,
+    unloadedMessageIndices(halfFilled, 0).map(idx => [idx, fullMessages[idx]])
+  )
+  assert.equal(isScopedMessages(fullyFilled), false, '全量补齐后应转为普通稠密数组')
+  assert.equal(hasUnloadedMessages(fullyFilled, 0), false)
+
+  // 2. 老存档路径 B/C 回溯遇到空洞立即中止，不可跨过空洞误锚定到窗口前零散加载的旧楼层（例如 index 2）
+  const scattered = createScopedMessages(fullMessages.length, [
+    [2, fullMessages[2]], // 模拟 changed.indices 顺带加载的更早楼层
+    [7, fullMessages[7]],
+    [8, fullMessages[8]]
+  ])
+  const legacyWithRecentTranscript = makeFakeSession([
+    { type: 'assistant/message', surfaceOp: 'append', data: { turn: 5, message: textMsg('assistant', '第5轮正文', { id: 'sa5', source: { kind: 'model' } }) } },
+    { type: 'compaction/summary', data: { compactionId: 'cmp-gap', shadowedSeqs: [0] } },
+    {
+      type: 'user/message',
+      surfaceOp: { op: 'replace', startSeq: 0, endSeq: 0 },
+      sourceEventSeqs: [0],
+      data: {
+        id: 'cp-gap',
+        role: 'user',
+        source: { kind: 'compact-checkpoint', compactionId: 'cmp-gap' },
+        content: [
+          { type: 'text', text: '<compacted-summary>' },
+          { type: 'text', text: STORY_SUMMARY_NOTE },
+          { type: 'text', text: '【前情总览】\n早期摘要。' },
+          { type: 'text', text: '<recent_transcript>\n最近 1 轮原文（未压缩，按时间顺序）\n\n[玩家]\n第5轮输入\n\n[正文]\n第5轮正文\n</recent_transcript>' },
+          { type: 'text', text: '</compacted-summary>' }
+        ]
+      }
+    }
+  ])
+  const gapBoundary = resolveHistoryCompactionBoundary({ chat: { messages: scattered }, session: legacyWithRecentTranscript })
+  assert.equal(gapBoundary.cutIndex, -1, 'stepBackAssistantRounds 撞到空洞必须中止，不能跨空洞误锚定到第2轮')
+  assert.equal(projectChatHistoryMessages({ chat: { messages: scattered }, session: legacyWithRecentTranscript }), null)
+
+  // 3. chat-compaction 稀疏防御：不误删已有压缩、不误判 fullyRetained、拒绝在稀疏历史上执行压缩
+  const compaction = {
+    version: 1,
+    throughMessageUid: 'a2',
+    throughTurn: 2,
+    volumes: [{ id: 'v1', kind: 'volume', text: '【第 1–2 轮剧情摘要】\n已压缩。', throughTurn: 2, throughMessageUid: 'a2' }]
+  }
+  const trimmedSparse = trimChatCompactionForTurn(compaction, null, partial)
+  assert.equal(trimmedSparse?.volumes?.length, 1, '稀疏 remainingMessages 不可误将未加载楼层当成已删除而清空压缩')
+  const trimmedByTurn = trimChatCompactionForTurn(compaction, 1, partial)
+  assert.equal(trimmedByTurn, null, '显式传入 maxTurn 时仍应按 maxTurn 正常裁剪')
+
+  assert.equal(chatHistoryFullyRetained({ chat: { messages: partial, compaction }, retainRounds: 10 }), false)
+  await assert.rejects(
+    () => compactChatHistory({ chat: { messages: partial, compaction }, streamSummary: async () => '摘要' }),
+    /尚未完整加载/
+  )
+
+  // 4. helperMessagesComplete 对稀疏数组不再因 .some() 跳过空洞而误判为完整
+  assert.equal(helperMessagesComplete(partial), false)
+  assert.equal(helperMessagesComplete(fullyFilled), true)
+})
+
+test('连续玩家消息重生成：不得因后方重生成占位行误把前一条历史长文 pop 掉', () => {
+  const longNovel = '原著正文：主角是徐军，女主是兰婶，儿子是小华。'
+  const chat = {
+    id: 'chat-double-user-regen',
+    mode: 'story',
+    regenInProgress: true,
+    regenRecovery: {
+      id: 'regen-double-user',
+      targetMessageUid: 'msg-a1',
+      unansweredTail: false
+    },
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1-novel', text: longNovel },
+      { role: 'user', turn: 3, messageUid: 'msg-u2-cmd', text: '生成五个不同的if线剧情或前传或续集，要有创意且不雷同。' },
+      { role: 'assistant', turn: 5, messageUid: 'msg-a1', text: '', placeholder: true, regenerationDiscarded: true }
+    ]
+  }
+  const currentInput = textMsg('user', '生成五个不同的if线剧情或前传或续集，要有创意且不雷同。', {
+    id: 'regen-in',
+    source: { kind: 'user' }
+  })
+  const history = projectChatHistoryMessages({
+    chat,
+    session: makeFakeSession(),
+    currentTurn: 11,
+    currentInputMessage: currentInput,
+    rawUserText: '生成五个不同的if线剧情或前传或续集，要有创意且不雷同。'
+  })
+  assert.ok(Array.isArray(history))
+  assert.equal(history.length, 2, '应保留开场白与前一条原著长文')
+  assert.equal(history[0].role, 'assistant')
+  assert.equal(history[1].role, 'user')
+  assert.equal(history[1].content[0].text, longNovel, '前一条连续玩家长文必须完整保留')
+
+  // 普通新回合中存在连续两条 user（即便文本相同、或仅后接空输入续写占位行），也不得误删前一条已提交历史
+  const normalChat = {
+    id: 'chat-double-user-normal',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1-novel', text: longNovel },
+      { role: 'user', turn: 3, messageUid: 'msg-u2-cmd', text: '本轮指令', placeholder: true, source: { rpcId: 'rpc-3' } },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
+    ]
+  }
+  const normalHistory = projectChatHistoryMessages({
+    chat: normalChat,
+    session: makeFakeSession(),
+    currentTurn: 3,
+    currentInputMessage: textMsg('user', '本轮指令', { id: 'in-3', source: { kind: 'user', rpcId: 'rpc-3' } }),
+    rawUserText: '本轮指令'
+  })
+  assert.equal(normalHistory.length, 2)
+  assert.equal(normalHistory[1].content[0].text, longNovel)
+
+  // 连续发两条文本完全相同的 user（前一条已提交，后一条本轮 placeholder）：前一条历史仍完整保留
+  const sameTextChat = {
+    id: 'chat-same-text-double-user',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1', text: '继续' },
+      { role: 'user', turn: 3, messageUid: 'msg-u2', text: '继续', placeholder: true, source: { rpcId: 'rpc-4' } },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
+    ]
+  }
+  const sameTextHistory = projectChatHistoryMessages({
+    chat: sameTextChat,
+    session: makeFakeSession(),
+    currentTurn: 3,
+    currentInputMessage: textMsg('user', '继续', { id: 'in-4', source: { kind: 'user', rpcId: 'rpc-4' } }),
+    rawUserText: '继续'
+  })
+  assert.equal(sameTextHistory.length, 2)
+  assert.equal(sameTextHistory[1].content[0].text, '继续')
+
+  // 仅后接空输入续写占位行时，前一条已提交 user 也不得被误删
+  const continuePlaceholderChat = {
+    id: 'chat-empty-continue-placeholder',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'msg-g0', text: '【导演席已就绪】' },
+      { role: 'user', turn: 2, messageUid: 'msg-u1-novel', text: longNovel },
+      { role: 'assistant', turn: 3, messageUid: 'msg-a2-ph', text: '', placeholder: true }
+    ]
+  }
+  const continueHistory = projectChatHistoryMessages({
+    chat: continuePlaceholderChat,
+    session: makeFakeSession(),
+    currentTurn: 3,
+    currentInputMessage: textMsg('user', '', { id: 'in-5', source: { kind: 'user', rpcId: 'rpc-5' } }),
+    rawUserText: ''
+  })
+  assert.equal(continueHistory.length, 2)
+  assert.equal(continueHistory[1].content[0].text, longNovel)
 })
