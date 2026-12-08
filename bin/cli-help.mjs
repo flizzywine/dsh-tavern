@@ -101,6 +101,26 @@ export const COMMANDS = [
     ],
   },
   {
+    name: 'chat',
+    group: '数据',
+    summary: '离线列出或导出本地对话记录（Markdown / JSON）',
+    usage: [
+      'dsh-tavern chat list [--json] [--all] [--data-root <dir>] [--dsh-home <dir>]',
+      'dsh-tavern chat export <chatId|sessionId> [--out <file.md>] [--title <标题>] [--json] [--data-root <dir>] [--dsh-home <dir>]',
+    ],
+    body: [
+      '无需启动酒馆服务，直接以只读方式读取本地数据目录中的游玩记录。',
+      '',
+      '子命令：',
+      '  list    列出本机游玩对话（含 chatId、sessionId、标题、人物卡与更新时间）；',
+      '          加 --all 可包含非游玩对话，加 --json 输出 JSON 数组。',
+      '  export  按与页面导出一致的规则导出单局 Markdown；省略 --out 时输出到标准输出，',
+      '          加 --json 输出结构化结果。',
+      '',
+      '默认读取当前宿主的本地数据目录，也可通过 --data-root 或 --dsh-home 指定。',
+    ],
+  },
+  {
     name: 'completion',
     group: '帮助',
     summary: '输出 shell 补全脚本',
@@ -144,7 +164,7 @@ export const COMMANDS = [
       '也可以直接用 dsh-tavern <命令> --help。',
       '',
       '可用的命令名：install、update、start、stop、restart、status、open、',
-      'window、completion、man、help。',
+      'window、chat、completion、man、help。',
     ],
   },
 ]
@@ -199,7 +219,7 @@ export function renderHelp({ version = tavernVersion() } = {}) {
     '  dsh-tavern                     显示运行状态（等同 status）',
     '',
   ]
-  for (const group of ['安装与更新', '运行', '帮助']) {
+  for (const group of ['安装与更新', '运行', '数据', '帮助']) {
     lines.push(group + '：')
     for (const command of COMMANDS.filter(item => item.group === group)) {
       lines.push('  ' + command.name.padEnd(12) + command.summary)

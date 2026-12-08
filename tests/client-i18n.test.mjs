@@ -92,3 +92,112 @@ test('i18n runtime follows DSH locale service, interpolates params, and falls ba
   unsub()
   assert.equal(i18n.getLocale(), 'zh')
 })
+
+test('translateText maps both zh and en titles bidirectionally, and registerTab + tavernStartGroups update when locale switches en -> zh', async () => {
+  const tabIconsSource = await readFile(new URL('../tavern-plugin/src/client/tab-icons.js', import.meta.url), 'utf8')
+  const sidebarStartSource = (await readFile(new URL('../tavern-plugin/src/client/modules/sidebar-start.js', import.meta.url), 'utf8')).replace(/\r\n/g, '\n')
+  const zh = {
+    'common.75f5f0a8': 'Guide 库',
+    'main.c488f281': '舞台装置',
+    'sidebarStart.f79acae4': '本局',
+    'sidebarStart.68e16b6c': '资料库',
+    'sidebarStart.614f418c': '其他资料',
+    'common.76fcd732': '插件',
+    'sidebarStart.1a26edf9': '其他',
+  }
+  const en = {
+    'common.75f5f0a8': 'Guide Library',
+    'main.c488f281': 'Stage Rig',
+    'sidebarStart.f79acae4': 'This Session',
+    'sidebarStart.68e16b6c': 'Libraries',
+    'sidebarStart.614f418c': 'Other Resources',
+    'common.76fcd732': 'Plugins',
+    'sidebarStart.1a26edf9': 'Other',
+  }
+  const startGroupsBlock =
+    sidebarStartSource.match(/const TAVERN_START_GROUPS = [\s\S]*?\n\t*\]\);\n/)[0] +
+    sidebarStartSource.match(/function tavernStartGroups\(options, pluginGroups\) \{[\s\S]*?\n\t*return groups;\n\t*\}/)[0]
+
+  const source =
+    i18nSource
+      .replace('__TAVERN_LOCALE_ZH__', JSON.stringify(zh))
+      .replace('__TAVERN_LOCALE_EN__', JSON.stringify(en)) +
+    '\n' +
+    tabIconsSource +
+    '\n' +
+    startGroupsBlock
+
+  const context = vm.createContext({ globalThis: undefined, React: { createElement: () => null }, DshUi: {} })
+  context.globalThis = context
+  vm.runInContext(source, context)
+
+  const i18n = context.__dshTavernI18n
+  let active = 'en'
+  const listeners = new Set()
+  const localeService = {
+    getSnapshot: () => ({ active }),
+    subscribe: fn => { listeners.add(fn); return () => listeners.delete(fn) },
+    register: () => () => {},
+  }
+  const disposeLocale = i18n.attach(localeService)
+
+  // 注册时 locale 还是 en，descriptor.title 已求值为英文
+  const registeredTitles = []
+  const updatedTabs = []
+  const openTab = { id: 'tab-1', type: 'dsh-tavern:guide-library', title: 'Guide Library' }
+  const mockSidebar = {
+    registerTab(desc) {
+      registeredTitles.push(desc.title)
+      return () => {}
+    },
+    getSnapshot() {
+      return { state: { splits: { kind: 'pane', tabs: [openTab] } } }
+    },
+    updateTab(id, patch) {
+      updatedTabs.push({ id, ...patch })
+      if (id === openTab.id && patch.title) openTab.title = patch.title
+    },
+  }
+
+  const disposeTab = context.registerTab(mockSidebar, {
+    id: 'dsh-tavern:guide-library',
+    title: i18n.t('common.75f5f0a8'),
+    single: true,
+    component: () => null,
+  })
+  assert.deepEqual(registeredTitles, ['Guide Library'])
+
+  // 切换到中文后：双向反查应把已英文化的标题切回中文，并更新已打开的标签页
+  active = 'zh'
+  for (const fn of listeners) fn()
+
+  assert.equal(i18n.translateText('Guide Library'), 'Guide 库')
+  assert.equal(i18n.translateText('Stage Rig'), '舞台装置')
+  assert.deepEqual(registeredTitles, ['Guide Library', 'Guide 库'])
+  assert.deepEqual(updatedTabs, [{ id: 'tab-1', title: 'Guide 库' }])
+
+  // 起始页分组：en 时注册的 Stage Rig 与插件注册的 舞台装置 应合并为同一分组
+  const options = [
+    { id: 'dsh-tavern:bubbles', label: '舞台设置' },
+    { id: 'dsh-tavern:stage-config', label: '舞台引擎' },
+    { id: 'dsh-asset-library:library', label: '舞台素材' },
+  ]
+  const pluginGroups = [
+    { title: 'Stage Rig', tabs: ['dsh-tavern:bubbles', 'dsh-tavern:stage-config'] },
+    { title: '舞台装置', tabs: ['dsh-tavern:bubbles', 'dsh-asset-library:library'] },
+  ]
+  const zhGroups = context.tavernStartGroups(options, pluginGroups)
+  assert.equal(zhGroups.length, 1)
+  assert.equal(zhGroups[0][0], '舞台装置')
+  assert.deepEqual(zhGroups[0][1].map(o => o.id), ['dsh-tavern:bubbles', 'dsh-tavern:stage-config', 'dsh-asset-library:library'])
+
+  // 切回英文时同样合并为一个 Stage Rig 分组
+  active = 'en'
+  for (const fn of listeners) fn()
+  const enGroups = context.tavernStartGroups(options, pluginGroups)
+  assert.equal(enGroups.length, 1)
+  assert.equal(enGroups[0][0], 'Stage Rig')
+
+  disposeTab()
+  disposeLocale()
+})

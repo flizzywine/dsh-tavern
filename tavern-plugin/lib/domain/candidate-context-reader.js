@@ -25,7 +25,7 @@ export function createCandidateContextReader({headerForSession,readWindow,readCh
       Object.values(chat.timeline?.operations || {}).some(op=>op?.kind==='body' && op.status==='foreground-completed')) return readChat(id)
     const messages=chat.messages
     let count=0
-    const hasText=message=>message?.role==='assistant' && projectAgentMessageText(message,{
+    const hasText=message=>message?.role==='assistant' && message.tavernHidden !== true && message.is_hidden !== true && message.hidden !== true && projectAgentMessageText(message,{
       charName:chat.cardDefinitionSnapshot.name,macroState:chat.macroState
     }).trim()!==''
     for (const message of messages) if(hasText(message)) count++

@@ -118,13 +118,23 @@ function registerTab(service, descriptor) {
         if (withIcon.id && typeof service.getSnapshot === "function" && typeof service.updateTab === "function") {
             try {
                 const snap = service.getSnapshot();
-                const panes = snap && snap.state && snap.state.panes ? Object.values(snap.state.panes) : [];
-                for (const pane of panes) {
-                    for (const tab of (pane && pane.tabs) || []) {
+                const updateNode = function (node) {
+                    if (!node) return;
+                    if (node.kind === "split") {
+                        for (const child of node.children || []) updateNode(child);
+                        return;
+                    }
+                    for (const tab of node.tabs || []) {
                         if (tab && tab.type === withIcon.id && tab.title !== currentTitle) {
                             service.updateTab(tab.id, { title: currentTitle });
                         }
                     }
+                };
+                if (snap && snap.state) {
+                    const panes = snap.state.panes ? Object.values(snap.state.panes) : [];
+                    for (const pane of panes) updateNode(pane);
+                    updateNode(snap.state.splits);
+                    updateNode(snap.state.bottomSplits);
                 }
             } catch (_) {}
         }

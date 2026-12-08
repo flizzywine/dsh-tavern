@@ -227,6 +227,7 @@
                     return ctx.remote.commands.execute(sessionId, String(line), []).then(function (execution) {
                         if (!execution) throw new Error((globalThis.__dshTavernT?.("assistantRenderer.5cc4fd6d") ?? "当前酒馆没有注册这条命令"));
                         if (execution.result?.kind === "error") throw new Error(execution.result.text || (globalThis.__dshTavernT?.("assistantRenderer.b852bcda") ?? "命令执行失败"));
+                        if (/^\s*\/(?:hide|unhide)(?:\s|$)/i.test(String(line))) storyChanged(sessionId);
                         return String(execution.result?.text || "");
                     });
                 }

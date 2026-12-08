@@ -158,34 +158,48 @@ const FD_MONO_CLIP_CATALOG = Object.freeze(
   }, Object.create(null))
 )
 
+function fdMonoActorTargets(actorMode, fallbackAll) {
+  if (actorMode === 'dual') return ['hitagi', 'shinobu']
+  if (actorMode === 'dual2') return ['hanekawa', 'mayoi']
+  if (FD_MONO_ALL_ACTORS.includes(actorMode)) return [actorMode]
+  return fallbackAll ? FD_MONO_ALL_ACTORS : ['hitagi']
+}
+
+function fdMonoPlayVideo(vid) {
+  if (!vid) return
+  try {
+    vid.currentTime = 0
+    const p = vid.play()
+    if (p && typeof p.catch === 'function') p.catch(() => {})
+  } catch {}
+}
+
 /** 将掷骰模式与判定结果档位映射到五档动画槽位。 */
 function fdResolveMonogatariSlot(mode, tier) {
   if (mode === 'hidden') return 'hidden'
-  if (tier === 'critical') return 'critical'
-  if (tier === 'fumble') return 'fumble'
-  if (tier === 'failure') return 'failure'
+  if (tier === 'critical' || tier === 'fumble' || tier === 'failure') return tier
   return 'success'
 }
 
 /** 根据角色与槽位选择具体视频条目（大成功在最新版与原版经典间随机发送）。 */
 function fdPickMonogatariClip(actor, slot, randFn) {
-  const safeActor = FD_MONO_CLIP_CATALOG[actor] ? actor : 'hitagi'
-  const catalog = FD_MONO_CLIP_CATALOG[safeActor]
+  const catalog = FD_MONO_CLIP_CATALOG[actor] || FD_MONO_CLIP_CATALOG.hitagi
   const pool = catalog[slot] || catalog.success
   if (pool.length <= 1) return pool[0]
   const r = typeof randFn === 'function' ? randFn() : Math.random()
-  const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(r * pool.length)))
-  return pool[idx]
+  return pool[Math.min(pool.length - 1, Math.max(0, Math.floor(r * pool.length)))]
 }
 
-const FD_MONO_IMPACT_KANJI = Object.freeze([(globalThis.__dshTavernT?.("fateDiceMonogatari.8c4d0040") ?? "落"), (globalThis.__dshTavernT?.("fateDiceMonogatari.83c1b15b") ?? "響"), (globalThis.__dshTavernT?.("fateDiceMonogatari.4651eb29") ?? "撞"), (globalThis.__dshTavernT?.("fateDiceMonogatari.1f7f6a34") ?? "反"), (globalThis.__dshTavernT?.("fateDiceMonogatari.de038f4c") ?? "砕"), (globalThis.__dshTavernT?.("fateDiceMonogatari.3b99b570") ?? "刻")])
+const FD_MONO_IMPACT_KANJI = Object.freeze([
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.8c4d0040") ?? "落"),
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.83c1b15b") ?? "響"),
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.4651eb29") ?? "撞"),
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.1f7f6a34") ?? "反"),
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.de038f4c") ?? "砕"),
+  (globalThis.__dshTavernT?.("fateDiceMonogatari.3b99b570") ?? "刻")
+])
 
-/* 全局共享外置按需加载与 Cache Storage 持久化缓存（跨舞台复用，每条 clip 仅拉取一次） */
-const FD_MONO_PREFS = {
-  actor: 'auto',
-  introMode: 'full',
-  mediaBase: ''
-}
+const FD_MONO_PREFS = { actor: 'auto', introMode: 'full', mediaBase: '' }
 
 function fdSyncMonogatariPrefs(settings) {
   if (!settings || typeof settings !== 'object') return
@@ -209,12 +223,9 @@ const FD_MONO_MEDIA_POOL = (() => {
   const videos = Object.create(null)
   const inflight = Object.create(null)
 
-  function candidateBases() {
-    const list = []
-    if (FD_MONO_PREFS.mediaBase) list.push(FD_MONO_PREFS.mediaBase)
-    for (const b of FD_MONO_DEFAULT_BASES) {
-      if (!list.includes(b)) list.push(b)
-    }
+  const candidateBases = () => {
+    const list = FD_MONO_PREFS.mediaBase ? [FD_MONO_PREFS.mediaBase] : []
+    for (const b of FD_MONO_DEFAULT_BASES) { if (!list.includes(b)) list.push(b) }
     return list
   }
 
@@ -233,19 +244,13 @@ const FD_MONO_MEDIA_POOL = (() => {
         }
       }
     } catch {}
-
     for (const base of bases) {
-      const url = `${base}/${relPath}`
       try {
-        const res = await fetch(url, { mode: 'cors', credentials: 'omit' })
+        const res = await fetch(`${base}/${relPath}`, { mode: 'cors', credentials: 'omit' })
         if (!res || !res.ok) continue
-        if (cache) {
-          try { await cache.put(cacheKeyUrl, res.clone()) } catch {}
-        }
+        if (cache) try { await cache.put(cacheKeyUrl, res.clone()) } catch {}
         const blob = await res.blob()
-        if (blob && blob.size > 0) {
-          return URL.createObjectURL(mimeHint ? new Blob([blob], { type: mimeHint }) : blob)
-        }
+        if (blob && blob.size > 0) return URL.createObjectURL(mimeHint ? new Blob([blob], { type: mimeHint }) : blob)
       } catch {}
     }
     return null
@@ -255,8 +260,7 @@ const FD_MONO_MEDIA_POOL = (() => {
     if (!FD_MONO_ALL_ACTORS.includes(actor)) return null
     if (clipOrKey && typeof clipOrKey === 'object' && clipOrKey.video) return clipOrKey
     if (typeof clipOrKey === 'string') {
-      const cat = FD_MONO_CLIP_CATALOG[actor]
-      for (const list of Object.values(cat)) {
+      for (const list of Object.values(FD_MONO_CLIP_CATALOG[actor])) {
         const found = list.find(item => item.key === clipOrKey)
         if (found) return found
       }
@@ -264,122 +268,71 @@ const FD_MONO_MEDIA_POOL = (() => {
     return FD_MONO_CLIP_CATALOG[actor].critical[1]
   }
 
-  function ensureClipImage(actor, clipOrKey) {
-    if (typeof Image === 'undefined') return null
+  function ensureMedia(store, prefix, actor, clipOrKey, field, mime, build) {
     const clip = resolveClip(actor, clipOrKey)
     if (!clip) return null
     const k = `${actor}:${clip.key}`
-    if (images[k]) return images[k]
-    const ik = `img:${k}`
+    if (store[k]) return store[k]
+    const ik = `${prefix}:${k}`
     if (!inflight[ik]) {
-      inflight[ik] = fetchWithCache(clip.image, 'image/jpeg').then(blobUrl => {
-        if (!blobUrl) return null
-        const img = new Image()
-        img.src = blobUrl
-        images[k] = img
-        return img
-      }).finally(() => { delete inflight[ik] })
+      inflight[ik] = fetchWithCache(clip[field], mime)
+        .then(blobUrl => (blobUrl ? (store[k] = build(blobUrl)) : null))
+        .finally(() => { delete inflight[ik] })
     }
     return null
   }
 
-  function ensureClipVideo(actor, clipOrKey) {
-    if (typeof document === 'undefined') return null
+  function findReady(store, actor, clipOrKey, isReady) {
     const clip = resolveClip(actor, clipOrKey)
     if (!clip) return null
-    const k = `${actor}:${clip.key}`
-    if (videos[k]) return videos[k]
-    const vk = `vid:${k}`
-    if (!inflight[vk]) {
-      inflight[vk] = fetchWithCache(clip.video, 'video/webm').then(blobUrl => {
-        if (!blobUrl) return null
-        const vid = document.createElement('video')
-        vid.muted = true
-        vid.playsInline = true
-        vid.preload = 'auto'
-        vid.loop = false
-        vid.crossOrigin = 'anonymous'
-        vid.src = blobUrl
-        try { vid.load() } catch {}
-        videos[k] = vid
-        return vid
-      }).finally(() => { delete inflight[vk] })
-    }
-    return null
-  }
-
-  function getImage(actor, clipOrKey) {
-    const clip = resolveClip(actor, clipOrKey)
-    if (!clip) return null
-    const exact = images[`${actor}:${clip.key}`]
-    if (exact && exact.complete && exact.naturalWidth > 0) return exact
-    for (const [k, img] of Object.entries(images)) {
-      if (k.startsWith(`${actor}:`) && img && img.complete && img.naturalWidth > 0) return img
+    const exact = store[`${actor}:${clip.key}`]
+    if (exact && isReady(exact)) return exact
+    for (const [k, item] of Object.entries(store)) {
+      if (k.startsWith(`${actor}:`) && item && isReady(item)) return item
     }
     return exact || null
   }
 
-  function getVideo(actor, clipOrKey) {
-    const clip = resolveClip(actor, clipOrKey)
-    if (!clip) return null
-    const exact = videos[`${actor}:${clip.key}`]
-    if (exact && exact.readyState >= 2) return exact
-    for (const [k, vid] of Object.entries(videos)) {
-      if (k.startsWith(`${actor}:`) && vid && vid.readyState >= 2) return vid
-    }
-    return exact || null
-  }
+  const ensureClipImage = (actor, clipOrKey) => typeof Image === 'undefined' ? null : ensureMedia(images, 'img', actor, clipOrKey, 'image', 'image/jpeg', url => {
+    const img = new Image(); img.src = url; return img
+  })
+
+  const ensureClipVideo = (actor, clipOrKey) => typeof document === 'undefined' ? null : ensureMedia(videos, 'vid', actor, clipOrKey, 'video', 'video/webm', url => {
+    const vid = document.createElement('video')
+    vid.muted = true; vid.playsInline = true; vid.preload = 'auto'; vid.loop = false; vid.crossOrigin = 'anonymous'; vid.src = url
+    try { vid.load() } catch {}
+    return vid
+  })
+
+  const getImage = (actor, clipOrKey) => findReady(images, actor, clipOrKey, img => img.complete && img.naturalWidth > 0)
+  const getVideo = (actor, clipOrKey) => findReady(videos, actor, clipOrKey, vid => vid.readyState >= 2)
 
   function warmClips(actorClips) {
     if (!actorClips || typeof actorClips !== 'object') return
     for (const [actor, clip] of Object.entries(actorClips)) {
       if (!FD_MONO_ALL_ACTORS.includes(actor) || !clip) continue
       ensureClipImage(actor, clip)
-      // 顺手预热一份通用封面兜底图（仅几十 KB）
       ensureClipImage(actor, 'classic')
-      if (FD_MONO_PREFS.introMode !== 'fast') {
-        ensureClipVideo(actor, clip)
-      }
+      if (FD_MONO_PREFS.introMode !== 'fast') ensureClipVideo(actor, clip)
     }
   }
 
   function warmActor(actorMode, slot) {
-    const targets = actorMode === 'dual'
-      ? ['hitagi', 'shinobu']
-      : (actorMode === 'dual2'
-        ? ['hanekawa', 'mayoi']
-        : (FD_MONO_ALL_ACTORS.includes(actorMode) ? [actorMode] : FD_MONO_ALL_ACTORS))
     const map = Object.create(null)
-    for (const a of targets) {
-      map[a] = fdPickMonogatariClip(a, slot || 'success')
-    }
+    for (const a of fdMonoActorTargets(actorMode, true)) map[a] = fdPickMonogatariClip(a, slot || 'success')
     warmClips(map)
   }
 
   function pauseAll() {
-    for (const vid of Object.values(videos)) {
-      if (vid) try { vid.pause() } catch {}
-    }
+    for (const vid of Object.values(videos)) { if (vid) try { vid.pause() } catch {} }
   }
 
   function resetForBaseChange() {
     for (const k of Object.keys(images)) delete images[k]
-    for (const k of Object.keys(videos)) {
-      try { videos[k].pause() } catch {}
-      delete videos[k]
-    }
+    for (const k of Object.keys(videos)) { try { videos[k].pause() } catch {}; delete videos[k] }
   }
 
-  return {
-    getImage,
-    getVideo,
-    ensureClipImage,
-    ensureClipVideo,
-    warmClips,
-    warmActor,
-    pauseAll,
-    resetForBaseChange
-  }
+  return { getImage, getVideo, ensureClipImage, ensureClipVideo, warmClips, warmActor, pauseAll, resetForBaseChange }
 })()
 
 function fdMonoClamp01(v) { return v < 0 ? 0 : (v > 1 ? 1 : v) }
@@ -424,25 +377,12 @@ class FdMonogatariDirector {
     return table[key] || table.success
   }
 
-  _targetsForActorMode(actorMode) {
-    if (actorMode === 'dual') return ['hitagi', 'shinobu']
-    if (actorMode === 'dual2') return ['hanekawa', 'mayoi']
-    return [FD_MONO_ALL_ACTORS.includes(actorMode) ? actorMode : 'hitagi']
-  }
-
   _restartActorVideos(actorMode) {
     FD_MONO_MEDIA_POOL.pauseAll()
-    const targets = this._targetsForActorMode(actorMode)
-    for (const a of targets) {
+    for (const a of fdMonoActorTargets(actorMode, false)) {
       const clip = this.cutInClips[a] || fdPickMonogatariClip(a, this.cutInSlot)
       FD_MONO_MEDIA_POOL.ensureClipImage(a, clip)
-      const vid = FD_MONO_MEDIA_POOL.ensureClipVideo(a, clip) || FD_MONO_MEDIA_POOL.getVideo(a, clip)
-      if (!vid) continue
-      try {
-        vid.currentTime = 0
-        const p = vid.play()
-        if (p && typeof p.catch === 'function') p.catch(() => {})
-      } catch {}
+      fdMonoPlayVideo(FD_MONO_MEDIA_POOL.ensureClipVideo(a, clip) || FD_MONO_MEDIA_POOL.getVideo(a, clip))
     }
   }
 
@@ -452,52 +392,29 @@ class FdMonogatariDirector {
     const slot = fdResolveMonogatariSlot(mode, tier)
     this.cutInSlot = slot
     this.cutInClips = Object.create(null)
+    const targets = fdMonoActorTargets(this.actor, false)
+    for (const a of targets) this.cutInClips[a] = fdPickMonogatariClip(a, slot)
 
-    const targets = this._targetsForActorMode(this.actor)
-    for (const a of targets) {
-      this.cutInClips[a] = fdPickMonogatariClip(a, slot)
-    }
+    this.impactPops.length = 0; this.komaQueue.length = 0; this.activeKoma = null
+    this.introHolding = false; this.cutInAge = 99; this.slashAge = 99; this.stapleAge = 99; this.revealRipAge = 99
+    this.fxFlash = 0; this.fxMono = 0
 
-    this.impactPops.length = 0
-    this.komaQueue.length = 0
-    this.activeKoma = null
-    this.introHolding = false
-    this.cutInAge = 99
-    this.slashAge = 99
-    this.stapleAge = 99
-    this.revealRipAge = 99
-    this.fxFlash = 0
-    this.fxMono = 0
-
-    // 按需仅预热当前出场角色对应档位 clip（未选皮肤 0 KB 开销）
     FD_MONO_MEDIA_POOL.warmClips(this.cutInClips)
-    if (silentStatic) {
-      FD_MONO_MEDIA_POOL.pauseAll()
-      return
-    }
+    if (silentStatic) { FD_MONO_MEDIA_POOL.pauseAll(); return }
 
-    const openKey = mode === 'hidden'
-      ? 'hidden'
-      : (mode === 'fate' ? 'fate' : (mode === 'push' ? 'push' : 'throw'))
+    const openKey = mode === 'hidden' || mode === 'fate' || mode === 'push' ? mode : 'throw'
     const leadActor = targets[0]
     const leadClip = this.cutInClips[leadActor]
     const card = this._scriptFor(leadActor, openKey)
     this._enqueueKoma({ ...card, duration: 0.42, ep: this.episodeNo })
     this.fxFlash = 0.42
 
-    // 完整模式且非迷你胶囊时：前置播放主角四镜头高燃动画（点击舞台可跳过）
     if (!compactMode && FD_MONO_PREFS.introMode !== 'fast') {
-      this.introHolding = true
-      this.cutInActor = this.actor
-      this.cutInAge = 0
+      this.introHolding = true; this.cutInActor = this.actor; this.cutInAge = 0
       const primaryVid = FD_MONO_MEDIA_POOL.getVideo(leadActor, leadClip)
-      const hasReadyVid = Boolean(primaryVid && primaryVid.readyState >= 2)
-      const knownDur = (leadClip && leadClip.duration) || 6.583
-      this.cutInDur = hasReadyVid ? Math.min(6.6, knownDur) : 3.0
+      this.cutInDur = primaryVid && primaryVid.readyState >= 2 ? Math.min(6.6, (leadClip && leadClip.duration) || 6.583) : 3.0
       const capMap = FD_MONO_PREMONITION_CAPTIONS[leadActor]
-      this.cutInCaption = (mode === 'fate' || mode === 'push')
-        ? card.head
-        : ((capMap && capMap[slot]) || card.head)
+      this.cutInCaption = (mode === 'fate' || mode === 'push') ? card.head : ((capMap && capMap[slot]) || card.head)
       this._restartActorVideos(this.actor)
     }
   }
@@ -511,11 +428,8 @@ class FdMonogatariDirector {
 
   skipIntro() {
     if (!this.introHolding) return false
-    this.introHolding = false
-    this.komaQueue.length = 0
-    this.activeKoma = null
-    this.cutInAge = this.cutInDur + 1
-    this.fxFlash = 0.48
+    this.introHolding = false; this.komaQueue.length = 0; this.activeKoma = null
+    this.cutInAge = this.cutInDur + 1; this.fxFlash = 0.48
     FD_MONO_MEDIA_POOL.pauseAll()
     return true
   }
@@ -523,12 +437,7 @@ class FdMonogatariDirector {
   onBounce({ x, y, z, strength, isHeavyFirst }) {
     if (strength < 0.22 && !isHeavyFirst) return
     const kanji = FD_MONO_IMPACT_KANJI[(this.impactPops.length + this.episodeNo) % FD_MONO_IMPACT_KANJI.length]
-    this.impactPops.push({
-      x, y, z, kanji, age: 0,
-      dur: isHeavyFirst ? 0.62 : 0.45,
-      scale: isHeavyFirst ? 1.28 : 0.98,
-      red: isHeavyFirst || (this.impactPops.length % 2 === 1)
-    })
+    this.impactPops.push({ x, y, z, kanji, age: 0, dur: isHeavyFirst ? 0.62 : 0.45, scale: isHeavyFirst ? 1.28 : 0.98, red: isHeavyFirst || (this.impactPops.length % 2 === 1) })
     if (this.impactPops.length > 8) this.impactPops.shift()
     if (isHeavyFirst) this.fxFlash = Math.max(this.fxFlash, 0.70)
   }
@@ -544,10 +453,8 @@ class FdMonogatariDirector {
       ? (tier === 'critical' ? 'shinobu' : 'hitagi')
       : (this.actor === 'dual2' ? (tier === 'failure' || tier === 'fumble' ? 'mayoi' : 'hanekawa') : this.actor)
 
-    this.introHolding = false
-    this.cutInAge = this.cutInDur + 1
-    this.komaQueue.length = 0
-    this.activeKoma = null
+    this.introHolding = false; this.cutInAge = this.cutInDur + 1
+    this.komaQueue.length = 0; this.activeKoma = null
     FD_MONO_MEDIA_POOL.pauseAll()
 
     if (tier === 'fumble') {
@@ -561,11 +468,9 @@ class FdMonogatariDirector {
     }
 
     if (activeActor === 'shinobu' && (tier === 'critical' || mode === 'fate' || mode === 'push')) {
-      this.slashKind = 'kokorowatari'
-      this.slashAge = 0
+      this.slashKind = 'kokorowatari'; this.slashAge = 0
     } else if (tier === 'fumble' || (activeActor === 'hitagi' && tier === 'costly')) {
-      this.slashKind = 'cutter'
-      this.slashAge = 0
+      this.slashKind = 'cutter'; this.slashAge = 0
     }
     if (activeActor === 'hitagi' || this.actor === 'dual') this.stapleAge = 0
   }
@@ -573,16 +478,12 @@ class FdMonogatariDirector {
   onRevealHidden() {
     this.revealRipAge = 0
     this.slashKind = this.actor === 'shinobu' ? 'kokorowatari' : 'cutter'
-    this.slashAge = 0
-    this.fxFlash = 0.78
+    this.slashAge = 0; this.fxFlash = 0.78
   }
 
   _enqueueKoma(card) {
     this.komaQueue.push(card)
-    if (!this.activeKoma) {
-      this.activeKoma = this.komaQueue.shift()
-      this.komaTimer = 0
-    }
+    if (!this.activeKoma) { this.activeKoma = this.komaQueue.shift(); this.komaTimer = 0 }
   }
 
   step(dt, { charging, chargeTime, chargeMode, settled, settleTime, tier, fateSlowAmount }) {
@@ -591,9 +492,7 @@ class FdMonogatariDirector {
       if (this.komaTimer >= this.activeKoma.duration) {
         this.activeKoma = this.komaQueue.length > 0 ? this.komaQueue.shift() : null
         this.komaTimer = 0
-        if (!this.activeKoma && this.cutInAge === 0 && this.introHolding) {
-          this._restartActorVideos(this.cutInActor)
-        }
+        if (!this.activeKoma && this.cutInAge === 0 && this.introHolding) this._restartActorVideos(this.cutInActor)
       }
     } else {
       if (this.cutInAge < 20) this.cutInAge += dt
@@ -601,20 +500,13 @@ class FdMonogatariDirector {
       if (this.stapleAge < 10) this.stapleAge += dt
       if (this.revealRipAge < 10) this.revealRipAge += dt
 
-      // 若首轮异步拉取的外置视频刚刚就绪，无缝接管起播并释放完整 6.58s 窗口
       if (this.introHolding && this.cutInAge < this.cutInDur && this.cutInDur < 5.0) {
-        const leadActor = this._targetsForActorMode(this.cutInActor)[0]
+        const leadActor = fdMonoActorTargets(this.cutInActor, false)[0]
         const clip = this.cutInClips[leadActor]
         const vid = FD_MONO_MEDIA_POOL.getVideo(leadActor, clip)
         if (vid && vid.readyState >= 2) {
           this.cutInDur = Math.min(6.6, (clip && clip.duration) || 6.583)
-          if (vid.paused) {
-            try {
-              vid.currentTime = 0
-              const p = vid.play()
-              if (p && typeof p.catch === 'function') p.catch(() => {})
-            } catch {}
-          }
+          if (vid.paused) fdMonoPlayVideo(vid)
         }
       }
     }
@@ -629,149 +521,95 @@ class FdMonogatariDirector {
     this.fxMono += (targetMono - this.fxMono) * Math.min(1, dt * 8.0)
 
     let targetRoll = 0
-    if (charging) {
-      const c01 = Math.min(1, chargeTime / 0.88)
-      targetRoll = chargeMode === 'push' ? (-0.095 * c01) : (0.075 * c01)
-    } else if (fateSlowAmount > 0.05) {
-      targetRoll = -0.11 * fateSlowAmount
-    } else if (settled && tier === 'fumble' && settleTime < 1.8) {
-      targetRoll = 0.068 * Math.max(0, 1 - settleTime / 2.2)
-    } else if (settled && tier === 'critical' && settleTime < 1.1) {
-      targetRoll = -0.048 * Math.max(0, 1 - settleTime / 1.1)
-    }
+    if (charging) targetRoll = (chargeMode === 'push' ? -0.095 : 0.075) * Math.min(1, chargeTime / 0.88)
+    else if (fateSlowAmount > 0.05) targetRoll = -0.11 * fateSlowAmount
+    else if (settled && tier === 'fumble' && settleTime < 1.8) targetRoll = 0.068 * Math.max(0, 1 - settleTime / 2.2)
+    else if (settled && tier === 'critical' && settleTime < 1.1) targetRoll = -0.048 * Math.max(0, 1 - settleTime / 1.1)
     this.camRollRad += (targetRoll - this.camRollRad) * Math.min(1, dt * 9.0)
   }
 
   hasActiveFX() {
-    return Boolean(this.activeKoma) ||
-      this.introHolding ||
-      this.cutInAge < this.cutInDur + 0.15 ||
-      this.slashAge < 1.15 ||
-      this.stapleAge < 0.8 ||
-      this.revealRipAge < 0.7 ||
-      this.impactPops.length > 0 ||
-      this.fxFlash > 0.01
+    return Boolean(this.activeKoma) || this.introHolding || this.cutInAge < this.cutInDur + 0.15
+      || this.slashAge < 1.15 || this.stapleAge < 0.8 || this.revealRipAge < 0.7
+      || this.impactPops.length > 0 || this.fxFlash > 0.01
+  }
+
+  _drawBoxBadge(ctx, x, y, w, h, { bg, stroke, lw = 1, fg, font, text, align = 'center', tx = x + w * 0.5, ty = y + h * 0.5 }) {
+    ctx.fillStyle = bg; ctx.fillRect(x, y, w, h)
+    ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.strokeRect(x, y, w, h)
+    ctx.fillStyle = fg; ctx.font = font; ctx.textAlign = align; ctx.textBaseline = 'middle'
+    ctx.fillText(text, tx, ty)
   }
 
   renderOverlay(ctx, state) {
-    const {
-      W, H, clock, charging, chargeTime, chargeMode,
-      settled, settleTime, tier, total, dice,
-      hiddenMask, compactMode, fateSlowAmount, projectToUV
-    } = state
-
+    const { W, H, clock, charging, chargeTime, chargeMode, settled, settleTime, tier, total, dice, hiddenMask, compactMode, fateSlowAmount, projectToUV } = state
     ctx.save()
 
-    // 1. 电影遮幅
     if (!compactMode) {
       let barRatio = 0
       if (charging && chargeMode === 'push') barRatio = 0.11 * fdMonoClamp01(chargeTime / 0.5)
       else if (fateSlowAmount > 0.05) barRatio = 0.105 * fateSlowAmount
-      else if (settled && !hiddenMask && (tier === 'failure' || tier === 'fumble')) {
-        barRatio = 0.085 * fdMonoEaseOut(settleTime / 0.28)
-      }
+      else if (settled && !hiddenMask && (tier === 'failure' || tier === 'fumble')) barRatio = 0.085 * fdMonoEaseOut(settleTime / 0.28)
       if (barRatio > 0.005) {
         const bh = Math.round(H * barRatio)
-        ctx.fillStyle = '#070609'
-        ctx.fillRect(0, 0, W, bh)
-        ctx.fillRect(0, H - bh, W, bh)
+        ctx.fillStyle = '#070609'; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh)
         ctx.fillStyle = tier === 'fumble' || (charging && chargeMode === 'push') ? '#d91e2a' : 'rgba(244, 241, 234, 0.28)'
-        ctx.fillRect(0, bh - 1.5, W, 1.5)
-        ctx.fillRect(0, H - bh, W, 1.5)
+        ctx.fillRect(0, bh - 1.5, W, 1.5); ctx.fillRect(0, H - bh, W, 1.5)
       }
     }
 
-    // 2. 撞击拟声字
-    if (this.impactPops.length > 0 && !this.introHolding) {
-      this._drawImpactPops(ctx, W, H, projectToUV)
-    }
-
-    // 3. 落定标尺与暗骰封条
+    if (this.impactPops.length > 0 && !this.introHolding) this._drawImpactPops(ctx, W, H, projectToUV)
     if (settled && !charging) {
-      if (hiddenMask) {
-        this._drawHiddenCensorSeals(ctx, W, H, dice, clock, projectToUV)
-      } else if (!compactMode && !this.activeKoma) {
-        this._drawDiceLeaderLines(ctx, W, H, dice, tier, settleTime, projectToUV)
-      }
+      if (hiddenMask) this._drawHiddenCensorSeals(ctx, W, H, dice, clock, projectToUV)
+      else if (!compactMode && !this.activeKoma) this._drawDiceLeaderLines(ctx, W, H, dice, tier, settleTime, projectToUV)
     }
+    if (this.slashAge < 1.15 && !this.activeKoma) this._drawFinisherSlash(ctx, W, H)
 
-    // 4. 终结斩击
-    if (this.slashAge < 1.15 && !this.activeKoma) {
-      this._drawFinisherSlash(ctx, W, H)
-    }
-
-    // 5. 前置四主角实拍 Cut-in 动画（带点击跳过提示）
     if (!compactMode && !this.activeKoma && this.cutInAge < this.cutInDur) {
       this._drawCharacterCutIn(ctx, W, H, clock)
       if (this.introHolding) {
         ctx.save()
         const skipY = H > 340 ? H - 64 : H - 38
-        ctx.fillStyle = 'rgba(11, 10, 14, 0.78)'
-        ctx.fillRect(W - 148, skipY, 132, 24)
-        ctx.strokeStyle = 'rgba(244, 241, 234, 0.42)'
-        ctx.lineWidth = 1
-        ctx.strokeRect(W - 148, skipY, 132, 24)
-        ctx.fillStyle = '#f4f1ea'
-        ctx.font = `600 11px ${FD_MONO_CODE}`
-        ctx.textAlign = 'center'
-        ctx.textBaseline = 'middle'
-        ctx.fillText('CLICK TO SKIP ▸', W - 82, skipY + 12)
+        this._drawBoxBadge(ctx, W - 148, skipY, 132, 24, {
+          bg: 'rgba(11, 10, 14, 0.78)', stroke: 'rgba(244, 241, 234, 0.42)', lw: 1,
+          fg: '#f4f1ea', font: `600 11px ${FD_MONO_CODE}`, text: 'CLICK TO SKIP ▸'
+        })
         ctx.restore()
       }
     }
 
-    // 6. 物语风章节落款卡
-    if (settled && !charging && !hiddenMask && !this.activeKoma) {
-      this._drawChapterSignature(ctx, W, H, { tier, total, settleTime, compactMode })
-    }
-
-    // 7. 最顶层：全屏切卡（黒/赤/白/紫/黄コマ）
-    if (this.activeKoma) {
-      this._drawFullscreenKoma(ctx, W, H, this.activeKoma, this.komaTimer, compactMode)
-    }
-
+    if (settled && !charging && !hiddenMask && !this.activeKoma) this._drawChapterSignature(ctx, W, H, { tier, total, settleTime, compactMode })
+    if (this.activeKoma) this._drawFullscreenKoma(ctx, W, H, this.activeKoma, this.komaTimer, compactMode)
     ctx.restore()
   }
 
   _drawFullscreenKoma(ctx, W, H, card, timer, compactMode) {
     ctx.save()
-    ctx.fillStyle = card.bg
-    ctx.fillRect(0, 0, W, H)
+    ctx.fillStyle = card.bg; ctx.fillRect(0, 0, W, H)
     const pad = compactMode ? 8 : 20
-    ctx.strokeStyle = card.accent
-    ctx.globalAlpha = 0.65
-    ctx.lineWidth = compactMode ? 1.5 : 2
+    ctx.strokeStyle = card.accent; ctx.globalAlpha = 0.65; ctx.lineWidth = compactMode ? 1.5 : 2
     ctx.strokeRect(pad, pad, W - pad * 2, H - pad * 2)
 
-    ctx.globalAlpha = 0.14
-    ctx.fillStyle = card.accent
-    ctx.beginPath()
-    ctx.moveTo(W * 0.72, 0); ctx.lineTo(W * 0.86, 0)
-    ctx.lineTo(W * 0.68, H); ctx.lineTo(W * 0.54, H)
-    ctx.closePath(); ctx.fill()
+    ctx.globalAlpha = 0.14; ctx.fillStyle = card.accent
+    ctx.beginPath(); ctx.moveTo(W * 0.72, 0); ctx.lineTo(W * 0.86, 0); ctx.lineTo(W * 0.68, H); ctx.lineTo(W * 0.54, H); ctx.closePath(); ctx.fill()
 
-    ctx.globalAlpha = 1
-    ctx.fillStyle = card.accent
-    ctx.font = `700 ${compactMode ? 9 : 12}px ${FD_MONO_CODE}`
+    ctx.globalAlpha = 1; ctx.fillStyle = card.accent; ctx.font = `700 ${compactMode ? 9 : 12}px ${FD_MONO_CODE}`
     ctx.textAlign = 'left'; ctx.textBaseline = 'top'
     ctx.fillText(`${card.koma} // EP.${String(card.ep || 1).padStart(3, '0')}`, pad + 10, pad + 8)
 
-    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'
-    ctx.fillStyle = card.fg; ctx.globalAlpha = 0.74
+    ctx.textAlign = 'right'; ctx.textBaseline = 'bottom'; ctx.fillStyle = card.fg; ctx.globalAlpha = 0.74
     ctx.font = `700 ${compactMode ? 9 : 13}px ${FD_MONO_SERIF}`
     ctx.fillText(card.sub || '', W - pad - 10, H - pad - 8)
 
     const jx = (Math.sin(timer * 180) > 0 ? 1 : -1) * 0.8
-    ctx.globalAlpha = 1; ctx.fillStyle = card.fg
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     const baseSize = compactMode ? Math.max(16, Math.min(26, W * 0.085)) : Math.max(28, Math.min(56, W * 0.06))
     const fontSize = card.head.length <= 2 ? baseSize * 1.6 : (card.head.length > 9 ? baseSize * 0.74 : baseSize)
+    ctx.globalAlpha = 1; ctx.fillStyle = card.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
     ctx.font = `900 ${Math.round(fontSize)}px ${FD_MONO_SERIF}`
     ctx.fillText(card.head, W * 0.5 + jx, H * 0.5)
 
-    const p = fdMonoClamp01(timer / Math.max(0.05, card.duration))
     ctx.fillStyle = card.accent
-    ctx.fillRect(pad, H - pad - 3, (W - pad * 2) * p, 3)
+    ctx.fillRect(pad, H - pad - 3, (W - pad * 2) * fdMonoClamp01(timer / Math.max(0.05, card.duration)), 3)
     ctx.restore()
   }
 
@@ -779,14 +617,10 @@ class FdMonogatariDirector {
     const t = this.cutInAge / Math.max(0.1, this.cutInDur)
     const enter = fdMonoEaseOut(this.cutInAge / 0.24)
     const exit = t > 0.86 ? (1 - fdMonoClamp01((t - 0.86) / 0.14)) : 1
-    const alpha = enter * exit
-    if (alpha <= 0.01) return
+    if (enter * exit <= 0.01) return
 
     ctx.save()
-    ctx.globalAlpha = alpha
-    const stripH = Math.max(160, Math.min(420, H * 0.74))
-    const cy = H * 0.50
-
+    ctx.globalAlpha = enter * exit
     if (this.cutInActor === 'dual' || this.cutInActor === 'dual2') {
       const [topA, botA] = this.cutInActor === 'dual' ? ['hitagi', 'shinobu'] : ['hanekawa', 'mayoi']
       const dualH = Math.max(110, Math.min(240, H * 0.42))
@@ -794,7 +628,7 @@ class FdMonogatariDirector {
       this._drawSingleCutInBand(ctx, W, H * 0.72, dualH, botA, enter, exit, clock, 0.014)
     } else {
       const meta = FD_MONO_ACTOR_META[this.cutInActor] || FD_MONO_ACTOR_META.hitagi
-      this._drawSingleCutInBand(ctx, W, cy, stripH, this.cutInActor, enter, exit, clock, meta.alignLeft ? -0.012 : 0.012)
+      this._drawSingleCutInBand(ctx, W, H * 0.50, Math.max(160, Math.min(420, H * 0.74)), this.cutInActor, enter, exit, clock, meta.alignLeft ? -0.012 : 0.012)
     }
     ctx.restore()
   }
@@ -804,52 +638,33 @@ class FdMonogatariDirector {
     const alignLeft = meta.alignLeft
     const slideOffset = (1 - enter) * (alignLeft ? 100 : -100) + (1 - exit) * (alignLeft ? -60 : 60)
     const clip = this.cutInClips[actor] || fdPickMonogatariClip(actor, this.cutInSlot)
+    const bw = W * 1.12, top = -bandH * 0.5
 
     ctx.save()
-    ctx.translate(W * 0.5 + slideOffset, cy)
-    ctx.rotate(tilt)
-    const bw = W * 1.12
-    const top = -bandH * 0.5
-    ctx.fillStyle = meta.barBg
-    ctx.fillRect(-bw * 0.5, top, bw, bandH)
+    ctx.translate(W * 0.5 + slideOffset, cy); ctx.rotate(tilt)
+    ctx.fillStyle = meta.barBg; ctx.fillRect(-bw * 0.5, top, bw, bandH)
     ctx.beginPath(); ctx.rect(-bw * 0.5, top, bw, bandH); ctx.clip()
 
     const vid = FD_MONO_MEDIA_POOL.getVideo(actor, clip)
     const img = FD_MONO_MEDIA_POOL.getImage(actor, clip)
     let drewMedia = false
-
     const drawProportional = (src, natW, natH) => {
       const scale = Math.max((W * 1.02) / natW, (bandH * 1.04) / natH) * (1.03 - enter * 0.03)
-      const dw = natW * scale
-      const dh = natH * scale
-      ctx.drawImage(src, -dw * 0.5, -dh * 0.5, dw, dh)
+      ctx.drawImage(src, -natW * scale * 0.5, -natH * scale * 0.5, natW * scale, natH * scale)
       const grad = ctx.createLinearGradient(-W * 0.5, 0, W * 0.5, 0)
-      if (alignLeft) {
-        grad.addColorStop(0, 'rgba(10, 4, 8, 0.64)')
-        grad.addColorStop(0.30, 'rgba(10, 4, 8, 0.14)')
-        grad.addColorStop(0.62, 'rgba(10, 4, 8, 0.0)')
-        grad.addColorStop(1, 'rgba(10, 4, 8, 0.08)')
-      } else {
-        grad.addColorStop(0, 'rgba(10, 6, 18, 0.08)')
-        grad.addColorStop(0.38, 'rgba(10, 6, 18, 0.0)')
-        grad.addColorStop(0.70, 'rgba(10, 6, 18, 0.14)')
-        grad.addColorStop(1, 'rgba(10, 6, 18, 0.64)')
-      }
-      ctx.fillStyle = grad
-      ctx.fillRect(-bw * 0.5, top, bw, bandH)
+      const stops = alignLeft
+        ? [[0, 'rgba(10, 4, 8, 0.64)'], [0.30, 'rgba(10, 4, 8, 0.14)'], [0.62, 'rgba(10, 4, 8, 0.0)'], [1, 'rgba(10, 4, 8, 0.08)']]
+        : [[0, 'rgba(10, 6, 18, 0.08)'], [0.38, 'rgba(10, 6, 18, 0.0)'], [0.70, 'rgba(10, 6, 18, 0.14)'], [1, 'rgba(10, 6, 18, 0.64)']]
+      for (const [s, c] of stops) grad.addColorStop(s, c)
+      ctx.fillStyle = grad; ctx.fillRect(-bw * 0.5, top, bw, bandH)
       drewMedia = true
     }
 
-    if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
-      drawProportional(vid, vid.videoWidth, vid.videoHeight)
-    } else if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
-      drawProportional(img, img.naturalWidth, img.naturalHeight)
-    }
+    if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) drawProportional(vid, vid.videoWidth, vid.videoHeight)
+    else if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) drawProportional(img, img.naturalWidth, img.naturalHeight)
 
     if (!drewMedia) {
-      ctx.strokeStyle = meta.border
-      ctx.globalAlpha = 0.25
-      ctx.lineWidth = 1.2
+      ctx.strokeStyle = meta.border; ctx.globalAlpha = 0.25; ctx.lineWidth = 1.2
       for (let i = -8; i <= 8; i++) {
         const lx = i * 64 + ((clock * 120) % 64)
         ctx.beginPath(); ctx.moveTo(lx - 26, top); ctx.lineTo(lx + 26, top + bandH); ctx.stroke()
@@ -860,31 +675,23 @@ class FdMonogatariDirector {
     this._drawCutInAmbientBadge(ctx, W, top, bandH, actor, this.cutInSlot, clock, enter)
 
     const clipKeyLabel = String(clip ? clip.key : this.cutInSlot).toUpperCase()
-    ctx.textAlign = alignLeft ? 'left' : 'right'
-    ctx.textBaseline = 'middle'
     const tx = alignLeft ? -W * 0.43 : W * 0.43
-    ctx.fillStyle = meta.label
-    ctx.font = `700 11px ${FD_MONO_CODE}`
-    ctx.shadowColor = 'rgba(0,0,0,0.92)'; ctx.shadowBlur = 10
+    ctx.textAlign = alignLeft ? 'left' : 'right'; ctx.textBaseline = 'middle'
+    ctx.fillStyle = meta.label; ctx.font = `700 11px ${FD_MONO_CODE}`; ctx.shadowColor = 'rgba(0,0,0,0.92)'; ctx.shadowBlur = 10
     ctx.fillText(`${meta.title} · CLIP // ${meta.code}-${clipKeyLabel}`, tx, -bandH * 0.14)
-    ctx.fillStyle = '#fbf8f2'
-    ctx.font = `900 ${Math.round(Math.min(34, bandH * 0.145))}px ${FD_MONO_SERIF}`
+    ctx.fillStyle = '#fbf8f2'; ctx.font = `900 ${Math.round(Math.min(34, bandH * 0.145))}px ${FD_MONO_SERIF}`
     const capMap = FD_MONO_PREMONITION_CAPTIONS[actor]
+    const fallbackLine = (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。")
     const lineText = (this.cutInActor === 'dual' || this.cutInActor === 'dual2') && capMap
-      ? (capMap[this.cutInSlot] || this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
-      : (this.cutInCaption || (globalThis.__dshTavernT?.("fateDiceMonogatari.42e2439f") ?? "確定。"))
+      ? (capMap[this.cutInSlot] || this.cutInCaption || fallbackLine)
+      : (this.cutInCaption || fallbackLine)
     ctx.fillText(lineText, tx, bandH * 0.08)
-    ctx.fillStyle = meta.border
-    ctx.fillRect(alignLeft ? tx : tx - 130, bandH * 0.22, 130, 2.5)
-    ctx.shadowBlur = 0
-    ctx.restore()
+    ctx.fillStyle = meta.border; ctx.fillRect(alignLeft ? tx : tx - 130, bandH * 0.22, 130, 2.5)
+    ctx.shadowBlur = 0; ctx.restore()
 
     ctx.save()
-    ctx.translate(W * 0.5 + slideOffset, cy)
-    ctx.rotate(tilt)
-    ctx.fillStyle = meta.border
-    ctx.fillRect(-bw * 0.5, top, bw, 3)
-    ctx.fillRect(-bw * 0.5, top + bandH - 3, bw, 3)
+    ctx.translate(W * 0.5 + slideOffset, cy); ctx.rotate(tilt); ctx.fillStyle = meta.border
+    ctx.fillRect(-bw * 0.5, top, bw, 3); ctx.fillRect(-bw * 0.5, top + bandH - 3, bw, 3)
     ctx.restore()
   }
 
@@ -894,34 +701,21 @@ class FdMonogatariDirector {
     const tagP = fdMonoClamp01((this.cutInAge - 0.35) / 0.35)
     if (tagP > 0.01) {
       ctx.save()
-      ctx.globalAlpha = enter * tagP * 0.94
-      ctx.translate(-W * 0.43, top + bandH - 20)
-      ctx.font = `800 11px ${FD_MONO_SERIF}`
-      const tw = ctx.measureText(tagText).width + 18
-      ctx.fillStyle = 'rgba(8, 7, 11, 0.78)'
-      ctx.fillRect(0, -11, tw, 22)
-      ctx.strokeStyle = tagColor
-      ctx.lineWidth = 1.2
-      ctx.strokeRect(0, -11, tw, 22)
-      ctx.fillStyle = tagColor
-      ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
-      ctx.fillText(tagText, 9, 1)
+      ctx.globalAlpha = enter * tagP * 0.94; ctx.translate(-W * 0.43, top + bandH - 20)
+      const font = `800 11px ${FD_MONO_SERIF}`
+      ctx.font = font
+      this._drawBoxBadge(ctx, 0, -11, ctx.measureText(tagText).width + 18, 22, {
+        bg: 'rgba(8, 7, 11, 0.78)', stroke: tagColor, lw: 1.2, fg: tagColor, font, text: tagText, align: 'left', tx: 9, ty: 1
+      })
       ctx.restore()
     }
     if (slot === 'hidden') {
-      const pulse = 0.65 + 0.35 * Math.sin(clock * 2.0)
       ctx.save()
-      ctx.globalAlpha = enter * 0.90
-      ctx.translate(W * 0.43 - 44, top + 24)
-      ctx.fillStyle = 'rgba(12, 9, 20, 0.84)'
-      ctx.fillRect(-44, -12, 88, 24)
-      ctx.strokeStyle = `rgba(176, 116, 255, ${pulse})`
-      ctx.lineWidth = 1.5
-      ctx.strokeRect(-44, -12, 88, 24)
-      ctx.fillStyle = '#e2c6ff'
-      ctx.font = `800 11.5px ${FD_MONO_SERIF}`
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.457f3e29") ?? "作業中"), 0, 1)
+      ctx.globalAlpha = enter * 0.90; ctx.translate(W * 0.43 - 44, top + 24)
+      this._drawBoxBadge(ctx, -44, -12, 88, 24, {
+        bg: 'rgba(12, 9, 20, 0.84)', stroke: `rgba(176, 116, 255, ${0.65 + 0.35 * Math.sin(clock * 2.0)})`, lw: 1.5,
+        fg: '#e2c6ff', font: `800 11.5px ${FD_MONO_SERIF}`, text: (globalThis.__dshTavernT?.("fateDiceMonogatari.457f3e29") ?? "作業中"), ty: 1
+      })
       ctx.restore()
     }
   }
@@ -932,41 +726,30 @@ class FdMonogatariDirector {
       projectToUV(pop.x, pop.y, pop.z + 18, tmp)
       if (!tmp.visible) continue
       const p = fdMonoClamp01(pop.age / pop.dur)
-      const alpha = p < 0.2 ? p / 0.2 : 1 - (p - 0.2) / 0.8
+      const sz = Math.round(26 * pop.scale)
       ctx.save()
       ctx.translate(tmp.u * W, (1 - tmp.v) * H - p * 16)
-      ctx.globalAlpha = alpha
+      ctx.globalAlpha = p < 0.2 ? p / 0.2 : 1 - (p - 0.2) / 0.8
       ctx.rotate(pop.red ? -0.14 : 0.11)
-      const sz = Math.round(26 * pop.scale)
-      ctx.fillStyle = pop.red ? '#d91e2a' : '#0b0a0e'
-      ctx.fillRect(-sz * 0.55, -sz * 0.55, sz * 1.1, sz * 1.1)
-      ctx.strokeStyle = '#f4f1ea'; ctx.lineWidth = 1.3
-      ctx.strokeRect(-sz * 0.55, -sz * 0.55, sz * 1.1, sz * 1.1)
-      ctx.fillStyle = '#f4f1ea'
-      ctx.font = `900 ${Math.round(sz * 0.72)}px ${FD_MONO_SERIF}`
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText(pop.kanji, 0, 1)
+      this._drawBoxBadge(ctx, -sz * 0.55, -sz * 0.55, sz * 1.1, sz * 1.1, {
+        bg: pop.red ? '#d91e2a' : '#0b0a0e', stroke: '#f4f1ea', lw: 1.3,
+        fg: '#f4f1ea', font: `900 ${Math.round(sz * 0.72)}px ${FD_MONO_SERIF}`, text: pop.kanji, tx: 0, ty: 1
+      })
       ctx.restore()
     }
   }
 
   _drawFinisherSlash(ctx, W, H) {
     const p = fdMonoClamp01(this.slashAge / 1.1)
-    const isKokoro = this.slashKind === 'kokorowatari'
     const alpha = p < 0.14 ? p / 0.14 : Math.pow(1 - (p - 0.14) / 0.86, 1.5)
     if (alpha <= 0.01) return
-    ctx.save()
-    ctx.globalAlpha = alpha
-    const x0 = isKokoro ? W * 0.06 : W * 0.92
-    const y0 = isKokoro ? H * 0.86 : H * 0.16
-    const x1 = isKokoro ? W * 0.94 : W * 0.08
-    const y1 = isKokoro ? H * 0.14 : H * 0.84
-    ctx.strokeStyle = isKokoro ? '#d91e2a' : '#8e55d6'
-    ctx.lineWidth = (isKokoro ? 20 : 13) * (1 - p * 0.7)
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
-    ctx.strokeStyle = isKokoro ? '#fff6d6' : '#f4f1ea'
-    ctx.lineWidth = (isKokoro ? 6 : 4) * (1 - p * 0.5)
-    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
+    const k = this.slashKind === 'kokorowatari'
+    const x0 = k ? W * 0.06 : W * 0.92, y0 = k ? H * 0.86 : H * 0.16, x1 = k ? W * 0.94 : W * 0.08, y1 = k ? H * 0.14 : H * 0.84
+    ctx.save(); ctx.globalAlpha = alpha
+    for (const [color, lw] of [[k ? '#d91e2a' : '#8e55d6', (k ? 20 : 13) * (1 - p * 0.7)], [k ? '#fff6d6' : '#f4f1ea', (k ? 6 : 4) * (1 - p * 0.5)]]) {
+      ctx.strokeStyle = color; ctx.lineWidth = lw
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke()
+    }
     ctx.restore()
   }
 
@@ -976,14 +759,12 @@ class FdMonogatariDirector {
     if (appear <= 0.01) return
     const tmp = { u: 0, v: 0, visible: false }
     const accent = tier === 'critical' ? '#f2b63d' : (tier === 'fumble' ? '#d91e2a' : '#f4f1ea')
-    ctx.save()
-    ctx.globalAlpha = appear * 0.92
+    ctx.save(); ctx.globalAlpha = appear * 0.92
     for (let i = 0; i < dice.length; i++) {
       const d = dice[i]
       projectToUV(d.x, d.y, d.z + d.radius * 0.6, tmp)
       if (!tmp.visible) continue
-      const px = tmp.u * W, py = (1 - tmp.v) * H
-      const dir = px > W * 0.52 ? 1 : -1
+      const px = tmp.u * W, py = (1 - tmp.v) * H, dir = px > W * 0.52 ? 1 : -1
       const kx = px + dir * 22, ky = py - 22, ex = kx + dir * 52
       ctx.fillStyle = '#d91e2a'; ctx.fillRect(px - 2.5, py - 2.5, 5, 5)
       ctx.strokeStyle = accent; ctx.lineWidth = 1.15
@@ -991,8 +772,7 @@ class FdMonogatariDirector {
       const faceVal = d.faceValue !== undefined ? d.faceValue : (d.targetFace ? d.targetFace.value : '?')
       const tag = `${String(d.meshKey || 'D').toUpperCase()} // ${faceVal}`
       ctx.font = `700 10px ${FD_MONO_CODE}`
-      const tw = ctx.measureText(tag).width + 10
-      const bx = dir > 0 ? ex - tw : ex
+      const tw = ctx.measureText(tag).width + 10, bx = dir > 0 ? ex - tw : ex
       ctx.fillStyle = 'rgba(11, 10, 14, 0.86)'; ctx.fillRect(bx, ky - 16, tw, 15)
       ctx.fillStyle = accent; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
       ctx.fillText(tag, bx + 5, ky - 8.5)
@@ -1009,14 +789,11 @@ class FdMonogatariDirector {
       projectToUV(d.x, d.y, d.z + d.radius * 0.7, tmp)
       if (!tmp.visible) continue
       ctx.save()
-      ctx.translate(tmp.u * W, (1 - tmp.v) * H)
-      ctx.rotate(i % 2 === 0 ? -0.18 : 0.14)
-      ctx.fillStyle = '#0b0a0e'; ctx.fillRect(-38, -12, 76, 24)
-      ctx.strokeStyle = `rgba(217, 30, 42, ${pulse})`; ctx.lineWidth = 1.8
-      ctx.strokeRect(-38, -12, 76, 24)
-      ctx.fillStyle = '#d91e2a'; ctx.font = `900 11px ${FD_MONO_SERIF}`
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle'
-      ctx.fillText((globalThis.__dshTavernT?.("fateDiceMonogatari.20c48e0f") ?? "検閲済"), 0, 1)
+      ctx.translate(tmp.u * W, (1 - tmp.v) * H); ctx.rotate(i % 2 === 0 ? -0.18 : 0.14)
+      this._drawBoxBadge(ctx, -38, -12, 76, 24, {
+        bg: '#0b0a0e', stroke: `rgba(217, 30, 42, ${pulse})`, lw: 1.8,
+        fg: '#d91e2a', font: `900 11px ${FD_MONO_SERIF}`, text: (globalThis.__dshTavernT?.("fateDiceMonogatari.20c48e0f") ?? "検閲済"), tx: 0, ty: 1
+      })
       ctx.restore()
     }
     ctx.restore()
@@ -1027,36 +804,28 @@ class FdMonogatariDirector {
     if (appear <= 0.01) return
     const lead = this.actor === 'dual' ? 'hitagi' : (this.actor === 'dual2' ? 'hanekawa' : this.actor)
     const meta = FD_MONO_ACTOR_META[lead] || FD_MONO_ACTOR_META.hitagi
-    const cardW = compactMode ? 96 : 132
-    const cardH = compactMode ? 46 : 62
-    const sx = compactMode ? W - cardW * 0.5 - 10 : W - cardW * 0.5 - 18
+    const cardW = compactMode ? 96 : 132, cardH = compactMode ? 46 : 62
+    const sx = W - cardW * 0.5 - (compactMode ? 10 : 18)
     const sy = compactMode ? H - cardH * 0.5 - 10 : Math.min(118, H * 0.28)
     const tierLabel = { critical: (globalThis.__dshTavernT?.("common.8d1a9f28") ?? "大成功"), success: (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立"), costly: (globalThis.__dshTavernT?.("fateDiceMonogatari.e17bd40f") ?? "代償"), failure: (globalThis.__dshTavernT?.("fateDiceMonogatari.27f34cc3") ?? "不成立"), fumble: (globalThis.__dshTavernT?.("fateDiceMonogatari.aee293ca") ?? "大失敗"), normal: (globalThis.__dshTavernT?.("fateDiceMonogatari.c02292dd") ?? "確定") }[tier] || (globalThis.__dshTavernT?.("fateDiceMonogatari.d498662a") ?? "成立")
 
     ctx.save()
-    ctx.translate(sx, sy + (1 - appear) * 8)
-    ctx.globalAlpha = appear
-    ctx.fillStyle = 'rgba(11, 10, 14, 0.94)'
-    ctx.fillRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH)
-    ctx.strokeStyle = tier === 'fumble' ? '#d91e2a' : 'rgba(244, 241, 234, 0.72)'
-    ctx.lineWidth = 1.4
+    ctx.translate(sx, sy + (1 - appear) * 8); ctx.globalAlpha = appear
+    ctx.fillStyle = 'rgba(11, 10, 14, 0.94)'; ctx.fillRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH)
+    ctx.strokeStyle = tier === 'fumble' ? '#d91e2a' : 'rgba(244, 241, 234, 0.72)'; ctx.lineWidth = 1.4
     ctx.strokeRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH)
-    ctx.fillStyle = meta.border
-    ctx.fillRect(-cardW * 0.5, -cardH * 0.5, 6, cardH)
+    ctx.fillStyle = meta.border; ctx.fillRect(-cardW * 0.5, -cardH * 0.5, 6, cardH)
 
     ctx.textAlign = 'left'; ctx.textBaseline = 'middle'
     ctx.fillStyle = meta.label; ctx.font = `700 ${compactMode ? 8 : 9}px ${FD_MONO_CODE}`
     ctx.fillText((globalThis.__dshTavernT ? globalThis.__dshTavernT("fateDiceMonogatari.666fa7b5", { p0: String(this.episodeNo).padStart(2, '0'), p1: meta.code }) : (`第${String(this.episodeNo).padStart(2, '0')}話 // ${meta.code}`)), -cardW * 0.5 + 14, -cardH * 0.24)
-    ctx.fillStyle = tier === 'fumble' ? '#ff4252' : '#f4f1ea'
-    ctx.font = `900 ${compactMode ? 14 : 18}px ${FD_MONO_SERIF}`
+    ctx.fillStyle = tier === 'fumble' ? '#ff4252' : '#f4f1ea'; ctx.font = `900 ${compactMode ? 14 : 18}px ${FD_MONO_SERIF}`
     ctx.fillText(tierLabel, -cardW * 0.5 + 14, compactMode ? 5 : 4)
-    ctx.textAlign = 'right'; ctx.fillStyle = meta.border
-    ctx.font = `900 ${compactMode ? 15 : 21}px ${FD_MONO_SERIF}`
+    ctx.textAlign = 'right'; ctx.fillStyle = meta.border; ctx.font = `900 ${compactMode ? 15 : 21}px ${FD_MONO_SERIF}`
     ctx.fillText(String(total), cardW * 0.5 - 10, compactMode ? 5 : 6)
 
     if (lead === 'hitagi' && this.stapleAge < 90) {
-      ctx.strokeStyle = '#e8ecf2'; ctx.lineWidth = 2.4
-      ctx.beginPath()
+      ctx.strokeStyle = '#e8ecf2'; ctx.lineWidth = 2.4; ctx.beginPath()
       ctx.moveTo(-cardW * 0.5 - 4, -cardH * 0.5 + 10); ctx.lineTo(-cardW * 0.5 + 12, -cardH * 0.5 - 4)
       ctx.moveTo(cardW * 0.5 - 12, cardH * 0.5 + 4); ctx.lineTo(cardW * 0.5 + 4, cardH * 0.5 - 10)
       ctx.stroke()

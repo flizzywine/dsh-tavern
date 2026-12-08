@@ -99,12 +99,14 @@ function templateResource(entry, book) {
 function transcriptOf(chat) {
   // Only a runtime that reads its own session history accepts a partial Chat.
   if (isScopedMessages(chat?.messages)) throw new Error('世界书模板需要完整历史，但只读取了最近楼层')
-  return (Array.isArray(chat && chat.messages) ? chat.messages : []).filter(Boolean).map(function (message) {
-    return {
-      role: message.role === 'user' ? 'user' : 'assistant',
-      content: str(message.sourceText || message.text)
-    }
-  })
+  return (Array.isArray(chat && chat.messages) ? chat.messages : [])
+    .filter(message => message && message.tavernHidden !== true && message.is_hidden !== true && message.hidden !== true)
+    .map(function (message) {
+      return {
+        role: message.role === 'user' ? 'user' : 'assistant',
+        content: str(message.sourceText || message.text)
+      }
+    })
 }
 
 export { isMvuUpdateEntry }

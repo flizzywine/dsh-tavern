@@ -5,7 +5,7 @@ import { editableReplyParts, projectProcessedReply } from './reply-presentation.
 import { replyProse } from './reply-prose.js'
 import { sceneSourceDigest } from './scene-illustration.js'
 import { locateRegenerationSurface } from './rollback-surface.js'
-import { sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents, sessionScanState } from './session-events.js'
 import { isScopedMessages, presentMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
 import { locateUserEditFloor, locateUserInputFloor, userInputText } from './input-floor.js'
@@ -73,11 +73,7 @@ export async function synchronizeBodyEdits(session, chat, flush, persistChat) {
   if (edited.length === 0) return []
   const events = sessionEvents(session)
   const references = upgradeReferences(events)
-  const recorded = new Set()
-  for (const event of events) {
-    if (event.type === 'assistant/message' && event.data?.message?.id) recorded.add(event.data.message.id)
-    else if (event.type === 'user/message' && event.data?.id) recorded.add(event.data.id)
-  }
+  const recorded = new Set(sessionScanState(session, events).messageIds)
   const cleared = []
   let sessionDirty = false
   for (const message of edited) {
@@ -463,8 +459,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       // will keep trying (and failing) to synchronize. Accepted writes retain
       // the existing journal-first recovery path for disk/flush failures.
       if (target) {
-        const preview = agent.session.constructor.fromRestore(agent.session.id, structuredClone(sessionEvents(agent.session)), structuredClone(agent.session.header), agent.session.inheritedEventCount, 'detached')
-        await synchronizeBodyEdits(preview, { messages: [{ ...message, ...patch }] }, async () => {})
+        const preview = createDetachedSessionPreview(agent.session)
+        if (preview) await synchronizeBodyEdits(preview, { messages: [{ ...message, ...patch }] }, async () => {})
       }
       const patched = await saveLatestFloor(sessionId, chat, message, patch, target, agent, kind)
       if (patched) return patched
@@ -496,8 +492,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       // Validate on an isolated native Session before the durable Chat write, exactly
       // like the last-reply path: a rejected host event must not publish the edit.
       if (target) {
-        const preview = agent.session.constructor.fromRestore(agent.session.id, structuredClone(sessionEvents(agent.session)), structuredClone(agent.session.header), agent.session.inheritedEventCount, 'detached')
-        await synchronizeBodyEdits(preview, { messages: [{ ...message, ...patch }] }, async () => {})
+        const preview = createDetachedSessionPreview(agent.session)
+        if (preview) await synchronizeBodyEdits(preview, { messages: [{ ...message, ...patch }] }, async () => {})
       }
       const saved = await chats.update(chat.id, current => {
         idle(current, agent)
@@ -694,8 +690,8 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
       const data = { id: editId, role: 'user', content: [{ type: 'text', text }], source }
       // A rejected host event must not publish a Chat text that future requests
       // keep trying to synchronize. Validate on an isolated copy first.
-      const preview = agent.session.constructor.fromRestore(agent.session.id, structuredClone(sessionEvents(agent.session)), structuredClone(agent.session.header), agent.session.inheritedEventCount, 'detached')
-      replaceSessionSurface(preview, 'user/message', data, { start: located.seq, end: located.seq, sourceEventSeqs: [located.seq] })
+      const preview = createDetachedSessionPreview(agent.session)
+      if (preview) replaceSessionSurface(preview, 'user/message', data, { start: located.seq, end: located.seq, sourceEventSeqs: [located.seq] })
       const saved = await chats.update(chat.id, current => {
         idle(current, agent)
         const existing = userMessageForTurn(current, turn)

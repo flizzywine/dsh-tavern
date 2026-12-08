@@ -69,56 +69,32 @@ export function splitNameAliases(name) {
   return [...aliases].join(', ')
 }
 
+const EMPTY_TRAITS = {
+  feature: '', face: '', faceBack: '', bodySFW: '', bodySFWBack: '', lowerSFW: '', lowerSFWBack: '',
+  bodyNSFW: '', bodyNSFWBack: '', lowerNSFW: '', lowerNSFWBack: '', negative: '',
+}
+const makeCharacter = ({ prefix, name, match = splitNameAliases(name), note = '', traits = {}, outfits = [] }) => ({
+  id: nameId(prefix, name), enabled: true, name: String(name).trim(), match, continuity: '', note,
+  inject: {}, cards: [], outfitRefs: [], traits: { ...EMPTY_TRAITS, ...traits }, outfits,
+})
+const makeDefaultOutfit = ({ upper = '', shoes = '', accessory = '' } = {}) => ({
+  id: 'o1', name: '常服', upper, lower: '', shoes, accessory, full: '', back: '', negative: '', enabled: true, default: true,
+})
+const cardBookEntries = card => {
+  const entries = card?.characterBook?.entries ?? card?.character_book?.entries ?? card?.data?.character_book?.entries ?? []
+  return Array.isArray(entries) ? entries : []
+}
+const splitClauses = text => String(text ?? '').replace(/\s+/g, ' ').split(/[。；;！!？?]/).flatMap(s => s.split(/[，,]/)).map(p => p.trim()).filter(Boolean)
+
 /** 一个 MVU 角色对象 → definitions.characters 条目 */
 export function roleToDefinition(name, role = {}) {
-  const identity = clip(role.身份 ?? '', 120)
-  const persona = clip(role.性格 ?? '')
-  const look = clip(role.外貌 ?? '')
-  const body = clip(cleanBody(role.身体 ?? ''))
-  const wear = role.服装 && typeof role.服装 === 'object' ? role.服装 : null
-
-  const feature = [look, identity ? `身份：${identity}` : ''].filter(Boolean).join('，')
-
-  const outfit = wear ? {
-    id: 'o1',
-    name: '常服',
-    upper: clip(wear.外层 ?? ''),
-    lower: '',
-    shoes: clip(wear.鞋袜 ?? ''),
-    accessory: clip(wear.内衣 ?? ''),
-    full: '',
-    back: '',
-    negative: '',
-    enabled: true,
-    default: true,
-  } : null
-
-  return {
-    id: nameId('import', name),
-    enabled: true,
-    name: String(name).trim(),
-    match: splitNameAliases(name),
-    continuity: '',
-    note: persona,
-    inject: {},
-    cards: [],
-    outfitRefs: [],
-    traits: {
-      feature,
-      face: look,
-      faceBack: '',
-      bodySFW: body,
-      bodySFWBack: '',
-      lowerSFW: '',
-      lowerSFWBack: '',
-      bodyNSFW: '',
-      bodyNSFWBack: '',
-      lowerNSFW: '',
-      lowerNSFWBack: '',
-      negative: '',
-    },
-    outfits: outfit ? [outfit] : [],
-  }
+  const identity = clip(role.身份 ?? '', 120), persona = clip(role.性格 ?? ''), look = clip(role.外貌 ?? '')
+  const body = clip(cleanBody(role.身体 ?? '')), wear = role.服装 && typeof role.服装 === 'object' ? role.服装 : null
+  return makeCharacter({
+    prefix: 'import', name, note: persona,
+    traits: { feature: [look, identity ? `身份：${identity}` : ''].filter(Boolean).join('，'), face: look, bodySFW: body },
+    outfits: wear ? [makeDefaultOutfit({ upper: clip(wear.外层 ?? ''), shoes: clip(wear.鞋袜 ?? ''), accessory: clip(wear.内衣 ?? '') })] : [],
+  })
 }
 
 /** 从任意文本里抓 <initvar> JSON */
@@ -146,133 +122,55 @@ export function charactersFromVariables(vars) {
 
 /** 卡的世界书条目 → 角色条目（只认像人名的条目） */
 export function charactersFromCardBook(card) {
-  const entries = card?.characterBook?.entries ?? card?.character_book?.entries ?? card?.data?.character_book?.entries ?? []
-  if (!Array.isArray(entries)) return []
   const out = []
-  for (const entry of entries) {
+  for (const entry of cardBookEntries(card)) {
     const keys = Array.isArray(entry?.keys) ? entry.keys : []
     const rawName = String(entry?.comment ?? entry?.name ?? keys[0] ?? '').trim()
     const text = String(entry?.content ?? '').trim()
     if (!rawName || !text) continue
-    // 方括号/中文方括号开头的是分类条目：[机制] / [地区] / [initvar] / [mvu_update] / 【角色】
-    // 它们正文常提到外貌或穿着，会被下面的关键词过滤误判成角色。
     if (/^[\[【]/.test(rawName) && !/^[\[【]\s*角色\s*[\]】]\s*[:：]/.test(rawName)) continue
-    // 剥掉前缀，只留真名。前缀可能是嵌套的（仙界人物详情：玖柒），
-    // 所以直接取最后一个冒号后面的部分，比枚举前缀稳。
     const colonAt = Math.max(rawName.lastIndexOf('：'), rawName.lastIndexOf(':'))
     const name = (colonAt >= 0 ? rawName.slice(colonAt + 1) : rawName).trim()
-    if (!name) continue
+    if (!name || name.length > 12) continue
     if (!/外貌|外表|长相|容貌|发色|头发|身高|体型|穿着|服装|appearance|hair|wearing/i.test(text)) continue
-    // 排除「不是角色」的世界书条目：它们正文里常顺带提到外貌/穿着，会被上面那条误判成角色。
-    // 实测：卡里名为「世界观与初始设定」这类条目会被当成角色抓进来，污染生成原型。
     if (/世界观|设定|规则|系统|背景|时间线|地图|事件|列表|目录|说明|玩法|属性|面板|界面|教程|指南|须知|声明|免责|前言|序章|大纲|摘要|索引|附录|统计|数值|公式|算法|提示词|正则|脚本|变量|宏|状态栏|开场白|问候|任务|剧情|结局|选项|指令|格式|示例|模板|术语|称呼|关系|势力|组织|地点|道具|货币|等级|技能|天赋|血脉|境界|功法|修炼|职业|种族|阵营|好感|数值表/i.test(name)) continue
-    if (name.length > 12) continue
-    // 剥完前缀只剩分类词的也跳过
     if (/^(妖族|仙界|魔道|凡人|人物|角色|其他|杂项|总览|目录|关键人物)$/.test(name)) continue
-    const look = clip(text.replace(/\s+/g, ' '), 200)
-    out.push({
-      id: nameId('card', name),
-      enabled: true,
-      name,
-      match: keys.length ? keys.join(', ') : name,
-      continuity: '',
-      note: '',
-      inject: {},
-      cards: [],
-      outfitRefs: [],
-      traits: {
-        feature: look,
-        face: '',
-        faceBack: '',
-        bodySFW: '',
-        bodySFWBack: '',
-        lowerSFW: '',
-        lowerSFWBack: '',
-        bodyNSFW: '',
-        bodyNSFWBack: '',
-        lowerNSFW: '',
-        lowerNSFWBack: '',
-        negative: '',
-      },
-      outfits: [],
-    })
+    out.push(makeCharacter({ prefix: 'card', name, match: keys.length ? keys.join(', ') : name, traits: { feature: clip(text.replace(/\s+/g, ' '), 200) } }))
   }
   return out
 }
 
-// 从「世界书条目的正文」里抠人物：很多卡不写中文「姓名：」，而是 YAML 的 name:/age:/gender:，
-// 真名只存在正文里（条目标题往往只是「母后」「姐姐」这种称谓）。
 const BODY_PLACE_SUFFIX = /(厅|室|森林|城|宫|殿|塔|岛|港|联盟|协会|工坊|公司|学院|军团|王朝|帝国|战场|街区|小镇|村庄|山|河|湖|谷|洞|酒馆|教堂|神殿|祭坛|商会|公会|派系|势力|组织|家族|军营|要塞|据点|营地|广场|车站|码头|集市|公园|能量|水晶|药剂|道具|武器|装备|货币|技能|魔法|系统|规则|仪式|契约|诅咒|祝福|面纱|法则|训练|管教|惩罚|奖励|制度|体系|计划|阴谋|秘密|传闻|历史|传说)$/
 const BODY_VISUAL = /(发|瞳|眼|眉|鼻|唇|脸|皮肤|身高|罩杯|胸|腰|臀|腿|脚|身形|身材|体型|身穿|穿着|衣|裙|鞋|袜|纹身|疤痕)/
 const BODY_PLOT = /(丈夫|妻子|女儿|儿子|父亲|母亲|结婚|婚后|去世|离婚|改嫁|工作|公司|集团|俱乐部|组织|开展|暗恋|喜欢|追求|性格|三观|经历|生下|家庭|财政|事业|毕业于|政治|王权|礼法|统治|阴谋|战争)/
 
-/**
- * 从卡内世界书条目的**正文**解析角色（name:/age:/gender: 这类 YAML 键）。
- * 过滤：地名/组织后缀、占位符、信号不足（年龄/性别/外貌至少两项）。
- */
 export function charactersFromCardBookBody(card) {
-  const entries = card?.characterBook?.entries ?? card?.character_book?.entries ?? card?.data?.character_book?.entries ?? []
-  if (!Array.isArray(entries)) return []
-  const out = []
-  const seen = new Set()
-  for (const entry of entries) {
+  const out = [], seen = new Set()
+  for (const entry of cardBookEntries(card)) {
     const text = String(entry?.content ?? '')
     if (text.length < 120) continue
     const nameMatch = /(?:^|\n)\s*(?:name|姓名|名字)\s*[:：]\s*(.+)/i.exec(text)
     if (!nameMatch) continue
-    const name = nameMatch[1].split(/[，,（(]/)[0]
-      .replace(/^["'“”「」[\]【】\s]+|["'“”「」[\]【】\s]+$/g, '')
-      .trim()
-    if (!name || name.length > 12) continue
-    if (/[{}<>[\]:/\\]/.test(name)) continue
-    if (BODY_PLACE_SUFFIX.test(name)) continue
-    if (seen.has(name)) continue
-    const hasAge = /(?:^|\n)\s*(?:age|年龄)\s*[:：]/i.test(text)
-    const hasGender = /(?:^|\n)\s*(?:gender|性别)\s*[:：]/i.test(text)
-    const clauses = text.replace(/\s+/g, ' ').split(/[。；;！!？?]/).flatMap(s => s.split(/[，,]/)).map(p => p.trim()).filter(Boolean)
-    const visual = clauses.filter(p => BODY_VISUAL.test(p) && !BODY_PLOT.test(p)).join('，').slice(0, 200)
-    const signals = (hasAge ? 1 : 0) + (hasGender ? 1 : 0) + (visual ? 1 : 0)
-    if (signals < 2) continue
+    const name = nameMatch[1].split(/[，,（(]/)[0].replace(/^["'“”「」[\]【】\s]+|["'“”「」[\]【】\s]+$/g, '').trim()
+    if (!name || name.length > 12 || /[{}<>[\]:/\\]/.test(name) || BODY_PLACE_SUFFIX.test(name) || seen.has(name)) continue
+    const hasAge = /(?:^|\n)\s*(?:age|年龄)\s*[:：]/i.test(text), hasGender = /(?:^|\n)\s*(?:gender|性别)\s*[:：]/i.test(text)
+    const visual = splitClauses(text).filter(p => BODY_VISUAL.test(p) && !BODY_PLOT.test(p)).join('，').slice(0, 200)
+    if ((hasAge ? 1 : 0) + (hasGender ? 1 : 0) + (visual ? 1 : 0) < 2) continue
     let ageText = ''
     const outerAge = /外表年龄[^0-9]{0,6}(\d{1,3})\s*岁/.exec(text)
     if (outerAge) ageText = '外表年龄约' + outerAge[1] + '岁'
     else {
       const m = /(?:^|\n)\s*(?:age|年龄)\s*[:：]\s*(.+)/i.exec(text)
-      if (m) {
-        const n = /(\d{1,3})\s*岁/.exec(m[1])
-        ageText = n ? n[1] + '岁' : m[1].trim().slice(0, 24)
-      }
+      if (m) { const n = /(\d{1,3})\s*岁/.exec(m[1]); ageText = n ? n[1] + '岁' : m[1].trim().slice(0, 24) }
     }
     const alias = String(entry?.comment ?? '').replace(/\s+/g, ' ').trim()
     const aliases = [name]
     if (alias && alias !== name && alias.length <= 12 && !/[{}<>[\]]/.test(alias) && !BODY_PLACE_SUFFIX.test(alias)) aliases.push(alias)
     seen.add(name)
-    out.push({
-      id: nameId('cardbody', name),
-      enabled: true,
-      name,
-      match: aliases.join(', '),
-      continuity: '',
-      note: '',
-      inject: {},
-      cards: [],
-      outfitRefs: [],
-      traits: {
-        feature: [ageText, visual].filter(Boolean).join('，').slice(0, 400),
-        face: visual.slice(0, 200),
-        faceBack: '',
-        bodySFW: visual.slice(0, 160),
-        bodySFWBack: '',
-        lowerSFW: '',
-        lowerSFWBack: '',
-        bodyNSFW: '',
-        bodyNSFWBack: '',
-        lowerNSFW: '',
-        lowerNSFWBack: '',
-        negative: '',
-      },
-      outfits: [],
-    })
+    out.push(makeCharacter({
+      prefix: 'cardbody', name, match: aliases.join(', '),
+      traits: { feature: [ageText, visual].filter(Boolean).join('，').slice(0, 400), face: visual.slice(0, 200), bodySFW: visual.slice(0, 160) },
+    }))
   }
   return out
 }
@@ -374,86 +272,33 @@ export function charactersFromWorldbookText(text, options = {}) {
 
 const APPEARANCE_HINT = /(发|瞳|眼|眉|鼻|唇|脸|皮肤|身高|罩杯|乳|胸|腰|臀|腿|脚|身形|身材|体型|身穿|穿着|衣|裙)/
 
-/** 把一条世界书 NPC 条目变成 definitions 结构 */
 function describeFromWikiEntry(entry) {
   const name = String(entry.name ?? '').trim()
-  if (!name || name.length > 12) return null
-  // 过滤模板占位符与代码残片：<user>、{{char}}、身份: string; 之类
-  if (/[<>{}[\]:]/.test(name)) return null
-  if (/^[\x00-\x7f]+$/.test(name)) return null
+  if (!name || name.length > 12 || /[<>{}[\]:]/.test(name) || /^[\x00-\x7f]+$/.test(name)) return null
   const f = entry.fields ?? {}
-  // 代码残片/占位符条目（身份: string; 之类）直接丢弃
   if (/string|number|boolean|unknown|any\b/.test(String(f['身份关系'] ?? f['身份'] ?? ''))) return null
   const intro = String(f['简介'] ?? '').replace(/\s+/g, ' ').trim()
-  const appearanceRaw = [f['外貌'], f['身体'], f['体型'], f['服装'], intro].filter(Boolean).join('，')
-
-  // 只保留"看得见"的长相/身材片段，剔除剧情、家庭、职业经历。
-  // 按逗号逐段过滤，避免一句话里出现"性格"就把同句的发型描述一起丢掉。
   const PLOT = /(丈夫|妻子|女儿|儿子|父亲|母亲|结婚|婚后|去世|离婚|猝死|改嫁|工作|公司|集团|俱乐部|组织|开展|关系|暗恋|喜欢|追求|性格|三观|经历|生下|试管|家庭|财政|掌管|事业|毕业于)/
-  const clauses = appearanceRaw
-    .split(/[。；;！!？?]/)
-    .filter(Boolean)
-    .flatMap(sentence => sentence.split(/[，,]/))
-    .map(part => part.trim())
-    .filter(Boolean)
-  const visual = clauses
-    .filter(part => APPEARANCE_HINT.test(part) && !PLOT.test(part))
-    .join('，')
-    .slice(0, 220)
-  // 体型只挑和身材比例有关的片段，避免把发型重复写进 body
   const BODY_HINT = /(胸|腰|臀|腿|身形|身材|体型|肩|臂|背|皮肤|身高|罩杯|骨|足)/
-
+  const clauses = splitClauses([f['外貌'], f['身体'], f['体型'], f['服装'], intro].filter(Boolean).join('，'))
+  const visual = cleanBody(clauses.filter(part => APPEARANCE_HINT.test(part) && !PLOT.test(part)).join('，').slice(0, 220))
   const identity = [f['身份关系'] ?? f['身份'], f['职业']].filter(Boolean).join(' · ')
-  const age = String(f['年龄'] ?? '').match(/(\d{1,3})\s*岁/)
-  const ageText = age ? String(age[0] ?? '') : ''
-
-  const feature = [ageText, cleanBody(visual), identity ? '身份：' + identity : '']
-    .filter(Boolean).join('，').slice(0, 400)
+  const ageText = String(f['年龄'] ?? '').match(/(\d{1,3})\s*岁/)?.[0] ?? ''
+  const feature = [ageText, visual, identity ? '身份：' + identity : ''].filter(Boolean).join('，').slice(0, 400)
   const bodyText = cleanBody(clauses.filter(part => BODY_HINT.test(part) && !PLOT.test(part)).join('，')).slice(0, 160)
-
   if (!feature && !intro) return null
-
-  return {
-    id: nameId('wb', name),
-    enabled: true,
-    name,
-    match: splitNameAliases(name),
-    continuity: '',
-    note: String(f['性格'] ?? intro).slice(0, 160),
-    inject: {},
-    cards: [],
-    outfitRefs: [],
-    traits: {
-      feature,
-      face: cleanBody(visual).slice(0, 200),
-      faceBack: '',
-      bodySFW: bodyText || cleanBody(visual).slice(0, 160),
-      bodySFWBack: '',
-      lowerSFW: '',
-      lowerSFWBack: '',
-      bodyNSFW: '',
-      bodyNSFWBack: '',
-      lowerNSFW: '',
-      lowerNSFWBack: '',
-      negative: '',
-    },
-    outfits: (f['服装'] ? [{
-      id: 'o1', name: '常服', upper: String(f['服装']).slice(0, 120), lower: '', shoes: '',
-      accessory: '', full: '', back: '', negative: '', enabled: true, default: true,
-    }] : []),
-  }
+  return makeCharacter({
+    prefix: 'wb', name, note: String(f['性格'] ?? intro).slice(0, 160),
+    traits: { feature, face: visual.slice(0, 200), bodySFW: bodyText || visual.slice(0, 160) },
+    outfits: f['服装'] ? [makeDefaultOutfit({ upper: String(f['服装']).slice(0, 120) })] : [],
+  })
 }
 
-
-/** 解析模型返回的 JSON（{characters:[...]} 或 [...]）→ 人物库条目 */
 export function charactersFromExtraction(raw) {
-  const text = String(raw ?? '')
-  let data = null
-  const tryParse = value => { try { return JSON.parse(value) } catch { return null } }
-  data = tryParse(text.trim())
+  const text = String(raw ?? ''), tryParse = value => { try { return JSON.parse(value) } catch { return null } }
+  let data = tryParse(text.trim())
   if (!data) {
-    const start = text.search(/[[{]/)
-    const end = Math.max(text.lastIndexOf(']'), text.lastIndexOf('}'))
+    const start = text.search(/[[{]/), end = Math.max(text.lastIndexOf(']'), text.lastIndexOf('}'))
     if (start >= 0 && end > start) data = tryParse(text.slice(start, end + 1))
   }
   if (!data) return []
@@ -463,40 +308,14 @@ export function charactersFromExtraction(raw) {
     if (!item || typeof item !== 'object') continue
     const name = String(item.name ?? '').trim().slice(0, 12)
     if (!name) continue
-    const ageText = String(item.age ?? '').trim()
-    const ageNum = Number((ageText.match(/(\d{1,3})/) ?? [])[1])
-    const feature = clip([ageText, String(item.feature ?? '').trim(), String(item.identity ?? '')].filter(Boolean).join('，'), 400)
+    const feature = clip([String(item.age ?? '').trim(), String(item.feature ?? '').trim(), String(item.identity ?? '')].filter(Boolean).join('，'), 400)
     const body = cleanBody(String(item.body ?? '').trim()).slice(0, 160)
     if (!feature && !body) continue
-    out.push({
-      id: nameId('ai', name),
-      enabled: true,
-      name,
-      match: splitNameAliases(name),
-      continuity: '',
-      note: clip(String(item.note ?? ''), 160),
-      inject: {},
-      cards: [],
-      outfitRefs: [],
-      traits: {
-        feature,
-        face: clip(feature, 200),
-        faceBack: '',
-        bodySFW: body,
-        bodySFWBack: '',
-        lowerSFW: '',
-        lowerSFWBack: '',
-        bodyNSFW: '',
-        bodyNSFWBack: '',
-        lowerNSFW: '',
-        lowerNSFWBack: '',
-        negative: '',
-      },
-      outfits: item.outfit ? [{
-        id: 'o1', name: '常服', upper: clip(item.outfit, 120), lower: '', shoes: '',
-        accessory: '', full: '', back: '', negative: '', enabled: true, default: true,
-      }] : [],
-    })
+    out.push(makeCharacter({
+      prefix: 'ai', name, note: clip(String(item.note ?? ''), 160),
+      traits: { feature, face: clip(feature, 200), bodySFW: body },
+      outfits: item.outfit ? [makeDefaultOutfit({ upper: clip(item.outfit, 120) })] : [],
+    }))
   }
   return out
 }
@@ -611,7 +430,6 @@ export function buildMinorBatchPrompt({
     '只写角色与服装，不写剧情对白。',
     '输出格式：只输出 JSON 数组，不要解释、不要 markdown 围栏：',
     '[{"name":"林小满","match":"Lin Xiaoman","traits":{"feature":"innocent, curious","face":"black hair, twin tails, ((amber eyes)), petite, young girl","faceBack":"black hair, twin tails, nape, petite, young girl","bodySFW":"small frame, narrow shoulders, young girl","bodySFWBack":"narrow back, young girl","lowerSFW":"slim legs","lowerSFWBack":"slim legs, ankles","bodyNSFW":"flat chest, bare shoulders, collarbone","bodyNSFWBack":"smooth back, spine line","lowerNSFW":"slim thighs, knees","lowerNSFWBack":"slim thighs, hamstrings","negative":"bad hands, extra limbs"},"outfits":[{"name":"校服","upper":"white sailor blouse, red ribbon","lower":"pleated navy skirt","shoes":"black mary janes","upperBack":"white sailor collar, navy trim","lowerBack":"","negative":"","nsfw":false,"default":true},{"name":"私密居家","upper":"thin white camisole, bare shoulders","lower":"cotton underwear","shoes":"barefoot","upperBack":"thin white straps","lowerBack":"","negative":"shoes","nsfw":true,"default":false}]}]',
-    preference ? '' : '',
     preference ? '## 偏好' : '',
     preference ? String(preference) : '',
   ].filter(Boolean).join('\n')

@@ -8,7 +8,7 @@ import { VARIABLE_READ_TOOL, renderVariableRead } from './read-variables.js'
 const TOOL_NAME = /^[a-z][a-z0-9_]{2,47}$/
 export const MAX_PLUGIN_TASK_TOOL_RESULT = 20000
 const MAX_TASK_PROMPT = 100000
-const MAX_TASK_TOOLS = 8
+const MAX_TASK_TOOLS = 32
 const MAX_TOOL_CALLS_PER_TASK = 16
 const TASK_TIMEOUT_MS = 600000
 const SETTLEMENT_TASK_TIMEOUT_MS = 300000
@@ -55,7 +55,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
   // card background and world book as Tavern's own tasks, never Tavern's resident session.
   // A plugin's tool definitions, checked: name → tool.
   function checkTools(tools) {
-    if (!Array.isArray(tools) || tools.length > MAX_TASK_TOOLS) throw new Error('tools 最多 8 个')
+    if (!Array.isArray(tools) || tools.length > MAX_TASK_TOOLS) throw new Error(`tools 最多 ${MAX_TASK_TOOLS} 个`)
     const byName = new Map()
     for (const tool of tools) {
       if (!tool || typeof tool.name !== 'string' || !TOOL_NAME.test(tool.name)) throw new Error('工具名只能用小写字母、数字和下划线，以字母开头，3–48 个字符')

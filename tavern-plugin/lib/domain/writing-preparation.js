@@ -72,7 +72,7 @@ export function createWritingPreparation({ allowed, runAgent, readSources }) {
       if (!await allowed(entry.owner, gameId)) continue
       const settings = await entry.settingsForGame?.(gameId)
       if (settings?.enabled !== false && !entry.lifetime.signal.aborted) {
-        applicable.push({ ...entry, selection: settings?.selection })
+        applicable.push({ ...entry, selection: settings?.selection, keepSubmitStory: settings?.keepSubmitStory !== false })
       }
     }
     if (applicable.length > 1) throw new Error('本局有多个白手套 Agent 插件，请只启用一个')

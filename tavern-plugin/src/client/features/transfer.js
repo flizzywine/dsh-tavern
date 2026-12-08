@@ -842,7 +842,8 @@ function createTransferFeatureModule() {
 
 	function register(input) {
 		const ctx = input.ctx
-		return ctx.effect(() => ctx.betterSidebar.registerTab({
+		const regTab = typeof registerTab === "function" ? registerTab : (svc, desc) => svc.registerTab(desc)
+		return ctx.effect(() => regTab(ctx.betterSidebar, {
 			id: "dsh-tavern:transfer",
 			title: (globalThis.__dshTavernT?.("transfer.408b2790") ?? "导出与导入"),
 			order: 7,

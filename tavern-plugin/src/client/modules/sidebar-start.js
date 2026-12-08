@@ -48,20 +48,22 @@ function tavernStartIcon(id, option, size) {
 // Plugins that name the same group share one section, in sidebar order.
 function tavernStartGroups(options, pluginGroups) {
 	const list = Array.isArray(options) ? options.filter(Boolean) : [];
+	const tr = typeof tavernTranslateText === "function" ? tavernTranslateText : (s => s);
 	const claimed = new Set();
 	for (const group of TAVERN_START_GROUPS) for (const id of group[1]) claimed.add(id);
 	const groups = [];
 	for (const [title, ids] of TAVERN_START_GROUPS) {
 		const found = ids.map(id => list.find(option => option.id === id)).filter(Boolean);
-		if (found.length) groups.push([title, found]);
+		if (found.length) groups.push([tr(title), found]);
 	}
 	const shared = new Map();
 	for (const group of pluginGroups || []) {
 		const tabs = (group && group.tabs || []).filter(id => !claimed.has(id) && (claimed.add(id), true));
 		const found = tabs.map(id => list.find(option => option.id === id)).filter(Boolean);
 		if (!found.length) continue;
-		const section = shared.get(group.title);
-		if (!section) { shared.set(group.title, found); groups.push([group.title, found]); continue; }
+		const groupTitle = tr(group.title);
+		const section = shared.get(groupTitle);
+		if (!section) { shared.set(groupTitle, found); groups.push([groupTitle, found]); continue; }
 		section.push(...found);
 		section.sort((a, b) => list.indexOf(a) - list.indexOf(b));
 	}

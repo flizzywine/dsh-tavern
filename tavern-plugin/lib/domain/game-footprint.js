@@ -54,13 +54,17 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
       if (!safeName(chatId)) throw new Error('无效的游戏编号')
       const foreground = str(chat.sessionId)
       const sceneAgent = await readJson('scene-images/' + sha(chatId) + '/agent.json')
+      const retiredForeground = new Set(
+        (Array.isArray(chat.retiredForegroundSessionIds) ? chat.retiredForegroundSessionIds : [])
+          .map(str).filter(id => id && id !== foreground)
+      )
       const background = new Set([
         currentBackgroundSessionId(chat), ...referencedBackgroundSessionIds(chat),
         ...(Array.isArray(chat.backgroundHistoryIds) ? chat.backgroundHistoryIds : []),
         chat.candidates?.traceSessionId, ...(Array.isArray(chat.candidates?.traceSessionIds) ? chat.candidates.traceSessionIds : []),
         sceneAgent?.sessionId
-      ].map(str).filter(id => id && id !== foreground))
-      prepared.push({ chat, chatId, foreground, background })
+      ].map(str).filter(id => id && id !== foreground && !retiredForeground.has(id)))
+      prepared.push({ chat, chatId, foreground, retiredForeground, background })
     }
     // Ownership is per game: one id can be a parent for one save and a stray for another.
     const ownership = new Map()
@@ -74,12 +78,12 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
         if (!owned) entry.background.delete(id)
       }
     }
-    const wanted = [...new Set(prepared.flatMap(entry => [entry.foreground, ...entry.background]))].filter(safeName)
+    const wanted = [...new Set(prepared.flatMap(entry => [entry.foreground, ...entry.retiredForeground, ...entry.background]))].filter(safeName)
     const directories = new Map()
     for (const session of await nativeSessionDirectories(wanted)) if (!directories.has(session.id)) directories.set(session.id, session.path)
     return prepared.map(function (entry) {
-      const { chat, chatId, foreground, background } = entry
-      const sessionIds = [foreground, ...background].filter(Boolean)
+      const { chat, chatId, foreground, retiredForeground, background } = entry
+      const sessionIds = [foreground, ...retiredForeground, ...background].filter(Boolean)
       const items = []
       const add = (category, relative, kind = 'file') => items.push({ category, kind, path: file(relative) })
       add('product', 'scene-images/' + sha(chatId), 'dir')
@@ -183,5 +187,45 @@ export function createGameFootprint({ dataRoot, sessionsRoot = path.join(path.di
     }
     return removed
   }
-  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, processDeferredDeletions, sweepDeletedGameImages })
+  // 清理已退休的后台 Session 磁盘目录及其附属缓存文件。
+  // 若宿主内存仍加载着该 Session，改走延迟删除队列在下次启动加载前安全移除。
+  async function purgeRetiredSessions(sessionIds, { isLoaded = () => false } = {}) {
+    const candidates = [...new Set((Array.isArray(sessionIds) ? sessionIds : []).map(str).filter(safeName))]
+    if (!candidates.length) return { removed: [], deferred: [], missing: [] }
+    const sessionsPrefix = path.resolve(sessionsRoot) + path.sep
+    const directories = await nativeSessionDirectories(candidates)
+    const dirById = new Map(directories.map(entry => [entry.id, entry.path]))
+    const removed = []
+    const deferred = []
+    const missing = []
+    const deferItems = []
+    for (const id of candidates) {
+      const targetDir = dirById.get(id)
+      // 同步清理关联的小缓存/请求日志，即使原生目录已不存在也顺带收尾。
+      for (const extra of [
+        file('session-prefixes/' + id + '.json'),
+        file('model-request-sessions/' + encodeURIComponent(id) + '.json')
+      ]) {
+        try { await rm(extra, { force: true }) } catch {}
+      }
+      if (!targetDir) { missing.push(id); continue }
+      const resolved = path.resolve(targetDir)
+      if (!resolved.startsWith(sessionsPrefix)) continue
+      if (isLoaded(id)) {
+        deferItems.push({ path: resolved })
+        deferred.push(id)
+        continue
+      }
+      try {
+        await rm(resolved, { recursive: true, force: true })
+        removed.push(id)
+      } catch {
+        deferItems.push({ path: resolved })
+        deferred.push(id)
+      }
+    }
+    if (deferItems.length) await deferSessionDeletion(deferItems)
+    return { removed, deferred, missing }
+  }
+  return Object.freeze({ describe, describeMany, removeLeftovers, readSceneFiles, readSceneWorldbook, deferSessionDeletion, processDeferredDeletions, sweepDeletedGameImages, purgeRetiredSessions })
 }

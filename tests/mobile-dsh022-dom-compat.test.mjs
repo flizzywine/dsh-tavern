@@ -161,10 +161,38 @@ test('DSH 0.2.2 移动端 DOM 兼容：侧栏不被 aria-modal 压窄、顶栏�
   assert.equal(p.rowHeadWrap, 'wrap', '0.2.2 设置→模型页提供商卡片头应允许换行')
   assert.equal(p.effortWidth, 208, `0.2.2 推理等级菜单手机端应限宽 208px：${p.effortWidth}`)
   assert.equal(p.catalogWidth, 260, `模型目录面板不应被误限宽：${p.catalogWidth}`)
+  // 插件侧接管 ⋯（dsh-tavern_viewsMoreAnchor）后，默认的 5 个标签在 390px 手机上完整单行展示且不溢出
+  const fiveTabs = await phone.evaluate(() => {
+    const tl = document.getElementById('view-tablist')
+    const anchor = document.getElementById('views-more-anchor')
+    anchor.className = 'dsh-tavern_viewsMoreAnchor'
+    anchor.querySelector('button').className = 'dsh-tavern_viewsMore'
+    for (const label of ['完整上下文', '画廊', '精修']) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.setAttribute('role', 'tab')
+      b.className = 'wSkVaW_tab'
+      b.textContent = label
+      tl.appendChild(b)
+    }
+    const tablist = tl.getBoundingClientRect()
+    const more = anchor.getBoundingClientRect()
+    return {
+      scrollWidth: tl.scrollWidth,
+      clientWidth: tl.clientWidth,
+      moreLeft: Math.round(more.left),
+      moreRight: Math.round(more.right),
+      tablistRight: Math.round(tablist.right),
+      moreTop: Math.round(more.top),
+      tablistBottom: Math.round(tablist.bottom),
+    }
+  })
+  assert.ok(fiveTabs.scrollWidth <= fiveTabs.clientWidth + 1, `390px 手机端 5 个默认视图标签应完整放得下：${JSON.stringify(fiveTabs)}`)
+  assert.ok(fiveTabs.moreLeft >= fiveTabs.tablistRight - 1 && fiveTabs.moreTop < fiveTabs.tablistBottom && fiveTabs.moreRight <= 390, `5 个标签时插件接管的 ⋯ 应紧跟在同一行且不超出视口：${JSON.stringify(fiveTabs)}`)
   // 多标签溢出时，内层 tablist 横向滚动，⋯ 仍留在同一行右侧不折行
   const overflow = await phone.evaluate(() => {
     const tl = document.getElementById('view-tablist')
-    for (const label of ['完整上下文', '画廊', '精修', '世界书', '人物档案', '时间线']) {
+    for (const label of ['世界书', '人物档案', '时间线']) {
       const b = document.createElement('button')
       b.type = 'button'
       b.setAttribute('role', 'tab')

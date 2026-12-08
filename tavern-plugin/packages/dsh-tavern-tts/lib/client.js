@@ -448,6 +448,8 @@ exports.apply = function(ctx) {
     },[kinds.length,configured.map(p => p.id + '@' + p.revision + (p.check ? '+' : '')).join()])
     const save = run(async () => {
       if (!editor.label.trim()) throw new Error((globalThis.__dshTavernT?.("common.1502ce6c") ?? "请填写名称"))
+      // a new service is added with its key, the rule 测试 follows too (settings.js probe); only 自定义协议 may go without.
+      if (editor.mode === 'add' && !customKind(editor.kind) && descriptor(editor.kind)?.fields.some(f => f.secret && !editor.secrets[f.key]?.trim())) throw new Error((globalThis.__dshTavernT?.("common.1eb7b66c") ?? "缺少 API Key"))
       const secrets = typedSecrets(), saved = await call('saveService',{id:editor.id,kind:editor.kind,label:editor.label.trim(),config:editor.config,
         ...(editor.expectedRevision ? {expectedRevision:editor.expectedRevision} : {}),...(Object.keys(secrets).length ? {secrets} : {})})
       close(); setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackVoiceUi.38857f6c", { p0: saved.label }) : ('已保存「' + saved.label + '」')))

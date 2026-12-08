@@ -145,6 +145,7 @@ function tavernStoryTranscriptRows(transcript) {
 			// 开场（greeting）也是 1 号楼层：projection 的 floorNo 已经按 assistant 实际顺序编号。
 			floorNo: floorNo,
 			greeting: message.greeting === true,
+			hidden: message.tavernHidden === true || message.is_hidden === true || message.hidden === true,
 			legacyTurn: legacyTurn,
 			nativeTurn: Number.isSafeInteger(entry.nativeTurn) && entry.nativeTurn > 0 ? entry.nativeTurn : null,
 			inputTurnKey: nextReplyTurn,

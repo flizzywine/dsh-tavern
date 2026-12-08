@@ -200,6 +200,7 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
       let priorId = !ownBaseline && indexedBase ? await indexedBase.previousMvu(messageId) : -1
       for (let i=ownBaseline || indexedBase ? -1 : messageId-1;i>=0;i--) {
         const row=current.messages[i]
+        if (!row || row.placeholder === true || row.regenerationDiscarded === true || row.tavernHidden === true || row.is_hidden === true || row.hidden === true) continue
         if (hasMvuSnapshot(row.variables?.[row.swipeId || 0])) { priorId=i; break }
       }
       async function executionContext(baseline) {

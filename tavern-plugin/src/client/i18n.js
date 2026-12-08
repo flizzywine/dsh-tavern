@@ -178,17 +178,21 @@ var tavernT = function tavernT(key, fallback, params) {
 	return interpolateTavernText(text, vars);
 };
 
-let tavernZhToKeyMap = null;
+let tavernTextToKeyMap = null;
 function tavernTranslateText(text) {
 	if (typeof text !== "string" || !text) return text;
-	if (!tavernZhToKeyMap) {
-		tavernZhToKeyMap = new Map();
+	if (!tavernTextToKeyMap) {
+		tavernTextToKeyMap = new Map();
 		for (const key of Object.keys(TAVERN_LOCALE_ZH)) {
 			const val = TAVERN_LOCALE_ZH[key];
-			if (typeof val === "string" && !tavernZhToKeyMap.has(val)) tavernZhToKeyMap.set(val, key);
+			if (typeof val === "string" && val && !tavernTextToKeyMap.has(val)) tavernTextToKeyMap.set(val, key);
+		}
+		for (const key of Object.keys(TAVERN_LOCALE_EN)) {
+			const val = TAVERN_LOCALE_EN[key];
+			if (typeof val === "string" && val && !tavernTextToKeyMap.has(val)) tavernTextToKeyMap.set(val, key);
 		}
 	}
-	const key = tavernZhToKeyMap.get(text);
+	const key = tavernTextToKeyMap.get(text);
 	if (!key) return text;
 	const translated = tavernT(key);
 	return translated !== undefined ? translated : text;

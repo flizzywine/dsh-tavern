@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { repairNativeSurface, recordNativeSurfaceRepair, planNativeSurfaceRepair } from './native-surface-repair.js'
 import { reshadowRolledBackRounds } from './rollback-surface.js'
-import { reserveStoryTurns, sessionEvents } from './session-events.js'
+import { reserveStoryTurns, sessionEvents, sessionScanState } from './session-events.js'
 import { inspectStoryAlignment, nativeStoryTurns } from './story-alignment.js'
+import { uncommittedRounds } from './uncommitted-rounds.js'
 import { readRecentWindow } from './bounded-history.js'
 import { withConversationReadLane } from './conversation-read-lanes.js'
 
@@ -16,7 +17,7 @@ function str(value) {
 // acts on "the latest round" (#196): record a round the save missed, re-shadow
 // a rolled-back round the model still sees, and rewrite the native tail from the
 // save when their text drifted. The save is the truth. Never blocks the caller.
-export function createStoryReconciliation({ agentRegistry, sessionStore, chatForSession, chatSliceForSession, readWindow, updateChat, turns }) {
+export function createStoryReconciliation({ agentRegistry, sessionStore, chatForSession, chatSliceForSession, readWindow, updateChat, turns, chatBackedPlay = false }) {
   const liveSession = sessionId => sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session
   // Reconciling writes the save: never while a turn of that session runs, where
   // it would wait on the very turn it shares the template runtime with.
@@ -32,9 +33,9 @@ export function createStoryReconciliation({ agentRegistry, sessionStore, chatFor
       const kind = agentRegistry.get(sessionId)?.phase?.kind
       if (kind && kind !== 'idle') return true
       const session = liveSession(sessionId)
-      const events = session ? sessionEvents(session) : []
-      const started = events.findLastIndex(event => event?.type === 'turn/start'), ended = events.findLastIndex(event => event?.type === 'turn/end')
-      return started > ended
+      if (!session) return false
+      const scan = sessionScanState(session)
+      return scan.lastTurnStartIndex > scan.lastTurnEndIndex
     }
     if (!background && busy()) {
       const agent = agentRegistry.get(sessionId)
@@ -136,11 +137,33 @@ export function createStoryReconciliation({ agentRegistry, sessionStore, chatFor
     return { ...report, textDrift, nativeSync, aligned: report.aligned && !textDrift && nativeSync !== 'stale' }
   }
 
+  async function reconcileChatBackedStory(sessionId, session, stillIdle) {
+    const fields = ['id', '_storageRevision', 'mode', 'nativeCommits', 'suppressedDshTurns', 'regeneratedDshTurns', 'regenInProgress', 'nativeSync']
+    const head = await chatSliceForSession(sessionId, [], fields)
+    const header = head?.chat || await chatForSession(sessionId)
+    if (!header || !['story', 'script'].includes(header.mode || 'story')) return null
+    if (header.regenInProgress) {
+      return { aligned: false, state: 'regenerating', adopt: [], rolledBackVisible: [], mismatch: null, anchors: { checked: 0, lost: [] } }
+    }
+    // 游玩模式已脱离原生 session.surface：只补记崩溃漏落盘的尾部已完成轮次，
+    // 不再对旧原生 Surface 做全量文本漂移检查、锚点追溯或 reshadow。
+    const adopt = uncommittedRounds(session, header)
+    for (const round of adopt) {
+      if (!stillIdle()) {
+        return { aligned: false, state: 'ok', adopt, rolledBackVisible: [], mismatch: null, anchors: { checked: 0, lost: [] }, textDrift: false, nativeSync: '' }
+      }
+      const adopted = await turns.finalize({ sessionId, turn: round.turn, requestId: round.requestId, userText: round.userText, userContent: round.userContent, assistantText: round.assistantText, nativeAnchor: round.nativeAnchor, adopt: true })
+      if (adopted?.saved && !adopted.duplicate) console.warn('dsh-tavern: 第 ' + round.turn + ' 轮已完成但未写入存档，已补记')
+    }
+    return { aligned: true, state: 'ok', adopt: [], rolledBackVisible: [], mismatch: null, anchors: { checked: 0, lost: [] }, textDrift: false, nativeSync: '' }
+  }
+
   async function reconcileStory(sessionId, { stillIdle = () => true } = {}) {
     try {
       sessionId = str(sessionId)
       const session = sessionId && liveSession(sessionId)
       if (!session) return null
+      if (chatBackedPlay) return await reconcileChatBackedStory(sessionId, session, stillIdle)
       const input = await storyAlignmentInput(sessionId, nativeStoryTurns(session).length)
       if (!input || !['story', 'script'].includes(input.header.mode || 'story')) return null
       const report = alignStory(session, input)

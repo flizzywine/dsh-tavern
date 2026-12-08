@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto'
 import { isDeepStrictEqual } from 'node:util'
 import { computeSceneTarget } from './scene-illustration.js'
-import { sessionEvents } from './session-events.js'
+import { createDetachedSessionPreview, sessionEvents, sessionScanState } from './session-events.js'
 import { isNewPlayerInput } from './session-turn-input.js'
 import { regenerationProjection, applyRegenerationProjection, failedTurnReplayAvailability, surfaceTurnOfSeq } from './rollback-surface.js'
 import { assertPluginRegenerationTarget } from './last-round-replacement.js'
@@ -106,7 +106,12 @@ export function createPluginBodyRegeneration(deps) {
         : timeline.inspect({ chat: original }).checkpointCount ? original.timeline?.checkpoints?.at(-1) : null
       if (!checkpoint || Number(checkpoint.turn) !== Number(oldTurn)) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '找不到本轮开始前的可靠状态快照')
       const beforeChat = checkpoint.before !== undefined ? { ...clone(original), ...clone(checkpoint.before) }
-        : await chats.readRevision(chatId, checkpoint.beforeRevision)
+        : checkpoint.beforeRevision > 0
+          ? await chats.readRevision(chatId, checkpoint.beforeRevision).catch(cause => {
+              if (cause?.code === 'DSH_TAVERN_REVISION_NOT_FOUND') return undefined
+              throw cause
+            })
+          : undefined
       if (!beforeChat || beforeChat.id !== chatId) throw error('TAVERN_PLUGIN_MATERIALS_UNAVAILABLE', '本轮起点快照已不可读取')
       const card = await chats.readCard(original)
       if (!card) throw new Error('人物卡不可读取')
@@ -124,7 +129,7 @@ export function createPluginBodyRegeneration(deps) {
       delete materials.digest
       materials.digest = createHash('sha256').update(JSON.stringify(materials)).digest('hex')
       if (failedMode && textVersion !== undefined && textVersion !== materials.target?.textVersion) throw error('TAVERN_PLUGIN_STALE_VERSION', '失败输入版本已经变化')
-      const bodyTurn = failedMode ? sessionEvents(session).reduce((highest, event) => event.type === 'turn/start' ? Math.max(highest, Number(event.data?.turn) || 0) : highest, 0) + 1 : oldTurn
+      const bodyTurn = failedMode ? sessionScanState(session).lastTurn + 1 : oldTurn
       signal?.throwIfAborted()
       // Validate native replacement support before a paid request, on an isolated session.
       const projectionData = { turn: bodyTurn, step: 1, message: { id: 'tavern-plugin-regen:' + operationId, role: 'assistant',
@@ -134,10 +139,8 @@ export function createPluginBodyRegeneration(deps) {
         input: { id: 'tavern-plugin-regen-input:' + operationId, role: 'user', content: projectPlayerContent(failed.inputAttachments, failedInput), source: { kind: 'user' } } }
         : saveOnly ? { kind: 'append-round', storyTurn: bodyTurn, data: projectionData, ...(inputSeq !== undefined ? { inputSeq } : {}) }
         : regenerationProjection({ start: oldSeq, end: oldSeq, shadowedSeqs: [oldSeq] }, projectionData, operationId)
-      if (session.constructor?.fromRestore) {
-        const preview = session.constructor.fromRestore(session.id, clone(sessionEvents(session)), clone(session.header), session.inheritedEventCount, 'detached')
-        applyRegenerationProjection(preview, projection)
-      }
+      const preview = createDetachedSessionPreview(session)
+      if (preview) applyRegenerationProjection(preview, projection)
       const eventStart = sessionEvents(session).length
       // The old prose is removed with the busy marker. Only an empty streaming
       // placeholder remains until the validated replacement commits.
@@ -197,7 +200,10 @@ export function createPluginBodyRegeneration(deps) {
       const originalUser = failedMode ? { role: 'user', text: failedInput, native: true,
         ...(failed.inputAttachments?.length ? { inputAttachments: clone(failed.inputAttachments) } : {}) }
         : inputRow ? clone(inputRow) : null
-      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeChat.messages)
+      const priorOriginalMessages = !failedMode && index >= 0 ? original.messages.slice(0, index) : []
+      const hasPriorStub = priorOriginalMessages.some(row => !row || row.stub === true)
+      const beforeMessages = !hasPriorStub && priorOriginalMessages.length > 0 ? priorOriginalMessages : beforeChat.messages
+      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
         ...(hostRegex ? { bodyHostRegexApplied: true } : {}),

@@ -1326,14 +1326,17 @@ textarea.fork-status-guide-input:focus { outline: none; border-color: color-mix(
 }
 /* ---------- Floating layers stay readable on translucent skins ----------
    Dream skins make --dsw-specific-menu translucent (e.g. rose: 60% alpha) for a glass look,
-   but only a few host panels get a backdrop blur, so menus and tooltips showed the text
-   behind them. Paint the menu tint over an opaque base (Canvas follows the colour scheme)
-   and blur whatever is behind. The stage's own menus (choices, the system menu, the widget menus, a card page's title menu) are opaque in the stage tokens.
-   In-page lists that are listboxes (voice slots, a card's world books) sit on their panel and are not floating layers. */
-:is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [role="tooltip"]:not(.dsh-ctx-tip), [data-radix-popper-content-wrapper] > *, .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) {
+   but only a few host panels get a backdrop blur, so menus showed the text behind them.
+   Paint the menu tint over an opaque base (Canvas follows the colour scheme).
+   The stage's own menus (choices, the system menu, the widget menus, a card page's title menu) are opaque in the stage tokens.
+   In-page lists that are listboxes (voice slots, a card's world books) sit on their panel and are not floating layers.
+   Tooltips (host DshUi.Tooltip uses opaque dark --dsw-alias-tooltip-bg + white --dsw-alias-tooltip-label;
+   .dsh-ctx-tip is dark; .fork-help-tip-body and .dsh-polish-tip paint their own opaque Canvas base)
+   must NOT receive the light menu background-image, otherwise light mode turns them white-on-white. */
+:is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) {
   background-image: linear-gradient(var(--dsw-specific-menu, transparent), var(--dsw-specific-menu, transparent)), linear-gradient(Canvas, Canvas);
 }
-body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [role="tooltip"]:not(.dsh-ctx-tip), [data-radix-popper-content-wrapper] > *, .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) { color-scheme: dark; }
+body[data-ds-dark-theme] :is([role="menu"]:not(.fork-gal-choices, .fork-gal-menu-panel, .fork-widget-context, .fork-widget-menu-list, .fork-gal-status-menu), [role="listbox"]:not(.fork-voice-slots, .dsh-tavern-worldbook-list), [data-radix-popper-content-wrapper] > :not([role="tooltip"]), .dsh-tavern-more-menu, .dsh-tavern-prompt-panel) { color-scheme: dark; }
 /* Folding: section chevrons, folded roster cards, portrait groups */
 .fork-bubble-settings .fork-section-fold, .fork-bubble-settings .fork-card-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; margin: 0 -2px 0 -4px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--fork-ink-3); cursor: pointer; }
 .fork-bubble-settings .fork-card-fold { width: 28px; height: 28px; margin: 0; }
@@ -2687,6 +2690,10 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-card-update-request code { overflow-wrap: anywhere; font-size: 12px; margin-bottom: 8px; }
 .fork-card-update-request ul { margin: 0; padding-left: 18px; }
 .fork-card-update-removed li { padding: 2px 9px; border-radius: 999px; background: var(--fork-surface); color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
+.fork-card-update-scripts-lead { margin: 0; color: var(--fork-ink-2); }
+.fork-card-update-scripts-list { display: grid; gap: 10px; margin: 12px 0 0; padding: 0; list-style: none; }
+.fork-card-update-scripts-list li { display: grid; gap: 2px; padding: 10px 14px; border-radius: var(--fork-radius); background: var(--fork-hover); }
+.fork-card-update-scripts-list span { color: var(--fork-ink-3); font-size: var(--fork-fs-meta); overflow-wrap: anywhere; }
 .fork-card-update-done { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 18px 0 4px; text-align: center; }
 .fork-card-update-check { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--fork-accent-soft); color: var(--fork-accent); font-size: var(--fork-fs-title); }
 .fork-card-update-done strong { font-size: calc(var(--fork-fs-title) * 1.1); font-weight: 600; overflow-wrap: anywhere; }

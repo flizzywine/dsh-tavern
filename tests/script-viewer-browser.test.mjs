@@ -164,6 +164,8 @@ test('card script decoration after streaming keeps dialogue and stage controls l
   await page.addScriptTag({ content: 'window.__ModuleLoader__ = {load(spec) {window.client = spec.factory(name => modules[name] || {})}};\n' + client })
   await page.addScriptTag({ content: `(() => {
     const React = modules.react, h = React.createElement;
+    const tavernT = window.__dshTavernI18n.t;
+    window.__dshTavernI18n.setOverride('zh');
     const native = document.querySelector('#native'), layer = document.querySelector('#script-layer');
     const calls = window.calls = [], tavernPlayEvents = {emit() {}}, Spinner = () => h('span', null, 'loading');
     const PackImage = () => h('span', null, '头像');

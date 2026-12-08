@@ -27,7 +27,7 @@ function page(floors, options = {}) {
   }
   const context = vm.createContext({ window: dom.window, document: dom.window.document })
   vm.runInContext(source, context)
-  return { dom, document: dom.window.document, scope, create: context.createStoryFloorRail }
+  return { dom, document: dom.window.document, scope, create: context.createStoryFloorRail, adopt: context.adoptHostTurnRail }
 }
 
 // 一次「点」：pointerdown → pointerup（刻度以 pointerup 为准，不看浏览器合成的 click）。
@@ -106,6 +106,68 @@ test('宿主那列 turn 刻度收起来，免得两列并排', t => {
   assert.ok(document.querySelector('nav[aria-label="轮次导航"]').hasAttribute('data-dsh-tavern-rail-hidden'), '宿主刻度被收起')
   rail.dispose()
   assert.equal(document.querySelector('nav[aria-label="轮次导航"]').hasAttribute('data-dsh-tavern-rail-hidden'), false, '卸下后还原')
+})
+
+test('一层楼层都没有时宿主那列留着：卡片模式靠它跳轮次', t => {
+  const { dom, document, scope, create } = page([])
+  t.after(() => dom.window.close())
+  const hostNav = document.querySelector('nav[aria-label="轮次导航"]')
+  const rail = create(scope)
+  rail.apply()
+  assert.equal(hostNav.hasAttribute('data-dsh-tavern-rail-hidden'), false, '没画出楼层刻度就不收起宿主那列')
+  const row = document.createElement('article')
+  row.setAttribute('data-story-row', '')
+  row.setAttribute('data-floor', '1')
+  row.getBoundingClientRect = () => ({ height: 100, width: 400, top: 40, bottom: 140, left: 0, right: 400 })
+  scope.appendChild(row)
+  rail.sync()
+  assert.ok(hostNav.hasAttribute('data-dsh-tavern-rail-hidden'), '画出楼层刻度后才收起宿主那列，免得两列并排')
+  row.remove()
+  rail.sync()
+  assert.equal(hostNav.hasAttribute('data-dsh-tavern-rail-hidden'), false, '楼层下线了就把宿主那列还回去')
+  rail.dispose()
+})
+
+test('卡片会话把宿主那列 turn 刻度放回来：它本来被窄列容器查询藏掉了', t => {
+  const { dom, document, adopt } = page([])
+  t.after(() => dom.window.close())
+  const hostNav = document.querySelector('nav[aria-label="轮次导航"]')
+  hostNav.setAttribute('data-dsh-tavern-rail-hidden', '')
+  const release = adopt()
+  assert.equal(hostNav.getAttribute('data-dsh-tavern-host-turn-rail'), '', '挂上放回来的标记')
+  assert.equal(hostNav.hasAttribute('data-dsh-tavern-rail-hidden'), false, '故事会话收起过的那列也一并还回去')
+  release()
+  assert.equal(hostNav.hasAttribute('data-dsh-tavern-host-turn-rail'), false, '离开卡片会话时把标记清掉')
+})
+
+test('后台卡片会话不碰游玩会话的宿主刻度列：按 data-conversation-session 隔离', async t => {
+  const dom = new JSDOM(`<body>
+    <div data-conversation-session="card-1"><div data-conversation-scroll><nav aria-label="轮次导航"><button class="_a_mark" aria-label="跳转到第 1 轮"></button></nav></div></div>
+    <div data-conversation-session="play-1"><div data-conversation-scroll><nav aria-label="轮次导航"><button class="_b_mark" aria-label="跳转到第 1 轮"></button></nav></div></div>
+  </body>`, { pretendToBeVisual: true })
+  t.after(() => dom.window.close())
+  const context = vm.createContext({ window: dom.window, document: dom.window.document })
+  vm.runInContext(source, context)
+  const document = dom.window.document
+  const cardNav = document.querySelector('[data-conversation-session="card-1"] nav[aria-label="轮次导航"]')
+  const playNav = document.querySelector('[data-conversation-session="play-1"] nav[aria-label="轮次导航"]')
+  playNav.setAttribute('data-dsh-tavern-rail-hidden', '')
+  const release = context.adoptHostTurnRail({ sessionId: 'card-1' })
+  assert.equal(cardNav.getAttribute('data-dsh-tavern-host-turn-rail'), '', '只放回本会话那列')
+  assert.equal(playNav.hasAttribute('data-dsh-tavern-host-turn-rail'), false, '后台卡片会话不放开游玩会话')
+  // 游玩会话的 DOM 随便动一下：卡片会话的观察者也会醒，但不能碰它。
+  document.body.appendChild(document.createElement('div'))
+  await new Promise(resolve => setTimeout(resolve, 150))
+  assert.equal(playNav.hasAttribute('data-dsh-tavern-host-turn-rail'), false, 'DOM 变动后仍然不碰别的会话')
+  assert.ok(playNav.hasAttribute('data-dsh-tavern-rail-hidden'), '游玩会话那列照旧收着')
+  release()
+  assert.equal(cardNav.hasAttribute('data-dsh-tavern-host-turn-rail'), false, '卸下只清自己挂的标记')
+  assert.equal(playNav.hasAttribute('data-dsh-tavern-host-turn-rail'), false)
+})
+
+test('卡片会话靠样式放回宿主刻度列，压过宿主的窄列 display:none', () => {
+  const css = readFileSync(new URL('../tavern-plugin/lib/client-assets/tavern.css', import.meta.url), 'utf8')
+  assert.match(css, /\[data-dsh-tavern-host-turn-rail\]\s*\{[^}]*display:\s*block\s*!important/)
 })
 
 test('窄屏画紧凑刻度：贴右边，不落在页面末尾', t => {

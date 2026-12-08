@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections } from '../tavern-plugin/lib/domain/pure-writing-request.js'
+import { projectPureWritingRequest, projectWritingPreparationRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 import { createWritingPreparation } from '../tavern-plugin/lib/domain/writing-preparation.js'
 import { createWritingPreparationSources } from '../tavern-plugin/lib/domain/writing-preparation-sources.js'
 
@@ -199,4 +199,32 @@ test('白手套前台保留系统附加指令、预设原始角色、插件段�
   assert.equal(foreground.messages[1].content[0].text, '中段系统预设。')
   assert.equal(foreground.messages[2].role, 'assistant')
   assert.equal(foreground.messages[2].content[0].text, '后段预填。')
+})
+
+test('pureWritingTools and writingPreparation respect keepSubmitStory setting', async () => {
+  const tools = [{ name: 'submit_story' }, { name: 'find_worldbook' }, { name: 'load_writing_skill' }]
+  assert.deepEqual(pureWritingTools(tools).map(t => t.name), ['submit_story'])
+  assert.deepEqual(pureWritingTools(tools, { allowSubmitStory: true }).map(t => t.name), ['submit_story'])
+  assert.deepEqual(pureWritingTools(tools, { allowSubmitStory: false }), [])
+
+  const context = { system: 'sys', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] }
+  const kept = projectPureWritingRequest({ tools, toolChoice: 'any' }, { context, allowSubmitStory: true })
+  assert.deepEqual(kept.tools.map(t => t.name), ['submit_story'])
+  const stripped = projectPureWritingRequest({ tools, toolChoice: 'any' }, { context, allowSubmitStory: false })
+  assert.deepEqual(stripped.tools, [])
+  assert.equal(stripped.toolChoice, undefined)
+
+  let keepSubmitStory = true
+  const prep = createWritingPreparation({
+    allowed: async () => true,
+    runAgent: async () => ({}),
+    readSources: () => ({})
+  })
+  prep.register('dsh-tavern-pure-writer', {
+    prepare: async () => {},
+    settingsForGame: async () => ({ enabled: true, keepSubmitStory })
+  })
+  assert.equal((await prep.forGame('g1')).keepSubmitStory, true)
+  keepSubmitStory = false
+  assert.equal((await prep.forGame('g1')).keepSubmitStory, false)
 })

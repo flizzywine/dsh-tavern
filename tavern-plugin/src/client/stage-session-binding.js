@@ -20,7 +20,8 @@ function stageSessionInputs(ctx, signals){
     return {
         native:{sessions:ctx.sessions,selectedSessionId:()=>tavernMainSessionId(ctx.sessions),
             resolveChat:binding=>resolveConversationChatBinding(ctx.get('uiConversation')||ctx.get('conversation'),binding),
-            views:liveTavernView,viewPaths:['chatId','mode','card','replyProjections','regeneratedDshTurns','suppressedDshTurns','latestAssistantTurn','historyWindow'].map(key=>[key]).concat([['tavernHelper','lifecycleRevision']]),
+            views:liveTavernView,viewPaths:['chatId','mode','card','replyProjections','regeneratedDshTurns','suppressedDshTurns','latestAssistantTurn','historyWindow','foregroundError','failedTailTurn','streamingStoryTurn'].map(key=>[key]).concat([['tavernHelper','lifecycleRevision']]),
+            readOlderHistory:(id,from)=>requestOlderHistory(id,from),
             coordination:tavernCoordination,settings:bubbleStore,storyTurn:tavernStoryTurnForDshTurn,projectionForTurn:tavernProjectionForTurn,superseded:galIsSuperseded},
         io:{presentation:args=>rpc('getAssetPackPresentation',args,args.sessionId),direction:args=>rpc('getStageDirection',args,args.sessionId),body:args=>rpc('getRoundBody',args,args.sessionId),
             probe:(method,args,signal)=>rpc(method,args,args.sessionId,{signal}),

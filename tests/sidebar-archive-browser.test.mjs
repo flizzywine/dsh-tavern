@@ -109,7 +109,11 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
   })
   const row = title => page.locator('.dsh-tavern-side-row').filter({ hasText: title })
   const rowAction = name => page.getByRole('menu', { name: '对话操作' }).getByRole('menuitem', { name, exact: true })
-  const menu = title => row(title).getByRole('button', { name: '对话操作' }).click()
+  const menu = async title => {
+    const target = row(title)
+    await target.hover()
+    await target.getByRole('button', { name: '对话操作' }).click()
+  }
   const archiveToggle = page.locator('.dsh-tavern-side-list').getByRole('button', { name: /^已归档/ })
   await page.getByRole('button', { name: /^测试卡/ }).click()
   await row('普通存档').waitFor()
@@ -401,8 +405,12 @@ test('纸感主题下长预览的三点菜单不遮住按钮，点击外部或 E
   await sidebar.getByRole('button', { name: '展开预览：长预览' }).press('Enter')
   const trigger = sidebar.getByRole('button', { name: '对话操作' })
   const popup = page.getByRole('menu', { name: '对话操作' })
-  await trigger.click()
-  await popup.waitFor()
+  const openMenu = async () => {
+    await sidebar.locator('.dsh-tavern-side-row').hover()
+    await trigger.click()
+    await popup.waitFor()
+  }
+  await openMenu()
   assert.deepEqual(await popup.getByRole('menuitem').allTextContents(), ['重命名', '存档救援', '彻底删除'])
   assert.ok((await popup.boundingBox()).width <= 112)
   const triggerHit = await trigger.evaluate(button => {
@@ -415,13 +423,11 @@ test('纸感主题下长预览的三点菜单不遮住按钮，点击外部或 E
   await trigger.click()
   await popup.waitFor({ state: 'detached' })
 
-  await trigger.click()
-  await popup.waitFor()
+  await openMenu()
   await page.mouse.click(500, 100)
   await popup.waitFor({ state: 'detached' })
 
-  await trigger.click()
-  await popup.waitFor()
+  await openMenu()
   await page.keyboard.press('Escape')
   await popup.waitFor({ state: 'detached' })
   assert.equal(await trigger.evaluate(button => document.activeElement === button), true)

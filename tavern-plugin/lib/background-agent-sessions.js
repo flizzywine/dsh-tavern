@@ -1,4 +1,5 @@
 import { appendSessionEvent, matchesEventType, sessionEvents } from './domain/session-events.js'
+import { extractBackgroundCarryover, seedRotatedBackgroundSession, shouldRotateBackgroundSession } from './domain/background-session-rotation.js'
 import { LEGACY_BACKGROUND_PROVIDER, STAGE_DIRECTOR_DESCRIPTOR, WRITING_PREPARATION_DESCRIPTOR, WRITING_PREPARATION_PROVIDER, subagentDescriptor } from './domain/background-descriptors.js'
 import { randomUUID } from 'node:crypto'
 import { maximumBackgroundTokens, traceError } from './background-agent-task.js'
@@ -107,6 +108,11 @@ export function createBackgroundAgentSessions(options, task) {
   const now = typeof options.now === 'function' ? options.now : Date.now
   const idleMs = Number.isSafeInteger(options.residentIdleMs) && options.residentIdleMs > 0 ? options.residentIdleMs : 5 * 60 * 1000
   const maxResidents = Number.isSafeInteger(options.maxResidentSessions) && options.maxResidentSessions > 0 ? options.maxResidentSessions : 8
+  const rotationOptions = {
+    ...(options.maxBackgroundSessionEvents !== undefined ? { maxEvents: options.maxBackgroundSessionEvents } : {}),
+    ...(options.compactBackgroundRotationEvents !== undefined ? { compactThreshold: options.compactBackgroundRotationEvents } : {}),
+    ...(options.rotationCarryoverMaxMessages !== undefined ? { maxMessages: options.rotationCarryoverMaxMessages } : {})
+  }
   const releasing = new Map()
   let reapTimer, reaping, stopped = false
 
@@ -348,6 +354,67 @@ export function createBackgroundAgentSessions(options, task) {
         residentSessionByParent.set(key, traceSessionId)
       }
     }
+    let taskInput = input
+    // 常驻后台轨迹过长或已完成压缩且累积过多旧事件时，物理换轨到全新短 Session，
+    // 迁移当前模型可见的有效 Surface 并退休释放旧句柄，避免单条 JSONL 无限增长。
+    if (persistent && !startOver && !conversation && input.undoLastTask !== true
+      && handle?.agent?.session && shouldRotateBackgroundSession(handle.agent.session, rotationOptions)) {
+      const oldTraceSessionId = traceSessionId
+      const oldHandle = handle
+      const oldSession = oldHandle.agent.session
+      const nextTraceSessionId = makeId()
+      const nextState = { input: runtimeInput, ctx: null, readCapability }
+      let nextHandle
+      try {
+        const carryover = extractBackgroundCarryover(oldSession, {
+          boundary: input.rewindTo,
+          formatVersion: input.rewindFormatVersion || 4,
+          ...(rotationOptions.maxMessages !== undefined ? { maxMessages: rotationOptions.maxMessages } : {})
+        })
+        const meta = {
+          parentSession: parent.id,
+          origin: 'subagent',
+          delegationDepth: Number.isSafeInteger(parentDepth) && parentDepth >= 0 ? parentDepth + 1 : 1,
+          ...(agentPreset === '' ? {} : { agentPreset })
+        }
+        const cwd = str(parent.session.header && parent.session.header.cwd)
+        if (cwd !== '') meta.cwd = cwd
+        nextHandle = await agents.create({
+          sessionId: nextTraceSessionId,
+          meta,
+          agentOptions,
+          setup: task.setup(nextState, descriptor, false)
+        })
+        appendSessionEvent(nextHandle.agent.session, 'subagent/descriptor', descriptor)
+        seedRotatedBackgroundSession(nextHandle.agent.session, nextHandle.agent, carryover)
+        catalogChild(parent, nextHandle.agent.session, descriptor)
+        const nextResident = { handle: nextHandle, state: nextState, parentSessionId: str(input.sessionId), key, queueKey: queueKey(input), lastUsedAt: now() }
+        residentHandles.set(nextTraceSessionId, nextResident)
+        residentSessionByParent.set(key, nextTraceSessionId)
+        abandonedSessions.add(oldTraceSessionId)
+        residentHandles.delete(oldTraceSessionId)
+        requestContexts.delete(oldTraceSessionId)
+        requestSessions.delete(oldTraceSessionId)
+        try { await options.retirement?.retire(oldTraceSessionId, str(input.sessionId)) }
+        catch (retireError) { console.warn('dsh-tavern: 换轨退休旧后台会话状态保存失败', oldTraceSessionId, retireError) }
+        void Promise.resolve().then(async () => {
+          try { await options.flushSession?.(oldSession) }
+          finally { await oldHandle.dispose() }
+          options.onRetired?.(oldTraceSessionId, str(input.sessionId))
+          await options.retirement?.prune?.(str(input.sessionId))
+        }).catch(disposeError => console.warn('dsh-tavern: 换轨释放旧后台会话失败', oldTraceSessionId, disposeError))
+        handle = nextHandle
+        state = nextState
+        traceSessionId = nextTraceSessionId
+        resident = nextResident
+        if (input.rewindTo !== undefined) taskInput = { ...input, rewindTo: undefined }
+      } catch (rotationError) {
+        console.warn('dsh-tavern: 后台会话换轨失败，继续使用原会话', oldTraceSessionId, rotationError?.message || rotationError)
+        if (nextHandle) {
+          try { await nextHandle.dispose() } catch {}
+        }
+      }
+    }
     if ((state.readCapability?.key ?? null) !== (readCapability?.key ?? null)) {
       state.sharedRequest = null
       state.sharedAnchor = null
@@ -383,7 +450,7 @@ export function createBackgroundAgentSessions(options, task) {
     input.runRecord?.bind(traceSessionId)
     try {
       const result = await task.execute({ agent: handle.agent, state, traceSessionId, persistent }, {
-        ...input,
+        ...taskInput,
         async onSharedContextUnavailable() {
           // Anchor resolution can revoke an optional binding after setup froze its tools.
           state.sharedRequest = null
@@ -424,7 +491,10 @@ export function createBackgroundAgentSessions(options, task) {
           try { await options.flushSession?.(handle.agent.session) }
           finally { await handle.dispose() }
           // Released: listings now leave it out, so the page may reload its session list.
-          if (persistent) options.onRetired?.(traceSessionId, str(input.sessionId))
+          if (persistent) {
+            options.onRetired?.(traceSessionId, str(input.sessionId))
+            await options.retirement?.prune?.(str(input.sessionId))
+          }
         }).catch(error => console.warn('dsh-tavern: 退休后台会话释放失败', traceSessionId, error))
       } else if (conversation && !conversation.closed) {
         // The next run of this conversation continues the same native session.

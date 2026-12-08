@@ -1814,11 +1814,13 @@ function GalStage(props) {
         const hud = list.filter(entry => entry.hud);
         return [hud.length ? h("span", { key: "hud-line", className: "fork-gal-hud-line" }, hud.map(node)) : null, ...list.filter(entry => !entry.hud).map(node)];
     }
-    // the folded quick menu's one top-right control - 「菜单」 capsule or ≡ orb.
+    // the folded quick menu's one top-right control - 「菜单」 capsule or ≡ orb. A game's whole-stage screen on a phone takes the
+    // 44 px ≡ orb whatever the skin folds to: a 「菜单」 capsule pushes its top bar onto a second row over the game's own screen.
     function menuFoldButton() {
-        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": menuFold, "data-action": "menu", title: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
+        const kind = leaseFull && narrow ? "orb" : menuFold;
+        return h("button", { key: "menu-fold", type: "button", className: "fork-gal-menu-fold", "data-kind": kind, "data-action": "menu", title: (globalThis.__dshTavernT?.("common.ba067d31") ?? "菜单（Esc）"), "aria-label": (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
             onClick: event => { event.stopPropagation(); openMenu(false); } },
-            menuFold === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))]);
+            kind === "orb" ? h(Icon, { name: "menu", size: 20 }) : [h("i", { key: "arrow", className: "fork-gal-menu-fold-arrow", "aria-hidden": true }), h("span", { key: "label" }, (globalThis.__dshTavernT?.("common.70824562") ?? "菜单"))]);
     }
     // ≡ opens the system menu; its own Enter / Space (keyboard focus) never also turns the page -
     // the stage's key guard leaves them to the button (galKeyboardFocus).

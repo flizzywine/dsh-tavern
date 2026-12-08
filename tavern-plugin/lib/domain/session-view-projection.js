@@ -1,6 +1,6 @@
 import { replyBody } from './round-body.js'
 import { worldBookDisplayName } from './worldbook-resource.js'
-import { planTranscriptWindow } from './transcript-row-plan.js'
+import { planTranscriptWindow, repairCardFloorTurns } from './transcript-row-plan.js'
 import { createInputFieldsProjection } from './input-fields-projection.js'
 import { createScopedMessages } from './scoped-messages.js'
 import { createSessionStateView, settlementTurn } from './chat-session-state.js'
@@ -553,7 +553,7 @@ export function createSessionViewProjection({
   function transcriptPlanFields(chat, evidence, replacing, keepInput) {
     // 游玩模式主聊天区已完全由 Tavern Story Transcript 接管，下线 transcript-row-plan。
     if (isPlayChat(chat)) return { transcriptTurns: null, transcriptFrom: null }
-    const messages = chat.messages
+    const messages = (chat.mode || 'story') === 'card' ? repairCardFloorTurns(chat.messages, chat.nativeCommits) : chat.messages
     if (!evidence?.loaded || !messages || !Number.isSafeInteger(messages.length)) return { transcriptTurns: null, transcriptFrom: null }
     const floors = new Array(messages.length)
     for (let index = 0; index < messages.length; index++) floors[index] = messages[index]

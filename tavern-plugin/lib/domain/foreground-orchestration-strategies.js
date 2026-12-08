@@ -30,6 +30,7 @@ import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
 import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
 import { canonicalTavernSkillName } from './tavern-skills.js'
@@ -434,9 +435,13 @@ export function createNativePlayOrchestrationStrategy(options) {
       const current = input.chat
       if (!current || !Array.isArray(current.messages)) return current
       const boundary = resolveHistoryCompactionBoundary({ chat: current, session: payload.agent?.session })
-      const startIndex = Math.max(0, Math.min(current.messages.length, boundary.startIndex))
-      const hasStub = current.messages.slice(startIndex).some(row => row?.stub)
-      if (!hasStub || typeof options.readRequestHistoryChat !== 'function') return current
+      const needsFullAnchorScan = boundary.cutIndex < 0 && Boolean(boundary.summaryMessage)
+      const startIndex = needsFullAnchorScan
+        ? 0
+        : Math.max(0, Math.min(current.messages.length, boundary.startIndex))
+      if (!hasUnloadedMessages(current.messages, startIndex) || typeof options.readRequestHistoryChat !== 'function') {
+        return current
+      }
       try {
         const loaded = await options.readRequestHistoryChat(sessionId, current, payload.agent?.session, startIndex)
         return loaded || current
@@ -457,7 +462,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       if (prepared?.duplicate) throw new Error('该消息已由酒馆处理，请勿重复发送')
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
-      const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session), frame)
+      const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session, '', authoritativeChat), frame)
       const appendText = str(options.systemAppend?.()).trim()
       const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [
@@ -599,14 +604,15 @@ export function createNativePlayOrchestrationStrategy(options) {
       throw error
     }
     options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
-    let projected = projectPureWritingRequest(request, { context, injection, frame })
+    const allowSubmitStory = staged.pureWriter.keepSubmitStory !== false
+    let projected = projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory })
     const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
     if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
     const passbackMessages = projectDeepSeekThinkingPassback(projected.messages, projected)
     if (passbackMessages !== projected.messages) projected = Object.assign({}, projected, { messages: passbackMessages })
     const thinkingMessages = projectAnthropicPriorThinking(projected.messages)
     if (thinkingMessages !== projected.messages) projected = Object.assign({}, projected, { messages: thinkingMessages })
-    if (staged.storyOutputToolCall === true && projected.tools?.some(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)) {
+    if (allowSubmitStory && staged.storyOutputToolCall === true && projected.tools?.some(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)) {
       const submitPrompt = staged.storyToolThinking === true
         ? STORY_SUBMIT_PROMPT_STRICT.replace('</output_method>', STORY_SUBMIT_THINK_NOTE + '\n</output_method>')
         : STORY_SUBMIT_PROMPT_STRICT
@@ -812,7 +818,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       ...assembly,
       sections: pureWritingFixedSections(input.fixedSystemSections || []),
       contexts: [],
-      tools: pureWritingTools(input.toolDefinitions ?? assembly.tools)
+      tools: pureWritingTools(input.toolDefinitions ?? assembly.tools, { allowSubmitStory: input.pureWriter.keepSubmitStory !== false })
     })
     const mode = await options.modeFor(input.sessionId)
     const visible = new Set(await options.visibleTools(input.sessionId))

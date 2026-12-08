@@ -322,13 +322,17 @@ function previousChoicesForSameReply(chat, messageId) {
   return out
 }
 
+function isHiddenHistoryMessage(message) {
+  return message?.tavernHidden === true || message?.is_hidden === true || message?.hidden === true
+}
+
 function buildMessages(chat, card, selection, now, limit = 3, { includeUser = false } = {}) {
   const history = chat.messages || []
   const maxAssistants = Math.max(1, Number(limit) || 3)
   const assistantIndices = []
   for (let index = history.length - 1; index >= 0 && assistantIndices.length < maxAssistants; index--) {
     const message = history[index]
-    if (message?.role !== 'assistant') continue
+    if (message?.role !== 'assistant' || isHiddenHistoryMessage(message)) continue
     const text = messageText(message, card, chat)
     if (text !== '') assistantIndices.unshift({ index, text })
   }
@@ -337,7 +341,9 @@ function buildMessages(chat, card, selection, now, limit = 3, { includeUser = fa
     let start = assistantIndices[0].index
     // 包含最早入选正文之前紧邻的玩家输入，帮助模型识别前几轮已经尝试过的方向。
     for (let index = start - 1; index >= 0; index--) {
-      const role = history[index]?.role
+      const candidate = history[index]
+      if (isHiddenHistoryMessage(candidate)) continue
+      const role = candidate?.role
       if (role === 'assistant') break
       if (role === 'user') {
         start = index
@@ -348,6 +354,7 @@ function buildMessages(chat, card, selection, now, limit = 3, { includeUser = fa
     const end = assistantIndices[assistantIndices.length - 1].index
     for (let index = start; index <= end; index++) {
       const message = history[index]
+      if (isHiddenHistoryMessage(message)) continue
       if (message?.role === 'assistant') {
         const text = assistantByIndex.get(index)
         if (text) source.push({ role: 'assistant', text })
@@ -458,8 +465,13 @@ export function extractForegroundStoryChoices(rawText, { card, chat, expanded, l
 
 export const CANDIDATE_SUBMIT_TOOL_NAME = 'candidate_submit_choices'
 
+// The submission keeps its own attempts outside the round's lookup budget: reading the script never locks out the call
+// that saves the choices.
+const CANDIDATE_SUBMIT_ATTEMPTS = 5
+
 export const CANDIDATE_SUBMIT_TOOL = Object.freeze({
   name: CANDIDATE_SUBMIT_TOOL_NAME,
+  countsTowardLimit: false,
   description: '提交本轮候选项。自由故事提交 actors（按焦点对手戏角色优先排列的在场角色行动分组，含第一人称「我」或第三人称角色名）、event（1 条当前场景突发互动/事件）、scene（1 条场景切换），以及 featured（2–4 条由不同角色及可选事件/场景融合顺写而成的精简连贯精选调度）；剧本模式只提交 1 项变化，填入 actions 或 scene，另一项留空。',
   parameters: Object.freeze({
     type: 'object',
@@ -507,6 +519,7 @@ export const CANDIDATE_SUBMIT_TOOL = Object.freeze({
 
 const COMPACT_CANDIDATE_SUBMIT_TOOL = Object.freeze({
   name: CANDIDATE_SUBMIT_TOOL_NAME,
+  countsTowardLimit: false,
   description: '提交本轮少量候选。actions 填 4 条行动，scene 填 1 条场景切换。',
   parameters: {
     type: 'object',
@@ -668,9 +681,11 @@ export function createCandidateGenerator(options) {
     }
     let submittedChoices = null
     let submissionError = null
+    let submitAttempts = 0
     let pointedPosition
     async function onToolCall(call) {
       if (call && call.name === CANDIDATE_SUBMIT_TOOL_NAME) {
+        if (++submitAttempts > CANDIDATE_SUBMIT_ATTEMPTS) return JSON.stringify({ ok: false, retryable: false, error: '候选已提交 ' + CANDIDATE_SUBMIT_ATTEMPTS + ' 次仍未通过，本轮结束。' })
         try {
           const args = call.arguments !== null && typeof call.arguments === 'object' ? call.arguments : parseJsonLenient(call.arguments)
           submittedChoices = parseSubmittedChoices(args, { card, chat, scriptMode, expanded, logger })
@@ -728,7 +743,7 @@ export function createCandidateGenerator(options) {
         run = await model.runCandidate(Object.assign({}, callOptions, {
           tools: scriptMode ? [SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL, submitTool] : [submitTool],
           onToolCall,
-          maxToolCalls: scriptMode ? 15 : 10,
+          ...(scriptMode ? { maxToolCalls: 15 } : {}),
           stopToolsWhen: function () { return submittedChoices !== null },
           acceptWithoutText: function () { return submittedChoices !== null }
         }))

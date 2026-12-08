@@ -91,6 +91,7 @@ function committedRounds(chat) {
   let inferredTurn = 1
   for (const message of Array.isArray(chat && chat.messages) ? chat.messages : []) {
     if (message === null || typeof message !== 'object') continue
+    if (message.tavernHidden === true || message.is_hidden === true || message.hidden === true) continue
     if (message.role === 'user') {
       const text = str(message.text).trim()
       if (text !== '') pendingUsers.push({ role: 'user', text })

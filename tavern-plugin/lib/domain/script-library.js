@@ -69,8 +69,12 @@ export function createScriptLibrary({ fileResources, readScript }) {
   }
   async function listSources() {
     const sources = await Promise.all((await listSourceTitles()).map(async ({ path, title }) => {
-      const source = await readSource(path)
-      return source && { path, title, sourceChars: source.sourceChars, chunkCount: source.chunks.length, chapterCount: scriptChapters(source).length }
+      try {
+        const source = await readSource(path)
+        return source && { path, title, sourceChars: source.sourceChars, chunkCount: source.chunks.length, chapterCount: scriptChapters(source).length }
+      } catch (error) {
+        return { path, title, sourceChars: 0, chunkCount: 0, chapterCount: 0, readError: error?.message || String(error) }
+      }
     }))
     return sources.filter(Boolean)
   }

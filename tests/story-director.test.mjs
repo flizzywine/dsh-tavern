@@ -542,3 +542,41 @@ test('侧边导演集成人物设计工具：支持查询、保存、删除，�
   assert.equal(deleted.turns.at(-1).reply, '已删除人物档案：沈砚舟。')
   assert.deepEqual(deleted.turns.at(-1).removedCharacters, ['沈砚舟'])
 })
+
+test('长存档新开或重开对话时收束未读正文并提示按需召回，总上下文不超限', async () => {
+  const totalTurns = 700
+  const history = Array.from({ length: totalTurns }, (_, index) => {
+    const turn = index + 1
+    return {
+      turn,
+      input: `第 ${turn} 轮玩家行动：` + '推进调查并观察四周动静。'.repeat(12),
+      text: `第 ${turn} 轮正文开头。` + '长篇剧情描写。'.repeat(260) + `第 ${turn} 轮正文结尾。`
+    }
+  })
+  const f = fixture({
+    history: ({ from, to }) => history.filter(row => row.turn >= from && row.turn <= to)
+  })
+  f.move(totalTurns)
+  await f.ask('long-save-open', '现在剧情推进到哪了？')
+  const firstContext = f.requests.at(-1).context
+  assert.ok(firstContext.length <= 80000, `期望 context 不超过 80000 字，实际 ${firstContext.length}`)
+  assert.match(firstContext, /更早的未读正文（第 1 至第 \d+ 轮，共 \d+ 轮）因篇幅限制已省略，需要查阅时请用 tavern_recall_history/)
+  assert.match(firstContext, /第 700 轮/)
+  assert.match(firstContext, /第 700 轮正文开头。/)
+  assert.match(firstContext, /第 700 轮正文结尾。/)
+  assert.doesNotMatch(firstContext, /第 1 轮正文开头。/)
+
+  const reset = await f.call('reset')
+  const heavyQueue = Array.from({ length: 24 }, (_, idx) => `队列${idx + 1}: ` + '&<>'.repeat(500))
+  await f.call('set-queue', { items: heavyQueue })
+  history[totalTurns - 1] = {
+    turn: totalTurns,
+    input: '&<>'.repeat(130),
+    text: '&<>'.repeat(2500)
+  }
+  await f.call('send', { requestId: 'long-save-reopen', question: '重开后再看一眼。', conversationId: reset.conversationId })
+  const reopenedContext = f.requests.at(-1).context
+  assert.ok(reopenedContext.length <= 80000, `期望重开后 context 不超过 80000 字，实际 ${reopenedContext.length}`)
+  assert.match(reopenedContext, /第 700 轮/)
+  assert.match(reopenedContext, /请用 get_guide 查看完整待用队列/)
+})

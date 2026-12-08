@@ -41,6 +41,64 @@ test('White Glove finishes with an ordinary reply after the last lookup uses the
   } finally { await runner.dispose() }
 })
 
+// Rule lookups that ran the round's budget out (a model retrying a refused action) never lock out the submission that
+// saves the variables: it keeps its own attempts, outside the budget.
+test('settlement: with the lookup budget spent the variable submission still goes through', async () => {
+  const { MVU_SUBMIT_UPDATE_TOOL } = await import('../tavern-plugin/lib/domain/mvu-background-settlement.js')
+  const lookup = { name: 'tavern_check', parameters: { type: 'object' } }
+  const registered = new Map(), results = [], calls = []
+  let work = Promise.resolve(), submitted = false
+  const session = { id: 'settle-budget', events: [], append(type, data) { this.events.push({ type, data }) } }
+  const runner = createBackgroundAgentRunner({ id: () => session.id, backgroundTools: [lookup, MVU_SUBMIT_UPDATE_TOOL], agents: {
+    get: () => ({ id: 'parent', session: { header: {} } }),
+    async create(options) {
+      await options.setup({ systemPrompt: { section() {}, suppressRuntimeContext() {} }, on() {},
+        tools: { restrict() {}, register(tool) { registered.set(tool.name, tool); return () => registered.delete(tool.name) } } })
+      return { agent: { session, followup() { work = (async () => {
+        for (let index = 0; index < 4; index++) results.push(await registered.get('tavern_check').execute({}))
+        results.push(await registered.get('mvu_submit_update').execute({ operations: [] }))
+        session.append('assistant/message', { message: { content: [{ type: 'text', text: '完成' }] } })
+      })() }, async whenIdle() { await work } }, async dispose() {} }
+    }
+  } })
+  try {
+    await runner.run({ sessionId: 'parent', persistent: true, task: 'settlement', selection: { provider: 'test', model: 'test' }, messages: [],
+      tools: [lookup, MVU_SUBMIT_UPDATE_TOOL], maxToolCalls: 3, toolLimitMessage: '查询已用完',
+      stopToolsWhen: () => submitted, acceptWithoutText: () => submitted,
+      onToolCall: async call => { calls.push(call.name); if (call.name === 'mvu_submit_update') submitted = true; return JSON.stringify({ ok: true }) } })
+    assert.match(results[3], /查询已用完/)
+    assert.deepEqual(calls, ['tavern_check', 'tavern_check', 'tavern_check', 'mvu_submit_update'])
+  } finally { await runner.dispose() }
+})
+
+test('a task whose budget closes its tools keeps the submission outside the budget', async () => {
+  const registered = new Map()
+  const session = { id: 'own-prefix-budget', events: [], append(type, data) { this.events.push({ type, data }) } }
+  let work, saved = null
+  const runner = createBackgroundAgentRunner({ id: () => session.id, agents: {
+    get: () => ({ session: { header: {} } }),
+    async create(options) {
+      await options.setup({ systemPrompt: { section() {}, suppressRuntimeContext() {} }, on() {},
+        tools: { restrict() {}, register(tool) { registered.set(tool.name, tool); return () => registered.delete(tool.name) } } })
+      return { agent: { session, followup() { work = (async () => {
+        await registered.get('find_worldbook').execute({})
+        await registered.get('find_worldbook').execute({})
+        assert.equal(registered.has('find_worldbook'), false, 'the budget closes the lookups')
+        await registered.get('save_result').execute({ text: '门开着' })
+        assert.equal(registered.size, 0)
+        session.append('turn/end', { reason: { kind: 'completed' } })
+      })() }, async whenIdle() { await work } }, async dispose() {} }
+    }
+  } })
+  try {
+    await runner.run({ task: 'plugin', sessionId: 'parent', selection: { provider: 'fixture', model: 'fixture' }, ownPrefix: true, system: '资料', taskText: '查询', maxToolCalls: 2,
+      tools: [{ name: 'find_worldbook', parameters: { type: 'object' } }, { name: 'save_result', parameters: { type: 'object' }, countsTowardLimit: false }],
+      stopToolsWhen: () => saved !== null, acceptWithoutText: () => saved !== null,
+      onToolCall: call => { if (call.name === 'save_result') saved = call.arguments.text; return '{}' } })
+    assert.equal(saved, '门开着')
+  } finally { await runner.dispose() }
+})
+
 test('candidate and settlement reject terminal failure even after text and a tool submission', async () => {
   for (const task of ['candidate','settlement']) for (const reason of [{kind:'error',error:{message:'transport failed'}},{kind:'aborted',reason:{kind:'user'}}]) {
     const registered = new Map()

@@ -112,7 +112,10 @@ function cardPageScrollbars(style) {
 // first), and the host's close request reaches the page's onCloseRequest listeners.
 function cardPagePrelude(token, page, snapshot, shortcut, scrollbars, owned) {
     const json = value => JSON.stringify(value).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-    return '<style data-dsh-card-page>' + scrollbars + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',next=1,pending=Object.create(null),listeners=new Set(),closers=new Set(),pickers=new Set(),assets=new Map();'
+    // On a touch screen a text field in the page is 16px: iOS zooms the whole page in when the player taps a smaller one and
+    // never zooms back (the phone access page holds the host's own fields at 16px; its rule does not reach a card page's frame).
+    const touchFields = '@media (pointer: coarse){input,textarea,select,[contenteditable]:not([contenteditable="false"]){font-size:16px!important}}';
+    return '<style data-dsh-card-page>' + scrollbars + touchFields + '</style><script data-dsh-card-page>(function(){var token=' + json(token) + ',page=' + json(page) + ',data=' + json(snapshot) + ',next=1,pending=Object.create(null),listeners=new Set(),closers=new Set(),pickers=new Set(),assets=new Map();'
         + 'function copy(v){return JSON.parse(JSON.stringify(v));}'
         + 'function call(method,args){return new Promise(function(resolve,reject){var id="p"+(next++);pending[id]={resolve:resolve,reject:reject};parent.postMessage({type:"dsh-card-page-call",token:token,requestId:id,method:method,args:args||{}},"*");});}'
         + 'addEventListener("message",function(event){var d=event.data;if(event.source!==parent||!d||d.token!==token)return;'

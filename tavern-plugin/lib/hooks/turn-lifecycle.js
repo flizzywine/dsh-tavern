@@ -1,7 +1,7 @@
 import { createHostToolPolicy } from '../host/tools.js'
 import { randomUUID } from 'node:crypto'
 import { assistantResultForTurn } from '../domain/session-turn-result.js'
-import { inputEventForTurn } from '../domain/session-turn-input.js'
+import { inputEventForTurn, turnStartIndex } from '../domain/session-turn-input.js'
 import { roundAnchor } from '../domain/round-anchor.js'
 import { inputAttachments } from '../domain/player-input-content.js'
 import { prependSystemInstruction } from '../domain/system-append.js'
@@ -36,7 +36,11 @@ export function recoveredSubmissionBody(session, turn) {
   const consider = text => {
     if (typeof text === 'string' && text.length > best.length) best = text
   }
-  for (const event of sessionEvents(session)) {
+  const events = sessionEvents(session)
+  const start = turnStartIndex(events, turn)
+  for (let i = start >= 0 ? start + 1 : 0; i < events.length; i++) {
+    const event = events[i]
+    if (start >= 0 && event?.type === 'turn/start' && Number(event.data?.turn) !== Number(turn)) break
     if (Number(event?.data?.turn) !== Number(turn)) continue
     if (event.type === 'assistant/message') {
       for (const block of event.data.message?.content || []) {
@@ -46,11 +50,17 @@ export function recoveredSubmissionBody(session, turn) {
       if (Array.isArray(event.data.stream)) consider(extractStreamedToolReplyContent(event.data.stream, STORY_SUBMIT_TOOL_NAME))
     } else if (event.type === 'assistant/attempt') {
       consider(extractStreamedToolReplyContent(event.data.stream, STORY_SUBMIT_TOOL_NAME))
+      let streamedText = ''
       for (const entry of event.data.stream || []) {
-        if (entry?.type === 'chunk' && entry.chunk?.type === 'block-end' && entry.chunk.block?.type === 'text') {
+        if (entry?.type === 'text-chunks' && Array.isArray(entry.texts)) {
+          streamedText += entry.texts.filter(part => typeof part === 'string').join('')
+        } else if (entry?.type === 'chunk' && entry.chunk?.type === 'text-delta' && typeof entry.chunk.text === 'string') {
+          streamedText += entry.chunk.text
+        } else if (entry?.type === 'chunk' && entry.chunk?.type === 'block-end' && entry.chunk.block?.type === 'text') {
           consider(entry.chunk.block.text)
         }
       }
+      consider(streamedText)
     }
   }
   return best.trim()
@@ -96,6 +106,7 @@ export function registerTurnLifecycleHooks({
   turnOrchestrator,
   turnStarted,
   userMessageForTurn,
+  chatBackedPlay = false,
 }) {
   const hostTools = createHostToolPolicy(ctx)
 
@@ -176,10 +187,11 @@ export function registerTurnLifecycleHooks({
     const saved = requestPerformance ? await requestPerformance.run('generateCommit', sessionId, finalize) : await finalize()
     // A submit_story call and its receipt both carry the body; fold them into one
     // plain reply so context, regeneration and rollback see an ordinary round.
+    // 游玩模式（chatBackedPlay）下权威正文与投影文本已落盘 Chat，普通回复不再往原生 session.surface 双写一份替换正文。
     if (assistant.storyToolSubmission) {
       replaceAssistantReply(session, assistant, saved.reply ? saved.reply.sessionText : assistant.content, projectedMessageId)
       replyMessageId = projectedMessageId
-    } else if (saved.reply) {
+    } else if (saved.reply && !chatBackedPlay) {
       if (assistant.text !== saved.reply.sessionText) replyMessageId = projectedMessageId
       replaceAssistantReply(session, assistant, saved.reply.sessionText, projectedMessageId)
     }
@@ -253,10 +265,11 @@ export function registerTurnLifecycleHooks({
     if (chat && chat.requestMode !== 'sillytavern' && ['story', 'script', 'card'].includes(mode)) {
       await timed('prefix', () => ensureNativeSystemPrefix(agent.session, chat))
     }
-    if (['story', 'script'].includes(mode) && await writingPreparation?.forGame(agent.session.id)) {
+    const pureWriter = ['story', 'script'].includes(mode) ? await writingPreparation?.forGame(agent.session.id) : null
+    if (pureWriter) {
       return hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
-        sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter: true,
-        fixedSystemSections: sessionStablePrefixSections(agent.session)
+        sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
+        fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
       }))
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
@@ -281,7 +294,7 @@ export function registerTurnLifecycleHooks({
         }))
         : Promise.resolve([])
     ])
-    let fixedSystemSections = sessionStablePrefixSections(agent.session)
+    let fixedSystemSections = sessionStablePrefixSections(agent.session, '', chat)
     let deferWorldbook = false
     if (needWorldbook && projectedWorldbook) {
       deferWorldbook = nativeWorldbook && !!context.signal && projectedWorldbook.visibilityPending === true

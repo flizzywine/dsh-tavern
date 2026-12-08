@@ -49,8 +49,11 @@ for (const version of ['0.2.1', '0.2.2', '0.2.3']) test(`${version}: policies co
   assert.deepEqual(h.ctx.llm.stream(request).tools.map(tool => tool.name), ['submit_story'])
   assert.equal(request.tools, result.tools)
   const execute = name => h.run('tools/pre-execute', [{ agent, name }], () => ({ kind: 'allow' }))
-  assert.equal((await execute('apply_patch')).kind, 'deny')
-  assert.equal((await execute('web_search')).kind, 'deny')
+  assert.deepEqual(await execute('apply_patch'), { kind: 'deny', reason: '该工具未在当前任务开放。' })
+  assert.deepEqual(await execute('web_search'), { kind: 'deny', reason: '该工具未在当前任务开放。' })
+  const unknown = await execute('narrative_submit')
+  assert.equal(unknown.kind, 'deny')
+  assert.match(unknown.reason, /未知工具 "narrative_submit"/)
   assert.equal((await execute('submit_story')).kind, 'allow')
   assert.equal(h.ctx.llm.stream({ ...request, sessionId: 'other' }).tools, result.tools)
   assert.equal(h.ctx.llm.stream({ ...request, purpose: 'compaction' }).tools, result.tools)
@@ -60,6 +63,45 @@ for (const version of ['0.2.1', '0.2.2', '0.2.3']) test(`${version}: policies co
   assert.deepEqual(h.ctx.llm.stream({ ...request, tools: refreshed.tools }).tools.map(tool => tool.name), ['apply_patch'])
   h.emit('session/event', agent.session, { type: 'turn/end' })
   assert.equal(h.ctx.llm.stream(request), request)
+})
+
+test('createHostToolPolicy 区分已知但未开放的工具与未知工具名，且在 getAll 异常时安全降级', async () => {
+  const registered = [
+    { name: 'narrative_anchor_submit' },
+    { name: 'fate_dice_roll' }
+  ]
+  const activeDeclarations = [{ name: 'narrative_anchor_submit' }]
+  const h = host({
+    hasSchemas: false,
+    getAll: () => registered
+  })
+  const policy = createHostToolPolicy(h.ctx)
+  const agent = { session: { id: 'settlement' } }
+  await policy.assemble(
+    { sections: [] },
+    { agent, toolStep: { agent, declarations: activeDeclarations } },
+    async (assembly, definitions) => ({ ...assembly, tools: definitions })
+  )
+  const execute = name => h.run('tools/pre-execute', [{ agent, name }], () => ({ kind: 'allow' }))
+  assert.equal((await execute('narrative_anchor_submit')).kind, 'allow')
+  assert.deepEqual(await execute('fate_dice_roll'), { kind: 'deny', reason: '该工具未在当前任务开放。' })
+  const typo = await execute('narrative_submit')
+  assert.equal(typo.kind, 'deny')
+  assert.match(typo.reason, /未知工具 "narrative_submit".*准确名称/)
+
+  const throwingHost = host({
+    hasSchemas: false,
+    getAll: () => { throw new Error('registry unavailable') }
+  })
+  const fallbackPolicy = createHostToolPolicy(throwingHost.ctx)
+  await fallbackPolicy.assemble(
+    { sections: [] },
+    { agent, toolStep: { agent, declarations: registered } },
+    async (assembly, definitions) => ({ ...assembly, tools: definitions.filter(tool => tool.name !== 'fate_dice_roll') })
+  )
+  const executeFallback = name => throwingHost.run('tools/pre-execute', [{ agent, name }], () => ({ kind: 'allow' }))
+  assert.deepEqual(await executeFallback('fate_dice_roll'), { kind: 'deny', reason: '该工具未在当前任务开放。' })
+  assert.match((await executeFallback('narrative_submit')).reason, /未知工具 "narrative_submit"/)
 })
 
 test('real resident background Agent refreshes worldbook and networking declarations between tasks', { skip: !process.env.DSH_BOOT_MODULE }, async t => {

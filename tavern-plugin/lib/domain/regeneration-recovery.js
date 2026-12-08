@@ -112,9 +112,13 @@ export function createRegenerationRecovery({ chats, sessions, isActive, chatBack
             placeholder: { ...structuredClone(discarded.placeholder), narrativeDamper: [structuredClone(damperOutcome)] }
           }
           : discarded
-        current.regenRecovery = { ...details, id: operationId, phase: 'prepared', detached: true,
+        const { rewoundScriptState, ...recoveryDetails } = details
+        current.regenRecovery = { ...recoveryDetails, id: operationId, phase: 'prepared', detached: true,
           beforeRevision: Number(current._storageRevision || 0), sessionId, eventStart,
           targetMessageUid, temporaryReplacingTurn: replacingTurn, ...(attemptDiscarded ? { discarded: attemptDiscarded } : {}) }
+        // 重新生成从上一轮末尾重新读剧本：先让存档也退到那里，提交成功后再随
+        // 新正文一起推进。生成失败时存档停在上轮末尾，避免进度虚增。
+        if (rewoundScriptState !== null && rewoundScriptState !== undefined) current.scriptState = structuredClone(rewoundScriptState)
         if (attemptDiscarded) installRegenerationDiscard(current, attemptDiscarded)
         else clearRegenerationFailure(current)
         current.regenInProgress = true
