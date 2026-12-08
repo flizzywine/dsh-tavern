@@ -7,7 +7,7 @@ import { createDetachedSessionPreview, releaseOpeningTurn, sessionEvents } from 
 import { randomUUID } from 'node:crypto'
 import { createRegenerationRecovery } from './regeneration-recovery.js'
 import { isDeepStrictEqual } from 'node:util'
-import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
+import { createScopedMessages, hasUnloadedMessages, isScopedMessages } from './scoped-messages.js'
 import { diffJson } from './json-mutation.js'
 import { cloneJsonLike } from './copy-json-tree.js'
 import { promptSection } from './prompt-section.js'
@@ -619,7 +619,14 @@ export function createRoundHistory({
         throw new Error('重新生成失败：模型返回空文本')
       }
       const originalUser = inputRow ? cloneJsonLike(originalChat.messages[inputIndex]) : null
-      const beforeMessages = rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || []
+      // 替换重生成时优先从当前权威存档中被替换楼层之前的前序消息取 MVU 起点，
+      // 避免删楼后仍从过时的历史 beforeChat revision 中读回已删除楼层的废弃变量。
+      const priorOriginalMessages = !failedTail && oldAssistantIndex >= 0
+        ? originalChat.messages.slice(0, oldAssistantIndex)
+        : (failedTail ? originalChat.messages : [])
+      const beforeMessages = !hasUnloadedMessages(priorOriginalMessages) && priorOriginalMessages.length > 0
+        ? priorOriginalMessages
+        : (rollbackIntent?.beforeChat?.messages || legacyBefore?.messages || [])
       const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = oldAssistantIndex >= 0 ? originalChat.messages[oldAssistantIndex] : null
       const row = {

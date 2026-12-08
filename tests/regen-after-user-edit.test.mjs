@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createRoundHistory } from '../tavern-plugin/lib/domain/round-history.js'
 import { createStoryTimeline } from '../tavern-plugin/lib/domain/story-timeline.js'
+import { pendingMvuTarget } from '../tavern-plugin/lib/domain/settlement-turn.js'
 
 function harness() {
   let counter = 0
@@ -94,6 +95,8 @@ test('官方 MVU 替换重生成：以回滚点之前的变量为起点，不继
   h.chat.mvu = { enabled: true, owner: 'official' }
   h.chat.messages[0].variables = [structuredClone(initialVars)]
   h.chat.messages[2].variables = [structuredClone(staleVars)]
+  // 模拟旧回复已冻结了带废弃角色的 mvuBaseline（真实存档中删楼/旧轮次遗留）
+  h.chat.messages[2].mvuBaseline = { swipeId: 0, variables: structuredClone(staleVars) }
   const origWhenIdle = h.agent.whenIdle
   h.agent.whenIdle = async () => {
     await origWhenIdle()
@@ -101,7 +104,10 @@ test('官方 MVU 替换重生成：以回滚点之前的变量为起点，不继
     h.chat.messages.push({ role: 'assistant', turn: h.agent.phase.lastTurn, text: '新正文', variables: [structuredClone(staleVars)] })
   }
   await h.create().regenerate('', '', 'session')
-  const committedVars = h.chat.messages[2].variables?.[0]
-  assert.deepEqual(committedVars, initialVars, '新正文应以回滚点前的变量为 MVU 起点，而非旧楼层的阿成/二勇')
-  assert.equal(h.chat.messages[2].mvu?.pending, true)
+  const committedRow = h.chat.messages[2]
+  assert.deepEqual(committedRow.variables?.[0], initialVars, '新正文应以回滚点前的变量为 MVU 起点，而非旧楼层的阿成/二勇')
+  assert.equal(committedRow.mvuBaseline, undefined, '替换后的新正文必须清除旧回复遗留的 mvuBaseline')
+  assert.equal(committedRow.mvu?.pending, true)
+  const target = pendingMvuTarget(h.chat)
+  assert.deepEqual(target?.variables, initialVars, 'pendingMvuTarget 结算起点必须是干净的开局基线，不得被旧 mvuBaseline 覆盖')
 })

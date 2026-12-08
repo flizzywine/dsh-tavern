@@ -200,7 +200,10 @@ export function createPluginBodyRegeneration(deps) {
       const originalUser = failedMode ? { role: 'user', text: failedInput, native: true,
         ...(failed.inputAttachments?.length ? { inputAttachments: clone(failed.inputAttachments) } : {}) }
         : inputRow ? clone(inputRow) : null
-      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeChat.messages)
+      const priorOriginalMessages = !failedMode && index >= 0 ? original.messages.slice(0, index) : []
+      const hasPriorStub = priorOriginalMessages.some(row => !row || row.stub === true)
+      const beforeMessages = !hasPriorStub && priorOriginalMessages.length > 0 ? priorOriginalMessages : beforeChat.messages
+      const previousVariables = lastTavernHelperVariables(originalUser ? [originalUser] : []) ?? lastTavernHelperVariables(beforeMessages)
       const oldRow = failedMode ? {} : original.messages[index]
       const row = { role: 'assistant', ...prose, native: true, turn: bodyTurn, ts: Date.now(), swipeId: 0, bodyRegenerationProcessed: true,
         ...(hostRegex ? { bodyHostRegexApplied: true } : {}),

@@ -85,6 +85,9 @@ export function replaceLastRound(input = {}) {
   // imported text: keeping the import identity would keep a rescued save locked out
   // of rollback and of every later regeneration of that row.
   delete replacement.importSource
+  // 旧回复冻结的 MVU 结算基线属于被替换掉的旧正文，不可沿用到新正文；
+  // 否则 pendingMvuTarget 会优先读取旧 mvuBaseline，绕过新起点变量导致废弃角色复活。
+  delete replacement.mvuBaseline
   // The synthetic turn has its own transient storage row. The adopted reply keeps
   // the original story message identity, including when its variables settle later.
   if (originalAssistant.messageUid) replacement.messageUid = originalAssistant.messageUid
