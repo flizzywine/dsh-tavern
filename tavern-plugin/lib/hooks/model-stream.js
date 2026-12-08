@@ -132,7 +132,7 @@ export function registerModelStreamHooks({
     if (!request?.messages?.some(tavernIsLegacySeedTrajectory)) return next()
     return ctx.llm.stream({ ...request, messages: request.messages.filter(message => !tavernIsLegacySeedTrajectory(message)) })
   }, { prepend: true })
-  // Compaction keeps its newest replies after the summary, behind a prefix they were not signed against.
+  // Signed reasoning is replayed only within the turn in progress (its tool loop).
   installPrefixBoundReasoningProjection(ctx, { ownsSession, session: id => sessionStore.get(id) || agentRegistry.get(id)?.session || backgroundAgentRunner.requestSession(id) })
   installWorkspaceInstructionPresentation(ctx, sessionId => isTavernAgentSession(sessionId, {
     isGame, isBackground: id => backgroundAgentRunner.owns(id),

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
 import { compareRequestCachePrefix, withRequestCacheUsage } from './request-cache-diff.js'
-import { SIGNED_REASONING_RETRY } from './prefix-bound-reasoning.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -187,9 +186,6 @@ export function createModelRequestLog(options = {}) {
           .filter(item => item && typeof item === 'object' && typeof item.name === 'string' && Number.isInteger(item.start) && Number.isInteger(item.end) && item.start >= 0 && item.end > item.start)
           .map(item => ({ name: item.name, start: item.start, end: item.end }))
       : []
-    // A resend after Claude rejected a replayed thinking signature: what it dropped and why.
-    const retry = requestOptions && requestOptions[SIGNED_REASONING_RETRY]
-    const signedReasoningRetry = retry ? { droppedBlocks: retry.droppedBlocks, droppedReplies: retry.droppedReplies, rejection: str(retry.rejection) } : null
     const draft = {
       version: 2,
       id: requestId,
@@ -209,7 +205,6 @@ export function createModelRequestLog(options = {}) {
       frame: coordinates && coordinates.frame ? JSON.parse(JSON.stringify(coordinates.frame)) : null,
       ...(context && context.window ? { window: { first: context.window.first, through: context.window.through } } : {}),
       ...(systemSections.length ? { systemSections } : {}),
-      ...(signedReasoningRetry ? { signedReasoningRetry } : {}),
       bypassPlan: {
         id: str(chat.bypassPlanId || chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planId),
         name: str(chat.runtimePresetSnapshot && chat.runtimePresetSnapshot.planName),
@@ -243,8 +238,7 @@ export function createModelRequestLog(options = {}) {
             id: requestId, scope, task: record.task, sessionId: record.sessionId,
             provider: record.request.provider, model: record.request.model,
             turn: record.turn, agentTurn: record.agentTurn, step: record.step,
-            createdAt: record.createdAt, preset: record.preset, bytes, toolNames, ...(record.window ? { window: record.window } : {}),
-            ...(signedReasoningRetry ? { signedReasoningRetry } : {})
+            createdAt: record.createdAt, preset: record.preset, bytes, toolNames, ...(record.window ? { window: record.window } : {})
           }]), Math.max(turn, record.agentTurn), pruned)
         }
       })
