@@ -413,8 +413,12 @@ body.dsh-tavern-shell-active :is([data-sidebar-scrollport], [class*="_scrollArea
    logo row altogether while retaining the window controls and drag area. */
 body.dsh-tavern-shell-active [class*="_logoRow"] > [class*="_brand"] { display: none !important; }
 body.dsh-tavern-shell-active [class*="_topStrip"] + [class*="_logoRow"] { display: none !important; }
-/* Windows 标题栏下方只留一层侧栏边距，去掉隐藏的会话入口和全局导航留下的间隔。 */
 @media (min-width: 1024px) {
+  /* 随工作区撑高，让侧栏上移时底部的版本行仍贴近设置。 */
+  body.dsh-tavern-shell-active [data-sidebar-scrollport] [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed) {
+    height: auto;
+  }
+  /* Windows 标题栏下方只留一层侧栏边距，去掉隐藏的会话入口和全局导航留下的间隔。 */
   :root[data-windows-titlebar] body.dsh-tavern-shell-active [class*="_newSessionRow"]:has(> [data-slot="sidebar.session.action"] :is(button[aria-label="新建会话"], button[aria-label="New session"])):has(~ [class*="_scrollRegion"] [data-slot="sidebar.workspaces"] > .dsh-tavern-sidebar:not(.collapsed)) {
     margin-block-start: 0;
   }
