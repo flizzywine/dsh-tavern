@@ -7093,6 +7093,9 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger)::after { content: none; }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger) > :not(.fork-gal-config-theme-art) { color: inherit; }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) { background-image: var(--art-cf-sel-focus); }
+  /* The font picker's own size rule (below, same weight) must not stretch the trigger past the drawn bar: the bar's width is the image's, its chevron is drawn in it (one frame, one chevron), and the bar starts at the control column like the 文字大小 value. */
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger { width: calc(var(--art-cf-sel-w) * var(--mu)); height: auto; min-height: calc(var(--art-cf-sel-h) * var(--mu)); }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger > svg, .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-gal-skin-trigger > svg { display: none; }
 }
 /* ==== end stage skin: art tiles, confirm, highlights ==== */
 
