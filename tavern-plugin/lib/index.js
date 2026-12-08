@@ -201,7 +201,7 @@ import { createForegroundFrameSessionAdapter } from './domain/foreground-frame-s
 import { HISTORY_RECALL_TOOL, createHistoryRecall, renderHistoryRecall } from './domain/history-recall.js'
 import { createContextHost, projectContextHistory } from './domain/context-host.js'
 export { createContextHost, projectContextHistory }
-import { createModelRequestLog } from './domain/model-request-log.js'
+import { createModelRequestLog, MODEL_REQUEST_KEEP_TURNS, MODEL_REQUEST_KEEP_BYTES } from './domain/model-request-log.js'
 import { createDisplayRuntimeCoalescer } from './domain/display-runtime-coalescer.js'
 import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule } from './domain/mvu-background-settlement.js'
 import { createMvuSettlementEngine } from './domain/mvu-settlement-engine.js'
@@ -2839,8 +2839,8 @@ export async function apply(ctx) {
     },
     removeCharacterDesign: removeCharacterDesignEntry,
     listCards,
-    listGames: async () => (await listTavernSessions())
-      .filter(row => groupOfMode(row?.mode) === 'play')
+    listGames: async ({ includeWorkbench = false } = {}) => (await listTavernSessions())
+      .filter(row => includeWorkbench ? (groupOfMode(row?.mode) === 'play' || str(row?.mode) === 'card') : groupOfMode(row?.mode) === 'play')
       .map(row => ({
         gameId: str(row.sessionId),
         chatId: str(row.id),
@@ -2852,6 +2852,141 @@ export async function apply(ctx) {
         createdAt: Number(row.createdAt) || 0,
       })),
     exportGameMarkdown: async (sessionId, title) => await exportConversation('', sessionId, title),
+    exportGameSave: async (sessionId, options = {}) => await exportGameSave(sessionId, { images: options.images !== false, format: 'buffer' }),
+    readTranscript: async (sessionId, from, to) => {
+      const header = await chatForSession(sessionId)
+      if (!header) return null
+      const full = (await readChat(header.id)) || header
+      const messages = Array.isArray(full.messages) ? full.messages : []
+      const turnOf = []
+      let inferred = 1
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i]
+        if (msg?.role === 'user') inferred += 1
+        if (msg?.role === 'assistant') turnOf[i] = Math.max(1, Number(msg.turn) || (msg.greeting === true ? 1 : inferred))
+      }
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i]?.role !== 'user') continue
+        let assigned = Number(messages[i].turn) || 0
+        if (!assigned) {
+          for (let j = i + 1; j < messages.length; j++) {
+            if (messages[j]?.role === 'assistant') { assigned = turnOf[j] || 0; break }
+          }
+        }
+        turnOf[i] = assigned
+      }
+      const rows = []
+      for (let i = 0; i < messages.length; i++) {
+        const msg = messages[i]
+        if (!msg || (msg.role !== 'user' && msg.role !== 'assistant')) continue
+        const turn = turnOf[i] || 0
+        if (from !== undefined && turn > 0 && turn < from) continue
+        if (to !== undefined && turn > to) continue
+        rows.push({
+          index: i,
+          turn,
+          role: msg.role,
+          greeting: msg.greeting === true,
+          text: str(msg.text),
+          sourceText: str(msg.sourceText ?? msg.text),
+          ...(Object.prototype.hasOwnProperty.call(msg, 'projectionText') ? { projectionText: str(msg.projectionText) } : {}),
+          ...(msg.variables && typeof msg.variables === 'object' ? { variables: msg.variables } : {}),
+          createdAt: Number(msg.createdAt) || 0,
+        })
+      }
+      return { gameId: str(full.sessionId), chatId: str(full.id), rows }
+    },
+    getTimeline: async sessionId => {
+      const header = await chatForSession(sessionId)
+      if (!header) return null
+      const full = (await readChat(header.id)) || header
+      const messages = Array.isArray(full.messages) ? full.messages : []
+      const turns = []
+      let inferred = 1
+      for (const msg of messages) {
+        if (msg?.role === 'user') inferred += 1
+        if (msg?.role !== 'assistant') continue
+        const turn = Math.max(1, Number(msg.turn) || (msg.greeting === true ? 1 : inferred))
+        const rawSwipes = Array.isArray(msg.swipes) && msg.swipes.length ? msg.swipes : [str(msg.sourceText ?? msg.text)]
+        const swipeId = Math.max(0, Math.min(rawSwipes.length - 1, Number(msg.swipeId) || 0))
+        turns.push({
+          turn,
+          greeting: msg.greeting === true,
+          swipeId,
+          swipeCount: rawSwipes.length,
+          swipes: rawSwipes.map((item, index) => ({
+            index,
+            current: index === swipeId,
+            length: str(typeof item === 'string' ? item : item?.text).length,
+          })),
+        })
+      }
+      return {
+        gameId: str(full.sessionId),
+        chatId: str(full.id),
+        branchId: str(full.timeline?.branchId),
+        revision: Number(full.timeline?.revision) || 0,
+        turns,
+      }
+    },
+    readModelRequests: async (sessionId, turn) => {
+      const chat = await chatForSession(sessionId)
+      if (!chat) return null
+      const index = await modelRequestLog.list(chat.id)
+      const availableTurns = [...new Set(index.map(item => Number(item?.turn) || 0).filter(n => n > 0))].sort((a, b) => a - b)
+      const ev = await modelRequestLog.evidence(chat.id, turn)
+      return {
+        chatId: chat.id,
+        availableTurns,
+        keepTurns: MODEL_REQUEST_KEEP_TURNS,
+        keepBytes: MODEL_REQUEST_KEEP_BYTES,
+        requests: ev.requests || [],
+      }
+    },
+    readWorldbookRecall: async (sessionId, turn) => {
+      const chat = await chatForSession(sessionId)
+      if (!chat) return null
+      return await worldbookRecallLog.read(chat, turn)
+    },
+    readGameSnapshot: async sessionId => {
+      const header = await chatForSession(sessionId)
+      if (!header) return null
+      const full = (await readChat(header.id)) || header
+      const snapshot = str(full.cardContextSnapshot)
+      return {
+        gameId: str(full.sessionId),
+        chatId: str(full.id),
+        card: str(full.cardPath),
+        cardName: str(full.cardName),
+        cardSnapshotVersion: Math.max(0, Number(full.cardContextSnapshotVersion) || 0),
+        cardSnapshotDigest: snapshot === '' ? '' : createHash('sha256').update(snapshot).digest('hex').slice(0, 16),
+        presetPath: str(full.runtimePresetPath),
+        presetSnapshot: full.runtimePresetSnapshot ?? null,
+        regexOverrides: full.regexOverrides ?? null,
+        macroState: full.macroState ?? null,
+      }
+    },
+    readRegexComposition: async sessionId => {
+      const header = await chatForSession(sessionId)
+      if (!header) return null
+      const full = (await readChat(header.id)) || header
+      const extensions = await readCardExtensions(full.cardPath || full.cardId, full)
+      const scripts = composeTavernRegexScripts(extensions, full.runtimePresetSnapshot?.regexScripts, full.regexOverrides?.preset)
+      return { gameId: str(full.sessionId), scripts }
+    },
+    readRegexLibrary: async () => {
+      const state = await regexManager.read('')
+      return { revision: str(state?.revision), global: Array.isArray(state?.global) ? state.global : [] }
+    },
+    readDisplayRuntime: async (sessionId, turn) => {
+      const chat = await chatForSession(sessionId)
+      if (!chat) return null
+      const recent = await displayRuntimeStore.recent(chat.id)
+      const availableTurns = Object.keys(recent || {}).map(Number).filter(n => Number.isFinite(n) && n > 0).sort((a, b) => a - b)
+      if (turn !== undefined) return { turn, capture: recent?.[String(turn)] ?? null, availableTurns }
+      return { availableTurns, turns: recent || {} }
+    },
+    readRuntimeHealth: () => runtimeHealthReport({ version: TAVERN_PACKAGE_VERSION, performance: requestPerformance, logs: runtimeLogs }),
     validateCard: async card => {
       const cardPath = normalizeResourcePath(card, 'card')
       if (await readCardWorkspace(cardPath) === undefined) throw Object.assign(new Error('人物卡不存在：' + card), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
@@ -2868,6 +3003,21 @@ export async function apply(ctx) {
           globalEnabled: Boolean(record.globalEnabled),
           entries: Array.isArray(record.view?.entries) ? record.view.entries.map(({ rawEntry: _raw, ...entry }) => entry) : [],
         } : null
+      },
+      update: async (locator, request, expectedRevision) => {
+        if (expectedRevision !== undefined && expectedRevision !== null) {
+          const current = await worldBooks.revision(locator)
+          if (current !== expectedRevision) {
+            throw Object.assign(new Error('世界书版本已变化，请重新读取后再修改'), { code: 'TAVERN_PLUGIN_REVISION_CONFLICT', revision: current })
+          }
+        }
+        const result = await worldBooks.update(locator, request)
+        return {
+          source: result.source,
+          name: str(result.view?.displayName),
+          revision: result.revision ?? (await worldBooks.revision(locator).catch(() => null)),
+          entryCount: Number(result.view?.entryCount) || 0,
+        }
       },
     },
     sendPlayerInput: async (sessionId, text) => {

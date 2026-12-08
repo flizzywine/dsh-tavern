@@ -491,10 +491,20 @@ const next = await ctx.tavern.regenerateTurn({ gameId, turn, textVersion, guidan
 - `guidance` 就是重新生成面板里写的修改意见：宿主生成模式下，非空意见会和当前正文一起发给模型。启用插件正文生成器时，修改意见会交给当前生成器。留空按当前模式重新生成。最多 20000 字。
 - 只能用于**最新一轮**，`textVersion` 必须是这一轮当前显示的版本，否则报 `TAVERN_PLUGIN_STALE_VERSION`。不是最新一轮、是开场白、或者最新的是一条还没写出正文的输入时报 `TAVERN_PLUGIN_TURN_UNAVAILABLE`；前台正在写正文时报 `TAVERN_PLUGIN_BUSY`，稍后再试。不用等后台结算：这一轮还在结算时，和玩家点按钮一样先停下结算。插件在这一局被关闭时拒绝。
 
-## 列出对局、导出 Markdown、提交输入与回退
+## 列出对局、导出、诊断读取、提交输入与回退
 
-- `listGames()`：列出当前游玩对话 `[{ gameId, chatId, title, card, cardName, mode, updatedAt, createdAt }]`（卡内插件仅返回自身人物卡的对局）。
-- `exportGameMarkdown({ gameId, title? })`：按与界面导出一致的规则导出单局 Markdown，返回 `{ filename, text }`。
+- `listGames({ includeWorkbench? })`：列出当前游玩对话 `[{ gameId, chatId, title, card, cardName, mode, updatedAt, createdAt }]`（卡内插件仅返回自身人物卡的对局）。`includeWorkbench: true` 时一并列出 `mode: 'card'` 的卡片工作台会话（工作台会话不可传给只认游玩局的接口）。
+- `exportGameMarkdown({ gameId, title? })`：按与界面导出一致的规则导出单局 Markdown（纯文本人读版），返回 `{ filename, text }`。
+- `exportGameSave({ gameId, images? })`：仅全局插件可用；导出完整 `.dshsave` 存档，返回 `{ filename, buffer, bytes, revisions, images }`（`images` 默认 `true`，可传 `false` 跳过场景插图；对局生成或结算中会拒绝）。
+- `readTranscript({ gameId, from?, to? })`：读取持久化对话原始记录（单次最多 100 轮），保留 `sourceText`、`text`、`projectionText` 及每轮 `variables`，返回 `{ gameId, chatId, rows }`。
+- `getTimeline({ gameId })`：读取当前分支元数据与各轮 swipe 列表，返回 `{ gameId, chatId, branchId, revision, turns: [{ turn, greeting, swipeId, swipeCount, swipes }] }`（仅反映当前分支及其各轮 swipe，不含跨回退分支的完整树）。
+- `readModelRequests({ gameId, turn? })`：读取实际模型请求与响应日志（已对传输/凭证键脱敏），返回 `{ chatId, availableTurns, keepTurns, keepBytes, requests }`。超窗已清理的条目保留索引与响应，正文为 `request: null` 且标有 `pruned: true` 与 `note`。
+- `readWorldbookRecall({ gameId, turn? })`：读取世界书召回审计日志（`slim` 后形态），返回 `{ log, availableTurns, message }`。
+- `readGameSnapshot({ gameId })`：读取本局当前快照态（整局一份，非按轮历史），返回 `{ gameId, chatId, card, cardName, cardSnapshotVersion, cardSnapshotDigest, presetPath, presetSnapshot, regexOverrides, macroState }`。
+- `readRegexComposition({ gameId })`：读取本局当前生效的组合正则（全局 + 预设快照 + 卡片扩展 + 覆盖），返回 `{ gameId, scripts }`。
+- `readRegexLibrary()`：仅全局插件可用；只读获取全局正则库 `{ revision, global }`。
+- `readDisplayRuntime({ gameId, turn? })`：读取前端 iframe 显示运行捕获（最多保留最近 20 轮）。传 `turn` 返回 `{ turn, capture, availableTurns }`，省略返回 `{ availableTurns, turns }`。
+- `readRuntimeHealth()`：仅全局插件可用；读取酒馆自身运行健康报告（最近慢请求分解、警告/报错日志、版本与环境）。
 - `sendPlayerInput({ gameId, text })`：以玩家发送输入的同一条路径向该局提交输入，返回 `{ requestId }`。前台正在生成时报 `TAVERN_PLUGIN_BUSY`；插件在本局关闭时拒绝。
 - `rollbackToTurn({ gameId, turn })`：回退到指定正整数轮次，返回 `{ turn }`。前台正在生成时报 `TAVERN_PLUGIN_BUSY`；启用了自定义玩法（`gameMode`）时拒绝。
 - 新正文提交后返回 `{ turn, textVersion }`。玩家在生成中点了停止报 `TAVERN_PLUGIN_ABORTED`；重新生成本身失败（模型报错等）照宿主的报错抛出。和手动重新生成一样，旧正文撤下后可以用重新生成按钮重试。宿主生成中途停止时，存档可能保留已经写出的部分正文。

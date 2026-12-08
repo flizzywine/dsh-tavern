@@ -1102,10 +1102,11 @@ export function createTavernPluginApi(deps) {
       }))
     },
 
-    async listGames() {
+    async listGames({ includeWorkbench = false } = {}) {
       if (typeof deps.listGames !== 'function') throw fail('当前版本不支持列出游玩局', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (typeof includeWorkbench !== 'boolean') throw new TypeError('includeWorkbench 必须是布尔值')
       const scope = await accessScope(ownerOf(this))
-      return (await deps.listGames())
+      return (await deps.listGames({ includeWorkbench }))
         .filter(game => !scope || (game.card && scope.cards.includes(game.card)))
         .map(game => structuredClone(game))
     },
@@ -1115,6 +1116,95 @@ export function createTavernPluginApi(deps) {
       const game = await requireGame(gameId)
       if (title !== undefined && typeof title !== 'string') throw new TypeError('title 必须是字符串')
       return structuredClone(await deps.exportGameMarkdown(game.sessionId, title))
+    },
+
+    async exportGameSave({ gameId, images = true } = {}) {
+      await requireGlobal(this, '导出完整存档仅向全局插件开放')
+      if (typeof deps.exportGameSave !== 'function') throw fail('当前版本不支持导出完整存档', 'TAVERN_PLUGIN_NOT_FOUND')
+      if (typeof images !== 'boolean') throw new TypeError('images 必须是布尔值')
+      const game = await requireGame(gameId)
+      const exported = await deps.exportGameSave(game.sessionId, { images })
+      return {
+        filename: String(exported.filename || 'game.dshsave'),
+        buffer: Buffer.from(exported.buffer),
+        bytes: Number(exported.bytes) || exported.buffer.length,
+        revisions: Number(exported.revisions) || 0,
+        images: Number(exported.images) || 0,
+      }
+    },
+
+    async readTranscript({ gameId, from, to } = {}) {
+      if (typeof deps.readTranscript !== 'function') throw fail('当前版本不支持读取原始对话记录', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const first = from === undefined ? 1 : positiveTurn(from)
+      const last = to === undefined ? first + 99 : positiveTurn(to)
+      if (last < first) throw new Error('to 不能小于 from')
+      const result = await deps.readTranscript(game.sessionId, first, Math.min(last, first + 99))
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async getTimeline({ gameId } = {}) {
+      if (typeof deps.getTimeline !== 'function') throw fail('当前版本不支持读取时间线版本信息', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const result = await deps.getTimeline(game.sessionId)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readModelRequests({ gameId, turn } = {}) {
+      if (typeof deps.readModelRequests !== 'function') throw fail('当前版本不支持读取模型请求日志', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const wanted = turn === undefined ? undefined : positiveTurn(turn)
+      const result = await deps.readModelRequests(game.sessionId, wanted)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readWorldbookRecall({ gameId, turn } = {}) {
+      if (typeof deps.readWorldbookRecall !== 'function') throw fail('当前版本不支持读取世界书召回日志', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const wanted = turn === undefined ? undefined : positiveTurn(turn)
+      const result = await deps.readWorldbookRecall(game.sessionId, wanted)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readGameSnapshot({ gameId } = {}) {
+      if (typeof deps.readGameSnapshot !== 'function') throw fail('当前版本不支持读取本局快照', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const result = await deps.readGameSnapshot(game.sessionId)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readRegexComposition({ gameId } = {}) {
+      if (typeof deps.readRegexComposition !== 'function') throw fail('当前版本不支持读取组合正则', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const result = await deps.readRegexComposition(game.sessionId)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readRegexLibrary() {
+      await requireGlobal(this, '全局正则库仅向全局插件开放')
+      if (typeof deps.readRegexLibrary !== 'function') throw fail('当前版本不支持读取全局正则库', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(await deps.readRegexLibrary())
+    },
+
+    async readDisplayRuntime({ gameId, turn } = {}) {
+      if (typeof deps.readDisplayRuntime !== 'function') throw fail('当前版本不支持读取前端显示运行捕获', 'TAVERN_PLUGIN_NOT_FOUND')
+      const game = await requireGame(gameId)
+      const wanted = turn === undefined ? undefined : positiveTurn(turn)
+      const result = await deps.readDisplayRuntime(game.sessionId, wanted)
+      if (!result) throw fail('这一局不存在', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(result)
+    },
+
+    async readRuntimeHealth() {
+      await requireGlobal(this, '运行健康报告仅向全局插件开放')
+      if (typeof deps.readRuntimeHealth !== 'function') throw fail('当前版本不支持读取运行健康报告', 'TAVERN_PLUGIN_NOT_FOUND')
+      return structuredClone(await deps.readRuntimeHealth())
     },
 
     async validateCard({ card } = {}) {
@@ -1148,6 +1238,33 @@ export function createTavernPluginApi(deps) {
       const record = await deps.worldBooks.read({ kind: 'standalone', path: rawPath })
       if (!record) throw fail('世界书不存在：' + rawPath, 'TAVERN_PLUGIN_NOT_FOUND')
       return structuredClone(record)
+    },
+
+    async updateWorldbook({ path: bookPath, card, operations, name, description, expectedRevision } = {}) {
+      if (typeof deps.worldBooks?.update !== 'function') throw fail('当前版本不支持修改世界书', 'TAVERN_PLUGIN_NOT_FOUND')
+      const cardRef = typeof card === 'string' && card.trim() ? card.trim() : ''
+      const rawPath = typeof bookPath === 'string' && bookPath.trim() ? bookPath.trim() : ''
+      if (!cardRef && !rawPath) throw new TypeError('需要提供 path（世界书路径）或 card（人物卡 id）')
+      if (operations !== undefined && (!Array.isArray(operations) || operations.length > MAX_CARD_OPERATIONS)) {
+        throw new TypeError('operations 必须是最多 ' + MAX_CARD_OPERATIONS + ' 项的数组')
+      }
+      if (name !== undefined && typeof name !== 'string') throw new TypeError('name 必须是字符串')
+      if (description !== undefined && typeof description !== 'string') throw new TypeError('description 必须是字符串')
+      if ((!Array.isArray(operations) || !operations.length) && name === undefined && description === undefined) {
+        throw new TypeError('需要提供至少一项 operations，或提供 name / description')
+      }
+      const request = {
+        ...(Array.isArray(operations) ? { operations: structuredClone(operations) } : {}),
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
+      }
+      if (cardRef || rawPath.startsWith('cards/')) {
+        const targetCard = cardRef || rawPath
+        await guardScope(ownerOf(this), { card: targetCard })
+        return structuredClone(await deps.worldBooks.update({ kind: 'card', cardPath: targetCard }, request, expectedRevision))
+      }
+      await requireGlobal(this, '独立世界书仅向全局插件开放')
+      return structuredClone(await deps.worldBooks.update({ kind: 'standalone', path: rawPath }, request, expectedRevision))
     },
 
     async listScriptSources() {

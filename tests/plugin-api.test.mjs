@@ -2157,3 +2157,109 @@ test('薄开放接口：listGames、exportGameMarkdown、validateCard、世界�
   await assert.rejects(globalApi.sendPlayerInput({ gameId: 'g-1', text: '继续' }), { code: 'TAVERN_PLUGIN_BUSY' })
   await assert.rejects(globalApi.rollbackToTurn({ gameId: 'g-1', turn: 1 }), { code: 'TAVERN_PLUGIN_BUSY' })
 })
+
+test('薄开放接口（诊断与世界书写入）：会话解析、模型请求、召回、快照、正则、iframe、健康检查与 updateWorldbook', async () => {
+  const fiber = (name, entry) => ({ name, entry: { id: entry } })
+  const globalFiber = fiber('ext-bridge', 'ext-bridge')
+  const cardFiber = fiber('card-only', 'tavern-user-plugin-card-only')
+  const loader = { locate: value => value.entry?.id }
+  let wbRevision = 'rev-1'
+  const wbUpdates = []
+  const api = createTavernPluginApi({
+    logger: { warn() {} },
+    runningUserPlugins: new Map([['card-only', { runtimeName: 'card-only', origin: 'card', cardIds: ['cards/a.json'] }]]),
+    loaderOrigin: value => loaderOrigin(loader, value),
+    cardScope: async () => new Map([['card-only', { cards: ['cards/a.json'] }]]),
+    cardPathOf: async gameId => ({ 'g-1': 'cards/a.json', 'g-2': 'cards/b.json' }[gameId] || null),
+    resolveGame: async gameId => ({ 'g-1': { chatId: 'c-1', sessionId: 'g-1' }, 'g-2': { chatId: 'c-2', sessionId: 'g-2' } }[gameId] || null),
+    listGames: async ({ includeWorkbench } = {}) => [
+      { gameId: 'g-1', chatId: 'c-1', title: '第一局', card: 'cards/a.json', cardName: 'A', mode: 'story', updatedAt: 20, createdAt: 10 },
+      ...(includeWorkbench ? [{ gameId: 'wb-1', chatId: 'c-wb', title: '调卡', card: 'cards/a.json', cardName: 'A', mode: 'card', updatedAt: 40, createdAt: 30 }] : []),
+    ],
+    exportGameSave: async (gameId, { images }) => ({ filename: gameId + '.dshsave', buffer: Buffer.from(images ? 'ZIP+IMG' : 'ZIP'), bytes: images ? 7 : 3, revisions: 2, images: images ? 1 : 0 }),
+    readTranscript: async (gameId, from, to) => ({ gameId, chatId: 'c-1', rows: [{ index: 0, turn: from, role: 'assistant', greeting: false, text: '显示', sourceText: '<div>原文</div>', variables: { hp: 10 }, createdAt: 1 }], range: [from, to] }),
+    getTimeline: async gameId => ({ gameId, chatId: 'c-1', branchId: 'br-1', revision: 4, turns: [{ turn: 1, greeting: true, swipeId: 1, swipeCount: 2, swipes: [{ index: 0, current: false, length: 5 }, { index: 1, current: true, length: 8 }] }] }),
+    readModelRequests: async (gameId, turn) => ({ chatId: 'c-1', availableTurns: [1, 2], keepTurns: 3, keepBytes: 8388608, requests: [{ id: 'r-1', turn: turn ?? 2, pruned: true, note: '已清理', request: null }] }),
+    readWorldbookRecall: async (gameId, turn) => ({ log: { turn: turn ?? 2, entries: [], routineEntryCounts: { keywords: 12 } }, availableTurns: [1, 2], message: '' }),
+    readGameSnapshot: async gameId => ({ gameId, chatId: 'c-1', card: 'cards/a.json', cardName: 'A', cardSnapshotVersion: 3, cardSnapshotDigest: '0123456789abcdef', presetPath: 'presets/p.json', presetSnapshot: { name: 'P' }, regexOverrides: null, macroState: { vars: {} } }),
+    readRegexComposition: async gameId => ({ gameId, scripts: [{ id: 'rx-1', findRegex: '/a/g', replaceString: 'b' }] }),
+    readRegexLibrary: async () => ({ revision: 'rx-rev-1', global: [{ id: 'g-rx-1', name: '全局规则' }] }),
+    readDisplayRuntime: async (gameId, turn) => turn !== undefined
+      ? { turn, capture: { frames: [{ panelId: 'p1' }] }, availableTurns: [1, 2] }
+      : { availableTurns: [1, 2], turns: { 2: { frames: [{ panelId: 'p1' }] } } },
+    readRuntimeHealth: () => ({ version: '1.0.0', warnings: [], slowRequests: [] }),
+    worldBooks: {
+      update: async (locator, request, expectedRevision) => {
+        if (expectedRevision !== undefined && expectedRevision !== wbRevision) {
+          throw Object.assign(new Error('版本冲突'), { code: 'TAVERN_PLUGIN_REVISION_CONFLICT', revision: wbRevision })
+        }
+        wbUpdates.push({ locator, request })
+        wbRevision = 'rev-2'
+        return { source: locator, name: '世界设定', revision: wbRevision, entryCount: 3 }
+      },
+    },
+  })
+  const caller = value => Object.assign(Object.create(api.service), { ctx: { fiber: value } })
+  const globalApi = caller(globalFiber)
+  const cardApi = caller(cardFiber)
+
+  // A1: includeWorkbench
+  assert.deepEqual((await globalApi.listGames()).map(g => g.gameId), ['g-1'])
+  assert.deepEqual((await globalApi.listGames({ includeWorkbench: true })).map(g => g.gameId), ['g-1', 'wb-1'])
+  await assert.rejects(globalApi.listGames({ includeWorkbench: 'yes' }), TypeError)
+
+  // A2: readTranscript
+  const transcript = await globalApi.readTranscript({ gameId: 'g-1', from: 2, to: 5 })
+  assert.equal(transcript.rows[0].sourceText, '<div>原文</div>')
+  assert.deepEqual(transcript.rows[0].variables, { hp: 10 })
+  await assert.rejects(globalApi.readTranscript({ gameId: 'g-1', from: 5, to: 2 }), /不能小于/)
+  await assert.rejects(cardApi.readTranscript({ gameId: 'g-2' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // A3: getTimeline
+  const tl = await globalApi.getTimeline({ gameId: 'g-1' })
+  assert.equal(tl.branchId, 'br-1')
+  assert.equal(tl.turns[0].swipeCount, 2)
+
+  // A4: exportGameSave (global only)
+  const save = await globalApi.exportGameSave({ gameId: 'g-1', images: false })
+  assert.equal(save.filename, 'g-1.dshsave')
+  assert.equal(Buffer.isBuffer(save.buffer), true)
+  assert.equal(save.buffer.toString('utf8'), 'ZIP')
+  await assert.rejects(cardApi.exportGameSave({ gameId: 'g-1' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // B1: readModelRequests
+  const reqs = await globalApi.readModelRequests({ gameId: 'g-1', turn: 2 })
+  assert.deepEqual(reqs.availableTurns, [1, 2])
+  assert.equal(reqs.requests[0].pruned, true)
+  await assert.rejects(cardApi.readModelRequests({ gameId: 'g-2' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // B2: readWorldbookRecall
+  const recall = await cardApi.readWorldbookRecall({ gameId: 'g-1', turn: 2 })
+  assert.equal(recall.log.routineEntryCounts.keywords, 12)
+
+  // B3: readGameSnapshot
+  const snap = await cardApi.readGameSnapshot({ gameId: 'g-1' })
+  assert.equal(snap.cardSnapshotVersion, 3)
+  assert.equal(snap.presetSnapshot.name, 'P')
+
+  // B4: readRegexComposition & readRegexLibrary
+  assert.equal((await cardApi.readRegexComposition({ gameId: 'g-1' })).scripts[0].id, 'rx-1')
+  assert.equal((await globalApi.readRegexLibrary()).revision, 'rx-rev-1')
+  await assert.rejects(cardApi.readRegexLibrary(), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // C1 & C2: readDisplayRuntime & readRuntimeHealth
+  assert.equal((await cardApi.readDisplayRuntime({ gameId: 'g-1', turn: 2 })).capture.frames[0].panelId, 'p1')
+  assert.deepEqual((await cardApi.readDisplayRuntime({ gameId: 'g-1' })).availableTurns, [1, 2])
+  assert.equal((await globalApi.readRuntimeHealth()).version, '1.0.0')
+  await assert.rejects(cardApi.readRuntimeHealth(), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // D1: updateWorldbook & scope & expectedRevision
+  await assert.rejects(globalApi.updateWorldbook({ path: 'worldbooks/lore.json', operations: [{ op: 'add', entry: { comment: 'x', content: 'y' } }], expectedRevision: 'stale' }), { code: 'TAVERN_PLUGIN_REVISION_CONFLICT' })
+  const updated = await globalApi.updateWorldbook({ path: 'worldbooks/lore.json', operations: [{ op: 'add', entry: { comment: 'x', content: 'y' } }], expectedRevision: 'rev-1' })
+  assert.equal(updated.revision, 'rev-2')
+  assert.equal((await cardApi.updateWorldbook({ card: 'cards/a.json', name: 'A书改名' })).entryCount, 3)
+  await assert.rejects(cardApi.updateWorldbook({ path: 'worldbooks/lore.json', name: '越权' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(cardApi.updateWorldbook({ card: 'cards/b.json', name: '越权' }), { code: 'TAVERN_PLUGIN_SCOPE' })
+  await assert.rejects(globalApi.updateWorldbook({ path: 'worldbooks/lore.json' }), TypeError)
+  assert.equal(wbUpdates.length, 2)
+})

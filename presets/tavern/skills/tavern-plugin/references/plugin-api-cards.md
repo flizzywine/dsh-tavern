@@ -75,10 +75,11 @@ await ctx.tavern.updateCardRaw({ card: id, operations: [{ op: 'set', path: '/dat
 
 校验人物卡工作版，返回 `{ valid, errors, warnings }`（与工作台校验一致）。卡内插件只能校验自身所在的人物卡。
 
-### `listWorldbooks()`、`readWorldbook({ path?, card? })`
+### `listWorldbooks()`、`readWorldbook({ path?, card? })`、`updateWorldbook({ path?, card?, operations?, name?, description?, expectedRevision? })`
 
 - `listWorldbooks()`：只读列出世界书目录（全局插件返回独立世界书与卡内内置世界书；卡内插件仅返回自身卡片的内置世界书）。
 - `readWorldbook({ path?, card? })`：按独立世界书路径（`worldbooks/...`）或人物卡 ID（`cards/...`）读取世界书条目，返回 `{ source, name, revision, globalEnabled, entries }`。独立世界书仅向全局插件开放。
+- `updateWorldbook({ path?, card?, operations?, name?, description?, expectedRevision? })`：修改独立世界书或卡内内置世界书，返回 `{ source, name, revision, entryCount }`。传入 `expectedRevision` 且与当前版本不一致时报 `TAVERN_PLUGIN_REVISION_CONFLICT`。独立世界书仅向全局插件开放，卡内世界书按人物卡作用域鉴权。
 
 `onCardChanged` 在一张卡的工作版改动之后调用 `handler({ card, revision })`，适合卡片工作台类插件刷新自己的界面或缓存。卡内插件只收到自己那张卡的通知。
 
