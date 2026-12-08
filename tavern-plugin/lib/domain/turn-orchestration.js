@@ -881,8 +881,8 @@ export function createTurnOrchestrator(options) {
       }
       preserveInputVariables = Boolean(currentUser && (placeholder.inputVariablesDigest ? inputVariablesDigest(currentUser) !== placeholder.inputVariablesDigest : Array.isArray(currentUser.variables)))
       if (!pluginBody && renderMacros !== null && assistantText.includes('{{')) assistantText = renderMacros(assistantText, chat)
-      previousMvuVariables = preserveInputVariables ? lastTavernHelperVariables([currentUser])
-        : template ? lastTavernHelperVariables([template.message])
+      previousMvuVariables = preserveInputVariables ? lastTavernHelperVariables([currentUser], undefined, { includePlaceholder: true })
+        : template ? lastTavernHelperVariables([template.message], undefined, { includePlaceholder: true })
         : history ? await history.previousVariables() ?? lastTavernHelperVariables([], chat.variables) : lastTavernHelperVariables(chat.messages, chat.variables)
       const extensions = typeof store.readCardExtensions === 'function' ? await store.readCardExtensions(cardPathOf(chat), chat) : null
       const regexScripts = composeTavernRegexScripts(extensions, await resolvePresetRegexScripts(chat), chat.regexOverrides?.preset)

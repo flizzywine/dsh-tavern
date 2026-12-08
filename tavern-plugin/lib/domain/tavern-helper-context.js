@@ -39,6 +39,17 @@ function hasMvuSnapshot(value) {
   return value?.stat_data !== undefined && value?.schema !== undefined
 }
 
+export function isHiddenMessageRow(message) {
+  return message?.tavernHidden === true || message?.is_hidden === true || message?.hidden === true
+}
+
+export function isExcludedVariableRow(message, { includeHidden = false, includePlaceholder = false } = {}) {
+  if (!message || message.stub === true || message.regenerationDiscarded === true) return true
+  if (!includeHidden && isHiddenMessageRow(message)) return true
+  if (!includePlaceholder && message.placeholder === true) return true
+  return false
+}
+
 export function tavernMessageVariableSnapshot(message) {
   if (!Array.isArray(message?.variables)) return undefined
   const swipe = selectedSwipe(message)
@@ -50,10 +61,11 @@ export function tavernMessageVariableSnapshot(message) {
   return { swipe, variables }
 }
 
-export function latestTavernMessageVariableSnapshot(messages, { before, statData = false, settled = false } = {}) {
+export function latestTavernMessageVariableSnapshot(messages, { before, statData = false, settled = false, includeHidden = false, includePlaceholder = false } = {}) {
   const end = Math.min(before ?? Infinity, messages?.length ?? 0)
   for (let index = end - 1; index >= 0; index--) {
     const message = messages[index]
+    if (isExcludedVariableRow(message, { includeHidden, includePlaceholder })) continue
     if (settled && (message?.role !== 'assistant' || message.mvu?.pending === true ||
       ['error', 'partial', 'stale', 'pending'].includes(message.mvu?.receipt?.status))) continue
     const snapshot = tavernMessageVariableSnapshot(message)
@@ -65,8 +77,8 @@ export function latestTavernMessageVariableSnapshot(messages, { before, statData
 }
 
 /** Detached variables for Helper/script callers. */
-export function lastTavernHelperVariables(messages, chatVariables) {
-  const snapshot = latestTavernMessageVariableSnapshot(messages)
+export function lastTavernHelperVariables(messages, chatVariables, options) {
+  const snapshot = latestTavernMessageVariableSnapshot(messages, options)
   if (snapshot) return clone(snapshot.variables)
   // A zero-message opening stores its MVU baseline in the existing chat scope.
   if (hasMvuSnapshot(chatVariables)) return clone(chatVariables)
