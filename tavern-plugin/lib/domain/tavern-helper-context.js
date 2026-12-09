@@ -8,6 +8,8 @@ import { projectAgentContent, projectOpeningCommit } from './runtime-content-pro
 import { projectProcessedReply } from './reply-presentation.js'
 import { plainReplyProse, writeReplyProse } from './reply-prose.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
+import { ensureMessageUid } from './message-uid.js'
+import { trimChatCompactionForTurn } from './chat-compaction.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -399,6 +401,65 @@ export function replaceTavernHelperMessages(chat, patches, { regexScripts = [] }
     updated.push({ messageId, swipeId })
   }
   return updated
+}
+
+export function deleteTavernHelperMessages(chat, messageIds) {
+  const messages = Array.isArray(chat?.messages) ? chat.messages : []
+  if (!messages.length || !Array.isArray(messageIds) || !messageIds.length) {
+    return { deleted: [], worldSelection: null }
+  }
+  const removed = new Set()
+  for (const raw of messageIds) {
+    const num = Number(raw)
+    if (!Number.isInteger(num)) continue
+    const id = num < 0 ? messages.length + num : num
+    if (id >= 0 && id < messages.length) removed.add(id)
+  }
+  if (!removed.size) return { deleted: [], worldSelection: null }
+
+  // Preserve the active MVU world when structural deletion removes the floor holding it.
+  let activeWorld = { position: null, swipe: 0, messageUid: null, world: { variables: {}, ...(chat.posture !== undefined ? { posture: chat.posture } : {}) } }
+  for (let pos = messages.length - 1; pos >= 0; pos -= 1) {
+    const row = messages[pos]
+    const swipe = Math.max(0, Number(row?.swipeId) || 0)
+    const vars = row?.variables?.[swipe]
+    if (vars && typeof vars === 'object' && !Array.isArray(vars)) {
+      activeWorld = {
+        position: pos,
+        swipe,
+        messageUid: str(row.messageUid) || null,
+        world: clone({ variables: vars, ...(chat.posture !== undefined ? { posture: chat.posture } : {}) })
+      }
+      break
+    }
+  }
+  const selectedWorld = activeWorld.position === null
+    ? clone(activeWorld)
+    : {
+      position: removed.has(activeWorld.position)
+        ? null
+        : activeWorld.position - [...removed].filter(index => index < activeWorld.position).length,
+      swipe: activeWorld.swipe,
+      messageUid: activeWorld.messageUid ?? null,
+      world: clone(activeWorld.world)
+    }
+  const worldSelection = { old: activeWorld, selected: selectedWorld, preserveWorld: true }
+
+  for (let index = 0; index < messages.length; index += 1) ensureMessageUid(messages[index], index)
+  if (chat.candidates && typeof chat.candidates === 'object') {
+    const candidateId = str(chat.candidates.messageId)
+    if (candidateId !== '' && [...removed].some(i => str(messages[i]?.id) === candidateId || str(messages[i]?.messageUid) === candidateId)) {
+      chat.candidates = null
+    }
+  }
+  chat.messages = messages.filter((_, index) => !removed.has(index))
+  if (chat.compaction) {
+    const trimmed = trimChatCompactionForTurn(chat.compaction, null, chat.messages)
+    if (trimmed) chat.compaction = trimmed
+    else delete chat.compaction
+  }
+  chat.tavernHelperLifecycleRevision = Math.max(0, Number(chat.tavernHelperLifecycleRevision) || 0) + 1
+  return { deleted: [...removed].sort((a, b) => a - b), worldSelection }
 }
 
 // Indexed production projections have a cached completeness aggregate.

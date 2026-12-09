@@ -51,3 +51,16 @@ test('bubble config: an unbound enabled figure speaks the 通用声音, 「不�
   config = configFor('tongyong')
   assert.equal(config.characters.find(row => row.ref.figureId === FIGURE_ID).general, undefined)
 })
+
+test('a card whose only figures have no voice (an auto-cast pack) still speaks them with 通用声音: the voice switch is on (the clients and 配音补译 gate on it)', async () => {
+  const {pack, figure, raw} = await voicedCard(), voices = voicePack({tongyong:preset('svc-q')})
+  delete figure.voice
+  const config = cardBubbleConfig(raw, engineWith({}), [pack], [], [], () => undefined, null, pointing(voices, {general:'tongyong'}))
+  assert.equal(config.characters.some(row => row.voice), false)
+  assert.equal(config.voice.enabled, true)
+  assert.equal(config.characters[0].general, true)
+  assert.equal(typeof config.voice.general, 'string')
+  // the card's 角色配音 switch off: no voice at all.
+  const off = cardBubbleConfig(raw, engineWith({voice:false}), [pack], [], [], () => undefined, null, pointing(voices, {general:'tongyong'}))
+  assert.equal(off.voice.enabled, false)
+})

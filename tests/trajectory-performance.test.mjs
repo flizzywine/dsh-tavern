@@ -774,3 +774,43 @@ test('createForegroundSessionRotation 将超长前台会话原子换轨到精简
   await new Promise(resolve => setTimeout(resolve, 30))
   await assert.rejects(() => access(path.join(sessionsRoot, 'proj-1', 'fg-old')))
 })
+
+test('createForegroundSessionReaper 默认不启动后台定时卸载，避免触发宿主 api-session/removed 导致会话不可用', async () => {
+  const timers = []
+  const origSetInterval = globalThis.setInterval
+  globalThis.setInterval = (...args) => {
+    timers.push(args)
+    return origSetInterval(...args)
+  }
+  try {
+    const live = new Map()
+    const disposed = []
+    const agents = {
+      get: id => live.get(id),
+      async create({ sessionId }) {
+        const session = { id: sessionId, header: { id: sessionId, origin: 'user' }, snapshotEvents: () => [] }
+        const agent = { id: sessionId, session, phase: { kind: 'idle' }, status: 'idle' }
+        live.set(sessionId, agent)
+        return { agent, async dispose() { disposed.push(sessionId); live.delete(sessionId) } }
+      },
+      async resume(opts) { return this.create(opts) }
+    }
+    const reaper = createForegroundSessionReaper({
+      agents,
+      sessions: { async flush() {} }
+    })
+    const uninstall = reaper.install()
+    try {
+      await agents.create({ sessionId: 'card-workbench-1' })
+      assert.equal(timers.length, 0, '默认不应注册定时后台回收器')
+      assert.equal(live.has('card-workbench-1'), true)
+      // 显式退役（如换轨后的 evictNow）仍然生效
+      assert.equal(await reaper.evictNow('card-workbench-1'), true)
+      assert.deepEqual(disposed, ['card-workbench-1'])
+    } finally {
+      uninstall()
+    }
+  } finally {
+    globalThis.setInterval = origSetInterval
+  }
+})

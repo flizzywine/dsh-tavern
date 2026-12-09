@@ -30,7 +30,7 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   const view = { owner: 'card-plugin', page: true, stage: { scene: () => scene, hud: Hud }, render: () => React.createElement('span', { id: 'page-view' }, 'page view'), lobby: null }
   views.set('card:mode', view)
   const context = vm.createContext({
-    React, ReactDOM, Object, Array, Map, Set, Error, document: dom.window.document, crypto: globalThis.crypto,
+    React, ReactDOM, Object, Array, Map, Set, Error, window: dom.window, document: dom.window.document, crypto: globalThis.crypto,
     useTavernUiExtensions: () => React.useSyncExternalStore(fn => { extensionWatchers.add(fn); return () => extensionWatchers.delete(fn) }, () => version),
     tavernSessionSignals: { subscribe: () => () => {} },
     tavernPluginBoundary: () => props => props.children,
