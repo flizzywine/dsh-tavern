@@ -33,7 +33,7 @@ const operationSchema = {
   properties: {
     op: { type: 'string', enum: ['replace', 'insert', 'add', 'delta', 'remove', 'move'] },
     path: { type: 'string' },
-    valueJson: { type: 'string', description: 'replace/insert/add/delta 必填：实际值的 JSON 编码字符串。例如数字编码为 999995，布尔编码为 false，对象编码为 {"名称":"长剑"}；字符串值须包含 JSON 双引号。delta 必须编码有限数字。remove/move 不需要此字段。' },
+    valueJson: { type: 'string', description: 'replace/insert/add/delta 必填：实际值的 JSON 编码字符串。例如数字写 "999995"，布尔写 "false"，对象写 "{\\"名称\\":\\"长剑\\"}"，文本值须包含 JSON 双引号（如 "\\"城市街道\\""）。delta 必须编码有限数字。remove/move 不需要此字段。' },
     from: { type: 'string', description: '仅 move 必填：来源绝对路径。' }
   },
   required: ['op', 'path']
@@ -384,6 +384,25 @@ export function extractMvuStoryText(value, { allowEmpty = false } = {}) {
   return text
 }
 
+function assertFiniteJsonValue(value, label, path) {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) throw new Error(label + '（' + path + '）的 valueJson 不是有效 JSON：数字必须有限')
+    return value
+  }
+  if (value === null || typeof value === 'boolean' || typeof value === 'string') return value
+  if (Array.isArray(value)) {
+    for (const item of value) assertFiniteJsonValue(item, label, path)
+    return value
+  }
+  if (typeof value === 'object') {
+    for (const item of Object.values(value)) {
+      if (item !== undefined) assertFiniteJsonValue(item, label, path)
+    }
+    return value
+  }
+  throw new Error(label + '（' + path + '）的 valueJson 必须是 JSON 编码字符串（例如数字写 "12"、布尔写 "false"、文本写 "\\"城市街道\\""）')
+}
+
 function normalizeOperation(raw, index) {
   const operation = object(raw)
   const op = str(operation.op).trim().toLowerCase()
@@ -397,39 +416,56 @@ function normalizeOperation(raw, index) {
   if (op === 'remove') return normalized
   let value
   if (Object.hasOwn(operation, 'valueJson')) {
-    if (Object.hasOwn(operation, 'value')) throw new Error(label + ' 不得同时提交 valueJson 和 value')
-    if (typeof operation.valueJson !== 'string') throw new Error(label + ' 的 valueJson 必须是 JSON 编码字符串')
-    try {
-      value = JSON.parse(operation.valueJson, (_key, item) => {
-        if (typeof item === 'number' && !Number.isFinite(item)) throw new RangeError('数字必须有限')
-        return item
-      })
-    } catch (error) {
-      // Models often send a text value bare (得意 for "得意"). Text that starts like neither JSON
-      // nor a number can only mean that text; a broken object, list or number still goes back.
-      const bare = operation.valueJson.trim()
-      // A bare 51/100 is no JSON and no number: it can only be the text of a "current/cap" meter.
-      if (error instanceof RangeError || !bare || (/^[[{"\d+\-.]/.test(bare) && !/^-?\d+\/-?\d+$/.test(bare))) {
-        // Name the path and the cause so the retry fixes this operation, not guesses. A broken object or list says
-        // where it broke (11-25: three retries sent the same extra closing brace after a quote-only hint).
-        const at = /position (\d+)/.exec(String(error?.message))?.[1]
-        const cause = error instanceof RangeError ? error.message
-          : /^[[{]/.test(bare) ? '第 ' + (at === undefined ? '?' : Number(at) + 1) + ' 个字符处解析失败' + (at === undefined ? '' : '（前后：「' + operation.valueJson.slice(Math.max(0, at - 20), Number(at) + 20) + '」）') + '；对象和列表的 {} [] 要成对，不要多出或漏掉括号，键和文本值都带双引号'
-          : '无法解析；文本值须带 JSON 双引号，例如 "城市街道"'
-        throw new Error(label + '（' + normalized.path + '）的 valueJson 不是有效 JSON：' + cause)
+    if (Object.hasOwn(operation, 'value')) throw new Error(label + '（' + normalized.path + '）不得同时提交 valueJson 和 value')
+    if (typeof operation.valueJson === 'string') {
+      try {
+        value = JSON.parse(operation.valueJson, (_key, item) => {
+          if (typeof item === 'number' && !Number.isFinite(item)) throw new RangeError('数字必须有限')
+          return item
+        })
+      } catch (error) {
+        // Models often send a text value bare (得意 for "得意"). Text that starts like neither JSON
+        // nor a number can only mean that text; a broken object, list or number still goes back.
+        const bare = operation.valueJson.trim()
+        // A bare 51/100 is no JSON and no number: it can only be the text of a "current/cap" meter.
+        if (error instanceof RangeError || !bare || (/^[[{"\d+\-.]/.test(bare) && !/^-?\d+\/-?\d+$/.test(bare))) {
+          // Name the path and the cause so the retry fixes this operation, not guesses. A broken object or list says
+          // where it broke (11-25: three retries sent the same extra closing brace after a quote-only hint).
+          const at = /position (\d+)/.exec(String(error?.message))?.[1]
+          const cause = error instanceof RangeError ? error.message
+            : /^[[{]/.test(bare) ? '第 ' + (at === undefined ? '?' : Number(at) + 1) + ' 个字符处解析失败' + (at === undefined ? '' : '（前后：「' + operation.valueJson.slice(Math.max(0, at - 20), Number(at) + 20) + '」）') + '；对象和列表的 {} [] 要成对，不要多出或漏掉括号，键和文本值都带双引号'
+            : '无法解析；文本值须带 JSON 双引号，例如 "城市街道"'
+          throw new Error(label + '（' + normalized.path + '）的 valueJson 不是有效 JSON：' + cause)
+        }
+        value = bare
       }
-      value = bare
+    } else {
+      // Models sometimes pass bare JSON values (e.g. 12, false, {...}) instead of a JSON-encoded string.
+      value = assertFiniteJsonValue(operation.valueJson, label, normalized.path)
     }
   } else {
     // Pending deliveries and older in-flight callers already store decoded values.
-    if (!Object.hasOwn(operation, 'value')) throw new Error(label + ' 缺少 valueJson（旧格式 value）')
+    if (!Object.hasOwn(operation, 'value')) throw new Error(label + '（' + normalized.path + '）缺少 valueJson（旧格式 value）')
     value = operation.value
   }
   if (op === 'delta' && (typeof value !== 'number' || !Number.isFinite(value))) {
-    throw new Error(label + ' 的 delta value 必须是有限数字')
+    throw new Error(label + '（' + normalized.path + '）的 delta value 必须是有限数字')
   }
   normalized.value = clone(value)
   return normalized
+}
+
+function collectNormalizedOperations(rawOperations) {
+  const operations = []
+  const errors = []
+  for (const [index, raw] of rawOperations.entries()) {
+    try {
+      operations.push({ index, operation: normalizeOperation(raw, index) })
+    } catch (error) {
+      errors.push(error.message)
+    }
+  }
+  return { operations, errors }
 }
 
 /** Validate and normalize the single tool submission before any runtime effect. */
@@ -437,8 +473,10 @@ export function normalizeMvuToolSubmission(value) {
   const input = object(value)
   if (!Array.isArray(input.operations)) throw new Error('mvu_submit_update 缺少 operations 数组')
   // Older callers may still include `analysis`; it is intentionally ignored.
+  const { operations, errors } = collectNormalizedOperations(input.operations)
+  if (errors.length) throw new Error(errors.join('\n'))
   return {
-    operations: input.operations.map(normalizeOperation)
+    operations: operations.map(item => item.operation)
   }
 }
 
@@ -456,10 +494,16 @@ function assertProviderPointer(pointer, label) {
 /** Provider patches have a narrower path contract than persisted legacy submissions. */
 export function normalizeMvuProviderSubmission(value) {
   const submission = normalizeMvuToolSubmission(value)
+  const errors = []
   for (const [index, operation] of submission.operations.entries()) {
-    assertProviderPointer(operation.path, '变量操作 #' + (index + 1) + ' path')
-    if (operation.op === 'move') assertProviderPointer(operation.from, '变量操作 #' + (index + 1) + ' from')
+    try {
+      assertProviderPointer(operation.path, '变量操作 #' + (index + 1) + ' path')
+      if (operation.op === 'move') assertProviderPointer(operation.from, '变量操作 #' + (index + 1) + ' from')
+    } catch (error) {
+      errors.push(error.message)
+    }
   }
+  if (errors.length) throw new Error(errors.join('\n'))
   return submission
 }
 
@@ -472,7 +516,7 @@ const SCHEMA_KINDS = { string: '文本', number: '数字', boolean: '布尔值' 
 // number, and MVU turns text sent to a number field into Number(text) (NaN for 12%).
 // Let the agent fix it and retry. The stored value is the type (MVU regenerates its
 // schema from the values); the schema only speaks where no value is stored yet.
-function assertMvuValueKinds(operations, variables) {
+function assertMvuValueKinds(operations, variables, indices = null) {
   const root = object(variables)
   const elementKind = list => {
     const kinds = [...new Set(list.map(valueKind))]
@@ -495,13 +539,15 @@ function assertMvuValueKinds(operations, variables) {
     return SCHEMA_KINDS[node.type] || null
   }
   const hint = (before, value) => before === '文本' && typeof value === 'number' ? '文本值要带 JSON 双引号，valueJson 写 ' + JSON.stringify(String(value))
-    : before === '数字' && typeof value === 'string' ? '数字不带引号也不带单位，valueJson 写数字本身，例如 12；正文没有给出数字就不改这一项'
+    : before === '数字' && typeof value === 'string' ? '数字不带引号也不带单位，valueJson 写 JSON 数字字符串（如 "12"）；正文没有给出数字就不改这一项'
     : '请按原类型提交（列表用 JSON 数组，元素与已有元素同形）'
+  const errors = []
   const check = (index, path, before, value, element) => {
     const after = valueKind(value)
-    if (before && before !== after) throw new Error('变量操作 #' + (index + 1) + ' 类型不一致：' + path + (element ? ' 的列表元素' : '') + ' 当前是' + before + '，提交的是' + after + '；' + hint(before, value))
+    if (before && before !== after) errors.push('变量操作 #' + (index + 1) + ' 类型不一致：' + path + (element ? ' 的列表元素' : '') + ' 当前是' + before + '，提交的是' + after + '；' + hint(before, value))
   }
-  for (const [index, operation] of operations.entries()) {
+  for (const [pos, operation] of operations.entries()) {
+    const index = indices ? indices[pos] : pos
     if (!['replace', 'insert', 'add'].includes(operation.op)) continue
     const keys = operation.path.split('/').slice(1).map(key => key.replace(/~1/g, '/').replace(/~0/g, '~'))
     const self = lookup(keys)
@@ -510,7 +556,13 @@ function assertMvuValueKinds(operations, variables) {
       // Elements of a list keep the shape of the existing ones (MVU infers the element schema).
       if (Array.isArray(self.target) && Array.isArray(operation.value) && self.target.length) {
         const kind = elementKind(self.target)
-        if (kind) for (const item of operation.value) check(index, operation.path, kind, item, true)
+        if (kind) {
+          const beforeCount = errors.length
+          for (const item of operation.value) {
+            check(index, operation.path, kind, item, true)
+            if (errors.length > beforeCount) break
+          }
+        }
       }
       continue
     }
@@ -522,6 +574,7 @@ function assertMvuValueKinds(operations, variables) {
     }
     if (!self.found || self.target === null) check(index, operation.path, schemaKind(keys), operation.value, false)
   }
+  if (errors.length) throw new Error(errors.join('\n'))
 }
 
 function resolveMvuValueMacros(value, input) {
@@ -848,8 +901,22 @@ export function createMvuSettlementModule(options = {}) {
       await record('start', { variables: variableDiagnosticSummary(input.currentVariables) })
       let submission
       try {
-        submission = resolveMvuSubmissionMacros(normalizeMvuToolSubmission(call.arguments), input)
-        assertMvuValueKinds(submission.operations, input.currentVariables)
+        const rawInput = object(call.arguments)
+        if (!Array.isArray(rawInput.operations)) throw new Error('mvu_submit_update 缺少 operations 数组')
+        const { operations: parsed, errors } = collectNormalizedOperations(rawInput.operations)
+        const resolved = parsed.map(item => ({
+          index: item.index,
+          operation: Object.hasOwn(item.operation, 'value')
+            ? { ...item.operation, value: resolveMvuValueMacros(item.operation.value, input) }
+            : item.operation
+        }))
+        try {
+          assertMvuValueKinds(resolved.map(item => item.operation), input.currentVariables, resolved.map(item => item.index))
+        } catch (kindError) {
+          errors.push(kindError.message)
+        }
+        if (errors.length) throw new Error(errors.join('\n'))
+        submission = { operations: resolved.map(item => item.operation) }
         if (feedback && !feedback.segmented && submission.operations.length === 0) throw new Error('上一批更新未通过校验，请修正完整 operations，不能用空数组跳过失败')
       } catch (error) {
         await record('submission-rejected', { error: error.message, argumentKeys: Object.keys(object(call?.arguments)), operations: object(call?.arguments).operations })

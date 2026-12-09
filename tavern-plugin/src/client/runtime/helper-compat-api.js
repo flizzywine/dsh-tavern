@@ -142,9 +142,24 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
         });
         return { worldbook, deleted_entries: deleted };
     }, 'hybrid', true);
+    const nativeRebindCharWorldbooks = typeof w.rebindCharWorldbooks === 'function' ? w.rebindCharWorldbooks : null;
     const charBindingKey = name => 'character:' + String(!name || name === 'current' ? state().characterName || 'current' : name);
     expose('getCharWorldbookNames', name => copy(library().bindings[charBindingKey(name)] || nativeBooks.getCharWorldbookNames?.(name) || { primary: nativeBookName(), additional: [] }), 'hybrid', true);
-    expose('rebindCharWorldbooks', async (name, binding) => { library().bindings[charBindingKey(name)] = { primary: null, additional: [], ...copy(binding) }; save(); });
+    expose('rebindCharWorldbooks', async (name, binding) => {
+        const next = { primary: null, additional: [], ...copy(binding) };
+        const names = [next.primary, ...list(next.additional)].filter(v => typeof v === 'string' && v.trim());
+        const isCurrent = !name || name === 'current' || name === state().characterName;
+        const usesLocalOnly = names.some(bookName => Object.hasOwn(library().books, bookName));
+        if (nativeRebindCharWorldbooks && isCurrent && !usesLocalOnly) {
+            const persisted = await nativeRebindCharWorldbooks(name, next);
+            library().bindings[charBindingKey(name)] = copy(persisted || next);
+            save();
+            return copy(persisted || next);
+        }
+        library().bindings[charBindingKey(name)] = next;
+        save();
+        return copy(next);
+    }, 'hybrid', true);
     expose('getGlobalWorldbookNames', () => copy(library().bindings.global || []), 'local', true);
     expose('rebindGlobalWorldbooks', async names => { library().bindings.global = copy(list(names)); save(); });
     expose('getChatWorldbookName', () => library().bindings.chat || null, 'local', true);

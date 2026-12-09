@@ -6565,6 +6565,7 @@
   "pluginExtensions.c2c49c1e": "registerStageSettings 需要 1–12 字的 title",
   "pluginExtensions.3719aa5d": "registerStageSettings 需要 render 函数",
   "pluginExtensions.76378297": "舞台设置页 {p0} 已注册",
+  "stageConfigScreen.a58c7bba": "⚠ 这页设置出错了",
   "pluginExtensions.157c0b7e": "状态分节 {p0} 已注册",
   "pluginExtensions.16608d95": "registerScriptReaderExtension 的 id 只能用小写字母、数字、点、下划线和连字符",
   "pluginExtensions.178b8dde": "放大插图",

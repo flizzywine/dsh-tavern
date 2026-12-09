@@ -440,7 +440,9 @@
   .fork-gal-choices { --gal-choices-gap: clamp(10px, 2vh, 22px); top: 64px; align-self: end; max-height: stretch;
     bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap))); }
 }
-/* A game's choices (a lease's scene.choices) sit just above the text box in every skin: the middle of the stage is the game's. */
+/* A game's choices (a lease's scene.choices) sit just above the text box in every skin: the middle of the stage is the game's.
+   Never higher than 60% from the bottom: with its 40% cap the whole menu stays on screen whatever a skin's box, name plate
+   or frame reaches up to (a frame drawn tall above its box lifted the menu off the top). */
 .fork-gal-stage .fork-gal-choices.is-lease { top: auto !important; bottom: calc(25% + 18px) !important; max-height: 40%; }
 @supports (anchor-name: --a) {
   .fork-gal-stage .fork-gal-choices.is-lease { bottom: max(25%, calc(max(anchor(--fork-gal-box top, 0px), anchor(--fork-gal-box-name top, 0px), anchor(--fork-gal-box-frame top, 0px)) + var(--gal-choices-gap, 14px))) !important; }
@@ -5429,6 +5431,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choice:nth-child(even) { rotate: var(--art-choice-tilt-even, 0deg); translate: calc(var(--art-choice-shift-even, 0) * var(--cu)) 0; }
   /* (art.choices.anchor above-box keeps the box - the line just read - in view under the stack) */
   .fork-gal-stage[data-fk-skin-choices]:not([data-fk-skin-choices-anchor="above-box"], .is-film):has(> .fork-gal-choices:not([data-state="generating"], [data-hidden])) > .fork-gal-box { visibility: hidden; }
+  /* A game's menu (is-lease) keeps its place above the text box (bottom-anchored, the rule above): it is not centred on the
+     skin's menu line, so no vertical half-height shift, and its art scales to the 40% band it has there - a skin drawn at a
+     large design scale (a few tall bars) rose off the top of a 1920 screen otherwise. */
+  .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices.is-lease { --art-room: calc(var(--art-screen) * .4 - 16); max-height: 40%; transform: translateX(-50%); }
 }
 @media (max-width: 640px) {
   .fork-gal-stage[data-fk-skin-choices]:not(.is-film) .fork-gal-choices { --art-cg: calc(var(--art-choice-gap) / 3); padding-inline: 6px; }

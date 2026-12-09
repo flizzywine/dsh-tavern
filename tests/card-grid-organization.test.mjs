@@ -11,8 +11,8 @@ function nodes(tree) {
 const text = node => nodes(node).flatMap(item => item.children || []).filter(child => typeof child === 'string').join('')
 
 // useLibraryOrganization rendered with stub hooks: every popup is open, so its rows are in the tree.
-function harness(cards, { batch = {} } = {}) {
-  const state = [], effects = [], calls = [], stored = new Map()
+function harness(cards, { batch = {}, stored = new Map() } = {}) {
+  const state = [], effects = [], calls = []
   let cursor = 0, first = true
   const h = (type, props, ...children) => ({ type, props: props || {}, children: children.flat() })
   const useState = initial => {
@@ -32,7 +32,7 @@ function harness(cards, { batch = {} } = {}) {
     useTavernCardGridColumns: () => [4, () => {}],
     useInlinePopup: popup, inlineMenuKeys() {},
     askTavernText: async () => null,
-    EmptyState: 'EmptyState', packUi: { Glyph: 'Glyph', PackSearchBox: 'PackSearchBox' },
+    EmptyState: 'EmptyState', Segmented: 'Segmented', packUi: { Glyph: 'Glyph', PackSearchBox: 'PackSearchBox' },
     notifyTavernDataChanged() {},
     rpc: async (method, input) => { calls.push({ method, input }); return { tags: ['同人', '待玩'] } }
   }
@@ -48,27 +48,38 @@ const cards = [
 ]
 const pick = (ui, label) => nodes(ui.toolbar()).find(node => node.type === 'button' && node.props.role && text(node).endsWith(label))
 
-test('筛选一次只选一项：全部、收藏、未打标签或一个标签', async () => {
+const matchRow = (ui, value) => nodes(ui.toolbar()).find(node => node.props?.role === 'menuitemradio' && text(node).endsWith(value === 'all' ? '（且）' : '（或）'))
+const match = ui => ({ props: { disabled: matchRow(ui, 'any').props.disabled, onChange: value => matchRow(ui, value).props.onClick() } })
+const label = ui => text(nodes(ui.toolbar()).find(node => node.props?.className === 'dsh-tavern-card-filter-label'))
+
+test('筛选可勾多项，或/且把所有勾上的条件组合起来；未打标签和标签互斥，全部清空', async () => {
   const { render, flush } = harness(cards)
   await flush()
   let ui = render()
+  assert.equal(match(ui).props.disabled, true, '只勾一项前或/且是灰的')
   pick(ui, '同人').props.onClick(); ui = render()
   assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png'])
   pick(ui, '待玩').props.onClick(); ui = render()
-  assert.deepEqual(ui.visible.map(card => card.path), ['b.png'], '换一个标签就只按这个筛')
-  assert.equal(text(nodes(ui.toolbar()).find(node => node.props?.className === 'dsh-tavern-card-filter-label')), '待玩')
-  pick(ui, '收藏').props.onClick(); ui = render()
-  assert.deepEqual(ui.visible.map(card => card.path), ['a.json'])
+  assert.equal(match(ui).props.disabled, false)
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png'], '或：有任一标签')
+  assert.equal(label(ui), '同人 或 待玩')
+  match(ui).props.onChange('all'); ui = render()
+  assert.deepEqual(ui.visible.map(card => card.path), ['b.png'], '且：两个标签都有')
+  pick(ui, '同人').props.onClick(); pick(ui, '待玩').props.onClick(); ui = render()
+  pick(ui, '收藏').props.onClick(); match(ui).props.onChange('any'); ui = render()
+  pick(ui, '待玩').props.onClick(); ui = render()
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'b.png'], '收藏和标签一样是一个条件：收藏 或 待玩')
   pick(ui, '未打标签').props.onClick(); ui = render()
-  assert.deepEqual(ui.visible.map(card => card.path), ['c.json'])
-  assert.deepEqual(nodes(ui.toolbar()).filter(node => node.props?.role === 'menuitemradio' && node.props['aria-checked']).map(text).filter(label => label.endsWith('未打标签')).length, 1)
+  assert.deepEqual(nodes(ui.toolbar()).filter(node => node.props?.role === 'menuitemcheckbox' && node.props['aria-checked']).map(text), ['✓收藏', '✓未打标签'], '勾未打标签去掉了已勾的标签')
+  assert.deepEqual(ui.visible.map(card => card.path), ['a.json', 'c.json'])
+  pick(ui, '同人').props.onClick(); ui = render()
+  assert.equal(label(ui), '收藏 或 同人', '勾标签去掉了未打标签')
   pick(ui, '全部').props.onClick(); ui = render()
   assert.equal(ui.visible.length, 3)
   // Nothing picked: the filter is only its icon, named 「全部」.
   assert.equal(nodes(ui.toolbar()).find(node => node.props?.className === 'dsh-tavern-card-filter-label'), undefined)
   assert.ok(nodes(ui.toolbar()).some(node => node.props?.['aria-label'] === '按标签筛选：全部'))
 })
-
 test('排序：自动保持宿主顺序，最近游玩、名字、导入时间各自排，并记住选择', async () => {
   const { render, stored, flush } = harness(cards)
   await flush()
@@ -83,6 +94,27 @@ test('排序：自动保持宿主顺序，最近游玩、名字、导入时间�
   assert.equal(stored.get('dsh-tavern-card-sort-library'), 'name')
 })
 
+test('筛选按位置记住：重开卡库仍是上次的勾选和或/且，记住的标签被删了就去掉', async () => {
+  const stored = new Map()
+  const first = harness(cards, { stored })
+  await first.flush()
+  pick(first.render(), '同人').props.onClick()
+  pick(first.render(), '待玩').props.onClick()
+  match(first.render()).props.onChange('all')
+  const reopened = harness(cards, { stored })
+  await reopened.flush()
+  assert.deepEqual(reopened.render().visible.map(card => card.path), ['b.png'], '重开后仍是 同人 且 待玩')
+  assert.equal(label(reopened.render()), '同人 且 待玩')
+  stored.set('dsh-tavern-card-filter-library', JSON.stringify({ tags: ['同人', '已删除'], match: 'all' }))
+  const gone = harness(cards, { stored })
+  await gone.flush()
+  assert.equal(label(gone.render()), '同人')
+  assert.deepEqual(JSON.parse(stored.get('dsh-tavern-card-filter-library')).tags, ['同人'])
+  stored.set('dsh-tavern-card-filter-library', '{broken')
+  const broken = harness(cards, { stored })
+  await broken.flush()
+  assert.equal(broken.render().visible.length, 3, '读不懂的记录当作全部')
+})
 test('多选的标签按所选卡显示全有、部分或没有，点一下给所选卡加上或去掉；收藏一起切换', async () => {
   const batch = { managing: true, paths: ['a.json', 'b.png'], toolbar: (visible, extra) => ({ type: 'bar', props: {}, children: [extra] }), begin() {}, reset() {} }
   const { render, calls, flush, TavernCardTagChecklist } = harness(cards, { batch })

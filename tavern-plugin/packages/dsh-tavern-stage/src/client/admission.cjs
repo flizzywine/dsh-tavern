@@ -52,7 +52,7 @@ function galEntryBackdropSettled(state) {
 // a new chat's text-less opening (「跳过设定，直接开始」: turn 1 loaded with no page, its direction done or off with no scene,
 // so no projection is ever requested). An unloaded history row (its text still to hydrate) is not this: it waits as before.
 function galEntryNothingToShow(state) {
-    if (!state.source) return state.empty === true;
+    if (!state.source) return !!state.empty;
     const row = state.textIndex?.get(state.source.turn), pending = state.pending;
     return !!row && !row.unloaded && !state.text.streaming && state.text.pages.length === 0 && !pending.text && !pending.director &&
         !pending.projection && !pending.resources && !state.carryRequest && ['done', 'off'].includes(state.director.phase);

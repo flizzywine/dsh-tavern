@@ -184,7 +184,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
 
       for (const file of [indexPath, clientPath]) {
         try {
-          await execFileAsync(process.execPath, ['--check', file], { timeout: 15000 })
+          await execFileAsync(process.execPath, ['--check', file], { timeout: 15000, windowsHide: true })
         } catch (err) {
           throw new Error(`语法检查失败 (${path.basename(file)}): ${err.stderr || err.message}`)
         }

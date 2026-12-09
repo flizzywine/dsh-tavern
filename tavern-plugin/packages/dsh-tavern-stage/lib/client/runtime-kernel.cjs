@@ -65,9 +65,10 @@ function createStageRuntimeState() {
         // The session's performance kind declarations (stage-performance-kinds.cjs) once the stage publishes core and the
         // installed managed mods' (SESSION_INPUTS performanceKinds); null reads as the core kinds.
         performanceKinds: null,
-        // the session reconciled to no round at all (a new chat started without an opening);
-        // the first-entry veil has nothing to wait for then (gal-entry.js).
-        empty: false
+        // the session reconciled to no round at all (a new chat started without an opening): its context
+        // {sessionId, authorityEpoch}, else null. The first-entry veil has nothing to wait for then (admission.cjs), and the
+        // card skin's bundle is read under this authority, since there is no source to carry one (skin-resources.cjs).
+        empty: null
     };
 }
 
@@ -527,7 +528,7 @@ function reduceStageRuntime(previous, event) {
         patch({source, text: nextText, director: emptyDirector(), carry: null, carryRequest: null, ledger, liveStreamSeen: mode === 'live' && (!!generating || nextText.streaming),
             visitStaged: mode === 'live' && follow, replay: replay ? {phase: 'baseline', request: null} : null,
             cursor: {mode, anchor: anchor || nextText.pages[0]?.anchor || null, visitId: state.cursor.visitId + 1, readThrough: still ? anchor?.offset || 0 : 0, skipping: state.cursor.skipping, firstPageEligible: eligible && !still, afterEligible: eligible && !still, still, dwell: null},
-            interrupted: false, retryable: false, empty: false,
+            interrupted: false, retryable: false, empty: null,
             pending: {text: !!generating || nextText.streaming, director: false, projection: false, resources: false, error: null}});
         if (mode === 'live') patch({latestSource: source});
         patch({round});
@@ -677,7 +678,7 @@ function reduceStageRuntime(previous, event) {
     }
     case 'SESSION_EMPTY':
         selectSource(null, 'live', emptyText(), null, false);
-        patch({empty: true});
+        patch({empty: {sessionId: event.sessionId, authorityEpoch: event.authorityEpoch}});
         break;
     case 'SEND':
     case 'SEND_ACK':

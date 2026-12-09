@@ -87,8 +87,8 @@
 			if (name === "bars") {
 				return h("svg", { className: "dsh-wbl-svg", width: 14, height: 14, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
 					h("rect", { x: 2, y: 2.5, width: 11, height: 2.6, rx: 1.2, fill: "currentColor" }),
-					h("rect", { x: 2, y: 6.7, width: 7.5, height: 2.6, rx: 1.2, fill: "currentColor", opacity: 0.78 }),
-					h("rect", { x: 2, y: 10.9, width: 9.5, height: 2.6, rx: 1.2, fill: "currentColor", opacity: 0.56 }));
+					h("rect", { x: 2, y: 6.7, width: 7.5, height: 2.6, rx: 1.2, fill: "currentColor" }),
+					h("rect", { x: 2, y: 10.9, width: 9.5, height: 2.6, rx: 1.2, fill: "currentColor" }));
 			}
 			if (name === "lock") {
 				return h("svg", { className: "dsh-wbl-svg", width: 12, height: 12, viewBox: "0 0 16 16", fill: "none", "aria-hidden": true },
@@ -643,8 +643,8 @@
 					};
 
 					if (slotRect && d.ghostEl) {
-						if (d.ghostTagEl) d.ghostTagEl.style.opacity = "0";
-						d.ghostEl.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease";
+						if (d.ghostTagEl) d.ghostTagEl.hidden = true;
+						d.ghostEl.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
 						d.ghostEl.style.transform = "translate3d(" + slotRect.left.toFixed(1) + "px, " + slotRect.top.toFixed(1) + "px, 0) scale(1) rotate(0deg)";
 						d.ghostEl.style.opacity = "0.92";
 						window.setTimeout(finalize, 155);

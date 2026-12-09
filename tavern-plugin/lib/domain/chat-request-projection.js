@@ -79,17 +79,15 @@ function isTransientTombstone(message) {
 
 /**
  * 读取历史楼层冻结的模型视角正文，不重新执行历史宏或正则。
- * 与 body-regeneration-materials.js 的 frozenProse 语义保持一致。
+ * 优先使用写入时已经过提示词正则（promptOnly）投影的 row.text（开场白与普通回合语义一致）；
+ * 仅在缺失 text 时回退到 projectionText / swipes / sourceText。
  */
 export function frozenHistoryProse(row) {
   if (!row || typeof row !== 'object') return ''
-  if (row.role === 'user' && row.bodyEdit?.role === 'user') return str(row.text)
-  if ((row.bodyHostRegexApplied === true || row.bodyPluginProjection === true) && typeof row.text === 'string') {
-    return row.text
-  }
+  if (typeof row.text === 'string') return row.text
   if (typeof row.projectionText === 'string') return row.projectionText
   const selected = Math.max(0, Number(row.swipeId) || 0)
-  const source = row.swipes?.[selected] ?? row.sourceText ?? row.text
+  const source = row.swipes?.[selected] ?? row.sourceText
   return typeof source === 'string' ? source : ''
 }
 
@@ -479,7 +477,7 @@ function buildSelfContainedWorldbookText(frame) {
  * 保证当轮的动态上下文注入（尾部注入）100% 自包含：
  * 剥离历史轮次快照后，当前轮必须独立携带全部生效的世界书、正文固定规则与卡系统提示词更新。
  */
-export function projectSelfContainedTurnContext({ frame, session, turnContextMessages = [] } = {}) {
+export function projectSelfContainedTurnContext({ frame, session, systemMessages = [], turnContextMessages = [] } = {}) {
   const cleaned = (Array.isArray(turnContextMessages) ? turnContextMessages : [])
     .filter(message => message && !isNativeStablePrefix(message) && !isTransientTombstone(message) && hasProviderContent(message))
 
@@ -489,6 +487,20 @@ export function projectSelfContainedTurnContext({ frame, session, turnContextMes
   let replacedWorldbook = false
   let hasWritingRules = false
   let hasCardSystemUpdate = false
+
+  const hasCardPrompt = typeof frame.source?.card?.systemPromptText === 'string'
+  const currentCardPrompt = hasCardPrompt ? frame.source.card.systemPromptText.trim() : ''
+  const fixedCardPromptSection = hasCardPrompt && session
+    ? sessionStablePrefixSections(session).find(section => section.name === CARD_SYSTEM_PROMPT_SECTION)
+    : null
+  const fixedCardPromptText = fixedCardPromptSection ? str(fixedCardPromptSection.text).trim() : ''
+  const fixedCardPromptBody = fixedCardPromptSection
+    ? (stableSectionBody(CARD_SYSTEM_PROMPT_SECTION, fixedCardPromptSection.text) ?? '').trim()
+    : ''
+  const systemContainsFixedCardPrompt = fixedCardPromptText !== '' && (Array.isArray(systemMessages) ? systemMessages : []).some(message => {
+    if (!message || message.role !== 'system') return false
+    return contentText(message).includes(fixedCardPromptText)
+  })
 
   const fullWorldbookText = buildSelfContainedWorldbookText(frame)
 
@@ -511,7 +523,20 @@ export function projectSelfContainedTurnContext({ frame, session, turnContextMes
       continue
     }
     if (isTavern && source.form === 'writing-rules') hasWritingRules = true
-    if (isTavern && source.form === 'card-system-prompt-update') hasCardSystemUpdate = true
+    if (isTavern && source.form === 'card-system-prompt-update') {
+      const record = source?.trace?.cardSystemPromptSnapshot
+      const matchesCurrentAndFixed = hasCardPrompt &&
+        fixedCardPromptBody !== '' &&
+        currentCardPrompt === fixedCardPromptBody &&
+        systemContainsFixedCardPrompt &&
+        record?.schemaVersion === 1 &&
+        typeof record.text === 'string' &&
+        record.text.trim() === currentCardPrompt &&
+        typeof record.rendered === 'string' &&
+        contentText(message) === record.rendered.trim()
+      if (matchesCurrentAndFixed) continue
+      hasCardSystemUpdate = true
+    }
     result.push(message)
   }
 
@@ -558,12 +583,9 @@ export function projectSelfContainedTurnContext({ frame, session, turnContextMes
   }
 
   // 若卡系统提示词与系统前缀中的固定版本不一致，补上最新更新（不查旧 surface 增量）
-  if (!hasCardSystemUpdate && typeof frame.source?.card?.systemPromptText === 'string') {
-    const fixed = sessionStablePrefixSections(session).find(section => section.name === CARD_SYSTEM_PROMPT_SECTION)
-    const baseline = fixed ? (stableSectionBody(CARD_SYSTEM_PROMPT_SECTION, fixed.text) ?? '').trim() : ''
-    const current = frame.source.card.systemPromptText.trim()
-    if (current !== baseline) {
-      const update = cardSystemPromptSnapshot(null, current, [], fixed ? fixed.text : '')
+  if (!hasCardSystemUpdate && hasCardPrompt) {
+    if (currentCardPrompt !== fixedCardPromptBody) {
+      const update = cardSystemPromptSnapshot(null, currentCardPrompt, [], fixedCardPromptSection ? fixedCardPromptSection.text : '')
       if (update) {
         prepend.push({
           id: `${str(frame.frameId || frame.operationId || 'turn')}:card-system-prompt`,
@@ -668,6 +690,7 @@ export function projectChatBackedPlayMessages({
   const turnContext = projectSelfContainedTurnContext({
     frame,
     session,
+    systemMessages: split.systemMessages,
     turnContextMessages: combinedTurnContext
   })
 
