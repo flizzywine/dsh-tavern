@@ -454,7 +454,20 @@ export async function apply(ctx) {
   setAgentResolver(sessionId => agentRegistry.get(String(sessionId || '')))
   const agentDefaultModel = ctx.get('agentDefaultModel')
   const sessionHost = { sessions: sessionStore, agents: agentRegistry, persistence }
-  const foregroundSessionHost = { ...sessionHost, resume(sessionId) {
+  let isBackgroundSession = () => false
+  const foregroundSessionHost = { ...sessionHost, async resume(sessionId) {
+    // 优先经由宿主 sessionController 提升冷前台会话并保持常驻（与 follow() 的 promote 一致），
+    // 避免临时 resume 后立即 handle.dispose() 触发 session/disposed -> api-session/removed，
+    // 导致前端正打开的会话变成「会话不可用」。
+    if (!isBackgroundSession(sessionId)) {
+      const controller = ctx.get('sessionController')
+      if (typeof controller?.agents?.resolveAgent === 'function') {
+        const resolved = await controller.agents.resolveAgent(sessionId)
+        if (resolved && !('error' in resolved) && resolved.agent) {
+          return { agent: resolved.agent, async dispose() {} }
+        }
+      }
+    }
     // Cold foreground writers share the same preset, including its compaction engine.
     const selection = agentDefaultModel?.currentSelection?.() || {}
     return agentRegistry.resume({ resumeSessionId: sessionId, setup: tavernPresetSetup(),
@@ -2348,6 +2361,7 @@ export async function apply(ctx) {
       })
     }
   })
+  isBackgroundSession = id => backgroundAgentRunner.owns(id)
 
   // A new player input still cancels any optional independent polish pre-review.
   ctx.on('session/event', function (session, event) {
@@ -4346,10 +4360,12 @@ export async function apply(ctx) {
     }
   }, 'dsh-tavern: message visibility commands')
 
-  // 非活跃前台长会话空闲卸载：切走多个超长对局时自动释放旧 Session.log 内存，下次打开由 DSH 无缝 resume。
+  // 仅追踪前台会话句柄供换轨等显式退役场景调用 evictNow；不开启定时后台自动卸载，
+  // 避免 handle.dispose() 触发宿主 api-session/removed 把客户端打开/缓存中的会话锁成「会话不可用」。
   const foregroundSessionReaper = createForegroundSessionReaper({
     agents: agentRegistry,
     sessions: sessionStore,
+    sweepIntervalMs: 0,
     isOwnedForeground: id => !backgroundAgentRunner.owns(id),
     isBusy: async id => {
       const chat = await taskStateReader.forSession(id).catch(() => null)
