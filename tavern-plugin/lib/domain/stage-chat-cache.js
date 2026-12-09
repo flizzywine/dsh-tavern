@@ -3,6 +3,7 @@ import {freezeJson} from './freeze-json.js'
 import {stageReadScope, markStageRead, stageReadOpsFields, stageRecordRounds} from './stage-read-projection.js'
 import {projectTavernHelperContext} from './tavern-helper-context.js'
 import {isMobileRuntime} from './mobile-runtime.js'
+import {registerWeakMemoryTrimmer} from './memory-budget.js'
 
 const turnOf = row => Number(row.turn || (row.greeting ? 1 : 0))
 const asksLatest = options => !options.configOnly && !options.stateOnly && !options.sourceOnly && !options.rounds && !Number(options.turn)
@@ -12,21 +13,32 @@ const asksLatest = options => !options.configOnly && !options.stateOnly && !opti
 // paging stay warm (a 117-floor archive's turn view is ~19 MiB, so three rounds plus the small views fit).
 // A chain-only view naming earlier `rounds` is that view plus those floors, read by readFloors(chatId, indices,
 // {revision}) at the view's revision: the earlier floors it already read are shared, never read again.
-export function createStageChatCache({readHeader, readChat, readChanges, readView, readFloors, trace, maxEntries = isMobileRuntime() ? 4 : 12, maxBytes = (isMobileRuntime() ? 24 : 96) * 1024 * 1024, allowPinned = !isMobileRuntime(), projectHelper = projectTavernHelperContext}) {
+export function createStageChatCache({readHeader, readChat, readChanges, readView, readFloors, trace, maxEntries = isMobileRuntime() ? 2 : 4, maxBytes = (isMobileRuntime() ? 4 : 8) * 1024 * 1024, allowPinned = !isMobileRuntime(), projectHelper = projectTavernHelperContext}) {
   const phase = (name, operation) => trace ? trace.stage(name,operation) : operation()
-  const cache = new Map(), pending = new Map()
-  // The latest complete chat over the budget is kept as the one pinned entry: views are admitted against the budget
-  // without it, so a long archive's chat is read once per revision (then by changed slice), not by every consumer.
-  let pinned = null
-  // The latest turn view lives under its explicit turn key: a latest read and the live round's turn read share it.
-  const latest = new Map()
+  const state = {
+    cache: new Map(),
+    pinned: null,
+    latest: new Map(),
+    beats: new Map(),
+    floorRows: new Map(),
+    bytes: 0,
+  }
+  const { cache, latest, beats, floorRows } = state
+  const pending = new Map()
   // The accounted size of each cached projection, so a view derived from it is accounted without measuring it again.
   const projected = new WeakMap()
   // Earlier rounds' beat ops (or their read in flight) by chat and record digest: a record never changes under its digest.
-  const beats = new Map(), maxBeats = isMobileRuntime() ? 256 : 1024
+  const maxBeats = isMobileRuntime() ? 64 : 128
   // Earlier floors read in full (or in flight) by chat, revision and index: views naming different rounds share them.
-  const floorRows = new Map(), maxFloorRows = isMobileRuntime() ? 16 : 64
-  let bytes = 0
+  const maxFloorRows = isMobileRuntime() ? 8 : 16
+  registerWeakMemoryTrimmer(state, target => {
+    target.cache.clear()
+    target.pinned = null
+    target.latest.clear()
+    target.beats.clear()
+    target.floorRows.clear()
+    target.bytes = 0
+  })
   const measure = value => JSON.stringify(value).length * 2
   const hit = key => {
     const entry = cache.get(key)
@@ -35,13 +47,13 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
   }
   const forget = (key, entry) => {
     cache.delete(key)
-    if (entry === pinned) pinned = null
-    else bytes -= entry.size
+    if (entry === state.pinned) state.pinned = null
+    else state.bytes -= entry.size
   }
   const evict = (incoming, slot) => {
     for (const [key, entry] of cache) {
-      if (entry === pinned) continue
-      if (bytes + incoming <= maxBytes && cache.size - (pinned ? 1 : 0) + slot <= maxEntries) break
+      if (entry === state.pinned) continue
+      if (state.bytes + incoming <= maxBytes && cache.size - (state.pinned ? 1 : 0) + slot <= maxEntries) break
       forget(key, entry)
     }
   }
@@ -50,13 +62,13 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
     if (entry.size > maxBytes) {
       // 手机内存有限：超过预算的整局存档不再钉住，每次按需读取。
       if (!allowPinned) return
-      if (pinned) forget(pinned.key, pinned)
-      entry.key = key; pinned = entry
+      if (state.pinned) forget(state.pinned.key, state.pinned)
+      entry.key = key; state.pinned = entry
       cache.set(key, entry)
       return
     }
     evict(entry.size, 1)
-    cache.set(key, entry); bytes += entry.size
+    cache.set(key, entry); state.bytes += entry.size
   }
   async function load(sessionId, header, previous) {
     let chat, sizes, helper
@@ -203,8 +215,8 @@ export function createStageChatCache({readHeader, readChat, readChanges, readVie
       const delta = size - (entry.helper?.size || 0)
       entry.helper = {context, sizes, size, revision:chat._storageRevision}
       entry.size += delta
-      if (entry !== pinned) {
-        bytes += delta
+      if (entry !== state.pinned) {
+        state.bytes += delta
         // 手机上带上 helper 投影后超过预算的条目直接移出缓存。
         if (!allowPinned && entry.size > maxBytes) forget(chat.id, entry)
         else evict(0, 0)

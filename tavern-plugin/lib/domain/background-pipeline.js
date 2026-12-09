@@ -65,14 +65,3 @@ export async function runPipelineStages(stages) {
     await stage.run()
   }
 }
-
-export function createLedgerItem({ rules }) {
-  return Object.freeze({
-    id: 'tavern.ledger',
-    trigger: 'manual',
-    requirement: 'This is a ledger update the player started manually. The ledger is a memo for the player, and the next story turn reads it once after the update. ',
-    rules,
-    protocol: ({ from, through }) => 'Read the given story (turns ' + from + '–' + through + '), compare it with the current ledger, and call ledger_submit once with the changes that story brings; submit {} if nothing changed. Leave story text and variables untouched.',
-    system(range) { return this.requirement + this.protocol(range) + '\n\n' + this.rules }
-  })
-}

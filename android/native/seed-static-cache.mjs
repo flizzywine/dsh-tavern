@@ -12,8 +12,8 @@ if (!src || !cacheDir) throw new Error('用法：seed-static-cache.mjs <src> <ca
 const client = await readFile(path.join(src, 'tavern-plugin/lib/client.js'), 'utf8')
 
 const urls = []
-// 1) SillyTavern 兼容样式：每个卡片 iframe 都加载（client.js 里的 SILLYTAVERN_CSS_COMPAT）。
-const compat = client.match(/SILLYTAVERN_CSS_COMPAT = Object\.freeze\(\{([\s\S]*?)\]\)\s*\}\)/)
+// 1) SillyTavern 兼容样式：每个卡片 iframe 都加载（client.js 里的 SILLYTAVERN_CSS_COMPAT，兼容压缩后去空格）。
+const compat = client.match(/SILLYTAVERN_CSS_COMPAT\s*=\s*Object\.freeze\(\{([\s\S]*?)\]\)\s*\}\)/)
 if (!compat) throw new Error('client.js 里找不到 SILLYTAVERN_CSS_COMPAT，样式表列表格式变了')
 const revision = compat[1].match(/revision:\s*"([0-9a-f]{40})"/)?.[1]
 const styles = [...compat[1].matchAll(/"([^"]+\.css)"/g)].map(m => m[1])

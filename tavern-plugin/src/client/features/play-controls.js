@@ -1,3 +1,19 @@
+		const TAVERN_ROLLBACK_VIEW_PATHS = Object.freeze([
+			["canRollback"], ["canClearIncompleteReply"], ["rollbackTargetTurn"], ["displayRoundOrder"],
+			["chatId"], ["clearIncompleteReplyTarget"], ["rollbackUnavailableReason"]
+		]);
+		const TAVERN_UNDO_VIEW_PATHS = Object.freeze([["undoRollbackTurn"], ["displayRoundOrder"]]);
+		const TAVERN_SUPPRESSION_VIEW_PATHS = Object.freeze([
+			["mode"], ["suppressedDshErrorTurns"], ["hiddenDshErrorTurns"], ["failedTailTurn"],
+			["failedTailPersisted"], ["staleDshErrorTurns"], ["filteredFailureStreak"], ["canRegenerate"]
+		]);
+		const TAVERN_HISTORY_PROJECTION_VIEW_PATHS = Object.freeze([
+			["mode"], ["transcriptTurns"], ["transcriptFrom"], ["regenInProgress"]
+		]);
+		function TavernDraftRefSync({ useInput, draftRef }) {
+			draftRef.current = typeof useInput === "function" ? useInput(snapshot => snapshot && snapshot.draft) : "";
+			return null;
+		}
 		// The regeneration RPC returns only after the model finishes, while its durable
 		// regenInProgress marker is written after request preparation. Keep re-reading
 		// until that marker is actually visible; a fixed burst can all run before the
@@ -232,8 +248,6 @@
 				const title = compacting ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("playControls.7a0d54e9", { p0: progress ? " " + progress : "" }) : ("压缩中…" + (progress ? " " + progress : ""))) : resultTitle || progress || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文");
 				return React.createElement("button", { className: props.inMenu ? "" : "dsh-tavern-choice-trigger", role: props.inMenu ? "menuitem" : undefined, disabled: compacting || running, "aria-busy": compacting, "aria-label": compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文"), title: title, onClick: compactContext }, compacting ? (globalThis.__dshTavernT?.("common.29e5e0e4") ?? "压缩中…") : (resultLabel || (globalThis.__dshTavernT?.("common.14a84866") ?? "压缩上下文")));
 			}
-
-			// @include modules/story-ledger.js
 
 			// @include modules/mvu-variables.js
 
@@ -683,7 +697,7 @@
 				return function () { window.clearTimeout(timer); };
 			}, [canRollback, frontRunning, compacting, regenBusy, activity.busy, props.sessionId, latestMessageId]);
 			const [withdrawBusy, setWithdrawBusy] = React.useState(false);
-			const draft = props.useInput(snapshot => snapshot.draft);
+			const draftRef = React.useRef("");
 			const reconciledActivityRef = React.useRef("");
 			React.useEffect(function () {
 				if (!activityState.view || activity.busy) return;
@@ -765,7 +779,7 @@
 			async function withdrawFailed() {
 				if (!canRecoverFailedInput || withdrawBusy) return;
 				setWithdrawBusy(true);
-				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draft); }
+				try { await withdrawFailedTavernTurn(props.sessionId, props.inputActions, draftRef.current); }
 				catch (err) { tavernErrorHub.report((globalThis.__dshTavernT?.("common.0093ef4b") ?? "撤回这条输入"), err); }
 				finally {
 					setWithdrawBusy(false);
@@ -783,6 +797,7 @@
 				? currentPanel : null;
 			// only="choices" in the composer, only="regen" under the latest reply.
 			return h(React.Fragment, null,
+				!props.only && canRecoverFailedInput ? h(TavernDraftRefSync, { useInput: props.useInput, draftRef: draftRef }) : null,
 				openablePanel ? h("button", { className: "dsh-tavern-choice-trigger dsh-tavern-candidate-entry", "data-fork-action": "open-choices", title: (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), "aria-label": (globalThis.__dshTavernT?.("playControls.ffe799c2") ?? "展开接下来的行动"), onClick: function () { setCandidatePanel(Object.assign({}, openablePanel, { expanded: true })); } }, (globalThis.__dshTavernT?.("playControls.01979cf3") ?? "行动 ⌃")) : null,
 				props.only === "regen" ? null : h("button", { className: "dsh-tavern-choice-trigger", "data-fork-action": hasReadyPanel ? "choices-again" : "choices", "data-busy": (choiceBusy || activity.busy || settlementActive) || undefined, "aria-busy": (choiceBusy || activity.busy || settlementActive) || undefined, disabled: choiceBusy || activity.busy || settlementActive || regenBusy || compacting, title: compacting ? (globalThis.__dshTavernT?.("playControls.6c486952") ?? "正在压缩上下文，完成后可生成候选项") : choiceBusy ? (globalThis.__dshTavernT?.("common.9fea7c2d") ?? "正在生成候选项…") : settlementActive ? (globalThis.__dshTavernT?.("playControls.4d39af15") ?? "当前正文正在后台结算，请等待完成") : (activity.busy ? activity.blockReason : (hasReadyPanel ? (globalThis.__dshTavernT?.("playControls.63329147") ?? "重新生成候选项（可先填写意见）") : (isScript ? (globalThis.__dshTavernT?.("playControls.770f0e31") ?? "手动生成候选项；由于跟随剧本，只有一个推荐候选项") : (globalThis.__dshTavernT?.("playControls.248b5f08") ?? "手动生成候选项")))), onClick: function () {
 					setRegenPanel(null);
@@ -805,7 +820,7 @@
 			const regenPanelState = useRegenPanel();
 			const frontRunning = props.useSession(function (snapshot) { return snapshot.running === true; });
 			const latestMessageId = props.useChat(latestTavernAssistantMessageId);
-			const rollbackViewState = useLiveTavernView(props.sessionId, "rollback:" + String(frontRunning) + ":" + String(latestMessageId || ""));
+			const rollbackViewState = useLiveTavernView(props.sessionId, "rollback:" + String(frontRunning) + ":" + String(latestMessageId || ""), TAVERN_ROLLBACK_VIEW_PATHS);
 			const activityState = useTavernCoordination(props.sessionId, "rollback:" + String(frontRunning) + ":" + String(latestMessageId || ""));
 			const activity = describeTavernActivity(activityState.view && activityState.view.activity);
 			// 只有真正在跑的结算才挡住生成：pending 只是排队信号，结算被关掉或永远等不到
@@ -853,7 +868,7 @@
         function TavernUndoRollbackAction(props) {
             const [busy, setBusy] = React.useState(false);
             const running = props.useSession(function (state) { return state.running === true; });
-            const live = useLiveTavernView(props.sessionId, "undo:" + String(running));
+            const live = useLiveTavernView(props.sessionId, "undo:" + String(running), TAVERN_UNDO_VIEW_PATHS);
             const turn = Number(live.view && live.view.undoRollbackTurn) || 0;
 			const order = live.view && live.view.displayRoundOrder;
 			// The rollback removed the target floor. Its restored ordinal is immediately
@@ -1358,7 +1373,7 @@
 			const marker = React.useRef(null);
 			const running = props.useSession(function (snapshot) { return snapshot.running; });
 			const latestMessageId = props.useChat(latestTavernAssistantMessageId);
-			const state = useLiveTavernView(props.sessionId, "suppression:" + String(latestMessageId || "") + ":" + String(running));
+			const state = useLiveTavernView(props.sessionId, "suppression:" + String(latestMessageId || "") + ":" + String(running), TAVERN_SUPPRESSION_VIEW_PATHS);
 			const play = isPlayMode(state.view && state.view.mode);
 			const preferences = React.useSyncExternalStore(displayPreferences.subscribe, displayPreferences.snapshot, displayPreferences.snapshot);
 			const hideProcess = play && preferences?.debugViewEnabled !== true;
@@ -1372,9 +1387,7 @@
 			const filteredStreak = Number(state.view && state.view.filteredFailureStreak) || 0;
 			// 右侧「楼层跳转」照页面上真的画出来的楼层画刻度，不再需要正文行计划。
 			const canRewind = !!(state.view && state.view.canRegenerate === true);
-			const draft = props.useInput(snapshot => snapshot.draft);
-			const draftRef = React.useRef(draft);
-			draftRef.current = draft;
+			const draftRef = React.useRef("");
 			const revision = turns.join(",") + ":" + (Array.isArray(hiddenTurns) ? "saved:" + hiddenTurns.join(",") : "local") + ":" + String(failedTailTurn === null ? "" : failedTailTurn)
 				+ ":" + staleTurns.join(",") + ":" + filteredStreak + ":" + canRewind;
 			// Clearing a failed tail is the first half of both recovery actions.
@@ -1436,7 +1449,10 @@
 				const observer = observeTurnErrorProjection(root, apply);
 				return function () { observer.disconnect(); controls.dispose(); stepFold.dispose(); projection.dispose(); };
 			}, [props.sessionId, revision, running, hideProcess]);
-			return React.createElement("span", { ref: marker, hidden: true, "data-tavern-error-projection": props.sessionId });
+			return React.createElement(React.Fragment, null,
+				failedTailTurn !== null ? React.createElement(TavernDraftRefSync, { useInput: props.useInput, draftRef: draftRef }) : null,
+				React.createElement("span", { ref: marker, hidden: true, "data-tavern-error-projection": props.sessionId })
+			);
 		}
 		// 楼层刻度列挂载在常驻会话层：不受 input.dock 卸载或 running/revision 变化影响，
 		// 并按 sessionId 绑定到所属会话容器，与故事流列表共享同一租约，避免跨会话错绑或重复挂载。
@@ -1464,7 +1480,7 @@
 		function TurnHistoryProjection(props) {
 			const running = props.useSession(function (snapshot) { return snapshot.running; });
 			const latestMessageId = props.useChat(latestTavernAssistantMessageId);
-			const suppressionState = useLiveTavernView(props.sessionId, "suppression:" + String(latestMessageId || "") + ":" + String(running));
+			const suppressionState = useLiveTavernView(props.sessionId, "suppression:" + String(latestMessageId || "") + ":" + String(running), TAVERN_HISTORY_PROJECTION_VIEW_PATHS);
 			const [backgroundTurns, setBackgroundTurns] = React.useState([]);
 			const [backgroundRevision, setBackgroundRevision] = React.useState(0);
 			React.useEffect(function () { setBackgroundTurns([]); }, [props.sessionId]);

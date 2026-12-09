@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -26,6 +27,8 @@ const runtimePreload = pathToFileURL(path.join(SOURCE_ROOT, 'tests/fixtures/host
 // Desktop Electron may ignore NODE_OPTIONS, so the runner also loads the resolver explicitly.
 runtime.env.NODE_OPTIONS = [runtime.env.NODE_OPTIONS, '--import=' + runtimePreload].filter(Boolean).join(' ')
 runtime.env.DSH_TEST_NODE_EXECUTABLE = process.env.DSH_TEST_NODE_EXECUTABLE || process.execPath
+runtime.env.NODE_COMPILE_CACHE ||= path.join(os.tmpdir(), 'dsh-tavern-node-compile-cache')
+runtime.env.DSH_TAVERN_LAZY_SESSION_PATCH ||= '1'
 
 // Optional file arguments run a focused subset; no arguments runs the full suite (release only).
 const selected = process.argv.slice(2).map(file => path.resolve(file))

@@ -1,7 +1,7 @@
-import * as chevrotain from 'chevrotain';
+import { createRequire } from 'node:module';
 import { MacroLexer } from './MacroLexer.js';
 
-const { CstParser } = chevrotain;
+const __macroParserRequire = createRequire(import.meta.url);
 
 /** @typedef {import('chevrotain').TokenType} TokenType */
 /** @typedef {import('chevrotain').CstNode} CstNode */
@@ -11,11 +11,15 @@ const { CstParser } = chevrotain;
 /**
  * The singleton instance of the MacroParser.
  *
- * @type {MacroParser}
+ * @type {any}
  */
 let instance;
 export { instance as MacroParser };
 
+let __builtParser = null;
+function buildMacroParser() {
+    if (__builtParser) return __builtParser;
+    const { CstParser } = __macroParserRequire('chevrotain');
 class MacroParser extends CstParser {
     /** @type {MacroParser} */ static #instance;
     /** @type {MacroParser} */ static get instance() { return MacroParser.#instance ?? (MacroParser.#instance = new MacroParser()); }
@@ -223,11 +227,14 @@ class MacroParser extends CstParser {
         return { cst, errors: errors };
     }
 }
+    __builtParser = MacroParser;
+    return __builtParser;
+}
 
-// Defer Chevrotain CstParser analysis until first macro parse so startup pays zero parser-init cost.
+// Defer Chevrotain + lodash-es import and CstParser analysis until first macro parse.
 instance = new Proxy({}, {
     get(_target, prop) {
-        const real = MacroParser.instance;
+        const real = buildMacroParser().instance;
         const value = Reflect.get(real, prop, real);
         return typeof value === 'function' ? value.bind(real) : value;
     },

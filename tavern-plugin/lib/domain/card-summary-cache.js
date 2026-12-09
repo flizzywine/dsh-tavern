@@ -4,6 +4,7 @@ import { stat } from 'node:fs/promises'
 // Each cached value is revalidated against the backing file's stat fingerprint.
 export function createCardSummaryCache({ absolute, read, limit = 512 }) {
   const entries = new Map()
+  const pending = new Map()
   async function fingerprint(path) {
     let value
     try { value = await stat(absolute(path), { bigint: true }) }
@@ -12,21 +13,37 @@ export function createCardSummaryCache({ absolute, read, limit = 512 }) {
   }
   return {
     async read(path) {
-      try {
-        const before = await fingerprint(path)
-        const cached = entries.get(path)
-        if (before !== null && cached?.revision === before) return { ...cached.summary }
-        const summary = await read(path)
-        // Migration or an external edit during reading must not cache stale data.
-        if (before !== null && before === await fingerprint(path)) {
-          entries.delete(path)
-          entries.set(path, { revision: before, summary: { ...summary } })
-          if (entries.size > limit) entries.delete(entries.keys().next().value)
-        } else entries.delete(path)
-        return { ...summary }
-      } catch (error) {
+      const before = await fingerprint(path)
+      const cached = entries.get(path)
+      if (before !== null && cached?.revision === before) {
         entries.delete(path)
-        throw error
+        entries.set(path, cached)
+        return { ...cached.summary }
+      }
+      if (before !== null) {
+        const inflight = pending.get(path)
+        if (inflight && inflight.revision === before) return { ...(await inflight.promise) }
+      }
+      const work = (async () => {
+        try {
+          const summary = await read(path)
+          // Migration or an external edit during reading must not cache stale data.
+          if (before !== null && before === await fingerprint(path)) {
+            entries.delete(path)
+            entries.set(path, { revision: before, summary: { ...summary } })
+            if (entries.size > limit) entries.delete(entries.keys().next().value)
+          } else entries.delete(path)
+          return summary
+        } catch (error) {
+          entries.delete(path)
+          throw error
+        }
+      })()
+      if (before !== null) pending.set(path, { revision: before, promise: work })
+      try {
+        return { ...(await work) }
+      } finally {
+        if (pending.get(path)?.promise === work) pending.delete(path)
       }
     }
   }

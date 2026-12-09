@@ -2,6 +2,7 @@
 // @include features/candidate-guidance-shortcuts.js
 // Presentation and composer draft lifetime; async transitions belong to interactions.
 function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandidateGuidePanel, useRegenPanel, usePolishEnabled, dismissCandidateError }) {
+    const TAVERN_REGEN_STATUS_PATHS = Object.freeze([["regenInProgress"]]);
     const setCandidatePanel = interactions.candidates.set;
     const setRegenPanel = interactions.regeneration.set;
 		function buildCandidateTabs(items, isScript) {
@@ -263,7 +264,7 @@ function createPlayInteractionPanels({ interactions, useCandidatePanel, useCandi
             const timer = setInterval(() => setReviewSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
             return () => clearInterval(timer);
         }, [reviewing]);
-        const statusView = useLiveTavernView(props.sessionId, "regen-status");
+        const statusView = useLiveTavernView(props.sessionId, "regen-status", TAVERN_REGEN_STATUS_PATHS);
         const wasRegenerating = React.useRef(false);
         // rpc 的响应可能迟迟不回（结算拖住、连接断了），正文却已经写进存档。视图看得到
         // 服务端进出这次重新生成时，面板按它自己收尾，别把玩家锁在「正在重新生成正文…」。

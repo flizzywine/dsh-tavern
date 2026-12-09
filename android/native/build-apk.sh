@@ -18,21 +18,35 @@ PKG=io.github.flizzywine.dshtavern.bionic
 DEVICE_ROOT=/data/user/0/$PKG/files/t
 VERSION_CODE=${VERSION_CODE:-5}
 VERSION_NAME=${VERSION_NAME:-0.5.0-proto+$(git -C "$REPO" rev-parse --short HEAD)}
+WITH_AGY=${WITH_AGY:-0}
+if [ -z "${APK_ABIS:-}" ]; then
+  if [ "$WITH_AGY" = 1 ]; then APK_ABIS="aarch64:arm64-v8a"; else APK_ABIS="aarch64:arm64-v8a x86_64:x86_64"; fi
+fi
 TERMUX=$REPO/output/native-proto
 mkdir -p "$OUT"
 
-# 1) Termux 的 node（每个 ABI 一份），改名进 jniLibs
+# 1) Termux 的 node（每个 ABI 一份），改名进 jniLibs；WITH_AGY=1 时同步打入 glibc + agy
 rm -rf "$OUT/jniLibs"
-for pair in aarch64:arm64-v8a x86_64:x86_64; do
+for pair in $APK_ABIS; do
   arch=${pair%%:*}; abi=${pair#*:}
   [ -x "$TERMUX/termux-$arch/usr/bin/node" ] || python3 "$HERE/fetch-termux-node.py" --arch "$arch" --out "$TERMUX/termux-$arch"
   python3 "$HERE/pack-jnilibs.py" "$TERMUX/termux-$arch/usr" "$OUT/jniLibs/$abi" >/dev/null
+  if [ "$WITH_AGY" = 1 ]; then
+    LOCAL_AGY_ARG=()
+    if [ "$arch" = "x86_64" ] && [ -n "${LOCAL_AGY_X86_64:-}" ]; then
+      LOCAL_AGY_ARG=(--local-agy "$LOCAL_AGY_X86_64")
+    elif [ "$arch" = "aarch64" ] && [ -n "${LOCAL_AGY_AARCH64:-}" ]; then
+      LOCAL_AGY_ARG=(--local-agy "$LOCAL_AGY_AARCH64")
+    fi
+    python3 "$HERE/fetch-agy.py" --arch "$arch" --cache "$TERMUX/agy-cache" --out "$OUT/jniLibs/$abi" \
+      --resolv-path "/data/data/$PKG/r" "${LOCAL_AGY_ARG[@]}"
+  fi
 done
 
 # 2) 载荷：DSH 运行时 + profile + 源码，路径改写到应用数据目录
 # REUSE_PAYLOAD=1：只改了 Java/清单时跳过最慢的这一步。
 if [ "${REUSE_PAYLOAD:-0}" = 1 ] && [ -f "$OUT/payload/payload.tar.gz" ]; then echo "复用已有载荷"; else
-PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT=${PAYLOAD_MOBILE_LAYOUT:-$REPO/node_modules/dsh-web-mobile} bash "$HERE/stage-payload.sh" "$TERMUX/termux-x86_64/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
+WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT=${PAYLOAD_MOBILE_LAYOUT:-$REPO/node_modules/dsh-web-mobile} bash "$HERE/stage-payload.sh" "$TERMUX/termux-x86_64/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
 fi
 
 # 3) Java → dex

@@ -724,12 +724,6 @@ export function createStoryTimeline(options = {}) {
     let value
     if (intent.kind === 'ensure') value = { status: 'applied', branchId: chat.timeline.branchId, revision: chat.timeline.revision }
     else if (intent.kind.startsWith('variables.edit.')) value = applyWidgetVariableIntent(chat, intent, now)
-    else if (intent.kind === 'ledger.edit') {
-      chat.ledger = clone(intent.ledger)
-      chat.timeline.revision++
-      chat.timeline.updatedAt = now()
-      value = { status: 'edited', revision: chat.timeline.revision }
-    }
     else if (intent.kind === 'body.edit') {
       cancelWidgetVariableEdits(chat)
       const index = latestCommittedAssistantIndex(chat.messages)

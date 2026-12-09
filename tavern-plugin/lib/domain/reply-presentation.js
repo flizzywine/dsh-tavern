@@ -9,6 +9,7 @@ import { encodeOpeningIdentity, replaceOpeningIdentities } from './opening-ident
 import { mvuStatusConfirmed } from './status-view-declaration.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 import { mobileScaled } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -137,9 +138,11 @@ function restoreMvuStatusDisplay(text, options) {
 }
 
 /** Bound retained projection data as well as entry count; oversized replies bypass caching. */
-export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(16, 8) * 1024 * 1024, maxCacheEntries = mobileScaled(2048, 512) } = {}) {
-  const cache = new Map()
-  let bytes = 0, hits = 0, misses = 0, copies = 0
+export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(2, 1) * 1024 * 1024, maxCacheEntries = mobileScaled(256, 128) } = {}) {
+  const state = { cache: new Map(), bytes: 0 }
+  const { cache } = state
+  let hits = 0, misses = 0, copies = 0
+  registerWeakMemoryTrimmer(state, target => { target.cache.clear(); target.bytes = 0 })
   function digest(value) { return createHash('sha256').update(value).digest('hex') }
   function projectCached(sourceText, projectionText, options, signature, confirmed = false) {
     const key = createHash('sha256').update(signature).update(String(sourceText.length) + ':')
@@ -158,14 +161,14 @@ export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(16, 8
       // This is a conservative payload estimate, not a measurement of V8 heap usage.
       const size = value.displayText.length * 2 > maxCacheBytes ? Infinity : JSON.stringify(value).length * 2 + 256
       if (size > maxCacheBytes || maxCacheEntries <= 0) return value
-      while (cache.size && (bytes + size > maxCacheBytes || cache.size >= maxCacheEntries)) {
+      while (cache.size && (state.bytes + size > maxCacheBytes || cache.size >= maxCacheEntries)) {
         const oldest = cache.keys().next().value
-        bytes -= cache.get(oldest).size
+        state.bytes -= cache.get(oldest).size
         cache.delete(oldest)
       }
       item = { value, size }
       cache.set(key, item)
-      bytes += size
+      state.bytes += size
     }
     return item.value
   }

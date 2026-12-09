@@ -15,14 +15,106 @@ const PRESET_PHASE_LABELS = {
 const MAX_DIFF_LINES = 80
 const MAX_LCS_CELLS = 250000
 
-// Matches the client's offline heuristic (estimateTavernTokens).
+const RARE_CJK_RE = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u
+const RARE_SPACE_RE = /^\s$/u
+const RARE_PUNCT_RE = /^[^\p{L}\p{N}\s]$/u
+
+function isFastCjk(code) {
+  return (code >= 0x4E00 && code <= 0x9FFF)
+    || (code >= 0x3400 && code <= 0x4DBF)
+    || (code >= 0xAC00 && code <= 0xD7A3)
+    || (code >= 0x3041 && code <= 0x3096)
+    || (code >= 0x30A1 && code <= 0x30FA)
+}
+
+function isFastPunct(code) {
+  if (code < 128) {
+    return (code >= 33 && code <= 47) || (code >= 58 && code <= 64)
+      || (code >= 91 && code <= 96) || (code >= 123 && code <= 126)
+  }
+  return (code >= 0x3001 && code <= 0x3002) || (code >= 0x3008 && code <= 0x3011)
+    || (code >= 0x3014 && code <= 0x301F) || (code >= 0xFF01 && code <= 0xFF0F)
+    || (code >= 0xFF1A && code <= 0xFF20) || (code >= 0xFF3B && code <= 0xFF40)
+    || (code >= 0xFF5B && code <= 0xFF65) || (code >= 0x2010 && code <= 0x2027)
+}
+
+function isNonLetterNumSpace(s, i, code) {
+  if (isFastPunct(code)) return true
+  if (code < 128 || code === 0x3000 || isFastCjk(code)) return false
+  const ch = (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF)
+    ? s.slice(i, i + 2) : s[i]
+  return RARE_PUNCT_RE.test(ch)
+}
+
+// Matches the client's offline heuristic (estimateTavernTokens) with zero array/substring allocations.
 export function estimateRequestTokens(text) {
+  const s = String(text ?? '')
+  const len = s.length
   let halfTokens = 0
-  for (const piece of String(text ?? '').match(/[A-Za-z]+|[0-9]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|\r?\n|[^\p{L}\p{N}\s]+|[^\s]/gu) || []) {
-    if (/^[A-Za-z]+$/.test(piece)) halfTokens += 2 * Math.ceil(piece.length / 4)
-    else if (/^[0-9]+$/.test(piece)) halfTokens += 2 * Math.ceil(piece.length / 3)
-    else if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u.test(piece)) halfTokens += 3
-    else halfTokens += 2 * Math.ceil([...piece].length / 2)
+  let i = 0
+  while (i < len) {
+    const code = s.charCodeAt(i)
+    if (code === 32 || code === 9 || code === 11 || code === 12 || code === 0x3000) { i++; continue }
+    if (code === 10) { halfTokens += 2; i++; continue }
+    if (code === 13) {
+      if (i + 1 < len && s.charCodeAt(i + 1) === 10) { halfTokens += 2; i += 2 }
+      else i++
+      continue
+    }
+    if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) {
+      let j = i + 1
+      while (j < len) {
+        const c = s.charCodeAt(j)
+        if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) j++
+        else break
+      }
+      halfTokens += 2 * (((j - i) + 3) >> 2)
+      i = j
+      continue
+    }
+    if (code >= 48 && code <= 57) {
+      let j = i + 1
+      while (j < len) {
+        const c = s.charCodeAt(j)
+        if (c >= 48 && c <= 57) j++
+        else break
+      }
+      halfTokens += 2 * Math.ceil((j - i) / 3)
+      i = j
+      continue
+    }
+    if (isFastCjk(code)) { halfTokens += 3; i++; continue }
+    if (isFastPunct(code)) {
+      let count = 1
+      i++
+      while (i < len) {
+        const c = s.charCodeAt(i)
+        if (!isNonLetterNumSpace(s, i, c)) break
+        count++
+        i += (c >= 0xD800 && c <= 0xDBFF && i + 1 < len && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF) ? 2 : 1
+      }
+      halfTokens += 2 * ((count + 1) >> 1)
+      continue
+    }
+    // Rare Unicode codepoint fallback
+    const step = (code >= 0xD800 && code <= 0xDBFF && i + 1 < len && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF) ? 2 : 1
+    const ch = step === 2 ? s.slice(i, i + 2) : s[i]
+    if (RARE_SPACE_RE.test(ch)) { i += step; continue }
+    if (RARE_CJK_RE.test(ch)) { halfTokens += 3; i += step; continue }
+    if (RARE_PUNCT_RE.test(ch)) {
+      let count = 1
+      i += step
+      while (i < len) {
+        const c = s.charCodeAt(i)
+        if (!isNonLetterNumSpace(s, i, c)) break
+        count++
+        i += (c >= 0xD800 && c <= 0xDBFF && i + 1 < len && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF) ? 2 : 1
+      }
+      halfTokens += 2 * ((count + 1) >> 1)
+      continue
+    }
+    halfTokens += 2
+    i += step
   }
   return Math.ceil(halfTokens / 2)
 }
@@ -179,6 +271,7 @@ export function extractPrefixSlots(request, options = {}) {
     pushField('messages', '消息')
   }
 
+  if (options?.estimateTokens === false) return raw
   return raw.map(slot => ({
     ...slot,
     tokens: estimateRequestTokens(slot.text)
@@ -446,7 +539,7 @@ export function compareRequestCachePrefix(currentRecord, previousRecord, previou
   }
 
   const prevRequest = previousRecord.request
-  const prevSlots = extractPrefixSlots(prevRequest, { systemSections: previousRecord?.systemSections })
+  const prevSlots = extractPrefixSlots(prevRequest, { systemSections: previousRecord?.systemSections, estimateTokens: false })
   const prevModel = String(prevRequest.model || '')
   const curModel = String(curRequest?.model || '')
   const modelChanged = Boolean(prevModel && curModel && prevModel !== curModel)

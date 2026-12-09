@@ -1,18 +1,19 @@
 // —— bigram 分词（照 ACU collectBm25Tokens/pushCjkTokens）：中文拆单字+双字滑窗，英文/数字保持整词 ——
 function pushCjkTokens(tokens, segment) {
-  for (const char of segment) tokens.push(char)
-  for (let index = 0; index < segment.length - 1; index += 1) tokens.push(segment.slice(index, index + 2))
+  const len = segment.length
+  for (let i = 0; i < len; i++) tokens.push(segment[i])
+  for (let i = 0; i < len - 1; i++) tokens.push(segment.slice(i, i + 2))
 }
 
 export function tokenizeBigram(text) {
-  const normalized = String(text ?? '').toLocaleLowerCase()
+  const normalized = String(text ?? '').toLowerCase()
   const tokens = []
-  const pattern = /[a-z0-9_]+|[\u3400-\u9fff]+/gi
+  const pattern = /[a-z0-9_]+|[\u3400-\u9fff]+/g
   let match
   while ((match = pattern.exec(normalized)) !== null) {
     const part = match[0]
     if (!part) continue
-    if (/^[\u3400-\u9fff]+$/u.test(part)) pushCjkTokens(tokens, part)
+    if (part.charCodeAt(0) >= 0x3400) pushCjkTokens(tokens, part)
     else tokens.push(part)
   }
   return tokens
@@ -25,25 +26,48 @@ const BM25_TF_SCALE = 4096
 
 export function buildBm25Index(documents) {
   const index = new Map()
-  const docLengths = []
+  const docLengths = new Int32Array(documents.length)
   let totalTokens = 0
-  documents.forEach((text, docIdx) => {
-    const tokens = tokenizeBigram(text)
-    docLengths.push(tokens.length)
-    totalTokens += tokens.length
+  const pattern = /[a-z0-9_]+|[\u3400-\u9fff]+/g
+  for (let docIdx = 0; docIdx < documents.length; docIdx++) {
+    const normalized = String(documents[docIdx] ?? '').toLowerCase()
     const tf = new Map()
-    for (const token of tokens) tf.set(token, (tf.get(token) || 0) + 1)
+    let docLen = 0
+    pattern.lastIndex = 0
+    let match
+    while ((match = pattern.exec(normalized)) !== null) {
+      const part = match[0]
+      if (!part) continue
+      if (part.charCodeAt(0) >= 0x3400) {
+        const len = part.length
+        for (let i = 0; i < len; i++) {
+          const ch = part[i]
+          tf.set(ch, (tf.get(ch) || 0) + 1)
+          docLen++
+        }
+        for (let i = 0; i < len - 1; i++) {
+          const bg = part.slice(i, i + 2)
+          tf.set(bg, (tf.get(bg) || 0) + 1)
+          docLen++
+        }
+      } else {
+        tf.set(part, (tf.get(part) || 0) + 1)
+        docLen++
+      }
+    }
+    docLengths[docIdx] = docLen
+    totalTokens += docLen
     for (const [token, count] of tf) {
       let postings = index.get(token)
       if (!postings) { postings = []; index.set(token, postings) }
       postings.push(docIdx * BM25_TF_SCALE + Math.min(count, BM25_TF_SCALE - 1))
     }
-  })
+  }
   for (const [token, postings] of index) index.set(token, Int32Array.from(postings))
   return {
     count: documents.length,
     avgdl: documents.length ? totalTokens / documents.length : 0,
-    index, docLengths: Int32Array.from(docLengths),
+    index, docLengths,
   }
 }
 

@@ -2,7 +2,7 @@
 
 ## 一、使用 `tavern_audit_card` 2 步完成审计
 
-不要逐条调用 `tavern_read_lorebook`，也不要自己写 Node 审计脚本：
+不要逐条调用 `tavern_lorebook`，也不要自己写 Node 审计脚本：
 
 1. **第 1 次调用（扫全貌）**：`tavern_audit_card({ path: "cards/<文件名>.json" })`
    - 1 次返回：角色名、标签、是否有封面、简介/开场白摘要、正则数量、以及全部世界书的 `{ index, title, category, len, enabled, constant, keys }` 分类表（自动分为 `mvu` / `narrative` / `worldview` / `event` / `other`）。

@@ -4,6 +4,8 @@ import { createForegroundWorldbook } from '../tavern-plugin/lib/domain/foregroun
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
 import { projectVirtualWorldbookPrefix, virtualEntryVersion } from '../tavern-plugin/lib/domain/worldbook-virtual-state.js'
 import { constantWorldBookContext } from '../tavern-plugin/lib/domain/worldbook-recall.js'
+import { captureBodyRegenerationSource } from '../tavern-plugin/lib/domain/body-regeneration-materials.js'
+import { projectSelfContainedTurnContext } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { pureWritingFixedSections, pureWritingSystem } from '../tavern-plugin/lib/domain/pure-writing-request.js'
 
 const entry = (ref, content, constant = true, extra = {}) => ({ ref, content, constant, enabled: true, ...extra })
@@ -87,6 +89,8 @@ test('runtime controllers keep their injected and restored output while display 
   const prefix = projectVirtualWorldbookPrefix(f.worldBook, f.chat).prefixContext
   assert.match(prefix, /CONTROLLER RULE/)
   assert.doesNotMatch(prefix, /PRIVATE DATA/)
+  const captured = captureBodyRegenerationSource({ chat: f.chat, card: { name: 'hero' } }).regenerationMaterials.worldbookEntries
+  assert.deepEqual(captured, [{ ref: 'controller', text: 'CONTROLLER RULE' }])
 })
 
 test('a constant that only names {{char}} or {{user}} is a static constant with this game\'s names, and a rename changes the prefix', async () => {
@@ -248,4 +252,63 @@ test('non-batched template path captures beforeScopes before awaiting render eve
     renderCache
   })
   assert.equal(replay.context, 'mutated\n\nstep=2')
+})
+
+test('dynamic-conditional 条目在条件命中期间保持生效，失活后立即退出快照与自包含请求，再次命中时重新进入', async () => {
+  const conditional = entry('combat-rule', '<% executeCombat() %>', false, {
+    title: '战斗态势规则',
+    primaryKeys: ['拔剑']
+  })
+  const f = fixture([conditional], async () => ({ ok: true, text: '【当前处于近战交锋】', scopes: {} }))
+
+  const active1 = await f.run('turn-1', '向守卫拔剑')
+  assert.deepEqual(active1.refs, ['combat-rule'])
+  assert.equal(active1.context, '【当前处于近战交锋】')
+  assert.equal(f.chat.worldBookVirtualState.entries['combat-rule']?.text, '【当前处于近战交锋】')
+
+  // 第 2 轮关键词仍在扫描窗口（默认 scan_depth = 2，上一层 assistant 含触发词）内：
+  // 输出未变所以增量 changed 为空，但自包含请求仍保留该生效条目。
+  f.chat.messages.push({ role: 'user', text: '向守卫拔剑' }, { role: 'assistant', turn: 1, text: '守卫也拔剑迎战。' })
+  const active2 = await f.run('turn-2', '继续格挡')
+  assert.equal(active2.context, '')
+  assert.equal(f.chat.worldBookVirtualState.entries['combat-rule']?.text, '【当前处于近战交锋】')
+  const frame2 = {
+    kind: 'foreground',
+    frameId: 'f-2',
+    operationId: 'op-2',
+    turn: 2,
+    contributions: [],
+    source: captureBodyRegenerationSource({ chat: f.chat, card: { name: 'hero' } })
+  }
+  const projected2 = projectSelfContainedTurnContext({ frame: frame2, turnContextMessages: [] })
+  assert.match(JSON.stringify(projected2), /【当前处于近战交锋】/)
+
+  // 滑出扫描窗口（默认 scan_depth = 2）不再命中关键词后，快照必须立即退出，不再永久驻留。
+  f.chat.messages.push(
+    { role: 'user', text: '收手离开' },
+    { role: 'assistant', turn: 2, text: '你转身走进街巷。' },
+    { role: 'user', text: '去客栈休息' },
+    { role: 'assistant', turn: 3, text: '客栈灯火通明。' }
+  )
+  const inactive = await f.run('turn-4', '点一壶热茶')
+  assert.deepEqual(inactive.refs, [])
+  assert.equal(inactive.context, '')
+  assert.equal(f.chat.worldBookVirtualState.entries['combat-rule'], undefined)
+  assert.equal(projectVirtualWorldbookPrefix(f.worldBook, f.chat).snapshots, '')
+  const frame4 = {
+    kind: 'foreground',
+    frameId: 'f-4',
+    operationId: 'op-4',
+    turn: 4,
+    contributions: [],
+    source: captureBodyRegenerationSource({ chat: f.chat, card: { name: 'hero' } })
+  }
+  const projected4 = projectSelfContainedTurnContext({ frame: frame4, turnContextMessages: [] })
+  assert.doesNotMatch(JSON.stringify(projected4), /【当前处于近战交锋】/)
+
+  // 后续轮次再次命中触发词时，能作为新激活条目重新产出。
+  const reactivated = await f.run('turn-5', '再次拔剑迎敌')
+  assert.deepEqual(reactivated.refs, ['combat-rule'])
+  assert.equal(reactivated.context, '【当前处于近战交锋】')
+  assert.equal(f.chat.worldBookVirtualState.entries['combat-rule']?.text, '【当前处于近战交锋】')
 })

@@ -18,7 +18,8 @@ const VOICE_LANGUAGES=[['ja',(globalThis.__dshTavernT?.("common.cb145f80") ?? "�
 // switch). 对话气泡 / 舞台模式 are two rows whose card layer is the card's own declaration (stage.enabled, or the
 // dialogue / stage pair for bubbles only; read through cardStageMode). Each resolves with the mods' own rule (modSwitchOn;
 // the host: card-stage-settings.js effectiveCardStage).
-const STAGE_SWITCH_DEFAULTS={dialogue:false,voice:true,stage:false,music:true,sfx:true,ambience:true,items:true,performance:true};
+// BGM / 音效 / 环境音 / 物品 / 演出组合 have no switch: they follow 舞台模式 (the host: effectiveCardStage, STAGE_FOLLOWERS).
+const STAGE_SWITCH_DEFAULTS={dialogue:false,voice:true,stage:false};
 const STAGE_DECLARED=['dialogue','stage'];
 // The card layer of 对话气泡 / 舞台模式 (the host: cardStageChoice); a card that declares nothing follows the global switch.
 function stageDeclared(stored,key) {
@@ -134,11 +135,11 @@ function useStageWriter(binding,path,state,sessionId) {
     const done=enqueue(job).finally(()=>{s.layers=s.layers.filter(item=>item!==layer);render();});
     done.catch(()=>{});return done;
   }
-  async function refetchCard(){const fresh=await binding.rpc('getCardAssetBindings',{path,metadataOnly:true});s.server={...s.server,...fresh};render();return fresh;}
+  async function refetchCard(){const fresh=await readStageCard(binding,path);s.server=fresh;render();return fresh;}
   async function refetchRows(){const list=await loadPackRows(binding);s.rows=list.filter(p=>!p.error);render();return list;}
   // Mark revisions before awaiting so re-renders share the same bounded read.
   async function ensureDetails(){
-    if(!s)return;const rows=stageDetailRows(s.rows,binding.globalEnabledPackIds||[],(s.server.extension||emptyExtension()).assetBindings.boundPackIds)
+    if(!s)return;const rows=stageDetailRows(s.rows,binding.globalEnabledPackIds||[],s.server?.extension?.assetBindings.boundPackIds||[])
       .filter(row=>row.summary?s.asked.get(row.manifest.id)!==row.revision:!s.packs.has(row.manifest.id));
     if(!rows.length)return;for(const row of rows)s.asked.set(row.manifest.id,row.revision);
     const revisions=new Map(rows.map(row=>[row.manifest.id,row.revision]));
@@ -154,7 +155,10 @@ function useStageWriter(binding,path,state,sessionId) {
   // quiet: the caller says what failed where it happened (the 新人物 page's fields); the page head keeps no error for it.
   function enqueue(job,quiet=false){
     const run=queue.current.then(async()=>{setStatus('saving');const result=await job();setStatus('saved');return result;});
-    queue.current=run.catch(e=>{setStatus(quiet?'idle':{error:errorText(e)});return refetchCard().catch(()=>{});});
+    queue.current=run.catch(async e=>{
+      setStatus(quiet?'idle':{error:errorText(e)});
+      if(s.server&&await refetchCard().catch(()=>undefined)===null&&e?.code==='NOT_FOUND')setStatus('idle');
+    });
     return run;
   }
   return {status,
@@ -183,8 +187,9 @@ function useStageWriter(binding,path,state,sessionId) {
         s.reading=await binding.tts.call('setReading',patch);render();return s.reading;
       });
     },
-    get extension(){if(!s)return null;const base=s.server.extension;return s.pending.length?s.pending.reduce(apply,base||emptyExtension()):base||null;},
-    get revision(){return s?.server.revision;},
+    get card(){return s?.server;},
+    get extension(){if(!s?.server)return null;const base=s.server.extension;return s.pending.length?s.pending.reduce(apply,base||emptyExtension()):base||null;},
+    get revision(){return s?.server?.revision;},
     get packs(){return s?s.rows:[];},
     pack(id){return s?.packs.get(id);},
     ensureDetails,
@@ -214,16 +219,21 @@ function useStageWriter(binding,path,state,sessionId) {
         try{return await attempt();}catch(e){if(!conflict(e))throw e;s.packs.set(packId,await binding.service.getPackSnapshot({packId}));return attempt();}
       },quiet);
     },
-    reload:async()=>{await refetchCard();await refetchPacks();}};
+    reload:async()=>{await refetchCard();if(binding.service)await refetchRows();}};
 }
 
+async function readStageCard(binding,path) {
+  try{return await binding.rpc('getCardAssetBindings',{path,metadataOnly:true});}
+  catch(error){if(error?.code==='NOT_FOUND')return null;throw error;}
+}
 function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,takeEngineFocus,onJudge,onCommands}) {
   // One round of small reads draws the page: the card's binding state (metadataOnly: the page reads its cardId, extension
   // and revision, never the bound figures' documents), the pack list summaries and the settings layers. The full
   // documents of the packs it reads entries of come after the first draw (writer.ensureDetails below); the sections that
   // need them wait on their own (人物's placeholders).
   const state=useLoad(binding,async()=>{
-    const card=binding.rpc('getCardAssetBindings',{path,metadataOnly:true});
+    // Only the card lookup can report a missing card. Independent settings keep their normal result/error paths.
+    const card=readStageCard(binding,path);
     if(!ready)return {card:await card,packs:[],engine:null,reading:null,autoCast:null};
     // reading: the tts plugin's tts.reading (旁白配音's global layer); null while the plugin is off.
     const [loaded,packs,engine,reading,autoCast]=await Promise.all([card,loadPackRows(binding),binding.rpc('getAssetEngineSettings').catch(()=>null),binding.tts?binding.tts.call('reading').catch(()=>null):null,binding.rpc('getAutoCastSettings').catch(()=>null),binding.loadSettings?.()]);
@@ -244,7 +254,8 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
   const ext=writer.extension;
   useStageSetupAutoOpen({binding,path,ready,stageOn:!!state.value&&!!ext?.assetBindings&&stageActive(stagePrefs(ext,writer.engine)).stage,open:()=>setWizard(true)});
   if(!state.value)return h('div',{className:'ap-card'},state.error?h(ErrorBox,{error:(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.99c43f43", { p0: state.error }) : ('读取舞台设置失败（'+state.error+'）')),reload:state.reload}):h(Loading,{shape:'fields'}));
-  if(!ext?.assetBindings)return h(StageFirstRun,{writer,cardName});
+  const cardMissing=writer.card===null;
+  if(!cardMissing&&!ext?.assetBindings)return h(StageFirstRun,{writer,cardName});
   const engine=writer.engine,prefs=stagePrefs(ext,engine),active=stageActive(prefs),packs=writer.packs;
   // whether a figure can speak is each figure's own state (useStageVoiceProblems), not the length of the service list:
   // browser speech needs no service.
@@ -259,18 +270,17 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     openNewFigure:stageSetupReady(binding)?()=>{newFigureReturn.current=typeof document==='undefined'?null:document.activeElement;setNewFigure(true);}:undefined,
     // a mod's settings open in place as a sub-page of 舞台设置 (模组 rows and
     // 提示词 › 模组 labels); the separate 模组库 tab is gone.
-    // 物品 is a built-in capability now — a request for the retired items mod opens its page.
-    openMod:state.value.card.cardId&&binding.engineRpc?modId=>modId==='core.items'?setItemsPage(true):setModPage(modId):undefined,
-    onPerformances:()=>setPerformancePage(true),takePerformanceFocus:()=>{const value=performanceReturn.current;performanceReturn.current=false;return value;},
+    // 物品 is a built-in capability with no page (its entries are in 舞台素材): its prompt label is not a link.
+    openMod:(cardMissing||writer.card?.cardId)&&binding.engineRpc?modId=>setModPage(modId):undefined,
     onVoice:()=>setVoicePage(true),takeVoiceFocus:()=>{const value=voiceReturn.current;voiceReturn.current=false;return value;},
     onItems:()=>setItemsPage(true),takeItemsFocus:()=>{const value=itemsReturn.current;itemsReturn.current=false;return value;},
     onAutoCast:()=>setAutoCastPage(true),takeAutoCastFocus:()=>{const value=autoCastReturn.current;autoCastReturn.current=false;return value;},
     takeModFocus:modId=>{if(modReturn.current!==modId)return false;modReturn.current=null;return true;}};
   // Dialogs render outside the page's size container so they position against the viewport.
   const closeNewFigure=()=>{setNewFigure(false);setTimeout(()=>{const back=newFigureReturn.current;if(back?.isConnected)back.focus?.({preventScroll:true});},0);};
-  return h(React.Fragment,null,newFigure&&!wizard?h('div',{className:'ap-card ap-stage-page'},
+  return h(React.Fragment,null,!cardMissing&&newFigure&&!wizard?h('div',{className:'ap-card ap-stage-page'},
     h(NewFigurePage,{ctx,parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),ensurePack:()=>stageSetupCardPack(ctx),onBack:closeNewFigure,onCreated:closeNewFigure})):
-    wizard?h('div',{className:'ap-card ap-stage-page'},
+    !cardMissing&&wizard?h('div',{className:'ap-card ap-stage-page'},
     h(StageSetupWizard,{ctx,onComplete:()=>{setWizard(false);setSetupComplete(value=>value+1);},onClose:()=>{setWizard(false);setTimeout(()=>wizardReturn.current?.focus?.(),0);}})):
     performancePage?h('div',{className:'ap-card ap-stage-page'},
     h(StagePerformancePage,{ctx,onBack:()=>{performanceReturn.current=true;setPerformancePage(false);}})):
@@ -281,9 +291,10 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     autoCastPage?h('div',{className:'ap-card ap-stage-page'},
     h(StageAutoCastPage,{ctx,onBack:()=>{autoCastReturn.current=true;setAutoCastPage(false);}})):
     modPage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageModPage,{ctx,cardId:state.value.card.cardId,modId:modPage,onBack:()=>{modReturn.current=modPage;setModPage(null);}})):
+    h(StageModPage,{ctx,cardId:ctx.cardId,modId:modPage,onBack:()=>{modReturn.current=modPage;setModPage(null);}})):
     h('div',{className:'ap-card ap-stage-page',ref:pageRef},
     typeof status==='object'&&h(ErrorBox,{error:status.error,reload:()=>writer.reload()}),
+    cardMissing&&h(HintLine,{text:'这局的人物卡已删除'}),
     !ready&&h('p',{className:'ap-alert',role:'status'},(globalThis.__dshTavernT?.("assetPackUi.15c73d81") ?? "素材插件不可用")),
     // 基础设置 (the card's switches) → 模组 → 素材包 (pack section merge: with 导入导出) →
     // 人物 → 开场设置 → 提示词 (the 读音词典 is global, in the 配音 page: ReadingsEditor). (prompt view complete) 导演指令 is a row of 提示词 › 2 导演, no section of its
@@ -294,11 +305,11 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     // 模组 sits directly below 基础设置, above 素材包.
     h(StageSwitches,{ctx}),
     h(StageModSection,{ctx,cardId:ctx.cardId}),
-    h(StagePackSection,{ctx,ready,state}),
-    ready&&h(StageCastEntry,{ctx}),
-    // 开场设置 and 提示词 always end the page, folded by default.
-    h(StageOpenings,{ctx}),
-    h(StagePrompts,{ctx,prompts})),
+    !cardMissing&&h(React.Fragment,null,
+      h(StagePackSection,{ctx,ready,state}),
+      ready&&h(StageCastEntry,{ctx}),
+      h(StageOpenings,{ctx}),
+      h(StagePrompts,{ctx,prompts}))),
     // packs-v3: the pack modal and other layers sit under the shared confirmation, so it always shows on top.
     packModal&&ready&&h(StagePackModal,{key:packModal.packId+':'+packModal.at,ctx,packId:packModal.packId,kind:packModal.kind,figureId:packModal.figureId,tab:packModal.tab,onClose:()=>setPackModal(null)}),
     // The layer gets the live ctx as well, so a layer that stays open across saves renders the newest state.
@@ -451,14 +462,14 @@ function StageSwitchTag({name,global,card,disabled,busy,writeCard,writeGlobal}) 
     if(card!==undefined)writeCard(undefined);
     if(global!==value)writeGlobal(value);
   };
-  return h(ModSwitchTag,{name,switches:{global,card:card??null,effective:modSwitchOn(global,card)},cardScoped:true,busy,disabled,onChange:change});
+  return h(ModSwitchTag,{name,switches:{global,card:card??null,effective:modSwitchOn(global,card)},cardScoped:!!writeCard,busy,disabled,onChange:change});
 }
-// A stageToggles switch (对话气泡 … 演出组合): global = engine stageToggles.<key>, card = the declaration (对话气泡 / 舞台模式)
-// or stage.switches.<key>.
+// A stageToggles switch (对话气泡 / 配音 / 舞台模式): global = engine stageToggles.<key>, card = the declaration (对话气泡 /
+// 舞台模式) or stage.switches.<key>.
 function stageSwitchTag(ctx,key,name,disabled) {
   const {global,card}=stageSwitchLayers(ctx.ext,ctx.engine);
-  return h(StageSwitchTag,{name,global:global[key]===true,card:card[key],disabled,
-    writeCard:value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{[key]:value})),writeGlobal:value=>ctx.writer.global({[key]:value})});
+  return h(StageSwitchTag,{name,global:global[key]===true,card:card[key],disabled:disabled||!ctx.engine,
+    writeCard:!ctx.cardMissing?value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{[key]:value})):undefined,writeGlobal:value=>ctx.writer.global({[key]:value})});
 }
 function StageSwitches({ctx}) {
   const {active}=ctx;
@@ -560,7 +571,7 @@ function StageVoicePage({ctx,onBack}) {
   React.useEffect(()=>{root.current?.querySelector('button')?.focus();},[]);
   const narrator=narratorLayers(ctx.ext,ctx.writer.reading),bubble=ctx.active.dialogue;
   const narratorTag=h(StageSwitchTag,{name:(globalThis.__dshTavernT?.("stageAssetPackCardUi.e50d080f") ?? "旁白配音"),global:narrator.global.enabled===true,card:narratorCardSwitch(narrator.card),disabled:!bubble,
-    writeCard:value=>narratorWrite(ctx,'card',{enabled:value===undefined?undefined:value==='on'}),writeGlobal:value=>narratorWrite(ctx,'global',{enabled:value})});
+    writeCard:!ctx.cardMissing?value=>narratorWrite(ctx,'card',{enabled:value===undefined?undefined:value==='on'}):undefined,writeGlobal:value=>narratorWrite(ctx,'global',{enabled:value})});
   return h('article',{ref:root,className:'ap-mod-detail ap-voice-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"),help:h(Help,{text:VOICE_HELP.page,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.01a52e99") ?? "配音 说明")}),onBack}),
     h(StageVoiceProblems,{ctx}),
@@ -569,7 +580,7 @@ function StageVoicePage({ctx,onBack}) {
     // The switch controls narration in play. Its voice can be edited at any time.
     h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.db8506c7") ?? "默认旁白"),foldKey:'voice/narrator',help:bubble?VOICE_HELP.narr:VOICE_HELP.needBubble,action:narratorTag},
       h(StagePointedVoice,{ctx,row:pointed.rows?.[1],onChanged:pointed.reload})),
-    h(StageCastVoices,{ctx}));
+    !ctx.cardMissing&&h(StageCastVoices,{ctx}));
 }
 // 「语音后端 ›」 at the right of a section head (the TTS plugin's tab), like the 素材库 voice page's.
 const stageVoiceBackendLink=ctx=>ctx.nav?.openTab?h(Button,{className:'ap-link ap-voice-backend',onClick:()=>ctx.nav.openTab('dsh-tts:voice')},(globalThis.__dshTavernT?.("assetPackVoiceUi.5b5cb928") ?? "语音后端 ›")):null;
@@ -629,7 +640,7 @@ function StageAutoCastRow({ctx}) {
   const jump=React.useRef(null),blocked=!ctx.active.dialogue,{global,card}=autoCastLayers(ctx),loading=!ctx.writer.autoCast;
   React.useEffect(()=>{if(ctx.takeAutoCastFocus?.())jump.current?.focus?.();},[]);
   const tag=h(StageSwitchTag,{name:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),global:global.enabled===true,card:card.switches?.autoCast,disabled:blocked||loading,
-    writeCard:value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{autoCast:value})),writeGlobal:value=>ctx.writer.autoCastGlobal({enabled:value})});
+    writeCard:!ctx.cardMissing?value=>ctx.writer.write(ext=>stageSwitchPatch(ext,{autoCast:value})):undefined,writeGlobal:value=>ctx.writer.autoCastGlobal({enabled:value})});
   return h(SwitchRow,{label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),icon:'figures',disabled:blocked,help:blocked?AUTO_CAST_NEED:AUTO_CAST_HELP,tag,onOpen:pressRowJump,
     status:h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),disabled:blocked,onClick:()=>ctx.onAutoCast()},h(Glyph,{name:'chevRight'}))});
 }
@@ -678,9 +689,10 @@ function autoCastNotes(status) {
   return notes;
 }
 function StageAutoCastPage({ctx,onBack}) {
-  const root=React.useRef(null),[scope,setScope]=React.useState(ctx.ext?.stage?.autoCast&&Object.keys(ctx.ext.stage.autoCast).length?'card':'global'),[status,setStatus]=React.useState(null);
+  const root=React.useRef(null),[selectedScope,setScope]=React.useState(ctx.ext?.stage?.autoCast&&Object.keys(ctx.ext.stage.autoCast).length?'card':'global'),[status,setStatus]=React.useState(null);
+  const scope=ctx.cardMissing?'global':selectedScope;
   React.useEffect(()=>{root.current?.querySelector('button')?.focus();},[]);
-  React.useEffect(()=>{let live=true;ctx.binding.rpc('getAutoCastStatus',{path:ctx.path}).then(value=>{if(live)setStatus(value);},()=>{});return ()=>{live=false;};},[ctx.path]);
+  React.useEffect(()=>{let live=true;ctx.binding.rpc('getAutoCastStatus',ctx.cardMissing?{}:{path:ctx.path}).then(value=>{if(live)setStatus(value);},()=>{});return ()=>{live=false;};},[ctx.path,ctx.cardMissing]);
   const notes=autoCastNotes(status);
   const {global,card}=autoCastLayers(ctx),own=scope==='card'?card.autoCast?.level!==undefined:global.level!==AUTO_CAST_DEFAULT.level;
   const value=autoCastLevel(scope==='card'?card.autoCast?.level??global.level:global.level),loading=!ctx.writer.autoCast;
@@ -690,7 +702,7 @@ function StageAutoCastPage({ctx,onBack}) {
   const dot=own?h(OverrideDot,{layer:scope}):null;
   return h('article',{ref:root,className:'ap-mod-detail ap-auto-cast-page',onKeyDown:subpageKeys(onBack)},
     h(SubpageHead,{parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.8c0ec588") ?? "自动素材"),help:h(Help,{text:AUTO_CAST_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cf10f06a") ?? "自动素材 说明")}),onBack}),
-    h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
+    !ctx.cardMissing&&h('div',{className:'fork-cfg-scope-row'},h(ScopeSwitch,{value:scope,onChange:setScope,cardName:ctx.cardName})),
     loading?h(Loading,{shape:'fields'}):h(InlineGrid,{columns:1,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.f859aa6b") ?? "自动素材设置"),className:'fork-cfg-list'},
       h(InlineField,{kind:'menu',label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.3b1f7cc4") ?? "生成策略"),className:'fork-cfg-field',value,options:AUTO_CAST_LEVELS.map(([v,label])=>({value:v,label})),
         help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_LEVEL_HELP,label:(globalThis.__dshTavernT?.("stageAssetPackCardUi.34892ec7") ?? "生成策略 说明")}),dot),onCommit:set,
@@ -1084,7 +1096,7 @@ function StagePackModal({ctx,packId,kind,figureId,tab,onClose}) {
 // the card figure grid edits library lamps, never cast bindings.
 // figures from 全局 packs are listed before those from 本卡 packs.
 function stageFigureRows(ctx) {
-  const global=ctx.binding.globalEnabledPackIds||[],ids=globalFirst([...new Set([...ctx.ext.assetBindings.boundPackIds,...global])],global);
+  const global=ctx.binding.globalEnabledPackIds||[],ids=globalFirst([...new Set([...(ctx.ext?.assetBindings.boundPackIds||[]),...global])],global);
   return ids.flatMap(packId=>{const pack=ctx.writer.pack(packId);return (pack?.manifest.figures||[]).map(figureId=>({ref:{packId,figureId},pack,figure:pack.figures[figureId],sprites:pack.sprites}));});
 }
 function stageFigure(ctx,key) {

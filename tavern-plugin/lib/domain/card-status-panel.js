@@ -1,7 +1,6 @@
 // Presentation declarations are validated only when a card write changes them.
-import { emptyLedger } from './story-ledger.js'
 
-export const STATUS_PANEL_LEDGER_SECTIONS = Object.freeze(Object.keys(emptyLedger()).filter(name => name !== 'version'))
+export const STATUS_PANEL_LEDGER_SECTIONS = Object.freeze(['location', 'locationPath', 'items', 'npcs', 'scenes', 'itemLog', 'updatedTurn'])
 export const STATUS_PANEL_SIZES = Object.freeze(['window', 'full'])
 export const CARD_PAGE_SHORTCUT_KEYS = Object.freeze([... 'bcdefijkmnopqrstuwxyz'])
 // icon: the page's button in the stage's top bar, one of the stage's own line icons (so it wears the skin's top-bar look)

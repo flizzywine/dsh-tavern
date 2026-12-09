@@ -1,5 +1,6 @@
 import { access, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { copyJsonTree } from './copy-json-tree.js'
 
 const str = value => value == null ? '' : String(value)
 async function exists(target) { try { await access(target); return true } catch { return false } }
@@ -42,10 +43,29 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
       throw error
     }
   }
+  async function readJsonCached(target) {
+    const before = await fingerprint(target)
+    const cached = textCache.get(target)
+    if (before !== null && cached !== undefined && cached.revision === before) {
+      if (cached.parsed === undefined) cached.parsed = JSON.parse(cached.text)
+      return copyJsonTree(cached.parsed)
+    }
+    try {
+      const source = await durableFiles.read(target)
+      if (source === undefined) { textCache.delete(target); return undefined }
+      const text = source.toString('utf8')
+      const parsed = JSON.parse(text)
+      // An edit during the read must not be cached under the old fingerprint.
+      if (before !== null && before === await fingerprint(target)) textCache.set(target, { revision: before, text, parsed })
+      else textCache.delete(target)
+      return copyJsonTree(parsed)
+    } catch (error) {
+      if (error && error.code === 'ENOENT') { textCache.delete(target); return undefined }
+      throw error
+    }
+  }
   async function readBindings() {
-    const text = await readText(bindingsPath)
-    if (text === undefined) return {}
-    const value = JSON.parse(text)
+    const value = await readJsonCached(bindingsPath)
     return value !== null && typeof value === 'object' ? value : {}
   }
 
@@ -55,9 +75,7 @@ export function createResourceBindings({ dataRoot, durableFiles, absolute, list,
   }
 
   async function readWorldBookBindings() {
-    const text = await readText(worldBookBindingsPath)
-    if (text === undefined) return {}
-    const value = JSON.parse(text)
+    const value = await readJsonCached(worldBookBindingsPath)
     return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : {}
   }
 

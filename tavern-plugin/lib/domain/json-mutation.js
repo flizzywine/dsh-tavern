@@ -1,4 +1,4 @@
-import { cloneJsonLike } from './copy-json-tree.js'
+import { cloneJsonLike, normalizeJsonCopy } from './copy-json-tree.js'
 
 function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -15,7 +15,7 @@ function clone(value) {
 function jsonValue(value) {
   if (value === undefined) return undefined
   try {
-    return JSON.parse(JSON.stringify(value))
+    return normalizeJsonCopy(value)
   } catch (error) {
     throw new Error('JSON 变更只能包含可序列化值: ' + (error?.message || error), {cause: error})
   }
@@ -34,15 +34,31 @@ function assertPath(path) {
   }
 }
 
+function sortRangeByDepth(changes, start, depth) {
+  if (changes.length - start <= 1) return
+  let sorted = true
+  for (let i = start + 1; i < changes.length; i++) {
+    if (changes[i - 1].path[depth] > changes[i].path[depth]) { sorted = false; break }
+  }
+  if (!sorted) {
+    const slice = changes.slice(start).sort((a, b) => a.path[depth] < b.path[depth] ? -1 : a.path[depth] > b.path[depth] ? 1 : 0)
+    for (let i = 0; i < slice.length; i++) changes[start + i] = slice[i]
+  }
+}
+
 function diffValue(before, after, path, changes) {
   if (Object.is(before, after)) return
   if (Array.isArray(before) && Array.isArray(after)) {
     const common = Math.min(before.length, after.length)
-    for (let index = 0; index < common; index++) diffValue(before[index], after[index], path.concat(index), changes)
+    for (let index = 0; index < common; index++) {
+      path.push(index)
+      diffValue(before[index], after[index], path, changes)
+      path.pop()
+    }
     if (after.length > before.length) {
-      changes.push({ op: 'splice', path: clone(path), index: before.length, deleteCount: 0, items: clone(after.slice(before.length)) })
+      changes.push({ op: 'splice', path: path.slice(), index: before.length, deleteCount: 0, items: clone(after.slice(before.length)) })
     } else if (after.length < before.length) {
-      changes.push({ op: 'splice', path: clone(path), index: after.length, deleteCount: before.length - after.length, items: [] })
+      changes.push({ op: 'splice', path: path.slice(), index: after.length, deleteCount: before.length - after.length, items: [] })
     }
     return
   }
@@ -50,26 +66,21 @@ function diffValue(before, after, path, changes) {
     const start = changes.length, depth = path.length
     for (const key in before) {
       if (!Object.hasOwn(before, key)) continue
-      if (!Object.hasOwn(after, key)) changes.push({ op: 'delete', path: path.concat(key) })
-      else diffValue(before[key], after[key], path.concat(key), changes)
+      path.push(key)
+      if (!Object.hasOwn(after, key)) changes.push({ op: 'delete', path: path.slice() })
+      else diffValue(before[key], after[key], path, changes)
+      path.pop()
     }
     for (const key in after) {
       if (!Object.hasOwn(after, key) || Object.hasOwn(before, key)) continue
-      changes.push({ op: 'set', path: path.concat(key), value: clone(after[key]) })
+      path.push(key)
+      changes.push({ op: 'set', path: path.slice(), value: clone(after[key]) })
+      path.pop()
     }
-    if (changes.length - start > 1) {
-      let sorted = true
-      for (let i = start + 1; i < changes.length; i++) {
-        if (changes[i - 1].path[depth] > changes[i].path[depth]) { sorted = false; break }
-      }
-      if (!sorted) {
-        const slice = changes.slice(start).sort((a, b) => a.path[depth] < b.path[depth] ? -1 : a.path[depth] > b.path[depth] ? 1 : 0)
-        for (let i = 0; i < slice.length; i++) changes[start + i] = slice[i]
-      }
-    }
+    sortRangeByDepth(changes, start, depth)
     return
   }
-  changes.push({ op: 'set', path: clone(path), value: clone(after) })
+  changes.push({ op: 'set', path: path.slice(), value: clone(after) })
 }
 
 /** Diff storage-owned trees that have already crossed the JSON normalization boundary. */
@@ -98,7 +109,7 @@ function diffRawValue(before, after, path, changes) {
   if (isSimplePrimitive(before) && isSimplePrimitive(after)) {
     // JSON normalization collapses -0 and +0 to 0.
     if (before === after) return
-    changes.push({ op: 'set', path: clone(path), value: after === 0 ? 0 : after })
+    changes.push({ op: 'set', path: path.slice(), value: after === 0 ? 0 : after })
     return
   }
   if (Array.isArray(before) && Array.isArray(after) && typeof before.toJSON !== 'function' && typeof after.toJSON !== 'function') {
@@ -107,27 +118,39 @@ function diffRawValue(before, after, path, changes) {
       const b = isJsonOmitted(before[index]) ? null : before[index]
       const a = isJsonOmitted(after[index]) ? null : after[index]
       if (Object.is(b, a)) continue
-      diffRawValue(b, a, path.concat(index), changes)
+      path.push(index)
+      diffRawValue(b, a, path, changes)
+      path.pop()
     }
     if (after.length > before.length) {
-      changes.push({ op: 'splice', path: clone(path), index: before.length, deleteCount: 0, items: jsonValue(after.slice(before.length)) })
+      changes.push({ op: 'splice', path: path.slice(), index: before.length, deleteCount: 0, items: jsonValue(after.slice(before.length)) })
     } else if (after.length < before.length) {
-      changes.push({ op: 'splice', path: clone(path), index: after.length, deleteCount: before.length - after.length, items: [] })
+      changes.push({ op: 'splice', path: path.slice(), index: after.length, deleteCount: before.length - after.length, items: [] })
     }
     return
   }
   if (isPlainJsonObject(before) && isPlainJsonObject(after)) {
-    const keySet = new Set()
-    for (const key of Object.keys(before)) if (!isJsonOmitted(before[key])) keySet.add(key)
-    for (const key of Object.keys(after)) if (!isJsonOmitted(after[key])) keySet.add(key)
-    const keys = Array.from(keySet).sort()
-    for (const key of keys) {
-      const inBefore = Object.hasOwn(before, key) && !isJsonOmitted(before[key])
+    const start = changes.length, depth = path.length
+    for (const key in before) {
+      if (!Object.hasOwn(before, key)) continue
+      const bVal = before[key]
+      if (isJsonOmitted(bVal)) continue
       const inAfter = Object.hasOwn(after, key) && !isJsonOmitted(after[key])
-      if (!inAfter) changes.push({ op: 'delete', path: path.concat(key) })
-      else if (!inBefore) changes.push({ op: 'set', path: path.concat(key), value: jsonValue(after[key]) })
-      else diffRawValue(before[key], after[key], path.concat(key), changes)
+      path.push(key)
+      if (!inAfter) changes.push({ op: 'delete', path: path.slice() })
+      else diffRawValue(bVal, after[key], path, changes)
+      path.pop()
     }
+    for (const key in after) {
+      if (!Object.hasOwn(after, key)) continue
+      const aVal = after[key]
+      if (isJsonOmitted(aVal)) continue
+      if (Object.hasOwn(before, key) && !isJsonOmitted(before[key])) continue
+      path.push(key)
+      changes.push({ op: 'set', path: path.slice(), value: jsonValue(aVal) })
+      path.pop()
+    }
+    sortRangeByDepth(changes, start, depth)
     return
   }
   diffValue(jsonValue(before), jsonValue(after), path, changes)

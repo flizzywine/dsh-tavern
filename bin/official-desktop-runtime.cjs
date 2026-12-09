@@ -6,7 +6,12 @@ const NEXT = 'dsh-desktop-next';
 const APP_NAMES = ['DeepSeek Harness'];
 // Read archive metadata under plain Node as well, so unsupported hosts fail before mutation.
 function withoutAsar(fn) { const prev = process.noAsar; process.noAsar = true; try { return fn(); } finally { process.noAsar = prev; } }
-function asarRead(archive, relative, contents) { return withoutAsar(() => {
+const asarHeaderCache = new Map();
+function readAsarHeader(archive) {
+  const st = fs.statSync(archive);
+  const stamp = `${st.size}:${st.mtimeMs}`;
+  const cached = asarHeaderCache.get(archive);
+  if (cached && cached.stamp === stamp) return cached;
   const fd = fs.openSync(archive, 'r');
   try {
     const sizes = Buffer.alloc(16);
@@ -14,15 +19,26 @@ function asarRead(archive, relative, contents) { return withoutAsar(() => {
     const headerSize = sizes.readUInt32LE(4), jsonSize = sizes.readUInt32LE(12);
     const json = Buffer.alloc(jsonSize);
     fs.readSync(fd, json, 0, jsonSize, 16);
-    let entry = JSON.parse(json.toString('utf8'));
+    const parsed = { stamp, headerSize, header: JSON.parse(json.toString('utf8')) };
+    asarHeaderCache.set(archive, parsed);
+    return parsed;
+  } finally { fs.closeSync(fd); }
+}
+function asarRead(archive, relative, contents) { return withoutAsar(() => {
+  try {
+    const { headerSize, header } = readAsarHeader(archive);
+    let entry = header;
     for (const part of relative.split(/[\\/]/).filter(Boolean)) entry = entry?.files?.[part];
     if (!entry || entry.files) return null;
     if (!contents) return '';
     if (entry.unpacked || !Number.isSafeInteger(Number(entry.offset))) return null;
-    const data = Buffer.alloc(entry.size);
-    fs.readSync(fd, data, 0, entry.size, 8 + headerSize + Number(entry.offset));
-    return data.toString('utf8');
-  } catch { return null; } finally { fs.closeSync(fd); } });
+    const fd = fs.openSync(archive, 'r');
+    try {
+      const data = Buffer.alloc(entry.size);
+      fs.readSync(fd, data, 0, entry.size, 8 + headerSize + Number(entry.offset));
+      return data.toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch { return null; } });
 }
 // Split a path at the archive that contains it; null when it is not inside one. A directory named
 // *.asar is not told apart here: exists() finds its files directly, and asarRead fails on it.
@@ -77,7 +93,9 @@ function prepare({ executable, home, env = process.env, platform = process.platf
     const text = platform === 'win32'
       ? '@echo off\r\nsetlocal DisableDelayedExpansion\r\nset "ELECTRON_RUN_AS_NODE=1"\r\n"%' + variableOf(name) + '%" --expose-internals ' + (entry ? '"%' + (name === 'dsh' ? 'DSH_DESKTOP_DSH_BOOTSTRAP' : 'DSH_DESKTOP_PNPM_ENTRY') + '%" ' : '') + '%*\r\nexit /b %errorlevel%\r\n'
       : '#!/bin/sh\nexport ELECTRON_RUN_AS_NODE=1\nexec ' + quote(runnerOf(name)) + ' --expose-internals ' + (entry ? quote(entry) + ' ' : '') + '"$@"\n';
-    fs.writeFileSync(file, text, { mode: 0o755 });
+    let existing = null;
+    try { existing = fs.readFileSync(file, 'utf8'); } catch {}
+    if (existing !== text) fs.writeFileSync(file, text, { mode: 0o755 });
   }
   const key = Object.keys(env).find(key => key.toUpperCase() === 'PATH') || 'PATH';
   // NODE_EXECUTABLE runs installer code and `node`; PNPM_RUNNER runs pnpm; DSH_RUNNER runs the DSH entry.

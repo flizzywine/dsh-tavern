@@ -450,7 +450,7 @@ export function projectDisplayRuntimeState(chat, requestedTurn) {
     latestTurn = Math.max(latestTurn, Math.max(1, Number(message.turn) || 1))
     if (messageIndex < 0 && Math.max(1, Number(message.turn) || (message.greeting === true ? 1 : inferred)) === requestedTurn) messageIndex = index
   }
-  return structuredClone({
+  return copyJsonTree({
     id: chat.id, sessionId: chat.sessionId, mode: chat.mode, _storageRevision: chat._storageRevision,
     backgroundConfigVersion: chat.backgroundConfigVersion, conversationFeaturesVersion: chat.conversationFeaturesVersion,
     updatedAt: chat.updatedAt, messageIndex, latestTurn,
@@ -478,7 +478,7 @@ export function projectChatBackgroundConfig(chat) {
   }
   selected.backgroundSessionStatus = chat.timeline?.participants?.background?.status
   if (chat.mvu) selected.mvu = { enabled: chat.mvu.enabled, owner: chat.mvu.owner }
-  return structuredClone(selected)
+  return copyJsonTree(selected)
 }
 
 export const settlementCheckpointHeaderFields = Object.freeze([
@@ -493,7 +493,7 @@ export function projectSettlementCheckpoint(chat, messageId, operationId) {
     || !chat.messages?.[messageId] || Object.values(chat.timeline.operations || {}).some(operation =>
       operation?.kind === 'body' && operation.status === 'foreground-completed')) return undefined
   const operation = chat.timeline.operations?.[operationId]
-  return { chat: structuredClone({
+  return { chat: copyJsonTree({
     id: chat.id, sessionId: chat.sessionId, _storageRevision: chat._storageRevision,
     tavernHelperLifecycleRevision: chat.tavernHelperLifecycleRevision,
     timeline: { schemaVersion: 1, branchId: chat.timeline.branchId, revision: chat.timeline.revision,

@@ -964,7 +964,11 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     const state=useLoad(binding,async()=>{await binding.loadSettings?.();return loadPackRows(binding);},[]),[query,setQuery]=React.useState(''),[kind,setKind]=React.useState(''),[draft,setDraft]=React.useState(false),[sort,setSort]=usePackSort(),[getting,setGetting]=React.useState(false),[picking,setPicking]=React.useState(null);
     React.useEffect(()=>{if(filter)setKind(filter.kind||'');},[filter]);
     const list=state.value||[],packs=list.filter(p=>!p.error),broken=list.filter(p=>p.error);
-    const cardState=useLoad(binding,async()=>cardPath&&binding.rpc?{card:await binding.rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true}),packs:[]}:null,[cardPath,cardStamp]);
+    const cardState=useLoad(binding,async()=>{
+      if(!cardPath||!binding.rpc)return null;
+      const card=await binding.rpc('getCardAssetBindings',{path:cardPath,metadataOnly:true}).catch(error=>{if(error?.code==='NOT_FOUND')return null;throw error;});
+      return card?{card,packs:[]}:null;
+    },[cardPath,cardStamp]);
     const writer=useStageWriter(binding,cardPath,cardState,sessionId),ext=cardPath&&cardState.value?writer.extension:null;
     // bindings are the card's own data, whether or not its stage is on: a card without stage settings reads as no bindings.
     const cardCtx=cardPath&&cardState.value?{binding,ext:ext||{schemaVersion:1,assetBindings:{boundPackIds:[]}},fresh:!ext,writer,packs,path:cardPath,sessionId}:null;

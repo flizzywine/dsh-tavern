@@ -43,12 +43,42 @@ export function operationPointers(operation) {
 // that appears or disappears with a whole object is walked into, so a new member's fields are checked too.
 const container = value => object(value) || Array.isArray(value)
 function changedLeaves(before, after, segments = [], out = []) {
-  if (sameValue(before, after)) return out
-  const walk = (container(before) || before === undefined) && (container(after) || after === undefined)
-    && !(container(before) && container(after) && Array.isArray(before) !== Array.isArray(after))
-  if (!walk) { out.push({ segments, before, after }); return out }
-  for (const key of new Set([...Object.keys(before || {}), ...Object.keys(after || {})])) {
-    if (key !== '$meta') changedLeaves(before?.[key], after?.[key], [...segments, key], out)
+  if (before === after || (Object.is(before, after))) return out
+  const bCont = container(before), aCont = container(after)
+  const walk = (bCont || before === undefined) && (aCont || after === undefined)
+    && !(bCont && aCont && Array.isArray(before) !== Array.isArray(after))
+  if (!walk) {
+    // Only compare primitive JSON equality (handles NaN/Infinity -> null, -0 === +0 already caught above).
+    if (!bCont && !aCont && JSON.stringify(before) === JSON.stringify(after)) return out
+    out.push({ segments: segments.slice(), before, after })
+    return out
+  }
+  if (Array.isArray(before) || Array.isArray(after)) {
+    const bArr = Array.isArray(before) ? before : []
+    const aArr = Array.isArray(after) ? after : []
+    const len = Math.max(bArr.length, aArr.length)
+    for (let i = 0; i < len; i++) {
+      segments.push(String(i))
+      changedLeaves(bArr[i], aArr[i], segments, out)
+      segments.pop()
+    }
+    return out
+  }
+  if (before) {
+    for (const key in before) {
+      if (key === '$meta' || !Object.hasOwn(before, key)) continue
+      segments.push(key)
+      changedLeaves(before[key], after ? after[key] : undefined, segments, out)
+      segments.pop()
+    }
+  }
+  if (after) {
+    for (const key in after) {
+      if (key === '$meta' || !Object.hasOwn(after, key) || (before && Object.hasOwn(before, key))) continue
+      segments.push(key)
+      changedLeaves(undefined, after[key], segments, out)
+      segments.pop()
+    }
   }
   return out
 }

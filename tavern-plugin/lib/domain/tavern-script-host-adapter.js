@@ -137,7 +137,7 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   const syncTemplateState = createFullPromptTemplateSync()
-  const templateCharacters = createJsonValueProjectionCache({ capacity: mobileScaled(8, 2), maxBytes: mobileScaled(64, 16) * 1024 * 1024 })
+  const templateCharacters = createJsonValueProjectionCache({ capacity: mobileScaled(2, 1), maxBytes: mobileScaled(4, 2) * 1024 * 1024 })
   const mutationTails = new Map()
   const messageCreations = new Map()
   const writtenWorldbooks = new Map()

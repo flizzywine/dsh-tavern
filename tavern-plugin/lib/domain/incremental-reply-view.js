@@ -6,6 +6,7 @@ import { freezeJson, createImmutableOrderedJsonIndex } from './freeze-json.js'
 import { projectReplyHistory } from './reply-presentation.js'
 import { projectPersistentStatusView } from './persistent-status-view.js'
 import { mobileScaled } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 import { confirmedMvuStatusRules, mvuStatusConfirmed } from './status-view-declaration.js'
 
 // Display projection resolves identity macros only. Gameplay variables must not
@@ -33,8 +34,11 @@ function depthBound(options) {
 // Derived, disposable state only. The journal remains the authority for changed indices.
 // maxBytes is the JSON estimate of the cached rows; a long story's history (dozens of rounds of dialogue) runs to tens of
 // megabytes of it, and a history over the bound is projected again on every read.
-export function createIncrementalReplyView({ readChanges, maxBytes = mobileScaled(96, 24) * 1024 * 1024, maxEntries = mobileScaled(12, 4), onIndexVisit = () => {}, onStatusMatch = () => {}, onStatusFilter = () => {}, onStatusFallback = () => {} } = {}) {
-  const cache = new Map(), pending = new Map()
+export function createIncrementalReplyView({ readChanges, maxBytes = mobileScaled(8, 4) * 1024 * 1024, maxEntries = mobileScaled(3, 2), onIndexVisit = () => {}, onStatusMatch = () => {}, onStatusFilter = () => {}, onStatusFallback = () => {} } = {}) {
+  const state = { cache: new Map(), bytes: 0 }
+  const { cache } = state
+  const pending = new Map()
+  registerWeakMemoryTrimmer(state, target => { target.cache.clear(); target.bytes = 0 })
   const sourceIndex = createIndexedArrayApi({measure:value=>48+String(value).length*2})
   const rowIndex = createIndexedArrayApi({eligible:value=>Boolean(value),measure:value=>JSON.stringify(value).length*2,visit:onIndexVisit})
   const metadataIndex = createIndexedArrayApi({visit:onIndexVisit})
@@ -47,7 +51,6 @@ export function createIncrementalReplyView({ readChanges, maxBytes = mobileScale
       .update(mvuStatusGates && mvuStatusConfirmed(message) ? '1' : '0').digest('hex')
   }
   function output(result, shared) { return shared ? {...result} : structuredClone({...result,projections:Array.from(result.projections)}) }
-  let bytes = 0
   const stats = { rebuilt: 0, incremental: 0, reused: 0, projectedMessages: 0 }
   // polling and director reads of one persisted revision share the in-flight projection.
   async function project(chat, options = {}, statusOptions = options, {shared = false} = {}) {
@@ -157,13 +160,13 @@ export function createIncrementalReplyView({ readChanges, maxBytes = mobileScale
     const resultSize = statusSummary.next ? statusSummary.filteredBytes + JSON.stringify(result.statusViews).length*2 : projectionIndex.info(projections).bytes + 256
     const size = targetIndex.info(targets).bytes + rowIndex.info(rows).bytes + metadataIndex.info(roles).bytes + metadataIndex.info(before).bytes + resultSize + 512 + sourceIndex.info(sources).bytes
     if (Number.isSafeInteger(revision) && size <= maxBytes && maxEntries > 0 && !(cache.get(entry)?.revision > revision)) {
-      if (cache.has(entry)) { bytes -= cache.get(entry).size; cache.delete(entry) }
-      while (cache.size && (bytes + size > maxBytes || cache.size >= maxEntries)) {
-        const oldest = cache.keys().next().value; bytes -= cache.get(oldest).size; cache.delete(oldest)
+      if (cache.has(entry)) { state.bytes -= cache.get(entry).size; cache.delete(entry) }
+      while (cache.size && (state.bytes + size > maxBytes || cache.size >= maxEntries)) {
+        const oldest = cache.keys().next().value; state.bytes -= cache.get(oldest).size; cache.delete(oldest)
       }
-      cache.set(entry, {revision, signature, rows, roles, before, result, size, sources, projections, targets, statusState:statusSummary.next}); bytes += size
+      cache.set(entry, {revision, signature, rows, roles, before, result, size, sources, projections, targets, statusState:statusSummary.next}); state.bytes += size
     }
     return output(result,shared)
   }
-  return { project, stats: () => ({...stats, entries: cache.size, estimatedBytes: bytes}) }
+  return { project, stats: () => ({...stats, entries: cache.size, estimatedBytes: state.bytes}) }
 }

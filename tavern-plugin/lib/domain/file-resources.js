@@ -180,7 +180,32 @@ export function createFileResourceStore(options = {}) {
     return pickOriginalCardName(normalized, await readOriginalEntries(path.dirname(absolute(normalized, true))))
   }
 
-  // Batch form of `originalCardName`: one readdir per distinct original directory, not per card.
+  function indexOriginalEntries(entries) {
+    if (entries === null) return null
+    const byStem = new Map()
+    for (const entry of entries) {
+      if (!entry.isFile()) continue
+      const ext = path.extname(entry.name)
+      const lowerExt = ext.toLowerCase()
+      if (lowerExt !== '.json' && lowerExt !== '.png') continue
+      const stem = entry.name.slice(0, entry.name.length - ext.length)
+      let list = byStem.get(stem)
+      if (!list) { list = []; byStem.set(stem, list) }
+      list.push(entry.name)
+    }
+    return byStem
+  }
+
+  function pickOriginalCardNameFromIndex(normalized, byStem) {
+    if (byStem === null) return null
+    const stem = path.posix.basename(normalized, path.posix.extname(normalized))
+    const candidates = byStem.get(stem)
+    if (!candidates || candidates.length === 0) return null
+    if (candidates.length > 1) throw new Error('人物卡存在多个原版，无法确定来源: ' + candidates.join('、'))
+    return candidates[0]
+  }
+
+  // Batch form of `originalCardName`: one readdir + O(N) stem index per distinct original directory.
   // Returns Map<relativePath (as passed in), originalName|null>.
   async function originalCardNames(relatives) {
     const wanted = []
@@ -189,13 +214,13 @@ export function createFileResourceStore(options = {}) {
     }
     const dirs = new Set()
     for (const [, normalized] of wanted) dirs.add(path.dirname(absolute(normalized, true)))
-    const entriesByDir = new Map()
+    const indexByDir = new Map()
     await Promise.all(Array.from(dirs).map(async function (dir) {
-      entriesByDir.set(dir, await readOriginalEntries(dir))
+      indexByDir.set(dir, indexOriginalEntries(await readOriginalEntries(dir)))
     }))
     const result = new Map()
     for (const [relative, normalized] of wanted) {
-      result.set(relative, pickOriginalCardName(normalized, entriesByDir.get(path.dirname(absolute(normalized, true)))))
+      result.set(relative, pickOriginalCardNameFromIndex(normalized, indexByDir.get(path.dirname(absolute(normalized, true)))))
     }
     return result
   }
@@ -387,6 +412,7 @@ export function createFileResourceStore(options = {}) {
     }
   }
 
+  const zhCollator = new Intl.Collator('zh-CN')
   async function scanFiles(folder, prefix) {
     const result = []
     if (!await exists(folder)) return result
@@ -396,7 +422,7 @@ export function createFileResourceStore(options = {}) {
       if (entry.isDirectory()) result.push.apply(result, await scanFiles(target, nextPrefix))
       else if (entry.isFile() && !isInternalFile(entry.name)) result.push(nextPrefix.normalize('NFC'))
     }
-    return result.sort(function (a, b) { return a.localeCompare(b, 'zh-CN') })
+    return result.sort(zhCollator.compare)
   }
 
   async function list(kind) {

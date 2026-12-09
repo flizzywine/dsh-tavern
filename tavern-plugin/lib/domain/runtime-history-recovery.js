@@ -4,6 +4,7 @@ import { withConversationReadLane } from './conversation-read-lanes.js'
 export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
   requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
   presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
+  onFinished,
   logger = console,
   delayMs = 1500,
 }) {
@@ -29,6 +30,7 @@ export function scheduleRuntimeHistoryRecovery(index, startedBefore, {
       isCancelled: () => cancelled,
       logger,
     }))).catch(error => { if (!cancelled) logger.error('dsh-tavern: 后台恢复历史对话失败', error?.message || error) })
+      .finally(() => { if (!cancelled) try { onFinished?.() } catch {} })
   }
   const timer = delayMs > 0 ? setTimeout(start, delayMs) : setImmediate(start)
   timer.unref?.()

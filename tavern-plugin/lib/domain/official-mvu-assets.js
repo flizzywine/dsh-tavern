@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { gzipSync } from 'node:zlib'
 import { redactMvuLoadError } from './mvu-diagnostics.js'
 
 export const OFFICIAL_MVU_VERSION = Object.freeze({
@@ -58,7 +59,7 @@ export function createOfficialMvuBundleReader({ read = readFile } = {}) {
             throw new Error('本地官方 MVU 产物校验失败：期望 ' + OFFICIAL_MVU_VERSION.bundleSha256 + '，实际 ' + actual)
           }
           Object.assign(diagnostic, { phase: 'verified', completedAt: Date.now(), durationMs: Date.now() - startedAt })
-          return Object.freeze({ body: canonicalBody, mediaType: 'text/javascript; charset=utf-8',
+          return Object.freeze({ body: canonicalBody, gzip: gzipSync(canonicalBody, { level: 6 }), mediaType: 'text/javascript; charset=utf-8',
             etag: '"sha256-' + canonical + '"', commit: OFFICIAL_MVU_VERSION.commit, sha256: canonical })
         }).catch(error => {
           if (diagnostic.phase !== 'verify-failed') Object.assign(diagnostic, { phase: 'read-failed', errorCode: String(error.code || 'READ_FAILED').slice(0, 80) })

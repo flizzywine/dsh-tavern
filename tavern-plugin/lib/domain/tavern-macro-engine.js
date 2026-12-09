@@ -13,6 +13,10 @@ const LEGACY_VARIABLE_EXPRESSION_PATTERN = new RegExp(
   '\\{\\{\\s*(getvar|getglobalvar)::\\s*(' + MACRO_VARIABLE_SHORTHAND_PATTERN.source + ')\\s*(\\?\\?=|\\|\\|=|\\+\\=|-\\=|==|!=|>=|<=|\\?\\?|\\|\\||>|<|=)\\s*([^{}]*?)\\s*\\}\\}',
   'g'
 )
+const VARIABLE_SHORTHAND_CONDITION_RE = new RegExp(`^([.$])(${MACRO_VARIABLE_SHORTHAND_PATTERN.source})$`)
+const LEGACY_IDENTITY_TAG_RE = /<(user|char)>/gi
+const HAS_LEGACY_IDENTITY_TAG_RE = /<(?:user|char)>/i
+const SIMPLE_IDENTITY_TOKEN_RE = /\{\{(user|char)\}\}|<(user|char)>/gi
 
 function str(value) {
   return value === undefined || value === null ? '' : String(value)
@@ -127,7 +131,7 @@ function registerMacros() {
         condition = condition.replace(/^\s*!\s*/, '')
       }
       condition = resolve(condition)
-      const shorthand = condition.match(new RegExp(`^([.$])(${MACRO_VARIABLE_SHORTHAND_PATTERN.source})$`))
+      const shorthand = condition.match(VARIABLE_SHORTHAND_CONDITION_RE)
       if (shorthand) condition = resolve(`{{${shorthand[1] === '.' ? 'getvar' : 'getglobalvar'}::${shorthand[2]}}}`)
       else {
         const definition = MacroRegistry.getPrimaryMacro(condition)
@@ -151,15 +155,49 @@ function normalizeLegacyVariableExpressions(text) {
   })
 }
 
+function isSimpleIdentityOnly(source) {
+  if (source.includes('\\{') || source.includes('\\}')) return false
+  let pos = 0
+  while (true) {
+    const idx = source.indexOf('{{', pos)
+    if (idx < 0) return true
+    if (source.startsWith('{{user}}', idx) || source.startsWith('{{char}}', idx)) {
+      pos = idx + 8
+      continue
+    }
+    return false
+  }
+}
+
 /**
  * SillyTavern Macros 2.0 compatibility seam.
  * Unknown macros remain unchanged; callers receive updated variable snapshots.
  */
 export function renderTavernMacros(text, context = {}) {
   const source = str(text)
-  if (!source.includes('{{') && !/<(?:user|char)>/i.test(source)) {
+  const hasBraces = source.includes('{{')
+  const hasLegacyTag = HAS_LEGACY_IDENTITY_TAG_RE.test(source)
+  if (!hasBraces && !hasLegacyTag) {
     return {
       text: source,
+      localVariables: Object.assign({}, context.localVariables && typeof context.localVariables === 'object' ? context.localVariables : {}),
+      globalVariables: Object.assign({}, context.globalVariables && typeof context.globalVariables === 'object' ? context.globalVariables : {}),
+      diagnostics: []
+    }
+  }
+  const userName = str(context.userName) || '你'
+  const charName = str(context.charName)
+  // Fast path: text only contains plain {{user}}/{{char}}/<user>/<char> without escapes or other macros,
+  // and replacement names themselves do not introduce macro syntax.
+  if (isSimpleIdentityOnly(source) && !userName.includes('{{') && !charName.includes('{{')
+    && !userName.includes('\\{') && !charName.includes('\\{')
+    && !HAS_LEGACY_IDENTITY_TAG_RE.test(userName) && !HAS_LEGACY_IDENTITY_TAG_RE.test(charName)) {
+    const fastText = source.replace(SIMPLE_IDENTITY_TOKEN_RE, (_, braceName, tagName) => {
+      const name = (braceName || tagName).toLowerCase()
+      return name === 'user' ? userName : charName
+    })
+    return {
+      text: fastText,
       localVariables: Object.assign({}, context.localVariables && typeof context.localVariables === 'object' ? context.localVariables : {}),
       globalVariables: Object.assign({}, context.globalVariables && typeof context.globalVariables === 'object' ? context.globalVariables : {}),
       diagnostics: []
@@ -170,7 +208,7 @@ export function renderTavernMacros(text, context = {}) {
   const global = variableStore(context.globalVariables)
   const env = {
     content: source,
-    names: { user: str(context.userName) || '你', char: str(context.charName) },
+    names: { user: userName, char: charName },
     messages: { lastUserMessage: str(context.lastUserMessage) },
     character: {},
     system: { model: '' },
@@ -180,7 +218,7 @@ export function renderTavernMacros(text, context = {}) {
     extra: {}
   }
   // Legacy identity tokens are macros too, not HTML elements.
-  let rendered = normalizeLegacyVariableExpressions(source.replace(/<(user|char)>/gi, (_, name) => '{{' + name.toLowerCase() + '}}'))
+  let rendered = normalizeLegacyVariableExpressions(hasLegacyTag ? source.replace(LEGACY_IDENTITY_TAG_RE, (_, name) => '{{' + name.toLowerCase() + '}}') : source)
   const diagnostics = []
   // Some ecosystem cards deliberately escape a macro once so that an outer
   // macro pass exposes it for the next pass. Resolve those delayed macros, but
@@ -191,6 +229,7 @@ export function renderTavernMacros(text, context = {}) {
     diagnostics.push(...evaluated.diagnostics)
     if (evaluated.value === rendered) break
     rendered = evaluated.value
+    if (!rendered.includes('{{')) break
   }
   return {
     text: rendered,

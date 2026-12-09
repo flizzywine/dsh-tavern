@@ -1196,7 +1196,14 @@
             const cacheDiff = record && record.cacheDiff;
             const sectionStatusMap = (cacheDiff && cacheDiff.sectionStatus) || {};
             const breakPoint = (cacheDiff && cacheDiff.breakPoint) || null;
-            const text = React.useMemo(() => request ? JSON.stringify(request, null, 2) : "", [request]);
+            const rawJsonRef = React.useRef({ request: null, text: "" });
+            function getRawRequestJson() {
+                if (!request) return "";
+                if (rawJsonRef.current.request !== request) {
+                    rawJsonRef.current = { request, text: JSON.stringify(request, null, 2) };
+                }
+                return rawJsonRef.current.text;
+            }
             const sections = React.useMemo(() => buildEnrichedSections(request, { systemSections: record && record.systemSections }), [request, record && record.systemSections]);
             const summary = React.useMemo(() => {
                 if (!record && !meta) return null;
@@ -1217,7 +1224,7 @@
                 return Object.keys(CONTEXT_SOURCE_CATEGORIES).filter(cat => counts[cat] > 0).map(cat => ({ key: cat, label: CONTEXT_SOURCE_CATEGORIES[cat], count: counts[cat] }));
             }, [sections]);
             function downloadJson() {
-                downloadTavernBlob(new Blob([text], { type: "application/json;charset=utf-8" }), "request-context.json");
+                downloadTavernBlob(new Blob([getRawRequestJson()], { type: "application/json;charset=utf-8" }), "request-context.json");
             }
             function jumpToSection(key, item) {
                 if (!key) return;
@@ -1281,7 +1288,7 @@
                 renderCacheDiffSummary(h, record, jumpToSection),
                 h("div", { className: "dsh-context-toolbar" },
                     h("input", { type: "search", "aria-label": (globalThis.__dshTavernT?.("requestContext.ab958d91") ?? "搜索完整上下文"), placeholder: (globalThis.__dshTavernT?.("requestContext.0bb91121") ?? "搜索提示词、来源（如世界书/预设/插件）、消息或工具…"), value: query, onChange: e => setQuery(e.target.value) }),
-                    request ? h("button", { onClick: async () => { try { await navigator.clipboard.writeText(text); } catch (e) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.7711cf77", { p0: String(e.message || e) }) : ("复制失败：" + String(e.message || e)))); } } }, (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
+                    request ? h("button", { onClick: async () => { try { await navigator.clipboard.writeText(getRawRequestJson()); } catch (e) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.7711cf77", { p0: String(e.message || e) }) : ("复制失败：" + String(e.message || e)))); } } }, (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
                     request ? h("button", { onClick: downloadJson }, (globalThis.__dshTavernT?.("requestContext.e8d627e9") ?? "下载 JSON")) : null),
                 request && sourceCounts.length > 1 ? h("div", { className: "dsh-context-source-filters", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.36dd4344") ?? "按来源筛选") },
                     h("button", { type: "button", className: "dsh-context-filter-chip" + (sourceFilter === "all" ? " is-active" : ""), onClick: () => setSourceFilter("all") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.76df1d00", { p0: sections.length }) : ("全部 (" + sections.length + ")"))),

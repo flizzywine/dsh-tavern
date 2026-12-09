@@ -1,6 +1,6 @@
 ---
 name: image-prompt
-description: "卡片工作台生图。按实际渠道选择标签、自然语言或结构化提示词，复用人物服装与参考图。"
+description: "卡片工作台生图，以及创建或修改配图共用人物库与服装库。按实际渠道选择标签、自然语言或结构化提示词，复用人物服装与参考图。"
 ---
 
 # 卡片工作台生图
@@ -76,3 +76,11 @@ ${"name":"Chun Xue","angle":"from front","upperBody":"sfw","lowerBody":"sfw","ou
 填了 `nsfw`，引擎不再自动补常穿那套，但 `outfit` 里写的衣服照常生效。只填 `nsfw`、`outfit` 也空着，画面就是全裸。
 
 衣服还穿着、只是敞开、撩起、滑落时不要填 `nsfw`——那个部位的衣服标签会整块消失，画面直接变成裸的。保持 `sfw`，`outfit` 填库里的名字，名字后面跟英文状态：`黑白女仆装（chest exposed, skirt lifted）`。状态只是追加在服装标签后面的描述，改不了哪些部位被写，所以它也只对 `sfw` 有用。
+
+## 维护共用人物库与服装库
+
+当用户要求创建或修改配图人物与服装时：
+
+1. **查询与规范**：用 `read_character`（改外貌时传 `full: true`）和 `read_outfit` 读取现有资料。只记录用户已确定的稳定外貌、衣着与身份特征，按镜头/视角拆分（`face` / `faceBack` 等；服装按 `upper`、`upperBack`、`lower`、`lowerBack`、`shoes`、`negative` 拆分，配饰按部位写入，背面留空沿用正面，未指定字段留空）。动作、表情、场景留在每次生图时单写，不写进库。自然语言渠道用简短完整描述，标签渠道用对应标签与权重，不强行改写用户已建立的事实。
+2. **局部保存**：写入前先从 `GET /dsh-tavern-gen/api/state` 读取最新对象及 `revision`，再调用 `POST /dsh-tavern-gen/api/save`（`target` 为 `characters` 或 `outfits`）。只改单条记录时 `content` 传 `{ revision, item: { id, ...要改的字段 } }`：`item` 内的 `traits` 按 key 合并、`outfits` 按 id 合并，未提及字段、人物卡绑定、默认标记与 `referenceImage` / `characterOutfitImage` 均原样保留；仅在整体替换数组时传对应数组。不要手写磁盘路径代替图片标识。
+3. **冲突与校验**：遇到 `REVISION_CONFLICT` 时重新读取、核对修改后再保存；不删版本号重试，不直写磁盘，不以空数组代替读取失败。保存后用查询工具复核。

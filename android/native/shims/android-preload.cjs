@@ -12,6 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const childProcess = require('node:child_process');
+const util = require('node:util');
 const { registerHooks, syncBuiltinESMExports } = require('node:module');
 
 const LINK_DENIED = new Set(['EACCES', 'EPERM']);
@@ -103,23 +104,38 @@ function rewrite(file, args, options) {
     const list = args || [];
     const at = list.findIndex((a) => !String(a).startsWith('-'));
     if (at >= 0 && /[\\/]@deepseek-ai[\\/]dsh[\\/]lib[\\/]bin\.js$/.test(String(list[at])) && !list.includes('--expose-internals')) {
-      return [process.execPath, [...list.slice(0, at), '--expose-internals', ...list.slice(at)]];
+      return [process.execPath, [...list.slice(0, at), '--expose-internals', ...list.slice(at)], options];
     }
-    return [process.execPath, list];
+    return [process.execPath, list, options];
   }
   // 自带的 pnpm 不存在时（如 Termux 里工具链尚未装好）照常按 PATH 查找。
-  if (file === 'pnpm' && fs.existsSync(PNPM_CLI)) return [process.execPath, [PNPM_CLI, ...(args || [])]];
+  if (file === 'pnpm' && fs.existsSync(PNPM_CLI)) return [process.execPath, [PNPM_CLI, ...(args || [])], options];
   // 安装器用 `sh -c 'command -v node'` 检查命令：两者在 APK 里不在 PATH 上（也不能放可执行文件），由上面的映射提供。
   if ((file === 'sh' || file === SHELL) && args && args[0] === '-c' && /^command -v (node|pnpm)$/.test(String(args[1]))) {
-    return [file, ['-c', 'true']];
+    return [file, ['-c', 'true'], options];
   }
   // DSH 的 bash 工具固定执行 `bash -c 命令`，APK 不带 bash：PATH 上没有 bash 时改用系统 sh（mksh + toybox）。
   if (file === 'bash' && !onPath('bash', options && options.env)) {
-    return [SHELL, (args || []).filter((a) => a !== '--noprofile' && a !== '--norc')];
+    return [SHELL, (args || []).filter((a) => a !== '--noprofile' && a !== '--norc'), options];
+  }
+  // 2c) 内置 Antigravity CLI（WITH_AGY=1）：glibc 二进制不能直接 execve（PT_INTERP 为桌面路径），
+  //     改由 libgld.so --library-path <nativeLibDir> <libagy_bin.so> 拉起，并隔离 bionic 的 LD_* 环境。
+  const agyLoader = process.env.DSH_ANDROID_AGY_LOADER;
+  const agyBin = process.env.DSH_ANDROID_AGY_BIN;
+  if (agyLoader && agyBin && (file === 'agy' || file === agyBin || (process.env.DSH_AGY_BIN && file === process.env.DSH_AGY_BIN))) {
+    const baseEnv = (options && options.env) ? { ...options.env } : { ...process.env };
+    delete baseEnv.LD_PRELOAD;
+    delete baseEnv.LD_LIBRARY_PATH;
+    if (!baseEnv.GODEBUG) baseEnv.GODEBUG = 'netdns=cgo';
+    if (!baseEnv.GLIBC_TUNABLES) baseEnv.GLIBC_TUNABLES = 'glibc.pthread.rseq=0';
+    if (!baseEnv.SSL_CERT_FILE && process.env.DSH_ANDROID_AGY_CA) baseEnv.SSL_CERT_FILE = process.env.DSH_ANDROID_AGY_CA;
+    if (!baseEnv.SSH_CONNECTION) baseEnv.SSH_CONNECTION = '127.0.0.1 0 127.0.0.1 0';
+    const nextOptions = options && typeof options === 'object' ? { ...options, env: baseEnv } : { env: baseEnv };
+    return [agyLoader, ['--library-path', path.dirname(agyLoader), agyBin, ...(args || [])], nextOptions];
   }
   const script = nodeScript(file, options && options.env);
-  if (script) return [process.execPath, ['--expose-internals', script, ...(args || [])]];
-  return [file, args];
+  if (script) return [process.execPath, ['--expose-internals', script, ...(args || [])], options];
+  return [file, args, options];
 }
 function onPath(name, env) {
   return String((env && env.PATH) || process.env.PATH || '').split(':').filter(Boolean)
@@ -127,14 +143,39 @@ function onPath(name, env) {
 }
 for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
   const fn = childProcess[name];
-  childProcess[name] = function (file, args, options, ...rest) {
+  const wrapped = function (file, args, options, ...rest) {
     if (Array.isArray(args)) {
-      const [f, a] = options && options.shell ? [file, args] : rewrite(file, args, options);
-      return fn.call(this, f, a, withShell(options), ...rest);
+      let opts = options;
+      let tail = rest;
+      if (typeof opts === 'function') {
+        tail = [opts, ...tail];
+        opts = undefined;
+      }
+      const [f, a, o] = opts && opts.shell ? [file, args, opts] : rewrite(file, args, opts);
+      return fn.call(this, f, a, withShell(o), ...tail);
     }
-    const [f, a] = args && args.shell ? [file, []] : rewrite(file, [], args);
-    return a.length ? fn.call(this, f, a, withShell(args), options, ...rest) : fn.call(this, f, withShell(args), options, ...rest);
+    let opts = args;
+    let tail = options !== undefined ? [options, ...rest] : rest;
+    if (typeof opts === 'function') {
+      tail = [opts, ...tail];
+      opts = undefined;
+    }
+    const [f, a, o] = opts && opts.shell ? [file, [], opts] : rewrite(file, [], opts);
+    return a.length ? fn.call(this, f, a, withShell(o), ...tail) : fn.call(this, f, withShell(o), ...tail);
   };
+  if (name === 'execFile') {
+    wrapped[util.promisify.custom] = function (file, args, options) {
+      return new Promise((resolve, reject) => {
+        const cb = (err, stdout, stderr) => {
+          if (err) { err.stdout = stdout; err.stderr = stderr; return reject(err); }
+          resolve({ stdout, stderr });
+        };
+        if (Array.isArray(args)) wrapped.call(this, file, args, options, cb);
+        else wrapped.call(this, file, args, cb);
+      });
+    };
+  }
+  childProcess[name] = wrapped;
 }
 for (const name of ['exec', 'execSync']) {
   const fn = childProcess[name];

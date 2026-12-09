@@ -24,6 +24,42 @@ export function createDurableFilePromotion(options = {}) {
   const writerId = options.writerId ?? randomUUID()
   const writeLockStaleMs = Number.isFinite(options.writeLockStaleMs) ? Math.max(1, Number(options.writeLockStaleMs)) : WRITE_LOCK_STALE_MS
   const writeQueues = new Map()
+  const dirPendingCache = new Map()
+  const MAX_DIR_CACHE = 512
+
+  function invalidateDirCache(directory) {
+    dirPendingCache.delete(directory)
+  }
+
+  function rememberDirPending(directory, stamp, pendingNames) {
+    if (dirPendingCache.has(directory)) dirPendingCache.delete(directory)
+    else if (dirPendingCache.size >= MAX_DIR_CACHE) dirPendingCache.delete(dirPendingCache.keys().next().value)
+    dirPendingCache.set(directory, { stamp, pendingNames })
+  }
+
+  async function directoryPendingNames(directory) {
+    let dirStat
+    try { dirStat = await stat(directory, { bigint: true }) } catch (error) {
+      if (error?.code === 'ENOENT') { dirPendingCache.delete(directory); return [] }
+      throw error
+    }
+    const stamp = `${dirStat.dev}:${dirStat.ino}:${dirStat.size}:${dirStat.mtimeNs}:${dirStat.ctimeNs}`
+    const cached = dirPendingCache.get(directory)
+    if (cached && cached.stamp === stamp) {
+      return cached.pendingNames
+    }
+    let names
+    try { names = await readdir(directory) } catch (error) {
+      if (error?.code === 'ENOENT') { dirPendingCache.delete(directory); return [] }
+      throw error
+    }
+    const pendingNames = []
+    for (let i = 0; i < names.length; i++) {
+      if (names[i].includes(PENDING_MARKER)) pendingNames.push(names[i])
+    }
+    rememberDirPending(directory, stamp, pendingNames)
+    return pendingNames
+  }
 
   function processIsAlive(pid) {
     if (!Number.isSafeInteger(pid) || pid <= 0) return false
@@ -100,14 +136,16 @@ export function createDurableFilePromotion(options = {}) {
   }
 
   async function pendingSnapshots(target) {
-    let names
-    try { names = await readdir(path.dirname(target)) } catch (error) { if (error?.code === 'ENOENT') return []; throw error }
+    const directory = path.dirname(target)
+    const names = await directoryPendingNames(directory)
+    if (names.length === 0) return []
     const snapshots = []
     for (const name of names) {
       const revision = pendingRevision(target, name)
       if (revision === null) continue
-      snapshots.push({ path: path.join(path.dirname(target), name), revision })
+      snapshots.push({ path: path.join(directory, name), revision })
     }
+    if (snapshots.length <= 1) return snapshots
     snapshots.sort(function (left, right) { return left.revision - right.revision || left.path.localeCompare(right.path) })
     for (let index = 1; index < snapshots.length; index++) {
       if (snapshots[index - 1].revision === snapshots[index].revision) {
@@ -139,11 +177,17 @@ export function createDurableFilePromotion(options = {}) {
   const replaceTarget = (temporary, target) => replaceFile(temporary, target, { rename: renameFile, sleep, platform })
 
   async function cleanupPending(target, exceptPath) {
+    const directory = path.dirname(target)
+    invalidateDirCache(directory)
     let names
-    try { names = await readdir(path.dirname(target)) } catch (error) { if (error?.code === 'ENOENT') return; throw error }
-    await Promise.all(names.filter(function (name) {
-      return name.startsWith(pendingPrefix(target)) && path.join(path.dirname(target), name) !== exceptPath
-    }).map(function (name) { return rm(path.join(path.dirname(target), name), { force: true }) }))
+    try { names = await readdir(directory) } catch (error) { if (error?.code === 'ENOENT') return; throw error }
+    const prefix = pendingPrefix(target)
+    const matches = names.filter(function (name) {
+      return name.startsWith(prefix) && path.join(directory, name) !== exceptPath
+    })
+    if (matches.length === 0) return
+    await Promise.all(matches.map(function (name) { return rm(path.join(directory, name), { force: true }) }))
+    invalidateDirCache(directory)
   }
 
   async function syncDirectory(directory) {
@@ -155,10 +199,12 @@ export function createDurableFilePromotion(options = {}) {
   }
 
   async function writeTarget(target, value, beforeCommit) {
-    await mkdir(path.dirname(target), { recursive: true })
+    const directory = path.dirname(target)
+    await mkdir(directory, { recursive: true })
+    invalidateDirCache(directory)
     const snapshots = await pendingSnapshots(target)
     const revision = snapshots.length === 0 ? 1 : snapshots[snapshots.length - 1].revision + 1
-    const pending = path.join(path.dirname(target), `${pendingPrefix(target)}${revision}-${randomUUID()}`)
+    const pending = path.join(directory, `${pendingPrefix(target)}${revision}-${randomUUID()}`)
     const staging = `${pending}.staging-${randomUUID()}`
     let handle, published = false
     try {
@@ -168,23 +214,42 @@ export function createDurableFilePromotion(options = {}) {
       await handle.close(); handle = null
       // Pending snapshots are visible to readers, so authority is fenced before publication.
       await beforeCommit?.()
+      if (snapshots.length === 0) {
+        // Fast path: no prior pending snapshot exists, so directly promote staging -> target
+        // (1 rename + 1 dir fsync). Only demote staging -> pending if rename retries exhaust.
+        invalidateDirCache(directory)
+        try {
+          await replaceTarget(staging, target)
+          invalidateDirCache(directory)
+          await syncDirectory(directory)
+          return { status: 'promoted', revision }
+        } catch (replaceError) {
+          if (!replaceError?.dshTavernRenameRetriesExhausted) throw replaceError
+          await rename(staging, pending)
+          invalidateDirCache(directory)
+          await syncDirectory(directory)
+          return { status: 'deferred', revision, recoveryPath: pending }
+        }
+      }
       await rename(staging, pending)
-      await syncDirectory(path.dirname(target))
+      invalidateDirCache(directory)
+      await syncDirectory(directory)
       published = true
       // A reader always prefers pending files. Retire older snapshots while
       // the newest one still has its pending name.
-      if (snapshots.length > 0) {
-        await cleanupPending(target, pending)
-        await syncDirectory(path.dirname(target))
-      }
+      await cleanupPending(target, pending)
+      await syncDirectory(directory)
+      invalidateDirCache(directory)
       await replaceTarget(pending, target)
-      await syncDirectory(path.dirname(target))
+      invalidateDirCache(directory)
+      await syncDirectory(directory)
       return { status: 'promoted', revision }
     } catch (error) {
       if (handle) await handle.close().catch(function () {})
       if (error?.dshTavernRenameRetriesExhausted) return { status: 'deferred', revision, recoveryPath: pending }
       await rm(staging, { force: true }).catch(function () {})
       if (!published) await rm(pending, { force: true }).catch(function () {})
+      invalidateDirCache(directory)
       throw error
     }
   }
@@ -274,11 +339,17 @@ export function createDurableFilePromotion(options = {}) {
         return bytes(next)
       }))
     },
+    async withLock(target, operation) {
+      if (typeof operation !== 'function') throw new Error('Durable File Promotion 缺少 operation')
+      const absolute = path.resolve(target)
+      return enqueue(absolute, () => withWriteLock(absolute, operation))
+    },
     async remove(target) {
       const absolute = path.resolve(target)
       await enqueue(absolute, () => withWriteLock(absolute, async function () {
         await rm(absolute, { force: true })
         await cleanupPending(absolute)
+        invalidateDirCache(path.dirname(absolute))
         await syncDirectory(path.dirname(absolute))
       }))
     }

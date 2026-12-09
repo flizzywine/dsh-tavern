@@ -459,12 +459,28 @@ export function createNativePlayOrchestrationStrategy(options) {
       // A replayed transcript calls a tool. Strict providers reject a call whose
       // declaration is missing, so replay only when this turn offers submit_story;
       // the per-game tool switch can still remove it after the global settings say on.
-      const historyWanted = typeof options.historyToolCall === 'function' ? (await options.historyToolCall()) === true : false
-      const pluginGeneration = (await options.bodyGeneration?.(sessionId))?.mode?.startsWith('plugin-')
-      const outputWanted = !pluginGeneration && typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
-      const thinkWanted = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
-      const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
-      const visibleList = typeof options.visibleTools === 'function' ? await options.visibleTools(sessionId) : null
+      const [
+        historyWantedRaw,
+        bodyGenResult,
+        outputWantedRaw,
+        thinkWantedRaw,
+        cleanHistoryToolTracesRaw,
+        visibleList,
+        historyLayoutRaw
+      ] = await Promise.all([
+        typeof options.historyToolCall === 'function' ? options.historyToolCall() : false,
+        options.bodyGeneration?.(sessionId),
+        typeof options.storyOutputToolCall === 'function' ? options.storyOutputToolCall() : false,
+        typeof options.storyToolThinking === 'function' ? options.storyToolThinking() : false,
+        typeof options.cleanHistoryToolTraces === 'function' ? options.cleanHistoryToolTraces() : false,
+        typeof options.visibleTools === 'function' ? options.visibleTools(sessionId) : null,
+        typeof options.historyLayout === 'function' ? options.historyLayout() : 'story'
+      ])
+      const historyWanted = historyWantedRaw === true
+      const pluginGeneration = bodyGenResult?.mode?.startsWith('plugin-')
+      const outputWanted = !pluginGeneration && outputWantedRaw === true
+      const thinkWanted = thinkWantedRaw === true
+      const cleanHistoryToolTraces = cleanHistoryToolTracesRaw === true
       const submitVisible = visibleList === null || visibleList.includes(STORY_SUBMIT_TOOL_NAME)
       const contextToolVisible = visibleList === null || visibleList.includes(STORY_CONTEXT_TOOL_NAME)
       const callableToolNames = Array.isArray(visibleList)
@@ -483,7 +499,7 @@ export function createNativePlayOrchestrationStrategy(options) {
         cleanHistoryToolTraces,
         contextToolVisible,
         callableToolNames,
-        historyLayout: typeof options.historyLayout === 'function' ? String(await options.historyLayout() || 'story') : 'story'
+        historyLayout: String(historyLayoutRaw || 'story')
       })
     }
     if (firstStep) {

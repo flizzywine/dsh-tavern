@@ -1,5 +1,5 @@
 import { worldbookTitleHints } from './worldbook-title-hints.js'
-import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isStaticWorldbookSkillEntry, isWorldbookRuntimeEntry } from './worldbook-entry-classification.js'
+import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isStaticWorldbookSkillEntry, isWorldbookRuntimeEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { createWorldbookAutoInjection, recentCompletedWorldbookTurns } from './worldbook-auto-injection.js'
 import { currentVirtualState, withdrawnEntryText, virtualEntriesVersion, virtualEntryVersion, virtualDependencyHash, virtualHash, virtualScope, virtualDependencyHasDynamicValue } from './worldbook-virtual-state.js'
 import { promptOrder } from './worldbook-activation.js'
@@ -136,9 +136,14 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
  * most once per request, including activation convergence and empty outputs. */
 async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, signal, autoInjection }) {
   const original = new Map(sourceEntries.map(entry => [entry.ref, entry]))
+  const classifyCache = new Map()
   const classify = entry => {
-    const type = classifyWorldbookEntry(original.get(entry.ref) || entry)
-    return virtualDependencyHasDynamicValue(type, chat, card, globals) ? { ...type, nativeFallback: true, occasion: 'request' } : type
+    const key = entry?.ref
+    if (key !== undefined && classifyCache.has(key)) return classifyCache.get(key)
+    const type = classifyWorldbookEntry(original.get(key) || entry)
+    const resolved = virtualDependencyHasDynamicValue(type, chat, card, globals) ? { ...type, nativeFallback: true, occasion: 'request' } : type
+    if (key !== undefined) classifyCache.set(key, resolved)
+    return resolved
   }
   const cacheReaders = new Map(sourceEntries.filter(entry => !classify(entry).nativeFallback).map(entry => [entry.ref, classify(entry).dependencies]))
   const virtualState = currentVirtualState(chat, sourceEntries)
@@ -164,9 +169,13 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   for (const [ref, snapshot] of Object.entries(virtualState.entries)) {
     if (snapshot.requestKey === requestKey && snapshot.projection) renderCache.set(ref, snapshot.projection)
   }
-  const staticEntries = promptOrder((worldBook?.view?.entries || []).filter(entry => entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry)))
-  const staticPrefix = staticEntries.map(entry => String((original.get(entry.ref) || entry).content ?? '')).join('\n\n')
+  const staticEntries = promptOrder((worldBook?.view?.entries || []).filter(entry =>
+    entry.enabled !== false && classify(entry).kind === 'static-constant' && !isMvuUpdateEntry(entry)
+    && staticWorldbookContent((original.get(entry.ref) || entry).content).trim() !== ''))
+  const staticPrefix = staticEntries.map(entry => staticWorldbookContent((original.get(entry.ref) || entry).content)).join('\n\n')
   const dynamicBook = { ...worldBook, view: { ...worldBook?.view, entries: activePoolEntries } }
+  // Dynamic/tail entries follow ST condition-driven evaluation (no 10-turn static cooldown);
+  // deactivated snapshots exit virtualState.entries below as soon as they stop matching.
   const recalled = { worldBook: dynamicBook, chat: { ...chat, worldBookReads: {} }, card, turn, userText, userTextInHistory, scanText }
   const { selectedEntries, toRender, projection: projected, activationRequests } = await projectWorldBookRequest({
     worldBook, recall: recalled, chat, runtime: templateRuntime, globalVariables: globals, preparedActivations, includeConstants: true,
@@ -189,19 +198,36 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
       return { selectedEntries, toRender }
     }
   })
+  const selectedRefs = new Set(selectedEntries.map(entry => entry.ref))
+  for (const ref of Object.keys(virtualState.entries)) {
+    if (!selectedRefs.has(ref)) delete virtualState.entries[ref]
+  }
   const changed = []
+  const renderedByRef = new Map(projected.renderedEntries.map(output => [output.ref, output]))
+  const diagnosticRefs = new Set(projected.diagnostics.map(item => item.ref))
   for (const entry of toRender) {
     const type = classify(entry)
-    const output = projected.renderedEntries.find(output => output.ref === entry.ref)
+    const output = renderedByRef.get(entry.ref)
     if (!type.dynamic) { if (output) changed.push(output); continue }
-    if (projected.diagnostics.some(item => item.ref === entry.ref)) continue
+    if (diagnosticRefs.has(entry.ref)) continue
     const text = output?.text || '', renderHash = virtualHash(text)
     const previous = chat.worldBookVirtualState?.scope === virtualState.scope ? chat.worldBookVirtualState.entries?.[entry.ref] : undefined
     const withdrawn = !text && Boolean(previous?.text || previous?.withdrawn)
     const contextText = text || (withdrawn ? withdrawnEntryText(entry.ref) : '')
-    virtualState.entries[entry.ref] = { contextText, withdrawn, version: virtualEntryVersion(original.get(entry.ref) || entry), text, renderHash, requestKey,
-      dependencyHash: virtualDependencyHash(type, chat, card, globals), projection: renderCache.get(entry.ref) }
+    const sourceEntry = original.get(entry.ref) || entry
+    const projection = renderCache.get(entry.ref)
+    const searchableOnly = type.channel !== 'tail' && !isWorldbookRuntimeEntry(sourceEntry) && projection?.helperVariableMacros !== true
+    virtualState.entries[entry.ref] = { contextText, withdrawn, version: virtualEntryVersion(sourceEntry), text, renderHash, requestKey,
+      dependencyHash: virtualDependencyHash(type, chat, card, globals), projection, ...(searchableOnly ? { searchableOnly: true } : {}) }
     if (contextText && previous?.renderHash !== renderHash) changed.push({ ...output, ref: entry.ref, text: contextText, renderHash })
+  }
+  for (const entry of selectedEntries) {
+    const snapshot = virtualState.entries[entry.ref]
+    if (!snapshot) continue
+    const sourceEntry = original.get(entry.ref) || entry
+    const searchableOnly = classify(entry).channel !== 'tail' && !isWorldbookRuntimeEntry(sourceEntry) && snapshot.projection?.helperVariableMacros !== true
+    if (searchableOnly) snapshot.searchableOnly = true
+    else delete snapshot.searchableOnly
   }
   const hasProjectedHelperVariables = entry => virtualState.entries[entry.ref]?.projection?.helperVariableMacros === true
   const variableConstantRefs = promptOrder(selectedEntries.filter(entry =>
@@ -217,7 +243,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
     const sourceEntry = original.get(entry.ref) || entry
     const text = type.dynamic
       ? (changedByRef.get(entry.ref)?.text ?? virtualState.entries[entry.ref]?.contextText ?? virtualState.entries[entry.ref]?.text ?? '')
-      : String(sourceEntry.content ?? '').trim()
+      : staticWorldbookContent(sourceEntry.content).trim()
     if (!text) continue
     tailRefs.add(entry.ref)
     const changedEntry = changedByRef.get(entry.ref)

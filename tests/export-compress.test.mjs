@@ -8,6 +8,7 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import path from 'node:path'
 import {promisify} from 'node:util'
+import {runInNewContext} from 'node:vm'
 import sharp from 'sharp'
 import {canonicalJson} from '../tavern-plugin/packages/dsh-asset-library/src/asset-packs/index.js'
 import {compressExportPacks, createAssetPackService, writePackZip} from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js'
@@ -164,8 +165,13 @@ test('the export sheet names the same import limit and audio rates as the librar
   const {EXPORT_AUDIO_KBPS} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js')
   const sheet = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-stage/src/client/asset-pack-card-ui.js', import.meta.url), 'utf8')
   assert.equal(eval(/const DSHCARD_IMPORT_LIMIT=([^;]+);/.exec(sheet)[1]), PACK_BUDGET.spoolBytes)
-  const help = /const DSHCARD_COMPRESS_HELP='([^']+)'/.exec(sheet)[1]
-  assert.match(help, new RegExp('音乐转成 Opus ' + EXPORT_AUDIO_KBPS.music + ' kbps、环境音 ' + EXPORT_AUDIO_KBPS.ambience + ' kbps'))
+  const help = /^const DSHCARD_COMPRESS_HELP=(.+);$/m.exec(sheet)[1]
+  const rates = new RegExp(`Opus ${EXPORT_AUDIO_KBPS.music} kbps.+?${EXPORT_AUDIO_KBPS.ambience} kbps`)
+  assert.match(runInNewContext(help), rates)
+  for (const locale of ['zh', 'en']) {
+    const dictionary = JSON.parse(await readFile(new URL(`../tavern-plugin/locales/${locale}.json`, import.meta.url), 'utf8'))
+    assert.match(runInNewContext(help, {__dshTavernT: key => dictionary[key] ?? key}), rates, locale)
+  }
 })
 
 test('压缩素材 stops when its progress report throws (the export was cancelled)', async t => {

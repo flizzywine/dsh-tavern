@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
-import TAVERN_PLAY_FEATURES from '../tavern-plugin/shared/play-features.cjs'
 import { parseExpressionAt } from 'acorn'
 import { JSDOM } from 'jsdom'
 import { browserReactScript } from './fixtures/browser-react.mjs'
@@ -19,7 +18,6 @@ test('酒馆状态父组件在没有 Helper 时仍挂载手动停靠区，两种
     const view = { mode: 'story', tavernHelper: null, statusBarPlacement: placement, card: { name: '仅正则卡', path: '' }, activity: {}, posture: '在窗边等候', ledger: { location: '大厅' } }
     const runtime = () => {}
     const context = {
-      TAVERN_PLAY_FEATURES,
       React: {
         useState: value => [value, () => {}], useRef: value => ({ current: value }), useEffect() {},
         createElement: (type, props, ...children) => ({ type, props, children })
@@ -28,13 +26,13 @@ test('酒馆状态父组件在没有 Helper 时仍挂载手动停靠区，两种
       useLiveTavernView: () => ({ view, phase: 'ready' }), isMissingTavernCardError: () => false,
       latestTavernAssistantMessageId: () => null, TavernPersistentStatusRuntime: runtime
     }
-    for (const name of ['TextArea', 'EmptyState', 'TavernDebugButton', 'TavernBackgroundWait', 'TavernBackgroundRunsLink', 'TavernSaveUpgrade', 'TavernCardAppDock', 'TavernPluginTasks', 'TavernPluginStatusSections', 'TavernLedger', 'TavernMvuVariables']) context[name] = () => {}
+    for (const name of ['TextArea', 'EmptyState', 'TavernDebugButton', 'TavernBackgroundWait', 'TavernBackgroundRunsLink', 'TavernSaveUpgrade', 'TavernCardAppDock', 'TavernPluginTasks', 'TavernPluginStatusSections', 'TavernMvuVariables', 'BoundScriptJoin', 'StoryGraphStatusSection']) context[name] = () => {}
     const component = vm.runInNewContext('(' + source.slice(start, node.end) + ')', context)
     const result = component({ view, props:{sessionId:'s'}, guideDraft:'' })
     const found = []
+    assert.equal(source.includes('TavernLedger'), false)
     function walk(value) {
       if (!value || typeof value !== 'object') return
-      assert.notEqual(value.type, context.TavernLedger)
       assert.notEqual(value.props?.className, 'fork-status-now')
       if (value.type === runtime) found.push(value)
       for (const child of value.children || []) Array.isArray(child) ? child.forEach(walk) : walk(child)

@@ -23,6 +23,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.Message;
 import android.os.PowerManager;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -85,7 +86,7 @@ public final class MainActivity extends Activity {
     private View updateStatusDot;
     private Button enter, restart, startStop, check, updateAction;
     private TextView logsToggle;
-    private Switch autoOpen, wakeLock, lanAccess;
+    private Switch autoOpen, wakeLock, lanAccess, agyToggle;
     private TextView lanStatusText, lanUrlText, lanHintText;
     private LinearLayout lanActionsRow;
     private Button lanCopy, lanShare, lanRefresh;
@@ -410,6 +411,28 @@ public final class MainActivity extends Activity {
         lanRefresh = secondary(lanActionsRow, "刷新地址", false, v -> send(TavernService.ACTION_LAN_SYNC));
         for (Button b : new Button[]{lanCopy, lanShare, lanRefresh}) b.setPadding(dp(12), 0, dp(12), 0);
 
+        if (TavernService.hasAgyBinary(this)) {
+            heading(c, "Antigravity (dsh-agy-link)");
+            LinearLayout agyCard = card(c, 0);
+            agyCard.setPadding(dp(16), dp(2), dp(16), dp(14));
+            agyToggle = toggle(agyCard, "启用 dsh-agy-link（内置 agy CLI）", "agyEnabled", false, this::onAgyToggled);
+            TextView agyDesc = label(agyCard, 12, MUTED, false);
+            agyDesc.setText("通过内置 Google Antigravity CLI 接入 Gemini / Claude 等订阅模型，支持多账号池化、配额监控与浏览器 OAuth 登录。需开启可访问 Google 的代理（推荐 TUN 模式）；进酒馆后在「设置 → Antigravity」或顶栏 AGY 图标中登录账号。");
+            agyDesc.setPadding(0, dp(4), 0, 0);
+            TextView agySource = label(agyCard, 12, INK, false);
+            agySource.setText("来源：github.com/amlyczz/dsh-agy-link（MIT 开源插件）");
+            agySource.setPadding(0, dp(8), 0, 0);
+            LinearLayout agyActions = row(agyCard, 10);
+            Button agyRepo = secondary(agyActions, "查看项目主页", false, v -> {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/amlyczz/dsh-agy-link")));
+                } catch (Exception ignored) {
+                }
+            });
+            Button agyCopyRepo = secondary(agyActions, "复制项目地址", false, v -> copyText("dsh-agy-link 项目地址", "https://github.com/amlyczz/dsh-agy-link", "已复制项目地址"));
+            for (Button b : new Button[]{agyRepo, agyCopyRepo}) b.setPadding(dp(12), 0, dp(12), 0);
+        }
+
         heading(c, "后台运行");
         LinearLayout bg = card(c, 0);
         bg.setPadding(dp(16), dp(2), dp(16), dp(12));
@@ -492,15 +515,14 @@ public final class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setTextZoom(100);
+        settings.setSupportMultipleWindows(true);
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                String host = request.getUrl().getHost();
+                Uri uri = request.getUrl();
+                String host = uri != null ? uri.getHost() : null;
                 if ("127.0.0.1".equals(host) || "localhost".equals(host)) return false;
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
-                } catch (Exception ignored) {
-                }
+                openExternalUrl(uri);
                 return true;
             }
 
@@ -521,6 +543,28 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture, Message resultMsg) {
+                WebView tmp = new WebView(MainActivity.this);
+                tmp.setWebViewClient(new WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+                        Uri uri = req.getUrl();
+                        String host = uri != null ? uri.getHost() : null;
+                        if ("127.0.0.1".equals(host) || "localhost".equals(host)) {
+                            web.loadUrl(uri.toString());
+                        } else {
+                            openExternalUrl(uri);
+                        }
+                        v.destroy();
+                        return true;
+                    }
+                });
+                ((WebView.WebViewTransport) resultMsg.obj).setWebView(tmp);
+                resultMsg.sendToTarget();
+                return true;
+            }
+
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
@@ -836,14 +880,82 @@ public final class MainActivity extends Activity {
         startActivity(Intent.createChooser(send, "分享日志"));
     }
 
+    private void copyText(String label, String text, String toast) {
+        ClipboardManager cm = getSystemService(ClipboardManager.class);
+        if (cm != null) {
+            cm.setPrimaryClip(ClipData.newPlainText(label, text));
+            Toast.makeText(this, toast, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void onAgyToggled() {
+        boolean enabled = agyToggle != null && agyToggle.isChecked();
+        if ("running".equals(TavernService.phase) || "starting".equals(TavernService.phase)) {
+            new AlertDialog.Builder(this)
+                    .setTitle(enabled ? "已开启 dsh-agy-link" : "已关闭 dsh-agy-link")
+                    .setMessage("需要重启酒馆服务才能生效，是否立即重启？")
+                    .setPositiveButton("立即重启", (d, w) -> send(TavernService.ACTION_RESTART))
+                    .setNegativeButton("稍后", null)
+                    .show();
+        } else {
+            Toast.makeText(this, enabled ? "已开启 dsh-agy-link，启动酒馆后生效" : "已关闭 dsh-agy-link，启动酒馆后生效", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static boolean isAuthUrl(Uri uri) {
+        if (uri == null) return false;
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(java.util.Locale.ROOT) : "";
+        String raw = uri.toString().toLowerCase(java.util.Locale.ROOT);
+        return host.equals("accounts.google.com")
+                || host.endsWith(".accounts.google.com")
+                || raw.contains("oauth")
+                || raw.contains("redirect_uri=http://127.0.0.1")
+                || raw.contains("redirect_uri=http%3a%2f%2f127.0.0.1");
+    }
+
+    private void openExternalUrl(Uri uri) {
+        if (uri == null) return;
+        if (!isAuthUrl(uri)) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, uri));
+            } catch (Exception ignored) {
+            }
+            return;
+        }
+        String urlText = uri.toString();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(4));
+        TextView hint = label(box, 13, MUTED, false);
+        hint.setText("可直接打开系统浏览器完成登录，或复制地址到其他已开启代理的浏览器中打开。");
+        TextView urlView = label(box, 11, INK, false);
+        urlView.setTypeface(Typeface.MONOSPACE);
+        urlView.setTextIsSelectable(true);
+        urlView.setText(urlText);
+        urlView.setBackground(shape(TRACK, 0, 10));
+        urlView.setPadding(dp(10), dp(8), dp(10), dp(8));
+        ((LinearLayout.LayoutParams) urlView.getLayoutParams()).topMargin = dp(10);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("浏览器授权登录")
+                .setView(scroll)
+                .setPositiveButton("打开浏览器", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                    } catch (Exception e) {
+                        Toast.makeText(this, "无法打开浏览器，请复制地址手动打开", Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .setNeutralButton("复制地址", (d, w) -> copyText("Google 授权登录地址", urlText, "已复制授权地址"))
+                .setNegativeButton("取消", null)
+                .show();
+    }
+
     private void copyLanUrl() {
         List<String> urls = TavernService.lanUrls();
         if (urls.isEmpty()) return;
-        ClipboardManager cm = getSystemService(ClipboardManager.class);
-        if (cm != null) {
-            cm.setPrimaryClip(ClipData.newPlainText("DSH Tavern 局域网链接", urls.get(0)));
-            Toast.makeText(this, "已复制局域网访问链接", Toast.LENGTH_SHORT).show();
-        }
+        copyText("DSH Tavern 局域网链接", urls.get(0), "已复制局域网访问链接");
     }
 
     private void shareLanUrl() {

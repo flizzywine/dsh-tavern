@@ -23,6 +23,60 @@ function resolveEnvInt(name, fallback, min, max, unit = '') {
   return value
 }
 
+function hasTemplateTextMarker(text) {
+  return typeof text === 'string' && (text.includes('<%') || text.includes('{{outletPromptsInjected:'))
+}
+
+function hasRequestTemplateMarkers(request) {
+  if (!request || typeof request !== 'object') return false
+  if (hasTemplateTextMarker(request.system)) return true
+  const messages = request.messages
+  if (!Array.isArray(messages)) return false
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i]?.content
+    if (typeof content === 'string') {
+      if (hasTemplateTextMarker(content)) return true
+    } else if (Array.isArray(content)) {
+      for (let j = 0; j < content.length; j++) {
+        if (hasTemplateTextMarker(content[j]?.text)) return true
+      }
+    }
+  }
+  return false
+}
+
+function snapshotNeedsColdRequestWorker(snapshot) {
+  const env = snapshot?.environment
+  if (!env || typeof env !== 'object') return true
+  const ejs = env.extension_settings?.EjsTemplate
+  if (ejs?.enabled === false) return false
+  const chars = env.characters
+  const activeChar = Array.isArray(chars) ? chars[Number(env.this_chid) || 0] : null
+  if (typeof activeChar?.description === 'string' && activeChar.description.includes('<%')) return true
+  if (typeof activeChar?.scenario === 'string' && activeChar.scenario.includes('<%')) return true
+  const worldbooks = env.worldbooks
+  if (worldbooks && typeof worldbooks === 'object') {
+    for (const book of Object.values(worldbooks)) {
+      const rawEntries = book?.entries
+      if (!rawEntries || typeof rawEntries !== 'object') continue
+      const entries = Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries)
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
+        if (!entry || typeof entry !== 'object') continue
+        const comment = typeof entry.comment === 'string' ? entry.comment : ''
+        const content = typeof entry.content === 'string' ? entry.content : ''
+        if (content.includes('<%') || content.includes('@@')
+          || comment.includes('[GENERATE:') || comment.includes('@INJECT')
+          || comment.includes('[InitialVariables]') || comment.includes('[RENDER:')
+          || comment.includes('[Preprocessing]')) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
 /** Service-owned sessions. No browser leases, heartbeat, or replay of started work. */
 export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, idleMs, maxSessions, maxConcurrentStarts, readOnly = false, maxOldSpaceMb, spawn = fork, onDiagnostic }) {
   const defaultHeapMb = isMobileRuntime() ? 384 : 1024
@@ -30,11 +84,11 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
   if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_TEMPLATE_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
   const resolvedIdleMs = idleMs !== undefined
     ? Number(idleMs)
-    : resolveEnvInt('DSH_TAVERN_TEMPLATE_IDLE_MS', isMobileRuntime() ? 120000 : 600000, 1000, 60 * 60 * 1000, '（毫秒）')
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_IDLE_MS', isMobileRuntime() ? 60000 : 120000, 1000, 60 * 60 * 1000, '（毫秒）')
   if (!Number.isFinite(resolvedIdleMs) || resolvedIdleMs <= 0) throw new RangeError('idleMs 必须是正数')
   const resolvedMaxSessions = maxSessions !== undefined
     ? Number(maxSessions)
-    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_SESSIONS', isMobileRuntime() ? 1 : 4, 1, 16)
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_SESSIONS', isMobileRuntime() ? 1 : 2, 1, 16)
   if (!Number.isInteger(resolvedMaxSessions) || resolvedMaxSessions < 1 || resolvedMaxSessions > 16) {
     throw new RangeError('DSH_TAVERN_TEMPLATE_MAX_SESSIONS 必须是 1 到 16 之间的整数')
   }
@@ -130,8 +184,8 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     // Node 24 removed the experimental alias; older hosts still need it.
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
-    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
+    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+      execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], serialization: 'advanced', windowsHide: true })
     const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, startSettled: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
     startingCount++
@@ -192,6 +246,20 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
   }
   async function invoke(sessionId, operation, input, transient = false, readOnlyProjection = false) {
     if (disposed || !sessionId) throw new Error('服务端提示词模板会话不可用')
+    // Fast-path for cold request projection: when no worker is running yet and neither the
+    // outgoing prompt nor the session's character/worldbooks contain any EJS/template directives,
+    // skip spawning a disposable JSDOM+engine worker process (500-1500 ms + ~200 MB RAM).
+    if (operation === 'request' && transient === true && spawn === fork
+      && !sessions.has(sessionId) && !tails.has(sessionId)
+      && input?.request && !hasRequestTemplateMarkers(input.request)) {
+      const generation = generations.get(sessionId)
+      const snapshot = await rpc('getFullPromptTemplateState', { sessionId }).catch(() => null)
+      if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
+      if (!sessions.has(sessionId) && !tails.has(sessionId) && !snapshotNeedsColdRequestWorker(snapshot)) {
+        const hasSystem = typeof input.request.system === 'string'
+        return { messages: input.request.messages, ...(hasSystem ? { system: input.request.system } : {}) }
+      }
+    }
     // Match the former JSON transport: host-only callbacks (notably random)
     // stay in the caller; randomSeed/randomRef carry deterministic evaluation.
     // request 投影输入本身是纯消息/系统文本对象，跳过 MB 级同步深拷贝，直接交由 IPC 序列化。

@@ -61,38 +61,98 @@ const TAVERN_HIDDEN_PROTOCOL_TAGS = new Set([
 	'ta_hub', 'tw_hub'
 ])
 
+const TAVERN_HIDDEN_RAW_END_RE = Object.freeze({
+	script: /<\/script\s*>/gi,
+	style: /<\/style\s*>/gi,
+	textarea: /<\/textarea\s*>/gi,
+	template: /<\/template\s*>/gi
+})
+const TAVERN_HIDDEN_BOUNDARY_RE = new Map(
+	Array.from(TAVERN_HIDDEN_PROTOCOL_TAGS, function (tag) {
+		return [tag, new RegExp('<\\/?' + tag + '\\b[^>]*>', 'gi')]
+	})
+)
+const TAVERN_HIDDEN_TOKENS_RE = /^[ \t]{0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n[\s\S]*?(?:\r?\n[ \t]{0,3}\1[ \t]*(?=\r?\n|$)|(?![\s\S])))?|(`+)[\s\S]*?\2|<\/?([a-z][\w:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?>/gim
+const TAVERN_HIDDEN_STRIP_CACHE = []
+
 function tavernStripHiddenProtocolBlocks(value) {
 	const source = typeof value === 'string' ? stripStyleReferenceMarkup(value) : ''
-	if (!source || source.indexOf('<') < 0) return source
+	if (!source) return ''
+	for (let i = 0; i < TAVERN_HIDDEN_STRIP_CACHE.length; i++) {
+		if (TAVERN_HIDDEN_STRIP_CACHE[i].source === source) return TAVERN_HIDDEN_STRIP_CACHE[i].result
+	}
+	if (source.indexOf('<') < 0) return source
 	let out = ''
 	let cursor = 0
-	const tokens = /^[ \t]{0,3}(`{3,}|~{3,})[^\r\n]*(?:\r?\n[\s\S]*?(?:\r?\n[ \t]{0,3}\1[ \t]*(?=\r?\n|$)|(?![\s\S])))?|(`+)[\s\S]*?\2|<\/?([a-z][\w:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?>/gim
+	let startOffset = 0
+	for (let i = 0; i < TAVERN_HIDDEN_STRIP_CACHE.length; i++) {
+		const cached = TAVERN_HIDDEN_STRIP_CACHE[i]
+		if (cached.safeLen > 0 && source.length >= cached.safeLen && source.startsWith(cached.safePrefix)) {
+			startOffset = cached.safeLen
+			cursor = cached.safeLen
+			out = cached.safeOut
+			break
+		}
+	}
+	const tokens = TAVERN_HIDDEN_TOKENS_RE
+	tokens.lastIndex = startOffset
 	let match
+	let unclosedAtEof = false
 	while ((match = tokens.exec(source))) {
+		if (match[1] && tokens.lastIndex === source.length) {
+			unclosedAtEof = true
+			continue
+		}
 		if (!match[3]) continue
 		const tag = match[3].toLowerCase()
 		if ((tag === 'script' || tag === 'style' || tag === 'textarea' || tag === 'template') && !/^<\//.test(match[0]) && !/\/\s*>$/.test(match[0])) {
-			const end = new RegExp('<\\/' + tag + '\\s*>', 'gi')
+			const end = TAVERN_HIDDEN_RAW_END_RE[tag]
 			end.lastIndex = tokens.lastIndex
 			const found = end.exec(source)
+			if (!found) unclosedAtEof = true
 			tokens.lastIndex = found ? end.lastIndex : source.length
 			continue
 		}
 		if (!TAVERN_HIDDEN_PROTOCOL_TAGS.has(tag)) continue
 		out += source.slice(cursor, match.index)
 		if (!/^<\//.test(match[0]) && !/\/\s*>$/.test(match[0])) {
-			const boundary = new RegExp('<\\/?' + tag + '\\b[^>]*>', 'gi')
+			const boundary = TAVERN_HIDDEN_BOUNDARY_RE.get(tag)
 			boundary.lastIndex = tokens.lastIndex
 			let depth = 1, next
 			while (depth && (next = boundary.exec(source))) {
 				if (/^<\//.test(next[0])) depth--
 				else if (!/\/\s*>$/.test(next[0])) depth++
 			}
+			if (depth) unclosedAtEof = true
 			tokens.lastIndex = depth ? source.length : boundary.lastIndex
 		}
 		cursor = tokens.lastIndex
 	}
-	return cursor === 0 ? source : out + source.slice(cursor)
+	const result = cursor === 0 ? source : out + source.slice(cursor)
+	if (source.length >= 256) {
+		let safeLen = startOffset
+		let safeOut = startOffset > 0 ? out.slice(0, out.length) : ''
+		if (!unclosedAtEof) {
+			const tail = source.slice(cursor)
+			const hazard = tail.search(/[<`~]/)
+			const cleanTail = hazard < 0 ? tail : tail.slice(0, hazard)
+			const nl = cleanTail.lastIndexOf('\n')
+			if (nl >= 0) {
+				safeLen = cursor + nl + 1
+				safeOut = (cursor === 0 ? '' : out) + tail.slice(0, nl + 1)
+			}
+		}
+		const entry = {
+			source,
+			result,
+			safeLen,
+			safePrefix: safeLen > 0 ? source.slice(0, safeLen) : '',
+			safeOut
+		}
+		TAVERN_HIDDEN_STRIP_CACHE.unshift(entry)
+		if (TAVERN_HIDDEN_STRIP_CACHE.length > 4) TAVERN_HIDDEN_STRIP_CACHE.length = 4
+	}
+	return result
 }
 
 // A transcript object is immutable while one stream is being published. Reuse
@@ -495,11 +555,13 @@ function useTavernStoryLiveDamper(sessionId) {
 	return damper
 }
 
+const TAVERN_STORY_REVISION_PATHS = Object.freeze([["storageRevision"], ["tavernHelper", "stateRevision"]]);
+
 function useTavernStoryProjectionRefresh(store, sessionId, {
 	historyFrom, enabled, active, running, partial, transcript, view, externalHistory
 }) {
 	const live = typeof useLiveTavernView === 'function'
-		? useLiveTavernView(sessionId, 'story-transcript-revision', undefined, { deferLoad: !view }) : null
+		? useLiveTavernView(sessionId, 'story-transcript-revision', TAVERN_STORY_REVISION_PATHS, { deferLoad: !view }) : null
 	const liveRevision = Number(
 		live?.view?.storageRevision ?? live?.view?.tavernHelper?.stateRevision
 		?? view?.storageRevision ?? view?.tavernHelper?.stateRevision
