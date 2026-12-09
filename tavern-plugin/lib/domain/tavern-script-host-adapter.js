@@ -19,6 +19,7 @@ import { cardContentDigest } from './play-card-snapshots.js'
 import { applyChatPluginData, validateChatPluginRequest, assertPluginJson } from './tavern-chat-plugin-data.js'
 import {
   appendTavernHelperMessages,
+  deleteTavernHelperMessages,
   lastTavernHelperVariables,
   normalizeMessageId,
   projectTavernHelperContext,
@@ -560,6 +561,46 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
   }
 
+  async function deleteMessages(sessionId, messageIds, expectedLifecycleRevision, eventId) {
+    assertCanCreateMessages(sessionId, eventId)
+    const chat = await resolveChat(sessionId)
+    await assertScriptEnabled(chat)
+    if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
+    let saved = chat, deleted = [], staleResult = null
+    await serializeMutation('script-message-delete:' + sessionId, async () => {
+      const assertCurrent = () => assertCanCreateMessages(sessionId, eventId)
+      const lifecycle = chat.tavernHelperLifecycleRevision ?? 0
+      const metadata = { source: 'tavern-helper.messages.delete', assertCurrent }
+      if (options.updateChat) {
+        let outcome = null
+        const updated = await options.updateChat(chat.id, current => {
+          assertCurrent()
+          if (current.sessionId !== chat.sessionId) throw new Error('聊天绑定已变化，消息未删除')
+          if (!mutationIsCurrent(current, lifecycle) || current.timeline?.branchId !== chat.timeline?.branchId) return
+          outcome = deleteTavernHelperMessages(current, messageIds)
+          if (outcome.worldSelection) metadata.worldSelection = outcome.worldSelection
+          return outcome.deleted.length ? current : undefined
+        }, metadata)
+        if (!updated) throw new Error('聊天已不存在，消息未删除')
+        if (!outcome) { staleResult = staleMutation(updated); return }
+        saved = updated
+        deleted = outcome.deleted
+        return
+      }
+      assertCurrent()
+      const next = { ...chat, messages: [...(chat.messages || [])] }
+      const outcome = deleteTavernHelperMessages(next, messageIds)
+      if (outcome.worldSelection) metadata.worldSelection = outcome.worldSelection
+      if (!outcome.deleted.length) { saved = chat; deleted = []; return }
+      const written = await withConflictFallback(sessionId, lifecycle, async () => await options.writeChat(next, metadata) || next)
+      if (!written.ok) { staleResult = written.stale; return }
+      saved = written.value
+      deleted = outcome.deleted
+    })
+    if (staleResult) return staleResult
+    return { updated: deleted.length > 0, deleted, context: await fullContext(saved) }
+  }
+
   function scriptWorldbookVersion(record) {
     return tavernHelperWorldbookVersion(projectTavernHelperWorldbook({ entries: record.view.entries.filter(e => !e.plugin) }).entries)
   }
@@ -951,7 +992,7 @@ export function createTavernScriptHostAdapter(options = {}) {
         } : undefined
       })
     },
-    updatePrompts, updateVariables, updateMessages, createMessages,
+    updatePrompts, updateVariables, updateMessages, createMessages, deleteMessages,
     getWorldbook, replaceWorldbook, patchWorldbook,
     readFullPromptTemplateState, saveFullPromptTemplateState,
     saveFullPromptTemplateSettings, readGlobalPromptTemplateSettings, saveGlobalPromptTemplateSettings,

@@ -747,7 +747,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 						});
 						return;
 					}
-					const allowedMethods = new Set(["generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "createTavernHelperMessages", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook"]);
+					const allowedMethods = new Set(["generateTavernHelper", "generateTavernHelperRaw", "stopTavernHelperGeneration", "stopAllTavernHelperGeneration", "createTavernHelperMessages", "deleteTavernHelperMessages", "updateTavernHelperPrompts", "updateTavernHelperVariables", "updateTavernHelperMessages", "getTavernHelperWorldbook", "replaceTavernHelperWorldbook", "patchTavernHelperWorldbook"]);
 					if (data.method === "switchSessionOpening") {
 						if (!current()) return;
 						invoke(data.method, data.args, requestProps.sessionId).then(function (result) {
@@ -810,7 +810,7 @@ async function cardFrameAssetBlob(sessionId, args) {
 					frameCall(sourceDocument, data.method, args, requestProps.sessionId).then(function (result) {
 						if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: true, result: result }, "*");
 						// idle sessions do not poll; a swipe/message write must refresh its displayed projection.
-						if (current() && !(result && result.stale) && ["updateTavernHelperMessages", "createTavernHelperMessages"].includes(data.method)) invalidate(requestProps.sessionId);
+						if (current() && !(result && result.stale) && ["updateTavernHelperMessages", "createTavernHelperMessages", "deleteTavernHelperMessages"].includes(data.method)) invalidate(requestProps.sessionId);
 					}, function (error) {
 						if (current()) event.source.postMessage({ type: "dsh-tavern-helper-response", token: data.token, requestId: data.requestId, ok: false, error: String(error && error.message || error) }, "*");
 					});

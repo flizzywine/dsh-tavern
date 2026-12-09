@@ -231,7 +231,7 @@
                 if (method === "updateTavernHelperVariables") args = Object.assign({}, args, { contextBaseline: {
                     chatId: state.chatId, stateRevision: state.stateRevision, lifecycleRevision: Number(state.lifecycleRevision) || 0
                 } });
-                const stage = { getTavernHelperWorldbook: "worldbook-read", loadTavernWorldInfo: "worldbook-read", updateTavernHelperPrompts: "prompt-write", updateTavernHelperMessages: "message-write", updateTavernHelperVariables: "variable-write" }[method];
+                const stage = { getTavernHelperWorldbook: "worldbook-read", loadTavernWorldInfo: "worldbook-read", updateTavernHelperPrompts: "prompt-write", updateTavernHelperMessages: "message-write", deleteTavernHelperMessages: "message-write", updateTavernHelperVariables: "variable-write" }[method];
                 const pending = transport.request(method, args, requestIdentity);
                 return stage ? initializationTiming.wait(stage, pending, requestIdentity?.scriptId || currentScript().id) : pending;
             };
@@ -540,6 +540,15 @@
 			window.createChatMessages = modules.createMessageCreator({context: () => state, copy, request: call,
 				scope: () => currentScript().id,
 				emitSent: officialMvuEnabled ? id => events.emit("MESSAGE_SENT", id) : undefined});
+			window.deleteChatMessages = async function (messageIds) {
+				const ids = Array.isArray(messageIds) ? messageIds.map(Number).filter(Number.isInteger) : [];
+				if (!ids.length) return;
+				const result = await call("deleteTavernHelperMessages", { messageIds: ids });
+				if (result && result.stale) throw new Error("聊天已变化，消息未删除");
+				if (result && Array.isArray(result.deleted) && result.deleted.length) {
+					await events.emit("MESSAGE_DELETED", (state.messages || []).length);
+				}
+			};
 			window.getWorldbookNames = function () { return state.worldbook && state.worldbook.name ? [state.worldbook.name] : []; };
 			window.getCharWorldbookNames = function () { return { primary: state.worldbook && state.worldbook.name || null, additional: [] }; };
 			// Global and extra bound books reach scripts merged into the game's one book; there is no separate chat book.
