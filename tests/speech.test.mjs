@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createMediaHandlers } from '../tavern-plugin/lib/rpc/media.js'
+import { createCastRuntime } from '../tavern-plugin/lib/domain/cast-runtime.js'
 import { createLineSpeech, createSpeechProviderBridge, speechText, TTS_UNAVAILABLE } from '../tavern-plugin/lib/domain/speech.js'
 import { createTts } from '../tavern-plugin/packages/dsh-tavern-tts/src/service.js'
 import { pcmWav } from '../tavern-plugin/packages/dsh-tavern-tts/src/providers/audio.js'
@@ -49,6 +50,23 @@ test('旁白朗读默认关闭：整段旁白不合成；开启后按旁白指�
   assert.deepEqual(await speech.speak({ text: '夜深了。', narration: true }), { browser: true, voice: 'Tingting', text: '夜深了。' }, '全局开启，换了指向的人物')
   assert.deepEqual(await speech.speak({ text: '夜深了。', narration: true, extension: { stage: { narrator: { enabled: false } } } }), { skip: true, reason: 'narration' }, '本卡关闭')
   assert.deepEqual(calls, [])
+})
+
+test('无舞台的旁白读取本卡朗读设置；舞台负责朗读时不重复读取卡片', async () => {
+  const cardPath = 'cards/narration.json', reads = []
+  const extension = { schemaVersion: 1, assetBindings: { boundPackIds: [] }, stage: { narrator: { enabled: true } } }
+  let raw = { extensions: { dsh_tavern: extension } }
+  const tts = voiceService(readingOf({ narratorFigure: 'yunxi' }))
+  const speech = createLineSpeech({ getTts: () => tts, getLibrary: () => voiceLibrary({ yunxi: [browserVoice('Yunxi')] }) })
+  const { speakLine } = createCastRuntime({ speech, chatHeaderForSession: async () => ({ mode: 'story', cardPath }),
+    readCardWorkspace: async path => { reads.push(path); return { raw } },
+    cardSpeech: async () => ({ open: async () => ({ available: true, browser: { voice: 'StageVoice' } }) }) })
+  const line = { text: '夜深了。', narration: true }
+  assert.deepEqual(await speakLine('session', line), { browser: true, voice: 'Yunxi', text: '夜深了。' })
+  assert.deepEqual(await speakLine('session', line, 'http://renderer.test'), { browser: true, voice: 'StageVoice', text: '夜深了。' })
+  assert.deepEqual(reads, [cardPath])
+  raw = {}
+  assert.deepEqual(await speakLine('session', line), { skip: true, reason: 'narration' })
 })
 
 test('插件配音渠道接入语音服务：注册为 tavern-plugin:<owner>:<id>，版本即 revision，经插件合成并转成 WAV 音频票据', async () => {

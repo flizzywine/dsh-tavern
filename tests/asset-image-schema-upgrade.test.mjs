@@ -52,8 +52,7 @@ test('a stored one-picture pack is upgraded once: every picture keeps its key an
   assert.equal(replay.form, 'sprite')
   assert.equal(replay.state?.id, school.sprite.imagePools.crying.defaultImageId)
   assert.deepEqual(replay.state?.stage, pack.sprites.school.emotions.crying.stage)
-  const unavailable = selectPackFigure(figure, after.sprites, {...historical,
-    imageSelection:{outfitKey:'school', manifestKey:school.sprite.manifestKey, imageId:'retired'}})
+  const unavailable = selectPackFigure(figure, after.sprites, {...historical, imageSelection:{imageId:'retired'}})
   assert.equal(unavailable.state, null, 'a record that names a removed image does not silently play the default')
   // idempotent: the next start finds nothing to do and the pack keeps its revision
   assert.deepEqual(await service.upgradeImageSchemas(), {upgraded:[], failed:[]})
