@@ -71,6 +71,65 @@ function galFlatChoices(choices) {
 function galChoiceBadges(choice, tabKind, hasTabs) {
     return stageCandidateTabs.candidateChoiceBadges(choice, { tabKind, hasTabs });
 }
+// A skin's bar menu (data-fk-skin-choices): the rows' entrance waits until its bar images have decoded, and the bars sit on the
+// pixel step and fit the screen (galSnapChoices / galFitChoices) after layout, on a resize and a change of pixel ratio; a row
+// that changes size (an open field growing a line) re-snaps before that frame is painted. resnapRef.current(closed, opened)
+// re-snaps for a field opened or closed in place. waitKey / snapKey: what starts the wait / the fit over.
+function useChoiceArt(rootRef, resnapRef, active, waitKey, snapKey) {
+    // The rows' entrance waits (data-fk-wait, set before the first paint) until the skin's bar images have decoded.
+    (React.useLayoutEffect || React.useEffect)(function () {
+        const el = rootRef.current;
+        if (!el || !active || typeof window.Image !== "function" || !el.closest || !el.closest("[data-fk-skin-choices]")) return;
+        const urls = layout.galChoiceBarUrls(el);
+        if (!urls.length) return;
+        let live = true;
+        el.setAttribute("data-fk-wait", "");
+        Promise.all(urls.map(url => { const image = new window.Image(); image.src = url; return image.decode().then(() => layout.galChoiceBarsDecoded.add(url), () => {}); }))
+            .then(() => { if (live) el.removeAttribute("data-fk-wait"); });
+        return function () { live = false; el.removeAttribute("data-fk-wait"); };
+    }, [active, waitKey]);
+    (React.useLayoutEffect || React.useEffect)(function () {
+        const el = rootRef.current;
+        if (!el || !active || typeof window === "undefined" || !el.closest || !el.closest("[data-fk-skin-choices]")) return;
+        let frame = 0, media = null, stopped = false;
+        const run = () => { frame = 0; if (!stopped && (layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) frame = requestAnimationFrame(run); };
+        const later = () => { if (!stopped && !disposed && !frame) frame = requestAnimationFrame(run); };
+        const resize = () => {
+            if(stopped||disposed)return;
+            for (const row of [el, ...el.children]) row.style.removeProperty("--fk-snap-h");
+            el.style.removeProperty("--art-choice-fit");
+            later();
+        };
+        const watch = () => { media?.removeEventListener?.("change", onRatio); media = window.matchMedia?.("(resolution: " + (window.devicePixelRatio || 1) + "dppx)") || null; media?.addEventListener?.("change", onRatio); };
+        function onRatio() { if(stopped||disposed)return;watch(); resize(); }
+        // A row that changes size (the open field growing a line as the player types) re-snaps before that frame is painted,
+        // as opening a field does (resnapRef): one snap pass per frame painted every pass - the list a step taller each frame,
+        // its rows stretched - so each typed character made the menu jump and come back.
+        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resnapRef.current ? resnapRef.current(null, null) : later()) : null;
+        observer?.observe(el);
+        window.addEventListener("resize", resize);
+        watch();
+        for (const row of [el, ...el.children]) row.style.removeProperty("--fk-snap-h");
+        el.style.removeProperty("--art-choice-fit");
+        // The settled snaps are a fixed point (the list's snapped height stretches its grid rows): the rows keep theirs, the
+        // list starts over, and the passes run here until they settle, before the frame is painted.
+        const rest = new WeakMap();
+        resnapRef.current = (closed, opened) => {
+            if(stopped||disposed)return;
+            if (frame) { cancelAnimationFrame(frame); frame = 0; }
+            if (closed && closed !== opened && closed.parentNode === el && rest.has(closed)) {
+                if (rest.get(closed)) closed.style.setProperty("--fk-snap-h", rest.get(closed)); else closed.style.removeProperty("--fk-snap-h");
+            }
+            if (opened && opened !== closed) rest.set(opened, opened.style.getPropertyValue("--fk-snap-h"));
+            el.style.removeProperty("--fk-snap-h");
+            for (let pass = 0; pass < 8; pass++) if (!(layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) return;
+            later();
+        };
+        // Fit before the first paint: one pass per frame painted the menu at every in-between size (it jumped on each tab switch).
+        resnapRef.current(null, null);
+        return function () { stopped = true; resnapRef.current = null; if (frame) cancelAnimationFrame(frame); observer?.disconnect(); window.removeEventListener("resize", resize); media?.removeEventListener?.("change", onRatio); };
+    }, [active, snapKey]);
+}
 function GalChoices(props) {
     const h = React.createElement;
     const sessionId = props.sessionId;
@@ -135,59 +194,7 @@ function GalChoices(props) {
     // only a field taller than its bar grows the menu (and may shrink it once more). A fresh fit painted every bar at full
     // size for a frame or more before it shrank them again.
     const resnapRef = React.useRef(null), fieldRowRef = React.useRef(null);
-    // The rows' entrance waits (data-fk-wait, set before the first paint) until the skin's bar images have decoded.
-    (React.useLayoutEffect || React.useEffect)(function () {
-        const el = rootRef.current;
-        if (!el || state === "hidden" || typeof window.Image !== "function" || !el.closest || !el.closest("[data-fk-skin-choices]")) return;
-        const urls = layout.galChoiceBarUrls(el);
-        if (!urls.length) return;
-        let live = true;
-        el.setAttribute("data-fk-wait", "");
-        Promise.all(urls.map(url => { const image = new window.Image(); image.src = url; return image.decode().then(() => layout.galChoiceBarsDecoded.add(url), () => {}); }))
-            .then(() => { if (live) el.removeAttribute("data-fk-wait"); });
-        return function () { live = false; el.removeAttribute("data-fk-wait"); };
-    }, [state, choiceCount]);
-    (React.useLayoutEffect || React.useEffect)(function () {
-        const el = rootRef.current;
-        if (!el || state === "hidden" || typeof window === "undefined" || !el.closest || !el.closest("[data-fk-skin-choices]")) return;
-        let frame = 0, media = null, stopped = false;
-        const run = () => { frame = 0; if (!stopped && (layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) frame = requestAnimationFrame(run); };
-        const later = () => { if (!stopped && !disposed && !frame) frame = requestAnimationFrame(run); };
-        const resize = () => {
-            if(stopped||disposed)return;
-            for (const row of [el, ...el.children]) row.style.removeProperty("--fk-snap-h");
-            el.style.removeProperty("--art-choice-fit");
-            later();
-        };
-        const watch = () => { media?.removeEventListener?.("change", onRatio); media = window.matchMedia?.("(resolution: " + (window.devicePixelRatio || 1) + "dppx)") || null; media?.addEventListener?.("change", onRatio); };
-        function onRatio() { if(stopped||disposed)return;watch(); resize(); }
-        // A row that changes size (the open field growing a line as the player types) re-snaps before that frame is painted,
-        // as opening a field does (resnapRef): one snap pass per frame painted every pass - the list a step taller each frame,
-        // its rows stretched - so each typed character made the menu jump and come back.
-        const observer = typeof ResizeObserver === "function" ? new ResizeObserver(() => resnapRef.current ? resnapRef.current(null, null) : later()) : null;
-        observer?.observe(el);
-        window.addEventListener("resize", resize);
-        watch();
-        for (const row of [el, ...el.children]) row.style.removeProperty("--fk-snap-h");
-        el.style.removeProperty("--art-choice-fit");
-        // The settled snaps are a fixed point (the list's snapped height stretches its grid rows): the rows keep theirs, the
-        // list starts over, and the passes run here until they settle, before the frame is painted.
-        const rest = new WeakMap();
-        resnapRef.current = (closed, opened) => {
-            if(stopped||disposed)return;
-            if (frame) { cancelAnimationFrame(frame); frame = 0; }
-            if (closed && closed !== opened && closed.parentNode === el && rest.has(closed)) {
-                if (rest.get(closed)) closed.style.setProperty("--fk-snap-h", rest.get(closed)); else closed.style.removeProperty("--fk-snap-h");
-            }
-            if (opened && opened !== closed) rest.set(opened, opened.style.getPropertyValue("--fk-snap-h"));
-            el.style.removeProperty("--fk-snap-h");
-            for (let pass = 0; pass < 8; pass++) if (!(layout.galSnapChoices(el, window.devicePixelRatio || 1) || layout.galFitChoices(el))) return;
-            later();
-        };
-        // Fit before the first paint: one pass per frame painted the menu at every in-between size (it jumped on each tab switch).
-        resnapRef.current(null, null);
-        return function () { stopped = true; resnapRef.current = null; if (frame) cancelAnimationFrame(frame); observer?.disconnect(); window.removeEventListener("resize", resize); media?.removeEventListener?.("change", onRatio); };
-    }, [state, choiceCount, currentTab.key]);
+    useChoiceArt(rootRef, resnapRef, state !== "hidden", state + ":" + choiceCount, state + ":" + choiceCount + ":" + currentTab.key);
     (React.useLayoutEffect || React.useEffect)(function () {
         const field = rootRef.current?.querySelector?.(":scope > .is-editing") || null;
         // An opened suggestion is edited from its end: the caret after its text (autoFocus left it at the start).
@@ -397,7 +404,7 @@ function GalChoices(props) {
             disabled: sending || !freeDraft, onClick: e => { e.stopPropagation(); send(drafts[GAL_FREE]); } }, h(Icon, { name: "send", size: 17 }), h("span", null, (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送")))
         : h("button", { key: "regenerate", type: "button", role: "menuitem", "data-action": "regenerate", "data-tool": "regenerate", "data-swap": swap, className: "fork-gal-choice-tool", title: (globalThis.__dshTavernT?.("stageChoices.f5f06d1d") ?? "重新生成（G）"), "aria-label": (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"), "aria-keyshortcuts": "G",
             disabled: sending || Boolean(props.regenerateDisabled), onClick: e => { e.stopPropagation(); closeField(false); props.onRegenerate(); } }, h(Icon, { name: "replay", size: 17 }), h("span", null, (globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成")))) : null;
-    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel", style: props.hidden ? { display: "none" } : { "--rows": rows }, "data-hidden": props.hidden ? "" : undefined, "data-state": state, "data-settled": settledRef.current ? "" : undefined, "data-picked": picked !== null ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel", style: props.hidden ? { display: "none" } : { "--rows": rows }, "data-hidden": props.hidden ? "" : undefined, "data-state": state, "data-settled": settledRef.current ? "" : undefined, "data-picked": picked !== null ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), onKeyDown: e => choiceMenuKeys(e, rootRef.current), onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
         visibleChoices.map(function (choice, index) {
             const key = textOf(choice), draft = drafts[key];
             const badges = draft == null ? galChoiceBadges(choice, currentTab.kind, flat.badges) : [];
@@ -427,20 +434,74 @@ function GalChoices(props) {
 }
 // A story's borrow (lease-borrow.cjs) ends on the author's choices: the same menu rows as the round's choices, in the skin's
 // choice look (theme.css "stage choices"), with no 自由输入, editing or 重新生成 - the author wrote what can be picked.
-// choices: [{id, label}]; pending: the plugin is answering a pick (the rows wait, disabled); onPick(id).
+// choices: [{id, label, icon?, pressed?}] (pressed: a toggle the player has on, e.g. a skill armed for the line being written;
+// icon: the card's own picture for the row, an image URL, before its words - none: the row as any other);
+// pending: the plugin is answering a pick (the rows wait, disabled); onPick(id).
 // lease: a game's choices - they sit just above the text box whatever the skin's choice place, the middle being the game's.
-function BorrowChoices({choices, pending, onPick, lease}) {
-    const h = React.createElement, rootRef = React.useRef(null);
+// field: the player's own words as the menu's last row, the 自由输入 field already open (a game's scene.input, lease-hud.cjs):
+// {text, onChange(text), onSend(), placeholder?, sendLabel?, className?}. Enter (or Ctrl+Enter) sends, Shift+Enter is a
+// new line; the field takes the keyboard when the menu appears, its caret after the words.
+// The menu's own keys (a story's turn-end menu and a leased game's): ↑ ↓ move between its rows (the open field one of them),
+// Home End to the first and last, wrapping, each move with the stage's move cue. A key handled here goes no further (the stage's
+// page keys never see it). → whether it moved.
+function choiceMenuKeys(event, root) {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || !root) return false;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return false;
+    const rows = [...root.querySelectorAll(".fork-gal-choice-main:not(:disabled), .fork-gal-choice-input:not(:disabled)")];
+    if (!rows.length) return false;
+    const at = rows.indexOf(root.ownerDocument.activeElement), n = rows.length;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? n - 1 : event.key === "ArrowDown" ? (at + 1) % n : at < 0 ? n - 1 : (at - 1 + n) % n;
+    event.preventDefault(); event.stopPropagation();
+    if (next === at) return true;
+    rows[next].focus({ preventScroll: true });
+    forkUiSfx.play("move");
+    return true;
+}function BorrowChoices({choices, pending, onPick, lease, field}) {
+    const h = React.createElement, rootRef = React.useRef(null), inputRef = React.useRef(null), resnapRef = React.useRef(null);
     useForkUiSfxControls(rootRef, true);
+    const rowsKey = choices.map(choice => choice.id).join("|") + (field ? "|field" : "");
+    useChoiceArt(rootRef, resnapRef, true, rowsKey, rowsKey);
+    // The field grows a line as the player types (TextArea fits its text): its bar re-snaps to hold it before the frame is painted.
+    (React.useLayoutEffect || React.useEffect)(function () { resnapRef.current?.(null, null); }, [field ? field.text : null]);
     React.useEffect(function () { forkUiSfx.play("choice"); }, []);
-    React.useEffect(function () { rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.(); }, []);
-    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : ""), style: { "--rows": choices.length }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), "aria-busy": pending ? "true" : undefined, onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
+    React.useEffect(function () {
+        const input = inputRef.current;
+        if (input) { input.focus({ preventScroll: true }); input.setSelectionRange(input.value.length, input.value.length); }
+        else rootRef.current?.querySelector('.fork-gal-choice-main')?.focus?.();
+    }, []);
+    // the card's answer done: the keyboard back in the field (it was disabled while waiting, and lost focus)
+    const wasPending = React.useRef(pending);
+    React.useEffect(function () {
+        if (wasPending.current && !pending && inputRef.current) inputRef.current.focus({ preventScroll: true });
+        wasPending.current = pending;
+    }, [pending]);
+    const canSend = Boolean(field && !pending && String(field.text || "").trim());
+    const send = () => { if (!canSend) return; forkUiSfx.play("confirm"); field.onSend(); };
+    const sendLabel = field && field.sendLabel || (globalThis.__dshTavernT?.("storyDirectorClient.1214d633") ?? "发送");
+    return h("div", { ref: rootRef, className: "fork-gal-choices fork-gal-endpanel fork-gal-borrow-choices" + (lease ? " is-lease" : "") + (field ? " has-field" : "") + (field && field.className ? " " + field.className : ""), style: { "--rows": choices.length + (field ? 1 : 0) }, "data-state": "ready", "data-pending": pending ? "" : undefined, role: "menu", "aria-label": (globalThis.__dshTavernT?.("stageChoices.997fc05c") ?? "接下来"), "aria-busy": pending ? "true" : undefined, onKeyDown: e => choiceMenuKeys(e, rootRef.current), onClick: e => e.stopPropagation(), onWheel: e => e.stopPropagation() },
         choices.map(function (choice, index) {
-            return h("div", { key: choice.id, className: "fork-gal-choice", "data-index": index },
-                h("button", { type: "button", role: "menuitem", className: "fork-gal-choice-main", "data-choice": choice.id, disabled: pending,
+            return h("div", { key: choice.id, className: "fork-gal-choice", "data-index": index, "data-pressed": choice.pressed ? "" : undefined },
+                h("button", { type: "button", role: "menuitem", className: "fork-gal-choice-main", "data-choice": choice.id, disabled: pending, "aria-pressed": typeof choice.pressed === "boolean" ? choice.pressed : undefined,
                     onClick: () => { forkUiSfx.play("confirm"); onPick(choice.id); }, onPointerEnter: () => forkUiSfx.play("move") },
+                    typeof choice.icon === "string" && choice.icon ? h("img", { className: "fork-gal-choice-icon", src: choice.icon, alt: "", draggable: false }) : null,
                     h("span", { className: "fork-gal-choice-text" }, choice.label)), layout.galChoiceArt());
-        }));
+        }),
+        field ? h("div", { key: "field", className: "fork-gal-choice is-free is-editing" },
+            h(TextArea, { key: "input", inputRef, className: "fork-gal-choice-input", rows: 1, maxLength: 1200, value: field.text, disabled: pending,
+                "aria-label": field.placeholder || sendLabel, placeholder: field.placeholder || "",
+                onChange: value => field.onChange(value),
+                onKeyDown: e => {
+                    e.stopPropagation();
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); return; }
+                    // Esc leaves the field for the menu's first row (the innermost layer first); the next Esc is the stage's
+                    if (e.key === "Escape") { e.preventDefault(); const row = rootRef.current?.querySelector(".fork-gal-choice-main:not(:disabled), .fork-gal-choice-tool:not(:disabled)"); (row || rootRef.current?.closest(".fork-gal-stage"))?.focus?.({ preventScroll: true }); return; }
+                    // ↑ at the text's start or ↓ at its end is a move between the rows; inside the text it moves the caret
+                    const box = e.currentTarget, whole = box.selectionStart === box.selectionEnd;
+                    if (whole && ((e.key === "ArrowUp" && box.selectionStart === 0) || (e.key === "ArrowDown" && box.selectionEnd === box.value.length))) choiceMenuKeys(e, rootRef.current);
+                } }),
+            h("button", { key: "send", type: "button", role: "menuitem", "data-action": "send", "data-tool": "send", className: "fork-gal-choice-tool", title: sendLabel + "（Enter）", "aria-label": sendLabel,
+                disabled: !canSend, onClick: e => { e.stopPropagation(); send(); } }, h(Icon, { name: "send", size: 17 }), h("span", null, sendLabel))) : null);
 }
 return {Choices:GalChoices,BorrowChoices,fill:galFill,pendingFill:sessionId=>galFills.get(String(sessionId)),dispose(){if(disposed)return;disposed=true;galFills.clear();galPieces.clear();galFillListeners.clear();const errors=[];for(const fn of [...cleanups]){try{fn();}catch(error){errors.push(error);}}for(const [map,cancel] of [[timers,hostClearTimeout],[frames,hostCancelFrame]]){for(const id of map.keys()){try{cancel(id);}catch(error){errors.push(error);}}map.clear();}if(errors.length)throw new AggregateError(errors,'Choices cleanup failed');}};
 }

@@ -1,5 +1,6 @@
 import { mkdir, readdir, writeFile } from 'node:fs/promises'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { DSH_ROOT } from './launcher-environment.mjs'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
@@ -181,7 +182,13 @@ function formatListTable(rows) {
 }
 
 export async function runChatCommand(args = []) {
-  const options = parseChatCliArgs(args)
+  const normalizedArgs = args[0] === 'chat' ? args.slice(1) : args
+  if (normalizedArgs.length === 0 || normalizedArgs[0] === '--help' || normalizedArgs[0] === '-h' || normalizedArgs[0] === 'help') {
+    console.log('用法：dsh-tavern chat list [--json] [--all] [--data-root <dir>] [--dsh-home <dir>]')
+    console.log('      dsh-tavern chat export <chatId|sessionId> [--out <file.md>] [--title <title>] [--json] [--data-root <dir>] [--dsh-home <dir>]')
+    return
+  }
+  const options = parseChatCliArgs(normalizedArgs)
   if (options.subcommand === 'list') {
     const rows = await listOfflineChats(options)
     if (options.json) process.stdout.write(JSON.stringify(rows, null, 2) + '\n')
@@ -220,4 +227,11 @@ export async function runChatCommand(args = []) {
   console.error('未知 chat 子命令：' + (options.subcommand || '(空)'))
   console.error('用法：dsh-tavern chat list [--json] | dsh-tavern chat export <chatId|sessionId> [--out <file.md>] [--json]')
   process.exitCode = 2
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  runChatCommand(process.argv.slice(2)).catch(err => {
+    console.error(err?.message || String(err))
+    process.exitCode = 1
+  })
 }

@@ -61,7 +61,9 @@ test('page presentation owns one controller, hides inline views and can return a
       const useTavernUiExtensions=()=>0, tavernSessionSignals={subscribe:()=>()=>{}};
       const tavernPluginBoundary=()=>p=>p.children, randomId=()=>crypto.randomUUID();
       const tavernUiExtensions={gameModeView:()=>({owner:'test',page:true,render:p=>{
-        React.useEffect(()=>{p.advance(null)},[]); return React.createElement('span',null,'active game');
+        React.useEffect(()=>{p.advance(null)},[]);
+        return React.createElement(React.Fragment,null,React.createElement('span',null,'active game'),
+          React.createElement('button',{type:'button',onKeyDown:e=>{if(e.key==='Escape')e.preventDefault();}},'inner sheet'));
       }})};
       window.calls=0; window.views=0;
       const rpc=async (_,args)=>{
@@ -81,6 +83,20 @@ test('page presentation owns one controller, hides inline views and can return a
     await page.getByRole('dialog', { name: '专属游玩页面' }).waitFor()
     assert.equal(await page.getByText('active game', { exact: true }).count(), 1)
     assert.equal(await page.evaluate(() => window.calls), 1)
+    const dialog = page.getByRole('dialog', { name: '专属游玩页面' })
+    assert.equal(await dialog.evaluate(node => node.contains(document.activeElement)), true, 'focus moves into the page when it opens')
+    await page.getByRole('button', { name: 'inner sheet' }).focus()
+    await page.keyboard.press('Escape')
+    assert.equal(await dialog.count(), 1, 'an Esc the game handled itself does not close the page')
+    // A popup stack installed on document only after the page opened (its first menu) still closes its menu first.
+    await page.evaluate(() => { window.menuOpen = true; document.addEventListener('keydown', e => { if (e.key === 'Escape' && window.menuOpen) { window.menuOpen = false; e.preventDefault(); } }); })
+    await page.getByText('active game', { exact: true }).click()
+    await page.keyboard.press('Escape')
+    assert.equal(await dialog.count(), 1, 'Esc closes an open menu in the page before the page')
+    assert.equal(await page.evaluate(() => window.menuOpen), false)
+    await page.keyboard.press('Escape')
+    assert.equal(await dialog.count(), 0, 'Esc returns to the tavern')
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent), '返回游戏页面', 'focus goes back to the way into the page')
     assert.deepEqual(errors, [])
   } finally { await browser.close() }
 })

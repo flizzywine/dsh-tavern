@@ -538,13 +538,16 @@ function createTavernStoryTranscriptFeature(deps) {
 		if (row.role === 'user') {
 			const userText = row.text
 			const templateDisplay = row.inputTurnKey && (props.view?.inputTemplateDisplays?.[row.inputTurnKey] ?? props.storyView?.inputTemplateDisplays?.[row.inputTurnKey])
+			const userMessageId = Number.isSafeInteger(row.absoluteIndex) && row.absoluteIndex >= 0 ? row.absoluteIndex : null
 			return h('article', Object.assign({}, attributes, {
-				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input' + (row.hidden ? ' dsh-tavern-story-hidden' : '')
+				className: 'dsh-tavern-story-transcript-row dsh-tavern-user-row dsh-tavern-story-input' + (userMessageId !== null ? ' mes' : '') + (row.hidden ? ' dsh-tavern-story-hidden' : ''),
+				mesid: userMessageId !== null ? String(userMessageId) : undefined,
+				is_user: userMessageId !== null ? 'true' : undefined
 			}),
 				h('div', { className: 'dsh-tavern-user-bubble' },
 					templateDisplay && typeof TavernMessageFrame === 'function'
 						? h(TavernMessageFrame, { content: templateDisplay, sessionId: String(props.sessionId || ''), turn: Number(row.inputTurnKey) || 0, partIndex: 'user-template', frameOwner: props.frameOwner, eager: true })
-						: h('div', { className: 'dsh-tavern-story-body', style: { whiteSpace: 'pre-wrap' } }, userText)),
+						: h('div', { className: 'dsh-tavern-story-body mes_text', style: { whiteSpace: 'pre-wrap' } }, userText)),
 				h(StoryTranscriptActions, { row: row, transcript: props.transcript, sessionId: props.sessionId, running: props.running }))
 		}
 		const projection = storyRowProjection(row, projectionTurn, props.view, props.storyView)
@@ -611,9 +614,15 @@ function createTavernStoryTranscriptFeature(deps) {
 		const damperOutcome = props.showDamperStatus !== false && !row.greeting && typeof tavernDamperOutcomeForMessage === 'function'
 			? tavernDamperOutcomeForMessage(row.message)
 			: null
+		const attachMesAttrs = !legacyGreeting && Number.isSafeInteger(helperMessageId) && helperMessageId >= 0
 		return h('article', Object.assign({}, attributes, {
 			ref: props.windowRef,
-			className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor' + (row.streaming ? ' dsh-tavern-story-streaming' : '') + (row.hidden ? ' dsh-tavern-story-hidden' : ''),
+			className: 'dsh-tavern-story-transcript-row dsh-tavern-assistant dsh-tavern-story-floor'
+				+ (attachMesAttrs ? ' mes' + (props.latest === true ? ' last_mes' : '') : '')
+				+ (row.streaming ? ' dsh-tavern-story-streaming' : '')
+				+ (row.hidden ? ' dsh-tavern-story-hidden' : ''),
+			mesid: attachMesAttrs ? String(helperMessageId) : undefined,
+			is_user: attachMesAttrs ? 'false' : undefined,
 			'aria-live': row.streaming ? 'polite' : undefined
 		}),
 			row.floorNo === null ? null : h('div', { className: 'dsh-tavern-story-floor-head' },

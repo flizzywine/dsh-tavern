@@ -9,8 +9,13 @@ export const DEFAULT_FOREGROUND_MIN_EVENTS = mobileScaled(200, 60)
 const OVER_CAPACITY_GRACE_MS = 30 * 1000
 
 /**
- * 追踪并安全回收非活跃的前台 DSH Agent/Session 内存句柄。
- * 仅通过原生 handle.dispose() 卸载完全空闲的前台长会话，下次访问时由宿主自动 resume 恢复。
+ * 追踪并按需释放前台 DSH Agent/Session 内存句柄。
+ *
+ * 注意：DSH 宿主会将 handle.dispose() 触发的 session/disposed 无条件广播为
+ * api-session/removed，客户端收到后会把对应会话从列表移出，并将已打开或被
+ * retain 的 Session 实例永久标记为 removed = true（输入框显示「会话不可用」）。
+ * 因此默认不开启定时后台自动 reap（sweepIntervalMs = 0），仅在显式退役旧会话
+ * （如换轨后的 evictNow）时释放句柄。
  */
 export function createForegroundSessionReaper({
   agents,
@@ -21,7 +26,7 @@ export function createForegroundSessionReaper({
   maxLive = DEFAULT_FOREGROUND_MAX_LIVE,
   minEvents = DEFAULT_FOREGROUND_MIN_EVENTS,
   overCapacityGraceMs = OVER_CAPACITY_GRACE_MS,
-  sweepIntervalMs = 60 * 1000,
+  sweepIntervalMs = 0,
   now = Date.now,
   logger = console
 } = {}) {

@@ -22,6 +22,26 @@ test('a packaged skin waits on the real runtime store and reads its bundle once 
   assert.equal(requests.length,1)
  }finally{await act(async()=>root.unmount());module.dispose();store.dispose();dom.window.close();[globalThis.window,globalThis.document,globalThis.IS_REACT_ACT_ENVIRONMENT]=before}
 })
+// bug:stage-blank-opening-timeout-1209: a new chat with no round (「跳过设定，直接开始」 on a card whose opening is blank) never gets a
+// source, so a packaged card skin waited for one forever and its entry veil timed out after 30 s. The empty session carries
+// its own authority; the first round of that session keeps the same one (no second read of the bundle).
+test('a packaged skin on a new chat with no round reads its bundle under the empty session authority',async()=>{
+ const dom=new JSDOM('<div id="root"></div>'),before=[globalThis.window,globalThis.document,globalThis.IS_REACT_ACT_ENVIRONMENT]
+ globalThis.window=dom.window;globalThis.document=dom.window.document;globalThis.IS_REACT_ACT_ENVIRONMENT=true
+ const store=createStageRuntimeStoreModule(runtimeKernel).createStageRuntimeStore(),requests=[];let value
+ const module=createStageSkinResources({React,getSession:()=>store,getResourceOwner:()=>({acquire(descriptor,authority){requests.push(authority);return Promise.resolve({handle:{url:'blob:skin',identity:'skin'},release(){}})}}),setTimeout,clearTimeout})
+ function View(){value=module.useConfig('session-1',{document:{id:'skin'},resource:{kind:'bundle',identity:'skin',revision:1}},'default');return null}
+ const root=createRoot(dom.window.document.getElementById('root'))
+ try{
+  await act(async()=>root.render(React.createElement(View)))
+  assert.equal(value.loading,true);assert.equal(requests.length,0)
+  await act(async()=>store.dispatch({type:'SESSION_EMPTY',sessionId:'session-1',authorityEpoch:1}))
+  assert.deepEqual(requests,[JSON.stringify(['session-1',1])])
+  assert.equal(value.loading,undefined);assert.equal(value.skin.url,'blob:skin')
+  await act(async()=>store.dispatch({type:'SEND_ACK',source:{sessionId:'session-1',authorityEpoch:1,branchId:'b',turn:1,sourceKey:'n',generation:1}}))
+  assert.equal(store.getSnapshot().empty,null);assert.equal(requests.length,1);assert.equal(value.skin.url,'blob:skin')
+ }finally{await act(async()=>root.unmount());module.dispose();store.dispose();dom.window.close();[globalThis.window,globalThis.document,globalThis.IS_REACT_ACT_ENVIRONMENT]=before}
+})
 test('skin bundle ownership survives StrictMode and releases current, held and late pins on unload',async()=>{
  const dom=new JSDOM('<div id="root"></div>'),before=[globalThis.window,globalThis.document,globalThis.IS_REACT_ACT_ENVIRONMENT]
  globalThis.window=dom.window;globalThis.document=dom.window.document;globalThis.IS_REACT_ACT_ENVIRONMENT=true

@@ -231,19 +231,30 @@
 			// Never fake send_textarea: scripts must reach the real composer.
 			let chatRoot = host.document && host.document.getElementById('chat');
 			if (!chatRoot && host.document && host.document.createElement) {
-				chatRoot = host.document.createElement('div');
-				chatRoot.id = 'chat';
-                // This compatibility mount is not another chat viewport. Legacy
-                // panel padding must not add a second, page-level scroll range.
-                if (chatRoot.style) chatRoot.style.setProperty('display', 'contents', 'important');
-                // display:contents has no box, but scripts measure #chat as the reading
-                // pane (clip windows, "is my slot visible"). A 0x0 rect hides them.
-                chatRoot.getBoundingClientRect = function () {
-                    const pane = host.document.querySelector('[data-conversation-scroll]');
-                    return (pane || host.document.documentElement).getBoundingClientRect();
-                };
-				chatRoot.tavernCompatibilityOwners = 0;
-				host.document.body.appendChild(chatRoot);
+				// Prefer the real conversation scroll pane so `#chat .mes[mesid]` and
+				// `#chat [data-...]` selectors reach mounted story rows instead of an empty node.
+				const scrollPane = typeof host.document.querySelector === 'function'
+					? host.document.querySelector('[data-conversation-scroll]') : null;
+				if (scrollPane && !scrollPane.id && typeof scrollPane.setAttribute === 'function' && typeof scrollPane.removeAttribute === 'function') {
+					chatRoot = scrollPane;
+					chatRoot.id = 'chat';
+					chatRoot.tavernCompatibilityIdOwner = true;
+					chatRoot.tavernCompatibilityOwners = 0;
+				} else {
+					chatRoot = host.document.createElement('div');
+					chatRoot.id = 'chat';
+					// This compatibility mount is not another chat viewport. Legacy
+					// panel padding must not add a second, page-level scroll range.
+					if (chatRoot.style) chatRoot.style.setProperty('display', 'contents', 'important');
+					// display:contents has no box, but scripts measure #chat as the reading
+					// pane (clip windows, "is my slot visible"). A 0x0 rect hides them.
+					chatRoot.getBoundingClientRect = function () {
+						const pane = host.document.querySelector('[data-conversation-scroll]');
+						return (pane || host.document.documentElement).getBoundingClientRect();
+					};
+					chatRoot.tavernCompatibilityOwners = 0;
+					host.document.body.appendChild(chatRoot);
+				}
 			}
 			const ownsChatRoot = chatRoot && typeof chatRoot.tavernCompatibilityOwners === 'number';
 			if (ownsChatRoot) chatRoot.tavernCompatibilityOwners++;
@@ -303,7 +314,15 @@
 				if (released) return;
 				released = true;
 				if (ownsSortControl && --sortControl.tavernCompatibilityOwners === 0) sortControl.remove();
-				if (ownsChatRoot && --chatRoot.tavernCompatibilityOwners === 0) chatRoot.remove();
+				if (ownsChatRoot && --chatRoot.tavernCompatibilityOwners === 0) {
+					if (chatRoot.tavernCompatibilityIdOwner) {
+						chatRoot.removeAttribute('id');
+						delete chatRoot.tavernCompatibilityIdOwner;
+						delete chatRoot.tavernCompatibilityOwners;
+					} else {
+						chatRoot.remove();
+					}
+				}
 				for (const binding of bindings) {
 					binding.active = false;
 					if (Object.getOwnPropertyDescriptor(host, binding.name)?.get !== binding.get) continue;
