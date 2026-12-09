@@ -1,4 +1,4 @@
-// Pure RGBA image resampler ({width, height, data: Uint8Array|Uint8ClampedArray|Buffer}).
+// blink patches derived from exactly one native closed-eyes edit of a sprite.
 // Pure RGBA arithmetic ({width, height, data: Uint8Array|Uint8ClampedArray|Buffer}); codecs,
 // image generation and file I/O belong to callers (offline make-blink tool, later the asset-gen
 // backend). Nothing here paints eyes: every patch pixel is a pixel of the aligned edit.

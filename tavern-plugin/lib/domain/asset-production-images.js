@@ -1,3 +1,4 @@
+// deterministic operations; no anatomical recognition or aesthetic approval.
 import {decodeAssetRgba,encodeAssetRgba,checkAssetImage} from './asset-image-processing.js'
 import {imageDimensions,imageKind} from '../../packages/dsh-asset-library/lib/pack-v2/media.js'
 import {resizeImage,cropImage,extractBlinkPatch,alignEdit} from './sprite-blink-patch.js'

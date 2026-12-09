@@ -1,3 +1,4 @@
+// structural edges survive missing artifacts; invalidation never crosses outfits unnecessarily.
 export function slotDependencies(p, s) {
   if (!s.character || s.kind === 'identity-settei') return []
   const id = (kind, emotion) => [s.character,s.outfit,kind,emotion].filter(Boolean).join('/')

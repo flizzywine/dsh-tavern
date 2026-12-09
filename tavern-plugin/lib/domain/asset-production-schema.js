@@ -1,3 +1,4 @@
+// built-in-only validator for the keywords used by our shipped JSON Schema.
 import schema from './asset-production.schema.json' with {type:'json'}
 import {validateFigureEmotions,validateOutfitEmotions} from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
 export {schema as projectSchema}

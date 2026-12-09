@@ -1,3 +1,4 @@
+// explicit measured regions, never guessed anatomical landmarks.
 import {decodeAssetRgba,encodeAssetRgba,checkAssetImage,VISIBLE_ALPHA_THRESHOLD} from './asset-image-processing.js'
 import {checkAvatarFraming} from './avatar-framing.js'
 import {resizeImage,cropImage} from './sprite-blink-patch.js'
