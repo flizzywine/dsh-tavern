@@ -68,12 +68,12 @@ export function createServerScriptExecutor({
   if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_SCRIPT_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
   const resolvedLingerMs = lingerMs !== undefined
     ? Number(lingerMs)
-    : resolveEnvInt('DSH_TAVERN_SCRIPT_LINGER_MS', isMobileRuntime() ? 2 * 60 * 1000 : 5 * 60 * 1000, 1000, 60 * 60 * 1000, '（毫秒）')
+    : resolveEnvInt('DSH_TAVERN_SCRIPT_LINGER_MS', isMobileRuntime() ? 90 * 1000 : 3 * 60 * 1000, 1000, 60 * 60 * 1000, '（毫秒）')
   if (!Number.isFinite(resolvedLingerMs) || resolvedLingerMs <= 0) throw new RangeError('lingerMs 必须是正数')
   const resolvedReapIntervalMs = reapIntervalMs !== undefined ? Number(reapIntervalMs) : Math.max(1000, Math.floor(resolvedLingerMs / 3))
   const resolvedMaxSessions = maxSessions !== undefined
     ? Number(maxSessions)
-    : resolveEnvInt('DSH_TAVERN_SCRIPT_MAX_SESSIONS', isMobileRuntime() ? 1 : 4, 1, 16)
+    : resolveEnvInt('DSH_TAVERN_SCRIPT_MAX_SESSIONS', isMobileRuntime() ? 1 : 2, 1, 16)
   if (!Number.isInteger(resolvedMaxSessions) || resolvedMaxSessions < 1 || resolvedMaxSessions > 16) {
     throw new RangeError('DSH_TAVERN_SCRIPT_MAX_SESSIONS 必须是 1 到 16 之间的整数')
   }
@@ -182,8 +182,8 @@ export function createServerScriptExecutor({
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
     const child = spawn(worker, [], {
-      env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
+      env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+      execArgv: ['--experimental-vm-modules', '--no-warnings', permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc'], serialization: 'advanced', windowsHide: true
     })
     const record = { sessionId: id, child, demandedAt: Math.max(demandedAt, now()), stderr: '', stopSignals: () => {}, startTimer: null }

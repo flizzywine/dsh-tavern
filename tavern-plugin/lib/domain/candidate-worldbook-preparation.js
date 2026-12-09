@@ -1,5 +1,6 @@
 import { copyJsonTree } from './copy-json-tree.js'
 import { mobileScaled } from './mobile-runtime.js'
+import { registerMemoryTrimmer } from './memory-budget.js'
 
 const versionFields = ['id', 'sessionId', 'mode', 'requestMode', '_storageRevision', 'settleStatus', 'regenInProgress',
   'cardDefinitionSnapshot.name', 'openingWorldbookSnapshot.version']
@@ -8,7 +9,7 @@ const versionFields = ['id', 'sessionId', 'mode', 'requestMode', '_storageRevisi
 // invalidates conservatively; an unobserved storage revision always misses.
 const commandOnly = source => /^candidate\.mailbox\.|^background\.candidate\.(begin|bind|commit)$/.test(source || '')
 export function createCandidateWorldbookPreparation({
-  readHeader, readCandidateChat, readCard, resourceVersion, projectPrefix, onError, capacity = mobileScaled(8, 2), maxBytes = mobileScaled(16, 8) * 1024 * 1024
+  readHeader, readCandidateChat, readCard, resourceVersion, projectPrefix, onError, capacity = mobileScaled(2, 1), maxBytes = mobileScaled(2, 1) * 1024 * 1024
 }) {
   async function version(sessionId) {
     const [chat, globals, settings] = await Promise.all([
@@ -35,6 +36,7 @@ export function createCandidateWorldbookPreparation({
 
   const entries=new Map()
   let disposed=false,bytes=0
+  const untrim = registerMemoryTrimmer('candidate-worldbook-preparation', () => { entries.clear(); bytes = 0 })
   function remove(id){const entry=entries.get(id);if(entry){bytes-=entry.bytes||0;entries.delete(id)}}
   async function load(id,warming=false){
     if(disposed)throw Error('候选上下文准备已停止')
@@ -77,6 +79,6 @@ export function createCandidateWorldbookPreparation({
       if(commandOnly(metadata?.source) && chat._storageRevision===entry.revision+1)entry.revision=chat._storageRevision
       else remove(chat.sessionId)
     },
-    dispose(){disposed=true;entries.clear();bytes=0}
+    dispose(){disposed=true;untrim();entries.clear();bytes=0}
   })
 }

@@ -13,7 +13,8 @@ import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from '.
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies } from './plugin-dependencies.mjs'
-import { compileCacheEnv, deduplicateRuntimePackages, patchAppBootResolutionCache } from './runtime-startup-optimization.mjs'
+import { proxyEnvironment } from './system-proxy.mjs'
+import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
 import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
@@ -374,7 +375,7 @@ function ensureVertexRoute(profileText, project) {
  * @param dsh - the resolved DSH command for this host.
  * @param host - the runtime host kind.
  */
-const RUNTIME_PATCHES_STAMP_VERSION = 1
+const RUNTIME_PATCHES_STAMP_VERSION = 3
 
 function runtimePatchesStampKey(cliEntry) {
   const mtimeOf = file => { try { return statSync(file).mtimeMs } catch { return 0 } }
@@ -402,8 +403,26 @@ async function ensureRuntimePatches(dsh, host) {
         } catch {}
       }
       const runtimeNodeModules = path.resolve(path.dirname(realpathSync(cliEntry)), '..', '..', '..')
-      deduplicateRuntimePackages({ runtimeNodeModules })
+      const extraNodeModules = [
+        path.join(PROFILE_DIR, 'node_modules'),
+        path.join(SOURCE_ROOT, 'tavern-plugin', 'node_modules'),
+      ]
+      deduplicateRuntimePackages({ runtimeNodeModules, extraNodeModules })
       patchAppBootResolutionCache({ runtimeNodeModules })
+      patchClientModulesOnDemand({ runtimeNodeModules })
+      patchZodLazyLocales({ runtimeNodeModules, extraNodeModules })
+      patchToolWebLazyTurndown({ runtimeNodeModules })
+      patchSessionProjectionCacheLazy({ runtimeNodeModules })
+      patchToolCordisLazyCatalog({ runtimeNodeModules })
+      const esbuildModulePath = path.join(SOURCE_ROOT, 'node_modules', 'esbuild', 'lib', 'main.js')
+      await minifyRuntimePackages({
+        runtimeNodeModules,
+        extraDirs: [
+          path.join(PROFILE_DIR, 'node_modules', 'dsh-better-sidebar', 'lib'),
+          path.join(PROFILE_DIR, 'node_modules', 'dsh-pocket', 'lib'),
+        ],
+        esbuildModulePath,
+      })
       const sdkDirectory = path.resolve(runtimeNodeModules, '@earendil-works', 'pi-ai')
       const adapterDirectory = path.resolve(path.dirname(sdkDirectory), '..', 'dsh-llm-pi-ai')
       if (existsSync(path.join(sdkDirectory, 'package.json'))) {
@@ -597,18 +616,48 @@ export async function startService() {
       invocation.command = process.execPath
     }
   }
+  const v8Flags = !pinned ? lowMemoryNodeArgs({ env: { ...process.env, ...(invocation.env ?? {}) } }) : []
+  if (v8Flags.length > 0) {
+    if (invocation.command === process.execPath) {
+      invocation.args = [...v8Flags, ...invocation.args]
+    } else if (process.platform !== 'win32' && runtimeHost === 'cli') {
+      invocation.args = [...v8Flags, invocation.command, ...invocation.args]
+      invocation.command = process.execPath
+    }
+  }
   mkdirSync(LOG_DIR, { recursive: true })
   const logOffset = existsSync(LOG_FILE) ? statSync(LOG_FILE).size : 0
   const startupLog = (event, details = {}) => appendFileSync(LOG_FILE, JSON.stringify({ at: new Date().toISOString(), event, ...details }) + '\n')
-  startupLog('service.starting', { node: process.version, executable: invocation.command, entry: invocation.args[0].startsWith('--') ? invocation.args[1] : invocation.args[0], cwd: SOURCE_ROOT, home: DSH_ROOT, bindHost: state.bindHost, port: state.port, timeoutMs, prefixScanMs })
+  startupLog('service.starting', { node: process.version, executable: invocation.command, entry: invocation.args.find(arg => !arg.startsWith('--')) || invocation.args[0], cwd: SOURCE_ROOT, home: DSH_ROOT, bindHost: state.bindHost, port: state.port, timeoutMs, prefixScanMs })
   const logDescriptor = openSync(LOG_FILE, 'a')
   let child
+  const serverBundleEntry = process.env.DSH_TAVERN_SERVER_BUNDLE === '0'
+    ? null
+    : await buildTavernServerBundle({
+      tavernPluginDir: path.join(SOURCE_ROOT, 'tavern-plugin'),
+      cacheDir: path.join(DSH_ROOT, '.cache', 'server-bundle-v1'),
+      esbuildModulePath: path.join(SOURCE_ROOT, 'node_modules', 'esbuild', 'lib', 'main.js'),
+    })
+  const spawnEnv = {
+    DSH_TELEMETRY_DISABLED: '1',
+    ...lowMemoryProcessEnv(),
+    ...compileCacheEnv({ dshHome: DSH_ROOT }),
+    ...runtimeEnvironment({ installation: false }),
+    ...(serverBundleEntry ? { DSH_TAVERN_SERVER_BUNDLE: serverBundleEntry } : {}),
+    ...(invocation.env ?? {}),
+  }
+  try {
+    const discoveredProxy = proxyEnvironment(spawnEnv)
+    for (const [key, value] of Object.entries(discoveredProxy.added || {})) {
+      if (spawnEnv[key] === undefined) spawnEnv[key] = value
+    }
+  } catch {}
   try {
     child = spawn(invocation.command, invocation.args, {
       cwd: SOURCE_ROOT,
       // Track the actual Node service, not a cmd shim that can exit separately.
       detached: true,
-      env: { DSH_TELEMETRY_DISABLED: '1', ...compileCacheEnv({ dshHome: DSH_ROOT }), ...runtimeEnvironment({ installation: false }), ...(invocation.env ?? {}) },
+      env: spawnEnv,
       shell: false,
       windowsHide: true,
       stdio: ['ignore', logDescriptor, logDescriptor],

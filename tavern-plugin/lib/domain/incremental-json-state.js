@@ -1,6 +1,7 @@
 import {copyJsonTree} from './copy-json-tree.js'
 import {createHash} from 'node:crypto'
 import {conversationReadLane,createConversationReadContext} from './conversation-read-lanes.js'
+import {registerWeakMemoryTrimmer} from './memory-budget.js'
 
 const fail=message=>Object.assign(new Error(message),{code:'STATE_DELTA_INVALID'})
 // 一个子树整体小于这个字节数就不拆块了：直接内联在父节点的条目里。以前每个对象都要
@@ -95,7 +96,10 @@ function indexOf(key,length,append=false){
 
 /** Owned, bounded decoded values for immutable record references. */
 export function createDecodedJsonCache(maxBytes = 0) {
- const entries = new Map(), pending = new Map(); let bytes = 0
+ const state = { entries: new Map(), bytes: 0 }
+ const { entries } = state
+ const pending = new Map()
+ registerWeakMemoryTrimmer(state, target => { target.entries.clear(); target.bytes = 0 })
  return {
   // Independent readers of one immutable reference share its in-flight decode; each gets its own copy
   // unless the caller opted into a store-owned private view (`detach: false`).
@@ -117,19 +121,23 @@ export function createDecodedJsonCache(maxBytes = 0) {
   },
   // `owned`: the value is a decoder-owned tree no caller holds (callers get
   // copies), so it is kept as is and may share subtrees with other entries.
+  clear() {
+   entries.clear()
+   state.bytes = 0
+  },
   remember(ref, value, owned = false) {
-   if (!(maxBytes > 0)) return
+   if (!(maxBytes > 0) || conversationReadLane() === 'background') return
    // UTF-16 bytes of the JSON text. The decoded tree is usually smaller still
    // (V8 one-byte strings, subtrees shared between floors): a 50 MB JSON chat
    // measured 38 MB retained. The former 4x estimate counted that chat as
    // 200 MB, so it never fit and every read decoded it again from storage.
    const size = JSON.stringify(value).length * 2 + 256
    if (size > maxBytes) return
-   if (entries.has(ref)) { bytes -= entries.get(ref).size; entries.delete(ref) }
-   while (entries.size && bytes + size > maxBytes) {
-    const key = entries.keys().next().value; bytes -= entries.get(key).size; entries.delete(key)
+   if (entries.has(ref)) { state.bytes -= entries.get(ref).size; entries.delete(ref) }
+   while (entries.size && state.bytes + size > maxBytes) {
+    const key = entries.keys().next().value; state.bytes -= entries.get(key).size; entries.delete(key)
    }
-   entries.set(ref, { value: owned ? value : copyJsonTree(value), size }); bytes += size
+   entries.set(ref, { value: owned ? value : copyJsonTree(value), size }); state.bytes += size
   }
  }
 }

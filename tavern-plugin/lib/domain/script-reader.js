@@ -1,12 +1,15 @@
 import { normalizeResourcePath, resourceKind } from './file-resources.js'
 import { scriptChunkLayout } from './script-chunks.js'
 import { mobileScaled } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 // Script contents are immutable inputs; per-game progress lives in scriptState.
 // Version checks use the durable store, including not-yet-promoted writes.
-export function createScriptReader({ resources, version, maxBytes = mobileScaled(16, 8) * 1024 * 1024 }) {
-  const cache = new Map(), pending = new Map()
-  let bytes = 0
+export function createScriptReader({ resources, version, maxBytes = mobileScaled(2, 1) * 1024 * 1024 }) {
+  const state = { cache: new Map(), bytes: 0 }
+  const { cache } = state
+  const pending = new Map()
+  registerWeakMemoryTrimmer(state, target => { target.cache.clear(); target.bytes = 0 })
   return async function readScript(value) {
     let path = value == null ? '' : String(value)
     if (!path) return undefined
@@ -21,7 +24,7 @@ export function createScriptReader({ resources, version, maxBytes = mobileScaled
       cache.delete(path); cache.set(path, previous)
       return previous.script
     }
-    if (previous) { bytes -= previous.bytes; cache.delete(path) }
+    if (previous) { state.bytes -= previous.bytes; cache.delete(path) }
     const key = JSON.stringify([path, stamp])
     if (pending.has(key)) return pending.get(key)
     const work = (async () => {
@@ -33,12 +36,12 @@ export function createScriptReader({ resources, version, maxBytes = mobileScaled
       const script = Object.freeze({ path, title: path.split('/').pop(), sourceChars: source.length, ...layout })
       const size = source.length * 4 + layout.chunks.length * 256
       if (size <= maxBytes && await version(path) === stamp) {
-        if (cache.has(path)) { bytes -= cache.get(path).bytes; cache.delete(path) }
-        while (cache.size && (cache.size >= 8 || bytes + size > maxBytes)) {
+        if (cache.has(path)) { state.bytes -= cache.get(path).bytes; cache.delete(path) }
+        while (cache.size && (cache.size >= 4 || state.bytes + size > maxBytes)) {
           const oldest = cache.keys().next().value
-          bytes -= cache.get(oldest).bytes; cache.delete(oldest)
+          state.bytes -= cache.get(oldest).bytes; cache.delete(oldest)
         }
-        cache.set(path, { stamp, script, bytes: size }); bytes += size
+        cache.set(path, { stamp, script, bytes: size }); state.bytes += size
       }
       return script
     })()

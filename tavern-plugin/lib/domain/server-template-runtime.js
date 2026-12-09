@@ -30,11 +30,11 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
   if (!Number.isInteger(heapMb) || heapMb < 128 || heapMb > 4096) throw new RangeError('DSH_TAVERN_TEMPLATE_HEAP_MB 必须是 128 到 4096 之间的整数（MB）')
   const resolvedIdleMs = idleMs !== undefined
     ? Number(idleMs)
-    : resolveEnvInt('DSH_TAVERN_TEMPLATE_IDLE_MS', isMobileRuntime() ? 120000 : 600000, 1000, 60 * 60 * 1000, '（毫秒）')
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_IDLE_MS', isMobileRuntime() ? 60000 : 120000, 1000, 60 * 60 * 1000, '（毫秒）')
   if (!Number.isFinite(resolvedIdleMs) || resolvedIdleMs <= 0) throw new RangeError('idleMs 必须是正数')
   const resolvedMaxSessions = maxSessions !== undefined
     ? Number(maxSessions)
-    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_SESSIONS', isMobileRuntime() ? 1 : 4, 1, 16)
+    : resolveEnvInt('DSH_TAVERN_TEMPLATE_MAX_SESSIONS', isMobileRuntime() ? 1 : 2, 1, 16)
   if (!Number.isInteger(resolvedMaxSessions) || resolvedMaxSessions < 1 || resolvedMaxSessions > 16) {
     throw new RangeError('DSH_TAVERN_TEMPLATE_MAX_SESSIONS 必须是 1 到 16 之间的整数')
   }
@@ -130,8 +130,8 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
     const plugin = fileURLToPath(new URL('../../', import.meta.url))
     // Node 24 removed the experimental alias; older hosts still need it.
     const permissionFlag = process.allowedNodeEnvironmentFlags.has('--permission') ? '--permission' : '--experimental-permission'
-    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
-      execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--max-old-space-size=' + heapMb],
+    const child = spawn(worker, [jsdomEntry], { env: { NODE_ENV: 'production', ...(process.platform === 'darwin' ? { MallocSpaceEfficient: '1' } : process.platform === 'linux' ? { MALLOC_ARENA_MAX: '2', MALLOC_TRIM_THRESHOLD_: '131072' } : {}), ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}) },
+      execArgv: [permissionFlag, '--allow-fs-read=' + plugin, '--allow-fs-read=' + modules, '--optimize-for-size', '--max-semi-space-size=1', '--max-old-space-size=' + heapMb],
       stdio: ['ignore', 'ignore', 'pipe', 'ipc', 'pipe'], serialization: 'advanced', windowsHide: true })
     const record = { child, sessionId, pending: new Map(), busy: true, ready: false, closed: false, startSettled: false, stderr: '', usedAt: Date.now(), writes: Promise.resolve() }
     startingCount++

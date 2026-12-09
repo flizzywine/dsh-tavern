@@ -1,5 +1,6 @@
-import * as chevrotain from 'chevrotain';
-const { createToken, Lexer } = chevrotain;
+import { createRequire } from 'node:module';
+
+const __macroRequire = createRequire(import.meta.url);
 
 /** @typedef {import('chevrotain').TokenType} TokenType */
 
@@ -41,8 +42,37 @@ const modes = Object.freeze({
 
 /**
  * All lexer tokens used by the macro parser.
- * @readonly
+ * Built lazily on first MacroLexer access so importing this module does not
+ * eagerly load chevrotain + 640 lodash-es modules at startup.
  */
+let __builtLexer = null;
+function buildMacroLexer() {
+    if (__builtLexer) return __builtLexer;
+    const { createToken, Lexer } = __macroRequire('chevrotain');
+    /** @type {Map<string,string>} Saves all token definitions that are marked as entering modes */
+    const enterModesMap = new Map();
+    function enter(token, mode, { andExits = undefined } = {}) {
+        if (!token) throw new Error('Token must not be undefined');
+        if (enterModesMap.has(token.name) && enterModesMap.get(token.name) !== mode) {
+            throw new Error(`Token ${token.name} already is set to enter mode ${enterModesMap.get(token.name)}. The token definition are global, so they cannot be used to lead to different modes.`);
+        }
+        if (andExits) exits(token, andExits);
+        token.PUSH_MODE = mode;
+        enterModesMap.set(token.name, mode);
+        return token;
+    }
+    function exits(token, mode) {
+        if (!token) throw new Error('Token must not be undefined');
+        token.POP_MODE = !!mode;
+        return token;
+    }
+    function using(token) {
+        if (!token) throw new Error('Token must not be undefined');
+        if (enterModesMap.has(token.name)) {
+            throw new Error(`Token ${token.name} is already marked to enter a mode (${enterModesMap.get(token.name)}). The token definition are global, so they cannot be used to lead or stay differently.`);
+        }
+        return token;
+    }
 const Tokens = Object.freeze({
 /** General capture-all plaintext without macros. Consumes any character that is not the first '{' of a macro opener '{{'. */
     Plaintext: createToken({ name: 'Plaintext', pattern: /(?:[^{]|\{(?!\{))+/u, line_breaks: true }),
@@ -151,7 +181,7 @@ const Tokens = Object.freeze({
      * Capture unknown characters one by one, to still allow other tokens being matched once they are there.
      * This includes any possible braces that is not the double closing braces as MacroEnd.
      */
-    Unknown: createToken({ name: 'Unknown', pattern: /([^}]|\}(?!\}))/ }),
+    Unknown: createToken({ name: 'Unknown', pattern: /[^}|\\:="a-zA-Z_\s{}]+|[^}]|\}(?!\})/, line_breaks: false }),
 
     /** TODO: Capture-all rest for now, that is not the macro end or opening of a new macro. Might be replaced later down the line. */
     Text: createToken({ name: 'Text', pattern: /.+(?=\}\}|\{\{)/, line_breaks: true }),
@@ -163,9 +193,6 @@ const Tokens = Object.freeze({
      */
     ModePopper: createToken({ name: 'ModePopper', pattern: () => [''], line_breaks: false, group: Lexer.SKIPPED }),
 });
-
-/** @type {Map<string,string>} Saves all token definitions that are marked as entering modes */
-const enterModesMap = new Map();
 
 /**
  * Lexer definition object that maps states/modes to their token rules.
@@ -293,14 +320,6 @@ const Def = {
     defaultMode: modes.plaintext,
 };
 
-/**
- * The singleton instance of the MacroLexer.
- *
- * @type {MacroLexer}
- */
-let instance;
-export { instance as MacroLexer };
-
 class MacroLexer extends Lexer {
     /** @type {MacroLexer} */ static #instance;
     /** @type {MacroLexer} */ static get instance() { return MacroLexer.#instance ?? (MacroLexer.#instance = new MacroLexer()); }
@@ -327,76 +346,26 @@ class MacroLexer extends Lexer {
         };
     }
 }
+    __builtLexer = MacroLexer;
+    return __builtLexer;
+}
 
-// Defer Chevrotain lexer construction until first macro tokenization so startup pays zero lexer-init cost.
+/**
+ * The singleton instance of the MacroLexer.
+ *
+ * @type {any}
+ */
+let instance;
+export { instance as MacroLexer };
+
+// Defer Chevrotain + lodash-es import and lexer construction until first macro tokenization.
 instance = new Proxy({}, {
     get(_target, prop) {
-        if (prop === 'tokens') return MacroLexer.tokens;
-        if (prop === 'def') return MacroLexer.def;
-        const real = MacroLexer.instance;
+        const Cls = buildMacroLexer();
+        if (prop === 'tokens') return Cls.tokens;
+        if (prop === 'def') return Cls.def;
+        const real = Cls.instance;
         const value = Reflect.get(real, prop, real);
         return typeof value === 'function' ? value.bind(real) : value;
     },
 });
-
-/**
- * [Utility]
- * Set push mode on the token definition.
- * Can be used inside the token mode definition block.
- *
- * Marks the token to **enter** the following lexer mode.
- *
- * Optionally, you can specify the modes to exit when entering this mode.
- *
- * @param {TokenType} token - The token to modify
- * @param {string} mode - The mode to set
- * @param {object} [options={}] - Additional options
- * @param {string} [options.andExits] - The modes to exit when entering this mode
- * @returns {TokenType} The token again
- */
-function enter(token, mode, { andExits = undefined } = {}) {
-    if (!token) throw new Error('Token must not be undefined');
-    if (enterModesMap.has(token.name) && enterModesMap.get(token.name) !== mode) {
-        throw new Error(`Token ${token.name} already is set to enter mode ${enterModesMap.get(token.name)}. The token definition are global, so they cannot be used to lead to different modes.`);
-    }
-
-    if (andExits) exits(token, andExits);
-
-    token.PUSH_MODE = mode;
-    enterModesMap.set(token.name, mode);
-    return token;
-}
-
-/**
- * [Utility]
- * Set pop mode on the token definition.
- * Can be used inside the token mode definition block.
- *
- * Marks the token to **exit** the following lexer mode.
- *
- * @param {TokenType} token - The token to modify
- * @param {string} mode - The mode to leave
- * @returns {TokenType} The token again
- */
-function exits(token, mode) {
-    if (!token) throw new Error('Token must not be undefined');
-    token.POP_MODE = !!mode; // Always set to true. We just use the mode here, so the linter thinks it was used. We just pass it in for clarity in the definition
-    return token;
-}
-
-/**
- * [Utility]
- * Can be used inside the token mode definition block.
- *
- * Marks the token to to just be used/consumed, and not exit or enter a mode.
- *
- * @param {TokenType} token - The token to modify
- * @returns {TokenType} The token again
- */
-function using(token) {
-    if (!token) throw new Error('Token must not be undefined');
-    if (enterModesMap.has(token.name)) {
-        throw new Error(`Token ${token.name} is already marked to enter a mode (${enterModesMap.get(token.name)}). The token definition are global, so they cannot be used to lead or stay differently.`);
-    }
-    return token;
-}

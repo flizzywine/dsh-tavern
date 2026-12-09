@@ -1,4 +1,4 @@
-import { parse } from 'acorn'
+import { parse } from './lazy-acorn.js'
 
 const hostNames = new Set(['TavernHelper', 'SillyTavern'])
 function property(node) {

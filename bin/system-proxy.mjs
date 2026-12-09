@@ -6,6 +6,7 @@ export { describeProxy, proxyEnvironment } from '../tavern-plugin/packages/dsh-t
 
 let applied = null
 const appliedEnvironment = new Map()
+const startupEnvProxy = process.env.NODE_USE_ENV_PROXY === '1' || process.execArgv.includes('--use-env-proxy')
 
 // A service/updater child must inherit the user's original proxy policy, not the
 // settings synthesized for this process's downloads. Remove only values we really
@@ -34,6 +35,10 @@ export function applySystemProxy(env = process.env, options = {}) {
       const { HTTP_PROXY: httpProxy, HTTPS_PROXY: httpsProxy, NO_PROXY: noProxy } = fetchProxyEnvironment(env)
       if (typeof http.setGlobalProxyFromEnv === 'function') {
         http.setGlobalProxyFromEnv({ HTTP_PROXY: httpProxy, HTTPS_PROXY: httpsProxy, NO_PROXY: noProxy })
+      } else if (env === process.env && startupEnvProxy && Object.keys(result.added).length === 0 && !env.ALL_PROXY && !env.all_proxy && (httpProxy || httpsProxy)) {
+        // Node 22+ with NODE_USE_ENV_PROXY=1 already activated its built-in undici
+        // EnvHttpProxyAgent from HTTP_PROXY/HTTPS_PROXY/NO_PROXY at startup; skip
+        // loading the external 81-file npm `undici` package into the V8 heap.
       } else {
         // bin/ is outside the plugin's pnpm dependency links in CLI installations.
         const { EnvHttpProxyAgent, setGlobalDispatcher } = createRequire(new URL('../tavern-plugin/package.json', import.meta.url))('undici')

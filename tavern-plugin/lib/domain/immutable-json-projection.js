@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 const immutable = new WeakSet()
 const fingerprints = new WeakMap()
@@ -28,24 +29,25 @@ export function copyJsonProjection(value) {
 
 // Content equality is the version check. Callers must obtain fresh source text
 // before calling; this cache never substitutes a TTL for resource freshness.
-export function createJsonProjectionCache({ capacity = 16, maxBytes = 32 * 1024 * 1024 } = {}) {
-  const entries = new Map()
-  let bytes = 0
+export function createJsonProjectionCache({ capacity = 4, maxBytes = 4 * 1024 * 1024 } = {}) {
+  const state = { entries: new Map(), bytes: 0 }
+  const { entries } = state
+  registerWeakMemoryTrimmer(state, target => { target.entries.clear(); target.bytes = 0 })
   return (key, text, project) => {
     const previous = entries.get(key)
     if (previous?.text === text) {
       entries.delete(key); entries.set(key, previous)
       return previous.value
     }
-    if (previous) { bytes -= previous.bytes; entries.delete(key) }
+    if (previous) { state.bytes -= previous.bytes; entries.delete(key) }
     const value = freezeJsonProjection(project(text))
     // A bound on retained serialized weight, not an exact JS heap limit.
     const weight = 2 * (text.length + JSON.stringify(value).length)
     if (weight <= maxBytes) {
-      entries.set(key, { text, value, bytes: weight }); bytes += weight
-      while (entries.size > capacity || bytes > maxBytes) {
+      entries.set(key, { text, value, bytes: weight }); state.bytes += weight
+      while (entries.size > capacity || state.bytes > maxBytes) {
         const oldest = entries.keys().next().value
-        bytes -= entries.get(oldest).bytes; entries.delete(oldest)
+        state.bytes -= entries.get(oldest).bytes; entries.delete(oldest)
       }
     }
     return value
@@ -68,25 +70,26 @@ function sameOrderedJson(a, b) {
  * Avoid serializing unchanged large objects; normalize on misses just as the
  * text cache does. Source and projection are both owned and budgeted.
  */
-export function createJsonValueProjectionCache({ capacity = 16, maxBytes = 32 * 1024 * 1024 } = {}) {
-  const entries = new Map()
-  let bytes = 0
+export function createJsonValueProjectionCache({ capacity = 4, maxBytes = 4 * 1024 * 1024 } = {}) {
+  const state = { entries: new Map(), bytes: 0 }
+  const { entries } = state
+  registerWeakMemoryTrimmer(state, target => { target.entries.clear(); target.bytes = 0 })
   return (key, input, project) => {
     const previous = entries.get(key)
     if (previous && sameOrderedJson(input, previous.source)) {
       entries.delete(key); entries.set(key, previous)
       return previous.value
     }
-    if (previous) { bytes -= previous.bytes; entries.delete(key) }
+    if (previous) { state.bytes -= previous.bytes; entries.delete(key) }
     const text = JSON.stringify(input)
     const source = freezeJsonProjection(JSON.parse(text))
     const value = freezeJsonProjection(project(source))
     const weight = 2 * (text.length + JSON.stringify(value).length)
     if (weight <= maxBytes) {
-      entries.set(key, { source, value, bytes: weight }); bytes += weight
-      while (entries.size > capacity || bytes > maxBytes) {
+      entries.set(key, { source, value, bytes: weight }); state.bytes += weight
+      while (entries.size > capacity || state.bytes > maxBytes) {
         const oldest = entries.keys().next().value
-        bytes -= entries.get(oldest).bytes; entries.delete(oldest)
+        state.bytes -= entries.get(oldest).bytes; entries.delete(oldest)
       }
     }
     return value

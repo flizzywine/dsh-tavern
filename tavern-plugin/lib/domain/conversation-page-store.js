@@ -7,6 +7,8 @@ import { performance } from 'node:perf_hooks'
 import { createDurableFilePromotion } from '../durable-file-promotion.js'
 import { createConversationReadLanes, conversationReadLane } from './conversation-read-lanes.js'
 import { createConversationSqliteBackend, SQLITE_FORMAT } from './conversation-sqlite-store.js'
+import { isMobileRuntime } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 const readMetrics = channel('dsh.chat.read')
 
@@ -213,37 +215,57 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
     }
   }
 
-  const packedLimit = 16 * 1024 * 1024
-  const packed = new Map(), packs = new Map(), loading = new Map()
-  let packedBytes = 0
+  const packedLimit = (isMobileRuntime() ? 1 : 2) * 1024 * 1024
+  const packedState = { packed: new Map(), packs: new Map(), packedBytes: 0, dirIds: new Map(), nextDirId: 1 }
+  const { packed, packs, dirIds } = packedState
+  const loading = new Map()
   const scheduleRead = createConversationReadLanes()
+  registerWeakMemoryTrimmer(packedState, target => {
+    target.packed.clear()
+    target.packs.clear()
+    target.packedBytes = 0
+  })
+
+  function packedKey(dir, id) {
+    let dirId = dirIds.get(dir)
+    if (dirId === undefined) {
+      dirId = packedState.nextDirId++
+      dirIds.set(dir, dirId)
+    }
+    return `${dirId}:${id}`
+  }
 
   function evict(keep) {
-    while (packs.size > (keep ? 1 : 0) && packedBytes > packedLimit) {
+    while (packs.size > (keep ? 1 : 0) && packedState.packedBytes > packedLimit) {
       const oldest = packs.keys().next().value
-      packedBytes -= packs.get(oldest); packs.delete(oldest)
+      packedState.packedBytes -= packs.get(oldest); packs.delete(oldest)
       for (const key of oldest) if (packed.get(key)?.pack === oldest) packed.delete(key)
     }
   }
 
-  function admit(pack, entries, size) {
-    if (size > packedLimit) return
-    packedBytes += size; evict(false); packedBytes -= size
+  function admit(pack, entries, size, { force = false } = {}) {
+    if (size > packedLimit) return false
+    if (!force && conversationReadLane() === 'background') return false
+    packedState.packedBytes += size; evict(false); packedState.packedBytes -= size
     entries.forEach((entry, index) => { entry.pack = pack; packed.set(pack[index], entry) })
-    packs.set(pack, size); packedBytes += size
+    packs.set(pack, size); packedState.packedBytes += size
+    return true
   }
 
   function forget(dir) {
+    const dirId = dirIds.get(dir)
+    if (dirId === undefined) return
+    const prefix = `${dirId}:`
     for (const [pack, size] of packs) {
-      if (!pack[0].startsWith(dir + '/')) continue
-      packs.delete(pack); packedBytes -= size
+      if (!pack[0].startsWith(prefix)) continue
+      packs.delete(pack); packedState.packedBytes -= size
       for (const key of pack) if (packed.get(key)?.pack === pack) packed.delete(key)
     }
   }
 
-  const cachePacked = (dir, entries, size) => admit(entries.map(([id]) => `${dir}/${id}`), entries.map(([, value]) => ({ value })), size)
-  const cacheRawPack = (dir, raw, { blocks, offsets }) =>
-    admit(offsets.map(([ref]) => `${dir}/${ref}`), offsets.map(([, start, end]) => ({ raw, blocks, start, end })), raw.length)
+  const cachePacked = (dir, entries, size, options) => admit(entries.map(([id]) => packedKey(dir, id)), entries.map(([, value]) => ({ value })), size, options)
+  const cacheRawPack = (dir, raw, { blocks, offsets }, options) =>
+    admit(offsets.map(([ref]) => packedKey(dir, ref)), offsets.map(([, start, end]) => ({ raw, blocks, start, end })), raw.length, options)
 
   function decodeBlock(dir, id, bytes) {
     let value
@@ -340,20 +362,30 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
   }
 
   function cachedBlock(dir, id) {
-    const entry = packed.get(`${dir}/${id}`)
+    const dirId = dirIds.get(dir)
+    if (dirId === undefined) return undefined
+    const entry = packed.get(`${dirId}:${id}`)
     if (!entry) return undefined
     let decoded = 0
     if (entry.value === undefined) { entry.value = decodeEntry(entry); decoded = (entry.end - entry.start) * 2 }
     const size = packs.get(entry.pack) + decoded
-    packs.delete(entry.pack); packs.set(entry.pack, size); packedBytes += decoded; evict(true)
+    packs.delete(entry.pack); packs.set(entry.pack, size); packedState.packedBytes += decoded; evict(true)
     return entry.value
   }
 
-  function admitFile(dir, id, bytes) {
+  function admitFile(dir, id, bytes, options) {
     let value = cachedBlock(dir, id)
     if (!value) {
       const pack = packOffsets(bytes)
-      if (pack?.offsets.some(([ref]) => ref === id)) { cacheRawPack(dir, bytes, pack); value = cachedBlock(dir, id) }
+      const hit = pack?.offsets.find(([ref]) => ref === id)
+      if (hit) {
+        if (options?.force || conversationReadLane() !== 'background') {
+          cacheRawPack(dir, bytes, pack, options)
+          value = cachedBlock(dir, id)
+        } else {
+          value = decodeEntry({ raw: bytes, blocks: pack.blocks, start: hit[1], end: hit[2] })
+        }
+      }
       value ||= decodeBlock(dir, id, bytes.toString('utf8'))
     }
     return value
@@ -1148,10 +1180,11 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
         value = await scheduleRead(async () => {
           const bytes = await readFile(blobPath(dir, ref))
           onIO({ kind: 'read', bytes: bytes.length, chatId: path.basename(dir), ref, reason: 'relayout' })
-          return admitFile(dir, ref, bytes)
+          return admitFile(dir, ref, bytes, { force: true })
         }, 'background').promise
       }
-      return { value, pack: packed.get(`${dir}/${ref}`)?.pack[0] ?? ref }
+      const dirId = dirIds.get(dir)
+      return { value, pack: (dirId === undefined ? undefined : packed.get(`${dirId}:${ref}`)?.pack[0]) ?? ref }
     }
     async function walk(roots) {
       const stack = [...roots].reverse()

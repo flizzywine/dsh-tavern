@@ -8,6 +8,7 @@ import { createSessionMessageIndex } from './session-message-index.js'
 import { copyLazyHistoryHeader } from './lazy-history-read.js'
 import { Worker } from 'node:worker_threads'
 import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 import { createScopedMessages, isScopedMessages } from './scoped-messages.js'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
@@ -148,8 +149,8 @@ export function createChatJournalStore(options = {}) {
 
   // Approximate retained JS size, bounded independently of the number of games.
   const limit = (value, fallback) => Number.isSafeInteger(value) && value >= 0 ? value : fallback
-  const cacheMaxBytes = limit(options.cacheMaxBytes, mobileScaled(256, 48) * 1024 * 1024)
-  const maxCachedChats = limit(options.maxCachedChats, mobileScaled(8, 2))
+  const cacheMaxBytes = limit(options.cacheMaxBytes, mobileScaled(12, 4) * 1024 * 1024)
+  const maxCachedChats = limit(options.maxCachedChats, mobileScaled(2, 1))
   // On desktop, keep the single active save pinned in readCache even when its
   // estimated size exceeds cacheMaxBytes so heavy saves never fall off the
   // 100% -> 0% cache cliff. Mobile stays strictly bounded, and callers that
@@ -158,12 +159,19 @@ export function createChatJournalStore(options = {}) {
   const allowPinned = typeof options.allowPinned === 'boolean'
     ? options.allowPinned
     : (!isMobileRuntime() && options.cacheMaxBytes === undefined)
-  const readCache = new Map()
+  const cacheState = { readCache: new Map(), cachedBytes: 0, sizes: new WeakMap(), previousSizes: new WeakMap(), sizeCount: 0 }
+  const { readCache } = cacheState
   const pendingReads = new Map()
   // Two-generation WeakMap: V8 never shrinks a WeakMap's table after keys die.
-  let sizes = new WeakMap(), previousSizes = new WeakMap(), sizeCount = 0, measureDepth = 0
+  let measureDepth = 0
   let measureSeen = null
-  let cachedBytes = 0
+  registerWeakMemoryTrimmer(cacheState, target => {
+    target.readCache.clear()
+    target.cachedBytes = 0
+    target.sizes = new WeakMap()
+    target.previousSizes = new WeakMap()
+    target.sizeCount = 0
+  })
   const sessionMessages = createSessionMessageIndex()
   const indexedMessages = createIndexedArrayApi({
     valid: row => Boolean(row && typeof row === 'object' && !Array.isArray(row)),
@@ -233,17 +241,17 @@ export function createChatJournalStore(options = {}) {
       if (measureSeen.has(value)) return 8
       measureSeen.add(value)
     } else {
-      if (sizes.has(value)) return sizes.get(value)
-      if (previousSizes.has(value)) {
-        const cached = previousSizes.get(value)
-        sizes.set(value, cached)
-        sizeCount++
+      if (cacheState.sizes.has(value)) return cacheState.sizes.get(value)
+      if (cacheState.previousSizes.has(value)) {
+        const cached = cacheState.previousSizes.get(value)
+        cacheState.sizes.set(value, cached)
+        cacheState.sizeCount++
         return cached
       }
-      if (measureDepth === 0 && sizeCount > (1 << 18)) {
-        previousSizes = sizes
-        sizes = new WeakMap()
-        sizeCount = 0
+      if (measureDepth === 0 && cacheState.sizeCount > (1 << 18)) {
+        cacheState.previousSizes = cacheState.sizes
+        cacheState.sizes = new WeakMap()
+        cacheState.sizeCount = 0
       }
     }
     let size = 64
@@ -262,14 +270,14 @@ export function createChatJournalStore(options = {}) {
       }
     } finally { measureDepth-- }
     if (!measureSeen) {
-      sizes.set(value, size)
-      sizeCount++
+      cacheState.sizes.set(value, size)
+      cacheState.sizeCount++
     }
     return size
   }
   function forgetState(chatId) {
     const entry = readCache.get(chatId)
-    if (entry) cachedBytes -= entry.bytes
+    if (entry) cacheState.cachedBytes -= entry.bytes
     readCache.delete(chatId)
   }
   function rememberState(chatId, stamp, state, recentChanges = []) {
@@ -294,13 +302,13 @@ export function createChatJournalStore(options = {}) {
       state.chat = indexedChat
       for (const existingId of [...readCache.keys()]) forgetState(existingId)
       readCache.set(chatId, { stamp, state, recentChanges, bytes })
-      cachedBytes += bytes
+      cacheState.cachedBytes += bytes
       return
     }
     state.chat = indexedChat
     readCache.set(chatId, { stamp, state, recentChanges, bytes })
-    cachedBytes += bytes
-    while (readCache.size > maxCachedChats || cachedBytes > cacheMaxBytes) forgetState(readCache.keys().next().value)
+    cacheState.cachedBytes += bytes
+    while (readCache.size > maxCachedChats || cacheState.cachedBytes > cacheMaxBytes) forgetState(readCache.keys().next().value)
   }
   function knownChanges(chatId, state) {
     const entry = readCache.get(chatId)

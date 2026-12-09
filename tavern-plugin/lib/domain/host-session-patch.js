@@ -8,15 +8,18 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
+import os from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { join, sep } from 'node:path'
 import { hostRequireCandidates } from './host-package-resolution.js'
+import { registerMemoryTrimmer } from './memory-budget.js'
 
 export async function prepareExpandedPatch(runtime) {
   const marker = 'dsh-tavern/required-session-patch-v1'
   const require = createRequire(join(runtime, 'package.json'))
-  const originals = new Map()
+  const originalHashes = new Map()
   const urls = new Map()
+  const compiledSources = new Map()
   const load = name => import(pathToFileURL(require.resolve(name)).href)
   // Tavern rollback preserves the original provider, so provider allowlists
   // cannot represent ownership. This experimental profile-wide fix permits
@@ -25,7 +28,7 @@ export async function prepareExpandedPatch(runtime) {
   async function source(name) {
     const path = require.resolve(name)
     const text = await readFile(path, 'utf8')
-    originals.set(path, text)
+    originalHashes.set(path, createHash('sha256').update(text).digest('hex'))
     return { path, text }
   }
   function once(text, before, after) {
@@ -34,8 +37,7 @@ export async function prepareExpandedPatch(runtime) {
   }
   const patchCacheDir = (() => {
     const home = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
-    if (!home) return ''
-    const dir = join(home, '.cache', 'session-patch-modules')
+    const dir = home ? join(home, '.cache', 'session-patch-modules') : join(os.tmpdir(), 'dsh-tavern-session-patch-modules')
     try { mkdirSync(dir, { recursive: true }); return dir } catch { return '' }
   })()
   function moduleUrlFor(code, tag) {
@@ -71,6 +73,7 @@ export async function prepareExpandedPatch(runtime) {
     modified = modified.replaceAll('import.meta.url', JSON.stringify(pathToFileURL(path).href))
     const url = moduleUrlFor(modified, name)
     urls.set(name, url)
+    compiledSources.set(name, modified)
     return import(url)
   }
   function facade(name, selectedExports) {
@@ -131,10 +134,9 @@ export async function prepareExpandedPatch(runtime) {
     const { JsonlSessionPersistence: PatchedPersistence } = await compile('@deepseek-ai/dsh-session-persistence-jsonl',
       text => Object.hasOwn(nativeJsonl, 'JsonlSessionPersistence') ? text : text + '\nexport { JsonlSessionPersistence };')
     // Guard #74: Windows create/rename path does `await import("koffi")`. If the
-    // bare specifier survived into the data: module, new chats fail immediately.
+    // bare specifier survived into the rewritten module, new chats fail immediately.
     {
-      const encoded = urls.get('@deepseek-ai/dsh-session-persistence-jsonl')
-      const decoded = Buffer.from(String(encoded).slice(String(encoded).indexOf(',') + 1), 'base64').toString('utf8')
+      const decoded = compiledSources.get('@deepseek-ai/dsh-session-persistence-jsonl') || ''
       assert.doesNotMatch(decoded, /\bimport\s*\(\s*["']koffi["']\s*\)/)
       if (decoded.includes('koffi')) assert.match(decoded, /\bimport\s*\(\s*"file:[^"]*koffi[^"]*"\s*\)/)
     }
@@ -144,11 +146,13 @@ export async function prepareExpandedPatch(runtime) {
       `import { SessionQueryError as NativeQueryError } from ${JSON.stringify(pathToFileURL(require.resolve('@deepseek-ai/dsh-session-query')).href)};\n` +
       text.replace(/\bnew SessionQueryError\(/g, 'new NativeQueryError(').replace(/\binstanceof SessionQueryError\b/g, 'instanceof NativeQueryError') +
       (extraQueryExports.length ? `\nexport { ${extraQueryExports.join(', ')} };` : ''))
-    const { text: originalClient } = await source('@deepseek-ai/dsh-api-session-controller/client')
+    const { path: clientPath, text: originalClient } = await source('@deepseek-ai/dsh-api-session-controller/client')
     // DSH 0.2.2-rc.2 minifies the browser bundle and uses template literals.
     const clientAnchor = /\bif\s*\(event\.type\s*===\s*(?:"assistant\/message"|`assistant\/message`)\s*&&\s*raw\s*!==\s*void 0(?=\)\s*throw\b)/g
     assert.equal(originalClient.match(clientAnchor)?.length ?? 0, 1, '浏览器会话补丁锚点已变化：assistant/message 的 sourceEventSeqs 校验')
-    const clientSource = originalClient.replace(clientAnchor, match => `${match} && !${own}`)
+    const readClientSource = () => readFileSync(clientPath, 'utf8').replace(clientAnchor, match => `${match} && !${own}`)
+    urls.clear()
+    compiledSources.clear()
     const undoPersistence = []
     // Prove the relaxation end to end before any live instance is touched: an
     // in-memory session replaces an assistant reply while citing it, and the
@@ -169,7 +173,7 @@ export async function prepareExpandedPatch(runtime) {
       patchedPersistence.validateStoredEvents({ id }, structuredClone(probe.snapshotEvents()))
     }
     return {
-      catalog, patchedSurface, clientSource, marker, selfTest,
+      catalog, patchedSurface, get clientSource() { return readClientSource() }, marker, selfTest,
       migration: { ...catalogs, historicalChildCatalogSource: migration.historicalChildCatalogSource },
       patchQuery(instance) {
         assert.equal(instance._observations.cache.size, 0, 'Install before querying Session history')
@@ -200,14 +204,20 @@ export async function prepareExpandedPatch(runtime) {
         for (const key of keys) Object.defineProperty(instance, key, Object.getOwnPropertyDescriptor(PatchedPersistence.prototype, key))
         const rawReadGenerationHeader = instance.readGenerationHeader
         if (typeof rawReadGenerationHeader === 'function') {
+          const HEADER_CACHE_MAX = 256
           const headerHome = process.env.DSH_TAVERN_CLI_HOME || process.env.DSH_HOME || ''
           const headerCacheFile = headerHome ? join(headerHome, '.cache', 'session-header-cache-v1.json') : ''
           const headerCache = new Map()
+          const setHeaderCache = (k, v) => {
+            headerCache.delete(k)
+            headerCache.set(k, v)
+            while (headerCache.size > HEADER_CACHE_MAX) headerCache.delete(headerCache.keys().next().value)
+          }
           if (headerCacheFile) {
             try {
               const parsed = JSON.parse(readFileSync(headerCacheFile, 'utf8'))
               if (parsed && parsed.v === 1 && parsed.entries && typeof parsed.entries === 'object') {
-                for (const [k, v] of Object.entries(parsed.entries)) headerCache.set(k, v)
+                for (const [k, v] of Object.entries(parsed.entries)) setHeaderCache(k, v)
               }
             } catch {}
           }
@@ -249,11 +259,12 @@ export async function prepareExpandedPatch(runtime) {
                 const cached = headerCache.get(sourcePath)
                 if (cached && cached.size === info.size && cached.mtimeMs === info.mtimeMs
                   && (!expectedId || cached.metadata?.header?.id === expectedId)) {
+                  setHeaderCache(sourcePath, cached)
                   return structuredClone(cached.metadata)
                 }
                 const metadata = await rawReadGenerationHeader.call(this, selected, expectedId, signal)
                 if (metadata && metadata.header && typeof metadata.header.id === 'string') {
-                  headerCache.set(sourcePath, { size: info.size, mtimeMs: info.mtimeMs, metadata: structuredClone(metadata) })
+                  setHeaderCache(sourcePath, { size: info.size, mtimeMs: info.mtimeMs, metadata: structuredClone(metadata) })
                   scheduleFlush()
                 }
                 return metadata
@@ -264,7 +275,10 @@ export async function prepareExpandedPatch(runtime) {
             }
             return rawReadGenerationHeader.call(this, selected, expectedId, signal)
           }
-          undoPersistence.push(() => { flushDisposed = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
+          const untrimHeader = registerMemoryTrimmer('host-session-header-cache', () => {
+            headerCache.clear()
+          })
+          undoPersistence.push(() => { untrimHeader(); flushDisposed = true; if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } })
         }
         const rawListGenerations = instance.listGenerations
         if (typeof rawListGenerations === 'function' && typeof instance.listProjectDirs === 'function') {
@@ -349,7 +363,11 @@ export async function prepareExpandedPatch(runtime) {
             }
             return rawListGenerations.call(this, signal)
           }
-          undoPersistence.push(() => { genDisposed = true; if (genFlushTimer) { clearTimeout(genFlushTimer); genFlushTimer = null } })
+          const untrimGen = registerMemoryTrimmer('host-session-gen-cache', () => {
+            genCache = null
+            genCheckedAt = 0
+          })
+          undoPersistence.push(() => { untrimGen(); genDisposed = true; if (genFlushTimer) { clearTimeout(genFlushTimer); genFlushTimer = null } })
         }
         instance.generationFormat = {
           ...format,
@@ -359,7 +377,11 @@ export async function prepareExpandedPatch(runtime) {
           encodeEvent: event => catalog.encodeCurrentEvent(event),
         }
         instance.coldLogMemo.clear()
+        const untrimColdLog = registerMemoryTrimmer('host-session-cold-log-memo', () => {
+          instance.coldLogMemo?.clear?.()
+        })
         undoPersistence.push(() => {
+          untrimColdLog()
           for (const [key, descriptor] of descriptors) {
             if (descriptor) Object.defineProperty(instance, key, descriptor)
             else delete instance[key]
@@ -370,9 +392,10 @@ export async function prepareExpandedPatch(runtime) {
       },
       async verifyFilesUnchanged() {
         const hashes = []
-        for (const [path, text] of originals) {
-          assert.equal(await readFile(path, 'utf8'), text)
-          hashes.push({ packageFile: path.split('/node_modules/').at(-1), sha256: createHash('sha256').update(text).digest('hex') })
+        for (const [path, sha256] of originalHashes) {
+          const current = createHash('sha256').update(await readFile(path, 'utf8')).digest('hex')
+          assert.equal(current, sha256)
+          hashes.push({ packageFile: path.split('/node_modules/').at(-1), sha256 })
         }
         return hashes
       },
@@ -448,7 +471,9 @@ function createHandle(fields) {
     serverReady: fields.status === 'ready',
     hostVersion: fields.hostVersion || '',
     reason: fields.reason || '',
-    clientSource: fields.clientSource || '',
+    get clientSource() {
+      return typeof fields.readClientSource === 'function' ? fields.readClientSource() : (fields.clientSource || '')
+    },
     runForPage(page, run) {
       const valid = typeof page === 'string' && /^[0-9a-f]{32}$/.test(page)
       return pageContext.run(valid ? page : null, run)
@@ -539,7 +564,7 @@ export async function installHostSessionPatch({ hostRequire, persistence, query 
     try { patch?.dispose() } catch { /* The installer already restored what it changed. */ }
     return finish({ status: 'failed', hostVersion, reason: '会话补丁安装失败：' + (error.message || error) })
   }
-  const handle = finish({ status: 'ready', hostVersion, clientSource: patch.clientSource })
+  const handle = finish({ status: 'ready', hostVersion, readClientSource: () => patch.clientSource })
   handle.loadSessionCatalog = async () => patch.catalog
   handle.loadSessionMigration = async () => patch.migration
   handle.dispose = () => patch.dispose()

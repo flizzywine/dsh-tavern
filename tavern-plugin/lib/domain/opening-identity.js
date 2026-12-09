@@ -1,4 +1,4 @@
-import { tokenizer } from 'acorn'
+import { tokenizer } from './lazy-acorn.js'
 import { editableReplyParts } from './display-source.js'
 
 const identity = /\{\{\s*(user|char)\s*\}\}|<(user|char)>/gi

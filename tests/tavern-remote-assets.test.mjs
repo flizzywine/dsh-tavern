@@ -82,3 +82,44 @@ test('脚本的固定备用入口允许缓存 16 MiB，超过上限仍报告错�
     [fallback, '固定入口内容超过 16 MiB 上限']
   ])
 })
+
+test('外部 blob 存储自动迁移旧内联资产，索引不再常驻资产正文', async () => {
+  const url = 'https://testingcf.jsdelivr.net/gh/example/legacy@1.0.0/bundle.js'
+  const body = 'console.log("big-asset");'.repeat(1000)
+  const { createHash } = await import('node:crypto')
+  const hash = createHash('sha256').update(body, 'utf8').digest('hex')
+  let saved = {
+    version: 2,
+    pins: {},
+    assets: {
+      [url]: { hash, path: '/bundle.js', mediaType: 'text/javascript', content: body, cachedAt: 123 }
+    }
+  }
+  const blobs = new Map()
+  const store = createTavernRemoteAssetPinStore({
+    readJson: async () => structuredClone(saved),
+    updateJson: async (_path, update) => { saved = update(structuredClone(saved)) },
+    readBlob: async key => blobs.get(key) ?? null,
+    writeBlob: async (key, bytes) => { blobs.set(key, Buffer.from(bytes)) },
+    fetch: async () => { throw new Error('must not fetch migrated asset') }
+  })
+  const pinned = await store.pinText(`import '${url}'`)
+  assert.equal(pinned.diagnostics.length, 0)
+  assert.match(pinned.text, new RegExp(`/api/dsh-tavern/remote-assets/${hash}/bundle\\.js`))
+  // Legacy JSON entry must be compacted without inline content.
+  assert.equal(saved.assets[url].blob, true)
+  assert.equal(saved.assets[url].content, undefined)
+  assert.equal(saved.assets[url].size, Buffer.byteLength(body, 'utf8'))
+  assert.equal(blobs.get(hash).toString('utf8'), body)
+  // Second store loading compacted metadata reads content from blob store on demand.
+  const cold = createTavernRemoteAssetPinStore({
+    readJson: async () => structuredClone(saved),
+    updateJson: async (_path, update) => { saved = update(structuredClone(saved)) },
+    readBlob: async key => blobs.get(key) ?? null,
+    writeBlob: async (key, bytes) => { blobs.set(key, Buffer.from(bytes)) },
+    fetch: async () => { throw new Error('must not fetch') }
+  })
+  const loaded = await cold.readCached(hash)
+  assert.equal(loaded.content, body)
+  assert.equal(loaded.mediaType, 'text/javascript')
+})

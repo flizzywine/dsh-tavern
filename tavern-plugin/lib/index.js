@@ -19,9 +19,6 @@ import { createNetworkToolPolicy, installNetworkToolPolicy } from './domain/netw
 import { clearRetiredSearchProvider } from './domain/retired-search-provider.js'
 import { createConversationBackgroundSettings } from './domain/conversation-background-settings.js'
 import { createChatWrites } from './domain/chat-writes.js'
-import { createGameSaveImporter } from './domain/game-save-import.js'
-import { assertGameSaveExportable, createGameSaveSnapshot } from './domain/game-save-snapshot.js'
-import { createGameSaveResources } from './domain/game-save-resources.js'
 import { createCardEditor, CARD_PROJECTION_REVISIONS, cardProjectionRevisionOf, bumpCardProjectionState } from './domain/card-editor.js'
 import { ensureSessionVariableDirectory } from './domain/session-variable-directory.js'
 import {createTavernClientAssets} from './domain/tavern-client-assets.js'
@@ -52,7 +49,6 @@ import { registerCardReadingTools } from './tools/card-reading.js'
 import { registerCardCoverTools } from './tools/card-cover.js'
 import { registerCardMigrationTools } from './tools/card-migration.js'
 import { createCardValidationCheck } from './tools/card-validation-check.js'
-import { validateCardFile } from './domain/card-validation.js'
 import { createSkillGatedTools } from './domain/skill-gated-tools.js'
 import { registerPlayChatTool } from './tools/play-chat.js'
 import { registerRuntimeHealthTool } from './tools/runtime-health.js'
@@ -62,6 +58,7 @@ import { registerPresetTools } from './tools/preset.js'
 import { registerCardEditingTools } from './tools/card-editing.js'
 import { createConversationGuides } from './domain/conversation-guides.js'
 import { scheduleRuntimeHistoryRecovery } from './domain/runtime-history-recovery.js'
+import { createIdleMemoryMonitor, registerMemoryTrimmer } from './domain/memory-budget.js'
 import { createGuideLibrary } from './domain/guide-library.js'
 import { createRegexLibrary } from './domain/regex-library.js'
 import { createTavernRegexSettings } from './domain/regex-settings.js'
@@ -143,7 +140,6 @@ import { createStoryReconciliation } from './domain/story-reconciliation.js'
 import { sessionOpeningDescriptor } from './domain/session-opening.js'
 import { createWorkbenchResources } from './domain/workbench-resources.js'
 import { createCardOpeningRuntime } from './domain/card-opening-runtime.js'
-import { createChatHistoryImportService } from './domain/chat-history-import-service.js'
 import { createScriptLibrary } from './domain/script-library.js'
 import { appendSessionEvent, sessionEvents } from './domain/session-events.js'
 import { setAgentResolver } from './domain/agent-lookup.js'
@@ -153,12 +149,11 @@ import { createHash, randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { createBackgroundAgentRunner, executeBackgroundCompaction } from './background-agent-runner.js'
 import { lastUserMessageOf, resolveRuntimePresetMacros } from './domain/runtime-presets.js'
-import { createApplicationUpdater } from './application-updater.js'
+import { readUpdateDiagnostics } from '../../bin/update-diagnostics.mjs'
 import { CANDIDATE_SUBMIT_TOOL, FOREGROUND_CHOICES_OPEN_TAG, SCRIPT_POINT_TOOL, SCRIPT_READ_TOOL, createCandidateGenerator, extractForegroundStoryChoices, foregroundCandidatePrompt } from './domain/candidate-generation.js'
 import { projectedSceneText } from './domain/scene-illustration.js'
 import { createPluginMedia } from './domain/plugin-media.js'
 import { createPluginMediaViews } from './domain/plugin-media-views.js'
-import { createAssetGeneration, assetGenerationResult } from './domain/asset-generation.js'
 import { createPluginData } from './domain/plugin-data.js'
 import { createPluginTurnReader } from './domain/plugin-turns.js'
 import { createPluginVariableWriter } from './domain/plugin-variables.js'
@@ -181,7 +176,6 @@ import { createModelCalls } from './domain/model-calls.js'
 import { createPlayCardSnapshots } from './domain/play-card-snapshots.js'
 import { createUserPreferenceProfile } from './domain/user-preference-profile.js'
 import { createContextPlanner } from './domain/context-planner.js'
-import { createConversationMarkdownExport } from './domain/conversation-text-export.js'
 import { createCoordinationEventPublisher } from './domain/coordination-event-publisher.js'
 import { createSessionSignalTransport } from './domain/session-signal-transport.js'
 import { createCandidateTasks } from './domain/candidate-tasks.js'
@@ -233,7 +227,6 @@ import { deploymentActivity } from './domain/deployment-activity.js'
 import { createAssetPacks } from './domain/asset-packs.js'
 import { createMediaStore } from '../packages/dsh-asset-library/lib/pack-v2/media-store.js'
 import { readCardArchive } from './domain/card-archive.js'
-import { openZipFile } from './domain/zip-file.js'
 import { createCardArchiveUploads, createUploads } from './domain/uploads.js'
 import { createCardPlugins, createCardPluginUpdates } from './domain/card-plugins.js'
 import { tmpdir } from 'node:os'
@@ -243,7 +236,6 @@ import { createStoryGraphRuntime } from './domain/story-graph-runtime.js'
 import { createSettlementItems } from './domain/background-pipeline.js'
 import { createTavernCompatibilityDiagnosticStore } from './domain/tavern-compatibility-diagnostics.js'
 import { createMvuDiagnosticStore } from './domain/mvu-diagnostics.js'
-import { createTavernLogExporter } from './domain/tavern-log-export.js'
 import { createSaveMaintenance } from './domain/save-maintenance.js'
 import { blockVisits, RELAYOUT_COLD_VISITS } from './domain/conversation-page-store.js'
 import { createServerScriptExecutor } from './domain/server-script-executor.js'
@@ -304,7 +296,6 @@ import { createGameFootprint } from './domain/game-footprint.js'
 import { createConversationDeletionWorkflow } from './domain/conversation-deletion.js'
 import { createForegroundSessionReaper } from './domain/foreground-session-reaper.js'
 import { createForegroundSessionRotation } from './domain/foreground-session-rotation.js'
-import { createGameSaveExporter } from './domain/game-save-export.js'
 import { existsSync, readFileSync } from 'node:fs'
 import { readdir, readFile, rm, mkdir, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -335,7 +326,6 @@ import { conversationUsesExpandedCandidates, providerParallelism } from './domai
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
-import { createSettingsTransfer } from './domain/settings-transfer.js'
 import { createSystemPromptDocuments } from './domain/system-prompt-documents.js'
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
 // file catalog only supplies built-in defaults.
@@ -354,7 +344,6 @@ import { createGenerationStreamModeHandlers } from './rpc/generation-stream-mode
 import { createPluginHandlers } from './rpc/plugins.js'
 import { createConversationHandlers } from './rpc/conversations.js'
 import { createPlayHandlers, PLUGIN_REGENERATION_TARGET } from './rpc/play.js'
-import { createTransferHandlers } from './rpc/transfer.js'
 import { createImageCharacterHandlers } from './rpc/image-characters.js'
 import { createFigureRecords } from './image-character-records.js'
 import { createFigurePictures } from './image-character-pictures.js'
@@ -602,10 +591,20 @@ export async function apply(ctx) {
   const runtimeLogs = createRuntimeLogBuffer()
   ctx.effect(() => runtimeLogs.install())
   const performanceDiagnostics = createPerformanceDiagnostics()
+  const idleMemory = createIdleMemoryMonitor({ idleMs: 45_000, minIntervalMs: 30_000, runGc: true })
+  ctx.effect(() => () => idleMemory.dispose(), 'dsh-tavern: idle memory monitor')
+  ctx.effect(() => registerMemoryTrimmer('host-dsh-caches', () => {
+    try { ctx.get('sessionProjectionCache')?.table?.records?.clear?.() } catch {}
+    try { ctx.get('sessionQuery')?._observations?.cache?.clear?.() } catch {}
+    for (const key of Object.keys(worldBookSummaryCaches)) delete worldBookSummaryCaches[key]
+  }), 'dsh-tavern: host cache memory trimmer')
+  ctx.on('session/event', () => idleMemory.touch())
   const tavernRemoteAssets = createTavernRemoteAssetPinStore({
     onDiagnostic: row => performanceDiagnostics.opening(row),
     readJson: async function (path) { return await profileData.readJson(path) },
-    updateJson: async function (path, updater) { return await profileData.updateJson(path, updater) }
+    updateJson: async function (path, updater) { return await profileData.updateJson(path, updater) },
+    readBlob: async function (hash) { return await profileData.readBytes('remote-asset-blobs/' + hash + '.txt') },
+    writeBlob: async function (hash, bytes) { return await profileData.writeBytes('remote-asset-blobs/' + hash + '.txt', bytes) }
   })
   const tavernSettings = await createTavernSettingsRuntime({ profileData, llm })
   const { readTavernSettings, readRawTavernSettings, updateTavernSettings, runtimePrompt } = tavernSettings
@@ -636,12 +635,21 @@ export async function apply(ctx) {
   const presentSystemPrompts = promptDocuments.present
   const nativeProfile = ctx.get('desktopProfiles')?.current
   const desktopHost = process.versions.electron && typeof process.send === 'function'
-  const applicationUpdater = createApplicationUpdater({
+  const applicationUpdaterOptions = {
     dataRoot,
     sourceRoot,
     runtimeHost: nativeProfile?.dir && nativeProfile.dir === ctx.get('profileContext')?.dir ? 'next' : desktopHost ? 'desktop' : undefined,
     hostDependencyAnchor: fileURLToPath(import.meta.url),
-  })
+  }
+  let applicationUpdaterPromise = null
+  const loadApplicationUpdater = () => (applicationUpdaterPromise ??= import('./application-updater.js').then(({ createApplicationUpdater }) => createApplicationUpdater(applicationUpdaterOptions)))
+  const applicationUpdater = {
+    check: async () => (await loadApplicationUpdater()).check(),
+    start: async () => (await loadApplicationUpdater()).start(),
+    cancel: async () => (await loadApplicationUpdater()).cancel(),
+    status: async () => (await loadApplicationUpdater()).status(),
+    diagnostics: () => readUpdateDiagnostics(dataRoot),
+  }
   if (process.env.DSH_TAVERN_RUNTIME_HOST === 'cli' && process.env.DSH_TAVERN_UPDATE_CHANNEL !== 'apk') {
     ctx.provide('tavernApplicationUpdater', applicationUpdater)
   }
@@ -905,10 +913,13 @@ export async function apply(ctx) {
   const presetLibrary = createPresetLibrary({ resources: fileResources, state: profileData, prepareImport: prepareTextImport })
   const { read: readPreset, readDocument: readPresetDocument, preview: previewPreset,
     import: importPreset, editor: presetEditor, runtime: runtimePresets } = presetLibrary
-  const { exportSettingsBundle, importSettingsBundle } = createSettingsTransfer({
+  let settingsTransferPromise = null
+  const loadSettingsTransfer = () => (settingsTransferPromise ??= import('./domain/settings-transfer.js').then(({ createSettingsTransfer }) => createSettingsTransfer({
     importPreset, presetLibrary, readTavernSettings, updateTavernSettings,
     userPreferenceProfile, prepareTextImport, promptDocuments
-  })
+  })))
+  const exportSettingsBundle = async (...args) => (await loadSettingsTransfer()).exportSettingsBundle(...args)
+  const importSettingsBundle = async (...args) => (await loadSettingsTransfer()).importSettingsBundle(...args)
   let resourceGraph
   async function renameResource(resourcePath, name) { return await resourceGraph.rename(resourcePath, name) }
   async function deleteLibraryResource(resourcePath, expectedKind) {
@@ -1549,76 +1560,93 @@ export async function apply(ctx) {
     const chat = str(chatId) === '' ? await chatForSession(str(sessionId)) : await readChat(str(chatId))
     if (chat === undefined) throw new Error('当前 Session 没有绑定 Tavern 对话')
     const full = (await readChat(chat.id)) || chat
+    const { createConversationMarkdownExport } = await import('./domain/conversation-text-export.js')
     const exported = createConversationMarkdownExport(full, { title: str(title), images: new Map() })
     if (exported.messageCount === 0) throw new Error('暂无可导出的对话')
     return { filename: exported.filename, text: exported.text }
   }
-  const gameSaveSnapshot = createGameSaveSnapshot({
-    readChat, readWorldSnapshot: chatPersistence.readWorldSnapshot,
-    assertIdle: chat => assertGameSaveExportable(chat, {
-      agentRunning: agentRegistry.get(chat.sessionId)?.phase?.kind === 'running',
-      settlementRunning: Boolean(settlementJobs.pending(chat.id))
-    }),
-    readSession: async sessionId => {
-      const live = sessionStore.get(sessionId)
-      if (live) await sessionStore.flush(live)
-      const handle = await ctx.get('sessionPersistence').open(sessionId, 'read')
-      try { return { header: handle.header, inheritedEventCount: handle.inheritedEventCount, events: (await handle.read(0)).events } }
-      finally { await handle.close() }
-    }
-  })
-  const exportGameSave = createGameSaveExporter({
-    chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive,
-    getAttachments: () => ctx.get('attachments'),
-    exportPluginData: chatId => pluginApi.exportGame(chatId),
-    // 没有绑定世界书的局只能靠自己那份快照，所以只有卡确实绑着世界书时才允许省略。
-    hasBoundWorldbook: async cardPath => {
-      if (str(cardPath) === '') return false
-      try { return (await worldBooks.bound(cardPath)) !== null } catch { return false }
-    },
-    tavernVersion: TAVERN_PACKAGE_VERSION
-  })
-  const importGameSave = createGameSaveImporter({
-    tavernVersion: TAVERN_PACKAGE_VERSION, dataRoot, readCard,
-    prepareGameSaveResources: createGameSaveResources({ resources: fileResources, cardPreparation, cardArchives, removeMigrationCard: deleteCard }),
-    getAttachments: () => ctx.get('attachments'), newChatId: () => uid('chat'),
-    rawWriteChat, conversationRegistry, profileData, sceneWorldbookArchive, adoptConfiguration: adoptConversationConfiguration,
-    // 导出时可以不带预设快照（同包已带预设），导入时按这局记下的预设重新冻结一份：
-    // 目标机刚装回来的就是它，渲染路径照旧只读快照。
-    restorePresetSnapshot: async function (chat) {
-      if (!chat || chat.runtimePresetSnapshot !== undefined) return chat
-      const presetPath = str(chat.runtimePresetPath)
-      if (presetPath === '') return chat
-      try {
-        const snapshot = await runtimePresets.fullSnapshot(presetPath)
-        if (snapshot) return { ...chat, runtimePresetSnapshot: snapshot }
-      } catch (error) {
-        // 这局记下的预设没跟着来（或被改名）：宁可改用当前预设，也不要让正文在无预设下渲染。
+  let exportGameSavePromise = null
+  const exportGameSave = async (...args) => {
+    const fn = await (exportGameSavePromise ??= Promise.all([
+      import('./domain/game-save-snapshot.js'),
+      import('./domain/game-save-export.js'),
+    ]).then(([{ assertGameSaveExportable, createGameSaveSnapshot }, { createGameSaveExporter }]) => {
+      const gameSaveSnapshot = createGameSaveSnapshot({
+        readChat, readWorldSnapshot: chatPersistence.readWorldSnapshot,
+        assertIdle: chat => assertGameSaveExportable(chat, {
+          agentRunning: agentRegistry.get(chat.sessionId)?.phase?.kind === 'running',
+          settlementRunning: Boolean(settlementJobs.pending(chat.id))
+        }),
+        readSession: async sessionId => {
+          const live = sessionStore.get(sessionId)
+          if (live) await sessionStore.flush(live)
+          const handle = await ctx.get('sessionPersistence').open(sessionId, 'read')
+          try { return { header: handle.header, inheritedEventCount: handle.inheritedEventCount, events: (await handle.read(0)).events } }
+          finally { await handle.close() }
+        }
+      })
+      return createGameSaveExporter({
+        chatForSession, gameSaveSnapshot, readChatRevision, fileResources, gameFootprint, sceneWorldbookArchive,
+        getAttachments: () => ctx.get('attachments'),
+        exportPluginData: chatId => pluginApi.exportGame(chatId),
+        // 没有绑定世界书的局只能靠自己那份快照，所以只有卡确实绑着世界书时才允许省略。
+        hasBoundWorldbook: async cardPath => {
+          if (str(cardPath) === '') return false
+          try { return (await worldBooks.bound(cardPath)) !== null } catch { return false }
+        },
+        tavernVersion: TAVERN_PACKAGE_VERSION
+      })
+    }))
+    return await fn(...args)
+  }
+  let importGameSavePromise = null
+  const importGameSave = async (...args) => {
+    const fn = await (importGameSavePromise ??= Promise.all([
+      import('./domain/game-save-import.js'),
+      import('./domain/game-save-resources.js'),
+    ]).then(([{ createGameSaveImporter }, { createGameSaveResources }]) => createGameSaveImporter({
+      tavernVersion: TAVERN_PACKAGE_VERSION, dataRoot, readCard,
+      prepareGameSaveResources: createGameSaveResources({ resources: fileResources, cardPreparation, cardArchives, removeMigrationCard: deleteCard }),
+      getAttachments: () => ctx.get('attachments'), newChatId: () => uid('chat'),
+      rawWriteChat, conversationRegistry, profileData, sceneWorldbookArchive, adoptConfiguration: adoptConversationConfiguration,
+      // 导出时可以不带预设快照（同包已带预设），导入时按这局记下的预设重新冻结一份：
+      // 目标机刚装回来的就是它，渲染路径照旧只读快照。
+      restorePresetSnapshot: async function (chat) {
+        if (!chat || chat.runtimePresetSnapshot !== undefined) return chat
+        const presetPath = str(chat.runtimePresetPath)
+        if (presetPath === '') return chat
         try {
-          const fallback = await runtimePresets.fullSnapshot()
-          console.warn('dsh-tavern: 存档的预设「' + presetPath + '」不可用（' + str(error?.message || error) + '），改按当前预设渲染')
-          if (fallback) return { ...chat, runtimePresetSnapshot: fallback, runtimePresetPath: str(fallback.presetPath) || presetPath }
-        } catch (fallbackError) {
-          console.warn('dsh-tavern: 导入的存档缺少预设快照，按当前预设重建失败：' + str(fallbackError?.message || fallbackError))
+          const snapshot = await runtimePresets.fullSnapshot(presetPath)
+          if (snapshot) return { ...chat, runtimePresetSnapshot: snapshot }
+        } catch (error) {
+          // 这局记下的预设没跟着来（或被改名）：宁可改用当前预设，也不要让正文在无预设下渲染。
+          try {
+            const fallback = await runtimePresets.fullSnapshot()
+            console.warn('dsh-tavern: 存档的预设「' + presetPath + '」不可用（' + str(error?.message || error) + '），改按当前预设渲染')
+            if (fallback) return { ...chat, runtimePresetSnapshot: fallback, runtimePresetPath: str(fallback.presetPath) || presetPath }
+          } catch (fallbackError) {
+            console.warn('dsh-tavern: 导入的存档缺少预设快照，按当前预设重建失败：' + str(fallbackError?.message || fallbackError))
+          }
+          return chat
         }
         return chat
-      }
-      return chat
-    },
-    pluginApi: { importGame: input => pluginApi.importGame(input) },
-    sessions: {
-      create: ({ sessionId, events, cwd, preset }) => {
-        const selection = agentDefaultModel?.currentSelection?.() || {}
-        return ctx.get('agents').create({ sessionId, seed: events, inheritedEventCount: events.length,
-          meta: { cwd, isSeeded: true, agentPreset: preset },
-          agentOptions: { provider: selection.provider, model: selection.model }, setup: tavernPresetSetup(preset) })
       },
-      flush: session => sessionStore.flush(session),
-      attach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.attachSession(sessionId),
-      detach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId),
-      remove: (sessionId, cwd) => rm(path.dirname(ctx.get('sessionPersistence').locate({ id: sessionId, cwd }).path), { recursive: true, force: true }),
-    }
-  })
+      pluginApi: { importGame: input => pluginApi.importGame(input) },
+      sessions: {
+        create: ({ sessionId, events, cwd, preset }) => {
+          const selection = agentDefaultModel?.currentSelection?.() || {}
+          return ctx.get('agents').create({ sessionId, seed: events, inheritedEventCount: events.length,
+            meta: { cwd, isSeeded: true, agentPreset: preset },
+            agentOptions: { provider: selection.provider, model: selection.model }, setup: tavernPresetSetup(preset) })
+        },
+        flush: session => sessionStore.flush(session),
+        attach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.attachSession(sessionId),
+        detach: async (sessionId, cwd) => (await ctx.get('workspaceRegistry')?.resolveByPath(cwd))?.detachSession(sessionId),
+        remove: (sessionId, cwd) => rm(path.dirname(ctx.get('sessionPersistence').locate({ id: sessionId, cwd }).path), { recursive: true, force: true }),
+      }
+    })))
+    return await fn(...args)
+  }
   const captureDisplayRuntime = createDisplayRuntimeCapture({ readSessionMap, chatPersistence, chatForSession, displayRuntimeStore, patchChat })
   // A history import builds its frames before the draft Chat is published, so the
   // template runtime cannot find that Session on disk yet. The import service holds
@@ -2103,7 +2131,8 @@ export async function apply(ctx) {
     pluginScanTexts: async input => pluginApi?.worldbookScanTexts(input) ?? []
   })
   const cardLeftovers = createCardLeftovers({ dataRoot, profileData, castAssets, worldbookFiles: playWorldbooks.files, presentationObservers })
-  const chatHistoryImporter = createChatHistoryImportService({
+  let chatHistoryImporterPromise = null
+  const loadChatHistoryImporter = () => (chatHistoryImporterPromise ??= import('./domain/chat-history-import-service.js').then(({ createChatHistoryImportService }) => createChatHistoryImportService({
     projectWorldBookTemplates: playWorldbooks.projectPrefix,
     projectForegroundWorldbook: playWorldbooks.projectForeground,
     drafts: {
@@ -2120,7 +2149,12 @@ export async function apply(ctx) {
       ensurePrefix: (session, text) => ensureSessionStablePrefix(session, text, stablePrefixStorage),
       flush: session => sessionStore.flush(session)
     }
-  })
+  })))
+  const chatHistoryImporter = {
+    preview: async input => (await loadChatHistoryImporter()).preview(input),
+    import: async input => (await loadChatHistoryImporter()).import(input),
+    rescue: async input => (await loadChatHistoryImporter()).rescue(input),
+  }
   // Agents Tavern creates or resumes itself get the Tavern preset's plugins (the compaction
   // engine among them), as DSH's session controller mounts them for the page's sessions.
   function tavernPresetSetup(presetId = 'tavern') {
@@ -2430,26 +2464,59 @@ export async function apply(ctx) {
   })
   ctx.effect(() => () => backgroundAgentRunner.dispose(), 'dsh-tavern: dispose resident background agents')
   // Asset pictures come from an image plugin (tavern.imageProvider); Tavern keeps no image channels.
-  const assetGeneration = createAssetGeneration({store:profileData, imageProvider:() => pluginApi.imageProviders()[0], getLibrary:() => ctx.get('assetLibrary'),
-    // a figure linked to the 配图 人物库 takes its 外貌 from there (the one store); unlinked figures keep the pack text.
-    linkedAppearance: async ({packId, figureId, outfitKey}) => {
-      const linked = await findFigureImageCharacter(pluginApi, {packId, figureId})
-      return linked.status === 'linked' ? appearanceFromImageCharacter(linked.character, outfitKey) : null
-    },
-    // 画风: a card's own (extensions.dsh_tavern genStyle, styles), by path, or by id for the card a 自动素材 pack belongs to.
-    readCardStyle: async ({cardPath, cardId}) => {
-      let path = cardPath, workspace
-      if (cardId) {
-        for (const candidate of await fileResources.list('card')) {
-          const shared = await readSharedCardWorkspace(candidate)
-          if (shared?.meta?.id === cardId) { path = candidate; workspace = shared; break }
-        }
-      } else workspace = await readSharedCardWorkspace(cardPath)
-      const raw = workspace && (workspace.raw?.data || workspace.raw)
-      if (!raw) return null
-      const own = raw.extensions?.dsh_tavern
-      return {path, name:String(raw.name || ''), genStyle:own?.genStyle, styles:own?.styles}
-    }})
+  let assetGenerationInstance = null
+  let assetGenerationPromise = null
+  let assetGenerationDisposed = false
+  const loadAssetGeneration = () => (assetGenerationPromise ??= import('./domain/asset-generation.js').then(({ createAssetGeneration }) => {
+    const instance = createAssetGeneration({store:profileData, imageProvider:() => pluginApi.imageProviders()[0], getLibrary:() => ctx.get('assetLibrary'),
+      // a figure linked to the 配图 人物库 takes its 外貌 from there (the one store); unlinked figures keep the pack text.
+      linkedAppearance: async ({packId, figureId, outfitKey}) => {
+        const linked = await findFigureImageCharacter(pluginApi, {packId, figureId})
+        return linked.status === 'linked' ? appearanceFromImageCharacter(linked.character, outfitKey) : null
+      },
+      // 画风: a card's own (extensions.dsh_tavern genStyle, styles), by path, or by id for the card a 自动素材 pack belongs to.
+      readCardStyle: async ({cardPath, cardId}) => {
+        let path = cardPath, workspace
+        if (cardId) {
+          for (const candidate of await fileResources.list('card')) {
+            const shared = await readSharedCardWorkspace(candidate)
+            if (shared?.meta?.id === cardId) { path = candidate; workspace = shared; break }
+          }
+        } else workspace = await readSharedCardWorkspace(cardPath)
+        const raw = workspace && (workspace.raw?.data || workspace.raw)
+        if (!raw) return null
+        const own = raw.extensions?.dsh_tavern
+        return {path, name:String(raw.name || ''), genStyle:own?.genStyle, styles:own?.styles}
+      }})
+    assetGenerationInstance = instance
+    if (assetGenerationDisposed) void instance.dispose()
+    return instance
+  }))
+  const assetGeneration = {
+    prepare: async input => (await loadAssetGeneration()).prepare(input),
+    generate: async input => (await loadAssetGeneration()).generate(input),
+    image: async (input, source) => (await loadAssetGeneration()).image(input, source),
+    autoPrompt: async input => (await loadAssetGeneration()).autoPrompt(input),
+    autoCheck: (data, kind) => assetGenerationInstance.autoCheck(data, kind),
+    styles: async input => (await loadAssetGeneration()).styles(input),
+    cardImageStyle: async cardPath => (await loadAssetGeneration()).cardImageStyle(cardPath),
+    get: async input => (await loadAssetGeneration()).get(input),
+    list: async input => (await loadAssetGeneration()).list(input),
+    read: async input => (await loadAssetGeneration()).read(input),
+    cancel: async input => (await loadAssetGeneration()).cancel(input),
+    reject: async input => (await loadAssetGeneration()).reject(input),
+    retrySave: async input => (await loadAssetGeneration()).retrySave(input),
+    accept: async input => (await loadAssetGeneration()).accept(input),
+    async dispose() {
+      assetGenerationDisposed = true
+      if (assetGenerationInstance) await assetGenerationInstance.dispose()
+      else if (assetGenerationPromise) await (await assetGenerationPromise).dispose()
+    }
+  }
+  async function assetGenerationResult(action) {
+    try { return {ok:true,data:await action()} }
+    catch (error) { return {ok:false,error:{code:error.code || 'INVALID_ARGUMENT',message:error.code ? error.message : '素材操作失败，请检查输入与存储权限',retryable:error.code === 'SAVE_FAILED',mayHaveCharged:error.mayHaveCharged === true}} }
+  }
   ctx.effect(() => () => assetGeneration.dispose(), 'dsh-tavern: dispose asset generation')
   // Public extension service for third-party DSH plugins (docs/plugin-api.md).
   const pluginMedia = createPluginMedia({ store: profileData })
@@ -3006,6 +3073,7 @@ export async function apply(ctx) {
     validateCard: async card => {
       const cardPath = normalizeResourcePath(card, 'card')
       if (await readCardWorkspace(cardPath) === undefined) throw Object.assign(new Error('人物卡不存在：' + card), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+      const { validateCardFile } = await import('./domain/card-validation.js')
       return await validateCardFile({ path: cardPath, readText: fileResources.readText, cardChecks: modTools.filter(tool => tool.checkCard).map(tool => tool.checkCard) })
     },
     worldBooks: {
@@ -4517,17 +4585,21 @@ export async function apply(ctx) {
 
   // Request handlers by area live in rpc/; bindings assigned later are read through getters.
   // paragraphSpeech: a paragraph's spoken line, the core's voice selection (the stage's clip export reads it).
-  const exportTavernLogs = createTavernLogExporter({
-    chatForSession, sessionStore, agentRegistry,
-    backgroundParentSessionId: sessionId => backgroundAgentRunner.requestContext(sessionId)?.parentSessionId,
-    getPersistence: () => ctx.get('sessionPersistence'),
-    getSessionQuery: () => ctx.get('sessionQuery'),
-    getAttachments: () => ctx.get('attachments'),
-    readChatCard, readCardExtensions, worldBooks, tavernRemoteAssets,
-    mvuDiagnostics, compatibilityDiagnostics, apiDiagnostics, displayRuntimeStore,
-    performanceDiagnostics, requestPerformance, sessionProjection, applicationUpdater, fullTemplateRuntime,
-    readRuntime: () => ({ hostCompatibility, sessionPatch: sessionPatch.view(), generation: runtimeGeneration })
-  })
+  let exportTavernLogsPromise = null
+  const exportTavernLogs = async (...args) => {
+    const fn = await (exportTavernLogsPromise ??= import('./domain/tavern-log-export.js').then(({ createTavernLogExporter }) => createTavernLogExporter({
+      chatForSession, sessionStore, agentRegistry,
+      backgroundParentSessionId: sessionId => backgroundAgentRunner.requestContext(sessionId)?.parentSessionId,
+      getPersistence: () => ctx.get('sessionPersistence'),
+      getSessionQuery: () => ctx.get('sessionQuery'),
+      getAttachments: () => ctx.get('attachments'),
+      readChatCard, readCardExtensions, worldBooks, tavernRemoteAssets,
+      mvuDiagnostics, compatibilityDiagnostics, apiDiagnostics, displayRuntimeStore,
+      performanceDiagnostics, requestPerformance, sessionProjection, applicationUpdater, fullTemplateRuntime,
+      readRuntime: () => ({ hostCompatibility, sessionPatch: sessionPatch.view(), generation: runtimeGeneration })
+    })))
+    return await fn(...args)
+  }
   async function serverScriptSessionBusy(sessionId) {
     if (tavernScriptDispatch.status(sessionId)?.busy === true) return true
     // A reply still being written settles next: keep the runtime for it.
@@ -4621,14 +4693,27 @@ export async function apply(ctx) {
       get autoCompaction() { return autoCompaction }, pluginBodyGeneration, interruptTurn, backgroundTasks,
       removeCharacterDesign: removeCharacterDesignEntry,
     }),
-    createTransferHandlers({
-      ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,
-      regexManager, readTavernSettings, updateTavernSettings, importCard, importPreset, readCardWorkspace,
-      cardArchives,
-      cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave,
-      importGameSave, importChatHistoryText, userPluginInstaller, pluginDataStore, tavernSkills, transferExports,
-      exportTavernLogs, deleteCard, deletePreset, deleteResource, readRawTavernSettings, updateChat, profileData,
-    }),
+    (() => {
+      let transferHandlersPromise = null
+      const loadTransferHandlers = () => (transferHandlersPromise ??= import('./rpc/transfer.js').then(({ createTransferHandlers }) => createTransferHandlers({
+        ctx, dataRoot, uploads, fileResources, worldBooks, presetLibrary, promptDocuments, userPreferenceProfile,
+        regexManager, readTavernSettings, updateTavernSettings, importCard, importPreset, readCardWorkspace,
+        cardArchives,
+        cardPreparation, TAVERN_PACKAGE_VERSION, listTavernSessions, readChat, chatPersistence, exportGameSave,
+        importGameSave, importChatHistoryText, userPluginInstaller, pluginDataStore, tavernSkills, transferExports,
+        exportTavernLogs, deleteCard, deletePreset, deleteResource, readRawTavernSettings, updateChat, profileData,
+      })))
+      return {
+        getTransferCatalog: async args => (await loadTransferHandlers()).getTransferCatalog(args),
+        exportSillyTavernMigrationScript: async args => (await loadTransferHandlers()).exportSillyTavernMigrationScript(args),
+        createTransferExport: async args => (await loadTransferHandlers()).createTransferExport(args),
+        previewTransferBundle: async args => (await loadTransferHandlers()).previewTransferBundle(args),
+        applyTransferBundle: async args => (await loadTransferHandlers()).applyTransferBundle(args),
+        getTransferExportProgress: async args => (await loadTransferHandlers()).getTransferExportProgress(args),
+        getTransferImportProgress: async args => (await loadTransferHandlers()).getTransferImportProgress(args),
+        undoTransferImport: async args => (await loadTransferHandlers()).undoTransferImport(args),
+      }
+    })(),
     createImageCharacterHandlers({ ctx, pluginApi }))
   const stageSwitch = createStageSwitch(stageRuntime)
   // A card update the program stopped in the middle of (killed, power lost) is put back as it was before.
@@ -4693,6 +4778,7 @@ export async function apply(ctx) {
   ctx.effect(() => () => stageRuntime.dispose(), 'dsh-tavern: optional stage controller')
 
   async function dispatchMethod(method, args, authority, serverTemplate = false) {
+    idleMemory.touch()
     // Read-aloud and card frames ask for speaker metadata even in a plain game.
     if (method === 'getDialogueBubbles' && !extensionRequests.handles(method)) {
       const chat = await chatHeaderForSession(args?.sessionId, ['cardPath','cardName','mode'])
@@ -5206,11 +5292,20 @@ export async function apply(ctx) {
     await conversationDeletion.resumePending(pendingChatDeletions)
     const recoveredIndex = await initializeRuntimeState()
     settleRuntimeReadiness({ ok: true })
+    const postBootGc = setTimeout(() => {
+      if (typeof globalThis.gc === 'function') {
+        try { globalThis.gc() } catch {}
+      }
+    }, 4000)
+    postBootGc.unref?.()
+    ctx.effect(() => () => clearTimeout(postBootGc), 'dsh-tavern: post-boot gc')
     const cancelHistoryRecovery = scheduleRuntimeHistoryRecovery(recoveredIndex, startedAt, {
       requestPerformance, recoverRegeneration, chatPersistence, readChat, writeChat,
       presetLibrary, conversationRegistry, foregroundHandoff, candidateTasks, autoCompaction, mvuSettlementReconciler,
+      onFinished: () => idleMemory.trimNow('post-recovery', true),
     })
     ctx.effect(() => cancelHistoryRecovery, 'dsh-tavern: deferred history recovery')
+    idleMemory.touch()
   } catch (error) {
     settleRuntimeReadiness({ ok: false, error })
     throw error
