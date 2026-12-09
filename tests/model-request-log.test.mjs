@@ -203,15 +203,19 @@ test('latestForSession 附带同会话上一条请求的 cacheDiff，并在状�
   assert.equal(runningView.cacheDiff.sectionStatus['field:system'], 'hit')
   assert.equal(runningView.cacheDiff.sectionStatus['msg:0'], 'hit')
   assert.equal(runningView.cacheDiff.sectionStatus['msg:1'], 'appended')
+  assert.equal(runningView.cacheDiff.usage, null)
 
   // 仍在 running 时传相同 id + status 返回 unchanged
   assert.deepEqual(await log.latestForSession('s1', r2.id, undefined, { knownStatus: 'running' }), { unchanged: true, id: r2.id })
 
   // 完成后传旧 status 会拿到带 usage 的最新记录
   await log.complete({ chatId: 'c1', id: r2.id, text: 'a2', finish: { kind: 'stop' }, usage: { inputTokens: 20, cacheReadTokens: 80, cacheWriteTokens: 0, outputTokens: 10 } })
+  const refreshStart = fixture.operations.length
   const completedView = await log.latestForSession('s1', r2.id, undefined, { knownStatus: 'running' })
   assert.equal(completedView.status, 'completed')
   assert.equal(completedView.cacheDiff.usage.hitRate, 0.8)
+  assert.deepEqual(completedView.cacheDiff.sectionStatus, runningView.cacheDiff.sectionStatus)
+  assert.equal(fixture.operations.slice(refreshStart).some(([, path]) => path === 'model-requests/c1/' + r1.id + '.json'), false)
 })
 
 test('latestForSession 忽略压缩请求、后台 scope 与历史零轮次杂项请求，不误报前台模型切换', async () => {
