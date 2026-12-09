@@ -11,6 +11,8 @@ const {galBodyX, galCentredAnatomy, galTextureOwners, galMotionTransitions, galE
 const {loadLive2dRuntime, live2dPlace, live2dHeadFrame, live2dExpress, live2dUseContext, live2dDropContext, syntheticMouth, live2dLoadError, headBox, core:runtimeCore = () => '', ready:runtimeReady = () => true} = runtime;
 const {figureMeasureLive2d, figureMeasurePackLive2d, figureMeasureLive2dHead, figureMeasureLive2dCentre, figureKnowsBody, packFigureAnatomy, packFigureRecord} = measure;
 const moves = {galHopAt, galShiverAt, galBodyActAt};
+// Built models a scene keeps beyond the ones standing (the least recently stood go first).
+const FIGURE_MODEL_KEEP = 8;
 const textures = galTextureOwners();
 const scenes = new Set();
 let disposed = false;
@@ -24,80 +26,138 @@ function renderer(scene) {
     let closed = false;
     const useContext = () => live2dUseContext(app.renderer.gl);
     app.renderer.on('prerender', useContext);
-    function load(entry) {
-        if (closed || entry.loading || entry.model || entry.failed || !live.ready) return;
-        entry.loading = true;
-        entries.add(entry);
+    // Built models by url, kept between the figures that stand them (FIGURE_MODEL_KEEP, least recently stood first out): a
+    // figure leaving and coming back (a game's speaker-only cast swaps its one figure every line) stands again the same frame
+    // instead of reading and building its model anew while its voice already plays.
+    const kept = new Map(), building = new Map();
+    function fetchModel(url, sizing, seed) {
+        if (building.has(url)) return building.get(url);
         textures.begin();
-        PIXI.live2d.Live2DModel.from(entry.url, { autoInteract: false, autoUpdate: false, idleMotionGroup: '__none__' }).then(function (model) {
+        const promise = PIXI.live2d.Live2DModel.from(url, { autoInteract: false, autoUpdate: false, idleMotionGroup: '__none__' }).then(function (model) {
             const releaseTextures = textures.retain(model.textures);
             textures.end();
-            if (entry.dead || state.destroyed || closed) { model.destroy({ children: true }); releaseTextures(); return; }
-            entry.model = model;
-            // freeze calibration at entry; candidates never switch a running figure.
-            entry.figureSizing = entry.figure.figureSizing;
-            if (entry.figureSizing?.source) {
-                const input = entry.figureSizing, identity = input.source + ':' + input.outfitKey;
-                entry.figureCandidate = input.pack
-                    ? (input.anatomy ? null : figureMeasurePackLive2d(model, identity, app.renderer, PIXI))
-                    : figureMeasureLive2d(model, input.source);
-                if (input.pack) {
-                    // The model's own head sizes it unless its anatomy really knows head and feet (packFigureAnatomy).
-                    const canvas = [model.internalModel.originalWidth, model.internalModel.originalHeight];
-                    const sized = { ...input, head: input.anatomy && figureKnowsBody(input.anatomy) ? null : figureMeasureLive2dHead(model, identity, headBox) };
-                    const anatomy = galCentredAnatomy(packFigureAnatomy(sized, canvas, entry.figureCandidate), canvas, anatomy => figureMeasureLive2dCentre(model, identity, anatomy, headBox));
-                    entry.figureSizing = { ...sized, anatomy, metrics: packFigureRecord({ ...sized, anatomy }, canvas, entry.figureCandidate) };
-                }
-            }
-            // The body's centre in model px (the model canvas is rarely centred on the figure), for the speaker anchor.
-            model.forkBodyX = galBodyX(entry.figureSizing?.metrics, entry.figureCandidate) ?? galBodyX(null, figureMeasureLive2d(model, entry.url)) ?? model.internalModel.originalWidth / 2;
-            entry.releaseTextures = releaseTextures;
-            galMotionTransitions(model.internalModel);
-            // Models without metadata are sampled once in their untransformed canvas bounds.
-            const declared = model.internalModel.settings.json && model.internalModel.settings.json.ForkStage;
-            if (!entry.figureSizing?.pack && !(declared && declared.Chin > declared.HeadTop && declared.HeadTop >= 0)) {
-                let texture;
-                try {
-                    const im = model.internalModel, Wm = im.originalWidth, Hm = im.originalHeight;
-                    model.update(0);
-                    texture = app.renderer.generateTexture(model, { region: new PIXI.Rectangle(0, 0, Wm, Hm), resolution: Math.min(1, 1024 / Math.max(Wm, Hm)) });
-                    const canvas = app.renderer.plugins.extract.canvas(texture), ctx = canvas.getContext('2d');
-                    const top = galEstimateHeadTop(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
-                    model.forkStageHeadFrame = { HeadTop: top, Chin: Math.min(1, top + (Hm / Wm < 1.15 ? 0.38 : 0.15)) };
-                } catch (_) {
-                    const im = model.internalModel;
-                    model.forkStageHeadFrame = { HeadTop: 0, Chin: im.originalHeight / im.originalWidth < 1.15 ? 0.38 : 0.15 };
-                } finally { if (texture) texture.destroy(true); }
-            }
-            model.update(0);
-            entry.face = galInitFace(model);
-            live2dStartIdle(model, () => entry.updateSeconds || 0, entry.idle.jitter);
-            model.internalModel.on('afterMotionUpdate', () => galApplyStageHead(model.internalModel.coreModel, entry.lookOn ? entry.look : 0, entry.param));
-            // figure-life (figure-idle.cjs): drift / attention / saccade offsets and the tap flinch, before physics like the head offsets.
-            const idleIds = {};
-            model.internalModel.on('afterMotionUpdate', () => applyIdle(entry, model, idleIds));
-            // Lip sync, including silent syllables (zero), wins over motion/expression mouth curves.
-            const lipSyncIds = galLipSyncIds(model.internalModel.settings);
-            model.internalModel.on('beforeModelUpdate', function () {
-                const core = model.internalModel.coreModel;
-                if (!entry.reducedMotion) galApplyLipSync(core, lipSyncIds, entry);
-                entry.faceAngles = Object.fromEntries(['ParamAngleX', 'ParamAngleY', 'ParamAngleZ', 'ParamBodyAngleX', 'ParamBodyAngleZ'].map(id => [id, core.getParameterValueById(id)]));
-                // The shy emotion's blush (stage input `blush`, asset-pack-presentation.js): this event follows
-                // expressions/saveParameters, so it never accumulates or overwrites an expression's own blush.
-                const cheek = entry.face.cheek, now = state.clock;
-                entry.blushAmount = galBlushStep(entry.blushAmount || 0, entry.figure && (entry.figure.blush || entry.tapBlush > performance.now() && !entry.figure.speaking) ? 1 : 0, Math.max(0, Math.min(0.1, (now - (entry.blushAt ?? now)) / 1000)), entry.reducedMotion);
-                entry.blushAt = now;
-                if (cheek >= 0 && entry.blushAmount > 0) core.setParameterValueByIndex(cheek, galCheekValue(core.getParameterValueByIndex(cheek), entry.blushAmount, typeof core.getParameterDefaultValue === 'function' ? core.getParameterDefaultValue(cheek) : Math.max(0, core.getParameterMinimumValue(cheek)), core.getParameterMaximumValue(cheek)));
-            });
-            entry.container.addChild(model);
-            entry.mood = null;
-            live2dExpress(entry, entry.figure);
-            commit(entry);
+            building.delete(url);
+            if (state.destroyed || closed) { model.destroy({ children: true }); releaseTextures(); return null; }
+            const record = { model, releaseTextures, url };
+            try { build(record, sizing, seed); } catch (error) { drop(record); throw error; }
+            keep(record);
+            return record;
+        }, function (error) { textures.end(); building.delete(url); throw error; });
+        building.set(url, promise);
+        return promise;
+    }
+    function keep(record) {
+        kept.delete(record.url);
+        kept.set(record.url, record);
+        for (const [url, old] of kept) {
+            if (kept.size <= FIGURE_MODEL_KEEP) break;
+            kept.delete(url); drop(old);
+        }
+    }
+    function drop(record) { try { record.model.destroy({ children: true }); } finally { record.releaseTextures(); } }
+    function claim(url) {
+        const record = kept.get(url);
+        if (record) kept.delete(url);
+        return record || null;
+    }
+    // Once per model: what the model alone decides (its head frame when it declares none, its face mesh, its idle) and the
+    // per-frame hooks, which read the figure standing it now (model.forkEntry).
+    function build(record, sizing, seed) {
+        const model = record.model;
+        calibrate(model, sizing, record.url);
+        galMotionTransitions(model.internalModel);
+        // Models without metadata are sampled once in their untransformed canvas bounds.
+        const declared = model.internalModel.settings.json && model.internalModel.settings.json.ForkStage;
+        if (!sizing?.pack && !(declared && declared.Chin > declared.HeadTop && declared.HeadTop >= 0)) {
+            let texture;
+            try {
+                const im = model.internalModel, Wm = im.originalWidth, Hm = im.originalHeight;
+                model.update(0);
+                texture = app.renderer.generateTexture(model, { region: new PIXI.Rectangle(0, 0, Wm, Hm), resolution: Math.min(1, 1024 / Math.max(Wm, Hm)) });
+                const canvas = app.renderer.plugins.extract.canvas(texture), ctx = canvas.getContext('2d');
+                const top = galEstimateHeadTop(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+                model.forkStageHeadFrame = { HeadTop: top, Chin: Math.min(1, top + (Hm / Wm < 1.15 ? 0.38 : 0.15)) };
+            } catch (_) {
+                const im = model.internalModel;
+                model.forkStageHeadFrame = { HeadTop: 0, Chin: im.originalHeight / im.originalWidth < 1.15 ? 0.38 : 0.15 };
+            } finally { if (texture) texture.destroy(true); }
+        }
+        model.update(0);
+        model.forkFace = galInitFace(model);
+        model.forkEntry = null;
+        live2dStartIdle(model, () => model.forkEntry?.updateSeconds || 0, idle.galIdleJitter(idle.galIdleSeed(seed)));
+        model.internalModel.on('afterMotionUpdate', () => { const entry = model.forkEntry; if (entry) galApplyStageHead(model.internalModel.coreModel, entry.lookOn ? entry.look : 0, entry.param); });
+        // figure-life (figure-idle.cjs): drift / attention / saccade offsets and the tap flinch, before physics like the head offsets.
+        const idleIds = {};
+        model.internalModel.on('afterMotionUpdate', () => { if (model.forkEntry) applyIdle(model.forkEntry, model, idleIds); });
+        // Lip sync, including silent syllables (zero), wins over motion/expression mouth curves.
+        const lipSyncIds = galLipSyncIds(model.internalModel.settings);
+        model.internalModel.on('beforeModelUpdate', function () {
+            const entry = model.forkEntry;
+            if (!entry) return;
+            const core = model.internalModel.coreModel;
+            if (!entry.reducedMotion) galApplyLipSync(core, lipSyncIds, entry);
+            entry.faceAngles = Object.fromEntries(['ParamAngleX', 'ParamAngleY', 'ParamAngleZ', 'ParamBodyAngleX', 'ParamBodyAngleZ'].map(id => [id, core.getParameterValueById(id)]));
+            // The shy emotion's blush (stage input `blush`, asset-pack-presentation.js): this event follows
+            // expressions/saveParameters, so it never accumulates or overwrites an expression's own blush.
+            const cheek = entry.face.cheek, now = state.clock;
+            entry.blushAmount = galBlushStep(entry.blushAmount || 0, entry.figure && (entry.figure.blush || entry.tapBlush > performance.now() && !entry.figure.speaking) ? 1 : 0, Math.max(0, Math.min(0.1, (now - (entry.blushAt ?? now)) / 1000)), entry.reducedMotion);
+            entry.blushAt = now;
+            if (cheek >= 0 && entry.blushAmount > 0) core.setParameterValueByIndex(cheek, galCheekValue(core.getParameterValueByIndex(cheek), entry.blushAmount, typeof core.getParameterDefaultValue === 'function' ? core.getParameterDefaultValue(cheek) : Math.max(0, core.getParameterMinimumValue(cheek)), core.getParameterMaximumValue(cheek)));
+        });
+    }
+    function load(entry) {
+        if (closed || entry.loading || entry.model || entry.failed || !live.ready) return;
+        const record = claim(entry.url);
+        if (record) { stand(entry, record); return; }
+        entry.loading = true;
+        entries.add(entry);
+        fetchModel(entry.url, entry.figure.figureSizing, entry.figure.key).then(function () {
+            entry.loading = false;
+            if (entry.dead || state.destroyed || closed) return;
+            const record = claim(entry.url);
+            // another figure of the same model took it first: build this one its own
+            if (record) stand(entry, record); else load(entry);
         }, function (error) {
             textures.end();
             entry.loading = false; entry.failed = true;
             if (!entry.dead && !closed) onError(live2dLoadError(error));
         });
+    }
+    // The figure's sizing on this model (the measures are cached per model identity: a built model measured ahead stands
+    // without measuring again). Frozen at entry; candidates never switch a running figure.
+    function calibrate(model, input, url) {
+        let figureSizing = input, figureCandidate;
+        if (input?.source) {
+            const identity = input.source + ':' + input.outfitKey;
+            figureCandidate = input.pack
+                ? (input.anatomy ? null : figureMeasurePackLive2d(model, identity, app.renderer, PIXI))
+                : figureMeasureLive2d(model, input.source);
+            if (input.pack) {
+                // The model's own head sizes it unless its anatomy really knows head and feet (packFigureAnatomy).
+                const canvas = [model.internalModel.originalWidth, model.internalModel.originalHeight];
+                const sized = { ...input, head: input.anatomy && figureKnowsBody(input.anatomy) ? null : figureMeasureLive2dHead(model, identity, headBox) };
+                const anatomy = galCentredAnatomy(packFigureAnatomy(sized, canvas, figureCandidate), canvas, anatomy => figureMeasureLive2dCentre(model, identity, anatomy, headBox));
+                figureSizing = { ...sized, anatomy, metrics: packFigureRecord({ ...sized, anatomy }, canvas, figureCandidate) };
+            }
+        }
+        const bodyX = galBodyX(figureSizing?.metrics, figureCandidate) ?? galBodyX(null, figureMeasureLive2d(model, url)) ?? model.internalModel.originalWidth / 2;
+        return { figureSizing, figureCandidate, bodyX };
+    }
+    // The figure stands a built model.
+    function stand(entry, { model, releaseTextures }) {
+        entries.add(entry);
+        entry.model = model;
+        entry.releaseTextures = releaseTextures;
+        model.forkEntry = entry;
+        Object.assign(entry, calibrate(model, entry.figure.figureSizing, entry.url));
+        // The body's centre in model px (the model canvas is rarely centred on the figure), for the speaker anchor.
+        model.forkBodyX = entry.bodyX;
+        entry.face = model.forkFace;
+        entry.container.addChild(model);
+        entry.mood = null;
+        live2dExpress(entry, entry.figure);
+        commit(entry);
     }
     // afterMotionUpdate, after galApplyStageHead: offsets on top of the motion layers and director head, before physics.
     function applyIdle(entry, model, ids) {
@@ -225,12 +285,16 @@ function renderer(scene) {
         // Lowest priority, and only on a free gesture track: a director or mood gesture always wins.
         if (group && !galBlinkCalm() && layers && !layers.gesture && !layers.pending) Promise.resolve(entry.model.motion(group, Math.floor(Math.random() * motions[group].length), 1)).catch(() => {});
     }
+    // A figure leaving keeps its model for its return (kept, unparented and not updated); a closed scene drops it.
     function release(entry) {
         entries.delete(entry);
         const model = entry.model, releaseTextures = entry.releaseTextures;
         entry.model = null; entry.releaseTextures = null;
-        if (model) model.destroy({ children: true });
-        releaseTextures?.();
+        if (!model) return;
+        model.forkEntry = null;
+        model.parent?.removeChild(model);
+        const record = { model, releaseTextures, url: entry.url };
+        if (closed || state.destroyed || !entry.url) drop(record); else keep(record);
     }
     // The Core comes with the scene (desc.core) or from the user's import (runtime.core()); the runtime loads once.
     function set(desc) {
@@ -248,6 +312,8 @@ function renderer(scene) {
         closed = true; scenes.delete(instance);
         const errors = [];
         for (const entry of [...entries]) try { release(entry); } catch (error) { errors.push(error); }
+        for (const record of [...kept.values()]) try { drop(record); } catch (error) { errors.push(error); }
+        kept.clear();
         try { app.renderer.off('prerender', useContext); live2dDropContext(gl); } catch (error) { errors.push(error); }
         if (errors.length) throw new AggregateError(errors, 'Live2D figure cleanup failed');
     }
