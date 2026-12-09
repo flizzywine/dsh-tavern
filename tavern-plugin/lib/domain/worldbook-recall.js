@@ -1,5 +1,6 @@
 import { isScopedMessages } from './scoped-messages.js'
 import { worldBookChannel } from './worldbook-channel.js'
+import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { hasWorldbookStateReads, worldbookPlacement } from './worldbook-placement.js'
 import { entryRandom, hasWorldbookRandom, renderWorldbookRandom } from './worldbook-random.js'
 import { projectAgentContent } from './runtime-content-projection.js'
@@ -191,16 +192,17 @@ function readRecorder(entries, turn) {
 /** 截取应进入稳定前缀的静态条目正文；含模板、宏或标为 tail 的条目不进稳定前缀。 */
 export function constantWorldBookContext(input = {}) {
   const entries = promptOrder(enabledEntries(input.worldBook).filter(function (entry) {
-    if (isMvuUpdateEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content) || hasWorldbookRandom(entry.content) || hasWorldbookStateReads(entry.content)) return false
+    const content = staticWorldbookContent(entry.content)
+    if (!content.trim() || isMvuUpdateEntry(entry) || isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(content) || hasWorldbookRandom(content) || hasWorldbookStateReads(content)) return false
     const channel = worldBookChannel(entry)
     if (channel === 'tail') return false
     return channel === 'prefix' || entry.constant === true
   }))
   return {
-    context: entries.map(function (entry) { return str(entry.content).trim() }).filter(Boolean).join('\n\n'),
+    context: entries.map(function (entry) { return staticWorldbookContent(entry.content).trim() }).filter(Boolean).join('\n\n'),
     refs: entries.map(function (entry) { return str(entry.ref) }),
     count: entries.length,
-    totalChars: entries.reduce(function (total, entry) { return total + charCount(entry.content) }, 0)
+    totalChars: entries.reduce(function (total, entry) { return total + charCount(staticWorldbookContent(entry.content)) }, 0)
   }
 }
 
@@ -396,7 +398,8 @@ export async function projectWorldBookTemplates(input = {}) {
   }
 }
 
-/** Select non-constant entries within a token budget; retain the existing ten-turn cooldown. */
+/** Select non-constant entries within a token budget. Honors chat.worldBookReads cooldown
+ * only for callers that pass read history (foreground dynamic projection intentionally omits it). */
 export function prepareWorldBookRecall(input = {}) {
   const forced = new Set((input.activationRequests || []).filter(request => request.force).map(request => request.ref))
   const all = allEntries(input.worldBook).filter(entry => (entry.enabled !== false || forced.has(entry.ref)) && str(entry.content).trim() && !isMvuUpdateEntry(entry))

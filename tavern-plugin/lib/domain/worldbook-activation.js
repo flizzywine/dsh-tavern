@@ -1,4 +1,5 @@
 import { worldBookChannel } from './worldbook-channel.js'
+import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { priorityOrder, promptOrder, placementKey } from './worldbook-prompt-order.js'
 
 export { priorityOrder, promptOrder, placementKey }
@@ -235,8 +236,8 @@ function filterGroups(candidates, activated, textFor, random, reject) {
 }
 
 /** ST-style bounded history, keyword conditions, inclusion groups and recursion.
- * No model-based search, no full-text lookup of inactive entries. Timed effects
- * deliberately remain owned by the existing DSH ten-turn cooldown.
+ * No model-based search, no full-text lookup of inactive entries. Callers supply
+ * isCoolingDown when applying DSH's ten-turn cooldown (e.g. static auto-injection).
  */
 export function activateWorldBook(input) {
   const settings = worldBookSettings(input.worldBook)
@@ -347,7 +348,7 @@ export function activateWorldBook(input) {
     }
     if (!settings.recursive) break
     const sources = added.filter(entry => !entry.preventRecursion).map(entry => {
-      const text = str(entry.content)
+      const text = staticWorldbookContent(entry.content)
       return { text, lowerText: text.toLocaleLowerCase(), source: 'recursion', ref: entry.ref }
     }).filter(source => source.text)
     recurse.push(...sources)

@@ -1,5 +1,22 @@
-import { isMvuUpdateEntry } from './worldbook-recall.js'
+import { isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 import { worldBookChannel } from './worldbook-channel.js'
+
+const MACRO_COMMENT_RE = /\{\{\s*[!?~#/>]*\s*\/\/[^{}]*\}\}/g
+
+/** Strip pure ST comment macros (`{{// ...}}` without nested `{{`/`}}`).
+ * Leaves EJS bodies untouched so template literals containing `{{//` stay intact. */
+export function stripWorldbookMacroComments(value) {
+  const text = String(value ?? '')
+  if (!text.includes('{{') || !text.includes('//') || /<%|%>/.test(text)) return text
+  return text.replace(MACRO_COMMENT_RE, '')
+}
+
+/** Static-entry body with pure `{{// ...}}` comments removed; untouched when no comment matched. */
+export function staticWorldbookContent(value) {
+  const raw = String(value ?? '')
+  const stripped = stripWorldbookMacroComments(raw)
+  return stripped === raw ? raw : stripped.trim()
+}
 
 export function hasWorldbookPreprocessingSyntax(entry = {}) {
   return /^@@/m.test(String(entry.content || '')) || /\[(?:GENERATE:|RENDER:|InitialVariables|Preprocessing)|@INJECT/.test(String(entry.content || '') + '\n' + String(entry.comment || entry.title || ''))
@@ -22,13 +39,15 @@ function hasRuntimeLabel(entry) {
 }
 
 /** Conservative, execution-free classification of authoritative worldbook entries.
- * Delimiters inside comments/escapes remain dynamic: host interpretation wins.
+ * Flat `{{// ...}}` comment macros carry no runtime output and are ignored; nested
+ * or EJS delimiters remain dynamic so host interpretation wins.
  * Only simple built-in read macros are dependency tracked. Arbitrary EJS and
  * decorators retain the native request occasion; this is not a purity proof.
  */
 export function classifyWorldbookEntry(entry = {}) {
-  const body = String(entry.content ?? '')
-  const ejs = /<%|%>/.test(body)
+  const rawBody = String(entry.content ?? '')
+  const ejs = /<%|%>/.test(rawBody)
+  const body = ejs ? rawBody : stripWorldbookMacroComments(rawBody)
   const decorators = hasWorldbookPreprocessingSyntax(entry)
   const macros = /\{\{|\}\}/.test(body)
   const program = isMvuUpdateEntry(entry) || hasRuntimeLabel(entry) || /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body)
@@ -62,18 +81,19 @@ export function isIdentityOnlyConstant(entry = {}) {
 
 /** The entry with {{char}}/{{user}} replaced by this game's names, the way the macro engine reads them. */
 export function withIdentityNames(entry, { user, char }) {
-  return { ...entry, content: String(entry.content).replace(/\{\{\s*(char|user)\s*\}\}/gi, (_, name) => name.toLowerCase() === 'char' ? char : user) }
+  return { ...entry, content: staticWorldbookContent(entry.content).replace(/\{\{\s*(char|user)\s*\}\}/gi, (_, name) => name.toLowerCase() === 'char' ? char : user) }
 }
 
 /** Optional static knowledge is searchable; runtime rules retain native delivery. */
 export function isStaticWorldbookSkillEntry(entry = {}) {
-  return entry.enabled !== false && String(entry.content || '').trim() !== '' && classifyWorldbookEntry(entry).kind === 'static-skill'
+  return entry.enabled !== false && staticWorldbookContent(entry.content).trim() !== '' && classifyWorldbookEntry(entry).kind === 'static-skill'
 }
 
 /** Display-only templates can be read on demand. Unknown/effectful code and
  * variable settlement rules retain the original runtime delivery path. */
 export function isWorldbookRuntimeEntry(entry = {}) {
-  const body = String(entry.content ?? '')
+  const rawBody = String(entry.content ?? '')
+  const body = /<%|%>/.test(rawBody) ? rawBody : stripWorldbookMacroComments(rawBody)
   return isMvuUpdateEntry(entry) || hasWorldbookPreprocessingSyntax(entry) ||
     hasRuntimeLabel(entry) ||
     /<script\b|```\s*(?:javascript|js|typescript|ts|ejs)\b/i.test(body) ||

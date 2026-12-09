@@ -2,7 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createWorldbookFileStore, worldbookFileDigest, worldbookFileLabel } from './worldbook-file-store.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
-import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
+import { classifyWorldbookEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { currentVirtualState, eligibleVirtualSourceEntries } from './worldbook-virtual-state.js'
 
 const sourceIdentity = source => source?.kind === 'merged'
@@ -95,7 +95,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
     const snapshots = currentVirtualState(state.chat, visible)
     const entries = visible.flatMap(entry => {
       const type = classifyWorldbookEntry(entry)
-      const content = type.dynamic ? snapshots.entries[entry.ref]?.text : entry.content
+      const content = type.dynamic ? snapshots.entries[entry.ref]?.text : staticWorldbookContent(entry.content)
       return String(content || '').trim() ? [{ ...entry, content,
         category: type.dynamic ? '动态快照' : type.kind === 'static-constant' ? '常驻资料' : '静态资料' }] : []
     }).sort((a, b) => String(a.ref).localeCompare(String(b.ref)))

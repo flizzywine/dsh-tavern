@@ -1,5 +1,6 @@
 import { bm25Scores, buildBm25Index, tokenizeBigram } from './bm25.js'
 import { activateWorldBook, estimateWorldBookTokens, historyScanDepth, worldbookScanMessages, worldBookSettings } from './worldbook-activation.js'
+import { staticWorldbookContent } from './worldbook-entry-classification.js'
 import { worldbookEntryTitle } from './worldbook-entry-title.js'
 import { formatWorldbookTitleHints } from './worldbook-title-hints.js'
 import { virtualEntriesVersion, virtualEntryVersion } from './worldbook-virtual-state.js'
@@ -27,7 +28,7 @@ export function createWorldbookAutoInjection() {
     const cached = corpora.get(version)
     if (cached) return cached
     const index = buildBm25Index(entries.map(entry =>
-      [worldbookEntryTitle(entry), ...(entry.primaryKeys || []), ...(entry.secondaryKeys || []), entry.content].join('\n')))
+      [worldbookEntryTitle(entry), ...(entry.primaryKeys || []), ...(entry.secondaryKeys || []), staticWorldbookContent(entry.content)].join('\n')))
     corpora.set(version, index)
     if (corpora.size > 2) corpora.delete(corpora.keys().next().value)
     return index
@@ -60,7 +61,7 @@ export function createWorldbookAutoInjection() {
       const history = worldbookScanMessages({ ...input, userTextInHistory: true })
         .slice(0, STRATEGY_HISTORY_LIMIT).reverse().map(({ role, text, turn }) => ({ role, text, turn }))
       pluginRefs = await strategy.select({ history, scanText: input.scanText, entries: entries.map((entry, index) => ({
-        ...entry, content: docs[index].content, coolingDown: isCoolingDown(entry)
+        ...entry, content: staticWorldbookContent(docs[index].content), coolingDown: isCoolingDown(entry)
       })) })
     }
     let ranked
@@ -75,7 +76,9 @@ export function createWorldbookAutoInjection() {
     for (const { entry, score } of ranked) {
       if (selected.length >= MAX_ENTRIES) break
       const title = worldbookEntryTitle(entry).slice(0, 120).replaceAll('】', '］')
-      const text = '【世界书 · ' + title + '】\n' + entry.content
+      const body = staticWorldbookContent(entry.content)
+      if (!body.trim()) continue
+      const text = '【世界书 · ' + title + '】\n' + body
       const cost = estimateWorldBookTokens(text) + 2
       if (cost > remainingBudget) continue
       remainingBudget -= cost

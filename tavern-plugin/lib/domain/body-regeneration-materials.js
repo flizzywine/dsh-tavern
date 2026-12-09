@@ -35,7 +35,7 @@ function effectiveCardContext(value, { worldbookPrefix, systemPromptText } = {})
 function virtualEntries(state) {
   const visible = Array.isArray(state?.visibility?.refs) ? new Set(state.visibility.refs) : null
   return Object.entries(object(state?.entries) ? state.entries : {}).flatMap(([ref, entry]) =>
-    (!visible || visible.has(ref)) && entry?.withdrawn !== true && text(entry?.text)
+    (!visible || visible.has(ref)) && entry?.withdrawn !== true && entry?.searchableOnly !== true && text(entry?.text)
       ? [{ ref, text: entry.text }] : [])
 }
 
