@@ -13,7 +13,10 @@ function object(value) {
 }
 
 export function isHostOwnedMvu(script) {
-  return /^mvu$/i.test(str(script && script.name).trim()) || /MagicalAstrogy\/MagVarUpdate/i.test(str(script && script.content))
+  const content = str(script && script.content)
+  return /^mvu$/i.test(str(script && script.name).trim())
+    || /MagicalAstrogy\/MagVarUpdate/i.test(content)
+    || /NLKASHEI\/MVU-offline/i.test(content)
 }
 
 /** Select card-owned scripts that can run beside the Host-owned MVU core. */

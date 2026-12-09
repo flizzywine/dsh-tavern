@@ -19,6 +19,7 @@ import { cardContentDigest } from './play-card-snapshots.js'
 import { applyChatPluginData, validateChatPluginRequest, assertPluginJson } from './tavern-chat-plugin-data.js'
 import {
   appendTavernHelperMessages,
+  deleteTavernHelperMessages,
   lastTavernHelperVariables,
   normalizeMessageId,
   projectTavernHelperContext,
@@ -560,6 +561,46 @@ export function createTavernScriptHostAdapter(options = {}) {
     }
   }
 
+  async function deleteMessages(sessionId, messageIds, expectedLifecycleRevision, eventId) {
+    assertCanCreateMessages(sessionId, eventId)
+    const chat = await resolveChat(sessionId)
+    await assertScriptEnabled(chat)
+    if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
+    let saved = chat, deleted = [], staleResult = null
+    await serializeMutation('script-message-delete:' + sessionId, async () => {
+      const assertCurrent = () => assertCanCreateMessages(sessionId, eventId)
+      const lifecycle = chat.tavernHelperLifecycleRevision ?? 0
+      const metadata = { source: 'tavern-helper.messages.delete', assertCurrent }
+      if (options.updateChat) {
+        let outcome = null
+        const updated = await options.updateChat(chat.id, current => {
+          assertCurrent()
+          if (current.sessionId !== chat.sessionId) throw new Error('聊天绑定已变化，消息未删除')
+          if (!mutationIsCurrent(current, lifecycle) || current.timeline?.branchId !== chat.timeline?.branchId) return
+          outcome = deleteTavernHelperMessages(current, messageIds)
+          if (outcome.worldSelection) metadata.worldSelection = outcome.worldSelection
+          return outcome.deleted.length ? current : undefined
+        }, metadata)
+        if (!updated) throw new Error('聊天已不存在，消息未删除')
+        if (!outcome) { staleResult = staleMutation(updated); return }
+        saved = updated
+        deleted = outcome.deleted
+        return
+      }
+      assertCurrent()
+      const next = { ...chat, messages: [...(chat.messages || [])] }
+      const outcome = deleteTavernHelperMessages(next, messageIds)
+      if (outcome.worldSelection) metadata.worldSelection = outcome.worldSelection
+      if (!outcome.deleted.length) { saved = chat; deleted = []; return }
+      const written = await withConflictFallback(sessionId, lifecycle, async () => await options.writeChat(next, metadata) || next)
+      if (!written.ok) { staleResult = written.stale; return }
+      saved = written.value
+      deleted = outcome.deleted
+    })
+    if (staleResult) return staleResult
+    return { updated: deleted.length > 0, deleted, context: await fullContext(saved) }
+  }
+
   function scriptWorldbookVersion(record) {
     return tavernHelperWorldbookVersion(projectTavernHelperWorldbook({ entries: record.view.entries.filter(e => !e.plugin) }).entries)
   }
@@ -688,6 +729,61 @@ export function createTavernScriptHostAdapter(options = {}) {
   async function loadWorldInfo(sessionId, name) {
     const resolved = await worldbookRecord(sessionId, name, false, undefined, true)
     return { worldInfo: await exportBoundWorldbook(resolved.record) }
+  }
+
+  async function rebindWorldbooks(sessionId, binding, expectedLifecycleRevision, eventId) {
+    settlement.assertEvent(sessionId, eventId)
+    if (settlement.has(str(sessionId))) throw new Error('MVU 结算事务不能重绑世界书')
+    const chat = await resolveChat(sessionId)
+    await assertScriptEnabled(chat)
+    if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
+    if (!chat.cardPath) throw new Error('当前对话未绑定人物卡，无法重绑世界书')
+    if (!options.worldBooks?.setBindings) throw new Error('当前宿主不支持重绑多本世界书')
+
+    const primary = typeof binding?.primary === 'string' ? binding.primary.trim() : ''
+    const additional = Array.isArray(binding?.additional)
+      ? binding.additional.map(v => str(v).trim()).filter(Boolean)
+      : []
+    const requestedNames = [...new Set([primary, ...additional].filter(Boolean))]
+
+    const locators = []
+    const matchedNames = []
+    if (requestedNames.length) {
+      const catalog = typeof options.worldBooks.list === 'function' ? await options.worldBooks.list() : []
+      const allBooks = Array.isArray(catalog) ? catalog : []
+      const card = await options.readCard(chat)
+      const embeddedName = str(card?.character_book?.name || card?.name).trim()
+      for (const name of requestedNames) {
+        const hit = allBooks.find(b => str(b?.name).trim() === name || str(b?.displayName).trim() === name)
+          || allBooks.find(b => str(b?.path).trim() === name || str(b?.cardPath).trim() === name)
+        if (hit) {
+          locators.push(hit.kind === 'embedded' || hit.kind === 'card'
+            ? { kind: 'card', cardPath: hit.cardPath || hit.path }
+            : (hit.path || hit.source))
+          matchedNames.push(str(hit.name || hit.displayName || name).trim())
+        } else if (card?.character_book && (name === embeddedName || name === chat.cardPath)) {
+          locators.push({ kind: 'card', cardPath: chat.cardPath })
+          matchedNames.push(embeddedName || name)
+        } else {
+          throw new Error('找不到要绑定的世界书: ' + name)
+        }
+      }
+    }
+
+    await serializeMutation('script-worldbook-rebind:' + sessionId, async () => {
+      await options.worldBooks.setBindings(chat.cardPath, locators)
+      writtenWorldbooks.delete(str(sessionId))
+    })
+
+    const card = await options.readCard(chat)
+    const record = await options.worldBooks.bound(chat.cardPath, card, chat)
+    const projected = record ? projectTavernHelperWorldbook(record.view) : null
+    return {
+      updated: true,
+      binding: { primary: matchedNames[0] || null, additional: matchedNames.slice(1) },
+      worldbook: projected,
+      context: await fullContext(chat)
+    }
   }
 
   async function saveWorldInfo(sessionId, name, worldInfo, expectedWorldInfo) {
@@ -951,8 +1047,8 @@ export function createTavernScriptHostAdapter(options = {}) {
         } : undefined
       })
     },
-    updatePrompts, updateVariables, updateMessages, createMessages,
-    getWorldbook, replaceWorldbook, patchWorldbook,
+    updatePrompts, updateVariables, updateMessages, createMessages, deleteMessages,
+    getWorldbook, replaceWorldbook, patchWorldbook, rebindWorldbooks,
     readFullPromptTemplateState, saveFullPromptTemplateState,
     saveFullPromptTemplateSettings, readGlobalPromptTemplateSettings, saveGlobalPromptTemplateSettings,
     saveFullPromptTemplateGlobals, saveExtensionSettings, saveChatData,

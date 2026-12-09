@@ -252,10 +252,10 @@ test('unavailable privileged/history operations return documented fallback shape
   assert.equal(result.ok, false)
   assert.equal(result.status, 501)
   assert.equal((await result.json()).success, false)
-  await w.deleteChatMessages([0]); await w.rotateChatMessages(0, 1, 2)
+  await w.rotateChatMessages(0, 1, 2)
   assert.equal(run.calls().length, 0)
   assert.equal(w.getChatMessages(0)[0].message, 'Opening')
-  assert.equal(w.__dshTavernHelperCompatibility.modes.deleteChatMessages, 'unsupported')
+  assert.equal(w.__dshTavernHelperCompatibility.modes.rotateChatMessages, 'unsupported')
 })
 
 test('character, persona, preset and script management support updater callbacks and deletion', async () => {
