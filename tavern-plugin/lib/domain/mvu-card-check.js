@@ -11,7 +11,11 @@ const object = value => value !== null && typeof value === 'object' && !Array.is
 const commentOf = entry => String(entry?.comment || entry?.name || '')
 
 function parseState(text) {
-  const body = String(text).replace(/^\s*```[^\n]*\n|\n```\s*$/g, '').trim()
+  let body = String(text ?? '').trim()
+  body = body.replace(/^\s*```[^\n]*\r?\n([\s\S]*?)\r?\n```\s*$/, '$1').trim()
+  const tagged = /^\s*<initvar\b[^>]*>([\s\S]*?)<\/initvar>\s*$/i.exec(body)
+  if (tagged) body = tagged[1].trim()
+  body = body.replace(/^\s*```[^\n]*\r?\n([\s\S]*?)\r?\n```\s*$/, '$1').trim()
   try { return { value: JSON.parse(body) } } catch (json) {
     try { return { value: parseYaml(body) } } catch { return { error: json.message } }
   }

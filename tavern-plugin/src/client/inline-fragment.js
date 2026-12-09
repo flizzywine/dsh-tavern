@@ -4,15 +4,26 @@ function parseTavernInlineFragment(content, doc) {
     if (!doc?.createElement || /<!doctype|<\/?(?:html|head|body)\b/i.test(content)) return null;
     const template = doc.createElement('template');
     template.innerHTML = String(content);
-    const allowed = new Set(['DIV','SPAN','P','IMG','BR','HR','B','STRONG','I','EM','U','S','SMALL','SUB','SUP','BLOCKQUOTE','PRE','CODE','UL','OL','LI','DL','DT','DD','TABLE','THEAD','TBODY','TFOOT','TR','TD','TH','CAPTION','COLGROUP','COL','H1','H2','H3','H4','H5','H6','A','DETAILS','SUMMARY','SECTION','ARTICLE','FIGURE','FIGCAPTION']);
+    const allowed = new Set([
+        'DIV','SPAN','P','IMG','BR','HR','B','STRONG','I','EM','U','S','SMALL','SUB','SUP',
+        'BLOCKQUOTE','PRE','CODE','UL','OL','LI','DL','DT','DD','TABLE','THEAD','TBODY','TFOOT',
+        'TR','TD','TH','CAPTION','COLGROUP','COL','H1','H2','H3','H4','H5','H6','A','DETAILS',
+        'SUMMARY','SECTION','ARTICLE','FIGURE','FIGCAPTION','NAV','HEADER','FOOTER','MAIN','ASIDE',
+        'TIME','MARK','ABBR','CITE','Q','KBD','SAMP','VAR','WBR','INS','DEL',
+        'BUTTON','LABEL','INPUT','SELECT','OPTION','OPTGROUP','TEXTAREA','FIELDSET','LEGEND',
+        'METER','PROGRESS','OUTPUT',
+        'SVG','G','PATH','CIRCLE','ELLIPSE','RECT','LINE','POLYLINE','POLYGON','DEFS',
+        'LINEARGRADIENT','RADIALGRADIENT','STOP','TITLE','DESC','SYMBOL','USE'
+    ]);
     for (const node of template.content.querySelectorAll('*')) {
-        if (!allowed.has(node.tagName)) return null;
+        const tag = String(node.tagName || '').toUpperCase();
+        if (!allowed.has(tag)) return null;
         for (const attr of node.attributes) {
             const name = attr.name.toLowerCase();
-            if (name.startsWith('on') || name === 'srcdoc' || name === 'is') return null;
+            if (name.startsWith('on') || name === 'srcdoc' || name === 'is' || name === 'formaction') return null;
             if (['href','src','xlink:href'].includes(name)) {
                 const value = attr.value.replace(/[\u0000-\u0020]/g, '');
-                if (/^(?:javascript|vbscript):/i.test(value) || (/^data:/i.test(value) && !(node.tagName === 'IMG' && name === 'src' && /^data:image\//i.test(value)))) return null;
+                if (/^(?:javascript|vbscript):/i.test(value) || (/^data:/i.test(value) && !(tag === 'IMG' && name === 'src' && /^data:image\//i.test(value)))) return null;
             }
         }
     }

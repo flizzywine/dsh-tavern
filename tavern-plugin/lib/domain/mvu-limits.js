@@ -108,7 +108,11 @@ function initialValues(data) {
   const sources = block ? [block[1]] : entries.filter(entry => /^\s*\[initvar\]/i.test(String(entry?.comment || entry?.name || ''))).map(entry => String(entry.content || ''))
   let state = {}
   for (const source of sources) {
-    const text = source.replace(/^\s*```[^\n]*\n|\n```\s*$/g, '').trim()
+    let text = source.trim()
+    text = text.replace(/^\s*```[^\n]*\r?\n([\s\S]*?)\r?\n```\s*$/, '$1').trim()
+    const tagged = /^\s*<initvar\b[^>]*>([\s\S]*?)<\/initvar>\s*$/i.exec(text)
+    if (tagged) text = tagged[1].trim()
+    text = text.replace(/^\s*```[^\n]*\r?\n([\s\S]*?)\r?\n```\s*$/, '$1').trim()
     if (!text || text.includes('<%')) continue
     try { const parsed = parseYaml(text, { maxAliasCount: 50 }); if (object(parsed)) state = { ...state, ...parsed } } catch { /* the card check reports it */ }
   }
