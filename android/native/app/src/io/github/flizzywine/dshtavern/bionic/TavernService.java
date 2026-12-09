@@ -14,7 +14,10 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.content.res.AssetFileDescriptor;
 import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
 import android.net.ProxyInfo;
+import java.net.InetAddress;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
@@ -934,6 +937,34 @@ public final class TavernService extends Service {
         }
     }
 
+    private void syncResolvConf() {
+        List<String> servers = new ArrayList<>();
+        try {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            Network net = cm != null ? cm.getActiveNetwork() : null;
+            LinkProperties lp = net != null ? cm.getLinkProperties(net) : null;
+            if (lp != null) {
+                for (InetAddress addr : lp.getDnsServers()) {
+                    String host = addr != null ? addr.getHostAddress() : null;
+                    if (host != null && !host.isEmpty() && !servers.contains(host)) servers.add(host);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (!servers.contains("8.8.8.8")) servers.add("8.8.8.8");
+        if (!servers.contains("1.1.1.1")) servers.add("1.1.1.1");
+        StringBuilder sb = new StringBuilder();
+        for (String s : servers) sb.append("nameserver ").append(s).append('\n');
+        File out = new File(getDataDir(), "r");
+        File tmp = new File(getDataDir(), "r.tmp");
+        try {
+            Files.write(tmp.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(out)) Files.write(out.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            log("写入 glibc resolv.conf 失败：" + e.getMessage());
+        }
+    }
+
     private void baseEnvironment(Map<String, String> env) throws IOException {
         File home = new File(root, "home");
         File dsh = new File(home, ".dsh-tavern");
@@ -953,6 +984,20 @@ public final class TavernService extends Service {
         env.put("NODE_OPTIONS", "--use-bundled-ca");
         // 整体分发：更新由启动页负责，酒馆里的更新器只做检查。
         env.put("DSH_TAVERN_UPDATE_CHANNEL", "apk");
+        String nativeDir = getApplicationInfo().nativeLibraryDir;
+        File agyLoader = new File(nativeDir, "libgld.so");
+        File agyBin = new File(nativeDir, "libagy_bin.so");
+        if (agyLoader.isFile() && agyBin.isFile()) {
+            syncResolvConf();
+            env.put("DSH_AGY_BIN", agyBin.getPath());
+            env.put("DSH_ANDROID_AGY_LOADER", agyLoader.getPath());
+            env.put("DSH_ANDROID_AGY_BIN", agyBin.getPath());
+            File ca = new File(root, "usr/lib/dsh-android/cacert.pem");
+            if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
+            // 移动端默认短进程 -p 与关闭后台自动预热，降低低内存机型杀后台风险。
+            env.put("DSH_AGY_TRANSPORT", "cli");
+            env.put("DSH_AGY_AUTO_WARMUP", "0");
+        }
         String proxy = systemProxy();
         if (proxy != null) {
             env.put("HTTP_PROXY", proxy);

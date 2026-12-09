@@ -18,21 +18,35 @@ PKG=io.github.flizzywine.dshtavern.bionic
 DEVICE_ROOT=/data/user/0/$PKG/files/t
 VERSION_CODE=${VERSION_CODE:-5}
 VERSION_NAME=${VERSION_NAME:-0.5.0-proto+$(git -C "$REPO" rev-parse --short HEAD)}
+WITH_AGY=${WITH_AGY:-0}
+if [ -z "${APK_ABIS:-}" ]; then
+  if [ "$WITH_AGY" = 1 ]; then APK_ABIS="aarch64:arm64-v8a"; else APK_ABIS="aarch64:arm64-v8a x86_64:x86_64"; fi
+fi
 TERMUX=$REPO/output/native-proto
 mkdir -p "$OUT"
 
-# 1) Termux 的 node（每个 ABI 一份），改名进 jniLibs
+# 1) Termux 的 node（每个 ABI 一份），改名进 jniLibs；WITH_AGY=1 时同步打入 glibc + agy
 rm -rf "$OUT/jniLibs"
-for pair in aarch64:arm64-v8a x86_64:x86_64; do
+for pair in $APK_ABIS; do
   arch=${pair%%:*}; abi=${pair#*:}
   [ -x "$TERMUX/termux-$arch/usr/bin/node" ] || python3 "$HERE/fetch-termux-node.py" --arch "$arch" --out "$TERMUX/termux-$arch"
   python3 "$HERE/pack-jnilibs.py" "$TERMUX/termux-$arch/usr" "$OUT/jniLibs/$abi" >/dev/null
+  if [ "$WITH_AGY" = 1 ]; then
+    LOCAL_AGY_ARG=()
+    if [ "$arch" = "x86_64" ] && [ -n "${LOCAL_AGY_X86_64:-}" ]; then
+      LOCAL_AGY_ARG=(--local-agy "$LOCAL_AGY_X86_64")
+    elif [ "$arch" = "aarch64" ] && [ -n "${LOCAL_AGY_AARCH64:-}" ]; then
+      LOCAL_AGY_ARG=(--local-agy "$LOCAL_AGY_AARCH64")
+    fi
+    python3 "$HERE/fetch-agy.py" --arch "$arch" --cache "$TERMUX/agy-cache" --out "$OUT/jniLibs/$abi" \
+      --resolv-path "/data/data/$PKG/r" "${LOCAL_AGY_ARG[@]}"
+  fi
 done
 
 # 2) 载荷：DSH 运行时 + profile + 源码，路径改写到应用数据目录
 # REUSE_PAYLOAD=1：只改了 Java/清单时跳过最慢的这一步。
 if [ "${REUSE_PAYLOAD:-0}" = 1 ] && [ -f "$OUT/payload/payload.tar.gz" ]; then echo "复用已有载荷"; else
-PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT=${PAYLOAD_MOBILE_LAYOUT:-$REPO/node_modules/dsh-web-mobile} bash "$HERE/stage-payload.sh" "$TERMUX/termux-x86_64/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
+WITH_AGY="$WITH_AGY" PAYLOAD_SKIP_NATIVE=1 PAYLOAD_MOBILE_LAYOUT=${PAYLOAD_MOBILE_LAYOUT:-$REPO/node_modules/dsh-web-mobile} bash "$HERE/stage-payload.sh" "$TERMUX/termux-x86_64/usr" "$SRC" "$DSH_HOME" "$OUT/payload" "$DEVICE_ROOT"
 fi
 
 # 3) Java → dex
@@ -70,16 +84,18 @@ PY
 
 # 5) 对齐 + 签名（默认调试签名；RELEASE=1 用发布密钥）
 "$BT/zipalign" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+APK_SUFFIX=""
+[ "$WITH_AGY" = 1 ] && APK_SUFFIX="-agy"
 if [ "${RELEASE:-0}" = 1 ]; then
   : "${RELEASE_KEYSTORE:?缺少 RELEASE_KEYSTORE}" "${RELEASE_KEY_ALIAS:?缺少 RELEASE_KEY_ALIAS}" "${RELEASE_KEY_PASS_FILE:?缺少 RELEASE_KEY_PASS_FILE}"
-  APK="$OUT/dsh-tavern-beta-$VERSION_NAME.apk"
+  APK="$OUT/dsh-tavern-beta-$VERSION_NAME$APK_SUFFIX.apk"
   # 密钥口令默认与密钥库口令相同（同一个文件给两次，apksigner 会按两行去读）。
   "$BT/apksigner" sign --ks "$RELEASE_KEYSTORE" --ks-pass "file:$RELEASE_KEY_PASS_FILE" \
     --ks-key-alias "$RELEASE_KEY_ALIAS" --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
   "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
 else
   KS=${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
-  APK="$OUT/dsh-tavern-bionic-debug.apk"
+  APK="$OUT/dsh-tavern-bionic$APK_SUFFIX-debug.apk"
   "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$APK" "$OUT/aligned.apk"
 fi
 rm -f "$OUT/unsigned.apk" "$OUT/aligned.apk" "$OUT/base.apk" "$APK.idsig" "$OUT/res.zip"
