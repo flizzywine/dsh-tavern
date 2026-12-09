@@ -22,6 +22,22 @@ function assertImage(image, label = 'image') {
 }
 function blankImage(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) } }
 
+export function cropImage(image, x, y, width, height) {
+  assertImage(image)
+  const out = blankImage(width, height)
+  for (let row = 0; row < height; row++) {
+    const sy = y + row
+    if (sy < 0 || sy >= image.height) continue
+    for (let col = 0; col < width; col++) {
+      const sx = x + col
+      if (sx < 0 || sx >= image.width) continue
+      const s = (sy * image.width + sx) * 4, d = (row * width + col) * 4
+      out.data[d] = image.data[s]; out.data[d + 1] = image.data[s + 1]; out.data[d + 2] = image.data[s + 2]; out.data[d + 3] = image.data[s + 3]
+    }
+  }
+  return out
+}
+
 // Separable tent filter on premultiplied alpha: an area filter when shrinking, bilinear when growing.
 function resampleAxis(src, sw, sh, dw, horizontal, kernel) {
   const n = horizontal ? sw : sh, lines = horizontal ? sh : sw, out = new Float32Array((horizontal ? dw * sh : sw * dw) * 4)
