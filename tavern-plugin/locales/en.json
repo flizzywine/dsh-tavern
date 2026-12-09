@@ -6565,6 +6565,7 @@
   "pluginExtensions.c2c49c1e": "registerStageSettings needs a title of 1–12 characters",
   "pluginExtensions.3719aa5d": "registerStageSettings needs a render function",
   "pluginExtensions.76378297": "Stage settings page {p0} is already registered",
+  "stageConfigScreen.a58c7bba": "⚠ This settings page failed to load",
   "pluginExtensions.157c0b7e": "Status section {p0} registered",
   "pluginExtensions.16608d95": "registerScriptReaderExtension id may only contain lowercase letters, digits, dots, underscores, and hyphens",
   "pluginExtensions.178b8dde": "Enlarge illustration",
