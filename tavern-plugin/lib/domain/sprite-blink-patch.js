@@ -20,8 +20,21 @@ function assertImage(image, label = 'image') {
     throw new Error(label + ': expected RGBA {width,height,data}')
   return image
 }
-function blankImage(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) } }
+export function blankImage(width, height) { return { width, height, data: new Uint8ClampedArray(width * height * 4) } }
 
+// The generator only emits fixed sizes. Pad (transparent, centred) to the nearest supported aspect.
+export function blinkReferenceLayout(width, height) {
+  const ratio = width / height
+  const [ow, oh] = OUTPUT_SIZES.reduce((best, size) => Math.abs(Math.log(size[0] / size[1] / ratio)) < Math.abs(Math.log(best[0] / best[1] / ratio)) ? size : best)
+  const paddedWidth = Math.max(width, Math.round(height * ow / oh)), paddedHeight = Math.max(height, Math.round(width * oh / ow))
+  return { size: ow + 'x' + oh, output: [ow, oh], padded: [paddedWidth, paddedHeight], offset: [Math.floor((paddedWidth - width) / 2), Math.floor((paddedHeight - height) / 2)] }
+}
+export function padImage(image, layout) {
+  assertImage(image)
+  const [w, h] = layout.padded, [ox, oy] = layout.offset, out = blankImage(w, h)
+  for (let y = 0; y < image.height; y++) out.data.set(image.data.subarray(y * image.width * 4, (y + 1) * image.width * 4), ((y + oy) * w + ox) * 4)
+  return out
+}
 export function cropImage(image, x, y, width, height) {
   assertImage(image)
   const out = blankImage(width, height)
