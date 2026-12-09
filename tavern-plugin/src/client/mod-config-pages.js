@@ -1,6 +1,5 @@
 // the settings pages of the first-party mods on the two-layer config model (全局 / 本卡, each value 自动 / 固定 / 引用 / 公式).
-// They replace the generic pack-editor page (ModDetail picks them by mod ID). 物品 is no longer a mod: its page (StageItemsPage,
-// at the end) is a built-in capability page. Every write goes through useModConfig (getModConfig / setModConfig /
+// They replace the generic pack-editor page (ModDetail picks them by mod ID). Every write goes through useModConfig (getModConfig / setModConfig /
 // clearModConfig / uploadModConfigFile); thumbnails of uploaded files through readModConfigFile.
 const cfgOwn = (layer, key) => !!layer && Object.prototype.hasOwnProperty.call(layer, key);
 function cfgResolved(config, key) { const r = config.data && config.data.resolved && config.data.resolved[key]; return r && !r.error ? r : null; }

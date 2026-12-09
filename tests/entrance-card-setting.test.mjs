@@ -23,7 +23,7 @@ test('the card choice alone plays an entrance: none by default, explicit null is
   // the retired switches never gate it: a stored card switch is dropped on validation, the global one on read.
   const stage={defaultEntrance:ref,switches:{entrance:'off'}}
   validateCardStage(stage)
-  assert.deepEqual(stage.switches,{})
+  assert.equal(stage.switches,undefined,'the emptied layer goes away')
   assert.deepEqual(selectStageEntrance({...card([A]),stage},packs,{...engine,stageToggles:{...engine.stageToggles,entrance:false}}).ref,ref)
   assert.equal(selectStageEntrance(card([B]),packs,engine),null)
   assert.doesNotThrow(()=>validateAssetEngineSettings(engine))

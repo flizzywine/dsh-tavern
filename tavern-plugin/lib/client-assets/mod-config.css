@@ -163,25 +163,11 @@ button.fork-cfg-hotspot:disabled { cursor: default; filter: none; }
 .ap-ui .fork-mod-entries-list.ap-items { display: grid; flex: none; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 2px 12px; overflow: visible; margin: 2px -10px 0 -6px; padding: 0; }
 .fork-mod-entries-pack + .fork-mod-entries-pack { margin-top: 10px; }
 .fork-mod-entries-pack-name { margin: 4px 0 2px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
-/* ---- 物品 (items core, mod-config-pages.js StageItemsPage): 背包 field rows, the inventory by tag ---- */
-.fork-items-fields { --fork-inline-label-w: 5em; }
-/* The tag chips wrap (no sideways-only strip, R22); a long tag path is cut with an ellipsis, its full text in the tooltip. */
-.fork-items-tags { margin: 2px 0 8px; }
-.fork-items-tag-name, .ap-tag-icon-name { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fork-items-bag-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 12px; margin: 0; padding: 0; list-style: none; }
-.fork-items-bag-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 40px; padding: 2px 4px; border-radius: var(--fork-radius); }
-/* No picture (no own image, no tag icon): the name's first character in a quiet tile, so names stay in one column. */
-.fork-items-bag-art.is-text { display: grid; place-items: center; background: var(--fork-hover); color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
-.fork-items-bag-art { display: block; flex: none; width: 34px; height: 34px; overflow: hidden; border-radius: var(--fork-radius); }
-.fork-items-bag-art img { display: block; width: 100%; height: 100%; object-fit: contain; }
-.fork-items-bag-name { flex: 1 1 auto; min-width: 0; overflow: hidden; color: var(--fork-ink); font-size: var(--fork-fs-body); text-overflow: ellipsis; white-space: nowrap; }
-.fork-items-bag-owner { flex: none; max-width: 8em; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); text-overflow: ellipsis; white-space: nowrap; }
-.fork-items-bag-count { flex: none; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
-@media (max-width: 720px) { .fork-items-bag-row { min-height: 44px; } }
+.ap-tag-icon-name { min-width: 0; max-width: 16em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* 素材包 ⋯ › 标签图标 (asset-pack-ui.js TagIconsSheet): the chips of the old 分类 editor, the chosen one's rows below. */
 .ap-tag-icons { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; min-width: 0; padding: 12px 0 4px; }
 .ap-tag-icon-fields { margin-top: 10px; }
-@media (max-width: 720px) { .ap-ui button.ap-mod-chip.ap-tag-icon-chip, .ap-ui button.ap-mod-chip.fork-items-tag { min-height: 36px; } }
+@media (max-width: 720px) { .ap-ui button.ap-mod-chip.ap-tag-icon-chip { min-height: 36px; } }
 .fork-phone-contacts .fork-cfg-pop-body { gap: 2px; }
 .fork-phone-contact { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .fork-phone-contact .fork-cfg-thumb.is-round { width: 32px; height: 32px; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); }
