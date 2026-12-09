@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 import { createForegroundOrchestrationStrategies } from '../tavern-plugin/lib/domain/foreground-orchestration-strategies.js'
 import {
   checkCleanPlayRequestInvariants,
+  frozenHistoryProse,
   hasUnloadedChatRows,
   isUnloadedChatRow,
   projectChatBackedPlayMessages,
   projectChatHistoryMessages,
   resolveHistoryCompactionBoundary
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { projectOpeningGreeting } from '../tavern-plugin/lib/domain/opening-greeting.js'
 import { cardSystemPromptText } from '../tavern-plugin/lib/domain/card-system-prompt.js'
 import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import {
@@ -1016,4 +1018,63 @@ test('前台投影去重与固定前缀一致的 card_system_update，同时保�
     })
     assert.equal(withMismatch.filter(m => m.source?.form === 'card-system-prompt-update').length, 1)
   }
+})
+
+test('开场白与普通楼层回放优先使用经 promptOnly 正则投影后的 text（#1804）', () => {
+  const extensions = {
+    regexScripts: [
+      {
+        id: 'hide-mvu-status',
+        name: '隐藏模型历史中的状态入口',
+        findRegex: '/\\n*<mvu-status\\s*\\/>/g',
+        replaceString: '',
+        placement: [2],
+        enabled: true,
+        markdownOnly: false,
+        promptOnly: true,
+        runOnEdit: false
+      }
+    ]
+  }
+  const opening = projectOpeningGreeting({
+    card: { name: '测试角色' },
+    choices: [{ id: 'primary', text: '雨夜的咖啡馆灯光昏黄。\n\n<mvu-status/>' }],
+    openingId: 'primary',
+    macroState: {},
+    extensions,
+    usesMvu: true,
+    timestamp: 1000
+  })
+
+  assert.ok(opening.row)
+  assert.equal(opening.row.projectionText.includes('<mvu-status/>'), true, 'projectionText 保留正则前文本')
+  assert.equal(opening.row.text.includes('<mvu-status/>'), false, 'text 已过 promptOnly 正则')
+  assert.equal(frozenHistoryProse(opening.row), opening.row.text)
+
+  const history = projectChatHistoryMessages({
+    chat: {
+      id: 'chat-opening-regex',
+      mode: 'story',
+      messages: [
+        opening.row,
+        { role: 'user', turn: 2, messageUid: 'u1', text: '我推开门。' },
+        {
+          role: 'assistant',
+          turn: 2,
+          messageUid: 'a1',
+          sourceText: '门铃清脆地响了一声。\n\n<mvu-status/>',
+          projectionText: '门铃清脆地响了一声。\n\n<mvu-status/>',
+          text: '门铃清脆地响了一声。'
+        }
+      ]
+    },
+    session: makeFakeSession(),
+    currentTurn: 3
+  })
+
+  assert.equal(history.length, 3)
+  assert.equal(history[0].content[0].text.includes('<mvu-status/>'), false, '开场白回放不应包含已被 promptOnly 正则隐藏的 <mvu-status/>')
+  assert.equal(history[0].content[0].text, '雨夜的咖啡馆灯光昏黄。')
+  assert.equal(history[2].content[0].text.includes('<mvu-status/>'), false, '普通回复回放同样应使用已过 promptOnly 正则的 text')
+  assert.equal(history[2].content[0].text, '门铃清脆地响了一声。')
 })

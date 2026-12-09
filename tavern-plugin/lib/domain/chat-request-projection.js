@@ -79,17 +79,15 @@ function isTransientTombstone(message) {
 
 /**
  * 读取历史楼层冻结的模型视角正文，不重新执行历史宏或正则。
- * 与 body-regeneration-materials.js 的 frozenProse 语义保持一致。
+ * 优先使用写入时已经过提示词正则（promptOnly）投影的 row.text（开场白与普通回合语义一致）；
+ * 仅在缺失 text 时回退到 projectionText / swipes / sourceText。
  */
 export function frozenHistoryProse(row) {
   if (!row || typeof row !== 'object') return ''
-  if (row.role === 'user' && row.bodyEdit?.role === 'user') return str(row.text)
-  if ((row.bodyHostRegexApplied === true || row.bodyPluginProjection === true) && typeof row.text === 'string') {
-    return row.text
-  }
+  if (typeof row.text === 'string') return row.text
   if (typeof row.projectionText === 'string') return row.projectionText
   const selected = Math.max(0, Number(row.swipeId) || 0)
-  const source = row.swipes?.[selected] ?? row.sourceText ?? row.text
+  const source = row.swipes?.[selected] ?? row.sourceText
   return typeof source === 'string' ? source : ''
 }
 
