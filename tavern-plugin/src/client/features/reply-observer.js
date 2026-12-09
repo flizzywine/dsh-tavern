@@ -173,6 +173,21 @@
 				// The dedicated game page covers the whole window: full screen on the Windows Desktop while open (inline-field.js),
 				// so the native caption buttons do not cover the game's top-right controls.
 				if (typeof useWindowFullscreen === "function") useWindowFullscreen(pageVisible);
+				// Esc returns to the tavern (ui-design R6) unless something inside the game took it first; focus moves into the page
+				// when it opens and back to 「返回游戏页面」 when it closes. On window, so every document-level Esc (the popup stack,
+				// installed lazily with its first popup) runs first.
+				React.useEffect(function () {
+					if (!pageVisible) return undefined;
+					function onKeyDown(event) {
+						if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+						event.preventDefault();
+						setPageOpen(false);
+					}
+					window.addEventListener('keydown', onKeyDown);
+					return function () { window.removeEventListener('keydown', onKeyDown); };
+				}, [pageVisible]);
+				const focusPage = React.useCallback(function (node) { if (node && !node.contains(document.activeElement)) node.focus({ preventScroll: true }); }, []);
+				const focusReturn = React.useCallback(function (node) { if (node) node.focus({ preventScroll: true }); }, []);
 				if (leasing || autoStart) return null;
 				if (!snapshot && !modes.length && !error) return null;
                 if (props.pageHost && !pageRenderer?.page) return null;
@@ -190,10 +205,10 @@
 						renderer ? h(tavernPluginBoundary(), { owner: renderer.owner, fallback: h('p', null, (globalThis.__dshTavernT?.("replyObserver.225da1f8") ?? "玩法界面出错，请恢复插件")) },
 							h(renderer.render, renderProps)) : h('p', null, (globalThis.__dshTavernT?.("replyObserver.d1595caa") ?? "请加载对应的玩法界面插件"))) : null);
                 if (!props.pageHost) return surface;
-                if (!pageOpen) return h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
-                return ReactDOM.createPortal(h('div', { className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
-                    h('style', null, '.dsh-tavern-game-page>.page-nav{display:flex;align-items:center;justify-content:space-between;padding:6px 14px;border-bottom:1px solid var(--fork-hairline);font-family:inherit;font-size:var(--fork-fs-meta);flex-shrink:0}.dsh-tavern-game-page button{cursor:pointer}.dsh-tavern-game-page>.dsh-tavern-game-mode{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden}.dsh-tavern-game-page>.dsh-tavern-game-mode>.dsh-tavern-game-page-content{flex:1;min-height:0;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}'),
-                    h('nav', { className: 'page-nav' }, h('strong', null, (globalThis.__dshTavernT?.("replyObserver.33cfcef0") ?? "DSH Tavern · 游戏")), h('button', { className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, (globalThis.__dshTavernT?.("replyObserver.9d166867") ?? "返回酒馆"))), surface), document.body);
+                if (!pageOpen) return h('button', { type: 'button', ref: focusReturn, className: 'dsh-tavern-btn', onClick: function () { setPageOpen(true); } }, (globalThis.__dshTavernT?.("replyObserver.da6efb55") ?? "返回游戏页面"));
+                return ReactDOM.createPortal(h('div', { ref: focusPage, tabIndex: -1, className: 'dsh-tavern-game-page', role: 'dialog', 'aria-modal': 'true', 'aria-label': (globalThis.__dshTavernT?.("replyObserver.ef0326c3") ?? "专属游玩页面"), style: { position: 'fixed', inset: 0, zIndex: 10000, background: 'var(--fork-surface)', color: 'var(--fork-ink)', display: 'flex', flexDirection: 'column', overflow: 'hidden' } },
+                    h('style', null, '.dsh-tavern-game-page:focus{outline:none}.dsh-tavern-game-page>.page-nav{display:flex;align-items:center;justify-content:space-between;padding:6px 14px;border-bottom:1px solid var(--fork-hairline);font-family:inherit;font-size:var(--fork-fs-meta);flex-shrink:0}.dsh-tavern-game-page button{cursor:pointer}.dsh-tavern-game-page>.dsh-tavern-game-mode{flex:1;min-height:0;width:100%;max-width:none;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden}.dsh-tavern-game-page>.dsh-tavern-game-mode>.dsh-tavern-game-page-content{flex:1;min-height:0;width:100%;height:100%;display:flex;flex-direction:column;overflow:hidden}'),
+                    h('nav', { className: 'page-nav' }, h('strong', null, (globalThis.__dshTavernT?.("replyObserver.33cfcef0") ?? "DSH Tavern · 游戏")), h('button', { type: 'button', className: 'dsh-tavern-btn', onClick: function () { setPageOpen(false); } }, (globalThis.__dshTavernT?.("replyObserver.9d166867") ?? "返回酒馆"))), surface), document.body);
 
 			}
 
