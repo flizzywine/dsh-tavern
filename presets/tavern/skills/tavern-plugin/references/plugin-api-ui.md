@@ -48,7 +48,7 @@ ctx.tavernUi.registerGameModeView({
 
 **`scene(props)` → `StageScene | null`**
 
-`props` 与 `render` 相同（`gameId`、`data`、`revision`、`busy`、`paused`、`error`、`resume`、`advance`、`page`、`foreground`），另加 `GameControls`。
+`props` 与 `render` 相同（`gameId`、`data`、`revision`、`busy`、`paused`、`error`、`resume`、`advance`、`invalidate`、`page`、`foreground`），另加 `GameControls`。`invalidate()`：场景或页面还读了插件自己的状态（选中的座位、打开的面板等，不在玩法数据里）时，状态变了就调用它，宿主为这一局重新求值 `scene` 与页面，同一个注册、借用不中断；不要为此注销再注册视图。这一局的页面已不在时调用不起作用。
 
 ```js
 {
