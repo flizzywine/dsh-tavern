@@ -82,6 +82,26 @@ body {
   color: #0f1115;
 }
 
+/* ==== layer scale: the one place z-index values for dialogs, menus and tips are chosen (ui-design.md §三.16 弹层层级) ====
+   Tiers, low to high. Inside a tier a layer opened later sits above (DOM order: every portal is appended to <body>);
+   a menu left open under a dialog opened from it drops to --fk-z-host-pop (the rule next to `.ap-popover.is-floating`).
+   New dialogs / menus take a tier here and never write a number >= 1000 elsewhere (tests/fork-ui-standard.test.mjs). */
+:root {
+  --fk-z-host-panel: 1000;  /* host: docked panels (BGM) */
+  --fk-z-host-menu: 2100;   /* host: turn menu, theme menu */
+  --fk-z-host-modal: 2140;  /* host: modal backdrop */
+  --fk-z-host-dialog: 2150; /* host: dialog backdrop */
+  --fk-z-host-pop: 2200;    /* host popovers; a pick left open under a panel dialog */
+  --fk-z-host-tip: 2210;    /* host (?) tips */
+  --fk-z-dialog: 10000;     /* panel dialogs (Modal, CatSheet) */
+  --fk-z-confirm: 10002;    /* confirmations: always over the dialog they came from */
+  --fk-z-menu: 10010;       /* panel menus and picks (floating Popover) */
+  --fk-z-tip: 10011;        /* (?) tips */
+  --fk-z-cfg-pop: 10012;    /* mod-config popover */
+  --fk-z-cfg-drop: 10013;   /* mod-config dropdown inside it */
+  --fk-z-inline: 10020;     /* InlineField floating menus */
+  --fk-z-viewer: 10050;     /* image viewer: above everything of the panel */
+}
 /* The window's own top band, which a layer covering the window keeps its controls out of: the Windows Desktop draws its
    native minimise / maximise / close over the top --dsh-windows-titlebar-height, above any page layer (hidden in full
    screen); a phone has its notch. */
@@ -421,7 +441,7 @@ body.dsh-tavern-shell-active [data-turn-tail] [data-slot="conversation.chat.assi
 }
 .dsh-tavern-question-tags .dsh-tavern-question-tag { margin-right: 0; vertical-align: 0; }
 .dsh-tavern-question-tag-actor { background: color-mix(in srgb, var(--fork-accent) 13%, var(--fk-current-bgSolid, Canvas)); color: var(--fork-ink-2); font-style: normal; }
-.dsh-tavern-question-tag-event { background: color-mix(in srgb, #d97706 15%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, #b45309 78%, var(--fork-ink)); font-style: normal; }
+.dsh-tavern-question-tag-event { background: color-mix(in srgb, var(--fork-warn) 15%, var(--fk-current-bgSolid, Canvas)); color: color-mix(in srgb, var(--fork-warn) 78%, var(--fork-ink)); font-style: normal; }
 .dsh-tavern-question-tag-scene { background: color-mix(in srgb, var(--fork-accent) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--fork-accent); font-style: normal; }
 .dsh-tavern-candidate-question .dsh-tavern-question-head { margin-bottom: 2px; font-size: var(--fork-fs-meta); font-weight: 500; color: var(--fork-ink-3); }
 .dsh-tavern-candidate-question .dsh-tavern-question-head > span:first-child { color: var(--fork-ink-2); }
@@ -945,7 +965,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-receipt-icon:is([data-receipt="partial"]) .fork-receipt-count { color: inherit; }
 .fork-receipt-icon[data-receipt="error"] { color: var(--dsh-tavern-accent-error, #e5534b) !important; }
 .dsh-fork-turn-actions [data-fork-turn="more"] > .fork-turn-more { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='black'%3E%3Ccircle cx='5' cy='12' r='1.8'/%3E%3Ccircle cx='12' cy='12' r='1.8'/%3E%3Ccircle cx='19' cy='12' r='1.8'/%3E%3C/svg%3E"); }
-.fork-turn-menu { position: fixed; z-index: 2100; display: grid; min-width: 168px; padding: 5px; border-radius: 10px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas; box-shadow: var(--dsw-elevation-prominent, 0 8px 24px rgb(0 0 0 / .2)); font: 13px/1.4 var(--fork-font-ui); }
+.fork-turn-menu { position: fixed; z-index: var(--fk-z-host-menu); display: grid; min-width: 168px; padding: 5px; border-radius: 10px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas; box-shadow: var(--dsw-elevation-prominent, 0 8px 24px rgb(0 0 0 / .2)); font: 13px/1.4 var(--fork-font-ui); }
 .fork-turn-menu > button { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 7px; background: transparent; color: var(--fork-ink); font: inherit; text-align: left; cursor: pointer; }
 .fork-turn-menu > button:hover:not(:disabled) { background: var(--fork-hover); }
 .fork-turn-menu > button:disabled { filter: var(--fk-current-dim, grayscale(1)); cursor: default; }
@@ -953,7 +973,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-turn-menu > span[role="status"] { padding: 6px 10px; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); }
 
 /* Receipt dialog */
-.fork-dialog-backdrop { position: fixed; inset: 0; z-index: 2150; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fk-s-modal-veil); }
+.fork-dialog-backdrop { position: fixed; inset: 0; z-index: var(--fk-z-host-dialog); display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--fk-s-modal-veil); }
 .fork-dialog { display: flex; flex-direction: column; width: min(600px, 100%); max-height: min(86vh, 860px); overflow: hidden; border-radius: 16px; background: linear-gradient(var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill)), var(--dsw-specific-menu, var(--dsw-specific-sidebar-fill))), Canvas; color: var(--fork-ink); box-shadow: 0 18px 54px rgb(0 0 0 / .35); font: 13px/1.6 var(--fork-font-ui); outline: none; }
 .fork-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px 10px; border-bottom: 1px solid var(--fork-hairline); }
 .fork-dialog-head strong { font-size: 14px; }
@@ -997,7 +1017,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-tag { flex: none; align-self: center; padding: 0 5px; border-radius: 4px; background: var(--fork-hover); color: var(--fork-ink-3); font: 500 11px/16px var(--fork-font-ui); letter-spacing: 0; }
 :is(.fork-var-group-name, .fork-var-sub-name) > .fork-var-tag { display: inline-block; margin-left: 8px; vertical-align: 1px; }
 .fork-var-tag[data-mark="added"] { background: color-mix(in srgb, var(--dsw-alias-state-success-primary, #22a55a) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--dsw-alias-state-success-primary, #22a55a); }
-.fork-var-tag[data-mark="masked"] { background: color-mix(in srgb, var(--fork-ink-3, #888) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--fork-ink-2, inherit); }
+.fork-var-tag[data-mark="masked"] { background: color-mix(in srgb, var(--fork-ink-3) 14%, var(--fk-current-bgSolid, Canvas)); color: var(--fork-ink-2, inherit); }
 .fork-var-delta { font-size: var(--fork-ui-small, 12px); font-weight: 600; font-variant-numeric: tabular-nums; }
 .fork-var-delta[data-sign="up"] { color: var(--dsw-alias-state-success-primary, #22a55a); }
 .fork-var-delta[data-sign="down"] { color: var(--dsh-tavern-accent-error, #e5534b); }
@@ -1740,7 +1760,7 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
   --bgm-radius: var(--fork-radius-lg); --bgm-font: var(--fork-font-ui); --bgm-title-font: var(--fork-font-ui); --bgm-focus: 2px solid var(--fk-s-popover-accent);
   --bgm-shadow: var(--fk-s-popover-shadow), 0 0 0 1px var(--fk-s-popover-line); --bgm-divider: 1px solid var(--fk-s-popover-line);
   --bgm-gem: inset(0 round 2px); --bgm-gem-width: 3px; --bgm-gem-height: 12px; --bgm-gem-fill: var(--fork-accent); --bgm-error: var(--dsh-tavern-accent-error); }
-.fork-bgm-panel.is-chat { position: fixed; z-index: 1000; }
+.fork-bgm-panel.is-chat { position: fixed; z-index: var(--fk-z-host-panel); }
 .fork-bgm-panel { box-sizing: border-box; display: flex; flex-direction: column; gap: 10px; padding: 12px 14px; border-radius: var(--bgm-radius); background: var(--bgm-surface); color: var(--bgm-ink);
   box-shadow: var(--bgm-shadow); font: 400 13px/1.4 var(--bgm-font); text-shadow: none; cursor: default; animation: fork-bgm-in .16s ease-out; }
 /* Entrance slides only: an opacity fade held at its first frame (a throttled or hidden window) left the panel see-through. */
@@ -1818,13 +1838,13 @@ body[data-ds-dark-theme] .fork-modal { color-scheme: dark; }
 /* ---------- Floating panels (FloatingPanel in settings-ui.js) ----------
    Rendered into <body> with fixed viewport coordinates from the trigger: above modals and their nav,
    clamped to the viewport / the modal content area, never clipped by a scrolling parent. */
-.fork-popover { position: fixed; right: auto; bottom: auto; z-index: 2200; box-sizing: border-box; max-width: min(440px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--fork-ink); font: 13px/1.5 var(--fork-font-ui); text-align: left; }
+.fork-popover { position: fixed; right: auto; bottom: auto; z-index: var(--fk-z-host-pop); box-sizing: border-box; max-width: min(440px, calc(100vw - 16px)); overflow: auto; overscroll-behavior: contain; color: var(--fork-ink); font: 13px/1.5 var(--fork-font-ui); text-align: left; }
 .fork-popover:not([data-placed]) { visibility: hidden; }
 body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .fork-popover.fork-voice-menu { top: auto; width: max-content; min-width: min(260px, calc(100vw - 16px)); transform-origin: top left; }
 .fork-popover.fork-voice-menu[data-placed="up"] { transform-origin: bottom left; animation-name: fork-voice-menu-in-up; }
 .fork-popover.fork-voice-menu .fork-voice-menu-list { max-height: min(360px, 50vh); }
-.fork-popover.fork-help-tip-body { z-index: 2210; max-width: min(300px, calc(100vw - 16px)); overflow: visible; pointer-events: none; animation: fork-voice-menu-in .12s ease-out; }
+.fork-popover.fork-help-tip-body { z-index: var(--fk-z-host-tip); max-width: min(300px, calc(100vw - 16px)); overflow: visible; pointer-events: none; animation: fork-voice-menu-in .12s ease-out; }
 
 /* 高级 → 对白提示词 / 差分 */
 .fork-set-state { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font: 500 11.5px/1 var(--fork-font-ui); }
@@ -2292,7 +2312,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 /* no grey helper text (panel-ui-design.md §一.5) — explanations live only behind this 「?」. */
 .ap-help-anchor { position: relative; display: inline-flex; vertical-align: middle; margin-left: 6px; }
 /* the inline fallback help layer must escape the title span's opacity stacking context. */
-.ap-ui .ap-help-anchor:is(:hover, :focus-within, [data-open]) { z-index: 10011; opacity: 1; }
+.ap-ui .ap-help-anchor:is(:hover, :focus-within, [data-open]) { z-index: var(--fk-z-tip); opacity: 1; }
 .ap-ui .ap-help-tip { opacity: 1; }
 .ap-help-tip { display: none; position: absolute; z-index: 40; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); width: max-content; max-width: min(260px, 70vw); padding: 7px 10px; border: .5px solid var(--ap-border-strong); border-radius: 8px;
   background: linear-gradient(var(--fork-surface, transparent), var(--fork-surface, transparent)), Canvas; box-shadow: 0 8px 24px #00000029; color: var(--fork-ink); font-size: var(--fork-fs-meta); font-weight: 400; line-height: 1.55; letter-spacing: 0; text-align: left; white-space: normal; pointer-events: none; }
@@ -2302,7 +2322,7 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-switch-name .fork-help-tip, .ap-switch-name .ap-help-anchor, .ap-section-head h3 .fork-help-tip, .ap-section-head h3 .ap-help-anchor { margin-left: 0; }
 /* anchored on the modal's own top layer, not <body> - a body:has anchor
    restyled the whole document on every DOM insertion anywhere (stage text, React commits). */
-.ap-layer:has(> .ap-modal-scrim) ~ .fork-popover { z-index: 10011; }
+.ap-layer:has(> .ap-modal-scrim) ~ .fork-popover { z-index: var(--fk-z-tip); }
 
 /* Field rows: aligned label column, no boxes. */
 .ap-control { display: block; min-width: 0; }
@@ -2436,6 +2456,10 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
 .ap-modal-scrim[data-leaving="true"] > .ap-modal { animation: fork-modal-out var(--dsh-motion-dur-instant, 120ms) var(--dsh-motion-ease-in, cubic-bezier(0.4, 0, 1, 1)) forwards; }
 :root[data-dsh-motion="reduced"] .ap-modal-scrim::before,
 :root[data-dsh-motion="reduced"] .ap-modal { animation: none; }
+/* Stopgap for the phone-access plugin dsh-pocket 2.12 (bug:asset-figure-dialog-phone): its phone stylesheet caps every other
+   [aria-modal] at 100vw - 32px with !important, which left side gaps on our full-screen phone windows. The width stays ours
+   (each dialog's own width rule). Delete with the empty first child in Modal (asset-pack-ui.js) once pocket scopes its rules. */
+body[data-dsh-pocket-layout="mobile"] .ap-modal-scrim > .ap-modal[role="dialog"] { max-width: none !important; }
 .ap-modal > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
 .ap-modal > header h2 { font-size: 16px; }
 /* 展开大屏 / 放大面板 (ui/frame-sheet.js): the card frame is laid over .dsh-tavern-frame-sheet-body. The scrim is a
@@ -2644,6 +2668,8 @@ body[data-ds-dark-theme] .fork-popover { color-scheme: dark; }
    the switch: the row paints on hover (not while the pointer is on the switch, which gets its own halo), its 「›」 darkens,
    and the 「›」's keyboard focus rings the whole row. The switch's hit area grows to 30px around the 36×20 track. */
 .ap-switch-row.is-openable { position: relative; isolation: isolate; cursor: pointer; }
+/* An open switch menu reaches over the rows below; its row must paint above them (each row is its own stacking context). */
+.ap-switch-row.is-openable:has(.ap-popover) { z-index: 1; }
 .ap-switch-row.is-openable::before { content: ""; position: absolute; inset: 0 -6px; z-index: -1; border-radius: 8px; pointer-events: none; }
 .ap-switch-row.is-openable:hover:not(:has(.ap-switch-hit:hover, .ap-help-anchor:hover, .ap-hint-chip:hover))::before { background: var(--fork-hover); }
 .ap-switch-row.is-openable:has(.ap-kind-jump:focus-visible)::before { outline: var(--fork-focus); outline-offset: -2px; }
@@ -5474,7 +5500,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-vx-name-tools .ap-glyph { vertical-align: middle; }
 .ap-vx-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 0 6px; min-height: 28px; color: var(--fork-ink-2); font-size: var(--fork-fs-body); }
 /* 试听 is one field: the frame is the field's edge (as fork-edit draws it), the ▶ 试听 button and the 语气 pick sit inside. */
-.ap-vx-say { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-top: 10px; padding: 0 4px; border-radius: 6px; background: var(--dsw-alias-bg-base); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); }
+.ap-vx-say { display: flex; align-items: center; gap: 4px; min-height: 40px; margin-top: 10px; padding: 0 4px; border-radius: 6px; background: var(--fork-surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); }
 .ap-vx-say:focus-within { box-shadow: inset 0 0 0 1px var(--fork-accent); }
 .ap-ui button.ap-vx-say-play { display: inline-flex; align-items: center; gap: 6px; flex: none; height: 30px; min-height: 0; padding: 0 12px 0 10px; border: 0; border-radius: 15px; background: var(--fork-accent-soft); color: var(--fork-accent); font-size: var(--fork-fs-body); cursor: pointer; --fork-spinner-size: 14px; }
 .ap-ui button.ap-vx-say-play .ap-glyph { width: 14px; height: 14px; }
@@ -6118,7 +6144,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   border: .5px solid var(--ap-border-strong, color-mix(in srgb, currentColor 24%, transparent)); border-radius: 10px; background: var(--fk-current-bgSolid, Canvas); color: var(--fk-current-fg, CanvasText); box-shadow: var(--fk-current-shadow); }
 /* Floating (portal into <body>, inline-field.js useInlinePopup): placed by the script with position: fixed, above
    dialogs and the dock; never clipped by an overflow: hidden panel. */
-.fork-inline-pop[data-floating] { z-index: 10020; right: auto; bottom: auto; }
+.fork-inline-pop[data-floating] { z-index: var(--fk-z-inline); right: auto; bottom: auto; }
 /* A list taller than the window's room scrolls with no scrollbar (R22): a shade sits inside each edge that has more, the
    vertical form of the horizontal strips' fade (scroll-driven, no script; nothing shows when the list fits), so a cut at a
    group boundary never reads as the end. An inset shadow, not a mask: the popup keeps its drop shadow and menu tint.
@@ -6756,6 +6782,8 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
   :is(
     .dsh-tavern-gallery-row,
     .dsh-tavern-panel-tabs,
+    .dsh-tavern-question-tabs,
+    .dsh-tavern-illustration .dsh-tavern-image-actions,
     body.dsh-tavern-shell-active :is([data-phase] > header, [data-slot="conversation.header"] > header) [class*="_tabs"],
     body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"]
   ) {
@@ -6771,7 +6799,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 /* ==== fork inline edit ==== */
 /* Shared editable controls remain identifiable at rest. Inset borders preserve
    the sizing mirrors used by inline editors; hover/focus strengthen the same edge. */
-:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a]) { border: 0; border-radius: 6px; background-color: var(--dsw-alias-bg-base); background-image: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); outline: none; caret-color: var(--fork-accent);
+:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a]) { border: 0; border-radius: 6px; background-color: var(--fork-surface); background-image: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); outline: none; caret-color: var(--fork-accent);
   padding-right: 24px; background-repeat: no-repeat; background-position: right 6px center; background-size: 14px 14px; transition: background-color .15s, box-shadow .15s; }
 textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a]) { background-position: right 6px top 9px; }
 :is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a]):not(:disabled):not([readonly]):not(:focus):hover,
@@ -6780,7 +6808,7 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 :is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a])[aria-invalid=true] { box-shadow: inset 0 0 0 1px var(--fork-danger); }
 @media (hover: none) { :is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox]):not([type=file]):not([type=color]):not([type=search]):not([type=range]):not([type=hidden]), .ap-ui textarea):not(.fork-inline-chip-add > input):not([data-fe-a]):not(:disabled):not([readonly]):not(:focus) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23888' stroke-opacity='0.45' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10.4 3.1l2.5 2.5-7.3 7.3-3.1.6.6-3.1 7.3-7.3z'/%3E%3Cpath d='M9.1 4.4l2.5 2.5'/%3E%3C/svg%3E"); } }
 .fork-inline-edit::after, .fork-inline-edit.is-multiline::after { padding-right: 24px; }
-.fork-inline-trigger { border-radius: 6px; background-color: var(--dsw-alias-bg-base); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); }
+.fork-inline-trigger { border-radius: 6px; background-color: var(--fork-surface); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fork-ink) 28%, transparent); }
 .fork-inline-trigger:hover:not(:disabled) { background-color: var(--fork-hover); }
 .fork-inline-trigger:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
 /* ==== end fork inline edit ==== */
@@ -6882,7 +6910,7 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 .fork-roll.is-throwing { visibility: hidden; opacity: 0; }/* ==== image viewer ==== */
 /* the one large-picture view (image-viewer.js). The
    picture on a dark backdrop, nothing framed; only the round corner buttons. Above dialogs and their menus. */
-.fork-viewer { position: fixed; inset: 0; z-index: 10050; background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
+.fork-viewer { position: fixed; inset: 0; z-index: var(--fk-z-viewer); background: var(--fork-viewer-backdrop); outline: none; animation: fork-viewer-in 140ms ease-out; }
 /* 进 top layer：正文列和卡片会带 transform / contain（楼层用 content-visibility，卡片 iframe 自带包含块），
    只看祖先的话 fixed 会被收进那一列，屏幕上就只剩右边一截「酒馆本体」露在大图外面。popover 提层后不受任何祖先的
    包含块和裁切影响；下面把 UA 的 popover 默认样式（居中、fit-content 宽高、Canvas 底色、1em 边框内距）全部重设，
@@ -6926,6 +6954,10 @@ textarea:is(input.fork-edit, textarea.fork-edit, .ap-ui input:not([type=checkbox
 .fork-mod-switch > .ap-glyph { width: 12px; height: 12px; color: var(--fork-ink-3); }
 .fork-mod-switch > .fork-spinner { --fork-spinner-size: 12px; }
 .fork-mod-switch-anchor { flex: none; }
+/* Four-state colour (text only): 全局开启 blue, 本卡开启 green, 关闭 grey; mixed toward ink so light themes keep contrast. */
+.ap-ui button.fork-mod-switch[data-sw=global], .ap-ui button.fork-mod-switch-opt[data-sw=global] { color: color-mix(in srgb, var(--ap-state-global) 78%, var(--fork-ink)); }
+.ap-ui button.fork-mod-switch[data-sw=card], .ap-ui button.fork-mod-switch-opt[data-sw=card] { color: color-mix(in srgb, var(--ap-state-card) 78%, var(--fork-ink)); }
+.ap-ui button.fork-mod-switch[data-sw=off], .ap-ui button.fork-mod-switch-opt[data-sw=off] { color: color-mix(in srgb, var(--fork-ink) 58%, transparent); }
 .fork-mod-switch-anchor .ap-popover { min-width: 168px; padding: 5px; }
 .ap-ui button.fork-mod-switch-opt[aria-checked=true] { background: var(--fork-hover); }
 .fork-mod-row .ap-switch-main > .fork-mod-switch-anchor, .ap-switch-row.has-tag .ap-switch-main > .fork-mod-switch-anchor { order: 3; }
@@ -7023,6 +7055,9 @@ html.dsh-fork-phone-play body [data-dsh-fork-session="play"] [data-conversation-
 .dsh-tavern-more-actions > .fork-phone-more-menu button { display: flex; align-items: center; gap: 10px; min-height: 40px; }
 .dsh-tavern-more-actions > .fork-phone-more-menu button > svg { flex: none; color: var(--fork-ink-2); }
 .dsh-tavern-more-actions > .fork-phone-more-menu :is(.fork-gal-toggle, .dsh-card-stage-toggle) { justify-content: flex-start; height: auto; border: 0; background: transparent; box-shadow: none; font-size: var(--fork-fs-body); }
+/* ⋯ menu's 舞台 row: tavern.css hides a header .fork-gal-toggle label and sizes it 40px; here it is a menu row. */
+body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .fork-gal-toggle { justify-content: flex-start; gap: 10px; width: 100%; min-width: 0; height: auto; min-height: 40px; padding: 8px 10px; }
+body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .fork-gal-toggle > span { display: inline; }
 .fork-phone-more-menu .fork-phone-menu-back { color: var(--fork-ink-2); }
 .dsh-tavern-more-actions > .fork-phone-more-menu .fork-bgm-menu-track { min-width: 0; margin-left: auto; overflow: hidden; color: var(--fork-ink-3); font-size: var(--fork-fs-meta); white-space: nowrap; text-overflow: ellipsis; }
 .fork-phone-readout { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; padding: 2px 0 0; }
@@ -7086,7 +7121,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 /* Manual compaction uses player copy, with the successful summary on demand. */
 /* A later successful compaction supersedes an earlier failure line (flow items are siblings). */
 [data-chat-flow-kind="manual-compaction"]:has([data-fork-compaction="failed"]):has(~ [data-chat-flow-kind] [data-fork-compaction="succeeded"]) { display: none; }
-.fork-compaction-line { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta, 12px); line-height: 1.5; }
+.fork-compaction-line { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 0; color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.5; }
 .fork-compaction-text { display: inline-flex; align-items: center; gap: 6px; }
 .fork-compaction-result > summary { cursor: pointer; color: var(--fork-ink-2); }
 .fork-compaction-summary { white-space: pre-wrap; overflow-wrap: anywhere; padding: 8px 0; }
@@ -7122,7 +7157,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .dsh-local-settings .fork-inline-value { display: block; }
 .dsh-local-settings .fork-inline-trigger,
 .dsh-local-settings select,
-.dsh-local-settings input.fork-edit { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); border-radius: 6px; background: var(--dsw-alias-bg-base); box-shadow: none; }
+.dsh-local-settings input.fork-edit { box-sizing: border-box; width: 100%; min-height: 36px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); border-radius: 6px; background: var(--fork-surface); box-shadow: none; }
 .dsh-local-settings .fork-inline-trigger { justify-content: space-between; }
 .dsh-local-settings .fork-inline-trigger:focus-visible,
 .dsh-local-settings select:focus-visible,
@@ -7136,7 +7171,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
   .dsh-local-settings .dsh-local-profile { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .dsh-local-settings .dsh-local-background-model > .fork-inline-field:first-child { grid-template-columns: max-content minmax(0, 1fr); }
 }
-.dsh-local-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--dsw-alias-bg-base); justify-content: space-between; }
+.dsh-local-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { min-height: 36px; height: auto; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
 .dsh-local-settings .dsh-local-profile .dsh-tavern-profile-game { min-width: 0; padding: 0; margin: 0; }
 .dsh-local-settings .dsh-local-profile select.dsh-tavern-settings-select { max-width: none; margin: 0; }
 .dsh-local-settings .fork-inline-field[data-kind] > .fork-inline-value { margin: 0; }
@@ -7146,7 +7181,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .dsh-local-settings .dsh-local-play-settings select.dsh-tavern-settings-select {
   height: 36px; min-height: 36px; padding-block: 0; padding-inline-start: 10px;
   border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent);
-  border-radius: 6px; background-color: var(--dsw-alias-bg-base); box-shadow: none;
+  border-radius: 6px; background-color: var(--fork-surface); box-shadow: none;
   color: var(--fork-ink);
 }
 .dsh-local-settings .dsh-local-play-settings .fork-inline-field .fork-inline-value input.fork-inline-input.fork-edit:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]):focus-visible {
@@ -7166,7 +7201,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .dsh-polish-settings .fork-inline-field { min-width: 0; }
 .dsh-polish-settings .fork-inline-value { margin: 0; width: 100%; }
 .dsh-polish-settings .fork-inline-anchor { width: 100%; }
-.dsh-polish-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 100%; height: auto; min-height: 38px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--dsw-alias-bg-base); justify-content: space-between; }
+.dsh-polish-settings .fork-inline-field button.fork-inline-trigger:not([data-fi-a]):not([data-fi-b]):not([data-fi-c]):not([data-fi-d]) { width: 100%; height: auto; min-height: 38px; padding: 8px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 30%, transparent); background: var(--fork-surface); justify-content: space-between; }
 .dsh-tavern-polish-compare .dsh-context-header { margin-bottom: 16px; }
 .dsh-tavern-polish-compare .dsh-context-header h3 { font-size: 16px; }
 .dsh-tavern-polish-compare .dsh-polish-col { border-color: color-mix(in srgb, var(--fork-ink) 23%, transparent); }
@@ -7178,7 +7213,7 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 /* Candidate actions should read as individual clickable choices. */
 .dsh-tavern-candidate-question { border-color: color-mix(in srgb, var(--fork-ink) 25%, transparent); }
 .dsh-tavern-candidate-question .dsh-tavern-question-head { margin-bottom: 8px; }
-.dsh-tavern-candidate-question .dsh-tavern-question-option { margin: 0 0 6px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 28%, transparent); background: var(--dsw-alias-bg-base); }
+.dsh-tavern-candidate-question .dsh-tavern-question-option { margin: 0 0 6px; padding: 9px 10px; border: 1px solid color-mix(in srgb, var(--fork-ink) 28%, transparent); background: var(--fork-surface); }
 .dsh-tavern-candidate-question .dsh-tavern-question-option:hover { border-color: var(--fork-accent); background: var(--fork-hover); }
 .dsh-tavern-candidate-question .dsh-tavern-question-option.selected { border-color: var(--fork-accent); background: var(--fork-hover); color: var(--fork-ink); }
 .dsh-tavern-candidate-question .dsh-tavern-question-option:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }
