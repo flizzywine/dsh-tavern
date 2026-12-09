@@ -1262,33 +1262,11 @@ body.dsh-tavern-shell-active [data-dsh-panel-host] { overflow: clip; }
 .dsh-tavern-history-action:hover:not(:disabled) { color: var(--dsw-alias-label-primary); background: rgba(128, 128, 128, .12); }
 .dsh-tavern-history-action:disabled { opacity: .45; cursor: default; }
 
-/* Player notebook: fixed UI typography, independent of story font settings. */
-.dsh-ledger { font-size: 13px; line-height: 1.55; }
-.dsh-ledger button { cursor: pointer; color: inherit; }
 .dsh-ledger-toggle { display: flex; justify-content: space-between; width: 100%; padding: 0; border: 0; background: transparent; font-size: 14px; font-weight: 600; }
 .dsh-ledger-toggle span { font-size: 12px; font-weight: 400; opacity: .65; }
-.dsh-ledger > .dsh-tavern-character-design-head .dsh-ledger-toggle { flex: 1; width: auto; min-width: 0; margin-right: 8px; }
 .dsh-ledger-tabs { display: flex; gap: 3px; margin: 12px 0; padding: 3px; border-radius: 9px; background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)); }
 .dsh-ledger-tabs button { display: flex; flex: 1; align-items: center; justify-content: center; gap: 6px; min-width: 0; border: 0; background: transparent; border-radius: 6px; padding: 6px 8px; font: inherit; color: var(--dsw-alias-label-secondary, inherit); }
 .dsh-ledger-tabs [aria-selected="true"] { color: var(--dsw-alias-label-primary); background: var(--dsw-specific-sidebar-fill, Canvas); box-shadow: 0 1px 3px rgba(0,0,0,.12); font-weight: 600; }
-.dsh-ledger-count { font-size: 11px; opacity: .65; font-variant-numeric: tabular-nums; }
-.dsh-ledger .dsh-ledger-add, .dsh-ledger-actions button { border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.3)); background: transparent; color: var(--dsw-alias-label-primary); border-radius: 6px; padding: 5px 9px; font: inherit; }
-.dsh-ledger .dsh-ledger-add { font-size: 12px; }
-.dsh-ledger button:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(128,128,128,.12)); }
-.dsh-ledger button:focus-visible { outline: 2px solid var(--dsh-tavern-accent); outline-offset: 2px; }
-.dsh-ledger-card { margin: 8px 0; padding: 10px; border: 1px solid var(--dsw-alias-border-subtle, #555); border-radius: 7px; overflow-wrap: anywhere; }
-.dsh-ledger-card-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
-.dsh-ledger-actions { display: flex; flex-shrink: 0; gap: 5px; font-size: 12px; }
-.dsh-ledger p { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.dsh-ledger small, .dsh-ledger-field-label { opacity: .65; }
-.dsh-ledger h4 { margin: 14px 0 6px; }
-.dsh-ledger-scene { margin: 8px 0 8px 8px; padding-left: 10px; border-left: 1px solid var(--dsh-tavern-accent); }
-.dsh-ledger-scene summary { cursor: pointer; overflow-wrap: anywhere; }
-.dsh-ledger-scene-content { padding: 5px 0; }
-.dsh-ledger-form { margin: 10px 0; padding: 10px; border: 1px solid var(--dsh-tavern-accent); border-radius: 6px; }
-.dsh-ledger-form label { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
-.dsh-ledger-form input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-width: 0; padding: 6px; border: 1px solid #555; border-radius: 4px; color: inherit; background: transparent; font: inherit; }
-.dsh-ledger button:disabled { opacity: .45; cursor: default; }
 
 /* MVU variables: inspect and edit the current floor without touching the story. */
 .dsh-mvu-variables { font-size: 13px; line-height: 1.55; }

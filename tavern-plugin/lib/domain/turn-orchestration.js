@@ -12,8 +12,6 @@ import { inputAttachments } from './player-input-content.js'
 import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { scriptPromptFrameInputs, consumeScriptPrompts } from './tavern-script-prompts.js'
-import { ledgerFrameInputs } from './story-ledger.js'
-import playFeatures from '../../shared/play-features.cjs'
 import { projectBackgroundInput } from './runtime-content-projection.js'
 import { lastTavernHelperVariables } from './tavern-helper-context.js'
 import { normalizeResourcePath } from './file-resources.js'
@@ -224,7 +222,7 @@ export function foregroundFrameInputs(plan, sourceText, projectedText, presetSna
   if (usesOfficialMvu(chat)) {
     inputs.push({ kind: 'foreground.writing-rules', text: promptSection('variable_ownership', PROMPT_PROSE.p001), required: true, source: { stage: 'mvu-background-owner' } })
   }
-  const tail = inputs.concat(playFeatures.storyLedger ? ledgerFrameInputs(chat) : [], presetMiddleInstructions(presetSnapshot), scriptPromptFrameInputs(chat))
+  const tail = inputs.concat(presetMiddleInstructions(presetSnapshot), scriptPromptFrameInputs(chat))
   for (const s of plugins.filter(i => i.position === 'last')) tail.push(pluginInput(s))
   return tail
 }
@@ -686,14 +684,12 @@ export function createTurnOrchestrator(options) {
       Object.assign(source.worldBook, receipt)
       frame = buildFrame(chat, plan, preparedState)
     }
-    const { ledgerInjection, tavernScriptPrompts } = chat
+    const { tavernScriptPrompts } = chat
     consumeScriptPrompts(chat)
-    if (playFeatures.storyLedger) delete chat.ledgerInjection
     rememberFrame(chat, frame)
     if (isPlayMode(mode)) {
       frame = await saveStoryPreparation(async latest => {
         if (tavernScriptPrompts !== undefined) latest.tavernScriptPrompts = tavernScriptPrompts
-        if (playFeatures.storyLedger) latest.ledgerInjection = ledgerInjection
         const current = regeneration(latest, plan.systemPromptText)
         if (isDeepStrictEqual(current.regenerationMaterials.generationState, preparedState.regenerationMaterials.generationState)
           && isDeepStrictEqual(latest.macroState?.userName, plannedUserName)
@@ -938,7 +934,7 @@ export function createTurnOrchestrator(options) {
     const liveOperation = chat.timeline?.operations?.[operation.id], placeholder = liveOperation?.placeholder || null
     if (liveOperation) delete liveOperation.placeholder
     const before = {
-      ledger: playFeatures.storyLedger && chat.ledger ? structuredClone(chat.ledger) : null,
+      ledger: null,
       preparedWorldBookContext: str(chat.preparedWorldBookContext),
       preparedWorldBook: clone(chat.preparedWorldBook === undefined ? null : chat.preparedWorldBook)
     }

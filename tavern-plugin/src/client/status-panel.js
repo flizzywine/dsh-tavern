@@ -160,7 +160,6 @@ function StatusPanelView(p) {
 
             h(TavernPluginTasks, { sessionId: p.props.sessionId, activity: view.activity, busy: running || view.activity?.busy || view.activity?.phase === "pending" }),
             h(TavernPluginStatusSections, { sessionId: p.props.sessionId }),
-            TAVERN_PLAY_FEATURES.storyLedger ? h(TavernLedger, { sessionId: p.props.sessionId, ledger: view.ledger, ledgerTask: view.ledgerTask, busy: running || view.activity?.busy, foregroundRunning: running }) : null,
             h(TavernMvuVariables, { sessionId: p.props.sessionId, view: view }),
 
             h("footer", { className: "fork-status-foot" },

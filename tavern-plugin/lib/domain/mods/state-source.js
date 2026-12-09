@@ -1,41 +1,21 @@
 import {inspectCardExtensions} from '../card-extension-reading.js'
 import {analyzeVariableSchema,analyzeVariableValues,unwrapMvu} from '../variable-bindings/index.js'
 import resolution from '../../../packages/dsh-presentation-protocol/src/figure-resolution.cjs'
-import playFeatures from '../../../shared/play-features.cjs'
 
-export const ledgerInventoryBinding=Object.freeze({source:'ledger',path:'/inventory',fields:{name:'/name',count:'/qty',description:'/desc'}})
-export const ledgerConfigExports=[['items','array','全部物品'],['inventory','array','随身物品'],['npcs','array','人物'],['scenes','array','地点'],['location','string','记载地点'],['locationPath','array','地点路径'],['consolidatedTurn','number','整理轮次']].map(([name,type,description])=>({path:'/'+name,name,type,description}))
-
-export function ledgerSource(chat) {
-  if(!chat?.ledger)return {available:false}
-  const value=structuredClone(chat.ledger)
-  value.inventory=(value.items || []).filter(row=>row.carried!==false)
-  return {available:true,value}
-}
-
-// Always automatic (owner 11-23): a card with MVU reads MVU, otherwise the play ledger. Presence, not inventory shape or
-// readiness, chooses. Empty/pending MVU never falls back.
 export function resolveStateSource({raw,chat,sources={}}={}) {
   const hasMvu=sources.mvu?.available===true || chat?.mvu?.enabled===true || analyzeVariableSchema(raw).length>0 || inspectCardExtensions(raw).mvuResources.some(row=>row.enabled!==false)
-  if(!hasMvu && !playFeatures.storyLedger)return {available:false}
-  const source=hasMvu?'mvu':'ledger'
-  return {source,...(source==='ledger'?(sources.ledger || ledgerSource(chat)):(sources.mvu || {available:false}))}
+  if(!hasMvu)return {available:false}
+  return {source:'mvu',...(sources.mvu || {available:false})}
 }
 
-// Facts are hints only: no asset lookup by ledger name, no cast/scene edits, no inventory dump.
+// Facts are hints only: no asset lookup by state name, no cast/scene edits, no inventory dump.
 export function stateSourceHints(selected,rows,roster={},dimensions={scene:true,actors:true}) {
-  if(!selected?.available)return null
-  const value=selected.value,ledger=selected.source==='ledger'
-  let location,characters=[]
-  if(ledger) {
-    location=value.locationPath?.length?value.locationPath.join(' / '):value.location
-    characters=(value.npcs || []).filter(row=>row.follow===true || row.important===true || row.location && row.location===value.location)
-  } else {
-    const candidates=analyzeVariableValues(value)
-    location=candidates.find(row=>row.valueType==='string' && /^(location|地点|地點|当前位置|當前位置|当前地点)$/i.test(row.parts.at(-1)))?.value
-    const list=candidates.find(row=>row.valueType==='array' && /^(characters|npcs|人物|角色)$/i.test(row.parts.at(-1)))?.value
-    characters=(list || []).filter(row=>row!=null).map(row=>typeof row==='string'?{name:row}:{name:unwrapMvu(row.name || row.姓名 || row.名称),location:unwrapMvu(row.location || row.地点)})
-  }
+  if(!selected?.available || selected.source!=='mvu')return null
+  const value=selected.value
+  const candidates=analyzeVariableValues(value)
+  const location=candidates.find(row=>row.valueType==='string' && /^(location|地点|地點|当前位置|當前位置|当前地点)$/i.test(row.parts.at(-1)))?.value
+  const list=candidates.find(row=>row.valueType==='array' && /^(characters|npcs|人物|角色)$/i.test(row.parts.at(-1)))?.value
+  const characters=(list || []).filter(row=>row!=null).map(row=>typeof row==='string'?{name:row}:{name:unwrapMvu(row.name || row.姓名 || row.名称),location:unwrapMvu(row.location || row.地点)})
   const hints={}
   if(dimensions.scene && typeof location==='string' && location.trim())hints.location=location.trim().slice(0,240)
   if(dimensions.actors) {
@@ -48,5 +28,5 @@ export function stateSourceHints(selected,rows,roster={},dimensions={scene:true,
     }).slice(0,8)
     if(matches.length)hints.characters=matches
   }
-  return Object.keys(hints).length?{source:selected.source,...(ledger?{through:value.consolidatedTurn ?? 0}:{}),...hints}:null
+  return Object.keys(hints).length?{source:selected.source,...hints}:null
 }

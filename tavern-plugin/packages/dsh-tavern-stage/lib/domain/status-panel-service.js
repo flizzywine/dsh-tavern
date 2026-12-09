@@ -1,24 +1,8 @@
 // Pages are read live from the library card, not the game's frozen snapshot.
 import { rawData } from '../../../../lib/domain/card-preparation.js'
-import { readLedger } from '../../../../lib/domain/story-ledger.js'
-import playFeatures from '../../../../shared/play-features.cjs'
 import { locateCardPageAsset, listCardPageAssets } from '../../../../lib/domain/card-page-assets.js'
 
-const LEDGER_BUDGET = 12288
 const USER = '{{user}}'
-const bytes = value => Buffer.byteLength(JSON.stringify(value))
-
-// Only the declared ledger sections (checked when the card was written, card-status-panel.js); the longest list is trimmed from its end until the projection fits the budget.
-export function projectStatusPanelLedger(ledger, sections = []) {
-  const out = {}
-  for (const name of sections) out[name] = ledger[name]
-  while (bytes(out) > LEDGER_BUDGET) {
-    const longest = Object.values(out).filter(Array.isArray).reduce((a, b) => (b.length > (a?.length ?? 0) ? b : a), null)
-    if (!longest?.length) break
-    longest.pop()
-  }
-  return out
-}
 
 // cardPageOpening: the core's projection of a card's opening page (lib/domain/card-page-opening.js, via the stage core contract).
 export function createCardPagesService({ readWorkspace, chatForSession, index, packSnapshot, cardPageOpening }) {
@@ -61,7 +45,7 @@ export function createCardPagesService({ readWorkspace, chatForSession, index, p
         card: { name: value.card.name, key: value.chat.cardPath },
         preload: await Promise.all((definition.preload || []).map(async ref => ({ ref, place: await locateCardPageAsset(packSnapshot, value.packs, ref) }))),
         ...(withHtml === true ? { html: definition.html } : {}),
-        data: { ledger: playFeatures.storyLedger ? projectStatusPanelLedger(readLedger(value.chat.ledger), definition.ledger) : {} }
+        data: { ledger: {} }
       }
     },
     // The card's opening page (opening: true) reads the card's greetings and the openingSetup it completes.

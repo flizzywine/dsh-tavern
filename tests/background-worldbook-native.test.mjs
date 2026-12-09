@@ -104,7 +104,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     has: name => name === pluginTool.name
   } : null })
   const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
-    ...['mvu_submit_update', 'ledger_submit'].map(name => ({ name, description: name, parameters: { type: 'object' } }))],
+    { name: 'mvu_submit_update', description: 'mvu_submit_update', parameters: { type: 'object' } }],
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
     resolveWorldbookSkills: async () => true,

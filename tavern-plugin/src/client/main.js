@@ -14,8 +14,6 @@ window.__ModuleLoader__.load({
 
 		// @include i18n.js
 
-		// @include-shared play-features.cjs
-
 		// @include crypto-digest.js
 		// http on a LAN address is not a secure context: no crypto.subtle, no crypto.randomUUID.
 		if (typeof window !== "undefined") installTavernCryptoSubtlePolyfill(window);

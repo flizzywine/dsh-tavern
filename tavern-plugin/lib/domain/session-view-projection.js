@@ -9,8 +9,6 @@ import { createIncrementalReplyView } from './incremental-reply-view.js'
 import { sessionOpeningDescriptor } from './session-opening.js'
 import { composeTavernRegexScripts } from './card-extension-reading.js'
 import { applyRegexOverrides } from './regex-manager.js'
-import { readLedger } from './story-ledger.js'
-import playFeatures from '../../shared/play-features.cjs'
 import { TAVERN_COMPATIBILITY_CAPABILITIES } from './tavern-compatibility-diagnostics.js'
 import { assistantResultForTurn } from './session-turn-result.js'
 import { forkTurnsByMessageId as forkTargetsFromSession, forkTurnsByMessageIdFromChat } from './conversation-fork-targets.js'
@@ -54,7 +52,7 @@ export function createSessionViewProjection({
   readChanges, scheduleTemplateSync, warmCandidates, requestPerformance, readTavernSettings, readScript,
   scriptContinuity, groupOfMode, tavernExtensionSettings, readCardExtensions, tavernRemoteAssets,
   liveCardUpdate, activityOf, cardUpdateStatus, agentRegistry, str, sessionResources, worldBooks,
-  sessionDebugEvidence, cardViewOf, readCardImageProjection, projectLedgerTask, projectPhoneChat,
+  sessionDebugEvidence, cardViewOf, readCardImageProjection, projectPhoneChat,
   readPromptTemplateGlobalVariables, sessionStore, readChatCard, workspaceViewOf, helperHistoryAccess,
   readLiveCardStage = async () => null, stageReadScope = () => false, readStageChat,
   readCardStageMode = async () => NO_STAGE, readCardResourceVersions = async () => null,
@@ -295,8 +293,6 @@ export function createSessionViewProjection({
       // The automatic card reload, shown until the next turn.
       cardAutoReload: chat.cardAutoReload && Number(chat.cardAutoReload.turn) === latestStoryTurn ? { at: chat.cardAutoReload.at } : null,
       statusBarPlacement: runtimeSettings.defaultPlaySettings?.statusBarPlacement === 'body' ? 'body' : 'sidebar',
-      ledger: playFeatures.storyLedger ? readLedger(chat.ledger) : null,
-      ledgerTask: playFeatures.storyLedger ? projectLedgerTask(chat) : null,
       guides: Array.isArray(chat.guides) ? chat.guides : [],
       debugTurns,
       // Stable round ids in save-floor order. Clients derive display ordinals and
@@ -618,9 +614,6 @@ export function createSessionViewProjection({
       playerName: str(chat.macroState?.userName).trim() || '你',
       playerPersona: chat.playerPersona || null,
       guides: Array.isArray(chat.guides) ? chat.guides : [],
-      // Header state a background task rewrites without touching any message.
-      ledger: playFeatures.storyLedger ? readLedger(chat.ledger) : null,
-      ledgerTask: playFeatures.storyLedger ? projectLedgerTask(chat) : null,
       ...latestTurnFields(chat)
     })
     // The banner lasts until the next turn: recompute it from the new latest turn.

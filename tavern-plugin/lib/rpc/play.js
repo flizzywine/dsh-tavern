@@ -7,7 +7,6 @@ import { sessionEvents } from '../domain/session-events.js'
 import { rollbackAvailability } from '../domain/rollback-surface.js'
 import { applyPolishEdits, composePolishEdits } from '../domain/polish-review.js'
 import { randomUUID } from 'node:crypto'
-import playFeatures from '../../shared/play-features.cjs'
 
 export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 
@@ -16,7 +15,7 @@ export const PLUGIN_REGENERATION_TARGET = Symbol('plugin regeneration target')
 export function createPlayHandlers(deps) {
   const { agentCompaction, agentRegistry, autoChoices, backgroundAgentRunner, backgroundCatalog, storyEvents, workflow, pluginApi, bodyEditor, branchOrigin, polishPrereview, polishRecords, polishReviewer, cardUpdates,
     candidateGenerator, candidateTasks, chatForSession, compactionAbort, conversationBackgroundSettings, conversationGuides, ctx,
-    ledgerEditor, manualLedger, messageDeletion, messageVisibility, notifyPluginTimeline,
+    messageDeletion, messageVisibility, notifyPluginTimeline,
     pluginSettlementProgress, readBackgroundSuppression, readTavernSettings,
     reconcileStory, reconcileWhenIdle, regenBody, removeCharacterDesign, requestPerformance, retrySettlement,
     rollbackTurn, rollbackToTurn, runtimeGeneration, sessionActivity, sessionOperation, sessionSignals,
@@ -111,10 +110,6 @@ export function createPlayHandlers(deps) {
       if (typeof removeCharacterDesign !== 'function') throw new Error('当前版本不支持删除人物档案')
       return await removeCharacterDesign(args?.sessionId, args?.name)
     },
-    async consolidateLedger(args) {
-      if (!playFeatures.storyLedger) throw new Error('游玩台账已停用')
-      return await manualLedger.start(args || {})
-    },
     async runCompaction(args) {
       const id = str(args && args.sessionId), chat = await chatForSession(id)
       if (chat && ['story', 'script'].includes(chat.mode)) return { result: await deps.autoCompaction.run(id, { manual: true, signal: compactionAbort.signal }) }
@@ -165,11 +160,6 @@ export function createPlayHandlers(deps) {
     },
     async startChoices(args) {
       return await candidateTasks.startLegacy(args)
-    },
-    async editLedger(args) {
-      if (!playFeatures.storyLedger) throw new Error('游玩台账已停用')
-      await ledgerEditor(args || {})
-      return { view: await sessionView(args.sessionId) }
     },
     async saveGuideLibrary(args) {
       return { item: await conversationGuides.save(args?.sessionId, args?.name) }
@@ -401,10 +391,10 @@ export function createPlayHandlers(deps) {
     },
     async getBackgroundRuns(args) {
       const registered = (workflow?.catalog?.() || BACKGROUND_TASK_CATALOG)
-        .filter(item => playFeatures.storyLedger || item.task !== 'ledger')
+        .filter(item => item.task !== 'ledger')
       const names = Object.fromEntries(registered.map(item => [item.task, item.name]))
       const runs = backgroundAgentRunner.runs(args && args.sessionId)
-        .filter(run => playFeatures.storyLedger || run.task !== 'ledger')
+        .filter(run => run.task !== 'ledger')
         .map(run => ({ ...run, name: names[run.task] || run.task }))
       const catalog = describeTasks([...registered, ...(pluginApi?.taskCatalog?.() || [])], workflow?.table() || [], event => STORY_EVENTS[event] || event)
       const moments = storyEvents?.history(args && args.sessionId) || []
