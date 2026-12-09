@@ -30,7 +30,7 @@ description: "创建或修改 Tavern Skill，把可复用的做法写成可被�
 
 ## 从报错总结经验
 
-用户要求记住改卡偏好用 `tavern_memory_preference`；报错、失败尝试和修复经验先 `tavern_memory_search` 查重，再 `tavern_memory_experience` 新建或更新。具体卡片默认 scope=card，未确认原因标记 unverified。只有用户明确要求提炼可复用流程时才创建 Skill。
+用户要求记住改卡偏好用 `tavern_memory`（`action: "preference_add"` 等）；报错、失败尝试和修复经验先 `tavern_memory`（`action: "search"`）查重，再用 `action: "experience_save"` 新建或更新。具体卡片默认 scope=card，未确认原因标记 unverified。只有用户明确要求提炼可复用流程时才创建 Skill。
 
 提炼流程时，从本次对话已有的证据中提取：触发条件、现象、有效的排查方法、已验证的处理和验证结果。未确认的原因和未验证的方案分开写并标明。先看已有 Skill 能否补充，避免为同类问题反复新建。去掉 API 密钥、私人对话和无关卡片正文，只保留重现所需的最小示例。简介写明适用的资源或错误类型，不要把一张卡的问题写成所有卡的规则。总结不代替修复当前问题。
 
