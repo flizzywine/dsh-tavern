@@ -59,6 +59,17 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   assert.deepEqual(lease.props.data, { day: 1 })
   assert.equal(lease.props.revision, 3)
   assert.equal(typeof lease.props.advance, 'function')
+  // the card's own state (a pick) changed: invalidate() evaluates the scene again - same lease owner, no release between, no
+  // second read of the game, no re-registration of the view
+  const reads = rpcCalls.length, releasesBefore = notices.filter(owner => owner === null).length, versionBefore = version
+  const ownScene = { actors: [], lines: [{ id: 'l2', speaker: '凛', text: '选好了。' }] }
+  await act(() => { scene = ownScene; leases.get('s').props.invalidate() })
+  assert.deepEqual(leases.get('s').scene, ownScene)
+  assert.equal(leases.get('s').owner, 'card-plugin')
+  assert.equal(notices.filter(owner => owner === null).length, releasesBefore, 'the lease is never let go in between')
+  assert.equal(rpcCalls.length, reads, 'the game is not read again')
+  assert.equal(version, versionBefore, 'the view is not registered again')
+  const staleInvalidate = leases.get('s').props.invalidate
   hudRoot = createRoot(document.getElementById('hud'))
   await act(() => hudRoot.render(React.createElement(lease.props.GameControls)))
   assert.deepEqual([...document.querySelectorAll('#hud button')].map(button => button.textContent), ['停止', '回退一步', '撤销回退'])
@@ -83,6 +94,8 @@ test('stage view lends a lease while a consumer is attached and falls back to th
   assert.equal(leases.get('s').owner, 'card-plugin')
   await act(() => root.unmount()); root = null
   assert.equal(leases.get('s'), null, 'unmount releases the lease')
+  await act(() => staleInvalidate())
+  assert.equal(leases.get('s'), null, 'an invalidate after the page has gone publishes nothing')
   assert.ok(notices.includes(null) && notices.includes('card-plugin'))
   assert.deepEqual([...new Set(rpcCalls)], ['view'], 'leasing never writes game, chat or stage state')
 })
