@@ -6,7 +6,6 @@ import { cordisToolNames } from './turn-orchestration.js'
 // changes the tool list, costing one cache miss in exchange for every other session.
 // Tavern's own gated tools by Skill; plugins add theirs through tavern.toolSkills().
 const SKILL_TOOLS = Object.freeze({
-  'advanced-capabilities': [...cordisToolNames, 'tavern_save_skill'],
   'tavern-plugin': [...cordisToolNames],
   'create-skill': ['tavern_read_skill', 'tavern_save_skill'],
   'create-writing-skill': ['tavern_read_skill', 'tavern_save_skill'],

@@ -63,6 +63,18 @@ test('运行时升级后残留的长期偏好 Skill 不会被列出或加载', a
   assert.equal(await skills.read('tavern-user-profile'), null)
 })
 
+test('运行时升级后残留的已退役内置 Skill 不会被列出，但允许用户自建同名 Skill', async t => {
+  const { builtin, skills } = await harness(t)
+  for (const name of ['gentle-rewrite', 'advanced-capabilities']) {
+    await mkdir(path.join(builtin, name), { recursive: true })
+    await writeFile(path.join(builtin, name, 'SKILL.md'), `---\nname: ${name}\ndescription: old\n---\n旧内容`)
+    assert.equal(await skills.read(name), null)
+  }
+  assert.deepEqual(await skills.list(), [])
+  await skills.write({ name: 'gentle-rewrite', description: '用户自建版本', body: '自定义改写规则' })
+  assert.equal((await skills.read('gentle-rewrite'))?.source, 'user')
+})
+
 test('工作台能读取并修改前台专用用户 Skill，无需更改分配', async t => {
   const { builtin, skills } = await harness(t)
   const name = 'dialogue'

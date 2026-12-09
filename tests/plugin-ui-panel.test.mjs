@@ -281,7 +281,7 @@ test('人物卡库的重名显示后缀不改变打开、菜单和提及操作�
   assert.equal(card.name, '同名角色')
 })
 
-test('工作台修改、温和改写和 MVU 转换使用筛选后的共享宫格并保留各自操作', async () => {
+test('工作台修改和 MVU 转换使用筛选后的共享宫格并保留各自操作', async () => {
   const sidebar = await readFile(new URL('../tavern-plugin/src/client/features/sidebar.js', import.meta.url), 'utf8')
   const library = await readFile(new URL('../tavern-plugin/src/client/features/card-library.js', import.meta.url), 'utf8')
   assert.doesNotMatch(sidebar + library, /TavernCardListContent|builtin: function|organization\.renderCards/)
@@ -290,7 +290,7 @@ test('工作台修改、温和改写和 MVU 转换使用筛选后的共享宫格
   const end = sidebar.indexOf('const chosenInitialResources', start)
   const selected = { path: 'selected.json', name: '选择的卡片' }
   const cards = [selected, { path: 'filtered-out.json' }]
-  for (const [cardEntry, title] of [['edit', '修改人物卡'], ['gentle', '人物卡温和改写'], ['mvu', '把人物卡转成 MVU 版']]) {
+  for (const [cardEntry, title] of [['edit', '修改人物卡'], ['mvu', '把人物卡转成 MVU 版']]) {
     const calls = []
     const result = vm.runInNewContext(sidebar.slice(start, end) + '; workbenchCards', {
       h: (type, props, ...children) => ({ type, props, children }), React: { Fragment: 'Fragment' },
