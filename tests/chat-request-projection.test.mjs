@@ -5,9 +5,12 @@ import {
   checkCleanPlayRequestInvariants,
   hasUnloadedChatRows,
   isUnloadedChatRow,
+  projectChatBackedPlayMessages,
   projectChatHistoryMessages,
   resolveHistoryCompactionBoundary
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
+import { cardSystemPromptText } from '../tavern-plugin/lib/domain/card-system-prompt.js'
+import { createForegroundFrameSessionAdapter } from '../tavern-plugin/lib/domain/foreground-frame-session-adapter.js'
 import {
   createScopedMessages,
   fillScopedMessages,
@@ -813,4 +816,204 @@ test('连续玩家消息重生成：不得因后方重生成占位行误把前�
   })
   assert.equal(continueHistory.length, 2)
   assert.equal(continueHistory[1].content[0].text, longNovel)
+})
+
+test('前台投影去重与固定前缀一致的 card_system_update，同时保留真实更新、保序与缺失兜底（#1808）', () => {
+  const prompt = 'Keep the narrator concise.'
+  const systemText = cardSystemPromptText(prompt)
+  const makePrefixSession = (prefixText) => {
+    const prefix = textMsg('user', prefixText, {
+      id: 'tavern-session-prefix:repro',
+      source: { kind: 'plugin:dsh-tavern', form: 'session-prefix' }
+    })
+    return makeFakeSession([{ type: 'user/message', data: prefix, surfaceOp: 'append' }])
+  }
+  const makeFrame = (systemPromptText, extraContributions = []) => ({
+    kind: 'foreground',
+    frameId: 'f-1808',
+    turn: 1,
+    operationId: 'op-1808',
+    source: { card: { systemPromptText } },
+    contributions: [
+      { slot: 'writingRules', text: '保持叙事克制', source: { stage: 'context-plan', sectionKind: 'base' } },
+      ...extraContributions
+    ]
+  })
+  const stageFromKeepOffSurface = (frame) => createForegroundFrameSessionAdapter({ id: () => 'repro' })
+    .append({ messages: [], frame, step: 1, session: null }).messages
+
+  // 1. 普通续写：固定前缀与当前帧一致且已在 system 消息中，应去重 card-system-prompt-update，保留正文固定规则
+  {
+    const session = makePrefixSession(systemText)
+    const frame = makeFrame(prompt)
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const staged = {}
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', `前置设定\n\n${systemText}`, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      staged,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(output.filter(m => m.source?.form === 'card-system-prompt-update').length, 0)
+    assert.equal(output.filter(m => m.source?.form === 'writing-rules').length, 1)
+
+    // 同轮工具续步（step > 1）复用冻结前缀，不重新引入冗余更新
+    const step2 = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', `前置设定\n\n${systemText}`, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } }),
+        textMsg('assistant', 'calling tool', { source: { kind: 'model' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      staged,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(step2.filter(m => m.source?.form === 'card-system-prompt-update').length, 0)
+    assert.equal(step2.at(-1).role, 'assistant')
+  }
+
+  // 2. 当前轮重生成同样省去冗余更新
+  {
+    const session = makePrefixSession(systemText)
+    const frame = makeFrame(prompt)
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', systemText, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'plugin:dsh-tavern-regen', regenerationId: 'regen-1' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(output.filter(m => m.source?.form === 'card-system-prompt-update').length, 0)
+  }
+
+  // 3. 旧式中文标题【人物卡系统提示】同样识别并去重
+  {
+    const legacyPrefix = `【人物卡系统提示】\n${prompt}`
+    const session = makePrefixSession(legacyPrefix)
+    const frame = makeFrame(prompt)
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', legacyPrefix, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(output.filter(m => m.source?.form === 'card-system-prompt-update').length, 0)
+  }
+
+  // 4. 热改卡提示词：保留真实更新且不改变其在上下文中的原有位置
+  {
+    const session = makePrefixSession(systemText)
+    const frame = makeFrame('Be dramatic and lyrical.', [
+      { slot: 'currentStateProjection', text: '当前在图书馆', source: { stage: 'plugin', name: 'state' } }
+    ])
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', systemText, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    const forms = output.map(m => m.source?.form).filter(Boolean)
+    assert.deepEqual(forms, ['writing-rules', 'card-system-prompt-update', 'foreground-frame'])
+  }
+
+  // 5. 清空卡提示词：保留撤回消息
+  {
+    const session = makePrefixSession(systemText)
+    const frame = makeFrame('')
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', systemText, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    const updates = output.filter(m => m.source?.form === 'card-system-prompt-update')
+    assert.equal(updates.length, 1)
+    assert.match(updates[0].content[0].text, /empty|Discard earlier versions/)
+  }
+
+  // 6. 存档有固定快照但本次 system 缺固定段：必须保留更新以免漏掉唯一提示
+  {
+    const session = makePrefixSession(systemText)
+    const frame = makeFrame(prompt)
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const output = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', 'Only base system prompt without card_system', { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(output.filter(m => m.source?.form === 'card-system-prompt-update').length, 1)
+  }
+
+  // 7. 缺少 session 或固定快照、或待发更新 trace 与正文不一致时：保留更新
+  {
+    const frame = makeFrame(prompt)
+    const stagedTurnContext = stageFromKeepOffSurface(frame)
+    const withoutSession = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', systemText, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session: null,
+      frame,
+      turn: 1,
+      stagedTurnContext
+    })
+    assert.equal(withoutSession.filter(m => m.source?.form === 'card-system-prompt-update').length, 1)
+
+    const session = makePrefixSession(systemText)
+    const tampered = stagedTurnContext.map(m => m.source?.form === 'card-system-prompt-update'
+      ? { ...m, content: [{ type: 'text', text: '<card_system_update>\nTampered body\n</card_system_update>' }] }
+      : m)
+    const withMismatch = projectChatBackedPlayMessages({
+      messages: [
+        textMsg('system', systemText, { source: { kind: 'system-prompt' } }),
+        textMsg('user', 'Continue.', { source: { kind: 'user' } })
+      ],
+      chat: { messages: [] },
+      session,
+      frame,
+      turn: 1,
+      stagedTurnContext: tampered
+    })
+    assert.equal(withMismatch.filter(m => m.source?.form === 'card-system-prompt-update').length, 1)
+  }
 })
