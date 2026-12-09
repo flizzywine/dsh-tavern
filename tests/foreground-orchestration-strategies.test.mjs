@@ -240,24 +240,28 @@ test('新版 DSH 文件工具只向卡片 Agent 开放，不泄漏给正文 Agen
   assert.deepEqual(await assembledToolNames('story'), ['tavern_recall_history'])
 })
 
-test('工作台诊断工具在无 Skill 记录时可用，关联游玩记录后提示先读概览', async () => {
-  const names = ['tavern_read_play_chat', 'tavern_read_runtime_health', 'working_directory', 'tavern_save_skill']
+test('工作台诊断工具按 debug-card Skill 解锁，解锁并关联游玩记录后提示先读概览', async () => {
+  const names = ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_save_skill']
   const visible = createSkillGatedTools()
   let mode = 'card'
+  let session = { id: 'new-session', events: [] }
   const turns = createTurnOrchestrator({ store: { chatForSession: async () => ({ mode }) }, frameBuilder: { build() {} } })
   const run = createNativePlayOrchestrationStrategy({
     modeFor: turns.modeFor,
     resolvePreset: async () => null,
     workspaceContext: () => '',
     controlledToolNames: new Set(['tavern_read_play_chat', ...WORKBENCH_RUNTIME_TOOLS, 'tavern_save_skill']),
-    visibleTools: async sessionId => visible(await turns.visibleTools(sessionId), { id: 'new-session', events: [] })
+    visibleTools: async sessionId => visible(await turns.visibleTools(sessionId), session)
   })
   const assemble = mountedResources => run.assembleSystemPrompt(
     { sections: [], tools: names.map(name => ({ name })) },
-    { sessionId: 'new-session', chat: { mode, workspace: { mountedResources } } }
+    { sessionId: session.id, chat: { mode, workspace: { mountedResources } } }
   )
+  assert.deepEqual((await assemble([])).tools, [])
+  assert.deepEqual((await assemble([{ kind: 'play-chat' }])).tools, [])
+  session = { id: 'debug-session', events: [{ type: 'tool/result', data: { content: '<skill_content name="debug-card">' } }] }
   const empty = await assemble([])
-  assert.deepEqual(empty.tools.map(tool => tool.name), names.slice(0, 3))
+  assert.deepEqual(empty.tools.map(tool => tool.name), ['tavern_read_play_chat', 'tavern_read_runtime_health'])
   assert.ok(!empty.sections.some(section => section.name === 'tavern:play-chat-diagnostics'))
   const linked = await assemble([{ kind: 'play-chat' }])
   assert.match(linked.sections.find(section => section.name === 'tavern:play-chat-diagnostics').text, /tavern_read_play_chat.*overview/)

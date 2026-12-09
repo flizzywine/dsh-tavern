@@ -584,7 +584,11 @@ export function apply(ctx, { ready, data, gallery }) {
         if (!on || !alive || closed || typeof scoped.tavern.toolModes !== 'function') return
         const ticket = generation
         try {
-          for (const tool of tools) { const scopeOff = scoped.tavern.toolModes({ name: tool.name, modes: ['card'] }); if (typeof scopeOff === 'function') offs.push(scopeOff); const off = scoped.tools.register(tool); if (typeof off === 'function') offs.push(off) }
+          for (const tool of tools) {
+            const scopeOff = scoped.tavern.toolModes({ name: tool.name, modes: ['card'] }); if (typeof scopeOff === 'function') offs.push(scopeOff)
+            const skillOff = scoped.tavern.toolSkills?.({ name: tool.name, skills: ['image-prompt', 'character-authoring'] }); if (typeof skillOff === 'function') offs.push(skillOff)
+            const off = scoped.tools.register(tool); if (typeof off === 'function') offs.push(off)
+          }
           mounted = true
           void worldbook.load().then(() => { if (alive && mounted && enabled && !closed && ticket === generation) { const off = scoped.tavern.skillSource?.({ dir: join(ROOT, 'skills'), role: 'card' }); if (typeof off === 'function') offs.push(off) } }).catch(error => logger.warn?.('dsh-tavern-image: 卡片世界书加载失败 ' + error.message))
         } catch (error) { unmount(); logger.warn?.('dsh-tavern-image: 工作台工具注册失败 ' + error.message) }

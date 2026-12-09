@@ -98,7 +98,16 @@ test('工作台能读取并修改前台专用用户 Skill，无需更改分配',
   const call = (tool, args, role = 'card') => registered.get(tool).execute(args, { agent: { session: { id: role } } })
   const read = (args, role) => call('tavern_read_skill', args, role)
   const visible = createSkillGatedTools()
-  assert.deepEqual(visible(['tavern_read_skill'], { id: 'card', events: [] }), [])
+  assert.deepEqual(visible(['tavern_read_skill', 'tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health'], { id: 'card', events: [] }), [])
+  for (const [skill, expected] of [
+    ['card-to-mvu', ['tavern_mvu_overview', 'tavern_apply_mvu']],
+    ['card-to-program-driven', ['tavern_audit_card', 'tavern_pack_dshcard']],
+    ['create-dsh-card', ['tavern_pack_dshcard']],
+    ['debug-card', ['tavern_read_play_chat', 'tavern_read_runtime_health']]
+  ]) {
+    const event = { type: 'tool/result', data: { content: '<skill_content name="' + skill + '">' } }
+    assert.deepEqual(visible(['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_audit_card', 'tavern_pack_dshcard', 'tavern_read_play_chat', 'tavern_read_runtime_health'], { id: skill, events: [event] }), expected)
+  }
   for (const skill of ['create-skill', 'create-writing-skill']) {
     const event = { type: 'tool/result', data: { content: '<skill_content name="' + skill + '">' } }
     assert.deepEqual(visible(['tavern_read_skill', 'tavern_save_skill'], { id: skill, events: [event] }), ['tavern_read_skill', 'tavern_save_skill'])

@@ -258,38 +258,4 @@ export function registerCardEditingTools({
       return { path: cardPath, ...plan.summary, validation: await checkCard(chat, cardPath) }
     }
   }))
-
-  tools.register(defineTool({
-    name: 'tavern_restore_card',
-    description: '灾难恢复工具：仅当用户明确要求将当前正式人物卡从 originals 原版整体恢复、已获知会覆盖全部工作版修改，并再次明确确认后使用。普通编辑、撤销、不确定或空白工作台严禁调用。恢复前会自动备份当前工作版。',
-    parameters: {
-      confirmation: {
-        type: 'string',
-        required: true,
-        enum: ['确认从原版恢复'],
-        description: '只能在用户已经明确确认整体覆盖后填写固定文本“确认从原版恢复”；不得由 Agent 代替用户确认'
-      }
-    },
-    output: {
-      schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          path: { type: 'string', required: true },
-          name: { type: 'string', required: true },
-          originalPath: { type: 'string', required: true },
-          backupPath: { type: 'string', required: true }
-        }
-      },
-      render: function (_args, value) {
-        return [{ type: 'text', text: '人物卡《' + value.name + '》已从原版恢复并立即生效。恢复前工作版已备份到 ' + value.backupPath }]
-      }
-    },
-    async execute(args, exec) {
-      if (str(args && args.confirmation) !== '确认从原版恢复') throw new Error('原版恢复缺少明确确认')
-      const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
-      const turn = activeTurnOf(exec)
-      if (turn > 0) await turnOrchestrator.discard({ sessionId: sessionId, turn: turn })
-      return await restoreCurrentCard(sessionId)
-    }
-  }))
 }

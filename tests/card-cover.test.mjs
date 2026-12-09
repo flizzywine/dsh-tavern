@@ -61,13 +61,7 @@ test('工作台工具：配封面、导出 PNG，只在卡片模式、拒绝相�
   assert.equal(set.path, 'cards/阿珂.json')
   assert.equal(await store.hasCardImage('cards/阿珂.json'), true)
   assert.equal(cardOf(await store.readCardImage('cards/阿珂.json')).data.name, '阿珂')
-
-  const output = path.join(root, 'out', '阿珂.png')
-  const exported = await tools.get('tavern_export_card_png').execute({ output }, exec)
-  assert.equal(exported.output, output)
-  assert.deepEqual(cardOf(await readFile(output)), JSON.parse(text))
-  await assert.rejects(tools.get('tavern_export_card_png').execute({ output }, exec), /已存在/)
-  await assert.rejects(tools.get('tavern_export_card_png').execute({ output: path.join(root, 'x.jpg') }, exec), /\.png/)
+  assert.equal(tools.has('tavern_export_card_png'), false)
 
   mode = 'story'
   await assert.rejects(tools.get('tavern_set_card_cover').execute({ image }, exec), /卡片工作台/)
