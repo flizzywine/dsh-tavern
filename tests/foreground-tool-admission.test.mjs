@@ -157,7 +157,7 @@ test('native host adapter receives only the approved foreground tools', { skip: 
   const { SkillRegistry } = await import(new URL('../../dsh-skill/lib/index.js', bootUrl))
   const toolSkill = await import(new URL('../../dsh-tool-skill/lib/index.js', bootUrl))
   await h.ctx.plugin(SkillRegistry).await()
-  h.ctx.provide('workingDirectory', { ensure: async () => process.cwd() })
+  h.ctx.provide('workingDirectory', { ensure: async () => process.cwd(), environment: () => undefined })
   const writingSkill = { name: 'dialogue', description: '当前写作 Skill', modelInvocable: true, userInvocable: true }
   h.ctx.skills.register({ name: writingSkill.name, description: writingSkill.description, content: 'APPROVED_WRITING_BODY', provider: 'tavern', source: 'runtime' })
   const foreign = 'diagnose-windows-sandbox-acl'

@@ -6,6 +6,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { loadBootSessionClass, resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { installHostTurnRailFilter } from '../tavern-plugin/lib/domain/host-turn-rail.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE }
@@ -13,13 +14,18 @@ const native = { skip: !process.env.DSH_BOOT_MODULE }
 async function harness(t) {
   const url = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const { boot } = await import(url)
-  const sessionModule = await import(new URL('../../dsh-session/lib/index.js', url).href)
+  const Session = await loadBootSessionClass(url)
   const root = await mkdtemp(join(tmpdir(), 'tavern-turn-rail-'))
   const config = join(root, 'host.yml')
-  await writeFile(config, ['dsh-session', 'dsh-session-projection', 'dsh-session-turn-outline'].map(n => '- name: ' + new URL('../../' + n + '/lib/index.js', url).href).join('\n'))
+  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: false })
+  const entries = [
+    ...sessionEntries,
+    ...['dsh-session-projection', 'dsh-session-turn-outline'].map(n => ({ id: n, url: new URL('../../' + n + '/lib/index.js', url).href })),
+  ]
+  await writeFile(config, entries.map(({ id, url: entryUrl }) => `- id: ${id}\n  name: ${entryUrl}\n`).join(''))
   const ctx = await boot('tavern-turn-rail-test', config)
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  return { registry: ctx.sessionProjections, Session: sessionModule.Session }
+  return { registry: ctx.sessionProjections, Session }
 }
 
 const message = (role, text) => ({ id: String(Math.random()).slice(2), role, content: [{ type: 'text', text }], source: { kind: role === 'user' ? 'user' : 'model', provider: 'fixture', model: 'fixture' } })

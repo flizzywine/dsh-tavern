@@ -43,7 +43,7 @@ test('native list, grep and read pipeline isolates files and background leases w
   const provider = createWorldbookFiles({ directory, load: async scope => states.get(scope) || null })
   registerWorldbookFileTools(ctx.tools, provider)
   t.after(ctx.skills.register({ name: 'core-skill', description: 'Core remains', content: 'CORE BODY', source: 'runtime' }))
-  const workingDirectory = { ensure: async () => '/same-workspace' }
+  const workingDirectory = { ensure: async () => '/same-workspace', environment: () => undefined }
   const listeners = []
   native.skillTool.apply({ skills: ctx.skills, tools: ctx.tools, workingDirectory,
     on: (name, listener) => { assert.equal(name, 'agent/pre-step'); listeners.push(listener) } })

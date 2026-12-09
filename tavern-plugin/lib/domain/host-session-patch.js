@@ -82,7 +82,7 @@ export async function prepareExpandedPatch(runtime) {
     try { require.resolve(name); return true } catch { return false }
   }
   const splitLayout = canResolve('@deepseek-ai/dsh-session-store')
-  let Session, createProbeSession, patchedSurface, patchedSurfacePrototype, patchedSessionStore = null
+  let Session, createProbeSession, patchedSurface, patchedSurfacePrototype, patchedSession = null, patchedSessionStore = null
   if (splitLayout) {
     const nativeSession = await load('@deepseek-ai/dsh-session')
     const nativeSessionStore = await load('@deepseek-ai/dsh-session-store')
@@ -95,7 +95,7 @@ export async function prepareExpandedPatch(runtime) {
     )
     // 0.2.3-alpha.4+ splits @deepseek-ai/dsh-session (definitions/validators)
     // from @deepseek-ai/dsh-session-store (Session, SessionStore, SurfaceManager, foldSurface).
-    const patchedSession = await compile('@deepseek-ai/dsh-session', text => once(text,
+    patchedSession = await compile('@deepseek-ai/dsh-session', text => once(text,
       'if (event.type === "assistant/message" && raw !== void 0) throw',
       `if (event.type === "assistant/message" && raw !== void 0 && !${own}) throw`))
     // Only the in-memory cloned vocabulary understands this required marker.
@@ -155,7 +155,7 @@ export async function prepareExpandedPatch(runtime) {
       // Stored-event adoption has another bundled copy of the local validator.
       // Cloned storage modules use this copy; the already-live Session service
       // keeps its original identity and the prototype patch above.
-      const patchedSession = await compile('@deepseek-ai/dsh-session', text => once(text,
+      patchedSession = await compile('@deepseek-ai/dsh-session', text => once(text,
         'if (event.type === "assistant/message" && raw !== void 0) throw',
         `if (event.type === "assistant/message" && raw !== void 0 && !${own}) throw`))
       // Only the in-memory cloned vocabulary understands this required marker.
@@ -230,7 +230,7 @@ export async function prepareExpandedPatch(runtime) {
       }
     }
     return {
-      catalog, patchedSurface, clientSource, marker, selfTest,
+      catalog, patchedSurface, patchedSession, clientSource, marker, selfTest,
       migration: { ...catalogs, historicalChildCatalogSource: migration.historicalChildCatalogSource },
       patchQuery(instance) {
         assert.equal(instance._observations.cache.size, 0, 'Install before querying Session history')

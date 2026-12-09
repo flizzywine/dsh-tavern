@@ -1,3 +1,4 @@
+import { resolveSessionPluginEntries } from './dsh-session-boot.mjs'
 import { createBackgroundSessionRetirement, installRetiredBackgroundFilter } from '../../tavern-plugin/lib/domain/background-session-retirement.js'
 // Real installed DSH Agent loop/tools/sessions with a scripted text model, for background agents.
 import { sessionEvents } from '../../tavern-plugin/lib/domain/session-events.js'
@@ -32,8 +33,10 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
   const root = await mkdtemp(join(tmpdir(), 'tavern-background-native-'))
   const config = join(root, 'host.yml')
   const toolRuntime = await resolveNativeToolEntries(bootUrl)
-  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-query', 'dsh-subagent', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop', 'dsh-attachment-local', 'dsh-fs-local', 'dsh-working-directory']
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-session-query', 'dsh-subagent', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop', 'dsh-attachment-local', 'dsh-fs-local', 'dsh-working-directory']
     .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
   entries.splice(2, 0, ...toolRuntime)
   await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + (id === 'dsh-attachment-local' ? '\n  config:\n    dshHome: ' + root : id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
   const ctx = await boot('background-native-test', config)

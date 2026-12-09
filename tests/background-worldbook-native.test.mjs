@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -44,8 +45,10 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   })
   const config = join(root, 'host.yml')
   const toolRuntime = await resolveNativeToolEntries(bootUrl)
-  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
     .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
   entries.splice(2, 0, ...toolRuntime)
   await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url +
     (id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))

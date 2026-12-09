@@ -46,18 +46,26 @@ if (!globalThis[APPLIED] && !process.argv.some(arg => /[/\\]host-session-patch\.
       import(pathToFileURL(dataPath).href),
       import(pathToFileURL(sessionPath).href),
     ])
+    const checkLog = patch.patchedSession?.checkSessionLog ?? checkSessionLog
     if (Session && typeof Session.create !== 'function') {
       Session.create = (id, seed, header, inheritedEventCount, projections) => Session.fromData(
-        new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')),
+        new ArraySessionData(checkLog(id, header, seed, inheritedEventCount, 'snapshot')),
         projections ? { mode: 'create', projections } : { mode: 'create' },
       )
     }
     if (Session && typeof Session.fromRestore !== 'function') {
       Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
-        new ArraySessionData(checkSessionLog(id, header, events, inheritedEventCount, eventState)),
+        new ArraySessionData(checkLog(id, header, events, inheritedEventCount, eventState)),
         projections ? { mode: 'restore', projections } : { mode: 'restore' },
       )
     }
+    try {
+      const persistedDataPath = runtimeRequire.resolve('@deepseek-ai/dsh-session-data-persisted')
+      const { PersistedSessionDataService } = await import(pathToFileURL(persistedDataPath).href)
+      if (PersistedSessionDataService?.prototype) {
+        patch.patchSessionData?.(PersistedSessionDataService.prototype)
+      }
+    } catch { /* Optional on hosts without dsh-session-data-persisted. */ }
   } catch { /* Pre-0.2.3-alpha.4 layout already exposes Session.create / Session.fromRestore. */ }
   globalThis[APPLIED] = true
 }

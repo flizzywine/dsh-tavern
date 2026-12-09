@@ -1,3 +1,4 @@
+import { loadBootSessionClass, resolveSessionPluginEntries } from './dsh-session-boot.mjs'
 import { createChatHistoryImportService } from '../../tavern-plugin/lib/domain/chat-history-import-service.js'
 import { createImportContextPreparation } from '../../tavern-plugin/lib/domain/import-context-preparation.js'
 import { sessionEvents, appendSessionEvent } from '../../tavern-plugin/lib/domain/session-events.js'
@@ -41,12 +42,14 @@ export async function createInitializationNative(bootPath, { preset, contextWind
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
-  const { Session } = await import(new URL('../../dsh-session/lib/index.js', bootUrl))
+  const Session = await loadBootSessionClass(bootUrl)
   const root = await mkdtemp(join(tmpdir(), 'tavern-initialization-native-'))
   const config = join(root, 'host.yml')
   const toolRuntime = !nativeTools ? [] : await resolveNativeToolEntries(bootUrl)
-  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
     .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
   entries.splice(2, 0, ...toolRuntime)
   await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + '\n').join(''))
   const ctx = await boot('initialization-native-test', config)
