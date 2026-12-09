@@ -79,7 +79,7 @@ test('real tool handler reads, CAS patches a figure alias, and reads it back',as
 
 test('tool syntax, card authority and secret boundaries fail before writes',async t=>{
   const f=await workbenchFixture();t.after(()=>f.close())
-  const tool=f.tools.get('tavern_stage_patch'),input=requestFor('stage_patch',{action:'engine',expectedRevision:f.engine.read().revision,patch:{stageToggles:{music:false}}})
+  const tool=f.tools.get('tavern_stage_patch'),input=requestFor('stage_patch',{action:'engine',expectedRevision:f.engine.read().revision,patch:{stageToggles:{voice:false}}})
   input.request.unexpected=true
   const invalid=await tool.execute(input,f.exec)
   assert.equal(invalid.error.code,'INVALID_ARGS')
@@ -126,7 +126,7 @@ test('card asset tools expose and persist remarks on entries and outfits',async 
 
 test('global writes fail closed and approval never replaces owner CAS',async t=>{
   const f=await workbenchFixture();t.after(()=>f.close())
-  const before=f.engine.read(),input={action:'engine',expectedRevision:before.revision,patch:{stageToggles:{music:false}}}
+  const before=f.engine.read(),input={action:'engine',expectedRevision:before.revision,patch:{stageToggles:{dialogue:true}}}
   assert.equal((await f.invoke('stage_patch',input)).error.code,'APPROVAL_REJECTED')
   assert.equal(f.engine.read().revision,before.revision)
   assert.match(f.approvals[0].reason,/影响所有卡片/)
@@ -135,7 +135,7 @@ test('global writes fail closed and approval never replaces owner CAS',async t=>
   assert.equal((await f.invoke('stage_patch',input)).error.code,'REVISION_CONFLICT')
   f.setApproval('allowed-once')
   const changed=await f.invoke('stage_patch',{...input,expectedRevision:f.engine.read().revision})
-  assert.equal(changed.ok,true);assert.equal(f.engine.read().values.stageToggles.music,false)
+  assert.equal(changed.ok,true);assert.equal(f.engine.read().values.stageToggles.dialogue,true)
   assert.equal(f.approvals.length,3)
 })
 
@@ -169,7 +169,7 @@ test('real approval policy never auto-rejects without answerer; ask waits, rejec
   session.eventAt=index=>events[index]
   session.append=(type,data)=>events.push({type,data})
   service.approvalProjectionHandle={stateOf:()=>({turnOpen:true})}
-  const input={action:'engine',expectedRevision:f.engine.read().revision,patch:{stageToggles:{music:false}}}
+  const input={action:'engine',expectedRevision:f.engine.read().revision,patch:{stageToggles:{voice:false}}}
   const policy=await f.invoke('stage_patch',input)
   assert.equal(policy.error.reason,'policy-rejected')
   assert.match(policy.error.message,/策略自动拒绝/)
@@ -187,10 +187,10 @@ test('real approval policy never auto-rejects without answerer; ask waits, rejec
     if(outcome==='rejected') {
       assert.equal(result.error.reason,'user-rejected')
       assert.equal(result.error.message,'用户拒绝，未更改。')
-      assert.equal(f.engine.read().values.stageToggles.music,true)
+      assert.equal(f.engine.read().values.stageToggles.voice,true)
     } else assert.equal(result.ok,true)
   }
-  assert.equal(f.engine.read().values.stageToggles.music,false)
+  assert.equal(f.engine.read().values.stageToggles.voice,false)
   assert.equal(f.calls.filter(c=>c.method==='saveAssetEngineSettings').length,1)
 })
 test('asset item, schema and removal accept canonical kinds, including props, not items',async t=>{

@@ -171,7 +171,9 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 						setCard(function (current) { return JSON.stringify(current) === JSON.stringify(next) ? current : next; });
 					}, function (err) {
 						if (request !== cardRequest.current) return;
-						setError(String(err && err.message || err)); setCard(null);
+						if (err?.code === 'NOT_FOUND') { setSelectedPath(''); setError('这张人物卡已删除'); }
+						else setError(String(err && err.message || err));
+						setCard(null);
 					}).finally(function () { if (request === cardRequest.current) setLoading(false); });
 				});
 			}
