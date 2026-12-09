@@ -586,7 +586,7 @@ export function apply(ctx, { ready, data, gallery }) {
         try {
           for (const tool of tools) {
             const scopeOff = scoped.tavern.toolModes({ name: tool.name, modes: ['card'] }); if (typeof scopeOff === 'function') offs.push(scopeOff)
-            const skillOff = scoped.tavern.toolSkills?.({ name: tool.name, skills: ['image-prompt', 'character-authoring'] }); if (typeof skillOff === 'function') offs.push(skillOff)
+            const skillOff = scoped.tavern.toolSkills?.({ name: tool.name, skills: ['image-prompt'] }); if (typeof skillOff === 'function') offs.push(skillOff)
             const off = scoped.tools.register(tool); if (typeof off === 'function') offs.push(off)
           }
           mounted = true
