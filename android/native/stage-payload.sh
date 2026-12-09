@@ -77,8 +77,19 @@ if [ "${WITH_AGY:-0}" = 1 ]; then
   python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" <<'PY'
 import json, sys
 path, agy_pkg = sys.argv[1], sys.argv[2]
+agy_doc = json.load(open(agy_pkg))
+agy_ver = agy_doc['version']
+# DSH 0.2.x 的 dsh-client-modules 按包名解析 dsh.client.inject，旧的 Cordis 服务名（slots/locale）
+# 会导致浏览器端 client.js 永远等待不存在的模块而不执行 apply()。
+client_decl = (agy_doc.get('dsh') or {}).get('client')
+if isinstance(client_decl, dict) and isinstance(client_decl.get('inject'), list):
+    remap = {
+        'slots': '@deepseek-ai/dsh-client-ui-slots',
+        'locale': '@deepseek-ai/dsh-client-locale',
+    }
+    client_decl['inject'] = [remap.get(x, x) for x in client_decl['inject']]
+    json.dump(agy_doc, open(agy_pkg, 'w'), indent=2, ensure_ascii=False)
 doc = json.load(open(path))
-agy_ver = json.load(open(agy_pkg))['version']
 doc.setdefault('dependencies', {})['dsh-agy-link'] = agy_ver
 for holder, key in ((doc['dsh']['profile'], 'bundles'), (doc.setdefault('dshTavern', {}), 'managedBundles')):
     items = holder.get(key) or []
