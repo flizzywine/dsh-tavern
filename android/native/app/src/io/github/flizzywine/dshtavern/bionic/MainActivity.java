@@ -415,7 +415,7 @@ public final class MainActivity extends Activity {
             heading(c, "Antigravity (dsh-agy-link)");
             LinearLayout agyCard = card(c, 0);
             agyCard.setPadding(dp(16), dp(2), dp(16), dp(14));
-            agyToggle = toggle(agyCard, "启用 dsh-agy-link（内置 agy CLI）", "agyEnabled", true, this::onAgyToggled);
+            agyToggle = toggle(agyCard, "启用 dsh-agy-link（内置 agy CLI）", "agyEnabled", false, this::onAgyToggled);
             TextView agyDesc = label(agyCard, 12, MUTED, false);
             agyDesc.setText("通过内置 Google Antigravity CLI 接入 Gemini / Claude 等订阅模型，支持多账号池化、配额监控与浏览器 OAuth 登录。需开启可访问 Google 的代理（推荐 TUN 模式）；进酒馆后在「设置 → Antigravity」或顶栏 AGY 图标中登录账号。");
             agyDesc.setPadding(0, dp(4), 0, 0);

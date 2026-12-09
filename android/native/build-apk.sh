@@ -84,18 +84,16 @@ PY
 
 # 5) 对齐 + 签名（默认调试签名；RELEASE=1 用发布密钥）
 "$BT/zipalign" -p -f 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
-APK_SUFFIX=""
-[ "$WITH_AGY" = 1 ] && APK_SUFFIX="-agy"
 if [ "${RELEASE:-0}" = 1 ]; then
   : "${RELEASE_KEYSTORE:?缺少 RELEASE_KEYSTORE}" "${RELEASE_KEY_ALIAS:?缺少 RELEASE_KEY_ALIAS}" "${RELEASE_KEY_PASS_FILE:?缺少 RELEASE_KEY_PASS_FILE}"
-  APK="$OUT/dsh-tavern-beta-$VERSION_NAME$APK_SUFFIX.apk"
+  APK="$OUT/dsh-tavern-beta-$VERSION_NAME.apk"
   # 密钥口令默认与密钥库口令相同（同一个文件给两次，apksigner 会按两行去读）。
   "$BT/apksigner" sign --ks "$RELEASE_KEYSTORE" --ks-pass "file:$RELEASE_KEY_PASS_FILE" \
     --ks-key-alias "$RELEASE_KEY_ALIAS" --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
   "$BT/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate (DN|SHA-256)"
 else
   KS=${DEBUG_KEYSTORE:-$HOME/.android/debug.keystore}
-  APK="$OUT/dsh-tavern-bionic$APK_SUFFIX-debug.apk"
+  APK="$OUT/dsh-tavern-bionic-debug.apk"
   "$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out "$APK" "$OUT/aligned.apk"
 fi
 rm -f "$OUT/unsigned.apk" "$OUT/aligned.apk" "$OUT/base.apk" "$APK.idsig" "$OUT/res.zip"

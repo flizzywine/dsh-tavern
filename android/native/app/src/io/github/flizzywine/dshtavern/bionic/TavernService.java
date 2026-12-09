@@ -990,7 +990,7 @@ public final class TavernService extends Service {
         // 整体分发：更新由启动页负责，酒馆里的更新器只做检查。
         env.put("DSH_TAVERN_UPDATE_CHANNEL", "apk");
         if (hasAgyBinary(this)) {
-            boolean agyEnabled = prefs().getBoolean("agyEnabled", true);
+            boolean agyEnabled = prefs().getBoolean("agyEnabled", false);
             env.put("DSH_AGY_ENABLED", agyEnabled ? "true" : "false");
             if (agyEnabled) {
                 String nativeDir = getApplicationInfo().nativeLibraryDir;
