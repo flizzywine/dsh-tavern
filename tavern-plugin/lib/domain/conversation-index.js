@@ -1,5 +1,6 @@
 import { stat } from 'node:fs/promises'
 import path from 'node:path'
+import { copyJsonTree } from './copy-json-tree.js'
 
 const INDEX_FILE = 'index.json'
 const LINKS_FILE = 'sessions.json'
@@ -14,7 +15,7 @@ function indexView(value) {
 }
 
 function cloneLinks(value) {
-  return value && typeof value === 'object' ? structuredClone(value) : value
+  return value && typeof value === 'object' ? copyJsonTree(value) : value
 }
 
 export function createConversationIndexStore({ dataRoot, store }) {

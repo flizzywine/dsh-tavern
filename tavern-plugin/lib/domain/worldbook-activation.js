@@ -7,8 +7,19 @@ const str = value => value == null ? '' : String(value)
 export const DEFAULT_WORLD_BOOK_TOKEN_BUDGET = 8192
 // Local admission estimate, not provider usage. CJK text is about 0.6 tokens per character on current tokenizers.
 export function estimateWorldBookTokens(value) {
+  const s = str(value)
   let ascii = 0, other = 0
-  for (const char of str(value)) char.codePointAt(0) < 128 ? ascii++ : other++
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i)
+    if (code < 128) ascii++
+    else {
+      other++
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) {
+        const next = s.charCodeAt(i + 1)
+        if (next >= 0xDC00 && next <= 0xDFFF) i++
+      }
+    }
+  }
   return Math.ceil(ascii / 4 + other * 0.6)
 }
 
@@ -36,16 +47,25 @@ export function historyScanDepth(worldBook) {
 
 const regexKeyCache = new Map()
 const literalRegexCache = new Map()
+const SINGLE_HAN_RE = /^\p{Script=Han}$/u
+const WHITESPACE_RE = /\s/
 
-function cacheSetBounded(map, key, value, limit = 512) {
-  if (map.size >= limit) map.delete(map.keys().next().value)
+function cacheSetBounded(map, key, value, limit = 8192) {
+  if (map.has(key)) map.delete(key)
+  else if (map.size >= limit) map.delete(map.keys().next().value)
   map.set(key, value)
   return value
 }
 
 function regexKey(value) {
   const raw = str(value)
-  if (regexKeyCache.has(raw)) return regexKeyCache.get(raw)
+  if (raw.charCodeAt(0) !== 47) return null
+  if (regexKeyCache.has(raw)) {
+    const hit = regexKeyCache.get(raw)
+    regexKeyCache.delete(raw)
+    regexKeyCache.set(raw, hit)
+    return hit
+  }
   const match = /^\/(.*)\/([dgimsuvy]*)$/.exec(raw)
   if (!match) return cacheSetBounded(regexKeyCache, raw, null)
   try {
@@ -57,13 +77,23 @@ function regexKey(value) {
 
 function singleHanRegex(needle) {
   const key = 'han:' + needle
-  if (literalRegexCache.has(key)) return literalRegexCache.get(key)
+  const hit = literalRegexCache.get(key)
+  if (hit !== undefined) {
+    literalRegexCache.delete(key)
+    literalRegexCache.set(key, hit)
+    return hit
+  }
   return cacheSetBounded(literalRegexCache, key, new RegExp('(?:^|[^\\p{L}\\p{N}\\p{M}_])' + needle + '(?=$|[^\\p{L}\\p{N}\\p{M}_])', 'u'))
 }
 
 function wholeWordRegex(needle) {
   const key = 'word:' + needle
-  if (literalRegexCache.has(key)) return literalRegexCache.get(key)
+  const hit = literalRegexCache.get(key)
+  if (hit !== undefined) {
+    literalRegexCache.delete(key)
+    literalRegexCache.set(key, hit)
+    return hit
+  }
   const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   try {
     return cacheSetBounded(literalRegexCache, key, new RegExp('(?:^|\\W)' + escaped + '(?:$|\\W)'))
@@ -78,10 +108,13 @@ function literalMatch(text, key, entry, lowerText) {
   const needle = sensitive ? key : key.toLocaleLowerCase()
   if (needle === '') return false
   // Single Han aliases must stand alone; JS \W treats every Han character as a boundary.
-  if (/^\p{Script=Han}$/u.test(needle)) return singleHanRegex(needle).test(source)
-  if (entry.matchWholeWords !== true || needle.split(/\s+/).length > 1) return source.includes(needle)
+  if (needle.length <= 2 && needle.charCodeAt(0) >= 0x2E80 && SINGLE_HAN_RE.test(needle)) {
+    return source.includes(needle) && singleHanRegex(needle).test(source)
+  }
+  if (entry.matchWholeWords !== true || WHITESPACE_RE.test(needle)) return source.includes(needle)
+  if (!source.includes(needle)) return false
   const regex = wholeWordRegex(needle)
-  return regex ? regex.test(source) : source.includes(needle)
+  return regex ? regex.test(source) : true
 }
 
 function keyMatch(text, value, entry, lowerText) {
@@ -93,23 +126,38 @@ function keyMatch(text, value, entry, lowerText) {
 }
 
 function keywordEvaluation(entry, body, sources, lowerBody) {
-  const keys = values => (Array.isArray(values) ? values : []).map(value => str(value).trim()).filter(Boolean)
+  const keys = values => {
+    if (!Array.isArray(values) || !values.length) return []
+    const out = []
+    for (let i = 0; i < values.length; i++) {
+      const k = str(values[i]).trim()
+      if (k) out.push(k)
+    }
+    return out
+  }
   const bodyLower = entry.caseSensitive === true ? undefined : (lowerBody !== undefined ? lowerBody : body.toLocaleLowerCase())
-  function hits(values) {
-    return keys(values).filter(key => keyMatch(body, key, entry, bodyLower)).map(key => {
-      const source = sources.find(source => keyMatch(source.text, key, entry, source.lowerText))
+  function hits(keyList) {
+    if (!keyList.length) return []
+    const matched = []
+    for (let i = 0; i < keyList.length; i++) {
+      const key = keyList[i]
+      if (!keyMatch(body, key, entry, bodyLower)) continue
+      const source = sources.find(s => keyMatch(s.text, key, entry, s.lowerText))
       const text = source?.text || body
       const textLower = source ? (source.lowerText ?? text.toLocaleLowerCase()) : (bodyLower ?? text.toLocaleLowerCase())
       const regex = regexKey(key)
       const index = regex ? (regex.exec(text)?.index ?? 0) : (entry.caseSensitive ? text : textLower).indexOf(entry.caseSensitive ? key : key.toLocaleLowerCase())
-      return { key, source: source?.source || 'combined', messageIndex: source?.messageIndex, turn: source?.turn, role: source?.role,
-        ref: source?.ref, excerpt: text.slice(Math.max(0, index - 45), Math.max(0, index) + 115) }
-    })
+      matched.push({ key, source: source?.source || 'combined', messageIndex: source?.messageIndex, turn: source?.turn, role: source?.role,
+        ref: source?.ref, excerpt: text.slice(Math.max(0, index - 45), Math.max(0, index) + 115) })
+    }
+    return matched
   }
-  const primary = hits(entry.primaryKeys), secondary = hits(entry.secondaryKeys)
+  const primaryKeys = keys(entry.primaryKeys)
   const secondaryKeys = keys(entry.secondaryKeys)
+  const primary = hits(primaryKeys)
+  const secondary = primary.length > 0 && entry.selective === true && secondaryKeys.length ? hits(secondaryKeys) : []
   let secondaryPassed = true
-  if (entry.selective === true && secondaryKeys.length) {
+  if (primary.length > 0 && entry.selective === true && secondaryKeys.length) {
     switch (Number(entry.selectiveLogic) || 0) {
       case 1: secondaryPassed = secondary.length !== secondaryKeys.length; break
       case 2: secondaryPassed = secondary.length === 0; break
@@ -118,7 +166,7 @@ function keywordEvaluation(entry, body, sources, lowerBody) {
     }
   }
   return { matched: primary.length > 0 && secondaryPassed, primary, secondary, secondaryPassed,
-    primaryKeyCount: keys(entry.primaryKeys).length, secondaryKeys, selectiveLogic: entry.selective === true ? Number(entry.selectiveLogic) || 0 : null }
+    primaryKeyCount: primaryKeys.length, secondaryKeys, selectiveLogic: entry.selective === true ? Number(entry.selectiveLogic) || 0 : null }
 }
 
 export function matchesWorldBookKeywords(entry, text) {
@@ -204,7 +252,22 @@ export function activateWorldBook(input) {
   const currentUserText = str(input.userText)
   const currentUserLower = currentUserText ? currentUserText.toLocaleLowerCase() : ''
   const injectedSource = injected ? { text: injected, lowerText: injected.toLocaleLowerCase(), source: 'script' } : null
-  for (const message of messages) message.lowerText = message.text.toLocaleLowerCase()
+  // Only lowercase up to the deepest scanDepth actually used by any entry in this run.
+  let maxDepth = settings.scanDepth
+  for (let i = 0; i < entries.length; i++) {
+    const d = integer(entries[i].scanDepth, settings.scanDepth)
+    if (d > maxDepth) maxDepth = d
+  }
+  const lowerLimit = Math.min(messages.length, maxDepth)
+  for (let i = 0; i < lowerLimit; i++) messages[i].lowerText = messages[i].text.toLocaleLowerCase()
+  const requestsByRef = new Map()
+  if (Array.isArray(input.activationRequests)) {
+    for (const req of input.activationRequests) {
+      let list = requestsByRef.get(req.ref)
+      if (!list) { list = []; requestsByRef.set(req.ref, list) }
+      list.push(req)
+    }
+  }
   // 固定注入通道关闭触发词、冷却与语义筛选；其中 tail 仍计入 Token 预算，prefix 进稳定前缀不占每轮预算。
   const channelOf = entry => worldBookChannel(entry)
   const alwaysOn = entry => entry.constant === true || channelOf(entry) !== 'auto'
@@ -222,8 +285,16 @@ export function activateWorldBook(input) {
       let cached = depthCache.get(depth)
       if (!cached) {
         const sources = !depth ? [] : [...messages.slice(0, depth), ...(injectedSource ? [injectedSource] : []), ...(iteration > 0 ? recurse : [])]
-        const text = sources.map(source => source.text).filter(Boolean).join('\n\x01\n')
-        cached = { sources, text, lowerText: text.toLocaleLowerCase(), meta: null }
+        const nonEmpty = []
+        const nonEmptyLower = []
+        for (let i = 0; i < sources.length; i++) {
+          const src = sources[i]
+          if (!src.text) continue
+          nonEmpty.push(src.text)
+          if (src.lowerText === undefined) src.lowerText = src.text.toLocaleLowerCase()
+          nonEmptyLower.push(src.lowerText)
+        }
+        cached = { sources, text: nonEmpty.join('\n\x01\n'), lowerText: nonEmptyLower.join('\n\x01\n'), meta: null }
         depthCache.set(depth, cached)
       }
       return cached
@@ -232,7 +303,7 @@ export function activateWorldBook(input) {
     const candidates = []
     for (const entry of entries) {
       if (rejected.has(entry.ref) || activatedRefs.has(entry.ref)) continue
-      const requests = (input.activationRequests || []).filter(request => request.ref === entry.ref)
+      const requests = requestsByRef.get(entry.ref) || []
       if (requests.length) reject(entry, 'requested', { activationRequests: requests })
       const cooling = !alwaysOn(entry) && input.isCoolingDown(entry)
       // A screened-out entry comes back as soon as the player names it in this turn's input.
@@ -246,8 +317,8 @@ export function activateWorldBook(input) {
         const scan = scanFor(entry)
         const match = keywordEvaluation(entry, scan.text, scan.sources, scan.lowerText)
         if (scan.meta === null) scan.meta = scan.sources.map(({ text, lowerText, ...source }) => ({ ...source, chars: text.length }))
-        reject(entry, 'matched', { match, stage: iteration ? 'recursion' : 'initial', recursionLevel: level, scanSources: scan.meta })
-        if (!match.matched) { reject(entry, 'keywords'); continue }
+        reject(entry, match.matched ? 'matched' : 'keywords', { match, stage: iteration ? 'recursion' : 'initial', recursionLevel: level, scanSources: scan.meta })
+        if (!match.matched) continue
       }
       if (!alwaysOn(entry) && input.allowedRefs && !input.allowedRefs.has(entry.ref) && !input.protectedRefs?.has(entry.ref)) { reject(entry, 'semantic'); continue }
       candidates.push(entry)

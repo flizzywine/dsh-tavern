@@ -1,4 +1,6 @@
-import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { readFile, stat } from 'node:fs/promises'
+import { gzipSync } from 'node:zlib'
 
 export const TAVERN_CLIENT_ASSET_PREFIX = '/api/dsh-tavern/client-assets/'
 // the gal stage's UI cues (ui-sfx.js UI_SFX_CUES), a few KB each.
@@ -15,13 +17,34 @@ const assets = Object.freeze({
   })]))
 })
 
+const staticCache = new Map()
+
+function buildAssetEntry(body, mediaType, stamp = '') {
+  const etag = '"' + createHash('sha256').update(body).digest('hex').slice(0, 32) + '"'
+  const compressible = body.length >= 1024 && /^(?:text\/|application\/javascript|application\/json)/i.test(mediaType)
+  const gzip = compressible ? gzipSync(body, { level: 6 }) : null
+  return Object.freeze({ body, mediaType, etag, gzip, stamp })
+}
+
 export async function readTavernClientAsset(pathname) {
   const value = String(pathname || '')
   if (!value.startsWith(TAVERN_CLIENT_ASSET_PREFIX)) return undefined
   const name = value.slice(TAVERN_CLIENT_ASSET_PREFIX.length)
   const asset = Object.hasOwn(assets, name) ? assets[name] : undefined
   if (asset === undefined) return undefined
-  return Object.freeze({ body: await readFile(asset.url), mediaType: asset.mediaType })
+  let stamp = ''
+  try {
+    const info = await stat(asset.url)
+    stamp = info.size + ':' + info.mtimeMs
+  } catch {
+    stamp = ''
+  }
+  const cached = staticCache.get(name)
+  if (cached && stamp && cached.stamp === stamp) return cached
+  const body = await readFile(asset.url)
+  const entry = buildAssetEntry(body, asset.mediaType, stamp)
+  if (stamp) staticCache.set(name, entry)
+  return entry
 }
 
 // First-party executable chunks are registered by their owning plugin lifetime.

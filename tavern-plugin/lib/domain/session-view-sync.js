@@ -1,6 +1,48 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { createIndexedArrayApi } from './indexed-array.js'
 import { createImmutableTurnFields, immutableTurnFieldChanges, isImmutableJson, immutableArrayChanges, isImmutableOrderedArray, immutableOrderedChanges } from './freeze-json.js'
+
+const HASH_F64 = new Float64Array(1)
+const HASH_I32 = new Int32Array(HASH_F64.buffer)
+let HASH_STACK = new Int32Array(512)
+
+function ensureStack(slot) {
+  if (slot + 4 <= HASH_STACK.length) return
+  const next = new Int32Array(Math.max(HASH_STACK.length * 2, slot + 64))
+  next.set(HASH_STACK)
+  HASH_STACK = next
+}
+
+function hashStrPair(text, seed1, seed2) {
+  let h1 = seed1 | 0
+  let h2 = seed2 | 0
+  const len = text.length
+  let i = 0
+  const even = len & ~1
+  while (i < even) {
+    const w = text.charCodeAt(i) | (text.charCodeAt(i + 1) << 16)
+    h1 = Math.imul(h1 ^ w, 0x01000193)
+    h2 = Math.imul((h2 + w) | 0, 0x85ebca6b) ^ (h1 >>> 13)
+    i += 2
+  }
+  if (i < len) {
+    const c = text.charCodeAt(i)
+    h1 = Math.imul(h1 ^ c, 0x01000193)
+    h2 = Math.imul((h2 + c) | 0, 0x85ebca6b) ^ (h1 >>> 13)
+  }
+  h1 = Math.imul(h1 ^ len, 0x85ebca6b)
+  h2 = Math.imul(h2 ^ (len + 1), 0xc2b2ae35)
+  h1 ^= h2 >>> 16; h1 = Math.imul(h1, 0x85ebca6b)
+  h2 ^= h1 >>> 15; h2 = Math.imul(h2, 0xc2b2ae35)
+  HASH_STACK[0] = h1
+  HASH_STACK[1] = h2
+}
+
+function finishHex(h1, h2) {
+  h1 ^= h2 >>> 16; h1 = Math.imul(h1, 0x85ebca6b)
+  h2 ^= h1 >>> 15; h2 = Math.imul(h2, 0xc2b2ae35)
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0')
+}
 
 // Reader cursors retain fingerprints only; never retain another full chat snapshot.
 export function createSessionViewSync({ maxReaders = 32 } = {}) {
@@ -12,23 +54,56 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
   // hundreds of MB of repeated variables on cold view reads, and V8 WeakMap
   // metadata stays bounded across revisions.
   let immutableHashes = new WeakMap(), previousHashes = new WeakMap(), hashCount = 0, hashDepth = 0
-  function hashValue(value) {
-    if (value === null) return 'n'
-    switch (typeof value) {
-      case 'string': return 's:' + value.length + ':' + (value.length <= 256 ? value : createHash('sha256').update(value).digest('hex'))
-      case 'number': return 'd:' + (Number.isFinite(value) ? (Object.is(value, -0) ? '0' : String(value)) : 'null')
-      case 'boolean': return value ? 't' : 'f'
-      case 'undefined': return 'u'
-      default: if (typeof value !== 'object') return 'u'
+  function hashNodeInto(value, slot) {
+    if (value === null) {
+      HASH_STACK[slot] = 0x11111111
+      HASH_STACK[slot + 1] = 0x22222222
+      return
+    }
+    const kind = typeof value
+    if (kind === 'string') {
+      hashStrPair(value, 0x53747231, 0x9e3779b1)
+      HASH_STACK[slot] = HASH_STACK[0]
+      HASH_STACK[slot + 1] = HASH_STACK[1]
+      return
+    }
+    if (kind === 'number') {
+      if (!Number.isFinite(value)) {
+        HASH_STACK[slot] = 0x11111111
+        HASH_STACK[slot + 1] = 0x22222222
+        return
+      }
+      HASH_F64[0] = value === 0 ? 0 : value
+      const lo = HASH_I32[0], hi = HASH_I32[1]
+      HASH_STACK[slot] = Math.imul(0x6e756d31 ^ lo, 0x85ebca6b) ^ hi
+      HASH_STACK[slot + 1] = Math.imul(0x6e756d32 ^ hi, 0xc2b2ae35) ^ lo
+      return
+    }
+    if (kind === 'boolean') {
+      HASH_STACK[slot] = value ? 0x33333333 : 0x44444444
+      HASH_STACK[slot + 1] = value ? 0x55555555 : 0x66666666
+      return
+    }
+    if (kind !== 'object') {
+      HASH_STACK[slot] = 0x77777777
+      HASH_STACK[slot + 1] = 0x88888888
+      return
     }
     const imm = isImmutableJson(value)
     if (imm) {
-      if (immutableHashes.has(value)) return immutableHashes.get(value)
-      if (previousHashes.has(value)) {
-        const cached = previousHashes.get(value)
+      let cached = immutableHashes.get(value)
+      if (cached !== undefined) {
+        HASH_STACK[slot] = cached[0]
+        HASH_STACK[slot + 1] = cached[1]
+        return
+      }
+      cached = previousHashes.get(value)
+      if (cached !== undefined) {
         immutableHashes.set(value, cached)
         hashCount++
-        return cached
+        HASH_STACK[slot] = cached[0]
+        HASH_STACK[slot + 1] = cached[1]
+        return
       }
       if (hashDepth === 0 && hashCount > (1 << 18)) {
         previousHashes = immutableHashes
@@ -37,33 +112,73 @@ export function createSessionViewSync({ maxReaders = 32 } = {}) {
       }
     }
     if (typeof value.toJSON === 'function') {
-      const digest = 'J:' + createHash('sha256').update(String(JSON.stringify(value))).digest('hex')
-      if (imm) { immutableHashes.set(value, digest); hashCount++ }
-      return digest
+      hashStrPair(String(JSON.stringify(value)), 0x4a534f4e, 0x27d4eb2d)
+      const r1 = HASH_STACK[0], r2 = HASH_STACK[1]
+      HASH_STACK[slot] = r1
+      HASH_STACK[slot + 1] = r2
+      if (imm) { immutableHashes.set(value, [r1, r2]); hashCount++ }
+      return
     }
-    const h = createHash('sha256')
+    const childSlot = slot + 2
+    ensureStack(childSlot)
+    let h1 = 0x811c9dc5 | 0
+    let h2 = 0x9e3779b1 | 0
     hashDepth++
     try {
       if (Array.isArray(value)) {
-        h.update('A:' + value.length + ':')
-        for (let i = 0; i < value.length; i++) {
+        const len = value.length
+        h1 = Math.imul(h1 ^ (0x41000000 ^ len), 0x01000193)
+        h2 = Math.imul((h2 + len) | 0, 0x85ebca6b)
+        for (let i = 0; i < len; i++) {
           const child = value[i]
-          h.update(child === undefined || typeof child === 'function' || typeof child === 'symbol' ? 'n' : hashValue(child))
-          h.update('\0')
+          if (child === undefined || typeof child === 'function' || typeof child === 'symbol') {
+            h1 = Math.imul(h1 ^ 0x11111111, 0x01000193)
+            h2 = Math.imul((h2 + 0x22222222) | 0, 0x85ebca6b)
+          } else {
+            hashNodeInto(child, childSlot)
+            const c1 = HASH_STACK[childSlot], c2 = HASH_STACK[childSlot + 1]
+            h1 = Math.imul(h1 ^ c1, 0x01000193) ^ (c2 >>> 11)
+            h2 = Math.imul((h2 + c2) | 0, 0x85ebca6b) ^ (c1 >>> 13)
+          }
         }
       } else {
-        h.update('O:')
+        h1 = Math.imul(h1 ^ 0x4f000000, 0x01000193)
         for (const key in value) {
           if (!Object.hasOwn(value, key)) continue
           const child = value[key]
           if (child === undefined || typeof child === 'function' || typeof child === 'symbol') continue
-          h.update(String(key.length) + ':' + key + '=' + hashValue(child) + '\0')
+          hashStrPair(key, 0x4b455931, 0x165667b1)
+          const k1 = HASH_STACK[0], k2 = HASH_STACK[1]
+          h1 = Math.imul(h1 ^ k1, 0x01000193)
+          h2 = Math.imul((h2 + k2) | 0, 0x85ebca6b)
+          hashNodeInto(child, childSlot)
+          const c1 = HASH_STACK[childSlot], c2 = HASH_STACK[childSlot + 1]
+          h1 = Math.imul(h1 ^ c1, 0x01000193) ^ (c2 >>> 11)
+          h2 = Math.imul((h2 + c2) | 0, 0x85ebca6b) ^ (c1 >>> 13)
         }
       }
     } finally { hashDepth-- }
-    const digest = 'H:' + h.digest('hex')
-    if (imm) { immutableHashes.set(value, digest); hashCount++ }
-    return digest
+    h1 ^= h2 >>> 16; h1 = Math.imul(h1, 0x85ebca6b)
+    h2 ^= h1 >>> 15; h2 = Math.imul(h2, 0xc2b2ae35)
+    HASH_STACK[slot] = h1
+    HASH_STACK[slot + 1] = h2
+    if (imm) { immutableHashes.set(value, [h1, h2]); hashCount++ }
+  }
+  function hashValue(value) {
+    if (value === null) return 'n'
+    switch (typeof value) {
+      case 'string': {
+        if (value.length <= 256) return 's:' + value.length + ':' + value
+        hashStrPair(value, 0x53747231, 0x9e3779b1)
+        return 'S:' + value.length + ':' + finishHex(HASH_STACK[0], HASH_STACK[1])
+      }
+      case 'number': return 'd:' + (Number.isFinite(value) ? (Object.is(value, -0) ? '0' : String(value)) : 'null')
+      case 'boolean': return value ? 't' : 'f'
+      case 'undefined': return 'u'
+      default: if (typeof value !== 'object') return 'u'
+    }
+    hashNodeInto(value, 2)
+    return 'H:' + finishHex(HASH_STACK[2], HASH_STACK[3])
   }
   function parts(view, keyedReceipts) {
     const result = new Map()

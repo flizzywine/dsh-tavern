@@ -12,6 +12,7 @@ const STYLE_REFERENCE_MARKUP = new RegExp(
 )
 
 function stripStyleReferenceMarkup(text) {
+  if (typeof text !== 'string' || text.indexOf('<') < 0 || !/style_reference/i.test(text)) return text
   const tags = [...text.matchAll(STYLE_REFERENCE_MARKUP)]
   if (tags.length === 0) return text
 

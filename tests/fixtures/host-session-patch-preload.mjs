@@ -4,24 +4,73 @@
 // The dedicated installer test verifies unpatched rejection itself, so skip there.
 // 补丁不分 DSH 版本，这里也不按版本跳过：锚点漂移时直接抛错，而不是让
 // 用真实 Session 的用例以难以定位的方式失败。
-import { createRequire } from 'node:module'
+import { createRequire, registerHooks } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { prepareExpandedPatch } from '../../tavern-plugin/lib/domain/host-session-patch.js'
 
 const APPLIED = Symbol.for('dsh-tavern.host-session-patch-preload.v1')
+const APPLYING = Symbol.for('dsh-tavern.host-session-patch-preload.applying.v1')
+const HOOKED = Symbol.for('dsh-tavern.host-session-patch-preload.hooked.v1')
+const FACADE_URL = 'dsh-tavern-session-facade://patched'
 
-if (!globalThis[APPLIED] && !process.argv.some(arg => arg.endsWith('/host-session-patch.test.mjs'))) {
-  let runtimeRoot
-  if (process.env.DSH_BOOT_MODULE) {
-    const anchor = new URL('../../dsh-session/package.json', pathToFileURL(process.env.DSH_BOOT_MODULE))
-    runtimeRoot = fileURLToPath(new URL('../../../', anchor))
-  } else {
-    const pluginRequire = createRequire(new URL('../../tavern-plugin/package.json', import.meta.url))
-    const hostRequire = createRequire(pluginRequire.resolve('@deepseek-ai/dsh-tools'))
-    const sessionPath = hostRequire.resolve('@deepseek-ai/dsh-session')
-    runtimeRoot = sessionPath.split(/[/\\]node_modules[/\\]/)[0]
+export async function applyHostSessionPatch() {
+  if (globalThis[APPLIED]) return
+  if (globalThis[APPLYING]) return globalThis[APPLYING]
+  const task = (async () => {
+    const { prepareExpandedPatch } = await import('../../tavern-plugin/lib/domain/host-session-patch.js')
+    let runtimeRoot
+    if (process.env.DSH_BOOT_MODULE) {
+      const anchor = new URL('../../dsh-session/package.json', pathToFileURL(process.env.DSH_BOOT_MODULE))
+      runtimeRoot = fileURLToPath(new URL('../../../', anchor))
+    } else {
+      const pluginRequire = createRequire(new URL('../../tavern-plugin/package.json', import.meta.url))
+      const hostRequire = createRequire(pluginRequire.resolve('@deepseek-ai/dsh-tools'))
+      const sessionPath = hostRequire.resolve('@deepseek-ai/dsh-session')
+      runtimeRoot = sessionPath.split(/[/\\]node_modules[/\\]/)[0]
+    }
+    const patch = await prepareExpandedPatch(runtimeRoot)
+    patch.selfTest()
+    globalThis[APPLIED] = true
+  })()
+  globalThis[APPLYING] = task
+  try {
+    await task
+  } finally {
+    delete globalThis[APPLYING]
   }
-  const patch = await prepareExpandedPatch(runtimeRoot)
-  patch.selfTest()
-  globalThis[APPLIED] = true
+}
+
+const skipPatch = process.argv.some(arg => arg.endsWith('/host-session-patch.test.mjs'))
+if (!globalThis[APPLIED] && !skipPatch) {
+  if (process.env.DSH_TAVERN_LAZY_SESSION_PATCH === '1' && typeof registerHooks === 'function') {
+    if (!globalThis[HOOKED]) {
+      globalThis[HOOKED] = true
+      let realSessionUrl = null
+      const preloadUrl = import.meta.url
+      const isSessionEntry = url => typeof url === 'string' && /\/@deepseek-ai\/dsh-session\/lib\/index\.js$/.test(url)
+      registerHooks({
+        resolve(specifier, context, nextResolve) {
+          if (specifier === FACADE_URL) return { url: FACADE_URL, shortCircuit: true }
+          const resolved = nextResolve(specifier, context)
+          if (globalThis[APPLIED] || globalThis[APPLYING] || context.parentURL === FACADE_URL || !context.conditions?.includes('import')) return resolved
+          if (isSessionEntry(resolved?.url)) {
+            realSessionUrl = resolved.url
+            return { url: FACADE_URL, shortCircuit: true }
+          }
+          return resolved
+        },
+        load(url, context, nextLoad) {
+          if (url === FACADE_URL && realSessionUrl) {
+            return {
+              format: 'module',
+              shortCircuit: true,
+              source: `export * from ${JSON.stringify(realSessionUrl)};\nimport { applyHostSessionPatch } from ${JSON.stringify(preloadUrl)};\nawait applyHostSessionPatch();\n`,
+            }
+          }
+          return nextLoad(url, context)
+        },
+      })
+    }
+  } else {
+    await applyHostSessionPatch()
+  }
 }

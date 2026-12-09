@@ -5,6 +5,8 @@ const TAVERN_CARD_SORTS = [
 ];
 const TAVERN_CARD_FILTER_NONE = Object.freeze({ starred: false, untagged: false, tags: [], match: 'any' });
 
+const TAVERN_CARD_COLLATOR = typeof Intl === 'object' && typeof Intl.Collator === 'function' ? new Intl.Collator('zh-CN') : null;
+
 function tavernCardSortName(card) { return String(card.displayName || card.name || card.path || ''); }
 
 function tavernCardFilterActive(filter) { return filter.starred || filter.untagged || filter.tags.length > 0; }
@@ -26,7 +28,7 @@ function filterOrganizedCards(cards, filter, query, sort = 'auto') {
   const list = cards.filter(card => (!needle || [card.displayName, card.name, card.title, card.path].join(' ').toLocaleLowerCase().includes(needle))
     && tavernCardMatchesFilter(card, filter));
   if (sort === 'played') return list.slice().sort((a, b) => (Number(b.lastPlayedAt) || 0) - (Number(a.lastPlayedAt) || 0));
-  if (sort === 'name') return list.slice().sort((a, b) => tavernCardSortName(a).localeCompare(tavernCardSortName(b), 'zh-CN'));
+  if (sort === 'name') return list.slice().sort((a, b) => TAVERN_CARD_COLLATOR ? TAVERN_CARD_COLLATOR.compare(tavernCardSortName(a), tavernCardSortName(b)) : tavernCardSortName(a).localeCompare(tavernCardSortName(b), 'zh-CN'));
   if (sort === 'imported') return list.slice().sort((a, b) => (Number(b.importedAt) || 0) - (Number(a.importedAt) || 0));
   return list;
 }
@@ -97,13 +99,16 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   // A narrow panel fits fewer columns than the one asked for: the stepper shows and steps the count the grid draws.
   const [width, setWidth] = React.useState(0);
   const watched = React.useRef(null);
-  function measure(element) {
+  const measure = React.useCallback(function measure(element) {
     if (watched.current) watched.current.disconnect();
     watched.current = null;
     if (!element || typeof ResizeObserver !== 'function') return;
-    watched.current = new ResizeObserver(entries => setWidth(Math.round(entries[0].contentRect.width)));
+    watched.current = new ResizeObserver(entries => {
+      const next = Math.round(entries[0].contentRect.width);
+      setWidth(previous => previous === next ? previous : next);
+    });
     watched.current.observe(element);
-  }
+  }, []);
   // A phone keeps two; wider, as many as leave each card about 100px (10px gaps), at most 6 (owner 11-24: more than 3
   // in a ~620px panel).
   const fit = !width ? 6 : width <= 400 ? 2 : Math.max(3, Math.min(6, Math.floor((width + 10) / 110)));
@@ -153,7 +158,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
     })().catch(error => onError(String(error.message || error)));
   }
   const disabled = busy || saving;
-  const visible = filterOrganizedCards(cards, filter, deferredQuery, scripts ? 'auto' : sort);
+  const visible = React.useMemo(() => filterOrganizedCards(cards, filter, deferredQuery, scripts ? 'auto' : sort), [cards, filter, deferredQuery, scripts, sort]);
   const active = tavernCardFilterActive(filter);
   const allLabel = (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"), starLabel = (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏");
   const anyLabel = "或", everyLabel = "且";
@@ -249,7 +254,8 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   // The selection bar's own actions: 标签 (on for all / off for all / – some) and 收藏.
   function batchActions() {
     if (!batch.managing) return null;
-    const chosen = cards.filter(card => batch.paths.includes(card.path));
+    const selectedPaths = new Set(batch.paths);
+    const chosen = cards.filter(card => selectedPaths.has(card.path));
     const state = tag => {
       const count = chosen.filter(card => (card.tags || []).includes(tag)).length;
       return count && count === chosen.length ? true : count ? 'mixed' : false;

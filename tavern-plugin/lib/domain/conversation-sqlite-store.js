@@ -361,18 +361,23 @@ export function createConversationSqliteBackend({ onIO = () => {}, keepOpenMs = 
 
   function writeBlocks(dir, entries, { nowMs = Date.now() } = {}) {
     if (!entries.length) return []
-    const refs = entries.map(entry => {
+    const prepared = new Array(entries.length)
+    const refs = new Array(entries.length)
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
       const text = typeof entry.bytes === 'string'
         ? entry.bytes
         : Buffer.isBuffer(entry.bytes)
           ? entry.bytes.toString('utf8')
           : JSON.stringify(entry.block)
-      return entry.ref ?? hash(text)
-    })
+      const ref = entry.ref ?? hash(text)
+      refs[i] = ref
+      prepared[i] = { block: entry.block, bytes: text, ref }
+    }
     withDbSync(dir, { createIfMissing: true, write: true }, (db, stmts) => {
       db.exec('BEGIN IMMEDIATE')
       try {
-        writeEntriesInTx(stmts, entries, nowMs)
+        writeEntriesInTx(stmts, prepared, nowMs)
         db.exec('COMMIT')
       } catch (error) {
         try { db.exec('ROLLBACK') } catch {}

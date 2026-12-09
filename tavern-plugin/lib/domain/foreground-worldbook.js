@@ -136,9 +136,14 @@ export function createForegroundWorldbook({ bound, runtime, globalVariables, tem
  * most once per request, including activation convergence and empty outputs. */
 async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, templateRuntime, globals, preparedActivations, randomState, turn, requestKey, userText, userTextInHistory, scanText, recentlyReadRefs, signal, autoInjection }) {
   const original = new Map(sourceEntries.map(entry => [entry.ref, entry]))
+  const classifyCache = new Map()
   const classify = entry => {
-    const type = classifyWorldbookEntry(original.get(entry.ref) || entry)
-    return virtualDependencyHasDynamicValue(type, chat, card, globals) ? { ...type, nativeFallback: true, occasion: 'request' } : type
+    const key = entry?.ref
+    if (key !== undefined && classifyCache.has(key)) return classifyCache.get(key)
+    const type = classifyWorldbookEntry(original.get(key) || entry)
+    const resolved = virtualDependencyHasDynamicValue(type, chat, card, globals) ? { ...type, nativeFallback: true, occasion: 'request' } : type
+    if (key !== undefined) classifyCache.set(key, resolved)
+    return resolved
   }
   const cacheReaders = new Map(sourceEntries.filter(entry => !classify(entry).nativeFallback).map(entry => [entry.ref, classify(entry).dependencies]))
   const virtualState = currentVirtualState(chat, sourceEntries)
@@ -190,11 +195,13 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
     }
   })
   const changed = []
+  const renderedByRef = new Map(projected.renderedEntries.map(output => [output.ref, output]))
+  const diagnosticRefs = new Set(projected.diagnostics.map(item => item.ref))
   for (const entry of toRender) {
     const type = classify(entry)
-    const output = projected.renderedEntries.find(output => output.ref === entry.ref)
+    const output = renderedByRef.get(entry.ref)
     if (!type.dynamic) { if (output) changed.push(output); continue }
-    if (projected.diagnostics.some(item => item.ref === entry.ref)) continue
+    if (diagnosticRefs.has(entry.ref)) continue
     const text = output?.text || '', renderHash = virtualHash(text)
     const previous = chat.worldBookVirtualState?.scope === virtualState.scope ? chat.worldBookVirtualState.entries?.[entry.ref] : undefined
     const withdrawn = !text && Boolean(previous?.text || previous?.withdrawn)

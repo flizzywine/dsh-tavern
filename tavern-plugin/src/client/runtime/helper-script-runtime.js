@@ -153,8 +153,10 @@
 				(hostDocument.body || hostDocument.documentElement).appendChild(root);
 				return root;
 			}
-			function decorateHelperContext(value, fallback) {
-				const context = clone(value && typeof value === "object" ? value : {});
+			function decorateHelperContext(value, fallback, alreadyCloned) {
+				const context = alreadyCloned && value && typeof value === "object"
+					? value
+					: clone(value && typeof value === "object" ? value : {});
 				const previous = fallback && typeof fallback === "object" ? fallback : {};
 				for (const key of ["character", "characterResourceAccess", "characterVariables", "chatId", "playerName", "characterName", "worldbook"]) {
 					if (context[key] === undefined && previous[key] !== undefined) context[key] = clone(previous[key]);
@@ -183,7 +185,7 @@
 				context.playerName = String(view && view.playerName || (globalThis.__dshTavernT?.("common.5630b886") ?? "你"));
 				context.characterName = String(character && character.name || (globalThis.__dshTavernT?.("common.6b26695e") ?? "角色"));
 				if (!Object.prototype.hasOwnProperty.call(context, "worldbook")) context.worldbook = clone(view && view.tavernHelperWorldbook || null);
-				return decorateHelperContext(context);
+				return decorateHelperContext(context, undefined, true);
 			}
 			function post(record, message) {
 				if (records.get(record.id) !== record || !record.loaded || record.reloading || !record.frame.contentWindow) return;

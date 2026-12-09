@@ -11,24 +11,55 @@ import { applyTemplateStateChanges } from './template-state-patch.js'
 
 const READ_COOLDOWN_TURNS = 10
 
+import { normalizeJsonCopy } from './copy-json-tree.js'
+
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
 function clone(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  return value === undefined ? undefined : normalizeJsonCopy(value)
+}
+
+function sameJsonValue(a, b) {
+  if (Object.is(a, b)) return true
+  if (a === 0 && b === 0) return true
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false
+    for (let i = 0; i < a.length; i++) if (!sameJsonValue(a[i], b[i])) return false
+    return true
+  }
+  if (Array.isArray(b)) return false
+  const keysA = Object.keys(a)
+  let countA = 0
+  for (let i = 0; i < keysA.length; i++) {
+    const k = keysA[i]
+    if (a[k] === undefined) continue
+    countA++
+    if (!Object.hasOwn(b, k) || b[k] === undefined || !sameJsonValue(a[k], b[k])) return false
+  }
+  let countB = 0
+  for (const k in b) {
+    if (Object.hasOwn(b, k) && b[k] !== undefined) countB++
+  }
+  return countA === countB
 }
 
 // Replay a cached projection's writes, not its whole old snapshot: newly
 // activated earlier controllers may have introduced unrelated state changes.
 function replayProjectionDelta(current, before, after) {
-  if (JSON.stringify(before) === JSON.stringify(after)) return clone(current)
+  if (sameJsonValue(before, after)) return clone(current)
   if (!before || !after || typeof before !== 'object' || typeof after !== 'object' || Array.isArray(before) || Array.isArray(after)) return clone(after)
   const next = { ...(current || {}) }
-  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+  for (const key in before) {
+    if (!Object.hasOwn(before, key)) continue
     if (!Object.hasOwn(after, key)) delete next[key]
-    else if (!Object.hasOwn(before, key)) next[key] = clone(after[key])
     else next[key] = replayProjectionDelta(next[key], before[key], after[key])
+  }
+  for (const key in after) {
+    if (!Object.hasOwn(after, key) || Object.hasOwn(before, key)) continue
+    next[key] = clone(after[key])
   }
   return next
 }
@@ -40,7 +71,17 @@ function readerInputs(dependencies, macroState, card) {
 }
 
 function charCount(value) {
-  return Array.from(str(value).trim()).length
+  const s = str(value).trim()
+  let count = 0
+  for (let i = 0; i < s.length; i++) {
+    count++
+    const c = s.charCodeAt(i)
+    if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+      const next = s.charCodeAt(i + 1)
+      if (next >= 0xDC00 && next <= 0xDFFF) i++
+    }
+  }
+  return count
 }
 
 export function fingerprint(value) {
@@ -178,8 +219,13 @@ export async function prepareTemplateWorldbook(worldBook, runtime, chat, globals
     worldBookEntries: entries.map(entry => ({uid:entry.sourceUid ?? entry.ref,ref:entry.ref,world:worldBook.view.displayName})),
     scopes: {global: globals, local: chat.variables || {}, initial: chat.promptTemplateInitialVariables || {}, message: tavernPromptMessageVariables(chat) || {}}
   })
+  const entriesByUid = new Map()
+  for (const item of entries) {
+    const uidKey = String(item.sourceUid ?? item.ref)
+    if (!entriesByUid.has(uidKey)) entriesByUid.set(uidKey, item)
+  }
   const transformed = result.entries.flatMap(entry => {
-    const original = entries.find(item => String(item.sourceUid ?? item.ref) === String(entry.uid))
+    const original = entriesByUid.get(String(entry.uid))
     return original ? [{ ...original, ...entry, ref: original.ref, content: entry.content, enabled: !entry.disable, primaryKeys: entry.key || [], secondaryKeys: entry.keysecondary || [], constant: original.constant }] : []
   })
   return { ...worldBook, templatePrepared: true, templateScopes: result.scopes, templateActivationRequests: (result.activationRequests || []).map(request => ({...request, sourceRef:"[GENERATE:BEFORE]"})), view: { ...worldBook.view, entries: [...transformed,...allEntries(worldBook).filter(entry=>entry.foregroundCapability === true)] } }

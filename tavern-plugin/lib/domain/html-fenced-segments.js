@@ -19,7 +19,10 @@ function isHtmlSource(value, info = '') {
 }
 
 export function fencedSegments(value) {
-  const lines = str(value).match(/.*(?:\r?\n|$)/g) || []
+  const source = str(value)
+  if (source === '') return []
+  if (!source.includes('```') && !source.includes('~~~')) return [{ kind: 'text', text: source }]
+  const lines = source.match(/.*(?:\r?\n|$)/g) || []
   const segments = []
   let plain = ''
   let fence = null

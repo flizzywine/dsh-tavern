@@ -304,17 +304,22 @@ function createStoryFloorRail(root, options) {
 		}
 		offerUndo(from);
 	}
-	// 当前层：最后一个已经滚过顶部（或正好在顶部）的楼层。行按楼层顺序排，第一根落在
-	// 顶部以下的就停，不必整页扫完。
+	// 当前层：最后一个已经滚过顶部（或正好在顶部）的楼层。行按楼层顺序递增排列，
+	// 用二分查找把每次滚动的布局读取从 O(N) 降为 O(log N)。
 	function current(list) {
 		if (!list.length) return null;
 		const top = scope.getBoundingClientRect().top;
-		let found = null;
-		for (const row of list) {
-			if (row.getBoundingClientRect().top - top <= 8) found = floorOf(row);
-			else break;
+		let lo = 0, hi = list.length - 1, hit = -1;
+		while (lo <= hi) {
+			const mid = (lo + hi) >>> 1;
+			if (list[mid].getBoundingClientRect().top - top <= 8) {
+				hit = mid;
+				lo = mid + 1;
+			} else {
+				hi = mid - 1;
+			}
 		}
-		return found === null ? floorOf(list[0]) : found;
+		return hit < 0 ? floorOf(list[0]) : floorOf(list[hit]);
 	}
 	// 紧凑版最多 14 根：层数多了隔层取样（首层与末层总在），列就不会长到需要自己滚 ——
 	// 一列能滚的东西会把右边缘的上下滑吃掉，那是手机上最大的误触源。

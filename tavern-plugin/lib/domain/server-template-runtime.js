@@ -23,6 +23,60 @@ function resolveEnvInt(name, fallback, min, max, unit = '') {
   return value
 }
 
+function hasTemplateTextMarker(text) {
+  return typeof text === 'string' && (text.includes('<%') || text.includes('{{outletPromptsInjected:'))
+}
+
+function hasRequestTemplateMarkers(request) {
+  if (!request || typeof request !== 'object') return false
+  if (hasTemplateTextMarker(request.system)) return true
+  const messages = request.messages
+  if (!Array.isArray(messages)) return false
+  for (let i = 0; i < messages.length; i++) {
+    const content = messages[i]?.content
+    if (typeof content === 'string') {
+      if (hasTemplateTextMarker(content)) return true
+    } else if (Array.isArray(content)) {
+      for (let j = 0; j < content.length; j++) {
+        if (hasTemplateTextMarker(content[j]?.text)) return true
+      }
+    }
+  }
+  return false
+}
+
+function snapshotNeedsColdRequestWorker(snapshot) {
+  const env = snapshot?.environment
+  if (!env || typeof env !== 'object') return true
+  const ejs = env.extension_settings?.EjsTemplate
+  if (ejs?.enabled === false) return false
+  const chars = env.characters
+  const activeChar = Array.isArray(chars) ? chars[Number(env.this_chid) || 0] : null
+  if (typeof activeChar?.description === 'string' && activeChar.description.includes('<%')) return true
+  if (typeof activeChar?.scenario === 'string' && activeChar.scenario.includes('<%')) return true
+  const worldbooks = env.worldbooks
+  if (worldbooks && typeof worldbooks === 'object') {
+    for (const book of Object.values(worldbooks)) {
+      const rawEntries = book?.entries
+      if (!rawEntries || typeof rawEntries !== 'object') continue
+      const entries = Array.isArray(rawEntries) ? rawEntries : Object.values(rawEntries)
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i]
+        if (!entry || typeof entry !== 'object') continue
+        const comment = typeof entry.comment === 'string' ? entry.comment : ''
+        const content = typeof entry.content === 'string' ? entry.content : ''
+        if (content.includes('<%') || content.includes('@@')
+          || comment.includes('[GENERATE:') || comment.includes('@INJECT')
+          || comment.includes('[InitialVariables]') || comment.includes('[RENDER:')
+          || comment.includes('[Preprocessing]')) {
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
 /** Service-owned sessions. No browser leases, heartbeat, or replay of started work. */
 export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, idleMs, maxSessions, maxConcurrentStarts, readOnly = false, maxOldSpaceMb, spawn = fork, onDiagnostic }) {
   const defaultHeapMb = isMobileRuntime() ? 384 : 1024
@@ -192,6 +246,20 @@ export function createServerTemplateRuntime({ rpc, store, timeoutMs = 120000, id
   }
   async function invoke(sessionId, operation, input, transient = false, readOnlyProjection = false) {
     if (disposed || !sessionId) throw new Error('服务端提示词模板会话不可用')
+    // Fast-path for cold request projection: when no worker is running yet and neither the
+    // outgoing prompt nor the session's character/worldbooks contain any EJS/template directives,
+    // skip spawning a disposable JSDOM+engine worker process (500-1500 ms + ~200 MB RAM).
+    if (operation === 'request' && transient === true && spawn === fork
+      && !sessions.has(sessionId) && !tails.has(sessionId)
+      && input?.request && !hasRequestTemplateMarkers(input.request)) {
+      const generation = generations.get(sessionId)
+      const snapshot = await rpc('getFullPromptTemplateState', { sessionId }).catch(() => null)
+      if (disposed || generation !== generations.get(sessionId)) throw new Error('提示词模板任务已取消')
+      if (!sessions.has(sessionId) && !tails.has(sessionId) && !snapshotNeedsColdRequestWorker(snapshot)) {
+        const hasSystem = typeof input.request.system === 'string'
+        return { messages: input.request.messages, ...(hasSystem ? { system: input.request.system } : {}) }
+      }
+    }
     // Match the former JSON transport: host-only callbacks (notably random)
     // stay in the caller; randomSeed/randomRef carry deterministic evaluation.
     // request 投影输入本身是纯消息/系统文本对象，跳过 MB 级同步深拷贝，直接交由 IPC 序列化。

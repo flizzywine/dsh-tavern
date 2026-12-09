@@ -8,11 +8,54 @@ import { currentVirtualState, eligibleVirtualSourceEntries } from './worldbook-v
 const sourceIdentity = source => source?.kind === 'merged'
   ? ['merged', (source.sources || []).map(sourceIdentity)]
   : [source?.kind || '', source?.cardPath || source?.path || '']
+const mergedSourceIndexCache = new WeakMap()
+
+function mergedSourceIndex(worldBook) {
+  const merged = worldBook?.mergedSources
+  if (!Array.isArray(merged) || !merged.length) return null
+  let index = mergedSourceIndexCache.get(merged)
+  if (index) return index
+  index = new Map()
+  for (const book of merged) {
+    if (!Array.isArray(book?.entries)) continue
+    const sourceId = sourceIdentity(book.source)
+    for (const item of book.entries) {
+      const key = String(item.uid)
+      if (!index.has(key)) index.set(key, { sourceId, originalUid: item.originalUid })
+    }
+  }
+  mergedSourceIndexCache.set(merged, index)
+  return index
+}
+
 function entryIdentity(state, entry) {
   if (entry.plugin) return entry.ref
-  const origin = state.worldBook?.mergedSources?.find(book => book.entries.some(item => String(item.uid) === String(entry.sourceUid)))
-  const uid = origin?.entries.find(item => String(item.uid) === String(entry.sourceUid))?.originalUid ?? entry.sourceUid ?? entry.ref
-  return JSON.stringify([sourceIdentity(origin?.source || state.worldBook?.source), uid])
+  const index = mergedSourceIndex(state.worldBook)
+  const hit = index?.get(String(entry.sourceUid))
+  const sourceId = hit ? hit.sourceId : sourceIdentity(state.worldBook?.source)
+  const uid = hit?.originalUid ?? entry.sourceUid ?? entry.ref
+  return JSON.stringify([sourceId, uid])
+}
+
+function sliceCodePoints(text, offset, limit) {
+  let codePointIndex = 0
+  let utf16Start = -1
+  let utf16End = text.length
+  const targetEnd = offset + limit
+  let hasMore = false
+  for (let i = 0; i < text.length; ) {
+    if (codePointIndex === offset) utf16Start = i
+    if (codePointIndex === targetEnd) {
+      utf16End = i
+      hasMore = true
+      break
+    }
+    const code = text.charCodeAt(i)
+    i += (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length && text.charCodeAt(i + 1) >= 0xDC00 && text.charCodeAt(i + 1) <= 0xDFFF) ? 2 : 1
+    codePointIndex++
+  }
+  if (utf16Start < 0) return { text: '', nextOffset: null }
+  return { text: text.slice(utf16Start, utf16End), nextOffset: hasMore ? targetEnd : null }
 }
 
 const lookupId = row => worldbookFileDigest(row.path)
@@ -136,11 +179,10 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
         candidates: matches.slice(0, 10).map(row => ({ id: lookupId(row), title: row.title, category: row.category })) }
       const [row] = matches
       const heading = '# ' + row.title + '\n\n'
-      const characters = Array.from(row.content.slice(heading.length, -1))
-      const end = Math.min(offset + 8000, characters.length)
+      const paged = sliceCodePoints(row.content.slice(heading.length, -1), offset, 8000)
       lookup?.signal?.throwIfAborted()
       return { status: 'found', id: lookupId(row), title: row.title, category: row.category,
-        text: characters.slice(offset, end).join(''), nextOffset: end < characters.length ? end : null }
+        text: paged.text, nextOffset: paged.nextOffset }
     },
     async searchFiles(args, lookup) {
       if (typeof args.query !== 'string' || !args.query.trim() || args.query.length > 500) throw Error('query 需要 1–500 字符的非空搜索文本')
@@ -152,7 +194,7 @@ export function createWorldbookFiles({ directory, load, resourcesAvailable = () 
       for (const row of view.rows) {
         lookup?.signal?.throwIfAborted()
         await files.verify(row.path, row.content)
-        const lines = (await fs.readFile(row.path, 'utf8')).split('\n')
+        const lines = row.content.split('\n')
         for (let i = 0; i < lines.length; i++) {
           const line = args.caseSensitive ? lines[i] : lines[i].toLowerCase()
           let position = line.length

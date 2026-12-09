@@ -202,7 +202,7 @@ export function createModelRequestLog(options = {}) {
       compatibility: chat.requestMode === 'sillytavern' && chat.compatibilityTraces && chat.compatibilityTraces[String(turn)]
         ? chat.compatibilityTraces[String(turn)]
         : null,
-      frame: coordinates && coordinates.frame ? JSON.parse(JSON.stringify(coordinates.frame)) : null,
+      frame: coordinates && coordinates.frame ? coordinates.frame : null,
       ...(context && context.window ? { window: { first: context.window.first, through: context.window.through } } : {}),
       ...(systemSections.length ? { systemSections } : {}),
       bypassPlan: {

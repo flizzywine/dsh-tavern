@@ -252,7 +252,16 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
     ? directive.signaturesByCallId
     : {}
 
-  let nextBody = structuredClone(body)
+  // Copy-on-write shallow clone of top-level body: avoids multi-MB structuredClone of
+  // conversation history/images on every LLM request while never mutating caller's body.
+  const nextBody = { ...body }
+  let toolsCloned = false
+  const ensureMutableTools = () => {
+    if (!toolsCloned && Array.isArray(nextBody.tools)) {
+      nextBody.tools = structuredClone(nextBody.tools)
+      toolsCloned = true
+    }
+  }
   let nextHeaders = headers
   let changed = false
   const applied = { protocol }
@@ -283,17 +292,23 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
 
   if (protocol === 'gemini-native') {
     if (Array.isArray(nextBody.tools)) {
-      for (const group of nextBody.tools) {
+      for (let gIdx = 0; gIdx < nextBody.tools.length; gIdx++) {
+        const group = nextBody.tools[gIdx]
         if (!Array.isArray(group?.functionDeclarations)) continue
-        for (const decl of group.functionDeclarations) {
+        for (let dIdx = 0; dIdx < group.functionDeclarations.length; dIdx++) {
+          const decl = group.functionDeclarations[dIdx]
           const spec = resolveSchemaSpec(decl?.name)
           if (!spec) continue
-          if (decl.parametersJsonSchema) {
-            decl.parametersJsonSchema = applyToolSchemaOverride(decl.parametersJsonSchema, spec, true)
-            changed = true
-          } else if (decl.parameters) {
-            decl.parameters = applyToolSchemaOverride(decl.parameters, spec, true)
-            changed = true
+          if (decl.parametersJsonSchema || decl.parameters) {
+            ensureMutableTools()
+            const targetDecl = nextBody.tools[gIdx].functionDeclarations[dIdx]
+            if (targetDecl.parametersJsonSchema) {
+              targetDecl.parametersJsonSchema = applyToolSchemaOverride(targetDecl.parametersJsonSchema, spec, true)
+              changed = true
+            } else if (targetDecl.parameters) {
+              targetDecl.parameters = applyToolSchemaOverride(targetDecl.parameters, spec, true)
+              changed = true
+            }
           }
         }
       }
@@ -319,16 +334,27 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
       applied.forcedToolChoice = 'gemini-any'
     }
     if (directive.injectThoughtSignatures !== false && Array.isArray(nextBody.contents)) {
-      for (const content of nextBody.contents) {
+      let contentsCloned = false
+      for (let cIdx = 0; cIdx < nextBody.contents.length; cIdx++) {
+        const content = nextBody.contents[cIdx]
         if (content?.role !== 'model' || !Array.isArray(content.parts)) continue
-        const fnParts = content.parts.filter(part => part && typeof part === 'object' && part.functionCall)
-        if (fnParts.length === 0) continue
-        const anySigned = fnParts.some(part => typeof part.thoughtSignature === 'string' && part.thoughtSignature.length > 0)
-        if (!anySigned) {
-          const first = fnParts[0]
+        let firstFnIdx = -1, anySigned = false
+        for (let pIdx = 0; pIdx < content.parts.length; pIdx++) {
+          const part = content.parts[pIdx]
+          if (part && typeof part === 'object' && part.functionCall) {
+            if (firstFnIdx < 0) firstFnIdx = pIdx
+            if (typeof part.thoughtSignature === 'string' && part.thoughtSignature.length > 0) { anySigned = true; break }
+          }
+        }
+        if (firstFnIdx >= 0 && !anySigned) {
+          if (!contentsCloned) { nextBody.contents = nextBody.contents.slice(); contentsCloned = true }
+          const nextParts = content.parts.slice()
+          const first = { ...nextParts[firstFnIdx] }
           const callId = str(first.functionCall?.id)
           const mapped = (callId && signaturesByCallId[callId]) || getCapturedThoughtSignature(callId)
           first.thoughtSignature = toGeminiNativeSignature(mapped)
+          nextParts[firstFnIdx] = first
+          nextBody.contents[cIdx] = { ...content, parts: nextParts }
           changed = true
           applied.injectedThoughtSignature = true
         }
@@ -339,10 +365,12 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
 
   if (protocol === 'anthropic-messages') {
     if (Array.isArray(nextBody.tools)) {
-      for (const tool of nextBody.tools) {
+      for (let tIdx = 0; tIdx < nextBody.tools.length; tIdx++) {
+        const tool = nextBody.tools[tIdx]
         const spec = resolveSchemaSpec(tool?.name)
         if (!spec || !tool.input_schema) continue
-        tool.input_schema = applyToolSchemaOverride(tool.input_schema, spec, false)
+        ensureMutableTools()
+        nextBody.tools[tIdx].input_schema = applyToolSchemaOverride(nextBody.tools[tIdx].input_schema, spec, false)
         changed = true
       }
     }
@@ -358,14 +386,14 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
 
   if (protocol === 'openai-responses') {
     if (Array.isArray(nextBody.tools)) {
-      for (const tool of nextBody.tools) {
+      for (let tIdx = 0; tIdx < nextBody.tools.length; tIdx++) {
+        const tool = nextBody.tools[tIdx]
         const name = tool?.name || tool?.function?.name
         const spec = resolveSchemaSpec(name)
-        if (!spec) continue
-        if (tool.parameters) {
-          tool.parameters = applyToolSchemaOverride(tool.parameters, spec, false)
-          changed = true
-        }
+        if (!spec || !tool.parameters) continue
+        ensureMutableTools()
+        nextBody.tools[tIdx].parameters = applyToolSchemaOverride(nextBody.tools[tIdx].parameters, spec, false)
+        changed = true
       }
     }
     if (forceWanted && Array.isArray(nextBody.tools) && nextBody.tools.length > 0) {
@@ -381,13 +409,16 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
   // protocol === 'openai-completions'
   const geminiTarget = isGeminiModelId(modelId)
   if (Array.isArray(nextBody.tools)) {
-    for (const tool of nextBody.tools) {
+    for (let tIdx = 0; tIdx < nextBody.tools.length; tIdx++) {
+      const tool = nextBody.tools[tIdx]
       const fn = tool?.function
       if (!fn || typeof fn !== 'object') continue
       const spec = resolveSchemaSpec(fn.name)
       if (!spec || !fn.parameters) continue
-      const allowOrdering = geminiTarget && fn.strict !== true
-      fn.parameters = applyToolSchemaOverride(fn.parameters, spec, allowOrdering)
+      ensureMutableTools()
+      const targetFn = nextBody.tools[tIdx].function
+      const allowOrdering = geminiTarget && targetFn.strict !== true
+      targetFn.parameters = applyToolSchemaOverride(targetFn.parameters, spec, allowOrdering)
       changed = true
     }
   }
@@ -404,14 +435,18 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
   }
 
   if (directive.injectThoughtSignatures !== false && geminiTarget && !quirk.noExtraContent && Array.isArray(nextBody.messages)) {
-    for (const msg of nextBody.messages) {
+    let messagesCloned = false
+    for (let mIdx = 0; mIdx < nextBody.messages.length; mIdx++) {
+      const msg = nextBody.messages[mIdx]
       if (msg?.role !== 'assistant' || !Array.isArray(msg.tool_calls) || msg.tool_calls.length === 0) continue
       const anySigned = msg.tool_calls.some(tc => {
         const google = tc?.extra_content?.google
         return Boolean(google && (google.thought_signature || google.thoughtSignature))
       })
       if (!anySigned) {
-        const first = msg.tool_calls[0]
+        if (!messagesCloned) { nextBody.messages = nextBody.messages.slice(); messagesCloned = true }
+        const nextCalls = msg.tool_calls.slice()
+        const first = { ...nextCalls[0] }
         const callId = str(first?.id)
         const mapped = (callId && signaturesByCallId[callId]) || getCapturedThoughtSignature(callId)
         const sig = toOpenAICompatSignature(mapped)
@@ -422,6 +457,8 @@ export function enhanceToolProtocolPayload(body, { url = '', headers = undefined
             thought_signature: sig
           }
         }
+        nextCalls[0] = first
+        nextBody.messages[mIdx] = { ...msg, tool_calls: nextCalls }
         changed = true
         applied.injectedExtraContent = true
       }
@@ -500,13 +537,14 @@ function inspectOpenAISseStreamForSignatures(response) {
         const { done, value } = await reader.read()
         if (done) break
         pending += decoder.decode(value, { stream: true })
+        let cursor = 0
         let newlineIndex
-        while ((newlineIndex = pending.indexOf('\n')) >= 0) {
-          const line = pending.slice(0, newlineIndex).trim()
-          pending = pending.slice(newlineIndex + 1)
+        while ((newlineIndex = pending.indexOf('\n', cursor)) >= 0) {
+          const line = pending.slice(cursor, newlineIndex).trim()
+          cursor = newlineIndex + 1
           if (!line.startsWith('data:')) continue
           const payload = line.slice(5).trim()
-          if (!payload || payload === '[DONE]') continue
+          if (!payload || payload === '[DONE]' || !payload.includes('tool_calls')) continue
           try {
             const parsed = JSON.parse(payload)
             const toolCalls = parsed?.choices?.[0]?.delta?.tool_calls
@@ -522,6 +560,7 @@ function inspectOpenAISseStreamForSignatures(response) {
             }
           } catch {}
         }
+        if (cursor > 0) pending = pending.slice(cursor)
       }
     } catch {} finally {
       try { reader.releaseLock() } catch {}

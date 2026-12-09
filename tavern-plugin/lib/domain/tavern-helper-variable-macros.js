@@ -93,6 +93,7 @@ function replaceFormatted(scopes, _substring, prefix, type, path) {
 export function renderTavernHelperVariableMacros(value, scopes = {}) {
   let replacements = 0
   let text = typeof value === 'string' ? value : String(value ?? '')
+  if (!text.includes('::') || !/_variable::/i.test(text)) return { text, replacements: 0 }
   text = text.replace(GET_MACRO, function (_substring, type, path) {
     replacements += 1
     const result = macroValue(scopes, type, path)

@@ -5,7 +5,7 @@ import { cardOpeningChoices } from './card-openings.js'
 import { generateHelper, generateHelperRaw, defaultOrderedRawConfig } from './helper-generation.js'
 import { validateHelperGenerateConfig } from './helper-generation-prompts.js'
 import { openingPreviewPayload } from './opening-transport.js'
-import { projectTavernHelperScripts } from './tavern-helper-scripts.js'
+import { hasEnabledHelperScripts } from './tavern-helper-scripts.js'
 import { playerPersonas, selectPlayerPersona } from './player-personas.js'
 import { normalizeResourcePath } from './file-resources.js'
 
@@ -49,26 +49,31 @@ export function createCardOpeningRuntime({
       try { return await requestPerformance.stage(stage, operation) } finally { stages[stage] = Math.round(performance.now() - started); performanceDiagnostics.opening({ stage, durationMs: stages[stage] }) }
     }
     try {
-      const card = await timedStage('readCard', () => readCard(cardPath))
+      const [card, settings, cardExtensions] = await Promise.all([
+        timedStage('readCard', () => readCard(cardPath)),
+        readTavernSettings(),
+        timedStage('readExtensions', () => readCardExtensions(cardPath))
+      ])
       if (card === undefined) throw new Error('人物卡不存在: ' + cardPath)
-      const settings = await readTavernSettings()
       const library = playerPersonas(settings)
       const playerPersona = selectPlayerPersona(library, card.path || cardPath, playerPersonaId)
       const defaultPlayerName = playerPersona?.name || settings.defaultPlaySettings?.playerName || '你'
       const playerName = playerPersona?.name || str(userName).trim().slice(0, 80) || defaultPlayerName
-      const cardExtensions = await timedStage('readExtensions', () => readCardExtensions(cardPath))
+      const imageProjectionPromise = readCardImageProjection ? Promise.resolve(readCardImageProjection(card.path || cardPath)) : Promise.resolve(undefined)
       const extensions = { ...cardExtensions, ...await timedStage('resources', () => tavernRemoteAssets.pinExtensions(cardExtensions)) }
-      const previews = await timedStage('preview', () => projectCardOpeningPreviews({
-        card,
-        extensions,
-        userName: playerName,
-        personaName: playerPersona?.name,
-        presetRegexScripts: []
-      }))
-      const projectCardImages = await readCardImageProjection?.(card.path || cardPath)
+      const [previews, projectCardImages] = await Promise.all([
+        timedStage('preview', () => projectCardOpeningPreviews({
+          card,
+          extensions,
+          userName: playerName,
+          personaName: playerPersona?.name,
+          presetRegexScripts: []
+        })),
+        imageProjectionPromise
+      ])
       if (projectCardImages) previews.openings = projectCardImages(previews.openings)
       const hasOpeningScript = opening => /<script\b/i.test(opening.projection.text) || opening.projection.parts.some(part => /<script\b/i.test(part.content || ''))
-      const hasHelperScripts = projectTavernHelperScripts(extensions.helperScripts).scripts.length > 0
+      const hasHelperScripts = hasEnabledHelperScripts(extensions.helperScripts)
       const interactive = hasHelperScripts || previews.openings.some(opening => opening.setup || hasOpeningScript(opening))
       const draftSettings = { card, extensions, projectCardImages, runtime: (extensions.mvuResources || []).some(item => item.enabled !== false), userName: playerName, playerPersona }
       const preparation = interactive ? await timedStage('prepare', () => openingPreparation.create(cardPath, draftSettings))

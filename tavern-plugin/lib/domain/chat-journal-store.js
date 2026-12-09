@@ -62,7 +62,7 @@ export function createChatJournalStore(options = {}) {
   const chatsRoot = path.join(dataRoot, 'chats')
   const loadMetrics = new Map()
   // conversationFormat: layout of new native saves, 2 or 3, or a function returning it.
-  const native = createNativeConversationStorage({dataRoot,format:options.conversationFormat,onIO:event => {
+  const native = createNativeConversationStorage({dataRoot,format:options.conversationFormat,...(options.keepOpenMs!==undefined?{keepOpenMs:options.keepOpenMs}:{}),onIO:event => {
     options.onNativeIO?.(event)
     if (event.kind === 'phase' && readMetrics.hasSubscribers) readMetrics.publish(event)
     const row=loadMetrics.get(event.chatId)
@@ -447,13 +447,14 @@ export function createChatJournalStore(options = {}) {
   }
   async function readSessionState(chatId, options = {}) {
     const cached=readCache.get(chatId)
-    if(!cached||cached.stamp!==await version(chatId)){
+    const fresh=cached && cached.stamp===await version(chatId)
+    if(!fresh){
       const selected=await native.readSessionState(chatId,options)
       if(selected!==null)return selected
     }
     // Internal readers opt into lazy, detached rows. Default callers retain
     // ordinary arrays (including structuredClone compatibility).
-    const state = await cachedState(chatId)
+    const state = fresh ? cached.state : await cachedState(chatId)
     if (state?.native) reportWhole(chatId, state)
     return state ? projectChatSessionState(state.chat, options.scoped === true ? sessionMessages.project(state.chat) : {}) : undefined
   }
@@ -473,20 +474,22 @@ export function createChatJournalStore(options = {}) {
       if(selected!==null)return selected
     }
     const cached=readCache.get(chatId)
-    if(!cached||cached.stamp!==await version(chatId)){
+    const fresh=cached && cached.stamp===await version(chatId)
+    if(!fresh){
       const selected=await native.readSceneImageState(chatId, options)
       if(selected!==null)return selected
     }
-    const state = await cachedState(chatId)
+    const state = fresh ? cached.state : await cachedState(chatId)
     return state ? projectSceneImageState(state.chat) : undefined
   }
   async function readBackgroundConfig(chatId) {
     const cached=readCache.get(chatId)
-    if(!cached||cached.stamp!==await version(chatId)){
+    const fresh=cached && cached.stamp===await version(chatId)
+    if(!fresh){
       const selected=await native.readSlice(chatId,[],backgroundConfigHeaderFields)
       if(selected!==null)return selected?projectChatBackgroundConfig(selected.chat):undefined
     }
-    const state = await cachedState(chatId)
+    const state = fresh ? cached.state : await cachedState(chatId)
     return state ? projectChatBackgroundConfig(state.chat) : undefined
   }
   async function readDisplayRuntimeState(chatId, turn) {
@@ -525,11 +528,10 @@ export function createChatJournalStore(options = {}) {
   const openSnapshot = (chatId, options) => native.openSnapshot(chatId, options)
   /** Detached metadata and selected native rows, never an editable full-chat snapshot. */
   async function readSlice(chatId, indices=[], fields) {
-    // A cached state at the current stamp answers directly. Otherwise read the selected rows:
-    // re-checking the stamp in cachedState would load the whole Chat whenever a write lands
-    // between the two checks.
-    const stamp=await version(chatId),cached=readCache.get(chatId)
-    const fresh=stamp&&cached?.stamp===stamp
+    // Only probe version() when a full readCache entry exists to validate; otherwise
+    // go straight to native.readSlice to avoid double-opening SQLite on every narrow read.
+    const cached=readCache.get(chatId)
+    const fresh=cached && cached.stamp===await version(chatId)
     if(!fresh){
       const selected=await native.readSlice(chatId,indices,fields)
       if(selected!==null)return selected
@@ -658,10 +660,15 @@ export function createChatJournalStore(options = {}) {
 
   function normalizePatch(chat,changes) {
       const normalized = []
+      let current = chat
+      let dirtyFrom = 0
       for (const change of changes) {
         if (change.op === 'set' && change.value === undefined) {
           if (!change.path.length) throw new Error('Journal root cannot be undefined')
-          const current = applyIndexedChanges(chat, normalized)
+          if (dirtyFrom < normalized.length) {
+            current = applyIndexedChanges(current, normalized.slice(dirtyFrom))
+            dirtyFrom = normalized.length
+          }
           let parent = current
           for (const key of change.path.slice(0,-1)) parent = parent?.[key]
           if (!parent || typeof parent !== 'object') throw new Error('Missing mutation parent')

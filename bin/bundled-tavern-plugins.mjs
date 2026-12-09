@@ -96,6 +96,26 @@ function copyTree(from, to) {
   return captured
 }
 
+/** Stat-only tree fingerprint so warm restarts skip staging copies when neither source nor target changed. */
+function treeStatFingerprint(root, directory = root, ignore = null, list = []) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    if (SKIP_NAMES.has(entry.name)) continue
+    if (ignore && directory === root && ignore.has(entry.name)) continue
+    const full = path.join(directory, entry.name)
+    const relative = path.relative(root, full).split(path.sep).join('/')
+    if (entry.isSymbolicLink()) return null
+    if (entry.isDirectory()) {
+      if (treeStatFingerprint(root, full, ignore, list) === null) return null
+      continue
+    }
+    if (!entry.isFile()) continue
+    const st = lstatSync(full)
+    list.push(`${relative}\u0000${st.size}\u0000${st.mtimeMs}`)
+  }
+  return createHash('sha256').update(list.sort().join('\n')).digest('hex')
+}
+const TARGET_META_FILES = new Set([SOURCE_FILE, DISABLED_FILE])
+
 /** 内容摘要：酒馆更新时插件代码会变、版本号未必变，靠摘要决定要不要替换已装的副本。 */
 function treeDigest(directory, list = []) {
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
@@ -219,6 +239,24 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
       && !bundledReleaseCompatibilityProblem(installed) && !installedRuntimeProblem) {
       return { action: 'skipped', reason: '保留已单独更新的兼容版本', version: bundled.version, installedVersion, target, packageName: definition.packageName }
     }
+    const defaultDisabledFast = definition.defaultDisabled ?? release?.defaultDisabled
+    const restoreLoadDefaultFast = !defaultDisabledFast && recorded?.kind === 'builtin' && recorded.defaultDisabled === true
+    if (!restoreLoadDefaultFast && !installedRuntimeProblem && recorded?.kind === 'builtin'
+      && recorded.sourceStat && recorded.targetStat
+      && comparePluginVersions(bundled.version, installedVersion || '') === 0) {
+      const currentSourceStat = treeStatFingerprint(bundled.directory)
+      const currentTargetStat = currentSourceStat && currentSourceStat === recorded.sourceStat
+        ? treeStatFingerprint(target, target, TARGET_META_FILES)
+        : null
+      if (currentTargetStat && currentTargetStat === recorded.targetStat) {
+        if (legacy) {
+          mkdirSync(path.dirname(backupPath), { recursive: true })
+          const backup = existsNoFollow(backupPath) ? path.join(mkdtempSync(backupPath + '-'), previousName) : backupPath
+          renameSync(legacy, backup)
+        }
+        return { action: 'skipped', reason: '已装的插件与内置副本相同，保留现有内容', version: bundled.version, installedVersion, target, packageName: definition.packageName }
+      }
+    }
   }
 
   mkdirSync(pluginsDir, { recursive: true })
@@ -259,7 +297,13 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
       retireLegacy()
       return { action: 'skipped', reason: '已装的插件与内置副本相同，保留现有内容', version: bundled.version, installedVersion, target, packageName: definition.packageName }
     }
-    writeFileSync(path.join(staging, SOURCE_FILE), JSON.stringify({ kind: 'builtin', bundled: true, version: bundled.version, digest, installedAt: new Date().toISOString() }, null, 2) + '\n')
+    const sourceStat = treeStatFingerprint(bundled.directory)
+    const targetStat = treeStatFingerprint(staging, staging, TARGET_META_FILES)
+    writeFileSync(path.join(staging, SOURCE_FILE), JSON.stringify({
+      kind: 'builtin', bundled: true, version: bundled.version, digest,
+      ...(sourceStat && targetStat ? { sourceStat, targetStat } : {}),
+      installedAt: new Date().toISOString(),
+    }, null, 2) + '\n')
     const disabledFile = prior && path.join(prior, DISABLED_FILE)
     if (!prior && defaultDisabled) {
       writeFileSync(path.join(staging, DISABLED_FILE), JSON.stringify({ installedDisabled: true }) + '\n')

@@ -112,7 +112,17 @@ export function registerModelStreamHooks({
       // The host's fixed four-characters/token estimate underprices CJK text.
       // Use a conservative Unicode floor for this one-time admission check.
       const text = (message.content || []).map(block => block.text || JSON.stringify(block)).join('')
-      const nonAscii = [...text].filter(char => char.codePointAt(0) > 127).length
+      let nonAscii = 0
+      for (let i = 0; i < text.length; i++) {
+        const code = text.charCodeAt(i)
+        if (code > 127) {
+          nonAscii++
+          if (code >= 0xD800 && code <= 0xDBFF && i + 1 < text.length) {
+            const next = text.charCodeAt(i + 1)
+            if (next >= 0xDC00 && next <= 0xDFFF) i++
+          }
+        }
+      }
       return Math.max(native, Math.ceil((text.length - nonAscii) / 4) + nonAscii * 2 + 8)
     }
   })

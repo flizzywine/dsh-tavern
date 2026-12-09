@@ -3,6 +3,8 @@ import { migrateBubbleBookTitle } from './worldbook-entry-title.js'
 import { buildWorldBookPromptLayout } from './worldbook-prompt-layout.js'
 import { exportCharacterBook, exportSillyTavernWorldBook, inspectWorldBookDocument, prepareWorldBookImport, updateWorldBookDocument, worldBookDisplayName } from './worldbook-resource.js'
 import { freezeJsonProjection, createJsonProjectionCache } from './immutable-json-projection.js'
+import { copyJsonTree, normalizeJsonCopy } from './copy-json-tree.js'
+import { isImmutableJson } from './freeze-json.js'
 import { isMobileRuntime } from './mobile-runtime.js'
 
 function str(value) {
@@ -10,7 +12,7 @@ function str(value) {
 }
 
 function clone(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  return value === undefined ? undefined : normalizeJsonCopy(value)
 }
 
 function embeddedDocument(card) {
@@ -331,12 +333,34 @@ export function createWorldBookLibrary(options = {}) {
     return { source: allRecords[0].source, document: merged.document, mergedSources: merged.sources, localChatId: chat?.id, view: inspectWorldBookDocument(merged.document) }
   }
 
+  const snapshotViewCache = new WeakMap()
+  const snapshotTemplateCache = new WeakMap()
+
   async function resolveBound(cardPath, card, chat, templateOnly = false, includeGlobals = true) {
     if (chat?.openingWorldbookSnapshot?.version === 1) {
       const snapshot = chat.openingWorldbookSnapshot
       if (snapshot.document === null) return null
-      if (templateOnly) return templateRecord(JSON.stringify(snapshot.document), snapshot.source)
-      return { source: clone(snapshot.source), document: clone(snapshot.document),
+      if (templateOnly) {
+        if (isImmutableJson(snapshot.document)) {
+          let cached = snapshotTemplateCache.get(snapshot.document)
+          if (!cached) {
+            cached = templateRecord(JSON.stringify(snapshot.document), snapshot.source)
+            snapshotTemplateCache.set(snapshot.document, cached)
+          }
+          return cached
+        }
+        return templateRecord(JSON.stringify(snapshot.document), snapshot.source)
+      }
+      if (isImmutableJson(snapshot.document)) {
+        let cachedView = snapshotViewCache.get(snapshot.document)
+        if (!cachedView) {
+          cachedView = inspectWorldBookDocument(snapshot.document)
+          snapshotViewCache.set(snapshot.document, cachedView)
+        }
+        return { source: copyJsonTree(snapshot.source), document: copyJsonTree(snapshot.document),
+          localChatId: chat.id, view: copyJsonTree(cachedView) }
+      }
+      return { source: copyJsonTree(snapshot.source), document: copyJsonTree(snapshot.document),
         localChatId: chat.id, view: inspectWorldBookDocument(snapshot.document) }
     }
     // This resolver lives for one bound read only. Binding metadata, the view

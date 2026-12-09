@@ -1,11 +1,12 @@
 import { projectTavernHostScript } from './tavern-host-script-projection.js'
+import { normalizeJsonCopy } from './copy-json-tree.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
 function clone(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  return value === undefined ? undefined : normalizeJsonCopy(value)
 }
 
 function object(value) {
@@ -52,8 +53,20 @@ export function projectTavernHelperScripts(helperScripts, savedVariables) {
   return { scripts, diagnostics }
 }
 
+export function hasEnabledHelperScripts(helperScripts) {
+  if (!Array.isArray(helperScripts)) return false
+  for (let i = 0; i < helperScripts.length; i++) {
+    const source = helperScripts[i]
+    if (!source || source.enabled === false || str(source.type) !== 'script') continue
+    if (str(source.id).trim() === '' || str(source.content).trim() === '') continue
+    if (!isHostOwnedMvu(source)) return true
+  }
+  return false
+}
+
 /** Ordinary card scripts do not require the MVU variable framework. */
 export function hasTavernScriptRuntime(chat, helperScripts) {
   if (!chat || !chat.cardPath || !['story', 'script'].includes(chat.mode || 'story')) return false
-  return chat.mvu?.enabled === true || projectTavernHelperScripts(helperScripts).scripts.length > 0
+  if (chat.mvu?.enabled === true) return true
+  return hasEnabledHelperScripts(helperScripts)
 }
