@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createMvuSettlementModule } from "../tavern-plugin/lib/domain/mvu-background-settlement.js"
+import { MVU_SUBMIT_UPDATE_TOOL, createMvuSettlementModule, normalizeMvuToolSubmission } from "../tavern-plugin/lib/domain/mvu-background-settlement.js"
 
 test('神豪终端清空待办事件后按本轮的终端提交记录核验', async () => {
   const anchor = { branchKey: 'branch', messageId: 3, swipeId: 1, fingerprint: 'source' }
@@ -94,4 +94,93 @@ test('数字与文本互换同样退回重提：漏了引号的 1999 不会悄�
   const ticket=await settle({op:'insert',path:'/stat_data/票号/-',valueJson:'7'},{op:'insert',path:'/stat_data/票号/-',valueJson:'"7"'})
   assert.match(ticket.error,/\/stat_data\/票号\/- 的列表元素 当前是文本，提交的是数字/)
   assert.equal(ticket.dispatched[0].value,'7')
+})
+
+test('valueJson 兼容非字符串 JSON 值，非有限/非法值报错带路径，且单次校验聚合全部错误 (#1825)', async () => {
+  const description = MVU_SUBMIT_UPDATE_TOOL.parameters.properties.operations.items.properties.valueJson.description
+  assert.match(description, /"999995"/)
+  assert.match(description, /"false"/)
+
+  const coerced = normalizeMvuToolSubmission({
+    operations: [
+      { op: 'replace', path: '/stat_data/war/round', valueJson: 12 },
+      { op: 'replace', path: '/stat_data/war/active', valueJson: false },
+      { op: 'replace', path: '/stat_data/war/item', valueJson: { 名称: '长剑' } },
+      { op: 'replace', path: '/stat_data/war/tags', valueJson: ['a', 'b'] },
+      { op: 'replace', path: '/stat_data/war/note', valueJson: null },
+      { op: 'delta', path: '/stat_data/relations/间桐樱', valueJson: 3 }
+    ]
+  })
+  assert.deepEqual(coerced.operations.map(op => op.value), [12, false, { 名称: '长剑' }, ['a', 'b'], null, 3])
+
+  assert.throws(() => normalizeMvuToolSubmission({
+    operations: [
+      { op: 'replace', path: '/stat_data/war/date', valueJson: '-235:00' },
+      { op: 'replace', path: '/stat_data/war/round', valueJson: undefined },
+      { op: 'replace', path: '/stat_data/war/score', valueJson: Number.NaN }
+    ]
+  }), error => {
+    assert.match(error.message, /变量操作 #1（\/stat_data\/war\/date）/)
+    assert.match(error.message, /变量操作 #2（\/stat_data\/war\/round）.*JSON 编码字符串/)
+    assert.match(error.message, /变量操作 #3（\/stat_data\/war\/score）.*数字必须有限/)
+    return true
+  })
+
+  const currentVariables = {
+    stat_data: { war: { date: '-236:00', round: 11 }, relations: { 间桐樱: 0 } },
+    schema: { type: 'object', properties: { war: { type: 'object', properties: { date: { type: 'string' }, round: { type: 'number' } } }, relations: { type: 'object', properties: { 间桐樱: { type: 'number' } } } } }
+  }
+  const feedback = []
+  const dispatched = []
+  const module = createMvuSettlementModule({
+    maxAttempts: 3,
+    model: {
+      async run(input) {
+        feedback.push(JSON.parse(await input.onToolCall({
+          name: 'mvu_submit_update',
+          arguments: {
+            operations: [
+              { op: 'replace', path: '/stat_data/war/date', valueJson: '-235:00' },
+              { op: 'replace', path: '/stat_data/war/round', valueJson: '"12回合"' },
+              { op: 'replace', path: '/stat_data/relations/间桐樱', valueJson: 3 }
+            ]
+          }
+        })))
+        feedback.push(JSON.parse(await input.onToolCall({
+          name: 'mvu_submit_update',
+          arguments: {
+            operations: [
+              { op: 'replace', path: '/stat_data/war/date', valueJson: '"-235:00"' },
+              { op: 'replace', path: '/stat_data/war/round', valueJson: 12 },
+              { op: 'replace', path: '/stat_data/relations/间桐樱', valueJson: 3 }
+            ]
+          }
+        })))
+        return { text: '' }
+      }
+    },
+    runtime: {
+      async settleMvuUpdate(request) {
+        dispatched.push(...JSON.parse(request.command.match(/<JSONPatch>([\s\S]*?)<\/JSONPatch>/)[1]))
+        return { updated: true, context: { messages: [{ variables: { stat_data: { war: { date: '-235:00', round: 12 }, relations: { 间桐樱: 3 } } } }] } }
+      }
+    }
+  })
+
+  const settled = await module.settleVariables({
+    operationId: 'issue-1825', chatId: 'c', branchId: 'b', basedOnRevision: 1, sessionId: 's',
+    messageId: 0, swipeId: 0, storyText: '时间来到 -235:00，第 12 回合，好感度 3。', currentVariables
+  })
+  assert.equal(feedback[0].ok, false)
+  assert.equal(feedback[0].retryable, true)
+  assert.match(feedback[0].error, /变量操作 #1（\/stat_data\/war\/date）/)
+  assert.match(feedback[0].error, /变量操作 #2 类型不一致：\/stat_data\/war\/round.*valueJson 写 JSON 数字字符串（如 "12"）/)
+  assert.doesNotMatch(feedback[0].error, /间桐樱/)
+  assert.equal(feedback[1].ok, true)
+  assert.equal(settled.receipt.status, 'updated')
+  assert.deepEqual(dispatched, [
+    { op: 'replace', path: '/war/date', value: '-235:00' },
+    { op: 'replace', path: '/war/round', value: 12 },
+    { op: 'replace', path: '/relations/间桐樱', value: 3 }
+  ])
 })
