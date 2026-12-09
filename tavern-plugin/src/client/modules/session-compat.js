@@ -57,7 +57,16 @@ function createTavernRecentSessionRetention(sessions, options) {
 		const snapshot = sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null
 		return snapshot && snapshot.byId && snapshot.byId[id] || null
 	}
+	function isRemoved(id) {
+		try {
+			const binding = typeof sessions.binding === 'function' ? sessions.binding(id) : null
+			const snapshot = binding && binding.session && typeof binding.session.getSnapshot === 'function'
+				? binding.session.getSnapshot() : null
+			return Boolean(snapshot && snapshot.removed === true)
+		} catch (_) { return false }
+	}
 	function busy(id) {
+		if (isRemoved(id)) return false
 		if (snapshotRow(id) && snapshotRow(id).running === true) return true
 		try {
 			const binding = typeof sessions.binding === 'function' ? sessions.binding(id) : null
@@ -97,6 +106,12 @@ function createTavernRecentSessionRetention(sessions, options) {
 	function hold(sessionId) {
 		const id = String(sessionId || '')
 		if (id === '') return
+		// 已离开宿主实时列表或已标记 removed 的会话绝不继续 retain，
+		// 避免切回时一直命中失效的 Session 实例（「会话不可用」）。
+		if (!snapshotRow(id) || isRemoved(id)) {
+			release(id)
+			return
+		}
 		const existingRecord = records.get(id)
 		if (existingRecord) {
 			records.delete(id)
@@ -114,13 +129,17 @@ function createTavernRecentSessionRetention(sessions, options) {
 	let observedMain = mainSessionId(sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null)
 	// 从宿主原生会话栏切走时不会经过 compat.open：若切走的那局仍在后台生成，立刻补挂
 	// tavern:recent，保证切回来时能直接拿到热事件流与流式尾部。
+	// 同时在列表刷新时立即释放已失效（removed 或已移出列表）的保活句柄，让宿主及时销毁死实例。
 	const unsubscribeList = sessions.list && typeof sessions.list.subscribe === 'function'
 		? sessions.list.subscribe(function () {
+			for (const id of Array.from(records.keys())) {
+				if (!snapshotRow(id) || isRemoved(id)) release(id)
+			}
 			const nextMain = mainSessionId(sessions.list && typeof sessions.list.getSnapshot === 'function' ? sessions.list.getSnapshot() : null)
 			if (nextMain === observedMain) return
 			const previousMain = observedMain
 			observedMain = nextMain
-			if (previousMain && previousMain !== nextMain && snapshotRow(previousMain) && busy(previousMain)) {
+			if (previousMain && previousMain !== nextMain && snapshotRow(previousMain) && !isRemoved(previousMain) && busy(previousMain)) {
 				hold(previousMain)
 			}
 		})
@@ -130,7 +149,7 @@ function createTavernRecentSessionRetention(sessions, options) {
 		for (const id of Array.from(records.keys())) release(id)
 		TAVERN_RECENT_SESSION_RETENTIONS.delete(sessions)
 	}
-	return Object.freeze({ hold: hold, release: release, dispose: dispose,
+	return Object.freeze({ hold: hold, release: release, isRemoved: isRemoved, dispose: dispose,
 		inspect: function () { return Array.from(records.keys()) } })
 }
 
@@ -206,6 +225,9 @@ function createSessionCompat(sessions, uiWorkspace) {
 		});
 	};
 	function openTarget(target) {
+		if (recentRetention && (!knownSession(target) || recentRetention.isRemoved(target))) {
+			recentRetention.release(target);
+		}
 		if (uiWorkspace && typeof uiWorkspace.openSession === "function") {
 			// Acquire the previous Session before replaceMain releases it. The reference
 			// keeps its event stream (and any running turn) alive for the hot-return window.

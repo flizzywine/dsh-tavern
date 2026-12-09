@@ -4,7 +4,7 @@ import { worldbookContentDigest } from './worldbook-version.js'
 import { projectFullPromptTemplateState, applyFullPromptTemplateState } from './full-prompt-template-state.js'
 import { projectTavernHelperScripts } from './tavern-helper-scripts.js'
 import { mutateScriptPrompts } from './tavern-script-prompts.js'
-import { appendTavernHelperMessages, projectTavernHelperContext, replaceTavernHelperVariables, replaceTavernHelperMessages } from './tavern-helper-context.js'
+import { appendTavernHelperMessages, deleteTavernHelperMessages, projectTavernHelperContext, replaceTavernHelperVariables, replaceTavernHelperMessages } from './tavern-helper-context.js'
 import { applyChatPluginData, validateChatPluginRequest } from './tavern-chat-plugin-data.js'
 import { OFFICIAL_MVU_VERSION } from './official-mvu-assets.js'
 import { randomUUID } from 'node:crypto'
@@ -300,6 +300,10 @@ export function createOpeningPreparation({ readCard, worldBooks, generate, gener
         // baseline it actually read.
         for (let index = 0; index < targets.length; index++) bumpRevision(draft)
         return { updated: true, targets, context: runtimeContext(draft) }
+      } else if (method === 'deleteTavernHelperMessages') {
+        const outcome = deleteTavernHelperMessages(draft.chat, args.messageIds)
+        if (outcome.deleted.length) bumpRevision(draft)
+        return { updated: outcome.deleted.length > 0, deleted: outcome.deleted, context: runtimeContext(draft) }
       } else if (method === 'saveTavernChatData') {
         const request = args.request
         const revisions = validateChatPluginRequest(request)

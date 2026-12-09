@@ -223,10 +223,11 @@ function createStageSessionOwner(options) {
                         if (interrupted && (!after.interrupted || after.retryable !== !!attempt?.error || after.pending.error !== (failure || 'cancelled'))) {
                             store.dispatch({type: failure ? 'SEND_FAILED' : 'SEND_CANCELLED', source, error: failure, retryable: !!attempt?.error});
                         }
-                    } else if (store.getSnapshot().source || view && !store.getSnapshot().empty) {
+                    } else if (store.getSnapshot().source || view && store.getSnapshot().empty?.authorityEpoch !== record.epoch) {
                         // Rollback to an empty conversation is a context withdrawal, not a spinner.
                         // so is a new chat whose view has loaded with no round yet - the stage has nothing to load (no endless veil).
-                        store.dispatch({type: 'SESSION_EMPTY'});
+                        // It carries the session's authority: the card skin's bundle is read under it (no source carries one).
+                        store.dispatch({type: 'SESSION_EMPTY', sessionId: id, authorityEpoch: record.epoch});
                     }
                     record.lastRunning = running;
                     record.lastTurns = ordered;

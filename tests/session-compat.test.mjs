@@ -133,3 +133,58 @@ test('从宿主原生会话栏切离仍在后台生成的会话时自动补挂 t
 // 真实故障：点旧存档时宿主列表基线尚未返回，replaceMain 的 retain 同步抛
 // 「sessions.retain: unknown session」。recovery 的 refresh 是 single-flight，
 // 轮询拉不回新基线，8 秒后必然超时。open() 因此先补拉一次基线再打开。
+
+test('已移除或标记 removed 的会话不会被 tavern:recent 继续保活，且列表移除时立即释放句柄', async function (t) {
+  const host = host2020()
+  const listeners = new Set()
+  const released = []
+  const sessionSnapshots = {
+    'session-main': { running: false, removed: false },
+    'session-blank': { running: false, removed: false },
+  }
+  host.sessions.list.subscribe = function (listener) {
+    listeners.add(listener)
+    return function () { listeners.delete(listener) }
+  }
+  const origRetain = host.sessions.retain
+  host.sessions.retain = function (target, options) {
+    const handle = origRetain(target, options)
+    const binding = host.sessions.binding(target)
+    if (binding) {
+      binding.session = { getSnapshot: () => sessionSnapshots[target] || { running: false, removed: false } }
+    }
+    return {
+      sessionId: target,
+      release() {
+        released.push(target)
+        handle.release()
+      }
+    }
+  }
+  const compat = client.createSessionCompat(host.sessions, host.uiWorkspace)
+  t.after(function () { compat.disposeRecentRetention() })
+
+  // 先切换到 session-blank，session-main 进入 tavern:recent 保活。
+  await compat.open('session-blank')
+  assert.deepEqual(host.retained, [['session-main', 'tavern:recent']])
+
+  // 宿主广播 api-session/removed：session-main 从列表移出并标记 removed = true。
+  sessionSnapshots['session-main'] = { running: false, removed: true }
+  delete host.rows['session-main']
+  for (const listener of listeners) listener()
+
+  assert.deepEqual(released, ['session-main'], '会话移出列表或 removed 后应立即释放 tavern:recent 引用')
+  assert.equal(host.sessions.binding('session-main'), undefined)
+
+  // 再次尝试 hold 已标记 removed 的会话也不会被重新 retain。
+  host.rows['session-main'] = {
+    id: 'session-main', blank: false,
+    retainedBy: Object.freeze(Object.create(null)),
+  }
+  const origBinding = host.sessions.binding
+  host.sessions.binding = id => id === 'session-main'
+    ? { sessionId: id, session: { getSnapshot: () => ({ running: false, removed: true }) } }
+    : origBinding(id)
+  compat.holdRecent('session-main')
+  assert.equal(host.retained.length, 1, '已标记 removed 的会话不应再次被 retain')
+})

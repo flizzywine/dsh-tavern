@@ -11,6 +11,7 @@ import { exportOfflineChatMarkdown, listOfflineChats, parseChatCliArgs } from '.
 
 const execFileAsync = promisify(execFile)
 const launcher = fileURLToPath(new URL('../bin/dsh-tavern.mjs', import.meta.url))
+const chatCliScript = fileURLToPath(new URL('../bin/chat-cli.mjs', import.meta.url))
 
 async function createFixtureDataRoot() {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'dsh-chat-cli-'))
@@ -100,6 +101,19 @@ test('离线 chat list 与 chat export 支持 chatId / sessionId、Markdown 文�
     assert.equal(summary.out, outFile)
     const md = await readFile(outFile, 'utf8')
     assert.equal(md, bySession.text)
+
+    // 直接执行 bin/chat-cli.mjs 时也正常响应 --help 与 list / chat list（不静默退出）
+    const directHelp = await execFileAsync(process.execPath, [chatCliScript, '--help'], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      timeout: 20000,
+    })
+    assert.match(directHelp.stdout, /dsh-tavern chat list/)
+
+    const directList = await execFileAsync(process.execPath, [chatCliScript, 'chat', 'list', '--json', '--data-root', dataRoot], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      timeout: 20000,
+    })
+    assert.equal(JSON.parse(directList.stdout)[0].chatId, 'chat-story')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

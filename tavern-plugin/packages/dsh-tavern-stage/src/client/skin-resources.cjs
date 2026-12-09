@@ -13,13 +13,16 @@ function own(cleanup) {
 // switch never flashes an unskinned stage or moves the drawn buttons' actions into the Esc menu. A failed read of a new
 // bundle draws 经典 (`classic`, the universal fallback) until a retry reads it; of the bundle already shown (a pack revision
 // moved), it keeps that art. -> { skin, defaultKey }.
+// the stage authority a skin bundle is read under: the current round's, or - a new chat with no round yet (「跳过设定，直接开始」
+// on a card without an opening) - the empty session's own. Waiting for a round there held the entry veil until it timed out.
+function stageSkinAuthority(session) {
+    const state = session?.getSnapshot(), context = state?.source || state?.empty;
+    return context ? JSON.stringify([context.sessionId,context.authorityEpoch]) : null;
+}
 function useStageConfigSkin(sessionId, skin, defaultKey) {
     const descriptor = !skin?.builtin && !skin?.url && skin?.resource?.kind === 'bundle' ? skin.resource : null;
     const session = descriptor ? getSession(sessionId) : null;
-    const authority = React.useSyncExternalStore(React.useCallback(listener => disposed || !session ? () => {} : own(session.subscribe(listener)),[session]), () => {
-        const source = session?.getSnapshot().source;
-        return source ? JSON.stringify([source.sessionId,source.authorityEpoch]) : null;
-    });
+    const authority = React.useSyncExternalStore(React.useCallback(listener => disposed || !session ? () => {} : own(session.subscribe(listener)),[session]), () => stageSkinAuthority(session));
     const key = descriptor && authority ? JSON.stringify([authority,descriptor.identity,descriptor.revision]) : '';
     const [ready, setReady] = React.useState(null);
     // A failed read is asked again (1 s, doubling to 30 s) while this key stands: one transient host read failure at stage
@@ -67,9 +70,9 @@ function useStageConfigSkin(sessionId, skin, defaultKey) {
 // cache, so the switch then waits for the card save only, not for the bundle's transfer and decode.
 function stageSkinPrefetch(sessionId, resource) {
     if(disposed)return;
-    const owner = getResourceOwner(), source = resource?.kind === 'bundle' ? getSession(sessionId)?.getSnapshot().source : null;
-    if (!owner || !source) return;
-    owner.acquire(resource,JSON.stringify([source.sessionId,source.authorityEpoch]),{prefetch:true}).then(pin => pin.release(),() => {});
+    const owner = getResourceOwner(), authority = resource?.kind === 'bundle' ? stageSkinAuthority(getSession(sessionId)) : null;
+    if (!owner || !authority) return;
+    owner.acquire(resource,authority,{prefetch:true}).then(pin => pin.release(),() => {});
 }
 
 return {useConfig:useStageConfigSkin,prefetch:stageSkinPrefetch,dispose(){

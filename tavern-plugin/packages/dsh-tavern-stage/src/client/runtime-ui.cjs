@@ -49,7 +49,7 @@ function useStagePerformanceKinds(sessionId,store) {
 function useStageRuntime(sessionId) {
     const store = sessions.get(sessionId);
     const inputs = useStageSelector(sessionId, state => ({source:state.source, latestSource:state.latestSource,
-        text:state.text, textIndex:state.textIndex, cursor:state.cursor, replay:state.replay}), stageUiEqual);
+        text:state.text, textIndex:state.textIndex, cursor:state.cursor, replay:state.replay, empty:state.empty}), stageUiEqual);
     const accepted = useStageSelector(sessionId, state => state.accepted);
     const director = useStageSelector(sessionId, state => state.director);
     const ledger = useStageSelector(sessionId, state => state.ledger);
