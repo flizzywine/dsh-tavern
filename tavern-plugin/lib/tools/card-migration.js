@@ -60,7 +60,7 @@ export function registerCardMigrationTools({ chatForSession, fileResources, read
 
   tools.register(defineTool({
     name: 'tavern_audit_card',
-    description: '仅卡片模式：1 步结构化审计任意人物卡，自动分类全部世界书条目（mvu / narrative / worldview / event / other）、统计字数与正则脚本，并可按 readIndices 同次精读指定条目，替代反复调用 tavern_read_lorebook 或手写审计脚本。',
+    description: '仅卡片模式：1 步结构化审计任意人物卡，自动分类全部世界书条目（mvu / narrative / worldview / event / other）、统计字数与正则脚本，并可按 readIndices 同次精读指定条目，替代反复调用 tavern_lorebook 或手写审计脚本。',
     parameters: {
       path: { type: 'string', description: '人物卡路径，如 cards/商业.json；省略时为当前人物卡' },
       readIndices: { type: 'array', items: { type: 'integer' }, description: '可选：顺便读取正文的指定世界书索引（如 [0, 4, 42]，建议不超过 6 条）' },

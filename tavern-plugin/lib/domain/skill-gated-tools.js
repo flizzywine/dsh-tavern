@@ -9,10 +9,13 @@ const SKILL_TOOLS = Object.freeze({
   'tavern-plugin': [...cordisToolNames],
   'create-skill': ['tavern_read_skill', 'tavern_save_skill'],
   'create-writing-skill': ['tavern_read_skill', 'tavern_save_skill'],
-  'card-to-mvu': ['tavern_mvu_overview', 'tavern_apply_mvu'],
+  'card-to-mvu': ['tavern_mvu_overview', 'tavern_apply_mvu', 'tavern_validate_card'],
   'card-to-program-driven': ['tavern_audit_card', 'tavern_pack_dshcard'],
-  'create-dsh-card': ['tavern_pack_dshcard'],
-  'debug-card': ['tavern_read_play_chat', 'tavern_read_runtime_health'],
+  'create-dsh-card': ['tavern_pack_dshcard', 'tavern_set_card_cover', 'tavern_validate_card'],
+  'create-card': ['tavern_set_card_cover', 'tavern_validate_card'],
+  'edit-card': ['tavern_set_card_cover', 'tavern_validate_card'],
+  'image-prompt': ['tavern_set_card_cover'],
+  'debug-card': ['tavern_read_play_chat', 'tavern_read_runtime_health', 'tavern_validate_card'],
 })
 const BUILT_IN = new Map()
 for (const [skill, tools] of Object.entries(SKILL_TOOLS)) for (const tool of tools) BUILT_IN.set(tool, [...(BUILT_IN.get(tool) || []), skill])

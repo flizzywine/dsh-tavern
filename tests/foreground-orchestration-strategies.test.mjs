@@ -236,7 +236,7 @@ test('新版 DSH 文件工具只向卡片 Agent 开放，不泄漏给正文 Agen
     return assembly.tools.map(function (tool) { return tool.name })
   }
 
-  assert.deepEqual(await assembledToolNames('card'), ['read', 'write', 'edit', 'read_image', 'apply_patch'])
+  assert.deepEqual(await assembledToolNames('card'), ['read', 'write', 'edit', 'read_image'])
   assert.deepEqual(await assembledToolNames('story'), ['tavern_recall_history'])
 })
 

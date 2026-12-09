@@ -24,11 +24,11 @@
 
 | 资源 | 工具与定位方式 | 注意 |
 | --- | --- | --- |
-| 人物卡标准字段 | `tavern_read_card`，field 必填，path 省略即当前卡 | 字段枚举以当前工具为准 |
-| 正则、脚本、MVU、未知扩展 | `tavern_read_card_raw`，path 可省略，pointer 为 JSON Pointer | 如 `/data/extensions/regex_scripts`；先确认卡结构，V1 路径不同 |
-| 世界书 | `tavern_read_lorebook`，path 可省略为当前卡绑定世界书；用 ref、query 或分页 | 路径可为 worldbooks/... 或内置世界书所在 cards/...；当前条目不证明当时已注入 |
+| 人物卡标准字段 | `tavern_read_card`（`action: "field"`），field 必填，path 省略即当前卡 | 字段枚举以当前工具为准 |
+| 正则、脚本、MVU、未知扩展 | `tavern_read_card`（`action: "raw"`），path 可省略，pointer 为 JSON Pointer | 如 `/data/extensions/regex_scripts`；先确认卡结构，V1 路径不同 |
+| 世界书 | `tavern_lorebook`（`action: "read"`），path 可省略为当前卡绑定世界书；用 ref、query 或分页 | 路径可为 worldbooks/... 或内置世界书所在 cards/...；当前条目不证明当时已注入 |
 | 剧本 | `tavern_read_script`，工作台可指定 path，用 query、offset、limit 读取 | offset 是块号，不是字符位置；工作台最多读 6 块 |
-| 预设 | `tavern_read_preset`，path 必填为 presets/...，pointer 按需定位 | 读取编辑目标不会将其应用到 Agent；实际生效看 request |
+| 预设 | `tavern_preset`（`action: "read"`），path 必填为 presets/...，pointer 按需定位 | 读取编辑目标不会将其应用到 Agent；实际生效看 request |
 
 ## 按症状选层
 
@@ -37,7 +37,7 @@
 | 症状 | 首选证据 | 判断边界 |
 | --- | --- | --- |
 | 正文缺失、替换错误 | input → source → session → display，必要时 diagnostics | source 缺失时会回退到 Session 文本，不能据此断言模型原文相同 |
-| 修改正则后显示不同 | display、saved-display、diagnostics；用 tavern_read_card_raw 查相关 raw 路径 | display 与 diagnostics 按当前卡计算，saved-display 是保存时快照；缺失快照也有回退 |
+| 修改正则后显示不同 | display、saved-display、diagnostics；用 `tavern_read_card`（`action: "raw"`）查相关 raw 路径 | display 与 diagnostics 按当前卡计算，saved-display 是保存时快照；缺失快照也有回退 |
 | 状态栏空白、按钮无效 | display、iframe | iframe 是已采集的 DOM、控制台、网络和错误；没有采集记录不等于没有故障 |
 | MVU 或候选项异常 | tavern、background，必要时 request | 区分任务未启用、未运行、调用失败和提交内容错误；前台成功不代表后台成功 |
 | 世界书未注入或未检索到 | worldbook、tavern，必要时 request | 区分未命中关键词、被注入预算截断、模型未调用 `query_lorebook` 与条目已禁用 |
@@ -52,7 +52,7 @@ foreground / background 读取原生 Agent Session 事件。运行时未加载�
 
 一律通过引用和 Tavern 工具读取，不绕过工具访问磁盘文件，也不拼接用户机器的绝对路径。
 
-- `cards/example.json` 这类是资源逻辑路径，用资源工具和 `tavern_read_card_raw` 读取。
+- `cards/example.json` 这类是资源逻辑路径，用资源工具和 `tavern_read_card`（`action: "raw"`）读取。
 - `play-chat:<chatId>` 是诊断引用，不是文件路径，挂载到同一人物卡的卡片工作台后才能读取。前台 Session ID 不是 chatId。
 - 游玩存档由快照和日志重建，旧格式可能是单个 JSON；以 Tavern 读取接口重建的结果为准。
 - 真实请求留存通过 request 层读取。原生 Agent Session 由宿主管理，不猜测其日志目录。
@@ -62,7 +62,7 @@ foreground / background 读取原生 Agent Session 事件。运行时未加载�
 ## 完整上下文层
 
 - context：本局持久卡片上下文、预设、变量、设置和运行状态，凭据隐藏；不是每轮历史快照。
-- preset：本局保存的完整预设快照（含预设正则）；无快照会说明，再用 tavern_read_preset 对比当前资源。
+- preset：本局保存的完整预设快照（含预设正则）；无快照会说明，再用 `tavern_preset`（`action: "read"`）对比当前资源。
 - regex：全局 → 预设 → 卡片组合的完整列表；启用、placement、深度仍决定是否命中。
 - diagnostics 与当前 display 同样按全局/卡片规则和本局预设快照计算，不能当历史日志。
 

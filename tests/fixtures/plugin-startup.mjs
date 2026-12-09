@@ -34,13 +34,14 @@ try {
   assert.equal(host.registeredTools.has('worldbook_search'), false, 'upstream native worldbook skills do not restore the retired search tool')
   for (const name of ['tavern_user_profile_read', 'tavern_user_profile_save', 'tavern_user_profile_save_draft', 'tavern_user_profile_confirm',
     'tavern_export_card_png', 'tavern_read_regex_library', 'tavern_restore_card',
-    'tavern_memory_search', 'tavern_memory_preference', 'tavern_memory_experience']) {
+    'tavern_memory_search', 'tavern_memory_preference', 'tavern_memory_experience',
+    'tavern_read_card_raw', 'tavern_search_card', 'tavern_read_lorebook', 'tavern_update_lorebook', 'tavern_read_preset', 'tavern_update_preset']) {
     assert.equal(host.registeredTools.has(name), false, name + ' is retired')
   }
   for (const name of ['tavern_recall_history',
     'tavern_read_skill', 'tavern_read_skill_reference', 'tavern_read_variables',
     'tavern_copy_card', 'tavern_set_card_cover', 'tavern_memory', 'tavern_validate_card', 'tavern_read_play_chat',
-    'tavern_read_script', 'tavern_read_lorebook', 'tavern_update_preset',
+    'tavern_read_script', 'tavern_lorebook', 'tavern_preset',
     'submit_story', 'tavern_generate_body']) {
     assert.equal(typeof host.registeredTools.get(name)?.execute, 'function', name + ' registered')
   }
