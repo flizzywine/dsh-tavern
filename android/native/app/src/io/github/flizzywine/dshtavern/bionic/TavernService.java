@@ -965,6 +965,11 @@ public final class TavernService extends Service {
         }
     }
 
+    static boolean hasAgyBinary(Context context) {
+        String nativeDir = context.getApplicationInfo().nativeLibraryDir;
+        return new File(nativeDir, "libgld.so").isFile() && new File(nativeDir, "libagy_bin.so").isFile();
+    }
+
     private void baseEnvironment(Map<String, String> env) throws IOException {
         File home = new File(root, "home");
         File dsh = new File(home, ".dsh-tavern");
@@ -984,19 +989,23 @@ public final class TavernService extends Service {
         env.put("NODE_OPTIONS", "--use-bundled-ca");
         // 整体分发：更新由启动页负责，酒馆里的更新器只做检查。
         env.put("DSH_TAVERN_UPDATE_CHANNEL", "apk");
-        String nativeDir = getApplicationInfo().nativeLibraryDir;
-        File agyLoader = new File(nativeDir, "libgld.so");
-        File agyBin = new File(nativeDir, "libagy_bin.so");
-        if (agyLoader.isFile() && agyBin.isFile()) {
-            syncResolvConf();
-            env.put("DSH_AGY_BIN", agyBin.getPath());
-            env.put("DSH_ANDROID_AGY_LOADER", agyLoader.getPath());
-            env.put("DSH_ANDROID_AGY_BIN", agyBin.getPath());
-            File ca = new File(root, "usr/lib/dsh-android/cacert.pem");
-            if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
-            // 移动端默认短进程 -p 与关闭后台自动预热，降低低内存机型杀后台风险。
-            env.put("DSH_AGY_TRANSPORT", "cli");
-            env.put("DSH_AGY_AUTO_WARMUP", "0");
+        if (hasAgyBinary(this)) {
+            boolean agyEnabled = prefs().getBoolean("agyEnabled", true);
+            env.put("DSH_AGY_ENABLED", agyEnabled ? "true" : "false");
+            if (agyEnabled) {
+                String nativeDir = getApplicationInfo().nativeLibraryDir;
+                File agyLoader = new File(nativeDir, "libgld.so");
+                File agyBin = new File(nativeDir, "libagy_bin.so");
+                syncResolvConf();
+                env.put("DSH_AGY_BIN", agyBin.getPath());
+                env.put("DSH_ANDROID_AGY_LOADER", agyLoader.getPath());
+                env.put("DSH_ANDROID_AGY_BIN", agyBin.getPath());
+                File ca = new File(root, "usr/lib/dsh-android/cacert.pem");
+                if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
+                // 移动端默认短进程 -p 与关闭后台自动预热，降低低内存机型杀后台风险。
+                env.put("DSH_AGY_TRANSPORT", "cli");
+                env.put("DSH_AGY_AUTO_WARMUP", "0");
+            }
         }
         String proxy = systemProxy();
         if (proxy != null) {
