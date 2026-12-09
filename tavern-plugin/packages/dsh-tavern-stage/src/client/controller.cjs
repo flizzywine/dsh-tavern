@@ -542,7 +542,9 @@ function GalStage(props) {
         if (page >= pages.length - 1) { setTyped(true); setEndedAt(endKey); setWithdrawal({ ...withdrawal, done: true }); }
     }, [withdrawal, running, runtime.source, turn, latestTurn, page, pages.length]);
     const current = readingPage;
-    const openingOnly = !leasing && !current && atLastLine && !awaiting && Boolean(runtime.source);
+    // A new chat with no round at all (runtime `empty`: a blank opening started with 「跳过设定，直接开始」) is the same: nothing
+    // to read, so the end panel's 自由输入 takes the player's first message.
+    const openingOnly = !leasing && !current && atLastLine && !awaiting && Boolean(runtime.source || runtime.empty);
     const figureRecord = receivedDirection;
     const direction = receivedDirection;
     const [hidden, setHidden] = React.useState(false);
