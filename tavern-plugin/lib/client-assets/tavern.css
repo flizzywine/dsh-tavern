@@ -6123,6 +6123,51 @@ button.dsh-tavern-transfer-check:disabled { cursor: default; }
   .dsh-opening-cards { grid-template-columns: 1fr; }
 }
 
+/* 长按发送键 1 秒：按住时描一圈进度，触发后短暂高亮。 */
+/* ready 在手指落下前由脚本标记：禁止浏览器把发送键上的按住抢成滚动、选中或系统长按菜单。 */
+.dsh-tavern-send-hold-ready { touch-action: none !important; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.dsh-tavern-send-hold { position: relative; }
+.dsh-tavern-send-hold::after { content: ""; position: absolute; inset: -5px; border-radius: inherit; border: 2px solid var(--dsh-tavern-accent); opacity: .12; pointer-events: none; animation: dsh-tavern-send-hold 1s linear forwards; }
+.dsh-tavern-send-hold-fired { animation: dsh-tavern-send-hold-fired 900ms ease-out; }
+@keyframes dsh-tavern-send-hold { 0% { opacity: .12; transform: scale(.96); } 100% { opacity: .8; transform: scale(1.04); } }
+@keyframes dsh-tavern-send-hold-fired { 0% { filter: brightness(1.25); } 100% { filter: none; } }
+
+/* 素材库 新建条目: the kind strip's 「＋ 新建」, its kind menu, a tab's first row
+   centred ＋ (.ap-item-add + .ap-item-new), the empty pack's kind buttons and an entry's empty picture / audio area. */
+.ap-pack-kinds > .ap-kind-new-anchor { display: flex; flex: none; align-items: stretch; margin-left: auto; }
+.ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { display: inline-flex; align-items: center; gap: 4px; min-height: 0; height: 36px; padding: 0 6px 0 10px; border: 0; border-radius: 0; background: none; color: var(--fork-accent); font-size: var(--fork-fs-body); font-weight: 400; white-space: nowrap; }
+.ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):hover:not(:disabled) { background: none; color: var(--fork-accent); text-decoration: underline; text-underline-offset: 3px; }
+.ap-ui button.ap-kind-new:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: -2px; border-radius: 6px; }
+.ap-kind-new .ap-glyph { width: 13px; height: 13px; }
+.ap-kind-new-anchor .ap-popover { min-width: 170px; overflow-y: auto; }
+.ap-kind-menu .ap-kind-option { display: flex; align-items: center; gap: 10px; }
+.ap-kind-menu .ap-kind-option .ap-kind-icon { flex: none; width: 15px; height: 15px; margin: 0; color: var(--fork-accent); }
+.ap-ui button.ap-item-add.ap-item-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { justify-content: center; padding-left: 6px; padding-right: 6px; }
+.ap-item-new .ap-item-add-mark { width: 100%; } /* the dashed box spans the row (owner r2 c7) */
+.ap-new-kinds { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 14px; box-sizing: border-box; min-height: 160px; padding: 32px 20px; }
+.ap-new-kinds-title { margin: 0; color: var(--fork-ink); font-size: var(--fork-fs-body); }
+.ap-new-kinds-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; width: min(100%, 520px); }
+.ap-ui button.ap-new-kind:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 76px; height: auto; padding: 10px 6px; border: 1.5px dashed var(--ap-border-strong); border-radius: 12px; background: none; color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 400; }
+.ap-ui button.ap-new-kind:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):hover:not(:disabled) { border-color: var(--fork-accent); background: none; color: var(--fork-accent); }
+.ap-ui button.ap-new-kind:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
+.ap-new-kind .ap-kind-icon { width: 20px; height: 20px; margin: 0; color: var(--fork-accent); }
+.ap-media-drop { display: grid; place-items: center; box-sizing: border-box; width: 100%; aspect-ratio: 16 / 9; padding: 12px; border: 1.5px dashed var(--ap-border-strong); border-radius: 12px; }
+.ap-media-drop.is-audio { aspect-ratio: auto; min-height: 76px; }
+.ap-media-drop-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.ap-ui button.ap-media-drop-action:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; height: auto; padding: 0 14px; border: 0; border-radius: 8px; background: var(--fork-hover); color: var(--fork-accent); font-size: var(--fork-fs-body); font-weight: 400; }
+.ap-ui button.ap-media-drop-action:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]):hover:not(:disabled) { background: var(--fork-accent-soft); color: var(--fork-accent); }
+.ap-ui button.ap-media-drop-action:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 2px; }
+.ap-media-drop-action .ap-glyph { width: 14px; height: 14px; }
+/* a pack of several kinds keeps one list width on every tab (the 人物 tab no longer narrows it). */
+@media (min-width: 721px) { .ap-pack-cols[data-kind=figures]:has(.ap-kind-tabs-line > button + button) { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); } }
+/* touch: a tab left under the last tap keeps its own colour; only the selected tab is accented. */
+@media (hover: none) { .ap-ui .ap-kind-tabs-line > button:hover:not(:disabled):not([aria-selected=true]) { color: var(--fork-ink); } }
+@media (max-width: 720px) {
+  .ap-ui button.ap-kind-new:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { height: 44px; padding: 0 8px 0 12px; }
+  .ap-new-kinds { padding: 20px 14px; }
+  .ap-new-kinds-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ap-ui button.ap-media-drop-action:not([data-ap-a]):not([data-ap-b]):not([data-ap-c]) { min-height: 36px; }
+}
 /* Keep native and plugin image controls together, including on narrow screens. */
 .dsh-tavern-illustration .dsh-tavern-image-actions { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; box-sizing: border-box; }
 .dsh-tavern-image-actions > button { flex-shrink: 0; white-space: nowrap; }
