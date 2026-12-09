@@ -12,6 +12,7 @@
 - **background**：从时间线后台参与者定位 Session，缺失时回退候选 Agent Session。它不是全部后台子代理日志的汇总；先看返回的 Session ID，不能把候选日志当成 MVU 日志。
 - **request**：该游戏、指定轮次留存的真实模型请求记录。按记录实际提供的 Agent、任务、模型、请求内容、响应或错误字段分析；字段缺失时明确未知，不推测完整网络报文或缓存命中。
 - **tavern**：提供 settleStatus、settleError、lastSettle、candidates、preparedWorldBook、preparedWorldBookContext、nativeCommits、runtimeInputs、taskMailbox、timeline。用于核对结算、候选、准备的世界书和任务进度；不是整个存档导出，也不保证包含完整变量快照或本局设置。
+- **worldbook**：该轮留存的世界书召回与检索日志，用于核对哪些条目被自动注入、提醒或检索命中。
 - **iframe**：该轮已保存的 displayRuntime 采集记录，可含实际 DOM、控制台、网络与错误。此工具读取已有记录，不会实时打开浏览器或执行页面；采集时间和当前界面可能不同。
 - **diagnostics**：当前卡的 Session/展示正则命中与警告，不是历史执行日志。
 
@@ -38,7 +39,8 @@
 | 正文缺失、替换错误 | input → source → session → display，必要时 diagnostics | source 缺失时会回退到 Session 文本，不能据此断言模型原文相同 |
 | 修改正则后显示不同 | display、saved-display、diagnostics；用 tavern_read_card_raw 查相关 raw 路径 | display 与 diagnostics 按当前卡计算，saved-display 是保存时快照；缺失快照也有回退 |
 | 状态栏空白、按钮无效 | display、iframe | iframe 是已采集的 DOM、控制台、网络和错误；没有采集记录不等于没有故障 |
-| MVU、姿势或候选项异常 | tavern、background，必要时 request | 区分任务未启用、未运行、调用失败和提交内容错误；前台成功不代表后台成功 |
+| MVU 或候选项异常 | tavern、background，必要时 request | 区分任务未启用、未运行、调用失败和提交内容错误；前台成功不代表后台成功 |
+| 世界书未注入或未检索到 | worldbook、tavern，必要时 request | 区分未命中关键词、被注入预算截断、模型未调用 `query_lorebook` 与条目已禁用 |
 | 预设或模型设置未生效 | request，结合相关 Agent 日志 | 根据真实请求检查实际发送内容；请求为空或截断时不能推断未发送 |
 | 生成或结算慢 | foreground、background、tavern、request | 使用可得时间证据区分阶段与缓存；长连接存在本身不证明泄漏 |
 | 页面打开、切换慢，酒馆报错或功能失效 | `tavern_read_runtime_health`，再对照相关轮次 | 只有页面请求的服务端耗时和酒馆自己的警告报错；不含模型生成时间和浏览器渲染卡顿 |

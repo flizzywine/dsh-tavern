@@ -25,7 +25,7 @@ description: "创建或修改 Tavern Skill，把可复用的做法写成可被�
 
 - **名称**：简短的 kebab-case。
 - **简介**：做什么、在什么具体场景触发。与已有 Skill 可能抢同一类请求时，写清区分条件；不要用「任何任务」「务必使用」之类的强调语。
-- **正文**：一个方法说得完就只写正文。有几种实质不同的场景、且各自内容较长时，正文只保留共同部分和「什么情况读哪份参考」，细节拆进 `references/*.md`；运行时用 `tavern_read_skill_reference` 按需读取。不要要求一次读完所有参考。
+- **正文**：一个方法说得完就只写正文。有几种实质不同的场景、且各自内容较长时，正文只保留共同部分和「什么情况读哪份参考」，细节拆进 `references/*.md`；卡片工作台用 `tavern_read_skill_reference` 按需读取，前台游玩时用 `tavern_use_skill`（`action: "read_reference"`）按需读取。不要要求一次读完所有参考。
 - **自包含**：用到的方法、例子和模板都写进正文或参考文件，删掉原始素材后仍然能用。保存接口只打包正文和 Markdown 参考，不能附带脚本或其他文件；确实需要可执行工具时改走 `advanced-capabilities`。
 
 ## 从报错总结经验
@@ -39,7 +39,7 @@ description: "创建或修改 Tavern Skill，把可复用的做法写成可被�
 用户要求创建或修改时直接保存；只是讨论方案时展示草稿。
 
 - 提交 `name`、`description` 和完整 `body`（不含 frontmatter，接口会生成）。
-- `purpose`：`card` 卡片制作、`writing` 前台写作、`background` 后台任务、`image` 文生图。省略 `agents` 时按用途分配。
+- `purpose`：`card` 卡片制作、`writing` 前台写作、`background` 后台任务。省略 `agents` 时按用途分配。
 - 修改时省略 `references` 保留旧参考；传数组会整体替换，先读出仍需要的文件；空数组清空。
 - 修改同名用户 Skill 设 `overwrite: true`。内置 Skill 不能覆盖，需要改版时换新名称并说明与原 Skill 的关系。
 - 默认允许模型自动发现；只有用户要求手动调用时才设 `modelInvocable: false`。能被发现不等于获得额外的写入授权。
