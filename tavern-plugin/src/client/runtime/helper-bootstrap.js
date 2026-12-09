@@ -554,6 +554,12 @@
 			// Global and extra bound books reach scripts merged into the game's one book; there is no separate chat book.
 			window.getGlobalWorldbookNames = function () { return []; };
 			window.getChatWorldbookName = function () { return null; };
+			window.rebindCharWorldbooks = async function (_characterName, binding) {
+				const result = await call("rebindTavernHelperWorldbooks", { binding: copy(binding || {}) });
+				if (result && result.stale) throw new Error("聊天已变化，世界书未重绑");
+				if (result && Object.prototype.hasOwnProperty.call(result, "worldbook")) state.worldbook = copy(result.worldbook);
+				return result && result.binding ? copy(result.binding) : { primary: null, additional: [] };
+			};
 			window.getWorldbook = async function (name) {
 				if (state.worldbook && (name === "current" || name === state.worldbook.name)) {
                     const access = state.worldbook.resourceAccess;

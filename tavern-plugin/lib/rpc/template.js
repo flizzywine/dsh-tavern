@@ -133,6 +133,9 @@ export function createTemplateHandlers(deps) {
     async deleteTavernHelperMessages(args) {
       return await tavernScriptHostAdapter.deleteMessages(args?.sessionId, args?.messageIds, args?.expectedLifecycleRevision, args?.eventId)
     },
+    async rebindTavernHelperWorldbooks(args) {
+      return await tavernScriptHostAdapter.rebindWorldbooks(args?.sessionId, args?.binding, args?.expectedLifecycleRevision, args?.eventId)
+    },
     // Old pages must not create a second executor or receive server work.
     async releaseFullTemplateRuntime(args) {
       return { released: false }

@@ -6,6 +6,7 @@ import { checkMvuCard } from '../tavern-plugin/lib/domain/mvu-card-check.js'
 import { cardMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
 import { isHostOwnedMvu, projectTavernHelperScripts } from '../tavern-plugin/lib/domain/tavern-helper-scripts.js'
 import { deleteTavernHelperMessages } from '../tavern-plugin/lib/domain/tavern-helper-context.js'
+import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 
 const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 
@@ -282,4 +283,101 @@ test('message iframe deleteChatMessages and SillyTavern.deleteMessage invoke del
   assert.equal(frameWindow.getChatMessages('0-{{lastMessageId}}').length, 1)
   assert.equal(frameWindow.getChatMessages(0)[0].message, 'hello')
   assert.equal(deletedEventCount, 1)
+})
+
+test('tavernScriptHostAdapter.rebindWorldbooks dynamically rebinds primary and additional worldbooks', async () => {
+  const boundLocators = []
+  const chat = { id: 'c1', sessionId: 's1', mode: 'story', mvu: { enabled: true }, cardPath: 'cards/star.png', cardName: '星海', messages: [], tavernHelperLifecycleRevision: 0 }
+  const adapter = createTavernScriptHostAdapter({
+    resolveChat: async () => chat,
+    writeChat: async () => chat,
+    scriptDispatch: {},
+    readCard: async () => ({ name: '星海', character_book: { name: '星海主书', entries: [] } }),
+    readCardExtensions: async () => ({ helperScripts: [{ id: 's1', enabled: true, type: 'script', content: '1' }] }),
+    worldBooks: {
+      list: async () => [
+        { kind: 'embedded', cardPath: 'cards/star.png', name: '星海主书', displayName: '星海主书' },
+        { kind: 'standalone', path: 'worldbooks/extra.json', name: '星海扩展书', displayName: '星海扩展书' }
+      ],
+      setBindings: async (cardPath, locators) => {
+        boundLocators.push({ cardPath, locators })
+      },
+      bound: async () => ({
+        view: { displayName: '星海主书 + 星海扩展书', entries: [{ uid: 1, name: '条目A', content: '内容' }] }
+      })
+    }
+  })
+
+  const res = await adapter.rebindWorldbooks('s1', { primary: '星海主书', additional: ['星海扩展书'] }, 0)
+  assert.equal(res.updated, true)
+  assert.deepEqual(res.binding, { primary: '星海主书', additional: ['星海扩展书'] })
+  assert.equal(boundLocators.length, 1)
+  assert.deepEqual(boundLocators[0], {
+    cardPath: 'cards/star.png',
+    locators: [{ kind: 'card', cardPath: 'cards/star.png' }, 'worldbooks/extra.json']
+  })
+  assert.equal(res.worldbook.name, '星海主书 + 星海扩展书')
+})
+
+test('message iframe exposes SillyTavern.getChatCompletionModel and TavernHelper.rebindCharWorldbooks', async () => {
+  const html = client.buildTavernFrameDocument({
+    token: 'tok-model',
+    content: '<p>hello</p>',
+    helperContext: {
+      chatId: 'chat-m',
+      chatCompletionModel: 'deepseek-reasoner',
+      characterName: '星海',
+      worldbook: { name: '旧书', entries: [] },
+      messages: [{ message_id: 0, role: 'assistant', message: 'hi', variables: {} }]
+    }
+  })
+  const helperMatch = html.match(/<script data-dsh-tavern-helper>([\s\S]*?)<\/script>/)
+  const interactiveMatch = html.match(/<script data-dsh-tavern-interactive-helper>([\s\S]*?)<\/script>/)
+  const posted = []
+  const listeners = new Map()
+  const frameWindow = {
+    console, setTimeout, clearTimeout, Promise, Map, Set, Object, Array, String, Number, Boolean, Math, JSON, Error, TypeError, RegExp, URL,
+    structuredClone,
+    _: { mergeWith: (a, b) => Object.assign(a, b), unset: () => false },
+    jQuery: Object.assign(() => ({}), { fn: {} }),
+    document: { baseURI: 'http://localhost/', body: {} },
+    addEventListener(type, fn) { (listeners.get(type) || listeners.set(type, []).get(type)).push(fn) },
+    removeEventListener() {},
+    parent: {
+      postMessage(msg) {
+        posted.push(msg)
+        if (msg.type === 'dsh-tavern-helper-call' && msg.method === 'rebindTavernHelperWorldbooks') {
+          queueMicrotask(() => {
+            for (const fn of listeners.get('message') || []) {
+              fn({
+                source: frameWindow.parent,
+                data: {
+                  type: 'dsh-tavern-helper-response',
+                  token: 'tok-model',
+                  requestId: msg.requestId,
+                  ok: true,
+                  result: {
+                    updated: true,
+                    binding: { primary: '星海主书', additional: ['星海扩展书'] },
+                    worldbook: { name: '星海主书', entries: [] }
+                  }
+                }
+              })
+            }
+          })
+        }
+      }
+    }
+  }
+  frameWindow.window = frameWindow
+  frameWindow.self = frameWindow
+  frameWindow.globalThis = frameWindow
+  vm.runInNewContext(helperMatch[1].replace(/var ready=Promise\.all\([\s\S]*?deferred\.__dshDeferred=true;window\.jQuery\.fn\.load=deferred;\}/, ''), frameWindow)
+  vm.runInNewContext(interactiveMatch[1], frameWindow)
+
+  assert.equal(frameWindow.SillyTavern.getChatCompletionModel(), 'deepseek-reasoner')
+  const rebound = await frameWindow.TavernHelper.rebindCharWorldbooks('current', { primary: '星海主书', additional: ['星海扩展书'] })
+  assert.deepEqual(JSON.parse(JSON.stringify(rebound)), { primary: '星海主书', additional: ['星海扩展书'] })
+  assert.ok(posted.some(m => m.method === 'rebindTavernHelperWorldbooks'))
+  assert.deepEqual([...frameWindow.getWorldbookNames()], ['星海主书'])
 })

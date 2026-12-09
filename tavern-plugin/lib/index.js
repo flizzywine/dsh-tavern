@@ -1871,6 +1871,7 @@ export async function apply(ctx) {
   }
   const sessionProjection = createSessionViewProjection({
     readChanges: (id, revision) => chatPersistence.readChangedSlice(id, revision, 'settlement'),
+    readChatModel: sessionId => str((sessionStore.get(sessionId) || agentRegistry.get(sessionId)?.session)?.requestHeader?.()?.config?.model || agentDefaultModel?.currentSelection?.()?.model),
     scheduleTemplateSync,
     warmCandidates: sessionId => candidateWorldbookPreparation?.warm(sessionId),
     requestPerformance,
