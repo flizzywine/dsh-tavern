@@ -11,7 +11,7 @@ description: "将任意现有传统酒馆人物卡（MVU 变量卡、厚重世�
 
 1. **严禁反查宿主源码**：禁止使用 `pwsh`/`read` 搜索或阅读 `apps/dsh-tavern`、`tavern-plugin`、`node_modules` 源码。参考手册已给出 100% 实测通过的宿主接口契约与前端交互骨架。
 2. **优先使用内置迁移工具（零 `pwsh`、零手写打包脚本）**：
-   - **审计原卡用 `tavern_audit_card`**：1 步获取元信息 + 全部世界书分类目录；再用 1 次 `tavern_audit_card({ path, readIndices })` 批量精读 2–6 条核心条目。**不要逐条调用 `tavern_read_lorebook`，也不要自己写 Node 审计脚本**。
+   - **审计原卡用 `tavern_audit_card`**：1 步获取元信息 + 全部世界书分类目录；再用 1 次 `tavern_audit_card({ path, readIndices })` 批量精读 2–6 条核心条目。**不要逐条调用 `tavern_lorebook`，也不要自己写 Node 审计脚本**。
    - **验收打包用 `tavern_pack_dshcard`**：自动完成 `node --check`、离线冒烟测试、红线断言、**自动继承原卡封面图**与标准 `.dshcard` ZIP 打包。**不要自己写 `pack.mjs` 或 ZIP 代码**。
 3. **控制代码体量，一次写干净**：
    - `index.mjs` 目标 **400–800 行**（不要写完后再二次重写压缩行数）：静态事件/危机/物品目录每条用 **1 行紧凑对象**（20–40 字摘要），把文学扩写留给 LLM 触发时现场发挥。

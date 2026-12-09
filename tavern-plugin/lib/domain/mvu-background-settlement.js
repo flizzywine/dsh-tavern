@@ -78,7 +78,28 @@ function object(value) {
 }
 
 function sameValue(left, right) {
-  return JSON.stringify(left) === JSON.stringify(right)
+  if (left === right) return true
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return typeof left === 'number' && typeof right === 'number' && Number.isNaN(left) && Number.isNaN(right)
+  }
+  const leftArray = Array.isArray(left)
+  if (leftArray !== Array.isArray(right)) return false
+  if (leftArray) {
+    if (left.length !== right.length) return false
+    for (let i = 0; i < left.length; i++) if (!sameValue(left[i], right[i])) return false
+    return true
+  }
+  let leftDefined = 0
+  for (const key in left) {
+    if (!Object.prototype.hasOwnProperty.call(left, key) || left[key] === undefined) continue
+    leftDefined++
+    if (!Object.prototype.hasOwnProperty.call(right, key) || !sameValue(left[key], right[key])) return false
+  }
+  let rightDefined = 0
+  for (const key in right) {
+    if (Object.prototype.hasOwnProperty.call(right, key) && right[key] !== undefined) rightDefined++
+  }
+  return leftDefined === rightDefined
 }
 
 // Prompt-only projection. Never strip the authoritative Frame or the runtime's
@@ -206,16 +227,30 @@ function displayValue(value) {
 }
 
 function diffValues(before, after, path = '', result = []) {
-  if (sameValue(before, after) || result.length >= 200) return result
+  if (before === after || result.length >= 200) return result
   const beforeObject = before !== null && typeof before === 'object'
   const afterObject = after !== null && typeof after === 'object'
   if (beforeObject && afterObject && Array.isArray(before) === Array.isArray(after)) {
-    const keys = new Set(Array.isArray(before)
-      ? Array.from({ length: Math.max(before.length, after.length) }, function (_value, index) { return String(index) })
-      : Object.keys(before).concat(Object.keys(after)))
-    for (const key of keys) diffValues(before[key], after[key], path + '/' + pointerSegment(key), result)
+    if (Array.isArray(before)) {
+      const length = Math.max(before.length, after.length)
+      for (let i = 0; i < length && result.length < 200; i++) {
+        diffValues(before[i], after[i], path + '/' + i, result)
+      }
+      return result
+    }
+    for (const key in before) {
+      if (result.length >= 200) break
+      if (!Object.prototype.hasOwnProperty.call(before, key)) continue
+      diffValues(before[key], after[key], path + '/' + pointerSegment(key), result)
+    }
+    for (const key in after) {
+      if (result.length >= 200) break
+      if (!Object.prototype.hasOwnProperty.call(after, key) || Object.prototype.hasOwnProperty.call(before, key)) continue
+      diffValues(undefined, after[key], path + '/' + pointerSegment(key), result)
+    }
     return result
   }
+  if (typeof before === 'number' && typeof after === 'number' && Number.isNaN(before) && Number.isNaN(after)) return result
   result.push({
     operation: before === undefined ? 'insert' : (after === undefined ? 'delete' : 'set'),
     path: path || '/',

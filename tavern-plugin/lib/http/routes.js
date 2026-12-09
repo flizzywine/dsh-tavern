@@ -1,6 +1,7 @@
 import { MAX_PLUGIN_DATA } from '../domain/plugin-data-store.js'
 import { bodyGenerationFailure } from '../domain/body-generation-failure.js'
 import { createReadStream } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 import { FULL_PROMPT_TEMPLATE_ASSET_PREFIX, readFullPromptTemplateAsset } from '../domain/full-prompt-template-assets.js'
 import { OFFICIAL_MVU_VERSION, readOfficialMvuBundle } from '../domain/official-mvu-assets.js'
 import { TAVERN_CLIENT_ASSET_PREFIX, readTavernClientAsset } from '../domain/tavern-client-assets.js'
@@ -21,6 +22,30 @@ const { describeTtsError } = ttsMessages
 export const DEFAULT_RPC_BODY_LIMIT = 80 * 1024 * 1024
 // Plugin data is already JSON, with a small allowance for owner/op and envelope.
 export const PLUGIN_DATA_RPC_BODY_LIMIT = MAX_PLUGIN_DATA + 64 * 1024
+
+const gzipCache = new WeakMap()
+
+function acceptsGzip(req) {
+  return /\bgzip\b/i.test(String(req?.headers?.['accept-encoding'] || ''))
+}
+
+function etagMatches(header, etag) {
+  if (!etag || !header) return false
+  return String(header).split(',').some(tag => {
+    const trimmed = tag.trim()
+    return trimmed === '*' || trimmed.replace(/^W\//, '') === etag
+  })
+}
+
+function cachedGzip(body) {
+  if (!Buffer.isBuffer(body) || body.length < 1024) return null
+  let gz = gzipCache.get(body)
+  if (gz === undefined) {
+    gz = gzipSync(body, { level: 6 })
+    gzipCache.set(body, gz)
+  }
+  return gz
+}
 
 function waitForWritable(res) {
   return new Promise(resolve => {
@@ -317,13 +342,15 @@ export function registerTavernHttpRoutes({
             const asset = await readFullPromptTemplateAsset(pathname)
             if (!asset) { res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }); res.end('not found'); return }
             const headers = { 'Content-Type': asset.mediaType,
-              'ETag': asset.etag, 'Cache-Control': 'no-cache', 'Access-Control-Allow-Origin': '*',
+              'ETag': asset.etag, 'Cache-Control': 'no-cache', 'Vary': 'Accept-Encoding', 'Access-Control-Allow-Origin': '*',
               'Cross-Origin-Resource-Policy': 'cross-origin', 'X-Content-Type-Options': 'nosniff' }
-            if (String(req.headers['if-none-match'] || '').split(',').some(tag => tag.trim().replace(/^W\//, '') === asset.etag || tag.trim() === '*')) {
+            if (etagMatches(req.headers['if-none-match'], asset.etag)) {
               res.writeHead(304, headers); res.end(); return
             }
-            res.writeHead(200, { ...headers, 'Content-Length': asset.body.length })
-            res.end(asset.body)
+            const gz = acceptsGzip(req) ? cachedGzip(asset.body) : null
+            const payload = gz && gz.length < asset.body.length ? gz : asset.body
+            res.writeHead(200, { ...headers, ...(payload === gz ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': payload.length })
+            res.end(payload)
             return
           }
           if (readsClientAsset) {
@@ -333,15 +360,24 @@ export function registerTavernHttpRoutes({
               res.end('not found')
               return
             }
-            res.writeHead(200, {
+            const headers = {
               'Content-Type': asset.mediaType,
-              'Content-Length': asset.body.length,
               'Cache-Control': 'no-cache',
+              'Vary': 'Accept-Encoding',
+              ...(asset.etag ? { 'ETag': asset.etag } : {}),
               'Access-Control-Allow-Origin': '*',
               'Cross-Origin-Resource-Policy': 'cross-origin',
               'X-Content-Type-Options': 'nosniff'
-            })
-            res.end(asset.body)
+            }
+            if (asset.etag && etagMatches(req.headers['if-none-match'], asset.etag)) {
+              res.writeHead(304, headers)
+              res.end()
+              return
+            }
+            const gz = acceptsGzip(req) ? (asset.gzip || (/^(?:text\/|application\/javascript|application\/json)/i.test(asset.mediaType) ? cachedGzip(asset.body) : null)) : null
+            const payload = gz && gz.length < asset.body.length ? gz : asset.body
+            res.writeHead(200, { ...headers, ...(payload === gz ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': payload.length })
+            res.end(payload)
             return
           }
           if (readsPluginAsset) {
@@ -543,17 +579,25 @@ export function registerTavernHttpRoutes({
           }
           if (readsOfficialMvu) {
             const asset = await readOfficialMvuBundle()
-            res.writeHead(200, {
+            const headers = {
               'Content-Type': asset.mediaType,
-              'Content-Length': asset.body.length,
               'Cache-Control': 'public, max-age=31536000, immutable',
+              'Vary': 'Accept-Encoding',
               'ETag': asset.etag,
               'Access-Control-Allow-Origin': '*',
               'Cross-Origin-Resource-Policy': 'cross-origin',
               'X-Content-Type-Options': 'nosniff',
               'X-DSH-Tavern-MVU-Commit': asset.commit
-            })
-            res.end(asset.body)
+            }
+            if (etagMatches(req.headers['if-none-match'], asset.etag)) {
+              res.writeHead(304, headers)
+              res.end()
+              return
+            }
+            const gz = acceptsGzip(req) ? (asset.gzip || cachedGzip(asset.body)) : null
+            const payload = gz && gz.length < asset.body.length ? gz : asset.body
+            res.writeHead(200, { ...headers, ...(payload === gz ? { 'Content-Encoding': 'gzip' } : {}), 'Content-Length': payload.length })
+            res.end(payload)
             return
           }
           if (readsCachedAsset) {

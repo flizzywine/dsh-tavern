@@ -14,7 +14,6 @@ export const PROMPT_PROSE = Object.freeze({
   p010: "state settlement",
   p012: "character design",
   p013: "stage direction",
-  p014: "ledger update",
   p015: "plugin task",
   p016: "choice generation",
   p017: "Task type: ",
@@ -67,7 +66,7 @@ export function backgroundPrompt(messages, turnContext, task, taskProtocol, inpu
     const role = message && message.role === 'assistant' ? PROMPT_PROSE.p006 : PROMPT_PROSE.p007
     return '[' + role + ']\n' + text
   }).filter(Boolean).join('\n\n')
-  const taskName = task === 'settlement' ? PROMPT_PROSE.p010 : task === 'character-design' ? PROMPT_PROSE.p012 : task === 'stage-director' ? PROMPT_PROSE.p013 : task === 'ledger' ? PROMPT_PROSE.p014 : task === 'plugin' ? PROMPT_PROSE.p015 : PROMPT_PROSE.p016
+  const taskName = task === 'settlement' ? PROMPT_PROSE.p010 : task === 'character-design' ? PROMPT_PROSE.p012 : task === 'stage-director' ? PROMPT_PROSE.p013 : task === 'plugin' ? PROMPT_PROSE.p015 : PROMPT_PROSE.p016
   sections.push(promptSection('recent_task', [PROMPT_PROSE.p017 + taskName, recent].filter(Boolean).join('\n')))
   const protocol = str(taskProtocol).trim()
   if (protocol !== '') sections.push(promptSection('task_requirements', (task === 'stage-director' ? PROMPT_PROSE.p018 : PROMPT_PROSE.p019) + protocol))

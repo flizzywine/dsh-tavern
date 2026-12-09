@@ -58,6 +58,76 @@
   disabled: true
 - id: skill-office
   disabled: true
+- id: office-kit
+  disabled: true
+# Tavern uses its own presets (`tavern` and `tavern-background`) and hides the preset
+# switcher; disable unused upstream presets and host/UI services to cut startup RAM.
+- id: preset-standard
+  disabled: true
+- id: preset-ptc
+  disabled: true
+- id: preset-minimal
+  disabled: true
+- id: preset-cordis
+  disabled: true
+- id: otel
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+- id: client-hmr
+  disabled: true
+- id: schedule
+  disabled: true
+- id: ui-schedule
+  disabled: true
+- id: goal
+  disabled: true
+- id: goal-round-driver
+  disabled: true
+- id: ui-goal
+  disabled: true
+- id: ptc-runtime
+  disabled: true
+- id: ui-workflow-run
+  disabled: true
+- id: mcp-manager
+  disabled: true
+- id: mcp-resources
+  disabled: true
+- id: workspace-changes
+  disabled: true
+- id: ui-deliverables
+  disabled: true
+- id: deliverable-file-references
+  disabled: true
+- id: terminal-controller
+  disabled: true
+- id: ui-sidebar-terminal
+  disabled: true
+- id: open-in-app
+  disabled: true
+- id: ui-open-in-app
+  disabled: true
+- id: message-feedback
+  disabled: true
+- id: ui-message-feedback
+  disabled: true
+- id: command-feedback
+  disabled: true
+- id: harness-dev-context
+  disabled: true
+- id: desktop-product-telemetry
+  disabled: true
+- id: product-analytics
+  disabled: true
+- id: workspace-dependencies
+  disabled: true
+- id: ui-sidebar-browser
+  disabled: true
+- id: ui-plan
+  disabled: true
+- id: ui-jobs
+  disabled: true
 - insert:
     - id: tavern-cordis-inspect
       name: dsh-tavern-plugin/cordis-inspect

@@ -32,9 +32,7 @@ export function createLegacyCompatibleStorage({dataRoot,onIO}){
  }
  async function lock(id,operation){
   marker(id)
-  let result
-  await promotion.update(path.join(dataRoot,'.conversation-locks',id),async()=>{result=await operation();return undefined})
-  return result
+  return promotion.withLock(path.join(dataRoot,'.conversation-locks',id),operation)
  }
  async function head(id,history=false){
   const active=await status(id)

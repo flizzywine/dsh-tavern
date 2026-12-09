@@ -162,8 +162,8 @@ export function createTavernPluginApi(deps) {
   const sections = new Map(), turnSections = new Map(), settlementSections = new Map(), settlementTools = new Map()
   const worldbookSources = new Map(), worldbookPools = new Map(), worldbookScanSections = new Map(), castSources = new Map()
   const handlers = new Map(), candidateSections = new Map(), compactionSections = new Map()
-  const replacements = { settlement: new Map(), ledger: new Map() }
-  const ledgerRuns = new Map(), settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
+  const replacements = { settlement: new Map() }
+  const settlementTasks = new Map(), ownEvents = new Map(), manualTasks = new Map()
   const jobs = new Map(), toolScopes = new Map(), toolSkillGates = new Map(), toolNetworks = new Map()
   const reservedToolNames = new Set(deps.reservedToolNames || []), notified = new Set()
   const publishedStates = new Map(), turnStateRuns = new Map(), poolReports = new Map()
@@ -1780,12 +1780,6 @@ export function createTavernPluginApi(deps) {
       return register.call(this, replacements.settlement, owner, { owner, settle }, 'tavern.replaceSettlement()', '本插件已经注册了结算替换')
     },
 
-    replaceLedger({ consolidate } = {}) {
-      const owner = ownerOf(this)
-      if (typeof consolidate !== 'function') throw new TypeError('consolidate 必须是函数')
-      return register.call(this, replacements.ledger, owner, { owner, consolidate }, 'tavern.replaceLedger()', '本插件已经注册了台账整理替换')
-    },
-
     handle(name, handler) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !HANDLER_NAME.test(name)) throw new Error('handle 的 name 只能用小写字母、数字和 . _ : / -，最多 96 个字符')
@@ -2043,34 +2037,9 @@ export function createTavernPluginApi(deps) {
     } finally { finish?.() }
   }
 
-  async function replaceLedger(input) {
-    const entry = await replacementFor('ledger', input.gameId)
-    if (!entry) return null
-    const controller = new AbortController()
-    ledgerRuns.set(input.gameId, controller)
-    const finish = input.onStart?.(entry.owner)
-    try {
-      const fields = structuredClone({ gameId: input.gameId, from: input.from, through: input.through, text: input.text, ledger: input.ledger, rules: input.rules, tool: input.tool })
-      const value = await bounded(untilAborted(entry.consolidate({ ...fields, signal: controller.signal }), controller.signal), '台账整理替换', REPLACEMENT_TIMEOUT_MS)
-      if (value === null) return null
-      if (!isPlainObj(value) || !isPlainObj(value.delta)) throw new Error('consolidate 必须返回 { delta } 或 null')
-      input.apply(value.delta)
-      return { owner: entry.owner, delta: structuredClone(value.delta) }
-    } catch (error) {
-      if (controller.signal.aborted) throw controller.signal.reason
-      recordError(input.gameId, entry.owner, '台账整理替换（已改用 Tavern 自己的整理）', error)
-      return null
-    } finally {
-      if (ledgerRuns.get(input.gameId) === controller) ledgerRuns.delete(input.gameId)
-      finish?.()
-    }
-  }
-
   function stopAllTasks(gameId) {
-    const ledger = ledgerRuns.get(gameId)
-    ledger?.abort(new Error('玩家停止了台账整理'))
     const body = bodyGenerators.stop(gameId)
-    return stopTasks(gameId) || Boolean(ledger) || body
+    return stopTasks(gameId) || body
   }
 
   async function presentedGameSettings(entry, gameId, stored) {
@@ -2519,7 +2488,7 @@ export function createTavernPluginApi(deps) {
     pricingProviders: () => Array.from(pricingProviders.values()),
     timelineChanged, checkVersions, pluginState, cardChanged, cardImporterFor, convertCard, cardImported,
     gameForked, forkTurns, promptSections, turnContext, guideSections, worldbookPoolEntries, worldbookScanTexts,
-    settlement, candidate, compactionNotes, replaceSettlement, replaceLedger,
+    settlement, candidate, compactionNotes, replaceSettlement,
     runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask,
     gamePlugins, setGamePlugin, resetGamePluginSettings, pluginGameSettings
   })

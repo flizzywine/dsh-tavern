@@ -1,6 +1,6 @@
 ---
 name: tavern-plugin
-description: "编写或修改 DSH Tavern 插件：媒体、正文标记、按钮与面板，以及参与提示词、记忆、状态和后台结算的插件。普通人物卡使用改卡 Skill，通用工具使用 advanced-capabilities。"
+description: "编写或修改 DSH Tavern 插件：媒体、正文标记、按钮与面板，以及参与提示词、记忆、状态、工具和后台结算的扩展。普通人物卡使用改卡 Skill，只写 Markdown 的 Skill 使用 create-skill。"
 ---
 
 # Tavern 插件

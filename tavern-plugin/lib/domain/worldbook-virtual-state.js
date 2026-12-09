@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isWorldbookRuntimeEntry } from './worldbook-entry-classification.js'
+import { classifyWorldbookEntry, hasWorldbookPreprocessingSyntax, isWorldbookRuntimeEntry, staticWorldbookContent } from './worldbook-entry-classification.js'
 import { isMvuUpdateEntry } from './worldbook-recall.js'
 import { promptOrder } from './worldbook-activation.js'
 import { promptSection } from './prompt-section.js'
@@ -76,7 +76,10 @@ export function projectVirtualWorldbookPrefix(worldBook, chat, { restore = true,
   const visible = visibleVirtualSourceEntries(worldBook, chat)
   const entries = promptOrder((visible ?? []).filter(entry => !isMvuUpdateEntry(entry)))
   const state = currentVirtualState(chat, entries)
-  const staticPrefix = entries.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant').map(entry => String(entry.content ?? '')).join('\n\n')
+  const staticPrefix = entries.filter(entry => classifyWorldbookEntry(entry).kind === 'static-constant')
+    .map(entry => staticWorldbookContent(entry.content))
+    .filter(text => text.trim() !== '')
+    .join('\n\n')
   const allowed = restoreRefs === undefined ? null : new Set(restoreRefs)
   const snapshots = restore ? entries.flatMap(entry => {
     if (!classifyWorldbookEntry(entry).dynamic || (allowed && !allowed.has(entry.ref))) return []

@@ -3,7 +3,7 @@
   "version": "3.5.0",
   "private": true,
   "type": "module",
-  "main": "lib/index.js",
+  "main": "lib/entry.js",
   "dependencies": {
     "jsdom": "26.1.0",
     "parse5": "7.3.0",

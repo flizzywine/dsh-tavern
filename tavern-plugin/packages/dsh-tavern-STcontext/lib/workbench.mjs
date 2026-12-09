@@ -86,9 +86,9 @@ export function registerWorkbench(ctx, store) {
         return { source, id: record.id, name: record.name, revision: record.revision, trigger: trigger ?? 'all',
           ...(sharedWriteWarning && { sharedWriteWarning }), report: inspectWorkbenchSource(record.text, { settings, trigger, offset, limit }) };
       });
-    register('stcontext_read_private_preset', '按字段分段读取插件私有预设的原始 JSON；共享预设用 tavern_read_preset。',
+    register('stcontext_read_private_preset', '按字段分段读取插件私有预设的原始 JSON；共享预设用 tavern_preset（action="read"）。',
       obj({ id, pointer, offset, limit: { type: 'integer', description: 'JSON 字符数，默认 2000，最大 8000。' } }, ['id', 'pointer']), args => store.workbenchRead(args));
-    register(PATCH, '对插件私有预设预览最小修改并重新做静态检查。保存需要用户批准，不会切换选择；共享预设用 tavern_update_preset。',
+    register(PATCH, '对插件私有预设预览最小修改并重新做静态检查。保存需要用户批准，不会切换选择；共享预设用 tavern_preset（action="update"）。',
       obj({ id, expectedRevision: text('刚读取的私有预设版本，冲突时重新读取并核对。'),
         operations: { type: 'array', description: '1–16 项，只改已确认的字段。', items: obj({ op: { type: 'string', enum: ['set', 'delete'] }, path: pointer, value: {} }, ['op', 'path']) },
         trigger, offset, limit, save: { type: 'boolean', description: '默认 false：只预览。用户要求保存时传 true 发起审批。' } }, ['id', 'expectedRevision', 'operations']),

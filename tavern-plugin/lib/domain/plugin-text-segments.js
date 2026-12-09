@@ -75,10 +75,18 @@ function resolvePluginTextAnchors(parts, anchors) {
   })
 }
 
+const globalPatternCache = new WeakMap()
+
 function pluginGlobalPattern(pattern) {
   if (!(pattern instanceof RegExp)) return null
-  const flags = pattern.flags.replace(/[gy]/g, '')
-  return new RegExp(pattern.source, flags + 'g')
+  let cached = globalPatternCache.get(pattern)
+  if (!cached) {
+    const flags = pattern.flags.replace(/[gy]/g, '')
+    cached = new RegExp(pattern.source, flags + 'g')
+    globalPatternCache.set(pattern, cached)
+  }
+  cached.lastIndex = 0
+  return cached
 }
 
 /**
@@ -121,9 +129,11 @@ function segmentPluginText(text, { markers = [], anchors = [], part = 0 } = {}) 
   const cuts = [...new Set([...kept.flatMap(item => [item.start, item.end]), ...inserts.keys()])].sort((a, b) => a - b)
   const segments = []
   let cursor = 0
+  let keptIdx = 0
   const pushText = end => { if (end > cursor) segments.push({ kind: 'text', text: source.slice(cursor, end) }); cursor = Math.max(cursor, end) }
   for (const cut of cuts) {
-    const marker = kept.find(item => item.start === cut)
+    while (keptIdx < kept.length && kept[keptIdx].start < cut) keptIdx++
+    const marker = keptIdx < kept.length && kept[keptIdx].start === cut ? kept[keptIdx] : undefined
     pushText(cut)
     if (inserts.has(cut)) segments.push({ kind: 'media', ids: inserts.get(cut) })
     if (marker) { segments.push({ kind: 'marker', marker: marker.marker, match: marker.match }); cursor = marker.end }

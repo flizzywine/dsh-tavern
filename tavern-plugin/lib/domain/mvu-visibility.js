@@ -198,40 +198,93 @@ function mvuVisPatternScore(patternSegs) {
   return noWild * 1000000 + exact * 1000 - singleWild * 10 - multiWild * 100
 }
 
+const mvuCompiledRuleCache = new WeakMap()
+
+function compileMvuVisibilityRules(rules) {
+  let compiled = mvuCompiledRuleCache.get(rules)
+  if (compiled) return compiled
+  const entries = []
+  let order = 0
+  for (const pattern in rules) {
+    if (!Object.hasOwn(rules, pattern)) continue
+    order += 1
+    const rule = rules[pattern]
+    const pSegs = mvuVisPointerSegments(pattern)
+    const hasWild = pSegs.some(s => s === '*' || s === '**')
+    const score = mvuVisPatternScore(pSegs) * 1000 + order
+    const exactKey = hasWild ? null : pSegs.join('\0')
+    const prefixes = hasWild ? null : []
+    if (!hasWild) {
+      let acc = ''
+      for (let i = 0; i < pSegs.length - 1; i++) {
+        acc = i === 0 ? pSegs[0] : acc + '\0' + pSegs[i]
+        prefixes.push(acc)
+      }
+    }
+    entries.push({ pattern, rule, pSegs, hasWild, score, exactKey, prefixes })
+  }
+  compiled = entries
+  mvuCompiledRuleCache.set(rules, compiled)
+  return compiled
+}
+
+function buildActiveRuleIndex(rules, statData) {
+  const entries = compileMvuVisibilityRules(rules)
+  const exactMap = new Map()
+  const exactPrefixes = new Set()
+  const wildcards = []
+  let anyActive = false
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]
+    if (isMvuPathRevealed(entry.rule, statData)) continue
+    anyActive = true
+    if (entry.hasWild) {
+      wildcards.push(entry)
+    } else {
+      const prev = exactMap.get(entry.exactKey)
+      if (!prev || entry.score >= prev.score) exactMap.set(entry.exactKey, entry)
+      for (let j = 0; j < entry.prefixes.length; j++) exactPrefixes.add(entry.prefixes[j])
+    }
+  }
+  return { anyActive, exactMap, exactPrefixes, wildcards }
+}
+
+function findDirectCompiled(index, targetSegs, exactKey) {
+  let best = index.exactMap.get(exactKey) || null
+  const wildcards = index.wildcards
+  for (let i = 0; i < wildcards.length; i++) {
+    const entry = wildcards[i]
+    if (best && entry.score < best.score) continue
+    if (mvuVisSegmentsMatch(entry.pSegs, targetSegs)) {
+      if (!best || entry.score >= best.score) best = entry
+    }
+  }
+  return best
+}
+
 function matchMvuVisibilityRule(visibility, pathOrSegments, statData) {
   const rules = normalizeMvuVisibility(visibility)
   if (!rules) return null
   const segments = mvuVisPointerSegments(pathOrSegments)
   if (!segments.length) return null
+  const index = buildActiveRuleIndex(rules, statData)
+  if (!index.anyActive) return null
 
-  function findDirect(targetSegs) {
-    let best = null
-    let order = 0
-    for (const [pattern, rule] of Object.entries(rules)) {
-      order += 1
-      const pSegs = mvuVisPointerSegments(pattern)
-      if (!mvuVisSegmentsMatch(pSegs, targetSegs)) continue
-      if (isMvuPathRevealed(rule, statData)) continue
-      const score = mvuVisPatternScore(pSegs) * 1000 + order
-      if (!best || score >= best.score) best = { pattern, rule, score }
-    }
-    return best
-  }
-
-  const direct = findDirect(segments)
+  const direct = findDirectCompiled(index, segments, segments.join('\0'))
   if (direct) return { pattern: direct.pattern, rule: direct.rule, matchedSegments: segments, tupleIndex: null }
 
   // Upstream MVU ValueWithDescription tuples `[value, "description"]` diff at `/path/0` or `/path/1`.
   const tail = segments[segments.length - 1]
   if (segments.length >= 2 && (tail === '0' || tail === '1')) {
     const parentSegs = segments.slice(0, -1)
-    const parentMatch = findDirect(parentSegs)
+    const parentMatch = findDirectCompiled(index, parentSegs, parentSegs.join('\0'))
     if (parentMatch) return { pattern: parentMatch.pattern, rule: parentMatch.rule, matchedSegments: parentSegs, tupleIndex: Number(tail) }
   }
   // A hidden object hides what is inside it: a change or read of one of its fields matches the nearest hidden ancestor.
   for (let length = segments.length - 1; length > 0; length -= 1) {
-    const ancestor = findDirect(segments.slice(0, length))
-    if (ancestor) return { pattern: ancestor.pattern, rule: ancestor.rule, matchedSegments: segments.slice(0, length), tupleIndex: null }
+    const ancSegs = segments.slice(0, length)
+    const ancestor = findDirectCompiled(index, ancSegs, ancSegs.join('\0'))
+    if (ancestor) return { pattern: ancestor.pattern, rule: ancestor.rule, matchedSegments: ancSegs, tupleIndex: null }
   }
   return null
 }
@@ -331,28 +384,44 @@ function describeMvuHiddenChange(beforeRaw, afterRaw, operation, rule) {
 
 // An unlisted node comes back `omitted`: an object leaves the key out (and is itself omitted when every field it had is),
 // an array keeps the position with the placeholder (its indices are what the editor writes back by).
-function maskMvuSubtree(node, segments, rules, rootStatData, forEditor) {
-  const matched = matchMvuVisibilityRule(rules, segments, rootStatData)
-  if (matched && matched.tupleIndex === null) {
-    const value = forEditor ? MVU_HIDDEN_SENTINEL : formatMvuHiddenValue(node, matched.rule)
-    return matched.rule.mode === 'unlisted' ? { changed: true, omitted: true, value } : { changed: true, value }
+function maskMvuSubtreeWithIndex(node, segments, pathKey, index, forEditor) {
+  if (segments.length > 0) {
+    const matched = findDirectCompiled(index, segments, pathKey)
+    if (matched) {
+      const value = forEditor ? MVU_HIDDEN_SENTINEL : formatMvuHiddenValue(node, matched.rule)
+      return matched.rule.mode === 'unlisted' ? { changed: true, omitted: true, value } : { changed: true, value }
+    }
+    // Prune untouched subtrees in O(1) when there are no active wildcards and no exact rules under this path.
+    if (index.wildcards.length === 0 && !index.exactPrefixes.has(pathKey)) {
+      return { changed: false, value: node }
+    }
   }
   if (Array.isArray(node)) {
     let anyChanged = false
-    const next = node.map((item, idx) => {
-      const child = maskMvuSubtree(item, segments.concat(String(idx)), rules, rootStatData, forEditor)
+    const next = new Array(node.length)
+    for (let idx = 0; idx < node.length; idx++) {
+      const seg = String(idx)
+      segments.push(seg)
+      const childKey = pathKey ? pathKey + '\0' + seg : seg
+      const child = maskMvuSubtreeWithIndex(node[idx], segments, childKey, index, forEditor)
+      segments.pop()
       if (child.changed) anyChanged = true
-      return child.value
-    })
+      next[idx] = child.value
+    }
     return anyChanged ? { changed: true, value: next } : { changed: false, value: node }
   }
   if (mvuVisPlainObject(node)) {
     let anyChanged = false, fields = 0, omitted = 0
     const next = {}
-    for (const [key, childVal] of Object.entries(node)) {
-      if (key.startsWith('$')) { next[key] = childVal; continue }
+    for (const key in node) {
+      if (!Object.hasOwn(node, key)) continue
+      const childVal = node[key]
+      if (key.charCodeAt(0) === 36) { next[key] = childVal; continue }
       fields += 1
-      const child = maskMvuSubtree(childVal, segments.concat(key), rules, rootStatData, forEditor)
+      segments.push(key)
+      const childKey = pathKey ? pathKey + '\0' + key : key
+      const child = maskMvuSubtreeWithIndex(childVal, segments, childKey, index, forEditor)
+      segments.pop()
       if (child.changed) anyChanged = true
       if (child.omitted) omitted += 1
       else next[key] = child.value
@@ -361,6 +430,25 @@ function maskMvuSubtree(node, segments, rules, rootStatData, forEditor) {
     return anyChanged ? { changed: true, value: next } : { changed: false, value: node }
   }
   return { changed: false, value: node }
+}
+
+function maskMvuSubtree(node, segments, rules, rootStatData, forEditor, prebuiltIndex) {
+  const normalizedRules = normalizeMvuVisibility(rules)
+  if (!normalizedRules) return { changed: false, value: node }
+  const index = prebuiltIndex || buildActiveRuleIndex(normalizedRules, rootStatData)
+  if (!index.anyActive) return { changed: false, value: node }
+  // When invoked at a non-root starting path (e.g. maskMvuJsonTextAtPath / isMvuNodeUnlisted),
+  // check ancestors above `segments` once so a hidden ancestor still masks the starting node.
+  if (segments.length > 0) {
+    const startMatch = matchMvuVisibilityRule(rules, segments, rootStatData)
+    if (startMatch && startMatch.tupleIndex === null) {
+      const value = forEditor ? MVU_HIDDEN_SENTINEL : formatMvuHiddenValue(node, startMatch.rule)
+      return startMatch.rule.mode === 'unlisted' ? { changed: true, omitted: true, value } : { changed: true, value }
+    }
+  }
+  const stack = segments.slice()
+  const pathKey = stack.length ? stack.join('\0') : ''
+  return maskMvuSubtreeWithIndex(node, stack, pathKey, index, forEditor)
 }
 
 // Whether the player's view leaves this node out entirely (an unlisted variable, or an object of unlisted fields).
@@ -393,14 +481,16 @@ function describeMvuEditorNode(rawValue, pathSegments, visibility, rootStatData)
 
 function maskMvuVariablesEnvelope(variables, wrappedRules) {
   if (!mvuVisPlainObject(variables) || !mvuVisPlainObject(variables.stat_data)) return variables
-  const maskedStat = maskMvuSubtree(variables.stat_data, [], wrappedRules, variables.stat_data, false)
+  const index = buildActiveRuleIndex(wrappedRules.rules, variables.stat_data)
+  if (!index.anyActive) return variables
+  const maskedStat = maskMvuSubtree(variables.stat_data, [], wrappedRules, variables.stat_data, false, index)
   if (!maskedStat.changed) return variables
   const next = Object.assign({}, variables, { stat_data: maskedStat.value })
   if (mvuVisPlainObject(variables.display_data)) {
-    next.display_data = maskMvuSubtree(variables.display_data, [], wrappedRules, variables.stat_data, false).value
+    next.display_data = maskMvuSubtree(variables.display_data, [], wrappedRules, variables.stat_data, false, index).value
   }
   if (mvuVisPlainObject(variables.delta_data)) {
-    next.delta_data = maskMvuSubtree(variables.delta_data, [], wrappedRules, variables.stat_data, false).value
+    next.delta_data = maskMvuSubtree(variables.delta_data, [], wrappedRules, variables.stat_data, false, index).value
   }
   return next
 }

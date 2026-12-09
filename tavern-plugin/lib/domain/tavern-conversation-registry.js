@@ -161,14 +161,35 @@ function stampOf(index, links) {
   return chatRows(index).map(row => str(row.id)).join('\n') + '\u0000' + Object.entries(links).map(([key, value]) => key + '=' + value).join('\n')
 }
 
+function sameStringArray(a, b) {
+  const left = Array.isArray(a) ? a : []
+  const right = Array.isArray(b) ? b : []
+  if (left.length !== right.length) return false
+  for (let i = 0; i < left.length; i++) if (left[i] !== right[i]) return false
+  return true
+}
+
+function samePreview(left, right) {
+  const a = left || null, b = right || null
+  if (a === b) return true
+  if (!a || !b) return false
+  return a.role === b.role && a.text === b.text && a.turn === b.turn && a.truncated === b.truncated
+    && Object.keys(a).length === Object.keys(b).length
+    && Object.keys(a).every(k => a[k] === b[k])
+}
+
 function sameSummary(left, right) {
   if (!left || !right) return false
   // Rows written before summaries carried the bound Session have no column; both
   // missing and empty mean "no Session", so an old row migrates once and then stops.
   if (str(left.sessionId) !== str(right.sessionId)) return false
   if (str(left.task) !== str(right.task)) return false
-  if (JSON.stringify(left.preview || null) !== JSON.stringify(right.preview || null)) return false
-  return JSON.stringify(left.backgroundHistoryIds || []) === JSON.stringify(right.backgroundHistoryIds || []) && ['id', 'cardPath', 'cardName', 'title', 'mode', 'requestMode', 'createdAt', 'updatedAt', 'lastOpenedAt', 'backgroundSessionId'].every(function (key) { return left[key] === right[key] })
+  if (left.id !== right.id || left.cardPath !== right.cardPath || left.cardName !== right.cardName
+    || left.title !== right.title || left.mode !== right.mode || left.requestMode !== right.requestMode
+    || left.createdAt !== right.createdAt || left.updatedAt !== right.updatedAt
+    || left.lastOpenedAt !== right.lastOpenedAt || left.backgroundSessionId !== right.backgroundSessionId) return false
+  if (!sameStringArray(left.backgroundHistoryIds, right.backgroundHistoryIds)) return false
+  return samePreview(left.preview, right.preview)
 }
 
 /**

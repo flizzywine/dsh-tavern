@@ -1109,8 +1109,9 @@ function GalStage(props) {
     // Leaving the stage silences it; the latest turn's lines still being synthesized finish into the cache, so the
     // transcript's ▶ plays them at once (the session observation cancels whatever it no longer keeps).
     React.useEffect(() => () => voicePlayer.stopPlayback(),[sessionId]);
-    // Warm a small spoken opening even when its first page is narration; keep the existing two workers.
-    const voiceWindow = skipping || backlog || awaiting ? [] : leasing ? pages.slice(page, page + 2).map(row => row.voice).filter(Boolean)
+    // Warm a small spoken opening even when its first page is narration; keep the existing two workers. A lease's lines warm as a
+    // story turn's do: every finished line from the one shown on (a game's NPC lines arrive ahead of the reader), in reading order.
+    const voiceWindow = skipping || backlog || awaiting ? [] : leasing ? [...new Map(pages.slice(page).filter(row => row.voice).map(row => [JSON.stringify([row.voice.owner,row.voice.id]), row.voice])).values()].slice(0, entryGate.visible ? Infinity : 1)
         : stageVoiceWindowFromIndex(sessionId,runtime.textIndex,turn,pages,page,config,entryGate.visible ? Infinity : 1);
     React.useEffect(() => {
         for (const handle of voiceWindow) void handle.prefetch?.();

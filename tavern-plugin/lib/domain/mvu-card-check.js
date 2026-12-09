@@ -1,4 +1,4 @@
-import { parse as parseScript } from 'acorn'
+import { parse as parseScript } from './lazy-acorn.js'
 import { parse as parseYaml } from 'yaml'
 import { validateMvuVisibility } from './mvu-visibility.js'
 import { initialMvuLimitViolations, validateMvuLimits } from './mvu-limits.js'

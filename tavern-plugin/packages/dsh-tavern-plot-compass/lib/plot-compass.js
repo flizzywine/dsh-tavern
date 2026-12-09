@@ -852,7 +852,7 @@ export function extractDormantWorldbookHooks(entries = [], context = {}, { limit
     const title = str(entry.title || entry.comment).trim()
     const keys = (Array.isArray(entry.primaryKeys) ? entry.primaryKeys : (Array.isArray(entry.keys) ? entry.keys : []))
       .map(k => str(k).trim()).filter(Boolean).slice(0, 4)
-    const content = str(entry.content).replace(/\s+/g, ' ').trim()
+    const content = str(entry.content).replace(/\{\{\s*[!?~#/>]*\s*\/\/[^{}]*\}\}/g, '').replace(/\s+/g, ' ').trim()
     if (!content || content.length < 15 || (title && triggeredTitles.has(title.toLowerCase()))) continue
     candidates.push({ title: title || keys[0] || '未命名设定', keys, snippet: content.length > 140 ? content.slice(0, 140) + '…' : content })
   }

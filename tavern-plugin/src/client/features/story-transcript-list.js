@@ -117,16 +117,55 @@ const TAVERN_STORY_ROW_MARGIN = '150% 0px'
 
 function createTavernStoryRowWindow(notify) {
 	const near = new Set(), measured = new Map(), estimated = new Map(), chars = new Map(), elements = new Map(), refs = new Map()
+	let measuredHeightSum = 0, measuredCharSum = 0
 	let observer = null, root = null, resizer = null, pending = false, disposed = false, anchor = null
 	const supported = typeof IntersectionObserver === 'function' && typeof ResizeObserver === 'function'
+	function setMeasuredHeight(key, nextHeight) {
+		const prev = measured.get(key)
+		if (prev === nextHeight) return
+		const charCount = chars.get(key)
+		if (prev !== undefined) {
+			if (charCount !== undefined) measuredHeightSum -= prev
+		} else if (charCount !== undefined) {
+			measuredCharSum += charCount
+		}
+		measured.set(key, nextHeight)
+		if (charCount !== undefined) measuredHeightSum += nextHeight
+	}
+	function setRowChars(key, nextChars) {
+		const prev = chars.get(key)
+		if (prev === nextChars) return
+		const height = measured.get(key)
+		if (height !== undefined) {
+			if (prev !== undefined) measuredCharSum -= prev
+			else measuredHeightSum += height
+			measuredCharSum += nextChars
+		}
+		chars.set(key, nextChars)
+	}
 	// 读者眼前的那一行（滚动区顶边下的第一行）和它离顶边多远。
+	// 楼层在 DOM 中按从上到下严格递增，二分查找避免长对话每次捕获遍历数百次 getBoundingClientRect。
 	function capture() {
 		if (anchor || !root || !root.isConnected) return
 		const top = root.getBoundingClientRect().top
 		const jumpToken = typeof root.getAttribute === 'function' ? (root.getAttribute('data-story-jump-token') || '') : ''
-		for (const row of root.querySelectorAll('[data-story-row][data-row-key]')) {
-			const box = row.getBoundingClientRect()
-			if (box.bottom > top) { anchor = { key: row.getAttribute('data-row-key'), offset: box.top - top, jumpToken: jumpToken }; return }
+		const rows = root.querySelectorAll('[data-story-row][data-row-key]')
+		const len = rows.length
+		if (!len) return
+		let lo = 0, hi = len - 1, hit = -1, hitBox = null
+		while (lo <= hi) {
+			const mid = (lo + hi) >>> 1
+			const box = rows[mid].getBoundingClientRect()
+			if (box.bottom > top) {
+				hit = mid
+				hitBox = box
+				hi = mid - 1
+			} else {
+				lo = mid + 1
+			}
+		}
+		if (hit >= 0) {
+			anchor = { key: rows[hit].getAttribute('data-row-key'), offset: hitBox.top - top, jumpToken: jumpToken }
 		}
 	}
 	function changed() {
@@ -157,7 +196,7 @@ function createTavernStoryRowWindow(notify) {
 			const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height
 			const key = entry.target.getAttribute('data-row-key')
 			// 被舞台盖住、或所在面板收起时量到 0，不当真。
-			if (key && height > 0 && elements.get(key) === entry.target) measured.set(key, Math.round(height))
+			if (key && height > 0 && elements.get(key) === entry.target) setMeasuredHeight(key, Math.round(height))
 		}
 		// 第一次量到真实楼层后，没挂过的楼层按量到的每字高度重估一次（之前是按默认值估的）。
 		if (first && measured.size) { estimated.clear(); changed() }
@@ -194,16 +233,14 @@ function createTavernStoryRowWindow(notify) {
 			let estimate = estimated.get(key)
 			if (!estimate || estimate.textLength !== textLength) {
 				if (estimate) capture()
-				let height = 0, count = 0
-				for (const [row, value] of measured) if (chars.has(row)) { height += value; count += chars.get(row) }
-				const pixels = Math.round(textLength * (count > 0 ? height / count : 1.5))
+				const pixels = Math.round(textLength * (measuredCharSum > 0 ? measuredHeightSum / measuredCharSum : 1.5))
 				estimate = { textLength, height: Math.max(120, Math.min(32000, pixels)) }
 				estimated.set(key, estimate)
 			}
-			chars.set(key, textLength)
+			setRowChars(key, textLength)
 			return estimate.height
 		},
-		remember(key, textLength) { chars.set(key, textLength) },
+		remember(key, textLength) { setRowChars(key, textLength) },
 		// 提交之后、绘制之前：把读者眼前那一行挪回原来的位置。
 		restore() {
 			const held = anchor
@@ -698,7 +735,6 @@ function createTavernStoryTranscriptFeature(deps) {
 			lastTop: 0,
 			programmaticTop: null
 		})
-		const useEffectHook = typeof React.useLayoutEffect === 'function' ? React.useLayoutEffect : React.useEffect
 		const syncToBottom = React.useCallback(function () {
 			const pre = preRef.current
 			const details = detailsRef.current
@@ -715,7 +751,7 @@ function createTavernStoryTranscriptFeature(deps) {
 				scrollStateRef.current.lastTop = pre.scrollTop
 			}
 		}, [active])
-		useEffectHook(function () {
+		React.useEffect(function () {
 			const state = scrollStateRef.current
 			if (active && !state.prevActive) state.pinned = true
 			state.prevActive = active
@@ -1157,6 +1193,9 @@ function createTavernStoryTranscriptFeature(deps) {
 		const nodeHost = React.useMemo(() => typeof props.renderSlot === 'function'
 			? { renderSlot: props.renderSlot, openFile: props.openFile, useChatNode: props.useChatNode, useGroupAction: props.useGroupAction, cwd: props.cwd } : null,
 		[props.renderSlot, props.openFile, props.useChatNode, props.useGroupAction, props.cwd])
+		const host = React.useMemo(() => ({
+			useChat: props.useChat, useSession: props.useSession, useInput: props.useInput, inputActions: props.inputActions
+		}), [props.useChat, props.useSession, props.useInput, props.inputActions])
 
 		if (!storyActive) {
 			return props.renderNative ? props.renderNative() : h('div', { role: 'alert' }, (globalThis.__dshTavernT?.("storyTranscriptList.c4dd9202") ?? "原生聊天记录暂不可用"))
@@ -1180,7 +1219,7 @@ function createTavernStoryTranscriptFeature(deps) {
 			nodeHost: nodeHost,
 			compacting: Boolean(props.compacting || compaction.running),
 			compactionOperation: props.compactionOperation || compaction.operation || null,
-			host: { useChat: props.useChat, useSession: props.useSession, useInput: props.useInput, inputActions: props.inputActions }
+			host: host
 		}))
 	}
 

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { helperMessagesComplete, completeTavernHelperContext } from './tavern-helper-context.js'
 import { projectSceneImageState, projectChatBackgroundConfig } from './chat-session-state.js'
 import { isMobileRuntime, mobileScaled } from './mobile-runtime.js'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 function estimateViewBytes(value, seen = new Set()) {
   if (typeof value === 'string') return 24 + value.length * 2
@@ -63,12 +64,17 @@ function createBoundedMap(maxEntries, maxBytes, allowPinned = false) {
       if (predicate(entry, key)) remove(key)
     }
   }
+  function clear() {
+    entries.clear()
+    bytes = 0
+  }
   return {
     get: key => entries.get(key),
     touch,
     put,
     delete: remove,
     pruneWhere,
+    clear,
     get size() { return entries.size },
     get bytes() { return bytes }
   }
@@ -108,12 +114,11 @@ function canProjectDirty(previous, chat, indices, changedHeaderFields) {
  */
 export function createSessionViewReader({ readState, readChat, readChanges, readViewDelta, readOpeningWindow, readStoryWindow, readStoryVersion, project, activity,
   trace, foregroundRunning, synchronize, resourceVersion = async () => '', storyResourceVersion = project?.storyVersion ?? resourceVersion,
-  maxViewEntries = mobileScaled(12, 2), maxStoryEntries = mobileScaled(12, 4), maxOpeningEntries = mobileScaled(12, 4),
-  maxViewBytes = mobileScaled(96, 32) * 1024 * 1024, maxStoryBytes = mobileScaled(96, 24) * 1024 * 1024, maxOpeningBytes = mobileScaled(64, 24) * 1024 * 1024,
+  maxViewEntries = mobileScaled(3, 2), maxStoryEntries = mobileScaled(3, 2), maxOpeningEntries = mobileScaled(3, 2),
+  maxViewBytes = mobileScaled(8, 4) * 1024 * 1024, maxStoryBytes = mobileScaled(8, 4) * 1024 * 1024, maxOpeningBytes = mobileScaled(4, 2) * 1024 * 1024,
   allowPinned = !isMobileRuntime() }) {
-  // 桌面端保留较宽的会话切页缓存，并在单活跃视图超预算时仅保留该活跃项避免缓存雪崩；
-  // 手机内存有限，限制条数与总字节预算，避免长存档视图长期钉住堆空间，
-  // 同时留出 32 MiB 完整视图与 24 MiB 窗口视图预算容纳长 MVU 对话，避免因估算略超上限导致反复全量重投。
+  // 桌面端保留适度切页缓存，并在单活跃视图超预算时仅保留该活跃项避免缓存雪崩；
+  // 手机内存更紧，限制条数与总字节预算，避免长存档视图长期钉住堆空间。
   const cache = createBoundedMap(maxViewEntries, maxViewBytes, allowPinned)
   const openingCache = createBoundedMap(maxOpeningEntries, maxOpeningBytes, allowPinned)
   const openingByRequest = new Map()
@@ -128,6 +133,17 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
   const storyCache = createBoundedMap(maxStoryEntries, maxStoryBytes, allowPinned)
   const storyPending = new Map()
   const pending = new Map()
+  const trimTarget = { cache, openingCache, openingByRequest, openingNegative, helperContextCache, helperContextBySession, helperWindows, storyCache }
+  registerWeakMemoryTrimmer(trimTarget, target => {
+    target.cache.clear()
+    target.openingCache.clear()
+    target.openingByRequest.clear()
+    target.openingNegative.clear()
+    target.helperContextCache.clear()
+    target.helperContextBySession.clear()
+    target.helperWindows.clear()
+    target.storyCache.clear()
+  })
   function rememberLookup(map, key, value, limit = 16) {
     map.delete(key)
     map.set(key, value)
@@ -417,7 +433,7 @@ export function createSessionViewReader({ readState, readChat, readChanges, read
     helperContextInFlight.set(sid, work)
     return work
   }
-  return Object.freeze({ read, response, acceptHelperMessages, openingHelperContext })
+  return Object.freeze({ read, response, acceptHelperMessages, openingHelperContext, clearCache: () => { trimTarget.cache.clear(); trimTarget.openingCache.clear(); trimTarget.storyCache.clear(); trimTarget.helperContextCache.clear(); trimTarget.helperWindows.clear() } })
 }
 
 /** Partial state is never handed to a migration that can persist a Chat. */

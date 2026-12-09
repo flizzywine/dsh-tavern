@@ -113,3 +113,74 @@ test('关键词扫描使用玩家本轮输入和上一条正文，不被准备�
     { role: 'user', text: '往前', placeholder: true }, reply(3, { text: '', placeholder: true }))
   assert.deepEqual((await f.run(3, { userText: '往前' })).refs, ['钟楼'])
 })
+
+test('仅含 {{// ...}} 纯注释宏的条目归入静态通道并遵循十轮冷却，嵌套宏仍保持动态求值', async t => {
+  const { classifyWorldbookEntry } = await import('../tavern-plugin/lib/domain/worldbook-entry-classification.js')
+  const { withPluginWorldbookEntries } = await import('../tavern-plugin/lib/domain/plugin-worldbook.js')
+
+  assert.equal(classifyWorldbookEntry({ content: '{{//关键词触发}}\n钟楼暗格藏着钥匙。', constant: false }).kind, 'static-skill')
+  assert.equal(classifyWorldbookEntry({ content: '{{ // 常驻备注 }}\n钟楼宵禁。', constant: true }).kind, 'static-constant')
+  assert.equal(classifyWorldbookEntry({ content: '{{// {{setvar::x::1}} }}\n带副作用嵌套宏', constant: false }).kind, 'dynamic-conditional')
+
+  const baseBook = {
+    view: {
+      entries: [
+        entry('常驻带注释', '{{//常驻备注}}\n钟楼每晚十点关闭。', { constant: true }),
+        entry('空注释', '{{// 仅作者备注，无实际正文 }}')
+      ],
+      raw: {}
+    }
+  }
+  const worldBook = withPluginWorldbookEntries(baseBook, [
+    {
+      owner: 'demo-plugin',
+      source: 'bound',
+      id: 'compass-lore',
+      title: '青铜罗盘',
+      content: '{{//关键词触发}}\n青铜罗盘嵌在石台中央。',
+      keys: ['钟楼'],
+      secondaryKeys: [],
+      constant: false,
+      force: false
+    }
+  ])
+  const chat = { sessionId: 'comment-macro-cooldown', cardPath: 'cards/comment.json', messages: [] }
+  const project = createForegroundWorldbook({
+    bound: async () => worldBook,
+    runtime: async () => ({ render: async text => ({ ok: true, text, scopes: {} }) }),
+    globalVariables: async () => ({})
+  })
+  const run = async turn => {
+    const res = await project({ chat, card: {}, requestKey: String(turn), turn, userText: '在钟楼查看石台' })
+    assert.equal(res.error, null)
+    chat.worldBookVirtualState = JSON.parse(JSON.stringify(res.virtualState))
+    return res
+  }
+
+  const first = await run(1)
+  assert.equal(first.staticPrefix, '钟楼每晚十点关闭。')
+  assert.doesNotMatch(first.staticPrefix, /\{\{\/\//)
+  assert.deepEqual(first.refs, ['plugin:demo-plugin/bound/compass-lore'])
+  assert.equal(first.log.entries.find(row => row.ref === 'plugin:demo-plugin/bound/compass-lore')?.reason, 'keyword-bm25')
+  assert.match(first.automaticContext, /青铜罗盘嵌在石台中央。/)
+  assert.doesNotMatch(first.automaticContext, /\{\{\/\//)
+
+  // 注入后连续 10 个已完成回合保持冷却静默，不再作为 dynamic-conditional 每轮重复触发。
+  for (let turn = 1; turn <= 10; turn++) {
+    chat.messages.push(reply(turn))
+    const cooled = await run(turn + 1)
+    assert.deepEqual(cooled.refs, [], `第 ${turn} 个冷却回合应保持静默`)
+    assert.equal(cooled.context, '')
+  }
+  chat.messages.push(reply(11))
+  const resumed = await run(12)
+  assert.deepEqual(resumed.refs, ['plugin:demo-plugin/bound/compass-lore'])
+
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'worldbook-comment-'))
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const tools = createWorldbookFiles({ directory, load: async () => ({ chat, worldBook }) })
+  const lookup = { scope: { session: { id: chat.sessionId } } }
+  const read = await tools.readByKeyword({ keyword: '青铜罗盘' }, lookup)
+  assert.equal(read.text, '青铜罗盘嵌在石台中央。')
+  assert.deepEqual(await tools.readByKeyword({ keyword: '空注释' }, lookup), { status: 'not_found' })
+})

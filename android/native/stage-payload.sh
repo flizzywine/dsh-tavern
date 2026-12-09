@@ -66,6 +66,39 @@ cp -f "$HERE/shims/android-preload.cjs" "$STAGE/usr/lib/dsh-android/preload.cjs"
 cp -f "$HERE/shims/source-update.mjs" "$STAGE/usr/lib/dsh-android/source-update.mjs"
 cp -f "$STAGE/src/bin/download.cjs" "$STAGE/usr/lib/dsh-android/download.cjs"
 
+# 2-agy) WITH_AGY=1：内置 CA 证书包并装入 dsh-agy-link 插件到 tavern profile。
+if [ "${WITH_AGY:-0}" = 1 ]; then
+  CA_SRC=${PAYLOAD_CA_BUNDLE:-/etc/ssl/certs/ca-certificates.crt}
+  [ -f "$CA_SRC" ] || { echo "WITH_AGY=1 找不到 CA 证书包：$CA_SRC（可用 PAYLOAD_CA_BUNDLE 指定）" >&2; exit 1; }
+  cp -f "$CA_SRC" "$STAGE/usr/lib/dsh-android/cacert.pem"
+  P="$H/profiles/tavern"
+  AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
+  NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
+  python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" <<'PY'
+import json, sys
+path, agy_pkg = sys.argv[1], sys.argv[2]
+agy_doc = json.load(open(agy_pkg))
+agy_ver = agy_doc['version']
+# DSH 0.2.x 的 dsh-client-modules 按包名解析 dsh.client.inject，旧的 Cordis 服务名（slots/locale）
+# 会导致浏览器端 client.js 永远等待不存在的模块而不执行 apply()。
+client_decl = (agy_doc.get('dsh') or {}).get('client')
+if isinstance(client_decl, dict) and isinstance(client_decl.get('inject'), list):
+    remap = {
+        'slots': '@deepseek-ai/dsh-client-ui-slots',
+        'locale': '@deepseek-ai/dsh-client-locale',
+    }
+    client_decl['inject'] = [remap.get(x, x) for x in client_decl['inject']]
+    json.dump(agy_doc, open(agy_pkg, 'w'), indent=2, ensure_ascii=False)
+doc = json.load(open(path))
+doc.setdefault('dependencies', {})['dsh-agy-link'] = agy_ver
+for holder, key in ((doc['dsh']['profile'], 'bundles'), (doc.setdefault('dshTavern', {}), 'managedBundles')):
+    items = holder.get(key) or []
+    if 'dsh-agy-link' not in items:
+        holder[key] = items + ['dsh-agy-link']
+json.dump(doc, open(path, 'w'), indent=2, ensure_ascii=False)
+PY
+fi
+
 # 2a) 应用内依赖更新用的 pnpm：与打包时装 node_modules 的版本一致，否则 pnpm 会判定布局不同、整体重装。
 PNPM_VERSION=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["packageManager"].split("@")[1])' "$H/profiles/tavern/node_modules/.modules.yaml")
 PNPM_DIR=${PAYLOAD_PNPM_DIR:-$HOME/.cache/node/corepack/v1/pnpm/$PNPM_VERSION}

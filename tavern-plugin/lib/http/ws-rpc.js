@@ -34,9 +34,7 @@ export function rejectWsUpgrade(socket, statusCode = 403) {
   }
 }
 
-export function encodeWsFrame(opcode, payload) {
-  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '', 'utf8')
-  const length = body.length
+function wsFrameHeader(opcode, length) {
   let header
   if (length < 126) {
     header = Buffer.allocUnsafe(2)
@@ -53,7 +51,34 @@ export function encodeWsFrame(opcode, payload) {
     header[1] = 127
     header.writeBigUInt64BE(BigInt(length), 2)
   }
+  return header
+}
+
+export function encodeWsFrame(opcode, payload) {
+  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '', 'utf8')
+  const length = body.length
+  const header = wsFrameHeader(opcode, length)
   return length === 0 ? header : Buffer.concat([header, body], header.length + length)
+}
+
+function writeWsFrame(socket, opcode, payload) {
+  const body = Buffer.isBuffer(payload) ? payload : Buffer.from(payload || '', 'utf8')
+  const header = wsFrameHeader(opcode, body.length)
+  if (body.length === 0) {
+    socket.write(header)
+    return
+  }
+  if (typeof socket.cork === 'function' && typeof socket.uncork === 'function') {
+    socket.cork()
+    try {
+      socket.write(header)
+      socket.write(body)
+    } finally {
+      socket.uncork()
+    }
+    return
+  }
+  socket.write(Buffer.concat([header, body], header.length + body.length))
 }
 
 function unmaskInPlace(buffer, mask) {
@@ -245,7 +270,7 @@ export function createTavernWsRpcServer({
       sendControl(opcode, payload) {
         if (socketClosing || socket.destroyed || !socket.writable) return false
         try {
-          socket.write(encodeWsFrame(opcode, payload))
+          writeWsFrame(socket, opcode, payload)
           return true
         } catch {
           terminate()
@@ -255,7 +280,7 @@ export function createTavernWsRpcServer({
       sendText(text) {
         if (socketClosing || socket.destroyed || !socket.writable) return false
         try {
-          socket.write(encodeWsFrame(0x01, Buffer.from(text, 'utf8')))
+          writeWsFrame(socket, 0x01, Buffer.from(text, 'utf8'))
           return true
         } catch {
           terminate()

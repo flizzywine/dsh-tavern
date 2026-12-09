@@ -12,9 +12,11 @@ function promptOrder(entries) {
   const buckets = new Map()
   for (const entry of priorityOrder(entries)) {
     const key = placementKey(entry)
-    if (!buckets.has(key)) buckets.set(key, [])
-    buckets.get(key).unshift(entry)
+    let bucket = buckets.get(key)
+    if (!bucket) { bucket = []; buckets.set(key, bucket) }
+    bucket.push(entry)
   }
+  for (const bucket of buckets.values()) bucket.reverse()
   return [...buckets].sort(([a], [b]) => a.localeCompare(b, 'en', { numeric: true })).flatMap(([, entries]) => entries)
 }
 

@@ -278,13 +278,30 @@ const OTHER_INTERNAL_ASSERTION_RE = /(?:⟨NPC⟩|他|她|他们|她们|对方)(
 const CAUSATIVE_OUTCOME_RE = /(?:让|使|令|害得|弄得|逗得|逼得|迫使)(?:⟨NPC⟩|他|她|他们|她们|对方)[^，,。！？!?；;]{0,12}(?:答应|同意|顺从|服从|屈服|沦陷|爱上|动心|心动|妥协|点头|接受|愿意|乖乖|听话|高潮|绝顶|失神|颤抖|脸红|羞红|发抖|发软|瘫软|求饶|承认|主动|投入|依偎|投怀|跪下|哭出来|落泪|彻底|不由自主|忍不住|无法抗拒|放弃抵抗)/
 const CAUSATIVE_ATTEMPT_PREFIX_RE = /(?:想|想要|试图|尝试|希望|盼望|试着|打算|准备)(?:让|使|令|逼得|迫使)(?:⟨NPC⟩|他|她|他们|她们|对方)/
 
+const actorRegexCache = new WeakMap()
+
+function getCompiledActorRegexes(identity) {
+  if (!identity || typeof identity !== 'object') return null
+  let compiled = actorRegexCache.get(identity)
+  if (compiled) return compiled
+  const playerRe = identity.isExplicitName && identity.playerName
+    ? new RegExp(escapeRegExp(identity.playerName), 'g')
+    : null
+  const npcs = Array.isArray(identity.knownNpcs)
+    ? identity.knownNpcs.filter(Boolean).slice().sort((a, b) => b.length - a.length)
+    : []
+  const npcRe = npcs.length ? new RegExp(npcs.map(escapeRegExp).join('|'), 'g') : null
+  compiled = { playerRe, npcRe }
+  actorRegexCache.set(identity, compiled)
+  return compiled
+}
+
 function normalizeActorsInText(text, identity) {
   let out = stripQuotedSpeech(text)
-  if (identity?.isExplicitName && identity.playerName) {
-    out = out.replace(new RegExp(escapeRegExp(identity.playerName), 'g'), '⟨SELF⟩')
-  }
-  const npcs = Array.isArray(identity?.knownNpcs) ? identity.knownNpcs.filter(Boolean).slice().sort((a, b) => b.length - a.length) : []
-  for (const npc of npcs) out = out.replace(new RegExp(escapeRegExp(npc), 'g'), '⟨NPC⟩')
+  const compiled = getCompiledActorRegexes(identity)
+  if (!compiled) return out
+  if (compiled.playerRe) out = out.replace(compiled.playerRe, '⟨SELF⟩')
+  if (compiled.npcRe) out = out.replace(compiled.npcRe, '⟨NPC⟩')
   return out
 }
 
@@ -1338,7 +1355,6 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
         return { ...cached, stateSnapshot, outcome }
       }
 
-      const material = buildJudgeMaterial({ chat, card, userText: trimmedInput, stateSnapshot, config, excludeAssistantIndex, identity: actorIdentity })
       const inputRisk = damperInputRiskScore(trimmedInput)
       const contextRisk = damperInputRiskScore([str(chat.posture), recentStoryExcerpt(chat, excludeAssistantIndex, { identity: actorIdentity, judgeMode: config.judgeMode })].join('\n'))
       let startTier = damperProjectionTier(inputRisk, { desensitizeR18: config.desensitizeR18 })
@@ -1347,10 +1363,22 @@ export function createNarrativeDamper({ getConfig, credentials, fetch: send = gl
         if (isStickyActive(config) && (inputRisk >= 1 || contextRisk >= 3)) startTier = nextTierDown(startTier)
       }
       const fallbackArgs = { stateSnapshot: stateSnapshot.data, posture: chat.posture, userText: trimmedInput, config, identity: actorIdentity }
-      const materials = DAMPER_INPUT_TIERS.slice(Math.max(0, DAMPER_INPUT_TIERS.indexOf(startTier))).map(tier => ({
-        tier,
-        material: tier === 'digest' ? digestForSafetyFallback(fallbackArgs) : tier === 'skeleton' ? skeletonizeForSafetyFallback(fallbackArgs) : material
-      }))
+      const materials = DAMPER_INPUT_TIERS.slice(Math.max(0, DAMPER_INPUT_TIERS.indexOf(startTier))).map(tier => {
+        let computed
+        return {
+          tier,
+          get material() {
+            if (computed === undefined) {
+              computed = tier === 'digest'
+                ? digestForSafetyFallback(fallbackArgs)
+                : tier === 'skeleton'
+                  ? skeletonizeForSafetyFallback(fallbackArgs)
+                  : buildJudgeMaterial({ chat, card, userText: trimmedInput, stateSnapshot, config, excludeAssistantIndex, identity: actorIdentity })
+            }
+            return computed
+          }
+        }
+      })
       const queryResult = await runTurnQuery({ materials, config, extraBatches, identity: actorIdentity })
       markSticky(config, queryResult.safetyBlockedTiers)
       if (!queryResult.ok || !queryResult.ruling) {

@@ -3,19 +3,16 @@ import { fencedSegments } from './html-fenced-segments.js'
 
 function str(value) { return value == null ? '' : String(value) }
 
-function hasRawHtml(value) {
-  if (!/<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:\s[^<>]*?)?>/i.test(str(value))) return false
-  try {
-    // Code examples are Markdown, not active HTML. Inspect nested inline tokens
-    // as well, so raw HTML in lists/emphasis still retains iframe isolation.
-    let found = false
-    marked.walkTokens(marked.lexer(str(value), { gfm: true }), function (token) {
-      if (token.type === 'html') found = true
-    })
-    return found
-  } catch (_error) {
-    return true
-  }
+const RAW_HTML_QUICK_RE = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:\s[^<>]*?)?>/i
+const VOID_TAGS = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
+const RAW_END_REGEXES = new Map(['script', 'style', 'textarea', 'title'].map(tag => [tag, new RegExp('</' + tag + '\\s*>', 'gi')]))
+
+function tokensHaveHtml(tokens) {
+  let found = false
+  marked.walkTokens(tokens, function (token) {
+    if (token.type === 'html') found = true
+  })
+  return found
 }
 
 // Markdown HTML blocks may extend past a closing tag until the next blank line.
@@ -38,6 +35,7 @@ const HIDDEN_PROTOCOL_TAGS = new Set([
   'story_choices',
   'ta_hub', 'tw_hub'
 ])
+const HIDDEN_BOUNDARY_REGEXES = new Map(Array.from(HIDDEN_PROTOCOL_TAGS, tag => [tag, new RegExp('<\\/?' + tag + '\\b[^>]*>', 'gi')]))
 
 function isNarrativeTag(tag, token) {
   return tag && !HTML_ELEMENTS.has(tag) && !/[-:]/.test(tag) && /^<\/?[a-z][\w]*\s*\/?\s*>$/i.test(token)
@@ -46,7 +44,6 @@ function isNarrativeTag(tag, token) {
 function splitHtmlBoundaries(source, editing = false) {
   const segments = []
   const stack = []
-  const voidTags = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
   const tokens = /<!--[\s\S]*?(?:-->|$)|<!doctype\b[^>]*>|<\/?([a-z][\w:-]*)\b(?:"[^"]*"|'[^']*'|[^'">])*?>|(`+)[\s\S]*?\2/gi
   let cursor = 0
   let start = -1
@@ -61,7 +58,7 @@ function splitHtmlBoundaries(source, editing = false) {
   while ((token = tokens.exec(source))) {
     if (token[2]) continue // Inline code is prose, never executable HTML.
     const tag = (token[1] || '').toLowerCase()
-    const closing = /^<\//.test(token[0])
+    const closing = token[0].charCodeAt(1) === 47
     // Variable protocols contain runtime data, not narrative prose. Keep the
     // complete block in editable/source history, but omit it from display.
     // Author HTML/script interiors and Markdown code examples stay opaque.
@@ -69,11 +66,11 @@ function splitHtmlBoundaries(source, editing = false) {
     if (!editing && start < 0 && HIDDEN_PROTOCOL_TAGS.has(tag)) {
       append('text', source.slice(cursor, token.index))
       if (!closing && !/\/\s*>$/.test(token[0])) {
-        const boundary = new RegExp('<\\/?' + tag + '\\b[^>]*>', 'gi')
+        const boundary = HIDDEN_BOUNDARY_REGEXES.get(tag)
         boundary.lastIndex = tokens.lastIndex
         let depth = 1, next
         while (depth && (next = boundary.exec(source))) {
-          if (/^<\//.test(next[0])) depth--
+          if (next[0].charCodeAt(1) === 47) depth--
           else if (!/\/\s*>$/.test(next[0])) depth++
         }
         // An unterminated block hides only its own tag. Swallowing the rest of
@@ -85,7 +82,7 @@ function splitHtmlBoundaries(source, editing = false) {
       cursor = tokens.lastIndex
       continue
     }
-    if (!editing && start < 0 && /^<!--/.test(token[0])) {
+    if (!editing && start < 0 && token[0].startsWith('<!--')) {
       append('text', source.slice(cursor, token.index))
       append('marker', token[0])
       cursor = tokens.lastIndex
@@ -108,11 +105,11 @@ function splitHtmlBoundaries(source, editing = false) {
     if (closing) {
       const index = stack.lastIndexOf(tag)
       if (index >= 0) stack.length = index
-    } else if (tag && !voidTags.has(tag) && !/\/\s*>$/.test(token[0])) {
+    } else if (tag && !VOID_TAGS.has(tag) && !/\/\s*>$/.test(token[0])) {
       stack.push(tag)
       // Script/style strings can contain arbitrary tags; only their end tag matters.
-      if (['script', 'style', 'textarea', 'title'].includes(tag)) {
-        const end = new RegExp('</' + tag + '\\s*>', 'gi')
+      const end = RAW_END_REGEXES.get(tag)
+      if (end) {
         end.lastIndex = tokens.lastIndex
         const match = end.exec(source)
         if (!match) { tokens.lastIndex = source.length; break }
@@ -145,20 +142,40 @@ function splitPlainSegment(value, editing = false) {
     if (narrative.rest.trim()) parts.push(...splitPlainSegment(narrative.rest))
     return parts.filter(part => (part.text ?? part.content).trim())
   }
-  if (!hasRawHtml(source)) return [{ kind: 'text', text: source }]
+  if (!RAW_HTML_QUICK_RE.test(source)) return [{ kind: 'text', text: source }]
   try {
     // Protect Markdown code blocks before scanning; retain exact source offsets.
-    const normalized = source.replace(/\r\n?/g, '\n')
+    // Single marked.lexer pass serves both raw-HTML detection and code-block masking.
+    const hasCR = source.includes('\r')
+    const normalized = hasCR ? source.replace(/\r\n?/g, '\n') : source
     const tokens = marked.lexer(normalized, { gfm: true })
-    const masked = tokens.map(token => token.type === 'code'
-      ? str(token.raw).replace(/[^\r\n]/g, 'x') : str(token.raw)).join('')
-    if (masked.length !== normalized.length) return [{ kind: 'html', content: source }]
+    if (!tokensHaveHtml(tokens)) return [{ kind: 'text', text: source }]
+    let hasCode = false
+    for (let i = 0; i < tokens.length; i++) if (tokens[i].type === 'code') { hasCode = true; break }
+    let masked
+    if (hasCode) {
+      masked = tokens.map(token => token.type === 'code'
+        ? str(token.raw).replace(/[^\r\n]/g, 'x') : str(token.raw)).join('')
+      if (masked.length !== normalized.length) return [{ kind: 'html', content: source }]
+    } else {
+      let totalLen = 0
+      for (let i = 0; i < tokens.length; i++) totalLen += str(tokens[i].raw).length
+      if (totalLen !== normalized.length) return [{ kind: 'html', content: source }]
+      masked = normalized
+    }
+    const split = splitHtmlBoundaries(masked, editing)
+    if (!hasCR && !hasCode) return split
     let offset = 0
-    return splitHtmlBoundaries(masked, editing).map(part => {
+    return split.map(part => {
       const key = part.kind === 'html' ? 'content' : 'text'
+      const len = part[key].length
       const start = offset
-      for (let index = 0; index < part[key].length; index += 1) {
-        offset += source[offset] === '\r' && source[offset + 1] === '\n' ? 2 : 1
+      if (hasCR) {
+        for (let index = 0; index < len; index += 1) {
+          offset += source.charCodeAt(offset) === 13 && source.charCodeAt(offset + 1) === 10 ? 2 : 1
+        }
+      } else {
+        offset += len
       }
       const original = source.slice(start, offset)
       return { kind: part.kind, [key]: original }

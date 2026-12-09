@@ -10,7 +10,11 @@ import { assertJson, check, shape, text, bool, array, unique, cloneJson, canonic
 // The global layer of the four-state stage switches (card-stage-settings.js effectiveCardStage). 对话气泡 / 舞台模式 default
 // off: a card turns them on with its own stage.enabled, and the global layer only reaches a card that declares nothing.
 // 入场演出 is not one of them: it is the card's opening setting (stage.defaultEntrance, stage-entrance.js), default none.
-export const STAGE_TOGGLES = Object.freeze(['dialogue','voice','stage','music','sfx','ambience','items','performance'])
+export const STAGE_TOGGLES = Object.freeze(['dialogue','voice','stage'])
+// The stage's own kinds (BGM, 音效, 环境音, 物品, 演出组合) have no switch of their own: they follow 舞台模式 in effect
+// (effectiveCardStage). Their retired switches, global (stageToggles.<key>) and per card (stage.switches.<key>), are dropped
+// when read and gone from the next save; whatever they said, the kind now plays wherever the stage does.
+export const STAGE_FOLLOWERS = Object.freeze(['music','sfx','ambience','items','performance'])
 export const ENGINE_SECTION = 'tavern-asset-engine'
 // camera.close is the sole close-up dimension.
 export const DIRECTOR_DIMENSIONS = Object.freeze(Object.keys(directorCommands.dimensions))
@@ -64,12 +68,9 @@ export function validateAssetEngineSettings(value) {
   check(!Object.hasOwn(value, 'semanticRecall'), '$.semanticRecall', 'Unknown field', 'UNKNOWN_FIELD')
   value = cloneJson(value)
   value.stageToggles ??= defaultAssetEngineSettings().stageToggles
-  value.stageToggles.items ??= true
-  value.stageToggles.performance ??= true
-  // Drop the retired reading and 入场演出 switches before strict validation (the retired global defaultEntrance is an
-  // unknown key, dropped below); the next save writes neither.
-  delete value.stageToggles.fullReading
-  delete value.stageToggles.entrance
+  // Drop the retired reading, 入场演出 and stage-kind switches before strict validation (the retired global defaultEntrance
+  // is an unknown key, dropped below); the next save writes none of them.
+  for (const key of ['fullReading', 'entrance', ...STAGE_FOLLOWERS]) delete value.stageToggles[key]
   // 对话气泡 / 舞台模式 default off globally; a card's own stage.enabled decides before them.
   value.stageToggles.dialogue ??= false
   value.stageToggles.stage ??= false

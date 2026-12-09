@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import path from 'node:path'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 // Load node:sqlite on first use so CLIs that only import this module do not print its ExperimentalWarning.
 const DatabaseSync = new Proxy(class {}, { construct: (_, args) => new (process.getBuiltinModule('node:sqlite').DatabaseSync)(...args) })
 
@@ -42,7 +43,7 @@ function prepareStatements(db) {
 }
 
 function configureExisting(db) {
-  db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -65536; PRAGMA mmap_size = 268435456;')
+  db.exec('PRAGMA busy_timeout = 5000; PRAGMA synchronous = FULL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -2048; PRAGMA mmap_size = 0;')
 }
 
 function initializeSchema(db) {
@@ -53,8 +54,8 @@ function initializeSchema(db) {
     PRAGMA journal_mode = WAL;
     PRAGMA synchronous = FULL;
     PRAGMA temp_store = MEMORY;
-    PRAGMA cache_size = -65536;
-    PRAGMA mmap_size = 268435456;
+    PRAGMA cache_size = -2048;
+    PRAGMA mmap_size = 0;
     CREATE TABLE IF NOT EXISTS meta (
       key   TEXT PRIMARY KEY,
       value TEXT NOT NULL
@@ -89,9 +90,25 @@ function decodeStoredBlock(row) {
  * Preserves the exact SHA-256 block identity and upper-layer DAG contract of Format 1/2
  * while keeping every conversation to a fixed file count (head.json + chat.sqlite at rest).
  */
-export function createConversationSqliteBackend({ onIO = () => {}, keepOpenMs = 0, maxOpen = 12 } = {}) {
+export function createConversationSqliteBackend({ onIO = () => {}, keepOpenMs = 0, maxOpen = 4 } = {}) {
   // dir -> { db, stmts, pins, timer, backend, inReadTx }
   const handles = new Map()
+  registerWeakMemoryTrimmer(handles, map => {
+    for (const [dir, entry] of [...map]) {
+      if (entry.pins > 0) continue
+      if (entry.timer) { clearTimeout(entry.timer); entry.timer = null }
+      if (entry.inReadTx && entry.db) {
+        entry.inReadTx = false
+        try { entry.db.exec('COMMIT') } catch { try { entry.db.exec('ROLLBACK') } catch {} }
+      }
+      map.delete(dir)
+      if (entry.db) {
+        try { entry.db.close() } catch {}
+        entry.db = null
+        entry.stmts = null
+      }
+    }
+  })
   // dir -> Promise tail (in-process write serialization)
   const writeLocks = new Map()
 
@@ -344,18 +361,23 @@ export function createConversationSqliteBackend({ onIO = () => {}, keepOpenMs = 
 
   function writeBlocks(dir, entries, { nowMs = Date.now() } = {}) {
     if (!entries.length) return []
-    const refs = entries.map(entry => {
+    const prepared = new Array(entries.length)
+    const refs = new Array(entries.length)
+    for (let i = 0; i < entries.length; i++) {
+      const entry = entries[i]
       const text = typeof entry.bytes === 'string'
         ? entry.bytes
         : Buffer.isBuffer(entry.bytes)
           ? entry.bytes.toString('utf8')
           : JSON.stringify(entry.block)
-      return entry.ref ?? hash(text)
-    })
+      const ref = entry.ref ?? hash(text)
+      refs[i] = ref
+      prepared[i] = { block: entry.block, bytes: text, ref }
+    }
     withDbSync(dir, { createIfMissing: true, write: true }, (db, stmts) => {
       db.exec('BEGIN IMMEDIATE')
       try {
-        writeEntriesInTx(stmts, entries, nowMs)
+        writeEntriesInTx(stmts, prepared, nowMs)
         db.exec('COMMIT')
       } catch (error) {
         try { db.exec('ROLLBACK') } catch {}

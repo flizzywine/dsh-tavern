@@ -73,6 +73,9 @@ function cachedPath(asset) {
 export function createTavernRemoteAssetPinStore(options = {}) {
   const readJson = options.readJson
   const updateJson = options.updateJson
+  const readBlob = typeof options.readBlob === 'function' ? options.readBlob : null
+  const writeBlob = typeof options.writeBlob === 'function' ? options.writeBlob : null
+  const externalBlobs = Boolean(readBlob && writeBlob)
   const request = options.fetch || globalThis.fetch
   const gitResolver = options.resolveGitRef || resolveWithGit
   const storagePath = str(options.storagePath) || 'tavern-remote-asset-pins.json'
@@ -137,14 +140,49 @@ export function createTavernRemoteAssetPinStore(options = {}) {
       if (value && FIXED_COMMIT.test(str(value.commit))) memory.set(key, clone(value))
     }
     const assets = saved && saved.assets && typeof saved.assets === 'object' ? saved.assets : {}
+    const migratedUrls = []
     for (const [url, value] of Object.entries(assets)) {
       // the hash is the content-addressed key written at fetch time; not re-verified on load.
-      if (!value || !CONTENT_HASH.test(str(value.hash)) || typeof value.content !== 'string') continue
-      const asset = Object.assign({}, clone(value), { url })
+      const hash = str(value && value.hash).toLowerCase()
+      if (!value || !CONTENT_HASH.test(hash)) continue
+      if (externalBlobs && value.blob === true) {
+        const meta = { url, hash, path: str(value.path), mediaType: str(value.mediaType), cachedAt: Number(value.cachedAt) || 0, size: Number(value.size) || 0, blob: true }
+        assetsByUrl.set(url, meta)
+        assetsByHash.set(hash, meta)
+        continue
+      }
+      if (typeof value.content !== 'string') continue
+      if (externalBlobs) {
+        const bytes = Buffer.from(value.content, 'utf8')
+        try {
+          await writeBlob(hash, bytes)
+          const meta = { url, hash, path: str(value.path), mediaType: str(value.mediaType), cachedAt: Number(value.cachedAt) || 0, size: bytes.length, blob: true }
+          assetsByUrl.set(url, meta)
+          assetsByHash.set(hash, meta)
+          migratedUrls.push(meta)
+          continue
+        } catch { /* Fall back to inline retention if blob write fails. */ }
+      }
+      const asset = Object.assign({}, clone(value), { url, hash })
       assetsByUrl.set(url, asset)
       assetsByHash.set(asset.hash, asset)
     }
     loaded = true
+    if (migratedUrls.length > 0 && typeof updateJson === 'function') {
+      await persist(next => {
+        next.assets = next.assets && typeof next.assets === 'object' ? Object.assign({}, next.assets) : {}
+        for (const meta of migratedUrls) {
+          next.assets[meta.url] = {
+            hash: meta.hash,
+            path: meta.path,
+            mediaType: meta.mediaType,
+            cachedAt: meta.cachedAt,
+            size: meta.size,
+            blob: true
+          }
+        }
+      }).catch(() => {})
+    }
   }
 
   async function persist(change) {
@@ -165,13 +203,22 @@ export function createTavernRemoteAssetPinStore(options = {}) {
   function persistAsset(asset) {
     return persist(next => {
       next.assets = next.assets && typeof next.assets === 'object' ? Object.assign({}, next.assets) : {}
-      next.assets[asset.url] = {
-        hash: asset.hash,
-        path: asset.path,
-        mediaType: asset.mediaType,
-        content: asset.content,
-        cachedAt: asset.cachedAt
-      }
+      next.assets[asset.url] = asset.blob === true
+        ? {
+            hash: asset.hash,
+            path: asset.path,
+            mediaType: asset.mediaType,
+            cachedAt: asset.cachedAt,
+            size: asset.size,
+            blob: true
+          }
+        : {
+            hash: asset.hash,
+            path: asset.path,
+            mediaType: asset.mediaType,
+            content: asset.content,
+            cachedAt: asset.cachedAt
+          }
     })
   }
 
@@ -184,10 +231,18 @@ export function createTavernRemoteAssetPinStore(options = {}) {
     let fetched
     try { fetched = await fetchBody(reference.url, { Accept: 'text/javascript, text/html, text/plain;q=0.9', 'User-Agent': 'dsh-tavern' }, 'text') } catch (error) { throw new Error('固定入口内容缓存不可用（' + str(error.message || error) + '）') }
     const { response, body: content } = fetched
-    if (Buffer.byteLength(content, 'utf8') > MAX_ENTRY_BYTES) throw new Error(`固定入口内容超过 ${MAX_ENTRY_MIB} MiB 上限`)
+    const byteLength = Buffer.byteLength(content, 'utf8')
+    if (byteLength > MAX_ENTRY_BYTES) throw new Error(`固定入口内容超过 ${MAX_ENTRY_MIB} MiB 上限`)
     const mediaType = str(response.headers && response.headers.get && response.headers.get('content-type')).split(';')[0].trim() || (reference.path.endsWith('.html') ? 'text/html' : 'text/javascript')
     if (!/^(text\/|application\/(javascript|json)$)/i.test(mediaType)) throw new Error('固定入口返回了不支持的内容类型: ' + mediaType)
-    const asset = { url: reference.url, hash: contentHash(content), path: reference.path, mediaType, content, cachedAt: Date.now() }
+    const hash = contentHash(content)
+    let asset
+    if (externalBlobs) {
+      await writeBlob(hash, Buffer.from(content, 'utf8'))
+      asset = { url: reference.url, hash, path: reference.path, mediaType, cachedAt: Date.now(), size: byteLength, blob: true }
+    } else {
+      asset = { url: reference.url, hash, path: reference.path, mediaType, content, cachedAt: Date.now() }
+    }
     assetsByUrl.set(asset.url, asset)
     assetsByHash.set(asset.hash, asset)
     await persistAsset(asset)
@@ -302,8 +357,16 @@ export function createTavernRemoteAssetPinStore(options = {}) {
 
   async function readCached(hash) {
     await load()
-    const asset = assetsByHash.get(str(hash).toLowerCase())
-    return asset ? clone(asset) : null
+    const key = str(hash).toLowerCase()
+    const asset = assetsByHash.get(key)
+    if (!asset) return null
+    if (asset.blob === true && readBlob) {
+      const bytes = await readBlob(asset.hash)
+      if (bytes === undefined || bytes === null) return null
+      const content = typeof bytes === 'string' ? bytes : Buffer.from(bytes).toString('utf8')
+      return Object.assign(clone(asset), { content })
+    }
+    return clone(asset)
   }
 
   return Object.freeze({ pinText, pinExtensions, readCached, inspect: function () { return Array.from(memory.values()).map(clone) } })

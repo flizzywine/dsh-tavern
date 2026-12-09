@@ -1,14 +1,8 @@
+import { estimateRequestTokens } from './request-cache-diff.js'
+
 // deterministic offline estimate, not a model tokenizer or a provider bill.
 export function estimateDirectorTokens(text) {
-  let halfTokens = 0
-  const pieces = String(text ?? '').match(/[A-Za-z]+|[0-9]+|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]|\r?\n|[^\p{L}\p{N}\s]+|[^\s]/gu) || []
-  for (const piece of pieces) {
-    if (/^[A-Za-z]+$/.test(piece)) halfTokens += 2 * Math.ceil(piece.length / 4)
-    else if (/^[0-9]+$/.test(piece)) halfTokens += 2 * Math.ceil(piece.length / 3)
-    else if (/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]$/u.test(piece)) halfTokens += 3
-    else halfTokens += 2 * Math.ceil([...piece].length / 2)
-  }
-  return Math.ceil(halfTokens / 2)
+  return estimateRequestTokens(text)
 }
 
 export function directorPromptTokens(prompt, tool) {

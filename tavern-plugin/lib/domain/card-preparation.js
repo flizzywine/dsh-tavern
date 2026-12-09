@@ -565,10 +565,10 @@ export function createCardPreparation(options = {}) {
       const text = serialized === undefined ? 'null' : serialized
       return { pointer, ...readTextPage(text, request) }
     }
+    if (request.as === 'card-extensions') return inspectCardExtensions(request.card)
     const card = project(request.card)
     if (request.as === 'world-book-overview') return worldBookOverview(card)
     if (request.as === 'world-book-window') return worldBookWindow(card, request)
-    if (request.as === 'card-extensions') return inspectCardExtensions(request.card)
     const editable = {}
     for (const field of TEXT_FIELDS) editable[field] = card[field] || ''
     editable.tags = clone(card.tags || [])

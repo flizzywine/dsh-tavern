@@ -378,7 +378,7 @@ test('first-party mod commands share JSON/DSL schemas, caps and read-only histor
 test('read-only source hints add measured UTF-8 tail bytes only; tools, stable prefix and zero-delta stage are unchanged',async()=>{
   const f=await fixture(),plain=f.prepare(),base=buildAssetPackRequest(plain,true,undefined,'',true)
   const name=f.input.snapshots[0].figures[FIGURE_ID].name
-  f.input.stateSource={source:'ledger',available:true,value:{location:'图书馆',locationPath:['城镇','图书馆'],consolidatedTurn:4,npcs:[{name,important:true,location:'图书馆',outfit:'DO_NOT_RESET'}],items:[{name:'SECRET_INVENTORY'}]}}
+  f.input.stateSource={source:'mvu',available:true,value:{location:'图书馆',characters:[{name,location:'图书馆',outfit:'DO_NOT_RESET'}],items:[{name:'SECRET_INVENTORY'}]}}
   const hinted=f.prepare(),request=buildAssetPackRequest(hinted,true,undefined,'',true)
   assert.equal(request.system,base.system)
   assert.deepEqual(request.tools,base.tools)

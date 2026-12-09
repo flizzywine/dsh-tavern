@@ -117,11 +117,13 @@ export function createTavernSkillModule(options = {}) {
     return await read(skill.name)
   }
 
+  const RETIRED_BUILTIN_SKILLS = new Set(['gentle-rewrite', 'advanced-capabilities'])
   async function read(name) {
     const normalized = normalizeTavernSkillName(canonicalTavernSkillName(name))
     // An in-place runtime update may still have the old built-in file.
     if (normalized === 'user-profile') return null
     for (const root of roots) {
+      if (root.kind === 'builtin' && RETIRED_BUILTIN_SKILLS.has(normalized)) continue
       const source = { kind: root.kind, path: target(root.path, normalized) }
       try {
         if ((await lstat(path.dirname(source.path))).isSymbolicLink() || (await lstat(source.path)).isSymbolicLink()) throw new Error('Skill 入口不能是符号链接')
@@ -145,6 +147,7 @@ export function createTavernSkillModule(options = {}) {
     const name = normalizeTavernSkillName(canonicalTavernSkillName(input.name))
     if (name === 'user-profile') throw new Error('长期偏好 Skill 已废弃')
     for (const root of roots.filter(item => item.kind !== 'user')) {
+      if (root.kind === 'builtin' && RETIRED_BUILTIN_SKILLS.has(name)) continue
       if (await exists(target(root.path, name))) throw new Error((root.kind === 'plugin' ? '插件自带的' : '内置') + ' Skill 不可覆盖: ' + name)
     }
     const destination = target(directory, name)

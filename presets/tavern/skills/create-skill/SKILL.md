@@ -25,12 +25,12 @@ description: "创建或修改 Tavern Skill，把可复用的做法写成可被�
 
 - **名称**：简短的 kebab-case。
 - **简介**：做什么、在什么具体场景触发。与已有 Skill 可能抢同一类请求时，写清区分条件；不要用「任何任务」「务必使用」之类的强调语。
-- **正文**：一个方法说得完就只写正文。有几种实质不同的场景、且各自内容较长时，正文只保留共同部分和「什么情况读哪份参考」，细节拆进 `references/*.md`；运行时用 `tavern_read_skill_reference` 按需读取。不要要求一次读完所有参考。
-- **自包含**：用到的方法、例子和模板都写进正文或参考文件，删掉原始素材后仍然能用。保存接口只打包正文和 Markdown 参考，不能附带脚本或其他文件；确实需要可执行工具时改走 `advanced-capabilities`。
+- **正文**：一个方法说得完就只写正文。有几种实质不同的场景、且各自内容较长时，正文只保留共同部分和「什么情况读哪份参考」，细节拆进 `references/*.md`；卡片工作台用 `tavern_read_skill_reference` 按需读取，前台游玩时用 `tavern_use_skill`（`action: "read_reference"`）按需读取。不要要求一次读完所有参考。
+- **自包含**：用到的方法、例子和模板都写进正文或参考文件，删掉原始素材后仍然能用。保存接口只打包正文和 Markdown 参考，不能附带脚本或其他文件；确实需要可执行工具或扩展时改走 `tavern-plugin`。
 
 ## 从报错总结经验
 
-用户要求记住改卡偏好用 `tavern_memory_preference`；报错、失败尝试和修复经验先 `tavern_memory_search` 查重，再 `tavern_memory_experience` 新建或更新。具体卡片默认 scope=card，未确认原因标记 unverified。只有用户明确要求提炼可复用流程时才创建 Skill。
+用户要求记住改卡偏好用 `tavern_memory`（`action: "preference_add"` 等）；报错、失败尝试和修复经验先 `tavern_memory`（`action: "search"`）查重，再用 `action: "experience_save"` 新建或更新。具体卡片默认 scope=card，未确认原因标记 unverified。只有用户明确要求提炼可复用流程时才创建 Skill。
 
 提炼流程时，从本次对话已有的证据中提取：触发条件、现象、有效的排查方法、已验证的处理和验证结果。未确认的原因和未验证的方案分开写并标明。先看已有 Skill 能否补充，避免为同类问题反复新建。去掉 API 密钥、私人对话和无关卡片正文，只保留重现所需的最小示例。简介写明适用的资源或错误类型，不要把一张卡的问题写成所有卡的规则。总结不代替修复当前问题。
 
@@ -39,7 +39,7 @@ description: "创建或修改 Tavern Skill，把可复用的做法写成可被�
 用户要求创建或修改时直接保存；只是讨论方案时展示草稿。
 
 - 提交 `name`、`description` 和完整 `body`（不含 frontmatter，接口会生成）。
-- `purpose`：`card` 卡片制作、`writing` 前台写作、`background` 后台任务、`image` 文生图。省略 `agents` 时按用途分配。
+- `purpose`：`card` 卡片制作、`writing` 前台写作、`background` 后台任务。省略 `agents` 时按用途分配。
 - 修改时省略 `references` 保留旧参考；传数组会整体替换，先读出仍需要的文件；空数组清空。
 - 修改同名用户 Skill 设 `overwrite: true`。内置 Skill 不能覆盖，需要改版时换新名称并说明与原 Skill 的关系。
 - 默认允许模型自动发现；只有用户要求手动调用时才设 `modelInvocable: false`。能被发现不等于获得额外的写入授权。

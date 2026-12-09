@@ -30,9 +30,29 @@ export function createConversationHandlers(deps) {
     async gameTitles(args) {
       const ids = [...new Set((Array.isArray(args?.gameIds) ? args.gameIds : []).map(str).filter(Boolean))].slice(0, 500)
       const games = {}
+      if (!ids.length) return { games }
+      const bySession = new Map()
+      if (typeof listTavernSessions === 'function') {
+        const sessions = await listTavernSessions().catch(() => null)
+        if (Array.isArray(sessions)) {
+          for (const entry of sessions) {
+            if (entry && entry.sessionId) bySession.set(str(entry.sessionId), entry)
+          }
+        }
+      }
+      const missing = []
       for (const id of ids) {
-        const chat = await chatForSession(id).catch(() => undefined)
-        if (chat) games[id] = { title: str(chat.title), cardName: str(chat.cardName), cardPath: str(chat.cardPath) }
+        const hit = bySession.get(id)
+        if (hit) games[id] = { title: str(hit.title), cardName: str(hit.cardName), cardPath: str(hit.cardPath) }
+        else missing.push(id)
+      }
+      for (let i = 0; i < missing.length; i += 16) {
+        const batch = missing.slice(i, i + 16)
+        const results = await Promise.all(batch.map(id => chatForSession(id).catch(() => undefined)))
+        for (let j = 0; j < batch.length; j++) {
+          const chat = results[j]
+          if (chat) games[batch[j]] = { title: str(chat.title), cardName: str(chat.cardName), cardPath: str(chat.cardPath) }
+        }
       }
       return { games }
     },

@@ -91,7 +91,7 @@ export function registerCardEditingTools({
 
   tools.register(defineTool({
     name: 'tavern_replace_card_text',
-    description: '仅当用户明确要求修改时，在整张人物卡里批量替换文字并立即保存：标准字段、开场、内置世界书条目（标题、关键词、正文）、正则和脚本一次改完，保存后自动校验。结果列出每个位置替换了几处、全卡剩余几处，以此为准，无需再搜索或用脚本复核。只想改部分位置时用 pointers 限定（可填 tavern_search_card 返回的 pointer 或其上级，如 /data/character_book/entries/8）；填 expectedCount 时实际处数不符则不改。不处理绑定的独立世界书。',
+    description: '仅当用户明确要求修改时，在整张人物卡里批量替换文字并立即保存：标准字段、开场、内置世界书条目（标题、关键词、正文）、正则和脚本一次改完，保存后自动校验。结果列出每个位置替换了几处、全卡剩余几处，以此为准，无需再搜索或用脚本复核。只想改部分位置时用 pointers 限定（可填 tavern_read_card action="search" 返回的 pointer 或其上级，如 /data/character_book/entries/8）；填 expectedCount 时实际处数不符则不改。不处理绑定的独立世界书。',
     parameters: {
       path: { type: 'string', description: '可选的人物卡路径；省略时修改当前人物卡' },
       find: { type: 'string', required: true, description: '要替换的文字；默认按字面匹配，不区分大小写' },
@@ -256,40 +256,6 @@ export function registerCardEditingTools({
       }
       if (plan.worldbook.length) await worldBooks.update({ kind: 'card', cardPath }, { operations: plan.worldbook })
       return { path: cardPath, ...plan.summary, validation: await checkCard(chat, cardPath) }
-    }
-  }))
-
-  tools.register(defineTool({
-    name: 'tavern_restore_card',
-    description: '灾难恢复工具：仅当用户明确要求将当前正式人物卡从 originals 原版整体恢复、已获知会覆盖全部工作版修改，并再次明确确认后使用。普通编辑、撤销、不确定或空白工作台严禁调用。恢复前会自动备份当前工作版。',
-    parameters: {
-      confirmation: {
-        type: 'string',
-        required: true,
-        enum: ['确认从原版恢复'],
-        description: '只能在用户已经明确确认整体覆盖后填写固定文本“确认从原版恢复”；不得由 Agent 代替用户确认'
-      }
-    },
-    output: {
-      schema: {
-        type: 'object', additionalProperties: false,
-        properties: {
-          path: { type: 'string', required: true },
-          name: { type: 'string', required: true },
-          originalPath: { type: 'string', required: true },
-          backupPath: { type: 'string', required: true }
-        }
-      },
-      render: function (_args, value) {
-        return [{ type: 'text', text: '人物卡《' + value.name + '》已从原版恢复并立即生效。恢复前工作版已备份到 ' + value.backupPath }]
-      }
-    },
-    async execute(args, exec) {
-      if (str(args && args.confirmation) !== '确认从原版恢复') throw new Error('原版恢复缺少明确确认')
-      const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
-      const turn = activeTurnOf(exec)
-      if (turn > 0) await turnOrchestrator.discard({ sessionId: sessionId, turn: turn })
-      return await restoreCurrentCard(sessionId)
     }
   }))
 }

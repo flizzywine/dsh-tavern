@@ -41,6 +41,8 @@ function parseBubbles(text, streaming, {callSpeaker} = {}) {
     function flush() { const md = buffer.join("\n"); if (md.trim() !== "") segments.push({ kind: "markdown", text: md }); buffer = []; }
     lines.forEach(function (line, index) {
         const original = line;
+        // Fast path: plain prose line without `@` cannot match any bubble directive.
+        if (!callSpeaker && !line.includes("@")) { buffer.push(original); return; }
         // Calls omit identity; complete the same wire line before the one shared parser reads it.
         if (callSpeaker) line = "@bubble:" + (callSpeaker.handle || "") + "|" + (callSpeaker.name || "") + "|" + line;
         line = stripBubbleCodeQuote(line);
@@ -113,14 +115,16 @@ function bubbleSpeechCut(text, first) {
     return 0;
 }
 function createBubbleStream({ language = "zh" } = {}) {
-    let source = "", finished = false;
-    const states = [], segments = [];
-    function project(final) {
+    let tail = "", finished = false, tailState = null;
+    const segments = [];
+    function emitLine(line, isStreaming, state) {
         const events = [];
-        const bubbles = parseBubbles(source, !final).filter(row => row.kind === "bubble");
-        bubbles.forEach((bubble, index) => {
-            const state = states[index] || (states[index] = {sent:0, closed:false});
-            if (state.closed || bubble.thought) return;
+        if (!line.includes("@")) return events;
+        const parsed = parseBubbles(line, isStreaming);
+        for (let i = 0; i < parsed.length; i++) {
+            const bubble = parsed[i];
+            if (bubble.kind !== "bubble") continue;
+            if (state.closed || bubble.thought) continue;
             const speech = bubble.speech !== undefined ? bubble.speech : language === "zh" ? bubble.text : "";
             let rest = speech.slice(state.sent);
             const piece = (say, part) => {
@@ -137,11 +141,30 @@ function createBubbleStream({ language = "zh" } = {}) {
                 const last = segments[state.last];
                 if (last && !last.part) { last.sub = bubble.text; events.push({type:"sub", index:segments.length - 1, sub:bubble.text}); }
             }
-        });
+        }
+        return events;
+    }
+    function project(final) {
+        const events = [];
+        let nl;
+        while ((nl = tail.indexOf("\n")) >= 0) {
+            const completeLine = tail.slice(0, nl);
+            tail = tail.slice(nl + 1);
+            const lineState = tailState || {sent:0, closed:false};
+            tailState = null;
+            const lineEvents = emitLine(completeLine, false, lineState);
+            for (let i = 0; i < lineEvents.length; i++) events.push(lineEvents[i]);
+        }
+        if (tail.length > 0 || final) {
+            if (!tailState) tailState = {sent:0, closed:false};
+            const tailEvents = emitLine(tail, !final, tailState);
+            for (let i = 0; i < tailEvents.length; i++) events.push(tailEvents[i]);
+            if (final) { tail = ""; tailState = null; }
+        }
         return events;
     }
     return {
-        feed(chunk) { if (finished) return []; source += String(chunk); return project(false); },
+        feed(chunk) { if (finished) return []; tail += String(chunk); return project(false); },
         finish() { if (finished) return []; finished = true; return project(true); },
         get segments() { return segments.map(row => ({...row})); },
         get count() { return segments.length; }

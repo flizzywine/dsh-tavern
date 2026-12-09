@@ -146,9 +146,14 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         }
       })
     },
-    sync(key, files) {
-      return serial(key, async () => {
-        const version = worldbookFileDigest(JSON.stringify([...files]))
+    async sync(key, files) {
+      let retiredDir = null
+      const target = await serial(key, async () => {
+        const hasher = createHash('sha256')
+        for (const [relative, content] of files) {
+          hasher.update(relative).update('\0').update(content).update('\0')
+        }
+        const version = hasher.digest('hex')
         const target = directory(key)
         if (versions.get(key) === version) {
           try { if ((await fs.lstat(target)).isDirectory()) return target } catch (e) { if (e.code !== 'ENOENT') throw e }
@@ -159,22 +164,33 @@ export function createWorldbookFileStore(root, { collection, report = () => {}, 
         await fs.mkdir(stage)
         try {
           if (names.has(key)) await fs.writeFile(path.join(stage, '.scope-id'), key)
+          const createdDirs = new Set([stage])
+          const items = []
           for (const [relative, content] of files) {
             const file = path.resolve(stage, relative)
             if (!file.startsWith(stage + path.sep)) throw Error('Invalid generated worldbook filename')
-            await fs.mkdir(path.dirname(file), { recursive: true })
-            await fs.writeFile(file, content, { encoding: 'utf8', flag: 'wx' })
+            const dir = path.dirname(file)
+            if (!createdDirs.has(dir)) {
+              await fs.mkdir(dir, { recursive: true })
+              createdDirs.add(dir)
+            }
+            items.push([file, content])
+          }
+          for (let i = 0; i < items.length; i += 16) {
+            await Promise.all(items.slice(i, i + 16).map(([file, content]) => fs.writeFile(file, content, { encoding: 'utf8', flag: 'wx' })))
           }
           let moved = false
           try { await fs.rename(target, old); moved = true } catch (e) { if (e.code !== 'ENOENT') throw e }
           try { await fs.rename(stage, target) }
           catch (e) { if (moved) await fs.rename(old, target); throw e }
           versions.set(key, version)
-          if (moved) await fs.rm(old, { recursive: true, force: true })
+          if (moved) retiredDir = old
           if (names.has(key)) await fs.rm(path.join(root, key), { recursive: true, force: true })
           return target
         } finally { await fs.rm(stage, { recursive: true, force: true }) }
       })
+      if (retiredDir) await fs.rm(retiredDir, { recursive: true, force: true }).catch(() => {})
+      return target
     },
     remove(key) {
       return serial(key, async () => {

@@ -5,24 +5,31 @@ import { finished } from 'node:stream/promises'
 import { openZipFile, publishCardZip, zipEntryPath } from './zip-file.js'
 import { cardAssetSource, isPng, pngWithTextChunks } from './card-assets.js'
 import { readCardArchive } from './card-archive.js'
-import { Reader, ZipReader, ZipWriter, ERR_INVALID_PASSWORD, ERR_INVALID_AUTHENTICATION_CODE } from '../vendor/zipjs/zip-native.js'
+
+let zipNativePromise = null
+function loadZipNative() {
+  return (zipNativePromise ??= import('../vendor/zipjs/zip-native.js'))
+}
 
 export const CARD_PASSWORD_REQUIRED = 'TAVERN_CARD_PASSWORD_REQUIRED'
 export const CARD_PASSWORD_INVALID = 'TAVERN_CARD_PASSWORD_INVALID'
 export const isCardPasswordError = error => [CARD_PASSWORD_REQUIRED, CARD_PASSWORD_INVALID].includes(error?.code)
-function passwordError(error) {
-  if ([ERR_INVALID_PASSWORD, ERR_INVALID_AUTHENTICATION_CODE].includes(error?.message)) return Object.assign(new Error('密码不正确，或加密卡包已损坏，请重试'), { code: CARD_PASSWORD_INVALID })
+function passwordError(error, zipNative) {
+  if (zipNative && [zipNative.ERR_INVALID_PASSWORD, zipNative.ERR_INVALID_AUTHENTICATION_CODE].includes(error?.message)) return Object.assign(new Error('密码不正确，或加密卡包已损坏，请重试'), { code: CARD_PASSWORD_INVALID })
   return error
 }
 
-class FileReader extends Reader {
-  constructor(handle, size, offset = 0) { super(); this.handle = handle; this.size = size - offset; this.offset = offset; this.initialized = true }
-  async readUint8Array(offset, length) {
-    const buffer = Buffer.alloc(length)
-    const { bytesRead } = await this.handle.read(buffer, 0, length, offset + this.offset)
-    if (bytesRead !== length) throw new Error('人物卡压缩数据被截断')
-    return buffer
+function createFileReader(Reader, handle, size, offset = 0) {
+  class FileReader extends Reader {
+    constructor() { super(); this.handle = handle; this.size = size - offset; this.offset = offset; this.initialized = true }
+    async readUint8Array(pos, length) {
+      const buffer = Buffer.alloc(length)
+      const { bytesRead } = await this.handle.read(buffer, 0, length, pos + this.offset)
+      if (bytesRead !== length) throw new Error('人物卡压缩数据被截断')
+      return buffer
+    }
   }
+  return new FileReader()
 }
 
 const authenticatedArchives = new WeakMap()
@@ -41,8 +48,9 @@ export async function openCardZip(file, { label = 'DSH 人物卡', password, aut
   const prefix = metadata.prefix
   await metadata.close()
   if (typeof password !== 'string' || !password.length) throw Object.assign(new Error('这张人物卡已加密，请输入密码'), { code: CARD_PASSWORD_REQUIRED })
+  const zipNative = await loadZipNative()
   const handle = await open(file, 'r')
-  const reader = new ZipReader(new FileReader(handle, size, prefix), { useWebWorkers: false })
+  const reader = new zipNative.ZipReader(createFileReader(zipNative.Reader, handle, size, prefix), { useWebWorkers: false })
   try {
     const stamp = await archiveStamp(handle)
     const tag = passwordTag(password)
@@ -74,7 +82,7 @@ export async function openCardZip(file, { label = 'DSH 人物卡', password, aut
     authenticatedArchives.set(receipt, { file, stamp, tag })
     async function stream(entry) {
       const output = new PassThrough()
-      void entry.item.getData(Writable.toWeb(output), { password, checkSignature: true, useWebWorkers: false }).catch(error => output.destroy(passwordError(error)))
+      void entry.item.getData(Writable.toWeb(output), { password, checkSignature: true, useWebWorkers: false }).catch(error => output.destroy(passwordError(error, zipNative)))
       return output
     }
     return { entries, size, prefix, stream, authentication: receipt, async readBuffer(entry, limit = 32 * 1024 * 1024) {
@@ -86,7 +94,7 @@ export async function openCardZip(file, { label = 'DSH 人物卡', password, aut
   } catch (error) {
     await reader.close().catch(() => {})
     await handle.close()
-    throw passwordError(error)
+    throw passwordError(error, zipNative)
   }
 }
 
@@ -141,6 +149,7 @@ export async function encryptCardArchiveFile(input, output, password, options = 
     return await publishCardZip(output, async temporary => {
       const handle = await open(temporary, 'wx', 0o600), destination = handle.createWriteStream()
       try {
+        const { ZipWriter } = await loadZipNative()
         const writer = new ZipWriter(Writable.toWeb(destination), { ...(options.decrypt ? {} : { password, encryptionStrength: 3 }), useWebWorkers: false })
         let done = 0
         options.onProgress?.({ done, total })

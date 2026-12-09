@@ -1,6 +1,7 @@
 import { normalizeCardFrameSizing } from './frame-sizing.js'
 import { extractCardMvuVisibility } from './mvu-visibility.js'
 import { applyRegexOverrides } from './regex-manager.js'
+import { normalizeJsonCopy } from './copy-json-tree.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -28,7 +29,7 @@ function pretty(value) {
 }
 
 function clone(value) {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value))
+  return value === undefined ? undefined : normalizeJsonCopy(value)
 }
 
 function depth(value) {
@@ -97,10 +98,28 @@ function helperScriptsOf(extensions) {
   })
 }
 
-const MVU_PATTERN = /(?:\bmvu\b|magvarupdate|initvar|stat[_ -]?data|变量(?:更新|结构|列表|守卫))/i
+// Prefilter without \b or CJK so V8 uses 1-byte Boyer-Moore/SIMD scanning across large lorebooks;
+// only rare hits run the exact \bmvu\b / stat[_ -]?data regex.
+const MVU_ASCII_PREFILTER = /mvu|magvarupdate|initvar|stat/i
+const MVU_ASCII_PATTERN = /\bmvu\b|magvarupdate|initvar|stat[_ -]?data/i
+const MVU_CJK_PATTERN = /变量(?:更新|结构|列表|守卫)/
+
+function mvuMatchOne(value) {
+  if (typeof value !== 'string') {
+    if (value === undefined || value === null) return false
+    value = String(value)
+  }
+  if (value.length < 2) return false
+  if (value.includes('变量') && MVU_CJK_PATTERN.test(value)) return true
+  if (value.length < 3) return false
+  return MVU_ASCII_PREFILTER.test(value) && MVU_ASCII_PATTERN.test(value)
+}
 
 function mvuMatch(parts) {
-  return MVU_PATTERN.test(parts.map(str).join('\n'))
+  for (let i = 0; i < parts.length; i++) {
+    if (mvuMatchOne(parts[i])) return true
+  }
+  return false
 }
 
 function worldBookEntriesOf(data) {

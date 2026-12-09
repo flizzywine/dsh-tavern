@@ -83,9 +83,11 @@ export function createTemplateHandlers(deps) {
         const config = defaultOrder || args.config
         validateHelperGenerateConfig(config)
         const card = await readChatCard(chat)
-        const presetSnapshot = await helperGenerationPreset(config.preset_name, chat.runtimePresetSnapshot || null)
-        const worldBook = await worldBooks.bound(chat.cardPath, card, chat)
-        const extensions = await readCardExtensions(chat.cardPath, chat)
+        const [presetSnapshot, worldBook, extensions] = await Promise.all([
+          helperGenerationPreset(config.preset_name, chat.runtimePresetSnapshot || null),
+          worldBooks.bound(chat.cardPath, card, chat),
+          readCardExtensions(chat.cardPath, chat)
+        ])
         signal.throwIfAborted()
         return { text: await generateHelper(config, { ...context, chat, card, worldBook, presetSnapshot, extensions,
           presetRegexScripts: chat.runtimePresetSnapshot?.regexScripts || [], characterVariables: extensions?.variables || {} }) }

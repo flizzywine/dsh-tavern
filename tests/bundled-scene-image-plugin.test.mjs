@@ -154,7 +154,7 @@ test('内置升级保留全部参考图和格式世界书，不覆盖、不补�
 test('下载源码包白名单不携带参考图和独立世界书，但包含对应实现代码', async t => {
   const source = makeSource(t)
   privateData(source.dir, 'source-secret-never-export')
-  const cardFiles = ['card-worldbook.default.json', 'skills/image-prompt/SKILL.md', 'skills/character-authoring/SKILL.md', 'skills/character-authoring/references/design-rules.md']
+  const cardFiles = ['card-worldbook.default.json', 'skills/image-prompt/SKILL.md']
   for (const file of cardFiles) { mkdirSync(path.dirname(path.join(source.dir, file)), { recursive: true }); writeFileSync(path.join(source.dir, file), 'public card defaults') }
   writeFileSync(path.join(source.dir, 'lib', 'reference-images.js'), '// helper')
   writeFileSync(path.join(source.dir, 'lib', 'format-worldbooks.js'), '// helper')
@@ -699,7 +699,7 @@ test('真实发行副本升级旧版本：保留用户数据和删除状态，�
       'lib/model-provider.js', 'lib/library-provider.js', 'lib/provider-definitions.js',
       'lib/api/channels.js', 'lib/api/generation.d.ts', 'lib/api/library.d.ts', 'lib/api/transport.d.ts',
       'lib/http/routes.js', 'lib/client/transport.js',
-      'skills/image-prompt/SKILL.md', 'skills/character-authoring/SKILL.md', 'skills/character-authoring/references/design-rules.md',
+      'skills/image-prompt/SKILL.md',
     ]) {
       assert.deepEqual(readFileSync(path.join(target, file)), readFileSync(path.join(source, file)), 'current release code: ' + file)
     }

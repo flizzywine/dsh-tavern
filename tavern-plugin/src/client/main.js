@@ -14,8 +14,6 @@ window.__ModuleLoader__.load({
 
 		// @include i18n.js
 
-		// @include-shared play-features.cjs
-
 		// @include crypto-digest.js
 		// http on a LAN address is not a secure context: no crypto.subtle, no crypto.randomUUID.
 		if (typeof window !== "undefined") installTavernCryptoSubtlePolyfill(window);
@@ -1743,12 +1741,6 @@ function clipReplayCore() {
 					const references = String(input.state.getSnapshot().draft || "");
 					const materials = tagged("reference_materials", withMention(references, mentions));
 					input.setDraft("/create-writing-skill\n\n" + (globalThis.__dshTavernT?.("main.a661ffcb", { p0: materials }) ?? ("请根据引用的素材创建前台写作 Skill。\n\n" + materials)));
-					return;
-				}
-				if (task === "gentle") {
-					if (!targetPath) throw new Error((globalThis.__dshTavernT?.("main.3cea472e") ?? "温和改写缺少目标人物卡"));
-					input.setDraft("/gentle-rewrite\n\n" + (globalThis.__dshTavernT?.("main.9a3b2e0a", { p0: targetPath }) ?? ("@\"" + targetPath + "\"\n\n请为这张卡制作保留封面的温和改写副本。")));
-					appendMentions();
 					return;
 				}
 				if (task === "mvu") {

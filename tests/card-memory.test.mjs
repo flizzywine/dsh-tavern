@@ -26,3 +26,29 @@ test('card-specific errors never leak to other cards; shared experience is searc
   assert.deepEqual((await reopened.search(other, '状态栏')).experiences, [])
   assert.equal((await reopened.search(chat, '金币')).experiences[0].id, privateRow.document.id)
 })
+
+test('tavern_memory 单工具路由偏好与经验操作，旧三工具不再注册', { skip: process.platform === 'win32' ? 'Native Mnemon dependency aborts with 0xC0000409' : false }, async t => {
+  const { registerCardReadingTools } = await import('../tavern-plugin/lib/tools/card-reading.js')
+  const { memory, chat } = await fixture(t)
+  const registered = new Map()
+  registerCardReadingTools({
+    cardMemory: memory,
+    chatForSession: async () => chat,
+    str: value => String(value ?? ''),
+    tools: { register: tool => registered.set(tool.name, tool) }
+  })
+  assert.equal(registered.has('tavern_memory'), true)
+  for (const retired of ['tavern_memory_search', 'tavern_memory_preference', 'tavern_memory_experience']) assert.equal(registered.has(retired), false)
+  const call = args => registered.get('tavern_memory').execute(args, { agent: { session: { id: chat.sessionId } } }).then(res => JSON.parse(res.report))
+  await call({ action: 'preference_add', content: '保留原卡结构' })
+  await call({ action: 'preference_replace', oldText: '保留原卡结构', content: '保留原卡开场' })
+  const saved = await call({ action: 'experience_save', title: '面板报错', problem: '语法错', status: 'unverified' })
+  const hit = await call({ action: 'search', query: '面板' })
+  assert.deepEqual(hit.preferences, ['保留原卡开场'])
+  assert.equal(hit.experiences[0].id, saved.document.id)
+  await call({ action: 'experience_archive', id: saved.document.id })
+  await call({ action: 'preference_remove', oldText: '保留原卡开场' })
+  const empty = await call({ action: 'search', query: '面板' })
+  assert.deepEqual(empty.preferences, [])
+  assert.deepEqual(empty.experiences, [])
+})
