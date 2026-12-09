@@ -4056,6 +4056,11 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   /* (a printed name keeps its band: a form field underline) */
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name="printed"]:not([data-fk-skin-art-band], .is-film) :is(.fork-gal-box, .fork-gal-box[data-speaker-side]) .fork-gal-name::after { content: none; }
   .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name="printed"]:not(.is-film) .fork-gal-box .fork-gal-name b { font-weight: inherit; }
+  /* center: the name centred on the printed tab, center px from its x (wide stages; a phone keeps its narrow plate) */
+  @media (min-width: 641px) {
+    .fork-gal-stage[data-theme][data-fk-skin][data-fk-skin-art][data-fk-skin-art-name="printed"][data-fk-skin-art-np-printed-center]:not(.is-film) :is(.fork-gal-box, .fork-gal-box[data-speaker-side]) .fork-gal-name {
+      justify-content: center; width: calc(2 * var(--art-np-center) * var(--art-u)); }
+  }
   /* a printed plate's room (art.nameplate.w): the name keeps to the printed tab, in the box image's
      own scale (--art-u-box on phones, where the name's --art-u may be floored); a longer name is set smaller to fit (--fk-name-fit,
      GalNamePlate), clipped only across like the image plates' names. */

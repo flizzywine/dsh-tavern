@@ -699,7 +699,7 @@ const skinArtShape = skinObject({
     // textbox.fit = the share of the stage width the box image may take (default
     // .96; a box image as wide as the design screen's HUD row needs 1); textbox.stroke = an outline round the text (colour,
     // px); nameplate.fill = the name's two-band ink (upper, lower half); nameplate.shadow = its outline's drop shadow [dx, dy]
-    // px; nameplate.spacing = the name's own letter spacing (em); nameplate.center = with an image plate, the name centred on
+    // px; nameplate.spacing = the name's own letter spacing (em); nameplate.center = with an image plate (or a printed one, wide stages), the name centred on
     // this x; nameplate.band = a strip under the name that follows its width (skinNameBand);
     // cast = per-figure art (skinCast; a cast box at textbox.scale, a cast plate at nameplate.scale); decor = still HUD prints.
     // lead (§18 N9): the plate leads the lines - on a page without a face (art bare) it moves with them to the face's place.
