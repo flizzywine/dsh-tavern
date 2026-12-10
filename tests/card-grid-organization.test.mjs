@@ -24,6 +24,7 @@ function harness(cards, { batch = {}, stored = new Map() } = {}) {
   const context = {
     React: {
       createElement: h, Fragment: 'Fragment', useState, useDeferredValue: value => value,
+      useCallback: fn => fn, useMemo: fn => fn(),
       useRef: value => useState({ current: value })[0],
       useEffect: effect => { if (first) effects.push(effect) }
     },
