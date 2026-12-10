@@ -5244,12 +5244,12 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_rowText"] { flex: 1 1 160px; padding-right: 0; }
 }
 
-/* dsh-web-mobile 也会标记桌面 frame，但只有窄触屏才使用 minmax(0, 1fr) 0 0。
-   宿主在竖屏时仍将中心列放在零宽的第二轨，需要移回第一轨。 */
 @media (max-width: 720px), (max-width: 1023px) and (pointer: coarse) {
   body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 }
-@media (max-width: 1023px) and (orientation: portrait) and (pointer: coarse) {
+/* dsh-web-mobile 也会标记桌面 frame，但只有窄触屏（不区分横竖屏）才使用 minmax(0, 1fr) 0 0。
+   宿主仍将中心列放在零宽的第二轨，需要移回第一轨；不限定 orientation: portrait，避免折叠屏展开或软键盘压缩视口高度切入 landscape 时中心列退回零宽轨导致白屏。 */
+@media (max-width: 1023px) and (pointer: coarse) {
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-mobile-nav="frame"] > [class*="_centerCol"] { grid-area: 1 / 1 !important; min-width: 0 !important; }
 }
 
