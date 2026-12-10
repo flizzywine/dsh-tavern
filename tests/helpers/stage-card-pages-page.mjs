@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import {readFile, mkdir} from 'node:fs/promises'
 import {join} from 'node:path'
-import {sharedBrowser} from './parallel-test.mjs'
+import {sharedBrowser, addScriptFile} from './parallel-test.mjs'
 import {browserReactScript} from '../fixtures/browser-react.mjs'
 import {roundBody} from '../../tavern-plugin/lib/domain/round-body.js'
 import {readTavernClientAsset} from '../../tavern-plugin/lib/domain/tavern-client-assets.js'
@@ -130,8 +130,8 @@ export async function openStage(t, {pages = [TITLE, MAP, STATUS], fresh = false,
   await page.addStyleTag({content: surfaces.css()})
   await page.addInitScript('window.__name=fn=>fn;')
   await page.evaluate(() => { window.__name = fn => fn; window.clipOriginalVoices = new Map() })
-  await page.addScriptTag({content: await browserReactScript() + `Object.assign(modules['react-dom'],modules['react-dom/client']);window.__ModuleLoader__={load(d){window.clipClient=d.factory(name=>modules[name]||{});}};`})
-  await page.addScriptTag({content: await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')})
+  await addScriptFile(page, {content: await browserReactScript() + `Object.assign(modules['react-dom'],modules['react-dom/client']);window.__ModuleLoader__={load(d){window.clipClient=d.factory(name=>modules[name]||{});}};`})
+  await addScriptFile(page, {content: await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')})
   if (sample) await page.evaluate(startFrameSampler)
   if (sampleShell) await page.evaluate(startShellSampler)
   const themeFamilies = (await readFile(new URL('../../tavern-plugin/packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', import.meta.url), 'utf8')).replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
