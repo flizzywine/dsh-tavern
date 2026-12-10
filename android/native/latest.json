@@ -1,11 +1,11 @@
 {
-  "versionCode": 15,
-  "versionName": "v3.5-rc9",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-v3.5-rc9.apk",
-  "sha256": "51564f67c86ad14eac59d8681685c03ff39d98cae859b4c876455e38eb1fb442",
-  "size": 546934063,
+  "versionCode": 16,
+  "versionName": "v3.5-rc10",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-v3.5-rc10.apk",
+  "sha256": "a8e05425f0db2d8f3cb6c617b9f1486666e98da70ef0ce9cebb16d1be02c4f9b",
+  "size": 546733433,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "全面修复内置 Antigravity (dsh-agy-link) 与酒馆会话系统的适配问题：解耦宿主会话 ID 与世代绑定（修复重抽/编辑/回滚后工具桥与 submit_story 断链）、豁免 submit_story 折叠回复避免每轮重播上轮正文、关闭启发式压缩误判并保留酒馆中文压缩与纯内联防落盘、修复 ACP 交接结算与后台辅助工具调用，同时移除纯故事工具隔离设置并支持配置一键热重载",
+  "notes": "合并 dsh-agy-link 插件到 APK 主更新按钮，上游切换为 bigmalove/dsh-agy-link，后续支持 APK 内热更新与自动回滚",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.5"
 }
