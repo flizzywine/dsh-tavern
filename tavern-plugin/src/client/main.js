@@ -1966,6 +1966,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;
+		exports.openSettingsSection = openSettingsSection;
 		// @include modules/reply-reveal.js
 		// @include modules/assistant-visibility.js
 		installTavernAssistantVisibilityPatch(require);
