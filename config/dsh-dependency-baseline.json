@@ -1,4 +1,8 @@
 {
+  "android/native/shims/agy-link-patch.mjs": [
+    "@deepseek-ai/dsh-client-locale",
+    "@deepseek-ai/dsh-client-ui-slots"
+  ],
   "android/native/shims/termux-preload.cjs": [
     "@deepseek-ai/node-addon-system/flock"
   ],
