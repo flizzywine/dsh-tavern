@@ -629,7 +629,7 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-copy { padding: 18px 8px 6px; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: 12px; }
 .dsh-tavern-card-picker:has(.dsh-tavern-card-grid) { width: min(1118px, calc(100vw - 48px)); }
-/* The band over the cover's top edge: select mark, tags (two lines at most, each cut short), corner buttons. */
+/* The band over the cover's top edge: select mark, tags (one line, the rest folded into +N), corner buttons. */
 .dsh-tavern-card-grid-band { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: flex-start; gap: 4px; padding: 5px 5px 0 6px; pointer-events: none; }
 .dsh-tavern-card-grid-band > * { pointer-events: auto; }
 /* Selecting (owner 11-24): the cards not picked turn grey and faint, the picked ones stay lit with the round tick. */
@@ -639,9 +639,12 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open { filter: grayscale(1); opacity: .5; transition: filter .15s, opacity .15s; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open:hover { opacity: .75; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-tags { opacity: .6; }
-.dsh-tavern-card-grid-tags { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; max-height: 43px; overflow: hidden; pointer-events: none; }
-.dsh-tavern-card-grid.dense .dsh-tavern-card-grid-tags { max-height: 20px; }
-.dsh-tavern-card-grid-tag { box-sizing: border-box; max-width: 100%; height: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-primary) 55%, transparent); color: var(--dsw-specific-sidebar-fill); font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+/* Over any cover the chips keep the dark ground and white text of the name strip, so a cover's own title shows through
+   neither as text nor as noise. */
+.dsh-tavern-card-grid-tags { position: relative; flex: 1; min-width: 0; display: flex; gap: 3px; overflow: hidden; pointer-events: none; }
+.dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; height: 20px; padding: 0 7px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.dsh-tavern-card-grid-tag-more { flex-shrink: 0; padding: 0 6px; }
+.dsh-tavern-card-grid-tag.is-folded { position: absolute; visibility: hidden; }
 /* @ and ⋯ in the bottom-right corner, faint over the cover until the card is hovered or something in it has focus
    (a touch screen has no hover: they stay faint there and still take a tap). The name strip leaves them room. */
 .dsh-tavern-card-grid-corner { position: absolute; right: 5px; bottom: 5px; z-index: 1; display: flex; gap: 2px; border-radius: 8px; background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 70%, transparent); opacity: .55; transition: opacity .12s; }

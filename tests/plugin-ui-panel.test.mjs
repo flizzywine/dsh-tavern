@@ -155,14 +155,14 @@ test('人物卡旧视图注册 API 保持兼容，但不再接管统一宫格', 
 })
 
 function loadCardGrid() {
-  const start = source.indexOf('function tavernCardListViewCard(card)')
+  const start = source.indexOf('function tavernCardListViewCard(')
   const end = source.indexOf('\n\t\t}\n', source.indexOf('function TavernCardList(props)', start)) + 4
   assert.ok(start >= 0 && end > start)
   const stored = new Map()
   const h = (type, props, ...children) => ({ type, props, children: children.flat() })
   const shown = []
   const loaded = vm.runInNewContext(source.slice(start, end) + '; ({ TavernCardList, useTavernCardGridColumns })', {
-    React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}] },
+    React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}], useRef: current => ({ current }), useLayoutEffect() {} },
     Switch: 'Switch', EmptyState: 'EmptyState',
     // main.js: the cover address (a cover changed on this page adds its revision; none here)
     tavernCardImageUrl: path => '/api/dsh-tavern/card-image?path=' + encodeURIComponent(path),
@@ -242,7 +242,13 @@ test('人物卡宫格保留列数、封面、名称、标签、收藏、菜单�
   assert.equal(first.children[0].props.title, '甲\n文件：甲.png\n剧本：剧本一\n标签：同人、待玩\n已收藏')
   assert.equal(second.children[0].props.title, '坏了')
   const band = first.children[1]
-  assert.deepEqual(band.children[0].children.map(tag => tag.children[0]), ['同人', '待玩'])
+  const line = band.children[0].type(band.children[0].props)
+  assert.deepEqual(line.children.map(tag => [tag.children[0], tag.props.className]), [['同人', 'dsh-tavern-card-grid-tag'], ['待玩', 'dsh-tavern-card-grid-tag'],
+    ['+1', 'dsh-tavern-card-grid-tag dsh-tavern-card-grid-tag-more is-folded']], '一行放得下时 +N 收起')
+  // The library passes the tags its list order puts first and leaves out the ones every visible card has; the tooltip keeps them all.
+  const ordered = tiles(viewOf('library', { cardTags: () => ({ all: ['待玩', '同人'], shown: ['同人'] }) }))[0]
+  assert.equal(ordered.children[0].props.title, '甲\n文件：甲.png\n剧本：剧本一\n标签：待玩、同人\n已收藏')
+  assert.deepEqual(ordered.children[1].children[0].props.tags, ['同人'])
   // @ and ⋯: the bottom-right corner, not the top band
   assert.equal(band.children.length, 1)
   assert.equal(first.children[2], null, '不在多选时没有勾')
@@ -453,7 +459,7 @@ test('状态分节与正文视图：注册校验；正文视图拿到 Tavern 自
   const h = (type, props, ...children) => ({ type, props, children: children.flat() })
   const stored = new Map()
   const view = vm.runInNewContext(code + '; ({ useTavernTurnView, tavernTurnViewElement, TavernPluginStatusSections })', {
-    React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}] },
+    React: { createElement: h, Fragment: 'Fragment', useState: init => [typeof init === 'function' ? init() : init, () => {}], useRef: current => ({ current }), useLayoutEffect() {} },
     useTavernUiExtensions() {}, useTavernCardPluginScopes() { return {} }, tavernPluginAllowed: () => true, tavernUiExtensions: ui, tavernPluginBoundary: () => 'Boundary',
     window: { localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) } }
   })
