@@ -1078,3 +1078,79 @@ test('开场白与普通楼层回放优先使用经 promptOnly 正则投影后�
   assert.equal(history[2].content[0].text.includes('<mvu-status/>'), false, '普通回复回放同样应使用已过 promptOnly 正则的 text')
   assert.equal(history[2].content[0].text, '门铃清脆地响了一声。')
 })
+
+test('回归 #1842：完整加载历史中压缩截止消息缺失时按 throughTurn 恢复截断，保留分页空洞回退与边界助手注入', () => {
+  const compaction = {
+    version: 1,
+    throughTurn: 2,
+    throughMessageUid: 'gone-a2',
+    volumes: [{
+      id: 'v1',
+      kind: 'volume',
+      throughTurn: 2,
+      text: '【第1–2轮摘要】已经压缩过的甲事件'
+    }]
+  }
+
+  // 1. 最小复现：完整加载历史中第 2 轮截止消息缺失，不重复携带第 1 轮已压缩原文
+  const fullChat = {
+    messages: [
+      { role: 'assistant', turn: 1, messageUid: 'old-a1', text: '已经压缩过的甲事件' },
+      { role: 'user', turn: 3, messageUid: 'new-u3', text: '新行动' },
+      { role: 'assistant', turn: 3, messageUid: 'new-a3', text: '第3轮新正文' }
+    ],
+    compaction
+  }
+  const fullBoundary = resolveHistoryCompactionBoundary({ chat: fullChat })
+  assert.equal(fullBoundary.cutIndex, 0)
+  assert.equal(fullBoundary.startIndex, 1)
+  assert.deepEqual(
+    projectChatHistoryMessages({ chat: fullChat }).map(message => message.id),
+    ['tavern-compaction:v1', 'new-u3', 'new-a3']
+  )
+
+  // 2. 分页空洞保护：同一批消息加入未加载占位后，保持 cutIndex = -1 并返回 null 交给补齐流程
+  const sparseChat = {
+    messages: createScopedMessages(4, [
+      [0, fullChat.messages[0]],
+      [2, fullChat.messages[1]],
+      [3, fullChat.messages[2]]
+    ]),
+    compaction
+  }
+  const sparseBoundary = resolveHistoryCompactionBoundary({ chat: sparseChat })
+  assert.equal(sparseBoundary.cutIndex, -1)
+  assert.equal(projectChatHistoryMessages({ chat: sparseChat }), null)
+
+  // 3. 边界可见助手注入保护：截止轮与下一轮之间的可见 tavern-helper（含无 turn 或同 turn）不被误裁
+  const helperChat = {
+    messages: [
+      { role: 'assistant', turn: 1, messageUid: 'old-a1', text: '第1轮正文' },
+      { role: 'tavern-helper', tavernRole: 'assistant', messageUid: 'old-h1', text: '第1轮后的旧注入' },
+      { role: 'user', turn: 2, messageUid: 'old-u2', text: '第2轮输入（正文已缺失）' },
+      { role: 'tavern-helper', tavernRole: 'assistant', messageUid: 'after-cut-h', text: '截止轮之后的可见助手注入' },
+      { role: 'tavern-helper', tavernRole: 'assistant', turn: 2, messageUid: 'after-cut-h-turn', text: '带轮号的可见助手注入' },
+      { role: 'user', turn: 3, messageUid: 'new-u3', text: '第3轮输入' },
+      { role: 'assistant', turn: 3, messageUid: 'new-a3', text: '第3轮正文' }
+    ],
+    compaction
+  }
+  assert.deepEqual(
+    projectChatHistoryMessages({ chat: helperChat }).map(message => message.id),
+    ['tavern-compaction:v1', 'after-cut-h', 'after-cut-h-turn', 'new-u3', 'new-a3']
+  )
+
+  // 4. 精确 UID 始终优先于 throughTurn
+  const uidPriorityChat = {
+    messages: [
+      { role: 'assistant', turn: 1, messageUid: 'exact-cut', text: '精确截止消息' },
+      { role: 'assistant', turn: 2, messageUid: 'after-exact', text: '紧随其后的消息' },
+      { role: 'assistant', turn: 3, messageUid: 'new-a3', text: '第3轮正文' }
+    ],
+    compaction: { ...compaction, throughMessageUid: 'exact-cut' }
+  }
+  assert.deepEqual(
+    projectChatHistoryMessages({ chat: uidPriorityChat }).map(message => message.id),
+    ['tavern-compaction:v1', 'after-exact', 'new-a3']
+  )
+})
