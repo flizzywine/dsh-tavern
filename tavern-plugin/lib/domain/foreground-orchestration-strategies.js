@@ -29,7 +29,7 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
-import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, sanitizeFallbackPlayMessages, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
@@ -562,6 +562,23 @@ export function createNativePlayOrchestrationStrategy(options) {
       } else if (str(prepared.text).trim() !== '') {
         agentMessages = agentMessages.concat([snapshotMessage(prepared.text)])
       }
+    } else if (play) {
+      const currentTurn = Math.max(0, Number(payload.turn) || 0)
+      const existingTurnContext = frozenTurnContexts.get(sessionId)
+      if (!existingTurnContext || existingTurnContext.turn !== currentTurn) {
+        const authoritativeChat = await resolveAuthoritativeChat()
+        const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
+        frozenTurnContexts.set(sessionId, {
+          turn: currentTurn,
+          chat: authoritativeChat,
+          session: payload.agent?.session,
+          frame: null,
+          rawUserText,
+          keepOffSurface,
+          stagedTurnContext: [],
+          projectedTurn: null
+        })
+      }
     }
     if (!play) return { kind: 'enter', messages: agentMessages }
     // Models that update the system prompt in history would otherwise append the
@@ -591,7 +608,10 @@ export function createNativePlayOrchestrationStrategy(options) {
       : null
     const rawMessages = chatHistory !== null && split
       ? [...chatHistory, split.currentInput]
-      : projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages))))
+      : sanitizeFallbackPlayMessages(
+          projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))),
+          staged.chat
+        )
     const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
@@ -692,7 +712,9 @@ export function createNativePlayOrchestrationStrategy(options) {
           stagedTurnContext: turnContext.stagedTurnContext || []
         })
       : null
-    const regeneratedMessages = chatProjected !== null ? chatProjected : projectRegenerationRequestMessages(baseVisible)
+    const regeneratedMessages = chatProjected !== null
+      ? chatProjected
+      : sanitizeFallbackPlayMessages(projectRegenerationRequestMessages(baseVisible), turnContext?.chat)
     const currentMessages = staged.scope === 'foreground' ? projectPriorWritingReferences(regeneratedMessages) : regeneratedMessages
     const nativeMessages = currentMessages.some(isNativeStablePrefix) ? currentMessages.filter(message => !isNativeStablePrefix(message)) : currentMessages
     const nativeRequest = nativeMessages === optionsValue.messages

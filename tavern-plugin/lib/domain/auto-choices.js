@@ -5,8 +5,13 @@ import { createHash } from 'node:crypto'
 // errors stay with the candidate task mailbox. Eligibility is held in memory: nothing is
 // written, old replies are never caught up on chat open or restart, and nothing retries.
 
+function isHiddenOrDiscardedReply(message) {
+  return message?.tavernHidden === true || message?.is_hidden === true || message?.hidden === true
+    || message?.placeholder === true || message?.regenerationDiscarded === true
+}
+
 function latestReply(chat) {
-  return (chat?.messages || []).findLast(message => message?.role === 'assistant')
+  return (chat?.messages || []).findLast(message => message?.role === 'assistant' && !isHiddenOrDiscardedReply(message))
 }
 
 // The reply the player is looking at; any edit, swipe, branch or newer reply changes it.
