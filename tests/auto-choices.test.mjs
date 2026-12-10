@@ -181,3 +181,16 @@ test('the setting is off by default, strictly boolean and leaves other settings 
   assert.equal(saved.custom, 7)
   assert.equal(presentTavernSettings(applyTavernSettingsPatch(saved, { candidateAutoGenerate: false })).candidateAutoGenerate, false)
 })
+
+test('hidden, placeholder, or discarded assistant replies at the tail do not trigger auto-choices', async () => {
+  for (const flag of [{ tavernHidden: true }, { is_hidden: true }, { hidden: true }, { placeholder: true }, { regenerationDiscarded: true }]) {
+    const h = harness()
+    h.state.chat.messages = [
+      { role: 'assistant', turn: 1, ts: 100, text: 'Visible turn 1' },
+      { role: 'assistant', turn: 2, ts: 200, text: 'Hidden or discarded turn 2', ...flag }
+    ]
+    await h.scheduler.completed({ sessionId: 'game', messageId: 'reply-2', turn: 2, reason: 'completed' })
+    await h.tick()
+    assert.equal(h.calls.length, 0, `flag ${Object.keys(flag)[0]} must not qualify as latest reply`)
+  }
+})

@@ -168,6 +168,8 @@ function createTransferFeatureModule() {
 		// 不至于按下两次就导入两遍（服务端也认同一个 token 只跑一次）。
 		const applyingRef = React.useRef(false)
 		const exportingRef = React.useRef(false)
+		const savingExportRef = React.useRef(false)
+		const [savingExport, setSavingExport] = React.useState(false)
 		// 最后生成的包，供「重新下载」复用。服务端在 token 有效期内允许多次下载，所以
 		// 第一次没弹出保存界面（内嵌 WebView 常见）时，用户可以直接再点一次。
 		const exportRef = React.useRef(null)
@@ -270,14 +272,30 @@ function createTransferFeatureModule() {
 			return { count, bytes, kinds }
 		}, [selected, parts])
 
-		// 触发一次保存。手机上的内嵌 WebView 往往没有下载器，点了会静默失败，
-		// 所以这里不把「保存成功」当既成事实：调用方仍然展示文件卡片和重试入口。
+		// 触发一次保存。存在原生 APK 桥接（DshNativeDownload）时走原生桥接流式写入下载目录，
+		// 避免大包（>16 MiB）走 <a href="/api/..."> 被宿主或 WebView 误拦截；普通浏览器则维持原链接下载。
 		function saveExport(payload) {
 			if (!payload) { setError((globalThis.__dshTavernT?.("transfer.91d477bd") ?? "这个包已经失效，请重新导出")); return }
 			if (payload.url) {
+				if (savingExportRef.current) return
+				const filename = payload.filename || (globalThis.__dshTavernT?.("transfer.c89129fa") ?? "DSH酒馆备份.dshtransfer")
+				if (typeof downloadTavernUrl === "function") {
+					const pending = downloadTavernUrl(payload.url, filename, {
+						onError: function (err) { setError(String(err && err.message || err)) }
+					})
+					if (pending && typeof pending.finally === "function") {
+						savingExportRef.current = true
+						setSavingExport(true)
+						pending.finally(function () {
+							savingExportRef.current = false
+							setSavingExport(false)
+						})
+					}
+					return
+				}
 				const link = document.createElement("a")
 				link.href = payload.url
-				link.download = payload.filename || (globalThis.__dshTavernT?.("transfer.c89129fa") ?? "DSH酒馆备份.dshtransfer")
+				link.download = filename
 				link.rel = "noopener"
 				document.body.appendChild(link)
 				link.click()
@@ -572,15 +590,16 @@ function createTransferFeatureModule() {
 							h("div", { className: "dsh-tavern-transfer-file-sub" }, fmtBytes(exported.bytes) + " · " + (exported.totals ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.bdf9c08e", { p0: exported.totals.items }) : (exported.totals.items + " 项")) : ""))
 						)
 					),
-					// 大包用真链接：内嵌窗口不支持下载时，长按还能「复制链接地址」丢给系统浏览器。
-					exportRef.current && exportRef.current.url
+					// 大包在普通浏览器里用真链接：内嵌窗口不支持下载时，长按还能「复制链接地址」丢给系统浏览器；
+					// 存在原生 APK 下载桥接（DshNativeDownload）时改用按钮直接走原生桥接，避免 <a href="/api/..."> 被误拦截。
+					exportRef.current && exportRef.current.url && !(typeof hasNativeTavernDownload === "function" && hasNativeTavernDownload())
 						? h("a", {
 							className: "dsh-tavern-btn primary dsh-tavern-transfer-save",
 							href: exportRef.current.url,
 							download: exportRef.current.filename,
 							role: "button"
 						}, (globalThis.__dshTavernT?.("transfer.386610f1") ?? "保存到手机"))
-						: h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy, onClick: function () { saveExport(exportRef.current) } }, (globalThis.__dshTavernT?.("transfer.386610f1") ?? "保存到手机")),
+						: h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || savingExport, onClick: function () { saveExport(exportRef.current) } }, (globalThis.__dshTavernT?.("transfer.386610f1") ?? "保存到手机")),
 					h("button", { type: "button", className: "dsh-tavern-btn", disabled: busy, onClick: submitExport }, (globalThis.__dshTavernT?.("transfer.76b77a20") ?? "再导出"))
 				) : null,
 				exported ? h("p", { className: "dsh-tavern-transfer-hint" },

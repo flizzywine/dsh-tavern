@@ -8,7 +8,8 @@ import {
   isUnloadedChatRow,
   projectChatBackedPlayMessages,
   projectChatHistoryMessages,
-  resolveHistoryCompactionBoundary
+  resolveHistoryCompactionBoundary,
+  sanitizeFallbackPlayMessages
 } from '../tavern-plugin/lib/domain/chat-request-projection.js'
 import { projectOpeningGreeting } from '../tavern-plugin/lib/domain/opening-greeting.js'
 import { cardSystemPromptText } from '../tavern-plugin/lib/domain/card-system-prompt.js'
@@ -1153,4 +1154,148 @@ test('回归 #1842：完整加载历史中压缩截止消息缺失时按 through
     projectChatHistoryMessages({ chat: uidPriorityChat }).map(message => message.id),
     ['tavern-compaction:v1', 'after-exact', 'new-a3']
   )
+})
+
+test('回落安全网：稀疏投影返回 null 时剔除隐藏/被覆盖/墓碑旧记录，且 step>1 缺失 frozenTurnContexts 时重新水合权威历史', async () => {
+  const sparseChat = {
+    id: 'chat-fallback-leak',
+    mode: 'story',
+    suppressedDshTurns: [3],
+    regeneratedDshTurns: [4],
+    hiddenDshErrorTurns: [5],
+    messages: createScopedMessages(6, [
+      [2, { role: 'user', turn: 2, messageUid: 'u-hidden', text: '被隐藏的玩家私密指令', tavernHidden: true }],
+      [3, { role: 'assistant', turn: 2, messageUid: 'a-hidden', text: '被隐藏的旧楼层正文', tavernHidden: true }],
+      [4, { role: 'user', turn: 6, messageUid: 'u-visible', text: '继续' }],
+      [5, { role: 'assistant', turn: 6, messageUid: 'a-visible', text: '第6轮可见正文' }]
+    ])
+  }
+
+  // 1. 直接验证 sanitizeFallbackPlayMessages：剔除隐藏/被抑制/重生成残留/墓碑，保留可见楼层与当前输入
+  const dirtySurface = [
+    textMsg('system', '系统提示词', { id: 'sys-1', source: { kind: 'system-prompt' } }),
+    textMsg('user', '被隐藏的玩家私密指令', { id: 'u-hidden', source: { kind: 'user' } }),
+    textMsg('assistant', '被隐藏的旧楼层正文', { id: 'a-hidden', turn: 2, source: { kind: 'model', tavernStoryTurn: 2 } }),
+    textMsg('assistant', '已删除/抑制的第3轮拒答', { id: 'a-suppressed', turn: 3, source: { kind: 'model', tavernStoryTurn: 3 } }),
+    textMsg('assistant', '已重生成覆盖的第4轮旧正文', { id: 'a-regen-old', turn: 4, source: { kind: 'model', tavernStoryTurn: 4 } }),
+    textMsg('assistant', '已隐藏报错的第5轮', { id: 'a-err', turn: 5, source: { kind: 'model', tavernStoryTurn: 5 } }),
+    textMsg('user', '残留重生成标记', { id: 'regen-residual', source: { kind: 'plugin:dsh-tavern-regen' } }),
+    textMsg('user', '', { id: 'tombstone-1', source: { kind: 'plugin:dsh-tavern-failed-turn-cleanup' } }),
+    textMsg('user', '继续', { id: 'u-visible', source: { kind: 'user' } }),
+    textMsg('assistant', '第6轮可见正文', { id: 'a-visible', turn: 6, source: { kind: 'model', tavernStoryTurn: 6 } }),
+    textMsg('user', '第7轮新输入', { id: 'u-current', source: { kind: 'user' } })
+  ]
+  const sanitized = sanitizeFallbackPlayMessages(dirtySurface, sparseChat)
+  assert.deepEqual(
+    sanitized.map(m => m.id),
+    ['sys-1', 'u-visible', 'a-visible', 'u-current']
+  )
+
+  // 2. 端到端验证：readRequestHistoryChat 失败导致回落时，projectRequest 不泄漏上述旧记录
+  const fallbackStrategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => ({
+        frame: {
+          kind: 'foreground',
+          frameId: 'frame-fb-7',
+          operationId: 'op-fb-7',
+          turn: 7,
+          userInput: { sourceText: '第7轮新输入', projectedText: '第7轮新输入' },
+          contributions: [],
+          source: {}
+        }
+      }),
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook']),
+      readRequestHistoryChat: async () => { throw new Error('simulated slice read failure') }
+    }
+  })
+
+  const currentInput = textMsg('user', '第7轮新输入', { id: 'u-current', source: { kind: 'user' } })
+  await fallbackStrategies.prepareStep({
+    sessionId: 'session-fb',
+    chat: sparseChat,
+    payload: { turn: 7, step: 1, messages: [currentInput], agent: { session: makeFakeSession() } },
+    decision: { kind: 'enter', messages: [currentInput] },
+    requestId: 'req-fb-7'
+  })
+  const fbRequest = fallbackStrategies.projectRequest({
+    sessionId: 'session-fb',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: dirtySurface
+  })
+  const fbJoined = fbRequest.messages.map(m => m.content.map(b => b.text).join('\n')).join('\n')
+  assert.doesNotMatch(fbJoined, /被隐藏的玩家私密指令|被隐藏的旧楼层正文|已删除\/抑制的第3轮拒答|已重生成覆盖的第4轮旧正文|已隐藏报错的第5轮|残留重生成标记/)
+  assert.match(fbJoined, /第6轮可见正文/)
+  assert.match(fbJoined, /第7轮新输入/)
+
+  // 3. step > 1 时 frozenTurnContexts 丢失（如进程重启后继续同轮）：重新水合权威 chat 而不回落泄漏原生 surface
+  const cleanChat = {
+    id: 'chat-step2-rehydrate',
+    mode: 'story',
+    messages: [
+      { role: 'assistant', greeting: true, turn: 1, messageUid: 'g0', text: '权威开场白' },
+      { role: 'user', turn: 2, messageUid: 'u-2', text: '被隐藏输入', tavernHidden: true },
+      { role: 'assistant', turn: 2, messageUid: 'a-2', text: '被隐藏回复', tavernHidden: true },
+      { role: 'user', turn: 3, messageUid: 'u-3', text: '第3轮有效输入' },
+      { role: 'assistant', turn: 3, messageUid: 'a-3', text: '第3轮有效正文' }
+    ]
+  }
+  const step2Strategies = createForegroundOrchestrationStrategies({
+    nativePlay: {
+      modeFor: async () => 'story',
+      filterMessages: messages => messages,
+      resolvePreset: async () => null,
+      prepareTurn: async () => { throw new Error('step 2 should not call prepareTurn') },
+      appendFrame: ({ messages }) => ({ messages, receipt: { appended: false } }),
+      recordFrame() {},
+      visibleTools: async () => ['query_lorebook'],
+      controlledToolNames: new Set(['query_lorebook'])
+    }
+  })
+  const step2Input = textMsg('user', '第4轮输入', { id: 'u-4', source: { kind: 'user' } })
+  const toolCallMsg = {
+    id: 'tc-4-1',
+    role: 'assistant',
+    content: [{ type: 'tool-call', id: 'call-1', name: 'query_lorebook', arguments: '{}' }],
+    source: { kind: 'model' }
+  }
+  const toolResMsg = {
+    id: 'tr-4-1',
+    role: 'tool',
+    toolCallId: 'call-1',
+    content: [{ type: 'text', text: '工具返回结果' }]
+  }
+  await step2Strategies.prepareStep({
+    sessionId: 'session-step2',
+    chat: cleanChat,
+    payload: { turn: 4, step: 2, messages: [step2Input, toolCallMsg, toolResMsg], agent: { session: makeFakeSession() } },
+    decision: { kind: 'enter', messages: [step2Input, toolCallMsg, toolResMsg] },
+    requestId: 'req-step2'
+  })
+  const step2Req = step2Strategies.projectRequest({
+    sessionId: 'session-step2',
+    provider: 'anthropic',
+    model: 'claude-sonnet-4-5',
+    messages: [
+      textMsg('system', '系统提示词', { id: 'sys-2', source: { kind: 'system-prompt' } }),
+      textMsg('user', '已被删掉的旧轮输入', { id: 'deleted-u', source: { kind: 'user' } }),
+      textMsg('assistant', '已被删掉的旧轮拒答', { id: 'deleted-a', source: { kind: 'model' } }),
+      textMsg('assistant', '被隐藏回复', { id: 'a-2', source: { kind: 'model' } }),
+      step2Input,
+      toolCallMsg,
+      toolResMsg
+    ]
+  })
+  const step2Wire = JSON.stringify(step2Req.messages)
+  assert.doesNotMatch(step2Wire, /已被删掉的旧轮输入|已被删掉的旧轮拒答|被隐藏输入|被隐藏回复/)
+  assert.match(step2Wire, /权威开场白/)
+  assert.match(step2Wire, /第3轮有效正文/)
+  assert.match(step2Wire, /工具返回结果/)
 })
