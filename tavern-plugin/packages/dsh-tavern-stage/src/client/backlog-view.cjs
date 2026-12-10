@@ -59,7 +59,9 @@ function GalBacklog(props) {
         return plates.current.map.get(key);
     }
     const entries = React.useMemo(() => {
-        // lease (舞台借用): the leasing game's lines read so far, on their own - no round rule, inputs, performances or rolls.
+        // A game publishes its own visible log. Reading position only highlights the current line.
+        if (props.game) return stageViews.backlogRows.gameHistoryEntries(props.turn, props.pages, props.page);
+        // Story borrows and reader panels still hide unread lines.
         if (props.lease) return stageViews.backlogRows.stageHistoryEntries(null, props.turn, props.pages || [], props.page, {}).filter(entry => entry.type !== 'turn');
         const directions=new Map(markDirections);directions.set(props.turn,props.direction);
         const text = stageViews.backlogRows.stageHistoryEntries(props.textIndex, props.turn, props.pages || [], props.page, inputs);
@@ -72,7 +74,7 @@ function GalBacklog(props) {
         });
         // A role the skin draws as none leaves no row (the overlay's round separators).
         return looks.roles.divider?.look === 'none' ? all.filter(entry => entry.type !== 'turn') : all;
-    }, [props.lease, props.textIndex, props.turn, props.pages, props.page, props.direction, inputs,modHistory,registry,lineKinds,markDirections,...modRows,looks]);
+    }, [props.game, props.lease, props.textIndex, props.turn, props.pages, props.page, props.direction, inputs,modHistory,registry,lineKinds,markDirections,...modRows,looks]);
     // the mods' text marks over the rows' words (features.cjs textMark, text-marks.cjs): a paragraph's marks are found in
     // its page rows joined, as the stage finds them. -> index -> {ranges, place}
     const textMarkRows = React.useMemo(() => {
