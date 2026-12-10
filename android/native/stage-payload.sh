@@ -72,8 +72,59 @@ if [ "${WITH_AGY:-0}" = 1 ]; then
   [ -f "$CA_SRC" ] || { echo "WITH_AGY=1 找不到 CA 证书包：$CA_SRC（可用 PAYLOAD_CA_BUNDLE 指定）" >&2; exit 1; }
   cp -f "$CA_SRC" "$STAGE/usr/lib/dsh-android/cacert.pem"
   P="$H/profiles/tavern"
-  AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
-  NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
+  if [ -n "${DSH_AGY_LINK_DIR:-}" ]; then
+    AGY_SRC=$(realpath "$DSH_AGY_LINK_DIR")
+    [ -f "$AGY_SRC/package.json" ] || { echo "DSH_AGY_LINK_DIR 缺少 package.json：$AGY_SRC" >&2; exit 1; }
+    [ -f "$AGY_SRC/dist/index.js" ] || { echo "DSH_AGY_LINK_DIR 缺少 dist/index.js（请先运行 npm run build）：$AGY_SRC" >&2; exit 1; }
+    AGY_DST="$P/node_modules/dsh-agy-link"
+    rm -rf "$AGY_DST"
+    mkdir -p "$AGY_DST"
+    AGY_DEPS=$(python3 - "$AGY_SRC" "$AGY_DST" <<'PY'
+import glob, json, os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+doc = json.load(open(os.path.join(src, 'package.json'), encoding='utf-8'))
+entries = ['package.json']
+raw_files = doc.get('files')
+if isinstance(raw_files, list) and raw_files:
+    for item in raw_files:
+        if isinstance(item, str) and item.strip() and not item.strip().startswith('!'):
+            entries.append(item.strip().lstrip('./').rstrip('/'))
+else:
+    entries.extend(['dist', 'assets', 'locale', 'cordis.patch.yml', 'LICENSE'])
+seen = set()
+def copy_rel(rel):
+    if rel in seen:
+        return
+    seen.add(rel)
+    s = os.path.join(src, rel)
+    if not os.path.exists(s):
+        return
+    d = os.path.join(dst, rel)
+    if os.path.isdir(s):
+        shutil.copytree(s, d, symlinks=False, dirs_exist_ok=True)
+    else:
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copy2(s, d)
+for pat in entries:
+    direct = os.path.join(src, pat)
+    if os.path.exists(direct):
+        copy_rel(pat)
+        continue
+    for match in sorted(glob.glob(direct, recursive=True)):
+        copy_rel(os.path.relpath(match, src))
+for dep, spec in (doc.get('dependencies') or {}).items():
+    print(f'{dep}@{spec}')
+PY
+    )
+    if [ -n "$AGY_DEPS" ]; then
+      mapfile -t agy_dep_specs <<< "$AGY_DEPS"
+      NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "${agy_dep_specs[@]}"
+    fi
+    echo "dsh-agy-link：已从本地目录打包 $AGY_SRC"
+  else
+    AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
+    NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
+  fi
   python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" "$P/node_modules/dsh-agy-link/cordis.patch.yml" "$P/node_modules/dsh-agy-link/dist/index.js" <<'PY'
 import json, os, re, sys
 path, agy_pkg, patch_yml, dist_index = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
