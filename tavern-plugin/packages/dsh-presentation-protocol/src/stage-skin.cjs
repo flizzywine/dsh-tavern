@@ -545,7 +545,9 @@ const skinBacklogRoll = value => skinBacklogRollProblem(value) === null;
 // decor: up to 16 placed images over the sheet and under the list, each with an optional loop (motion: pulse = a slow swell
 // about its centre, ping = a ring growing out and fading, then resting; period s, delay s into the first loop). Still under
 // CONFIG 减少动态 and the system's reduced motion.
-// latest false: no 跳到最新 control (an original whose log has none); the wheel and End still reach the end. Omitted = the control.
+// latest false: no 跳到最新 control (an original whose log has none); the wheel and End still reach the end. latest {image, focus?,
+// scale?, x, y}: the control drawn as the skin's own image at its place (phones: at the shared control's place and size).
+// Omitted = the shared control.
 // ground false: no panel ground round the sheet - a log card over the scene, the stage showing round it as through its clear parts.
 // Omitted = the panel ground fills the window round the sheet.
 const skinBacklogClip = skinObject({image:skinImage,focus:skinImage,on:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
@@ -553,12 +555,13 @@ const skinBacklogHelp = skinObject({image:skinImage,focus:skinImage,scale:skinSc
 // hidden {image, focus?, on?, scale?, x, y}: the 隐藏信息 toggle of a game's 履历 (the private roles and choices) as the skin's own image at its
 // place, drawn like help / clip (on = while the information is hidden). Omitted = a plain round button in the shared group.
 const skinBacklogHidden = skinObject({image:skinImage,focus:skinImage,on:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
+const skinBacklogLatest = skinObject({image:skinImage,focus:skinImage,scale:skinScale,x:skinPx,y:skinPx},['image','x','y']);
 const skinBacklogTurn = skinObject({x:skinPx,y:skinPx,w:skinNumber(8,1024),h:skinNumber(8,1024),font:skinNumber(8,256),ink:skinColor},['x','y','w','h','font']);
 const skinBacklogDecor = skinArray(skinObject({image:skinImage,scale:skinScale,x:skinPx,y:skinPx,
     motion:skinObject({kind:skinEnum(['pulse','ping']),period:skinNumber(1,30),delay:skinNumber(0,30)},['kind','period']),
     // turn true: the seal behind the turn's number; a game's 履历 shows no turn number, so it leaves the seal out.
     turn:value => value === true},['image','x','y']),1,16);
-const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,hidden:skinBacklogHidden,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false,ground:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
+const skinBacklog = skinObject({...skinArtScreen,title:value => value === false || skinArtPlaced(value),clip:value => value === false || skinBacklogClip(value),help:skinBacklogHelp,hidden:skinBacklogHidden,turn:skinBacklogTurn,decor:skinBacklogDecor,latest:value => value === false || skinBacklogLatest(value),ground:value => value === false,list:skinRect,pitch:skinNumber(8,512),text:skinArray(skinNumber(0,8192),2,2),top:skinNumber(0,512),gap:skinNumber(0,512),
     // name.letter ransom (C2): the name as glyph tiles (glyphTiles below); name.align end: the name's right edge on the text
     // column's left edge, a long name growing to the left.
     voice:skinBacklogVoice,name:skinObject({x:skinPx,y:skinPx,h:skinNumber(1,1024),font:skinNumber(8,512),head:skinNumber(0,1024),frame:skinArtPlaced,rule:skinArtPlaced,ink:skinColor,

@@ -6020,6 +6020,12 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
 .fork-gal-backlog-folio, .fork-gal-backlog-decor { display: none; }
 /* latest false (nolatest): the original's log has no 跳到最新 control, at any width; the wheel and End still reach the end. */
 .fork-gal-stage[data-fk-skin-art-backlog~="nolatest"]:not(.is-film) .fork-gal-backlog-latest { display: none; }
+/* art.backlog.latest: the 跳到最新 control as the skin's image (focus = under the pointer and keyboard focus). Phones keep the
+   shared control's place at a 44px target; wide stages place it at the skin's x, y below. */
+.fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest > .fork-jump-latest { width: 44px; height: 44px; border-radius: 50%; box-shadow: none;
+  background: var(--art-bl-latest-img) 0 0 / 100% 100% no-repeat; }
+.fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest > .fork-jump-latest:is(:hover, :focus-visible) { background: var(--art-bl-latest-focus) 0 0 / 100% 100% no-repeat; }
+.fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest > .fork-jump-latest > svg { display: none; }
 @media (min-width: 641px) {
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) > .fork-gal-backlog,
   .fork-gal-stage[data-fk-skin-art-config]:not(.is-film) > .fork-gal-config { display: block; overflow: clip; }
@@ -6194,6 +6200,8 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-row:is(.is-here, .is-jump:hover, .is-jump:focus-visible) { box-shadow: none; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-latest { left: calc(var(--gx) + var(--art-bl-list-x) * var(--mu)); bottom: auto; top: calc(var(--gy) + (var(--art-bl-list-y) + var(--art-bl-list-h)) * var(--mu) - 52px);
     width: calc(var(--art-bl-list-w) * var(--mu)); transform: none; }
+  .fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest { left: calc(var(--gx) + var(--art-bl-latest-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-latest-y) * var(--mu)); width: auto; }
+  .fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest > .fork-jump-latest { width: calc(var(--art-bl-latest-w) * var(--mu)); height: calc(var(--art-bl-latest-h) * var(--mu)); margin: 0; }
   /* The drawn scroll indicator (decoration; the list scrolls by wheel, touch and keys). */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="bar"]:not(.is-film) .fork-gal-backlog-bar { position: absolute; display: block; left: calc(var(--gx) + var(--art-bl-bar-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-bar-y) * var(--mu));
     width: calc(var(--art-bl-bar-w) * var(--mu)); height: calc(var(--art-bl-bar-h) * var(--mu)); background: var(--art-bl-bar) 0 0 / 100% 100% no-repeat; }
