@@ -399,6 +399,12 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function updateMessages(sessionId, messages, expectedLifecycleRevision, eventId) {
+    return serializeMutation('variables:' + sessionId, () =>
+      updateMessagesNow(sessionId, messages, expectedLifecycleRevision, eventId)
+    )
+  }
+
+  async function updateMessagesNow(sessionId, messages, expectedLifecycleRevision, eventId) {
     const chat = await mutationChat(sessionId, eventId)
     await assertScriptEnabled(chat)
     if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
