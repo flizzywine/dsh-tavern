@@ -1,7 +1,7 @@
 // The built stage client's real Pixi scene renderer (scene.cjs) on a browser page, over the core's Pixi runtime and the
 // scene services gal-stage.js passes (sceneServices, backgrounds, figureMetrics, sceneFigureProtocol). The page must serve
 // /api/dsh-tavern/vendor/** from tavern-plugin/lib/vendor. A scene check reads the instance's Pixi app and layers through
-// one test seam (SCENE_EXPOSE_SEAM); `seams` are more [from, to] replacements in the built stage client.
+// one test seam (SCENE_EXPOSE_SEAM); `seams` are more [from, to] replacements in the assembled stage client.
 // Page API: await window.startStageScene(groups?) -> {client, create(host, options)}; groups are option groups over these.
 import {readFile} from 'node:fs/promises'
 import {browserReactScript} from '../fixtures/browser-react.mjs'
@@ -17,8 +17,8 @@ async function source(name) {
 }
 const HOST = ['shared/canvas-resolution.cjs', 'shared/canvas-empty.cjs', 'packages/dsh-presentation-protocol/src/figure-scale.cjs', 'shared/color-math.cjs',
   'packages/dsh-presentation-protocol/src/stage-light.cjs', 'shared/stage-look-math.cjs', 'src/client/gal-looks.js', 'src/client/figure-measure.js']
-export const SCENE_EXPOSE_SEAM = ['{figureRects,debug,set(desc){',
-  '{figureRects,get app(){return app;},layers:{get world(){return world;},get figures(){return figuresBox;},get emotes(){return emotesBox;}},debug,set(desc){']
+export const SCENE_EXPOSE_SEAM = ['        figureRects,\n        debug,',
+  '        figureRects,\n        get app(){return app;},\n        layers:{get world(){return world;},get figures(){return figuresBox;},get emotes(){return emotesBox;}},\n        debug,']
 
 export async function stageScenePage({seams = []} = {}) {
   const host = (await Promise.all(HOST.map(async name => (await readFile(new URL(name, root), 'utf8')).replace(/^'use strict';/m, '').replace(/^module\.exports = [^\n]*$/m, '')))).join('\n;\n')
