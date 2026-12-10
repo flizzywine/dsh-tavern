@@ -96,13 +96,19 @@ export function createSettingsHandlers(deps) {
       // Several surfaces read this at mount and the saved-settings event fans out to
       // four listeners at once; one shared read answers all of them.
       if (tavernSettingsPending === null) {
-        tavernSettingsPending = (async () => ({
-          bodyGenerationProviders: await deps.pluginApi?.bodyGenerators?.list(),
-          settings: await readTavernSettings(),
-          modModelSlots: await slotDeclarations(),
-          scoringCatalog: scoringCatalog(),
-          modelCatalog: await tavernModelCatalog()
-        }))()
+        tavernSettingsPending = (async () => {
+          const settings = await readTavernSettings()
+          return {
+            bodyGenerationProviders: await deps.pluginApi?.bodyGenerators?.list(),
+            settings,
+            modModelSlots: await slotDeclarations(),
+            scoringCatalog: scoringCatalog(),
+            modelCatalog: await tavernModelCatalog(),
+            ...(typeof deps.inspectAntigravityConfig === 'function'
+              ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
+              : {})
+          }
+        })()
         tavernSettingsPending.then(() => { tavernSettingsPending = null }, () => { tavernSettingsPending = null })
       }
       // Each caller gets its own tree: a response must never alias a shared read.
@@ -123,8 +129,26 @@ export function createSettingsHandlers(deps) {
         const settings = await updateTavernSettings(args && args.patch)
         if(args?.patch?.modModelSelection)modelSelectionChanged()
         if (!settings.candidateAutoGenerate) autoChoices.cancelAll()
-        return { settings }
+        if (args?.patch && (Object.hasOwn(args.patch, 'antigravityStoryToolGuard') || Object.hasOwn(args.patch, 'antigravityDisableCompaction'))) {
+          deps.syncAntigravityConfig?.(settings)
+        }
+        return {
+          settings,
+          ...(typeof deps.inspectAntigravityConfig === 'function'
+            ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
+            : {})
+        }
 
+    },
+    async applyAntigravityConfig(args) {
+      const settings = await deps.readTavernSettings()
+      deps.applyAntigravityRecommendedConfig?.(settings, args)
+      return {
+        settings,
+        ...(typeof deps.inspectAntigravityConfig === 'function'
+          ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
+          : {})
+      }
     },
     async getSystemPrompts(args) {
       return { systemPrompts: presentSystemPrompts(await readTavernSettings()) }

@@ -321,6 +321,7 @@ import { createResourceGraph } from './domain/resource-graph.js'
 import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
+import { inspectAntigravityConfig, normalizeAntigravityStoryToolGuard, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { createSystemPromptDocuments } from './domain/system-prompt-documents.js'
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
@@ -4640,6 +4641,24 @@ export async function apply(ctx) {
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
       presetLibrary, runtimePresets,
+      inspectAntigravityConfig: (settings) => inspectAntigravityConfig({
+        ctx,
+        host: process.env.DSH_TAVERN_UPDATE_CHANNEL === 'apk' ? 'android' : (process.env.DSH_TAVERN_RUNTIME_HOST || 'cli'),
+        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
+        disableCompaction: settings?.antigravityDisableCompaction !== false,
+        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+      }),
+      syncAntigravityConfig: (settings) => syncAntigravityOverrides({
+        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
+        disableCompaction: settings?.antigravityDisableCompaction !== false,
+        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+      }),
+      applyAntigravityRecommendedConfig: (settings) => syncAntigravityOverrides({
+        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
+        disableCompaction: settings?.antigravityDisableCompaction !== false,
+        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+        forceRecommended: true,
+      }),
       get invalidateTavernSkills() { return invalidateTavernSkills },
       resolveCredentialValue: async (ref) => { const entry = await ctx.get('credentials')?.resolve?.(ref); return typeof entry?.value === 'string' ? entry.value : '' },
     }),
@@ -5094,6 +5113,15 @@ export async function apply(ctx) {
     chatForSession,
     chatHeaderForSession,
     ctx,
+    dataRoot,
+    antigravitySettings: () => {
+      const snap = tavernSettings.snapshot()
+      return {
+        storyToolGuard: normalizeAntigravityStoryToolGuard(snap?.antigravityStoryToolGuard),
+        disableCompaction: snap?.antigravityDisableCompaction !== false,
+        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+      }
+    },
     foregroundStrategies,
     fullTemplateRuntime,
     modelRequestLog,

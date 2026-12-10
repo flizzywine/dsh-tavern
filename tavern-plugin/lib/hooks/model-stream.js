@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import { promptSection } from '../domain/prompt-section.js'
 import { createModelStreamProgress } from '../domain/model-stream-progress.js'
 import { assertFrozenStageRequest } from '../domain/stage-shared-context.js'
@@ -81,6 +82,8 @@ export function registerModelStreamHooks({
   chatHeaderForSession,
   compactionModel,
   ctx,
+  dataRoot,
+  antigravitySettings,
   foregroundStrategies,
   fullTemplateRuntime,
   modelRequestLog,
@@ -101,7 +104,9 @@ export function registerModelStreamHooks({
   worldbookRecallLog,
   openReplyObservers,
 }) {
-  const antigravityAdapterState = createAntigravityAdapterState()
+  const antigravityAdapterState = createAntigravityAdapterState({
+    lineageFile: dataRoot ? path.join(dataRoot, 'antigravity-lineage.json') : '',
+  })
   const importContextPreparation = createImportContextPreparation({
     readChat: chatForSession, readHeader: chatHeaderForSession, updateChat,
     getSession: id => sessionStore.get(id) || agentRegistry.get(id)?.session,
@@ -327,7 +332,12 @@ export function registerModelStreamHooks({
               : {})
           })
         : null
-      const antigravityAdapted = projectAntigravityRequest(options, antigravityAdapterState, { ctx })
+      const agyConfig = typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
+      const antigravityAdapted = projectAntigravityRequest(options, antigravityAdapterState, {
+        ctx,
+        isTavernGame: Boolean(game && ['story', 'script', 'card'].includes(game.mode)),
+        ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
+      })
       const stream = runWithToolProtocolDirective(activeDirective, () =>
         antigravityAdapted !== options
           ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))

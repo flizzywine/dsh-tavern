@@ -1004,6 +1004,8 @@ public final class TavernService extends Service {
                 if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
                 // 移动端默认 transport=cli / autoWarmup=false 已写入 dsh-agy-link/cordis.patch.yml（第 3 层默认），
                 // 不再通过 DSH_AGY_TRANSPORT 环境变量写死，以便用户在面板或 /agy transport acp 中手动切换并持久化。
+                // 由 DSHT 精确 lineage 接管压缩与历史变更解绑，关闭 dsh-agy-link 启发式 detectCompaction 假阳性。
+                env.put("DSH_AGY_DISABLE_COMPACTION", "1");
             }
         }
         String proxy = systemProxy();

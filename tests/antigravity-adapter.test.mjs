@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {
+  STORY_DENY_ALL_TOOLS_SETTINGS,
+  STORY_SOFT_TOOL_CONSTRAINT,
   createAntigravityAdapterState,
   detectAgyForwardSystemPrompt,
+  inspectAntigravityConfig,
   projectAntigravityRequest,
+  syncAntigravityOverrides,
 } from '../tavern-plugin/lib/domain/antigravity-request-adapter.js'
+import { applyTavernSettingsPatch, presentTavernSettings } from '../tavern-plugin/lib/domain/tavern-settings.js'
 import { createModelCalls } from '../tavern-plugin/lib/domain/model-calls.js'
 import { registerModelStreamHooks } from '../tavern-plugin/lib/hooks/model-stream.js'
 
@@ -289,15 +294,16 @@ test('TavernService no longer hard-locks DSH_AGY_TRANSPORT env and cleans linger
   assert.match(java, /static boolean isLingeringServerCommand\(String cmd\)[\s\S]*cmd\.contains\("libagy_bin\.so"\)/)
 })
 
-test('stage-payload.sh patches dsh-agy-link cordis.patch.yml with overridable defaults idempotently', () => {
+test('stage-payload.sh patches dsh-agy-link cordis.patch.yml and dist/index.js idempotently', () => {
   const stageScript = readFileSync(new URL('../android/native/stage-payload.sh', import.meta.url), 'utf8')
-  const match = stageScript.match(/python3 - "\$P\/package\.json" "\$P\/node_modules\/dsh-agy-link\/package\.json" "\$P\/node_modules\/dsh-agy-link\/cordis\.patch\.yml" <<'PY'\n([\s\S]*?)\nPY/)
+  const match = stageScript.match(/python3 - "\$P\/package\.json" "\$P\/node_modules\/dsh-agy-link\/package\.json" "\$P\/node_modules\/dsh-agy-link\/cordis\.patch\.yml" "\$P\/node_modules\/dsh-agy-link\/dist\/index\.js" <<'PY'\n([\s\S]*?)\nPY/)
   assert.ok(match, 'expected inline python patch block in stage-payload.sh')
   const dir = mkdtempSync(join(tmpdir(), 'stage-agy-yml-'))
   try {
     const profilePkg = join(dir, 'profile-package.json')
     const agyPkg = join(dir, 'agy-package.json')
     const patchYml = join(dir, 'cordis.patch.yml')
+    const distIndex = join(dir, 'index.js')
     writeFileSync(profilePkg, JSON.stringify({ dependencies: {}, dsh: { profile: { bundles: [] } } }))
     writeFileSync(agyPkg, JSON.stringify({ version: '0.6.153', dsh: { client: { inject: ['slots', 'locale'] } } }))
     writeFileSync(patchYml, [
@@ -309,9 +315,13 @@ test('stage-payload.sh patches dsh-agy-link cordis.patch.yml with overridable de
       '        permissionMode: !!js "process.env.DSH_AGY_MODE ?? \'skip\'"',
       '',
     ].join('\n'))
+    writeFileSync(distIndex, [
+      'constructor(e){this.opts=e,this.maxProcesses=e.maxProcesses??4,this.maxScopedProcesses=e.maxScopedProcesses??Math.max(4,this.maxProcesses)}',
+      'function ub(e,t){let n=lb(t);if(e.lastCompactionKey!==void 0&&n.key!==void 0&&e.lastCompactionKey!==n.key)return!0;return!1}',
+    ].join('\n'))
 
     for (let run = 0; run < 2; run += 1) {
-      const res = spawnSync('python3', ['-c', match[1], profilePkg, agyPkg, patchYml], { encoding: 'utf8' })
+      const res = spawnSync('python3', ['-c', match[1], profilePkg, agyPkg, patchYml, distIndex], { encoding: 'utf8' })
       assert.equal(res.status, 0, res.stderr)
     }
     const yml = readFileSync(patchYml, 'utf8')
@@ -319,11 +329,250 @@ test('stage-payload.sh patches dsh-agy-link cordis.patch.yml with overridable de
     assert.match(yml, /^        autoWarmup: false$/m)
     assert.match(yml, /^        forwardSystemPrompt: true$/m)
     assert.match(yml, /^        mcpBridge: true$/m)
+    assert.match(yml, /^        cloakSystemPrompt: false$/m)
+    assert.match(yml, /^        autoCompactOverride: '100%'$/m)
     assert.equal((yml.match(/^\s*transport:/gm) || []).length, 1, 'idempotent across repeated runs')
     assert.match(yml, /!!js "process\.env\.DSH_AGY_ENABLED/)
+
+    const js = readFileSync(distIndex, 'utf8')
+    assert.match(js, /DSH_AGY_ACP_MAX_PROCESSES\|\|1/)
+    assert.match(js, /if\(process\.env\.DSH_AGY_DISABLE_COMPACTION==="1"\)return!1;let n=lb\(t\)/)
+    assert.equal((js.match(/DSH_AGY_DISABLE_COMPACTION/g) || []).length, 1, 'dist patch is idempotent')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('pure-story 3-mode tool guard applies only when tools are empty on a tavern game', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-guard-'))
+  try {
+    const isoDir = join(dir, 'agy-story-workspace')
+    const baseReq = {
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-guard',
+      system: 'Persona',
+      tools: [],
+      messages: [msg('user', 'hi')],
+    }
+
+    const deny = projectAntigravityRequest(baseReq, null, {
+      isTavernGame: true,
+      storyToolGuard: 'deny-settings',
+    })
+    assert.deepEqual(deny.agySettings, STORY_DENY_ALL_TOOLS_SETTINGS)
+    assert.equal(deny.agySandbox, undefined)
+    assert.ok(deny.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
+
+    const sandbox = projectAntigravityRequest(baseReq, null, {
+      isTavernGame: true,
+      storyToolGuard: 'soft-sandbox',
+    })
+    assert.equal(sandbox.agySandbox, true)
+    assert.equal(sandbox.agySettings, undefined)
+    assert.ok(sandbox.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
+
+    const isolated = projectAntigravityRequest(baseReq, null, {
+      isTavernGame: true,
+      storyToolGuard: 'isolated-workspace',
+      isolatedWorkspaceDir: isoDir,
+    })
+    assert.equal(existsSync(isoDir), true)
+    assert.equal(isolated.agySettings, undefined)
+    assert.equal(isolated.agySandbox, undefined)
+    assert.ok(isolated.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
+
+    // When tools are present (tool mode), pure-story guard must NOT deny tools
+    const withTools = projectAntigravityRequest({
+      ...baseReq,
+      tools: [{ name: 'submit_story', description: 'submit' }],
+    }, null, {
+      isTavernGame: true,
+      storyToolGuard: 'deny-settings',
+    })
+    assert.equal(withTools.agySettings, undefined)
+    assert.equal(withTools.system.includes(STORY_SOFT_TOOL_CONSTRAINT), false)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('separates static vs volatile role:system sections so options.system stays stable across turns', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const makeReq = (dynamicNote) => ({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-split',
+    system: '',
+    messages: [
+      msg('system', 'Static Persona', {
+        kind: 'plugin:dsh-tavern',
+        form: 'snapshot',
+        sections: [{ name: 'tavern:dsh-system', text: 'Static Persona' }],
+      }),
+      msg('system', dynamicNote, {
+        kind: 'plugin:dsh-tavern',
+        form: 'snapshot',
+        sections: [{ name: 'tavern:runtime-preset-middle', text: dynamicNote }],
+      }),
+      msg('user', 'Next action', { kind: 'user' }),
+    ],
+  })
+
+  const r1 = projectAntigravityRequest(makeReq('Turn 1 Time: 08:00'), state)
+  const r2 = projectAntigravityRequest(makeReq('Turn 2 Time: 09:30'), state)
+  assert.equal(r1.system, 'Static Persona')
+  assert.equal(r2.system, 'Static Persona', 'static system stays identical despite volatile macro changes')
+  assert.match(r1.messages[0].content[0].text, /Turn 1 Time: 08:00/)
+  assert.match(r2.messages[0].content[0].text, /Turn 2 Time: 09:30/)
+})
+
+test('persists lineage across restarts and prunes stale older agy sessions.json bindings', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-lineage-persist-'))
+  try {
+    const lineageFile = join(dir, 'antigravity-lineage.json')
+    const agyDir = join(dir, 'agy-link')
+    mkdirSync(agyDir, { recursive: true })
+    const sessionsFile = join(agyDir, 'sessions.json')
+    writeFileSync(sessionsFile, JSON.stringify({
+      'story-p': { conversationId: 'conv-0' },
+      'story-p:acc1': { conversationId: 'conv-0-acc1' },
+      'other-session': { conversationId: 'conv-other' },
+    }))
+
+    const state1 = createAntigravityAdapterState({
+      isForwardSystemPromptEnabled: () => true,
+      lineageFile,
+      dshHome: dir,
+    })
+    const first = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-p',
+      system: 'Persona',
+      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
+    }, state1, { dshHome: dir })
+    assert.equal(first.sessionId, 'story-p')
+    assert.equal(existsSync(lineageFile), true)
+
+    // Simulate process restart: hydrate fresh state from disk and immediately regenerate Turn 1
+    const state2 = createAntigravityAdapterState({
+      isForwardSystemPromptEnabled: () => true,
+      lineageFile,
+      dshHome: dir,
+    })
+    const afterRestartRegen = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-p',
+      system: 'Persona',
+      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
+    }, state2, { dshHome: dir })
+    assert.equal(afterRestartRegen.sessionId, 'story-p:agy-g1')
+
+    const pruned = JSON.parse(readFileSync(sessionsFile, 'utf8'))
+    assert.equal('story-p' in pruned, false, 'stale base binding pruned')
+    assert.equal('story-p:acc1' in pruned, false, 'stale account binding pruned')
+    assert.equal(pruned['other-session'].conversationId, 'conv-other', 'unrelated session untouched')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('trailing assistant message (continue/prefill) appends continuation cue instead of repeating previous user input', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const adapted = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-cont',
+    system: 'Persona',
+    messages: [
+      msg('user', 'Describe the tavern.'),
+      msg('assistant', 'The wooden door creaked open, revealing'),
+    ],
+  }, state)
+  assert.equal(adapted.messages.length, 3)
+  assert.equal(adapted.messages[2].role, 'user')
+  assert.deepEqual(adapted.messages[2].source, { kind: 'user' })
+  assert.match(adapted.messages[2].content[0].text, /续写请求/)
+  assert.match(adapted.messages[2].content[0].text, /wooden door creaked open/)
+})
+
+test('inspectAntigravityConfig and syncAntigravityOverrides diagnose and fix dsh-agy-link settings safely', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-diag-'))
+  try {
+    const isoDir = join(dir, 'agy-story-workspace')
+    mkdirSync(join(dir, 'agy-link'), { recursive: true })
+    const before = inspectAntigravityConfig({
+      dshHome: dir,
+      host: 'desktop',
+      storyToolGuard: 'isolated-workspace',
+      isolatedWorkspaceDir: isoDir,
+      disableCompaction: true,
+    })
+    assert.equal(before.installed, true)
+    assert.equal(before.needsRecommendedFix, true)
+    const codes = before.warnings.map(w => w.code)
+    assert.ok(codes.includes('forwardSystemPrompt'))
+    assert.ok(codes.includes('mcpBridge'))
+    assert.ok(codes.includes('cloakSystemPrompt'))
+    assert.ok(codes.includes('autoCompactOverride'))
+    assert.ok(codes.includes('workspaceRoot'))
+
+    const synced = syncAntigravityOverrides({
+      dshHome: dir,
+      storyToolGuard: 'isolated-workspace',
+      isolatedWorkspaceDir: isoDir,
+      disableCompaction: true,
+      forceRecommended: true,
+    })
+    assert.equal(synced.changed, true)
+    assert.equal(synced.overrides.workspaceRoot, isoDir)
+    assert.equal(synced.overrides.autoCompactOverride, '100%')
+    assert.equal(synced.overrides.forwardSystemPrompt, true)
+    assert.equal(synced.overrides.mcpBridge, true)
+    assert.equal(synced.overrides.allowAuxiliary, true)
+    assert.equal(synced.overrides.cloakSystemPrompt, false)
+
+    const after = inspectAntigravityConfig({
+      dshHome: dir,
+      host: 'desktop',
+      storyToolGuard: 'isolated-workspace',
+      isolatedWorkspaceDir: isoDir,
+      disableCompaction: true,
+    })
+    assert.equal(after.warnings.length, 0)
+    assert.equal(after.needsRecommendedFix, false)
+
+    // Switching away from isolated-workspace clears Tavern's workspaceRoot without clobbering custom ones
+    const cleared = syncAntigravityOverrides({
+      dshHome: dir,
+      storyToolGuard: 'deny-settings',
+      isolatedWorkspaceDir: isoDir,
+      disableCompaction: false,
+    })
+    assert.equal(cleared.overrides.workspaceRoot, '')
+    assert.equal(cleared.overrides.autoCompactOverride, '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tavern-settings validates and presents antigravityStoryToolGuard and antigravityDisableCompaction', () => {
+  const defaults = presentTavernSettings({}, {})
+  assert.equal(defaults.antigravityStoryToolGuard, 'isolated-workspace')
+  assert.equal(defaults.antigravityDisableCompaction, true)
+
+  const patched = applyTavernSettingsPatch({}, {
+    antigravityStoryToolGuard: 'deny-settings',
+    antigravityDisableCompaction: false,
+  })
+  const presented = presentTavernSettings(patched, {})
+  assert.equal(presented.antigravityStoryToolGuard, 'deny-settings')
+  assert.equal(presented.antigravityDisableCompaction, false)
+
+  assert.throws(() => applyTavernSettingsPatch({}, { antigravityStoryToolGuard: 'invalid-mode' }))
+  assert.throws(() => applyTavernSettingsPatch({}, { antigravityDisableCompaction: 'yes' }))
 })
 
 test('registerModelStreamHooks adapts antigravity streams without recursion and records request log once', async () => {
@@ -421,7 +670,7 @@ test('registerModelStreamHooks adapts antigravity streams without recursion and 
   assert.equal(logged.length, 1, 'modelRequestLog recorded exactly once on original session')
   assert.equal(downstream.length, 1)
   assert.equal(downstream[0].sessionId, 'story-1')
-  assert.equal(downstream[0].system, 'Card Persona')
+  assert.equal(downstream[0].system, `Card Persona\n\n${STORY_SOFT_TOOL_CONSTRAINT}`)
   assert.equal(downstream[0].messages.length, 2)
   assert.deepEqual(downstream[0].messages[1].source, { kind: 'user' })
   assert.match(downstream[0].messages[1].content[0].text, /Worldbook Entry/)
