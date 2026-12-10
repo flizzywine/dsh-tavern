@@ -373,6 +373,7 @@
 			// Vue template or Tailwind utility class) never evaluates the ~860KB vendor runtime.
 			// Opening previews and preparation runtimes keep the full dependency set.
 			const messageRuntime = !input || !input.helperContext || input.openingPreview || tavernFrameUsesHelperRuntime(html);
+			const frameHasScript = !input || !input.helperContext || Boolean(input.openingPreview) || /<script\b|\son[a-z]+\s*=/i.test(html);
 			const characterShim = input?.trustedCardMode && input.helperContext?.characterResourceAccess && /\b(?:getCharData|SillyTavern)\b/.test(html)
 				? '<script data-dsh-tavern-frame-card>(' + sources.frameCardData + ')(' + sources.resourceReader + ',' + sources.trustedHostFacade + ');<\/script>' : '';
 			// A frame its host sizes (a stage card page fills its sheet) keeps the page's own root height and needs no height:
@@ -435,9 +436,10 @@
 				+ (input && input.openingPreview ? '<script data-dsh-tavern-opening-preview>(function(){const install=()=>(' + installOpeningPreviewBridge.toString() + ')(' + token + ',' + JSON.stringify(input.openingPreview).replace(/</g, '\\u003c') + ');if(window.__dshTavernHelperReady)window.__dshTavernHelperReady.then(install);else install();})();<\/script>' : '')
 				+ (preparationRuntime && input.trustedCardMode === true ? '<script data-dsh-tavern-opening-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,10);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
 				// Viewers without the execution lease still receive live variables. Legacy
-				// status panels read parent.Mvu; expose their Helper API below the executor.
-				+ (!preparationRuntime && input && input.helperContext && input.persistent === true && input.trustedCardMode === true ? '<script data-dsh-tavern-status-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,-0.5,["Mvu"]);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
-				+ fontRuntime + '<script data-dsh-fork-hscroll>(' + installHScroll.toString() + ')(window,"bubble");<\/script>' + '</head><body class="no-blur">' + (input && input.helperContext ? '<script data-dsh-tavern-legacy-composer>const createTavernFrameLifecycle=' + createTavernFrameLifecycle.toString() + ';(' + installLegacyTavernComposer.toString() + ')();<\/script>' : '') + (preparationRuntime ? preparationRuntime.body : '') + frameHtml + sizingRuntime + layoutNormalizer + (input && input.persistent ? "" : textColorRuntime) + zoomFrameReporter(reporter) + '<script data-dsh-tavern-touch>(' + installTavernFrameTouch.toString() + ')(' + token + ',' + scrollTavernTouchChain.toString() + ');<\/script>' + readyReporter + '</body></html>';
+				// message/status frames read parent.TavernHelper / parent.Mvu / parent.SillyTavern;
+				// expose their Helper API below the shared script executor (-0.5 < 0).
+				+ (!preparationRuntime && input && input.helperContext && (messageRuntime || input.persistent === true) && input.trustedCardMode === true ? '<script data-dsh-tavern-status-host>(function(){const release=(' + installTavernTrustedHostFacade.toString() + ')(window.parent,window,-0.5,["SillyTavern","TavernHelper","Mvu"]);window.addEventListener("pagehide",release,{once:true});window.addEventListener("unload",release,{once:true});})();<\/script>' : '')
+				+ fontRuntime + '<script data-dsh-fork-hscroll>(' + installHScroll.toString() + ')(window,"bubble");<\/script>' + '</head><body class="no-blur">' + (input && input.helperContext && frameHasScript ? '<script data-dsh-tavern-legacy-composer>const createTavernFrameLifecycle=' + createTavernFrameLifecycle.toString() + ';(' + installLegacyTavernComposer.toString() + ')();<\/script>' : '') + (preparationRuntime ? preparationRuntime.body : '') + frameHtml + sizingRuntime + layoutNormalizer + (input && input.persistent ? "" : textColorRuntime) + zoomFrameReporter(reporter) + '<script data-dsh-tavern-touch>(' + installTavernFrameTouch.toString() + ')(' + token + ',' + scrollTavernTouchChain.toString() + ');<\/script>' + readyReporter + '</body></html>';
 		}
 
         function startTavernHelperLoader(source) {

@@ -1943,6 +1943,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installOpeningHostComposer = installOpeningHostComposer;
         exports.installFrameHostComposer = installFrameHostComposer;
         exports.createTavernComposerWindow = createTavernComposerWindow;
+        exports.installTavernModuleBlobScope = installTavernModuleBlobScope;
         exports.parseTavernInlineFragment = parseTavernInlineFragment;
         exports.TavernInlineFragment = TavernInlineFragment;
         exports.bindTavernFontZoom = bindTavernFontZoom;

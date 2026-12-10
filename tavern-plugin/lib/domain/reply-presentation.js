@@ -1,5 +1,5 @@
 import { stripBubbleCodeQuote } from '../../src/client/bubble-line.cjs'
-import { mayHaveLegacyTemplateDamage, repairLegacyTemplateDisplay } from './legacy-template-display-repair.js'
+import { mayHaveDroppedLeadingStyle, mayHaveLegacyTemplateDamage, repairLegacyTemplateDisplay, restoreDroppedLeadingStyles } from './legacy-template-display-repair.js'
 import { projectDisplayParts } from './display-source.js'
 export { editableReplyParts, projectDisplayParts, hasHtmlCodeBlock, displayModeOf } from './display-source.js'
 import { visibleTemplateDisplay, annotateTemplateStatusParts } from './template-variable-display.js'
@@ -223,15 +223,18 @@ export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(2, 1)
       if (validDisplay && !ordinaryDisplay
         && !isDegenerateTemplateDisplay(templateDisplay.html, sourceText, options)) {
         let repaired = templateDisplay
-        if (mayHaveLegacyTemplateDamage(templateDisplay)) {
-          // Historical recovery needs proof of an author's original script, not
+        const needsLegacyRepair = mayHaveLegacyTemplateDamage(templateDisplay)
+        const needsStyleRestore = mayHaveDroppedLeadingStyle(templateDisplay, options.regexScripts, sourceText)
+        if (needsLegacyRepair || needsStyleRestore) {
+          // Historical recovery needs proof of an author's original script/style, not
           // a replay of every current display rewrite. Test source and each rich
           // renderer independently; unmatched/changed implementations stay frozen.
           const richRules = (options.regexScripts || []).filter(rule => /<(?:script|style)\b/i.test(str(rule.replaceString)))
           for (const rules of [[], ...richRules.map(rule => [rule])]) {
             const recoveryOptions = {...options, regexScripts:rules}
             const candidate = projectCached(sourceText, projectionText, recoveryOptions, signatureOf(recoveryOptions))
-            repaired = repairLegacyTemplateDisplay(repaired, candidate)
+            if (needsLegacyRepair) repaired = repairLegacyTemplateDisplay(repaired, candidate)
+            if (needsStyleRestore) repaired = restoreDroppedLeadingStyles(repaired, candidate)
           }
         }
         const visible = visibleTemplateDisplay(repaired)

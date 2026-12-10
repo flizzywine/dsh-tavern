@@ -3149,7 +3149,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, report, reusePlan, instruction = '', trial = null, automaticTurn = false, useTavernBackground = false, runAgent }, task) {
+    async function runPlanMessage({ text, paragraphs, messageId, turn, textVersion, count, sessionId, manual, force, smartSelection, imageGeneration = true, characterUpdates = false, historySnapshot, previousText, signal, onPlan, reserveMount, releaseMount, report, reusePlan, instruction = '', trial = null, automaticTurn = false, useTavernBackground = false, runAgent }, task) {
       if (!config.imageEnabled) throw new Error('生图插件已关闭')
       let cfg = trial?.config ?? config
       if (!trial && imageGeneration) {
@@ -3559,6 +3559,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       const seenPrompts = new Set()
       let submitChain = Promise.resolve()
       let submitError = null
+      let mountError = null
+      const mountWarnings = []
       let reserved = 0
       let streamed = ''
       let streamDecision = ''
@@ -3710,18 +3712,43 @@ function createRuntime(ctx, overrides, logger, deps) {
             }
             task.controller.signal.throwIfAborted()
             const shotStyle = storyAssets?.knownStyle(image.drawing?.call.styleId)
-            const job = await startJob({
-              tag: normalizedTag, ...(shotStyle && { tryoutStyle: shotStyle }),
-              drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
-              negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
-              size: image.size, key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
-            }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
+            const draftItem = { ...image, ...drawing }
+            let reservedMount = null
+            if (typeof reserveMount === 'function') {
+              const existingJob = key ? findJob(key) : null
+              const reusableJobId = existingJob && ['pending', 'running', 'done'].includes(existingJob.state) ? existingJob.id : ''
+              try {
+                reservedMount = await reserveMount({ ...draftItem, ...(reusableJobId && { existingJobId: reusableJobId }) })
+              } catch (error) {
+                if (task.controller.signal.aborted) throw error
+                mountError ||= error
+                const reason = errText(error).slice(0, 200)
+                if (reason && !mountWarnings.includes(reason)) mountWarnings.push(reason)
+                if (reason) heldBack.push(reason)
+                return
+              }
+            }
+            let job
+            try {
+              task.controller.signal.throwIfAborted()
+              job = await startJob({
+                tag: normalizedTag, ...(shotStyle && { tryoutStyle: shotStyle }),
+                drawImage: Boolean(drawing), rawTag: drawing ? normalizedTag : groundedScene, plannerInput,
+                negative: image.negative || '', characters, subjects: pictureSubjects, generationMode: plannedJobMode,
+                size: image.size, key, sessionId, turn, textVersion, characterSnapshot: visualSnapshot,
+              }, { label: 'agent 规划', signal: task.controller.signal, jobConfig: planningJobConfig, jobDefinitions: selected.length ? pictureScope : undefined, plannedScene: true, diagTrace: traceId ? { traceId, imageIndex } : null })
+            } catch (error) {
+              if (reservedMount && typeof releaseMount === 'function') {
+                try { await releaseMount(reservedMount) } catch {}
+              }
+              throw error
+            }
             if (traceId) diag.record(traceId, 'image-job', { jobId: job.id, status: job.status }, { imageIndex })
             // startJob 返回的是 publicJob，size 已经是 "896x1152" 这样的文字。
-            const item = { ...image, ...drawing, jobId: job.id, status: job.status, sizeText: sizeLabel(job.size) }
+            const item = { ...draftItem, jobId: job.id, status: job.status, sizeText: sizeLabel(job.size) }
             plans.push(item)
             task.jobIds.push(job.id)
-            onPlan?.(item)
+            onPlan?.(item, reservedMount)
             task.controller.signal.throwIfAborted()
           }
           const runPicture = () => submitPicture().catch(error => { submitError ||= error }).finally(() => { reserved-- })
@@ -3837,7 +3864,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       const nativeSupplement = nativePlanner && supplementTools
       const supplementLimit = nativeSupplement ? Math.ceil(want / MAX_NATIVE_DRAW_BATCH) : 1
       for (let batch = 0; batch < supplementLimit && imageGeneration && !skipped && plans.length && plans.length < want
-        && !failure && !result.failure && !submissionStopped && !submitError && !task.controller.signal.aborted; batch++) {
+        && !failure && !result.failure && !submissionStopped && !submitError && !mountError && !task.controller.signal.aborted; batch++) {
         const previousCount = plans.length
         const needed = want - plans.length
         const existing = plans.map(({ after, mount, title, prompts }) => ({ after, mount, title, prompts }))
@@ -3883,6 +3910,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         diag.end(traceId)
         throw error
       }
+      if (imageGeneration && !skipped && !plans.length && mountError) failure ||= mountError
       if (imageGeneration && !skipped && !plans.length && missingMounts.size) failure ||= new Error('规划给的挂载句在正文里都找不到（例如「' + [...missingMounts][0] + '」），没有画图；可以重新配图')
       if (imageGeneration && !skipped && !plans.length) failure ||= new Error(heldBack[0] || (toolPlanning && !hasLegacyImage
         ? '规划模型没有调用 draw_image。请检查规划模型是否支持工具调用。' : '模型没有返回可用的 <image> 块'))
@@ -3896,7 +3924,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         + (result.usage ? '（token ' + result.usage.inputTokens + '+' + result.usage.outputTokens + '）' : ''))
 
       const characterSnapshot = characterUpdates ? visualSnapshot : null
-      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(shortfall || heldBack.length || missingMounts.size), ...(imageGeneration && { requestedCount: want }), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, plannerSystemKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
+      const plan = { messageId: String(messageId ?? ''), turn, partial: Boolean(shortfall || heldBack.length || missingMounts.size), ...(imageGeneration && { requestedCount: want }), generationMode: planningGenerationMode, promptMode: plannerMode, plannerStrategy, ...(agentLayout && { agentLayout, agentLayoutKey }), ...(storyResolution && { storyResolution }), templateKey, plannerSystemKey, at: Date.now(), plans, skipped, reason: toolPlanning && skipped ? skipReason : parsed.reason, characterSnapshot, historyWarning, ...(mountWarnings.length && { mountWarnings }), raw: plans.length ? '' : String(result.text || streamed).slice(0, 4000), card: card?.name ?? null }
       const warnings = characterWarnings()
       if (warnings.length) plan.characterWarnings = warnings
       if (failure) plan.error = String(failure?.message ?? failure)
