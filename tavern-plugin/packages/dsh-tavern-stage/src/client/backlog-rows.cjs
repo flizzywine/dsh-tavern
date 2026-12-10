@@ -43,8 +43,16 @@ function galBacklogWindow(offsets, scrollTop, height, overscan, kept) {
     return { start: Math.max(0, first - overscan), end: Math.min(count, last + 1 + overscan) };
 }
 
-function gameHistoryEntries(turn, pages, page) {
-    return pages.flatMap((row, i) => row.pending ? [] : [currentHistoryEntry(row, turn, i, page)]);
+function gameHistoryEntries(turn, pages, page, revealed) {
+    const entries = pages.flatMap((row, i) => row.pending ? [] : [currentHistoryEntry(row, turn, i, page)]);
+    if (!revealed) return entries;
+    const remaining = new Map(entries.map(row => [row.lineId, row]));
+    const ordered = revealed.map(row => {
+        const existing = remaining.get(row.id);
+        if (existing) { remaining.delete(row.id); return existing; }
+        return {type:'page', kind:'line', key:'reveal:'+row.id, name:row.name, text:row.text, tag:row.tag, historyOnly:true};
+    });
+    return [...ordered, ...remaining.values()];
 }
 
 function currentHistoryEntry(row, turn, i, page) {
