@@ -1530,6 +1530,10 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
 .fork-gal-stage .fork-gal-backlog-clip:hover { background: var(--gal-ui-hover); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-clip.is-on { background: var(--gal-ui-active); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-clip:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
+.fork-gal-stage .fork-gal-backlog-hidden-info { position: absolute; inset-inline-end: 44px; inset-block-start: 0; z-index: 2; min-height: 36px; padding-inline: 8px; border: 0; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; cursor: pointer; }
+.fork-gal-stage .fork-gal-backlog-hidden-info:hover { background: var(--gal-ui-hover); color: var(--bl-accent); }
+.fork-gal-stage .fork-gal-backlog-hidden-info[aria-pressed="true"] { background: var(--gal-ui-active); color: var(--bl-accent); }
+.fork-gal-stage .fork-gal-backlog-hidden-info:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
 /* The band: one accent-tinted plate behind the selected rows (positioned by gal-backlog.js), the rows' own hover
    and 「回到这里」 hint give way to picking. The list keeps room under its last row for the floating bar. */
 .fork-gal-backlog-col { position: relative; }

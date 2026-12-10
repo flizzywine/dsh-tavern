@@ -98,7 +98,7 @@ test('game history includes all committed lines; story borrows still show only t
     const host=document.createElement('div');document.body.appendChild(host)
     const root=createRoot(host),jumps=[]
     try{
-      const render=game=>act(async()=>root.render(React.createElement(backlog.Backlog,{lease:true,game,sessionId:'s1',turn:7,textIndex:new Map(),pages:view().pages,page:view().page,inputs:{7:'玩家输入'},config,
+      const render=(game,history)=>act(async()=>root.render(React.createElement(backlog.Backlog,{lease:true,game,history,sessionId:'s1',turn:7,textIndex:new Map(),pages:view().pages,page:view().page,inputs:{7:'玩家输入'},config,
         colorOf:()=>'',avatarOf:()=>null,nameOf:alias=>bubbleCharacter(config,alias)?.name||'',onJump:(...args)=>jumps.push(args),onClose(){}})))
       await render(true)
       const text=host.textContent
@@ -108,8 +108,27 @@ test('game history includes all committed lines; story borrows still show only t
       assert.equal(host.querySelector('.fork-gal-backlog-turn'),null)
       await act(async()=>[...host.querySelectorAll('.fork-gal-backlog-row')].at(-1).click())
       assert.equal(jumps[0][0],2,'an unread committed line is jumpable')
-      await render(false)
-      assert.doesNotMatch(host.textContent,/夜色渐深/,'unread story borrow lines are not shown')
+      const toggle=()=>host.querySelector('.fork-gal-backlog-hidden-info')
+      assert.equal(toggle(),null)
+      const review={key:'match-1',rows:[{id:'role-1',name:'小夜',text:'身份：狼人'},{id:'L1'},{id:'private-1',name:'小夜',text:'选择了空守'},{id:'L2'},{id:'L3'}]}
+      await render(true,review)
+      assert.equal(toggle().getAttribute('aria-pressed'),'true')
+      assert.equal([...host.querySelectorAll('.fork-gal-backlog-row')].filter(row=>row.textContent.includes('我先说。')).length,1)
+      assert.match(host.textContent,/身份：狼人.*我先说。.*选择了空守.*谁在说话？/)
+      const secret=[...host.querySelectorAll('.fork-gal-backlog-row')].find(row=>row.textContent.includes('空守'))
+      await act(async()=>secret.click())
+      assert.equal(jumps.length,1,'history-only rows cannot navigate the stage')
+      await act(async()=>toggle().click())
+      assert.equal(toggle().getAttribute('aria-pressed'),'false')
+      assert.doesNotMatch(host.textContent,/身份：狼人|空守/)
+      assert.match(host.textContent,/夜色渐深/)
+      await render(true,{...review,key:'match-2'})
+      assert.equal(toggle().getAttribute('aria-pressed'),'true')
+      await render(true)
+      assert.equal(toggle(),null,'rewinding out of a finished match removes the toggle')
+      assert.doesNotMatch(host.textContent,/身份：狼人|空守/)
+      await render(false,review)
+      assert.doesNotMatch(host.textContent,/夜色渐深|身份：狼人/,'story borrows cannot show game review rows')
     }finally{act(()=>root.unmount());[backlog,backlogVoice,backlogPaging,backlogHistory].forEach(module=>module.dispose())}
   })
 })

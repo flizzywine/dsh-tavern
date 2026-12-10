@@ -34,6 +34,10 @@ function GalBacklog(props) {
     const openedAt = React.useRef(Date.now());
     const movedAt = React.useRef(0);
     const [, redraw] = React.useState(0);
+    const [hiddenReview, setHiddenReview] = React.useState(null);
+    const review = props.game ? props.history : null;
+    const showReview = review && hiddenReview !== review.key;
+    const reviewRows = showReview ? review.rows : null;
     React.useEffect(() => voicePlayer.subscribe(() => {if(!disposed)redraw(n => n + 1);}), []);
     const inputs = props.inputs || {};
     const modHistory = stageViews.backlogHistory.useHistory(props.sessionId);
@@ -60,7 +64,7 @@ function GalBacklog(props) {
     }
     const entries = React.useMemo(() => {
         // A game publishes its own visible log. Reading position only highlights the current line.
-        if (props.game) return stageViews.backlogRows.gameHistoryEntries(props.turn, props.pages, props.page);
+        if (props.game) return stageViews.backlogRows.gameHistoryEntries(props.turn, props.pages, props.page, reviewRows);
         // Story borrows and reader panels still hide unread lines.
         if (props.lease) return stageViews.backlogRows.stageHistoryEntries(null, props.turn, props.pages || [], props.page, {}).filter(entry => entry.type !== 'turn');
         const directions=new Map(markDirections);directions.set(props.turn,props.direction);
@@ -74,7 +78,7 @@ function GalBacklog(props) {
         });
         // A role the skin draws as none leaves no row (the overlay's round separators).
         return looks.roles.divider?.look === 'none' ? all.filter(entry => entry.type !== 'turn') : all;
-    }, [props.game, props.lease, props.textIndex, props.turn, props.pages, props.page, props.direction, inputs,modHistory,registry,lineKinds,markDirections,...modRows,looks]);
+    }, [props.game, reviewRows, props.lease, props.textIndex, props.turn, props.pages, props.page, props.direction, inputs,modHistory,registry,lineKinds,markDirections,...modRows,looks]);
     // the mods' text marks over the rows' words (features.cjs textMark, text-marks.cjs): a paragraph's marks are found in
     // its page rows joined, as the stage finds them. -> index -> {ranges, place}
     const textMarkRows = React.useMemo(() => {
@@ -414,7 +418,7 @@ function GalBacklog(props) {
         const color = line ? props.colorOf(speaker) : "";
         const avatar = line ? props.avatarOf(speaker, entry.mood) : "";
         const name = line ? entry.name || props.nameOf(speaker) || entry.alias : "";
-        const jump = true;
+        const jump = !entry.historyOnly;
         // A narration page's handle is the narrator's (null while it is silent on this card).
         // An earlier round's voice covers the row's marked words as the stage's does (speech.cjs covered).
         const marked = textMarkRows?.get(index), voiceOf = descriptor => props.voiceOf?.(marked?.ranges.length ? {...descriptor, cover:{text:entry.text, ranges:marked.ranges, place:marked.place}} : descriptor);
@@ -486,6 +490,8 @@ function GalBacklog(props) {
             // long press), as in every layout.
             clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-pressed": clip.on,
                 onClick: () => clip.on ? clip.close() : clip.open(props.turn) }, h(Icon, { name: "clip", size: 18 })) : null,
+            review ? h("button", { type: "button", className: "fork-gal-backlog-hidden-info", "aria-pressed": showReview,
+                onClick: () => setHiddenReview(showReview ? review.key : null) }, "隐藏信息") : null,
             h("button", { type: "button", className: "fork-gal-backlog-close", title: (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), onClick: props.onClose },
                 h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", "aria-hidden": true, focusable: "false" }, h("path", { d: "M7 7l10 10M17 7L7 17" }))),
             // Paging state of the earlier turns, over the top edge of the list (it never shifts the rows).
