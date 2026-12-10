@@ -1530,7 +1530,9 @@ body > div:has(> .bgm-host):is(:has(~ .fork-gal-mount), .fork-gal-mount ~ div) {
 .fork-gal-stage .fork-gal-backlog-clip:hover { background: var(--gal-ui-hover); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-clip.is-on { background: var(--gal-ui-active); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-clip:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
-.fork-gal-stage .fork-gal-backlog-hidden-info { position: absolute; inset-inline-end: 44px; inset-block-start: 0; z-index: 2; min-height: 36px; padding-inline: 8px; border: 0; border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); color: var(--gal-ui-ink-2); font-size: var(--fork-fs-meta); white-space: nowrap; cursor: pointer; }
+/* 隐藏信息: a round icon button in the title row, in the clip button's group (left of it; in its slot when there is no clip). */
+.fork-gal-stage .fork-gal-backlog-hidden-info { --bl-hi-shift: 0px; position: absolute; right: calc(42px + var(--bl-hi-shift)); bottom: 9px; z-index: 2; display: grid; place-items: center; box-sizing: border-box; width: 36px; height: 36px; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: var(--gal-ui-radius); background: transparent; box-shadow: none; color: var(--gal-ui-ink-2); cursor: pointer; transition: background .15s, color .15s; }
+.fork-gal-stage .fork-gal-backlog-clip + .fork-gal-backlog-hidden-info { --bl-hi-shift: 40px; }
 .fork-gal-stage .fork-gal-backlog-hidden-info:hover { background: var(--gal-ui-hover); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-hidden-info[aria-pressed="true"] { background: var(--gal-ui-active); color: var(--bl-accent); }
 .fork-gal-stage .fork-gal-backlog-hidden-info:focus-visible { outline: var(--gal-ui-focus); outline-offset: 1px; }
@@ -1650,6 +1652,7 @@ body:has(.fork-clip-format [aria-expanded="true"]) > .fork-inline-layer .fork-in
   .fork-gal-backlog.has-clip-bar .fork-gal-backlog-col { padding-bottom: 208px; }
   .fork-gal-backlog.has-clip-bar:has(.fork-clip-bar:not(.is-job)) .fork-gal-backlog-latest { bottom: calc(clamp(12px, 2.4vh, 24px) + 208px); }
   .fork-gal-stage .fork-gal-backlog-clip { right: 40px; }
+  .fork-gal-stage .fork-gal-backlog-hidden-info { right: calc(40px + var(--bl-hi-shift)); }
 }
 :root[data-dsh-motion="reduced"] .fork-clip-ring-fill, :root[data-dsh-motion="reduced"] .fork-clip-handle > i { transition: none; }
 .fork-director-rules { align-items: start; }
@@ -6084,6 +6087,11 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-clip:is(:hover, :focus-visible) { background: var(--art-bl-clip-focus) 0 0 / 100% 100% no-repeat; }
   .fork-gal-stage[data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-clip.is-on { background: var(--art-bl-clip-on) 0 0 / 100% 100% no-repeat; }
   .fork-gal-stage[data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-clip > svg { display: none; }
+  /* 隐藏信息 beside the skin's clip / close art: an icon disc (the skins draw no art for it), left of the clip. */
+  .fork-gal-stage[data-fk-skin-art-backlog~="close"]:not(.is-film) .fork-gal-backlog-hidden-info { right: auto; bottom: auto; left: calc(var(--gx) + var(--art-backlog-close-x) * var(--mu) - 44px - var(--bl-hi-shift)); top: calc(var(--gy) + var(--art-backlog-close-y) * var(--mu) + var(--art-backlog-close-h) * var(--mu) / 2 - 18px); }
+  .fork-gal-stage[data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-hidden-info { left: calc(var(--gx) + var(--art-bl-clip-x) * var(--mu) - var(--bl-hi-shift)); top: calc(var(--gy) + var(--art-bl-clip-y) * var(--mu) + var(--art-bl-clip-h) * var(--mu) / 2 - 18px); }
+  .fork-gal-stage[data-fk-skin-art-backlog~="noclip"]:not(.is-film) .fork-gal-backlog-clip + .fork-gal-backlog-hidden-info { --bl-hi-shift: 0px; }
+  .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-hidden-info { border-radius: 50%; background: var(--gal-ui-surface); box-shadow: 0 0 0 1px var(--gal-ui-line); }
   /* art.backlog.help: the ? tip's button as the skin's image at its own place (against the placed title, which is its box). */
   .fork-gal-stage[data-fk-skin-art-backlog~="help"][data-fk-skin-art-backlog~="title"]:not(.is-film) .fork-gal-backlog-title .fork-help-tip { position: static; }
   .fork-gal-stage[data-fk-skin-art-backlog~="help"][data-fk-skin-art-backlog~="title"]:not(.is-film) .fork-gal-backlog-title .fork-help-tip-button { position: absolute; z-index: 2; display: block; box-sizing: border-box; padding: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none; font-size: 0; color: transparent;
@@ -6304,6 +6312,7 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog-narrow][data-fk-skin-art-backlog~="close"]:not(.is-film) .fork-gal-backlog-close > svg { display: none; }
   .fork-gal-stage[data-fk-skin-art-backlog-narrow][data-fk-skin-art-backlog~="close"]:not(.is-film) .fork-gal-backlog-clip { position: absolute; right: calc(var(--art-backlog-close-w) * var(--mu)); top: max(0px, calc(var(--art-backlog-close-h) * var(--mu) / 2 - 18px)); }
   .fork-gal-stage[data-fk-skin-art-backlog-narrow][data-fk-skin-art-backlog~="noclip"]:not(.is-film) .fork-gal-backlog-clip { display: none; }
+  .fork-gal-stage[data-fk-skin-art-backlog-narrow][data-fk-skin-art-backlog~="close"]:not(.is-film) .fork-gal-backlog-hidden-info { left: auto; bottom: auto; right: calc(var(--art-backlog-close-w) * var(--mu) + var(--bl-hi-shift)); top: max(0px, calc(var(--art-backlog-close-h) * var(--mu) / 2 - 18px)); }
   .fork-gal-stage[data-fk-skin-art-backlog-narrow]:not(.is-film) .fork-gal-backlog-col { width: 100%; box-sizing: border-box; padding-left: 8px; padding-right: 8px; }
   .fork-gal-stage[data-fk-skin-art-backlog-narrow]:not(.is-film) .fork-gal-backlog-row { display: block; margin: 0 0 calc(var(--art-bl-gap) * var(--mu)); padding: calc(var(--art-bl-top) * var(--mu)) 0; border-radius: 0; box-shadow: none; }
   .fork-gal-stage[data-fk-skin-art-backlog-narrow][data-fk-skin-art-backlog-parts~="name"]:not(.is-film) .fork-gal-backlog-row.is-line { padding-top: calc((var(--art-bl-head) + var(--art-bl-top)) * var(--mu) + 6px); }

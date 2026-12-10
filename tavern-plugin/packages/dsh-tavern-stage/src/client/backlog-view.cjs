@@ -490,6 +490,7 @@ function GalBacklog(props) {
             // long press), as in every layout.
             clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-pressed": clip.on,
                 onClick: () => clip.on ? clip.close() : clip.open(props.turn) }, h(Icon, { name: "clip", size: 18 })) : null,
+            // The game's hidden information (roles, private choices) stays in the title row's round-button group, left of the export clip.
             review ? h("button", { type: "button", className: "fork-gal-backlog-hidden-info", "aria-pressed": showReview,
                 onClick: () => setHiddenReview(showReview ? review.key : null) }, "隐藏信息") : null,
             h("button", { type: "button", className: "fork-gal-backlog-close", title: (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), onClick: props.onClose },
