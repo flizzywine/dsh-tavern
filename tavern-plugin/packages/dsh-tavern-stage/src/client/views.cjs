@@ -28,7 +28,10 @@ function useGalOn(sessionId) {
     const active = React.useSyncExternalStore(galActive.subscribe, galActive.get);
     const data = useBubbles(sessionId, enabled && Boolean(sessionId));
     const available = !disposed && enabled && Boolean(data && data.cardPath && data.config && data.config.enabled);
-    return { available, on: available && active === sessionId, data };
+    // 舞台模式 in effect for this card (card-stage-settings.js effectiveCardStage, projected as config.stage.enabled): the one
+    // judgement of whether a game can borrow this stage. 对话气泡 alone (舞台模式 本卡关闭) lets the stage open, never lends it a game.
+    const leasable = available && Boolean(data.config.stage?.enabled);
+    return { available, leasable, on: available && active === sessionId, data };
 }
 // Mounted in the session shell; the stage covers the whole window (and the screen, when the
 // browser grants full screen). Leaving full screen opens the stage menu (Esc exits full screen first).
@@ -139,13 +142,13 @@ function boundaryType() {
     };
     return StageBoundary;
 }
-// 舞台借用: while this session's stage can show it (the stage loaded, the card's stage on), the stage is the consumer of its
+// 舞台借用: while this session's stage can show it (the stage loaded, the card's 舞台模式 in effect: useGalOn leasable), the stage is the consumer of its
 // lease, open or not, so a game played on the stage never falls back to its page view just because the player stepped out
 // to the chat; the chat's way back is the opening floor's 回到舞台 (GalStageOpeningEntry). Inside the boundary: a failed
 // stage detaches and the game keeps its page view.
 function StageStandby(props) {
     const state = useGalOn(props.sessionId);
-    React.useEffect(() => state.available ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.available]);
+    React.useEffect(() => state.leasable ? leases.attach(props.sessionId) : undefined, [props.sessionId, state.leasable]);
     return null;
 }
 function GalStageHost(props) {
