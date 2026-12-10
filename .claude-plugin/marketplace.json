@@ -1,0 +1,25 @@
+{
+  "name": "dsh-tavern",
+  "description": "Agent skills for developing and operating DSH Tavern",
+  "owner": {
+    "name": "flizzywine",
+    "url": "https://github.com/flizzywine"
+  },
+  "plugins": [
+    {
+      "name": "dsh-tavern",
+      "displayName": "DSH Tavern",
+      "source": "./plugins/dsh-tavern",
+      "description": "Skills for the dsh-tavern CLI, Tavern plugin APIs, stage mods, and repo contribute workflows.",
+      "category": "development",
+      "keywords": [
+        "dsh-tavern",
+        "sillytavern",
+        "dsh",
+        "agent-skills",
+        "cli",
+        "plugins"
+      ]
+    }
+  ]
+}
