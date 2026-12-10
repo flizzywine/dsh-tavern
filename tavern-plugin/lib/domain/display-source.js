@@ -3,7 +3,7 @@ import { fencedSegments } from './html-fenced-segments.js'
 
 function str(value) { return value == null ? '' : String(value) }
 
-const RAW_HTML_QUICK_RE = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:\s[^<>]*?)?>/i
+const RAW_HTML_QUICK_RE = /<!--[\s\S]*?-->|<\/?[a-z][\w:-]*(?:\s[^<>]*?)?\/?>/i
 const VOID_TAGS = new Set('area base br col embed hr img input link meta param source track wbr'.split(' '))
 const RAW_END_REGEXES = new Map(['script', 'style', 'textarea', 'title'].map(tag => [tag, new RegExp('</' + tag + '\\s*>', 'gi')]))
 
