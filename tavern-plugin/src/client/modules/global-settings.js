@@ -76,11 +76,11 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
 
     function TavernSettingsSection({ renderSlot }) {
         const askConfirm = useTavernConfirm();
-        const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, modelCatalog: [], modModelSlots: [], error: "" });
+        const [state, setState] = React.useState({ loading: true, busy: false, notice: "", settings: null, antigravityDiagnostics: null, modelCatalog: [], modModelSlots: [], error: "" });
         React.useEffect(function () {
             let active = true;
             rpc("getTavernSettings").then(function (result) {
-                if (active) setState({ loading: false, busy: false, notice: "", settings: result.settings, modModelSlots: result.modModelSlots || [], scoringCatalog: result.scoringCatalog || [], modelCatalog: Array.isArray(result.modelCatalog) ? result.modelCatalog : [], error: "" });
+                if (active) setState({ loading: false, busy: false, notice: "", settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics || null, modModelSlots: result.modModelSlots || [], scoringCatalog: result.scoringCatalog || [], modelCatalog: Array.isArray(result.modelCatalog) ? result.modelCatalog : [], error: "" });
             }, function (error) {
                 if (active) setState(function (current) { return Object.assign({}, current, { loading: false, busy: false, error: String(error && error.message || error) }); });
             });
@@ -88,7 +88,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
         }, []);
         React.useEffect(() => {
             let active=true;
-            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
+            const refresh=()=>rpc('getTavernSettings').then(result=>{if(active)setState(current=>({...current,modModelSlots:result.modModelSlots || [],settings:result.settings,antigravityDiagnostics:result.antigravityDiagnostics ?? current.antigravityDiagnostics}));},error=>{if(active)setState(current=>({...current,error:String(error.message || error)}));});
             window.addEventListener('dsh-tavern-mods-changed',refresh);
             return ()=>{active=false;window.removeEventListener('dsh-tavern-mods-changed',refresh);};
         },[]);
@@ -102,7 +102,16 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 } else if (name !== "defaultPlaySettings") {
                     notifySettingsChanged();
                 }
-                setState(current => ({ ...current, settings: result.settings, busy: false, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") }));
+                setState(current => ({ ...current, settings: result.settings, antigravityDiagnostics: result.antigravityDiagnostics ?? current.antigravityDiagnostics, busy: false, notice: (globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存") }));
+            } catch (err) { setState(current => ({ ...current, busy: false, error: String(err.message || err) })); }
+        }
+        async function applyAntigravityFix() {
+            if (state.loading || state.busy) return;
+            setState(current => ({ ...current, busy: true, error: "", notice: "", noticeGroup: "高级" }));
+            try {
+                const result = await rpc("applyAntigravityConfig", {});
+                notifySettingsChanged();
+                setState(current => ({ ...current, settings: result.settings || current.settings, antigravityDiagnostics: result.antigravityDiagnostics || null, busy: false, notice: "已同步 dsh-agy-link 推荐配置" }));
             } catch (err) { setState(current => ({ ...current, busy: false, error: String(err.message || err) })); }
         }
         async function saveSlot(modModelSelection) {
@@ -221,7 +230,16 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     sw("experimentalSqliteStorage", (globalThis.__dshTavernT?.("globalSettings.134e97c8") ?? "新存档使用新版格式"), (globalThis.__dshTavernT?.("globalSettings.ece445b1") ?? "默认开启。新版格式更快更省空间。旧版本 DSH Tavern 打不开新版存档。关闭后，新建存档使用原格式。用下一行的「全部转回」可恢复已有新版存档。"), true),
                     h(ConversationStorageConversion),
                     h(PromptTemplateSettingsEntry),
-                    h(ContextCompactionSettings)))
+                    h(ContextCompactionSettings),
+                    sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。同步把 dsh-agy-link 的 autoCompactOverride 调到 100%，并在每个酒馆对话轮关闭它按 8% lastSurfaceChars 判定的启发式自动压缩，避免压缩误伤酒馆上下文与缓存；压缩统一由酒馆按中文剧情格式执行（剧情压缩保留酒馆的压缩提示词并内联上下文）。", true, (n, v) => saveDefault(n, v, "高级")),
+                    state.antigravityDiagnostics?.installed && state.antigravityDiagnostics?.warnings?.length > 0 ? h(TavernSettingRow, {
+                        key: "antigravityDiagnostics",
+                        title: "dsh-agy-link 适配自检",
+                        help: "检测当前宿主下 dsh-agy-link 的 forwardSystemPrompt / mcpBridge / allowAuxiliary / cloakSystemPrompt / autoCompactOverride 配置是否与酒馆兼容。",
+                        note: state.antigravityDiagnostics.warnings.map(item => item.message).join("；"),
+                        noteTone: "warn"
+                    },
+                        h("button", { type: "button", className: "dsh-tavern-btn", disabled, onClick: applyAntigravityFix }, "一键同步推荐配置")) : null))
         );
     }
 

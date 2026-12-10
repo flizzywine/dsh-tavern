@@ -29,7 +29,7 @@ import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
 import { appendSessionEvent } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
-import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
+import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, sanitizeFallbackPlayMessages, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
 import { projectPriorWritingReferences, projectWithoutStyleReference } from './style-reference-request.js'
 import { STYLE_REFERENCE_TOOL_NAME } from './style-reference-protocol.cjs'
@@ -88,6 +88,35 @@ const CARD_PERSONA_SCOPE = '起始任务和 Skill 规定任务步骤、交付物
 export const CARD_REFERENCE_WORLDBOOK_LIMIT = 8000
 export const CARD_REFERENCE_SECTION_LIMIT = 8000
 export const TOOL_PROTOCOL_DIRECTIVE = Symbol.for('dsh-tavern.tool-protocol-directive')
+
+function projectToolsForAgentAdapter(tools, provider, { includeThink = false } = {}) {
+  if (str(provider).trim().toLowerCase() !== 'antigravity' || !Array.isArray(tools)) return tools
+  let changed = false
+  const next = tools.map(tool => {
+    if (!tool || tool.name !== STORY_SUBMIT_TOOL_NAME) return tool
+    const spec = buildStorySubmitWireSchema({ includeThink, thinkField: 'analysis' })
+    changed = true
+    return {
+      ...tool,
+      parameters: {
+        ...(tool.parameters && typeof tool.parameters === 'object' ? tool.parameters : {}),
+        type: 'object',
+        properties: spec.properties,
+        required: spec.required
+      }
+    }
+  })
+  return changed ? next : tools
+}
+
+function hostHandoffToolsFor(tools, storyOutputToolCall) {
+  if (!Array.isArray(tools) || tools.length === 0) return []
+  const names = new Set(tools.map(tool => str(tool?.name)).filter(Boolean))
+  const out = []
+  if (storyOutputToolCall === true && names.has(STORY_SUBMIT_TOOL_NAME)) out.push(STORY_SUBMIT_TOOL_NAME)
+  if (names.has(STORY_GENERATE_TOOL_NAME)) out.push(STORY_GENERATE_TOOL_NAME)
+  return out
+}
 
 export function toolProtocolDirectiveOf(request) {
   return request && typeof request === 'object' ? request[TOOL_PROTOCOL_DIRECTIVE] || null : null
@@ -533,6 +562,23 @@ export function createNativePlayOrchestrationStrategy(options) {
       } else if (str(prepared.text).trim() !== '') {
         agentMessages = agentMessages.concat([snapshotMessage(prepared.text)])
       }
+    } else if (play) {
+      const currentTurn = Math.max(0, Number(payload.turn) || 0)
+      const existingTurnContext = frozenTurnContexts.get(sessionId)
+      if (!existingTurnContext || existingTurnContext.turn !== currentTurn) {
+        const authoritativeChat = await resolveAuthoritativeChat()
+        const keepOffSurface = options.keepTransientFramesOffSurface === true && Array.isArray(authoritativeChat?.messages)
+        frozenTurnContexts.set(sessionId, {
+          turn: currentTurn,
+          chat: authoritativeChat,
+          session: payload.agent?.session,
+          frame: null,
+          rawUserText,
+          keepOffSurface,
+          stagedTurnContext: [],
+          projectedTurn: null
+        })
+      }
     }
     if (!play) return { kind: 'enter', messages: agentMessages }
     // Models that update the system prompt in history would otherwise append the
@@ -562,7 +608,10 @@ export function createNativePlayOrchestrationStrategy(options) {
       : null
     const rawMessages = chatHistory !== null && split
       ? [...chatHistory, split.currentInput]
-      : projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages))))
+      : sanitizeFallbackPlayMessages(
+          projectPriorWritingReferences(projectLegacyOpeningSources(projectRegenerationRequestMessages(projectRetiredPreferenceHistory(request.messages)))),
+          staged.chat
+        )
     const messages = staged.cleanHistoryToolTraces === true ? projectCleanHistoryToolTraces(rawMessages) : rawMessages
     const context = pureWritingContext(staged.system, projectWithoutStyleReference({ messages }).messages, staged.writingSections)
     if (!staged.preparation) {
@@ -616,9 +665,15 @@ export function createNativePlayOrchestrationStrategy(options) {
           return buildStorySubmitWireSchema({ includeThink, thinkField })
         }
       })
+      const projectedTools = projectToolsForAgentAdapter(projected.tools, targetProvider, {
+        includeThink: staged.storyToolThinking === true
+      })
+      const handoffTools = hostHandoffToolsFor(projectedTools, true)
       projected = Object.assign({}, projected, {
+        ...(projectedTools !== projected.tools ? { tools: projectedTools } : {}),
         system: [projected.system, submitPrompt].filter(Boolean).join('\n\n'),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
+        ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     }
@@ -657,7 +712,9 @@ export function createNativePlayOrchestrationStrategy(options) {
           stagedTurnContext: turnContext.stagedTurnContext || []
         })
       : null
-    const regeneratedMessages = chatProjected !== null ? chatProjected : projectRegenerationRequestMessages(baseVisible)
+    const regeneratedMessages = chatProjected !== null
+      ? chatProjected
+      : sanitizeFallbackPlayMessages(projectRegenerationRequestMessages(baseVisible), turnContext?.chat)
     const currentMessages = staged.scope === 'foreground' ? projectPriorWritingReferences(regeneratedMessages) : regeneratedMessages
     const nativeMessages = currentMessages.some(isNativeStablePrefix) ? currentMessages.filter(message => !isNativeStablePrefix(message)) : currentMessages
     const nativeRequest = nativeMessages === optionsValue.messages
@@ -770,10 +827,21 @@ export function createNativePlayOrchestrationStrategy(options) {
           return buildStorySubmitWireSchema({ includeThink, thinkField })
         }
       })
+      const projectedTools = staged.storyOutputToolCall === true
+        ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
+        : request.tools
+      const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
       request = Object.assign({}, request, {
+        ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
+        ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
+    } else {
+      const handoffTools = hostHandoffToolsFor(request.tools, false)
+      if (handoffTools.length > 0) {
+        request = Object.assign({}, request, { hostHandoffTools: handoffTools })
+      }
     }
     if (request === optionsValue) return null
     return markRequestHandled(request, PROJECTED)

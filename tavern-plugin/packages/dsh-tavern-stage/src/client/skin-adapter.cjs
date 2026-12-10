@@ -489,6 +489,8 @@ function stageSkinArt(document, files, entry = '') {
             // name is set smaller to fit (GalNamePlate --fk-name-fit), and on phones it keeps the image's scale (
             // 「名字文字会超出框架」).
             if (plate.printed && plate.w) marks['data-fk-skin-art-np-room']='';
+            // On wide stages, center the name at the configured offset from the printed plate's x origin.
+            if (plate.printed && plate.center != null) {marks['data-fk-skin-art-np-printed-center']=''; tokens['--art-np-center']=String(plate.center);}
             if (plate.sides) {
                 marks['data-fk-skin-art-name-sides']=Object.keys(plate.sides).join(' ');
                 for (const [side,at] of Object.entries(plate.sides)) Object.assign(tokens,{['--art-np-' + side]:String(at.x),['--art-np-' + side + '-end']:at.align === 'end' ? '1' : '0'});

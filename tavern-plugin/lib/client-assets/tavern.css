@@ -97,22 +97,22 @@ body.dsh-tavern-shell-active,
 .dsh-tavern-dock-error { color: #ef8f8f; padding: 0 10px 7px; font-size: 12px; }
 .dsh-tavern-picker-error { position: sticky; top: 0; z-index: 2; margin: 0 0 10px; padding: 10px 12px; border: 1px solid rgba(196,95,95,.45); border-radius: 10px; background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 88%, #c45f5f 12%); color: #c45f5f; font-size: 13px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* a corner panel, not a full-window layer: it starts below the window's own top band (--fork-safe-top, theme.css), clear of the Windows caption buttons */
-.dsh-tavern-error-center { position: fixed; z-index: 2200; top: calc(var(--fork-safe-top, 0px) + 16px); right: 16px; width: min(480px, calc(100vw - 32px)); max-height: min(70vh, 640px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(196,95,95,.5); border-radius: 14px; background: var(--dsw-specific-sidebar-fill); box-shadow: 0 18px 54px rgba(0,0,0,.32); color: var(--dsw-alias-label-primary); }
-.dsh-tavern-error-center-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid rgba(196,95,95,.25); font-size: 13px; font-weight: 700; }
+section.dsh-tavern-error-center.fk-surface { position: fixed; z-index: 2200; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--fork-radius-lg); }
+.dsh-tavern-error-center { top: calc(var(--fork-safe-top, 0px) + 16px); right: 16px; width: min(480px, calc(100vw - 32px)); max-height: min(70vh, 640px); }
+.dsh-tavern-error-center-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--fork-hairline); font-size: var(--fork-fs-body); font-weight: 700; }
 .dsh-tavern-error-center-head span { flex: 1; }
 .dsh-tavern-error-list { overflow: auto; padding: 8px; }
-.dsh-tavern-error-item { padding: 10px; border: 1px solid rgba(196,95,95,.25); border-radius: 10px; background: rgba(196,95,95,.08); }
-.dsh-tavern-error-item + .dsh-tavern-error-item { margin-top: 8px; }
-.dsh-tavern-error-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: #c45f5f; font-size: 12px; font-weight: 700; }
-.dsh-tavern-error-meta time { margin-left: auto; color: var(--dsw-alias-label-secondary); font-weight: 400; }
-.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.55; user-select: text; }
-.dsh-tavern-error-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; }
-.dsh-tavern-error-copy-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.45; color: var(--dsw-alias-label-secondary); }
-.dsh-tavern-error-details { margin-top: 8px; padding-top: 6px; border-top: 1px solid rgba(196,95,95,.2); }
-.dsh-tavern-error-details > summary { cursor: pointer; font-size: 11.5px; color: var(--dsw-alias-label-secondary); user-select: none; }
-.dsh-tavern-error-details > summary:hover { color: var(--dsw-alias-label-primary); }
+.dsh-tavern-error-item { padding: 8px; }
+.dsh-tavern-error-meta { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; color: var(--fork-warn); font-size: var(--fork-fs-meta); font-weight: 700; }
+.dsh-tavern-error-meta time { margin-left: auto; color: var(--fork-ink-2); font-weight: 400; }
+.dsh-tavern-error-message { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fork-fs-body); line-height: 1.55; user-select: text; }
+.dsh-tavern-error-actions { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.dsh-tavern-error-copy-hint { margin: 8px 0 0; font-size: var(--fork-fs-body); line-height: 1.45; color: var(--fork-ink-2); }
+.dsh-tavern-error-details { margin-top: 8px; border-top: 1px solid var(--fork-hairline); }
+.dsh-tavern-error-details > summary { cursor: pointer; min-height: 36px; align-content: center; font-size: var(--fork-fs-body); color: var(--fork-ink-2); user-select: none; }
+.dsh-tavern-error-details > summary:hover { color: var(--fork-ink); }
 /* 完整脱敏诊断文本：所有玩家展开详情即可查看、选区复制或截图。 */
-.dsh-tavern-error-raw { margin: 6px 0 0; padding: 8px; max-height: 220px; overflow: auto; border-radius: 8px; background: color-mix(in srgb, var(--dsw-alias-bg-base) 80%, transparent); border: 1px solid rgba(196,95,95,.2); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; line-height: 1.45; opacity: .92; user-select: text; }
+.dsh-tavern-error-raw { margin: 0; padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fork-fs-body); line-height: 1.45; user-select: text; }
 .dsh-tavern-assistant { display: flex; flex-direction: column; gap: 16px; color: var(--dsw-alias-label-primary); font-size: var(--dsh-content-font-size, 14px); line-height: calc(24px + var(--dsh-content-font-delta, 0px)); }
 /* Use the host's live width preference, including while a handle is dragged. */
 [data-chat-flow]:has(.dsh-tavern-story-transcript-row) { width: 100%; max-width: var(--dsh-chat-user-width, var(--dsh-chat-content-width, 100%)); }
@@ -629,7 +629,7 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-copy { padding: 18px 8px 6px; }
 .dsh-tavern-card-grid.dense .dsh-tavern-card-grid-name { font-size: 12px; }
 .dsh-tavern-card-picker:has(.dsh-tavern-card-grid) { width: min(1118px, calc(100vw - 48px)); }
-/* The band over the cover's top edge: select mark, tags (two lines at most, each cut short), corner buttons. */
+/* The band over the cover's top edge: select mark, tags (one line, the rest folded into +N), corner buttons. */
 .dsh-tavern-card-grid-band { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; align-items: flex-start; gap: 4px; padding: 5px 5px 0 6px; pointer-events: none; }
 .dsh-tavern-card-grid-band > * { pointer-events: auto; }
 /* Selecting (owner 11-24): the cards not picked turn grey and faint, the picked ones stay lit with the round tick. */
@@ -639,9 +639,12 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open { filter: grayscale(1); opacity: .5; transition: filter .15s, opacity .15s; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-open:hover { opacity: .75; }
 .dsh-tavern-card-grid-item.picking:not(.selected) .dsh-tavern-card-grid-tags { opacity: .6; }
-.dsh-tavern-card-grid-tags { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-content: flex-start; gap: 3px; max-height: 43px; overflow: hidden; pointer-events: none; }
-.dsh-tavern-card-grid.dense .dsh-tavern-card-grid-tags { max-height: 20px; }
-.dsh-tavern-card-grid-tag { box-sizing: border-box; max-width: 100%; height: 20px; padding: 0 7px; border-radius: 999px; background: color-mix(in srgb, var(--dsw-alias-label-primary) 55%, transparent); color: var(--dsw-specific-sidebar-fill); font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
+/* Over any cover the chips keep the dark ground and white text of the name strip, so a cover's own title shows through
+   neither as text nor as noise. */
+.dsh-tavern-card-grid-tags { position: relative; flex: 1; min-width: 0; display: flex; gap: 3px; overflow: hidden; pointer-events: none; }
+.dsh-tavern-card-grid-tag { box-sizing: border-box; flex: 0 1 auto; min-width: 0; height: 20px; padding: 0 7px; border-radius: 999px; background: rgba(0,0,0,.62); color: #fff; font-size: var(--fork-fs-meta); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+.dsh-tavern-card-grid-tag-more { flex-shrink: 0; padding: 0 6px; }
+.dsh-tavern-card-grid-tag.is-folded { position: absolute; visibility: hidden; }
 /* @ and ⋯ in the bottom-right corner, faint over the cover until the card is hovered or something in it has focus
    (a touch screen has no hover: they stay faint there and still take a tap). The name strip leaves them room. */
 .dsh-tavern-card-grid-corner { position: absolute; right: 5px; bottom: 5px; z-index: 1; display: flex; gap: 2px; border-radius: 8px; background: color-mix(in srgb, var(--dsw-specific-sidebar-fill) 70%, transparent); opacity: .55; transition: opacity .12s; }
@@ -5241,12 +5244,12 @@ body.dsh-tavern-shell-active [data-sidebar-drawer] [class*="_root"]:not([class*=
   body.dsh-tavern-shell-active:has([data-slot="root"] > [class*="_frame"]:not([data-mobile-nav]):not([data-sidebar-drawer])) [role="dialog"]:has(> nav[class*="_nav"]) [class*="_rowText"] { flex: 1 1 160px; padding-right: 0; }
 }
 
-/* dsh-web-mobile 也会标记桌面 frame，但只有窄触屏才使用 minmax(0, 1fr) 0 0。
-   宿主在竖屏时仍将中心列放在零宽的第二轨，需要移回第一轨。 */
 @media (max-width: 720px), (max-width: 1023px) and (pointer: coarse) {
   body.dsh-tavern-shell-active [role="dialog"][aria-modal="true"]:has(> nav[class*="_nav"]) > nav[class*="_nav"] > [class*="_navList"] { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 }
-@media (max-width: 1023px) and (orientation: portrait) and (pointer: coarse) {
+/* dsh-web-mobile 也会标记桌面 frame，但只有窄触屏（不区分横竖屏）才使用 minmax(0, 1fr) 0 0。
+   宿主仍将中心列放在零宽的第二轨，需要移回第一轨；不限定 orientation: portrait，避免折叠屏展开或软键盘压缩视口高度切入 landscape 时中心列退回零宽轨导致白屏。 */
+@media (max-width: 1023px) and (pointer: coarse) {
   body.dsh-tavern-shell-active [data-slot="root"] > [class*="_frame"][data-mobile-nav="frame"] > [class*="_centerCol"] { grid-area: 1 / 1 !important; min-width: 0 !important; }
 }
 

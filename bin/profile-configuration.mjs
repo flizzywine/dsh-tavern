@@ -73,6 +73,9 @@ export function mergeProfileManifest({ source, current = {}, pluginPath, dataRoo
     ? uniqueStrings(currentTavern.managedBundles)
     : LEGACY_MANAGED_BUNDLES
   const previousManagedBundleSet = new Set([...previousManagedBundles, ...excludedHostBundles])
+  if (object(currentDocument.dependencies)['dsh-agy-link'] !== undefined) {
+    previousManagedBundleSet.delete('dsh-agy-link')
+  }
   const userBundles = uniqueStrings(currentProfile.bundles).filter((name) => !previousManagedBundleSet.has(name) && !excludedHostBundles.includes(name))
   const bundles = uniqueStrings(sourceBundles.concat(userBundles))
 

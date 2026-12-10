@@ -420,16 +420,16 @@ public final class MainActivity extends Activity {
             agyDesc.setText("通过内置 Google Antigravity CLI 接入 Gemini / Claude 等订阅模型，支持多账号池化、配额监控与浏览器 OAuth 登录。需开启可访问 Google 的代理（推荐 TUN 模式）；进酒馆后在「设置 → Antigravity」或顶栏 AGY 图标中登录账号。");
             agyDesc.setPadding(0, dp(4), 0, 0);
             TextView agySource = label(agyCard, 12, INK, false);
-            agySource.setText("来源：github.com/amlyczz/dsh-agy-link（MIT 开源插件）");
+            agySource.setText("来源：github.com/bigmalove/dsh-agy-link（MIT 开源插件，随上方「检查更新」一并热更新）");
             agySource.setPadding(0, dp(8), 0, 0);
             LinearLayout agyActions = row(agyCard, 10);
             Button agyRepo = secondary(agyActions, "查看项目主页", false, v -> {
                 try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/amlyczz/dsh-agy-link")));
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/bigmalove/dsh-agy-link")));
                 } catch (Exception ignored) {
                 }
             });
-            Button agyCopyRepo = secondary(agyActions, "复制项目地址", false, v -> copyText("dsh-agy-link 项目地址", "https://github.com/amlyczz/dsh-agy-link", "已复制项目地址"));
+            Button agyCopyRepo = secondary(agyActions, "复制项目地址", false, v -> copyText("dsh-agy-link 项目地址", "https://github.com/bigmalove/dsh-agy-link", "已复制项目地址"));
             for (Button b : new Button[]{agyRepo, agyCopyRepo}) b.setPadding(dp(12), 0, dp(12), 0);
         }
 
@@ -765,7 +765,7 @@ public final class MainActivity extends Activity {
             show(updateButtonsRow, true);
             check.setEnabled(true);
             show(updateAction, "source".equals(us) || "apk".equals(us) || "ready".equals(us));
-            set(updateAction, "source".equals(us) ? "更新源码" : "apk".equals(us) ? "下载安装包" : "安装");
+            set(updateAction, "source".equals(us) ? "立即更新" : "apk".equals(us) ? "下载安装包" : "安装");
         }
 
         boolean lanOn = prefs().getBoolean("lanAccess", false);
@@ -982,7 +982,7 @@ public final class MainActivity extends Activity {
     private void onUpdateAction() {
         String us = TavernService.updateState;
         if ("source".equals(us)) {
-            new AlertDialog.Builder(this).setTitle("更新源码")
+            new AlertDialog.Builder(this).setTitle("立即更新")
                     .setMessage(TavernService.updateMessage + "\n\n更新时酒馆会重启一次；新版本起不来会自动回退。")
                     .setPositiveButton("更新", (d, w) -> {
                         TavernService.updateState = "updating";

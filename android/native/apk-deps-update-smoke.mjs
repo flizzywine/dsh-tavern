@@ -161,7 +161,7 @@ try {
     await scrollTo(/检查更新/)
     await tap(/^检查更新$/)
     const offer = await waitFor(/依赖(可能)?有变化，更新时会在手机上补装/, 90000)
-    await tap(/^更新源码$/)
+    await tap(/^(?:更新源码|立即更新)$/)
     await tap(/^更新$/)
     const started = Date.now()
     // 进度文字随 pnpm 输出变化，顺带记下来。

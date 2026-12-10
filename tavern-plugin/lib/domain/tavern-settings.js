@@ -370,6 +370,10 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.storyPluginOutputRegex !== 'boolean') throw new Error('插件正文宿主正则设置无效')
     next.storyPluginOutputRegex = input.storyPluginOutputRegex
   }
+  if (Object.hasOwn(input, 'antigravityDisableCompaction')) {
+    if (typeof input.antigravityDisableCompaction !== 'boolean') throw new Error('Antigravity 关闭压缩设置无效')
+    next.antigravityDisableCompaction = input.antigravityDisableCompaction
+  }
   if (next.storyGenerationMode?.startsWith('plugin-') && !next.storyGenerationProvider?.trim()) throw new Error('请先选择正文生成插件')
   // Two independent directions: input replays the history that is sent to the
   // model, output turns this turn's body into a submission call. Legacy switches
@@ -612,6 +616,7 @@ export function presentTavernSettings(document, defaults) {
     longPressSendRegenerate: object(document).longPressSendRegenerate === true,
     // 设置 › 高级 › 关闭回车键发送消息：默认关闭。
     disableEnterSend: object(document).disableEnterSend === true,
+    antigravityDisableCompaction: object(document).antigravityDisableCompaction !== false,
     experimentalSqliteStorage: object(document).experimentalSqliteStorage !== false,
     // Only the latest floors run a card's HTML interface; 0 renders every floor.
     autoOpenStatusPanel: object(document).autoOpenStatusPanel !== false,

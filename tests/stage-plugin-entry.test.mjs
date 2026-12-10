@@ -30,7 +30,7 @@ test('browser stage entry owns deferred startup, unloading and reloading on real
   const controllerComponents=[...new Set([...controllerSource.matchAll(/React\.createElement\(stageViews\.([A-Za-z0-9_.]+),/g)].map(match=>match[1]))]
   const styles = new Set()
   const document = {addEventListener(){},removeEventListener(){},querySelector:() => null, head:{appendChild:style => styles.add(style),insertBefore:style => styles.add(style)}, createElement:() => ({dataset:{},remove() {styles.delete(this)}})}
-  const plugin = await loadStageClientPlugin({document, window:{}})
+  const plugin = await loadStageClientPlugin({document, window:{}, setTimeout, clearTimeout})
   assert.equal(plugin.name, 'dsh-tavern-stage')
   assert.deepEqual([...plugin.inject], ['tavernStageFrontend'])
   const assembled = []
@@ -106,6 +106,7 @@ test('browser stage entry owns deferred startup, unloading and reloading on real
   assert.match([...styles][1].textContent, /fork-widget-source-controls/)
   const feature = id => [...styles].find(style => style.dataset.stageFeature === id)
   assert.match(feature('textcard').textContent, /fork-tc-layer/)
+  assert.match(feature('dice').textContent, /fork-dice-throw/)
   assert.match(feature('timer').textContent, /fork-timer-pill/)
   assert.match(feature('phone').textContent, /fork-gal-phone-reader/)
   await first.dispose()

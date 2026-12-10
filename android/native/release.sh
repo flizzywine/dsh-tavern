@@ -108,8 +108,8 @@ else
     cd "$SRC"
     export PATH=$SHIM:/usr/bin:/bin HOME=$FAKEHOME DSH_HOME=$FAKEHOME/.dsh-tavern DSH_TAVERN_CLI_HOME=$FAKEHOME/.dsh-tavern \
       DSH_TAVERN_RUNTIME_HOST=cli DSH_TAVERN_NO_OPEN=1 DSH_TAVERN_MOBILE_LAYOUT=1 \
-      npm_config_ignore_scripts=true pnpm_config_ignore_scripts=true
-    pnpm install --prod --frozen-lockfile --ignore-scripts --reporter=append-only | tail -3
+      npm_config_ignore_scripts=true pnpm_config_ignore_scripts=true pnpm_config_minimum_release_age=0
+    pnpm install --prod --frozen-lockfile --ignore-scripts --config.minimum-release-age=0 --reporter=append-only | tail -3
     node bin/dsh-tavern.mjs install --host cli | tail -8
   )
   [ -f "$SRC/.dsh-tavern-local.json" ] || die "隔离安装没有生成 .dsh-tavern-local.json"

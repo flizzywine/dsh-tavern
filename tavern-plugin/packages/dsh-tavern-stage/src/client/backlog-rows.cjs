@@ -43,6 +43,22 @@ function galBacklogWindow(offsets, scrollTop, height, overscan, kept) {
     return { start: Math.max(0, first - overscan), end: Math.min(count, last + 1 + overscan) };
 }
 
+function gameHistoryEntries(turn, pages, page, revealed) {
+    const entries = pages.flatMap((row, i) => row.pending ? [] : [currentHistoryEntry(row, turn, i, page)]);
+    if (!revealed) return entries;
+    const remaining = new Map(entries.map(row => [row.lineId, row]));
+    const ordered = revealed.map(row => {
+        const existing = remaining.get(row.id);
+        if (existing) { remaining.delete(row.id); return existing; }
+        return {type:'page', kind:'line', key:'reveal:'+row.id, name:row.name, text:row.text, tag:row.tag, historyOnly:true};
+    });
+    return [...ordered, ...remaining.values()];
+}
+
+function currentHistoryEntry(row, turn, i, page) {
+    return {...row,type:'page',key:'p'+turn+':'+i,turn,page:i,current:true,here:i === page,descriptor:null};
+}
+
 // immutable session paragraphs, with voice handles built only for visible rows.
 function stageHistoryEntries(index,turn,pages,page,inputs) {
     const entries = [], turns = [...(index?.keys() || [])].filter(value => value <= turn);
@@ -52,12 +68,13 @@ function stageHistoryEntries(index,turn,pages,page,inputs) {
         entries.push({type:'turn',key:'t'+number,turn:number,current});
         if (inputs[number]) entries.push({type:'input',key:'i'+number,turn:number,text:inputs[number]});
         const rows = current ? pages.slice(0,page+1) : index.get(number).units || index.get(number).text.pages;
-        rows.forEach((row,i) => entries.push({...row,type:'page',key:'p'+number+':'+i,turn:number,page:i,current,
-            targetPara:current ? undefined : row.para || row.anchor.para, here:current && i === page,
-            descriptor:current ? null : row.segment ? stageVoiceDescriptor(row) : row.voice,
-            // a narration unit's pages each carry their own narrator voice (stageVoiceDescriptor)
-            descriptors:!current && row.kind === 'narration' && row.cards ? row.cards.map(card => card.voice).filter(Boolean) : undefined,
-            voice:current ? row.voice : null}));
+        rows.forEach((row,i) => entries.push(current ? currentHistoryEntry(row, number, i, page)
+            : {...row,type:'page',key:'p'+number+':'+i,turn:number,page:i,current:false,
+                targetPara:row.para || row.anchor.para,here:false,
+                descriptor:row.segment ? stageVoiceDescriptor(row) : row.voice,
+                // a narration unit's pages each carry their own narrator voice (stageVoiceDescriptor)
+                descriptors:row.kind === 'narration' && row.cards ? row.cards.map(card => card.voice).filter(Boolean) : undefined,
+                voice:null}));
     }
     return entries;
 }
@@ -170,6 +187,6 @@ function backlogRole(entry) {
     return entry.kind === 'line' ? 'speech' : 'narration';
 }
 // Without a skin (built-in themes, film mode, isolated fixtures): the list with today's rows.
-return {galPlayerInputs,galBacklogWindow,stageHistoryEntries,backlogPerformanceRegistry,backlogPerformanceEntry,stageModHistoryEntries,backlogLineKinds,backlogLineKindEntries,backlogRole};
+return {galPlayerInputs,galBacklogWindow,stageHistoryEntries,gameHistoryEntries,backlogPerformanceRegistry,backlogPerformanceEntry,stageModHistoryEntries,backlogLineKinds,backlogLineKindEntries,backlogRole};
 }
 if(typeof module!=="undefined"&&typeof window==="undefined")module.exports={createStageBacklogRows};

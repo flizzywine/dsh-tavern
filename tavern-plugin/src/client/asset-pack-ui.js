@@ -29,8 +29,12 @@ function orderedPackItems(pack,kind) {
     return groups.get(x[0])-groups.get(y[0])||x[1]-y[1];
   });
 }
-// 统一错误文案入口：保留面向玩家的友好提示，同时附带脱敏后的可诊断摘要（错误码 / HTTP 状态 / 简短原因），
-// 方便玩家截图或复制反馈；完整原文仍记入 console 与「最新错误」详情区。
+// the one error → player sentence. Every panel, the
+// 舞台设置 alert, the catalogue, 生图 cells and the sidebar 最新错误 say errors through this. A known code gets its sentence
+// (the caller's table first, then the shared one); a host message that is already plain Chinese keeps its reason, minus
+// the 「（HTTP 401）：provider text」 tail; anything else (English, a bare code, a uuid) is the caller's fallback.
+// An error carrying `reason` (the sentence the failed check wrote for the player: what failed, how to fix it) says that.
+// Diagnostic text stays out of this sentence; the error center shows it in the report.
 const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0ff") ?? "内容已被修改，请重新载入"),
   DISK_FULL:(globalThis.__dshTavernT?.("assetPackUi.b3323e09") ?? "磁盘空间不够，没有完成，也没有留下半个文件；腾出素材库所在磁盘的空间后再试一次"),
   LIMIT_EXCEEDED:(globalThis.__dshTavernT?.("assetPackUi.45c0af50") ?? "素材数据超过大小或数量限制，未能保存；请减少本次提交的内容后重试"),
@@ -86,41 +90,12 @@ const PLAYER_ERRORS={REVISION_CONFLICT:(globalThis.__dshTavernT?.("common.7964b0
   INTEGRITY_MISMATCH:(globalThis.__dshTavernT?.("assetPackUi.4ad17dfa") ?? "下载的文件不完整或与发布版本不符，请换一个下载来源"),
   PACK_UNAVAILABLE:(globalThis.__dshTavernT?.("assetPackUi.4c588a4a") ?? "这张卡用到的一个素材包找不到了，请在 舞台设置 › 素材包 里移除或重新安装它"),
   AbortError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查"),TimeoutError:(globalThis.__dshTavernT?.("assetPackUi.2aa4e278") ?? "保存超时，结果尚未确认；请重新载入后检查")};
+// Names a player reads as words, not code: product names and short capitals (MP3、FLAC、CG、BGM — not HTTP or a CODE_NAME).
+const PLAYER_TERMS=/ffmpeg|Live2D|Spine|ComfyUI|Fish Audio|WebP|\b(?!HTTP\b)[A-Z][A-Z0-9]{1,4}\b(?!_)/g;
 const playerErrorSeen=new Set();
-// 脱敏并规范化错误摘要：不再因包含英文而丢弃报错，只裁掉堆栈噪声、脱敏凭据并限制长度。
-function playerPlain(text,maxLen=220){
-  const raw=String(text||'').replace(/\r\n?/g,'\n').trim();
-  if(!raw)return '';
-  const first=raw.split('\n').map(line=>line.trim()).find(line=>line&&!/^at\s+\S+/.test(line))||'';
-  if(!first||/^(?:\[object [^\]]+\]|Error|undefined|null)$/i.test(first))return '';
-  const clean=first
-    .replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi,'[REDACTED]')
-    .replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi,'$1[REDACTED]')
-    .replace(/\s+/g,' ')
-    .trim();
-  if(!clean)return '';
-  return clean.length>maxLen?clean.slice(0,maxLen-1)+'…':clean;
-}
-function playerErrorStatus(error,message){
-  const candidates=[error?.httpStatus,error?.status,error?.statusCode,error?.details?.httpStatus];
-  for(const value of candidates){
-    const num=Number(value);
-    if(Number.isInteger(num)&&num>=400&&num<=599)return 'HTTP '+num;
-  }
-  const match=String(message||'').match(/\bHTTP\s*([45]\d{2})\b/i);
-  return match?'HTTP '+match[1]:'';
-}
-function playerErrorDiag(parts,baseText){
-  const seen=new Set();
-  const text=String(baseText||'');
-  const out=[];
-  for(const item of parts){
-    const s=String(item||'').trim();
-    if(!s||seen.has(s)||text.includes(s))continue;
-    seen.add(s);
-    out.push(s);
-  }
-  return out.join(' · ');
+function playerPlain(text){
+  const t=String(text||'').replace(/（HTTP\s*\d+）[\s\S]*$/,'').replace(/[：:]\s*[A-Za-z][\s\S]*$/,'').trim();
+  return t&&/\p{Script=Han}/u.test(t)&&!/[A-Za-z]/.test(t.replace(PLAYER_TERMS,''))?t:'';
 }
 function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("assetPackUi.ff6c6eae") ?? "出错了，请稍后再试")}={}){
   if(!error)return '';
@@ -135,37 +110,7 @@ function playerErrorText(error,{codes,fallback=(globalThis.__dshTavernT?.("asset
   const code=typeof error==='string'?'':String(error.code||'')||(['AbortError','TimeoutError'].includes(name)?name:'');
   const key=code||(/^[A-Z][A-Z0-9_]+$/.test(message)?message:'');
   const named=key&&(codes?.[key]||PLAYER_ERRORS[key]);
-  const obj=typeof error==='object'&&error?error:null;
-  const httpStatus=playerErrorStatus(obj,message);
-  const providerCode=obj?String(obj.providerCode||obj.details?.providerCode||''):'';
-  const reason=obj&&typeof obj.reason==='string'?playerPlain(obj.reason,400):'';
-  let said='';
-  if(reason){
-    const diag=playerErrorDiag([httpStatus,key,providerCode],reason);
-    said=reason+(diag?'（'+diag+'）':'');
-  }else if(named){
-    const friendly=key==='PACK_UNAVAILABLE'&&obj?.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: obj.packName }) : ('这张卡用到的素材包「'+obj.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named;
-    const diag=playerErrorDiag([httpStatus,key,providerCode],friendly);
-    said=friendly+(diag?'（'+diag+'）':'');
-  }else{
-    const plain=playerPlain(message);
-    const bareCode=plain&&/^[A-Z][A-Z0-9_]+$/.test(plain);
-    if(!plain){
-      const diag=playerErrorDiag([httpStatus,key,providerCode],fallback);
-      said=fallback?(fallback+(diag?'（'+diag+'）':'')):diag;
-    }else if(bareCode||(!/\p{Script=Han}/u.test(plain)&&fallback&&plain!==fallback)){
-      const diag=playerErrorDiag([
-        httpStatus&&!plain.includes(httpStatus)?httpStatus:'',
-        key&&!plain.includes(key)?key:'',
-        providerCode&&!plain.includes(providerCode)?providerCode:'',
-        plain
-      ],fallback);
-      said=fallback?(fallback+(diag?'（'+diag+'）':'')):(diag||plain);
-    }else{
-      const diag=playerErrorDiag([httpStatus,key,providerCode],plain);
-      said=plain+(diag?'（'+diag+'）':'');
-    }
-  }
+  const said=typeof error.reason==='string'&&error.reason?error.reason:named?(key==='PACK_UNAVAILABLE'&&error.packName?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.91f33500", { p0: error.packName }) : ('这张卡用到的素材包「'+error.packName+'」找不到了，请在 舞台设置 › 素材包 里移除或重新安装它')):named):playerPlain(message)||fallback;
   const raw=[code,message].filter(Boolean).join(': ');
   if(raw&&said!==raw&&!playerErrorSeen.has(raw)&&typeof console!=='undefined'){if(playerErrorSeen.size>200)playerErrorSeen.clear();playerErrorSeen.add(raw);console.warn('dsh-tavern:',raw);}
   return said;
@@ -1135,12 +1080,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // One figure picture (立绘 / 头像) into a pack through its serialized writer `enqueue(job(snapshot) → {snapshot})`: the pack
   // modal's uploads and every generation 采用 (useAssetGen), also the 新人物 page's (asset-pack-setup-ui.js).
   function figureImageImporter({binding,packId,enqueue}) {
-    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId}={})=>{
+    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId,replace}={})=>{
       const image=await prepareImage(file,kind,false),media=await assetImagePublication.closure(image),svc=binding.service;
       if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
       const committed=await enqueue(async c=>{
         if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackUi.66d3b3cf") ?? "原素材包或目标已变化，请刷新复核后再采用")),{code:'REVISION_CONFLICT'});
-        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,
+        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,replace,
           auto:(...args)=>figureAutoPatch(binding,...args)}));
       });
       await onImported?.({hash:media.hash,revision:committed.snapshot.revision});return image.warnings;

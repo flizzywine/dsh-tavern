@@ -21,6 +21,20 @@ function tavernCardMatchesFilter(card, filter) {
   return !tests.length || (filter.match === 'all' ? tests.every(Boolean) : tests.some(Boolean));
 }
 
+// A card's tags in the order of the tag list (a tag the list lacks goes last), and the ones its tile shows: a tag every
+// visible card has says nothing there, so it is left out (only 自制 ticked → no 自制 on any card; 自制 且 舞台 → neither;
+// 自制 或 舞台 → both stay, they tell why each card is in). The filter button still names it. A single card keeps them
+// all, or its tile would go bare (owner 12-10).
+function tavernSortTags(tags, order) {
+  const rank = tag => { const index = order.indexOf(tag); return index < 0 ? order.length : index; };
+  return tags.slice().sort((a, b) => rank(a) - rank(b));
+}
+function tavernCardTagView(visible, order) {
+  const sorted = tags => tavernSortTags(tags, order);
+  const shared = visible.length > 1 ? (visible[0].tags || []).filter(tag => visible.every(card => (card.tags || []).includes(tag))) : [];
+  return card => { const all = sorted(card.tags || []); return { all, shown: all.filter(tag => !shared.includes(tag)) }; };
+}
+
 // The visible cards: search, then the filter, then the order. 自动 keeps the host's order (收藏 first, then recent
 // imports and the most played, orderCardsForLibrary).
 function filterOrganizedCards(cards, filter, query, sort = 'auto') {
@@ -163,7 +177,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   const allLabel = (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部"), starLabel = (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏");
   const anyLabel = "或", everyLabel = "且";
   const filterLabel = !active ? allLabel
-    : [filter.starred ? starLabel : '', filter.untagged ? untaggedLabel : '', ...filter.tags].filter(Boolean).join(' ' + (filter.match === 'all' ? everyLabel : anyLabel) + ' ');
+    : [filter.starred ? starLabel : '', filter.untagged ? untaggedLabel : '', ...tavernSortTags(filter.tags, tags)].filter(Boolean).join(' ' + (filter.match === 'all' ? everyLabel : anyLabel) + ' ');
   const ticked = (filter.starred ? 1 : 0) + (filter.untagged ? 1 : 0) + filter.tags.length;
   // 未打标签 and the tags exclude each other: ticking one side clears the other. A tick keeps the menu open.
   function toggle(key, tag) {
@@ -283,7 +297,8 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
   }
   function toggleStar(card) { submit({ action: 'cards', paths: [card.path], starred: !card.starred }); }
   function untag(card, tag) { submit({ action: 'cards', paths: [card.path], removeTags: [tag] }); }
-  return { visible, columns, tags, toolbar, batchBar, tagChecklist, toggleStar, untag, disabled, tagLabel };
+  const cardTags = tavernCardTagView(visible, tags);
+  return { visible, cardTags, columns, tags, toolbar, batchBar, tagChecklist, toggleStar, untag, disabled, tagLabel };
 }
 
 // The detail page's tags: one quiet line (# 同人 · 长篇世界观 · 待玩, or 「添加标签」) that wraps at any count; a click opens
@@ -291,7 +306,7 @@ function useLibraryOrganization(cards, busy, refresh, onError, batch = {}, place
 function TavernLibraryItemTags({ card, organization }) {
   const h = React.createElement, popup = useInlinePopup({ focusSelector: 'input' });
   if (!card) return null;
-  const tags = card.tags || [];
+  const tags = tavernSortTags(card.tags || [], organization.tags);
   const { tagLabel } = organization, editLabel = (tags.length ? (globalThis.__dshTavernT?.("common.c9c77517") ?? "修改") : (globalThis.__dshTavernT?.("common.94191ce2") ?? "添加")) + tagLabel;
   return h('span', { className: 'fork-inline-anchor dsh-tavern-card-detail-tags', ref: popup.root, onKeyDown: popup.keys },
     h('button', { ref: popup.trigger, type: 'button', className: 'dsh-tavern-card-tagline' + (tags.length ? '' : ' is-empty'), disabled: organization.disabled,

@@ -1,5 +1,7 @@
 import { resolveChatBackgroundModel } from './background-model-selection.js'
 import { identifyHelperModelMessages } from './helper-generation.js'
+import { ANTIGRAVITY_ADAPTED_REQUEST, ANTIGRAVITY_PROVIDER_ID, projectAntigravityRequest } from './antigravity-request-adapter.js'
+import { markRequestHandled } from './request-lineage.js'
 
 // Which model a request uses, and one plain text call to it. The session's own choice wins
 // over the default; background work uses the game's background model when it set one.
@@ -88,8 +90,25 @@ export function createModelCalls({ llm, agentDefaultModel, agents: getAgents, se
     const sdk = withTools ? await import('@deepseek-ai/dsh-llm') : null
     let prepared = await llm.prepareCall(cfg, opts.signal)
     opts.signal?.throwIfAborted()
-    const options = Object.assign({}, prepared.config, { messages: identifyHelperModelMessages(opts.messages), system: opts.system }, opts.signal ? { signal: opts.signal } : {})
+    const isAgy = sel.provider === ANTIGRAVITY_PROVIDER_ID
+    const agyHelperScope = isAgy
+      ? {
+          purpose: typeof opts.purpose === 'string' && opts.purpose.trim() !== '' ? opts.purpose.trim() : 'tavern-helper',
+          sessionId: typeof opts.sessionId === 'string' && opts.sessionId.trim() !== '' ? `tavern-helper:${opts.sessionId.trim()}` : 'tavern-helper',
+          // Auxiliary calls never spill large card/history context to a `.md` pointer file.
+          agyInlineContextOnly: true,
+          ...(withTools ? { agyEnableAuxTools: true, hostHandoffTools: opts.tools.map(tool => tool.name) } : {}),
+        }
+      : {}
+    let options = Object.assign({}, prepared.config, agyHelperScope, { messages: identifyHelperModelMessages(opts.messages), system: opts.system }, opts.signal ? { signal: opts.signal } : {})
     if (withTools) options.tools = opts.tools
+    // Pure projection: helper calls carry a custom purpose, so lineage never applies. Re-run it
+    // after every tool round so the trailing tool-call/tool-result messages are projected too.
+    const projectAgyOptions = () => {
+      if (!isAgy) return
+      options = markRequestHandled(projectAntigravityRequest(options, null, {}), ANTIGRAVITY_ADAPTED_REQUEST)
+    }
+    projectAgyOptions()
     // Each prepared call is single-use; retain the first resolved controls, not its stream.
     const roundConfig = { ...prepared.config }
     let toolCalls = 0
@@ -151,6 +170,9 @@ export function createModelCalls({ llm, agentDefaultModel, agents: getAgents, se
           prepared = await llm.prepareCall(roundConfig, opts.signal)
           opts.signal?.throwIfAborted()
           Object.assign(options, prepared.config)
+          // Re-project after pushing the new assistant turn + tool results; otherwise later
+          // rounds would carry a half-projected request (and lose the agy scoping fields).
+          projectAgyOptions()
           continue
         }
         usage = totalUsage

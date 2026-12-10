@@ -14,6 +14,7 @@
 		function redactErrorText(value) {
 			return String(value || "")
 				.replace(/\b(?:Bearer|Basic)\s+[^\s"'<>]+/gi, "[REDACTED]")
+				.replace(/(Incorrect API key provided:\s*)[^\s"'<>]+/gi, "$1[REDACTED]")
 				.replace(/([?&](?:api_?key|apikey|token|access_token|secret|auth|key)=)[^&\s"'<>]+/gi, "$1[REDACTED]");
 		}
 
@@ -53,6 +54,7 @@
 						return item && typeof item.id === "string" && typeof item.source === "string" && typeof item.message === "string" && (item.code === undefined || typeof item.code === "string");
 					}).slice(0, 1).map(function (item) {
 						return Object.assign({}, item, {
+							message: redactErrorText(item.message),
 							httpStatus: extractErrorHttpStatus(item),
 							providerCode: typeof item.providerCode === "string" ? item.providerCode.slice(0, 120) : undefined,
 							reason: typeof item.reason === "string" ? redactErrorText(item.reason).slice(0, 500) : undefined,
@@ -142,27 +144,7 @@
 		}
 
 		async function copyErrorText(text) {
-			if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-				try {
-					await navigator.clipboard.writeText(text);
-					return true;
-				} catch (_) {}
-			}
-			if (typeof document !== "undefined" && document.body && typeof document.execCommand === "function") {
-				try {
-					const area = document.createElement("textarea");
-					area.value = text;
-					area.setAttribute("readonly", "");
-					area.style.position = "fixed";
-					area.style.top = "-9999px";
-					area.style.opacity = "0";
-					document.body.append(area);
-					area.select();
-					const ok = document.execCommand("copy");
-					area.remove();
-					if (ok) return true;
-				} catch (_) {}
-			}
+			if (await copyTavernText(text)) return true;
 			console.warn("dsh-tavern: 复制失败，请手动选择文本。\n" + text);
 			return false;
 		}
@@ -329,8 +311,8 @@
 			const h = React.createElement;
 			const item = current;
 			const said = playerErrorText(item);
-			const rawMeta = [item.httpStatus ? "HTTP " + item.httpStatus : "", item.code || "", item.providerCode && item.providerCode !== item.code ? item.providerCode : ""].filter(Boolean).join(" · ");
-			const rawLine = (rawMeta ? rawMeta + ": " : "") + redactErrorText(item.message);
+			const rawMeta = [...new Set([item.httpStatus ? "HTTP " + item.httpStatus : "", item.code, item.providerCode])].filter(part => part && !item.message.includes(part)).join(" · ");
+			const rawLine = (rawMeta ? rawMeta + ": " : "") + item.message;
 			const text = "[" + formatErrorTime(item.lastAt) + "] " + item.source + (item.count > 1 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("errorCenter.61a4dad1", { p0: item.count }) : ("（重复 " + item.count + " 次）")) : "")
 				+ (said && said !== rawLine && said !== item.message ? "\n" + said : "")
 				+ "\n" + rawLine
@@ -345,7 +327,8 @@
 				});
 			}
 			const panel = h("section", {
-				className: "dsh-tavern-error-center",
+				className: "dsh-tavern-error-center fk-surface",
+				"data-level": "popover",
 				role: "region",
 				"aria-label": (globalThis.__dshTavernT?.("errorCenter.9f571182") ?? "DSH Tavern 错误记录"),
 				onMouseEnter: function () { setPaused(true); },

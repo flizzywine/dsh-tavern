@@ -73,6 +73,9 @@ if (process.argv[2] === 'thumbnails') {
       if(!measurements.pngExact)throw new Error('PNG lossless read-back mismatch')
     }
     process.stdout.write(JSON.stringify({bytes:png.toString('base64'),format:'png',width:info.width,height:info.height,measurements}))
+  } else if(process.argv[2]==='cover') {
+    const width=Number(process.argv[3])||480,height=Number(process.argv[4])||720,quality=Number(process.argv[5])||82
+    process.stdout.write(await sharp(source,{limitInputPixels:40_000_000}).resize({width,height,fit:'inside',withoutEnlargement:true}).webp({quality}).toBuffer())
   } else {
     process.stdout.write(await thumbnail(source,size))
   }

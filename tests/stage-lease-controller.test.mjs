@@ -84,10 +84,10 @@ test('two cards resume their own lease reading position after leaving and re-ent
   })
 })
 
-test('the backlog lists the lease lines read so far, without the story rounds around them',async()=>{
+test('game history includes all committed lines; story borrows still show only the lines read',async()=>{
   for(const name of ['backlog-rows','backlog-history','backlog-paging','backlog-voice','backlog-view'])client(name)
   await harness(async({registry,view,step})=>{
-    await step(()=>registry.publish('s1',lease('werewolf',LINES)))
+    await step(()=>registry.publish('s1',lease('werewolf',[...LINES,{id:'L4',speaker:'小夜',text:'还没说完',pending:true}])))
     await step(view=>view.setPage(1))
     const document=globalThis.document,player={get:()=>null,subscribe:()=>()=>{}}
     const backlogRows=client('backlog-rows').createStageBacklogRows({registry:()=>({get:()=>null,list:()=>[]}),core:[]})
@@ -98,15 +98,39 @@ test('the backlog lists the lease lines read so far, without the story rounds ar
     const host=document.createElement('div');document.body.appendChild(host)
     const root=createRoot(host),jumps=[]
     try{
-      await act(async()=>root.render(React.createElement(backlog.Backlog,{lease:true,sessionId:'s1',turn:7,textIndex:new Map(),pages:view().pages,page:view().page,inputs:{7:'玩家输入'},config,
+      const render=(game,history)=>act(async()=>root.render(React.createElement(backlog.Backlog,{lease:true,game,history,sessionId:'s1',turn:7,textIndex:new Map(),pages:view().pages,page:view().page,inputs:{7:'玩家输入'},config,
         colorOf:()=>'',avatarOf:()=>null,nameOf:alias=>bubbleCharacter(config,alias)?.name||'',onJump:(...args)=>jumps.push(args),onClose(){}})))
+      await render(true)
       const text=host.textContent
-      assert.match(text,/我先说。/);assert.match(text,/谁在说话？/)
-      assert.doesNotMatch(text,/夜色渐深/,'lines not reached yet are not in the log')
-      assert.doesNotMatch(text,/玩家输入/)
+      assert.match(text,/小夜.*我先说。/);assert.match(text,/葛城.*谁在说话？/)
+      assert.match(text,/夜色渐深/,'the last committed line is visible even before reading it')
+      assert.doesNotMatch(text,/玩家输入|还没说完/)
       assert.equal(host.querySelector('.fork-gal-backlog-turn'),null)
-      await act(async()=>host.querySelector('.fork-gal-backlog-row').click())
-      assert.equal(jumps[0][0],0)
+      await act(async()=>[...host.querySelectorAll('.fork-gal-backlog-row')].at(-1).click())
+      assert.equal(jumps[0][0],2,'an unread committed line is jumpable')
+      const toggle=()=>host.querySelector('.fork-gal-backlog-hidden-info')
+      assert.equal(toggle(),null)
+      const review={key:'match-1',rows:[{id:'role-1',name:'小夜',text:'身份：狼人'},{id:'L1'},{id:'private-1',name:'小夜',text:'选择了空守'},{id:'L2'},{id:'L3'}]}
+      await render(true,review)
+      assert.equal(toggle().getAttribute('aria-pressed'),'true')
+      assert.equal(toggle().getAttribute('aria-label'),'隐藏信息')
+      assert.equal(toggle().querySelector('svg').getAttribute('aria-hidden'),'true')
+      assert.equal([...host.querySelectorAll('.fork-gal-backlog-row')].filter(row=>row.textContent.includes('我先说。')).length,1)
+      assert.match(host.textContent,/身份：狼人.*我先说。.*选择了空守.*谁在说话？/)
+      const secret=[...host.querySelectorAll('.fork-gal-backlog-row')].find(row=>row.textContent.includes('空守'))
+      await act(async()=>secret.click())
+      assert.equal(jumps.length,1,'history-only rows cannot navigate the stage')
+      await act(async()=>toggle().click())
+      assert.equal(toggle().getAttribute('aria-pressed'),'false')
+      assert.doesNotMatch(host.textContent,/身份：狼人|空守/)
+      assert.match(host.textContent,/夜色渐深/)
+      await render(true,{...review,key:'match-2'})
+      assert.equal(toggle().getAttribute('aria-pressed'),'true')
+      await render(true)
+      assert.equal(toggle(),null,'rewinding out of a finished match removes the toggle')
+      assert.doesNotMatch(host.textContent,/身份：狼人|空守/)
+      await render(false,review)
+      assert.doesNotMatch(host.textContent,/夜色渐深|身份：狼人/,'story borrows cannot show game review rows')
     }finally{act(()=>root.unmount());[backlog,backlogVoice,backlogPaging,backlogHistory].forEach(module=>module.dispose())}
   })
 })

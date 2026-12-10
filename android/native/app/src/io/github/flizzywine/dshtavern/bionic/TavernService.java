@@ -376,7 +376,7 @@ public final class TavernService extends Service {
     /** 程序文件：每次换 APK 整体替换。其余（存档、凭据、模型设置 cordis.patch.yml 等）只在缺失时播种。 */
     static final String PROFILE = "home/.dsh-tavern/profiles/tavern/";
     static final String USER_CONFIG = PROFILE + "cordis.patch.yml";
-    static final String[] PROGRAM_DIRS = {"src/", "usr/", "home/.dsh-tavern/runtime/", "pnpm-cache/"};
+    static final String[] PROGRAM_DIRS = {"src/", "agy-link/", "usr/", "home/.dsh-tavern/runtime/", "pnpm-cache/"};
 
     static boolean isProgram(String path) {
         if (path.startsWith(".payload-")) return true;
@@ -394,6 +394,14 @@ public final class TavernService extends Service {
 
     private JSONObject payloadSource() {
         try (InputStream in = getAssets().open("payload-source.json")) {
+            return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private JSONObject payloadAgyLink() {
+        try (InputStream in = getAssets().open("payload-agy-link.json")) {
             return new JSONObject(new String(readAll(in), StandardCharsets.UTF_8));
         } catch (Exception e) {
             return null;
@@ -418,31 +426,47 @@ public final class TavernService extends Service {
                 && installed.optString("fingerprint").equals(bundled.optString("fingerprint"));
     }
 
+    /** 热更新过、比 APK 自带的新、且来源一致的 dsh-agy-link：覆盖安装 APK 时保留。 */
+    private boolean keepHotUpdatedAgyLink() {
+        JSONObject installed = readJson(new File(root, "agy-link/.agy-link-source.json"));
+        JSONObject bundled = payloadAgyLink();
+        if (installed == null || bundled == null) return false;
+        return "hot-update".equals(installed.optString("from"))
+                && installed.optLong("sequence") > bundled.optLong("sequence")
+                && installed.optString("repo").equals(bundled.optString("repo"))
+                && installed.optString("branch").equals(bundled.optString("branch"));
+    }
+
     private void ensurePayload(boolean force) throws Exception {
         File marker = new File(getFilesDir(), "payload-" + installStamp() + ".done");
         if (marker.exists() && !force) return;
         setPhase("preparing", "正在准备程序文件");
         boolean upgrade = new File(root, "home").isDirectory();
         boolean keepSource = upgrade && !force && keepHotUpdatedSource();
+        boolean keepAgyLink = upgrade && !force && keepHotUpdatedAgyLink();
         long started = System.currentTimeMillis();
         root.mkdirs();
         if (upgrade) {
             status = force ? "正在重置程序文件（存档和设置保留）" : "正在替换程序文件（存档和设置保留）";
             for (String dir : PROGRAM_DIRS) {
                 if (keepSource && dir.equals("src/")) continue;
+                if (keepAgyLink && dir.equals("agy-link/")) continue;
                 deleteTree(new File(root, dir));
             }
             deleteTree(new File(root, "src.next"));
+            deleteTree(new File(root, "agy-link.next"));
             deleteTree(new File(root, "pnpm-store"));
             deleteTree(new File(root, "update-backup"));
             if (!keepSource) deleteTree(new File(root, "src.prev"));
+            if (!keepAgyLink) deleteTree(new File(root, "agy-link.prev"));
             File profile = new File(root, PROFILE);
             File[] children = profile.listFiles();
             if (children != null) for (File child : children) if (!child.getName().equals("cordis.patch.yml")) deleteTree(child);
         }
         status = upgrade ? status : "首次启动，正在解压（约 1.3 GB，通常二三十秒）";
         progress = 0;
-        TarExtractor extractor = new TarExtractor(root, path -> !isProgram(path), path -> keepSource && path.startsWith("src/"));
+        TarExtractor extractor = new TarExtractor(root, path -> !isProgram(path),
+                path -> (keepSource && path.startsWith("src/")) || (keepAgyLink && path.startsWith("agy-link/")));
         try (AssetFileDescriptor fd = getAssets().openFd("payload.bin")) {
             final long total = fd.getLength();
             InputStream raw = new FilterInputStream(fd.createInputStream()) {
@@ -467,7 +491,9 @@ public final class TavernService extends Service {
         if (old != null) for (File f : old) f.delete();
         marker.createNewFile();
         log((upgrade ? "程序文件已更新" : "解压完成") + "：写入 " + extractor.written + " 个，保留已有文件 " + extractor.kept
-                + " 个" + (keepSource ? "（保留热更新过的源码）" : "") + "，用时 " + (System.currentTimeMillis() - started) / 1000 + " 秒");
+                + " 个" + (keepSource ? "（保留热更新过的源码）" : "")
+                + (keepAgyLink ? "（保留热更新过的 dsh-agy-link）" : "")
+                + "，用时 " + (System.currentTimeMillis() - started) / 1000 + " 秒");
         progress = -1;
     }
 
@@ -1002,9 +1028,12 @@ public final class TavernService extends Service {
                 env.put("DSH_ANDROID_AGY_BIN", agyBin.getPath());
                 File ca = new File(root, "usr/lib/dsh-android/cacert.pem");
                 if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
-                // 移动端默认短进程 -p 与关闭后台自动预热，降低低内存机型杀后台风险。
-                env.put("DSH_AGY_TRANSPORT", "cli");
-                env.put("DSH_AGY_AUTO_WARMUP", "0");
+                // 移动端默认 transport=cli / autoWarmup=false 已写入 dsh-agy-link/cordis.patch.yml（第 3 层默认），
+                // 不再通过 DSH_AGY_TRANSPORT 环境变量写死，以便用户在面板或 /agy transport acp 中手动切换并持久化。
+                // 由 DSHT 精确 lineage 接管压缩与历史变更解绑，关闭 dsh-agy-link 启发式 detectCompaction 假阳性；
+                // 移动端默认收紧 ACP 池上限为 1（可通过 extra-env 覆盖）。
+                env.put("DSH_AGY_DISABLE_COMPACTION", "1");
+                env.put("DSH_AGY_ACP_MAX_PROCESSES", "1");
             }
         }
         String proxy = systemProxy();
@@ -1076,7 +1105,19 @@ public final class TavernService extends Service {
         return text.length() > 60 ? text.substring(0, 60) : text;
     }
 
-    /** 清掉残留的酒馆服务端 libnode.so 进程（主进程与卡脚本/模板 worker）；不碰救援导出、源码更新等其他 node 进程。 */
+    static boolean isLingeringServerCommand(String cmd) {
+        if (cmd == null || cmd.isEmpty()) return false;
+        if (cmd.contains("libnode.so")) {
+            return cmd.contains("@deepseek-ai/dsh/lib/bin.js")
+                    || cmd.contains("server-script-worker.js")
+                    || cmd.contains("server-template-worker.js");
+        }
+        // dsh-agy-link 在 POSIX 下以 detached=true 拉起 agy acp / -p 子进程，且 Android 上其内置 straySweeper
+        // 无法通过 toybox ps 与 libagy_bin.so 命令行识别残留；服务停机/重启时在此一并回收。
+        return cmd.contains("libagy_bin.so");
+    }
+
+    /** 清掉残留的酒馆服务端 libnode.so（主进程与卡脚本/模板 worker）及 detached libagy_bin.so 进程；不碰救援导出、源码更新等其他 node 进程。 */
     private void killLingeringServerNodes() {
         File[] procs = new File("/proc").listFiles();
         if (procs == null) return;
@@ -1088,8 +1129,7 @@ public final class TavernService extends Service {
             if (pid == self) continue;
             try {
                 String cmd = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8).replace('\0', ' ');
-                if (!cmd.contains("libnode.so")) continue;
-                if (!(cmd.contains("@deepseek-ai/dsh/lib/bin.js") || cmd.contains("server-script-worker.js") || cmd.contains("server-template-worker.js"))) continue;
+                if (!isLingeringServerCommand(cmd)) continue;
                 Os.kill(pid, OsConstants.SIGKILL);
                 killed++;
             } catch (Exception ignored) {
@@ -1324,12 +1364,27 @@ public final class TavernService extends Service {
         return url != null;
     }
 
+    private String describeAgyLink() {
+        if (!hasAgyBinary(this)) return "";
+        JSONObject a = readJson(new File(root, "agy-link/.agy-link-source.json"));
+        if (a == null) return "";
+        String ver = a.optString("version");
+        String rev = a.optString("revision");
+        String revPart = rev.isEmpty() ? "" : " · " + (rev.length() > 7 ? rev.substring(0, 7) : rev);
+        return "dsh-agy-link v" + ver + revPart + ("hot-update".equals(a.optString("from")) ? "（已热更新）" : "");
+    }
+
     private String describeSource() {
         JSONObject s = readJson(new File(root, "src/.native-source.json"));
-        if (s == null) return "";
-        String rev = s.optString("revision");
-        return "酒馆 v" + s.optString("version") + " · " + (rev.length() > 7 ? rev.substring(0, 7) : rev)
-                + ("hot-update".equals(s.optString("from")) ? "（已热更新）" : "");
+        String base = "";
+        if (s != null) {
+            String rev = s.optString("revision");
+            base = "酒馆 v" + s.optString("version") + " · " + (rev.length() > 7 ? rev.substring(0, 7) : rev)
+                    + ("hot-update".equals(s.optString("from")) ? "（已热更新）" : "");
+        }
+        String agy = describeAgyLink();
+        if (agy.isEmpty()) return base;
+        return base.isEmpty() ? agy : base + " / " + agy;
     }
 
     // ---------------------------------------------------------------- 更新
@@ -1365,11 +1420,18 @@ public final class TavernService extends Service {
         return result;
     }
 
+    private static String shortRev(String rev) {
+        return rev != null && rev.length() > 7 ? rev.substring(0, 7) : (rev == null ? "" : rev);
+    }
+
     private void checkUpdates() {
         updateState = "checking";
         updateMessage = "正在检查更新";
         try {
-            JSONObject r = tool("check", "--apk-version-code", String.valueOf(versionCode()));
+            boolean withAgy = hasAgyBinary(this);
+            JSONObject r = withAgy
+                    ? tool("check", "--apk-version-code", String.valueOf(versionCode()), "--with-agy")
+                    : tool("check", "--apk-version-code", String.valueOf(versionCode()));
             // 安装包以 Java 读到的发布信息为准（与启动时的自动检查一致）；读不到时才用 Node 读到的旧地址结果。
             JSONObject feed = null;
             try {
@@ -1386,15 +1448,43 @@ public final class TavernService extends Service {
             }
             String source = r.optString("source");
             JSONObject latest = r.optJSONObject("latest");
-            String latestText = latest == null ? "" : "v" + latest.optString("version") + " · " + latest.optString("revision").substring(0, 7);
-            if ("available".equals(source)) {
+            String latestText = latest == null ? "" : "v" + latest.optString("version") + " · " + shortRev(latest.optString("revision"));
+            JSONObject agy = r.optJSONObject("agyLink");
+            String agyStatus = agy == null ? "" : agy.optString("status");
+            boolean agyAvailable = "available".equals(agyStatus);
+            JSONObject agyLatest = agy == null ? null : agy.optJSONObject("latest");
+            String agyLatestText = agyLatest == null ? "" : "v" + agyLatest.optString("version") + " · " + shortRev(agyLatest.optString("revision"));
+            boolean agyDeps = agy != null && agy.optBoolean("deps");
+            String agyWarn = agy == null ? "" : agy.optString("checkWarning");
+            String agyErr = "error".equals(agyStatus) ? agy.optString("error") : "";
+            String extraNote = !agyWarn.isEmpty() ? "\n" + agyWarn : (!agyErr.isEmpty() ? "\ndsh-agy-link 检查失败：" + agyErr : "");
+
+            if ("available".equals(source) && agyAvailable) {
                 updateState = "source";
                 String deps = r.optString("deps");
-                updateMessage = "true".equals(deps)
+                boolean needDeps = "true".equals(deps) || "maybe".equals(deps) || agyDeps;
+                updateMessage = "有新版酒馆 " + latestText + " 与新版 dsh-agy-link " + agyLatestText
+                        + (needDeps ? "：依赖有变化，更新时会在手机上补装变化的包（存档和设置保留）" : "：可直接一并热更新（存档和设置保留）")
+                        + extraNote;
+            } else if ("available".equals(source)) {
+                updateState = "source";
+                String deps = r.optString("deps");
+                updateMessage = ("true".equals(deps)
                         ? "有新版酒馆 " + latestText + "：依赖有变化，更新时会在手机上补装变化的包（需联网，几分钟，存档和设置保留）"
                         : "maybe".equals(deps)
                         ? "有新版酒馆 " + latestText + "：依赖可能有变化，更新时会在手机上补装变化的包（存档和设置保留）"
-                        : "有新版酒馆 " + latestText + "：依赖没变，可以直接更新源码（约 17 MB，存档和设置保留）";
+                        : "有新版酒馆 " + latestText + "：依赖没变，可以直接更新源码（约 17 MB，存档和设置保留）")
+                        + extraNote;
+            } else if (agyAvailable) {
+                updateState = "source";
+                long bytes = agyLatest == null ? 0 : agyLatest.optLong("size");
+                String sizeHint = bytes > 0 ? String.format(Locale.US, "约 %.1f MB，", Math.max(0.1, bytes / 1048576.0)) : "";
+                String tavernNote = "needs-apk".equals(source)
+                        ? "\n（酒馆新版本 " + latestText + " 更换了 DSH 运行时，仍需新版安装包）"
+                        : ("error".equals(source) ? "\n（酒馆源码检查失败：" + r.optString("sourceError") + "）" : "");
+                updateMessage = "有新版 dsh-agy-link " + agyLatestText
+                        + (agyDeps ? "：依赖有变化，更新时会在手机上补装（存档和设置保留）" : "：" + sizeHint + "可直接热更新（存档和设置保留）")
+                        + tavernNote + extraNote;
             } else if (apkRelease != null) {
                 updateState = "apk";
                 updateMessage = apkMessage(apkRelease);
@@ -1407,9 +1497,17 @@ public final class TavernService extends Service {
             } else {
                 updateState = "up-to-date";
                 JSONObject cur = r.optJSONObject("current");
+                JSONObject agyCur = agy == null ? null : agy.optJSONObject("current");
                 String warning = r.optString("checkWarning");
-                updateMessage = "已是最新" + (cur == null ? "" : "（v" + cur.optString("version") + " · " + cur.optString("revision").substring(0, 7) + "）")
-                        + (warning.isEmpty() ? "" : "\n" + warning);
+                String curPart = cur == null ? "" : "酒馆 v" + cur.optString("version") + " · " + shortRev(cur.optString("revision"));
+                if (agyCur != null && !agyCur.optString("version").isEmpty()) {
+                    String aRev = shortRev(agyCur.optString("revision"));
+                    String agyPart = "dsh-agy-link v" + agyCur.optString("version") + (aRev.isEmpty() ? "" : " · " + aRev);
+                    curPart = curPart.isEmpty() ? agyPart : curPart + "；" + agyPart;
+                }
+                updateMessage = "已是最新" + (curPart.isEmpty() ? "" : "（" + curPart + "）")
+                        + (warning.isEmpty() ? "" : "\n" + warning)
+                        + extraNote;
             }
         } catch (Throwable t) {
             updateState = "error";
@@ -1555,8 +1653,8 @@ public final class TavernService extends Service {
 
     private void sourceUpdate() throws Exception {
         updateState = "updating";
-        updateMessage = "正在下载新源码";
-        JSONObject staged = tool("stage");
+        updateMessage = "正在下载更新";
+        JSONObject staged = hasAgyBinary(this) ? tool("stage", "--with-agy") : tool("stage");
         String kind = staged.optString("kind");
         if ("needs-apk".equals(kind)) {
             updateState = "needs-apk";
@@ -1568,24 +1666,37 @@ public final class TavernService extends Service {
             updateMessage = "已是最新";
             return;
         }
+        boolean sourceStaged = staged.optBoolean("sourceStaged", true);
+        boolean agyStaged = staged.optBoolean("agyStaged", false);
         boolean deps = staged.optBoolean("deps");
+        boolean agyDeps = staged.optBoolean("agyDeps");
         wantRunning = true;
         updateMessage = "正在停止酒馆";
         stopServer();
         setPhase("updating", "正在更新");
-        // 与命令行版更新相同：换源码后跑一遍安装器（补装变化的依赖、刷新内置插件与配置）。
+        // 与命令行版更新相同：换源码/插件后按需补装变化的依赖、刷新内置插件与配置。
         // 依赖有变化时 node_modules 先整份备份，任何一步失败都能原样换回。
         boolean ok = false;
         String failure = null;
         try {
-            updateMessage = "正在切换到新源码";
-            if (deps) tool("swap", "--copy-modules");
-            else tool("swap");
+            updateMessage = sourceStaged && agyStaged ? "正在切换新版源码与 dsh-agy-link"
+                    : agyStaged ? "正在切换新版 dsh-agy-link" : "正在切换到新源码";
+            List<String> swapArgs = new ArrayList<>();
+            swapArgs.add("swap");
+            if (deps) swapArgs.add("--copy-modules");
+            if (agyDeps) swapArgs.add("--copy-agy-modules");
+            tool(swapArgs.toArray(new String[0]));
             updateMessage = "正在备份当前配置";
             if (deps) tool("backup", "--modules");
             else tool("backup");
-            updateMessage = deps ? "正在补装变化的依赖" : "正在刷新配置";
-            JSONObject installed = tool("install");
+            updateMessage = (deps || agyDeps) ? "正在补装变化的依赖"
+                    : sourceStaged ? "正在刷新配置" : "正在配置 dsh-agy-link";
+            List<String> installArgs = new ArrayList<>();
+            installArgs.add("install");
+            if (sourceStaged) installArgs.add("--source");
+            if (agyStaged) installArgs.add("--agy");
+            if (agyDeps) installArgs.add("--agy-deps");
+            JSONObject installed = tool(installArgs.toArray(new String[0]));
             log("安装器完成，用时 " + installed.optLong("ms") / 1000 + " 秒");
             updateMessage = "正在启动新版本";
             startServer();
@@ -1596,8 +1707,9 @@ public final class TavernService extends Service {
         }
         if (ok) {
             tool("commit");
+            sourceInfo = describeSource();
             updateState = "up-to-date";
-            updateMessage = "已更新到 " + describeSource() + (deps ? "（依赖已在手机上补装）" : "");
+            updateMessage = "已更新到 " + sourceInfo + ((deps || agyDeps) ? "（依赖已在手机上补装）" : "");
             log(updateMessage);
             return;
         }

@@ -41,23 +41,39 @@ function stageSetupGate(sessionId, current = () => true) {
 // so this opens it the way a player does (the sidebar's 设置 button › its 「设置」 item, then the section in the window's list),
 // like the theme menu's 「更多外观设置…」.
 let settingsWatch = null;
+function findSettingsEntry() {
+    const launcher = document.querySelector('[data-slot="settings.launcher"] button[aria-haspopup="menu"]')
+        || document.querySelector('[data-slot="settings.launcher"] button[aria-haspopup="dialog"]')
+        || [...document.querySelectorAll('[data-slot="settings.launcher"] button')].find(node => !node.closest('[data-slot="settings.launcher.notifications"]'))
+        || document.querySelector('[data-slot="sidebar.settings"] button[aria-haspopup="dialog"]');
+    if (launcher) return launcher;
+    const settingsLabel = (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置").trim();
+    const own = node => (node.getAttribute('aria-label') || node.textContent || '').trim();
+    return [...document.querySelectorAll('button')].find(node =>
+        (own(node) === settingsLabel || own(node) === '设置' || own(node) === 'Settings')
+        && !node.closest('[role="dialog"]:not([data-shortcut-modal="sidebar"]), .ap-ui')
+    ) || null;
+}
 function openSettingsSection(name) {
     if (settingsWatch) settingsWatch();
-    const own = node => node.getAttribute('aria-label') || node.textContent.trim();
+    const settingsLabel = (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置").trim();
     const pick = () => { const item = [...document.querySelectorAll('[data-shortcut-modal="settings"] nav button')].find(node => node.textContent.trim() === name); if (item) item.click(); return !!item; };
     if (pick()) return;
-    const entry = [...document.querySelectorAll('button')].find(node => own(node) === '设置' && !node.closest('[role="dialog"], .ap-ui'));
+    const entry = findSettingsEntry();
     if (!entry) { navFailed((globalThis.__dshTavernT?.("assetLauncher.857329ea") ?? "打开设置"), new Error((globalThis.__dshTavernT?.("assetLauncher.58daf6fb") ?? "找不到「设置」入口"))); return; }
     let menu = false;
     const step = () => {
         if (pick()) { settingsWatch(); return; }
-        const item = !menu && [...document.querySelectorAll('[role="menuitem"]')].find(node => /^(Settings|设置)/.test(node.textContent.trim()));
+        const item = !menu && [...document.querySelectorAll('[role="menuitem"]')].find(node => {
+            const text = node.textContent.trim();
+            return (settingsLabel && text.startsWith(settingsLabel)) || /^(Settings|设置)/.test(text);
+        });
         if (item) { menu = true; item.click(); }
     };
     const observer = new MutationObserver(step), timer = setTimeout(() => settingsWatch(), 3000);
     settingsWatch = () => { observer.disconnect(); clearTimeout(timer); settingsWatch = null; };
     observer.observe(document.body, { subtree: true, childList: true });
-    entry.click();
+    if (entry.getAttribute('aria-expanded') !== 'true') entry.click();
     step();
 }
 function stageNav(sessionId) {

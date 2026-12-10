@@ -1786,13 +1786,49 @@
 				disabled: props.running, context: { gameId: props.sessionId, turn: props.turn, busy: Boolean(props.running) } });
 		}
 
-		function tavernCardListViewCard(card) {
+		function tavernCardListViewCard(card, cardTags) {
+			const tags = cardTags ? cardTags(card) : { all: Array.isArray(card.tags) ? card.tags : [], shown: Array.isArray(card.tags) ? card.tags : [] };
 			return {
 				path: card.path, name: card.displayName || card.name || (globalThis.__dshTavernT?.("common.79091c93") ?? "未命名人物卡"), fileName: String(card.path).replace(/\\/g, "/").split("/").pop(),
 				imageUrl: card.hasImage ? tavernCardImageUrl(card.path) : "",
 				script: card.script ? { title: card.script.title } : null,
-				tags: Array.isArray(card.tags) ? card.tags : [], starred: Boolean(card.starred), error: card.readError || ""
+				tags: tags.all, shownTags: tags.shown, starred: Boolean(card.starred), error: card.readError || ""
 			};
+		}
+		// A tile's tags in one line over the cover's top edge: as many as fit, the rest folded into "+N" (the tile's tooltip and
+		// its menu's 标签 page list them all). The tags past the fold stay laid out, out of the flow, so each width is read
+		// again whenever the line's width changes; scrollWidth is a chip's whole width even while it is cut short.
+		function TavernCardGridTags(props) {
+			const h = React.createElement, tags = props.tags, line = React.useRef(null);
+			const [fit, setFit] = React.useState(tags.length);
+			const key = tags.join("\n");
+			(React.useLayoutEffect || React.useEffect)(function () {
+				const element = line.current;
+				if (!element) return undefined;
+				function measure() {
+					const chips = Array.from(element.children), more = chips.pop(), width = element.clientWidth;
+					const gap = parseFloat(getComputedStyle(element).columnGap) || 0;
+					let used = 0, count = 0;
+					for (; count < chips.length; count++) {
+						const next = used + (count ? gap : 0) + chips[count].scrollWidth;
+						const rest = count + 1 < chips.length ? gap + more.scrollWidth : 0;
+						if (next + rest > width) break;
+						used = next;
+					}
+					// The first tag always shows, cut short if it must.
+					setFit(Math.max(1, count));
+				}
+				measure();
+				if (typeof ResizeObserver !== "function") return undefined;
+				const observer = new ResizeObserver(measure);
+				observer.observe(element);
+				return function () { observer.disconnect(); };
+			}, [key]);
+			if (!tags.length) return null;
+			const shown = Math.min(fit, tags.length), folded = tags.length - shown;
+			return h("span", { ref: line, className: "dsh-tavern-card-grid-tags", "aria-hidden": "true" },
+				tags.map(function (tag, index) { return h("span", { key: tag, className: "dsh-tavern-card-grid-tag" + (index < shown ? "" : " is-folded") }, tag); }),
+				h("span", { className: "dsh-tavern-card-grid-tag dsh-tavern-card-grid-tag-more" + (folded ? "" : " is-folded") }, "+" + Math.max(1, folded)));
 		}
 
 		// Tavern's own grid of covers, built on the same render input plugin views get.
@@ -1841,7 +1877,7 @@
 					placeholder ? null : h("span", { className: "dsh-tavern-card-grid-copy" },
 						h("span", { className: "dsh-tavern-card-grid-name" }, card.name))),
 				h("div", { className: "dsh-tavern-card-grid-band" },
-					h("span", { className: "dsh-tavern-card-grid-tags", "aria-hidden": "true" }, card.tags.map(function (tag) { return h("span", { key: tag, className: "dsh-tavern-card-grid-tag" }, tag); }))),
+					h(TavernCardGridTags, { tags: card.shownTags })),
 				// Selecting: the whole tile toggles (aria-pressed); the stage library's round tick in the bottom-right corner only
 				// shows it (ui-design §三.15), and the tiles not picked turn grey (owner 11-24: no switch, tick bottom right).
 				input.selecting ? h("span", { className: "ap-check-mark dsh-tavern-card-grid-check", "aria-hidden": "true" }, selected ? h(packUi.Glyph, { name: "check" }) : null) : null,
@@ -1867,7 +1903,7 @@
 			const input = {
 				place: props.place, columns: props.columns,
 				cards: props.cards.map(function (card) {
-					const view = tavernCardListViewCard(card);
+					const view = tavernCardListViewCard(card, props.cardTags);
 					if (props.displayName) view.name = props.displayName(card);
 					return view;
 				}),

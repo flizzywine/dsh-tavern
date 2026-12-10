@@ -669,6 +669,20 @@ test('an update keeps the player\'s edits to the card content and takes the auth
   assert.deepEqual(data.extensions.tavern_helper, { scripts: [{ id: 'workshop', name: '工坊', content: 'v2' }] })
 })
 
+// Without the original file, an update could report success while keeping every old value.
+test('an update of a card without its original file takes the new file and keeps only the blocks it lacks', async t => {
+  const { root, files, fileResources } = await library(t)
+  const card = data => ({ kind: 'text', name: 'card.json', text: JSON.stringify({ spec: 'chara_card_v3', data: { name: '卡', ...data } }) })
+  const imported = await files.importCard(card({ description: '旧简介', extensions: { regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '旧页面' }], local_block: { kept: true } } }))
+  await rm(join(root, 'originals', 'cards'), { recursive: true, force: true })
+  assert.equal(await fileResources.originalCardPayload(imported.path), null)
+  await files.replaceCard(imported.path, { payload: card({ description: '新简介', extensions: { regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '新页面' }] } }) })
+  const data = (await fileResources.readCard(imported.path)).raw.data
+  assert.equal(data.description, '新简介')
+  assert.equal(data.extensions.regex_scripts[0].replaceString, '新页面')
+  assert.deepEqual(data.extensions.local_block, { kept: true })
+})
+
 test('card replacement backs up bindings without embedding packs, even with legacy metadata', async t => {
   const {createAssetPackService} = await import('../tavern-plugin/packages/dsh-asset-library/src/pack-v2/service.js')
   const {createCardBundleAdapter} = await import('../tavern-plugin/packages/dsh-tavern-stage/lib/card-bundle.js')

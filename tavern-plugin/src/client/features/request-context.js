@@ -1137,6 +1137,7 @@
             const [jumpTarget, setJumpTarget] = React.useState({ key: "", partIndex: null, tick: 0 });
             const [compacting, setCompacting] = React.useState(false);
             const [compactionNotice, setCompactionNotice] = React.useState("");
+            const [copyState, setCopyState] = React.useState("");
             const loaded = React.useRef(null);
             const listRef = React.useRef(null);
             const [loading, setLoading] = React.useState(true);
@@ -1223,8 +1224,30 @@
                 }
                 return Object.keys(CONTEXT_SOURCE_CATEGORIES).filter(cat => counts[cat] > 0).map(cat => ({ key: cat, label: CONTEXT_SOURCE_CATEGORIES[cat], count: counts[cat] }));
             }, [sections]);
+            React.useEffect(() => {
+                if (copyState !== "copied") return;
+                const timer = setTimeout(() => setCopyState(""), 2000);
+                return () => clearTimeout(timer);
+            }, [copyState]);
+            React.useEffect(() => {
+                setCopyState("");
+            }, [record]);
             function downloadJson() {
                 downloadTavernBlob(new Blob([getRawRequestJson()], { type: "application/json;charset=utf-8" }), "request-context.json");
+            }
+            async function copyJson() {
+                const text = getRawRequestJson();
+                const ok = typeof copyTavernText === "function" ? await copyTavernText(text) : false;
+                if (ok) {
+                    setError("");
+                    setCopyState("copied");
+                    return;
+                }
+                setCopyState("");
+                const nonSecure = typeof window !== "undefined" && window.isSecureContext === false;
+                setError(nonSecure
+                    ? (globalThis.__dshTavernT?.("requestContext.d52fe7c2") ?? "当前 http 地址不支持自动复制，请改用「下载 JSON」或通过 https / localhost 访问")
+                    : (globalThis.__dshTavernT?.("requestContext.9594a578") ?? "当前环境不支持自动复制，请改用「下载 JSON」"));
             }
             function jumpToSection(key, item) {
                 if (!key) return;
@@ -1288,7 +1311,7 @@
                 renderCacheDiffSummary(h, record, jumpToSection),
                 h("div", { className: "dsh-context-toolbar" },
                     h("input", { type: "search", "aria-label": (globalThis.__dshTavernT?.("requestContext.ab958d91") ?? "搜索完整上下文"), placeholder: (globalThis.__dshTavernT?.("requestContext.0bb91121") ?? "搜索提示词、来源（如世界书/预设/插件）、消息或工具…"), value: query, onChange: e => setQuery(e.target.value) }),
-                    request ? h("button", { onClick: async () => { try { await navigator.clipboard.writeText(getRawRequestJson()); } catch (e) { setError((globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.7711cf77", { p0: String(e.message || e) }) : ("复制失败：" + String(e.message || e)))); } } }, (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
+                    request ? h("button", { onClick: copyJson }, copyState === "copied" ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("requestContext.651cff29") ?? "复制 JSON")) : null,
                     request ? h("button", { onClick: downloadJson }, (globalThis.__dshTavernT?.("requestContext.e8d627e9") ?? "下载 JSON")) : null),
                 request && sourceCounts.length > 1 ? h("div", { className: "dsh-context-source-filters", role: "group", "aria-label": (globalThis.__dshTavernT?.("requestContext.36dd4344") ?? "按来源筛选") },
                     h("button", { type: "button", className: "dsh-context-filter-chip" + (sourceFilter === "all" ? " is-active" : ""), onClick: () => setSourceFilter("all") }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("requestContext.76df1d00", { p0: sections.length }) : ("全部 (" + sections.length + ")"))),

@@ -416,8 +416,9 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         for (const link of repairDirectoryLinksSync(path.join(directory, 'node_modules'))) console.log(`已修复无法访问的依赖链接：${link}`)
       }
       // This generated profile changes dependencies and patch settings on upgrade.
-      // Its previous lockfile is not the source repository's frozen lockfile.
-      await runInstall('pnpm', ['install', '--no-frozen-lockfile', '--prefer-offline'], { cwd: profileDir })
+      // Its previous lockfile is not the source repository's frozen lockfile, and may
+      // reference transitive packages resolved with minimum-release-age=0 during install.
+      await runInstall('pnpm', ['install', '--no-frozen-lockfile', '--prefer-offline', '--config.minimum-release-age=0'], { cwd: profileDir })
       if (host === 'desktop') await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-profile.mjs')], { label: '验证桌面版配置', timeoutMs: 60_000 })
       else {
         await runDsh(dsh, ['--profile', PROFILE, '--dump-config'], { host, timeoutMs: 60_000,

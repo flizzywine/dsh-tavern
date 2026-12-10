@@ -357,7 +357,7 @@ export async function installPluginDependencies({ pluginDirectory, run, ...hostO
     writeFileSync(hook, `module.exports.hooks = { updateConfig(config) {
   return { ...config, overrides: { ...config.overrides, ...${JSON.stringify(overrides)} } }
 } }\n`)
-    await run('pnpm', ['install', '--lockfile=false', '--no-ignore-pnpmfile', '--global-pnpmfile', hook], { cwd: pluginDirectory })
+    await run('pnpm', ['install', '--lockfile=false', '--config.minimum-release-age=0', '--no-ignore-pnpmfile', '--global-pnpmfile', hook], { cwd: pluginDirectory })
   } catch (error) {
     childMayBeRunning = error.unsafeToRetry
     throw error

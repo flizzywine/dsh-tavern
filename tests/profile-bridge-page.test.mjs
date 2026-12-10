@@ -1,9 +1,11 @@
 // Desktop profile switching and Tavern installation management.
 import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import sharp from 'sharp'
@@ -205,6 +207,49 @@ test('成就库补读后来添加的封面并保留历史解锁记录', async t 
   await setCover(addedPath, '#1c7f3f')
   assert.notEqual((await readAchievementLibrary(home))[0].cover, refreshed[0].cover)
   assert.deepEqual((await store.read(medalPlugin)).achievements, achievements)
+})
+
+test('成就封面在独立编码进程生成 WebP、拒绝坏图，且不在宿主进程加载 sharp/libvips (#1841)', async t => {
+  const exec = promisify(execFile)
+  const home = await mkdtemp(join(tmpdir(), 'tavern-achievement-cover-isolation-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const dataRoot = join(home, 'profile-data', 'tavern', 'data')
+  const files = createFileResourceStore({ dataRoot })
+  await files.ensure()
+
+  const validCard = 'cards/大图封面.json'
+  const brokenCard = 'cards/坏图封面.json'
+  await files.writeWorking(validCard, '{"name":"大图封面"}')
+  await files.writeWorking(brokenCard, '{"name":"坏图封面"}')
+  const bigPng = await sharp({ create: { width: 960, height: 1440, channels: 3, background: '#5279aa' } }).png().toBuffer()
+  await files.setCardCover(validCard, bigPng, () => '{"name":"大图封面"}')
+  await files.setCardCover(brokenCard, bigPng, () => '{"name":"坏图封面"}')
+  await writeFile(join(dataRoot, 'originals', 'cards', '坏图封面.png'), Buffer.from('\x89PNG\r\n\x1a\ncorrupted-payload'))
+
+  const readerUrl = new URL('../tavern-plugin/lib/domain/achievement-cover.js', import.meta.url).href
+  const script = `
+    const { createAchievementCoverReader } = await import(${JSON.stringify(readerUrl)})
+    const readCover = createAchievementCoverReader(${JSON.stringify(dataRoot)})
+    const valid = await readCover(${JSON.stringify(validCard)})
+    const broken = await readCover(${JSON.stringify(brokenCard)})
+    const loaded = process.report.getReport().sharedObjects.filter(name => /sharp|libvips/i.test(name))
+    console.log(JSON.stringify({ valid, broken, loaded }))
+  `
+  const { stdout } = await exec(process.execPath, ['--input-type=module', '--eval', script], {
+    windowsHide: true,
+    env: process.env,
+  })
+  const result = JSON.parse(stdout)
+  assert.deepEqual(result.loaded, [], '宿主进程不应加载 sharp 或 libvips 动态库')
+  assert.match(result.valid, /^data:image\/webp;base64,/)
+  assert.equal(result.broken, undefined, '坏图应返回 undefined')
+
+  const decoded = Buffer.from(result.valid.slice('data:image/webp;base64,'.length), 'base64')
+  assert.ok(decoded.length <= 150_000)
+  const meta = await sharp(decoded).metadata()
+  assert.equal(meta.format, 'webp')
+  assert.equal(meta.width, 480)
+  assert.equal(meta.height, 720)
 })
 
 test('启动器从旧存档补记成就，保留原卡片并继续提示新结算的成就', async t => {

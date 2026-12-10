@@ -132,6 +132,22 @@ function findAssistantIndexByTurn(messages, turn) {
   return -1
 }
 
+function findCompactionCutoffIndexByTurn(messages, throughTurn) {
+  if (!Number.isSafeInteger(throughTurn) || throughTurn <= 0) return -1
+  let lastCoveredIndex = -1
+  for (let i = 0; i < messages.length; i += 1) {
+    const row = messages[i]
+    if (isUnloadedMessage(row)) return -1
+    if (isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
+    if (row.role !== 'user' && row.role !== 'assistant') continue
+    const turn = storyTurnOf(row)
+    if (turn === null) continue
+    if (turn > throughTurn) break
+    lastCoveredIndex = i
+  }
+  return lastCoveredIndex
+}
+
 function findRowIndexByUid(messages, uid) {
   const target = str(uid).trim()
   if (!target) return -1
@@ -182,9 +198,17 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 1. 权威 Chat 压缩记录
   const authoritative = chat?.compaction
   if (authoritative?.version === 1 && Array.isArray(authoritative.volumes) && authoritative.volumes.length > 0) {
+    const throughTurn = Number.isSafeInteger(authoritative.throughTurn) && authoritative.throughTurn > 0
+      ? authoritative.throughTurn
+      : (Number.isSafeInteger(authoritative.volumes.at(-1)?.throughTurn) && authoritative.volumes.at(-1).throughTurn > 0
+          ? authoritative.volumes.at(-1).throughTurn
+          : null)
     let cutIndex = findRowIndexByUid(messages, authoritative.throughMessageUid)
-    if (cutIndex < 0 && Number.isSafeInteger(authoritative.throughTurn) && authoritative.throughTurn > 0) {
-      cutIndex = findAssistantIndexByTurn(messages, authoritative.throughTurn)
+    if (cutIndex < 0 && throughTurn !== null) {
+      cutIndex = findAssistantIndexByTurn(messages, throughTurn)
+    }
+    if (cutIndex < 0 && throughTurn !== null && !hasUnloadedMessages(messages, 0)) {
+      cutIndex = findCompactionCutoffIndexByTurn(messages, throughTurn)
     }
     const summaryMessage = buildVolumeSummaryMessage(
       authoritative.volumes,
@@ -195,7 +219,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
       summaryMessage,
       startIndex: cutIndex >= 0 ? cutIndex + 1 : 0,
       cutIndex,
-      throughTurn: Number.isSafeInteger(authoritative.throughTurn) ? authoritative.throughTurn : null
+      throughTurn
     }
   }
 
@@ -706,6 +730,137 @@ export function projectChatBackedPlayMessages({
   }
 
   return [...prefixMessages, ...split.activeToolLoop]
+}
+
+/**
+ * 权威投影不可用（如稀疏分页读失败或无 chat 覆盖）而回落到原生 DSH surface 时，
+ * 对历史消息做兜底净洗：剔除历史瞬态帧、墓碑、残留重生成标记，以及在已知 chat
+ * 中已被隐藏、丢弃、抑制/重生成覆盖的旧楼层，防止旧记录经回落分支泄漏给模型。
+ */
+export function sanitizeFallbackPlayMessages(messages = [], chat = null) {
+  const list = Array.isArray(messages) ? messages : []
+  if (list.length === 0) return list
+
+  let cutoff = list.length
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (isTurnInput(list[i])) {
+      cutoff = i
+      break
+    }
+  }
+
+  const chatRows = Array.isArray(chat?.messages) ? chat.messages : []
+  const hiddenUids = new Set()
+  const hiddenAssistantTurns = new Set()
+  const hiddenUserTexts = new Set()
+  const hiddenAssistantTexts = new Set()
+  const visibleUserTexts = new Set()
+  const visibleAssistantTexts = new Set()
+  const visibleAssistantTurns = new Set()
+  let hasUnloaded = false
+
+  for (let i = 0; i < chatRows.length; i += 1) {
+    const row = chatRows[i]
+    if (isUnloadedMessage(row)) {
+      hasUnloaded = true
+      continue
+    }
+    const role = roleOfRow(row)
+    if (!role) continue
+    const hiddenOrDiscarded = isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true
+    const uid = rowUidOf(row, i)
+    const turn = storyTurnOf(row)
+    const prose = frozenHistoryProse(row).trim()
+    const rawText = str(row.text).trim()
+    if (hiddenOrDiscarded) {
+      if (uid) hiddenUids.add(uid)
+      if (role === 'assistant') {
+        if (turn !== null) hiddenAssistantTurns.add(turn)
+        if (prose) hiddenAssistantTexts.add(prose)
+        if (rawText) hiddenAssistantTexts.add(rawText)
+      } else if (role === 'user') {
+        if (prose) hiddenUserTexts.add(prose)
+        if (rawText) hiddenUserTexts.add(rawText)
+      }
+    } else {
+      if (role === 'assistant') {
+        if (turn !== null) visibleAssistantTurns.add(turn)
+        if (prose) visibleAssistantTexts.add(prose)
+        if (rawText) visibleAssistantTexts.add(rawText)
+      } else if (role === 'user') {
+        if (prose) visibleUserTexts.add(prose)
+        if (rawText) visibleUserTexts.add(rawText)
+      }
+    }
+  }
+
+  // 若同一文本同时出现在可见楼层与隐藏楼层（如短指令「继续」），不按文本误删可见楼层。
+  for (const text of visibleUserTexts) hiddenUserTexts.delete(text)
+  for (const text of visibleAssistantTexts) hiddenAssistantTexts.delete(text)
+  for (const turn of visibleAssistantTurns) hiddenAssistantTurns.delete(turn)
+
+  const suppressedAssistantTurns = new Set()
+  for (const listField of [chat?.suppressedDshTurns, chat?.regeneratedDshTurns, chat?.hiddenDshErrorTurns]) {
+    if (!Array.isArray(listField)) continue
+    for (const rawTurn of listField) {
+      const turn = Number(rawTurn)
+      if (Number.isSafeInteger(turn) && turn > 0 && !visibleAssistantTurns.has(turn)) {
+        suppressedAssistantTurns.add(turn)
+      }
+    }
+  }
+
+  const hasAuthoritativeVisibleAssistants = chatRows.length > 0 && !hasUnloaded
+  const result = []
+  let changed = false
+
+  for (let i = 0; i < list.length; i += 1) {
+    const message = list[i]
+    if (!message || isTransientTombstone(message)) {
+      changed = true
+      continue
+    }
+    if (i < cutoff) {
+      const source = message.source
+      const producer = sourceProducerName(source)
+      if (producer === 'dsh-tavern-regen') {
+        changed = true
+        continue
+      }
+      if (message.role === 'assistant' || message.role === 'user') {
+        const msgId = str(message.id).trim()
+        if (msgId && hiddenUids.has(msgId)) {
+          changed = true
+          continue
+        }
+        const msgText = contentText(message)
+        if (message.role === 'assistant') {
+          const msgTurn = Number(source?.tavernStoryTurn || message.turn)
+          const hasValidTurn = Number.isSafeInteger(msgTurn) && msgTurn > 0
+          if (hasValidTurn && (hiddenAssistantTurns.has(msgTurn) || suppressedAssistantTurns.has(msgTurn))) {
+            changed = true
+            continue
+          }
+          if (msgText && hiddenAssistantTexts.has(msgText)) {
+            changed = true
+            continue
+          }
+          if (hasAuthoritativeVisibleAssistants && hasValidTurn && !str(message.id).startsWith('tavern-opening:') && !visibleAssistantTurns.has(msgTurn)) {
+            changed = true
+            continue
+          }
+        } else if (message.role === 'user') {
+          if (msgText && hiddenUserTexts.has(msgText)) {
+            changed = true
+            continue
+          }
+        }
+      }
+    }
+    result.push(message)
+  }
+
+  return changed ? result : list
 }
 
 /**

@@ -725,3 +725,172 @@ test('buildSystemSectionSpans 跳过未匹配或行中短文本，保留有效�
   assert.equal(parts.find(p => p.label === '前段预设').text, '好')
   assert.equal(parts.find(p => p.label === '常驻世界书').sourceCategory, 'worldbook')
 })
+
+test('copyTavernText 在非安全上下文缺少 navigator.clipboard 时回退到 execCommand("copy") 且清理临时节点', async () => {
+  const clipboardCtx = vm.createContext({})
+  vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/clipboard.js', import.meta.url), 'utf8'), clipboardCtx, { filename: 'clipboard.js' })
+
+  let appended = null
+  let removed = false
+  let selectedText = ''
+  const fakeWindow = {
+    navigator: {},
+    document: {
+      body: {
+        appendChild(node) { appended = node }
+      },
+      createElement(tag) {
+        assert.equal(tag, 'textarea')
+        const el = {
+          value: '',
+          style: {},
+          setAttribute() {},
+          focus() {},
+          select() { selectedText = this.value },
+          setSelectionRange() {},
+          remove() { removed = true }
+        }
+        return el
+      },
+      execCommand(cmd) {
+        assert.equal(cmd, 'copy')
+        return true
+      }
+    }
+  }
+
+  const ok = await clipboardCtx.copyTavernText('{"hello":"lan"}', fakeWindow)
+  assert.equal(ok, true)
+  assert.equal(selectedText, '{"hello":"lan"}')
+  assert.ok(appended)
+  assert.equal(removed, true)
+
+  // execCommand 返回 false 或抛错时返回 false 且仍然清理节点
+  removed = false
+  fakeWindow.document.execCommand = () => false
+  assert.equal(await clipboardCtx.copyTavernText('fail-case', fakeWindow), false)
+  assert.equal(removed, true)
+
+  // navigator.clipboard.writeText 抛错时自动降级到 execCommand("copy")
+  removed = false
+  selectedText = ''
+  fakeWindow.navigator = { clipboard: { writeText: async () => { throw new Error('NotAllowedError') } } }
+  fakeWindow.document.execCommand = () => true
+  assert.equal(await clipboardCtx.copyTavernText('{"fallback":true}', fakeWindow), true)
+  assert.equal(selectedText, '{"fallback":true}')
+  assert.equal(removed, true)
+
+  // navigator.clipboard.writeText 成功时直接返回 true，不调用 execCommand
+  let wrote = ''
+  let execCalled = false
+  fakeWindow.navigator = { clipboard: { writeText: async value => { wrote = value } } }
+  fakeWindow.document.execCommand = () => { execCalled = true; return true }
+  assert.equal(await clipboardCtx.copyTavernText('{"direct":1}', fakeWindow), true)
+  assert.equal(wrote, '{"direct":1}')
+  assert.equal(execCalled, false)
+})
+
+test('FullRequestContextView 在非安全 HTTP 上下文点击「复制 JSON」自动降级并在均失败时给出明确提示', async () => {
+  const { JSDOM } = await import('jsdom')
+  const React = await import('react')
+  const ReactDOMClient = await import('react-dom/client')
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://192.168.1.76:3081/' })
+  const win = dom.window
+  let execResult = true
+  let copiedText = ''
+  Object.defineProperty(win, 'isSecureContext', { configurable: true, value: false })
+  Object.defineProperty(win.navigator, 'clipboard', { configurable: true, value: undefined })
+  win.document.execCommand = cmd => {
+    if (cmd !== 'copy') return false
+    const active = win.document.activeElement
+    if (active && typeof active.value === 'string') copiedText = active.value
+    return execResult
+  }
+
+  const prevGlobals = {
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+    window: globalThis.window,
+    document: globalThis.document,
+    navigator: globalThis.navigator,
+    Node: globalThis.Node,
+    Element: globalThis.Element,
+    HTMLElement: globalThis.HTMLElement
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  globalThis.window = win
+  globalThis.document = win.document
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: win.navigator })
+  globalThis.Node = win.Node
+  globalThis.Element = win.Element
+  globalThis.HTMLElement = win.HTMLElement
+
+  try {
+    const panelCtx = vm.createContext({
+      React: React.default || React,
+      window: win,
+      document: win.document,
+      navigator: win.navigator,
+      setTimeout,
+      clearTimeout,
+      rpc: async () => ({
+        record: {
+          id: 'req-http-1',
+          turn: 1,
+          step: 1,
+          scope: 'foreground',
+          task: 'reply',
+          createdAt: 1795593000000,
+          request: { model: 'deepseek-chat', messages: [{ role: 'user', content: 'hi' }] }
+        },
+        meta: { scope: 'foreground', contextWindow: 128000 }
+      }),
+      EmptyState: () => null,
+      TavernLazyDetails: () => null,
+      downloadTavernBlob: () => {}
+    })
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/lib/domain/writing-material-receipts.cjs', import.meta.url), 'utf8'), panelCtx)
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/lib/domain/system-prompt-sections.cjs', import.meta.url), 'utf8'), panelCtx)
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/clipboard.js', import.meta.url), 'utf8'), panelCtx)
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/modules/context-window-model.js', import.meta.url), 'utf8'), panelCtx)
+    vm.runInContext(readFileSync(new URL('../tavern-plugin/src/client/features/request-context.js', import.meta.url), 'utf8'), panelCtx)
+
+    const root = ReactDOMClient.createRoot(win.document.getElementById('root'))
+    await React.act(async () => {
+      root.render(createElement(panelCtx.FullRequestContextView, { contextSessionId: 'sess-lan' }))
+    })
+
+    const findCopyBtn = () => [...win.document.querySelectorAll('button')].find(b => b.textContent === '复制 JSON' || b.textContent === '已复制')
+    const btn = findCopyBtn()
+    assert.ok(btn, '应渲染「复制 JSON」按钮')
+    await React.act(async () => {
+      btn.click()
+    })
+
+    assert.equal(JSON.parse(copiedText).model, 'deepseek-chat')
+    assert.equal(findCopyBtn().textContent, '已复制')
+    assert.equal(win.document.querySelector('[role="alert"]'), null)
+
+    execResult = false
+    await React.act(async () => {
+      findCopyBtn().click()
+    })
+
+    const alert = win.document.querySelector('[role="alert"]')
+    assert.ok(alert, '全部复制方式失败时应展示错误提示')
+    assert.match(alert.textContent, /http.*下载 JSON/)
+    assert.doesNotMatch(alert.textContent, /Cannot read properties|writeText|TypeError/)
+
+    await React.act(async () => {
+      root.unmount()
+    })
+  } finally {
+    globalThis.IS_REACT_ACT_ENVIRONMENT = prevGlobals.IS_REACT_ACT_ENVIRONMENT
+    globalThis.window = prevGlobals.window
+    globalThis.document = prevGlobals.document
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevGlobals.navigator })
+    globalThis.Node = prevGlobals.Node
+    globalThis.Element = prevGlobals.Element
+    globalThis.HTMLElement = prevGlobals.HTMLElement
+    dom.window.close()
+  }
+})
