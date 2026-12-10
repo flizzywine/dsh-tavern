@@ -404,6 +404,70 @@ let openImageOverlay = null
               owner.effect?.(() => off, 'dsh-tavern-image: message action')
             }
 
+            if (ui.apiVersion >= 11 && typeof ui.registerTurnView === 'function' && typeof ui.watchState === 'function') {
+              try {
+                const noticeStores = new Map()
+                const subscribeTurnNotice = (gameId, listener) => {
+                  const id = String(gameId || '')
+                  if (!id) return () => {}
+                  let entry = noticeStores.get(id)
+                  const created = !entry
+                  if (!entry) {
+                    entry = { data: null, listeners: new Set(), stop: null }
+                    noticeStores.set(id, entry)
+                  }
+                  entry.listeners.add(listener)
+                  if (created) {
+                    try {
+                      entry.stop = ui.watchState(id, 'turn-notice', value => {
+                        entry.data = value && typeof value === 'object' ? value : null
+                        for (const fn of [...entry.listeners]) { try { fn() } catch {} }
+                      })
+                    } catch { entry.stop = null }
+                  }
+                  return () => {
+                    entry.listeners.delete(listener)
+                    if (!entry.listeners.size) {
+                      try { entry.stop?.() } catch {}
+                      if (noticeStores.get(id) === entry) noticeStores.delete(id)
+                    }
+                  }
+                }
+                const readTurnNotice = (gameId, turn) => {
+                  const turns = noticeStores.get(String(gameId || ''))?.data?.turns
+                  const notice = turns && turns[String(turn)]
+                  return notice && typeof notice.text === 'string' && notice.text ? notice : null
+                }
+                function TurnImageNotice({ gameId, turn }) {
+                  const [, setTick] = useState(0)
+                  useEffect(() => subscribeTurnNotice(gameId, () => setTick(n => n + 1)), [gameId])
+                  const notice = readTurnNotice(gameId, turn)
+                  if (!notice) return null
+                  return h('figure', { className: 'dsh-tavern-plugin-media dsh-tavern-illustration', 'data-dti-turn-notice': '' },
+                    h('div', {
+                      className: notice.failed ? 'dsh-tavern-plugin-media-failed' : 'dsh-tavern-plugin-media-pending',
+                      role: notice.failed ? 'alert' : 'status',
+                    }, notice.text))
+                }
+                const offTurnNotice = ui.registerTurnView({
+                  id: 'turn-notice',
+                  label: '配图提示',
+                  placement: 'after',
+                  render: ({ gameId, turn, settled, greeting } = {}) => {
+                    if (!settled || greeting || !gameId || !Number.isSafeInteger(turn) || turn < 1) return null
+                    return h(TurnImageNotice, { gameId, turn })
+                  },
+                })
+                owner.effect?.(() => () => {
+                  try { offTurnNotice?.() } catch {}
+                  for (const entry of noticeStores.values()) { try { entry.stop?.() } catch {} }
+                  noticeStores.clear()
+                }, 'dsh-tavern-image: turn notice')
+              } catch (error) {
+                reportHost('tavernui-turn-notice-failed', { message: String(error && error.message || error).slice(0, 200) })
+              }
+            }
+
           // 正文里的 image###英文Tag### 标记：就地画一张图。
           // 自动配图走的是宿主侧 tavern.attach（Tavern 自己渲染、跟正文版本绑定）；
           // 这一条是"模型自己在正文里写了标记"时的通道，两条互不干扰。
