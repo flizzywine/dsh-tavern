@@ -93,7 +93,8 @@
 .fork-clip-player .fork-icon { color: var(--mood-color); }
 .fork-clip-track { position: absolute; left: 0; bottom: 0; height: 2px; width: calc(var(--clip-progress, 0) * 100%); background: var(--mood-color); transition: width .1s linear; }
 /* ---------- Galgame stage ---------- */
-.fork-gal-mount { position: fixed; inset: 0; z-index: 2147483000; }
+/* Keep fixed card popovers inside the viewport-sized stage portal, not in the host's scrollable overflow. */
+.fork-gal-mount { position: fixed; inset: 0; z-index: 2147483000; contain: paint; }
 .fork-gal-handover { position: fixed; inset: 0; z-index: 2147483000; background: #000; }
 [data-fork-gal-stage] body { overflow: hidden; }
 /* the page under the stage is the stage's dark ground, not the host's white: a phone's rubber band or a toolbar settling a
