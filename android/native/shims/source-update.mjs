@@ -1,22 +1,26 @@
 #!/usr/bin/env node
 // 原生 APK 的应用内更新工具，由 TavernService 用 libnode.so 调用（主机上也能跑，便于测试）。
 //   fingerprint <src>                         打印依赖指纹
-//   check    --root <t> [--apk-version-code N] 对比运行清单与 APK 发布信息，打印 RESULT {...}
-//   stage    --root <t>                       下载新源码到 <t>/src.next，判断依赖与 DSH 运行时是否变化
-//   swap     --root <t> [--copy-modules]      （服务已停）src.next 换上，旧的留作 src.prev
+//   runtime-fingerprint <src>                 打印 DSH 运行时指纹
+//   agy-deps-fingerprint <dir>                打印 dsh-agy-link 依赖指纹
+//   check    --root <t> [--apk-version-code N] [--with-agy] 对比运行清单、dsh-agy-link 清单与 APK 发布信息，打印 RESULT {...}
+//   stage    --root <t> [--with-agy]          下载新源码到 <t>/src.next 和/或新插件到 <t>/agy-link.next
+//   swap     --root <t> [--copy-modules] [--copy-agy-modules] （服务已停）切换新目录，旧的留作 *.prev
 //   backup   --root <t> [--modules]           （服务已停）备份 profile 配置；--modules 连 node_modules 一起备份
-//   install  --root <t>                       （服务已停）与命令行版 install.sh 相同的两步：根依赖 + 酒馆安装器
+//   install  --root <t> [--source] [--agy] [--agy-deps] （服务已停）补装变化的依赖并刷新配置
 //   commit   --root <t>                       更新成功：删掉备份和 pnpm 临时 store
-//   rollback --root <t>                       更新失败：换回 src.prev 与备份的 profile
+//   rollback --root <t>                       更新失败：换回 *.prev 与备份的 profile
 // 只有 DSH 运行时（config/cli-runtime）变了才需要换 APK；其余依赖变化由 APK 自带的 pnpm 在手机上补装，
 // 已装好的包直接复用，只下载新增或变化的包。
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
-import { cp, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, cp, lstat, mkdir, readFile, readdir, readlink, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { gunzipSync } from 'node:zlib'
+import { patchAgyLinkDir } from './agy-link-patch.mjs'
 
 const require = createRequire(import.meta.url)
 // 与本文件放在一起（APK 里是 usr/lib/dsh-android/）；仓库内直跑时退回 bin/download.cjs。
@@ -34,12 +38,19 @@ const DEP_FILES = ['pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tavern-plugin/pnpm-
 // 不在运行清单里、由安装过程生成的内容：换源码时从旧目录带过来。
 const PRESERVE = ['.dsh-tavern-local.json', 'node_modules', 'tavern-plugin/node_modules']
 const MARKER = '.native-source.json'
+const AGY_DIR = 'agy-link'
+const AGY_MARKER = '.agy-link-source.json'
+const DEFAULT_AGY_REPO = 'bigmalove/dsh-agy-link'
+const DEFAULT_AGY_BRANCH = 'main'
 const PROFILE = 'home/.dsh-tavern/profiles/tavern'
+const LEGACY_AGY_DIR = `${PROFILE}/node_modules/dsh-agy-link`
+const AGY_SYMLINK_TARGET = '../../../../../agy-link'
 const CONFIG_BACKUPS = ['home/.dsh-tavern/settings.yaml', `${PROFILE}/cordis.patch.yml`, `${PROFILE}/package.json`,
   `${PROFILE}/pnpm-lock.yaml`, `${PROFILE}/pnpm-workspace.yaml`, `${PROFILE}/patches`]
 
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 const exists = file => stat(file).then(() => true, () => false)
+const lexists = file => lstat(file).then(() => true, () => false)
 const readJson = async file => JSON.parse(await readFile(file, 'utf8'))
 
 async function depFields(file) {
@@ -80,6 +91,23 @@ export async function runtimeFingerprint(src) {
   return sha256(parts.join('\n'))
 }
 
+/** dsh-agy-link 运行时依赖指纹：只看 dependencies（例如 qrcode），变了才需要补装。 */
+export async function agyDepsFingerprint(dirOrDeps) {
+  let deps = dirOrDeps
+  if (typeof dirOrDeps === 'string') {
+    try {
+      const pkg = await readJson(path.join(dirOrDeps, 'package.json'))
+      deps = pkg?.dependencies || {}
+    } catch (error) {
+      if (error?.code === 'ENOENT') deps = {}
+      else throw error
+    }
+  }
+  const normalized = Object.entries(deps && typeof deps === 'object' ? deps : {})
+    .sort(([a], [b]) => a.localeCompare(b))
+  return sha256(JSON.stringify(normalized))
+}
+
 async function preservePaths(src) {
   return [...PRESERVE, ...(await packageDirs(src)).map(dir => `${dir}/node_modules`)]
 }
@@ -112,9 +140,45 @@ export function endpoints(current) {
   }
 }
 
+export function agyEndpoints(current = {}) {
+  const repo = process.env.DSH_AGY_LINK_REPO || current?.repo || DEFAULT_AGY_REPO
+  const branch = process.env.DSH_AGY_LINK_BRANCH || current?.branch || DEFAULT_AGY_BRANCH
+  const customCdn = process.env.DSH_AGY_LINK_CDN_MANIFEST_URL || ''
+  const customGithub = process.env.DSH_AGY_LINK_MANIFEST_URL || ''
+  const customArchive = process.env.DSH_AGY_LINK_ARCHIVE_URL || ''
+  return {
+    repo,
+    branch,
+    githubManifestUrl: customGithub || (customCdn ? '' : `https://raw.githubusercontent.com/${repo}/runtime-archive-${branch}/dsh-agy-link-manifest.json`),
+    cdnManifestUrl: customCdn || `https://cdn.jsdelivr.net/gh/${repo}@runtime-archive-${branch}/dsh-agy-link-manifest.json`,
+    archiveUrl: customArchive,
+    archiveUrls(archive) {
+      if (customArchive) return [customArchive]
+      const ref = archive?.commit || `runtime-archive-${branch}`
+      const file = archive?.path || 'dsh-agy-link.tgz'
+      return [
+        `https://cdn.jsdelivr.net/gh/${repo}@${ref}/${file}`,
+        `https://raw.githubusercontent.com/${repo}/${ref}/${file}`,
+      ]
+    },
+  }
+}
+
 function validateManifest(manifest) {
   if (!/^[0-9a-f]{40}$/i.test(String(manifest?.revision || ''))) throw new Error('运行清单缺少有效提交号')
   if (!Array.isArray(manifest?.files) || manifest.files.length === 0) throw new Error('运行清单未包含文件列表')
+  return manifest
+}
+
+function validateAgyManifest(manifest) {
+  if (!/^[0-9a-f]{40}$/i.test(String(manifest?.revision || ''))) throw new Error('dsh-agy-link 清单缺少有效提交号')
+  if (!String(manifest?.version || '').trim()) throw new Error('dsh-agy-link 清单缺少版本号')
+  const seq = Number(manifest?.releaseSequence)
+  if (!Number.isSafeInteger(seq) || seq <= 0) throw new Error('dsh-agy-link 清单缺少有效发布序号')
+  if (!/^[0-9a-f]{64}$/i.test(String(manifest?.archive?.sha256 || ''))) throw new Error('dsh-agy-link 清单缺少有效压缩包摘要')
+  if (!Number.isSafeInteger(Number(manifest?.archive?.size)) || Number(manifest.archive.size) <= 0) {
+    throw new Error('dsh-agy-link 清单缺少有效压缩包大小')
+  }
   return manifest
 }
 
@@ -146,6 +210,136 @@ export async function readLatestManifest(urls, { fetch: request = fetch, readCdn
   }
 }
 
+export async function readLatestAgyManifest(urls, { fetch: request = fetch, githubTimeoutMs = 8000, cdnTimeoutMs = 15000 } = {}) {
+  let githubError = null
+  if (urls.githubManifestUrl) {
+    try {
+      const response = await request(urls.githubManifestUrl, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(githubTimeoutMs),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const manifest = validateAgyManifest(await response.json())
+      return { manifest, checkSource: 'github-manifest' }
+    } catch (error) {
+      githubError = String(error?.message || error)
+    }
+  }
+  try {
+    const response = await request(urls.cdnManifestUrl, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(cdnTimeoutMs),
+    })
+    if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    const manifest = validateAgyManifest(await response.json())
+    return { manifest, checkSource: urls.githubManifestUrl ? 'jsdelivr' : 'custom', ...(githubError ? { githubError } : {}) }
+  } catch (cdnError) {
+    const cdnMessage = String(cdnError?.message || cdnError)
+    if (githubError) throw new Error(`dsh-agy-link GitHub 核实失败（${githubError}）；备用清单失败（${cdnMessage}）`)
+    throw new Error(`dsh-agy-link 清单检查失败（${cdnMessage}）`)
+  }
+}
+
+/** 纯 Node 解压 .tar.gz（无外部 tar 依赖，校验路径防止穿越，自动剥离顶层 package/）。 */
+export async function extractTarGz(gzBuffer, destDir) {
+  const tar = gunzipSync(gzBuffer)
+  const rootAbs = path.resolve(destDir)
+  await mkdir(rootAbs, { recursive: true })
+  const parseOctal = (buf, start, len) => {
+    const raw = buf.subarray(start, start + len).toString('utf8').replace(/\0.*$/, '').trim()
+    return raw ? parseInt(raw, 8) : 0
+  }
+  const parseStr = (buf, start, len) => buf.subarray(start, start + len).toString('utf8').replace(/\0.*$/, '')
+  let offset = 0
+  let nextLongName = null
+  let nextPaxPath = null
+  let nextPaxSize = null
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512)
+    offset += 512
+    if (header.every(b => b === 0)) break
+    const nameField = parseStr(header, 0, 100)
+    const mode = parseOctal(header, 100, 8)
+    let size = parseOctal(header, 124, 12)
+    const typeflag = String.fromCharCode(header[156] || 48)
+    const prefix = parseStr(header, 345, 155)
+    if (nextPaxSize !== null) {
+      size = nextPaxSize
+      nextPaxSize = null
+    }
+    const dataEnd = offset + size
+    const data = tar.subarray(offset, dataEnd)
+    offset += Math.ceil(size / 512) * 512
+
+    if (typeflag === 'L') {
+      nextLongName = data.toString('utf8').replace(/\0+$/, '')
+      continue
+    }
+    if (typeflag === 'x' || typeflag === 'g') {
+      const text = data.toString('utf8')
+      for (const line of text.split('\n')) {
+        const sp = line.indexOf(' ')
+        if (sp === -1) continue
+        const kv = line.slice(sp + 1)
+        const eq = kv.indexOf('=')
+        if (eq === -1) continue
+        const key = kv.slice(0, eq)
+        const val = kv.slice(eq + 1)
+        if (typeflag === 'x' && key === 'path') nextPaxPath = val
+        if (typeflag === 'x' && key === 'size') {
+          const parsed = Number(val)
+          if (Number.isSafeInteger(parsed) && parsed >= 0) nextPaxSize = parsed
+        }
+      }
+      continue
+    }
+
+    let entryPath = nextPaxPath || nextLongName || (prefix ? `${prefix}/${nameField}` : nameField)
+    nextLongName = null
+    nextPaxPath = null
+    entryPath = entryPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^package\/?/, '').replace(/^\/+/, '')
+    if (!entryPath) continue
+
+    const target = path.resolve(rootAbs, entryPath)
+    if (target !== rootAbs && !target.startsWith(rootAbs + path.sep)) {
+      throw new Error(`压缩包包含非法路径：${entryPath}`)
+    }
+    if (typeflag === '5') {
+      await mkdir(target, { recursive: true })
+    } else if (typeflag === '0' || typeflag === '\0') {
+      await mkdir(path.dirname(target), { recursive: true })
+      await writeFile(target, data)
+      if ((mode & 0o111) !== 0) await chmod(target, 0o755).catch(() => {})
+    }
+  }
+}
+
+async function downloadAgyArchive(urls, archive, { fetch: request = fetch, timeoutMs = 60000 } = {}) {
+  const candidates = urls.archiveUrls(archive)
+  const expectedSha = String(archive.sha256 || '').toLowerCase()
+  const expectedSize = Number(archive.size)
+  const errors = []
+  for (const url of candidates) {
+    try {
+      status(`正在下载 dsh-agy-link（${(expectedSize / 1048576).toFixed(1)} MB）`)
+      const response = await request(url, { cache: 'no-store', redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const buffer = Buffer.from(await response.arrayBuffer())
+      if (expectedSize > 0 && buffer.length !== expectedSize) {
+        throw new Error(`大小不符（期望 ${expectedSize}，实际 ${buffer.length}）`)
+      }
+      const actualSha = sha256(buffer)
+      if (expectedSha && actualSha !== expectedSha) {
+        throw new Error(`SHA-256 校验失败（期望 ${expectedSha.slice(0, 12)}，实际 ${actualSha.slice(0, 12)}）`)
+      }
+      return buffer
+    } catch (error) {
+      errors.push(`${url}: ${error?.message || error}`)
+    }
+  }
+  throw new Error(`dsh-agy-link 下载失败：${errors.join('；')}`)
+}
+
 async function currentSource(root) {
   const marker = path.join(root, 'src', MARKER)
   if (!await exists(marker)) throw new Error('当前源码没有版本记录（src/' + MARKER + '），无法判断是否需要更新')
@@ -155,6 +349,55 @@ async function currentSource(root) {
   return current
 }
 
+export async function currentAgySource(root) {
+  const agyDir = path.join(root, AGY_DIR)
+  const marker = path.join(agyDir, AGY_MARKER)
+  if (await exists(marker)) {
+    const current = await readJson(marker)
+    if (!current.depsFingerprint) current.depsFingerprint = await agyDepsFingerprint(agyDir)
+    if (!current.repo) current.repo = DEFAULT_AGY_REPO
+    if (!current.branch) current.branch = DEFAULT_AGY_BRANCH
+    return current
+  }
+  // 兼容旧版 WITH_AGY=1 APK：当时直接把 dsh-agy-link 放在 profiles/tavern/node_modules/dsh-agy-link。
+  const legacyDir = path.join(root, LEGACY_AGY_DIR)
+  if (await exists(path.join(legacyDir, 'package.json'))) {
+    const pkg = await readJson(path.join(legacyDir, 'package.json'))
+    return {
+      repo: DEFAULT_AGY_REPO,
+      branch: DEFAULT_AGY_BRANCH,
+      revision: '',
+      sequence: 0,
+      version: String(pkg?.version || '0.0.0'),
+      depsFingerprint: await agyDepsFingerprint(legacyDir),
+      from: 'apk',
+      legacy: true,
+    }
+  }
+  return null
+}
+
+async function shouldCheckAgy(root, opts) {
+  if (opts['with-agy']) return true
+  return exists(path.join(root, AGY_DIR, AGY_MARKER))
+}
+
+function isAgyUpdateAvailable(current, latest) {
+  const curSeq = Number(current?.sequence) || 0
+  const latestSeq = Number(latest?.releaseSequence) || 0
+  return latestSeq > curSeq && String(latest?.revision || '') !== String(current?.revision || '')
+}
+
+async function agyDepsMissing(agyDir) {
+  let pkg
+  try { pkg = await readJson(path.join(agyDir, 'package.json')) } catch { return false }
+  const deps = pkg?.dependencies || {}
+  for (const name of Object.keys(deps)) {
+    if (!await exists(path.join(agyDir, 'node_modules', name, 'package.json'))) return true
+  }
+  return false
+}
+
 async function apkRelease(feed, currentCode) {
   const response = await fetch(feed, { signal: AbortSignal.timeout(15000), redirect: 'follow', headers: { accept: 'application/json' } })
   if (response.status === 404) return { available: false, note: '还没有发布原生版安装包' }
@@ -162,6 +405,44 @@ async function apkRelease(feed, currentCode) {
   const info = await response.json()
   for (const key of ['versionCode', 'versionName', 'url', 'sha256', 'size']) if (info[key] === undefined) throw new Error(`发布信息缺少 ${key}`)
   return { available: Number(info.versionCode) > Number(currentCode || 0), ...info, url: new URL(info.url, response.url || feed).href }
+}
+
+async function checkAgyLink(root) {
+  const current = await currentAgySource(root) || {
+    repo: DEFAULT_AGY_REPO,
+    branch: DEFAULT_AGY_BRANCH,
+    revision: '',
+    sequence: 0,
+    version: '',
+    depsFingerprint: await agyDepsFingerprint({}),
+    from: 'absent',
+  }
+  const urls = agyEndpoints(current)
+  const out = { status: 'up-to-date', current, repo: urls.repo, branch: urls.branch }
+  try {
+    const { manifest, checkSource } = await readLatestAgyManifest(urls)
+    out.checkSource = checkSource
+    out.latest = {
+      revision: manifest.revision,
+      sequence: Number(manifest.releaseSequence) || 0,
+      version: manifest.version,
+      size: Number(manifest.archive?.size) || 0,
+    }
+    if (isAgyUpdateAvailable(current, manifest)) {
+      out.status = 'available'
+      const nextDepsFp = await agyDepsFingerprint(manifest.dependencies || {})
+      out.deps = nextDepsFp !== current.depsFingerprint
+    }
+    if (checkSource === 'jsdelivr') {
+      out.checkWarning = out.status === 'up-to-date'
+        ? 'dsh-agy-link GitHub 核实不可用；备用清单可能有缓存延迟。'
+        : 'dsh-agy-link GitHub 核实不可用；已通过备用清单发现较新构建。'
+    }
+  } catch (error) {
+    out.status = 'error'
+    out.error = String(error?.message || error)
+  }
+  return out
 }
 
 async function check(root, opts) {
@@ -202,6 +483,9 @@ async function check(root, opts) {
     out.source = 'error'
     out.sourceError = downloader().describeFailure?.(error) || String(error.message || error)
   }
+  if (await shouldCheckAgy(root, opts)) {
+    out.agyLink = await checkAgyLink(root)
+  }
   try {
     out.apk = await apkRelease(urls.apkFeed, opts['apk-version-code'])
   } catch (error) {
@@ -210,31 +494,133 @@ async function check(root, opts) {
   result(out)
 }
 
-async function stage(root) {
+async function stageAgyLink(root) {
+  const current = await currentAgySource(root) || {
+    repo: DEFAULT_AGY_REPO,
+    branch: DEFAULT_AGY_BRANCH,
+    revision: '',
+    sequence: 0,
+    version: '',
+    depsFingerprint: await agyDepsFingerprint({}),
+    from: 'absent',
+  }
+  const urls = agyEndpoints(current)
+  const { manifest } = await readLatestAgyManifest(urls)
+  const sequence = Number(manifest.releaseSequence) || 0
+  if (!isAgyUpdateAvailable(current, manifest)) {
+    return { staged: false, latest: { revision: manifest.revision, sequence, version: manifest.version } }
+  }
+  const agyNext = path.join(root, `${AGY_DIR}.next`)
+  await rm(agyNext, { recursive: true, force: true })
+  await mkdir(agyNext, { recursive: true })
+  const archiveBuf = await downloadAgyArchive(urls, manifest.archive)
+  status('正在解压并适配 dsh-agy-link')
+  await extractTarGz(archiveBuf, agyNext)
+  if (!await exists(path.join(agyNext, 'package.json')) || !await exists(path.join(agyNext, 'dist', 'index.js'))) {
+    await rm(agyNext, { recursive: true, force: true })
+    throw new Error('dsh-agy-link 压缩包缺少 package.json 或 dist/index.js')
+  }
+  await patchAgyLinkDir(agyNext)
+  const nextDepsFp = await agyDepsFingerprint(agyNext)
+  const agyCurrentDir = path.join(root, AGY_DIR)
+  const hasReusableModules = await exists(path.join(agyCurrentDir, 'node_modules'))
+  const agyDeps = nextDepsFp !== current.depsFingerprint || !hasReusableModules
+  await writeFile(path.join(agyNext, AGY_MARKER), `${JSON.stringify({
+    repo: urls.repo,
+    branch: urls.branch,
+    revision: manifest.revision,
+    sequence,
+    version: manifest.version,
+    depsFingerprint: nextDepsFp,
+    from: 'hot-update',
+    previous: current.revision,
+    updatedAt: new Date().toISOString(),
+  }, null, 2)}\n`)
+  return {
+    staged: true,
+    deps: agyDeps,
+    latest: { revision: manifest.revision, sequence, version: manifest.version },
+  }
+}
+
+async function stage(root, opts = {}) {
   const current = await currentSource(root)
   const urls = endpoints(current)
   const src = path.join(root, 'src')
   const next = path.join(root, 'src.next')
-  const { manifest: latest } = await readLatestManifest(urls, { status })
-  const sequence = Number(latest.releaseSequence) || 0
-  if (sequence <= (Number(current.sequence) || 0)) {
-    return result({ kind: 'up-to-date', latest: { revision: latest.revision, sequence } })
+  let sourceStaged = false
+  let sourceDeps = false
+  let sourceLatest = null
+  let sourceNeedsApk = false
+  let sourceNeedsApkReason = ''
+  let sourceError = null
+
+  try {
+    const { manifest: latest } = await readLatestManifest(urls, { status })
+    const sequence = Number(latest.releaseSequence) || 0
+    sourceLatest = { revision: latest.revision, sequence, version: latest.version }
+    if (sequence > (Number(current.sequence) || 0) && latest.revision !== current.revision) {
+      await rm(next, { recursive: true, force: true })
+      await mkdir(next, { recursive: true })
+      const manifest = await downloader().downloadRuntime({
+        manifest: latest, metadataUrl: urls.metadataUrl, rootUrl: urls.rootUrl, destination: next, installed: src,
+        exactManifest: urls.exact, mode: 'auto', stallMs: 30000, budgetMs: 600000, status,
+      })
+      const runtimePrint = await runtimeFingerprint(next)
+      if (runtimePrint !== current.runtimeFingerprint) {
+        await rm(next, { recursive: true, force: true })
+        sourceNeedsApk = true
+        sourceNeedsApkReason = '新版本更换了 DSH 运行时，需要安装新版安装包'
+      } else {
+        const print = await fingerprint(next)
+        sourceDeps = print !== current.fingerprint
+        await writeFile(path.join(next, MARKER), `${JSON.stringify({
+          revision: manifest.revision, sequence, version: manifest.version,
+          fingerprint: print, runtimeFingerprint: runtimePrint, branch: current.branch || 'main', from: 'hot-update',
+          previous: current.revision, depsUpdated: sourceDeps, updatedAt: new Date().toISOString(),
+        }, null, 2)}\n`)
+        sourceStaged = true
+        sourceLatest = { revision: manifest.revision, sequence, version: manifest.version }
+      }
+    }
+  } catch (error) {
+    sourceError = error
   }
-  await rm(next, { recursive: true, force: true })
-  await mkdir(next, { recursive: true })
-  const manifest = await downloader().downloadRuntime({ manifest: latest, metadataUrl: urls.metadataUrl, rootUrl: urls.rootUrl, destination: next, installed: src,
-    exactManifest: urls.exact, mode: 'auto', stallMs: 30000, budgetMs: 600000, status })
-  const runtimePrint = await runtimeFingerprint(next)
-  if (runtimePrint !== current.runtimeFingerprint) {
-    await rm(next, { recursive: true, force: true })
-    return result({ kind: 'needs-apk', reason: '新版本更换了 DSH 运行时，需要安装新版安装包' })
+
+  let agyStaged = false
+  let agyDeps = false
+  let agyLatest = null
+  let agyError = null
+  if (await shouldCheckAgy(root, opts)) {
+    try {
+      const agyRes = await stageAgyLink(root)
+      agyStaged = agyRes.staged
+      agyDeps = Boolean(agyRes.deps)
+      agyLatest = agyRes.latest
+    } catch (error) {
+      agyError = error
+    }
   }
-  const print = await fingerprint(next)
-  const deps = print !== current.fingerprint
-  await writeFile(path.join(next, MARKER), JSON.stringify({ revision: manifest.revision, sequence, version: manifest.version,
-    fingerprint: print, runtimeFingerprint: runtimePrint, branch: current.branch || 'main', from: 'hot-update',
-    previous: current.revision, depsUpdated: deps, updatedAt: new Date().toISOString() }, null, 2) + '\n')
-  result({ kind: 'staged', deps, latest: { revision: manifest.revision, sequence, version: manifest.version } })
+
+  if (!sourceStaged && !agyStaged) {
+    if (sourceError) throw sourceError
+    if (agyError) throw agyError
+    if (sourceNeedsApk) return result({ kind: 'needs-apk', reason: sourceNeedsApkReason })
+    return result({ kind: 'up-to-date', latest: sourceLatest, ...(agyLatest ? { agyLatest } : {}) })
+  }
+
+  result({
+    kind: 'staged',
+    sourceStaged,
+    agyStaged,
+    deps: sourceDeps,
+    agyDeps,
+    latest: sourceLatest,
+    ...(agyLatest ? { agyLatest } : {}),
+    ...(sourceNeedsApk ? { sourceNeedsApk: true, sourceNeedsApkReason } : {}),
+    ...(sourceError ? { sourceWarning: String(sourceError?.message || sourceError) } : {}),
+    ...(agyError ? { agyWarning: String(agyError?.message || agyError) } : {}),
+  })
 }
 
 /** 复制目录：优先用系统的 cp -a（大量小文件时比 fs.cp 快得多），失败再退回 fs.cp。 */
@@ -258,15 +644,95 @@ async function carryPreserved(from, to, copy) {
   }
 }
 
+async function wireAgyProfileLink(root, { backupDir = null } = {}) {
+  const agyDir = path.join(root, AGY_DIR)
+  if (!await exists(path.join(agyDir, 'package.json'))) return
+  const profileDir = path.join(root, PROFILE)
+  const linkPath = path.join(profileDir, 'node_modules', 'dsh-agy-link')
+  await mkdir(path.dirname(linkPath), { recursive: true })
+
+  let needLink = true
+  if (await lexists(linkPath)) {
+    const info = await lstat(linkPath)
+    if (info.isSymbolicLink()) {
+      const target = await readlink(linkPath).catch(() => '')
+      if (target === AGY_SYMLINK_TARGET) needLink = false
+      else await rm(linkPath, { force: true })
+    } else {
+      // 旧版 APK 的真实目录迁移：如有备份目录则保存一份以支持回滚。
+      if (backupDir) {
+        const legacyBackup = path.join(backupDir, 'legacy-agy-link')
+        await copyTree(linkPath, legacyBackup)
+      }
+      await rm(linkPath, { recursive: true, force: true })
+    }
+  }
+  if (needLink) {
+    await symlink(AGY_SYMLINK_TARGET, linkPath)
+  }
+
+  const profilePkgPath = path.join(profileDir, 'package.json')
+  if (await exists(profilePkgPath)) {
+    const doc = await readJson(profilePkgPath)
+    let changed = false
+    const linkSpec = 'link:../../../../agy-link'
+    doc.dependencies = doc.dependencies || {}
+    if (doc.dependencies['dsh-agy-link'] !== linkSpec) {
+      doc.dependencies['dsh-agy-link'] = linkSpec
+      changed = true
+    }
+    doc.dsh = doc.dsh || {}
+    doc.dsh.profile = doc.dsh.profile || {}
+    const bundles = Array.isArray(doc.dsh.profile.bundles) ? doc.dsh.profile.bundles : []
+    if (!bundles.includes('dsh-agy-link')) {
+      doc.dsh.profile.bundles = [...bundles, 'dsh-agy-link']
+      changed = true
+    }
+    if (Array.isArray(doc.dshTavern?.managedBundles) && doc.dshTavern.managedBundles.includes('dsh-agy-link')) {
+      doc.dshTavern.managedBundles = doc.dshTavern.managedBundles.filter(name => name !== 'dsh-agy-link')
+      changed = true
+    }
+    if (changed) {
+      await writeFile(profilePkgPath, `${JSON.stringify(doc, null, 2)}\n`, 'utf8')
+    }
+  }
+}
+
 async function swap(root, opts) {
   const src = path.join(root, 'src'), next = path.join(root, 'src.next'), prev = path.join(root, 'src.prev')
-  if (!await exists(path.join(next, MARKER))) throw new Error('没有已下载完成的新源码')
-  // 依赖要变：node_modules 复制一份给新源码，旧源码保持完整，失败时能原样换回。
-  await carryPreserved(src, next, Boolean(opts['copy-modules']))
-  await rm(prev, { recursive: true, force: true })
-  await rename(src, prev)
-  await rename(next, src)
-  result({ kind: 'swapped', source: await readJson(path.join(src, MARKER)) })
+  const agy = path.join(root, AGY_DIR), agyNext = path.join(root, `${AGY_DIR}.next`), agyPrev = path.join(root, `${AGY_DIR}.prev`)
+  const hasSrcNext = await exists(path.join(next, MARKER))
+  const hasAgyNext = await exists(path.join(agyNext, AGY_MARKER))
+  if (!hasSrcNext && !hasAgyNext) throw new Error('没有已下载完成的新源码')
+
+  const out = { kind: 'swapped' }
+  if (hasSrcNext) {
+    // 依赖要变：node_modules 复制一份给新源码，旧源码保持完整，失败时能原样换回。
+    await carryPreserved(src, next, Boolean(opts['copy-modules']))
+    await rm(prev, { recursive: true, force: true })
+    await rename(src, prev)
+    await rename(next, src)
+    out.source = await readJson(path.join(src, MARKER))
+  }
+  if (hasAgyNext) {
+    const agyModules = path.join(agy, 'node_modules')
+    const agyNextModules = path.join(agyNext, 'node_modules')
+    const copyAgyModules = Boolean(opts['copy-agy-modules'] || opts['copy-modules'])
+    if (await exists(agyModules) && !await exists(agyNextModules)) {
+      if (copyAgyModules) await copyTree(agyModules, agyNextModules)
+      else await rename(agyModules, agyNextModules)
+    }
+    await rm(agyPrev, { recursive: true, force: true })
+    if (await exists(agy)) {
+      await rename(agy, agyPrev)
+    } else {
+      await mkdir(agyPrev, { recursive: true })
+      await writeFile(path.join(agyPrev, '.agy-absent'), '1\n')
+    }
+    await rename(agyNext, agy)
+    out.agySource = await readJson(path.join(agy, AGY_MARKER))
+  }
+  result(out)
 }
 
 async function backup(root, opts) {
@@ -315,17 +781,21 @@ function runLogged(label, command, args, { cwd, env, log }) {
   })
 }
 
-async function install(root) {
+async function install(root, opts = {}) {
   const src = path.join(root, 'src')
+  const agy = path.join(root, AGY_DIR)
   const home = path.join(root, 'home', '.dsh-tavern')
   const pnpm = process.env.DSH_ANDROID_PNPM_CLI || path.join(HERE, 'pnpm', 'bin', 'pnpm.cjs')
   const store = path.join(root, 'pnpm-store')
   const logs = path.join(root, '..', 'logs')
   await mkdir(logs, { recursive: true })
+  const runSource = opts.source !== undefined ? Boolean(opts.source) : !opts.agy
+  const runAgy = Boolean(opts.agy || opts['agy-deps'])
+  const needAgyDeps = Boolean(opts['agy-deps']) || (runAgy && await agyDepsMissing(agy))
   // node_modules 是在打包机上装的，.modules.yaml 记着那边的 store 路径；不一致时 pnpm 会清空整个目录重装。
   // 改成本机 store：已装的包按原样复用，只下载新增和变化的包。
   const moduleDirs = [path.join(src, 'node_modules'), path.join(src, 'tavern-plugin', 'node_modules'), path.join(root, PROFILE, 'node_modules'),
-    ...(await packageDirs(src)).map(dir => path.join(src, dir, 'node_modules'))]
+    path.join(agy, 'node_modules'), ...(await packageDirs(src)).map(dir => path.join(src, dir, 'node_modules'))]
   for (const dir of moduleDirs) {
     const file = path.join(dir, '.modules.yaml')
     try {
@@ -349,12 +819,26 @@ async function install(root) {
     DSH_TAVERN_CLI_HOME: home, DSH_HOME: home, DSH_TAVERN_RUNTIME_HOST: 'cli', DSH_TAVERN_NO_OPEN: '1', DSH_TAVERN_MOBILE_LAYOUT: '1' }
   const started = Date.now()
   try {
-    status('正在更新根依赖')
-    // 平台参数与打包时一致（stage-payload.sh）：sharp 只装 wasm 版，其余平台预编译一律跳过。
-    await runLogged('根依赖', process.execPath, [pnpm, '--dir', src, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts',
-      '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: src, env, log })
-    status('正在运行酒馆安装器')
-    await runLogged('安装器', process.execPath, [path.join(src, 'bin', 'dsh-tavern.mjs'), 'install', '--host', 'cli'], { cwd: src, env, log })
+    if (runAgy) {
+      await wireAgyProfileLink(root, { backupDir: path.join(root, 'update-backup') })
+    }
+    if (needAgyDeps && await exists(path.join(agy, 'package.json'))) {
+      status('正在补装 dsh-agy-link 依赖')
+      await runLogged('dsh-agy-link 依赖', process.execPath, [pnpm, '--dir', agy, 'install', '--prod', '--no-frozen-lockfile', '--ignore-scripts',
+        '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: agy, env, log })
+    }
+    if (runSource) {
+      status('正在更新根依赖')
+      // 平台参数与打包时一致（stage-payload.sh）：sharp 只装 wasm 版，其余平台预编译一律跳过。
+      await runLogged('根依赖', process.execPath, [pnpm, '--dir', src, 'install', '--prod', '--frozen-lockfile', '--ignore-scripts',
+        '--os=android', '--cpu=arm64', '--cpu=x64', '--cpu=wasm32', '--config.minimum-release-age=0', '--reporter=append-only'], { cwd: src, env, log })
+      status('正在运行酒馆安装器')
+      await runLogged('安装器', process.execPath, [path.join(src, 'bin', 'dsh-tavern.mjs'), 'install', '--host', 'cli'], { cwd: src, env, log })
+      // 酒馆安装器完成后再确保 agy-link 链接与 bundle 声明完整。
+      if (await exists(path.join(agy, AGY_MARKER))) {
+        await wireAgyProfileLink(root)
+      }
+    }
   } finally {
     await new Promise(resolve => log.end(resolve))
   }
@@ -362,18 +846,43 @@ async function install(root) {
 }
 
 async function commit(root) {
-  for (const dir of ['update-backup', 'src.prev', 'pnpm-store']) await rm(path.join(root, dir), { recursive: true, force: true })
+  for (const dir of ['update-backup', 'src.prev', `${AGY_DIR}.prev`, 'pnpm-store']) {
+    await rm(path.join(root, dir), { recursive: true, force: true })
+  }
   result({ kind: 'committed' })
 }
 
 async function rollback(root) {
   const src = path.join(root, 'src'), prev = path.join(root, 'src.prev'), bad = path.join(root, 'src.bad')
-  if (!await exists(path.join(prev, MARKER))) throw new Error('没有可回退的上一版源码')
-  await carryPreserved(src, prev, false)
-  await rm(bad, { recursive: true, force: true })
-  await rename(src, bad)
-  await rename(prev, src)
-  await rm(bad, { recursive: true, force: true })
+  const agy = path.join(root, AGY_DIR), agyPrev = path.join(root, `${AGY_DIR}.prev`), agyBad = path.join(root, `${AGY_DIR}.bad`)
+  const hasSrcPrev = await exists(path.join(prev, MARKER))
+  const hasAgyPrev = await exists(agyPrev)
+  if (!hasSrcPrev && !hasAgyPrev) throw new Error('没有可回退的上一版源码或插件')
+
+  if (hasSrcPrev) {
+    await carryPreserved(src, prev, false)
+    await rm(bad, { recursive: true, force: true })
+    await rename(src, bad)
+    await rename(prev, src)
+    await rm(bad, { recursive: true, force: true })
+  }
+  if (hasAgyPrev) {
+    const wasAbsent = await exists(path.join(agyPrev, '.agy-absent'))
+    const agyModules = path.join(agy, 'node_modules')
+    const agyPrevModules = path.join(agyPrev, 'node_modules')
+    if (!wasAbsent && await exists(agyModules) && !await exists(agyPrevModules)) {
+      await rename(agyModules, agyPrevModules)
+    }
+    await rm(agyBad, { recursive: true, force: true })
+    if (await exists(agy)) await rename(agy, agyBad)
+    if (wasAbsent) {
+      await rm(agyPrev, { recursive: true, force: true })
+    } else {
+      await rename(agyPrev, agy)
+    }
+    await rm(agyBad, { recursive: true, force: true })
+  }
+
   const dir = path.join(root, 'update-backup')
   const restored = []
   if (await exists(path.join(dir, 'saved.json'))) {
@@ -383,10 +892,21 @@ async function rollback(root) {
       await rename(path.join(dir, rel), target)
       restored.push(rel)
     }
+    const legacyBackup = path.join(dir, 'legacy-agy-link')
+    if (await exists(legacyBackup)) {
+      const legacyTarget = path.join(root, LEGACY_AGY_DIR)
+      await rm(legacyTarget, { recursive: true, force: true })
+      await mkdir(path.dirname(legacyTarget), { recursive: true })
+      await rename(legacyBackup, legacyTarget)
+      restored.push(LEGACY_AGY_DIR)
+    }
     await rm(dir, { recursive: true, force: true })
   }
   await rm(path.join(root, 'pnpm-store'), { recursive: true, force: true })
-  result({ kind: 'rolled-back', restored, source: await readJson(path.join(src, MARKER)) })
+  const out = { kind: 'rolled-back', restored }
+  if (await exists(path.join(src, MARKER))) out.source = await readJson(path.join(src, MARKER))
+  if (await exists(path.join(agy, AGY_MARKER))) out.agySource = await readJson(path.join(agy, AGY_MARKER))
+  result(out)
 }
 
 async function main() {
@@ -394,13 +914,14 @@ async function main() {
   const opts = options(rest)
   if (command === 'fingerprint') return console.log(await fingerprint(opts._[0]))
   if (command === 'runtime-fingerprint') return console.log(await runtimeFingerprint(opts._[0]))
+  if (command === 'agy-deps-fingerprint') return console.log(await agyDepsFingerprint(opts._[0]))
   const root = opts.root
   if (!root) throw new Error('缺少 --root')
   if (command === 'check') return check(root, opts)
-  if (command === 'stage') return stage(root)
+  if (command === 'stage') return stage(root, opts)
   if (command === 'swap') return swap(root, opts)
   if (command === 'backup') return backup(root, opts)
-  if (command === 'install') return install(root)
+  if (command === 'install') return install(root, opts)
   if (command === 'commit') return commit(root)
   if (command === 'rollback') return rollback(root)
   throw new Error('未知命令：' + command)

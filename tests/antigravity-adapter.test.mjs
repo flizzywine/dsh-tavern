@@ -797,15 +797,14 @@ test('TavernService no longer hard-locks DSH_AGY_TRANSPORT env and cleans linger
 
 test('stage-payload.sh patches dsh-agy-link cordis.patch.yml and dist/index.js idempotently', () => {
   const stageScript = readFileSync(new URL('../android/native/stage-payload.sh', import.meta.url), 'utf8')
-  const match = stageScript.match(/python3 - "\$P\/package\.json" "\$P\/node_modules\/dsh-agy-link\/package\.json" "\$P\/node_modules\/dsh-agy-link\/cordis\.patch\.yml" "\$P\/node_modules\/dsh-agy-link\/dist\/index\.js" <<'PY'\n([\s\S]*?)\nPY/)
-  assert.ok(match, 'expected inline python patch block in stage-payload.sh')
+  assert.match(stageScript, /node "\$HERE\/shims\/agy-link-patch\.mjs" "\$AGY_DST"/, 'expected stage-payload.sh to invoke shared agy-link-patch.mjs')
+  const patchScript = new URL('../android/native/shims/agy-link-patch.mjs', import.meta.url).pathname
   const dir = mkdtempSync(join(tmpdir(), 'stage-agy-yml-'))
   try {
-    const profilePkg = join(dir, 'profile-package.json')
-    const agyPkg = join(dir, 'agy-package.json')
+    mkdirSync(join(dir, 'dist'), { recursive: true })
+    const agyPkg = join(dir, 'package.json')
     const patchYml = join(dir, 'cordis.patch.yml')
-    const distIndex = join(dir, 'index.js')
-    writeFileSync(profilePkg, JSON.stringify({ dependencies: {}, dsh: { profile: { bundles: [] } } }))
+    const distIndex = join(dir, 'dist', 'index.js')
     writeFileSync(agyPkg, JSON.stringify({ version: '0.6.153', dsh: { client: { inject: ['slots', 'locale'] } } }))
     writeFileSync(patchYml, [
       '- insert:',
@@ -822,9 +821,11 @@ test('stage-payload.sh patches dsh-agy-link cordis.patch.yml and dist/index.js i
     ].join('\n'))
 
     for (let run = 0; run < 2; run += 1) {
-      const res = spawnSync('python3', ['-c', match[1], profilePkg, agyPkg, patchYml, distIndex], { encoding: 'utf8' })
+      const res = spawnSync(process.execPath, [patchScript, dir], { encoding: 'utf8' })
       assert.equal(res.status, 0, res.stderr)
     }
+    const pkg = JSON.parse(readFileSync(agyPkg, 'utf8'))
+    assert.deepEqual(pkg.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-locale'])
     const yml = readFileSync(patchYml, 'utf8')
     assert.match(yml, /^        transport: 'cli'$/m)
     assert.match(yml, /^        autoWarmup: false$/m)

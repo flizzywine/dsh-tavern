@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
-import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { execFile, execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import http from 'node:http'
+import { lstat, mkdtemp, mkdir, readFile, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 
-import { endpoints, fingerprint, readLatestManifest, runtimeFingerprint } from '../android/native/shims/source-update.mjs'
+const execFileAsync = promisify(execFile)
+
+import { patchAgyLinkDir } from '../android/native/shims/agy-link-patch.mjs'
+import {
+  agyDepsFingerprint,
+  agyEndpoints,
+  endpoints,
+  extractTarGz,
+  fingerprint,
+  readLatestAgyManifest,
+  readLatestManifest,
+  runtimeFingerprint,
+} from '../android/native/shims/source-update.mjs'
 
 const TOOL = fileURLToPath(new URL('../android/native/shims/source-update.mjs', import.meta.url))
 
@@ -212,4 +227,261 @@ test('原生 APK 依赖更新和 profile 安装都关闭 pnpm minimum-release-ag
   const profileInstall = await readFile(new URL('../bin/profile-installation.mjs', import.meta.url), 'utf8')
   assert.match(sourceUpdate, /minimum_release_age:\s*'0'/)
   assert.match(profileInstall, /'install',\s*'--no-frozen-lockfile',\s*'--prefer-offline',\s*'--config\.minimum-release-age=0'/)
+})
+
+test('agyEndpoints 默认指向 fork 仓库 bigmalove/dsh-agy-link 的分发分支', () => {
+  const keys = ['DSH_AGY_LINK_REPO', 'DSH_AGY_LINK_BRANCH', 'DSH_AGY_LINK_MANIFEST_URL', 'DSH_AGY_LINK_CDN_MANIFEST_URL', 'DSH_AGY_LINK_ARCHIVE_URL']
+  const saved = Object.fromEntries(keys.map(k => [k, process.env[k]]))
+  for (const k of keys) delete process.env[k]
+  try {
+    const urls = agyEndpoints()
+    assert.equal(urls.repo, 'bigmalove/dsh-agy-link')
+    assert.equal(urls.githubManifestUrl, 'https://raw.githubusercontent.com/bigmalove/dsh-agy-link/runtime-archive-main/dsh-agy-link-manifest.json')
+    assert.equal(urls.cdnManifestUrl, 'https://cdn.jsdelivr.net/gh/bigmalove/dsh-agy-link@runtime-archive-main/dsh-agy-link-manifest.json')
+    const commit = 'a'.repeat(40)
+    assert.deepEqual(urls.archiveUrls({ commit, path: 'dsh-agy-link.tgz' }), [
+      `https://cdn.jsdelivr.net/gh/bigmalove/dsh-agy-link@${commit}/dsh-agy-link.tgz`,
+      `https://raw.githubusercontent.com/bigmalove/dsh-agy-link/${commit}/dsh-agy-link.tgz`,
+    ])
+  } finally {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k]
+      else process.env[k] = v
+    }
+  }
+})
+
+test('readLatestAgyManifest 优先 GitHub raw，失败时自动回退到 jsDelivr', async () => {
+  const sample = (revision, releaseSequence) => ({
+    schemaVersion: 1,
+    name: 'dsh-agy-link',
+    repo: 'bigmalove/dsh-agy-link',
+    branch: 'main',
+    version: '0.6.154',
+    revision,
+    releaseSequence,
+    dependencies: { qrcode: '^1.5.4' },
+    archive: { commit: 'b'.repeat(40), path: 'dsh-agy-link.tgz', sha256: 'c'.repeat(64), size: 1234 },
+  })
+  const revNew = '3'.repeat(40)
+  const revOld = '4'.repeat(40)
+  const urls = {
+    githubManifestUrl: 'https://raw.githubusercontent.com/bigmalove/dsh-agy-link/runtime-archive-main/dsh-agy-link-manifest.json',
+    cdnManifestUrl: 'https://cdn.jsdelivr.net/gh/bigmalove/dsh-agy-link@runtime-archive-main/dsh-agy-link-manifest.json',
+  }
+
+  let calls = []
+  const primary = await readLatestAgyManifest(urls, {
+    fetch: async (u) => { calls.push(u); return new Response(JSON.stringify(sample(revNew, 8)), { status: 200 }) },
+  })
+  assert.equal(primary.checkSource, 'github-manifest')
+  assert.equal(primary.manifest.revision, revNew)
+  assert.equal(calls.length, 1)
+
+  calls = []
+  const fallback = await readLatestAgyManifest(urls, {
+    fetch: async (u) => {
+      calls.push(u)
+      if (u.includes('raw.githubusercontent.com')) throw new Error('network blocked')
+      return new Response(JSON.stringify(sample(revOld, 7)), { status: 200 })
+    },
+  })
+  assert.equal(fallback.checkSource, 'jsdelivr')
+  assert.equal(fallback.manifest.revision, revOld)
+  assert.equal(fallback.githubError, 'network blocked')
+  assert.equal(calls.length, 2)
+})
+
+test('patchAgyLinkDir 幂等完成 inject 映射、cordis 默认值注入与 ACP 池兜底补丁', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'agy-patch-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  await mkdir(path.join(dir, 'dist'), { recursive: true })
+  await writeFile(path.join(dir, 'package.json'), JSON.stringify({
+    name: 'dsh-agy-link',
+    version: '0.6.153',
+    dsh: { client: { inject: ['slots', 'locale'], platform: 'web' } },
+  }, null, 2))
+  await writeFile(path.join(dir, 'cordis.patch.yml'), [
+    '- insert:',
+    '    - id: agy-link',
+    "      name: 'dsh-agy-link'",
+    '      config:',
+    "        enabled: !!js \"process.env.DSH_AGY_ENABLED ?? 'true'\"",
+    '',
+  ].join('\n'))
+  await writeFile(path.join(dir, 'dist', 'index.js'), 'this.maxProcesses=e.maxProcesses??4,this.maxScopedProcesses=e.maxScopedProcesses??Math.max(4,this.maxProcesses);')
+
+  const first = await patchAgyLinkDir(dir)
+  assert.deepEqual(first, { injectRemapped: true, cordisPatched: true, acpPatched: true })
+  const pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'))
+  assert.deepEqual(pkg.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-locale'])
+  const yml = await readFile(path.join(dir, 'cordis.patch.yml'), 'utf8')
+  assert.match(yml, /transport: 'cli'/)
+  assert.match(yml, /autoCompactOverride: '100%'/)
+  const dist = await readFile(path.join(dir, 'dist', 'index.js'), 'utf8')
+  assert.match(dist, /DSH_AGY_ACP_MAX_PROCESSES/)
+
+  const second = await patchAgyLinkDir(dir)
+  assert.deepEqual(second, { injectRemapped: false, cordisPatched: false, acpPatched: false })
+})
+
+test('dsh-agy-link 合并热更新端到端：检查 → 暂存 → 切换 → 安装链接 → 回滚与提交', async (t) => {
+  const work = await mkdtemp(path.join(os.tmpdir(), 'native-agy-e2e-'))
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const root = path.join(work, 't')
+  const pkgSrc = path.join(work, 'pkg-stage')
+  await mkdir(path.join(pkgSrc, 'package', 'dist'), { recursive: true })
+  await writeFile(path.join(pkgSrc, 'package', 'package.json'), JSON.stringify({
+    name: 'dsh-agy-link',
+    version: '0.6.155',
+    dependencies: { qrcode: '^1.5.4' },
+    dsh: { client: { inject: ['slots', 'locale'], platform: 'web' } },
+  }, null, 2))
+  await writeFile(path.join(pkgSrc, 'package', 'cordis.patch.yml'), '- insert:\n    - id: agy-link\n      config:\n        enabled: true\n')
+  await writeFile(path.join(pkgSrc, 'package', 'dist', 'index.js'), 'export const ver = "0.6.155"\n')
+  const tgzPath = path.join(work, 'dsh-agy-link.tgz')
+  execFileSync('tar', ['-czf', tgzPath, '-C', pkgSrc, 'package'])
+  const tgzBytes = await readFile(tgzPath)
+  const tgzSha = createHash('sha256').update(tgzBytes).digest('hex')
+
+  const srcRev = '1'.repeat(40)
+  const agyOldRev = '2'.repeat(40)
+  const agyNewRev = '5'.repeat(40)
+  const tavernManifest = {
+    schemaVersion: 2,
+    version: '3.5.0',
+    revision: srcRev,
+    releaseSequence: 10,
+    files: [{ path: 'package.json', sha256: 'a'.repeat(64) }],
+  }
+  const agyManifest = {
+    schemaVersion: 1,
+    name: 'dsh-agy-link',
+    repo: 'bigmalove/dsh-agy-link',
+    branch: 'main',
+    version: '0.6.155',
+    revision: agyNewRev,
+    releaseSequence: 2,
+    dependencies: { qrcode: '^1.5.4' },
+    archive: { commit: '6'.repeat(40), path: 'dsh-agy-link.tgz', sha256: tgzSha, size: tgzBytes.length },
+  }
+
+  const server = http.createServer((req, res) => {
+    if (req.url === '/tavern.json') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(tavernManifest))
+    } else if (req.url === '/agy.json') {
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(agyManifest))
+    } else if (req.url === '/dsh-agy-link.tgz') {
+      res.writeHead(200, { 'content-type': 'application/gzip' })
+      res.end(tgzBytes)
+    } else {
+      res.writeHead(404)
+      res.end('not found')
+    }
+  })
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise(resolve => server.close(resolve)))
+  const baseUrl = `http://127.0.0.1:${server.address().port}`
+
+  // 构造设备根：酒馆已是最新（seq=10），agy-link 是旧版（seq=1，已装 qrcode）
+  await tree({ '.native-source.json': JSON.stringify({ revision: srcRev, sequence: 10, version: '3.5.0', branch: 'main' }) }, path.join(root, 'src'))
+  const agyDir = path.join(root, 'agy-link')
+  await mkdir(path.join(agyDir, 'dist'), { recursive: true })
+  await mkdir(path.join(agyDir, 'node_modules', 'qrcode'), { recursive: true })
+  await writeFile(path.join(agyDir, 'package.json'), JSON.stringify({ name: 'dsh-agy-link', version: '0.6.153', dependencies: { qrcode: '^1.5.4' } }))
+  await writeFile(path.join(agyDir, 'dist', 'index.js'), 'export const ver = "0.6.153"\n')
+  await writeFile(path.join(agyDir, 'node_modules', 'qrcode', 'package.json'), JSON.stringify({ name: 'qrcode', version: '1.5.4' }))
+  const oldDepsFp = await agyDepsFingerprint(agyDir)
+  await writeFile(path.join(agyDir, '.agy-link-source.json'), JSON.stringify({
+    repo: 'bigmalove/dsh-agy-link', branch: 'main', revision: agyOldRev, sequence: 1, version: '0.6.153', depsFingerprint: oldDepsFp, from: 'apk',
+  }))
+  const profileDir = path.join(root, 'home/.dsh-tavern/profiles/tavern')
+  await mkdir(path.join(profileDir, 'node_modules'), { recursive: true })
+  await writeFile(path.join(profileDir, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-tavern',
+    dependencies: { 'dsh-agy-link': '0.6.153' },
+    dsh: { profile: { bundles: ['dsh-tavern-plugin', 'dsh-agy-link'] } },
+    dshTavern: { managedBundles: ['dsh-tavern-plugin', 'dsh-agy-link'] },
+  }))
+
+  const env = {
+    ...process.env,
+    DSH_TAVERN_CDN_METADATA_URL: `${baseUrl}/tavern.json`,
+    DSH_NATIVE_APK_FEED: `${baseUrl}/missing-apk.json`,
+    DSH_AGY_LINK_MANIFEST_URL: `${baseUrl}/agy.json`,
+    DSH_AGY_LINK_ARCHIVE_URL: `${baseUrl}/dsh-agy-link.tgz`,
+  }
+  const runWithEnv = async (...args) => {
+    const { stdout } = await execFileAsync(process.execPath, [TOOL, ...args, '--root', root], { encoding: 'utf8', env })
+    return JSON.parse(stdout.trim().split('\n').filter(line => line.startsWith('RESULT ')).pop().slice(7))
+  }
+
+  // 1) check：酒馆 up-to-date，agyLink available 且依赖无变化
+  const checked = await runWithEnv('check', '--with-agy')
+  assert.equal(checked.source, 'up-to-date')
+  assert.equal(checked.agyLink.status, 'available')
+  assert.equal(checked.agyLink.latest.version, '0.6.155')
+  assert.equal(checked.agyLink.deps, false)
+
+  // 2) stage：只下载并解压 agy-link.next，自动跑移动端 patch
+  const staged = await runWithEnv('stage', '--with-agy')
+  assert.equal(staged.kind, 'staged')
+  assert.equal(staged.sourceStaged, false)
+  assert.equal(staged.agyStaged, true)
+  assert.equal(staged.agyDeps, false)
+  const stagedPkg = JSON.parse(await readFile(path.join(root, 'agy-link.next/package.json'), 'utf8'))
+  assert.deepEqual(stagedPkg.dsh.client.inject, ['@deepseek-ai/dsh-client-ui-slots', '@deepseek-ai/dsh-client-locale'])
+
+  // 3) swap → backup → install --agy → 验证链接与回滚
+  assert.equal((await runWithEnv('swap')).kind, 'swapped')
+  assert.equal((await runWithEnv('backup')).kind, 'backed-up')
+  assert.equal((await runWithEnv('install', '--agy')).kind, 'installed')
+  assert.equal(await readFile(path.join(root, 'agy-link/dist/index.js'), 'utf8'), 'export const ver = "0.6.155"\n')
+  assert.equal(await exists(path.join(root, 'agy-link/node_modules/qrcode/package.json')), true, '原有 qrcode 依赖被直接沿用')
+  const linkInfo = await lstat(path.join(profileDir, 'node_modules/dsh-agy-link'))
+  assert.equal(linkInfo.isSymbolicLink(), true)
+  assert.equal(await readlink(path.join(profileDir, 'node_modules/dsh-agy-link')), '../../../../../agy-link')
+  const updatedProfilePkg = JSON.parse(await readFile(path.join(profileDir, 'package.json'), 'utf8'))
+  assert.equal(updatedProfilePkg.dependencies['dsh-agy-link'], 'link:../../../../agy-link')
+  assert.equal(updatedProfilePkg.dshTavern.managedBundles.includes('dsh-agy-link'), false, '自动清理旧版误写入的 managedBundles')
+
+  // 4) rollback 还原到 0.6.153
+  const back = await runWithEnv('rollback')
+  assert.equal(back.kind, 'rolled-back')
+  assert.equal(back.agySource.version, '0.6.153')
+  assert.equal(await readFile(path.join(root, 'agy-link/dist/index.js'), 'utf8'), 'export const ver = "0.6.153"\n')
+  assert.equal(await exists(path.join(root, 'agy-link/node_modules/qrcode/package.json')), true, '回滚后依赖一并归位')
+
+  // 5) 再走一次并 commit：清理 prev 与 backup
+  assert.equal((await runWithEnv('stage', '--with-agy')).agyStaged, true)
+  assert.equal((await runWithEnv('swap')).kind, 'swapped')
+  assert.equal((await runWithEnv('backup')).kind, 'backed-up')
+  assert.equal((await runWithEnv('install', '--agy')).kind, 'installed')
+  assert.equal((await runWithEnv('commit')).kind, 'committed')
+  assert.equal(await exists(path.join(root, 'agy-link.prev')), false)
+  assert.equal(await exists(path.join(root, 'update-backup')), false)
+  const finalCheck = await runWithEnv('check', '--with-agy')
+  assert.equal(finalCheck.agyLink.status, 'up-to-date')
+})
+
+test('extractTarGz 拒绝路径穿越条目', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'tar-traversal-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  // 手工构造含 ../evil.txt 的合法 tar 头并 gzip
+  const { gzipSync } = await import('node:zlib')
+  const header = Buffer.alloc(512, 0)
+  header.write('../evil.txt', 0, 'utf8')
+  header.write('0000644\0', 100, 'utf8')
+  header.write('0000000\0', 108, 'utf8')
+  header.write('0000000\0', 116, 'utf8')
+  header.write('00000000004\0', 124, 'utf8')
+  header.write('00000000000\0', 136, 'utf8')
+  header.write('        ', 148, 'utf8')
+  header[156] = '0'.charCodeAt(0)
+  const payload = Buffer.alloc(512, 0)
+  payload.write('boom', 0, 'utf8')
+  const tarBuf = Buffer.concat([header, payload, Buffer.alloc(1024, 0)])
+  await assert.rejects(extractTarGz(gzipSync(tarBuf), dir), /非法路径/)
 })

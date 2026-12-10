@@ -181,3 +181,31 @@ test('首次迁移按 YAML 结构移除旧项目配置并保留用户覆盖', ()
     { insert: [{ id: 'user-insert', name: 'user-extra-plugin' }] },
   ])
 })
+
+test('酒馆 profile 升级时保留 dsh-agy-link（即使旧版 APK 曾误写入 managedBundles）', () => {
+  const sourceManifest = {
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-web-app', 'dsh-web-mobile', 'dsh-tavern-plugin'] } },
+    dependencies: { '@deepseek-ai/dsh-web-app': '0.2.1' },
+    devDependencies: { 'dsh-tavern-plugin': 'link:./tavern-plugin', 'dsh-web-mobile': 'link:./tavern-plugin/packages/dsh-web-mobile' },
+  }
+  const currentManifest = {
+    name: 'dsh-profile-tavern',
+    dependencies: {
+      'dsh-tavern-plugin': 'link:/old/tavern-plugin',
+      'dsh-agy-link': 'link:../../../../agy-link',
+    },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-web-app', 'dsh-web-mobile', 'dsh-tavern-plugin', 'dsh-agy-link'] } },
+    dshTavern: { managedBundles: ['@deepseek-ai/dsh-web-app', 'dsh-web-mobile', 'dsh-tavern-plugin', 'dsh-agy-link'] },
+  }
+  const merged = mergeProfileManifest({
+    source: sourceManifest,
+    current: currentManifest,
+    pluginPath: '/tmp/src/tavern-plugin',
+    dataRoot: '/tmp/data',
+    host: 'cli',
+    mobileLayout: true,
+  })
+  assert.ok(merged.dsh.profile.bundles.includes('dsh-agy-link'), 'dsh.profile.bundles 保留 dsh-agy-link')
+  assert.equal(merged.dependencies['dsh-agy-link'], 'link:../../../../agy-link', 'dependencies 保留相对 link')
+  assert.ok(!merged.dshTavern.managedBundles.includes('dsh-agy-link'), 'managedBundles 不再包含 dsh-agy-link')
+})

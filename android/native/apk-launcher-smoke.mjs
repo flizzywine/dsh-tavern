@@ -179,7 +179,7 @@ const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1600" he
     await scrollTo(/检查更新/)
     await tap(/^检查更新$/)
     await waitFor(/依赖没变，可以直接更新源码/, 90000)
-    await tap(/^更新源码$/)
+    await tap(/^(?:更新源码|立即更新)$/)
     await tap(/^更新$/)
     await waitFor(/已更新到/, 300000)
     const marker = runAs(`tail -c 40 ${T}/src/tavern-plugin/lib/index.js`)

@@ -80,6 +80,8 @@ with zipfile.ZipFile(f'{out}/unsigned.apk', 'a') as z:
             z.write(f'{out}/jniLibs/{abi}/{name}', f'lib/{abi}/{name}', zipfile.ZIP_DEFLATED)
     z.write(f'{out}/payload/payload.tar.gz', 'assets/payload.bin', zipfile.ZIP_STORED)
     z.write(f'{out}/payload/payload-source.json', 'assets/payload-source.json', zipfile.ZIP_DEFLATED)
+    if os.path.isfile(f'{out}/payload/payload-agy-link.json'):
+        z.write(f'{out}/payload/payload-agy-link.json', 'assets/payload-agy-link.json', zipfile.ZIP_DEFLATED)
 PY
 
 # 5) 对齐 + 签名（默认调试签名；RELEASE=1 用发布密钥）
