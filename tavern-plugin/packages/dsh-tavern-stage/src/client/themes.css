@@ -6092,6 +6092,17 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
   .fork-gal-stage[data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-hidden-info { left: calc(var(--gx) + var(--art-bl-clip-x) * var(--mu) - var(--bl-hi-shift)); top: calc(var(--gy) + var(--art-bl-clip-y) * var(--mu) + var(--art-bl-clip-h) * var(--mu) / 2 - 18px); }
   .fork-gal-stage[data-fk-skin-art-backlog~="noclip"]:not(.is-film) .fork-gal-backlog-clip + .fork-gal-backlog-hidden-info { --bl-hi-shift: 0px; }
   .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog-hidden-info { border-radius: 50%; background: var(--gal-ui-surface); box-shadow: 0 0 0 1px var(--gal-ui-line); }
+  /* A skin that draws the help and the clip: the toggle takes the next slot of their row (the help's left, one help-to-clip pitch), at the clip's size. */
+  .fork-gal-stage[data-fk-skin-art-backlog~="help"][data-fk-skin-art-backlog~="clip"]:not(.is-film) .fork-gal-backlog-hidden-info { left: calc(var(--gx) + (2 * var(--art-bl-help-x) - var(--art-bl-clip-x)) * var(--mu)); width: calc(var(--art-bl-clip-w) * var(--mu)); height: calc(var(--art-bl-clip-h) * var(--mu)); }
+  /* art.backlog.hidden: the toggle as the skin's own image at its place, like the clip (on = while the information is hidden). */
+  .fork-gal-stage[data-fk-skin-art-backlog~="hidden"]:not(.is-film) .fork-gal-backlog-hidden-info { position: absolute; right: auto; bottom: auto; z-index: 2;
+    left: calc(var(--gx) + var(--art-bl-hidden-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-hidden-y) * var(--mu)); width: calc(var(--art-bl-hidden-w) * var(--mu)); height: calc(var(--art-bl-hidden-h) * var(--mu));
+    margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; background: var(--art-bl-hidden-img) 0 0 / 100% 100% no-repeat; }
+  .fork-gal-stage[data-fk-skin-art-backlog~="hidden"]:not(.is-film) .fork-gal-backlog-hidden-info:is(:hover, :focus-visible) { background: var(--art-bl-hidden-focus) 0 0 / 100% 100% no-repeat; }
+  .fork-gal-stage[data-fk-skin-art-backlog~="hidden"]:not(.is-film) .fork-gal-backlog-hidden-info[aria-pressed="false"] { background: var(--art-bl-hidden-on) 0 0 / 100% 100% no-repeat; }
+  .fork-gal-stage[data-fk-skin-art-backlog~="hidden"]:not(.is-film) .fork-gal-backlog-hidden-info > svg { display: none; }
+  /* A game's 履历 has no turn number: the seal behind it is left out. */
+  .fork-gal-stage[data-fk-skin-art-backlog]:not(.is-film) .fork-gal-backlog[data-bl-lease] .fork-gal-backlog-decor > i[data-turn] { display: none; }
   /* art.backlog.help: the ? tip's button as the skin's image at its own place (against the placed title, which is its box). */
   .fork-gal-stage[data-fk-skin-art-backlog~="help"][data-fk-skin-art-backlog~="title"]:not(.is-film) .fork-gal-backlog-title .fork-help-tip { position: static; }
   .fork-gal-stage[data-fk-skin-art-backlog~="help"][data-fk-skin-art-backlog~="title"]:not(.is-film) .fork-gal-backlog-title .fork-help-tip-button { position: absolute; z-index: 2; display: block; box-sizing: border-box; padding: 0; margin: 0; border: 0; border-radius: 0; box-shadow: none; font-size: 0; color: transparent;

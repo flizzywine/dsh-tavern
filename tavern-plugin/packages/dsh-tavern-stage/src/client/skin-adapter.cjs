@@ -816,7 +816,7 @@ function stageSkinArt(document, files, entry = '') {
         // untitled: title false (an original log screen with no title; theme.css 「art screens」 keeps only its accessible name);
         // noclip: clip false (no 导出片段 button beside the close); nolatest: latest false (no 跳到最新 control); noground:
         // ground false (the stage, not the panel ground, round the sheet)
-        marks['data-fk-skin-art-' + key]=[...['sheet','title','close','clip','help','turn'].filter(part => s[part]),...(s.title === false ? ['untitled'] : []),...(s.clip === false ? ['noclip'] : []),
+        marks['data-fk-skin-art-' + key]=[...['sheet','title','close','clip','help','hidden','turn'].filter(part => s[part]),...(s.title === false ? ['untitled'] : []),...(s.clip === false ? ['noclip'] : []),
             ...(s.latest === false ? ['nolatest'] : []),...(s.ground === false ? ['noground'] : [])].join(' ');
         if (s.sheet) {const [w,h]=size(s.sheet); Object.assign(tokens,{[p + '-sheet']:url(s.sheet),[p + '-sheet-w']:String(w),[p + '-sheet-h']:String(h)});}
         tokens[p + '-dim']=String(s.dim ?? 0);
@@ -829,6 +829,8 @@ function stageSkinArt(document, files, entry = '') {
         screen('backlog',b);
         // clip (object): the 导出片段 button as the skin's image at its place; on = while the export mode is open.
         if (b.help) placed(p + '-help',b.help);
+        // hidden: the 隐藏信息 toggle as the skin's image; on = while the information is hidden.
+        if (b.hidden) {placed(p + '-hidden',b.hidden); tokens[p + '-hidden-on']=url(b.hidden.on || b.hidden.image);}
         if (b.clip) {placed(p + '-clip',b.clip); tokens[p + '-clip-on']=url(b.clip.on || b.clip.focus || b.clip.image);}
         // turn: the current turn's number in its box (theme.css 「art backlog turn」 sets a long number smaller to fit w).
         if (b.turn) Object.assign(tokens,{[p + '-turn-x']:String(b.turn.x),[p + '-turn-y']:String(b.turn.y),[p + '-turn-w']:String(b.turn.w),[p + '-turn-h']:String(b.turn.h),[p + '-turn-font']:String(b.turn.font),
@@ -1402,7 +1404,7 @@ function stageSkinBacklogLooks(document) {
     // C4: the check line draws the skin's mark beside the generic die icon (the stylesheet shows one of them).
     const roll=b?.roll ? true : null;
     // decor: each layer's loop (the view draws one layer per item; the tokens carry its image and place).
-    const decor=b?.decor ? b.decor.map(item => item.motion?.kind || '') : null;
+    const decor=b?.decor ? b.decor.map(item => ({motion:item.motion?.kind || '',turn:item.turn === true})) : null;
     if (!plates && !letter && !avatar && !roll && !decor) return looks;
     return {...looks,...(roll ? {roll} : null),...(decor ? {decor} : null),...(plates ? {plates:Object.fromEntries(Object.entries(plates).map(([role,plate]) => [role,{images:plate.images.length,poses:plate.poses?.length || 0,slant:plate.slant !== undefined}]))} : null),...(letter ? {letter} : null),...(avatar ? {avatar} : null)};
 }
