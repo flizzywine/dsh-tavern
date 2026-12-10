@@ -147,3 +147,31 @@ test('卡片的标签清单：勾选去掉标签，新建的标签建好后直�
     { action: 'create', name: '长篇' }, { action: 'cards', paths: ['b.png'], addTags: ['长篇'] }
   ])
 })
+
+test('当前列表里每张都有的标签不在卡上显示：只筛一个、且都隐藏，或照常显示，搜索同样算，只剩一张不隐藏；顺序按标签列表', async () => {
+  const library = [
+    { path: 'a.json', name: '甲', tags: ['待玩', '同人'] },
+    { path: 'b.json', name: '乙', tags: ['同人', '待玩'] },
+    { path: 'c.json', name: '丙', tags: ['同人'] },
+    { path: 'd.json', name: '丁', tags: ['待玩'] }
+  ]
+  const { render, flush } = harness(library)
+  await flush()
+  const shown = ui => Object.fromEntries(ui.visible.map(card => [card.name, ui.cardTags(card).shown.join(' ')]))
+  let ui = render()
+  assert.deepEqual(shown(ui), { 甲: '同人 待玩', 乙: '同人 待玩', 丙: '同人', 丁: '待玩' }, '全部：没有共有的标签，顺序按标签列表')
+  assert.deepEqual(ui.cardTags(library[0]).all, ['同人', '待玩'])
+  pick(ui, '同人').props.onClick(); ui = render()
+  assert.deepEqual(shown(ui), { 甲: '待玩', 乙: '待玩', 丙: '' }, '只筛同人：同人不显示')
+  pick(ui, '待玩').props.onClick(); ui = render()
+  assert.deepEqual(shown(ui), { 甲: '同人 待玩', 乙: '同人 待玩', 丙: '同人', 丁: '待玩' }, '同人 或 待玩：都显示')
+  match(ui).props.onChange('all'); ui = render()
+  assert.deepEqual(shown(ui), { 甲: '', 乙: '' }, '同人 且 待玩：两个都不显示')
+  assert.equal(label(ui), '同人 且 待玩', '筛选按钮写出被隐藏的条件')
+  pick(ui, '全部').props.onClick(); ui = render()
+  nodes(ui.toolbar()).find(node => node.type === 'PackSearchBox').props.onChange('丁'); ui = render()
+  assert.deepEqual(shown(ui), { 丁: '待玩' }, '只剩一张：标签照常显示')
+  nodes(ui.toolbar()).find(node => node.type === 'PackSearchBox').props.onChange('.json'); ui = render()
+  pick(ui, '待玩').props.onClick(); ui = render()
+  assert.deepEqual(shown(ui), { 甲: '同人', 乙: '同人', 丁: '' }, '搜索加筛选后的这批卡里待玩人人都有')
+})
