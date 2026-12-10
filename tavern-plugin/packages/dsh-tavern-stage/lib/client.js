@@ -1411,7 +1411,7 @@ mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox=
 .fork-bubble-saved[data-state="done"] { color: #2fae6a; animation: fork-bubble-saved-out 2.2s ease-in forwards; }
 @keyframes fork-bubble-saved-out { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .fork-voice-entry-demo .fork-bubbles { font-size: 15px; }
-:root[data-dsh-motion="reduced"] .fork-bubble-saved[data-state="done"] { animation: none; }`],["ui-clip",null],["",`.fork-gal-mount { position: fixed; inset: 0; z-index: 2147483000; }
+:root[data-dsh-motion="reduced"] .fork-bubble-saved[data-state="done"] { animation: none; }`],["ui-clip",null],["",`.fork-gal-mount { position: fixed; inset: 0; z-index: 2147483000; contain: paint; }
 .fork-gal-handover { position: fixed; inset: 0; z-index: 2147483000; background: #000; }
 [data-fork-gal-stage] body { overflow: hidden; }
 [data-fork-gal-stage], [data-fork-gal-stage] body { background: #000; overscroll-behavior: none; }
