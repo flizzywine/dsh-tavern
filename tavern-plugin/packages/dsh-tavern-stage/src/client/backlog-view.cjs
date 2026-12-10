@@ -490,8 +490,13 @@ function GalBacklog(props) {
             // long press), as in every layout.
             clip.Bar && looks.layout !== "overlay" ? h("button", { type: "button", className: "fork-gal-backlog-clip" + (clip.on ? " is-on" : ""), title: (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-label": (globalThis.__dshTavernT?.("common.009cb610") ?? "导出片段"), "aria-pressed": clip.on,
                 onClick: () => clip.on ? clip.close() : clip.open(props.turn) }, h(Icon, { name: "clip", size: 18 })) : null,
+            // The game's hidden information (roles, private choices) stays in the title row's round-button group, left of the export clip.
             review ? h("button", { type: "button", className: "fork-gal-backlog-hidden-info", "aria-pressed": showReview,
-                onClick: () => setHiddenReview(showReview ? review.key : null) }, "隐藏信息") : null,
+                title: (globalThis.__dshTavernT?.("stageBacklogView.hiddenInfo") ?? "隐藏信息"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.hiddenInfo") ?? "隐藏信息"),
+                onClick: () => setHiddenReview(showReview ? review.key : null) },
+                h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": true, focusable: "false" },
+                    h("path", { d: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" }), h("circle", { cx: 12, cy: 12, r: 2.8 }),
+                    showReview ? null : h("path", { d: "M4 4l16 16" }))) : null,
             h("button", { type: "button", className: "fork-gal-backlog-close", title: (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), "aria-label": (globalThis.__dshTavernT?.("stageBacklogView.bd04e365") ?? "关闭履历"), onClick: props.onClose },
                 h("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 1.6, strokeLinecap: "round", "aria-hidden": true, focusable: "false" }, h("path", { d: "M7 7l10 10M17 7L7 17" }))),
             // Paging state of the earlier turns, over the top edge of the list (it never shifts the rows).
