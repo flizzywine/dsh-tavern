@@ -1002,9 +1002,8 @@ public final class TavernService extends Service {
                 env.put("DSH_ANDROID_AGY_BIN", agyBin.getPath());
                 File ca = new File(root, "usr/lib/dsh-android/cacert.pem");
                 if (ca.isFile()) env.put("DSH_ANDROID_AGY_CA", ca.getPath());
-                // 移动端默认短进程 -p 与关闭后台自动预热，降低低内存机型杀后台风险。
-                env.put("DSH_AGY_TRANSPORT", "cli");
-                env.put("DSH_AGY_AUTO_WARMUP", "0");
+                // 移动端默认 transport=cli / autoWarmup=false 已写入 dsh-agy-link/cordis.patch.yml（第 3 层默认），
+                // 不再通过 DSH_AGY_TRANSPORT 环境变量写死，以便用户在面板或 /agy transport acp 中手动切换并持久化。
             }
         }
         String proxy = systemProxy();
@@ -1076,7 +1075,19 @@ public final class TavernService extends Service {
         return text.length() > 60 ? text.substring(0, 60) : text;
     }
 
-    /** 清掉残留的酒馆服务端 libnode.so 进程（主进程与卡脚本/模板 worker）；不碰救援导出、源码更新等其他 node 进程。 */
+    static boolean isLingeringServerCommand(String cmd) {
+        if (cmd == null || cmd.isEmpty()) return false;
+        if (cmd.contains("libnode.so")) {
+            return cmd.contains("@deepseek-ai/dsh/lib/bin.js")
+                    || cmd.contains("server-script-worker.js")
+                    || cmd.contains("server-template-worker.js");
+        }
+        // dsh-agy-link 在 POSIX 下以 detached=true 拉起 agy acp / -p 子进程，且 Android 上其内置 straySweeper
+        // 无法通过 toybox ps 与 libagy_bin.so 命令行识别残留；服务停机/重启时在此一并回收。
+        return cmd.contains("libagy_bin.so");
+    }
+
+    /** 清掉残留的酒馆服务端 libnode.so（主进程与卡脚本/模板 worker）及 detached libagy_bin.so 进程；不碰救援导出、源码更新等其他 node 进程。 */
     private void killLingeringServerNodes() {
         File[] procs = new File("/proc").listFiles();
         if (procs == null) return;
@@ -1088,8 +1099,7 @@ public final class TavernService extends Service {
             if (pid == self) continue;
             try {
                 String cmd = new String(Files.readAllBytes(new File(proc, "cmdline").toPath()), StandardCharsets.UTF_8).replace('\0', ' ');
-                if (!cmd.contains("libnode.so")) continue;
-                if (!(cmd.contains("@deepseek-ai/dsh/lib/bin.js") || cmd.contains("server-script-worker.js") || cmd.contains("server-template-worker.js"))) continue;
+                if (!isLingeringServerCommand(cmd)) continue;
                 Os.kill(pid, OsConstants.SIGKILL);
                 killed++;
             } catch (Exception ignored) {

@@ -22,6 +22,7 @@ import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARA
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
 import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
+import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -100,6 +101,7 @@ export function registerModelStreamHooks({
   worldbookRecallLog,
   openReplyObservers,
 }) {
+  const antigravityAdapterState = createAntigravityAdapterState()
   const importContextPreparation = createImportContextPreparation({
     readChat: chatForSession, readHeader: chatHeaderForSession, updateChat,
     getSession: id => sessionStore.get(id) || agentRegistry.get(id)?.session,
@@ -229,6 +231,7 @@ export function registerModelStreamHooks({
     return (await modelRequestLog.list(chatId)).reduce((latest, entry) => Math.max(latest, Number(entry.turn) || 0), 0)
   }
   ctx.on('llm/stream', function (options, next) {
+    if (requestHandledBy(options, ANTIGRAVITY_ADAPTED_REQUEST)) return next()
     const sessionId = str(options && options.sessionId)
     const coordinates = requestCoordinates.get(sessionId)
     if (coordinates !== undefined) {
@@ -324,7 +327,12 @@ export function registerModelStreamHooks({
               : {})
           })
         : null
-      const stream = runWithToolProtocolDirective(activeDirective, () => next())
+      const antigravityAdapted = projectAntigravityRequest(options, antigravityAdapterState, { ctx })
+      const stream = runWithToolProtocolDirective(activeDirective, () =>
+        antigravityAdapted !== options
+          ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))
+          : next()
+      )
       let requestRecord = null
       if (child && (options.purpose === undefined || options.purpose === 'compaction')) requestRecord = await modelRequestLog.record({
         chat: child.chat, context: { scope: 'background', task: options.purpose === 'compaction' ? 'compaction' : 'subagent',

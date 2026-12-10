@@ -74,9 +74,9 @@ if [ "${WITH_AGY:-0}" = 1 ]; then
   P="$H/profiles/tavern"
   AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
   NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
-  python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" <<'PY'
-import json, sys
-path, agy_pkg = sys.argv[1], sys.argv[2]
+  python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" "$P/node_modules/dsh-agy-link/cordis.patch.yml" <<'PY'
+import json, os, re, sys
+path, agy_pkg, patch_yml = sys.argv[1], sys.argv[2], sys.argv[3]
 agy_doc = json.load(open(agy_pkg))
 agy_ver = agy_doc['version']
 # DSH 0.2.x 的 dsh-client-modules 按包名解析 dsh.client.inject，旧的 Cordis 服务名（slots/locale）
@@ -89,6 +89,44 @@ if isinstance(client_decl, dict) and isinstance(client_decl.get('inject'), list)
     }
     client_decl['inject'] = [remap.get(x, x) for x in client_decl['inject']]
     json.dump(agy_doc, open(agy_pkg, 'w'), indent=2, ensure_ascii=False)
+# 写入第 3 层默认配置（cordis entry）：移动端默认短进程 cli 与关闭自动预热，但不锁死环境变量，
+# 允许用户在面板或 /agy transport acp 中手动切换；同时默认启用 forwardSystemPrompt 与 mcpBridge，
+# 避免酒馆人物卡系统提示词与工具桥接在开箱状态下被丢弃。
+if os.path.isfile(patch_yml):
+    lines = open(patch_yml, encoding='utf-8').read().splitlines(True)
+    cfg_idx = next((i for i, l in enumerate(lines) if re.match(r'^(\s*)config:\s*$', l)), None)
+    if cfg_idx is not None:
+        base_indent = len(re.match(r'^(\s*)', lines[cfg_idx]).group(1))
+        child_indent = base_indent + 2
+        existing = set()
+        end_idx = cfg_idx + 1
+        while end_idx < len(lines):
+            ln = lines[end_idx]
+            stripped = ln.strip()
+            if stripped == '' or stripped.startswith('#'):
+                end_idx += 1
+                continue
+            ind = len(ln) - len(ln.lstrip(' '))
+            if ind <= base_indent:
+                break
+            child_indent = ind
+            m = re.match(r'^\s*([A-Za-z0-9_]+)\s*:', ln)
+            if m:
+                existing.add(m.group(1))
+            end_idx += 1
+        pad = ' ' * child_indent
+        defaults = [
+            ('transport', "'cli'"),
+            ('autoWarmup', 'false'),
+            ('forwardSystemPrompt', 'true'),
+            ('mcpBridge', 'true'),
+        ]
+        additions = [f'{pad}{k}: {v}\n' for k, v in defaults if k not in existing]
+        if additions:
+            if end_idx > 0 and not lines[end_idx - 1].endswith('\n'):
+                lines[end_idx - 1] += '\n'
+            lines[end_idx:end_idx] = additions
+            open(patch_yml, 'w', encoding='utf-8').writelines(lines)
 doc = json.load(open(path))
 doc.setdefault('dependencies', {})['dsh-agy-link'] = agy_ver
 for holder, key in ((doc['dsh']['profile'], 'bundles'), (doc.setdefault('dshTavern', {}), 'managedBundles')):
