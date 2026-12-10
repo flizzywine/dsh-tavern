@@ -1,0 +1,20 @@
+{
+  "name": "dsh-tavern",
+  "version": "0.1.0",
+  "description": "Agent skills for DSH Tavern: CLI install and lifecycle, Tavern plugin and stage-mod authoring, and contribute workflows grounded in this repository.",
+  "author": {
+    "name": "flizzywine",
+    "url": "https://github.com/flizzywine"
+  },
+  "homepage": "https://flizzywine.github.io/dsh-tavern/",
+  "repository": "https://github.com/flizzywine/dsh-tavern",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "dsh-tavern",
+    "sillytavern",
+    "dsh",
+    "agent-skills",
+    "cli",
+    "plugins"
+  ]
+}
