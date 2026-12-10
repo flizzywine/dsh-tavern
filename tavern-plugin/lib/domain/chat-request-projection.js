@@ -132,6 +132,22 @@ function findAssistantIndexByTurn(messages, turn) {
   return -1
 }
 
+function findCompactionCutoffIndexByTurn(messages, throughTurn) {
+  if (!Number.isSafeInteger(throughTurn) || throughTurn <= 0) return -1
+  let lastCoveredIndex = -1
+  for (let i = 0; i < messages.length; i += 1) {
+    const row = messages[i]
+    if (isUnloadedMessage(row)) return -1
+    if (isHiddenRow(row) || row.placeholder === true || row.regenerationDiscarded === true) continue
+    if (row.role !== 'user' && row.role !== 'assistant') continue
+    const turn = storyTurnOf(row)
+    if (turn === null) continue
+    if (turn > throughTurn) break
+    lastCoveredIndex = i
+  }
+  return lastCoveredIndex
+}
+
 function findRowIndexByUid(messages, uid) {
   const target = str(uid).trim()
   if (!target) return -1
@@ -182,9 +198,17 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
   // 1. 权威 Chat 压缩记录
   const authoritative = chat?.compaction
   if (authoritative?.version === 1 && Array.isArray(authoritative.volumes) && authoritative.volumes.length > 0) {
+    const throughTurn = Number.isSafeInteger(authoritative.throughTurn) && authoritative.throughTurn > 0
+      ? authoritative.throughTurn
+      : (Number.isSafeInteger(authoritative.volumes.at(-1)?.throughTurn) && authoritative.volumes.at(-1).throughTurn > 0
+          ? authoritative.volumes.at(-1).throughTurn
+          : null)
     let cutIndex = findRowIndexByUid(messages, authoritative.throughMessageUid)
-    if (cutIndex < 0 && Number.isSafeInteger(authoritative.throughTurn) && authoritative.throughTurn > 0) {
-      cutIndex = findAssistantIndexByTurn(messages, authoritative.throughTurn)
+    if (cutIndex < 0 && throughTurn !== null) {
+      cutIndex = findAssistantIndexByTurn(messages, throughTurn)
+    }
+    if (cutIndex < 0 && throughTurn !== null && !hasUnloadedMessages(messages, 0)) {
+      cutIndex = findCompactionCutoffIndexByTurn(messages, throughTurn)
     }
     const summaryMessage = buildVolumeSummaryMessage(
       authoritative.volumes,
@@ -195,7 +219,7 @@ export function resolveHistoryCompactionBoundary({ chat, session } = {}) {
       summaryMessage,
       startIndex: cutIndex >= 0 ? cutIndex + 1 : 0,
       cutIndex,
-      throughTurn: Number.isSafeInteger(authoritative.throughTurn) ? authoritative.throughTurn : null
+      throughTurn
     }
   }
 

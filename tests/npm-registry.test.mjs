@@ -29,3 +29,21 @@ test('direct install subprocesses default to the domestic registry without confl
   assert.deepEqual(result.entries, [['npm_config_registry', 'https://registry.npmmirror.com'], ['pnpm_config_registry', 'https://registry.npmmirror.com']])
   assert.equal(result.unchanged, true)
 })
+
+test('runtimeEnvironment disables pnpm minimum-release-age during installation only', () => {
+  const env = { ...process.env }
+  for (const key of Object.keys(env)) {
+    if (key.toLowerCase() === 'pnpm_config_minimum_release_age') delete env[key]
+  }
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    const { runtimeEnvironment } = await import(${JSON.stringify(moduleUrl)});
+    console.log(JSON.stringify({
+      install: runtimeEnvironment().pnpm_config_minimum_release_age,
+      runtime: runtimeEnvironment({ installation: false }).pnpm_config_minimum_release_age,
+    }));
+  `], { env: { ...env, PNPM_CONFIG_MINIMUM_RELEASE_AGE: '1440' }, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  const parsed = JSON.parse(result.stdout)
+  assert.equal(parsed.install, '0')
+  assert.equal(parsed.runtime, undefined)
+})

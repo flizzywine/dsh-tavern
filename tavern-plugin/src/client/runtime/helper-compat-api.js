@@ -459,7 +459,7 @@ function installTavernHelperCompatibilityApi({ window: w, context, request, inst
     expose('importRawChat', async () => { warn('importRawChat'); return response({ success: false, error: 'Native chat import requires the host importer' }, 501); });
 
     constant('builtin', {
-        addOneMessage: () => { warn('builtin.addOneMessage'); }, copyText: text => { const promise = w.navigator?.clipboard?.writeText(String(text)); promise?.catch?.(() => {}); },
+        addOneMessage: () => { warn('builtin.addOneMessage'); }, copyText: text => { void copyTavernText(String(text), w); },
         duringGenerating: () => !!state().generating, getImageTokenCost: async () => 0, getVideoTokenCost: async () => 0,
         parseRegexFromString: value => { try { const m = /^\/([\s\S]*)\/([a-z]*)$/.exec(value); return m ? new RegExp(m[1], m[2]) : new RegExp(value); } catch (_) { return null; } },
         promptManager: { messages: [], getPromptCollection: () => ({ collection: w.getPreset('in_use').prompts }) },

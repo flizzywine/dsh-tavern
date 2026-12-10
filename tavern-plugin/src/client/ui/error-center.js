@@ -144,27 +144,7 @@
 		}
 
 		async function copyErrorText(text) {
-			if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-				try {
-					await navigator.clipboard.writeText(text);
-					return true;
-				} catch (_) {}
-			}
-			if (typeof document !== "undefined" && document.body && typeof document.execCommand === "function") {
-				try {
-					const area = document.createElement("textarea");
-					area.value = text;
-					area.setAttribute("readonly", "");
-					area.style.position = "fixed";
-					area.style.top = "-9999px";
-					area.style.opacity = "0";
-					document.body.append(area);
-					area.select();
-					const ok = document.execCommand("copy");
-					area.remove();
-					if (ok) return true;
-				} catch (_) {}
-			}
+			if (await copyTavernText(text)) return true;
 			console.warn("dsh-tavern: 复制失败，请手动选择文本。\n" + text);
 			return false;
 		}

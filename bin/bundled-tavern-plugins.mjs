@@ -71,6 +71,18 @@ const SKIP_NAMES = new Set(['node_modules', '.git', 'src', 'tests', 'build.mjs',
 export const SOURCE_FILE = '.tavern-source.json'
 /** 插件页停用插件后会在目录内留下该标记；整目录替换升级时需原样保留。 */
 const DISABLED_FILE = '.tavern-disabled'
+/** Tavern 运行时生成的入口护栏与状态文件；热升级就地替换目录时保留护栏，避免重启首帧报 ERR_MODULE_NOT_FOUND。 */
+const GUARD_FILE = '.tavern-entry.mjs'
+const STATUS_FILE = '.tavern-status.json'
+const RESTART_FILE = '.tavern-restart.json'
+
+function resolveHostEntry(pkg) {
+  return typeof pkg?.exports === 'string' ? pkg.exports
+    : typeof pkg?.exports?.['.'] === 'string' ? pkg.exports['.']
+      : typeof pkg?.exports?.['.']?.import === 'string' ? pkg.exports['.'].import
+        : typeof pkg?.exports?.['.']?.default === 'string' ? pkg.exports['.'].default
+          : typeof pkg?.main === 'string' ? pkg.main : ''
+}
 
 function readJson(file) {
   try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return null }
@@ -114,7 +126,7 @@ function treeStatFingerprint(root, directory = root, ignore = null, list = []) {
   }
   return createHash('sha256').update(list.sort().join('\n')).digest('hex')
 }
-const TARGET_META_FILES = new Set([SOURCE_FILE, DISABLED_FILE])
+const TARGET_META_FILES = new Set([SOURCE_FILE, DISABLED_FILE, GUARD_FILE, STATUS_FILE, RESTART_FILE])
 
 /** 内容摘要：酒馆更新时插件代码会变、版本号未必变，靠摘要决定要不要替换已装的副本。 */
 function treeDigest(directory, list = []) {
@@ -312,6 +324,10 @@ function installOne({ sourceRoot, dataRoot, profileDir, profileDependencies, def
       if (marker.isFile() && (!restoreLoadDefault || marker.size > 0)) {
         copyFileSync(disabledFile, path.join(staging, DISABLED_FILE))
       }
+    }
+    const guardFile = replacing ? path.join(target, GUARD_FILE) : ''
+    if (guardFile && existsNoFollow(guardFile) && resolveHostEntry(installed) === resolveHostEntry(staged)) {
+      if (lstatSync(guardFile).isFile()) copyFileSync(guardFile, path.join(staging, GUARD_FILE))
     }
     if (replacing) {
       rmSync(retired, { recursive: true, force: true })

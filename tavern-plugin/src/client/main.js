@@ -104,6 +104,7 @@ window.__ModuleLoader__.load({
 
 		// @include text-resource-file.js
 		// @include download.js
+		// @include clipboard.js
 
 		// @include modules/card-password.js
 		// @include modules/task-poll.js
@@ -1965,6 +1966,7 @@ cardLibraryFeature.register({ ctx: ctx, appendMention: appendMention });
 		exports.installTavernStoryExternalHistory = installTavernStoryExternalHistory;
 		exports.createTavernShellFeatureModule = createTavernShellFeatureModule;
 		exports.createTavernRuntimeGenerationMonitor = createTavernRuntimeGenerationMonitor;
+		exports.openSettingsSection = openSettingsSection;
 		// @include modules/reply-reveal.js
 		// @include modules/assistant-visibility.js
 		installTavernAssistantVisibilityPatch(require);

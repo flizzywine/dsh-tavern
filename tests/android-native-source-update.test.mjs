@@ -206,3 +206,10 @@ test('清单主源优先读 GitHub raw，成功时不碰 jsDelivr；失败时回
     /GitHub 核实失败（HTTP 503）；备用清单检查失败（cdn down）/,
   )
 })
+
+test('原生 APK 依赖更新和 profile 安装都关闭 pnpm minimum-release-age 检查', async () => {
+  const sourceUpdate = await readFile(TOOL, 'utf8')
+  const profileInstall = await readFile(new URL('../bin/profile-installation.mjs', import.meta.url), 'utf8')
+  assert.match(sourceUpdate, /minimum_release_age:\s*'0'/)
+  assert.match(profileInstall, /'install',\s*'--no-frozen-lockfile',\s*'--prefer-offline',\s*'--config\.minimum-release-age=0'/)
+})

@@ -46,7 +46,7 @@ test('pnpm uses the selected host and its peer graph without writing workspace p
   const deps = await installPluginDependencies({ ...f, host: 'desktop', env: { DSH_DESKTOP_DSH_BOOTSTRAP: f.bootstrap },
     run(command, args, options) {
       assert.equal(command, 'pnpm')
-      assert.deepEqual(args.slice(0, -1), ['install', '--lockfile=false', '--no-ignore-pnpmfile', '--global-pnpmfile'])
+      assert.deepEqual(args.slice(0, -1), ['install', '--lockfile=false', '--config.minimum-release-age=0', '--no-ignore-pnpmfile', '--global-pnpmfile'])
       assert.equal(options.cwd, f.pluginDirectory)
       hook = args.at(-1)
       const require = createRequire(import.meta.url)

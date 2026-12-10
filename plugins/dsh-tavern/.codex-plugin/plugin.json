@@ -1,0 +1,46 @@
+{
+  "name": "dsh-tavern",
+  "version": "0.1.0",
+  "description": "Agent skills for DSH Tavern: CLI install and lifecycle, Tavern plugin and stage-mod authoring, and contribute workflows grounded in this repository.",
+  "author": {
+    "name": "flizzywine",
+    "url": "https://github.com/flizzywine"
+  },
+  "homepage": "https://flizzywine.github.io/dsh-tavern/",
+  "websiteURL": "https://flizzywine.github.io/dsh-tavern/",
+  "repository": "https://github.com/flizzywine/dsh-tavern",
+  "license": "AGPL-3.0-only",
+  "keywords": [
+    "dsh-tavern",
+    "sillytavern",
+    "dsh",
+    "deepseek-harness",
+    "agent-skills",
+    "cli",
+    "plugins",
+    "stage-mods"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "DSH Tavern",
+    "shortDescription": "CLI, plugins, and workflows",
+    "longDescription": "Skills that help coding agents work on DSH Tavern (DeepSeek Harness Agent tavern compatible with SillyTavern cards). Covers the dsh-tavern CLI (install, start, stop, status, update, chat export), writing Tavern plugins against the public tavern / tavernUi APIs, authoring stage mods under tavern-plugin/mods, and the repo's test and CLI sync workflows. Point agents at this repository's docs and commands rather than inventing paths. This plugin does not ship an MCP server.",
+    "developerName": "flizzywine",
+    "category": "Coding",
+    "capabilities": [
+      "CLI install and lifecycle",
+      "Tavern plugin authoring",
+      "Stage mod authoring",
+      "Repo test and sync workflows"
+    ],
+    "websiteURL": "https://flizzywine.github.io/dsh-tavern/",
+    "logo": "./assets/logo.png",
+    "composerIcon": "./assets/composer-icon.png",
+    "brandColor": "#2A9D8F",
+    "defaultPrompt": [
+      "Install the CLI edition and confirm dsh-tavern status.",
+      "Scaffold a Tavern plugin under plugins/ with tavern and tavernUi.",
+      "Run the relevant node bin/test-tavern.mjs tests for my change."
+    ]
+  }
+}

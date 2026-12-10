@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import { promptSection } from '../domain/prompt-section.js'
 import { createModelStreamProgress } from '../domain/model-stream-progress.js'
 import { assertFrozenStageRequest } from '../domain/stage-shared-context.js'
@@ -17,11 +18,12 @@ import { markRequestHandled, requestHandledBy } from '../domain/request-lineage.
 import { toolProtocolDirectiveOf } from '../domain/foreground-orchestration-strategies.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/tool-protocol-enforcement.js'
-import { createToolReplyStreamTracker } from '../domain/tool-reply-stream-parser.js'
+import { createToolReplyStreamTracker, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
 import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARATION_REQUEST } from '../domain/pure-writing-request.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
 import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
 import { USE_SKILL_TOOL } from '../domain/foreground-tools.js'
+import { ANTIGRAVITY_ADAPTED_REQUEST, createAntigravityAdapterState, projectAntigravityRequest } from '../domain/antigravity-request-adapter.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -80,6 +82,8 @@ export function registerModelStreamHooks({
   chatHeaderForSession,
   compactionModel,
   ctx,
+  dataRoot,
+  antigravitySettings,
   foregroundStrategies,
   fullTemplateRuntime,
   modelRequestLog,
@@ -100,6 +104,9 @@ export function registerModelStreamHooks({
   worldbookRecallLog,
   openReplyObservers,
 }) {
+  const antigravityAdapterState = createAntigravityAdapterState({
+    lineageFile: dataRoot ? path.join(dataRoot, 'antigravity-lineage.json') : '',
+  })
   const importContextPreparation = createImportContextPreparation({
     readChat: chatForSession, readHeader: chatHeaderForSession, updateChat,
     getSession: id => sessionStore.get(id) || agentRegistry.get(id)?.session,
@@ -229,6 +236,7 @@ export function registerModelStreamHooks({
     return (await modelRequestLog.list(chatId)).reduce((latest, entry) => Math.max(latest, Number(entry.turn) || 0), 0)
   }
   ctx.on('llm/stream', function (options, next) {
+    if (requestHandledBy(options, ANTIGRAVITY_ADAPTED_REQUEST)) return next()
     const sessionId = str(options && options.sessionId)
     const coordinates = requestCoordinates.get(sessionId)
     if (coordinates !== undefined) {
@@ -324,7 +332,25 @@ export function registerModelStreamHooks({
               : {})
           })
         : null
-      const stream = runWithToolProtocolDirective(activeDirective, () => next())
+      // Only Tavern's own requests may be projected. A plain DSH coding session that happens to
+      // run on the antigravity provider must reach dsh-agy-link byte-for-byte unchanged.
+      const isTavernOwned = Boolean(game || backgroundContext || child || requestHandledBy(options, 'compaction-projection'))
+      const agyConfig = isTavernOwned && typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
+      const antigravityAdapted = isTavernOwned
+        ? projectAntigravityRequest(options, antigravityAdapterState, {
+            ctx,
+            isTavernGame: Boolean(game && ['story', 'script', 'card'].includes(game.mode)),
+            // A background Agent / child session reads native DSH compaction; its prompt must keep
+            // the host's own English summary contract instead of Tavern's Chinese one.
+            isBackgroundAgent: Boolean(backgroundContext || child),
+            ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
+          })
+        : options
+      const stream = runWithToolProtocolDirective(activeDirective, () =>
+        antigravityAdapted !== options
+          ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))
+          : next()
+      )
       let requestRecord = null
       if (child && (options.purpose === undefined || options.purpose === 'compaction')) requestRecord = await modelRequestLog.record({
         chat: child.chat, context: { scope: 'background', task: options.purpose === 'compaction' ? 'compaction' : 'subagent',
@@ -477,6 +503,16 @@ export function registerModelStreamHooks({
             if (extracted.matched && extracted.contentDelta !== '') {
               toolStreamedText += extracted.contentDelta
               replyObserver?.append(extracted.contentDelta)
+            }
+          }
+          if (chunk && chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && chunk.block.name === STORY_SUBMIT_TOOL_NAME && toolStreamedText === '') {
+            const rawArgs = typeof chunk.block.arguments === 'string'
+              ? chunk.block.arguments
+              : (chunk.block.arguments && typeof chunk.block.arguments === 'object' ? JSON.stringify(chunk.block.arguments) : '')
+            const content = parsePartialToolReplyJson(rawArgs).content
+            if (content !== '') {
+              toolStreamedText = content
+              replyObserver?.append(content)
             }
           }
           if (chunk && chunk.type === 'finish') {

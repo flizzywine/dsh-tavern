@@ -89,6 +89,35 @@ export const CARD_REFERENCE_WORLDBOOK_LIMIT = 8000
 export const CARD_REFERENCE_SECTION_LIMIT = 8000
 export const TOOL_PROTOCOL_DIRECTIVE = Symbol.for('dsh-tavern.tool-protocol-directive')
 
+function projectToolsForAgentAdapter(tools, provider, { includeThink = false } = {}) {
+  if (str(provider).trim().toLowerCase() !== 'antigravity' || !Array.isArray(tools)) return tools
+  let changed = false
+  const next = tools.map(tool => {
+    if (!tool || tool.name !== STORY_SUBMIT_TOOL_NAME) return tool
+    const spec = buildStorySubmitWireSchema({ includeThink, thinkField: 'analysis' })
+    changed = true
+    return {
+      ...tool,
+      parameters: {
+        ...(tool.parameters && typeof tool.parameters === 'object' ? tool.parameters : {}),
+        type: 'object',
+        properties: spec.properties,
+        required: spec.required
+      }
+    }
+  })
+  return changed ? next : tools
+}
+
+function hostHandoffToolsFor(tools, storyOutputToolCall) {
+  if (!Array.isArray(tools) || tools.length === 0) return []
+  const names = new Set(tools.map(tool => str(tool?.name)).filter(Boolean))
+  const out = []
+  if (storyOutputToolCall === true && names.has(STORY_SUBMIT_TOOL_NAME)) out.push(STORY_SUBMIT_TOOL_NAME)
+  if (names.has(STORY_GENERATE_TOOL_NAME)) out.push(STORY_GENERATE_TOOL_NAME)
+  return out
+}
+
 export function toolProtocolDirectiveOf(request) {
   return request && typeof request === 'object' ? request[TOOL_PROTOCOL_DIRECTIVE] || null : null
 }
@@ -616,9 +645,15 @@ export function createNativePlayOrchestrationStrategy(options) {
           return buildStorySubmitWireSchema({ includeThink, thinkField })
         }
       })
+      const projectedTools = projectToolsForAgentAdapter(projected.tools, targetProvider, {
+        includeThink: staged.storyToolThinking === true
+      })
+      const handoffTools = hostHandoffToolsFor(projectedTools, true)
       projected = Object.assign({}, projected, {
+        ...(projectedTools !== projected.tools ? { tools: projectedTools } : {}),
         system: [projected.system, submitPrompt].filter(Boolean).join('\n\n'),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
+        ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
     }
@@ -770,10 +805,21 @@ export function createNativePlayOrchestrationStrategy(options) {
           return buildStorySubmitWireSchema({ includeThink, thinkField })
         }
       })
+      const projectedTools = staged.storyOutputToolCall === true
+        ? projectToolsForAgentAdapter(request.tools, targetProvider, { includeThink: staged.storyToolThinking === true })
+        : request.tools
+      const handoffTools = hostHandoffToolsFor(projectedTools, staged.storyOutputToolCall === true)
       request = Object.assign({}, request, {
+        ...(projectedTools !== request.tools ? { tools: projectedTools } : {}),
         ...(forceToolChoice ? { toolChoice: 'any' } : {}),
+        ...(handoffTools.length > 0 ? { hostHandoffTools: handoffTools } : {}),
         [TOOL_PROTOCOL_DIRECTIVE]: directive
       })
+    } else {
+      const handoffTools = hostHandoffToolsFor(request.tools, false)
+      if (handoffTools.length > 0) {
+        request = Object.assign({}, request, { hostHandoffTools: handoffTools })
+      }
     }
     if (request === optionsValue) return null
     return markRequestHandled(request, PROJECTED)

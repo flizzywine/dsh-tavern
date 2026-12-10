@@ -72,11 +72,62 @@ if [ "${WITH_AGY:-0}" = 1 ]; then
   [ -f "$CA_SRC" ] || { echo "WITH_AGY=1 找不到 CA 证书包：$CA_SRC（可用 PAYLOAD_CA_BUNDLE 指定）" >&2; exit 1; }
   cp -f "$CA_SRC" "$STAGE/usr/lib/dsh-android/cacert.pem"
   P="$H/profiles/tavern"
-  AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
-  NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
-  python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" <<'PY'
-import json, sys
-path, agy_pkg = sys.argv[1], sys.argv[2]
+  if [ -n "${DSH_AGY_LINK_DIR:-}" ]; then
+    AGY_SRC=$(realpath "$DSH_AGY_LINK_DIR")
+    [ -f "$AGY_SRC/package.json" ] || { echo "DSH_AGY_LINK_DIR 缺少 package.json：$AGY_SRC" >&2; exit 1; }
+    [ -f "$AGY_SRC/dist/index.js" ] || { echo "DSH_AGY_LINK_DIR 缺少 dist/index.js（请先运行 npm run build）：$AGY_SRC" >&2; exit 1; }
+    AGY_DST="$P/node_modules/dsh-agy-link"
+    rm -rf "$AGY_DST"
+    mkdir -p "$AGY_DST"
+    AGY_DEPS=$(python3 - "$AGY_SRC" "$AGY_DST" <<'PY'
+import glob, json, os, shutil, sys
+src, dst = sys.argv[1], sys.argv[2]
+doc = json.load(open(os.path.join(src, 'package.json'), encoding='utf-8'))
+entries = ['package.json']
+raw_files = doc.get('files')
+if isinstance(raw_files, list) and raw_files:
+    for item in raw_files:
+        if isinstance(item, str) and item.strip() and not item.strip().startswith('!'):
+            entries.append(item.strip().lstrip('./').rstrip('/'))
+else:
+    entries.extend(['dist', 'assets', 'locale', 'cordis.patch.yml', 'LICENSE'])
+seen = set()
+def copy_rel(rel):
+    if rel in seen:
+        return
+    seen.add(rel)
+    s = os.path.join(src, rel)
+    if not os.path.exists(s):
+        return
+    d = os.path.join(dst, rel)
+    if os.path.isdir(s):
+        shutil.copytree(s, d, symlinks=False, dirs_exist_ok=True)
+    else:
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copy2(s, d)
+for pat in entries:
+    direct = os.path.join(src, pat)
+    if os.path.exists(direct):
+        copy_rel(pat)
+        continue
+    for match in sorted(glob.glob(direct, recursive=True)):
+        copy_rel(os.path.relpath(match, src))
+for dep, spec in (doc.get('dependencies') or {}).items():
+    print(f'{dep}@{spec}')
+PY
+    )
+    if [ -n "$AGY_DEPS" ]; then
+      mapfile -t agy_dep_specs <<< "$AGY_DEPS"
+      NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "${agy_dep_specs[@]}"
+    fi
+    echo "dsh-agy-link：已从本地目录打包 $AGY_SRC"
+  else
+    AGY_SPEC=${DSH_AGY_LINK_SPEC:-^0.6.0}
+    NPM_REGISTRY=${DSH_AGY_NPM_REGISTRY:-https://registry.npmjs.org} python3 "$HERE/fetch-npm-packages.py" "$P/node_modules" "dsh-agy-link@$AGY_SPEC"
+  fi
+  python3 - "$P/package.json" "$P/node_modules/dsh-agy-link/package.json" "$P/node_modules/dsh-agy-link/cordis.patch.yml" "$P/node_modules/dsh-agy-link/dist/index.js" <<'PY'
+import json, os, re, sys
+path, agy_pkg, patch_yml, dist_index = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 agy_doc = json.load(open(agy_pkg))
 agy_ver = agy_doc['version']
 # DSH 0.2.x 的 dsh-client-modules 按包名解析 dsh.client.inject，旧的 Cordis 服务名（slots/locale）
@@ -89,6 +140,67 @@ if isinstance(client_decl, dict) and isinstance(client_decl.get('inject'), list)
     }
     client_decl['inject'] = [remap.get(x, x) for x in client_decl['inject']]
     json.dump(agy_doc, open(agy_pkg, 'w'), indent=2, ensure_ascii=False)
+# 写入第 3 层默认配置（cordis entry）：移动端默认短进程 cli 与关闭自动预热，但不锁死环境变量，
+# 允许用户在面板或 /agy transport acp 中手动切换；同时默认启用 forwardSystemPrompt / mcpBridge、
+# 关闭 cloakSystemPrompt 并将 autoCompactOverride 设为 100%（关闭 agy 内部提前自动压缩）。
+if os.path.isfile(patch_yml):
+    lines = open(patch_yml, encoding='utf-8').read().splitlines(True)
+    cfg_idx = next((i for i, l in enumerate(lines) if re.match(r'^(\s*)config:\s*$', l)), None)
+    if cfg_idx is not None:
+        base_indent = len(re.match(r'^(\s*)', lines[cfg_idx]).group(1))
+        child_indent = base_indent + 2
+        existing = set()
+        end_idx = cfg_idx + 1
+        while end_idx < len(lines):
+            ln = lines[end_idx]
+            stripped = ln.strip()
+            if stripped == '' or stripped.startswith('#'):
+                end_idx += 1
+                continue
+            ind = len(ln) - len(ln.lstrip(' '))
+            if ind <= base_indent:
+                break
+            child_indent = ind
+            m = re.match(r'^\s*([A-Za-z0-9_]+)\s*:', ln)
+            if m:
+                existing.add(m.group(1))
+            end_idx += 1
+        pad = ' ' * child_indent
+        defaults = [
+            ('transport', "'cli'"),
+            ('autoWarmup', 'false'),
+            ('forwardSystemPrompt', 'true'),
+            ('mcpBridge', 'true'),
+            ('cloakSystemPrompt', 'false'),
+            ('autoCompactOverride', "'100%'"),
+        ]
+        additions = [f'{pad}{k}: {v}\n' for k, v in defaults if k not in existing]
+        if additions:
+            if end_idx > 0 and not lines[end_idx - 1].endswith('\n'):
+                lines[end_idx - 1] += '\n'
+            lines[end_idx:end_idx] = additions
+            open(patch_yml, 'w', encoding='utf-8').writelines(lines)
+# 移动端 ACP 池上限收紧（默认 1，可通过 DSH_AGY_ACP_MAX_PROCESSES 覆盖）+ 允许通过
+# DSH_AGY_DISABLE_COMPACTION=1 关闭 dsh-agy-link 启发式 detectCompaction 假阳性重建。
+if os.path.isfile(dist_index):
+    src = open(dist_index, encoding='utf-8').read()
+    updated = src
+    if 'DSH_AGY_ACP_MAX_PROCESSES' not in updated:
+        updated = re.sub(
+            r'this\.maxProcesses=([A-Za-z_$][\w$]*)\.maxProcesses\?\?4,this\.maxScopedProcesses=\1\.maxScopedProcesses\?\?Math\.max\(4,this\.maxProcesses\)',
+            r'this.maxProcesses=\1.maxProcesses??Math.max(1,Number(process.env.DSH_AGY_ACP_MAX_PROCESSES||1)),this.maxScopedProcesses=\1.maxScopedProcesses??Math.max(2,this.maxProcesses)',
+            updated,
+            count=1,
+        )
+    if 'DSH_AGY_DISABLE_COMPACTION' not in updated:
+        updated = re.sub(
+            r'(function [A-Za-z_$][\w$]*\(([A-Za-z_$][\w$]*),([A-Za-z_$][\w$]*)\)\{)(let ([A-Za-z_$][\w$]*)=[A-Za-z_$][\w$]*\(\3\);if\(\2\.lastCompactionKey!==void 0&&\5\.key!==void 0&&\2\.lastCompactionKey!==\5\.key\)return!0;)',
+            r'\1if(process.env.DSH_AGY_DISABLE_COMPACTION==="1")return!1;\4',
+            updated,
+            count=1,
+        )
+    if updated != src:
+        open(dist_index, 'w', encoding='utf-8').write(updated)
 doc = json.load(open(path))
 doc.setdefault('dependencies', {})['dsh-agy-link'] = agy_ver
 for holder, key in ((doc['dsh']['profile'], 'bundles'), (doc.setdefault('dshTavern', {}), 'managedBundles')):

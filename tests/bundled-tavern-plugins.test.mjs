@@ -121,6 +121,8 @@ test('服务启动同步函数会更新数据目录下的内置插件并在无�
   assert.equal(logs.length, 0)
 
   writeFileSync(path.join(source.dir, 'client.js'), '// rebuilt client\n')
+  const guardPath = path.join(dshHome, 'profile-data', 'tavern', 'data', 'plugins', FOLDER, '.tavern-entry.mjs')
+  writeFileSync(guardPath, '// existing guard\n')
   const third = syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, profileDir, logger })
   assert.equal(third[0].action, 'upgraded')
   assert.ok(logs.some(line => line.includes(`已同步内置插件 ${FOLDER}：已同步最新副本（1.0.0）`)))
@@ -128,6 +130,9 @@ test('服务启动同步函数会更新数据目录下的内置插件并在无�
     readFileSync(path.join(dshHome, 'profile-data', 'tavern', 'data', 'plugins', FOLDER, 'client.js'), 'utf8'),
     '// rebuilt client\n',
   )
+  assert.equal(readFileSync(guardPath, 'utf8'), '// existing guard\n', '就地升级内置插件时应保留 .tavern-entry.mjs')
+  const fourth = syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, profileDir, logger })
+  assert.equal(fourth[0].action, 'skipped', '存在 .tavern-entry.mjs 时热启动应命中 stat 指纹快速跳过')
 })
 
 test('startService 在拉起 DSH 进程前调用 syncBundledTavernPlugins', () => {

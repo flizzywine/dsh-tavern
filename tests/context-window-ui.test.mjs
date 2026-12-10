@@ -90,12 +90,13 @@ const sampleRpcPayload = {
 }
 
 async function mountTestPage(page, width, height) {
-  const [reactScript, tavernCss, themeCss, paperCss, systemSectionsJs, modelJs, featureJs] = await Promise.all([
+  const [reactScript, tavernCss, themeCss, paperCss, systemSectionsJs, clipboardJs, modelJs, featureJs] = await Promise.all([
     browserReactScript(),
     readRepoFile('lib/client-assets/tavern.css'),
     readRepoFile('lib/client-assets/theme.css'),
     readRepoFile('packages/dsh-dream-skin/lib/skins/paper.css'),
     readRepoFile('lib/domain/system-prompt-sections.cjs'),
+    readRepoFile('src/client/clipboard.js'),
     readRepoFile('src/client/modules/context-window-model.js'),
     readRepoFile('src/client/features/request-context.js')
   ])
@@ -180,6 +181,7 @@ async function mountTestPage(page, width, height) {
       }, p.summary, open ? p.render() : null);
     };
     ${systemSectionsJs}
+    ${clipboardJs}
     ${modelJs}
     ${featureJs}
     ReactDOM.createRoot(document.getElementById('overlay-host')).render(React.createElement(TavernContextWindowOverlay, { sessionId: 'sess-ui' }));
@@ -407,6 +409,49 @@ test('request.system 含常驻世界书/人物卡/前段预设时，Treemap 与�
   assert.equal(await sysDetails.evaluate(el => el.open), true, '点击常驻世界书 Tile 应展开 field:system 详情')
   const partCount = await sysDetails.locator('[data-part-index]').count()
   assert.equal(partCount, 3, '详情中按前段预设、人物卡、常驻世界书三段渲染')
+
+  assert.deepEqual(consoleErrors, [])
+  assert.deepEqual(pageErrors, [])
+})
+
+test('非安全 HTTP 上下文下完整上下文「复制 JSON」自动降级 execCommand，失败时给出明确引导而非 TypeError', async t => {
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const { consoleErrors, pageErrors } = await mountTestPage(page, 1280, 860)
+
+  await page.evaluate(() => {
+    window.__execCopyResult = true
+    window.__copiedViaExec = ''
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false })
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    document.execCommand = cmd => {
+      if (cmd !== 'copy') return false
+      const active = document.activeElement
+      if (active && typeof active.value === 'string') window.__copiedViaExec = active.value
+      return window.__execCopyResult
+    }
+    window.__mountFullPage()
+  })
+
+  const fullHost = page.locator('#full-page-host')
+  const copyBtn = fullHost.getByRole('button', { name: '复制 JSON' })
+  await copyBtn.waitFor({ state: 'visible' })
+  await copyBtn.click()
+
+  await fullHost.getByRole('button', { name: '已复制' }).waitFor({ state: 'visible' })
+  const copied = await page.evaluate(() => window.__copiedViaExec)
+  assert.equal(JSON.parse(copied).model, 'claude-4-sonnet')
+  assert.equal(await fullHost.locator('[role="alert"]').count(), 0)
+
+  // 当 execCommand 也失败时，给出明确的非安全 HTTP 引导提示，绝不回显 TypeError
+  await page.evaluate(() => { window.__execCopyResult = false })
+  await fullHost.getByRole('button', { name: /复制 JSON|已复制/ }).click()
+  const alertEl = fullHost.locator('[role="alert"]')
+  await alertEl.waitFor({ state: 'visible' })
+  const alertText = await alertEl.innerText()
+  assert.match(alertText, /http.*下载 JSON/)
+  assert.doesNotMatch(alertText, /Cannot read properties|writeText|TypeError/)
 
   assert.deepEqual(consoleErrors, [])
   assert.deepEqual(pageErrors, [])

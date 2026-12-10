@@ -1,11 +1,11 @@
 {
-  "versionCode": 14,
-  "versionName": "1.0.0-beta.8",
-  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-1.0.0-beta.8.apk",
-  "sha256": "cf4fe640611b9ca150ad96631ad018249738ba87d6dce2b1b375ada8ee8541a2",
-  "size": 546868527,
+  "versionCode": 15,
+  "versionName": "v3.5-rc9",
+  "url": "https://github.com/flizzywine/dsh-tavern/releases/download/v3.5/dsh-tavern-beta-v3.5-rc9.apk",
+  "sha256": "51564f67c86ad14eac59d8681685c03ff39d98cae859b4c876455e38eb1fb442",
+  "size": 546934063,
   "minVersionCode": 0,
   "signer": "7496a3a33d6e5bdc02127b7b970f8d7fbdfba5fe9c88cd3921dbde78b3a327f7",
-  "notes": "新增内置 Google Antigravity (dsh-agy-link) 模块（启动页默认关闭，可按需开启）；支持浏览器授权登录弹窗一键复制打开地址；同步最新酒馆功能与稳定性修复",
+  "notes": "全面修复内置 Antigravity (dsh-agy-link) 与酒馆会话系统的适配问题：解耦宿主会话 ID 与世代绑定（修复重抽/编辑/回滚后工具桥与 submit_story 断链）、豁免 submit_story 折叠回复避免每轮重播上轮正文、关闭启发式压缩误判并保留酒馆中文压缩与纯内联防落盘、修复 ACP 交接结算与后台辅助工具调用，同时移除纯故事工具隔离设置并支持配置一键热重载",
   "page": "https://github.com/flizzywine/dsh-tavern/releases/tag/v3.5"
 }

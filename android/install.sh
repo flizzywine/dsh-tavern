@@ -261,10 +261,10 @@ node "${SCRIPT_DIR}/configure-profiles.mjs" "${REPO_ROOT}" "${TAVERN_PROFILE_DIR
 stage "安装 Profile 依赖（tavern / ${WEB_PROFILE_NAME}）"
 # configure-profiles can add links after the previous lockfile was written.
 info "tavern：${TAVERN_PROFILE_DIR}"
-CI=true pnpm_install --dir "${TAVERN_PROFILE_DIR}" install --no-frozen-lockfile
+CI=true pnpm_install --dir "${TAVERN_PROFILE_DIR}" install --no-frozen-lockfile --config.minimum-release-age=0
 info "tavern Profile 完成"
 info "${WEB_PROFILE_NAME}：${WEB_PROFILE_DIR}"
-CI=true pnpm_install --dir "${WEB_PROFILE_DIR}" install --no-frozen-lockfile
+CI=true pnpm_install --dir "${WEB_PROFILE_DIR}" install --no-frozen-lockfile --config.minimum-release-age=0
 info "${WEB_PROFILE_NAME} Profile 完成"
 # pnpm 处理 link: 依赖时可能重新生成绝对链接。最后再规范化一次，确保
 # DSHA 从 Android 宿主 rootfs 检查 bundle 时也能解析酒馆入口。

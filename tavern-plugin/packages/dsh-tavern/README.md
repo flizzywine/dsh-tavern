@@ -277,6 +277,21 @@ curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-ma
 
 在 **设置 → 模型** 填入模型服务和 API 密钥（任意模型都可以，本地模型也行），导入人物卡就能开局。[图文教程 →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E4%B8%8E%E5%90%AF%E5%8A%A8#user-content-a02--section-5)
 
+### Agent skills / plugin marketplace
+
+本仓库提供面向编码 Agent 的 skills 插件（CLI、Tavern 插件与舞台模组、贡献流程），清单以通用的 [`.agents/plugins/marketplace.json`](../../../.agents/plugins/marketplace.json) 为准；插件本体在 [`plugins/dsh-tavern/`](../../../plugins/dsh-tavern/)。
+
+```sh
+# 通用 agent-skills marketplace：添加本仓库后启用 dsh-tavern 插件
+# （条目见 .agents/plugins/marketplace.json）
+
+# Claude Code
+claude plugin marketplace add flizzywine/dsh-tavern
+claude plugin install dsh-tavern@dsh-tavern
+
+# Codex：添加 flizzywine/dsh-tavern 为 marketplace，再启用 dsh-tavern@dsh-tavern
+```
+
 ## 交流与反馈
 
 欢迎交流使用经验、分享人物卡或反馈问题：
