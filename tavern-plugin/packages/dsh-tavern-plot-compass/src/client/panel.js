@@ -1571,6 +1571,28 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
         return
       }
     } catch {}
+    if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
+      let area = null
+      try {
+        area = document.createElement('textarea')
+        area.value = text
+        area.setAttribute('readonly', '')
+        area.style.position = 'fixed'
+        area.style.top = '-9999px'
+        area.style.left = '-9999px'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        if (typeof area.focus === 'function') area.focus({ preventScroll: true })
+        area.select()
+        if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, text.length)
+        if (document.execCommand('copy')) {
+          notify((globalThis.__dshTavernT?.("plotCompassPanel.20529e71") ?? "已复制完整调试日志到剪贴板。"))
+          return
+        }
+      } catch {} finally {
+        if (area) area.remove()
+      }
+    }
     notify((globalThis.__dshTavernT?.("plotCompassPanel.000190a6") ?? "当前环境不支持自动复制，请直接展开日志内容手动复制。"), 'alert')
   }
 

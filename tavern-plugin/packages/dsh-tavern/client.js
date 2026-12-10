@@ -427,12 +427,38 @@ window.__ModuleLoader__.load({
       const [updateFailure, setUpdateFailure] = React.useState('')
       const diagnosticLog = [status?.logTail?.trim(), status?.transcriptTail?.trim()].filter(Boolean).join('\n\n')
       async function copyLogs() {
-        try {
-          await window.navigator.clipboard.writeText(diagnosticLog)
-          setLogCopy('logsCopied')
-        } catch {
-          setLogCopy('copyLogsFailed')
+        const nav = typeof window !== 'undefined' ? window.navigator : null
+        if (nav?.clipboard && typeof nav.clipboard.writeText === 'function') {
+          try {
+            await nav.clipboard.writeText(diagnosticLog)
+            setLogCopy('logsCopied')
+            return
+          } catch {}
         }
+        const doc = typeof window !== 'undefined' ? window.document : null
+        if (doc?.body && typeof doc.execCommand === 'function') {
+          let area = null
+          try {
+            area = doc.createElement('textarea')
+            area.value = diagnosticLog
+            area.setAttribute('readonly', '')
+            area.style.position = 'fixed'
+            area.style.top = '-9999px'
+            area.style.left = '-9999px'
+            area.style.opacity = '0'
+            doc.body.appendChild(area)
+            if (typeof area.focus === 'function') area.focus({ preventScroll: true })
+            area.select()
+            if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, diagnosticLog.length)
+            if (doc.execCommand('copy')) {
+              setLogCopy('logsCopied')
+              return
+            }
+          } catch {} finally {
+            if (area) area.remove()
+          }
+        }
+        setLogCopy('copyLogsFailed')
       }
 
       React.useEffect(() => {

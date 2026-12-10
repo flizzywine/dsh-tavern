@@ -104,6 +104,7 @@ window.__ModuleLoader__.load({
 
 		// @include text-resource-file.js
 		// @include download.js
+		// @include clipboard.js
 
 		// @include modules/card-password.js
 		// @include modules/task-poll.js
