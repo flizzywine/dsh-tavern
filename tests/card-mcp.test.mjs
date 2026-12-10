@@ -6,7 +6,7 @@ import path from 'node:path'
 import readline from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { initCardWorkspace, mergeCodexConfig, renderCodexMcpBlock } from '../bin/card-workbench-cli.mjs'
+import { initCardWorkspace, mergeCodexConfig, renderCodexMcpBlock, resolveMcpInvocation } from '../bin/card-workbench-cli.mjs'
 import { dshParamsToJsonSchema } from '../tavern-plugin/lib/card-mcp.js'
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -248,4 +248,22 @@ test('initCardWorkspace generates scoped AGY and Codex configs pointing to singl
   assert.match(updated.content, /^model = "o3"/)
   assert.match(updated.content, /"b"/)
   assert.doesNotMatch(updated.content, /"a"/)
+})
+
+test('resolveMcpInvocation prefers dsh-tavern from PATH when matching current install', async () => {
+  const sameBinDir = path.dirname(CLI_ENTRY)
+  const fromPath = await resolveMcpInvocation({
+    scriptPath: CLI_ENTRY,
+    envPath: sameBinDir,
+    dataDir: '/tmp/custom-data',
+  })
+  assert.equal(fromPath.command, 'dsh-tavern')
+  assert.deepEqual(fromPath.args, ['card', 'mcp', '--data-dir', path.resolve('/tmp/custom-data')])
+
+  const fallback = await resolveMcpInvocation({
+    scriptPath: CLI_ENTRY,
+    envPath: '',
+  })
+  assert.equal(fallback.command, process.execPath)
+  assert.deepEqual(fallback.args, [CLI_ENTRY, 'card', 'mcp'])
 })

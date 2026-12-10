@@ -1,6 +1,6 @@
+import { realpathSync } from 'node:fs'
 import { access, lstat, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { SCRIPT_PATH, SOURCE_ROOT } from './launcher-environment.mjs'
 
 const PLUGIN_NAME = 'dsh-card-workbench'
@@ -101,6 +101,52 @@ async function writeJsonFile(filePath, data, { force = false } = {}) {
   return 'written'
 }
 
+async function findInPath(commandName, envPath = process.env.PATH || '') {
+  const dirs = String(envPath).split(path.delimiter).filter(Boolean)
+  const candidates = process.platform === 'win32'
+    ? [commandName + '.cmd', commandName + '.exe', commandName]
+    : [commandName]
+  for (const dir of dirs) {
+    for (const name of candidates) {
+      const full = path.join(dir, name)
+      if (await pathExists(full)) return full
+    }
+  }
+  return ''
+}
+
+function safeRealpath(target) {
+  try {
+    return realpathSync(target)
+  } catch {
+    return path.resolve(target)
+  }
+}
+
+export async function resolveMcpInvocation({
+  cliCommand,
+  scriptPath = SCRIPT_PATH,
+  nodeExec = process.execPath,
+  dataDir = '',
+  envPath = process.env.PATH || '',
+} = {}) {
+  const extra = dataDir ? ['--data-dir', path.resolve(dataDir)] : []
+  if (cliCommand) {
+    return { command: cliCommand, args: ['card', 'mcp', ...extra] }
+  }
+  const resolvedScript = safeRealpath(scriptPath)
+  const found = await findInPath('dsh-tavern', envPath)
+  if (found) {
+    const resolvedFound = safeRealpath(found)
+    const sameEntry = resolvedFound === resolvedScript
+      || path.dirname(resolvedFound) === path.dirname(resolvedScript)
+    if (sameEntry) {
+      return { command: 'dsh-tavern', args: ['card', 'mcp', ...extra] }
+    }
+  }
+  return { command: nodeExec, args: [path.resolve(scriptPath), 'card', 'mcp', ...extra] }
+}
+
 export async function initCardWorkspace(options = {}) {
   const targetDir = path.resolve(options.dir || process.cwd())
   const sourceRoot = path.resolve(options.sourceRoot || SOURCE_ROOT)
@@ -114,8 +160,13 @@ export async function initCardWorkspace(options = {}) {
     throw new Error('找不到 DSH Tavern 内置技能目录：' + skillsSource)
   }
 
-  const mcpArgs = [scriptPath, 'card', 'mcp']
-  if (dataDir) mcpArgs.push('--data-dir', dataDir)
+  const invocation = await resolveMcpInvocation({
+    cliCommand: options.cliCommand,
+    scriptPath,
+    nodeExec,
+    dataDir,
+    envPath: options.envPath,
+  })
 
   await mkdir(targetDir, { recursive: true })
 
@@ -131,8 +182,8 @@ export async function initCardWorkspace(options = {}) {
   const mcpStatus = await writeJsonFile(mcpConfigPath, {
     mcpServers: {
       [PLUGIN_NAME]: {
-        command: nodeExec,
-        args: mcpArgs,
+        command: invocation.command,
+        args: invocation.args,
       },
     },
   }, { force })
@@ -171,7 +222,7 @@ export async function initCardWorkspace(options = {}) {
   const codexConfigPath = path.join(targetDir, '.codex', 'config.toml')
   await mkdir(path.dirname(codexConfigPath), { recursive: true })
   const existingCodex = await pathExists(codexConfigPath) ? await readFile(codexConfigPath, 'utf8') : ''
-  const codexBlock = renderCodexMcpBlock({ command: nodeExec, args: mcpArgs })
+  const codexBlock = renderCodexMcpBlock({ command: invocation.command, args: invocation.args })
   const merged = mergeCodexConfig(existingCodex, codexBlock, { force })
   if (merged.status !== 'kept') {
     await writeFile(codexConfigPath, merged.content, 'utf8')
