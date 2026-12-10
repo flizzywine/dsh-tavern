@@ -17,7 +17,7 @@ import { markRequestHandled, requestHandledBy } from '../domain/request-lineage.
 import { toolProtocolDirectiveOf } from '../domain/foreground-orchestration-strategies.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_SUBMIT_TOOL_NAME } from '../domain/story-tool-submission.js'
 import { isAutoToolOnlyModel, runWithToolProtocolDirective } from '../domain/tool-protocol-enforcement.js'
-import { createToolReplyStreamTracker } from '../domain/tool-reply-stream-parser.js'
+import { createToolReplyStreamTracker, parsePartialToolReplyJson } from '../domain/tool-reply-stream-parser.js'
 import { projectWritingPreparationRequest, PURE_WRITING_REQUEST, WRITING_PREPARATION_REQUEST } from '../domain/pure-writing-request.js'
 import { filterPlayMessages, installPlayContextPolicy } from '../domain/play-request-policy.js'
 import { hasPlaySkillContext, projectPlaySkillMessages } from '../domain/play-skill-context.js'
@@ -477,6 +477,16 @@ export function registerModelStreamHooks({
             if (extracted.matched && extracted.contentDelta !== '') {
               toolStreamedText += extracted.contentDelta
               replyObserver?.append(extracted.contentDelta)
+            }
+          }
+          if (chunk && chunk.type === 'block-end' && chunk.block?.type === 'tool-call' && chunk.block.name === STORY_SUBMIT_TOOL_NAME && toolStreamedText === '') {
+            const rawArgs = typeof chunk.block.arguments === 'string'
+              ? chunk.block.arguments
+              : (chunk.block.arguments && typeof chunk.block.arguments === 'object' ? JSON.stringify(chunk.block.arguments) : '')
+            const content = parsePartialToolReplyJson(rawArgs).content
+            if (content !== '') {
+              toolStreamedText = content
+              replyObserver?.append(content)
             }
           }
           if (chunk && chunk.type === 'finish') {
