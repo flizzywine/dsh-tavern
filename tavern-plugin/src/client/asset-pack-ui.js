@@ -1135,12 +1135,12 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // One figure picture (立绘 / 头像) into a pack through its serialized writer `enqueue(job(snapshot) → {snapshot})`: the pack
   // modal's uploads and every generation 采用 (useAssetGen), also the 新人物 page's (asset-pack-setup-ui.js).
   function figureImageImporter({binding,packId,enqueue}) {
-    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId}={})=>{
+    return async(figureId,outfitKey,emotion,file,kind,{expectedPackId,expectedRevision,onImported,customEmotion,imageId,replace}={})=>{
       const image=await prepareImage(file,kind,false),media=await assetImagePublication.closure(image),svc=binding.service;
       if(expectedRevision!==undefined&&image.hasAlpha===false)throw new Error((globalThis.__dshTavernT?.("assetPackUi.81f7d01a") ?? "这张图没有透明底，不能采用。请重画：这个模型以后会先画在纯色底上，再自动抠成透明"));
       const committed=await enqueue(async c=>{
         if(expectedRevision!==undefined&&(expectedPackId!==packId||c.revision!==expectedRevision))throw Object.assign(new Error((globalThis.__dshTavernT?.("assetPackUi.66d3b3cf") ?? "原素材包或目标已变化，请刷新复核后再采用")),{code:'REVISION_CONFLICT'});
-        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,
+        return svc.patchPack(await imagePublisher.figure({snapshot:c,figureId,outfitKey,emotion,kind,image,media,customEmotion,imageId,replace,
           auto:(...args)=>figureAutoPatch(binding,...args)}));
       });
       await onImported?.({hash:media.hash,revision:committed.snapshot.revision});return image.warnings;
