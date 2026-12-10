@@ -370,12 +370,6 @@ export function applyTavernSettingsPatch(current, patch) {
     if (typeof input.storyPluginOutputRegex !== 'boolean') throw new Error('插件正文宿主正则设置无效')
     next.storyPluginOutputRegex = input.storyPluginOutputRegex
   }
-  if (Object.hasOwn(input, 'antigravityStoryToolGuard')) {
-    if (!['isolated-workspace', 'soft-sandbox', 'deny-settings'].includes(input.antigravityStoryToolGuard)) {
-      throw new Error('Antigravity 纯故事模式工具隔离策略无效')
-    }
-    next.antigravityStoryToolGuard = input.antigravityStoryToolGuard
-  }
   if (Object.hasOwn(input, 'antigravityDisableCompaction')) {
     if (typeof input.antigravityDisableCompaction !== 'boolean') throw new Error('Antigravity 关闭压缩设置无效')
     next.antigravityDisableCompaction = input.antigravityDisableCompaction
@@ -622,9 +616,6 @@ export function presentTavernSettings(document, defaults) {
     longPressSendRegenerate: object(document).longPressSendRegenerate === true,
     // 设置 › 高级 › 关闭回车键发送消息：默认关闭。
     disableEnterSend: object(document).disableEnterSend === true,
-    antigravityStoryToolGuard: ['isolated-workspace', 'soft-sandbox', 'deny-settings'].includes(object(document).antigravityStoryToolGuard)
-      ? object(document).antigravityStoryToolGuard
-      : 'isolated-workspace',
     antigravityDisableCompaction: object(document).antigravityDisableCompaction !== false,
     experimentalSqliteStorage: object(document).experimentalSqliteStorage !== false,
     // Only the latest floors run a card's HTML interface; 0 renders every floor.

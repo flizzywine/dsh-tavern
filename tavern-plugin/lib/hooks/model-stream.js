@@ -332,12 +332,20 @@ export function registerModelStreamHooks({
               : {})
           })
         : null
-      const agyConfig = typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
-      const antigravityAdapted = projectAntigravityRequest(options, antigravityAdapterState, {
-        ctx,
-        isTavernGame: Boolean(game && ['story', 'script', 'card'].includes(game.mode)),
-        ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
-      })
+      // Only Tavern's own requests may be projected. A plain DSH coding session that happens to
+      // run on the antigravity provider must reach dsh-agy-link byte-for-byte unchanged.
+      const isTavernOwned = Boolean(game || backgroundContext || child || requestHandledBy(options, 'compaction-projection'))
+      const agyConfig = isTavernOwned && typeof antigravitySettings === 'function' ? antigravitySettings() : undefined
+      const antigravityAdapted = isTavernOwned
+        ? projectAntigravityRequest(options, antigravityAdapterState, {
+            ctx,
+            isTavernGame: Boolean(game && ['story', 'script', 'card'].includes(game.mode)),
+            // A background Agent / child session reads native DSH compaction; its prompt must keep
+            // the host's own English summary contract instead of Tavern's Chinese one.
+            isBackgroundAgent: Boolean(backgroundContext || child),
+            ...(agyConfig && typeof agyConfig === 'object' ? agyConfig : {}),
+          })
+        : options
       const stream = runWithToolProtocolDirective(activeDirective, () =>
         antigravityAdapted !== options
           ? ctx.llm.stream(markRequestHandled(antigravityAdapted, ANTIGRAVITY_ADAPTED_REQUEST))

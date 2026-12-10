@@ -129,8 +129,9 @@ export function createSettingsHandlers(deps) {
         const settings = await updateTavernSettings(args && args.patch)
         if(args?.patch?.modModelSelection)modelSelectionChanged()
         if (!settings.candidateAutoGenerate) autoChoices.cancelAll()
-        if (args?.patch && (Object.hasOwn(args.patch, 'antigravityStoryToolGuard') || Object.hasOwn(args.patch, 'antigravityDisableCompaction'))) {
+        if (args?.patch && Object.hasOwn(args.patch, 'antigravityDisableCompaction')) {
           deps.syncAntigravityConfig?.(settings)
+          deps.notifyAntigravityConfigChanged?.()
         }
         return {
           settings,
@@ -143,6 +144,7 @@ export function createSettingsHandlers(deps) {
     async applyAntigravityConfig(args) {
       const settings = await deps.readTavernSettings()
       deps.applyAntigravityRecommendedConfig?.(settings, args)
+      deps.notifyAntigravityConfigChanged?.()
       return {
         settings,
         ...(typeof deps.inspectAntigravityConfig === 'function'

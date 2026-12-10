@@ -321,7 +321,7 @@ import { createResourceGraph } from './domain/resource-graph.js'
 import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
-import { inspectAntigravityConfig, normalizeAntigravityStoryToolGuard, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
+import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
 import { createSystemPromptDocuments } from './domain/system-prompt-documents.js'
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
@@ -4644,21 +4644,28 @@ export async function apply(ctx) {
       inspectAntigravityConfig: (settings) => inspectAntigravityConfig({
         ctx,
         host: process.env.DSH_TAVERN_UPDATE_CHANNEL === 'apk' ? 'android' : (process.env.DSH_TAVERN_RUNTIME_HOST || 'cli'),
-        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
         disableCompaction: settings?.antigravityDisableCompaction !== false,
-        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
       }),
+      // Older installs still carry the retired empty "agy-story-workspace" as agy's
+      // workspaceRoot; release it whenever the config is synced.
       syncAntigravityConfig: (settings) => syncAntigravityOverrides({
-        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
         disableCompaction: settings?.antigravityDisableCompaction !== false,
-        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+        legacyIsolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
       }),
       applyAntigravityRecommendedConfig: (settings) => syncAntigravityOverrides({
-        storyToolGuard: normalizeAntigravityStoryToolGuard(settings?.antigravityStoryToolGuard),
         disableCompaction: settings?.antigravityDisableCompaction !== false,
-        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
+        legacyIsolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
         forceRecommended: true,
       }),
+      // dsh-agy-link keeps its own runtime-overrides in memory; ask it to re-read the file
+      // after a settings write. A host without the plugin has no listener, so stay silent.
+      notifyAntigravityConfigChanged: () => {
+        try {
+          if (typeof ctx?.emit === 'function') ctx.emit('agy-link/reload-config', { reason: 'tavern-settings' })
+        } catch (error) {
+          console.warn('dsh-tavern: 通知 dsh-agy-link 重载配置失败', String(error?.message || error))
+        }
+      },
       get invalidateTavernSkills() { return invalidateTavernSkills },
       resolveCredentialValue: async (ref) => { const entry = await ctx.get('credentials')?.resolve?.(ref); return typeof entry?.value === 'string' ? entry.value : '' },
     }),
@@ -5116,11 +5123,7 @@ export async function apply(ctx) {
     dataRoot,
     antigravitySettings: () => {
       const snap = tavernSettings.snapshot()
-      return {
-        storyToolGuard: normalizeAntigravityStoryToolGuard(snap?.antigravityStoryToolGuard),
-        disableCompaction: snap?.antigravityDisableCompaction !== false,
-        isolatedWorkspaceDir: path.join(dataRoot, 'agy-story-workspace'),
-      }
+      return { disableCompaction: snap?.antigravityDisableCompaction !== false }
     },
     foregroundStrategies,
     fullTemplateRuntime,

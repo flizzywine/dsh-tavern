@@ -92,14 +92,20 @@ test('model-stream captures submit_story body from block-end when no tool-call-d
   async function runStream(chunks) {
     let streamHandler
     const appended = []
+    const sent = []
     let finishState = null
+    const chunkStream = () => (async function* () {
+      for (const c of chunks) yield c
+    })()
     const ctx = {
       on(event, handler) {
         if (event === 'llm/stream') streamHandler = handler
       },
       get: () => undefined,
       logger: () => ({ warn() {} }),
-      llm: { stream: async function* () {} }
+      // The hook re-dispatches a projected request through ctx.llm.stream; capture it so the
+      // assertions see exactly what would reach dsh-agy-link.
+      llm: { stream(options) { sent.push({ raw: options, snapshot: structuredClone(options) }); return chunkStream() } }
     }
     const chat = { id: 'chat-1', mode: 'story', requestMode: 'sillytavern' }
     registerModelStreamHooks({
@@ -130,12 +136,10 @@ test('model-stream captures submit_story body from block-end when no tool-call-d
 
     const req = createStrategyHarness({ provider: 'antigravity' })
     const yielded = []
-    for await (const chunk of streamHandler(req, () => (async function* () {
-      for (const c of chunks) yield c
-    })())) {
+    for await (const chunk of streamHandler(req, chunkStream)) {
       yielded.push(chunk)
     }
-    return { appended, finishState, yielded }
+    return { appended, finishState, yielded, sent }
   }
 
   // Case 1: block-end only (no tool-call-delta).
@@ -146,6 +150,15 @@ test('model-stream captures submit_story body from block-end when no tool-call-d
   ])
   assert.deepEqual(blockEndOnly.appended, ['无增量正文。'])
   assert.deepEqual(blockEndOnly.finishState, { completed: true, cleanStop: false })
+  // The story turn reaches dsh-agy-link with the DSH session id untouched and the tavern
+  // scoping switches attached; the handoff tool metadata survives projection.
+  const forwarded = blockEndOnly.sent[0].snapshot
+  assert.equal(forwarded.sessionId, 'sess-agy')
+  assert.equal(forwarded.agySessionLineage, undefined)
+  assert.equal(forwarded.agyInlineContextOnly, true)
+  assert.equal(forwarded.agyDisableCompactionDetection, true)
+  assert.deepEqual(forwarded.hostHandoffTools, [STORY_SUBMIT_TOOL_NAME])
+  assert.deepEqual(forwarded.tools.map(t => t.name), [STORY_SUBMIT_TOOL_NAME, 'worldbook_search'])
 
   // Case 2: tool-call-delta followed by block-end (host-handoff shape) must not duplicate.
   const withDelta = await runStream([

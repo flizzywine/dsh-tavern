@@ -231,29 +231,11 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     h(ConversationStorageConversion),
                     h(PromptTemplateSettingsEntry),
                     h(ContextCompactionSettings),
-                    h(TavernSettingRow, {
-                        key: "antigravityStoryToolGuard",
-                        title: "Antigravity 纯故事模式工具隔离",
-                        help: "控制使用 dsh-agy-link 且本轮未开放前台工具（tools: []）时，如何防止 agy 误调用内置文件/终端工具：隔离空工作目录（默认，兼容 ACP）、系统提示词软约束 + OS 沙箱（兼容 ACP）、或通过 --settings permissions.deny 硬禁全部内置工具（该模式按请求走 CLI 短进程）。"
-                    },
-                        h(InlineField, {
-                            kind: "menu",
-                            label: "Antigravity 纯故事模式工具隔离",
-                            hideLabel: true,
-                            disabled,
-                            value: state.settings?.antigravityStoryToolGuard || "isolated-workspace",
-                            options: [
-                                { value: "isolated-workspace", label: "隔离空工作目录 + 软约束（默认，兼容 ACP）" },
-                                { value: "soft-sandbox", label: "系统提示词软约束 + OS 沙箱（兼容 ACP）" },
-                                { value: "deny-settings", label: "--settings permissions.deny 硬禁工具（走 CLI）" }
-                            ],
-                            onCommit: value => saveDefault("antigravityStoryToolGuard", value, "高级")
-                        })),
-                    sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。自动把 agy 内部压缩阈值调至 100% 并将酒馆剧情压缩改为自定义辅助请求，避免英文代码摘要模板与启发式压缩误伤酒馆上下文与缓存。", true, (n, v) => saveDefault(n, v, "高级")),
+                    sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。同步把 dsh-agy-link 的 autoCompactOverride 调到 100%，并在每个酒馆对话轮关闭它按 8% lastSurfaceChars 判定的启发式自动压缩，避免压缩误伤酒馆上下文与缓存；压缩统一由酒馆按中文剧情格式执行（剧情压缩保留酒馆的压缩提示词并内联上下文）。", true, (n, v) => saveDefault(n, v, "高级")),
                     state.antigravityDiagnostics?.installed && state.antigravityDiagnostics?.warnings?.length > 0 ? h(TavernSettingRow, {
                         key: "antigravityDiagnostics",
                         title: "dsh-agy-link 适配自检",
-                        help: "检测当前宿主下 dsh-agy-link 的 forwardSystemPrompt / mcpBridge / allowAuxiliary / cloakSystemPrompt / autoCompactOverride / workspaceRoot 配置是否与酒馆兼容。",
+                        help: "检测当前宿主下 dsh-agy-link 的 forwardSystemPrompt / mcpBridge / allowAuxiliary / cloakSystemPrompt / autoCompactOverride 配置是否与酒馆兼容。",
                         note: state.antigravityDiagnostics.warnings.map(item => item.message).join("；"),
                         noteTone: "warn"
                     },

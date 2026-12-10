@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import {
-  STORY_DENY_ALL_TOOLS_SETTINGS,
-  STORY_SOFT_TOOL_CONSTRAINT,
   createAntigravityAdapterState,
   detectAgyForwardSystemPrompt,
   inspectAntigravityConfig,
@@ -23,6 +21,8 @@ const msg = (role, text, source, extra = {}) => ({
   ...(source ? { source } : {}),
   ...extra,
 })
+
+const lineageSeq = lineage => Number(String(lineage).split('-')[1])
 
 test('non-antigravity providers pass through untouched by reference', () => {
   const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
@@ -111,7 +111,7 @@ test('guards synthetic text prefix when a standalone tavern user block starts wi
   assert.match(adapted.messages[0].content[0].text, /card directive/)
 })
 
-test('lineage tracking keeps sessionId on normal growth + tool loops and bumps on regen/edit/delete/opening-switch', () => {
+test('never rewrites options.sessionId: a regenerated turn travels as agySessionLineage', () => {
   const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
   const send = (messages) => projectAntigravityRequest({
     provider: 'antigravity',
@@ -121,11 +121,12 @@ test('lineage tracking keeps sessionId on normal growth + tool loops and bumps o
     messages,
   }, state)
 
-  // Turn 1 Step 1 (with opening)
+  // Turn 1 Step 1 (with opening): brand new session, no lineage needed.
   const t1s1 = send([msg('assistant', 'opening A'), msg('user', 'u1')])
   assert.equal(t1s1.sessionId, 'story-1')
+  assert.equal(t1s1.agySessionLineage, undefined)
 
-  // Turn 1 Step 2 (tool loop inside same turn) -> stays on story-1
+  // Turn 1 Step 2 (tool loop inside same turn) -> same lineage, still no rewrite.
   const t1s2 = send([
     msg('assistant', 'opening A'),
     msg('user', 'u1'),
@@ -133,36 +134,60 @@ test('lineage tracking keeps sessionId on normal growth + tool loops and bumps o
     { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'c1', name: 'tavern_read_variables', content: [{ type: 'text', text: '{}' }] }] },
   ])
   assert.equal(t1s2.sessionId, 'story-1')
+  assert.equal(t1s2.agySessionLineage, undefined, 'tool loop stays on the base lineage')
 
-  // Turn 2 Step 1 (committed u1 + a1, monotonic growth) -> keeps story-1 for prompt cache reuse
+  // Turn 2 Step 1 (committed u1 + a1, monotonic growth) -> same lineage for prefix cache reuse.
   const t2 = send([msg('assistant', 'opening A'), msg('user', 'u1'), msg('assistant', 'a1'), msg('user', 'u2')])
   assert.equal(t2.sessionId, 'story-1')
+  assert.equal(t2.agySessionLineage, undefined)
 
-  // Regenerate Turn 2 (history length did not grow past Turn 2's [opening A, u1, a1]) -> bumps to g1
+  // Regenerate Turn 2 -> generation bumps; the session id stays put and a lineage label appears.
   const t2Regen = send([msg('assistant', 'opening A'), msg('user', 'u1'), msg('assistant', 'a1'), msg('user', 'u2')])
-  assert.equal(t2Regen.sessionId, 'story-1:agy-g1')
+  assert.equal(t2Regen.sessionId, 'story-1', 'options.sessionId must always be the DSH session id')
+  assert.match(t2Regen.agySessionLineage, /^g1-\d+$/)
 
-  // Turn 3 after regen (monotonic growth from g1) -> stays on g1
+  // Turn 3 after regen (monotonic growth from g1) -> same lineage label.
   const t3 = send([
     msg('assistant', 'opening A'), msg('user', 'u1'), msg('assistant', 'a1'),
     msg('user', 'u2'), msg('assistant', 'a2-new'), msg('user', 'u3'),
   ])
-  assert.equal(t3.sessionId, 'story-1:agy-g1')
+  assert.equal(t3.sessionId, 'story-1')
+  assert.equal(t3.agySessionLineage, t2Regen.agySessionLineage)
 
-  // Edit floor a1 in place and send Turn 4 -> prefix hash mismatch bumps to g2
+  // Edit floor a1 in place -> prefix hash mismatch bumps the generation again, with a new label.
   const t4Edited = send([
     msg('assistant', 'opening A'), msg('user', 'u1'), msg('assistant', 'a1-EDITED'),
     msg('user', 'u2'), msg('assistant', 'a2-new'), msg('user', 'u3'), msg('assistant', 'a3'), msg('user', 'u4'),
   ])
-  assert.equal(t4Edited.sessionId, 'story-1:agy-g2')
+  assert.equal(t4Edited.sessionId, 'story-1')
+  assert.match(t4Edited.agySessionLineage, /^g2-\d+$/)
+  assert.ok(lineageSeq(t4Edited.agySessionLineage) > lineageSeq(t2Regen.agySessionLineage))
+})
 
-  // Delete 1 floor / rollback back to Turn 2 -> history shrank -> bumps to g3
-  const deleted = send([msg('assistant', 'opening A'), msg('user', 'u1'), msg('assistant', 'a1-EDITED'), msg('user', 'u2-retry')])
-  assert.equal(deleted.sessionId, 'story-1:agy-g3')
+test('an LRU-evicted lineage never falls back to a colliding session key', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const send = (sessionId, text = 'hi') => projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId,
+    system: 'persona',
+    messages: [msg('assistant', 'opening'), msg('user', text)],
+  }, state)
 
-  // Switch alternate opening -> floor 0 changed -> bumps to g4
-  const switchedOpening = send([msg('assistant', 'opening B'), msg('user', 'u1-alt')])
-  assert.equal(switchedOpening.sessionId, 'story-1:agy-g4')
+  send('story-lru')
+  const regen = send('story-lru')
+  assert.match(regen.agySessionLineage, /^g1-\d+$/)
+  const beforeEviction = regen.agySessionLineage
+
+  // Push the entry out of the bounded map (1024 tracked sessions).
+  for (let i = 0; i < 1030; i += 1) send(`filler-${i}`)
+  assert.equal(state.sessions.has('story-lru'), false, 'entry evicted by the LRU bound')
+
+  const revived = send('story-lru')
+  assert.equal(revived.sessionId, 'story-lru')
+  assert.match(revived.agySessionLineage, /^g0-\d+$/, 'a re-created entry gets an explicit lineage label')
+  assert.notEqual(revived.agySessionLineage, beforeEviction)
+  assert.ok(lineageSeq(revived.agySessionLineage) > lineageSeq(beforeEviction), 'label sequence stays monotonic')
 })
 
 test('fallback prepends system instructions once per lineage when forwardSystemPrompt is disabled', () => {
@@ -197,27 +222,29 @@ test('fallback prepends system instructions once per lineage when forwardSystemP
   assert.match(t3.messages[4].content[0].text, /^System instructions:\nCard Persona v2\n\nthird$/)
 })
 
-test('detectAgyForwardSystemPrompt respects runtime-overrides.json over cordis.patch.yml', () => {
+test('detectAgyForwardSystemPrompt reads runtime-overrides, any profiles/* install, and caches by mtime', () => {
   const dir = mkdtempSync(join(tmpdir(), 'agy-fwd-cfg-'))
   try {
-    const patchDir = join(dir, 'profiles', 'tavern', 'node_modules', 'dsh-agy-link')
+    // An install under a non-standard profile name is discovered without hardcoding tavern/desktop.
+    const patchDir = join(dir, 'profiles', 'custom-profile', 'node_modules', 'dsh-agy-link')
     mkdirSync(patchDir, { recursive: true })
     writeFileSync(join(patchDir, 'cordis.patch.yml'), '- insert:\n    - id: agy-link\n      config:\n        forwardSystemPrompt: true\n')
     assert.equal(detectAgyForwardSystemPrompt({ dshHome: dir }), true)
 
     const ovDir = join(dir, 'agy-link')
     mkdirSync(ovDir, { recursive: true })
-    writeFileSync(join(ovDir, 'runtime-overrides.json'), JSON.stringify({ forwardSystemPrompt: false }))
+    const overridesFile = join(ovDir, 'runtime-overrides.json')
+    writeFileSync(overridesFile, JSON.stringify({ forwardSystemPrompt: false }))
     assert.equal(detectAgyForwardSystemPrompt({ dshHome: dir }), false)
 
-    writeFileSync(join(ovDir, 'runtime-overrides.json'), JSON.stringify({ forwardSystemPrompt: true }))
+    writeFileSync(overridesFile, JSON.stringify({ forwardSystemPrompt: true }))
     assert.equal(detectAgyForwardSystemPrompt({ dshHome: dir }), true)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 })
 
-test('rewrites DSHT story compaction purpose to tavern-compaction on antigravity only', () => {
+test('Tavern compaction keeps purpose=compaction and asks dsh-agy-link to keep the Chinese prompt inline', () => {
   const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
   const compact = projectAntigravityRequest({
     provider: 'antigravity',
@@ -226,18 +253,35 @@ test('rewrites DSHT story compaction purpose to tavern-compaction on antigravity
     purpose: 'compaction',
     messages: [msg('user', '请按中文剧情格式压缩')],
   }, state)
-  assert.equal(compact.purpose, 'tavern-compaction')
+  assert.equal(compact.purpose, 'compaction')
+  assert.equal(compact.agyPreserveCompactionPrompt, true)
+  assert.equal(compact.agyInlineContextOnly, true)
   assert.equal(compact.sessionId, 'tavern-compaction:story-1')
 
-  const merge = projectAntigravityRequest({
+  // A game-owned compaction session is recognised even without the tavern-compaction prefix.
+  const gameCompaction = projectAntigravityRequest({
     provider: 'antigravity',
     model: 'gemini-4-hydrogen',
-    sessionId: 'tavern-compaction-merge:story-1',
+    sessionId: 'agent-77',
     purpose: 'compaction',
     messages: [msg('user', '请合并旧卷')],
-  }, state)
-  assert.equal(merge.purpose, 'tavern-compaction')
+  }, state, { isTavernGame: true })
+  assert.equal(gameCompaction.purpose, 'compaction')
+  assert.equal(gameCompaction.agyPreserveCompactionPrompt, true)
+  assert.equal(gameCompaction.agyInlineContextOnly, true)
 
+  // A background agent under a game keeps native DSH compaction semantics.
+  const backgroundCompaction = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'child-session',
+    purpose: 'compaction',
+    messages: [msg('user', 'generic compact')],
+  }, state, { isTavernGame: true, isBackgroundAgent: true })
+  assert.equal(backgroundCompaction.purpose, 'compaction')
+  assert.equal(backgroundCompaction.agyPreserveCompactionPrompt, undefined)
+
+  // A non-tavern coding session is untouched.
   const nonTavern = projectAntigravityRequest({
     provider: 'antigravity',
     model: 'gemini-4-hydrogen',
@@ -246,6 +290,50 @@ test('rewrites DSHT story compaction purpose to tavern-compaction on antigravity
     messages: [msg('user', 'generic compact')],
   }, state)
   assert.equal(nonTavern.purpose, 'compaction')
+  assert.equal(nonTavern.agyPreserveCompactionPrompt, undefined)
+  assert.equal(nonTavern.agyInlineContextOnly, undefined)
+})
+
+test('game chat turns disable heuristic compaction detection and keep context inline', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const turn = (options, scope = {}) => projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-9',
+    system: 'persona',
+    messages: [msg('user', 'hi')],
+    ...options,
+  }, state, { isTavernGame: true, ...scope })
+
+  const on = turn({})
+  assert.equal(on.agyDisableCompactionDetection, true)
+  assert.equal(on.agyInlineContextOnly, true)
+
+  const off = turn({}, { disableCompaction: false })
+  assert.equal(off.agyDisableCompactionDetection, false)
+
+  // purpose: 'chat' is a normal game turn too.
+  const chatPurpose = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-9b',
+    purpose: 'chat',
+    messages: [msg('user', 'hi')],
+  }, state, { isTavernGame: true })
+  assert.equal(chatPurpose.agyDisableCompactionDetection, true)
+  assert.equal(chatPurpose.agyInlineContextOnly, true)
+
+  // A non-tavern antigravity request keeps no Tavern switches at all.
+  const plain = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'code-session',
+    system: 'repo rules',
+    messages: [msg('user', 'fix the build')],
+  }, state)
+  assert.equal(plain.agyDisableCompactionDetection, undefined)
+  assert.equal(plain.agyInlineContextOnly, undefined)
+  assert.equal(plain.sessionId, 'code-session')
 })
 
 test('createModelCalls scopes antigravity helper calls with custom purpose, sessionId, system fold, and user source', async () => {
@@ -282,9 +370,422 @@ test('createModelCalls scopes antigravity helper calls with custom purpose, sess
   assert.equal(captured.length, 1)
   assert.equal(captured[0].purpose, 'tavern-helper')
   assert.equal(captured[0].sessionId, 'tavern-helper:story-9')
+  assert.equal(captured[0].agyInlineContextOnly, true)
+  assert.equal(captured[0].agyEnableAuxTools, undefined)
   assert.equal(captured[0].system, 'helper system rules')
   assert.equal(captured[0].messages.length, 1)
   assert.deepEqual(captured[0].messages[0].source, { kind: 'user' })
+})
+
+test('createModelCalls enables agy standalone host-tool handoff and re-projects every tool round', async () => {
+  const captured = []
+  let round = 0
+  const llm = {
+    async prepareCall(config) {
+      return {
+        config: { ...config },
+        stream(options) {
+          captured.push({ raw: options, snapshot: structuredClone(options) })
+          round += 1
+          return (async function * () {
+            if (round === 1) {
+              yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+              yield { type: 'tool-call-delta', index: 0, id: 'call-1', name: 'read_state', argumentsDelta: '{}' }
+              yield { type: 'block-end', index: 0, block: { type: 'tool-call', id: 'call-1', name: 'read_state', arguments: '{}' } }
+              yield { type: 'finish', reason: { kind: 'tool-calls' } }
+              return
+            }
+            yield { type: 'text-delta', index: 0, text: 'state ok' }
+            yield { type: 'finish', reason: { kind: 'stop' } }
+          })()
+        },
+      }
+    },
+  }
+  const { callModel } = createModelCalls({
+    llm,
+    agents: () => new Map(),
+    sessionProjections: () => undefined,
+    agentDefaultModel: { currentSelection: () => ({ provider: 'antigravity', model: 'gemini-4-hydrogen' }) },
+  })
+  const out = await callModel({
+    sessionId: 'story-tools',
+    system: 'helper system rules',
+    messages: [{ role: 'user', content: [{ type: 'text', text: 'read the flags' }] }],
+    tools: [{ name: 'read_state', description: 'read', parameters: { type: 'object', properties: {} } }],
+    onToolCall: async () => ({ content: [{ type: 'text', text: '{"hp":100}' }] }),
+  })
+  assert.equal(out, 'state ok')
+  assert.equal(captured.length, 2)
+
+  const first = captured[0].snapshot
+  assert.equal(first.agyInlineContextOnly, true)
+  assert.equal(first.agyEnableAuxTools, true)
+  assert.deepEqual(first.hostHandoffTools, ['read_state'])
+  assert.equal(first.purpose, 'tavern-helper')
+  assert.equal(first.sessionId, 'tavern-helper:story-tools')
+
+  const second = captured[1].snapshot
+  assert.equal(second.agyInlineContextOnly, true)
+  assert.equal(second.agyEnableAuxTools, true)
+  assert.deepEqual(second.hostHandoffTools, ['read_state'])
+  assert.deepEqual(second.messages.map(message => message.role), ['user', 'assistant', 'tool'])
+  assert.equal(second.messages[1].content[0].type, 'tool-call')
+  assert.equal(second.messages[2].role, 'tool')
+  assert.equal(second.messages[2].content[0].text, '{"hp":100}')
+  assert.notEqual(captured[0].raw, captured[1].raw, 'each tool round carries a freshly projected request')
+})
+
+test('separates static vs volatile role:system sections, including constant worldbook and candidates', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const makeReq = (dynamicNote, candidates) => ({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-split',
+    system: '',
+    messages: [
+      msg('system', `Static Persona\n\n${dynamicNote}\n\n${candidates}`, {
+        kind: 'plugin:dsh-tavern',
+        form: 'snapshot',
+        sections: [
+          { name: 'tavern:dsh-system', text: 'Static Persona' },
+          { name: 'tavern:constant-worldbook', text: dynamicNote },
+          { name: 'tavern:foreground-candidates', text: candidates },
+        ],
+      }),
+      msg('user', 'Next action', { kind: 'user' }),
+    ],
+  })
+
+  const r1 = projectAntigravityRequest(makeReq('Turn 1 Time: 08:00', '候选：A'), state)
+  const r2 = projectAntigravityRequest(makeReq('Turn 2 Time: 09:30', '候选：B'), state)
+  assert.equal(r1.system, 'Static Persona', 'only the static section stays in options.system')
+  assert.equal(r2.system, 'Static Persona', 'static system stays identical despite volatile sections')
+  const turn1 = r1.messages[0].content[0].text
+  const turn2 = r2.messages[0].content[0].text
+  assert.match(turn1, /Turn 1 Time: 08:00/)
+  assert.match(turn1, /候选：A/)
+  assert.match(turn2, /Turn 2 Time: 09:30/)
+  assert.match(turn2, /候选：B/)
+  assert.equal(turn1.includes('Static Persona'), false, 'static persona is not duplicated per turn')
+
+  // Name-only section metadata (no text) keeps the whole message static, as before.
+  const nameOnly = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-name-only',
+    system: '',
+    messages: [
+      msg('system', 'opaque system text', {
+        kind: 'plugin:dsh-tavern',
+        sections: [{ name: 'tavern:dsh-system' }, { name: 'tavern:worldbook' }],
+      }),
+      msg('user', 'go', { kind: 'user' }),
+    ],
+  }, state)
+  assert.equal(nameOnly.system, 'opaque system text')
+})
+
+test('continuation mode places volatile context before the [续写请求] cue', () => {
+  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
+  const adapted = projectAntigravityRequest({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-cont',
+    system: 'Persona',
+    messages: [
+      msg('system', 'MVU state hp=42', {
+        kind: 'plugin:dsh-tavern',
+        sections: [{ name: 'tavern:worldbook', text: 'MVU state hp=42' }],
+      }),
+      msg('user', 'Describe the tavern.'),
+      msg('assistant', 'The wooden door creaked open, revealing'),
+    ],
+  }, state)
+  assert.equal(adapted.system, 'Persona')
+  assert.equal(adapted.messages.length, 3)
+  const cue = adapted.messages[2]
+  assert.equal(cue.role, 'user')
+  assert.deepEqual(cue.source, { kind: 'user' })
+  assert.equal(cue.content.length, 2, 'dynamic context is a separate block')
+  assert.match(cue.content[0].text, /^\[动态上下文\]/)
+  assert.match(cue.content[0].text, /MVU state hp=42/)
+  assert.match(cue.content[1].text, /^\[续写请求\]/)
+  assert.match(cue.content[1].text, /wooden door creaked open/)
+  assert.equal(cue.content[1].text.includes('MVU state hp=42'), false, 'the cue itself stays a pure continuation instruction')
+})
+
+test('persists lineage across restarts and never writes dsh-agy-link sessions.json', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-lineage-persist-'))
+  try {
+    const lineageFile = join(dir, 'antigravity-lineage.json')
+    const agyDir = join(dir, 'agy-link')
+    mkdirSync(agyDir, { recursive: true })
+    const sessionsFile = join(agyDir, 'sessions.json')
+    const before = JSON.stringify({
+      'story-p': { conversationId: 'conv-0' },
+      'story-p:acc1': { conversationId: 'conv-0-acc1' },
+      'other-session': { conversationId: 'conv-other' },
+    })
+    writeFileSync(sessionsFile, before)
+
+    const state1 = createAntigravityAdapterState({
+      isForwardSystemPromptEnabled: () => true,
+      lineageFile,
+      dshHome: dir,
+    })
+    const first = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-p',
+      system: 'Persona',
+      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
+    }, state1, { dshHome: dir })
+    assert.equal(first.sessionId, 'story-p')
+    assert.equal(existsSync(lineageFile), true)
+
+    // Simulate process restart: hydrate fresh state from disk and immediately regenerate Turn 1.
+    const state2 = createAntigravityAdapterState({
+      isForwardSystemPromptEnabled: () => true,
+      lineageFile,
+      dshHome: dir,
+    })
+    const afterRestartRegen = projectAntigravityRequest({
+      provider: 'antigravity',
+      model: 'gemini-4-hydrogen',
+      sessionId: 'story-p',
+      system: 'Persona',
+      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
+    }, state2, { dshHome: dir })
+    assert.equal(afterRestartRegen.sessionId, 'story-p')
+    assert.match(afterRestartRegen.agySessionLineage, /^g1-\d+$/)
+    const persisted = JSON.parse(readFileSync(lineageFile, 'utf8'))
+    assert.equal(persisted.seq >= lineageSeq(afterRestartRegen.agySessionLineage), true)
+
+    // Cross-plugin cleanup belongs to dsh-agy-link's own SessionStore now.
+    assert.equal(readFileSync(sessionsFile, 'utf8'), before, 'sessions.json is left untouched')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('inspectAntigravityConfig and syncAntigravityOverrides diagnose dsh-agy-link and release the legacy isolated workspace', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-diag-'))
+  try {
+    const legacyDir = join(dir, 'agy-story-workspace')
+    mkdirSync(join(dir, 'agy-link'), { recursive: true })
+    const overridesFile = join(dir, 'agy-link', 'runtime-overrides.json')
+    writeFileSync(overridesFile, JSON.stringify({ workspaceRoot: legacyDir }))
+
+    const before = inspectAntigravityConfig({ dshHome: dir, host: 'desktop', disableCompaction: true })
+    assert.equal(before.installed, true)
+    assert.equal(before.needsRecommendedFix, true)
+    const codes = before.warnings.map(w => w.code)
+    assert.ok(codes.includes('forwardSystemPrompt'))
+    assert.ok(codes.includes('mcpBridge'))
+    assert.ok(codes.includes('cloakSystemPrompt'))
+    assert.ok(codes.includes('autoCompactOverride'))
+    assert.equal(codes.includes('workspaceRoot'), false, 'the retired workspaceRoot warning is gone')
+
+    const synced = syncAntigravityOverrides({
+      dshHome: dir,
+      disableCompaction: true,
+      legacyIsolatedWorkspaceDir: legacyDir,
+      forceRecommended: true,
+    })
+    assert.equal(synced.changed, true)
+    assert.equal(synced.overrides.workspaceRoot, '', 'legacy empty workspace is released')
+    assert.equal(synced.overrides.autoCompactOverride, '100%')
+    assert.equal(synced.overrides.forwardSystemPrompt, true)
+    assert.equal(synced.overrides.mcpBridge, true)
+    assert.equal(synced.overrides.allowAuxiliary, true)
+    assert.equal(synced.overrides.cloakSystemPrompt, false)
+
+    const after = inspectAntigravityConfig({ dshHome: dir, host: 'desktop', disableCompaction: true })
+    assert.equal(after.warnings.length, 0)
+    assert.equal(after.needsRecommendedFix, false)
+
+    // A workspace the player picked by hand is never clobbered.
+    writeFileSync(overridesFile, JSON.stringify({ workspaceRoot: '/home/me/my-game' }))
+    const kept = syncAntigravityOverrides({ dshHome: dir, disableCompaction: true, legacyIsolatedWorkspaceDir: legacyDir })
+    assert.equal(kept.overrides.workspaceRoot, '/home/me/my-game')
+
+    // Turning the compaction switch off restores the previous override.
+    const cleared = syncAntigravityOverrides({ dshHome: dir, disableCompaction: false })
+    assert.equal(cleared.overrides.autoCompactOverride, '')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('tavern-settings drops antigravityStoryToolGuard and silently ignores a stale value, keeping antigravityDisableCompaction', () => {
+  const defaults = presentTavernSettings({}, {})
+  assert.equal(Object.hasOwn(defaults, 'antigravityStoryToolGuard'), false)
+  assert.equal(defaults.antigravityDisableCompaction, true)
+
+  // Old settings files still carry the retired field: reading them must not throw or leak it.
+  const legacy = presentTavernSettings({ antigravityStoryToolGuard: 'deny-settings' }, {})
+  assert.equal(Object.hasOwn(legacy, 'antigravityStoryToolGuard'), false)
+  const patched = applyTavernSettingsPatch({ antigravityStoryToolGuard: 'deny-settings' }, { antigravityDisableCompaction: false })
+  const presentedPatched = presentTavernSettings(patched, {})
+  assert.equal(Object.hasOwn(presentedPatched, 'antigravityStoryToolGuard'), false)
+  assert.equal(presentedPatched.antigravityDisableCompaction, false)
+  // A stale patch key is ignored instead of rejected.
+  assert.doesNotThrow(() => applyTavernSettingsPatch({}, { antigravityStoryToolGuard: 'soft-sandbox' }))
+
+  assert.throws(() => applyTavernSettingsPatch({}, { antigravityDisableCompaction: 'yes' }))
+})
+
+function createStreamHarness({ chatForSession, chatHeaderForSession, antigravitySettings }) {
+  const listeners = []
+  const downstream = []
+  const logged = []
+  const ctx = {
+    on(event, fn, opts) {
+      if (event === 'llm/stream') {
+        if (opts?.prepend) listeners.unshift(fn)
+        else listeners.push(fn)
+      }
+    },
+    get() { return null },
+    llm: {
+      stream(options) {
+        let index = 0
+        const dispatch = (opts) => {
+          const fn = listeners[index++]
+          if (!fn) {
+            downstream.push(structuredClone(opts))
+            return (async function * () {
+              yield { type: 'text-delta', index: 0, text: 'story reply' }
+              yield { type: 'finish', reason: { kind: 'stop' } }
+            })()
+          }
+          return fn(opts, () => dispatch(opts))
+        }
+        return dispatch(options)
+      },
+    },
+  }
+  registerModelStreamHooks({
+    agentRegistry: new Map(),
+    pluginBodyGeneration: null,
+    backgroundAgentRunner: { owns: () => false, requestContext: () => null, requestSession: () => null },
+    chatForSession,
+    chatHeaderForSession,
+    compactionModel: async () => null,
+    ctx,
+    ...(antigravitySettings ? { antigravitySettings } : {}),
+    foregroundStrategies: { projectRequest: () => null, completeRequest: () => {} },
+    fullTemplateRuntime: { forSession: () => ({ projectRequestProjection: async x => x }) },
+    modelRequestLog: {
+      list: async () => [],
+      record: async (entry) => { logged.push(entry); return { id: 'rec-1' } },
+      complete: async () => {},
+    },
+    modelSelection: () => null,
+    playSkillsFor: async () => [],
+    pluginCompactionNotes: async () => [],
+    pluginSettlementProgress: null,
+    replyStarted: () => {},
+    replyStreamRewriters: { pick: () => null },
+    requestCoordinates: new Map([['story-1', { turn: 1 }], ['code-1', { turn: 1 }]]),
+    storyRetention: async () => ({ rounds: 6 }),
+    runtimePrompt: {},
+    sessionStateForSession: async () => ({}),
+    recentStateForSession: async () => ({}),
+    sessionStore: { get: () => null, flush: async () => {} },
+    str: v => (typeof v === 'string' ? v : ''),
+    updateChat: async () => {},
+    worldbookRecallLog: { requested: async () => {}, completed: async () => {} },
+    openReplyObservers: () => null,
+  })
+  const collect = async (opts) => {
+    let text = ''
+    for await (const ev of ctx.llm.stream(opts)) {
+      if (ev.type === 'text-delta') text += ev.text
+    }
+    return text
+  }
+  return { collect, downstream, logged }
+}
+
+test('registerModelStreamHooks adapts antigravity streams without recursion and records request log once', async () => {
+  const chat = { id: 'chat-1', sessionId: 'story-1', mode: 'story', requestMode: 'sillytavern' }
+  const { collect, downstream, logged } = createStreamHarness({
+    chatForSession: async () => chat,
+    chatHeaderForSession: async (id) => (id === 'story-1' ? chat : undefined),
+  })
+
+  const tavernSystem = msg('system', 'Card Persona', {
+    kind: 'plugin:dsh-tavern',
+    form: 'snapshot',
+    sections: [{ name: 'tavern:dsh-system', text: 'Card Persona' }],
+  })
+
+  // Turn 1: moveSystem + worldbook-snapshot
+  const r1 = await collect({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-1',
+    system: '',
+    messages: [
+      tavernSystem,
+      msg('assistant', 'Opening 1'),
+      msg('user', 'Hello', { kind: 'user' }),
+      msg('user', 'Worldbook Entry', { kind: 'plugin:dsh-tavern', form: 'worldbook-snapshot' }),
+    ],
+  })
+  assert.equal(r1, 'story reply')
+  assert.equal(logged.length, 1, 'modelRequestLog recorded exactly once on original session')
+  assert.equal(downstream.length, 1)
+  assert.equal(downstream[0].sessionId, 'story-1')
+  assert.equal(downstream[0].system, 'Card Persona')
+  assert.equal(downstream[0].agyDisableCompactionDetection, true)
+  assert.equal(downstream[0].agyInlineContextOnly, true)
+  assert.equal(downstream[0].messages.length, 2)
+  assert.deepEqual(downstream[0].messages[1].source, { kind: 'user' })
+  assert.match(downstream[0].messages[1].content[0].text, /Worldbook Entry/)
+
+  // Regenerate Turn 1: same history [Opening 1] -> lineage label appears, sessionId untouched.
+  await collect({
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'story-1',
+    system: '',
+    messages: [
+      tavernSystem,
+      msg('assistant', 'Opening 1'),
+      msg('user', 'Hello', { kind: 'user' }),
+    ],
+  })
+  assert.equal(logged.length, 2)
+  assert.equal(downstream.length, 2)
+  assert.equal(downstream[1].sessionId, 'story-1')
+  assert.match(downstream[1].agySessionLineage, /^g1-\d+$/)
+})
+
+test('registerModelStreamHooks passes a plain antigravity coding session through unchanged', async () => {
+  const { collect, downstream, logged } = createStreamHarness({
+    chatForSession: async () => undefined,
+    chatHeaderForSession: async () => undefined,
+  })
+  const request = {
+    provider: 'antigravity',
+    model: 'gemini-4-hydrogen',
+    sessionId: 'code-1',
+    system: 'repo rules',
+    messages: [
+      msg('system', 'repo rules'),
+      msg('user', 'rename this symbol'),
+      msg('user', 'worldbook-ish note'),
+    ],
+  }
+  await collect(request)
+  assert.equal(downstream.length, 1)
+  assert.equal(logged.length, 0, 'no tavern request record for a non-tavern session')
+  assert.deepEqual(downstream[0], request, 'request is forwarded untouched')
+  assert.equal(downstream[0].agyInlineContextOnly, undefined)
+  assert.equal(downstream[0].agySessionLineage, undefined)
 })
 
 test('TavernService no longer hard-locks DSH_AGY_TRANSPORT env and cleans lingering libagy_bin.so', () => {
@@ -341,353 +842,4 @@ test('stage-payload.sh patches dsh-agy-link cordis.patch.yml and dist/index.js i
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
-})
-
-test('pure-story 3-mode tool guard applies only when tools are empty on a tavern game', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-guard-'))
-  try {
-    const isoDir = join(dir, 'agy-story-workspace')
-    const baseReq = {
-      provider: 'antigravity',
-      model: 'gemini-4-hydrogen',
-      sessionId: 'story-guard',
-      system: 'Persona',
-      tools: [],
-      messages: [msg('user', 'hi')],
-    }
-
-    const deny = projectAntigravityRequest(baseReq, null, {
-      isTavernGame: true,
-      storyToolGuard: 'deny-settings',
-    })
-    assert.deepEqual(deny.agySettings, STORY_DENY_ALL_TOOLS_SETTINGS)
-    assert.equal(deny.agySandbox, undefined)
-    assert.ok(deny.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
-
-    const sandbox = projectAntigravityRequest(baseReq, null, {
-      isTavernGame: true,
-      storyToolGuard: 'soft-sandbox',
-    })
-    assert.equal(sandbox.agySandbox, true)
-    assert.equal(sandbox.agySettings, undefined)
-    assert.ok(sandbox.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
-
-    const isolated = projectAntigravityRequest(baseReq, null, {
-      isTavernGame: true,
-      storyToolGuard: 'isolated-workspace',
-      isolatedWorkspaceDir: isoDir,
-    })
-    assert.equal(existsSync(isoDir), true)
-    assert.equal(isolated.agySettings, undefined)
-    assert.equal(isolated.agySandbox, undefined)
-    assert.ok(isolated.system.includes(STORY_SOFT_TOOL_CONSTRAINT))
-
-    // When tools are present (tool mode), pure-story guard must NOT deny tools
-    const withTools = projectAntigravityRequest({
-      ...baseReq,
-      tools: [{ name: 'submit_story', description: 'submit' }],
-    }, null, {
-      isTavernGame: true,
-      storyToolGuard: 'deny-settings',
-    })
-    assert.equal(withTools.agySettings, undefined)
-    assert.equal(withTools.system.includes(STORY_SOFT_TOOL_CONSTRAINT), false)
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('separates static vs volatile role:system sections so options.system stays stable across turns', () => {
-  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
-  const makeReq = (dynamicNote) => ({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-split',
-    system: '',
-    messages: [
-      msg('system', 'Static Persona', {
-        kind: 'plugin:dsh-tavern',
-        form: 'snapshot',
-        sections: [{ name: 'tavern:dsh-system', text: 'Static Persona' }],
-      }),
-      msg('system', dynamicNote, {
-        kind: 'plugin:dsh-tavern',
-        form: 'snapshot',
-        sections: [{ name: 'tavern:runtime-preset-middle', text: dynamicNote }],
-      }),
-      msg('user', 'Next action', { kind: 'user' }),
-    ],
-  })
-
-  const r1 = projectAntigravityRequest(makeReq('Turn 1 Time: 08:00'), state)
-  const r2 = projectAntigravityRequest(makeReq('Turn 2 Time: 09:30'), state)
-  assert.equal(r1.system, 'Static Persona')
-  assert.equal(r2.system, 'Static Persona', 'static system stays identical despite volatile macro changes')
-  assert.match(r1.messages[0].content[0].text, /Turn 1 Time: 08:00/)
-  assert.match(r2.messages[0].content[0].text, /Turn 2 Time: 09:30/)
-})
-
-test('persists lineage across restarts and prunes stale older agy sessions.json bindings', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-lineage-persist-'))
-  try {
-    const lineageFile = join(dir, 'antigravity-lineage.json')
-    const agyDir = join(dir, 'agy-link')
-    mkdirSync(agyDir, { recursive: true })
-    const sessionsFile = join(agyDir, 'sessions.json')
-    writeFileSync(sessionsFile, JSON.stringify({
-      'story-p': { conversationId: 'conv-0' },
-      'story-p:acc1': { conversationId: 'conv-0-acc1' },
-      'other-session': { conversationId: 'conv-other' },
-    }))
-
-    const state1 = createAntigravityAdapterState({
-      isForwardSystemPromptEnabled: () => true,
-      lineageFile,
-      dshHome: dir,
-    })
-    const first = projectAntigravityRequest({
-      provider: 'antigravity',
-      model: 'gemini-4-hydrogen',
-      sessionId: 'story-p',
-      system: 'Persona',
-      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
-    }, state1, { dshHome: dir })
-    assert.equal(first.sessionId, 'story-p')
-    assert.equal(existsSync(lineageFile), true)
-
-    // Simulate process restart: hydrate fresh state from disk and immediately regenerate Turn 1
-    const state2 = createAntigravityAdapterState({
-      isForwardSystemPromptEnabled: () => true,
-      lineageFile,
-      dshHome: dir,
-    })
-    const afterRestartRegen = projectAntigravityRequest({
-      provider: 'antigravity',
-      model: 'gemini-4-hydrogen',
-      sessionId: 'story-p',
-      system: 'Persona',
-      messages: [msg('assistant', 'Opening'), msg('user', 'Hello')],
-    }, state2, { dshHome: dir })
-    assert.equal(afterRestartRegen.sessionId, 'story-p:agy-g1')
-
-    const pruned = JSON.parse(readFileSync(sessionsFile, 'utf8'))
-    assert.equal('story-p' in pruned, false, 'stale base binding pruned')
-    assert.equal('story-p:acc1' in pruned, false, 'stale account binding pruned')
-    assert.equal(pruned['other-session'].conversationId, 'conv-other', 'unrelated session untouched')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('trailing assistant message (continue/prefill) appends continuation cue instead of repeating previous user input', () => {
-  const state = createAntigravityAdapterState({ isForwardSystemPromptEnabled: () => true })
-  const adapted = projectAntigravityRequest({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-cont',
-    system: 'Persona',
-    messages: [
-      msg('user', 'Describe the tavern.'),
-      msg('assistant', 'The wooden door creaked open, revealing'),
-    ],
-  }, state)
-  assert.equal(adapted.messages.length, 3)
-  assert.equal(adapted.messages[2].role, 'user')
-  assert.deepEqual(adapted.messages[2].source, { kind: 'user' })
-  assert.match(adapted.messages[2].content[0].text, /续写请求/)
-  assert.match(adapted.messages[2].content[0].text, /wooden door creaked open/)
-})
-
-test('inspectAntigravityConfig and syncAntigravityOverrides diagnose and fix dsh-agy-link settings safely', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'agy-diag-'))
-  try {
-    const isoDir = join(dir, 'agy-story-workspace')
-    mkdirSync(join(dir, 'agy-link'), { recursive: true })
-    const before = inspectAntigravityConfig({
-      dshHome: dir,
-      host: 'desktop',
-      storyToolGuard: 'isolated-workspace',
-      isolatedWorkspaceDir: isoDir,
-      disableCompaction: true,
-    })
-    assert.equal(before.installed, true)
-    assert.equal(before.needsRecommendedFix, true)
-    const codes = before.warnings.map(w => w.code)
-    assert.ok(codes.includes('forwardSystemPrompt'))
-    assert.ok(codes.includes('mcpBridge'))
-    assert.ok(codes.includes('cloakSystemPrompt'))
-    assert.ok(codes.includes('autoCompactOverride'))
-    assert.ok(codes.includes('workspaceRoot'))
-
-    const synced = syncAntigravityOverrides({
-      dshHome: dir,
-      storyToolGuard: 'isolated-workspace',
-      isolatedWorkspaceDir: isoDir,
-      disableCompaction: true,
-      forceRecommended: true,
-    })
-    assert.equal(synced.changed, true)
-    assert.equal(synced.overrides.workspaceRoot, isoDir)
-    assert.equal(synced.overrides.autoCompactOverride, '100%')
-    assert.equal(synced.overrides.forwardSystemPrompt, true)
-    assert.equal(synced.overrides.mcpBridge, true)
-    assert.equal(synced.overrides.allowAuxiliary, true)
-    assert.equal(synced.overrides.cloakSystemPrompt, false)
-
-    const after = inspectAntigravityConfig({
-      dshHome: dir,
-      host: 'desktop',
-      storyToolGuard: 'isolated-workspace',
-      isolatedWorkspaceDir: isoDir,
-      disableCompaction: true,
-    })
-    assert.equal(after.warnings.length, 0)
-    assert.equal(after.needsRecommendedFix, false)
-
-    // Switching away from isolated-workspace clears Tavern's workspaceRoot without clobbering custom ones
-    const cleared = syncAntigravityOverrides({
-      dshHome: dir,
-      storyToolGuard: 'deny-settings',
-      isolatedWorkspaceDir: isoDir,
-      disableCompaction: false,
-    })
-    assert.equal(cleared.overrides.workspaceRoot, '')
-    assert.equal(cleared.overrides.autoCompactOverride, '')
-  } finally {
-    rmSync(dir, { recursive: true, force: true })
-  }
-})
-
-test('tavern-settings validates and presents antigravityStoryToolGuard and antigravityDisableCompaction', () => {
-  const defaults = presentTavernSettings({}, {})
-  assert.equal(defaults.antigravityStoryToolGuard, 'isolated-workspace')
-  assert.equal(defaults.antigravityDisableCompaction, true)
-
-  const patched = applyTavernSettingsPatch({}, {
-    antigravityStoryToolGuard: 'deny-settings',
-    antigravityDisableCompaction: false,
-  })
-  const presented = presentTavernSettings(patched, {})
-  assert.equal(presented.antigravityStoryToolGuard, 'deny-settings')
-  assert.equal(presented.antigravityDisableCompaction, false)
-
-  assert.throws(() => applyTavernSettingsPatch({}, { antigravityStoryToolGuard: 'invalid-mode' }))
-  assert.throws(() => applyTavernSettingsPatch({}, { antigravityDisableCompaction: 'yes' }))
-})
-
-test('registerModelStreamHooks adapts antigravity streams without recursion and records request log once', async () => {
-  const listeners = []
-  const downstream = []
-  const logged = []
-  const ctx = {
-    on(event, fn, opts) {
-      if (event === 'llm/stream') {
-        if (opts?.prepend) listeners.unshift(fn)
-        else listeners.push(fn)
-      }
-    },
-    get() { return null },
-    llm: {
-      stream(options) {
-        let index = 0
-        const dispatch = (opts) => {
-          const fn = listeners[index++]
-          if (!fn) {
-            downstream.push(structuredClone(opts))
-            return (async function * () {
-              yield { type: 'text-delta', index: 0, text: 'story reply' }
-              yield { type: 'finish', reason: { kind: 'stop' } }
-            })()
-          }
-          return fn(opts, () => dispatch(opts))
-        }
-        return dispatch(options)
-      },
-    },
-  }
-  const chat = { id: 'chat-1', sessionId: 'story-1', mode: 'story', requestMode: 'sillytavern' }
-  registerModelStreamHooks({
-    agentRegistry: new Map(),
-    pluginBodyGeneration: null,
-    backgroundAgentRunner: { owns: () => false, requestContext: () => null, requestSession: () => null },
-    chatForSession: async () => chat,
-    chatHeaderForSession: async (id) => (id === 'story-1' ? chat : undefined),
-    compactionModel: async () => null,
-    ctx,
-    foregroundStrategies: { projectRequest: () => null, completeRequest: () => {} },
-    fullTemplateRuntime: { forSession: () => ({ projectRequestProjection: async x => x }) },
-    modelRequestLog: {
-      list: async () => [],
-      record: async (entry) => { logged.push(entry); return { id: 'rec-1' } },
-      complete: async () => {},
-    },
-    modelSelection: () => null,
-    playSkillsFor: async () => [],
-    pluginCompactionNotes: async () => [],
-    pluginSettlementProgress: null,
-    replyStarted: () => {},
-    replyStreamRewriters: { pick: () => null },
-    requestCoordinates: new Map([['story-1', { turn: 1 }]]),
-    storyRetention: async () => ({ rounds: 6 }),
-    runtimePrompt: {},
-    sessionStateForSession: async () => ({}),
-    recentStateForSession: async () => ({}),
-    sessionStore: { get: () => null, flush: async () => {} },
-    str: v => (typeof v === 'string' ? v : ''),
-    updateChat: async () => {},
-    worldbookRecallLog: { requested: async () => {}, completed: async () => {} },
-    openReplyObservers: () => null,
-  })
-
-  const collect = async (opts) => {
-    let text = ''
-    for await (const ev of ctx.llm.stream(opts)) {
-      if (ev.type === 'text-delta') text += ev.text
-    }
-    return text
-  }
-
-  const tavernSystem = msg('system', 'Card Persona', {
-    kind: 'plugin:dsh-tavern',
-    form: 'snapshot',
-    sections: [{ name: 'tavern:dsh-system', text: 'Card Persona' }],
-  })
-
-  // Turn 1: moveSystem + worldbook-snapshot
-  const r1 = await collect({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-1',
-    system: '',
-    messages: [
-      tavernSystem,
-      msg('assistant', 'Opening 1'),
-      msg('user', 'Hello', { kind: 'user' }),
-      msg('user', 'Worldbook Entry', { kind: 'plugin:dsh-tavern', form: 'worldbook-snapshot' }),
-    ],
-  })
-  assert.equal(r1, 'story reply')
-  assert.equal(logged.length, 1, 'modelRequestLog recorded exactly once on original session')
-  assert.equal(downstream.length, 1)
-  assert.equal(downstream[0].sessionId, 'story-1')
-  assert.equal(downstream[0].system, `Card Persona\n\n${STORY_SOFT_TOOL_CONSTRAINT}`)
-  assert.equal(downstream[0].messages.length, 2)
-  assert.deepEqual(downstream[0].messages[1].source, { kind: 'user' })
-  assert.match(downstream[0].messages[1].content[0].text, /Worldbook Entry/)
-
-  // Regenerate Turn 1: same history [Opening 1] -> bumps sessionId to story-1:agy-g1
-  await collect({
-    provider: 'antigravity',
-    model: 'gemini-4-hydrogen',
-    sessionId: 'story-1',
-    system: '',
-    messages: [
-      tavernSystem,
-      msg('assistant', 'Opening 1'),
-      msg('user', 'Hello', { kind: 'user' }),
-    ],
-  })
-  assert.equal(logged.length, 2)
-  assert.equal(downstream.length, 2)
-  assert.equal(downstream[1].sessionId, 'story-1:agy-g1')
 })

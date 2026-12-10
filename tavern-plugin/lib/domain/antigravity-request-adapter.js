@@ -1,60 +1,15 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 export const ANTIGRAVITY_PROVIDER_ID = 'antigravity'
 export const ANTIGRAVITY_ADAPTED_REQUEST = 'antigravity-adapted'
 
-export const ANTIGRAVITY_STORY_TOOL_GUARDS = Object.freeze([
-  'isolated-workspace',
-  'soft-sandbox',
-  'deny-settings',
-])
-export const DEFAULT_ANTIGRAVITY_STORY_TOOL_GUARD = 'isolated-workspace'
-
-export const STORY_DENY_ALL_TOOLS_SETTINGS = Object.freeze({
-  permissions: Object.freeze({
-    allow: Object.freeze([]),
-    deny: Object.freeze([
-      'run_command(*)',
-      'send_command_input(*)',
-      'read_file(*)',
-      'view_file(*)',
-      'view_file_outline(*)',
-      'view_code_item(*)',
-      'write_file(*)',
-      'write_to_file(*)',
-      'edit_file(*)',
-      'replace_file_content(*)',
-      'multi_replace_file_content(*)',
-      'sed_file(*)',
-      'list_dir(*)',
-      'grep_search(*)',
-      'find_by_name(*)',
-      'notebook_edit(*)',
-      'notebook_execution(*)',
-      'delete_knowledge(*)',
-      'generate_image(*)',
-      'invoke_subagent(*)',
-      'define_subagent(*)',
-      'manage_subagents(*)',
-      'send_message(*)',
-      'run_workflow(*)',
-      'schedule(*)',
-      'swarm(*)',
-      'search_web(*)',
-      'read_url_content(*)',
-      'list_resources(*)',
-      'read_resource(*)',
-    ]),
-  }),
-})
-
-export const STORY_SOFT_TOOL_CONSTRAINT =
-  '【纯故事模式约束】本回合未开放任何本地文件、终端、搜索、生图或子代理工具；严禁调用 read_file、write_file、edit_file、run_command、list_dir、grep_search、search_web、generate_image、invoke_subagent 等内置工具，请直接输出故事正文回复。'
-
-const MAX_TRACKED_SESSIONS = 256
+// A game session rewrites history on every regenerate / edit / rollback, so its
+// dsh-agy-link conversation lineage has to change while `options.sessionId` keeps the
+// real DSH session id. `agySessionLineage` carries that per-generation label.
+const MAX_TRACKED_SESSIONS = 1024
 
 const AGY_SYNTHETIC_TEXT_PREFIXES = [
   'Time sampled while preparing',
@@ -68,13 +23,21 @@ const AGY_SYNTHETIC_TEXT_PREFIXES = [
   '[Working Context:',
 ]
 
+// System sections whose text changes every turn. Only these may move into the turn's
+// user message; anything else stays in `options.system` so the provider prefix cache
+// keeps hitting.
 const VOLATILE_SYSTEM_SECTION_PREFIXES = [
   'tavern:runtime-preset-middle',
   'tavern:runtime-preset-back',
   'tavern:worldbook',
+  'tavern:constant-worldbook',
   'tavern:foreground',
+  'tavern:foreground-candidates',
   'tavern:macro',
 ]
+
+const DYNAMIC_CONTEXT_HEADING = '[动态上下文]'
+const CONTINUATION_LABEL = '[续写请求]'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -92,10 +55,6 @@ function parseBoolSetting(value) {
     if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false
   }
   return undefined
-}
-
-export function normalizeAntigravityStoryToolGuard(value) {
-  return ANTIGRAVITY_STORY_TOOL_GUARDS.includes(value) ? value : DEFAULT_ANTIGRAVITY_STORY_TOOL_GUARD
 }
 
 function resolveDshHome(dshHome) {
@@ -119,14 +78,27 @@ function readJsonFile(filePath) {
   }
 }
 
-export function ensureIsolatedStoryWorkspace(dir) {
-  if (typeof dir !== 'string' || dir.trim() === '') return ''
+// dsh-agy-link config is re-read on every model request. Stamp the parse with the file's
+// mtime/size so a turn costs a stat() instead of a multi-file read.
+const configStampCache = new Map()
+
+function stampOf(filePath) {
   try {
-    mkdirSync(dir, { recursive: true })
+    const stat = statSync(filePath)
+    return `${stat.mtimeMs}:${stat.size}`
   } catch {
-    // Best-effort creation; callers handle missing dir gracefully.
+    return null
   }
-  return dir
+}
+
+function readJsonCached(filePath) {
+  const stamp = stampOf(filePath)
+  if (stamp === null) return null
+  const cached = configStampCache.get(filePath)
+  if (cached && cached.stamp === stamp) return cached.value
+  const value = readJsonFile(filePath)
+  configStampCache.set(filePath, { stamp, value })
+  return value
 }
 
 function extractText(message) {
@@ -172,10 +144,37 @@ function isVolatileSystemSectionName(name) {
   return VOLATILE_SYSTEM_SECTION_PREFIXES.some(prefix => s === prefix || s.startsWith(prefix + ':') || s.startsWith(prefix + '-'))
 }
 
-function isVolatileSystemMessage(message) {
+/**
+ * Split one `role: 'system'` message into the part that must stay in `options.system`
+ * and the per-turn part that belongs in the turn's user message.
+ *
+ * The host joins several labelled sections into one system message, so a message can mix
+ * a static card persona with volatile worldbook / MVU sections. Splitting per section text
+ * keeps the static prefix byte-identical across turns (provider prefix cache) while the
+ * volatile tail still reaches the model. Name-only section metadata falls back to the whole
+ * message, matching the previous all-or-nothing rule.
+ */
+function splitSystemMessageText(message) {
+  const text = extractText(message).trim()
   const sections = message?.source?.sections
-  if (!Array.isArray(sections) || sections.length === 0) return false
-  return sections.every(section => section && isVolatileSystemSectionName(section.name))
+  if (!Array.isArray(sections) || sections.length === 0) return { staticText: text, volatileTexts: [] }
+  const named = sections.filter(section => section && typeof section === 'object')
+  if (named.length === 0) return { staticText: text, volatileTexts: [] }
+  const volatileSections = named.filter(section => isVolatileSystemSectionName(section.name))
+  if (volatileSections.length === 0) return { staticText: text, volatileTexts: [] }
+  if (volatileSections.length === named.length) {
+    return { staticText: '', volatileTexts: text === '' ? [] : [text] }
+  }
+  const sectionTexts = named.map(section => (typeof section.text === 'string' ? section.text.trim() : ''))
+  if (sectionTexts.some(sectionText => sectionText === '')) return { staticText: text, volatileTexts: [] }
+  let remainder = text
+  const volatileTexts = []
+  for (let index = 0; index < named.length; index += 1) {
+    if (!isVolatileSystemSectionName(named[index].name)) continue
+    volatileTexts.push(sectionTexts[index])
+    remainder = remainder.replace(sectionTexts[index], '')
+  }
+  return { staticText: remainder.trim(), volatileTexts }
 }
 
 function isEmptyTombstone(message) {
@@ -331,11 +330,68 @@ function appendDynamicTextsToTrailingUser(messages, texts) {
   return list
 }
 
+/**
+ * In continuation (prefill) mode the trailing user turn is Tavern's own `[续写请求]`
+ * instruction. Per-turn worldbook / MVU text goes in front of it as a separate
+ * `[动态上下文]` block: appending after the cue would bury the dynamic state inside the
+ * continuation sentence and change what "继续写作" means.
+ */
+function prependDynamicTextsToTrailingUser(messages, texts) {
+  const clean = texts.map(t => str(t).trim()).filter(Boolean)
+  if (clean.length === 0) return messages
+  const block = { type: 'text', text: `${DYNAMIC_CONTEXT_HEADING}\n${clean.join('\n\n')}` }
+  const list = messages.slice()
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const msg = list[i]
+    if (msg && msg.role === 'user' && !isToolResultMessage(msg)) {
+      list[i] = { ...msg, content: [block, ...contentBlocksOf(msg)] }
+      return list
+    }
+  }
+  list.push({ role: 'user', content: [block], source: { kind: 'user' } })
+  return list
+}
+
+function profileRank(name) {
+  if (name === 'tavern') return 0
+  if (name === 'desktop') return 1
+  return 2
+}
+
+/**
+ * Where an installed dsh-agy-link may publish its cordis patch. Real `profiles/*`
+ * directories are scanned, so a renamed or extra profile works without a release; the
+ * historical `tavern` / `desktop` names stay as a fallback and keep ordering stable.
+ */
+function agyPatchCandidates(dshHome) {
+  const profilesDir = join(dshHome, 'profiles')
+  const candidates = []
+  const seen = new Set()
+  let entries = []
+  try {
+    entries = readdirSync(profilesDir, { withFileTypes: true })
+      .filter(entry => entry.isDirectory())
+      .map(entry => entry.name)
+      .sort((left, right) => profileRank(left) - profileRank(right) || left.localeCompare(right))
+  } catch {
+    // No profiles directory yet (fresh install); the fixed names below still apply.
+  }
+  for (const name of entries.concat(['tavern', 'desktop'])) {
+    const filePath = join(profilesDir, name, 'node_modules', 'dsh-agy-link', 'cordis.patch.yml')
+    if (seen.has(filePath)) continue
+    seen.add(filePath)
+    candidates.push(filePath)
+  }
+  return candidates
+}
+
 function readCordisPatchEntries(dshHome) {
-  const candidates = [
-    join(dshHome, 'profiles', 'tavern', 'node_modules', 'dsh-agy-link', 'cordis.patch.yml'),
-    join(dshHome, 'profiles', 'desktop', 'node_modules', 'dsh-agy-link', 'cordis.patch.yml'),
-  ]
+  const candidates = agyPatchCandidates(dshHome)
+  const stamp = candidates.map(filePath => `${filePath}=${stampOf(filePath) ?? 'missing'}`).join('\n')
+  const cacheKey = join(dshHome, 'profiles', '*')
+  const cached = configStampCache.get(cacheKey)
+  if (cached && cached.stamp === stamp) return cached.value
+  let value = { _found: false }
   for (const filePath of candidates) {
     try {
       if (!existsSync(filePath)) continue
@@ -349,12 +405,14 @@ function readCordisPatchEntries(dshHome) {
         if (raw.startsWith('!!js')) continue
         out[key] = raw.replace(/^['"]|['"]$/g, '')
       }
-      return out
+      value = out
+      break
     } catch {
       // Ignore unreadable candidates.
     }
   }
-  return { _found: false }
+  configStampCache.set(cacheKey, { stamp, value })
+  return value
 }
 
 function readCordisRuntimeConfig(ctx) {
@@ -394,7 +452,8 @@ function resolveAgyConfigKey(key, fallback, { overrides, runtime, patch, envValu
 
 export function detectAgyForwardSystemPrompt({ ctx, dshHome, readJson = readJsonFile } = {}) {
   const resolvedHome = resolveDshHome(dshHome)
-  const overrides = readJson(join(resolvedHome, 'agy-link', 'runtime-overrides.json'))
+  const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
+  const overrides = readJson === readJsonFile ? readJsonCached(overridesPath) : readJson(overridesPath)
   const runtime = readCordisRuntimeConfig(ctx)
   const patch = readCordisPatchEntries(resolvedHome)
   return resolveAgyConfigKey('forwardSystemPrompt', false, {
@@ -409,15 +468,13 @@ export function inspectAntigravityConfig({
   ctx,
   dshHome,
   host = 'cli',
-  storyToolGuard = DEFAULT_ANTIGRAVITY_STORY_TOOL_GUARD,
-  isolatedWorkspaceDir = '',
   disableCompaction = true,
   readJson = readJsonFile,
   env = process.env,
 } = {}) {
   const resolvedHome = resolveDshHome(dshHome)
   const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
-  const overrides = readJson(overridesPath)
+  const overrides = readJson === readJsonFile ? readJsonCached(overridesPath) : readJson(overridesPath)
   const runtime = readCordisRuntimeConfig(ctx)
   const patch = readCordisPatchEntries(resolvedHome)
   const installed = Boolean(runtime || patch._found || overrides || existsSync(join(resolvedHome, 'agy-link')))
@@ -441,9 +498,6 @@ export function inspectAntigravityConfig({
     }),
     autoCompactOverride: str(resolveAgyConfigKey('autoCompactOverride', '', {
       overrides, runtime, patch, envValue: env.DSH_AGY_AUTO_COMPACT_OVERRIDE,
-    })).trim(),
-    workspaceRoot: str(resolveAgyConfigKey('workspaceRoot', '', {
-      overrides, runtime, patch, envValue: env.DSH_AGY_WORKSPACE_ROOT,
     })).trim(),
   }
 
@@ -478,17 +532,10 @@ export function inspectAntigravityConfig({
       message: 'dsh-agy-link 尚未关闭 agy 内部自动压缩（建议设 autoCompactOverride=100%，由酒馆统一管理压缩）',
     })
   }
-  if (storyToolGuard === 'isolated-workspace' && isolatedWorkspaceDir && effective.workspaceRoot !== isolatedWorkspaceDir) {
-    warnings.push({
-      code: 'workspaceRoot',
-      message: '隔离空工作目录尚未写入 dsh-agy-link workspaceRoot（可点击一键同步）',
-    })
-  }
 
   return {
     installed,
     host,
-    storyToolGuard: normalizeAntigravityStoryToolGuard(storyToolGuard),
     disableCompaction: disableCompaction !== false,
     effective,
     warnings,
@@ -498,27 +545,20 @@ export function inspectAntigravityConfig({
 
 export function syncAntigravityOverrides({
   dshHome,
-  storyToolGuard = DEFAULT_ANTIGRAVITY_STORY_TOOL_GUARD,
-  isolatedWorkspaceDir = '',
   disableCompaction = true,
   forceRecommended = false,
+  legacyIsolatedWorkspaceDir = '',
 } = {}) {
   const resolvedHome = resolveDshHome(dshHome)
   const overridesPath = join(resolvedHome, 'agy-link', 'runtime-overrides.json')
   const current = readJsonFile(overridesPath) || {}
   const next = { ...current }
-  const mode = normalizeAntigravityStoryToolGuard(storyToolGuard)
 
-  if (isolatedWorkspaceDir) {
-    if (mode === 'isolated-workspace') {
-      ensureIsolatedStoryWorkspace(isolatedWorkspaceDir)
-      const curRoot = str(current.workspaceRoot).trim()
-      if (curRoot === '' || curRoot === isolatedWorkspaceDir || forceRecommended) {
-        next.workspaceRoot = isolatedWorkspaceDir
-      }
-    } else if (str(current.workspaceRoot).trim() === isolatedWorkspaceDir) {
-      next.workspaceRoot = ''
-    }
+  // The retired "pure story" isolation mode used to point agy's workspaceRoot at an empty
+  // directory. Older installs still carry it: release what Tavern itself wrote, and leave a
+  // workspace the player chose by hand untouched.
+  if (legacyIsolatedWorkspaceDir && str(current.workspaceRoot).trim() === legacyIsolatedWorkspaceDir) {
+    next.workspaceRoot = ''
   }
 
   if (disableCompaction) {
@@ -544,44 +584,15 @@ export function syncAntigravityOverrides({
   return { path: overridesPath, changed, overrides: next }
 }
 
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
-function pruneStaleAgySessionBindings(dshHome, rawSessionId, activeGen) {
-  if (!rawSessionId || activeGen <= 0) return 0
-  const sessionsPath = join(resolveDshHome(dshHome), 'agy-link', 'sessions.json')
-  const current = readJsonFile(sessionsPath)
-  if (!current) return 0
-  const genRe = new RegExp(`^${escapeRegExp(rawSessionId)}:agy-g(\\d+)(?::|$)`)
-  let removed = 0
-  const next = {}
-  for (const [key, value] of Object.entries(current)) {
-    const m = genRe.exec(key)
-    const isOldGen = m !== null && Number(m[1]) < activeGen
-    const isBaseBinding = key === rawSessionId || (key.startsWith(`${rawSessionId}:`) && m === null)
-    if (isOldGen || isBaseBinding) {
-      removed += 1
-      continue
-    }
-    next[key] = value
-  }
-  if (removed > 0) {
-    try {
-      writeJsonAtomicSync(sessionsPath, next)
-    } catch {
-      return 0
-    }
-  }
-  return removed
-}
-
 function hydrateLineageMap(lineageFile) {
   const sessions = new Map()
-  if (!lineageFile) return sessions
+  const empty = { sessions, seq: 0 }
+  if (!lineageFile) return empty
   const saved = readJsonFile(lineageFile)
-  const records = saved && saved.sessions && typeof saved.sessions === 'object' ? saved.sessions : null
-  if (!records) return sessions
+  if (!saved) return empty
+  const seq = Number.isSafeInteger(saved.seq) && saved.seq > 0 ? saved.seq : 0
+  const records = saved.sessions && typeof saved.sessions === 'object' ? saved.sessions : null
+  if (!records) return { sessions, seq }
   for (const [key, entry] of Object.entries(records)) {
     if (!entry || typeof entry !== 'object') continue
     const gen = Number.isInteger(entry.gen) && entry.gen >= 0 ? entry.gen : 0
@@ -589,21 +600,24 @@ function hydrateLineageMap(lineageFile) {
       ? entry.historyHashes.filter(h => typeof h === 'string')
       : []
     const lastSystemHash = typeof entry.lastSystemHash === 'string' ? entry.lastSystemHash : undefined
-    sessions.set(key, { gen, historyHashes, lastSystemHash })
+    const lineageId = typeof entry.lineageId === 'string' && entry.lineageId !== '' ? entry.lineageId : undefined
+    sessions.set(key, { gen, historyHashes, lastSystemHash, lineageId, explicitLineage: entry.explicitLineage === true })
   }
-  return sessions
+  return { sessions, seq }
 }
 
-function serializeLineageMap(sessions) {
+function serializeLineageMap(state) {
   const out = {}
-  for (const [key, entry] of sessions.entries()) {
+  for (const [key, entry] of state.sessions.entries()) {
     out[key] = {
       gen: entry.gen,
       historyHashes: entry.historyHashes,
       ...(entry.lastSystemHash ? { lastSystemHash: entry.lastSystemHash } : {}),
+      ...(entry.lineageId ? { lineageId: entry.lineageId } : {}),
+      ...(entry.explicitLineage ? { explicitLineage: true } : {}),
     }
   }
-  return { version: 1, updatedAt: Date.now(), sessions: out }
+  return { version: 2, updatedAt: Date.now(), seq: state.seq, sessions: out }
 }
 
 export function createAntigravityAdapterState({
@@ -611,9 +625,14 @@ export function createAntigravityAdapterState({
   lineageFile = '',
   dshHome = '',
 } = {}) {
-  const sessions = hydrateLineageMap(lineageFile)
+  const hydrated = hydrateLineageMap(lineageFile)
   return {
-    sessions,
+    sessions: hydrated.sessions,
+    seq: hydrated.seq,
+    // Sessions whose lineage entry fell out of the LRU map. A re-created entry must not fall
+    // back to generation 0 and silently reuse a dsh-agy-link conversation that already
+    // advanced past it, so those entries get an explicit lineage id instead.
+    evicted: new Set(),
     lineageFile: str(lineageFile),
     dshHome: str(dshHome),
     isForwardSystemPromptEnabled: typeof isForwardSystemPromptEnabled === 'function'
@@ -625,10 +644,16 @@ export function createAntigravityAdapterState({
 function persistLineageState(state) {
   if (!state?.lineageFile) return
   try {
-    writeJsonAtomicSync(state.lineageFile, serializeLineageMap(state.sessions))
+    writeJsonAtomicSync(state.lineageFile, serializeLineageMap(state))
   } catch {
     // Persistence is best-effort; never interrupt a live model request.
   }
+}
+
+function mintLineageId(state, gen) {
+  const nextSeq = Number.isSafeInteger(state.seq) ? state.seq + 1 : 1
+  state.seq = nextSeq
+  return `g${gen}-${nextSeq}`
 }
 
 function rememberSession(state, key, entry) {
@@ -639,6 +664,10 @@ function rememberSession(state, key, entry) {
     const oldest = sessions.keys().next().value
     if (oldest === undefined) break
     sessions.delete(oldest)
+    if (state.evicted instanceof Set) {
+      state.evicted.add(oldest)
+      if (state.evicted.size > 4096) state.evicted.clear()
+    }
   }
   persistLineageState(state)
 }
@@ -653,7 +682,7 @@ function appendContinuationUserMessage(messages) {
       role: 'user',
       content: [{
         type: 'text',
-        text: `[续写请求]${snippet} 请直接紧接上一条助手回复的末尾继续写作，不要重复已有文本，也不要重新回答之前的用户输入。`,
+        text: `${CONTINUATION_LABEL}${snippet} 请直接紧接上一条助手回复的末尾继续写作，不要重复已有文本，也不要重新回答之前的用户输入。`,
       }],
       source: { kind: 'user' },
     },
@@ -662,24 +691,23 @@ function appendContinuationUserMessage(messages) {
 
 /**
  * Adapt a DSHT model request for the `antigravity` (`dsh-agy-link`) provider:
- * 1. Rewrite DSHT / game compaction (`purpose: 'compaction'`) to custom auxiliary
- *    `purpose: 'tavern-compaction'` so dsh-agy-link skips its English coding summarizer
- *    and preserves DSHT's Chinese compaction contract and reasoning effort.
- * 2. Separate static vs volatile `role: 'system'` sections: keep static persona/rules in
- *    `options.system` (preventing per-turn macro churn from re-injecting System instructions),
- *    and move volatile per-turn sections into the turn's merged user message.
- * 3. Drop empty tombstones and fold trailing `plugin:dsh-tavern` dynamic context blocks into a
+ * 1. Separate static vs volatile `role: 'system'` sections: keep static persona/rules in
+ *    `options.system` (so per-turn macro churn never re-injects System instructions), and move
+ *    volatile per-turn sections into the turn's user message. Mixed section metadata is split
+ *    per section text instead of moving the whole message.
+ * 2. Drop empty tombstones and fold trailing `plugin:dsh-tavern` dynamic context blocks into a
  *    single `source: { kind: 'user' }` turn message so dsh-agy-link never strips them as synthetic
  *    noise and `lastMessageCount` stays monotonic.
- * 4. Apply pure-story tool guard (`isolated-workspace` / `soft-sandbox` / `deny-settings`) when
- *    no host tools are declared (`tools: []` or omitted).
- * 5. Append a continuation cue when the prompt ends with an assistant message (continue/prefill)
- *    so dsh-agy-link never falls back to repeating the previous user input.
- * 6. Persist per-session committed history hashes (`0..lastAssistantIdx`) so normal turns and
- *    tool loops reuse the same `sessionId` (preserving implicit prompt caching), while edits,
- *    deletions, opening switches, regenerations, rollbacks, and compactions bump `<id>:agy-g<N>`
- *    and prune older stale keys from `sessions.json`.
- * 7. Fall back to prepending changed system instructions once per lineage when `dsh-agy-link`
+ * 3. Append a continuation cue when the prompt ends with an assistant message (continue/prefill)
+ *    with per-turn context placed as a `[动态上下文]` prefix in front of the `[续写请求]` cue, so
+ *    the cue stays the last thing the model reads.
+ * 4. Hand the protocol switches to dsh-agy-link instead of rewriting DSHT's own fields:
+ *    `options.sessionId` always stays the real DSH session id, and a bump of the prompt lineage
+ *    travels as `agySessionLineage`. Game turns ask for `agyDisableCompactionDetection` (no 8%
+ *    `lastSurfaceChars` heuristic misfire) and `agyInlineContextOnly` (no `.md` pointer drops);
+ *    Tavern compaction keeps `purpose: 'compaction'` plus `agyPreserveCompactionPrompt` so
+ *    dsh-agy-link runs DSHT's Chinese summary contract over an inlined flat context.
+ * 5. Fall back to prepending changed system instructions once per lineage when `dsh-agy-link`
  *    has `forwardSystemPrompt` disabled.
  */
 export function projectAntigravityRequest(
@@ -689,9 +717,8 @@ export function projectAntigravityRequest(
     ctx,
     dshHome,
     isTavernGame = false,
-    storyToolGuard = DEFAULT_ANTIGRAVITY_STORY_TOOL_GUARD,
+    isBackgroundAgent = false,
     disableCompaction = true,
-    isolatedWorkspaceDir = '',
   } = {},
 ) {
   if (!options || typeof options !== 'object' || options.provider !== ANTIGRAVITY_PROVIDER_ID) {
@@ -700,13 +727,7 @@ export function projectAntigravityRequest(
 
   const resolvedHome = resolveDshHome(dshHome || state?.dshHome)
   const rawSessionId = str(options.sessionId)
-  let purpose = options.purpose
-  if (
-    purpose === 'compaction'
-    && (rawSessionId.startsWith('tavern-compaction') || (isTavernGame && disableCompaction !== false))
-  ) {
-    purpose = 'tavern-compaction'
-  }
+  const purpose = options.purpose
 
   // 1) Collect role:'system' messages, separating static persona/rules from volatile sections.
   const sourceMessages = Array.isArray(options.messages) ? options.messages : []
@@ -717,13 +738,9 @@ export function projectAntigravityRequest(
     if (!message || typeof message !== 'object') continue
     if (message.role === 'system') {
       if (message.source?.reset === true) staticSystemParts.length = 0
-      const text = extractText(message).trim()
-      if (text === '') continue
-      if (isVolatileSystemMessage(message)) {
-        volatileDynamicTexts.push(text)
-      } else {
-        staticSystemParts.push(text)
-      }
+      const split = splitSystemMessageText(message)
+      if (split.staticText !== '') staticSystemParts.push(split.staticText)
+      for (const text of split.volatileTexts) volatileDynamicTexts.push(text)
       continue
     }
     if (isEmptyTombstone(message)) continue
@@ -741,28 +758,7 @@ export function projectAntigravityRequest(
     effectiveSystem = foldedMessageSystem || rawSystem
   }
 
-  // 2) Pure-story tool guard (only when no tools are exposed to the model).
-  const isPureStoryTurn = purpose === undefined
-    && (!Array.isArray(options.tools) || options.tools.length === 0)
-  const guardMode = normalizeAntigravityStoryToolGuard(storyToolGuard)
-  let agySettingsOverride
-  let agySandboxOverride
-  if (isPureStoryTurn && isTavernGame) {
-    if (!effectiveSystem.includes('【纯故事模式约束】')) {
-      effectiveSystem = effectiveSystem
-        ? `${effectiveSystem}\n\n${STORY_SOFT_TOOL_CONSTRAINT}`
-        : STORY_SOFT_TOOL_CONSTRAINT
-    }
-    if (guardMode === 'deny-settings') {
-      agySettingsOverride = STORY_DENY_ALL_TOOLS_SETTINGS
-    } else if (guardMode === 'soft-sandbox') {
-      agySandboxOverride = true
-    } else if (guardMode === 'isolated-workspace' && isolatedWorkspaceDir) {
-      ensureIsolatedStoryWorkspace(isolatedWorkspaceDir)
-    }
-  }
-
-  // 3) Merge consecutive user messages whenever a dsh-tavern dynamic block is part of the run,
+  // 2) Merge consecutive user messages whenever a dsh-tavern dynamic block is part of the run,
   //    and normalize standalone dsh-tavern user blocks to source:{kind:'user'}.
   let normalizedMessages = []
   let idx = 0
@@ -787,23 +783,21 @@ export function projectAntigravityRequest(
     idx = end
   }
 
-  // 4) Handle trailing assistant message (continue / prefill) before volatile merge & lineage.
-  if (
-    purpose === undefined
+  // 3) Handle trailing assistant message (continue / prefill) before volatile merge & lineage.
+  const isContinuation = purpose === undefined
     && normalizedMessages.length > 0
     && normalizedMessages[normalizedMessages.length - 1]?.role === 'assistant'
     && !hasToolCallBlocks(normalizedMessages[normalizedMessages.length - 1])
-  ) {
+  if (isContinuation) {
     normalizedMessages = appendContinuationUserMessage(normalizedMessages)
-  }
-
-  if (volatileDynamicTexts.length > 0) {
+    normalizedMessages = prependDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
+  } else if (volatileDynamicTexts.length > 0) {
     normalizedMessages = appendDynamicTextsToTrailingUser(normalizedMessages, volatileDynamicTexts)
   }
 
-  // 5) Persistent lineage tracking for main foreground chat sessions (purpose === undefined).
-  let effectiveSessionId = options.sessionId
+  // 4) Persistent lineage tracking for main foreground chat sessions (purpose === undefined).
   let lineageEntry = null
+  let agySessionLineage
   if (purpose === undefined && rawSessionId !== '' && state && state.sessions instanceof Map) {
     let lastAssistantIdx = -1
     for (let i = normalizedMessages.length - 1; i >= 0; i -= 1) {
@@ -824,27 +818,40 @@ export function projectAntigravityRequest(
         historyHashes.push(hashMessage(normalizedMessages[i]))
       }
       if (!existing) {
-        lineageEntry = { gen: 0, historyHashes, lastSystemHash: undefined }
+        const afterEviction = state.evicted instanceof Set && state.evicted.has(rawSessionId)
+        lineageEntry = {
+          gen: 0,
+          historyHashes,
+          lastSystemHash: undefined,
+          lineageId: mintLineageId(state, 0),
+          explicitLineage: afterEviction,
+        }
       } else if (isMonotonicExtension(existing.historyHashes, historyHashes)) {
         lineageEntry = {
           gen: existing.gen,
           historyHashes,
           lastSystemHash: existing.lastSystemHash,
+          lineageId: existing.lineageId || mintLineageId(state, existing.gen),
+          explicitLineage: existing.explicitLineage === true,
         }
       } else {
+        const gen = existing.gen + 1
         lineageEntry = {
-          gen: existing.gen + 1,
+          gen,
           historyHashes,
           lastSystemHash: undefined,
+          lineageId: mintLineageId(state, gen),
+          explicitLineage: true,
         }
-        pruneStaleAgySessionBindings(resolvedHome, rawSessionId, lineageEntry.gen)
       }
       rememberSession(state, rawSessionId, lineageEntry)
     }
-    effectiveSessionId = lineageEntry.gen > 0 ? `${rawSessionId}:agy-g${lineageEntry.gen}` : rawSessionId
+    if (lineageEntry.lineageId && (lineageEntry.gen > 0 || lineageEntry.explicitLineage)) {
+      agySessionLineage = lineageEntry.lineageId
+    }
   }
 
-  // 6) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
+  // 5) Fallback system forwarding when dsh-agy-link has forwardSystemPrompt disabled.
   let finalMessages = normalizedMessages
   const forwardSystemPrompt = state?.isForwardSystemPromptEnabled
     ? Boolean(state.isForwardSystemPromptEnabled({ ctx, dshHome: resolvedHome }))
@@ -861,13 +868,25 @@ export function projectAntigravityRequest(
     }
   }
 
+  // 6) Protocol switches for dsh-agy-link. Tavern compaction keeps the host's `compaction`
+  //    purpose and asks dsh-agy-link to keep DSHT's Chinese summary prompt over a flat,
+  //    inlined context; a game turn also disables the heuristic auto-compaction misfire.
+  let agyScope = null
+  if (purpose === 'compaction' && (rawSessionId.startsWith('tavern-compaction') || (isTavernGame && !isBackgroundAgent))) {
+    agyScope = { agyPreserveCompactionPrompt: true, agyInlineContextOnly: true }
+  } else if (isTavernGame && (purpose === undefined || purpose === 'chat')) {
+    agyScope = {
+      agyDisableCompactionDetection: disableCompaction !== false,
+      agyInlineContextOnly: true,
+    }
+  }
+
   const nextOptions = {
     ...options,
     messages: finalMessages,
     ...(purpose !== undefined ? { purpose } : {}),
-    ...(effectiveSessionId !== undefined ? { sessionId: effectiveSessionId } : {}),
-    ...(agySettingsOverride !== undefined ? { agySettings: agySettingsOverride } : {}),
-    ...(agySandboxOverride !== undefined ? { agySandbox: agySandboxOverride } : {}),
+    ...(agyScope || {}),
+    ...(agySessionLineage ? { agySessionLineage } : {}),
   }
   if (effectiveSystem !== '') {
     nextOptions.system = effectiveSystem
