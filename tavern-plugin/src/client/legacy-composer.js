@@ -437,3 +437,42 @@ function createTavernComposerWindow(frame, host = frame.parent) {
   }
   return windowView(frame);
 }
+
+// Dynamic `import(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))`
+// executes a fresh ES module outside the lexical window/parent shadow injected by
+// loadTavernHelperModule. Keep the original Blob untouched (size/bytes/hash), and
+// inject the same lexical shadow on the object URL created for JS string Blobs.
+function installTavernModuleBlobScope(frame) {
+  if (!frame || frame.__dshTavernModuleBlobScopeInstalled) return;
+  const NativeBlob = frame.Blob;
+  const Url = frame.URL;
+  if (typeof NativeBlob !== 'function' || !Url || typeof Url.createObjectURL !== 'function') return;
+  frame.__dshTavernModuleBlobScopeInstalled = true;
+  const sources = new WeakMap();
+  const JS_MIME = /^(?:text|application)\/(?:x-)?(?:java|ecma)script(?:\s*;|$)/i;
+  const TOP_REDECL = /^\s*(?:const|let|var|function|class)\s+(?:window|parent|top|self)\b/m;
+  const PREFIX = 'const window = globalThis.__dshTavernComposerWindow || globalThis, parent = window.parent, top = window.top, self = window;\n';
+  class TrackedBlob extends NativeBlob {
+    constructor(parts, options) {
+      super(parts, options);
+      const type = String(options && options.type || this.type || '');
+      if (JS_MIME.test(type) && Array.isArray(parts) && parts.length > 0 && parts.every(part => typeof part === 'string')) {
+        sources.set(this, { parts: parts.slice(), type });
+      }
+    }
+  }
+  frame.Blob = TrackedBlob;
+  const nativeCreateObjectURL = Url.createObjectURL.bind(Url);
+  Url.createObjectURL = function (object) {
+    const entry = object && sources.get(object);
+    if (entry && frame.__dshTavernComposerWindow) {
+      const parts = entry.parts.slice();
+      if (parts[0] && parts[0].charCodeAt(0) === 0xFEFF) parts[0] = parts[0].slice(1);
+      const joined = parts.join('');
+      if (!joined.includes('__dshTavernComposerWindow') && !TOP_REDECL.test(joined)) {
+        return nativeCreateObjectURL(new NativeBlob([PREFIX, ...parts], { type: entry.type }));
+      }
+    }
+    return nativeCreateObjectURL(object);
+  };
+}

@@ -3433,7 +3433,7 @@
   "helperHistory.fa731356": "历史消息版本不匹配",
   "helperHost.22a90a24": "宿主接口不可替换：{p0}",
   "helperHost.405502a7": "宿主 jQuery 加载失败",
-  "helperHost.4c1e0a74": "const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error(\"人物卡脚本已关闭\");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade={p0};const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener(\"pagehide\",releaseHostFacade,{once:true});window.addEventListener(\"unload\",releaseHostFacade,{once:true});\n",
+  "helperHost.4c1e0a74": "const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error(\"人物卡脚本已关闭\");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade={p0};const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);const deferReleaseHostFacade=()=>{Promise.resolve().then(releaseHostFacade);};window.addEventListener(\"pagehide\",deferReleaseHostFacade,{once:true});window.addEventListener(\"unload\",deferReleaseHostFacade,{once:true});\n",
   "helperHost.ad61f9f3": "宿主 jQuery 加载超时",
   "helperHost.b3ca5c70": "宿主 jQuery 未初始化",
   "helperHost.eecbb4a2": "自定义排序",

@@ -3433,7 +3433,7 @@
   "helperHistory.fa731356": "History message version mismatch",
   "helperHost.22a90a24": "Host interface cannot be replaced: {p0}",
   "helperHost.405502a7": "Failed to load host jQuery",
-  "helperHost.4c1e0a74": "const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error(\"Character Card script closed\");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade={p0};const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener(\"pagehide\",releaseHostFacade,{once:true});window.addEventListener(\"unload\",releaseHostFacade,{once:true});\n",
+  "helperHost.4c1e0a74": "const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error(\"Character Card script closed\");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade={p0};const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);const deferReleaseHostFacade=()=>{Promise.resolve().then(releaseHostFacade);};window.addEventListener(\"pagehide\",deferReleaseHostFacade,{once:true});window.addEventListener(\"unload\",deferReleaseHostFacade,{once:true});\n",
   "helperHost.ad61f9f3": "Host jQuery load timed out",
   "helperHost.b3ca5c70": "Host jQuery is not initialized",
   "helperHost.eecbb4a2": "Custom sort",

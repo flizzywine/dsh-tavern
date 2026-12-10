@@ -393,10 +393,11 @@
                 }) : null;
                 frame.__dshTavernHostArtifacts = artifacts;
             }
-            function releaseDocument() {
+            function releaseDocument(beforeHostRelease) {
                 const scope = jqueryScope;
                 const releaseHandlers = scope ? (() => releaseTavernHostJQueryHandlers(hostWindow, frame.contentWindow, scope)) : undefined;
-                const releases = [releaseHandlers, artifacts?.dispose, releaseHostFacade, releaseStorage];
+                const hostRelease = releaseHostFacade;
+                const releases = [releaseHandlers, artifacts?.dispose, beforeHostRelease, hostRelease, releaseStorage];
                 artifacts = releaseHostFacade = releaseStorage = undefined;
                 jqueryScope = null;
                 for (const release of releases) {
@@ -427,8 +428,7 @@
                 dispose() {
                     if (disposed) return;
                     disposed = true;
-                    releaseDocument();
-                    frame.remove();
+                    releaseDocument(() => frame.remove());
                 }
             };
         }
@@ -529,9 +529,9 @@
 				+ 'const token=' + (deferred ? 'window.__dshTavernHelperDocumentToken' : JSON.stringify(metadata.token)) + ';\n'
                 + (input?.trustedCardMode === true || input?.previewScope === true ? '' : '(' + installTavernEmbeddedImages.toString() + ')(token,' + JSON.stringify(TAVERN_EMBEDDED_IMAGE_PATH.source) + ');\n')
 				+ 'try{'
-				+ (input && input.trustedCardMode ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.4c1e0a74", { p0: installTavernTrustedHostFacade.toString() }) : ('const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);window.addEventListener("pagehide",releaseHostFacade,{once:true});window.addEventListener("unload",releaseHostFacade,{once:true});\n')) : '')
+				+ (input && input.trustedCardMode ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("helperHost.4c1e0a74", { p0: installTavernTrustedHostFacade.toString() }) : ('const frame=window.frameElement,artifacts=frame.__dshTavernHostArtifacts;await frame.__dshTavernPrepareTrustedHost();if(window.frameElement!==frame||frame.__dshTavernHostArtifacts!==artifacts)throw new Error("人物卡脚本已关闭");window.$=window.jQuery=artifacts?artifacts.bindJQuery(window.parent.jQuery):window.parent.jQuery;const installHostFacade=' + installTavernTrustedHostFacade.toString() + ';const releaseHostFacade=installHostFacade(window.parent,window);frame.__dshTavernRegisterTrustedHost?.(window,releaseHostFacade);const deferReleaseHostFacade=()=>{Promise.resolve().then(releaseHostFacade);};window.addEventListener("pagehide",deferReleaseHostFacade,{once:true});window.addEventListener("unload",deferReleaseHostFacade,{once:true});\n')) : '')
 				+ 'const installComposer=' + installLegacyTavernComposer.toString() + ';await installComposer();\n'
-                + (input && input.trustedCardMode ? 'window.__dshTavernComposerWindow=(' + createTavernComposerWindow.toString() + ')(window);if(window.jQuery){window.$=window.jQuery=window.__dshTavernComposerWindow.jQuery;}\n' : '')
+                + (input && input.trustedCardMode ? 'window.__dshTavernComposerWindow=(' + createTavernComposerWindow.toString() + ')(window);(' + installTavernModuleBlobScope.toString() + ')(window);if(window.jQuery){window.$=window.jQuery=window.__dshTavernComposerWindow.jQuery;}\n' : '')
                 + 'const installNodeCompatibility=' + installTavernNodeCompatibility.toString() + ';installNodeCompatibility(window);\n'
 				+ 'for(const script of scripts){window.__dshTavernHelperSetCurrentScript(script.id);try{'
 				+ 'if(script.system==="official-mvu"&&script.assetUrl){const loader=createMvuLoader({fetch:window.fetch.bind(window),evaluate:source=>loadModule(source,script.id,false,installComposer),onDiagnostic(diagnostic){parent.postMessage({type:"dsh-tavern-mvu-load-diagnostic",token,diagnostic},"*");},onState(state){parent.postMessage({type:"dsh-tavern-mvu-load-state",token,state},"*");}});'

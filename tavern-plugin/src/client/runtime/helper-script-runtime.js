@@ -859,7 +859,7 @@
 					if (data.error) {
 						pending.finishing = true;
 						settleWritesThenFinish();
-					} else if (eventId.indexOf(mvuWorkEventPrefix) === 0) {
+					} else if (eventId.indexOf(mvuWorkEventPrefix) === 0 || pending.name === "CHAT_CHANGED") {
 						armDeferredClose();
 					} else {
 						pending.finishing = true;
