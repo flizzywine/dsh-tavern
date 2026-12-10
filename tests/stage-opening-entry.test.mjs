@@ -33,7 +33,7 @@ async function render(pages, enabled = true, {leases = null, view = 'OpeningEntr
   const navigation = {galStageAvailable: signal(true), galActive: active, galMenuRequest: {request() {}}, galEscapeLock() {}, galEnter: id => active.set(id),
     galCoverChat() {}, galUncover() {}, galLeave() {}, galLeaveNow() {}}
   const views = createStageViews({React, ReactDOM, window, document, navigation, GalStage: () => null, Icon: () => null, useGalEntryLoader: () => 'ready',
-    useBubbles: () => ({cardPath: 'card', config: {enabled}}), usePages: () => pages, leases})
+    useBubbles: () => ({cardPath: 'card', config: {enabled: enabled !== false, stage: {enabled: enabled === true}}}), usePages: () => pages, leases})
   const root = createRoot(document.getElementById('app'))
   await act(async () => root.render(React.createElement(views[view], {sessionId: 's'})))
   return {document, active, close() { views.dispose(); act(() => root.unmount()); window.close(); Object.assign(globalThis, {window: before.window, document: before.document, IS_REACT_ACT_ENVIRONMENT: before.act}) }}
@@ -48,11 +48,12 @@ test('no bar without a stage-enter page, while the pages read, or with the stage
 })
 
 // 舞台借用: a game played on the stage stays on it while the player steps out to the chat, instead of falling back to its page.
-test('the stage stays the lease consumer of a game it can show, open or not; with the stage off for the card it does not', async () => {
-  for (const enabled of [true, false]) {
+// Only 舞台模式 in effect lends it: 对话气泡 alone ('bubbles', 舞台模式 本卡关闭) or the stage off leaves the game its page (需要舞台).
+test('the stage stays the lease consumer of a game it can show, open or not; with 舞台模式 or the stage off for the card it does not', async () => {
+  for (const enabled of [true, 'bubbles', false]) {
     const leases = hostLeases()
     const view = await render(null, enabled, {leases, view: 'Host'})
-    try { assert.equal(leases.attached('s'), enabled) } finally { view.close() }
+    try { assert.equal(leases.attached('s'), enabled === true, String(enabled)) } finally { view.close() }
     assert.equal(leases.attached('s'), false, 'unmounting the stage host lets the game have its page view back')
   }
 })
