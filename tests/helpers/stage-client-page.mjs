@@ -2,15 +2,21 @@
 // starts it: the module's default export is a cordis plugin; apply(ctx) asks ctx for `tavernStageFrontend` and
 // runs host.registrations with its navigation and view factories (gal-stage.js bindStageViews); with views up it starts the
 // sessions from host.sessionInputs() (stage-session-binding.js stageSessionInputs). Harnesses supply the core names
-// the stage reads as offline stubs instead of concatenating stage sources.
+// the stage reads as offline stubs; tests injecting seams use the same assembly before minification.
 import {readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
+import {resolve} from 'node:path'
+import {assembleStageClientSource} from '../../tavern-plugin/packages/dsh-tavern-stage/build.mjs'
 import {stageClientModuleAsScript} from '../../tavern-plugin/packages/dsh-tavern-stage/lib/client-assets.js'
 
 const tavern = new URL('../../tavern-plugin/', import.meta.url)
+const stageClientFile = fileURLToPath(new URL('packages/dsh-tavern-stage/lib/client.js', tavern))
+const stageClientSource = await assembleStageClientSource()
 // (a Node-only export line, unguarded in emotion-identity.cjs, is dropped: the page has no module)
 const source = file => readFileSync(new URL(file, tavern), 'utf8').replace(/^'use strict';/m, '').replace(/^module\.exports = [^\n]*$/m, '')
   .replace(/^\/\/ @include ([\w.-]+)$/m, (_, name) => source('src/client/' + name))
-let cachedClient = null, cachedOptions = null
+let cachedOptions = null
+const cachedClients = new Map()
 
 // The core's shared pure sources the bindStageViews options carry (real code, not stubs), evaluated in one scope.
 const HOST_SOURCES = ['shared/color-math.cjs', 'packages/dsh-presentation-protocol/src/figure-scale.cjs',
@@ -188,28 +194,24 @@ export function stageHostScript() {
 
 // Page script: defines window.stageClient = {plugin, start(host) -> {views, navigation, stop, errors}}.
 // Needs window.React / window.ReactDOM (or `modules` from browser-react.mjs) when views are created.
-// seams: [from, to] replacements in the built module text (each asserted present), for a check that holds a stage state.
+// String seams run on the source assembly; regex seams can also target a supplied build.
 export function stageClientPageScript(seams = [], stageBuild) {
-  // The module text as a strict function body (its top-level names stay out of the page), completing with the plugin.
-  if (!cachedClient) {
-    const text = stageClientModuleAsScript(readFileSync(new URL('packages/dsh-tavern-stage/lib/client.js', tavern), 'utf8').replace(/\r\n/g, '\n'))
-    const at = text.lastIndexOf('stageClientPlugin;')
-    const themeFamilies = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', tavern), 'utf8').replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
-    const assetPackViews = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs', tavern), 'utf8').replace(/\bexport\s*\{createStageAssetPackViews\};\s*$/, '\nreturn createStageAssetPackViews;')
-    const preload = 'window.__dshStageThemeFamilies=' + themeFamilies + ';window.__dshStageAssetPackViews=(()=>{"use strict";\n' + assetPackViews + '\n})();'
-    cachedClient = '(()=>{' + preload + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
-  }
-  let client = cachedClient
-  if (stageBuild) {
-    const text = stageClientModuleAsScript(readFileSync(stageBuild, 'utf8').replace(/\r\n/g, '\n'))
+  const file = stageBuild ? resolve(stageBuild) : stageClientFile
+  const useSource = file === stageClientFile && seams.some(([from]) => typeof from === 'string')
+  const key = useSource ? 'source' : file
+  let client = cachedClients.get(key)
+  if (!client) {
+    const text = stageClientModuleAsScript(useSource ? stageClientSource : readFileSync(file, 'utf8').replace(/\r\n/g, '\n'))
     const at = text.lastIndexOf('stageClientPlugin;')
     const themeFamilies = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-theme-families.mjs', tavern), 'utf8').replace(/^[\s\S]*?export const STAGE_THEME_PARTS = /, '').replace(/;\s*$/, '')
     const assetPackViews = readFileSync(new URL('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs', tavern), 'utf8').replace(/\bexport\s*\{createStageAssetPackViews\};\s*$/, '\nreturn createStageAssetPackViews;')
     const preload = 'window.__dshStageThemeFamilies=' + themeFamilies + ';window.__dshStageAssetPackViews=(()=>{"use strict";\n' + assetPackViews + '\n})();'
     client = '(()=>{' + preload + text.slice(0, at) + 'return stageClientPlugin;' + text.slice(at + 'stageClientPlugin;'.length) + '\n})()'
+    if (file === stageClientFile) cachedClients.set(key, client)
   }
   for (const [from, to] of seams) {
-    if (!client.includes(from)) throw new Error('stage client seam moved: ' + from.slice(0, 80))
+    const found = typeof from === 'string' ? client.includes(from) : from.test(client)
+    if (!found) throw new Error('stage client seam moved: ' + String(from).slice(0, 80))
     client = client.replace(from, () => to)
   }
   return `window.stageClient=(()=>{const plugin=${client};
