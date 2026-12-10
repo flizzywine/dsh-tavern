@@ -113,6 +113,8 @@ test('game history includes all committed lines; story borrows still show only t
       const review={key:'match-1',rows:[{id:'role-1',name:'小夜',text:'身份：狼人'},{id:'L1'},{id:'private-1',name:'小夜',text:'选择了空守'},{id:'L2'},{id:'L3'}]}
       await render(true,review)
       assert.equal(toggle().getAttribute('aria-pressed'),'true')
+      assert.equal(toggle().getAttribute('aria-label'),'隐藏信息')
+      assert.equal(toggle().querySelector('svg').getAttribute('aria-hidden'),'true')
       assert.equal([...host.querySelectorAll('.fork-gal-backlog-row')].filter(row=>row.textContent.includes('我先说。')).length,1)
       assert.match(host.textContent,/身份：狼人.*我先说。.*选择了空守.*谁在说话？/)
       const secret=[...host.querySelectorAll('.fork-gal-backlog-row')].find(row=>row.textContent.includes('空守'))
