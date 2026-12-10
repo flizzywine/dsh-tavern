@@ -19,8 +19,61 @@ registerMemoryTrimmer('legacy-template-display-repair', () => {
   cacheBytes = 0
 })
 const damage = /<(?:pre|code|p|br)(?:\s[^>]*|)>/i
+const LEADING_STYLE_BLOCKS_RE = /^((?:\s*<style\b[^>]*>[\s\S]*?<\/style\s*>)+)\s*/i
+const OPENING_TAG_RE = /^<([a-z][\w:-]*)\b([^>]*)>/i
+
 export function mayHaveLegacyTemplateDamage(display) {
   return typeof display?.html === 'string' && /<(?:script|style)\b/i.test(display.html) && /<pre>\s*<code>/i.test(display.html)
+}
+
+/**
+ * st-prompt-template's escapePreContent parses message HTML via
+ * DOMParser.parseFromString(html, 'text/html') and returns doc.body.innerHTML.
+ * Per HTML5 parsing rules, leading <style> blocks are hoisted into doc.head and
+ * silently dropped from doc.body.innerHTML.
+ */
+export function mayHaveDroppedLeadingStyle(display, regexScripts = [], sourceText = '') {
+  if (typeof display?.html !== 'string' || /^\s*<style\b/i.test(display.html)) return false
+  if (/^\s*<style\b/i.test(String(sourceText || ''))) return true
+  if (!Array.isArray(regexScripts)) return false
+  return regexScripts.some(rule => /^\s*<style\b/i.test(String(rule?.replaceString || '')))
+}
+
+function sameRootElement(candidateTail, displayHtml) {
+  const expected = OPENING_TAG_RE.exec(candidateTail.trimStart())
+  const actual = OPENING_TAG_RE.exec(displayHtml.trimStart())
+  if (!expected || !actual) return false
+  if (expected[1].toLowerCase() !== actual[1].toLowerCase()) return false
+  const expectedId = /\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/i.exec(expected[2])
+  if (expectedId) {
+    const id = expectedId[1] || expectedId[2] || expectedId[3]
+    const actualId = /\bid\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))/i.exec(actual[2])
+    return Boolean(actualId && (actualId[1] || actualId[2] || actualId[3]) === id)
+  }
+  return expected[0] === actual[0]
+}
+
+export function restoreDroppedLeadingStyles(display, candidate) {
+  if (typeof display?.html !== 'string' || /^\s*<style\b/i.test(display.html)) return display
+  const firstHtml = Array.isArray(candidate?.displayParts)
+    ? candidate.displayParts.find(part => part?.kind === 'html' && typeof part.content === 'string')
+    : null
+  if (!firstHtml) return display
+  const match = LEADING_STYLE_BLOCKS_RE.exec(firstHtml.content)
+  if (!match) return display
+  const stylePrefix = match[1]
+  if (/<%|&(?:amp;)*lt;%/.test(stylePrefix)) return display
+  const tail = firstHtml.content.slice(match[0].length)
+  if (!sameRootElement(tail, display.html)) return display
+  // Avoid duplicating if the style content is already present later in the HTML.
+  const firstStyleBody = stylePrefix.replace(/^[\s\S]*?<style\b[^>]*>/i, '').replace(/<\/style\s*>[\s\S]*$/i, '').trim()
+  if (firstStyleBody && display.html.includes(firstStyleBody)) return display
+  const prefix = stylePrefix + '\n'
+  const result = { ...display, html: prefix + display.html }
+  if (Array.isArray(display.parts) && display.parts.length > 0 && display.parts[0]?.kind === 'html' && typeof display.parts[0].content === 'string') {
+    result.parts = display.parts.map((part, index) => index === 0 ? { ...part, content: prefix + part.content } : part)
+  }
+  return result
 }
 function validScript(text) { try { new Script(text); return true } catch { return false } }
 function getAttr(node, name) {
