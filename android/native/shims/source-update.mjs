@@ -339,7 +339,7 @@ async function install(root) {
   const preload = process.env.DSH_ANDROID_PRELOAD ?? path.join(HERE, 'preload.cjs')
   const nodeOptions = [process.env.NODE_OPTIONS, preload && await exists(preload) ? `--require ${preload}` : ''].filter(Boolean).join(' ')
   const pnpmConfig = { ignore_scripts: 'true', package_import_method: 'copy', store_dir: store, cache_dir: path.join(root, 'pnpm-cache'),
-    update_notifier: 'false', confirm_modules_purge: 'false',
+    update_notifier: 'false', confirm_modules_purge: 'false', minimum_release_age: '0',
     // 缓存里有满足版本要求的元数据就不再联网（APK 打包时预置了一份）；缺了才去镜像取。
     prefer_offline: 'true', registry: process.env.DSH_TAVERN_NPM_REGISTRY || 'https://registry.npmmirror.com/' }
   // pnpm 11 只读 pnpm_config_*；npm_config_* 留给 npm（安装器在运行时缺失时会用 npm 装 DSH）。

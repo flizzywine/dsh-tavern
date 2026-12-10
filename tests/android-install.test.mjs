@@ -215,6 +215,7 @@ fi
 if [ "\$1" = "--dir" ] && [[ "\$2" == "${dshHome}/profiles/"* ]]; then
   [ "\${CI:-}" = true ] || exit 104
   case " \$* " in *" --no-frozen-lockfile "*) ;; *) exit 105;; esac
+  case " \$* " in *" --config.minimum-release-age=0 "*) ;; *) exit 107;; esac
 fi
 `, { mode: 0o755 })
   if (initialVersion !== 'missing') await writeFile(path.join(mockBin, 'pnpm'), '#!/usr/bin/env bash\nprintf "10.34.5\\n"\n', { mode: 0o755 })
