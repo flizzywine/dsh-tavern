@@ -1035,9 +1035,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   // `newState`: the 立绘 ＋ tile adds a picture as a new state instead of writing the emotion's own state (v3.1 r2).
   // Where a slot of this view can be generated: 立绘 (a still 差分) and 头像, when the controller is there.
   const genable=(k,id)=>!!onGen&&!!outfit&&(k==='avatar'||k==='sprite'&&takes(id));
-  // `replace`: the slot holds a 动态立绘 that the framed picture replaces — it is deleted just before the upload.
-  const pick=(k,emotion,file,o=outfit,{newState=false,replace=false,imageId}={})=>{if(o.key!==outfit?.key)pickOutfit(o.key);setFraming({file,kind:k,emotion,outfitKey:o.key,newState,replace,imageId});};
-  // A re-crop of an existing 立绘 that was left unchanged uploads nothing (it would only duplicate the picture).
+  const pick=(k,emotion,file,o=outfit,{replace=false,imageId}={})=>{if(o.key!==outfit?.key)pickOutfit(o.key);setFraming({file,kind:k,emotion,outfitKey:o.key,replace,imageId});};
   const finishFraming=file=>{const f=framing;setFraming(null);if(f.recrop&&file===f.file)return;
     upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),async()=>{if(f.replace)await removeFigureImage(figure.id,f.outfitKey,f.emotion,'sprite');return importFigureImage(figure.id,f.outfitKey,f.emotion,file,f.kind,{newState:f.newState,imageId:f.imageId});});};
   // Empty outfits are drafts: author their materials and triggers before switching the lamp on.
@@ -1104,14 +1102,15 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const frameStill=async(row,k)=>{let media=null;
     try{media=await holdMedia(binding,packId,ownStill(row.id));const blob=await (await fetch(media.url)).blob(),ext=(blob.type.split('/')[1]||'png').replace('jpeg','jpg');
       const file=new File([blob],row.id+'.'+ext,{type:blob.type||'image/png'});
-      setFraming(k==='avatar'?{file,kind:'avatar',emotion:row.id,outfitKey:outfit.key,start:spriteCropFor(outfit,row.id)}:{file,kind:'sprite',emotion:row.id,outfitKey:outfit.key,newState:true,recrop:true});}
+      setFraming(k==='avatar'?{file,kind:'avatar',emotion:row.id,outfitKey:outfit.key,start:spriteCropFor(outfit,row.id)}:{file,kind:'sprite',emotion:row.id,outfitKey:outfit.key,replace:true,recrop:true});}
     catch(e){setError(errorText(e));}finally{media?.release();}};
   const who='「'+picked.label+'」';
   // The preview card's ✦ for the picked emotion: 生成… (empty) or 重画… (has a picture or a waiting one) — the dialog, as the
   // tile's menu; a request behind it shows on the ✦. A 动态立绘 is replaced the tile menu's way (askReplace: asks, deletes it,
   // then opens the dialog on the empty slot).
-  const dynamicPicked=kind==='sprite'&&!takes(picked.id)&&!!removeFigureImage;
-  const genAction=(k,noun)=>{const cell=onGen.cell(k,picked.id),redo=emotionMapped(k,outfit,manifest,picked.id)||cell.state==='candidate',replace=k==='sprite'&&dynamicPicked&&cell.state==='idle';
+  const dynamicSprite=id=>{const state=emotionState(outfit,manifest,id);return !!state&&!spriteStateStatic(state);};
+  const dynamicPicked=kind==='sprite'&&dynamicSprite(picked.id);
+  const genAction=(k,noun)=>{const cell=onGen.cell(k,picked.id),redo=emotionMapped(k,outfit,manifest,picked.id)||cell.state==='candidate',replace=k==='sprite'&&!takes(picked.id)&&!!removeFigureImage&&cell.state==='idle';
     return {icon:'spark',label:(redo?(globalThis.__dshTavernT?.("common.628ea455") ?? "重画"):(globalThis.__dshTavernT?.("common.4aa23063") ?? "生成"))+who+noun+'…',genState:['idle','queued'].includes(cell.state)?undefined:cell.state,
       onClick:()=>replace?askReplace(picked,'redraw'):openDialog(k,picked.id,redo?'redraw':'gen')};};
   const viewActions=!outfit||!picked.id&&!isModelKind(kind)||!noRoster&&!isModelKind(kind)?[]:kind==='avatar'?[
@@ -1171,8 +1170,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const askRemoveImage=(r,k,dynamic=false)=>{const noun=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),kept=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.21071830") ?? "立绘、模型"):(globalThis.__dshTavernT?.("assetPackFigureUi.c5e8c997") ?? "头像、模型");
     askDelete(setConfirm,'asset-figure-image',{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4741da73", { p0: outfit.label, p1: noun }) : ('只删「'+outfit.label+'」的这张'+noun+'？')),body:(globalThis.__dshTavernT?.("assetPackFigureUi.abde0d6e") ?? "只删除「")+outfit.label+(globalThis.__dshTavernT?.("assetPackFigureUi.56b76699") ?? "」里「")+r.label+(globalThis.__dshTavernT?.("assetPackFigureUi.2d1cc980") ?? "」的这张")+(dynamic?(globalThis.__dshTavernT?.("assetPackFigureUi.748da564") ?? "动态立绘，连同它的口型和眨眼"):noun)+'；'+(list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.d6fa57a0", { p0: r.label }) : ('其他服装的「'+r.label+'」不受影响，')):'')+(globalThis.__dshTavernT?.("assetPackFigureUi.9b2a1fc9") ?? "差分「")+r.label+(globalThis.__dshTavernT?.("assetPackFigureUi.d004b9e6") ?? "」和它的")+kept+(globalThis.__dshTavernT?.("assetPackFigureUi.2073a550") ?? "都保留，格子变回空位。"),confirmLabel:(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),danger:true},
     ()=>removeFigureImage(figure.id,outfit.key,r.id,k),setError);};
-  // A 动态立绘 replaced by one picture: 重画 deletes it first, then opens the dialog on the empty slot; 替换 deletes it only
-  // once the new picture is framed (finishFraming), so cancelling the picker keeps it.
+  // A 动态立绘 needs confirmation before uploading a still; the final upload replaces it in one write.
   const askReplace=(r,how)=>setConfirm(how==='redraw'?{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.9a912ea5", { p0: r.label }) : ('重画「'+r.label+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.4b6913fc", { p0: outfit.label }) : ('先删除「'+outfit.label+'」的这张动态立绘（连同口型和眨眼），再生成新图；新图不会动嘴、眨眼。')),confirmLabel:(globalThis.__dshTavernT?.("assetPackFigureUi.12447be5") ?? "删除并重画"),danger:true,
       onConfirm:async()=>{await removeFigureImage(figure.id,outfit.key,r.id,'sprite');openDialog('sprite',r.id,'gen');}}:
     {title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.335f4cbb", { p0: r.label }) : ('替换「'+r.label+'」？')),body:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.79194f64", { p0: outfit.label }) : ('选好的图会替换「'+outfit.label+'」的这张动态立绘，口型和眨眼随之删除；新图不会动嘴、眨眼。')),confirmLabel:(globalThis.__dshTavernT?.("common.18104edf") ?? "选择图片"),danger:true,onConfirm:()=>pickTile({k:'sprite',id:r.id,replace:true})});
@@ -1185,7 +1183,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       async()=>{await figureActions.removeEmotion(r.id);if(r.id===face)setFace(rows.find(x=>x.id!==r.id)?.id||'');},setError);};
   const menuFor=outfit?(r,close,page,setPage)=>{
     const cell=faces[r.id]?.cell,state=cell?.state||'idle',k=kind,has=!!faces[r.id]?.mapped,target={packId,figureId:figure.id,outfitKey:outfit.key,kind:k,emotionId:r.id};
-    const go=fn=>()=>{close();fn();},gate=genView?cellGate(k,r.id):'',dynamic=k==='sprite'&&has&&!takes(r.id);
+    const go=fn=>()=>{close();fn();},gate=genView?cellGate(k,r.id):'',dynamic=k==='sprite'&&has&&dynamicSprite(r.id);
     const item=(icon,text,onClick,extra={})=>h(MenuItem,{key:extra.key||text,danger:extra.danger,disabled:!!extra.off,title:extra.off||extra.title,onClick},h(Glyph,{name:icon}),
       h('span',{className:'ap-cell-menu-text'},h('span',null,text)),extra.hint&&h('span',{className:'ap-cell-menu-hint'},extra.hint),extra.more&&h(Glyph,{name:'chevRight'}));
     const stand=genView&&!!figureActions?.setFallback&&r.id!==outfit.defaultEmotion,standNow=standInValue(outfit,r.id),standOptions=standInOptions(outfit,rows,r.id);
@@ -1202,7 +1200,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       item('palette',(globalThis.__dshTavernT?.("assetPackFigureUi.76d729a7") ?? "生成设定图…"),go(()=>gen.openDialog({packId,figureId:figure.id,outfitKey:outfit.key,kind:'settei'},{mode:'gen'}))),
       setTab&&item('note',(globalThis.__dshTavernT?.("assetPackFigureUi.ce38afae") ?? "去写设定文字"),go(()=>setTab('gen'))),h('div',{key:'sep0',className:'ap-menu-sep',role:'separator'})]:[];
     // A 差分 slot takes a picture when the view does (头像 always, 立绘 unless this 差分's own 立绘 talks / blinks).
-    const uploadItem=text=>!!importFigureImage&&(k==='avatar'||takes(r.id))&&item('upload',text,go(()=>pickTile({k,id:r.id})));
+    const uploadItem=text=>!!importFigureImage&&(k==='avatar'||takes(r.id)||dynamic)&&item('upload',text,go(()=>dynamic?askReplace(r,'upload'):pickTile({k,id:r.id,replace:k==='sprite'&&has})));
     // 裁切: 头像 from this 差分's own 立绘 (empty or not); 立绘 re-frames its own still picture.
     const cropItem=!!importFigureImage&&!!ownStill(r.id)&&(k==='avatar'?item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.54838528") ?? "从立绘裁切…"),go(()=>frameStill(r,'avatar'))):has&&takes(r.id)&&item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.c2b28c87") ?? "重新裁切…"),go(()=>frameStill(r,'sprite'))));
     const tail=state==='running'||state==='queued'?[]:[
@@ -1364,7 +1362,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
             suggest:entryWordCandidates(pack,'figures',a=>(a.outfits||[]).flatMap(o=>o.recall?.keywords||[])),
             onCommit:shown=>writeOutfit(o=>{const base=o.recall||{mode:'keyword',keywords:[]},keywords=[...hidden,...shown.filter(w=>!hidden.includes(w))],synonyms=Object.fromEntries(Object.entries(base.synonyms||{}).filter(([k])=>keywords.includes(k)));const next={...base,keywords};if(Object.keys(synonyms).length)next.synonyms=synonyms;else delete next.synonyms;return {...o,recall:next};})}))),
       h(FigureEmotions,{binding,pack,figure,outfit,manifest,rows,faces,selected:picked.id,onSelect:setFace,write,writeOutfit,upload,pick:importFigureImage&&outfit&&(kind!=='sprite'||canSprite)?pick:null,layered:!!importFigureImage&&!!outfit?.sprite&&!canSprite,onGen,kind,setKind:setKindChoice,kindMenu,genTools:genTools||modelTools,notices:genNotices,menuFor,statusFor,decideFor,createCustom:importFigureImage&&outfit?(row,file)=>importFigureImage(figure.id,outfit.key,row.id,file,'sprite',{customEmotion:row}):null,
-        addExisting:importFigureImage&&outfit&&canSprite?(id,file)=>importFigureImage(figure.id,outfit.key,id,file,'sprite',{newState:!!outfit.sprite}):null,
+        addExisting:importFigureImage&&outfit&&canSprite?(id,file)=>importFigureImage(figure.id,outfit.key,id,file,'sprite'):null,
         onFallback:figureActions?.setFallback&&outfit?(id,on,use)=>{setError('');return figureActions.setFallback(outfit.key,id,on,use).catch(e=>setError(errorText(e)));}:null,
         // the open 差分's 同义图片 (立绘 view): an upload joins its pool, a 头像 upload names one picture of it.
         poolFor:outfit?.sprite?.imagePools?r=>poolParts({binding,pack,figure,outfit,manifest,state:r,writeOutfit,ask:setConfirm,
