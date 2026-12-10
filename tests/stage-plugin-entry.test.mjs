@@ -106,6 +106,7 @@ test('browser stage entry owns deferred startup, unloading and reloading on real
   assert.match([...styles][1].textContent, /fork-widget-source-controls/)
   const feature = id => [...styles].find(style => style.dataset.stageFeature === id)
   assert.match(feature('textcard').textContent, /fork-tc-layer/)
+  assert.match(feature('dice').textContent, /fork-dice-throw/)
   assert.match(feature('timer').textContent, /fork-timer-pill/)
   assert.match(feature('phone').textContent, /fork-gal-phone-reader/)
   await first.dispose()
