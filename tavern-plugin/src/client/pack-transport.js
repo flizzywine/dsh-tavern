@@ -113,6 +113,8 @@ async function saveExportFile(result, {target = null, name, onProgress, signal} 
         signal?.throwIfAborted();
         if (blob && typeof downloadTavernBlob === 'function') {
             downloadTavernBlob(blob, filename);
+        } else if (!blob && typeof downloadTavernUrl === 'function') {
+            downloadTavernUrl(source(archive), filename);
         } else {
             const url = blob ? URL.createObjectURL(blob) : source(archive);
             const anchor = document.createElement('a');
