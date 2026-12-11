@@ -89,13 +89,15 @@ export function createCardBundleAdapter({cardPreparation, authorizeTarget, readW
       ext.assetBindings.boundPackIds = [...ext.assetBindings.boundPackIds, ...packIds.filter(id => !boundIds.has(id))]
       return inspectRaw(value).raw
     },
-    // a DSH card export with a chosen scope: the exported card stays bound to exactly those packs (and its config pack).
-    // Its 「使用皮肤」 always goes with it: on an install without that skin's pack the card falls back (cardStageSkin).
+    // a card export: the exported card stays bound to exactly those packs; a 玩法设置 pack (modConfigPackId) not among
+    // them leaves it too. Its 「使用皮肤」 always goes with it: on an install without that skin's pack the card falls back
+    // (cardStageSkin).
     retainRaw(raw, packIds) {
       const value = inspectRaw(raw).raw, ext = rawData(value).extensions?.dsh_tavern
       if (!ext?.assetBindings) return value
-      const keep = new Set([...packIds, ...(ext.modConfigPackId ? [ext.modConfigPackId] : [])])
+      const keep = new Set(packIds)
       ext.assetBindings.boundPackIds = ext.assetBindings.boundPackIds.filter(id => keep.has(id))
+      if (ext.modConfigPackId && !keep.has(ext.modConfigPackId)) delete ext.modConfigPackId
       return inspectRaw(value).raw
     },
     async snapshot({path}) {
@@ -111,19 +113,41 @@ export function createCardBundleAdapter({cardPreparation, authorizeTarget, readW
       check(affected.available, '$.cards', 'Card bindings unavailable', 'ASSET_UNAVAILABLE')
       check(!affected.cards.some(card => card.path !== exceptPath), '$.cards', 'Source pack is still bound to a card', 'REVISION_CONFLICT')
     },
-    async unbindPack({packId}) {
+    // 删除素材包: every card bound to the pack (as its 玩法设置 pack too) loses it in the same operation that removes the
+    // pack (`remove`), all or nothing. `expectedCards` ([{path, revision}], the cards the delete confirmation listed) must
+    // still be exactly the cards using it, unchanged; otherwise nothing is written. Each card is written under its lock
+    // after its revision is checked; when a later write or `remove` fails, the cards already written are put back.
+    async withPackUnbound({packId, expectedCards}, remove) {
       const affected = await dependencies({packId})
-      check(affected.available, '$.cards', 'Card bindings unavailable', 'ASSET_UNAVAILABLE')
-      for (const {path} of affected.cards) {
-        const item = await target(path)
-        await withCardLock(item.cardId,async () => {
-          const before = await readWorkspace(path), ext = readCardAssetExtension(before.raw)
-          const boundPackIds = ext.assetBindings.boundPackIds.filter(id => id !== packId)
-          if (boundPackIds.length === ext.assetBindings.boundPackIds.length) return
-          const change = cardPreparation.update({kind:'card',card:before,patch:{},rawOperations:cardAssetRawOperations(before.raw,{assetBindings:{boundPackIds}})})
-          await writeWorkspace(path,change.card)
-        })
+      check(affected.available, '$.cards', '暂时读不到哪些卡在用这个素材包，没有删除，请稍后再试', 'ASSET_UNAVAILABLE')
+      const listed = cards => JSON.stringify(cards.map(card => [card.path, card.revision]).sort())
+      if (expectedCards !== undefined) check(listed(expectedCards) === listed(affected.cards), '$.cards', '用这个素材包的卡刚刚变了，没有删除，请重新确认', 'REVISION_CONFLICT')
+      const items = []
+      for (const card of affected.cards) items.push({...card, cardId:(await target(card.path)).cardId})
+      // one fixed lock order, so two such operations never wait on each other
+      items.sort((a, b) => a.cardId < b.cardId ? -1 : a.cardId > b.cardId ? 1 : 0)
+      const locked = index => index < items.length ? withCardLock(items[index].cardId, () => locked(index + 1)) : commit()
+      async function commit() {
+        const plans = []
+        for (const card of items) {
+          const before = await readWorkspace(card.path)
+          check(before && revision(before) === card.revision, '$.cards', '卡「' + card.name + '」刚刚改过，没有删除，请重新确认', 'REVISION_CONFLICT')
+          const ext = readCardAssetExtension(before.raw)
+          const patch = {assetBindings:{boundPackIds:ext.assetBindings.boundPackIds.filter(id => id !== packId)}, ...(ext.modConfigPackId === packId ? {modConfigPackId:null} : {})}
+          plans.push({path:card.path, before, after:cardPreparation.update({kind:'card', card:before, patch:{}, rawOperations:cardAssetRawOperations(before.raw, patch)}).card})
+        }
+        const written = []
+        try {
+          for (const plan of plans) { await writeWorkspace(plan.path, plan.after); written.push(plan) }
+          return await remove()
+        } catch (error) {
+          const stuck = []
+          for (const plan of written.reverse()) await writeWorkspace(plan.path, plan.before).catch(() => stuck.push(plan.path))
+          if (stuck.length) error.message += '（另有 ' + stuck.length + ' 张卡已解除绑定、没能改回：' + stuck.join('、') + '）'
+          throw error
+        }
       }
+      return locked(0)
     },
     // Existing bindings need the card fence, not a second commit proof.
     async withExistingBoundPack({path,expectedRevision,packId},publish) {

@@ -682,9 +682,17 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     async function copyPack(pack){const result=await work.task(()=>binding.service.copyItems({sourcePackId:pack.manifest.id,itemRefs:[...pack.manifest.assets.map(a=>({kind:a.kind,id:a.id})),...pack.manifest.figures.map(id=>({kind:'figures',id}))],target:{newPackName:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: pack.manifest.name }) : (pack.manifest.name+' 副本'))}}));if(result)onChanged?.();}
     // 删除素材包 keeps its own dialog (it lists the cards that use the pack); 「以后不再显示」 hides the kind 'asset-pack' only.
     const [hideRemove,setHideRemove]=React.useState(false);
-    async function removeNow(pack){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
-    async function confirmRemove(){if(hideRemove)hiddenConfirms.hide('asset-pack');await removeNow(remove);}
-    const askRemove=pack=>{if(hiddenConfirms.has('asset-pack'))removeNow(pack);else{setHideRemove(false);setRemove(pack);}};
+    // cards: the cards the confirmation listed (PackRemoveDialog); without it (the confirmation hidden) the host unbinds whichever use it.
+    async function removeNow(pack,cards){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision,...(cards?{cards}:{})}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
+    // A hidden confirmation skips only when the dependency index says no card uses the pack; any card to unbind, or an unreadable index, asks.
+    async function confirmRemove(cards){if(hideRemove)hiddenConfirms.hide('asset-pack');return removeNow(remove,cards);}
+    const askRemove=async pack=>{
+      if(hiddenConfirms.has('asset-pack')){
+        const deps=await binding.rpc('getAssetPackDependencies',{packId:pack.manifest.id}).catch(()=>null);
+        if(deps?.available&&deps.cards.length===0)return removeNow(pack);
+      }
+      setHideRemove(false);setRemove(pack);
+    };
     const dialogs=h(React.Fragment,null,
       pendingExport&&h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.7cf59835") ?? "模组默认外观依赖其它素材包"),className:'ap-export-warning',busy:work.busy,onClose:dropExport},
         h('p',{className:'ap-hint-line'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.eb57df7a") ?? "导出不自包含：以下外部图片只保留引用，不会暗中附带其它包")),h(Help,{text:(globalThis.__dshTavernT?.("assetPackUi.45accc0c") ?? "目标机器缺少或未使用这些素材时，模组显示默认外观。"),label:(globalThis.__dshTavernT?.("assetPackUi.734bc76e") ?? "外部依赖 说明")})),
