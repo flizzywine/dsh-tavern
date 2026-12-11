@@ -380,7 +380,12 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
     try {
       const bundledPlugin = installBundledSceneImagePlugin({ sourceRoot: SOURCE_ROOT, dataRoot, profileDir: PROFILE_DIR })
       if (bundledPlugin.action === 'installed') console.log(`已内置剧情生图插件 ${bundledPlugin.version}：${bundledPlugin.target}`)
-      else if (bundledPlugin.action === 'upgraded') console.log(`已把剧情生图插件从 ${bundledPlugin.installedVersion} 升级到 ${bundledPlugin.version}：${bundledPlugin.target}`)
+      else if (bundledPlugin.action === 'upgraded') {
+        const detail = bundledPlugin.installedVersion && bundledPlugin.installedVersion !== bundledPlugin.version
+          ? `从 ${bundledPlugin.installedVersion} 升级到 ${bundledPlugin.version}`
+          : `已同步最新副本（${bundledPlugin.version}）`
+        console.log(`已同步剧情生图插件：${detail}：${bundledPlugin.target}`)
+      }
       else console.log(`内置剧情生图插件：${bundledPlugin.reason || bundledPlugin.action}`)
       if (bundledPlugin.hint) console.warn('[Tavern 插件] ' + bundledPlugin.hint)
     } catch (error) {

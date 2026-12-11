@@ -144,6 +144,46 @@ test('startService 在拉起 DSH 进程前调用 syncBundledTavernPlugins', () =
   assert.ok(spawnIndex > syncIndex, 'syncBundledTavernPlugins() 应在拉起进程前执行')
 })
 
+test('服务启动同步函数同时同步内置剧情生图插件，同版本改代码也会更新并保留用户数据', t => {
+  const source = makeSource(t, { version: '1.0.0' })
+  const imageDir = path.join(source.root, 'tavern-plugin', 'packages', 'dsh-tavern-image-bundled')
+  mkdirSync(path.join(imageDir, 'lib'), { recursive: true })
+  writeFileSync(path.join(imageDir, 'package.json'), JSON.stringify({
+    name: 'dsh-tavern-image',
+    version: '3.17.44',
+    main: './lib/index.js',
+    dsh: { tavern: { sceneImages: 'delegate' } },
+  }))
+  writeFileSync(path.join(imageDir, 'BUNDLED-VERSION.json'), JSON.stringify({ name: 'dsh-tavern-image', version: '3.17.44' }))
+  writeFileSync(path.join(imageDir, 'cordis.patch.yml'), '[]\n')
+  writeFileSync(path.join(imageDir, 'lib', 'index.js'), 'export const imageV = 1\n')
+  writeFileSync(path.join(imageDir, 'client.js'), '// image client v1\n')
+
+  const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-service-image-home-'))
+  t.after(() => rmSync(dshHome, { recursive: true, force: true }))
+  const profileDir = path.join(dshHome, 'profiles', 'tavern')
+  mkdirSync(profileDir, { recursive: true })
+
+  const logs = []
+  const logger = { log: message => logs.push(message), warn: message => logs.push(message) }
+  const first = syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, profileDir, logger })
+  assert.equal(first.find(item => item.packageName === 'dsh-tavern-image')?.action, 'installed')
+
+  const installedDir = path.join(dshHome, 'profile-data', 'tavern', 'data', 'plugins', 'dsh-tavern-image')
+  writeFileSync(path.join(installedDir, 'config.json'), '{"apiKey":"keep-user-key"}')
+
+  logs.length = 0
+  const second = syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, profileDir, logger })
+  assert.equal(second.find(item => item.packageName === 'dsh-tavern-image')?.action, 'skipped')
+  assert.equal(logs.length, 0)
+
+  writeFileSync(path.join(imageDir, 'client.js'), '// image client v2 same version\n')
+  const third = syncBundledTavernPlugins({ sourceRoot: source.root, dshHome, profileDir, logger })
+  assert.equal(third.find(item => item.packageName === 'dsh-tavern-image')?.action, 'upgraded')
+  assert.equal(readFileSync(path.join(installedDir, 'client.js'), 'utf8'), '// image client v2 same version\n')
+  assert.equal(readFileSync(path.join(installedDir, 'config.json'), 'utf8'), '{"apiKey":"keep-user-key"}')
+})
+
 async function checkBundledLoadDefault(t, folder) {
   const source = makeSource(t, { folder })
   const dshHome = mkdtempSync(path.join(tmpdir(), 'tavern-service-home-'))
