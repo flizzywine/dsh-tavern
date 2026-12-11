@@ -93,10 +93,10 @@ dsh-tavern play cancel "<sessionId>" --json
 ```
 
 ### 6. 按配置文件一键跑自动化测试（`dsh-tavern play run`）
-兼容 `testsets/*/scenario.yaml` 与 `testsets/examples/*.yaml` 格式，一局测试自动产出一份简洁 HTML 报告（含是否通过、每步产出正文与断言结果；可用 `--html <path>` 指定路径或 `--no-html` 关闭），支持 `play`/`say`/`config`/`regen`/`rollback`/`trace` 步骤与 `expect` 断言：
+兼容 `testsets/*/scenario.yaml` 与 `testsets/examples/*.yaml` 格式，一局测试自动产出一份简洁 HTML 报告（含是否通过、每步产出正文与断言结果；可用 `--html <path>` 指定路径或 `--no-html` 关闭）。支持在顶层或单步配置 `preset`（按名称/文件名/路径匹配，沿用用户已有条目开关；`none` 禁用）以及 `systemAppendFile`（按文件名加载 `system附加指令`，隔离生效不改全局设置），支持 `play`/`say`/`config`/`regen`/`rollback`/`trace` 步骤与 `expect` 断言：
 ```sh
 dsh-tavern play run testsets/examples/avra.yaml --check
-dsh-tavern play run testsets/examples/avra.yaml --model deepseek-official/deepseek-flash --reasoning high --out report.json --json
+dsh-tavern play run testsets/examples/avra.yaml --model deepseek-official/deepseek-flash --reasoning high --preset "主预设.json" --system-append-file ./my-append.md --json
 ```
 
 ## 关键 JSON 字段速查

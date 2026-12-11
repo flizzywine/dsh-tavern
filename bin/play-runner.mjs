@@ -4,7 +4,9 @@ import { isDeepStrictEqual } from 'node:util'
 import {
   extractStoryMessages,
   latestAssistantSignature,
+  normalizePresetArg,
   resolveCardArg,
+  resolvePresetArg,
   splitProviderModel,
   summarizeNativeTrace,
   waitForTurnCompletion,
@@ -187,6 +189,27 @@ async function collectSessionTrace(client, sessionId, { scope = 'all', includeRe
   return result
 }
 
+export async function loadSystemAppendFromFile(fileQuery, baseDir = '') {
+  if (fileQuery === undefined) return undefined
+  if (fileQuery === null) return { path: null, text: null }
+  const trimmed = str(fileQuery).trim()
+  if (!trimmed || trimmed === 'none' || trimmed === 'off') return { path: '', text: '' }
+  const candidates = path.isAbsolute(trimmed)
+    ? [trimmed]
+    : [
+        ...(baseDir ? [path.resolve(baseDir, trimmed)] : []),
+        path.resolve(trimmed),
+        path.resolve('testsets', trimmed),
+      ]
+  for (const candidate of new Set(candidates)) {
+    const info = await stat(candidate).catch(() => null)
+    if (info && info.isFile()) {
+      return { path: candidate, text: await readFile(candidate, 'utf8') }
+    }
+  }
+  throw new Error(`未找到 system 附加指令文件：${trimmed}（已查找：${[...new Set(candidates)].join(', ')}）`)
+}
+
 function escapeHtml(value) {
   return str(value)
     .replace(/&/g, '&amp;')
@@ -312,6 +335,8 @@ export function renderScenarioReportHtml(report) {
       <span>步骤：${escapeHtml(report.summary?.passed ?? 0)} / ${escapeHtml(report.summary?.total ?? 0)} 通过</span>
       <span>耗时：${escapeHtml(report.durationMs ?? 0)} ms</span>
       <span>模型：${escapeHtml(modelLabel)}</span>
+      ${report.preset ? `<span>预设：<code>${escapeHtml(report.preset)}</code></span>` : ''}
+      ${report.systemAppendFile ? `<span>system附加指令：<code>${escapeHtml(path.basename(report.systemAppendFile))}</code></span>` : ''}
       ${report.sessionId ? `<span>会话：<code>${escapeHtml(report.sessionId)}</code></span>` : ''}
       <span>时间：${escapeHtml(generatedAt)}</span>
     </div>
@@ -334,6 +359,9 @@ export async function runPlayScenario(configPath, options = {}) {
     overrideBgProvider = '',
     overrideBgModel = '',
     overrideBgReasoning = '',
+    overridePreset = undefined,
+    overrideSystemAppend = undefined,
+    overrideSystemAppendFile = undefined,
     overrideStrictMvu = false,
     out = '',
     html = '',
@@ -365,13 +393,54 @@ export async function runPlayScenario(configPath, options = {}) {
     }
   }
 
-  const cardsRes = await client.rpc('gameplay.cards', {})
+  const scenarioDir = path.dirname(scenario.file)
+  const [cardsRes, presetsRes] = await Promise.all([
+    client.rpc('gameplay.cards', {}),
+    client.rpc('listPresets', {}).catch(() => ({ presets: [] })),
+  ])
   const cards = Array.isArray(cardsRes.cards) ? cardsRes.cards : []
+  const presets = Array.isArray(presetsRes?.presets) ? presetsRes.presets : []
 
-  // Pre-check all card references
+  const resolveOptionalPreset = value => {
+    const normalized = normalizePresetArg(value)
+    if (normalized === undefined || normalized === '') return normalized
+    return resolvePresetArg(presets, normalized)
+  }
+
+  const basePreset = overridePreset !== undefined
+    ? resolveOptionalPreset(overridePreset)
+    : (Object.hasOwn(scenario, 'preset') ? resolveOptionalPreset(scenario.preset) : undefined)
+
+  let baseSystemAppend = undefined
+  let baseSystemAppendFile = ''
+  if (overrideSystemAppendFile !== undefined) {
+    const loaded = await loadSystemAppendFromFile(overrideSystemAppendFile, process.cwd())
+    baseSystemAppend = loaded.text
+    baseSystemAppendFile = loaded.path || ''
+  } else if (overrideSystemAppend !== undefined) {
+    baseSystemAppend = overrideSystemAppend === 'none' ? '' : str(overrideSystemAppend)
+  } else if (Object.hasOwn(scenario, 'systemAppendFile')) {
+    const loaded = await loadSystemAppendFromFile(scenario.systemAppendFile, scenarioDir)
+    baseSystemAppend = loaded.text
+    baseSystemAppendFile = loaded.path || ''
+  } else if (Object.hasOwn(scenario, 'systemAppend')) {
+    baseSystemAppend = scenario.systemAppend === null ? null : str(scenario.systemAppend)
+  }
+
+  // Pre-check all card, preset, and systemAppendFile references
   const resolvedCards = new Map()
+  const resolvedStepPresets = new Map()
+  const resolvedStepSystemAppends = new Map()
   for (let i = 0; i < scenario.steps.length; i++) {
     const step = scenario.steps[i]
+    if (Object.hasOwn(step, 'preset')) {
+      resolvedStepPresets.set(i, resolveOptionalPreset(step.preset))
+    }
+    if (Object.hasOwn(step, 'systemAppendFile')) {
+      resolvedStepSystemAppends.set(i, await loadSystemAppendFromFile(step.systemAppendFile, scenarioDir))
+    } else if (Object.hasOwn(step, 'systemAppend')) {
+      resolvedStepSystemAppends.set(i, { path: '', text: step.systemAppend === null ? null : str(step.systemAppend) })
+    }
     if (step.action === 'play' || step.action === 'new') {
       const cardQuery = step.sourceCard || step.cardName || step.card
       if (!cardQuery && (step.mode || 'story') !== 'card') {
@@ -396,6 +465,8 @@ export async function runPlayScenario(configPath, options = {}) {
       passed: true,
       model: baseModel,
       backgroundModel: baseBgModel ?? null,
+      preset: basePreset ?? null,
+      systemAppendFile: baseSystemAppendFile || null,
       durationMs: Date.now() - startedAt,
       summary: { total: scenario.steps.length, passed: scenario.steps.length, failed: 0 },
       steps: scenario.steps.map((step, i) => ({
@@ -433,6 +504,8 @@ export async function runPlayScenario(configPath, options = {}) {
           ? normalizeModelSpec(step.backgroundModel)
           : baseBgModel
         const strictMvu = Boolean(overrideStrictMvu || step.strictMvu || scenario.strictMvu)
+        const stepPreset = resolvedStepPresets.has(i) ? resolvedStepPresets.get(i) : basePreset
+        const stepSystemAppend = resolvedStepSystemAppends.has(i) ? resolvedStepSystemAppends.get(i).text : baseSystemAppend
         const createArgs = {
           ...(matched ? { sourceCard: path.basename(matched.path) } : {}),
           mode: step.mode || 'story',
@@ -440,7 +513,8 @@ export async function runPlayScenario(configPath, options = {}) {
           skipBrowserScripts: !strictMvu,
           ...(step.userName || scenario.userName ? { userName: step.userName || scenario.userName } : {}),
           ...(step.openingId || scenario.openingId ? { openingId: step.openingId || scenario.openingId } : {}),
-          ...(Object.hasOwn(step, 'preset') ? { preset: str(step.preset) } : (Object.hasOwn(scenario, 'preset') ? { preset: str(scenario.preset) } : {})),
+          ...(stepPreset !== undefined ? { preset: stepPreset } : {}),
+          ...(stepSystemAppend !== undefined ? { systemAppend: stepSystemAppend } : {}),
           ...(stepBgModel !== undefined ? { backgroundModel: stepBgModel } : {}),
         }
         const res = await client.rpc('gameplay.create', createArgs)
@@ -487,7 +561,8 @@ export async function runPlayScenario(configPath, options = {}) {
           const patch = { sessionId }
           if (step.model !== undefined) patch.model = normalizeModelSpec(step.model, baseModel)
           if (Object.hasOwn(step, 'backgroundModel')) patch.backgroundModel = normalizeModelSpec(step.backgroundModel)
-          if (Object.hasOwn(step, 'preset')) patch.preset = str(step.preset)
+          if (resolvedStepPresets.has(i)) patch.preset = resolvedStepPresets.get(i)
+          if (resolvedStepSystemAppends.has(i)) patch.systemAppend = resolvedStepSystemAppends.get(i).text
           if (step.userName) patch.userName = str(step.userName)
           const res = await client.rpc('gameplay.config', patch)
           entry.config = { model: res.model, backgroundModel: res.backgroundModel, preset: res.preset, userName: res.userName }
@@ -565,6 +640,8 @@ export async function runPlayScenario(configPath, options = {}) {
     durationMs: Date.now() - startedAt,
     model: baseModel,
     backgroundModel: baseBgModel ?? null,
+    preset: basePreset ?? null,
+    systemAppendFile: baseSystemAppendFile || null,
     summary: {
       total: scenario.steps.length,
       executed: stepReports.length,
@@ -575,18 +652,18 @@ export async function runPlayScenario(configPath, options = {}) {
     trace: finalTrace,
   }
 
-  if (out) {
-    const outPath = path.resolve(out)
-    await mkdir(path.dirname(outPath), { recursive: true })
-    await writeFile(outPath, JSON.stringify(report, null, 2) + '\n', 'utf8')
-    report.out = outPath
-  }
-
   if (!noHtml) {
     const htmlPath = html ? path.resolve(html) : defaultHtmlReportPath(scenario.file, out)
     await mkdir(path.dirname(htmlPath), { recursive: true })
     await writeFile(htmlPath, renderScenarioReportHtml(report), 'utf8')
     report.htmlOut = htmlPath
+  }
+
+  if (out) {
+    const outPath = path.resolve(out)
+    await mkdir(path.dirname(outPath), { recursive: true })
+    await writeFile(outPath, JSON.stringify(report, null, 2) + '\n', 'utf8')
+    report.out = outPath
   }
 
   return report

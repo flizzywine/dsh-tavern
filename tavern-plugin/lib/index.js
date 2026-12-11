@@ -2285,7 +2285,7 @@ export async function apply(ctx, config) {
     onRetired: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
     // Nor does it learn of a new one; the same signal reloads the list so the header counts it.
     onCreated: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
-    systemAppend: () => runtimePrompt('system-append'),
+    systemAppend: sessionId => resolveSystemAppend(sessionId),
     resolveModelSelection: async input => {
       if (input.ownModel || taskPolicy(input).ownModel) return input.selection
       return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
@@ -4482,6 +4482,8 @@ export async function apply(ctx, config) {
   const displayRuntimeCaptures = createDisplayRuntimeCoalescer({
     write: (sessionId, turn, partIndex, runtime) => captureDisplayRuntime(sessionId, turn, partIndex, runtime)
   })
+  const sessionSystemAppendOverrides = new Map()
+  const resolveSystemAppend = sessionId => (sessionId && sessionSystemAppendOverrides.has(sessionId) ? sessionSystemAppendOverrides.get(sessionId) : runtimePrompt('system-append'))
   const gameplayApi = createGameplayApi({
     controller: () => ctx.get('sessionController'), registry: agentRegistry, llm, dataRoot,
     store: profileData, dispatch: (method, args) => dispatchMethod(method, args, undefined, false),
@@ -4491,6 +4493,12 @@ export async function apply(ctx, config) {
     native: readNativeEvents,
     requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts),
     runHeadless: fn => sessionPatch.runHeadless(fn),
+    setSystemAppend: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionSystemAppendOverrides.delete(sessionId)
+      else sessionSystemAppendOverrides.set(sessionId, String(value))
+    },
+    getSystemAppend: sessionId => (sessionId && sessionSystemAppendOverrides.has(sessionId) ? sessionSystemAppendOverrides.get(sessionId) : null),
     disableMvu: async chat => {
       if (!chat?.id || chat.mvu?.enabled !== true) return chat
       return await updateChat(chat.id, draft => {
@@ -5048,7 +5056,7 @@ export async function apply(ctx, config) {
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
-      systemAppend: () => runtimePrompt('system-append'),
+      systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
       readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
@@ -5181,6 +5189,7 @@ export async function apply(ctx, config) {
     followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),
     flushQueuedBodyEdits: sessionId => bodyEditor.flushQueued(sessionId),
+    systemAppend: sessionId => resolveSystemAppend(sessionId),
     autoChoices,
     backgroundAgentRunner,
     hookChatForSession,

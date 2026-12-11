@@ -100,6 +100,7 @@ export function registerTurnLifecycleHooks({
   requestIdForTurn,
   requestPerformance,
   runtimePrompt,
+  systemAppend,
   sessionStore,
   storyOutputToolCall,
   writingPreparation,
@@ -321,7 +322,8 @@ export function registerTurnLifecycleHooks({
     if (pluginContract) assembled.sections = [...assembled.sections, { ...pluginContract, name: 'tavern:plugin-body-generation-reminder' }]
     const hasSubmission = (assembled.sections || []).some(section => section.name === 'tavern:story-tool-submission')
     const outputToolCall = hasSubmission && typeof storyOutputToolCall === 'function' ? (await storyOutputToolCall()) === true : false
-    const result = markTavernSectionsLiteral(prependSystemInstruction(appendStorySubmissionReminder(assembled, outputToolCall), chat ? runtimePrompt('system-append') : ''))
+    const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : runtimePrompt('system-append')
+    const result = markTavernSectionsLiteral(prependSystemInstruction(appendStorySubmissionReminder(assembled, outputToolCall), chat ? appendText : ''))
     if (deferWorldbook) foregroundStrategies.stageWorldbookSection(context, result.sections.find(section => section.name === VIRTUAL_WORLDBOOK_SECTION))
     foregroundStrategies.recordSystemSections?.(agent.session.id, result.sections)
     const totalMs = Date.now() - startedAt

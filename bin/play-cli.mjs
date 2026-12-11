@@ -65,6 +65,8 @@ export function parsePlayCliArgs(args = []) {
     bgDefault: false,
     opening: '',
     preset: undefined,
+    systemAppend: undefined,
+    systemAppendFile: undefined,
     user: '',
     strictMvu: false,
     text: undefined,
@@ -94,6 +96,7 @@ export function parsePlayCliArgs(args = []) {
     '--provider', '--model', '--reasoning',
     '--bg-provider', '--bg-model', '--bg-reasoning',
     '--opening', '--preset', '--user',
+    '--system-append', '--system-append-file',
     '--text', '--guidance',
     '--timeout', '--poll-ms',
     '--turn', '--scope', '--agent',
@@ -143,6 +146,8 @@ export function parsePlayCliArgs(args = []) {
         case '--bg-reasoning': options.bgReasoning = value; break
         case '--opening': options.opening = value; break
         case '--preset': options.preset = value; break
+        case '--system-append': options.systemAppend = value; break
+        case '--system-append-file': options.systemAppendFile = value; break
         case '--user': options.user = value; break
         case '--text': options.text = value; break
         case '--guidance': options.guidance = value; break
@@ -327,11 +332,27 @@ async function resolveDefaultModel(client) {
   throw new Error('未能自动解析默认模型，请显式传入 --provider <provider> --model <model>')
 }
 
-function normalizePresetArg(value) {
+export function normalizePresetArg(value) {
   if (value === undefined) return undefined
+  if (value === null) return ''
   const trimmed = str(value).trim()
   if (!trimmed || trimmed === 'none' || trimmed === 'off') return ''
   return trimmed
+}
+
+export function resolvePresetArg(presets, query) {
+  const normalized = normalizePresetArg(query)
+  if (normalized === undefined || normalized === '') return normalized
+  const list = Array.isArray(presets) ? presets : []
+  const withPrefix = normalized.startsWith('presets/') ? normalized : `presets/${normalized}`
+  const byPath = list.find(p => p?.path === normalized || p?.path === withPrefix)
+  if (byPath) return byPath.path
+  const byBasename = list.find(p => path.basename(str(p?.path)) === normalized || path.basename(str(p?.path), '.json') === normalized)
+  if (byBasename) return byBasename.path
+  const byName = list.filter(p => str(p?.name).trim() === normalized)
+  if (byName.length === 1) return byName[0].path
+  if (byName.length > 1) throw new Error(`预设名称「${normalized}」存在多个同名预设，请使用文件名`)
+  throw new Error(`未找到预设：${normalized}`)
 }
 
 export function extractStoryMessages(chat, view = null) {
@@ -777,7 +798,22 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       ...(options.opening ? { openingId: options.opening } : {}),
     }
     if (options.preset !== undefined) {
-      createArgs.preset = normalizePresetArg(options.preset)
+      const normalized = normalizePresetArg(options.preset)
+      if (normalized === '') createArgs.preset = ''
+      else {
+        const presetsRes = await client.rpc('listPresets', {})
+        createArgs.preset = resolvePresetArg(presetsRes?.presets, normalized)
+      }
+    }
+    if (options.systemAppendFile !== undefined) {
+      const fileArg = str(options.systemAppendFile).trim()
+      if (!fileArg || fileArg === 'none' || fileArg === 'off') createArgs.systemAppend = ''
+      else {
+        const { readFile } = await import('node:fs/promises')
+        createArgs.systemAppend = await readFile(path.resolve(fileArg), 'utf8')
+      }
+    } else if (options.systemAppend !== undefined) {
+      createArgs.systemAppend = options.systemAppend === 'none' ? '' : options.systemAppend
     }
     if (options.bgDefault) {
       createArgs.backgroundModel = null
@@ -834,6 +870,9 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       overrideBgProvider: options.bgProvider,
       overrideBgModel: options.bgModel,
       overrideBgReasoning: options.bgReasoning,
+      overridePreset: options.preset,
+      overrideSystemAppend: options.systemAppend,
+      overrideSystemAppendFile: options.systemAppendFile,
       overrideStrictMvu: options.strictMvu,
       out: options.out,
       html: options.html,
@@ -886,7 +925,24 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
         ...(options.bgReasoning ? { reasoningEffort: options.bgReasoning } : {}),
       }
     }
-    if (options.preset !== undefined) patch.preset = normalizePresetArg(options.preset)
+    if (options.preset !== undefined) {
+      const normalized = normalizePresetArg(options.preset)
+      if (normalized === '') patch.preset = ''
+      else {
+        const presetsRes = await client.rpc('listPresets', {})
+        patch.preset = resolvePresetArg(presetsRes?.presets, normalized)
+      }
+    }
+    if (options.systemAppendFile !== undefined) {
+      const fileArg = str(options.systemAppendFile).trim()
+      if (!fileArg || fileArg === 'none' || fileArg === 'off') patch.systemAppend = ''
+      else {
+        const { readFile } = await import('node:fs/promises')
+        patch.systemAppend = await readFile(path.resolve(fileArg), 'utf8')
+      }
+    } else if (options.systemAppend !== undefined) {
+      patch.systemAppend = options.systemAppend === 'none' ? '' : options.systemAppend
+    }
     if (options.user) patch.userName = options.user
 
     const res = await client.rpc('gameplay.config', patch)

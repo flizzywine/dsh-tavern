@@ -52,13 +52,17 @@ export function createGameplayApi(deps) {
         ? (args.backgroundModel === null ? null : await resolveModelSelection(args.backgroundModel))
         : undefined
       const skipBrowserScripts = args.skipBrowserScripts === true
+      const hasSystemAppend = Object.hasOwn(args, 'systemAppend')
+      const systemAppendValue = hasSystemAppend ? (args.systemAppend === null ? null : String(args.systemAppend ?? '')) : undefined
       const sessionId = 'test-' + randomUUID()
       await store.writeJson('automation/' + sessionId + '.json', {
         sessionId,
         createdAt: Date.now(),
         model: selected,
         ...(skipBrowserScripts ? { skipBrowserScripts: true } : {}),
+        ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
       })
+      if (hasSystemAppend) deps.setSystemAppend?.(sessionId, systemAppendValue)
       try {
         await host.create({ sessionId, cwd: path.join(deps.dataRoot, 'resources'), agentPreset: 'tavern' })
         await dispatch('preparePlayStart', {})
@@ -95,6 +99,7 @@ export function createGameplayApi(deps) {
           model: selected,
           ...(backgroundModel !== undefined ? { backgroundModel } : {}),
           requiresBrowser: !skipBrowserScripts && hadBrowserScripts,
+          ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
           ...(skipBrowserScripts ? { mvuSkipped, browserScriptsSkipped: hadBrowserScripts } : {}),
         }
       } catch (error) {
@@ -149,10 +154,22 @@ export function createGameplayApi(deps) {
     if (!chat) throw new Error('测试对话尚未初始化')
     if (method === 'config') {
       let nextModel = owner.model
+      let nextOwner = { ...owner }
+      let ownerChanged = false
       if (args.model !== undefined) {
         nextModel = await resolveModelSelection(args.model)
-        await store.writeJson('automation/' + args.sessionId + '.json', { ...owner, model: nextModel })
+        nextOwner.model = nextModel
+        ownerChanged = true
         selectSessionModel({ agent: registry.get(args.sessionId), controller: controller(), selection: nextModel })
+      }
+      if (Object.hasOwn(args, 'systemAppend')) {
+        const val = args.systemAppend === null ? null : String(args.systemAppend ?? '')
+        nextOwner.systemAppend = val
+        ownerChanged = true
+        deps.setSystemAppend?.(args.sessionId, val)
+      }
+      if (ownerChanged) {
+        await store.writeJson('automation/' + args.sessionId + '.json', nextOwner)
       }
       if (Object.hasOwn(args, 'backgroundModel')) {
         const backgroundModel = args.backgroundModel === null ? null : await resolveModelSelection(args.backgroundModel)
@@ -172,6 +189,7 @@ export function createGameplayApi(deps) {
         backgroundModel: background?.backgroundModel ?? null,
         preset: updatedChat?.runtimePreset ?? null,
         userName: updatedChat?.playerName ?? '',
+        systemAppend: deps.getSystemAppend ? deps.getSystemAppend(args.sessionId) : (nextOwner.systemAppend ?? null),
       }
     }
     if (method === 'imageStatus') {

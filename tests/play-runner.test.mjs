@@ -3,8 +3,8 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { loadPlayScenarioConfig, evaluateStepExpectations, runPlayScenario } from '../bin/play-runner.mjs'
-import { runPlayCommand } from '../bin/play-cli.mjs'
+import { loadPlayScenarioConfig, evaluateStepExpectations, runPlayScenario, loadSystemAppendFromFile } from '../bin/play-runner.mjs'
+import { runPlayCommand, resolvePresetArg } from '../bin/play-cli.mjs'
 
 test('loadPlayScenarioConfig loads existing testsets YAML scenario and directory', async () => {
   const fromDir = await loadPlayScenarioConfig(path.resolve('testsets/ordinary-tavern'))
@@ -136,6 +136,60 @@ test('runPlayScenario executes YAML scenario with play -> say -> config -> regen
     assert.ok(htmlText.includes('老板递来一杯热茶。'))
     assert.ok(htmlText.includes('重生成：一杯热茶。'))
     assert.ok(htmlText.includes('通过'))
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('resolvePresetArg and systemAppendFile work in YAML scenario runner', async () => {
+  const presets = [
+    { path: 'presets/主预设.json', name: '主预设' },
+    { path: 'presets/第一人称预设.json', name: '第一人称预设' },
+  ]
+  assert.equal(resolvePresetArg(presets, '主预设.json'), 'presets/主预设.json')
+  assert.equal(resolvePresetArg(presets, '第一人称预设'), 'presets/第一人称预设.json')
+  assert.equal(resolvePresetArg(presets, 'none'), '')
+
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-append-'))
+  try {
+    await writeFile(path.join(tmpDir, 'my-append.md'), '这是测试专用 system 附加指令。', 'utf8')
+    const loaded = await loadSystemAppendFromFile('my-append.md', tmpDir)
+    assert.equal(loaded.text, '这是测试专用 system 附加指令。')
+
+    const scenarioFile = path.join(tmpDir, 'scenario.yaml')
+    await writeFile(scenarioFile, [
+      'name: 预设与附加指令测试',
+      'model:',
+      '  provider: p',
+      '  model: m',
+      'preset: 主预设.json',
+      'systemAppendFile: my-append.md',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: inn.json',
+    ].join('\n'), 'utf8')
+
+    let capturedCreate = null
+    const fakeClient = {
+      rpc: async (method, payload) => {
+        if (method === 'gameplay.cards') return { cards: [{ path: 'cards/inn.json', name: '旅店' }] }
+        if (method === 'listPresets') return { presets }
+        if (method === 'gameplay.create') {
+          capturedCreate = payload
+          return { sessionId: 'test-00000000-0000-0000-0000-000000000077', chat: { id: 'c77', mode: 'story', messages: [] }, model: payload.model }
+        }
+        if (method === 'gameplay.state') return { chat: { id: 'c77', messages: [] }, activity: { busy: false }, running: false }
+        if (method === 'gameplay.native') return { events: [] }
+        if (method === 'gameplay.requests') return { requests: [] }
+        if (method === 'getBackgroundRuns') return { runs: [] }
+        throw new Error('Unexpected RPC: ' + method)
+      },
+    }
+
+    const report = await runPlayScenario(scenarioFile, { client: fakeClient, noHtml: true })
+    assert.equal(report.passed, true)
+    assert.equal(capturedCreate.preset, 'presets/主预设.json')
+    assert.equal(capturedCreate.systemAppend, '这是测试专用 system 附加指令。')
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
