@@ -70,7 +70,7 @@ export function createCardArchives({ exportRoot, exportWorkspace, presentCardTex
     const material = migrationMaterial || await castAssets.read(cardPath)
     const { packs: candidates, boundIds, required, carried } = cardExportPacks(workspace, material)
     if ([...(packIds || []), ...(omitPackIds || [])].some(id => !candidates.some(pack => pack.id === id))) throw Object.assign(new Error('素材包选择已失效，请重新打开导出窗口'), { code: 'TAVERN_EXPORT_INVALID' })
-    const chosen = backup ? [] : candidates.filter(({ id }) => (id === required && !preserveBindings) || (packIds ? packIds.includes(id) : !omitPackIds?.includes(id))).map(pack => pack.id)
+    const chosen = backup ? [] : candidates.filter(({ id }) => packIds ? packIds.includes(id) || (id === required && !preserveBindings) : !omitPackIds?.includes(id)).map(pack => pack.id)
     // The packs the card was imported with (card-assets packs) come from their store; the bound library packs from the library.
     const importedPacks = []
     for (const id of chosen.filter(id => carried.has(id))) {
@@ -132,7 +132,7 @@ export function createCardArchives({ exportRoot, exportWorkspace, presentCardTex
       const selection = backup
         ? { path: cardPath, packIds: [], keepPackIds: candidates.map(pack => pack.id) }
         : { path: cardPath, packIds: ids, keepPackIds: preserveBindings && required ? [...imported, required] : imported,
-          ...(!preserveBindings && (omitPackIds || dependencyPackIds) ? { dependencyPackIds: dependencyPackIds || [] } : {}) }
+          ...(!preserveBindings ? { dependencyPackIds: dependencyPackIds || [] } : {}) }
       const result = library ? await (backup
         ? withCardBackup(file, selection, write)
         : library.withCardExport(selection, write)) : await write()

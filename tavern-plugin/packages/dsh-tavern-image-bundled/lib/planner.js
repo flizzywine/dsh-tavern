@@ -631,7 +631,12 @@ export function dedupeTags(text) {
 
 function plannerSessionId(sessionId) {
   const id = String(sessionId ?? '').trim()
-  if (!id) return ''
+  if (!id) {
+    const suffix = typeof globalThis.crypto?.randomUUID === 'function'
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    return 'dsh-image-planner:' + suffix
+  }
   // Avoid passing a raw game foreground sessionId into llm.stream, which would
   // cause Tavern's llm/stream hook to classify this background planner call as
   // a foreground turn of that game.

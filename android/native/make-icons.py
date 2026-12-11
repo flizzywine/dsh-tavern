@@ -60,10 +60,14 @@ adaptive = ('<?xml version="1.0" encoding="utf-8"?>\n'
 for rel in ('mipmap-anydpi-v26/ic_launcher.xml', 'mipmap-anydpi-v26/ic_launcher_round.xml'):
     open(os.path.join(res, rel), 'w').write(adaptive)
 os.makedirs(os.path.join(res, 'values'), exist_ok=True)
+os.makedirs(os.path.join(res, 'values-night'), exist_ok=True)
 open(os.path.join(res, 'values/colors.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
     f'    <color name="ic_launcher_background">{BG}</color>\n'
     '    <color name="tavern_background">#faf9f5</color>\n</resources>\n')
+open(os.path.join(res, 'values-night/colors.xml'), 'w').write(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+    '    <color name="tavern_background">#181715</color>\n</resources>\n')
 open(os.path.join(res, 'values/styles.xml'), 'w').write(
     '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
     '    <!-- 与酒馆本体一致的米白底；状态栏、导航栏透明且用深色图标，打开时也不闪白。 -->\n'
@@ -75,5 +79,17 @@ open(os.path.join(res, 'values/styles.xml'), 'w').write(
     '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
     '        <item name="android:windowLightStatusBar">true</item>\n'
     '        <item name="android:windowLightNavigationBar">true</item>\n'
+    '    </style>\n</resources>\n')
+open(os.path.join(res, 'values-night/styles.xml'), 'w').write(
+    '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+    '    <!-- 跟随系统深色模式：冷启动即使用与酒馆「暖陶土 · 深色」一致的暖暗底色，避免夜间打开闪白。 -->\n'
+    '    <style name="Tavern" parent="@android:style/Theme.Material.NoActionBar">\n'
+    '        <item name="android:windowBackground">@color/tavern_background</item>\n'
+    '        <item name="android:colorAccent">#d4896c</item>\n'
+    '        <item name="android:colorPrimary">#181715</item>\n'
+    '        <item name="android:statusBarColor">@android:color/transparent</item>\n'
+    '        <item name="android:navigationBarColor">@android:color/transparent</item>\n'
+    '        <item name="android:windowLightStatusBar">false</item>\n'
+    '        <item name="android:windowLightNavigationBar">false</item>\n'
     '    </style>\n</resources>\n')
 print('icons ->', res)

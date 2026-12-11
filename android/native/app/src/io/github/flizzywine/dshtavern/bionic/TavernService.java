@@ -996,6 +996,75 @@ public final class TavernService extends Service {
         return new File(nativeDir, "libgld.so").isFile() && new File(nativeDir, "libagy_bin.so").isFile();
     }
 
+    /**
+     * 按启动页的 dsh-agy-link 开关同步 profiles/tavern/package.json 的 dsh.profile.bundles：
+     * 关闭时从 bundles 移除 dsh-agy-link（保留 dependencies 与软链接以便热更新与重新开启），
+     * 避免 DSH 加载其客户端插件而在酒馆内继续显示「设置 → Antigravity」与顶栏 AGY 图标；
+     * 开启且插件包存在时再重新加入 bundles。
+     */
+    static String syncAgyProfileBundleJson(String rawJson, boolean enabled, boolean agyAvailable) throws Exception {
+        JSONObject doc = new JSONObject(rawJson);
+        JSONObject dshObj = doc.optJSONObject("dsh");
+        if (dshObj == null) {
+            dshObj = new JSONObject();
+            doc.put("dsh", dshObj);
+        }
+        JSONObject profileObj = dshObj.optJSONObject("profile");
+        if (profileObj == null) {
+            profileObj = new JSONObject();
+            dshObj.put("profile", profileObj);
+        }
+        JSONArray current = profileObj.optJSONArray("bundles");
+        JSONArray next = new JSONArray();
+        boolean hasAgy = false;
+        if (current != null) {
+            for (int i = 0; i < current.length(); i++) {
+                String name = current.optString(i, "");
+                if ("dsh-agy-link".equals(name)) {
+                    hasAgy = true;
+                    if (!enabled) continue;
+                }
+                next.put(current.get(i));
+            }
+        }
+        boolean changed = false;
+        if (enabled) {
+            if (!hasAgy && agyAvailable) {
+                next.put("dsh-agy-link");
+                changed = true;
+            }
+        } else if (hasAgy) {
+            changed = true;
+        }
+        if (!changed) return null;
+        profileObj.put("bundles", next);
+        return doc.toString(2) + "\n";
+    }
+
+    private void syncAgyProfileBundle() {
+        if (!hasAgyBinary(this)) return;
+        File profileDir = new File(root, "home/.dsh-tavern/profiles/tavern");
+        File profilePkg = new File(profileDir, "package.json");
+        if (!profilePkg.isFile()) return;
+        boolean agyEnabled = prefs().getBoolean("agyEnabled", false);
+        boolean agyAvailable = new File(profileDir, "node_modules/dsh-agy-link/package.json").isFile()
+                || new File(root, "agy-link/package.json").isFile();
+        try {
+            String raw = new String(Files.readAllBytes(profilePkg.toPath()), StandardCharsets.UTF_8);
+            String updated = syncAgyProfileBundleJson(raw, agyEnabled, agyAvailable);
+            if (updated == null) return;
+            File tmp = new File(profileDir, "package.json.tmp");
+            Files.write(tmp.toPath(), updated.getBytes(StandardCharsets.UTF_8));
+            if (!tmp.renameTo(profilePkg)) {
+                Files.write(profilePkg.toPath(), updated.getBytes(StandardCharsets.UTF_8));
+                tmp.delete();
+            }
+            log("已按启动页开关" + (agyEnabled ? "启用" : "停用") + " profile 中的 dsh-agy-link bundle");
+        } catch (Exception e) {
+            log("同步 dsh-agy-link profile 状态失败：" + e.getMessage());
+        }
+    }
+
     private void baseEnvironment(Map<String, String> env) throws IOException {
         File home = new File(root, "home");
         File dsh = new File(home, ".dsh-tavern");
@@ -1140,6 +1209,7 @@ public final class TavernService extends Service {
 
     private void startServer() throws Exception {
         ensurePayload(false);
+        syncAgyProfileBundle();
         File dsh = new File(root, "home/.dsh-tavern");
         File credentials = new File(dsh, ".credentials.yaml");
         if (credentials.exists()) Os.chmod(credentials.getPath(), 0600);

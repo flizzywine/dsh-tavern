@@ -290,6 +290,17 @@ claude plugin install dsh-tavern@dsh-tavern
 # Codex：添加 flizzywine/dsh-tavern 为 marketplace，再启用 dsh-tavern@dsh-tavern
 ```
 
+#### 在 AGY / Codex 中按目录挂载卡片工作台
+
+想在外部 Agent（如 AGY、Codex）中直接复用 DSH Tavern 同一套人物卡 Skill 和 `tavern_*` 工具、且不全局污染其他代码仓库时，在专门的卡片目录运行一次初始化：
+
+```sh
+mkdir -p ~/tavern-cards
+dsh-tavern card workspace init ~/tavern-cards
+```
+
+之后用 AGY 或 Codex 打开 `~/tavern-cards`，会自动加载卡片工作台 Skill 和本地 MCP 工具（默认直接读写你的 DSH Tavern 数据目录，改完卡在酒馆里立即可玩）；离开该目录则不会加载。装过上方 `dsh-tavern` 插件后，也可以直接对 Agent 说“帮我初始化卡片工作台”。
+
 ## 交流与反馈
 
 欢迎交流使用经验、分享人物卡或反馈问题：
