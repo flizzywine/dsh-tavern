@@ -15,7 +15,7 @@ import {decodeSkinSvgs} from './skin-svg.js'
 const {validateStageSkin, stageSkinFiles} = skinContract
 import { imageKind, audioKind, imageDimensions, pngSize, wavInfo, wavFileInfo, MEDIA_PURPOSE_LIMITS, STAGE_IMAGE_MAX_BYTES } from './media.js'
 import { modelReferences } from './model.js'
-import { BLOB_MIME_TYPES, FIGURE_IMAGE_EXTENSION, figureImageReferenceMedia, validatePackIdentities, validateFigureClosure, verifyPackHashes, verifyPackFiles, computeContentHash, computeBundleHash, canonicalJson, parseJson, sha256 } from '../asset-packs/index.js'
+import { BLOB_MIME_TYPES, BUNDLE_FILE_TYPES, FIGURE_IMAGE_EXTENSION, figureImageReferenceMedia, validatePackIdentities, validateFigureClosure, verifyPackHashes, verifyPackFiles, computeContentHash, computeBundleHash, canonicalJson, parseJson, sha256 } from '../asset-packs/index.js'
 import { check, relativePath, compareCodePoints, SpooledFile } from '../asset-packs/common.js'
 import { validateSpineBundle } from '../asset-packs/spine.js'
 
@@ -237,6 +237,20 @@ export async function verifyBytes(manifest, files, {limits = PACK_LIMITS, decode
       check(ext && ['webp', 'png', 'jpeg'].includes(ext), poster, 'Poster must be a WebP, PNG or JPEG image')
       const info = await inspectMedia(posterBytes, {ext, mime:BLOB_MIME_TYPES[ext], size:posterBytes.length}, decodeMedia)
       check(Math.abs(info.width / info.height - owner.size[0] / owner.size[1]) <= 0.01 * owner.size[0] / owner.size[1], poster, 'Poster aspect ratio differs from the video')
+      continue
+    }
+    // A 其他 folder (files a card's plugin reads by path): JSON documents and the pictures and sounds BUNDLE_FILE_TYPES names,
+    // each new or changed one taking the media checks once as it enters.
+    if (bundle.kind === 'other') {
+      check(assets.some(asset => asset.kind === 'other'), prefix, 'An other bundle belongs to an other entry', 'MISSING_DEPENDENCY')
+      for (const [name] of entries) {
+        const ext = path.posix.extname(name).slice(1).toLowerCase()
+        check(Object.hasOwn(BUNDLE_FILE_TYPES, ext), name, 'An other folder holds only JSON, pictures (PNG, WebP, JPEG) and sounds')
+        if (ext === 'json') { readDocument(files.get(name)); continue }
+        if (unchanged(name)) continue
+        const media = ext === 'jpg' ? 'jpeg' : ext, bytes = await materialize(name)
+        await inspectMedia(bytes, {ext:media, mime:BLOB_MIME_TYPES[media], size:bytes.length}, decodeMedia)
+      }
       continue
     }
     // embedded performance themes have the same closed resource validation.

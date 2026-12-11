@@ -73,7 +73,11 @@ export async function createOptionalStage(core,{enabled=true,load,onStatus=()=>{
   // The stage's own part of a turn's foreground capabilities: its mods' rules (foreground-capabilities.js modPrompts);
   // none while the stage is not running.
   const foregroundMods=(chat,options)=>runtime ? runtime.foregroundMods(chat,options) : undefined
-  const api = Object.freeze({assets:{cardStageMode,cardSpeech},foregroundMods,enable,disable,
+  const resolveLeaseFigures = async names => {
+    if (state !== 'ready') await core.ensureStage?.()
+    return runtime ? runtime.assets.assetRuntime.resolveLeaseFigures(names) : names.map(() => null)
+  }
+  const api = Object.freeze({assets:{cardStageMode,cardSpeech,resolveLeaseFigures},foregroundMods,enable,disable,
     cards(bindings) {
       phases.set('cards',[bindings])
       if(runtime)try{cards=runtime.cards(bindings)}catch(error){failed(error)}

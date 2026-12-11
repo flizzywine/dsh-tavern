@@ -36,6 +36,7 @@ import { createCardPluginRuntime } from './domain/card-plugin-runtime.js'
 import { createUserPluginInstaller } from './domain/user-plugin-install.js'
 import { createPluginDataStore } from './domain/plugin-data-store.js'
 import { createPluginAssets } from './domain/plugin-assets.js'
+import { createPluginPackAssets } from './domain/plugin-pack-assets.js'
 import { registerModelStreamHooks } from './hooks/model-stream.js'
 import { registerTurnLifecycleHooks } from './hooks/turn-lifecycle.js'
 import { createNarrativeDamper, readDamperStateSnapshot } from './domain/narrative-damper.js'
@@ -1264,6 +1265,9 @@ export async function apply(ctx, config) {
   })
   const cardPlugins = createCardPlugins({ dataRoot, cardPaths: () => fileResources.list('card'), pluginsDir: userPluginPaths(dataRoot).plugins, keyOf: castAssets.keyOf,
     journalPath: cardPluginRuntime.journalPath })
+  // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
+  const pluginPackAssets = createPluginPackAssets({ scope: () => cardPlugins.scope(), library: () => ctx.get('assetLibrary'),
+    boundPackIds: async cardPath => (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || [] })
   const cardPluginUploads = createUploads({ root: path.join(tmpdir(), 'dsh-card-plugin-update', castAssets.keyOf(dataRoot)), maxAgeMs: 10 * 60 * 1000 })
   ctx.effect(() => {
     const timer = setInterval(() => { void cardPluginUploads.sweep().catch(() => {}) }, 60 * 1000)
@@ -2711,6 +2715,7 @@ export async function apply(ctx, config) {
     }),
     replyStreamRewriters,
     logger: console,
+    resolveStageFigures: names => stageRuntime.assets.resolveLeaseFigures(names),
     // The asset packs a card plays with: its own and the ones every card uses.
     async cardAssetPacks(cardPath) {
       const own = (await cardStageExtension(cardPath))?.assetBindings.boundPackIds || []
@@ -4677,7 +4682,7 @@ export async function apply(ctx, config) {
     }),
     createGenerationStreamModeHandlers({ generationStreamModes }),
     createPluginHandlers({
-      dataRoot, pluginApi, pluginDataStore, startPluginTask, str, uploads, userPluginInstaller,
+      dataRoot, pluginApi, pluginDataStore, pluginPackAssets, startPluginTask, str, uploads, userPluginInstaller,
       // the game mode the chat's card starts at once (read live from the library card, like its pages)
       cardGameModeOf: async sessionId => {
         const cardPath = (await chatHeaderForSession(sessionId, ['cardPath']))?.cardPath
@@ -4868,6 +4873,7 @@ export async function apply(ctx, config) {
     transferExports,
     exposeHandler: handle => { tavernHttpHandle = handle },
     pluginAssets: createPluginAssets({ pluginsDir: userPluginPaths(dataRoot).plugins }),
+    pluginPackAssets,
     dispatch,
     fileResources,
     helperHistoryAccess,

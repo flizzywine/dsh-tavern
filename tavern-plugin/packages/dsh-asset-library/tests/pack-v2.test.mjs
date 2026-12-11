@@ -662,7 +662,7 @@ test('all native entry kinds accept optional free-text remarks, never variant co
   const {entranceDoc}=await import('../../../../tests/fixtures/stage-entrance.mjs')
   const content={videos:{bundleKey:'video',entry:'clip.webm',poster:'poster.png',durationMs:1000,size:[16,16]},entrances:{entrance:entranceDoc()},audience:{content:{persona:'Viewer',tone:'Warm',catchphrases:[],examples:[]}},directions:{text:'Quiet.'},looks:{layer:'mood',params:{}},timers:{look:'default',seconds:60,mode:'story'}}
   for(const kind of Object.keys(ASSET_CONTENT_FIELDS)){
-    const payload=content[kind] || (['widgets','skins','performances'].includes(kind)?{bundleKey:'entry',entry:'entry.json'}:{media:'a'.repeat(64)})
+    const payload=content[kind] || (['widgets','skins','performances','other'].includes(kind)?{bundleKey:'entry',entry:'entry.json'}:{media:'a'.repeat(64)})
     const base={kind,id:'entry',name:'Entry',...(kind==='skins'?{}:{enabled:true}),recall:{mode:'constant',keywords:[]},directorNote:'',...payload}
     validateAsset(base)
     const remarked={...base,remark:'Source\nTODO '.repeat(1000)}

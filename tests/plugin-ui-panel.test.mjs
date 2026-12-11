@@ -4,8 +4,9 @@ import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
 const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
-const start = source.indexOf('function createTavernUiExtensions()')
-const factory = source.slice(start, source.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
+const extensions = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
+const start = extensions.indexOf('function createTavernUiExtensions()')
+const factory = extensions.slice(start, extensions.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
 
 function load(extra = {}) {
   const context = {
@@ -29,7 +30,7 @@ test('插件面板：注册为当前游戏的侧栏页，卸载时移除；没�
   const disposeKeep = plugin.registerPanel({ id: 'sticky', title: '常驻', keepMounted: true, render: () => 'sticky' })
   assert.equal(tabs.get('tavern-plugin:memory-plugin:sticky').keepMounted, true, '显式声明 keepMounted: true 时透传保留')
   disposeKeep()
-  assert.equal(ui.service.apiVersion, 11)
+  assert.equal(ui.service.apiVersion, 12)
   const rendered = tab.component({ scope: { sessionId: 'game-1' } })
   assert.equal(rendered.type, 'Boundary')
   assert.equal(seen.length, 0, '渲染回调由边界内的子组件执行')

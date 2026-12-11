@@ -132,7 +132,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // kind → owning mod id, e.g. the timer mod's 计时器) follow them — mod id order, then the order listed. KIND_ORDER is
   // the one order every kind list uses (library tabs + 更多, pack-row chips, pack window tabs, setup, add/copy menus).
   // 入场演出 (`entrances`, dsh.entrance/1) - what the stage plays as it opens; 蓝灯 or 关闭.
-  const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格")};
+  const BUILTIN_KINDS = {figures:(globalThis.__dshTavernT?.("common.b755b683") ?? "人物"), backgrounds:(globalThis.__dshTavernT?.("common.b13d33a5") ?? "背景"), cg:'CG', props:(globalThis.__dshTavernT?.("common.5c2475c0") ?? "物品"), performances:(globalThis.__dshTavernT?.("common.c1586207") ?? "演出组合"), music:(globalThis.__dshTavernT?.("common.afb3c40c") ?? "音乐"), sfx:(globalThis.__dshTavernT?.("common.505e64c2") ?? "音效"), ambience:(globalThis.__dshTavernT?.("common.78d3511a") ?? "环境音"), looks:(globalThis.__dshTavernT?.("common.be1ce2e0") ?? "滤镜"), skins:(globalThis.__dshTavernT?.("common.2925e98a") ?? "舞台皮肤"), entrances:(globalThis.__dshTavernT?.("common.b2feb601") ?? "入场演出"), videos:(globalThis.__dshTavernT?.("assetPackUi.fa4e33b6") ?? "视频"), widgets:(globalThis.__dshTavernT?.("common.da121cbc") ?? "模组"), directions:(globalThis.__dshTavernT?.("common.7112d0ef") ?? "演出风格"), other:"其他"};
   const MOD_KINDS = modClients.slot('assetKind').map(part=>[part.value[0],part.modId,part.value[1]]);
   const KIND_ORDER = kindOrder(Object.keys(BUILTIN_KINDS), MOD_KINDS);
   const kinds = Object.fromEntries(KIND_ORDER.map(key => [key, BUILTIN_KINDS[key] ?? MOD_KINDS.find(row => row[0] === key)[2]]));
@@ -1670,6 +1670,8 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     entrances:'M8 9.2a1.2 1.2 0 1 0 0-2.4 1.2 1.2 0 0 0 0 2.4zM8 12.5a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zM8 1.5v1M8 13.5v1M1.5 8h1M13.5 8h1',
     // 视频: a film frame with a play triangle.
     videos:'M2 3.5h12v9H2zM2 5.5h12M2 10.5h12M6.8 6.6v2.8L9.2 8z',
+    // 其他: a folder (the files a card's plugin reads for its own screens).
+    other:'M1.5 3.5h4.5l1.5 1.5h7v7.5h-13zM1.5 6.5h13',
     // 物品: a parcel.
     props:'M2.5 5 8 2.5 13.5 5v6.5L8 14l-5.5-2.5zM2.5 5 8 7.5 13.5 5M8 7.5V14M5.2 3.8l5.5 2.5'};
   function KindIcon({kind}) { return h('svg',{className:'ap-kind-icon',width:16,height:16,viewBox:'0 0 16 16',fill:'none','aria-hidden':true},h('path',{d:kindGlyphs[kind==='cg'?'backgrounds':kind],stroke:'currentColor',strokeWidth:1.2,strokeLinecap:'round',strokeLinejoin:'round'})); }

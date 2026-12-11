@@ -35,6 +35,8 @@ DSH Tavern 把扩展功能交给第三方 **DSH 插件**：文生图、文生视
    └─ assets/        图片、地图、音效等静态资源（可选），用 tavernUi.assetUrl() 取地址
 ```
 
+人物卡自带的插件图片多、体积大时，把图（连同插件自己的 JSON）放进卡绑定的素材包里的一个「其他」条目（一个条目装一个文件夹），插件用 `tavernUi.packAssetUrl({ packId, assetId, path })` 按文件夹里的相对路径取地址，见[浏览器 API](plugin-api-ui.md)。
+
 设置了 `DSH_HOME` 时，数据目录在 `$DSH_HOME/profile-data/tavern/data/`。宿主侧可以通过媒体接口在本轮段落后挂图，先显示生成状态，再显示图片；实际生成服务由插件提供并遵守当次付费授权。舞台演出使用导演命令，不为这些效果添加正文协议。
 
 按「要做什么插件」找写法（配图、记忆、读变量、后台推演、接管结算等），见[常见用法](plugin-recipes.md)。

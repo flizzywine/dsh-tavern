@@ -12,7 +12,7 @@ import {normalizePackImport} from './normalize-import.js'
 import {migrateFigureNames, migrateFigureNameBaselines, normalizeFigureAliases, coveredFigureAliases} from '../asset-packs/figure-names.js'
 import {normalizePackTags,normalizeEntryTags} from '../asset-packs/item-migration.js'
 import {migrateRecallPriorityManifest, migrateRecallPriorityFigure, migrateRecallPriorityBaselines} from '../asset-packs/recall-priority.js'
-import {BLOB_MIME_TYPES,verifyPackFiles,verifyPackHashes} from '../asset-packs/index.js'
+import {BLOB_MIME_TYPES,BUNDLE_FILE_TYPES,verifyPackFiles,verifyPackHashes} from '../asset-packs/index.js'
 import { randomUUID, createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { compose, Transform, Writable } from 'node:stream'
@@ -1845,6 +1845,16 @@ export function createAssetPackService(options) {
         return {bytes,mime}
       })
     },
+    // Host-only: one file of a 其他 folder at the revision its reader resolved (tavernUi.packAssetUrl, plugin-pack-assets.js).
+    readOtherFile({packId,bundleKey,file,expectedRevision}) {
+      return readRun([packId],async()=>{
+        const pack=await metadata(packId,'manifest'),name='bundles/'+bundleKey+'/'+file,descriptor=pack?.manifest.files.find(row=>row.path===name)
+        check(pack?.manifest.bundles[bundleKey]?.kind==='other' && descriptor && pack.local.revision===expectedRevision,'$.file','Other file unavailable','ASSET_UNAVAILABLE')
+        const bytes=await storage.read('packs/'+packId+'/'+name,descriptor.size)
+        check(bytes,'$.file','Other file unavailable','ASSET_UNAVAILABLE')
+        return {bytes,mime:BUNDLE_FILE_TYPES[path.posix.extname(name).slice(1).toLowerCase()]}
+      })
+    },
     leaseMedia(input) {
       validateUuid(input.packId); validateHash(input.hash)
       return readRun([input.packId], async () => {
@@ -1863,7 +1873,7 @@ export function createAssetPackService(options) {
         // so are a skin's own WOFF2 font faces (font.faces).
         // and its static SVG images (validated inert by skin-svg.js).
         // and a 视频 bundle's video (signature-checked WebM / MP4 media, played by <video>).
-        const types = {json:'application/json', moc3:'application/octet-stream', ...(bundle.kind === 'spine' ? {skel:'application/octet-stream', atlas:'text/plain; charset=utf-8'} : {}), ...(bundle.kind === 'skin' ? {woff2:'font/woff2', svg:'image/svg+xml'} : {}), ...(bundle.kind === 'video' ? {webm:'video/webm', mp4:'video/mp4'} : {}), png:'image/png', webp:'image/webp', jpg:'image/jpeg', jpeg:'image/jpeg', wav:'audio/wav', mp3:'audio/mpeg', ogg:'audio/ogg', m4a:'audio/mp4', flac:'audio/flac'}
+        const types = {...BUNDLE_FILE_TYPES, moc3:'application/octet-stream', ...(bundle.kind === 'spine' ? {skel:'application/octet-stream', atlas:'text/plain; charset=utf-8'} : {}), ...(bundle.kind === 'skin' ? {woff2:'font/woff2', svg:'image/svg+xml'} : {}), ...(bundle.kind === 'video' ? {webm:'video/webm', mp4:'video/mp4'} : {})}
         const resources = pack.manifest.files.filter(f => f.path.startsWith(prefix) && types[f.path.split('.').at(-1).toLowerCase()]).map(f => ({name:f.path.slice(prefix.length), path:f.path, mime:types[f.path.split('.').at(-1).toLowerCase()], hash:f.sha256, size:f.size}))
         return leases.issue({...input, revision:pack.local.revision, contentHash:bundle.contentHash, resources, entry:bundle.entry, kind:'bundle'})
       })

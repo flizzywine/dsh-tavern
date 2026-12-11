@@ -1767,6 +1767,22 @@ test('beforeImagePlan / beforeImageGenerate: the host’s 自动素材 releases 
   await tavern.beforeImagePlan({ gameId: 'g', turn: 4 })
   assert.equal(asked.length, 3)
 })
+test('玩法借用按名字找人：同一张卡的局可查询，保留找不到人的空位', { skip: !cordis }, async t => {
+  const own = '/cards/own', ref = {packId:'pack', figureId:'figure'}
+  const h = await harness(t, {
+    cardScope: async () => new Map([['lease-cast', {cards:[own]}]]),
+    cardPathOf: async id => id === 'own' ? own : '/cards/other',
+    resolveGame: async id => ({sessionId:id}),
+    resolveStageFigures: async names => names.map(name => name === '小夜' ? ref : null),
+  })
+  let tavern
+  await h.root.plugin({name:'lease-cast', inject:['tavern'], apply(ctx) { tavern = ctx.tavern }})
+  const names = [' 小夜 ', '陌生人']
+  assert.deepEqual(await tavern.resolveStageFigures({gameId:'own', names}), [ref, null])
+  await assert.rejects(tavern.resolveStageFigures({gameId:'other', names}), {code:'TAVERN_PLUGIN_SCOPE'})
+  await assert.rejects(tavern.resolveStageFigures({gameId:'own', names:[' ']}), /名字/)
+})
+
 test('决策模型开放接口：capability 探测、卡内作用域限制、全链路判定与错误码映射', { skip: !cordis }, async t => {
   const { createNarrativeDamper, defaultNarrativeDamperConfig } = await import('../tavern-plugin/lib/domain/narrative-damper.js')
 
