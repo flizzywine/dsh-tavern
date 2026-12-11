@@ -29,10 +29,12 @@ export const PLAY_SUBCOMMANDS = [
   'openings',
   'presets',
   'models',
+  'sessions',
   'new',
   'config',
   'send',
   'regen',
+  'rollback',
   'body',
   'trace',
   'status',
@@ -717,6 +719,25 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     return
   }
 
+  if (options.subcommand === 'sessions') {
+    const res = await client.rpc('listSessions', {})
+    const all = Array.isArray(res.sessions) ? res.sessions : []
+    const sessions = (options.all ? all : all.filter(s => str(s.sessionId).startsWith('test-'))).map(s => ({
+      sessionId: str(s.sessionId),
+      chatId: str(s.id || s.chatId),
+      cardPath: str(s.cardPath),
+      cardName: str(s.cardName),
+      title: str(s.title),
+      mode: str(s.mode || 'story'),
+      updatedAt: Number(s.updatedAt) || 0,
+    }))
+    out({ sessions }, options.json, () => {
+      if (!sessions.length) return options.all ? '当前没有会话。' : '当前没有测试会话（加 --all 可查看全部会话）。'
+      return sessions.map(s => `${s.sessionId}\t${s.chatId || '-'}\t${s.cardName || s.title || '-'}\t${s.updatedAt ? new Date(s.updatedAt).toISOString() : '-'}`).join('\n')
+    })
+    return
+  }
+
   if (options.subcommand === 'new') {
     const cardQuery = options.card || options.positionals[0]
     let sourceCard = ''
@@ -935,6 +956,24 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       if (result.foregroundError) return `[前台错误] ${str(result.foregroundError?.message || result.foregroundError)}\n${result.body}`.trim()
       return result.body
     })
+    return
+  }
+
+  if (options.subcommand === 'rollback') {
+    const res = await client.rpc('gameplay.rollback', {
+      sessionId,
+      ...(options.turn !== undefined ? { turn: options.turn } : {}),
+    })
+    const stateRes = await client.rpc('gameplay.state', { sessionId }).catch(() => null)
+    const messages = extractStoryMessages(stateRes?.chat || {})
+    const latest = messages.findLast(m => m.role === 'assistant') || null
+    const payload = {
+      sessionId,
+      rolledBack: Boolean(res.rolledBack),
+      latestTurn: latest?.turn ?? 0,
+      messageCount: messages.length,
+    }
+    out(payload, options.json, () => `已回退会话 ${sessionId}，当前最新轮次：${payload.latestTurn}（共 ${payload.messageCount} 条可见消息）。`)
     return
   }
 

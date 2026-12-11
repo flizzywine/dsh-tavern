@@ -206,6 +206,16 @@ export function createGameplayApi(deps) {
         const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runRegen) : await runRegen()
         return { accepted: true, sessionRunning: result?.sessionRunning ?? true }
       }
+      if (method === 'rollback') {
+        const activity = (await dispatch('getSessionActivity', args)).activity
+        if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
+        const hasTurn = Number.isInteger(args.turn) && args.turn >= 0
+        const runRollback = () => hasTurn
+          ? dispatch('rollbackToTurn', { sessionId: args.sessionId, turn: args.turn })
+          : dispatch('rollbackTurn', { sessionId: args.sessionId })
+        const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runRollback) : await runRollback()
+        return { rolledBack: true, view: result?.view || null }
+      }
       if (method === 'candidates') {
         const view = (await dispatch('getSession', args)).view
         return await dispatch('submitTask', { sessionId: args.sessionId, kind: 'candidate', requestId: args.requestId || randomUUID(), messageId: view.latestAssistantMessageId })

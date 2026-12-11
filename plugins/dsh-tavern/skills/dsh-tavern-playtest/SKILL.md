@@ -1,8 +1,8 @@
 ---
 name: dsh-tavern-playtest
 description: >-
-  通过 dsh-tavern play CLI 自动化测试 DSH Tavern 游玩流程：选卡开局、配置前后台模型与思考强度、发送输入、重新生成、读取正文以及检查前台/后台轨迹与模型请求。
-  当用户提到“自动化测试游玩”“用 CLI 跑一局”“测试人物卡/模型/思考强度”“抓前台轨迹/后台轨迹”“验证重生成/后台结算”时使用。
+  通过 dsh-tavern play 和 dsh-tavern card CLI 自动化测试 DSH Tavern：检查/复制/导入导出/删除人物卡、选卡开局、配置前后台模型与思考强度、发送输入、重新生成、回退轮次、读取正文以及检查前台/后台轨迹与模型请求。
+  当用户提到“自动化测试游玩”“用 CLI 跑一局”“检查人物卡/删除人物卡”“测试人物卡/模型/思考强度”“抓前台轨迹/后台轨迹”“验证重生成/后台结算”时使用。
 ---
 
 # DSH Tavern 自动化游玩测试（`dsh-tavern play`）
@@ -17,13 +17,28 @@ dsh-tavern status
 ```
 未运行时先启动服务（默认监听 `http://127.0.0.1:3081`）。`dsh-tavern play` 会自动读取 `~/.dsh-tavern/logs/tavern.pid.json` 和 `tavern.log` 中的 `token` 并完成鉴权；如需覆盖，可传 `--url`、`--token`、`--dsh-home`（或环境变量 `DSH_TAVERN_URL` / `DSH_TAVERN_TOKEN`）。
 
-### 2. 发现可用资源（按需）
+### 2. 检查与管理人物卡（`dsh-tavern card`）
+```sh
+dsh-tavern card list --json
+dsh-tavern card show "<card>" --json                          # 摘要（描述、开场白、世界书/正则/脚本/MVU）
+dsh-tavern card show "<card>" --field description --json      # 单字段（description/first_mes/system_prompt 等）
+dsh-tavern card show "<card>" --full --json                   # 完整人物卡对象
+dsh-tavern card worldbook "<card>" --json                     # 查看绑定世界书及条目
+dsh-tavern card duplicate "<card>" --name "测试副本" --json    # 复制隔离测试副本
+dsh-tavern card import ./card.json [--replace "<card>"] --json
+dsh-tavern card export "<card>" --out ./backup.json --json
+dsh-tavern card rename "<card>" "新名称" --json
+dsh-tavern card delete "<card>" --yes --json                  # 必须带 --yes 确认
+```
+
+### 3. 发现游玩资源（按需）
 ```sh
 dsh-tavern play cards --json
 dsh-tavern play openings "<card>" --json
 dsh-tavern play presets --json
 dsh-tavern play models --json
 dsh-tavern play models --provider <provider> --model <model> --json   # 查看支持的思考强度档位
+dsh-tavern play sessions [--all] --json
 ```
 
 ### 3. 选卡开局
@@ -54,6 +69,9 @@ dsh-tavern play config "<sessionId>" --model "<provider>/<model>" --bg-default -
 
 # 重新生成最新一轮正文
 dsh-tavern play regen "<sessionId>" --guidance "<改写要求>" [--fresh] --wait-bg --json
+
+# 回退最新一轮（或指定轮次）
+dsh-tavern play rollback "<sessionId>" [--turn <n>] --json
 ```
 
 ### 5. 读取正文、状态与前后台轨迹
