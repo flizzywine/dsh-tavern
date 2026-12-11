@@ -351,7 +351,7 @@ export async function createRescueTransferCatalog(options = {}) {
   const gameFootprint = createGameFootprint({ dataRoot, sessionsRoot })
   const sceneWorldbookArchive = createSceneWorldbooks({ store: profileData })
   const pluginDataStore = createPluginDataStore({ dataRoot })
-  const pluginMedia = createPluginMedia({ store: profileData })
+  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
 
   const gameSaveSnapshot = createGameSaveSnapshot({
     readChat,

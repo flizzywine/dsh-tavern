@@ -1,3 +1,4 @@
+import { createSqliteMedia } from './plugin-media-sqlite.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
@@ -153,10 +154,11 @@ export function removedPictures(item, version) {
   return history[Number(version)] ? [picture(history[Number(version)])] : []
 }
 
-export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxItems = DEFAULT_MAX_ITEMS }) {
+export function createPluginMedia({ store, now = Date.now, id = randomUUID, dataRoot, maxItems = dataRoot ? Infinity : DEFAULT_MAX_ITEMS }) {
   const itemLimit = maxItems === Infinity || (Number.isSafeInteger(maxItems) && maxItems > 0) ? maxItems : DEFAULT_MAX_ITEMS
   const pathFor = chatId => 'plugin-media/' + hash(chatId) + '.json'
   const empty = () => ({ version: 1, items: [], issued: {} })
+  const sql = dataRoot && createSqliteMedia(dataRoot, store, pathFor)
   // Small LRU of parsed + indexed chats so large (>1 MiB) media files do not re-read/parse
   // disk on every turn query or image fetch after skipping profile-data-store's JSON cache.
   const indexCache = new Map()
@@ -207,10 +209,12 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxI
     }
     return buildIndex('', normalizeState(await store.readJson(filePath)))
   }
-  async function read(chatId) {
+  async function read(chatId, scope) {
+    if (sql) return sql.read(chatId, scope)
     return (await readIndex(chatId)).value
   }
-  async function update(chatId, change) {
+  async function update(chatId, change, scope) {
+    if (sql) return sql.update(chatId, change, scope)
     const filePath = pathFor(chatId)
     const seq = (writeSeq.get(chatId) || 0) + 1
     writeSeq.set(chatId, seq)
@@ -240,26 +244,26 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxI
   async function issue(chatId, turn, key) {
     const known = chatId + '\u0000' + turn + '\u0000' + key
     if (issuedKnown.has(known)) return
-    const current = await read(chatId)
+    const current = await read(chatId, { skipItems: true, issueTurn: turn })
     if (!(current.issued[turn] || []).includes(key)) {
       await update(chatId, value => {
         const keys = (value.issued[turn] || []).filter(item => item !== key)
         value.issued[turn] = [...keys, key].slice(-MAX_ISSUED_PER_TURN)
-      })
+      }, { skipItems: true, issueTurn: turn })
     }
     if (issuedKnown.size >= 5000) issuedKnown.clear()
     issuedKnown.add(known)
   }
   async function attach({ chatId, sessionId, owner, turn, key, currentKey, item }) {
     const fields = itemFields(item)
-    return update(chatId, value => {
+    return update(chatId, (value, count = value.items.length) => {
       if (key !== currentKey && !(value.issued[turn] || []).includes(key)) throw Object.assign(new Error('textVersion 不属于这一轮正文'), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
-      if (value.items.length >= itemLimit) throw invalid('这一局的插件媒体已达上限（' + itemLimit + ' 项）')
+      if (count >= itemLimit) throw invalid('这一局的插件媒体已达上限（' + itemLimit + ' 项）')
       const at = now()
       const record = { id: pluginMediaId(sessionId, id()), owner, turn, key, ...fields, createdAt: at, updatedAt: at }
       value.items.push(record)
       return record
-    })
+    }, { skipItems: true, issueTurn: turn, countItems: Number.isFinite(itemLimit) })
   }
   async function patch({ chatId, owner, itemId, changes }) {
     return update(chatId, value => {
@@ -275,14 +279,14 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxI
       }
       value.items[index] = next
       return next
-    })
+    }, { itemId })
   }
   async function remove({ chatId, owner, itemId }) {
     return update(chatId, value => {
       const before = value.items.length
       value.items = value.items.filter(item => !(item.id === itemId && item.owner === owner))
       return value.items.length !== before
-    })
+    }, { itemId })
   }
   /** The player removes one picture of an item: an earlier version, or the current one (the latest
    * earlier version takes its place; with none left the item goes). Returns the item, or null when removed. */
@@ -302,15 +306,17 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxI
         value.items[index] = { ...item, history, updatedAt: now() }
       }
       return value.items[index]
-    })
+    }, { itemId })
   }
   async function list({ chatId, owner, turn }) {
+    if (sql) return sql.list(chatId, { owner, turn })
     const index = await readIndex(chatId)
     const source = turn === undefined ? index.value.items : (index.byTurn.get(turn) || [])
     const matched = owner === undefined ? source : source.filter(item => item.owner === owner)
     return matched.map(item => structuredClone(item))
   }
   async function find(chatId, itemId) {
+    if (sql) return (await sql.list(chatId, { itemId }))[0] || null
     const item = (await readIndex(chatId)).byId.get(itemId)
     return item ? structuredClone(item) : null
   }
@@ -339,15 +345,19 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, maxI
     await update(targetChatId, value => {
       value.items = items
       for (const item of items) value.issued[item.turn] = [item.key]
-    })
+    }, { skipItems: true, replace: true })
     return items.length
   }
   /** Turns of a game that hold any plugin media, for building a fork's key map. */
-  async function turns(chatId) { return [...(await readIndex(chatId)).turns] }
+  async function turns(chatId) {
+    if (sql) return sql.turns(chatId)
+    return [...(await readIndex(chatId)).turns]
+  }
   async function removeChat(chatId) {
     indexCache.delete(chatId)
     writeSeq.delete(chatId)
-    await store.remove(pathFor(chatId))
+    if (sql) await sql.remove(chatId)
+    else await store.remove(pathFor(chatId))
     for (const known of issuedKnown) if (known.startsWith(chatId + '\u0000')) issuedKnown.delete(known)
   }
   return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, turns, removeChat, pathFor })
