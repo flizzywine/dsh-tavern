@@ -119,7 +119,6 @@ function renderer(scene) {
             // another figure of the same model took it first: build this one its own
             if (record) stand(entry, record); else load(entry);
         }, function (error) {
-            textures.end();
             entry.loading = false; entry.failed = true;
             if (!entry.dead && !closed) onError(live2dLoadError(error));
         });
