@@ -27,7 +27,19 @@ test('两平台安装脚本内嵌的下载模块与 bin/download.cjs 一致', as
 
 test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main 推进时保护现有安装', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-cdn-upgrade-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  let server
+  // Close the fixture server before deleting the temp tree so a Windows EBUSY
+  // cleanup failure can never skip server shutdown and hang the test runner.
+  t.after(async () => {
+    try {
+      if (server?.listening) {
+        server.closeAllConnections()
+        await new Promise(resolve => server.close(resolve))
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
   const isWindows = process.platform === 'win32'
   // The suite may run under Electron. A fixture launcher must use plain Node:
   // Electron identifies its real app and would select the machine's actual pnpm.
@@ -59,7 +71,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   const archivePath = `/source@${archiveCommit}/runtime.zip`
   let corruptFile = false
   let publishedZip
-  const server = http.createServer((req, res) => {
+  server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url)
     requests.push(url)
     if (url === '/manifest') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(manifest)); return }
@@ -74,7 +86,6 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
     res.writeHead(404); res.end('unexpected download')
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => new Promise(resolve => server.close(resolve)))
   const base = `http://127.0.0.1:${server.address().port}`
   const protectedFiles = new Map([
     [path.join(app, 'data/cards/original.json'), '{"card":"original"}'],

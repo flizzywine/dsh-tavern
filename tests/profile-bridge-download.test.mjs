@@ -89,7 +89,7 @@ test('older runtimes use curl through the explicit proxy and report proxy HTTP e
     socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
-  t.after(() => new Promise(resolve => proxy.close(resolve)))
+  t.after(() => new Promise(resolve => { proxy.closeAllConnections(); proxy.close(resolve) }))
   const result = await runInstaller(t, `
     import http from 'node:http'
     http.setGlobalProxyFromEnv = undefined

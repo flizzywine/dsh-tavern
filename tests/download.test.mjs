@@ -149,11 +149,22 @@ test('Windows system proxy becomes standard proxy variables', () => {
 
 test('downloads honour proxy variables through NODE_USE_ENV_PROXY', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'download-proxy-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  let proxy
+  let upstream
+  t.after(async () => {
+    try {
+      const closeServer = target => target?.listening
+        ? new Promise(resolve => { target.closeAllConnections(); target.close(resolve) })
+        : Promise.resolve()
+      await Promise.all([closeServer(proxy), closeServer(upstream)])
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
   const seen = []
-  const proxy = createServer((req, res) => { seen.push(req.url); res.end('via proxy') })
+  proxy = createServer((req, res) => { seen.push(req.url); res.end('via proxy') })
   // undici tunnels plain HTTP through CONNECT as well; answer with a tiny upstream.
-  const upstream = createServer((req, res) => { seen.push(`upstream ${req.url}`); res.end('via proxy') })
+  upstream = createServer((req, res) => { seen.push(`upstream ${req.url}`); res.end('via proxy') })
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
   proxy.on('connect', (req, socket) => {
     seen.push(`CONNECT ${req.url}`)
@@ -162,7 +173,6 @@ test('downloads honour proxy variables through NODE_USE_ENV_PROXY', async t => {
     })
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
-  t.after(() => { proxy.closeAllConnections(); proxy.close(); upstream.closeAllConnections(); upstream.close() })
   const env = { ...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '' }
   // An unroutable host proves the request never left through a direct connection.
   await execute(process.execPath, [moduleFile, 'file', path.join(directory, 'out'), '--stall', '5', '--attempts', '1', 'http://unreachable.test/file'], { env })
