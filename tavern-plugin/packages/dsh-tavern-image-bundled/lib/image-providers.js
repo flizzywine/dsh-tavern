@@ -362,9 +362,10 @@ async function generateOpenai(channel, request, ctx, provider) {
   }
   if (editFormat === 'siliconflowJson') return generateSiliconFlow(ctx, path, payload, request, { width, height, editing })
   if (provider === 'openai') {
-    const quality = openaiImageQualities.has(request.quality) ? request.quality : ch.options?.quality
+    // The channel decides whether quality is sent at all: left at the server default it never is, whatever the caller asked.
+    const channelQuality = ch.options?.quality
     const moderation = ch.options?.moderation
-    if (openaiImageQualities.has(quality)) payload.quality = quality
+    if (openaiImageQualities.has(channelQuality)) payload.quality = openaiImageQualities.has(request.quality) ? request.quality : channelQuality
     if (openaiImageModeration.has(moderation)) payload.moderation = moderation
     if (payload.model.startsWith('gpt-image-')) {
       payload.output_format = request.background === 'transparent' ? 'png' : option(ch, 'outputFormat', 'png')
@@ -1011,7 +1012,8 @@ const PROVIDER_GENERATORS = {
 /**
  * request.references?: Array<{ data: Uint8Array | Buffer, mediaType: string, name?: string }>
  * request.exactSize / background ('transparent') / quality: Tavern stage-asset requests; they win
- * over the channel's own size and quality options.
+ * over the channel's own size and quality options. quality only applies on a channel that sends one;
+ * a channel left at the server default sends no quality for any caller.
  * Callers load local bytes; no path/URL fetching happens here. Array order is
  * the image-number order used by the prompt.
  * onGenerationSubmit is awaited immediately before the first billable POST for

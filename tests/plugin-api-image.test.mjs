@@ -16,15 +16,18 @@ const channel = (generate, status = { ready: true, model: 'm', maxReferences: 2 
 test('generateImage uses the explicitly resolved provider under the same validation and concurrency limit', async t => {
   const service = generation(t, channel(() => { throw new Error('must not fall back') }))
   const dispatched = []
-  const selected = channel(async ({ quality }) => { dispatched.push(quality); return { data: png, mediaType: 'image/png' } })
+  const selected = channel(async input => {
+    dispatched.push(Object.hasOwn(input, 'quality') ? [input.quality] : [])
+    return { data: png, mediaType: 'image/png' }
+  })
   await assert.rejects(service.image({ prompt: 'cat', width: 0, height: 64 }, selected), { code: 'INVALID_ARGUMENT' })
   const input = { prompt: 'cat', width: 64, height: 64 }
   await assert.rejects(service.image({ ...input, quality: 'invalid' }, selected), { code: 'INVALID_ARGUMENT' })
   assert.deepEqual(dispatched, [])
-  for (const quality of [undefined, 'xhigh', 'max']) {
+  for (const quality of [undefined, 'auto', 'xhigh', 'max']) {
     const reply = await service.image({ ...input, quality }, selected)
     assert.deepEqual({ data: reply.data, mediaType: reply.mediaType }, { data: png, mediaType: 'image/png' })
     assert.equal(reply.cost.estimated, true)
   }
-  assert.deepEqual(dispatched, ['auto', 'xhigh', 'max'])
+  assert.deepEqual(dispatched, [[], ['auto'], ['xhigh'], ['max']])
 })

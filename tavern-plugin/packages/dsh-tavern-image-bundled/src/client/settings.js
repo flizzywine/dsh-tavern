@@ -706,7 +706,7 @@
               protocolBackend === 'openai' ? selectOptionField('quality', (globalThis.__dshTavernT?.("imageSettings.878081d9") ?? "画质"), [
                 ['', (globalThis.__dshTavernT?.("imageSettings.493dfc56") ?? "服务端默认（不传）")], ['auto', (globalThis.__dshTavernT?.("imageSettings.99fd539e") ?? "自动（auto）")], ['low', (globalThis.__dshTavernT?.("imageSettings.b9ee259b") ?? "低")], ['medium', (globalThis.__dshTavernT?.("imageSettings.0869071c") ?? "中")], ['high', (globalThis.__dshTavernT?.("imageSettings.b096b3f5") ?? "高")],
                 ['xhigh', (globalThis.__dshTavernT?.("imageSettings.e6b5a438") ?? "超高（xhigh）")], ['max', (globalThis.__dshTavernT?.("imageSettings.21495b8f") ?? "最高（max）")],
-              ], '', (globalThis.__dshTavernT?.("imageSettings.232cf8b6") ?? "画质档位取决于模型和中转服务，尤其是 xhigh 和 max。")) : null,
+              ], '', (globalThis.__dshTavernT?.("imageSettings.b0be26e6") ?? "选「服务端默认（不传）」时任何生图都不带画质参数，中转站不认 quality（报 HTTP 400）时选它。选了档位后，卡片生图或素材工具指定了画质就按指定的发，没指定时用这里的档位。可用档位取决于模型和中转服务，尤其是 xhigh 和 max。")) : null,
               protocolBackend === 'openai' ? selectOptionField('moderation', (globalThis.__dshTavernT?.("imageSettings.1f9c7649") ?? "内容审核级别"), [
                 ['', (globalThis.__dshTavernT?.("imageSettings.493dfc56") ?? "服务端默认（不传）")], ['auto', (globalThis.__dshTavernT?.("imageSettings.99fd539e") ?? "自动（auto）")], ['low', (globalThis.__dshTavernT?.("imageSettings.d5f41197") ?? "较宽松（low）")],
               ], '', (globalThis.__dshTavernT?.("imageSettings.0a0b478a") ?? "实际支持情况取决于模型和中转服务。")) : null,
