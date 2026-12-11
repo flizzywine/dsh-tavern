@@ -281,15 +281,15 @@ test('issue #1635: 宿主持久化模块已导出 JsonlSessionPersistence 时不
 // - @deepseek-ai/dsh-session-store owns Session.fromData, internal SurfaceManager, foldSurface, validateSessionLog
 // - @deepseek-ai/dsh-session-data owns ArraySessionData(checkSessionLog(...)) and SessionDataService
 // - @deepseek-ai/dsh-session-data-persisted owns PersistedSessionDataService (createData, openWrite, openRead)
-async function createAlpha4MockRuntime() {
-  const work = await mkdtemp(join(tmpdir(), 'tavern-alpha4-mock-'))
-  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: 'alpha4-mock-host', type: 'module' }))
+async function createSplitMockRuntime({ version = '0.2.3-alpha.4', withStateMap = false } = {}) {
+  const work = await mkdtemp(join(tmpdir(), `tavern-${withStateMap ? '030' : 'alpha4'}-mock-`))
+  writeFileSync(join(work, 'package.json'), JSON.stringify({ name: `split-mock-host-${version}`, type: 'module' }))
   const writePkg = (name, files, extraPkg = {}) => {
     const dir = join(work, 'node_modules', ...name.split('/'))
     mkdirSync(join(dir, 'lib'), { recursive: true })
     writeFileSync(join(dir, 'package.json'), JSON.stringify({
       name,
-      version: '0.2.3-alpha.4',
+      version,
       type: 'module',
       main: 'lib/index.js',
       exports: { '.': './lib/index.js', './package.json': './package.json', ...(extraPkg.exports || {}) },
@@ -297,6 +297,31 @@ async function createAlpha4MockRuntime() {
     for (const [rel, content] of Object.entries(files)) {
       writeFileSync(join(dir, rel), content)
     }
+  }
+
+  if (withStateMap) {
+    writePkg('@deepseek-ai/cordis', {
+      'lib/index.js': `
+export class Context {
+  constructor() {
+    this._services = new Map();
+    this.logger = console;
+    this.fiber = { state: 2, assertActive() {}, dispose: async () => {} };
+  }
+  provide(name, value) { this._services.set(name, value); return () => this._services.delete(name); }
+  get(name) { return this._services.get(name); }
+  effect() { return () => {}; }
+  on() { return () => {}; }
+}
+export class Service {
+  constructor(ctx, name) {
+    this.ctx = ctx;
+    this.name = name;
+    if (ctx && typeof ctx.provide === "function") ctx.provide(name, this);
+  }
+}
+`
+    })
   }
 
   writePkg('koffi', { 'lib/index.js': 'export default { load() { return {} } };\n' })
@@ -348,7 +373,121 @@ export function deriveEventMessage(event) {
   })
 
   writePkg('@deepseek-ai/dsh-session-data', {
-    'lib/index.js': `
+    'lib/index.js': withStateMap ? `
+import { Service } from "@deepseek-ai/cordis";
+export const SESSION_DATA_CORRUPT = "SESSION_DATA_CORRUPT";
+function viewOf(source) { return "readonlyView" in source ? source.readonlyView() : source; }
+export class SessionStateRegistry {
+  constructor() { this.entries = new Map(); }
+  retain(_ctx, def) {
+    const entry = { def, cells: new WeakMap(), refs: 1 };
+    this.entries.set(def.key, entry);
+    return { entry, dispose: () => { entry.refs = 0; } };
+  }
+  buildCell(def, header, inheritedEventCount, events) {
+    let state = def.init(header, inheritedEventCount);
+    let observedSeq = -1;
+    for (const event of events) { state = def.apply(state, event); observedSeq = event.seq; }
+    return { state, observedSeq };
+  }
+  advanceCell(def, cell, view, throughSeq) {
+    for (let seq = cell.observedSeq + 1; seq <= throughSeq; seq++) {
+      cell.state = def.apply(cell.state, view.eventAt(seq));
+      cell.observedSeq = seq;
+    }
+  }
+  decodeRows(rows = {}) {
+    const decoded = [];
+    for (const [key, row] of Object.entries(rows)) {
+      const entry = this.entries.get(key);
+      if (!entry || entry.refs === 0 || row.ver !== entry.def.stateVersion) continue;
+      decoded.push({ entry, state: entry.def.stateSchema.parse(row.val), seq: row.seq });
+    }
+    return decoded;
+  }
+  decodeCheckpoint(rows) {
+    const states = {}, meta = {};
+    let asOfSeq;
+    for (const { entry, state, seq } of this.decodeRows(rows)) {
+      states[entry.def.key] = state;
+      meta[entry.def.key] = { seq, stateVersion: entry.def.stateVersion, registered: true, error: false };
+      if (asOfSeq === void 0 || seq < asOfSeq) asOfSeq = seq;
+    }
+    return asOfSeq === void 0 ? void 0 : { asOfSeq, states, meta };
+  }
+  restoreFromCheckpoint(data, rows) {
+    const view = viewOf(data);
+    const end = view.seq - 1;
+    for (const { entry, state, seq } of this.decodeRows(rows)) {
+      if (seq > end) continue;
+      const cell = { state, observedSeq: seq };
+      entry.cells.set(view, cell);
+      this.advanceCell(entry.def, cell, view, end);
+    }
+  }
+  getState(view, key) {
+    const entry = this.entries.get(key);
+    if (!entry) return void 0;
+    let cell = entry.cells.get(view);
+    if (!cell) {
+      cell = this.buildCell(entry.def, view.header, view.inheritedEventCount, view.snapshotEvents());
+      entry.cells.set(view, cell);
+    } else {
+      this.advanceCell(entry.def, cell, view, view.seq - 1);
+    }
+    return { value: cell.state, meta: { seq: cell.observedSeq, stateVersion: entry.def.stateVersion, registered: entry.refs > 0, error: false } };
+  }
+  getStates(view) {
+    const states = {}, meta = {};
+    for (const entry of this.entries.values()) {
+      const read = this.getState(view, entry.def.key);
+      if (read) { states[entry.def.key] = read.value; meta[entry.def.key] = read.meta; }
+    }
+    return { asOfSeq: view.seq - 1, states, meta };
+  }
+}
+export class ReadonlyArraySessionData {
+  #service;
+  constructor(log, service) {
+    this.header = log.header;
+    this.inheritedEventCount = log.inheritedEventCount;
+    this.events = log.events;
+    this.#service = service;
+  }
+  get service() { return this.#service; }
+  get seq() { return this.events.length; }
+  get isEmpty() { return this.events.length === 0; }
+  eventAt(seq) { return this.events[seq]; }
+  snapshotEvents() { return Object.freeze([...this.events]); }
+  readonlyView() { return this; }
+  getState(key) { return this.service.getState(this, key); }
+  getStates(keys) { return this.service.getStates(this, keys); }
+  get writable() { return false; }
+  append(events) {
+    if (!this.writable) throw new Error("read-only");
+    for (const e of events) this.events.push(e);
+  }
+}
+export class ArraySessionData extends ReadonlyArraySessionData {
+  get writable() { return true; }
+}
+export class SessionDataService extends Service {
+  states = new SessionStateRegistry();
+  expired = false;
+  constructor(ctx) { super(ctx, "sessionData"); }
+  register(def) { return this.states.retain(this.ctx, def).dispose; }
+  getState(data, key) { return this.states.getState(viewOf(data), key); }
+  getStates(data, keys) { return this.states.getStates(viewOf(data), keys); }
+  getStatesFromCache() {}
+  assertLive() { if (this.expired) throw new Error("expired"); }
+  create(header, options = {}) { this.assertLive(); return this.createData(header, options); }
+}
+export function appendInheritedSeedMarker(log) {
+  if (log.header.isSeeded && log.events[log.inheritedEventCount]?.type !== "session/end-seed") {
+    log.events.push({ type: "session/end-seed", seq: log.events.length, time: 0, data: { inherited: true } });
+  }
+}
+` : `
 export const SESSION_DATA_CORRUPT = "SESSION_DATA_CORRUPT";
 export class ReadonlyArraySessionData {
   constructor(log) {
@@ -633,7 +772,83 @@ export class SessionQueryEngine {
   })
 
   writePkg('@deepseek-ai/dsh-session-data-persisted', {
-    'lib/index.js': `
+    'lib/index.js': withStateMap ? `
+import { checkSessionLog, interruptedTurnClosers } from "@deepseek-ai/dsh-session";
+import { ReadonlyArraySessionData, SESSION_DATA_CORRUPT, SessionDataService, appendInheritedSeedMarker } from "@deepseek-ai/dsh-session-data";
+import { SessionPersistenceNotFoundError } from "@deepseek-ai/dsh-session-persistence";
+import { validateSessionLog } from "@deepseek-ai/dsh-session-store";
+
+class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
+  constructor(log, service, options = {}) {
+    super(log, service);
+    this.handle = options.handle;
+    this.storedCount = options.storedCount ?? 0;
+    if (options.persistedEventCount !== void 0) this.persistedEventCount = options.persistedEventCount;
+  }
+  close() { return this.handle ? this.handle.close() : Promise.resolve(); }
+}
+class PersistedSessionData extends ReadonlyPersistedSessionData {
+  get writable() { return true; }
+}
+export class PersistedSessionDataService extends SessionDataService {
+  async createData(header, options = {}) {
+    const { seed, inheritedEventCount, parentSource, signal } = options;
+    const log = checkSessionLog(header.id, header, seed, inheritedEventCount, "snapshot");
+    if (parentSource !== void 0) {
+      appendInheritedSeedMarker(log);
+      validateSessionLog(log.header, log.events, log.inheritedEventCount, "shared-frozen", this.ctx.get("sessions")?.messageProjections);
+    }
+    const persistence = this.ctx.get("sessionPersistence");
+    if (persistence === void 0) return new PersistedSessionData(log, this);
+    const handle = await persistence.create(log.header, {
+      inheritedEventCount: log.inheritedEventCount,
+      ...(parentSource === void 0 ? {} : { parentSource: { ...parentSource, events: log.events } }),
+      ...(signal === void 0 ? {} : { signal }),
+    });
+    return new PersistedSessionData(log, this, { handle, storedCount: parentSource === void 0 ? 0 : log.events.length });
+  }
+  async open(id, options) {
+    this.assertLive(id);
+    return options.mode === "write" ? await this.openWrite(id, options.signal) : await this.openRead(id, options.signal);
+  }
+  openHandle(id, access, signal) {
+    const persistence = this.ctx.get("sessionPersistence");
+    if (persistence === void 0) return Promise.reject(new SessionPersistenceNotFoundError(id));
+    return persistence.open(id, access, signal === void 0 ? {} : { signal });
+  }
+  async openWrite(id, signal) {
+    const handle = await this.openHandle(id, "write", signal);
+    const read = await handle.read(0, void 0, {});
+    const closers = interruptedTurnClosers(read.events);
+    const log = checkSessionLog(id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState);
+    return new PersistedSessionData(log, this, { handle, storedCount: log.events.length });
+  }
+  async openRead(id, signal) {
+    const handle = await this.openHandle(id, "read", signal);
+    const read = await handle.read(0, void 0, {});
+    await handle.close();
+    const events = [...read.events, ...interruptedTurnClosers(read.events)];
+    let log;
+    try {
+      log = checkSessionLog(id, structuredClone(handle.header), events, handle.inheritedEventCount, read.eventState);
+      validateSessionLog(log.header, log.events, log.inheritedEventCount, read.eventState, this.ctx.get("sessions")?.messageProjections);
+    } catch (error) {
+      const err = new Error(error instanceof Error ? error.message : String(error));
+      err.code = SESSION_DATA_CORRUPT;
+      err.cause = error;
+      throw err;
+    }
+    const data = new ReadonlyPersistedSessionData(log, this, { persistedEventCount: read.events.length });
+    this.states.restoreFromCheckpoint(data, this.ctx.get("sessionProjectionCache")?.checkpointRowsFor(data) ?? {});
+    return data;
+  }
+  getStatesFromCache(header, keys, options) {
+    const rows = this.ctx.get("sessionProjectionCache")?.checkpointRowsForHeader(header, options);
+    return rows === void 0 ? void 0 : this.states.decodeCheckpoint(rows, keys);
+  }
+}
+export default PersistedSessionDataService;
+` : `
 import { checkSessionLog, interruptedTurnClosers } from "@deepseek-ai/dsh-session";
 import { ReadonlyArraySessionData, SESSION_DATA_CORRUPT, SessionDataService, appendInheritedSeedMarker } from "@deepseek-ai/dsh-session-data";
 import { SessionPersistenceNotFoundError } from "@deepseek-ai/dsh-session-persistence";
@@ -713,6 +928,9 @@ export default PersistedSessionDataService;
 
   return work
 }
+
+const createAlpha4MockRuntime = () => createSplitMockRuntime()
+const create030Alpha1MockRuntime = () => createSplitMockRuntime({ version: '0.3.0-alpha.1', withStateMap: true })
 
 test('DSH 0.2.3-alpha.4 split layout: prepareExpandedPatch + selfTest + surface (validateNext/_processDelta/prepareBatch) + file:// koffi guard + dispose', async t => {
   const work = await createAlpha4MockRuntime()
@@ -925,4 +1143,108 @@ test('DSH 0.2.3-alpha.4 split layout: anchor drift fails cleanly without leaving
   assert.equal(failed.status, 'failed')
   assert.match(failed.reason, /补丁锚点已变化/)
   assert.equal(failed.attachSessionData(sessionData), false)
+})
+
+test('DSH 0.3.0-alpha.1 State Map layout: ReadonlyPersistedSessionData(log, service, opts) preserves #service brand, createData, openRead + restoreFromCheckpoint, openWrite, getStatesFromCache, and dispose', async t => {
+  const work = await create030Alpha1MockRuntime()
+  t.after(() => rm(work, { recursive: true, force: true }))
+
+  const hostRequire = createRequire(join(work, 'package.json'))
+  const load = name => import(pathToFileURL(hostRequire.resolve(name)).href)
+  const { Context } = await load('@deepseek-ai/cordis')
+  const { buildSessionHeader, checkSessionLog } = await load('@deepseek-ai/dsh-session')
+  const { Session } = await load('@deepseek-ai/dsh-session-store')
+  const { ArraySessionData, ReadonlyArraySessionData } = await load('@deepseek-ai/dsh-session-data')
+  const { JsonlSessionPersistence } = await load('@deepseek-ai/dsh-session-persistence-jsonl')
+  const { SessionQueryEngine } = await load('@deepseek-ai/dsh-session-query')
+  const { PersistedSessionDataService } = await load('@deepseek-ai/dsh-session-data-persisted')
+
+  assert.equal(ReadonlyArraySessionData.length, 2)
+  assert.equal(Object.getPrototypeOf(ArraySessionData).length, 2)
+  const ctx = new Context()
+  const persistence = new JsonlSessionPersistence()
+  ctx.provide('sessionPersistence', persistence)
+  ctx.provide('sessionProjectionCache', {
+    checkpointRowsFor() {
+      return { count: { ver: 1, seq: 0, val: { total: 1 } } }
+    },
+    checkpointRowsForHeader() {
+      return { count: { ver: 1, seq: 0, val: { total: 1 } } }
+    },
+  })
+  const query = new SessionQueryEngine()
+  const sessionData = new PersistedSessionDataService(ctx)
+  sessionData.register({
+    key: 'count',
+    stateVersion: 1,
+    stateSchema: { parse: value => ({ total: Number(value.total) }) },
+    init: () => ({ total: 0 }),
+    apply: state => ({ total: state.total + 1 }),
+  })
+
+  const installed = await installHostSessionPatch({ hostRequire, persistence, query, sessionData })
+  assert.equal(installed.status, 'ready', installed.reason)
+  assert.equal(installed.hostVersion, '0.3.0-alpha.1')
+  t.after(() => installed.dispose())
+
+  const id = '030-alpha1-persisted-session'
+  const header = buildSessionHeader(id, { createdAt: 1, delegationDepth: 0 })
+  const live = Session.fromData(
+    new ArraySessionData(checkSessionLog(id, header, undefined, undefined, 'snapshot'), sessionData),
+    { mode: 'create' },
+  )
+  const assistant = text => ({
+    turn: 1, step: 1, stream: [],
+    message: { id: 'body-' + text, role: 'assistant', content: [{ type: 'text', text }], source: { kind: 'model', provider: 'p', model: 'm' } },
+  })
+  const orig = live.append('assistant/message', assistant('original'), { surfaceOp: 'append' })
+  live.append('assistant/message', assistant('edited'), { surfaceOp: { op: 'replace', startSeq: orig.seq, endSeq: orig.seq }, sourceEventSeqs: [orig.seq] })
+  const writer = await persistence.create(live.header)
+  await writer.append(live.snapshotEvents())
+  await writer.close()
+
+  // openRead preserves native #service brand and runs this.states.restoreFromCheckpoint across remaining events.
+  const readData = await sessionData.open(id, { mode: 'read' })
+  assert.equal(readData.service, sessionData)
+  assert.equal(readData.snapshotEvents().length, live.snapshotEvents().length)
+  assert.equal(readData.getState('count').value.total, live.snapshotEvents().length)
+  assert.equal(sessionData.getStatesFromCache(header).states.count.total, 1)
+
+  const writeData = await sessionData.open(id, { mode: 'write' })
+  assert.equal(writeData.writable, true)
+  assert.equal(writeData.service, sessionData)
+  assert.equal(writeData.snapshotEvents().length, live.snapshotEvents().length)
+  await writeData.close()
+
+  const forkHeader = buildSessionHeader('030-alpha1-fork-child', { createdAt: 2, isSeeded: true, delegationDepth: 0 })
+  const forked = await sessionData.createData(forkHeader, {
+    seed: structuredClone(live.snapshotEvents()),
+    inheritedEventCount: live.snapshotEvents().length,
+    parentSource: { sessionId: id, endSeq: live.snapshotEvents().length },
+  })
+  assert.equal(forked.service, sessionData)
+  assert.ok(forked.snapshotEvents().some(e => e.type === 'session/end-seed' && e.data?.inherited === true))
+  await forked.close()
+
+  const lateCtx = new Context()
+  lateCtx.provide('sessionPersistence', persistence)
+  const lateSessionData = new PersistedSessionDataService(lateCtx)
+  assert.equal(installed.attachSessionData(lateSessionData), true)
+  assert.equal(installed.attachSessionData(lateSessionData), false)
+  const lateRead = await lateSessionData.openRead(id)
+  assert.equal(lateRead.service, lateSessionData)
+
+  installed.dispose()
+  assert.equal(Object.hasOwn(sessionData, 'createData'), false)
+  assert.equal(Object.hasOwn(sessionData, 'openWrite'), false)
+  assert.equal(Object.hasOwn(sessionData, 'openRead'), false)
+  await assert.rejects(() => sessionData.open(id, { mode: 'read' }), /unknown event type dsh-tavern\/required-session-patch-v1/)
+  await assert.rejects(
+    () => sessionData.createData(buildSessionHeader('030-after-dispose-fork', { createdAt: 3, isSeeded: true, delegationDepth: 0 }), {
+      seed: structuredClone(live.snapshotEvents()),
+      inheritedEventCount: live.snapshotEvents().length,
+      parentSource: { sessionId: id, endSeq: live.snapshotEvents().length },
+    }),
+    /cannot carry sourceEventSeqs/,
+  )
 })

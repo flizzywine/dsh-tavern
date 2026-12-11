@@ -6,10 +6,13 @@
 // break of the page's invariant (one input and one reply per saved round).
 // See Wiki「设计：transcript-row-plan」.
 import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { Session, ArraySessionData, checkSessionLog } from '../tests/fixtures/dsh-session-host.mjs'
 import { replayTranscript, storyTurnOf, closeReplay } from '../tests/fixtures/transcript-replay.mjs'
+import { hostRequireCandidates } from '../tavern-plugin/lib/domain/host-package-resolution.js'
 import { parseSessionLog } from '../tavern-plugin/lib/domain/session-log-codec.js'
 import { findSessionDirectory } from '../tavern-plugin/lib/domain/session-log-repair.js'
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
@@ -40,15 +43,48 @@ async function fromLocal(chatId, home) {
   return { chat, sessionId: chat.sessionId, header, events }
 }
 
+async function createFallbackSessionDataService() {
+  const { resolvable } = hostRequireCandidates({ names: ['@deepseek-ai/dsh-session-data', '@deepseek-ai/cordis'] })
+  const hostRequire = resolvable[0]?.require || (() => {
+    if (process.env.DSH_BOOT_MODULE) return createRequire(process.env.DSH_BOOT_MODULE)
+    const pluginRequire = createRequire(new URL('../tavern-plugin/package.json', import.meta.url))
+    return createRequire(pluginRequire.resolve('@deepseek-ai/dsh-tools'))
+  })()
+  const resolveUrl = name => {
+    try { return pathToFileURL(hostRequire.resolve(name)).href }
+    catch {
+      if (process.env.DSH_BOOT_MODULE) {
+        return new URL(`../../${name.replace(/^@deepseek-ai\//, '')}/lib/index.js`, pathToFileURL(process.env.DSH_BOOT_MODULE)).href
+      }
+      throw new Error('无法解析宿主依赖：' + name)
+    }
+  }
+  const [{ SessionDataService }, { Context }] = await Promise.all([
+    import(resolveUrl('@deepseek-ai/dsh-session-data')),
+    import(resolveUrl('@deepseek-ai/cordis')),
+  ])
+  return new SessionDataService(new Context())
+}
+
 const chatId = option('--chat')
 const input = chatId ? await fromLocal(chatId, option('--home') || path.join(os.homedir(), '.dsh-tavern')) : args[0] ? await fromDiagnostics(args[0]) : null
 if (!input) {
   console.error('用法：node bin/replay-transcript.mjs <酒馆诊断.json>\n      node bin/replay-transcript.mjs --chat <chatId> [--home ~/.dsh-tavern]')
   process.exit(1)
 }
-const session = typeof Session.fromRestore === 'function'
-  ? Session.fromRestore(input.sessionId, input.events, input.header, 0, 'detached')
-  : Session.fromData(new ArraySessionData(checkSessionLog(input.sessionId, input.header, input.events, 0, 'detached')), { mode: 'restore' })
+const needsSessionDataService = typeof ArraySessionData === 'function' && (
+  ArraySessionData.length >= 2
+  || (Object.getPrototypeOf(ArraySessionData)?.length ?? 0) >= 2
+  || 'service' in ArraySessionData.prototype
+)
+const session = needsSessionDataService
+  ? Session.fromData(
+    new ArraySessionData(checkSessionLog(input.sessionId, input.header, input.events, 0, 'detached'), await createFallbackSessionDataService()),
+    { mode: 'restore' },
+  )
+  : typeof Session.fromRestore === 'function'
+    ? Session.fromRestore(input.sessionId, input.events, input.header, 0, 'detached')
+    : Session.fromData(new ArraySessionData(checkSessionLog(input.sessionId, input.header, input.events, 0, 'detached')), { mode: 'restore' })
 try {
   const { view, rows, problems, stale, plan } = await replayTranscript(input.chat, session)
   const preview = text => (text.length > 24 ? text.slice(0, 24) + '…' : text).replace(/\s+/g, ' ')

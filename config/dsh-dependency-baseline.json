@@ -55,6 +55,11 @@
     "@deepseek-ai/dsh-llm-deepseek",
     "@deepseek-ai/dsh-llm-pi-ai"
   ],
+  "bin/replay-transcript.mjs": [
+    "@deepseek-ai/cordis",
+    "@deepseek-ai/dsh-session-data",
+    "@deepseek-ai/dsh-tools"
+  ],
   "bin/runtime-startup-optimization.mjs": [
     "@deepseek-ai/schemastery"
   ],
@@ -116,6 +121,7 @@
     "@deepseek-ai/dsh-session-persistence"
   ],
   "tavern-plugin/lib/domain/host-session-patch.js": [
+    "@deepseek-ai/cordis",
     "@deepseek-ai/dsh-api-session-controller/client",
     "@deepseek-ai/dsh-session",
     "@deepseek-ai/dsh-session-data",

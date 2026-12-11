@@ -37,8 +37,8 @@
       "id": "projection-replay",
       "behavior": "真实宿主回放剧情投影并保留轮次导航语义",
       "adapter": "tavern-plugin/lib/domain/host-projection-replay.js",
-      "packages": ["@deepseek-ai/dsh-session", "@deepseek-ai/dsh-session-store", "@deepseek-ai/dsh-session-projection", "@deepseek-ai/dsh-session-turn-outline"],
-      "optionalPackages": ["@deepseek-ai/dsh-session-store"],
+      "packages": ["@deepseek-ai/dsh-session", "@deepseek-ai/dsh-session-store", "@deepseek-ai/dsh-session-data", "@deepseek-ai/dsh-session-data-persisted", "@deepseek-ai/dsh-session-projection", "@deepseek-ai/dsh-session-turn-outline"],
+      "optionalPackages": ["@deepseek-ai/dsh-session-store", "@deepseek-ai/dsh-session-data", "@deepseek-ai/dsh-session-data-persisted"],
       "tests": ["tests/host-projection-replay-native.test.mjs", "tests/host-turn-rail-native.test.mjs"]
     },
     {

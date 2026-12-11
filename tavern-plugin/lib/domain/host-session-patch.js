@@ -86,16 +86,35 @@ export async function prepareExpandedPatch(runtime) {
   }
   const splitLayout = canResolve('@deepseek-ai/dsh-session-store')
   let Session, createProbeSession, patchedSurface, patchedSurfacePrototype, patchedSession = null, patchedSessionStore = null
+  let probeCtx = null, probeSessionDataService = null
   if (splitLayout) {
     const nativeSession = await load('@deepseek-ai/dsh-session')
     const nativeSessionStore = await load('@deepseek-ai/dsh-session-store')
-    const { ArraySessionData } = await load('@deepseek-ai/dsh-session-data')
+    const { ArraySessionData, ReadonlyArraySessionData, SessionDataService } = await load('@deepseek-ai/dsh-session-data')
     Session = nativeSessionStore.Session
     const { buildSessionHeader, checkSessionLog } = nativeSession
-    createProbeSession = (id, SessionClass = Session, header = undefined) => SessionClass.fromData(
-      new ArraySessionData(checkSessionLog(id, header ?? buildSessionHeader(id, {}), undefined, undefined, 'snapshot')),
-      { mode: 'create' },
+    const needsSessionDataService = typeof SessionDataService === 'function' && (
+      ArraySessionData.length >= 2
+      || (Object.getPrototypeOf(ArraySessionData)?.length ?? 0) >= 2
+      || (typeof ReadonlyArraySessionData === 'function' && ReadonlyArraySessionData.length >= 2)
+      || typeof SessionDataService.prototype?.register === 'function'
     )
+    if (needsSessionDataService) {
+      if (canResolve('@deepseek-ai/cordis')) {
+        const { Context } = await load('@deepseek-ai/cordis')
+        probeCtx = new Context()
+        probeSessionDataService = new SessionDataService(probeCtx)
+      } else {
+        probeSessionDataService = new SessionDataService({ effect: () => () => {}, on: () => () => {}, get: () => undefined, logger: console })
+      }
+    }
+    createProbeSession = (id, SessionClass = Session, header = undefined) => {
+      const log = checkSessionLog(id, header ?? buildSessionHeader(id, {}), undefined, undefined, 'snapshot')
+      return SessionClass.fromData(
+        probeSessionDataService ? new ArraySessionData(log, probeSessionDataService) : new ArraySessionData(log),
+        { mode: 'create' },
+      )
+    }
     // 0.2.3-alpha.4+ splits @deepseek-ai/dsh-session (definitions/validators)
     // from @deepseek-ai/dsh-session-store (Session, SessionStore, SurfaceManager, foldSurface).
     patchedSession = await compile('@deepseek-ai/dsh-session', text => once(text,
@@ -152,6 +171,7 @@ export async function prepareExpandedPatch(runtime) {
       if (descriptor) Object.defineProperty(surfacePrototype, key, descriptor)
       else delete surfacePrototype[key]
     }
+    void probeCtx?.fiber?.dispose?.()?.catch?.(() => {})
   }
   try {
     if (!splitLayout) {
@@ -216,11 +236,7 @@ export async function prepareExpandedPatch(runtime) {
     const undoPersistence = []
     const patchedSessionDataInstances = new WeakSet()
     const sessionDataPatchToken = Symbol('dsh-tavern.patched-session-data')
-    // Prove the relaxation end to end before any live instance is touched: an
-    // in-memory session replaces an assistant reply while citing it, and the
-    // patched stored-event validator accepts the result.
-    function selfTest() {
-      const id = 'dsh-tavern-patch-self-test'
+    function runProbeSession(id) {
       const probe = createProbeSession(id, Session, { id, version: 4, createdAt: 0, isSeeded: false, delegationDepth: 0 })
       const reply = text => ({ turn: 1, step: 1, stream: [], message: { id: 'probe-' + text, role: 'assistant', content: [{ type: 'text', text }], source: { kind: 'model', provider: 'dsh-tavern', model: 'reply-projection' } } })
       probe.append('turn/start', { turn: 1 })
@@ -232,9 +248,78 @@ export async function prepareExpandedPatch(runtime) {
       probe.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       const text = probe.deriveMessages().at(-1)?.content?.find(part => part.type === 'text')?.text
       assert.equal(text, 'edited', '会话补丁自检失败：替换后的回复没有生效')
+      return { id, probe }
+    }
+    let persistedSelfTestError = null
+    if (patchedSessionData) {
+      try {
+        const proto = patchedSessionData.PersistedSessionDataService?.prototype
+        assert.equal(typeof proto?.openRead, 'function', 'PersistedSessionDataService.prototype.openRead 缺失')
+        assert.equal(typeof proto?.openWrite, 'function', 'PersistedSessionDataService.prototype.openWrite 缺失')
+        const probeId = 'dsh-tavern-patch-self-test-persisted'
+        const { probe } = runProbeSession(probeId)
+        const events = structuredClone(probe.snapshotEvents())
+        const header = structuredClone(probe.header)
+        const mockPersistence = {
+          async open(id) {
+            assert.equal(id, probeId)
+            return {
+              header: structuredClone(header),
+              inheritedEventCount: 0,
+              async read() { return { events: structuredClone(events), eventState: 'detached' } },
+              async append() {},
+              async close() {},
+            }
+          },
+        }
+        let persistedProbeCtx = null
+        let probeServiceCtx
+        if (canResolve('@deepseek-ai/cordis')) {
+          const { Context } = await load('@deepseek-ai/cordis')
+          persistedProbeCtx = new Context()
+          persistedProbeCtx.provide('sessionPersistence', mockPersistence)
+          probeServiceCtx = persistedProbeCtx
+        } else {
+          probeServiceCtx = { get: name => (name === 'sessionPersistence' ? mockPersistence : undefined), effect: () => () => {}, on: () => () => {}, logger: console }
+        }
+        try {
+          const service = new patchedSessionData.PersistedSessionDataService(probeServiceCtx)
+          const readData = await proto.openRead.call(service, probeId)
+          assert.equal(readData.header.id, probeId, 'PersistedSessionDataService.prototype.openRead 返回会话不匹配')
+          assert.equal(readData.snapshotEvents().length, events.length, 'PersistedSessionDataService.prototype.openRead 丢失事件')
+          if (probeSessionDataService) {
+            assert.equal(readData.service, service, 'ReadonlyPersistedSessionData.#service 私有域未保留')
+            assert.ok(readData.getStates(), 'ReadonlyPersistedSessionData.getStates 不可用')
+          }
+          await readData.close?.()
+          const writeData = await proto.openWrite.call(service, probeId)
+          assert.equal(writeData.writable, true, 'PersistedSessionDataService.prototype.openWrite 未返回可写数据')
+          assert.equal(writeData.snapshotEvents().length, events.length, 'PersistedSessionDataService.prototype.openWrite 丢失事件')
+          if (probeSessionDataService) {
+            assert.equal(writeData.service, service, 'PersistedSessionData.#service 私有域未保留')
+          }
+          await writeData.close?.()
+        } finally {
+          await persistedProbeCtx?.fiber?.dispose?.()
+        }
+      } catch (error) {
+        persistedSelfTestError = error
+      }
+    }
+    // Prove the relaxation end to end before any live instance is touched: an
+    // in-memory session replaces an assistant reply while citing it, and the
+    // patched stored-event validator accepts the result.
+    function selfTest() {
+      const { id, probe } = runProbeSession('dsh-tavern-patch-self-test')
       patchedPersistence.validateStoredEvents({ id }, structuredClone(probe.snapshotEvents()))
       if (patchedSessionStore) {
         patchedSessionStore.validateSessionLog(probe.header, structuredClone(probe.snapshotEvents()), 0, 'detached')
+      }
+      if (patchedSessionData) {
+        const proto = patchedSessionData.PersistedSessionDataService?.prototype
+        assert.equal(typeof proto?.openRead, 'function', 'PersistedSessionDataService.prototype.openRead 缺失')
+        assert.equal(typeof proto?.openWrite, 'function', 'PersistedSessionDataService.prototype.openWrite 缺失')
+        if (persistedSelfTestError) throw persistedSelfTestError
       }
     }
     return {

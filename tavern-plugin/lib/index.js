@@ -439,7 +439,7 @@ export async function apply(ctx, config) {
   // New games are named after their card until the first turn (domain/game-titles.js).
   const gameTitles = createGameTitles({ sessionTitle: () => ctx.get('sessionTitle'), sessions: sessionStore })
   ctx.effect(() => installTavernTokenMeter(ctx.get('tokenMeter')))
-  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections')))
+  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections'), ctx.get('sessionData')))
   // 轮次导航只列表面里还有内容的轮次：重试留下的空 turn/start 不再各占一根刻度。
   ctx.effect(() => installHostTurnRailFilter(ctx.get('sessionProjections')))
   if (llm === undefined || agentRegistry === undefined || sessionStore === undefined) {

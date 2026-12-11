@@ -51,14 +51,7 @@ function coldApply(def) {
   return apply
 }
 
-/**
- * Private host compatibility seam, gated by known projection state versions.
- * Retains native schemas, sequence validation, checkpoint format, live folds
- * and notifications. Can be removed once the host supports efficient batch
- * folds itself. Unsupported registries/versions keep their original behavior.
- */
-export function installHostProjectionReplay(registry) {
-  if (!registry || typeof registry.buildCell !== 'function' || typeof registry.restore !== 'function' || !(registry.registrations instanceof Map)) return () => {}
+function installLegacyRegistry(registry) {
   let installed = installations.get(registry)
   if (!installed) {
     const originalBuild = registry.buildCell, originalRestore = registry.restore
@@ -92,4 +85,73 @@ export function installHostProjectionReplay(registry) {
     else delete registry.restore
     installations.delete(registry)
   }
+}
+
+function installStateRegistry(states) {
+  let installed = installations.get(states)
+  if (!installed) {
+    const originalBuild = states.buildCell
+    const originalRestoreFromCheckpoint = states.restoreFromCheckpoint
+    const originalAdvanceCell = states.advanceCell
+    const ownBuild = Object.hasOwn(states, 'buildCell')
+    const ownRestore = Object.hasOwn(states, 'restoreFromCheckpoint')
+    const ownAdvance = Object.hasOwn(states, 'advanceCell')
+    let restoring = 0
+    function buildCell(def, ...args) {
+      return originalBuild.call(this, { ...def, apply: coldApply(def) }, ...args)
+    }
+    function restoreFromCheckpoint(data, rows) {
+      restoring++
+      try {
+        return originalRestoreFromCheckpoint.call(this, data, rows)
+      } finally {
+        restoring--
+      }
+    }
+    function advanceCell(def, cell, view, throughSeq) {
+      // Only checkpoint tail folds are unpublished; live advance() and cell
+      // catch-up preserve the immutable definition so live states stay shared-safe.
+      const activeDef = restoring > 0 ? { ...def, apply: coldApply(def) } : def
+      return originalAdvanceCell.call(this, activeDef, cell, view, throughSeq)
+    }
+    states.buildCell = buildCell
+    states.restoreFromCheckpoint = restoreFromCheckpoint
+    states.advanceCell = advanceCell
+    installed = { users: 0, originalBuild, originalRestoreFromCheckpoint, originalAdvanceCell, ownBuild, ownRestore, ownAdvance }
+    installations.set(states, installed)
+  }
+  installed.users++
+  let disposed = false
+  return () => {
+    if (disposed) return
+    disposed = true
+    if (--installed.users) return
+    if (installed.ownBuild) states.buildCell = installed.originalBuild
+    else delete states.buildCell
+    if (installed.ownRestore) states.restoreFromCheckpoint = installed.originalRestoreFromCheckpoint
+    else delete states.restoreFromCheckpoint
+    if (installed.ownAdvance) states.advanceCell = installed.originalAdvanceCell
+    else delete states.advanceCell
+    installations.delete(states)
+  }
+}
+
+/**
+ * Private host compatibility seam, gated by known projection state versions.
+ * Retains native schemas, sequence validation, checkpoint format, live folds
+ * and notifications. Can be removed once the host supports efficient batch
+ * folds itself. Unsupported registries/versions keep their original behavior.
+ */
+export function installHostProjectionReplay(registry, sessionData = registry?.ctx?.get?.('sessionData') ?? registry?.ctx?.sessionData) {
+  const targetRegistry = registry?.[Symbol.for('cordis.original')] || registry
+  if (targetRegistry && typeof targetRegistry.buildCell === 'function' && typeof targetRegistry.restore === 'function' && targetRegistry.registrations instanceof Map) {
+    return installLegacyRegistry(targetRegistry)
+  }
+  const resolvedData = sessionData ?? targetRegistry?.ctx?.get?.('sessionData') ?? targetRegistry?.ctx?.sessionData
+  const targetData = resolvedData?.[Symbol.for('cordis.original')] || resolvedData
+  const states = targetData?.states
+  if (!states || typeof states.buildCell !== 'function' || typeof states.restoreFromCheckpoint !== 'function' || typeof states.advanceCell !== 'function' || !(states.entries instanceof Map)) {
+    return () => {}
+  }
+  return installStateRegistry(states)
 }

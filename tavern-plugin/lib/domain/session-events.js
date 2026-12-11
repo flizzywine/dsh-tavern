@@ -488,6 +488,41 @@ export function createDetachedSessionPreview(session) {
       preview.derived = []
       preview.derivedNodes = 0
       preview.derivedGeneration = -1
+      if (session.data && typeof session.data === 'object') {
+        // Keep a separate array from preview.log because Session.append pushes to this.log and calls this.data.append.
+        const dataEvents = log.slice()
+        let eventsSnapshot
+        const previewData = {
+          header: session.header,
+          inheritedEventCount: session.inheritedEventCount,
+          events: dataEvents,
+          writable: true,
+          get service() { return session.data.service },
+          get seq() { return dataEvents.length },
+          get isEmpty() { return dataEvents.length === 0 },
+          eventAt(seq) { return dataEvents[seq] },
+          snapshotEvents(fromSeq = 0, toSeqExclusive = dataEvents.length) {
+            if (fromSeq === 0 && toSeqExclusive === dataEvents.length) {
+              eventsSnapshot ??= Object.freeze([...dataEvents])
+              return eventsSnapshot
+            }
+            return Object.freeze(dataEvents.slice(fromSeq, toSeqExclusive))
+          },
+          readEvents(fromSeq = 0, toSeqExclusive = dataEvents.length) {
+            return Promise.resolve(previewData.snapshotEvents(fromSeq, toSeqExclusive))
+          },
+          readonlyView() { return previewData },
+          getState(key) { return previewData.service?.getState?.(previewData, key) },
+          getStates(keys) { return previewData.service?.getStates?.(previewData, keys) },
+          append(events) {
+            for (const event of events) dataEvents.push(event)
+            eventsSnapshot = undefined
+          },
+          flush() { return Promise.resolve() },
+          close() { return Promise.resolve() },
+        }
+        preview.data = previewData
+      }
 
       const cachedScan = sessionScanCache.get(session)
       if (cachedScan && isPrefixContinuation(log, cachedScan)) {
