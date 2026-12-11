@@ -13,6 +13,7 @@ import android.content.pm.PackageInstaller;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.graphics.Outline;
 import android.graphics.drawable.GradientDrawable;
@@ -76,6 +77,7 @@ public final class MainActivity extends Activity {
     private static final int PICK_FILES = 1;
     private static final int SAVE_RESCUE = 2;
     private static final String INSTALL_ACTION = "io.github.flizzywine.dshtavern.bionic.INSTALL_STATUS";
+    private static final String PREF_THEME = "launcherTheme";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView web;
     private WebDownloads downloads;
@@ -84,7 +86,7 @@ public final class MainActivity extends Activity {
     private ProgressBar bar, updateBar;
     private LinearLayout updateStatusRow, updateButtonsRow;
     private View updateStatusDot;
-    private Button enter, restart, startStop, check, updateAction;
+    private Button enter, restart, startStop, check, updateAction, themeToggle;
     private TextView logsToggle;
     private Switch autoOpen, wakeLock, lanAccess, agyToggle;
     private TextView lanStatusText, lanUrlText, lanHintText;
@@ -110,6 +112,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        applyPalette(resolveDarkMode(getResources().getConfiguration()));
         root = new FrameLayout(this);
         root.setBackgroundColor(BG);
         // targetSdk 35 强制全面屏：按系统栏和输入法让出边距，输入框不被键盘挡住；让出的区域显示 root 的底色。
@@ -135,16 +138,135 @@ public final class MainActivity extends Activity {
         handler.post(poll);
     }
 
-    // ---------------------------------------------------------------- 界面（配色、圆角、分段按钮取自酒馆本体）
+    // ---------------------------------------------------------------- 界面（配色、圆角、分段按钮取自酒馆本体，支持浅色 / 深色 / 跟随系统）
 
-    private static final int BG = 0xfffaf9f5, CARD = 0xffffffff, TRACK = 0xfff3eae2, HAIRLINE = 0xffe9e1d8,
-            INK = 0xff29201a, MUTED = 0xff8a8178, ACCENT = 0xffc27d5d, DANGER = 0xffc64545,
-            OK = 0xff3f9a6b, WARN = 0xffd39b3a;
+    private boolean darkMode;
+    private int BG, CARD, TRACK, SEGMENT_TRACK, SEGMENT_CARD, HAIRLINE,
+            INK, MUTED, ACCENT, DANGER, OK, WARN, SWITCH_THUMB_OFF, SWITCH_TRACK_OFF;
     private FrameLayout root;
     private TextView statusTitle, statusDetail, footerText;
     private View statusDot;
     private Button batteryButton;
     private int barColor;
+
+    private String themeMode() {
+        String mode = prefs().getString(PREF_THEME, "system");
+        return "dark".equals(mode) || "light".equals(mode) ? mode : "system";
+    }
+
+    private boolean isSystemDark(Configuration cfg) {
+        return cfg != null && (cfg.uiMode & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    private boolean resolveDarkMode(Configuration cfg) {
+        String mode = themeMode();
+        if ("dark".equals(mode)) return true;
+        if ("light".equals(mode)) return false;
+        return isSystemDark(cfg);
+    }
+
+    private void applyPalette(boolean dark) {
+        darkMode = dark;
+        if (dark) {
+            // 与酒馆「暖陶土 · 深色」（tavern-terracotta-dark）保持一致
+            BG = 0xff181715;
+            CARD = 0xff252320;
+            TRACK = 0xff302c28;
+            SEGMENT_TRACK = 0xff22201d;
+            SEGMENT_CARD = 0xff302c28;
+            HAIRLINE = 0xff34302b;
+            INK = 0xfffaf9f5;
+            MUTED = 0xffa09d96;
+            ACCENT = 0xffd4896c;
+            DANGER = 0xffe06c6c;
+            OK = 0xff52b788;
+            WARN = 0xffe0a94c;
+            SWITCH_THUMB_OFF = 0xffd4cfc7;
+            SWITCH_TRACK_OFF = 0xff464039;
+        } else {
+            // 与酒馆「暖陶土」（tavern-terracotta）保持一致
+            BG = 0xfffaf9f5;
+            CARD = 0xffffffff;
+            TRACK = 0xfff3eae2;
+            SEGMENT_TRACK = 0xfff3eae2;
+            SEGMENT_CARD = 0xffffffff;
+            HAIRLINE = 0xffe9e1d8;
+            INK = 0xff29201a;
+            MUTED = 0xff8a8178;
+            ACCENT = 0xffc27d5d;
+            DANGER = 0xffc64545;
+            OK = 0xff3f9a6b;
+            WARN = 0xffd39b3a;
+            SWITCH_THUMB_OFF = 0xffffffff;
+            SWITCH_TRACK_OFF = 0xffd9cfc4;
+        }
+    }
+
+    private String themeButtonLabel() {
+        String mode = themeMode();
+        if ("dark".equals(mode)) return "☾ 深色";
+        if ("light".equals(mode)) return "☀ 浅色";
+        return "◐ 自动";
+    }
+
+    static String nextThemeMode(String current, boolean systemDark) {
+        if ("dark".equals(current)) return systemDark ? "system" : "light";
+        if ("light".equals(current)) return systemDark ? "dark" : "system";
+        return systemDark ? "light" : "dark";
+    }
+
+    private void cycleThemeMode() {
+        boolean systemDark = isSystemDark(getResources().getConfiguration());
+        String next = nextThemeMode(themeMode(), systemDark);
+        prefs().edit().putString(PREF_THEME, next).apply();
+        boolean nextDark = resolveDarkMode(getResources().getConfiguration());
+        if (nextDark != darkMode) {
+            rebuildLauncherForTheme(nextDark);
+        } else if (themeToggle != null) {
+            themeToggle.setText(themeButtonLabel());
+        }
+        String hint = "dark".equals(next) ? "启动页外观：深色"
+                : "light".equals(next) ? "启动页外观：浅色" : "启动页外观：跟随系统";
+        Toast.makeText(this, hint, Toast.LENGTH_SHORT).show();
+    }
+
+    private void rebuildLauncherForTheme(boolean nextDark) {
+        int scrollY = launcher != null ? launcher.getScrollY() : 0;
+        boolean launcherVisible = launcher == null || launcher.getVisibility() == View.VISIBLE;
+        applyPalette(nextDark);
+        dotColor = -1;
+        updateDotColor = -1;
+        View oldLauncher = launcher;
+        View nextLauncher = buildLauncher();
+        if (root != null) {
+            int idx = oldLauncher != null ? root.indexOfChild(oldLauncher) : 0;
+            if (oldLauncher != null) root.removeView(oldLauncher);
+            root.addView(nextLauncher, Math.max(0, idx));
+            show(nextLauncher, launcherVisible);
+        }
+        if (web != null) web.setBackgroundColor(BG);
+        if (launcherVisible) applyBarColor(BG);
+        render();
+        if (scrollY > 0 && launcher != null) {
+            launcher.post(() -> launcher.scrollTo(0, scrollY));
+        }
+    }
+
+    private AlertDialog.Builder dialogBuilder() {
+        int theme = darkMode
+                ? android.R.style.Theme_DeviceDefault_Dialog_Alert
+                : android.R.style.Theme_DeviceDefault_Light_Dialog_Alert;
+        return new AlertDialog.Builder(this, theme);
+    }
+
+    @Override
+    public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        boolean nextDark = resolveDarkMode(newConfig);
+        if (nextDark != darkMode) {
+            rebuildLauncherForTheme(nextDark);
+        }
+    }
 
     private int dp(float v) {
         return Math.round(v * getResources().getDisplayMetrics().density);
@@ -251,13 +373,13 @@ public final class MainActivity extends Activity {
         return r;
     }
 
-    /** 分段控件（酒馆「游玩 / 卡片」切换同款）：米色底槽里的白色胶囊按钮，强调色字。 */
+    /** 分段控件（酒馆「游玩 / 卡片」切换同款）：底槽里的胶囊按钮，强调色字。 */
     private Button segment(LinearLayout track, String text, View.OnClickListener click) {
         Button b = baseButton(text, click);
         b.setTextSize(15);
         b.setTextColor(ACCENT);
         b.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-        b.setBackground(pressable(CARD, 0, 10));
+        b.setBackground(pressable(SEGMENT_CARD, 0, 10));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(42), 1);
         p.setMargins(dp(3), dp(3), dp(3), dp(3));
         track.addView(b, p);
@@ -277,8 +399,8 @@ public final class MainActivity extends Activity {
         s.setTextColor(INK);
         s.setPadding(0, dp(12), 0, dp(12));
         int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[]{ACCENT, 0xffffffff}));
-        s.setTrackTintList(new ColorStateList(states, new int[]{blend(ACCENT, CARD, 0.45f), 0xffd9cfc4}));
+        s.setThumbTintList(new ColorStateList(states, new int[]{ACCENT, SWITCH_THUMB_OFF}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{blend(ACCENT, CARD, 0.45f), SWITCH_TRACK_OFF}));
         s.setChecked(prefs().getBoolean(key, def));
         s.setOnCheckedChangeListener((b, on) -> {
             prefs().edit().putBoolean(key, on).apply();
@@ -334,6 +456,15 @@ public final class MainActivity extends Activity {
         title.setLetterSpacing(0.01f);
         TextView subtitle = label(names, 14, ACCENT, true);
         subtitle.setText("酒馆 · Beta");
+        themeToggle = baseButton(themeButtonLabel(), v -> cycleThemeMode());
+        themeToggle.setTextSize(12);
+        themeToggle.setTextColor(MUTED);
+        themeToggle.setBackground(pressable(CARD, HAIRLINE, 17));
+        themeToggle.setPadding(dp(12), 0, dp(12), 0);
+        themeToggle.setContentDescription("切换启动页深浅主题");
+        LinearLayout.LayoutParams themeLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(34));
+        themeLp.leftMargin = dp(8);
+        brand.addView(themeToggle, themeLp);
 
         // 状态卡
         LinearLayout status = card(c, 22);
@@ -359,7 +490,7 @@ public final class MainActivity extends Activity {
             render();
         });
         LinearLayout track = row(c, 10);
-        track.setBackground(shape(TRACK, 0, 13));
+        track.setBackground(shape(SEGMENT_TRACK, darkMode ? HAIRLINE : 0, 13));
         restart = segment(track, "重启", v -> send(TavernService.ACTION_RESTART));
         startStop = segment(track, "停止", v -> send("running".equals(TavernService.phase) || "starting".equals(TavernService.phase)
                 || "preparing".equals(TavernService.phase) ? TavernService.ACTION_STOP : TavernService.ACTION_START));
@@ -474,6 +605,7 @@ public final class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) advancedRow.getLayoutParams()).topMargin = dp(18);
         advancedRow.setBackground(pressable(BG, 0, 10));
         advancedChevron = (TextView) ((LinearLayout) advancedRow).getChildAt(1);
+        advancedChevron.setText(advancedVisible ? "⌄" : "›");
         advanced = card(c, 0);
         advanced.setPadding(dp(10), dp(4), dp(10), dp(4));
         listRow(advanced, "救援存档", INK, v -> confirmRescueExport());
@@ -490,7 +622,7 @@ public final class MainActivity extends Activity {
         TextView advancedHint = label(advanced, 12, MUTED, false);
         advancedHint.setText("酒馆文件损坏、无法进入也无法修复时使用：清除全部数据，恢复到刚安装的状态。");
         advancedHint.setPadding(dp(4), 0, dp(4), dp(10));
-        show(advanced, false);
+        show(advanced, advancedVisible);
 
         versionText = label(c, 12, MUTED, false);
         versionText.setGravity(Gravity.CENTER);
@@ -891,7 +1023,7 @@ public final class MainActivity extends Activity {
     private void onAgyToggled() {
         boolean enabled = agyToggle != null && agyToggle.isChecked();
         if ("running".equals(TavernService.phase) || "starting".equals(TavernService.phase)) {
-            new AlertDialog.Builder(this)
+            dialogBuilder()
                     .setTitle(enabled ? "已开启 dsh-agy-link" : "已关闭 dsh-agy-link")
                     .setMessage("需要重启酒馆服务才能生效，是否立即重启？")
                     .setPositiveButton("立即重启", (d, w) -> send(TavernService.ACTION_RESTART))
@@ -937,7 +1069,7 @@ public final class MainActivity extends Activity {
         ((LinearLayout.LayoutParams) urlView.getLayoutParams()).topMargin = dp(10);
         ScrollView scroll = new ScrollView(this);
         scroll.addView(box);
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("浏览器授权登录")
                 .setView(scroll)
                 .setPositiveButton("打开浏览器", (d, w) -> {
@@ -982,7 +1114,7 @@ public final class MainActivity extends Activity {
     private void onUpdateAction() {
         String us = TavernService.updateState;
         if ("source".equals(us)) {
-            new AlertDialog.Builder(this).setTitle("立即更新")
+            dialogBuilder().setTitle("立即更新")
                     .setMessage(TavernService.updateMessage + "\n\n更新时酒馆会重启一次；新版本起不来会自动回退。")
                     .setPositiveButton("更新", (d, w) -> {
                         TavernService.updateState = "updating";
@@ -1016,7 +1148,7 @@ public final class MainActivity extends Activity {
         boolean forced = TavernService.apkForced;
         String page = notice.optString("page");
         String browserUrl = page.isEmpty() ? notice.optString("url") : page;
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        AlertDialog.Builder b = dialogBuilder()
                 .setTitle(forced ? "需要更新安装包" : "有新版安装包")
                 .setMessage(TavernService.apkMessage(notice) + "\n\n当前：" + appVersion()
                         + (forced ? "\n当前版本已停止支持，请更新后继续使用。" : "")
@@ -1048,7 +1180,7 @@ public final class MainActivity extends Activity {
     private long repairShownAt;
 
     private void confirmRepair() {
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("修复酒馆")
                 .setMessage("会先停止酒馆，然后：\n"
                         + "· 清理更新中途留下的残留文件\n"
@@ -1071,7 +1203,7 @@ public final class MainActivity extends Activity {
         String report = TavernService.repairReport;
         if (at == 0 || at == repairShownAt || report == null) return;
         repairShownAt = at;
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        AlertDialog.Builder b = dialogBuilder()
                 .setTitle(TavernService.repairOk ? "修复完成" : "修复未能解决问题")
                 .setMessage(report)
                 .setPositiveButton(TavernService.repairOk ? "进入酒馆" : "知道了", (d, w) -> {
@@ -1117,7 +1249,7 @@ public final class MainActivity extends Activity {
         box.addView(spinner, sp);
         TextView msg = label(box, 14, INK, false);
         msg.setText("正在扫描可导出的存档与资源…");
-        rescueScanDialog = new AlertDialog.Builder(this)
+        rescueScanDialog = dialogBuilder()
                 .setTitle("救援存档")
                 .setView(box)
                 .setNegativeButton("取消", (d, w) -> rescueScanPending = false)
@@ -1139,7 +1271,7 @@ public final class MainActivity extends Activity {
             return;
         }
         String err = TavernService.rescueListError != null ? TavernService.rescueListError : "未知错误";
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("标准导出扫描失败")
                 .setMessage("无法读取标准导出目录（" + err + "）。\n\n"
                         + "仍可使用兜底模式把全部用户原始文件流式打包成 ZIP（不能直接从酒馆导入，可用于手动恢复或排查；可能含 API key，请妥善保管）。")
@@ -1170,7 +1302,7 @@ public final class MainActivity extends Activity {
             }
         }
         if (allNonEmptyParts.isEmpty()) {
-            new AlertDialog.Builder(this)
+            dialogBuilder()
                     .setTitle("救援存档")
                     .setMessage("没有找到可导出的存档、人物卡或设置。")
                     .setPositiveButton("知道了", null)
@@ -1488,7 +1620,7 @@ public final class MainActivity extends Activity {
         scroll.setBackgroundColor(BG);
         scroll.addView(content);
 
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = dialogBuilder()
                 .setTitle("选择要救援导出的内容")
                 .setView(scroll)
                 .setPositiveButton("开始导出", (d, w) -> {
@@ -1536,7 +1668,7 @@ public final class MainActivity extends Activity {
         if (at == 0 || at == rescueShownAt || report == null) return;
         rescueShownAt = at;
         boolean hasFile = TavernService.rescueOk && TavernService.rescueFile != null;
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
+        AlertDialog.Builder b = dialogBuilder()
                 .setTitle(TavernService.rescueOk ? (TavernService.rescueIsRaw ? "已打包原始数据" : "救援存档已就绪") : "救援存档失败")
                 .setMessage(report);
         if (hasFile) {
@@ -1597,7 +1729,7 @@ public final class MainActivity extends Activity {
     // ---------------------------------------------------------------- 高级：完全重置（两次警告）
 
     private void confirmFactoryReset() {
-        new AlertDialog.Builder(this)
+        dialogBuilder()
                 .setTitle("完全重置酒馆？")
                 .setMessage("会删除全部存档、人物卡、世界书、预设、API key 和模型设置，恢复到刚安装的状态，无法撤销。\n\n"
                         + "建议先点「先救援存档」把存档和人物卡导出来。")
@@ -1609,7 +1741,7 @@ public final class MainActivity extends Activity {
 
     /** 第二次警告：确认键先禁用 5 秒，防止连点误触。 */
     private void confirmFactoryResetAgain() {
-        AlertDialog dialog = new AlertDialog.Builder(this)
+        AlertDialog dialog = dialogBuilder()
                 .setTitle("最后确认")
                 .setMessage("所有酒馆数据将被永久清除。确定要完全重置吗？")
                 .setPositiveButton("完全重置", (d, w) -> factoryReset())
@@ -1710,7 +1842,7 @@ public final class MainActivity extends Activity {
             if (resultCode == RESULT_OK && data != null && data.getData() != null) {
                 copyRescueTo(data.getData());
             } else if (TavernService.rescueFile != null) {
-                new AlertDialog.Builder(this)
+                dialogBuilder()
                         .setTitle("尚未保存导出文件")
                         .setMessage("取消保存后，临时导出的备份包仍占用应用缓存空间。需要重新选择保存位置，还是直接丢弃以释放空间？")
                         .setCancelable(false)

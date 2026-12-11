@@ -485,3 +485,31 @@ test('extractTarGz 拒绝路径穿越条目', async (t) => {
   const tarBuf = Buffer.concat([header, payload, Buffer.alloc(1024, 0)])
   await assert.rejects(extractTarGz(gzipSync(tarBuf), dir), /非法路径/)
 })
+
+test('dsh-agy-link 安装链接在 DSH_AGY_ENABLED=false 时不启用 profile bundle', async (t) => {
+  const work = await mkdtemp(path.join(os.tmpdir(), 'native-agy-disabled-'))
+  t.after(() => rm(work, { recursive: true, force: true }))
+  const root = path.join(work, 't')
+  const agyDir = path.join(root, 'agy-link')
+  const profileDir = path.join(root, 'home/.dsh-tavern/profiles/tavern')
+  await mkdir(path.join(agyDir, 'dist'), { recursive: true })
+  await mkdir(profileDir, { recursive: true })
+  await writeFile(path.join(agyDir, 'package.json'), JSON.stringify({ name: 'dsh-agy-link', version: '0.6.155' }))
+  await writeFile(path.join(agyDir, 'dist', 'index.js'), 'export const ver = "0.6.155"\n')
+  await writeFile(path.join(profileDir, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-tavern',
+    dependencies: { 'dsh-agy-link': 'link:../../../../agy-link' },
+    dsh: { profile: { bundles: ['dsh-tavern-plugin', 'dsh-agy-link'] } },
+    dshTavern: { managedBundles: ['dsh-tavern-plugin'] },
+  }))
+
+  const { stdout } = await execFileAsync(process.execPath, [TOOL, 'install', '--root', root, '--agy'], {
+    env: { ...process.env, DSH_AGY_ENABLED: 'false' },
+  })
+  const line = stdout.trim().split('\n').reverse().find(l => l.startsWith('RESULT '))
+  assert.ok(line, stdout)
+  assert.equal(JSON.parse(line.slice(7)).kind, 'installed')
+  const pkg = JSON.parse(await readFile(path.join(profileDir, 'package.json'), 'utf8'))
+  assert.equal(pkg.dependencies['dsh-agy-link'], 'link:../../../../agy-link')
+  assert.equal(pkg.dsh.profile.bundles.includes('dsh-agy-link'), false, 'DSH_AGY_ENABLED=false 时应从 bundles 移除 dsh-agy-link')
+})
