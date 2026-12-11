@@ -320,7 +320,7 @@ export function createBackgroundAgentTask(options) {
           else sections = sections.filter(section => section.name !== 'tavern:worldbook-skills')
           return backgroundSystemPrompt({ input: state.input, sections,
             persona: backgroundPersona,
-            systemAppend: options.systemAppend?.() })
+            systemAppend: options.systemAppend?.(state.input?.sessionId) })
         }
       })
       childCtx.systemPrompt.suppressRuntimeContext()
@@ -362,7 +362,7 @@ export function createBackgroundAgentTask(options) {
           }
           assembly.sections = (assembly.sections || []).filter(section => section && (!section.name?.startsWith('tool:') || names.has(section.name.slice(5))))
           assembly.tools = (assembly.tools || []).filter(tool => names.has(tool?.name))
-          if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.())
+          if (!ownsPrefix(input)) prependSystemInstruction(assembly, options.systemAppend?.(input?.sessionId))
           return markTavernSectionsLiteral(assembly)
         })
       })

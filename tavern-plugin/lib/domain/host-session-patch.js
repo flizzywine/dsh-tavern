@@ -627,6 +627,7 @@ function runtimeRoot(sessionFile) {
 }
 
 const MAX_SESSION_PATCH_PAGES = 256
+const HEADLESS_PAGE = Symbol('dsh-tavern-headless-page')
 
 function rememberPage(map, page, value) {
   map.delete(page)
@@ -651,9 +652,12 @@ function createHandle(fields) {
       const valid = typeof page === 'string' && /^[0-9a-f]{32}$/.test(page)
       return pageContext.run(valid ? page : null, run)
     },
+    runHeadless(run) {
+      return pageContext.run(HEADLESS_PAGE, run)
+    },
     confirmClient(report = {}) {
       const page = pageContext.getStore()
-      if (!this.serverReady || !page) return
+      if (!this.serverReady || !page || page === HEADLESS_PAGE) return
       if (report.protocol === SESSION_PATCH_PROTOCOL && report.installed === true) {
         failedPages.delete(page)
         rememberPage(readyPages, page, true)
@@ -666,6 +670,7 @@ function createHandle(fields) {
     replacementAllowed() {
       const page = pageContext.getStore()
       if (!this.serverReady) return false
+      if (page === HEADLESS_PAGE) return true
       // Host-owned jobs such as automatic polishing have no request context.
       // Keep their existing requirement that at least one page is ready.
       if (page === undefined) return readyPages.size > 0

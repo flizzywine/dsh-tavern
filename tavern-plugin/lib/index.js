@@ -1361,13 +1361,12 @@ export async function apply(ctx, config) {
   async function listCards() {
     const cardPaths = await fileResources.list('card')
     const scriptBindings = await fileResources.scriptBindingsForCards(cardPaths)
-    // One listing per originals directory for the whole library; asking per card made
-    // this N listings of N entries. A failure here (e.g. a duplicated original name)
-    // falls back to the per-card read so one broken card cannot hide the library.
-    const originals = await fileResources.originalCardNames(cardPaths).catch(() => null)
+    // One listing per cover directory for the whole library; asking per card made
+    // this N listings of N entries.
+    const covers = await fileResources.cardCoverNames(cardPaths).catch(() => null)
     const cards = await Promise.all(cardPaths.map(async function (cardPath) {
       try {
-        const [card, hasImage] = await Promise.all([cardSummaries.read(cardPath), fileResources.hasCardImage(cardPath, originals)])
+        const [card, hasImage] = await Promise.all([cardSummaries.read(cardPath), fileResources.hasCardImage(cardPath, covers)])
         const scriptPath = scriptBindings[cardPath]
         return {
           path: cardPath,
@@ -1491,25 +1490,6 @@ export async function apply(ctx, config) {
         linked.cardName = cardName
         await writeChat(linked, { source: 'card-name.sync' })
       }
-    }
-  }
-  async function restoreCurrentCard(sessionId) {
-    let chat = await chatForSession(sessionId)
-    if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
-    if ((chat.mode || 'story') !== 'card') throw new Error('原版恢复只能在卡片模式中使用')
-    const cardPath = str(chat.cardPath)
-    if (cardPath === '') throw new Error('空白工作台没有可恢复的正式人物卡')
-    const restored = await fileResources.restoreCard(cardPath, function (payload) {
-      return cardPreparation.create({ kind: 'import', payload: payload })
-    })
-    const restoredCard = cardPreparation.project(restored.card)
-    await bumpCardProjectionRevision(cardPath)
-    await syncCardName(cardPath, restoredCard.name)
-    return {
-      path: cardPath,
-      name: restoredCard.name,
-      originalPath: restored.originalPath,
-      backupPath: restored.backupPath
     }
   }
   // Turn a card's own plugins on or off (Wiki「设计：dsh-card-format」): they then load like user plugins, confined to this card.
@@ -2289,7 +2269,7 @@ export async function apply(ctx, config) {
     onRetired: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
     // Nor does it learn of a new one; the same signal reloads the list so the header counts it.
     onCreated: (_id, parentId) => sessionSignals.publish(parentId, { kind: 'subagents', version: String(Date.now()) + ':' + Math.random().toString(36).slice(2) }),
-    systemAppend: () => runtimePrompt('system-append'),
+    systemAppend: sessionId => resolveSystemAppend(sessionId),
     resolveModelSelection: async input => {
       if (input.ownModel || taskPolicy(input).ownModel) return input.selection
       return backgroundModelSelection(await backgroundConfigForSession(input.sessionId)) || input.selection
@@ -2538,7 +2518,11 @@ export async function apply(ctx, config) {
     data: pluginData, turns: pluginTurns,
     onSaved: (sessionId, requestId) => sessionSignals.publish(sessionId, { kind: 'polish-saved', version: requestId || randomUUID() })
   })
+  const sessionStyleReferenceOverrides = new Map()
+  const sessionPolishModelOverrides = new Map()
   const polishReviewer = createPolishReviewer({ latestFloors: (sessionId, count) => chatHeaderWithLatestFloors(sessionId, count, { includePosition: true }), readCard, prompt: runtimePrompt, runAgent: input => backgroundAgentRunner.run(input), withForegroundAgent: withForegroundTaskAgent, selection: async sessionId => {
+    const override = sessionId ? sessionPolishModelOverrides.get(sessionId) : null
+    if (override) return override
     // 精修模型 (setting polishModel): one model for every game's 精修; unset, or a model no longer
     // offered, follows the game's own story model.
     const chosen = (await readTavernSettings()).polishModel
@@ -3864,6 +3848,7 @@ export async function apply(ctx, config) {
   const styleReferenceRecall = createStyleReferenceRecall({
     readBindings: () => fileResources.styleReferenceBindings(),
     cardPathOf: async sessionId => str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath) || null,
+    sessionSourceOf: sessionId => (sessionId && sessionStyleReferenceOverrides.has(sessionId) ? sessionStyleReferenceOverrides.get(sessionId) : undefined),
     readHistory: (sessionId, from, to) => pluginTurns.readHistory(sessionId, from, to),
     searchSource: args => scriptLibrary.searchSource(args)
   })
@@ -4486,6 +4471,8 @@ export async function apply(ctx, config) {
   const displayRuntimeCaptures = createDisplayRuntimeCoalescer({
     write: (sessionId, turn, partIndex, runtime) => captureDisplayRuntime(sessionId, turn, partIndex, runtime)
   })
+  const sessionSystemAppendOverrides = new Map()
+  const resolveSystemAppend = sessionId => (sessionId && sessionSystemAppendOverrides.has(sessionId) ? sessionSystemAppendOverrides.get(sessionId) : runtimePrompt('system-append'))
   const gameplayApi = createGameplayApi({
     controller: () => ctx.get('sessionController'), registry: agentRegistry, llm, dataRoot,
     store: profileData, dispatch: (method, args) => dispatchMethod(method, args, undefined, false),
@@ -4493,7 +4480,39 @@ export async function apply(ctx, config) {
     requests: async chat => (await modelRequestLog.evidence(chat.id)).requests,
     requestIndex: async chat => chat ? await modelRequestLog.list(chat.id) : [],
     native: readNativeEvents,
-    requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts)
+    requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts),
+    runHeadless: fn => sessionPatch.runHeadless(fn),
+    setSystemAppend: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionSystemAppendOverrides.delete(sessionId)
+      else sessionSystemAppendOverrides.set(sessionId, String(value))
+    },
+    getSystemAppend: sessionId => (sessionId && sessionSystemAppendOverrides.has(sessionId) ? sessionSystemAppendOverrides.get(sessionId) : null),
+    setStyleReference: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionStyleReferenceOverrides.delete(sessionId)
+      else if (typeof value === 'object') sessionStyleReferenceOverrides.set(sessionId, { ...value })
+      else sessionStyleReferenceOverrides.set(sessionId, String(value))
+    },
+    getStyleReference: sessionId => (sessionId && sessionStyleReferenceOverrides.has(sessionId) ? sessionStyleReferenceOverrides.get(sessionId) : null),
+    setPolishModel: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionPolishModelOverrides.delete(sessionId)
+      else sessionPolishModelOverrides.set(sessionId, value)
+    },
+    getPolishModel: sessionId => (sessionId && sessionPolishModelOverrides.has(sessionId) ? sessionPolishModelOverrides.get(sessionId) : null),
+    disableMvu: async chat => {
+      if (!chat?.id || chat.mvu?.enabled !== true) return chat
+      return await updateChat(chat.id, draft => {
+        if (draft?.mvu) {
+          draft.mvu = {
+            ...draft.mvu,
+            enabled: false,
+            ...(draft.mvu.openingInitialization ? { openingInitialization: { ...draft.mvu.openingInitialization, status: 'skipped' } } : {}),
+          }
+        }
+      }, { kind: 'gameplay.disableMvu' })
+    },
   })
 
   const preparedSaveSessions = new Map((saveUpgradePreparation?.sessions || []).map(session => [session.id, session]))
@@ -5039,7 +5058,7 @@ export async function apply(ctx, config) {
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
       historyLayout: resolveActiveHistoryLayout,
-      systemAppend: () => runtimePrompt('system-append'),
+      systemAppend: sessionId => resolveSystemAppend(sessionId),
       stagedRequests: runtimePresetSnapshots,
       modeFor: async function (sessionId) { return await turnOrchestrator.modeFor(sessionId) },
       readRequestHistoryChat: async function (sessionId, currentChat, _session, startIndex = 0) {
@@ -5172,6 +5191,7 @@ export async function apply(ctx, config) {
     followScriptBinding: boundScriptActivation.follow,
     turnStarted: (sessionId, turn) => storyEvents.emit('turn-started', { sessionId, turn }),
     flushQueuedBodyEdits: sessionId => bodyEditor.flushQueued(sessionId),
+    systemAppend: sessionId => resolveSystemAppend(sessionId),
     autoChoices,
     backgroundAgentRunner,
     hookChatForSession,
@@ -5307,7 +5327,6 @@ export async function apply(ctx, config) {
       chatForSession,
       checkCard,
       readCardWorkspace,
-      restoreCurrentCard,
       str,
       tools,
       turnOrchestrator,

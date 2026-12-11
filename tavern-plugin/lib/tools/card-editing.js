@@ -11,7 +11,6 @@ export function registerCardEditingTools({
   chatForSession,
   checkCard,
   readCardWorkspace,
-  restoreCurrentCard,
   str,
   tools,
   turnOrchestrator,

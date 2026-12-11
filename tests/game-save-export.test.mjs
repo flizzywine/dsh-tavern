@@ -32,7 +32,7 @@ function fixture({ images = true, missing = false, pluginFailure = false, mutate
     gameSaveSnapshot: createGameSaveSnapshot({ readChat: async () => structuredClone(chat), readSession: async () => structuredClone(session),
       readWorldSnapshot: world ? async () => structuredClone(world) : undefined, assertIdle() {} }),
     readChatRevision: async (id, revision) => { assert.equal(id, chat.id); assert.equal(revision, 1); return old },
-    fileResources: { originalCardPayload: async () => { throw Error('source removed') }, scriptForCard: async () => 'materials/story.txt', readText: async () => '剧本' },
+    fileResources: { scriptForCard: async () => 'materials/story.txt', readText: async () => '剧本' },
     gameFootprint: { readSceneFiles: async () => { assert.equal(images, true); return files } },
     sceneWorldbookArchive: { exportForSave: async states => { assert.deepEqual(states.map(s => s._storageRevision), [2, 1]); return [] } },
     getAttachments: () => ({

@@ -695,7 +695,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       const frame = prepared.frame
       agentMessages = replaceTurnInput(agentMessages, frameUserInput(frame).projectedText)
       const baseFixed = pureWritingFixedSections(sessionStablePrefixSections(payload.agent.session, '', authoritativeChat), frame)
-      const appendText = str(options.systemAppend?.()).trim()
+      const appendText = str(options.systemAppend?.(payload.agent?.session?.id)).trim()
       const hasAppend = baseFixed.some(section => section.name === 'tavern:system-append')
       const fixed = [
         ...(appendText && !hasAppend ? [{ name: 'tavern:system-append', text: promptSection('system_append', appendText) }] : []),
@@ -971,7 +971,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       ? staged.snapshot
       : (staged.snapshot ? { ...staged.snapshot, front: null } : null)
     let request = projectRuntimePresetRequest(baseRequest, projectionSnapshot, {
-      systemAppend: options.systemAppend?.(),
+      systemAppend: options.systemAppend?.(sessionId),
       scope: staged.scope,
       turn: staged.turn,
       step: staged.step

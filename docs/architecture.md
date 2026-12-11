@@ -171,7 +171,7 @@ Web 端按产品能力划分为 Tavern Shell、Play Controls、Card Library、Wo
 1. Context Planner 决定本轮注入什么；宿主适配器只声明用途。
 2. Script Continuity 是剧本游标的唯一写入口。正文成功提交后推进一块。候选定位与候选一起提交，玩家可以从剧本进度页指定下一轮的位置。
 3. Story Timeline 是正文、候选和派生状态的唯一真相。每项后台工作绑定 `{branchId, revision}`，依据过期就不能提交。
-4. 人物卡分为不可变原版、可编辑工作 raw 和稳定业务投影。Card Preparation 是 raw 与投影之间的唯一边界；标准字段、世界书和 JSON Pointer 扩展修改最终都写回工作 raw，未知字段不得因导入、编辑或导出而丢失。
+4. 人物卡只维护一份权威工作卡（`resources/cards/`，内含完整 raw 与元数据）以及独立的纯 PNG 封面（`card-covers/`），不再另存原版副本。Card Preparation 是 raw 与稳定业务投影之间的唯一边界；标准字段、世界书和 JSON Pointer 扩展修改最终都写回工作 raw，未知字段不得因导入、编辑或导出而丢失。
 5. 当前候选、状态结算等任务共享一个持续存在的后台子 Agent，并以不同任务模式限制各自可提交的结果；只有出现明确的职责隔离需求时才扩展更多子 Agent。
 6. 领域模块不依赖 DSH 或文件系统；依赖通过接口传入，行为测试与生产调用跨越同一个 seam。
 7. 自由游玩不暴露 Tavern 文件或 Skill 工具；剧本游玩只开放剧本读取；卡片模式只开放当前准备任务需要的读取、修改和按需 Skill 加载。

@@ -9,7 +9,7 @@ APP=$CLI_HOME/apps/dsh-tavern
 [ -d "$APP" ] || { echo "找不到本机命令行版：$APP" >&2; exit 1; }
 cd "$ROOT"
 node bin/build-tavern-client.mjs >/dev/null
-PATHS="bin config presets patches tavern-plugin package.json pnpm-lock.yaml pnpm-workspace.yaml cordis.patch.yml install.ps1 install.sh"
+PATHS="bin config presets patches plugins tavern-plugin package.json pnpm-lock.yaml pnpm-workspace.yaml cordis.patch.yml install.ps1 install.sh"
 if ! cmp -s package.json "$APP/package.json" || ! cmp -s pnpm-lock.yaml "$APP/pnpm-lock.yaml"; then
   echo "注意：依赖清单与本机安装不同，同步后还需要重新安装依赖才能生效。" >&2
 fi
