@@ -75,7 +75,7 @@ test('unloaded extension modules retain their nested settings through config sav
  assert.deepEqual(initial.promptPresets[0].structure.blocks[1].values,values)
  const saved=await runtime.request('config',{config:{promptPresets:initial.promptPresets,promptDefault:initial.promptDefault}})
  assert.equal(saved.status,200,JSON.stringify(saved.body))
- runtime.close()
+ await runtime.close()
  const restarted=await fixture.start(),config=(await restarted.request('state')).body.config
  for(const template of [config.promptPresets[0],config.promptDefault]){
   assert.equal(template.structure.blocks[1].moduleId,'user.unloaded')
@@ -95,7 +95,7 @@ test('reference descriptors and immutable image bytes remain readable after conf
  const saved=await runtime.request('definitions',{definitions})
  assert.equal(saved.status,200,JSON.stringify(saved.body))
  await runtime.request('config',{config:{promptSystem:'workbench'}})
- runtime.close()
+ await runtime.close()
  const restarted=await fixture.start(),state=(await restarted.request('state')).body
  assert.deepEqual(state.definitions.characters[0].referenceImage,referenceImage)
  assert.deepEqual(state.definitions.characters[0].outfits[0].characterOutfitImage,referenceImage)
@@ -161,7 +161,7 @@ test('legacy custom presets that share newly reserved built-in IDs retain their 
   check((await runtime.request('state')).body.config)
   assert.equal((await runtime.request('config',{config:{plannerEnabled:false}})).status,200)
   check(await fixture.read('config.json'))
-  runtime.close()
+  await runtime.close()
   const restarted=await fixture.start()
   check((await restarted.request('state')).body.config)
  }
