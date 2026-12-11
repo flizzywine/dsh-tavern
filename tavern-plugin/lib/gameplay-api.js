@@ -116,7 +116,13 @@ export function createGameplayApi(deps) {
       }
       return { events: await deps.native(id) }
     }
-    if (method === 'state') return { chat, activity: (await dispatch('getSessionActivity', args)).activity }
+    if (method === 'state') {
+      return {
+        chat,
+        activity: (await dispatch('getSessionActivity', args)).activity,
+        running: registry.get(args.sessionId)?.phase?.kind === 'running',
+      }
+    }
     if (method === 'requests') return { requests: chat ? await deps.requests(chat) : [] }
     if (method === 'resources') {
       const result = {}
@@ -192,11 +198,12 @@ export function createGameplayApi(deps) {
         const activity = (await dispatch('getSessionActivity', args)).activity
         if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
         selectSessionModel({ agent: registry.get(args.sessionId), controller: controller(), selection: owner.model })
-        const result = await dispatch('regenBody', {
+        const runRegen = () => dispatch('regenBody', {
           sessionId: args.sessionId,
           ...(typeof args.guidance === 'string' && args.guidance.trim() ? { guidance: args.guidance } : {}),
           ...(args.fresh === true ? { fresh: true } : {}),
         })
+        const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runRegen) : await runRegen()
         return { accepted: true, sessionRunning: result?.sessionRunning ?? true }
       }
       if (method === 'candidates') {

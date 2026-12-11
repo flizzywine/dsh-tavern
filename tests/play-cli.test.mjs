@@ -166,12 +166,16 @@ test('createPlayClient exchanges ?token for auth cookie and sends Origin + Cooki
 
 test('summarizeNativeTrace structures reasoning, tool calls/results, and outputs per turn', () => {
   const trace = summarizeNativeTrace([
-    { type: 'user/message', data: { message: { content: [{ type: 'text', text: '推开门' }] } } },
+    { type: 'turn/start', data: { turn: 1 } },
+    { type: 'system/message', data: { turn: 1, message: { content: 'sys' } } },
+    { type: 'turn/end', data: { turn: 1, reason: 'stop' } },
+    { type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: '推开门' }] } },
+    { type: 'user/message', data: { role: 'user', content: [{ type: 'text', text: '<system-reminder>cwd</system-reminder>' }] } },
     { type: 'assistant/message', data: { message: { content: [{ type: 'thinking', thinking: '检查门后世界书' }] } } },
-    { type: 'tool/call', data: { id: 'c1', name: 'tavern_recall_history', arguments: '{"query":"门"}' } },
-    { type: 'tool/result', data: { callId: 'c1', name: 'tavern_recall_history', output: '门后是走廊', isError: false } },
-    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '你推开了沉重的木门。' }] } } },
-    { type: 'turn/end', data: { stopReason: 'stop' } },
+    { type: 'tool/call', data: { callId: 'call_001', name: 'tavern_recall_history', arguments: '{"query":"门"}' } },
+    { type: 'tool/result', data: { message: { role: 'tool', toolCallId: 'call_001', content: [{ type: 'text', text: '门后是走廊' }] } } },
+    { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '你推开了沉重的木门。' }] }, usage: { input: 10, output: 20 } } },
+    { type: 'turn/end', data: { turn: 2, reason: 'stop' } },
   ])
   assert.equal(trace.turnCount, 1)
   assert.equal(trace.turns[0].userInput, '推开门')
@@ -181,6 +185,7 @@ test('summarizeNativeTrace structures reasoning, tool calls/results, and outputs
   assert.equal(trace.turns[0].toolCalls[0].result, '门后是走廊')
   assert.deepEqual(trace.turns[0].outputs, ['你推开了沉重的木门。'])
   assert.equal(trace.turns[0].completed, true)
+  assert.deepEqual(trace.turns[0].usage, { input: 10, output: 20 })
 })
 
 test('runPlayCommand drives new -> send -> regen -> body -> trace in JSON mode', async () => {
@@ -201,8 +206,15 @@ test('runPlayCommand drives new -> send -> regen -> body -> trace in JSON mode',
       }
       if (method === 'gameplay.send') {
         turnCounter += 1
-        messages = [...messages, { role: 'user', turn: turnCounter, text: payload.input }, { role: 'assistant', turn: turnCounter, messageUid: `m${turnCounter}`, text: `回复：${payload.input}` }]
-        fgEvents = [...fgEvents, { type: 'user/message', data: { message: { content: payload.input } } }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `回复：${payload.input}` }] } } }, { type: 'turn/end', data: {} }]
+        // Simulate DSHT creating an empty streaming placeholder before turn/end arrives
+        messages = [...messages, { role: 'user', turn: turnCounter, text: payload.input }, { role: 'assistant', turn: turnCounter, messageUid: `m${turnCounter}`, text: '' }]
+        let polls = 0
+        const origState = fakeClient.rpc
+        setTimeout(() => {
+          messages = messages.map(m => m.turn === turnCounter && m.role === 'assistant' ? { ...m, text: `回复：${payload.input}` } : m)
+          fgEvents = [...fgEvents, { type: 'user/message', data: { content: payload.input } }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: `回复：${payload.input}` }] } } }, { type: 'turn/end', data: {} }]
+        }, 120)
+        void polls; void origState
         return { accepted: true, input: payload.input }
       }
       if (method === 'gameplay.regen') {
@@ -210,7 +222,11 @@ test('runPlayCommand drives new -> send -> regen -> body -> trace in JSON mode',
         fgEvents = [...fgEvents, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '重生成后的正文' }] } } }, { type: 'turn/end', data: {} }]
         return { accepted: true }
       }
-      if (method === 'gameplay.state') return { chat: { id: 'chat-inn', messages, settleStatus: 'idle', regenInProgress: false }, activity: { busy: false } }
+      if (method === 'gameplay.state') {
+        const lastAssistant = messages.findLast(m => m.role === 'assistant')
+        const running = Boolean(lastAssistant && lastAssistant.text === '')
+        return { chat: { id: 'chat-inn', messages, settleStatus: 'idle', regenInProgress: false }, activity: { busy: false }, running }
+      }
       if (method === 'getSession') return { view: { replyProjections: messages.filter(m => m.role === 'assistant').map(m => ({ turn: m.turn, text: m.text })) } }
       if (method === 'gameplay.native') return { events: payload.nativeSessionId ? [{ type: 'turn/end', data: {} }] : fgEvents }
       if (method === 'gameplay.requests') return { requests: [{ id: 'req-1', scope: 'foreground', turn: 1, request: { provider: 'p', model: 'm' } }] }

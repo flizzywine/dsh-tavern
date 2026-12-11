@@ -386,6 +386,14 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
     return current
   }
 
+  function extractContentText(content) {
+    if (typeof content === 'string') return content
+    if (Array.isArray(content)) {
+      return content.filter(b => b && (b.type === 'text' || typeof b === 'string')).map(b => (typeof b === 'string' ? b : str(b.text))).join('\n')
+    }
+    return ''
+  }
+
   for (let i = 0; i < events.length; i++) {
     const event = events[i]
     if (!event || typeof event !== 'object') continue
@@ -394,12 +402,11 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
 
     if (type === 'user/message') {
       if (current && current.completed) current = null
+      const text = extractContentText(data.content ?? data?.message?.content).trim()
+      if (!text) continue
+      if (text.startsWith('<system-reminder>')) continue
       const turn = ensureTurn(i)
-      const content = data?.message?.content
-      if (typeof content === 'string') turn.userInput = content
-      else if (Array.isArray(content)) {
-        turn.userInput = content.filter(b => b?.type === 'text').map(b => str(b.text)).join('\n')
-      }
+      turn.userInput = turn.userInput ? `${turn.userInput}\n${text}` : text
       continue
     }
 
@@ -417,12 +424,13 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
           if (text) turn.outputs.push(text)
         }
       }
+      if (data.usage) turn.usage = data.usage
       continue
     }
 
     if (type === 'tool/call') {
       const turn = ensureTurn(i)
-      const id = str(data.id || data.callId || `call-${i}`)
+      const id = str(data.callId || data.toolCallId || data.id || `call-${i}`)
       const entry = {
         id,
         name: str(data.name),
@@ -437,41 +445,46 @@ export function summarizeNativeTrace(events = [], { includeRaw = false } = {}) {
 
     if (type === 'tool/result') {
       const turn = ensureTurn(i)
-      const id = str(data.callId || data.id)
+      const msg = data.message && typeof data.message === 'object' ? data.message : null
+      const id = str(data.callId || data.toolCallId || data.id || msg?.toolCallId || msg?.source?.callId)
       const target = toolCallsById.get(id)
-      const rawOutput = data.output ?? data.result ?? data.content ?? ''
+      const rawOutput = data.output ?? data.result ?? data.content ?? msg?.content ?? ''
       const outputText = Array.isArray(rawOutput)
         ? rawOutput.map(item => (typeof item === 'string' ? item : str(item?.text ?? JSON.stringify(item)))).join('\n')
         : (typeof rawOutput === 'string' ? rawOutput : JSON.stringify(rawOutput))
+      const isError = Boolean(data.isError ?? msg?.isError)
       if (target) {
         target.result = outputText
-        target.isError = Boolean(data.isError)
+        target.isError = isError
       } else {
         turn.toolCalls.push({
           id,
-          name: str(data.name),
+          name: str(data.name || msg?.name),
           arguments: null,
           result: outputText,
-          isError: Boolean(data.isError),
+          isError,
         })
       }
       continue
     }
 
     if (type === 'turn/end') {
-      const turn = ensureTurn(i)
-      turn.completed = true
-      turn.endedAtEvent = i
-      if (data.usage) turn.usage = data.usage
-      if (data.stopReason) turn.stopReason = data.stopReason
+      if (!current) continue
+      current.completed = true
+      current.endedAtEvent = i
+      if (data.usage) current.usage = data.usage
+      if (data.stopReason || data.reason) current.stopReason = data.stopReason || data.reason
       current = null
     }
   }
 
+  const nonEmptyTurns = turns.filter(t => t.userInput || t.reasoning.length || t.toolCalls.length || t.outputs.length)
+  nonEmptyTurns.forEach((t, idx) => { t.index = idx + 1 })
+
   return {
     eventCount: events.length,
-    turnCount: turns.length,
-    turns,
+    turnCount: nonEmptyTurns.length,
+    turns: nonEmptyTurns,
     ...(includeRaw ? { rawEvents: events } : {}),
   }
 }
@@ -529,17 +542,19 @@ async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = fal
     lastState = stateRes
     const chat = stateRes?.chat || {}
     const activity = stateRes?.activity || {}
+    const running = stateRes?.running === true
     const events = Array.isArray(nativeRes?.events) ? nativeRes.events : []
 
     if (!fgDone) {
       const hasNewTurnEnd = events.slice(baseline.eventCount).some(event => event?.type === 'turn/end')
       const sig = latestAssistantSignature(chat)
       const regenFinished = !isRegen || chat.regenInProgress !== true
-      const storyUpdated = isRegen
-        ? (regenFinished && (hasNewTurnEnd || sig.swipeId !== baseline.sig.swipeId || sig.text !== baseline.sig.text || sig.updatedAt !== baseline.sig.updatedAt))
-        : (hasNewTurnEnd || sig.turn > baseline.sig.turn || (sig.uid && sig.uid !== baseline.sig.uid))
       const hasError = Boolean(chat.foregroundError)
-      if (regenFinished && (storyUpdated || hasError)) {
+      const committed = hasNewTurnEnd && !running && regenFinished && (
+        hasError
+        || (isRegen ? sig.text.trim().length > 0 : (sig.turn > baseline.sig.turn || sig.text.trim().length > 0))
+      )
+      if (committed || (!running && regenFinished && hasError)) {
         fgDone = true
       }
     }
@@ -547,7 +562,11 @@ async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = fal
     if (fgDone) {
       if (!waitBg) break
       const settleBusy = chat.settleStatus === 'running' || chat.settleStatus === 'pending'
-      if (!activity?.busy && !settleBusy) break
+      if (!activity?.busy && !settleBusy) {
+        const bgRuns = await client.rpc('getBackgroundRuns', { sessionId }).catch(() => null)
+        const activeJobs = Array.isArray(bgRuns?.activeJobs) ? bgRuns.activeJobs : []
+        if (activeJobs.length === 0) break
+      }
     }
   }
 

@@ -4490,6 +4490,7 @@ export async function apply(ctx, config) {
     requestIndex: async chat => chat ? await modelRequestLog.list(chat.id) : [],
     native: readNativeEvents,
     requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts),
+    runHeadless: fn => sessionPatch.runHeadless(fn),
     disableMvu: async chat => {
       if (!chat?.id || chat.mvu?.enabled !== true) return chat
       return await updateChat(chat.id, draft => {
