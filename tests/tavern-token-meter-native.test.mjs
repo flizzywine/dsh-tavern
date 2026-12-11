@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { loadBootSessionClass, resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { installTavernTokenMeter } from '../tavern-plugin/lib/domain/tavern-token-meter.js'
 import { legacySeedMessages } from './fixtures/legacy-seed-messages.mjs'
 
@@ -12,10 +13,15 @@ const native = { skip: !process.env.DSH_BOOT_MODULE }
 async function harness(t) {
   const url = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const { boot } = await import(url)
-  const { Session } = await import(new URL('../../dsh-session/lib/index.js', url))
+  const Session = await loadBootSessionClass(url)
   const root = await mkdtemp(join(tmpdir(), 'tavern-meter-'))
   const config = join(root, 'host.yml')
-  await writeFile(config, ['dsh-session', 'dsh-session-projection', 'dsh-token-meter'].map(n => '- name: ' + new URL('../../' + n + '/lib/index.js', url).href).join('\n'))
+  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: false })
+  const entries = [
+    ...sessionEntries,
+    ...['dsh-session-projection', 'dsh-token-meter'].map(n => ({ id: n, url: new URL('../../' + n + '/lib/index.js', url).href })),
+  ]
+  await writeFile(config, entries.map(({ id, url: entryUrl }) => `- id: ${id}\n  name: ${entryUrl}\n`).join(''))
   const ctx = await boot('tavern-meter-test', config)
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   return { ctx, Session }
@@ -88,7 +94,15 @@ test('前后台固定系统背景连续压缩三次仍不变，原事件和恢�
   }
   const engine = new FixtureCompaction(ctx, { auto: false })
   for (const preset of ['tavern', 'tavern-background']) {
-    const session = ctx.sessions.create('fixed-' + preset, { meta: { agentPreset: preset } })
+    const sessionId = 'fixed-' + preset
+    const session = typeof ctx.sessions.create === 'function'
+      ? ctx.sessions.create(sessionId, { meta: { agentPreset: preset } })
+      : (() => {
+        const created = Session.create(sessionId, [], { ...Session.create(sessionId).header, agentPreset: preset }, 0, ctx.sessions.messageProjections)
+        ctx.sessions.enter(created)
+        ctx.sessions.announce(created)
+        return created
+      })()
     await ensureSessionStablePrefix(session, fixed)
     const system = sessionStablePrefixSections(session).map(s => s.text).join('\n')
     session.append('request/header', { header: { config: { provider: 'fixture', model: 'summary' }, ...(session.header.version < 3 ? { system } : {}) }, reason: 'initial' })

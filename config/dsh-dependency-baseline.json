@@ -118,12 +118,15 @@
   "tavern-plugin/lib/domain/host-session-patch.js": [
     "@deepseek-ai/dsh-api-session-controller/client",
     "@deepseek-ai/dsh-session",
+    "@deepseek-ai/dsh-session-data",
+    "@deepseek-ai/dsh-session-data-persisted",
     "@deepseek-ai/dsh-session-format-catalog",
     "@deepseek-ai/dsh-session-format-v2-to-v3",
     "@deepseek-ai/dsh-session-format-v3-to-v4",
     "@deepseek-ai/dsh-session-persistence",
     "@deepseek-ai/dsh-session-persistence-jsonl",
     "@deepseek-ai/dsh-session-query",
+    "@deepseek-ai/dsh-session-store",
     "@deepseek-ai/dsh-session/package.json",
     "@deepseek-ai/dsh-session/surface",
     "@deepseek-ai/dsh-tools"
@@ -172,7 +175,8 @@
   ],
   "tavern-plugin/lib/host/tools.js": [
     "@deepseek-ai/dsh-tool-executor-native",
-    "@deepseek-ai/dsh-tool-registry-native"
+    "@deepseek-ai/dsh-tool-registry-native",
+    "@deepseek-ai/dsh-tools/pipeline"
   ],
   "tavern-plugin/lib/index.js": [
     "@deepseek-ai/dsh-skill-filesystem",

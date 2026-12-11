@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -12,6 +14,22 @@ import { registerWorldbookFileTools } from '../tavern-plugin/lib/tools/worldbook
 import { createSettlementItems } from '../tavern-plugin/lib/domain/background-pipeline.js'
 import { HISTORY_RECALL_TOOL } from '../tavern-plugin/lib/domain/history-recall.js'
 import { CHARACTER_DESIGN_READ_TOOL, CHARACTER_DESIGN_REUSE_TOOL, CHARACTER_DESIGN_SAVE_TOOL } from '../tavern-plugin/lib/domain/character-design-document.js'
+
+async function resolveNativeToolEntries(bootUrl) {
+  for (const name of ['dsh-tool-registry-native', 'dsh-tool-executor-native']) {
+    const url = new URL('../../' + name + '/lib/index.js', bootUrl)
+    if (await import(url).then(() => true, () => false)) return [{ id: name, url: url.href }]
+  }
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      for (const pkg of ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native']) {
+        try { return [{ id: pkg.slice('@deepseek-ai/'.length), url: pathToFileURL(req.resolve(pkg)).href }] } catch {}
+      }
+    } catch {}
+  }
+  return []
+}
 
 test('原生后台按需检索与重启保持缓存前缀且不复制前台召回正文', { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -26,11 +44,14 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     await rm(root, { recursive: true, force: true })
   })
   const config = join(root, 'host.yml')
-  const toolExecutor = await import(new URL('../../dsh-tool-registry-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-registry-native'], () =>
-    import(new URL('../../dsh-tool-executor-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-executor-native'], () => []))
-  const packages = ['dsh-system-prompt', 'dsh-tools', ...toolExecutor, 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
-  await writeFile(config, packages.map(name => '- id: ' + name + '\n  name: ' + new URL('../../' + name + '/lib/index.js', bootUrl).href +
-    (name === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))
+  const toolRuntime = await resolveNativeToolEntries(bootUrl)
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
+    .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
+  entries.splice(2, 0, ...toolRuntime)
+  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url +
+    (id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))
   ctx = await boot('background-worldbook-native-test', config)
   const requests = []
   let searchPhase = null, directLookup = false, designLookup = false, pointScript = false

@@ -4,6 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { installHostProjectionReplay } from '../tavern-plugin/lib/domain/host-projection-replay.js'
 
 const native = { skip: !process.env.DSH_BOOT_MODULE }
@@ -12,7 +13,12 @@ async function harness(t) {
   const { boot } = await import(url)
   const root = await mkdtemp(join(tmpdir(), 'tavern-projection-replay-'))
   const config = join(root, 'host.yml')
-  await writeFile(config, ['dsh-session', 'dsh-session-projection', 'dsh-token-meter', 'dsh-session-turn-outline'].map(n => '- name: ' + new URL('../../' + n + '/lib/index.js', url).href).join('\n'))
+  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: false })
+  const entries = [
+    ...sessionEntries,
+    ...['dsh-session-projection', 'dsh-token-meter', 'dsh-session-turn-outline'].map(n => ({ id: n, url: new URL('../../' + n + '/lib/index.js', url).href })),
+  ]
+  await writeFile(config, entries.map(({ id, url: entryUrl }) => `- id: ${id}\n  name: ${entryUrl}\n`).join(''))
   const ctx = await boot('tavern-projection-replay-test', config)
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
   return ctx.sessionProjections

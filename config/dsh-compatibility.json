@@ -4,6 +4,18 @@
   "belowDshVersion": "0.3.0",
   "blockedDshVersions": [],
   "minNodeVersion": "24.9.0",
+  "nodeRequirements": [
+    { "fromDshVersion": "0.2.2-0", "minNodeVersion": "24.9.0" },
+    {
+      "fromDshVersion": "0.2.3-0",
+      "minNodeVersion": "24.22.3",
+      "requirementLabel": "^24.22.3 || >=26.13.1",
+      "allowedRanges": [
+        { "min": "24.22.3", "below": "25.0.0" },
+        { "min": "26.13.1" }
+      ]
+    }
+  ],
   "hostLinePackages": {
     "0.2.0": {
       "dsh-better-sidebar": { "version": "0.26.0", "patch": "patches/dsh-better-sidebar@0.26.0.patch" }
@@ -13,6 +25,13 @@
         "version": "0.33.0",
         "minDshVersion": "0.2.2-rc.2",
         "patch": "patches/dsh-better-sidebar@0.33.0.patch"
+      }
+    },
+    "0.2.3": {
+      "dsh-better-sidebar": {
+        "version": "0.34.0-alpha.3",
+        "minDshVersion": "0.2.3-alpha.3",
+        "patch": "patches/dsh-better-sidebar@0.34.0-alpha.3.patch"
       }
     }
   },

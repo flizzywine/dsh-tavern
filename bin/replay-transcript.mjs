@@ -8,7 +8,7 @@
 import { readFile, readdir } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { Session } from '../tests/fixtures/dsh-session-host.mjs'
+import { Session, ArraySessionData, checkSessionLog } from '../tests/fixtures/dsh-session-host.mjs'
 import { replayTranscript, storyTurnOf, closeReplay } from '../tests/fixtures/transcript-replay.mjs'
 import { parseSessionLog } from '../tavern-plugin/lib/domain/session-log-codec.js'
 import { findSessionDirectory } from '../tavern-plugin/lib/domain/session-log-repair.js'
@@ -46,7 +46,9 @@ if (!input) {
   console.error('用法：node bin/replay-transcript.mjs <酒馆诊断.json>\n      node bin/replay-transcript.mjs --chat <chatId> [--home ~/.dsh-tavern]')
   process.exit(1)
 }
-const session = Session.fromRestore(input.sessionId, input.events, input.header, 0, 'detached')
+const session = typeof Session.fromRestore === 'function'
+  ? Session.fromRestore(input.sessionId, input.events, input.header, 0, 'detached')
+  : Session.fromData(new ArraySessionData(checkSessionLog(input.sessionId, input.header, input.events, 0, 'detached')), { mode: 'restore' })
 try {
   const { view, rows, problems, stale, plan } = await replayTranscript(input.chat, session)
   const preview = text => (text.length > 24 ? text.slice(0, 24) + '…' : text).replace(/\s+/g, ' ')

@@ -24,19 +24,72 @@ const cases = {
   streaming: prose
 }
 const buildDir = await mkdtemp(path.join(tmpdir(), 'dsh-native-prose-build-'))
+let primitivesEntry = require.resolve('@deepseek-ai/dsh-client-ui-primitives')
+let primitivesClientEntry = null
+try {
+  const rootSource = await readFile(primitivesEntry, 'utf8')
+  if (!rootSource.includes('MarkdownText')) {
+    primitivesClientEntry = require.resolve('@deepseek-ai/dsh-client-ui-primitives/client')
+  }
+} catch {}
+let storeEntry = null
+if (primitivesClientEntry) {
+  try { storeEntry = require.resolve('@deepseek-ai/dsh-client-store') } catch {}
+}
+const esbuildInput = primitivesClientEntry
+  ? `import * as React from ${JSON.stringify(domRequire.resolve('react'))};
+import * as ReactJSXRuntime from ${JSON.stringify(domRequire.resolve('react/jsx-runtime'))};
+import * as ReactDOM from ${JSON.stringify(require.resolve('react-dom'))};
+import {createRoot} from ${JSON.stringify(require.resolve('react-dom/client'))};
+${storeEntry ? `import * as clientStore from ${JSON.stringify(storeEntry)};` : 'const clientStore={};'}
+window.fixture={React,createRoot};
+const mods=new Map(),cache=new Map();
+function materialize(ownerId,key){
+  if(cache.has(key))return cache.get(key);
+  const entry=mods.get(key);
+  if(!entry)return{};
+  const req=name=>{
+    if(name==='react')return React;
+    if(name==='react/jsx-runtime')return ReactJSXRuntime;
+    if(name==='react-dom')return ReactDOM;
+    if(name==='react-dom/client')return{createRoot};
+    if(name==='@deepseek-ai/dsh-client-store')return clientStore;
+    if(name.startsWith('./'))return materialize(ownerId,ownerId+'/'+name.slice(2));
+    if(mods.has(name))return materialize(name,name);
+    return{};
+  };
+  req.async=async spec=>req(spec);
+  const exp=entry.factory(req);
+  cache.set(key,exp);
+  return exp;
+}
+window.__ModuleLoader__={load(d){
+  const key=d.chunk?d.id+'/'+d.chunk:d.id;
+  mods.set(key,d);
+  if(d.meta&&typeof document!=='undefined'){
+    for(const sheet of Object.values(d.meta()?.stylesheets||{})){
+      const style=document.createElement('style');
+      style.textContent=sheet.text({asset:p=>'/'+p});
+      document.head.appendChild(style);
+    }
+  }
+  if(!d.chunk&&d.id!=='@deepseek-ai/dsh-client-ui-primitives')window.client=materialize(d.id,d.id);
+}};`
+  : `import * as React from ${JSON.stringify(domRequire.resolve('react'))};
+import {createRoot} from ${JSON.stringify(require.resolve('react-dom/client'))};
+import * as primitives from ${JSON.stringify(primitivesEntry)};
+window.fixture={React,createRoot};
+window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?React:name==='@deepseek-ai/dsh-client-ui-primitives'?primitives:{});}};`
 execFileSync('esbuild', ['--bundle', '--format=iife', '--outfile=' + path.join(buildDir, 'deps.js'),
   '--alias:react=' + path.dirname(domRequire.resolve('react')), '--define:process.env.NODE_ENV="production"',
   '--alias:react-dom=' + path.dirname(require.resolve('react-dom/package.json')),
   '--loader:.woff=dataurl', '--loader:.woff2=dataurl', '--loader:.ttf=dataurl', '--log-level=warning'], {
-  input: `import * as React from ${JSON.stringify(domRequire.resolve('react'))};
-import {createRoot} from ${JSON.stringify(require.resolve('react-dom/client'))};
-import * as primitives from ${JSON.stringify(require.resolve('@deepseek-ai/dsh-client-ui-primitives'))};
-window.fixture={React,createRoot};
-window.__ModuleLoader__={load(d){window.client=d.factory(name=>name==='react'?React:name==='@deepseek-ai/dsh-client-ui-primitives'?primitives:{});}};`,
+  input: esbuildInput,
   encoding: 'utf8', maxBuffer: 20 * 1024 * 1024
 })
-const bundle = await readFile(path.join(buildDir, 'deps.js'))
-const primitiveCss = await readFile(path.join(buildDir, 'deps.css'))
+const depsBundle = await readFile(path.join(buildDir, 'deps.js'), 'utf8')
+const bundle = primitivesClientEntry ? depsBundle + '\n' + await readFile(primitivesClientEntry, 'utf8') : depsBundle
+const primitiveCss = primitivesClientEntry ? '' : await readFile(path.join(buildDir, 'deps.css'))
 const runner = `const {React,createRoot}=window.fixture;
 const slots={};client.createTavernAssistantRendererFeatureModule().register({
 ctx:{effect(run,label){return label==='dsh-tavern: game script owner'?()=>{}:run();}},

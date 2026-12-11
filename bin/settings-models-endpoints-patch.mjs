@@ -13,12 +13,13 @@ export const SETTINGS_MODELS_PATCHED_VERSION = '0.2.2-rc.5'
 const MARKER = '/* dsh-tavern:endpoint-history */'
 const VERTEX_REGION_MARKER = '/* dsh-tavern:vertex-region */'
 // the end of the card's Base URL input: its onChange writes the draft's baseURL, then the jsx call closes.
-const BASE_URL_INPUT_END = /setField\((["'`])baseURL\1,\s*event\.target\.value\s*===\s*(["'`])\2\s*\?\s*void 0\s*:\s*event\.target\.value\);?\s*\}\s*\}\)/g
+const BASE_URL_INPUT_END = /setField\((["'`])baseURL\1,\s*event\.target\.value\s*===\s*(["'`])\2\s*\?\s*(?:void 0|undefined)\s*:\s*event\.target\.value\);?\s*\}\s*\}\)/g
 const PICKER = MARKER + ', globalThis[Symbol.for("dsh.endpointHistory")]?.ModelEndpoints ? (0, react_jsx_runtime.jsx)(globalThis[Symbol.for("dsh.endpointHistory")].ModelEndpoints, '
   + '{ provider: props.provider, label: props.displayName ?? props.provider, ns: namespace.ns, path: settingsPath, keyRef, '
   + 'url: stringAt(fallback, "baseURL") ?? props.defaultBaseURL, disabled, onSwitched: () => props.onClose(true) }) : null'
-// right before the collapsed 自定义设置 `<details>` section, directly beneath the API key input.
+// right before the collapsed 自定义设置 `<details>` section (<=0.2.2) or `<FoldSection title={t('customized')}>` (0.2.3-alpha.3+), directly beneath the API key / model list section.
 const DETAILS_START = /props\.credentialOnly\s*===\s*true\s*\?\s*null\s*:\s*\(0,\s*react_jsx_runtime\.jsxs\)\((["'`])details\1,\s*\{/g
+const FOLD_SECTION_START = /(?:\/\*\s*@__PURE__\s*\*\/\s*)?\(0,\s*react_jsx_runtime\.jsxs?\)\(FoldSection,\s*\{\s*title:\s*t\(["'`]customized["'`]\)/g
 const VERTEX_REGION = VERTEX_REGION_MARKER + 'globalThis[Symbol.for("dsh.vertexRegion")]?.VertexRegionField && props.credentialOnly !== true && (props.provider === "google-vertex" || probeApi === "google-vertex") ? (0, react_jsx_runtime.jsx)(globalThis[Symbol.for("dsh.vertexRegion")].VertexRegionField, '
   + '{ provider: props.provider, baseURL: stringAt(draft, "baseURL") ?? "", fallbackBaseURL: stringAt(fallback, "baseURL") ?? "", '
   + 'keyRef, keyDraft: typeof keyDraft === "string" ? keyDraft : "", disabled, fieldClassName: ModelsSection_module_css_default["field"], labelClassName: ModelsSection_module_css_default["fieldLabel"], '
@@ -36,8 +37,10 @@ export function patchSettingsModelsSource(text) {
     next = next.slice(0, at) + PICKER + next.slice(at)
   }
   if (!hasVertexRegion) {
-    const found = [...next.matchAll(DETAILS_START)]
-    if (found.length !== 1) return { status: 'unmatched', text }
+    const detailsFound = [...next.matchAll(DETAILS_START)]
+    const foldFound = [...next.matchAll(FOLD_SECTION_START)]
+    const found = detailsFound.length > 0 ? detailsFound : foldFound
+    if (found.length !== 1 || (detailsFound.length > 0 && foldFound.length > 0)) return { status: 'unmatched', text }
     const at = found[0].index
     next = next.slice(0, at) + VERTEX_REGION + next.slice(at)
   }

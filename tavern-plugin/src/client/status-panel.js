@@ -10,10 +10,11 @@ function StatusTabIcon(props) {
     const state = useLiveTavernView(sessionId, undefined, TAVERN_STATUS_TAB_ICON_PATHS);
     const settle = state && state.view && state.view.settleStatus;
     const label = settle === "running" ? (globalThis.__dshTavernT?.("statusPanel.5cbb6857") ?? "正在更新状态") : settle === "error" ? (globalThis.__dshTavernT?.("statusPanel.a61718af") ?? "状态更新失败，请打开酒馆状态重试") : (globalThis.__dshTavernT?.("common.26b6ba8d") ?? "酒馆状态");
+    const GaugeIcon = DshUi && (DshUi.IconGaugeOutlineRegular || DshUi.IconGaugeOutline16);
     return h("span", { className: "fork-status-tab-icon", "data-state": settle || "done", role: "img", "aria-label": label, title: label, style: { width: props.size, height: props.size } },
         settle === "running" ? h(Spinner, { className: "fork-status-tab-spinner" })
             : settle === "error" ? h("span", { className: "fork-status-tab-error", "aria-hidden": true }, "!")
-            : DshUi.IconGaugeOutline16 ? h(DshUi.IconGaugeOutline16, { size: props.size, width: props.size, height: props.size }) : null);
+            : GaugeIcon ? h(GaugeIcon, { size: props.size, width: props.size, height: props.size }) : null);
 }
 
 function StoryGraphStatusSection(props) {

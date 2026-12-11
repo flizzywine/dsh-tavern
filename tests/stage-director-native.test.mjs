@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolveSessionPluginEntries } from './fixtures/dsh-session-boot.mjs'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +11,22 @@ import {performanceFixture} from './helpers/performance-director-fixture.mjs'
 import {createAssetPackTransaction,runAssetPackDirector} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-asset-pack-director.js'
 import {createDirectorHandles} from '../tavern-plugin/packages/dsh-tavern-stage/lib/domain/stage-director-handles.js'
 
+async function resolveNativeToolEntries(bootUrl) {
+  for (const name of ['dsh-tool-registry-native', 'dsh-tool-executor-native']) {
+    const url = new URL('../../' + name + '/lib/index.js', bootUrl)
+    if (await import(url).then(() => true, () => false)) return [{ id: name, url: url.href }]
+  }
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      for (const pkg of ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native']) {
+        try { return [{ id: pkg.slice('@deepseek-ai/'.length), url: pathToFileURL(req.resolve(pkg)).href }] } catch {}
+      }
+    } catch {}
+  }
+  return []
+}
+
 // both isolated submission protocols must cross the real LLM boundary.
 for (const reject of [false,true]) for (const toolName of ['submit_direction','stage_update']) test(toolName + (reject ? ': native model stopping after partial acceptance seals scoped drops' : ': native director retains accepted ops and repairs only dropped anchors'), { skip: !process.env.DSH_BOOT_MODULE, timeout: 30000 }, async t => {
   const bootUrl = pathToFileURL(process.env.DSH_BOOT_MODULE)
@@ -16,10 +34,13 @@ for (const reject of [false,true]) for (const toolName of ['submit_direction','s
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
   const root = await mkdtemp(join(tmpdir(), 'tavern-director-native-'))
   const config = join(root, 'host.yml')
-  const toolExecutor = await import(new URL('../../dsh-tool-registry-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-registry-native'], () =>
-    import(new URL('../../dsh-tool-executor-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-executor-native'], () => []))
-  const packages = ['dsh-system-prompt', 'dsh-tools', ...toolExecutor, 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
-  await writeFile(config, packages.map(name => '- id: ' + name + '\n  name: ' + new URL('../../' + name + '/lib/index.js', bootUrl).href + (name === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
+  const toolRuntime = await resolveNativeToolEntries(bootUrl)
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop']
+    .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
+  entries.splice(2, 0, ...toolRuntime)
+  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + (id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
   const ctx = await boot('director-native-test', config)
   // The host keeps writing session files until it is disposed: remove the data only after that.
   t.after(async () => {

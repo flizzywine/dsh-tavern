@@ -304,8 +304,18 @@ export function createTavernWsRpcServer({
       terminate,
     }
 
+    const onPeerAbort = () => client.closeWithCode(1008, 'unauthorized')
+    if (peer?.signal) {
+      if (peer.signal.aborted) {
+        client.closeWithCode(1008, 'unauthorized')
+        return
+      }
+      peer.signal.addEventListener('abort', onPeerAbort, { once: true })
+    }
+
     function cleanup() {
       socketClosing = true
+      peer?.signal?.removeEventListener?.('abort', onPeerAbort)
       clients.delete(client)
       pendingQueue.length = 0
       cancelledIds.clear()

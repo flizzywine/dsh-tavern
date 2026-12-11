@@ -1,7 +1,6 @@
-import { markTavernSectionsLiteral } from './literal-sections.js'
 import { promptSection } from './prompt-section.js'
 import { sessionStablePrefixSections, stableCardName, stableSectionBody } from './session-stable-prefix.js'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { projectPlayerContent } from './player-input-content.js'
 import { lastUserMessageOf, resolveRuntimePresetMacros } from './runtime-presets.js'
 import { projectRuntimePresetRequest } from './runtime-preset-lifecycle.js'
@@ -24,10 +23,11 @@ import { isAutoToolOnlyModel } from './tool-protocol-enforcement.js'
 import { markRequestHandled, requestHandledBy } from './request-lineage.js'
 import { inputKind } from './session-turn-input.js'
 import { isProducerSource, isSystemPromptSource } from './message-source.js'
-import { virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
+import { markTavernSectionsLiteral } from './literal-sections.js'
+import { VIRTUAL_WORLDBOOK_SECTION, virtualWorldbookPromptText } from './worldbook-virtual-surface.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { hasProviderContent } from './provider-message-content.js'
-import { appendSessionEvent } from './session-events.js'
+import { appendSessionEvent, openTurnStep, sessionEvents } from './session-events.js'
 import { projectPureWritingRequest, pureWritingContext, pureWritingFixedSections, pureWritingInjection, pureWritingSystemSections, pureWritingTools, PURE_WRITING_REQUEST } from './pure-writing-request.js'
 import { projectChatBackedPlayMessages, projectChatHistoryMessages, resolveHistoryCompactionBoundary, sanitizeFallbackPlayMessages, splitCurrentTurnFromRequestMessages } from './chat-request-projection.js'
 import { hasUnloadedMessages } from './scoped-messages.js'
@@ -39,6 +39,237 @@ import systemPromptSections from './system-prompt-sections.cjs'
 const { buildSystemSectionSpans } = systemPromptSections
 
 const CARD_REFERENCE_SECTIONS = new Set(['tavern:character-card', 'tavern:card-system-prompt', 'tavern:constant-worldbook'])
+const CARD_REFERENCE_ORDERS = Object.freeze({
+  'tavern:character-card': 112,
+  'tavern:card-system-prompt': 114,
+  'tavern:constant-worldbook': 116,
+})
+const deferredWorldbookRestores = new WeakMap()
+
+function isIndexedPromptSource(source) {
+  if (!isSystemPromptSource(source) || !Array.isArray(source.sections)) return false
+  return source.sections.length === 0 || source.sections.some(section =>
+    typeof section?.contentIndex === 'number'
+    || Array.isArray(section?.noticeIndex)
+    || section?.state === 'active'
+    || section?.state === 'retired')
+}
+
+function committedIndexedWorldbookState(session) {
+  const events = sessionEvents(session)
+  let indexed = false
+  let needsRebuild = false
+  let text
+  for (const event of events) {
+    if (event?.type === 'compaction/summary') {
+      if (indexed) needsRebuild = true
+      continue
+    }
+    if (event?.type !== 'system/message') continue
+    const message = event.data?.message
+    const source = message?.source
+    if (!isSystemPromptSource(source)) continue
+    if (source.sections === undefined) {
+      text = undefined
+      needsRebuild = true
+      continue
+    }
+    if (!Array.isArray(source.sections) || !isIndexedPromptSource(source)) continue
+    indexed = true
+    if (!source.reset && source.sections.length === 0) continue
+    if (source.reset) {
+      text = undefined
+      needsRebuild = false
+    }
+    for (const entry of source.sections) {
+      if (entry?.name !== VIRTUAL_WORLDBOOK_SECTION) continue
+      if (entry.state === 'retired') text = undefined
+      else if (Number.isInteger(entry.contentIndex)) {
+        text = String(message.content?.[entry.contentIndex]?.text ?? '')
+      }
+    }
+  }
+  return { indexed, needsRebuild, hasCommitted: text !== undefined, text: text ?? '' }
+}
+
+function dropIndexedWorldbookSection(message) {
+  const source = message?.source
+  const sections = Array.isArray(source?.sections) ? source.sections : []
+  const rawContent = Array.isArray(message?.content) ? message.content : []
+  const dropped = new Set()
+  for (const entry of sections) {
+    if (entry?.name !== VIRTUAL_WORLDBOOK_SECTION) continue
+    if (Number.isInteger(entry.contentIndex)) dropped.add(entry.contentIndex)
+    if (Array.isArray(entry.noticeIndex)) {
+      for (const idx of entry.noticeIndex) {
+        if (Number.isInteger(idx)) dropped.add(idx)
+      }
+    }
+  }
+  const content = []
+  const indexMap = new Map()
+  for (let idx = 0; idx < rawContent.length; idx++) {
+    if (dropped.has(idx)) continue
+    indexMap.set(idx, content.length)
+    content.push(rawContent[idx])
+  }
+  const nextSections = sections
+    .filter(entry => entry?.name !== VIRTUAL_WORLDBOOK_SECTION)
+    .map(entry => {
+      const next = { ...entry }
+      if (Number.isInteger(next.contentIndex)) {
+        const mapped = indexMap.get(next.contentIndex)
+        if (mapped !== undefined) next.contentIndex = mapped
+        else delete next.contentIndex
+      }
+      if (Array.isArray(next.noticeIndex)) {
+        const mapped = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+        if (mapped.length > 0) next.noticeIndex = mapped
+        else delete next.noticeIndex
+      }
+      return next
+    })
+  if (nextSections.length === 0) return null
+  return { ...message, content, source: { ...source, sections: nextSections } }
+}
+
+function installDeferredWorldbookAppend(session, signal, section, resolvedText) {
+  deferredWorldbookRestores.get(session)?.()
+  const body = String(resolvedText ?? '').trim()
+  if (!session || typeof session.append !== 'function' || body === '') return
+  const targetOrder = typeof section?.order === 'number' && Number.isFinite(section.order) ? section.order : 30
+  const hadOwn = Object.prototype.hasOwnProperty.call(session, 'append')
+  const ownDescriptor = hadOwn ? Object.getOwnPropertyDescriptor(session, 'append') : null
+  const originalAppend = session.append
+  let disposed = false
+  const restore = () => {
+    if (disposed) return
+    disposed = true
+    deferredWorldbookRestores.delete(session)
+    signal?.removeEventListener?.('abort', restore)
+    if (session.append !== wrappedAppend) return
+    if (hadOwn && ownDescriptor) Object.defineProperty(session, 'append', ownDescriptor)
+    else delete session.append
+  }
+  if (signal) {
+    if (signal.aborted) return
+    signal.addEventListener('abort', restore, { once: true })
+  }
+  const wrappedAppend = function (type, data, ...rest) {
+    if (type === 'assistant/message' || type === 'turn/end') {
+      restore()
+      return originalAppend.call(this, type, data, ...rest)
+    }
+    if (type === 'user/message') {
+      const prior = committedIndexedWorldbookState(this)
+      restore()
+      if (prior.indexed && !prior.needsRebuild && (!prior.hasCommitted || prior.text !== body)) {
+        const content = []
+        let noticeIndex
+        if (prior.hasCommitted) {
+          noticeIndex = [content.length]
+          content.push({ type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` })
+        }
+        const contentIndex = content.length
+        content.push({ type: 'text', text: body })
+        const { turn, step } = openTurnStep(sessionEvents(this))
+        originalAppend.call(this, 'system/message', {
+          turn: turn ?? 1,
+          step: step ?? 1,
+          message: {
+            id: 'tavern-worldbook:' + randomUUID(),
+            role: 'system',
+            content,
+            source: {
+              kind: 'system-prompt',
+              sections: [{
+                name: VIRTUAL_WORLDBOOK_SECTION,
+                order: targetOrder,
+                state: 'active',
+                contentIndex,
+                ...(noticeIndex ? { noticeIndex } : {}),
+              }],
+            },
+          },
+        }, { surfaceOp: 'append' })
+      }
+      return originalAppend.call(this, type, data, ...rest)
+    }
+    if (type !== 'system/message') return originalAppend.call(this, type, data, ...rest)
+    const intent = rest[0]
+    const message = data?.message
+    const source = message?.source
+    // DSH 0.2.3 compaction rebuild clears prior addition nodes before appending the reset:true head.
+    // Pass those clearing writes through without disarming the one-shot injector.
+    const isAdditionClear = intent?.surfaceOp && typeof intent.surfaceOp === 'object'
+      && intent.surfaceOp.op === 'replace'
+      && !source?.reset
+      && Array.isArray(source?.sections) && source.sections.length === 0
+      && (!Array.isArray(message?.content) || message.content.length === 0)
+    if (isAdditionClear) return originalAppend.call(this, type, data, ...rest)
+    const prior = committedIndexedWorldbookState(this)
+    restore()
+    let nextData = data
+    if (isIndexedPromptSource(source)) {
+      if (!source?.reset && !prior.needsRebuild && prior.hasCommitted && prior.text === body) {
+        const stripped = dropIndexedWorldbookSection(message)
+        if (!stripped) return undefined
+        return originalAppend.call(this, type, { ...data, message: stripped }, ...rest)
+      }
+      const content = Array.isArray(message.content) ? message.content.slice() : []
+      const sections = source.sections.slice()
+      const existingIndex = sections.findIndex(entry => entry?.name === VIRTUAL_WORLDBOOK_SECTION)
+      const existing = existingIndex >= 0 ? sections[existingIndex] : null
+      const rewriteRetiredNotice = entry => {
+        if (!Array.isArray(entry?.noticeIndex)) return
+        for (const noticeIdx of entry.noticeIndex) {
+          const notice = String(content[noticeIdx]?.text ?? '')
+          if (notice.includes('no longer apply')) {
+            content[noticeIdx] = { type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` }
+          }
+        }
+      }
+      if (existing && Number.isInteger(existing.contentIndex)) {
+        if (String(content[existing.contentIndex]?.text ?? '') === '') {
+          content[existing.contentIndex] = { type: 'text', text: body }
+          rewriteRetiredNotice(existing)
+          nextData = { ...data, message: { ...message, content } }
+        }
+      } else if (existing) {
+        rewriteRetiredNotice(existing)
+        const idx = content.length
+        content.push({ type: 'text', text: body })
+        sections[existingIndex] = {
+          ...existing,
+          order: targetOrder,
+          state: 'active',
+          contentIndex: idx,
+        }
+        nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
+      } else {
+        let noticeIndex
+        if (!source?.reset && prior.hasCommitted) {
+          noticeIndex = [content.length]
+          content.push({ type: 'text', text: `The following replaces the earlier instructions from ${VIRTUAL_WORLDBOOK_SECTION}.` })
+        }
+        const idx = content.length
+        content.push({ type: 'text', text: body })
+        sections.push({
+          name: VIRTUAL_WORLDBOOK_SECTION,
+          order: targetOrder,
+          state: 'active',
+          contentIndex: idx,
+          ...(noticeIndex ? { noticeIndex } : {}),
+        })
+        nextData = { ...data, message: { ...message, content, source: { ...source, sections } } }
+      }
+    }
+    return originalAppend.call(this, type, nextData, ...rest)
+  }
+  Object.defineProperty(session, 'append', { value: wrappedAppend, writable: true, configurable: true, enumerable: false })
+  deferredWorldbookRestores.set(session, restore)
+}
+
 const RETIRED_PREFERENCE_TOOLS = new Set(['tavern_user_profile_read', 'tavern_user_profile_save', 'tavern_user_profile_save_draft', 'tavern_user_profile_confirm'])
 
 function isRetiredPreferenceCall(block) {
@@ -345,6 +576,9 @@ function labelPresetFront(messages, texts) {
   if (!Array.isArray(messages) || !texts?.length) return messages
   const index = messages.findIndex(message => message?.role === 'system' && isSystemPromptSource(message.source))
   const message = messages[index]
+  if (Array.isArray(message?.source?.sections) && message.source.sections.some(section => section?.name === 'tavern:runtime-preset-front')) {
+    return messages
+  }
   const body = (message?.content || []).map(block => block?.type === 'text' ? block.text : '').join('')
   if (index < 0 || !texts.every(text => body.includes(text))) return messages
   const copy = messages.slice()
@@ -358,8 +592,10 @@ function presetFrontSections(snapshot) {
   // "{{压缩相邻消息::...}}" from ecosystem preset tools) intentionally stay literal. DSH's strict
   // system-prompt variable scanner would reject any residual {{...}} as a malformed variable, so the
   // section must be non-interpolating to keep those macros verbatim instead of failing the turn.
-  return entries.filter(entry => str(entry?.content).trim() !== '')
-    .map(entry => ({ name: 'tavern:runtime-preset-front', text: str(entry.content) }))
+  // DSH 0.2.3 rejects duplicate assembled section names (`assertDistinctSections`), so combine multiple
+  // active front entries into one named section.
+  const texts = entries.map(entry => str(entry?.content)).filter(text => text.trim() !== '')
+  return texts.length > 0 ? [{ name: 'tavern:runtime-preset-front', text: texts.join('\n\n') }] : []
 }
 
 export function createNativePlayOrchestrationStrategy(options) {
@@ -539,7 +775,9 @@ export function createNativePlayOrchestrationStrategy(options) {
         const source = prepared.frame.source
         const worldbookPrefix = source?.regenerationMaterials?.worldbookPrefix
         if (worldbookSection && !input.chat?.regenInProgress && source?.worldBook?.virtualWorldbook && typeof worldbookPrefix === 'string') {
-          worldbookSection.text = virtualWorldbookPromptText(worldbookPrefix)
+          const resolved = virtualWorldbookPromptText(worldbookPrefix)
+          worldbookSection.text = resolved
+          installDeferredWorldbookAppend(payload.agent?.session, payload.signal, worldbookSection, resolved)
         }
         const hasPresetBack = Array.isArray(snapshot?.back?.entries) && snapshot.back.entries.some(entry => str(entry?.content).trim() !== '')
         agentMessages = replaceTurnInput(agentMessages, frameUserInput(prepared.frame).projectedText, { fallback: !hasPresetBack })
@@ -889,7 +1127,10 @@ export function createNativePlayOrchestrationStrategy(options) {
         if (reference.length) {
           const note = typeof options.cardReferencePrompt === 'function' ? options.cardReferencePrompt().trim() : ''
           if (note) sections.push({ name: 'tavern:card-reference', text: note })
-          sections.push(...reference.map(cardReferenceSection))
+          sections.push(...reference.map(section => {
+            const mapped = cardReferenceSection(section)
+            return { ...mapped, order: CARD_REFERENCE_ORDERS[mapped.name] ?? 118 }
+          }))
         }
       }
       if (inherit?.workspace !== false) {
