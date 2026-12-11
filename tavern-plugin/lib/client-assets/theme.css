@@ -7099,9 +7099,10 @@ body.dsh-tavern-shell-active .dsh-tavern-more-actions > .fork-phone-more-menu .f
 /* Composer: ＋ · input · send on one line. */
 /* Mock A: the card 10px from either edge (the host seat pads 16px), 50px tall: 7px around a 36px ＋ and send (its stroke
    is a shadow, not a border). The coarse-pointer composer (tavern.css, !important) adds a 6px row gap that here would
-   stand above the line even with no attachments. */
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-seat] :has(> [data-composer-card]) { padding-inline: 10px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card] { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 2px !important; padding: 7px 6px 7px 4px !important; }
+   stand above the line even with no attachments. The inset sits on the card, not on the InputBar root: with dock actions in
+   the seat the coarse-pointer layout (tavern.css) flattens that root to display: contents, which drops its padding. */
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-seat] :has(> [data-composer-card]) { padding-inline: 0; }
+html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][data-composer-card] { width: calc(100% - 20px); margin-inline: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: end; gap: 0 2px !important; padding: 7px 6px 7px 4px !important; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_accessory"] { grid-column: 1 / -1; grid-row: 1; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [data-slot="conversation.input.attachments"] > * { grid-column: 1 / -1; grid-row: 2; margin-bottom: 6px; }
 html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card] > [class*="_row"] > :is([class*="_tools"], [class*="_trailing"]) { height: auto; min-height: 36px; align-items: center; }
