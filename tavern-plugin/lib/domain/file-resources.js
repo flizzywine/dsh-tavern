@@ -1,12 +1,11 @@
 import { createResourceBindings } from './resource-bindings.js'
 import { access, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { withCardCover } from './card-cover.js'
 import { randomUUID } from 'node:crypto'
 import { createDurableFilePromotion } from '../durable-file-promotion.js'
 import { createResourceMutationJournal } from './resource-mutation-journal.js'
 import { inspectPreset } from './preset-reading.js'
-import { cardPngBytes, isPng, pngCardPayload, pngCardTextChunk, pngRawTextChunks, pngWithTextChunks } from './card-assets.js'
+import { cardPngBytes, isPng, pngWithTextChunks } from './card-assets.js'
 import { decodeTextResourceByEncoding, detectAndDecodeTextResource } from './text-encoding.js'
 
 const KIND_DIR = Object.freeze({ card: 'cards', preset: 'presets', source: 'materials', script: 'scripts', worldbook: 'worldbooks' })
@@ -68,15 +67,12 @@ function rawText(record) {
   return ''
 }
 
-function originalCard(record, card, workingName) {
+function legacyCardCoverBytes(record) {
   const raw = record && record.rawImport
   if (raw && raw.kind === 'png' && typeof raw.fileB64 === 'string' && raw.fileB64 !== '') {
-    return { name: path.parse(workingName).name + '.png', data: Buffer.from(raw.fileB64, 'base64') }
+    return stripPngTextChunks(Buffer.from(raw.fileB64, 'base64'))
   }
-  if (raw && typeof raw.text === 'string') return { name: workingName, data: raw.text }
-  const snapshot = clone((record && record.snapshot) || card)
-  if (snapshot && typeof snapshot === 'object') delete snapshot.id
-  return { name: workingName, data: JSON.stringify(snapshot, null, 2) }
+  return null
 }
 
 // Card PNGs embed the whole card (often several MB of worldbook/scripts) in text
@@ -91,6 +87,7 @@ export function createFileResourceStore(options = {}) {
   const dataRoot = path.resolve(str(options.dataRoot))
   const resourcesRoot = path.join(dataRoot, 'resources')
   const originalsRoot = path.join(dataRoot, 'originals')
+  const coversRoot = path.join(dataRoot, 'card-covers')
   const legacyRoot = path.join(dataRoot, 'legacy-id-storage')
   const markerPath = path.join(dataRoot, '.file-resources-v1.json')
   const durableFiles = options.files || createDurableFilePromotion(options.filePromotion)
@@ -111,10 +108,18 @@ export function createFileResourceStore(options = {}) {
     return path.join(original ? originalsRoot : resourcesRoot, ...normalized.split('/'))
   }
 
+  function cardCoverPath(relative) {
+    const normalized = normalizeResourcePath(relative, 'card')
+    const sub = normalized.slice('cards/'.length).replace(/\.json$/i, '.png')
+    return path.join(coversRoot, ...sub.split('/'))
+  }
+
   async function ensure() {
     await mutations.recover()
-    for (const root of [resourcesRoot, originalsRoot]) {
-      for (const folder of Object.values(KIND_DIR)) await mkdir(path.join(root, folder), { recursive: true })
+    for (const folder of Object.values(KIND_DIR)) await mkdir(path.join(resourcesRoot, folder), { recursive: true })
+    await mkdir(coversRoot, { recursive: true })
+    for (const [kind, folder] of Object.entries(KIND_DIR)) {
+      if (kind !== 'card') await mkdir(path.join(originalsRoot, folder), { recursive: true })
     }
   }
 
@@ -154,163 +159,133 @@ export function createFileResourceStore(options = {}) {
     await durableFiles.write(target, data)
   }
 
-  // Pure judgement step shared by single and batch lookups: pick the original file for `normalized`
-  // out of one directory listing. `entries === null` means the original directory does not exist.
-  function pickOriginalCardName(normalized, entries) {
-    if (entries === null) return null
-    const stem = path.posix.basename(normalized, path.posix.extname(normalized))
-    const candidates = entries.filter(function (entry) {
-      if (!entry.isFile() || path.basename(entry.name, path.extname(entry.name)) !== stem) return false
-      const extension = path.extname(entry.name).toLowerCase()
-      return extension === '.json' || extension === '.png'
-    })
-    if (candidates.length === 0) return null
-    if (candidates.length > 1) throw new Error('人物卡存在多个原版，无法确定来源: ' + candidates.map(function (entry) { return entry.name }).join('、'))
-    return candidates[0].name
-  }
-
-  async function readOriginalEntries(originalDir) {
-    try { return await readdir(originalDir, { withFileTypes: true }) } catch (error) {
+  async function readDirEntries(directory) {
+    try { return await readdir(directory, { withFileTypes: true }) } catch (error) {
       if (error && error.code === 'ENOENT') return null
       throw error
     }
   }
 
-  async function originalCardName(normalized) {
-    return pickOriginalCardName(normalized, await readOriginalEntries(path.dirname(absolute(normalized, true))))
-  }
-
-  function indexOriginalEntries(entries) {
+  function indexPngStems(entries) {
     if (entries === null) return null
     const byStem = new Map()
     for (const entry of entries) {
       if (!entry.isFile()) continue
       const ext = path.extname(entry.name)
-      const lowerExt = ext.toLowerCase()
-      if (lowerExt !== '.json' && lowerExt !== '.png') continue
+      if (ext.toLowerCase() !== '.png') continue
       const stem = entry.name.slice(0, entry.name.length - ext.length)
-      let list = byStem.get(stem)
-      if (!list) { list = []; byStem.set(stem, list) }
-      list.push(entry.name)
+      if (!byStem.has(stem)) byStem.set(stem, entry.name)
     }
     return byStem
   }
 
-  function pickOriginalCardNameFromIndex(normalized, byStem) {
-    if (byStem === null) return null
+  async function legacyOriginalCardFiles(normalized) {
+    const dir = path.dirname(absolute(normalized, true))
+    const entries = await readDirEntries(dir)
+    if (entries === null) return []
     const stem = path.posix.basename(normalized, path.posix.extname(normalized))
-    const candidates = byStem.get(stem)
-    if (!candidates || candidates.length === 0) return null
-    if (candidates.length > 1) throw new Error('人物卡存在多个原版，无法确定来源: ' + candidates.join('、'))
-    return candidates[0]
+    return entries.filter(entry => entry.isFile() && path.basename(entry.name, path.extname(entry.name)) === stem)
+      .map(entry => path.join(dir, entry.name))
   }
 
-  // Batch form of `originalCardName`: one readdir + O(N) stem index per distinct original directory.
-  // Returns Map<relativePath (as passed in), originalName|null>.
-  async function originalCardNames(relatives) {
+  async function resolveCardCoverFile(normalized) {
+    const target = cardCoverPath(normalized)
+    if (await exists(target)) return { file: target, legacy: false }
+    const legacyDir = path.dirname(absolute(normalized, true))
+    const byStem = indexPngStems(await readDirEntries(legacyDir))
+    const stem = path.posix.basename(normalized, path.posix.extname(normalized))
+    const legacyName = byStem?.get(stem)
+    if (legacyName) return { file: path.join(legacyDir, legacyName), legacy: true }
+    return null
+  }
+
+  // Batch form of `hasCardImage`: one readdir per distinct cover/legacy directory.
+  // Returns Map<relativePath (as passed in), boolean>.
+  async function cardCoverNames(relatives) {
     const wanted = []
     for (const relative of relatives || []) {
       wanted.push([relative, normalizeResourcePath(relative, 'card')])
     }
-    const dirs = new Set()
-    for (const [, normalized] of wanted) dirs.add(path.dirname(absolute(normalized, true)))
-    const indexByDir = new Map()
-    await Promise.all(Array.from(dirs).map(async function (dir) {
-      indexByDir.set(dir, indexOriginalEntries(await readOriginalEntries(dir)))
-    }))
+    const coverDirs = new Set()
+    const legacyDirs = new Set()
+    for (const [, normalized] of wanted) {
+      coverDirs.add(path.dirname(cardCoverPath(normalized)))
+      legacyDirs.add(path.dirname(absolute(normalized, true)))
+    }
+    const coverByDir = new Map()
+    const legacyByDir = new Map()
+    await Promise.all([
+      ...Array.from(coverDirs).map(async dir => { coverByDir.set(dir, indexPngStems(await readDirEntries(dir))) }),
+      ...Array.from(legacyDirs).map(async dir => { legacyByDir.set(dir, indexPngStems(await readDirEntries(dir))) })
+    ])
     const result = new Map()
     for (const [relative, normalized] of wanted) {
-      result.set(relative, pickOriginalCardNameFromIndex(normalized, indexByDir.get(path.dirname(absolute(normalized, true)))))
+      const stem = path.posix.basename(normalized, path.posix.extname(normalized))
+      const hasCover = Boolean(coverByDir.get(path.dirname(cardCoverPath(normalized)))?.has(stem))
+      const hasLegacy = !hasCover && Boolean(legacyByDir.get(path.dirname(absolute(normalized, true)))?.has(stem))
+      result.set(relative, hasCover || hasLegacy)
     }
     return result
   }
 
-  async function originalCardPayload(normalized) {
-    const originalName = await originalCardName(normalized)
-    if (originalName === null) return null
-    const originalDir = path.dirname(absolute(normalized, true))
-    const originalData = await readFile(path.join(originalDir, originalName))
-    return path.extname(originalName).toLowerCase() === '.png'
-      ? pngCardPayload(originalData, originalName, {
-        invalid: '原版人物卡不是有效的 PNG: ' + originalName,
-        damaged: '原版人物卡 PNG 数据损坏: ' + originalName,
-        missing: '原版人物卡 PNG 中没有 chara/ccv3 数据: ' + originalName
-      })
-      : { kind: 'text', name: originalName, text: originalData.toString('utf8') }
-  }
-
   async function hasCardImage(relative, prefetched) {
     const normalized = normalizeResourcePath(relative, 'card')
-    let originalName
-    if (prefetched instanceof Map && prefetched.has(relative)) originalName = prefetched.get(relative)
-    else if (prefetched instanceof Map && prefetched.has(normalized)) originalName = prefetched.get(normalized)
-    else originalName = await originalCardName(normalized)
-    return originalName !== null && originalName !== undefined && path.extname(originalName).toLowerCase() === '.png'
+    if (prefetched instanceof Map) {
+      if (prefetched.has(relative)) return Boolean(prefetched.get(relative))
+      if (prefetched.has(normalized)) return Boolean(prefetched.get(normalized))
+    }
+    return (await resolveCardCoverFile(normalized)) !== null
   }
 
   async function readCardImage(relative) {
     const normalized = normalizeResourcePath(relative, 'card')
-    const originalName = await originalCardName(normalized)
-    if (originalName === null || path.extname(originalName).toLowerCase() !== '.png') return undefined
-    return await readFile(path.join(path.dirname(absolute(normalized, true)), originalName))
+    const found = await resolveCardCoverFile(normalized)
+    if (found === null) return undefined
+    const bytes = await readFile(found.file)
+    return found.legacy ? stripPngTextChunks(bytes) : bytes
   }
 
   async function writeCardImage(relative, cover, workspace) {
     await ensure()
     const normalized = normalizeResourcePath(relative, 'card')
-    const originalName = await originalCardName(normalized)
-    const directory = path.dirname(absolute(normalized, true))
-    const filename = path.parse(normalized).name + '.png'
-    // Keep the workspace commit proof and its picker image in the same resource transaction.
+    if (!isPng(cover)) throw new Error('Cover must be PNG')
+    const target = cardCoverPath(normalized)
+    const legacy = await legacyOriginalCardFiles(normalized)
+    // Keep the workspace commit proof and its cover image in the same resource transaction.
     await mutations.run('card-cover:' + normalized, async plan => {
-      await plan.write(path.join(directory, filename), withCardCover(cover, workspace.raw))
-      if (originalName && originalName !== filename) await plan.remove(path.join(directory, originalName))
+      await plan.write(target, stripPngTextChunks(cover))
+      for (const old of legacy) await plan.remove(old)
       await plan.write(absolute(normalized), JSON.stringify(workspace, null, 2))
     })
   }
 
-  // Gives a card a cover by making its original a card PNG: the new pixels, carrying the
-  // original's own card data (a JSON original's text, or a PNG original's text chunks).
-  // A card with no original at all embeds `fallbackCardText()`. The working copy is untouched.
-  async function setCardCover(relative, image, fallbackCardText) {
+  // Stores a pure PNG cover (pixels only, no embedded card text chunks) under card-covers/.
+  // The card's working JSON is untouched.
+  async function setCardCover(relative, image) {
     const normalized = normalizeResourcePath(relative, 'card')
     if (!await exists(absolute(normalized))) throw new Error('人物卡不存在: ' + normalized)
     if (!isPng(image)) throw new Error('封面必须是 PNG 图片')
-    const originalDir = path.dirname(absolute(normalized, true))
-    const stem = path.posix.basename(normalized, path.posix.extname(normalized))
-    const originalName = await originalCardName(normalized)
-    const original = originalName === null ? null : path.join(originalDir, originalName)
-    const wasPng = originalName !== null && path.extname(originalName).toLowerCase() === '.png'
-    let chunks
-    if (wasPng) chunks = pngRawTextChunks(await readFile(original))
-    else {
-      const text = original ? (await readFile(original)).toString('utf8') : String(await fallbackCardText())
-      let spec = ''
-      try { spec = String(JSON.parse(text)?.spec || '') } catch (_) {}
-      chunks = [pngCardTextChunk('chara', text)]
-      if (spec === 'chara_card_v3') chunks.push(pngCardTextChunk('ccv3', text))
-    }
-    const bytes = pngWithTextChunks(image, chunks)
-    await mkdir(originalDir, { recursive: true })
-    const target = path.join(originalDir, stem + '.png')
+    const target = cardCoverPath(normalized)
+    const legacy = await legacyOriginalCardFiles(normalized)
+    const bytes = stripPngTextChunks(image)
+    await mkdir(path.dirname(target), { recursive: true })
     const temp = target + '.' + randomUUID() + '.tmp'
     await writeFile(temp, bytes)
     try {
-      if (original && !wasPng) await rm(original, { force: true })
       await rename(temp, target)
+      for (const old of legacy) await rm(old, { force: true })
     } catch (error) { await rm(temp, { force: true }); throw error }
     return { path: normalized }
   }
 
   async function cardImagePreview(relative) {
     const normalized = normalizeResourcePath(relative, 'card')
-    const originalName = await originalCardName(normalized)
-    if (originalName === null || path.extname(originalName).toLowerCase() !== '.png') return undefined
-    const file = path.join(path.dirname(absolute(normalized, true)), originalName)
-    const info = await stat(file)
+    const found = await resolveCardCoverFile(normalized)
+    if (found === null) return undefined
+    const info = await stat(found.file)
     return {
       revision: '"' + info.size.toString(36) + '-' + Math.trunc(info.mtimeMs).toString(36) + '"',
-      read: async function () { return stripPngTextChunks(await readFile(file)) }
+      read: async function () { return stripPngTextChunks(await readFile(found.file)) }
     }
   }
 
@@ -320,37 +295,13 @@ export function createFileResourceStore(options = {}) {
     const workingPath = absolute(normalized)
     const currentText = (await durableFiles.read(workingPath)).toString('utf8')
     const current = JSON.parse(currentText)
-    const next = await migrate(current, await originalCardPayload(normalized))
+    const next = await migrate(current, null)
     if (JSON.stringify(next) === JSON.stringify(current)) return current
     const stem = path.posix.basename(normalized, path.posix.extname(normalized))
     const backupName = stem + '-before-workspace-migration-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.json'
     await writeNew(path.join(dataRoot, 'recovery', 'cards', backupName), currentText)
     await durableFiles.write(workingPath, JSON.stringify(next, null, 2))
     return next
-  }
-
-  async function restoreCard(relative, prepare) {
-    const normalized = normalizeResourcePath(relative, 'card')
-    if (typeof prepare !== 'function') throw new Error('缺少原版人物卡解析器')
-    const workingPath = absolute(normalized)
-    let current
-    current = await durableFiles.read(workingPath)
-    if (current === undefined) throw new Error('人物卡工作版不存在: ' + normalized)
-
-    const stem = path.posix.basename(normalized, path.posix.extname(normalized))
-    const payload = await originalCardPayload(normalized)
-    if (payload === null) throw new Error('找不到人物卡原版: ' + normalized)
-    const restored = await prepare(payload)
-    if (restored === null || typeof restored !== 'object' || Array.isArray(restored)) throw new Error('原版人物卡解析结果无效')
-    const saved = clone(restored)
-    delete saved.id
-    delete saved.path
-
-    const backupName = stem + '-before-original-restore-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8) + '.json'
-    const backupRelative = 'recovery/cards/' + backupName
-    await writeNew(path.join(dataRoot, ...backupRelative.split('/')), current)
-    await durableFiles.write(workingPath, JSON.stringify(saved, null, 2))
-    return { card: saved, originalPath: 'originals/cards/' + payload.name, backupPath: backupRelative }
   }
 
   async function readText(relative) {
@@ -388,14 +339,15 @@ export function createFileResourceStore(options = {}) {
   async function metadata(relative) {
     const normalized = normalizeResourcePath(relative)
     const workingPath = absolute(normalized)
-    let originalPath = absolute(normalized, true)
-    if (resourceKind(normalized) === 'card') {
-      const originalName = await originalCardName(normalized)
-      if (originalName !== null) originalPath = path.join(path.dirname(originalPath), originalName)
-    }
     const readStat = async function (target) {
       try { return await stat(target) } catch (error) { if (error && error.code === 'ENOENT') return null; throw error }
     }
+    if (resourceKind(normalized) === 'card') {
+      const working = await readStat(workingPath)
+      const time = Number(working && working.mtimeMs) || 0
+      return { importedAt: time, updatedAt: time }
+    }
+    const originalPath = absolute(normalized, true)
     const [working, original] = await Promise.all([readStat(workingPath), readStat(originalPath)])
     return {
       importedAt: Number(original && original.mtimeMs) || Number(working && working.mtimeMs) || 0,
@@ -443,11 +395,11 @@ export function createFileResourceStore(options = {}) {
       if (options.numbered) {
         const base = source.split('/').pop().replace(/\.json$/i, '')
         let n = 1
-        while (await exists(absolute('cards/' + base + ' (' + n + ').json')) || await originalCardName('cards/' + base + ' (' + n + ').json') !== null) n++
+        while (await exists(absolute('cards/' + base + ' (' + n + ').json'))) n++
         stem = base + ' (' + n + ')'
       }
       const target = normalizeResourcePath('cards/' + stem + '.json', 'card')
-      if (source === target || await exists(absolute(target)) || await originalCardName(target) !== null) throw new Error('副本名称已存在，请使用新名称: ' + stem)
+      if (source === target || await exists(absolute(target))) throw new Error('副本名称已存在，请使用新名称: ' + stem)
       const card = await readCard(source)
       if (!card) throw new Error('人物卡不存在: ' + source)
       const image = await readCardImage(source)
@@ -464,10 +416,13 @@ export function createFileResourceStore(options = {}) {
         if (saved.meta && typeof saved.meta === 'object') saved.meta.id = randomUUID()
       }
       const text = JSON.stringify(saved, null, 2)
-      const original = absolute('cards/' + stem + (image ? '.png' : '.json'), true)
-      await writeFile(original, image || text, { flag: 'wx' })
+      const cover = image ? cardCoverPath(target) : null
+      if (cover) {
+        await mkdir(path.dirname(cover), { recursive: true })
+        await writeFile(cover, image)
+      }
       try { await writeFile(absolute(target), text, { flag: 'wx' }) }
-      catch (error) { await rm(original, { force: true }); throw error }
+      catch (error) { if (cover) await rm(cover, { force: true }); throw error }
       return { path: target, sourcePath: source, imageCopied: !!image }
     })
     copyTail = operation.catch(() => {})
@@ -483,20 +438,21 @@ export function createFileResourceStore(options = {}) {
 
   async function writeImportedCard(payload, card, options) {
     await ensure()
+    const coverBytes = payload && payload.kind === 'png' && (Buffer.isBuffer(payload.fileBytes) || payload.fileB64)
+      ? stripPngTextChunks(cardPngBytes(payload))
+      : null
     if (options.replacePath) {
       const relative = normalizeResourcePath(options.replacePath, 'card')
       const previous = await readCard(relative)
       if (!previous) throw new Error('要更新的人物卡不存在: ' + relative)
       const saved = clone(card)
       if (saved.meta && previous.meta) saved.meta.id = previous.meta.id
-      const oldName = await originalCardName(relative)
-      const originalDir = path.dirname(absolute(relative, true))
-      const stem = path.basename(relative, '.json')
-      const original = path.join(originalDir, stem + (payload.kind === 'png' ? '.png' : '.json'))
-      const bytes = payload.kind === 'png' ? cardPngBytes(payload) : payload.text || JSON.stringify(card)
+      const legacy = coverBytes ? await legacyOriginalCardFiles(relative) : []
       await mutations.run('replace-card:' + relative, async plan => {
-        if (oldName && path.join(originalDir, oldName) !== original) await plan.remove(path.join(originalDir, oldName))
-        await plan.write(original, bytes)
+        if (coverBytes) {
+          await plan.write(cardCoverPath(relative), coverBytes)
+          for (const old of legacy) await plan.remove(old)
+        }
         await plan.write(absolute(relative), JSON.stringify(saved, null, 2))
       })
       return relative
@@ -506,20 +462,16 @@ export function createFileResourceStore(options = {}) {
       const parsed = path.parse(rawName)
       for (let suffix = 1; ; suffix += 1) {
         const candidate = 'cards/' + path.parse(rawName).name + '.json'
-        if (!await exists(absolute(candidate)) && await originalCardName(candidate) === null) break
+        if (!await exists(absolute(candidate))) break
         rawName = parsed.name + ' (' + suffix + ')' + parsed.ext
       }
     }
     const workingName = path.parse(rawName).name + '.json'
     const relative = 'cards/' + workingName
-    const originalName = payload && payload.kind === 'png' ? path.parse(rawName).name + '.png' : workingName
-    const originalData = payload && payload.kind === 'png' && (Buffer.isBuffer(payload.fileBytes) || payload.fileB64)
-      ? cardPngBytes(payload)
-      : (typeof (payload && payload.text) === 'string' ? payload.text : JSON.stringify(card, null, 2))
     const saved = clone(card)
     delete saved.id
     await mutations.run('import-card:' + relative, async plan => {
-      await plan.writeNew(absolute('cards/' + originalName, true), originalData)
+      if (coverBytes) await plan.write(cardCoverPath(relative), coverBytes)
       await plan.writeNew(absolute(relative), JSON.stringify(saved, null, 2))
     })
     return relative
@@ -633,11 +585,16 @@ export function createFileResourceStore(options = {}) {
     const recoveries = kind === 'card' && await exists(recoveryDir) ? (await readdir(recoveryDir)).filter(function (name) {
       return name.startsWith(stem + '-before-') && path.extname(name) === '.json'
     }).map(function (name) { return path.join(recoveryDir, name) }) : []
+    const extras = []
+    if (kind === 'card') {
+      const cover = cardCoverPath(normalized)
+      if (await exists(cover)) extras.push(cover)
+    }
     const writeBindings = await edit.prepareRemove(normalized, kind)
     await mutations.run('remove-resource:' + normalized, async function (plan) {
       forgetTextEncoding(absolute(normalized))
       await plan.remove(absolute(normalized))
-      for (const target of originals.concat(recoveries)) await plan.remove(target)
+      for (const target of extras.concat(originals, recoveries)) await plan.remove(target)
       await writeBindings(plan)
     })
   }
@@ -677,6 +634,10 @@ export function createFileResourceStore(options = {}) {
     if (newWorkingExists) throw new Error('文件已存在: ' + newPath)
 
     const moves = [{ from: oldWorking, to: newWorking }]
+    if (kind === 'card') {
+      const oldCover = cardCoverPath(oldPath)
+      if (await exists(oldCover)) moves.push({ from: oldCover, to: cardCoverPath(newPath) })
+    }
     const originalParent = path.dirname(absolute(oldPath, true))
     if (await exists(originalParent)) {
       for (const name of await readdir(originalParent)) {
@@ -853,8 +814,8 @@ export function createFileResourceStore(options = {}) {
       const saved = clone(card); delete saved.id
       await writeNew(absolute(relative), JSON.stringify(saved, null, 2))
       const initial = await readLegacyJson('initial/cards/' + item.id + '.json')
-      const original = originalCard(initial, saved, name)
-      await writeNew(absolute('cards/' + original.name, true), original.data)
+      const cover = legacyCardCoverBytes(initial)
+      if (cover) await writeNew(cardCoverPath(relative), cover)
       cardMap[item.id] = relative
       const legacyScript = await readLegacyJson('scripts/' + item.id + '.json')
       if (legacyScript) {
@@ -919,9 +880,8 @@ export function createFileResourceStore(options = {}) {
 
   return Object.freeze({
     globalWorldBookSources, setGlobalWorldBook, absolute, copyCard, bindMaterial, bindWorldBook, bindWorldBooks,
-    cardsForMaterial, cardImagePreview, ensure, ensureCardWorkspace,
-    originalCardPayload: relative => originalCardPayload(normalizeResourcePath(relative, 'card')),
-    originalCardNames, hasCardImage, writeCardImage, importCard,
+    cardsForMaterial, cardCoverNames, cardImagePreview, ensure, ensureCardWorkspace,
+    hasCardImage, writeCardImage, importCard,
     importText: (...args) => bindings.mutate(() => importText(...args)),
     importBoundScript: (...args) => bindings.mutate(edit => importBoundScript(edit, ...args)),
     importWorldBook, list, metadata,
@@ -929,7 +889,7 @@ export function createFileResourceStore(options = {}) {
     readCard, readCardImage, readText,
     remove: (...args) => bindings.mutate(edit => remove(edit, ...args)),
     rename: (...args) => bindings.mutate(edit => renameResource(edit, ...args)),
-    replaceScript, restoreCard, scriptBindingsForCards, setCardCover, scriptForCard,
+    replaceScript, scriptBindingsForCards, setCardCover, scriptForCard,
     styleReferenceBindings, styleReferenceForCard, setGlobalStyleReference, setCardStyleReference, setBookStyleReferenceCards,
     unbindMaterial, unbindWorldBook, worldBookBindingForCard, writeWorking
   })

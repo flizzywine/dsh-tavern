@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import installationState from './installation-state.cjs'
 import { recordInstallationReceipt } from './installation-receipt.mjs'
 import { assertRuntimeDependencies } from './runtime-dependencies.mjs'
+import { canReuseProfileDependencies, profileDependencyFingerprint, writeProfileDependencyStamp } from './dependency-fingerprint.mjs'
 import { createUpdateState } from './update-state.mjs'
 import { recordUpdateDiagnostic } from './update-diagnostics.mjs'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, renameSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -379,7 +380,12 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
     try {
       const bundledPlugin = installBundledSceneImagePlugin({ sourceRoot: SOURCE_ROOT, dataRoot, profileDir: PROFILE_DIR })
       if (bundledPlugin.action === 'installed') console.log(`已内置剧情生图插件 ${bundledPlugin.version}：${bundledPlugin.target}`)
-      else if (bundledPlugin.action === 'upgraded') console.log(`已把剧情生图插件从 ${bundledPlugin.installedVersion} 升级到 ${bundledPlugin.version}：${bundledPlugin.target}`)
+      else if (bundledPlugin.action === 'upgraded') {
+        const detail = bundledPlugin.installedVersion && bundledPlugin.installedVersion !== bundledPlugin.version
+          ? `从 ${bundledPlugin.installedVersion} 升级到 ${bundledPlugin.version}`
+          : `已同步最新副本（${bundledPlugin.version}）`
+        console.log(`已同步剧情生图插件：${detail}：${bundledPlugin.target}`)
+      }
       else console.log(`内置剧情生图插件：${bundledPlugin.reason || bundledPlugin.action}`)
       if (bundledPlugin.hint) console.warn('[Tavern 插件] ' + bundledPlugin.hint)
     } catch (error) {
@@ -412,27 +418,78 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
       const patches = syncProfileDependencyPatches({ sourceRoot: SOURCE_ROOT, profileDir, workspaceText })
       // pnpm keeps an existing link whose target text matches, so untraversable Windows links
       // (they stop the desktop host at startup) must be replaced before it runs.
+      const repairedLinks = []
       for (const directory of [profileDir, bridge?.refreshOnly || publishGate ? null : bridge?.desktopStage].filter(Boolean)) {
-        for (const link of repairDirectoryLinksSync(path.join(directory, 'node_modules'))) console.log(`已修复无法访问的依赖链接：${link}`)
+        for (const link of repairDirectoryLinksSync(path.join(directory, 'node_modules'))) {
+          repairedLinks.push(link)
+          console.log(`已修复无法访问的依赖链接：${link}`)
+        }
+      }
+      const runPnpmWithFallback = async (args, { cwd, label }) => {
+        try {
+          await runInstall('pnpm', args, { cwd, label })
+        } catch (error) {
+          if (error.unsafeToRetry || process.env.DSH_TAVERN_NPM_REGISTRY) throw error
+          const fallbackRegistry = 'https://registry.npmjs.org'
+          console.warn(`默认镜像源安装依赖失败，正在切换官方源 ${fallbackRegistry} 重试：${error?.message || error}`)
+          await runInstall('pnpm', args, {
+            cwd, label: `${label}（官方源重试）`,
+            env: { npm_config_registry: fallbackRegistry, pnpm_config_registry: fallbackRegistry },
+          })
+        }
       }
       // This generated profile changes dependencies and patch settings on upgrade.
       // Its previous lockfile is not the source repository's frozen lockfile, and may
       // reference transitive packages resolved with minimum-release-age=0 during install.
-      await runInstall('pnpm', ['install', '--no-frozen-lockfile', '--prefer-offline', '--config.minimum-release-age=0'], { cwd: profileDir })
-      if (host === 'desktop') await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-profile.mjs')], { label: '验证桌面版配置', timeoutMs: 60_000 })
-      else {
-        await runDsh(dsh, ['--profile', PROFILE, '--dump-config'], { host, timeoutMs: 60_000,
-          ...(prepared ? { env: { DSH_HOME: prepared.stageHome } } : {}) })
-        // --dump-config passes even when DSH would skip a bundle at boot; the desktop validator already checks this.
-        await assertProfileBundlesLoad({ dsh, host, profileDir, managedBundles: configuration.manifest.dshTavern.managedBundles })
+      const installProfileDeps = () => runPnpmWithFallback(
+        ['install', '--no-frozen-lockfile', '--prefer-offline', '--config.minimum-release-age=0'],
+        { cwd: profileDir, label: '安装 Profile 依赖' },
+      )
+      const profileReuse = !prepared && repairedLinks.length === 0
+        ? canReuseProfileDependencies({ profileDir, manifest: configuration.manifest, workspaceText })
+        : { ok: false, fingerprint: profileDependencyFingerprint({ manifest: configuration.manifest, workspaceText, profileDir }) }
+      let skippedProfileInstall = false
+      if (profileReuse.ok) {
+        skippedProfileInstall = true
+        console.log('已复用现有 Profile 依赖，跳过重复安装。')
+      } else {
+        await installProfileDeps()
       }
-      // --dump-config never imports the plugin; a partial node_modules would only fail after restart.
-      assertRuntimeDependencies(SOURCE_ROOT)
-      if (host === 'desktop' || host === 'next') {
-        await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-startup.mjs'), profileDir, host], {
-          label: '验证桌面酒馆启动', timeoutMs: 120_000,
-        })
+      const validateProfileAndStartup = async () => {
+        if (host === 'desktop') await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-profile.mjs')], { label: '验证桌面版配置', timeoutMs: 60_000 })
+        else {
+          await runDsh(dsh, ['--profile', PROFILE, '--dump-config'], { host, timeoutMs: 60_000,
+            ...(prepared ? { env: { DSH_HOME: prepared.stageHome } } : {}) })
+          // --dump-config passes even when DSH would skip a bundle at boot; the desktop validator already checks this.
+          await assertProfileBundlesLoad({ dsh, host, profileDir, managedBundles: configuration.manifest.dshTavern.managedBundles })
+        }
+        // --dump-config never imports the plugin; a partial node_modules would only fail after restart.
+        assertRuntimeDependencies(SOURCE_ROOT)
+        if (host === 'desktop' || host === 'next') {
+          await runInstall('node', [path.join(SOURCE_ROOT, 'bin', 'validate-desktop-startup.mjs'), profileDir, host], {
+            label: '验证桌面酒馆启动', timeoutMs: 120_000,
+          })
+        }
       }
+      try {
+        await validateProfileAndStartup()
+      } catch (error) {
+        const reusedAppDeps = process.env.DSH_TAVERN_REUSED_APP_DEPS === '1'
+        if (error.unsafeToRetry || (!skippedProfileInstall && !reusedAppDeps)) throw error
+        console.warn(`复用本地依赖后验证未通过，正在自动补装依赖并重新验证：${error?.message || error}`)
+        if (reusedAppDeps) {
+          await runPnpmWithFallback(
+            ['install', '--frozen-lockfile', '--prefer-offline', '--config.minimum-release-age=0'],
+            { cwd: SOURCE_ROOT, label: '补装程序依赖' },
+          )
+        }
+        if (skippedProfileInstall) {
+          await installProfileDeps()
+          skippedProfileInstall = false
+        }
+        await validateProfileAndStartup()
+      }
+      if (!prepared) writeProfileDependencyStamp(profileDir, profileReuse.fingerprint)
       ensureSidebarDefaults()
       const [theme] = resolveHostDependencies({ dsh, host, requiredExports: { '@deepseek-ai/dsh-client-ui-theme': null } })
       // 0.2.0-rc.2 适配：桌面把 dsh-client-ui-theme 打进 app.asar（只读归档），纯 Node 既读不到

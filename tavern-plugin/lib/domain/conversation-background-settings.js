@@ -7,7 +7,8 @@ import { normalizeConfiguredBackgroundTasks } from './tavern-settings.js'
 
 /** Validate model choices, patch only current configuration and trigger newly enabled work. */
 export function createConversationBackgroundSettings({ readConfig, readChat, updateChat, modelCatalog, modelReasoning,
-  isPlayMode, expandedCandidates = chat => chat.candidateTabs === true, extraTools = async () => [],
+  isPlayMode, expandedCandidates = chat => chat.candidateTabs === true,
+  storyOutputToolCall = chat => chat.storyOutputToolCall === true, extraTools = async () => [],
   hasNativeTool = () => false, toolNetworkFor = () => undefined, bodyGenerationToolAvailable = () => false,
   presentExtras = () => ({}), readExtras = async () => ({}), validatePatch = async () => {} }) {
   function requirePlay(chat) {
@@ -18,6 +19,7 @@ export function createConversationBackgroundSettings({ readConfig, readChat, upd
     return { ...presentExtras(chat), backgroundModel: chat.backgroundModelSelection || null,
       backgroundTasks: normalizeConfiguredBackgroundTasks(chat.backgroundTasks), webSearchEnabled: chat.webSearchEnabled === true,
       candidateTabs: await expandedCandidates(chat),
+      storyOutputToolCall: await storyOutputToolCall(chat),
       disabledForegroundTools: normalizeDisabledForegroundTools(chat.disabledForegroundTools) }
   }
   async function toolCatalog(chat, sessionId) {

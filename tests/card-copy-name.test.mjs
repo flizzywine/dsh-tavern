@@ -33,7 +33,7 @@ test('duplicateCard numbers library labels without changing prompt names or ordi
   }
   await fileResources.remove(copies[0].path)
   assert.equal((await duplicateCard(source)).path, copies[0].path)
-  await writeFile(path.join(root, 'originals/cards/different-file (3).PNG'), 'occupied')
+  await writeFile(path.join(root, 'resources/cards/different-file (3).json'), JSON.stringify(raw))
   assert.equal((await duplicateCard(source)).path, 'cards/different-file (4).json')
   const renamed = await fileResources.rename(copies[1].path, 'renamed')
   assert.equal(await label(renamed.path), 'Story Character')

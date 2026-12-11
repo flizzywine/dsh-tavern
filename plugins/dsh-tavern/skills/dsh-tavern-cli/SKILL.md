@@ -62,6 +62,16 @@ dsh-tavern card mcp [--data-dir <dir>] [--card <cards/...>]
 
 Default `--data-dir` uses the local DSH Tavern data directory so edited cards are immediately available in Tavern.
 
+## Automated playtesting
+
+Drive a running DSH Tavern service via isolated `test-<uuid>` sessions (start game, set foreground/background models and reasoning effort, send input, regenerate, inspect body and foreground/background traces):
+
+```sh
+dsh-tavern play --help
+```
+
+See the dedicated `dsh-tavern-playtest` skill for the full end-to-end workflow and JSON schema.
+
 ## Environment
 
 | Variable | Role |

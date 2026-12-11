@@ -521,23 +521,25 @@ function FigureViewMenu({kind,isDefault,onDefault,extras=[],disabled}) {
 }
 // ---------- 调整图片 (v3.1, UI comment 8) ----------
 // The framer between picking a file and uploading it: an avatar frame is square, a sprite frame keeps the picture's own
-// ratio (zooming in trims it). Drag to move; wheel, pinch, ± or the keyboard (arrows, + / -, 0) to zoom 100–400%. The
+// ratio (zooming in trims it), `aspect` (width / height) fixes another shape (a card cover is 3:4, its shape in the library).
+// Drag anywhere on the stage to move; wheel, pinch, the zoom slider, ± or the keyboard (arrows, + / -, 0) to zoom 100–400%;
+// Enter uses the frame (on 取消 it cancels), Esc cancels (the Modal). The picture outside the frame shows faded around it. The
 // crop is a fraction of the largest frame-shaped region (`x`, `y` in −1…1 across the slack), so it never depends on the
-// frame's on-screen size. Unchanged → the original file is uploaded as is; otherwise a canvas re-encodes the region
-// (WebP keeps transparency; avatars at most 1024 px).
+// frame's on-screen size. Unchanged → the original file is uploaded as is; otherwise a canvas re-encodes the region at its
+// own pixels, never enlarged (WebP keeps transparency; avatars at most 1024 px, `limit` caps the longer side otherwise).
 const FRAME_MAX_ZOOM=4;
 // `start` ({x, y, w, h} fractions of the picture) opens on that region — 「从立绘裁切…」
 // starts on the 立绘's head crop (spriteCropFor) instead of the whole picture.
-function ImageFramer({file,square,start=null,onCancel,onDone}) {
+function ImageFramer({file,square,aspect=0,limit=square?1024:0,start=null,onCancel,onDone}) {
   const [url,setUrl]=React.useState(null),[size,setSize]=React.useState(null),[view,setView]=React.useState({s:1,x:0,y:0}),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
-  const frameRef=React.useRef(null),imgRef=React.useRef(null),drag=React.useRef(null),pointers=React.useRef(new Map());
+  const stageRef=React.useRef(null),frameRef=React.useRef(null),imgRef=React.useRef(null),drag=React.useRef(null),pointers=React.useRef(new Map());
   React.useEffect(()=>{let u=null;try{u=URL.createObjectURL(file);}catch(_){setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片"));return;}setUrl(u);return()=>URL.revokeObjectURL?.(u);},[file]);
-  const W=size?.w,H=size?.h,A=square?1:size?W/H:1,baseW=size?Math.min(W,H*A):1,baseH=baseW/A;
+  const W=size?.w,H=size?.h,A=square?1:aspect||(size?W/H:1),baseW=size?Math.min(W,H*A):1,baseH=baseW/A;
   const region=v=>{const w=baseW/v.s,h=baseH/v.s;return {w,h,x:(W-w)/2*(1-v.x),y:(H-h)/2*(1-v.y)};};
   const crop=size?region(view):null;
   const clampView=v=>({s:Math.min(FRAME_MAX_ZOOM,Math.max(1,v.s)),x:Math.max(-1,Math.min(1,v.x)),y:Math.max(-1,Math.min(1,v.y))});
   const zoom=f=>setView(v=>clampView({...v,s:v.s*f}));
-  React.useEffect(()=>{const el=frameRef.current;if(!el||!size)return;const wheel=e=>{e.preventDefault();zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*0.004));};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[size]);
+  React.useEffect(()=>{const el=stageRef.current;if(!el||!size)return;const wheel=e=>{e.preventDefault();zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*0.004));};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[size]);
   const pan=(v,dx,dy)=>{const box=frameRef.current?.getBoundingClientRect?.(),r=region(v),k=box&&box.width?box.width/r.w:1;
     return clampView({...v,x:W-r.w>0.5?v.x+2*dx/((W-r.w)*k):0,y:H-r.h>0.5?v.y+2*dy/((H-r.h)*k):0});};
   const down=e=>{if(!size||e.button>0)return;e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const list=[...pointers.current.values()];
@@ -557,7 +559,7 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
     if(!changed)return onDone(file);
     setBusy(true);setError('');
     try{
-      const scale=square?Math.min(1,1024/crop.w):1,outW=Math.max(1,Math.round(crop.w*scale)),outH=Math.max(1,Math.round(crop.h*scale));
+      const scale=limit?Math.min(1,limit/Math.max(crop.w,crop.h)):1,outW=Math.max(1,Math.round(crop.w*scale)),outH=Math.max(1,Math.round(crop.h*scale));
       const c=document.createElement('canvas');c.width=outW;c.height=outH;c.getContext('2d').drawImage(imgRef.current,crop.x,crop.y,crop.w,crop.h,0,0,outW,outH);
       let blob=await new Promise(r=>c.toBlob(r,'image/webp',0.95)),ext='webp';
       if(!blob||blob.type!=='image/webp'){blob=await new Promise(r=>c.toBlob(r,'image/png'));ext='png';}
@@ -566,16 +568,18 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
     }catch(e){setError(errorText(e));setBusy(false);}
   }
   const pct=v=>(100*v).toFixed(3)+'%';
-  return h('div',{className:'ap-framer'},
-    h('div',{className:'ap-framer-stage'},
-      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.429c0ef2") ?? "调整图片：拖动移动，滚轮或 + / - 缩放，0 复位"),
-          onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up,onKeyDown:key},
+  const enter=e=>{if(e.key==='Enter'&&!e.defaultPrevented&&e.target?.tagName!=='BUTTON'&&!busy&&size){e.preventDefault();done();}};
+  return h('div',{className:'ap-framer',onKeyDown:enter},
+    h('div',{ref:stageRef,className:'ap-framer-stage',onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up},
+      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,'data-autofocus':true,role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.429c0ef2") ?? "调整图片：拖动移动，滚轮或 + / - 缩放，0 复位"),
+          onKeyDown:key},
         url&&h('img',{ref:imgRef,src:url,alt:'',draggable:false,onLoad:e=>{const img=e.currentTarget;setSize({w:img.naturalWidth,h:img.naturalHeight});},onError:()=>setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片")),
           style:crop?{width:pct(W/crop.w),height:pct(H/crop.h),left:pct(-crop.x/crop.w),top:pct(-crop.y/crop.h)}:{visibility:'hidden'}}),
         !size&&!error&&h(Spinner,{key:'framer',fill:true}))),
     h('div',{className:'ap-framer-tools'},
       h(IconButton,{icon:'minus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"),disabled:!size||view.s<=1,onClick:()=>zoom(0.8)}),
-      h('output',{className:'ap-framer-zoom','aria-live':'polite'},Math.round(view.s*100)+'%'),
+      h(Slider,{className:'ap-framer-zoom',label:'缩放',min:1,max:FRAME_MAX_ZOOM,step:0.01,value:view.s,disabled:!size,reset:1,
+        valueText:v=>Math.round(v*100)+'%',output:v=>Math.round(v*100)+'%',onChange:s=>setView(v=>clampView({...v,s}))}),
       h(IconButton,{icon:'plus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"),disabled:!size||view.s>=FRAME_MAX_ZOOM,onClick:()=>zoom(1.25)}),
       // 复位 is an icon button like 缩小 / 放大 (was a chip button).
       h(IconButton,{icon:'reset',label:(globalThis.__dshTavernT?.("assetPackFigureUi.52a5c38f") ?? "复位"),disabled:!moved,onClick:()=>setView({s:1,x:0,y:0})})),

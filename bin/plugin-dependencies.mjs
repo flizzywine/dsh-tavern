@@ -1,5 +1,6 @@
 import { desktopElectronExecutable, desktopHostAnchors, desktopResourcesRoot, isAsarPath } from './desktop-host-paths.mjs'
 import { desktopResourceHostAnchors } from '../tavern-plugin/lib/domain/host-package-resolution.js'
+import { canReusePluginHostDependencies, writePluginHostDependencyStamp } from './dependency-fingerprint.mjs'
 import { spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -350,6 +351,11 @@ export async function installPluginDependencies({ pluginDirectory, run, ...hostO
   }
   // pnpm applies these overrides in memory. Never replace or truncate the workspace file, even during recovery.
   const overrides = Object.fromEntries(dependencies.map(({ name, directory }) => [name, `link:${directory.replaceAll('\\', '/')}`]))
+  const reuse = canReusePluginHostDependencies({ pluginDirectory, overrides, env: hostOptions.env })
+  if (reuse.ok) {
+    console.log('已复用本地插件宿主依赖，无需重新安装。')
+    return dependencies
+  }
   const directory = mkdtempSync(path.join(os.tmpdir(), 'tavern-pnpm-'))
   const hook = path.join(directory, 'host-overrides.cjs')
   let childMayBeRunning = false
@@ -358,6 +364,7 @@ export async function installPluginDependencies({ pluginDirectory, run, ...hostO
   return { ...config, overrides: { ...config.overrides, ...${JSON.stringify(overrides)} } }
 } }\n`)
     await run('pnpm', ['install', '--lockfile=false', '--config.minimum-release-age=0', '--no-ignore-pnpmfile', '--global-pnpmfile', hook], { cwd: pluginDirectory })
+    writePluginHostDependencyStamp(pluginDirectory, reuse.fingerprint)
   } catch (error) {
     childMayBeRunning = error.unsafeToRetry
     throw error

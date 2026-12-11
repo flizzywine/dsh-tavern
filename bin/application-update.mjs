@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { runInstallationProcess } from './installation-process.mjs'
 import installationState from './installation-state.cjs'
 import installationLocation from './installation-location.cjs'
-import { applySystemProxy, withoutAppliedSystemProxy } from './system-proxy.mjs'
+import { applySystemProxy, refreshSystemProxy, withoutAppliedSystemProxy } from './system-proxy.mjs'
 import { createUpdateState } from './update-state.mjs'
 import { readInstallationReceipt } from './installation-receipt.mjs'
 import { closeSync, copyFileSync, existsSync, openSync, readFileSync, renameSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
@@ -164,7 +164,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
   const serviceEnvironment = withoutAppliedSystemProxy(runtimeEnvironment({ installation: false }))
   // 更新器自己的诊断请求和随后的安装子进程都要能看到系统代理：先翻译成环境变量，
   // 子进程用同一份 env 启动（Windows 的 WinINET 设置对 Node/curl/git/pnpm 都不可见）。
-  applySystemProxy()
+  refreshSystemProxy()
   options = { statusFile: '', delay: 0, ...options }
   const sourceRoot = path.resolve(options.sourceRoot || SOURCE_ROOT)
   const log = typeof options.log === 'function' ? options.log : console.log
@@ -185,7 +185,9 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
   const writeUpdateStatus = value => state.write(value, { attemptId })
   const controller = new AbortController()
   const desktopGate = options.host === 'desktop' && options.desktopPids ? installationState.desktopPublishGate(lease.lockDir) : ''
+  const desktopExitGraceMs = Number.isFinite(options.desktopExitGraceMs) ? Math.max(0, options.desktopExitGraceMs) : 15_000
   let desktopPublishing = false
+  let desktopExitedAt = 0
   let desktopGateError
   const poll = setInterval(() => {
     if (controller.signal.aborted || desktopPublishing) return
@@ -196,7 +198,18 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
       }
       if (!desktopGate || !existsSync(desktopGate + '.ready') || options.desktopPids.some(processAlive)) return
       const checkDesktopStopped = options.assertDesktopStopped || assertDesktopStopped
-      checkDesktopStopped([dshHome], { requireGuiClosed: true, preparingForPid: process.pid })
+      try {
+        checkDesktopStopped([dshHome], { requireGuiClosed: true, preparingForPid: process.pid })
+      } catch (checkError) {
+        // Electron's GPU/renderer/utility helpers frequently take 0.2s–5s to finish exiting
+        // after the main and host PIDs disappear. Wait out that brief shutdown window
+        // instead of aborting a prepared update on the first 200ms poll tick.
+        if (checkError?.code === 'DSH_DESKTOP_RUNNING') {
+          if (!desktopExitedAt) desktopExitedAt = Date.now()
+          if (Date.now() - desktopExitedAt < desktopExitGraceMs) return
+        }
+        throw checkError
+      }
       lease.withOwnership(() => {
         if (installationState.cancellationRequested(dshHome, attemptId)) return
         writeFileSync(desktopGate + '.tmp', 'publish', { flag: 'wx', mode: 0o600 })
@@ -344,7 +357,7 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
     let failure = error
     if (error.unsafeToRetry || installationState.readInstallation(dshHome)?.unsafeToRetry) {
       safeToRelease = false
-      lease.update({ state: 'blocked', unsafeToRetry: true })
+      lease.retain(String(error?.message || error), { ownerDone: true })
     }
     if (temporary !== '' && existsSync(temporary)) {
       try { unlinkSync(temporary) } catch (cleanupError) {
@@ -363,7 +376,15 @@ export async function updateApplication(options = { host: RUNTIME_HOST, statusFi
       try {
         if (desktopPublishing) {
           const checkDesktopStopped = options.assertDesktopStopped || assertDesktopStopped
-          checkDesktopStopped([dshHome], { requireGuiClosed: true, preparingForPid: process.pid })
+          for (let attempt = 0; ; attempt++) {
+            try {
+              checkDesktopStopped([dshHome], { requireGuiClosed: true, preparingForPid: process.pid })
+              break
+            } catch (checkError) {
+              if (checkError?.code !== 'DSH_DESKTOP_RUNNING' || attempt >= 15) throw checkError
+              await sleep(250)
+            }
+          }
         }
         if (stager) await promisify(execFile)(process.execPath, [stager, desktopPublishing ? 'rollback' : 'discard', '--app', installedAppRoot], { windowsHide: true, timeout: 120_000 })
         restored = !!await readInstallationReceipt({ sourceRoot: installedAppRoot, dshHome, host: options.host })

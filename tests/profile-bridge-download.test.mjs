@@ -101,3 +101,22 @@ test('older runtimes use curl through the explicit proxy and report proxy HTTP e
   assert.doesNotMatch(result.log, /secret/)
   assert.equal(result.transcript, '')
 })
+
+test('installer-download fetches raw.githubusercontent.com from runtime-archive-main and worker surfaces failure tail', async t => {
+  const downloadSource = await readFile(new URL('../tavern-plugin/packages/dsh-tavern/lib/installer-download.mjs', import.meta.url), 'utf8')
+  assert.match(downloadSource, /raw\.githubusercontent\.com\/\$\{REPOSITORY\}\/runtime-archive-main\//)
+  const result = await runInstaller(t, `
+    globalThis.fetch = async url => {
+      if (String(url).endsWith('install.ps1')) {
+        return new Response('\\uFEFF# DSH_TAVERN_INSTALL_INACTIVE\\nWrite-Output "DSH_STATUS installing"\\n[Console]::Error.WriteLine("FATAL: EACCES permission denied on /app/node_modules")\\nexit 42\\n', { status: 200 })
+      }
+      if (String(url).endsWith('install.sh')) {
+        return new Response('\\uFEFF#!/bin/sh\\n# DSH_TAVERN_INSTALL_INACTIVE\\necho "DSH_STATUS installing"\\necho "FATAL: EACCES permission denied on /app/node_modules" >&2\\nexit 42\\n', { status: 200 })
+      }
+      return new Response('', { status: 404 })
+    }
+  `)
+  assert.equal(result.code, 1)
+  assert.match(result.result.message, /42/)
+  assert.match(result.result.message, /EACCES permission denied/)
+})

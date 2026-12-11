@@ -93,7 +93,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   // A fetched current bootstrap bypasses the broken local updater, as documented.
   const bootstrap = path.join(root, installerName)
   const downloaded = await (await fetch(`${base}/source@${revision}/${installerName}`)).text()
-  await writeFile(bootstrap, (isWindows ? '\uFEFF' : '') + downloaded)
+  await writeFile(bootstrap, (isWindows ? '\uFEFF' : '') + downloaded.replace(/^\uFEFF/, ''))
   const verifyPatch = path.join(mocks, 'verify-patches.cjs')
   await writeFile(verifyPatch, `const fs=require('node:fs'), path=require('node:path'); const app=process.argv[process.argv.indexOf('--dir')+1]; for(const file of ${JSON.stringify(patches)}) fs.readFileSync(path.join(app,file)); if(process.env.DSH_TEST_DEPENDENCY_EXIT) process.exit(Number(process.env.DSH_TEST_DEPENDENCY_EXIT));`)
   await writeFile(path.join(mocks, 'git' + (isWindows ? '.cmd' : '')), isWindows ? '@exit /b 1\r\n' : '#!/bin/sh\nexit 1\n', { mode: 0o755 })
@@ -135,7 +135,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   try { await run() } catch (error) { throw new Error(error.stdout + '\n' + error.stderr) }
   assert.equal(await readFile(path.join(app, 'installed.txt'), 'utf8'), 'install --host desktop')
   assert.deepEqual(JSON.parse(await readFile(path.join(app, 'dsh-tavern-runtime.json'), 'utf8')), manifest)
-  assert.equal(await readFile(path.join(app, installerName), 'utf8'), downloaded)
+  assert.deepEqual(await readFile(path.join(app, installerName)), files.get(installerName))
   if (!isWindows) assert.ok((await stat(path.join(app, 'bin/dsh-tavern.mjs'))).mode & 0o100)
   for (const file of [...patches, integrityFile]) assert.deepEqual(await readFile(path.join(app, file)), files.get(file))
   for (const [file, content] of protectedFiles) assert.equal(await readFile(file, 'utf8'), content)

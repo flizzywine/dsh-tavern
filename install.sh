@@ -532,21 +532,31 @@ function alive(pid) {
   try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
 }
 
-// Owner plus every PID recorded under processes/<stage>/ (registrations and supervisors).
+// Owner plus every PID recorded under processes/ and processes/<stage>/ (registrations and supervisors).
 function recordedPids(lockDir, owner) {
   const pids = new Set(!owner?.ownerDone && Number.isSafeInteger(owner?.pid) && owner.pid > 1 ? [owner.pid] : [])
   const base = path.join(lockDir, 'processes')
-  let stages = []
-  try { stages = fs.readdirSync(base) } catch (error) { if (error.code !== 'ENOENT') return null }
-  for (const stage of stages) {
-    let names
-    try { names = fs.readdirSync(path.join(base, stage)) } catch { continue }
-    for (const name of names.filter(name => /^(\d+|supervisor)\.json$/.test(name))) {
-      try {
-        const pid = JSON.parse(fs.readFileSync(path.join(base, stage, name), 'utf8')).pid
-        if (Number.isSafeInteger(pid) && pid > 1) pids.add(pid)
-      } catch (error) { if (error.code !== 'ENOENT') return null }
+  const readDirectory = directory => {
+    let entries
+    try { entries = fs.readdirSync(directory) } catch (error) { return error.code === 'ENOENT' ? [] : null }
+    for (const name of entries) {
+      if (/^(\d+|supervisor)\.json$/.test(name)) {
+        try {
+          const pid = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')).pid
+          if (Number.isSafeInteger(pid) && pid > 1) pids.add(pid)
+        } catch (error) { if (error.code !== 'ENOENT') return null }
+      }
     }
+    return entries
+  }
+  const topEntries = readDirectory(base)
+  if (topEntries === null) return null
+  for (const stage of topEntries) {
+    if (/^(\d+|supervisor)\.json$/.test(stage)) continue
+    let info
+    try { info = fs.lstatSync(path.join(base, stage)) } catch { continue }
+    if (!info.isDirectory()) continue
+    if (readDirectory(path.join(base, stage)) === null) return null
   }
   return pids
 }
@@ -720,7 +730,7 @@ function main(argv) {
   throw new Error(`Unknown installation-state command: ${command}`)
 }
 
-module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, desktopPublishGate, LOCK_NAME }
+module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, desktopPublishGate, recordedPids, LOCK_NAME }
 if (require.main === module) {
   try { main(process.argv.slice(2)) } catch (error) { console.error(`${error.code || 'INSTALLATION_ERROR'}: ${error.message}`); process.exitCode = 1 }
 }
@@ -1168,7 +1178,7 @@ function compareVersions(left, right) {
   for (let index = 0; index < 3; index++) if ((a[index] || 0) !== (b[index] || 0)) return (a[index] || 0) - (b[index] || 0)
   return 0
 }
-async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '', stallMs = 30000, attempts = 2, fetch: request, status = () => {} }) {
+async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '', minSequence = 0, stallMs = 30000, attempts = 2, fetch: request, status = () => {} }) {
   const urls = manifestCandidates(metadataUrl, exact)
   const controller = new AbortController()
   const requests = urls.map(async url => {
@@ -1201,9 +1211,22 @@ async function readManifest({ metadataUrl, exact, minVersion, targetCommit = '',
   const results = await Promise.allSettled(requests)
   const found = results.filter(result => result.status === 'fulfilled').map(result => result.value)
   if (!found.length) throw results[0].reason
-  if (targetCommit) throw new Error(`运行清单不再提供目标提交 ${targetCommit.slice(0, 12)}，请重新检查更新。`)
   const sequence = item => Number(item.metadata.releaseSequence) || 0
   const best = found.reduce((newest, item) => sequence(item) > sequence(newest) ? item : newest)
+  const minSeq = Number(minSequence) || 0
+  if (targetCommit) {
+    // If CI published an even newer build after the user clicked "Check for updates",
+    // advance cleanly instead of failing with a stale target commit error.
+    if (minSeq > 0 && sequence(best) > minSeq) {
+      assertManifestVersion(best.metadata, minVersion)
+      status(`已发布更新版本（${best.metadata.revision.slice(0, 12)}），直接使用最新版`)
+      return best.metadata
+    }
+    throw new Error(`运行清单不再提供目标提交 ${targetCommit.slice(0, 12)}，请重新检查更新。`)
+  }
+  if (minSeq > 0 && sequence(best) > 0 && sequence(best) < minSeq) {
+    throw Object.assign(new Error(`运行清单缓存滞后（当前序号 ${sequence(best)}，需要至少 ${minSeq}），请稍后重试。`), { code: 'DSH_TAVERN_CDN_STALE' })
+  }
   if (found.length > 1 && found.some(item => item.metadata.revision !== best.metadata.revision)) status(`下载源各节点版本不一，使用最新的 ${hostOf(best.url)}（v${best.metadata.version || '?'}）`)
   assertManifestVersion(best.metadata, minVersion)
   return best.metadata
@@ -1354,7 +1377,9 @@ async function downloadRuntime({ manifest: preloadedManifest, metadataUrl, rootU
   // asked for a specific commit, refuse a different one rather than silently
   // installing an older build; the caller falls back to another source.
   const target = String(targetCommit || '').trim().toLowerCase()
-  if (/^[0-9a-f]{40}$/.test(target) && String(metadata.revision).toLowerCase() !== target) {
+  const minSeq = Number(process.env.DSH_TAVERN_MIN_RELEASE_SEQUENCE || 0) || 0
+  const advancedBeyondChecked = minSeq > 0 && Number(metadata.releaseSequence) > minSeq
+  if (/^[0-9a-f]{40}$/.test(target) && String(metadata.revision).toLowerCase() !== target && !advancedBeyondChecked) {
     throw new Error(`jsDelivr 运行清单（${String(metadata.revision).slice(0, 12)}）与目标版本（${target.slice(0, 12)}）不一致，可能尚未同步`)
   }
   const budget = AbortSignal.timeout(budgetMs)
@@ -1412,9 +1437,9 @@ async function retrieveRuntimeFiles(options, { metadata, mode, budget }) {
   if (mode === 'incremental' && !incrementalSupported) throw new Error('缺少本地安装或发布清单未记录执行权限，改用完整下载。')
   if (mode !== 'full' && incrementalSupported) {
     try {
-      const signal = AbortSignal.any([budget, AbortSignal.timeout(16000)])
+      const signal = AbortSignal.any([budget, AbortSignal.timeout(45000)])
       await checkInstalledManifest(installed, files)
-      await downloadRuntimeFiles({ ...options, stallMs: Math.min(stallMs, 6500), signal, incremental: true })
+      await downloadRuntimeFiles({ ...options, stallMs: Math.min(stallMs, 8000), signal, incremental: true })
       signal.throwIfAborted()
       return
     } catch (error) {
@@ -1435,12 +1460,38 @@ async function retrieveRuntimeFiles(options, { metadata, mode, budget }) {
   await downloadRuntimeFiles({ ...options, signal: budget })
 }
 
+function fileMirrors(url, incremental) {
+  let parsed
+  try { parsed = new URL(url) } catch { return [url] }
+  const raw = rawMirror(url)
+  if (!JSDELIVR_NODES.includes(parsed.hostname)) return raw ? (incremental ? [raw, url] : [url, raw]) : [url]
+  const cdnNodes = [parsed.hostname, ...JSDELIVR_NODES.filter(host => host !== parsed.hostname)].map(host => {
+    const each = new URL(parsed)
+    each.hostname = host
+    return each.href
+  })
+  return (incremental ? [raw, ...cdnNodes] : [...cdnNodes, raw]).filter(Boolean)
+}
+
 async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concurrency, stallMs, attempts, status, fetch: request, write, signal: budget, incremental = false }) {
   const source = hostOf(rootUrl)
   const controller = new AbortController()
   const signal = AbortSignal.any([controller.signal, budget])
   let next = 0, done = 0, reused = 0, received = 0, reportedAt = 0
   let requestedFiles = 0, requestedBytes = 0
+  // Remember failing/working mirrors across files so a blocked host only slows down once.
+  const hostFailures = new Map()
+  const hostSuccesses = new Map()
+  const rankMirrors = list => {
+    if (list.length <= 1) return list
+    return list.map((href, index) => ({ href, index, host: hostOf(href) }))
+      .sort((a, b) => {
+        const scoreA = (hostFailures.get(a.host) || 0) - (hostSuccesses.get(a.host) || 0)
+        const scoreB = (hostFailures.get(b.host) || 0) - (hostSuccesses.get(b.host) || 0)
+        return scoreA !== scoreB ? scoreA - scoreB : a.index - b.index
+      })
+      .map(entry => entry.href)
+  }
   // A progress line every five seconds at most: the Windows installer appends each line to its log
   // and echoes it, and a pipe it reads slower than we write stalls this process (and the download).
   const report = (force = false) => {
@@ -1469,10 +1520,17 @@ async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concu
           assertIncrementalSize(requestedFiles, requestedBytes)
         }
         const url = `${rootUrl}@${revision}/${parts.map(encodeURIComponent).join('/')}`
-        const mirrors = (incremental ? [rawMirror(url), url] : [url, rawMirror(url)]).filter(Boolean)
-        content = (await download(mirrors, { label: file.path, sha256: file.sha256, size: incremental ? file.size : undefined, stallMs, attempts, signal, fetch: request,
-          onRetry: ({ host, attempt, attempts: total, reason, willRetry }) => status(`下载失败（${host}）：${file.path}，${reason}；尝试 ${attempt}/${total}${willRetry ? '，正在重试' : '，将切换备用方案'}。`),
-        })).bytes
+        const mirrors = rankMirrors(fileMirrors(url, incremental))
+        const result = await download(mirrors, { label: file.path, sha256: file.sha256, size: incremental ? file.size : undefined,
+          stallMs, attempts: Math.max(attempts, mirrors.length), signal, fetch: request,
+          onRetry: ({ host, attempt, attempts: total, reason, willRetry }) => {
+            hostFailures.set(host, (hostFailures.get(host) || 0) + 1)
+            status(`下载失败（${host}）：${file.path}，${reason}；尝试 ${attempt}/${total}${willRetry ? '，正在重试' : '，将切换备用方案'}。`)
+          },
+        })
+        const okHost = hostOf(result.url)
+        hostSuccesses.set(okHost, (hostSuccesses.get(okHost) || 0) + 1)
+        content = result.bytes
         received += content.length
       }
       signal.throwIfAborted()
@@ -1494,12 +1552,16 @@ async function downloadRuntimeFiles({ files, revision, rootUrl, installed, concu
 
 // One zip, verified as a whole and then file by file against the manifest, before anything is written.
 async function extractRuntimeArchive({ archive, files, rootUrl, archiveUrl, stallMs, signal, fetch: request, status, write }) {
-  const urls = archiveUrl ? [archiveUrl] : archiveUrls(rootUrl, archive)
+  const allUrls = archiveUrls(rootUrl, archive)
+  const urls = archiveUrl ? [archiveUrl, ...allUrls.filter(candidate => candidate !== archiveUrl)] : allUrls
   let reportedAt = 0
   const megabytes = bytes => (bytes / 1048576).toFixed(1)
   status(`下载代码压缩包（${hostOf(urls[0])}）：0/${megabytes(archive.size)} MB`)
   const { bytes, url } = await download(urls, { label: '代码压缩包', sha256: archive.sha256, size: archive.size, stallMs, signal, fetch: request,
-    ...(archiveUrl && { attempts: 1 }),
+    ...(archiveUrl && { attempts: urls.length }),
+    onRetry: ({ host, attempt, attempts: total, reason, willRetry }) => {
+      if (willRetry) status(`压缩包下载失败（${host}）：${reason}；正在切换备用节点（${attempt}/${total}）…`)
+    },
     onProgress: ({ host, received }) => {
       const now = Date.now()
       if (now - reportedAt < 5000) return
@@ -1534,19 +1596,67 @@ function readInternetSettings() {
   return values
 }
 
+const validProxyHost = value => /^[A-Za-z0-9._-]+$/.test(String(value || ''))
+const validProxyPort = value => /^\d{1,5}$/.test(String(value || '')) && Number(value) > 0 && Number(value) < 65536
+const unquoteProxy = value => String(value ?? '').trim().replace(/^'(.*)'$/s, '$1')
+
+function readMacProxySettings() {
+  const output = execFileSync('scutil', ['--proxy'], { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] })
+  const settings = Object.fromEntries([...output.matchAll(/^\s+(\w+)\s*:\s*([^\r\n{}]+)$/gm)].map(match => [match[1], match[2].trim()]))
+  const address = scheme => Number(settings[`${scheme}Enable`]) === 1 && validProxyHost(settings[`${scheme}Proxy`]) && validProxyPort(settings[`${scheme}Port`])
+    ? `${settings[`${scheme}Proxy`]}:${settings[`${scheme}Port`]}` : ''
+  const http = address('HTTP')
+  const https = address('HTTPS') || http
+  if (http || https) {
+    const exceptions = output.match(/ExceptionsList\s*:\s*<array>\s*\{([^}]+)\}/)?.[1] || ''
+    const bypass = [...exceptions.matchAll(/^\s*\d+\s*:\s*(\S+)/gm)].map(match => match[1])
+      .filter(item => !item.includes('/') && !item.slice(1).includes('*')).map(item => item.replace(/^\*/, ''))
+    return { http, https, bypass, source: 'system' }
+  }
+  if (Number(settings.ProxyAutoConfigEnable) === 1 || Number(settings.ProxyAutoDiscoveryEnable) === 1) return { source: 'pac', summary: '系统代理使用 PAC 自动配置脚本，安装程序无法读取；如下载失败，请在代理软件中开启 TUN 模式或设置 HTTPS_PROXY' }
+  if (Number(settings.SOCKSEnable) === 1) return { source: 'unsupported', summary: '系统代理只提供 SOCKS，安装程序无法使用；请在代理软件中开启 HTTP 代理或 TUN 模式' }
+  return null
+}
+
+function readGnomeProxySettings() {
+  const run = args => unquoteProxy(execFileSync('gsettings', args, { encoding: 'utf8', windowsHide: true, timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'] }))
+  if (run(['get', 'org.gnome.system.proxy', 'mode']) !== 'manual') return null
+  const host = run(['get', 'org.gnome.system.proxy.https', 'host'])
+  const port = run(['get', 'org.gnome.system.proxy.https', 'port'])
+  if (!validProxyHost(host) || !validProxyPort(port)) return null
+  return { http: `${host}:${port}`, https: `${host}:${port}`, bypass: [], source: 'system' }
+}
+
 function proxyUrl(value) {
   return /^[a-z][a-z0-9+.-]*:\/\//i.test(value) ? value : `http://${value}`
 }
 
-// Windows "system proxy" (WinINET) is invisible to Node fetch, curl, git and pnpm,
+// OS "system proxy" (WinINET / macOS scutil / GNOME) is invisible to Node fetch, curl, git and pnpm,
 // which only read HTTP(S)_PROXY. Translate it into those variables when none is set.
 // Returns the variables to add plus a display summary without credentials.
-function proxyEnvironment(env = process.env, { platform = process.platform, readSettings = readInternetSettings } = {}) {
+function proxyEnvironment(env = process.env, { platform = process.platform, readSettings = readInternetSettings, readMacProxy, readGnomeProxy } = {}) {
   const added = {}
   const useEnvProxy = () => { if (envValue(env, 'NODE_USE_ENV_PROXY') === undefined) added.NODE_USE_ENV_PROXY = '1' }
   if (PROXY_KEYS.some(key => envValue(env, key))) {
     useEnvProxy()
     return { added, source: 'environment' }
+  }
+  if (platform === 'darwin' || platform === 'linux') {
+    const reader = platform === 'darwin'
+      ? (readMacProxy || (readSettings === readInternetSettings ? readMacProxySettings : null))
+      : (readGnomeProxy || (readSettings === readInternetSettings ? readGnomeProxySettings : null))
+    if (!reader) return { added, source: null }
+    let detected
+    try { detected = reader() } catch { return { added, source: null } }
+    if (!detected) return { added, source: null }
+    if (detected.source === 'unsupported' || detected.source === 'pac') return { added, source: detected.source, summary: detected.summary }
+    if (detected.http) added.HTTP_PROXY = proxyUrl(detected.http)
+    if (detected.https) added.HTTPS_PROXY = proxyUrl(detected.https)
+    if (envValue(env, 'NO_PROXY') === undefined) {
+      added.NO_PROXY = [...new Set(['localhost', '127.0.0.1', '::1', ...(detected.bypass || [])])].join(',')
+    }
+    useEnvProxy()
+    return { added, source: 'system', summary: new URL(added.HTTPS_PROXY || added.HTTP_PROXY).host }
   }
   if (platform !== 'win32') return { added, source: null }
   let settings
@@ -1630,9 +1740,10 @@ async function main(argv) {
     const [metadataUrl, destination] = rest
     if (!metadataUrl || !destination) throw new Error('用法：download.cjs manifest <清单 URL> <目标文件>')
     const targetCommit = process.env.DSH_TAVERN_TARGET_COMMIT || ''
+    const minSequence = Number(options['min-sequence'] || process.env.DSH_TAVERN_MIN_RELEASE_SEQUENCE || 0) || 0
     const checkedFile = targetCommit && process.env.DSH_TAVERN_INSTALL_MANIFEST
     const manifest = checkedFile ? JSON.parse(await fs.readFile(checkedFile, 'utf8')) : await readManifest({ metadataUrl, targetCommit,
-      minVersion: options['min-version'], exact: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL) })
+      minSequence, minVersion: options['min-version'], exact: Boolean(process.env.DSH_TAVERN_CDN_METADATA_URL), status })
     if (checkedFile) {
       runtimeFiles(manifest)
       if (manifest.revision.toLowerCase() !== targetCommit.toLowerCase()) throw new Error('已检查的运行清单与目标提交不符，请重新检查更新。')
@@ -1717,10 +1828,40 @@ download_github_archive() {
   return 1
 }
 
+write_publish_progress() {
+  if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ]; then
+    printf '%s' "$1" >"${DSH_TAVERN_PUBLISH_GATE}.progress"
+  fi
+}
+
+ADDED_PROXY_VARS=''
+while IFS= read -r proxy_line; do
+  case "$proxy_line" in
+    DSH_STATUS\ *)
+      echo "$proxy_line"
+      write_publish_progress "${proxy_line#DSH_STATUS }"
+      ;;
+    *=*)
+      proxy_key=${proxy_line%%=*}
+      proxy_val=${proxy_line#*=}
+      case "$proxy_key" in
+        HTTP_PROXY|HTTPS_PROXY|NO_PROXY|NODE_USE_ENV_PROXY)
+          export "$proxy_key=$proxy_val"
+          ADDED_PROXY_VARS="$ADDED_PROXY_VARS $proxy_key"
+          ;;
+      esac
+      ;;
+  esac
+done <<EOF
+$(node "${TEMP_DIR}/download.cjs" proxy-env 2>/dev/null || true)
+EOF
+
 echo "正在确认已发布的酒馆版本……"
+write_publish_progress '正在确认已发布的酒馆版本…'
 PUBLISHED_MANIFEST=${TEMP_DIR}/published-runtime.json
 node "${TEMP_DIR}/download.cjs" manifest "${CDN_METADATA_URL}" "${PUBLISHED_MANIFEST}" --min-version "${INSTALLER_VERSION}"
 TARGET_COMMIT=$(node -p 'require(process.argv[1]).revision' "${PUBLISHED_MANIFEST}")
+export DSH_TAVERN_TARGET_COMMIT="${TARGET_COMMIT}"
 ARCHIVE_URL=${DSH_TAVERN_ARCHIVE_URL:-https://codeload.github.com/${REPOSITORY}/tar.gz/${TARGET_COMMIT}}
 
 USED_GIT=0
@@ -1840,6 +1981,30 @@ run_install() {
   fi
 }
 
+run_pnpm_install() {
+  pnpm_step=$1
+  pnpm_timeout=$2
+  shift 2
+  pnpm_rc=0
+  if run_install "$pnpm_step" "$pnpm_timeout" pnpm "$@"; then
+    return 0
+  else
+    pnpm_rc=$?
+  fi
+  assert_installation_active
+  if [ -z "${DSH_TAVERN_NPM_REGISTRY:-}" ] && [ "${npm_config_registry:-}" != "https://registry.npmjs.org" ]; then
+    echo "默认镜像源安装依赖失败，正在切换到官方源 https://registry.npmjs.org 重试……" >&2
+    write_publish_progress '安装依赖：默认镜像源失败，正在切换官方源重试…'
+    if npm_config_registry="https://registry.npmjs.org" pnpm_config_registry="https://registry.npmjs.org" \
+      run_install "${pnpm_step}.fallback" "$pnpm_timeout" pnpm "$@"; then
+      return 0
+    else
+      pnpm_rc=$?
+    fi
+  fi
+  return "$pnpm_rc"
+}
+
 # Read the downloaded release's version, not the bootstrap script's or npm's latest.
 ADAPTED_DSH_VERSION=$(node "${SOURCE_DIR}/bin/dsh-compatibility.mjs" --version)
 node "${SOURCE_DIR}/bin/dsh-compatibility.mjs" --notice "${INSTALL_HOST}"
@@ -1867,19 +2032,31 @@ if [ "${INSTALL_HOST}" != "cli" ]; then
 fi
 
 STAGER=${SOURCE_DIR}/bin/staged-app-install.mjs
-if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || { [ "${INSTALL_HOST}" != "desktop" ] && [ -f "${STAGER}" ]; }; then
+if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || [ -f "${STAGER}" ]; then
   # Prepare beside the running app; only the final switch stops the service, and a
   # failure after it restores the previous directory (see bin/staged-app-install.mjs).
   echo "正在准备新版本（当前版本继续运行）……"
-  if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ]; then printf '%s' '正在准备程序与安装依赖…' >"${DSH_TAVERN_PUBLISH_GATE}.progress"; fi
+  write_publish_progress '正在准备程序与检查依赖…'
   STAGED_INSTALL=1
   node "${STAGER}" prepare --app "${APP_DIR}" --source "${SOURCE_DIR}" --commit "${TARGET_COMMIT}" >/dev/null
 
-  echo "正在安装程序依赖……"
-  run_install dependencies.install 600000 pnpm --dir "${APP_DIR}.staging" install --frozen-lockfile --prefer-offline --config.minimum-release-age=0
-
+  IS_PREPARE_NEXT=0
   if [ "${INSTALL_HOST}" = "next" ] && [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] && [ ! -f "${DSH_TAVERN_PUBLISH_GATE}" ]; then
-    printf '%s' '本地配置：正在准备并验证新版 Tavern Profile…' >"${DSH_TAVERN_PUBLISH_GATE}.progress"
+    IS_PREPARE_NEXT=1
+  fi
+  REUSE_APP_DEPS=0
+  if [ "${IS_PREPARE_NEXT}" -eq 0 ] && node "${STAGER}" can-reuse-dependencies --app "${APP_DIR}" >/dev/null 2>&1; then
+    REUSE_APP_DEPS=1
+    echo "依赖未变化，复用已有程序依赖……"
+    write_publish_progress '安装依赖：依赖未变化，复用本地程序依赖…'
+  else
+    echo "正在安装程序依赖……"
+    write_publish_progress '安装依赖：正在安装程序依赖…'
+    run_pnpm_install dependencies.install 600000 --dir "${APP_DIR}.staging" install --frozen-lockfile --prefer-offline --config.minimum-release-age=0
+  fi
+
+  if [ "${IS_PREPARE_NEXT}" -eq 1 ]; then
+    write_publish_progress '本地配置：正在准备并验证新版 Tavern Profile…'
     [ -f "${APP_DIR}.staging/bin/prepared-next-profile.mjs" ] || fail '下载源尚未同步 NEXT 重启前准备支持，请稍后重试。'
     # The staged installer owns publication; discard the downloaded copy before readiness.
     SOURCE_DIR=${APP_DIR}.staging
@@ -1888,8 +2065,11 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || { [ "${INSTALL_HOST}" != "desktop" ]
     (cd "${TEMP_DIR}" && DSH_HOME=${DSH_ROOT} DSH_TAVERN_PREPARE_NEXT_APP=${APP_DIR} run_install profile.prepare-next 1800000 node "${APP_DIR}.staging/bin/dsh-tavern.mjs" install --host next)
   else
     DEPENDENCIES_RELOCATED=0
-    if [ -f "${SOURCE_DIR}/bin/relocate-pnpm-install.mjs" ]; then
+    if [ "${REUSE_APP_DEPS}" -eq 1 ]; then
+      DEPENDENCIES_RELOCATED=1
+    elif [ -f "${SOURCE_DIR}/bin/relocate-pnpm-install.mjs" ]; then
       echo 'DSH_STATUS 本地处理：正在准备新版的依赖链接…'
+      write_publish_progress '本地处理：正在准备新版的依赖链接…'
       if run_install dependencies.prepare-links 60000 node "${STAGER}" relocate-dependencies --app "${APP_DIR}"; then
         DEPENDENCIES_RELOCATED=1
       else
@@ -1900,7 +2080,7 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || { [ "${INSTALL_HOST}" != "desktop" ]
     if [ "${DSH_TAVERN_LATE_PUBLISH:-0}" = "1" ]; then
       if [ -f "${APP_DIR}/bin/dsh-tavern.mjs" ]; then PREVIOUS_APP=1; fi
     elif [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ]; then
-      printf '%s' '准备完成，等待确认重启…' >"${DSH_TAVERN_PUBLISH_GATE}.progress"
+      write_publish_progress '准备完成，等待确认重启…'
       : >"${DSH_TAVERN_PUBLISH_GATE}.ready"
       deadline=$(( $(date +%s) + 900 ))
       while [ ! -f "${DSH_TAVERN_PUBLISH_GATE}" ]; do
@@ -1914,13 +2094,18 @@ if [ -n "${DSH_TAVERN_PUBLISH_GATE:-}" ] || { [ "${INSTALL_HOST}" != "desktop" ]
       if [ "${INSTALL_HOST}" = "cli" ]; then DSH_HOME=${DSH_ROOT} node "${APP_DIR}/bin/dsh-tavern.mjs" stop >/dev/null 2>&1 || true; fi
     fi
     APP_SWAPPED=1
-    node "${STAGER}" swap --app "${APP_DIR}"
+    if [ "${REUSE_APP_DEPS}" -eq 1 ]; then
+      node "${STAGER}" swap --app "${APP_DIR}" --carry-node-modules
+    else
+      node "${STAGER}" swap --app "${APP_DIR}"
+    fi
     if [ "${DEPENDENCIES_RELOCATED}" -eq 0 ]; then
       run_install dependencies.relink 300000 pnpm --dir "${APP_DIR}" install --frozen-lockfile --offline --config.minimum-release-age=0
     fi
 
     echo "正在配置 Tavern……"
-    DSH_HOME=${DSH_ROOT} run_install profile.install 1200000 node "${APP_DIR}/bin/dsh-tavern.mjs" install --host "${INSTALL_HOST}"
+    write_publish_progress '本地配置：正在注册 Tavern 并检查兼容性…'
+    DSH_HOME=${DSH_ROOT} DSH_TAVERN_REUSED_APP_DEPS=${REUSE_APP_DEPS} run_install profile.install 1200000 node "${APP_DIR}/bin/dsh-tavern.mjs" install --host "${INSTALL_HOST}"
     node "${STAGER}" commit --app "${APP_DIR}"
     APP_SWAPPED=0
   fi
@@ -1947,7 +2132,7 @@ else
   esac
 
   echo "正在安装程序依赖……"
-  run_install dependencies.install 600000 pnpm --dir "${APP_DIR}" install --frozen-lockfile --prefer-offline --config.minimum-release-age=0
+  run_pnpm_install dependencies.install 600000 --dir "${APP_DIR}" install --frozen-lockfile --prefer-offline --config.minimum-release-age=0
 
   echo "正在配置 Tavern……"
   DSH_HOME=${DSH_ROOT} run_install profile.install 1200000 node "${APP_DIR}/bin/dsh-tavern.mjs" install --host "${INSTALL_HOST}"
@@ -1960,6 +2145,7 @@ elif [ "${INSTALL_HOST}" = "next" ]; then
   echo 'DSH Tavern 安装完成。请打开 DSH NEXT，进入「设置 → 酒馆启动器」切换到酒馆。'
 else
   if [ "${DSH_TAVERN_DEFER_SERVICE_START:-0}" != "1" ]; then
+    for proxy_key in $ADDED_PROXY_VARS; do unset "$proxy_key" || true; done
     DSH_HOME=${DSH_ROOT} node "${APP_DIR}/bin/dsh-tavern.mjs" start
   fi
   case ${SHELL:-} in

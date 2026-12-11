@@ -244,3 +244,53 @@ printf published > ${quote(live)}
     await result
   }
 })
+
+test('desktop update retries transient DSH_DESKTOP_RUNNING helper shutdown before publishing', { skip: process.platform === 'win32' }, async t => {
+  const f = await fixture(t)
+  const live = path.join(f.sourceRoot, 'plugin.js')
+  await writeFile(live, 'old')
+  const program = `import {recordInstallationReceipt} from ${JSON.stringify(receiptModule)};await recordInstallationReceipt({sourceRoot:${JSON.stringify(f.sourceRoot)},dshHome:process.env.DSH_HOME,host:'desktop',attemptId:process.env.DSH_TAVERN_INSTALL_ATTEMPT})`
+  await writeFile(path.join(f.sourceRoot, 'install.sh'), `#!/bin/sh
+: > "$DSH_TAVERN_PUBLISH_GATE.ready"
+while [ ! -f "$DSH_TAVERN_PUBLISH_GATE" ]; do sleep 0.02; done
+printf published > ${quote(live)}
+${quote(process.execPath)} --input-type=module -e ${quote(program)}
+`)
+  const children = [0, 1].map(() => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' }))
+  const exits = children.map(child => once(child, 'exit'))
+  let guards = 0
+  const result = updateApplication({ ...f.options, desktopPids: children.map(child => child.pid), timeoutMs: 10000, desktopExitGraceMs: 5000,
+    assertDesktopStopped() {
+      guards += 1
+      if (guards < 3) throw Object.assign(new Error('Electron GPU helper still exiting'), { code: 'DSH_DESKTOP_RUNNING' })
+    },
+  })
+  try {
+    await until(async () => (await f.updater().status()).awaitingDesktopExit)
+    for (const child of children) child.kill()
+    await Promise.all(exits)
+    await result
+    const finalStatus = JSON.parse(await readFile(f.statusFile, 'utf8'))
+    assert.equal(finalStatus.phase, 'completed')
+    assert.equal(guards, 3)
+    assert.equal(await readFile(live, 'utf8'), 'published')
+  } finally {
+    for (const child of children) child.kill()
+    await Promise.all(exits)
+    await result.catch(() => {})
+  }
+})
+
+test('installationState.recordedPids inspects direct process files under lockDir/processes', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-recorded-pids-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const lockDir = path.join(root, '.tavern-install.lock')
+  const processesDir = path.join(lockDir, 'processes')
+  const nestedDir = path.join(processesDir, 'stage-1')
+  await mkdir(nestedDir, { recursive: true })
+  await writeFile(path.join(processesDir, '9001.json'), JSON.stringify({ pid: 9001 }))
+  await writeFile(path.join(processesDir, 'supervisor.json'), JSON.stringify({ pid: 9002 }))
+  await writeFile(path.join(nestedDir, '9003.json'), JSON.stringify({ pid: 9003 }))
+  const pids = installationState.recordedPids(lockDir, { pid: 9000 })
+  assert.deepEqual([...pids].sort((a, b) => a - b), [9000, 9001, 9002, 9003])
+})

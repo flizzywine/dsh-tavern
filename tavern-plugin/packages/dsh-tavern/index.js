@@ -66,7 +66,8 @@ async function runUpdate(method, paths) {
     return { ...current, canUpdate, closesApp }
   }
   if (next && method === 'start') {
-    const current = await updater.check()
+    let current = typeof updater.status === 'function' ? await updater.status() : null
+    if (!current || !['update-available', 'repair-required'].includes(current.phase)) current = await updater.check()
     if (!['update-available', 'repair-required'].includes(current.phase)) return { ...current, canUpdate }
     const scheduled = await runSwitch('install', paths, { confirmed: true }, installation)
     return { ...current, canUpdate: false, scheduled }

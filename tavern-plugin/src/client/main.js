@@ -193,7 +193,7 @@ window.__ModuleLoader__.load({
 		/** What a card file brought into its character material, for the import notice. */
 		function tavernCardAssetNotice(assets, card) {
 			const extra = [];
-			if (card && card.plugins && card.plugins.length) extra.push(card.pluginError ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.82d76de3", { p0: card.pluginError }) : ("卡内插件没有启用：" + card.pluginError)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.964c3a2e", { p0: card.plugins.map(function (plugin) { return plugin.name; }).join("、") }) : ("卡内插件 " + card.plugins.map(function (plugin) { return plugin.name; }).join("、") + " 已启用，刷新页面后完整生效")));
+			if (card && card.plugins && card.plugins.length) extra.push(card.pluginError ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.82d76de3", { p0: card.pluginError }) : ("卡内插件没有启用：" + card.pluginError)) : (globalThis.__dshTavernT ? globalThis.__dshTavernT("main.7266bac2", { p0: card.plugins.map(function (plugin) { return plugin.name; }).join("、") }) : ("卡内插件 " + card.plugins.map(function (plugin) { return plugin.name; }).join("、") + " 已启用")));
 			if (card && card.startDefaults) extra.push((globalThis.__dshTavernT?.("main.6d174b48") ?? "用这张卡开新局时默认") + (card.startDefaults.preset ? (globalThis.__dshTavernT?.("main.ed738bc8") ?? "使用卡里的预设「") + card.startDefaults.preset.replace(/\.json$/i, "") + "」" + (card.startDefaults.settings ? (globalThis.__dshTavernT?.("main.f5a6cb03") ?? "和推荐设置") : "") : (globalThis.__dshTavernT?.("main.981959f8") ?? "使用卡里的推荐设置")) + (globalThis.__dshTavernT?.("main.aed2293e") ?? "，开局后可在本局设置里改"));
 			if (card && card.packs && card.packs.length) extra.push((globalThis.__dshTavernT?.("main.a252b27e") ?? "素材包 ") + card.packs.map(function (pack) { return pack.title || pack.id; }).join("、") + (card.packs.some(function (pack) { return pack.reused; }) ? (globalThis.__dshTavernT?.("main.67ddbd7e") ?? "（已有的包直接复用）") : ""));
 			// What could not go into the asset library (the stage reads packs from there).
@@ -1389,6 +1389,7 @@ function clipReplayCore() {
 				child.effect(() => installTavernComposerPlaceholder(child.locale), "dsh-tavern: composer placeholder");
 			});
             installTavernPresentation(ctx);
+            followTavernPagePlugins(ctx);
             // Stage registration is deferred until its optional client plugin mounts.
             const stageRegistrations = [];
             const stageEffect = run => stageRegistrations.push(run);

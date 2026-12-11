@@ -170,7 +170,20 @@ test('人物卡详情点击封面查看大图，独立的「开始游玩」按�
   assert.equal(await page.evaluate(() => window.startedCardPath), card.path)
 })
 
-test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCARD 卡文件进入「更新人物卡」', async t => {
+// A real picture of `width` × `height` made by the page's canvas (PNG, or JPEG / WebP by `type`).
+const pagePicture = (page, width, height, type = 'image/png') => page.evaluate(async ([width, height, type]) => {
+  const canvas = Object.assign(document.createElement('canvas'), { width, height }), context = canvas.getContext('2d')
+  context.fillStyle = '#c33'; context.fillRect(0, 0, width, height); context.fillStyle = '#33c'; context.fillRect(0, 0, width / 2, height / 2)
+  const blob = await new Promise(resolve => canvas.toBlob(resolve, type, 0.9))
+  return [...new Uint8Array(await blob.arrayBuffer())]
+}, [width, height, type]).then(bytes => Buffer.from(bytes))
+// The pixel size of an uploaded cover (setCardCover's base64), decoded by the page.
+const pictureSize = (page, base64) => page.evaluate(async base64 => {
+  const bitmap = await createImageBitmap(await (await fetch('data:application/octet-stream;base64,' + base64)).blob())
+  return [bitmap.width, bitmap.height]
+}, base64)
+
+test('封面右下角的上传：图片先进「调整封面」按 3:4 裁剪，确定才写入、取消不改，卡文件进入「更新人物卡」', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', hasImage: true, tags: [] }
   const pngBytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64')
   // a card PNG: the same picture with a chara text chunk before IEND (what 导入 reads as card data).
@@ -206,31 +219,85 @@ test('封面右下角的上传：图片换封面并读回新图，PNG/JSON/DSHCA
     assert.ok(uploadBox.x > coverBox.x + coverBox.width / 2 && uploadBox.y > coverBox.y + coverBox.height / 2, `upload sits in the bottom-right corner at ${width}px`)
     assert.ok(uploadBox.width >= 30 && uploadBox.width < coverBox.width / 3, `upload is a small tap target at ${width}px`)
   }
-  const pick = async (name, mimeType, buffer) => {
+  await page.setViewportSize({ width: 1100, height: 850 })
+  const pick = async (trigger, name, mimeType, buffer) => {
     const chooser = page.waitForEvent('filechooser')
-    await upload.click()
+    await trigger()
     await (await chooser).setFiles({ name, mimeType, buffer })
   }
-  // a picture (a PNG without card data, or a JPG) becomes the cover; the page reads the new cover again.
-  await pick('新封面.png', 'image/png', pngBytes)
+  const framer = page.getByRole('dialog', { name: '调整封面', exact: true })
+  const frame = framer.getByRole('group', { name: /调整图片/ })
+  const ready = async () => { await framer.waitFor(); await framer.locator('img').evaluate(img => img.decode()); await framer.getByRole('button', { name: '使用这张', exact: true }).and(page.locator(':enabled')).waitFor() }
+  const wide = await pagePicture(page, 300, 200), tall = await pagePicture(page, 150, 200, 'image/jpeg')
+  // a wide picture: the frame is 3:4 (the library's cover shape) inside the stage, the picture around it still visible.
+  await pick(() => upload.click(), '横图.png', 'image/png', wide)
+  await ready()
+  const [frameBox, stageBox] = await Promise.all([frame.boundingBox(), framer.locator('.ap-framer-stage').boundingBox()])
+  assert.ok(Math.abs(frameBox.width / frameBox.height - 3 / 4) < 0.01, `the frame is 3:4 (${frameBox.width}×${frameBox.height})`)
+  assert.ok(frameBox.width < stageBox.width && frameBox.height < stageBox.height, 'the frame leaves room for the picture around it')
+  // Esc cancels: nothing is written, the cover stays.
+  await page.keyboard.press('Escape')
+  await framer.waitFor({ state: 'detached' })
+  await pick(() => upload.click(), '横图.png', 'image/png', wide)
+  await ready()
+  await framer.getByRole('button', { name: '取消', exact: true }).click()
+  await framer.waitFor({ state: 'detached' })
+  assert.equal(covers.length, 0)
+  // Enter uses the frame: the middle 3:4 of the picture at its own pixels.
+  await pick(() => upload.click(), '横图.png', 'image/png', wide)
+  await ready()
+  await frame.focus()
+  await page.keyboard.press('Enter')
+  await framer.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').includes('&v='))
-  await pick('新封面.jpg', 'image/jpeg', Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0]))
+  assert.deepEqual(await pictureSize(page, covers[0].image), [150, 200])
+  // already 3:4 and untouched: the file goes as it is; zoomed in with the slider: the smaller region is never enlarged.
+  await pick(() => upload.click(), '竖图.jpg', 'image/jpeg', tall)
+  await ready()
+  await framer.getByRole('button', { name: '使用这张', exact: true }).click()
+  await framer.waitFor({ state: 'detached' })
   await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=2'))
-  assert.deepEqual(covers.map(args => [args.path, Buffer.from(args.image, 'base64').length]), [[card.path, pngBytes.length], [card.path, 6]])
-  assert.ok(images.some(search => search.endsWith('&v=2')), 'the new cover is fetched again')
-  // card files open 更新人物卡 with the file already chosen, never the cover write.
+  assert.ok(Buffer.from(covers[1].image, 'base64').equals(tall), 'an untouched 3:4 picture is uploaded as it is')
+  await pick(() => upload.click(), '竖图.jpg', 'image/jpeg', tall)
+  await ready()
+  const zoom = framer.getByRole('slider', { name: '缩放', exact: true })
+  await zoom.focus()
+  await page.keyboard.press('End')
+  assert.equal(await zoom.getAttribute('aria-valuetext'), '400%')
+  await page.keyboard.press('Enter')
+  await framer.waitFor({ state: 'detached' })
+  await page.waitForFunction(() => document.querySelector('.dsh-card-cover img')?.getAttribute('src').endsWith('&v=3'))
+  assert.deepEqual(await pictureSize(page, covers[2].image), [38, 50])
+  assert.ok(images.some(search => search.endsWith('&v=3')), 'the new cover is fetched again')
+  // card files open 更新人物卡 with the file already chosen, never the framer or the cover write.
   const dialog = page.getByRole('dialog', { name: '更新人物卡', exact: true })
   for (const [name, mimeType, buffer] of [['卡.png', 'image/png', cardPng], ['卡.json', 'application/json', Buffer.from('{"name":"示例角色"}')], ['卡.dshcard', 'application/zip', Buffer.from('PK\x03\x04')]]) {
-    await pick(name, mimeType, buffer)
+    await pick(() => upload.click(), name, mimeType, buffer)
     await dialog.waitFor()
     await dialog.getByText(name + ' · ', { exact: false }).waitFor()
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
     await dialog.waitFor({ state: 'detached' })
   }
-  assert.equal(covers.length, 2)
+  assert.equal(await framer.count(), 0)
+  assert.equal(covers.length, 3)
+  // 人物卡库's card menu (right click on the tile): 上传封面… right after 重命名, the same flow.
+  await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
+  await page.getByRole('button', { name: card.name, exact: true }).click({ button: 'right' })
+  const items = await page.getByRole('menuitem').allInnerTexts()
+  assert.equal(items[items.indexOf('重命名') + 1], '上传封面…')
+  await pick(() => page.getByRole('menuitem', { name: '上传封面…', exact: true }).click(), '横图.png', 'image/png', wide)
+  await ready()
+  await page.keyboard.press('Enter')
+  await framer.waitFor({ state: 'detached' })
+  await expectCovers(covers, 4)
+  assert.equal(covers[3].path, card.path)
+  assert.deepEqual(await pictureSize(page, covers[3].image), [150, 200])
   assert.deepEqual(errors, [])
 })
-test('人物卡文风参考在剧本下方，默认无参考，可选小说或沿用全局默认', async t => {
+async function expectCovers(covers, count) {
+  for (let i = 0; i < 50 && covers.length < count; i++) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(covers.length, count)
+}test('人物卡文风参考在剧本下方，默认无参考，可选小说或沿用全局默认', async t => {
   const card = { path: 'cards/example.json', name: '示例角色', tags: [] }
   const script = { path: 'materials/剧本.txt', title: '剧本.txt', chunkCount: 8 }
   const novel = { path: 'materials/小说.txt', title: '小说.txt', boundCards: [{ path: 'cards/other.json' }] }

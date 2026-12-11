@@ -4,6 +4,7 @@ import { saveSessionIds } from '../domain/save-upgrade.js'
 import { exportSessionDiagnostics } from '../domain/session-diagnostics.js'
 import { resolveTavernDataRoot } from '../domain/tavern-data.js'
 import { isTavernAgentSession } from '../domain/tavern-agent-scope.js'
+import { requestDesktopQuit } from '../../packages/dsh-tavern/lib/quit.mjs'
 import path from 'node:path'
 
 // Save upgrade, host patch, app update and diagnostics requests.
@@ -89,6 +90,15 @@ export function createMaintenanceHandlers(deps) {
     },
     async cancelUpdate(args) {
       return { status: await applicationUpdater.cancel() }
+    },
+    async restartDesktopUpdate(args) {
+      const status = await applicationUpdater.status()
+      if (!status.awaitingDesktopExit) throw new Error('新版尚未准备好，或当前更新已结束。')
+      if (!process.versions.electron || !process.send || process.ppid <= 1) {
+        throw new Error('请在官方 DeepSeek Harness 中重启应用。')
+      }
+      const closesApp = await requestDesktopQuit({ pid: process.ppid, executable: process.execPath })
+      return { status, closesApp }
     },
     async getTavernTrajectoryPolicy(args) {
       const sessionId = str(args?.sessionId)

@@ -1,4 +1,4 @@
-import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import {validateSceneSelection, validateShortId, validateAssetRef, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import {packsFigureRows, figureVoiceKey, figureVoiceLanguage} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'

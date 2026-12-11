@@ -151,8 +151,13 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
       if (active && result && result.status) publishUpdateStatus(result.status);
     } catch (err) {
       if (!active) return;
-      // A lost response does not prove that the installer stopped. Let the read-only poll reconcile it.
-      publishUpdateStatus({ ...statusValue, error: "更新请求结果尚未确认，正在核实状态：" + String(err && err.message || err) });
+      const uncertain = err instanceof TypeError || err?.retryable === true;
+      if (uncertain) {
+        // A lost response does not prove that the installer stopped. Let the read-only poll reconcile it.
+        publishUpdateStatus({ ...statusValue, error: "更新请求结果尚未确认，正在核实状态：" + String(err && err.message || err) });
+      } else {
+        publishUpdateStatus({ ...status, host: status.host || "cli", error: String(err && err.message || err) });
+      }
       errors.report("插件更新", err);
     } finally {
       action.pending = false;
@@ -171,8 +176,34 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
       if (active && result && result.status) publishUpdateStatus(result.status);
     } catch (err) {
       if (!active) return;
-      publishUpdateStatus({ ...statusValue, error: "取消请求结果尚未确认，正在核实状态：" + String(err && err.message || err) });
+      const uncertain = err instanceof TypeError || err?.retryable === true;
+      if (uncertain) {
+        publishUpdateStatus({ ...statusValue, error: "取消请求结果尚未确认，正在核实状态：" + String(err && err.message || err) });
+      } else {
+        publishUpdateStatus({ ...status, error: String(err && err.message || err) });
+      }
       errors.report("取消更新", err);
+    } finally {
+      action.pending = false;
+      action.generation += 1;
+    }
+  }
+  async function restartUpdate() {
+    const status = statusValue;
+    if (!active) return;
+    if (action.pending || !status.awaitingDesktopExit) return;
+    action.pending = true;
+    action.generation += 1;
+    try {
+      const result = await callUpdate("restartDesktopUpdate");
+      if (active && result && result.status) {
+        const hint = result.closesApp === false ? "请从应用菜单或托盘退出 DeepSeek Harness，更新完成后会自动打开。" : "";
+        publishUpdateStatus({ ...result.status, ...(hint ? { error: hint } : {}) });
+      }
+    } catch (err) {
+      if (!active) return;
+      publishUpdateStatus({ ...statusValue, error: String(err && err.message || err) });
+      errors.report("重启应用更新", err);
     } finally {
       action.pending = false;
       action.generation += 1;
@@ -182,7 +213,7 @@ function createUpdateStatusController({ call, confirm, errors, browser, initial 
   return Object.freeze({
     getSnapshot: () => statusValue,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); },
-    isBusy: isUpdateBusy, check: checkUpdate, perform: performUpdate, cancel: cancelUpdate,
+    isBusy: isUpdateBusy, check: checkUpdate, perform: performUpdate, cancel: cancelUpdate, restart: restartUpdate,
     start() {
       if (active || disposed) return;
       active = true;
