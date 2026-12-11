@@ -95,6 +95,9 @@
     "@deepseek-ai/dsh-agent",
     "@deepseek-ai/dsh-llm"
   ],
+  "tavern-plugin/lib/card-mcp.js": [
+    "@deepseek-ai/dsh-tools"
+  ],
   "tavern-plugin/lib/director-probe.js": [
     "@deepseek-ai/schemastery"
   ],
