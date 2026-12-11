@@ -41,8 +41,8 @@
   "dependencies": { "zod": "^4.4.3" },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.1 <5",
-    "@deepseek-ai/dsh-api-gateway": ">=0.1.2-rc.1 <0.3.0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.1.2-rc.1 <0.3.0"
+    "@deepseek-ai/dsh-api-gateway": ">=0.1.2-rc.1 <0.4.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.1.2-rc.1 <0.4.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.0.2",

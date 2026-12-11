@@ -1,7 +1,7 @@
 {
   "adaptedDshVersion": "0.2.2-rc.5",
   "minDshVersion": "0.2.0-rc.2",
-  "belowDshVersion": "0.3.0",
+  "belowDshVersion": "0.4.0",
   "blockedDshVersions": [],
   "minNodeVersion": "24.9.0",
   "nodeRequirements": [
@@ -32,6 +32,18 @@
         "version": "0.34.0-alpha.3",
         "minDshVersion": "0.2.3-alpha.3",
         "patch": "patches/dsh-better-sidebar@0.34.0-alpha.3.patch"
+      }
+    },
+    "0.3.0": {
+      "dsh-better-sidebar": {
+        "version": "0.34.0-alpha.4",
+        "minDshVersion": "0.3.0-alpha.1",
+        "patch": "patches/dsh-better-sidebar@0.34.0-alpha.4.patch"
+      },
+      "dsh-web-mobile": {
+        "version": "3.4.0-alpha.1",
+        "minDshVersion": "0.3.0-alpha.1",
+        "patch": "patches/dsh-web-mobile@3.4.0-alpha.1.patch"
       }
     }
   },
