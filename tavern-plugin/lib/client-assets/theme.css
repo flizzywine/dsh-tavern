@@ -4306,18 +4306,22 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui .ap-sub-tools.ap-outfit-lamp-tools { gap: 4px; }
 /* The figure lamp slot by the name: the one LampMenu, read as 「● 绿灯 ⌄」 like a menu field (UI standard phase 2 batch 6). */
 .ap-figure-lamp-slot { display: inline-flex; flex: none; align-items: center; }
-/* 调整图片: the frame (square for avatars, the picture's own ratio for sprites) on a checkerboard, then the zoom row. */
+/* 调整图片: the frame (square for avatars, the picture's own ratio for sprites, 3:4 for a card cover) on a checkerboard, the
+   picture outside it faded under a veil (the stage clips it), then the zoom row (− slider +, reset). */
 .ap-modal.ap-framer-modal { width: min(520px, 100%); }
 .ap-framer { display: grid; gap: 12px; }
-.ap-framer-stage { display: grid; place-items: center; height: min(56dvh, 420px); container-type: size; }
-.ap-framer-frame { position: relative; width: min(100cqw, calc(100cqh * var(--frame-a, 1))); aspect-ratio: var(--frame-a, 1); overflow: hidden; border-radius: 12px; touch-action: none; cursor: grab;
-  background: repeating-conic-gradient(color-mix(in srgb, var(--fork-ink) 8%, Canvas) 0 25%, Canvas 0 50%) 0 0 / 16px 16px; box-shadow: 0 0 0 1px var(--ap-border); }
+.ap-framer-stage { display: grid; place-items: center; height: min(56dvh, 420px); container-type: size; overflow: hidden; border-radius: 12px; touch-action: none; cursor: grab; }
+.ap-framer-stage:active { cursor: grabbing; }
+.ap-framer-frame { position: relative; width: min(88cqw, calc(88cqh * var(--frame-a, 1))); aspect-ratio: var(--frame-a, 1); border-radius: 12px;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--fork-ink) 8%, Canvas) 0 25%, Canvas 0 50%) 0 0 / 16px 16px; }
+.ap-framer-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px var(--fork-hairline), 0 0 0 100vmax color-mix(in srgb, var(--fork-surface) 72%, transparent); }
 .ap-framer-frame[data-shape=square] { border-radius: 20px; }
 .ap-framer-frame:active { cursor: grabbing; }
 .ap-framer-frame:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 3px; }
 .ap-framer-frame > img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
 .ap-framer-tools { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.ap-framer-zoom { min-width: 48px; text-align: center; font-size: var(--fork-fs-body); font-variant-numeric: tabular-nums; }
+.ap-slider.ap-framer-zoom { flex: 0 1 220px; gap: 8px; }
+.ap-framer-zoom output { min-width: 44px; text-align: center; font-size: var(--fork-fs-body); font-variant-numeric: tabular-nums; }
 /* the phone is its own design, not the desktop
    squeezed. 16px gutters; type 17 / 15 / 14 / 12; touch controls 36px. A sticky top bar (‹ · name · 启用) replaces the
    drawer's back row and the heading under the preview; the properties are aligned rows (label column 64px, one control
@@ -6763,7 +6767,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     mask-image: linear-gradient(to right, transparent, var(--fork-mask-opaque) var(--fork-hscroll-start), var(--fork-mask-opaque) calc(100% - var(--fork-hscroll-end)), transparent);
   }
 }
-/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre */
+/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre, .dsh-tavern-dock-actions-primary, .dsh-sg-graph-viewport */
 /* ==== end fork horizontal scrollers ==== */
 
 /* ==== fork inline edit ==== */

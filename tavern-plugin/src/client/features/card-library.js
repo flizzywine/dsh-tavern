@@ -83,18 +83,47 @@ async function cardCoverFileIsCard(file) {
     return parseCardFile(file).then(() => true, () => false);
 }
 
+// The cover's one upload flow, for the cover's button on the card page and 「上传封面…」 in the card's menu: pick(card) opens
+// the file picker; a card file opens 更新 with it (update.start), a picture opens 调整封面 (the asset library's ImageFramer at
+// the cover's 3:4, the shape the library shows) and only 使用这张 writes it (setCardCover); 取消 / Esc leave the cover as it
+// was. The crop keeps the picture's own pixels (never enlarged), its longer side at most COVER_FRAME_LIMIT. `saving` is the
+// card whose new cover is being written; `input` is the hidden picker, `element` the dialog.
+const COVER_FRAME_ASPECT = 3 / 4, COVER_FRAME_LIMIT = 2160;
+function useTavernCardCover({ update, displayName, onChanged, onError }) {
+    const h = React.createElement, input = React.useRef(null), target = React.useRef(null);
+    const [framing, setFraming] = React.useState(null), [saving, setSaving] = React.useState("");
+    async function choose(card, file) {
+        onError("");
+        if (await cardCoverFileIsCard(file)) { update.start(card.path, displayName(card), file); return; }
+        setFraming({ card, file });
+    }
+    async function write(card, file) {
+        setFraming(null); setSaving(card.path);
+        try {
+            await rpc("setCardCover", { path: card.path, image: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
+            noteTavernCardCoverChanged(card.path);
+            await onChanged(card.path);
+        } catch (err) { onError(String(err && err.message || err)); }
+        finally { setSaving(""); }
+    }
+    return {
+        saving,
+        pick(card) { if (saving) return; target.current = card; input.current?.click(); },
+        input: h("input", { ref: input, type: "file", accept: TAVERN_CARD_FILE_ACCEPT, hidden: true, onChange: event => {
+            const file = event.target.files?.[0]; event.target.value = "";
+            if (file && target.current) void choose(target.current, file);
+        } }),
+        element: framing ? h(packUi.Modal, { title: "调整封面", className: "ap-framer-modal dsh-card-cover-framer", closable: false, onClose: () => setFraming(null) },
+            h(packUi.ImageFramer, { key: framing.file.name + framing.file.size, file: framing.file, aspect: COVER_FRAME_ASPECT, limit: COVER_FRAME_LIMIT,
+                onCancel: () => setFraming(null), onDone: file => { void write(framing.card, file); } })) : null
+    };
+}
+
 // Over the cover's bottom-right corner, half see-through; a quiet spinner while the new cover is saved.
-function CardCoverUpload({ onFile, disabled }) {
-    const h = React.createElement, input = React.useRef(null), [saving, setSaving] = React.useState(false);
-    return h(React.Fragment, null,
-        h('button', { type: 'button', className: 'dsh-card-cover-upload', disabled: disabled || saving, 'aria-label': (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), title: (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), 'aria-busy': saving || undefined,
-            onClick: () => input.current?.click() }, saving ? h(Spinner) : h(packUi.Glyph, { name: 'upload' })),
-        h('input', { ref: input, type: 'file', accept: TAVERN_CARD_FILE_ACCEPT, hidden: true, onChange: event => {
-            const file = event.target.files?.[0]; event.target.value = '';
-            if (!file) return;
-            setSaving(true);
-            Promise.resolve(onFile(file)).finally(() => setSaving(false));
-        } }));
+function CardCoverUpload({ onUpload, saving, disabled }) {
+    const h = React.createElement;
+    return h('button', { type: 'button', className: 'dsh-card-cover-upload', disabled: disabled || saving, 'aria-label': (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), title: (globalThis.__dshTavernT?.("cardLibrary.0865f265") ?? "上传封面或人物卡"), 'aria-busy': saving || undefined,
+        onClick: onUpload }, saving ? h(Spinner) : h(packUi.Glyph, { name: 'upload' }));
 }
 
 // The world book list's dashed ＋: a menu of the books that can still be bound (a search above 8); picking one binds it.
@@ -137,10 +166,12 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				await refreshCards(); notifyTavernDataChanged(["cards"], "cards");
 				if (path === selectedPath) loadCard(path);
 			} });
+			const cardCover = useTavernCardCover({ update: cardUpdate, displayName: cardLibraryDisplayName, onError: setError,
+				onChanged: async function () { await refreshCards(); notifyTavernDataChanged(["cards"], "cards"); } });
 			const importInput = React.useRef(null), mobileImport = React.useRef(null);
 			const [importStatus, setImportStatus] = React.useState("");
 			const actions = useTavernCardActions({ busy, setBusy, refresh: refreshCards, onError: setError, onNotice: setImportStatus, archiveSession: props.archiveSession,
-				displayName: cardLibraryDisplayName, update: cardUpdate,
+				displayName: cardLibraryDisplayName, update: cardUpdate, uploadCover: cardCover.pick,
 				// With the pack service 导出 is the one export sheet; without it the card's page keeps the format menu.
 				exportCard: function (item) { if (dshExport.open) dshExport.open(item, { hasImage: item.hasImage }); else loadCard(item.path); },
 				onDuplicated: function (path) { if (selectedPath) return loadCard(path); },
@@ -302,7 +333,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 					exportFormats: dshExport.open ? null : cardExportFormats(listedCard?.hasImage, exportCardFile, encryptCurrentCard),
 					manageSaves: function () { window.dispatchEvent(new CustomEvent("dsh-tavern-manage-saves", { detail: { path: card.path } })); },
 					attach: sessionMode === "card" ? function () { props.appendMention(card.path, card.name); } : null };
-				return h(React.Fragment, null, error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null, importStatus ? h("div", { role: "status" }, importStatus) : null, h(CardFieldsPanel, { view: { card: card }, library: true, displayName: listedCard?.displayName, organizationSettings: listedCard ? h(TavernLibraryItemTags, { card: listedCard, organization }) : null, hasImage: listedCard?.hasImage, onCoverFile: listedCard ? function (file) { return changeCover(listedCard, file); } : null, busy: busy, sessionId: props.scope && props.scope.sessionId || "", onBack: clearCard, onOpenWorldBook: props.openWorldBook, onOpenStoryGraph: props.openStoryGraph, onRename: listedCard ? function () { actions.rename(listedCard); } : null, menu: listedCard ? function (close) { return h(TavernCardMenu, { card: listedCard, actions, organization, close, detail: detailMenu }); } : null, onSaved: function (saved) { setCard(Object.assign({}, saved, { path: selectedPath })); refreshCards(); } }), dshExport.element, cardUpdate.input, cardUpdate.element);
+				return h(React.Fragment, null, error ? h("div", { className: "dsh-tavern-dock-error", role: "alert" }, error) : null, importStatus ? h("div", { role: "status" }, importStatus) : null, h(CardFieldsPanel, { view: { card: card }, library: true, displayName: listedCard?.displayName, organizationSettings: listedCard ? h(TavernLibraryItemTags, { card: listedCard, organization }) : null, hasImage: listedCard?.hasImage, onCoverUpload: listedCard ? function () { cardCover.pick(listedCard); } : null, coverSaving: cardCover.saving === selectedPath, busy: busy, sessionId: props.scope && props.scope.sessionId || "", onBack: clearCard, onOpenWorldBook: props.openWorldBook, onOpenStoryGraph: props.openStoryGraph, onRename: listedCard ? function () { actions.rename(listedCard); } : null, menu: listedCard ? function (close) { return h(TavernCardMenu, { card: listedCard, actions, organization, close, detail: detailMenu }); } : null, onSaved: function (saved) { setCard(Object.assign({}, saved, { path: selectedPath })); refreshCards(); } }), dshExport.element, cardUpdate.input, cardUpdate.element, cardCover.input, cardCover.element);
 			}
 			const visible = organization.visible;
 			// "@" quotes a card into the card workspace conversation; only there does it mean anything.
@@ -319,7 +350,7 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				organization.toolbar(h(CardImportMenu, { disabled: busy || Boolean(forkCardZip && forkCardZip.busy), pickFile: function () { if (mobileImport.current) mobileImport.current(); },
 					openAddress: forkCardZip && forkCardZip.openAddress ? forkCardZip.openAddress : null })),
 				h("div", { className: "dsh-tavern-resource-body" }, error ? h("div", { className: "dsh-tavern-dock-error" }, error) : null, visible.length ? h(TavernCardList, { place: "library", cards: visible, cardTags: organization.cardTags, columns: organization.columns, displayName: cardLibraryDisplayName, batch: cardBatch, busy: busy, open: function (item) { loadCard(item.path); }, menu: cardMenu, mention: mentionButton }) : h(EmptyState, cards.length ? { text: (globalThis.__dshTavernT?.("common.a08eb233") ?? "没有匹配的人物卡"), icon: "search" } : { noun: (globalThis.__dshTavernT?.("common.c2daf946") ?? "人物卡") }), organization.batchBar()),
-				dshExport.element, cardUpdate.input, cardUpdate.element
+				dshExport.element, cardUpdate.input, cardUpdate.element, cardCover.input, cardCover.element
 			);
 		}
 
@@ -763,13 +794,13 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 				worldBookCatalogWarning ? h("div", { className: "dsh-card-error" }, worldBookCatalogWarning) : null
 			);
 			const coverUrl = props.hasImage ? tavernCardImageUrl(cardPath) : "";
-			// The cover: a click shows it large; its bottom-right button uploads a new cover or a card file (CardCoverUpload).
+			// The cover: a click shows it large; its bottom-right button uploads a new cover or a card file (CardCoverUpload, useTavernCardCover).
 			// 开始游玩 is a standalone primary action in the hero info area (full-width under the cover on narrow screens).
 			const cover = h("div", { className: "dsh-card-cover-wrap" },
 				coverUrl
 					? h("button", { type: "button", className: "dsh-card-cover", "aria-label": (globalThis.__dshTavernT?.("cardLibrary.47395c98") ?? "查看封面"), title: (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"), onClick: function () { openImageViewer({ src: coverUrl, alt: title || (globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图") }); } }, h("img", { key: coverUrl, src: coverUrl, alt: "", decoding: "async" }))
 					: h("span", { className: "dsh-card-cover is-empty", "aria-hidden": true }, h("span", null, title)),
-				props.onCoverFile ? h(CardCoverUpload, { onFile: props.onCoverFile, disabled: props.busy }) : null);
+				props.onCoverUpload ? h(CardCoverUpload, { onUpload: props.onCoverUpload, saving: props.coverSaving, disabled: props.busy }) : null);
 			const playButton = h(ui.Button, {
 				primary: true,
 				className: "ap-primary dsh-card-play",
