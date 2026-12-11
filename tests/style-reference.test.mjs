@@ -193,7 +193,7 @@ test('文风参考支持会话级内联文本与注入位置覆盖（含关闭�
 
 test('文风参考会话覆盖支持库内资源选段与本地文件整段注入', async () => {
   const searched = []
-  let override = 'materials/母欲的衍生.txt'
+  let override = 'materials/秋雨书屋.txt'
   const recall = createStyleReferenceRecall({
     readBindings: async () => ({ global: { enabled: true, source: 'materials/全局.txt' }, cards: {} }),
     cardPathOf: async () => null,
@@ -208,7 +208,7 @@ test('文风参考会话覆盖支持库内资源选段与本地文件整段注�
   // Library resource path goes through searchSource recall (excerpt only)
   const recalled = await recall.resolveTurnSection({ gameId: 'sess-1', turn: 1, input: '推门' })
   assert.equal(searched.length, 1)
-  assert.equal(searched[0].path, 'materials/母欲的衍生.txt')
+  assert.equal(searched[0].path, 'materials/秋雨书屋.txt')
   assert.match(recalled.text, /召回命中的单段节选。/)
 
   // Inline full-text override (styleReferenceFile) skips searchSource and injects verbatim

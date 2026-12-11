@@ -230,9 +230,9 @@ test('resolvePresetArg and systemAppendFile work in YAML scenario runner', async
 })
 
 test('styleReference and auto per-turn polish render diff in HTML report', async () => {
-  const resources = [{ path: 'materials/媚隐仙宗.txt', title: '媚隐仙宗.txt' }]
-  assert.equal(resolveScriptArg(resources, '媚隐仙宗.txt'), 'materials/媚隐仙宗.txt')
-  assert.equal(resolveScriptArg(resources, '媚隐仙宗'), 'materials/媚隐仙宗.txt')
+  const resources = [{ path: 'materials/青石巷.txt', title: '青石巷.txt' }]
+  assert.equal(resolveScriptArg(resources, '青石巷.txt'), 'materials/青石巷.txt')
+  assert.equal(resolveScriptArg(resources, '青石巷'), 'materials/青石巷.txt')
   assert.equal(resolveScriptArg(resources, 'none'), '')
 
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-polish-'))
@@ -244,7 +244,7 @@ test('styleReference and auto per-turn polish render diff in HTML report', async
       'model:',
       '  provider: p',
       '  model: m-story',
-      'styleReference: 媚隐仙宗.txt',
+      'styleReference: 青石巷.txt',
       'polish:',
       '  enabled: true',
       '  model:',
@@ -301,7 +301,7 @@ test('styleReference and auto per-turn polish render diff in HTML report', async
 
     const report = await runPlayScenario(scenarioFile, { client: fakeClient, html: htmlFile, pollMs: 50 })
     assert.equal(report.passed, true)
-    assert.equal(capturedCreate.styleReference, 'materials/媚隐仙宗.txt')
+    assert.equal(capturedCreate.styleReference, 'materials/青石巷.txt')
     assert.equal(capturedCreate.polishModel.model, 'm-polish')
     assert.equal(capturedPolish.model.model, 'm-polish')
     assert.equal(report.steps[1].body, '精修后正文内容')
@@ -318,7 +318,7 @@ test('styleReference and auto per-turn polish render diff in HTML report', async
     assert.ok(html.includes('原始正文'))
     assert.ok(html.includes('精修后正文'))
     assert.ok(html.includes('提升画面感'))
-    assert.ok(html.includes('媚隐仙宗.txt'))
+    assert.ok(html.includes('青石巷.txt'))
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
@@ -605,8 +605,8 @@ test('polish failure and timeout pass through with reasons, and multi-turn updat
 
 test('resolveScriptArg supports full path, filename, stem, materials>scripts priority, ambiguity, and missing errors', () => {
   const resources = [
-    { path: 'materials/母欲的衍生.txt', title: '母欲的衍生.txt' },
-    { path: 'scripts/card-a/母欲的衍生.txt', title: '母欲的衍生.txt' },
+    { path: 'materials/秋雨书屋.txt', title: '秋雨书屋.txt' },
+    { path: 'scripts/card-a/秋雨书屋.txt', title: '秋雨书屋.txt' },
     { path: 'scripts/card-a/仅剧本.txt', title: '仅剧本.txt' },
     { path: 'materials/双扩展.txt', title: '双扩展.txt' },
     { path: 'materials/双扩展.md', title: '双扩展.md' },
@@ -619,12 +619,12 @@ test('resolveScriptArg supports full path, filename, stem, materials>scripts pri
   ]
 
   // Three formats: full path, filename, stem without extension; materials preferred over scripts
-  assert.equal(resolveScriptArg(resources, 'materials/母欲的衍生.txt'), 'materials/母欲的衍生.txt')
-  assert.equal(resolveScriptArg(resources, '母欲的衍生.txt'), 'materials/母欲的衍生.txt')
-  assert.equal(resolveScriptArg(resources, '母欲的衍生'), 'materials/母欲的衍生.txt')
+  assert.equal(resolveScriptArg(resources, 'materials/秋雨书屋.txt'), 'materials/秋雨书屋.txt')
+  assert.equal(resolveScriptArg(resources, '秋雨书屋.txt'), 'materials/秋雨书屋.txt')
+  assert.equal(resolveScriptArg(resources, '秋雨书屋'), 'materials/秋雨书屋.txt')
 
   // Slash path matches directly (including scripts/)
-  assert.equal(resolveScriptArg(resources, 'scripts/card-a/母欲的衍生.txt'), 'scripts/card-a/母欲的衍生.txt')
+  assert.equal(resolveScriptArg(resources, 'scripts/card-a/秋雨书屋.txt'), 'scripts/card-a/秋雨书屋.txt')
 
   // Fallback to scripts when not in materials
   assert.equal(resolveScriptArg(resources, '仅剧本'), 'scripts/card-a/仅剧本.txt')
@@ -659,17 +659,17 @@ test('resolveScriptArg supports full path, filename, stem, materials>scripts pri
   // Missing resource (both bare name and slash path) lists available candidates
   assert.throws(
     () => resolveScriptArg(resources, '不存在的书'),
-    err => /未找到/.test(err.message) && err.message.includes('materials/母欲的衍生.txt'),
+    err => /未找到/.test(err.message) && err.message.includes('materials/秋雨书屋.txt'),
   )
   assert.throws(
     () => resolveScriptArg(resources, 'materials/不存在.txt'),
-    err => /未找到/.test(err.message) && err.message.includes('materials/母欲的衍生.txt'),
+    err => /未找到/.test(err.message) && err.message.includes('materials/秋雨书屋.txt'),
   )
 })
 
 test('styleReference and styleReferenceFile validation, --check rejection, conflicts, and cross-level override', async () => {
   const resources = [
-    { path: 'materials/母欲的衍生.txt', title: '母欲的衍生.txt' },
+    { path: 'materials/秋雨书屋.txt', title: '秋雨书屋.txt' },
     { path: 'materials/歧义书.txt', title: '歧义书.txt' },
     { path: 'materials/歧义书.md', title: '歧义书.md' },
   ]
@@ -697,12 +697,12 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
       },
     }
 
-    // 1. Example YAML using book name passes --check and resolves to materials/母欲的衍生.txt
+    // 1. Example YAML using book name passes --check and resolves to materials/秋雨书屋.txt
     const byNameFile = path.join(tmpDir, 'style-reference-by-name.yaml')
     await writeFile(byNameFile, [
       'name: 按书名引用文风参考',
       'model: { provider: p, model: m }',
-      'styleReference: 母欲的衍生',
+      'styleReference: 秋雨书屋',
       'steps: [{ action: play, sourceCard: avra-complete.json }]',
     ].join('\n'), 'utf8')
     const exampleCheck = await runPlayScenario(byNameFile, {
@@ -710,7 +710,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
       checkOnly: true,
     })
     assert.equal(exampleCheck.passed, true)
-    assert.equal(exampleCheck.styleReference, 'materials/母欲的衍生.txt')
+    assert.equal(exampleCheck.styleReference, 'materials/秋雨书屋.txt')
 
     // 2. --check rejects ambiguous styleReference before running
     const ambigFile = path.join(tmpDir, 'ambig.yaml')
@@ -743,7 +743,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
     await writeFile(topConflictFile, [
       'name: 顶层冲突',
       'model: { provider: p, model: m }',
-      'styleReference: 母欲的衍生',
+      'styleReference: 秋雨书屋',
       'styleReferenceFile: local-style.txt',
       'steps: [{ action: play, sourceCard: avra-complete.json }]',
     ].join('\n'), 'utf8')
@@ -760,7 +760,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
       'steps:',
       '  - action: play',
       '    sourceCard: avra-complete.json',
-      '    styleReference: 母欲的衍生',
+      '    styleReference: 秋雨书屋',
       '    styleReferenceFile: local-style.txt',
     ].join('\n'), 'utf8')
     await assert.rejects(
@@ -777,7 +777,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
       'steps: [{ action: play, sourceCard: avra-complete.json }]',
     ].join('\n'), 'utf8')
     await assert.rejects(
-      () => runPlayCommand(['run', cleanFile, '--check', '--style-reference', '母欲的衍生', '--style-reference-file', localStyleFile], { client: fakeClient }),
+      () => runPlayCommand(['run', cleanFile, '--check', '--style-reference', '秋雨书屋', '--style-reference-file', localStyleFile], { client: fakeClient }),
       /不能同时指定 styleReference/,
     )
 
@@ -794,13 +794,13 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
     capturedCreate = null
     const overrideReport = await runPlayScenario(cleanFile, {
       client: fakeClient,
-      overrideStyleReference: '母欲的衍生',
+      overrideStyleReference: '秋雨书屋',
       noHtml: true,
     })
     assert.equal(overrideReport.passed, true)
-    assert.equal(overrideReport.styleReference, 'materials/母欲的衍生.txt')
+    assert.equal(overrideReport.styleReference, 'materials/秋雨书屋.txt')
     assert.equal(overrideReport.styleReferenceFile, null)
-    assert.equal(capturedCreate.styleReference, 'materials/母欲的衍生.txt')
+    assert.equal(capturedCreate.styleReference, 'materials/秋雨书屋.txt')
     assert.equal(capturedCreate.styleReferenceText, undefined)
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
