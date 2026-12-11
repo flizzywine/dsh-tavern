@@ -92,6 +92,13 @@ dsh-tavern play trace "<sessionId>" --agent "<nativeSessionId>" --json
 dsh-tavern play cancel "<sessionId>" --json
 ```
 
+### 6. 按配置文件一键跑自动化测试（`dsh-tavern play run`）
+兼容 `testsets/*/scenario.yaml` 与 `testsets/examples/*.yaml` 格式，支持 `play`/`say`/`config`/`regen`/`rollback`/`trace` 步骤与 `expect` 断言（`minChars`、`maxChars`、`contains`、`notContains`、`state`、`hasForegroundError`、`backgroundRunsMin`、`toolCallsContains`）：
+```sh
+dsh-tavern play run testsets/examples/avra.yaml --check
+dsh-tavern play run testsets/examples/avra.yaml --model deepseek-official/deepseek-flash --reasoning high --out report.json --json
+```
+
 ## 关键 JSON 字段速查
 
 | 命令 | 核心字段 |

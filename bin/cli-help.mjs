@@ -127,6 +127,8 @@ export const COMMANDS = [
       '                      [--include-requests] [--raw-events] [--json]',
       'dsh-tavern play status <sessionId> [--json]',
       'dsh-tavern play cancel <sessionId> [--json]',
+      'dsh-tavern play run <scenario.yaml|json|dir> [--check] [--model <p/m>] [--reasoning <lvl>]',
+      '                    [--strict-mvu] [--include-requests] [--out <report.json>] [--json]',
     ],
     body: [
       '连接正在运行的 DSH Tavern 服务，以隔离测试会话（test-<uuid>）驱动完整游玩流程，',
@@ -150,6 +152,8 @@ export const COMMANDS = [
       '             --include-requests 包含完整模型请求体，--raw-events 包含原始原生事件流。',
       '  status     查看会话轮次、模型配置与后台运行状态。',
       '  cancel     中断当前前台生成与后台任务。',
+      '  run        按 YAML/JSON 配置文件自动执行多步游玩测试与断言（兼容 testsets/scenario.yaml，',
+      '             支持 play/say/config/regen/rollback/trace；--check 仅校验配置与卡片，--out 保存报告）。',
       '',
       '通用连接选项：',
       '  --url <http://host:port>   指定运行中的酒馆地址（也可用 DSH_TAVERN_URL；默认自动发现本机服务）',
@@ -168,6 +172,9 @@ export const COMMANDS = [
       '  # 4. 读取正文与前后台轨迹',
       '  dsh-tavern play body "$SID" --json',
       '  dsh-tavern play trace "$SID" --scope all --include-requests --json',
+      '  # 5. 或直接按配置文件一键跑完自动化测试（兼容 testsets/*.yaml）',
+      '  dsh-tavern play run testsets/examples/avra.yaml --check',
+      '  dsh-tavern play run testsets/examples/avra.yaml --out report.json --json',
     ],
   },
   {

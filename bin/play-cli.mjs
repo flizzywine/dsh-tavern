@@ -39,6 +39,7 @@ export const PLAY_SUBCOMMANDS = [
   'trace',
   'status',
   'cancel',
+  'run',
 ]
 
 export function renderPlayHelp() {
@@ -82,6 +83,8 @@ export function parsePlayCliArgs(args = []) {
     includeRequests: false,
     rawEvents: false,
     showReasoning: false,
+    check: false,
+    out: '',
   }
   const valueFlags = new Set([
     '--url', '--token', '--dsh-home',
@@ -92,6 +95,7 @@ export function parsePlayCliArgs(args = []) {
     '--text', '--guidance',
     '--timeout', '--poll-ms',
     '--turn', '--scope', '--agent',
+    '--out',
   ])
   const positionals = []
   let stopFlags = false
@@ -112,6 +116,7 @@ export function parsePlayCliArgs(args = []) {
       if (arg === '--raw') { options.raw = true; continue }
       if (arg === '--include-requests') { options.includeRequests = true; continue }
       if (arg === '--raw-events') { options.rawEvents = true; continue }
+      if (arg === '--check') { options.check = true; continue }
       if (arg === '--reasoning' && (i + 1 >= args.length || args[i + 1].startsWith('--'))) {
         options.showReasoning = true
         continue
@@ -162,6 +167,7 @@ export function parsePlayCliArgs(args = []) {
           break
         }
         case '--agent': options.agent = value; break
+        case '--out': options.out = value; break
       }
       continue
     }
@@ -283,7 +289,7 @@ export function createPlayClient({ url = '', token = '', dshHome = '', fetchImpl
   return { endpoint, rpc }
 }
 
-function resolveCardArg(cards, query) {
+export function resolveCardArg(cards, query) {
   const wanted = str(query).trim()
   if (!wanted) return null
   const normalizedPath = wanted.startsWith('cards/') ? wanted : `cards/${wanted}`
@@ -514,7 +520,7 @@ function summarizeRequestRecord(record, includeFull) {
   }
 }
 
-function latestAssistantSignature(chat) {
+export function latestAssistantSignature(chat) {
   const messages = Array.isArray(chat?.messages) ? chat.messages : []
   const last = messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden)
   if (!last) return { turn: 0, uid: '', len: 0, text: '', swipeId: 0, updatedAt: 0 }
@@ -529,7 +535,7 @@ function latestAssistantSignature(chat) {
   }
 }
 
-async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = false, timeoutSec = 180, pollMs = 500, isRegen = false } = {}) {
+export async function waitForTurnCompletion(client, sessionId, baseline, { waitBg = false, timeoutSec = 180, pollMs = 500, isRegen = false } = {}) {
   const startedAt = Date.now()
   const deadline = startedAt + timeoutSec * 1000
   let fgDone = false
@@ -808,6 +814,29 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       ...(summary.mvuSkipped ? ['MVU: 已跳过浏览器脚本运行时（仅游玩正文，不输出 MVU）'] : []),
       ...(summary.opening ? ['', '--- 开场白 ---', summary.opening] : []),
     ].join('\n'))
+    return
+  }
+
+  if (options.subcommand === 'run') {
+    const configPath = options.positionals[0]
+    if (!configPath) throw new Error('请提供测试配置文件路径：dsh-tavern play run <scenario.yaml|json> [--check] [--out <report.json>] [--json]')
+    const { runPlayScenario } = await import('./play-runner.mjs')
+    const report = await runPlayScenario(configPath, {
+      client,
+      checkOnly: options.check,
+      overrideProvider: options.provider,
+      overrideModel: options.model,
+      overrideReasoning: options.reasoning,
+      overrideBgProvider: options.bgProvider,
+      overrideBgModel: options.bgModel,
+      overrideBgReasoning: options.bgReasoning,
+      overrideStrictMvu: options.strictMvu,
+      out: options.out,
+      includeRequests: options.includeRequests,
+      pollMs: options.pollMs,
+    })
+    out(report, options.json, () => formatScenarioReportText(report))
+    if (!report.passed) process.exitCode = 1
     return
   }
 
@@ -1123,6 +1152,26 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     const res = await client.rpc('gameplay.cancel', { sessionId })
     out({ sessionId, cancelled: Boolean(res.cancelled) }, options.json, () => `已中断会话 ${sessionId} 的前后台任务。`)
   }
+}
+
+function formatScenarioReportText(report) {
+  const lines = [
+    `测试场景: ${report.name || report.file}`,
+    `配置路径: ${report.file}`,
+    ...(report.sessionId ? [`sessionId: ${report.sessionId}`] : []),
+    `状态: ${report.checkOnly ? (report.passed ? '检查通过' : '检查失败') : (report.passed ? '通过' : '失败')}（${report.summary.passed}/${report.summary.total} 步，耗时 ${report.durationMs}ms）`,
+  ]
+  for (const step of report.steps || []) {
+    const icon = step.passed ? '✔' : '✖'
+    lines.push(`  ${icon} [#${step.index} ${step.action}]${step.summary ? ' ' + step.summary : ''}${step.error ? ' — ' + step.error : ''}`)
+    for (const check of step.assertions || []) {
+      if (!check.passed) {
+        lines.push(`      ✖ 断言失败 (${check.check}): expected=${JSON.stringify(check.expected)}, actual=${JSON.stringify(check.actual)}`)
+      }
+    }
+  }
+  if (report.out) lines.push(`报告已保存: ${report.out}`)
+  return lines.join('\n')
 }
 
 function formatTraceTurns(trace) {

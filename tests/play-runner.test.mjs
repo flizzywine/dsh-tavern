@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import { loadPlayScenarioConfig, evaluateStepExpectations, runPlayScenario } from '../bin/play-runner.mjs'
+import { runPlayCommand } from '../bin/play-cli.mjs'
+
+test('loadPlayScenarioConfig loads existing testsets YAML scenario and directory', async () => {
+  const fromDir = await loadPlayScenarioConfig(path.resolve('testsets/ordinary-tavern'))
+  assert.equal(fromDir.steps[0].action, 'play')
+  assert.equal(fromDir.steps[0].sourceCard, 'ordinary-tavern.json')
+
+  const fromExample = await loadPlayScenarioConfig(path.resolve('testsets/examples/avra.yaml'))
+  assert.equal(fromExample.name, '阿芙拉三轮真实游玩')
+  assert.equal(fromExample.steps.length, 4)
+})
+
+test('evaluateStepExpectations checks text, state, background runs, and tool calls', () => {
+  const results = evaluateStepExpectations(
+    {
+      minChars: 5,
+      maxChars: 50,
+      contains: ['桂花'],
+      notContains: ['<%'],
+      state: [{ path: 'settleStatus', equals: 'done' }],
+      hasForegroundError: false,
+      backgroundRunsMin: 1,
+      toolCallsContains: ['read_variable_summary'],
+    },
+    {
+      text: '热腾腾的桂花热茶端了上来。',
+      state: { settleStatus: 'done', foregroundError: null },
+      trace: {
+        foreground: { trace: { turns: [] } },
+        background: {
+          runs: [{ id: 'r1' }],
+          agents: [{ trace: { turns: [{ toolCalls: [{ name: 'read_variable_summary' }] }] } }],
+        },
+      },
+    },
+  )
+  assert.ok(results.every(r => r.passed), JSON.stringify(results))
+})
+
+test('runPlayScenario executes YAML scenario with play -> say -> config -> regen -> trace and writes report', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-runner-'))
+  try {
+    const scenarioFile = path.join(tmpDir, 'scenario.yaml')
+    const outFile = path.join(tmpDir, 'report.json')
+    await writeFile(scenarioFile, [
+      'name: 自动化回归测试',
+      'model:',
+      '  provider: deepseek-official',
+      '  model: deepseek-flash',
+      '  reasoningEffort: low',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: inn.json',
+      '    expect:',
+      '      state:',
+      '        - path: mode',
+      '          equals: story',
+      '  - action: say',
+      '    input: 点一杯热茶',
+      '    expect:',
+      '      minChars: 4',
+      '      contains: [热茶]',
+      '  - action: config',
+      '    model:',
+      '      reasoningEffort: high',
+      '  - action: regen',
+      '    guidance: 更简短',
+      '    expect:',
+      '      contains: [重生成]',
+      '  - action: trace',
+      '    scope: all',
+    ].join('\n'), 'utf8')
+
+    let turn = 0
+    let fgEvents = []
+    let messages = [{ role: 'assistant', turn: 0, text: '欢迎来到旅店。' }]
+    const fakeClient = {
+      rpc: async (method, payload) => {
+        if (method === 'gameplay.cards') return { cards: [{ path: 'cards/inn.json', name: '旅店' }] }
+        if (method === 'gameplay.create') {
+          return {
+            sessionId: 'test-00000000-0000-0000-0000-000000000099',
+            chat: { id: 'chat-99', mode: 'story', messages },
+            model: payload.model,
+            mvuSkipped: false,
+          }
+        }
+        if (method === 'gameplay.send') {
+          turn += 1
+          messages = [...messages, { role: 'user', turn, text: payload.input }, { role: 'assistant', turn, text: '老板递来一杯热茶。' }]
+          fgEvents = [...fgEvents, { type: 'user/message', data: { content: payload.input } }, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '老板递来一杯热茶。' }] } } }, { type: 'turn/end', data: {} }]
+          return { accepted: true }
+        }
+        if (method === 'gameplay.config') return { model: payload.model, backgroundModel: null, preset: null, userName: '' }
+        if (method === 'gameplay.regen') {
+          messages = messages.map(m => m.turn === turn && m.role === 'assistant' ? { ...m, swipeId: 1, text: '重生成：一杯热茶。' } : m)
+          fgEvents = [...fgEvents, { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: '重生成：一杯热茶。' }] } } }, { type: 'turn/end', data: {} }]
+          return { accepted: true }
+        }
+        if (method === 'gameplay.state') return { chat: { id: 'chat-99', mode: 'story', messages, settleStatus: 'done', regenInProgress: false }, activity: { busy: false }, running: false }
+        if (method === 'getSession') return { view: { replyProjections: messages.filter(m => m.role === 'assistant').map(m => ({ turn: m.turn, text: m.text })) } }
+        if (method === 'gameplay.native') return { events: payload.nativeSessionId ? [] : fgEvents }
+        if (method === 'gameplay.requests') return { requests: [] }
+        if (method === 'getBackgroundRuns') return { runs: [], activeJobs: [] }
+        throw new Error('Unexpected RPC: ' + method)
+      },
+    }
+
+    // Check-only mode
+    const checkReport = await runPlayScenario(scenarioFile, { client: fakeClient, checkOnly: true })
+    assert.equal(checkReport.passed, true)
+    assert.equal(checkReport.checkOnly, true)
+
+    // Full execution via runPlayCommand
+    let stdoutText = ''
+    await runPlayCommand(['run', scenarioFile, '--out', outFile, '--poll-ms', '50', '--json'], {
+      client: fakeClient,
+      stdout: chunk => { stdoutText += String(chunk) },
+    })
+    const report = JSON.parse(stdoutText)
+    assert.equal(report.passed, true)
+    assert.equal(report.summary.passed, 5)
+    assert.equal(report.steps[3].body, '重生成：一杯热茶。')
+    const saved = JSON.parse(await readFile(outFile, 'utf8'))
+    assert.equal(saved.passed, true)
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
