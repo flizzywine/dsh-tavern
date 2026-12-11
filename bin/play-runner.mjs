@@ -412,27 +412,6 @@ async function callPolishWithTimeout(client, payload, timeoutMs) {
   }
 }
 
-export async function loadStyleReferenceFromFile(fileQuery, baseDir = '') {
-  if (fileQuery === undefined) return undefined
-  if (fileQuery === null) return { path: null, text: null }
-  const trimmed = str(fileQuery).trim()
-  if (!trimmed || trimmed === 'none' || trimmed === 'off') return { path: '', text: '' }
-  const candidates = path.isAbsolute(trimmed)
-    ? [trimmed]
-    : [
-        ...(baseDir ? [path.resolve(baseDir, trimmed)] : []),
-        path.resolve(trimmed),
-        path.resolve('testsets', trimmed),
-      ]
-  for (const candidate of new Set(candidates)) {
-    const info = await stat(candidate).catch(() => null)
-    if (info && info.isFile()) {
-      return { path: candidate, text: await readFile(candidate, 'utf8') }
-    }
-  }
-  throw new Error(`未找到文风参考本地文件：${trimmed}（已查找：${[...new Set(candidates)].join(', ')}）`)
-}
-
 function escapeHtml(value) {
   return str(value)
     .replace(/&/g, '&amp;')

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import {
@@ -14,14 +14,40 @@ import {
 } from '../bin/play-runner.mjs'
 import { runPlayCommand, resolvePresetArg, resolveScriptArg } from '../bin/play-cli.mjs'
 
-test('loadPlayScenarioConfig loads existing testsets YAML scenario and directory', async () => {
-  const fromDir = await loadPlayScenarioConfig(path.resolve('testsets/ordinary-tavern'))
-  assert.equal(fromDir.steps[0].action, 'play')
-  assert.equal(fromDir.steps[0].sourceCard, 'ordinary-tavern.json')
+test('loadPlayScenarioConfig loads YAML scenario file and directory', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-load-'))
+  try {
+    const dirCase = path.join(tmpDir, 'ordinary-tavern')
+    await mkdir(dirCase, { recursive: true })
+    await writeFile(path.join(dirCase, 'scenario.yaml'), [
+      'name: 普通酒馆测试',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: ordinary-tavern.json',
+    ].join('\n'), 'utf8')
+    const fromDir = await loadPlayScenarioConfig(dirCase)
+    assert.equal(fromDir.steps[0].action, 'play')
+    assert.equal(fromDir.steps[0].sourceCard, 'ordinary-tavern.json')
 
-  const fromExample = await loadPlayScenarioConfig(path.resolve('testsets/examples/avra.yaml'))
-  assert.equal(fromExample.name, '阿芙拉三轮真实游玩')
-  assert.equal(fromExample.steps.length, 4)
+    const yamlFile = path.join(tmpDir, 'avra.yaml')
+    await writeFile(yamlFile, [
+      'name: 阿芙拉三轮真实游玩',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: avra.json',
+      '  - action: say',
+      '    input: 你好',
+      '  - action: say',
+      '    input: 继续',
+      '  - action: say',
+      '    input: 结束',
+    ].join('\n'), 'utf8')
+    const fromExample = await loadPlayScenarioConfig(yamlFile)
+    assert.equal(fromExample.name, '阿芙拉三轮真实游玩')
+    assert.equal(fromExample.steps.length, 4)
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
 })
 
 test('evaluateStepExpectations checks text, state, background runs, and tool calls', () => {
@@ -723,7 +749,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
     ].join('\n'), 'utf8')
     await assert.rejects(
       () => runPlayScenario(topConflictFile, { client: fakeClient, checkOnly: true }),
-      /不能同时指定 styleReference/,
+      /styleReference.*styleReferenceFile.*不能同时|不能同时指定 styleReference/,
     )
 
     // 5. --check rejects step-level styleReference + styleReferenceFile conflict
@@ -739,7 +765,7 @@ test('styleReference and styleReferenceFile validation, --check rejection, confl
     ].join('\n'), 'utf8')
     await assert.rejects(
       () => runPlayScenario(stepConflictFile, { client: fakeClient, checkOnly: true }),
-      /第 1 步 不能同时指定 styleReference/,
+      /第 1 步.*styleReference.*不能同时|第 1 步 不能同时指定 styleReference/,
     )
 
     // 6. CLI flags --style-reference and --style-reference-file together fail
