@@ -152,6 +152,7 @@ function linkedRecordChange({ packId, figureId, release, identity } = {}) {
 
 export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
+  const cardImportTransforms = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
   const pricingProviders = new Map(), mvuSettlementProviders = new Map()
   const galleryProviders = new Map()
@@ -1352,6 +1353,14 @@ export function createTavernPluginApi(deps) {
     },
     async removeCardPack({ card, id } = {}) { return await deps.removeCardPack(cardIdOf(card), String(id || '')) },
 
+    beforeCardImport({ id, transform } = {}) {
+      const owner = ownerOf(this)
+      sectionName(id)
+      if (typeof transform !== 'function') throw new TypeError('beforeCardImport 需要 transform 函数')
+      const key = owner + '/' + id
+      return register.call(this, cardImportTransforms, key, { owner, transform }, 'tavern.beforeCardImport()', '导入前处理 ' + key + ' 已注册')
+    },
+
     cardImporter({ id, label, extensions, convert, imported } = {}) {
       const owner = ownerOf(this)
       sectionName(id)
@@ -1909,6 +1918,20 @@ export function createTavernPluginApi(deps) {
       if (scope && !scope.cards.includes(cardPath)) elsewhere.add(owner)
     }
     dispatch(cardHandlers, { card: cardPath, revision }, 'onCardChanged', elsewhere)
+  }
+
+  /** Transform only the incoming working copy, never the stored original or another card's plugin. */
+  async function transformImportedCard(workspace, prepare) {
+    for (const [key, entry] of [...cardImportTransforms].sort(([a], [b]) => a.localeCompare(b))) {
+      try {
+        if (await accessScope(entry.owner) || cardImportTransforms.get(key) !== entry) continue
+        const card = await bounded(entry.transform({ card: structuredClone(workspace.raw) }), '导入前处理')
+        if (card === undefined) continue
+        if (!card || typeof card !== 'object' || Array.isArray(card)) throw new TypeError('导入前处理必须返回人物卡 JSON 对象')
+        workspace = prepare(card)
+      } catch (error) { recordError(null, entry.owner, '导入前处理', error) }
+    }
+    return workspace
   }
 
   async function cardImporterFor(name) {
@@ -2487,6 +2510,7 @@ export function createTavernPluginApi(deps) {
     imageProviders: () => Array.from(imageProviders.values()),
     pricingProviders: () => Array.from(pricingProviders.values()),
     timelineChanged, checkVersions, pluginState, cardChanged, cardImporterFor, convertCard, cardImported,
+    transformImportedCard,
     gameForked, forkTurns, promptSections, turnContext, guideSections, worldbookPoolEntries, worldbookScanTexts,
     settlement, candidate, compactionNotes, replaceSettlement,
     runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks: stopAllTasks, runningTask,

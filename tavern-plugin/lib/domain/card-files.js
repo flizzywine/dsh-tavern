@@ -258,7 +258,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     if (stage?.notices.length && !acceptMissingPacks) throw new Error(stage.notices.join('；'))
     const duplicate = existing && !replacePath
     // Validate the card before publishing any of its packs.
-    const prepared = duplicate ? null : prepareImportedCard(cardImportFromCard({ card: archive.card, resolve: archive.resolve, name }), keepEdits)
+    const prepared = duplicate ? null : await prepareImportedCard(cardImportFromCard({ card: archive.card, resolve: archive.resolve, name }), keepEdits)
     if (stage) { preparedPacks.delete(file); clearTimeout(stage.timer) }
     const staged = stage || await inspectCardPacks(zip, archive.packs, archiveSha256)
     const libraryNotices = [...await installPacksInLibrary(staged, { packDecisions, packBackups, acceptScripts: acceptScripts === true }), ...await dependencyNotices(archive.dependencies)]
@@ -372,13 +372,17 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
   // of the library that the card binds; what the library has no place for stays the card's character material.
   // options.keepEdits {base, local}: an update carries the player's changes onto the new file (rebaseCardEdits); the
   // file itself is still stored as the card's original, so the next update compares against it.
-  function prepareImportedCard({ payload, collected }, keepEdits) {
+  async function prepareImportedCard({ payload, collected }, keepEdits) {
     let workspace = cardPreparation.create({ kind: 'import', payload })
+    const transformImportedCard = pluginApi?.()?.transformImportedCard
+    if (transformImportedCard) workspace = await transformImportedCard(workspace, card => cardPreparation.create({
+      kind: 'import', payload: { kind: 'text', text: JSON.stringify(card) }
+    }))
     if (keepEdits) workspace = cardPreparation.create({ kind: 'import', payload: { kind: 'text', name: 'card.json', text: JSON.stringify(rebaseCardEdits({ ...keepEdits, incoming: workspace.raw })) } })
     return { payload, collected, workspace }
   }
   async function storeImportedCard(input, { keepEdits, ...options } = {}) {
-    return await storePreparedCard(prepareImportedCard(input, keepEdits), options)
+    return await storePreparedCard(await prepareImportedCard(input, keepEdits), options)
   }
   async function storePreparedCard({ payload, collected, workspace }, { library: toLibrary = true, strictAssets = false, ...importOptions } = {}) {
     const library = assetLibrary()

@@ -46,7 +46,7 @@ function profile(t, name, { root = syntheticFixture(t, 'card-update-' + name + '
     assetPacks: createAssetPacks({ store: profileData, mediaStore }),
     cardSummaries: createCardSummaryCache({ absolute: cardPath => fileResources.absolute(cardPath), read: async cardPath => projectCardSummary(await readCardWorkspace(cardPath)) }),
     worldBooks: { characterBookForCard: async () => undefined }, cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }),
-    presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => assert.fail('not a plugin format'), assetLibrary: () => library,
+    presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => ({ convertCard: () => assert.fail('not a plugin format') }), assetLibrary: () => library,
     withCardBackup: async (file, input, consume) => {
       const backup = createAssetPackService({ ...options, privateExportFile: file })
       try { return await backup.withCardExport(input, consume) } finally { await backup.dispose() }
