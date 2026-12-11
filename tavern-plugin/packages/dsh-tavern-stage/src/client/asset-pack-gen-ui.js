@@ -840,9 +840,13 @@
           h('span',null,r.id?r.label:(globalThis.__dshTavernT?.("stageAssetPackGenUi.94384413") ?? "不回退")),use===r.id&&h(Glyph,{name:'check'}))))}));
   }
   const GenCoach=({text,onClose})=>h('span',{className:'ap-gw-coach',role:'note'},h(Glyph,{name:'spark'}),h('span',null,text),h(IconButton,{icon:'close',label:(globalThis.__dshTavernT?.("common.cb63c62e") ?? "知道了"),className:'ap-icon-button ap-gw-coach-x',onClick:onClose}));
-  // One 差分 tile of the wall.
+  // One 差分 tile of the wall (owner 11-28). A click / tap picks it: the preview card plays it (a Live2D outfit its
+  // expression, a 立绘 its picture) and the tile shows as picked; on touch (no card on the phone) a tap opens it large. Everything else is the tile's menu — right click, a long
+  // press on touch, Shift+F10 / the menu key — opened where it was asked for (useContextMenu: at the pointer, beside the
+  // tile from the keyboard, flipped at the window's edges), as wide as its items. A waiting picture still opens large on a
+  // click (it is decided there); a missing tile's ✦ generates.
   function GenWallCard({c,row,coach}) {
-    const {gen,binding,packId,outfit}=c,id=row.id,isDefault=id===outfit.defaultEmotion;
+    const {gen,binding,packId,outfit}=c,id=row.id,isDefault=id===outfit.defaultEmotion,selected=c.selected===id;
     const sCell=genCell(gen,c.at('sprite',id)),aCell=genCell(gen,c.at('avatar',id)),busyState=s=>['running','queued','candidate'].includes(s.state);
     const live=busyState(sCell)?sCell:busyState(aCell)?aCell:null,failed=sCell.state==='failed'?sCell:aCell.state==='failed'?aCell:null;
     const spriteHash=c.sprite(id),avatarHash=c.avatar(id),hasSprite=c.hasSprite(id);
@@ -884,6 +888,17 @@
           c.uploadSprite&&c.takes(id)&&genItem('upload',(globalThis.__dshTavernT?.("assetPackEntryUi.59b308c8") ?? "上传图片"),go(()=>c.uploadSprite(id))),
           c.removeFigureImage&&genItem('remove',(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),go(remove),{danger:true}));}}));
   }
+  // ←→↑↓ between the wall's tiles (by where they sit, so rows of any width): focus moves and the tile is picked.
+  const genWallKeys=c=>e=>{
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+    const hits=[...e.currentTarget.querySelectorAll('[data-wall-hit]')],at=hits.indexOf(document.activeElement);if(at<0)return;
+    const box=n=>n.getBoundingClientRect(),here=box(hits[at]);let next=null;
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight')next=hits[at+(e.key==='ArrowLeft'?-1:1)];
+    else{const down=e.key==='ArrowDown',rows=hits.filter(n=>down?box(n).top>here.top+4:box(n).top<here.top-4);
+      const lineTop=rows.length?(down?Math.min(...rows.map(n=>box(n).top)):Math.max(...rows.map(n=>box(n).top))):null;
+      const line=rows.filter(n=>Math.abs(box(n).top-lineTop)<4);next=line.sort((a,b)=>Math.abs(box(a).left-here.left)-Math.abs(box(b).left-here.left))[0]||null;}
+    e.preventDefault();if(!next)return;next.focus();c.onPick?.(next.dataset.wallHit);
+  };
   // 查看大图 on the 生图 page (UI standard §三.37): every picture on it opens the one viewer, in three groups that ←→ (‹ ›,
   // a swipe on touch) step through — the two 设定图, the outfit tiles, the 差分 wall. A waiting picture is decided there
   // (不要 / 采用, the same as its tile's pill) and compared with the picture it would replace (the toggle keeps the zoom).
@@ -948,7 +963,7 @@
         viewKey:viewing.group+'/'+item.key,onSwipe:step}),
       item.level&&genFileInput(file,(globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettingsFields.091bdf2f", { p0: name }) : ('上传'+name)),upload));
   }
-  function FigureGenTab({binding,pack,figure,outfit,onOutfit,onPick,write,writeOutfit,gen,settei,identityBoard,uploadSprite,removeFigureImage,setFallback}) {
+  function FigureGenTab({binding,pack,figure,outfit,onOutfit,onPick,selected,write,writeOutfit,gen,settei,identityBoard,uploadSprite,cropAvatar,uploadAvatar,removeFigureImage,setFallback}) {
     const packId=pack.manifest.id,[confirm,setConfirm]=React.useState(null),[error,setError]=React.useState(''),[accepting,setAccepting]=React.useState(false),[coach,setCoach]=React.useState(()=>!genCoachSeen()),[note,setNote]=useGenNote();
     const [viewing,setViewing]=React.useState(null);
     React.useEffect(()=>{gen.open();},[]);
@@ -960,7 +975,8 @@
     const open=(target,extra={})=>{endCoach();gen.openDialog(target,{...extra,onOutfit});};
     const manifest=outfit?.sprite&&pack.sprites?.[outfit.sprite.manifestKey],rows=outfit?outfitEmotionRows(figure,outfit,manifest):[],look=useFigureLook(binding,packId,figure.id);
     const view=(group,key)=>{endCoach();setViewing({group,key,compare:false});};
-    const c={gen,binding,pack,packId,figure,outfit,rows,look,write,writeOutfit,settei,identityBoard,uploadSprite,removeFigureImage,setFallback,onPick,run,accept,open,view,ask:setConfirm,onError:setError,
+    const c={gen,binding,pack,packId,figure,outfit,rows,look,write,writeOutfit,settei,identityBoard,uploadSprite,cropAvatar,uploadAvatar,removeFigureImage,setFallback,onPick,selected,run,accept,open,view,ask:setConfirm,onError:setError,
+      ownStill:id=>!!genOwnSprite(outfit,manifest,id),
       acceptAll:list=>{setAccepting(true);return gen.acceptAll(list).finally(()=>setAccepting(false));},
       at:(kind,emotionId)=>({packId,figureId:figure.id,outfitKey:outfit.key,kind,emotionId}),
       sprite:id=>genOwnSprite(outfit,manifest,id),avatar:id=>outfit?.avatars?.[outfitImageId(outfit,id)]||null,hasSprite:id=>!!outfit&&emotionMapped('sprite',outfit,manifest,id),
