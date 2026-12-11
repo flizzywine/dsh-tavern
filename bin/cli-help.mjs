@@ -121,6 +121,24 @@ export const COMMANDS = [
     ],
   },
   {
+    name: 'card',
+    group: '数据',
+    summary: '启动卡片工作台 MCP 服务，或初始化外部 Agent 卡片工作区',
+    usage: [
+      'dsh-tavern card mcp [--data-dir <dir>] [--card <cards/...>]',
+      'dsh-tavern card workspace init [dir] [--data-dir <dir>] [--force]',
+    ],
+    body: [
+      '把 DSH Tavern 同一套卡片工作台 Skill 和工具按需暴露给 AGY、Codex 等外部 Agent。',
+      '',
+      '子命令：',
+      '  mcp             以标准 stdio MCP 协议暴露全部卡片工作台工具（人物卡、世界书、',
+      '                  MVU、封面、校验、预设与 Skill 读写），直接操作本地数据目录。',
+      '  workspace init  在指定目录生成 AGY 与 Codex 的项目级挂载配置，只在进入该目录时',
+      '                  加载卡片 Skill 与 MCP，不影响全局与其他代码仓库。',
+    ],
+  },
+  {
     name: 'completion',
     group: '帮助',
     summary: '输出 shell 补全脚本',
@@ -164,7 +182,7 @@ export const COMMANDS = [
       '也可以直接用 dsh-tavern <命令> --help。',
       '',
       '可用的命令名：install、update、start、stop、restart、status、open、',
-      'window、chat、completion、man、help。',
+      'window、chat、card、completion、man、help。',
     ],
   },
 ]

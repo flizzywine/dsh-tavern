@@ -290,6 +290,17 @@ claude plugin install dsh-tavern@dsh-tavern
 # Codex: add flizzywine/dsh-tavern as a marketplace, then enable dsh-tavern@dsh-tavern
 ```
 
+#### Scoped card workbench in AGY / Codex
+
+To reuse DSH Tavern's built-in card authoring skills and `tavern_*` tools inside external agents (such as AGY or Codex) without mounting them globally across other codebases, initialize a dedicated card directory:
+
+```sh
+mkdir -p ~/tavern-cards
+dsh-tavern card workspace init ~/tavern-cards
+```
+
+Opening `~/tavern-cards` in AGY or Codex automatically loads the card skills and local stdio MCP server against your DSH Tavern data directory (leaving all other workspaces untouched). With the `dsh-tavern` plugin enabled, you can also just ask your agent to initialize the card workbench.
+
 ## Community & Feedback
 
 Join us to share tips, character cards, or report issues:
