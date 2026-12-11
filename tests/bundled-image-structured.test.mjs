@@ -43,7 +43,7 @@ test('a built-in Galgame default survives restart and reaches the real job engin
   let runtime = await f.start()
   const saved = await runtime.request('config', { config: { activePromptPreset: 'galgame-clean' } })
   assert.equal(saved.status, 200, JSON.stringify(saved.body))
-  runtime.close()
+  await runtime.close()
   runtime = await f.start()
   assert.equal((await runtime.request('state')).body.config.activePromptPreset, 'galgame-clean')
   const requests = []

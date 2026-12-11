@@ -15,7 +15,7 @@ export async function imagePluginFixture(t, { config = {}, definitions, files = 
   const logs = []
   // Registered before the fixture so the runtimes close before its audited cleanup.
   t.after(async () => {
-    for (const runtime of runtimes) runtime.close()
+    await Promise.all(runtimes.map(runtime => runtime.close()))
     globalThis.fetch = savedFetch
   })
   // The plugin publishes with hard links: one registered synthetic fixture (tests/helpers/synthetic-link-fixture.mjs).
@@ -48,7 +48,8 @@ export async function imagePluginFixture(t, { config = {}, definitions, files = 
     apply(ctx, { ...defaults, ...overrides })
     const runtime = {
       routes,
-      close() { for (const dispose of disposers.splice(0).reverse()) dispose() },
+      // Async disposers (the plugin's pending job writes) settle before the fixture removes its directory.
+      close() { return Promise.all(disposers.splice(0).reverse().map(dispose => dispose())) },
       async request(route, body, method = body === undefined ? 'GET' : 'POST', headers = {}) {
         if (route === 'definitions' && body?.definitions && !Object.hasOwn(body.definitions, 'revision')) {
           const state = await this.request('state')

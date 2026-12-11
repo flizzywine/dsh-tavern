@@ -275,32 +275,6 @@ curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-ma
 
 在 **设置 → 模型** 填入模型服务和 API 密钥（任意模型都可以，本地模型也行），导入人物卡就能开局。[图文教程 →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E4%B8%8E%E5%90%AF%E5%8A%A8#user-content-a02--section-5)
 
-### Agent skills / plugin marketplace
-
-本仓库提供面向编码 Agent 的 skills 插件（CLI、Tavern 插件与舞台模组、贡献流程），清单以通用的 [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json) 为准；插件本体在 [`plugins/dsh-tavern/`](plugins/dsh-tavern/)。
-
-```sh
-# 通用 agent-skills marketplace：添加本仓库后启用 dsh-tavern 插件
-# （条目见 .agents/plugins/marketplace.json）
-
-# Claude Code
-claude plugin marketplace add flizzywine/dsh-tavern
-claude plugin install dsh-tavern@dsh-tavern
-
-# Codex：添加 flizzywine/dsh-tavern 为 marketplace，再启用 dsh-tavern@dsh-tavern
-```
-
-#### 在 AGY / Codex 中按目录挂载卡片工作台
-
-想在外部 Agent（如 AGY、Codex）中直接复用 DSH Tavern 同一套人物卡 Skill 和 `tavern_*` 工具、且不全局污染其他代码仓库时，在专门的卡片目录运行一次初始化：
-
-```sh
-mkdir -p ~/tavern-cards
-dsh-tavern card workspace init ~/tavern-cards
-```
-
-之后用 AGY 或 Codex 打开 `~/tavern-cards`，会自动加载卡片工作台 Skill 和本地 MCP 工具（默认直接读写你的 DSH Tavern 数据目录，改完卡在酒馆里立即可玩）；离开该目录则不会加载。装过上方 `dsh-tavern` 插件后，也可以直接对 Agent 说“帮我初始化卡片工作台”。
-
 ## 交流与反馈
 
 欢迎交流使用经验、分享人物卡或反馈问题：

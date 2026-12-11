@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
 const start = source.indexOf('function createTavernUiExtensions()')
 const factory = source.slice(start, source.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
 
@@ -31,7 +31,7 @@ function plugin(ui, name = 'dsh-tavern-audiobook') {
 
 test('apiVersion 9：插件拿到酒馆自己的控件', () => {
   const { ui } = load()
-  assert.equal(ui.service.apiVersion, 11)
+  assert.equal(ui.service.apiVersion, 12)
   assert.deepEqual(Object.keys(ui.service.components), ['Slider', 'Segmented', 'Switch', 'SearchBox', 'Icon', 'Spinner', 'EmptyState'])
   assert.equal(ui.service.components.Slider, 'Slider')
 })

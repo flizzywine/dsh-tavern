@@ -42,6 +42,8 @@
 			const replyPresenterFailures = new Map();
 			const replyPresenterDisabled = new Set();
 			const stageViewWarnedOwners = new Set();
+			// packAssetUrl misses already reported in the console (plugin + reference).
+			const packAssetMisses = new Set();
 			// Work status (apiVersion 7): what a game is doing right now, for plugins such as a
 			// companion pet. One shared record per session, fed by Tavern's live view and the
 			// reply observer; success is a short pulse after a busy turn settles.
@@ -450,7 +452,7 @@
 
 			const service = {
 				ctx: undefined,
-				apiVersion: 11,
+				apiVersion: 12,
 				// Tavern's own controls (apiVersion 9), so a plugin's UI looks and behaves like Tavern's: Slider, Segmented,
 				// Switch, SearchBox, Icon (Tavern's icon names), Spinner, EmptyState. Same props as Tavern uses (inline-field.js).
 				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState }); },
@@ -640,6 +642,23 @@
 				// URL of a file in the plugin folder's assets/ (images, maps, sounds, fonts).
 				assetUrl(file) {
 					return tavernPluginAssetUrl(ownerOf(this), file);
+				},
+				resolvePackAssets(refs) {
+					return rpc("pluginPackAsset", { plugin: ownerOf(this), op: "resolve", refs }).then(reply => reply.refs);
+				},
+				// URL of a file in a 其他 (other) entry - a folder - of an asset pack this plugin's card binds (apiVersion 12):
+				// ref { packId, assetId, path }, path relative inside the folder (battle/enemy-x.png).
+				// Resolves to a same-origin URL, or to null when the host finds no such file; the host's reason is
+				// logged to the console once per plugin and reference.
+				packAssetUrl(ref) {
+					const owner = ownerOf(this);
+					return rpc("pluginPackAsset", { plugin: owner, ref: ref }).then(function (reply) { return reply || {}; }, function (error) { return { reason: String(error && error.message || error) }; }).then(function (reply) {
+						if (typeof reply.url === "string") return reply.url;
+						let key;
+						try { key = owner + "\u0000" + JSON.stringify(ref); } catch (_) { key = owner + "\u0000" + String(ref); }
+						if (!packAssetMisses.has(key)) { packAssetMisses.add(key); console.warn("[tavernUi.packAssetUrl] " + owner + ": " + reply.reason, ref); }
+						return null;
+					});
 				},
 				notifyResourceChanges(kinds) {
 					if (!Array.isArray(kinds) || kinds.some(kind => kind !== "cards" && kind !== "worldbooks")) {

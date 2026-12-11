@@ -65,9 +65,10 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
   // (a card still set to it shows its fallback until it is back). Skins inside a performance are untouched.
   const LAMPLESS_KINDS=['skins','directions','entrances'],STATELESS_KINDS=['entrances'];
   // Entrances are explicit card choices, never selected through lamps.
-  const BLUE_ONLY_KINDS=['videos'],UNDIRECTED_KINDS=['entrances','videos'];
+  // a 其他 folder (other) is read only by its card's own plugin: on or off, never the director's.
+  const BLUE_ONLY_KINDS=['videos','other'],UNDIRECTED_KINDS=['entrances','videos','other'];
   const lampChoices=kind=>BLUE_ONLY_KINDS.includes(kind)?['constant','off']:undefined;
-  const BLUE_ONLY_HELP={videos:(globalThis.__dshTavernT?.("assetPackEntryUi.058c50d2") ?? "蓝灯：引用它的入场演出、演出或皮肤可以播放它；关闭：不播放（引用方改用自己的画面）。")};
+  const BLUE_ONLY_HELP={videos:(globalThis.__dshTavernT?.("assetPackEntryUi.058c50d2") ?? "蓝灯：引用它的入场演出、演出或皮肤可以播放它；关闭：不播放（引用方改用自己的画面）。"),other:"蓝灯：绑定这个素材包的卡，它的插件可以按路径读取这个文件夹里的文件；关闭：插件读不到。导演永远看不到「其他」条目。"};
   const LAMPLESS_HELP={skins:(globalThis.__dshTavernT?.("assetPackEntryUi.6314a71b") ?? "启用的皮肤可以选作默认皮肤和本卡皮肤。关闭：不再出现在选择里；正在用它的卡改用默认皮肤，重新启用后恢复。"),directions:(globalThis.__dshTavernT?.("assetPackEntryUi.a768e946") ?? "启用的演出风格每次都发给导演，不用触发词。素材包亮蓝灯（全局）时算玩家的，只亮绿灯（本卡）时算卡片作者的；两者是同类条目，可同时启用叠加，冲突由作者和玩家自行管理。导演指令的开关和每轮上限始终优先。关闭：不再发送。")};
   // the stored `category` reads as 「标签」 — it only filters the library.
   // 标签 holds several tags; each chip is one full path (/ is a level inside it).
@@ -311,6 +312,8 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
   // `reorder`: the row's drag / Alt+↑↓ props from useListReorder, when its list can be reordered.
   // `menu(close)`: the row's own menu (useContextMenu: right click, Shift+F10, a long press — which on a reorderable row
   // is the hold released without dragging); the click still opens the entry.
+  // a 其他 entry's folder in words, 「128 个文件 · 66.8 MB」: the files of its 'other' bundle (no per-file thumbnails).
+  const otherFolderText=(pack,asset)=>{const prefix='bundles/'+entryContent(asset).bundleKey+'/',files=pack.manifest.files.filter(f=>f.path.startsWith(prefix));return files.length+' 个文件 · '+catBytes(files.reduce((n,f)=>n+f.size,0));};
   function EntryItem({binding,pack,kind,item,focused,checked,audio,ctx,onSelect,onLamp,onPreview,reorder,menu=null}) {
     const packId=pack.manifest.id,figure=kind==='figures';
     const rowMenu=useContextMenu({label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.b2800f5b", { p0: item.name }) : (item.name+' 操作')),content:checked===null?menu:null,hold:!reorder?.['data-reorder-id']});
@@ -327,7 +330,7 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
       h('span',{className:'ap-item-lead-box'},
         onPreview?h('button',{type:'button',className:'ap-item-lead','aria-label':(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackEntryUi.c75fe0da", { p0: item.name }) : ('查看大图 '+item.name)),title:(globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),onClick:e=>{e?.stopPropagation?.();onPreview();}},lead):lead,
         checked!==null&&h('span',{className:'ap-check-mark','aria-hidden':true},checked&&h(Glyph,{name:'check'}))),
-      h('button',{type:'button',className:'ap-item-main','aria-keyshortcuts':rowMenu.trigger['aria-keyshortcuts'],onClick:e=>{e?.stopPropagation?.();onSelect(e);}},h('span',{className:'ap-item-name'},item.name),unillustrated&&h('span',{className:'ap-item-meta'},(globalThis.__dshTavernT?.("assetPackEntryUi.b8dd6dfd") ?? "未出图"))),
+      h('button',{type:'button',className:'ap-item-main','aria-keyshortcuts':rowMenu.trigger['aria-keyshortcuts'],onClick:e=>{e?.stopPropagation?.();onSelect(e);}},h('span',{className:'ap-item-name'},item.name),unillustrated&&h('span',{className:'ap-item-meta'},(globalThis.__dshTavernT?.("assetPackEntryUi.b8dd6dfd") ?? "未出图")),kind==='other'&&h('span',{className:'ap-item-meta'},otherFolderText(pack,item))),
       !figure&&item.recall&&!STATELESS_KINDS.includes(kind)&&(onLamp?h(LampMenu,{mode:entryLamp(item,LAMPLESS_KINDS.includes(kind)),onOff:LAMPLESS_KINDS.includes(kind),choices:lampChoices(kind),label:item.name+(LAMPLESS_KINDS.includes(kind)?(globalThis.__dshTavernT?.("assetPackEntryUi.071f0fd0") ?? " 的状态"):(globalThis.__dshTavernT?.("assetPackEntryUi.ea17e471") ?? " 的触发策略")),
           anchorClassName:'ap-item-lamp-anchor',className:'ap-item-lamp',onChange:onLamp}):
         (()=>{const lamp=entryLamp(item,LAMPLESS_KINDS.includes(kind)),word=ENTRY_LAMPS[lamp];return h('span',{className:'ap-item-lamp','data-mode':lamp,role:'img','aria-label':word,title:word},h('span',{className:'ap-lamp-dot'}));})()));
@@ -535,7 +538,8 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
     // on every size the name row leads the pane, above the preview / player,
     // and is the only place the name is shown (the player card dropped its own title).
     return h('div',{className:'ap-detail-pane','data-disabled':asset.enabled===false||undefined},title,h(ErrorBox,{error}),hero,
-      h(EntryVariants,{always:true,binding,packId,asset,selected,onSelect:id=>{audio.stop();setVariant(id);},write,busy,upload:uploadVariant&&((id,file)=>uploadVariant(kind,asset.id,id,file)),onError:setError}),
+      // a 其他 entry is one folder (another folder is another entry): no 变体 table.
+      kind!=='other'&&h(EntryVariants,{always:true,binding,packId,asset,selected,onSelect:id=>{audio.stop();setVariant(id);},write,busy,upload:uploadVariant&&((id,file)=>uploadVariant(kind,asset.id,id,file)),onError:setError}),
       copyIssue&&h('div',{role:'alert',className:'ap-alert ap-hint-chip'},'\u26a0 ',copyIssue.text,copyIssue.packId&&onOpenPack&&h(Button,{onClick:()=>onOpenPack(copyIssue.packId,'widgets')},(globalThis.__dshTavernT?.("assetPackEntryUi.9b75ccb9") ?? "打开副本"))),
       // the settings are one column of inline rows — 「label value」, the
       // value read as text and edited in place (InlineField); switches, the slider and the 详情 text sit in the same rows.
@@ -552,6 +556,7 @@ const LAMP_HELP=(globalThis.__dshTavernT?.("assetPackEntryUi.7bd76e8d") ?? "同 
         // 使用情景 stands open with 触发词 on every entry.
         !UNDIRECTED_KINDS.includes(kind)&&h(InlineField,{kind:'text',multiline:true,label:NOTE_LABEL,className:'ap-note-field',help:entryHelp(NOTE_LABEL,NOTE_HELP[kind]),placeholder:NOTE_PLACEHOLDER,value:note,
           validate:v=>chars(v)>300?(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.a9e5ac1c", { p0: NOTE_LABEL }) : (NOTE_LABEL+'最多 300 字')):'',onCommit:v=>write(c=>({...c,directorNote:v}))}),
+        kind==='other'&&h(InlineRow,{label:'文件夹',help:entryHelp('文件夹','卡的插件用 tavernUi.packAssetUrl({packId, assetId, path}) 按文件夹里的相对路径读取这些文件。')},otherFolderText(pack,asset)),
         remarkField({value:asset.remark,onCommit:v=>write(c=>withRemark(c,v))}),
         // 画风: what a background drawn here paints in, from where (the pack's menu; asset-pack-style-ui.js).
         kind==='backgrounds'&&gen&&h(GenStyleLine,{uses:['background'],row:true}),

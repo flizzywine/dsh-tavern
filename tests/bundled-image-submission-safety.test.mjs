@@ -148,7 +148,7 @@ async function drainHarness({ failRequiredWrite = 0, localFailure = '', stop = '
   const context = {
     imageDisposed: false, imageRunning: 0,
     imageQueue: [{ job, channel, compiled: { positive: '使用参考图1', negative: '', size: { width: 64, height: 64 } }, maxImageBytes: 1024 * 1024 }],
-    imageOutputConfig: () => ({}), config: { imageConcurrency: 1 }, jobs: new Map([[job.id, job]]),
+    imageOutputConfig: () => ({}), config: { imageConcurrency: 1 }, jobs: new Map([[job.id, job]]), trackJobWork: promise => promise,
     persistJobs: async (options = {}) => {
       if (options.required) {
         events.push('required-write-' + ++requiredWrites)

@@ -83,7 +83,33 @@ export function createSessionListRecoveryModule(options) {
 	return Object.freeze({ ready: ready, wait: wait, open: open });
 }
 
-// alpha.2 exposes Session creation and preset selection on separate controllers.
+export function formatSessionCreateError(error) {
+	const raw = error instanceof Error ? error : new Error(String(error && error.message || error || (globalThis.__dshTavernT?.("conversationLifecycle.11b9280e") ?? "创建对话失败")));
+	const message = String(raw.message || "");
+	const rpcError = error && typeof error === "object" ? error.rpcError : null;
+	const rawCode = String(rpcError && rpcError.code || error && error.code || "");
+	const matchedCode = rawCode === "agent-preset/invalid" || rawCode === "agent-preset/not-found"
+		? rawCode
+		: (/\b(agent-preset\/(?:invalid|not-found))\b/.exec(message)?.[1] || "");
+	if (!matchedCode) return raw;
+	if (message.includes("profiles/tavern/cordis.patch.yml")) return raw;
+	const presetFromData = rpcError && rpcError.data && typeof rpcError.data.agentPreset === "string"
+		? rpcError.data.agentPreset.trim()
+		: (error && error.data && typeof error.data.agentPreset === "string" ? error.data.agentPreset.trim() : "");
+	const presetFromMessage = /Unknown agent preset:\s*([^\s,;:]+)/i.exec(message)?.[1] || "";
+	const agentPreset = presetFromData || presetFromMessage;
+	const prefix = agentPreset ? ("失效预设：" + agentPreset + "。") : "";
+	const hint = prefix + "请检查 profiles/tavern/cordis.patch.yml 中的 agent-preset-registry.selectedDefault（可删除该行或改为 tavern 后重启 DSH）。";
+	const formatted = new Error(message + "\n" + hint, { cause: raw });
+	if (raw.code !== undefined) formatted.code = raw.code;
+	if (rpcError) formatted.rpcError = rpcError;
+	if (agentPreset) formatted.agentPreset = agentPreset;
+	return formatted;
+}
+
+// Pass agentPreset: "tavern" on Session creation so a broken/foreign selectedDefault
+// in profiles/tavern/cordis.patch.yml cannot block Tavern starts; ensurePreset remains
+// as an idempotent fallback for hosts that ignore agentPreset on create.
 export function createConversationHostAdapter(ctx) {
 	let injectedAgentPresets;
 	if (ctx && typeof ctx.inject === "function") {
@@ -103,7 +129,13 @@ export function createConversationHostAdapter(ctx) {
 		},
 		// uiWorkspace.connectWorkspace may reuse a blank Session that already has a
 		// Tavern opening and a locked preset. New conversations must have their own Session.
-		connectWorkspace: function (workspaceId) { return ctx.sessions.create({ workspaceId: workspaceId }); },
+		connectWorkspace: async function (workspaceId) {
+			try {
+				return await ctx.sessions.create({ workspaceId: workspaceId, agentPreset: "tavern" });
+			} catch (error) {
+				throw formatSessionCreateError(error);
+			}
+		},
 		forkSession: function (sessionId, atSeq) {
 			if (!ctx.sessions || typeof ctx.sessions.fork !== "function") throw new Error((globalThis.__dshTavernT?.("conversationLifecycle.c59e1773") ?? "当前 DSH 版本不支持原生分叉，请升级 DSH 后重试"));
 			return ctx.sessions.fork({ sessionId: sessionId, atSeq: atSeq, increaseTitle: true });
@@ -238,7 +270,7 @@ export function createConversationLifecycleModule(options) {
             successful = true;
             return { sessionId, pending };
         } catch (error) {
-            const failure = error instanceof Error ? error : new Error(String(error?.message || error || (globalThis.__dshTavernT?.("conversationLifecycle.11b9280e") ?? "创建对话失败")));
+            const failure = formatSessionCreateError(error);
             failure.phase = phase;
             failure.sessionId = attempt && attempt.sessionId;
             // Older servers send only the message for a native session that never became writable.

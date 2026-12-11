@@ -190,6 +190,10 @@ ctx.tavern.skillSource({ dir: fileURLToPath(new URL('./skills', import.meta.url)
 
 一轮结算结束（或玩家编辑完最新一轮）、里面有对话气泡时调用 `handler({ gameId, turn, textVersion, lines })`，字段同 `getCast`，与 `onTurnSettled` 同一时机。适合配音插件在这时合成语音、演出插件在这时编排下一幕。开场白不通知；插件不在这一局生效时不通知。
 
+### `resolveStageFigures({ gameId, names })`
+
+按舞台借人使用的规则，从已安装的包里查姓名或别名。最多传 24 个名字，返回顺序与请求一致，每项为 `{ packId, figureId }` 或 `null`。查不到或有多个不同人物同名时不选；来源仍在库里的复制品不抢占原人物。只查询，不绑定素材包、不保存选角。
+
 ### `getCastAssets({ gameId })`
 
 这局人物卡的角色素材：`{ player, card: { name, imageUrl }, characters: [{ name, aliases, avatarUrl, avatars, sprites, voices }] }`。`player` 是玩家名；`avatars` 是各情绪的头像、`sprites` 是各情绪的立绘，都是 `{ 情绪名: 图片地址 }`；`voices` 是 `{ 配音渠道: 声音 }`；地址都可以直接放进 `<img src>`。素材由玩家在舞台页上传或导入 ST 立绘包，跟着人物卡走，所有用这张卡的局共用。找人物时同时比对 `name` 和 `aliases`。

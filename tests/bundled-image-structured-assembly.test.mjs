@@ -31,7 +31,7 @@ test('世界书编辑格式自动保存并在重启后保留，生图格式不�
   assert.equal(saved.status, 200)
   assert.equal(saved.body.state.config.worldbookEditorFormat, 'structured')
   assert.equal(saved.body.state.config.promptMode, 'natural')
-  runtime.close()
+  await runtime.close()
   const restarted = await fixture.start()
   const state = await restarted.request('state')
   assert.equal(state.body.config.worldbookEditorFormat, 'structured')

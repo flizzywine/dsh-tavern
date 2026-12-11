@@ -488,6 +488,13 @@ export function appendStructuredSection(text, title, addition, { position = 'suf
 }
 
 /** Single-prompt channels use Chinese constraints instead of an English Avoid tail. */
+export function combinedPrompt(request) {
+  const prompt = String(request.positive ?? '').trim()
+  const negative = request.negativePromptEnabled === false ? '' : String(request.negative ?? '').trim()
+  if (request.promptMode === 'structured') return combineStructuredPrompt(prompt, negative)
+  return negative ? `${prompt}\n\nAvoid: ${negative}` : prompt
+}
+
 export function combineStructuredPrompt(positive, negative) {
   return appendStructuredSection(positive, '约束补充', negative)
 }

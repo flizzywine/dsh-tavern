@@ -208,6 +208,8 @@ export interface AssetPackService extends CatalogueService {
   getPackSnapshot(input: {packId: string}): Promise<PackSnapshot | null>;
   /** Host-only; validated pack media, no arbitrary paths or remote URLs. */
   readMedia(input: PackWrite & {hash: string}): Promise<{bytes: Uint8Array; descriptor: BlobDescriptor}>;
+  /** Host-only: one file of an 'other' bundle (a card plugin's 其他 folder), read at the revision that resolved it. */
+  readOtherFile(input: {packId: string; bundleKey: string; file: string; expectedRevision: string}): Promise<{bytes: Uint8Array; mime: string}>;
   createPack(input: {name: string; description?: string; expectedRevision: null}): Promise<PackMutation>;
   /** Explicit offline conversion, not exposed by the authenticated browser RPC. */
   migrateCgFigures(input: PackWrite): Promise<PackMutation>;
@@ -251,7 +253,7 @@ export interface AssetPackService extends CatalogueService {
   setFigureAvatarCrop(input: PackWrite & {figureId: string; outfitKey: string; scope: 'outfit' | 'state'; stateId?: string; crop: {x: number; y: number; w: number; h: number} | null}): Promise<PackMutation>;
   createSimpleSprite(input: PackWrite & {spriteKey: string; name?: string; images: Record<string, {hash: string; width: number; height: number}>}): Promise<PackMutation & {sprite: {manifestKey: string; assets: Record<string, string>}}>;
   removeBlob(input: PackWrite & {hash: string}): Promise<PackMutation>;
-  putBundle(input: PackWrite & {bundleKey: string; descriptor: {kind: 'live2d' | 'spine' | 'widget' | 'skin' | 'performance' | 'entrance' | 'video'; entry: string}; files: Map<string, Uint8Array>}): Promise<PackMutation>;
+  putBundle(input: PackWrite & {bundleKey: string; descriptor: {kind: 'live2d' | 'spine' | 'widget' | 'skin' | 'performance' | 'entrance' | 'video' | 'other'; entry: string}; files: Map<string, Uint8Array>}): Promise<PackMutation>;
   removeBundle(input: PackWrite & {bundleKey: string}): Promise<PackMutation>;
   deliverFigures(input: PackWrite & {delivery: FigureDelivery; dryRun?: boolean}): Promise<{status: 'updated' | 'noop' | 'dry-run'; snapshot: PackSnapshot}>;
   createFigure(input: PackWrite & {figure: Omit<Figure, 'id'>}): Promise<PackMutation & {figureId: string}>;

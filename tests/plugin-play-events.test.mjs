@@ -3,9 +3,9 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
 const slice = (from, to) => { const start = source.indexOf(from); return source.slice(start, source.indexOf(to, start)) }
-const events = slice('const tavernPlayEvents = (function', '\n\t\t})();') + '\n\t\t})();'
+const events = await readFile(new URL('../tavern-plugin/src/client/features/play-events.js', import.meta.url), 'utf8')
 const factory = slice('function createTavernUiExtensions()', 'const tavernUiExtensions = createTavernUiExtensions()')
 
 function load({ allowed = () => true } = {}) {
@@ -29,7 +29,7 @@ function load({ allowed = () => true } = {}) {
 
 test('onPlayEvent: listener gets { type, gameId, turn, at, ...fields } and stops when unsubscribed', () => {
   const { ui, bus, views, plugin } = load()
-  assert.equal(ui.service.apiVersion, 11)
+  assert.equal(ui.service.apiVersion, 12)
   views.set('g1', { latestAssistantTurn: 4 })
   const seen = []
   const stop = plugin('stats').onPlayEvent(event => seen.push({ ...event }))

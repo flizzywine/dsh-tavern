@@ -4,9 +4,10 @@ import {assetEmotionGuidance} from './asset-generation-emotions.js'
 import {matchBubbleMood} from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
 import {skinSheetLayoutText} from './asset-skin-sheet.js'
 import {packGenStyle} from '../../packages/dsh-asset-library/lib/asset-packs/manifest.js'
-import {composePresetText, withPromptPreset} from '../../packages/dsh-tavern-image-bundled/lib/prompt-presets.js'
+import {combinedPrompt,withPromptPreset} from '../../packages/dsh-tavern-image-bundled/lib/prompt-presets.js'
+import {composePluginImagePromptAsync} from '../../packages/dsh-tavern-image-bundled/lib/prompt-assembly.js'
 import {SPRITE_DEFAULT_FRAMING_SENTENCE,spriteFramingSpec,spriteFramingSentence,assertFramingAgreesWithNotes} from './asset-sprite-framing.js'
-export const ASSET_PRODUCTION_DEFAULTS = Object.freeze({avatarMode:'individual',quality:'high',blink:true})
+export const ASSET_PRODUCTION_DEFAULTS = Object.freeze({avatarMode:'individual',blink:true})
 export const ASSET_IMAGE_QUALITIES = Object.freeze(['auto','low','medium','high','xhigh','max'])
 export const ASSET_REFERENCE_ROLES = Object.freeze({
   // The identity settei is drawn in some outfit, usually not the one being drawn: its clothes are a sample (an outfit
@@ -42,8 +43,8 @@ export function renderAssetTemplate(template, values) {
     return values[key] || ''
   })
 }
-export function assetOutput(kind, quality = 'high') {
-  return {size:kind === 'sprite' ? '1024x1536' : kind === 'avatar' ? '1024x1024' : '1536x1024',background:['sprite','avatar','avatar-sheet','blink','mouth','prop','edit'].includes(kind) ? 'transparent' : 'opaque',quality:kind === 'avatar' ? 'high' : quality}
+export function assetOutput(kind, quality) {
+  return {size:kind === 'sprite' ? '1024x1536' : kind === 'avatar' ? '1024x1024' : '1536x1024',background:['sprite','avatar','avatar-sheet','blink','mouth','prop','edit'].includes(kind) ? 'transparent' : 'opaque',...(quality === undefined ? {} : {quality})}
 }
 export function assetPrerequisites(kind, emotionId, {settei,defaultEmotion,defaultSprite,defaultAvatar,sameSprite}) {
   if (['sprite','avatar','avatar-sheet'].includes(kind) && !settei) return 'SETTEI_REQUIRED'
@@ -75,8 +76,10 @@ export async function productionPrompt({kind,outputKind,style,backgroundStyle,fi
     template=template.replace(SPRITE_DEFAULT_FRAMING_SENTENCE,spriteFramingSentence(spec))
   }
   if(kind==='avatar'&&figure?.avatarFraming?.mode==='match-reference')template=template.replace(/^Framing:.*$/m,'Framing: on the final normalized 1024x1024 canvas, match this outfit\'s installed default avatar. Head height, crown y, chin y and centre x must each stay within +/-3% of the canvas; side cropping follows that reference, including wide ears. Use the measured visible headwear top as crown only when an occlusion: headwear note is supplied. Do not apply the generic 70% head-height or generic headroom rule. Preserve natural proportions, neck and shoulders.')
-  return withAssetStyle(renderAssetTemplate(template,assetPromptValues({kind,backgroundStyle,figure,outfit,emotion:matchBubbleMood(emotionId,figure?.emotions||[]),
+  const prompt = renderAssetTemplate(template,assetPromptValues({kind,backgroundStyle,figure,outfit,emotion:matchBubbleMood(emotionId,figure?.emotions||[]),
     ...(kind==='avatar-sheet'?{emotions:(figure.emotions||[]).filter(row=>!outfit.fallbackEmotions?.includes(row.id))}:{}),
-    userPrompt:[userPrompt,frame && 'Mouth opening level: '+frame].filter(Boolean).join('\n'),references,sheet})),
-    {style,use:assetStyleUse(kind==='edit'?outputKind:kind),backgroundStyle:['background','edit'].includes(kind)?backgroundStyle?.prompt:undefined})
+    userPrompt:[userPrompt,frame && 'Mouth opening level: '+frame].filter(Boolean).join('\n'),references,sheet}))
+  const ownBackground = ['background','edit'].includes(kind) && backgroundStyle?.prompt
+  const config = withPromptPreset({promptMode:'natural'}, ownBackground ? 'no-style' : packGenStyle(style))
+  return combinedPrompt(await composePluginImagePromptAsync(config, {channel:{provider:'openai'}, prompt, usage:assetStyleUse(kind==='edit'?outputKind:kind)}))
 }

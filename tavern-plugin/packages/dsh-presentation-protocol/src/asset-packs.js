@@ -2,7 +2,8 @@ import { assertJson, check, shape, oneOf, object, text } from './asset-pack-json
 export { ASSET_PACK_ERROR_CODES } from './asset-pack-json.js'
 export const ASSET_PACK_FORMAT = 'asset-packs-v1'
 // CG is an independent image asset, never a background alias.
-export const ASSET_KINDS = Object.freeze(['backgrounds', 'music', 'sfx', 'ambience', 'looks', 'widgets', 'skins', 'performances', 'cg', 'props', 'directions', 'audience', 'timers', 'entrances', 'videos'])
+// other (其他): a folder of files only a card's plugin reads by path (tavernUi.packAssetUrl); never the director's.
+export const ASSET_KINDS = Object.freeze(['backgrounds', 'music', 'sfx', 'ambience', 'looks', 'widgets', 'skins', 'performances', 'cg', 'props', 'directions', 'audience', 'timers', 'entrances', 'videos', 'other'])
 export const TIMES_OF_DAY = Object.freeze(['day', 'dusk', 'night'])
 export const UUID_PATTERN = '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 export const SHORT_ID_PATTERN = '^[a-z0-9][a-z0-9_-]{0,63}$'

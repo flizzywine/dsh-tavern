@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
-import {productionPrompt} from '../tavern-plugin/lib/domain/asset-production-contract.js'
+import {assetOutput, productionPrompt} from '../tavern-plugin/lib/domain/asset-production-contract.js'
+
+test('avatar output does not impose a quality or replace an explicit selection', () => {
+  assert.deepEqual(assetOutput('avatar'), {size:'1024x1024', background:'transparent'})
+  assert.equal(assetOutput('avatar', 'low').quality, 'low')
+})
 
 test('installed generation templates fill every slot', async () => {
   for(const kind of ['sprite','avatar','avatar-sheet','settei','identity-settei','background']) {

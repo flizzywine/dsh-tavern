@@ -21,6 +21,9 @@ export const ASSET_CONTENT_FIELDS = Object.freeze({
   ambience: ['media', 'loop', 'durationMs', 'volume', 'tags', 'loudness'],
   looks: ['layer', 'event', 'params'],
   skins: ['bundleKey', 'entry'],
+  // 其他 - one folder (its 'other' bundle) a card's own plugin reads files of by path (enemy pictures, frame strips, icons,
+  // its own JSON); entry is one file of the folder, only for the bundle's shape. No director fields.
+  other: ['bundleKey', 'entry'],
   performances: ['bundleKey', 'entry', 'background'],
   widgets: ['bundleKey', 'entry', 'settingsDefaults']
 })

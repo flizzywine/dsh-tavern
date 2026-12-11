@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { createResourceHandlers } from '../tavern-plugin/lib/rpc/resources.js'
-import { createConversationAttemptStore, createConversationLifecycleModule, createPlayWorkspaceResolver } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
+import { createConversationAttemptStore, createConversationHostAdapter, createConversationLifecycleModule, createPlayWorkspaceResolver, formatSessionCreateError } from '../tavern-plugin/src/client/runtime/conversation-lifecycle.js'
 
 function attemptStorage() {
   const values = new Map()
@@ -170,4 +170,56 @@ test('刷新后遇到失效的启动记录时只新建一次，第二次失败�
     assert.equal(values.size, 0)
     assert.equal(reloaded.calls.filter(call => call.startsWith('connect:')).length, 1)
   }
+})
+
+test('connectWorkspace 显式传入 agentPreset: tavern，并在 preset 失效时补充预设名与修复提示', async () => {
+  const createCalls = []
+  const host = createConversationHostAdapter({
+    sessions: {
+      async create(opts) {
+        createCalls.push(opts)
+        return 'session-tavern'
+      }
+    }
+  })
+  assert.equal(await host.connectWorkspace('ws-1'), 'session-tavern')
+  assert.deepEqual(createCalls, [{ workspaceId: 'ws-1', agentPreset: 'tavern' }])
+
+  const reason = 'command-goal (@deepseek-ai/dsh-command-goal): waiting for goals\ntool-executor-ptc (@deepseek-ai/dsh-tool-executor-ptc): waiting for ptcRuntime'
+  const invalidHost = createConversationHostAdapter({
+    sessions: {
+      async create() {
+        throw Object.assign(new Error(`session create failed: agent-preset/invalid: ${reason}`), {
+          name: 'SessionCreateError',
+          rpcError: { code: 'agent-preset/invalid', message: reason, data: { agentPreset: 'ops-ptc', reason } }
+        })
+      }
+    }
+  })
+
+  await assert.rejects(invalidHost.connectWorkspace('ws-1'), error => {
+    assert.match(error.message, /agent-preset\/invalid/)
+    assert.match(error.message, /失效预设：ops-ptc/)
+    assert.match(error.message, /profiles\/tavern\/cordis\.patch\.yml/)
+    assert.match(error.message, /agent-preset-registry\.selectedDefault/)
+    assert.equal(error.agentPreset, 'ops-ptc')
+    return true
+  })
+
+  const { module } = harness({ connectWorkspace: id => invalidHost.connectWorkspace(id) })
+  await assert.rejects(module.start({ kind: 'play', targetMode: 'story', card: { path: 'card' } }), error => {
+    assert.equal(error.message.match(/profiles\/tavern\/cordis\.patch\.yml/g)?.length, 1)
+    assert.match(error.message, /失效预设：ops-ptc/)
+    return true
+  })
+})
+
+test('formatSessionCreateError 识别 agent-preset/not-found 并保持非 preset 错误与重复格式化安全', () => {
+  const notFound = formatSessionCreateError(new Error('session create failed: agent-preset/not-found: Unknown agent preset: missing-preset'))
+  assert.match(notFound.message, /失效预设：missing-preset/)
+  assert.match(notFound.message, /profiles\/tavern\/cordis\.patch\.yml/)
+  assert.equal(formatSessionCreateError(notFound), notFound)
+
+  const other = new Error('network timeout')
+  assert.equal(formatSessionCreateError(other), other)
 })
