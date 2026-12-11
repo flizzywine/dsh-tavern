@@ -74,7 +74,7 @@ test('workbench tools are scoped to card mode and do not install a global prompt
   assert.equal((await f.runtime.request('config', { imageEnabled: false })).status, 200)
   await assert.rejects(f.tools.get('gen_image_submit').execute({ prompt: 'a station' }, own), /生图插件已关闭/)
   assert.equal(calls, 0, '关闭总开关后，卡片任务也不会提交到渠道')
-  f.runtime.close()
+  await f.runtime.close()
   assert.equal(f.tools.size, 0)
 })
 
@@ -145,7 +145,7 @@ test('find_prompt lists themes, searches candidates and samples materials withou
 
   await assert.rejects(tool.execute({ mode: 'search' }), { code: 'INVALID_ARGUMENT' })
   await assert.rejects(tool.execute({ mode: 'nope' }), { code: 'INVALID_ARGUMENT' })
-  f.runtime.close()
+  await f.runtime.close()
   assert.equal(f.tools.size, 0)
 })
 
@@ -349,7 +349,7 @@ test('clearing migrated outfit fields survives a save and a restart', async t =>
   assert.equal(outfit.back, 'belt')
   const saved = await f.runtime.request('/dsh-tavern-gen/api/save', { target: 'outfits', content: { revision: state.revision, outfits: [{ ...outfit, upper: '', back: '' }] } })
   assert.equal(saved.status, 200)
-  f.runtime.close()
+  await f.runtime.close()
   const runtime = await f.start()
   const [reloaded] = (await runtime.request('/dsh-tavern-gen/api/state')).body.outfits.outfits
   assert.equal(reloaded.upper, '')
@@ -632,7 +632,7 @@ test('sync compatibility and async results remain scoped, accurate and recoverab
   for (let i = 0; i < 100; i++) { saved = await f.read('jobs-store.json'); if (saved[first]?.state === 'done') break; await new Promise(resolve => setTimeout(resolve, 10)) }
   assert.equal(saved[first].cardPreset, '测试画风')
   assert.equal(saved[first].cardSeedSupported, false)
-  f.runtime.close()
+  await f.runtime.close()
   const restarted = await f.start()
   // A fresh registration belongs to the restarted runtime; its tool map replaces the old one.
   for (let i = 0; !f.tools.has('gen_image_status') && i < 200; i++) await new Promise(resolve => setTimeout(resolve, 10))
@@ -646,7 +646,7 @@ test('sync compatibility and async results remain scoped, accurate and recoverab
   const sync = await f.tools.get('gen_image').execute({ prompt: 'sync compatibility' }, own)
   assert.equal(sync.ok, true)
   assert.match(sync.images[0].markdown, /^!\[图片\]\(http/)
-  restarted.close()
+  await restarted.close()
 })
 
 test('async status output retains uncertainty guidance', async t => {
@@ -704,7 +704,7 @@ test('card and play galleries stay separate while task history, reload and legac
   assert.equal(await realpath(saved[cardId].file), await realpath(join(galleryDir, 'images', cardId + '.gif')))
   assert.deepEqual(await readFile(saved[cardId].file), gif)
   assert.deepEqual(await readdir(cacheDir), [play.body.id + '.img'], 'new card output does not write a second file to cache')
-  f.runtime.close()
+  await f.runtime.close()
   delete saved[cardId].source; delete saved[play.body.id].source
   const legacyId = '11111111-2222-4333-8444-555555555555'
   const legacyFile = join(cacheDir, legacyId + '.img')
@@ -718,7 +718,7 @@ test('card and play galleries stay separate while task history, reload and legac
   assert.deepEqual(new Set((await restarted.request('history?source=card')).body.jobs.map(job => job.id)), new Set([cardId, legacyId]), 'pre-fix UUID card jobs are recognized without deleting or regenerating them')
   assert.equal((await restarted.request('job-detail?id=' + cardId)).body.job.hasImage, true, 'restore finds a relocated GIF')
   assert.equal((await restarted.request('/dsh-tavern-gen/api/gallery')).body.items.length, 2)
-  restarted.close()
+  await restarted.close()
   await writeFile(join(f.pluginRoot, 'jobs-store.json'), '{}')
   const recovered = await f.start()
   assert.deepEqual((await recovered.request('history?source=play')).body.jobs.map(job => job.id), [play.body.id])

@@ -1597,6 +1597,21 @@ function createRuntime(ctx, overrides, logger, deps) {
       })
       return jobsWritePromise
     }
+    // Background job work (image requests, provider and ComfyUI result checks) ends with a persistJobs() nobody
+    // awaits. Unloading waits for that work and then for the write queue, so no write outlives the plugin.
+    const backgroundJobWork = new Set()
+    function trackJobWork(promise) {
+      backgroundJobWork.add(promise)
+      promise.finally(() => backgroundJobWork.delete(promise)).catch(() => {})
+      return promise
+    }
+    async function settleJobWrites() {
+      for (let written; backgroundJobWork.size || written !== jobsWritePromise;) {
+        await Promise.allSettled(backgroundJobWork)
+        written = jobsWritePromise
+        await written.catch(() => {})
+      }
+    }
 
     await mkdir(cacheRoot(config), { recursive: true })
     await restoreJobs()
@@ -1859,7 +1874,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         const now = Date.now()
         if (now - job.queryAt < config.queryThrottleMs) return
         job.queryAt = now
-        job.refreshing = (async () => {
+        job.refreshing = trackJobWork((async () => {
           const signal = (job.controller ||= new AbortController()).signal
           const stopped = () => signal.aborted || job.state === 'cancelled' || !jobs.has(job.id)
           try {
@@ -1892,7 +1907,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             if (!options.recoverOnly) await persistJobs()
             job.refreshing = null
           }
-        })()
+        })())
         return job.refreshing
       }
       // 没有 ComfyUI 作业号的记录（老数据，或提交还没返回就重载了）不能去查：
@@ -1923,7 +1938,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       job.queryAt = now
       if (completionId) job.comfyCompletionId = completionId
       const task = { completionId }
-      task.promise = pollComfy(async () => {
+      task.promise = trackJobWork(pollComfy(async () => {
         const { comfyId } = job
         const signal = job.controller?.signal
         const stopped = () => imageDisposed || signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)
@@ -2066,7 +2081,7 @@ function createRuntime(ctx, overrides, logger, deps) {
       }).finally(() => {
         comfyRefreshes.delete(job)
         if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
-      })
+      }))
       comfyRefreshes.set(job, task)
       return task.promise
     }
@@ -2115,6 +2130,8 @@ function createRuntime(ctx, overrides, logger, deps) {
       for (const controller of settledTurnWaitControllers) controller.abort(new Error('插件已卸载'))
       settledTurnWaitControllers.clear()
       for (const job of jobs.values()) if (job.backend !== 'comfyui' && ['pending', 'running', 'uncertain'].includes(job.state)) job.controller?.abort()
+      // The host awaits an async disposer: a reload or data cleanup starts only after the last job write.
+      return settleJobWrites()
     }, 'dsh-tavern-image: image channels')
 
     function drainImages() {
@@ -2124,7 +2141,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         imageRunning++
         job.state = 'running'
         job.requestStarted = false
-        ;(async () => {
+        trackJobWork((async () => {
           let providerCompleted = false
           try {
             // Persist the submission marker before POST, not only after its ID
@@ -2192,7 +2209,7 @@ function createRuntime(ctx, overrides, logger, deps) {
             persistJobs()
             drainImages()
           }
-        })()
+        })())
       }
     }
 

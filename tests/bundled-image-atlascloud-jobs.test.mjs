@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import fsp, { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -68,7 +69,7 @@ async function fixture(t, { jobs = {}, provider = 'atlascloud' } = {}) {
     imageChannels: [{ id: 'image-test', provider, name: provider, baseUrl: BASE, apiKey: 'test-secret', options: { pollIntervalMs: 1 } }],
   }
   t.after(async () => {
-    for (const runtime of runtimes) runtime.close()
+    await Promise.all(runtimes.map(runtime => runtime.close()))
     globalThis.fetch = originalFetch
     assert.ok(resolve(root).startsWith(resolve(tmpdir())))
     await rm(root, { recursive: true, force: true })
@@ -94,7 +95,7 @@ async function fixture(t, { jobs = {}, provider = 'atlascloud' } = {}) {
     const { apply } = await import(pathToFileURL(join(pluginRoot, 'lib/index.js')).href + '?runtime=' + ++serial)
     apply(ctx, { ...config, ...overrides })
     const runtime = {
-      close() { for (const dispose of handlers.splice(0).reverse()) dispose(); for (const dispose of disposers.splice(0).reverse()) dispose() },
+      close() { return Promise.all([...handlers.splice(0).reverse(), ...disposers.splice(0).reverse()].map(dispose => dispose())) },
       request(route, body, method = body === undefined ? 'GET' : 'POST') {
         return new Promise((done, reject) => {
           const request = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -205,8 +206,10 @@ test('Atlas 正常卸载保留待恢复任务和已落盘编号；重载仅 GET�
   await polling.promise
   assert.equal(savedDuringPoll.id, created.body.id)
   assert.equal(savedDuringPoll.providerTaskProvider, 'atlascloud')
-  first.close()
-  const saved = await f.untilStored(created.body.id, job => job.state === 'uncertain')
+  await first.close()
+  // Unloading waits for the job write the aborted poll queues, so the record is already on disk.
+  const saved = (await f.stored())[created.body.id]
+  assert.equal(saved.state, 'uncertain')
   assert.equal(saved.providerTaskId, 'reload-task')
   assert.equal(saved.requestMayHaveSucceeded, true)
   globalThis.fetch = async (url, init) => {
@@ -221,6 +224,32 @@ test('Atlas 正常卸载保留待恢复任务和已落盘编号；重载仅 GET�
   const reused = await second.request('jobs', { tag: 'mountain lake', key: 'no-duplicate' })
   assert.equal(reused.body.id, created.body.id)
   assert.equal(posts, 1)
+})
+
+test('出图完成后立刻卸载：卸载等最后一次作业写盘结束，记录已是完成且不留临时文件', async t => {
+  const f = await fixture(t)
+  globalThis.fetch = async url => url === CDN ? new Response(PNG) : json({ code: 200, data: { id: 'done-task', status: 'completed', outputs: [CDN] } })
+  // Hold the write that records the finished picture, so unloading starts while that write is in flight.
+  const held = deferred(), release = deferred(), originalWriteFile = fsp.writeFile
+  fsp.writeFile = async (file, data, options) => {
+    if (String(file).includes('jobs-store.json.') && String(data).includes('"state":"done"')) { held.resolve(); await release.promise }
+    return originalWriteFile(file, data, options)
+  }
+  syncBuiltinESMExports()
+  t.after(() => { fsp.writeFile = originalWriteFile; syncBuiltinESMExports() })
+  const runtime = await f.start()
+  const created = await runtime.request('jobs', { tag: 'mountain lake', size: '1024x1024' })
+  assert.equal(created.status, 200, JSON.stringify(created.body))
+  await held.promise
+  assert.equal((await runtime.request('jobs?id=' + created.body.id)).body.job.state, 'done')
+  let closed = false
+  const closing = runtime.close().then(() => { closed = true })
+  await new Promise(setImmediate)
+  assert.equal(closed, false, '作业记录还在写，卸载不能先结束')
+  release.resolve()
+  await closing
+  assert.equal((await f.stored())[created.body.id].state, 'done')
+  assert.deepEqual((await readdir(f.pluginRoot)).filter(name => name.endsWith('.tmp')), [])
 })
 
 test('Atlas 用户主动取消不被卸载恢复逻辑覆盖，保留取消和平台可能继续的提示', async t => {
@@ -238,8 +267,9 @@ test('Atlas 用户主动取消不被卸载恢复逻辑覆盖，保留取消和�
   const cancelled = await runtime.request('cancel', { id: created.body.id })
   assert.equal(cancelled.body.job.state, 'cancelled')
   assert.equal((await f.stored())[created.body.id].state, 'cancelled', 'HTTP 成功响应前必须确认取消状态已落盘')
-  runtime.close()
-  const saved = await f.untilStored(created.body.id, job => job.state === 'cancelled')
+  await runtime.close()
+  const saved = (await f.stored())[created.body.id]
+  assert.equal(saved.state, 'cancelled')
   assert.equal(saved.cancelMayHaveContinued, true)
   assert.equal(saved.providerTaskId, 'cancel-task')
 })
@@ -264,7 +294,7 @@ test('Atlas 恢复在转码或写盘期间取消/删除，不覆盖取消状态�
         config: { imageChannels: [channel], queryThrottleMs: 1 },
         resumableChannelForJob: item => item?.channelId === channel.id && supportsImageTaskResume(channel) ? channel : null,
         channelEndpointOf: item => item.baseUrl,
-        imageOutputConfig: () => ({}), cacheRoot: () => 'virtual-cache', persistJobs: async () => {},
+        imageOutputConfig: () => ({}), cacheRoot: () => 'virtual-cache', persistJobs: async () => {}, trackJobWork: promise => promise,
         // 成品路径由 outputFileFor 决定、写盘前会 mkdir(dirname(file))，切片上下文要给出这三个名字。
         outputFileFor: item => join('virtual-cache', item.id + '.img'), dirname: () => 'virtual-cache', mkdir: async () => {},
         generateImage: async () => ({ bytes: PNG, mediaType: 'image/png' }),
