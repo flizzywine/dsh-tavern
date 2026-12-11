@@ -3,6 +3,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { DSH_ROOT, CLI_PORT, CLI_HOST } from './launcher-environment.mjs'
 import { DEFAULT_BIND_HOST, serviceOrigin } from './service-address.mjs'
+import { renderCommandHelp } from './cli-help.mjs'
 
 function webUrlFromLogChunk(source) {
   const matches = [...String(source || '').matchAll(/^dsh web: (https?:\/\/\S+)$/gm)]
@@ -39,40 +40,7 @@ export const PLAY_SUBCOMMANDS = [
 ]
 
 export function renderPlayHelp() {
-  return [
-    '用法：',
-    '  dsh-tavern play cards [--json]',
-    '  dsh-tavern play openings <card> [--json]',
-    '  dsh-tavern play presets [--json]',
-    '  dsh-tavern play models [--provider <p>] [--model <m>] [--reasoning] [--json]',
-    '  dsh-tavern play new --card <file|name> [--provider <p> --model <m>] [--reasoning <lvl>]',
-    '                      [--bg-provider <p> --bg-model <m>] [--bg-reasoning <lvl>]',
-    '                      [--opening <id>] [--preset <path|none>] [--user <name>]',
-    '                      [--mode story|card] [--strict-mvu] [--json]',
-    '  dsh-tavern play config <sessionId> [--provider <p> --model <m>] [--reasoning <lvl>]',
-    '                         [--bg-provider <p> --bg-model <m>] [--bg-reasoning <lvl>] [--bg-default]',
-    '                         [--preset <path|none>] [--user <name>] [--json]',
-    '  dsh-tavern play send <sessionId> [text] [--text <text>] [--stdin]',
-    '                       [--wait|--no-wait] [--wait-bg] [--timeout <sec>] [--json]',
-    '  dsh-tavern play regen <sessionId> [--guidance <text>] [--fresh]',
-    '                        [--wait|--no-wait] [--wait-bg] [--timeout <sec>] [--json]',
-    '  dsh-tavern play body <sessionId> [--turn <n>|--all] [--raw] [--json]',
-    '  dsh-tavern play trace <sessionId> [--scope fg|bg|all] [--turn <n>] [--agent <id>]',
-    '                        [--include-requests] [--raw-events] [--json]',
-    '  dsh-tavern play status <sessionId> [--json]',
-    '  dsh-tavern play cancel <sessionId> [--json]',
-    '',
-    '通用连接选项：',
-    '  --url <http://host:port>   指定运行中的酒馆服务地址（默认自动读取本机服务）',
-    '  --token <token>            指定访问令牌（默认自动从日志读取）',
-    '  --dsh-home <dir>           指定 DSH 数据目录（默认 ~/.dsh-tavern）',
-    '  --json                     输出结构化 JSON（便于自动化脚本解析）',
-    '',
-    '说明：',
-    '  - --model 支持 <provider>/<model> 简写，也支持 --provider <p> --model <m>。',
-    '  - 默认自动跳过 MVU 浏览器脚本运行时（MVU 卡可正常游玩正文且不报错）；',
-    '    加 --strict-mvu 可恢复严格拦截。',
-  ].join('\n')
+  return renderCommandHelp('play')
 }
 
 export function parsePlayCliArgs(args = []) {
@@ -615,7 +583,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
   const write = typeof stdout === 'function' ? stdout : chunk => process.stdout.write(chunk)
   const out = (data, json, formatter) => printOutput(data, json, formatter, write)
   const normalizedArgs = args[0] === 'play' ? args.slice(1) : args
-  if (normalizedArgs.length === 0 || normalizedArgs[0] === '--help' || normalizedArgs[0] === '-h' || normalizedArgs[0] === 'help') {
+  if (normalizedArgs.length === 0 || normalizedArgs[0] === '--help' || normalizedArgs[0] === '-h' || normalizedArgs[0] === 'help' || normalizedArgs.includes('--help') || normalizedArgs.includes('-h')) {
     write(renderPlayHelp() + '\n')
     return
   }

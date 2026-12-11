@@ -27,7 +27,7 @@ v3.0 发布说明见 [变更记录](https://github.com/flizzywine/dsh-tavern/rel
 | 目录 | 用途 |
 | --- | --- |
 | [`design/references/`](https://github.com/flizzywine/dsh-tavern/wiki/%E5%BC%80%E5%8F%91%E8%80%85%EF%BC%9A%E8%AE%BE%E8%AE%A1%E6%96%87%E6%A1%A3) | Apple、Claude 的视觉参考，不作为项目架构规范 |
-| [`testing/`](testing/) | 测试边界与方法；运行入口见 [测试目录说明](../tests/README.md) |
+| [`testing/`](testing/) | 测试边界与方法（含 [CLI 自动化游玩测试指南](testing/play-cli.md)）；运行入口见 [测试目录说明](../tests/README.md) |
 | [`releases/`](https://github.com/flizzywine/dsh-tavern/releases) | 历史版本发布记录 |
 
 历史方案和验证记录保留当时的结论，不自动代表当前实现；当前行为优先核对领域契约、正式实现及对应测试。本地研究副本和临时请求快照已清理，受跟踪的报告与证据仍保留。
