@@ -2,7 +2,7 @@ import { normalizeBackgroundModel, readBackgroundModelReasoning } from '../domai
 import { SYSTEM_PROMPT_NAMES } from '../prompt-catalog.js'
 import { normalizeDisabledForegroundTools } from '../domain/foreground-tools.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
-import { conversationUsesExpandedCandidates, conversationUsesSubmitStoryTool, normalizeConfiguredBackgroundTasks } from '../domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, normalizeConfiguredBackgroundTasks } from '../domain/tavern-settings.js'
 import { createDamperSettings } from '../domain/damper-settings.js'
 import {
   discoverVertexProject,
@@ -227,9 +227,9 @@ export function createSettingsHandlers(deps) {
         defaultPlaySettings: {
           backgroundTasks: { foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true },
           candidateTabs: conversationUsesExpandedCandidates(chat, currentSettings.candidateTabs),
-          webSearchEnabled: chat.webSearchEnabled === true,
-          submitStoryToolEnabled: conversationUsesSubmitStoryTool(chat, currentSettings.defaultPlaySettings?.submitStoryToolEnabled)
+          webSearchEnabled: chat.webSearchEnabled === true
         },
+        storyOutputToolCall: conversationUsesStoryOutputToolCall(chat, currentSettings.storyOutputToolCall),
         defaultDisabledForegroundTools: disabledForegroundTools,
         defaultDisabledWritingSkills: disabledWritingSkills,
         defaultPluginGameSettings,
@@ -269,7 +269,7 @@ export function createSettingsHandlers(deps) {
         current.backgroundTasks = normalizeConfiguredBackgroundTasks(defaults.backgroundTasks)
         current.candidateTabs = defaults.candidateTabs
         current.webSearchEnabled = defaults.webSearchEnabled === true
-        current.submitStoryToolEnabled = defaults.submitStoryToolEnabled === true
+        delete current.storyOutputToolCall
         current.disabledForegroundTools = normalizeDisabledForegroundTools(settings.defaultDisabledForegroundTools)
         current.disabledWritingSkills = [...(settings.defaultDisabledWritingSkills || [])]
         return current

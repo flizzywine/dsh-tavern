@@ -330,13 +330,13 @@ function createConversationSettingsModule({
     function SessionToolsSection({ config }) {
         const [problem, write] = useSectionWriter(config);
         const data = config.data, catalog = data?.foregroundTools || [], disabled = data?.disabledForegroundTools || [];
-        const submitStoryEnabled = data?.submitStoryToolEnabled === true;
+        const storyOutputToolCall = data?.storyOutputToolCall === true;
         const off = !data || config.busy, names = catalog.map(tool => tool.name);
         async function save(next) {
             if (await write({ disabledForegroundTools: next }, { disabledForegroundTools: next })) notifyTavernDataChanged(["sessions"], "play-controls");
         }
-        async function toggleSubmitStory(enabled) {
-            if (await write({ submitStoryToolEnabled: enabled }, { submitStoryToolEnabled: enabled })) notifyTavernDataChanged(["sessions"], "play-controls");
+        async function toggleStoryOutputToolCall(enabled) {
+            if (await write({ storyOutputToolCall: enabled }, { storyOutputToolCall: enabled })) notifyTavernDataChanged(["sessions"], "play-controls");
         }
         const toggle = (name, enabled) => void save(enabled ? disabled.filter(value => value !== name) : [...new Set([...disabled, name])]);
         const on = names.filter(name => !disabled.includes(name)).length;
@@ -353,11 +353,11 @@ function createConversationSettingsModule({
                 checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) })),
             data ? h(packUi.SwitchRow, {
                 key: "submit_story",
-                label: "携带 submit_story 工具",
-                help: "submit_story\n默认关闭。开启后，本局前台正文请求会携带 submit_story 工具；也可在全局设置的「开局默认」中设为默认开启。若全局开启了「输入/输出走工具调用」，仍会自动携带。",
+                label: (globalThis.__dshTavernT?.("globalSettings.49cdf972") ?? "输出走工具调用"),
+                help: "submit_story\n默认关闭（跟随全局设置）。开启后，本局前台正文请求携带 submit_story 并通过该工具提交正文；也可在全局设置的「防截断」中统一开关。",
                 disabled: off,
-                checked: submitStoryEnabled,
-                onChange: checked => void toggleSubmitStory(checked)
+                checked: storyOutputToolCall,
+                onChange: checked => void toggleStoryOutputToolCall(checked)
             }) : null
         ].filter(Boolean);
         return h(packUi.StageSection, { title: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具"), meta: data ? on + " / " + names.length : undefined, foldKey: FOLD((globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具")), defaultFolded: true, action: menu,

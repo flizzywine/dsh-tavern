@@ -250,8 +250,7 @@ export function normalizePlayDefaults(value, legacyCandidateTabs) {
     statusBarPlacement: input.statusBarPlacement === 'body' ? 'body' : 'sidebar',
     candidateTabs: typeof input.candidateTabs === 'boolean' ? input.candidateTabs : legacyCandidateTabs === true,
     backgroundTasks: normalizeConfiguredBackgroundTasks(input.backgroundTasks),
-    webSearchEnabled: input.webSearchEnabled === true,
-    submitStoryToolEnabled: input.submitStoryToolEnabled === true }
+    webSearchEnabled: input.webSearchEnabled === true }
 }
 
 function readPlayDefaults(document) {
@@ -267,8 +266,8 @@ export function conversationUsesExpandedCandidates(chat, legacyCandidateTabs) {
   return typeof chat?.candidateTabs === 'boolean' ? chat.candidateTabs : legacyCandidateTabs === true
 }
 
-export function conversationUsesSubmitStoryTool(chat, defaultEnabled) {
-  return typeof chat?.submitStoryToolEnabled === 'boolean' ? chat.submitStoryToolEnabled : defaultEnabled === true
+export function conversationUsesStoryOutputToolCall(chat, globalEnabled) {
+  return typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : globalEnabled === true
 }
 
 export function applyTavernSettingsPatch(current, patch) {
@@ -285,7 +284,6 @@ export function applyTavernSettingsPatch(current, patch) {
   if (Object.hasOwn(input, 'defaultPlaySettings')) {
     const patch = object(input.defaultPlaySettings)
     if (Object.hasOwn(patch, 'webSearchEnabled') && typeof patch.webSearchEnabled !== 'boolean') throw new Error('默认开关必须为布尔值')
-    if (Object.hasOwn(patch, 'submitStoryToolEnabled') && typeof patch.submitStoryToolEnabled !== 'boolean') throw new Error('默认开关必须为布尔值')
     if (Object.hasOwn(patch, 'playerName') && (typeof patch.playerName !== 'string' || patch.playerName.length > 80)) throw new Error('玩家称呼最多 80 字')
     if (Object.hasOwn(patch, 'statusBarPlacement') && !['body', 'sidebar'].includes(patch.statusBarPlacement)) throw new Error('状态栏位置无效')
     for (const key of ['foregroundCandidates', 'preset']) if (Object.hasOwn(object(patch.backgroundTasks), key) && typeof patch.backgroundTasks[key] !== 'boolean') throw new Error('默认结算开关必须为布尔值')

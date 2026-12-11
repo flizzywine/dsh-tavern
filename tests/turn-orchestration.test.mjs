@@ -98,11 +98,10 @@ function harness(mode, options = {}) {
   }
   const orchestrator = createTurnOrchestrator({
     bodyGeneration: async () => options.bodyGeneration || { mode: 'host' },
-    storyToolCall: async () => options.storyToolCall === true,
+    storyToolCall: typeof options.storyToolCall === 'function' ? options.storyToolCall : async chat => typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : options.storyToolCall === true,
     modEnabled: async (modId, cardPath) => (options.enabledMods || []).includes(modId) && cardPath === 'cards/阿芙拉.json',
     modTools,
     storyInputToolCall: async () => options.storyInputToolCall === true,
-    submitStoryToolEnabled: typeof options.submitStoryToolEnabled === 'function' ? options.submitStoryToolEnabled : async chat => chat?.submitStoryToolEnabled === true,
     store,
     planner: {
       async plan(input) {
@@ -515,13 +514,16 @@ test('故事准备首次落盘与重复 prepare 均把最新阻尼裁定写入�
   assert.deepEqual(hPatch.chat().messages.at(-1).narrativeDamper, [updatedOutcome])
 })
 
-test('submit_story 默认不进入前台可见工具，开启 submitStoryToolEnabled 后才携带', async () => {
+test('submit_story 默认不进入前台可见工具，由输出走工具调用（全局或单局）控制', async () => {
   const defaultOff = harness('story')
   assert.equal((await defaultOff.orchestrator.visibleTools('session-1')).includes('submit_story'), false)
 
-  const enabledPerGame = harness('story', { chatFields: { submitStoryToolEnabled: true } })
+  const enabledPerGame = harness('story', { chatFields: { storyOutputToolCall: true } })
   assert.equal((await enabledPerGame.orchestrator.visibleTools('session-1')).includes('submit_story'), true)
 
-  const enabledByGlobalDefault = harness('story', { submitStoryToolEnabled: async () => true })
-  assert.equal((await enabledByGlobalDefault.orchestrator.visibleTools('session-1')).includes('submit_story'), true)
+  const enabledGlobally = harness('story', { storyToolCall: true })
+  assert.equal((await enabledGlobally.orchestrator.visibleTools('session-1')).includes('submit_story'), true)
+
+  const disabledPerGameOverride = harness('story', { storyToolCall: true, chatFields: { storyOutputToolCall: false } })
+  assert.equal((await disabledPerGameOverride.orchestrator.visibleTools('session-1')).includes('submit_story'), false)
 })

@@ -474,10 +474,9 @@ export function createNativePlayOrchestrationStrategy(options) {
       recordSystemSections(sessionId, writingSections)
       const system = writingSections.map(section => section.text).filter(Boolean).join('\n\n')
       const cleanHistoryToolTraces = typeof options.cleanHistoryToolTraces === 'function' ? (await options.cleanHistoryToolTraces()) === true : false
-      const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
-      const submitStoryToolEnabled = typeof options.submitStoryToolEnabled === 'function' ? (await options.submitStoryToolEnabled(authoritativeChat)) === true : false
+      const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(authoritativeChat)) === true : false
       const storyToolThinking = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
-      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: authoritativeChat, session: payload.agent.session, rawUserText, turn: Math.max(0, Number(payload.turn) || 0), cleanHistoryToolTraces, storyOutputToolCall, submitStoryToolEnabled, storyToolThinking })
+      stagedRequests.set(sessionId, { pureWriter, frame, system, writingSections, chat: authoritativeChat, session: payload.agent.session, rawUserText, turn: Math.max(0, Number(payload.turn) || 0), cleanHistoryToolTraces, storyOutputToolCall, storyToolThinking })
       return { kind: 'enter', messages: agentMessages, startsRequestSeries: true }
     }
     if (play) {
@@ -500,7 +499,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       ] = await Promise.all([
         typeof options.historyToolCall === 'function' ? options.historyToolCall() : false,
         options.bodyGeneration?.(sessionId),
-        typeof options.storyOutputToolCall === 'function' ? options.storyOutputToolCall() : false,
+        typeof options.storyOutputToolCall === 'function' ? options.storyOutputToolCall(input.chat) : false,
         typeof options.storyToolThinking === 'function' ? options.storyToolThinking() : false,
         typeof options.cleanHistoryToolTraces === 'function' ? options.cleanHistoryToolTraces() : false,
         typeof options.visibleTools === 'function' ? options.visibleTools(sessionId) : null,
@@ -638,7 +637,7 @@ export function createNativePlayOrchestrationStrategy(options) {
       throw error
     }
     options.recordFrame(sessionId, frame, { appended: Boolean(injection), reason: PURE_WRITING_REQUEST, frameId: frame.frameId })
-    const allowSubmitStory = staged.submitStoryToolEnabled === true || staged.storyOutputToolCall === true || staged.pureWriter.keepSubmitStory === true
+    const allowSubmitStory = staged.storyOutputToolCall === true || staged.pureWriter.keepSubmitStory === true
     let projected = projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory })
     const replayMessages = projectLegacyDeepSeekReasoningReplay(projected.messages, projected)
     if (replayMessages !== projected.messages) projected = Object.assign({}, projected, { messages: replayMessages })
@@ -864,11 +863,8 @@ export function createNativePlayOrchestrationStrategy(options) {
 
   async function assembleSystemPrompt(assembly, input) {
     if (input.pureWriter) {
-      const [submitStoryToolEnabled, storyOutputToolCall] = await Promise.all([
-        typeof options.submitStoryToolEnabled === 'function' ? options.submitStoryToolEnabled(input.chat) : false,
-        typeof options.storyOutputToolCall === 'function' ? options.storyOutputToolCall() : false
-      ])
-      const allowSubmitStory = submitStoryToolEnabled === true || storyOutputToolCall === true || input.pureWriter.keepSubmitStory === true
+      const storyOutputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(input.chat)) === true : false
+      const allowSubmitStory = storyOutputToolCall || input.pureWriter.keepSubmitStory === true
       return markTavernSectionsLiteral({
         ...assembly,
         sections: pureWritingFixedSections(input.fixedSystemSections || []),
@@ -950,8 +946,7 @@ export function createNativePlayOrchestrationStrategy(options) {
     if (playMode) {
       const toolNames = new Set(finalTools.map(schema => schema.name))
       const callableCount = [...toolNames].filter(name => name !== STORY_CONTEXT_TOOL_NAME).length
-      const outputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall()) === true : false
-      const inputToolCall = typeof options.historyToolCall === 'function' ? (await options.historyToolCall()) === true : true
+      const outputToolCall = typeof options.storyOutputToolCall === 'function' ? (await options.storyOutputToolCall(input.chat)) === true : false
       const toolThinking = typeof options.storyToolThinking === 'function' ? (await options.storyToolThinking()) === true : false
       const pluginGeneration = visible.has(STORY_GENERATE_TOOL_NAME)
       if (pluginGeneration) {
@@ -963,7 +958,7 @@ export function createNativePlayOrchestrationStrategy(options) {
             ? basePrompt.replace('</output_method>', STORY_SUBMIT_THINK_NOTE + '\n</output_method>')
             : basePrompt
           sections.push({ name: 'tavern:story-tool-submission', text })
-        } else if (inputToolCall) {
+        } else {
           sections.push({ name: 'tavern:story-tool-submission', text: STORY_INPUT_ONLY_PROMPT })
         }
       } else if (knownTools && toolNames.size === 0) {

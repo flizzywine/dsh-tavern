@@ -578,8 +578,9 @@ test('无预设后段且输入投影为空时仍保留状态更新占位文本',
   assert.equal(entered.messages[0].content[0].text, '（玩家已更新酒馆运行状态）')
 })
 
-test('submit_story 默认不携带，开启单局或全局配置后在普通与纯净写作模式均携带', async () => {
-  let enabled = false
+test('submit_story 默认不携带，由输出走工具调用（单局或全局）控制在纯净写作和普通模式出现', async () => {
+  let globalOutput = false
+  const resolveOutput = async chat => typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : globalOutput
   const strategy = createNativePlayOrchestrationStrategy({
     modeFor: async () => 'story',
     filterMessages: value => value,
@@ -587,10 +588,9 @@ test('submit_story 默认不携带，开启单局或全局配置后在普通与�
     prepareTurn: async () => ({ frame: { frameId: 'f1', turn: 1, userInput: { sourceText: '继续', projectedText: '继续' }, contributions: [], source: {} } }),
     appendFrame: ({ messages }) => ({ messages, receipt: {} }),
     recordFrame() {},
-    visibleTools: async () => enabled ? ['submit_story'] : [],
-    storyOutputToolCall: async () => false,
+    visibleTools: async () => ['submit_story'],
+    storyOutputToolCall: resolveOutput,
     historyToolCall: async () => false,
-    submitStoryToolEnabled: async () => enabled,
     controlledToolNames: new Set(['submit_story'])
   })
 
@@ -601,19 +601,24 @@ test('submit_story 默认不携带，开启单局或全局配置后在普通与�
   )
   assert.deepEqual(pureDefault.tools, [])
 
-  // 纯净写作：打开配置后携带 submit_story
-  enabled = true
-  const pureEnabled = await strategy.assembleSystemPrompt(
+  // 纯净写作：单局开启「输出走工具调用」后携带 submit_story
+  const purePerGame = await strategy.assembleSystemPrompt(
     { sections: [], contexts: [], tools: [{ name: 'submit_story' }, { name: 'tavern_read_variables' }] },
-    { sessionId: 's-pure', chat: { mode: 'story', submitStoryToolEnabled: true }, pureWriter: { keepSubmitStory: false } }
+    { sessionId: 's-pure', chat: { mode: 'story', storyOutputToolCall: true }, pureWriter: { keepSubmitStory: false } }
   )
-  assert.deepEqual(pureEnabled.tools.map(t => t.name), ['submit_story'])
+  assert.deepEqual(purePerGame.tools.map(t => t.name), ['submit_story'])
 
-  // 普通模式：仅打开携带 submit_story 配置（未开启输入/输出走工具调用）时不注入输入回放提示词
-  const normalEnabled = await strategy.assembleSystemPrompt(
+  // 纯净写作：全局开启「输出走工具调用」后未覆盖的对局自动携带，单局显式关闭则不携带
+  globalOutput = true
+  const pureGlobal = await strategy.assembleSystemPrompt(
     { sections: [], contexts: [], tools: [{ name: 'submit_story' }] },
-    { sessionId: 's-normal', chat: { mode: 'story', submitStoryToolEnabled: true } }
+    { sessionId: 's-pure', chat: { mode: 'story' }, pureWriter: { keepSubmitStory: false } }
   )
-  assert.deepEqual(normalEnabled.tools.map(t => t.name), ['submit_story'])
-  assert.equal(normalEnabled.sections.some(section => section.name === 'tavern:story-tool-submission'), false)
+  assert.deepEqual(pureGlobal.tools.map(t => t.name), ['submit_story'])
+
+  const pureOverrideOff = await strategy.assembleSystemPrompt(
+    { sections: [], contexts: [], tools: [{ name: 'submit_story' }] },
+    { sessionId: 's-pure', chat: { mode: 'story', storyOutputToolCall: false }, pureWriter: { keepSubmitStory: false } }
+  )
+  assert.deepEqual(pureOverrideOff.tools, [])
 })
