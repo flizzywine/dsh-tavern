@@ -6819,7 +6819,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     mask-image: linear-gradient(to right, transparent, var(--fork-mask-opaque) var(--fork-hscroll-start), var(--fork-mask-opaque) calc(100% - var(--fork-hscroll-end)), transparent);
   }
 }
-/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre */
+/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre, .dsh-tavern-dock-actions-primary, .dsh-sg-graph-viewport */
 /* ==== end fork horizontal scrollers ==== */
 
 /* ==== fork inline edit ==== */
