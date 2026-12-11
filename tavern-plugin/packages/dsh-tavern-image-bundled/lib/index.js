@@ -2554,8 +2554,8 @@ function createRuntime(ctx, overrides, logger, deps) {
         job.submitting = false
         comfyProgress.flushCompletion(job)
       }
-      // 提交返回后的 ComfyUI 作业号也要保存，重载后后台扫描才能认领队列结果。
-      persistJobs()
+      // 提交结果随响应一起确认；重载后才能用保存的作业号认领队列结果。
+      await persistJobs()
       sweep()
       return publicJob(job)
     }

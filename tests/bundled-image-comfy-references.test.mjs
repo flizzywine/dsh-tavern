@@ -337,7 +337,7 @@ test('取消上传时不提交；取消在 prompt 已发出后按原 key 重试�
 
 test('Comfy 地址在参考图上传期间变更时不把后续图或 workflow 发往新 endpoint', { timeout: 20000 }, async t => {
   const graph = workflow({ loaders: ['8', '9'], bindings: [{ node: '8', input: 'image' }, { node: '9', input: 'image' }] })
-  const { runtime } = await setup(t, graph)
+  const { fixture, runtime } = await setup(t, graph)
   const calls = [], originalFetch = globalThis.fetch
   t.after(() => { globalThis.fetch = originalFetch })
   globalThis.fetch = async input => {
@@ -354,6 +354,9 @@ test('Comfy 地址在参考图上传期间变更时不把后续图或 workflow �
   assert.equal(result.body.requestStarted, false)
   assert.match(result.body.error, /ComfyUI 地址在提交期间发生变化/)
   assert.deepEqual(calls, ['http://127.0.0.1:8188/upload/image'])
+  const saved = (await fixture.read('jobs-store.json'))[result.body.id]
+  assert.equal(saved.state, 'failed')
+  assert.equal(saved.requestStarted, false)
 })
 
 test('旧 simple 配置显式迁移到已存 workflow 后可用且保留原 comfySimple 数据', { timeout: 20000 }, async t => {
