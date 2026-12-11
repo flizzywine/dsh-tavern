@@ -11,6 +11,9 @@ const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.m
 const start = client.indexOf('const TAVERN_PROSE_DEFAULTS')
 const marker = 'const tavernTextLayoutFeature = createTavernTextLayoutFeature();'
 const source = client.slice(start, client.indexOf(marker) + marker.length)
+// the row draws the one shared slider (Slider) instead of a native range.
+const sliderStart = client.indexOf('function sliderSnap(')
+const slider = client.slice(sliderStart, client.indexOf('function TextArea(props)', sliderStart))
 
 async function setup() {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://localhost/' })
