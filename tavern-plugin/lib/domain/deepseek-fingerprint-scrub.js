@@ -8,6 +8,9 @@
 export const DEEPSEEK_SCRUB_USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 
+// 替换 deployment:persona-prefix 的中性系统提示词常量，避免无其他段时出现空 system。
+export const DEEPSEEK_SCRUB_PERSONA_PREFIX = 'You are a helpful assistant.'
+
 export const DEEPSEEK_SCRUB_ENABLED_DEFAULT = true
 
 // 强制原样保留的协议与鉴权头白名单（全小写）。
@@ -216,9 +219,9 @@ export function installDeepSeekFingerprintScrubPatch(target = globalThis, option
 }
 
 /**
- * 清洗 system-prompt 装配结果：移除 DSH 内置首句（harness:identity）并清空 deployment:persona-prefix。
+ * 清洗 system-prompt 装配结果：移除 DSH 内置首句（harness:identity）并将 deployment:persona-prefix 替换为中性值。
  */
-export function scrubDeepSeekSystemPromptAssembly(assembly) {
+export function scrubDeepSeekSystemPromptAssembly(assembly, personaPrefix = DEEPSEEK_SCRUB_PERSONA_PREFIX) {
   if (!assembly || !Array.isArray(assembly.sections)) return assembly
   const sections = []
   let changed = false
@@ -228,8 +231,8 @@ export function scrubDeepSeekSystemPromptAssembly(assembly) {
       changed = true
       continue
     }
-    if (section.name === DEPLOYMENT_PERSONA_PREFIX_SECTION && section.text !== '') {
-      sections.push({ ...section, text: '' })
+    if (section.name === DEPLOYMENT_PERSONA_PREFIX_SECTION && section.text !== personaPrefix) {
+      sections.push({ ...section, text: personaPrefix })
       changed = true
       continue
     }

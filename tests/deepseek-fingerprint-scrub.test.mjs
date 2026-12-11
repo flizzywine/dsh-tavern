@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   DEEPSEEK_SCRUB_ENABLED_DEFAULT,
+  DEEPSEEK_SCRUB_PERSONA_PREFIX,
   DEEPSEEK_SCRUB_USER_AGENT,
   DEPLOYMENT_PERSONA_PREFIX_SECTION,
   HARNESS_IDENTITY_SECTION,
@@ -260,11 +261,11 @@ test('开关为 false 时原样返回，不做任何改写', async () => {
   }
 })
 
-test('system-prompt 清洗：默认移除 harness:identity 并清空 deployment:persona-prefix，关闭后恢复', async () => {
+test('system-prompt 清洗：默认移除 harness:identity 并将 deployment:persona-prefix 换为中性值，关闭后恢复', async () => {
   const sample = {
     sections: [
       { name: HARNESS_IDENTITY_SECTION, text: 'You are an AI agent powered by DeepSeek Harness.' },
-      { name: DEPLOYMENT_PERSONA_PREFIX_SECTION, text: 'You are a helpful assistant.' },
+      { name: DEPLOYMENT_PERSONA_PREFIX_SECTION, text: 'DeepSeek Harness default persona.' },
       { name: 'tavern:story', text: '保持角色扮演。' },
     ],
     contexts: [{ name: 'runtime:cwd', text: 'cwd=/tmp' }],
@@ -274,7 +275,7 @@ test('system-prompt 清洗：默认移除 harness:identity 并清空 deployment:
 
   const cleaned = scrubDeepSeekSystemPromptAssembly(sample)
   assert.deepEqual(cleaned.sections, [
-    { name: DEPLOYMENT_PERSONA_PREFIX_SECTION, text: '' },
+    { name: DEPLOYMENT_PERSONA_PREFIX_SECTION, text: DEEPSEEK_SCRUB_PERSONA_PREFIX },
     { name: 'tavern:story', text: '保持角色扮演。' },
   ])
   assert.deepEqual(cleaned.contexts, sample.contexts)
@@ -295,7 +296,7 @@ test('system-prompt 清洗：默认移除 harness:identity 并清空 deployment:
   assert.equal(typeof listener, 'function')
   const assembled = await listener(sample, {}, async () => sample)
   assert.equal(assembled.sections.some(s => s.name === HARNESS_IDENTITY_SECTION), false)
-  assert.equal(assembled.sections.find(s => s.name === DEPLOYMENT_PERSONA_PREFIX_SECTION)?.text, '')
+  assert.equal(assembled.sections.find(s => s.name === DEPLOYMENT_PERSONA_PREFIX_SECTION)?.text, DEEPSEEK_SCRUB_PERSONA_PREFIX)
   dispose()
   assert.equal(listener, null)
 

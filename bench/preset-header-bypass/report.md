@@ -73,3 +73,5 @@ DSH_TAVERN_DEEPSEEK_FINGERPRINT_SCRUB=0 dsh-tavern restart
 - **本机 CLI 同步**：通过 `node bin/dev-sync-cli.mjs` 同步至 `~/.dsh-tavern/apps/dsh-tavern`（未替换破坏目录软链，旧文件已由脚本自动备份），服务健康运行。
 - **清理情况**：临时 MITM 代理（`127.0.0.1:8099`）已停止；未安装任何第三方插件，未修改 `app.asar`、API Key 或其他 profile。
 - **原始证据目录**：`bench/preset-header-bypass/raw/`（含 `A-1.json`–`E-3.json`、`A-ctrl.json`、`D-ctrl.json`、`summary.json`、`proxy.jsonl`）。
+
+验收已跳过，结论按首轮为暂定。
