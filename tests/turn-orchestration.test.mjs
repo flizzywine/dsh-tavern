@@ -102,6 +102,7 @@ function harness(mode, options = {}) {
     modEnabled: async (modId, cardPath) => (options.enabledMods || []).includes(modId) && cardPath === 'cards/阿芙拉.json',
     modTools,
     storyInputToolCall: async () => options.storyInputToolCall === true,
+    submitStoryToolEnabled: typeof options.submitStoryToolEnabled === 'function' ? options.submitStoryToolEnabled : async chat => chat?.submitStoryToolEnabled === true,
     store,
     planner: {
       async plan(input) {
@@ -512,4 +513,15 @@ test('故事准备首次落盘与重复 prepare 均把最新阻尼裁定写入�
   assert.equal(patchedCalls.length, 1)
   assert.equal(patchedCalls[0].source, 'foreground.prepare-damper')
   assert.deepEqual(hPatch.chat().messages.at(-1).narrativeDamper, [updatedOutcome])
+})
+
+test('submit_story 默认不进入前台可见工具，开启 submitStoryToolEnabled 后才携带', async () => {
+  const defaultOff = harness('story')
+  assert.equal((await defaultOff.orchestrator.visibleTools('session-1')).includes('submit_story'), false)
+
+  const enabledPerGame = harness('story', { chatFields: { submitStoryToolEnabled: true } })
+  assert.equal((await enabledPerGame.orchestrator.visibleTools('session-1')).includes('submit_story'), true)
+
+  const enabledByGlobalDefault = harness('story', { submitStoryToolEnabled: async () => true })
+  assert.equal((await enabledByGlobalDefault.orchestrator.visibleTools('session-1')).includes('submit_story'), true)
 })

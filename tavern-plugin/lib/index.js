@@ -321,7 +321,7 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesSubmitStoryTool, providerParallelism } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
@@ -630,6 +630,12 @@ export async function apply(ctx, config) {
   async function readExpandedCandidates(chat) {
     const legacy = typeof chat?.candidateTabs === 'boolean' ? undefined : (await readRawTavernSettings())?.candidateTabs
     return conversationUsesExpandedCandidates(chat, legacy)
+  }
+  async function readSubmitStoryEnabled(chat) {
+    const defaultEnabled = typeof chat?.submitStoryToolEnabled === 'boolean'
+      ? undefined
+      : (await readTavernSettings()).defaultPlaySettings?.submitStoryToolEnabled
+    return conversationUsesSubmitStoryTool(chat, defaultEnabled)
   }
   async function extractConfiguredForegroundChoices(text, context) {
     const expanded = text.toLowerCase().includes(FOREGROUND_CHOICES_OPEN_TAG) && await readExpandedCandidates(context.chat)
@@ -3963,6 +3969,7 @@ export async function apply(ctx, config) {
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
     storyToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
     storyInputToolCall: async () => (await readTavernSettings()).storyInputToolCall,
+    submitStoryToolEnabled: readSubmitStoryEnabled,
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
     cardOffer: async chat => { const card = await readChatCard(chat); return tool => cardOffer(tool, card) },
@@ -4547,6 +4554,7 @@ export async function apply(ctx, config) {
   const conversationBackgroundSettings = createConversationBackgroundSettings({
     readConfig: backgroundConfigForSession, readChat: chatForSession, updateChat,
     expandedCandidates: readExpandedCandidates,
+    submitStoryEnabled: readSubmitStoryEnabled,
     modelCatalog: tavernModelCatalog, modelReasoning: selection => readBackgroundModelReasoning(llm, selection),
     isPlayMode: mode => groupOfMode(mode) === 'play',
     hasNativeTool: (name, sessionId) => Boolean(ctx.tools?.get?.(name, agentRegistry.get(sessionId))),
@@ -5050,6 +5058,7 @@ export async function apply(ctx, config) {
       historyToolCall: async () => (await readTavernSettings()).storyInputToolCall,
       // Output side: whether a new body must be submitted through the tool.
       storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+      submitStoryToolEnabled: readSubmitStoryEnabled,
       storyToolThinking: async () => (await readTavernSettings()).storyToolThinking === true,
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
@@ -5227,9 +5236,15 @@ export async function apply(ctx, config) {
       // Input-only requests still declare the tool for their replayed history;
       // accepting a real submission there is harmless.
       enabled: async sessionId => {
-        if (foregroundStrategies.pureWritingTurn(sessionId)) return true
         const settings = await readTavernSettings()
-        return settings.storyInputToolCall === true || settings.storyOutputToolCall === true
+        if (settings.storyInputToolCall === true || settings.storyOutputToolCall === true) return true
+        const chat = await chatHeaderForSession(sessionId, ['submitStoryToolEnabled']).catch(() => null)
+        if (conversationUsesSubmitStoryTool(chat, settings.defaultPlaySettings?.submitStoryToolEnabled)) return true
+        if (foregroundStrategies.pureWritingTurn(sessionId)) {
+          const pureWriter = await pluginApi.writingPreparation.forGame(sessionId).catch(() => null)
+          return pureWriter?.keepSubmitStory === true
+        }
+        return false
       },
       isBackground: function (sessionId) { return backgroundAgentRunner.owns(sessionId) }
     })))

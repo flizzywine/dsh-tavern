@@ -70,7 +70,8 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
             h("section", { className: "dsh-local-section", "aria-label": (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能") }, h("h3", null, (globalThis.__dshTavernT?.("common.4e1ff3eb") ?? "功能")),
                 children,
                 toggle("preset", (globalThis.__dshTavernT?.("common.6f5ac753") ?? "后台任务附加预设"), (globalThis.__dshTavernT?.("globalSettings.114d5188") ?? "默认关闭。开启后，新游戏的全部后台 Agent 任务在生成时也会附加当前对局的三段预设提示词，不执行预设正则。"), true),
-                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。"))),
+                toggle("webSearchEnabled", (globalThis.__dshTavernT?.("common.45e62e47") ?? "联网搜索"), (globalThis.__dshTavernT?.("globalSettings.13a6671b") ?? "允许新游戏的前台和后台按需搜索。")),
+                toggle("submitStoryToolEnabled", "正文携带 submit_story 工具", "默认关闭。开启后，新对局及未单独配置的对局在前台正文请求中默认携带 submit_story 工具；也可以在单局设置的「前台工具」中手动开关。")),
             message ? h("p", { role: "status", className: "dsh-tavern-gs-notice" }, message) : null);
     }
 

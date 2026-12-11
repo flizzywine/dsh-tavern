@@ -28,6 +28,10 @@ export function patchConversationBackground(chat, patch) {
     if (typeof patch.webSearchEnabled !== 'boolean') throw new Error('开关配置必须为布尔值')
     next.webSearchEnabled = patch.webSearchEnabled
   }
+  if (Object.hasOwn(patch, 'submitStoryToolEnabled')) {
+    if (typeof patch.submitStoryToolEnabled !== 'boolean') throw new Error('开关配置必须为布尔值')
+    next.submitStoryToolEnabled = patch.submitStoryToolEnabled
+  }
   if (Object.hasOwn(patch, 'disabledForegroundTools')) {
     if (!Array.isArray(patch.disabledForegroundTools)) throw new Error('前台工具配置无效')
     next.disabledForegroundTools = normalizeDisabledForegroundTools(patch.disabledForegroundTools)

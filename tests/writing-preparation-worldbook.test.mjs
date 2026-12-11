@@ -201,20 +201,23 @@ test('白手套前台保留系统附加指令、预设原始角色、插件段�
   assert.equal(foreground.messages[2].content[0].text, '后段预填。')
 })
 
-test('pureWritingTools and writingPreparation respect keepSubmitStory setting', async () => {
+test('pureWritingTools and writingPreparation default submit_story to off and respect explicit opt-in', async () => {
   const tools = [{ name: 'submit_story' }, { name: 'find_worldbook' }, { name: 'load_writing_skill' }]
-  assert.deepEqual(pureWritingTools(tools).map(t => t.name), ['submit_story'])
+  assert.deepEqual(pureWritingTools(tools), [])
   assert.deepEqual(pureWritingTools(tools, { allowSubmitStory: true }).map(t => t.name), ['submit_story'])
   assert.deepEqual(pureWritingTools(tools, { allowSubmitStory: false }), [])
 
   const context = { system: 'sys', messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }] }
+  const defaultStripped = projectPureWritingRequest({ tools, toolChoice: 'any' }, { context })
+  assert.deepEqual(defaultStripped.tools, [])
+  assert.equal(defaultStripped.toolChoice, undefined)
   const kept = projectPureWritingRequest({ tools, toolChoice: 'any' }, { context, allowSubmitStory: true })
   assert.deepEqual(kept.tools.map(t => t.name), ['submit_story'])
   const stripped = projectPureWritingRequest({ tools, toolChoice: 'any' }, { context, allowSubmitStory: false })
   assert.deepEqual(stripped.tools, [])
   assert.equal(stripped.toolChoice, undefined)
 
-  let keepSubmitStory = true
+  let keepSubmitStory = undefined
   const prep = createWritingPreparation({
     allowed: async () => true,
     runAgent: async () => ({}),
@@ -222,8 +225,10 @@ test('pureWritingTools and writingPreparation respect keepSubmitStory setting', 
   })
   prep.register('dsh-tavern-pure-writer', {
     prepare: async () => {},
-    settingsForGame: async () => ({ enabled: true, keepSubmitStory })
+    settingsForGame: async () => ({ enabled: true, ...(keepSubmitStory === undefined ? {} : { keepSubmitStory }) })
   })
+  assert.equal((await prep.forGame('g1')).keepSubmitStory, false)
+  keepSubmitStory = true
   assert.equal((await prep.forGame('g1')).keepSubmitStory, true)
   keepSubmitStory = false
   assert.equal((await prep.forGame('g1')).keepSubmitStory, false)

@@ -2,7 +2,7 @@ import { normalizeBackgroundModel, readBackgroundModelReasoning } from '../domai
 import { SYSTEM_PROMPT_NAMES } from '../prompt-catalog.js'
 import { normalizeDisabledForegroundTools } from '../domain/foreground-tools.js'
 import { canonicalTavernSkillName } from '../domain/tavern-skills.js'
-import { conversationUsesExpandedCandidates, normalizeConfiguredBackgroundTasks } from '../domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesSubmitStoryTool, normalizeConfiguredBackgroundTasks } from '../domain/tavern-settings.js'
 import { createDamperSettings } from '../domain/damper-settings.js'
 import {
   discoverVertexProject,
@@ -227,7 +227,8 @@ export function createSettingsHandlers(deps) {
         defaultPlaySettings: {
           backgroundTasks: { foregroundCandidates: tasks.foregroundCandidates === true, preset: tasks.preset === true },
           candidateTabs: conversationUsesExpandedCandidates(chat, currentSettings.candidateTabs),
-          webSearchEnabled: chat.webSearchEnabled === true
+          webSearchEnabled: chat.webSearchEnabled === true,
+          submitStoryToolEnabled: conversationUsesSubmitStoryTool(chat, currentSettings.defaultPlaySettings?.submitStoryToolEnabled)
         },
         defaultDisabledForegroundTools: disabledForegroundTools,
         defaultDisabledWritingSkills: disabledWritingSkills,
@@ -268,6 +269,7 @@ export function createSettingsHandlers(deps) {
         current.backgroundTasks = normalizeConfiguredBackgroundTasks(defaults.backgroundTasks)
         current.candidateTabs = defaults.candidateTabs
         current.webSearchEnabled = defaults.webSearchEnabled === true
+        current.submitStoryToolEnabled = defaults.submitStoryToolEnabled === true
         current.disabledForegroundTools = normalizeDisabledForegroundTools(settings.defaultDisabledForegroundTools)
         current.disabledWritingSkills = [...(settings.defaultDisabledWritingSkills || [])]
         return current

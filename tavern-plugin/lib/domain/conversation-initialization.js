@@ -176,6 +176,7 @@ export function createConversationInitialization(options) {
     // Sessions created by the retired edit experiment keep their cardEditContext.
     if (chatMode === 'card' && card !== null) chat.cardReferenceContext = { version: 1 }
     chat.webSearchEnabled = groupOfMode(chat.mode) === 'play' && defaults.webSearchEnabled
+    chat.submitStoryToolEnabled = groupOfMode(chat.mode) === 'play' && defaults.submitStoryToolEnabled === true
     if (groupOfMode(chat.mode) === 'play') {
       chat.candidateTabs = defaults.candidateTabs
     }
