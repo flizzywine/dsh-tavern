@@ -286,6 +286,10 @@ export function createCardHandlers(deps) {
     async setCardPlugins(args) {
       return { plugins: await setCardPlugins(args && args.path, args && args.enabled === true) }
     },
+    // After a card's plugins are enabled or removed, the open page loads or unloads their browser halves from this graph.
+    async pagePluginGraph() {
+      return await deps.pagePluginGraph()
+    },
     async previewCardPluginUpdate(args) {
       const cardPath = normalizeResourcePath(args?.path, 'card')
       if (await fileResources.readCard(cardPath) === undefined) throw new Error('人物卡不存在')
