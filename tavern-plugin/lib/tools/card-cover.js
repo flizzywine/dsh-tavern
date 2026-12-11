@@ -17,7 +17,7 @@ function localPath(value, label) {
 // IHDR always comes first: width and height sit at bytes 16–23.
 function pngSize(png) { return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) } }
 
-export function registerCardCoverTools({ chatForSession, fileResources, presentCardText, str, tools }) {
+export function registerCardCoverTools({ chatForSession, fileResources, str, tools }) {
   async function cardPathFor(args, exec) {
     const chat = await chatForSession(exec?.agent?.session?.id || '')
     if (!chat || chat.mode !== 'card') throw new Error('人物卡封面只能在卡片工作台中处理')
@@ -29,7 +29,7 @@ export function registerCardCoverTools({ chatForSession, fileResources, presentC
 
   tools.register(defineTool({
     name: 'tavern_set_card_cover',
-    description: '仅卡片模式：用一张本地图片给人物卡配封面或更换封面。图片支持 PNG、JPG、WebP，统一存成 PNG，不缩放。人物卡原件随之变成带封面的 PNG 卡，卡数据原样嵌入；工作数据不变，恢复原版仍恢复原来的卡内容。',
+    description: '仅卡片模式：用一张本地图片给人物卡配封面或更换封面。图片支持 PNG、JPG、WebP，统一存成纯 PNG 封面，不缩放；人物卡 JSON 数据不变。',
     parameters: {
       image: { type: 'string', required: true, description: '本地图片的完整路径，如 /Users/me/Pictures/角色.jpg 或 ~/Downloads/封面.png' },
       path: { type: 'string', description: '人物卡路径，如 cards/角色.json；省略时为当前人物卡' }
@@ -38,7 +38,7 @@ export function registerCardCoverTools({ chatForSession, fileResources, presentC
       schema: { type: 'object', additionalProperties: false, properties: {
         path: { type: 'string', required: true }, image: { type: 'string', required: true }, width: { type: 'integer', required: true }, height: { type: 'integer', required: true }, bytes: { type: 'integer', required: true }
       } },
-      render: (_args, value) => [{ type: 'text', text: '已为 ' + value.path + ' 配好封面：' + value.image + ' → PNG ' + value.width + '×' + value.height + '，' + value.bytes + ' 字节；卡数据已嵌入，无需再核对。' }]
+      render: (_args, value) => [{ type: 'text', text: '已为 ' + value.path + ' 配好封面：' + value.image + ' → PNG ' + value.width + '×' + value.height + '，' + value.bytes + ' 字节，无需再核对。' }]
     },
     isConcurrencySafe: () => false,
     async execute(args, exec) {
@@ -47,7 +47,7 @@ export function registerCardCoverTools({ chatForSession, fileResources, presentC
       const data = await readFile(image).catch(error => { throw new Error(error?.code === 'ENOENT' ? '图片不存在: ' + image : '读取图片失败: ' + (error?.message || error)) })
       if (data.length > MAX_COVER_BYTES) throw new Error('图片超过 30 MB，请换一张小一点的图')
       const png = await coverImageAsPng(data)
-      await fileResources.setCardCover(cardPath, png, async () => (await presentCardText(cardPath)).text)
+      await fileResources.setCardCover(cardPath, png)
       return { path: cardPath, image, ...pngSize(png), bytes: png.length }
     }
   }))

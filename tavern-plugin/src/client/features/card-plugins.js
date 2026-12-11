@@ -25,6 +25,31 @@
 			};
 		})();
 
+		// A card's plugins enabled or removed while this page is open (a card imported or deleted, 卡内插件 turned on or off):
+		// the page loads or unloads their browser halves now, from the host's client graph (pagePluginGraph), so a game card
+		// imported here plays without a page refresh. One request at a time; a change during it asks once more after.
+		function followTavernPagePlugins(ctx) {
+			ctx.inject(["modules"], function (child) {
+				const entries = child.modules.entries;
+				let asking = null, again = false;
+				function follow() {
+					if (asking) { again = true; return; }
+					asking = rpc("pagePluginGraph").then(function (reply) { if (reply.graph) return entries.sync(reply.graph); })
+						.catch(function (error) { console.warn("dsh-tavern: 卡内插件的界面部分没有载入", error); })
+						.finally(function () { asking = null; if (again) { again = false; follow(); } });
+				}
+				function onData(event) { if (tavernDataChangeAffects(event, ["cards"])) follow(); }
+				child.effect(function () {
+					window.addEventListener("dsh-tavern-card-plugins-changed", follow);
+					window.addEventListener("dsh-tavern-data-changed", onData);
+					return function () {
+						window.removeEventListener("dsh-tavern-card-plugins-changed", follow);
+						window.removeEventListener("dsh-tavern-data-changed", onData);
+					};
+				}, "dsh-tavern: card plugin browser halves");
+			});
+		}
+
 		/** Whether a plugin may show itself in this game: everything does, except a card plugin outside the cards it is bound to. */
 		function tavernPluginAllowed(owner, sessionId) {
 			const scopes = tavernCardPluginScopes.get();
@@ -59,7 +84,7 @@
 					const reply = await rpc("setCardPlugins", { path: path, enabled: !enabled });
 					setPlugins(reply.plugins || []);
 					window.dispatchEvent(new CustomEvent("dsh-tavern-card-plugins-changed"));
-					setMessage(enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : (globalThis.__dshTavernT?.("cardPlugins.091eaf60") ?? "已启用，刷新页面后界面部分生效"));
+					setMessage(enabled ? (globalThis.__dshTavernT?.("common.6c7dcbb7") ?? "已停用") : (globalThis.__dshTavernT?.("common.25d28431") ?? "已启用"));
 				} catch (error) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("cardPlugins.4d563366", { p0: String(error.message || error) }) : ("失败：" + String(error.message || error)))); }
 				finally { setBusy(false); }
 			}

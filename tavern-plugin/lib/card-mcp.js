@@ -438,7 +438,6 @@ export async function createCardWorkbenchRuntime(options = {}) {
     chatForSession,
     checkCard,
     readCardWorkspace,
-    restoreCurrentCard: async () => {},
     str,
     tools,
     turnOrchestrator,

@@ -65,9 +65,18 @@ export function createGameSaveResources({ resources, cardPreparation, cardArchiv
         cardPath = restored.path
         if (!restored.duplicate) { importedCard = cardPath; importedArchive = true }
       } else if (save.card?.payload) {
-        let local = null
-        try { local = await resources.originalCardPayload(cardPath) } catch {}
-        if (!local || JSON.stringify(local) !== JSON.stringify(save.card.payload)) {
+        let same = false
+        if (cardPath) {
+          try {
+            const current = await resources.readCard(cardPath)
+            if (current) {
+              const existing = cardPreparation.isWorkspace(current) ? current : cardPreparation.migrate({ working: current })
+              const incoming = cardPreparation.create({ kind: 'import', payload: save.card.payload })
+              same = cardFingerprint(existing) === cardFingerprint(incoming)
+            }
+          } catch {}
+        }
+        if (!same) {
           cardPath = importedCard = await importCard(save.card.payload, !save.script)
         }
       }
@@ -80,7 +89,6 @@ export function createGameSaveResources({ resources, cardPreparation, cardArchiv
           // Changing a reused card's binding would also change its existing games.
           if (!importedCard) {
             let payload = save.card?.payload
-            if (!payload && cardPath) payload = await resources.originalCardPayload(cardPath)
             if (!payload) {
               const current = (cardPath && await resources.readCard(cardPath)) || save.chat.cardDefinitionSnapshot
               if (!current) throw new Error('存档缺少可恢复的人物卡')

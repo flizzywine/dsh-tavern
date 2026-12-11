@@ -593,8 +593,7 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     const target = record.cardPath, current = await castAssets.read(target)
     await cardPlugins.disable({ cardPath: target, plugins: current.plugins || [] })
     await cardArchives.restore(path.join(dir, 'card.dshcard'), 'backup.dshcard', { replacePath: target, pluginChoices: new Map(record.pluginChoices) })
-    if (record.original) await fileResources.importCard(record.original, record.workspace, { replacePath: target })
-    else await fileResources.writeWorking(target, JSON.stringify(record.workspace, null, 2))
+    await fileResources.writeWorking(target, JSON.stringify(record.workspace, null, 2))
     await castAssets.replaceManifest(target, record.material)
   }
   // Every pack the interrupted update may have replaced has its backup in packs/ (taken before it was replaced).
@@ -636,9 +635,9 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
       const material = await castAssets.read(target)
       const plugins = material.plugins || []
       const choices = new Map(plugins.map(p => [p.name, p.enabled !== false]))
-      const record = { cardPath: target, original: await fileResources.originalCardPayload(target), workspace, material, pluginChoices: [...choices], packs: [] }
-      // The card as the file it came from had it, and as it is now: what the player changed stays (rebaseCardEdits).
-      const keepEdits = { base: record.original ? cardPreparation.create({ kind: 'import', payload: record.original }).raw : undefined, local: workspace.raw }
+      const record = { cardPath: target, workspace, material, pluginChoices: [...choices], packs: [] }
+      // Preserve local extension blocks the incoming file leaves out (rebaseCardEdits).
+      const keepEdits = { base: undefined, local: workspace.raw }
       const root = updatesRoot(), updateId = path.basename(target, '.json') + '-' + Date.now() + '-' + randomUUID().slice(0, 8), dir = path.join(root, updateId)
       for (const earlier of await readdir(root, { withFileTypes: true }).catch(() => [])) {
         if (!earlier.isDirectory()) continue

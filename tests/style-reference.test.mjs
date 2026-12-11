@@ -165,3 +165,60 @@ test('文风参考接入真实 pluginTurns.readHistory 时在 turn >= 2 正常�
   assert.equal(section.writingReference, true)
   assert.match(section.text, /雨水从长街尽头的挑檐滴落/)
 })
+
+test('文风参考支持会话级内联文本与注入位置覆盖（含关闭）', async () => {
+  let override = { text: '孤舟蓑笠翁，独钓寒江雪。', injection: 'before' }
+  const recall = createStyleReferenceRecall({
+    readBindings: async () => ({ global: { enabled: false, source: '' }, cards: {} }),
+    cardPathOf: async () => null,
+    readHistory: async () => [],
+    searchSource: async () => ({ chunks: [{ text: '来自剧本库的选段。' }] }),
+    sessionSourceOf: () => override,
+  })
+
+  const beforeSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(beforeSec.position, 'before')
+  assert.equal(beforeSec.writingReference, true)
+  assert.match(beforeSec.text, /孤舟蓑笠翁/)
+
+  override = { source: 'materials/book.txt', injection: 'last' }
+  const lastSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(lastSec.position, 'last')
+  assert.match(lastSec.text, /来自剧本库的选段/)
+
+  override = { text: '' }
+  const disabledSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(disabledSec, null)
+})
+
+test('文风参考会话覆盖支持库内资源选段与本地文件整段注入', async () => {
+  const searched = []
+  let override = 'materials/秋雨书屋.txt'
+  const recall = createStyleReferenceRecall({
+    readBindings: async () => ({ global: { enabled: true, source: 'materials/全局.txt' }, cards: {} }),
+    cardPathOf: async () => null,
+    readHistory: async () => [],
+    sessionSourceOf: () => override,
+    searchSource: async args => {
+      searched.push(args)
+      return { path: args.path, chunks: [{ id: 'c1', text: '召回命中的单段节选。' }] }
+    }
+  })
+
+  // Library resource path goes through searchSource recall (excerpt only)
+  const recalled = await recall.resolveTurnSection({ gameId: 'sess-1', turn: 1, input: '推门' })
+  assert.equal(searched.length, 1)
+  assert.equal(searched[0].path, 'materials/秋雨书屋.txt')
+  assert.match(recalled.text, /召回命中的单段节选。/)
+
+  // Inline full-text override (styleReferenceFile) skips searchSource and injects verbatim
+  override = { text: '本地文件第一段。\n\n本地文件第二段。' }
+  const inline = await recall.resolveTurnSection({ gameId: 'sess-1', turn: 1, input: '推门' })
+  assert.equal(searched.length, 1)
+  assert.equal(inline.writingReference, true)
+  assert.match(inline.text, /本地文件第一段。\n\n本地文件第二段。/)
+
+  // Empty inline override disables style reference without falling back to global bindings
+  override = { text: '' }
+  assert.equal(await recall.resolveTurnSection({ gameId: 'sess-1', turn: 1, input: '推门' }), null)
+})
