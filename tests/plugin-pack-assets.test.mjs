@@ -177,3 +177,19 @@ test('tavernUi.packAssetUrl returns the host URL, or null with one console repor
   assert.match(warnings[0][0], /^\[tavernUi\.packAssetUrl\] sample-card-plugin: 素材包 p 没有绑定/)
   assert.match(warnings[1][0], /network down/)
 })
+
+// The stage Skill tells card authors how to fill an 其他 entry and read it back (presets/tavern/skills/stage/references/
+// asset-backgrounds-cg.md); its fields and its packAssetUrl reference are the ones checked and resolved here.
+test('the stage Skill describes the other entry with the fields validated and the reference resolved here', async () => {
+  const skill = await readFile(new URL('../presets/tavern/skills/stage/references/asset-backgrounds-cg.md', import.meta.url), 'utf8')
+  const line = skill.split('\n').find(row => row.startsWith('- 其他（`other`）'))
+  assert.ok(line, 'the Skill has a line for the other kind')
+  for (const field of ['bundleKey', 'entry']) {
+    assert.ok(line.includes('`' + field), field + ' is named')
+    const { [field]: _, ...missing } = other('x')
+    assert.throws(() => validateAsset(missing), undefined, field + ' is required')
+  }
+  const written = /tavernUi\.packAssetUrl\(\{([^}]*)\}\)/.exec(line)?.[1].split(',').map(key => key.trim())
+  const ref = { packId: '11111111-2222-4333-8444-555555555555', assetId: 'x', path: 'a.png' }
+  assert.deepEqual(written, Object.keys(parsePluginPackAssetPath(pluginPackAssetPath('sample-card-plugin', ref)).ref))
+})
