@@ -1,11 +1,14 @@
+import { createSqliteMedia } from './plugin-media-sqlite.js'
 import { createHash, randomUUID } from 'node:crypto'
+import { registerWeakMemoryTrimmer } from './memory-budget.js'
 
 // Media that third-party plugins attach to a game turn. Tavern only stores and
 // shows them; each item is bound to one story text version (scene target key).
 const hash = value => createHash('sha256').update(String(value)).digest('hex')
 const KIND = /^(?:image|video|audio|[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._-]{0,63})$/
 const STATUSES = new Set(['pending', 'ready', 'failed'])
-const MAX_ITEMS = 2000
+const DEFAULT_MAX_ITEMS = 50000
+const MAX_INDEX_CACHE_CHATS = 4
 const MAX_DATA_BYTES = 64 * 1024
 const MAX_ISSUED_PER_TURN = 20
 const MAX_TEXT = 500
@@ -151,20 +154,88 @@ export function removedPictures(item, version) {
   return history[Number(version)] ? [picture(history[Number(version)])] : []
 }
 
-export function createPluginMedia({ store, now = Date.now, id = randomUUID }) {
+export function createPluginMedia({ store, now = Date.now, id = randomUUID, dataRoot, maxItems = DEFAULT_MAX_ITEMS }) {
+  const itemLimit = maxItems === Infinity || (Number.isSafeInteger(maxItems) && maxItems > 0) ? maxItems : DEFAULT_MAX_ITEMS
   const pathFor = chatId => 'plugin-media/' + hash(chatId) + '.json'
   const empty = () => ({ version: 1, items: [], issued: {} })
-  async function read(chatId) {
-    const value = await store.readJson(pathFor(chatId))
+  const sql = dataRoot && createSqliteMedia(dataRoot, store, pathFor)
+  // Small LRU of parsed + indexed chats so large (>1 MiB) media files do not re-read/parse
+  // disk on every turn query or image fetch after skipping profile-data-store's JSON cache.
+  const indexCache = new Map()
+  const writeSeq = new Map()
+  registerWeakMemoryTrimmer(indexCache, cache => cache.clear())
+
+  function normalizeState(value) {
     return value && value.version === 1 && Array.isArray(value.items) ? value : empty()
   }
-  async function update(chatId, change) {
+  function buildIndex(version, value) {
+    const byId = new Map()
+    const byTurn = new Map()
+    for (const item of value.items) {
+      byId.set(item.id, item)
+      let bucket = byTurn.get(item.turn)
+      if (!bucket) { bucket = []; byTurn.set(item.turn, bucket) }
+      bucket.push(item)
+    }
+    const turns = [...byTurn.keys()].sort((a, b) => a - b)
+    return { version, value, byId, byTurn, turns }
+  }
+  function rememberIndex(chatId, entry) {
+    if (!entry.version) { indexCache.delete(chatId); return }
+    indexCache.delete(chatId)
+    while (indexCache.size >= MAX_INDEX_CACHE_CHATS) {
+      const oldest = indexCache.keys().next().value
+      if (oldest === undefined) break
+      indexCache.delete(oldest)
+    }
+    indexCache.set(chatId, entry)
+  }
+  async function readIndex(chatId) {
+    const filePath = pathFor(chatId)
+    if (typeof store.version === 'function') {
+      const currentVersion = await store.version(filePath)
+      const cached = indexCache.get(chatId)
+      if (cached && cached.version === currentVersion) {
+        indexCache.delete(chatId)
+        indexCache.set(chatId, cached)
+        return cached
+      }
+      const value = normalizeState(await store.readJson(filePath))
+      const afterVersion = await store.version(filePath)
+      const entry = buildIndex(afterVersion, value)
+      if (afterVersion && afterVersion === currentVersion) rememberIndex(chatId, entry)
+      else indexCache.delete(chatId)
+      return entry
+    }
+    return buildIndex('', normalizeState(await store.readJson(filePath)))
+  }
+  async function read(chatId, scope) {
+    if (sql) return sql.read(chatId, scope)
+    return (await readIndex(chatId)).value
+  }
+  async function update(chatId, change, scope) {
+    if (sql) return sql.update(chatId, change, scope)
+    const filePath = pathFor(chatId)
+    const seq = (writeSeq.get(chatId) || 0) + 1
+    writeSeq.set(chatId, seq)
+    indexCache.delete(chatId)
     let result
-    await store.updateJson(pathFor(chatId), current => {
-      const value = current && current.version === 1 && Array.isArray(current.items) ? current : empty()
-      result = change(value)
-      return value
-    })
+    let updatedValue
+    try {
+      const stored = await store.updateJson(filePath, current => {
+        const value = normalizeState(current)
+        result = change(value)
+        updatedValue = value
+        return value
+      }, { compact: true })
+      const finalValue = stored && stored.version === 1 && Array.isArray(stored.items) ? stored : updatedValue
+      if (typeof store.version === 'function' && writeSeq.get(chatId) === seq && finalValue) {
+        const ver = await store.version(filePath)
+        if (ver && writeSeq.get(chatId) === seq) rememberIndex(chatId, buildIndex(ver, finalValue))
+      }
+    } finally {
+      if (writeSeq.get(chatId) === seq) writeSeq.delete(chatId)
+    }
     return result
   }
   // Versions known to be recorded, so repeated reads of a turn touch no file.
@@ -173,26 +244,26 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID }) {
   async function issue(chatId, turn, key) {
     const known = chatId + '\u0000' + turn + '\u0000' + key
     if (issuedKnown.has(known)) return
-    const current = await read(chatId)
+    const current = await read(chatId, { skipItems: true, issueTurn: turn })
     if (!(current.issued[turn] || []).includes(key)) {
       await update(chatId, value => {
         const keys = (value.issued[turn] || []).filter(item => item !== key)
         value.issued[turn] = [...keys, key].slice(-MAX_ISSUED_PER_TURN)
-      })
+      }, { skipItems: true, issueTurn: turn })
     }
     if (issuedKnown.size >= 5000) issuedKnown.clear()
     issuedKnown.add(known)
   }
   async function attach({ chatId, sessionId, owner, turn, key, currentKey, item }) {
     const fields = itemFields(item)
-    return update(chatId, value => {
+    return update(chatId, (value, count = value.items.length) => {
       if (key !== currentKey && !(value.issued[turn] || []).includes(key)) throw Object.assign(new Error('textVersion 不属于这一轮正文'), { code: 'TAVERN_PLUGIN_STALE_VERSION' })
-      if (value.items.length >= MAX_ITEMS) throw invalid('这一局的插件媒体已达上限（' + MAX_ITEMS + ' 项）')
+      if (count >= itemLimit) throw invalid('这一局的插件媒体已达上限（' + itemLimit + ' 项）')
       const at = now()
       const record = { id: pluginMediaId(sessionId, id()), owner, turn, key, ...fields, createdAt: at, updatedAt: at }
       value.items.push(record)
       return record
-    })
+    }, { skipItems: true, issueTurn: turn, countItems: Number.isFinite(itemLimit) })
   }
   async function patch({ chatId, owner, itemId, changes }) {
     return update(chatId, value => {
@@ -208,14 +279,14 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID }) {
       }
       value.items[index] = next
       return next
-    })
+    }, { itemId })
   }
   async function remove({ chatId, owner, itemId }) {
     return update(chatId, value => {
       const before = value.items.length
       value.items = value.items.filter(item => !(item.id === itemId && item.owner === owner))
       return value.items.length !== before
-    })
+    }, { itemId })
   }
   /** The player removes one picture of an item: an earlier version, or the current one (the latest
    * earlier version takes its place; with none left the item goes). Returns the item, or null when removed. */
@@ -235,14 +306,20 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID }) {
         value.items[index] = { ...item, history, updatedAt: now() }
       }
       return value.items[index]
-    })
+    }, { itemId })
   }
   async function list({ chatId, owner, turn }) {
-    const value = await read(chatId)
-    return value.items.filter(item => (owner === undefined || item.owner === owner) && (turn === undefined || item.turn === turn))
+    if (sql) return sql.list(chatId, { owner, turn })
+    const index = await readIndex(chatId)
+    const source = turn === undefined ? index.value.items : (index.byTurn.get(turn) || [])
+    const matched = owner === undefined ? source : source.filter(item => item.owner === owner)
+    return matched.map(item => structuredClone(item))
   }
   async function find(chatId, itemId) {
-    return (await read(chatId)).items.find(item => item.id === itemId) || null
+    if (typeof itemId !== 'string' || !itemId) return null
+    if (sql) return (await sql.list(chatId, { itemId }))[0] || null
+    const item = (await readIndex(chatId)).byId.get(itemId)
+    return item ? structuredClone(item) : null
   }
   /** Carry a fork's visible media: items whose version maps into the new game get new ids there. */
   async function copyForFork({ sourceChatId, targetChatId, targetSessionId, keyMap }) {
@@ -269,13 +346,19 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID }) {
     await update(targetChatId, value => {
       value.items = items
       for (const item of items) value.issued[item.turn] = [item.key]
-    })
+    }, { skipItems: true, replace: true })
     return items.length
   }
   /** Turns of a game that hold any plugin media, for building a fork's key map. */
-  async function turns(chatId) { return (await read(chatId)).items.map(item => item.turn) }
+  async function turns(chatId) {
+    if (sql) return sql.turns(chatId)
+    return [...(await readIndex(chatId)).turns]
+  }
   async function removeChat(chatId) {
-    await store.remove(pathFor(chatId))
+    indexCache.delete(chatId)
+    writeSeq.delete(chatId)
+    if (sql) await sql.remove(chatId)
+    else await store.remove(pathFor(chatId))
     for (const known of issuedKnown) if (known.startsWith(chatId + '\u0000')) issuedKnown.delete(known)
   }
   return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, turns, removeChat, pathFor })

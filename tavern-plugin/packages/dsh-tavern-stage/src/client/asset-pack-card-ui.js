@@ -852,6 +852,12 @@ const DSHCARD_COMPRESS_OPTIONS=[{value:'on',label:(globalThis.__dshTavernT?.("st
 // A card's 自动素材 pack (the library marks it `automatic`: its autoWrite names the card) starts unticked (主人 11-26):
 // what the stage wrote while playing is the player's own, not the card's; ticking it sends it along.
 const dshCardPackStartsLeft=pack=>pack.automatic===true;
+// A pack the card binds that this machine does not have (the host's `available` false): greyed and left home, its tick
+// disabled; its 「本机没有」 tag explains on hover, focus or tap. Leaving it out drops it from the exported card.
+const dshCardPackMissing=pack=>pack.available===false;
+const DSHCARD_MISSING_HELP='这张卡记着要用这个包，但本机找不到。一般是在程序外（比如资源管理器里）把包挪走、改名或删掉了；也可能是导入了旧版本导出的卡，那时导出不带包也会留下记录。把包装回来就能一起导出；不带它也能照常导出，导出的卡不会再记着它。';
+// the card's 玩法设置 pack (modConfigPackId, `required`) may stay home too; unticked, its row says what that costs.
+const DSHCARD_CONFIG_LEFT='不带它，对方导入后这张卡的玩法设置会用不到这个包';
 const DSHCARD_FAILURE={TAVERN_NOT_FOUND:(globalThis.__dshTavernT?.("stageAssetPackCardUi.2dbbb18e") ?? "找不到这张人物卡。"),REVISION_CONFLICT:(globalThis.__dshTavernT?.("stageAssetPackCardUi.cfc0ffe1") ?? "人物卡刚刚改过，请再导出一次。")};
 // a failed save says its own cause and what helps with that cause (pack-transport.js saveExportFile). The browser may
 // leave its 「….crswap」 working file beside the target; the page cannot reach it, so the sentence names it.
@@ -913,9 +919,9 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const state=useLoad(binding,async()=>{
     const [scope,rows,books,releases]=await Promise.all([binding.rpc('listCardExportPacks',{path}),loadPackRows(binding),binding.rpc('getWorldBookBinding',{cardPath:path}),binding.rpc('listCardReleases',{path})]);
     const byId=new Map(rows.filter(p=>!p.error).map(p=>[p.manifest.id,p]));
-    const packs=scope.packs.map(({id,title,required})=>{
+    const packs=scope.packs.map(({id,title,required,available})=>{
       const row=byId.get(id);
-      return {...row,manifest:row?.manifest||{id,name:title||(globalThis.__dshTavernT?.("assetPackUi.7e1eb819") ?? "无法读取的素材包")},required};
+      return {...row,manifest:row?.manifest||{id,name:title||(available===false?'未知素材包':(globalThis.__dshTavernT?.("assetPackUi.7e1eb819") ?? "无法读取的素材包"))},required,available};
     });
     return {packs,books:dshCardBooks(books).map(book=>({...book,key:JSON.stringify(book.source)})),version:releases.version,releases:releases.releases};
   },[path]);
@@ -932,8 +938,10 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   const close=()=>{const current=dshCardJobs.get(path);if(current&&!current.view.work)dshCardJobs.delete(path);onClose();};
   const value=state.value,packs=value?.packs||[],books=value?.books||[];
   // every pack the card binds goes along unless unticked (主人 11-24); a widget-only one is chosen in the 模组 section and goes, without a switch.
-  const switchable=packs.filter(p=>!p.required&&!stageWidgetOnlyPack(p)).map(p=>p.manifest.id);
-  const leftPacks=leftChoice??new Set(packs.filter(p=>switchable.includes(p.manifest.id)&&dshCardPackStartsLeft(p)).map(p=>p.manifest.id));
+  // A missing one always stays home.
+  const missing=packs.filter(dshCardPackMissing).map(p=>p.manifest.id);
+  const switchable=packs.filter(p=>!dshCardPackMissing(p)&&!stageWidgetOnlyPack(p)).map(p=>p.manifest.id);
+  const leftPacks=new Set([...(leftChoice??packs.filter(p=>switchable.includes(p.manifest.id)&&dshCardPackStartsLeft(p)).map(p=>p.manifest.id)),...missing]);
   const picked=packs.filter(p=>!leftPacks.has(p.manifest.id));
   const sizes=packs.map(stagePackBytes),total=picked.reduce((sum,pack)=>sum+(stagePackBytes(pack)||0),0);
   const compressing=dsh&&compress&&picked.length>0;
@@ -966,7 +974,7 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
   }
   const toggle=(current,id)=>{const next=new Set(current);if(next.has(id))next.delete(id);else next.add(id);return next;};
   const flipPack=id=>setLeftPacks(toggle(leftPacks,id)),flipBook=key=>setLeftBooks(current=>toggle(current,key));
-  const allPacks=leftPacks.size===0,allBooks=leftBooks.size===0;
+  const allPacks=switchable.every(id=>!leftPacks.has(id)),allBooks=leftBooks.size===0;
   // `saved`: where the file went ({names, picked}), shown in place of the progress until the sheet is closed.
   const picking=React.useRef(false);
   function stop(){const current=dshCardJobs.get(path);if(!current?.controller||!current.view.work)return;current.cancelled=true;current.controller.abort();}
@@ -1031,8 +1039,14 @@ function DshCardExportSheet({binding,path,cardName,hasImage,onClose}) {
     dsh&&packs.length>0&&group('packs',(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),packs.length,(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.152b203b", { p0: picked.length, p1: packs.length, p2: total>0?' · '+stageBytesText(total):'' }) : ('已选 '+picked.length+'/'+packs.length+(total>0?' · '+stageBytesText(total):''))),
       (globalThis.__dshTavernT?.("stageAssetPackCardUi.04907cf9") ?? "勾选的素材包随卡导出，人物跟着所在的素材包走；没勾的留在本机，导出的卡也不再使用它。"),
       switchable.length>0&&allButton(allPacks,(globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包"),()=>setLeftPacks(new Set(allPacks?switchable:[]))),
-      h('ul',{className:'ap-dshcard-list','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.18908852") ?? "随卡素材包")},packs.map((pack,index)=>h('li',{key:pack.manifest.id,className:'ap-pack-row ap-dshcard-row'},
-        check(!leftPacks.has(pack.manifest.id),pack.manifest.name,switchable.includes(pack.manifest.id)?()=>flipPack(pack.manifest.id):null),h('span',{className:'ap-dshcard-name',title:pack.manifest.name},pack.manifest.name),sizes[index]&&h('span',{className:'ap-pack-size'},stageBytesText(sizes[index])))))),
+      h('ul',{className:'ap-dshcard-list','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.18908852") ?? "随卡素材包")},packs.map((pack,index)=>{
+        const id=pack.manifest.id,lost=dshCardPackMissing(pack),left=leftPacks.has(id);
+        return h('li',{key:id,className:'ap-pack-row ap-dshcard-row'+(lost?' is-missing':'')},
+          check(!left,pack.manifest.name,switchable.includes(id)?()=>flipPack(id):null),
+          pack.required&&left&&!lost?h('span',{className:'ap-dshcard-name has-note'},h('span',{className:'ap-dshcard-title',title:pack.manifest.name},pack.manifest.name),h('span',{className:'ap-dshcard-note'},DSHCARD_CONFIG_LEFT))
+            :h('span',{className:'ap-dshcard-name',title:pack.manifest.name},pack.manifest.name),
+          lost?h(Help,{face:'本机没有',faceClassName:'ap-dshcard-missing',label:'本机没有 说明',text:DSHCARD_MISSING_HELP,prefer:'up'}):sizes[index]&&h('span',{className:'ap-pack-size'},stageBytesText(sizes[index])));
+      }))),
     books.length>0&&group('books',(globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"),books.length,(globalThis.__dshTavernT ? globalThis.__dshTavernT("stageAssetPackCardUi.7f6cfab2", { p0: books.length-leftBooks.size, p1: books.length }) : ('已选 '+(books.length-leftBooks.size)+'/'+books.length)),(globalThis.__dshTavernT?.("stageAssetPackCardUi.051a2273") ?? "勾选的世界书合并进导出的卡；没勾的不带走。"),
       allButton(allBooks,(globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书"),()=>setLeftBooks(allBooks?new Set(books.map(book=>book.key)):new Set())),
       h('ul',{className:'ap-dshcard-list','aria-label':(globalThis.__dshTavernT?.("stageAssetPackCardUi.0fb05215") ?? "随卡世界书")},books.map((book,index)=>h('li',{key:book.key,className:'ap-pack-row ap-dshcard-row'},

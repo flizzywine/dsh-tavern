@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import vm from 'node:vm'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 import { createPluginMedia, publicPluginMedia } from '../tavern-plugin/lib/domain/plugin-media.js'
+import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { numberParagraphs } from '../tavern-plugin/lib/domain/stage-paragraphs.js'
 
 const OWNER = 'dsh-tavern-image'
@@ -14,6 +17,7 @@ function createRealMediaTavern({
   textVersion = 'v1001',
   text = '月台上的蓝灯亮了。\n\n一列红色火车缓缓驶进站台。',
   initialCount = 2000,
+  maxItems = 2000,
   extraItems = [],
   beforeImageGenerate,
   onPublishState,
@@ -54,7 +58,7 @@ function createRealMediaTavern({
     },
     remove: async () => {},
   }
-  const media = createPluginMedia({ store })
+  const media = createPluginMedia({ store, ...(maxItems == null ? {} : { maxItems }) })
   let settledHandler = null
   let timelineHandler = null
   let settlementRegistration = null
@@ -502,4 +506,161 @@ test('浏览器侧通过 registerTurnView(placement: after) 与 watchState 在�
   stopEffect()
   assert.equal(watchers.has('g-1:turn-notice'), false, '组件全部卸载后应取消 watchState 订阅')
   for (const cleanup of ownerCleanups) cleanup?.()
+})
+
+test('默认配置下超过 2000 项（2005+ 项）仍可正常 attach、find、list、turns、snapshot 与正文配图', async t => {
+  const host = createRealMediaTavern({ initialCount: 2000, maxItems: null })
+  const media = createPluginMedia({
+    store: {
+      readJson: async () => host.state,
+      updateJson: async (_path, update) => update(host.state),
+      remove: async () => {},
+    },
+  })
+
+  // 在已有 2000 项基础上再连续挂载 6 项（达到 2006 项）。
+  const addedIds = []
+  for (let i = 0; i < 6; i++) {
+    const turn = 901 + (i % 2)
+    const key = 'v' + turn
+    const record = await media.attach({
+      chatId: 'g-limit',
+      sessionId: 'g-limit',
+      owner: OWNER,
+      turn,
+      key,
+      currentKey: key,
+      item: {
+        kind: 'dsh-tavern-image/image',
+        status: 'ready',
+        attachment: { attachmentId: `att-extra-${i}`, mediaType: 'image/png', bytes: 128, width: 64, height: 64 },
+        caption: `第 ${i + 1} 张超限后配图`,
+        prompt: 'rainy station platform, blue lantern',
+      },
+    })
+    addedIds.push(record.id)
+  }
+
+  assert.equal(host.state.items.length, 2006)
+  const found = await media.find('g-limit', addedIds[0])
+  assert.equal(found?.id, addedIds[0])
+  assert.equal(found?.caption, '第 1 张超限后配图')
+
+  const turn901 = await media.list({ chatId: 'g-limit', turn: 901 })
+  assert.equal(turn901.length, 3)
+  assert.deepEqual(await media.turns('g-limit'), [1, 901, 902])
+
+  const snap = await media.snapshot('g-limit')
+  assert.equal(snap?.items.length, 2006)
+
+  // 端到端通过生图插件在 2006 项基础上继续配图，仍能正常挂载到第 2007 项。
+  const planner = drawToolLlm([
+    { after: 1, title: '夜雨站台', scene: 'rainy night platform with lantern', shot: 'upper-body', characters: [] },
+  ])
+  const runtime = await (await imagePluginFixture(t, {
+    config: SD_CONFIG,
+    tavern: host.tavern,
+    llm: planner.llm,
+  })).start()
+  await runtime.request('state')
+  globalThis.fetch = async () => imageJson({ images: [IMAGE_PNG.toString('base64')] })
+
+  const manual = await runtime.request('draw-turn', { gameId: 'g-limit', turn: 1001 })
+  assert.equal(manual.status, 200, JSON.stringify(manual.body))
+  assert.equal(manual.body.attached, 1, JSON.stringify(manual.body))
+  assert.equal(host.state.items.length, 2007)
+  assert.equal(host.state.items.at(-1).status, 'ready')
+})
+
+test('大文件（>1 MiB）命中进程内读索引缓存、写入紧凑 JSON 且外部改文件时通过 stat 失效缓存', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'dsh-plugin-media-cache-'))
+  t.after(async () => { await rm(root, { recursive: true, force: true }) })
+
+  const baseStore = createProfileDataStore({ dataRoot: root })
+  let readJsonCalls = 0
+  const store = {
+    version: rel => baseStore.version(rel),
+    readJson: async rel => { readJsonCalls++; return baseStore.readJson(rel) },
+    updateJson: (rel, updater, options) => baseStore.updateJson(rel, updater, options),
+    remove: rel => baseStore.remove(rel),
+  }
+  const media = createPluginMedia({ store })
+  const chatId = 'chat-large-media'
+  const relPath = media.pathFor(chatId)
+  const fullPath = path.join(root, relPath)
+
+  // 先写入旧版带缩进的大 JSON（>1 MiB，超过 profile-data-store 的单文件 1 MiB 缓存门槛）。
+  const longPrompt = 'masterpiece, best quality, ' + 'blue lantern on rainy platform, '.repeat(20)
+  const seedItems = Array.from({ length: 2005 }, (_, i) => ({
+    id: `seed-${i}`,
+    owner: OWNER,
+    turn: (i % 50) + 1,
+    key: 'v1',
+    kind: 'dsh-tavern-image/image',
+    status: 'ready',
+    attachment: { attachmentId: `att-${i}`, mediaType: 'image/png', bytes: 1024, width: 512, height: 512 },
+    progress: 1,
+    anchor: '月台上的蓝灯亮了。',
+    caption: `配图 ${i}`,
+    error: '',
+    activity: null,
+    actions: [{ id: 'image-edit', label: '改图' }],
+    prompt: longPrompt,
+    createdAt: i + 1,
+    updatedAt: i + 1,
+  }))
+  await baseStore.writeJson(relPath, { version: 1, items: seedItems, issued: {} })
+  const prettyRaw = await readFile(fullPath, 'utf8')
+  assert.ok(Buffer.byteLength(prettyRaw, 'utf8') > 1024 * 1024, '前置旧版 JSON 应超过 1 MiB 缓存门槛')
+  assert.ok(prettyRaw.includes('\n  '), '前置文件应为带缩进的旧版格式')
+
+  // 首次读取触发 1 次 readJson，后续 find / list / turns 均命中进程内索引缓存。
+  assert.equal((await media.find(chatId, 'seed-2004'))?.caption, '配图 2004')
+  assert.equal(readJsonCalls, 1)
+  assert.equal((await media.list({ chatId, turn: 1 })).length, 41)
+  assert.equal((await media.turns(chatId)).length, 50)
+  assert.equal((await media.find(chatId, 'seed-0'))?.id, 'seed-0')
+  assert.equal(readJsonCalls, 1, '超过 1 MiB 后重复 find/list/turns 不应反复回盘解析 JSON')
+
+  // attach 后落盘为紧凑 JSON 且同步刷新读索引，紧接着读取仍不触发 readJson。
+  const attached = await media.attach({
+    chatId,
+    sessionId: chatId,
+    owner: OWNER,
+    turn: 99,
+    key: 'v99',
+    currentKey: 'v99',
+    item: {
+      kind: 'dsh-tavern-image/image',
+      status: 'ready',
+      attachment: { attachmentId: 'att-new', mediaType: 'image/png', bytes: 256, width: 128, height: 128 },
+      caption: '紧凑写入新图',
+      prompt: longPrompt,
+    },
+  })
+  const compactRaw = await readFile(fullPath, 'utf8')
+  assert.equal(compactRaw.includes('\n  '), false, '写入应使用紧凑 JSON 格式')
+  assert.ok(Buffer.byteLength(compactRaw, 'utf8') < Buffer.byteLength(prettyRaw, 'utf8'), '紧凑 JSON 体积应明显小于旧版缩进 JSON')
+  assert.equal((await media.find(chatId, attached.id))?.caption, '紧凑写入新图')
+  assert.equal((await media.list({ chatId, turn: 99 })).length, 1)
+  assert.ok((await media.turns(chatId)).includes(99))
+  assert.equal(readJsonCalls, 1, '写后同步更新索引缓存，不应额外触发 readJson')
+
+  // 外部直接修改磁盘文件后，store.version（stat）变化应自动失效缓存并读到最新内容。
+  const parsed = JSON.parse(compactRaw)
+  parsed.items.push({
+    ...parsed.items[0],
+    id: 'external-item',
+    turn: 120,
+    caption: '外部写入的新项',
+  })
+  await writeFile(fullPath, JSON.stringify(parsed), 'utf8')
+  assert.equal((await media.find(chatId, 'external-item'))?.caption, '外部写入的新项')
+  assert.equal(readJsonCalls, 2, '外部改动文件后应自动失效缓存并重新读取')
+
+  // remove 与 removeChat 均同步清理缓存。
+  assert.equal(await media.remove({ chatId, owner: OWNER, itemId: attached.id }), true)
+  assert.equal(await media.find(chatId, attached.id), null)
+  await media.removeChat(chatId)
+  assert.deepEqual(await media.turns(chatId), [])
 })

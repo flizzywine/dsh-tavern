@@ -423,17 +423,22 @@ export function createAssetPackService(options) {
     const current = await readRun([packId], () => metadata(packId), true)
     if (current) await edit({packId, expectedRevision:current.local.revision}, (manifest, files, before) => trimAuthoringImages(manifest, files, before.figures), true)
   }
-  async function removeInstalledPack(before) {
+  // A removed pack leaves every card that used it (cardTransactions.withPackUnbound, all or nothing): a card never keeps
+  // pointing at a pack the library deleted. expectedCards: the cards the caller showed (removePack `cards`).
+  async function removeInstalledPack(before, expectedCards) {
     const packId = before.manifest.id
-    if (before.local.stageSetupCardId || before.local.autoWrite?.cardId) await options.cardTransactions.unbindPack({packId})
-    const settings = before.local.autoWrite?.cardId ? options.settings?.read() : null
-    if (settings?.values.globalEnabledPackIds.includes(packId)) {
-      await options.settings.save({expectedRevision:settings.revision,globalEnabledPackIds:settings.values.globalEnabledPackIds.filter(id => id !== packId)})
+    const remove = async () => {
+      const settings = before.local.autoWrite?.cardId ? options.settings?.read() : null
+      if (settings?.values.globalEnabledPackIds.includes(packId)) {
+        await options.settings.save({expectedRevision:settings.revision,globalEnabledPackIds:settings.values.globalEnabledPackIds.filter(id => id !== packId)})
+      }
+      // Keep identities reusable on reinstall.
+      await storage.publish(packId, null, nextLocal(before.local))
+      emit(null, before)
+      return {status:'removed', packId}
     }
-    // Keep identities reusable on reinstall; only managed containers clear bindings.
-    await storage.publish(packId, null, nextLocal(before.local))
-    emit(null, before)
-    return {status:'removed', packId}
+    // a library without Tavern cards (a standalone tool's) has no bindings to clear.
+    return options.cardTransactions ? options.cardTransactions.withPackUnbound({packId, expectedCards}, remove) : remove()
   }
   // moved: the publication brings items moved in from another pack (moveItems): they may take back identities this pack
   // once retired (an item moved out and back), and the source pack still holding them is not a collision.
@@ -714,6 +719,14 @@ export function createAssetPackService(options) {
       }
       return result
     })
+  })
+  const readFigures = (refs, project) => readRun(refs.map(ref => { validateFigureRef(ref); return ref.packId }), async () => {
+    const result = [], packs = new Map()
+    for (const ref of refs) {
+      if (!packs.has(ref.packId)) packs.set(ref.packId, await metadata(ref.packId))
+      result.push(project(packs.get(ref.packId), ref))
+    }
+    return result
   })
   const service = {
     ...createVoiceAuthoring({assetRoot:options.assetRoot,storage,run,load,edit,cas,limits}),
@@ -1173,12 +1186,15 @@ export function createAssetPackService(options) {
         return {status:'moved',revisions:{source:sourceLocal.revision,target:targetLocal.revision},...plan}
       },input.dryRun === true)
     },
+    // cards (optional): [{path, revision}], the cards using the pack as the delete confirmation listed them
+    // (getAssetPackDependencies); the removal refuses when they changed.
     removePack(input) {
       validateUuid(input.packId)
+      if (input.cards !== undefined) check(Array.isArray(input.cards) && input.cards.every(card => card && typeof card.path === 'string' && typeof card.revision === 'string' && Object.keys(card).length === 2), '$.cards', 'Expected [{path, revision}]')
       return run([input.packId], async () => {
         const before = await metadata(input.packId); cas(before, input.expectedRevision)
         check(before, '$', 'Pack missing', 'ASSET_UNAVAILABLE')
-        return removeInstalledPack(before)
+        return removeInstalledPack(before, input.cards)
       })
     },
     putBlob(input) {
@@ -1629,15 +1645,16 @@ export function createAssetPackService(options) {
       }
       return result
     }),
-    resolveFigures:({refs}) => readRun(refs.map(ref => { validateFigureRef(ref); return ref.packId }), async () => {
-      const result = [], packs = new Map()
-      for (const ref of refs) {
-        if (!packs.has(ref.packId)) packs.set(ref.packId, await metadata(ref.packId))
-        const pack = packs.get(ref.packId)
-        result.push(resolveFigureSnapshot(pack && {...pack,revision:pack.local.revision},ref))
-      }
-      return result
-    }),
+    resolveFigures:({refs}) => readFigures(refs, (pack, ref) => resolveFigureSnapshot(pack && {...pack,revision:pack.local.revision}, ref)),
+    figureProfiles:({refs}) => {
+      check(Array.isArray(refs) && refs.length <= 32, '$.refs', 'Expected at most 32 figure references')
+      return readFigures(refs, (pack, ref) => {
+        const figure = pack?.figures[ref.figureId]
+        if (!figure?.enabled || isModConfigPack(pack)) return null
+        const {name, description, guidance} = figure
+        return {name, work:pack.manifest.name, description, guidance}
+      })
+    },
     async inspectImportFile({file, copy}) {
       return service.inspectImport({copy, [REMOTE_ARCHIVE]:await archiveFile(file)})
     },

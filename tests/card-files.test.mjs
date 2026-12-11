@@ -247,6 +247,28 @@ test('unchecking a bound pack round-trips plain and encrypted GUI exports throug
   assert.deepEqual(await readRaw(source, card.path), before)
 })
 
+// The export sheet greys a bound pack this machine does not have (`available` false, told by the host, never guessed by the
+// page); leaving it, or the card's 玩法设置 pack, home writes neither into the exported card. Sent along anyway, the host
+// names the missing pack.
+test('a pack missing here is marked for the export sheet; packs left home, 玩法设置 included, leave the exported card', async t => {
+  const source = await library(t, {}, {withAssetLibrary:true})
+  const keep = (await source.service.createPack({name:'Keep', expectedRevision:null})).snapshot.manifest
+  const config = (await source.service.createPack({name:'Config', expectedRevision:null})).snapshot.manifest
+  const ghost = randomUUID()
+  const raw = {spec:'chara_card_v3', spec_version:'3.0', data:{name:'Missing pack export', tags:['dsh-agent-test'], extensions:{
+    dsh_tavern:{schemaVersion:1, assetBindings:{boundPackIds:[keep.id, config.id, ghost]}, modConfigPackId:config.id}}}}
+  const card = await source.files.importCard({kind:'text', name:'missing.json', text:JSON.stringify(raw)})
+  const handlers = createCardHandlers({...source.files, str:String})
+  assert.deepEqual((await handlers.listCardExportPacks({path:card.path})).packs.map(({id, available, required}) => [id, available, required]),
+    [[keep.id, true, false], [config.id, true, true], [ghost, false, false]])
+  const entries = await exportedEntries(await source.files.exportCardFile(card.path, {omitPackIds:[config.id, ghost]}))
+  const ext = JSON.parse(entries.get('card.json')).data.extensions.dsh_tavern
+  assert.deepEqual(ext.assetBindings.boundPackIds, [keep.id])
+  assert.equal(ext.modConfigPackId, undefined)
+  assert.equal(JSON.parse(entries.get('dsh.json')).dependencies, undefined)
+  await assert.rejects(source.files.exportCardFile(card.path, {omitPackIds:[config.id]}), error => error.message.includes(ghost) && /找不到要随卡导出的素材包/.test(error.message))
+})
+
 test('a world book mislabeled as card.json is rejected before attached packs are written', async t => {
   const {root, files, fileResources} = await library(t, {
     assetLibrary: () => ({ inspectImportFile: () => assert.fail('invalid card must not inspect packs') }),

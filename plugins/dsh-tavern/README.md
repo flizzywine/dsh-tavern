@@ -1,8 +1,8 @@
 # DSH Tavern agent plugin
 
-Shared agent skills for this repository: the `dsh-tavern` CLI, Tavern plugin and stage-mod authoring, and contribute workflows. Claude Code and Codex both install the same skill tree under `skills/`.
+Shared agent skills for this repository: the `dsh-tavern` CLI, scoped card workbench setup (`dsh-tavern card workspace init` / `card mcp`), Tavern plugin and stage-mod authoring, and contribute workflows. Claude Code, Codex, and AGY all install the same skill tree under `skills/`.
 
-This plugin does not ship an MCP server. DSH provides MCP client/manager packages at runtime; agents should use the documented CLI and public Tavern APIs instead.
+This plugin does not launch a global MCP server by itself; when you want DSH Tavern's card authoring skills and `tavern_*` MCP tools in a dedicated folder, run `dsh-tavern card workspace init <dir>` (or ask your agent to initialize the card workbench).
 
 ## Install
 

@@ -93,7 +93,7 @@ function useFold(key, initialOpen) {
 // flipped and then clamped so they never leave the viewport or, inside a modal, its content area (the
 // left nav would clip them otherwise). Pure; tests/fork-bubble-modes.test.mjs.
 // anchor { left, top, right, bottom }, size { width, height } (natural), viewport { width, height },
-// options { bounds { left, right }, gap, margin, minWidth, align } → { left, top, width, maxHeight, up }.
+// options { bounds { left, right }, gap, margin, minWidth, align, prefer } → { left, top, width, maxHeight, up }.
 function floatingPanelPlace(anchor, size, viewport, options) {
     const o = options || {};
     const gap = o.gap == null ? 6 : o.gap, margin = o.margin == null ? 8 : o.margin;
@@ -110,7 +110,8 @@ function floatingPanelPlace(anchor, size, viewport, options) {
     if (left < lo || left + width > hi) { const flipped = o.align === "end" ? start : end; if (flipped >= lo && flipped + width <= hi) left = flipped; }
     left = Math.min(Math.max(left, lo), hi - width);
     const below = viewport.height - margin - (anchor.bottom + gap), above = anchor.top - gap - margin;
-    const up = size.height > below && above > below;
+    // prefer "up": above whenever it fits (or has more room), so a tip never covers the buttons below its trigger.
+    const up = o.prefer === "up" ? size.height <= above || above > below : size.height > below && above > below;
     const maxHeight = Math.max(0, up ? above : below);
     const height = Math.min(size.height || 0, maxHeight);
     return { left: Math.round(left), top: Math.round(up ? anchor.top - gap - height : anchor.bottom + gap), width: Math.round(width), maxHeight: Math.floor(maxHeight), up };
@@ -122,7 +123,7 @@ function floatingPanelPlace(anchor, size, viewport, options) {
 // props: anchor, className, style, align, minWidth, gap, popRef, children, and any DOM attributes.
 function FloatingPanel(props) {
     const h = React.createElement;
-    const { anchor, className, style, align, minWidth, gap, popRef, children, ...rest } = props;
+    const { anchor, className, style, align, minWidth, gap, prefer, popRef, children, ...rest } = props;
     const node = React.useRef(null);
     const useLayout = React.useLayoutEffect || React.useEffect;
     function place() {
@@ -134,7 +135,7 @@ function FloatingPanel(props) {
         const natural = menu.getBoundingClientRect();
         const area = trigger.closest ? trigger.closest(".fork-modal-body") : null;
         const at = floatingPanelPlace(trigger.getBoundingClientRect(), { width: Math.ceil(natural.width), height: Math.ceil(natural.height) },
-            { width: window.innerWidth, height: window.innerHeight }, { bounds: area ? area.getBoundingClientRect() : null, align, minWidth, gap });
+            { width: window.innerWidth, height: window.innerHeight }, { bounds: area ? area.getBoundingClientRect() : null, align, minWidth, gap, prefer });
         Object.assign(menu.style, { left: at.left + "px", top: at.top + "px", width: at.width + "px", maxHeight: at.maxHeight + "px" });
         menu.setAttribute("data-placed", at.up ? "up" : "down");
         menu.scrollTop = scrolled;
@@ -157,7 +158,7 @@ function FloatingPanel(props) {
 // `interactive` lets the text hold links (a licence page) — the body takes the
 // pointer and stays while the pointer crosses to it, Tab from「?」enters it and leaves it again, Esc closes it first.
 // `face` replaces the「?」with a visible label of its own (a badge such as「主书」) whose meaning the text explains;
-// `faceClassName` styles it.
+// `faceClassName` styles it. `prefer: "up"` opens it above the trigger when it fits (a tip over the last row must not cover the buttons below).
 function HelpTip(props) {
     const h = React.createElement;
     const id = React.useId();
@@ -195,6 +196,6 @@ function HelpTip(props) {
             onFocus: event => { if (!quiet.current && keyboard(event.target)) setOpen(true); },
             onBlur: interactive ? undefined : close }, props.face || "?"),
         h("span", { id: id, className: "fork-help-tip-text", inert: interactive || undefined }, props.children),
-        open ? h(FloatingPanel, { anchor: button, popRef: pop, className: "fork-help-tip-body" + (interactive ? " is-interactive" : ""), gap: 6,
+        open ? h(FloatingPanel, { anchor: button, popRef: pop, className: "fork-help-tip-body" + (interactive ? " is-interactive" : ""), gap: 6, prefer: props.prefer,
             ...(interactive ? { role: "group", "aria-label": props.label || (globalThis.__dshTavernT?.("common.26670dda") ?? "说明") } : { role: "tooltip", "aria-hidden": true }) }, props.children) : null);
 }

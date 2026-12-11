@@ -441,9 +441,22 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
     if (workspace === undefined && !allowMissing) throw Object.assign(new Error('人物卡不存在: ' + cardPath), { code: 'TAVERN_NOT_FOUND' })
     return workspace
   }
+  // The export sheet's rows. `available`: whether this machine has the pack (the card's carried store, or the asset
+  // library for a bound one); a missing one cannot go along, and leaving it out drops it from the exported card. null when
+  // the asset library is not loaded, so it cannot be told (the export then says the library is not ready).
   async function listCardExportPacks(input) {
     const cardPath = normalizeResourcePath(input, 'card')
-    return cardExportPacks(await exportWorkspace(cardPath), await castAssets.read(cardPath)).packs
+    const { packs, carried } = cardExportPacks(await exportWorkspace(cardPath), await castAssets.read(cardPath))
+    const bound = packs.some(pack => !carried.has(pack.id))
+    if (bound) await prepareCardAssets?.()
+    const library = bound ? assetLibrary() : undefined
+    // a pack that is there but unreadable is a row of its own in the list: it is on this machine (its export says what is wrong).
+    const installed = library && new Set((await library.listPackSummaries()).map(row => row.packId))
+    return await Promise.all(packs.map(async pack => {
+      const ref = carried.get(pack.id)
+      const available = ref ? !!await assetPacks.readPack(ref.id, ref.contentHash) : installed ? installed.has(pack.id) : null
+      return { ...pack, available }
+    }))
   }
   // 发布记录: what each DSH card export of a card held, kept on this machine only (never in an archive), so a later
   // export can be an update package on top of it. A release is {id, version, exportedAt, compressed, size, source
@@ -531,7 +544,9 @@ export function createCardFiles({ cardPreparation, fileResources, castAssets, as
   // The card as a DSH card (.dshcard, Wiki「设计：dsh-card-format」): card.json and dsh.json, the cover, the card's own
   // material, its plugins and start defaults, and the packs that go with it under assets/<pack id>/ — by default every pack
   // the card binds (and the packs it came with); `packIds` chooses, or `omitPackIds` unchecks packs in the sheet.
-  // A pack omitted by the sheet loses its binding; an explicit packIds selection retains dependencies unless scoped.
+  // A pack left out loses its binding in the exported card (its 玩法设置 pack too): only `dependencyPackIds` (a release
+  // scope) names left-out packs the card still declares. An explicit `packIds` takes the card's 玩法设置 pack along.
+  // `preserveBindings` (a private copy) keeps every binding.
   // `excludeFigures` leaves out figures and the media only they use.
   // Packs can be large, so the archive is written to a spool file under exportRoot and streamed; `onProgress` hears it
   // being written (dsh-card-export.js writeDshCard). `books` chooses the bound world books, in every format.

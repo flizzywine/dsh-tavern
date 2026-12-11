@@ -1,6 +1,6 @@
 ---
 name: dsh-tavern-cli
-description: "Operate the dsh-tavern CLI: install or switch hosts (cli/desktop/next/android), start/stop/restart/status/open, update, chat list/export, completion and man. Use when installing Tavern, diagnosing a running service, exporting offline chat logs, or answering CLI/env questions."
+description: "Operate the dsh-tavern CLI: install or switch hosts (cli/desktop/next/android), start/stop/restart/status/open, update, chat list/export, card mcp/workspace init, completion and man. Use when installing Tavern, diagnosing a running service, exporting offline chat logs, exposing the card workbench via MCP, or answering CLI/env questions."
 ---
 
 # dsh-tavern CLI
@@ -50,6 +50,17 @@ dsh-tavern chat export <chatId|sessionId> [--out file.md] [--json]
 ```
 
 Optional `--data-root` / `--dsh-home` override the host data directory.
+
+## Card workbench MCP
+
+Expose DSH Tavern's card workbench tools (`tavern_*`) over stdio MCP, or initialize a directory-scoped workspace for AGY and Codex without global installation:
+
+```sh
+dsh-tavern card workspace init [dir] [--data-dir <dir>] [--force]
+dsh-tavern card mcp [--data-dir <dir>] [--card <cards/...>]
+```
+
+Default `--data-dir` uses the local DSH Tavern data directory so edited cards are immediately available in Tavern.
 
 ## Environment
 

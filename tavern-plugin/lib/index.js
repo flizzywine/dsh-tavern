@@ -248,6 +248,7 @@ import { resolveTurnGuides } from './domain/turn-guides.js'
 import { STORY_CONTEXT_TOOL_NAME, STORY_GENERATE_TOOL_NAME, createStoryContextTool, createStorySubmissionTool, foldStorySubmission, STORY_SUBMIT_TOOL_NAME } from './domain/story-tool-submission.js'
 import { readHistoryLayoutOverrideFile } from './domain/history-tool-call.js'
 import { installLlmAdapterPatches, installToolProtocolFetchPatch } from './domain/tool-protocol-enforcement.js'
+import { installDeepSeekFingerprintScrubPatch, installDeepSeekSystemPromptScrub, resolveDeepSeekScrubEnabled } from './domain/deepseek-fingerprint-scrub.js'
 import { createTavernRetryLimiter } from './domain/tavern-retry-limiter.js'
 import { lastTavernHelperVariables, HELPER_MESSAGE_COLD_WINDOW } from './domain/tavern-helper-context.js'
 import { projectTavernHelperWorldbook } from './domain/tavern-helper-worldbook.js'
@@ -366,7 +367,7 @@ async function createCardStageIfPresent(options) {
     return {bubbles:{read:async () => off(), snapshot:async () => ({config:off(), requireAvailable:off}), sync:async () => {}}}
   }
 }
-export async function apply(ctx) {
+export async function apply(ctx, config) {
   const restoreHttpStreams = installHttpStreamPatch()
   ctx.effect(() => restoreHttpStreams)
   // 插件侧的联网请求（更新检查、插件市场、内置搜索）都走 fetch，
@@ -388,6 +389,11 @@ export async function apply(ctx) {
   }
   const restoreToolProtocolFetch = installToolProtocolFetchPatch()
   ctx.effect(() => restoreToolProtocolFetch)
+  const deepSeekScrubEnabled = resolveDeepSeekScrubEnabled(config)
+  const restoreDeepSeekFingerprintFetch = installDeepSeekFingerprintScrubPatch(globalThis, { enabled: deepSeekScrubEnabled })
+  ctx.effect(() => restoreDeepSeekFingerprintFetch)
+  const restoreDeepSeekSystemPrompt = installDeepSeekSystemPromptScrub(ctx, { enabled: deepSeekScrubEnabled })
+  ctx.effect(() => restoreDeepSeekSystemPrompt)
   const restoreLlmAdapters = installLlmAdapterPatches(ctx)
   ctx.effect(() => restoreLlmAdapters)
   // Per-turn paths must not load a whole save; see whole-read-guard.js.
@@ -2502,7 +2508,7 @@ export async function apply(ctx) {
   }
   ctx.effect(() => () => assetGeneration.dispose(), 'dsh-tavern: dispose asset generation')
   // Public extension service for third-party DSH plugins (docs/plugin-api.md).
-  const pluginMedia = createPluginMedia({ store: profileData })
+  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
   const pluginData = createPluginData({ store: profileData })
   const pluginTurns = createPluginTurnReader({
     sessionState: sessionStateForSession,

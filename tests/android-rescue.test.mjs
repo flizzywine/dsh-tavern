@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { createPluginMedia } from '../tavern-plugin/lib/domain/plugin-media.js'
+import { computeSceneTarget } from '../tavern-plugin/lib/domain/scene-illustration.js'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -123,7 +126,7 @@ async function seedFixture() {
   await mkdir(path.join(dataRoot, 'chats'), { recursive: true })
   await writeFile(path.join(dataRoot, 'chats', 'chat-broken1.json'), '{"id":"chat-broken1","sessionId":', 'utf8')
 
-  return { root, dshHome, dataRoot }
+  return { root, dshHome, dataRoot, goodChat }
 }
 
 test('exportRescueBundle 离线导出标准 .dshtransfer，不含敏感字段且跳过损坏项', async () => {
@@ -389,4 +392,32 @@ test('listRescueParts API 返回分组、板块与条目元数据', async () => 
   } finally {
     await rm(fixture.root, { recursive: true, force: true })
   }
+})
+
+
+test('rescue packs legacy media bytes without writing to the media directory; corruption is reported', async t => {
+  const {root,dshHome,dataRoot,goodChat} = await seedFixture()
+  t.after(() => rm(root,{recursive:true,force:true}))
+  const media = createPluginMedia({dataRoot,store:createProfileDataStore({dataRoot})})
+  const relative = media.pathFor(goodChat.id), file = path.join(dataRoot,relative)
+  const bytes = Buffer.from('test-image')
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const object = path.join(dshHome,'attachments','v1','objects',hash.slice(0,2),hash)
+  await mkdir(path.dirname(object),{recursive:true})
+  await writeFile(object,bytes)
+  await mkdir(path.dirname(file),{recursive:true})
+  const item = {id:'saved',owner:'art',turn:1,key:computeSceneTarget(goodChat,1).key,attachment:{attachmentId:'sha256:'+hash,mediaType:'image/png'}}
+  const json = JSON.stringify({version:1,issued:{},items:[item]})
+  await writeFile(file,json)
+  const rescue = () => exportRescueBundle({ dshHome,sourceRoot:REPO_ROOT,outFile:path.join(root,'test.dshtransfer'),selection:{chats:[goodChat.id]} })
+  await rescue()
+  const bundle = readTransferBundle(await readFile(path.join(root,'test.dshtransfer')))
+  const entry = bundle.manifest.parts.find(p=>p.kind==='chats').items[0].entry
+  const {plugins} = readGameSave(bundle.files.get(entry))
+  assert.deepEqual(plugins.media.items,[item])
+  assert.deepEqual(plugins.attachments[0].data,bytes)
+  assert.deepEqual(await readdir(path.dirname(file)),[path.basename(file)])
+  assert.equal(await readFile(file,'utf8'),json)
+  await writeFile(file,'{')
+  await assert.rejects(rescue(),/失败/)
 })
