@@ -203,8 +203,7 @@ export async function createRescueTransferCatalog(options = {}) {
     if (existing === undefined) return undefined
     if (cardPreparation.isWorkspace(existing)) return existing
     // 救援模式只读不写回：在内存中临时迁移为 workspace 形态。
-    const payload = await fileResources.originalCardPayload(normalized).catch(() => null)
-    return cardPreparation.migrate({ working: existing, payload })
+    return cardPreparation.migrate({ working: existing, payload: null })
   }
 
   async function readCard(cardPath) {

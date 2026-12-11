@@ -166,7 +166,7 @@ export function createCardHandlers(deps) {
       const data = Buffer.from(str(args && args.image), 'base64')
       if (!data.length) throw new Error('没有收到图片')
       if (data.length > MAX_COVER_BYTES) throw new Error('图片超过 30 MB，请换一张小一点的图')
-      await fileResources.setCardCover(cardPath, await coverImageAsPng(data), async () => (await deps.presentCardText(cardPath)).text)
+      await fileResources.setCardCover(cardPath, await coverImageAsPng(data))
       return { path: cardPath }
     },
     async discardCardUpload(args) {

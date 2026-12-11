@@ -222,9 +222,9 @@ test('成就封面在独立编码进程生成 WebP、拒绝坏图，且不在宿
   await files.writeWorking(validCard, '{"name":"大图封面"}')
   await files.writeWorking(brokenCard, '{"name":"坏图封面"}')
   const bigPng = await sharp({ create: { width: 960, height: 1440, channels: 3, background: '#5279aa' } }).png().toBuffer()
-  await files.setCardCover(validCard, bigPng, () => '{"name":"大图封面"}')
-  await files.setCardCover(brokenCard, bigPng, () => '{"name":"坏图封面"}')
-  await writeFile(join(dataRoot, 'originals', 'cards', '坏图封面.png'), Buffer.from('\x89PNG\r\n\x1a\ncorrupted-payload'))
+  await files.setCardCover(validCard, bigPng)
+  await files.setCardCover(brokenCard, bigPng)
+  await writeFile(join(dataRoot, 'card-covers', '坏图封面.png'), Buffer.from('\x89PNG\r\n\x1a\ncorrupted-payload'))
 
   const readerUrl = new URL('../tavern-plugin/lib/domain/achievement-cover.js', import.meta.url).href
   const script = `

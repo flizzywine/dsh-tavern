@@ -1357,13 +1357,12 @@ export async function apply(ctx, config) {
   async function listCards() {
     const cardPaths = await fileResources.list('card')
     const scriptBindings = await fileResources.scriptBindingsForCards(cardPaths)
-    // One listing per originals directory for the whole library; asking per card made
-    // this N listings of N entries. A failure here (e.g. a duplicated original name)
-    // falls back to the per-card read so one broken card cannot hide the library.
-    const originals = await fileResources.originalCardNames(cardPaths).catch(() => null)
+    // One listing per cover directory for the whole library; asking per card made
+    // this N listings of N entries.
+    const covers = await fileResources.cardCoverNames(cardPaths).catch(() => null)
     const cards = await Promise.all(cardPaths.map(async function (cardPath) {
       try {
-        const [card, hasImage] = await Promise.all([cardSummaries.read(cardPath), fileResources.hasCardImage(cardPath, originals)])
+        const [card, hasImage] = await Promise.all([cardSummaries.read(cardPath), fileResources.hasCardImage(cardPath, covers)])
         const scriptPath = scriptBindings[cardPath]
         return {
           path: cardPath,
@@ -1487,25 +1486,6 @@ export async function apply(ctx, config) {
         linked.cardName = cardName
         await writeChat(linked, { source: 'card-name.sync' })
       }
-    }
-  }
-  async function restoreCurrentCard(sessionId) {
-    let chat = await chatForSession(sessionId)
-    if (chat === undefined) throw new Error('当前会话没有绑定人物卡')
-    if ((chat.mode || 'story') !== 'card') throw new Error('原版恢复只能在卡片模式中使用')
-    const cardPath = str(chat.cardPath)
-    if (cardPath === '') throw new Error('空白工作台没有可恢复的正式人物卡')
-    const restored = await fileResources.restoreCard(cardPath, function (payload) {
-      return cardPreparation.create({ kind: 'import', payload: payload })
-    })
-    const restoredCard = cardPreparation.project(restored.card)
-    await bumpCardProjectionRevision(cardPath)
-    await syncCardName(cardPath, restoredCard.name)
-    return {
-      path: cardPath,
-      name: restoredCard.name,
-      originalPath: restored.originalPath,
-      backupPath: restored.backupPath
     }
   }
   // Turn a card's own plugins on or off (Wiki「设计：dsh-card-format」): they then load like user plugins, confined to this card.
@@ -5343,7 +5323,6 @@ export async function apply(ctx, config) {
       chatForSession,
       checkCard,
       readCardWorkspace,
-      restoreCurrentCard,
       str,
       tools,
       turnOrchestrator,

@@ -76,7 +76,7 @@ async function library(t, extra = {}, { onLegacyBlobWrite, withAssetLibrary = fa
   return { root, files, fileResources, castAssets, bubbleSyncs, cardPreparation, readCardWorkspace, mediaStore, assetPacks, pluginData, service }
 }
 
-test('card import transforms only the working copy; a failing plugin does not block import or leak edits', async t => {
+test('card import transforms the saved card; a failing plugin does not block import or leak edits', async t => {
   const ctx = new Context()
   t.after(() => ctx.fiber.dispose())
   const warnings = []
@@ -108,7 +108,7 @@ test('card import transforms only the working copy; a failing plugin does not bl
   fail = false
   const transformed = await importCard('transformed.json')
   assert.deepEqual((await fileResources.readCard(transformed)).raw, { ...raw, data: { ...raw.data, scenario: '新场景' } })
-  assert.equal(await readFile(fileResources.absolute(transformed, true), 'utf8'), text)
+  await assert.rejects(readFile(fileResources.absolute(transformed, true), 'utf8'), { code: 'ENOENT' })
 })
 
 test('DSHCARD carries the card’s script and style texts and restores bindings without changing global defaults', async t => {
@@ -666,79 +666,32 @@ test('撤回 puts the card and the packs it replaced back; only the latest updat
 
 
 
-// 更新人物卡 keeps what the player changed on the card (here its DSH settings); the rest follows the new file.
-test('an update keeps the stage settings the player changed and takes what the new file adds', async t => {
+// Single-copy card update: takes the incoming card and keeps local extension blocks the incoming file omits.
+test('an update takes the incoming card and keeps local extension blocks the new file omits', async t => {
   const { files, fileResources, cardPreparation, readCardWorkspace } = await library(t)
-  const [kept, dropped, added, config, fresh] = ['1', '2', '3', '4', '5'].map(n => n.repeat(8) + '-' + n.repeat(4) + '-4' + n.repeat(3) + '-8' + n.repeat(3) + '-' + n.repeat(12))
-  const card = (name, dsh) => ({ kind: 'text', name: 'card.json', text: JSON.stringify({ spec: 'chara_card_v3', data: { name, description: name, ...(dsh ? { extensions: { dsh_tavern: dsh } } : {}) } }) })
-  const authored = { schemaVersion: 1, assetBindings: { boundPackIds: [kept, dropped] }, speakers: ['作者第一版'],
-    stage: { enabled: true, widgets: true, switches: { autoCast: 'on', voice: 'on' } }, modSystem: { version: 2, mods: { 'dsh.timer': 'on' }, packs: {}, config: {} } }
-  const imported = await files.importCard(card('第一版', authored))
-  // The player's own settings: a skin, a switch, a mod, a pack taken out, a pack and a mod config pack added.
+  const [kept, config] = ['1', '4'].map(n => n.repeat(8) + '-' + n.repeat(4) + '-4' + n.repeat(3) + '-8' + n.repeat(3) + '-' + n.repeat(12))
+  const card = (name, extra = {}) => ({ kind: 'text', name: 'card.json', text: JSON.stringify({ spec: 'chara_card_v3', data: { name, description: name, ...extra } }) })
+  const imported = await files.importCard(card('第一版', {
+    extensions: {
+      regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '旧页面' }],
+      local_block: { kept: true }
+    }
+  }))
   const workspace = await readCardWorkspace(imported.path)
-  const own = { ...structuredClone(authored), assetBindings: { boundPackIds: [kept, added, config] }, modConfigPackId: config,
-    stage: { enabled: true, widgets: true, defaultSkin: 'crt', switches: { autoCast: 'off', voice: 'on' } }, modSystem: { version: 2, mods: { 'dsh.timer': 'on', 'dsh.dice': 'off' }, packs: {}, config: {} } }
+  const own = { schemaVersion: 1, assetBindings: { boundPackIds: [kept, config] }, modConfigPackId: config,
+    stage: { enabled: true, widgets: true, defaultSkin: 'crt' } }
   await fileResources.writeWorking(imported.path, JSON.stringify(cardPreparation.update({ kind: 'card', card: workspace, patch: {}, rawOperations: [{ op: 'set', path: '/data/extensions/dsh_tavern', value: own }] }).card))
-  const settings = async () => (await fileResources.readCard(imported.path)).raw.data.extensions?.dsh_tavern
-  const sorted = value => JSON.parse(JSON.stringify(value, (key, item) => item && typeof item === 'object' && !Array.isArray(item) ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a.localeCompare(b))) : item))
 
-  // The new file's author changed what the player left alone and added fields; the player's changes win where both did.
-  await files.replaceCard(imported.path, { payload: card('第二版', { schemaVersion: 1, assetBindings: { boundPackIds: [kept, dropped, fresh] }, speakers: ['作者第三版'], openings: { scenes: {} },
-    stage: { enabled: true, widgets: false, switches: { autoCast: 'on', voice: 'off', autoChoices: 'on' } }, modSystem: { version: 2, mods: { 'dsh.timer': 'off', 'dsh.phone': 'on' }, packs: {}, config: {} } }) })
-  assert.deepEqual(sorted(await settings()), sorted({ schemaVersion: 1, assetBindings: { boundPackIds: [kept, fresh, added, config] }, modConfigPackId: config, speakers: ['作者第三版'], openings: { scenes: {} },
-    stage: { enabled: true, widgets: false, defaultSkin: 'crt', switches: { autoCast: 'off', voice: 'off', autoChoices: 'on' } }, modSystem: { version: 2, mods: { 'dsh.timer': 'off', 'dsh.dice': 'off', 'dsh.phone': 'on' }, packs: {}, config: {} } }))
-  const before = sorted(await settings())
-
-  // A new version with no DSH settings at all (a card updating itself from its author's site): every setting stays.
-  await files.replaceCard(imported.path, { payload: card('第三版') })
-  assert.equal((await fileResources.readCard(imported.path)).raw.data.name, '第三版')
-  assert.deepEqual(sorted(await settings()), before)
-})
-
-// The same rule for the card's own content: an adaptation (a disabled regex, a removed script, an edited entry, an added
-// greeting) survives the author's next version, and what the author changed elsewhere comes in.
-test('an update keeps the player\'s edits to the card content and takes the author\'s other changes', async t => {
-  const { files, fileResources, cardPreparation, readCardWorkspace } = await library(t)
-  const entry = (id, content, more = {}) => ({ id, keys: ['k' + id], content, enabled: true, insertion_order: 100, ...more })
-  const regex = (id, find, more = {}) => ({ id, scriptName: id, findRegex: find, replaceString: '', disabled: false, ...more })
-  const card = data => ({ kind: 'text', name: 'card.json', text: JSON.stringify({ spec: 'chara_card_v3', data: { name: '卡', ...data } }) })
-  const first = { description: '第一版', alternate_greetings: ['开场一', '开场二'], character_book: { entries: [entry(0, '规则'), entry(1, '默认主角')] },
-    extensions: { regex_scripts: [regex('bubble', '<b>'), regex('choices', '<c>')], tavern_helper: { scripts: [{ id: 'beautify', name: '美化', content: 'v1' }, { id: 'workshop', name: '工坊', content: 'v1' }] } } }
-  const imported = await files.importCard(card(first))
-  // The adaptation: the default player entry off, a new entry, a regex off, a script removed, a greeting added.
-  const workspace = await readCardWorkspace(imported.path)
-  const adapted = cardPreparation.update({ kind: 'card', card: workspace,
-    patch: { alternate_greetings: ['开场一', '开场二<initvar>', '本机开场'], character_book: { entries: [entry(0, '规则'), entry(1, '默认主角', { enabled: false }), entry(2, '本机条目')] } },
-    rawOperations: [{ op: 'set', path: '/data/extensions/regex_scripts', value: [regex('bubble', '<b>', { disabled: true }), regex('choices', '<c>')] },
-      { op: 'set', path: '/data/extensions/tavern_helper', value: { scripts: [{ id: 'workshop', name: '工坊', content: 'v1' }] } }] }).card
-  await fileResources.writeWorking(imported.path, JSON.stringify(adapted))
-
-  // The author's next version: a new description, entry 0 and the removed script rewritten, a new entry (taking
-  // number 2 too), a regex, a greeting.
-  await files.replaceCard(imported.path, { payload: card({ description: '第二版', alternate_greetings: ['开场一 v2', '开场二 作者版', '作者开场'],
-    character_book: { entries: [entry(0, '规则 v2'), entry(1, '默认主角'), entry(2, '作者新条目')] },
-    extensions: { regex_scripts: [regex('bubble', '<b2>'), regex('choices', '<c>'), regex('status', '<s>')], tavern_helper: { scripts: [{ id: 'beautify', name: '美化', content: 'v2' }, { id: 'workshop', name: '工坊', content: 'v2' }] } } }) })
+  // A new version with updated content and no DSH settings / local_block: incoming content wins, omitted local extensions stay.
+  await files.replaceCard(imported.path, { payload: card('第二版', {
+    extensions: { regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '新页面' }] }
+  }) })
   const data = (await fileResources.readCard(imported.path)).raw.data
+  assert.equal(data.name, '第二版')
   assert.equal(data.description, '第二版')
-  // greetings by position: the author's first, the player's second (both changed it), then the player's and the author's added ones
-  assert.deepEqual(data.alternate_greetings, ['开场一 v2', '开场二<initvar>', '本机开场', '作者开场'])
-  assert.deepEqual(data.character_book.entries, [entry(0, '规则 v2'), entry(1, '默认主角', { enabled: false }), entry(2, '作者新条目'), entry(3, '本机条目', { keys: ['k2'] })])
-  assert.deepEqual(data.extensions.regex_scripts, [regex('bubble', '<b2>', { disabled: true }), regex('choices', '<c>'), regex('status', '<s>')])
-  assert.deepEqual(data.extensions.tavern_helper, { scripts: [{ id: 'workshop', name: '工坊', content: 'v2' }] })
-})
-
-// Without the original file, an update could report success while keeping every old value.
-test('an update of a card without its original file takes the new file and keeps only the blocks it lacks', async t => {
-  const { root, files, fileResources } = await library(t)
-  const card = data => ({ kind: 'text', name: 'card.json', text: JSON.stringify({ spec: 'chara_card_v3', data: { name: '卡', ...data } }) })
-  const imported = await files.importCard(card({ description: '旧简介', extensions: { regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '旧页面' }], local_block: { kept: true } } }))
-  await rm(join(root, 'originals', 'cards'), { recursive: true, force: true })
-  assert.equal(await fileResources.originalCardPayload(imported.path), null)
-  await files.replaceCard(imported.path, { payload: card({ description: '新简介', extensions: { regex_scripts: [{ id: 'page', scriptName: 'page', findRegex: '<p>', replaceString: '新页面' }] } }) })
-  const data = (await fileResources.readCard(imported.path)).raw.data
-  assert.equal(data.description, '新简介')
   assert.equal(data.extensions.regex_scripts[0].replaceString, '新页面')
   assert.deepEqual(data.extensions.local_block, { kept: true })
+  assert.deepEqual(data.extensions.dsh_tavern, own)
 })
 
 test('card replacement backs up bindings without embedding packs, even with legacy metadata', async t => {

@@ -93,13 +93,12 @@ export function registerCardReadingTools({
 
   tools.register(defineTool({
     name: 'tavern_read_card',
-    description: '在卡片工作台读取或搜索人物卡。action="field"（默认）按标准字段分段读取；action="raw" 按 JSON Pointer 读取完整工作 raw（或 source="original" 读取导入原版，覆盖正则、脚本、MVU 与未知扩展）；action="search" 在全卡标准字段、开场、内置世界书、正则和脚本里搜索文字并返回 JSON Pointer（不搜独立世界书）。',
+    description: '在卡片工作台读取或搜索人物卡。action="field"（默认）按标准字段分段读取；action="raw" 按 JSON Pointer 读取完整人物卡数据（覆盖正则、脚本、MVU 与未知扩展）；action="search" 在全卡标准字段、开场、内置世界书、正则和脚本里搜索文字并返回 JSON Pointer（不搜独立世界书）。',
     parameters: {
-      action: { type: 'string', enum: ['field', 'raw', 'search'], description: '操作类型；省略时按 query→search、pointer/source→raw、其余→field 自动判断' },
+      action: { type: 'string', enum: ['field', 'raw', 'search'], description: '操作类型；省略时按 query→search、pointer→raw、其余→field 自动判断' },
       path: { type: 'string', description: '可选的人物卡相对路径；省略时读取当前人物卡或尚未创建的新卡设定' },
       field: { type: 'string', enum: READABLE_CARD_FIELDS, description: 'action="field" 必填：要读取的人物卡字段' },
       pointer: { type: 'string', description: 'action="raw" 用：JSON Pointer，例如 /data/extensions/regex_scripts；省略读根节点' },
-      source: { type: 'string', enum: ['working', 'original'], description: 'action="raw" 用：默认 working，original 只读导入时的原版' },
       query: { type: 'string', description: 'action="search" 必填：要找的文字，默认字面不区分大小写' },
       regex: { type: 'boolean', description: 'action="search" 用：为 true 时把 query 当作 JavaScript 正则' },
       offset: { type: 'integer', description: 'field / raw 用的 1 起始字符位置，默认 1' },
@@ -113,7 +112,7 @@ export function registerCardReadingTools({
     async execute(args, exec) {
       const sessionId = exec && exec.agent && exec.agent.session ? exec.agent.session.id : ''
       const chat = await chatForSession(sessionId)
-      const action = str(args?.action).trim() || (args?.query !== undefined ? 'search' : (args?.pointer !== undefined || args?.source !== undefined ? 'raw' : 'field'))
+      const action = str(args?.action).trim() || (args?.query !== undefined ? 'search' : (args?.pointer !== undefined ? 'raw' : 'field'))
       if (action === 'search') {
         if (chat === undefined || (chat.mode || 'story') !== 'card') throw new Error('人物卡搜索只能在卡片工作台中使用')
         const resourcePath = str(args.path).trim() || str(chat.cardPath)
@@ -133,9 +132,7 @@ export function registerCardReadingTools({
         if (chat === undefined || (chat.mode || 'story') !== 'card') throw new Error('人物卡 raw 只能在卡片工作台中读取')
         const resourcePath = str(args.path).trim() || str(chat.cardPath)
         if (resourcePath === '') throw new Error('空白工作台还没有正式人物卡 raw')
-        const original = args.source === 'original' ? await fileResources.originalCardPayload(resourcePath) : undefined
-        if (args.source === 'original' && !original) throw new Error('这张人物卡没有保存导入原版')
-        const workspace = original ? cardPreparation.create({ kind: 'import', payload: original }) : await readCardWorkspace(resourcePath)
+        const workspace = await readCardWorkspace(resourcePath)
         if (workspace === undefined) throw new Error('人物卡资源不存在: ' + resourcePath)
         const value = cardPreparation.present({ card: workspace, as: 'raw-section', pointer: args.pointer, offset: args.offset, limit: args.limit })
         return { text: '人物卡 raw ' + (value.pointer || '/') + ' · 第 ' + value.from + '~' + value.to + ' 字 / 共 ' + value.totalChars + ' 字\n\n' + value.text }

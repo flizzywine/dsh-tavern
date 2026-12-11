@@ -1,4 +1,3 @@
-import { withCardCover } from '../../../lib/domain/card-cover.js'
 import { CARD_ID } from '../../../lib/card-storage.js'
 
 // Reservations contain identities only; the existing bundle publication writes all data.
@@ -28,7 +27,7 @@ export function createCardZipTargets({id, listCards, readWorkspace, importCard})
       const cardId = reservations.get(path)
       if (!cardId || workspace.meta.id !== cardId) throw Object.assign(new Error('Card reservation unavailable'), {code:'NOT_FOUND'})
       await assertUnused(cardId, path)
-      await importCard({name:path.slice('cards/'.length), text:JSON.stringify(workspace.raw, null, 2), ...(cover ? {kind:'png', fileB64:withCardCover(cover, workspace.raw).toString('base64')} : {})}, workspace)
+      await importCard({name:path.slice('cards/'.length), text:JSON.stringify(workspace.raw, null, 2), ...(cover ? {kind:'png', fileBytes:cover} : {})}, workspace)
       reservations.delete(path)
     }
   }
