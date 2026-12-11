@@ -808,10 +808,10 @@ function galCreateScene(host, options, own) {
             const look = tickFigureLook(entry, desc, now, dt, dofTarget);
             // the background's light at the figure's place (figure-light.cjs), or none: then the time grade colours it
             const grade = backgrounds.grade;
-            const key = shade.toFixed(3) + ":" + alpha.toFixed(3) + ":" + look.glow.toFixed(3) + ":" + look.shadow.toFixed(3) + ":" + grade.version + ":" + entry.cx.v.toFixed(2);
+            const key = shade.toFixed(3) + ":" + alpha.toFixed(3) + ":" + look.glow.toFixed(3) + ":" + look.shadow.toFixed(3) + ":" + grade.version + ":" + entry.cx.v.toFixed(2) + ":" + (desc.figureLighting === false ? "off" : "on");
             if (entry.shadeKey !== key) {
                 entry.shadeKey = key;
-                entry.light = stageViews.figureLight.at(grade.light, entry.cx.v);
+                entry.light = desc.figureLighting === false ? null : stageViews.figureLight.at(grade.light, entry.cx.v);
                 entry.appearance.setShade(galFigureMatrix(shade, alpha, look.glow, look.shadow, grade.current), entry.light);
             }
             if(renderer){

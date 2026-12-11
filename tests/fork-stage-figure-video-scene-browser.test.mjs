@@ -7,8 +7,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { stageScenePage } from './helpers/stage-pixi-scene-page.mjs'
+import { png } from './fixtures/asset-packs/pack.mjs'
 const root = new URL('../tavern-plugin/', import.meta.url)
 const VIDEO = await readFile(new URL('./fixtures/stage-video/magenta.webm', import.meta.url))
+const DARK = png([8, 8, 12])
 const ANATOMY = { figureTop: 0.02, headTop: 0.02, chin: 0.164, feet: 0.99, visibleBottom: 0.99, supportX: 0.5, posture: 'standing', crop: 'full', poseHeightRatio: 1 }
 
 // The scene page with the stage started on a stub lease serving the magenta fixture for every clip; `window.figure(...)`
@@ -22,6 +24,7 @@ async function scenePage(t) {
   await page.route('http://renderer.test/**', async route => {
     const pathname = decodeURIComponent(new URL(route.request().url()).pathname)
     if (pathname.startsWith('/api/dsh-tavern/vendor/')) return route.fulfill({ contentType: 'text/javascript', body: await readFile(new URL('lib/vendor/' + pathname.split('/vendor/')[1], root)) })
+    if (pathname === '/dark.png') return route.fulfill({ contentType: 'image/png', body: DARK })
     if (pathname.startsWith('/lease/')) return route.fulfill({ contentType: 'video/webm', body: VIDEO })
     return route.fulfill({ contentType: 'text/html', body: '<!doctype html><meta charset="utf-8"><body style="margin:0;background:#000"></body>' })
   })
@@ -50,8 +53,9 @@ async function scenePage(t) {
         figureSizing: { pack: true, version: 1, heightCm: 155, heightBasis: 'standing', source: 'iroha', sourceUrl: 'iroha', outfitKey: 'default', anatomy, assetScale: 1 } }
     }
     window.scene = stage.create(host, { quality: 'high' })
-    window.show = figure => scene.set({ visit: 1, snap: false, quality: 'high', background: null, figureScale: { version: 6, scene: 1, hMax: 155, rescales: 0 }, figures: [figure],
-      figureLayout: { cast: ['iroha'], priority: ['iroha'] }, effects: [], preload: [], camera: { shot: '', target: '' } })
+    window.darkBackground = () => ({ identity: 'dark', url: 'http://renderer.test/dark.png', scene: 'dark', transition: 'cut', timing: null })
+    window.show = (figure, fields = {}) => scene.set({ visit: 1, snap: false, quality: 'high', background: fields.background || null, figureScale: { version: 6, scene: 1, hMax: 155, rescales: 0 }, figures: [figure],
+      figureLayout: { cast: ['iroha'], priority: ['iroha'] }, effects: [], preload: [], camera: { shot: '', target: '' }, figureLighting: fields.figureLighting })
   }, ANATOMY)
   return { page, errors }
 }
@@ -109,5 +113,44 @@ test('changing to an image the shown one has a transition into plays the transit
   await page.evaluate(() => show(figure('calm', '#3b3550', { video: { outfit: 'school', image: 'calm', source: clip('idle-calm'), rect: [0, 0, 600, 1800], into: {} } })))
   await page.waitForFunction(() => figureVideos.length === 4 && !figureVideos[3].paused && figureVideos[3].currentTime > 0, null, { timeout: 30000 })
   assert.equal(await page.evaluate(() => figureVideos.length), 4, 'no transition clip')
+  assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
+})
+
+test('desc.figureLighting decides whether the background light shades the figure', { timeout: 120000 }, async t => {
+  const { page, errors } = await scenePage(t)
+  const shot = async () => (await page.locator('body canvas').screenshot({ timeout: 10000 })).toString('base64')
+  await page.evaluate(() => show(figure('static', '#00ff00', {}), { background: darkBackground() }))
+  await page.waitForFunction(() => {
+    const row = scene.debug.stats().figures[0]
+    return row?.ready && row.light && row.light.strength > 0.9
+  }, null, { timeout: 30000 })
+  const lit = await shot()
+  await page.evaluate(() => show(figure('static', '#00ff00', {}), { background: darkBackground(), figureLighting: false }))
+  await page.waitForFunction(() => {
+    const row = scene.debug.stats().figures[0]
+    return row?.ready && !row.light
+  }, null, { timeout: 30000 })
+  const plain = await shot()
+  const means = await page.evaluate(async ([lit, plain]) => {
+    const read = async base64 => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.width; canvas.height = image.height
+      const context = canvas.getContext('2d')
+      context.drawImage(image, 0, 0)
+      return context.getImageData(0, 0, image.width, image.height).data
+    }
+    const on = await read(lit), off = await read(plain)
+    let pixels = 0, onSum = 0, offSum = 0
+    for (let i = 0; i < off.length; i += 4) {
+      if (off[i] < 64 && off[i + 1] > 128 && off[i + 2] < 64) { pixels++; onSum += on[i + 1]; offSum += off[i + 1] }
+    }
+    return { pixels, lit: onSum / pixels, plain: offSum / pixels }
+  }, [lit, plain])
+  assert.ok(means.pixels > 100, `expected the green figure on the stage canvas; found ${means.pixels} green pixels`)
+  assert.ok(means.plain > 200, `expected the original figure colour; got ${means.plain.toFixed(1)}`)
+  assert.ok(means.lit < means.plain * 0.6, `expected the dark background to shade the figure; lit ${means.lit.toFixed(1)} vs plain ${means.plain.toFixed(1)}`)
   assert.deepEqual(errors.filter(text => !/favicon/.test(text)), [])
 })
