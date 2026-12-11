@@ -33,22 +33,70 @@ export const { adoptSessionEvent, KNOWN_SESSION_EVENT_TYPES, checkSessionLog } =
 
 let Session = sessionModule.Session
 let ArraySessionData = null
-if (!Session) {
+let createDetachedSessionData = null
+if (Session) {
+  if (typeof Session.createForService !== 'function') {
+    Session.createForService = (_service, id, seed, header, inheritedEventCount, projections) =>
+      Session.create(id, seed, header, inheritedEventCount, projections)
+  }
+  if (typeof Session.fromRestoreForService !== 'function') {
+    Session.fromRestoreForService = (_service, id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) =>
+      Session.fromRestore(id, events, header, inheritedEventCount, eventState, projections)
+  }
+} else {
   const storeModule = await import(resolveHostModule('@deepseek-ai/dsh-session-store').href)
-  const dataModule = await import(resolveHostModule('@deepseek-ai/dsh-session-data').href)
+  const dataUrl = resolveHostModule('@deepseek-ai/dsh-session-data')
+  const dataModule = await import(dataUrl.href)
   Session = storeModule.Session
   ArraySessionData = dataModule.ArraySessionData
+  const { ReadonlyArraySessionData, SessionDataService } = dataModule
+  const requiresService = Boolean(SessionDataService) && (
+    ArraySessionData.length >= 2
+    || Object.getPrototypeOf(ArraySessionData)?.length >= 2
+    || ReadonlyArraySessionData?.length >= 2
+    || typeof SessionDataService?.prototype?.getState === 'function'
+  )
+  let getFallbackService = () => undefined
+  if (requiresService) {
+    let Context = null
+    try {
+      const cordis = await import(resolveHostModule('@deepseek-ai/cordis').href)
+      Context = cordis.Context ?? cordis.default ?? null
+    } catch {
+      try {
+        const dataRequire = createRequire(dataUrl)
+        const cordis = await import(pathToFileURL(dataRequire.resolve('@deepseek-ai/cordis')).href)
+        Context = cordis.Context ?? cordis.default ?? null
+      } catch {}
+    }
+    let fallbackService = null
+    getFallbackService = () => {
+      if (!fallbackService && Context && SessionDataService) {
+        fallbackService = new SessionDataService(new Context())
+      }
+      return fallbackService
+    }
+  }
+  createDetachedSessionData = (log, service) => requiresService
+    ? new ArraySessionData(log, service ?? getFallbackService())
+    : new ArraySessionData(log)
+  const createFor = (service, id, seed, header, inheritedEventCount, projections) => Session.fromData(
+    createDetachedSessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot'), service),
+    projections ? { mode: 'create', projections } : { mode: 'create' },
+  )
+  const restoreFor = (service, id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
+    createDetachedSessionData(checkSessionLog(id, header, events, inheritedEventCount, eventState), service),
+    projections ? { mode: 'restore', projections } : { mode: 'restore' },
+  )
+  Session.createForService = createFor
+  Session.fromRestoreForService = restoreFor
   if (typeof Session.create !== 'function') {
-    Session.create = (id, seed, header, inheritedEventCount, projections) => Session.fromData(
-      new ArraySessionData(checkSessionLog(id, header, seed, inheritedEventCount, 'snapshot')),
-      projections ? { mode: 'create', projections } : { mode: 'create' },
-    )
+    Session.create = (id, seed, header, inheritedEventCount, projections) =>
+      createFor(undefined, id, seed, header, inheritedEventCount, projections)
   }
   if (typeof Session.fromRestore !== 'function') {
-    Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
-      new ArraySessionData(checkSessionLog(id, header, events, inheritedEventCount, eventState)),
-      projections ? { mode: 'restore', projections } : { mode: 'restore' },
-    )
+    Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) =>
+      restoreFor(undefined, id, events, header, inheritedEventCount, eventState, projections)
   }
 }
-export { Session, ArraySessionData }
+export { Session, ArraySessionData, createDetachedSessionData }

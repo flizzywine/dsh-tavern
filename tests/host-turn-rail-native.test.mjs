@@ -14,10 +14,9 @@ const native = { skip: !process.env.DSH_BOOT_MODULE }
 async function harness(t) {
   const url = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const { boot } = await import(url)
-  const Session = await loadBootSessionClass(url)
   const root = await mkdtemp(join(tmpdir(), 'tavern-turn-rail-'))
   const config = join(root, 'host.yml')
-  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: false })
+  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: true })
   const entries = [
     ...sessionEntries,
     ...['dsh-session-projection', 'dsh-session-turn-outline'].map(n => ({ id: n, url: new URL('../../' + n + '/lib/index.js', url).href })),
@@ -25,7 +24,8 @@ async function harness(t) {
   await writeFile(config, entries.map(({ id, url: entryUrl }) => `- id: ${id}\n  name: ${entryUrl}\n`).join(''))
   const ctx = await boot('tavern-turn-rail-test', config)
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
-  return { registry: ctx.sessionProjections, Session }
+  const Session = await loadBootSessionClass(url, { sessionData: ctx.sessionData })
+  return { ctx, registry: ctx.sessionProjections, Session }
 }
 
 const message = (role, text) => ({ id: String(Math.random()).slice(2), role, content: [{ type: 'text', text }], source: { kind: role === 'user' ? 'user' : 'model', provider: 'fixture', model: 'fixture' } })
@@ -53,27 +53,57 @@ function threeTurns(Session) {
 test('原生目录收录重试留下的空轮次，裁剪后只剩表面还有内容的轮次', native, async t => {
   const { registry, Session } = await harness(t)
   const session = threeTurns(Session)
-  const outline = () => registry.snapshot(session).values.turnOutline.map(entry => entry.turn)
+  const readProjections = () => registry.getProjections ? registry.getProjections(session) : registry.snapshot(session)
+  const outline = () => readProjections().values.turnOutline.map(entry => entry.turn)
   assert.deepEqual(outline(), [1, 2, 3], '原生：一条 turn/start 一个刻度')
   const dispose = installHostTurnRailFilter(registry)
   assert.deepEqual(outline(), [1, 3], '第 2 轮正文已被盖掉，跳过去没有内容')
-  assert.deepEqual(registry.cachedSnapshot(session).values.turnOutline.map(entry => entry.turn), [1, 3])
+  const checkRead = registry.getProjections ? registry.getProjections(session) : registry.cachedSnapshot(session)
+  assert.deepEqual(checkRead.values.turnOutline.map(entry => entry.turn), [1, 3])
   dispose()
   assert.deepEqual(outline(), [1, 2, 3], '卸载后回到原生目录')
 })
 
 test('变更推送也裁：新的一轮还没有正文时，它的输入已经算数', native, async t => {
-  const { registry, Session } = await harness(t)
+  const { ctx, registry, Session } = await harness(t)
   const session = threeTurns(Session)
-  session.append('turn/start', { turn: 4 })
-  session.append('user/message', { id: 'user-4', role: 'user', content: [{ type: 'text', text: '第 4 轮' }], source: { kind: 'user' }, turn: 4, step: 1 }, { surfaceOp: 'append' })
   const frames = []
+  const eventFrames = []
   const dispose = installHostTurnRailFilter(registry)
-  const off = registry.onChanged((current, key, value) => { if (key === 'turnOutline') frames.push(value.map(entry => entry.turn)) })
-  for (const event of session.snapshotEvents()) registry.drive(session, event)
-  assert.ok(frames.length > 0, '推送确实发生')
-  assert.ok(frames.at(-1).includes(4), '正在进行的第 4 轮留在目录里：' + JSON.stringify(frames.at(-1)))
-  assert.ok(frames.every(entry => !entry.includes(2)), '被盖掉的第 2 轮始终不出现：' + JSON.stringify(frames))
-  off()
-  dispose()
+  const off = registry.onChanged((current, key, value) => {
+    if (current === session && key === 'turnOutline') frames.push(value.map(entry => entry.turn))
+  })
+  const offEvent = typeof registry.onEventChanged === 'function'
+    ? registry.onEventChanged((current, changes) => {
+        if (current !== session) return
+        const outline = changes.find(change => change.key === 'turnOutline')
+        if (outline) eventFrames.push(outline.val.map(entry => entry.turn))
+      })
+    : null
+  try {
+    if (typeof registry.drive === 'function') {
+      session.append('turn/start', { turn: 4 })
+      session.append('user/message', { id: 'user-4', role: 'user', content: [{ type: 'text', text: '第 4 轮' }], source: { kind: 'user' }, turn: 4, step: 1 }, { surfaceOp: 'append' })
+      for (const event of session.snapshotEvents()) registry.drive(session, event)
+      assert.ok(frames.length > 0, '推送确实发生')
+      assert.ok(frames.at(-1).includes(4), '正在进行的第 4 轮留在目录里：' + JSON.stringify(frames.at(-1)))
+      assert.ok(frames.every(entry => !entry.includes(2)), '被盖掉的第 2 轮始终不出现：' + JSON.stringify(frames))
+    } else {
+      const detach = ctx.sessions.enter(session)
+      t.after(detach)
+      ctx.sessions.announce(session)
+      session.append('turn/start', { turn: 4 })
+      session.append('user/message', { id: 'user-4', role: 'user', content: [{ type: 'text', text: '第 4 轮' }], source: { kind: 'user' }, turn: 4, step: 1 }, { surfaceOp: 'append' })
+      assert.ok(frames.length > 0, 'onChanged 推送确实发生')
+      assert.ok(eventFrames.length > 0, 'onEventChanged 推送确实发生')
+      assert.ok(frames.at(-1).includes(4), 'onChanged: 正在进行的第 4 轮留在目录里：' + JSON.stringify(frames.at(-1)))
+      assert.ok(eventFrames.at(-1).includes(4), 'onEventChanged: 正在进行的第 4 轮留在目录里：' + JSON.stringify(eventFrames.at(-1)))
+      assert.ok(frames.every(entry => !entry.includes(2)), 'onChanged: 被盖掉的第 2 轮始终不出现：' + JSON.stringify(frames))
+      assert.ok(eventFrames.every(entry => !entry.includes(2)), 'onEventChanged: 被盖掉的第 2 轮始终不出现：' + JSON.stringify(eventFrames))
+    }
+  } finally {
+    offEvent?.()
+    off()
+    dispose()
+  }
 })

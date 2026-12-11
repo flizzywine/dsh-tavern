@@ -57,23 +57,60 @@ export async function applyHostSessionPatch() {
       const storePath = runtimeRequire.resolve('@deepseek-ai/dsh-session-store')
       const dataPath = runtimeRequire.resolve('@deepseek-ai/dsh-session-data')
       const sessionPath = runtimeRequire.resolve('@deepseek-ai/dsh-session')
-      const [{ Session }, { ArraySessionData }, { checkSessionLog }] = await Promise.all([
+      const [{ Session }, dataMod, { checkSessionLog }] = await Promise.all([
         import(pathToFileURL(storePath).href),
         import(pathToFileURL(dataPath).href),
         import(pathToFileURL(sessionPath).href),
       ])
+      const { ArraySessionData, ReadonlyArraySessionData, SessionDataService } = dataMod
       const checkLog = patch.patchedSession?.checkSessionLog ?? checkSessionLog
+      const requiresService = Boolean(SessionDataService) && (
+        ArraySessionData?.length >= 2
+        || Object.getPrototypeOf(ArraySessionData)?.length >= 2
+        || ReadonlyArraySessionData?.length >= 2
+        || typeof SessionDataService?.prototype?.getState === 'function'
+      )
+      let getFallbackService = () => undefined
+      if (requiresService) {
+        let Context = null
+        try {
+          const cordis = await import(pathToFileURL(runtimeRequire.resolve('@deepseek-ai/cordis')).href)
+          Context = cordis.Context ?? cordis.default ?? null
+        } catch {
+          try {
+            const dataRequire = createRequire(dataPath)
+            const cordis = await import(pathToFileURL(dataRequire.resolve('@deepseek-ai/cordis')).href)
+            Context = cordis.Context ?? cordis.default ?? null
+          } catch {}
+        }
+        let fallbackService = null
+        getFallbackService = () => {
+          if (!fallbackService && Context && SessionDataService) {
+            fallbackService = new SessionDataService(new Context())
+          }
+          return fallbackService
+        }
+      }
+      const makeData = (log, service) => requiresService
+        ? new ArraySessionData(log, service ?? getFallbackService())
+        : new ArraySessionData(log)
+      const createFor = (service, id, seed, header, inheritedEventCount, projections) => Session.fromData(
+        makeData(checkLog(id, header, seed, inheritedEventCount, 'snapshot'), service),
+        projections ? { mode: 'create', projections } : { mode: 'create' },
+      )
+      const restoreFor = (service, id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
+        makeData(checkLog(id, header, events, inheritedEventCount, eventState), service),
+        projections ? { mode: 'restore', projections } : { mode: 'restore' },
+      )
+      if (Session && typeof Session.createForService !== 'function') Session.createForService = createFor
+      if (Session && typeof Session.fromRestoreForService !== 'function') Session.fromRestoreForService = restoreFor
       if (Session && typeof Session.create !== 'function') {
-        Session.create = (id, seed, header, inheritedEventCount, projections) => Session.fromData(
-          new ArraySessionData(checkLog(id, header, seed, inheritedEventCount, 'snapshot')),
-          projections ? { mode: 'create', projections } : { mode: 'create' },
-        )
+        Session.create = (id, seed, header, inheritedEventCount, projections) =>
+          createFor(undefined, id, seed, header, inheritedEventCount, projections)
       }
       if (Session && typeof Session.fromRestore !== 'function') {
-        Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) => Session.fromData(
-          new ArraySessionData(checkLog(id, header, events, inheritedEventCount, eventState)),
-          projections ? { mode: 'restore', projections } : { mode: 'restore' },
-        )
+        Session.fromRestore = (id, events, header, inheritedEventCount = 0, eventState = 'snapshot', projections) =>
+          restoreFor(undefined, id, events, header, inheritedEventCount, eventState, projections)
       }
       try {
         const persistedDataPath = runtimeRequire.resolve('@deepseek-ai/dsh-session-data-persisted')
@@ -101,7 +138,7 @@ if (!globalThis[APPLIED] && !skipPatch) {
       globalThis[HOOKED] = true
       let realSessionUrl = null
       const preloadUrl = import.meta.url
-      const isSessionEntry = url => typeof url === 'string' && /\/(?:@deepseek-ai\/)?dsh-session(?:-store|-data-persisted)?\/lib\/index\.js$/.test(url)
+      const isSessionEntry = url => typeof url === 'string' && /\/(?:@deepseek-ai\/)?dsh-session(?:-store|-data(?:-persisted)?|-persistence)?\/lib\/index\.js$/.test(url)
       registerHooks({
         resolve(specifier, context, nextResolve) {
           if (specifier === FACADE_URL) return { url: FACADE_URL, shortCircuit: true }

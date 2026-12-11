@@ -13,10 +13,9 @@ const native = { skip: !process.env.DSH_BOOT_MODULE }
 async function harness(t) {
   const url = pathToFileURL(process.env.DSH_BOOT_MODULE)
   const { boot } = await import(url)
-  const Session = await loadBootSessionClass(url)
   const root = await mkdtemp(join(tmpdir(), 'tavern-meter-'))
   const config = join(root, 'host.yml')
-  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: false })
+  const sessionEntries = await resolveSessionPluginEntries(url, { includeData: true })
   const entries = [
     ...sessionEntries,
     ...['dsh-session-projection', 'dsh-token-meter'].map(n => ({ id: n, url: new URL('../../' + n + '/lib/index.js', url).href })),
@@ -24,6 +23,7 @@ async function harness(t) {
   await writeFile(config, entries.map(({ id, url: entryUrl }) => `- id: ${id}\n  name: ${entryUrl}\n`).join(''))
   const ctx = await boot('tavern-meter-test', config)
   t.after(async () => { await ctx.fiber.dispose(); await rm(root, { recursive: true, force: true }) })
+  const Session = await loadBootSessionClass(url, { sessionData: ctx.sessionData })
   return { ctx, Session }
 }
 const source = { kind: 'model', provider: 'fixture', model: 'text' }

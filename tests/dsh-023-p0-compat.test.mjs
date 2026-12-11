@@ -1305,7 +1305,7 @@ test('turn-lifecycle.js: writingPreparation (pureWriter) early return withdraws 
     name: 'tavern:runtime-preset-front', order: 20, text: '', interpolate: false,
   })
   assert.deepEqual(result.sections.find(s => s.name === 'tavern:card-system-prompt'), {
-    name: 'tavern:card-system-prompt', order: 70, text: '', interpolate: false,
+    name: 'tavern:card-system-prompt', order: 70, text: '<card_system>\n卡片系统\n</card_system>', interpolate: false,
   })
   assert.deepEqual(result.sections.find(s => s.name === 'tavern:story-tool-submission'), {
     name: 'tavern:story-tool-submission', order: 150, text: '', interpolate: false,
@@ -1493,6 +1493,8 @@ test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to l
   }
 
   // Verify StatusTabIcon (status-panel.js) resolves IconGaugeOutlineRegular -> IconGaugeOutline16 -> null.
+  const pathsMatch = statusPanelSource.match(/const TAVERN_STATUS_TAB_ICON_PATHS = [^\n]+/)
+  assert.ok(pathsMatch, 'TAVERN_STATUS_TAB_ICON_PATHS exists in status-panel.js')
   const statusFnMatch = statusPanelSource.match(/function StatusTabIcon\(props\) \{[\s\S]*?\n\}/)
   assert.ok(statusFnMatch, 'StatusTabIcon exists in status-panel.js')
   for (const [label, DshUi, expectedName] of [
@@ -1500,17 +1502,19 @@ test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to l
     ['0.2.2 Legacy16', { IconGaugeOutline16: function Gauge16() {} }, 'Gauge16'],
     ['Missing icon', {}, null],
   ]) {
+    let observedPaths = null
     const sandbox = {
       DshUi,
       React: {
         createElement: (type, props, ...children) => ({ type, props, children }),
         useSyncExternalStore: (_sub, snap) => snap(),
       },
-      useLiveTavernView: () => ({ view: { settleStatus: 'done' } }),
+      useLiveTavernView: (_id, _fallback, paths) => { observedPaths = paths; return { view: { settleStatus: 'done' } } },
       Spinner: function Spinner() {},
     }
-    vm.runInNewContext(statusFnMatch[0] + '\nglobalThis.__StatusTabIcon = StatusTabIcon;', sandbox)
+    vm.runInNewContext(`${pathsMatch[0]}\n${statusFnMatch[0]}\nglobalThis.__StatusTabIcon = StatusTabIcon;`, sandbox)
     const tree = sandbox.__StatusTabIcon({ size: 16, sessions: { list: { subscribe: () => () => {}, getSnapshot: () => ({ current: 's1' }) } } })
+    assert.deepEqual(structuredClone(observedPaths), [['settleStatus']])
     const iconChild = tree.children[0]
     if (expectedName === null) assert.equal(iconChild, null, `${label} renders null gracefully`)
     else assert.equal(iconChild.type.name, expectedName, `${label} renders ${expectedName}`)
@@ -1621,5 +1625,332 @@ test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/
       writeFileSync(join(store, 'index.mjs'), 'export const foldSurface = () => "strict-store-fold";\n')
     })
     assert.deepEqual(res, { fold: 'strict-store-fold', eligible: 'strict-session-eligible' })
+  }
+})
+
+test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3.0] patches widen bounds cleanly', () => {
+  const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
+  assert.equal(compat.belowDshVersion, '0.4.0')
+  assert.deepEqual(compat.hostLinePackages['0.3.0'], {
+    'dsh-better-sidebar': {
+      version: '0.34.0-alpha.4',
+      minDshVersion: '0.3.0-alpha.1',
+      patch: 'patches/dsh-better-sidebar@0.34.0-alpha.4.patch',
+    },
+    'dsh-web-mobile': {
+      version: '3.4.0-alpha.1',
+      minDshVersion: '0.3.0-alpha.1',
+      patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
+    },
+  })
+
+  const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url), 'utf8')
+  assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0-alpha.4 patch must use LF')
+  assert.ok(sidebarPatch.includes('diff --git a/package.json b/package.json'))
+  assert.ok(sidebarPatch.includes('+"dsh": ">=0.2.3-alpha.4 <0.4.0"') || sidebarPatch.includes('+    "dsh": ">=0.2.3-alpha.4 <0.4.0"'))
+  assert.ok(sidebarPatch.includes('"@deepseek-ai/dsh-session": ">=0.2.3-alpha.4 <0.4.0"'))
+
+  const mobilePatch = readFileSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
+  assert.equal(mobilePatch.includes('\r'), false, 'dsh-web-mobile 3.4.0-alpha.1 patch must use LF')
+  assert.ok(mobilePatch.includes('diff --git a/package.json b/package.json'))
+  assert.ok(mobilePatch.includes('"@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.4.0-0"'))
+})
+
+test('dsh-session-boot.mjs: places dsh-session-data-persisted before dsh-session-store and binds ArraySessionData(log, service) on 0.3.0+', async t => {
+  const { pathToFileURL } = await import('node:url')
+  const { resolveSessionPluginEntries, loadBootSessionClass, createBootSessionData } = await import('./fixtures/dsh-session-boot.mjs')
+
+  const dir = mkdtempSync(join(tmpdir(), 'p0-boot-030-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const nm = join(dir, 'node_modules', '@deepseek-ai')
+  const bootDir = join(nm, 'dsh-app-boot', 'lib')
+  const cordisDir = join(nm, 'cordis', 'lib')
+  const sessDir = join(nm, 'dsh-session', 'lib')
+  const storeDir = join(nm, 'dsh-session-store', 'lib')
+  const dataDir = join(nm, 'dsh-session-data', 'lib')
+  const persistedDir = join(nm, 'dsh-session-data-persisted', 'lib')
+  for (const d of [bootDir, cordisDir, sessDir, storeDir, dataDir, persistedDir]) mkdirSync(d, { recursive: true })
+  for (const [pkgDir, name] of [
+    [join(nm, 'dsh-app-boot'), '@deepseek-ai/dsh-app-boot'],
+    [join(nm, 'cordis'), '@deepseek-ai/cordis'],
+    [join(nm, 'dsh-session'), '@deepseek-ai/dsh-session'],
+    [join(nm, 'dsh-session-store'), '@deepseek-ai/dsh-session-store'],
+    [join(nm, 'dsh-session-data'), '@deepseek-ai/dsh-session-data'],
+    [join(nm, 'dsh-session-data-persisted'), '@deepseek-ai/dsh-session-data-persisted'],
+  ]) {
+    writeFileSync(join(pkgDir, 'package.json'), JSON.stringify({ name, type: 'module', exports: { '.': './lib/index.js' } }))
+  }
+  const bootFile = join(bootDir, 'index.js')
+  writeFileSync(bootFile, 'export function boot() {}\n')
+  writeFileSync(join(cordisDir, 'index.js'), 'export class Context { constructor() { this.isMockContext = true } }\n')
+  writeFileSync(join(sessDir, 'index.js'), 'export const checkSessionLog = (id, header, events = [], inheritedEventCount = 0) => ({ header: header || { id, version: 4 }, events: [...events], inheritedEventCount })\n')
+  writeFileSync(join(dataDir, 'index.js'), [
+    'export class SessionDataService { constructor(ctx) { this.ctx = ctx } getState() {} }',
+    'export class ReadonlyArraySessionData { constructor(log, service) { this.header = log.header; this.events = log.events; this.service = service } }',
+    'export class ArraySessionData extends ReadonlyArraySessionData { get writable() { return true } }',
+  ].join('\n'))
+  writeFileSync(join(storeDir, 'index.js'), 'export class Session { static fromData(data, opts) { return { data, opts } } }\n')
+  writeFileSync(join(persistedDir, 'index.js'), 'export default class Persisted {}\n')
+
+  const entries = await resolveSessionPluginEntries(pathToFileURL(bootFile))
+  assert.deepEqual(entries.map(e => e.id), ['dsh-session-data-persisted', 'dsh-session-store'])
+
+  const DefaultSession = await loadBootSessionClass(pathToFileURL(bootFile))
+  const fallbackCreated = DefaultSession.create('s-fallback')
+  assert.equal(fallbackCreated.data.service.ctx.isMockContext, true)
+
+  const liveService = { isLiveService: true }
+  const BoundSession = await loadBootSessionClass(pathToFileURL(bootFile), { sessionData: liveService })
+  const liveCreated = BoundSession.create('s-live')
+  assert.equal(liveCreated.data.service, liveService)
+  const restored = BoundSession.fromRestore('s-restored', [])
+  assert.equal(restored.data.service, liveService)
+  const explicitData = await createBootSessionData(pathToFileURL(bootFile), { header: { id: 'x' }, events: [] }, liveService)
+  assert.equal(explicitData.service, liveService)
+})
+
+test('host-turn-rail: 0.3.0+ viewCells, getProjections, onChanged, and onEventChanged trim turnOutline and restore cleanly', async () => {
+  const { installHostTurnRailFilter } = await import('../tavern-plugin/lib/domain/host-turn-rail.js')
+  const events = [
+    { seq: 0, type: 'turn/start', data: { turn: 1 } },
+    { seq: 1, type: 'assistant/message', data: { turn: 1, content: [{ type: 'text', text: 'first' }] } },
+    { seq: 2, type: 'turn/start', data: { turn: 2 } },
+    { seq: 3, type: 'user/message', data: { content: [] } },
+    { seq: 4, type: 'turn/start', data: { turn: 3 } },
+    { seq: 5, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'third' }] } },
+  ]
+  const session = {
+    surface: { nodes: [1, 3, 5] },
+    eventAt: seq => events[seq],
+  }
+  const rawOutline = [
+    { turn: 1, seq: 0, preview: 'first' },
+    { turn: 2, seq: 2, preview: 'empty-retry' },
+    { turn: 3, seq: 4, preview: 'third' },
+  ]
+  const rawRegistry = {
+    viewCells: new Map(),
+    listeners: new Set(),
+    eventListeners: new Set(),
+    getProjections: subject => subject === session
+      ? { values: { turnOutline: rawOutline, otherKey: 'keep' } }
+      : { values: { turnOutline: rawOutline } },
+    onChanged(listener) {
+      this.listeners.add(listener)
+      return () => this.listeners.delete(listener)
+    },
+    onEventChanged(listener) {
+      this.eventListeners.add(listener)
+      return () => this.eventListeners.delete(listener)
+    },
+  }
+  const preEvents = []
+  const preExisting = (subject, changes, seq) => preEvents.push({ subject, changes, seq })
+  rawRegistry.onEventChanged(preExisting)
+
+  const proxy = new Proxy(rawRegistry, {
+    get(target, prop) {
+      if (prop === Symbol.for('cordis.original')) return target
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+  const dispose = installHostTurnRailFilter(proxy)
+
+  assert.deepEqual(
+    rawRegistry.getProjections(session).values,
+    { turnOutline: [rawOutline[0], rawOutline[2]], otherKey: 'keep' },
+  )
+  assert.deepEqual(
+    rawRegistry.getProjections({ id: 'non-session' }).values.turnOutline,
+    rawOutline,
+  )
+
+  const changedValues = []
+  const offChanged = rawRegistry.onChanged((_s, key, val) => changedValues.push({ key, val }))
+  const subEvents = []
+  const offSub = rawRegistry.onEventChanged((subject, changes, seq) => subEvents.push({ subject, changes, seq }))
+
+  for (const l of rawRegistry.listeners) l(session, 'turnOutline', rawOutline, 5)
+  for (const l of rawRegistry.listeners) l(session, 'otherKey', rawOutline, 5)
+  assert.deepEqual(changedValues, [
+    { key: 'turnOutline', val: [rawOutline[0], rawOutline[2]] },
+    { key: 'otherKey', val: rawOutline },
+  ])
+
+  const payload = [{ key: 'otherKey', val: 'untouched' }, { key: 'turnOutline', val: rawOutline }]
+  for (const l of rawRegistry.eventListeners) l(session, payload, 5)
+  assert.deepEqual(preEvents, [{
+    subject: session,
+    changes: [{ key: 'otherKey', val: 'untouched' }, { key: 'turnOutline', val: [rawOutline[0], rawOutline[2]] }],
+    seq: 5,
+  }])
+  assert.deepEqual(subEvents, preEvents)
+
+  offChanged()
+  offSub()
+  assert.equal(rawRegistry.listeners.size, 0)
+  assert.equal(rawRegistry.eventListeners.size, 1)
+
+  dispose()
+  assert.equal(rawRegistry.eventListeners.has(preExisting), true)
+  assert.deepEqual(rawRegistry.getProjections(session).values.turnOutline, rawOutline)
+  preEvents.length = 0
+  for (const l of rawRegistry.eventListeners) l(session, payload, 6)
+  assert.deepEqual(preEvents, [{ subject: session, changes: payload, seq: 6 }])
+})
+
+test('host-projection-replay: 0.3.0+ SessionStateRegistry optimizes cold/checkpoint folds without mutating live apply', async () => {
+  const { installHostProjectionReplay } = await import('../tavern-plugin/lib/domain/host-projection-replay.js')
+  const cbSeenLens = []
+  const cbOrigApply = (state, event) => {
+    cbSeenLens.push(state.nodes.length)
+    if (!['system/message', 'user/message', 'assistant/message', 'tool/result'].includes(event.type)) return state
+    const tokenBase = event.data?.tokens ?? 10
+    const nextNode = { seq: event.seq, heuristicTokens: tokenBase, system: event.type === 'system/message' }
+    const lastSystem = [...state.nodes, nextNode].findLast(n => n.system && n.heuristicTokens > 0)
+    return {
+      nodes: [...state.nodes, nextNode],
+      breakdown: {
+        systemTokens: lastSystem?.heuristicTokens ?? 0,
+        totalNodes: (state.breakdown?.totalNodes ?? 0) + 1,
+        totalTokens: (state.breakdown?.totalTokens ?? 0) + tokenBase,
+      },
+    }
+  }
+  const cbDef = {
+    key: 'contextBreakdown',
+    stateVersion: 7,
+    init: () => ({ nodes: [], breakdown: { systemTokens: 0, totalNodes: 0, totalTokens: 0 } }),
+    apply: cbOrigApply,
+  }
+  const toSeenLens = []
+  const toOrigApply = (state, event) => {
+    toSeenLens.push(state.turns.length)
+    if (event.type === 'turn/start') {
+      return { turns: [...state.turns, { turn: event.data.turn, seq: event.seq, preview: '' }] }
+    }
+    if (event.type === 'user/message' && state.turns.length) {
+      const next = state.turns.slice()
+      next[next.length - 1] = { ...next.at(-1), preview: event.data.text }
+      return { turns: next }
+    }
+    return state
+  }
+  const toDef = {
+    key: 'turnOutline',
+    stateVersion: 2,
+    init: () => ({ turns: [] }),
+    apply: toOrigApply,
+  }
+
+  class BaseStates {
+    entries = new Map([['contextBreakdown', { def: cbDef }], ['turnOutline', { def: toDef }]])
+    buildCell(def, data) {
+      let state = def.init(data.header, 0)
+      for (const ev of data.events) state = def.apply(state, ev)
+      return { state, observedSeq: (data.events.at(-1)?.seq ?? -1) }
+    }
+    restoreFromCheckpoint(data, rows) {
+      const out = new Map()
+      for (const entry of this.entries.values()) {
+        const row = rows.get(entry.def.key)
+        const cell = { state: structuredClone(row.state), observedSeq: row.seq }
+        this.advanceCell(entry.def, cell, data, data.events.at(-1)?.seq ?? -1)
+        out.set(entry.def.key, cell)
+      }
+      return out
+    }
+    advanceCell(def, cell, view, throughSeq) {
+      for (let seq = cell.observedSeq + 1; seq <= throughSeq; seq++) {
+        cell.state = def.apply(cell.state, view.events[seq])
+        cell.observedSeq = seq
+      }
+      return cell
+    }
+  }
+
+  const states = new BaseStates()
+  const events = [
+    { seq: 0, type: 'system/message', surfaceOp: 'append', data: { tokens: 12 } },
+    { seq: 1, type: 'turn/start', surfaceOp: 'append', data: { turn: 1 } },
+    { seq: 2, type: 'user/message', surfaceOp: 'append', data: { text: 'hello' } },
+    { seq: 3, type: 'assistant/message', surfaceOp: 'append', data: { tokens: 20 } },
+    { seq: 4, type: 'turn/start', surfaceOp: 'append', data: { turn: 2 } },
+    { seq: 5, type: 'user/message', surfaceOp: 'append', data: { text: 'world' } },
+  ]
+  const data = { header: { id: 's-state' }, events }
+  const cbAppendLens = []
+  const cbWrappedTrack = (state, event) => {
+    if (['system/message', 'user/message', 'assistant/message', 'tool/result'].includes(event.type)) {
+      cbAppendLens.push(state.nodes.length)
+    }
+    return cbOrigApply(state, event)
+  }
+  cbDef.apply = cbWrappedTrack
+
+  const baselineCb = states.buildCell(cbDef, data)
+  const baselineTo = states.buildCell(toDef, data)
+
+  cbSeenLens.length = 0
+  cbAppendLens.length = 0
+  toSeenLens.length = 0
+  const sessionData = new Proxy({ states }, { get: (t, p) => (p === Symbol.for('cordis.original') ? t : Reflect.get(t, p, t)) })
+  const dispose = installHostProjectionReplay({ ctx: { get: k => (k === 'sessionData' ? sessionData : undefined) } }, sessionData)
+
+  assert.equal(states.entries.get('contextBreakdown').def.apply, cbWrappedTrack)
+  assert.equal(states.entries.get('turnOutline').def.apply, toOrigApply)
+
+  const coldCb = states.buildCell(cbDef, data)
+  const coldTo = states.buildCell(toDef, data)
+  assert.deepEqual(coldCb, baselineCb)
+  assert.deepEqual(coldTo, baselineTo)
+  assert.equal(Math.max(...cbAppendLens), 1, 'cold contextBreakdown append sees only 1 seed node')
+  assert.equal(Math.max(...toSeenLens), 1, 'cold turnOutline sees only 1 suffix turn')
+
+  cbSeenLens.length = 0
+  cbAppendLens.length = 0
+  toSeenLens.length = 0
+  const checkpointRows = new Map([
+    ['contextBreakdown', { seq: 1, state: { nodes: baselineCb.state.nodes.slice(0, 1), breakdown: { systemTokens: 12, totalNodes: 1, totalTokens: 12 } } }],
+    ['turnOutline', { seq: 1, state: { turns: baselineTo.state.turns.slice(0, 1) } }],
+  ])
+  const restored = states.restoreFromCheckpoint(data, checkpointRows)
+  assert.deepEqual(restored.get('contextBreakdown'), baselineCb)
+  assert.deepEqual(restored.get('turnOutline'), baselineTo)
+  assert.equal(Math.max(...cbAppendLens), 1)
+  assert.equal(Math.max(...toSeenLens), 1)
+
+  // Replacement falls back to native apply while live advanceCell retains unadapted full-state path.
+  const replaceEvent = { seq: 6, type: 'assistant/message', surfaceOp: { op: 'replace' }, data: { tokens: 5 } }
+  const replaceView = { events: [...events, replaceEvent] }
+  cbSeenLens.length = 0
+  const builtWithReplace = states.buildCell(cbDef, { header: { id: 's-rep' }, events: replaceView.events })
+  assert.equal(builtWithReplace.observedSeq, 6)
+  assert.ok(cbSeenLens.includes(4), 'surfaceOp replace delegates full state to native apply')
+
+  cbSeenLens.length = 0
+  const liveCell = { state: structuredClone(baselineCb.state), observedSeq: 5 }
+  const liveView = { events: [...events, { seq: 6, type: 'assistant/message', surfaceOp: 'append', data: { tokens: 5 } }] }
+  states.advanceCell(cbDef, liveCell, liveView, 6)
+  assert.deepEqual(cbSeenLens, [4])
+
+  dispose()
+  assert.equal(Object.hasOwn(states, 'buildCell'), false)
+  assert.equal(Object.hasOwn(states, 'restoreFromCheckpoint'), false)
+  assert.equal(Object.hasOwn(states, 'advanceCell'), false)
+})
+
+test('dsh-session-host.mjs: real ArraySessionData 2-arg binding & createDetachedSessionData on 0.3.0+', {
+  skip: !process.env.DSH_BOOT_MODULE && 'Requires bin/test-tavern.mjs or DSH_BOOT_MODULE',
+}, async () => {
+  const { Session, createDetachedSessionData } = await import('./fixtures/dsh-session-host.mjs')
+  const created = Session.create('p0-host-030')
+  assert.equal(created.id, 'p0-host-030')
+  const restored = Session.fromRestore('p0-host-030-r', [])
+  assert.equal(restored.id, 'p0-host-030-r')
+  if (createDetachedSessionData) {
+    const detached = createDetachedSessionData({ header: { id: 'p0-detached', version: 4 }, events: [] })
+    assert.ok(detached)
   }
 })

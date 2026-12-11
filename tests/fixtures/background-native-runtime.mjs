@@ -26,6 +26,19 @@ async function resolveNativeToolEntries(bootUrl) {
   return []
 }
 
+async function resolveOptionalEntry(bootUrl, pkgName) {
+  const id = pkgName.replace(/^@deepseek-ai\//, '')
+  const fallback = new URL('../../' + id + '/lib/index.js', bootUrl)
+  if (await import(fallback).then(() => true, () => false)) return [{ id, url: fallback.href }]
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      return [{ id, url: pathToFileURL(req.resolve(pkgName)).href }]
+    } catch {}
+  }
+  return []
+}
+
 export async function createBackgroundNativeRuntime(bootPath, { systemAppend, resolveModelSelection, beforeModelRequest, modelResponse, residentOptions = {}, setupHost } = {}) {
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
@@ -34,10 +47,12 @@ export async function createBackgroundNativeRuntime(bootPath, { systemAppend, re
   const config = join(root, 'host.yml')
   const toolRuntime = await resolveNativeToolEntries(bootUrl)
   const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const workingDirectoryContext = await resolveOptionalEntry(bootUrl, '@deepseek-ai/dsh-working-directory-context')
   const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-session-query', 'dsh-subagent', 'dsh-session-persistence-jsonl', 'dsh-token-meter', 'dsh-agent-loop', 'dsh-attachment-local', 'dsh-fs-local', 'dsh-working-directory']
     .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
   entries.splice(4, 0, ...sessionEntries)
   entries.splice(2, 0, ...toolRuntime)
+  entries.push(...workingDirectoryContext)
   await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + (id === 'dsh-attachment-local' ? '\n  config:\n    dshHome: ' + root : id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '') + '\n').join(''))
   const ctx = await boot('background-native-test', config)
   ctx.baseUrl = bootUrl.href

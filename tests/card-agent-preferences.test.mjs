@@ -53,7 +53,7 @@ test('真实卡片 Agent 请求沿用性格和建卡 Skill，忽略已保存的�
   const { SkillRegistry } = await import(new URL('../../dsh-skill/lib/index.js', bootUrl))
   const toolSkill = await import(new URL('../../dsh-tool-skill/lib/index.js', bootUrl))
   await h.ctx.plugin(SkillRegistry).await()
-  h.ctx.provide('workingDirectory', { ensure: async () => process.cwd(), environment: () => undefined })
+  h.ctx.provide('workingDirectory', { ensure: async () => process.cwd(), environment: () => undefined, host: () => undefined })
   const content = await readFile(new URL('../presets/tavern/skills/create-card/SKILL.md', import.meta.url), 'utf8')
   h.ctx.skills.register({ name: 'create-card', description: '新建人物卡', content, source: 'runtime' })
   await h.ctx.plugin(toolSkill).await()
@@ -90,7 +90,7 @@ test('真实卡片 Agent 请求沿用性格和建卡 Skill，忽略已保存的�
   assert.equal(h.requests.length, 3)
   const skill = h.requests[0].messages.find(message => message.source?.kind === 'skill-invocation' && message.source.name === 'create-card')
   assert.ok(skill, '宿主展开了 /create-card')
-  assert.match(skill.content[0].text, /用当前工作台性格的口吻提问并撰写选项说明/)
+  assert.match(skill.content[0].text, /用该性格的口吻提问并撰写选项说明/)
   assert.match(skill.content[0].text, /桌宠按此格式生成按钮/)
   for (const [index, request] of h.requests.entries()) {
     assert.doesNotMatch(request.system, /固定偏好/)
