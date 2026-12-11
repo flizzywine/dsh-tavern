@@ -20,7 +20,7 @@ export function apply(ctx, config = {}) {
   const settings = createAssetPackSettings(ctx)
   const catalogueSettings = createCatalogueSettings(ctx, config.officialCatalogueUrl)
   // Every CardBundleAdapter method the service calls (service.d.ts); a missing one fails as an uncoded TypeError.
-  const cards = Object.fromEntries(['snapshot','inspectRaw','remapRaw','bindRaw','retainRaw','exportRaw','withPrepared','withConfigPack','withBoundPack','withExistingBoundPack','requireUnboundPack','unbindPack','recover'].map(method => [method, (...args) => {
+  const cards = Object.fromEntries(['snapshot','inspectRaw','remapRaw','bindRaw','retainRaw','exportRaw','withPrepared','withConfigPack','withBoundPack','withExistingBoundPack','requireUnboundPack','withPackUnbound','recover'].map(method => [method, (...args) => {
     const adapter = ctx.get('tavernAssetCards')
     check(adapter?.apiVersion === 2 && typeof adapter[method] === 'function', '$.card', 'Card owner unavailable', 'RECOVERY_REQUIRED')
     return adapter[method](...args)
@@ -66,6 +66,7 @@ export function apply(ctx, config = {}) {
     sctx.effect(() => () => clearTimeout(timer))
   })
   ctx.provide('assetLibrary',transport.service)
+  ctx.provide('assetFigureProfiles', Object.freeze({read: transport.service.figureProfiles}))
   // Internal rollback snapshots are not public downloads; never expose this callback in the transport.
   ctx.provide('assetLibraryCardBackup', async (file, input, consume) => {
     const backup = createAssetPackService({...config, mediaStore, ...figureExportOptions, limits:PACK_BUDGET, cardTransactions:cards, privateExportFile:file, globalEnabledPackIds:() => settings.read().values.globalEnabledPackIds})

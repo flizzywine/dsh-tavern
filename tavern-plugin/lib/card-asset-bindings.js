@@ -169,8 +169,10 @@ export function createCardAssetBoundary({ctx, getEngine, listCards, readWorkspac
         for (const item of cards) {
           const card = await readWorkspace(item.path)
           check(!!card, '$.card')
-          revisions.push([item.path, cardAssetWorkspaceRevision(card)])
-          if (hasCardAssetBindings(card.raw) && readCardAssetExtension(card.raw).assetBindings.boundPackIds.includes(packId)) affected.push({path:item.path, name:rawData(card.raw).name || ''})
+          const revision = cardAssetWorkspaceRevision(card)
+          revisions.push([item.path, revision])
+          // revision: what removing the pack checks each card against (withPackUnbound), so it unbinds the cards listed.
+          if (hasCardAssetBindings(card.raw) && readCardAssetExtension(card.raw).assetBindings.boundPackIds.includes(packId)) affected.push({path:item.path, name:rawData(card.raw).name || '', revision})
         }
         check(JSON.stringify(cards.map(card => card.path).sort()) === JSON.stringify((await listCards()).map(card => card.path).sort()), '$.cards')
         for (const [path, revision] of revisions) check(cardAssetWorkspaceRevision(await readWorkspace(path)) === revision, '$.revision')

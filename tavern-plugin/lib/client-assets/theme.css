@@ -5988,6 +5988,22 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
 .ap-dshcard-name { flex: 1 1 auto; min-width: 0; overflow: hidden; font-size: var(--fork-fs-body); text-overflow: ellipsis; white-space: nowrap; }
 .ap-dshcard-row > .ap-pack-size { min-width: 0; text-align: right; }
 .ap-dshcard-row:has(.ap-pack-check[aria-checked=false]) .ap-dshcard-name { color: var(--fork-ink-3); }
+/* a bound pack this machine does not have: dimmed, its tick disabled; the 「本机没有」 chip is the (?) face that says why
+   (hover / focus on a desktop, a tap on a phone). The 玩法设置 pack left home says what that costs under its name. */
+.ap-ui .ap-dshcard-row button.ap-dshcard-missing { flex: none; display: inline-flex; align-items: center; height: 22px; min-height: 0; margin: 0; padding: 0 8px; border: 0; border-radius: 999px; background: var(--fork-hover); color: var(--fork-ink-2); font: inherit; font-size: var(--fork-fs-meta); line-height: 22px; white-space: nowrap; cursor: help; }
+.ap-ui .ap-dshcard-row button.ap-dshcard-missing:focus-visible { outline: var(--fork-focus); outline-offset: 1px; }
+/* the row reads as a disabled control (grey name and tick, no pointer cursor); only the chip stays at full strength so the reason is readable. */
+.ap-dshcard-row.is-missing { cursor: not-allowed; }
+.ap-dshcard-row.is-missing > .ap-dshcard-name, .ap-dshcard-row.is-missing > .ap-pack-check { filter: var(--fk-current-dim, grayscale(1)); cursor: not-allowed; }
+.ap-dshcard-row.is-missing > .ap-dshcard-name { color: var(--fork-ink-3); }
+.ap-dshcard-name.has-note { display: flex; flex-direction: column; gap: 2px; padding: 6px 0; white-space: normal; }
+.ap-dshcard-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ap-dshcard-note { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); line-height: 1.4; }
+@media (max-width: 720px) {
+  /* the tap area reaches 36px around the 22px chip, the row height unchanged */
+  .ap-ui .ap-dshcard-row button.ap-dshcard-missing { position: relative; padding: 0 10px; }
+  .ap-ui .ap-dshcard-row button.ap-dshcard-missing::before { position: absolute; inset: -7px -4px; content: ""; }
+}
 .ap-dshcard-total { color: var(--fork-ink-2); font-size: var(--fork-fs-meta); font-variant-numeric: tabular-nums; }
 .ap-ui p.ap-card-import-status { display: inline-flex; align-items: center; gap: 7px; min-height: 22px; }
 .ap-card-import-status > .fork-spinner { --fork-spinner-size: 14px; }

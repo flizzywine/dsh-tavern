@@ -145,7 +145,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
   // In the client the shared HelpTip is injected (viewport-placed popover, same look as the settings pages);
   // LocalHelp is the self-contained fallback (tests, standalone harnesses).
   // `face` replaces the 「?」 (a ⚠ whose hover / tap says what the check found).
-  const Help=HelpTip?({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName})=>h(HelpTip,{label,face,faceClassName},text):LocalHelp;
+  const Help=HelpTip?({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName,prefer})=>h(HelpTip,{label,face,faceClassName,prefer},text):LocalHelp;
   function LocalHelp({text,label=(globalThis.__dshTavernT?.("common.26670dda") ?? "说明"),face,faceClassName}) {
     const [open,setOpen]=React.useState(false),root=React.useRef(null),id=React.useId();
     React.useEffect(()=>{if(!open||typeof document==='undefined')return;const out=e=>{if(root.current&&!root.current.contains(e.target))setOpen(false);};document.addEventListener('pointerdown',out,true);return()=>document.removeEventListener('pointerdown',out,true);},[open]);
@@ -459,11 +459,24 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
           onCommit:()=>setProblem('')}),
         problem&&h('p',{role:'alert',className:'ap-cat-problem'},problem)));
   }
-  // the delete confirmation's one consequence, in plain words and without a card count. The dependency index only decides between 「有卡在用」 and 「没有卡在用」; unknown says the general rule.
-  function Impact({binding,packId}) {
-    const state=useLoad(binding,()=>binding.rpc('getAssetPackDependencies',{packId}),[packId]);
-    const lose=(globalThis.__dshTavernT?.("assetPackUi.2dc1a14d") ?? "删除后，用到它的卡会少掉里面的素材，不会自动换成别的。"),used=state.value?.available?state.value.count>0:null;
-    return h('p',{className:'ap-impact',role:'status'},binding.globalEnabledPackIds?.includes(packId)?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.2612ec3a", { p0: lose }) : ('它现在对所有卡启用。'+lose)):used===false?(globalThis.__dshTavernT?.("assetPackUi.e5e36a4e") ?? "现在没有卡在用它。"):used?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackUi.0c94fb61", { p0: lose }) : ('有卡正在用它。'+lose)):lose);
+  // 删除素材包: the confirmation names the cards using the pack (the dependency index); 确认删除 unbinds exactly those cards
+  // in the same operation (removePack `cards`, checked by the host). When the cards changed meanwhile the host refuses and
+  // the list is read again. Unknown (the index unavailable) says the general rule; the host then refuses rather than
+  // leave a card pointing at a deleted pack.
+  function PackRemoveDialog({binding,pack,work,hide,onHide,onCancel,onConfirm}) {
+    const packId=pack.manifest.id,state=useLoad(binding,()=>binding.rpc('getAssetPackDependencies',{packId}),[packId]);
+    const users=state.value?.available?state.value.cards:null,global=binding.globalEnabledPackIds?.includes(packId),lose='删除后，用到它的卡会少掉里面的素材，不会自动换成别的。';
+    const text=!users?(global?'它现在对所有卡启用。':'')+lose:users.length?(global?'它现在对所有卡启用。':'')+'这些卡正在用它，删除时会一并解除它们对这个包的绑定：'
+      :global?'它现在对所有卡启用。删除后，所有卡都会少掉里面的素材。':(globalThis.__dshTavernT?.("assetPackUi.e5e36a4e") ?? "现在没有卡在用它。");
+    const loading=!state.value&&!state.error;
+    // 「以后不再显示」 is offered only when deleting changes no card (the index says none use the pack): a delete that unbinds cards always asks.
+    const skippable=users?.length===0;
+    async function confirm(){if(!await onConfirm(users?users.map(({path,revision})=>({path,revision})):undefined))state.reload();}
+    return h(Modal,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8e62576c", { p0: pack.manifest.name }) : ('删除「'+pack.manifest.name+'」？')),onClose:onCancel,busy:work.busy},
+      loading?h(Loading,{shape:'rows',count:1,label:'正在查看哪些卡在用它…'}):h('p',{className:'ap-impact',role:'status'},text),
+      users?.length>0&&h('ul',{className:'ap-impact-cards','aria-label':'在用它的卡'},users.map(card=>h('li',{key:card.path},card.name||'未命名的卡'))),
+      h(ErrorBox,{error:work.error}),
+      h(Actions,null,skippable&&h(HideCheck,{checked:hide,disabled:work.busy,onToggle:onHide}),h(Button,{onClick:onCancel,disabled:work.busy},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy||loading,onClick:confirm},(globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除"))));
   }
   // panel language — hairlines instead of boxes. Neither 素材库 nor 舞台设置 has a
   // basic/advanced split (option A).
@@ -682,9 +695,17 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
     async function copyPack(pack){const result=await work.task(()=>binding.service.copyItems({sourcePackId:pack.manifest.id,itemRefs:[...pack.manifest.assets.map(a=>({kind:a.kind,id:a.id})),...pack.manifest.figures.map(id=>({kind:'figures',id}))],target:{newPackName:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.dff07ba5", { p0: pack.manifest.name }) : (pack.manifest.name+' 副本'))}}));if(result)onChanged?.();}
     // 删除素材包 keeps its own dialog (it lists the cards that use the pack); 「以后不再显示」 hides the kind 'asset-pack' only.
     const [hideRemove,setHideRemove]=React.useState(false);
-    async function removeNow(pack){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
-    async function confirmRemove(){if(hideRemove)hiddenConfirms.hide('asset-pack');await removeNow(remove);}
-    const askRemove=pack=>{if(hiddenConfirms.has('asset-pack'))removeNow(pack);else{setHideRemove(false);setRemove(pack);}};
+    // The server checks that the list of affected cards still matches the confirmation.
+    async function removeNow(pack,cards){const r=await work.task(()=>binding.service.removePack({packId:pack.manifest.id,expectedRevision:pack.revision,...(cards?{cards}:{})}));if(r){setRemove(null);(onRemoved||onChanged)?.(pack);}return r;}
+    // A hidden confirmation skips only when the dependency index says no card uses the pack; any card to unbind, or an unreadable index, asks.
+    async function confirmRemove(cards){if(hideRemove)hiddenConfirms.hide('asset-pack');return removeNow(remove,cards);}
+    const askRemove=async pack=>{
+      if(hiddenConfirms.has('asset-pack')){
+        const deps=await binding.rpc('getAssetPackDependencies',{packId:pack.manifest.id}).catch(()=>null);
+        if(deps?.available&&deps.cards.length===0&&await removeNow(pack,[]))return;
+      }
+      setHideRemove(false);setRemove(pack);
+    };
     const dialogs=h(React.Fragment,null,
       pendingExport&&h(Modal,{title:(globalThis.__dshTavernT?.("assetPackUi.7cf59835") ?? "模组默认外观依赖其它素材包"),className:'ap-export-warning',busy:work.busy,onClose:dropExport},
         h('p',{className:'ap-hint-line'},h('span',{className:'ap-hint-mark','aria-hidden':true},h(Glyph,{name:'warning'})),h('span',null,(globalThis.__dshTavernT?.("assetPackUi.eb57df7a") ?? "导出不自包含：以下外部图片只保留引用，不会暗中附带其它包")),h(Help,{text:(globalThis.__dshTavernT?.("assetPackUi.45accc0c") ?? "目标机器缺少或未使用这些素材时，模组显示默认外观。"),label:(globalThis.__dshTavernT?.("assetPackUi.734bc76e") ?? "外部依赖 说明")})),
@@ -693,8 +714,7 @@ function createAssetPackUI(React, {VoicePicker, AvatarImage, HelpTip, emotions, 
         h(ErrorBox,{error:work.error}),h(Actions,null,h(Button,{disabled:work.busy,onClick:dropExport},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:()=>work.task(async()=>{const {result,job}=pendingExport;setPendingExport(null);try{await saveTo(job,result);}finally{setExporting(null);}})},(globalThis.__dshTavernT?.("assetPackUi.3262b8ae") ?? "仍然导出")))),
       preview&&(preview.kind==='file-queue'?h(PackFileQueue,{binding,queue:preview,onDone:()=>{setPreview(null);onChanged?.();}}):preview.kind==='pack-set'?h(PackSetInstall,{binding,set:preview,onClose:changed=>{setPreview(null);if(changed)onChanged?.();},onDone:()=>{setPreview(null);onChanged?.();}}):
         h(ConflictDialog,{binding,preview,onClose:()=>setPreview(null),onDone:()=>{setPreview(null);onChanged?.();}})),
-      remove&&h(Modal,{title:(globalThis.__dshTavernT ? globalThis.__dshTavernT("common.8e62576c", { p0: remove.manifest.name }) : ('删除「'+remove.manifest.name+'」？')),onClose:()=>setRemove(null),busy:work.busy},h(Impact,{binding,packId:remove.manifest.id}),h(ErrorBox,{error:work.error}),
-        h(Actions,null,h(HideCheck,{checked:hideRemove,disabled:work.busy,onToggle:()=>setHideRemove(v=>!v)}),h(Button,{onClick:()=>setRemove(null),disabled:work.busy},(globalThis.__dshTavernT?.("common.4d0b4688") ?? "取消")),h(Button,{primary:true,disabled:work.busy,onClick:confirmRemove},(globalThis.__dshTavernT?.("assetPackUi.3c06abe1") ?? "确认删除")))));
+      remove&&h(PackRemoveDialog,{binding,pack:remove,work,hide:hideRemove,onHide:()=>setHideRemove(v=>!v),onCancel:()=>setRemove(null),onConfirm:confirmRemove}));
     return {work,exportPack,exportPacks,exportingId:exporting?.packId||null,status,copyPack,askRemove,setPreview,dialogs};
   }
   // ---------- packs-v3: one pack row, one state control, one shared pack modal (proposal §9) ----------
