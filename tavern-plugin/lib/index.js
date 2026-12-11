@@ -4489,7 +4489,19 @@ export async function apply(ctx, config) {
     requests: async chat => (await modelRequestLog.evidence(chat.id)).requests,
     requestIndex: async chat => chat ? await modelRequestLog.list(chat.id) : [],
     native: readNativeEvents,
-    requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts)
+    requiresBrowser: async chat => hasTavernScriptRuntime(chat, (await readCardExtensions(chat.cardPath, chat))?.helperScripts),
+    disableMvu: async chat => {
+      if (!chat?.id || chat.mvu?.enabled !== true) return chat
+      return await updateChat(chat.id, draft => {
+        if (draft?.mvu) {
+          draft.mvu = {
+            ...draft.mvu,
+            enabled: false,
+            ...(draft.mvu.openingInitialization ? { openingInitialization: { ...draft.mvu.openingInitialization, status: 'skipped' } } : {}),
+          }
+        }
+      }, { kind: 'gameplay.disableMvu' })
+    },
   })
 
   const preparedSaveSessions = new Map((saveUpgradePreparation?.sessions || []).map(session => [session.id, session]))

@@ -15,6 +15,15 @@ export function createGameplayApi(deps) {
     if (!owner) throw new Error('测试会话不存在')
     return owner
   }
+  async function resolveModelSelection(input) {
+    if (!input?.provider || !input?.model) throw new Error('需要 provider 和 model')
+    const resolved = await llm.resolveCallConfig(input)
+    return {
+      provider: resolved.provider,
+      model: resolved.model,
+      ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}),
+    }
+  }
   async function call(method, args = {}) {
     if (method === 'capabilities') return { version: 1, transport: 'production-session', browserScriptRuntime: false }
     if (method === 'cards') return { cards: await deps.listCards() }
@@ -38,21 +47,56 @@ export function createGameplayApi(deps) {
       // the selection capability itself is checked once the Agent exists.
       const host = controller()
       if (!host || typeof host.create !== 'function') throw new Error('DSH 不支持独立会话模型选择')
-      if (!args.model?.provider || !args.model?.model) throw new Error('需要 provider 和 model')
-      const resolved = await llm.resolveCallConfig(args.model)
-      const selected = { provider: resolved.provider, model: resolved.model, ...(resolved.reasoningEffort ? { reasoningEffort: resolved.reasoningEffort } : {}) }
+      const selected = await resolveModelSelection(args.model)
+      const backgroundModel = Object.hasOwn(args, 'backgroundModel')
+        ? (args.backgroundModel === null ? null : await resolveModelSelection(args.backgroundModel))
+        : undefined
+      const skipBrowserScripts = args.skipBrowserScripts === true
       const sessionId = 'test-' + randomUUID()
-      await store.writeJson('automation/' + sessionId + '.json', { sessionId, createdAt: Date.now(), model: selected })
+      await store.writeJson('automation/' + sessionId + '.json', {
+        sessionId,
+        createdAt: Date.now(),
+        model: selected,
+        ...(skipBrowserScripts ? { skipBrowserScripts: true } : {}),
+      })
       try {
         await host.create({ sessionId, cwd: path.join(deps.dataRoot, 'resources'), agentPreset: 'tavern' })
         await dispatch('preparePlayStart', {})
-        await dispatch('startChat', { path: cardPath, sessionId, mode: args.mode || 'story', userName: args.userName || '', requestMode: 'dsh', cardTask: args.mode === 'card' ? (cardPath ? 'edit' : 'create') : undefined })
+        await dispatch('startChat', {
+          path: cardPath,
+          sessionId,
+          mode: args.mode || 'story',
+          userName: args.userName || '',
+          requestMode: 'dsh',
+          ...(typeof args.openingId === 'string' && args.openingId.trim() ? { openingId: args.openingId.trim() } : {}),
+          cardTask: args.mode === 'card' ? (cardPath ? 'edit' : 'create') : undefined,
+        })
+        if (Object.hasOwn(args, 'preset')) {
+          await dispatch('applyConversationPreset', { sessionId, path: String(args.preset ?? '') })
+        }
+        if (backgroundModel !== undefined) {
+          await dispatch('setConversationBackgroundModel', { sessionId, backgroundModel })
+        }
         // An empty userName lets startChat take the owner's default player name, as a chat opened in the window does; a
         // fixed 你 made test chats play without the owner's player figure (it then sat in the roster as a stranger).
         // startChat applies the player's defaults; the test override must follow it.
         selectSessionModel({ agent: registry.get(sessionId), controller: host, selection: selected })
-        const chat = await chatForSession(sessionId)
-        return { sessionId, chat, model: selected, requiresBrowser: chat.mode !== 'card' && await deps.requiresBrowser(chat) }
+        let chat = await chatForSession(sessionId)
+        const hadBrowserScripts = chat?.mode !== 'card' && await deps.requiresBrowser(chat)
+        let mvuSkipped = false
+        if (skipBrowserScripts && chat?.mvu?.enabled === true && typeof deps.disableMvu === 'function') {
+          await deps.disableMvu(chat)
+          chat = await chatForSession(sessionId)
+          mvuSkipped = true
+        }
+        return {
+          sessionId,
+          chat,
+          model: selected,
+          ...(backgroundModel !== undefined ? { backgroundModel } : {}),
+          requiresBrowser: !skipBrowserScripts && hadBrowserScripts,
+          ...(skipBrowserScripts ? { mvuSkipped, browserScriptsSkipped: hadBrowserScripts } : {}),
+        }
       } catch (error) {
         // Keep the partially initialized identity recoverable in failure reports.
         return { sessionId, chat: await chatForSession(sessionId), error: String(error.message || error) }
@@ -62,7 +106,14 @@ export function createGameplayApi(deps) {
     const chat = await chatForSession(args.sessionId)
     if (method === 'native') {
       const id = args.nativeSessionId || args.sessionId
-      if (id !== args.sessionId && !(await deps.requestIndex(chat)).some(request => request.sessionId === id)) throw new Error('该 Agent 不属于本次测试')
+      if (id !== args.sessionId && id !== chat?.backgroundSessionId) {
+        const inRequests = (await deps.requestIndex(chat)).some(request => request.sessionId === id)
+        if (!inRequests) {
+          const bg = await dispatch('getBackgroundRuns', { sessionId: args.sessionId }).catch(() => null)
+          const inRuns = Array.isArray(bg?.runs) && bg.runs.some(run => run?.agentSessionId === id)
+          if (!inRuns) throw new Error('该 Agent 不属于本次测试')
+        }
+      }
       return { events: await deps.native(id) }
     }
     if (method === 'state') return { chat, activity: (await dispatch('getSessionActivity', args)).activity }
@@ -90,6 +141,33 @@ export function createGameplayApi(deps) {
       return { cancelled: true }
     }
     if (!chat) throw new Error('测试对话尚未初始化')
+    if (method === 'config') {
+      let nextModel = owner.model
+      if (args.model !== undefined) {
+        nextModel = await resolveModelSelection(args.model)
+        await store.writeJson('automation/' + args.sessionId + '.json', { ...owner, model: nextModel })
+        selectSessionModel({ agent: registry.get(args.sessionId), controller: controller(), selection: nextModel })
+      }
+      if (Object.hasOwn(args, 'backgroundModel')) {
+        const backgroundModel = args.backgroundModel === null ? null : await resolveModelSelection(args.backgroundModel)
+        await dispatch('setConversationBackgroundModel', { sessionId: args.sessionId, backgroundModel })
+      }
+      if (Object.hasOwn(args, 'preset')) {
+        await dispatch('applyConversationPreset', { sessionId: args.sessionId, path: String(args.preset ?? '') })
+      }
+      if (typeof args.userName === 'string' && args.userName.trim()) {
+        await dispatch('setPlayerName', { sessionId: args.sessionId, userName: args.userName.trim() })
+      }
+      const background = await dispatch('getConversationBackgroundModel', { sessionId: args.sessionId }).catch(() => null)
+      const updatedChat = await chatForSession(args.sessionId)
+      return {
+        sessionId: args.sessionId,
+        model: nextModel,
+        backgroundModel: background?.backgroundModel ?? null,
+        preset: updatedChat?.runtimePreset ?? null,
+        userName: updatedChat?.playerName ?? '',
+      }
+    }
     if (method === 'imageStatus') {
       const last = chat.messages.findLast(message => message.role === 'assistant')
       const { illustration } = await dispatch('sceneImageStatus', { sessionId: args.sessionId, turn: Number(last?.turn || 1) })
@@ -99,7 +177,7 @@ export function createGameplayApi(deps) {
     locks.add(args.sessionId)
     try {
       if (method === 'send') {
-        if (chat.mode !== 'card' && await deps.requiresBrowser(chat)) throw new Error('此卡需要正式浏览器脚本运行时，当前纯 API 尚未提供；没有发送输入')
+        if (!owner.skipBrowserScripts && chat.mode !== 'card' && await deps.requiresBrowser(chat)) throw new Error('此卡需要正式浏览器脚本运行时，当前纯 API 尚未提供；没有发送输入')
         const activity = (await dispatch('getSessionActivity', args)).activity
         if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
         const selection = args.inputFrom ? selectCandidate(chat.candidates, args.inputFrom, args.previousRequestId) : null
@@ -108,6 +186,18 @@ export function createGameplayApi(deps) {
         selectSessionModel({ agent: registry.get(args.sessionId), controller: controller(), selection: owner.model })
         await controller().prompt({ sessionId: args.sessionId, requestId: randomUUID(), content: [{ type: 'text', text: input }], mode: 'followup' }, new AbortController().signal)
         return { accepted: true, input, selection }
+      }
+      if (method === 'regen') {
+        if (!owner.skipBrowserScripts && chat.mode !== 'card' && await deps.requiresBrowser(chat)) throw new Error('此卡需要正式浏览器脚本运行时，当前纯 API 尚未提供；没有重新生成')
+        const activity = (await dispatch('getSessionActivity', args)).activity
+        if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
+        selectSessionModel({ agent: registry.get(args.sessionId), controller: controller(), selection: owner.model })
+        const result = await dispatch('regenBody', {
+          sessionId: args.sessionId,
+          ...(typeof args.guidance === 'string' && args.guidance.trim() ? { guidance: args.guidance } : {}),
+          ...(args.fresh === true ? { fresh: true } : {}),
+        })
+        return { accepted: true, sessionRunning: result?.sessionRunning ?? true }
       }
       if (method === 'candidates') {
         const view = (await dispatch('getSession', args)).view
