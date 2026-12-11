@@ -287,7 +287,10 @@ test('runPlanner 对游戏 sessionId 加命名空间，不与前台会话串用�
   }
   await runPlanner(fakeLlm, { provider: 'p', model: 'bg-model', system: 's', text: 't', sessionId: 'game-session-1' })
   await runPlanner(fakeLlm, { provider: 'p', model: 'bg-model', system: 's', text: 't', sessionId: 'dsh-image-workbench' })
-  assert.deepEqual(seen, ['dsh-image-planner:game-session-1', 'dsh-image-workbench'])
+  await runPlanner(fakeLlm, { provider: 'p', model: 'bg-model', system: 's', text: 't' })
+  assert.equal(seen[0], 'dsh-image-planner:game-session-1')
+  assert.equal(seen[1], 'dsh-image-workbench')
+  assert.match(seen[2], /^dsh-image-planner:[0-9a-f-]{36}$/i)
 })
 
 test('recentSeries 仅读 .result.json 统计近期轮次趋势，过滤 compaction 并支持后台 scope 跨子会话查询', async () => {
