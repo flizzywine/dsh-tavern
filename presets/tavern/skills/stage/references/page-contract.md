@@ -224,3 +224,48 @@ function applyTheme(t) {
 - **减少动态**：`@media (prefers-reduced-motion: reduce)` 下不播视频、不做位移动画，用封面静图。
 - **视频背景**：先用 `<img>` 放封面（`asset({kind, id, file: 'poster'})`），视频 `muted loop playsinline`，`playing` 之后再淡入；手机用 720p 条目。
 - **声音**：音乐和配音归舞台管，页面里的视频静音、不放 BGM；按钮音效用 `sound()` 或 `data-dsh-sound`，盖章等动作音用 `sound({kind: 'sfx', id})`。
+
+## 按界面取用能力
+
+旧卡不需要迁移。写新界面时先选玩家从哪里打开，再取这个入口提供的能力。卡页继续通过带来源和令牌校验的消息桥通信，不接收宿主对象；玩法只公开玩家可见的快照。
+
+| 入口 | 可以做什么 | 不要这样用 |
+| --- | --- | --- |
+| 卡的普通 HTML 页：`DshCardPage.capabilities` | `assets.get/list` 取本卡可读素材；`theme.snapshot()` 取本次打开的配色；`store.get/set` 取本局或本卡的小设置；`navigation.openPage/openStagePanel/close` | 临时素材 URL 不写进存档；跨窗口仍用页面 API，不直接找宿主对象 |
+| 卡或皮肤的演出页 | `navigation.close()` 结束演出。卡演出可 `game.read/subscribe`；皮肤演出没有 `game`，只取允许的皮肤素材 | 不推进玩法、不写小设置、不跳到另一页 |
+| 玩法 HUD：`hud(props)` | 保留 `props.data` 和原出牌入口；`props.capabilities.navigation` 可换卡页、开履历或跑演出，有手机时才有可用的 `openPhone`。DOM 继承舞台 `--gal-ui-*`，`theme.parts` 是部件配置 | `performPage` 是演出，不是换页。`stage.scene(props)` 描述当前玩法画面，不是持久写入 |
+| 获准的舞台插件面板：`render({capabilities, stage})` | `game.read/subscribe/advance` 指向当前局的公开玩法；`scene.setScene` 持久换景，`stage.borrow` 临时借舞台；可用舞台提示与声音 | 从卡页打开的面板关闭后回原页；面板卸载后不再收到玩法通知，不能用旧引用推进 |
+| 普通插件侧栏：`render({capabilities})` | `navigation.openSidebarPanel` 打开当前会话的侧栏面板。与插件玩法视图、舞台插件面板一样，`assets.pluginUrl` 同步取注册插件的目录文件，`assets.packUrl` 异步取允许的包文件 | 不提供舞台提示、声音、场景和玩法权限。不要因为插件也注册了舞台面板就假设侧栏有这些方法 |
+
+### 示例：只记本局读过的信
+
+在普通卡页的读信动作里，沿用已有的 `mailRead` 键和数据结构。假设旧卡用邮件编号数组：
+
+```js
+async function markRead(id) {
+  const { store } = DshCardPage.capabilities;
+  const read = (await store.get('save', 'mailRead')) ?? [];
+  if (!read.includes(id)) await store.set('save', 'mailRead', [...read, id]);
+}
+```
+
+这里的 `store` 就是 `DshCardPage.store`，不是另一份存档。`card` 域才跨局；写 `null` 删除该键。插件自己的 `store.readPlugin()/savePlugin(data)` 则读写整个插件数据，不按局分键，不应拿来存每局的已读或票数。
+
+### 示例：显示玩法进度，不轮询
+
+在有玩法能力的卡页取得 `DshCardPage.capabilities.game`；在获准的舞台插件面板从 `render` 参数取得同名能力。例中的 `draw(snapshot)` 由页面提供；它应能处理 `null`（只有故事或玩法已离场）。
+
+```js
+function showGame(game, draw) {
+  draw(game.read());
+  return game.subscribe(draw);
+}
+```
+
+首次读取和后续通知都只含公开快照。React 面板可以从 effect 返回这段代码给出的取消函数。投票等动作只在明确点击时调用一次 `game.advance(input)`；输入由玩法定义，忙或被规则拒绝时显示原错误，不自动重试。故事变量变化仍走旧的故事订阅，两者不是一件事。
+
+### 声音、提示与场景
+
+舞台的三个入口都可 `capabilities.toast('已记录', {tag:'record'})`；同一局同标签更新原提示。网页里的 `await capabilities.sounds.ui('confirm')` 是布尔值，而 `await DshCardPage.sound('confirm')` 仍是含 `played` 的对象。网页素材音用 `sounds.playAsset(ref)`；舞台 DOM 中播放已获准的 URL 用 `sounds.playUrl`。不要把另一类返回值当成布尔值。
+
+普通卡页与获准的舞台插件面板使用同一个当前局写入操作 `capabilities.scene.setScene(scene)`。它改最新轮的舞台记录，不会因关闭页面而撤销；只想演一小段然后回到故事，不要写它。
