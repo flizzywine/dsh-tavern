@@ -156,7 +156,7 @@ test('对话 ComfyUI 作业使用同一 WebSocket client ID，进度只属于匹
     }
     close() { this.dispatchEvent(new Event('close')) }
   }
-  const { runtime } = await setup(t, workflow(), { extraConfig: { generationMode: 'text' } })
+  const { fixture, runtime } = await setup(t, workflow(), { extraConfig: { generationMode: 'text' } })
   const submitted = []
   globalThis.fetch = async (input, init = {}) => {
     const path = new URL(input).pathname
@@ -172,6 +172,7 @@ test('对话 ComfyUI 作业使用同一 WebSocket client ID，进度只属于匹
   const start = (key, extra = {}) => runtime.request('jobs', { key, tag: '雨中的窗户', ...extra })
   const plain = await start('no-media')
   assert.equal(plain.status, 200)
+  assert.equal((await fixture.read('jobs-store.json'))[plain.body.id].comfyId, submitted[0].prompt_id)
   assert.equal(sockets.length, 0)
   const turn = { sessionId: 'g', turn: 1, textVersion: 'v1' }
   const first = await start('with-media-a', turn)
