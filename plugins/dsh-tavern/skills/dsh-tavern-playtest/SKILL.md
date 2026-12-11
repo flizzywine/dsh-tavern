@@ -1,0 +1,92 @@
+---
+name: dsh-tavern-playtest
+description: >-
+  通过 dsh-tavern play CLI 自动化测试 DSH Tavern 游玩流程：选卡开局、配置前后台模型与思考强度、发送输入、重新生成、读取正文以及检查前台/后台轨迹与模型请求。
+  当用户提到“自动化测试游玩”“用 CLI 跑一局”“测试人物卡/模型/思考强度”“抓前台轨迹/后台轨迹”“验证重生成/后台结算”时使用。
+---
+
+# DSH Tavern 自动化游玩测试（`dsh-tavern play`）
+
+使用本机 `dsh-tavern play` 驱动正在运行的 DSH Tavern 服务，以隔离的测试会话（`test-<uuid>`）执行可重复、可断言的自动化游玩测试。所有操作不污染全局默认模型。
+
+## 标准测试流程
+
+### 1. 确认服务运行
+```sh
+dsh-tavern status
+```
+未运行时先启动服务（默认监听 `http://127.0.0.1:3081`）。`dsh-tavern play` 会自动读取 `~/.dsh-tavern/logs/tavern.pid.json` 和 `tavern.log` 中的 `token` 并完成鉴权；如需覆盖，可传 `--url`、`--token`、`--dsh-home`（或环境变量 `DSH_TAVERN_URL` / `DSH_TAVERN_TOKEN`）。
+
+### 2. 发现可用资源（按需）
+```sh
+dsh-tavern play cards --json
+dsh-tavern play openings "<card>" --json
+dsh-tavern play presets --json
+dsh-tavern play models --json
+dsh-tavern play models --provider <provider> --model <model> --json   # 查看支持的思考强度档位
+```
+
+### 3. 选卡开局
+```sh
+dsh-tavern play new \
+  --card "<file|path|name>" \
+  --model "<provider>/<model>" \
+  --reasoning <off|low|medium|high> \
+  [--bg-model "<provider>/<model>" --bg-reasoning <lvl>] \
+  [--opening <openingId>] \
+  [--preset "<path|none>"] \
+  [--user "<playerName>"] \
+  --json
+```
+从返回 JSON 中保存 `sessionId`（格式为 `test-<uuid>`）。
+
+### 4. 发送用户输入与重生成
+```sh
+# 发送单行输入并等待前后台全部完成
+dsh-tavern play send "<sessionId>" "<玩家输入>" --wait-bg --timeout 180 --json
+
+# 多行输入通过 --stdin 传入
+printf '%s\n' "<多行输入>" | dsh-tavern play send "<sessionId>" --stdin --wait-bg --json
+
+# 运行中调整模型、思考强度或预设
+dsh-tavern play config "<sessionId>" --reasoning high --json
+dsh-tavern play config "<sessionId>" --model "<provider>/<model>" --bg-default --preset none --json
+
+# 重新生成最新一轮正文
+dsh-tavern play regen "<sessionId>" --guidance "<改写要求>" [--fresh] --wait-bg --json
+```
+
+### 5. 读取正文、状态与前后台轨迹
+```sh
+# 正文（默认最新一轮；支持 --turn <n> / --all / --raw）
+dsh-tavern play body "<sessionId>" --json
+
+# 会话与后台状态
+dsh-tavern play status "<sessionId>" --json
+
+# 前后台轨迹（--scope fg|bg|all；加 --include-requests 含完整提示词与响应；加 --raw-events 含原始事件）
+dsh-tavern play trace "<sessionId>" --scope all --include-requests --json
+
+# 读取指定后台 Agent 的原生事件
+dsh-tavern play trace "<sessionId>" --agent "<nativeSessionId>" --json
+
+# 超时或异常时中断当前任务
+dsh-tavern play cancel "<sessionId>" --json
+```
+
+## 关键 JSON 字段速查
+
+| 命令 | 核心字段 |
+| --- | --- |
+| `new --json` | `sessionId`, `chatId`, `cardName`, `model`, `backgroundModel`, `mvuSkipped`, `requiresBrowser`, `opening` |
+| `send` / `regen --json` | `turn`, `body`, `foregroundError`, `settleStatus`, `activity`, `waitedMs` |
+| `body --json` | 单轮：`turn`, `role`, `text`, `rawText`；`--all`：`messages[]` |
+| `trace --json` | `foreground.trace.turns[]`（`userInput`, `reasoning[]`, `toolCalls[]`, `outputs[]`, `usage`, `completed`）、`foreground.requests[]`、`background.runs[]`（`task`, `status`, `member`, `agentSessionId`, `error`）、`background.agents[]`（各后台 Agent 的 `trace`）、`background.requests[]`、`background.worldBookRecall` |
+
+## 注意事项与最佳实践
+
+- **始终加 `--json`**：便于用 `jq` 或脚本做精确字段断言；纯文本模式适合快速人工查看。
+- **查后台轨迹前加 `--wait-bg`**：`send` / `regen` 默认只等前台完成；如果要立刻检查后台任务或连续发多轮，务必传 `--wait-bg`。
+- **MVU 卡片**：`play new` 默认跳过 MVU 浏览器脚本运行时（`mvuSkipped: true`），MVU 卡可正常游玩正文且不报错、不输出 MVU 变量结算；仅当需要测试 MVU 严格拦截时加 `--strict-mvu`。
+- **服务重启后重新开局**：`test-<uuid>` 依赖当前运行进程中的会话实例；如果中途重启了 `dsh-tavern`，请用 `play new` 开新局。
+- **完整参数速查**：随时可运行 `dsh-tavern play --help`。
