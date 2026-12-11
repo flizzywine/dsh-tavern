@@ -154,7 +154,7 @@ export function removedPictures(item, version) {
   return history[Number(version)] ? [picture(history[Number(version)])] : []
 }
 
-export function createPluginMedia({ store, now = Date.now, id = randomUUID, dataRoot, maxItems = dataRoot ? Infinity : DEFAULT_MAX_ITEMS }) {
+export function createPluginMedia({ store, now = Date.now, id = randomUUID, dataRoot, maxItems = DEFAULT_MAX_ITEMS }) {
   const itemLimit = maxItems === Infinity || (Number.isSafeInteger(maxItems) && maxItems > 0) ? maxItems : DEFAULT_MAX_ITEMS
   const pathFor = chatId => 'plugin-media/' + hash(chatId) + '.json'
   const empty = () => ({ version: 1, items: [], issued: {} })
@@ -316,6 +316,7 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     return matched.map(item => structuredClone(item))
   }
   async function find(chatId, itemId) {
+    if (typeof itemId !== 'string' || !itemId) return null
     if (sql) return (await sql.list(chatId, { itemId }))[0] || null
     const item = (await readIndex(chatId)).byId.get(itemId)
     return item ? structuredClone(item) : null
