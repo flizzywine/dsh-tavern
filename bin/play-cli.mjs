@@ -85,6 +85,8 @@ export function parsePlayCliArgs(args = []) {
     showReasoning: false,
     check: false,
     out: '',
+    html: '',
+    noHtml: false,
   }
   const valueFlags = new Set([
     '--url', '--token', '--dsh-home',
@@ -95,7 +97,7 @@ export function parsePlayCliArgs(args = []) {
     '--text', '--guidance',
     '--timeout', '--poll-ms',
     '--turn', '--scope', '--agent',
-    '--out',
+    '--out', '--html',
   ])
   const positionals = []
   let stopFlags = false
@@ -117,6 +119,7 @@ export function parsePlayCliArgs(args = []) {
       if (arg === '--include-requests') { options.includeRequests = true; continue }
       if (arg === '--raw-events') { options.rawEvents = true; continue }
       if (arg === '--check') { options.check = true; continue }
+      if (arg === '--no-html') { options.noHtml = true; continue }
       if (arg === '--reasoning' && (i + 1 >= args.length || args[i + 1].startsWith('--'))) {
         options.showReasoning = true
         continue
@@ -168,6 +171,7 @@ export function parsePlayCliArgs(args = []) {
         }
         case '--agent': options.agent = value; break
         case '--out': options.out = value; break
+        case '--html': options.html = value; break
       }
       continue
     }
@@ -832,6 +836,8 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       overrideBgReasoning: options.bgReasoning,
       overrideStrictMvu: options.strictMvu,
       out: options.out,
+      html: options.html,
+      noHtml: options.noHtml,
       includeRequests: options.includeRequests,
       pollMs: options.pollMs,
     })
@@ -1170,7 +1176,8 @@ function formatScenarioReportText(report) {
       }
     }
   }
-  if (report.out) lines.push(`报告已保存: ${report.out}`)
+  if (report.out) lines.push(`JSON 报告: ${report.out}`)
+  if (report.htmlOut) lines.push(`HTML 报告: ${report.htmlOut}`)
   return lines.join('\n')
 }
 

@@ -187,6 +187,143 @@ async function collectSessionTrace(client, sessionId, { scope = 'all', includeRe
   return result
 }
 
+function escapeHtml(value) {
+  return str(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+function formatTimestampForFilename(date = new Date()) {
+  const pad = n => String(n).padStart(2, '0')
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`
+}
+
+function defaultHtmlReportPath(scenarioFile, jsonOut = '') {
+  if (jsonOut) {
+    const absJson = path.resolve(jsonOut)
+    const parsed = path.parse(absJson)
+    return path.join(parsed.dir, `${parsed.name}.html`)
+  }
+  const absFile = path.resolve(scenarioFile)
+  const dir = path.dirname(absFile)
+  const stem = path.basename(absFile, path.extname(absFile)) === 'scenario'
+    ? path.basename(dir)
+    : path.basename(absFile, path.extname(absFile))
+  const stamp = formatTimestampForFilename()
+  const parts = absFile.split(path.sep)
+  const testsetsIdx = parts.lastIndexOf('testsets')
+  if (testsetsIdx >= 0) {
+    const testsetsRoot = parts.slice(0, testsetsIdx + 1).join(path.sep) || path.sep
+    return path.join(testsetsRoot, 'results', `${stem}-${stamp}.html`)
+  }
+  return path.join(dir, 'reports', `${stem}-${stamp}.html`)
+}
+
+export function renderScenarioReportHtml(report) {
+  const statusText = report.passed ? '通过' : '失败'
+  const statusClass = report.passed ? 'pass' : 'fail'
+  const modelLabel = report.model
+    ? `${report.model.provider}/${report.model.model}${report.model.reasoningEffort ? ` (${report.model.reasoningEffort})` : ''}`
+    : '-'
+  const generatedAt = new Date().toLocaleString('zh-CN', { hour12: false })
+
+  const stepCards = (report.steps || []).map(step => {
+    const stepClass = step.passed ? 'pass' : 'fail'
+    const stepBadge = step.passed ? '通过' : '失败'
+    const assertionsHtml = (step.assertions || []).length
+      ? `<ul class="assertions">${step.assertions.map(a => `<li class="${a.passed ? 'ok' : 'err'}">${a.passed ? '✔' : '✖'} <code>${escapeHtml(a.check)}</code>：期望 <code>${escapeHtml(JSON.stringify(a.expected))}</code>，实际 <code>${escapeHtml(JSON.stringify(a.actual))}</code></li>`).join('')}</ul>`
+      : ''
+    const inputHtml = step.input
+      ? `<div class="block"><div class="label">玩家输入</div><div class="text input">${escapeHtml(step.input)}</div></div>`
+      : ''
+    const bodyHtml = step.body
+      ? `<div class="block"><div class="label">产出正文${step.turn ? `（第 ${escapeHtml(step.turn)} 轮）` : ''}</div><div class="text body">${escapeHtml(step.body)}</div></div>`
+      : ''
+    const errorHtml = step.error
+      ? `<div class="error-box">错误：${escapeHtml(step.error)}</div>`
+      : ''
+    return `
+    <section class="step ${stepClass}">
+      <header class="step-head">
+        <div><span class="badge ${stepClass}">${stepBadge}</span> <strong>#${escapeHtml(step.index)} ${escapeHtml(step.action)}</strong> <span class="muted">${escapeHtml(step.summary || '')}</span></div>
+        <div class="muted">${escapeHtml(step.durationMs ?? 0)} ms</div>
+      </header>
+      ${inputHtml}
+      ${bodyHtml}
+      ${errorHtml}
+      ${assertionsHtml}
+    </section>`
+  }).join('\n')
+
+  const fgTurns = report.trace?.foreground?.trace?.turns || []
+  const bgRuns = report.trace?.background?.runs || []
+  const traceHtml = report.trace
+    ? `
+    <details class="trace-box">
+      <summary>前后台轨迹摘要（前台 ${fgTurns.length} 轮 / 后台 ${bgRuns.length} 次运行）</summary>
+      <pre>${escapeHtml(JSON.stringify({ foregroundTurns: fgTurns.length, backgroundRuns: bgRuns.map(r => ({ task: r.task, member: r.member, status: r.status, error: r.error || null })) }, null, 2))}</pre>
+    </details>`
+    : ''
+
+  return `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(report.name || '自动化游玩测试报告')} - ${statusText}</title>
+<style>
+  :root { --bg:#f7f8fa; --card:#fff; --text:#1f2328; --muted:#656d76; --border:#d8dee4; --pass:#1a7f37; --pass-bg:#dafbe1; --fail:#cf222e; --fail-bg:#ffebe9; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:24px; background:var(--bg); color:var(--text); font:14px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:920px; margin:0 auto; }
+  .summary { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:18px 20px; margin-bottom:16px; }
+  .summary h1 { margin:0 0 10px; font-size:20px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .meta { display:flex; flex-wrap:wrap; gap:8px 18px; color:var(--muted); font-size:13px; }
+  .badge { display:inline-block; padding:2px 8px; border-radius:999px; font-size:12px; font-weight:600; }
+  .badge.pass { background:var(--pass-bg); color:var(--pass); }
+  .badge.fail { background:var(--fail-bg); color:var(--fail); }
+  .step { background:var(--card); border:1px solid var(--border); border-left:4px solid var(--border); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .step.pass { border-left-color:var(--pass); }
+  .step.fail { border-left-color:var(--fail); }
+  .step-head { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:8px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .block { margin-top:10px; }
+  .label { font-size:12px; font-weight:600; color:var(--muted); margin-bottom:4px; }
+  .text { white-space:pre-wrap; word-break:break-word; padding:10px 12px; border-radius:6px; border:1px solid var(--border); }
+  .text.input { background:#f6f8fa; }
+  .text.body { background:#fffdf7; line-height:1.75; }
+  .error-box { margin-top:10px; padding:8px 12px; border-radius:6px; background:var(--fail-bg); color:var(--fail); font-weight:500; }
+  .assertions { margin:10px 0 0; padding-left:18px; font-size:13px; }
+  .assertions li.ok { color:var(--pass); }
+  .assertions li.err { color:var(--fail); }
+  .trace-box { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 16px; margin-top:16px; }
+  .trace-box summary { cursor:pointer; font-weight:600; color:var(--muted); }
+  .trace-box pre { margin:10px 0 0; padding:10px; background:#f6f8fa; border-radius:6px; overflow:auto; font-size:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="summary">
+    <h1><span class="badge ${statusClass}">${statusText}</span>${escapeHtml(report.name || '自动化游玩测试报告')}</h1>
+    <div class="meta">
+      <span>步骤：${escapeHtml(report.summary?.passed ?? 0)} / ${escapeHtml(report.summary?.total ?? 0)} 通过</span>
+      <span>耗时：${escapeHtml(report.durationMs ?? 0)} ms</span>
+      <span>模型：${escapeHtml(modelLabel)}</span>
+      ${report.sessionId ? `<span>会话：<code>${escapeHtml(report.sessionId)}</code></span>` : ''}
+      <span>时间：${escapeHtml(generatedAt)}</span>
+    </div>
+  </header>
+  ${stepCards}
+  ${traceHtml}
+</div>
+</body>
+</html>
+`
+}
+
 export async function runPlayScenario(configPath, options = {}) {
   const {
     client,
@@ -199,6 +336,8 @@ export async function runPlayScenario(configPath, options = {}) {
     overrideBgReasoning = '',
     overrideStrictMvu = false,
     out = '',
+    html = '',
+    noHtml = false,
     includeRequests = false,
     pollMs = 500,
   } = options
@@ -441,6 +580,13 @@ export async function runPlayScenario(configPath, options = {}) {
     await mkdir(path.dirname(outPath), { recursive: true })
     await writeFile(outPath, JSON.stringify(report, null, 2) + '\n', 'utf8')
     report.out = outPath
+  }
+
+  if (!noHtml) {
+    const htmlPath = html ? path.resolve(html) : defaultHtmlReportPath(scenario.file, out)
+    await mkdir(path.dirname(htmlPath), { recursive: true })
+    await writeFile(htmlPath, renderScenarioReportHtml(report), 'utf8')
+    report.htmlOut = htmlPath
   }
 
   return report

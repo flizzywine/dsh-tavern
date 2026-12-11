@@ -129,6 +129,13 @@ test('runPlayScenario executes YAML scenario with play -> say -> config -> regen
     assert.equal(report.steps[3].body, '重生成：一杯热茶。')
     const saved = JSON.parse(await readFile(outFile, 'utf8'))
     assert.equal(saved.passed, true)
+    assert.ok(report.htmlOut && report.htmlOut.endsWith('report.html'))
+    const htmlText = await readFile(report.htmlOut, 'utf8')
+    assert.ok(htmlText.includes('<!doctype html>'))
+    assert.ok(htmlText.includes('自动化回归测试'))
+    assert.ok(htmlText.includes('老板递来一杯热茶。'))
+    assert.ok(htmlText.includes('重生成：一杯热茶。'))
+    assert.ok(htmlText.includes('通过'))
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
