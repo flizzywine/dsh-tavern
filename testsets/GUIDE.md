@@ -32,6 +32,18 @@ steps:
 
 `action: card` 创建正式卡片工作台会话，`sourceCard` 指定要编辑的正式卡；省略时为空白工作台。`action: image` 在游玩回复后调用正式生图任务，需正式酒馆已配置生图。不为测试修改全局设置。卡片编辑产生的资源改动与正式工作台一致，请用专门测试卡。
 
+## 文风参考与每轮精修（`dsh-tavern play run`）
+
+通过 `dsh-tavern play run <scenario.yaml>` 执行时，可在顶层配置（均只作用于本次 `test-*` 测试会话，不修改全局设置，且不可与卡片工作台 `action: card` / `mode: card` 并用）：
+
+| 字段 | 取值 | 说明 |
+|---|---|---|
+| `styleReferenceFile` | 文件路径 / `none` | 读取本地文风参考文件（依次在 YAML 同目录 / 当前目录 / `testsets/` 查找）；`none` 关闭。不可与 `styleReference` 同时配置。 |
+| `styleReferenceInjection` | `after`（默认）/ `before` / `last` | 会话级文风参考注入位置，默认 `after` 与正式功能一致。 |
+| `polish` | `none` / `auto` / `{ mode, enabled, model, guidance, guidanceFile, timeoutMs }` | 开启后每轮 `say` 结束自动调用正式精修接口；`guidance` 与 `guidanceFile` 不可同时配置。精修失败或超时会保留原文放行并在报告中写明原因；HTML 报告逐轮展示可折叠的「原文 / 精修」双栏对照、编号标色、修改原因与可撤销状态。 |
+
+使用 `--check` 可在不调用模型的前提下校验上述字段、文件查找及模式冲突。示例见 `testsets/examples/style-and-polish.yaml`。
+
 ## 正式接口
 
 所有请求使用已有认证的 `POST /api/dsh-tavern/gameplay.<方法>`，JSON 请求/响应。响应沿用 `{ok, ...结果}`；失败 `{ok:false,error}`。创建后的操作必须携带接口生成的 `sessionId`，不能操纵普通玩家会话。

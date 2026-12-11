@@ -1,0 +1,28 @@
+name: 普通酒馆 · 文风参考与每轮精修示例
+model:
+  provider: deepseek-official
+  model: deepseek-flash
+  reasoningEffort: low
+styleReferenceFile: style-sample.txt
+styleReferenceInjection: after
+polish:
+  mode: auto
+  guidance: 保持克制克简的白描笔触，删去多余解释，不改剧情事实。
+timeoutMs: 300000
+steps:
+  - action: play
+    sourceCard: ordinary-tavern.json
+    expect:
+      state:
+        - path: mode
+          equals: story
+  - action: say
+    input: 我推门走进茶馆，收起雨伞坐到吧台边，问老板今晚有什么热茶。请用三四句话回答。
+    expect:
+      minChars: 15
+      notContains: ['<%']
+  - action: say
+    input: 我端起茶杯尝了一口，顺口打听东边石桥那边最近有没有什么新鲜事。请用三四句话回答。
+    expect:
+      minChars: 15
+      notContains: ['<%']

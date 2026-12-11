@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { loadPlayScenarioConfig, evaluateStepExpectations, runPlayScenario, loadSystemAppendFromFile } from '../bin/play-runner.mjs'
+import {
+  loadPlayScenarioConfig,
+  evaluateStepExpectations,
+  runPlayScenario,
+  loadSystemAppendFromFile,
+  loadStyleReferenceFromFile,
+  loadPolishGuidanceFromFile,
+  renderScenarioReportHtml,
+} from '../bin/play-runner.mjs'
 import { runPlayCommand, resolvePresetArg, resolveScriptArg } from '../bin/play-cli.mjs'
 
 test('loadPlayScenarioConfig loads existing testsets YAML scenario and directory', async () => {
@@ -273,7 +281,14 @@ test('styleReference and auto per-turn polish render diff in HTML report', async
     assert.equal(report.steps[1].body, '精修后正文内容')
     assert.equal(report.steps[1].polish.changed, true)
     const html = await readFile(htmlFile, 'utf8')
-    assert.ok(html.includes('本轮精修对比'))
+    assert.ok(html.includes('dsh-polish-cols'))
+    assert.ok(html.includes('dsh-polish-fold'))
+    assert.ok(html.includes('自动精修 · 第 1 轮 · 改了 1 处'))
+    assert.ok(html.includes('可撤销'))
+    assert.ok(html.includes('<del class="dsh-polish-mark"'))
+    assert.ok(html.includes('<ins class="dsh-polish-mark"'))
+    assert.ok(html.includes('dsh-polish-badge dsh-polish-n1'))
+    assert.ok(html.includes('dsh-polish-reasons'))
     assert.ok(html.includes('原始正文'))
     assert.ok(html.includes('精修后正文'))
     assert.ok(html.includes('提升画面感'))
@@ -281,4 +296,297 @@ test('styleReference and auto per-turn polish render diff in HTML report', async
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
+})
+
+test('styleReferenceFile and polish.guidanceFile follow lookup order and support none', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-lookup-'))
+  const subDir = path.join(tmpDir, 'case')
+  const prevCwd = process.cwd()
+  try {
+    await (await import('node:fs/promises')).mkdir(subDir, { recursive: true })
+    // Same dir beats cwd
+    await writeFile(path.join(tmpDir, 'shared.txt'), '来自 cwd', 'utf8')
+    await writeFile(path.join(subDir, 'shared.txt'), '来自 YAML 同目录', 'utf8')
+    await writeFile(path.join(tmpDir, 'only-cwd.txt'), '仅在 cwd 存在', 'utf8')
+    process.chdir(tmpDir)
+
+    const fromSameDir = await loadStyleReferenceFromFile('shared.txt', subDir)
+    assert.equal(fromSameDir.text, '来自 YAML 同目录')
+
+    const fromCwd = await loadStyleReferenceFromFile('only-cwd.txt', subDir)
+    assert.equal(fromCwd.text, '仅在 cwd 存在')
+
+    const disabledStyle = await loadStyleReferenceFromFile('none', subDir)
+    assert.equal(disabledStyle.text, '')
+    assert.equal(disabledStyle.path, '')
+
+    const guidanceFromSameDir = await loadPolishGuidanceFromFile('shared.txt', subDir)
+    assert.equal(guidanceFromSameDir.text, '来自 YAML 同目录')
+
+    const disabledGuidance = await loadPolishGuidanceFromFile('none', subDir)
+    assert.equal(disabledGuidance.text, '')
+
+    await assert.rejects(
+      loadStyleReferenceFromFile('does-not-exist-xyz.txt', subDir),
+      /未找到文风参考文件/,
+    )
+    await assert.rejects(
+      loadPolishGuidanceFromFile('does-not-exist-xyz.md', subDir),
+      /未找到精修指导文件/,
+    )
+  } finally {
+    process.chdir(prevCwd)
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('YAML validation and --check reject invalid styleReferenceFile, styleReferenceInjection, polish, and card mode', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-validate-'))
+  const fakeClient = {
+    rpc: async method => {
+      if (method === 'gameplay.cards') return { cards: [{ path: 'cards/inn.json', name: '旅店' }] }
+      if (method === 'listPresets') return { presets: [] }
+      if (method === 'listResources') return { resources: [] }
+      throw new Error('Unexpected RPC: ' + method)
+    },
+  }
+  async function writeYaml(name, lines) {
+    const file = path.join(tmpDir, name)
+    await writeFile(file, lines.join('\n'), 'utf8')
+    return file
+  }
+  try {
+    // 1. Missing styleReferenceFile
+    const missingStyle = await writeYaml('missing-style.yaml', [
+      'name: 缺失文风文件',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: nonexistent-style.txt',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(missingStyle, { client: fakeClient, checkOnly: true }), /未找到文风参考文件/)
+
+    // 2. Invalid styleReferenceInjection
+    const badInj = await writeYaml('bad-inj.yaml', [
+      'name: 非法注入方式',
+      'model: { provider: p, model: m }',
+      'styleReferenceInjection: everywhere',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(badInj, { client: fakeClient, checkOnly: true }), /styleReferenceInjection 取值无效/)
+
+    // 3. Invalid polish string & unknown object field
+    const badPolish = await writeYaml('bad-polish.yaml', [
+      'name: 非法精修取值',
+      'model: { provider: p, model: m }',
+      'polish: always',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(badPolish, { client: fakeClient, checkOnly: true }), /polish 取值无效/)
+
+    const badPolishKey = await writeYaml('bad-polish-key.yaml', [
+      'name: 精修未知字段',
+      'model: { provider: p, model: m }',
+      'polish:',
+      '  guidence: typo',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(badPolishKey, { client: fakeClient, checkOnly: true }), /polish 包含不支持的字段/)
+
+    // 4. Both styleReference and styleReferenceFile
+    const bothStyle = await writeYaml('both-style.yaml', [
+      'name: 冲突文风配置',
+      'model: { provider: p, model: m }',
+      'styleReference: a.txt',
+      'styleReferenceFile: b.txt',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(bothStyle, { client: fakeClient, checkOnly: true }), /不能同时配置/)
+
+    // 5. Missing polish.guidanceFile
+    const missingGuide = await writeYaml('missing-guide.yaml', [
+      'name: 缺失精修指导文件',
+      'model: { provider: p, model: m }',
+      'polish:',
+      '  guidanceFile: no-such-guidance.md',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(missingGuide, { client: fakeClient, checkOnly: true }), /未找到精修指导文件/)
+
+    // 6. action: card or mode: card combined with polish / styleReferenceFile
+    const cardAction = await writeYaml('card-action.yaml', [
+      'name: 卡片动作冲突',
+      'model: { provider: p, model: m }',
+      'polish: auto',
+      'steps:',
+      '  - { action: card, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(cardAction, { client: fakeClient, checkOnly: true }), /action: card 不能与文风参考或精修配置并用/)
+
+    const cardMode = await writeYaml('card-mode.yaml', [
+      'name: 卡片模式冲突',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: none',
+      'polish: auto',
+      'steps:',
+      '  - { action: play, mode: card, sourceCard: inn.json }',
+    ])
+    await assert.rejects(runPlayScenario(cardMode, { client: fakeClient, checkOnly: true }), /mode: card/)
+
+    // 7. Valid styleReferenceFile + styleReferenceInjection + polish: none / auto / guidanceFile pass --check
+    await writeFile(path.join(tmpDir, 'style.txt'), '长街细雨，灯影微晃。', 'utf8')
+    await writeFile(path.join(tmpDir, 'guide.md'), '删去多余的心理独白。', 'utf8')
+    const validYaml = await writeYaml('valid.yaml', [
+      'name: 合法全量配置',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: style.txt',
+      'styleReferenceInjection: before',
+      'polish:',
+      '  guidanceFile: guide.md',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    const checkReport = await runPlayScenario(validYaml, { client: fakeClient, checkOnly: true })
+    assert.equal(checkReport.passed, true)
+    assert.equal(checkReport.styleReferenceInjection, 'before')
+    assert.equal(checkReport.polish.enabled, true)
+    assert.equal(checkReport.polish.guidance, '删去多余的心理独白。')
+
+    const noneYaml = await writeYaml('none.yaml', [
+      'name: 显式关闭',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: none',
+      'polish: none',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+    ])
+    const noneReport = await runPlayScenario(noneYaml, { client: fakeClient, checkOnly: true })
+    assert.equal(noneReport.passed, true)
+    assert.equal(noneReport.polish, null)
+    assert.equal(noneReport.styleReferenceFile, null)
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('polish failure and timeout pass through with reasons, and multi-turn updates undoable status', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-passthrough-'))
+  try {
+    await writeFile(path.join(tmpDir, 'style.txt'), '细雨斜风，竹影摇曳。', 'utf8')
+    const scenarioFile = path.join(tmpDir, 'scenario.yaml')
+    const htmlFile = path.join(tmpDir, 'report.html')
+    await writeFile(scenarioFile, [
+      'name: 精修放行与撤销状态测试',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: style.txt',
+      'styleReferenceInjection: last',
+      'polish: auto',
+      'steps:',
+      '  - { action: play, sourceCard: inn.json }',
+      '  - { action: say, input: 第一轮 }',
+      '  - { action: say, input: 第二轮 }',
+      '  - { action: say, input: 第三轮 }',
+    ].join('\n'), 'utf8')
+
+    let turn = 0
+    let polishCalls = 0
+    let capturedCreate = null
+    let fgEvents = []
+    let messages = [{ role: 'assistant', turn: 0, text: '开场白' }]
+    const fakeClient = {
+      rpc: async (method, payload) => {
+        if (method === 'gameplay.cards') return { cards: [{ path: 'cards/inn.json', name: '旅店' }] }
+        if (method === 'listPresets') return { presets: [] }
+        if (method === 'listResources') return { resources: [] }
+        if (method === 'gameplay.create') {
+          capturedCreate = payload
+          return { sessionId: 'test-00000000-0000-0000-0000-000000000066', chat: { id: 'c66', mode: 'story', messages }, model: payload.model }
+        }
+        if (method === 'gameplay.send') {
+          turn += 1
+          const text = `第${turn}轮原文，多余赘语。`
+          messages = [...messages, { role: 'user', turn, text: payload.input }, { role: 'assistant', turn, text }]
+          fgEvents = [...fgEvents, { type: 'turn/end', data: {} }]
+          return { accepted: true }
+        }
+        if (method === 'gameplay.polish') {
+          polishCalls += 1
+          if (polishCalls === 1) {
+            return {
+              polished: true,
+              changed: true,
+              undoable: true,
+              turn: 1,
+              model: { provider: 'p', model: 'm' },
+              beforeText: '第1轮原文，多余赘语。',
+              afterText: '第1轮原文。',
+              edits: [{ status: 'ok', find: '，多余赘语', replace: '', reason: '删去冗余修饰' }],
+            }
+          }
+          if (polishCalls === 2) {
+            throw new Error('模型响应超时 (request timeout)')
+          }
+          throw new Error('上游服务 502')
+        }
+        if (method === 'gameplay.state') return { chat: { id: 'c66', mode: 'story', messages, settleStatus: 'done', regenInProgress: false }, activity: { busy: false }, running: false }
+        if (method === 'getSession') return { view: { replyProjections: messages.filter(m => m.role === 'assistant').map(m => ({ turn: m.turn, text: m.text })) } }
+        if (method === 'gameplay.native') return { events: fgEvents }
+        if (method === 'gameplay.requests') return { requests: [] }
+        if (method === 'getBackgroundRuns') return { runs: [], activeJobs: [] }
+        throw new Error('Unexpected RPC: ' + method)
+      },
+    }
+
+    const report = await runPlayScenario(scenarioFile, { client: fakeClient, html: htmlFile, pollMs: 50 })
+    assert.equal(report.passed, true)
+    assert.equal(capturedCreate.styleReferenceText, '细雨斜风，竹影摇曳。')
+    assert.equal(capturedCreate.styleReferenceInjection, 'last')
+
+    // Turn 1: polished with deletion, then invalidated by turn 2
+    assert.equal(report.steps[1].body, '第1轮原文。')
+    assert.equal(report.steps[1].polish.changed, true)
+    assert.equal(report.steps[1].polish.undoable, false)
+    assert.match(report.steps[1].polish.undoStateNote, /后续轮次已推进/)
+
+    // Turn 2: timeout pass-through keeps original text
+    assert.equal(report.steps[2].body, '第2轮原文，多余赘语。')
+    assert.equal(report.steps[2].polish.status, 'timeout')
+    assert.equal(report.steps[2].polish.passedThrough, true)
+    assert.match(report.steps[2].polish.reason, /精修超时，已放行原文/)
+
+    // Turn 3: failure pass-through keeps original text
+    assert.equal(report.steps[3].body, '第3轮原文，多余赘语。')
+    assert.equal(report.steps[3].polish.status, 'failed')
+    assert.equal(report.steps[3].polish.passedThrough, true)
+    assert.match(report.steps[3].polish.reason, /精修失败，已放行原文/)
+
+    const html = await readFile(htmlFile, 'utf8')
+    assert.ok(html.includes('dsh-polish-cut'))
+    assert.ok(html.includes('（删去）'))
+    assert.ok(html.includes('不可撤销'))
+    assert.ok(html.includes('精修超时（已放行原文）'))
+    assert.ok(html.includes('精修失败（已放行原文）'))
+    assert.ok(html.includes('上游服务 502'))
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('renderScenarioReportHtml omits polish UI and script for legacy reports without polish', () => {
+  const html = renderScenarioReportHtml({
+    name: '旧案例',
+    passed: true,
+    durationMs: 100,
+    model: { provider: 'p', model: 'm' },
+    summary: { total: 1, passed: 1, failed: 0 },
+    steps: [{ index: 1, action: 'say', passed: true, durationMs: 50, input: '你好', body: '回复正文', assertions: [] }],
+  })
+  assert.ok(!html.includes('<details class="dsh-tavern-polish-compare'))
+  assert.ok(!html.includes('id="dsh-polish-tip"'))
+  assert.ok(!html.includes('<script>'))
 })

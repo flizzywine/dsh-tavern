@@ -68,11 +68,14 @@ export function parsePlayCliArgs(args = []) {
     opening: '',
     preset: undefined,
     styleReference: undefined,
+    styleReferenceFile: undefined,
+    styleReferenceInjection: undefined,
     polish: undefined,
     polishProvider: '',
     polishModel: '',
     polishReasoning: '',
     polishGuidance: '',
+    polishGuidanceFile: undefined,
     systemAppend: undefined,
     systemAppendFile: undefined,
     user: '',
@@ -104,8 +107,8 @@ export function parsePlayCliArgs(args = []) {
     '--provider', '--model', '--reasoning',
     '--bg-provider', '--bg-model', '--bg-reasoning',
     '--opening', '--preset', '--user',
-    '--style-reference',
-    '--polish-provider', '--polish-model', '--polish-reasoning', '--polish-guidance',
+    '--style-reference', '--style-reference-file', '--style-reference-injection',
+    '--polish-provider', '--polish-model', '--polish-reasoning', '--polish-guidance', '--polish-guidance-file',
     '--system-append', '--system-append-file',
     '--text', '--guidance',
     '--timeout', '--poll-ms',
@@ -159,10 +162,13 @@ export function parsePlayCliArgs(args = []) {
         case '--opening': options.opening = value; break
         case '--preset': options.preset = value; break
         case '--style-reference': options.styleReference = value; break
+        case '--style-reference-file': options.styleReferenceFile = value; break
+        case '--style-reference-injection': options.styleReferenceInjection = value; break
         case '--polish-provider': options.polishProvider = value; break
         case '--polish-model': options.polishModel = value; break
         case '--polish-reasoning': options.polishReasoning = value; break
         case '--polish-guidance': options.polishGuidance = value; break
+        case '--polish-guidance-file': options.polishGuidanceFile = value; break
         case '--system-append': options.systemAppend = value; break
         case '--system-append-file': options.systemAppendFile = value; break
         case '--user': options.user = value; break
@@ -942,11 +948,14 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       overrideBgReasoning: options.bgReasoning,
       overridePreset: options.preset,
       overrideStyleReference: options.styleReference,
+      overrideStyleReferenceFile: options.styleReferenceFile,
+      overrideStyleReferenceInjection: options.styleReferenceInjection,
       overridePolish: options.polish,
       overridePolishProvider: options.polishProvider,
       overridePolishModel: options.polishModel,
       overridePolishReasoning: options.polishReasoning,
       overridePolishGuidance: options.polishGuidance,
+      overridePolishGuidanceFile: options.polishGuidanceFile,
       overrideSystemAppend: options.systemAppend,
       overrideSystemAppendFile: options.systemAppendFile,
       overrideStrictMvu: options.strictMvu,

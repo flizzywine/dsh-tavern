@@ -112,14 +112,15 @@ model:
   model: deepseek-flash
   reasoningEffort: low          # off / low / medium / high
 preset: 第一人称预设.json        # 可选：文件名/名称/路径，或 none 禁用
-styleReference: 媚隐仙宗.txt     # 可选：剧本/素材文件名（文风参考，仅本局生效；none 禁用）
-polish:                         # 可选：开启后每一轮 say 自动精修，并在 HTML 报告中展示精修对比 diff
-  enabled: true
+styleReferenceFile: style.txt   # 可选：本地文风参考文件（按同目录/当前目录/testsets/查找，或 none 禁用；也可改用 styleReference 引用剧本库）
+styleReferenceInjection: after  # 可选：会话级注入位置 after（默认，与正式功能一致）/ before / last
+polish:                         # 可选：none | auto | { mode, model, guidance, guidanceFile, timeoutMs }
+  mode: auto
   model:
     provider: deepseek-official
     model: deepseek-flash
     reasoningEffort: high
-  guidance: ""                  # 可选：精修附加指导
+  guidance: ""                  # 可选：精修附加指导（或改用 guidanceFile 指定本地文件，二者不可同时填写）
 systemAppendFile: append.md     # 可选：system附加指令文件名，或 none 禁用
 timeoutMs: 180000
 waitBg: true

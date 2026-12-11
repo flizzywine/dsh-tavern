@@ -165,3 +165,28 @@ test('文风参考接入真实 pluginTurns.readHistory 时在 turn >= 2 正常�
   assert.equal(section.writingReference, true)
   assert.match(section.text, /雨水从长街尽头的挑檐滴落/)
 })
+
+test('文风参考支持会话级内联文本与注入位置覆盖（含关闭）', async () => {
+  let override = { text: '孤舟蓑笠翁，独钓寒江雪。', injection: 'before' }
+  const recall = createStyleReferenceRecall({
+    readBindings: async () => ({ global: { enabled: false, source: '' }, cards: {} }),
+    cardPathOf: async () => null,
+    readHistory: async () => [],
+    searchSource: async () => ({ chunks: [{ text: '来自剧本库的选段。' }] }),
+    sessionSourceOf: () => override,
+  })
+
+  const beforeSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(beforeSec.position, 'before')
+  assert.equal(beforeSec.writingReference, true)
+  assert.match(beforeSec.text, /孤舟蓑笠翁/)
+
+  override = { source: 'materials/book.txt', injection: 'last' }
+  const lastSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(lastSec.position, 'last')
+  assert.match(lastSec.text, /来自剧本库的选段/)
+
+  override = { text: '' }
+  const disabledSec = await recall.resolveTurnSection({ gameId: 'test-1', turn: 1, input: '开场' })
+  assert.equal(disabledSec, null)
+})

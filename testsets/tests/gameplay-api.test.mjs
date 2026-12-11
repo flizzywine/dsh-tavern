@@ -65,3 +65,71 @@ test('0.2.1 hosts still select through the session controller', async () => {
   assert.equal(created.error, undefined, created.error)
   assert.equal(f.calls.filter(([kind]) => kind === 'selection').length, 1)
 })
+
+test('gameplay API supports styleReferenceText, styleReferenceInjection, polish undoable, and undoPolish', async () => {
+  const saved = new Map(), chats = new Map(), styleOverrides = new Map(), calls = []
+  const controller = {
+    async create() {},
+    async prompt() { return { accepted: true } },
+    async cancel() {},
+  }
+  const registry = { get: () => ({ model: { select() {} } }) }
+  const api = createGameplayApi({
+    controller: () => controller,
+    registry,
+    llm: { resolveCallConfig: async model => model },
+    dataRoot: '/formal/data',
+    store: { readJson: async k => saved.get(k), writeJson: async (k, v) => saved.set(k, v) },
+    listCards: async () => [{ path: 'cards/public.json', name: 'Public' }],
+    chatForSession: async id => chats.get(id),
+    requiresBrowser: async () => false,
+    requestIndex: async () => [],
+    native: async () => [],
+    setStyleReference: (id, val) => styleOverrides.set(id, val),
+    getStyleReference: id => styleOverrides.get(id) ?? null,
+    async dispatch(method, args) {
+      calls.push([method, args])
+      if (method === 'startChat') {
+        chats.set(args.sessionId, {
+          id: 'chat',
+          sessionId: args.sessionId,
+          mode: 'story',
+          messages: [{ role: 'assistant', turn: 1, text: '原文内容' }],
+        })
+      }
+      if (method === 'getSessionActivity') return { activity: { busy: false } }
+      if (method === 'polishBody') {
+        chats.get(args.sessionId).messages[0].text = '精修后内容'
+        return { edits: [{ status: 'ok', find: '原文', replace: '精修后', reason: '润色' }] }
+      }
+      if (method === 'polishComparison') {
+        return { comparison: { turn: 1, count: 1, segments: [] } }
+      }
+      if (method === 'undoPolish') {
+        chats.get(args.sessionId).messages[0].text = '原文内容'
+        return { view: { restored: true } }
+      }
+      return {}
+    },
+  })
+
+  await assert.rejects(
+    api.call('create', { ...config, styleReferenceInjection: 'bogus' }),
+    /无效的 styleReferenceInjection/,
+  )
+
+  const created = await api.call('create', {
+    ...config,
+    styleReferenceText: '长街微雨。',
+    styleReferenceInjection: 'before',
+  })
+  assert.deepEqual(styleOverrides.get(created.sessionId), { text: '长街微雨。', injection: 'before' })
+
+  const polished = await api.call('polish', { sessionId: created.sessionId })
+  assert.equal(polished.changed, true)
+  assert.equal(polished.undoable, true)
+  assert.equal(polished.afterText, '精修后内容')
+
+  const undone = await api.call('undoPolish', { sessionId: created.sessionId })
+  assert.equal(undone.undone, true)
+})

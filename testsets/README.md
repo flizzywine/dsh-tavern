@@ -27,6 +27,12 @@ node testsets/report-ui.mjs                             # http://127.0.0.1:4318
 - `ui/`、`report-ui.mjs`：案例列表、手动启动与报告界面。
 - 正式能力接口位于 `tavern-plugin/lib/gameplay-api.js`。
 
+使用 `dsh-tavern play run <scenario.yaml>` 运行自动化游玩测试时，支持在 YAML 顶层一键配置：
+
+- `styleReferenceFile`：本地文风参考文件（依次在 YAML 同目录 / 当前目录 / `testsets/` 查找；`none` 关闭），也兼容 `styleReference` 引用剧本库素材。
+- `styleReferenceInjection`：会话级注入位置，默认 `after`（与正式功能一致），可选 `before`、`last`。
+- `polish`：每轮精修开关与参数，支持 `none`、`auto` 或对象 `{ mode, enabled, model, guidance, guidanceFile, timeoutMs }`（`guidanceFile` 按同目录 / 当前目录 / `testsets/` 查找）。精修失败或超时会自动放行原文并在报告中写明原因；HTML 报告采用与正式「精修」页一致的双栏对比、编号标色与折叠展示。示例见 `examples/style-and-polish.yaml`。
+
 可传 `--runtime-home PATH`、`--output PATH`。不再支持 `--headed`、自动导入 `card` 文件或测试配置覆盖；旧 `tavernSettings` 不会改写正式设置，报告会注明。旧 `profiles/` 与已有报告保留，但不再使用。
 
 **当前边界：**完整提示词模板已由测试浏览器托管；依赖 MVU 或人物卡浏览器脚本的游戏仍会在发送前明确失败。模板调用浏览器斜杠命令时也会明确报错。普通卡的正文、后台、候选续写已经支持。卡片 Agent 和文生图调用正式能力；卡片 Agent 的资源编辑会作用于正式卡库，需用专门测试卡。

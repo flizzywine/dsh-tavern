@@ -4507,6 +4507,7 @@ export async function apply(ctx, config) {
     setStyleReference: (sessionId, value) => {
       if (!sessionId) return
       if (value === null || value === undefined) sessionStyleReferenceOverrides.delete(sessionId)
+      else if (typeof value === 'object') sessionStyleReferenceOverrides.set(sessionId, { ...value })
       else sessionStyleReferenceOverrides.set(sessionId, String(value))
     },
     getStyleReference: sessionId => (sessionId && sessionStyleReferenceOverrides.has(sessionId) ? sessionStyleReferenceOverrides.get(sessionId) : null),

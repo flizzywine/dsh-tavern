@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import path from 'node:path'
 import { selectCandidate } from './domain/candidate-selection.js'
 import { selectSessionModel } from './domain/session-model-selection.js'
+import { normalizeStyleReferenceInjection } from './domain/style-reference-recall.js'
 
 // A transport facade over the production conversation and native Session services.
 // No prompt construction, worldbook selection, settlement or model loop lives here.
@@ -55,7 +56,38 @@ export function createGameplayApi(deps) {
       const hasSystemAppend = Object.hasOwn(args, 'systemAppend')
       const systemAppendValue = hasSystemAppend ? (args.systemAppend === null ? null : String(args.systemAppend ?? '')) : undefined
       const hasStyleReference = Object.hasOwn(args, 'styleReference')
-      const styleReferenceValue = hasStyleReference ? (args.styleReference === null ? null : String(args.styleReference ?? '')) : undefined
+      const hasStyleReferenceText = Object.hasOwn(args, 'styleReferenceText')
+      const hasStyleReferenceInjection = Object.hasOwn(args, 'styleReferenceInjection')
+      if (hasStyleReference && hasStyleReferenceText && args.styleReference !== null && args.styleReferenceText !== null) {
+        throw new Error('styleReference 与 styleReferenceText 不能同时配置')
+      }
+      let styleReferenceInjectionValue = undefined
+      if (hasStyleReferenceInjection) {
+        if (args.styleReferenceInjection === null) styleReferenceInjectionValue = null
+        else {
+          const normalizedInj = normalizeStyleReferenceInjection(args.styleReferenceInjection)
+          if (!normalizedInj) throw new Error('无效的 styleReferenceInjection：' + String(args.styleReferenceInjection) + '（支持：after, before, last）')
+          styleReferenceInjectionValue = normalizedInj
+        }
+      }
+      const hasAnyStyleRef = hasStyleReference || hasStyleReferenceText || hasStyleReferenceInjection
+      let styleReferenceValue = undefined
+      if (hasAnyStyleRef) {
+        if (hasStyleReferenceText) {
+          styleReferenceValue = args.styleReferenceText === null
+            ? (styleReferenceInjectionValue ? { injection: styleReferenceInjectionValue } : null)
+            : { text: String(args.styleReferenceText ?? ''), ...(styleReferenceInjectionValue ? { injection: styleReferenceInjectionValue } : {}) }
+        } else if (hasStyleReference) {
+          if (args.styleReference === null) {
+            styleReferenceValue = styleReferenceInjectionValue ? { injection: styleReferenceInjectionValue } : null
+          } else {
+            const sourceStr = String(args.styleReference ?? '')
+            styleReferenceValue = styleReferenceInjectionValue ? { source: sourceStr, injection: styleReferenceInjectionValue } : sourceStr
+          }
+        } else {
+          styleReferenceValue = styleReferenceInjectionValue ? { injection: styleReferenceInjectionValue } : null
+        }
+      }
       const hasPolishModel = Object.hasOwn(args, 'polishModel')
       const polishModelValue = hasPolishModel
         ? (args.polishModel === null ? null : await resolveModelSelection(args.polishModel))
@@ -67,11 +99,11 @@ export function createGameplayApi(deps) {
         model: selected,
         ...(skipBrowserScripts ? { skipBrowserScripts: true } : {}),
         ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
-        ...(hasStyleReference ? { styleReference: styleReferenceValue } : {}),
+        ...(hasAnyStyleRef ? { styleReference: styleReferenceValue } : {}),
         ...(hasPolishModel ? { polishModel: polishModelValue } : {}),
       })
       if (hasSystemAppend) deps.setSystemAppend?.(sessionId, systemAppendValue)
-      if (hasStyleReference) deps.setStyleReference?.(sessionId, styleReferenceValue)
+      if (hasAnyStyleRef) deps.setStyleReference?.(sessionId, styleReferenceValue)
       if (hasPolishModel) deps.setPolishModel?.(sessionId, polishModelValue)
       try {
         await host.create({ sessionId, cwd: path.join(deps.dataRoot, 'resources'), agentPreset: 'tavern' })
@@ -110,7 +142,7 @@ export function createGameplayApi(deps) {
           ...(backgroundModel !== undefined ? { backgroundModel } : {}),
           requiresBrowser: !skipBrowserScripts && hadBrowserScripts,
           ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
-          ...(hasStyleReference ? { styleReference: styleReferenceValue } : {}),
+          ...(hasAnyStyleRef ? { styleReference: styleReferenceValue } : {}),
           ...(hasPolishModel ? { polishModel: polishModelValue } : {}),
           ...(skipBrowserScripts ? { mvuSkipped, browserScriptsSkipped: hadBrowserScripts } : {}),
         }
@@ -180,8 +212,40 @@ export function createGameplayApi(deps) {
         ownerChanged = true
         deps.setSystemAppend?.(args.sessionId, val)
       }
-      if (Object.hasOwn(args, 'styleReference')) {
-        const val = args.styleReference === null ? null : String(args.styleReference ?? '')
+      const hasCfgStyleRef = Object.hasOwn(args, 'styleReference')
+      const hasCfgStyleText = Object.hasOwn(args, 'styleReferenceText')
+      const hasCfgStyleInj = Object.hasOwn(args, 'styleReferenceInjection')
+      if (hasCfgStyleRef && hasCfgStyleText && args.styleReference !== null && args.styleReferenceText !== null) {
+        throw new Error('styleReference 与 styleReferenceText 不能同时配置')
+      }
+      if (hasCfgStyleRef || hasCfgStyleText || hasCfgStyleInj) {
+        const prev = deps.getStyleReference ? deps.getStyleReference(args.sessionId) : nextOwner.styleReference
+        const prevObj = prev && typeof prev === 'object' ? prev : (typeof prev === 'string' ? { source: prev } : {})
+        let nextInjection = prevObj.injection
+        if (hasCfgStyleInj) {
+          if (args.styleReferenceInjection === null) nextInjection = undefined
+          else {
+            const normalizedInj = normalizeStyleReferenceInjection(args.styleReferenceInjection)
+            if (!normalizedInj) throw new Error('无效的 styleReferenceInjection：' + String(args.styleReferenceInjection) + '（支持：after, before, last）')
+            nextInjection = normalizedInj
+          }
+        }
+        let val
+        if (hasCfgStyleText) {
+          val = args.styleReferenceText === null
+            ? (nextInjection ? { injection: nextInjection } : null)
+            : { text: String(args.styleReferenceText ?? ''), ...(nextInjection ? { injection: nextInjection } : {}) }
+        } else if (hasCfgStyleRef) {
+          if (args.styleReference === null) val = nextInjection ? { injection: nextInjection } : null
+          else {
+            const sourceStr = String(args.styleReference ?? '')
+            val = nextInjection ? { source: sourceStr, injection: nextInjection } : sourceStr
+          }
+        } else {
+          if (prevObj.text !== undefined) val = { text: prevObj.text, ...(nextInjection ? { injection: nextInjection } : {}) }
+          else if (prevObj.source !== undefined) val = nextInjection ? { source: prevObj.source, injection: nextInjection } : prevObj.source
+          else val = nextInjection ? { injection: nextInjection } : null
+        }
         nextOwner.styleReference = val
         ownerChanged = true
         deps.setStyleReference?.(args.sessionId, val)
@@ -294,11 +358,20 @@ export function createGameplayApi(deps) {
             afterText,
             edits: Array.isArray(result?.edits) ? result.edits : [],
             guidance: result?.guidance || '',
+            queued: Boolean(result?.queued),
+            undoable: Boolean(comparisonRes?.comparison),
             comparison: comparisonRes?.comparison || null,
           }
         } finally {
           if (hasTemporaryModel) deps.setPolishModel?.(args.sessionId, prevPolishModel ?? null)
         }
+      }
+      if (method === 'undoPolish') {
+        const activity = (await dispatch('getSessionActivity', args)).activity
+        if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
+        const runUndo = () => dispatch('undoPolish', { sessionId: args.sessionId })
+        const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runUndo) : await runUndo()
+        return { undone: true, view: result?.view || null }
       }
       if (method === 'candidates') {
         const view = (await dispatch('getSession', args)).view
