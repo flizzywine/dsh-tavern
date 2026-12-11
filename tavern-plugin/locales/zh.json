@@ -4446,7 +4446,7 @@
   "imageSettings.22b2a6fb": "正文图片布局",
   "imageSettings.22c3698e": "Basic 用户名 / 密码",
   "imageSettings.2329e211": "切换正文显示失败，请重试。",
-  "imageSettings.232cf8b6": "画质档位取决于模型和中转服务，尤其是 xhigh 和 max。",
+  "imageSettings.b0be26e6": "选「服务端默认（不传）」时任何生图都不带画质参数，中转站不认 quality（报 HTTP 400）时选它。选了档位后，卡片生图或素材工具指定了画质就按指定的发，没指定时用这里的档位。可用档位取决于模型和中转服务，尤其是 xhigh 和 max。",
   "imageSettings.238d8f44": "设计需求或补充资料（可选）",
   "imageSettings.24082df5": "例如：1024x1536；留空跟随规划",
   "imageSettings.24480a2d": "魔搭 ModelScope",

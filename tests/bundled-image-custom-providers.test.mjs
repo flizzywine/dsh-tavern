@@ -234,6 +234,9 @@ test('OpenAI Images sends the same quality and moderation in JSON generation and
       const options = { quality, moderation }
       return [quality, custom('openai', options), {}, options]
     }),
+    ['caller quality on a channel that sends none', named, { quality: 'high' }, {}],
+    ['caller quality on a server-default channel', { ...named, options: { quality: '' } }, { quality: 'high' }, {}],
+    ['caller quality on a channel that sends one', { ...named, options: { quality: 'auto' } }, { quality: 'high' }, { quality: 'high' }],
     ['request override', custom('openai', { quality: 'medium' }), { quality: 'max' }, { quality: 'max' }],
     ['request override xhigh', { ...named, options: { quality: 'medium' } }, { quality: 'xhigh' }, { quality: 'xhigh' }],
     ['invalid override', custom('openai', { quality: 'auto', moderation: 'invalid' }), { quality: 'invalid' }, { quality: 'auto' }],

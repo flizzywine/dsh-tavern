@@ -4446,7 +4446,7 @@
   "imageSettings.22b2a6fb": "Body Image Layout",
   "imageSettings.22c3698e": "Basic username / password",
   "imageSettings.2329e211": "Failed to toggle body display, please retry.",
-  "imageSettings.232cf8b6": "Quality tier depends on model and relay service, especially xhigh and max.",
+  "imageSettings.b0be26e6": "With Server default (not sent), no image request carries quality; pick it when the relay rejects quality (HTTP 400). With a tier set, a card or asset tool that asks for a tier gets it, and everything else uses this tier. Available tiers depend on the model and relay, especially xhigh and max.",
   "imageSettings.238d8f44": "Design requirements or extra info (optional)",
   "imageSettings.24082df5": "e.g. 1024x1536; leave blank to follow plan",
   "imageSettings.24480a2d": "ModelScope",

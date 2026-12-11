@@ -7,7 +7,7 @@ import {packGenStyle} from '../../packages/dsh-asset-library/lib/asset-packs/man
 import {combinedPrompt,withPromptPreset} from '../../packages/dsh-tavern-image-bundled/lib/prompt-presets.js'
 import {composePluginImagePromptAsync} from '../../packages/dsh-tavern-image-bundled/lib/prompt-assembly.js'
 import {SPRITE_DEFAULT_FRAMING_SENTENCE,spriteFramingSpec,spriteFramingSentence,assertFramingAgreesWithNotes} from './asset-sprite-framing.js'
-export const ASSET_PRODUCTION_DEFAULTS = Object.freeze({avatarMode:'individual',quality:'high',blink:true})
+export const ASSET_PRODUCTION_DEFAULTS = Object.freeze({avatarMode:'individual',blink:true})
 export const ASSET_IMAGE_QUALITIES = Object.freeze(['auto','low','medium','high','xhigh','max'])
 export const ASSET_REFERENCE_ROLES = Object.freeze({
   // The identity settei is drawn in some outfit, usually not the one being drawn: its clothes are a sample (an outfit
@@ -43,8 +43,8 @@ export function renderAssetTemplate(template, values) {
     return values[key] || ''
   })
 }
-export function assetOutput(kind, quality = 'high') {
-  return {size:kind === 'sprite' ? '1024x1536' : kind === 'avatar' ? '1024x1024' : '1536x1024',background:['sprite','avatar','avatar-sheet','blink','mouth','prop','edit'].includes(kind) ? 'transparent' : 'opaque',quality:kind === 'avatar' ? 'high' : quality}
+export function assetOutput(kind, quality) {
+  return {size:kind === 'sprite' ? '1024x1536' : kind === 'avatar' ? '1024x1024' : '1536x1024',background:['sprite','avatar','avatar-sheet','blink','mouth','prop','edit'].includes(kind) ? 'transparent' : 'opaque',...(quality === undefined ? {} : {quality})}
 }
 export function assetPrerequisites(kind, emotionId, {settei,defaultEmotion,defaultSprite,defaultAvatar,sameSprite}) {
   if (['sprite','avatar','avatar-sheet'].includes(kind) && !settei) return 'SETTEI_REQUIRED'
