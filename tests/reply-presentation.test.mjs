@@ -1,7 +1,20 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { editableReplyParts, projectReplyHistory, projectReplyLayers } from "../tavern-plugin/lib/domain/reply-presentation.js"
+import { createReplyHistoryProjector, editableReplyParts, projectReplyHistory, projectReplyLayers } from "../tavern-plugin/lib/domain/reply-presentation.js"
+
+test('history cache reports the estimated bytes of retained projections', () => {
+  const project = createReplyHistoryProjector({ maxCacheEntries: 1 })
+  assert.equal(project.cacheStats().estimatedBytes, 0)
+  project([{ role: 'assistant', text: 'a long reply '.repeat(10) }])
+  const first = project.cacheStats()
+  assert.equal(first.entries, 1)
+  assert.ok(first.estimatedBytes > 0)
+  project([{ role: 'assistant', text: 'short reply' }])
+  const second = project.cacheStats()
+  assert.equal(second.entries, 1)
+  assert.ok(second.estimatedBytes > 0 && second.estimatedBytes < first.estimatedBytes)
+})
 
 function script(name, findRegex, replaceString, flags = {}) {
   return {

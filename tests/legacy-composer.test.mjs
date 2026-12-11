@@ -9,7 +9,7 @@ function mount(send, managed = false, extra = {}) {
     return { value: '', append(...items) { nodes.push(...items) }, setAttribute() {}, addEventListener(name, fn) { this[name] = fn } }
   }
   const document = { body: element(), createElement: element, getElementById(id) { return nodes.find(n => n.id === id) } }
-  const html = helperClient.buildTavernFrameDocument({ token: 'send', content: '<p>opening</p>', helperContext: { messages: [] } })
+  const html = helperClient.buildTavernFrameDocument({ token: 'send', content: '<p>opening</p>', openingPreview: true, helperContext: { messages: [] } })
   const source = html.match(/<script data-dsh-tavern-legacy-composer>([\s\S]*?)<\/script>/)?.[1]
   assert.ok(source)
   vm.runInNewContext(source, { document, window: Object.assign(managed ? { submitTavernInput: send } : { triggerSlash: send }, extra), console: { error() {} } })
