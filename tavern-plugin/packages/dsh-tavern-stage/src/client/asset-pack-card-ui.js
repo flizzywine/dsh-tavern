@@ -235,7 +235,6 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     // Only the card lookup can report a missing card. Independent settings keep their normal result/error paths.
     const card=readStageCard(binding,path);
     if(!ready)return {card:await card,packs:[],engine:null,reading:null,autoCast:null};
-    // reading: the tts plugin's tts.reading (旁白配音's global layer); null while the plugin is off.
     const [loaded,packs,engine,reading,autoCast]=await Promise.all([card,loadPackRows(binding),binding.rpc('getAssetEngineSettings').catch(()=>null),binding.tts?binding.tts.call('reading').catch(()=>null):null,binding.rpc('getAutoCastSettings').catch(()=>null),binding.loadSettings?.()]);
     return {card:loaded,packs,engine,reading,autoCast};
   },[path,ready]);
@@ -282,8 +281,6 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     h(NewFigurePage,{ctx,parent:(globalThis.__dshTavernT?.("common.cdac55c5") ?? "舞台设置"),ensurePack:()=>stageSetupCardPack(ctx),onBack:closeNewFigure,onCreated:closeNewFigure})):
     !cardMissing&&wizard?h('div',{className:'ap-card ap-stage-page'},
     h(StageSetupWizard,{ctx,onComplete:()=>{setWizard(false);setSetupComplete(value=>value+1);},onClose:()=>{setWizard(false);setTimeout(()=>wizardReturn.current?.focus?.(),0);}})):
-    performancePage?h('div',{className:'ap-card ap-stage-page'},
-    h(StagePerformancePage,{ctx,onBack:()=>{performanceReturn.current=true;setPerformancePage(false);}})):
     voicePage?h('div',{className:'ap-card ap-stage-page'},
     h(StageVoicePage,{ctx,onBack:()=>{voiceReturn.current=true;setVoicePage(false);}})):
     itemsPage?h('div',{className:'ap-card ap-stage-page'},
