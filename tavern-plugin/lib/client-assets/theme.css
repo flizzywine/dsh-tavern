@@ -4608,7 +4608,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 /* The tile menu (mock E2): the app's popover with a head (差分 · view · state), menu items, a ⚠ row for a failure or a
    missing 设定, and 「设置回退 ›」 turning into its choices. A gated item stays listed with its reason under it. */
 .ap-face-menu-anchor { display: block; }
-.ap-face-menu-anchor > button.ap-face { width: 100%; }
+.ap-face-menu-anchor > button.ap-face, .ap-emotion-cell > button.ap-face { width: 100%; }
 .ap-cell-menu { display: grid; min-width: 232px; max-width: 280px; padding: 2px 0; }
 .ap-cell-menu-head { display: flex; align-items: baseline; gap: 8px; margin: 0 0 3px; padding: 6px 10px; border-bottom: 1px solid var(--ap-border); }
 .ap-cell-menu-head > b { color: var(--fork-ink); font-size: var(--fork-fs-body); font-weight: 600; }
@@ -4875,7 +4875,16 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-gw-missing { display: grid; place-items: center; border: 1.5px dashed var(--ap-border-strong, var(--fork-hairline)); background: none; box-sizing: border-box; }
 .ap-gw-ghost-mark { position: relative; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--fork-ink-3); }
 .ap-gw-ghost:hover .ap-gw-missing, .ap-gw-card[data-first] .ap-gw-missing { border-color: var(--fork-accent); }
-.ap-gw-ghost:hover .ap-gw-ghost-mark, .ap-gw-card[data-first] .ap-gw-ghost-mark { background: var(--fork-accent-soft); color: var(--fork-accent); }
+.ap-gw-card[data-first] .ap-gw-ghost-mark, .ap-ui .ap-gw-ghost-layer > button.ap-gw-ghost-mark:hover { background: var(--fork-accent-soft); color: var(--fork-accent); }
+/* The ✦ of a missing tile is its own button (生成…) centred on the dashed art; the rest of the tile picks it. */
+.ap-gw-ghost-layer { position: absolute; top: 0; left: 0; z-index: 1; display: grid; place-items: center; width: 100%; aspect-ratio: 3 / 4; pointer-events: none; }
+.ap-ui .ap-gw-ghost-layer > button.ap-gw-ghost-mark { min-height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; }
+/* The picked 差分 (the one the preview card plays): the accent ring and its name in the accent. */
+.ap-gw-card[data-selected] .ap-gw-art, .ap-gw-card[data-selected] .ap-gw-hit:hover .ap-gw-art { box-shadow: 0 0 0 2px var(--fork-accent); }
+.ap-gw-card[data-selected] .ap-gw-missing { border-color: var(--fork-accent); }
+.ap-gw-card[data-selected] .ap-gw-name { color: var(--fork-accent); font-weight: 600; }
+/* A long press on touch: the tile sinks while it is held, then its menu opens beside the finger. */
+.ap-gw-card[data-hold-menu] .ap-gw-hit:active .ap-gw-art { transform: scale(.96); transition: transform .45s ease-out; }
 /* A stand-in or the picture being redrawn shows faded (the house filter, no translucency — the surface rule). */
 .ap-gw-missing > .ap-gw-stand, .ap-gw-dim { filter: grayscale(1) contrast(.5) brightness(1.25); }
 .ap-ui button.ap-icon-button.ap-gw-sheet { position: absolute; left: 50%; bottom: 8px; z-index: 2; transform: translateX(-50%); }
@@ -4934,6 +4943,7 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 @media (max-width: 720px) {
   .ap-fe-tabs { position: sticky; top: 56px; z-index: 3; margin: -4px -16px 12px; padding: 0 16px; gap: 0; background: linear-gradient(var(--fork-surface, Canvas), var(--fork-surface, Canvas)), Canvas; }
   .ap-ui .ap-fe-tabs > button { flex: 1; justify-content: center; height: 44px; font-size: 15px; }
+  /* the phone's 生图 page has no preview card (owner 11-28 「太占空间了」): a tap on a 差分 picture opens it large. */
   .ap-figure-editor[data-tab=gen] > .ap-figure-stage { display: none; }
   /* gen-tab redesign: on the phone each row is its label, then its value (full width). */
   .ap-gen-tab { gap: 26px; }
