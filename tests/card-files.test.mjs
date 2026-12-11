@@ -20,6 +20,7 @@ import { openZipFile } from '../tavern-plugin/lib/domain/zip-file.js'
 import { createAssetPacks } from '../tavern-plugin/lib/domain/asset-packs.js'
 import { createMediaStore } from '../tavern-plugin/packages/dsh-asset-library/src/pack-v2/media-store.js'
 import { createCardFiles } from '../tavern-plugin/lib/domain/card-files.js'
+import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
 import { createCardPlugins } from '../tavern-plugin/lib/domain/card-plugins.js'
 import { createCardPreparation, projectCardSummary } from '../tavern-plugin/lib/domain/card-preparation.js'
 import { createCardSummaryCache } from '../tavern-plugin/lib/domain/card-summary-cache.js'
@@ -68,12 +69,47 @@ async function library(t, extra = {}, { onLegacyBlobWrite, withAssetLibrary = fa
     exportRoot: join(root, "exports"),
     cardPreparation, fileResources, castAssets, assetPacks, cardSummaries, readCardWorkspace, pluginData,
     worldBooks: { characterBookForCard: async () => undefined },
-    cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }), presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), ...extra, pluginApi: () => assert.fail('not a plugin format'),
+    cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }), presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => ({ convertCard: () => assert.fail('not a plugin format') }), ...extra,
     syncBubbles: async cardPath => { bubbleSyncs.push(cardPath) }
   })
   const bubbleSyncs = []
   return { root, files, fileResources, castAssets, bubbleSyncs, cardPreparation, readCardWorkspace, mediaStore, assetPacks, pluginData, service }
 }
+
+test('card import transforms only the working copy; a failing plugin does not block import or leak edits', async t => {
+  const ctx = new Context()
+  t.after(() => ctx.fiber.dispose())
+  const warnings = []
+  let api
+  await ctx.plugin({ name: 'card-import-test-host', apply(host) {
+    api = createTavernPluginApi({ ctx: host, logger: { warn: message => warnings.push(message) },
+      runningUserPlugins: new Map([['card-transform', { runtimeName: 'card-transform', origin: 'global' }]]) })
+    host.provide('tavern', api.service)
+  } }).await()
+  const { files, fileResources } = await library(t, { pluginApi: () => api })
+  const raw = { spec: 'chara_card_v3', data: { name: '渡口', scenario: '旧场景', description: ' 第一行\r\n第二行 ', extensions: { extra: { keep: true } } } }
+  const text = JSON.stringify(raw)
+  const importCard = async name => (await files.importCard({ kind: 'text', name, text })).path
+  assert.deepEqual((await fileResources.readCard(await importCard('unchanged.json'))).raw, raw)
+  let fail = true
+  await ctx.plugin({ name: 'card-transform', inject: ['tavern'], apply({ tavern }) {
+    tavern.beforeCardImport({ id: 'scenario', async transform({ card }) {
+      card.data.scenario = '新场景'
+      if (fail) {
+        card.data.extensions.extra.keep = false
+        throw new Error('transform failed')
+      }
+      return card
+    } })
+  } }).await()
+  const failed = await importCard('failed.json')
+  assert.deepEqual((await fileResources.readCard(failed)).raw, raw)
+  assert.match(warnings[0], /card-transform.*导入前处理.*transform failed/)
+  fail = false
+  const transformed = await importCard('transformed.json')
+  assert.deepEqual((await fileResources.readCard(transformed)).raw, { ...raw, data: { ...raw.data, scenario: '新场景' } })
+  assert.equal(await readFile(fileResources.absolute(transformed, true), 'utf8'), text)
+})
 
 test('DSHCARD carries the card’s script and style texts and restores bindings without changing global defaults', async t => {
   const source = await library(t), target = await library(t)
