@@ -168,6 +168,8 @@ function useContextMenu({label,content,onMenu=null,hold=true,disabled=false,limi
     const update=()=>{const node=menu.current;if(!node)return;
       const r=at.x===undefined?at.el.getBoundingClientRect():null,x=r?r.left+12:at.x;
       const next=popoverPlace({left:x,right:x,width:0,top:r?r.top:at.y,bottom:r?r.bottom:at.y},{width:node.offsetWidth,height:Math.min(limit,Math.max(node.offsetHeight,node.scrollHeight))},{width:window.innerWidth,height:window.innerHeight},true);
+      // like a system menu: one that would cross the window's right edge opens to the left of the pointer instead.
+      if(x+node.offsetWidth>window.innerWidth-8&&x-node.offsetWidth>=8)next.left=Math.round(x-node.offsetWidth);
       setPlace(p=>p&&p.top===next.top&&p.left===next.left&&p.maxHeight===next.maxHeight?p:next);};
     const scrolled=event=>{if(!menu.current?.contains?.(event.target))close();};
     const observer=typeof ResizeObserver==='function'&&menu.current?new ResizeObserver(update):null;observer?.observe(menu.current);
@@ -186,7 +188,7 @@ function useContextMenu({label,content,onMenu=null,hold=true,disabled=false,limi
     onKeyDown:event=>{if(!menuKey(event))return;event.preventDefault();event.stopPropagation();open(event.currentTarget);},
     onPointerDown:event=>{const p=press.current;p.touch=event.pointerType==='touch';p.fired=false;clear();if(!hold||!p.touch)return;
       const el=event.currentTarget;p.x=event.clientX;p.y=event.clientY;
-      p.timer=setTimeout(()=>{p.timer=0;p.fired=true;window.getSelection?.()?.removeAllRanges?.();open(el,p.x,p.y);},MENU_HOLD_MS);},
+      p.timer=setTimeout(()=>{p.timer=0;p.fired=true;p.held=true;window.getSelection?.()?.removeAllRanges?.();globalThis.navigator?.vibrate?.(10);open(el,p.x,p.y);},MENU_HOLD_MS);},
     onPointerMove:event=>{const p=press.current;if(p.timer&&Math.hypot(event.clientX-p.x,event.clientY-p.y)>MENU_HOLD_SLOP)clear();},
     onPointerUp:clear,onPointerCancel:clear,
     onClickCapture:event=>{if(!press.current.fired)return;press.current.fired=false;event.preventDefault();event.stopPropagation();}};
@@ -197,7 +199,10 @@ function useContextMenu({label,content,onMenu=null,hold=true,disabled=false,limi
     const items=[...menu.current.querySelectorAll('button:not(:disabled)')],i=items.indexOf(document.activeElement);
     if(!items.length)return;event.preventDefault();items[(i+(event.key==='ArrowDown'?1:-1)+items.length)%items.length].focus();};
   const stop=event=>event.stopPropagation();
-  const layer=at&&!off&&h(TopLayer,null,h('div',{className:'ap-popover-anchor is-floating',onClick:stop,onPointerDown:stop,onContextMenu:event=>{event.preventDefault();stop(event);},onKeyDown:keys},
+  // The finger that held the menu open lifts over it: the click that lift may make is not a choice of an item.
+  // (a press that starts in the menu is a real choice).
+  const lifted=event=>{if(!press.current.held)return;event.preventDefault();event.stopPropagation();};
+  const layer=at&&!off&&h(TopLayer,null,h('div',{className:'ap-popover-anchor is-floating',onClick:stop,onClickCapture:lifted,onPointerDown:event=>{press.current.held=false;stop(event);},onContextMenu:event=>{event.preventDefault();stop(event);},onKeyDown:keys},
     h('div',{ref:menu,className:'ap-popover is-floating ap-context-menu',role:'menu','aria-label':label,'data-placement':place?.up?'top':'bottom',
       style:place?{top:place.top+'px',left:place.left+'px',maxHeight:Math.min(limit,place.maxHeight)+'px'}:{top:'0px',left:'0px',visibility:'hidden'}},content(close))));
   return {target,trigger,layer,show:el=>{if(!off)open(el);}};
