@@ -7,6 +7,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import { parse } from 'yaml'
+import { buildRuntimeManifest } from './helpers/runtime-artifacts.mjs'
+
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const unix = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
@@ -168,8 +170,7 @@ test('CDN 清单生成器包含全部依赖补丁及其校验值', async t => {
     await writeFile(path.join(fixture, 'tavern-plugin', directory, 'unused.txt'), 'development only')
   }
   if (process.platform !== 'win32') await chmod(path.join(fixture, 'install.sh'), 0o755)
-  execFileSync(process.execPath, [path.join(root, '.github/scripts/write-runtime-manifest.mjs'), 'a'.repeat(40), '42'], { cwd: fixture })
-  const manifest = JSON.parse(await readFile(path.join(fixture, 'dsh-tavern-runtime.json'), 'utf8'))
+  const manifest = await buildRuntimeManifest(fixture, '42')
   assert.equal(manifest.schemaVersion, 2)
   if (process.platform !== 'win32') assert.deepEqual(manifest.executables, ['install.sh'])
   assert.ok(!manifest.files.some(file => file.path.endsWith('/unused.txt')), 'CDN 也不应下载嵌套的测试或文档')

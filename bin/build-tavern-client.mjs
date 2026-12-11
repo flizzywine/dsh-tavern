@@ -96,7 +96,7 @@ async function expand(source, seen) {
   return output
 }
 
-export async function assembleTavernClient() {
+export async function assembleClientSource() {
   forkSurfaces.validate(forkSurfaces.SURFACES)
   const template = normalized(await readFile(templatePath, 'utf8').then(value => value.replace(/\r\n?/g, '\n')))
   const readCss = async name => {
@@ -132,13 +132,17 @@ export async function assembleTavernClient() {
   }
   const localeZh = expanded.includes('__TAVERN_LOCALE_ZH__') ? await readLocaleJson('zh.json') : null
   const localeEn = expanded.includes('__TAVERN_LOCALE_EN__') ? await readLocaleJson('en.json') : null
-  const assembled = normalized(expanded
+  return normalized(expanded
     .replace('__TAVERN_BUNDLED_CSS__', () => JSON.stringify(css))
     .replace('__TAVERN_FEATURE_CSS__', () => JSON.stringify(featureParts))
     .replace('__TAVERN_BUBBLE_MOODS__', () => JSON.stringify(moods))
     .replace('__TAVERN_BRAND_URLS__', () => JSON.stringify(brand))
     .replace('__TAVERN_LOCALE_ZH__', () => JSON.stringify(localeZh ?? {}))
     .replace('__TAVERN_LOCALE_EN__', () => JSON.stringify(localeEn ?? {})))
+}
+
+export async function assembleTavernClient() {
+  const assembled = await assembleClientSource()
   return banner + normalized(await minifiedJs(assembled, 'client.js'))
 }
 

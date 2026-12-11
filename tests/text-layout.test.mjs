@@ -1,11 +1,12 @@
 // 外观 → 正文排版：行距、字距只在调过时接管正文；字号就是 DSH 通用设置里的字号。
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
 import { clientControls } from './fixtures/native-controls.mjs'
 
-const client = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const client = await readClientSource()
 // 正文排版的行距/字距读的是同一个设置对象，自动分段的规则与开关在 prose-layout.js 里，
 // 所以从那份源码开始切，免得切片里引用不到 normalizeTavernProseLayout。
 const start = client.indexOf('const TAVERN_PROSE_DEFAULTS')
