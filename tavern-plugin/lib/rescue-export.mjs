@@ -20,6 +20,7 @@ import { createFileResourceStore, normalizeResourcePath } from './domain/file-re
 import { createGameFootprint } from './domain/game-footprint.js'
 import { createGameSaveExporter } from './domain/game-save-export.js'
 import { assertGameSaveExportable, createGameSaveSnapshot } from './domain/game-save-snapshot.js'
+import { createPluginData } from './domain/plugin-data.js'
 import { createPluginDataStore } from './domain/plugin-data-store.js'
 import { createPluginMedia } from './domain/plugin-media.js'
 import { createPresetLibrary } from './domain/preset-library.js'
@@ -351,7 +352,8 @@ export async function createRescueTransferCatalog(options = {}) {
   const gameFootprint = createGameFootprint({ dataRoot, sessionsRoot })
   const sceneWorldbookArchive = createSceneWorldbooks({ store: profileData })
   const pluginDataStore = createPluginDataStore({ dataRoot })
-  const pluginMedia = createPluginMedia({ store: profileData })
+  const gamePluginData = createPluginData({ store: profileData })
+  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
 
   const gameSaveSnapshot = createGameSaveSnapshot({
     readChat,
@@ -368,10 +370,11 @@ export async function createRescueTransferCatalog(options = {}) {
     gameFootprint,
     sceneWorldbookArchive,
     getAttachments: () => attachments,
+    requirePluginData: true,
     exportPluginData: async chatId => {
       const [data, media] = await Promise.all([
-        pluginDataStore.snapshot(chatId).catch(() => null),
-        pluginMedia.snapshot(chatId).catch(() => null)
+        gamePluginData.snapshot(chatId),
+        pluginMedia.snapshot(chatId)
       ])
       return data || media ? { data, media } : null
     },

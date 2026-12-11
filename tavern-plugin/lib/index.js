@@ -2508,7 +2508,7 @@ export async function apply(ctx, config) {
   }
   ctx.effect(() => () => assetGeneration.dispose(), 'dsh-tavern: dispose asset generation')
   // Public extension service for third-party DSH plugins (docs/plugin-api.md).
-  const pluginMedia = createPluginMedia({ store: profileData })
+  const pluginMedia = createPluginMedia({ store: profileData, dataRoot })
   const pluginData = createPluginData({ store: profileData })
   const pluginTurns = createPluginTurnReader({
     sessionState: sessionStateForSession,
