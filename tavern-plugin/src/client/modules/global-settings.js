@@ -231,7 +231,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                     h(ConversationStorageConversion),
                     h(PromptTemplateSettingsEntry),
                     h(ContextCompactionSettings),
-                    sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。同步把 dsh-agy-link 的 autoCompactOverride 调到 100%，并在每个酒馆对话轮关闭它按 8% lastSurfaceChars 判定的启发式自动压缩，避免压缩误伤酒馆上下文与缓存；压缩统一由酒馆按中文剧情格式执行（剧情压缩保留酒馆的压缩提示词并内联上下文）。", true, (n, v) => saveDefault(n, v, "高级")),
+                    state.antigravityDiagnostics?.installed ? sw("antigravityDisableCompaction", "关闭 dsh-agy-link 自动压缩", "默认开启。同步把 dsh-agy-link 的 autoCompactOverride 调到 100%，并在每个酒馆对话轮关闭它按 8% lastSurfaceChars 判定的启发式自动压缩，避免压缩误伤酒馆上下文与缓存；压缩统一由酒馆按中文剧情格式执行（剧情压缩保留酒馆的压缩提示词并内联上下文）。", true, (n, v) => saveDefault(n, v, "高级")) : null,
                     state.antigravityDiagnostics?.installed && state.antigravityDiagnostics?.warnings?.length > 0 ? h(TavernSettingRow, {
                         key: "antigravityDiagnostics",
                         title: "dsh-agy-link 适配自检",

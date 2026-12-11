@@ -231,7 +231,9 @@ function createPackTransport({fetch: request = fetch, interval = 2000, subscribe
     // an export with onProgress names itself (progressId) and polls exportProgress while the archive is written:
     // onProgress({loaded, total}) in input bytes, the host's own count.
     async function exportWithProgress(method, args, onProgress) {
-        const progressId = 'export-' + crypto.randomUUID();
+        const progressId = 'export-' + (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
         let running = true;
         const poll = async () => {
             while (running) {

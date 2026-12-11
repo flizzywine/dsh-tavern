@@ -213,7 +213,7 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function updatePrompts(sessionId, operation, expectedLifecycleRevision, eventId) {
-    return serializeMutation('script-prompts:' + sessionId, async () => {
+    return serializeMutation('chat:' + sessionId, async () => {
       const chat = await mutationChat(sessionId, eventId)
       await assertScriptEnabled(chat)
       if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
@@ -223,20 +223,24 @@ export function createTavernScriptHostAdapter(options = {}) {
       }
       const transactional = await transactionResult(sessionId, { type: 'prompts' }, false, eventId)
       if (transactional !== null) return transactional
-      const saved = options.patchChat && Number.isSafeInteger(chat._storageRevision) && chat._storageRevision > 0
-        ? await options.patchChat(chat.id, chat._storageRevision, [
-          { op: 'set', path: ['tavernScriptPrompts'], value: chat.tavernScriptPrompts }
-        ], { source: 'tavern-helper.prompts' })
-        : null
-      if (!saved) await options.writeChat(chat, { source: 'tavern-helper.prompts' })
-      else { chat._storageRevision = saved._storageRevision; chat.updatedAt = saved.updatedAt }
+      const written = await withConflictFallback(sessionId, expectedLifecycleRevision, async () => {
+        const saved = options.patchChat && Number.isSafeInteger(chat._storageRevision) && chat._storageRevision > 0
+          ? await options.patchChat(chat.id, chat._storageRevision, [
+            { op: 'set', path: ['tavernScriptPrompts'], value: chat.tavernScriptPrompts }
+          ], { source: 'tavern-helper.prompts' })
+          : null
+        if (!saved) await options.writeChat(chat, { source: 'tavern-helper.prompts' })
+        else { chat._storageRevision = saved._storageRevision; chat.updatedAt = saved.updatedAt }
+        return chat
+      })
+      if (!written.ok) return written.stale
       return { updated: true, context: await fullContext(chat) }
     })
   }
 
   async function updateVariables(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, source = 'script') {
     const admitted = {}
-    const result = await serializeMutation('variables:' + sessionId, () =>
+    const result = await serializeMutation('chat:' + sessionId, () =>
       updateVariablesNow(sessionId, option, variables, expectedLifecycleRevision, eventId, contextBaseline, true, source, admitted)
     )
     return admitted.clamped?.length && result?.updated ? { ...result, variables: admitted.variables, clamped: admitted.clamped } : result
@@ -399,7 +403,7 @@ export function createTavernScriptHostAdapter(options = {}) {
   }
 
   async function updateMessages(sessionId, messages, expectedLifecycleRevision, eventId) {
-    return serializeMutation('variables:' + sessionId, () =>
+    return serializeMutation('chat:' + sessionId, () =>
       updateMessagesNow(sessionId, messages, expectedLifecycleRevision, eventId)
     )
   }
@@ -523,7 +527,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     attempt.pending = (async () => {
       let saved = chat, result
       try {
-        await serializeMutation('script-message-create:' + sessionId, async () => {
+        await serializeMutation('chat:' + sessionId, async () => {
           if (!attempt.targets) {
             const appended = await saveCreatedMessages(chat, sessionId, messages, option, eventId)
             if (appended.stale) { result = appended; return }
@@ -573,7 +577,7 @@ export function createTavernScriptHostAdapter(options = {}) {
     await assertScriptEnabled(chat)
     if (!mutationIsCurrent(chat, expectedLifecycleRevision)) return staleMutation(chat)
     let saved = chat, deleted = [], staleResult = null
-    await serializeMutation('script-message-delete:' + sessionId, async () => {
+    await serializeMutation('chat:' + sessionId, async () => {
       const assertCurrent = () => assertCanCreateMessages(sessionId, eventId)
       const lifecycle = chat.tavernHelperLifecycleRevision ?? 0
       const metadata = { source: 'tavern-helper.messages.delete', assertCurrent }
@@ -776,7 +780,7 @@ export function createTavernScriptHostAdapter(options = {}) {
       }
     }
 
-    await serializeMutation('script-worldbook-rebind:' + sessionId, async () => {
+    await serializeMutation('chat:' + sessionId, async () => {
       await options.worldBooks.setBindings(chat.cardPath, locators)
       writtenWorldbooks.delete(str(sessionId))
     })

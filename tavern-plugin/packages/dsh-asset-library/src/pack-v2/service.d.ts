@@ -107,7 +107,7 @@ export interface PackLimits { entries: number; entrySize: number; totalSize: num
 export interface CardBundleAdapter {
   snapshot(input: {path: string}): Promise<{path: string; cardId: string; revision: string | null; raw: unknown; cover?: Uint8Array}>;
   inspectRaw(raw: unknown): {raw: unknown; boundPackIds: string[]; modConfigPackId?: string; name?: string};
-  unbindPack(input: {packId: string}): Promise<void>;
+  withPackUnbound<T>(input: {packId: string; expectedCards?: {path: string; revision: string}[]}, remove: () => Promise<T>): Promise<T>;
   requireUnboundPack?(input: {packId: string; exceptPath?: string}): Promise<void>;
   withExistingBoundPack?<T>(input: {path: string; expectedRevision: string; packId: string}, publish: (card: {cardId: string; revision: string}) => Promise<T>): Promise<T>;
   withBoundPack?(input: {path: string; expectedRevision: string; packId: string; replacePackIds?: string[]}, publish: (card: {record: unknown; commit(): Promise<void>; status(): Promise<'before' | 'after' | 'unknown'>}) => Promise<void>): Promise<void>;
@@ -237,7 +237,7 @@ export interface AssetPackService extends CatalogueService {
   legacyReadingVoices(): Promise<Array<{id:string; voiceSpec:VoiceSpec; binding:Voice} | {id:string; link:{packId:string; figureId:string}}>>;
   assignLegacyReadingVoice(input: PackWrite & {readingId:string; figureId:string}): Promise<PackMutation & {voiceId:string}>;
   dropLegacyReadingVoices(): Promise<{dropped:number}>;
-  removePack(input: PackWrite): Promise<{status: 'removed'; packId: string}>;
+  removePack(input: PackWrite & {cards?: {path: string; revision: string}[]}): Promise<{status: 'removed'; packId: string}>;
   putBlob(input: PackWrite & {bytes: Uint8Array; descriptor: BlobDescriptor}): Promise<PackMutation & {hash: string; descriptor: BlobDescriptor}>;
   copyFigure(input: {source: FigureRef; target: PackWrite}): Promise<PackMutation & {figureId: string}>;
   reconcileCopiedMouthDebt(input: PackWrite & {figureId: string; source: FigureRef; sourceRevision: string; dryRun?: boolean}): Promise<PackMutation & {carriedGaps: number}>;
@@ -283,7 +283,7 @@ export interface AssetPackService extends CatalogueService {
   /** packIds: the packs to embed (default: every bound pack). The exported card stays bound to every pack it binds;
    * bound packs not embedded are dependencies (contentHash null when this library lacks the pack). */
   withCardExport<T>(input: {path: string; expectedRevision?: string; packIds?: string[]; keepPackIds?: string[]}, consume: (snapshot: {path: string; revision: string; raw: Record<string, unknown>; packs: PackExportSnapshot[]; dependencies: {id: string; title: string; contentHash: string | null}[]}) => Promise<T>): Promise<T>;
-  exportCardBundle(input: {path: string; expectedRevision: string; packIds: string[]}): Promise<PackArchive & {dependencies: CardBundleInspection['dependencies']}>;
+  exportCardBundle(input: {path: string; expectedRevision: string; packIds: string[]; dependencyPackIds?: string[]}): Promise<PackArchive & {dependencies: CardBundleInspection['dependencies']}>;
   inspectCardBundleUrl(input: {path: string; url: string}): Promise<CardBundleInspection>;
   inspectCardBundle(input: {path: string; bytes: Uint8Array}): Promise<CardBundleInspection>;
   previewCardBundleDecisions(input: {inspectionId: string; decisions: Record<string, ImportDecision>}): Promise<{mappings: Array<PackMapping & {from: string}>; scriptRisk: ScriptRisk[]; cardWidgetRisks: Array<Pick<ScriptRisk, 'packId' | 'packName' | 'widgetId' | 'widgetName'>>; raw: unknown}>;

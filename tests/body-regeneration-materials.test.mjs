@@ -44,6 +44,22 @@ test('canonical visible history excludes hidden work, discarded swipes and suppr
   assert.equal(result.at(-1).text, '完整正文129')
 })
 
+test('opening floor prefers prompt-projected row.text in visibleBodyRegenerationHistory while preserving macro guard on fallback', () => {
+  const rows = [
+    { role: 'assistant', greeting: true, turn: 1, text: '已投影开场白', projectionText: '未投影开场白', swipes: ['原始开场白 {{user}}'], swipeId: 0 },
+    { role: 'user', text: '继续' },
+    { role: 'assistant', turn: 2, projectionText: '第二轮正文', text: 'summary-only' }
+  ]
+  const result = visibleBodyRegenerationHistory({ messages: rows }, rows.length)
+  assert.equal(result[0].text, '已投影开场白')
+  assert.equal(result[2].text, '第二轮正文')
+
+  assert.throws(
+    () => visibleBodyRegenerationHistory({ messages: [{ role: 'assistant', greeting: true, turn: 1, sourceText: '未展开 {{user}}' }] }, 1),
+    /旧历史缺少已展开的正文快照/
+  )
+})
+
 test('重生成读取原轮留存的玩家设定描述', () => {
   const card = { name: '守门人' }
   const beforeChat = { id: 'x', sessionId: 'game', messages: [], cardDefinitionSnapshot: card,

@@ -1,6 +1,6 @@
-// A .dshcard exported with only some of its bound packs keeps its bindings to the others: dsh.json `dependencies` lists
-// them, the importer keeps the binding, names a missing pack in a Chinese notice, and the binding works as soon as that
-// pack is installed — no re-import.
+// A .dshcard exported with only some of its bound packs leaves the others out of the exported card, unless a release
+// scope declares them (`dependencyPackIds`): dsh.json `dependencies` lists those, the importer keeps the binding, names a
+// missing pack in a Chinese notice, and the binding works as soon as that pack is installed — no re-import.
 import assert from 'node:assert/strict'
 import { copyFile, readFile, writeFile } from 'node:fs/promises'
 import { syntheticFixture } from './helpers/synthetic-link-fixture.mjs'
@@ -65,7 +65,7 @@ async function pack(service, name) {
   return { packId, revision: (await service.getPackSnapshot({ packId })).revision }
 }
 
-test('a card exported without one of its packs keeps that binding and it works once the pack is installed', async t => {
+test('a card exported declaring a pack it does not carry keeps that binding and it works once the pack is installed', async t => {
   const source = await profile(t, 'source')
   const p1 = await pack(source.service, '素材包 A'), p2 = await pack(source.service, '通用背景')
   const p2Hash = (await source.service.getPackSnapshot({ packId: p2.packId })).manifest.contentHash
@@ -77,8 +77,8 @@ test('a card exported without one of its packs keeps that binding and it works o
   const card = (await source.files.importCardArchiveFile(authored, 'authored.dshcard')).path
   assert.deepEqual(await source.effectivePacks(card), [p1.packId, p2.packId].sort())
 
-  // Export embeds only P1; P2 stays bound and is declared as a dependency.
-  const exported = await source.files.exportCardFile(card, { packIds: [p1.packId] })
+  // Export embeds only P1; P2 stays bound because the release scope declares it as a dependency.
+  const exported = await source.files.exportCardFile(card, { packIds: [p1.packId], dependencyPackIds: [p2.packId] })
   const cardFile = join(source.root, 'only-p1.dshcard')
   try { await copyFile(exported.file, cardFile) } finally { await exported.dispose() }
   const entries = readZipEntries(await readFile(cardFile))
@@ -108,11 +108,13 @@ test('a card exported without one of its packs keeps that binding and it works o
   assert.deepEqual(await fresh.effectivePacks(withoutP2.path), [p1.packId, p2.packId].sort())
   assert.deepEqual(await fresh.boundPackIds(withoutP2.path), [p1.packId, p2.packId])
 
-  // A release scope that does not declare P2: the exported card leaves that binding out, so no import asks for it.
-  const scoped = await source.files.exportCardFile(card, { packIds: [p1.packId], dependencyPackIds: [] })
-  const scopedEntries = readZipEntries(await readFile(scoped.file))
-  await scoped.dispose()
-  assert.equal(JSON.parse(scopedEntries.get('dsh.json')).dependencies, undefined)
-  assert.deepEqual(JSON.parse(scopedEntries.get('card.json')).data.extensions.dsh_tavern.assetBindings.boundPackIds, [p1.packId])
+  // Not declaring P2 (no scope, or one without it): the exported card leaves that binding out, so no import asks for it.
+  for (const scope of [{}, { dependencyPackIds: [] }]) {
+    const scoped = await source.files.exportCardFile(card, { packIds: [p1.packId], ...scope })
+    const scopedEntries = readZipEntries(await readFile(scoped.file))
+    await scoped.dispose()
+    assert.equal(JSON.parse(scopedEntries.get('dsh.json')).dependencies, undefined)
+    assert.deepEqual(JSON.parse(scopedEntries.get('card.json')).data.extensions.dsh_tavern.assetBindings.boundPackIds, [p1.packId])
+  }
   assert.deepEqual(await source.boundPackIds(card), [p1.packId, p2.packId], 'the source card keeps its bindings')
 })

@@ -46,3 +46,56 @@ test('pre-abort, stream abort and callback abort never dispatch another tool or 
     assert.equal(f.configs.length, at === 'before' ? 0 : 1)
   }
 })
+
+test('callModel passes scoped sessionId for non-AGY providers whether sessionId is provided or omitted', async () => {
+  const f1 = fixture([answer])
+  await f1.run({ sessionId: 'game-42' })
+  assert.equal(f1.requests[0].sessionId, 'tavern-helper:game-42')
+
+  const f2 = fixture([answer])
+  await f2.run({})
+  assert.match(f2.requests[0].sessionId, /^tavern-helper:[0-9a-f-]{36}$/i)
+})
+
+test('STcontext createDshGeneration passes scoped sessionId to prepared.stream', async () => {
+  const { createDshGeneration } = await import('../tavern-plugin/packages/dsh-tavern-STcontext/lib/generation.mjs')
+  const seen = []
+  const runIsolated = createDshGeneration({
+    llm: {
+      async prepareCall(config) {
+        return {
+          config: { ...config, maxTokens: 256 },
+          stream(options) {
+            seen.push(options.sessionId)
+            return (async function * () {
+              yield { type: 'text-delta', index: 0, text: 'hello' }
+              yield { type: 'finish', reason: { kind: 'stop' } }
+            })()
+          }
+        }
+      }
+    },
+    meter: { estimateText: () => 10 }
+  })
+  const result = await runIsolated({
+    request: {
+      model: { provider: 'openai', model: 'gpt-4o' },
+      contextLimit: 8192,
+      messages: [{ role: 'user', content: 'hi' }]
+    }
+  })
+  assert.equal(result.text, 'hello')
+  assert.match(seen[0], /^dsh-stcontext:[0-9a-f-]{36}$/i)
+})
+
+test('installTavernCryptoSubtlePolyfill polyfills crypto.randomUUID on non-secure HTTP hosts', async () => {
+  const { readFileSync } = await import('node:fs')
+  const vm = await import('node:vm')
+  const code = readFileSync(new URL('../tavern-plugin/src/client/crypto-digest.js', import.meta.url), 'utf8')
+  const ctx = vm.createContext({ Uint8Array, ArrayBuffer, DataView, Promise, TypeError, Error, Math })
+  vm.runInContext(code, ctx)
+  const host = { crypto: {} }
+  ctx.installTavernCryptoSubtlePolyfill(host)
+  assert.equal(typeof host.crypto.randomUUID, 'function')
+  assert.match(host.crypto.randomUUID(), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})

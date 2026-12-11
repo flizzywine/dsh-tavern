@@ -33,7 +33,7 @@ const fields = Object.freeze({
   listVoiceCatalogue:[], listVoiceTemplates:[], saveVoiceTemplate:['templateId','expectedRevision','packId','packRevision','voiceId','binding'],
   deleteVoiceTemplate:['templateId','expectedRevision'], assignVoiceTemplate:['templateId','templateRevision','packId','figureId','expectedRevision'],
   assignPackVoiceCopy:['sourcePackId','voiceId','packId','figureId','expectedRevision'], deletePackVoice:['packId','expectedRevision','voiceId'],
-  createPack:['name','description','expectedRevision'], patchPack:['packId','expectedRevision','patch','fileUpdates','dryRun'], removePack:['packId','expectedRevision'],
+  createPack:['name','description','expectedRevision'], patchPack:['packId','expectedRevision','patch','fileUpdates','dryRun'], removePack:['packId','expectedRevision','cards'],
   putBlob:['packId','expectedRevision','bytes','descriptor'], removeBlob:['packId','expectedRevision','hash'],
   putBundle:['packId','expectedRevision','bundleKey','descriptor','files'], removeBundle:['packId','expectedRevision','bundleKey'],
   copyFigure:['source','target'], copyItems:['sourcePackId','itemRefs','target'], moveItems:['sourcePackId','sourceExpectedRevision','itemRefs','target'],
@@ -47,7 +47,7 @@ const fields = Object.freeze({
   migrateFigureVariants:['packId','expectedRevision','dryRun'],
   resolveAssets:['refs'], resolveFigures:['refs'], inspectImport:['bytes','copy'],
   applyImport:['inspectionId','expectedRevision','decision','acceptScriptRisk','adoptLooks'], exportPack:['packId','expectedRevision','progressId'], exportPacks:['packs','progressId'], exportProgress:['progressId'],
-  exportCardBundle:['path','expectedRevision','packIds'], inspectCardBundle:['path','bytes'], inspectCardBundleUrl:['path','url'], previewCardBundleDecisions:['inspectionId','decisions'],
+  exportCardBundle:['path','expectedRevision','packIds','dependencyPackIds'], inspectCardBundle:['path','bytes'], inspectCardBundleUrl:['path','url'], previewCardBundleDecisions:['inspectionId','decisions'],
   applyCardBundle:['inspectionId','expectedRevision','cancel','decisions','acceptScriptRisk','disableWidgets'],
   leaseMedia:['packId','hash'], leaseBundle:['packId','bundleKey'], releaseLease:['ticket'], discardUpload:['ticket']
 })

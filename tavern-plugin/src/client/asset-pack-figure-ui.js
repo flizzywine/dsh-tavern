@@ -747,7 +747,7 @@ function FigureEmotions({binding,pack,figure,outfit,manifest,rows,faces,selected
     h('div',{className:'ap-emotion-roster',role:'list'},
       // a missing slot is the same in every view — the dashed tile with a ✦
       // (SlotMissing). in 立绘 / 头像 a tile is the trigger of its own menu (right click
-      // or Shift+F10; a tap on touch — cellMenuTrigger: 生成… / 重画… / 改图… / 上传 / 设置回退 › / 删除…, by its state — menuFor), and a request runs in the tile
+      // or Shift+F10; a long press on touch — EmotionCell: 生成… / 重画… / 改图… / 上传 / 设置回退 › / 删除…, by its state — menuFor), and a request runs in the tile
       // itself, as in 生图: a ring and the time, 「排队」, ⚠ (GenFaceMarks), the candidate with the ✕｜✓ pill (decideFor). A 差分 the outfit
       // lets another stand in for (回退) shows that picture dimmed with ↩ and its name; a real picture always wins.
       rows.map(r=>{const face=faces[r.id]||{},isDefault=!!outfit&&r.id===outfit.defaultEmotion,marked=!!outfit&&!isDefault&&!!outfit.fallbackEmotions?.includes(r.id);

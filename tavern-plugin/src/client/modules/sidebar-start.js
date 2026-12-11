@@ -259,7 +259,8 @@ function registerTavernStartPage(ctx, slots) {
 // below 768px the host shows the right panel full screen, over the story. A phone page does not
 // inherit a panel left expanded on the desktop, nor one that the session's restore expands on its own (a card status
 // panel, a restored tab): for a few seconds after a session's panel first mounts on this page load at phone width,
-// an expansion without a recent tap or key press is collapsed again. Opening it yourself works as usual. While a
+// an expansion without a recent tap or key press is collapsed again. A window narrowed past that width without a reload
+// folds an open panel the same way, and widening it again reopens it. Opening it yourself works as usual. While a
 // full-screen panel is open, the top strip's [data-sidebar-right-toggle] renders as 「‹ 回到故事」 (tavern.css),
 // paired with system back-key (popstate) and fallback right-swipe collapse.
 const TAVERN_PHONE_PANEL_QUERY = "(max-width: 767px)", TAVERN_PHONE_DRAWER_QUERY = "(max-width: 1023px)", TAVERN_PHONE_PANEL_GUARD_MS = 5000, TAVERN_PHONE_PANEL_GESTURE_MS = 1500;
@@ -267,7 +268,8 @@ const TAVERN_PHONE_PANEL_SELF_BACK_MS = 1200, TAVERN_PHONE_LEFT_DRAWER_CLOSE_MS 
 const TAVERN_PHONE_SWIPE_LOCK_PX = 8, TAVERN_PHONE_SWIPE_DIST_RATIO = 0.16, TAVERN_PHONE_SWIPE_MIN_PX = 56;
 const TAVERN_PHONE_SWIPE_VELOCITY = 0.45, TAVERN_PHONE_SWIPE_VEL_MIN_DX = 32, TAVERN_PHONE_SWIPE_COOLDOWN_MS = 350;
 function tavernPanelSessionId(panel) {
- try { return panel.binding?.sessionId || ""; } catch (_) { return ""; }
+ // ctx.sidebarRight.mounted: the store naming the Session the column draws (null while none is on screen).
+ return panel.mounted.getSnapshot() || "";
 }
 function tavernFullscreenRightPanelEl(doc) {
  try { return doc && typeof doc.querySelector === "function" ? doc.querySelector('[data-sidebar-right-panel="fullscreen"][data-sidebar-right-open]') : null; } catch (_) { return null; }
@@ -731,17 +733,18 @@ function registerTavernPhonePanel(ctx) {
   injected.effect(() => {
    const view = window, narrow = view.matchMedia(TAVERN_PHONE_PANEL_QUERY), list = ctx.sessions && ctx.sessions.list;
    const guarded = new Map(); // sessionId → guard end (ms), set when its panel first mounts on this page load
-   let timer = 0, deadline = 0, disposed = false, gestureAt = -Infinity, observedPanel = null;
+   // foldedByNarrow: the panel was open on a wide window and folded when the window narrowed past the phone width.
+   let timer = 0, deadline = 0, disposed = false, gestureAt = -Infinity, observedPanel = null, foldedByNarrow = false;
    const expanded = () => { try { return panel.isExpanded(); } catch (_) { return false; } };
    const isFullscreenOpen = () => Boolean(narrow.matches && expanded() && tavernFullscreenRightPanelEl(document));
    const collapse = () => { if (expanded()) { try { panel.toggleExpanded(); } catch (_) {} } };
    const inSilentGuard = () => {
-    const current = list ? list.getSnapshot().current : "";
+    const current = list ? tavernMainSessionId(ctx.sessions) : "";
     const until = current ? guarded.get(current) : 0;
     return Boolean(until && Date.now() < until && Date.now() - gestureAt > TAVERN_PHONE_PANEL_GESTURE_MS);
    };
    const backGuard = createTavernPhonePanelBackGuard({ view, doc: document, isOpen: isFullscreenOpen, collapse, shouldSkipArm: inSilentGuard });
-   const panelObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { backGuard.sync(); }) : null;
+   const panelObserver = typeof view.MutationObserver === "function" ? new view.MutationObserver(() => { if (narrow.matches && expanded() && Date.now() - gestureAt <= TAVERN_PHONE_PANEL_GESTURE_MS) foldedByNarrow = false; backGuard.sync(); }) : null;
    const bodyObserver = typeof view.MutationObserver === "function" && document.body ? new view.MutationObserver(() => { backGuard.sync(); }) : null;
    bodyObserver?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
    function rebindPanelObserver() {
@@ -760,12 +763,12 @@ function registerTavernPhonePanel(ctx) {
     timer = 0;
     if (disposed || !list) return;
     rebindPanelObserver();
-    const current = list.getSnapshot().current, now = Date.now();
+    const current = tavernMainSessionId(ctx.sessions), now = Date.now();
     if (!current) { if (now < deadline) timer = view.setTimeout(tick, 150); return; }
     if (!guarded.has(current)) {
      if (!narrow.matches) { guarded.set(current, 0); backGuard.sync(); return; }
      // The seat binds the session's surface (restored from storage) shortly after the session is selected.
-     if (tavernPanelSessionId(panel) !== current || !panel.mounted?.()) { if (now < deadline) timer = view.setTimeout(tick, 100); return; }
+     if (tavernPanelSessionId(panel) !== current) { if (now < deadline) timer = view.setTimeout(tick, 100); return; }
      guarded.set(current, now + TAVERN_PHONE_PANEL_GUARD_MS);
     }
     const until = guarded.get(current);
@@ -780,7 +783,14 @@ function registerTavernPhonePanel(ctx) {
     deadline = Date.now() + 8000;
     if (!timer) timer = view.setTimeout(tick, 0);
    }
-   const onNarrowChange = () => { rebindPanelObserver(); backGuard.sync(); };
+   // Narrowing a window past the phone width folds a panel left open on the wide layout, as loading at that width does;
+   // widening it again reopens the panel unless the player opened it on the narrow layout meanwhile.
+   const onNarrowChange = () => {
+    rebindPanelObserver();
+    if (narrow.matches && expanded()) { foldedByNarrow = true; collapse(); }
+    else if (!narrow.matches && foldedByNarrow) { foldedByNarrow = false; if (!expanded()) { try { panel.toggleExpanded(); } catch (_) {} } }
+    backGuard.sync();
+   };
    const stopList = list ? list.subscribe(schedule) : null;
    view.addEventListener("pointerdown", gesture, true);
    view.addEventListener("keydown", gesture, true);
@@ -820,7 +830,7 @@ function tavernPhoneBottomGuard(ctx, view, gestureAt) {
   if (timer) view.clearTimeout(timer);
   timer = 0;
   if (disposed) return;
-  const current = list.getSnapshot().current, snapshot = sidebar.getSnapshot(), now = Date.now();
+  const current = tavernMainSessionId(ctx.sessions), snapshot = sidebar.getSnapshot(), now = Date.now();
   if (!current || !snapshot || snapshot.sessionId !== current || !snapshot.state) return;
   if (!guarded.has(current)) guarded.set(current, narrow.matches ? now + TAVERN_PHONE_PANEL_GUARD_MS : 0);
   if (now >= guarded.get(current)) return;

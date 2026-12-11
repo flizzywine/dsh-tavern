@@ -21,8 +21,8 @@ function decodeJson(value, allowEmpty) {
   return allowEmpty && text.trim() === '' ? undefined : JSON.parse(text)
 }
 
-function encodeJson(value) {
-  return Buffer.from(`${JSON.stringify(value, null, 2)}\n`, 'utf8')
+function encodeJson(value, { compact = false } = {}) {
+  return Buffer.from(compact ? JSON.stringify(value) : `${JSON.stringify(value, null, 2)}\n`, 'utf8')
 }
 
 const MAX_JSON_CACHE_ENTRIES = 64
@@ -102,9 +102,9 @@ export function createProfileDataStore(options) {
     async writeJson(relativePath, value, options) {
       const target = resolveSafePath(dataRoot, relativePath)
       evictJson(target)
-      return files.write(target, encodeJson(value), options)
+      return files.write(target, encodeJson(value, options), options)
     },
-    async updateJson(relativePath, updater) {
+    async updateJson(relativePath, updater, options) {
       const target = resolveSafePath(dataRoot, relativePath)
       const allowEmpty = target === settingsFile
       let finalValue
@@ -120,7 +120,7 @@ export function createProfileDataStore(options) {
           return undefined
         }
         const normalized = normalizeJsonCopy(next)
-        const encoded = encodeJson(normalized)
+        const encoded = encodeJson(normalized, options)
         finalValue = normalized
         mutated = true
         encodedBytes = encoded.length

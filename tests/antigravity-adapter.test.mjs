@@ -844,3 +844,63 @@ test('stage-payload.sh patches dsh-agy-link cordis.patch.yml and dist/index.js i
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('inspectAntigravityConfig reports installed=false and empty warnings when disabled via env or absent from live registry', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'agy-disabled-'))
+  try {
+    const patchDir = join(dir, 'profiles', 'tavern', 'node_modules', 'dsh-agy-link')
+    mkdirSync(patchDir, { recursive: true })
+    writeFileSync(join(patchDir, 'cordis.patch.yml'), [
+      '- insert:',
+      '    - id: agy-link',
+      "      name: 'dsh-agy-link'",
+      '      config:',
+      '        forwardSystemPrompt: false',
+      '        mcpBridge: false',
+    ].join('\n'))
+
+    const disabledByEnv = inspectAntigravityConfig({
+      dshHome: dir,
+      host: 'android',
+      env: { DSH_AGY_ENABLED: 'false' },
+    })
+    assert.equal(disabledByEnv.installed, false)
+    assert.deepEqual(disabledByEnv.warnings, [])
+    assert.equal(disabledByEnv.needsRecommendedFix, false)
+
+    // Live DSH registry without dsh-agy-link loaded (e.g. removed from dsh.profile.bundles)
+    const inactiveCtx = { root: { registry: new Map([['tavern', { plugin: { name: 'dsh-tavern-plugin' }, config: {} }]]) } }
+    const disabledInRegistry = inspectAntigravityConfig({ ctx: inactiveCtx, dshHome: dir, host: 'cli' })
+    assert.equal(disabledInRegistry.installed, false)
+    assert.deepEqual(disabledInRegistry.warnings, [])
+
+    // Live DSH registry with dsh-agy-link loaded and enabled
+    const activeCtx = { root: { registry: new Map([['agy', { plugin: { name: 'dsh-agy-link' }, config: { enabled: true } }]]) } }
+    const active = inspectAntigravityConfig({ ctx: activeCtx, dshHome: dir, host: 'cli' })
+    assert.equal(active.installed, true)
+    assert.ok(active.warnings.length > 0)
+
+    // Global settings hides antigravityDisableCompaction unless antigravityDiagnostics.installed is true
+    const globalSettingsSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
+    assert.match(globalSettingsSrc, /state\.antigravityDiagnostics\?\.installed\s*\?\s*sw\("antigravityDisableCompaction"/)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Android launcher syncs dsh-agy-link profile bundle on start and supports dark theme + values-night', () => {
+  const serviceJava = readFileSync(new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/TavernService.java', import.meta.url), 'utf8')
+  assert.match(serviceJava, /static String syncAgyProfileBundleJson\(/)
+  assert.match(serviceJava, /private void startServer\(\)[\s\S]*syncAgyProfileBundle\(\);/)
+
+  const mainJava = readFileSync(new URL('../android/native/app/src/io/github/flizzywine/dshtavern/bionic/MainActivity.java', import.meta.url), 'utf8')
+  assert.match(mainJava, /PREF_THEME = "launcherTheme"/)
+  assert.match(mainJava, /0xff181715/)
+  assert.match(mainJava, /public void onConfigurationChanged\(Configuration newConfig\)/)
+  assert.equal(mainJava.includes('new AlertDialog.Builder(this)'), false, 'all AlertDialogs should use theme-aware dialogBuilder()')
+
+  const iconsPy = readFileSync(new URL('../android/native/make-icons.py', import.meta.url), 'utf8')
+  assert.match(iconsPy, /values-night\/colors\.xml/)
+  assert.match(iconsPy, /values-night\/styles\.xml/)
+  assert.match(iconsPy, /#181715/)
+})

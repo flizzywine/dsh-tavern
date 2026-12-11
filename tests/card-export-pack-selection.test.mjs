@@ -39,19 +39,19 @@ async function zipEntries(f, bytes) {
 }
 const packDirs = names => [...new Set(names.filter(n => n.startsWith('packs/')).map(n => n.split('/')[1]))].sort()
 
-test('card export embeds exactly the switched-on packs, global ones bound to the exported card', async t => {
+test('card export embeds exactly the switched-on packs, global ones bound to the exported card, the switched-off one left out of it', async t => {
   const f = await fixture(t), a = await f.pack('本卡包 A'), b = await f.pack('本卡包 B'), g = await f.pack('全局包 G')
   f.card([a, b]); f.setGlobal([g])
   const snap = await f.adapter.snapshot({path:'source'})
   // 2 of 3 on: A (bound) and G (global); B (bound) off.
   const result = await f.service.exportCardBundle({path:'source', expectedRevision:snap.revision, packIds:[g, a]})
-  assert.deepEqual(result.dependencies.map(d => [d.packId, d.embedded]), [[a, true], [b, false], [g, true]])
+  assert.deepEqual(result.dependencies.map(d => [d.packId, d.embedded]), [[a, true], [g, true]])
   const names = await zipEntries(f, (await readSmallArchive(result)))
   assert.deepEqual(packDirs(names), [a, g].sort())
-  // The bundle imports back: the exported card binds G, and only A and G are offered for install.
+  // The bundle imports back: the exported card binds A and G (not B, which stayed home), and only those are offered.
   const inspection = await f.service.inspectCardBundle({bytes:(await readSmallArchive(result)), path:'target'})
   assert.deepEqual(inspection.packs.map(p => p.packId).sort(), [a, g].sort())
-  assert.deepEqual(rawData(inspection.raw).extensions.dsh_tavern.assetBindings.boundPackIds, [a, b, g])
+  assert.deepEqual(rawData(inspection.raw).extensions.dsh_tavern.assetBindings.boundPackIds, [a, g])
   // The source card is untouched.
   assert.equal((await f.adapter.snapshot({path:'source'})).revision, snap.revision)
   assert.deepEqual(rawData((await f.adapter.snapshot({path:'source'})).raw).extensions.dsh_tavern.assetBindings.boundPackIds, [a, b])

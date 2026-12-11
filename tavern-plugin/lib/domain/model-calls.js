@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { resolveChatBackgroundModel } from './background-model-selection.js'
 import { identifyHelperModelMessages } from './helper-generation.js'
 import { ANTIGRAVITY_ADAPTED_REQUEST, ANTIGRAVITY_PROVIDER_ID, projectAntigravityRequest } from './antigravity-request-adapter.js'
@@ -91,16 +92,18 @@ export function createModelCalls({ llm, agentDefaultModel, agents: getAgents, se
     let prepared = await llm.prepareCall(cfg, opts.signal)
     opts.signal?.throwIfAborted()
     const isAgy = sel.provider === ANTIGRAVITY_PROVIDER_ID
+    const helperSessionId = typeof opts.sessionId === 'string' && opts.sessionId.trim() !== ''
+      ? `tavern-helper:${opts.sessionId.trim()}`
+      : `tavern-helper:${randomUUID()}`
     const agyHelperScope = isAgy
       ? {
           purpose: typeof opts.purpose === 'string' && opts.purpose.trim() !== '' ? opts.purpose.trim() : 'tavern-helper',
-          sessionId: typeof opts.sessionId === 'string' && opts.sessionId.trim() !== '' ? `tavern-helper:${opts.sessionId.trim()}` : 'tavern-helper',
           // Auxiliary calls never spill large card/history context to a `.md` pointer file.
           agyInlineContextOnly: true,
           ...(withTools ? { agyEnableAuxTools: true, hostHandoffTools: opts.tools.map(tool => tool.name) } : {}),
         }
       : {}
-    let options = Object.assign({}, prepared.config, agyHelperScope, { messages: identifyHelperModelMessages(opts.messages), system: opts.system }, opts.signal ? { signal: opts.signal } : {})
+    let options = Object.assign({}, prepared.config, { sessionId: helperSessionId }, agyHelperScope, { messages: identifyHelperModelMessages(opts.messages), system: opts.system }, opts.signal ? { signal: opts.signal } : {})
     if (withTools) options.tools = opts.tools
     // Pure projection: helper calls carry a custom purpose, so lineage never applies. Re-run it
     // after every tool round so the trailing tool-call/tool-result messages are projected too.
