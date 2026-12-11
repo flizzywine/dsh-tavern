@@ -2522,8 +2522,42 @@
        }
       },
       "latest": {
-       "description": "false = no 跳到最新 control (an original whose log screen has none); the wheel and End still reach the end. Omitted = the control.",
-       "const": false
+       "description": "false = no 跳到最新 control (an original whose log screen has none); the wheel and End still reach the end. An object = the control drawn as the skin's own image, its top-left at x, y on the design screen at scale design px per image px (phones: the image at the shared control's place and size); focus = under the pointer and keyboard focus. Omitted = the shared control.",
+       "oneOf": [
+        {
+         "const": false
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "image",
+          "x",
+          "y"
+         ],
+         "properties": {
+          "image": {
+           "$ref": "#/$defs/image"
+          },
+          "focus": {
+           "$ref": "#/$defs/image"
+          },
+          "scale": {
+           "$ref": "#/$defs/artScale"
+          },
+          "x": {
+           "type": "number",
+           "minimum": -4096,
+           "maximum": 4096
+          },
+          "y": {
+           "type": "number",
+           "minimum": -4096,
+           "maximum": 4096
+          }
+         }
+        }
+       ]
       },
       "ground": {
        "description": "false = no panel ground round the sheet: a log card over the scene, the stage showing round it (at dim) as through the sheet's clear parts when the window is wider or taller than the game area. Omitted = the panel ground fills the window round the sheet.",

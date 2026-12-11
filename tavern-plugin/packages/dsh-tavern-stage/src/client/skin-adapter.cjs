@@ -816,7 +816,7 @@ function stageSkinArt(document, files, entry = '') {
         // untitled: title false (an original log screen with no title; theme.css 「art screens」 keeps only its accessible name);
         // noclip: clip false (no 导出片段 button beside the close); nolatest: latest false (no 跳到最新 control); noground:
         // ground false (the stage, not the panel ground, round the sheet)
-        marks['data-fk-skin-art-' + key]=[...['sheet','title','close','clip','help','hidden','turn'].filter(part => s[part]),...(s.title === false ? ['untitled'] : []),...(s.clip === false ? ['noclip'] : []),
+        marks['data-fk-skin-art-' + key]=[...['sheet','title','close','clip','help','hidden','turn','latest'].filter(part => s[part]),...(s.title === false ? ['untitled'] : []),...(s.clip === false ? ['noclip'] : []),
             ...(s.latest === false ? ['nolatest'] : []),...(s.ground === false ? ['noground'] : [])].join(' ');
         if (s.sheet) {const [w,h]=size(s.sheet); Object.assign(tokens,{[p + '-sheet']:url(s.sheet),[p + '-sheet-w']:String(w),[p + '-sheet-h']:String(h)});}
         tokens[p + '-dim']=String(s.dim ?? 0);
@@ -832,6 +832,8 @@ function stageSkinArt(document, files, entry = '') {
         // hidden: the 隐藏信息 toggle as the skin's image; on = while the information is hidden.
         if (b.hidden) {placed(p + '-hidden',b.hidden); tokens[p + '-hidden-on']=url(b.hidden.on || b.hidden.image);}
         if (b.clip) {placed(p + '-clip',b.clip); tokens[p + '-clip-on']=url(b.clip.on || b.clip.focus || b.clip.image);}
+        // latest (object): the 跳到最新 control as the skin's image at its place (phones: at the shared control's place and size).
+        if (b.latest) placed(p + '-latest',b.latest);
         // turn: the current turn's number in its box (theme.css 「art backlog turn」 sets a long number smaller to fit w).
         if (b.turn) Object.assign(tokens,{[p + '-turn-x']:String(b.turn.x),[p + '-turn-y']:String(b.turn.y),[p + '-turn-w']:String(b.turn.w),[p + '-turn-h']:String(b.turn.h),[p + '-turn-font']:String(b.turn.font),
             ...(b.turn.ink ? {[p + '-turn-ink']:b.turn.ink} : {})});

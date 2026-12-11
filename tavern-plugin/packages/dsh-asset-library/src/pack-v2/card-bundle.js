@@ -117,7 +117,7 @@ export function createCardBundleMethods(host) {
         const ids = input.packIds || value.boundPackIds
         const allowed = new Set([...value.boundPackIds, ...globalPackIds()])
         const packs = []
-        for (const id of [...new Set([...ids, ...(value.modConfigPackId && !(input.keepPackIds || []).includes(value.modConfigPackId) ? [value.modConfigPackId] : [])])]) {
+        for (const id of new Set(ids)) {
           check(allowed.has(id), '$.packIds', 'Only packs this card uses can be embedded', 'UNBOUND_PACK')
           const pack = await load(id)
           check(pack, '$.packIds', '找不到要随卡导出的素材包（' + id + '）。请重新安装这个素材包，或在导出窗口取消勾选它。', 'ASSET_UNAVAILABLE')
@@ -125,10 +125,11 @@ export function createCardBundleMethods(host) {
           // a card leaving this library takes its figures' 配图 外貌 along (the internal rollback copy has no figureImageExtras)
           packs.push(await withFigureImageExtras(pack))
         }
-        // The exported card stays bound to every pack it binds. A bound pack left out (input.packIds) travels as a
-        // dependency the importing library may already have; keepPackIds are bound packs the host embeds from elsewhere.
-        // input.dependencyPackIds (a chosen release scope) names the left-out packs the card still declares; any other
-        // left-out binding is dropped from the exported card, so the importer never meets a pack outside the scope.
+        // The caller names the packs that go along (input.packIds, the card's 玩法设置 pack among them when it goes);
+        // keepPackIds are bound packs the host embeds from elsewhere. Without input.dependencyPackIds (a private copy) every
+        // other bound pack travels as a dependency the importing library may already have; with it (every export the
+        // player makes, or a chosen release scope) only those left-out packs are declared and any other left-out binding,
+        // 玩法设置 included, is dropped from the exported card: a pack that does not go is not written into it.
         const exported = packs.map(pack => pack.manifest.id)
         const bound = exported.length ? adapter().bindRaw(card.raw, exported) : value.raw
         const declared = value.boundPackIds.filter(id => !exported.includes(id) && (!input.dependencyPackIds || input.dependencyPackIds.includes(id)))
@@ -149,15 +150,19 @@ export function createCardBundleMethods(host) {
         check(card.revision === input.expectedRevision, '$.expectedRevision', 'Card changed', 'REVISION_CONFLICT')
         // the caller names the packs to embed; there is no implicit selection.
         check(Array.isArray(input.packIds) && new Set(input.packIds).size === input.packIds.length, '$.packIds', 'Explicit list of packs to embed required')
-        check(Object.keys(input).every(key => ['path','expectedRevision','packIds'].includes(key)), '$', 'Unknown export field')
+        check(Object.keys(input).every(key => ['path','expectedRevision','packIds','dependencyPackIds'].includes(key)), '$', 'Unknown export field')
         // a card uses its bound packs and the globally enabled ones; either may be embedded.
         // A global pack that is not bound travels as a binding of the exported card, so the bundle stays closed (every
-        // dependency is bound) and the card keeps using it wherever it is imported.
+        // dependency is bound) and the card keeps using it wherever it is imported. A bound pack left out is not written
+        // into the exported card (retainRaw): the card goes with exactly the packs it carries (and its 玩法设置 pack),
+        // plus the bound packs named in dependencyPackIds, which stay bound as dependencies the importing library has.
         const original = adapter().inspectRaw(card.raw), global = globalPackIds()
         const packIds=[...new Set([...input.packIds,...(original.modConfigPackId?[original.modConfigPackId]:[])])]
         for (const packId of packIds) check(original.boundPackIds.includes(validateUuid(packId)) || global.includes(packId), '$.packIds', 'Only packs this card uses can be embedded', 'UNBOUND_PACK')
+        const declared = input.dependencyPackIds ?? []
+        check(Array.isArray(declared) && declared.every(id => original.boundPackIds.includes(id) && !packIds.includes(id)), '$.dependencyPackIds', 'Dependencies are bound packs that are not embedded', 'UNBOUND_PACK')
         const added = packIds.filter(id => !original.boundPackIds.includes(id))
-        const value = added.length ? adapter().inspectRaw(adapter().bindRaw(original.raw, added)) : original
+        const value = adapter().inspectRaw(adapter().retainRaw(added.length ? adapter().bindRaw(original.raw, added) : original.raw, [...packIds, ...declared]))
         check(added.every(id => value.boundPackIds.includes(id)), '$.packIds', 'Card cannot carry these packs', 'UNBOUND_PACK')
         const files = new Map([['card/card.json', jsonBytes(adapter().exportRaw(value.raw))]]), dependencies = []
         for (const packId of value.boundPackIds) {

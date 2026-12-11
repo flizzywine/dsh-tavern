@@ -49,7 +49,10 @@ export function createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignal
   async function pluginMediaTurns(sessionId) {
     const game = await pluginTurns.resolveGame(str(sessionId))
     if (!game) return { turns: [] }
-    return { turns: [...new Set((await pluginMedia.list({ chatId: game.chatId })).map(item => item.turn))].sort((a, b) => a - b) }
+    const rawTurns = typeof pluginMedia.turns === 'function'
+      ? await pluginMedia.turns(game.chatId)
+      : (await pluginMedia.list({ chatId: game.chatId })).map(item => item.turn)
+    return { turns: [...new Set(rawTurns)].sort((a, b) => a - b) }
   }
   async function pluginMediaForTurn(sessionId, turn) {
     const game = await pluginTurns.resolveGame(str(sessionId))

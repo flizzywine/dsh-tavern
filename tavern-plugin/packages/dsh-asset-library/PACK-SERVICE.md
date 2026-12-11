@@ -51,9 +51,12 @@ an export. `globalEnabledPackIds` belongs to the native `asset-library-packs` se
   Null deletes a file. Identity, schema, contentHash and files cannot be patched;
   file inventory and hashes are recomputed. This also supports asset/sprite CRUD
   atomically with the files they reference. Unknown fields remain errors.
-- `removePack({packId, expectedRevision})` removes the visible pack. A local
-  tombstone retains retired keys; reinstalling an intact removed pack restores
-  existing refs. No data is read from cards and no binding is changed.
+- `removePack({packId, expectedRevision, cards?})` removes the visible pack and, in the
+  same operation, every card's binding to it (its mod config pack reference too; card
+  adapter `withPackUnbound`): all or nothing, a failed card write or removal puts back the
+  cards already written. `cards` (`[{path, revision}]`, what a delete confirmation listed
+  from the dependency index) must still be exactly the cards using it, unchanged, or the
+  removal fails with `REVISION_CONFLICT`. A local tombstone retains retired keys.
 - `putBlob({...write, bytes, descriptor:{ext,mime,size}})` returns the actual hash;
   same bytes/descriptor are a no-op, MIME lies fail. `removeBlob({...write,hash})`
   fails if any author document still refers to it. Deduplication is per pack.
@@ -171,23 +174,25 @@ P5 adds the **multi-pack + Card Preparation** journal, without looping single-pa
 authorized existing/reserved resource identities, its existing card queue and
 durable workspace writer. No arbitrary card filesystem port or routes are added.
 
-`exportCardBundle({path,expectedRevision,packIds})` returns ZIP bytes. `packIds`
+`exportCardBundle({path,expectedRevision,packIds,dependencyPackIds?})` returns ZIP bytes. `dependencyPackIds` are bound
+packs not embedded that stay bound in the exported card as dependencies (declared with their content hash). `packIds`
 is an explicit subset of the packs the card uses: its bound packs and the globally
 enabled ones (`globalEnabledPackIds` service option; no duplicates, unknown input fields
 fail). A global pack that is not bound is appended to the exported card's bound packs
 through the card adapter's `bindRaw`; the source card is unchanged. `[]` exports
 only the card. Each selected pack includes its complete snapshot, disabled entries
-and all files; missing selected packs fail. Unselected missing refs are preserved. The outer
-manifest declares exact file hashes/sizes and bound dependency content hashes.
+and all files; missing selected packs fail. A bound pack not selected leaves the exported
+card's bindings (adapter `retainRaw`). The outer manifest declares exact file sizes and the
+embedded packs' content hashes.
 
 `withCardExport({path,expectedRevision?,packIds?,keepPackIds?,dependencyPackIds?}, consume)` is host-only (absent from the
 remote method table): Tavern's DSH card export (`lib/domain/card-files.js` `exportCardFile`) reads the card and
-the packs to embed (default: every bound pack, plus the card's mod config pack) under one run, hands the snapshot to
-`consume` and fails when the card changed meanwhile. The exported card stays bound to every pack it binds; bound packs
-not embedded come back as `dependencies` (`{id,title,contentHash}`, written to dsh.json) and become active once the
-importing library has them. With `dependencyPackIds` (a release scope) only those left-out packs are declared and every
-other left-out binding is dropped from the exported card (adapter `retainRaw`). `keepPackIds` only keeps the config
-pack from being added implicitly; embedded packs pass the public export check.
+the packs to embed (default: every bound pack) under one run, hands the snapshot to `consume` and fails when the card
+changed meanwhile. With `dependencyPackIds` (every export a player makes; a release scope) only those left-out packs are
+declared as `dependencies` (`{id,title,contentHash}`, written to dsh.json, active once the importing library has them)
+and every other left-out binding, the mod config pack included, is dropped from the exported card (adapter
+`retainRaw`). Without it (a private copy) every bound pack not embedded is declared. `keepPackIds` are bound packs the
+host embeds from elsewhere; embedded packs pass the public export check.
 Neither native pack enable settings nor Engine permissions/credentials are input
 to this export. Global-only packs are never implicitly embedded.
 

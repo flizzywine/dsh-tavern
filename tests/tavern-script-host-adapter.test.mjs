@@ -372,3 +372,38 @@ for(const type of ['global','character'])test(type+' variable writes validate Ch
  assert.equal(result.updated,true)
  assert.deepEqual(saved,{hp:8})
 })
+
+test('concurrent updateVariables and updatePrompts serialize on the same session lock without conflict',async t=>{
+  const {mkdtemp,rm}=await import('node:fs/promises')
+  const {tmpdir}=await import('node:os')
+  const {join}=await import('node:path')
+  const {createChatJournalStore}=await import('../tavern-plugin/lib/domain/chat-journal-store.js')
+  const {createChatPersistence}=await import('../tavern-plugin/lib/domain/chat-persistence.js')
+  const dir=await mkdtemp(join(tmpdir(),'tavern-script-unified-lock-'))
+  t.after(()=>rm(dir,{recursive:true,force:true}))
+  const persistence=createChatPersistence({store:createChatJournalStore({dataRoot:dir})})
+  await persistence.write(chat())
+  const order=[]
+  const {adapter}=harness(chat(),{
+    resolveChat:()=>persistence.read('chat-1'),
+    patchChat:async(id,revision,changes,metadata)=>{
+      order.push('start:'+(metadata?.source||''))
+      await new Promise(resolve=>setTimeout(resolve,10))
+      const res=await persistence.patch(id,revision,changes,metadata)
+      order.push('end:'+(metadata?.source||''))
+      return res
+    },
+    writeChat:(value,metadata)=>persistence.write(value,metadata)
+  })
+  const [varRes,promptRes]=await Promise.all([
+    adapter.updateVariables('session-1',{type:'chat'},{hp:42},2),
+    adapter.updatePrompts('session-1',{kind:'inject',prompts:[{id:'p1',content:'串行提示',position:'in_chat',depth:0,role:'system'}]},2)
+  ])
+  assert.equal(varRes.updated,true)
+  assert.equal(promptRes.updated,true)
+  assert.equal(order[0].startsWith('start:'),true)
+  assert.equal(order[1].startsWith('end:'),true)
+  const saved=await persistence.read('chat-1')
+  assert.equal(saved.variables.hp,42)
+  assert.equal(saved.tavernScriptPrompts[0].content,'串行提示')
+})

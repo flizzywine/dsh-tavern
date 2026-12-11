@@ -438,21 +438,72 @@ function assertFiniteJsonValue(value, label, path) {
   throw new Error(label + '（' + path + '）的 valueJson 必须是 JSON 编码字符串（例如数字写 "12"、布尔写 "false"、文本写 "\\"城市街道\\""）')
 }
 
-function normalizeOperation(raw, index) {
+const MAX_EXTRA_QUOTE_LAYERS = 3
+const FINITE_JSON_NUMBER_RE = /^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$/
+
+function parseJsonStringLayer(text) {
+  if (typeof text !== 'string' || text.length < 2 || text[0] !== '"' || text[text.length - 1] !== '"') {
+    return { ok: false, value: text }
+  }
+  try {
+    const parsed = JSON.parse(text)
+    if (typeof parsed === 'string') return { ok: true, value: parsed }
+  } catch { /* Not a JSON-encoded string literal; keep legitimate quoted prose intact. */ }
+  return { ok: false, value: text }
+}
+
+// Persistent background sessions can fall into a positive-feedback loop where the model
+// double- or triple-encodes valueJson strings (e.g. "\"清晨 约06:00\"", "\"\""). Unwrap
+// up to MAX_EXTRA_QUOTE_LAYERS nested JSON string literals without touching normal prose
+// that contains interior or unmatched quotes.
+function unwrapExtraJsonStringLayers(text, maxLayers = MAX_EXTRA_QUOTE_LAYERS) {
+  let current = text
+  let layers = 0
+  while (layers < maxLayers) {
+    const next = parseJsonStringLayer(current)
+    if (!next.ok) break
+    current = next.value
+    layers++
+  }
+  return { value: current, layers, hasMoreLayers: parseJsonStringLayer(current).ok }
+}
+
+function parseFiniteNumericString(text) {
+  if (typeof text !== 'string' || !FINITE_JSON_NUMBER_RE.test(text)) return { ok: false, nonFinite: false }
+  const number = Number(text)
+  if (!Number.isFinite(number)) return { ok: false, nonFinite: true }
+  return { ok: true, value: number }
+}
+
+// A numeric field receiving a string from valueJson already carries 1 extra quote layer on
+// top of any nested JSON string layers unwrapped earlier. Accept 1..MAX_EXTRA_QUOTE_LAYERS
+// total extra quote layers; reject deeper nesting or non-numeric content with an explicit hint.
+function coerceQuotedFiniteNumber(text, priorLayers = 0, hasMoreLayers = false) {
+  if (hasMoreLayers || priorLayers + 1 > MAX_EXTRA_QUOTE_LAYERS) {
+    return { ok: false, nonFinite: false, hasExtraQuotes: true }
+  }
+  const parsed = parseFiniteNumericString(text)
+  if (parsed.ok) return { ok: true, value: parsed.value, extraLayers: priorLayers + 1 }
+  return { ok: false, nonFinite: parsed.nonFinite, hasExtraQuotes: priorLayers > 0 }
+}
+
+function normalizeOperationWithMeta(raw, index) {
   const operation = object(raw)
   const op = str(operation.op).trim().toLowerCase()
   const label = '变量操作 #' + (index + 1)
   if (!['replace', 'insert', 'add', 'delta', 'remove', 'move'].includes(op)) throw new Error(label + ' 的 op 不受支持')
   const normalized = { op, path: assertPointer(operation.path, label + ' path') }
+  const meta = { fromValueJson: false, unwrappedQuoteLayers: 0, hasMoreQuoteLayers: false, elementMetas: null }
   if (op === 'move') {
     normalized.from = assertPointer(operation.from, label + ' from')
-    return normalized
+    return { operation: normalized, meta }
   }
-  if (op === 'remove') return normalized
+  if (op === 'remove') return { operation: normalized, meta }
   let value
   if (Object.hasOwn(operation, 'valueJson')) {
     if (Object.hasOwn(operation, 'value')) throw new Error(label + '（' + normalized.path + '）不得同时提交 valueJson 和 value')
     if (typeof operation.valueJson === 'string') {
+      meta.fromValueJson = true
       try {
         value = JSON.parse(operation.valueJson, (_key, item) => {
           if (typeof item === 'number' && !Number.isFinite(item)) throw new RangeError('数字必须有限')
@@ -474,6 +525,25 @@ function normalizeOperation(raw, index) {
         }
         value = bare
       }
+      if (typeof value === 'string') {
+        const unwrapped = unwrapExtraJsonStringLayers(value)
+        value = unwrapped.value
+        meta.unwrappedQuoteLayers = unwrapped.layers
+        meta.hasMoreQuoteLayers = unwrapped.hasMoreLayers
+        if (op !== 'delta' && unwrapped.hasMoreLayers) {
+          throw new Error(label + '（' + normalized.path + '）的 valueJson 检测到过多外层引号（多重 JSON 编码）；文本值只需一层 JSON 双引号，例如 "城市街道"')
+        }
+      } else if (Array.isArray(value)) {
+        meta.elementMetas = value.map((item, itemIndex) => {
+          if (typeof item !== 'string') return null
+          const unwrapped = unwrapExtraJsonStringLayers(item)
+          if (unwrapped.hasMoreLayers) {
+            throw new Error(label + '（' + normalized.path + '）的列表元素检测到过多外层引号（多重 JSON 编码）；文本值只需一层 JSON 双引号，例如 "城市街道"')
+          }
+          value[itemIndex] = unwrapped.value
+          return { fromValueJson: true, unwrappedQuoteLayers: unwrapped.layers, hasMoreQuoteLayers: false }
+        })
+      }
     } else {
       // Models sometimes pass bare JSON values (e.g. 12, false, {...}) instead of a JSON-encoded string.
       value = assertFiniteJsonValue(operation.valueJson, label, normalized.path)
@@ -483,11 +553,21 @@ function normalizeOperation(raw, index) {
     if (!Object.hasOwn(operation, 'value')) throw new Error(label + '（' + normalized.path + '）缺少 valueJson（旧格式 value）')
     value = operation.value
   }
-  if (op === 'delta' && (typeof value !== 'number' || !Number.isFinite(value))) {
-    throw new Error(label + '（' + normalized.path + '）的 delta value 必须是有限数字')
+  if (op === 'delta') {
+    if (typeof value === 'string' && meta.fromValueJson) {
+      const numeric = coerceQuotedFiniteNumber(value, meta.unwrappedQuoteLayers, meta.hasMoreQuoteLayers)
+      if (numeric.ok) {
+        value = numeric.value
+      } else if (numeric.hasExtraQuotes) {
+        throw new Error(label + '（' + normalized.path + '）的 delta value 必须是有限数字（检测到多余外层引号/多重 JSON 编码；数字不带引号，valueJson 直接写如 "3"）')
+      }
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      throw new Error(label + '（' + normalized.path + '）的 delta value 必须是有限数字')
+    }
   }
   normalized.value = clone(value)
-  return normalized
+  return { operation: normalized, meta }
 }
 
 function collectNormalizedOperations(rawOperations) {
@@ -495,7 +575,8 @@ function collectNormalizedOperations(rawOperations) {
   const errors = []
   for (const [index, raw] of rawOperations.entries()) {
     try {
-      operations.push({ index, operation: normalizeOperation(raw, index) })
+      const { operation, meta } = normalizeOperationWithMeta(raw, index)
+      operations.push({ index, operation, meta })
     } catch (error) {
       errors.push(error.message)
     }
@@ -526,20 +607,30 @@ function assertProviderPointer(pointer, label) {
   if (segments.some(segment => forbidden.has(segment))) throw new Error(label + ' 不能访问 MVU schema、元数据或原型路径')
 }
 
-/** Provider patches have a narrower path contract than persisted legacy submissions. */
-export function normalizeMvuProviderSubmission(value) {
-  const submission = normalizeMvuToolSubmission(value)
-  const errors = []
-  for (const [index, operation] of submission.operations.entries()) {
+function normalizeMvuProviderSubmissionWithMeta(value) {
+  const input = object(value)
+  if (!Array.isArray(input.operations)) throw new Error('mvu_submit_update 缺少 operations 数组')
+  const { operations: parsed, errors } = collectNormalizedOperations(input.operations)
+  if (errors.length) throw new Error(errors.join('\n'))
+  const pathErrors = []
+  for (const [index, item] of parsed.entries()) {
     try {
-      assertProviderPointer(operation.path, '变量操作 #' + (index + 1) + ' path')
-      if (operation.op === 'move') assertProviderPointer(operation.from, '变量操作 #' + (index + 1) + ' from')
+      assertProviderPointer(item.operation.path, '变量操作 #' + (index + 1) + ' path')
+      if (item.operation.op === 'move') assertProviderPointer(item.operation.from, '变量操作 #' + (index + 1) + ' from')
     } catch (error) {
-      errors.push(error.message)
+      pathErrors.push(error.message)
     }
   }
-  if (errors.length) throw new Error(errors.join('\n'))
-  return submission
+  if (pathErrors.length) throw new Error(pathErrors.join('\n'))
+  return {
+    submission: { operations: parsed.map(item => item.operation) },
+    metas: parsed.map(item => item.meta)
+  }
+}
+
+/** Provider patches have a narrower path contract than persisted legacy submissions. */
+export function normalizeMvuProviderSubmission(value) {
+  return normalizeMvuProviderSubmissionWithMeta(value).submission
 }
 
 function valueKind(value) {
@@ -551,7 +642,7 @@ const SCHEMA_KINDS = { string: '文本', number: '数字', boolean: '布尔值' 
 // number, and MVU turns text sent to a number field into Number(text) (NaN for 12%).
 // Let the agent fix it and retry. The stored value is the type (MVU regenerates its
 // schema from the values); the schema only speaks where no value is stored yet.
-function assertMvuValueKinds(operations, variables, indices = null) {
+function assertMvuValueKinds(operations, variables, indices = null, metas = null) {
   const root = object(variables)
   const elementKind = list => {
     const kinds = [...new Set(list.map(valueKind))]
@@ -573,41 +664,59 @@ function assertMvuValueKinds(operations, variables, indices = null) {
     }
     return SCHEMA_KINDS[node.type] || null
   }
-  const hint = (before, value) => before === '文本' && typeof value === 'number' ? '文本值要带 JSON 双引号，valueJson 写 ' + JSON.stringify(String(value))
-    : before === '数字' && typeof value === 'string' ? '数字不带引号也不带单位，valueJson 写 JSON 数字字符串（如 "12"）；正文没有给出数字就不改这一项'
+  const hint = (before, value, hasExtraQuotes = false) => before === '文本' && typeof value === 'number' ? '文本值要带 JSON 双引号，valueJson 写 ' + JSON.stringify(String(value))
+    : before === '数字' && typeof value === 'string'
+      ? (hasExtraQuotes ? '检测到多余外层引号（多重 JSON 编码）；' : '') + '数字不带引号也不带单位，valueJson 写 JSON 数字字符串（如 "12"）；正文没有给出数字就不改这一项'
     : '请按原类型提交（列表用 JSON 数组，元素与已有元素同形）'
   const errors = []
-  const check = (index, path, before, value, element) => {
-    const after = valueKind(value)
-    if (before && before !== after) errors.push('变量操作 #' + (index + 1) + ' 类型不一致：' + path + (element ? ' 的列表元素' : '') + ' 当前是' + before + '，提交的是' + after + '；' + hint(before, value))
+  const check = (index, path, before, value, element, meta = null, assign = null) => {
+    let candidate = value
+    let hasExtraQuotes = false
+    if (before === '数字' && typeof candidate === 'string' && meta?.fromValueJson) {
+      const numeric = coerceQuotedFiniteNumber(candidate, meta.unwrappedQuoteLayers || 0, Boolean(meta.hasMoreQuoteLayers))
+      if (numeric.ok) {
+        candidate = numeric.value
+        if (assign) assign(candidate)
+      } else {
+        hasExtraQuotes = numeric.hasExtraQuotes
+      }
+    }
+    const after = valueKind(candidate)
+    if (before && before !== after) errors.push('变量操作 #' + (index + 1) + ' 类型不一致：' + path + (element ? ' 的列表元素' : '') + ' 当前是' + before + '，提交的是' + after + '；' + hint(before, candidate, hasExtraQuotes))
   }
   for (const [pos, operation] of operations.entries()) {
     const index = indices ? indices[pos] : pos
+    const meta = metas ? metas[pos] : null
     if (!['replace', 'insert', 'add'].includes(operation.op)) continue
     const keys = operation.path.split('/').slice(1).map(key => key.replace(/~1/g, '/').replace(/~0/g, '~'))
     const self = lookup(keys)
-    if (operation.op === 'replace' && self.found && self.target !== null) {
-      check(index, operation.path, valueKind(self.target), operation.value, false)
+    const parent = lookup(keys.slice(0, -1))
+    const isArrayElementWrite = parent.found && Array.isArray(parent.target) && (keys.at(-1) === '-' || /^\d+$/.test(keys.at(-1)))
+    // Inserting into a list: the new element matches its siblings.
+    if (operation.op !== 'replace' && isArrayElementWrite) {
+      check(index, operation.path, parent.target.length ? elementKind(parent.target) : schemaKind(keys), operation.value, true, meta, next => { operation.value = next })
+      continue
+    }
+    if (self.found && self.target !== null) {
+      check(index, operation.path, valueKind(self.target), operation.value, isArrayElementWrite, meta, next => { operation.value = next })
       // Elements of a list keep the shape of the existing ones (MVU infers the element schema).
-      if (Array.isArray(self.target) && Array.isArray(operation.value) && self.target.length) {
-        const kind = elementKind(self.target)
+      if (Array.isArray(self.target) && Array.isArray(operation.value)) {
+        const kind = self.target.length ? elementKind(self.target) : schemaKind([...keys, '-'])
         if (kind) {
           const beforeCount = errors.length
-          for (const item of operation.value) {
-            check(index, operation.path, kind, item, true)
+          for (let itemIndex = 0; itemIndex < operation.value.length; itemIndex++) {
+            check(index, operation.path, kind, operation.value[itemIndex], true, meta?.elementMetas?.[itemIndex] || null, next => { operation.value[itemIndex] = next })
             if (errors.length > beforeCount) break
           }
         }
       }
       continue
     }
-    // Inserting into a list: the new element matches its siblings.
-    const parent = lookup(keys.slice(0, -1))
-    if (parent.found && Array.isArray(parent.target) && (keys.at(-1) === '-' || /^\d+$/.test(keys.at(-1)))) {
-      check(index, operation.path, parent.target.length ? elementKind(parent.target) : schemaKind(keys), operation.value, true)
+    if (isArrayElementWrite) {
+      check(index, operation.path, parent.target.length ? elementKind(parent.target) : schemaKind(keys), operation.value, true, meta, next => { operation.value = next })
       continue
     }
-    if (!self.found || self.target === null) check(index, operation.path, schemaKind(keys), operation.value, false)
+    check(index, operation.path, schemaKind(keys), operation.value, false, meta, next => { operation.value = next })
   }
   if (errors.length) throw new Error(errors.join('\n'))
 }
@@ -889,8 +998,8 @@ export function createMvuSettlementModule(options = {}) {
   }
 
   async function resumeProviderVariables(input = {}) {
-    const submission = normalizeMvuProviderSubmission(input.submission)
-    assertMvuValueKinds(submission.operations, input.currentVariables)
+    const { submission, metas } = normalizeMvuProviderSubmissionWithMeta(input.submission)
+    assertMvuValueKinds(submission.operations, input.currentVariables, null, metas)
     return await resumeVariables({ ...input, submission })
   }
 
@@ -941,12 +1050,18 @@ export function createMvuSettlementModule(options = {}) {
         const { operations: parsed, errors } = collectNormalizedOperations(rawInput.operations)
         const resolved = parsed.map(item => ({
           index: item.index,
+          meta: item.meta,
           operation: Object.hasOwn(item.operation, 'value')
             ? { ...item.operation, value: resolveMvuValueMacros(item.operation.value, input) }
             : item.operation
         }))
         try {
-          assertMvuValueKinds(resolved.map(item => item.operation), input.currentVariables, resolved.map(item => item.index))
+          assertMvuValueKinds(
+            resolved.map(item => item.operation),
+            input.currentVariables,
+            resolved.map(item => item.index),
+            resolved.map(item => item.meta)
+          )
         } catch (kindError) {
           errors.push(kindError.message)
         }
