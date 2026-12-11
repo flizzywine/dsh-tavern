@@ -33,6 +33,7 @@ import { createChatReads } from './domain/chat-reads.js'
 import { diffJson } from './domain/json-mutation.js'
 import { DISABLED_FILE, runningUserPlugins, loaderOrigin, userPluginPaths } from './domain/user-plugins.js'
 import { createCardPluginRuntime } from './domain/card-plugin-runtime.js'
+import { createPagePluginGraph } from './domain/page-plugin-graph.js'
 import { createUserPluginInstaller } from './domain/user-plugin-install.js'
 import { createPluginDataStore } from './domain/plugin-data-store.js'
 import { createPluginAssets } from './domain/plugin-assets.js'
@@ -1263,6 +1264,8 @@ export async function apply(ctx, config) {
     dataRoot, cardPaths: () => fileResources.list('card'),
     sync: cardPluginRuntime.sync,
   })
+  // An open page asks for the browser halves of the plugins Tavern just enabled or removed (page-plugin-graph.js).
+  const pagePluginGraph = createPagePluginGraph({ modules: () => ctx.get('clientModules'), sync: cardPluginRuntime.sync, pluginsDir: userPluginPaths(dataRoot).plugins })
   const cardPlugins = createCardPlugins({ dataRoot, cardPaths: () => fileResources.list('card'), pluginsDir: userPluginPaths(dataRoot).plugins, keyOf: castAssets.keyOf,
     journalPath: cardPluginRuntime.journalPath })
   // tavernUi.packAssetUrl: a card plugin's files from the 其他 folders of the packs its card binds.
@@ -4615,7 +4618,7 @@ export async function apply(ctx, config) {
       readCardWorkspace, runtimePrompt, sessionStore, setCardPlugins, sleep, str, updateCard, uploads, worldBooks,
       presentCardText, ctx, cardArchiveUploads, readCardExtensions, path, transferExports, listCardExportPacks,
       listCardReleases, clearCardReleases, addCardReleaseFromFile, estimateCardUpdate, exportCardFile, cardPluginUploads,
-      cardPluginUpdates, cardZipTargets, normalizeResourcePath, duplicateCard, cardScripts,
+      cardPluginUpdates, cardZipTargets, normalizeResourcePath, duplicateCard, cardScripts, pagePluginGraph,
       resolveCardId: cardStorage.resolve,
     }),
     createTemplateHandlers({
