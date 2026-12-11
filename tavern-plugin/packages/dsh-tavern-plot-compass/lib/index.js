@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import {
   PLOT_COMPASS_DEFAULT_MAX_ROUTES,
@@ -428,6 +429,8 @@ export function apply(ctx, options = {}) {
   }
 
   async function callModel({ gameId, selection, temperature = 0.1, maxTokens = 512, system, messages, signal }) {
+    const rawGameId = str(gameId)
+    const scopedSessionId = rawGameId ? `dsh-plot-compass:${rawGameId}` : `dsh-plot-compass:${randomUUID()}`
     if (runtimeLlm && typeof runtimeLlm.prepareCall === 'function') {
       const cfg = {
         provider: selection.provider,
@@ -437,15 +440,17 @@ export function apply(ctx, options = {}) {
         ...(typeof maxTokens === 'number' ? { maxTokens } : {})
       }
       const prepared = await runtimeLlm.prepareCall(cfg, signal)
-      const optionsObj = { ...prepared.config, system, messages: formatModelMessages(messages), ...(signal ? { signal } : {}) }
+      const optionsObj = { ...prepared.config, sessionId: scopedSessionId, system, messages: formatModelMessages(messages), ...(signal ? { signal } : {}) }
       return await consumeLlmStream(prepared.stream(optionsObj), signal, { textDeltaOnly: true })
     }
     if (runtimeLlm && typeof runtimeLlm.stream === 'function') {
       const streamed = await runtimeLlm.stream({
+        sessionId: scopedSessionId,
         provider: selection.provider,
         model: selection.model,
         ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
         system, temperature, maxTokens,
+        ...(signal ? { signal } : {}),
         messages: formatModelMessages(messages)
       })
       if (typeof streamed === 'string') return streamed.trim()

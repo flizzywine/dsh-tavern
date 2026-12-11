@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { STRUCTURED_PROMPT_GUIDANCE } from './prompt-presets.js'
@@ -631,7 +632,7 @@ export function dedupeTags(text) {
 
 function plannerSessionId(sessionId) {
   const id = String(sessionId ?? '').trim()
-  if (!id) return ''
+  if (!id) return 'dsh-image-planner:' + randomUUID()
   // Avoid passing a raw game foreground sessionId into llm.stream, which would
   // cause Tavern's llm/stream hook to classify this background planner call as
   // a foreground turn of that game.

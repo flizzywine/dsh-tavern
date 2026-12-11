@@ -191,9 +191,11 @@ import json, sys
 path = sys.argv[1]
 doc = json.load(open(path, encoding='utf-8'))
 doc.setdefault('dependencies', {})['dsh-agy-link'] = 'link:../../../../agy-link'
+# 启动页默认关闭 dsh-agy-link：打包时只保留依赖与软链接，不默认加入 bundles；
+# 由 TavernService.syncAgyProfileBundle() 在启动时按开关决定是否启用。
 bundles = doc.setdefault('dsh', {}).setdefault('profile', {}).get('bundles') or []
-if 'dsh-agy-link' not in bundles:
-    doc['dsh']['profile']['bundles'] = bundles + ['dsh-agy-link']
+if 'dsh-agy-link' in bundles:
+    doc['dsh']['profile']['bundles'] = [x for x in bundles if x != 'dsh-agy-link']
 managed = (doc.get('dshTavern') or {}).get('managedBundles')
 if isinstance(managed, list) and 'dsh-agy-link' in managed:
     doc['dshTavern']['managedBundles'] = [x for x in managed if x != 'dsh-agy-link']

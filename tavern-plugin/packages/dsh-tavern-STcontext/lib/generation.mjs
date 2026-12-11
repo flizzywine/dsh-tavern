@@ -80,7 +80,7 @@ export function createDshGeneration({ llm, meter, protocolTransport }) {
     checkBudget(prepared.config, capturedInfo)
     const blocks = new Map()
     let finishReason, usage, received = 0, reasoning = false
-    const options = { ...prepared.config, messages, system: '', tools: structuredClone(tools), ...(signal ? { signal } : {}) }
+    const options = { ...prepared.config, sessionId: `dsh-stcontext:${randomUUID()}`, messages, system: '', tools: structuredClone(tools), ...(signal ? { signal } : {}) }
     try {
       const stream = route ? route.stream(request, prepared.config, signal) : prepared.stream(options)
       for await (const chunk of stream) {

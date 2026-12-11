@@ -58,8 +58,9 @@ export function cardAssetRawOperations(raw, patch) {
   if (patch.stage?.dimensions !== undefined) check(canonicalJson(patch.stage.dimensions) === canonicalJson(existing?.stage?.dimensions ?? null),
     '$.patch.stage.dimensions', 'Director commands are a global setting', 'UNKNOWN_FIELD')
   const next = { schemaVersion: 1, ...(existing || {}), ...cloneJson(patch) }
-  // 画风 patched to null goes back to following the image plugin (no value).
-  for (const key of ['genStyle', 'styles']) if (next[key] === null) delete next[key]
+  // 画风 patched to null goes back to following the image plugin (no value); a 玩法设置 pack patched to null leaves the
+  // card (its pack removed).
+  for (const key of ['genStyle', 'styles', 'modConfigPackId']) if (next[key] === null) delete next[key]
   // Asset lamp edits do not unbind the card's private config storage.
   if(existing?.modConfigPackId && patch.assetBindings && !Object.hasOwn(patch,'modConfigPackId'))next.assetBindings.boundPackIds=[...new Set([...next.assetBindings.boundPackIds,existing.modConfigPackId])]
   // New opt-ins have no legacy stage behavior to preserve. Stage patches replace

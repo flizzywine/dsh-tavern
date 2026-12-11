@@ -684,7 +684,13 @@ async function wireAgyProfileLink(root, { backupDir = null } = {}) {
     doc.dsh = doc.dsh || {}
     doc.dsh.profile = doc.dsh.profile || {}
     const bundles = Array.isArray(doc.dsh.profile.bundles) ? doc.dsh.profile.bundles : []
-    if (!bundles.includes('dsh-agy-link')) {
+    const agyDisabledByEnv = /^(0|false|no|off)$/i.test(String(process.env.DSH_AGY_ENABLED || '').trim())
+    if (agyDisabledByEnv) {
+      if (bundles.includes('dsh-agy-link')) {
+        doc.dsh.profile.bundles = bundles.filter(name => name !== 'dsh-agy-link')
+        changed = true
+      }
+    } else if (!bundles.includes('dsh-agy-link')) {
       doc.dsh.profile.bundles = [...bundles, 'dsh-agy-link']
       changed = true
     }

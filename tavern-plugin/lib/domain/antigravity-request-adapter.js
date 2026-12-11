@@ -477,7 +477,14 @@ export function inspectAntigravityConfig({
   const overrides = readJson === readJsonFile ? readJsonCached(overridesPath) : readJson(overridesPath)
   const runtime = readCordisRuntimeConfig(ctx)
   const patch = readCordisPatchEntries(resolvedHome)
-  const installed = Boolean(runtime || patch._found || overrides || existsSync(join(resolvedHome, 'agy-link')))
+  const envEnabled = parseBoolSetting(env?.DSH_AGY_ENABLED)
+  const hasLiveRegistry = Boolean((ctx?.root?.registry || ctx?.registry)?.values)
+  const runtimeEnabled = runtime ? parseBoolSetting(runtime.enabled) : undefined
+  const installed = envEnabled === false
+    ? false
+    : hasLiveRegistry
+      ? Boolean(runtime && runtimeEnabled !== false)
+      : Boolean(runtime || patch._found || overrides || existsSync(join(resolvedHome, 'agy-link')))
 
   const effective = {
     transport: resolveAgyConfigKey('transport', 'acp', {
@@ -502,35 +509,37 @@ export function inspectAntigravityConfig({
   }
 
   const warnings = []
-  if (!effective.forwardSystemPrompt) {
-    warnings.push({
-      code: 'forwardSystemPrompt',
-      message: 'dsh-agy-link 未开启 forwardSystemPrompt（当前由酒馆兜底前置，建议开启原生转发）',
-    })
-  }
-  if (!effective.mcpBridge) {
-    warnings.push({
-      code: 'mcpBridge',
-      message: 'dsh-agy-link 未开启 mcpBridge，酒馆工具模式（如 submit_story / 变量工具）将不可用',
-    })
-  }
-  if (!effective.allowAuxiliary) {
-    warnings.push({
-      code: 'allowAuxiliary',
-      message: 'dsh-agy-link 已关闭 allowAuxiliary，酒馆剧情压缩与后台辅助调用会报 AUX_DISABLED 失败',
-    })
-  }
-  if (effective.cloakSystemPrompt) {
-    warnings.push({
-      code: 'cloakSystemPrompt',
-      message: 'dsh-agy-link 开启了 cloakSystemPrompt，可能误改写含英文 @path/模板句的角色卡',
-    })
-  }
-  if (disableCompaction && effective.autoCompactOverride !== '100%') {
-    warnings.push({
-      code: 'autoCompactOverride',
-      message: 'dsh-agy-link 尚未关闭 agy 内部自动压缩（建议设 autoCompactOverride=100%，由酒馆统一管理压缩）',
-    })
+  if (installed) {
+    if (!effective.forwardSystemPrompt) {
+      warnings.push({
+        code: 'forwardSystemPrompt',
+        message: 'dsh-agy-link 未开启 forwardSystemPrompt（当前由酒馆兜底前置，建议开启原生转发）',
+      })
+    }
+    if (!effective.mcpBridge) {
+      warnings.push({
+        code: 'mcpBridge',
+        message: 'dsh-agy-link 未开启 mcpBridge，酒馆工具模式（如 submit_story / 变量工具）将不可用',
+      })
+    }
+    if (!effective.allowAuxiliary) {
+      warnings.push({
+        code: 'allowAuxiliary',
+        message: 'dsh-agy-link 已关闭 allowAuxiliary，酒馆剧情压缩与后台辅助调用会报 AUX_DISABLED 失败',
+      })
+    }
+    if (effective.cloakSystemPrompt) {
+      warnings.push({
+        code: 'cloakSystemPrompt',
+        message: 'dsh-agy-link 开启了 cloakSystemPrompt，可能误改写含英文 @path/模板句的角色卡',
+      })
+    }
+    if (disableCompaction && effective.autoCompactOverride !== '100%') {
+      warnings.push({
+        code: 'autoCompactOverride',
+        message: 'dsh-agy-link 尚未关闭 agy 内部自动压缩（建议设 autoCompactOverride=100%，由酒馆统一管理压缩）',
+      })
+    }
   }
 
   return {
