@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
 const start = source.indexOf('function createTavernUiExtensions()')
 const factory = source.slice(start, source.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
 
@@ -33,7 +33,7 @@ function plugin(ui, name = 'dsh-runninghub') {
 test('apiVersion 11：openImage 用酒馆自己的大图查看器打开插件图片', () => {
   const { ui, opened } = load()
   const { tavernUi } = plugin(ui)
-  assert.equal(ui.service.apiVersion, 11)
+  assert.equal(ui.service.apiVersion, 12)
   let closed = 0
   const handle = tavernUi.openImage({ src: '/api/dsh-runninghub/media?id=a', alt: '漫画页', onClose: () => { closed++ } })
   assert.equal(opened.length, 1)

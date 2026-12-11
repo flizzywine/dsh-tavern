@@ -1056,6 +1056,15 @@ export function createTavernPluginApi(deps) {
     async getStorySettingPrefix({ gameId } = {}) { return (await deps.readStorySettingPrefix?.((await requireGame(gameId)).sessionId)) ?? '' },
     async getRequestContext({ gameId, turn } = {}) { return structuredClone((await deps.readRequestContext?.((await requireGame(gameId)).sessionId, positiveTurn(turn))) ?? null) },
 
+    // Name-only figure references, using the same installed catalogue as a game stage lease.
+    async resolveStageFigures({gameId, names} = {}) {
+      if (!Array.isArray(names) || names.length > 24 || names.some(name => typeof name !== 'string' || !name.trim() || name.length > 40)) {
+        throw new TypeError('最多可查找 24 个人物，每个名字须为 1–40 字')
+      }
+      await requireGame(gameId)
+      return (await deps.resolveStageFigures?.(names.map(name => name.trim()))) ?? names.map(() => null)
+    },
+
     async getCard({ gameId } = {}) {
       const card = await deps.readCard((await requireGame(gameId)).sessionId)
       if (!card) return null

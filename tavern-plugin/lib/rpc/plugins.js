@@ -7,7 +7,7 @@ import { mkdir } from 'node:fs/promises'
 // User plugin management and plugin runtime requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
 export function createPluginHandlers(deps) {
-  const { cardGameModeOf, dataRoot, pluginApi, pluginDataStore, startPluginTask, str, uploads, userPluginInstaller } = deps
+  const { cardGameModeOf, dataRoot, pluginApi, pluginDataStore, pluginPackAssets, startPluginTask, str, uploads, userPluginInstaller } = deps
   return {
     async gameMode(args) {
       const id = str(args?.sessionId)
@@ -27,6 +27,11 @@ export function createPluginHandlers(deps) {
       const plugin = str(args && args.plugin)
       if (args && args.op === 'save') { await pluginDataStore.save(plugin, args.data); return { ok: true } }
       return { data: await pluginDataStore.read(plugin) }
+    },
+    // tavernUi.packAssetUrl: {url} of a file in a 其他 folder of a pack the plugin's card binds, or {url: null, reason}.
+    async pluginPackAsset(args) {
+      const plugin = str(args?.plugin)
+      return args?.op === 'resolve' ? {refs: await pluginPackAssets.resolveRefs(plugin, args.refs)} : await pluginPackAssets.locate(plugin, args?.ref)
     },
     async listUserPlugins(args) {
       return { plugins: await userPluginInstaller.list(), dir: userPluginInstaller.pluginsDir }

@@ -1,7 +1,7 @@
 import { stageEntranceChoices } from './domain/stage-entrance.js'
 import { widgetSourceRounds } from './domain/widget-window-projection.js'
 import { transcriptOutfitSpans } from './domain/transcript-outfits.js'
-import {projectStageLease, resolveLeaseBackgrounds, leaseLibraryRows, searchLeaseFigures} from './domain/stage-lease-projection.js'
+import {projectStageLease, resolveLeaseBackgrounds, searchLeaseFigures} from './domain/stage-lease-projection.js'
 import {cardGreetings, messageOpeningId, resolveOpeningScene} from './domain/stage-opening-scene.js'
 import { NARRATOR_VOICE, GENERAL_VOICE, lentVoiceAlias } from '../../../lib/domain/asset-pack-speech.js'
 import figureResolution from '../../dsh-presentation-protocol/src/figure-resolution.cjs'
@@ -20,14 +20,7 @@ function leaseFigures(value) {
 export function createStageHandlers(deps) {
   const { ctx } = deps
   let resyncBubbles = Promise.resolve()
-  // The library rows a game lease lends unknown names from, read once per asset runtime generation (a pack change).
-  let leaseLibrary = null
-  const leaseLibraryRowsNow = async () => {
-    const revision = deps.assetRuntime.revision, library = ctx.get('assetLibrary')
-    if (!library) return []
-    if (leaseLibrary?.revision !== revision) leaseLibrary = {revision, rows:library.listPacks().then(leaseLibraryRows, error => { leaseLibrary = null; throw error })}
-    return leaseLibrary.rows
-  }
+  const { leaseLibraryRowsNow } = deps.assetRuntime
   return {
     async readWidgetVariables(args, method, serverTemplate, authority) {
       const { widgetVariables } = deps
