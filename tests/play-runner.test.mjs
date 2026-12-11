@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { loadPlayScenarioConfig, evaluateStepExpectations, runPlayScenario, loadSystemAppendFromFile } from '../bin/play-runner.mjs'
-import { runPlayCommand, resolvePresetArg } from '../bin/play-cli.mjs'
+import { runPlayCommand, resolvePresetArg, resolveScriptArg } from '../bin/play-cli.mjs'
 
 test('loadPlayScenarioConfig loads existing testsets YAML scenario and directory', async () => {
   const fromDir = await loadPlayScenarioConfig(path.resolve('testsets/ordinary-tavern'))
@@ -190,6 +190,94 @@ test('resolvePresetArg and systemAppendFile work in YAML scenario runner', async
     assert.equal(report.passed, true)
     assert.equal(capturedCreate.preset, 'presets/主预设.json')
     assert.equal(capturedCreate.systemAppend, '这是测试专用 system 附加指令。')
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('styleReference and auto per-turn polish render diff in HTML report', async () => {
+  const resources = [{ path: 'materials/媚隐仙宗.txt', title: '媚隐仙宗.txt' }]
+  assert.equal(resolveScriptArg(resources, '媚隐仙宗.txt'), 'materials/媚隐仙宗.txt')
+  assert.equal(resolveScriptArg(resources, '媚隐仙宗'), 'materials/媚隐仙宗.txt')
+  assert.equal(resolveScriptArg(resources, 'none'), '')
+
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-polish-'))
+  try {
+    const scenarioFile = path.join(tmpDir, 'scenario.yaml')
+    const htmlFile = path.join(tmpDir, 'out.html')
+    await writeFile(scenarioFile, [
+      'name: 文风与精修测试',
+      'model:',
+      '  provider: p',
+      '  model: m-story',
+      'styleReference: 媚隐仙宗.txt',
+      'polish:',
+      '  enabled: true',
+      '  model:',
+      '    provider: p',
+      '    model: m-polish',
+      '    reasoningEffort: high',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: inn.json',
+      '  - action: say',
+      '    input: 推门而入',
+      '    expect:',
+      '      contains: [精修后]',
+    ].join('\n'), 'utf8')
+
+    let capturedCreate = null
+    let capturedPolish = null
+    let fgEvents = []
+    let messages = [{ role: 'assistant', turn: 0, text: '开场白' }]
+    const fakeClient = {
+      rpc: async (method, payload) => {
+        if (method === 'gameplay.cards') return { cards: [{ path: 'cards/inn.json', name: '旅店' }] }
+        if (method === 'listPresets') return { presets: [] }
+        if (method === 'listResources') return { resources }
+        if (method === 'gameplay.create') {
+          capturedCreate = payload
+          return { sessionId: 'test-00000000-0000-0000-0000-000000000088', chat: { id: 'c88', mode: 'story', messages }, model: payload.model }
+        }
+        if (method === 'gameplay.send') {
+          messages = [...messages, { role: 'user', turn: 1, text: payload.input }, { role: 'assistant', turn: 1, text: '原始正文内容' }]
+          fgEvents = [{ type: 'turn/end', data: {} }]
+          return { accepted: true }
+        }
+        if (method === 'gameplay.polish') {
+          capturedPolish = payload
+          return {
+            polished: true,
+            changed: true,
+            turn: 1,
+            model: payload.model,
+            beforeText: '原始正文内容',
+            afterText: '精修后正文内容',
+            edits: [{ status: 'ok', find: '原始正文', replace: '精修后正文', reason: '提升画面感' }],
+          }
+        }
+        if (method === 'gameplay.state') return { chat: { id: 'c88', mode: 'story', messages, settleStatus: 'done', regenInProgress: false }, activity: { busy: false }, running: false }
+        if (method === 'getSession') return { view: { replyProjections: messages.filter(m => m.role === 'assistant').map(m => ({ turn: m.turn, text: m.text })) } }
+        if (method === 'gameplay.native') return { events: fgEvents }
+        if (method === 'gameplay.requests') return { requests: [] }
+        if (method === 'getBackgroundRuns') return { runs: [], activeJobs: [] }
+        throw new Error('Unexpected RPC: ' + method)
+      },
+    }
+
+    const report = await runPlayScenario(scenarioFile, { client: fakeClient, html: htmlFile, pollMs: 50 })
+    assert.equal(report.passed, true)
+    assert.equal(capturedCreate.styleReference, 'materials/媚隐仙宗.txt')
+    assert.equal(capturedCreate.polishModel.model, 'm-polish')
+    assert.equal(capturedPolish.model.model, 'm-polish')
+    assert.equal(report.steps[1].body, '精修后正文内容')
+    assert.equal(report.steps[1].polish.changed, true)
+    const html = await readFile(htmlFile, 'utf8')
+    assert.ok(html.includes('本轮精修对比'))
+    assert.ok(html.includes('原始正文'))
+    assert.ok(html.includes('精修后正文'))
+    assert.ok(html.includes('提升画面感'))
+    assert.ok(html.includes('媚隐仙宗.txt'))
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }

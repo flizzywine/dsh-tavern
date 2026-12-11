@@ -2534,7 +2534,11 @@ export async function apply(ctx, config) {
     data: pluginData, turns: pluginTurns,
     onSaved: (sessionId, requestId) => sessionSignals.publish(sessionId, { kind: 'polish-saved', version: requestId || randomUUID() })
   })
+  const sessionStyleReferenceOverrides = new Map()
+  const sessionPolishModelOverrides = new Map()
   const polishReviewer = createPolishReviewer({ latestFloors: (sessionId, count) => chatHeaderWithLatestFloors(sessionId, count, { includePosition: true }), readCard, prompt: runtimePrompt, runAgent: input => backgroundAgentRunner.run(input), withForegroundAgent: withForegroundTaskAgent, selection: async sessionId => {
+    const override = sessionId ? sessionPolishModelOverrides.get(sessionId) : null
+    if (override) return override
     // 精修模型 (setting polishModel): one model for every game's 精修; unset, or a model no longer
     // offered, follows the game's own story model.
     const chosen = (await readTavernSettings()).polishModel
@@ -3860,6 +3864,7 @@ export async function apply(ctx, config) {
   const styleReferenceRecall = createStyleReferenceRecall({
     readBindings: () => fileResources.styleReferenceBindings(),
     cardPathOf: async sessionId => str((await chatHeaderForSession(str(sessionId), ['cardPath']))?.cardPath) || null,
+    sessionSourceOf: sessionId => (sessionId && sessionStyleReferenceOverrides.has(sessionId) ? sessionStyleReferenceOverrides.get(sessionId) : undefined),
     readHistory: (sessionId, from, to) => pluginTurns.readHistory(sessionId, from, to),
     searchSource: args => scriptLibrary.searchSource(args)
   })
@@ -4499,6 +4504,18 @@ export async function apply(ctx, config) {
       else sessionSystemAppendOverrides.set(sessionId, String(value))
     },
     getSystemAppend: sessionId => (sessionId && sessionSystemAppendOverrides.has(sessionId) ? sessionSystemAppendOverrides.get(sessionId) : null),
+    setStyleReference: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionStyleReferenceOverrides.delete(sessionId)
+      else sessionStyleReferenceOverrides.set(sessionId, String(value))
+    },
+    getStyleReference: sessionId => (sessionId && sessionStyleReferenceOverrides.has(sessionId) ? sessionStyleReferenceOverrides.get(sessionId) : null),
+    setPolishModel: (sessionId, value) => {
+      if (!sessionId) return
+      if (value === null || value === undefined) sessionPolishModelOverrides.delete(sessionId)
+      else sessionPolishModelOverrides.set(sessionId, value)
+    },
+    getPolishModel: sessionId => (sessionId && sessionPolishModelOverrides.has(sessionId) ? sessionPolishModelOverrides.get(sessionId) : null),
     disableMvu: async chat => {
       if (!chat?.id || chat.mvu?.enabled !== true) return chat
       return await updateChat(chat.id, draft => {

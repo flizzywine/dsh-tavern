@@ -54,6 +54,12 @@ export function createGameplayApi(deps) {
       const skipBrowserScripts = args.skipBrowserScripts === true
       const hasSystemAppend = Object.hasOwn(args, 'systemAppend')
       const systemAppendValue = hasSystemAppend ? (args.systemAppend === null ? null : String(args.systemAppend ?? '')) : undefined
+      const hasStyleReference = Object.hasOwn(args, 'styleReference')
+      const styleReferenceValue = hasStyleReference ? (args.styleReference === null ? null : String(args.styleReference ?? '')) : undefined
+      const hasPolishModel = Object.hasOwn(args, 'polishModel')
+      const polishModelValue = hasPolishModel
+        ? (args.polishModel === null ? null : await resolveModelSelection(args.polishModel))
+        : undefined
       const sessionId = 'test-' + randomUUID()
       await store.writeJson('automation/' + sessionId + '.json', {
         sessionId,
@@ -61,8 +67,12 @@ export function createGameplayApi(deps) {
         model: selected,
         ...(skipBrowserScripts ? { skipBrowserScripts: true } : {}),
         ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
+        ...(hasStyleReference ? { styleReference: styleReferenceValue } : {}),
+        ...(hasPolishModel ? { polishModel: polishModelValue } : {}),
       })
       if (hasSystemAppend) deps.setSystemAppend?.(sessionId, systemAppendValue)
+      if (hasStyleReference) deps.setStyleReference?.(sessionId, styleReferenceValue)
+      if (hasPolishModel) deps.setPolishModel?.(sessionId, polishModelValue)
       try {
         await host.create({ sessionId, cwd: path.join(deps.dataRoot, 'resources'), agentPreset: 'tavern' })
         await dispatch('preparePlayStart', {})
@@ -100,6 +110,8 @@ export function createGameplayApi(deps) {
           ...(backgroundModel !== undefined ? { backgroundModel } : {}),
           requiresBrowser: !skipBrowserScripts && hadBrowserScripts,
           ...(hasSystemAppend ? { systemAppend: systemAppendValue } : {}),
+          ...(hasStyleReference ? { styleReference: styleReferenceValue } : {}),
+          ...(hasPolishModel ? { polishModel: polishModelValue } : {}),
           ...(skipBrowserScripts ? { mvuSkipped, browserScriptsSkipped: hadBrowserScripts } : {}),
         }
       } catch (error) {
@@ -168,6 +180,18 @@ export function createGameplayApi(deps) {
         ownerChanged = true
         deps.setSystemAppend?.(args.sessionId, val)
       }
+      if (Object.hasOwn(args, 'styleReference')) {
+        const val = args.styleReference === null ? null : String(args.styleReference ?? '')
+        nextOwner.styleReference = val
+        ownerChanged = true
+        deps.setStyleReference?.(args.sessionId, val)
+      }
+      if (Object.hasOwn(args, 'polishModel')) {
+        const val = args.polishModel === null ? null : await resolveModelSelection(args.polishModel)
+        nextOwner.polishModel = val
+        ownerChanged = true
+        deps.setPolishModel?.(args.sessionId, val)
+      }
       if (ownerChanged) {
         await store.writeJson('automation/' + args.sessionId + '.json', nextOwner)
       }
@@ -190,6 +214,8 @@ export function createGameplayApi(deps) {
         preset: updatedChat?.runtimePreset ?? null,
         userName: updatedChat?.playerName ?? '',
         systemAppend: deps.getSystemAppend ? deps.getSystemAppend(args.sessionId) : (nextOwner.systemAppend ?? null),
+        styleReference: deps.getStyleReference ? deps.getStyleReference(args.sessionId) : (nextOwner.styleReference ?? null),
+        polishModel: deps.getPolishModel ? deps.getPolishModel(args.sessionId) : (nextOwner.polishModel ?? null),
       }
     }
     if (method === 'imageStatus') {
@@ -233,6 +259,46 @@ export function createGameplayApi(deps) {
           : dispatch('rollbackTurn', { sessionId: args.sessionId })
         const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runRollback) : await runRollback()
         return { rolledBack: true, view: result?.view || null }
+      }
+      if (method === 'polish') {
+        const activity = (await dispatch('getSessionActivity', args)).activity
+        if (activity?.busy || registry.get(args.sessionId)?.phase?.kind === 'running') throw new Error('上一轮尚未完成')
+        const prevPolishModel = deps.getPolishModel ? deps.getPolishModel(args.sessionId) : undefined
+        const hasTemporaryModel = args.model !== undefined
+        let effectiveModel = prevPolishModel ?? owner.polishModel ?? null
+        if (hasTemporaryModel) {
+          effectiveModel = args.model === null ? null : await resolveModelSelection(args.model)
+          deps.setPolishModel?.(args.sessionId, effectiveModel)
+        }
+        try {
+          const beforeChat = await chatForSession(args.sessionId)
+          const beforeLast = Array.isArray(beforeChat?.messages) ? beforeChat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden) : null
+          const beforeText = String(beforeLast?.displayText || beforeLast?.text || beforeLast?.sourceText || '')
+          const runPolish = () => dispatch('polishBody', {
+            sessionId: args.sessionId,
+            allowDisabled: true,
+            ...(typeof args.guidance === 'string' && args.guidance.trim() ? { guidance: args.guidance.trim() } : {}),
+            requestId: args.requestId || randomUUID(),
+          })
+          const result = typeof deps.runHeadless === 'function' ? await deps.runHeadless(runPolish) : await runPolish()
+          const afterChat = await chatForSession(args.sessionId)
+          const afterLast = Array.isArray(afterChat?.messages) ? afterChat.messages.findLast(m => m && m.role === 'assistant' && !m.tavernHidden) : null
+          const afterText = String(afterLast?.displayText || afterLast?.text || afterLast?.sourceText || '')
+          const comparisonRes = await dispatch('polishComparison', { sessionId: args.sessionId }).catch(() => null)
+          return {
+            polished: true,
+            changed: afterText !== beforeText,
+            turn: Number(afterLast?.turn ?? beforeLast?.turn ?? 0),
+            model: effectiveModel || owner.model || null,
+            beforeText,
+            afterText,
+            edits: Array.isArray(result?.edits) ? result.edits : [],
+            guidance: result?.guidance || '',
+            comparison: comparisonRes?.comparison || null,
+          }
+        } finally {
+          if (hasTemporaryModel) deps.setPolishModel?.(args.sessionId, prevPolishModel ?? null)
+        }
       }
       if (method === 'candidates') {
         const view = (await dispatch('getSession', args)).view

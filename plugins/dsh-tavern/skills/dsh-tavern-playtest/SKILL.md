@@ -36,6 +36,7 @@ dsh-tavern card delete "<card>" --yes --json                  # 必须带 --yes 
 dsh-tavern play cards --json
 dsh-tavern play openings "<card>" --json
 dsh-tavern play presets --json
+dsh-tavern play scripts --json                                         # 列出可用剧本/素材（用于文风参考）
 dsh-tavern play models --json
 dsh-tavern play models --provider <provider> --model <model> --json   # 查看支持的思考强度档位
 dsh-tavern play sessions [--all] --json
@@ -69,6 +70,9 @@ dsh-tavern play config "<sessionId>" --model "<provider>/<model>" --bg-default -
 
 # 重新生成最新一轮正文
 dsh-tavern play regen "<sessionId>" --guidance "<改写要求>" [--fresh] --wait-bg --json
+
+# 对最新一轮正文执行精修并查看修改对比 diff
+dsh-tavern play polish "<sessionId>" [--polish-model "<provider>/<model>"] [--polish-reasoning <lvl>] [--guidance "<要求>"] --json
 
 # 回退最新一轮（或指定轮次）
 dsh-tavern play rollback "<sessionId>" [--turn <n>] --json
@@ -108,6 +112,14 @@ model:
   model: deepseek-flash
   reasoningEffort: low          # off / low / medium / high
 preset: 第一人称预设.json        # 可选：文件名/名称/路径，或 none 禁用
+styleReference: 媚隐仙宗.txt     # 可选：剧本/素材文件名（文风参考，仅本局生效；none 禁用）
+polish:                         # 可选：开启后每一轮 say 自动精修，并在 HTML 报告中展示精修对比 diff
+  enabled: true
+  model:
+    provider: deepseek-official
+    model: deepseek-flash
+    reasoningEffort: high
+  guidance: ""                  # 可选：精修附加指导
 systemAppendFile: append.md     # 可选：system附加指令文件名，或 none 禁用
 timeoutMs: 180000
 waitBg: true
@@ -130,6 +142,8 @@ steps:
       reasoningEffort: high
   - action: regen
     guidance: 改写要求
+  - action: polish              # 也可显式单步触发精修
+    guidance: 润色对白语气
   - action: trace
     scope: all
 ```

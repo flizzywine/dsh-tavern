@@ -7,6 +7,7 @@ import {
   normalizePresetArg,
   resolveCardArg,
   resolvePresetArg,
+  resolveScriptArg,
   splitProviderModel,
   summarizeNativeTrace,
   waitForTurnCompletion,
@@ -16,7 +17,7 @@ function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
 
-const SUPPORTED_ACTIONS = new Set(['play', 'new', 'say', 'send', 'config', 'regen', 'rollback', 'trace'])
+const SUPPORTED_ACTIONS = new Set(['play', 'new', 'say', 'send', 'config', 'regen', 'polish', 'rollback', 'trace'])
 
 async function parseConfigText(filePath, text) {
   const ext = path.extname(filePath).toLowerCase()
@@ -263,7 +264,29 @@ export function renderScenarioReportHtml(report) {
       ? `<div class="block"><div class="label">玩家输入</div><div class="text input">${escapeHtml(step.input)}</div></div>`
       : ''
     const bodyHtml = step.body
-      ? `<div class="block"><div class="label">产出正文${step.turn ? `（第 ${escapeHtml(step.turn)} 轮）` : ''}</div><div class="text body">${escapeHtml(step.body)}</div></div>`
+      ? `<div class="block"><div class="label">产出正文${step.turn ? `（第 ${escapeHtml(step.turn)} 轮）` : ''}${step.polish?.changed ? ' · 已精修' : ''}</div><div class="text body">${escapeHtml(step.body)}</div></div>`
+      : ''
+    const polishHtml = step.polish
+      ? (() => {
+          const p = step.polish
+          const okEdits = (Array.isArray(p.edits) ? p.edits : []).filter(e => e && (e.status === 'ok' || (e.find !== undefined && e.replace !== undefined)))
+          const pModel = p.model ? `${p.model.provider}/${p.model.model}${p.model.reasoningEffort ? ` (${p.model.reasoningEffort})` : ''}` : ''
+          const headerText = p.error
+            ? `精修失败：${escapeHtml(p.error)}`
+            : (p.changed
+                ? `本轮精修对比：共修改 ${okEdits.length} 处${pModel ? ` · 模型 ${escapeHtml(pModel)}` : ''}${p.durationMs ? ` · ${escapeHtml(p.durationMs)} ms` : ''}`
+                : `本轮精修：无需修改${pModel ? ` · 模型 ${escapeHtml(pModel)}` : ''}${p.durationMs ? ` · ${escapeHtml(p.durationMs)} ms` : ''}`)
+          const diffItems = okEdits.map((e, idx) => `
+            <div class="diff-item">
+              <div class="diff-meta">#${idx + 1}${e.reason ? ` · ${escapeHtml(e.reason)}` : ''}</div>
+              <div class="diff-del">- ${escapeHtml(e.find)}</div>
+              <div class="diff-add">+ ${escapeHtml(e.replace)}</div>
+            </div>`).join('')
+          const beforeBox = p.changed && p.beforeText
+            ? `<details class="polish-before"><summary>查看精修前原文</summary><div class="text input">${escapeHtml(p.beforeText)}</div></details>`
+            : ''
+          return `<div class="polish-box${p.error ? ' polish-err' : ''}"><div class="polish-head">${headerText}</div>${diffItems}${beforeBox}</div>`
+        })()
       : ''
     const errorHtml = step.error
       ? `<div class="error-box">错误：${escapeHtml(step.error)}</div>`
@@ -276,6 +299,7 @@ export function renderScenarioReportHtml(report) {
       </header>
       ${inputHtml}
       ${bodyHtml}
+      ${polishHtml}
       ${errorHtml}
       ${assertionsHtml}
     </section>`
@@ -325,6 +349,16 @@ export function renderScenarioReportHtml(report) {
   .trace-box { background:var(--card); border:1px solid var(--border); border-radius:8px; padding:12px 16px; margin-top:16px; }
   .trace-box summary { cursor:pointer; font-weight:600; color:var(--muted); }
   .trace-box pre { margin:10px 0 0; padding:10px; background:#f6f8fa; border-radius:6px; overflow:auto; font-size:12px; }
+  .polish-box { margin-top:12px; border:1px solid #d0d7de; border-radius:8px; background:#fafbfc; padding:10px 12px; }
+  .polish-box.polish-err { border-color:var(--fail); background:var(--fail-bg); color:var(--fail); }
+  .polish-head { font-size:13px; font-weight:600; color:#24292f; margin-bottom:8px; }
+  .diff-item { border:1px solid #e1e4e8; border-radius:6px; background:#fff; padding:8px 10px; margin-bottom:8px; font-size:13px; }
+  .diff-item:last-of-type { margin-bottom:0; }
+  .diff-meta { font-size:12px; color:var(--muted); margin-bottom:5px; }
+  .diff-del { background:#ffebe9; color:#82071e; text-decoration:line-through; padding:4px 8px; border-radius:4px; white-space:pre-wrap; word-break:break-word; margin-bottom:4px; }
+  .diff-add { background:#dafbe1; color:#116329; padding:4px 8px; border-radius:4px; white-space:pre-wrap; word-break:break-word; }
+  .polish-before { margin-top:8px; font-size:12px; }
+  .polish-before summary { cursor:pointer; color:var(--muted); margin-bottom:6px; }
 </style>
 </head>
 <body>
@@ -336,6 +370,8 @@ export function renderScenarioReportHtml(report) {
       <span>耗时：${escapeHtml(report.durationMs ?? 0)} ms</span>
       <span>模型：${escapeHtml(modelLabel)}</span>
       ${report.preset ? `<span>预设：<code>${escapeHtml(report.preset)}</code></span>` : ''}
+      ${report.styleReference ? `<span>文风参考：<code>${escapeHtml(path.basename(report.styleReference))}</code></span>` : ''}
+      ${report.polish?.enabled ? `<span>每轮精修：<code>${escapeHtml(report.polish.model ? `${report.polish.model.provider}/${report.polish.model.model}${report.polish.model.reasoningEffort ? ` (${report.polish.model.reasoningEffort})` : ''}` : '跟随前台模型')}</code></span>` : ''}
       ${report.systemAppendFile ? `<span>system附加指令：<code>${escapeHtml(path.basename(report.systemAppendFile))}</code></span>` : ''}
       ${report.sessionId ? `<span>会话：<code>${escapeHtml(report.sessionId)}</code></span>` : ''}
       <span>时间：${escapeHtml(generatedAt)}</span>
@@ -360,6 +396,12 @@ export async function runPlayScenario(configPath, options = {}) {
     overrideBgModel = '',
     overrideBgReasoning = '',
     overridePreset = undefined,
+    overrideStyleReference = undefined,
+    overridePolish = undefined,
+    overridePolishProvider = '',
+    overridePolishModel = '',
+    overridePolishReasoning = '',
+    overridePolishGuidance = '',
     overrideSystemAppend = undefined,
     overrideSystemAppendFile = undefined,
     overrideStrictMvu = false,
@@ -394,22 +436,52 @@ export async function runPlayScenario(configPath, options = {}) {
   }
 
   const scenarioDir = path.dirname(scenario.file)
-  const [cardsRes, presetsRes] = await Promise.all([
+  const [cardsRes, presetsRes, resourcesRes] = await Promise.all([
     client.rpc('gameplay.cards', {}),
     client.rpc('listPresets', {}).catch(() => ({ presets: [] })),
+    client.rpc('listResources', {}).catch(() => ({ resources: [] })),
   ])
   const cards = Array.isArray(cardsRes.cards) ? cardsRes.cards : []
   const presets = Array.isArray(presetsRes?.presets) ? presetsRes.presets : []
+  const resources = Array.isArray(resourcesRes?.resources) ? resourcesRes.resources : []
 
   const resolveOptionalPreset = value => {
     const normalized = normalizePresetArg(value)
     if (normalized === undefined || normalized === '') return normalized
     return resolvePresetArg(presets, normalized)
   }
+  const resolveOptionalStyleRef = value => {
+    const normalized = normalizePresetArg(value)
+    if (normalized === undefined || normalized === '') return normalized
+    return resolveScriptArg(resources, normalized)
+  }
 
   const basePreset = overridePreset !== undefined
     ? resolveOptionalPreset(overridePreset)
     : (Object.hasOwn(scenario, 'preset') ? resolveOptionalPreset(scenario.preset) : undefined)
+
+  const baseStyleReference = overrideStyleReference !== undefined
+    ? resolveOptionalStyleRef(overrideStyleReference)
+    : (Object.hasOwn(scenario, 'styleReference') ? resolveOptionalStyleRef(scenario.styleReference) : undefined)
+
+  // Parse polish config (top-level `polish: true | { enabled, model, guidance }` + CLI overrides)
+  const rawPolish = scenario.polish
+  let polishConfig = {
+    enabled: rawPolish === true || (rawPolish && typeof rawPolish === 'object' && rawPolish.enabled !== false),
+    model: rawPolish && typeof rawPolish === 'object' && rawPolish.model ? normalizeModelSpec(rawPolish.model) : undefined,
+    guidance: rawPolish && typeof rawPolish === 'object' && rawPolish.guidance ? str(rawPolish.guidance) : '',
+  }
+  if (overridePolish !== undefined) polishConfig.enabled = Boolean(overridePolish)
+  if (overridePolishProvider || overridePolishModel || overridePolishReasoning) {
+    const pPm = splitProviderModel(overridePolishProvider, overridePolishModel)
+    polishConfig.model = {
+      provider: pPm.provider || polishConfig.model?.provider || baseModel?.provider || '',
+      model: pPm.model || polishConfig.model?.model || baseModel?.model || '',
+      ...(overridePolishReasoning ? { reasoningEffort: overridePolishReasoning } : (polishConfig.model?.reasoningEffort ? { reasoningEffort: polishConfig.model.reasoningEffort } : {})),
+    }
+    if (overridePolish === undefined) polishConfig.enabled = true
+  }
+  if (overridePolishGuidance) polishConfig.guidance = overridePolishGuidance
 
   let baseSystemAppend = undefined
   let baseSystemAppendFile = ''
@@ -427,14 +499,18 @@ export async function runPlayScenario(configPath, options = {}) {
     baseSystemAppend = scenario.systemAppend === null ? null : str(scenario.systemAppend)
   }
 
-  // Pre-check all card, preset, and systemAppendFile references
+  // Pre-check all card, preset, styleReference, and systemAppendFile references
   const resolvedCards = new Map()
   const resolvedStepPresets = new Map()
+  const resolvedStepStyleRefs = new Map()
   const resolvedStepSystemAppends = new Map()
   for (let i = 0; i < scenario.steps.length; i++) {
     const step = scenario.steps[i]
     if (Object.hasOwn(step, 'preset')) {
       resolvedStepPresets.set(i, resolveOptionalPreset(step.preset))
+    }
+    if (Object.hasOwn(step, 'styleReference')) {
+      resolvedStepStyleRefs.set(i, resolveOptionalStyleRef(step.styleReference))
     }
     if (Object.hasOwn(step, 'systemAppendFile')) {
       resolvedStepSystemAppends.set(i, await loadSystemAppendFromFile(step.systemAppendFile, scenarioDir))
@@ -466,6 +542,8 @@ export async function runPlayScenario(configPath, options = {}) {
       model: baseModel,
       backgroundModel: baseBgModel ?? null,
       preset: basePreset ?? null,
+      styleReference: baseStyleReference ?? null,
+      polish: polishConfig.enabled ? polishConfig : null,
       systemAppendFile: baseSystemAppendFile || null,
       durationMs: Date.now() - startedAt,
       summary: { total: scenario.steps.length, passed: scenario.steps.length, failed: 0 },
@@ -505,6 +583,7 @@ export async function runPlayScenario(configPath, options = {}) {
           : baseBgModel
         const strictMvu = Boolean(overrideStrictMvu || step.strictMvu || scenario.strictMvu)
         const stepPreset = resolvedStepPresets.has(i) ? resolvedStepPresets.get(i) : basePreset
+        const stepStyleRef = resolvedStepStyleRefs.has(i) ? resolvedStepStyleRefs.get(i) : baseStyleReference
         const stepSystemAppend = resolvedStepSystemAppends.has(i) ? resolvedStepSystemAppends.get(i).text : baseSystemAppend
         const createArgs = {
           ...(matched ? { sourceCard: path.basename(matched.path) } : {}),
@@ -514,6 +593,8 @@ export async function runPlayScenario(configPath, options = {}) {
           ...(step.userName || scenario.userName ? { userName: step.userName || scenario.userName } : {}),
           ...(step.openingId || scenario.openingId ? { openingId: step.openingId || scenario.openingId } : {}),
           ...(stepPreset !== undefined ? { preset: stepPreset } : {}),
+          ...(stepStyleRef !== undefined ? { styleReference: stepStyleRef } : {}),
+          ...(polishConfig.model !== undefined ? { polishModel: polishConfig.model } : {}),
           ...(stepSystemAppend !== undefined ? { systemAppend: stepSystemAppend } : {}),
           ...(stepBgModel !== undefined ? { backgroundModel: stepBgModel } : {}),
         }
@@ -545,7 +626,29 @@ export async function runPlayScenario(configPath, options = {}) {
           }
           await client.rpc('gameplay.send', { sessionId, input })
           const done = await waitForTurnCompletion(client, sessionId, baseline, { waitBg, timeoutSec, pollMs, isRegen: false })
-          const body = done.latest?.text || ''
+          let body = done.latest?.text || ''
+          const shouldPolish = step.polish !== undefined ? Boolean(step.polish) : polishConfig.enabled
+          if (shouldPolish && !done.chat?.foregroundError && body.trim()) {
+            const pStart = Date.now()
+            try {
+              const pRes = await client.rpc('gameplay.polish', {
+                sessionId,
+                ...(polishConfig.guidance ? { guidance: polishConfig.guidance } : {}),
+                ...(polishConfig.model ? { model: polishConfig.model } : {}),
+              })
+              entry.polish = {
+                changed: Boolean(pRes.changed),
+                model: pRes.model || polishConfig.model || null,
+                beforeText: pRes.beforeText ?? body,
+                afterText: pRes.afterText ?? body,
+                edits: Array.isArray(pRes.edits) ? pRes.edits : [],
+                durationMs: Date.now() - pStart,
+              }
+              if (pRes.afterText) body = pRes.afterText
+            } catch (pErr) {
+              entry.polish = { changed: false, error: pErr?.message || String(pErr), durationMs: Date.now() - pStart }
+            }
+          }
           const needsTrace = Boolean(step.expect?.backgroundRunsMin !== undefined || step.expect?.toolCallsContains?.length)
           const trace = needsTrace ? await collectSessionTrace(client, sessionId, { scope: 'all', includeRequests: false }) : null
           entry.turn = done.latest?.turn ?? null
@@ -553,21 +656,47 @@ export async function runPlayScenario(configPath, options = {}) {
           entry.body = body
           entry.settleStatus = done.chat?.settleStatus || null
           entry.foregroundError = done.chat?.foregroundError || null
-          entry.summary = `第 ${entry.turn ?? '?'} 轮，正文 ${body.length} 字`
+          const okEditCount = (entry.polish?.edits || []).filter(e => e && e.status === 'ok').length
+          entry.summary = `第 ${entry.turn ?? '?'} 轮，正文 ${body.length} 字${entry.polish ? (entry.polish.error ? '（精修失败）' : (entry.polish.changed ? `（精修 ${okEditCount} 处）` : '（精修无改动）')) : ''}`
           entry.assertions = evaluateStepExpectations(step.expect, { text: body, state: done.chat, trace })
-          entry.passed = !done.chat?.foregroundError && entry.assertions.every(a => a.passed)
+          entry.passed = !done.chat?.foregroundError && !entry.polish?.error && entry.assertions.every(a => a.passed)
           if (done.chat?.foregroundError) entry.error = str(done.chat.foregroundError?.message || done.chat.foregroundError)
+          else if (entry.polish?.error) entry.error = `精修失败：${entry.polish.error}`
         } else if (step.action === 'config') {
           const patch = { sessionId }
           if (step.model !== undefined) patch.model = normalizeModelSpec(step.model, baseModel)
           if (Object.hasOwn(step, 'backgroundModel')) patch.backgroundModel = normalizeModelSpec(step.backgroundModel)
           if (resolvedStepPresets.has(i)) patch.preset = resolvedStepPresets.get(i)
+          if (resolvedStepStyleRefs.has(i)) patch.styleReference = resolvedStepStyleRefs.get(i)
+          if (Object.hasOwn(step, 'polishModel')) patch.polishModel = normalizeModelSpec(step.polishModel)
           if (resolvedStepSystemAppends.has(i)) patch.systemAppend = resolvedStepSystemAppends.get(i).text
           if (step.userName) patch.userName = str(step.userName)
           const res = await client.rpc('gameplay.config', patch)
-          entry.config = { model: res.model, backgroundModel: res.backgroundModel, preset: res.preset, userName: res.userName }
+          entry.config = { model: res.model, backgroundModel: res.backgroundModel, preset: res.preset, styleReference: res.styleReference, polishModel: res.polishModel, userName: res.userName }
           entry.summary = `切换配置 ${res.model?.provider}/${res.model?.model}${res.model?.reasoningEffort ? `:${res.model.reasoningEffort}` : ''}`
           entry.passed = true
+        } else if (step.action === 'polish') {
+          const pStart = Date.now()
+          const stepPolishModel = step.model ? normalizeModelSpec(step.model) : polishConfig.model
+          const pRes = await client.rpc('gameplay.polish', {
+            sessionId,
+            ...(step.guidance || polishConfig.guidance ? { guidance: str(step.guidance || polishConfig.guidance) } : {}),
+            ...(stepPolishModel ? { model: stepPolishModel } : {}),
+          })
+          const okEdits = (Array.isArray(pRes.edits) ? pRes.edits : []).filter(e => e && e.status === 'ok')
+          entry.turn = pRes.turn ?? null
+          entry.body = pRes.afterText || ''
+          entry.polish = {
+            changed: Boolean(pRes.changed),
+            model: pRes.model || stepPolishModel || null,
+            beforeText: pRes.beforeText || '',
+            afterText: pRes.afterText || '',
+            edits: Array.isArray(pRes.edits) ? pRes.edits : [],
+            durationMs: Date.now() - pStart,
+          }
+          entry.summary = pRes.changed ? `精修第 ${entry.turn ?? '?'} 轮，修改 ${okEdits.length} 处` : `精修第 ${entry.turn ?? '?'} 轮，无需修改`
+          entry.assertions = evaluateStepExpectations(step.expect, { text: entry.body, state: {} })
+          entry.passed = entry.assertions.every(a => a.passed)
         } else if (step.action === 'regen') {
           const waitBg = step.waitBg !== undefined ? Boolean(step.waitBg) : scenario.waitBg
           const [stateBefore, nativeBefore] = await Promise.all([
@@ -641,6 +770,8 @@ export async function runPlayScenario(configPath, options = {}) {
     model: baseModel,
     backgroundModel: baseBgModel ?? null,
     preset: basePreset ?? null,
+    styleReference: baseStyleReference ?? null,
+    polish: polishConfig.enabled ? polishConfig : null,
     systemAppendFile: baseSystemAppendFile || null,
     summary: {
       total: scenario.steps.length,

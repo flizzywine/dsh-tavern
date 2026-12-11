@@ -28,12 +28,14 @@ export const PLAY_SUBCOMMANDS = [
   'cards',
   'openings',
   'presets',
+  'scripts',
   'models',
   'sessions',
   'new',
   'config',
   'send',
   'regen',
+  'polish',
   'rollback',
   'body',
   'trace',
@@ -65,6 +67,12 @@ export function parsePlayCliArgs(args = []) {
     bgDefault: false,
     opening: '',
     preset: undefined,
+    styleReference: undefined,
+    polish: undefined,
+    polishProvider: '',
+    polishModel: '',
+    polishReasoning: '',
+    polishGuidance: '',
     systemAppend: undefined,
     systemAppendFile: undefined,
     user: '',
@@ -96,6 +104,8 @@ export function parsePlayCliArgs(args = []) {
     '--provider', '--model', '--reasoning',
     '--bg-provider', '--bg-model', '--bg-reasoning',
     '--opening', '--preset', '--user',
+    '--style-reference',
+    '--polish-provider', '--polish-model', '--polish-reasoning', '--polish-guidance',
     '--system-append', '--system-append-file',
     '--text', '--guidance',
     '--timeout', '--poll-ms',
@@ -123,6 +133,8 @@ export function parsePlayCliArgs(args = []) {
       if (arg === '--raw-events') { options.rawEvents = true; continue }
       if (arg === '--check') { options.check = true; continue }
       if (arg === '--no-html') { options.noHtml = true; continue }
+      if (arg === '--polish') { options.polish = true; continue }
+      if (arg === '--no-polish') { options.polish = false; continue }
       if (arg === '--reasoning' && (i + 1 >= args.length || args[i + 1].startsWith('--'))) {
         options.showReasoning = true
         continue
@@ -146,6 +158,11 @@ export function parsePlayCliArgs(args = []) {
         case '--bg-reasoning': options.bgReasoning = value; break
         case '--opening': options.opening = value; break
         case '--preset': options.preset = value; break
+        case '--style-reference': options.styleReference = value; break
+        case '--polish-provider': options.polishProvider = value; break
+        case '--polish-model': options.polishModel = value; break
+        case '--polish-reasoning': options.polishReasoning = value; break
+        case '--polish-guidance': options.polishGuidance = value; break
         case '--system-append': options.systemAppend = value; break
         case '--system-append-file': options.systemAppendFile = value; break
         case '--user': options.user = value; break
@@ -353,6 +370,25 @@ export function resolvePresetArg(presets, query) {
   if (byName.length === 1) return byName[0].path
   if (byName.length > 1) throw new Error(`预设名称「${normalized}」存在多个同名预设，请使用文件名`)
   throw new Error(`未找到预设：${normalized}`)
+}
+
+export function resolveScriptArg(resources, query) {
+  const normalized = normalizePresetArg(query)
+  if (normalized === undefined || normalized === '') return normalized
+  const list = Array.isArray(resources) ? resources : []
+  const withPrefix = normalized.startsWith('materials/') ? normalized : `materials/${normalized}`
+  const byPath = list.find(r => r?.path === normalized || r?.path === withPrefix)
+  if (byPath) return byPath.path
+  const byBasename = list.find(r => {
+    const base = path.basename(str(r?.path))
+    const stem = path.basename(str(r?.path), path.extname(str(r?.path)))
+    return base === normalized || stem === normalized
+  })
+  if (byBasename) return byBasename.path
+  const byTitle = list.filter(r => str(r?.title || r?.name).trim() === normalized)
+  if (byTitle.length === 1) return byTitle[0].path
+  if (byTitle.length > 1) throw new Error(`剧本名称「${normalized}」存在多个同名项，请使用文件名`)
+  throw new Error(`未找到剧本/素材：${normalized}`)
 }
 
 export function extractStoryMessages(chat, view = null) {
@@ -696,6 +732,23 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     return
   }
 
+  if (options.subcommand === 'scripts') {
+    const res = await client.rpc('listResources', {})
+    const scripts = (Array.isArray(res.resources) ? res.resources : []).map(item => ({
+      file: path.basename(str(item.path)),
+      path: str(item.path),
+      title: str(item.title || item.name),
+      sourceChars: Number(item.sourceChars) || 0,
+      chunkCount: Number(item.chunkCount) || 0,
+      styleReferenceGlobal: Boolean(item.styleReferenceGlobal),
+    }))
+    out({ scripts, globalStyleReference: res.globalStyleReference || null }, options.json, () => {
+      if (!scripts.length) return '未找到可用剧本/素材。'
+      return scripts.map(s => `${s.styleReferenceGlobal ? '*' : ' '} ${s.file}\t${s.path}\t${s.sourceChars}字`).join('\n')
+    })
+    return
+  }
+
   if (options.subcommand === 'models') {
     const [catalogRes, settingsRes] = await Promise.all([
       client.rpc('getTavernModelCatalog', {}),
@@ -805,6 +858,23 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
         createArgs.preset = resolvePresetArg(presetsRes?.presets, normalized)
       }
     }
+    if (options.styleReference !== undefined) {
+      const normalized = normalizePresetArg(options.styleReference)
+      if (normalized === '') createArgs.styleReference = ''
+      else {
+        const resourcesRes = await client.rpc('listResources', {})
+        createArgs.styleReference = resolveScriptArg(resourcesRes?.resources, normalized)
+      }
+    }
+    if (options.polishProvider || options.polishModel || options.polishReasoning) {
+      const pPm = splitProviderModel(options.polishProvider, options.polishModel)
+      if (!pPm.provider || !pPm.model) throw new Error('设置精修模型时需提供 --polish-provider 与 --polish-model（或 --polish-model <provider>/<model>）')
+      createArgs.polishModel = {
+        provider: pPm.provider,
+        model: pPm.model,
+        ...(options.polishReasoning ? { reasoningEffort: options.polishReasoning } : {}),
+      }
+    }
     if (options.systemAppendFile !== undefined) {
       const fileArg = str(options.systemAppendFile).trim()
       if (!fileArg || fileArg === 'none' || fileArg === 'off') createArgs.systemAppend = ''
@@ -871,6 +941,12 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       overrideBgModel: options.bgModel,
       overrideBgReasoning: options.bgReasoning,
       overridePreset: options.preset,
+      overrideStyleReference: options.styleReference,
+      overridePolish: options.polish,
+      overridePolishProvider: options.polishProvider,
+      overridePolishModel: options.polishModel,
+      overridePolishReasoning: options.polishReasoning,
+      overridePolishGuidance: options.polishGuidance,
       overrideSystemAppend: options.systemAppend,
       overrideSystemAppendFile: options.systemAppendFile,
       overrideStrictMvu: options.strictMvu,
@@ -931,6 +1007,23 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
       else {
         const presetsRes = await client.rpc('listPresets', {})
         patch.preset = resolvePresetArg(presetsRes?.presets, normalized)
+      }
+    }
+    if (options.styleReference !== undefined) {
+      const normalized = normalizePresetArg(options.styleReference)
+      if (normalized === '') patch.styleReference = ''
+      else {
+        const resourcesRes = await client.rpc('listResources', {})
+        patch.styleReference = resolveScriptArg(resourcesRes?.resources, normalized)
+      }
+    }
+    if (options.polishProvider || options.polishModel || options.polishReasoning) {
+      const pPm = splitProviderModel(options.polishProvider, options.polishModel)
+      if (!pPm.provider || !pPm.model) throw new Error('设置精修模型时需提供 --polish-provider 与 --polish-model（或 --polish-model <provider>/<model>）')
+      patch.polishModel = {
+        provider: pPm.provider,
+        model: pPm.model,
+        ...(options.polishReasoning ? { reasoningEffort: options.polishReasoning } : {}),
       }
     }
     if (options.systemAppendFile !== undefined) {
@@ -1046,6 +1139,38 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     out(result, options.json, () => {
       if (result.foregroundError) return `[前台错误] ${str(result.foregroundError?.message || result.foregroundError)}\n${result.body}`.trim()
       return result.body
+    })
+    return
+  }
+
+  if (options.subcommand === 'polish') {
+    const polishArgs = {
+      sessionId,
+      ...(options.guidance || options.polishGuidance ? { guidance: options.guidance || options.polishGuidance } : {}),
+    }
+    if (options.polishProvider || options.polishModel || options.polishReasoning) {
+      const pPm = splitProviderModel(options.polishProvider, options.polishModel)
+      if (!pPm.provider || !pPm.model) throw new Error('设置精修模型时需提供 --polish-provider 与 --polish-model（或 --polish-model <provider>/<model>）')
+      polishArgs.model = {
+        provider: pPm.provider,
+        model: pPm.model,
+        ...(options.polishReasoning ? { reasoningEffort: options.polishReasoning } : {}),
+      }
+    }
+    const res = await client.rpc('gameplay.polish', polishArgs)
+    const okEdits = (Array.isArray(res.edits) ? res.edits : []).filter(e => e && e.status === 'ok')
+    out(res, options.json, () => {
+      const lines = [
+        `第 ${res.turn ?? '?'} 轮精修完成：${res.changed ? `共修改 ${okEdits.length} 处` : '无需修改'}`,
+      ]
+      for (let i = 0; i < okEdits.length; i++) {
+        const e = okEdits[i]
+        lines.push(`  [${i + 1}] - ${str(e.find)}`)
+        lines.push(`      + ${str(e.replace)}`)
+        if (e.reason) lines.push(`      理由: ${str(e.reason)}`)
+      }
+      if (res.afterText) lines.push('', '--- 精修后正文 ---', res.afterText)
+      return lines.join('\n')
     })
     return
   }
