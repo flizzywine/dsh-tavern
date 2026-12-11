@@ -275,21 +275,6 @@ Run Tavern on your PC or server and play from your phone's browser. [Details →
 
 Open **Settings → Models** to enter your model provider and API key (any model works, including local models), import a character card, and start a session. [Step-by-step guide →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E4%B8%8E%E5%90%AF%E5%8A%A8#user-content-a02--section-5)
 
-### Agent skills / plugin marketplace
-
-This repository ships coding-agent skills for the CLI, Tavern plugins, stage mods, and contribute workflows. The canonical catalog is [`.agents/plugins/marketplace.json`](.agents/plugins/marketplace.json); the plugin lives in [`plugins/dsh-tavern/`](plugins/dsh-tavern/).
-
-```sh
-# Generic agent-skills marketplace: add this repo, then enable the dsh-tavern plugin
-# (see .agents/plugins/marketplace.json)
-
-# Claude Code
-claude plugin marketplace add flizzywine/dsh-tavern
-claude plugin install dsh-tavern@dsh-tavern
-
-# Codex: add flizzywine/dsh-tavern as a marketplace, then enable dsh-tavern@dsh-tavern
-```
-
 ## Community & Feedback
 
 Join us to share tips, character cards, or report issues:

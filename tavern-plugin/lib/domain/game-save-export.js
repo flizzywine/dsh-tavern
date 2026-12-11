@@ -42,7 +42,7 @@ function withoutPresetSnapshot(chat, embed) {
 // Character cards are not embedded in saves; migration bundles carry cards separately.
 export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readChatRevision,
   fileResources, gameFootprint, sceneWorldbookArchive, getAttachments, exportPluginData,
-  tavernVersion, hasBoundWorldbook = async () => false, warn = console.warn }) {
+  requirePluginData = false, tavernVersion, hasBoundWorldbook = async () => false, warn = console.warn }) {
   async function exportGameSave(sessionId, options = {}) {
     const header = await chatForSession(str(sessionId))
     if (!header) throw new Error('当前 Session 没有绑定 Tavern 对话')
@@ -96,7 +96,10 @@ export function createGameSaveExporter({ chatForSession, gameSaveSnapshot, readC
   // Plugin data and media of the story line shown now, with the files the media point at.
   async function pluginSaveContents(chat) {
     let state = null
-    try { state = await exportPluginData(chat.id) } catch (error) { warn('dsh-tavern: 读取插件数据失败，存档不含插件数据:', str(error?.message || error)) }
+    try { state = await exportPluginData(chat.id) } catch (error) {
+      if (requirePluginData) throw error
+      warn('dsh-tavern: 读取插件数据失败，存档不含插件数据:', str(error?.message || error))
+    }
     if (!state) return null
     const shown = new Set()
     for (const message of chat.messages || []) {

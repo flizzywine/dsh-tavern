@@ -457,8 +457,8 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       if (!preview) assert(images.length <= status.maxReferences, 'UNSUPPORTED_CHANNEL', status.maxReferences
         ? `当前生图渠道最多带 ${status.maxReferences} 张参考图，这次需要 ${images.length} 张；可在对话框里少选几张参考`
         : `当前生图渠道不能带参考图，${target.kind === 'avatar-sheet' ? '八个头像要照立绘或设定图一起画' : '这张素材要照 ' + images.length + ' 张参考图画'}；请在 设置 → 配图 换一个支持参考图的渠道`)
-      const output = assetOutput(target.kind,input.quality || ASSET_PRODUCTION_DEFAULTS.quality)
-      assert(ASSET_IMAGE_QUALITIES.includes(output.quality), 'INVALID_ARGUMENT', '无效的图片质量')
+      const output = assetOutput(target.kind, input.quality)
+      assert(input.quality === undefined || ASSET_IMAGE_QUALITIES.includes(input.quality), 'INVALID_ARGUMENT', '无效的图片质量')
       if (preview) return clone({preview:true,target,expectedRevision:pack.revision,prompt,promptBytes:Buffer.byteLength(prompt),style:{id:style,use},references:refs,output})
       await readKept()
       const key = output.background === 'transparent' ? await keyFor(status, prompt) : null
@@ -504,13 +504,14 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
     // One picture for a plugin (tavern.generateImage) on the image plugin's current channel; how many run at once is the image plugin's
     // own setting (its queue). Nothing is kept or retried here. `mayHaveCharged` is false only for a refusal
     // before dispatch or a failure the image plugin marks requestMayHaveSucceeded === false.
+    // Only an explicit quality overrides the image channel's settings.
     // promptPreset / usage name an image plugin style for the picture; without one the prompt is sent as written (no-style).
-    async image({prompt, width, height, background = 'auto', quality = 'auto', references = [], signal, promptPreset = 'no-style', usage} = {}, source = imageProvider()) {
+    async image({prompt, width, height, background = 'auto', quality, references = [], signal, promptPreset = 'no-style', usage} = {}, source = imageProvider()) {
       const status = source ? await source.status() : null
       assert(source, 'NOT_CONFIGURED', '生图由「配图」插件出图；请先安装并启用配图插件')
       assert(status.ready, 'NOT_CONFIGURED', status.reason || '请先在 配图 设置里配置生图渠道')
       assert(typeof prompt === 'string' && prompt.trim() && prompt.length <= 32000 && [width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192), 'INVALID_ARGUMENT', '需要提示词和图片尺寸')
-      assert(['auto','transparent','opaque'].includes(background) && ASSET_IMAGE_QUALITIES.includes(quality), 'INVALID_ARGUMENT', 'background 或 quality 无效')
+      assert(['auto','transparent','opaque'].includes(background) && (quality === undefined || ASSET_IMAGE_QUALITIES.includes(quality)), 'INVALID_ARGUMENT', 'background 或 quality 无效')
       assert(Array.isArray(references) && references.length <= Math.min(4, status.maxReferences), 'UNSUPPORTED_CHANNEL', `当前生图渠道最多带 ${status.maxReferences} 张参考图`)
       const images = references.map(reference => {
         const data = reference?.data, kind = data instanceof Uint8Array && data.length <= 8 * 1024 ** 2 ? imageKind(Buffer.from(data.buffer, data.byteOffset, data.byteLength)) : null
@@ -522,7 +523,7 @@ export function createAssetGeneration({store, imageProvider = () => null, getLib
       try {
         let reply
         const key = background === 'transparent' ? await keyFor(status, prompt) : null
-        try { reply = await source.generate({prompt:key ? keyedPrompt(prompt, key) : prompt, references:images, width, height, promptPreset, ...(usage ? {usage} : {}), background:key ? 'opaque' : background, quality, signal:AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])])}) }
+        try { reply = await source.generate({prompt:key ? keyedPrompt(prompt, key) : prompt, references:images, width, height, promptPreset, ...(usage ? {usage} : {}), background:key ? 'opaque' : background, ...(quality === undefined ? {} : {quality}), signal:AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])])}) }
         catch (error) { failed(error?.message, error?.requestMayHaveSucceeded !== false) }
         if (!(reply?.data instanceof Uint8Array) || reply.data.length > 20 * 1024 ** 2) failed('生图渠道没有返回有效图片', true)
         // A transparent picture comes back as a PNG: keyed out when it was drawn on a key colour; a background on an
