@@ -20,6 +20,7 @@ import { fileURLToPath } from 'node:url'
 import { preserveInstallationFonts } from './preserve-font-assets.mjs'
 import { INVENTORY, sourceFiles } from './prune-installed-files.mjs'
 import { copyTreeSync, removeTreeSync } from './portable-fs.mjs'
+import { canReuseAppDependencies } from './dependency-fingerprint.mjs'
 
 const SWAP_RECORD = '.dsh-tavern-swap.json'
 const RELEASE_RECORD = '.dsh-tavern-release.json'
@@ -104,7 +105,7 @@ export function carriedEntries(app, staging) {
   return carried
 }
 
-export function swap(app, { nextBridge } = {}) {
+export function swap(app, { nextBridge, carryNodeModules = false } = {}) {
   const paths = stagedPaths(app)
   if (!existsSync(paths.staging)) throw new Error('缺少已准备的新版本：' + paths.staging)
   if (!existsSync(paths.app)) {
@@ -113,6 +114,13 @@ export function swap(app, { nextBridge } = {}) {
     return []
   }
   const moved = carriedEntries(paths.app, paths.staging)
+  if (carryNodeModules) {
+    for (const relative of ['node_modules', 'tavern-plugin/node_modules']) {
+      if (existsSync(path.join(paths.app, ...relative.split('/'))) && !existsSync(path.join(paths.staging, ...relative.split('/')))) {
+        moved.push(relative)
+      }
+    }
+  }
   // Persist the complete plan in staging before either rename. The record moves
   // with the new app; every planned target is absent until its user file moves.
   // Recovery can therefore inspect the paths instead of relying on a progress
@@ -197,6 +205,11 @@ if (isEntryPoint) {
     // prepare may clean an interrupted .previous; commit removes the old release.
     if (command === 'prepare' || command === 'commit') await preserveInstallationFonts(app)
     if (command === 'prepare') console.log(prepare({ app, source: argument(args, 'source'), commit: argument(args, 'commit') || '' }))
+    else if (command === 'can-reuse-dependencies') {
+      const paths = stagedPaths(app)
+      const result = canReuseAppDependencies(paths.app, paths.staging)
+      if (!result.ok) process.exitCode = 1
+    }
     else if (command === 'relocate-dependencies') {
       const { relocatePnpmInstall } = await import('./relocate-pnpm-install.mjs')
       const paths = stagedPaths(app)
@@ -205,9 +218,19 @@ if (isEntryPoint) {
     else if (command === 'swap') {
       if (process.env.DSH_TAVERN_DESKTOP_UPDATE === '1') {
         const { assertDesktopStopped } = await import('./import-user-home.mjs')
-        assertDesktopStopped([process.env.DSH_HOME], { requireGuiClosed: true })
+        const deadline = Date.now() + 10_000
+        while (true) {
+          try {
+            assertDesktopStopped([process.env.DSH_HOME], { requireGuiClosed: true })
+            break
+          } catch (error) {
+            if (error?.code !== 'DSH_DESKTOP_RUNNING' || Date.now() >= deadline) throw error
+            await new Promise(resolve => setTimeout(resolve, 250))
+          }
+        }
       }
-      const moved = swap(app)
+      const carryNodeModules = args.includes('--carry-node-modules')
+      const moved = swap(app, { carryNodeModules })
       console.log(`已切换到新版本，保留用户文件 ${moved.length} 项。`)
     }
     else if (command === 'rollback') { if (rollback(app)) console.log('已恢复原版本。') }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -616,4 +617,46 @@ test('APK 整体分发时不启动应用内更新，提示在启动页更新；�
     assert.equal(spawned, false)
     assert.ok(['update-available', 'up-to-date'].includes((await updater.check()).phase))
   } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+test('checked-manifest.json is persisted across updater instances and forwards DSH_TAVERN_MIN_RELEASE_SEQUENCE', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'dsh-tavern-checked-manifest-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const dataRoot = path.join(root, 'data')
+  const latestCommit = 'd'.repeat(40)
+  const manifest = { ...publication(latestCommit), releaseSequence: 777 }
+  let fetches = 0
+  const checker = createApplicationUpdater({
+    dataRoot, sourceRoot: root, dshHome: root, runtimeHost: 'cli',
+    ...verifiedUpdate,
+    fetchGithubManifest: async () => { fetches += 1; return manifest },
+  })
+  const checked = await checker.check()
+  assert.equal(checked.phase, 'update-available')
+  assert.equal(checked.latestReleaseSequence, 777)
+  assert.equal(fetches, 1)
+
+  // A brand-new updater instance (e.g. after page/plugin reload or Launcher <-> Sidebar handoff)
+  // reuses the persisted checked-manifest.json without re-fetching and pins it into the lockDir.
+  let spawnedEnv = null
+  let pinnedManifest = null
+  const starter = createApplicationUpdater({
+    dataRoot, sourceRoot: root, dshHome: root, runtimeHost: 'cli',
+    ...verifiedUpdate,
+    fetchGithubManifest: async () => { assert.fail('must reuse persisted check without fetching') },
+    spawnProcess(_cmd, _args, options) {
+      spawnedEnv = options.env
+      const lockManifestPath = path.join(root, '.tavern-install.lock', 'runtime-manifest.json')
+      pinnedManifest = JSON.parse(readFileSync(lockManifestPath, 'utf8'))
+      const child = new EventEmitter()
+      child.unref = () => {}
+      queueMicrotask(() => child.emit('spawn'))
+      return child
+    },
+  })
+  const started = await starter.start()
+  assert.equal(started.phase, 'running')
+  assert.equal(pinnedManifest?.revision, latestCommit)
+  assert.equal(pinnedManifest?.releaseSequence, 777)
+  assert.equal(spawnedEnv?.DSH_TAVERN_MIN_RELEASE_SEQUENCE, '777')
 })

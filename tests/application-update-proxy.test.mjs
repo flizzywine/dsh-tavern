@@ -155,3 +155,26 @@ for (const [name, original] of cases) {
     assert.deepEqual(canonical(JSON.parse(await readFile(output, 'utf8'))), canonical(original))
   })
 }
+
+test('refreshSystemProxy clears previously applied system proxy when disabled after startup', async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-proxy-refresh-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const runner = path.join(root, 'run.mjs')
+  await writeFile(runner, `
+    import assert from 'node:assert/strict'
+    import { applySystemProxy, refreshSystemProxy } from ${JSON.stringify(new URL('../bin/system-proxy.mjs', import.meta.url).href)}
+    let enabled = true
+    const read = () => enabled ? '    ProxyEnable    REG_DWORD    0x1\\n    ProxyServer    REG_SZ    127.0.0.1:7890\\n' : '    ProxyEnable    REG_DWORD    0x0\\n'
+    const first = applySystemProxy(process.env, { platform: 'win32', exec: read })
+    assert.equal(first.source, 'system')
+    assert.equal(process.env.HTTPS_PROXY, 'http://127.0.0.1:7890')
+    enabled = false
+    const second = refreshSystemProxy(process.env, { platform: 'win32', exec: read, forceRefresh: true })
+    assert.equal(second.source, null)
+    assert.equal(process.env.HTTPS_PROXY, undefined)
+    assert.equal(process.env.HTTP_PROXY, undefined)
+    assert.equal(process.env.NODE_USE_ENV_PROXY, undefined)
+  `)
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !proxyKey.test(key) && !/^DSH_|^NODE_OPTIONS$/i.test(key)))
+  await execute(fixtureNode, [runner], { env, timeout: 15000 })
+})
