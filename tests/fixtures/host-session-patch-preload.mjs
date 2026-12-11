@@ -13,7 +13,7 @@ const HOOKED = Symbol.for('dsh-tavern.host-session-patch-preload.hooked.v1')
 const FACADE_URL = 'dsh-tavern-session-facade://patched'
 
 export async function applyHostSessionPatch() {
-  if (globalThis[APPLIED]) return
+  if (globalThis[APPLIED]) return globalThis[APPLIED]
   if (globalThis[APPLYING]) return globalThis[APPLYING]
   const task = (async () => {
     const { prepareExpandedPatch } = await import('../../tavern-plugin/lib/domain/host-session-patch.js')
@@ -29,11 +29,12 @@ export async function applyHostSessionPatch() {
     }
     const patch = await prepareExpandedPatch(runtimeRoot)
     patch.selfTest()
-    globalThis[APPLIED] = true
+    globalThis[APPLIED] = patch
+    return patch
   })()
   globalThis[APPLYING] = task
   try {
-    await task
+    return await task
   } finally {
     delete globalThis[APPLYING]
   }

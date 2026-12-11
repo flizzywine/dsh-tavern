@@ -265,7 +265,7 @@ export function createReplyHistoryProjector({ maxCacheBytes = mobileScaled(2, 1)
     const snapshot = structuredClone(options), signature = signatureOf(snapshot)
     return messages => projectHistory(messages, snapshot, signature)
   }
-  projectHistory.cacheStats = () => ({ entries: cache.size, estimatedBytes: bytes, hits, misses, copies })
+  projectHistory.cacheStats = () => ({ entries: cache.size, estimatedBytes: state.bytes, hits, misses, copies })
   return projectHistory
 }
 
