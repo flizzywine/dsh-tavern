@@ -1,8 +1,10 @@
-import {validateSceneSelection, validateShortId, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
+import {validateSceneSelection, validateShortId, validateAssetRef, assetEntryEnabled} from '../../../dsh-presentation-protocol/src/asset-packs.js'
 import figureResolution from '../../../dsh-presentation-protocol/src/figure-resolution.cjs'
 import {packsFigureRows, figureVoiceKey, figureVoiceLanguage} from '../card-stage.js'
 import {standInKey} from './stage-stand-in.js'
 import {selectFigureAvatar} from './asset-pack-presentation.js'
+import {resolveCardAssetIds} from '../../../dsh-presentation-protocol/src/card-asset-refs.js'
+export {resolveCardAssetIds}
 
 const figureRefKey = ref => ref.packId + '/' + ref.figureId
 
@@ -27,6 +29,15 @@ export function leaseVoice(row, extension) {
   return {voiceKey:figureVoiceKey(ref, figure, pack, extension), language:figureVoiceLanguage(figure, pack), voiceId:voice.voice}
 }
 
+export function leaseNamedFigure(rows, name) {
+  const found = figureResolution.resolveFigureName(rows, {alias:name, name})
+  return found.status === 'resolved' ? leasePickedFigure(rows, found.ref) ?? null : null
+}
+
+function leasePickedFigure(rows, ref) {
+  return rows.find(row => row.enabled !== false && figureRefKey(row.ref) === figureRefKey(ref))
+}
+
 // The names a lease shows that the card's own cast does not know (the shared resolver answers 'unknown'), each resolved over
 // the library rows by the same resolver: exact name or alias, one figure only; a name the game picked a figure for
 // (figures: {[name]: {packId, figureId}}, the player's choice from searchLeaseFigures) is that figure, with no guess. → [[name, ref]].
@@ -34,10 +45,10 @@ export function leaseLentFigures(castRows, libraryRows, names, figures = {}) {
   const lent = []
   for (const name of names) {
     if (figureResolution.resolveFigureName(castRows, {alias:name, name}).status !== 'unknown') continue
-    const picked = Object.hasOwn(figures, name) ? libraryRows.find(row => row.enabled !== false && figureRefKey(row.ref) === figureRefKey(figures[name])) : null
+    const picked = Object.hasOwn(figures, name) ? leasePickedFigure(libraryRows, figures[name]) : null
     if (picked) { lent.push([name, picked.ref]); continue }
-    const found = figureResolution.resolveFigureName(libraryRows, {alias:name, name})
-    if (found.status === 'resolved') lent.push([name, found.ref])
+    const found = leaseNamedFigure(libraryRows, name)
+    if (found) lent.push([name, found.ref])
   }
   return lent
 }
@@ -112,20 +123,6 @@ export async function projectStageLease({consumer, actors = [], names = [], figu
   const colorOf = ref => { const figure = library.find(row => figureRefKey(row.ref) === figureRefKey(ref))?.figure; return (figure?.imageColor ?? figure?.autoColor ?? '').toLowerCase() }
   const voiceOf = ref => { const row = library.find(row => figureRefKey(row.ref) === figureRefKey(ref)); return row ? leaseVoice(row, presentation.extension) : null }
   return {characters, avatars, lent:lent.map(([name, ref]) => ({name, alias:lentAlias.get(name), color:colorOf(ref), ref:{packId:ref.packId, figureId:ref.figureId}, voice:voiceOf(ref)})), scene:projected}
-}
-
-// A card's own entries by the id its author gave them, as a card page finds them (card-page-assets.js): the first of the
-// card's bound packs, in binding order, holding an enabled entry of that kind and id. assets: the asset runtime's snapshot
-// ({boundPackIds, snapshots}); kind: 'backgrounds' or 'music'. Returns {found: {[id]: asset ref}, missing: [id]}.
-export function resolveCardAssetIds(assets, kind, ids) {
-  const packs = assets.boundPackIds.map(packId => assets.snapshots.find(pack => pack.manifest.id === packId)).filter(Boolean)
-  const found = {}, missing = []
-  for (const id of [...new Set(ids)]) {
-    const pack = packs.find(pack => pack.manifest.assets.some(asset => asset.kind === kind && asset.id === id && assetEntryEnabled(asset)))
-    if (pack) found[id] = {packId:pack.manifest.id, kind, assetId:id}
-    else missing.push(id)
-  }
-  return {found, missing}
 }
 
 // stage.borrow normalizes both forms to the same scene selection before publishing the lease.

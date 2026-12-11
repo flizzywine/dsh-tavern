@@ -16,6 +16,9 @@ export {assetPackDigest}
 const jsonHash = assetPackDigest
 // an entry still waiting for its file (a blank entry) is never offered to the director, of any kind.
 const blankEntry = asset => asset?.pendingMedia === true
+// Kinds the director never gets a catalogue section for: a 视频 plays where another entry references it (stage-video.js),
+// a 其他 folder (other) is read only by its card's own plugin (tavernUi.packAssetUrl), whatever its switch.
+export const UNDIRECTED_KINDS = Object.freeze(['items', 'directions', 'entrances', 'videos', 'other'])
 export function stageAssetRefs(state) {
   if (!state) return []
   check(state.format === 'asset-packs-v1', '$.state.format', 'Unsupported stage format')
@@ -47,8 +50,8 @@ export function recallAssetPacks({ snapshots, boundPackIds = [], globalEnabledPa
       const asset={...entry,...assetContent(entry)}
       // Time is global, never a recalled pack look.
       if(asset.kind==='looks' && asset.layer!=='mood')continue
-      // no recall evidence or catalogue row for themes, nor for the stage's 入场演出 (never the director's).
-      if (asset.kind === 'directions' || asset.kind === 'skins' || asset.kind === 'entrances' || asset.kind === 'videos' || asset.kind === 'items' || asset.kind === 'widgets' && isItemWidget(pack.widgets?.[asset.id])) continue
+      // no recall evidence or catalogue row for themes, nor for the stage's 入场演出 (never the director's), nor for a card plugin's 其他 folder.
+      if (UNDIRECTED_KINDS.includes(asset.kind) || asset.kind === 'skins' || asset.kind === 'widgets' && isItemWidget(pack.widgets?.[asset.id])) continue
       const ref = { packId, kind: asset.kind, assetId: asset.id }, key = assetRefKey(ref)
       check(!seen.has(key), '$.snapshots.assets', 'Duplicate asset identity'); seen.add(key)
       const status = assetStatus[key]
@@ -94,8 +97,7 @@ export function recallAssetPacks({ snapshots, boundPackIds = [], globalEnabledPa
       rows.push({ ...(visibleSettings ? {visibleSettings} : {}), ...(performance ? {performanceLevels:performance.levels ? Object.keys(performance.levels).filter(key => /^[123]$/.test(key)).map(Number) : [1],performanceDefault:performance.levels?.default ?? 1,performanceNote:performance.directorNote || asset.directorNote || '',...(performance.interop?.length?{performanceTopicBudget:true}:{})} : {}), ref, sourceRefs:structuredClone(sourceRefs), packName: pack.manifest.name, asset: structuredClone(asset), ...(asset.kind === 'widgets' && pack.widgets?.[asset.id] ? {widget:structuredClone(pack.widgets[asset.id])} : {}), reasons, excluded, ...hit, sent: false, consumer: 'director' })
     }
   }
-  // a 视频 plays where another entry references it (stage-video.js), never by the director.
-  const directorKinds = ASSET_KINDS.filter(kind => !['items', 'directions', 'entrances', 'videos'].includes(kind))
+  const directorKinds = ASSET_KINDS.filter(kind => !UNDIRECTED_KINDS.includes(kind))
   const candidates = Object.fromEntries(directorKinds.map(kind => [kind, []]))
   // blue always, green only on trigger; never top up the catalogue.
   for (const row of rows) {

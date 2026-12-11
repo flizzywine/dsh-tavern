@@ -15,6 +15,10 @@ const bootModule = process.env.DSH_BOOT_MODULE ? pathToFileURL(process.env.DSH_B
 const catalogUrl = bootModule ? pathToFileURL(createRequire(path.join(path.dirname(path.dirname(path.dirname(fileURLToPath(bootModule)))), 'dsh-session', 'package.json')).resolve('@deepseek-ai/dsh-session-format-catalog')).href : null
 const needsHost = catalogUrl ? {} : { skip: '需要 DSH_BOOT_MODULE 指向宿主 dsh-app-boot' }
 
+// The patch imports the same host modules as these tests. Apply it before the
+// first host import can trigger the lazy Session hook and wait on itself.
+const patch = bootModule && await (await import('./fixtures/host-session-patch-preload.mjs')).applyHostSessionPatch()
+
 const HEADER = { type: 'session', version: 4, id: 'session-repair-fixture', createdAt: 1, cwd: '/tmp', isSeeded: false, delegationDepth: 0, agentPreset: 'tavern' }
 
 function turnRows(turn, text) {
@@ -274,7 +278,7 @@ test('inserting the system head shifts nested source sequence groups', () => {
 })
 
 test('a settlement copy written before its edit step moves into that step', needsHost, async () => {
-  const catalog = await patchedCatalog()
+  const { catalog } = patch
   const rows = lateReplyLog('settlement')
   assert.throws(() => open(catalog, rows), /does not match an open turn and step/)
   const result = repairCurrentSessionBuffer(encodeCurrentGeneration({ ...open(catalog, []), events: rows }, catalog), catalog)
@@ -292,7 +296,7 @@ test('a settlement copy written before its edit step moves into that step', need
 // Older versions synchronized a template rewrite inside the player's turn before the
 // Agent's first step: the edit step took step 1, and the Agent then opened step 1 again.
 test('a template edit step written into an open turn is renumbered before the Agent steps', needsHost, async () => {
-  const catalog = await patchedCatalog()
+  const { catalog } = patch
   const rows = []
   const add = (type, data, extra = {}) => { const event = { seq: rows.length, type, time: 1, data, ...extra }; rows.push(event); return event }
   const reply = (turn, step, id, text, source) => ({ turn, step, stream: [], message: { id, role: 'assistant', content: [{ type: 'text', text }], source } })
@@ -369,7 +373,7 @@ function compactionCrossedLog() {
 }
 
 test('a whole edit turn written inside an open compaction moves ahead of that compaction', needsHost, async () => {
-  const catalog = await patchedCatalog()
+  const { catalog } = patch
   const { rows, withdrawn } = compactionCrossedLog()
   assert.throws(() => open(catalog, rows), /turn\/start crosses an open compaction/)
   const result = repairCurrentSessionBuffer(encodeCurrentGeneration({ ...open(catalog, []), events: rows }, catalog), catalog)

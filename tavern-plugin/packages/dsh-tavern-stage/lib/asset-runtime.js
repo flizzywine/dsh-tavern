@@ -9,6 +9,7 @@ import { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 import { migrateServiceSourceModels } from './service-model-migration.js'
 import { migrateReadingVoices } from './reading-voice-migration.js'
 import { cgPlaybackAvailable } from './scene-cg.js'
+import { leaseLibraryRows, leaseNamedFigure } from './domain/stage-lease-projection.js'
 export { assetVoiceBinding } from '../../../lib/domain/figure-voice.js'
 
 // A session's speech warms its cast again when the chat is used after this long without (the player is back).
@@ -138,7 +139,24 @@ export function createAssetRuntime({ctx, readWorkspace, engineSettings, onInvali
       ...(ctx.get('assetPackSettings')?.read().values.globalEnabledPackIds || [])])]
     return entry
   }
-  return {snapshot, consumer, invalidate:clear, get revision() {return generation},
+  // Shared by the stage projection, figure picker, and game prompts; a pack edit invalidates all three.
+  let leaseLibrary = null
+  async function leaseLibraryRowsNow() {
+    const library = service()
+    if (!library) return []
+    if (leaseLibrary?.revision !== generation) {
+      const current = {revision:generation, rows:library.listPacks().then(leaseLibraryRows, error => {
+        if (leaseLibrary === current) leaseLibrary = null
+        throw error
+      })}
+      leaseLibrary = current
+    }
+    return leaseLibrary.rows
+  }
+  return {snapshot, consumer, leaseLibraryRowsNow, async resolveLeaseFigures(names) {
+      const rows = await leaseLibraryRowsNow()
+      return names.map(name => leaseNamedFigure(rows, name)?.ref ?? null)
+    }, invalidate:clear, get revision() {return generation},
     async hasBindings(cardPath) {const raw = (await readWorkspace(cardPath))?.raw; return !!raw && hasCardAssetBindings(raw) && effectiveCardStage(cardAssetExtensionView(raw), engineSettings.read().values).stage},
     subscribe(fn) {listeners.add(fn); return () => listeners.delete(fn)},
     dispose() {disposed = true; offEngine(); clear(undefined,{kind:'revoked',scope:{authority:true},reason:'disposed'}); listeners.clear()}}

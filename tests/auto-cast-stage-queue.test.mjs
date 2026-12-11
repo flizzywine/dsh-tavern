@@ -135,7 +135,7 @@ function harness({replies, transparent, cost, refuse, failDraw, assistant = null
       for (const change of input.changes) { const row = state.figures.find(f => f.ref.figureId === change.ref?.figureId); if (!row) continue; for (const s of change.sprites || []) row.sprites.push(s.emotion); if (change.settei) { row.settei = true; row.setteiHash = 'h' } }
       return {status:'committed', refs:[]} }}
   const queue = [...(replies || [])]
-  const images = {prompt:async input => { prompts.push(input); return {prompt:'p:' + input.kind, output:input.kind === 'sprite' ? {size:'1024x1536', background:'transparent', quality:'high'} : {size:'1536x1024', background:'opaque', quality:'high'}} },
+  const images = {prompt:async input => { prompts.push(input); return {prompt:'p:' + input.kind, output:input.kind === 'sprite' ? {size:'1024x1536', background:'transparent'} : {size:'1536x1024', background:'opaque'}} },
     check:(data, kind) => checkAssetImage(data, kind),
     generate:async input => { generated.push(input); if (failDraw) throw Object.assign(new Error('渠道拒绝'), {code:'GENERATION_FAILED'}); const next = queue.shift() || (input.background === 'transparent' ? sprite() : settei()); return {data:new Uint8Array(next), mediaType:'image/png', ...(cost ? {cost} : {})} },
     status:async () => ({ready:true, model:'m', ...(transparent === undefined ? {} : {transparent})})}
@@ -300,7 +300,7 @@ test('automatic prompts come from the same templates as the asset pictures', asy
   const figure = {ref:{packId:'p', figureId:'f'}, name:'甲', emotions:[{id:'joy', label:'喜悦'}]}
   const sprite = await generation.autoPrompt({kind:'sprite', figure, emotionId:'joy', fromSettei:true})
   assert.match(sprite.prompt, /甲/); assert.match(sprite.prompt, /喜悦/); assert.match(sprite.prompt, /黑色短发/); assert.match(sprite.prompt, /Image 1: Approved identity settei/)
-  assert.deepEqual(sprite.output, {size:'1024x1536', background:'transparent', quality:'high'})
+  assert.deepEqual(sprite.output, {size:'1024x1536', background:'transparent'})
   assert.match((await generation.autoPrompt({kind:'identity-settei', figure, userPrompt:'front and back'})).prompt, /front and back/)
   generation.dispose()
 })

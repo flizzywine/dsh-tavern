@@ -288,7 +288,7 @@ function projectedCard(value) {
 }
 
 function legacyRaw(working) {
-  const source = object(working) ? clone(working) : {}
+  const source = object(working) ? clone(object(working.raw) ? working.raw : working) : {}
   for (const field of ['id', 'path', 'importedAt', 'updatedAt', 'revision_history']) delete source[field]
   if ((source.spec === 'chara_card_v2' || source.spec === 'chara_card_v3') && !object(source.data)) {
     const data = {}

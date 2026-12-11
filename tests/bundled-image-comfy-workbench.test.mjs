@@ -56,7 +56,7 @@ test('multiple unnamed ComfyUI API imports keep separate files, bindings and the
   const detail = await runtime.request('workflow-graph', { file: files[1] })
   const save = await runtime.request('workflow-graph', { file: files[1], revision: detail.body.revision, patch: { outputNode: '10' } })
   assert.equal(save.status, 200, JSON.stringify(save.body))
-  runtime.close()
+  await runtime.close()
   const reopened = await fixture.start()
   const state = (await reopened.request('state')).body
   assert.equal(state.workflows.length, 3)
@@ -230,7 +230,7 @@ test('gallery permanently deletes single, selected and all trash beyond the hist
   for (const id of trash) await assert.rejects(access(stored[id].file), { code: 'ENOENT' })
   assert.deepEqual(Object.keys(await fixture.read('jobs-store.json')).sort(), ids.slice(65).sort())
   assert.deepEqual((await fixture.read('plans-store.json')).scene.plans.map(item => item.jobId), ids.slice(65))
-  runtime.close()
+  await runtime.close()
   const restarted = await fixture.start()
   assert.equal((await restarted.request('history?source=play&gallery=trash')).body.jobs.length, 0)
   assert.equal((await restarted.request('history?source=play&gallery=favorite')).body.jobs[0].id, ids[65])

@@ -12,6 +12,7 @@ import { projectCachedResourceBody, StaticAssetError } from '../domain/tavern-st
 import { redactMvuLoadError } from '../domain/mvu-diagnostics.js'
 import { pluginMediaRange, slicePluginMediaStream } from '../domain/plugin-media.js'
 import { PLUGIN_ASSET_PREFIX } from '../domain/plugin-assets.js'
+import { PLUGIN_PACK_ASSET_PREFIX } from '../domain/plugin-pack-assets.js'
 import { connectionRequestRejection, isTrustedHostRequest } from './host-fence.js'
 import { isSameOriginRequest, requestAuthorityOrigin } from './request-origin.js'
 import { createTavernWsRpcServer, TAVERN_WS_RPC_PATH } from './ws-rpc.js'
@@ -74,6 +75,7 @@ export function registerTavernHttpRoutes({
   readPluginMediaFile,
   readPluginGalleryImage,
   pluginAssets,
+  pluginPackAssets,
   sessionResources,
   str,
   tavernRemoteAssets,
@@ -445,6 +447,17 @@ export function registerTavernHttpRoutes({
             } else res.writeHead(200, { ...headers, 'Content-Length': found.size })
             if (req.method === 'HEAD' || found.size === 0) { res.end(); return }
             createReadStream(found.path, { start, end }).on('error', () => res.destroy()).pipe(res)
+            return
+          }
+          // A file of a 其他 folder in its card's pack, for the card's plugin (tavernUi.packAssetUrl), resolved again on every request.
+          if ((req.method === 'GET' || req.method === 'HEAD') && pathname.startsWith(PLUGIN_PACK_ASSET_PREFIX)) {
+            const file = pluginPackAssets ? await pluginPackAssets.open(pathname) : undefined
+            if (file === undefined) { res.writeHead(404, { 'X-Content-Type-Options': 'nosniff' }); res.end('not found'); return }
+            const headers = { ETag: file.etag, 'Cache-Control': 'private, no-cache', 'X-Content-Type-Options': 'nosniff', 'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': 'sandbox' }
+            if (String(req.headers['if-none-match'] || '').split(',').some(tag => tag.trim() === file.etag)) { res.writeHead(304, headers); res.end(); return }
+            const { bytes, mediaType } = await file.read()
+            res.writeHead(200, { ...headers, 'Content-Type': mediaType, 'Content-Length': bytes.length })
+            res.end(req.method === 'HEAD' ? undefined : bytes)
             return
           }
           if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/api/dsh-tavern/transfer-export' || pathname.startsWith('/api/dsh-tavern/transfer-export/'))) {

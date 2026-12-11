@@ -1,7 +1,7 @@
 // Generated from dsh-presentation-protocol by build.mjs; do not edit.
 export type UUID = string;
 export type Sha256 = string;
-export type AssetKind = 'backgrounds' | 'music' | 'sfx' | 'ambience' | 'looks' | 'widgets' | 'skins' | 'performances' | 'cg' | 'props' | 'directions' | 'audience' | 'timers' | 'entrances' | 'videos';
+export type AssetKind = 'backgrounds' | 'music' | 'sfx' | 'ambience' | 'looks' | 'widgets' | 'skins' | 'performances' | 'cg' | 'props' | 'directions' | 'audience' | 'timers' | 'entrances' | 'videos' | 'other';
 export type TimeOfDay = 'day' | 'dusk' | 'night';
 export type AssetRef<K extends AssetKind = AssetKind> = { packId: UUID; kind: K; assetId: string };
 export interface TimerContent { look?: 'default' | 'plate'; seconds?: number; mode?: 'story' | 'reply'; label?: string; onTimeout?: string; onTimeup?: AssetRef<'performances'>; pauseOnChoices?: boolean }

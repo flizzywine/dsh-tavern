@@ -12,7 +12,7 @@ function fixture(generate = async () => ({ text: '插件完整正文' }), option
   const timeline = createStoryTimeline()
   const userText = options.userText ?? '继续'
   const before = { id: 'chat', sessionId: 'session', _storageRevision: 1, mode: 'story',
-    messages: [{ role: 'assistant', greeting: true, turn: 1, projectionText: '完整开场', text: '压缩占位', variables: [{ hp: 10 }] }],
+    messages: [{ role: 'assistant', greeting: true, turn: 1, projectionText: '完整开场[仅展示]', text: '完整开场', variables: [{ hp: 10 }] }],
     cardContextSnapshot: '已解析人物设定', macroState: { userName: '玩家' }, variables: { hp: 10 }, posture: '起点' }
   const begun = timeline.apply({ chat: before, intent: { kind: 'body.begin', turn: 2, userText } })
   const operation = begun.chat.timeline.operations[begun.value.operationId]
@@ -185,6 +185,7 @@ for (const [code, category, message] of [
   for (const mode of ['plugin-direct', 'plugin-tool-call']) {
     const f = fixture(async () => { throw Object.assign(new Error(message), {code, stage: 'response', details: {httpStatus: 400, providerCode: 'context_length_exceeded', response: 'PRIVATE-STORY', apiKey: 'PRIVATE-KEY'}, cause: {prompt:'PRIVATE-PROMPT'}}) });
     f.mutate(chat => { Object.values(chat.foregroundFrames)[0].source.bodyGeneration.mode = mode });
+    const previousMessages = f.state.messages;
     const output = await f.controller.tool.execute({}, f.exec);
     const result = receipt(f.session, output);
     assert.equal(result.failure.code, code);
@@ -200,7 +201,7 @@ for (const [code, category, message] of [
     assert.deepEqual(replay.failure, result.failure);
     assert.equal(f.calls, 1, 'failed operations must not repeat a paid request');
     assert.doesNotMatch(JSON.stringify(f.state) + output, /PRIVATE-STORY|PRIVATE-KEY|PRIVATE-PROMPT/);
-    assert.equal(f.state.messages.at(-1).projectionText, '完整开场');
+    assert.deepEqual(f.state.messages, previousMessages);
   }
 });
 

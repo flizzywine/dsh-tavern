@@ -42,7 +42,7 @@ async function profile(t, name) {
     assetPacks: createAssetPacks({ store: profileData, mediaStore: createMediaStore({ root: join(root, 'asset-packs') }) }),
     cardSummaries: createCardSummaryCache({ absolute: cardPath => fileResources.absolute(cardPath), read: async cardPath => projectCardSummary(await readCardWorkspace(cardPath)) }),
     worldBooks: { characterBookForCard: async () => undefined }, cardPlugins: createCardPlugins({ dataRoot: root, pluginsDir: join(root, 'plugins') }),
-    presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => assert.fail('not a plugin format'), assetLibrary: () => service
+    presetLibrary: {}, importPreset: () => assert.fail('no start defaults'), pluginApi: () => ({ convertCard: () => assert.fail('not a plugin format') }), assetLibrary: () => service
   })
   const boundPackIds = async cardPath => rawData((await readCardWorkspace(cardPath)).raw).extensions.dsh_tavern.assetBindings.boundPackIds
   // What the stage runtime sees (asset-runtime.js): snapshots of the bound packs that exist, then the effective entries.

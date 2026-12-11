@@ -137,7 +137,7 @@ export function createAutoCast({store, settings, library, images, cast:castAssis
     controllers.add(controller)
     try {
       for (let attempt = 0; ; attempt++) {
-        const reply = await generate({prompt, width, height, background:output.background, quality:output.quality, references:pictures, promptPreset, usage, signal:controller.signal})
+        const reply = await generate({prompt, width, height, background:output.background, references:pictures, promptPreset, usage, signal:controller.signal})
         if (!active) return
         if (reply.mediaType !== 'image/png') throw Object.assign(new Error('生图渠道没有返回 PNG'), {code:'GENERATION_FAILED'})
         const data = Buffer.from(reply.data.buffer, reply.data.byteOffset, reply.data.byteLength), checks = images.check(data, job.kind)

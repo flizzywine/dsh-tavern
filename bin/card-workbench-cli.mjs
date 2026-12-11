@@ -262,8 +262,10 @@ export async function runCardMcp(options = {}) {
 
 export async function runCardCommand(args = []) {
   const subcommand = args[0]
-  if (!subcommand) {
-    throw new Error('缺少子命令：请使用 dsh-tavern card mcp 或 dsh-tavern card workspace init [目录]')
+  if (!subcommand || subcommand === '--help' || subcommand === '-h' || subcommand === 'help') {
+    const { renderCommandHelp } = await import('./cli-help.mjs')
+    console.log(renderCommandHelp('card'))
+    return
   }
   if (subcommand === 'mcp') {
     const { flags } = parseFlags(args.slice(1))
@@ -290,5 +292,10 @@ export async function runCardCommand(args = []) {
     else console.log('- 数据目录：默认 DSH Tavern 数据目录（改完卡片在酒馆里直接可见）')
     return
   }
-  throw new Error('未知 card 子命令：' + subcommand + '；可用：mcp、workspace init')
+  const { CARD_MANAGEMENT_SUBCOMMANDS, runCardManagementCommand } = await import('./card-cli.mjs')
+  if (CARD_MANAGEMENT_SUBCOMMANDS.includes(subcommand)) {
+    await runCardManagementCommand(args)
+    return
+  }
+  throw new Error('未知 card 子命令：' + subcommand + '；可用：list、show、openings、worldbook、import、export、duplicate、rename、delete、mcp、workspace init')
 }

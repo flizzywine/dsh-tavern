@@ -4,6 +4,8 @@
 
 浏览器侧的代码运行在 DSH 页面里，使用 DSH 提供的 `react`。插件的 `render` 函数返回 React 元素；出错时只影响这个元素，正文其余部分照常显示。
 
+新增界面不必为读局面或取素材更换入口。要查各入口的 `capabilities`、新旧返回值区别和两个可运行示例，用 `tavern_read_skill_reference` 读取 `stage` 技能的 `references/page-contract.md`，看「按界面取用能力」。普通侧栏不会继承同一插件在舞台上的权限；旧的 `render`、`stage.hud` 与卡页接口继续可用。
+
 ## `registerGameModeView({ name, render, presentation?, lobby? })`
 
 为宿主侧 `gameMode` 注册玩法界面，两端插件归属和 `name` 必须一致。注册随插件卸载撤销。
@@ -46,53 +48,91 @@ ctx.tavernUi.registerGameModeView({
 
 舞台能演这一局（已加载、本卡舞台开着）时，玩家从舞台退回对话也仍算舞台在消费：对话里不弹页面视图，开场楼层显示「回到舞台」，点了回到舞台上的这一局。
 
+**跟这一局的导演**：玩法注册时声明了 `director: true`（见 plugin-api-game.md）的局，每个节点的新台词由舞台导演导一遍，借用时**卡给了就以卡为准，卡没给才跟导演**：不写 `background`（场景和每句都没写）就是导演选的背景和时段，不写 `actors` 就站导演的在场人物（按导演的顺序；写了 `actors`，哪怕是 `[]`，就以卡为准），本卡人物穿导演给的服装；不写 `music`、`look`、`screen` 就是导演的音乐、滤镜和持续画面效果；天气卡不能写，跟导演。台词、HUD、`checks`、`marks`、`beat`、`sfx` 不变。导演还没导完第一个节点时，和没声明一样。
 **`scene(props)` → `StageScene | null`**
 
-`props` 与 `render` 相同（`gameId`、`data`、`revision`、`busy`、`paused`、`error`、`resume`、`advance`、`invalidate`、`page`、`foreground`），另加 `GameControls`。`invalidate()`：场景或页面还读了插件自己的状态（选中的座位、打开的面板等，不在玩法数据里）时，状态变了就调用它，宿主为这一局重新求值 `scene` 与页面，同一个注册、借用不中断；不要为此注销再注册视图。这一局的页面已不在时调用不起作用。
+`props` 与 `render` 相同（`gameId`、`data`、`progress`、`revision`、`busy`、`paused`、`error`、`resume`、`prepare`、`advance`、`invalidate`、`page`、`foreground`），另加 `GameControls`。`invalidate()`：场景或页面还读了插件自己的状态（选中的座位、打开的面板等，不在玩法数据里）时，状态变了就调用它，宿主为这一局重新求值 `scene` 与页面，同一个注册、借用不中断；不要为此注销再注册视图。这一局的页面已不在时调用不起作用。`prepare()` 请求宿主在当前节点提前计算独立决定，同一节点只开始一次；它不返回私密结果。不需要提前计算的视图不调用。
 
 ```js
 {
   actors: [{ name, emotion?, focus? }],          // 从左到右，最多 4 个
   hudNames?: [name],                             // HUD 要显示的座位名单，按顺序
-  textbox?: false,                               // 这一段不要文本框（开局配置、亮身份这类整屏界面）
+  textbox?: false,                               // 读完台词后整屏显示 HUD
+  chrome?: 'card',                               // 和 textbox: false 一起：整屏时菜单和退出由卡画（窄屏布局下全部入口都由卡画），见 hud 的 stageToolsShown
+  overlay?: true,                                // 玩家打开了卡自己的覆盖层：立刻整屏，舞台控件收起
   figures?: { [name]: { packId, figureId } },    // 玩家为某个名字选定的素材库人物（FigureInput 选出的）
-  lines:  [{ id, speaker?, text, emotion?, tag?, background? }], // 只追加；没有 speaker 是旁白
+  speakerOnly?: true,                           // 台上只保留当前所读台词的说话人
+  lines:  [{ id, speaker?, text, voiceText?, emotion?, tag?, background?, pending?, marks? }], // 只追加；没有 speaker 是旁白
+  checks?: [record],                             // 卡自己的规则裁定记录（tavernDiceRules），舞台按 callId 各演一次
+  onCheckChoose?({ record, choice }),            // 等玩家选择的记录在结果页上被回答
   music?: { packId, kind: 'music', assetId } | null, // 这一段的背景音乐
   choices?: [{ id, label }],                     // 读完最后一句后的选项（同故事里的选项条）
   onChoice?(id),                                 // 有它 choices 才显示
-  input?: { key, value?, placeholder?, submitLabel?, onSubmit(text), actions?: [{ id, label, onSelect }], name?, tag? }
+  menu?: [{ id, label, onSelect() }],            // 这一段时舞台菜单里多出的卡自己的工具行（地图、工坊…）
+  input?: { key, value?, placeholder?, submitLabel?, since?, onSubmit(text), actions?: [{ id, label, onSelect, pressed? }] },
 }
 ```
 
 - `actors`：按顺序保留前 4 个能解析的人物；认不出、有歧义或重复的名字直接跳过。`focus: true` 的人物（只认第一个）点亮并向前一步，其余人物变暗；说话人仍有原有的高亮。
 - `hudNames`（可选）：卡声明的座位名单（名字字符串数组，按顺序）。HUD 的 `Avatar` 据此取真头像和名字，所以开局还没发言、也不在 `actors` 里的座位同样有头像；它只影响 HUD，不增加站在舞台上的人物。名字解析同下；未列出的 `actors` 和说话人仍会追加在名单之后。
-- `textbox: false`（可选）：这一段整个不显示文本框和框上的按钮，面板区域从顶端铺到底部（右上角仍是舞台的菜单和退出，卡自己留出这一角）。适合开局配置、翻身份牌这类整屏界面；这时 `lines`、`choices`、`input` 都不显示，确认按钮由卡画在面板里。旧版舞台不认这个字段，照常显示文本框。
+- `textbox: false`（可选）：这一段是整屏画面。有台词时先在文本框里读完，读完后文本框和框上的按钮收起，面板区域从顶端铺到底部（右上角仍是舞台的菜单和退出：皮肤画了菜单钮（`art.buttons.menu`）时就是这颗钮，位置和样子同读台词时，没画时是舞台顶栏的菜单钮；卡自己留出这一角，除非声明了 `chrome: 'card'`），确认按钮由卡画在面板里；没有台词的阶段（开局配置、翻身份牌）直接整屏。从履历跳回某句台词时文本框会回来。
+  - 舞台在整屏画面上留着的这一角由舞台量好写在 hud 区域上：`--lease-corner-w` / `--lease-corner-h` 是右上角舞台常驻画着的东西（皮肤菜单钮，或顶栏的菜单钮和带角标的入口）从区域右边、上边算起占的宽和高，`--lease-left-h` 是左半边舞台常驻画着的东西往下到哪儿（没有时 `0px`）。顶栏其余入口平时收着、只在玩家呼出时临时盖在画面上，不算在内；玩家在设置里让顶栏常显（或皮肤 `hud.reveal` 常显）时才算。卡的日期牌等顶部部件按它们排，不用自己猜一整行。
+- `chrome: 'card'`（可选，只和 `textbox: false` 一起生效）：这张卡的整屏画面自己画舞台顶栏的入口。整屏显示时（台词读完、文本框收起之后，或没有台词的阶段）菜单钮和退出 ✕ 舞台都不画（皮肤画的菜单钮也不画），其余按布局分开：
+  - **桌面**（舞台的非手机布局，宽于 640px）：舞台的工具——地点 / 背景、曲目、音量、模组、卡页面图标、场景生图、电影模式——仍由舞台用自己的样式画，排成一行放在画面正上方中央，和平时的顶栏一样默认隐藏，鼠标靠近顶部、键盘焦点进来或有弹出面板时显示，带角标的入口照常露出；弹出面板挂在各自的按钮下面。画面顶部左右两侧归卡（日期牌、菜单钮），中间这一条归舞台。卡只画菜单（菜单里已有返回主页面，✕ 可不单列）。
+  - **手机**（640px 及以下）：舞台不画顶栏上的任何东西，入口一个不少地交给 `hud` 的 `stageControls`，卡收进自己的菜单面板。
+
+  卡按 `hud` 的 `stageToolsShown` 决定列不列工具，不自己判断宽度。舞台的运行提示照常显示。文本框还在读台词时顶栏照旧；键盘不变（Esc 仍打开舞台菜单，各快捷键照旧）。不认这个字段的旧舞台会忽略它，照旧画顶栏：卡用 `stageControls` 在不在判断。
+- `overlay: true`（可选）：玩家打开了卡自己的覆盖层（身份牌、规则书、局后再看结算）。不管有没有没读完的台词，立刻整屏；舞台顶栏（含退出 ✕ 和菜单）、皮肤按钮、提示条和文本框都收起，画面上只留卡自己的关闭按钮（卡要画一个）。阅读停在原处：点击、按键、滚轮不翻页，AUTO 暂停，SKIP 结束，配音停下；Esc 交给卡。覆盖层关掉后不再写这个字段，文本框回到原来那一句。不要用 `textbox: false` 代替它：那个要等台词读完才整屏。
 - `lines`：每行要有稳定的 `id`，新内容只追加在末尾，不改已有行的 `id`。台词经舞台自己的控制器播放：皮肤的文本框、AUTO、SKIP、LOG、菜单，配音走舞台原有的语音通道，一行在首次未读显示时朗读。
-- 名字只经已有的 `resolveFigureName` 解析（精确名字或别名）：先在本卡的人物里找；本卡没有这个名字时，再在玩家装的全部素材包里找（不含别的卡的自动素材包；一个人物和它的复制件算同一人），找到的人物借来上台、给 HUD 头像，但没有配音。**一个名字对应多个人物即视为认不出**：没有立绘、没有配音，不猜。说话人认不出的行保留文字，但不配音。
-- `figures`（可选）：名字 → 素材库人物引用。本卡人物里没有这个名字时，直接借这个人物（立绘、头像、它的包绑定的声音），不再按名字找，同名的几个人物也能精确选中；引用的人物已不在库里时回到按名字找。本卡自己的人物始终按卡的来。引用通常来自下文 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。旧版舞台不认这个字段，照样按名字找。
+- `pending: true`（可选）：最后一行仍在写。用定稿的同一行 `id` 发布逐步增长的 `text`；定稿后去掉 `pending`，失败则撤回临时行。临时行只显示在文本框里，不配音、不进履历或已读书签。玩法履历展示全部已发布的定稿，与读到哪一行无关。
+- `speakerOnly: true`（可选）：不摆放 `actors` 中的候场或聚焦人物，只显示正在读的台词的说话人；换人时旧人物直接退场，不做两人同屏的淡出。
+- `voiceText`（可选）：人物配音原文；文本框和履历仍只显示 `text`。绑定日语等外语声音的角色，请让模型在同一次请求中给出中文 `text` 和对应语言的 `voiceText`。旧台词缺少 `voiceText` 时照旧使用 `text`，通用声音的路由不变。`stage.borrow` 的对白也支持这个字段。
+- 不传 `figures` 时，名字由 `resolveFigureName` 在本卡可用人物里按精确名字或别名解析；多个候选或认不出时不猜。传 `figures` 时，只按该名字明确选择的人物引用借用立绘、头像和包绑定的声音，不按同名人物回退。引用通常来自 `FigureInput` 的 `onPick`，卡把它和名字一起存进自己的状态。
+- 后端可用 `ctx.tavern.getStageVoiceLanguage({ gameId, speaker, figure })` 查询这句人物绑定的配音语言（如 `ja`），只返回语言，不返回声音资料。未传 `figure` 时按本卡人物解析；用 `figures` 名单时传入该名字的引用，未选人物就传 `null`。没有自带声音、设为「不配音」或认不出时返回 `null`；不查询通用声音。
 - `background`（可选）：场景和每一句都可以带，写成 `{ background: { packId, kind: 'backgrounds', assetId }, timeOfDay: null }`，只认本卡绑定包里的背景。一句带了就从这一句起换背景，之后的句子保持；都不带时是开场画面的背景。
-- `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
+- `music`（可选）：这一段的背景音乐，写成本卡绑定包里的音乐条目 `{ packId, kind: 'music', assetId }`，由舞台的 BGM 播放器放（音量、BGM 开关和曲目面板都是舞台的）。借用期间它就是这一局的「导演选曲」：开关开着时放它，换一首就淡入新曲，面板里它那一行带导演选曲标记；玩家在面板上点了别的曲照样放玩家点的，再打开「导演选曲」回到卡给的曲。`null` 是这一段不放音乐（淡出）；不写这个字段时舞台不管，照旧放导演选的曲（玩法声明了 `director: true` 时是这一局自己导演选的曲，见下文「跟这一局的导演」）。不在本卡绑定包里的条目不放。借用归还后回到导演选曲。按阶段换曲就在 `scene()` 里按阶段返回不同的 `music`；舞台上不要再用 `playMusic`，否则会和舞台的 BGM 叠着响（`playMusic` 留给页面视图）。旧版舞台不认这个字段。
 - `emotion` 经舞台已有的情绪归一化（本卡情绪表），认不出就不带情绪。
+- `lines[].marks`（可选）：这句里要「数据删除」的词，`[{ quote, kind? }]`。`quote` 是这句 `text` 里逐字出现的一段（1 到 40 字，每句最多 16 处），`kind` 是 `bar`（黑条）或 `glitch`（乱码），不写用本卡「数据删除」模组设置的默认样式。舞台在文本框和履历里用和导演 `redact` 标记同一套遮挡画：玩家点三下揭开，配音读到还盖着的词时压低人声、放杂音；揭开次数按这一局（会话）和这句的 `id` 记在宿主，刷新、换设备后照旧。引用对不上这句话时，舞台读取借用就报 `STAGE_BORROW_INVALID`（和写了本卡没有的背景同一个码），不兜底。所以 `id` 要稳定且带上这一局的标识（新开一局用新的 `id`）。
+- `checks`（可选）：卡自己的规则裁定记录。卡插件 `inject: ['tavern', 'tavernDiceRules']`（「AI检定」模组提供的规则引擎，见该模组 README「用到的接口」），用 `runRulesAction` / `chooseRulesAction` 算出记录，再给每条加一个稳定的 `callId`（1 到 120 字，含这一局的标识）放进场景；最好像 `lines` 一样只追加，保留已回答的等待记录。舞台用「AI检定」模组的同一套演出，按 `callId` 每条只演一次（重发、回放、回退、刷新都不重演；SKIP 下记为已演不演）：掷三维骰子、读骰、盖章；结果带 `show: 'converge'` 的是全屏「三重升华」演出；结算记录（`of` 指向等待记录）不重掷，骰子停在原处、翻面后盖章；没有骰子的裁定不演。皮肤的 `mods["dsh.dice"].options`（骰子外观、结果颜色、效果挂点、结果页样式）、减少动态、音效音量与静音都和正文一样。记录可带 `atLine`（这一局一句台词的 `id`）：读到那一句时才演；不写就在出现时演。玩家不在看舞台本身时（履历、菜单、卡覆盖层、隐藏文本框）先等着。关舞台的页面视图里不演，卡自己显示文字结果。
+- `onCheckChoose({ record, choice })`：等玩家选择的记录（`status: 'awaiting'`）演完后打开结果页，列出选项（改骰、三重升华奖励、赞助骰等）；按钮不填输入框，而是调这个函数，`choice` 就是 `chooseRulesAction` 要的选择对象。卡据此 `advance`，把结算后的新记录（`of` 指向等待记录）放进下一帧的 `checks`；场景里出现回答它的记录时结果页收起。返回 Promise 时按钮等它，失败的错误写在结果页上。刷新后还没回答的等待记录直接打开结果页（不再掷）；Esc 把结果页收成一条，点它再展开。
 - `tag`（可选）：一句的小标签（如「狼队密谈」「遗言」），显示在名字牌旁和 LOG 里。
+- `menu`（可选）：卡自己的工具（地图、工坊、状态之类，卡在面板里另有入口的）作为舞台菜单（Esc 菜单、皮肤的菜单钮）里的行，排在卡页面的行后面、按给出的顺序；没有 `id`、`label` 或 `onSelect` 的行不显示。玩家点了舞台先关菜单再调 `onSelect()`。只在 `scene()` 返回它的这一段里有，哪一段给哪些由卡按阶段决定（例如只在城镇给）。旧版舞台不认这个字段，卡面板里的入口照留。
 - `choices` + `onChoice`：读完最后一句后给一排选项，玩家点了舞台调 `onChoice(id)`；`id` 为空或没有 `label` 的选项不显示。适合「天亮了」「进入夜晚」这类确认，或「确认目标 / 弃权」。
-- `input`：轮到玩家说话时，文本框换成输入框（名字牌显示 `name` 和 `tag`）。`value` 是草稿初值，`key` 或 `value` 变了草稿就重置（例如点座位后预填「本轮我投票给 3号 某某」）；`Ctrl+Enter` 或发送按钮调 `onSubmit(text)`，返回 Promise 时按钮显示发送中。`actions` 是发送按钮旁的附加按钮（如「弃票」）。
+- `input`：轮到玩家说话时，画面中央出现和 `choices` 同一套的选项菜单（文本框留着上一句台词）：`actions` 是菜单里的选项行（如「弃票」「自爆」，可带 `pressed: true` 表示已按下的开关），最后一行是已经展开的输入框。`value` 是草稿初值，`key` 或 `value` 变了草稿就重置（例如点座位后预填「本轮我投票给 3号 某某」）；`Enter`（或 `Ctrl+Enter`）和发送键调 `onSubmit(text)`，`Shift+Enter` 换行；返回 Promise 时菜单显示发送中；返回 `false`（例如没看出投给谁）时草稿留着，其余情况发送后清空。菜单暂时收起（覆盖层、阅读面板、跳回履历）时草稿由舞台留着，回来原样放回；同一 `key` 和 `value` 不再出现在场景里（回合过去）才丢弃。外观、音效、键盘和减少动态都跟舞台与皮肤的选项一致，卡不用自画按钮。`name`、`badge`、`tag` 不再显示（阶段由卡自己的 HUD 说明）。
+  - `since`（可选，一行的 `id`）：这一回合从这一句之后开始。菜单停在这一句或更早的句子上时（这一回合还没有新台词），文本框收起、让出位置，不再显示上一段已经过去的台词（例如走近某人开始谈话时，不留着上一段事件的旁白）；之后追加的台词照常在文本框里读，读完回到菜单时文本框留着它。履历照旧保留全部台词，阅读游标 `read` 照旧，`lines` 照旧只追加。不写时文本框留着上一句（狼人杀等）。
+  - 菜单的位置：文本框显示时，菜单贴在文本框上方；电脑上皮肤画了选项条、文本框照例收起时，菜单占文本框原来的位置；因为上面的 `since` 让出文本框时（重新开始的一段谈话），菜单站在故事里选项的位置：电脑上是皮肤的选项线（`art.choices.center`），否则是舞台正中。卡不用、也不能自己定位菜单。
 - 手机上只站一个人物：有 `focus` 时是它，否则是最新一行的说话人。
 
 **`read`：阅读游标**
 
-游标由舞台按行 `id` 持有，卡不要自己推进。`read = { lineId, unread }`：`lineId` 是最后读完的一行（还没读过为 `null`），`unread` 是未读行数。玩家翻过最后一行后，新追加的行接着读；游标所在行消失时从第一行重读。
+游标由舞台按行 `id` 持有，卡不要自己推进。`read = { lineId, unread, atEnd }`：`lineId` 是最后读完的一行（还没读过为 `null`），`unread` 是未读行数；`atEnd` 表示到了行动入口（和舞台显示选项、输入框、整屏画面的门槛相同，没有台词时也为真）。HUD 应用 `atEnd` 决定何时开放自绘行动控件，不用它阻塞后台生成。`displayed = { lineId, speaker } | null` 是当前所读行，回看时可比最后已读行更早。玩家翻过最后一行后，新追加的行接着读；游标所在行消失时从第一行重读。
 
 **`hud(props)`：舞台上的控制面板**
 
-`hud` 收到 `{ ...props, read, device, Avatar, Seats, playSound, FigureInput, FigureFace, GameControls }`：
+`hud` 收到 `{ ...props, read, device, stageControls, stageToolsShown, Avatar, Seats, playSound, FigureInput, FigureFace, GameControls }`：
 
 - `device`：`'desktop'`、`'mobile-landscape'` 或 `'mobile-portrait'`（舞台已有的设备档位）。
+- `stageToolsShown`：舞台此刻屏幕上的顶栏是否带着工具（除 `menu`、`exit` 以外的入口）。只有 `chrome: 'card'` 的整屏画面在手机布局下是 `false`（卡要自己列出工具）；桌面上是 `true`（工具由舞台画在正上方中央，卡只画菜单和退出），没声明、读台词时也是 `true`。
+- `stageControls`：舞台顶栏此刻会画的每一个入口，按顶栏的顺序（左上到右上），和顶栏从同一份列表生成；没声明 `chrome: 'card'` 时也给，卡可以不用。每项 `{ id, label, icon, onSelect(anchor?), active?, disabled?, badge?, detail? }`：
+  - `id` 是稳定的名字：`place`（地点 / 背景）、`music`（曲目面板）、`mixer`（音量）、`scene-image`（场景生图）、`film`（电影模式）、`page:<页面 id>`（卡页面的图标）、`mod:<模组>:source`（模组的手机）或 `mod:<素材包>:<组件>`（素材包的舞台组件）、`menu`（舞台菜单，即 Esc 菜单：存读档、设置、返回主页面…）、`exit`（退出舞台）。以后新加的顶栏入口用它自己的名字。卡可以按 `id` 换成自己的图标。
+  - `label` 是悬停提示和读屏名（含快捷键，如「菜单（Esc）」「状态（S）」）；`icon` 是舞台线条图标的名字；`detail` 是入口旁的文字（地点名、曲名），没有就不给。
+  - `onSelect(anchor)` 和点顶栏上那颗钮完全一样（弹出的面板再按一次就收起，也和顶栏一样）。会弹面板的（曲目、背景、场景生图）在 `chrome: 'card'` 的手机整屏画面里把面板挂在 `anchor` 下面（卡传自己的按钮元素；按钮在画面下半时挂在它上面），靠它那一侧对齐，超出画面时往里挪；不传就放在舞台右上角。音量打开舞台设置的声音页，卡页面打开那一页，模组打开或收起它。
+  - `active`：开关类现在开着（电影模式、打开着的卡页面或模组、菜单开着）；`disabled`：现在不能用（如模组出错）；`badge`：有就显示的小角标文字（模组的未读数，`•` 表示有更新）。
+  - 多个模组时顶栏只有一颗「模组」钮，点开是模组列表；`stageControls` 直接给出列表里的每一个模组。
+  - 插件的顶栏工具（`registerHeaderTool`）在对话页的顶栏，不在舞台顶栏上，不在这个列表里。
+- 声明了 `chrome: 'card'` 的整屏画面里，面板容器带 `data-stage-chrome="card"`。
 - `Avatar({ name, size? })`：场景里出现的名字解析出的人物头像，`size` 默认 32（px）；认不出时是一个人形剪影，底色按名字固定取一种颜色，几个没素材的人也分得清。
 - `Seats({ seats, layout?, size?, frame?, decorate?, onPick?, label? })`：舞台画的一圈座位头像。`seats` 每项 `{ key, name, number?, caption?, self?, out?, speaking?, next?, picked?, pickable?, clickable?, dim?, tally? }`；头像外圈用人物的印象色（认不出时用按名字取的颜色，和 `Avatar` 的底色相同），状态（发言中、下一个、出局、选中、可选）由舞台统一画。`layout` 为 `'arc'`（顶部弧形，默认；画面中央站着人物时座位自动让到左右两侧，不挡脸）或 `'rows'`，即窄屏上的两行座位，有人物站着时缩成贴着左右边缘的两列小头像，不显示名字；`frame: { tint, base, width, height }` 是卡给的徽章框（`tint` 是可染色的灰度层，舞台按印象色染，`base` 叠在上面不染色，宽高是相对头像的倍数）；`decorate(seat)` 返回叠在该座位上的卡专属标记（身份图标、印章）；可选（`pickable`）或可点（`clickable`）的座位是按钮，点了调 `onPick(key, element)`。
 - `playSound(url)`：按舞台音效音量播放一个卡自带的短音效（如翻牌声），静音和音效开关都照舞台设置。
+- `performPage(pageId, cue)`（有卡页面时才有）：让本卡的一张卡页面在舞台中央演一段（同「AI检定」裁定的页面演出，页面的 `data().perform.cue` 就是 `cue`），演完时 Promise 完成；舞台正在演另一段页面或本卡没有这一页时 Promise 失败。
+- `openPage(pageId)`（有卡页面时才有）：在舞台上打开本卡的一张卡页面，和舞台菜单里那一页的行（`stageControls` 的 `page:<页面 id>`）相同；本卡没有这一页时 Promise 失败。用它把玩法的大块界面（桌面、表单、地图）交给卡页面，见下文「卡页面读写玩法」。
 - `FigureInput({ value, onChange(text), onPick({ name, figure, face }), className?, placeholder?, maxLength?, disabled?, 'aria-label'? })`：会联想的名字输入框。玩家打字时从玩家装的全部素材包（不含别的卡的自动素材包）里找名字或别名包含这段字的人物，在框下列出头像、名字、命中的别名和素材包名（最多 8 个，完全相同的排前）；↑↓ 选、回车或点击确定，Esc 收起。选中调 `onPick`：`figure` 是人物引用（放进场景的 `figures`），`face` 是它的头像（交给 `FigureFace`）。打字只调 `onChange`，库里没有的名字照样可以手打。列表画在面板层里，不会被卡自己的滚动区裁掉。只在舞台上有；页面视图和没有它的旧版舞台里卡用普通输入框。
 - `FigureFace({ face, name, size? })`：画 `onPick` 给的头像，没有头像时同 `Avatar` 的剔影。
 - `GameControls`：宿主的「停止 / 回退一步 / 撤销回退」按钮组件，页面视图里的同一组，可放进面板。
+
+**卡页面读写玩法**
+
+本卡的卡页面（`extensions.dsh_tavern.pages`，含皮肤、素材、音效、浮起提示和整屏外框）在玩法借用舞台时也能读写这一局：`DshCardPage.game()` 返回 `{key, revision, busy, data}`，`data` 就是 `hud` 收到的那份 `data`（同一份 `project()` 投影，不另投影）；`onGame(fn)` 在 `revision` 或 `busy` 变化时调用；`advance(input)` 就是 `hud` 的 `advance`，走同一个插件 `advance` 与同一处校验，不同的是它在拒绝时让 Promise 失败、报错就是插件抛出的原因（`busy` 时也拒绝），面板上同样显示这条错误。卡页面与 `hud` 权限相同；插件 `advance` 里的校验是唯一一处，卡页面和舞台都不重复。正文模式、未借用时 `game()` 为 `null`；皮肤的演出页没有这三个方法。接口见舞台 Skill 的 `references/page-contract.md`「读写玩法」。
 
 面板区域位于顶栏与文本框之间，在皮肤的主题作用域内（`data-device` 标在容器上）。卡的样式**只用 `--gal-ui-*` 令牌**（如 `--gal-ui-ink`、`--gal-ui-muted`、`--gal-ui-surface`、`--gal-ui-surface-2`、`--gal-ui-line`、`--gal-ui-accent`、`--gal-ui-accent-ink`、`--gal-ui-radius`、`--gal-ui-font`、`--gal-ui-shadow`、`--gal-ui-focus`），这样换皮肤自动跟着变。容器是 `pointer-events: none`，点击会穿透到舞台；卡自己的按钮等可交互元素要设回 `pointer-events: auto`。`hud` 抛错时面板显示「玩法面板出错了，舞台仍可继续」，舞台照常运行。
 
@@ -192,6 +232,27 @@ new Audio(ctx.tavernUi.assetUrl('sfx/hit.mp3')).play()
 - 只提供 `assets/` 下的文件，插件文件夹里的代码和设置不会被公开；放进 `assets/` 的文件，打开酒馆页面的人都能读到，不要放密钥。
 - 音频、视频支持拖动进度（按范围读取）；文件修改后浏览器会重新取。
 - 插件按 `package.json` 的 `name` 认出自己（与浏览器侧 `factory` 返回的 `name` 相同）。只对放在 `plugins/` 文件夹里的插件有效。
+
+## `resolvePackAssets([{ kind, assetId }, ...])`
+
+卡内插件可在启动时按素材种类和条目名查本卡绑定包，不必写死包编号。返回与请求顺序一致的数组，每项为 `{ packId, kind, assetId }` 或 `null`。同一张卡按绑定顺序取第一个启用的条目；同一个插件由多张卡共用时，只返回它们都能找到且指向同一包的条目。可把引用交给舞台，也可将「其他」条目的引用和文件相对路径一起传给 `packAssetUrl`。
+
+## `packAssetUrl({ packId, assetId, path })`（第 12 版）
+
+人物卡自带的插件按路径读取**本卡绑定的素材包**里一个「其他」条目的文件。「其他」条目是一个文件夹（像舞台皮肤带着自己的一堆文件那样），图多、体积大时（敌人图、逐帧动作条、图标、地图）连同插件自己的 JSON 一起放进去，卡里只留引用，卡包不会因为文件超过体积上限：
+
+```js
+const url = await ctx.tavernUi.packAssetUrl({ packId: '本卡绑定的素材包 UUID', assetId: 'sample-ui', path: 'battle/enemy-x.png' })
+if (url) h('img', { src: url })   // 也可以写进 CSS：background-image: url("…")，或用 fetch(url) 读 JSON
+```
+
+- `assetId` 是「其他」条目的 id，`path` 是文件夹里的相对路径（用 `/` 分隔）。
+- 返回 Promise：取得到时是同源地址（字符串），取不到时是 `null`。地址在页面打开期间一直有效，不会过期，可以在插件启动时一次取好、存起来给页面视图和舞台借用的 `hud` 共用。
+- 只认这张卡绑定的素材包（本卡素材包设置里的绑定包）。以下情况都返回 `null`，并在开发者控制台报一次原因（同一插件、同一引用只报一次）：插件不是人物卡自带的；包没有绑定到这张卡（玩家全局启用的包也不算）；包没装；条目不存在或已关闭；文件夹里没有 `path` 这个文件（`../x`、`/x` 这类越出文件夹的路径同样取不到）。不猜，也不换成别的文件。
+- 文件夹里能放 JSON、图片（PNG、WebP、JPEG）和音频，读出来的类型按扩展名给。
+- 「其他」条目只给卡的插件用：只有启用 / 关闭，没有触发词和导演说明，导演永远看不到它。
+- 每次读文件宿主都重新检查上面这些条件：玩家解绑素材包、关掉条目或删掉条目后，同一地址就读不到了（`<img>` 触发 `error`）。
+- 旧宿主没有这个方法，先检查 `typeof ctx.tavernUi.packAssetUrl === 'function'`（或 `apiVersion >= 12`）。
 
 ## `watchState(gameId, name, listener)`（第 3 版）
 

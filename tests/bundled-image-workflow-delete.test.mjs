@@ -21,7 +21,7 @@ async function pluginRuntime(root, tag) {
   const { apply } = await import(pathToFileURL(path.join(pluginRoot, 'lib', 'index.js')).href + `?runtime=${tag}`)
   apply(ctx)
   return {
-    close() { for (const dispose of disposers.splice(0).reverse()) dispose() },
+    close() { return Promise.all(disposers.splice(0).reverse().map(dispose => dispose())) },
     request(route, body, method = 'POST') {
       return new Promise((resolve, reject) => {
         const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
@@ -71,7 +71,7 @@ async function realRouteFixture(t) {
   globalThis.fetch = async () => new Response('{}', { status: 200 })
   const run = await pluginRuntime(root, 'first')
   t.after(async () => {
-    run.close()
+    await run.close()
     globalThis.fetch = originalFetch
     assert.ok(path.resolve(root).startsWith(path.resolve(tmpdir())))
     await rm(root, { recursive: true, force: true })
@@ -135,7 +135,7 @@ test('实际 POST /workflow 删除文件；reload 和全新 runtime state 都不
   assert.equal(rescanned.status, 200, rescanned.body.error)
   assert.ok(!rescanned.body.state.workflows.some(item => item.id === 'remove-me'))
 
-  f.run.close()
+  await f.run.close()
   const restarted = await pluginRuntime(f.root, 'restart')
   t.after(() => restarted.close())
   const afterRestart = await restarted.request('state', undefined, 'GET')

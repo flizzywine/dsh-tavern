@@ -35,6 +35,12 @@ async function saveReferenceDefinitions(runtime) {
   return { characterImage, outfitImage, definitions }
 }
 
+// Both uploads carry the same bytes, so the store keeps them as one file (named by its sha256).
+// Removing that file twice at once lets the second rm find it already gone (ENOENT).
+async function removeStoredReferences(fixture, images) {
+  for (const id of new Set(images.map(image => image.id))) await rm(join(fixture.pluginRoot, 'reference-images', id))
+}
+
 function atlasFetch(calls) {
   return async (url, init = {}) => {
     const parsed = new URL(url)
@@ -51,7 +57,7 @@ test('saved character and outfit references are optional for default and explici
   const runtime = await fixture.start()
   const { characterImage, outfitImage } = await saveReferenceDefinitions(runtime)
   // If a text job tries to load either saved reference, the real store read fails.
-  await Promise.all([characterImage, outfitImage].map(image => rm(join(fixture.pluginRoot, 'reference-images', image.id))))
+  await removeStoredReferences(fixture, [characterImage, outfitImage])
   const calls = []
   await withFetch(t, atlasFetch(calls))
 
@@ -131,7 +137,7 @@ test('unsupported NovelAI reference capability does not block text jobs under a 
   })
   const runtime = await fixture.start()
   const { characterImage, outfitImage } = await saveReferenceDefinitions(runtime)
-  await Promise.all([characterImage, outfitImage].map(image => rm(join(fixture.pluginRoot, 'reference-images', image.id))))
+  await removeStoredReferences(fixture, [characterImage, outfitImage])
   const calls = []
   await withFetch(t, async (url, init = {}) => {
     calls.push({ url: String(url), init })
@@ -232,7 +238,7 @@ test('auto mode uses references when the picture has them and draws the rest as 
   assert.equal((await runtime.terminal(redraw.body.jobId)).generationMode, 'text')
   assert.equal(JSON.stringify(calls.map(call => call.init.body ?? '')).includes(characterImage.id), false)
 
-  runtime.close()
+  await runtime.close()
   const restarted = await fixture.start({ generationMode: 'text' })
   const restored = (await restarted.request('job-detail?id=' + portrait.body.id)).body.job
   assert.deepEqual([restored.generationMode, restored.requestedGenerationMode, restored.generationModeReason], ['reference', 'auto', 'references'])

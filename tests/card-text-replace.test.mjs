@@ -21,7 +21,7 @@ test('替换工具保存后报告剩余处数与校验，处数不符时不写�
     chatForSession: async () => ({ mode: 'card', cardPath: 'cards/甲.json' }),
     checkCard: async () => ({ valid: true, errors: [], warnings: [] }),
     readCardWorkspace: async () => structuredClone(current),
-    restoreCurrentCard: async () => {}, str: value => value == null ? '' : String(value),
+    str: value => value == null ? '' : String(value),
     tools: { register: tool => tools.set(tool.name, tool) },
     turnOrchestrator: { saveChanges: async input => { saves.push(input); Object.assign(current.raw.data, input.fields); for (const op of input.rawOperations) current.raw.data.extensions.regex_scripts[0].replaceString = op.value; return { saved: true } } },
     worldBooks: { update: async (source, request) => { saves.push({ source, request }); Object.assign(current.raw.data.character_book.entries[0], { comment: request.operations[0].patch.comment, keys: request.operations[0].patch.primaryKeys, content: request.operations[0].patch.content }) } }

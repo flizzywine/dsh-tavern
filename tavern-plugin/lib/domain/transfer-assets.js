@@ -36,7 +36,7 @@ function relativePathOf(value) {
 function entryCount(manifest) {
   const counts = new Map()
   for (const asset of manifest.assets || []) counts.set(asset.kind, (counts.get(asset.kind) || 0) + 1)
-  const labels = { backgrounds: '背景', music: '音乐', sfx: '音效', ambience: '环境音', props: '物品', entrances: '入场', skins: '皮肤' }
+  const labels = { backgrounds: '背景', music: '音乐', sfx: '音效', ambience: '环境音', props: '物品', other: '其他', entrances: '入场', skins: '皮肤' }
   return [...counts.entries()].map(([kind, count]) => (labels[kind] || kind) + ' ' + count).join(' · ')
 }
 
