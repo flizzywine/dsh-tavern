@@ -107,7 +107,10 @@ test('installer-download fetches raw.githubusercontent.com from runtime-archive-
   assert.match(downloadSource, /raw\.githubusercontent\.com\/\$\{REPOSITORY\}\/runtime-archive-main\//)
   const result = await runInstaller(t, `
     globalThis.fetch = async url => {
-      if (String(url).endsWith('install.sh') || String(url).endsWith('install.ps1')) {
+      if (String(url).endsWith('install.ps1')) {
+        return new Response('\\uFEFF# DSH_TAVERN_INSTALL_INACTIVE\\nWrite-Output "DSH_STATUS installing"\\n[Console]::Error.WriteLine("FATAL: EACCES permission denied on /app/node_modules")\\nexit 42\\n', { status: 200 })
+      }
+      if (String(url).endsWith('install.sh')) {
         return new Response('\\uFEFF#!/bin/sh\\n# DSH_TAVERN_INSTALL_INACTIVE\\necho "DSH_STATUS installing"\\necho "FATAL: EACCES permission denied on /app/node_modules" >&2\\nexit 42\\n', { status: 200 })
       }
       return new Response('', { status: 404 })
