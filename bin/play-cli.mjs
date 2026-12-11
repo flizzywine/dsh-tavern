@@ -378,23 +378,75 @@ export function resolvePresetArg(presets, query) {
   throw new Error(`未找到预设：${normalized}`)
 }
 
+export function assertNoStyleReferenceConflict(hasStyleRef, hasStyleRefFile, scopeLabel = '') {
+  if (hasStyleRef && hasStyleRefFile) {
+    const prefix = scopeLabel ? `${scopeLabel} ` : ''
+    throw new Error(`${prefix}不能同时指定 styleReference（--style-reference）与 styleReferenceFile（--style-reference-file）：styleReference 引用库内资源走召回选段，styleReferenceFile 引用本地文件整段注入，请二选一`)
+  }
+}
+
+function formatResourceCandidates(items, limit = 10) {
+  const paths = items.map(item => item.path)
+  if (paths.length === 0) return '（当前库中无可用资源）'
+  if (paths.length <= limit) return paths.join('、')
+  return `${paths.slice(0, limit).join('、')} 等共 ${paths.length} 项`
+}
+
+function matchStyleReferenceInPool(pool, needle) {
+  const byBase = pool.filter(item => item.base === needle)
+  const byStem = pool.filter(item => item.hasExt && item.stem === needle)
+  const combined = []
+  const seen = new Set()
+  for (const item of [...byBase, ...byStem]) {
+    if (!seen.has(item.path)) {
+      seen.add(item.path)
+      combined.push(item)
+    }
+  }
+  if (combined.length > 0) return combined
+  return pool.filter(item => item.title && item.title === needle)
+}
+
 export function resolveScriptArg(resources, query) {
   const normalized = normalizePresetArg(query)
   if (normalized === undefined || normalized === '') return normalized
-  const list = Array.isArray(resources) ? resources : []
-  const withPrefix = normalized.startsWith('materials/') ? normalized : `materials/${normalized}`
-  const byPath = list.find(r => r?.path === normalized || r?.path === withPrefix)
-  if (byPath) return byPath.path
-  const byBasename = list.find(r => {
-    const base = path.basename(str(r?.path))
-    const stem = path.basename(str(r?.path), path.extname(str(r?.path)))
-    return base === normalized || stem === normalized
-  })
-  if (byBasename) return byBasename.path
-  const byTitle = list.filter(r => str(r?.title || r?.name).trim() === normalized)
-  if (byTitle.length === 1) return byTitle[0].path
-  if (byTitle.length > 1) throw new Error(`剧本名称「${normalized}」存在多个同名项，请使用文件名`)
-  throw new Error(`未找到剧本/素材：${normalized}`)
+  const needle = normalized.replace(/\\/g, '/')
+  const seen = new Set()
+  const items = []
+  for (const raw of Array.isArray(resources) ? resources : []) {
+    const rawPath = typeof raw === 'string' ? raw : str(raw?.path)
+    const normPath = rawPath.replace(/\\/g, '/').trim()
+    if (!normPath || seen.has(normPath)) continue
+    seen.add(normPath)
+    const base = path.posix.basename(normPath)
+    const ext = path.posix.extname(base)
+    items.push({
+      path: normPath,
+      base,
+      stem: ext ? base.slice(0, -ext.length) : base,
+      hasExt: ext !== '',
+      title: typeof raw === 'object' && raw ? str(raw.title || raw.name).trim() : '',
+    })
+  }
+  if (needle.includes('/')) {
+    const exact = items.filter(item => item.path === needle)
+    if (exact.length === 1) return exact[0].path
+    throw new Error(`未找到文风参考资源「${normalized}」，可用候选项：${formatResourceCandidates(items)}`)
+  }
+  const pools = [
+    items.filter(item => item.path.startsWith('materials/')),
+    items.filter(item => item.path.startsWith('scripts/')),
+    items.filter(item => !item.path.startsWith('materials/') && !item.path.startsWith('scripts/')),
+  ]
+  for (const pool of pools) {
+    if (pool.length === 0) continue
+    const matches = matchStyleReferenceInPool(pool, needle)
+    if (matches.length === 1) return matches[0].path
+    if (matches.length > 1) {
+      throw new Error(`文风参考「${normalized}」存在多个匹配项，请使用完整路径或文件名消除歧义；候选项：${formatResourceCandidates(matches, 20)}`)
+    }
+  }
+  throw new Error(`未找到文风参考资源「${normalized}」，可用候选项：${formatResourceCandidates(items)}`)
 }
 
 export function extractStoryMessages(chat, view = null) {
@@ -864,12 +916,25 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
         createArgs.preset = resolvePresetArg(presetsRes?.presets, normalized)
       }
     }
+    assertNoStyleReferenceConflict(options.styleReference !== undefined, options.styleReferenceFile !== undefined)
     if (options.styleReference !== undefined) {
       const normalized = normalizePresetArg(options.styleReference)
       if (normalized === '') createArgs.styleReference = ''
       else {
         const resourcesRes = await client.rpc('listResources', {})
         createArgs.styleReference = resolveScriptArg(resourcesRes?.resources, normalized)
+      }
+    } else if (options.styleReferenceFile !== undefined) {
+      const fileArg = str(options.styleReferenceFile).trim()
+      if (!fileArg || fileArg === 'none' || fileArg === 'off') createArgs.styleReferenceText = ''
+      else {
+        const { readFile } = await import('node:fs/promises')
+        const abs = path.resolve(fileArg)
+        try {
+          createArgs.styleReferenceText = await readFile(abs, 'utf8')
+        } catch {
+          throw new Error(`未找到文风参考本地文件：${fileArg}（已查找：${abs}）`)
+        }
       }
     }
     if (options.polishProvider || options.polishModel || options.polishReasoning) {
@@ -936,6 +1001,7 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
   if (options.subcommand === 'run') {
     const configPath = options.positionals[0]
     if (!configPath) throw new Error('请提供测试配置文件路径：dsh-tavern play run <scenario.yaml|json> [--check] [--out <report.json>] [--json]')
+    assertNoStyleReferenceConflict(options.styleReference !== undefined, options.styleReferenceFile !== undefined)
     const { runPlayScenario } = await import('./play-runner.mjs')
     const report = await runPlayScenario(configPath, {
       client,
@@ -1018,12 +1084,25 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
         patch.preset = resolvePresetArg(presetsRes?.presets, normalized)
       }
     }
+    assertNoStyleReferenceConflict(options.styleReference !== undefined, options.styleReferenceFile !== undefined)
     if (options.styleReference !== undefined) {
       const normalized = normalizePresetArg(options.styleReference)
       if (normalized === '') patch.styleReference = ''
       else {
         const resourcesRes = await client.rpc('listResources', {})
         patch.styleReference = resolveScriptArg(resourcesRes?.resources, normalized)
+      }
+    } else if (options.styleReferenceFile !== undefined) {
+      const fileArg = str(options.styleReferenceFile).trim()
+      if (!fileArg || fileArg === 'none' || fileArg === 'off') patch.styleReferenceText = ''
+      else {
+        const { readFile } = await import('node:fs/promises')
+        const abs = path.resolve(fileArg)
+        try {
+          patch.styleReferenceText = await readFile(abs, 'utf8')
+        } catch {
+          throw new Error(`未找到文风参考本地文件：${fileArg}（已查找：${abs}）`)
+        }
       }
     }
     if (options.polishProvider || options.polishModel || options.polishReasoning) {
@@ -1354,6 +1433,8 @@ function formatScenarioReportText(report) {
   const lines = [
     `测试场景: ${report.name || report.file}`,
     `配置路径: ${report.file}`,
+    ...(report.styleReference ? [`文风参考: ${report.styleReference}（选段）`] : []),
+    ...(report.styleReferenceFile ? [`文风参考文件: ${report.styleReferenceFile}（整段）`] : []),
     ...(report.sessionId ? [`sessionId: ${report.sessionId}`] : []),
     `状态: ${report.checkOnly ? (report.passed ? '检查通过' : '检查失败') : (report.passed ? '通过' : '失败')}（${report.summary.passed}/${report.summary.total} 步，耗时 ${report.durationMs}ms）`,
   ]

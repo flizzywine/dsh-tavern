@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { polishSegments } from '../tavern-plugin/lib/domain/polish-records.js'
 import { normalizeStyleReferenceInjection } from '../tavern-plugin/lib/domain/style-reference-recall.js'
 import {
+  assertNoStyleReferenceConflict,
   extractStoryMessages,
   latestAssistantSignature,
   normalizePresetArg,
@@ -409,6 +410,27 @@ async function callPolishWithTimeout(client, payload, timeoutMs) {
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+export async function loadStyleReferenceFromFile(fileQuery, baseDir = '') {
+  if (fileQuery === undefined) return undefined
+  if (fileQuery === null) return { path: null, text: null }
+  const trimmed = str(fileQuery).trim()
+  if (!trimmed || trimmed === 'none' || trimmed === 'off') return { path: '', text: '' }
+  const candidates = path.isAbsolute(trimmed)
+    ? [trimmed]
+    : [
+        ...(baseDir ? [path.resolve(baseDir, trimmed)] : []),
+        path.resolve(trimmed),
+        path.resolve('testsets', trimmed),
+      ]
+  for (const candidate of new Set(candidates)) {
+    const info = await stat(candidate).catch(() => null)
+    if (info && info.isFile()) {
+      return { path: candidate, text: await readFile(candidate, 'utf8') }
+    }
+  }
+  throw new Error(`未找到文风参考本地文件：${trimmed}（已查找：${[...new Set(candidates)].join(', ')}）`)
 }
 
 function escapeHtml(value) {
@@ -829,21 +851,24 @@ export async function runPlayScenario(configPath, options = {}) {
     ? resolveOptionalPreset(overridePreset)
     : (Object.hasOwn(scenario, 'preset') ? resolveOptionalPreset(scenario.preset) : undefined)
 
+  assertNoStyleReferenceConflict(overrideStyleReference !== undefined, overrideStyleReferenceFile !== undefined, '命令行参数')
+  assertNoStyleReferenceConflict(Object.hasOwn(scenario, 'styleReference'), Object.hasOwn(scenario, 'styleReferenceFile'), '顶层配置')
+
   let baseStyleReference = undefined
   let baseStyleReferenceText = undefined
   let baseStyleReferenceFile = ''
-  if (overrideStyleReferenceFile !== undefined) {
-    const loaded = await loadStyleReferenceFromFile(overrideStyleReferenceFile, process.cwd())
-    baseStyleReferenceText = loaded.text
-    baseStyleReferenceFile = loaded.path || ''
-  } else if (overrideStyleReference !== undefined) {
+  if (overrideStyleReference !== undefined) {
     baseStyleReference = resolveOptionalStyleRef(overrideStyleReference)
-  } else if (Object.hasOwn(scenario, 'styleReferenceFile')) {
-    const loaded = await loadStyleReferenceFromFile(scenario.styleReferenceFile, scenarioDir)
+  } else if (overrideStyleReferenceFile !== undefined) {
+    const loaded = await loadStyleReferenceFromFile(overrideStyleReferenceFile, process.cwd())
     baseStyleReferenceText = loaded.text
     baseStyleReferenceFile = loaded.path || ''
   } else if (Object.hasOwn(scenario, 'styleReference')) {
     baseStyleReference = resolveOptionalStyleRef(scenario.styleReference)
+  } else if (Object.hasOwn(scenario, 'styleReferenceFile')) {
+    const loaded = await loadStyleReferenceFromFile(scenario.styleReferenceFile, scenarioDir)
+    baseStyleReferenceText = loaded.text
+    baseStyleReferenceFile = loaded.path || ''
   }
 
   const baseStyleReferenceInjection = overrideStyleReferenceInjection !== undefined
@@ -894,7 +919,7 @@ export async function runPlayScenario(configPath, options = {}) {
     baseSystemAppend = scenario.systemAppend === null ? null : str(scenario.systemAppend)
   }
 
-  // Pre-check all card, preset, styleReference, polish, and systemAppendFile references
+  // Pre-check all card, preset, styleReference, styleReferenceFile, polish, and systemAppendFile references
   const resolvedCards = new Map()
   const resolvedStepPresets = new Map()
   const resolvedStepStyleRefs = new Map()
@@ -908,10 +933,15 @@ export async function runPlayScenario(configPath, options = {}) {
     if (Object.hasOwn(step, 'preset')) {
       resolvedStepPresets.set(i, resolveOptionalPreset(step.preset))
     }
-    if (Object.hasOwn(step, 'styleReferenceFile')) {
-      resolvedStepStyleFiles.set(i, await loadStyleReferenceFromFile(step.styleReferenceFile, scenarioDir))
-    } else if (Object.hasOwn(step, 'styleReference')) {
+    assertNoStyleReferenceConflict(
+      Object.hasOwn(step, 'styleReference'),
+      Object.hasOwn(step, 'styleReferenceFile'),
+      `第 ${i + 1} 步`,
+    )
+    if (Object.hasOwn(step, 'styleReference')) {
       resolvedStepStyleRefs.set(i, resolveOptionalStyleRef(step.styleReference))
+    } else if (Object.hasOwn(step, 'styleReferenceFile')) {
+      resolvedStepStyleFiles.set(i, await loadStyleReferenceFromFile(step.styleReferenceFile, scenarioDir))
     }
     if (Object.hasOwn(step, 'styleReferenceInjection')) {
       resolvedStepStyleInjections.set(i, validateStyleReferenceInjection(step.styleReferenceInjection, `第 ${i + 1} 步`))
@@ -1003,9 +1033,10 @@ export async function runPlayScenario(configPath, options = {}) {
           : baseBgModel
         const strictMvu = Boolean(overrideStrictMvu || step.strictMvu || scenario.strictMvu)
         const stepPreset = resolvedStepPresets.has(i) ? resolvedStepPresets.get(i) : basePreset
-        const stepStyleRef = resolvedStepStyleRefs.has(i) ? resolvedStepStyleRefs.get(i) : baseStyleReference
-        const stepStyleFile = resolvedStepStyleFiles.has(i) ? resolvedStepStyleFiles.get(i) : undefined
-        const stepStyleText = stepStyleFile !== undefined ? stepStyleFile.text : (resolvedStepStyleRefs.has(i) ? undefined : baseStyleReferenceText)
+        const hasStepStyleRef = resolvedStepStyleRefs.has(i)
+        const hasStepStyleRefFile = resolvedStepStyleFiles.has(i)
+        const stepStyleRef = hasStepStyleRef ? resolvedStepStyleRefs.get(i) : (!hasStepStyleRefFile ? baseStyleReference : undefined)
+        const stepStyleText = hasStepStyleRefFile ? resolvedStepStyleFiles.get(i).text : (!hasStepStyleRef ? baseStyleReferenceText : undefined)
         const stepStyleInjection = resolvedStepStyleInjections.has(i) ? resolvedStepStyleInjections.get(i) : baseStyleReferenceInjection
         const stepSystemAppend = resolvedStepSystemAppends.has(i) ? resolvedStepSystemAppends.get(i).text : baseSystemAppend
         const createArgs = {

@@ -247,6 +247,7 @@ export function createGameplayApi(deps) {
           else val = nextInjection ? { injection: nextInjection } : null
         }
         nextOwner.styleReference = val
+        delete nextOwner.styleReferenceText
         ownerChanged = true
         deps.setStyleReference?.(args.sessionId, val)
       }

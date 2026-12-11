@@ -112,7 +112,8 @@ model:
   model: deepseek-flash
   reasoningEffort: low          # off / low / medium / high
 preset: 第一人称预设.json        # 可选：文件名/名称/路径，或 none 禁用
-styleReferenceFile: style.txt   # 可选：本地文风参考文件（按同目录/当前目录/testsets/查找，或 none 禁用；也可改用 styleReference 引用剧本库）
+styleReference: 母欲的衍生       # 可选：库内资源（完整路径 materials/xxx.txt、文件名或无扩展名书名；走召回选段；none 禁用；与 styleReferenceFile 互斥）
+# styleReferenceFile: style.txt  # 可选：本地文风样本文件（整段注入；与 styleReference 不能同层并用）
 styleReferenceInjection: after  # 可选：会话级注入位置 after（默认，与正式功能一致）/ before / last
 polish:                         # 可选：none | auto | { mode, model, guidance, guidanceFile, timeoutMs }
   mode: auto

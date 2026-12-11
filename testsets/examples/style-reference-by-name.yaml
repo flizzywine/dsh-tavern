@@ -1,0 +1,20 @@
+# 按库内书名直接选用已导入的文风参考（无需复制文件，按轮走 recall 选段）
+# 检查：dsh-tavern play run testsets/examples/style-reference-by-name.yaml --check
+name: 按书名选用文风参考
+model:
+  provider: deepseek-official
+  model: deepseek-v4-flash
+  reasoningEffort: low
+styleReference: 母欲的衍生
+timeoutMs: 300000
+steps:
+  - action: play
+    sourceCard: avra-complete.json
+  - action: say
+    input: 我推开木门走进酒馆，在吧台前坐下，打量着昏黄灯光下的阿芙拉。
+    expect:
+      minChars: 30
+      hasForegroundError: false
+  - action: trace
+    scope: fg
+    includeRequests: true

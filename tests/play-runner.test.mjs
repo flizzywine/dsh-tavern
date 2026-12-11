@@ -577,6 +577,210 @@ test('polish failure and timeout pass through with reasons, and multi-turn updat
   }
 })
 
+test('resolveScriptArg supports full path, filename, stem, materials>scripts priority, ambiguity, and missing errors', () => {
+  const resources = [
+    { path: 'materials/母欲的衍生.txt', title: '母欲的衍生.txt' },
+    { path: 'scripts/card-a/母欲的衍生.txt', title: '母欲的衍生.txt' },
+    { path: 'scripts/card-a/仅剧本.txt', title: '仅剧本.txt' },
+    { path: 'materials/双扩展.txt', title: '双扩展.txt' },
+    { path: 'materials/双扩展.md', title: '双扩展.md' },
+    { path: 'materials/无后缀与有后缀', title: '无后缀与有后缀' },
+    { path: 'materials/无后缀与有后缀.txt', title: '无后缀与有后缀.txt' },
+    { path: 'materials/叠后缀.txt', title: '叠后缀.txt' },
+    { path: 'materials/叠后缀.txt.md', title: '叠后缀.txt.md' },
+    { path: 'materials/a/同名.txt', title: '同名.txt' },
+    { path: 'materials/b/同名.txt', title: '同名.txt' },
+  ]
+
+  // Three formats: full path, filename, stem without extension; materials preferred over scripts
+  assert.equal(resolveScriptArg(resources, 'materials/母欲的衍生.txt'), 'materials/母欲的衍生.txt')
+  assert.equal(resolveScriptArg(resources, '母欲的衍生.txt'), 'materials/母欲的衍生.txt')
+  assert.equal(resolveScriptArg(resources, '母欲的衍生'), 'materials/母欲的衍生.txt')
+
+  // Slash path matches directly (including scripts/)
+  assert.equal(resolveScriptArg(resources, 'scripts/card-a/母欲的衍生.txt'), 'scripts/card-a/母欲的衍生.txt')
+
+  // Fallback to scripts when not in materials
+  assert.equal(resolveScriptArg(resources, '仅剧本'), 'scripts/card-a/仅剧本.txt')
+  assert.equal(resolveScriptArg(resources, '仅剧本.txt'), 'scripts/card-a/仅剧本.txt')
+
+  // Disambiguating by filename when two extensions share a stem
+  assert.equal(resolveScriptArg(resources, '双扩展.txt'), 'materials/双扩展.txt')
+  assert.equal(resolveScriptArg(resources, '双扩展.md'), 'materials/双扩展.md')
+
+  // Ambiguity: different extensions with same stem
+  assert.throws(
+    () => resolveScriptArg(resources, '双扩展'),
+    err => /歧义|多个匹配/.test(err.message) && err.message.includes('materials/双扩展.txt') && err.message.includes('materials/双扩展.md'),
+  )
+
+  // Ambiguity: extensionless filename + with-extension filename matching simultaneously
+  assert.throws(
+    () => resolveScriptArg(resources, '无后缀与有后缀'),
+    err => /歧义|多个匹配/.test(err.message) && err.message.includes('materials/无后缀与有后缀') && err.message.includes('materials/无后缀与有后缀.txt'),
+  )
+  assert.throws(
+    () => resolveScriptArg(resources, '叠后缀.txt'),
+    err => /歧义|多个匹配/.test(err.message) && err.message.includes('materials/叠后缀.txt') && err.message.includes('materials/叠后缀.txt.md'),
+  )
+
+  // Ambiguity: multiple same-name files in subdirectories
+  assert.throws(
+    () => resolveScriptArg(resources, '同名.txt'),
+    err => /歧义|多个匹配/.test(err.message) && err.message.includes('materials/a/同名.txt') && err.message.includes('materials/b/同名.txt'),
+  )
+
+  // Missing resource (both bare name and slash path) lists available candidates
+  assert.throws(
+    () => resolveScriptArg(resources, '不存在的书'),
+    err => /未找到/.test(err.message) && err.message.includes('materials/母欲的衍生.txt'),
+  )
+  assert.throws(
+    () => resolveScriptArg(resources, 'materials/不存在.txt'),
+    err => /未找到/.test(err.message) && err.message.includes('materials/母欲的衍生.txt'),
+  )
+})
+
+test('styleReference and styleReferenceFile validation, --check rejection, conflicts, and cross-level override', async () => {
+  const resources = [
+    { path: 'materials/母欲的衍生.txt', title: '母欲的衍生.txt' },
+    { path: 'materials/歧义书.txt', title: '歧义书.txt' },
+    { path: 'materials/歧义书.md', title: '歧义书.md' },
+  ]
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'dsh-play-styleref-'))
+  try {
+    const localStyleFile = path.join(tmpDir, 'local-style.txt')
+    await writeFile(localStyleFile, '整段本地文风样本内容。', 'utf8')
+    assert.equal((await loadStyleReferenceFromFile('local-style.txt', tmpDir)).text, '整段本地文风样本内容。')
+
+    let capturedCreate = null
+    const fakeClient = {
+      rpc: async (method, payload) => {
+        if (method === 'gameplay.cards') return { cards: [{ path: 'cards/avra-complete.json', name: '阿芙拉' }] }
+        if (method === 'listPresets') return { presets: [] }
+        if (method === 'listResources') return { resources }
+        if (method === 'gameplay.create') {
+          capturedCreate = payload
+          return { sessionId: 'test-00000000-0000-0000-0000-000000000055', chat: { id: 'c55', mode: 'story', messages: [] }, model: payload.model }
+        }
+        if (method === 'gameplay.state') return { chat: { id: 'c55', mode: 'story', messages: [] }, activity: { busy: false }, running: false }
+        if (method === 'gameplay.native') return { events: [] }
+        if (method === 'gameplay.requests') return { requests: [] }
+        if (method === 'getBackgroundRuns') return { runs: [] }
+        throw new Error('Unexpected RPC: ' + method)
+      },
+    }
+
+    // 1. Example YAML using book name passes --check and resolves to materials/母欲的衍生.txt
+    const byNameFile = path.join(tmpDir, 'style-reference-by-name.yaml')
+    await writeFile(byNameFile, [
+      'name: 按书名引用文风参考',
+      'model: { provider: p, model: m }',
+      'styleReference: 母欲的衍生',
+      'steps: [{ action: play, sourceCard: avra-complete.json }]',
+    ].join('\n'), 'utf8')
+    const exampleCheck = await runPlayScenario(byNameFile, {
+      client: fakeClient,
+      checkOnly: true,
+    })
+    assert.equal(exampleCheck.passed, true)
+    assert.equal(exampleCheck.styleReference, 'materials/母欲的衍生.txt')
+
+    // 2. --check rejects ambiguous styleReference before running
+    const ambigFile = path.join(tmpDir, 'ambig.yaml')
+    await writeFile(ambigFile, [
+      'name: 歧义检查',
+      'model: { provider: p, model: m }',
+      'styleReference: 歧义书',
+      'steps: [{ action: play, sourceCard: avra-complete.json }]',
+    ].join('\n'), 'utf8')
+    await assert.rejects(
+      () => runPlayScenario(ambigFile, { client: fakeClient, checkOnly: true }),
+      err => /歧义|多个匹配/.test(err.message) && err.message.includes('materials/歧义书.txt') && err.message.includes('materials/歧义书.md'),
+    )
+
+    // 3. --check rejects missing styleReference before running
+    const missingFile = path.join(tmpDir, 'missing.yaml')
+    await writeFile(missingFile, [
+      'name: 缺失检查',
+      'model: { provider: p, model: m }',
+      'styleReference: 根本没有这本书',
+      'steps: [{ action: play, sourceCard: avra-complete.json }]',
+    ].join('\n'), 'utf8')
+    await assert.rejects(
+      () => runPlayScenario(missingFile, { client: fakeClient, checkOnly: true }),
+      /未找到文风参考资源/,
+    )
+
+    // 4. --check rejects top-level styleReference + styleReferenceFile conflict
+    const topConflictFile = path.join(tmpDir, 'top-conflict.yaml')
+    await writeFile(topConflictFile, [
+      'name: 顶层冲突',
+      'model: { provider: p, model: m }',
+      'styleReference: 母欲的衍生',
+      'styleReferenceFile: local-style.txt',
+      'steps: [{ action: play, sourceCard: avra-complete.json }]',
+    ].join('\n'), 'utf8')
+    await assert.rejects(
+      () => runPlayScenario(topConflictFile, { client: fakeClient, checkOnly: true }),
+      /不能同时指定 styleReference/,
+    )
+
+    // 5. --check rejects step-level styleReference + styleReferenceFile conflict
+    const stepConflictFile = path.join(tmpDir, 'step-conflict.yaml')
+    await writeFile(stepConflictFile, [
+      'name: 步骤冲突',
+      'model: { provider: p, model: m }',
+      'steps:',
+      '  - action: play',
+      '    sourceCard: avra-complete.json',
+      '    styleReference: 母欲的衍生',
+      '    styleReferenceFile: local-style.txt',
+    ].join('\n'), 'utf8')
+    await assert.rejects(
+      () => runPlayScenario(stepConflictFile, { client: fakeClient, checkOnly: true }),
+      /第 1 步 不能同时指定 styleReference/,
+    )
+
+    // 6. CLI flags --style-reference and --style-reference-file together fail
+    const cleanFile = path.join(tmpDir, 'clean.yaml')
+    await writeFile(cleanFile, [
+      'name: 本地文风测试',
+      'model: { provider: p, model: m }',
+      'styleReferenceFile: local-style.txt',
+      'steps: [{ action: play, sourceCard: avra-complete.json }]',
+    ].join('\n'), 'utf8')
+    await assert.rejects(
+      () => runPlayCommand(['run', cleanFile, '--check', '--style-reference', '母欲的衍生', '--style-reference-file', localStyleFile], { client: fakeClient }),
+      /不能同时指定 styleReference/,
+    )
+
+    // 7. styleReferenceFile injects full text via styleReferenceText
+    capturedCreate = null
+    const fileReport = await runPlayScenario(cleanFile, { client: fakeClient, noHtml: true })
+    assert.equal(fileReport.passed, true)
+    assert.equal(fileReport.styleReference, null)
+    assert.equal(fileReport.styleReferenceFile, localStyleFile)
+    assert.equal(capturedCreate.styleReference, undefined)
+    assert.equal(capturedCreate.styleReferenceText, '整段本地文风样本内容。')
+
+    // 8. CLI --style-reference overrides YAML styleReferenceFile cleanly without conflict
+    capturedCreate = null
+    const overrideReport = await runPlayScenario(cleanFile, {
+      client: fakeClient,
+      overrideStyleReference: '母欲的衍生',
+      noHtml: true,
+    })
+    assert.equal(overrideReport.passed, true)
+    assert.equal(overrideReport.styleReference, 'materials/母欲的衍生.txt')
+    assert.equal(overrideReport.styleReferenceFile, null)
+    assert.equal(capturedCreate.styleReference, 'materials/母欲的衍生.txt')
+    assert.equal(capturedCreate.styleReferenceText, undefined)
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
 test('renderScenarioReportHtml omits polish UI and script for legacy reports without polish', () => {
   const html = renderScenarioReportHtml({
     name: '旧案例',
