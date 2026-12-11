@@ -4,6 +4,8 @@
 
 浏览器侧的代码运行在 DSH 页面里，使用 DSH 提供的 `react`。插件的 `render` 函数返回 React 元素；出错时只影响这个元素，正文其余部分照常显示。
 
+新增界面不必为读局面或取素材更换入口。要查各入口的 `capabilities`、新旧返回值区别和两个可运行示例，用 `tavern_read_skill_reference` 读取 `stage` 技能的 `references/page-contract.md`，看「按界面取用能力」。普通侧栏不会继承同一插件在舞台上的权限；旧的 `render`、`stage.hud` 与卡页接口继续可用。
+
 ## `registerGameModeView({ name, render, presentation?, lobby? })`
 
 为宿主侧 `gameMode` 注册玩法界面，两端插件归属和 `name` 必须一致。注册随插件卸载撤销。
