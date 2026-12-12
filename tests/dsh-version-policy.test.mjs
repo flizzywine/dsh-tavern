@@ -12,8 +12,8 @@ const unix = await readFile(new URL('../install.sh', import.meta.url), 'utf8')
 
 test('宿主按支持范围放行，范围外拦截；CLI 独立运行时仍精确匹配', () => {
   for (const host of ['desktop', 'android']) {
-    for (const version of [minDshVersion, adaptedDshVersion, '0.2.1-rc.3', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
-    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
+    for (const version of [minDshVersion, '0.2.2-rc.5', '0.2.1-rc.3', '0.2.2']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.9.0'), version)
+    for (const version of ['0.2.3-alpha.4', '0.3.0-alpha.1', adaptedDshVersion, '0.3.0']) assert.doesNotThrow(() => assertCompatibleDshVersion(version, host, '24.22.3'), version)
     for (const version of ['0.1.5-rc.2', '0.4.0-rc.1', '0.4.0', '99.0.0']) {
       assert.throws(() => assertCompatibleDshVersion(version, host), error => {
         assert.match(error.message, version.startsWith('0.1.') ? /已停止安装，现有酒馆、存档和宿主都没有改动[^]*要用这个版本[^]*改装稳定版/ : /不在支持范围内；已停止安装/)
@@ -137,8 +137,8 @@ test('宿主没有补丁要改的字号代码时跳过（返回 null），不让
 })
 
 
-test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
-  const hosts = { desktop: minDshVersion, next: '0.2.2-rc.1', android: '0.2.1-rc.5', cli: adaptedDshVersion }
+test('旧宿主保留 Node 24.9 下限，新宿主和独立 CLI 按对应版本线检查', () => {
+  const hosts = { desktop: minDshVersion, next: '0.2.2-rc.1', android: '0.2.1-rc.5' }
   for (const [host, dsh] of Object.entries(hosts)) {
     for (const node of ['22.22.2', '24.8.9']) {
       assert.throws(() => assertCompatibleDshVersion(dsh, host, node), /需要 Node.js 24\.9\.0[^]*当前宿主 Node.js/)
@@ -147,20 +147,21 @@ test('所有酒馆宿主统一要求 Node 24.9 或更新版本', () => {
       assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node))
     }
   }
-  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3', '0.3.0-alpha.1', '0.3.0']) {
+  for (const dsh of ['0.2.3-alpha.1', '0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3', '0.3.0-alpha.1', adaptedDshVersion, '0.3.0']) {
+    const host = dsh === adaptedDshVersion ? 'cli' : 'desktop'
     assert.equal(minimumNodeVersion(dsh), '24.22.3')
     for (const node of ['22.22.2', '24.9.0', '24.21.0', '24.22.2', '25.0.0', '25.9.0', '26.0.0', '26.13.0']) {
       assert.throws(
-        () => assertCompatibleDshVersion(dsh, 'desktop', node),
+        () => assertCompatibleDshVersion(dsh, host, node),
         /需要 Node\.js 24\.22\.3 ≤ 版本 < 25\.0\.0 或 ≥ 26\.13\.1（\^24\.22\.3 \|\| >=26\.13\.1）[^]*当前宿主 Node\.js/,
         `${dsh} must reject Node ${node}`,
       )
     }
     for (const node of ['24.22.3', '24.99.0', '26.13.1', '26.99.0', '27.0.0']) {
-      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, 'desktop', node), `${dsh} must allow Node ${node}`)
+      assert.doesNotThrow(() => assertCompatibleDshVersion(dsh, host, node), `${dsh} must allow Node ${node}`)
     }
   }
-  assert.throws(() => assertCompatibleNodeVersion(adaptedDshVersion, '22.18.0'), /24\.9\.0/)
+  assert.throws(() => assertCompatibleNodeVersion(adaptedDshVersion, '22.18.0'), /24\.22\.3/)
   assert.throws(() => assertCompatibleNodeVersion('0.2.2-rc.1', ''), /当前宿主 Node.js 未知/)
 })
 

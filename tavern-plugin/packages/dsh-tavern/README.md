@@ -136,7 +136,7 @@
 
 ### 桌面版（Windows / macOS）
 
-先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **0.2.2-rc.5 或更新的 0.2.x** DSH 内核，宿主自带的 Node.js 须为 **24.9 或更新版本**。然后在下方 **任选一种** 安装方式。
+先安装官方 [DeepSeek Harness](https://deepseek.com/harness/)，打开并完成初始设置。推荐使用 **DSH 0.3.0-rc.1**，该版本需要宿主自带 Node.js **24.22.3 至 24.x 最新版，或 26.13.1 及以上**。然后在下方 **任选一种** 安装方式。
 
 #### 方式一：手动安装（在 DSH 界面操作）
 
@@ -167,7 +167,7 @@ curl -fsSL 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-ma
 
 ### DSH NEXT（Windows / macOS）
 
-先打开 DSH NEXT 完成初始设置。推荐使用内核为 **0.2.2-rc.5 或更新的 0.2.x**、宿主自带 Node.js **24.9 或更新版本**的版本。酒馆安装在独立的 `tavern` Profile 中，NEXT 使用自己的 Profile 切换功能。
+先打开 DSH NEXT 完成初始设置。推荐选择内置 **DSH 0.3.0-rc.1** 的版本，Node.js 要求与上方桌面版相同。酒馆安装在独立的 `tavern` Profile 中，NEXT 使用自己的 Profile 切换功能。
 
 如果 NEXT 和官方桌面共用同一个 `DSH_HOME`，且官方桌面当前在酒馆中，请先在官方桌面的 **设置 → 酒馆启动器** 切回原版 DSH，再退出官方桌面。这样会恢复真实的 `profiles/desktop` 目录，NEXT 才能切回原版 Profile。
 
@@ -242,7 +242,7 @@ curl -fsSL https://raw.githubusercontent.com/flizzywine/dsh-tavern/main/scripts/
 
 ### 命令行版（Windows / macOS / Linux，用浏览器玩）
 
-需要 [Node.js 24.9+](https://nodejs.org/) 和 pnpm。自带独立 DSH，默认安装到 `~/.dsh-tavern`，与已有桌面版或全局 DSH 互不影响。
+需要 [Node.js](https://nodejs.org/)（24.x 从 24.22.3 起，或 26.13.1 及以上） 和 pnpm。自带独立 DSH，默认安装到 `~/.dsh-tavern`，与已有桌面版或全局 DSH 互不影响。
 
 Windows（PowerShell）：
 

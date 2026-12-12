@@ -22,7 +22,7 @@ export async function presetSwitch({ page, step, savedChat, inspectRound, output
       }
       await page.locator('[data-dockkit-tab-title]').filter({ hasText: /^本局设置$/ }).filter({ visible: true }).first().click()
       const selector = page.getByRole('button', { name: /^本局预设：/ })
-      const field = page.locator('.dsh-local-field').filter({ has: selector })
+      const field = page.locator('.fork-inline-field').filter({ has: selector })
       const path = key ? `presets/E2E-${key}.json` : ''
       const optionName = key ? `E2E-${key}` : '不使用酒馆预设'
       async function choosePreset() {
@@ -42,7 +42,7 @@ export async function presetSwitch({ page, step, savedChat, inspectRound, output
       } else {
         for (let attempt = 0; attempt < 3; attempt++) {
           await choosePreset()
-          const saved = field.getByRole('status').filter({ hasText: /^已保存$/ })
+          const saved = field.getByRole('button', { name: `本局预设：${optionName}`, exact: true, disabled: false })
           const conflict = field.getByRole('alert').filter({ hasText: '当前游戏已变化，请刷新后重试' })
           await saved.or(conflict).waitFor()
           if (await saved.isVisible()) break
