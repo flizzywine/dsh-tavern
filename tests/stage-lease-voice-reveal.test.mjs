@@ -31,7 +31,6 @@ const fixture=`;(()=>{
       sourceWidgets:{...base.sourceWidgets,figureResolution:{resolveFigureName:(...args)=>base.speaker.resolve(...args)}}};
   };
 })();`
-const seams=[['const host=ctx.get("tavernStageFrontend"),','const host=Object.assign(ctx.get("tavernStageFrontend"),{stageLeases:window.stageLeasesFixture}),']]
 
 async function openStage(browser){
   const page=await browser.newPage({viewport:{width:1280,height:720}}),errors=[]
@@ -42,7 +41,7 @@ async function openStage(browser){
   await page.exposeFunction('hostDirection',()=>({phase:'off',revision:0,generation:0,token:null}))
   await page.exposeFunction('hostProjection',()=>{throw Error('Director is off')})
   await page.exposeFunction('hostLease',()=>{throw Error('No media')})
-  await page.addScriptTag({content:await browserReactScript()+';const React=modules.react,ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};window.stageShellConfig='+JSON.stringify(config)+';'+fixture+mountedStageShell({seams})})
+  await page.addScriptTag({content:await browserReactScript()+';const React=modules.react,ReactDOM={...modules["react-dom"],...modules["react-dom/client"]};window.stageShellConfig='+JSON.stringify(config)+';'+fixture+mountedStageShell()})
   return {page,errors}
 }
 const shown=(page,text)=>page.waitForFunction(text=>document.querySelector('.fork-gal-box .fork-gal-text')?.textContent.includes(text),text)
