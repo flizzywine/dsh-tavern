@@ -214,23 +214,72 @@ function GalBacklog(props) {
         }
         return()=>{active=false;};
     },[props.sessionId,visibleTurns]);
-    // a skin's drawn scroll indicator (art.backlog.scrollbar) reads the list's position;
-    // it is decoration (the list scrolls by wheel, touch and keys as before) and stays hidden without the skin's art.
     const barRef = React.useRef(null);
+    const barDrag = React.useRef(null);
+    const following = React.useRef(true);
+    function keepPlace(box) { following.current = box.scrollTop + box.clientHeight >= box.scrollHeight - 2; }
+    function startBarDrag(event) {
+        const bar = event.currentTarget, thumb = bar.firstElementChild;
+        if (props.leaving || barDrag.current || event.pointerType !== "mouse" || event.button !== 0 || event.target !== thumb) return;
+        const rect = thumb.getBoundingClientRect();
+        if (rect.height <= 0 || rect.height >= bar.getBoundingClientRect().height) return;
+        event.preventDefault(); event.stopPropagation();
+        // Capture on the track, so releasing over a row or button cannot click it.
+        bar.setPointerCapture(event.pointerId);
+        barDrag.current = { bar, id: event.pointerId, y: event.clientY, grip: (event.clientY - rect.top) / rect.height, moved: false, frame: 0 };
+    }
+    function scrollFromBar(drag) {
+        const box = scroller.current, track = drag.bar.getBoundingClientRect();
+        const thumb = drag.bar.firstElementChild.getBoundingClientRect();
+        // Pointer and both rectangles use screen coordinates, including any dock scale.
+        const travel = track.height - thumb.height, room = box.scrollHeight - box.clientHeight;
+        if (travel <= 0 || room <= 0) return;
+        const ratio = (drag.y - track.top - drag.grip * thumb.height) / travel;
+        const top = Math.round(Math.min(1, Math.max(0, ratio)) * room);
+        if (Math.abs(top - box.scrollTop) < 1) return;
+        pendingEnd.current = false;
+        box.scrollTop = top;
+        keepPlace(box);
+    }
+    function moveBarDrag(event) {
+        const drag = barDrag.current;
+        if (!drag || drag.id !== event.pointerId || drag.y === event.clientY) return;
+        drag.y = event.clientY;
+        drag.moved = true;
+        scrollFromBar(drag);
+    }
+    function endBarDrag(event) {
+        const drag = barDrag.current;
+        if (!drag || (event && drag.id !== event.pointerId)) return;
+        barDrag.current = null;
+        if (drag.frame) cancelAnimationFrame(drag.frame);
+        // Up/cancel release capture implicitly; closing or disposing must release it explicitly.
+        if (!event && drag.bar.hasPointerCapture(drag.id)) drag.bar.releasePointerCapture(drag.id);
+    }
+    React.useLayoutEffect(() => () => endBarDrag(), [props.leaving]);
     function readViewport() {
         if(disposed)return;
         const box = scroller.current;
         if (!box) return;
         const top = box.scrollTop, height = box.clientHeight;
         const bar = barRef.current, room = box.scrollHeight - height;
-        if (bar) { bar.style.setProperty("--bl-thumb", String(Math.min(1, height / Math.max(1, box.scrollHeight)))); bar.style.setProperty("--bl-pos", String(room > 0 ? top / room : 1)); }
+        if (bar) {
+            bar.toggleAttribute("data-scrollable", room > 0);
+            bar.style.setProperty("--bl-thumb", String(Math.min(1, height / Math.max(1, box.scrollHeight))));
+            bar.style.setProperty("--bl-pos", String(room > 0 ? top / room : 1));
+        }
+        // Row measurement can change both the scroll range and the thumb size. Reconcile once per frame, outside
+        // the virtual list's measuring pass, so the same point on the thumb stays under a stationary pointer.
+        const drag = barDrag.current;
+        if (drag?.moved && !drag.frame) drag.frame = requestAnimationFrame(() => {
+            drag.frame = 0;
+            scrollFromBar(drag);
+        });
         // Layout corrections, scroll events and ResizeObserver can report the same viewport.
         setViewTop(top); setViewHeight(height);
     }
     // The list follows new rows only while the reader is at the end: where the last scroll left the list (the list opens
     // there), not where content that grew since puts it.
-    const following = React.useRef(true);
-    function keepPlace(box) { following.current = box.scrollTop + box.clientHeight >= box.scrollHeight - 2; }
     // Away from the end, the browser's scroll anchoring keeps what the reader sees in place when anything above it changes
     // size: a row drawn over its estimate in the spacer, a row measured, an earlier turn's rows arriving, a late face or voice
     // control. It moves the list by exactly how far the visible row moved and, unlike a script setting scrollTop, carries a
@@ -511,7 +560,9 @@ function GalBacklog(props) {
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[range.start], overflowAnchor: "none" } }),
                 entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, (globalThis.__dshTavernT?.("stageBacklogView.1bcaeca2") ?? "还没有可以回看的内容")),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[entries.length] - offsets[range.end], overflowAnchor: "none" } }))),
-        h("i", { ref: barRef, className: "fork-gal-backlog-bar", "aria-hidden": true }, h("b")),
+        h("i", { ref: barRef, className: "fork-gal-backlog-bar", "aria-hidden": true,
+            onPointerDown: startBarDrag, onPointerMove: moveBarDrag, onPointerUp: endBarDrag,
+            onPointerCancel: endBarDrag, onLostPointerCapture: endBarDrag }, h("b")),
         h("div", { className: "fork-gal-backlog-latest" },
             h(JumpLatest, { skin: "stage", away: latest.away, onJump: latest.jump, focusAfter: () => scroller.current && scroller.current.focus({ preventScroll: true }) })),
         clip.Bar ? h(clip.Bar, { clip, sessionId: props.sessionId }) : null);
