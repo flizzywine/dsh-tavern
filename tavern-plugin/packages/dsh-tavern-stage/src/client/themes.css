@@ -6217,6 +6217,10 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     border: 0 none; border-radius: 0; background: none; box-shadow: none; animation: none; }
   .fork-gal-stage[data-fk-skin-art-config]:not(.is-film) .fork-gal-config-sheet > :is(.fork-gal-config-ornament, .fork-gal-config-frame) { display: none; }
   .fork-gal-stage[data-fk-skin-art-config]:not(.is-film) .fork-gal-config-head { position: static; display: block; padding: 0; border: 0 none; }
+  /* No title artwork: align the shared heading with the page, above its first row. */
+  .fork-gal-stage[data-fk-skin-art-config]:not([data-fk-skin-art-config~="title"]):not(.is-film) .fork-gal-config-title {
+    position: absolute; left: calc(var(--gx) + var(--art-cf-page-x) * var(--mu)); top: calc(var(--gy) + max(0px, (var(--art-cf-page-y) - var(--art-cf-row) * 1.7) * var(--mu)));
+    height: calc(var(--art-cf-row) * var(--mu)); color: var(--art-config-ink, var(--gal-ui-ink)); }
   .fork-gal-stage[data-fk-skin-art-config]:not(.is-film) .fork-gal-config-page { position: absolute; box-sizing: border-box; left: calc(var(--gx) + var(--art-cf-page-x) * var(--mu)); top: calc(var(--gy) + var(--art-cf-page-y) * var(--mu));
     width: calc(var(--art-cf-page-w) * var(--mu)); height: calc(var(--art-cf-page-h) * var(--mu)); padding: 0 calc(var(--art-cf-row) * var(--mu)) 0 calc(var(--art-cf-row) * var(--mu)); margin-left: calc(-1 * var(--art-cf-row) * var(--mu));
     width: calc((var(--art-cf-page-w) + 2 * var(--art-cf-row)) * var(--mu)); font-size: calc(var(--art-config-font) * var(--mu)); }
@@ -7149,12 +7153,16 @@ body:has(.fork-gal-config [aria-expanded="true"]) > .fork-inline-layer .fork-inl
      replay control often stands (owner 11-15「跳转按钮和声音重叠了」). */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="hover"]:not(.is-film) .fork-gal-backlog-row.is-jump:is(:hover, :focus-visible)::after { content: none; }
 
-  /* Pickers as the original's drop-down bar. */
-  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger) { min-height: calc(var(--art-cf-sel-h) * var(--mu)); width: calc(var(--art-cf-sel-w) * var(--mu)); max-width: 100%; justify-content: flex-start;
+  /* Match the full InlineField path so its hover background reset cannot erase the skin's bar. */
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-row .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger, .fork-inline-field[data-kind="menu"] .fork-inline-value button.fork-inline-trigger) { min-height: calc(var(--art-cf-sel-h) * var(--mu)); width: calc(var(--art-cf-sel-w) * var(--mu)); max-width: 100%; justify-content: flex-start;
     background: var(--art-cf-sel) 0 0 / 100% 100% no-repeat; color: var(--art-cf-sel-ink, var(--art-config-ink, var(--gal-ui-ink))); }
-  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger)::after { content: none; }
-  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger) > :not(.fork-gal-config-theme-art) { color: inherit; }
-  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) { background-image: var(--art-cf-sel-focus); }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-row .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger, .fork-inline-field[data-kind="menu"] .fork-inline-value button.fork-inline-trigger)::after { content: none; }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-row .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger, .fork-inline-field[data-kind="menu"] .fork-inline-value button.fork-inline-trigger) > :not(.fork-gal-config-theme-art) { color: inherit; }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-row .fork-gal-config-control :is(.fork-font-trigger, .fork-gal-skin-trigger, .fork-inline-field[data-kind="menu"] .fork-inline-value button.fork-inline-trigger):is(:hover, :focus-visible, [aria-expanded="true"]) { background: var(--art-cf-sel-focus, var(--art-cf-sel)) 0 0 / 100% 100% no-repeat; }
+  /* Card and mod choices are InlineField menus. Leave the drawn chevron's end of the bar clear. */
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-inline-field[data-kind="menu"] .fork-inline-value button.fork-inline-trigger {
+    padding-inline: calc(var(--art-cf-sel-h) * var(--mu) * .36) calc(var(--art-cf-sel-h) * var(--mu)); font: inherit; border-radius: 0; }
+  .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-inline-field[data-kind="menu"] .fork-inline-glyph { display: none; }
   /* The font picker's own size rule (below, same weight) must not stretch the trigger past the drawn bar: the bar's width is the image's, its chevron is drawn in it (one frame, one chevron), and the bar starts at the control column like the 文字大小 value. */
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger { width: calc(var(--art-cf-sel-w) * var(--mu)); height: auto; min-height: calc(var(--art-cf-sel-h) * var(--mu)); }
   .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-font-pick.is-stage .fork-font-trigger > svg, .fork-gal-stage[data-fk-skin-art-config-parts~="select"]:not(.is-film) .fork-gal-config-control .fork-gal-skin-trigger > svg { display: none; }
