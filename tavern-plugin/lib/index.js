@@ -259,8 +259,8 @@ import { createCardScripts } from './card-scripts.js'
 import { createTavernScriptDispatch } from './domain/tavern-script-dispatch.js'
 import { createTavernExtensionSettings } from './domain/tavern-extension-settings.js'
 import { createDialogueBubblePresets, DEFAULT_BUBBLE_TEMPLATE } from './domain/dialogue-bubble-presets.js'
-import { bubbleCharacter, parseBubbles } from '../src/client/bubble-line.cjs'
-import { allocateFigureColor } from '../packages/dsh-asset-library/lib/asset-packs/figure.js'
+import { parseBubbles } from '../src/client/bubble-line.cjs'
+import { createSpeakerColorWriter } from './domain/stage-speaker-colors.js'
 import { modLibrary } from './mod-library.js'
 import { normalizeBubbleConfig, bubbleVoiceSwitches, effectiveBubbleMoods, resolveBubbleMood, bubbleInstructionPreview, bubbleInjection, readDialogueBubblePlacement } from './domain/dialogue-bubbles.js'
 import { CARD_ID, createCardStorage } from './card-storage.js'
@@ -979,8 +979,8 @@ export async function apply(ctx, config) {
   }
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
-    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     storyGraphs: storyGraphEnabled ? cardStoryGraphs : undefined,
+    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
       globalSources: async function () { return await fileResources.globalWorldBookSources() },
@@ -3964,20 +3964,11 @@ export async function apply(ctx, config) {
     ?? ((await readTavernSettings()).storyToolHistoryMode || 'story')
 
   const prepStage = (name, operation) => requestPerformance.stage(name, operation)
+  const saveSpeakerColors = createSpeakerColorWriter({updateHeader:updateChatHeader, readConfig:path => dialogueBubbles.read(path)})
   const turnOrchestrator = createTurnOrchestrator({
-    recordSpeakerColors: (chat, text) => containStage('speaker-colors', async () => {
-      const speakers = parseBubbles(text).filter(row => row.kind === 'bubble' && row.alias && row.name)
-      if (!speakers.length || !chat.cardPath) return
-      const config = await dialogueBubbles.read(chat.cardPath)
-      if (!config.enabled) return
-      const colors = new Map(Object.entries(chat.temporarySpeakerColors || {}))
-      const used = [...config.characters.map(row => row.color), ...colors.values()]
-      for (const speaker of speakers) if (!colors.has(speaker.alias) && !bubbleCharacter(config, speaker)) {
-        const color = allocateFigureColor(used)
-        colors.set(speaker.alias, color)
-        used.push(color)
-        chat.temporarySpeakerColors = Object.fromEntries(colors)
-      }
+    recordSpeakerColors: (sessionId, text) => containStage('speaker-colors', async () => {
+      const speakers = parseBubbles(text).filter(row => row.kind === 'bubble')
+      if (speakers.length) await saveSpeakerColors(await chatHeaderForSession(sessionId, ['cardPath']), speakers)
     }),
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
@@ -4813,6 +4804,15 @@ export async function apply(ctx, config) {
   rpcHandlers.testStoryGraphGate = async args => storyGraphEnabled ? storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.switchStoryGraphNode = async args => storyGraphEnabled ? storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
+  rpcHandlers.resolveSpeakerColors = async (args, method, serverTemplate, authority) => {
+    if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+    const {speakers} = args
+    if (!Array.isArray(speakers) || speakers.length > 64 || speakers.some(row =>
+      !row || typeof row.alias !== 'string' || !row.alias || row.alias.length > 256 ||
+      typeof row.name !== 'string' || !row.name || row.name.length > 256)) throw new TypeError('无效的说话人名单')
+    const chat = await chatHeaderForSession(args.sessionId, ['cardPath'])
+    return {colors: await saveSpeakerColors(chat, speakers.map(({alias,name}) => ({alias,name})))}
+  }
   rpcHandlers.getStageRuntimeStatus = async () => stageSwitch.read()
   rpcHandlers.prepareStageWorkbench = () => stageSwitch.ensure()
   rpcHandlers.prepareCardStage = args => stageRuntime.assets.cardStageMode(args?.path)
@@ -4857,10 +4857,10 @@ export async function apply(ctx, config) {
     idleMemory.touch()
     // Read-aloud and card frames ask for speaker metadata even in a plain game.
     if (method === 'getDialogueBubbles' && !extensionRequests.handles(method)) {
-      const chat = await chatHeaderForSession(args?.sessionId, ['cardPath','cardName','mode'])
+      const chat = await chatHeaderForSession(args?.sessionId, ['cardPath','cardName','mode','temporarySpeakerColors'])
       if (chat?.cardPath && groupOfMode(chat.mode) === 'play') await stageRuntime.assets.cardStageMode(chat.cardPath)
       if (!extensionRequests.handles(method)) {
-        return {cardPath: str(chat?.cardPath), cardName: str(chat?.cardName), config: await dialogueBubbles.read()}
+        return {cardPath: str(chat?.cardPath), cardName: str(chat?.cardName), config: await dialogueBubbles.read(), temporarySpeakerColors:chat?.temporarySpeakerColors}
       }
     }
     if (extensionRequests.handles(method)) return extensionRequests.call(method,args,authority,serverTemplate)

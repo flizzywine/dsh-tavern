@@ -241,14 +241,14 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
   const writer=useStageWriter(binding,path,state,sessionId);
   // A pack lit after the load (or a changed revision) is read in full; the page renders again when it arrives.
   React.useEffect(()=>{void writer.ensureDetails().catch(()=>{});});
-  const [confirm,setConfirm]=React.useState(null),[layer,setLayer]=React.useState(null),[packModal,setPackModal]=React.useState(null),[modPage,setModPage]=React.useState(null),[itemsPage,setItemsPage]=React.useState(false),[performancePage,setPerformancePage]=React.useState(false),[voicePage,setVoicePage]=React.useState(false),[autoCastPage,setAutoCastPage]=React.useState(false);
+  const [confirm,setConfirm]=React.useState(null),[layer,setLayer]=React.useState(null),[packModal,setPackModal]=React.useState(null),[modPage,setModPage]=React.useState(null),[voicePage,setVoicePage]=React.useState(false),[autoCastPage,setAutoCastPage]=React.useState(false),[dialoguePage,setDialoguePage]=React.useState(false);
   // 设置向导 is a sub-page of this page (‹ / Esc back).
   const [wizard,setWizard]=React.useState(false),wizardReturn=React.useRef(null),[setupComplete,setSetupComplete]=React.useState(0),pageRef=React.useRef(null);
   // 人物's ＋ opens the 新人物 page as a sub-page (‹ / Esc back to the ＋).
   const [newFigure,setNewFigure]=React.useState(false),newFigureReturn=React.useRef(null);
   React.useEffect(()=>{if(!wizard && setupComplete){const section=pageRef.current?.querySelector(':scope > .ap-stage-basic');section?.scrollIntoView?.({block:'start'});section?.querySelector('.ap-section-toggle')?.focus?.({preventScroll:true});}},[wizard,setupComplete]);
   // the mod whose page was just left, so its row's 「›」 takes the focus back.
-  const modReturn=React.useRef(null),voiceReturn=React.useRef(false),itemsReturn=React.useRef(false),performanceReturn=React.useRef(false),autoCastReturn=React.useRef(false);
+  const modReturn=React.useRef(null),voiceReturn=React.useRef(false),autoCastReturn=React.useRef(false),dialogueReturn=React.useRef(false);
   // the 演出规则 editor and its in-place engine writes are gone.
   const ext=writer.extension;
   useStageSetupAutoOpen({binding,path,ready,stageOn:!!state.value&&!!ext?.assetBindings&&stageActive(stagePrefs(ext,writer.engine)).stage,open:()=>setWizard(true)});
@@ -272,7 +272,7 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     // 物品 is a built-in capability with no page (its entries are in 舞台素材): its prompt label is not a link.
     openMod:(cardMissing||writer.card?.cardId)&&binding.engineRpc?modId=>setModPage(modId):undefined,
     onVoice:()=>setVoicePage(true),takeVoiceFocus:()=>{const value=voiceReturn.current;voiceReturn.current=false;return value;},
-    onItems:()=>setItemsPage(true),takeItemsFocus:()=>{const value=itemsReturn.current;itemsReturn.current=false;return value;},
+    onDialogue:prompts?.dialogueEditor?()=>setDialoguePage(true):undefined,takeDialogueFocus:()=>{const value=dialogueReturn.current;dialogueReturn.current=false;return value;},
     onAutoCast:()=>setAutoCastPage(true),takeAutoCastFocus:()=>{const value=autoCastReturn.current;autoCastReturn.current=false;return value;},
     takeModFocus:modId=>{if(modReturn.current!==modId)return false;modReturn.current=null;return true;}};
   // Dialogs render outside the page's size container so they position against the viewport.
@@ -283,8 +283,8 @@ function StagePage({binding,ready,sessionId,path,cardName,nav,prompts,onEngine,t
     h(StageSetupWizard,{ctx,onComplete:()=>{setWizard(false);setSetupComplete(value=>value+1);},onClose:()=>{setWizard(false);setTimeout(()=>wizardReturn.current?.focus?.(),0);}})):
     voicePage?h('div',{className:'ap-card ap-stage-page'},
     h(StageVoicePage,{ctx,onBack:()=>{voiceReturn.current=true;setVoicePage(false);}})):
-    itemsPage?h('div',{className:'ap-card ap-stage-page'},
-    h(StageItemsPage,{ctx,onBack:()=>{itemsReturn.current=true;setItemsPage(false);}})):
+    dialoguePage?h('div',{className:'ap-card ap-stage-page'},
+    h(StageDialoguePage,{ctx,editor:prompts.dialogueEditor,onBack:()=>{dialogueReturn.current=true;setDialoguePage(false);}})):
     autoCastPage?h('div',{className:'ap-card ap-stage-page'},
     h(StageAutoCastPage,{ctx,onBack:()=>{autoCastReturn.current=true;setAutoCastPage(false);}})):
     modPage?h('div',{className:'ap-card ap-stage-page'},
@@ -479,13 +479,26 @@ function StageSwitches({ctx}) {
       tag:stageSwitchTag(ctx,key,label,missing.length>0),status:h(StageKindJump,{ctx,kind:key,label}),onOpen:ctx.nav?.openLibrary&&stageKindPacks(ctx,key).length?pressRowJump:undefined});};
   // a direct child of the page like every other section (no wrapper), so the page's first-section rule picks it, not 模组.
   return h(StageSection,{title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.35ff7705") ?? "基础设置"),help:STAGE_BASIC_HELP,className:'ap-stage-basic',action:ctx.headTools,reveal:ctx.setupComplete},
-    row('dialogue'),
+    row('dialogue',h(StageDialogueJump,{ctx}),ctx.onDialogue?()=>ctx.onDialogue():undefined),
     h(StageVoiceRow,{key:'voice',ctx}),
     row('stage',h(StageModeJump,{ctx}),ctx.onEngine?()=>ctx.onEngine():undefined),
-    h(StageAutoCastRow,{key:'auto-cast',ctx}),
-    AUDIO_ROWS.map(sound),
-    h(StageItemsRow,{key:'items',ctx}),
-    h(StagePerformanceRow,{key:'performance',ctx}));
+    h(StageAutoCastRow,{key:'auto-cast',ctx}));
+}
+// 「对话气泡 ›」 like 「舞台模式 ›」: the switch on the right, the name and the quiet 「›」 open 舞台设置 › 对话气泡. Bubbles do not
+// depend on the stage, so the page opens whether or not 舞台模式 is on. Coming back focuses the 「›」.
+function StageDialogueJump({ctx}) {
+  const jump=React.useRef(null);
+  React.useEffect(()=>{if(ctx.takeDialogueFocus?.())jump.current?.focus?.();},[]);
+  return ctx.onDialogue?h('button',{type:'button',ref:jump,className:'ap-kind-jump','aria-label':'对话气泡设置',title:'对话气泡设置',onClick:()=>ctx.onDialogue()},h(Glyph,{name:'chevRight'})):null;
+}
+const DIALOGUE_PAGE_HELP='对话气泡自己的设置：正文提示词里「格式要求」的插入位置、各分块、补充要求和完全自定义模板。开关在基础设置里；这里的修改对所有卡生效，点「保存」后生效。';
+// 舞台设置 › 对话气泡: the page head here, the body (the former 「对白提示词」 modal) from the host's dialogueEditor(onBack).
+function StageDialoguePage({ctx,editor,onBack}) {
+  const root=React.useRef(null);
+  React.useEffect(()=>{root.current?.querySelector('button')?.focus();},[]);
+  return h('article',{ref:root,className:'ap-mod-detail ap-dialogue-page',onKeyDown:subpageKeys(onBack)},
+    h(SubpageHead,{parent:'舞台设置',title:'对话气泡',help:h(Help,{text:DIALOGUE_PAGE_HELP,label:'对话气泡 说明'}),onBack}),
+    editor(onBack));
 }
 // 旁白配音 — a row of 舞台设置 › 配音 (StageVoicePage). Its switch has two layers like a mod's settings (ui-design.md R8 /
 // §三.25): the global layer (the tts plugin's tts.reading.narrator) and this card's (stage.narrator.enabled). The host reads the
@@ -1427,7 +1440,7 @@ function stageBytesText(n) {
 //    guidance and frozen command schemas), 演出风格, 素材清单, 剧情, 演出指引, 临时要求, 工具定义, and
 //    拼接与封装 last (the joins between the parts and the message envelope). The row bytes add up to the request.
 // The host supplies `prompts`: usePrompts() → {story:{parts,custom,entries,userName}|null, director:{loading,error,result},
-// refresh}, dialogueEditor(close) → its editor dialog, resetDialogue() → Promise. No internal keys reach the page.
+// refresh}, dialogueEditor(onBack) → the body of 舞台设置 › 对话气泡. No internal keys reach the page.
 // the 演出规则 row is now 演出风格 (style.* sections).
 // what each mod adds sits in its own row 模组, every block named by its mod
 // (the registered display name the preview carries) and what it is.
@@ -2190,6 +2203,9 @@ function PromptStage({title,help,tokens,action,children}) {
     children);
 }
 const promptIcon=(icon,label,onClick)=>h(IconButton,{icon,label,onClick});
+// A block this page only shows, kept by a setting elsewhere (对话气泡, 舞台模式 › 可用演出, 判断模型): read-only here, with one
+// 「去…设置 ›」 link to where it is changed. The only way a 提示词 block points at its setting; a pencil edits in place.
+const promptSettingsLink=(name,onClick)=>h(Button,{className:'ap-link ap-prompt-settings-link','aria-label':'去'+name+'设置',onClick},'去'+name+'设置 ›');
 // the 说话人名单 snapshot lists the figures foregroundCapabilityEntries recalls
 // (recallFigures over the latest reply or opening and the player's message, plus the last judge's picks).
 const FIGURE_RECALL_HELP=(globalThis.__dshTavernT?.("stageAssetPackCardUi.db83644a") ?? "只列蓝灯人物，和名字或触发词出现在最近一条回复或玩家消息里（或被判断模型选中）的绿灯人物。");
@@ -2218,9 +2234,8 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
   // 智能判断 — its own stage after 导演, only while the preview carries `judge` (a provider
   // is set and the judge is on); one row per batch with the body exactly as sent.
   const judge=ctx.active.stage&&director.result?.judge?director.result.judge:null,judgeRows=judgePromptRows(judge),judgeTokens=judge?promptSum(judgeRows)??0:0;
-  const confirmReset=()=>ctx.setConfirm({title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a2988e1a") ?? "恢复默认对白格式"),body:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bb975bb8") ?? "自定义的对白格式和补充要求会被清除，所有卡都改用默认格式。"),confirmLabel:(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),danger:true,onConfirm:()=>prompts.resetDialogue()});
   const storyActions=row=>row.leftover||row.figure==='common-roster'||(!row.figure&&row.id!=='format')?null:row.figure?promptIcon('edit',(globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: row.name }) : ('编辑 '+row.name)),()=>{const [packId,figureId]=row.figure.split('/');ctx.openPack(packId,'figures',figureId);}):
-    h(React.Fragment,null,story?.custom&&promptIcon('reset',(globalThis.__dshTavernT?.("stageAssetPackCardUi.336d97ad") ?? "对白格式恢复默认"),confirmReset),promptIcon('edit',(globalThis.__dshTavernT?.("stageAssetPackCardUi.236ae1e0") ?? "编辑对白格式"),()=>ctx.openLayer(close=>prompts.dialogueEditor(close))));
+    ctx.onDialogue?promptSettingsLink('对话气泡',()=>ctx.onDialogue()):null;
   // 导演指令 and 演出指引 (which follows the commands): the pencil opens 舞台模式 at 可用演出, like 智能判断's.
   const directorActions=row=>row.id==='styles'?h(StageStyleEdit,{ctx,onError:setError}):
     ctx.onCommands&&(row.id==='commands'||row.id==='guidance'&&row.kinds.includes('engine'))?promptIcon('edit',row.id==='commands'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.ad5b289c") ?? "编辑导演指令"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.00c66b2a") ?? "编辑演出指引"),()=>ctx.onCommands()):null;

@@ -155,7 +155,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
   }
 
   // One write's figure changes. `sources` loads another installed pack once per write (copies and copied voices).
-  function figureWriter({manifest, files, hashed, images, writer, writerId, at, writeId, occurrenceId, request, sources}) {
+  function figureWriter({manifest, files, hashed, images, writer, writerId, at, writeId, occurrenceId, request, sources, usedColors}) {
     const image = key => {
       check(typeof key === 'string' && images.has(key), '$.changes[].image', 'Unknown image key')
       const found = images.get(key)
@@ -258,7 +258,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
       const voices = {}, spriteDeltas = new Map()
       if (change.op === 'create') {
         shape(change.value, writer.texts, ['name','aliases'], '$.changes[].value')
-        figureId = createFigure(manifest, files, {figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
+        figureId = createFigure(manifest, files, {usedColors, figure:{schemaVersion:manifest.schemaVersion ?? 1, ...clone(change.value), enabled:true, recall:{mode:'keyword'}, appearance:'avatar',
           emotions:clone(STANDARD_FIGURE_EMOTIONS), outfits:[], extensions:{'dsh.automatic-write':mark}}}).figureId
       } else if (change.op === 'copy') {
         check(change.copyVoice === undefined || typeof change.copyVoice === 'boolean', '$.changes[].copyVoice', 'Expected boolean')
@@ -398,7 +398,9 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
           check(loaded.get(id), '$.changes[]', 'Pack unavailable', 'ASSET_UNAVAILABLE')
           return loaded.get(id)
         }
-        const apply = figureWriter({manifest, files, hashed, images, writer, writerId:grant.writerId, at, writeId, occurrenceId:randomUUID(), request, sources})
+        const visiblePacks = new Set([...identity.boundPackIds, ...globalEnabledPackIds])
+        const usedColors = packs.filter(pack => visiblePacks.has(pack.manifest.id)).flatMap(pack => Object.values(pack.figures).map(figure => figure.imageColor))
+        const apply = figureWriter({manifest, files, hashed, images, writer, writerId:grant.writerId, at, writeId, occurrenceId:randomUUID(), request, sources, usedColors})
         const seen = new Set()
         for (const change of changes) diffs.push(await apply(change, seen))
         await sealPack(manifest, files, before, hashed)

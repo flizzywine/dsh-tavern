@@ -123,7 +123,7 @@ export function stageHostScript() {
     speaker:{character:bubbleCharacter,resolve:(...args)=>figureResolution.resolveFigureName(...args),latin:figureResolution.figureLatinAlias,render:packFigureRenderInputs},
     controller:{useLiveView:()=>({view:{chatId:'session',mode:'story'}}),storyTurn:(_view,turn)=>turn,useCoordination:()=>({}),rpc,phoneCall:()=>null,
       // the core's resolver and display name; colour as bubbles.js bubbleColor (no mood badges offline)
-      dialogue:{color:character=>character?.color||'var(--fork-figure-fallback)',displayName:bubbleDisplayName,moodBadge:()=>null,moods:()=>[],actor:stageActorCharacter},
+      dialogue:{color:character=>character?.color,displayName:bubbleDisplayName,moodBadge:()=>null,moods:()=>[],actor:stageActorCharacter},
       figures:{layers:createPackSceneLayers,performance:packPerformanceScene,render:packFigureRenderInputs,reactions:packFigureReactions},
       modClients:{slot:()=>[]},narration:stageNarrationPresentation,offstage:()=>new Set(),skinFigures:stageSkinFigures,phoneBeat:()=>null,
       playEvents:{emit:noop}},

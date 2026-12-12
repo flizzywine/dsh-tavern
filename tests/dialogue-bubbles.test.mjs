@@ -201,7 +201,10 @@ test('bubbleColor resolves figure colour or an own temporary speaker colour', as
   assert.equal(bubbleColor(null), undefined)
   const colors = {stranger:'#a3508d'}
   assert.equal(bubbleColor(null, colors, 'stranger'), colors.stranger)
-  assert.equal(bubbleColor({alias:'stranger'}, colors, 'stranger'), undefined)
+  // a card figure without a colour of its own reads the chat's automatic colour by its character alias, also under a carried stage key
+  assert.equal(bubbleColor({alias:'stranger'}, colors, 'stranger'), colors.stranger)
+  assert.equal(bubbleColor({alias:'stranger',color:''}, colors, 'carried-key'), colors.stranger)
+  assert.equal(bubbleColor({alias:'stranger',color:'#3e6daf'}, colors, 'stranger'), '#3e6daf')
   assert.equal(bubbleColor(null, colors, 'other'), undefined)
   assert.equal(bubbleColor(null, Object.create(colors), 'stranger'), undefined)
 })

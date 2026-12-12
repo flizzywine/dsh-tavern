@@ -53,8 +53,11 @@ function bubbleMoodBadge(word, moods, config, alias) {
     const exact = known && [known.id,known.label,...moodWords(known)].some(word => String(word).trim().toLowerCase() === label);
     return {label:row.label,color:exact ? known.color || null : null};
 }
+// A speaker's colour: its figure's own (形象色, else the colour sampled from its image), else the automatic colour the chat
+// saved for it (stage-speaker-colors.js), keyed by its card character's alias, else by the speaker's own alias.
 function bubbleColor(character, colors, alias) {
-    return character ? character.color : alias && colors && Object.hasOwn(colors, alias) ? colors[alias] : undefined;
+    const key = character ? character.alias : alias;
+    return character?.color || (key && colors && Object.hasOwn(colors, key) ? colors[key] : undefined);
 }
 
 // Per-session bubble settings, shared by every rendered message.
@@ -123,6 +126,59 @@ function useBubbles(sessionId, wanted, select) {
     React.useEffect(function () { if (wanted) bubbleStore.load(sessionId); }, [wanted, sessionId, data]);
     React.useEffect(function () { if (wanted) return bubbleStore.watch(sessionId); }, [wanted, sessionId]);
     return data;
+}
+
+// A chunk can change the words without changing its speaker. Batch only new identities,
+// and keep the dimensions of their rows while the host supplies the first colour.
+const speakerColorRequests = (() => {
+    const sessions = new Map(), listeners = new Set();
+    return {
+        subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+        get(sessionId, key) { return sessions.get(sessionId)?.colors.get(key); },
+        request(sessionId, keys) {
+            let state = sessions.get(sessionId);
+            if (!state) {
+                state = {colors:new Map(), queued:new Set(), running:false};
+                sessions.set(sessionId, state);
+                if (sessions.size > 64) sessions.delete(sessions.keys().next().value);
+            }
+            for (const key of keys) if (!state.colors.has(key)) {
+                state.colors.set(key, undefined);
+                state.queued.add(key);
+            }
+            if (state.running || !state.queued.size) return;
+            state.running = true;
+            queueMicrotask(async () => {
+                while (state.queued.size) {
+                    const batch = Array.from(state.queued).slice(0, 64);
+                    for (const key of batch) state.queued.delete(key);
+                    const speakers = batch.map(key => { const [alias, name] = JSON.parse(key); return {alias, name}; });
+                    const result = await rpc('resolveSpeakerColors', {sessionId, speakers}, sessionId).catch(() => null);
+                    batch.forEach((key, i) => state.colors.set(key, result?.colors?.[i] || false));
+                    listeners.forEach(fn => fn());
+                }
+                state.running = false;
+            });
+        }
+    };
+})();
+const speakerColorKey = line => line?.alias && line.name && JSON.stringify([line.alias, line.name]);
+function useResolvedSpeakerColors(sessionId, config, saved, lines) {
+    const keyOf = line => sessionId && speakerColorKey(line);
+    const known = line => line?.alias && bubbleColor(bubbleCharacter(config,line), saved, line.alias);
+    const keys = [...new Set(lines.filter(line => !known(line)).map(keyOf).filter(Boolean))];
+    const request = JSON.stringify(keys);
+    const snapshot = React.useSyncExternalStore(speakerColorRequests.subscribe, () =>
+        JSON.stringify(keys.map(key => speakerColorRequests.get(sessionId, key))));
+    React.useEffect(() => {
+        if (request !== '[]') speakerColorRequests.request(sessionId, JSON.parse(request));
+    }, [sessionId, request]);
+    const results = JSON.parse(snapshot);
+    const colors = new Map(keys.map((key, index) => [key, results[index]]));
+    return {
+        color: line => known(line) || colors.get(keyOf(line)) || undefined,
+        pending: line => !!keyOf(line) && colors.get(keyOf(line)) === null
+    };
 }
 
 // zoom uses an uncached original, never the stage overflow bitmap or thumbnail.
@@ -366,7 +422,7 @@ function BubbleRow(props) {
     const segment = props.segment, config = props.config;
     const character = bubbleCharacter(config,segment);
     const name = bubbleDisplayName(segment, config);
-    const imageColor = bubbleColor(character, config?.temporarySpeakerColors, segment.alias);
+    const imageColor = props.speakerColors ? props.speakerColors.color(segment) : bubbleColor(character, config?.temporarySpeakerColors, segment.alias);
     const color = imageColor || "var(--fork-figure-fallback)", figureName = Boolean(imageColor);
     const chars = Array.from(name);
     const moods = bubbleMoodList(config, character?.alias);
@@ -379,7 +435,7 @@ function BubbleRow(props) {
     const outfits = props.turn != null && character?.ref ? stageViews.transcriptOutfits : null;
     const outfitKey = React.useSyncExternalStore(outfits ? outfits.subscribe(props.sessionId, props.turn) : () => () => {}, () => outfits ? outfits.outfit(props.sessionId, props.turn, props.para, character.ref) : null);
     const media = useBubbleMedia(props.sessionId, character, segment.mood, moods, visible, outfitKey);
-    return h("div", { ref:row, className: "fork-bubble" + (segment.thought ? " fork-bubble-thought" : ""), style: { "--bubble-color": color, "--bubble-name-ink": figureName ? color : undefined }, "data-alias": segment.alias },
+    return h("div", { ref:row, className: "fork-bubble" + (segment.thought ? " fork-bubble-thought" : ""), style: { "--bubble-color": color, "--bubble-name-ink": figureName ? color : undefined, visibility: props.speakerColors?.pending(segment) ? 'hidden' : undefined }, "data-alias": segment.alias },
         h("div", { className: "fork-bubble-portrait" },
             h(BubbleAvatar, { media, mood: segment.mood, moodLabel: badge?.label, name, alias: character?.alias, zoomable: true,
                 initial: character?.avatarMedia?.default ? "" : figureInitial(name), color:imageColor }),
@@ -474,6 +530,7 @@ function BubbleContent(props) {
     delete markdownProps.stageSuperseded;
     delete markdownProps.interrupted;
     const config = data && data.config || null;
+    const speakerColors = useResolvedSpeakerColors(props.sessionId, config, config?.temporarySpeakerColors, segments);
     const voice = useVoiceBubbles(props, segments, data && data.cardPath, config);
 
     const enter = props.staged && match && config && config.enabled && !props.voicePreview && !stageSuperseded;
@@ -494,7 +551,7 @@ function BubbleContent(props) {
         return localBase;
     });
     // Keep the transcript DOM for scroll restoration without rendering behind the stage.
-    if (!activeStage || props.voicePreview) transcript.current = h(BubbleMarkdown, { props, markdownProps, has, enter, segments, base, config, voice, turn: match && Number(match[1]) });
+    if (!activeStage || props.voicePreview) transcript.current = h(BubbleMarkdown, { props, markdownProps, has, enter, segments, base, config, speakerColors, voice, turn: match && Number(match[1]) });
     return transcript.current;
 }
 // Config is JSON data. Keep only this message's roster and rendering/voice settings;
@@ -507,7 +564,7 @@ function bubbleMessageSelector(segments) {
         const next = data ? { cardPath: data.cardPath, config: config ? {
             enabled: config.enabled, voice: config.voice, moods: config.moods, emotions: config.emotions,
             characters: [...new Set(speakers.map(segment => bubbleCharacter(config,segment)).filter(Boolean))],
-            temporarySpeakerColors: colors && Object.fromEntries(speakers.map(({alias}) => [alias, colors[alias]]).filter(([,color]) => typeof color === 'string'))
+            temporarySpeakerColors: colors && Object.fromEntries(speakers.map(segment => bubbleCharacter(config,segment)?.alias ?? segment.alias).map(key => [key, colors[key]]).filter(([,color]) => typeof color === 'string'))
         } : null } : null;
         const key = JSON.stringify(next);
         if (key !== signature) { signature = key; selected = next; }
@@ -560,7 +617,7 @@ function bubblePublicationType() {
     return bubblePublicationMemo || (bubblePublicationMemo = React.memo(BubbleSafePublication, bubblePublicationEqual));
 }
 
-function BubbleMarkdown({ props, markdownProps, has, enter, segments, base, config, voice, turn }) {
+function BubbleMarkdown({ props, markdownProps, has, enter, segments, base, config, speakerColors, voice, turn }) {
     const h = React.createElement;
     if (!has && !enter) return h(TavernColoredMarkdown, Object.assign({}, markdownProps, { text: bubbleProseText(markdownProps.text, markdownProps.streaming) }));
     const paragraphs = galParagraphs([{ segments }], base);
@@ -572,7 +629,7 @@ function BubbleMarkdown({ props, markdownProps, has, enter, segments, base, conf
                 markdownProps: Object.assign({}, markdownProps, { text: segment.text }) });
         }
         const para = enter ? paragraphs.find(unit => unit.index === index).para : 0;
-        const row = h(BubbleRow, { sessionId: props.sessionId, segment: segment, config: config, voice: voice[index], turn: enter ? turn : null, para,
+        const row = h(BubbleRow, { sessionId: props.sessionId, segment: segment, config: config, speakerColors, voice: voice[index], turn: enter ? turn : null, para,
             enter: enter ? h(StageEnterHere, { sessionId: props.sessionId, turn, para }) : null });
         return enter ? h(StageParagraph, { key: "b" + index, sessionId: props.sessionId, turn, para }, row) : h(React.Fragment, { key: "b" + index }, row);
     }));

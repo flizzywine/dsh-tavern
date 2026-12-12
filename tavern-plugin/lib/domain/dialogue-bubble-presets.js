@@ -40,6 +40,7 @@ export function normalizeBubbleInjection(value) {
   if (typeof template !== 'string' || template.length > 12000) throw new Error('模板正文最多 12000 字')
   const extra = value.extra === undefined ? '' : value.extra
   if (typeof extra !== 'string' || extra.length > 2000) throw new Error('补充要求最多 2000 字')
+  // the owner's replacement for the generated format rules only (not voice, roster or template); blank = the default rules.
   const format = value.format === undefined ? '' : value.format
   if (typeof format !== 'string' || format.length > 8000) throw new Error('格式规则最多 8000 字')
   const placement = normalizeBubblePlacement(value.placement)
@@ -54,7 +55,7 @@ function normalizeBubblePreset(value = BUILTIN_BUBBLE_PRESETS[0]) {
   const { presetId, name, emotionMode, bilingual, template } = value
   if (typeof presetId !== 'string' || !ID.test(presetId)) throw new Error('预设编号无效')
   if (typeof name !== 'string' || !name.trim() || name.length > 60) throw new Error('预设名称须为 1–60 字')
-  if (!['detailed', 'simple'].includes(emotionMode)) throw new Error('请选择细分或简洁八类差分')
+  if (!['detailed', 'simple'].includes(emotionMode)) throw new Error('请选择细分或简洁八类表情')
   if (typeof bilingual !== 'boolean') throw new Error('双语格式选项无效')
   if (typeof template !== 'string' || template.length > 12000) throw new Error('模板正文最多 12000 字')
   for (const token of REQUIRED) if (!template.includes('{{' + token + '}}')) throw new Error('模板必须保留 {{' + token + '}} 占位符')

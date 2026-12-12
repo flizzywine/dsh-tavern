@@ -8,6 +8,7 @@ import { matchBubbleMood, figureBubbleMoods, bubbleCharacter, effectiveVoiceLang
 import { validateFigureEmotions } from '../../packages/dsh-asset-library/lib/asset-packs/figure-emotions.js'
 import { normalizeStageWidgetTuning } from '../../src/client/widget-contracts.cjs'
 import { updateWorldBookDocument } from './worldbook-resource.js'
+import { BUBBLE_FORMAT_TITLE, LEGACY_BUBBLE_FORMAT_TITLES } from './worldbook-entry-title.js'
 import { normalizeSpriteDialogue } from './layered-sprite-dialogue.js'
 import { normalizeStageBudget } from './stage-incremental.js'
 import { estimateDirectorTokens } from './stage-director-tokens.js'
@@ -64,7 +65,7 @@ export const CUSTOM_EMOTION_ID = /^[a-z][a-z0-9_-]{0,23}$/
 
 export function normalizeBubbleEmotions(value) {
   if (value == null) return []
-  if (!Array.isArray(value)) throw new Error('差分须为列表')
+  if (!Array.isArray(value)) throw new Error('表情须为列表')
   const ids = new Set(MOOD_IDS)
   const labels = new Set(BUBBLE_MOOD_GROUPS.flatMap(group => [group.label, ...group.words.split(/\s+/)]))
   const foldedLabels = new Set([...labels].map(label => label.toLowerCase()))
@@ -73,9 +74,9 @@ export function normalizeBubbleEmotions(value) {
     const label = typeof raw?.label === 'string' ? raw.label.trim() : ''
     const note = typeof raw?.note === 'string' ? raw.note.trim() : ''
     const foldedLabel = label.toLowerCase()
-    if (!CUSTOM_EMOTION_ID.test(id) || ids.has(id) || foldedLabels.has(id)) throw new Error('差分 ID 无效、重复或与名称冲突')
-    if (!label || [...label].length > 6 || /[|｜\[\]\r\n]/.test(label) || labels.has(label) || ids.has(foldedLabel)) throw new Error('差分名称须为 1–6 字，且不能与已有名称或 ID 重复')
-    if ((raw.note != null && typeof raw.note !== 'string') || [...note].length > 60) throw new Error('差分提示最多 60 字')
+    if (!CUSTOM_EMOTION_ID.test(id) || ids.has(id) || foldedLabels.has(id)) throw new Error('表情 ID 无效、重复或与名称冲突')
+    if (!label || [...label].length > 6 || /[|｜\[\]\r\n]/.test(label) || labels.has(label) || ids.has(foldedLabel)) throw new Error('表情名称须为 1–6 字，且不能与已有名称或 ID 重复')
+    if ((raw.note != null && typeof raw.note !== 'string') || [...note].length > 60) throw new Error('表情提示最多 60 字')
     ids.add(id); labels.add(label); foldedLabels.add(foldedLabel)
     if (raw.words != null && typeof raw.words !== 'string') throw new Error('Emotion words must be a string')
     const words = (raw.words || '').trim().split(/\s+/).filter(Boolean)
@@ -239,9 +240,9 @@ export function resolveBubbleVoiceConfig(config, voices = []) {
   return { ...current, ...(spriteDialogue.length ? { spriteDialogue } : {}), ...(voiceWarnings.length ? { voiceWarnings } : {}) }
 }
 
-export const BUBBLE_WORLDBOOK_COMMENT = '格式要求（由「对话气泡」设置维护）'
+export const BUBBLE_WORLDBOOK_COMMENT = BUBBLE_FORMAT_TITLE
 // Earlier entry names; an unmarked entry with one of them is still ours, and sync renames it.
-export const LEGACY_BUBBLE_WORLDBOOK_COMMENTS = Object.freeze(['对白格式（由「对话气泡」设置维护）', '对话气泡格式（由「对话气泡」设置维护）', '说话人名单'])
+export const LEGACY_BUBBLE_WORLDBOOK_COMMENTS = Object.freeze([...LEGACY_BUBBLE_FORMAT_TITLES, '对白格式（由「对话气泡」设置维护）', '对话气泡格式（由「对话气泡」设置维护）', '说话人名单'])
 
 export function bubbleInstruction(config, options = {}) {
   return bubbleInstructionPreview(config, options).instruction
@@ -388,7 +389,6 @@ export function bubbleInstructionPreview(config, options = {}) {
   const sections = [
     { key: 'format', title: '格式规则', text: PROMPT_PROSE.p017 + format + (!current.characters.length ? '\n' + PROMPT_PROSE.p027.replaceAll('{{user}}', () => userName).trimEnd() : '') },
     { key: 'voice', title: '配音规则', text: voice },
-    { key: 'emotions', title: '差分', text: replacements.bubble_emotions },
     { key: 'characters', title: '角色表', text: replacements.bubble_characters },
     { key: 'extra', title: '补充要求', text: current.injection.extra }
   ]

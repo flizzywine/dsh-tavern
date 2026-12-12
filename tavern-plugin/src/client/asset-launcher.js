@@ -136,7 +136,7 @@ function AssetLibraryTab(props) {
 }
 // the host half of 舞台设置 › 提示词 (asset-pack-card-ui.js StagePrompts). usePrompts() reads what
 // the story model receives (the shared dialogue store: getDialogueBubbles `injection`, `config.injection` for 恢复默认)
-// and the director preview; the 对白格式 editor and its reset write the global engine dialogue.injection.
+// and the director preview; the 对话气泡 page body (dialogueEditor) and its reset write the global engine dialogue.injection.
 function stagePrompts(sessionId) {
     return {
         usePrompts() {
@@ -147,8 +147,7 @@ function stagePrompts(sessionId) {
                 entries: Array.isArray(data.placement?.entries) ? data.placement.entries : null, userName: data.userName || '' } : null,
                 director, refresh: () => { bubbleStore.load(sessionId, true); refreshDirector(); } };
         },
-        dialogueEditor: close => React.createElement(StageDialogueEditor, { sessionId, onClose: close }),
-        resetDialogue: () => resetDialogueInjection(sessionId)
+        dialogueEditor: onBack => React.createElement(StageDialogueEditor, { sessionId, onClose: onBack })
     };
 }
 // The game's card as its session view names it (view.card): the page needs only the path to start reading, so it never
