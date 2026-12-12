@@ -13,6 +13,7 @@ const forkForeground=options.sceneServices?.foreground,forkLipSync=options.scene
 const stageSfx=stageViews.sfx,stageEntries=options.widgets?.entries,stageEntryContextType=legacy.entryContext,createStageEntryStore=legacy.entryStore;
 const {StageWaitLines,StageWaitStop,waitLines:STAGE_WAIT_LINES,episode:stageWaitLinesEpisode,Icon}=options.choices || {};
 const useFigureTextContrast=options.backlogView?.useFigureTextContrast;
+const useSpeakerColors=options.backlogView?.useResolvedSpeakerColors || (() => null);
 const stagePageHeldTail=options.subtitles?.heldTail,STAGE_PERFORMANCE_CORE=options.performances?.core;
 const stagePerformanceKindOf=(...args)=>options.runtimeProtocol.performanceKindsKernel.stagePerformanceKindOf(...args);
 const {stageEffectResolve,stageSafety}=options.effects?.policy || {};
@@ -1180,7 +1181,7 @@ function GalStage(props) {
     const para = current && current.para || 1;
     // A stage actor key (speaker, member ids) may be a carried key: its card character comes through the figure ref.
     function characterOf(alias) { return stageActorCharacter(config, pack.characters, alias); }
-    function colorOf(alias) { const character = characterOf(alias); return character?.color || (alias ? bubbleColor(character, props.data?.temporarySpeakerColors, alias) : ''); }
+    function colorOf(alias) { return bubbleColor(characterOf(alias), props.data?.temporarySpeakerColors, alias) || (alias ? 'var(--fork-figure-fallback)' : ''); }
     // the accepted state as this device shows it (stage plugin device profile); a profile change re-renders.
     const state = React.useMemo(() => stageViews.device.state(pack.state, device), [pack.state, device]);
     const [shot, setShot] = React.useState({key:'',n:0,acts:{},effects:[],emotes:[]});
@@ -1396,6 +1397,9 @@ function GalStage(props) {
     const boxLine = !phoneLine ? current : boxIndex >= 0 ? pages[boxIndex] : heldBox.current && heldBox.current.turn < turn ? heldBox.current.line : null;
     if (!leasing && !phoneLine && current && !transitioning && !current.pending) heldBox.current = { turn, line: current };
     const boxSpeaker = phoneLine ? (boxLine?.kind === 'line' ? bubbleCharacter(config,boxLine)?.alias || '' : '') : speaker;
+    const speakerColors = useSpeakerColors(!leasing && !props.clipPager ? sessionId : '', config, props.data?.temporarySpeakerColors,
+        [current,boxLine].filter(row => row?.kind === 'line'));
+    const colorPending = speakerColors?.pending(boxLine);
     const boxMoodList = phoneLine ? bubbleMoodList(config, boxLine ? bubbleCharacter(config, boxLine)?.alias : undefined) : moodList;
     const portraitFace = !film && speaker ? portraits.get(speaker) || null : null;
     const boxFace = phoneLine ? (!film && boxSpeaker ? portraits.get(boxSpeaker) || null : null) : portraitFace;
@@ -1525,11 +1529,9 @@ function GalStage(props) {
         ? { x: Math.round((shotWide ? stageShot.head[0] : 0.5) * figureLayout.width), width: Math.round(figureLayout.width), u: shotWide ? stageShot.head[0] : 0.5, side: stageShot.side } : null)
         : stageViews.speaker.anchor({ line: boxLine, speaker: boxSpeaker, layout: figureLayout, covered: film || !!accepted.cg || cg.visible || sourceWidget.phoneOpen,
         drawn: speakerDrawn });
-    const color = speaker ? colorOf(speaker) : "";
-    const boxColor = boxSpeaker ? colorOf(boxSpeaker) : "";
-    // Generic skin hook (「代表色」): the speaking figure's own colour (character.color = imageColor ??
-    // autoColor), none for narration or a speaker without a figure; a skin's art.textbox.tint recolours its trim and cue with it.
-    const speakerTint = boxSpeaker && /^#[\da-f]{6}$/i.test(characterOf(boxSpeaker)?.color || "") ? characterOf(boxSpeaker).color : "";
+    const color = (!leasing && speakerColors?.color(current)) || (speaker ? colorOf(speaker) : '');
+    const boxColor = (!leasing && speakerColors?.color(boxLine)) || (boxSpeaker ? colorOf(boxSpeaker) : '');
+    const speakerTint = /^#[\da-f]{6}$/i.test(boxColor) ? boxColor : '';
     // art.nameplate.tint (skin-interface.md §2.5): the name's glyphs in the speaker's hue at the plate ink's luminance.
     // art.textbox.height fit lines (skin-interface.md §2.3): the shown card's lines and block set the box's height.
     const boxFit = (transitioning ? inputSubtitles : subtitles).fit;
@@ -1796,7 +1798,7 @@ function GalStage(props) {
         // a running / finished clip export, while the reader keeps playing.
         !backlog && ClipStatus ? h(ClipStatus, { sessionId, hidden: hidden || film }) : null,
         // A lease's log is its own lines (lease: no rounds, inputs or performances around them).
-        backlog || backlogLeaving ? h(GalBacklog, { leaving: backlogLeaving, sessionId, config, lease: leasing, game: leasing && !readerPanel && !leaseView.borrow, history: leaseView.lease?.scene.history, direction:leasing ? null : receivedDirection, readDirection:leasing ? null : args=>rpc('getStageDirection',args,sessionId), textIndex:leasing ? STAGE_LEASE_NO_ROUNDS : runtime.textIndex, voiceOf:descriptor => stageVoiceHandle(sessionId,descriptor,config,descriptor.paragraphId), turn, pages, page, useChat: props.choiceProps && props.choiceProps.useChat, colorOf, avatarOf, nameOf, quote: classic && !film, onJump: pageOpen ? (...target) => { setOpenPage(null); jumpBack(...target); } : jumpBack, onClose: closeBacklog,
+        backlog || backlogLeaving ? h(GalBacklog, { leaving: backlogLeaving, sessionId, config, temporarySpeakerColors:props.data?.temporarySpeakerColors, lease: leasing, game: leasing && !readerPanel && !leaseView.borrow, history: leaseView.lease?.scene.history, direction:leasing ? null : receivedDirection, readDirection:leasing ? null : args=>rpc('getStageDirection',args,sessionId), textIndex:leasing ? STAGE_LEASE_NO_ROUNDS : runtime.textIndex, voiceOf:descriptor => stageVoiceHandle(sessionId,descriptor,config,descriptor.paragraphId), turn, pages, page, useChat: props.choiceProps && props.choiceProps.useChat, colorOf, avatarOf, nameOf, quote: classic && !film, onJump: pageOpen ? (...target) => { setOpenPage(null); jumpBack(...target); } : jumpBack, onClose: closeBacklog,
             // the skin's per-role looks; a bubble's side is the speaker's slot in the
             // stage's figure layout (galFigureLayout x, the side rule galShotSubject reads), null when not standing.
             looks: backlogLooks, sideOf: alias => figureLayout?.x && alias in figureLayout.x ? (figureLayout.x[alias] > 0.5 ? "right" : "left") : null,

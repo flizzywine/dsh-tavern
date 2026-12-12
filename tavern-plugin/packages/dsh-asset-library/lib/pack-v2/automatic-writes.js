@@ -155,7 +155,7 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
   }
 
   // One write's figure changes. `sources` loads another installed pack once per write (copies and copied voices).
-  function figureWriter({manifest, files, hashed, images, writer, writerId, at, writeId, occurrenceId, request, sources}) {
+  function figureWriter({manifest, files, hashed, images, writer, writerId, at, writeId, occurrenceId, request, sources, usedColors}) {
     const image = key => {
       check(typeof key === 'string' && images.has(key), '$.changes[].image', 'Unknown image key')
       const found = images.get(key)
@@ -398,7 +398,9 @@ export function createAutomaticWriteMethods({run, readRun, load, metadata, verif
           check(loaded.get(id), '$.changes[]', 'Pack unavailable', 'ASSET_UNAVAILABLE')
           return loaded.get(id)
         }
-        const apply = figureWriter({manifest, files, hashed, images, writer, writerId:grant.writerId, at, writeId, occurrenceId:randomUUID(), request, sources})
+        const visiblePacks = new Set([...identity.boundPackIds, ...globalEnabledPackIds])
+        const usedColors = packs.filter(pack => visiblePacks.has(pack.manifest.id)).flatMap(pack => Object.values(pack.figures).map(figure => figure.imageColor))
+        const apply = figureWriter({manifest, files, hashed, images, writer, writerId:grant.writerId, at, writeId, occurrenceId:randomUUID(), request, sources, usedColors})
         const seen = new Set()
         for (const change of changes) diffs.push(await apply(change, seen))
         await sealPack(manifest, files, before, hashed)

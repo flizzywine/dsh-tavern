@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { createChatPersistence } from '../tavern-plugin/lib/domain/chat-persistence.js'
+import { createChatWrites } from '../tavern-plugin/lib/domain/chat-writes.js'
+import { createSpeakerColorWriter } from '../tavern-plugin/lib/domain/stage-speaker-colors.js'
 import { createChatJournalStore } from '../tavern-plugin/lib/domain/chat-journal-store.js'
 import { createTavernScriptHostAdapter } from '../tavern-plugin/lib/domain/tavern-script-host-adapter.js'
 import { applyMvuSettlementEffect } from '../tavern-plugin/lib/domain/mvu-settlement-effect.js'
@@ -168,8 +170,13 @@ test('foreground speaker colors survive reopening and stay scoped to their chat'
   t.after(() => rm(root, { recursive: true, force: true }))
   const open = () => createChatPersistence({store:createChatJournalStore({dataRoot:root})})
   const persistence = open()
-  const colors = ['#a3508d', '#3e6daf']
-  for (const [index, color] of colors.entries()) {
+  const writes = createChatWrites({persistence, isDeleted:()=>false, candidatesChanged(){}, syncSummary(){}, publish(){}, syncTemplates(){}, queueCompaction(){}})
+  const readConfig = async () => ({characters:[{alias:'guest', name:'Guest', color:''}, {alias:'host', name:'Host', color:'#3e6daf'}]})
+  const saveColors = createSpeakerColorWriter({updateHeader:writes.updateHeader, readConfig})
+  const guest = {alias:'guest',name:'Guest'}
+  const line = '@bubble:guest|Guest|neutral|[reply]'
+  const colors = []
+  for (const index of [0, 1]) {
     const id = `chat-${index}`
     await persistence.write({id,sessionId:id,mode:'story',cardPath:'card.json',messages:[]})
     let calls = 0
@@ -178,25 +185,33 @@ test('foreground speaker colors survive reopening and stay scoped to their chat'
         writeChat:persistence.write,updateChat:persistence.update},
       timeline:createStoryTimeline(),frameBuilder:createForegroundFrameBuilder(),planner:{plan:async()=>({text:'context'})},
       projectReply:text=>({sourceText:text,projectionText:text,sessionText:text,displayText:text}),
-      recordSpeakerColors:async (chat, text) => {
+      recordSpeakerColors:async (sessionId, text) => {
         calls++
-        assert.equal(text,'reply')
-        chat.temporarySpeakerColors = {guest:color}
+        assert.equal(text,line)
+        const saved = await persistence.read(sessionId)
+        assert.equal(saved.messages.at(-1).projectionText,line)
+        assert.deepEqual(await saveColors(saved, [guest]), [colors[index]])
       }
     })
     const input = {sessionId:id,turn:1,userText:'continue'}
     await turns.prepare(input)
     const before = await persistence.read(id)
     assert.equal(before.temporarySpeakerColors,undefined)
-    assert.equal((await turns.finalize({...input,assistantText:'reply'})).saved,true)
+    // The display requests the color before the turn is saved, while the draft still exists.
+    if (index === 1) await saveColors(before, [{alias:'opening',name:'Opening'}])
+    const [color] = await saveColors(before, [guest])
+    assert.match(color, /^#[0-9a-f]{6}$/)
+    colors.push(color)
+    assert.equal((await turns.finalize({...input,assistantText:line})).saved,true)
     assert.equal(calls,1)
     const reopened = open()
     assert.equal((await reopened.read(id)).temporarySpeakerColors.guest,color)
     assert.equal((await reopened.readRevision(id,before._storageRevision)).temporarySpeakerColors,undefined)
   }
   const reopened = open()
-  assert.deepEqual(await Promise.all(colors.map(async (_, index) => (await reopened.read(`chat-${index}`)).temporarySpeakerColors)),
-    colors.map(guest => ({guest})))
+  assert.notEqual(colors[0], colors[1])
+  assert.deepEqual((await reopened.read('chat-0')).temporarySpeakerColors, {guest:colors[0]})
+  assert.deepEqual(Object.keys((await reopened.read('chat-1')).temporarySpeakerColors).sort(), ['guest','opening'])
 })
 
 test('并发写入互不相交的聊天字段时保留双方结果', async function () {

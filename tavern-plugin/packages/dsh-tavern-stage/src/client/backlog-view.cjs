@@ -1,4 +1,4 @@
-function createStageBacklogView({React:react, window, document, stageViews, voicePlayer, modClients, useClipBacklog, useJumpLatest, JumpLatest, useFigureTextContrast, stageSkinBacklogPlateStyle, stageSkinBacklogPlate, bubbleCharacter, galQuoted, VoiceButton, PackImage, Icon, HelpTip, Spinner, ransom, getComputedStyle, ResizeObserver, setTimeout:hostSetTimeout, clearTimeout:hostClearTimeout, requestAnimationFrame:hostRequestFrame, cancelAnimationFrame:hostCancelFrame}) {
+function createStageBacklogView({React:react, window, document, stageViews, voicePlayer, modClients, useClipBacklog, useJumpLatest, JumpLatest, useFigureTextContrast, useResolvedSpeakerColors = () => null, stageSkinBacklogPlateStyle, stageSkinBacklogPlate, bubbleCharacter, galQuoted, VoiceButton, PackImage, Icon, HelpTip, Spinner, ransom, getComputedStyle, ResizeObserver, setTimeout:hostSetTimeout, clearTimeout:hostClearTimeout, requestAnimationFrame:hostRequestFrame, cancelAnimationFrame:hostCancelFrame}) {
 let disposed=false;
 const cleanups=new Set(),timers=new Map(),frames=new Map();
 function own(cleanup){let active=true;const release=()=>{if(!active)return;active=false;cleanups.delete(release);cleanup();};cleanups.add(release);return release;}
@@ -194,7 +194,10 @@ function GalBacklog(props) {
     const range = stageViews.backlogRows.galBacklogWindow(offsets, moved >= 0 ? viewport.top + offsets[moved] - anchorRow.current.offset : viewport.top, viewport.height, 20, kept);
     // names in an image colour too dark/light for this panel get the nearest readable lightness.
     useFigureTextContrast(React, scroller, true, range.start, range.end, entries.length, props.page);
-    const visibleTurns=JSON.stringify([...new Set(entries.slice(range.start,range.end).map(row=>row.turn))].filter(turn=>turn!==props.turn));
+    const visibleEntries = entries.slice(range.start, range.end);
+    const speakerColors = useResolvedSpeakerColors(props.lease ? '' : props.sessionId, props.config, props.temporarySpeakerColors,
+        visibleEntries.filter(entry => entry.kind === 'line'));
+    const visibleTurns=JSON.stringify([...new Set(visibleEntries.map(row=>row.turn))].filter(turn=>turn!==props.turn));
     const firstTurn = entries.length ? entries[0].turn : null;
     const atTop = viewport.top !== Infinity && range.start === 0;
     const {older,loadOlder}=stageViews.backlogPaging.usePaging({sessionId:props.sessionId,textIndex:props.textIndex,visibleTurns,firstTurn,atTop});
@@ -464,7 +467,8 @@ function GalBacklog(props) {
         const speaker = line ? (bubbleCharacter(props.config, entry)?.alias || entry.alias) : "";
         // A bubble's tail points where the stage's figure layout stands its speaker; a speaker not on stage stands left.
         const side = look === "bubble" ? props.sideOf?.(speaker) || "left" : undefined;
-        const color = line ? props.colorOf(speaker) : "";
+        const color = line ? (!props.lease && speakerColors?.color(entry)) || props.colorOf(speaker) : '';
+        const pendingColor = line && speakerColors?.pending(entry);
         const avatar = line ? props.avatarOf(speaker, entry.mood) : "";
         const name = line ? entry.name || props.nameOf(speaker) || entry.alias : "";
         const jump = !entry.historyOnly;
@@ -498,7 +502,7 @@ function GalBacklog(props) {
         const face = h("div", { className: "fork-gal-backlog-face" },
             line && avatar && look === "row" ? h(PackImage, { identity:avatar.identity, src: avatar.src, crop: avatar.crop, avatar:avatar.avatar, alt: "" }) : null);
         const column = line && look === "row" && looks.avatar ? avatarColumn(avatar, name) : null;
-        return h("div", { key: entry.key, ref, className: classes, "data-bl-role": role, "data-bl-side": side, "data-bl-avatar": column ? "" : undefined, ...plated(entry, index, look, color ? { "--row-color": color } : undefined),
+        return h("div", { key: entry.key, ref, className: classes, "data-bl-role": role, "data-bl-side": side, "data-bl-avatar": column ? "" : undefined, ...plated(entry, index, look, { "--row-color": color || undefined, visibility: pendingColor ? 'hidden' : undefined }),
             role: jump ? "button" : undefined, tabIndex: jump ? 0 : undefined, title: clip.on ? undefined : jump ? (entry.here ? (globalThis.__dshTavernT?.("stageBacklogView.1ea25153") ?? "当前这一页（点击回到舞台）") : (globalThis.__dshTavernT?.("stageBacklogView.ff9ba54c") ?? "回到这一页")) : undefined,
             "aria-current": entry.here ? "true" : undefined, "aria-selected": clip.on ? Boolean(mark) : undefined, "data-fork-stage-turn": entry.turn, "data-fork-stage-para": entry.para, "data-clip-para": pos?.para, "data-line-kind": entry.lineKind?.kind,
             onClick: jump ? go : undefined,
@@ -558,7 +562,7 @@ function GalBacklog(props) {
             h("div", { className: "fork-gal-backlog-col" },
                 h("div", { ref: bandRef, className: "fork-clip-band", "aria-hidden": true, hidden: true }),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[range.start], overflowAnchor: "none" } }),
-                entries.length ? entries.slice(range.start, range.end).map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, (globalThis.__dshTavernT?.("stageBacklogView.1bcaeca2") ?? "还没有可以回看的内容")),
+                entries.length ? visibleEntries.map((entry, index) => row(entry, range.start + index)) : h("p", { className: "fork-gal-backlog-empty" }, (globalThis.__dshTavernT?.("stageBacklogView.1bcaeca2") ?? "还没有可以回看的内容")),
                 h("div", { className: "fork-gal-backlog-spacer", "aria-hidden": true, style: { height: offsets[entries.length] - offsets[range.end], overflowAnchor: "none" } }))),
         h("i", { ref: barRef, className: "fork-gal-backlog-bar", "aria-hidden": true,
             onPointerDown: startBarDrag, onPointerMove: moveBarDrag, onPointerUp: endBarDrag,

@@ -767,6 +767,12 @@ export function createTurnOrchestrator(options) {
   }
 
   async function finalize(input) {
+    const result = await persistFinalized(input)
+    if (result.saved && result.reply) await options.recordSpeakerColors?.(input.sessionId, result.reply.projectionText)
+    return result
+  }
+
+  async function persistFinalized(input) {
     const scoped = await finalizeAppend(input)
     if (scoped !== null) return scoped
     const chat = await store.chatForSession(input.sessionId)
@@ -1019,7 +1025,6 @@ export function createTurnOrchestrator(options) {
         }
       } else if (chat.candidates) delete chat.candidates
     }
-    if (options.recordSpeakerColors) await options.recordSpeakerColors(chat, reply.projectionText)
     await writeChat(chat, { source: 'foreground.commit', operationId: operation.id })
     return { saved: true, mode, changed: false, chatId: chat.id, cardName: chat.cardName, reply, candidates: chat.candidates || null }
   }

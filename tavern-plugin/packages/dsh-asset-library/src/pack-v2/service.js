@@ -1,4 +1,5 @@
 import path from 'node:path'
+import {allocateFigureColor} from '../asset-packs/figure.js'
 import {authorAudioLoudness} from './audio-loudness.js'
 import {migrateCharacterEmotions, matchBubbleMood, figureDefaultEmotion} from '../asset-packs/figure-emotions.js'
 import {assetContent,assetContentMedia,assetContents,assetDocument} from '../shared/asset-variant-content.js'
@@ -484,6 +485,9 @@ export function createAssetPackService(options) {
     const figure = {enabled:true,appearance:'live2d',recall:{mode:'keyword'},emotions:[],...copy(input.figure),id}
     if (manifest.schemaVersion === 2 && !figure.outfits?.some(outfit => outfit.sprite)) figure.schemaVersion = 2
     if (figure.aliases !== undefined) figure.aliases = normalizeFigureAliases(figure.name, figure.aliases)
+    if (input.id === undefined) figure.imageColor ??= allocateFigureColor([
+      ...(input.usedColors || []), ...manifest.figures.map(id => readDocument(files.get(`figures/${id}.json`)).imageColor)
+    ])
     manifest.figures.push(id); files.set(`figures/${id}.json`, jsonBytes(figure))
     return {figureId:id}
   }
