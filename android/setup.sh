@@ -440,13 +440,35 @@ fi
 
 require_command bash
 require_command node
+HOST_DSH_VERSION="${DSH_TAVERN_TARGET_DSH_VERSION:-}"
+if [ -z "${HOST_DSH_VERSION}" ] && command -v dsh >/dev/null 2>&1; then
+  HOST_DSH_VERSION="$(dsh --version 2>/dev/null | head -n 1 || true)"
+fi
 if ! node -e '
-  const current = process.versions.node.split(".").map(Number)
-  for (const [index, required] of process.argv[1].split(".").map(Number).entries()) {
-    if (current[index] !== required) process.exit(current[index] > required ? 0 : 1)
+  const parse = v => {
+    const m = String(v || "").match(/(\d+)\.(\d+)\.(\d+)/)
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null
   }
-' "$MIN_NODE_VERSION" >/dev/null 2>&1; then
-  fail "Node.js 版本过低，安装需要 ${MIN_NODE_VERSION} 或更高版本（当前：$(node --version)）。"
+  const cmp = (a, b) => {
+    for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] - b[i]
+    return 0
+  }
+  const current = parse(process.versions.node)
+  const minBase = parse(process.argv[1])
+  const hostDsh = parse(process.argv[2])
+  const needs023Node = hostDsh && (hostDsh[0] > 0 || hostDsh[1] > 2 || (hostDsh[1] === 2 && hostDsh[2] >= 3))
+  if (needs023Node) {
+    const ok24 = cmp(current, [24, 22, 3]) >= 0 && cmp(current, [25, 0, 0]) < 0
+    const ok26 = cmp(current, [26, 13, 1]) >= 0
+    if (!ok24 && !ok26) {
+      process.stderr.write(`DSH ${process.argv[2]} 需要 Node.js ^24.22.3 || >=26.13.1（当前：v${process.versions.node}）。\n`)
+      process.exit(2)
+    }
+    process.exit(0)
+  }
+  if (!current || cmp(current, minBase) < 0) process.exit(1)
+' "$MIN_NODE_VERSION" "$HOST_DSH_VERSION"; then
+  fail "Node.js 版本不满足安装要求：DSH 0.2.2 需要 ${MIN_NODE_VERSION} 或更高版本，DSH 0.2.3+/0.3.0+ 需要 ^24.22.3 || >=26.13.1（当前：$(node --version)）。"
 fi
 
 stage "准备酒馆源码"

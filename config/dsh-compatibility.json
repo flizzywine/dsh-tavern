@@ -32,6 +32,11 @@
         "version": "0.34.0-alpha.3",
         "minDshVersion": "0.2.3-alpha.3",
         "patch": "patches/dsh-better-sidebar@0.34.0-alpha.3.patch"
+      },
+      "dsh-web-mobile": {
+        "version": "3.4.0-alpha.1",
+        "minDshVersion": "0.2.3-alpha.3",
+        "patch": "patches/dsh-web-mobile@3.4.0-alpha.1.patch"
       }
     },
     "0.3": {

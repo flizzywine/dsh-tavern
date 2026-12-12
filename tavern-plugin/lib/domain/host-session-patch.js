@@ -725,6 +725,12 @@ export async function installHostSessionPatch({ hostRequire, persistence, query,
     if (sessionData) installed.attachSessionData?.(sessionData)
     return installed
   }
+  const persistenceName = String(persistence?.constructor?.name || '')
+  if (/sqlite/i.test(persistenceName) || (persistence && typeof persistence.db === 'object' && persistence.db !== null && !persistence.generationFormat)) {
+    const reason = '当前宿主使用了实验性 SQLite 会话存储，酒馆正文编辑/回退补丁暂仅支持 JSONL 存储；请切换回 JSONL 会话存储后重试。'
+    console.warn(`dsh-tavern: ${reason}`)
+    return finish({ status: 'failed', hostVersion, reason })
+  }
   if (!persistence?.tracker?.openHandles || !persistence?.tracker?.writers) {
     return finish({ status: 'failed', hostVersion, reason: '宿主没有 JSONL 会话存储，不能安装补丁' })
   }

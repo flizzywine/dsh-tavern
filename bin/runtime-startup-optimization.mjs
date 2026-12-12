@@ -268,10 +268,21 @@ export function patchClientModulesOnDemand({ runtimeNodeModules } = {}) {
 
   const prepareAnchor = 'function prepareSource(resource) {\n\tlet source = resource.bundle.toString("utf8");'
   const lazyAnchor = 'function lazyBody(produce) {\n\tlet result;\n\treturn () => {\n\t\tresult ??= Promise.resolve().then(produce).catch((error) => {\n\t\t\tresult = void 0;\n\t\t\tthrow error;\n\t\t});\n\t\treturn result;\n\t};\n}'
-  const rebuiltAnchor = '\t\tconst bundle = readFileSync(record.meta.clientPath);\n\t\trecord.baseline = baseline;\n\t\trecord.entry = graphRow(id, rev, record.meta);\n\t\trecord.bundle = bundle;'
+  // DSH 0.2.2 rebuilds entry via graphRow(); DSH 0.2.3-alpha.3+ / 0.3.0 updates rev & url in-place.
+  const rebuiltVariants = [
+    [
+      '\t\tconst bundle = readFileSync(record.meta.clientPath);\n\t\trecord.baseline = baseline;\n\t\trecord.entry = graphRow(id, rev, record.meta);\n\t\trecord.bundle = bundle;',
+      '\t\trecord.baseline = baseline;\n\t\trecord.entry = graphRow(id, rev, record.meta);\n\t\trecord.bundle = null;',
+    ],
+    [
+      '\t\tconst bundle = readFileSync(record.meta.clientPath);\n\t\trecord.baseline = baseline;\n\t\trecord.entry = {\n\t\t\t...record.entry,\n\t\t\trev,\n\t\t\turl: comboReference([id], rev)\n\t\t};\n\t\trecord.bundle = bundle;',
+      '\t\trecord.baseline = baseline;\n\t\trecord.entry = {\n\t\t\t...record.entry,\n\t\t\trev,\n\t\t\turl: comboReference([id], rev)\n\t\t};\n\t\trecord.bundle = null;',
+    ],
+  ]
+  const matchedRebuilt = rebuiltVariants.find(([anchor]) => source.includes(anchor))
   const reconcileAnchor = '\t\t\tbundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),'
 
-  if (!source.includes(prepareAnchor) || !source.includes(lazyAnchor) || !source.includes(rebuiltAnchor) || !source.includes(reconcileAnchor)) {
+  if (!source.includes(prepareAnchor) || !source.includes(lazyAnchor) || !matchedRebuilt || !source.includes(reconcileAnchor)) {
     return null
   }
 
@@ -284,10 +295,7 @@ export function patchClientModulesOnDemand({ runtimeNodeModules } = {}) {
     lazyAnchor,
     `function lazyBody(produce) {\n\tlet result;\n\tlet timer;\n\treturn () => {\n\t\tif (result === void 0) {\n\t\t\tresult = Promise.resolve().then(produce).then((value) => {\n\t\t\t\tif (timer) clearTimeout(timer);\n\t\t\t\ttimer = setTimeout(() => { result = void 0; timer = void 0; }, 5000);\n\t\t\t\ttimer.unref?.();\n\t\t\t\treturn value;\n\t\t\t}).catch((error) => {\n\t\t\t\tresult = void 0;\n\t\t\t\tthrow error;\n\t\t\t});\n\t\t}\n\t\treturn result;\n\t};\n}`,
   )
-  patched = patched.replace(
-    rebuiltAnchor,
-    '\t\trecord.baseline = baseline;\n\t\trecord.entry = graphRow(id, rev, record.meta);\n\t\trecord.bundle = null;',
-  )
+  patched = patched.replace(matchedRebuilt[0], matchedRebuilt[1])
   patched = patched.replace(
     reconcileAnchor,
     '\t\t\tbundle: null,',
@@ -472,6 +480,7 @@ function __dshCreateLazyPerRecordMap(spec, table, tableSpec, unit, logger, maxEn
 \t\t}
 \t};
 \tconst map = {
+\t\t__dshTavernLazyPerRecordMap: true,
 \t\tget: readOne,
 \t\thas: (key) => readOne(key) !== void 0,
 \t\tset: (key, value) => { touch(key, value); return map; },
@@ -508,10 +517,12 @@ ${topAnchor}`
   return writePatchedAtomically(file, patched)
 }
 
-// dsh-tool-cordis eagerly imports an 822 KB (1.64 MB UTF-16 + parsed catalog
-// arrays = ~4 MB heap) generated API documentation catalog at boot even when
-// cordis_inspect_query is never invoked. Defer importing api-catalog.js until
-// Service.listService or Event.listEvents is actually queried.
+// dsh-tool-cordis (DSH <= 0.2.2) eagerly imports an 822 KB (1.64 MB UTF-16 +
+// parsed catalog arrays = ~4 MB heap) generated API documentation catalog at
+// boot even when cordis_inspect_query is never invoked. Defer importing
+// api-catalog.js until Service.listService or Event.listEvents is queried.
+// On DSH 0.2.3-alpha.2+ / 0.3.0+, upstream removed lib/types/providers.js and
+// api-catalog.js from dsh-tool-cordis, so returning false when absent is expected.
 const TOOL_CORDIS_LAZY_CATALOG_MARKER = '/* dsh-tavern-lazy-cordis-catalog-v1 */'
 
 export function patchToolCordisLazyCatalog({ runtimeNodeModules } = {}) {
@@ -562,15 +573,19 @@ export function escapeNonAsciiToLatin1(code) {
   })
 }
 
-const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
+export const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
   'dsh-app-boot',
   'dsh-client-modules',
   'dsh-tool-web',
   'dsh-storage-domain',
   'dsh-tool-cordis',
   'dsh-llm-pi-ai',
+  'dsh-llm-deepseek',
   'dsh-tools',
   'dsh-session',
+  'dsh-session-store',
+  'dsh-session-data',
+  'dsh-session-data-persisted',
   'dsh-session-persistence',
   'dsh-session-persistence-jsonl',
   'dsh-session-query',
@@ -583,6 +598,7 @@ const RUNTIME_MINIFY_PROTECTED_PACKAGES = new Set([
   'dsh-client-ui-settings-models',
   'dsh-client-ui-chat',
   'dsh-client-ui-tool',
+  'dsh-client-ui-theme',
 ])
 const RUNTIME_ASCII_MIN_MARKER = '/*dsh-min1*/'
 

@@ -183,10 +183,17 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
     assert.equal(hostLinePackages(dsh)['dsh-better-sidebar'], undefined, dsh)
   }
   for (const dsh of ['0.2.3-alpha.3', '0.2.3-alpha.4', '0.2.3']) {
-    assert.deepEqual(hostLinePackages(dsh)['dsh-better-sidebar'], {
-      version: '0.34.0-alpha.3',
-      minDshVersion: '0.2.3-alpha.3',
-      patch: 'patches/dsh-better-sidebar@0.34.0-alpha.3.patch',
+    assert.deepEqual(hostLinePackages(dsh), {
+      'dsh-better-sidebar': {
+        version: '0.34.0-alpha.3',
+        minDshVersion: '0.2.3-alpha.3',
+        patch: 'patches/dsh-better-sidebar@0.34.0-alpha.3.patch',
+      },
+      'dsh-web-mobile': {
+        version: '3.4.0-alpha.1',
+        minDshVersion: '0.2.3-alpha.3',
+        patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
+      },
     }, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})

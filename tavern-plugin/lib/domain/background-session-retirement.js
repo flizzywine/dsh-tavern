@@ -92,9 +92,12 @@ export function createBackgroundSessionRetirement(store, { readState, isRunning,
 /** Adapt the pinned DSH discovery boundary; do not rewrite native descriptors or logs. */
 export function installRetiredBackgroundFilter(subagents, retirement, sessionQuery) {
   const restore = []
+  const subagentsTarget = subagents?.[Symbol.for('cordis.original')] || subagents
+  const queryTarget = sessionQuery?.[Symbol.for('cordis.original')] || sessionQuery
   for (const method of ['listChildren', 'listDescendants']) {
-    const original = subagents?.[method]
+    const original = subagentsTarget?.[method]
     if (typeof original !== 'function') continue
+    const hadOwn = Object.hasOwn(subagentsTarget, method)
     const wrapped = async function (parentId, signal) {
       const rows = await original.call(this, parentId, signal)
       // DSH 0.2 catalog rows ({ id, createdAt, mode, label }) carry no kind: every row listed here is a child.
@@ -102,13 +105,18 @@ export function installRetiredBackgroundFilter(subagents, retirement, sessionQue
       signal?.throwIfAborted()
       return rows.filter(row => visible.has(row.id))
     }
-    subagents[method] = wrapped
-    restore.push(() => { if (subagents[method] === wrapped) subagents[method] = original })
+    subagentsTarget[method] = wrapped
+    restore.push(() => {
+      if (subagentsTarget[method] !== wrapped) return
+      if (hadOwn) subagentsTarget[method] = original
+      else delete subagentsTarget[method]
+    })
   }
   // The native header counts global Session summaries independently of the
   // child catalog. Apply the same visibility rule at its public read boundary.
-  const original = sessionQuery?.listSessions
+  const original = queryTarget?.listSessions
   if (typeof original === 'function') {
+    const hadOwn = Object.hasOwn(queryTarget, 'listSessions')
     const wrapped = async function (signal) {
       const records = await original.call(this, signal)
       const parents = new Set(records.map(row => row.header.parentSession).filter(Boolean))
@@ -122,8 +130,12 @@ export function installRetiredBackgroundFilter(subagents, retirement, sessionQue
       signal?.throwIfAborted()
       return records.filter(record => visible.has(record.header.id))
     }
-    sessionQuery.listSessions = wrapped
-    restore.push(() => { if (sessionQuery.listSessions === wrapped) sessionQuery.listSessions = original })
+    queryTarget.listSessions = wrapped
+    restore.push(() => {
+      if (queryTarget.listSessions !== wrapped) return
+      if (hadOwn) queryTarget.listSessions = original
+      else delete queryTarget.listSessions
+    })
   }
   return () => { for (const undo of restore) undo() }
 }

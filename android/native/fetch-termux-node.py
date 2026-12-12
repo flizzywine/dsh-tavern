@@ -13,6 +13,95 @@ MIRROR = os.environ.get('TERMUX_MIRROR', 'https://packages.termux.dev/apt/termux
 PREFIX = 'data/data/com.termux/files/usr'
 # 运行 node 用不到、只会把树撑大的包。
 SKIP = {'ca-certificates', 'npm', 'resolv-conf'}
+COMPAT_FILE = pathlib.Path(__file__).resolve().parents[2] / 'config' / 'dsh-compatibility.json'
+
+
+def parse_semver(version):
+    m = re.search(r'(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?', str(version or ''))
+    if not m:
+        return None
+    prerelease = tuple(int(p) if p.isdigit() else p for p in m.group(4).split('.')) if m.group(4) else None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), prerelease)
+
+
+def compare_semver(a, b):
+    va, vb = parse_semver(a), parse_semver(b)
+    if va is None or vb is None:
+        raise ValueError(f'无法解析版本号：{a!r} vs {b!r}')
+    if va[:3] != vb[:3]:
+        return -1 if va[:3] < vb[:3] else 1
+    pa, pb = va[3], vb[3]
+    if pa is None and pb is None:
+        return 0
+    if pa is None:
+        return 1
+    if pb is None:
+        return -1
+    for xa, xb in zip(pa, pb):
+        if xa == xb:
+            continue
+        if isinstance(xa, int) and isinstance(xb, int):
+            return -1 if xa < xb else 1
+        if isinstance(xa, int):
+            return -1
+        if isinstance(xb, int):
+            return 1
+        return -1 if str(xa) < str(xb) else 1
+    return -1 if len(pa) < len(pb) else (1 if len(pa) > len(pb) else 0)
+
+
+def active_node_requirement(dsh_version, compat=None):
+    if compat is None:
+        compat = json.loads(COMPAT_FILE.read_text(encoding='utf-8'))
+    active = {'minNodeVersion': compat.get('minNodeVersion', '24.9.0')}
+    for rule in compat.get('nodeRequirements') or []:
+        if compare_semver(dsh_version, rule['fromDshVersion']) >= 0:
+            active = rule
+    return active
+
+
+def is_node_compatible(node_version, rule):
+    parsed = parse_semver(node_version)
+    if parsed is None:
+        return False
+    core = f'{parsed[0]}.{parsed[1]}.{parsed[2]}'
+    ranges = rule.get('allowedRanges')
+    if ranges:
+        return any(
+            compare_semver(core, r['min']) >= 0
+            and (not r.get('below') or compare_semver(core, r['below']) < 0)
+            for r in ranges
+        )
+    return compare_semver(core, rule['minNodeVersion']) >= 0
+
+
+def format_node_requirement(rule):
+    ranges = rule.get('allowedRanges')
+    if ranges:
+        parts = [f"{r['min']} <= 版本 < {r['below']}" if r.get('below') else f">= {r['min']}" for r in ranges]
+        label = rule.get('requirementLabel')
+        return ' 或 '.join(parts) + (f'（{label}）' if label else '')
+    return f">= {rule['minNodeVersion']}"
+
+
+def verify_node_version(node_version, dsh_version=None, compat=None):
+    if compat is None:
+        compat = json.loads(COMPAT_FILE.read_text(encoding='utf-8'))
+    target = dsh_version or compat.get('adaptedDshVersion', '0.2.2-rc.5')
+    rule = active_node_requirement(target, compat)
+    if not is_node_compatible(node_version, rule):
+        raise SystemExit(
+            f"Termux Node.js 版本不满足 DSH {target} 要求："
+            f"需要 {format_node_requirement(rule)}，当前索引版本为 {node_version}。"
+        )
+    # 若当前面向 0.2.2，但尚未满足 0.2.3+ 要求，打印非阻塞提示便于升级前核对。
+    next_rule = active_node_requirement('0.2.3-0', compat)
+    if not is_node_compatible(node_version, next_rule):
+        print(
+            f"提示：当前 Node.js {node_version} 满足 DSH {target}，"
+            f"但未来升级至 DSH 0.2.3+/0.3.0+ 时需要 {format_node_requirement(next_rule)}。",
+            file=sys.stderr,
+        )
 
 
 def fetch(url):
@@ -88,6 +177,7 @@ def main():
     ap.add_argument('--arch', default='aarch64', choices=['aarch64', 'x86_64', 'arm', 'i686'])
     ap.add_argument('--out', required=True)
     ap.add_argument('--package', default='nodejs-lts')
+    ap.add_argument('--dsh-version', default=None, help='校验 Node 版本所针对的 DSH 版本（默认读取 config/dsh-compatibility.json 的 adaptedDshVersion）')
     args = ap.parse_args()
     out = pathlib.Path(args.out)
     usr = out / 'usr'
@@ -98,6 +188,7 @@ def main():
     cache.mkdir(exist_ok=True)
     index = packages(args.arch)
     names = resolve(index, args.package)
+    verify_node_version(index[args.package]['Version'], dsh_version=args.dsh_version)
     lock = []
     for name in sorted(names):
         meta = index[name]

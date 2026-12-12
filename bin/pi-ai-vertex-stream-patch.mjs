@@ -34,10 +34,11 @@ export function patchPiAiVertexStream({ sdkDirectory, project }) {
   const vertexFile = path.join(sdkDirectory, 'dist', 'api', 'google-vertex.js')
   const sharedFile = path.join(sdkDirectory, 'dist', 'api', 'google-shared.js')
   const modelsFile = path.join(sdkDirectory, 'dist', 'providers', 'data', 'google-vertex.json')
-  let vertexSource, sharedSource, modelsSource
+  let vertexSource, sharedSource, modelsSource, sdkVersion
   try {
     const sdkManifest = JSON.parse(readFileSync(path.join(sdkDirectory, 'package.json'), 'utf8'))
     if (sdkManifest.name !== '@earendil-works/pi-ai') return null
+    sdkVersion = sdkManifest.version
     vertexSource = readFileSync(vertexFile, 'utf8')
     sharedSource = readFileSync(sharedFile, 'utf8')
     modelsSource = readFileSync(modelsFile, 'utf8')
@@ -46,7 +47,7 @@ export function patchPiAiVertexStream({ sdkDirectory, project }) {
   }
   const vertexResult = patchPiAiGoogleVertexSource(vertexSource)
   const sharedResult = patchPiAiGoogleSharedSource(sharedSource)
-  const modelsResult = patchPiAiGoogleVertexModelsJson(modelsSource, { project })
+  const modelsResult = patchPiAiGoogleVertexModelsJson(modelsSource, { project, sdkVersion })
   // The vertex adapter now carries its own thinking-level dispatch, so a shared-helper
   // shape this build does not recognise is no longer a reason to skip the whole patch —
   // that used to leave an older pi-ai sending `thinkingBudget` to Gemini 4.

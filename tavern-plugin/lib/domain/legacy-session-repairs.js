@@ -28,7 +28,15 @@ export function startLegacySessionRepairs(ctx, { dataRoot, loadCatalog, isLive, 
       return values && Object.hasOwn(values, 'subagent') ? values.subagent : undefined
     },
     // The cache would otherwise keep serving the empty identity folded from the old descriptor.
-    forgetProjections: id => ctx.get('sessionProjectionCache')?.table?.delete?.(id),
+    forgetProjections: id => {
+      try {
+        const raw = ctx.get('sessionProjectionCache')
+        const cache = raw?.[Symbol.for('cordis.original')] || raw
+        const table = cache?.table
+        if (typeof table?.delete === 'function') return table.delete(id)
+      } catch {}
+      return undefined
+    },
     isLive
   })
   void directorDescriptors.sweep().catch(error => console.warn('dsh-tavern: 修复舞台导演会话描述失败', error?.message || error))

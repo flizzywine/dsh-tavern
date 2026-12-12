@@ -606,7 +606,16 @@ export async function apply(ctx, config) {
   const idleMemory = createIdleMemoryMonitor({ idleMs: 45_000, minIntervalMs: 30_000, runGc: true })
   ctx.effect(() => () => idleMemory.dispose(), 'dsh-tavern: idle memory monitor')
   ctx.effect(() => registerMemoryTrimmer('host-dsh-caches', () => {
-    try { ctx.get('sessionProjectionCache')?.table?.records?.clear?.() } catch {}
+    try {
+      const rawCache = ctx.get('sessionProjectionCache')
+      const cache = rawCache?.[Symbol.for('cordis.original')] || rawCache
+      const records = cache?.table?.records
+      // Native KvTableImpl.records is an in-memory Map that cannot reload from disk on miss
+      // (read-only desktop app.asar). Only clear when replaced by our lazy on-demand LRU map.
+      if (records && (records.__dshTavernLazyPerRecordMap === true || !(records instanceof Map))) {
+        records.clear?.()
+      }
+    } catch {}
     try { ctx.get('sessionQuery')?._observations?.cache?.clear?.() } catch {}
     for (const key of Object.keys(worldBookSummaryCaches)) delete worldBookSummaryCaches[key]
   }), 'dsh-tavern: host cache memory trimmer')

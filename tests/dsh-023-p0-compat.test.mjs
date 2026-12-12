@@ -18,7 +18,7 @@ registerHooks({
     try {
       return nextResolve(specifier, context)
     } catch (error) {
-      if (['acorn', 'yaml', 'marked', 'chevrotain', 'zod', '@deepseek-ai/schemastery'].includes(specifier)) {
+      if (['acorn', 'yaml', 'marked', 'chevrotain', 'zod', '@deepseek-ai/schemastery', '@deepseek-ai/dsh-subagent'].includes(specifier)) {
         return { shortCircuit: true, url: `dsh-test-stub:${specifier}` }
       }
       throw error
@@ -65,6 +65,13 @@ registerHooks({
         shortCircuit: true,
         format: 'module',
         source: 'const mk = () => new Proxy(function () {}, { apply: () => mk(), get: (_, k) => k === "then" ? undefined : k === "default" ? z : mk() }); const z = mk(); export default z\n',
+      }
+    }
+    if (url === 'dsh-test-stub:@deepseek-ai/dsh-subagent') {
+      return {
+        shortCircuit: true,
+        format: 'module',
+        source: 'export function foldSubagentDescriptor(d) { return d }\nexport function snapshotSubagentDescriptor(d) { return d }\n',
       }
     }
     return nextLoad(url, context)
@@ -1996,4 +2003,122 @@ test('dsh-session-host.mjs: real ArraySessionData 2-arg binding & createDetached
     const detached = createDetachedSessionData({ header: { id: 'p0-detached', version: 4 }, events: [] })
     assert.ok(detached)
   }
+})
+
+test('P0-3: idle memory trimmer preserves native Map KvTableImpl.records and only clears lazy per-record map', () => {
+  const indexSource = readFileSync(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
+  const start = indexSource.indexOf("registerMemoryTrimmer('host-dsh-caches'")
+  assert.ok(start >= 0, 'host-dsh-caches trimmer must exist in tavern-plugin/lib/index.js')
+  const snippet = indexSource.slice(start, start + 600)
+  assert.match(snippet, /__dshTavernLazyPerRecordMap/)
+  assert.match(snippet, /instanceof Map/)
+})
+
+test('P1-1: installRetiredBackgroundFilter & startLegacySessionRepairs unwrap Symbol.for("cordis.original")', async () => {
+  const { installRetiredBackgroundFilter } = await import('../tavern-plugin/lib/domain/background-session-retirement.js')
+  const { startLegacySessionRepairs } = await import('../tavern-plugin/lib/domain/legacy-session-repairs.js')
+
+  const CORDIS_ORIGINAL = Symbol.for('cordis.original')
+  const rawSubagents = {
+    async listChildren() { return [{ id: 'child-keep' }, { id: 'child-retired' }] },
+    async listDescendants() { return [{ id: 'child-keep' }, { id: 'child-retired' }] },
+  }
+  const rawQuery = {
+    async listSessions() {
+      return [
+        { header: { id: 'child-keep', origin: 'subagent', parentSession: 'root' } },
+        { header: { id: 'child-retired', origin: 'subagent', parentSession: 'root' } },
+      ]
+    },
+  }
+  const proxiedSubagents = { [CORDIS_ORIGINAL]: rawSubagents }
+  const proxiedQuery = { [CORDIS_ORIGINAL]: rawQuery }
+  const retirement = {
+    async filter(rows) { return rows.filter(r => r.id !== 'child-retired') },
+  }
+
+  const dispose = installRetiredBackgroundFilter(proxiedSubagents, retirement, proxiedQuery)
+  assert.deepEqual((await rawSubagents.listChildren('root')).map(r => r.id), ['child-keep'])
+  assert.deepEqual((await rawSubagents.listDescendants('root')).map(r => r.id), ['child-keep'])
+  assert.deepEqual((await rawQuery.listSessions()).map(r => r.header.id), ['child-keep'])
+  dispose()
+  assert.deepEqual((await rawSubagents.listChildren('root')).map(r => r.id), ['child-keep', 'child-retired'])
+  assert.deepEqual((await rawQuery.listSessions()).map(r => r.header.id), ['child-keep', 'child-retired'])
+
+  // startLegacySessionRepairs: should unwrap cordis.original and never throw if table is missing/inaccessible.
+  const repairSource = readFileSync(new URL('../tavern-plugin/lib/domain/legacy-session-repairs.js', import.meta.url), 'utf8')
+  assert.match(repairSource, /Symbol\.for\('cordis\.original'\)/)
+  const branchOrigin = startLegacySessionRepairs({
+    get: name => name === 'sessionProjectionCache'
+      ? { [CORDIS_ORIGINAL]: { get table() { throw new Error('private field') } } }
+      : undefined,
+  }, {
+    dataRoot: tmpdir(),
+    loadCatalog: async () => null,
+    isLive: () => false,
+    ownsChat: () => false,
+  })
+  assert.ok(branchOrigin)
+})
+
+test('P1-5: paper.css sidebar.settings rules support both direct child (0.2.2) and [data-slot-item] wrapper (0.2.3+)', () => {
+  const paperCss = readFileSync(new URL('../tavern-plugin/packages/dsh-dream-skin/lib/skins/paper.css', import.meta.url), 'utf8')
+  assert.doesNotMatch(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*\*/, 'bare > * rule would target display:contents [data-slot-item]')
+  assert.match(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*:not\(\[data-slot-item\]\)/)
+  assert.match(paperCss, /\[data-slot="sidebar\.settings"\]\s*>\s*\[data-slot-item\]\s*>\s*\*/)
+})
+
+test('P1-6: installHostSessionPatch refuses experimental SQLite persistence cleanly instead of patching with JSONL methods', async () => {
+  const { installHostSessionPatch } = await import('../tavern-plugin/lib/domain/host-session-patch.js')
+  class SqliteSessionPersistence {
+    constructor() {
+      this.tracker = { openHandles: new Map(), writers: new Map() }
+      this.db = {}
+    }
+  }
+  const fakeRequire = id => {
+    if (id === '@deepseek-ai/dsh-session/package.json') return join(tmpdir(), 'nonexistent')
+    throw new Error('unexpected')
+  }
+  const root = mkdtempSync(join(tmpdir(), 'tavern-sqlite-guard-'))
+  try {
+    const pkgPath = join(root, 'package.json')
+    writeFileSync(pkgPath, JSON.stringify({ name: '@deepseek-ai/dsh-session', version: '0.3.0-alpha.1' }))
+    fakeRequire.resolve = id => {
+      if (id === '@deepseek-ai/dsh-session/package.json') return pkgPath
+      throw new Error('unexpected ' + id)
+    }
+    const handle = await installHostSessionPatch({
+      hostRequire: fakeRequire,
+      persistence: new SqliteSessionPersistence(),
+      query: { _observations: { cache: new Map() }, _corpus: {} },
+    })
+    assert.equal(handle.status, 'failed')
+    assert.match(handle.reason, /SQLite/)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('P1-4: fetch-termux-node.py validates Node version against DSH 0.2.2 and 0.2.3+/0.3.0+ rules', {
+  skip: process.platform === 'win32',
+}, () => {
+  const pyCode = [
+    'import importlib.util, sys',
+    'spec = importlib.util.spec_from_file_location("ftn", "android/native/fetch-termux-node.py")',
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'mod.verify_node_version("24.13.0-1", dsh_version="0.2.2-rc.5")',
+    'mod.verify_node_version("24.22.3-1", dsh_version="0.3.0-alpha.1")',
+    'mod.verify_node_version("26.13.1", dsh_version="0.3.0-alpha.1")',
+    'for bad, dsh in [("24.8.9", "0.2.2-rc.5"), ("24.22.2", "0.2.3-alpha.4"), ("25.0.0", "0.3.0-alpha.1"), ("26.13.0", "0.3.0-alpha.1")]:',
+    '    try:',
+    '        mod.verify_node_version(bad, dsh_version=dsh)',
+    '        raise AssertionError(f"should have rejected {bad} for {dsh}")',
+    '    except SystemExit:',
+    '        pass',
+    'print("OK")',
+  ].join('\n')
+  const out = execFileSync('python3', ['-c', pyCode], { encoding: 'utf8' })
+  assert.equal(out.trim(), 'OK')
 })

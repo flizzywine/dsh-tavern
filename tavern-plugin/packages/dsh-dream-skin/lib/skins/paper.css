@@ -1137,7 +1137,8 @@ body.dsh-tavern-shell-active .uV2eYG_root { padding-left: 0 !important; padding-
   :root[data-dsh-motion="reduced"] .dsh-tavern-history-group-items { animation: none; }
 
 /* 7.9 把宿主“设置”按钮浮到版本号同一行右侧（设计稿 .side-footer 一行） */
-body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > :not([data-slot-item]),
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > [data-slot-item] > * {
   position: fixed !important;
   left: auto !important;
   right: 12px !important;
@@ -1145,7 +1146,8 @@ body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {
   width: auto !important;
   z-index: 60;
 }
-body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * > * { width: auto !important; margin: 0 !important; }
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > :not([data-slot-item]) > *,
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > [data-slot-item] > * > * { width: auto !important; margin: 0 !important; }
 body.dsh-tavern-shell-active [data-slot="settings.launcher"] button {
   width: auto !important;
   padding: 4px 8px !important;
@@ -1155,7 +1157,8 @@ body.dsh-tavern-shell-active [data-slot="settings.launcher"] button:hover { back
 
 /* 7.10 修正：设置按钮要贴在侧栏右下（不是窗口右下），折叠侧栏时还原成宿主默认位置
    左栏可拖动后不能写死 206px：宽度由脚本发布成 --dsh-tavern-sidebar-w（默认 280）。 */
-body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > :not([data-slot-item]),
+body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > [data-slot-item] > * {
   position: fixed !important;
   left: calc(var(--dsh-tavern-sidebar-w, 280px) - 74px) !important;
   right: auto !important;
@@ -1163,7 +1166,8 @@ body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {
   width: auto !important;
   z-index: 60;
 }
-body.dsh-tavern-shell-active:has(.dsh-tavern-sidebar.collapsed) [data-slot="sidebar.settings"] > * {
+body.dsh-tavern-shell-active:has(.dsh-tavern-sidebar.collapsed) [data-slot="sidebar.settings"] > :not([data-slot-item]),
+body.dsh-tavern-shell-active:has(.dsh-tavern-sidebar.collapsed) [data-slot="sidebar.settings"] > [data-slot-item] > * {
   position: static !important;
   left: auto !important;
   right: auto !important;
@@ -1872,7 +1876,8 @@ button[aria-label*="子智能体"]::before {
 
 @media (max-width: 1023px) and (pointer: coarse) {
   /* 移动端侧栏底栏已合并为单行，撤销桌面端把「设置」按钮按侧栏宽度 fixed 到 206px 的定位。 */
-  body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > * {
+  body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > :not([data-slot-item]),
+  body.dsh-tavern-shell-active [data-slot="sidebar.settings"] > [data-slot-item] > * {
     position: static !important;
     left: auto !important;
     right: auto !important;
