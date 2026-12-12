@@ -452,7 +452,7 @@
 
 			const service = {
 				ctx: undefined,
-				apiVersion: 12,
+				apiVersion: 13,
 				// Tavern's own controls (apiVersion 9), so a plugin's UI looks and behaves like Tavern's: Slider, Segmented,
 				// Switch, SearchBox, Icon (Tavern's icon names), Spinner, EmptyState. Same props as Tavern uses (inline-field.js).
 				get components() { return Object.freeze({ Slider: Slider, Segmented: Segmented, Switch: Switch, SearchBox: SearchBox, Icon: Icon, Spinner: Spinner, EmptyState: EmptyState }); },
@@ -965,12 +965,25 @@
 					if (typeof gameId !== "string" || !gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.fed988f9") ?? "getCardPacks 需要 gameId")));
 					return rpc("cardPacks", {}, gameId).then(function (reply) { return reply ? reply.packs || [] : []; });
 				},
-				// Say a line in its character's voice through the voice service (apiVersion 2);
+				// Say a line in its character's voice through the voice service (apiVersion 2; optional voice and throwOnError in apiVersion 13);
 				// resolves true when it was heard to the end. A new line stops the one being said.
 				speak(input) {
 					if (!input || typeof input.gameId !== "string" || !input.gameId) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.89e9bd2a") ?? "speak 需要 gameId")));
 					if (typeof input.text !== "string" || !input.text.trim()) return Promise.reject(new TypeError((globalThis.__dshTavernT?.("pluginExtensions.1d0f591e") ?? "speak 需要 text")));
-					return tavernSpeech.speak({ sessionId: input.gameId, speaker: typeof input.speaker === "string" ? input.speaker : "", text: input.text, emotion: input.emotion, narration: input.narration === true });
+					let voice;
+					if (input.voice !== undefined && input.voice !== null) {
+						if (typeof input.voice !== "object") return Promise.reject(new TypeError("speak 的 voice 必须是对象"));
+						if (typeof input.voice.browser === "string") {
+							voice = { browser: input.voice.browser };
+						} else if (input.voice.figure && typeof input.voice.figure === "object"
+							&& typeof input.voice.figure.packId === "string" && input.voice.figure.packId.trim()
+							&& typeof input.voice.figure.figureId === "string" && input.voice.figure.figureId.trim()) {
+							voice = { figure: { packId: input.voice.figure.packId.trim(), figureId: input.voice.figure.figureId.trim() } };
+						} else {
+							return Promise.reject(new TypeError("speak 的 voice 需要 figure({ packId, figureId }) 或 browser"));
+						}
+					}
+					return tavernSpeech.speak({ sessionId: input.gameId, speaker: typeof input.speaker === "string" ? input.speaker : "", text: input.text, emotion: input.emotion, narration: input.narration === true, ...(voice ? { voice } : {}), throwOnError: input.throwOnError === true });
 				},
 				stopSpeech() { tavernSpeech.stop(); },
 				// Background music (apiVersion 2): one looping track; the same url keeps playing, a new one

@@ -35,19 +35,38 @@
 					lastStop: stats.lastStop ? { requests: stats.lastStop.requests, player: stats.lastStop.player } : null };
 			}
 			if (typeof window !== "undefined") window.forkTavernSpeechDiagnostics = diagnostics;
-			// One clip through the player: true when it ended on its own, false when stopped, replaced or unplayable.
+			function speechError(code, message) {
+				const err = new Error(message || code);
+				err.code = code;
+				return err;
+			}
+			// One clip through the player: { heard: true } when it ended on its own, { heard: false } when stopped/replaced,
+			// or { heard: false, error: code } when playback failed (e.g. PLAY_BLOCKED, TTS_UNAVAILABLE).
 			function playClip(lease, descriptor, input) {
 				return new Promise(function (resolve) {
 					let entry = null, ended = false, off = null, clip = null;
-					const finish = function (heard) { if (clip && clip.heard === null) { clip.heard = heard; clip.ms = Date.now() - clip.at; } off?.(); off = null; resolve(heard); };
+					const finish = function (heard, error) { if (clip && clip.heard === null) { clip.heard = heard; clip.ms = Date.now() - clip.at; } off?.(); off = null; resolve(error ? { heard: false, error: error } : { heard: heard }); };
 					const check = function () { if (entry && (voicePlayer.get() !== entry || lease.cancelled)) finish(ended && !lease.cancelled); };
 					off = voicePlayer.subscribe(check);
 					voicePlayer.play(descriptor, input).then(function (started) {
 						const now = voicePlayer.get();
-						if (!started || lease.cancelled || now?.owner !== OWNER || now.id !== input.id) { finish(false); return; }
+						if (lease.cancelled) { finish(false); return; }
+						if (!started) {
+							if (now && (now.owner !== OWNER || now.id !== input.id)) { finish(false); return; }
+							const code = voicePlayer.getError(input) || (now && now.owner === OWNER && now.id === input.id ? now.error : null)
+								|| (typeof ttsClientAvailable === "function" && !ttsClientAvailable() ? "TTS_UNAVAILABLE" : "VOICE_UNAVAILABLE");
+							finish(false, code);
+							return;
+						}
+						if (now?.owner !== OWNER || now.id !== input.id) { finish(false); return; }
 						entry = now; stats.started++; clip = clipRecord(entry);
 						const onended = entry.audio.onended;
 						entry.audio.onended = function () { ended = true; onended?.(); };
+					}, function (error) {
+						if (lease.cancelled) { finish(false); return; }
+						const code = error && typeof error.code === "string" && error.code ? error.code
+							: error && error.name === "NotAllowedError" ? "PLAY_BLOCKED" : "VOICE_UNAVAILABLE";
+						finish(false, code);
 					});
 				});
 			}
@@ -55,26 +74,47 @@
 				stop();
 				const lines = [{ text: String(input.text || "").trim(), narration: input.narration === true }].filter(line => line.text);
 				if (!lines.length) return false;
+				const throwOnError = input.throwOnError === true;
 				const lease = { owner: input.owner, cancelled: false };
 				current = lease;
 				let heardAny = false;
 				try {
 					for (const [index, line] of lines.entries()) {
 						stats.requests++;
-						const reply = await rpc("speechForLine", { speaker: input.speaker || "", text: line.text, emotion: input.emotion || "neutral", narration: line.narration === true }, input.sessionId);
-						if (lease.cancelled || !reply) return false;
+						const args = { speaker: input.speaker || "", text: line.text, emotion: input.emotion || "neutral", narration: line.narration === true };
+						if (input.voice) args.voice = input.voice;
+						const reply = await rpc("speechForLine", args, input.sessionId);
+						if (lease.cancelled) return false;
+						if (!reply) {
+							if (throwOnError) throw speechError("VOICE_UNAVAILABLE");
+							return false;
+						}
 						// Narration stays silent while the narrator is off; the dialogue goes on.
-						if (reply.skip) { if (reply.reason === "narration" || reply.reason === "empty") continue; return false; }
+						if (reply.skip) {
+							if (reply.reason === "narration" || reply.reason === "empty") continue;
+							if (throwOnError) throw speechError(String(reply.reason || "VOICE_UNAVAILABLE"));
+							return false;
+						}
 						const text = reply.text || line.text;
 						const descriptor = reply.browser ? { available: true, browser: { voice: reply.voice || "", ...(reply.rate === undefined ? {} : { rate: reply.rate }) }, language: "zh-CN" } : { available: true, url: reply.url, loudness: reply.loudness };
-						const heard = await playClip(lease, descriptor, { owner: OWNER, id: String(index), text, background: true, mood: input.emotion || "neutral",
+						const outcome = await playClip(lease, descriptor, { owner: OWNER, id: String(index), text, background: true, mood: input.emotion || "neutral",
 							cacheKey: JSON.stringify([OWNER, reply.browser ? "browser:" + (reply.voice || "") + ":" + (reply.rate || "") : reply.url, text]) });
-						if (!heard) return false;
+						if (outcome.error) {
+							if (throwOnError) throw speechError(outcome.error);
+							return false;
+						}
+						if (!outcome.heard) return false;
 						heardAny = true;
 					}
 					return heardAny;
 				} catch (error) {
-					if (!lease.cancelled) tavernErrorHub.report((globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"), error);
+					if (lease.cancelled) return false;
+					if (throwOnError) {
+						if (!error || typeof error !== "object") throw speechError("SPEECH_FAILED", String(error || "SPEECH_FAILED"));
+						if (!error.code) error.code = error.name === "TypeError" ? "SERVICE_OFFLINE" : error.name === "NotAllowedError" ? "PLAY_BLOCKED" : "SPEECH_FAILED";
+						throw error;
+					}
+					tavernErrorHub.report((globalThis.__dshTavernT?.("common.0f10bb37") ?? "配音"), error);
 					return false;
 				} finally {
 					if (current === lease) current = null;

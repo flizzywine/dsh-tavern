@@ -92,14 +92,23 @@ export function createLineSpeech({ getTts, getLibrary }) {
 
   /**
    * @param {object} line
+   * @param {object|null} [line.voice] explicit voice override: { figure: { packId, figureId } } or { browser: string }
    * @param {object|null} [line.figures] the card's asset-pack speech (createAssetPackSpeech), when the stage has it
    * @param {object} [line.extension] the card's asset extension (its stage.narrator layer)
    */
-  async function speak({ text: raw, speaker = '', emotion = 'neutral', narration = false, figures = null, extension } = {}) {
+  async function speak({ text: raw, speaker = '', emotion = 'neutral', narration = false, voice = null, figures = null, extension } = {}) {
     const tts = serviceOf()
     if (!tts) return TTS_UNAVAILABLE
     const text = speechText(raw)
     if (!text) return { skip: true, reason: 'empty' }
+    if (voice && typeof voice === 'object') {
+      if (typeof voice.browser === 'string') return { browser: true, voice: voice.browser, text }
+      const figure = voice.figure
+      if (figure && typeof figure === 'object' && typeof figure.packId === 'string' && figure.packId.trim() && typeof figure.figureId === 'string' && figure.figureId.trim()) {
+        return figureRefLine(tts, { packId: figure.packId.trim(), figureId: figure.figureId.trim() }, text, emotion)
+      }
+      throw failure('VOICE_NOT_FOUND')
+    }
     if (narration) {
       if (figures) return await figureLine(tts, figures, NARRATOR_ALIAS, text, emotion) || { skip: true, reason: 'narration' }
       if (!effectiveNarrator(extension, tts.reading().narrator).enabled) return { skip: true, reason: 'narration' }
