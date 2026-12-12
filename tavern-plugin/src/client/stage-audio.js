@@ -382,7 +382,10 @@ const forkStageAudio = (function () {
         // streams): the handle's gain glides to it.
         voiceLevel(handle, loudness) {
             const record = nodes.get(handle);
-            if (!record || record.released || !loudness || voiceGains.get(handle) === loudness.gain) return;
+            if (!record || record.released || !Number.isFinite(loudness?.gain)) return;
+            // Diagnostics must not combine a measured gain with the nominal stream loudness.
+            record.loudness = {v:1, lufs:loudness.lufs, peak:loudness.truePeak};
+            if (voiceGains.get(handle) === loudness.gain) return;
             voiceGains.set(handle, loudness.gain); update(record);
         },
         // a phone call, from dialling (its ringback) to hang-up, ducks every bus below the voice.

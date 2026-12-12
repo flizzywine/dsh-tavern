@@ -272,7 +272,7 @@ function PackImage({identity,src,crop,avatar,originalSrc,cropOverflow=false,...p
 function packVoiceFailureCode(error) {
     return error.code || (error.name === 'TypeError' ? 'SERVICE_OFFLINE' : error.name === 'NotAllowedError' ? 'PLAY_BLOCKED' : error.message);
 }
-function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url), createSpeech = null, urls = globalThis.URL, prepareAudio = () => {}, maskAudio = () => {}, disposeAudio = () => {}, onAudio = () => {}, now = Date.now, schedule = (fn, ms) => setInterval(fn, ms), cancel = id => clearInterval(id), maxBytes = 256 * 1024 ** 2, maxClips = 4096, maxPrefetch = 64 }) {
+function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url), createSpeech = null, urls = globalThis.URL, prepareAudio = () => {}, setVoiceLevel = () => {}, maskAudio = () => {}, disposeAudio = () => {}, onAudio = () => {}, now = Date.now, schedule = (fn, ms) => setInterval(fn, ms), cancel = id => clearInterval(id), maxBytes = 256 * 1024 ** 2, maxClips = 4096, maxPrefetch = 64 }) {
     // decoded Audio objects survive page/turn unmounts for session revisits.
     const clips = new Map(), pending = new Map(), failures = new Map(), listeners = new Set(), queue = [];
     let running = 0;
@@ -416,6 +416,12 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
                 remember(key, stream); playable(stream);
             }});
             valid();
+            // The playing stream outlives its cache entry. Apply the line's measurement before fetching the replay blob.
+            // An unmeasured result carries unity gain, not a correction to the voice estimate.
+            if (stream && Number.isFinite(result.loudness?.lufs) && Number.isFinite(result.loudness.truePeak)) {
+                if (current?.audio === stream.audio) setVoiceLevel(stream.audio, result.loudness);
+                else stream.measured = result.loudness;
+            }
             const blob = await service.audio(result.ticket,{signal:abort.signal});
             valid();
             const url = urls.createObjectURL(blob);
@@ -489,6 +495,8 @@ function createPackVoicePlayer({ getClient, createAudio = url => new Audio(url),
                 if (current !== entry || !available(service)) return false;
                 entry.audio = clip.audio; entry.loading = false; entry.key = clip.key;
                 remember(requestKey, clip);
+                // A prefetched stream may start between measurement and the replay blob arriving.
+                if (clip.measured) setVoiceLevel(clip.audio, clip.measured);
                 // input.volume / input.rate: a caller's own level and speed for this line (有声书's panel); the stage leaves both.
                 clip.audio.volume = input.volume ?? 1;
                 if (input.rate) { clip.audio.preservesPitch = true; clip.audio.playbackRate = input.rate; }
