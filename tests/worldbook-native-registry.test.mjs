@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createWorldbookFiles } from '../tavern-plugin/lib/domain/worldbook-files.js'
@@ -19,7 +20,23 @@ test('native list, grep and read pipeline isolates files and background leases w
     : await (await import('./helpers/native-skill-source.mjs')).nativeSkillSource(process.env.DSH_SOURCE_ROOT)
   t.after(native.close)
   const ctx = new native.Context()
-  for (const plugin of [native.SkillRegistry, native.SystemPrompt, native.ToolsService, native.nativeToolExecutor].filter(Boolean)) {
+  if (native.SystemPrompt?.inject?.includes('sessionProjections')) {
+    if (process.env.DSH_RUNTIME_ROOT) {
+      const loadRuntime = name => import(pathToFileURL(path.join(process.env.DSH_RUNTIME_ROOT, '@deepseek-ai', name, 'lib/index.js')).href)
+      const [{ SessionDataService }, { default: SessionProjectionRegistry }] = await Promise.all([
+        loadRuntime('dsh-session-data'),
+        loadRuntime('dsh-session-projection'),
+      ])
+      for (const plugin of [SessionDataService, SessionProjectionRegistry]) {
+        const fiber = ctx.plugin(plugin, {})
+        await fiber
+        t.after(() => fiber.dispose())
+      }
+    } else {
+      ctx.provide('sessionProjections', { register: async () => ({ stateOf: () => undefined, readerFor: () => () => undefined, dispose: async () => {} }) })
+    }
+  }
+  for (const plugin of [native.SkillRegistry, native.SystemPrompt, native.ToolsService, native.nativeToolRegistry || native.nativeToolExecutor].filter(Boolean)) {
     const fiber = ctx.plugin(plugin, {})
     await fiber
     t.after(() => fiber.dispose())
@@ -43,13 +60,14 @@ test('native list, grep and read pipeline isolates files and background leases w
   const provider = createWorldbookFiles({ directory, load: async scope => states.get(scope) || null })
   registerWorldbookFileTools(ctx.tools, provider)
   t.after(ctx.skills.register({ name: 'core-skill', description: 'Core remains', content: 'CORE BODY', source: 'runtime' }))
-  const workingDirectory = { ensure: async () => '/same-workspace' }
+  const workingDirectory = { ensure: async () => '/same-workspace', environment: () => undefined, host: () => undefined }
   const listeners = []
   native.skillTool.apply({ skills: ctx.skills, tools: ctx.tools, workingDirectory,
     on: (name, listener) => { assert.equal(name, 'agent/pre-step'); listeners.push(listener) } })
   let filesystemReads = 0
   native.readTool.applyReadTool({ tools: ctx.tools, systemPrompt: ctx.systemPrompt, workingDirectory,
     emit: (...args) => ctx.emit(...args),
+    inject: (...args) => ctx.inject(...args),
     fs: {
       resolve: async path => ({ displayPath: path, targetKey: path }),
       stat: async target => { const s = await fs.stat(target.displayPath); return { type: 'file', size: s.size, version: String(s.mtimeMs) } },
@@ -61,7 +79,7 @@ test('native list, grep and read pipeline isolates files and background leases w
   let callId = 0
   const execute = async (caller, name, args, customSignal = signal) => {
     const id = `native-${++callId}`
-    if (typeof ctx.tools.selectExecutor === 'function') {
+    if (typeof ctx.tools.setRoot === 'function' || typeof ctx.tools.selectExecutor === 'function') {
       const batch = await ctx.tools.execute({ calls: [{ type: 'tool-call', id, name, arguments: JSON.stringify(args) }], agent: caller, signal: customSignal })
       return batch.results[0].result
     }

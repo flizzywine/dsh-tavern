@@ -154,3 +154,75 @@ test('model provider pairs: the saved pair is recorded on open; 使用 writes th
   // only LLM namespaces, short paths and credential names
   for (const bad of [{ ns: 'tts' }, { path: ['a', 'b', 'c', 'd', 'e'] }, { keyRef: 'lower-case' }, { provider: '../x' }]) await assert.rejects(m.list({ ...target, ...bad }), { code: 'INVALID_INPUT' })
 })
+
+test('0.2.3-alpha.3 FoldSection card patch handles backtick template syntax, undefined/object keyDraft, and custom llm namespaces', async () => {
+  const alphaCard = `function ProviderEditor(props) { const { namespace, settingsPath } = props; const keyRef = "X_API_KEY", keyDraft = props.keyDraft, disabled = false, fallback = props.fallback || {}, draft = props.draft || {}, probeApi = props.probeApi, stringAt = (s, k) => s[k], t = k => k, customizedOpen = false, setCustomizedOpen = () => {};
+    const ModelsSection_module_css_default = { field: "field-cls", fieldLabel: "label-cls", input: "input-cls" };
+    const setField = props.setField || (() => {});
+    const FoldSection = "FoldSection", ModelListEditor = "ModelListEditor";
+    return props.credentialOnly === true ? null : (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+      (0, react_jsx_runtime.jsx)(ModelListEditor, {}),
+      (0, react_jsx_runtime.jsxs)(FoldSection, { title: t(\`models\`) }),
+      (0, react_jsx_runtime.jsxs)(FoldSection, { title: t(\`customized\`), open: customizedOpen, onToggle: setCustomizedOpen, children: [
+        (0, react_jsx_runtime.jsxs)(\`div\`, { children: [
+          (0, react_jsx_runtime.jsx)(\`input\`, { value: stringAt(draft, \`baseURL\`) ?? \`\`, onChange: event => { setField(\`baseURL\`, event.target.value === \`\` ? void 0 : event.target.value) } }),
+          "hint"
+        ] })
+      ] })
+    ] }) }`
+  const applied = patchSettingsModelsSource(alphaCard)
+  assert.equal(applied.status, 'applied')
+  assert.equal(patchSettingsModelsSource(applied.text).status, 'patched')
+  assert.equal((applied.text.match(/\/\* dsh-tavern:vertex-region \*\//g) || []).length, 1)
+
+  const rendered = []
+  const ModelEndpoints = () => {}
+  const VertexRegionField = () => {}
+  const jsx = {
+    Fragment: 'fragment',
+    jsx: (type, p) => (rendered.push([type, p]), type === 'input' ? 'input' : type === VertexRegionField ? 'vertex-region' : type === ModelEndpoints ? 'picker' : type),
+    jsxs: (type, p) => (rendered.push([type, p]), type === 'FoldSection' ? [p.title, ...(p.children || [])] : [type, ...p.children]),
+  }
+  const run = new Function('react_jsx_runtime', 'props', applied.text + '; return ProviderEditor(props)')
+  globalThis[Symbol.for('dsh.endpointHistory')] = { ModelEndpoints }
+  globalThis[Symbol.for('dsh.vertexRegion')] = { VertexRegionField }
+  try {
+    const baseProps = { provider: 'google-vertex', namespace: { ns: 'llm-pi-ai' }, settingsPath: ['providers', 'google-vertex'], defaultBaseURL: 'https://aiplatform.googleapis.com/v1', onClose: () => {} }
+    for (const keyDraft of [undefined, { ref: 'X_API_KEY', removed: false }, 'sk-typed']) {
+      rendered.length = 0
+      const out = run(jsx, { ...baseProps, keyDraft })
+      assert.deepEqual(out, ['fragment', 'ModelListEditor', ['models'], 'vertex-region', ['customized', ['div', 'input', 'picker', 'hint']]])
+      const [, vGiven] = rendered.find(([type]) => type === VertexRegionField)
+      assert.equal(vGiven.keyDraft, typeof keyDraft === 'string' ? keyDraft : '')
+    }
+  } finally {
+    delete globalThis[Symbol.for('dsh.endpointHistory')]
+    delete globalThis[Symbol.for('dsh.vertexRegion')]
+  }
+
+  // Authoritative host directory admits registered custom pi-ai plugin namespaces while rejecting spoofed ns/path or tts.
+  const s = store({ HUB_API_KEY: 'sk-hub-0001' }), writes = []
+  const settings = { mutate: async (ns, ops) => writes.push([ns, ops]) }
+  const llm = () => ({
+    listConfigurableProviders: async () => [{ provider: 'hub-proxy', settingsNs: 'hub-team', settingsPath: [] }],
+  })
+  const m = createModelEndpoints({ credentials: () => s.api, settings: () => settings, llm })
+  const customTarget = { provider: 'hub-proxy', ns: 'hub-team', path: [], keyRef: 'HUB_API_KEY' }
+  let { recent } = await m.list({ ...customTarget, url: 'https://hub.example/' })
+  assert.deepEqual(recent.map(e => [e.url, e.keyTail, !!e.current]), [['https://hub.example', '0001', true]])
+  s.refs.set('HUB_API_KEY', 'sk-hub-0002')
+  ;({ recent } = await m.list({ ...customTarget, url: 'https://hub2.example' }))
+  ;({ recent } = await m.use({ ...customTarget, entry: recent[1].id }))
+  assert.deepEqual(writes, [['hub-team', [{ op: 'set', path: ['baseURL'], value: 'https://hub.example' }]]])
+
+  for (const bad of [
+    { ...customTarget, ns: 'tts' },
+    { ...customTarget, ns: 'evil-ns' },
+    { ...customTarget, path: ['providers', 'hub-proxy'] },
+    { ...customTarget, provider: 'other-proxy' },
+  ]) {
+    await assert.rejects(m.list(bad), { code: 'INVALID_INPUT' })
+  }
+  const withoutLlm = createModelEndpoints({ credentials: () => s.api, settings: () => settings })
+  await assert.rejects(withoutLlm.list(customTarget), { code: 'INVALID_INPUT' })
+})
