@@ -33,7 +33,7 @@ function plugin(ui, name = 'dsh-runninghub') {
 test('apiVersion 11：openImage 用酒馆自己的大图查看器打开插件图片', () => {
   const { ui, opened } = load()
   const { tavernUi } = plugin(ui)
-  assert.equal(ui.service.apiVersion, 12)
+  assert.equal(ui.service.apiVersion, 13)
   let closed = 0
   const handle = tavernUi.openImage({ src: '/api/dsh-runninghub/media?id=a', alt: '漫画页', onClose: () => { closed++ } })
   assert.equal(opened.length, 1)

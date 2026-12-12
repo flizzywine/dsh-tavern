@@ -167,7 +167,7 @@ test('tavernUi.packAssetUrl returns the host URL, or null with one console repor
   }
   const ui = vm.runInNewContext(factory + '; createTavernUiExtensions()', context)
   const tavernUi = Object.setPrototypeOf({ ctx: { fiber: { name: 'sample-card-plugin' }, effect: fn => fn() } }, ui.service)
-  assert.equal(ui.service.apiVersion, 12)
+  assert.equal(ui.service.apiVersion, 13)
   assert.equal(await tavernUi.packAssetUrl({ packId: 'p', assetId: 'ui', path: 'hit.png' }), '/api/dsh-tavern/plugin-pack-assets/sample-card-plugin/p/ui/hit.png')
   assert.equal(JSON.stringify(calls[0]), JSON.stringify(['pluginPackAsset', { plugin: 'sample-card-plugin', ref: { packId: 'p', assetId: 'ui', path: 'hit.png' } }]))
   assert.equal(await tavernUi.packAssetUrl({ packId: 'p', assetId: 'ui', path: 'miss.png' }), null)

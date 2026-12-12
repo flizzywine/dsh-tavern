@@ -79,15 +79,16 @@ export function createCastRuntime({
       cast: await castView(sessionId, card.path, manifest), turns }
   }
   // One line in its voice through the voice service (domain/speech.js): { url, mediaType, loudness }, { browser, voice, text }
-  // or { skip, reason } (TTS_UNAVAILABLE without a voice service). A figure voice needs the stage's card speech, which only
-  // a page's authenticated origin opens; without it the line uses the 台词朗读 voice.
-  async function speakLine(sessionId, { speaker, text, emotion, narration } = {}, origin) {
-    const card = await castCardOf(str(sessionId)).catch(() => null)
+  // or { skip, reason } (TTS_UNAVAILABLE without a voice service). An explicit voice ({ figure } or { browser }) speaks directly
+  // without needing the stage or card speech; otherwise a figure voice uses the stage's card speech when open, falling back to 台词朗读.
+  async function speakLine(sessionId, { speaker, text, emotion, narration, voice } = {}, origin) {
+    const hasVoice = Boolean(voice && typeof voice === 'object')
+    const card = hasVoice ? null : await castCardOf(str(sessionId)).catch(() => null)
     const figures = card && origin ? await cardSpeech({ sessionId: str(sessionId), cardPath: card.path }, origin) : null
     // without the stage, narration reads the card's narrator layer and its own 旁白 voice (narrator:<card id>) directly.
     const workspace = card && !figures && narration === true ? await readCardWorkspace(card.path).catch(() => null) : null
     const extension = workspace?.raw && hasCardAssetBindings(workspace.raw) ? readCardAssetExtension(workspace.raw) : undefined
-    return speech.speak({ text, speaker: str(speaker), emotion: str(emotion) || 'neutral', narration: narration === true, figures, extension })
+    return speech.speak({ text, speaker: str(speaker), emotion: str(emotion) || 'neutral', narration: narration === true, ...(hasVoice ? { voice } : {}), figures, extension })
   }
   // The asset packs this game's card carries, with the base address of their files.
   async function cardPacksOf(sessionId) {

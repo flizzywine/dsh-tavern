@@ -635,9 +635,18 @@ ctx.tavernUi.registerTurnView({
 
 插件不能再替换舞台画面。舞台由 Tavern 按人物卡绑定的素材包绘制：给人物卡绑定素材包并打开这张卡的舞台即可。调用 `registerStageView` 不会注册任何视图，只在错误提示里报告这次调用。要在舞台里给玩家一个整页界面（状态、地图等），写成人物卡自带的卡页面（`stage` Skill 的 references/pages.md），不需要插件。
 
-## `speak({ gameId, speaker?, text, emotion?, narration? })`、`stopSpeech()`（第 2 版）
+## `speak({ gameId, speaker?, text, emotion?, narration?, voice?, throwOnError? })`、`stopSpeech()`（第 2 版；`voice` / `throwOnError` 第 13 版）
 
-在当前页面朗读一句，用玩家选的配音渠道和这个人物的声音（浏览器朗读也可以）。返回的 Promise 在读完时为 `true`，被打断、配音关闭或失败时为 `false`。同一时间只读一句，新的一句会打断正在读的；`stopSpeech()` 立即停止。适合在插件自己的面板里逐句朗读。
+在当前页面朗读一句，用玩家选的配音渠道和这个人物的声音（浏览器朗读也可以），只影响播放、不进上下文。返回的 Promise 在读完时为 `true`，被打断、配音关闭或失败时为 `false`。同一时间只读一句，新的一句会打断正在读的；`stopSpeech()` 立即停止。适合在插件自己的面板里逐句朗读。
+
+- `voice`（可选，第 13 版，与 `playReading` 的 `options.voice` 和 `readingVoices()` 返回的 `value` 同形）：
+  - `{ figure: { packId, figureId } }`：直接用素材库中指定人物的音色朗读任意 `text`，**不依赖舞台或对话气泡开关**，仍走语音服务的 `tts.synthesize`（保留发音字典、宿主缓存与舞台混音）。
+  - `{ browser: string }`：用指定系统声音朗读（空字符串 `''` 表示系统默认声音）。
+  - 省略或传 `null` 时行为与旧版完全一致（按 `speaker` / `narration` 与通用声音解析）。
+- `throwOnError`（可选，布尔，第 13 版，默认 `false`）：
+  - 默认 `false` 时保持向后兼容的布尔返回值，错误会上报到错误中心并返回 `false`。
+  - 设为 `true` 时，读完返回 `true`，被 `stopSpeech()` / 新一句打断或因旁白关闭 / 空文本跳过时仍返回 `false`；真正失败时抛出带 `error.code` 的 `Error`（不再重复上报错误中心），常见错误码包括：`TTS_UNAVAILABLE`（语音服务未启用）、`VOICE_NOT_FOUND`（人物或音色不存在）、`SERVICE_REQUIRED` / `VOICE_UNSET` / `CREDENTIALS_REQUIRED`（音色所需语音服务未配置）、`silent`（该人物设为不配音）、`PLAY_BLOCKED`（浏览器自动播放策略拦截）、`SERVICE_OFFLINE`（语音服务离线）等。
+- 旧宿主不支持 `voice` / `throwOnError`，调用前可检查 `ctx.tavernUi.apiVersion >= 13`。
 
 ## `components`（第 9 版）
 
