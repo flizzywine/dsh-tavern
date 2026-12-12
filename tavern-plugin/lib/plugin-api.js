@@ -2292,20 +2292,24 @@ export function createTavernPluginApi(deps) {
     return result
   }
 
-  async function settlementToolEnabled(entry, context, disabled) {
-    if (disabled.has(entry.owner)) return false
+  // Whether a tool of this game's list is switched on this turn (its plugin is in effect: settlementToolsFor).
+  async function settlementToolEnabled(entry, context) {
     if (!entry.enabledFor) return true
     try { return await bounded(entry.enabledFor(context), '结算工具开关 ' + entry.name) === true }
     catch (error) { recordError(context.gameId, entry.owner, '结算工具开关 ' + entry.name, error); return false }
   }
 
+  // Card plugins' tools exist only in their own games; stable order keeps the request prefix cacheable.
+  async function settlementToolsFor(gameId) {
+    const { disabled } = await choicesFor(gameId)
+    return Array.from(settlementTools.values()).filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.name.localeCompare(b.name))
+  }
   const settlement = Object.freeze({
-    tools: () => Array.from(settlementTools.values()).sort((a, b) => a.name.localeCompare(b.name)).map(e => e.tool),
+    tools: async ({ gameId }) => (await settlementToolsFor(gameId)).map(e => e.tool),
     has: name => settlementTools.has(name),
     async toolNames({ gameId, turn }) {
-      const { disabled } = await choicesFor(gameId)
-      const names = Array.from(settlementTools.values()).sort((a, b) => a.name.localeCompare(b.name))
-      const enabled = await Promise.all(names.map(e => settlementToolEnabled(e, { gameId, turn }, disabled)))
+      const names = await settlementToolsFor(gameId)
+      const enabled = await Promise.all(names.map(e => settlementToolEnabled(e, { gameId, turn })))
       return { available: names.filter((_, i) => enabled[i]).map(e => e.name), unavailable: names.filter((_, i) => !enabled[i]).map(e => e.name) }
     },
     async sections({ gameId, turn }) {
@@ -2322,7 +2326,7 @@ export function createTavernPluginApi(deps) {
         try {
           const { disabled } = await choicesFor(gameId)
           if (disabled.has(entry.owner)) return toolErr('插件 ' + entry.owner + ' 不在本局生效，不要调用它的工具；以结算任务里列出的可用插件工具为准')
-          if (!await settlementToolEnabled(entry, { gameId, turn }, disabled) || settlementTools.get(name) !== entry) return toolErr('插件工具 ' + name + ' 当前未启用')
+          if (!await settlementToolEnabled(entry, { gameId, turn }) || settlementTools.get(name) !== entry) return toolErr('插件工具 ' + name + ' 当前未启用')
           if (++count > MAX_TOOL_CALLS_PER_SETTLEMENT) return toolErr('本轮插件工具调用次数已达上限，请继续完成结算')
           const value = await bounded(entry.execute({ gameId, turn, arguments: structuredClone(args ?? {}) }), '插件工具 ' + name)
           return (typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })).slice(0, MAX_TOOL_RESULT)
