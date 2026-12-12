@@ -154,7 +154,7 @@ test('内置升级保留全部参考图和格式世界书，不覆盖、不补�
 test('下载源码包白名单不携带参考图和独立世界书，但包含对应实现代码', async t => {
   const source = makeSource(t)
   privateData(source.dir, 'source-secret-never-export')
-  const cardFiles = ['card-worldbook.default.json', 'skills/image-prompt/SKILL.md']
+  const cardFiles = ['story-image-agent-worldbook.json', '世界书-角色与服装库.json', 'card-worldbook.default.json', 'skills/image-prompt/SKILL.md']
   for (const file of cardFiles) { mkdirSync(path.dirname(path.join(source.dir, file)), { recursive: true }); writeFileSync(path.join(source.dir, file), 'public card defaults') }
   writeFileSync(path.join(source.dir, 'lib', 'reference-images.js'), '// helper')
   writeFileSync(path.join(source.dir, 'lib', 'format-worldbooks.js'), '// helper')

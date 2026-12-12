@@ -186,27 +186,34 @@ export function charactersFromCardBookBody(card) {
 
 /** 合并：同名更新为空字段，不同名追加 */
 export function mergeCharacters(existing, incoming) {
-  const list = Array.isArray(existing) ? existing.map(item => ({ ...item })) : []
+  const list = [], byName = new Map(), ids = new Set()
   const report = { added: [], updated: [], skipped: [] }
-
+  function add(item) {
+    const copy = { ...item }
+    if (copy.traits) copy.traits = { ...copy.traits }
+    const name = String(copy.name ?? '').trim()
+    if (!byName.has(name)) byName.set(name, copy)
+    ids.add(String(copy.id ?? ''))
+    list.push(copy)
+  }
+  if (Array.isArray(existing)) existing.forEach(add)
   for (const fresh of incoming) {
-    const hit = list.find(item => String(item.name ?? '').trim() === fresh.name)
+    const hit = byName.get(fresh.name)
     if (!hit) {
-      // Never add a second character under an id the library already uses (ids from older imports
-      // were only two characters of the name deep).
       let id = fresh.id
-      if (id && list.some(item => String(item.id ?? '') === String(id))) {
+      if (id && ids.has(String(id))) {
         let n = 2
-        while (list.some(item => String(item.id ?? '') === id + '-' + n)) n++
+        while (ids.has(id + '-' + n)) n++
         id = id + '-' + n
       }
-      list.push(id === fresh.id ? fresh : { ...fresh, id })
+      add(id === fresh.id ? fresh : { ...fresh, id })
       report.added.push(fresh.name)
       continue
     }
     let touched = false
     for (const [key, value] of Object.entries(fresh.traits ?? {})) {
       if (!String(hit.traits?.[key] ?? '').trim() && String(value ?? '').trim()) {
+        hit.traits ??= {}
         hit.traits[key] = value
         touched = true
       }

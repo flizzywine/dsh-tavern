@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { roleToDefinition, charactersFromCardBook } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/character-import.js'
+import { roleToDefinition, charactersFromCardBook, mergeCharacters } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/character-import.js'
 
 test('names that share their first two characters get different ids', () => {
   const a = roleToDefinition('苏小雨', { 外貌: '黑长直' }), b = roleToDefinition('苏小美', { 外貌: '短发' })
@@ -24,4 +24,15 @@ test('charactersFromCardBook skips location entries, keeps concise appearance en
   assert.deepEqual(fromEntry({ comment: '苏晚', content: '黑长直，戴着圆框眼镜。' }), ['苏晚'])
   assert.deepEqual(fromEntry({ comment: '叶孤城', content: '黑发束冠，身穿白衣。' }), ['叶孤城'])
   assert.deepEqual(fromEntry({ comment: '无外貌路人', content: '性格温柔，住在城东，喜欢看书。' }), [])
+})
+
+test('previewing an import preserves input traits and handles repeated IDs within the batch', () => {
+  const existing = [{ id: 'a', name: '小雨', traits: { face: '' } }]
+  const incoming = [{ id: 'a', name: '阿岚' }, { id: 'a', name: '小荷' },
+    { name: '小雨', traits: { face: '黑发' } }, { name: '阿岚', traits: { face: '短发' } }]
+  const { characters } = mergeCharacters(existing, incoming)
+  assert.deepEqual(characters.map(row => row.id), ['a', 'a-2', 'a-3'])
+  assert.equal(characters[1].traits.face, '短发')
+  assert.equal(existing[0].traits.face, '')
+  assert.equal(incoming[0].traits, undefined)
 })

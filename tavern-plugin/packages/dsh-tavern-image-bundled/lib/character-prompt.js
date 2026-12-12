@@ -100,6 +100,7 @@ export function characterOutfits(person, definitions, asked) {
   const shared = definitions?.outfits ?? []
   if (!shared.length) return owned
   const key = outfitBareName(asked)
+  if (!key && !refs.length) return owned
   return [...owned, ...shared.filter(outfit => outfit?.enabled !== false &&
     (refs.includes(outfit?.id) || (key && outfitBareName(outfit?.name) === key)) &&
     !owned.some(item => item.id === outfit.id))
@@ -436,14 +437,23 @@ export function ambiguousAliases(characters) {
   const owners = new Map()
   for (const character of characters ?? []) {
     if (!character || character.enabled === false) continue
-    for (const alias of new Set([character.name, character.id, ...splitTags(character.match)].map(value => String(value ?? '').trim()).filter(Boolean))) {
+    for (const value of [character.name, character.id, ...splitTags(character.match)]) {
+      const alias = String(value ?? '').trim()
+      if (!alias) continue
       const key = alias.toLowerCase()
-      if (!owners.has(key)) owners.set(key, { alias, people: [] })
-      const entry = owners.get(key)
-      if (!entry.people.some(other => other === character || other.id && other.id === character.id || other.name !== character.name && sameCharacterForm(character, other))) entry.people.push(character)
+      const hit = owners.get(key)
+      if (!hit) {
+        owners.set(key, { alias, first: character, ambiguous: false })
+        continue
+      }
+      const first = hit.first
+      if (hit.ambiguous || first === character || (first.id && first.id === character.id)) continue
+      if (first.name === character.name || !sameCharacterForm(character, first)) hit.ambiguous = true
     }
   }
-  return new Map([...owners].filter(([, entry]) => entry.people.length > 1).map(([key, entry]) => [key, entry.alias]))
+  const result = new Map()
+  for (const [key, item] of owners) if (item.ambiguous) result.set(key, item.alias)
+  return result
 }
 
 /**

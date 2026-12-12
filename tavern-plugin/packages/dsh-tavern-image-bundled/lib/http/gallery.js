@@ -1,0 +1,81 @@
+import { errText } from '../diagnostics.js'
+
+export function createGalleryRoutes({ jobs, jobSource, consoleJob, galleryWrites, persistJobs, deleteJob }) {
+  return {
+    history({ url, ok, fail }) {
+      const source = url?.searchParams?.get('source') || ''
+      if (source && !['play', 'card'].includes(source)) return fail(400, 'source 必须是 play 或 card')
+      const gallery = url?.searchParams?.get('gallery') || ''
+      const visible = job => gallery === 'trash' ? Boolean(job.trashedAt) : !job.trashedAt && (gallery !== 'favorite' || job.favorite === true)
+      const compact = url?.searchParams?.get('view') === 'gallery'
+      const results = []
+      for (const job of jobs.values()) {
+        if (!visible(job) || (source && jobSource(job) !== source)) continue
+        if (!compact) {
+          results.push(job)
+          continue
+        }
+        if (job.state !== 'done' || !job.byteLength) continue
+        results.push({
+          id: job.id, source: source || jobSource(job), hasImage: true, label: job.label ?? '', gameId: job.gameId ?? '',
+          size: job.size ? job.size.width + 'x' + job.size.height : '', createdAt: job.createdAt, completedAt: job.completedAt ?? null,
+          favorite: job.favorite === true, trashedAt: job.trashedAt || null,
+        })
+      }
+      if (!compact) return ok({ jobs: results.sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob) })
+      return ok({ jobs: results })
+    },
+
+    async 'gallery-item'({ body, ok, fail }) {
+      const job = jobs.get(String(body?.id ?? ''))
+      if (!job || job.state !== 'done' || !job.file || jobSource(job) !== 'play') return fail(404, '找不到这张游玩画廊图片')
+      if (!['favorite', 'unfavorite', 'trash', 'restore'].includes(body.operation)) return fail(400, '画廊操作无效')
+      if (galleryWrites.has(job.id)) return fail(409, '图片正在更新')
+      if (!job.favorite && !job.trashedAt && ['favorite', 'trash'].includes(body.operation)) {
+        let protectedCount = 0
+        for (const item of jobs.values()) {
+          if (item.favorite || item.trashedAt) protectedCount++
+          if (protectedCount >= 150) return fail(409, '收藏和回收站已满，请先恢复图片或取消收藏')
+        }
+      }
+      galleryWrites.add(job.id)
+      const previous = { favorite: job.favorite, trashedAt: job.trashedAt, fromCache: job.fromCache }
+      if (body.operation === 'favorite' || body.operation === 'unfavorite') job.favorite = body.operation === 'favorite'
+      else job.trashedAt = body.operation === 'trash' ? Date.now() : null
+      job.fromCache = false
+      try { await persistJobs({ required: true }); ok({ job: consoleJob(job) }) }
+      catch (error) { Object.assign(job, previous); fail(500, error) }
+      finally { galleryWrites.delete(job.id) }
+      return
+    },
+
+    async 'gallery-delete'({ body, ok, fail }) {
+      const direct = body.direct === true
+      if (direct && body.all === true) return fail(400, '请指定要删除的图片')
+      const ids = !direct && body.all === true
+        ? [...jobs.values()].filter(job => jobSource(job) === 'play' && job.trashedAt && job.state === 'done' && job.file).map(job => job.id)
+        : Array.isArray(body.ids) ? [...new Set(body.ids.map(String))] : null
+      if (!ids || !ids.length && body.all !== true) return fail(400, '请选择要删除的图片')
+      if (ids.some(id => { const j = jobs.get(id); return !j || jobSource(j) !== 'play' || Boolean(j.trashedAt) === direct || j.state !== 'done' || !j.file })) {
+        return fail(409, direct ? '图片已变更或不可删除，请刷新后重试' : '只能彻底删除回收站里的图片，请刷新后重试')
+      }
+      if (ids.some(id => galleryWrites.has(id))) return fail(409, '图片正在更新，请稍后重试')
+      for (const id of ids) galleryWrites.add(id)
+      const deleted = [], failed = []
+      try {
+        for (const id of ids) {
+          try { await deleteJob(id); deleted.push(id) } catch (error) { failed.push({ id, error: errText(error) }) }
+        }
+        ok({ deleted, failed })
+      } finally { for (const id of ids) galleryWrites.delete(id) }
+      return
+    },
+
+    'delete-job': ({ body, ok, fail, runJson }) => runJson(async () => {
+      const id = String(body?.jobId ?? '')
+      if (!id) return fail(400, '缺少 jobId')
+      const existed = await deleteJob(id)
+      ok({ removed: existed, existed: Boolean(existed) })
+    }),
+  }
+}
