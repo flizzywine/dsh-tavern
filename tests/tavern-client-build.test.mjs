@@ -7,14 +7,29 @@ import test from 'node:test'
 import vm from './fixtures/client-vm.mjs'
 import { copyStageBuildSiblings } from './helpers/stage-build-siblings.mjs'
 
-import { assembleTavernClient } from '../bin/build-tavern-client.mjs'
+import { assembleClientSource, assembleTavernClient } from '../bin/build-tavern-client.mjs'
+import { checkCssSyntax } from '../bin/lib/css-syntax-guard.mjs'
+
+test('CSS structural guard handles nesting, strings, comments, escapes and URL payloads', () => {
+  for (const source of [
+    '@media (width < 600px) { a[data-x="}"] { color: red; &:hover { color: blue } } }',
+    '/* { */ a { content: "\\\"}"; background: url(data:image/svg+xml,}); }',
+    String.raw`.escaped\{ { content: '\\'; }`,
+    'a { content: "continued\\\r\nstring"; }',
+  ]) assert.doesNotThrow(() => checkCssSyntax(source))
+  for (const source of ['}', 'a {', '/*', 'a { content: "x\n" }', 'a { color: var(--x }', 'a[x { }', 'a] {}', 'a) {}'])
+    assert.throws(() => checkCssSyntax(source, 'fixture.css'), /fixture\.css:\d+:\d+:/)
+  assert.throws(() => checkCssSyntax('a {}\n  color: red; }', 'fixture.css'), /fixture\.css:2:15: Unexpected CSS }/)
+})
 
 test('完整客户端必须可解析，局部源码测试不能代替入口语法检查', async () => {
+  const unminified = await assembleClientSource()
+  assert.doesNotThrow(() => new vm.Script(unminified, { filename: 'assembled-client.js' }))
   const source = await assembleTavernClient()
   assert.doesNotThrow(() => new vm.Script(source, { filename: 'tavern-plugin/lib/client.js' }))
   // The parenthesized factory is compiled with the streamed script; an unparenthesized one is lazily re-parsed on the
   // main thread at first materialization (about 57 ms per load).
-  assert.match(source, /\n\tfactory: \(\(require\) => \{\n/)
+  assert.match(source, /\bfactory:\s*\(\s*(?:\(require\)|require)\s*=>\s*\{/)
   const shipped = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   assert.equal(shipped, source, 'committed core client must match current sources; run node bin/build-tavern-client.mjs')
   assert.equal(source.includes('function createStageNavigation('), false, 'navigation implementation belongs to the optional client')
@@ -31,8 +46,8 @@ test('完整客户端必须可解析，局部源码测试不能代替入口语�
 
 for (const check of [false, true]) {
   test(`客户端 ${check ? '--check' : 'build'} 拒绝非法语法且保留现有产物`, async t => {
-    const root = await realpath(await mkdtemp(path.join(tmpdir(), 'tavern-client-build-')))
-    t.after(() => rm(root, { recursive: true, force: true }))
+    await mkdir(new URL('../.tmp/', import.meta.url), {recursive:true})
+    const root = await realpath(await mkdtemp(new URL('../.tmp/tavern-client-build-', import.meta.url)))
     const builder = path.join(root, 'bin/build-tavern-client.mjs')
     const template = path.join(root, 'tavern-plugin/src/client/main.js')
     const output = path.join(root, 'tavern-plugin/lib/client.js')
@@ -79,17 +94,36 @@ for (const check of [false, true]) {
     assert.equal(initial.status, 0, initial.stderr)
     let previous = await readFile(output, 'utf8')
     assert.ok(previous.includes('function createStageRuntimeKernel('))
-    assert.ok(previous.includes('const fixture = 1;'))
+    const fixtureDeclaration = /\bconst fixture\s*=\s*1;/
+    assert.match(previous, fixtureDeclaration)
+    // Stale optional chunks must not be written before the main script is validated.
+    const overlayPath = path.join(stage, 'skin-overlay.mjs')
+    const previousOverlay = await readFile(overlayPath, 'utf8')
+    for (const stylesheetName of ['theme.css', 'tavern.css']) {
+      const stylesheet = path.join(root, 'tavern-plugin/lib/client-assets', stylesheetName)
+      // Regression: removing a selector line must not leave its declarations/closing brace deployable.
+      await writeFile(stylesheet, '.before {}\n  color: red; }\n.after {}')
+      const brokenCss = build(check ? ['--check'] : [])
+      assert.ifError(brokenCss.error)
+      assert.equal(brokenCss.status, 1, brokenCss.stdout + brokenCss.stderr)
+      assert.ok(brokenCss.stderr.includes(stylesheetName), brokenCss.stderr)
+      assert.match(brokenCss.stderr, /Unexpected CSS }/)
+      assert.equal(await readFile(output, 'utf8'), previous)
+      assert.equal(await readFile(overlayPath, 'utf8'), previousOverlay)
+      await writeFile(stylesheet, '')
+    }
+    await writeFile(path.join(stage, '../../src/client/skin-overlay-motion.cjs'), '\n// changed fixture\n', {flag:'a'})
     await writeFile(template, invalid)
     if (check) {
       // Keep source and output in sync so an outdated-output error cannot pass this test.
-      previous = previous.replace('const fixture = 1;', invalid)
+      previous = previous.replace(fixtureDeclaration, invalid)
       await writeFile(output, previous)
     }
     const result = build(check ? ['--check'] : [])
     assert.ifError(result.error)
     assert.equal(result.status, 1, result.stdout + result.stderr)
-    assert.match(result.stderr, /Unexpected token/)
+    assert.match(result.stderr, /Expected identifier but found "="|Unexpected token/)
     assert.equal(await readFile(output, 'utf8'), previous)
+    assert.equal(await readFile(overlayPath, 'utf8'), previousOverlay)
   })
 }

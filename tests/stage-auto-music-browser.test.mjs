@@ -1,3 +1,4 @@
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
@@ -17,7 +18,7 @@ test('automatic BGM shares the global and card settings page and opens music set
   await page.route('https://settings.test/', route => route.fulfill({contentType:'text/html',body:'<!doctype html><div id="root" class="ap-ui"></div>'}))
   await page.goto('https://settings.test/')
   await page.addScriptTag({content:await browserReactScript() + ';window.__ModuleLoader__={load(d){d.factory(name=>modules[name]??{});}};window.__dshTavernHeadless=true;'})
-  await page.addScriptTag({content:(await read('lib/client.js')).replace('function createAssetPackUI(', 'window.createTestAssetPackUI=createAssetPackUI;\nfunction createAssetPackUI(').replace('return {names, get views()', 'window.stageTestNames=names;return {names, get views()')})
+  await page.addScriptTag({content:(await readClientSource()).replace('function createAssetPackUI(', 'window.createTestAssetPackUI=createAssetPackUI;\nfunction createAssetPackUI(').replace('return {names, get views()', 'window.stageTestNames=names;return {names, get views()')})
   const stage = await read('packages/dsh-tavern-stage/lib/client/stage-asset-pack-ui.mjs')
   await page.addScriptTag({content:stage.replace(/export \{createStageAssetPackViews\};\s*$/, '').replace('function createStageAssetPackViews(core) {', 'window.createTestStageViews=createStageAssetPackViews;\nfunction createStageAssetPackViews(core) {window.TestAutoCastPage=StageAutoCastPage;')})
   await page.evaluate(() => {

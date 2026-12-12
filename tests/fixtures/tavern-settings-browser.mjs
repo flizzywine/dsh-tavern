@@ -1,3 +1,4 @@
+import { readClientSource } from '../helpers/runtime-artifacts.mjs'
 import { readFile } from 'node:fs/promises'
 import { browserReactScript } from './browser-react.mjs'
 import { chromium } from 'playwright'
@@ -61,7 +62,7 @@ export async function openTavernSettings(t, { settings, respond, exposeModelSlot
   let script = await browserReactScript()
   script += `window.__ModuleLoader__={load(definition){window.client=definition.factory(name=>name==='react'?modules.react:{});}};`
   await page.addScriptTag({ content: script })
-  let source = await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+  let source = exposeModelSlotGroups ? await readClientSource() : await readFile(new URL('../../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   // the core's slot rows component, for a page that also mounts the stage's settings (they take it as an option)
   if (exposeModelSlotGroups) source = source.replace('function TavernModelSlotGroups({', 'window.__modelSlotGroups = TavernModelSlotGroups; function TavernModelSlotGroups({')
   await page.addScriptTag({ content: source })
