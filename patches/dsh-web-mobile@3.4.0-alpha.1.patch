@@ -1,0 +1,27 @@
+diff --git a/package.json b/package.json
+index 2a8dc5c..8821fa2 100644
+--- a/package.json
++++ b/package.json
+@@ -73,14 +73,14 @@
+   },
+   "peerDependencies": {
+     "@deepseek-ai/cordis": "^4.1.0",
+-    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.1 <0.3.0-0",
+-    "@deepseek-ai/dsh-session-log-export": ">=0.2.2-rc.1 <0.3.0-0",
++    "@deepseek-ai/dsh-client-locale": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-layout": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-sidebar": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.2-rc.1 <0.4.0-0",
++    "@deepseek-ai/dsh-session-log-export": ">=0.2.2-rc.1 <0.4.0-0",
+     "react": "^18.2.0"
+   },
+   "devDependencies": {
