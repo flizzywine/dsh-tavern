@@ -682,20 +682,6 @@ function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
     h(Switch,{bare:true,label:part.label,checked,disabled:loading,onChange:set}),
     own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null,jump);
 }
-// 新人物声音 (voiceScope), right under 自动配音: a menu on the page's layer like the other rows — 本卡 shows the global choice
-// until it overrides it, the dot and reset as 生成策略's.
-const AUTO_CAST_VOICE_SCOPES=[{value:'prefer-local',label:'本机优先'},{value:'local-only',label:'仅本机'},{value:'any',label:'不限来源'}];
-const AUTO_CAST_VOICE_SCOPE_HELP='默认本机优先。仅本机只选自有合成服务；没有匹配就不分配在线声音。已有声音不变。';
-function AutoCastVoiceScope({ctx,scope,global,card,loading}) {
-  const own=scope==='card'?card.autoCast?.voiceScope!==undefined:global.voiceScope!==AUTO_CAST_DEFAULT.voiceScope;
-  const value=scope==='card'?card.autoCast?.voiceScope??global.voiceScope:global.voiceScope;
-  const writeCard=voiceScope=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,'voiceScope',voiceScope)}));
-  const set=voiceScope=>scope==='card'?writeCard(voiceScope):ctx.writer.autoCastGlobal({voiceScope});
-  const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({voiceScope:AUTO_CAST_DEFAULT.voiceScope});
-  return h(InlineField,{kind:'menu',label:'新人物声音',className:'fork-cfg-field ap-auto-cast-part',value,options:AUTO_CAST_VOICE_SCOPES,disabled:loading,onCommit:set,
-    help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_VOICE_SCOPE_HELP,label:'新人物声音 说明'}),own?h(OverrideDot,{layer:scope}):null),
-    trail:own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null});
-}
 // The card layer stage.autoCast with one key set (undefined: removed); an emptied layer goes away.
 function autoCastCardLayer(ext,key,value) {
   const next={...(ext?.stage?.autoCast||{})};
@@ -2248,9 +2234,8 @@ function StagePromptsView({ctx,prompts,onFold,focusToggle}) {
   // 智能判断 — its own stage after 导演, only while the preview carries `judge` (a provider
   // is set and the judge is on); one row per batch with the body exactly as sent.
   const judge=ctx.active.stage&&director.result?.judge?director.result.judge:null,judgeRows=judgePromptRows(judge),judgeTokens=judge?promptSum(judgeRows)??0:0;
-  const confirmReset=()=>ctx.setConfirm({title:(globalThis.__dshTavernT?.("stageAssetPackCardUi.a2988e1a") ?? "恢复默认对白格式"),body:(globalThis.__dshTavernT?.("stageAssetPackCardUi.bb975bb8") ?? "自定义的对白格式和补充要求会被清除，所有卡都改用默认格式。"),confirmLabel:(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),danger:true,onConfirm:()=>prompts.resetDialogue()});
   const storyActions=row=>row.leftover||row.figure==='common-roster'||(!row.figure&&row.id!=='format')?null:row.figure?promptIcon('edit',(globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: row.name }) : ('编辑 '+row.name)),()=>{const [packId,figureId]=row.figure.split('/');ctx.openPack(packId,'figures',figureId);}):
-    h(React.Fragment,null,story?.custom&&promptIcon('reset',(globalThis.__dshTavernT?.("stageAssetPackCardUi.336d97ad") ?? "对白格式恢复默认"),confirmReset),promptIcon('edit',(globalThis.__dshTavernT?.("stageAssetPackCardUi.236ae1e0") ?? "编辑对白格式"),()=>ctx.openLayer(close=>prompts.dialogueEditor(close))));
+    ctx.onDialogue?promptSettingsLink('对话气泡',()=>ctx.onDialogue()):null;
   // 导演指令 and 演出指引 (which follows the commands): the pencil opens 舞台模式 at 可用演出, like 智能判断's.
   const directorActions=row=>row.id==='styles'?h(StageStyleEdit,{ctx,onError:setError}):
     ctx.onCommands&&(row.id==='commands'||row.id==='guidance'&&row.kinds.includes('engine'))?promptIcon('edit',row.id==='commands'?(globalThis.__dshTavernT?.("stageAssetPackCardUi.ad5b289c") ?? "编辑导演指令"):(globalThis.__dshTavernT?.("stageAssetPackCardUi.00c66b2a") ?? "编辑演出指引"),()=>ctx.onCommands()):null;

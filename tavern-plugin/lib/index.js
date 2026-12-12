@@ -979,7 +979,6 @@ export async function apply(ctx, config) {
   }
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
-    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     storyGraphs: storyGraphEnabled ? cardStoryGraphs : undefined,
     backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
