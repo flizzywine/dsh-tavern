@@ -1097,11 +1097,11 @@ export function createTurnOrchestrator(options) {
 
   async function foregroundTools(sessionId) {
     const chat = store.headerForSession
-      ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'disabledForegroundTools', 'backgroundTasks'])
+      ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'backgroundTasks'])
       : await (store.stateForSession || store.chatForSession)(sessionId)
     if (!chat) return { visible: [], callable: [] }
     const mode = chat.mode || 'story', bodyMode = (await options.bodyGeneration?.(sessionId))?.mode, pluginGeneration = bodyMode?.startsWith('plugin-')
-    const outputToolCall = !pluginGeneration && (await options.storyToolCall?.()) === true
+    const outputToolCall = !pluginGeneration && (await options.storyToolCall?.(chat)) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
     if (storyToolCallEnabled(chat, inputToolCall) && (await options.historyLayout?.()) === 'envelope') storyTools.push(STORY_CONTEXT_TOOL_NAME)

@@ -321,7 +321,7 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
@@ -634,6 +634,15 @@ export async function apply(ctx, config) {
   async function readExpandedCandidates(chat) {
     const legacy = typeof chat?.candidateTabs === 'boolean' ? undefined : (await readRawTavernSettings())?.candidateTabs
     return conversationUsesExpandedCandidates(chat, legacy)
+  }
+  async function readStoryOutputToolCall(chatOrSessionId) {
+    const chat = typeof chatOrSessionId === 'string'
+      ? await chatHeaderForSession(chatOrSessionId, ['storyOutputToolCall']).catch(() => null)
+      : chatOrSessionId
+    const globalEnabled = typeof chat?.storyOutputToolCall === 'boolean'
+      ? undefined
+      : (await readTavernSettings()).storyOutputToolCall
+    return conversationUsesStoryOutputToolCall(chat, globalEnabled)
   }
   async function extractConfiguredForegroundChoices(text, context) {
     const expanded = text.toLowerCase().includes(FOREGROUND_CHOICES_OPEN_TAG) && await readExpandedCandidates(context.chat)
@@ -3965,7 +3974,7 @@ export async function apply(ctx, config) {
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
-    storyToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+    storyToolCall: readStoryOutputToolCall,
     storyInputToolCall: async () => (await readTavernSettings()).storyInputToolCall,
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
@@ -4551,6 +4560,7 @@ export async function apply(ctx, config) {
   const conversationBackgroundSettings = createConversationBackgroundSettings({
     readConfig: backgroundConfigForSession, readChat: chatForSession, updateChat,
     expandedCandidates: readExpandedCandidates,
+    storyOutputToolCall: readStoryOutputToolCall,
     modelCatalog: tavernModelCatalog, modelReasoning: selection => readBackgroundModelReasoning(llm, selection),
     isPlayMode: mode => groupOfMode(mode) === 'play',
     hasNativeTool: (name, sessionId) => Boolean(ctx.tools?.get?.(name, agentRegistry.get(sessionId))),
@@ -5053,7 +5063,7 @@ export async function apply(ctx, config) {
       bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
       historyToolCall: async () => (await readTavernSettings()).storyInputToolCall,
       // Output side: whether a new body must be submitted through the tool.
-      storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+      storyOutputToolCall: readStoryOutputToolCall,
       storyToolThinking: async () => (await readTavernSettings()).storyToolThinking === true,
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
@@ -5214,7 +5224,7 @@ export async function apply(ctx, config) {
     requestPerformance,
     runtimePrompt,
     sessionStore,
-    storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+    storyOutputToolCall: readStoryOutputToolCall,
     writingPreparation: pluginApi.writingPreparation,
     turnOrchestrator,
     userMessageForTurn,
@@ -5231,9 +5241,15 @@ export async function apply(ctx, config) {
       // Input-only requests still declare the tool for their replayed history;
       // accepting a real submission there is harmless.
       enabled: async sessionId => {
-        if (foregroundStrategies.pureWritingTurn(sessionId)) return true
         const settings = await readTavernSettings()
-        return settings.storyInputToolCall === true || settings.storyOutputToolCall === true
+        if (settings.storyInputToolCall === true) return true
+        const chat = await chatHeaderForSession(sessionId, ['storyOutputToolCall']).catch(() => null)
+        if (conversationUsesStoryOutputToolCall(chat, settings.storyOutputToolCall)) return true
+        if (foregroundStrategies.pureWritingTurn(sessionId)) {
+          const pureWriter = await pluginApi.writingPreparation.forGame(sessionId).catch(() => null)
+          return pureWriter?.keepSubmitStory === true
+        }
+        return false
       },
       isBackground: function (sessionId) { return backgroundAgentRunner.owns(sessionId) }
     })))

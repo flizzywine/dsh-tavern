@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { readInstallerFailure, recordUpdateDiagnostic, readUpdateDiagnostics } from '../../bin/update-diagnostics.mjs'
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
 import { promisify } from 'node:util'
@@ -14,9 +14,10 @@ import { readInstallationReceipt } from '../../bin/installation-receipt.mjs'
 import { findStandaloneDesktopService } from '../../bin/desktop-update-preflight.mjs'
 import installationState from '../../bin/installation-state.cjs'
 import desktopRuntime from '../../bin/official-desktop-runtime.cjs'
-import { applySystemProxy, describeProxy, withoutAppliedSystemProxy } from '../../bin/system-proxy.mjs'
+import { applySystemProxy, describeProxy, refreshSystemProxy, withoutAppliedSystemProxy } from '../../bin/system-proxy.mjs'
 
 const STATUS_FILE = 'update-status.json'
+const CHECKED_MANIFEST_FILE = 'checked-manifest.json'
 const RELEASE_FILE = '.dsh-tavern-release.json'
 const RUNNING_TIMEOUT_MS = 15 * 60 * 1000
 // Matches the installation lock's stale-idle limit.
@@ -26,6 +27,7 @@ const execFileAsync = promisify(execFile)
 const UPDATE_CHECK_POLICY = 6
 const BUSY_PHASES = new Set(['running', 'cancelling', 'blocked'])
 const CDN_METADATA_URL = 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@runtime-archive-main/dsh-tavern-runtime.json'
+const JSDELIVR_HOSTS = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net']
 const GITHUB_MANIFEST_URL = 'https://raw.githubusercontent.com/flizzywine/dsh-tavern/runtime-archive-main/dsh-tavern-runtime.json'
 const RUNTIME_FILES = new Set(['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'cordis.patch.yml', 'install.ps1', 'install.sh'])
 const RUNTIME_DIRECTORIES = ['android/', 'bin/', 'config/', 'presets/', 'tavern-plugin/', 'patches/']
@@ -57,7 +59,11 @@ function runtimePath(value) {
 
 async function compareCdnRuntime(sourceRoot, metadata) {
   if (!/^[0-9a-f]{40}$/i.test(String(metadata?.revision || ''))) throw new Error('jsDelivr 运行清单缺少有效提交号')
-  const files = Array.isArray(metadata?.files) ? metadata.files.map((file) => ({ path: runtimePath(file?.path), hash: String(file?.sha256 || '').toLowerCase() })).filter((file) => file.path && /^[0-9a-f]{64}$/.test(file.hash)) : []
+  const files = Array.isArray(metadata?.files) ? metadata.files.map((file) => ({
+    path: runtimePath(file?.path),
+    hash: String(file?.sha256 || '').toLowerCase(),
+    size: Number.isSafeInteger(file?.size) && file.size >= 0 ? file.size : null,
+  })).filter((file) => file.path && /^[0-9a-f]{64}$/.test(file.hash)) : []
   if (files.length === 0) throw new Error('jsDelivr 未返回运行文件清单')
   files.sort((left, right) => left.path.localeCompare(right.path))
   let matches = true
@@ -66,13 +72,17 @@ async function compareCdnRuntime(sourceRoot, metadata) {
   // Only the boolean is consumed; the first differing batch decides it.
   for (let offset = 0; matches && offset < files.length; offset += RUNTIME_COMPARE_BATCH_SIZE) {
     const batch = files.slice(offset, offset + RUNTIME_COMPARE_BATCH_SIZE)
-    const localHashes = await Promise.all(batch.map(async file => {
-      try { return createHash('sha256').update(await readFile(path.join(sourceRoot, ...file.path.split('/')))).digest('hex') } catch (error) {
+    const localMatches = await Promise.all(batch.map(async file => {
+      const target = path.join(sourceRoot, ...file.path.split('/'))
+      try {
+        if (file.size !== null && (await stat(target)).size !== file.size) return false
+        return createHash('sha256').update(await readFile(target)).digest('hex') === file.hash
+      } catch (error) {
         if (error?.code !== 'ENOENT') throw error
-        return ''
+        return false
       }
     }))
-    if (batch.some((file, index) => localHashes[index] !== file.hash)) matches = false
+    if (localMatches.some(ok => !ok)) matches = false
   }
   const version = String(metadata?.version || '')
   const releaseSequence = Number(metadata?.releaseSequence)
@@ -229,19 +239,37 @@ export function createApplicationUpdater(options) {
       throw error
     }
   }
-  const fetchGithubManifest = options.fetchGithubManifest || async function () {
+  const customManifestFetchers = Boolean(options.fetchGithubManifest || options.fetchCdnMetadata || options.githubMetadataUrl || options.cdnMetadataUrl || process.env.DSH_TAVERN_GITHUB_METADATA_URL || process.env.DSH_TAVERN_CDN_METADATA_URL)
+  const fetchGithubManifest = options.fetchGithubManifest || async function (signal) {
+    const timeout = AbortSignal.timeout(8000)
     const response = await diagnosticFetch(options.githubMetadataUrl || process.env.DSH_TAVERN_GITHUB_METADATA_URL || GITHUB_MANIFEST_URL, {
-      cache: 'no-store', signal: AbortSignal.timeout(8000),
+      cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     }, 8000)
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return response.json()
   }
-  const fetchCdnMetadata = options.fetchCdnMetadata || async function () {
-    const response = await diagnosticFetch(options.cdnMetadataUrl || process.env.DSH_TAVERN_CDN_METADATA_URL || CDN_METADATA_URL, {
-      cache: 'no-store', signal: AbortSignal.timeout(8000),
-    }, 8000)
-    if (!response.ok) throw new Error(`HTTP ${response.status}`)
-    return response.json()
+  const fetchCdnMetadata = options.fetchCdnMetadata || async function (signal) {
+    const primary = options.cdnMetadataUrl || process.env.DSH_TAVERN_CDN_METADATA_URL || CDN_METADATA_URL
+    let urls = [primary]
+    try {
+      const parsed = new URL(primary)
+      if (!options.cdnMetadataUrl && !process.env.DSH_TAVERN_CDN_METADATA_URL && parsed.hostname === JSDELIVR_HOSTS[0]) {
+        urls = JSDELIVR_HOSTS.map(host => { const each = new URL(parsed); each.hostname = host; return each.href })
+      }
+    } catch {}
+    const results = await Promise.allSettled(urls.map(async url => {
+      const timeout = AbortSignal.timeout(8000)
+      const response = await diagnosticFetch(url, {
+        cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      }, 8000)
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const json = await response.json()
+      if (!/^[0-9a-f]{40}$/i.test(String(json?.revision || ''))) throw new Error('jsDelivr 运行清单缺少有效提交号')
+      return json
+    }))
+    const valid = results.filter(item => item.status === 'fulfilled').map(item => item.value)
+    if (!valid.length) throw results[0]?.reason || new Error('jsDelivr 请求失败')
+    return valid.reduce((newest, item) => (Number(item?.releaseSequence) || 0) > (Number(newest?.releaseSequence) || 0) ? item : newest)
   }
   const compareCommits = options.compareCommits || async function (current, latest) {
     for (const root of [sourceRoot, path.join(dshHome, 'source-cache', 'dsh-tavern.git')]) {
@@ -322,18 +350,88 @@ export function createApplicationUpdater(options) {
   }
 
   let checkedManifest
+  const checkedManifestPath = path.join(dataRoot, CHECKED_MANIFEST_FILE)
+  function persistCheckedManifest(manifest) {
+    checkedManifest = manifest
+    if (!manifest || !/^[0-9a-f]{40}$/i.test(String(manifest.revision || ''))) return
+    try {
+      mkdirSync(dataRoot, { recursive: true })
+      const temporary = `${checkedManifestPath}.${process.pid}.${randomUUID()}.tmp`
+      writeFileSync(temporary, JSON.stringify(manifest), { mode: 0o600 })
+      renameSync(temporary, checkedManifestPath)
+    } catch { /* best-effort cache; in-memory copy still works */ }
+  }
+  function loadCheckedManifest(expectedCommit) {
+    if (checkedManifest && checkedManifest.revision?.toLowerCase() === String(expectedCommit || '').toLowerCase()) return checkedManifest
+    try {
+      const saved = JSON.parse(readFileSync(checkedManifestPath, 'utf8'))
+      if (saved && saved.revision?.toLowerCase() === String(expectedCommit || '').toLowerCase() && Array.isArray(saved.files) && saved.files.length > 0) {
+        checkedManifest = saved
+        return saved
+      }
+    } catch {}
+    return null
+  }
   async function versions(identity) {
     const { currentVersion, currentCommit } = identity
     if (currentVersion === 'unknown') throw new Error('无法确认当前构建，请手动重新安装')
     if (currentVersion === '') throw new Error('版本信息不完整')
-    async function publishedVersion(checkSource, fetchManifest) {
-      const manifest = await fetchManifest()
-      const compared = await compareCdnRuntime(sourceRoot, manifest)
+    async function evaluateManifest(checkSource, manifest) {
+      // Skip hashing all ~1,900 files a second time when localIdentity already verified
+      // the local runtime manifest and remote points to the exact same revision.
+      const alreadyVerifiedSame = Boolean(identity.currentReleaseSequence)
+        && /^[0-9a-f]{40}$/i.test(String(manifest?.revision || ''))
+        && String(manifest.revision).toLowerCase() === String(currentCommit || '').toLowerCase()
+        && Array.isArray(manifest?.files) && manifest.files.length > 0
+      const compared = alreadyVerifiedSame
+        ? {
+            matches: true,
+            revision: manifest.revision,
+            version: String(manifest?.version || ''),
+            releaseSequence: Number.isSafeInteger(Number(manifest?.releaseSequence)) && Number(manifest?.releaseSequence) > 0 ? Number(manifest.releaseSequence) : null,
+            fileCount: manifest.files.length,
+          }
+        : await compareCdnRuntime(sourceRoot, manifest)
       record('manifest.comparison', { ...identity, latestVersion: compared.version, latestCommit: compared.revision,
         latestReleaseSequence: compared.releaseSequence, matches: compared.matches, checkSource })
       const updateAvailable = !compared.matches && await relationTo(identity, compared)
-      checkedManifest = manifest
-      return { currentVersion, latestVersion: compared.version || 'unknown', currentCommit, latestCommit: compared.revision, checkSource, updateAvailable }
+      persistCheckedManifest(manifest)
+      return {
+        currentVersion, latestVersion: compared.version || 'unknown', currentCommit, latestCommit: compared.revision,
+        ...(compared.releaseSequence ? { latestReleaseSequence: compared.releaseSequence } : {}),
+        checkSource, updateAvailable,
+      }
+    }
+    async function publishedVersion(checkSource, fetchManifest) {
+      return evaluateManifest(checkSource, await fetchManifest())
+    }
+    if (!customManifestFetchers) {
+      // Query GitHub raw (short timeout) and all jsDelivr nodes concurrently so blocked
+      // networks never sit through an 8s serial timeout before falling back to CDN.
+      const cdnController = new AbortController()
+      const githubPromise = stage('github.manifest', async () => {
+        const response = await diagnosticFetch(GITHUB_MANIFEST_URL, { cache: 'no-store', signal: AbortSignal.timeout(4500) }, 4500)
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        return response.json()
+      })
+      const cdnPromise = stage('cdn.manifest', () => fetchCdnMetadata(cdnController.signal))
+      // Prevent unhandled rejection if GitHub wins and aborts the CDN request.
+      cdnPromise.catch(() => {})
+      let githubError
+      try {
+        const githubManifest = await githubPromise
+        cdnController.abort()
+        return await evaluateManifest('github-manifest', githubManifest)
+      } catch (error) {
+        githubError = error
+      }
+      try {
+        const cdnManifest = await cdnPromise
+        const published = await evaluateManifest('jsdelivr', cdnManifest)
+        return { ...published, checkWarning: '已使用 jsDelivr 发布清单，可能有缓存延迟。' }
+      } catch (cdnError) {
+        throw new Error('暂时无法确认已发布版本：GitHub 运行清单（' + sanitizeUpdateError(githubError?.message || githubError) + '）；jsDelivr 运行清单（' + sanitizeUpdateError(cdnError?.message || cdnError) + '）')
+      }
     }
     let githubError
     try { return await publishedVersion('github-manifest', () => stage('github.manifest', fetchGithubManifest)) }
@@ -493,6 +591,8 @@ export function createApplicationUpdater(options) {
   }
 
   async function check() {
+    const refreshedProxy = refreshSystemProxy()
+    if (refreshedProxy?.source) record('proxy', { source: refreshedProxy.source, summary: refreshedProxy.summary ? refreshedProxy.summary.replace(/\/\/.*@/, '//') : undefined, note: describeProxy(refreshedProxy) })
     const identity = await localIdentity(true)
     record('identity', identity)
     const current = await statusWithIdentity(identity)
@@ -521,12 +621,15 @@ export function createApplicationUpdater(options) {
       host: installHost, checkedAt: now(),
       currentVersion: version.currentVersion, latestVersion: version.latestVersion,
       currentCommit: version.currentCommit, latestCommit: version.latestCommit,
+      ...(version.latestReleaseSequence ? { latestReleaseSequence: version.latestReleaseSequence } : {}),
       checkSource: version.checkSource, checkWarning: version.checkWarning,
     }
     return await writeStatus(checked, { expectedAttemptId: current.attemptId })
   }
 
   async function start() {
+    const refreshedProxy = refreshSystemProxy()
+    if (refreshedProxy?.source) record('proxy', { source: refreshedProxy.source, summary: refreshedProxy.summary ? refreshedProxy.summary.replace(/\/\/.*@/, '//') : undefined, note: describeProxy(refreshedProxy) })
     const currentIdentity = await localIdentity()
     if (currentIdentity.pluginManaged) {
       throw new Error('请返回日常 Profile，通过酒馆启动器更新。')
@@ -563,6 +666,7 @@ export function createApplicationUpdater(options) {
         latestVersion: String(current.latestVersion || 'unknown'),
         currentCommit: identity.currentCommit,
         latestCommit: current.latestCommit,
+        ...(Number.isSafeInteger(Number(current.latestReleaseSequence)) && Number(current.latestReleaseSequence) > 0 ? { latestReleaseSequence: Number(current.latestReleaseSequence) } : {}),
         updateAvailable: current.phase === 'update-available',
         checkSource: current.checkSource,
         checkWarning: current.checkWarning,
@@ -613,8 +717,9 @@ export function createApplicationUpdater(options) {
       }),
     }
     try {
-      if (installHost !== 'android' && checkedManifest && checkedManifest.revision === version.latestCommit) {
-        lease.withOwnership(() => writeFileSync(path.join(lease.lockDir, 'runtime-manifest.json'), JSON.stringify(checkedManifest), { flag: 'wx', mode: 0o600 }))
+      const manifestToPin = installHost !== 'android' ? loadCheckedManifest(version.latestCommit) : null
+      if (manifestToPin) {
+        lease.withOwnership(() => writeFileSync(path.join(lease.lockDir, 'runtime-manifest.json'), JSON.stringify(manifestToPin), { flag: 'wx', mode: 0o600 }))
       }
       await writeStatus(running, { attemptId })
     } catch (error) {
@@ -657,11 +762,13 @@ export function createApplicationUpdater(options) {
           ? {
               ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
               ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
+              ...(version.latestReleaseSequence ? { DSH_TAVERN_MIN_RELEASE_SEQUENCE: String(version.latestReleaseSequence) } : {}),
               ELECTRON_RUN_AS_NODE: '1',
             }
           : {
               ...launchEnvironment, DSH_HOME: dshHome, ...(installHost === 'cli' ? { DSH_TAVERN_CLI_HOME: dshHome } : {}),
               ...(hostDependencyAnchor ? { DSH_TAVERN_HOST_DEPENDENCY_ANCHOR: hostDependencyAnchor } : {}),
+              ...(version.latestReleaseSequence ? { DSH_TAVERN_MIN_RELEASE_SEQUENCE: String(version.latestReleaseSequence) } : {}),
             },
       })
       let launcherPid = Number(child.pid)

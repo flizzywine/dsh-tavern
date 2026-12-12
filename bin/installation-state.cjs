@@ -165,21 +165,31 @@ function alive(pid) {
   try { process.kill(pid, 0); return true } catch (error) { return error.code !== 'ESRCH' }
 }
 
-// Owner plus every PID recorded under processes/<stage>/ (registrations and supervisors).
+// Owner plus every PID recorded under processes/ and processes/<stage>/ (registrations and supervisors).
 function recordedPids(lockDir, owner) {
   const pids = new Set(!owner?.ownerDone && Number.isSafeInteger(owner?.pid) && owner.pid > 1 ? [owner.pid] : [])
   const base = path.join(lockDir, 'processes')
-  let stages = []
-  try { stages = fs.readdirSync(base) } catch (error) { if (error.code !== 'ENOENT') return null }
-  for (const stage of stages) {
-    let names
-    try { names = fs.readdirSync(path.join(base, stage)) } catch { continue }
-    for (const name of names.filter(name => /^(\d+|supervisor)\.json$/.test(name))) {
-      try {
-        const pid = JSON.parse(fs.readFileSync(path.join(base, stage, name), 'utf8')).pid
-        if (Number.isSafeInteger(pid) && pid > 1) pids.add(pid)
-      } catch (error) { if (error.code !== 'ENOENT') return null }
+  const readDirectory = directory => {
+    let entries
+    try { entries = fs.readdirSync(directory) } catch (error) { return error.code === 'ENOENT' ? [] : null }
+    for (const name of entries) {
+      if (/^(\d+|supervisor)\.json$/.test(name)) {
+        try {
+          const pid = JSON.parse(fs.readFileSync(path.join(directory, name), 'utf8')).pid
+          if (Number.isSafeInteger(pid) && pid > 1) pids.add(pid)
+        } catch (error) { if (error.code !== 'ENOENT') return null }
+      }
     }
+    return entries
+  }
+  const topEntries = readDirectory(base)
+  if (topEntries === null) return null
+  for (const stage of topEntries) {
+    if (/^(\d+|supervisor)\.json$/.test(stage)) continue
+    let info
+    try { info = fs.lstatSync(path.join(base, stage)) } catch { continue }
+    if (!info.isDirectory()) continue
+    if (readDirectory(path.join(base, stage)) === null) return null
   }
   return pids
 }
@@ -353,7 +363,7 @@ function main(argv) {
   throw new Error(`Unknown installation-state command: ${command}`)
 }
 
-module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, desktopPublishGate, LOCK_NAME }
+module.exports = { acquireInstallation, readInstallation, reclaimStaleInstallation: reclaimStale, requestCancellation, cancellationRequested, releaseStoppedInstallation, desktopPublishGate, recordedPids, LOCK_NAME }
 if (require.main === module) {
   try { main(process.argv.slice(2)) } catch (error) { console.error(`${error.code || 'INSTALLATION_ERROR'}: ${error.message}`); process.exitCode = 1 }
 }

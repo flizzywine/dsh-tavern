@@ -388,7 +388,7 @@ export function registerTurnLifecycleHooks({
       assembled.sections = [...assembled.sections, { ...reminderBase, name: 'tavern:plugin-body-generation-reminder' }]
     }
     const hasSubmission = (assembled.sections || []).some(section => section.name === 'tavern:story-tool-submission')
-    const outputToolCall = hasSubmission && typeof storyOutputToolCall === 'function' ? (await storyOutputToolCall()) === true : false
+    const outputToolCall = hasSubmission && typeof storyOutputToolCall === 'function' ? (await storyOutputToolCall(chat)) === true : false
     const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : runtimePrompt('system-append')
     const result = appendWithdrawnCommittedSections(
       markTavernSectionsLiteral(prependSystemInstruction(appendStorySubmissionReminder(assembled, outputToolCall), chat ? appendText : '')),

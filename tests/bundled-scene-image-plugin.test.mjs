@@ -262,27 +262,38 @@ test('全新安装：装进 plugins/<目录名>，核心文件齐全，契约仍
   assert.equal(existsSync(path.join(target, 'BUNDLED-VERSION.json')), false)
 })
 
-test('重复安装同版本：跳过，不重写文件', t => {
+test('重复安装同版本且代码一致：跳过，不重写文件；代码不同时按内置副本同步并保留用户数据', t => {
   const source = makeSource(t)
   const data = makeData(t)
   assert.equal(installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet }).action, 'installed')
-  const marker = path.join(data, 'plugins', BUNDLED_SCENE_IMAGE_FOLDER, 'lib', 'index.js')
-  writeFileSync(marker, 'export const handwritten = true\n')  // 模拟用户/插件自己更新过
+  assert.equal(installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet }).action, 'skipped')
+
+  const target = path.join(data, 'plugins', BUNDLED_SCENE_IMAGE_FOLDER)
+  writeFileSync(path.join(target, 'config.json'), '{"apiKey":"keep-me"}')
+  writeFileSync(path.join(source.dir, 'client.js'), '// rebuilt client same version\n')
+
   const r = installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet })
-  assert.equal(r.action, 'skipped')
-  assert.match(readFileSync(marker, 'utf8'), /handwritten/)
+  assert.equal(r.action, 'upgraded')
+  assert.equal(readFileSync(path.join(target, 'client.js'), 'utf8'), '// rebuilt client same version\n')
+  assert.equal(readFileSync(path.join(target, 'config.json'), 'utf8'), '{"apiKey":"keep-me"}')
+  assert.equal(installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet }).action, 'skipped')
 })
 
-test('已存在的较新插件目录：完整保留', t => {
+test('版本号不约束内置生图插件同步：即使已装版本号更高也同步代码并保留用户数据', t => {
   const source = makeSource(t, '2.8.0')
   const data = makeData(t)
   const target = path.join(data, 'plugins', BUNDLED_SCENE_IMAGE_FOLDER)
-  mkdirSync(target, { recursive: true })
+  mkdirSync(path.join(target, 'lib'), { recursive: true })
   writeFileSync(path.join(target, 'package.json'), JSON.stringify({ name: SCENE_IMAGE_PACKAGE_NAME, version: '9.0.0', main: './lib/index.js', dsh: CONTRACT }))
+  writeFileSync(path.join(target, 'lib', 'index.js'), 'export const stale = true\n')
+  writeFileSync(path.join(target, 'config.json'), '{"apiKey":"user-secret"}')
+
   const r = installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet })
-  assert.equal(r.action, 'skipped')
+  assert.equal(r.action, 'upgraded')
   assert.equal(r.installedVersion, '9.0.0')
-  assert.equal(JSON.parse(readFileSync(path.join(target, 'package.json'), 'utf8')).version, '9.0.0')
+  assert.equal(JSON.parse(readFileSync(path.join(target, 'package.json'), 'utf8')).version, '2.8.0')
+  assert.match(readFileSync(path.join(target, 'lib', 'index.js'), 'utf8'), /bundled/)
+  assert.equal(readFileSync(path.join(target, 'config.json'), 'utf8'), '{"apiKey":"user-secret"}')
 })
 
 test('3.0.2 就地升级：更新代码，同时完整保留私人数据与工作流', t => {
@@ -356,7 +367,7 @@ test('3.1.0 就地升级到 3.1.1：替换修复代码，保留私人数据与�
   assert.equal(installBundledSceneImagePlugin({ sourceRoot: source.root, dataRoot: data, logger: quiet }).action, 'skipped')
 })
 
-test('未知来源、Git 检出、更新版本和版本未知：不升级', t => {
+test('未知来源与 Git 检出：不升级', t => {
   const source = makeSource(t, '2.8.0')
   for (const [setup, reason] of [
     [target => mkdirSync(path.join(target, '.git')), /Git/],

@@ -1046,62 +1046,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubbl
 .fork-var-retry[data-busy] { opacity: 1; color: var(--fork-accent); }
 .fork-var-retry[data-busy]::before { animation: dsh-fork-spin 1s linear infinite; }
 @media (max-width: 600px) { .fork-var-row { grid-template-columns: minmax(0, 1fr); gap: 0; } .fork-var-body { padding-inline: 14px; } }
-
-/* Dialogue voice: a small corner badge on the bubble portrait.
-   The <button> is only a transparent, slightly larger hit area; ::before draws the
-   visible disc. Every box property is pinned in px at (0,3,0) specificity so host
-   button rules (min-width, padding, radius, line-height, font-size) cannot reshape
-   it and the reading font size / zoomed text never inflates it. The stage backlog's rows wear the same chip right after the
-   speaker's name (.fork-gal-backlog-name, gal-backlog.js). */
-.fork-bubble-portrait { position: relative; flex: none; }
-/* The zoomable portrait is a <button> too; keep host button chrome off it (size stays em-based). */
-.fork-bubble .fork-bubble-portrait > .fork-bubble-avatar-zoom { font: inherit; min-width: 0; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: .7em; background-color: transparent; box-shadow: none; color: inherit; line-height: 0; }
-.fork-bubble .fork-bubble-portrait > .fork-voice-button, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button {
-  /* the disc sits on artwork (light or dark hair), which cannot be measured, so it is a fixed
-     chip that always reads: the current surface's opaque solid paint (the old rgb(from --fork-surface) kept the chat
-     surface's 19% alpha: a see-through disc), its reading ink for the glyph (well over 4.5:1) and a ring of the image
-     colour mixed toward that ink, so the chip separates from any picture. The backlog maps --voice-chip* to its panel. */
-  --voice-disc: 22px;
-  --voice-hit: 30px;
-  --voice-chip: var(--fk-current-bgSolid, Canvas);
-  --voice-chip-ink: var(--fk-current-fg, CanvasText);
-  position: absolute; z-index: 1;
-  right: calc(-3px - (var(--voice-hit) - var(--voice-disc)) / 2);
-  bottom: calc(-3px - (var(--voice-hit) - var(--voice-disc)) / 2);
-  display: grid; place-items: center; box-sizing: border-box;
-  width: var(--voice-hit); height: var(--voice-hit); min-width: 0; min-height: 0; max-width: none; max-height: none;
-  margin: 0; padding: 0; border: 0; border-radius: 50%; outline: none;
-  background: transparent; box-shadow: none; filter: none; transform: none; opacity: 1;
-  color: var(--voice-chip-ink);
-  font: 400 0/0 var(--fork-font-ui, sans-serif); letter-spacing: 0; text-indent: 0;
-  appearance: none; -webkit-appearance: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
-  cursor: pointer;
-}
-/* In the backlog the chip follows the name in its row, centred on the name's line; the
-   negative margin keeps the larger hit area from growing the row. */
-.fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button { --voice-chip: var(--gal-ui-surface-2); --voice-chip-ink: var(--gal-ui-ink); --bubble-color: var(--row-color, var(--bl-accent));
-  --fork-surface: var(--gal-ui-surface-2); --fork-ink: var(--gal-ui-ink); --fork-ink-3: var(--gal-ui-ink-2);
-  position: relative; right: auto; bottom: auto; flex: none; align-self: center; margin: calc((var(--voice-disc) - var(--voice-hit)) / 2); }
-.fork-bubble .fork-bubble-portrait > .fork-voice-button::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button::before {
-  content: ""; position: absolute; top: 50%; left: 50%; box-sizing: border-box;
-  width: var(--voice-disc); height: var(--voice-disc); margin: calc(var(--voice-disc) / -2) 0 0 calc(var(--voice-disc) / -2);
-  border: 1.5px solid color-mix(in srgb, var(--bubble-color, var(--voice-chip-ink)) 55%, var(--voice-chip-ink));
-  border-radius: 50%;
-  background: var(--voice-chip);
-  box-shadow: 0 1px 2px rgb(0 0 0 / .14);
-  transition: background-color 120ms var(--fork-ease, ease), border-color 120ms var(--fork-ease, ease);
-}
-.fork-bubble .fork-bubble-portrait > .fork-voice-button > svg, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button > svg { position: relative; display: block; width: 12px; height: 12px; margin: 0; pointer-events: none; }
-/* Playing: a full image-colour ring (decoration); the glyph keeps the chip ink. */
-.fork-bubble .fork-bubble-portrait > .fork-voice-button.is-current::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button.is-current::before { border-width: 2px; border-color: var(--bubble-color, var(--voice-chip-ink)); }
-.fork-bubble .fork-bubble-portrait > .fork-voice-button[data-voice-state="loading"], .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button[data-voice-state="loading"] { color: color-mix(in srgb, var(--voice-chip-ink) 65%, var(--voice-chip)); cursor: progress; }
-.fork-bubble .fork-bubble-portrait > .fork-voice-button[data-voice-state="error"], .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button[data-voice-state="error"] { color: var(--dsh-tavern-accent-error, #d33); }
-.fork-bubble .fork-bubble-portrait > .fork-voice-button:focus-visible::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button:focus-visible::before { outline: 2px solid var(--voice-chip-ink); outline-offset: 1px; }
-@media (hover: hover) {
-  .fork-bubble .fork-bubble-portrait > .fork-voice-button:hover:not(:disabled)::before, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button:hover:not(:disabled)::before { border-color: var(--bubble-color, var(--voice-chip-ink)); background: color-mix(in srgb, var(--voice-chip-ink) 8%, var(--voice-chip)); }
-}
-/* Touch and narrow screens: a little larger disc, hit area 36px (ui-design §一 checklist); still clear of the eyes and text. */
-@media (pointer: coarse), (max-width: 720px) { .fork-bubble .fork-bubble-portrait > .fork-voice-button, .fork-gal-backlog .fork-gal-backlog-name > .fork-voice-button { --voice-disc: 24px; --voice-hit: 36px; } }
 .fork-voice-spinner { --fork-spinner-size: 12px; }
 /* Backlog voice waves (gal-backlog.js: VoiceButton glyph speaker): the row's replay is a speaker whose body stays still while
    the sound-wave arcs to its right light one after another, inner first, as that line plays; idle, paused and the stage's
@@ -4363,18 +4307,22 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
 .ap-ui .ap-sub-tools.ap-outfit-lamp-tools { gap: 4px; }
 /* The figure lamp slot by the name: the one LampMenu, read as 「● 绿灯 ⌄」 like a menu field (UI standard phase 2 batch 6). */
 .ap-figure-lamp-slot { display: inline-flex; flex: none; align-items: center; }
-/* 调整图片: the frame (square for avatars, the picture's own ratio for sprites) on a checkerboard, then the zoom row. */
+/* 调整图片: the frame (square for avatars, the picture's own ratio for sprites, 3:4 for a card cover) on a checkerboard, the
+   picture outside it faded under a veil (the stage clips it), then the zoom row (− slider +, reset). */
 .ap-modal.ap-framer-modal { width: min(520px, 100%); }
 .ap-framer { display: grid; gap: 12px; }
-.ap-framer-stage { display: grid; place-items: center; height: min(56dvh, 420px); container-type: size; }
-.ap-framer-frame { position: relative; width: min(100cqw, calc(100cqh * var(--frame-a, 1))); aspect-ratio: var(--frame-a, 1); overflow: hidden; border-radius: 12px; touch-action: none; cursor: grab;
-  background: repeating-conic-gradient(color-mix(in srgb, var(--fork-ink) 8%, Canvas) 0 25%, Canvas 0 50%) 0 0 / 16px 16px; box-shadow: 0 0 0 1px var(--ap-border); }
+.ap-framer-stage { display: grid; place-items: center; height: min(56dvh, 420px); container-type: size; overflow: hidden; border-radius: 12px; touch-action: none; cursor: grab; }
+.ap-framer-stage:active { cursor: grabbing; }
+.ap-framer-frame { position: relative; width: min(88cqw, calc(88cqh * var(--frame-a, 1))); aspect-ratio: var(--frame-a, 1); border-radius: 12px;
+  background: repeating-conic-gradient(color-mix(in srgb, var(--fork-ink) 8%, Canvas) 0 25%, Canvas 0 50%) 0 0 / 16px 16px; }
+.ap-framer-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px var(--fork-hairline), 0 0 0 100vmax color-mix(in srgb, var(--fork-surface) 72%, transparent); }
 .ap-framer-frame[data-shape=square] { border-radius: 20px; }
 .ap-framer-frame:active { cursor: grabbing; }
 .ap-framer-frame:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 3px; }
 .ap-framer-frame > img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
 .ap-framer-tools { display: flex; align-items: center; justify-content: center; gap: 6px; }
-.ap-framer-zoom { min-width: 48px; text-align: center; font-size: var(--fork-fs-body); font-variant-numeric: tabular-nums; }
+.ap-slider.ap-framer-zoom { flex: 0 1 220px; gap: 8px; }
+.ap-framer-zoom output { min-width: 44px; text-align: center; font-size: var(--fork-fs-body); font-variant-numeric: tabular-nums; }
 /* the phone is its own design, not the desktop
    squeezed. 16px gutters; type 17 / 15 / 14 / 12; touch controls 36px. A sticky top bar (‹ · name · 启用) replaces the
    drawer's back row and the heading under the preview; the properties are aligned rows (label column 64px, one control
@@ -6820,7 +6768,7 @@ body.dsh-tavern-shell-active [data-sidebar-right-panel="fullscreen"][data-sideba
     mask-image: linear-gradient(to right, transparent, var(--fork-mask-opaque) var(--fork-hscroll-start), var(--fork-mask-opaque) calc(100% - var(--fork-hscroll-end)), transparent);
   }
 }
-/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre */
+/* registered blocks: .dsh-skill-document table, .dsh-skill-document pre, .dsh-tavern-dock-actions-primary, .dsh-sg-graph-viewport */
 /* ==== end fork horizontal scrollers ==== */
 
 /* ==== fork inline edit ==== */
@@ -7139,15 +7087,6 @@ html.dsh-fork-phone-play [data-dsh-fork-session="play"] [data-composer-card][dat
   grid-column: auto; grid-row: auto; flex: 1 1 auto; justify-content: flex-end; min-width: 0; margin-left: auto; min-height: 36px; gap: 2px;
 }
 
-/* Story: the portrait spans the name and the first line of text (3.2em, the desktop's 4.2em would cost the narrow column a
-   fifth of its width; design 「手机里气泡渲染的头像怎么这么小啊」 about the old 30px), and a slightly smaller ▶ that stays
-   on the corner, clear of the face. */
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble { gap: .65em; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubble-portrait .fork-bubble-avatar { width: 3.2em; height: 3.2em; border-radius: .6em; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubble-portrait .fork-bubble-avatar.fork-bubble-avatar-ph { width: calc(3.2em / 1.3); height: calc(3.2em / 1.3); }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubble-portrait > .fork-bubble-avatar-zoom { border-radius: .6em; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubble-portrait > .fork-voice-button { --voice-disc: 20px; --voice-hit: 36px; }
-html.dsh-fork-phone-play [data-dsh-fork-session="play"] .fork-bubble .fork-bubble-portrait > .fork-voice-button > svg { width: 10px; height: 10px; }
 /* Manual compaction uses player copy, with the successful summary on demand. */
 /* A later successful compaction supersedes an earlier failure line (flow items are siblings). */
 [data-chat-flow-kind="manual-compaction"]:has([data-fork-compaction="failed"]):has(~ [data-chat-flow-kind] [data-fork-compaction="succeeded"]) { display: none; }

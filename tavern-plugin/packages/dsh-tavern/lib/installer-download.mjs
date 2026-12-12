@@ -4,7 +4,7 @@ import { promisify } from 'node:util'
 import { describeProxy, fetchProxyEnvironment, proxyEnvironment } from './proxy-environment.mjs'
 
 const execute = promisify(execFile)
-const TIMEOUT_MS = 20000
+const TIMEOUT_MS = 10000
 const REPOSITORY = 'flizzywine/dsh-tavern'
 
 function describeFailure(error) {
@@ -60,7 +60,7 @@ export async function downloadInstaller(name, { log, preparingUpdate, next, repl
   }
   const sources = [
     `https://cdn.jsdelivr.net/gh/${REPOSITORY}@runtime-archive-main/${name}`,
-    `https://raw.githubusercontent.com/${REPOSITORY}/main/${name}?launcher=${Date.now()}`,
+    `https://raw.githubusercontent.com/${REPOSITORY}/runtime-archive-main/${name}?launcher=${Date.now()}`,
     ...['fastly', 'gcore'].map(node => `https://${node}.jsdelivr.net/gh/${REPOSITORY}@runtime-archive-main/${name}`),
   ]
   const requirements = [

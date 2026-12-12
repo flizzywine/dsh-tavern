@@ -10,6 +10,29 @@ import { hasNextTavern } from './state.mjs'
 import { downloadInstaller } from './installer-download.mjs'
 import { recordProfileContinuation } from './startup-profile.mjs'
 
+function summarizeTranscriptError(transcriptPath) {
+  try {
+    const raw = readFileSync(transcriptPath, 'utf8')
+    const sanitized = raw
+      .replace(/https?:\/\/[^\s<>"')]+/g, value => { try { const u = new URL(value); return u.origin + u.pathname } catch { return '[URL]' } })
+      .replace(/Bearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+      .replace(/((?:authorization|token|password|api[_-]?key)\s*[:=]\s*)[^\s,;]+/gi, '$1[redacted]')
+    const lines = sanitized.split(/\r?\n/).map(line => line.trim()).filter(line =>
+      line !== ''
+      && !/^DSH_STATUS\s/.test(line)
+      && !/^Progress:\s/.test(line)
+      && !/^\+/.test(line)
+      && !/^(所在位置|At )\S*/.test(line)
+      && !/^(CategoryInfo|FullyQualifiedErrorId)\s*:/.test(line)
+      && !/^Node\.js v\d+/.test(line),
+    )
+    const tail = lines.slice(-6).join('\n').trim()
+    return tail.length > 600 ? tail.slice(-600) : tail
+  } catch {
+    return ''
+  }
+}
+
 async function installTavern(request, { log, waitForDesktop }) {
   const windows = process.platform === 'win32'
   const next = request.host === 'next'
@@ -21,7 +44,8 @@ async function installTavern(request, { log, waitForDesktop }) {
   writeFileSync(transcriptPath, '')
   writeFileSync(gate + '.progress', '正在下载安装脚本…')
   const { content, proxyEnv } = await downloadInstaller(name, { log, preparingUpdate: Boolean(waitForDesktop), next, replacesNext })
-  writeFileSync(script, windows ? '\uFEFF' + content : content, { flag: 'wx', mode: 0o600 })
+  const normalizedContent = content.replace(/^\uFEFF/, '')
+  writeFileSync(script, windows ? '\uFEFF' + normalizedContent : normalizedContent, { flag: 'wx', mode: 0o600 })
   const env = { ...process.env, ...proxyEnv, DSH_HOME: request.home, DSH_TAVERN_HOST: next ? 'next' : 'desktop',
     DSH_DESKTOP_APP_EXECUTABLE: request.relaunch, DSH_TAVERN_LAUNCHER_INSTALL: '1', DSH_TAVERN_PUBLISH_GATE: gate }
   if (next) {
@@ -45,8 +69,11 @@ async function installTavern(request, { log, waitForDesktop }) {
     // Keep the outcome handled even if the installer exits while waiting for NEXT.
     const completion = new Promise(resolve => {
       child.once('error', resolve)
-      child.once('exit', (code, signal) => resolve(code === 0 ? undefined
-        : new Error(`酒馆安装失败（${signal ?? code}），请查看「说明与日志」。`)))
+      child.once('exit', (code, signal) => {
+        if (code === 0) return resolve(undefined)
+        const detail = summarizeTranscriptError(transcriptPath)
+        return resolve(new Error(`酒馆安装失败（${signal ?? code}）${detail ? `：${detail}` : '，请查看「说明与日志」。'}`))
+      })
     }).then(error => { finished = true; return error })
     if (waitForDesktop) {
       try {
