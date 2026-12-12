@@ -183,8 +183,9 @@ export function createBackgroundAgentTask(options) {
 
   // Settlement items (domain/background-pipeline.js): Tavern's optional items and the plugins' tools and notes.
   const settlementItems = () => typeof options.settlementItems === 'function' ? options.settlementItems() : null
-  function pluginTools() {
-    const tools = settlementItems()?.tools() || []
+  // The plugin tools of the game this background session belongs to.
+  async function pluginTools(gameId) {
+    const tools = await settlementItems()?.tools({ gameId: str(gameId) }) || []
     return tools.filter(tool => tool && !stableNames.has(tool.name) && !sharedByName.has(tool.name))
   }
   function completedBoundary(events) {
@@ -359,11 +360,14 @@ export function createBackgroundAgentTask(options) {
           return markTavernSectionsLiteral(assembly)
         })
       })
+      // Plugin tools join the list when the Session is set up; a plugin loaded later
+      // reaches Sessions set up after it. The Session serves one game, so it gets that game's.
+      if (!director && !ownsPrefix(state.input)) state.pluginToolCatalog ??= await pluginTools(state.input.sessionId)
       state.refreshConfiguredTools = function () {
         if (director || ownsPrefix(state.input) || state.stableToolDisposers) return
         // Reuse the registrations. Assembly only exposes tools the task can use.
         if (!state.baseToolCatalog) {
-          const plugins = pluginTools()
+          const plugins = state.pluginToolCatalog
           state.pluginToolNames = new Set(plugins.map(tool => tool.name))
           state.baseToolCatalog = structuredClone(stableBackgroundTools.concat(plugins))
         }
@@ -621,8 +625,8 @@ export function createBackgroundAgentTask(options) {
         ? worldbookSnapshot(agent.session, [{ ref: 'background:worldbook', text: turnWorldbook }]) : null
       const systemUpdate = input.task === 'candidate' && typeof input.systemPromptText === 'string'
         ? cardSystemPromptSnapshot(agent.session, input.systemPromptText) : null
-      // Tool definitions stay fixed for the cache; which ones may be called is stated each
-      // turn, so a plugin turned off and on again is usable without stale refusals.
+      // Tool definitions stay fixed for the cache; the task text names the ones callable
+      // this turn, so the model does not rely on refusals from earlier turns.
       const settlementText = items ? await items.text(pluginContext) : ''
       const candidateNotes = input.task === 'candidate' && typeof options.pluginCandidate === 'function'
         ? await options.pluginCandidate()?.sections(pluginContext).catch(() => []) || [] : []

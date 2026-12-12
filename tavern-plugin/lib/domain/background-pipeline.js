@@ -1,7 +1,9 @@
 // The background task pipeline (Wiki「设计：background-task-pipeline」).
 //
 // Settlement items: work that rides on the main settlement's single model call. Tavern's own
-// items come first, then the enabled plugins' tools and notes.
+// items come first, then the plugins' tools and notes. Tool definitions are the game's own
+// (a card plugin's tools only in its card's games) and sit in that game's background session
+// prefix unchanged; which may be called this turn is stated in the per-turn task text.
 
 import { promptSection } from './prompt-section.js'
 
@@ -21,8 +23,8 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
   const own = () => (items() || []).filter(Boolean)
 
   return Object.freeze({
-    /** Every item's tools, in the fixed order of the cached prefix. */
-    tools() { return [...own().flatMap(item => item.tools()), ...(plugins()?.tools() || [])] },
+    /** One game's item tools, in the fixed order of its cached prefix. */
+    async tools(context) { return [...own().flatMap(item => item.tools()), ...(await plugins()?.tools(context) || [])] },
     async pluginToolNames(context) { return await plugins()?.toolNames(context) ?? { available: [], unavailable: [] } },
     has(name) { return own().some(item => item.has(name)) || Boolean(plugins()?.has(name)) },
     /** Whether a standalone item needs the settlement to run. */
