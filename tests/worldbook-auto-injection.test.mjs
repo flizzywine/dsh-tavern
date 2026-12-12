@@ -184,3 +184,66 @@ test('仅含 {{// ...}} 纯注释宏的条目归入静态通道并遵循十轮�
   assert.equal(read.text, '青铜罗盘嵌在石台中央。')
   assert.deepEqual(await tools.readByKeyword({ keyword: '空注释' }, lookup), { status: 'not_found' })
 })
+
+test('正文仅含身份宏的非常驻条目进入静态自动注入与静态资料目录，改名时刷新缓存且保留召回诊断', async t => {
+  const { createPlayWorldBook } = await import('../tavern-plugin/lib/domain/play-world-book.js')
+  const rawEntries = [
+    entry('测试A-纯文字', '【测试A】这是一条纯文字资料。标记：A-青苹果。', { primaryKeys: ['苹果'], constant: false }),
+    entry('测试B-仅身份宏', '【测试B】这是一条带身份宏的资料。标记：B-红苹果。持有者：{{user}}，记录者：{{char}}。', { primaryKeys: ['苹果'], constant: false }),
+    entry('测试C-身份宏+时间宏', '【测试C】这是一条带身份宏与时间宏的资料。标记：C-黄苹果。持有者：{{user}}。当前时刻：{{time}}。', { primaryKeys: ['苹果'], constant: false }),
+    entry('未命中条目', '【未命中】与香蕉有关的资料，持有者：{{user}}。', { primaryKeys: ['香蕉'], constant: false })
+  ]
+  const play = createPlayWorldBook({
+    worldBooks: { bound: async () => ({ view: { displayName: 'WB复现书', entries: rawEntries, raw: {} } }) },
+    poolEntries: async () => []
+  }).playWorldBook
+  const card = { name: 'WB最小复现' }
+  const chat = { sessionId: 'issue-1910', cardPath: 'cards/wb-repro.json', messages: [], macroState: { userName: '梅兰' } }
+
+  // 未命中任何关键词前，测试B 和未命中条目都已作为静态资料可读，无需等首次触发渲染。
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'worldbook-identity-'))
+  t.after(() => fs.rm(directory, { recursive: true, force: true }))
+  const lookup = { scope: { session: { id: chat.sessionId } } }
+  const tools = createWorldbookFiles({
+    directory,
+    load: async () => ({ chat, worldBook: await play(chat, card) })
+  })
+  const beforeList = await tools.listFiles({}, lookup)
+  assert.equal(beforeList.files.find(file => file.title === '测试B-仅身份宏')?.category, '静态资料')
+  assert.equal(beforeList.files.find(file => file.title === '未命中条目')?.category, '静态资料')
+  assert.match((await tools.readByKeyword({ keyword: '测试B-仅身份宏' }, lookup)).text, /持有者：梅兰，记录者：WB最小复现/)
+
+  // 触发关键词「苹果」：测试A、测试B、测试C 三条全部送达上下文。
+  const project = createForegroundWorldbook({
+    bound: async (_cardPath, currentCard, currentChat) => play(currentChat, currentCard),
+    runtime: async () => ({ render: async text => ({ ok: true, text, scopes: {} }) }),
+    globalVariables: async () => ({})
+  })
+  const first = await project({ chat, card, requestKey: 'turn-2', turn: 2, userText: '桌上那个苹果是谁的？' })
+  assert.equal(first.error, null)
+  chat.worldBookVirtualState = JSON.parse(JSON.stringify(first.virtualState))
+  assert.match(first.context, /A-青苹果/)
+  assert.match(first.context, /B-红苹果。持有者：梅兰，记录者：WB最小复现/)
+  assert.match(first.context, /C-黄苹果。持有者：梅兰/)
+  assert.deepEqual(new Set(first.log.outputs.map(output => output.ref)), new Set(['测试A-纯文字', '测试B-仅身份宏', '测试C-身份宏+时间宏']))
+  assert.equal(first.log.entries.find(row => row.ref === '测试A-纯文字')?.reason, 'keyword-bm25')
+  assert.equal(first.log.entries.find(row => row.ref === '测试B-仅身份宏')?.reason, 'keyword-bm25')
+  assert.equal(first.log.entries.find(row => row.ref === '测试C-身份宏+时间宏')?.reason, 'dynamic-conditional')
+  assert.ok(first.log.diagnostics.some(item => item.ref === '测试B-仅身份宏' && item.reason === 'selected'))
+  assert.ok(first.log.diagnostics.some(item => item.ref === '未命中条目' && item.reason === 'keywords'))
+  assert.ok(first.log.scanSources.length > 0)
+  assert.deepEqual(first.activation.diagnostics, first.log.diagnostics)
+
+  // 同名情况下，测试B 在下一轮遵守 10 轮静态冷却；改名后静态目录版本与内容同步刷新，并解除旧版本冷却。
+  chat.messages.push(reply(2))
+  const cooled = await project({ chat, card, requestKey: 'turn-3', turn: 3, userText: '桌上那个苹果是谁的？' })
+  assert.doesNotMatch(cooled.automaticContext, /B-红苹果/)
+
+  chat.macroState.userName = '林青'
+  card.name = '新角色'
+  const afterList = await tools.listFiles({}, lookup)
+  assert.notEqual(afterList.version, beforeList.version, '改名后静态目录版本摘要必须变化')
+  assert.match((await tools.readByKeyword({ keyword: '测试B-仅身份宏' }, lookup)).text, /持有者：林青，记录者：新角色/)
+  const renamedTurn = await project({ chat, card, requestKey: 'turn-4', turn: 4, userText: '桌上那个苹果是谁的？' })
+  assert.match(renamedTurn.automaticContext, /B-红苹果。持有者：林青，记录者：新角色/)
+})

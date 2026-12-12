@@ -177,7 +177,7 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   // Dynamic/tail entries follow ST condition-driven evaluation (no 10-turn static cooldown);
   // deactivated snapshots exit virtualState.entries below as soon as they stop matching.
   const recalled = { worldBook: dynamicBook, chat: { ...chat, worldBookReads: {} }, card, turn, userText, userTextInHistory, scanText }
-  const { selectedEntries, toRender, projection: projected, activationRequests } = await projectWorldBookRequest({
+  const { selectedEntries, toRender, projection: projected, activationRequests, diagnostics: activationDiagnostics = [], scanSources = [] } = await projectWorldBookRequest({
     worldBook, recall: recalled, chat, runtime: templateRuntime, globalVariables: globals, preparedActivations, includeConstants: true,
     randomSeed: virtualHash([executionSeed, requestKey]), renderCache, cacheReaders, signal,
     select: entries => {
@@ -271,11 +271,14 @@ async function projectNativeWorldbook({ worldBook, sourceEntries, chat, card, te
   // File-version notifications are emitted once by the shared pre-step hook,
   // for both foreground and background agents; do not duplicate them here.
   const context = deliveredOutputs.map(output => output.text).join('\n\n')
+  const combinedDiagnostics = [...activationDiagnostics, ...(automatic?.diagnostics || [])]
+  const effectiveScanSources = scanSources.length ? scanSources : (automatic?.scanSources || [])
   return { ...projected, context, foregroundContext: context, titleHints, automaticContext: autoOutputs.map(output => output.text).join('\n\n'), prefixContext: staticPrefix, staticPrefix, virtualState, variableConstantRefs, changedVirtualRefs: changed.filter(output => classify(original.get(output.ref) || {}).dynamic).map(output => output.ref), renderedEntries, refs, reads: { ...chat.worldBookReads },
     randomState: { ...randomState, seed: executionSeed, outputs: { ...randomState.outputs, ...Object.fromEntries(projected.renderedEntries
       .filter(output => hasWorldbookRandom(original.get(output.ref)?.content)).map(output => [output.ref, output.text])) } },
-    activation: { schemaVersion: 2, turn, refs, diagnostics: [], mode: 'native-skills' },
+    activation: { schemaVersion: 2, turn, refs, diagnostics: combinedDiagnostics, mode: 'native-skills' },
     log: { strategy: automatic?.strategy ?? 'native-skills', entries: [...selectedEntries.map(entry => ({ ref: entry.ref, title: entry.title, reason: classify(entry).kind })),
       ...autoOutputs.map(({ ref, title, score }) => ({ ref, title, score, reason: score === undefined ? 'plugin-strategy' : 'keyword-bm25' }))],
-      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length }, activationRequests, templateDiagnostics: projected.diagnostics }, error: null }
+      outputs: deliveredOutputs, counts: { changed: changed.length, static: staticEntries.length, automatic: autoOutputs.length }, activationRequests,
+      diagnostics: combinedDiagnostics, scanSources: effectiveScanSources, templateDiagnostics: projected.diagnostics }, error: null }
 }

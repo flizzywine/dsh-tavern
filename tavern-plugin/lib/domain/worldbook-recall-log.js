@@ -16,7 +16,17 @@ function slim(log) {
     routine[entry.reason] = (routine[entry.reason] || 0) + 1
     return false
   })
-  return { ...log, entries, routineEntryCounts: routine }
+  const next = { ...log, entries, routineEntryCounts: routine }
+  if (Array.isArray(log.diagnostics)) {
+    const routineDiagnostics = {}
+    next.diagnostics = log.diagnostics.filter(item => {
+      if (!ROUTINE_REASONS.has(item?.reason)) return true
+      routineDiagnostics[item.reason] = (routineDiagnostics[item.reason] || 0) + 1
+      return false
+    })
+    if (Object.keys(routineDiagnostics).length) next.routineDiagnosticCounts = routineDiagnostics
+  }
+  return next
 }
 
 /** Independent per-operation records. Neither prompt text nor chat snapshots carry the full audit. */

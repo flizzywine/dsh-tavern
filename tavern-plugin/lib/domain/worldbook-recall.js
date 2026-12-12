@@ -250,12 +250,12 @@ export async function projectWorldBookRequest({ worldBook, recall, chat = recall
     signal?.throwIfAborted()
     let draw = 0
     const random = () => { const index = draw++; return randomValues[index] ?? (randomValues[index] = nextRandom()) }
-    const { entries = [] } = prepareWorldBookRecall({ ...recall, activationRequests, random })
+    const { entries = [], diagnostics = [], scanSources = [] } = prepareWorldBookRecall({ ...recall, activationRequests, random })
     const { selectedEntries, toRender } = select(entries)
     const projection = await projectWorldBookTemplates({ worldBook, selectedEntries: toRender, runtime, chat, card: recall.card,
       globalVariables, activationRequests, randomSeed, includeConstants, renderCache, cacheReaders })
     const next = [...preparedActivations, ...projection.activationRequests]
-    if (activationKey(next) === activationKey(activationRequests)) return { selectedEntries, toRender, projection, activationRequests }
+    if (activationKey(next) === activationKey(activationRequests)) return { selectedEntries, toRender, projection, activationRequests, diagnostics, scanSources }
     activationRequests = next
   }
   throw new Error('世界书脚本激活未在 16 次投影内收敛')
