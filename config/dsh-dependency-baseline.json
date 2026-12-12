@@ -162,6 +162,9 @@
   "tavern-plugin/lib/domain/model-calls.js": [
     "@deepseek-ai/dsh-llm"
   ],
+  "tavern-plugin/lib/domain/pi-ai-request-payload.js": [
+    "@deepseek-ai/dsh-llm-pi-ai/lib/index.js"
+  ],
   "tavern-plugin/lib/domain/session-events.js": [
     "@deepseek-ai/dsh-system-prompt"
   ],
