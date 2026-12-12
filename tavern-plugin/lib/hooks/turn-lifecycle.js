@@ -5,7 +5,7 @@ import { inputEventForTurn, turnStartIndex } from '../domain/session-turn-input.
 import { roundAnchor } from '../domain/round-anchor.js'
 import { inputAttachments } from '../domain/player-input-content.js'
 import { prependSystemInstruction } from '../domain/system-append.js'
-import { markTavernSectionsLiteral } from '../domain/literal-sections.js'
+import { markTavernSectionsLiteral, stableTavernSectionOrder } from '../domain/literal-sections.js'
 import { sessionStablePrefixSections, withCurrentWorldbook } from '../domain/session-stable-prefix.js'
 import { variableDirectoryOpen } from '../domain/session-variable-directory.js'
 import { synchronizeBodyEdits } from '../domain/body-editor.js'
@@ -74,6 +74,69 @@ function reachedOutputLimit(assistant) {
     const reason = chunk.reason === undefined ? chunk : chunk.reason
     return reason?.kind === 'max-tokens'
   })
+}
+
+// DSH 0.2.3 commits incremental system/message updates with contentIndex/state and keeps any omitted
+// section active forever. Emit explicit empty-text withdrawals for committed Tavern sections that dropped out.
+function activeCommittedIndexedSections(session) {
+  const events = sessionEvents(session)
+  let indexed = false
+  const committed = new Map()
+  for (const event of events) {
+    if (event?.type === 'compaction/summary') {
+      if (indexed) committed.clear()
+      continue
+    }
+    if (event?.type !== 'system/message') continue
+    const message = event.data?.message
+    const source = message?.source
+    const sections = source?.sections
+    if (sections === undefined) {
+      if (indexed) committed.clear()
+      continue
+    }
+    if (!Array.isArray(sections)) continue
+    const messageIndexed = sections.some(section =>
+      typeof section?.contentIndex === 'number'
+      || Array.isArray(section?.noticeIndex)
+      || section?.state === 'active'
+      || section?.state === 'retired')
+    if (source.reset && indexed) committed.clear()
+    if (!messageIndexed) continue
+    indexed = true
+    if (source.reset) committed.clear()
+    for (const section of sections) {
+      if (!section?.name) continue
+      if (section.state === 'retired') {
+        committed.delete(section.name)
+      } else if (Number.isInteger(section.contentIndex)) {
+        const text = String(message.content?.[section.contentIndex]?.text ?? '')
+        if (text.length > 0) {
+          committed.set(section.name, {
+            name: section.name,
+            order: typeof section.order === 'number' && Number.isFinite(section.order) ? section.order : stableTavernSectionOrder(section),
+          })
+        } else {
+          committed.delete(section.name)
+        }
+      }
+    }
+  }
+  return indexed ? committed : new Map()
+}
+
+function appendWithdrawnCommittedSections(assembly, session) {
+  const committed = activeCommittedIndexedSections(session)
+  if (committed.size === 0) return assembly
+  const sections = Array.isArray(assembly.sections) ? assembly.sections.slice() : []
+  const present = new Set(sections.map(section => section?.name))
+  let changed = false
+  for (const [name, meta] of committed) {
+    if (!(name.startsWith('tavern:') || name.startsWith('tavern-plugin:')) || present.has(name)) continue
+    sections.push({ name, order: meta.order, text: '', interpolate: false })
+    changed = true
+  }
+  return changed ? { ...assembly, sections } : assembly
 }
 
 export function registerTurnLifecycleHooks({
@@ -268,10 +331,11 @@ export function registerTurnLifecycleHooks({
     }
     const pureWriter = ['story', 'script'].includes(mode) ? await writingPreparation?.forGame(agent.session.id) : null
     if (pureWriter) {
-      return hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
+      const pureAssembled = await hostTools.assemble(assembly, context, (value, tools) => foregroundStrategies.assembleSystemPrompt(value, {
         sessionId: agent.session.id, toolDefinitions: tools, chat, pureWriter,
         fixedSystemSections: sessionStablePrefixSections(agent.session, '', chat)
       }))
+      return appendWithdrawnCommittedSections(pureAssembled, agent.session)
     }
     const needWorldbook = Boolean(chat && ['story', 'script'].includes(chat.mode || 'story'))
     const nativeWorldbook = needWorldbook && chat.requestMode !== 'sillytavern'
@@ -319,11 +383,16 @@ export function registerTurnLifecycleHooks({
     // The final reminder goes after those sections, so their length cannot bury
     // the one contract that must be the last thing the model reads.
     const pluginContract = assembled.sections?.find(section => section.name === 'tavern:plugin-body-generation')
-    if (pluginContract) assembled.sections = [...assembled.sections, { ...pluginContract, name: 'tavern:plugin-body-generation-reminder' }]
+    if (pluginContract) {
+      const { order: _order, ...reminderBase } = pluginContract
+      assembled.sections = [...assembled.sections, { ...reminderBase, name: 'tavern:plugin-body-generation-reminder' }]
+    }
     const hasSubmission = (assembled.sections || []).some(section => section.name === 'tavern:story-tool-submission')
     const outputToolCall = hasSubmission && typeof storyOutputToolCall === 'function' ? (await storyOutputToolCall(chat)) === true : false
     const appendText = typeof systemAppend === 'function' ? systemAppend(agent.session.id) : runtimePrompt('system-append')
-    const result = markTavernSectionsLiteral(prependSystemInstruction(appendStorySubmissionReminder(assembled, outputToolCall), chat ? appendText : ''))
+    const result = appendWithdrawnCommittedSections(
+      markTavernSectionsLiteral(prependSystemInstruction(appendStorySubmissionReminder(assembled, outputToolCall), chat ? appendText : '')),
+      agent.session)
     if (deferWorldbook) foregroundStrategies.stageWorldbookSection(context, result.sections.find(section => section.name === VIRTUAL_WORLDBOOK_SECTION))
     foregroundStrategies.recordSystemSections?.(agent.session.id, result.sections)
     const totalMs = Date.now() - startedAt

@@ -186,27 +186,34 @@ async function handleCall(ctx, endpoint, payload) {
  * profile surgery a local operation.
  * @param {import('@deepseek-ai/cordis').Context} ctx - host context.
  * @param {import('node:http').IncomingMessage} req - incoming request.
- * @returns {401 | 403 | undefined} rejection status, or undefined to proceed.
+ * @returns {401 | 403 | 503 | undefined} rejection status, or undefined to proceed.
  */
 function rejectRequest(ctx, req, peer) {
-  if (peer !== undefined) return peer?.signal?.aborted ? 401 : undefined
+  if (peer !== undefined) {
+    if (peer.signal?.aborted) return 401
+    if (peer.principal && peer.principal.kind !== 'owner') return 403
+    return undefined
+  }
+  let connection
   try {
-    if (typeof ctx.connection?.requestRejection === 'function') {
-      return ctx.connection.requestRejection({ headers: req.headers })
+    connection = (typeof ctx?.get === 'function' ? ctx.get('connection') : undefined) ?? ctx?.connection
+    if (typeof connection?.requestRejection === 'function') {
+      return connection.requestRejection({ headers: req.headers })
     }
-    const auth = ctx.get?.('connection.authentication')
+    const auth = ctx?.get?.('connection.authentication')
     if (auth && typeof auth.authenticate === 'function') {
-      if (typeof ctx.connection?.isTrustedRequest === 'function' && !ctx.connection.isTrustedRequest({ headers: req.headers })) return 403
+      if (typeof connection?.isTrustedRequest === 'function' && !connection.isTrustedRequest({ headers: req.headers })) return 403
       const admission = auth.authenticate({ headers: req.headers })
       return admission && 'rejection' in admission ? admission.rejection : undefined
     }
-    if (typeof ctx.connection?.admit === 'function') {
-      const admission = ctx.connection.admit({ headers: req.headers })
+    if (typeof connection?.admit === 'function') {
+      const admission = connection.admit({ headers: req.headers })
       return admission && 'rejection' in admission ? admission.rejection : undefined
     }
   } catch {
     /* fall through to the local rule */
   }
+  if (connection !== undefined) return 503
   const host = String(req.headers.host ?? '').replace(/:\d+$/u, '').replace(/^\[|\]$/gu, '')
   return host === '127.0.0.1' || host === 'localhost' || host === '::1' ? undefined : 403
 }
@@ -308,7 +315,7 @@ export function apply(ctx) {
         const rejection = rejectRequest(ctx, req, peer)
         if (rejection !== undefined) {
           res.writeHead(rejection, { 'content-type': 'text/plain; charset=utf-8' })
-          res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+          res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
           return
         }
         if (req.method !== 'POST') {
