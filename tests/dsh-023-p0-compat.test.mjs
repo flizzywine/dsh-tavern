@@ -1532,11 +1532,14 @@ test('DSH 0.2.3-alpha.4 client icons resolve *Regular exports and fall back to l
 test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/dsh-session/surface -> @deepseek-ai/dsh-session + @deepseek-ai/dsh-session-store resolution', t => {
   const patchText = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.3.patch', import.meta.url), 'utf8')
   assert.equal(patchText.includes('\r'), false, 'patch must use LF line endings')
-  assert.ok(patchText.includes('diff --git a/lib/index.js b/lib/index.js'))
-  assert.ok(patchText.includes('-import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";'))
-  assert.ok(patchText.includes('+async function __loadSessionSurfaceHelpers()'))
+  const libIndexStart = patchText.indexOf('diff --git a/lib/index.js b/lib/index.js')
+  assert.ok(libIndexStart !== -1)
+  const libIndexNext = patchText.indexOf('\ndiff --git a/', libIndexStart + 1)
+  const libIndexSection = libIndexNext === -1 ? patchText.slice(libIndexStart) : patchText.slice(libIndexStart, libIndexNext)
+  assert.ok(libIndexSection.includes('-import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";'))
+  assert.ok(libIndexSection.includes('+async function __loadSessionSurfaceHelpers()'))
 
-  const helperLines = patchText
+  const helperLines = libIndexSection
     .split('\n')
     .filter(line => line.startsWith('+') && !line.startsWith('+++'))
     .map(line => line.slice(1))
@@ -1624,10 +1627,11 @@ test('patches/dsh-better-sidebar@0.34.0-alpha.3.patch: dual-compat @deepseek-ai/
   }
 })
 
-test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3.0] patches widen bounds cleanly', () => {
+test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3] patches widen bounds cleanly', async () => {
+  const { hostLinePackages } = await import('../bin/dsh-compatibility.mjs')
   const compat = JSON.parse(readFileSync(new URL('../config/dsh-compatibility.json', import.meta.url), 'utf8'))
   assert.equal(compat.belowDshVersion, '0.4.0')
-  assert.deepEqual(compat.hostLinePackages['0.3.0'], {
+  const expected03 = {
     'dsh-better-sidebar': {
       version: '0.34.0-alpha.4',
       minDshVersion: '0.3.0-alpha.1',
@@ -1638,18 +1642,30 @@ test('DSH 0.3.0-alpha.1 compatibility config and hostLinePackages[0.3.0] patches
       minDshVersion: '0.3.0-alpha.1',
       patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
     },
-  })
+  }
+  assert.deepEqual(compat.hostLinePackages['0.3'], expected03)
+  assert.equal(compat.hostLinePackages['0.3.0'], undefined)
+  for (const dsh of ['0.3.0-alpha.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+    assert.deepEqual(hostLinePackages(dsh), expected03, dsh)
+  }
+  assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
+  assert.deepEqual(hostLinePackages('0.2.1'), {})
 
   const sidebarPatch = readFileSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url), 'utf8')
   assert.equal(sidebarPatch.includes('\r'), false, 'dsh-better-sidebar 0.34.0-alpha.4 patch must use LF')
   assert.ok(sidebarPatch.includes('diff --git a/package.json b/package.json'))
   assert.ok(sidebarPatch.includes('+"dsh": ">=0.2.3-alpha.4 <0.4.0"') || sidebarPatch.includes('+    "dsh": ">=0.2.3-alpha.4 <0.4.0"'))
   assert.ok(sidebarPatch.includes('"@deepseek-ai/dsh-session": ">=0.2.3-alpha.4 <0.4.0"'))
+  assert.ok(sidebarPatch.includes('keepMounted: descriptor.keepMounted !== false'))
+  assert.ok(sidebarPatch.includes('keepMounted: false'))
 
   const mobilePatch = readFileSync(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
   assert.equal(mobilePatch.includes('\r'), false, 'dsh-web-mobile 3.4.0-alpha.1 patch must use LF')
   assert.ok(mobilePatch.includes('diff --git a/package.json b/package.json'))
   assert.ok(mobilePatch.includes('"@deepseek-ai/dsh-client-ui-conversation": ">=0.2.2-rc.1 <0.4.0-0"'))
+  assert.ok(mobilePatch.includes('installSessionMenuDelete(ctx)'))
+  assert.ok(mobilePatch.includes('[class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
+  assert.ok(mobilePatch.includes('openDrawerAnimated'))
 })
 
 test('dsh-session-boot.mjs: places dsh-session-data-persisted before dsh-session-store and binds ArraySessionData(log, service) on 0.3.0+', async t => {
