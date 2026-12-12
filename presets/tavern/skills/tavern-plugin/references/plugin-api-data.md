@@ -36,7 +36,7 @@ if (ctx.tavern.capabilities?.imageModels >= 1) {
 
 `listImageModels({ gameId?, card? })` 返回数组，每项为 `{ providerId, providerLabel, modelId, label, model, ready, reason, maxReferences }`。`providerId` 是宿主分配的 `插件名/渠道名`，`modelId` 是来源的稳定本地 ID；都应原样保存和传回。列表只描述已经配置的模型，不向在线平台请求远程模型目录，也不验证额度。
 
-`imageProvider({ id, label, status, generate, models? })` 可以增加 `models(context)` 回调，返回 `{ id, label, model, ready, reason?, maxReferences }[]`。`status({ modelId? })` 和 `generate({ ...原参数, modelId? })` 必须使用指定模型。未提供 `models` 的旧来源仍显示当前模型，`modelId` 为空字符串；调用时省略 `modelId`。
+`imageProvider({ id, label, status, generate, models?, presets?, registerPreset? })` 可以增加 `models(context)` 回调，返回 `{ id, label, model, ready, reason?, maxReferences }[]`（也可选提供 `presets` / `registerPreset` 回调供宿主查询或注册渠道预设）。`status({ modelId? })` 和 `generate({ ...原参数, modelId? })` 必须使用指定模型。未提供 `models` 的旧来源仍显示当前模型，`modelId` 为空字符串；调用时省略 `modelId`。
 
 - 不指定 `providerId`、`modelId` 时使用首个适用来源的当前渠道；指定 `modelId` 时必须同时指定 `providerId`。
 - 模型删除或来源卸载后返回 `NOT_CONFIGURED`，不会改用其他模型再次收费。生图仍使用原有参数校验、最多四张并发和 `mayHaveCharged` 错误语义。
@@ -137,6 +137,7 @@ item = {
   attachment,    // DSH attachments 服务返回的引用；pending、failed 时可以不填
   progress,      // 0–1，可选；pending 时显示百分比
   anchor,        // 可选：正文里的一句原话，媒体显示在这句所在段落之后；找不到就放在正文末尾
+  anchorPoint,   // 可选：结构化锚点位置 { para, part?, end? }（para 为 1-based 段号）
   caption,       // 可选：图注
   error,         // 可选：failed 时显示的原因
   data,          // 可选：插件自己的数据（JSON，≤ 64 KB），Tavern 原样保存、原样返还
@@ -150,7 +151,7 @@ item = {
 - `image` 用 `attachments.saveImage()` 保存的图片（PNG、JPEG、WebP、GIF）。
 - `video`、`audio` 用 `attachments.saveFile({ data, name })` 保存的文件，`name` 要带扩展名（mp4、webm、mov、mp3、m4a、wav、ogg、flac 等），Tavern 按扩展名决定播放方式，支持拖动进度。
 - 自定义类型由插件在浏览器侧注册显示方式（见 `registerMediaRenderer`）。
-- `anchor`、`caption`、`error` 各不超过 500 字；每局最多 2000 个媒体项。
+- `anchor`、`caption`、`error` 各不超过 500 字；每局最多 50000 个媒体项。
 
 常见流程：先 `attach` 一个 `status: 'pending'` 的占位，生成完成后 `update` 成 `ready`。
 

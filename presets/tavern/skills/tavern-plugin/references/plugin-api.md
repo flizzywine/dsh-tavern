@@ -1,6 +1,6 @@
 # Tavern 插件接口总览
 
-接口版本：**8**（宿主侧；浏览器侧 `tavernUi.apiVersion` 为 **8**）
+接口版本：**8**（宿主侧；浏览器侧 `tavernUi.apiVersion` 为 **13**）
 
 DSH Tavern 把扩展功能交给第三方 **DSH 插件**：文生图、文生视频、配音，以及记忆、叙事锚点这类需要参与提示词和后台结算的功能。Tavern 提供一层稳定的接口：让插件知道「这一轮写完了、写了什么」，把图片或别的内容「挂回这一轮」，并往正文请求和后台结算里**添加**内容。v4 另提供仅对当前人物卡卡内插件开放的官方 MVU 变量结算 provider。多数是添加类接口，插件出错只会丢掉它自己那一份，游戏照常进行；少数替换类接口（如 `replaceSettlement`）让插件接管某个流程，插件失败时自动退回 Tavern 自己的做法。
 
@@ -112,7 +112,7 @@ Tavern 向 DSH 注册了两个服务，插件用 DSH 自带的 `inject` 拿：
 | 服务名 | 在哪边 | 用来做什么 |
 |---|---|---|
 | `tavern` | 宿主（Node） | 监听轮次、读正文与设定、挂媒体、往正文请求和后台结算里加内容、读写人物卡库与 Skill |
-| `tavernUi` | 浏览器 | 自定义媒体的显示方式、正文标记、消息按钮、输入框按钮、侧栏面板、全屏界面、替玩家输入、人物卡列表的显示方式、舞台画面、整轮正文的显示方式、酒馆状态里的插件分节、朗读、读最新一条回复（含卡片工作台）、折叠工作台提问、输入框上方的停靠区 |
+| `tavernUi` | 浏览器 | 自定义媒体的显示方式、正文标记、消息按钮、输入框按钮/工具、侧栏面板、全屏界面、大图查看、替玩家输入、舞台画面、整轮正文的显示方式、酒馆状态里的插件分节、朗读、读最新一条回复（含卡片工作台）、折叠工作台提问、输入框上方的停靠区 |
 
 ```js
 export const name = 'my-image-plugin'
@@ -160,7 +160,7 @@ Tavern 只给顶层会话（玩家的游戏会话）加回合上下文和「【�
 
 ## 注册世界书召回策略
 
-`ctx.tavern.worldbookStrategy({ name, label, description, enabled, select })` 注册静态非常驻世界书的自动注入策略。启用条件由插件代码决定。`enabled: true` 用于插件有权限的全部对局，也可以传 `enabled({ gameId })` 按局判断，默认关闭。函数可异步，Tavern 每次准备正文时检查，等待上限为 5 秒。宿主为 `name` 添加插件命名空间，返回取消注册的函数。用 `ctx.tavern.capabilities?.worldbookStrategyControl === 1` 检查是否支持插件控制。
+`ctx.tavern.worldbookStrategy({ name, label, description, enabled, select })` 注册静态非常驻世界书的自动注入策略。启用条件由插件代码决定。`enabled: true` 用于插件有权限的全部对局，也可以传 `enabled({ gameId })` 按局判断，默认关闭。函数可异步，Tavern 每次准备正文时检查，等待上限为 5 秒。宿主为 `name` 添加插件命名空间，返回取消注册的函数。用 `ctx.tavern.capabilities?.worldbookStrategy === 1`、`worldbookStaticSelection === 1` 与 `worldbookStrategyControl === 1` 检查策略注册、静态选择与插件控制支持。
 
 ```js
 ctx.tavern.worldbookStrategy({
