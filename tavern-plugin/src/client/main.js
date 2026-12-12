@@ -1284,6 +1284,7 @@ window.__ModuleLoader__.load({
 // @include modules/view-tabs.js
 // @include features/settings.js
 // @include features/vertex-region.js
+// @include features/provider-routing.js
 
 // @include features/prose-layout.js
 // @include features/text-layout.js
@@ -1490,6 +1491,7 @@ function clipReplayCore() {
 					}), mount.node) : null;
 					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
 				}
+				const { ProviderRouting } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
 				const registered = new Set();
 				function sync() {
 					scope.remote.llm.listConfigurableProviders().then(result => {
@@ -1500,6 +1502,9 @@ function clipReplayCore() {
 							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
 								name: "settings.models.provider-card", id: "dsh-tavern-provider-parallelism", key: settingsNs
 							}, ProviderParallelism)), "dsh-tavern: provider parallelism for " + settingsNs);
+							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
+								name: "settings.models.provider-card", id: "dsh-tavern-provider-routing", key: settingsNs
+							}, ProviderRouting)), "dsh-tavern: provider routing for " + settingsNs);
 						}
 					});
 				}

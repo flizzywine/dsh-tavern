@@ -3,6 +3,23 @@ import manifest from '../package.json' with { type: 'json' };
 import { generationError, modelFailure } from './errors.mjs';
 
 const object = v => v && typeof v === 'object' && !Array.isArray(v);
+function normalizeProviderRouting(value) {
+  if (!object(value) || !Array.isArray(value.only)) return null;
+  const only = [];
+  const seen = new Set();
+  for (const item of value.only) {
+    if (typeof item !== 'string') continue;
+    const id = item.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    only.push(id);
+  }
+  if (!only.length) return null;
+  const allowFallbacks = Object.hasOwn(value, 'allow_fallbacks')
+    ? value.allow_fallbacks === true
+    : value.allowFallbacks === true;
+  return { only, allow_fallbacks: allowFallbacks };
+}
 const fail = text => Object.assign(new Error(text), { code: 'STCONTEXT_PROTOCOL_ROUTE_UNSUPPORTED' });
 const MAX_BYTES = 8 * 1024 * 1024;
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
@@ -82,8 +99,21 @@ export function createProtocolTransport(ctx, { fetchImpl = globalThis.fetch } = 
       const modelProfile = profile.models?.find(m => m.id === model.model) || profile.modelOverrides?.[model.model] || {};
       const compat = resolveCompat(profile.compat, modelProfile.compat);
       if (profile.cacheRetention && profile.cacheRetention !== 'none' || profile.transport && !['auto', 'sse'].includes(profile.transport)) throw fail('兼容发送不支持当前缓存/传输配置');
-      const route = { api, baseURL: url.href.replace(/\/$/, ''), compat, reverieSystemPrompt, reasoningEfforts: modelProfile.reasoningEfforts,
-        thinkingBudgets: profile.thinkingBudgets, timeoutMs: profile.timeoutMs || profile.streamIdleTimeoutMs || 300000 };
+      const normalizedBaseURL = url.href.replace(/\/$/, '');
+      let providerRouting = null;
+      if (api === 'openai-completions' && typeof ctx.waterfall === 'function') {
+        try {
+          const probe = ctx.waterfall('llm-pi-ai/request-payload', Object.freeze({
+            provider: model.provider,
+            model: model.model,
+            baseURL: normalizedBaseURL,
+          }), {}, () => ({}));
+          providerRouting = normalizeProviderRouting(probe?.provider);
+        } catch {}
+      }
+      const route = { api, baseURL: normalizedBaseURL, compat, reverieSystemPrompt, reasoningEfforts: modelProfile.reasoningEfforts,
+        thinkingBudgets: profile.thinkingBudgets, timeoutMs: profile.timeoutMs || profile.streamIdleTimeoutMs || 300000,
+        ...(providerRouting ? { providerRouting } : {}) };
       return {
         verify() {
           if (JSON.stringify(snapshot(model.provider, feature)) !== JSON.stringify(captured)) throw fail('服务商配置在模型预算检查期间发生变化，请重新生成');
@@ -170,13 +200,15 @@ export function buildProtocolBody(route, request, controls) {
     if (route.compat?.requiresReasoningContentOnAssistantMessages) {
       for (const message of messages) if (message.role === 'assistant') message.reasoning_content = '';
     }
+    const providerRouting = normalizeProviderRouting(route.providerRouting);
     return { model: controls.model, messages, stream: false, [cap]: controls.maxTokens,
       ...(stop ? { stop } : {}),
       ...(route.compat?.supportsStore ? { store: false } : {}),
       ...(route.compat?.vllmPriority === undefined ? {} : { priority: route.compat.vllmPriority }),
       ...(controls.temperature === undefined ? {} : { temperature: controls.temperature }),
       ...(tools.length ? { tools: tools.map(t => ({ type: 'function', function: t })), tool_choice: choice } : {}),
-      ...reasoningConfig(route, controls) };
+      ...reasoningConfig(route, controls),
+      ...(providerRouting ? { provider: providerRouting } : {}) };
   }
   if (route.api !== 'google-generative-ai') throw fail('未实现的兼容发送协议');
   const contents = [], system = [], calls = new Map();

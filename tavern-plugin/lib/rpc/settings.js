@@ -10,6 +10,7 @@ import {
   vertexLocationFromBaseUrl,
   vertexProjectFromBaseUrl,
 } from '../domain/pi-ai-vertex-stream.js'
+import { parseNanoGptProvidersResponse } from '../domain/provider-routing.js'
 
 // Tavern settings, system prompts, user profile and background model requests.
 // `deps` carries the services ../index.js builds; dispatchMethod routes by method name.
@@ -104,6 +105,9 @@ export function createSettingsHandlers(deps) {
             modModelSlots: await slotDeclarations(),
             scoringCatalog: scoringCatalog(),
             modelCatalog: await tavernModelCatalog(),
+            ...(typeof deps.providerBaseUrls === 'function'
+              ? { providerBaseUrls: deps.providerBaseUrls() }
+              : {}),
             ...(typeof deps.inspectAntigravityConfig === 'function'
               ? { antigravityDiagnostics: deps.inspectAntigravityConfig(settings) }
               : {})
@@ -325,6 +329,41 @@ export function createSettingsHandlers(deps) {
         }
       }
       return { project: project || null, location: location || null }
+    },
+    async listNanoGptModelProviders(args = {}) {
+      const modelId = typeof args?.modelId === 'string' ? args.modelId.trim() : ''
+      if (!modelId || modelId.length > 240) throw new Error('模型标识无效')
+      const origin = typeof deps.nanoGptApiOrigin === 'string' && deps.nanoGptApiOrigin.trim()
+        ? deps.nanoGptApiOrigin.trim().replace(/\/+$/, '')
+        : 'https://nano-gpt.com'
+      const url = `${origin}/api/models/${encodeURIComponent(modelId)}/providers`
+      const fetchFn = deps.fetchImpl || globalThis.fetch
+      if (typeof fetchFn !== 'function') throw new Error('当前运行环境不支持网络请求')
+      const timeoutMs = Number.isFinite(deps.nanoGptTimeoutMs) && deps.nanoGptTimeoutMs > 0 ? deps.nanoGptTimeoutMs : 10000
+      let response
+      try {
+        response = await fetchFn(url, {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+          signal: AbortSignal.timeout(timeoutMs),
+        })
+      } catch (error) {
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+          throw new Error('拉取 NanoGPT 上游提供商列表超时，请稍后重试')
+        }
+        throw new Error(`拉取 NanoGPT 上游提供商列表失败：${error?.message || error}`)
+      }
+      if (!response.ok) {
+        if (response.status === 404) throw new Error(`NanoGPT 未找到模型「${modelId}」的上游提供商列表`)
+        throw new Error(`拉取 NanoGPT 上游提供商列表失败（HTTP ${response.status}）`)
+      }
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        throw new Error('NanoGPT 返回了无法解析的上游提供商数据')
+      }
+      return parseNanoGptProvidersResponse(payload)
     },
   }
   handlers.getConversationBackgroundConfig = handlers.getConversationBackgroundModel

@@ -6,7 +6,7 @@ import { appendFileSync, closeSync, createReadStream, existsSync, mkdirSync, ope
 import net from 'node:net'
 import { isAsarPath } from './desktop-host-paths.mjs'
 import { discoverVertexProject, patchPiAiVertexStream, repairVertexRouteBaseUrl, resolveVertexProject, vertexApiKeyFrom } from './pi-ai-vertex-stream-patch.mjs'
-import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore } from './pi-ai-nonstream-patch.mjs'
+import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
 import { patchChatAnswerStep } from './chat-answer-step-patch.mjs'
 import { patchChatReasoningFold } from './chat-reasoning-fold-patch.mjs'
 import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from './settings-models-endpoints-patch.mjs'
@@ -376,7 +376,7 @@ function ensureVertexRoute(profileText, project) {
  * @param dsh - the resolved DSH command for this host.
  * @param host - the runtime host kind.
  */
-const RUNTIME_PATCHES_STAMP_VERSION = 3
+const RUNTIME_PATCHES_STAMP_VERSION = 5
 
 function runtimePatchesStampKey(cliEntry) {
   const mtimeOf = file => { try { return statSync(file).mtimeMs } catch { return 0 } }
@@ -425,7 +425,7 @@ async function ensureRuntimePatches(dsh, host) {
         esbuildModulePath,
       })
       const sdkDirectory = path.resolve(runtimeNodeModules, '@earendil-works', 'pi-ai')
-      const adapterDirectory = path.resolve(path.dirname(sdkDirectory), '..', 'dsh-llm-pi-ai')
+      const adapterDirectory = path.resolve(runtimeNodeModules, '@deepseek-ai', 'dsh-llm-pi-ai')
       if (existsSync(path.join(sdkDirectory, 'package.json'))) {
         // Vertex's global endpoint is a resource path, so the model catalog can only name
         // `locations/global` once it knows the project. The profile's own Vertex route names
@@ -457,6 +457,14 @@ async function ensureRuntimePatches(dsh, host) {
         // object instead of a streamed argument list.
         if (existsSync(path.join(adapterDirectory, 'package.json')) && patchPiAiNonStream({ adapterDirectory, sdkDirectory })) {
           console.log('已为 pi-ai 适配器打开流式开关与 toolChoice 透传。')
+        }
+        if (existsSync(path.join(adapterDirectory, 'package.json'))) {
+          const payloadPatched = patchPiAiRequestPayload({ adapterDirectory })
+          if (payloadPatched === null) {
+            console.log('当前 DSH 的 pi-ai 适配器与请求体路由补丁不符，已跳过（NanoGPT 单选上游将自动降级使用 X-Provider 请求头）。')
+          } else if (payloadPatched) {
+            console.log('已为 pi-ai 适配器启用模型级上游提供商路由透传（llm-pi-ai/request-payload）。')
+          }
         }
         if (patchPiAiOpenAIStore({ sdkDirectory })) {
           console.log('已让 pi-ai 的 OpenAI 兼容渠道只在声明支持时发送 store 字段。')
