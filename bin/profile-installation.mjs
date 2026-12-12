@@ -23,7 +23,7 @@ import { patchSettingsModelsEndpoints, SETTINGS_MODELS_PATCHED_VERSION } from '.
 import { patchChatToolReplyStream } from './chat-tool-reply-stream-patch.mjs'
 import { patchHideContinue } from './hide-continue-patch.mjs'
 import { patchDeepSeekStreamOption } from './deepseek-stream-option-patch.mjs'
-import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore } from './pi-ai-nonstream-patch.mjs'
+import { patchPiAiGoogleStopReason, patchPiAiGoogleToolMode, patchPiAiNonStream, patchPiAiOpenAIStore, patchPiAiRequestPayload } from './pi-ai-nonstream-patch.mjs'
 import { patchPiAiVertexStream, resolveVertexProject } from './pi-ai-vertex-stream-patch.mjs'
 import { patchWebViewportMeta } from './web-viewport-patch.mjs'
 import { installPluginDependencies, resolveHostAnchor, resolveHostDependencies } from './plugin-dependencies.mjs'
@@ -561,6 +561,9 @@ async function installProfileOwned(host, { attemptId, runInstall, runDsh, guiRoo
         const patched = patchPiAiNonStream({ adapterDirectory: piAi.adapter.directory, sdkDirectory: piAi.sdkDirectory })
         if (patched === null) console.log('当前 DSH 的 pi-ai 适配器与非流式补丁不符，已跳过；非流式仍在响应完成后一次性显示。')
         else if (patched) console.log('已为 pi-ai 的 OpenAI 兼容模型启用上游非流式请求。')
+        const payloadPatched = patchPiAiRequestPayload({ adapterDirectory: piAi.adapter.directory })
+        if (payloadPatched === null) console.log('当前 DSH 的 pi-ai 适配器与请求体路由补丁不符，已跳过（NanoGPT 单选上游将自动降级使用 X-Provider 请求头）。')
+        else if (payloadPatched) console.log('已为 pi-ai 适配器启用模型级上游提供商路由透传（llm-pi-ai/request-payload）。')
         const store = patchPiAiOpenAIStore({ sdkDirectory: piAi.sdkDirectory })
         if (store === null) console.log('当前 DSH 的 pi-ai 与 store 字段补丁不符，已跳过；OpenAI 兼容渠道可在 compat 里设 supportsStore: false。')
         else if (store) console.log('已让 pi-ai 的 OpenAI 兼容渠道只在声明支持时发送 store 字段。')

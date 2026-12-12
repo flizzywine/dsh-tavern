@@ -12,6 +12,13 @@ import {
 } from './background-task-min-chars.js'
 
 import { DEFAULT_PROVIDER_PARALLELISM, MAX_PROVIDER_PARALLELISM } from './provider-concurrency.js'
+import {
+  normalizeModelProviderRouting,
+  normalizeProviderRoutingEntry,
+  resolveModelProviderRouting,
+} from './provider-routing.js'
+
+export { resolveModelProviderRouting }
 
 const RESERVED_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
 
@@ -425,6 +432,31 @@ export function applyTavernSettingsPatch(current, patch) {
     if (!Number.isInteger(limit) || limit < 1 || limit > MAX_PROVIDER_PARALLELISM) throw new Error('最大并行数必须是 1 到 ' + MAX_PROVIDER_PARALLELISM + ' 的整数')
     next.providerParallelism = { ...object(next.providerParallelism), [provider]: limit }
   }
+  // One (provider, model) per patch:
+  // { modelProviderRouting: { provider: 'id', model: 'model-id', only: ['creekside'], allowFallbacks: false } }
+  // Passing empty `only` or `routing: null` clears that model's routing override.
+  if (Object.hasOwn(input, 'modelProviderRouting')) {
+    const change = object(input.modelProviderRouting)
+    const provider = change.provider
+    const model = change.model
+    if (typeof provider !== 'string' || !provider || provider.length > 200 || RESERVED_KEYS.has(provider)) throw new Error('无效的模型服务')
+    if (typeof model !== 'string' || !model || model.length > 240 || RESERVED_KEYS.has(model)) throw new Error('无效的模型标识')
+    const rawEntry = Object.hasOwn(change, 'routing')
+      ? change.routing
+      : { only: change.only, allowFallbacks: change.allowFallbacks }
+    const entry = normalizeProviderRoutingEntry(rawEntry, { strict: true })
+    const all = normalizeModelProviderRouting(next.modelProviderRouting)
+    const byProvider = { ...object(all[provider]) }
+    if (entry === null) {
+      delete byProvider[model]
+    } else {
+      byProvider[model] = entry
+    }
+    if (Object.keys(byProvider).length === 0) delete all[provider]
+    else all[provider] = byProvider
+    if (Object.keys(all).length === 0) delete next.modelProviderRouting
+    else next.modelProviderRouting = all
+  }
   if (Object.hasOwn(input, 'retryOnFailure')) {
     if (typeof input.retryOnFailure !== 'boolean') throw new Error('自动重试设置必须是布尔值')
     next.retryOnFailure = input.retryOnFailure
@@ -612,6 +644,7 @@ export function presentTavernSettings(document, defaults) {
     storyToolThinking: storyToolCalls.thinking,
     storyToolHistoryMode: storyToolCalls.historyMode,
     providerParallelism: { ...object(object(document).providerParallelism) },
+    modelProviderRouting: normalizeModelProviderRouting(object(document).modelProviderRouting),
     // A failed model request is resent once by default (tavern-retry-limiter); off means
     // the turn ends right there and the reply is only remade when the player asks.
     retryOnFailure: object(document).retryOnFailure !== false,

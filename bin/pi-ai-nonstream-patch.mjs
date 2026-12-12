@@ -4,6 +4,7 @@ import { patchPiAiAdapterSource, patchPiAiOpenAICompletionsSource } from '../tav
 import { patchPiAiOpenAIStoreSource } from '../tavern-plugin/lib/domain/pi-ai-openai-store.js'
 import { patchPiAiGoogleStopReasonSource } from '../tavern-plugin/lib/domain/pi-ai-google-stop-reason.js'
 import { patchPiAiGoogleToolModeSource } from '../tavern-plugin/lib/domain/pi-ai-google-tool-mode.js'
+import { patchPiAiRequestPayloadSource } from '../tavern-plugin/lib/domain/pi-ai-request-payload.js'
 
 /** One pi-ai dist file through one source patch: true when written, false when already patched, null when this pi-ai shape is unknown. */
 function patchPiAiFile(sdkDirectory, file, patchSource) {
@@ -49,4 +50,20 @@ export function patchPiAiNonStream({ adapterDirectory, sdkDirectory }) {
     wrote = true
   }
   return wrote
+}
+
+/** true when written, false when already patched, null when this adapter shape is unknown. */
+export function patchPiAiRequestPayload({ adapterDirectory }) {
+  const adapterFile = path.join(adapterDirectory, 'lib', 'index.js')
+  let adapter
+  try {
+    const adapterManifest = JSON.parse(readFileSync(path.join(adapterDirectory, 'package.json'), 'utf8'))
+    if (adapterManifest.name !== '@deepseek-ai/dsh-llm-pi-ai') return null
+    adapter = readFileSync(adapterFile, 'utf8')
+  } catch { return null }
+  const result = patchPiAiRequestPayloadSource(adapter)
+  if (result.status === 'unmatched') return null
+  if (result.status === 'patched') return false
+  writeFileSync(adapterFile, result.text)
+  return true
 }

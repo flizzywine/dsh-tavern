@@ -321,11 +321,12 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism, resolveModelProviderRouting } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
 import { registerModelSamplingHook } from './hooks/model-sampling.js'
+import { registerProviderRoutingHooks } from './hooks/provider-routing.js'
 import { createSystemPromptDocuments } from './domain/system-prompt-documents.js'
 // Runtime reads go through runtimePrompt() so panel overrides apply; the raw
 // file catalog only supplies built-in defaults.
@@ -4703,6 +4704,24 @@ export async function apply(ctx, config) {
       sessionActivity, str, syncBoundPlayerPersona, tavernModelCatalog, updateChat, updateTavernSettings, userPreferenceProfile,
       damperSettings: damperSettingsService, narrativeDamper, scoringCatalog, slotDeclarations, pluginApi,
       checkSlotSelection, modelSelectionChanged: () => presentationObservers.modelChanged(), modelSelection,
+      providerBaseUrls: () => {
+        const urls = {}
+        try {
+          const entries = ctx.llm?.listConfigurableProviders?.() || []
+          const described = ctx.get('settings')?.describe?.() || []
+          for (const entry of entries) {
+            const descriptor = described.find(d => d.ns === entry.settingsNs)
+            const profile = Array.isArray(entry.settingsPath)
+              ? entry.settingsPath.reduce((acc, key) => acc && typeof acc === 'object' ? acc[key] : undefined, descriptor?.value)
+              : undefined
+            const url = typeof profile?.baseURL === 'string' && profile.baseURL.trim()
+              ? profile.baseURL.trim()
+              : (typeof entry.defaultBaseURL === 'string' && entry.defaultBaseURL.trim() ? entry.defaultBaseURL.trim() : '')
+            if (url) urls[entry.provider] = url
+          }
+        } catch {}
+        return urls
+      },
       presetLibrary, runtimePresets,
       inspectAntigravityConfig: (settings) => inspectAntigravityConfig({
         ctx,
@@ -5221,6 +5240,9 @@ export async function apply(ctx, config) {
   // After the request projections above, so a slot is taken only for the request
   // actually sent and their own nested model calls never wait behind it.
   ctx.on('llm/stream', createProviderConcurrency({ getLimit: provider => providerParallelism(tavernSettings.snapshot(), provider) }), { global: true })
+  registerProviderRoutingHooks(ctx, {
+    getRouting: (provider, model) => resolveModelProviderRouting(tavernSettings.snapshot(), provider, model),
+  })
   registerTurnLifecycleHooks({
     pluginBodyGeneration,
     followScriptBinding: boundScriptActivation.follow,
