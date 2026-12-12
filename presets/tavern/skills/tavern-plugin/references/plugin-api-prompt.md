@@ -79,7 +79,7 @@ ctx.tavern.worldbookEntries({ name: 'session', entries: async ({ gameId, turn })
 
 往每轮的**后台结算**任务里加一段说明，例如「本轮结束时用 `anchor_submit` 记录叙事锚点」。`text` 是字符串或函数，函数收到 `{ gameId, turn, text, textVersion }`：`text` 是正在结算的这一轮正文（结算结束前 `getTurn` 还读不到它），按它决定这一轮要写什么。出错时跳过。
 
-## `settlementTool({ name, description, parameters, enabledFor?, execute })`（第 2 版）
+## `settlementTool({ name, description, parameters, enabledFor?, required?, execute })`（第 2 版）
 
 给后台结算的模型一个工具，和 Tavern 自己的结算工具同级。
 
@@ -88,6 +88,7 @@ ctx.tavern.settlementTool({
   name: 'anchor_submit',
   description: '记录本轮的叙事锚点',
   parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+  required: true, // 可选（capabilities.settlementToolRequired === 1）：本轮必交，避免主结算先提交后提前收卷
   async execute({ gameId, turn, arguments: args }) {
     await save(gameId, turn, args.text)
     return { ok: true }
@@ -97,12 +98,15 @@ ctx.tavern.settlementTool({
 
 - `name` 用小写字母、数字和下划线，以字母开头，3–48 个字符；不能和 Tavern 自己的工具或其他插件的工具重名。
 - 插件有自己的功能开关时，提供 `enabledFor({ gameId, turn })`。返回 `true` 才会向模型声明并开放执行。与对应的 `settlementSection` 共用开关判断。
+- `required`（可选布尔值，默认 `false`，可用 `ctx.tavern.capabilities?.settlementToolRequired === 1` 探测）：
+  - 设为 `true` 时，宿主会等待主结算与本轮所有启用的 `required` 插件工具都**成功调用**（未抛错且返回结果不是 `{ ok: false }`）后再收卷：若同轮一并交齐则立即结束，无额外往返；若模型先提交了主结算，宿主不会提前结束回合，会在主结算工具返回中提示剩余必交工具并允许下一轮补交（补交完成即立刻收卷）；若最终仍未成功调用，会在结算回执与诊断中显式列出未提交的必交工具。
+  - **仅对每轮必交的写入工具设 `required: true`**；只读查询工具或按需更新工具（无变化时不调用）保持默认 `false`，避免产生多余提示或误报。
 - `execute` 的返回值交给模型：字符串原样给，其他值转成 JSON。抛错或 30 秒没有返回时，模型收到一条失败说明，本轮结算照常进行。
-- 每轮结算里，所有插件工具合计最多调用 8 次；插件工具要在模型提交本轮结算之前调用，提交之后再调用会被拒绝。
+- 每轮结算里，所有插件工具合计最多调用 8 次；`required: false` 的插件工具应在提交主结算之前调用（无待完成必交工具时，主结算提交后即收卷并拒绝后续插件调用）；存在未完成的 `required: true` 工具时，允许在主结算后继续调用插件工具直至必交工具全部完成。
 - 只在后台结算任务里可调用，候选、生图等其他后台任务里调用会被拒绝。
 - 插件工具跟着 Tavern 自己的结算一起运行：玩家关掉了所有后台结算项时，这一轮不会运行结算，插件工具也就不会被调用。需要每轮必定执行的逻辑，请放在 `onTurnSettled` 里。
 - 启动时注册工具。现有后台会话会按当前开关刷新工具可用性，新注册的工具随下一次后台会话载入。
-- 只有在这一局生效的插件，它的工具才会进这一局的工具列表：卡内插件的工具只出现在它那张卡的局里，别的卡的局里看不到，也调用不了；每轮结算任务写明其中哪些本轮可用。
+- 只有在这一局生效的插件，它的工具才会进这一局的工具列表：卡内插件的工具只出现在它那张卡的局里，别的卡的局里看不到，也调用不了；每轮结算任务写明其中哪些本轮可用、哪些为必交。
 
 ## `candidateSection({ name, text })`（第 2 版）
 
@@ -158,6 +162,9 @@ ctx.tavern.settlementTask({
 - **`run` 收到**：这一轮的 `gameId`、`turn`、`textVersion`、`text`、`rawText`、`card`、`variables`（同 `onTurnSettled`），以及 `phase`、`signal`、`runAgent`。`before`、`parallel` 任务看到的是结算前的变量；`after` 任务看到的是 Tavern 结算之后的变量，前面的任务改过变量时，后面的任务读到的是改过的。
 - **`runAgent(input)`**：等同 `runTask`，参数相同（`prompt`、`tools`），`gameId` 和 `signal` 已经替你填好。提示词、工具、流程都由插件自己决定，也可以不用它，改用 DSH 的 `llm` 服务。
 - **每个正文版本只跑一次**：同一个 `textVersion` 的同一阶段不会重复运行（例如重试结算时）。编辑正文、重新生成产生新版本后会再跑。
+- **`settlementTool` 与 `settlementTask({ phase: 'after' })` 选型**：
+  - 顺手借用主结算上下文与缓存前缀的轻量/结构化写入，用 `settlementSection` + `settlementTool`（每轮必交时加 `required: true`）。
+  - 需要独立长输出、多步工具推理，或必须基于本轮已提交后的最新 MVU 变量再做记录的重型任务（如大段叙事锚定、世界推演），推荐拆成 `settlementTask({ phase: 'after' })` 配合 `runAgent()`，避免与主结算挤占单轮输出预算。
 - **停止与超时**：玩家点「停止后台」、或这一轮的正文版本被替换（回退、重新生成、编辑）时 `signal` 中止，这一阶段剩下的任务不再运行，不记为错误。单个任务 5 分钟没结束按出错处理。
 - **出错**：只记进 Tavern 日志，接着跑下一个任务；不影响 Tavern 自己的结算和下一轮。
 - **进度**：运行中，后台等待提示会写明「插件「插件名 · 任务名」正在结算」，期间本局显示后台忙，候选、编辑等操作要等它结束。

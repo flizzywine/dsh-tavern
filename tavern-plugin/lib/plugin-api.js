@@ -182,7 +182,7 @@ export function createTavernPluginApi(deps) {
   }
 
   const capabilities = Object.freeze({
-    settlementTasksOnReply: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
+    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
@@ -1779,7 +1779,7 @@ export function createTavernPluginApi(deps) {
     compactionSection(input) { return registerTextSection(this, compactionSections, 'compactionSection', '压缩说明段落', input) },
     worldbookScanText(input) { return registerTextSection(this, worldbookScanSections, 'worldbookScanText', '世界书扫描文本', input) },
 
-    settlementTool({ name, description, parameters, enabledFor, execute } = {}) {
+    settlementTool({ name, description, parameters, enabledFor, required = false, execute } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !TOOL_NAME.test(name)) throw new Error('工具名只能用小写字母、数字和下划线，以字母开头，3–48 个字符')
       if (reservedToolNames.has(name)) throw new Error('工具名 ' + name + ' 是 Tavern 自己的工具，请换一个名字')
@@ -1787,8 +1787,9 @@ export function createTavernPluginApi(deps) {
       if (!isPlainObj(parameters) || parameters.type !== 'object') throw new Error('parameters 必须是 type 为 object 的 JSON Schema')
       assertToolParameterKeys(name, parameters)
       if (enabledFor !== undefined && typeof enabledFor !== 'function') throw new TypeError('enabledFor 必须是函数')
+      if (typeof required !== 'boolean') throw new TypeError('required 必须是布尔值')
       if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
-      const entry = { owner, name, enabledFor, tool: Object.freeze({ name, description: description.trim(), parameters: structuredClone(parameters), countsTowardLimit: false }), execute }
+      const entry = { owner, name, enabledFor, required, tool: Object.freeze({ name, description: description.trim(), parameters: structuredClone(parameters), countsTowardLimit: false, required }), execute }
       return register.call(this, settlementTools, name, entry, 'tavern.settlementTool()', '结算工具 ' + name + ' 已被注册')
     },
 
@@ -2310,7 +2311,12 @@ export function createTavernPluginApi(deps) {
     async toolNames({ gameId, turn }) {
       const names = await settlementToolsFor(gameId)
       const enabled = await Promise.all(names.map(e => settlementToolEnabled(e, { gameId, turn })))
-      return { available: names.filter((_, i) => enabled[i]).map(e => e.name), unavailable: names.filter((_, i) => !enabled[i]).map(e => e.name) }
+      const available = names.filter((_, i) => enabled[i])
+      return {
+        available: available.map(e => e.name),
+        unavailable: names.filter((_, i) => !enabled[i]).map(e => e.name),
+        required: available.filter(e => e.required).map(e => e.name)
+      }
     },
     async sections({ gameId, turn }) {
       const pending = deps.readPendingTurn ? await deps.readPendingTurn(gameId).catch(() => null) : null

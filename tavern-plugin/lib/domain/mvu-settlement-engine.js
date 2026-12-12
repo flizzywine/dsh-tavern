@@ -237,7 +237,8 @@ export function createMvuSettlementEngine(deps) {
               pending: false,
               modified: receipt.status === 'updated',
               diagnostics: [...(receipt.status === 'stale' || receipt.toolOnly ? [{ message: receipt.summary }] : []),
-                ...(receipt.backfillRefused || []).map(message => ({ message: '正文与规则不一致：' + message }))],
+                ...(receipt.backfillRefused || []).map(message => ({ message: '正文与规则不一致：' + message })),
+                ...(receipt.missingRequiredTools || []).map(name => ({ message: '必交插件结算工具未提交：' + name }))],
               events: receipt.status === 'stale' ? [] : ['MESSAGE_RECEIVED'],
               receipt
             }

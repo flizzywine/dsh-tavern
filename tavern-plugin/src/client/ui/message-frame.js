@@ -347,6 +347,7 @@
 				return !/^\/(?:delta_data|display_data|schema)(?:\/|$)/.test(String(change && change.path || ""));
 			});
 			const failures = Array.isArray(receipt.failures) ? receipt.failures : [];
+			const missingRequiredTools = Array.isArray(receipt.missingRequiredTools) ? receipt.missingRequiredTools.filter(Boolean) : [];
 			const status = ["pending", "updated", "partial", "error", "stale", "interrupted", "unchanged"].includes(receipt.status) ? receipt.status : "unchanged";
 			const sideEffectSuffix = sideEffects.length > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.417c2a41", { p0: sideEffects.length }) : (" · 人物卡联动 " + sideEffects.length + " 项")) : "";
 			const labels = {
@@ -382,13 +383,14 @@
 			const retryButton = props.latest
 				? h("button", { type: "button", className: "dsh-tavern-mvu-retry", disabled: retrying || props.busy, onClick: retry }, props.busy ? (globalThis.__dshTavernT?.("common.87b143ef") ?? "结算中…") : retrying ? (globalThis.__dshTavernT?.("common.1a8933af") ?? "重试中…") : status === "pending" ? (globalThis.__dshTavernT?.("common.fd7386ab") ?? "重新投递结算") : ["error", "stale", "interrupted", "partial"].includes(status) ? (globalThis.__dshTavernT?.("common.3534f0c5") ?? "重试变量结算") : (globalThis.__dshTavernT?.("common.99ce49ca") ?? "重新结算变量"))
 				: null;
-			const hasDetails = String(receipt.summary || "") !== "" || changes.length > 0 || sideEffects.length > 0 || failures.length > 0 || retryButton;
+			const hasDetails = String(receipt.summary || "") !== "" || changes.length > 0 || sideEffects.length > 0 || failures.length > 0 || missingRequiredTools.length > 0 || retryButton;
 			if (!hasDetails && !props.dialog) return h("div", { className: "dsh-tavern-mvu-receipt", "data-status": status }, summary);
 			// dialog mode renders the same content unfolded inside the receipt dialog.
 			return h(props.dialog ? "div" : "details", { className: "dsh-tavern-mvu-receipt" + (props.dialog ? " fork-receipt-content" : ""), "data-status": status },
 				h(props.dialog ? "div" : "summary", { className: "dsh-tavern-mvu-receipt-summary" }, h("span", { className: "dsh-tavern-mvu-receipt-dot" }), h("span", null, labels[status])),
 				h("div", { className: "dsh-tavern-mvu-receipt-body" },
 					receipt.summary ? h("div", { className: "dsh-tavern-mvu-receipt-reason" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("messageFrame.5a6c5d1d", { p0: String(receipt.summary) }) : ("原因：" + String(receipt.summary)))) : null,
+					missingRequiredTools.length ? h("div", { className: "dsh-tavern-mvu-failure" }, "本轮有 " + missingRequiredTools.length + " 个必交插件结算工具未提交：" + missingRequiredTools.join("、")) : null,
 					changes.map(function (change, index) { return h("div", { key: "change:" + index, className: "dsh-tavern-mvu-change" },
 						h("div", { className: "dsh-tavern-mvu-change-path" }, (operationLabels[change.operation] || (globalThis.__dshTavernT?.("common.d9db02d0") ?? "更新")) + " " + String(change.path || "/")),
 						h("div", { className: "dsh-tavern-mvu-change-values" }, change && change.hidden && change.hidden.text ? String(change.hidden.text) : (String(change.before) + " → " + String(change.after)))

@@ -7,10 +7,30 @@
 
 import { promptSection } from './prompt-section.js'
 
+function isPluginToolResultOk(raw) {
+  if (typeof raw !== 'string') return Boolean(raw && typeof raw === 'object' ? raw.ok !== false : raw !== false)
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{')) return true
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ok === false) return false
+  } catch {}
+  return true
+}
+
 function pluginText(names, notes) {
   if (!notes.length && !names.available.length) return ''
+  const requiredSet = new Set(names.required || [])
+  const required = names.available.filter(name => requiredSet.has(name))
+  const optional = names.available.filter(name => !requiredSet.has(name))
+  const toolLine = !names.available.length ? [] : required.length
+    ? ['Plugin tools available this turn: ' + names.available.join('、') +
+      '. Required this turn: ' + required.join('、') +
+      (optional.length ? '. Optional: ' + optional.join('、') : '') +
+      ". This list is current; earlier turns where they were off or failed no longer apply. You must call every required plugin tool successfully before finishing this turn (you may call them before, alongside, or after submitting this turn's settlement); a plugin tool failure doesn't affect the main settlement."]
+    : ['Plugin tools available this turn: ' + names.available.join('、') + ". This list is current; earlier turns where they were off or failed no longer apply. Call them as needed before submitting this turn's settlement; a plugin tool failure doesn't affect it."]
   return promptSection('plugin_task', promptSection('plugin_settlement', [
-    ...(names.available.length ? ['Plugin tools available this turn: ' + names.available.join('、') + ". This list is current; earlier turns where they were off or failed no longer apply. Call them as needed before submitting this turn's settlement; a plugin tool failure doesn't affect it."] : []),
+    ...toolLine,
     ...notes.map(note => note.text)].join('\n\n')))
 }
 
@@ -25,7 +45,7 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
   return Object.freeze({
     /** One game's item tools, in the fixed order of its cached prefix. */
     async tools(context) { return [...own().flatMap(item => item.tools()), ...(await plugins()?.tools(context) || [])] },
-    async pluginToolNames(context) { return await plugins()?.toolNames(context) ?? { available: [], unavailable: [] } },
+    async pluginToolNames(context) { return await plugins()?.toolNames(context) ?? { available: [], unavailable: [], required: [] } },
     has(name) { return own().some(item => item.has(name)) || Boolean(plugins()?.has(name)) },
     /** Whether a standalone item needs the settlement to run. */
     async wanted(context = {}) {
@@ -33,7 +53,7 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
       return false
     },
     /** One settlement run's dispatcher; plugin tools are refused once the run has submitted. */
-    calls(context, { stopped = () => false } = {}) {
+    calls(context, { stopped = () => false, onResult } = {}) {
       const group = plugins()
       const pluginCall = group ? group.calls(context) : null
       return async function call(name, args) {
@@ -41,7 +61,9 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
         if (item) return item.call(name, args, context)
         if (!pluginCall || !group.has(name)) return undefined
         if (stopped()) return JSON.stringify({ ok: false, retryable: false, message: '当前任务已经提交完成，请结束本轮。插件工具请在提交结算之前调用。' })
-        return pluginCall(name, args)
+        const result = await pluginCall(name, args)
+        onResult?.(name, result, isPluginToolResultOk(result))
+        return result
       }
     },
     /** This turn's notes: each Tavern item, then the plugins' tools and notes. */
@@ -50,7 +72,7 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
       const notes = group ? await group.sections(context) : []
       const parts = []
       for (const item of own()) parts.push(await item.section(context).catch(() => ''))
-      const names = group ? await group.toolNames(context) : { available: [], unavailable: [] }
+      const names = group ? await group.toolNames(context) : { available: [], unavailable: [], required: [] }
       parts.push(pluginText(names, notes))
       return parts.filter(Boolean).join('\n\n')
     }

@@ -467,7 +467,7 @@ test('provider APIs：capabilities、克隆输入、卡绑定筛选与 Cordis �
   } })
   await tick()
   assert.equal(tavern.apiVersion, TAVERN_PLUGIN_API_VERSION)
-  assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
+  assert.deepEqual(tavern.capabilities, { settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1, workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1, imageModels: 1, imageLibrary: 1,
     bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1 })
   assert.equal(Object.isFrozen(tavern.capabilities), true)
@@ -661,6 +661,7 @@ test('tavern 服务 v2：本轮上下文、世界书来源、结算说明与结�
   assert.throws(() => tavern.settlementTool({ name: 'posture_submit', description: 'x', parameters: { type: 'object' }, execute() {} }), /Tavern 自己的工具/)
   assert.throws(() => tavern.settlementTool({ name: 'anchor_submit', description: 'x', parameters: { type: 'object' }, execute() {} }), /已被注册/)
   assert.throws(() => tavern.settlementTool({ name: 'Bad-Name', description: 'x', parameters: { type: 'object' }, execute() {} }), /工具名/)
+  assert.throws(() => tavern.settlementTool({ name: 'req_bad', description: 'x', parameters: { type: 'object' }, required: 'yes', execute() {} }), /required/)
   // Parameter names a provider would refuse are refused here, naming the tool and the key, not by Claude's 400 for every game.
   assert.throws(() => tavern.settlementTool({ name: 'trust_submit', description: 'x', parameters: { type: 'object', properties: { 抵达地点: { type: 'string' } } }, execute() {} }), /trust_submit 的参数名「抵达地点」.*description/)
   assert.throws(() => tavern.settlementTool({ name: 'trust_submit', description: 'x', parameters: { type: 'object', properties: { list: { type: 'array', items: { type: 'object', properties: { 'next step': { type: 'string' } } } } } }, execute() {} }), /「next step」（parameters\.properties\.list\.items\.properties）/)
@@ -677,9 +678,9 @@ test('tavern 服务 v2：本轮上下文、世界书来源、结算说明与结�
   assert.deepEqual((await h.api.settlement.sections({ gameId: 'game-1', turn: 4 })).map(section => section.text), ['第 4 轮请记录叙事锚点'])
   const call = h.api.settlement.calls({ gameId: 'game-1', turn: 4 })
   const availability = () => h.api.settlement.toolNames({ gameId: 'game-1', turn: 4 })
-  assert.deepEqual(await availability(), { available: ['anchor_submit'], unavailable: [] })
+  assert.deepEqual(await availability(), { available: ['anchor_submit'], unavailable: [], required: [] })
   enabled = false
-  assert.deepEqual(await availability(), { available: [], unavailable: ['anchor_submit'] })
+  assert.deepEqual(await availability(), { available: [], unavailable: ['anchor_submit'], required: [] })
   assert.match(JSON.parse(await call('anchor_submit', { text: '关闭后' })).error, /未启用/)
   assert.deepEqual(calls, [])
   enabled = true
@@ -709,8 +710,8 @@ test('卡内插件的结算工具只出现在它那张卡的局里，全局插�
     resolveGame: async sessionId => cards[sessionId] ? { chatId: 'chat-' + sessionId, sessionId } : null,
     cardPathOf: async sessionId => cards[sessionId] ?? null
   })
-  const tool = name => ({ name, description: name, parameters: { type: 'object' }, execute: async () => ({ ok: true }) })
-  await h.root.plugin({ name: 'card-a', inject: ['tavern'], apply(ctx) { ctx.tavern.settlementTool(tool('alpha_trust')) } })
+  const tool = (name, extra = {}) => ({ name, description: name, parameters: { type: 'object' }, execute: async () => ({ ok: true }), ...extra })
+  await h.root.plugin({ name: 'card-a', inject: ['tavern'], apply(ctx) { ctx.tavern.settlementTool(tool('alpha_trust', { required: true })) } })
   await h.root.plugin({ name: 'card-b', inject: ['tavern'], apply(ctx) { ctx.tavern.settlementTool(tool('beta_trust')) } })
   await h.root.plugin({ name: 'global-memory', inject: ['tavern'], apply(ctx) { ctx.tavern.settlementTool(tool('memory_submit')) } })
   await tick()
@@ -718,7 +719,8 @@ test('卡内插件的结算工具只出现在它那张卡的局里，全局插�
   assert.deepEqual(await names('game-a'), ['alpha_trust', 'memory_submit'])
   assert.deepEqual(await names('game-b'), ['beta_trust', 'memory_submit'])
   assert.deepEqual(await names('game-c'), ['memory_submit'], 'a card without a plugin sees only the global tools')
-  assert.deepEqual(await h.api.settlement.toolNames({ gameId: 'game-a' }), { available: ['alpha_trust', 'memory_submit'], unavailable: [] }, 'the task text names the same tools')
+  assert.deepEqual(await h.api.settlement.toolNames({ gameId: 'game-a' }), { available: ['alpha_trust', 'memory_submit'], unavailable: [], required: ['alpha_trust'] }, 'the task text names the same tools and marks required ones')
+  assert.deepEqual(await h.api.settlement.toolNames({ gameId: 'game-c' }), { available: ['memory_submit'], unavailable: [], required: [] })
   const call = h.api.settlement.calls({ gameId: 'game-a', turn: 1 })
   assert.match(JSON.parse(await call('beta_trust', {})).error, /不在本局生效.*以结算任务里列出的可用插件工具为准/, 'another card\'s tool is refused if called anyway, with a hint to use the listed tools')
   assert.deepEqual(JSON.parse(await call('alpha_trust', {})), { ok: true })

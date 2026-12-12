@@ -214,6 +214,7 @@ function VariableReceipt(props) {
     const changes = Array.isArray(receipt.changes) ? receipt.changes : [];
     const sideEffects = (Array.isArray(receipt.sideEffects) ? receipt.sideEffects : []).filter(function (change) { return !VARIABLE_HIDDEN_ROOTS.test(String(change && change.path || "")); });
     const failures = Array.isArray(receipt.failures) ? receipt.failures : [];
+    const missingRequiredTools = Array.isArray(receipt.missingRequiredTools) ? receipt.missingRequiredTools.filter(Boolean) : [];
     const status = ["pending", "updated", "partial", "error", "stale", "interrupted", "unchanged"].includes(receipt.status) ? receipt.status : "unchanged";
     const notices = {
         pending: props.busy ? (globalThis.__dshTavernT?.("variableReceipt.2f8a7cbc") ?? "正在结算本轮变量…") : (globalThis.__dshTavernT?.("variableReceipt.2d845389") ?? "变量结算排队中，等待后台处理。"),
@@ -228,6 +229,7 @@ function VariableReceipt(props) {
         ? receipt.runtimeDiagnostics.filter(function (item) { return item && item.message && ["warn", "error"].includes(item.level); }).slice(-3) : [];
     return h("div", { className: "fork-var-receipt", "data-status": status },
         notices[status] ? h("div", { className: "fork-var-notice", "data-status": status }, notices[status]) : null,
+        missingRequiredTools.length ? h("div", { className: "fork-var-notice", "data-status": "partial" }, "本轮有 " + missingRequiredTools.length + " 个必交插件结算工具未提交：" + missingRequiredTools.join("、")) : null,
         receipt.damper && typeof DamperReceiptSummary === "function" ? h(DamperReceiptSummary, { damper: receipt.damper }) : null,
         receipt.summary ? h("p", { className: "fork-var-reason" }, String(receipt.summary)) : null,
         failures.length || runtime.length ? h("ul", { className: "fork-var-failures" },
