@@ -682,6 +682,20 @@ function AutoCastPart({ctx,part,scope,global,card,services,loading}) {
     h(Switch,{bare:true,label:part.label,checked,disabled:loading,onChange:set}),
     own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null,jump);
 }
+// 新人物声音 (voiceScope), right under 自动配音: a menu on the page's layer like the other rows — 本卡 shows the global choice
+// until it overrides it, the dot and reset as 生成策略's.
+const AUTO_CAST_VOICE_SCOPES=[{value:'prefer-local',label:'本机优先'},{value:'local-only',label:'仅本机'},{value:'any',label:'不限来源'}];
+const AUTO_CAST_VOICE_SCOPE_HELP='默认本机优先。仅本机只选自有合成服务；没有匹配就不分配在线声音。已有声音不变。';
+function AutoCastVoiceScope({ctx,scope,global,card,loading}) {
+  const own=scope==='card'?card.autoCast?.voiceScope!==undefined:global.voiceScope!==AUTO_CAST_DEFAULT.voiceScope;
+  const value=scope==='card'?card.autoCast?.voiceScope??global.voiceScope:global.voiceScope;
+  const writeCard=voiceScope=>ctx.writer.write(ext=>stagePatch(ext,{autoCast:autoCastCardLayer(ext,'voiceScope',voiceScope)}));
+  const set=voiceScope=>scope==='card'?writeCard(voiceScope):ctx.writer.autoCastGlobal({voiceScope});
+  const reset=()=>scope==='card'?writeCard(undefined):ctx.writer.autoCastGlobal({voiceScope:AUTO_CAST_DEFAULT.voiceScope});
+  return h(InlineField,{kind:'menu',label:'新人物声音',className:'fork-cfg-field ap-auto-cast-part',value,options:AUTO_CAST_VOICE_SCOPES,disabled:loading,onCommit:set,
+    help:h(React.Fragment,null,h(Help,{text:AUTO_CAST_VOICE_SCOPE_HELP,label:'新人物声音 说明'}),own?h(OverrideDot,{layer:scope}):null),
+    trail:own?h(ResetButton,{label:scope==='card'?(globalThis.__dshTavernT?.("modConfigUi.ed48afc4") ?? "恢复为全局"):(globalThis.__dshTavernT?.("common.a191935b") ?? "恢复默认"),onClick:reset}):null});
+}
 // The card layer stage.autoCast with one key set (undefined: removed); an emptied layer goes away.
 function autoCastCardLayer(ext,key,value) {
   const next={...(ext?.stage?.autoCast||{})};
