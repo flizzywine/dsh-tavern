@@ -411,6 +411,10 @@ export async function apply(ctx, config) {
   const sessionPatch = await installHostSessionPatch({
     persistence,
     query: ctx.get('sessionQuery'),
+    sessionData: ctx.get('sessionData'),
+  })
+  ctx.inject?.(['sessionData'], dataCtx => {
+    sessionPatch.attachSessionData?.(dataCtx.sessionData)
   })
   if (sessionPatch.status === 'failed') console.warn('dsh-tavern: 会话补丁未安装，正文编辑、回退和重新生成不可用：' + sessionPatch.reason)
   // Only the installed compatibility reader may publish a new generation.
@@ -435,7 +439,10 @@ export async function apply(ctx, config) {
   // New games are named after their card until the first turn (domain/game-titles.js).
   const gameTitles = createGameTitles({ sessionTitle: () => ctx.get('sessionTitle'), sessions: sessionStore })
   ctx.effect(() => installTavernTokenMeter(ctx.get('tokenMeter')))
-  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections')))
+  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections'), ctx.get('sessionData')))
+  ctx.inject?.(['sessionData'], dataCtx => {
+    dataCtx.effect(() => installHostProjectionReplay(dataCtx.get('sessionProjections') ?? ctx.get('sessionProjections'), dataCtx.sessionData))
+  })
   // 轮次导航只列表面里还有内容的轮次：重试留下的空 turn/start 不再各占一根刻度。
   ctx.effect(() => installHostTurnRailFilter(ctx.get('sessionProjections')))
   if (llm === undefined || agentRegistry === undefined || sessionStore === undefined) {
