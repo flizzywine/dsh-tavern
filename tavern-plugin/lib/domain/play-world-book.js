@@ -5,16 +5,16 @@ import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
 import { projectMvuNpcRegistration } from './mvu-npc-registration.js'
-import { isIdentityOnlyConstant, withIdentityNames } from './worldbook-entry-classification.js'
+import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
 
-// A constant that only names the player or the card reads as plain text with this game's names: it is a static
-// constant in the fixed prefix every turn, and a rename changes that prefix once (the next request reads the new name).
+// An entry that only names the player or the card reads as plain text with this game's names: constants stay in the
+// fixed prefix, non-constants enter static auto-injection and static files, and a rename refreshes them on the next request.
 function withGameNames(record, chat, card) {
   const entries = record?.view?.entries
-  if (!entries?.some(isIdentityOnlyConstant)) return record
+  if (!entries?.some(isIdentityOnlyEntry)) return record
   const names = { user: chat?.macroState?.userName || '你', char: String(card?.name ?? chat?.cardName ?? '') }
-  return { ...record, view: { ...record.view, entries: entries.map(entry => isIdentityOnlyConstant(entry) ? withIdentityNames(entry, names) : entry) } }
+  return { ...record, view: { ...record.view, entries: entries.map(entry => isIdentityOnlyEntry(entry) ? withIdentityNames(entry, names) : entry) } }
 }
 
 // 对话气泡 entries: the ones the game delivers as text (deliveredBubbleEntries), by this card's 对话气泡.

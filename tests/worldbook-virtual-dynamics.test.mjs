@@ -93,22 +93,44 @@ test('runtime controllers keep their injected and restored output while display 
   assert.deepEqual(captured, [{ ref: 'controller', text: 'CONTROLLER RULE' }])
 })
 
-test('a constant that only names {{char}} or {{user}} is a static constant with this game\'s names, and a rename changes the prefix', async () => {
+test('entries that only name {{char}} or {{user}} read as static entries with this game\'s names, and a rename refreshes both prefix and optional entries', async () => {
   const named = entry('named', '{{user}} 是 {{ Char }} 的搭档。', true, { rawEntry: { content: '{{user}} 是 {{ Char }} 的搭档。' } })
-  const entries = [named, entry('state', '血量 {{getvar::hp}}'), entry('keyword', '{{user}} 的旧伤', false, { primaryKeys: ['旧伤'] })]
+  const keyword = entry('keyword', '{{// 档案备注}}\n{{user}} 的旧伤与 {{char}} 有关。', false, {
+    primaryKeys: ['旧伤'],
+    rawEntry: { content: '{{// 档案备注}}\n{{user}} 的旧伤与 {{char}} 有关。' }
+  })
+  const entries = [
+    named,
+    entry('state', '血量 {{getvar::hp}}'),
+    keyword,
+    entry('with-time', '{{user}} 在 {{time}} 到达', false, { primaryKeys: ['旧伤'] }),
+    entry('with-ejs', '{{user}} <% if (true) { %>在场<% } %>', false, { primaryKeys: ['旧伤'] }),
+    entry('with-script', '{{user}} <script>1</script>', false, { primaryKeys: ['旧伤'] })
+  ]
   const play = createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries } }) }, poolEntries: async () => [] }).playWorldBook
   const chat = { sessionId: 'names', cardPath: 'card', worldbookStrategy: 'native-skills', messages: [], macroState: { userName: 'Alice', local: { hp: 9 } } }
   const book = await play(chat, { name: 'hero' })
   assert.equal(projectVirtualWorldbookPrefix(book, chat, { restore: false }).prefixContext, 'Alice 是 hero 的搭档。')
   assert.equal(book.view.entries[0].rawEntry.content, '{{user}} 是 {{ Char }} 的搭档。', 'the editor keeps the macros')
   assert.equal(book.view.entries[1], entries[1], 'variable display data keeps its own path')
-  assert.equal(book.view.entries[2], entries[2], 'only constants are read with the names')
+  assert.equal(book.view.entries[2].content, 'Alice 的旧伤与 hero 有关。', 'identity-only optional entry resolves names and strips pure comments')
+  assert.equal(book.view.entries[2].rawEntry.content, '{{// 档案备注}}\n{{user}} 的旧伤与 {{char}} 有关。', 'the editor keeps optional entry macros')
+  assert.equal(book.view.entries[3], entries[3], 'identity + other macro stays dynamic')
+  assert.equal(book.view.entries[4], entries[4], 'identity + EJS stays dynamic')
+  assert.equal(book.view.entries[5], entries[5], 'identity + script stays dynamic')
+  const decorated = entry('with-decorator', '@@depth 1\n{{user}} 的提示', false, { primaryKeys: ['旧伤'] })
+  const decoratedPlay = createPlayWorldBook({ worldBooks: { bound: async () => ({ view: { entries: [decorated] } }) }, poolEntries: async () => [] }).playWorldBook
+  assert.equal((await decoratedPlay(chat, { name: 'hero' })).view.entries[0], decorated, 'identity + decorator stays dynamic')
   const turn = await createForegroundWorldbook({ bound: async () => book, runtime: async () => ({ render: async text => ({ ok: true, text, scopes: {} }) }),
-    globalVariables: async () => ({}) })({ chat, card: { name: 'hero' }, requestKey: 'one' })
+    globalVariables: async () => ({}) })({ chat, card: { name: 'hero' }, requestKey: 'one', userText: '谈起旧伤' })
   assert.equal(turn.staticPrefix, 'Alice 是 hero 的搭档。')
+  assert.match(turn.automaticContext, /Alice 的旧伤与 hero 有关。/)
   assert.equal(turn.virtualState.entries.named, undefined, 'no runtime snapshot to restore')
+  assert.equal(turn.virtualState.entries.keyword, undefined, 'identity-only optional entry uses static path, not dynamic snapshot')
   chat.macroState.userName = 'Bob'
-  assert.equal(projectVirtualWorldbookPrefix(await play(chat, { name: 'hero' }), chat, { restore: false }).prefixContext, 'Bob 是 hero 的搭档。')
+  const renamed = await play(chat, { name: 'warden' })
+  assert.equal(projectVirtualWorldbookPrefix(renamed, chat, { restore: false }).prefixContext, 'Bob 是 warden 的搭档。')
+  assert.equal(renamed.view.entries[2].content, 'Bob 的旧伤与 warden 有关。')
 })
 
 test('worldbook resolves Helper message macros from the selected player floor and replaces old raw snapshots', async () => {

@@ -41,8 +41,9 @@ export function createWorldbookAutoInjection() {
       : ''
     const scores = query ? bm25Scores(new Set(tokenizeBigram(query)), indexFor(docs), new Set(matched.entries.map(entry => docIndexes.get(entry.ref)))) : []
     // Stable sort keeps the author's activation priority on ties.
-    return matched.entries.map(entry => ({ entry: docs[docIndexes.get(entry.ref)], score: scores[docIndexes.get(entry.ref)] || 0 }))
+    const ranked = matched.entries.map(entry => ({ entry: docs[docIndexes.get(entry.ref)], score: scores[docIndexes.get(entry.ref)] || 0 }))
       .sort((a, b) => b.score - a.score)
+    return { ranked, diagnostics: matched.diagnostics, scanSources: matched.scanSources }
   }
 
   return async function project(input, { entries, original, currentTurn, completedTurns, epoch, prior, strategy }) {
@@ -64,9 +65,9 @@ export function createWorldbookAutoInjection() {
         ...entry, content: staticWorldbookContent(docs[index].content), coolingDown: isCoolingDown(entry)
       })) })
     }
-    let ranked
+    let ranked, diagnostics = [], scanSources = []
     if (pluginRefs === null) {
-      ranked = rankBuiltIn(input, entries, docs, isCoolingDown)
+      ({ ranked, diagnostics, scanSources } = rankBuiltIn(input, entries, docs, isCoolingDown))
     } else {
       const byRef = new Map(docs.map(entry => [entry.ref, entry]))
       ranked = pluginRefs.map(ref => byRef.get(ref)).filter(entry => entry && !isCoolingDown(entry)).map(entry => ({ entry }))
@@ -89,6 +90,6 @@ export function createWorldbookAutoInjection() {
     const recentlyRead = new Set(input.recentlyReadRefs)
     const titleHints = formatWorldbookTitleHints(ranked.map(item => item.entry)
       .filter(entry => !refs.has(entry.ref) && !recentlyRead.has(entry.ref)))
-    return { selected, titleHints, strategy: pluginRefs === null ? 'native-skills' : strategy.id, state: { epoch, entries: Object.fromEntries(cooldown) } }
+    return { selected, titleHints, diagnostics, scanSources, strategy: pluginRefs === null ? 'native-skills' : strategy.id, state: { epoch, entries: Object.fromEntries(cooldown) } }
   }
 }
