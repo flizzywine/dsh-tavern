@@ -183,11 +183,6 @@ export function createBackgroundAgentTask(options) {
 
   // Settlement items (domain/background-pipeline.js): Tavern's optional items and the plugins' tools and notes.
   const settlementItems = () => typeof options.settlementItems === 'function' ? options.settlementItems() : null
-  // The plugin tools of the game this background session belongs to.
-  async function pluginTools(gameId) {
-    const tools = await settlementItems()?.tools({ gameId: str(gameId) }) || []
-    return tools.filter(tool => tool && !stableNames.has(tool.name) && !sharedByName.has(tool.name))
-  }
   function completedBoundary(events) {
     for (let index = (events || []).length - 1; index >= 0; index--) {
       const event = events[index]
@@ -356,10 +351,6 @@ export function createBackgroundAgentTask(options) {
               if (input.task !== 'character-design' || shared.allowDuringCharacterDesign === true || readTool(state, name)) names.add(name)
             }
             if (state.readCapability?.tool) names.add(state.readCapability.tool.name)
-            if (input.task === 'settlement' && state.pluginToolNames?.size) {
-              const { available } = await settlementItems().pluginToolNames({ gameId: input.sessionId, turn: input.turn })
-              for (const name of available) names.add(name)
-            }
           }
           assembly.sections = (assembly.sections || []).filter(section => section && (!section.name?.startsWith('tool:') || names.has(section.name.slice(5))))
           assembly.tools = (assembly.tools || []).filter(tool => names.has(tool?.name))
@@ -367,17 +358,10 @@ export function createBackgroundAgentTask(options) {
           return markTavernSectionsLiteral(assembly)
         })
       })
-      // Plugin tools join the list when the Session is set up; a plugin loaded later
-      // reaches Sessions set up after it. The Session serves one game, so it gets that game's.
-      if (!director && !ownsPrefix(state.input)) state.pluginToolCatalog ??= await pluginTools(state.input.sessionId)
       state.refreshConfiguredTools = function () {
         if (director || ownsPrefix(state.input) || state.stableToolDisposers) return
-        // Reuse the registrations. Assembly only exposes tools the task can use.
-        if (!state.baseToolCatalog) {
-          const plugins = state.pluginToolCatalog
-          state.pluginToolNames = new Set(plugins.map(tool => tool.name))
-          state.baseToolCatalog = structuredClone(stableBackgroundTools.concat(plugins))
-        }
+        // Reuse the built-in registrations. Assembly only exposes tools the task can use.
+        state.baseToolCatalog ??= structuredClone(stableBackgroundTools)
         state.stableToolDisposers = state.baseToolCatalog.concat(state.readCapability?.tool || []).map(function (tool) {
           return childCtx.tools.register({
             name: tool.name,
@@ -446,13 +430,6 @@ export function createBackgroundAgentTask(options) {
           const shared = (input.task !== 'character-design' || registeredShared?.allowDuringCharacterDesign === true) ? registeredShared : undefined
           const readable = readTool(state, tool.name)
           const current = readable || allowed.get(tool.name) || (shared && shared.tool)
-          if (current === undefined && input.task === 'settlement' && state.settlementCall && settlementItems()?.has(tool.name)) {
-            const result = await state.settlementCall(tool.name, args)
-            if (result !== undefined) {
-              if (state.settlementComplete?.()) execution?.concludeTurn?.()
-              return result
-            }
-          }
           if (current === undefined) {
             // Refused calls cost no budget, so a model repeating one must still be stopped.
             refusedCount++
@@ -598,21 +575,14 @@ export function createBackgroundAgentTask(options) {
     state.progress=progress
     runtimeInput.signal=input.signal ? AbortSignal.any([input.signal,progress.signal]) : progress.signal
     const removeTaskTools = installTaskTools(state, runtimeInput, agent.session)
-    const items = input.task === 'settlement' ? settlementItems() : null
+    const items = input.task === 'settlement' && !ownsPrefix(input) ? settlementItems() : null
     const pluginContext = { gameId: str(input.sessionId), turn: Math.max(0, Number(input.turn) || 0) }
-    const pluginNames = items ? await items.pluginToolNames(pluginContext) : { available: [], unavailable: [], required: [] }
-    const requiredPluginTools = Array.isArray(pluginNames?.required) ? pluginNames.required : []
+    const settlementToolDisposers = []
+    let requiredPluginTools = []
     const completedRequiredTools = new Set()
     const pendingRequiredTools = () => requiredPluginTools.filter(name => !completedRequiredTools.has(name))
     const settlementComplete = () => typeof runtimeInput.stopToolsWhen === 'function' && runtimeInput.stopToolsWhen() && pendingRequiredTools().length === 0
     state.pendingRequiredTools = pendingRequiredTools
-    state.settlementComplete = settlementComplete
-    state.settlementCall = items ? items.calls(pluginContext, {
-      stopped: settlementComplete,
-      onResult(name, _result, ok) {
-        if (ok && requiredPluginTools.includes(name)) completedRequiredTools.add(name)
-      }
-    }) : null
     const cancel = () => progress.cancel()
     input.signal?.addEventListener('abort', cancel, { once: true })
     let conversationBoundary
@@ -666,9 +636,33 @@ export function createBackgroundAgentTask(options) {
         ? worldbookSnapshot(agent.session, [{ ref: 'background:worldbook', text: turnWorldbook }]) : null
       const systemUpdate = input.task === 'candidate' && typeof input.systemPromptText === 'string'
         ? cardSystemPromptSnapshot(agent.session, input.systemPromptText) : null
-      // Tool definitions stay fixed for the cache; the task text names the ones callable
-      // this turn, so the model does not rely on refusals from earlier turns.
-      const settlementText = items ? await items.text(pluginContext) : ''
+      let settlementText = ''
+      if (items) {
+        // Bind the same per-run tool list to the native registry and the task text.
+        const { tools, text, required } = await items.prepare(pluginContext)
+        requiredPluginTools = required
+        const call = items.calls(pluginContext, {
+          stopped: settlementComplete,
+          onResult(name, _result, ok) {
+            if (ok && requiredPluginTools.includes(name)) completedRequiredTools.add(name)
+          }
+        })
+        for (const { name, description, parameters } of tools) {
+          const dispose = state.ctx.tools.register({
+            name, description, parameters,
+            output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
+            async execute(args, execution) {
+              runtimeInput.signal.throwIfAborted()
+              const result = await call(name, args)
+              if (settlementComplete()) execution?.concludeTurn?.()
+              return result
+            }
+          })
+          if (typeof dispose === 'function') settlementToolDisposers.push(dispose)
+          state.taskToolNames.push(name)
+        }
+        settlementText = text
+      }
       const candidateNotes = input.task === 'candidate' && typeof options.pluginCandidate === 'function'
         ? await options.pluginCandidate()?.sections(pluginContext).catch(() => []) || [] : []
       const candidateText = candidateNotes.length ? promptSection('plugin_task', promptSection('plugin_choice_requirements', candidateNotes.map(note => note.text).join('\n\n'))) : ''
@@ -744,12 +738,12 @@ export function createBackgroundAgentTask(options) {
       progress.dispose()
       state.progress=null
       input.signal?.removeEventListener('abort', cancel)
-      state.settlementCall = null
-      state.settlementComplete = null
       state.pendingRequiredTools = null
       state.taskToolNames = undefined
       state.pendingTurnContext = ''
-      await removeTaskTools()
+      try {
+        for (const dispose of settlementToolDisposers.reverse()) await dispose()
+      } finally { await removeTaskTools() }
     }
   }
 

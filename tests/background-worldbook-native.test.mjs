@@ -54,7 +54,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     (id === 'dsh-session-persistence-jsonl' ? '\n  config:\n    root: ' + join(root, 'sessions') + '\n    compression: none' : '')).join('\n'))
   ctx = await boot('background-worldbook-native-test', config)
   const requests = []
-  let searchPhase = null, directLookup = false, designLookup = false, pointScript = false
+  let searchPhase = null, directLookup = false, designLookup = false, pointScript = false, callPlugin = false
   const searchCalls = []
   const worldbookPath = join(root, '少林.md')
   await writeFile(worldbookPath, '少林门规原文')
@@ -74,6 +74,9 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
       if (pointScript) {
         pointScript = false
         block = { type: 'tool-call', id: 'point-' + requests.length, name: SCRIPT_POINT_TOOL.name, arguments: '{"position":3}' }
+      } else if (callPlugin) {
+        callPlugin = false
+        block = { type: 'tool-call', id: 'plugin-' + requests.length, name: 'plugin_fixture_sync', arguments: '{}' }
       } else if (directLookup && lookup === 0) {
         block = { type: 'tool-call', id: 'lookup-' + requests.length, name: 'query_lorebook', arguments: JSON.stringify({ action: 'read', query: '少林' }) }
       } else if (!directLookup && (lookup === 0 || lookup === 1)) {
@@ -115,14 +118,13 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   })
   const selection = { provider: 'filter-fixture', model: 'scripted' }
   parent = await ctx.agents.create({ sessionId: 'parent', agentOptions: selection })
-  let pluginAvailable = true, pluginLoaded = true
+  let pluginAvailable = false, pluginLoaded = false
+  const pluginCalls = []
   const pluginTool = { name: 'plugin_fixture_sync', description: 'Fixture settlement tool', parameters: { type: 'object', properties: {} } }
   const settlementItems = createSettlementItems({ plugins: () => pluginLoaded ? {
-    tools: () => [pluginTool],
+    tools: () => pluginAvailable ? [pluginTool] : [],
     sections: async () => [],
-    toolNames: async () => ({ available: pluginAvailable ? [pluginTool.name] : [], unavailable: pluginAvailable ? [] : [pluginTool.name] }),
-    calls: () => async () => '{"ok":true}',
-    has: name => name === pluginTool.name
+    calls: ({ gameId }) => async name => { pluginCalls.push([gameId, name]); return '{"ok":true}' }
   } : null })
   const makeRunner = () => createBackgroundAgentRunner({ agents: ctx.agents, backgroundTools: [CANDIDATE_SUBMIT_TOOL, SCRIPT_READ_TOOL, SCRIPT_POINT_TOOL,
     { name: 'mvu_submit_update', description: 'mvu_submit_update', parameters: { type: 'object' } }],
@@ -237,14 +239,19 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     ...Array.from({ length: 2 }, () => [{ query: '少林', owner: 'parent' }, { keyword: '少林', owner: 'parent' }]).flat()
   ])
   searchPhase = null
-  assert.ok(requests[0].tools.some(tool => tool.name === pluginTool.name))
-  for (const [loaded, enabled] of [[true, false], [true, true], [false, false]]) {
+  assert.ok(!requests[0].tools.some(tool => tool.name === pluginTool.name))
+  for (const [loaded, enabled] of [[true, true], [true, false], [false, false], [true, true]]) {
     pluginLoaded = loaded
     pluginAvailable = enabled
+    callPlugin = enabled
+    const requestIndex = requests.length
     assert.equal((await run(first.traceSessionId)).traceSessionId, first.traceSessionId)
-    assert.equal(requests.at(-1).tools.some(tool => tool.name === pluginTool.name), enabled)
-    assert.doesNotMatch(JSON.stringify(requests.at(-1)), /独立人物设计指引|character_design_|档案只供本次设计/)
+    const request = requests[requestIndex]
+    assert.equal(currentText(request).includes('Plugin tools available this turn: ' + pluginTool.name), enabled)
+    assert.equal(request.tools.some(tool => tool.name === pluginTool.name), enabled)
+    assert.doesNotMatch(JSON.stringify(request), /独立人物设计指引|character_design_|档案只供本次设计/)
   }
+  assert.deepEqual(pluginCalls, [['parent', pluginTool.name], ['parent', pluginTool.name]])
   const descriptors = sessionEvents(runner.requestSession(first.traceSessionId)).filter(event => event.type === 'subagent/descriptor')
   assert.equal(descriptors.length, 1)
   assert.equal(descriptors[0].data.label, '酒馆后台 Agent')
