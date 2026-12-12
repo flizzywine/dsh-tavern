@@ -248,7 +248,7 @@ test('卡包分段上传预留总空间，完成后只交给流式卡包导入',
   await assert.rejects(archives.take(retry.id), /不存在/)
 })
 
-test('超过 80 MiB 的 PNG 通过原始上传导入卡库，原版文件保留，上传临时文件删除', async t => {
+test('超过 80 MiB 的 PNG 通过原始上传导入卡库，封面只留图像不带卡数据，上传临时文件删除', async t => {
   const root = await temp(t), str = value => String(value ?? '')
   const uploads = createUploads({ root })
   const fileResources = createFileResourceStore({ dataRoot: root })
@@ -284,9 +284,8 @@ test('超过 80 MiB 的 PNG 通过原始上传导入卡库，原版文件保留�
   const imported = await post('importCardUpload', [Buffer.from(JSON.stringify({ uploadId: sent.uploadId, name: 'large.png' }))])
   assert.equal(imported.ok, true, imported.error)
   assert.equal(imported.card.name, '大卡')
-  const original = await fileResources.readCardImage(imported.card.path)
-  assert.equal(original.length, sent.size)
-  assert.deepEqual(original.subarray(-12 - card.length, -12), card)
+  // The card is stored once (its JSON); the cover keeps the pixels without the text chunks.
+  assert.deepEqual(await fileResources.readCardImage(imported.card.path), PNG)
   await assert.rejects(uploads.take(sent.uploadId), /不存在/)
 })
 
