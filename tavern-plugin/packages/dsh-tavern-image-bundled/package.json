@@ -1,6 +1,6 @@
 {
   "name": "dsh-tavern-image",
-  "version": "3.17.44",
+  "version": "3.17.47",
   "description": "DSH Tavern 剧情配图插件，支持 ComfyUI 工作流、NovelAI、OpenAI Images、Gemini、atlas cloud、自定义 API 等渠道。",
   "type": "module",
   "scripts": {
@@ -62,7 +62,7 @@
       ]
     },
     "compatibility": {
-      "dsh": ">=0.1.0-rc.8 <0.3.0",
+      "dsh": ">=0.1.0-rc.8 <0.4.0",
       "tavernApiVersion": 1
     },
     "tavern": {

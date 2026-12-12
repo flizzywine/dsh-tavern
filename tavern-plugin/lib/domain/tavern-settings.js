@@ -266,6 +266,10 @@ export function conversationUsesExpandedCandidates(chat, legacyCandidateTabs) {
   return typeof chat?.candidateTabs === 'boolean' ? chat.candidateTabs : legacyCandidateTabs === true
 }
 
+export function conversationUsesStoryOutputToolCall(chat, globalEnabled) {
+  return typeof chat?.storyOutputToolCall === 'boolean' ? chat.storyOutputToolCall : globalEnabled === true
+}
+
 export function applyTavernSettingsPatch(current, patch) {
   const next = Object.assign({}, object(current))
   const input = object(patch)

@@ -27,7 +27,19 @@ test('两平台安装脚本内嵌的下载模块与 bin/download.cjs 一致', as
 
 test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main 推进时保护现有安装', async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'tavern-cdn-upgrade-'))
-  t.after(() => rm(root, { recursive: true, force: true }))
+  let server
+  // Close the fixture server before deleting the temp tree so a Windows EBUSY
+  // cleanup failure can never skip server shutdown and hang the test runner.
+  t.after(async () => {
+    try {
+      if (server?.listening) {
+        server.closeAllConnections()
+        await new Promise(resolve => server.close(resolve))
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
   const isWindows = process.platform === 'win32'
   // The suite may run under Electron. A fixture launcher must use plain Node:
   // Electron identifies its real app and would select the machine's actual pnpm.
@@ -59,7 +71,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   const archivePath = `/source@${archiveCommit}/runtime.zip`
   let corruptFile = false
   let publishedZip
-  const server = http.createServer((req, res) => {
+  server = http.createServer((req, res) => {
     const url = decodeURIComponent(req.url)
     requests.push(url)
     if (url === '/manifest') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(manifest)); return }
@@ -74,7 +86,6 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
     res.writeHead(404); res.end('unexpected download')
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-  t.after(() => new Promise(resolve => server.close(resolve)))
   const base = `http://127.0.0.1:${server.address().port}`
   const protectedFiles = new Map([
     [path.join(app, 'data/cards/original.json'), '{"card":"original"}'],
@@ -93,7 +104,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   // A fetched current bootstrap bypasses the broken local updater, as documented.
   const bootstrap = path.join(root, installerName)
   const downloaded = await (await fetch(`${base}/source@${revision}/${installerName}`)).text()
-  await writeFile(bootstrap, (isWindows ? '\uFEFF' : '') + downloaded)
+  await writeFile(bootstrap, (isWindows ? '\uFEFF' : '') + downloaded.replace(/^\uFEFF/, ''))
   const verifyPatch = path.join(mocks, 'verify-patches.cjs')
   await writeFile(verifyPatch, `const fs=require('node:fs'), path=require('node:path'); const app=process.argv[process.argv.indexOf('--dir')+1]; for(const file of ${JSON.stringify(patches)}) fs.readFileSync(path.join(app,file)); if(process.env.DSH_TEST_DEPENDENCY_EXIT) process.exit(Number(process.env.DSH_TEST_DEPENDENCY_EXIT));`)
   await writeFile(path.join(mocks, 'git' + (isWindows ? '.cmd' : '')), isWindows ? '@exit /b 1\r\n' : '#!/bin/sh\nexit 1\n', { mode: 0o755 })
@@ -135,7 +146,7 @@ test('Desktop 覆盖升级仅安装发布清单的内容，CDN 损坏或 main �
   try { await run() } catch (error) { throw new Error(error.stdout + '\n' + error.stderr) }
   assert.equal(await readFile(path.join(app, 'installed.txt'), 'utf8'), 'install --host desktop')
   assert.deepEqual(JSON.parse(await readFile(path.join(app, 'dsh-tavern-runtime.json'), 'utf8')), manifest)
-  assert.equal(await readFile(path.join(app, installerName), 'utf8'), downloaded)
+  assert.deepEqual(await readFile(path.join(app, installerName)), files.get(installerName))
   if (!isWindows) assert.ok((await stat(path.join(app, 'bin/dsh-tavern.mjs'))).mode & 0o100)
   for (const file of [...patches, integrityFile]) assert.deepEqual(await readFile(path.join(app, file)), files.get(file))
   for (const [file, content] of protectedFiles) assert.equal(await readFile(file, 'utf8'), content)

@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { EventEmitter } from 'node:events'
 import * as url from 'node:url'
 import vm from 'node:vm'
+import { measureFigureAlpha, packFigureRecord, resolveFigureSizing } from '../tavern-plugin/packages/dsh-presentation-protocol/src/figure-scale.cjs'
 
 const display = process.env.DSH_LIVE2D_DISPLAY || ''
 const live2dDisplaySkip = display && existsSync(display) ? false : 'set DSH_LIVE2D_DISPLAY to a downloaded pixi-live2d-display cubism4 bundle'
@@ -43,6 +44,42 @@ test('the built module registers the Live2D runtime entry for its lifetime and e
   assert.equal(module.store.core, '/core.js')
   module.dispose()
   assert.equal(names.RUNTIMES.live2d, undefined)
+})
+
+test('Live2D pack sizing keeps the rest mesh when alpha readback fails, not the padded canvas', () => {
+  const source = readFileSync(new URL('../tavern-plugin/src/client/figure-measure.js', import.meta.url), 'utf8')
+  const context = vm.createContext({ measureFigureAlpha })
+  vm.runInContext(source, context)
+  const canvas = [6000, 9000], mesh = { figureTop: 1095, visibleBottom: 8902, supportX: 3000, warnings: ['drawable-upper-bound'] }
+  const unavailable = { invalid: true, warnings: ['rest-pose-unavailable'] }
+  context.figureMeasureLive2d = (_, id) => ({ canvas, status: 'pending', auto: id === 'no-rest' ? unavailable : mesh })
+  let renders = 0, releases = 0
+  function readPixels({ id }) {
+    if (id === 'throw') throw new Error('readback failed')
+    const data = new Uint8Array(10 * 10 * 4)
+    if (id === 'fresh') for (let i = 20; i < 90; i++) data[i * 4 + 3] = 255
+    return { width: 10, height: 10, getContext: () => ({ getImageData: () => ({ data }) }) }
+  }
+  const renderer = {
+    generateTexture(model) { renders++; return { id: model.id, destroy() { releases++ } } },
+    plugins: { extract: { canvas: readPixels } }
+  }
+  const measure = id => context.figureMeasurePackLive2d({ id }, id, renderer, { Rectangle: class {} })
+  const input = { pack: true, version: 1, heightCm: 164, source: 'model', canvas, W: 2000, H: 1125, fit: 1.36 }
+  for (const [id, warning] of [['throw', 'rest-alpha-unavailable'], ['blank', 'transparent-image']]) {
+    const candidate = measure(id)
+    assert.equal(measure(id), candidate)
+    assert.ok(candidate.auto.warnings.includes(warning))
+    assert.equal(candidate.status, 'pending')
+    const sized = resolveFigureSizing({ ...input, metrics: packFigureRecord(input, canvas, candidate) })
+    assert.equal(sized.mode, 'physical')
+    assert.equal(sized.scale, sized.displayPx / (mesh.visibleBottom - mesh.figureTop))
+  }
+  assert.equal(measure('fresh').auto.figureTop, 1800, 'readable ink still beats the upper bound')
+  assert.equal(measure('no-rest').auto, unavailable)
+  assert.deepEqual(mesh.warnings, ['drawable-upper-bound'])
+  assert.equal(renders, 3)
+  assert.equal(releases, 3)
 })
 
 // Cubism Core for Web moves its heap to a new ArrayBuffer when a later moc makes it grow, so every model created before then

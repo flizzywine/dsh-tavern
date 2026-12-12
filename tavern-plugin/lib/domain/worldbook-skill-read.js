@@ -1,7 +1,12 @@
 const WORLDBOOK_SKILL_RESOURCE_ROOT = '/__tavern_worldbook__/'
 
 export function nativeWorldbookReadAvailable(tools, scope) {
-  const tool = tools?.get('read', scope)
+  let tool
+  try {
+    tool = tools?.get('read', scope)
+  } catch {
+    return false
+  }
   const schema = tool?.output?.schema
   return Boolean(tool?.parameters?.properties?.file_path && schema?.properties?.path && schema?.properties?.lines && schema?.properties?.totalLines)
 }

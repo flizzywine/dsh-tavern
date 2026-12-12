@@ -417,3 +417,34 @@ test('后台结算对数字字段 1~3 层多余引号自动规范化，超层或
   assert.equal(providerResult.receipt.status, 'updated')
   assert.deepEqual(providerDispatched, [{ op: 'replace', path: '/玩家/声望', value: 15 }])
 })
+
+test('必交插件结算工具未提交时写入 receipt.missingRequiredTools，全部交齐时不增加字段 (#1899)', async () => {
+  const currentVariables = { stat_data: { hp: 10 } }
+  const runtime = {
+    async settleMvuUpdate() {
+      const variables = { stat_data: { hp: 12 } }
+      return { updated: true, variables, context: { messages: [{ variables }] } }
+    }
+  }
+  const runOnce = async (missingRequiredTools) => {
+    const mod = createMvuSettlementModule({
+      model: {
+        async run(request) {
+          await request.onToolCall({ name: 'mvu_submit_update', arguments: { operations: [{ op: 'replace', path: '/stat_data/hp', valueJson: '12' }] } })
+          return { text: '', ...(missingRequiredTools ? { missingRequiredTools } : {}) }
+        }
+      },
+      runtime
+    })
+    return mod.settleVariables({
+      operationId: 'issue-1899-receipt', chatId: 'c', branchId: 'b', basedOnRevision: 1, sessionId: 's',
+      messageId: 0, swipeId: 0, storyText: '体力恢复。', currentVariables
+    })
+  }
+  const missing = await runOnce(['narrative_anchor_submit'])
+  assert.equal(missing.receipt.status, 'updated')
+  assert.deepEqual(missing.receipt.missingRequiredTools, ['narrative_anchor_submit'])
+  const clean = await runOnce(undefined)
+  assert.equal(clean.receipt.status, 'updated')
+  assert.equal(Object.hasOwn(clean.receipt, 'missingRequiredTools'), false)
+})

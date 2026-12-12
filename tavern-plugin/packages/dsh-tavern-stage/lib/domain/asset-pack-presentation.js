@@ -574,7 +574,7 @@ export function createAssetPackPresentation({raw, getEngine, getService, getAllo
         const backgroundMedia = {identity:background ? mediaIdentity(background.ref,variant.media) : null,url:background ? await resource(background.ref,background.revision,variant.media,descriptors) : null}
         const result = {skin,skinDefault:override ? null : clone(defaultSkin),...(background && assetContent(background.value,variant.variant ?? undefined).stageTheme ? {stageTheme:clone(assetContent(background.value,variant.variant ?? undefined).stageTheme)} : {}),backgroundMedia,background:background?.ref || scene?.background || null, backgroundName:background?.value.name || '', backgroundUrl:background ? await resource(background.ref,background.revision,variant.media,descriptors) : null,
           timeOfDay:scene?.timeOfDay ?? null, timeMatched:variant.timeMatched, time, mood:await look(validMood),
-          compensateBackground:variant.compensateBackground===true && getEngine?.()?.dimensions?.['lighting.time']!==false, timeTransitionMs:snap ? 0 : timeTransitionMs, diagnostics,interopNotices:clone(state.interopNotices || [])}
+          compensateBackground:variant.compensateBackground===true && getEngine?.()?.dimensions?.['lighting.time']!==false, figureLighting:getEngine?.()?.dimensions?.['figure.light']!==false, timeTransitionMs:snap ? 0 : timeTransitionMs, diagnostics,interopNotices:clone(state.interopNotices || [])}
         if (disposed || active && (generation !== epoch || getService() !== active)) throw error('ASSET_STALE')
         return result
       }

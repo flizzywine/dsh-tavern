@@ -137,7 +137,7 @@ button.dti-inline-resize {
     const clearDatasetAndVars = (el, attrs, vars) => { for (const a of attrs) delete el.dataset[a]; for (const v of vars) el.style.removeProperty(v) }
     const mutationTouchesFigures = change => change.target.closest?.(DISPLAY_FIGURES)
       || (change.type !== 'attributes' && [...change.addedNodes, ...change.removedNodes].some(node => node.nodeType === 1 && (node.matches(DISPLAY_FIGURES) || node.querySelector(DISPLAY_FIGURES))))
-    const postDisplayConfig = config => postApiJson(BASE + '/config', { config })
+    const postDisplayConfig = config => postApiJson(BASE + '/config', { config, view: 'display' })
 
     function inlinePictureRoots() {
       return Array.from(document.querySelectorAll(DISPLAY_FIGURES)).filter(el => !el.parentElement?.closest(DISPLAY_FIGURES) && el.querySelector('img[src]'))

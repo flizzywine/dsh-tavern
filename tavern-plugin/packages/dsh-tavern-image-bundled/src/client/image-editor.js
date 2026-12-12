@@ -507,7 +507,7 @@
       React.useEffect(() => {
         if (!source) return
         const controller = new AbortController(); setState(null); setError('')
-        jsonFetch(BASE + '/state', { signal: controller.signal }).then(setState).catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
+        jsonFetch(BASE + '/state?view=panel', { signal: controller.signal }).then(setState).catch(failure => { if (!controller.signal.aborted) setError(failure.message) })
         return () => controller.abort()
       }, [source])
       return h(React.Fragment, null, h(ImageOverlay), source && state ? h(ImageEditWorkbench, { key: source.url, workflows: state.workflows || [], config: state.config || {}, source, onClose: () => setSource(null) }) : null,

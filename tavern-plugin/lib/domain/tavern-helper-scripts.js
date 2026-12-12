@@ -1,5 +1,6 @@
 import { projectTavernHostScript } from './tavern-host-script-projection.js'
 import { normalizeJsonCopy } from './copy-json-tree.js'
+import { parse } from './lazy-acorn.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -13,11 +14,90 @@ function object(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
+function unwrapScriptContent(raw) {
+  return str(raw).replace(/^\s*```(?:javascript|js)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n```\s*$/i, '$1')
+}
+
+function isHostOwnedMvuBundleUrl(url) {
+  if (typeof url !== 'string') return false
+  return /MagicalAstrogy\/MagVarUpdate(?:@[^/'"]*)?\/(?:artifact\/)?[\w.-]*bundle[\w.-]*\.m?js(?:[?#]|$)/i.test(url)
+    || /NLKASHEI\/MVU-offline/i.test(url)
+}
+
+function isHostOwnedMvuImportStatement(stmt) {
+  if (!stmt || typeof stmt !== 'object') return false
+  if (stmt.type === 'ImportDeclaration') {
+    return Array.isArray(stmt.specifiers) && stmt.specifiers.length === 0
+      && stmt.source?.type === 'Literal' && isHostOwnedMvuBundleUrl(stmt.source.value)
+  }
+  if (stmt.type === 'ExpressionStatement') {
+    const expr = stmt.expression?.type === 'AwaitExpression' ? stmt.expression.argument : stmt.expression
+    return expr?.type === 'ImportExpression'
+      && expr.source?.type === 'Literal' && isHostOwnedMvuBundleUrl(expr.source.value)
+  }
+  return false
+}
+
+function analyzeHostOwnedMvuContent(content) {
+  if (!/(?:MagicalAstrogy\/MagVarUpdate|NLKASHEI\/MVU-offline)/i.test(content)) {
+    return { content, stripped: false, pureMvuLoader: false }
+  }
+  let tree = null
+  try {
+    tree = parse(content, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowAwaitOutsideFunction: true,
+      allowReturnOutsideFunction: true
+    })
+  } catch {}
+  if (tree && Array.isArray(tree.body)) {
+    const removals = []
+    let otherStatements = 0
+    for (const stmt of tree.body) {
+      if (stmt.type === 'EmptyStatement') continue
+      if (isHostOwnedMvuImportStatement(stmt)) removals.push({ start: stmt.start, end: stmt.end })
+      else otherStatements++
+    }
+    if (removals.length === 0) return { content, stripped: false, pureMvuLoader: false }
+    if (otherStatements === 0) return { content, stripped: true, pureMvuLoader: true }
+    const chunks = []
+    let cursor = 0
+    for (const { start, end } of removals) {
+      if (start > cursor) chunks.push(content.slice(cursor, start))
+      const newlines = content.slice(start, end).match(/\r?\n/g)
+      chunks.push('/* host-owned MVU bundle import stripped */' + (newlines ? newlines.join('') : ''))
+      cursor = end
+    }
+    if (cursor < content.length) chunks.push(content.slice(cursor))
+    return { content: chunks.join(''), stripped: true, pureMvuLoader: false }
+  }
+  const fallbackPattern = /^([^\S\r\n]*)(?:await\s+)?import\s*(?:\(\s*)?['"][^'"]*(?:MagicalAstrogy\/MagVarUpdate(?:@[^/'"]*)?\/(?:artifact\/)?[\w.-]*bundle[\w.-]*\.m?js(?:[?#][^'"]*)?|NLKASHEI\/MVU-offline[^'"]*)['"](?:\s*\))?\s*;?/gim
+  let matched = false
+  const replaced = content.replace(fallbackPattern, (_full, indent) => {
+    matched = true
+    return indent + '/* host-owned MVU bundle import stripped */'
+  })
+  if (!matched) return { content, stripped: false, pureMvuLoader: false }
+  const remaining = replaced.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\r\n]*/g, '').trim()
+  if (remaining === '') return { content, stripped: true, pureMvuLoader: true }
+  return { content: replaced, stripped: true, pureMvuLoader: false }
+}
+
+export function stripHostOwnedMvuImports(rawContent) {
+  const original = str(rawContent)
+  const content = unwrapScriptContent(original)
+  const analysis = analyzeHostOwnedMvuContent(content)
+  if (!analysis.stripped) return { content: original, stripped: false, pureMvuLoader: analysis.pureMvuLoader }
+  return analysis
+}
+
 export function isHostOwnedMvu(script) {
-  const content = str(script && script.content)
+  const content = unwrapScriptContent(script && script.content)
+  const analysis = analyzeHostOwnedMvuContent(content)
+  if (analysis.pureMvuLoader) return true
+  if (analysis.stripped) return false
   return /^mvu$/i.test(str(script && script.name).trim())
-    || /MagicalAstrogy\/MagVarUpdate/i.test(content)
-    || /NLKASHEI\/MVU-offline/i.test(content)
 }
 
 /** Select card-owned scripts that can run beside the Host-owned MVU core. */
@@ -36,12 +116,16 @@ export function projectTavernHelperScripts(helperScripts, savedVariables) {
     const initial = Object.prototype.hasOwnProperty.call(variables, id) && object(variables[id])
       ? variables[id]
       : (object(source.data) ? source.data : {})
-    const content = str(source.content).replace(/^\s*```(?:javascript|js)?[^\S\r\n]*\r?\n([\s\S]*?)\r?\n```\s*$/i, '$1')
+    // Some exported cards wrap executable source in a Markdown code fence.
+    // Only unwrap a single complete JavaScript block, preserving its body.
+    const analysis = analyzeHostOwnedMvuContent(unwrapScriptContent(source.content))
+    if (analysis.stripped) {
+      diagnostics.push({ scriptId: id, name, status: 'host-owned-import-stripped', message: '已剥离脚本中的远程 MVU bundle import，保留伴随业务代码继续运行' })
+    }
+    const content = analysis.content
     scripts.push({
       id,
       name,
-      // Some exported cards wrap executable source in a Markdown code fence.
-      // Only unwrap a single complete JavaScript block, preserving its body.
       content: /\b(?:import|export)\b/.test(content)
         ? projectTavernHostScript(content, { imports: true, hostAccess: false }) : content,
       data: clone(initial),

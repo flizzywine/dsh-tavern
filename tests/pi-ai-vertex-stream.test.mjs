@@ -458,3 +458,56 @@ test('Vertex 地区 (Region)：规范化、从 baseURL 提取与按地区生成�
     'https://aiplatform.googleapis.com/v1/projects/379270002840/locations/global',
   )
 })
+
+test('pi-ai@1.9.0+ google-vertex.json 补丁：保留上游 thinkingLevelMap（含 xhigh 与 null minimal），不回灌已移除旧模型', () => {
+  const upstream190 = {
+    'google-vertex': {
+      'chat:gemini-3.7-flash': {
+        ...LATEST_GOOGLE_VERTEX_MODELS['chat:gemini-3.7-flash'],
+        thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null },
+      },
+      'chat:gemini-3.8-flash': {
+        ...LATEST_GOOGLE_VERTEX_MODELS['chat:gemini-3.8-flash'],
+        thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null, max: null },
+      },
+      'chat:gemini-4-hydrogen': {
+        ...LATEST_GOOGLE_VERTEX_MODELS['chat:gemini-4-hydrogen'],
+        thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: null },
+      },
+      'chat:gemini-4-neon': {
+        ...LATEST_GOOGLE_VERTEX_MODELS['chat:gemini-4-neon'],
+        thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: null },
+      },
+    },
+  }
+
+  // 1) 不传 sdkVersion（仅从 1.8.0+ 目录特征推断）同样保留 xhigh/null 且不回灌 4 个已移除模型
+  const inferred = patchPiAiGoogleVertexModelsJson(JSON.stringify(upstream190), { project: 'test-proj' })
+  assert.equal(inferred.status, 'applied')
+  const models = JSON.parse(inferred.text)['google-vertex']
+  assert.equal(models['chat:gemini-4-hydrogen'].thinkingLevelMap.xhigh, 'xhigh')
+  assert.equal(models['chat:gemini-4-neon'].thinkingLevelMap.xhigh, 'xhigh')
+  assert.equal(models['chat:gemini-3.7-flash'].thinkingLevelMap.minimal, null)
+  assert.equal(models['chat:gemini-3.8-flash'].thinkingLevelMap.minimal, null)
+  assert.equal(models['chat:gemini-4-neon'].baseUrl, 'https://aiplatform.googleapis.com/v1/projects/test-proj/locations/global')
+  for (const removed of ['chat:gemini-2.5-flash', 'chat:gemini-2.5-flash-lite', 'chat:gemini-2.5-pro', 'chat:gemini-3.1-flash-lite-image']) {
+    assert.equal(models[removed], undefined, `pi-ai >= 1.8.0 不应回灌已移除模型 ${removed}`)
+  }
+  // 幂等：再跑一次（带 sdkVersion: '1.9.0'）不应重复写盘
+  assert.equal(patchPiAiGoogleVertexModelsJson(inferred.text, { project: 'test-proj', sdkVersion: '1.9.0' }).status, 'patched')
+
+  // 2) 显式声明 xhigh: 'xhigh' 时，vertexResolveThinkingLevel 应保留 'xhigh'；未声明时仍降级 'high'
+  assert.equal(vertexResolveThinkingLevel(models['chat:gemini-4-neon'], 'xhigh'), 'xhigh')
+  assert.equal(vertexResolveThinkingLevel(models['chat:gemini-4-carbon'], 'xhigh'), 'high')
+
+  // 3) 旧版 pi-ai (< 1.8.0) 仍保持完整回灌兼容
+  const legacy = patchPiAiGoogleVertexModelsJson(
+    JSON.stringify({ 'google-vertex': { 'chat:gemini-2.5-flash': LATEST_GOOGLE_VERTEX_MODELS['chat:gemini-2.5-flash'] } }),
+    { project: 'legacy-proj', sdkVersion: '1.6.1' },
+  )
+  assert.equal(legacy.status, 'applied')
+  const legacyModels = JSON.parse(legacy.text)['google-vertex']
+  for (const legacyKey of ['chat:gemini-2.5-flash', 'chat:gemini-2.5-flash-lite', 'chat:gemini-2.5-pro', 'chat:gemini-3.1-flash-lite-image']) {
+    assert.ok(legacyModels[legacyKey], `旧版 pi-ai 仍应兼容包含 ${legacyKey}`)
+  }
+})

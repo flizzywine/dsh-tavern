@@ -154,3 +154,242 @@ test('model provider pairs: the saved pair is recorded on open; 使用 writes th
   // only LLM namespaces, short paths and credential names
   for (const bad of [{ ns: 'tts' }, { path: ['a', 'b', 'c', 'd', 'e'] }, { keyRef: 'lower-case' }, { provider: '../x' }]) await assert.rejects(m.list({ ...target, ...bad }), { code: 'INVALID_INPUT' })
 })
+
+test('0.2.3-alpha.3 FoldSection card patch handles backtick template syntax, undefined/object keyDraft, and custom llm namespaces', async () => {
+  const alphaCard = `function ProviderEditor(props) { const { namespace, settingsPath } = props; const keyRef = "X_API_KEY", keyDraft = props.keyDraft, disabled = false, fallback = props.fallback || {}, draft = props.draft || {}, probeApi = props.probeApi, stringAt = (s, k) => s[k], t = k => k, customizedOpen = false, setCustomizedOpen = () => {};
+    const ModelsSection_module_css_default = { field: "field-cls", fieldLabel: "label-cls", input: "input-cls" };
+    const setField = props.setField || (() => {});
+    const FoldSection = "FoldSection", ModelListEditor = "ModelListEditor";
+    return props.credentialOnly === true ? null : (0, react_jsx_runtime.jsxs)(react_jsx_runtime.Fragment, { children: [
+      (0, react_jsx_runtime.jsx)(ModelListEditor, {}),
+      (0, react_jsx_runtime.jsxs)(FoldSection, { title: t(\`models\`) }),
+      (0, react_jsx_runtime.jsxs)(FoldSection, { title: t(\`customized\`), open: customizedOpen, onToggle: setCustomizedOpen, children: [
+        (0, react_jsx_runtime.jsxs)(\`div\`, { children: [
+          (0, react_jsx_runtime.jsx)(\`input\`, { value: stringAt(draft, \`baseURL\`) ?? \`\`, onChange: event => { setField(\`baseURL\`, event.target.value === \`\` ? void 0 : event.target.value) } }),
+          "hint"
+        ] })
+      ] })
+    ] }) }`
+  const applied = patchSettingsModelsSource(alphaCard)
+  assert.equal(applied.status, 'applied')
+  assert.equal(patchSettingsModelsSource(applied.text).status, 'patched')
+  assert.equal((applied.text.match(/\/\* dsh-tavern:vertex-region \*\//g) || []).length, 1)
+
+  const rendered = []
+  const ModelEndpoints = () => {}
+  const VertexRegionField = () => {}
+  const jsx = {
+    Fragment: 'fragment',
+    jsx: (type, p) => (rendered.push([type, p]), type === 'input' ? 'input' : type === VertexRegionField ? 'vertex-region' : type === ModelEndpoints ? 'picker' : type),
+    jsxs: (type, p) => (rendered.push([type, p]), type === 'FoldSection' ? [p.title, ...(p.children || [])] : [type, ...p.children]),
+  }
+  const run = new Function('react_jsx_runtime', 'props', applied.text + '; return ProviderEditor(props)')
+  globalThis[Symbol.for('dsh.endpointHistory')] = { ModelEndpoints }
+  globalThis[Symbol.for('dsh.vertexRegion')] = { VertexRegionField }
+  try {
+    const baseProps = { provider: 'google-vertex', namespace: { ns: 'llm-pi-ai' }, settingsPath: ['providers', 'google-vertex'], defaultBaseURL: 'https://aiplatform.googleapis.com/v1', onClose: () => {} }
+    for (const keyDraft of [undefined, { ref: 'X_API_KEY', removed: false }, 'sk-typed']) {
+      rendered.length = 0
+      const out = run(jsx, { ...baseProps, keyDraft })
+      assert.deepEqual(out, ['fragment', 'ModelListEditor', ['models'], 'vertex-region', ['customized', ['div', 'input', 'picker', 'hint']]])
+      const [, vGiven] = rendered.find(([type]) => type === VertexRegionField)
+      assert.equal(vGiven.keyDraft, typeof keyDraft === 'string' ? keyDraft : '')
+    }
+  } finally {
+    delete globalThis[Symbol.for('dsh.endpointHistory')]
+    delete globalThis[Symbol.for('dsh.vertexRegion')]
+  }
+
+  // Authoritative host directory admits registered custom pi-ai plugin namespaces while rejecting spoofed ns/path or tts.
+  const s = store({ HUB_API_KEY: 'sk-hub-0001' }), writes = []
+  const settings = { mutate: async (ns, ops) => writes.push([ns, ops]) }
+  const llm = () => ({
+    listConfigurableProviders: async () => [{ provider: 'hub-proxy', settingsNs: 'hub-team', settingsPath: [] }],
+  })
+  const m = createModelEndpoints({ credentials: () => s.api, settings: () => settings, llm })
+  const customTarget = { provider: 'hub-proxy', ns: 'hub-team', path: [], keyRef: 'HUB_API_KEY' }
+  let { recent } = await m.list({ ...customTarget, url: 'https://hub.example/' })
+  assert.deepEqual(recent.map(e => [e.url, e.keyTail, !!e.current]), [['https://hub.example', '0001', true]])
+  s.refs.set('HUB_API_KEY', 'sk-hub-0002')
+  ;({ recent } = await m.list({ ...customTarget, url: 'https://hub2.example' }))
+  ;({ recent } = await m.use({ ...customTarget, entry: recent[1].id }))
+  assert.deepEqual(writes, [['hub-team', [{ op: 'set', path: ['baseURL'], value: 'https://hub.example' }]]])
+
+  for (const bad of [
+    { ...customTarget, ns: 'tts' },
+    { ...customTarget, ns: 'evil-ns' },
+    { ...customTarget, path: ['providers', 'hub-proxy'] },
+    { ...customTarget, provider: 'other-proxy' },
+  ]) {
+    await assert.rejects(m.list(bad), { code: 'INVALID_INPUT' })
+  }
+  const withoutLlm = createModelEndpoints({ credentials: () => s.api, settings: () => settings })
+  await assert.rejects(withoutLlm.list(customTarget), { code: 'INVALID_INPUT' })
+})
+
+// Realistic minified ModelsSettingsStore snippets matching 0.2.2-rc.5 (session.modelCatalog) and 0.3.0-rc.1 (models.catalog).
+function buildModelsStoreBundle(version) {
+  const isV030 = version === '0.3.0'
+  const card = isV030
+    ? `function ProviderEditor(props){const{namespace,settingsPath}=props;const keyRef=\`X_API_KEY\`,keyDraft=props.keyDraft,disabled=false,fallback=props.fallback||{},draft=props.draft||{},probeApi=props.probeApi,stringAt=(s,k)=>s[k],t=k=>k;const ModelsSection_module_css_default={field:\`field-cls\`,fieldLabel:\`label-cls\`,input:\`input-cls\`};const setField=props.setField||(()=>{});const FoldSection=\`FoldSection\`;return(0,react_jsx_runtime.jsxs)(FoldSection,{title:t(\`customized\`),children:[(0,react_jsx_runtime.jsx)(\`input\`,{value:stringAt(draft,\`baseURL\`)??\`\`,onChange:event=>{setField(\`baseURL\`,event.target.value===\`\`?void 0:event.target.value)}})]})}`
+    : MINIFIED_CARD
+  const adapterField = isV030 ? 'adapterNs:entry.settingsNs,' : ''
+  const catalogExpr = isV030 ? 'this.ctx.remote.models.catalog()' : 'this.ctx.remote.session.modelCatalog()'
+  const storeClass = `var ModelsSettingsStore=class{ctx;schema;describeFace;store=(0,_deepseek_ai_dsh_client_store.createSnapshotStore)({status:\`idle\`,error:null,credentialError:null,writable:false,rows:[],namespaces:new Map});generation=0;pendingLoads=new Set;constructor(ctx,schema,describeFace){this.ctx=ctx;this.schema=schema;this.describeFace=describeFace}load(){const pending=Promise.withResolvers();this.pendingLoads.add(pending);const generation=++this.generation;this.read(generation).then(()=>{this.settleLoads(generation,load=>{load.resolve()})},error=>{this.settleLoads(generation,load=>{load.reject(error)})});return pending.promise}async read(generation){this.store.update(s=>{s.status=\`loading\`;s.error=null});const[registered,declared]=await Promise.all([this.ctx.remote.llm.listProviders(),this.ctx.remote.llm.listConfigurableProviders(),this.describeFace.ensure()]);if(generation!==this.generation)return;if(!registered.ok){this.failLoad(registered.error.message);return}if(!declared.ok){this.failLoad(declared.error.message);return}const mirrored=this.describeFace.getSnapshot();if(mirrored.view===void 0){if(mirrored.error===null)throw new Error(\`settings describe settled with neither a view nor an error\`);this.failLoad(mirrored.error);return}const providers=joinProviderDirectory(registered.value,declared.value);const writable=mirrored.view.writable;const views=mirrored.view.namespaces;const namespaces=new Map(views.map(view=>[view.ns,view]));const rows=providers.map(entry=>{const namespace=namespaces.get(entry.settingsNs);return{entry,configured:namespace!==void 0&&(entry.settingsPath.length===0||this.schema.getPath(namespace.value,entry.settingsPath)!==void 0),removable:false,${adapterField}apiKeyEnv:entry.provider===\`deepseek-account\`?void 0:apiKeyEnvOf(namespace,entry.settingsPath,this.schema),credential:void 0}});if(rows.some(row=>row.entry.provider===\`deepseek-account\`)){const catalog=await ${catalogExpr};for(const row of rows)if(row.entry.provider===\`deepseek-account\`)row.accountAvailable=catalog.ok&&catalog.value.groups.some(group=>group.id===\`deepseek-account\`&&group.models.length>0)}const refs=[...new Set(rows.filter(row=>row.entry.provider!==\`deepseek-account\`).flatMap(row=>row.apiKeyEnv===void 0?[deriveKeyRef(row.entry.provider),...row.entry.nativeAuth?.env??[]]:[row.apiKeyEnv]))];const credentials={};let credentialError=null;for(let index=0;index<refs.length;index+=64){const response=await this.ctx.remote.credentials.describe(refs.slice(index,index+64));if(response.ok)Object.assign(credentials,response.value);else{credentialError=response.error.message;break}}if(generation!==this.generation)return;this.store.update(s=>{s.status=\`ready\`;s.error=null;s.credentialError=credentialError;s.writable=writable;s.rows=rows.filter(row=>row.entry.provider!==\`deepseek-account\`||row.accountAvailable===true).map(row=>{if(row.entry.provider===\`deepseek-account\`)return row;const named=row.apiKeyEnv===void 0?void 0:credentials[row.apiKeyEnv];const derived=row.apiKeyEnv!==void 0?void 0:credentials[deriveKeyRef(row.entry.provider)];return{...row,...named===void 0?{}:{credential:named},...derived===void 0?{}:{derivedCredential:derived},...credentialError===null?{credentialChecks:Object.fromEntries((row.apiKeyEnv===void 0?row.entry.nativeAuth?.env??[]:[row.apiKeyEnv]).flatMap(ref=>{const info=credentials[ref];return info===void 0?[]:[[ref,info]]}))}:{}}});s.namespaces=namespaces})}settleLoads(generation,settle){if(generation!==this.generation)return;const pending=[...this.pendingLoads];this.pendingLoads.clear();for(const load of pending)settle(load)}failLoad(message){this.store.update(s=>{s.status=\`error\`;s.error=message})}};`
+  return `${card}\n${storeClass}`
+}
+
+function instantiateModelsStore(patchedCode, { listProviders, listConfigurableProviders, catalogFn, credentialsDescribe, describeFace } = {}) {
+  let state
+  const createSnapshotStore = (initial) => {
+    state = initial
+    return {
+      update(fn) {
+        const draft = { ...state }
+        fn(draft)
+        state = draft
+      },
+      getSnapshot() { return state },
+    }
+  }
+  const joinProviderDirectory = (registered, declared) => declared.map(d => ({ ...d, active: registered.includes(d.provider) }))
+  const apiKeyEnvOf = () => 'OPENAI_API_KEY'
+  const deriveKeyRef = (provider) => `${provider.toUpperCase()}_API_KEY`
+  const factory = new Function(
+    '_deepseek_ai_dsh_client_store',
+    'joinProviderDirectory',
+    'apiKeyEnvOf',
+    'deriveKeyRef',
+    'react_jsx_runtime',
+    `${patchedCode}\nreturn ModelsSettingsStore;`
+  )
+  const ModelsSettingsStore = factory(
+    { createSnapshotStore },
+    joinProviderDirectory,
+    apiKeyEnvOf,
+    deriveKeyRef,
+    { jsx: () => null, jsxs: () => null },
+  )
+  const defaultDeclared = [
+    { provider: 'deepseek-account', settingsNs: 'llm-deepseek', settingsPath: [] },
+    { provider: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'] },
+  ]
+  const ctx = {
+    remote: {
+      llm: {
+        listProviders: listProviders || (async () => ({ ok: true, value: ['deepseek-account', 'openai'] })),
+        listConfigurableProviders: listConfigurableProviders || (async () => ({ ok: true, value: defaultDeclared })),
+      },
+      session: {
+        modelCatalog: catalogFn,
+      },
+      models: {
+        catalog: catalogFn,
+      },
+      credentials: {
+        describe: credentialsDescribe || (async (refs) => ({
+          ok: true,
+          value: Object.fromEntries(refs.map(ref => [ref, { configured: true }])),
+        })),
+      },
+    },
+  }
+  const schema = {
+    getPath: (obj, parts) => parts.reduce((acc, k) => acc?.[k], obj),
+    hasPath: () => false,
+  }
+  const face = describeFace || {
+    ensure: async () => {},
+    getSnapshot: () => ({
+      view: {
+        writable: true,
+        namespaces: [
+          { ns: 'llm-deepseek', value: {}, user: {}, base: {} },
+          { ns: 'llm-pi-ai', value: { providers: { openai: { baseURL: 'https://api.openai.com/v1' } } }, user: {}, base: {} },
+        ],
+      },
+      error: null,
+    }),
+  }
+  const instance = new ModelsSettingsStore(ctx, schema, face)
+  return { instance, getState: () => state }
+}
+
+for (const version of ['0.2.2', '0.3.0']) {
+  test(`ModelsSettingsStore.read() patch (${version}): idempotent, normal load, catalog error isolation, catalog timeout, and outer try/catch`, async () => {
+    const raw = buildModelsStoreBundle(version)
+    const applied = patchSettingsModelsSource(raw)
+    assert.equal(applied.status, 'applied')
+    assert.equal(patchSettingsModelsSource(applied.text).status, 'patched')
+
+    // Altered ModelsSettingsStore.read() fails closed as unmatched.
+    const brokenStore = raw.replace('s.namespaces=namespaces', 's.ns=namespaces')
+    assert.equal(patchSettingsModelsSource(brokenStore).status, 'unmatched')
+
+    // 1. Normal scenario: catalog succeeds -> both deepseek-account and openai are ready.
+    {
+      const { instance, getState } = instantiateModelsStore(applied.text, {
+        catalogFn: async () => ({
+          ok: true,
+          value: { groups: [{ id: 'deepseek-account', models: [{ id: 'deepseek-chat' }] }] },
+        }),
+      })
+      await instance.load()
+      const st = getState()
+      assert.equal(st.status, 'ready')
+      assert.equal(st.error, null)
+      assert.deepEqual(st.rows.map(r => r.entry.provider), ['deepseek-account', 'openai'])
+      assert.equal(st.rows[0].accountAvailable, true)
+      assert.equal(st.rows[1].credential?.configured, true)
+    }
+
+    // 2. modelCatalog throws/rejects: degrades gracefully, openai still renders with status: 'ready'.
+    for (const catalogFn of [
+      async () => { throw new Error('provider listModels failed') },
+      () => { throw new Error('sync catalog failure') },
+    ]) {
+      const { instance, getState } = instantiateModelsStore(applied.text, { catalogFn })
+      await instance.load()
+      const st = getState()
+      assert.equal(st.status, 'ready')
+      assert.equal(st.error, null)
+      assert.deepEqual(st.rows.map(r => r.entry.provider), ['openai'])
+      assert.equal(st.rows[0].credential?.configured, true)
+    }
+
+    // 3. modelCatalog hangs/times out: isolates timeout, openai still renders with status: 'ready'.
+    globalThis[Symbol.for('dsh.modelsCatalogTimeoutMs')] = 30
+    try {
+      let rejectLater
+      const { instance, getState } = instantiateModelsStore(applied.text, {
+        catalogFn: () => new Promise((_, reject) => { rejectLater = reject }),
+      })
+      const started = Date.now()
+      await instance.load()
+      const elapsed = Date.now() - started
+      assert.ok(elapsed < 1000, `expected prompt timeout fallback, took ${elapsed}ms`)
+      const st = getState()
+      assert.equal(st.status, 'ready')
+      assert.equal(st.error, null)
+      assert.deepEqual(st.rows.map(r => r.entry.provider), ['openai'])
+      assert.equal(st.rows[0].credential?.configured, true)
+      // Late rejection after timeout must not cause an unhandled rejection.
+      rejectLater(new Error('late failure after timeout'))
+      await new Promise(resolve => setTimeout(resolve, 10))
+    } finally {
+      delete globalThis[Symbol.for('dsh.modelsCatalogTimeoutMs')]
+    }
+
+    // 4. Outer try/catch: unexpected throw in listProviders transitions to status: 'error' instead of staying in 'loading'.
+    {
+      const { instance, getState } = instantiateModelsStore(applied.text, {
+        listProviders: async () => { throw new Error('rpc disconnected') },
+        catalogFn: async () => ({ ok: true, value: { groups: [] } }),
+      })
+      await instance.load()
+      const st = getState()
+      assert.equal(st.status, 'error')
+      assert.equal(st.error, 'rpc disconnected')
+    }
+  })
+}

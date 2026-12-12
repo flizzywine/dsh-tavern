@@ -51,6 +51,34 @@ test('unchanged concurrent polls share one ComfyUI queue read and leave history 
   assert.equal((await stat(disk)).mtimeMs, before.mtimeMs)
 })
 
+test('reload interrupts a pending ComfyUI read and resumes the saved ID without a new submission', { timeout: 20000 }, async t => {
+  const id = ids[0]
+  const job = { id, state: 'pending', backend: 'comfyui', comfyEndpoint: endpoint, comfyId: id,
+    requestStarted: true, submissionTracked: true, outputNode: '5', createdAt: 1 }
+  const fixture = await imagePluginFixture(t, { config: settings, files: { 'jobs-store.json': { [id]: job } } })
+  const runtime = await fixture.start()
+  let started
+  const reading = new Promise(resolve => { started = resolve })
+  const calls = []
+  globalThis.fetch = async (input, { signal }) => {
+    const path = new URL(input).pathname
+    calls.push(path)
+    if (calls.length === 1) {
+      started()
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+    }
+    if (path === '/view') return new Response(IMAGE_PNG, { headers: { 'content-type': 'image/png' } })
+    return imageJson({ [id]: { status: { completed: true }, outputs: { 5: { images: [{ filename: 'out.png' }] } } } })
+  }
+  const first = runtime.request('jobs?id=' + id)
+  await reading
+  await runtime.close()
+  assert.equal((await first).body.job.state, 'pending')
+  const restarted = await fixture.start()
+  assert.equal((await restarted.request('jobs?id=' + id)).body.job.state, 'done')
+  assert.deepEqual(calls, ['/history/' + id, '/history/' + id, '/view'])
+})
+
 test('a ComfyUI retry after a black output persists the new ID before submitting', { timeout: 15000 }, async t => {
   const require = createRequire(new URL('package.json', IMAGE_PLUGIN_SOURCE))
   const png = require('./lib/vendor/pngjs/lib/png-sync.js')

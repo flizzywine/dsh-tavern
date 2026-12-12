@@ -45,6 +45,66 @@ test('settings progress polling skips hidden pages, prevents overlap, preserves 
   assert.deepEqual(errors, [])
 })
 
+test('startup reads only display settings and the embedded panel does not probe ComfyUI', async t => {
+  const fixture = await imagePluginFixture(t, { config: {
+    imageBackend: 'comfyui', imageDisplayWidth: 650, imageDisplayWrap: true, imageDisplayActions: false,
+    comfyAuthMode: 'bearer', comfyAuthToken: 'TEST_TOKEN',
+  } })
+  const calls = []
+  globalThis.fetch = async input => {
+    calls.push(new URL(input).pathname)
+    return Response.json({ system: { comfyui_version: 'fixture' } })
+  }
+  const runtime = await fixture.start()
+  const display = await runtime.request('state?view=display')
+  const panel = await runtime.request('state?view=panel')
+  assert.deepEqual(calls, [])
+  assert.equal(panel.body.config.comfyHasAuthToken, true)
+  assert.ok(panel.body.definitions && panel.body.worldbookFormat)
+  for (const key of ['jobs', 'worldbookBooks', 'clientReports']) assert.equal(Object.hasOwn(panel.body, key), false)
+  assert.deepEqual(Object.keys(display.body).sort(), ['config', 'ok'])
+  assert.equal(display.body.config.imageDisplayWidth, 650)
+  assert.equal(display.body.config.imageDisplayWrap, true)
+  assert.equal(display.body.config.imageDisplayActions, false)
+  for (const [key, value] of Object.entries(display.body.config)) {
+    assert.match(key, /^image(?:Enabled$|Display)/)
+    assert.equal(value, panel.body.config[key])
+  }
+  assert.ok(display.bytes.length < 1000)
+  const updated = await runtime.request('config', { view: 'display', config: { imageDisplayWidth: 810 } })
+  assert.equal(updated.body.state.config.imageDisplayWidth, 810)
+  assert.ok(updated.bytes.length < 1000)
+  const full = await runtime.request('state')
+  assert.equal(full.body.comfy.version, 'fixture')
+  assert.ok(full.body.jobs && full.body.worldbookBooks && full.body.clientReports)
+  assert.deepEqual(calls, ['/system_stats'])
+})
+
+test('concurrent settings edits merge, stale prompt revisions conflict and rejected patches stay isolated', async t => {
+  const fixture = await imagePluginFixture(t)
+  const runtime = await fixture.start()
+  const { promptRevision } = (await runtime.request('state')).body.config
+  const update = config => runtime.request('config', { config })
+  const entries = n => [{ id: 'entry', title: '标题', content: '修改' + n }]
+  const [first, second, width] = await Promise.all([
+    update({ promptRevision, promptEntries: entries(1) }),
+    update({ promptRevision, promptEntries: entries(2) }),
+    update({ imageDisplayWidth: 720 }),
+  ])
+  assert.deepEqual([first.status, second.status].sort(), [200, 409])
+  const winner = first.status === 200 ? first : second
+  assert.notEqual(winner.body.state.config.promptRevision, promptRevision)
+  assert.equal(width.status, 200)
+  assert.equal((await update({ imageBackend: 'comfyui', generationMode: 'invalid' })).status, 400)
+  const current = (await runtime.request('state')).body.config
+  const saved = await fixture.read('config.json')
+  for (const config of [current, saved]) {
+    assert.equal(config.imageBackend, 'custom')
+    assert.equal(config.imageDisplayWidth, 720)
+    assert.deepEqual(config.promptEntries, winner.body.state.config.promptEntries)
+  }
+})
+
 test('progress polling omits libraries and diagnostics, and follows task completion without calling image APIs', async t => {
   let release, started
   const ready = new Promise(resolve => { started = resolve })

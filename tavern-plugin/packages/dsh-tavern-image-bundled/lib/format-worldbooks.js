@@ -402,8 +402,12 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
         // Snapshot data cannot escape the reserved backup directory.
         if (![BOOKS[key].file, BOOKS[key].seed].includes(source.file) || typeof source.text !== 'string') throw new Error('世界书迁移快照来源无效')
         const target = join(backupFolder, source.file)
-        await publish(target, source.text)
-        if (await readText(target) !== source.text) throw new Error('世界书迁移备份与快照不一致：' + source.file)
+        let backup = await readText(target)
+        if (backup === null) {
+          await publish(target, source.text)
+          backup = await readText(target)
+        }
+        if (backup !== source.text) throw new Error('世界书迁移备份与快照不一致：' + source.file)
       }
     }
     const structured = structuredWorldbookDefaults()
@@ -411,11 +415,17 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     const created = []
     for (const mode of FORMAT_WORLDBOOK_MODES) {
       for (const key of FORMAT_WORLDBOOK_GROUPS) {
+        // Existing books need no seed write. publish still handles a concurrent creator.
+        const file = fileFor(mode, key)
+        if (io.stat) {
+          try { await io.stat(file); continue }
+          catch (error) { if (error.code !== 'ENOENT') throw error }
+        }
         const source = snapshot.sources[key]
         let document = source.document
         if (mode === 'structured') document = structured[key]
         if (mode === 'natural' && (source.file === null || fingerprint(document) === LEGACY_NATURAL_DEFAULTS[key])) document = natural[key]
-        if (await publish(fileFor(mode, key), json(document))) created.push({ mode, key })
+        if (await publish(file, json(document))) created.push({ mode, key })
       }
     }
     const upgrades = []
@@ -496,14 +506,30 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     try { return await operation }
     finally { if (writes.get(file) === operation) writes.delete(file) }
   }
-  async function listBooks(mode) {
+  async function readBookSet(mode) {
     assertMode(mode)
-    return Promise.all(FORMAT_WORLDBOOK_GROUPS.map(async key => {
-      const book = await readBook(mode, key)
+    const pairs = await Promise.all(FORMAT_WORLDBOOK_GROUPS.map(async key => [key, await readBook(mode, key)]))
+    return Object.fromEntries(pairs)
+  }
+  function describeBooks(mode, documents) {
+    return FORMAT_WORLDBOOK_GROUPS.map(key => {
+      const book = documents[key]
       const entries = book.entries.map((entry, index) => ({ ...entry, index, length: entry.content.length }))
       return { format: mode, key, file: 'format-worldbooks/' + mode + '/' + BOOKS[key].file, label: BOOKS[key].label,
         name: book.name, count: entries.length, enabled: entries.filter(entry => entry.enabled !== false).length, entries }
-    }))
+    })
+  }
+  async function listBooks(mode) {
+    return describeBooks(mode, await readBookSet(mode))
+  }
+  async function readWithIndex(mode, key) {
+    if (!key) {
+      const worldbook = await readFormat(mode)
+      return { worldbook, books: worldbook.books }
+    }
+    assertGroup(key)
+    const documents = await readBookSet(mode)
+    return { worldbook: documents[key], books: describeBooks(mode, documents) }
   }
   async function readFormat(mode) {
     const books = await listBooks(mode)
@@ -546,6 +572,6 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
       if (await writeLibraryBook(id, raw, { create: true })) return id
     }
   }
-  return { ensure, readBook, writeBook, readFormat, listBooks, getUpgradeStatus, applyDefaultUpgrade,
+  return { ensure, readBook, readBookSet, writeBook, readFormat, readWithIndex, listBooks, getUpgradeStatus, applyDefaultUpgrade,
     readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook }
 }

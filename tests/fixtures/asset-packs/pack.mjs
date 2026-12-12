@@ -1,3 +1,4 @@
+// current reading dictionary fixtures.
 // widgets declare content rectangles; the host owns presentation state.
 // Synthetic, in-memory pack: no real media, models, profiles or network inputs.
 import { deflateSync } from 'node:zlib'

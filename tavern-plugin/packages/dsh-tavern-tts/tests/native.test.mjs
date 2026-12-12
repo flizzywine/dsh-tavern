@@ -44,11 +44,20 @@ test('runtime Connection authentication delegates to browser auth and origin/hos
   const proto=HostConnectionService.prototype
   let allowed=false
   const ctx=new Context();t.after(()=>ctx.fiber.dispose())
-  const connection=new HostConnectionService(ctx,[],{isAuthenticated:() => allowed,authenticateApi:()=>undefined})
+  if (typeof proto.requestRejection === 'function') {
+    const connection=new HostConnectionService(ctx,[],{isAuthenticated:() => allowed,authenticateApi:()=>undefined})
+    const request={headers:{host:'localhost:123',origin:'http://localhost:123','sec-fetch-site':'same-origin'}}
+    assert.equal(proto.requestRejection.call(connection,request),401)
+    allowed=true;assert.equal(proto.requestRejection.call(connection,request),undefined)
+    assert.equal(proto.requestRejection.call(connection,{headers:{...request.headers,origin:'https://evil.test'}}),403)
+    return
+  }
+  ctx.provide('connection.authentication',{authenticate:()=>allowed?{peer:{principal:{kind:'owner'}}}:{rejection:401}})
+  const connection=new HostConnectionService(ctx,[])
   const request={headers:{host:'localhost:123',origin:'http://localhost:123','sec-fetch-site':'same-origin'}}
-  assert.equal(proto.requestRejection.call(connection,request),401)
-  allowed=true;assert.equal(proto.requestRejection.call(connection,request),undefined)
-  assert.equal(proto.requestRejection.call(connection,{headers:{...request.headers,origin:'https://evil.test'}}),403)
+  assert.equal(connection.admit(request).rejection,401)
+  allowed=true;assert.equal(connection.admit(request).rejection,undefined)
+  assert.equal(connection.admit({headers:{...request.headers,origin:'https://evil.test'}}).rejection,403)
 })
 
 test('native enabled setting withdraws and restores service; management and live stream remain available',async t => {

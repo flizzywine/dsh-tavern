@@ -7,9 +7,9 @@ import { browserReactScript } from './fixtures/browser-react.mjs'
 async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = false, current = '', backfillPreviews = () => ({}) }) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const page = await browser.newPage()
+  const page = await browser.newPage({ locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
-  const errors = [], deleteCalls = []
+  const errors = [], deleteCalls = [], favoriteCalls = []
   let finishDeletion = null
   async function releaseDeletion() {
     while (!finishDeletion) await new Promise(resolve => setTimeout(resolve, 20))
@@ -32,6 +32,18 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       const previews = backfillPreviews(route.request().postDataJSON().chatIds)
       updatePreviews(previews)
       return route.fulfill({ json: { ok: true, previews } })
+    }
+    if (method === 'setConversationFavorite') {
+      const { _sessionPatchPage, ...args } = route.request().postDataJSON()
+      favoriteCalls.push(args)
+      history = history.map(item => {
+        if (item.sessionId !== args.sessionId) return item
+        const next = { ...item }
+        if (args.favorite) next.favorite = true
+        else delete next.favorite
+        return next
+      })
+      return route.fulfill({ json: { ok: true, favorite: Boolean(args.favorite) } })
     }
     if (method === 'prepareDeleteChats' || method === 'deleteChats') {
       const { _sessionPatchPage, ...args } = route.request().postDataJSON()
@@ -85,7 +97,7 @@ async function mountSidebar(t, { initialHistory, archived, recentReplyFirst = fa
       renderSlot: () => null,
     }))
   }, { archived, current })
-  return { page, errors, deleteCalls, releaseDeletion, updatePreviews }
+  return { page, errors, deleteCalls, favoriteCalls, releaseDeletion, updatePreviews }
 }
 
 async function chooseHistoryStatus(page, manager, status) {
@@ -149,7 +161,7 @@ test('侧栏归档可恢复，点击管理直接打开宽屏页批量删除', as
 
   await archivedCard.getByRole('button', { name: '对话操作：旧归档' }).click()
   const actions = page.getByRole('menu', { name: '对话操作：旧归档' })
-  assert.deepEqual(await actions.getByRole('menuitem').allTextContents(), ['打开', '重命名', '恢复', '彻底删除'])
+  assert.deepEqual(await actions.getByRole('menuitem').allTextContents(), ['打开', '重命名', '收藏', '恢复', '彻底删除'])
   await page.keyboard.press('Escape')
   await actions.waitFor({ state: 'detached' })
   assert.equal(await manager.isVisible(), true)
@@ -469,5 +481,101 @@ test('旧预览补齐真实楼号，左栏和宽屏页只显示最新正文', as
   await row.getByText('第十二楼正文').waitFor()
   await row.getByText('12 楼', { exact: true }).waitFor()
   assert.deepEqual(backfillCalls, ['chat-long'])
+  assert.deepEqual(errors, [])
+})
+
+test('对话管理支持收藏、取消收藏、收藏分组与归档联动', async t => {
+  const story = (sessionId, cardName, title, createdAt, updatedAt, extra = {}) => ({
+    sessionId, chatId: 'chat-' + sessionId, mode: 'story', cardName, cardPath: cardName + '.png',
+    title, createdAt, updatedAt, preview: { replyText: title + ' 正文', turnCount: 1, messageCount: 2 }, ...extra,
+  })
+  const { page, errors, favoriteCalls } = await mountSidebar(t, {
+    current: 'a1',
+    archived: [],
+    initialHistory: [
+      story('a1', '甲卡', '甲一', 300, 300),
+      story('b1', '乙卡', '乙一', 200, 400, { favorite: true }),
+      story('a2', '甲卡', '甲二', 100, 100),
+      { ...story('wb1', '工作台卡', '工作台对话', 150, 150), mode: 'card' },
+    ],
+  })
+  const manage = page.locator('.dsh-tavern-history-heading').getByRole('button', { name: '管理', exact: true })
+  const manager = page.getByRole('dialog', { name: '会话管理' })
+  const groups = manager.locator('.dsh-tavern-history-manager-group')
+  const groupNames = () => groups.evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
+  const row = title => manager.locator('.dsh-tavern-history-manager-row').filter({ hasText: title })
+
+  await manage.click()
+  await manager.waitFor()
+
+  // 初始：已收藏的「乙一」置顶在「收藏」分组，未收藏的按人物卡分组展示，且乙卡不再重复出现
+  assert.deepEqual(await groupNames(), ['收藏', '甲卡'])
+  const favGroup = manager.getByRole('region', { name: '收藏', exact: true })
+  await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
+  assert.equal(await favGroup.locator('.dsh-tavern-history-manager-card').textContent(), '乙卡')
+  assert.equal(await favGroup.locator('.dsh-tavern-history-manager-favorite').count(), 1)
+
+  // 未收藏项的菜单包含「收藏」，当前正在打开的会话「甲一」收藏后移入「收藏」分组
+  await row('甲一').getByRole('button', { name: '对话操作：甲一' }).click()
+  const activeMenu = page.getByRole('menu', { name: '对话操作：甲一' })
+  assert.deepEqual(await activeMenu.getByRole('menuitem').allTextContents(), ['打开', '重命名', '收藏', '归档', '彻底删除'])
+  await activeMenu.getByRole('menuitem', { name: '收藏', exact: true }).click()
+  await favGroup.getByRole('button', { name: '收藏 2', exact: true }).waitFor()
+  assert.deepEqual(await favGroup.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲一', '乙一'])
+  assert.equal(await row('甲一').evaluate(el => el.classList.contains('current')), true)
+
+  // 收藏分组支持折叠与展开
+  await favGroup.getByRole('button', { name: '收藏 2', exact: true }).click()
+  assert.equal(await favGroup.getByRole('button', { name: '收藏 2', exact: true }).getAttribute('aria-expanded'), 'false')
+  assert.deepEqual(await manager.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲二'])
+  await favGroup.getByRole('button', { name: '收藏 2', exact: true }).click()
+  assert.equal(await favGroup.getByRole('button', { name: '收藏 2', exact: true }).getAttribute('aria-expanded'), 'true')
+
+  // 「已收藏」状态筛选仅显示收藏分组且默认展开
+  await chooseHistoryStatus(page, manager, '已收藏')
+  assert.deepEqual(await groupNames(), ['收藏'])
+  assert.deepEqual(await manager.locator('.dsh-tavern-history-manager-title').allTextContents(), ['甲一', '乙一'])
+
+  // 切回「全部状态」并归档已收藏的「乙一」：归档后移入「已归档」，保留收藏标记；恢复后回到「收藏」分组
+  await chooseHistoryStatus(page, manager, '全部状态')
+  await chooseManagerAction(page, row('乙一'), '归档')
+  await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
+  await chooseHistoryStatus(page, manager, '已归档')
+  assert.deepEqual(await groupNames(), ['已归档'])
+  assert.equal(await row('乙一').locator('.dsh-tavern-history-manager-favorite').count(), 1)
+  await row('乙一').getByRole('button', { name: '对话操作：乙一' }).click()
+  const archivedFavMenu = page.getByRole('menu', { name: '对话操作：乙一' })
+  assert.deepEqual(await archivedFavMenu.getByRole('menuitem').allTextContents(), ['打开', '重命名', '取消收藏', '恢复', '彻底删除'])
+  await archivedFavMenu.getByRole('menuitem', { name: '恢复', exact: true }).click()
+  await chooseHistoryStatus(page, manager, '全部状态')
+  await favGroup.getByRole('button', { name: '收藏 2', exact: true }).waitFor()
+
+  // 取消收藏两条后，「收藏」分组自动隐藏，会话回到各自人物卡分组
+  await chooseManagerAction(page, row('甲一'), '取消收藏')
+  await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
+  await chooseManagerAction(page, row('乙一'), '取消收藏')
+  await favGroup.waitFor({ state: 'detached' })
+  assert.deepEqual(await groupNames(), ['乙卡', '甲卡'])
+
+  // 卡片模式下也支持收藏与收藏分组
+  await manager.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByRole('button', { name: '卡片', exact: true }).click()
+  await manage.click()
+  await manager.waitFor()
+  assert.deepEqual(await groupNames(), [])
+  await chooseManagerAction(page, row('工作台对话'), '收藏')
+  await favGroup.getByRole('button', { name: '收藏 1', exact: true }).waitFor()
+  assert.deepEqual(await groupNames(), ['收藏'])
+  await chooseManagerAction(page, row('工作台对话'), '取消收藏')
+  await favGroup.waitFor({ state: 'detached' })
+  assert.deepEqual(await groupNames(), [])
+
+  assert.deepEqual(favoriteCalls, [
+    { sessionId: 'a1', favorite: true },
+    { sessionId: 'a1', favorite: false },
+    { sessionId: 'b1', favorite: false },
+    { sessionId: 'wb1', favorite: true },
+    { sessionId: 'wb1', favorite: false },
+  ])
   assert.deepEqual(errors, [])
 })

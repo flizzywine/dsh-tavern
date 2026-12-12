@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, escapeNonAsciiToLatin1, lowMemoryNodeArgs, lowMemoryProcessEnv, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from '../bin/runtime-startup-optimization.mjs'
+import { RUNTIME_MINIFY_PROTECTED_PACKAGES, buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, escapeNonAsciiToLatin1, lowMemoryNodeArgs, lowMemoryProcessEnv, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from '../bin/runtime-startup-optimization.mjs'
 
 test('deduplicateRuntimePackages links identical nested copies and stays idempotent', () => {
   const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-dedupe-'))
@@ -215,7 +215,9 @@ test('patchSessionProjectionCacheLazy patches DomainFacility.open idempotently',
       '}',
     ].join('\n'))
     assert.equal(patchSessionProjectionCacheLazy({ runtimeNodeModules: nm }), true)
-    assert.match(readFileSync(file, 'utf8'), /dsh-tavern-lazy-projcache-v1/)
+    const patchedProj = readFileSync(file, 'utf8')
+    assert.match(patchedProj, /dsh-tavern-lazy-projcache-v1/)
+    assert.match(patchedProj, /__dshTavernLazyPerRecordMap:\s*true/)
     assert.equal(patchSessionProjectionCacheLazy({ runtimeNodeModules: nm }), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
@@ -280,10 +282,14 @@ test('escapeNonAsciiToLatin1 converts non-ASCII regex literals to pure ASCII esc
   assert.equal(eval(escaped), true)
 })
 
-test('buildTavernServerBundle produces pure ASCII cached bundle and reuses cache on second call', async () => {
+test('buildTavernServerBundle produces pure ASCII cached bundle and reuses cache on second call', async t => {
+  const esbuildPath = path.resolve('node_modules', 'esbuild', 'lib', 'main.js')
+  if (!existsSync(esbuildPath)) {
+    t.skip('esbuild not installed in pure-node checkout')
+    return
+  }
   const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-bundle-'))
   try {
-    const esbuildPath = path.resolve('node_modules', 'esbuild', 'lib', 'main.js')
     const pluginDir = path.join(root, 'plugin')
     const cacheDir = path.join(root, 'cache')
     mkdirSync(path.join(pluginDir, 'lib'), { recursive: true })
@@ -298,6 +304,72 @@ test('buildTavernServerBundle produces pure ASCII cached bundle and reuses cache
     assert.match(loaded.metaUrl, /helper\.js$/)
     const second = await buildTavernServerBundle({ tavernPluginDir: pluginDir, cacheDir, esbuildModulePath: esbuildPath })
     assert.equal(second, first)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('RUNTIME_MINIFY_PROTECTED_PACKAGES protects 0.2.3+/0.3.0+ split session and anchor-patched packages', () => {
+  for (const pkg of [
+    'dsh-session-store',
+    'dsh-session-data',
+    'dsh-session-data-persisted',
+    'dsh-llm-deepseek',
+    'dsh-client-ui-theme',
+  ]) {
+    assert.equal(RUNTIME_MINIFY_PROTECTED_PACKAGES.has(pkg), true, `${pkg} must be protected from minification`)
+  }
+})
+
+test('patchClientModulesOnDemand supports DSH 0.3.0-alpha.1 rebuilt() layout and patchToolCordisLazyCatalog skips cleanly when providers.js is removed', () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-cm-030-'))
+  try {
+    const nm = path.join(root, 'node_modules')
+    const file = path.join(nm, '@deepseek-ai', 'dsh-client-modules', 'lib', 'index.js')
+    mkdirSync(path.dirname(file), { recursive: true })
+    writeFileSync(file, [
+      'function prepareSource(resource) {',
+      '\tlet source = resource.bundle.toString("utf8");',
+      '\treturn { source };',
+      '}',
+      'function lazyBody(produce) {',
+      '\tlet result;',
+      '\treturn () => {',
+      '\t\tresult ??= Promise.resolve().then(produce).catch((error) => {',
+      '\t\t\tresult = void 0;',
+      '\t\t\tthrow error;',
+      '\t\t});',
+      '\t\treturn result;',
+      '\t};',
+      '}',
+      'class C {',
+      '\trebuilt(id) {',
+      '\t\tconst bundle = readFileSync(record.meta.clientPath);',
+      '\t\trecord.baseline = baseline;',
+      '\t\trecord.entry = {',
+      '\t\t\t...record.entry,',
+      '\t\t\trev,',
+      '\t\t\turl: comboReference([id], rev)',
+      '\t\t};',
+      '\t\trecord.bundle = bundle;',
+      '\t}',
+      '\treconcilePackage() {',
+      '\t\tthis.table.set(packageName, {',
+      '\t\t\tbundle: this.readClientBundle(packageName, clientPath, () => readFileSync(clientPath)),',
+      '\t\t});',
+      '\t}',
+      '}',
+    ].join('\n'))
+    assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), true)
+    const content = readFileSync(file, 'utf8')
+    assert.match(content, /dsh-tavern-client-modules-ondemand-v1/)
+    assert.match(content, /record\.bundle = null;/)
+    assert.match(content, /bundle: null,/)
+    assert.equal(patchClientModulesOnDemand({ runtimeNodeModules: nm }), false)
+
+    // DSH 0.2.3-alpha.2+ / 0.3.0-alpha.1 removed lib/types/providers.js from dsh-tool-cordis.
+    mkdirSync(path.join(nm, '@deepseek-ai', 'dsh-tool-cordis', 'lib'), { recursive: true })
+    assert.equal(patchToolCordisLazyCatalog({ runtimeNodeModules: nm }), false)
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

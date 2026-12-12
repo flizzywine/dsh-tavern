@@ -1,3 +1,4 @@
+import { loadBootSessionClass, resolveSessionPluginEntries } from './dsh-session-boot.mjs'
 import { createChatHistoryImportService } from '../../tavern-plugin/lib/domain/chat-history-import-service.js'
 import { createImportContextPreparation } from '../../tavern-plugin/lib/domain/import-context-preparation.js'
 import { sessionEvents, appendSessionEvent } from '../../tavern-plugin/lib/domain/session-events.js'
@@ -5,6 +6,7 @@ import { projectRuntimePresetRequest } from '../../tavern-plugin/lib/domain/runt
 // Production initialization, Chat journal and installed DSH Session/Agent loop.
 // All files are temporary and the text model is scripted; no paid requests.
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -20,17 +22,116 @@ import { createSessionStablePrefixStorage, ensureSessionStablePrefix, sessionSta
 import { markTavernSectionsLiteral } from '../../tavern-plugin/lib/domain/literal-sections.js'
 import { createStoryTimeline } from '../../tavern-plugin/lib/domain/story-timeline.js'
 
+async function resolveNativeToolEntries(bootUrl) {
+  for (const name of ['dsh-tool-registry-native', 'dsh-tool-executor-native']) {
+    const url = new URL('../../' + name + '/lib/index.js', bootUrl)
+    if (await import(url).then(() => true, () => false)) return [{ id: name, url: url.href }]
+  }
+  for (const anchor of [bootUrl, new URL('../../dsh-base/lib/index.js', bootUrl)]) {
+    try {
+      const req = createRequire(anchor)
+      for (const pkg of ['@deepseek-ai/dsh-tool-registry-native', '@deepseek-ai/dsh-tool-executor-native']) {
+        try { return [{ id: pkg.slice('@deepseek-ai/'.length), url: pathToFileURL(req.resolve(pkg)).href }] } catch {}
+      }
+    } catch {}
+  }
+  return []
+}
+
+function effectiveSystemText(messages) {
+  const systemMessages = messages.filter(message => message.role === 'system')
+  if (systemMessages.length <= 1) {
+    return systemMessages.flatMap(message => message.content).map(block => block.text || '').join('\n\n')
+  }
+  const hasStructuredSections = systemMessages.every(message =>
+    message.source?.kind === 'system-prompt' && Array.isArray(message.source.sections))
+  if (!hasStructuredSections) {
+    return systemMessages.flatMap(message => message.content).map(block => block.text || '').join('\n\n')
+  }
+  const active = new Map()
+  for (const message of systemMessages) {
+    const source = message.source
+    if (source.reset) active.clear()
+    for (const section of source.sections) {
+      if (!section?.name) continue
+      if (section.state === 'retired') {
+        active.delete(section.name)
+        continue
+      }
+      const text = typeof section.contentIndex === 'number'
+        ? String(message.content?.[section.contentIndex]?.text ?? '')
+        : String(section.text ?? '')
+      if (text.length > 0) active.set(section.name, { name: section.name, order: section.order, text })
+      else active.delete(section.name)
+    }
+  }
+  return [...active.values()]
+    .sort((a, b) => ((Number.isFinite(a.order) && Number.isFinite(b.order) ? a.order - b.order : 0)
+      || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)))
+    .map(section => section.text)
+    .join('\n\n')
+}
+
+function withWithdrawnCommittedTavernSections(assembly, session) {
+  let indexed = false
+  const committed = new Map()
+  for (const event of sessionEvents(session)) {
+    if (event?.type === 'compaction/summary') {
+      if (indexed) committed.clear()
+      continue
+    }
+    if (event?.type !== 'system/message') continue
+    const message = event.data?.message
+    const source = message?.source
+    const sections = source?.sections
+    if (sections === undefined) {
+      if (indexed) committed.clear()
+      continue
+    }
+    if (!Array.isArray(sections)) continue
+    const messageIndexed = sections.some(section =>
+      typeof section?.contentIndex === 'number'
+      || Array.isArray(section?.noticeIndex)
+      || section?.state === 'active'
+      || section?.state === 'retired')
+    if (source.reset && indexed) committed.clear()
+    if (!messageIndexed) continue
+    indexed = true
+    if (source.reset) committed.clear()
+    for (const section of sections) {
+      if (!section?.name) continue
+      if (section.state === 'retired') committed.delete(section.name)
+      else if (Number.isInteger(section.contentIndex)) {
+        const text = String(message.content?.[section.contentIndex]?.text ?? '')
+        if (text.length > 0) committed.set(section.name, { name: section.name, order: section.order })
+        else committed.delete(section.name)
+      }
+    }
+  }
+  if (!indexed || committed.size === 0) return assembly
+  const present = new Set((assembly.sections || []).map(section => section?.name))
+  const withdrawn = []
+  for (const [name, meta] of committed) {
+    if (!(name.startsWith('tavern:') || name.startsWith('tavern-plugin:')) || present.has(name)) continue
+    withdrawn.push({ name, order: meta.order, text: '', interpolate: false })
+  }
+  return withdrawn.length ? { ...assembly, sections: [...assembly.sections, ...withdrawn] } : assembly
+}
+
 export async function createInitializationNative(bootPath, { preset, contextWindow = 2000, modelStream, cardOverrides, userPreferenceProfile, settings = {}, assembleStablePrefix = true, nativeTools = true, workbenchTaskForChat } = {}) {
   const bootUrl = pathToFileURL(bootPath)
   const { boot } = await import(bootUrl.href)
   const { LlmAdapter } = await import(new URL('../../dsh-llm/lib/index.js', bootUrl))
-  const { Session } = await import(new URL('../../dsh-session/lib/index.js', bootUrl))
+  const Session = await loadBootSessionClass(bootUrl)
   const root = await mkdtemp(join(tmpdir(), 'tavern-initialization-native-'))
   const config = join(root, 'host.yml')
-  const toolExecutor = !nativeTools ? [] : await import(new URL('../../dsh-tool-registry-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-registry-native'], () =>
-    import(new URL('../../dsh-tool-executor-native/lib/index.js', bootUrl)).then(() => ['dsh-tool-executor-native'], () => []))
-  const packages = ['dsh-system-prompt', 'dsh-tools', ...toolExecutor, 'dsh-agent', 'dsh-llm', 'dsh-session', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
-  await writeFile(config, packages.map(name => '- id: ' + name + '\n  name: ' + new URL('../../' + name + '/lib/index.js', bootUrl).href + '\n').join(''))
+  const toolRuntime = !nativeTools ? [] : await resolveNativeToolEntries(bootUrl)
+  const sessionEntries = await resolveSessionPluginEntries(bootUrl)
+  const entries = ['dsh-system-prompt', 'dsh-tools', 'dsh-agent', 'dsh-llm', 'dsh-session-projection', 'dsh-token-meter', 'dsh-commands', 'dsh-agent-loop']
+    .map(name => ({ id: name, url: new URL('../../' + name + '/lib/index.js', bootUrl).href }))
+  entries.splice(4, 0, ...sessionEntries)
+  entries.splice(2, 0, ...toolRuntime)
+  await writeFile(config, entries.map(({ id, url }) => '- id: ' + id + '\n  name: ' + url + '\n').join(''))
   const ctx = await boot('initialization-native-test', config)
   if (preset) {
     const projected = new WeakSet()
@@ -44,7 +145,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
   if (assembleStablePrefix) ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
     const assembly = await next()
     assembly.sections = sessionStablePrefixSections(context.agent.session)
-    return markTavernSectionsLiteral(assembly)
+    return withWithdrawnCommittedTavernSections(markTavernSectionsLiteral(assembly), context.agent.session)
   })
   ctx.baseUrl = bootUrl.href
   const requests = [], state = { failMarker: false, failFlush: false, extensions: {}, openingPreset: null }, handles = new Set()
@@ -68,7 +169,7 @@ export async function createInitializationNative(bootPath, { preset, contextWind
     async resolveModel(provider, id) { return { provider, id, name: id, context: { contextWindow } } }
     async *stream(input) {
       if (modelStream) { yield* modelStream(input); return }
-      requests.push(structuredClone({ system: input.messages.filter(message => message.role === 'system').flatMap(message => message.content).map(block => block.text || '').join('\n\n'), messages: input.messages, purpose: input.purpose }))
+      requests.push(structuredClone({ system: effectiveSystemText(input.messages), messages: input.messages, purpose: input.purpose }))
       yield { type: 'block-start', index: 0, blockType: 'text' }
       yield { type: 'block-end', index: 0, block: { type: 'text', text: '继续故事。' } }
       yield { type: 'finish', reason: { kind: 'stop' } }

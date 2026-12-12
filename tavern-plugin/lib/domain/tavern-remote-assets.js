@@ -1,4 +1,4 @@
-import { isHostOwnedMvu } from './tavern-helper-scripts.js'
+import { isHostOwnedMvu, stripHostOwnedMvuImports } from './tavern-helper-scripts.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -341,7 +341,8 @@ export function createTavernRemoteAssetPinStore(options = {}) {
     ]
     const results = await Promise.all(jobs.map(async job => {
       if (job.script.enabled === false || (job.kind === 'helper' && isHostOwnedMvu(job.script))) return { ...job, resolved: null }
-      return { ...job, resolved: await pinText(job.script[job.field]) }
+      const text = job.kind === 'helper' ? stripHostOwnedMvuImports(job.script[job.field]).content : job.script[job.field]
+      return { ...job, resolved: await pinText(text) }
     }))
     for (const { script, kind, field, resolved } of results) {
       const target = kind === 'helper' ? helperScripts : regexScripts

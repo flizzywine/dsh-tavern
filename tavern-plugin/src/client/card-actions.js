@@ -1,9 +1,10 @@
 // One menu for a card wherever the card list shows it (人物卡库 grid: ⋯, right click, long press; the card's detail
-// header ⋯; the 游玩 card picker): 导出, 另存副本, 重命名, 标签 ›, 收藏, 选择, 更新, then 删除 (confirmed).
+// header ⋯; the 游玩 card picker): 导出, 另存副本, 重命名, 上传封面…, 标签 ›, 收藏, 选择, 更新, then 删除 (confirmed).
 // useTavernCardActions owns what the items do; TavernCardMenu draws them for one card.
 //
 // opts: busy / setBusy, refresh() → cards, onError(text), onNotice(text), archiveSession, displayName(card), exportCard(card) (the export
-// sheet), update (useTavernCardUpdate), onDuplicated(path), onDeleted(path), select(path) (starts selecting with it).
+// sheet), update (useTavernCardUpdate), uploadCover(card) (the cover's upload flow, useTavernCardCover; 人物卡库 only),
+// onDuplicated(path), onDeleted(path), select(path) (starts selecting with it).
 function useTavernCardActions(opts) {
   const askConfirm = useTavernConfirm();
   const report = error => opts.onError(String(error && error.message || error));
@@ -54,6 +55,7 @@ function useTavernCardActions(opts) {
     rename, duplicate, remove,
     exportCard: card => { if (!opts.busy) opts.exportCard(card); },
     update: opts.update ? card => { if (!opts.busy) opts.update.start(card.path, nameOf(card)); } : null,
+    uploadCover: opts.uploadCover ? card => { if (!opts.busy) opts.uploadCover(card); } : null,
     select: opts.select || null
   };
 }
@@ -86,6 +88,7 @@ function TavernCardMenu({ card, actions, organization, close, detail }) {
     item((globalThis.__dshTavernT?.("common.18889679") ?? "导出"), () => actions.exportCard(card)),
     item((globalThis.__dshTavernT?.("cardActions.be8fccdd") ?? "另存副本"), () => actions.duplicate(card)),
     item((globalThis.__dshTavernT?.("common.1cd80fd7") ?? "重命名"), () => actions.rename(card)),
+    actions.uploadCover ? item('上传封面…', () => actions.uploadCover(card)) : null,
     sub((globalThis.__dshTavernT?.("common.ae0a7afe") ?? "标签"), 'tags'),
     item(card.starred ? (globalThis.__dshTavernT?.("common.26acae04") ?? "取消收藏") : (globalThis.__dshTavernT?.("common.d07cee78") ?? "收藏"), () => organization.toggleStar(card)),
     actions.select ? item((globalThis.__dshTavernT?.("common.70b20820") ?? "选择"), () => actions.select(card.path)) : null,

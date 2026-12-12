@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createProfileDataStore } from '../tavern-plugin/lib/profile-data-store.js'
 import { registerRunningUserPlugin } from '../tavern-plugin/lib/domain/user-plugins.js'
+import { createModelCalls } from '../tavern-plugin/lib/domain/model-calls.js'
 
 test('plugin foreground model queries share a cold resume and return the session selection before releasing it', async t => {
   const home = await mkdtemp(join(tmpdir(), 'tavern-foreground-model-'))
@@ -73,4 +74,35 @@ test('plugin foreground model queries share a cold resume and return the session
   assert.deepEqual(await query(), pending)
   assert.equal(resumes, 2)
   assert.equal(disposals, 1)
+})
+
+test('createModelCalls prefers readonlyView().getState("modelSelection") on DSH 0.3.0+ without calling deprecated stateOf()', () => {
+  const pending = { provider: 'rv-provider', model: 'rv-pending', reasoningEffort: 'medium' }
+  const headerConfig = { provider: 'hdr-provider', model: 'hdr-model', reasoningEffort: 'low' }
+  let stateValue
+  const session = {
+    requestHeader: () => ({ config: headerConfig }),
+    readonlyView: () => ({
+      getState(key) {
+        assert.equal(key, 'modelSelection')
+        return { value: stateValue, meta: { asOfSeq: 1 } }
+      }
+    })
+  }
+  const { modelSelection } = createModelCalls({
+    llm: {},
+    agentDefaultModel: { currentSelection: () => ({ provider: 'default', model: 'fallback' }) },
+    agents: () => new Map([['story', { session }]]),
+    sessionProjections: () => ({
+      stateOf() {
+        throw new Error('deprecated sessionProjections.stateOf must not be called when readonlyView is available')
+      }
+    })
+  })
+
+  stateValue = { pending }
+  assert.deepEqual(modelSelection('story'), pending)
+
+  stateValue = { pending: undefined }
+  assert.deepEqual(modelSelection('story'), headerConfig)
 })

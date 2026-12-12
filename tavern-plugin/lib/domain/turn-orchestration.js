@@ -38,6 +38,7 @@ export const PROMPT_PROSE = Object.freeze({
 })
 
 export const cordisToolNames = Object.freeze([
+  'cordis_inspect',
   'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self',
   'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine'
 ])
@@ -766,6 +767,12 @@ export function createTurnOrchestrator(options) {
   }
 
   async function finalize(input) {
+    const result = await persistFinalized(input)
+    if (result.saved && result.reply) await options.recordSpeakerColors?.(input.sessionId, result.reply.projectionText)
+    return result
+  }
+
+  async function persistFinalized(input) {
     const scoped = await finalizeAppend(input)
     if (scoped !== null) return scoped
     const chat = await store.chatForSession(input.sessionId)
@@ -1018,7 +1025,6 @@ export function createTurnOrchestrator(options) {
         }
       } else if (chat.candidates) delete chat.candidates
     }
-    if (options.recordSpeakerColors) await options.recordSpeakerColors(chat, reply.projectionText)
     await writeChat(chat, { source: 'foreground.commit', operationId: operation.id })
     return { saved: true, mode, changed: false, chatId: chat.id, cardName: chat.cardName, reply, candidates: chat.candidates || null }
   }
@@ -1096,11 +1102,11 @@ export function createTurnOrchestrator(options) {
 
   async function foregroundTools(sessionId) {
     const chat = store.headerForSession
-      ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'disabledForegroundTools', 'backgroundTasks'])
+      ? await store.headerForSession(sessionId, ['mode', 'cardPath', 'usedModTools', 'webSearchEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'backgroundTasks'])
       : await (store.stateForSession || store.chatForSession)(sessionId)
     if (!chat) return { visible: [], callable: [] }
     const mode = chat.mode || 'story', bodyMode = (await options.bodyGeneration?.(sessionId))?.mode, pluginGeneration = bodyMode?.startsWith('plugin-')
-    const outputToolCall = !pluginGeneration && (await options.storyToolCall?.()) === true
+    const outputToolCall = !pluginGeneration && (await options.storyToolCall?.(chat)) === true
     const inputToolCall = (await options.storyInputToolCall?.()) === true
     const storyTools = storyToolCallEnabled(chat, outputToolCall || inputToolCall) ? [STORY_SUBMIT_TOOL_NAME] : []
     if (storyToolCallEnabled(chat, inputToolCall) && (await options.historyLayout?.()) === 'envelope') storyTools.push(STORY_CONTEXT_TOOL_NAME)

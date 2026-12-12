@@ -509,14 +509,12 @@ test('stage-director isolates native tools/persona and preserves correction hist
   }
 })
 
-test('插件结算工具：随后台会话固定注册，只在结算任务里可调用，说明附在本轮任务后', async () => {
+test('插件结算工具只在当前结算任务注册，说明附在本轮任务后', async () => {
   const registered = new Map(), texts = [], results = []
-  const pluginCalls = []
+  const pluginCalls = [], toolGames = []
   let work = Promise.resolve(), script = async () => {}
   const pluginSettlement = {
-    tools: () => [{ name: 'anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false }],
-    has: name => name === 'anchor_submit',
-    toolNames: async () => ({ available: ['anchor_submit'], unavailable: ['old_tool'] }),
+    tools: async ({ gameId }) => { toolGames.push(gameId); return [{ name: 'anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false }] },
     sections: async ({ gameId, turn }) => [{ text: gameId + ' 第 ' + turn + ' 轮记录锚点' }],
     calls: context => async (name, args) => { pluginCalls.push([context, name, args]); return JSON.stringify({ ok: true }) }
   }
@@ -550,16 +548,16 @@ test('插件结算工具：随后台会话固定注册，只在结算任务里�
       messages: [], tools: [{ name: 'posture_submit', parameters: { type: 'object' } }],
       stopToolsWhen: () => submitted, acceptWithoutText: () => submitted,
       onToolCall: async call => { if (call.name === 'posture_submit') submitted = true; return JSON.stringify({ ok: true }) } })
-    assert.ok(registered.has('anchor_submit'), 'plugin tools sit in the fixed tool list')
+    assert.ok(!registered.has('anchor_submit'), 'plugin tools are removed at the end of settlement')
+    assert.deepEqual(toolGames, ['parent'], 'the list is resolved once for this settlement')
     assert.deepEqual(pluginCalls, [[{ gameId: 'parent', turn: 4 }, 'anchor_submit', { text: '门' }]])
     assert.match(results[2], /提交结算之前/, 'after the final submission a plugin tool is refused')
     assert.match(texts[0], /<plugin_settlement>[\s\S]*Plugin tools available this turn: anchor_submit\. This list is current[\s\S]*parent 第 4 轮记录锚点/)
-    assert.doesNotMatch(texts[0], /old_tool/)
 
-    script = async () => { results.push(await registered.get('anchor_submit').execute({ text: '候选里' })) }
+    script = async () => { assert.ok(!registered.has('anchor_submit'), 'candidate cannot call a settlement tool') }
     await runner.run({ sessionId: 'parent', persistent: true, task: 'candidate', selection: { provider: 'test', model: 'test' },
       messages: [], tools: [{ name: 'candidate_submit', parameters: { type: 'object' } }], onToolCall: async () => '{}' })
-    assert.match(results.at(-1), /不允许调用 anchor_submit/)
+    assert.deepEqual(toolGames, ['parent'], 'candidate does not resolve settlement tools')
     assert.equal(pluginCalls.length, 1)
     assert.doesNotMatch(texts[1], /<plugin_settlement>/)
     assert.match(texts[1], /<plugin_task>\n<plugin_choice_requirements>\nparent 候选多给探索选项/)
@@ -611,5 +609,137 @@ test('插件后台任务：独立的一次性会话，插件工具注册在这�
     assert.match(results[2], /不允许调用/)
     assert.match(results[3], /多次调用了当前任务不允许的工具，本轮结束/)
     assert.ok(concluded >= 1)
+  } finally { await runner.dispose() }
+})
+
+test('插件结算工具 required 收卷控制：无必交立刻收卷、同轮交齐零多余开销、先交主结算后补交、未交齐返回缺失列表 (#1899)', async () => {
+  const { createSettlementItems } = await import('../tavern-plugin/lib/domain/background-pipeline.js')
+  const registered = new Map()
+  const texts = []
+  let script = async () => {}
+  let anchorRequired = false
+  let anchorHandler = async () => JSON.stringify({ ok: true })
+  const pluginGroup = {
+    tools: async () => [
+      { name: 'narrative_anchor_read', description: '读取锚点', parameters: { type: 'object' }, countsTowardLimit: false, required: false },
+      { name: 'narrative_anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false, required: anchorRequired }
+    ],
+    sections: async () => [{ text: '本轮请记录叙事锚点' }],
+    calls() {
+      return async (name, args) => {
+        if (name === 'narrative_anchor_read') return JSON.stringify({ ok: true, turn: 12 })
+        return anchorHandler(args)
+      }
+    }
+  }
+  const settlementItems = createSettlementItems({ plugins: () => pluginGroup })
+  const runner = createBackgroundAgentRunner({
+    id: () => 'req-settle-session',
+    backgroundTools: [{ name: 'mvu_submit_update', description: '提交变量', parameters: { type: 'object' }, countsTowardLimit: false }],
+    settlementItems: () => settlementItems,
+    agents: {
+      get: () => ({ id: 'parent', session: { header: {} } }),
+      async create(options) {
+        let work = Promise.resolve()
+        await options.setup({
+          systemPrompt: { section() {}, suppressRuntimeContext() {} }, on() {},
+          tools: { restrict() {}, register(tool) { registered.set(tool.name, tool); return () => registered.delete(tool.name) } }
+        })
+        const session = { id: 'req-settle-session', events: [], append(type, data) { this.events.push({ type, data }) } }
+        return { agent: { session,
+          followup(message) { texts.push(message.content[0].text); work = (async () => { await script(); session.append('assistant/message', { message: { content: [{ type: 'text', text: '' }] } }) })() },
+          async whenIdle() { await work } }, async dispose() {} }
+      }
+    }
+  })
+  const runSettlement = async (onSubmit) => {
+    let settled = false
+    return runner.run({
+      sessionId: 'parent', persistent: true, task: 'settlement', turn: 12,
+      selection: { provider: 'test', model: 'test' }, system: '变量结算', messages: [],
+      tools: [{ name: 'mvu_submit_update', description: '提交变量', parameters: { type: 'object' }, countsTowardLimit: false }],
+      stopToolsWhen: () => settled,
+      acceptWithoutText: () => settled,
+      onToolCall: async call => {
+        if (call.name === 'mvu_submit_update') { settled = true; return onSubmit ? onSubmit(call) : JSON.stringify({ ok: true }) }
+        return JSON.stringify({ ok: false })
+      }
+    })
+  }
+  try {
+    // 1. 无 required 工具：mvu_submit_update 成功后立刻 concludeTurn
+    anchorRequired = false
+    let concluded = 0
+    let mvuOut = ''
+    script = async () => {
+      mvuOut = await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+    }
+    const r1 = await runSettlement()
+    assert.equal(concluded, 1, '无必交工具时主结算提交后应立刻 concludeTurn')
+    assert.equal(r1.missingRequiredTools, undefined)
+    assert.equal(JSON.parse(mvuOut).pendingRequiredTools, undefined)
+    assert.doesNotMatch(texts.at(-1), /Required this turn:/)
+
+    // 2. 有 required 工具且同轮交齐（顺序 A：先 mvu 后 anchor）-> 立刻 concludeTurn，零多余步数
+    anchorRequired = true
+    concluded = 0
+    script = async () => {
+      await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+      assert.equal(concluded, 0, '同批中主结算先跑完但必交工具未完成时不得提前 concludeTurn')
+      await registered.get('narrative_anchor_submit').execute({ text: '锚点' }, { concludeTurn() { concluded++ } })
+    }
+    const r2a = await runSettlement()
+    assert.equal(concluded, 1, '同轮交齐后立即 concludeTurn')
+    assert.equal(r2a.missingRequiredTools, undefined)
+    assert.match(texts.at(-1), /Required this turn: narrative_anchor_submit/)
+
+    // 2b. 有 required 工具且同轮交齐（顺序 B：先 anchor 后 mvu）-> 立刻 concludeTurn
+    concluded = 0
+    script = async () => {
+      await registered.get('narrative_anchor_submit').execute({ text: '锚点' }, { concludeTurn() { concluded++ } })
+      assert.equal(concluded, 0)
+      await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+    }
+    const r2b = await runSettlement()
+    assert.equal(concluded, 1)
+    assert.equal(r2b.missingRequiredTools, undefined)
+
+    // 3. 先交 mvu_submit_update，下一轮先读再补交（首次失败不收卷，重试成功立刻收卷）
+    concluded = 0
+    let failOnce = true
+    anchorHandler = async () => {
+      if (failOnce) { failOnce = false; return JSON.stringify({ ok: false, error: '临时校验失败' }) }
+      return JSON.stringify({ ok: true })
+    }
+    let dupMvu = '', readRes = '', failAnchor = '', okAnchor = ''
+    script = async () => {
+      mvuOut = await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+      assert.equal(concluded, 0)
+      dupMvu = await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+      readRes = await registered.get('narrative_anchor_read').execute({}, { concludeTurn() { concluded++ } })
+      failAnchor = await registered.get('narrative_anchor_submit').execute({ text: 'bad' }, { concludeTurn() { concluded++ } })
+      assert.equal(concluded, 0, '必交工具失败不算完成，不得提前 concludeTurn')
+      okAnchor = await registered.get('narrative_anchor_submit').execute({ text: 'ok' }, { concludeTurn() { concluded++ } })
+    }
+    const r3 = await runSettlement()
+    assert.deepEqual(JSON.parse(mvuOut).pendingRequiredTools, ['narrative_anchor_submit'])
+    assert.match(JSON.parse(mvuOut).nextAction, /narrative_anchor_submit/)
+    assert.match(JSON.parse(dupMvu).message, /narrative_anchor_submit/)
+    assert.equal(JSON.parse(readRes).ok, true, '必交工具未完成前仍允许调用只读插件工具')
+    assert.equal(JSON.parse(failAnchor).ok, false)
+    assert.equal(JSON.parse(okAnchor).ok, true)
+    assert.equal(concluded, 1, '补交成功后立即 concludeTurn')
+    assert.equal(r3.missingRequiredTools, undefined)
+
+    // 4. required 工具最终未调用或仅失败 -> 返回 missingRequiredTools
+    concluded = 0
+    anchorHandler = async () => JSON.stringify({ ok: false, error: '写入失败' })
+    script = async () => {
+      await registered.get('mvu_submit_update').execute({ operations: [] }, { concludeTurn() { concluded++ } })
+      await registered.get('narrative_anchor_submit').execute({ text: 'bad' }, { concludeTurn() { concluded++ } })
+    }
+    const r4 = await runSettlement()
+    assert.equal(concluded, 0)
+    assert.deepEqual(r4.missingRequiredTools, ['narrative_anchor_submit'])
   } finally { await runner.dispose() }
 })

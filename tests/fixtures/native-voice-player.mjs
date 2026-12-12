@@ -2,7 +2,7 @@
 import { createRequire } from 'node:module'
 const {createPackVoicePlayer} = createRequire(import.meta.url)('../../tavern-plugin/src/client/pack-playback.cjs')
 export const tick = () => new Promise(resolve => setImmediate(resolve))
-export function voiceFixture({play, audio: readAudio, maxClips, maxBytes} = {}) {
+export function voiceFixture({play, audio: readAudio, setVoiceLevel, maxClips, maxBytes} = {}) {
   let now = 0, serial = 0, rate = 1
   const timers = new Map(), audios = [], synths = [], reads = [], revoked = []
   class Audio {
@@ -16,7 +16,7 @@ export function voiceFixture({play, audio: readAudio, maxClips, maxBytes} = {}) 
     async synthesize(input, options) { synths.push({input,options}); return {key:input.text,ticket:input.text} },
     async audio(ticket, options) { reads.push({ticket,options}); return readAudio ? readAudio(ticket,options) : {size:1000} }}
   const descriptor = {available:true,voiceId:'work/actor',scope:'dsh-browser',language:'en',readings:[]}
-  const player = createPackVoicePlayer({maxClips,maxBytes,getClient:()=>client,createAudio:url=>new Audio(url),
+  const player = createPackVoicePlayer({maxClips,maxBytes,setVoiceLevel,getClient:()=>client,createAudio:url=>new Audio(url),
     prepareAudio(audio, _blob, result) { audio.preservesPitch=true;audio.playbackRate=rate;audio.loudness=result?.loudness },
     disposeAudio(audio) { audio.graphDisposed = true },
     urls:{createObjectURL:()=>'blob:'+serial++,revokeObjectURL:url=>revoked.push(url)},now:()=>now,

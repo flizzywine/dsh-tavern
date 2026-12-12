@@ -31,6 +31,8 @@ export function normalizeEntryActivation(raw = {}) {
 function matches(text, keyword) {
   const q = String(keyword).trim()
   if (!q) return false
+  // Plain Han terms have neither case folding nor word-boundary checks.
+  if (/^[\u3400-\u9fff](?:[\u3400-\u9fff0-9]*[\u3400-\u9fff])?$/.test(q)) return String(text).includes(q)
   // Require boundaries only at Latin/numeric ends. CJK text has no spaces between words.
   const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const isCjk = ch => /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(ch)
@@ -40,9 +42,7 @@ function matches(text, keyword) {
   return new RegExp(`${left}${escaped}${right}`, 'iu').test(String(text))
 }
 
-function entryReason(entry, text) {
-  const activation = normalizeEntryActivation(entry)
-  if (entry.enabled === false || entry.disable === true) return { included: false, reason: 'disabled' }
+function entryReason(activation, text) {
   if (activation.activation === 'always') return { included: true, reason: 'always' }
   if (!activation.keywords.length) return { included: false, reason: 'empty-keywords' }
   if (!activation.keywords.some(key => matches(text, key))) return { included: false, reason: 'keyword-miss' }
@@ -66,21 +66,21 @@ export function selectPlannerContext({ entries = [], selected = [], text = '', d
   const hasEnabled = entries.some(e => e && 'enabled' in e)
   const selectedList = Array.isArray(selected) && selected.length ? selected : RULE_ENTRY_HINT
   const wanted = new Set(selectedList.map(Number))
+  const acceptedBackends = new Set([String(backend), ...(Array.isArray(backendAliases) ? backendAliases.map(String) : [])])
   for (const entry of entries) {
     const index = Number(entry?.index ?? -1)
-    let reason
+    let reason, meta
     if (entry?.enabled === false || entry?.disable === true) reason = { included: false, reason: 'disabled' }
     else {
-      const meta = normalizeEntryActivation(entry)
+      meta = normalizeEntryActivation(entry)
       // backends 里可以写渠道名（comfyui…），也可以写提示词写法（tags / natural / mixed）：
       // 只给 tag 模型或只给自然语言模型看的规则，换模型时自动切换。
       const modes = meta.backends.filter(b => PROMPT_MODES.has(b.toLowerCase())).map(b => b.toLowerCase())
       const names = meta.backends.filter(b => !PROMPT_MODES.has(b.toLowerCase()))
-      const acceptedBackends = new Set([String(backend), ...(Array.isArray(backendAliases) ? backendAliases.map(String) : [])])
       if (names.length && !names.some(name => acceptedBackends.has(name))) reason = { included: false, reason: 'backend-mismatch' }
       else if (modes.length && promptMode && !modes.includes(String(promptMode))) reason = { included: false, reason: 'prompt-mode-mismatch' }
       else if (!hasEnabled && !wanted.has(index)) reason = { included: false, reason: 'not-selected' }
-      else reason = entryReason(entry, text)
+      else reason = entryReason(meta, text)
     }
     if (!String(entry?.content ?? '').trim()) reason = { included: false, reason: 'empty-content' }
     const record = { index, comment: String(entry?.comment ?? ''), reason: reason.reason }
@@ -89,27 +89,40 @@ export function selectPlannerContext({ entries = [], selected = [], text = '', d
     const body = stripEngineSyntax(entry?.content ?? '').trim()
     if (!body) continue
     const block = `<!-- ${record.comment} -->\n${body}`
-    ;(normalizeEntryActivation(entry).activation === 'keywords' ? dynamicBlocks : staticBlocks).push(block)
+    const blocks = meta.activation === 'keywords' ? dynamicBlocks : staticBlocks
+    blocks.push(block)
   }
 
   const characters = (definitions?.characters ?? []).filter(c => c && c.enabled !== false)
-  const named = characters.filter(c => characterTerms(c).some(term => matches(text, term)))
-  // A reply often calls its subject 「她」 throughout and mentions someone else in passing (「小雨在屋里」).
-  // Picking only the people it names would hand the planner the passer-by and drop the woman on screen,
-  // so people named at the end of the previous reply stay in the list too.
-  const recent = named.length && recentText ? characters.filter(c => !named.includes(c) && characterTerms(c).some(term => matches(recentText, term))) : []
-  // 同一角色的其他形态（名字互为前缀，如「阿梅」与「阿梅（狐形）」）一起提供，让规划自己判断这一刻是哪个形态。
-  // 否则正文只写了本名时，规划只看得到一个形态，会用错误形态的宏去描述另一个形态。
-  const family = (a, b) => sameCharacterForm(a, b)
-  const hit = characters.filter(c => named.includes(c) || recent.includes(c) || named.some(n => family(c, n)) || recent.some(n => family(c, n)))
-  // Nobody named in this reply: still hand over everyone (the previous reply is a hint, not a filter).
-  const fallback = characters.length > 0 && named.length === 0
-  const included = fallback ? characters : hit
-  diagnostics.characterFallback = fallback
-  diagnostics.includedCharacters = included.map(c => ({ name: String(c.name ?? ''), stable_id: String(c.id ?? ''), reason: fallback ? 'fallback-no-name-match' : (named.includes(c) ? 'name-match' : recent.includes(c) ? 'previous-reply' : 'form-of-mentioned-character') }))
-  diagnostics.omittedCharacters = characters.filter(c => !included.includes(c)).map(c => ({ name: String(c.name ?? ''), stable_id: String(c.id ?? ''), reason: 'not-mentioned' }))
-  const fullSet = new Set(included)
+  const named = new Set(characters.filter(person => characterTerms(person).some(term => matches(text, term))))
+  const recent = new Set()
+  if (named.size && recentText) {
+    for (const person of characters) {
+      if (!named.has(person) && characterTerms(person).some(term => matches(recentText, term))) recent.add(person)
+    }
+  }
+  // No name in this turn means all characters remain available. Otherwise also
+  // include people from the previous reply and alternate forms of either group.
+  const fallback = named.size === 0
+  diagnostics.characterFallback = fallback && characters.length > 0
+  const mentioned = [...named, ...recent]
+  const included = [], omitted = []
+  for (const person of characters) {
+    const name = String(person.name ?? ''), stable_id = String(person.id ?? '')
+    let reason
+    if (fallback) reason = 'fallback-no-name-match'
+    else if (named.has(person)) reason = 'name-match'
+    else if (recent.has(person)) reason = 'previous-reply'
+    else if (mentioned.some(other => sameCharacterForm(person, other))) reason = 'form-of-mentioned-character'
+    else {
+      diagnostics.omittedCharacters.push({ name, stable_id, reason: 'not-mentioned' })
+      omitted.push('- ' + name + ' [stable_id=' + stable_id + ']')
+      continue
+    }
+    included.push(person)
+    diagnostics.includedCharacters.push({ name, stable_id, reason })
+  }
   const scoped = { ...definitions, characters: included }
-  const rosterIndex = characters.filter(c => !fullSet.has(c)).map(c => `- ${String(c.name ?? '')} [stable_id=${String(c.id ?? '')}]`).join('\n')
+  const rosterIndex = omitted.join('\n')
   return { staticRules: staticBlocks.join('\n\n'), dynamicRules: dynamicBlocks.join('\n\n'), definitions: scoped, rosterIndex, fullTraits: Boolean(characterUpdates), diagnostics }
 }

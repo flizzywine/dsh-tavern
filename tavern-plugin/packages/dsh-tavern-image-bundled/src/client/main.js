@@ -109,7 +109,7 @@ let openImageOverlay = null
       } catch { /* 报告本身绝不能影响功能 */ }
     }
     // 客户端版本戳：重启 DSH 后可以在 /state 的 clientReports 里确认加载的是哪一版
-    const CLIENT_BUILD = 'client-2026-11-29-story-image-controls'
+    const CLIENT_BUILD = 'client-3.17.47'
     reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph,story-image-layout' })
 
     try {
@@ -197,17 +197,13 @@ let openImageOverlay = null
           if (!event.detail) return
           receivedImageConfig = true
           applyImageEnabled(event.detail.imageEnabled)
+          applyImageWidth(event.detail.imageDisplayWidth)
           applyImagePlacement(event.detail)
         }
         window.addEventListener('dsh-tavern-image:config', updateImageConfig)
         ctx.effect?.(() => () => window.removeEventListener('dsh-tavern-image:config', updateImageConfig), 'dsh-tavern-image: display config')
-        jsonFetch(`${BASE}/state`).then(state => {
-          if (state?.config) {
-            if (!receivedImageConfig) applyImageEnabled(state.config.imageEnabled)
-            // 正文插图统一宽度：每次启动都从 /state 读回来，所以刷新 / 重启之后依然生效。
-            applyImageWidth(state.config.imageDisplayWidth)
-            applyImagePlacement(state.config)
-          }
+        jsonFetch(`${BASE}/state?view=display`).then(state => {
+          if (!receivedImageConfig && state?.config) updateImageConfig({ detail: state.config })
         }).catch(() => { /* 拿不到配置就安静退化成只在有标记时出图 */ })
 
         // 全屏看图浮层
@@ -261,18 +257,6 @@ let openImageOverlay = null
           reportHost('seat-registered', { seat: 'shell.overlay.toast' })
         } catch (error) {
           reportHost('seat-failed', { seat: 'toast', error: String(error?.message ?? error) })
-        }
-
-        // 右键菜单
-        try {
-          ctx.slots?.inject?.('shell.overlay', () => ctx.slots.register({
-            name: 'shell.overlay',
-            id: 'dsh-tavern-image-contextmenu',
-            order: 100,
-          }, ContextMenu))
-          reportHost('seat-registered', { seat: 'shell.overlay.contextmenu' })
-        } catch (error) {
-          reportHost('seat-failed', { seat: 'design', error: String(error?.message ?? error) })
         }
 
         // 助手消息下方的动作（和 Tavern 的分叉、场景生图同一排）

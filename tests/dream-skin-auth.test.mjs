@@ -82,10 +82,52 @@ test('font catalog and file routes require the skin plugin host session',async()
   assert.equal((await call(mount(()=>undefined,'/dream-skin/fonts'),{origin:'https://evil.test'},{})).status,403)
 })
 
+test('dream-skin API and font routes support DSH 0.2.3 WebServer peer admission', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'skin-peer-'))
+  const saved = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    const routes = new Map()
+    skin.apply({
+      effect: fn => fn(),
+      get: key => ({ connection: { trustedHosts: [] } })[key],
+      webServer: { register: row => routes.set(row.path, row) },
+    })
+    const apiRoute = routes.get('/dream-skin/api')
+    const fontRoute = routes.get('/dream-skin/fonts')
+    assert.equal(apiRoute.auth, 'required')
+    assert.equal(fontRoute.auth, 'required')
+    const callWithPeer = async (route, peer, body, { method = 'POST', url = route.path } = {}) => {
+      const req = Readable.from(body === undefined ? [] : [Buffer.from(JSON.stringify(body))])
+      req.method = method
+      req.url = url
+      req.headers = { host: '127.0.0.1:4000', ...(body === undefined ? {} : { 'content-type': 'application/json' }) }
+      const res = { status: 0, body: '', writeHead(code) { this.status = code }, end(text) { this.body = text } }
+      await route.handler(req, res, peer)
+      const text = typeof res.body === 'string' ? res.body : Buffer.from(res.body || '').toString('utf8')
+      return { status: res.status, text, json: text.startsWith('{') ? JSON.parse(text) : null }
+    }
+    const controller = new AbortController()
+    const livePeer = { principal: { kind: 'owner' }, signal: controller.signal }
+    assert.equal((await callWithPeer(apiRoute, undefined, { method: 'get' })).status, 503)
+    assert.equal((await callWithPeer(apiRoute, livePeer, { method: 'set', patch: { accent: 'plum' } })).status, 200)
+    assert.deepEqual((await callWithPeer(apiRoute, livePeer, { method: 'get' })).json, { ok: true, value: { accent: 'plum' } })
+    assert.equal((await callWithPeer(apiRoute, livePeer, { method: 'listFonts' })).status, 200)
+    assert.equal((await callWithPeer(fontRoute, undefined, undefined, { method: 'GET', url: '/dream-skin/fonts/missing/font.woff2' })).status, 503)
+    assert.equal((await callWithPeer(fontRoute, livePeer, undefined, { method: 'GET', url: '/dream-skin/fonts/missing/font.woff2' })).status, 404)
+    controller.abort()
+    assert.equal((await callWithPeer(apiRoute, livePeer, { method: 'get' })).status, 401)
+    assert.equal((await callWithPeer(fontRoute, livePeer, undefined, { method: 'GET', url: '/dream-skin/fonts/missing/font.woff2' })).status, 401)
+  } finally {
+    if (saved === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = saved
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
 test('font file route is registered on a segment-boundary prefix that covers every catalog URL',async()=>{
   const paths=[]
   skin.apply({effect:fn=>fn(),get:()=>({trustedHosts:[],requestRejection:()=>undefined}),webServer:{register:row=>paths.push(row.path)}})
   assert.ok(paths.every(route=>!route.endsWith('/')),'a trailing slash never matches on the host: '+paths)
   const catalog=await call(mount(()=>undefined),{}, {method:'listFonts'})
   for(const font of catalog.json.value.fonts)for(const face of font.files)assert.ok(paths.some(route=>face.url.startsWith(route+'/')),face.url)
-})
+})

@@ -1,0 +1,171 @@
+diff --git a/lib/client-registry.js b/lib/client-registry.js
+index 05b5add..1942a39 100644
+--- a/lib/client-registry.js
++++ b/lib/client-registry.js
+@@ -60684,7 +60684,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -60730,7 +60730,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
+diff --git a/lib/client.js b/lib/client.js
+index 4e5396b..97f8d19 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -60684,7 +60684,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -60730,7 +60730,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
+diff --git a/lib/index.js b/lib/index.js
+index e7bd5c4..eb8e6ef 100644
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -9,16 +9,72 @@ import { appendFileSync, constants, createReadStream, createWriteStream, existsS
+ import { createHash, randomBytes, randomUUID } from "node:crypto";
+ import { once } from "node:events";
+ import { homedir, tmpdir } from "node:os";
++import { createRequire } from "node:module";
+ import { createInterface } from "node:readline";
+-import { fileURLToPath } from "node:url";
++import { fileURLToPath, pathToFileURL } from "node:url";
+ import { BlockAssembler, ReasoningEffortId, createUserMessage } from "@deepseek-ai/dsh-llm";
+-import { foldSurface, isSurfaceEligibleType } from "@deepseek-ai/dsh-session/surface";
+ import { pipeline } from "node:stream/promises";
+ import { SettingsConflictError } from "@deepseek-ai/dsh-settings";
+ import { defineTool } from "@deepseek-ai/dsh-tools";
+ import { installModelSelection } from "@deepseek-ai/dsh-agent";
+ import { snapshotSubagentDescriptor } from "@deepseek-ai/dsh-subagent";
+ import { deflateRawSync, gunzipSync, inflateRawSync } from "node:zlib";
++async function __loadSessionSurfaceHelpers() {
++	try {
++		const surface = await import("@deepseek-ai/dsh-session/surface");
++		if (typeof surface.foldSurface === "function" && typeof surface.isSurfaceEligibleType === "function") {
++			return {
++				foldSurface: surface.foldSurface,
++				isSurfaceEligibleType: surface.isSurfaceEligibleType
++			};
++		}
++	} catch {}
++	const sessionMod = await import("@deepseek-ai/dsh-session");
++	let storeMod;
++	try {
++		storeMod = await import("@deepseek-ai/dsh-session-store");
++	} catch (directError) {
++		const selfRequire = createRequire(import.meta.url);
++		const resolveFrom = (anchor) => {
++			try {
++				return createRequire(anchor).resolve("@deepseek-ai/dsh-session-store");
++			} catch {
++				return void 0;
++			}
++		};
++		let resolved;
++		for (const pkg of ["@deepseek-ai/dsh-session", "@deepseek-ai/dsh-subagent", "@deepseek-ai/dsh-agent", "@deepseek-ai/dsh-tools"]) {
++			let anchor;
++			try {
++				anchor = selfRequire.resolve(pkg);
++			} catch {
++				continue;
++			}
++			resolved = resolveFrom(anchor);
++			if (resolved) break;
++			if (pkg === "@deepseek-ai/dsh-subagent") {
++				try {
++					const queryEntry = createRequire(anchor).resolve("@deepseek-ai/dsh-session-query");
++					resolved = resolveFrom(queryEntry);
++					if (resolved) break;
++				} catch {}
++			}
++		}
++		if (!resolved && process.argv[1]) {
++			resolved = resolveFrom(resolve(process.argv[1]));
++		}
++		if (!resolved) throw directError;
++		storeMod = await import(pathToFileURL(resolved).href);
++	}
++	if (typeof storeMod.foldSurface !== "function" || typeof sessionMod.isSurfaceEligibleType !== "function") {
++		throw new TypeError("dsh-better-sidebar: failed to resolve foldSurface / isSurfaceEligibleType from @deepseek-ai/dsh-session(-store)");
++	}
++	return {
++		foldSurface: storeMod.foldSurface,
++		isSurfaceEligibleType: sessionMod.isSurfaceEligibleType
++	};
++}
++const { foldSurface, isSurfaceEligibleType } = await __loadSessionSurfaceHelpers();
+ // \0rolldown/runtime.js
+ var __defProp = Object.defineProperty;
+ var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
+index 89278fb..e1aecb7 100644
+--- a/lib/types/client/service.d.ts
++++ b/lib/types/client/service.d.ts
+@@ -185,6 +185,8 @@ export interface TabDescriptor {
+      */
+     nativeKind?: string;
+     title: string | (() => string);
++    /** Unmount the native right-sidebar body when hidden if false. */
++    keepMounted?: boolean;
+     /**
+      * One-line description of what this tab shows, rendered under the title in
+      * the host's new-tab list (DSH's native right Sidebar guide page). DSH
+diff --git a/src/client/native/index.ts b/src/client/native/index.ts
+index ca549a9..9d73eb6 100644
+--- a/src/client/native/index.ts
++++ b/src/client/native/index.ts
+@@ -494,7 +494,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+         // tab selection and Session switches, so the plugin's own React state
+         // (records, tree expansion, scroll, unsaved drafts) survives without
+         // the adapter faking it.
+-        keepMounted: true,
++        keepMounted: descriptor.keepMounted !== false,
+         ...(isMultipleTab(descriptor) ? { multiple: true } : {}),
+         ...(isEditor
+           ? {
+@@ -568,7 +568,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+       const disposeType = tabs.register({
+         id,
+         kind: FILES_KIND,
+-        keepMounted: true,
++        keepMounted: false,
+         priority: 'extension',
+         title: () => t('files'),
+         guide: [{
+diff --git a/src/client/service.ts b/src/client/service.ts
+index 79cb295..e60cb86 100644
+--- a/src/client/service.ts
++++ b/src/client/service.ts
+@@ -214,6 +214,8 @@ export interface TabDescriptor {
+    */
+   nativeKind?: string
+   title: string | (() => string)
++  /** Unmount the native right-sidebar body when hidden if false. */
++  keepMounted?: boolean
+   /**
+    * One-line description of what this tab shows, rendered under the title in
+    * the host's new-tab list (DSH's native right Sidebar guide page). DSH

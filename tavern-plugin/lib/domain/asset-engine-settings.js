@@ -79,7 +79,7 @@ export function validateAssetEngineSettings(value) {
   value.judge = validateJudgeConfig(value.judge ?? defaultJudgeConfig())
   // Retired dimensions have no current command or UI; leave their persisted source untouched.
   // the CG switch is newer than stored settings; default it on without rewriting the native document.
-  if (value.dimensions && typeof value.dimensions === 'object' && !Array.isArray(value.dimensions)) value.dimensions = {cg:true, ...Object.fromEntries(Object.entries(value.dimensions).filter(([key]) => ENGINE_DIMENSIONS.includes(key)))}
+  if (value.dimensions && typeof value.dimensions === 'object' && !Array.isArray(value.dimensions)) value.dimensions = {'figure.light':true, cg:true, ...Object.fromEntries(Object.entries(value.dimensions).filter(([key]) => ENGINE_DIMENSIONS.includes(key)))}
   const keys = Object.keys(defaultAssetEngineSettings())
   value = Object.fromEntries(Object.entries(value).filter(([key]) => keys.includes(key)))
   shape(value, keys, keys, '$'); check(value.schemaVersion === 1, '$.schemaVersion')

@@ -34,7 +34,8 @@ export function installSettingsMigration(ctx, fields) {
     if (typeof provider.installSection === 'function') { finish(true); return }
     child.inject(['configEditor', 'profileContext'], owner => {
       owner.effect(() => provider.configure({ auto: false }, nativeSettingsEntryFiber(ctx)))
-      ctx.root.loader.await().then(() => importLegacySettings(ctx, provider, fields, () => active)).then(() => finish(active), error => {
+      const root = ctx[Symbol.for('cordis.root')] ?? ctx.root
+      root.loader.await().then(() => importLegacySettings(ctx, provider, fields, () => active)).then(() => finish(active), error => {
         ctx.logger.error('Settings migration refused; legacy document retained (%s)', error.code || error.name)
         finish(false)
       })

@@ -33,6 +33,8 @@ const blockedUserKinds = new Set([
   'tool-jobs',
   'action-cards',
   'subagent-settled',
+  'todo-reminder',
+  'plugin-reference',
 ])
 const blockedUserPlugins = new Set([...blockedUserKinds].flatMap(name => [name, '@deepseek-ai/dsh-' + name]))
 
@@ -74,6 +76,64 @@ function isBlockedHostMessage(message) {
   return false
 }
 
+function isIndexedSections(sections) {
+  return Array.isArray(sections) && sections.some(section =>
+    typeof section?.contentIndex === 'number'
+    || Number.isInteger(section?.noticeIndex)
+    || Array.isArray(section?.noticeIndex)
+    || section?.state === 'active'
+    || section?.state === 'retired')
+}
+
+function remapIndexedSections(sections, indexMap) {
+  return sections.flatMap(section => {
+    if (!section || typeof section !== 'object') return []
+    const next = { ...section }
+    if (Number.isInteger(next.contentIndex)) {
+      const mapped = indexMap.get(next.contentIndex)
+      if (mapped === undefined) return []
+      next.contentIndex = mapped
+    }
+    if (Number.isInteger(next.noticeIndex)) {
+      const mapped = indexMap.get(next.noticeIndex)
+      if (mapped !== undefined) next.noticeIndex = mapped
+      else delete next.noticeIndex
+    } else if (Array.isArray(next.noticeIndex)) {
+      const mappedNotices = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+      if (mappedNotices.length > 0) next.noticeIndex = mappedNotices
+      else delete next.noticeIndex
+    }
+    return [next]
+  })
+}
+
+function hasNonBlankContent(content) {
+  return content.length > 0 && content.some(block => block?.type !== 'text' || String(block.text || '').trim() !== '')
+}
+
+function stripContentReminders(rawContent, blockedBlocks = null) {
+  const content = []
+  const indexMap = new Map()
+  let stripped = false
+  for (let index = 0; index < rawContent.length; index++) {
+    if (blockedBlocks?.has(index)) continue
+    const block = rawContent[index]
+    if (block?.type === 'text' && typeof block.text === 'string') {
+      const text = tavernStripSystemReminders(block.text)
+      if (text !== block.text) {
+        stripped = true
+        if (!text.trim()) continue
+        indexMap.set(index, content.length)
+        content.push({ ...block, text })
+        continue
+      }
+    }
+    indexMap.set(index, content.length)
+    content.push(block)
+  }
+  return { content, indexMap, stripped }
+}
+
 export function presentWorkspaceInstructions(request) {
   if (!Array.isArray(request?.messages)) return request
   let changed = false
@@ -88,28 +148,59 @@ export function presentWorkspaceInstructions(request) {
       changed = true
       return []
     }
-    if (message?.role === 'system' && isSystemPromptSource(source) && Array.isArray(source.sections)) {
-      const sections = source.sections.filter(section => !isBlockedSection(section?.name))
-      if (sections.length !== source.sections.length) {
-        changed = true
-        const normalized = sections.map(section => ({ ...section, text: systemPromptSectionText(section, message.content) }))
-        const body = tavernStripSystemReminders(normalized.map(section => section.text).filter(Boolean).join('\n\n'))
-        return body.trim() ? [{ ...message, source: { ...source, sections: normalized }, content: [{ type: 'text', text: body }] }] : []
+    const isRuntimeContext = message?.role === 'user' &&
+      (source?.kind === 'runtime-context' || isSystemPromptSource(source))
+    const isSystemPrompt = message?.role === 'system' && isSystemPromptSource(source)
+    if (isRuntimeContext || isSystemPrompt) {
+      if (!Array.isArray(source.sections)) {
+        if (isRuntimeContext) {
+          changed = true
+          return []
+        }
+      } else {
+        const sections = source.sections.filter(section => !isBlockedSection(section?.name))
+        if (sections.length !== source.sections.length) {
+          changed = true
+          if (!isIndexedSections(source.sections)) {
+            const normalized = sections.map(section => ({ ...section, text: systemPromptSectionText(section, message.content) }))
+            const body = tavernStripSystemReminders(normalized.map(section => section.text).filter(Boolean).join('\n\n'))
+            if (!body.trim()) return []
+            const text = message.role === 'user'
+              ? 'Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\n' + body : body
+            return [{ ...message, source: { ...source, sections: normalized }, content: [{ type: 'text', text }] }]
+          }
+          if (sections.length === 0) return []
+          const blockedBlocks = new Set()
+          for (const section of source.sections) {
+            if (!isBlockedSection(section?.name)) continue
+            if (Number.isInteger(section.contentIndex)) blockedBlocks.add(section.contentIndex)
+            if (Number.isInteger(section.noticeIndex)) blockedBlocks.add(section.noticeIndex)
+            else if (Array.isArray(section.noticeIndex)) {
+              for (const index of section.noticeIndex) {
+                if (Number.isInteger(index)) blockedBlocks.add(index)
+              }
+            }
+          }
+          const rawContent = Array.isArray(message.content) ? message.content : []
+          const { content: nextContent, indexMap } = stripContentReminders(rawContent, blockedBlocks)
+          const remappedSections = remapIndexedSections(sections, indexMap)
+          if (remappedSections.length === 0 || !hasNonBlankContent(nextContent)) return []
+          return [{ ...message, source: { ...source, sections: remappedSections }, content: nextContent }]
+        }
       }
     }
     const synthetic = ['system', 'developer'].includes(message?.role) || (message?.role === 'user' && source && source.kind !== 'user')
     if (synthetic &&
       !tavernIsSkillReminder(source) && Array.isArray(message.content)) {
-      let stripped = false
-      const content = message.content.flatMap(block => {
-        if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
-        const text = tavernStripSystemReminders(block.text)
-        if (text === block.text) return [block]
-        stripped = true
-        return text.trim() ? [{ ...block, text }] : []
-      })
+      const { content, indexMap, stripped } = stripContentReminders(message.content)
       if (stripped) {
         changed = true
+        if (isSystemPrompt && isIndexedSections(source.sections)) {
+          if (!hasNonBlankContent(content)) return []
+          const remappedSections = remapIndexedSections(source.sections, indexMap)
+          if (remappedSections.length === 0) return []
+          return [{ ...message, source: { ...source, sections: remappedSections }, content }]
+        }
         return content.length ? [{ ...message, content }] : []
       }
     }

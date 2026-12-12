@@ -60,12 +60,6 @@ export function assetPromptValues({kind,backgroundStyle,figure = {},outfit = {},
     emotionGuidance:emotions ? emotions.map(e=>`${e.label}: ${assetEmotionGuidance(e,figure)}`).join('\n') : emotion ? assetEmotionGuidance(emotion,figure) : '',
     userPrompt:kind === 'background' && backgroundStyle ? [userPrompt, references.length ? 'Reference images (style only, not layouts):\n' + references.map((r,i)=>`Image ${i+1}: ${r.role}`).join('\n') : ''].filter(Boolean).join('\n\n') : userPrompt,referenceRoles:references.map((r,i)=>`Image ${i+1}: ${r.role}`).join('\n')}
 }
-// The portable CLI sends a finished prompt (frozen in its receipt), so it adds the preset's text itself, with the image
-// plugin's own assembly (natural language, as the CLI's image tools take). A pack background style replaces the preset.
-export function withAssetStyle(prompt, {style, use, backgroundStyle}) {
-  if (backgroundStyle) return prompt
-  return composePresetText(prompt, withPromptPreset({promptMode:'natural'}, packGenStyle(style)), 'openai', {usage:use, maxLength:Infinity})
-}
 export async function productionPrompt({kind,outputKind,style,backgroundStyle,figure,outfit,emotionId,userPrompt = '',references = [],frame = '',sheet,framing}) {
   let template = await readFile(new URL(`../../presets/asset-gen/templates/${kind}.md`,import.meta.url),'utf8')
   if(framing!==undefined) {

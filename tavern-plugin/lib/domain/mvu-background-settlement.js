@@ -1199,14 +1199,20 @@ export function createMvuSettlementModule(options = {}) {
       error.traceBoundary = traceBoundary
       throw error
     }
+    const missingRequiredTools = Array.isArray(run.missingRequiredTools) ? run.missingRequiredTools.map(str).filter(Boolean) : []
     // A backfill the rules refused: the story and the rules disagree, which the receipt shows.
     if (refusals.length && result.receipt) result.receipt = { ...result.receipt, backfillRefused: refusals }
+    if (missingRequiredTools.length && result.receipt) {
+      result.receipt = { ...result.receipt, missingRequiredTools }
+      await record('missing-required-tools', { tools: missingRequiredTools })
+    }
     await record('finished', { status: result.receipt.status })
     return {
       frame,
       text: str(run.text),
       traceSessionId,
       traceBoundary,
+      ...(missingRequiredTools.length ? { missingRequiredTools } : {}),
       ...result
     }
   }

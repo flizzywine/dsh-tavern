@@ -41,10 +41,13 @@
 | `turn-started` | 玩家发送 |
 | `reply-started` | 正文开始 |
 | `reply-committed` | 正文写完 |
+| `settlement-committed` | 变量已结算 |
 | `turn-settled` | 本轮结算完（带 `turn`；结算结果已写进存档，要读结算后的局面就挂这里） |
 | `turn-discarded` | 回合作废 |
+| `turn-interrupted` | 回合打断（玩家停止本轮，带 `turn`、`withdrawn`） |
 | `story-rewound` | 剧情回退或改写（回退、重新生成、编辑正文、精修写回） |
 | `task-finished` | 任务完成（带 `task`、`member`、`status`、`turn`；变量结算的这一刻结果还没写进存档，读局面请用本轮结算完） |
+| `context-compacted` | 上下文归卷（前台剧情上下文完成压缩与摘要） |
 
 插件还能发出自己的事件，名字是 `插件名:事件名`。
 

@@ -259,8 +259,8 @@ import { createCardScripts } from './card-scripts.js'
 import { createTavernScriptDispatch } from './domain/tavern-script-dispatch.js'
 import { createTavernExtensionSettings } from './domain/tavern-extension-settings.js'
 import { createDialogueBubblePresets, DEFAULT_BUBBLE_TEMPLATE } from './domain/dialogue-bubble-presets.js'
-import { bubbleCharacter, parseBubbles } from '../src/client/bubble-line.cjs'
-import { allocateFigureColor } from '../packages/dsh-asset-library/lib/asset-packs/figure.js'
+import { parseBubbles } from '../src/client/bubble-line.cjs'
+import { createSpeakerColorWriter } from './domain/stage-speaker-colors.js'
 import { modLibrary } from './mod-library.js'
 import { normalizeBubbleConfig, bubbleVoiceSwitches, effectiveBubbleMoods, resolveBubbleMood, bubbleInstructionPreview, bubbleInjection, readDialogueBubblePlacement } from './domain/dialogue-bubbles.js'
 import { CARD_ID, createCardStorage } from './card-storage.js'
@@ -321,7 +321,7 @@ import { createProfileDataStore, TAVERN_SETTINGS_PATH } from './profile-data-sto
 import { createChatPersistence } from './domain/chat-persistence.js'
 import { createChatJournalStore } from './domain/chat-journal-store.js'
 import { createResourceGraph } from './domain/resource-graph.js'
-import { conversationUsesExpandedCandidates, providerParallelism } from './domain/tavern-settings.js'
+import { conversationUsesExpandedCandidates, conversationUsesStoryOutputToolCall, providerParallelism } from './domain/tavern-settings.js'
 import { createProviderConcurrency } from './domain/provider-concurrency.js'
 import { createTavernSettingsRuntime } from './domain/tavern-settings-runtime.js'
 import { inspectAntigravityConfig, syncAntigravityOverrides } from './domain/antigravity-request-adapter.js'
@@ -411,6 +411,10 @@ export async function apply(ctx, config) {
   const sessionPatch = await installHostSessionPatch({
     persistence,
     query: ctx.get('sessionQuery'),
+    sessionData: ctx.get('sessionData'),
+  })
+  ctx.inject?.(['sessionData'], dataCtx => {
+    sessionPatch.attachSessionData?.(dataCtx.sessionData)
   })
   if (sessionPatch.status === 'failed') console.warn('dsh-tavern: 会话补丁未安装，正文编辑、回退和重新生成不可用：' + sessionPatch.reason)
   // Only the installed compatibility reader may publish a new generation.
@@ -435,7 +439,10 @@ export async function apply(ctx, config) {
   // New games are named after their card until the first turn (domain/game-titles.js).
   const gameTitles = createGameTitles({ sessionTitle: () => ctx.get('sessionTitle'), sessions: sessionStore })
   ctx.effect(() => installTavernTokenMeter(ctx.get('tokenMeter')))
-  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections')))
+  ctx.effect(() => installHostProjectionReplay(ctx.get('sessionProjections'), ctx.get('sessionData')))
+  ctx.inject?.(['sessionData'], dataCtx => {
+    dataCtx.effect(() => installHostProjectionReplay(dataCtx.get('sessionProjections') ?? ctx.get('sessionProjections'), dataCtx.sessionData))
+  })
   // 轮次导航只列表面里还有内容的轮次：重试留下的空 turn/start 不再各占一根刻度。
   ctx.effect(() => installHostTurnRailFilter(ctx.get('sessionProjections')))
   if (llm === undefined || agentRegistry === undefined || sessionStore === undefined) {
@@ -599,7 +606,16 @@ export async function apply(ctx, config) {
   const idleMemory = createIdleMemoryMonitor({ idleMs: 45_000, minIntervalMs: 30_000, runGc: true })
   ctx.effect(() => () => idleMemory.dispose(), 'dsh-tavern: idle memory monitor')
   ctx.effect(() => registerMemoryTrimmer('host-dsh-caches', () => {
-    try { ctx.get('sessionProjectionCache')?.table?.records?.clear?.() } catch {}
+    try {
+      const rawCache = ctx.get('sessionProjectionCache')
+      const cache = rawCache?.[Symbol.for('cordis.original')] || rawCache
+      const records = cache?.table?.records
+      // Native KvTableImpl.records is an in-memory Map that cannot reload from disk on miss
+      // (read-only desktop app.asar). Only clear when replaced by our lazy on-demand LRU map.
+      if (records && (records.__dshTavernLazyPerRecordMap === true || !(records instanceof Map))) {
+        records.clear?.()
+      }
+    } catch {}
     try { ctx.get('sessionQuery')?._observations?.cache?.clear?.() } catch {}
     for (const key of Object.keys(worldBookSummaryCaches)) delete worldBookSummaryCaches[key]
   }), 'dsh-tavern: host cache memory trimmer')
@@ -630,6 +646,15 @@ export async function apply(ctx, config) {
   async function readExpandedCandidates(chat) {
     const legacy = typeof chat?.candidateTabs === 'boolean' ? undefined : (await readRawTavernSettings())?.candidateTabs
     return conversationUsesExpandedCandidates(chat, legacy)
+  }
+  async function readStoryOutputToolCall(chatOrSessionId) {
+    const chat = typeof chatOrSessionId === 'string'
+      ? await chatHeaderForSession(chatOrSessionId, ['storyOutputToolCall']).catch(() => null)
+      : chatOrSessionId
+    const globalEnabled = typeof chat?.storyOutputToolCall === 'boolean'
+      ? undefined
+      : (await readTavernSettings()).storyOutputToolCall
+    return conversationUsesStoryOutputToolCall(chat, globalEnabled)
   }
   async function extractConfiguredForegroundChoices(text, context) {
     const expanded = text.toLowerCase().includes(FOREGROUND_CHOICES_OPEN_TAG) && await readExpandedCandidates(context.chat)
@@ -954,8 +979,8 @@ export async function apply(ctx, config) {
   }
   const worldBooks = createWorldBookLibrary({
     normalizePath: normalizeResourcePath,
-    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     storyGraphs: storyGraphEnabled ? cardStoryGraphs : undefined,
+    backupBubbleTitle: (source, document) => backupBubbleTitle('worldbooks', source.cardPath || source.path, document),
     summaries: { standalone: cachedWorldBookSummary('standalone'), card: cachedWorldBookSummary('card') },
     resources: {
       globalSources: async function () { return await fileResources.globalWorldBookSources() },
@@ -3251,7 +3276,7 @@ export async function apply(ctx, config) {
     void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
     void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
   }
-  const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems } =
+  const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems, capturePluginMediaRebind } =
     createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignals, attachments: () => ctx.get('attachments'), mediaRemoved: pluginApi.mediaRemoved,
       resolveGalleryContext,
       listGalleryProviderItems: pluginApi.listGalleryProviderItems, readGalleryProviderImage: pluginApi.readGalleryProviderImage,
@@ -3939,20 +3964,11 @@ export async function apply(ctx, config) {
     ?? ((await readTavernSettings()).storyToolHistoryMode || 'story')
 
   const prepStage = (name, operation) => requestPerformance.stage(name, operation)
+  const saveSpeakerColors = createSpeakerColorWriter({updateHeader:updateChatHeader, readConfig:path => dialogueBubbles.read(path)})
   const turnOrchestrator = createTurnOrchestrator({
-    recordSpeakerColors: (chat, text) => containStage('speaker-colors', async () => {
-      const speakers = parseBubbles(text).filter(row => row.kind === 'bubble' && row.alias && row.name)
-      if (!speakers.length || !chat.cardPath) return
-      const config = await dialogueBubbles.read(chat.cardPath)
-      if (!config.enabled) return
-      const colors = new Map(Object.entries(chat.temporarySpeakerColors || {}))
-      const used = [...config.characters.map(row => row.color), ...colors.values()]
-      for (const speaker of speakers) if (!colors.has(speaker.alias) && !bubbleCharacter(config, speaker)) {
-        const color = allocateFigureColor(used)
-        colors.set(speaker.alias, color)
-        used.push(color)
-        chat.temporarySpeakerColors = Object.fromEntries(colors)
-      }
+    recordSpeakerColors: (sessionId, text) => containStage('speaker-colors', async () => {
+      const speakers = parseBubbles(text).filter(row => row.kind === 'bubble')
+      if (speakers.length) await saveSpeakerColors(await chatHeaderForSession(sessionId, ['cardPath']), speakers)
     }),
     // Either direction needs submit_story declared: output to submit this turn,
     // input because the replayed history calls name that tool.
@@ -3961,7 +3977,7 @@ export async function apply(ctx, config) {
     extractForegroundChoices: extractConfiguredForegroundChoices,
     bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
     activeDamperRuling: (chatId, turn) => narrativeDamper.activeRuling(chatId, turn),
-    storyToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+    storyToolCall: readStoryOutputToolCall,
     storyInputToolCall: async () => (await readTavernSettings()).storyInputToolCall,
     historyLayout: resolveActiveHistoryLayout,
     modEnabled: (modId, cardPath) => cardPath ? ctx.get('tavernManagedModules')?.enabled({modId,cardPath}) ?? false : false,
@@ -4336,6 +4352,19 @@ export async function apply(ctx, config) {
     },
     present: presentStory,
     sessionPatch,
+    beforeReplyEdit: async sessionId => {
+      try {
+        const carry = await capturePluginMediaRebind(sessionId)
+        if (!carry) return null
+        return async () => {
+          try { await carry() }
+          catch (error) { console.warn('dsh-tavern: 编辑正文后迁移插件媒体失败:', str(error?.message || error)) }
+        }
+      } catch (error) {
+        console.warn('dsh-tavern: 编辑正文前读取插件媒体快照失败:', str(error?.message || error))
+        return null
+      }
+    },
     // A queued edit lands between turns: wake the page so the row shows its new text.
     queuedEditApplied: sessionId => {
       notifyPluginTimeline(sessionId, 'edit', { settled: true })
@@ -4547,6 +4576,7 @@ export async function apply(ctx, config) {
   const conversationBackgroundSettings = createConversationBackgroundSettings({
     readConfig: backgroundConfigForSession, readChat: chatForSession, updateChat,
     expandedCandidates: readExpandedCandidates,
+    storyOutputToolCall: readStoryOutputToolCall,
     modelCatalog: tavernModelCatalog, modelReasoning: selection => readBackgroundModelReasoning(llm, selection),
     isPlayMode: mode => groupOfMode(mode) === 'play',
     hasNativeTool: (name, sessionId) => Boolean(ctx.tools?.get?.(name, agentRegistry.get(sessionId))),
@@ -4774,6 +4804,15 @@ export async function apply(ctx, config) {
   rpcHandlers.testStoryGraphGate = async args => storyGraphEnabled ? storyGraphRuntime.testGate(str(args?.sessionId), str(args?.userText)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.switchStoryGraphNode = async args => storyGraphEnabled ? storyGraphRuntime.switchNode(str(args?.sessionId), str(args?.nodeId)) : { ok: false, error: '剧情图功能未启用' }
   rpcHandlers.openReadingVoice = async args => speech.openReading(args && Object.hasOwn(args, 'figure') ? args.figure : undefined)
+  rpcHandlers.resolveSpeakerColors = async (args, method, serverTemplate, authority) => {
+    if (serverTemplate || !authority?.origin) throw new Error('Authenticated same-origin carrier required')
+    const {speakers} = args
+    if (!Array.isArray(speakers) || speakers.length > 64 || speakers.some(row =>
+      !row || typeof row.alias !== 'string' || !row.alias || row.alias.length > 256 ||
+      typeof row.name !== 'string' || !row.name || row.name.length > 256)) throw new TypeError('无效的说话人名单')
+    const chat = await chatHeaderForSession(args.sessionId, ['cardPath'])
+    return {colors: await saveSpeakerColors(chat, speakers.map(({alias,name}) => ({alias,name})))}
+  }
   rpcHandlers.getStageRuntimeStatus = async () => stageSwitch.read()
   rpcHandlers.prepareStageWorkbench = () => stageSwitch.ensure()
   rpcHandlers.prepareCardStage = args => stageRuntime.assets.cardStageMode(args?.path)
@@ -4818,10 +4857,10 @@ export async function apply(ctx, config) {
     idleMemory.touch()
     // Read-aloud and card frames ask for speaker metadata even in a plain game.
     if (method === 'getDialogueBubbles' && !extensionRequests.handles(method)) {
-      const chat = await chatHeaderForSession(args?.sessionId, ['cardPath','cardName','mode'])
+      const chat = await chatHeaderForSession(args?.sessionId, ['cardPath','cardName','mode','temporarySpeakerColors'])
       if (chat?.cardPath && groupOfMode(chat.mode) === 'play') await stageRuntime.assets.cardStageMode(chat.cardPath)
       if (!extensionRequests.handles(method)) {
-        return {cardPath: str(chat?.cardPath), cardName: str(chat?.cardName), config: await dialogueBubbles.read()}
+        return {cardPath: str(chat?.cardPath), cardName: str(chat?.cardName), config: await dialogueBubbles.read(), temporarySpeakerColors:chat?.temporarySpeakerColors}
       }
     }
     if (extensionRequests.handles(method)) return extensionRequests.call(method,args,authority,serverTemplate)
@@ -5049,7 +5088,7 @@ export async function apply(ctx, config) {
       bodyGeneration: sessionId => pluginBodyGeneration.route(sessionId),
       historyToolCall: async () => (await readTavernSettings()).storyInputToolCall,
       // Output side: whether a new body must be submitted through the tool.
-      storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+      storyOutputToolCall: readStoryOutputToolCall,
       storyToolThinking: async () => (await readTavernSettings()).storyToolThinking === true,
       cleanHistoryToolTraces: async () => (await readTavernSettings()).cleanHistoryToolTraces === true,
       // Experiment file overrides UI setting when present; otherwise use UI history mode.
@@ -5210,7 +5249,7 @@ export async function apply(ctx, config) {
     requestPerformance,
     runtimePrompt,
     sessionStore,
-    storyOutputToolCall: async () => (await readTavernSettings()).storyOutputToolCall,
+    storyOutputToolCall: readStoryOutputToolCall,
     writingPreparation: pluginApi.writingPreparation,
     turnOrchestrator,
     userMessageForTurn,
@@ -5227,9 +5266,15 @@ export async function apply(ctx, config) {
       // Input-only requests still declare the tool for their replayed history;
       // accepting a real submission there is harmless.
       enabled: async sessionId => {
-        if (foregroundStrategies.pureWritingTurn(sessionId)) return true
         const settings = await readTavernSettings()
-        return settings.storyInputToolCall === true || settings.storyOutputToolCall === true
+        if (settings.storyInputToolCall === true) return true
+        const chat = await chatHeaderForSession(sessionId, ['storyOutputToolCall']).catch(() => null)
+        if (conversationUsesStoryOutputToolCall(chat, settings.storyOutputToolCall)) return true
+        if (foregroundStrategies.pureWritingTurn(sessionId)) {
+          const pureWriter = await pluginApi.writingPreparation.forGame(sessionId).catch(() => null)
+          return pureWriter?.keepSubmitStory === true
+        }
+        return false
       },
       isBackground: function (sessionId) { return backgroundAgentRunner.owns(sessionId) }
     })))

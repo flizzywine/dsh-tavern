@@ -94,13 +94,7 @@
 
 **DSH 插件**：酒馆运行在 DSH 上，可以直接安装其他 DSH 插件一起使用，例如手机访问的 [dsh-pocket](https://github.com/shaobeichen/dsh-pocket)、远程登录认证的 [dsh-webui-auth](https://github.com/Yuuz12/dsh-webui-auth)、语音朗读插件等。缺什么能力，也可以让 Agent 帮你写一个自定义工具。[了解更多 →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E9%85%92%E9%A6%86%E6%8F%92%E4%BB%B6)
 
-**DSH Tavern 专属插件**：为酒馆游玩专门开发的插件。社区已有：
-
-| 插件                                                                           | 作用                                 |
-| ---------------------------------------------------------------------------- | ---------------------------------- |
-| [dsh-tavern-image](https://github.com/weixinlll/dsh-tavern-image)            | 剧情自动配图，支持 ComfyUI、NovelAI、Gemini 等多平台，带人物库 |
-
-以上为社区作者开发，更多插件见 [Discord 交流群](https://discord.gg/hYAEjKnpra)的插件分享。
+**DSH Tavern 专属插件**：为酒馆游玩专门开发的插件，完整清单见 [DSH Tavern 专属插件清单](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95)。需要更多插件，欢迎加入 [Discord 频道](https://discord.gg/hYAEjKnpra)。
 
 ## 看看实际效果
 

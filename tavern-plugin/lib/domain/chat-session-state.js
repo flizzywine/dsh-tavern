@@ -462,7 +462,7 @@ export function projectDisplayRuntimeState(chat, requestedTurn) {
 const BACKGROUND_CONFIG_DIRECT_FIELDS = Object.freeze([
   'id', 'sessionId', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion',
   'modModels', 'backgroundModelSelection', 'backgroundModelRevision', 'backgroundTasks',
-  'candidateTabs', 'webSearchEnabled', 'disabledForegroundTools', 'cardContextRevision'
+  'candidateTabs', 'webSearchEnabled', 'storyOutputToolCall', 'disabledForegroundTools', 'cardContextRevision'
 ])
 
 export const backgroundConfigHeaderFields = Object.freeze([

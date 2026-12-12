@@ -36,21 +36,44 @@ function rank(rows, value) {
   const query = normalize(value)
   const terms = [...new Set(words(query))]
   if (!terms.length) return []
-  return rows.map(({ names, detail, value }) => {
-    const score = (names.includes(query) ? 100 : names.some(n => n.includes(query)) ? 24 : 0)
-      + terms.filter(t => names.some(n => n.includes(t))).length * 4
-      + terms.filter(t => detail.includes(t)).length
-    return { value, score }
-  }).filter(row => row.score > 0).sort((a, b) => b.score - a.score).slice(0, 5).map(({ value }) => value)
+  // Keep the best five in input order on ties. Large common-name matches need no full sort.
+  const best = []
+  for (const { names, detail, value } of rows) {
+    let score = names.includes(query) ? 100 : names.some(name => name.includes(query)) ? 24 : 0
+    for (const term of terms) {
+      if (names.some(name => name.includes(term))) score += 4
+      if (detail.includes(term)) score++
+    }
+    if (!score || (best.length === 5 && score <= best[4].score)) continue
+    const at = best.findIndex(row => row.score < score)
+    best.splice(at < 0 ? best.length : at, 0, { value, score })
+    if (best.length > 5) best.pop()
+  }
+  return best.map(row => row.value)
 }
 
 export function createStoryImageAssets({ definitions, config, paragraphs, outfitsFor, wearing, styleLocked = false, promptMode, entryGroups = [] }) {
   const styles = (config.stylePresets || []).filter(row => row?.id && row.enabled !== false)
   const knownStyle = id => !styleLocked && styles.find(row => row.id === id)
   let visualSearch, styleRows
+
+  // A history update publishes a new character array. Reuse aliases and face text
+  // between tool calls, but always ask the stage about the requested paragraph.
+  let indexedCharacters, rows
+  function characterIndex(characters) {
+    if (characters === indexedCharacters) return rows
+    rows = characters.filter(row => row.enabled !== false).map(row => {
+      const aliases = String(row.match || '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean).slice(0, 6)
+      const face = String(row.imagePrompt ?? row.traits?.face ?? '').slice(0, 320)
+      return searchable([row.id, row.name, ...aliases], face, { row, aliases, face })
+    })
+    indexedCharacters = characters
+    return rows
+  }
+
   async function lookup(args) {
     if (!Array.isArray(args?.queries) || !args.queries.length || args.queries.length > 4) throw Error('一次可提供 1–4 条查询')
-    let scoped, people
+    let scoped
     return Promise.all(args.queries.map(async item => {
       const { kind, query, after } = item ?? {}
       if (typeof query !== 'string' || !query.trim() || query.length > 120) return { error: '关键词需为 1–120 字' }
@@ -80,11 +103,7 @@ export function createStoryImageAssets({ definitions, config, paragraphs, outfit
       const paragraph = after === undefined ? null : paragraphs.find(row => row.para === after)
       if (after !== undefined && !paragraph) return { error: 'after 应为当前正文的段号' }
       scoped ??= definitions()
-      people ??= scoped.characters.filter(row => row.enabled !== false).map(row => {
-        const aliases = String(row.match || '').split(/[,，、\n]/).map(name => name.trim()).filter(Boolean).slice(0, 6)
-        const face = String(row.imagePrompt ?? row.traits?.face ?? '').slice(0, 320)
-        return searchable([row.id, row.name, ...aliases], face, { row, aliases, face })
-      })
+      const people = characterIndex(scoped.characters)
       const matches = rank(people, query).map(({ row, aliases, face }) => ({
         id: row.id, name: row.name, aliases, face, current: row.current?.outfit || '', hasReference: Boolean(row.referenceImage?.id),
         outfits: outfitsFor(row, scoped).filter(o => o.enabled !== false).slice(0, 8)

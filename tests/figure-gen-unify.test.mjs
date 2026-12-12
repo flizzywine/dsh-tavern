@@ -24,9 +24,12 @@ async function stageViews() {
   // A plain element tree: {type, props, children}; helpers of the core are small stand-ins for the slots used here.
   const createElement = (type, props, ...children) => ({type, props: props || {}, children: children.flat()})
   const IconButton = props => props, Spinner = () => null
-  const given = {React: {memo: view => view, createElement, Fragment: 'fragment'}, h: createElement, IconButton, Spinner,
+  const given = {React: {memo: view => view, createElement, Fragment: 'fragment',
+    useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}], useEffect() {}}, h: createElement, IconButton, Spinner,
     directorCommands: require('../tavern-plugin/packages/dsh-presentation-protocol/src/director-commands.cjs'),
     emotionMapped: (kind, outfit, manifest, id) => !!outfit.stills?.[id],
+    outfitEmotionRows: figure => figure.emotions,
+    emotionState: (outfit, manifest, id) => manifest.emotions[id],
     outfitImageId: (outfit, id) => id,
     spriteSlotTakesStill: (outfit, manifest, id) => !outfit.talking?.includes(id)}
   const names = new Proxy(given, {get: (target, name) => Object.hasOwn(target, name) ? target[name] : () => null})
@@ -65,4 +68,26 @@ test('a waiting picture is decided by the one ✕｜✓ pill; 不要 drops every
   assert.deepEqual(rejected, ['s', 'a'])
   assert.deepEqual(adopted, ['s', 'a'])
   assert.equal(views.GenTileDecide({gen, cells: [{state: 'running'}], label: '', id: 'joy', run() {}, acceptAll() {}}), null)
+})
+
+test('the expression menu regenerates the right image and passes the expression to both avatar actions', async () => {
+  const {views} = await stageViews()
+  const calls = []
+  const daily = {...outfit, avatars: {sad: 'face'}, sprite: {manifestKey: 'daily', assets: {'joy.png': 'h2'}}}
+  const pack = {manifest: {id: 'p'}, sprites: {daily: {emotions: {joy: {stage: {src: 'joy.png'}}}}}}
+  const gen = fakeGen({openDialog: ({kind, emotionId}, {mode}) => calls.push([mode, kind, emotionId])})
+  const tab = views.FigureGenTab({gen, pack, figure: {...figure, outfits: [daily]}, outfit: daily,
+    cropAvatar: id => calls.push(['crop', id]), uploadAvatar: id => calls.push(['upload', id])})
+  const wall = tab.children.flatMap(child => child?.children || []).find(child => child?.props?.role === 'list')
+  const menu = id => {
+    const tile = wall.children.find(child => child.props.row.id === id)
+    const popover = tile.type(tile.props).children.find(child => child?.props?.content)
+    return popover.props.content(() => {}).children.filter(Boolean)
+  }
+  const labels = items => items.map(item => item.children.at(-1).children[0])
+  const items = menu('joy')
+  assert.deepEqual(labels(items), ['查看大图', '下载', '重新生成', '设为默认', '设为头像', '上传头像'])
+  for (const i of [2, 4, 5]) items[i].props.onClick()
+  assert.deepEqual(calls, [['redraw', 'sprite', 'joy'], ['crop', 'joy'], ['upload', 'joy']])
+  assert.deepEqual(labels(menu('sad')), ['查看大图', '下载', '重新生成', '设为默认', '上传头像'])
 })

@@ -136,20 +136,21 @@ export function registerTavernHttpRoutes({
   }
 
   function classifyTavernRequest(method, rawUrl) {
-    const parsed = rawUrl instanceof URL ? rawUrl : new URL(rawUrl ?? '/', 'http://x')
+    const resolvedMethod = method || 'GET'
+    const parsed = rawUrl instanceof URL ? rawUrl : new URL(String(rawUrl ?? '/'), 'http://x')
     const pathname = decodeURIComponent(parsed.pathname)
     const cachedAssetMatch = /^\/api\/dsh-tavern\/remote-assets\/([0-9a-f]{64})(?:\/[^/]*)?$/i.exec(pathname)
-    const readsStaticAsset = method === 'GET' && pathname === '/api/dsh-tavern/static-assets'
-    const readsFullTemplate = method === 'GET' && pathname.startsWith(FULL_PROMPT_TEMPLATE_ASSET_PREFIX)
-    const readsOfficialMvu = method === 'GET' && pathname === OFFICIAL_MVU_VERSION.assetUrl
-    const readsRuntimeAsset = (method === 'GET' || method === 'HEAD') && pathname.startsWith(TAVERN_RUNTIME_ASSET_PREFIX)
-    const readsClientAsset = method === 'GET' && pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)
-    const readsPluginAsset = (method === 'GET' || method === 'HEAD') && pathname.startsWith(PLUGIN_ASSET_PREFIX)
-    const readsCachedAsset = method === 'GET' && Boolean(cachedAssetMatch)
-    const castImage = method === 'GET' && pathname === '/api/dsh-tavern/cast-asset' ? parsed.searchParams : null
+    const readsStaticAsset = resolvedMethod === 'GET' && pathname === '/api/dsh-tavern/static-assets'
+    const readsFullTemplate = resolvedMethod === 'GET' && pathname.startsWith(FULL_PROMPT_TEMPLATE_ASSET_PREFIX)
+    const readsOfficialMvu = resolvedMethod === 'GET' && pathname === OFFICIAL_MVU_VERSION.assetUrl
+    const readsRuntimeAsset = (resolvedMethod === 'GET' || resolvedMethod === 'HEAD') && pathname.startsWith(TAVERN_RUNTIME_ASSET_PREFIX)
+    const readsClientAsset = resolvedMethod === 'GET' && pathname.startsWith(TAVERN_CLIENT_ASSET_PREFIX)
+    const readsPluginAsset = (resolvedMethod === 'GET' || resolvedMethod === 'HEAD') && pathname.startsWith(PLUGIN_ASSET_PREFIX)
+    const readsCachedAsset = resolvedMethod === 'GET' && Boolean(cachedAssetMatch)
+    const castImage = resolvedMethod === 'GET' && pathname === '/api/dsh-tavern/cast-asset' ? parsed.searchParams : null
     const embeddedImage = Boolean(castImage?.has('access'))
-    const readsCapability = method === 'GET' && (embeddedImage || ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname))
-    const cookieFree = method === 'GET' && (readsCapability || readsCachedAsset || readsStaticAsset || readsOfficialMvu || readsFullTemplate || readsRuntimeAsset || readsClientAsset || readsPluginAsset)
+    const readsCapability = resolvedMethod === 'GET' && (embeddedImage || ['/api/dsh-tavern/session-resource', '/api/dsh-tavern/helper-history'].includes(pathname))
+    const cookieFree = readsCapability || readsCachedAsset || readsStaticAsset || readsOfficialMvu || readsFullTemplate || readsRuntimeAsset || readsClientAsset || readsPluginAsset
     return {
       parsed,
       pathname,
@@ -174,6 +175,18 @@ export function registerTavernHttpRoutes({
     } catch {
       return false
     }
+  }
+
+  function handleVersionRequest(req, res) {
+    const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+    if (pathname !== '/version') { res.writeHead(404); res.end('not found'); return }
+    if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...(req.headers?.origin === 'null' ? { 'Access-Control-Allow-Origin': '*' } : {}),
+    })
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ pkgVersion: '1.12.14' }))
   }
 
   const webServer = ctx.get('webServer')
@@ -205,13 +218,7 @@ export function registerTavernHttpRoutes({
         kind: 'prefix',
         path: '/version',
         auth: 'anonymous',
-        handler: async (req, res) => {
-          const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
-          if (pathname !== '/version') { res.writeHead(404); res.end('not found'); return }
-          if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, { Allow: 'GET, HEAD' }); res.end(); return }
-          res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' })
-          res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ pkgVersion: '1.12.14' }))
-        }
+        handler: async (req, res) => { handleVersionRequest(req, res) }
       })
     })
     ctx.effect(() => webServer.register({
@@ -293,7 +300,11 @@ export function registerTavernHttpRoutes({
             }
           } else {
             const rejection = connectionRequestRejection(ctx.get('connection'), req, { peer, ctx })
-            if (rejection) { res.writeHead(rejection); res.end('forbidden'); return }
+            if (rejection) {
+              res.writeHead(rejection)
+              res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
+              return
+            }
           }
         }
         const origin = req.headers.origin

@@ -31,7 +31,7 @@ test('游玩通过一个工具保留 DSH 的正文加载和 Tavern 的受限参�
   let enabled = true
   let available = true
   const nativeSkill = { name: 'dialogue', provider: 'tavern', content: '按场景展开', invocation: { modelInvocable: true } }
-  apply({ tools, on() {}, workingDirectory: { ensure: async () => '/game' }, skills: {
+  apply({ tools, on() {}, workingDirectory: { ensure: async () => '/game', environment: () => undefined, host: () => undefined }, skills: {
     async list(lookup) {
       assert.equal(lookup.scope, agent)
       assert.equal(lookup.signal, signal)

@@ -16,6 +16,7 @@ import { resolveDesktopAsarCommand, resolveDshCliEntry, resolveHostDependencies 
 import { proxyEnvironment } from './system-proxy.mjs'
 import { buildTavernServerBundle, compileCacheEnv, deduplicateRuntimePackages, lowMemoryNodeArgs, lowMemoryProcessEnv, minifyRuntimePackages, patchAppBootResolutionCache, patchClientModulesOnDemand, patchSessionProjectionCacheLazy, patchToolCordisLazyCatalog, patchToolWebLazyTurndown, patchZodLazyLocales } from './runtime-startup-optimization.mjs'
 import path from 'node:path'
+import { BUNDLED_SCENE_IMAGE_DIR, SCENE_IMAGE_PACKAGE_NAME, installBundledSceneImagePlugin } from './bundled-scene-image-plugin.mjs'
 import { installBundledTavernPlugins } from './bundled-tavern-plugins.mjs'
 import { resolveTavernDataRoot } from '../tavern-plugin/lib/domain/tavern-data.js'
 import { migrateSessionPrefixEvents } from './session-prefix-migration.mjs'
@@ -511,6 +512,23 @@ export function syncBundledTavernPlugins({
   logger = console,
 } = {}) {
   const results = installBundledTavernPlugins({ sourceRoot, dataRoot, profileDir, logger })
+  if (existsSync(path.join(sourceRoot, ...BUNDLED_SCENE_IMAGE_DIR))) {
+    try {
+      const sceneImage = installBundledSceneImagePlugin({ sourceRoot, dataRoot, profileDir, logger })
+      results.push({ ...sceneImage, packageName: SCENE_IMAGE_PACKAGE_NAME })
+      if (sceneImage.hint) logger.warn?.('[Tavern 插件] ' + sceneImage.hint)
+    } catch (error) {
+      logger.warn?.('[Tavern 插件] 内置剧情生图插件同步失败（不影响 Tavern 使用）：' + (error?.message || error))
+      results.push({
+        action: 'failed',
+        reason: String(error?.message || error),
+        version: null,
+        target: null,
+        installedVersion: null,
+        packageName: SCENE_IMAGE_PACKAGE_NAME,
+      })
+    }
+  }
   for (const bundled of results) {
     if (bundled.action === 'installed') {
       logger.log?.(`已内置插件 ${bundled.packageName} ${bundled.version}：${bundled.target}`)

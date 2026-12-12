@@ -1,4 +1,4 @@
-import { BUILTIN_PROMPT_ENTRIES, searchPromptEntries } from './prompt-entry-catalog.js'
+import { BUILTIN_PROMPT_ENTRIES, createPromptEntrySearch } from './prompt-entry-catalog.js'
 
 // The same matcher serves the planner and the workbench preview.
 export const PROMPT_ENTRY_LIMIT = 1000
@@ -83,18 +83,36 @@ export function promptEntryGuidance(matches) {
 const sceneTerm = ({ id, title, group, content, format, injection }) =>
   ({ id, title, group, content: content.slice(0, 1000), format, injection })
 
+// Configuration edits replace the normalized array. Cache only its last group
+// selection, and always match the current story text at query time.
+const sceneIndexes = new WeakMap()
+function sceneIndex(entries, groups, matched) {
+  const matchedIds = matched.map(entry => entry.id)
+  const key = JSON.stringify([[...groups], matchedIds])
+  const cached = sceneIndexes.get(entries)
+  if (cached?.key === key) return cached
+  const used = new Set(entries.map(entry => entry.id))
+  for (const id of matchedIds) used.add(id)
+  const builtin = BUILTIN_PROMPT_ENTRIES.filter(entry => !used.has(entry.id)
+    && (!groups.size || groups.has('') || groups.has(normalize(entry.group))))
+  const result = {
+    key, search: createPromptEntrySearch(builtin),
+    guidance: entries.filter(entry => entry.injection === 'guidance' && !entry.always),
+  }
+  sceneIndexes.set(entries, result)
+  return result
+}
+
 /** Supplemental guidance only. Never use a search result as an exact prompt injection. */
-export function suggestPlannerSceneTerms(entries, blocks, text, matched) {
+export function suggestPlannerSceneTerms(entries, blocks, text, matched = []) {
   const selectors = blocks.filter(block => block.kind === 'entries')
   const groups = new Set(selectors.map(block => normalize(block.entryGroup || '')))
-  const used = new Set([...entries, ...matched].map(entry => entry.id))
+  const { guidance, search } = sceneIndex(entries, groups, matched)
   // With a module, its own exact matches are already in the prompt. Without a module,
   // saved guidance is eligible only through its original trigger and exclusion rules.
-  const saved = selectors.length ? [] : matchPromptEntries(entries.filter(entry => entry.injection === 'guidance' && !entry.always),
-    [{ kind: 'entries' }], text).slice(0, 6)
+  const saved = selectors.length ? [] : matchPromptEntries(guidance, [{ kind: 'entries' }], text).slice(0, 6)
   const limit = 6 - saved.length
   if (!limit) return saved.map(sceneTerm)
-  const builtin = searchPromptEntries(BUILTIN_PROMPT_ENTRIES.filter(entry => !used.has(entry.id)
-    && (!groups.size || groups.has('') || groups.has(normalize(entry.group)))), text, { limit, scene: true })
+  const builtin = search(text, { limit, scene: true })
   return [...saved, ...builtin].map(sceneTerm)
 }

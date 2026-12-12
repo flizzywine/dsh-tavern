@@ -12,7 +12,7 @@ export { effectiveImageProvider, supportsImageReferences, supportsImageTaskResum
 
 const DEFAULT_MAX = 32 * 1024 * 1024
 const DEFAULT_TIMEOUT = 300_000
-import { IMAGE_PROVIDERS, PROVIDER_DEFAULTS as PROVIDERS } from './provider-definitions.js'
+import { PROVIDER_DEFAULTS as PROVIDERS } from './provider-definitions.js'
 export { IMAGE_PROVIDERS } from './provider-definitions.js'
 
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif'])
@@ -340,7 +340,7 @@ async function generateNovelai(channel, request, ctx) {
 }
 
 async function generateOpenai(channel, request, ctx, provider) {
-  const { base, fetchImpl, signal, max, channel: ch, jsonLimit } = ctx
+  const { max, channel: ch } = ctx
   const { width, height } = requestedDims(ch, request)
   const path = endpointFromOption(ch, 'generatePath', '/images/generations')
   const orientationSize = width > height * 1.15 ? '1536x1024' : height > width * 1.15 ? '1024x1536' : '1024x1024'

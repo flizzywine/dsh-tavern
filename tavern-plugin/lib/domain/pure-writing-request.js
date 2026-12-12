@@ -21,7 +21,7 @@ const KEEP_FIXED_SECTIONS = new Set([
 const SKIP_CONTEXT_PLAN_SECTIONS = new Set(['world-book-title-hints', 'variable-update'])
 const { tavernIsWritingInjection, tavernWithoutPrivateWritingReceipts, tavernWritingReceiptSections } = receipts
 
-export function pureWritingTools(tools, { allowSubmitStory = true } = {}) {
+export function pureWritingTools(tools, { allowSubmitStory = false } = {}) {
   if (!allowSubmitStory) return []
   return (tools || []).filter(tool => tool?.name === STORY_SUBMIT_TOOL_NAME)
 }
@@ -170,7 +170,7 @@ export function pureWritingInjection(frame, material) {
   }
 }
 
-export function projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory = true }) {
+export function projectPureWritingRequest(request, { context, injection, frame, allowSubmitStory = false }) {
   const messages = structuredClone(context.messages)
   const preset = context.foregroundPreset
   if (preset) messages.push(...runtimePresetPhaseMessages(preset, 'middle'))

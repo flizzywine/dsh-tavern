@@ -330,9 +330,13 @@ function createConversationSettingsModule({
     function SessionToolsSection({ config }) {
         const [problem, write] = useSectionWriter(config);
         const data = config.data, catalog = data?.foregroundTools || [], disabled = data?.disabledForegroundTools || [];
+        const storyOutputToolCall = data?.storyOutputToolCall === true;
         const off = !data || config.busy, names = catalog.map(tool => tool.name);
         async function save(next) {
             if (await write({ disabledForegroundTools: next }, { disabledForegroundTools: next })) notifyTavernDataChanged(["sessions"], "play-controls");
+        }
+        async function toggleStoryOutputToolCall(enabled) {
+            if (await write({ storyOutputToolCall: enabled }, { storyOutputToolCall: enabled })) notifyTavernDataChanged(["sessions"], "play-controls");
         }
         const toggle = (name, enabled) => void save(enabled ? disabled.filter(value => value !== name) : [...new Set([...disabled, name])]);
         const on = names.filter(name => !disabled.includes(name)).length;
@@ -342,14 +346,25 @@ function createConversationSettingsModule({
                 h(packUi.MenuItem, { key: "on", disabled: off || on === names.length, onClick: () => { close(); void save(hiddenDisabled); } }, (globalThis.__dshTavernT?.("conversationSettings.3f0acb4b") ?? "全部开启")),
                 h(packUi.MenuItem, { key: "off", disabled: off || on === 0, onClick: () => { close(); void save([...hiddenDisabled, ...names]); } }, (globalThis.__dshTavernT?.("conversationSettings.6fe9dcf2") ?? "全部关闭")),
                 h(packUi.MenuItem, { key: "reload", disabled: config.busy, onClick: () => { close(); void config.load(); } }, (globalThis.__dshTavernT?.("common.38108eaa") ?? "刷新"))] });
+        const toolRows = [
+            ...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: globalThis.__dshTavernI18n?.translateText?.(tool.label) ?? tool.label,
+                help: [tool.name, globalThis.__dshTavernI18n?.translateText?.(tool.description) ?? tool.description].filter(Boolean).join("\n"), disabled: off,
+                status: tool.source === "plugin" ? h("span", { className: "ap-section-meta dsh-session-tool-source" }, (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件")) : null,
+                checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) })),
+            data ? h(packUi.SwitchRow, {
+                key: "submit_story",
+                label: (globalThis.__dshTavernT?.("globalSettings.49cdf972") ?? "输出走工具调用"),
+                help: "submit_story\n默认关闭（跟随全局设置）。开启后，本局前台正文请求携带 submit_story 并通过该工具提交正文；也可在全局设置的「防截断」中统一开关。",
+                disabled: off,
+                checked: storyOutputToolCall,
+                onChange: checked => void toggleStoryOutputToolCall(checked)
+            }) : null
+        ].filter(Boolean);
         return h(packUi.StageSection, { title: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具"), meta: data ? on + " / " + names.length : undefined, foldKey: FOLD((globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具")), defaultFolded: true, action: menu,
                 help: (globalThis.__dshTavernT?.("conversationSettings.8d2248a9") ?? "逐项决定正文能用哪些工具，关闭后下一轮生效。插件工具须声明可用于游玩，本局生成后按实际可用范围更新。") },
             !data && !config.error ? h(PanelLoading, { shape: "fields", count: 4 }) : null,
-            data && !catalog.length ? h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具") }) : null,
-            catalog.length ? rows(...catalog.map(tool => h(packUi.SwitchRow, { key: tool.name, label: globalThis.__dshTavernI18n?.translateText?.(tool.label) ?? tool.label,
-                help: [tool.name, globalThis.__dshTavernI18n?.translateText?.(tool.description) ?? tool.description].filter(Boolean).join("\n"), disabled: off,
-                status: tool.source === "plugin" ? h("span", { className: "ap-section-meta dsh-session-tool-source" }, (globalThis.__dshTavernT?.("common.76fcd732") ?? "插件")) : null,
-                checked: !disabled.includes(tool.name), onChange: checked => toggle(tool.name, checked) }))) : null,
+            data && !toolRows.length ? h(EmptyState, { compact: true, noun: (globalThis.__dshTavernT?.("conversationSettings.c64e57cf") ?? "前台工具") }) : null,
+            toolRows.length ? rows(...toolRows) : null,
             data ? h("div", { className: "dsh-session-request-tools-group" },
                 h("h4", null, (globalThis.__dshTavernT?.("conversationSettings.702e8cfd") ?? "最近请求实际携带的工具")), h(LatestRequestTools, { entries: data.requestTools, scope: "foreground" })) : null,
             problemLine(problem));

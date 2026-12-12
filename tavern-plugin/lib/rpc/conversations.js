@@ -23,6 +23,19 @@ export function createConversationHandlers(deps) {
       await deps.conversationRegistry.sync(saved)
       return { title: saved.title }
     },
+    async setConversationFavorite(args) {
+      const chat = await chatForSession(args && args.sessionId)
+      if (!chat) throw new Error('当前会话没有绑定 Tavern 对话')
+      const favorite = Boolean(args && args.favorite)
+      const saved = await updateChat(chat.id, current => {
+        const next = { ...current }
+        if (favorite) next.favorite = true
+        else delete next.favorite
+        return next
+      }, { source: 'conversation.favorite', metadataOnly: true, touchUpdatedAt: false })
+      await deps.conversationRegistry.sync(saved, { metadataOnly: true })
+      return { favorite: Boolean(saved.favorite) }
+    },
     async markConversationOpened(args) {
       return await deps.conversationRegistry.touch(args && args.sessionId, Date.now())
     },

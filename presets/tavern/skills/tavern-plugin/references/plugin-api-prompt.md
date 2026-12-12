@@ -4,7 +4,7 @@
 
 ## `promptSection({ name, text })`
 
-往**游玩时的正文提示词**里添加插件拥有的叙事上下文。舞台表现通过导演命令控制，不在这里引入展示协议。`name` 用小写字母、数字、点、下划线和连字符。`text` 可以是字符串，也可以是函数：每次请求模型前调用，收到 `{ gameId }`，返回空字符串就不加。
+往**游玩时的正文提示词**里添加插件拥有的叙事上下文。舞台表现通过导演命令控制，不在这里引入展示协议。`name` 用小写字母、数字、点、下划线和连字符。`text` 可以是字符串，也可以是函数：每次请求模型前调用，收到 `{ gameId, turn }`（`target: 'call'` 时额外含 `target`、`subject`），返回空字符串就不加。
 
 - 插件段落放在 Tavern 自己的系统提示之后，多个插件按插件名排序。单段最多 8000 字。
 - 只进入游玩时的正文请求，不进入人物卡工作台和后台任务（变量结算、生图规划等）；使用 SillyTavern 兼容请求模式时不生效。
@@ -31,7 +31,7 @@
 
 提供插件在本局生效的 Guide。检查 `ctx.tavern.capabilities.guideSource === 1` 后注册。
 
-- `name` 在插件内唯一。 `text` 可为文字或接收 `{ gameId }` 的函数。返回空字符串时本次省略。正文、候选、舞台导演和 Tavern 后台结算均可读取。
+- `name` 在插件内唯一。`text` 可为文字或接收 `{ gameId, beforeBody?, waitForGuide?, turn?, storyTurn?, signal? }` 的函数。返回空字符串时本次省略。正文、候选、舞台导演和 Tavern 后台结算均可读取。
 - 每条最多 2000 字，使用纯文本。函数适合读取插件已保存的方向，模型规划放在独立任务中。插件卸载或停用后停止注入。
 - 来源内容随插件自己的数据保存。玩家手动添加的 Guide 仍可在「酒馆状态」中管理。
 
@@ -71,11 +71,15 @@ ctx.tavern.worldbookEntries({ name: 'session', entries: async ({ gameId, turn })
 - 不合格的条目（`id` 重复、超长、含模板）被跳过，原因记进 Tavern 日志；同一个问题只记一次，直到它变化。
 - 和 `worldbookSource` 的区别：`worldbookSource` 由插件自己决定加入哪些内容，直接写进正文请求；`worldbookEntries` 只把条目放进条目池，加不加入由 Tavern 召回决定。
 
+## `worldbookScanText({ name, text })`
+
+往本局世界书关键词扫描文本里追加内容，使插件维护的状态摘要、场景标签等也能参与世界书关键词匹配。`text` 可以是字符串或接收 `{ gameId }` 的函数（返回空字符串则跳过）；单段最多 8000 字，出错时跳过，插件卸载时自动撤销。
+
 ## `settlementSection({ name, text })`（第 2 版）
 
 往每轮的**后台结算**任务里加一段说明，例如「本轮结束时用 `anchor_submit` 记录叙事锚点」。`text` 是字符串或函数，函数收到 `{ gameId, turn, text, textVersion }`：`text` 是正在结算的这一轮正文（结算结束前 `getTurn` 还读不到它），按它决定这一轮要写什么。出错时跳过。
 
-## `settlementTool({ name, description, parameters, enabledFor?, execute })`（第 2 版）
+## `settlementTool({ name, description, parameters, enabledFor?, required?, execute })`（第 2 版）
 
 给后台结算的模型一个工具，和 Tavern 自己的结算工具同级。
 
@@ -84,6 +88,7 @@ ctx.tavern.settlementTool({
   name: 'anchor_submit',
   description: '记录本轮的叙事锚点',
   parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'] },
+  required: true, // 可选（capabilities.settlementToolRequired === 1）：本轮必交，避免主结算先提交后提前收卷
   async execute({ gameId, turn, arguments: args }) {
     await save(gameId, turn, args.text)
     return { ok: true }
@@ -93,16 +98,19 @@ ctx.tavern.settlementTool({
 
 - `name` 用小写字母、数字和下划线，以字母开头，3–48 个字符；不能和 Tavern 自己的工具或其他插件的工具重名。
 - 插件有自己的功能开关时，提供 `enabledFor({ gameId, turn })`。返回 `true` 才会向模型声明并开放执行。与对应的 `settlementSection` 共用开关判断。
+- `required`（可选布尔值，默认 `false`，可用 `ctx.tavern.capabilities?.settlementToolRequired === 1` 探测）：
+  - 设为 `true` 时，宿主会等待主结算与本轮所有启用的 `required` 插件工具都**成功调用**（未抛错且返回结果不是 `{ ok: false }`）后再收卷：若同轮一并交齐则立即结束，无额外往返；若模型先提交了主结算，宿主不会提前结束回合，会在主结算工具返回中提示剩余必交工具并允许下一轮补交（补交完成即立刻收卷）；若最终仍未成功调用，会在结算回执与诊断中显式列出未提交的必交工具。
+  - **仅对每轮必交的写入工具设 `required: true`**；只读查询工具或按需更新工具（无变化时不调用）保持默认 `false`，避免产生多余提示或误报。
 - `execute` 的返回值交给模型：字符串原样给，其他值转成 JSON。抛错或 30 秒没有返回时，模型收到一条失败说明，本轮结算照常进行。
-- 每轮结算里，所有插件工具合计最多调用 8 次；插件工具要在模型提交本轮结算之前调用，提交之后再调用会被拒绝。
+- 每轮结算里，所有插件工具合计最多调用 8 次；`required: false` 的插件工具应在提交主结算之前调用（无待完成必交工具时，主结算提交后即收卷并拒绝后续插件调用）；存在未完成的 `required: true` 工具时，允许在主结算后继续调用插件工具直至必交工具全部完成。
 - 只在后台结算任务里可调用，候选、生图等其他后台任务里调用会被拒绝。
 - 插件工具跟着 Tavern 自己的结算一起运行：玩家关掉了所有后台结算项时，这一轮不会运行结算，插件工具也就不会被调用。需要每轮必定执行的逻辑，请放在 `onTurnSettled` 里。
-- 启动时注册工具。现有后台会话会按当前开关刷新工具可用性，新注册的工具随下一次后台会话载入。
-- 插件不在这一局生效时（例如别的人物卡的卡内插件），它的工具仍在工具列表里（缓存前缀不变），但每轮结算任务会写明哪些插件工具本轮可用、哪些不可用，调用不可用的工具会被拒绝。
+- 插件加载时声明工具。每次开始后台结算时，按本局的插件和工具开关更新工具清单；局中开启的工具从下一次结算起可用，不需要新开后台会话。关闭的工具即使已列在正在进行的结算里，执行时也会被拒绝。
+- 结算任务只列出本次提供给模型的插件工具，并标明哪些为必交。卡内插件的工具只出现在它那张卡的局里，别的卡的局里看不到，也调用不了。
 
 ## `candidateSection({ name, text })`（第 2 版）
 
-往后台**候选**任务（生成下一步行动选项）里加一段要求，例如「至少给一个探索类选项」。`text` 是字符串或函数，函数收到 `{ gameId }`。出错时跳过，候选照常生成。
+往后台**候选**任务（生成下一步行动选项）里加一段要求，例如「至少给一个探索类选项」。`text` 是字符串或函数，函数收到 `{ gameId, turn }`。出错时跳过，候选照常生成。
 
 ## `compactionSection({ name, text })`（第 2 版）
 
@@ -131,7 +139,7 @@ ctx.tavern.replaceSettlement({
 - **范围**：只替换普通卡的姿势结算（以及同一步里的人物设计）。使用官方 MVU 变量的卡，变量结算仍由 Tavern 负责，不会调用 `settle`。玩家关掉了所有后台结算项时，这一轮不结算，也不调用 `settle`。
 - **只有一个生效**：每个插件只能注册一次。只有一个插件注册时，它自动生效；有多个时都不生效，用 Tavern 自己的结算。
 
-## `settlementTask({ name, title?, phase?, run })`（第 2 版）
+## `settlementTask({ name, title?, phase?, runOnReply?, member?, run })`（第 2 版）
 
 注册一个**结算任务**：每轮正文写完后，和 Tavern 自己的结算排在一起依次运行。适合记忆整理、世界推演、写作建议这类每轮都要做、有自己的提示词和流程的后台工作。
 
@@ -140,6 +148,8 @@ ctx.tavern.settlementTask({
   name: 'world-events',
   title: '世界推演',          // 显示给玩家；省略时用 name
   phase: 'after',             // 'before'：Tavern 自己的结算之前；'parallel'（第 3 版）：和它同时；'after'（默认）：之后
+  runOnReply: false,          // 可选，仅 phase === 'parallel' 时可设为 true（需 capabilities.settlementTasksOnReply === 1）：正文定稿即启动，与变量结算并行
+  member: 'analyst',          // 可选，已通过 tavern.member() 注册的成员名，用于后台任务页展示
   async run({ gameId, turn, textVersion, text, variables, phase, signal, runAgent }) {
     const { text: events } = await runAgent({ prompt: '按这一轮的剧情推演各方势力的进展，列成要点：\n' + text })
     await ctx.tavern.saveTurnData({ gameId, turn, textVersion, data: { events } })
@@ -152,15 +162,18 @@ ctx.tavern.settlementTask({
 - **`run` 收到**：这一轮的 `gameId`、`turn`、`textVersion`、`text`、`rawText`、`card`、`variables`（同 `onTurnSettled`），以及 `phase`、`signal`、`runAgent`。`before`、`parallel` 任务看到的是结算前的变量；`after` 任务看到的是 Tavern 结算之后的变量，前面的任务改过变量时，后面的任务读到的是改过的。
 - **`runAgent(input)`**：等同 `runTask`，参数相同（`prompt`、`tools`），`gameId` 和 `signal` 已经替你填好。提示词、工具、流程都由插件自己决定，也可以不用它，改用 DSH 的 `llm` 服务。
 - **每个正文版本只跑一次**：同一个 `textVersion` 的同一阶段不会重复运行（例如重试结算时）。编辑正文、重新生成产生新版本后会再跑。
+- **`settlementTool` 与 `settlementTask({ phase: 'after' })` 选型**：
+  - 顺手借用主结算上下文与缓存前缀的轻量/结构化写入，用 `settlementSection` + `settlementTool`（每轮必交时加 `required: true`）。
+  - 需要独立长输出、多步工具推理，或必须基于本轮已提交后的最新 MVU 变量再做记录的重型任务（如大段叙事锚定、世界推演），推荐拆成 `settlementTask({ phase: 'after' })` 配合 `runAgent()`，避免与主结算挤占单轮输出预算。
 - **停止与超时**：玩家点「停止后台」、或这一轮的正文版本被替换（回退、重新生成、编辑）时 `signal` 中止，这一阶段剩下的任务不再运行，不记为错误。单个任务 5 分钟没结束按出错处理。
 - **出错**：只记进 Tavern 日志，接着跑下一个任务；不影响 Tavern 自己的结算和下一轮。
 - **进度**：运行中，后台等待提示会写明「插件「插件名 · 任务名」正在结算」，期间本局显示后台忙，候选、编辑等操作要等它结束。
 - `before`、`parallel` 任务运行时这一轮还没结算完：可以 `saveTurnData`，不能用 `setVariables`、`editTurn`（它们要等结算结束）。想让 Tavern 的结算用上 `before` 任务的产出，配合 `settlementSection` 把它写进结算说明。
 - 开场白不触发结算任务。
 
-## `manualTask({ name, title?, description?, input?, run })`（第 2 版）
+## `manualTask({ name, title?, description?, input?, member?, run })`（第 2 版）
 
-注册一个**手动任务**：游玩时状态栏的「插件任务」里出现一个按钮，玩家点了才运行。适合「整理一下记忆」「生成本章总结」这类按需的后台工作。
+注册一个**手动任务**：游玩时状态栏的「插件任务」里出现一个按钮，玩家点了才运行。适合「整理一下记忆」「生成本章总结」这类按需的后台工作。可选 `member` 为已注册的成员名，用于在后台任务页展示归属。
 
 ```js
 ctx.tavern.manualTask({
@@ -183,9 +196,9 @@ ctx.tavern.manualTask({
 
 替玩家启动本插件的一个手动任务，效果和玩家点按钮一样，任务开始后立即返回 `{ started: true }`。适合插件在自己的面板里放按钮。不能启动时（例如后台正忙）抛错。
 
-## `runTask({ gameId, prompt, tools?, signal? })`（第 2 版）
+## `runTask({ gameId, prompt, tools?, signal?, member?, taskName?, title?, turn?, historyRecall?, variableRead?, history?, opening? })`（第 2 版）
 
-让 Tavern 为这局开一个一次性的后台 Agent，替插件完成一项任务，返回 `{ text }`。它用这局的后台模型，带着和 Tavern 自己的后台任务一样的背景：人物卡、世界书、最近两轮剧情，也能查世界书、查历史原文。
+让 Tavern 为这局开一个后台 Agent，替插件完成一项任务，返回 `{ text }`。未指定 `member` 时使用一次性临时会话，用这局的后台模型并带着人物卡、世界书、最近两轮剧情；指定 `member` 时在该成员的常驻会话中排队执行。可选 `taskName`（段落命名规则）、`title`（1–40 字）与 `turn`（非负整数）用于在后台任务页中标记此次任务记录。
 
 ```js
 const { text } = await ctx.tavern.runTask({
@@ -206,7 +219,7 @@ const { text } = await ctx.tavern.runTask({
 
 同一任务可显式传入 `variableRead: true`，由宿主提供只读 `tavern_read_variables`。查询限定本局，结果带最近成功结算的变量轮次；未结算或失败的楼层不会成为变量来源。启用此工具必须同时传入 `historyRecall`，正文版本变化后旧任务的查询失效。
 
-具有独立系统提示词的插件成员可用 `history: 'conversation'` 持续使用自己的会话。`opening` 可以提供一个返回 `{ prefix, context? }` 的异步函数。宿主在这条会话首次运行时将 `prefix` 保存在固定前缀里，可选的 `context` 放入第一次任务。后续任务传自己的 `prompt`，宿主会恢复该成员已有的对话。
+具有独立系统提示词的插件成员可用 `history: 'conversation'` 持续使用自己的会话。`opening` 可以提供一个返回 `{ prefix, context? }` 的异步函数。宿主在这条会话首次运行时将 `prefix` 保存在固定前缀里，可选的 `context` 放入第一次任务。后续任务传自己的 `prompt`，宿主会恢复该成员已有的对话。在玩法的 `create` / `advance` 中调用时，这条会话跟随玩法节点：玩家回到某个节点后继续，会话也回到该节点提交时的位置；没有提交的动作中产生的对话不会保留。同一成员在一个动作里同时只能进行一次会话。
 
 ## `handle(name, handler)`（第 2 版）
 

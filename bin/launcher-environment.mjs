@@ -255,7 +255,7 @@ export function runDsh(command, args, options = {}) {
 export async function runInstallCommand(command, args, options = {}) {
   const nativeNpm = process.platform === 'win32' && command === 'npm'
   const result = await runInstallationProcess(nativeNpm ? process.execPath : commandName(command), nativeNpm ? [resolveNpmCliEntry(), ...args] : args, {
-    ...options, env: runtimeEnvironment(), shell: process.platform === 'win32' && !nativeNpm,
+    ...options, env: { ...runtimeEnvironment(), ...options.env }, shell: process.platform === 'win32' && !nativeNpm,
     stdio: options.capture ? 'pipe' : 'inherit', timeoutMs: options.timeoutMs || 10 * 60 * 1000,
     label: options.label || command,
   })

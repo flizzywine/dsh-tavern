@@ -339,8 +339,10 @@ function useGalSubtitles(film, pages, page, identity, theme, textScales, active 
                     if (!near(index)) return null;
                     const before = prev && prev.pageTexts[index], old = prev && prev.cards[index];
                     if (old && before === item.text) return old;
-                    // a settled page is split afresh: held cards are for the text still arriving, and the settled page is the one a later read gets.
-                    const hold = item.pending && old && typeof before === "string" ? galHeldCards(old, before, item.text, prev.pageShown[index]) : null;
+                    // The last chunk can also close a spoken line. Keep its displayed prefix just as on earlier chunks;
+                    // settled narration still splits afresh (its unfinished sentence was held back from the reader).
+                    const extendsLine = index === pageRef.current && item.kind === "line" && before && item.text.startsWith(before);
+                    const hold = (item.pending || extendsLine) && old && typeof before === "string" ? galHeldCards(old, before, item.text, prev.pageShown[index]) : null;
                     if (hold && hold.end > 0) return galSubtitleCards(item.text, fits(item), hold, limit);
                     return cache.get(item.text, width, font + ':' + lines + ':' + labelRoom + ':' + item.kind + ':' + limit, style.fontSize, () => galSubtitleCards(item.text, fits(item), null, limit));
                 }) };

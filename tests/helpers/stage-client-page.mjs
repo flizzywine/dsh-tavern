@@ -123,7 +123,7 @@ export function stageHostScript() {
     speaker:{character:bubbleCharacter,resolve:(...args)=>figureResolution.resolveFigureName(...args),latin:figureResolution.figureLatinAlias,render:packFigureRenderInputs},
     controller:{useLiveView:()=>({view:{chatId:'session',mode:'story'}}),storyTurn:(_view,turn)=>turn,useCoordination:()=>({}),rpc,phoneCall:()=>null,
       // the core's resolver and display name; colour as bubbles.js bubbleColor (no mood badges offline)
-      dialogue:{color:character=>character?.color||'var(--fork-figure-fallback)',displayName:bubbleDisplayName,moodBadge:()=>null,moods:()=>[],actor:stageActorCharacter},
+      dialogue:{color:character=>character?.color,displayName:bubbleDisplayName,moodBadge:()=>null,moods:()=>[],actor:stageActorCharacter},
       figures:{layers:createPackSceneLayers,performance:packPerformanceScene,render:packFigureRenderInputs,reactions:packFigureReactions},
       modClients:{slot:()=>[]},narration:stageNarrationPresentation,offstage:()=>new Set(),skinFigures:stageSkinFigures,phoneBeat:()=>null,
       playEvents:{emit:noop}},
@@ -216,7 +216,7 @@ export function stageClientPageScript(seams = [], stageBuild) {
   }
   return `window.stageClient=(()=>{const plugin=${client};
   return {plugin,
-    // host: {options, sessionInputs?, availability?, sessionId?}. options are bindStageViews' options; React/ReactDOM/window/document default in.
+    // host: {options, sessionInputs?, availability?, sessionId?, stageLeases?}. options are bindStageViews' options; React/ReactDOM/window/document default in.
     start(host={}){
       const out={views:null,navigation:null,stop:null,errors:[]};
       // The core's stage registrations (main.js stageEffect): navigation first, then the views, as the core registers them.
@@ -234,7 +234,7 @@ export function stageClientPageScript(seams = [], stageBuild) {
           host.created?.(out.views);
           return ()=>{const views=out.views;out.views=null;if(window.stageViews===views)window.stageViews=null;views?.dispose?.();};
         }];
-      const frontend={availability:host.availability,registrations,report:error=>out.errors.push(['stage registration',error]),
+      const frontend={availability:host.availability,stageLeases:host.stageLeases,registrations,report:error=>out.errors.push(['stage registration',error]),
         sessionInputs:()=>host.sessionInputs()};
       const effects=[];
       const ctx={provide(){},get:name=>name==='tavernStageFrontend'?frontend:undefined,effect(fn){const stop=fn();effects.push(stop);return stop;}};

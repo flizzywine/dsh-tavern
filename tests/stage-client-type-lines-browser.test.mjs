@@ -9,7 +9,7 @@ import {browserReactScript} from './fixtures/browser-react.mjs'
 // (at this width a split page re-broke into 5 lines while the typed page has 4)
 const TEXT = '「欸？你说的那个地方，真的存在吗……」她歪着头看着我，眼睛里闪着好奇的光，像是在期待一个只属于我们两个人的秘密答案。'
 
-test('a typing page keeps the whole page line breaks until its last glyph shows', {timeout: 60000}, async t => {
+async function openTypewriter(t) {
   const browser = await chromium.launch({headless: true, args: ['--mute-audio']}); t.after(() => browser.close())
   const page = await browser.newPage({viewport: {width: 375, height: 812}}), errors = []
   page.on('pageerror', e => errors.push(e.message))
@@ -53,6 +53,31 @@ test('a typing page keeps the whole page line breaks until its last glyph shows'
       root.render(React.createElement(Typewriter,{text,speed:12,...props,onDone:()=>setTimeout(()=>{observer.disconnect();const result={samples,moved,glyphs,starts:lineStarts(),lines:document.querySelectorAll('.fork-gal-type-line').length};root.unmount();resolve(result)},400)}))
     });
   `})
+  return {page, errors}
+}
+
+test('appending to a streaming line keeps the fading glyphs when it wraps and while it grows', {timeout: 60000}, async t => {
+  const {page, errors} = await openTypewriter(t)
+  const samples = await page.evaluate(async text => {
+    const host = document.querySelector('#text'), root = ReactDOM.createRoot(host)
+    const render = (value, pending) => ReactDOM.flushSync(() => root.render(React.createElement(Typewriter, {text: value, pending})))
+    render(text.slice(0, 10), true)
+    while (!host.querySelector('.fork-gal-glyph')) await new Promise(requestAnimationFrame)
+    const first = host.querySelector('.fork-gal-glyph'), fade = first.getAnimations()[0]
+    const samples = [28, 36, 48, text.length].map(end => {
+      render(text.slice(0, end), end < text.length)
+      const glyph = host.querySelector('.fork-gal-glyph')
+      return {wrapped: lineStarts().length > 0, kept: glyph === first, fading: !!fade && glyph.getAnimations()[0] === fade}
+    })
+    root.unmount()
+    return samples
+  }, TEXT)
+  for (const sample of samples) assert.deepEqual(sample, {wrapped: true, kept: true, fading: true})
+  assert.deepEqual(errors, [])
+})
+
+test('a typing page keeps the whole page line breaks until its last glyph shows', {timeout: 60000}, async t => {
+  const {page, errors} = await openTypewriter(t)
   const got = await page.evaluate(text => typePage(text), TEXT)
   assert.ok(got.glyphs > 0, 'the fading glyphs are their own elements')
   assert.ok(got.starts.length >= 2, `the page wraps onto several lines: ${JSON.stringify(got.starts)}`)

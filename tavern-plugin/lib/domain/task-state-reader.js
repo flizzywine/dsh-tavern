@@ -4,7 +4,7 @@
 // The begin receipt replaces the snapshot's MVU header, so keep both recovery
 // state and the owner that selects the settlement engine.
 export const taskStateFields = Object.freeze([
-  'title', 'createdAt', 'lastOpenedAt', 'backgroundHistoryIds',
+  'title', 'createdAt', 'lastOpenedAt', 'backgroundHistoryIds', 'favorite',
   'id', 'sessionId', '_storageRevision', 'mode', 'backgroundConfigVersion', 'conversationFeaturesVersion', 'backgroundTasks',
   'regenInProgress', 'contextCompaction', 'settleStatus', 'ledgerTask', 'mvu.enabled', 'mvu.owner', 'mvu.openingInitialization',
   'cardPath', 'cardName', 'requestMode', 'candidates', 'taskMailbox', 'candidateAgent', 'updatedAt',

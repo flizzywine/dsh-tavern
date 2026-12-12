@@ -59,6 +59,11 @@ test('Agent 设计按选择读取卡片、世界书和最近的玩家输入与�
   assert.deepEqual(reads, [], '未选择的资料不读取')
   const bad = await runtime.request('design', { sessionId: 'game-a', sources: { worldbook: true, worldbookCard: '../other.json' } })
   assert.equal(bad.status, 400)
+  reads.length = 0
+  const preview = await runtime.request('import-characters', { sessionId: 'game-a', card: 'cards/story.json', dryRun: true })
+  assert.equal(preview.body.cardPath, 'cards/story.json')
+  assert.deepEqual(preview.body.candidates.map(item => item.person.name), ['林月', '阿岚'])
+  assert.deepEqual(reads, [], '指定卡片预览无需读取当前会话')
   const imported = await runtime.request('import-characters', { card: 'cards/story.json', apply: [{ name: '林月', traits: { face: '黑发' } }] })
   assert.equal(imported.status, 200)
   assert.deepEqual(imported.body.state.definitions.characters.map(person => person.name), ['林月'], '确认导入只写入勾选的角色')

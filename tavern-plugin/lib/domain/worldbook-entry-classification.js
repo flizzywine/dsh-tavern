@@ -72,11 +72,16 @@ export function classifyWorldbookEntry(entry = {}) {
   return { kind, channel, dynamic, constant, dependencies, nativeFallback, occasion: nativeFallback ? 'request' : 'dependency' }
 }
 
-/** A constant whose only template syntax is {{char}}/{{user}}: names are fixed for a game (they change only when the
- * player or card is renamed), so the play book carries it with the current names as an ordinary static constant. */
-export function isIdentityOnlyConstant(entry = {}) {
+/** An entry whose only template syntax is {{char}}/{{user}}: names are fixed for a game (they change only when the
+ * player or card is renamed), so the play book carries it with the current names as an ordinary static entry. */
+export function isIdentityOnlyEntry(entry = {}) {
   const type = classifyWorldbookEntry(entry)
-  return type.kind === 'dynamic-constant' && !type.nativeFallback && type.dependencies.every(dependency => dependency.scope === 'identity')
+  return type.dynamic && !type.nativeFallback && type.dependencies.length > 0 && type.dependencies.every(dependency => dependency.scope === 'identity')
+}
+
+/** A constant whose only template syntax is {{char}}/{{user}}. */
+export function isIdentityOnlyConstant(entry = {}) {
+  return classifyWorldbookEntry(entry).kind === 'dynamic-constant' && isIdentityOnlyEntry(entry)
 }
 
 /** The entry with {{char}}/{{user}} replaced by this game's names, the way the macro engine reads them. */

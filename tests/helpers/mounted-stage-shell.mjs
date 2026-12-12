@@ -11,8 +11,8 @@ const read=name=>fs.readFileSync(new URL('../../tavern-plugin/src/client/'+name,
 // same cordis ctx / tavernStageFrontend seam production uses, its sessions read the page's offline host
 // (hostProjection / hostDirection / hostLease, exposed by each test) and a native fixture session. The scene
 // renderer is an instrumented DOM handoff seam (views.scene.Scene); GPU drawing is the perf gate's job.
-// mountedStageShell({seams}): the same page with [from, to] replacements in the built stage client. Page hooks set before
-// it: window.stageShellOptions (option groups over the offline host's, or host => groups), stageShellScene (the scene
+// String seams select the source assembly; without seams the shell runs the built client. Page hooks set before it:
+// window.stageLeasesFixture (frontend leases), stageShellOptions (option groups over the offline host's, or host => groups), stageShellScene (the scene
 // renderer instead of the DOM handoff stub), stageShellConfig (the card config the Stage reads) and stageShellStageProps
 // (more Stage props: Choices, Regenerate, choiceProps) and stageShellAssets (session asset inputs over the offline host's:
 // createOwner, service, decode); stageShellDeferMount: the Stage mounts only on window.enterStage() (a stage entered later).
@@ -47,7 +47,7 @@ export const mountedStageShell=({seams=[],stageBuild}={})=>`
     return React.createElement('div',{className:'fork-gal-scene','data-scene':props.scene.background?.url || '', 'data-ruler':JSON.stringify(props.scene.figureScale)});
   }
   const shellOptions=typeof window.stageShellOptions==='function'?window.stageShellOptions(stageHost):window.stageShellOptions||{};
-  const client=window.stageMountedClient=stageClient.start({options:stageHost.options(shellOptions),
+  const client=window.stageMountedClient=stageClient.start({options:stageHost.options(shellOptions),stageLeases:window.stageLeasesFixture,
     created:views=>{views.scene.Scene=window.stageShellScene||GalScene;},
     // the session's settings are the card config the Stage reads (production: the bubble store's card config)
     sessionInputs:()=>stageHost.sessionInputs({native:{...host.native,settings:{get:()=>({config:window.stageShellConfig||{characters:[],voice:{enabled:false},stage:{}}}),load(){},subscribe:()=>()=>{}}},

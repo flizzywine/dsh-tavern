@@ -99,12 +99,15 @@ function figureMeasurePackLive2d(model, identity, renderer, PIXI) {
     return figureCached(identity + ":pack-rest-alpha-v1", function () {
         const rest = figureMeasureLive2d(model, identity), canvas = rest.canvas;
         if (rest.auto.invalid) return rest;
-        let texture;
+        let texture, auto;
         try {
             texture = renderer.generateTexture(model, {region: new PIXI.Rectangle(0, 0, ...canvas), resolution: Math.min(1, 1024 / Math.max(...canvas))});
             const pixels = renderer.plugins.extract.canvas(texture), ctx = pixels.getContext("2d");
-            return {...rest, auto: measureFigureAlpha(ctx.getImageData(0, 0, pixels.width, pixels.height).data, pixels.width, pixels.height, canvas)};
-        } catch (_) { return {...rest, auto: {invalid: true, warnings: ["rest-alpha-unavailable"]}}; }
+            auto = measureFigureAlpha(ctx.getImageData(0, 0, pixels.width, pixels.height).data, pixels.width, pixels.height, canvas);
+        } catch (_) { auto = {invalid: true, warnings: ["rest-alpha-unavailable"]}; }
         finally { if (texture) texture.destroy(true); }
+        // Alpha refines the rest mesh. Losing that refinement must not size the model by its padded canvas.
+        if (auto.invalid) auto = {...rest.auto, warnings: [...rest.auto.warnings, ...auto.warnings]};
+        return {...rest, auto};
     });
 }

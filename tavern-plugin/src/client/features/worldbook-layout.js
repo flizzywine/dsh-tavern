@@ -646,7 +646,6 @@
 						if (d.ghostTagEl) d.ghostTagEl.hidden = true;
 						d.ghostEl.style.transition = "transform 160ms cubic-bezier(0.22, 1, 0.36, 1)";
 						d.ghostEl.style.transform = "translate3d(" + slotRect.left.toFixed(1) + "px, " + slotRect.top.toFixed(1) + "px, 0) scale(1) rotate(0deg)";
-						d.ghostEl.style.opacity = "0.92";
 						window.setTimeout(finalize, 155);
 					} else {
 						finalize();

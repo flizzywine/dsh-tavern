@@ -44,3 +44,25 @@ test('等待中的结算直接重新投递，不询问指导意见；实际运�
   assert.equal(request[2], 's')
   assert.equal(invalidated, 's')
 })
+
+test('回执在存在未提交必交插件结算工具时显示明确提示，无缺失时不增加噪声 (#1899)', () => {
+  const clean = sandbox.TavernMvuReceipt({ latest: false, sessionId: 's', turn: 12, receipt: { status: 'updated', changes: [] } })
+  assert.doesNotMatch(textOf(clean), /必交插件结算工具未提交/)
+  const missing = sandbox.TavernMvuReceipt({ latest: false, sessionId: 's', turn: 12, receipt: { status: 'updated', changes: [], missingRequiredTools: ['narrative_anchor_submit'] } })
+  assert.match(textOf(missing), /本轮有 1 个必交插件结算工具未提交：narrative_anchor_submit/)
+
+  const varStart = source.indexOf('function VariableReceipt(props)')
+  const varEnd = source.indexOf('function VariableRetryButton(props)', varStart)
+  assert.ok(varStart >= 0 && varEnd > varStart)
+  const varSandbox = vm.createContext({
+    React: { createElement(type, props, ...children) { return { type, props, children } } },
+    VARIABLE_HIDDEN_ROOTS: /^\/(?:delta_data|display_data|schema)(?:\/|$)/,
+    VariableGroups: () => null,
+    variableLabel: path => ({ section: '', trail: [], key: String(path || '') })
+  })
+  vm.runInContext(source.slice(varStart, varEnd), varSandbox)
+  const cleanVar = varSandbox.VariableReceipt({ receipt: { status: 'updated', changes: [] } })
+  assert.doesNotMatch(textOf(cleanVar), /必交插件结算工具未提交/)
+  const missingVar = varSandbox.VariableReceipt({ receipt: { status: 'updated', changes: [], missingRequiredTools: ['narrative_anchor_submit', 'fate_sync'] } })
+  assert.match(textOf(missingVar), /本轮有 2 个必交插件结算工具未提交：narrative_anchor_submit、fate_sync/)
+})

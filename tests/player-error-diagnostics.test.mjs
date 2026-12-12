@@ -77,8 +77,12 @@ async function mountErrorCenter(t, initialItem, { clipboardMode = 'ok' } = {}) {
         },
       },
     })
-    if (mode === 'fail') {
-      document.execCommand = () => false
+    document.execCommand = command => {
+      if (mode !== 'fallback' || command !== 'copy') return false
+      const area = document.activeElement
+      if (!(area instanceof HTMLTextAreaElement)) return false
+      window.__copied.push(area.value.slice(area.selectionStart, area.selectionEnd))
+      return true
     }
     sessionStorage.setItem('dsh-tavern:error-history:v1', JSON.stringify([item]))
   }, { item: initialItem, mode: clipboardMode })

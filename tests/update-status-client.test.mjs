@@ -7,8 +7,8 @@ import { readFileSync } from 'node:fs'
 
 const source = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
 function rpcFor(fetch) {
-  const start = source.includes('\t\tasync function readTavernJsonResponse(') ? source.indexOf('\t\tasync function readTavernJsonResponse(') : source.indexOf('\t\tfunction rpc(method,')
-  const end = source.indexOf('\n\t\tfunction rpcWithTimeout', start)
+  const start = source.includes('async function readTavernJsonResponse(') ? source.indexOf('async function readTavernJsonResponse(') : source.indexOf('function rpc(method,')
+  const end = source.indexOf('function rpcWithTimeout', start)
   return new Function('fetch', 'tavernRuntimeGenerationMonitor', 'rpcFetchPriority', 'window', source.slice(start, end) + ';return rpc')(fetch, { observe() {} }, rpcFetchPriority, {})
 }
 const ok = () => Response.json({ ok: true, status: { phase: 'update-available' } })
@@ -32,7 +32,7 @@ function updaterHarness({ call, initial = { phase: 'loading', host: 'cli' }, ask
   })
   controller.subscribe(() => states.push(controller.getSnapshot()))
   controller.start()
-  return { checkUpdate: controller.check, performUpdate: controller.perform, cancelUpdate: controller.cancel,
+  return { checkUpdate: controller.check, performUpdate: controller.perform, cancelUpdate: controller.cancel, restartUpdate: controller.restart,
     isUpdateBusy: controller.isBusy, reports, cleared, states, calls, signals, timeoutDurations,
     expire: () => { for (const timer of [...timers.values()]) timer.fn() },
     status: controller.getSnapshot, poll: () => [...intervals.values()].find(item => item.ms === 2500)?.fn(),
@@ -170,5 +170,32 @@ test('桌面更新断线后提供手动恢复提示，不能将断线当作安�
   assert.equal(h.status().phase, 'failed')
   assert.equal(h.status().connectionLost, undefined)
   assert.equal(h.status().error, '依赖安装失败')
+  h.stop()
+})
+
+test('performUpdate 收到服务端明确拒绝时立即退出 running 并显示错误，不卡在尚未确认', async () => {
+  const h = updaterHarness({
+    initial: { phase: 'update-available', host: 'cli', latestCommit: 'b'.repeat(40) },
+    call: async () => { throw new Error('已有安装任务正在运行') },
+  })
+  await h.performUpdate()
+  assert.equal(h.status().phase, 'update-available')
+  assert.equal(h.status().error, '已有安装任务正在运行')
+  assert.equal(h.reports.length, 1)
+  h.stop()
+})
+
+test('restartUpdate 调用 restartDesktopUpdate，自动退出失败时给出手动退出提示', async () => {
+  const ready = { phase: 'running', host: 'desktop', awaitingDesktopExit: true, cancellable: true }
+  const h = updaterHarness({
+    initial: ready,
+    call: async method => {
+      assert.equal(method, 'restartDesktopUpdate')
+      return { status: ready, closesApp: false }
+    },
+  })
+  await h.restartUpdate()
+  assert.deepEqual(h.calls, ['restartDesktopUpdate'])
+  assert.match(h.status().error, /请从应用菜单或托盘退出 DeepSeek Harness/)
   h.stop()
 })

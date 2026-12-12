@@ -1,4 +1,5 @@
 import { spawn, execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -247,7 +248,7 @@ export async function runInstallationProcess(command, args = [], options = {}) {
   const label = options.label || command
   const timeoutMs = positiveInteger(options.timeoutMs, 30 * 60 * 1000)
   const killGraceMs = positiveInteger(options.killGraceMs, 250)
-  const cleanupTimeoutMs = positiveInteger(options.cleanupTimeoutMs, 5000)
+  const cleanupTimeoutMs = positiveInteger(options.cleanupTimeoutMs, process.platform === 'win32' ? 15000 : 5000)
   const makeError = (code, message, details = {}) => Object.assign(new Error(message), { code, unsafeToRetry: false, ...details })
   if (options.signal?.aborted) throw makeError('INSTALLATION_ABORTED', `${label} 已取消`, { cause: options.signal.reason })
   const environment = options.env || process.env
@@ -341,7 +342,7 @@ const windowsJobScript = String.raw`param([string] $ConfigFile)
 $ErrorActionPreference = 'Stop'
 $config = Get-Content -LiteralPath $ConfigFile -Raw -Encoding UTF8 | ConvertFrom-Json
 try {
-Add-Type -TypeDefinition @'
+$jobSource = @'
 using System;
 using System.IO;
 using System.Text;
@@ -425,7 +426,7 @@ public static class TavernInstallationJob {
           while (true) {
             Accounting accounting; Check(QueryInformationJobObject(job, 1, out accounting, (uint)Marshal.SizeOf(typeof(Accounting)), IntPtr.Zero));
             if (accounting.active == 0) break;
-            if (watch.ElapsedMilliseconds > 3000) throw new TimeoutException("Windows installation job did not stop");
+            if (watch.ElapsedMilliseconds > 10000) throw new TimeoutException("Windows installation job did not stop");
             Thread.Sleep(20);
           }
           Publish(stopped, ""); Hold();
@@ -446,6 +447,24 @@ public static class TavernInstallationJob {
   }
 }
 '@
+$loaded = $false
+if ($config.assembly -and (Test-Path -LiteralPath $config.assembly -PathType Leaf)) {
+  try { Add-Type -Path $config.assembly; $loaded = $true } catch {}
+}
+if (-not $loaded) {
+  if ($config.assembly) {
+    $tempDll = $config.assembly + '.' + $PID + '.tmp.dll'
+    try {
+      Add-Type -TypeDefinition $jobSource -OutputAssembly $tempDll
+      try { [IO.File]::Move($tempDll, $config.assembly) } catch { Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue }
+      Add-Type -Path $config.assembly
+      $loaded = $true
+    } catch {
+      Remove-Item -LiteralPath $tempDll -Force -ErrorAction SilentlyContinue
+    }
+  }
+  if (-not $loaded) { Add-Type -TypeDefinition $jobSource }
+}
 [TavernInstallationJob]::Run([string] $config.command, [string[]] $config.args, [bool] $config.verbatimArguments, [string] $config.result, [string] $config.ready, [string] $config.stopped, [string[]] $config.stopFiles)
 } catch {
   if (-not (Test-Path -LiteralPath $config.result)) {
@@ -539,22 +558,49 @@ export function resolveWindowsCommand(command, env = process.env, execPath = pro
   return name
 }
 
+// Unwrap official Desktop's generated node.cmd / pnpm.cmd / dsh.cmd shims directly to
+// the underlying Electron executable with ELECTRON_RUN_AS_NODE=1, avoiding cmd.exe
+// double-escaping issues and an extra shell process hop on every installation step.
+export function unwrapDesktopWindowsShim(command, args, env = process.env, exists = existsSync) {
+  if (!/\.cmd$/i.test(command)) return null
+  const normalized = path.win32.normalize(command).toLowerCase()
+  const isDesktopShim = /[\\/]tools[\\/](?:official-desktop|desktop-next)[\\/]bin[\\/](node|pnpm|dsh)\.cmd$/i.exec(normalized)
+  if (!isDesktopShim) return null
+  const kind = isDesktopShim[1].toLowerCase()
+  if (kind === 'node' && env.DSH_DESKTOP_NODE_EXECUTABLE && exists(env.DSH_DESKTOP_NODE_EXECUTABLE)) {
+    return { command: env.DSH_DESKTOP_NODE_EXECUTABLE, args: ['--expose-internals', ...args], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
+  if (kind === 'pnpm' && env.DSH_DESKTOP_PNPM_RUNNER && env.DSH_DESKTOP_PNPM_ENTRY && exists(env.DSH_DESKTOP_PNPM_RUNNER)) {
+    return { command: env.DSH_DESKTOP_PNPM_RUNNER, args: ['--expose-internals', env.DSH_DESKTOP_PNPM_ENTRY, ...args], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
+  if (kind === 'dsh' && env.DSH_DESKTOP_DSH_RUNNER && env.DSH_DESKTOP_DSH_BOOTSTRAP && exists(env.DSH_DESKTOP_DSH_RUNNER)) {
+    return { command: env.DSH_DESKTOP_DSH_RUNNER, args: ['--expose-internals', env.DSH_DESKTOP_DSH_BOOTSTRAP, ...args], env: { ELECTRON_RUN_AS_NODE: '1' } }
+  }
+  return null
+}
+
 function startWindowsJob({ command: requested, args, directory, ancestors, shell: requestedShell }, pid, send) {
   const base = path.join(directory, `windows-${pid}`)
   const resultFile = `${base}-result.json`
   const scriptFile = `${base}.ps1`
   const configFile = `${base}-config.json`
-  const command = resolveWindowsCommand(requested)
-  const shell = requestedShell || /\.(?:cmd|bat)$/i.test(command)
-  const invocation = resolveWindowsInstallationInvocation(command, args, { shell })
+  const resolved = resolveWindowsCommand(requested)
+  const unwrapped = unwrapDesktopWindowsShim(resolved, args)
+  const command = unwrapped ? unwrapped.command : resolved
+  const finalArgs = unwrapped ? unwrapped.args : args
+  const shell = unwrapped ? false : (requestedShell || /\.(?:cmd|bat)$/i.test(command))
+  const invocation = resolveWindowsInstallationInvocation(command, finalArgs, { shell })
   writeFileSync(scriptFile, windowsJobScript, { mode: 0o600 })
+  const assemblyDir = process.env.DSH_TAVERN_INSTALL_LOCK && existsSync(process.env.DSH_TAVERN_INSTALL_LOCK) ? process.env.DSH_TAVERN_INSTALL_LOCK : directory
+  const assemblyHash = createHash('sha256').update(windowsJobScript).digest('hex').slice(0, 12)
   writeFileSync(configFile, JSON.stringify({ ...invocation, result: resultFile,
+    assembly: path.join(assemblyDir, `TavernInstallationJob-${assemblyHash}.dll`),
     ready: path.join(directory, `windows-job-${pid}.json`), stopped: path.join(directory, `windows-stopped-${pid}`),
     stopFiles: [path.join(directory, 'stopping'), ...[...ancestors, pid].map(id => path.join(directory, `stopping-${id}`))],
   }), { mode: 0o600 })
   const powerShell = process.env.SystemRoot ? path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe') : 'powershell.exe'
   const target = spawn(powerShell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', scriptFile, '-ConfigFile', configFile], {
-    env: { ...process.env, [ANCESTORS_ENV]: JSON.stringify([...ancestors, pid]) }, stdio: 'inherit', windowsHide: true,
+    env: { ...process.env, ...(unwrapped?.env || {}), [ANCESTORS_ENV]: JSON.stringify([...ancestors, pid]) }, stdio: 'inherit', windowsHide: true,
   })
   let reported = false
   const readResult = () => {

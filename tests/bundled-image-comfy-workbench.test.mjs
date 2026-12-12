@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { access, mkdir, writeFile } from 'node:fs/promises'
+import { access, mkdir, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 import { scanWorkflowLoras, applyWorkflowLora, loraOrderPairs } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/comfy-lora.js'
@@ -196,6 +196,30 @@ test('gallery trash and favorites persist and restore without deleting the image
   assert.equal((await restarted.request('history?gallery=trash')).body.jobs.length, 0)
 })
 
+
+test('gallery header index reflects replaced and removed files across restarts', async t => {
+  const fixture = await imagePluginFixture(t)
+  const cache = join(fixture.pluginRoot, 'cache')
+  const id = '11111111-1000-4000-8000-000000000123'
+  const file = join(cache, id + '.img')
+  await mkdir(cache, { recursive: true })
+  await writeFile(file, IMAGE_PNG)
+  async function sizes() {
+    const runtime = await fixture.start()
+    const { body } = await runtime.request('history?view=gallery')
+    await runtime.close()
+    return body.jobs.map(job => job.size)
+  }
+  assert.deepEqual(await sizes(), ['2x2'])
+  assert.equal((await fixture.read('cache/.gallery-index.json')).files['cache/' + id + '.img'].width, 2)
+  const updated = Buffer.concat([IMAGE_PNG, Buffer.alloc(1)])
+  updated.writeUInt32BE(320, 16)
+  await writeFile(file, updated)
+  assert.deepEqual(await sizes(), ['320x2'])
+  await unlink(file)
+  assert.deepEqual(await sizes(), [])
+  assert.deepEqual((await fixture.read('cache/.gallery-index.json')).files, {})
+})
 
 test('gallery permanently deletes single, selected and all trash beyond the history page, without resurrection', async t => {
   const fixture = await imagePluginFixture(t)

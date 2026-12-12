@@ -182,7 +182,7 @@ export function createTavernPluginApi(deps) {
   }
 
   const capabilities = Object.freeze({
-    settlementTasksOnReply: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
+    settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
     workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
@@ -278,7 +278,8 @@ export function createTavernPluginApi(deps) {
     runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
     turnState, recallTaskHistory: deps.recallTaskHistory, readTaskVariables: deps.readTaskVariables,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
-    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow
+    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow,
+    gameModeConversation: gameModes.conversation
   })
   const { runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
   const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame })
@@ -1779,7 +1780,7 @@ export function createTavernPluginApi(deps) {
     compactionSection(input) { return registerTextSection(this, compactionSections, 'compactionSection', '压缩说明段落', input) },
     worldbookScanText(input) { return registerTextSection(this, worldbookScanSections, 'worldbookScanText', '世界书扫描文本', input) },
 
-    settlementTool({ name, description, parameters, enabledFor, execute } = {}) {
+    settlementTool({ name, description, parameters, enabledFor, required = false, execute } = {}) {
       const owner = ownerOf(this)
       if (typeof name !== 'string' || !TOOL_NAME.test(name)) throw new Error('工具名只能用小写字母、数字和下划线，以字母开头，3–48 个字符')
       if (reservedToolNames.has(name)) throw new Error('工具名 ' + name + ' 是 Tavern 自己的工具，请换一个名字')
@@ -1787,8 +1788,9 @@ export function createTavernPluginApi(deps) {
       if (!isPlainObj(parameters) || parameters.type !== 'object') throw new Error('parameters 必须是 type 为 object 的 JSON Schema')
       assertToolParameterKeys(name, parameters)
       if (enabledFor !== undefined && typeof enabledFor !== 'function') throw new TypeError('enabledFor 必须是函数')
+      if (typeof required !== 'boolean') throw new TypeError('required 必须是布尔值')
       if (typeof execute !== 'function') throw new TypeError('execute 必须是函数')
-      const entry = { owner, name, enabledFor, tool: Object.freeze({ name, description: description.trim(), parameters: structuredClone(parameters), countsTowardLimit: false }), execute }
+      const entry = { owner, name, enabledFor, required, tool: Object.freeze({ name, description: description.trim(), parameters: structuredClone(parameters), countsTowardLimit: false, required }), execute }
       return register.call(this, settlementTools, name, entry, 'tavern.settlementTool()', '结算工具 ' + name + ' 已被注册')
     },
 
@@ -2292,21 +2294,23 @@ export function createTavernPluginApi(deps) {
     return result
   }
 
-  async function settlementToolEnabled(entry, context, disabled) {
-    if (disabled.has(entry.owner)) return false
+  // Whether a tool of this game's list is switched on this turn (its plugin is in effect: settlementToolsFor).
+  async function settlementToolEnabled(entry, context) {
     if (!entry.enabledFor) return true
     try { return await bounded(entry.enabledFor(context), '结算工具开关 ' + entry.name) === true }
     catch (error) { recordError(context.gameId, entry.owner, '结算工具开关 ' + entry.name, error); return false }
   }
 
+  // Card plugins' tools exist only in their own games; stable order keeps the request prefix cacheable.
+  async function settlementToolsFor(gameId) {
+    const { disabled } = await choicesFor(gameId)
+    return Array.from(settlementTools.values()).filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.name.localeCompare(b.name))
+  }
   const settlement = Object.freeze({
-    tools: () => Array.from(settlementTools.values()).sort((a, b) => a.name.localeCompare(b.name)).map(e => e.tool),
-    has: name => settlementTools.has(name),
-    async toolNames({ gameId, turn }) {
-      const { disabled } = await choicesFor(gameId)
-      const names = Array.from(settlementTools.values()).sort((a, b) => a.name.localeCompare(b.name))
-      const enabled = await Promise.all(names.map(e => settlementToolEnabled(e, { gameId, turn }, disabled)))
-      return { available: names.filter((_, i) => enabled[i]).map(e => e.name), unavailable: names.filter((_, i) => !enabled[i]).map(e => e.name) }
+    async tools({ gameId, turn }) {
+      const entries = await settlementToolsFor(gameId)
+      const enabled = await Promise.all(entries.map(entry => settlementToolEnabled(entry, { gameId, turn })))
+      return entries.filter((_, i) => enabled[i]).map(entry => entry.tool)
     },
     async sections({ gameId, turn }) {
       const pending = deps.readPendingTurn ? await deps.readPendingTurn(gameId).catch(() => null) : null
@@ -2322,7 +2326,7 @@ export function createTavernPluginApi(deps) {
         try {
           const { disabled } = await choicesFor(gameId)
           if (disabled.has(entry.owner)) return toolErr('插件 ' + entry.owner + ' 不在本局生效，不要调用它的工具；以结算任务里列出的可用插件工具为准')
-          if (!await settlementToolEnabled(entry, { gameId, turn }, disabled) || settlementTools.get(name) !== entry) return toolErr('插件工具 ' + name + ' 当前未启用')
+          if (!await settlementToolEnabled(entry, { gameId, turn }) || settlementTools.get(name) !== entry) return toolErr('插件工具 ' + name + ' 当前未启用')
           if (++count > MAX_TOOL_CALLS_PER_SETTLEMENT) return toolErr('本轮插件工具调用次数已达上限，请继续完成结算')
           const value = await bounded(entry.execute({ gameId, turn, arguments: structuredClone(args ?? {}) }), '插件工具 ' + name)
           return (typeof value === 'string' ? value : JSON.stringify(value ?? { ok: true })).slice(0, MAX_TOOL_RESULT)

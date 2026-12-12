@@ -71,7 +71,7 @@ test('packAssetUrl: a file of a bound pack folder draws; an unbound pack, a miss
     return { apiVersion: tavernUi.apiVersion, hit, notBound, missing, missingAgain, noFile, size: [img.naturalWidth, img.naturalHeight] }
   }, { packId: pack.manifest.id, unboundId: unboundPack.manifest.id })
 
-  assert.equal(result.apiVersion, 12)
+  assert.equal(result.apiVersion, 13)
   assert.equal(result.hit, PLUGIN_PACK_ASSET_PREFIX + 'sample-card-plugin/' + pack.manifest.id + '/sample-ui/chibi/actor-idle.png')
   assert.deepEqual(result.size, [3072, 512])
   assert.equal(result.notBound, null)

@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 
 const require = createRequire(import.meta.url)
-const { download, downloadFile, downloadRuntime, probeArchives, DownloadError } = require('../bin/download.cjs')
+const { download, downloadFile, downloadRuntime, probeArchives, readManifest, proxyEnvironment, DownloadError } = require('../bin/download.cjs')
 const moduleFile = fileURLToPath(new URL('../bin/download.cjs', import.meta.url))
 const execute = promisify(execFile)
 const sha = bytes => createHash('sha256').update(bytes).digest('hex')
@@ -149,11 +149,22 @@ test('Windows system proxy becomes standard proxy variables', () => {
 
 test('downloads honour proxy variables through NODE_USE_ENV_PROXY', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'download-proxy-'))
-  t.after(() => rm(directory, { recursive: true, force: true }))
+  let proxy
+  let upstream
+  t.after(async () => {
+    try {
+      const closeServer = target => target?.listening
+        ? new Promise(resolve => { target.closeAllConnections(); target.close(resolve) })
+        : Promise.resolve()
+      await Promise.all([closeServer(proxy), closeServer(upstream)])
+    } finally {
+      await rm(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+    }
+  })
   const seen = []
-  const proxy = createServer((req, res) => { seen.push(req.url); res.end('via proxy') })
+  proxy = createServer((req, res) => { seen.push(req.url); res.end('via proxy') })
   // undici tunnels plain HTTP through CONNECT as well; answer with a tiny upstream.
-  const upstream = createServer((req, res) => { seen.push(`upstream ${req.url}`); res.end('via proxy') })
+  upstream = createServer((req, res) => { seen.push(`upstream ${req.url}`); res.end('via proxy') })
   await new Promise(resolve => upstream.listen(0, '127.0.0.1', resolve))
   proxy.on('connect', (req, socket) => {
     seen.push(`CONNECT ${req.url}`)
@@ -162,7 +173,6 @@ test('downloads honour proxy variables through NODE_USE_ENV_PROXY', async t => {
     })
   })
   await new Promise(resolve => proxy.listen(0, '127.0.0.1', resolve))
-  t.after(() => { proxy.closeAllConnections(); proxy.close(); upstream.closeAllConnections(); upstream.close() })
   const env = { ...process.env, NODE_USE_ENV_PROXY: '1', HTTP_PROXY: `http://127.0.0.1:${proxy.address().port}`, NO_PROXY: '' }
   // An unroutable host proves the request never left through a direct connection.
   await execute(process.execPath, [moduleFile, 'file', path.join(directory, 'out'), '--stall', '5', '--attempts', '1', 'http://unreachable.test/file'], { env })
@@ -422,4 +432,84 @@ test('自动取源发现大版本差异时直接下载校验过的压缩包', as
   assert.deepEqual([...hits.keys()], [archivePath])
   assert.deepEqual(await readFile(path.join(destination, file)), bytes)
   if (process.platform !== 'win32') assert.ok((await stat(path.join(destination, file))).mode & 0o100)
+})
+
+test('readManifest advances past a superseded targetCommit when minSequence is provided', async t => {
+  const oldCommit = '1'.repeat(40)
+  const newerCommit = '2'.repeat(40)
+  const newerManifest = {
+    schemaVersion: 2,
+    revision: newerCommit,
+    releaseSequence: 120,
+    version: '3.5.0',
+    files: [{ path: 'package.json', size: 2, sha256: sha(Buffer.from('{}')) }],
+  }
+  const { base } = await serve(t, { '/manifest.json': (_req, res) => res.end(JSON.stringify(newerManifest)) })
+  const resolved = await readManifest({
+    metadataUrl: `${base}/manifest.json`,
+    targetCommit: oldCommit,
+    minSequence: 100,
+    exact: true,
+  })
+  assert.equal(resolved.revision, newerCommit)
+  assert.equal(resolved.releaseSequence, 120)
+  await assert.rejects(readManifest({
+    metadataUrl: `${base}/manifest.json`,
+    targetCommit: oldCommit,
+    minSequence: 150,
+    exact: true,
+  }), /不再提供目标提交/)
+})
+
+test('extractRuntimeArchive falls back to alternate archive URLs when preferred archiveUrl fails', async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 'download-archive-fallback-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const bytes = Buffer.from('{"ok":true}\n')
+  const zip = zipOf([['package.json', bytes, false]])
+  const revision = 'a'.repeat(40), archiveCommit = 'b'.repeat(40)
+  const manifest = {
+    schemaVersion: 2,
+    revision,
+    releaseSequence: 50,
+    files: [{ path: 'package.json', size: bytes.length, sha256: sha(bytes) }],
+    archive: { commit: archiveCommit, path: 'runtime.zip', size: zip.length, sha256: sha(zip) },
+  }
+  const requested = []
+  const fakeFetch = async url => {
+    const parsed = new URL(String(url))
+    requested.push(parsed.hostname)
+    if (parsed.hostname === 'cdn.jsdelivr.net') return new Response('bad gateway', { status: 502 })
+    return new Response(zip, { status: 200 })
+  }
+  const destination = path.join(root, 'out')
+  await downloadRuntime({
+    manifest,
+    rootUrl: 'https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern',
+    destination,
+    mode: 'archive',
+    archiveUrl: `https://cdn.jsdelivr.net/gh/flizzywine/dsh-tavern@${archiveCommit}/runtime.zip`,
+    fetch: fakeFetch,
+  })
+  assert.deepEqual(requested, ['cdn.jsdelivr.net', 'fastly.jsdelivr.net'])
+  assert.deepEqual(await readFile(path.join(destination, 'package.json')), bytes)
+})
+
+test('proxyEnvironment detects macOS and Linux system proxies with loopback NO_PROXY', () => {
+  const mac = proxyEnvironment({}, {
+    platform: 'darwin',
+    readMacProxy: () => ({ http: '127.0.0.1:7890', https: '127.0.0.1:7890', bypass: ['.local'] }),
+  })
+  assert.equal(mac.source, 'system')
+  assert.equal(mac.added.HTTPS_PROXY, 'http://127.0.0.1:7890')
+  assert.equal(mac.added.HTTP_PROXY, 'http://127.0.0.1:7890')
+  assert.equal(mac.added.NODE_USE_ENV_PROXY, '1')
+  assert.match(mac.added.NO_PROXY, /127\.0\.0\.1/)
+
+  const linux = proxyEnvironment({}, {
+    platform: 'linux',
+    readGnomeProxy: () => ({ http: '127.0.0.1:8080', https: '127.0.0.1:8080', bypass: ['localhost'] }),
+  })
+  assert.equal(linux.source, 'system')
+  assert.equal(linux.added.HTTPS_PROXY, 'http://127.0.0.1:8080')
+  assert.equal(linux.added.NODE_USE_ENV_PROXY, '1')
 })

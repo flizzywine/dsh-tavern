@@ -77,7 +77,11 @@ function connectionRejection(ctx, req, peer) {
 // GET/HEAD /dsh-tavern-stage/clip-file?sessionId&jobId&file: the same connection and same-origin fence as the core's routes.
 async function serveClipFile(ctx, clipExport, req, res, peer) {
   const rejection = connectionRejection(ctx, req, peer)
-  if (rejection) { res.writeHead(rejection); res.end('forbidden'); return }
+  if (rejection) {
+    res.writeHead(rejection)
+    res.end(rejection === 401 ? 'unauthorized' : rejection === 503 ? 'service unavailable' : 'forbidden')
+    return
+  }
   const origin = req.headers.origin
   if (origin && origin !== 'http://' + req.headers.host && origin !== 'https://' + req.headers.host) { res.writeHead(403); res.end('forbidden'); return }
   const url = new URL(req.url ?? '/', 'http://x')

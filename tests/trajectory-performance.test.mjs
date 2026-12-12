@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
+import { loadBootSessionClass } from './fixtures/dsh-session-boot.mjs'
 import {
   createDetachedSessionPreview,
   openTurnStep,
@@ -42,8 +43,8 @@ import path from 'node:path'
 async function loadNativeDshSession() {
   if (!process.env.DSH_BOOT_MODULE) return null
   const req = createRequire(process.env.DSH_BOOT_MODULE)
-  const [{ Session }, { validateStoredEvents }] = await Promise.all([
-    import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session')).href),
+  const [Session, { validateStoredEvents }] = await Promise.all([
+    loadBootSessionClass(pathToFileURL(process.env.DSH_BOOT_MODULE)),
     import(pathToFileURL(req.resolve('@deepseek-ai/dsh-session-persistence')).href)
   ])
   return { Session, validateStoredEvents }

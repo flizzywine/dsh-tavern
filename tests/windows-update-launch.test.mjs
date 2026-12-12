@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
-import { quoteWindowsArgument } from '../bin/windows-update-launch.mjs'
+import { quoteWindowsArgument, launchWindowsUpdater } from '../bin/windows-update-launch.mjs'
 
 test('Windows updater survives a restrictive kill-on-close Job with Unicode arguments and environment', {skip:process.platform !== 'win32'}, async t => {
   const root = await mkdtemp(path.join(tmpdir(), '更新 job '))
@@ -65,4 +65,23 @@ if ($Child.ExitCode -ne 0) { throw ('Updater helper failed inside Job: ' + $Fail
   }
   // Windows may report the same directory by its 8.3 short name or its long name.
   assert.deepEqual({...result, cwd:realpathSync.native(result.cwd)}, {args, home:root, sentinel:'中文 sentinel', cwd:realpathSync.native(root)})
+})
+
+test('launchWindowsUpdater falls back to detached spawn when WMI Win32_Process.Create fails', () => {
+  let fallbackSpawned = null
+  const pid = launchWindowsUpdater(process.execPath, ['updater.mjs', '--host', 'desktop'], {
+    cwd: tmpdir(),
+    env: { FOO: 'bar' },
+    powershell: 'powershell.exe',
+    execute() { return { status: 1, stderr: 'WMI Win32_Process.Create blocked by policy', stdout: '' } },
+    spawnFallback(executable, args, options) {
+      fallbackSpawned = { executable, args, options }
+      return { pid: 43210, unref() {} }
+    },
+  })
+  assert.equal(pid, 43210)
+  assert.equal(fallbackSpawned.executable, process.execPath)
+  assert.deepEqual(fallbackSpawned.args, ['updater.mjs', '--host', 'desktop'])
+  assert.equal(fallbackSpawned.options.detached, true)
+  assert.equal(fallbackSpawned.options.windowsHide, true)
 })

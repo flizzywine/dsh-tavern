@@ -10,6 +10,10 @@ on:
       - 'android/**'
       - 'tests/dsh-contract-check.test.mjs'
       - 'tests/host-sessions.test.mjs'
+      - 'tests/dsh-023-p0-compat.test.mjs'
+      - 'tests/dsh-version-policy.test.mjs'
+      - 'tests/pi-ai-vertex-stream.test.mjs'
+      - 'tests/runtime-startup-optimization.test.mjs'
       - '.github/workflows/dsh-compatibility-checks.yml'
   pull_request:
     paths:
@@ -19,6 +23,10 @@ on:
       - 'android/**'
       - 'tests/dsh-contract-check.test.mjs'
       - 'tests/host-sessions.test.mjs'
+      - 'tests/dsh-023-p0-compat.test.mjs'
+      - 'tests/dsh-version-policy.test.mjs'
+      - 'tests/pi-ai-vertex-stream.test.mjs'
+      - 'tests/runtime-startup-optimization.test.mjs'
       - '.github/scripts/check-runtime-imports.mjs'
       - '.github/scripts/write-runtime-manifest.mjs'
       - '.github/workflows/dsh-compatibility-checks.yml'
@@ -52,7 +60,7 @@ jobs:
           node .github/scripts/write-runtime-manifest.mjs "$(git rev-parse HEAD)" "$GITHUB_RUN_NUMBER"
           node --experimental-vm-modules .github/scripts/check-runtime-imports.mjs
       - run: node bin/check-dsh-upgrade.mjs --check-dependencies
-      - run: node --test tests/dsh-contract-check.test.mjs tests/host-sessions.test.mjs
+      - run: node --test tests/dsh-contract-check.test.mjs tests/host-sessions.test.mjs tests/dsh-023-p0-compat.test.mjs tests/dsh-version-policy.test.mjs tests/pi-ai-vertex-stream.test.mjs tests/runtime-startup-optimization.test.mjs
 
   host-contracts:
     if: github.event_name == 'workflow_dispatch' && inputs.run_host

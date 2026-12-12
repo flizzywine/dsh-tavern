@@ -6,9 +6,10 @@ import { pathToFileURL } from 'node:url'
 if (process.env.DSH_BOOT_MODULE) {
   const hostRequire = createRequire(pathToFileURL(process.env.DSH_BOOT_MODULE))
   const sourceRoot = new URL('../../', import.meta.url).href
+  const cacheRoot = new URL('../../.cache/', import.meta.url).href
   let resolvingHost = false
   function selectedHostPath(specifier, parentURL) {
-    if (!specifier.startsWith('@deepseek-ai/') || resolvingHost || !parentURL?.startsWith(sourceRoot)) return
+    if (!specifier.startsWith('@deepseek-ai/') || resolvingHost || !parentURL?.startsWith(sourceRoot) || parentURL.startsWith(cacheRoot)) return
     resolvingHost = true
     try { return hostRequire.resolve(specifier) } finally { resolvingHost = false }
   }

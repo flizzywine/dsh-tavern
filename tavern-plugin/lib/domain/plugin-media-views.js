@@ -109,5 +109,34 @@ export function createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignal
     return readGalleryProviderImage(context.sessionId, itemId)
   }
 
-  return { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems }
+  // Snapshot visible turn keys before a manual edit so mounted media follows the edited text version,
+  // including later rounds whose prefix hash changes when an earlier assistant/user row is edited.
+  async function capturePluginMediaRebind(sessionId) {
+    const game = await pluginTurns.resolveGame(str(sessionId))
+    if (!game) return null
+    const rawTurns = typeof pluginMedia.turns === 'function'
+      ? await pluginMedia.turns(game.chatId)
+      : (await pluginMedia.list({ chatId: game.chatId })).map(item => item.turn)
+    const turns = [...new Set(rawTurns)].filter(turn => Number.isSafeInteger(turn) && turn > 0)
+    if (!turns.length) return null
+    const readKeys = async () => typeof pluginTurns.currentKeys === 'function'
+      ? pluginTurns.currentKeys(game.sessionId, turns)
+      : new Map(await Promise.all(turns.map(async turn => [turn, await pluginTurns.currentKey(game.sessionId, turn)])))
+    const beforeKeys = await readKeys()
+    return async function applyPluginMediaRebind() {
+      const afterKeys = await readKeys()
+      const keyMap = new Map()
+      for (const turn of turns) {
+        const oldKey = beforeKeys.get(turn)
+        const newKey = afterKeys.get(turn)
+        if (oldKey && newKey && oldKey !== newKey) keyMap.set(turn + '\u0000' + oldKey, newKey)
+      }
+      if (!keyMap.size) return 0
+      const moved = await pluginMedia.rebindKeys({ chatId: game.chatId, keyMap })
+      if (moved > 0) publishChange(game.sessionId)
+      return moved
+    }
+  }
+
+  return { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems, capturePluginMediaRebind }
 }

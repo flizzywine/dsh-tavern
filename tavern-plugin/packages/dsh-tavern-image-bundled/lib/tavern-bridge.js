@@ -267,6 +267,13 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
         plan = { plans: [] }
         return cached.result
       }
+      // 编辑正文后宿主会把已有可见配图迁移到新的 textVersion；自动配图检测到本轮已有成图时不再重复规划生图（手动配图仍照常重画）。
+      if (!task.manual && existing.some(media => isPluginImage(media) && media.textVersion === textVersion && media.status === 'ready' && media.attachment)) {
+        plan = { plans: [], skipped: true, reason: '这一轮已有配图' }
+        task.report?.('跳过本轮配图：这一轮已有配图。')
+        task.onSubmitted?.(plan)
+        return { attached: 0, total: 0, skipped: true }
+      }
       const beginImage = (item, reservedMount) => {
         const jobId = String(item?.jobId ?? '')
         if (jobId) task.jobIds.add(jobId)

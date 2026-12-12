@@ -1,0 +1,140 @@
+diff --git a/lib/client-registry.js b/lib/client-registry.js
+index 070d1e3..644f399 100644
+--- a/lib/client-registry.js
++++ b/lib/client-registry.js
+@@ -55535,7 +55535,7 @@ window.__ModuleLoader__.load({
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -55581,7 +55581,7 @@ window.__ModuleLoader__.load({
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
+diff --git a/lib/client.js b/lib/client.js
+index 8955799..52fcc34 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -55535,7 +55535,7 @@ window.__ModuleLoader__.load({
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -55581,7 +55581,7 @@ window.__ModuleLoader__.load({
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
+diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
+index cf7ea62..1f0d577 100644
+--- a/lib/types/client/service.d.ts
++++ b/lib/types/client/service.d.ts
+@@ -183,6 +183,8 @@ export interface TabDescriptor {
+      */
+     nativeKind?: string;
+     title: string | (() => string);
++    /** Unmount the native right-sidebar body when hidden if false. */
++    keepMounted?: boolean;
+     /**
+      * One-line description of what this tab shows, rendered under the title in
+      * the host's new-tab list (DSH's native right Sidebar guide page). DSH
+diff --git a/package.json b/package.json
+index 0465e49..ed8e49c 100644
+--- a/package.json
++++ b/package.json
+@@ -39,7 +39,7 @@
+     "./locale/*.json": "./locale/*.json"
+   },
+   "engines": {
+-    "dsh": ">=0.2.3-alpha.4 <0.3.0",
++    "dsh": ">=0.2.3-alpha.4 <0.4.0",
+     "node": ">=20"
+   },
+   "dsh": {
+@@ -84,20 +84,20 @@
+   "peerDependencies": {
+     "@deepseek-ai/cordis": "^4.2.0-alpha.3",
+     "@deepseek-ai/schemastery": ">=3.20.0-alpha.3 <4",
+-    "@deepseek-ai/dsh-agent": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-locale": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-conversation": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-input-trigger": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-primitives": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-settings": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-sidebar-right": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-client-ui-slots": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-host-webserver": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-llm": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-session": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-settings": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-subagent": "^0.2.3-alpha.4",
+-    "@deepseek-ai/dsh-tools": "^0.2.3-alpha.4",
++    "@deepseek-ai/dsh-agent": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-locale": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-conversation": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-input-trigger": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-primitives": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-settings": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-sidebar-right": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-client-ui-slots": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-host-webserver": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-llm": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-session": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-settings": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-subagent": ">=0.2.3-alpha.4 <0.4.0",
++    "@deepseek-ai/dsh-tools": ">=0.2.3-alpha.4 <0.4.0",
+     "react": "^18.2.0",
+     "react-dom": "^18.2.0"
+   },
+diff --git a/src/client/native/index.ts b/src/client/native/index.ts
+index ca549a9..9d73eb6 100644
+--- a/src/client/native/index.ts
++++ b/src/client/native/index.ts
+@@ -494,7 +494,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+         // tab selection and Session switches, so the plugin's own React state
+         // (records, tree expansion, scroll, unsaved drafts) survives without
+         // the adapter faking it.
+-        keepMounted: true,
++        keepMounted: descriptor.keepMounted !== false,
+         ...(isMultipleTab(descriptor) ? { multiple: true } : {}),
+         ...(isEditor
+           ? {
+@@ -568,7 +568,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+       const disposeType = tabs.register({
+         id,
+         kind: FILES_KIND,
+-        keepMounted: true,
++        keepMounted: false,
+         priority: 'extension',
+         title: () => t('files'),
+         guide: [{
+diff --git a/src/client/service.ts b/src/client/service.ts
+index d8f5d09..cf1647f 100644
+--- a/src/client/service.ts
++++ b/src/client/service.ts
+@@ -212,6 +212,8 @@ export interface TabDescriptor {
+    */
+   nativeKind?: string
+   title: string | (() => string)
++  /** Unmount the native right-sidebar body when hidden if false. */
++  keepMounted?: boolean
+   /**
+    * One-line description of what this tab shows, rendered under the title in
+    * the host's new-tab list (DSH's native right Sidebar guide page). DSH

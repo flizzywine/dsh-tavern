@@ -1,14 +1,35 @@
 // The background task pipeline (Wiki「设计：background-task-pipeline」).
 //
 // Settlement items: work that rides on the main settlement's single model call. Tavern's own
-// items come first, then the enabled plugins' tools and notes.
+// items come first, then the plugins' tools and notes. Each settlement uses the same list
+// of available plugin tools for registration and task text.
 
 import { promptSection } from './prompt-section.js'
 
+function isPluginToolResultOk(raw) {
+  if (typeof raw !== 'string') return Boolean(raw && typeof raw === 'object' ? raw.ok !== false : raw !== false)
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith('{')) return true
+  try {
+    const parsed = JSON.parse(trimmed)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ok === false) return false
+  } catch {}
+  return true
+}
+
 function pluginText(names, notes) {
   if (!notes.length && !names.available.length) return ''
+  const requiredSet = new Set(names.required || [])
+  const required = names.available.filter(name => requiredSet.has(name))
+  const optional = names.available.filter(name => !requiredSet.has(name))
+  const toolLine = !names.available.length ? [] : required.length
+    ? ['Plugin tools available this turn: ' + names.available.join('、') +
+      '. Required this turn: ' + required.join('、') +
+      (optional.length ? '. Optional: ' + optional.join('、') : '') +
+      ". This list is current; earlier turns where they were off or failed no longer apply. You must call every required plugin tool successfully before finishing this turn (you may call them before, alongside, or after submitting this turn's settlement); a plugin tool failure doesn't affect the main settlement."]
+    : ['Plugin tools available this turn: ' + names.available.join('、') + ". This list is current; earlier turns where they were off or failed no longer apply. Call them as needed before submitting this turn's settlement; a plugin tool failure doesn't affect it."]
   return promptSection('plugin_task', promptSection('plugin_settlement', [
-    ...(names.available.length ? ['Plugin tools available this turn: ' + names.available.join('、') + ". This list is current; earlier turns where they were off or failed no longer apply. Call them as needed before submitting this turn's settlement; a plugin tool failure doesn't affect it."] : []),
+    ...toolLine,
     ...notes.map(note => note.text)].join('\n\n')))
 }
 
@@ -21,36 +42,35 @@ export function createSettlementItems({ items = () => [], plugins = () => null }
   const own = () => (items() || []).filter(Boolean)
 
   return Object.freeze({
-    /** Every item's tools, in the fixed order of the cached prefix. */
-    tools() { return [...own().flatMap(item => item.tools()), ...(plugins()?.tools() || [])] },
-    async pluginToolNames(context) { return await plugins()?.toolNames(context) ?? { available: [], unavailable: [] } },
-    has(name) { return own().some(item => item.has(name)) || Boolean(plugins()?.has(name)) },
     /** Whether a standalone item needs the settlement to run. */
     async wanted(context = {}) {
       for (const item of own()) if (typeof item.wanted === 'function' && await item.wanted(context)) return true
       return false
     },
     /** One settlement run's dispatcher; plugin tools are refused once the run has submitted. */
-    calls(context, { stopped = () => false } = {}) {
+    calls(context, { stopped = () => false, onResult } = {}) {
       const group = plugins()
       const pluginCall = group ? group.calls(context) : null
       return async function call(name, args) {
         const item = own().find(entry => entry.has(name))
         if (item) return item.call(name, args, context)
-        if (!pluginCall || !group.has(name)) return undefined
+        if (!pluginCall) return undefined
         if (stopped()) return JSON.stringify({ ok: false, retryable: false, message: '当前任务已经提交完成，请结束本轮。插件工具请在提交结算之前调用。' })
-        return pluginCall(name, args)
+        const result = await pluginCall(name, args)
+        onResult?.(name, result, isPluginToolResultOk(result))
+        return result
       }
     },
-    /** This turn's notes: each Tavern item, then the plugins' tools and notes. */
-    async text(context) {
-      const group = plugins()
-      const notes = group ? await group.sections(context) : []
+    /** Resolve the tool definitions and task text together, in stable order. */
+    async prepare(context) {
+      const group = plugins(), items = own()
+      const pluginTools = await group?.tools(context) ?? []
+      const notes = await group?.sections(context) ?? []
       const parts = []
-      for (const item of own()) parts.push(await item.section(context).catch(() => ''))
-      const names = group ? await group.toolNames(context) : { available: [], unavailable: [] }
-      parts.push(pluginText(names, notes))
-      return parts.filter(Boolean).join('\n\n')
+      for (const item of items) parts.push(await item.section(context).catch(() => ''))
+      const required = pluginTools.filter(tool => tool.required).map(tool => tool.name)
+      parts.push(pluginText({ available: pluginTools.map(tool => tool.name), required }, notes))
+      return { required, tools: [...items.flatMap(item => item.tools()), ...pluginTools], text: parts.filter(Boolean).join('\n\n') }
     }
   })
 }

@@ -71,6 +71,15 @@ await ctx.tavern.updateCardRaw({ card: id, operations: [{ op: 'set', path: '/dat
 
 `cardRevision` 返回这张卡工作版的版本号：每次修改（玩家编辑、恢复原版、插件 `updateCardRaw`）都会变大，从没改过时为 `0`。只用来比较，不要做算术。
 
+`onCardChanged` 在一张卡的工作版改动之后调用 `handler({ card, revision })`，适合卡片工作台类插件刷新自己的界面或缓存。卡内插件只收到自己那张卡的通知。
+
+```js
+const revision = await ctx.tavern.cardRevision({ card })
+const raw = await ctx.tavern.readCardRaw({ card })
+// ……按 raw 算出要改的内容
+await ctx.tavern.updateCardRaw({ card, operations, expectedRevision: revision })
+```
+
 ### `validateCard({ card })`
 
 校验人物卡工作版，返回 `{ valid, errors, warnings }`（与工作台校验一致）。卡内插件只能校验自身所在的人物卡。
@@ -81,14 +90,13 @@ await ctx.tavern.updateCardRaw({ card: id, operations: [{ op: 'set', path: '/dat
 - `readWorldbook({ path?, card? })`：按独立世界书路径（`worldbooks/...`）或人物卡 ID（`cards/...`）读取世界书条目，返回 `{ source, name, revision, globalEnabled, entries }`。独立世界书仅向全局插件开放。
 - `updateWorldbook({ path?, card?, operations?, name?, description?, expectedRevision? })`：修改独立世界书或卡内内置世界书，返回 `{ source, name, revision, entryCount }`。传入 `expectedRevision` 且与当前版本不一致时报 `TAVERN_PLUGIN_REVISION_CONFLICT`。独立世界书仅向全局插件开放，卡内世界书按人物卡作用域鉴权。
 
-`onCardChanged` 在一张卡的工作版改动之后调用 `handler({ card, revision })`，适合卡片工作台类插件刷新自己的界面或缓存。卡内插件只收到自己那张卡的通知。
+### `listPresets({ gameId? })`
 
-```js
-const revision = await ctx.tavern.cardRevision({ card })
-const raw = await ctx.tavern.readCardRaw({ card })
-// ……按 raw 算出要改的内容
-await ctx.tavern.updateCardRaw({ card, operations, expectedRevision: revision })
-```
+仅全局插件可用（卡内插件报 `TAVERN_PLUGIN_SCOPE`）。只读列出预设库中的有效预设目录，返回 `{ presets: [{ path, title, phaseCounts: { front, middle, back } }], gamePresetPath, gamePresetTitle }`。传入 `gameId` 时额外返回该局当前绑定的 `gamePresetPath` 与 `gamePresetTitle`。
+
+### `beforeCardImport({ id, transform })`
+
+仅全局插件生效。在人物卡导入落地前对工作副本 JSON 进行预处理：`transform({ card })` 收到人物卡 JSON 副本，返回修改后的 JSON 对象以替换本次导入的工作副本（不改原文件），返回 `undefined` 则保持不变。多个处理器按注册键排序依次执行，超时（30 秒）或抛错时跳过并记日志。返回注销函数，插件卸载时自动撤销。
 
 ### `cardImporter({ id, label, extensions, convert, imported? })`（第 3 版）
 
@@ -114,6 +122,14 @@ ctx.tavern.cardImporter({
 - 同一个文件再次导入时直接打开已导入的卡，不再调用 `convert`。
 - `convert` 抛错、120 秒没返回或交回的东西不合格时，这次导入失败并把原因告诉玩家。`imported` 出错只记进 Tavern 日志，不影响已经导入的卡。
 - 卡内插件不能注册导入器。
+
+### `registerTool({ name, description?, parameters?, output?, execute, timeoutMs?, modes?, instruction?, skills?, network?, when? })`
+
+一站式注册插件工具并同时绑定可见模式、工具说明、Skill 解锁、联网能力与条件门控（替代分别调用 DSH `tools.register` 与 `toolModes` / `toolSkills` / `toolNetwork`）。
+
+- `name` 仅允许插件自己的工具名（不能与 Tavern 保留工具或 `web_fetch` 冲突）；`execute` 必填。
+- `output` 可选，省略时默认按字符串渲染；`when` 可选函数，返回真值时工具才对当前会话开放。
+- `modes`、`instruction`（传 `instruction` 时必须同时提供 `modes`）、`skills`、`network`（`'search' | 'fetch'`）语义同下文 `toolModes`、`toolSkills`、`toolNetwork`。任一步骤失败时自动回滚已绑定的部分；返回注销函数，插件卸载时自动撤销。
 
 ### `toolNetwork({ name, capability })`
 

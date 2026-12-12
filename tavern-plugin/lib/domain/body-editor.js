@@ -653,9 +653,14 @@ export function createBodyEditor({ chats, sessions, timeline, activity, project,
   // A save requested while a turn runs waits for it: the editor stays open, and
   // the text lands once the round it points at can no longer move.
   async function saveUser(sessionId, input) {
-    return runOrWait(sessionId, 'user', input, () => hasStoryMessageIndex(input)
-      ? saveStoryUser(sessionId, input)
-      : saveUserNow(sessionId, input))
+    return runOrWait(sessionId, 'user', input, async () => {
+      const carry = typeof beforeReplyEdit === 'function' ? await beforeReplyEdit(sessionId) : null
+      const saved = hasStoryMessageIndex(input)
+        ? await saveStoryUser(sessionId, input)
+        : await saveUserNow(sessionId, input)
+      if (carry) await carry()
+      return saved
+    })
   }
   async function saveUserNow(sessionId, input) {
     if (pending.has(sessionId)) throw new Error('正在保存正文，请稍候')

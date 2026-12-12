@@ -7,6 +7,7 @@
 ```json
 {
   "name": "tavern-plugin-hello",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "exports": {

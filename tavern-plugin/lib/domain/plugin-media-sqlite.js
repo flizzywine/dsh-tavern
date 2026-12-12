@@ -151,6 +151,42 @@ export function createSqliteMedia(root, store, pathFor) {
       for (const [turn, keys] of Object.entries(state.issued)) issue.run(turn, JSON.stringify(keys))
       return result
     }),
+    rebindKeys: (chat, keyMap, maxIssued) => use(chat, true, db => {
+      const turns = [...new Set([...keyMap.keys()].map(entry => Number(entry.slice(0, entry.indexOf('\u0000')))))]
+        .filter(turn => Number.isSafeInteger(turn) && turn > 0)
+      if (!turns.length) return { moved: 0, issued: [] }
+      const rows = turns.length <= 500
+        ? db.prepare('SELECT id, body FROM items WHERE turn IN (' + turns.map(() => '?').join(', ') + ') ORDER BY rowid').all(...turns)
+        : db.prepare('SELECT id, body FROM items ORDER BY rowid').all()
+      const updateItem = db.prepare('UPDATE items SET body = ? WHERE id = ?')
+      const issuedByTurn = new Map()
+      let moved = 0
+      for (const row of rows) {
+        const item = JSON.parse(row.body)
+        const nextKey = keyMap.get(item.turn + '\u0000' + item.key)
+        if (!nextKey || nextKey === item.key) continue
+        item.key = nextKey
+        updateItem.run(JSON.stringify(item), row.id)
+        moved += 1
+        let keys = issuedByTurn.get(item.turn)
+        if (!keys) { keys = new Set(); issuedByTurn.set(item.turn, keys) }
+        keys.add(nextKey)
+      }
+      if (!moved) return { moved: 0, issued: [] }
+      const readIssued = db.prepare('SELECT keys FROM issued WHERE turn = ?')
+      const writeIssued = db.prepare('INSERT OR REPLACE INTO issued VALUES (?, ?)')
+      const issued = []
+      for (const [turn, nextKeys] of issuedByTurn) {
+        const existingRow = readIssued.get(String(turn))
+        let keys = existingRow ? JSON.parse(existingRow.keys) : []
+        for (const nextKey of nextKeys) {
+          keys = [...keys.filter(entry => entry !== nextKey), nextKey]
+          issued.push([turn, nextKey])
+        }
+        writeIssued.run(String(turn), JSON.stringify(keys.slice(-maxIssued)))
+      }
+      return { moved, issued }
+    }),
     async remove(chat) {
       const file = dbPath(chat)
       await locks.withLock(file, async () => {

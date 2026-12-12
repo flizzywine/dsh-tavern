@@ -521,23 +521,25 @@ function FigureViewMenu({kind,isDefault,onDefault,extras=[],disabled}) {
 }
 // ---------- 调整图片 (v3.1, UI comment 8) ----------
 // The framer between picking a file and uploading it: an avatar frame is square, a sprite frame keeps the picture's own
-// ratio (zooming in trims it). Drag to move; wheel, pinch, ± or the keyboard (arrows, + / -, 0) to zoom 100–400%. The
+// ratio (zooming in trims it), `aspect` (width / height) fixes another shape (a card cover is 3:4, its shape in the library).
+// Drag anywhere on the stage to move; wheel, pinch, the zoom slider, ± or the keyboard (arrows, + / -, 0) to zoom 100–400%;
+// Enter uses the frame (on 取消 it cancels), Esc cancels (the Modal). The picture outside the frame shows faded around it. The
 // crop is a fraction of the largest frame-shaped region (`x`, `y` in −1…1 across the slack), so it never depends on the
-// frame's on-screen size. Unchanged → the original file is uploaded as is; otherwise a canvas re-encodes the region
-// (WebP keeps transparency; avatars at most 1024 px).
+// frame's on-screen size. Unchanged → the original file is uploaded as is; otherwise a canvas re-encodes the region at its
+// own pixels, never enlarged (WebP keeps transparency; avatars at most 1024 px, `limit` caps the longer side otherwise).
 const FRAME_MAX_ZOOM=4;
 // `start` ({x, y, w, h} fractions of the picture) opens on that region — 「从立绘裁切…」
 // starts on the 立绘's head crop (spriteCropFor) instead of the whole picture.
-function ImageFramer({file,square,start=null,onCancel,onDone}) {
+function ImageFramer({file,square,aspect=0,limit=square?1024:0,start=null,onCancel,onDone}) {
   const [url,setUrl]=React.useState(null),[size,setSize]=React.useState(null),[view,setView]=React.useState({s:1,x:0,y:0}),[busy,setBusy]=React.useState(false),[error,setError]=React.useState('');
-  const frameRef=React.useRef(null),imgRef=React.useRef(null),drag=React.useRef(null),pointers=React.useRef(new Map());
+  const stageRef=React.useRef(null),frameRef=React.useRef(null),imgRef=React.useRef(null),drag=React.useRef(null),pointers=React.useRef(new Map());
   React.useEffect(()=>{let u=null;try{u=URL.createObjectURL(file);}catch(_){setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片"));return;}setUrl(u);return()=>URL.revokeObjectURL?.(u);},[file]);
-  const W=size?.w,H=size?.h,A=square?1:size?W/H:1,baseW=size?Math.min(W,H*A):1,baseH=baseW/A;
+  const W=size?.w,H=size?.h,A=square?1:aspect||(size?W/H:1),baseW=size?Math.min(W,H*A):1,baseH=baseW/A;
   const region=v=>{const w=baseW/v.s,h=baseH/v.s;return {w,h,x:(W-w)/2*(1-v.x),y:(H-h)/2*(1-v.y)};};
   const crop=size?region(view):null;
   const clampView=v=>({s:Math.min(FRAME_MAX_ZOOM,Math.max(1,v.s)),x:Math.max(-1,Math.min(1,v.x)),y:Math.max(-1,Math.min(1,v.y))});
   const zoom=f=>setView(v=>clampView({...v,s:v.s*f}));
-  React.useEffect(()=>{const el=frameRef.current;if(!el||!size)return;const wheel=e=>{e.preventDefault();zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*0.004));};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[size]);
+  React.useEffect(()=>{const el=stageRef.current;if(!el||!size)return;const wheel=e=>{e.preventDefault();zoom(Math.exp(-Math.max(-60,Math.min(60,e.deltaY))*0.004));};el.addEventListener('wheel',wheel,{passive:false});return()=>el.removeEventListener('wheel',wheel);},[size]);
   const pan=(v,dx,dy)=>{const box=frameRef.current?.getBoundingClientRect?.(),r=region(v),k=box&&box.width?box.width/r.w:1;
     return clampView({...v,x:W-r.w>0.5?v.x+2*dx/((W-r.w)*k):0,y:H-r.h>0.5?v.y+2*dy/((H-r.h)*k):0});};
   const down=e=>{if(!size||e.button>0)return;e.preventDefault();e.currentTarget.setPointerCapture?.(e.pointerId);pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});const list=[...pointers.current.values()];
@@ -557,7 +559,7 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
     if(!changed)return onDone(file);
     setBusy(true);setError('');
     try{
-      const scale=square?Math.min(1,1024/crop.w):1,outW=Math.max(1,Math.round(crop.w*scale)),outH=Math.max(1,Math.round(crop.h*scale));
+      const scale=limit?Math.min(1,limit/Math.max(crop.w,crop.h)):1,outW=Math.max(1,Math.round(crop.w*scale)),outH=Math.max(1,Math.round(crop.h*scale));
       const c=document.createElement('canvas');c.width=outW;c.height=outH;c.getContext('2d').drawImage(imgRef.current,crop.x,crop.y,crop.w,crop.h,0,0,outW,outH);
       let blob=await new Promise(r=>c.toBlob(r,'image/webp',0.95)),ext='webp';
       if(!blob||blob.type!=='image/webp'){blob=await new Promise(r=>c.toBlob(r,'image/png'));ext='png';}
@@ -566,16 +568,18 @@ function ImageFramer({file,square,start=null,onCancel,onDone}) {
     }catch(e){setError(errorText(e));setBusy(false);}
   }
   const pct=v=>(100*v).toFixed(3)+'%';
-  return h('div',{className:'ap-framer'},
-    h('div',{className:'ap-framer-stage'},
-      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.429c0ef2") ?? "调整图片：拖动移动，滚轮或 + / - 缩放，0 复位"),
-          onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up,onKeyDown:key},
+  const enter=e=>{if(e.key==='Enter'&&!e.defaultPrevented&&e.target?.tagName!=='BUTTON'&&!busy&&size){e.preventDefault();done();}};
+  return h('div',{className:'ap-framer',onKeyDown:enter},
+    h('div',{ref:stageRef,className:'ap-framer-stage',onPointerDown:down,onPointerMove:move,onPointerUp:up,onPointerCancel:up},
+      h('div',{ref:frameRef,className:'ap-framer-frame','data-shape':square?'square':'free',style:{'--frame-a':String(A)},tabIndex:0,'data-autofocus':true,role:'group','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.429c0ef2") ?? "调整图片：拖动移动，滚轮或 + / - 缩放，0 复位"),
+          onKeyDown:key},
         url&&h('img',{ref:imgRef,src:url,alt:'',draggable:false,onLoad:e=>{const img=e.currentTarget;setSize({w:img.naturalWidth,h:img.naturalHeight});},onError:()=>setError((globalThis.__dshTavernT?.("assetPackFigureUi.a338bfb6") ?? "无法读取这张图片")),
           style:crop?{width:pct(W/crop.w),height:pct(H/crop.h),left:pct(-crop.x/crop.w),top:pct(-crop.y/crop.h)}:{visibility:'hidden'}}),
         !size&&!error&&h(Spinner,{key:'framer',fill:true}))),
     h('div',{className:'ap-framer-tools'},
       h(IconButton,{icon:'minus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.11f8516f") ?? "缩小"),disabled:!size||view.s<=1,onClick:()=>zoom(0.8)}),
-      h('output',{className:'ap-framer-zoom','aria-live':'polite'},Math.round(view.s*100)+'%'),
+      h(Slider,{className:'ap-framer-zoom',label:'缩放',min:1,max:FRAME_MAX_ZOOM,step:0.01,value:view.s,disabled:!size,reset:1,
+        valueText:v=>Math.round(v*100)+'%',output:v=>Math.round(v*100)+'%',onChange:s=>setView(v=>clampView({...v,s}))}),
       h(IconButton,{icon:'plus',label:(globalThis.__dshTavernT?.("assetPackFigureUi.d7f48a05") ?? "放大"),disabled:!size||view.s>=FRAME_MAX_ZOOM,onClick:()=>zoom(1.25)}),
       // 复位 is an icon button like 缩小 / 放大 (was a chip button).
       h(IconButton,{icon:'reset',label:(globalThis.__dshTavernT?.("assetPackFigureUi.52a5c38f") ?? "复位"),disabled:!moved,onClick:()=>setView({s:1,x:0,y:0})})),
@@ -1032,12 +1036,11 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   // hybrid 立绘 takes one picture too (spriteSlotTakesStill); only its animated states are locked.
   const takes=id=>spriteSlotTakesStill(outfit,manifest,id);
   const uploadable=k=>!!importFigureImage&&!!outfit&&(k==='avatar'||k==='sprite'&&canSprite);
-  // `newState`: the 立绘 ＋ tile adds a picture as a new state instead of writing the emotion's own state (v3.1 r2).
   // Where a slot of this view can be generated: 立绘 (a still 差分) and 头像, when the controller is there.
   const genable=(k,id)=>!!onGen&&!!outfit&&(k==='avatar'||k==='sprite'&&takes(id));
   const pick=(k,emotion,file,o=outfit,{replace=false,imageId}={})=>{if(o.key!==outfit?.key)pickOutfit(o.key);setFraming({file,kind:k,emotion,outfitKey:o.key,replace,imageId});};
   const finishFraming=file=>{const f=framing;setFraming(null);if(f.recrop&&file===f.file)return;
-    upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),async()=>{if(f.replace)await removeFigureImage(figure.id,f.outfitKey,f.emotion,'sprite');return importFigureImage(figure.id,f.outfitKey,f.emotion,file,f.kind,{newState:f.newState,imageId:f.imageId});});};
+    upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),()=>importFigureImage(figure.id,f.outfitKey,f.emotion,file,f.kind,{replace:f.replace,imageId:f.imageId}));};
   // Empty outfits are drafts: author their materials and triggers before switching the lamp on.
   const addOutfit=()=>{const next=newResourceKey('outfit');write(f=>({outfits:[...f.outfits,{key:next,label:(globalThis.__dshTavernT?.("common.8d645765") ?? "新服装"),enabled:false,defaultEmotion:f.emotions?.[0]?.id}]})).then(result=>{if(result){pickOutfit(next);setNameFocus(next);}});};
   const faces={};
@@ -1120,8 +1123,8 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
     // A 动态立绘 takes a single picture only through askReplace (asked first); it has nothing to re-crop.
     kind==='sprite'?[
       !!importFigureImage&&(dynamicPicked?{icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b6669669", { p0: who }) : ('上传'+who+'立绘')),onClick:()=>askReplace(picked,'upload')}:
-        {icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b6669669", { p0: who }) : ('上传'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.f4ec6e43") ?? "上传立绘…"),blocked:!takes(picked.id)&&LAYERED_TIP,explain:true,file:{onFiles:([file])=>pick('sprite',picked.id,file,outfit,{newState:!!outfit.sprite})}}),
-      !!importFigureImage&&!!standing&&takes(picked.id)&&{icon:'crop',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.75efabe5", { p0: who }) : ('裁切'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.c19a7e94") ?? "裁切立绘…"),onClick:()=>frameStill(picked,'sprite')},
+        {icon:'upload',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.b6669669", { p0: who }) : ('上传'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.f4ec6e43") ?? "上传立绘…"),blocked:!takes(picked.id)&&LAYERED_TIP,explain:true,file:{onFiles:([file])=>pick('sprite',picked.id,file,outfit,{replace:!!ownStill(picked.id)})}}),
+      !!importFigureImage&&!!standing&&!dynamicPicked&&takes(picked.id)&&{icon:'crop',label:(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.75efabe5", { p0: who }) : ('裁切'+who+'立绘')),menu:(globalThis.__dshTavernT?.("assetPackFigureUi.c19a7e94") ?? "裁切立绘…"),onClick:()=>frameStill(picked,'sprite')},
       onGen&&genAction('sprite',(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"))].filter(Boolean):
     kind==='spine'&&outfit.spine&&importFigureSpine&&spineKit?[{icon:'edit',label:(globalThis.__dshTavernT?.("assetPackFigureUi.be33a2cf") ?? "Spine 模型与动画"),onClick:()=>setSpineOpen(true)}]:[];
   // the 差分 heading's ⋯ keeps 设为默认外观 (figure.appearance: whether the stage
@@ -1164,7 +1167,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
   const pickTile=aim=>{tileAim.current=aim;tileFile.current?.click?.();};
   const tileInput=!!outfit&&h('input',{ref:tileFile,type:'file',tabIndex:-1,'aria-hidden':true,hidden:true,accept:IMAGE_ACCEPT,'aria-label':(globalThis.__dshTavernT?.("common.18104edf") ?? "选择图片"),
     onChange:e=>{const file=e.target.files?.[0],aim=tileAim.current;e.target.value='';if(!file||!aim||!outfit)return;
-      if(aim.k==='settei')upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),()=>importSettei(figure.id,outfit.key,file));else pick(aim.k,aim.id,file,outfit,{newState:aim.k==='sprite'&&!!outfit.sprite,replace:!!aim.replace});}});
+      if(aim.k==='settei')upload.run((globalThis.__dshTavernT?.("common.c5624ed9") ?? "正在上传…"),()=>importSettei(figure.id,outfit.key,file));else pick(aim.k,aim.id,file,outfit,{replace:aim.replace});}});
   const setStand=(id,v)=>{setError('');return figureActions.setFallback(outfit.key,id,!!v,v&&v!==outfit.defaultEmotion?v:undefined).catch(e=>setError(errorText(e)));};
   const runTile=fn=>Promise.resolve().then(fn).catch(e=>{if(e?.code==='TARGET_CHANGED')return;setError(errorText(e));});
   const askRemoveImage=(r,k,dynamic=false)=>{const noun=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.4ceeeb31") ?? "头像"):(globalThis.__dshTavernT?.("assetPackFigureUi.3ba83ed2") ?? "立绘"),kept=k==='avatar'?(globalThis.__dshTavernT?.("assetPackFigureUi.21071830") ?? "立绘、模型"):(globalThis.__dshTavernT?.("assetPackFigureUi.c5e8c997") ?? "头像、模型");
@@ -1202,7 +1205,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
     // A 差分 slot takes a picture when the view does (头像 always, 立绘 unless this 差分's own 立绘 talks / blinks).
     const uploadItem=text=>!!importFigureImage&&(k==='avatar'||takes(r.id)||dynamic)&&item('upload',text,go(()=>dynamic?askReplace(r,'upload'):pickTile({k,id:r.id,replace:k==='sprite'&&has})));
     // 裁切: 头像 from this 差分's own 立绘 (empty or not); 立绘 re-frames its own still picture.
-    const cropItem=!!importFigureImage&&!!ownStill(r.id)&&(k==='avatar'?item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.54838528") ?? "从立绘裁切…"),go(()=>frameStill(r,'avatar'))):has&&takes(r.id)&&item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.c2b28c87") ?? "重新裁切…"),go(()=>frameStill(r,'sprite'))));
+    const cropItem=!!importFigureImage&&!!ownStill(r.id)&&(k==='avatar'?item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.54838528") ?? "从立绘裁切…"),go(()=>frameStill(r,'avatar'))):has&&!dynamic&&takes(r.id)&&item('crop',(globalThis.__dshTavernT?.("assetPackFigureUi.c2b28c87") ?? "重新裁切…"),go(()=>frameStill(r,'sprite'))));
     const tail=state==='running'||state==='queued'?[]:[
       (k==='sprite'||k==='avatar')&&has&&!!removeFigureImage&&item('remove',(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.e4cb1fce", { p0: outfit.label, p1: viewNoun }) : ('只删'+outfit.label+'的这张'+viewNoun+'…')),go(()=>askRemoveImage(r,k,dynamic)),{danger:true}),
       !!figureActions?.removeEmotion&&item('remove',list.length>1?(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.d9bc4252", { p0: r.label }) : ('从所有服装删除「'+r.label+'」…')):(globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.6eb8e2c9", { p0: r.label }) : ('删除差分「'+r.label+'」…')),go(()=>askRemoveEmotion(r)),{key:'remove-emotion',danger:true,off:rows.length<2?(globalThis.__dshTavernT?.("assetPackFigureUi.5170eb65") ?? "至少保留一个差分"):''})].filter(Boolean);
@@ -1221,7 +1224,7 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       state==='failed'?[cell.error&&h('p',{key:'why',className:'ap-cell-menu-warn'},h(Glyph,{name:'warning'}),h('span',null,cell.error)),...basisRows,
         !noBasis&&item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.117537cc") ?? "重试…"),go(()=>openDialog(k,r.id,'gen')),{off:gate}),uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.79530bc2") ?? "上传图片…")),cropItem,standItem,
         item('close',(globalThis.__dshTavernT?.("assetPackFigureUi.a045d8e3") ?? "清除这条提示"),go(()=>runTile(()=>cell.job?gen.reject(cell.job):gen.clearError(cell.key))))]:
-      dynamic?[item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>askReplace(r,'redraw'))),!!importFigureImage&&item('upload',(globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…"),go(()=>askReplace(r,'upload')))]:
+      dynamic&&!takes(r.id)?[item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>askReplace(r,'redraw'))),uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…"))]:
       has?[bigHash(k,r.id)&&item('eye',(globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),go(()=>setBig({label:r.label,hash:bigHash(k,r.id)}))),
         bigHash(k,r.id)&&item('export',(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),go(()=>runTile(()=>downloadPackMedia(binding,pack,bigHash(k,r.id),figure.name+'-'+outfit.label+'-'+r.label+viewNoun)))),item('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>openDialog(k,r.id,'redraw'))),item('edit',(globalThis.__dshTavernT?.("assetPackFigureUi.c4447996") ?? "改图…"),go(()=>openDialog(k,r.id,'edit'))),
         uploadItem((globalThis.__dshTavernT?.("assetPackFigureUi.d63db36c") ?? "替换为本地图片…")),cropItem]:
@@ -1326,7 +1329,10 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
       tab==='gen'?h(React.Fragment,null,h(FigureGenTab,{binding,pack,figure,outfit,onOutfit:pickOutfit,write,writeOutfit,gen,identityBoard,removeFigureImage,
         settei:{upload:importSettei,remove:removeFigureImage?(figureId,outfitKey)=>removeFigureImage(figureId,outfitKey,null,'settei'):null},
         onPick:id=>{if(kind!=='sprite'&&kind!=='avatar')setKindChoice('sprite');setFace(id);},
-        uploadSprite:importFigureImage&&outfit?id=>pickTile({k:'sprite',id}):null,
+        uploadSprite:importFigureImage&&outfit?id=>dynamicSprite(id)?askReplace(rows.find(row=>row.id===id),'upload'):pickTile({k:'sprite',id,replace:!!ownStill(id)}):null,
+        // 头像 of one 差分: framed from its own 立绘 (设为头像) or from a local picture (上传头像); both open ImageFramer square.
+        cropAvatar:importFigureImage&&outfit?id=>{const r=rows.find(x=>x.id===id);if(r)frameStill(r,'avatar');}:null,
+        uploadAvatar:importFigureImage&&outfit?id=>pickTile({k:'avatar',id}):null,
         setFallback:figureActions?.setFallback||null})):h(React.Fragment,null,
       // r5: the basic fields get their own small heading, in the 服装 / 差分 heading's style.
       h('section',{className:'ap-fe-section is-basic','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.870aec6a") ?? "基础设定")},

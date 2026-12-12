@@ -12,6 +12,28 @@ const str = value => value == null ? '' : String(value)
 // Pinned upstream src/function/update/index.ts throttles MESSAGE_RECEIVED at
 // 3000ms. Re-entering sooner returns the old Promise and schedules a late write.
 const MVU_RETRY_AFTER_MS = 3100
+const MAX_REJECTION_WARNINGS = 16
+const MAX_REJECTION_WARNING_CHARS = 500
+
+function summarizeSandboxWarnings(items) {
+  if (!Array.isArray(items) || items.length === 0) return []
+  const result = []
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue
+    const kind = str(item.kind)
+    if (kind !== 'console' && kind !== 'event-error' && kind !== 'runtime-unreachable') continue
+    const message = str(item.message).trim()
+    if (message === '' && kind === 'console') continue
+    result.push({
+      kind,
+      level: item.level === 'error' ? 'error' : 'warn',
+      ...(str(item.scriptId) ? { scriptId: str(item.scriptId).slice(0, 120) } : {}),
+      ...(message ? { message: message.slice(0, MAX_REJECTION_WARNING_CHARS) } : {})
+    })
+    if (result.length >= MAX_REJECTION_WARNINGS) break
+  }
+  return result
+}
 
 export function mutationIsCurrent(chat, expectedLifecycleRevision) {
   if (expectedLifecycleRevision === undefined || expectedLifecycleRevision === null) return true
@@ -271,7 +293,12 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         if (str(dispatched.error).trim() !== '' && !dispatched.timedOut && !dispatched.disposed
           && !/超时|timed?\s*out|timeout/i.test(str(dispatched.error))) {
           const validation = { changes: [], sideEffects: [], failures: [{ message: str(dispatched.error) }] }
-          await record('validation-rejected', { failures: validation.failures, externalEffects: transaction.externalEffects === true })
+          await record('validation-rejected', {
+            failures: validation.failures,
+            externalEffects: transaction.externalEffects === true,
+            mutations: transaction.mutations,
+            sandboxWarnings: summarizeSandboxWarnings(dispatched.diagnostics)
+          })
           return { updated: false, rejected: true, retryable: transaction.externalEffects !== true, retryAfterMs: MVU_RETRY_AFTER_MS,
             validation, diagnostics: dispatched.diagnostics || [], context: await fullContext(current) }
         }
@@ -298,7 +325,12 @@ export function createMvuSettlementTransactions({ resolveChat, resolveSettlement
         ? await input.validate({ before: beforeVariables, after: afterVariables })
         : null
       if (validation && validation.failures.length > 0) {
-        await record('validation-rejected', { failures: validation.failures, externalEffects: transaction.externalEffects === true })
+        await record('validation-rejected', {
+          failures: validation.failures,
+          externalEffects: transaction.externalEffects === true,
+          mutations: transaction.mutations,
+          sandboxWarnings: summarizeSandboxWarnings(dispatched.diagnostics)
+        })
         return {
           updated: false, rejected: true, retryable: transaction.externalEffects !== true, retryAfterMs: MVU_RETRY_AFTER_MS,
           validation, diagnostics: dispatched.diagnostics || [], context: await fullContext(current)

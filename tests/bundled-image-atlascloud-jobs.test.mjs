@@ -1,3 +1,6 @@
+import { createImageQueue } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-queue.js'
+import { createJobMonitor } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-monitor.js'
+import { createResultSaver } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-output.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fsp, { cp, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
@@ -7,7 +10,6 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { Readable } from 'node:stream'
 import vm from 'node:vm'
-import { supportsImageTaskResume } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-providers.js'
 
 const SOURCE = new URL('../tavern-plugin/packages/dsh-tavern-image-bundled/', import.meta.url)
 const BASE = 'https://atlas.example.test/api/v1'
@@ -274,39 +276,76 @@ test('Atlas 用户主动取消不被卸载恢复逻辑覆盖，保留取消和�
   assert.equal(saved.providerTaskId, 'cancel-task')
 })
 
+test('取消后立即手动恢复会等待原请求退出，并发重查只按已接单编号取一次结果', async t => {
+  const channel = { id: 'image-test', provider: 'atlascloud', baseUrl: BASE }
+  const config = { imageChannels: [channel], imageConcurrency: 1, queryThrottleMs: 0 }
+  const job = savedJob({ state: 'pending', providerTaskId: '', controller: new AbortController() })
+  const jobs = new Map([[ID, job]])
+  const started = deferred(), release = deferred()
+  const calls = []
+  const shared = { jobs, config, persistJobs: async () => {}, trackJobWork: promise => promise }
+  const imageQueue = createImageQueue({
+    ...shared, publicJob: value => value, channelEndpointOf: item => item.baseUrl,
+    generate: async (_, request, options) => {
+      calls.push(options.resumeTaskId ?? 'submit')
+      if (options.resumeTaskId) return { bytes: PNG, mediaType: 'image/png' }
+      await options.onGenerationSubmit()
+      await options.onTask({ provider: 'atlascloud', taskId: 'accepted' })
+      started.resolve()
+      await release.promise
+      options.signal.throwIfAborted()
+    },
+    saveResult: async target => { target.state = 'done'; target.requestMayHaveSucceeded = false },
+  })
+  const monitor = createJobMonitor({ ...shared, imageQueue, monitored: new Set() })
+  t.after(() => monitor.dispose())
+  imageQueue.enqueue({ job, channel, compiled: { size: job.size } })
+  await started.promise
+  imageQueue.cancelJob(ID)
+  await monitor.refresh(job)
+  assert.deepEqual(calls, ['submit'])
+  const recoveries = [monitor.refresh(job, { recoverCancelled: true }), monitor.refresh(job, { recoverCancelled: true })]
+  await Promise.resolve()
+  assert.deepEqual(calls, ['submit'])
+  release.resolve()
+  await Promise.all(recoveries)
+  assert.deepEqual(calls, ['submit', 'accepted'])
+  assert.equal(job.state, 'done')
+  assert.equal(job.cancelMayHaveContinued, false)
+})
+
 test('Atlas 恢复在转码或写盘期间取消/删除，不覆盖取消状态或留下复活缓存', async t => {
   // Pause exact async boundaries in the real refresh function. Route tests above
   // exercise real disk/network plumbing; here only the slow operations are stubbed.
-  const source = await readFile(new URL('lib/index.js', SOURCE), 'utf8')
-  const start = source.indexOf('    async function refresh(job, options = {}) {')
-  const end = source.indexOf('    // ── 后台轮询', start)
-  const saveStart = source.indexOf('    async function cacheJobImage(')
-  const saveEnd = source.indexOf('\n    async function hydrateLegacyJob(', saveStart)
-  assert.ok(start >= 0 && end > start && saveStart >= 0 && saveEnd > saveStart)
   for (const stage of ['transcode', 'write']) for (const action of ['cancel', 'delete']) {
     await t.test(stage + '/' + action, async () => {
       const paused = deferred(), release = deferred(), writes = [], removed = []
       const job = savedJob({ state: 'uncertain', queryAt: 0 })
       const jobs = new Map([[ID, job]])
       const channel = { id: 'image-test', provider: 'atlascloud', baseUrl: BASE }
-      const refresh = vm.runInNewContext(`${source.slice(saveStart, saveEnd)}\n${source.slice(start, end)}\nrefresh;`, {
-        AbortController, supportsImageTaskResume, structuredClone, jobs, join,
-        config: { imageChannels: [channel], queryThrottleMs: 1 },
-        resumableChannelForJob: item => item?.channelId === channel.id && supportsImageTaskResume(channel) ? channel : null,
-        channelEndpointOf: item => item.baseUrl,
-        imageOutputConfig: () => ({}), cacheRoot: () => 'virtual-cache', persistJobs: async () => {}, trackJobWork: promise => promise,
-        // 成品路径由 outputFileFor 决定、写盘前会 mkdir(dirname(file))，切片上下文要给出这三个名字。
-        outputFileFor: item => join('virtual-cache', item.id + '.img'), dirname: () => 'virtual-cache', mkdir: async () => {},
-        generateImage: async () => ({ bytes: PNG, mediaType: 'image/png' }),
-        transcodeImageOutputAsync: async (_bytes, _type, _config, options) => {
-          assert.equal(options.signal, job.controller.signal)
-          if (stage === 'transcode') { paused.resolve(); await release.promise }
-          return { bytes: PNG, mediaType: 'image/png' }
-        },
-        writeFileAtomic: async file => { writes.push(file); paused.resolve(); await release.promise },
-        rm: async file => { removed.push(file) },
+      const config = { imageChannels: [channel], queryThrottleMs: 1 }
+      const queue = createImageQueue({
+        config, jobs, channelEndpointOf: item => item.baseUrl,
+        persistJobs: async () => {}, trackJobWork: promise => promise,
+        generate: async () => ({ bytes: PNG, mediaType: 'image/png' }),
+        saveResult: createResultSaver({
+          config, logger: console,
+          transcode: async (_bytes, _type, _config, options) => {
+            assert.equal(options.signal, job.controller.signal)
+            if (stage === 'transcode') { paused.resolve(); await release.promise }
+            return { bytes: PNG, mediaType: 'image/png' }
+          },
+          cacheJobImage: async item => {
+            const file = join('virtual-cache', item.id + '.img')
+            writes.push(file)
+            paused.resolve()
+            await release.promise
+            return file
+          },
+          remove: async file => { removed.push(file) },
+        }),
       })
-      const pending = refresh(job)
+      const pending = queue.resumeJob(job)
       await paused.promise
       job.controller.abort(new Error(action))
       if (action === 'cancel') job.state = 'cancelled'

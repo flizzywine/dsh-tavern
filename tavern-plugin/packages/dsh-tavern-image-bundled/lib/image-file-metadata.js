@@ -34,6 +34,7 @@ export async function readImageFileMetadata(file, { openFile = open } = {}) {
       height,
       byteLength: stat.size,
       mtimeMs: stat.mtimeMs,
+      ctimeMs: stat.ctimeMs,
     }
   } finally {
     await handle.close()

@@ -94,13 +94,7 @@ Two kinds of plugins are supported:
 
 **DSH Plugins**: Because Tavern runs on DSH, you can install other DSH plugins alongside it — such as [dsh-pocket](https://github.com/shaobeichen/dsh-pocket) for mobile QR access, [dsh-webui-auth](https://github.com/Yuuz12/dsh-webui-auth) for remote login authentication, TTS plugins, and more. Need something custom? You can even ask the Agent to build a tool for you. [Learn more →](https://github.com/flizzywine/dsh-tavern/wiki/%E5%AE%89%E8%A3%85%E9%85%92%E9%A6%86%E6%8F%92%E4%BB%B6)
 
-**DSH Tavern Plugins**: Plugins built specifically for Tavern gameplay. Community plugins include:
-
-| Plugin                                                                       | Description                                                                   |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| [dsh-tavern-image](https://github.com/weixinlll/dsh-tavern-image)            | Automatic story illustrations supporting ComfyUI, NovelAI, Gemini, and more, with a character & outfit library |
-
-These are developed by community authors — find more plugins shared in our [Discord community](https://discord.gg/hYAEjKnpra).
+**DSH Tavern Plugins**: Plugins built specifically for Tavern gameplay — see the [DSH Tavern Plugin Directory](https://github.com/flizzywine/dsh-tavern/wiki/DSH-Tavern-%E4%B8%93%E5%B1%9E%E6%8F%92%E4%BB%B6%E6%B8%85%E5%8D%95). Looking for more plugins? Join our [Discord community](https://discord.gg/hYAEjKnpra).
 
 ## See It in Action
 

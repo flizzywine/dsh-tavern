@@ -13,6 +13,11 @@ export const TRAJECTORY_UI_MODULE_ID = '@deepseek-ai/dsh-client-ui-trajectory'
 
 // The initial prompt for a real request belongs to that request's turn. Hoisting
 // that cell ahead of an opening turn also hoists its entire turn in the layout.
+// DSH <=0.2.3-alpha.3 used `layoutEntryOrder` with `-Infinity` for initial prompts,
+// which this regex patches. DSH >=0.2.3-alpha.4 natively orders trajectory entries
+// via `orderLayoutEntries` + `turnStartSeq`, already anchoring each initial prompt
+// to its own turn's start seq; returning `unmatched` there safely preserves the
+// native behavior without modifying the factory.
 export function patchTrajectoryPromptOrder(text) {
   const marker = '/* dsh-tavern:trajectory-prompt-order */'
   if (text.includes(marker)) return { status: 'patched', text }

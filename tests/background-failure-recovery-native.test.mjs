@@ -14,7 +14,7 @@ for (const reloadBeforeRetry of [false, true]) test(`first model failure can rew
     async setupHost(ctx) {
       host = ctx
       const patch = await installHostSessionPatch({ hostRequire: createRequire(process.env.DSH_BOOT_MODULE),
-        persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery') })
+        persistence: ctx.get('sessionPersistence'), query: ctx.get('sessionQuery'), sessionData: ctx.get('sessionData') })
       assert.equal(patch.serverReady, true, patch.reason)
       const stopMeter = installTavernTokenMeter(ctx.tokenMeter)
       return () => { stopMeter(); patch.dispose() }

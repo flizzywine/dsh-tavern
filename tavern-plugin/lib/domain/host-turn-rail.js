@@ -138,6 +138,9 @@ function remapListeners(target, replacement) {
 function trimmed(session, value, memo) {
   if (!Array.isArray(value) || value.length === 0) return value
   if (!session || typeof session !== 'object') return value
+  let hasNodes = false
+  try { hasNodes = Array.isArray(session.surface?.nodes) } catch { return value }
+  if (!hasNodes) return value
   const stamp = stampOf(session)
   const known = memo.get(session)
   if (known && known.stamp === stamp && known.source === value) return known.value
@@ -157,6 +160,22 @@ function trimmed(session, value, memo) {
   return next
 }
 
+function trimmedChanges(session, changes, memo) {
+  if (!Array.isArray(changes) || changes.length === 0) return changes
+  if (!session || typeof session !== 'object') return changes
+  let next = null
+  for (let index = 0; index < changes.length; index++) {
+    const entry = changes[index]
+    if (!entry || entry.key !== KEY) continue
+    const val = trimmed(session, entry.val, memo)
+    if (val !== entry.val) {
+      if (next === null) next = changes.slice()
+      next[index] = { ...entry, val }
+    }
+  }
+  return next ?? changes
+}
+
 function withTrimmedValues(result, session, memo) {
   if (!result || typeof result !== 'object' || !result.values || typeof result.values !== 'object') return result
   const value = result.values[KEY]
@@ -173,78 +192,101 @@ function withTrimmedValues(result, session, memo) {
  * @returns {() => void} 卸载函数（重复安装共用一次真实安装）。
  */
 export function installHostTurnRailFilter(registry) {
-  const methods = ['snapshot', 'cachedSnapshot', 'hydrate']
-  if (!registry || typeof registry !== 'object' || !(registry.registrations instanceof Map) ||
-      !methods.every(name => typeof registry[name] === 'function')) return () => {}
-  let installed = installations.get(registry)
+  const target = registry?.[Symbol.for('cordis.original')] || registry
+  if (!target || typeof target !== 'object') return () => {}
+  const legacyMethods = ['snapshot', 'cachedSnapshot', 'hydrate']
+  const isLegacy = target.registrations instanceof Map && legacyMethods.every(name => typeof target[name] === 'function')
+  const isModern = !isLegacy && target.viewCells instanceof Map && typeof target.getProjections === 'function'
+  if (!isLegacy && !isModern) return () => {}
+  const methods = isLegacy ? legacyMethods : ['getProjections']
+  let installed = installations.get(target)
   if (!installed) {
     const memo = new WeakMap()
     const originals = new Map()
     const own = new Map()
-    const listeners = registry.listeners instanceof Set ? registry.listeners : null
-    const wrapped = new Map()
-    const listening = new Map()
-    const wrapListener = listener => {
-      if (typeof listener !== 'function') return listener
-      let filter = wrapped.get(listener)
-      if (filter) return filter
-      filter = function (session, key, value, seq) {
-        const next = key === KEY && session ? trimmed(session, value, memo) : value
-        return listener(session, key, next, seq)
-      }
-      wrapped.set(listener, filter)
-      return filter
-    }
     for (const name of methods) {
-      const original = registry[name]
-      own.set(name, Object.hasOwn(registry, name))
+      const original = target[name]
+      own.set(name, Object.hasOwn(target, name))
       const wrapper = function (session, ...rest) {
         return withTrimmedValues(original.apply(this, [session, ...rest]), session, memo)
       }
       originals.set(name, original)
-      registry[name] = wrapper
+      target[name] = wrapper
     }
-    const originalOnChanged = typeof registry.onChanged === 'function' ? registry.onChanged : null
-    if (originalOnChanged) {
-      own.set('onChanged', Object.hasOwn(registry, 'onChanged'))
-      originals.set('onChanged', originalOnChanged)
-      registry.onChanged = function (listener) {
-        const filter = wrapListener(listener)
-        if (listeners) listening.set(filter, listener)
-        const off = originalOnChanged.call(this, filter)
-        // 卸载后集合里换回原监听器，lib 的 disposer 只认它注册的那个：两个都删。
-        return function () {
-          off()
-          listening.delete(filter)
-          if (listeners) { listeners.delete(filter); listeners.delete(listener) }
+    const channels = [
+      {
+        method: 'onChanged',
+        setProp: 'listeners',
+        makeFilter: listener => function (session, key, value, seq) {
+          const next = key === KEY && session ? trimmed(session, value, memo) : value
+          return listener(session, key, next, seq)
+        },
+      },
+      {
+        method: 'onEventChanged',
+        setProp: 'eventListeners',
+        makeFilter: listener => function (session, changes, seq) {
+          const next = session ? trimmedChanges(session, changes, memo) : changes
+          return listener(session, next, seq)
+        },
+      },
+    ]
+    const channelCleanups = []
+    for (const { method, setProp, makeFilter } of channels) {
+      const set = target[setProp] instanceof Set ? target[setProp] : null
+      const wrapped = new Map()
+      const listening = new Map()
+      const wrap = listener => {
+        if (typeof listener !== 'function') return listener
+        let filter = wrapped.get(listener)
+        if (filter) return filter
+        filter = makeFilter(listener)
+        wrapped.set(listener, filter)
+        return filter
+      }
+      const originalMethod = typeof target[method] === 'function' ? target[method] : null
+      const ownMethod = originalMethod ? Object.hasOwn(target, method) : false
+      if (originalMethod) {
+        target[method] = function (listener) {
+          const filter = wrap(listener)
+          if (set) listening.set(filter, listener)
+          const off = originalMethod.call(this, filter)
+          // 卸载后集合里换回原监听器，lib 的 disposer 只认它注册的那个：两个都删。
+          return function () {
+            off()
+            listening.delete(filter)
+            if (set) { set.delete(filter); set.delete(listener) }
+          }
         }
       }
-    }
-    if (listeners) {
-      const before = [...listeners]
-      listeners.clear()
-      for (const listener of before) {
-        const filter = wrapListener(listener)
-        if (filter !== listener) listening.set(filter, listener)
-        listeners.add(filter)
+      if (set) {
+        const before = [...set]
+        set.clear()
+        for (const listener of before) {
+          const filter = wrap(listener)
+          if (filter !== listener) listening.set(filter, listener)
+          set.add(filter)
+        }
       }
+      channelCleanups.push(() => {
+        if (originalMethod) {
+          if (ownMethod) target[method] = originalMethod
+          else delete target[method]
+        }
+        if (set) remapListeners(set, listening)
+      })
     }
     installed = {
       users: 0,
       dispose() {
         for (const [name, original] of originals) {
-          if (name === 'onChanged') continue
-          if (own.get(name)) registry[name] = original
-          else delete registry[name]
+          if (own.get(name)) target[name] = original
+          else delete target[name]
         }
-        if (originalOnChanged) {
-          if (own.get('onChanged')) registry.onChanged = originalOnChanged
-          else delete registry.onChanged
-        }
-        if (listeners) remapListeners(listeners, listening)
+        for (const cleanup of channelCleanups) cleanup()
       },
     }
-    installations.set(registry, installed)
+    installations.set(target, installed)
   }
   installed.users++
   let disposed = false
@@ -253,6 +295,6 @@ export function installHostTurnRailFilter(registry) {
     disposed = true
     if (--installed.users) return
     installed.dispose()
-    installations.delete(registry)
+    installations.delete(target)
   }
 }

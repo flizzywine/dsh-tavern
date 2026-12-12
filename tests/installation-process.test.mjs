@@ -338,3 +338,28 @@ test('a Windows job host that failed to launch still acknowledges the stop reque
   // Without this receipt cleanup cannot confirm the tree and keeps the install lock.
   assert.match(failurePath, /Set-Content -LiteralPath \$config\.stopped/)
 })
+
+test('unwrapDesktopWindowsShim bypasses cmd.exe for official Desktop node/pnpm/dsh shims only', async () => {
+  const { unwrapDesktopWindowsShim } = await import('../bin/installation-process.mjs')
+  const env = {
+    DSH_DESKTOP_NODE_EXECUTABLE: 'C:\\Apps\\DeepSeek Harness\\DeepSeek Harness.exe',
+    DSH_DESKTOP_PNPM_RUNNER: 'C:\\Apps\\DeepSeek Harness\\DeepSeek Harness.exe',
+    DSH_DESKTOP_PNPM_ENTRY: 'C:\\Apps\\DeepSeek Harness\\resources\\runtime\\pnpm.mjs',
+    DSH_DESKTOP_DSH_RUNNER: 'C:\\Apps\\DeepSeek Harness\\DeepSeek Harness.exe',
+    DSH_DESKTOP_DSH_BOOTSTRAP: 'C:\\Apps\\DeepSeek Harness\\resources\\app.asar\\dsh\\cli.js',
+  }
+  const exists = target => target === env.DSH_DESKTOP_NODE_EXECUTABLE
+  assert.deepEqual(
+    unwrapDesktopWindowsShim('C:\\Users\\a\\.dsh\\tools\\official-desktop\\bin\\node.cmd', ['script.mjs', '--flag'], env, exists),
+    { command: env.DSH_DESKTOP_NODE_EXECUTABLE, args: ['--expose-internals', 'script.mjs', '--flag'], env: { ELECTRON_RUN_AS_NODE: '1' } },
+  )
+  assert.deepEqual(
+    unwrapDesktopWindowsShim('C:\\Users\\a\\.dsh\\tools\\official-desktop\\bin\\pnpm.cmd', ['install'], env, exists),
+    { command: env.DSH_DESKTOP_PNPM_RUNNER, args: ['--expose-internals', env.DSH_DESKTOP_PNPM_ENTRY, 'install'], env: { ELECTRON_RUN_AS_NODE: '1' } },
+  )
+  assert.deepEqual(
+    unwrapDesktopWindowsShim('C:\\Users\\a\\.dsh\\tools\\desktop-next\\bin\\dsh.cmd', ['--version'], env, exists),
+    { command: env.DSH_DESKTOP_DSH_RUNNER, args: ['--expose-internals', env.DSH_DESKTOP_DSH_BOOTSTRAP, '--version'], env: { ELECTRON_RUN_AS_NODE: '1' } },
+  )
+  assert.equal(unwrapDesktopWindowsShim('C:\\tools\\npm.cmd', ['install'], env, exists), null)
+})

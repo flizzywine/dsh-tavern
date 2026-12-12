@@ -14,16 +14,24 @@ import { stageClientPage } from './helpers/stage-client-page.mjs'
 const LOOKS = {
   classic: '',
   art: 'data-fk-skin-art-backlog style="--mu:1px;--art-bl-gap:14;--art-bl-top:10"',
+  thumb: `data-fk-skin-art-backlog="close" data-fk-skin-art-backlog-parts="bar" style="--art-screen:700;--art-screen-w:1280;
+    --art-bl-list-x:100;--art-bl-list-y:90;--art-bl-list-w:800;--art-bl-list-h:540;--art-bl-text-l:20;--art-bl-text-r:780;
+    --art-backlog-font:17;--art-bl-pitch:24;--art-bl-gap:14;--art-bl-top:10;
+    --art-bl-bar-x:906;--art-bl-bar-y:90;--art-bl-bar-w:5;--art-bl-bar-h:540;
+    --art-backlog-close-x:904;--art-backlog-close-y:65;--art-backlog-close-w:36;--art-backlog-close-h:36;
+    --art-bl-bar:linear-gradient(#483817,#483817);--art-bl-thumb:linear-gradient(#ddbb65,#ddbb65)"`,
 }
 // (the drawn 履历 places its list from the skin's art; here the list keeps the classic sheet's height)
 const LOOK_CSS = {
   classic: '',
   art: '#root .fork-gal-backlog-list { flex: none; height: 600px; }',
+  thumb: '#root { height: 100vh; } @media (min-width: 641px) { #root { transform: scale(.8); transform-origin: top left; } }',
 }
 const WHEEL = 60, STEPS = 45
 
 async function openPage(browser, look, options = {}) {
-  const page = await browser.newPage({ viewport: { width: 1100, height: 700 } })
+  const page = await browser.newPage(options.phone ? { viewport: { width: 375, height: 812 }, hasTouch: true }
+    : { viewport: { width: look === 'thumb' ? 1280 : 1100, height: 700 } })
   const errors = []
   page.on('pageerror', error => errors.push(String(error)))
   await page.setContent('<!doctype html><div id="root" class="fork-gal-stage" data-theme="classic" ' + LOOKS[look] + '></div>')
@@ -43,11 +51,12 @@ async function openPage(browser, look, options = {}) {
     const units = Array.from({ length: 300 }, (_, i) => unit(i))
     const index = new Map(Array.from({ length: 30 }, (_, i) => [i + 1, { units: units.slice(i * 10, i * 10 + 10) }]))
     const inputs = Object.fromEntries(Array.from({ length: 31 }, (_, i) => [i + 1, 'R-in' + i + ' ' + 'What I said. '.repeat(i % 4 + 1)]))
-    const current = Array.from({ length: 12 }, (_, i) => ({ kind: 'narration', text: 'R-now' + i + ' ' + 'This round. '.repeat(i % 5 + 1), para: i + 1 }))
+    const current = Array.from({ length: 13 }, (_, i) => ({ kind: 'narration', text: 'R-now' + i + ' ' + 'This round. '.repeat(i % 5 + 1), para: i + 1 }))
     // (rounds from `from` on: the earlier ones not read yet)
-    window.show = (page, from = 1) => modules['react-dom'].flushSync(() => root.render(React.createElement(GalBacklog, {
-      sessionId: 'offline', turn: 31, pages: current, page, textIndex: from > 1 ? new Map([...index].filter(([turn]) => turn >= from)) : index, inputs, config: {},
-      colorOf: () => '', avatarOf: () => null, nameOf: alias => alias, onClose() {}, onJump() {}
+    window.actions = []
+    window.show = (page, from = 1, leaving = false) => modules['react-dom'].flushSync(() => root.render(React.createElement(GalBacklog, {
+      sessionId: 'offline', turn: 31, pages: current, page, textIndex: from > 1 ? new Map([...index].filter(([turn]) => turn >= from)) : index, inputs, config: {}, leaving,
+      colorOf: () => '', avatarOf: () => null, nameOf: alias => alias, onClose() { window.actions.push('close') }, onJump() { window.actions.push('jump') }
     })))
     window.show(9, look.from)
   }, { from: options.from })
@@ -82,7 +91,7 @@ async function watchRows(page) {
   })
 }
 
-for (const look of Object.keys(LOOKS)) {
+for (const look of ['classic', 'art']) {
   test(look + ': wheeling the 履历 up moves the rows down by the wheel, never back', { timeout: 120000 }, async t => {
     const browser = await chromium.launch({ headless: true })
     t.after(() => browser.close())
@@ -106,6 +115,125 @@ for (const look of Object.keys(LOOKS)) {
     assert.deepEqual(errors, [])
   })
 }
+
+test('the drawn skin thumb grips the virtual list in screen coordinates', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] })
+  t.after(() => browser.close())
+  const { page, errors } = await openPage(browser, 'thumb')
+  const bar = page.locator('.fork-gal-backlog-bar'), thumb = bar.locator('b'), box = page.locator('.fork-gal-backlog-list')
+  const track = await bar.boundingBox(), start = await thumb.boundingBox()
+  const frame = async name => {
+    if (process.env.DSH_BACKLOG_THUMB_EVIDENCE) await page.screenshot({ path: `${process.env.DSH_BACKLOG_THUMB_EVIDENCE}/${name}.png` })
+  }
+  const read = () => box.evaluate(node => ({ top: node.scrollTop, room: node.scrollHeight - node.clientHeight,
+    row: [...node.querySelectorAll('.fork-gal-backlog-row')].find(row => row.getBoundingClientRect().bottom > node.getBoundingClientRect().top + 50)?.textContent }))
+  const nearGrip = (y, grip) => page.waitForFunction(({ y, grip }) => {
+    const rect = document.querySelector('.fork-gal-backlog-bar > b').getBoundingClientRect()
+    return Math.abs(rect.top + grip * rect.height - y) <= 1.5
+  }, { y, grip })
+  const bottom = await read()
+  assert.ok(bottom.room - bottom.top <= 2)
+  await frame('desktop-start')
+  const x = start.x + start.width + 5, y = Math.round(start.y + start.height * .35)
+  const grip = (y - start.y) / start.height
+  const hit = await thumb.evaluate((node, { x, y }) => ({ same: document.elementFromPoint(x, y) === node,
+    under: document.elementsFromPoint(x, y).map(e => e.className || e.tagName), rect: node.getBoundingClientRect().toJSON(),
+    pointer: getComputedStyle(node).pointerEvents, pseudo: getComputedStyle(node, '::after').content, attr: node.parentNode.getAttribute('style') }), { x, y })
+  assert.equal(hit.same, true, JSON.stringify({ x, y, track, hit, bottom }))
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  assert.equal(await bar.evaluate(node => node.hasPointerCapture(1)), true, 'the bar captures a press in the transparent margin')
+  assert.deepEqual(await read(), bottom, 'grabbing outside the drawn edge must not jump')
+  let last = bottom.top
+  for (const f of [.64, .52, .36]) {
+    const at = Math.round(track.y + f * track.height)
+    await page.mouse.move(500, at, { steps: 6 })
+    await nearGrip(at, grip)
+    const pos = await read()
+    assert.ok(pos.top < last, 'the list and thumb both moved up')
+    assert.notEqual(pos.row, bottom.row)
+    last = pos.top
+    await frame(`desktop-drag-${f}`)
+  }
+  assert.notEqual((await read()).room, bottom.room, 'newly drawn rows changed the estimated height')
+  await page.evaluate(() => window.show(10))
+  await nearGrip(Math.round(track.y + .36 * track.height), grip)
+  await page.mouse.up() // over a row, not over the thumb
+  assert.deepEqual(await page.evaluate(() => window.actions), [])
+  const away = await read()
+  await page.evaluate(() => window.show(11))
+  assert.equal((await read()).row, away.row, 'new content below must not pull the reader back down')
+
+  async function grab() {
+    const rect = await thumb.boundingBox()
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+    await page.mouse.down()
+  }
+  await grab()
+  const close = page.locator('.fork-gal-backlog-close'), closeRect = await close.boundingBox()
+  const closeX = track.x + track.width / 2, closeY = track.y + 3
+  assert.ok(closeY < closeRect.y + closeRect.height)
+  await page.mouse.move(closeX, closeY)
+  await page.waitForFunction(() => document.querySelector('.fork-gal-backlog-list').scrollTop === 0)
+  await page.mouse.up()
+  assert.deepEqual(await page.evaluate(() => window.actions), [], 'releasing over Close does not activate it')
+  assert.equal(await close.evaluate((node, { closeX, closeY }) => node.contains(document.elementFromPoint(closeX, closeY)), { closeX, closeY }), true)
+  await grab()
+  await page.mouse.move(500, track.y + track.height + 20)
+  await page.mouse.up()
+  assert.ok(await box.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 2))
+  await page.evaluate(() => window.show(12))
+  assert.ok(await box.evaluate(node => node.scrollHeight - node.clientHeight - node.scrollTop <= 2))
+  assert.match(await page.locator('.fork-gal-backlog-row.is-here').textContent(), /R-now12/)
+
+  await grab()
+  const held = await bar.evaluate(node => node.hasPointerCapture(1))
+  assert.equal(held, true)
+  await bar.dispatchEvent('pointercancel', { pointerId: 1, pointerType: 'mouse' })
+  const cancelled = await read()
+  await page.mouse.move(500, track.y + 10)
+  await page.mouse.up()
+  assert.deepEqual(await read(), cancelled)
+  await grab()
+  await page.evaluate(() => window.show(11, 1, true))
+  assert.equal(await bar.evaluate(node => node.hasPointerCapture(1)), false, 'a closing sheet releases the pointer')
+  await page.mouse.up()
+  await page.evaluate(() => window.show(0, 32))
+  assert.equal(await bar.getAttribute('data-scrollable'), null)
+  assert.ok(Math.abs((await thumb.boundingBox()).height - track.height) <= 1)
+
+  assert.deepEqual(errors, [])
+})
+
+test('the same skin uses native keyboard, wheel and touch scrolling on a phone', { timeout: 60000 }, async t => {
+  const browser = await chromium.launch({ headless: true, args: ['--mute-audio'] })
+  t.after(() => browser.close())
+  // Mount at phone width rather than racing Home against a resize and the initial pin after replacing a short list.
+  const { page, errors } = await openPage(browser, 'thumb', { phone: true, from: 30 })
+  const box = page.locator('.fork-gal-backlog-list')
+  assert.equal(await page.locator('.fork-gal-backlog-bar').isVisible(), false)
+  assert.ok(await box.evaluate(node => node.scrollTop > 400 && node.scrollHeight - node.clientHeight - node.scrollTop <= 2))
+  await box.focus()
+  await page.keyboard.press('Home')
+  await page.waitForFunction(() => document.querySelector('.fork-gal-backlog-list').scrollTop === 0)
+  const area = await box.boundingBox()
+  await page.mouse.move(area.x + area.width / 2, area.y + area.height / 2)
+  await page.mouse.wheel(0, 200)
+  await page.waitForFunction(() => document.querySelector('.fork-gal-backlog-list').scrollTop > 0)
+  assert.equal(await box.evaluate(node => node.scrollWidth), await box.evaluate(node => node.clientWidth))
+  const beforeSwipe = await box.evaluate(node => node.scrollTop)
+  const touch = await page.context().newCDPSession(page)
+  const tx = Math.round(area.x + area.width / 2), ty = Math.round(area.y + area.height / 2)
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] })
+  for (let dy = 15; dy <= 120; dy += 15) {
+    await touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx, y: ty - dy }] })
+  }
+  await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await page.waitForFunction(top => document.querySelector('.fork-gal-backlog-list').scrollTop > top + 20, beforeSwipe)
+  if (process.env.DSH_BACKLOG_THUMB_EVIDENCE) await page.screenshot({ path: `${process.env.DSH_BACKLOG_THUMB_EVIDENCE}/phone-scroll.png` })
+  assert.deepEqual(await page.evaluate(() => window.actions), [])
+  assert.deepEqual(errors, [])
+})
 
 // bug:backlog-react-185-r3 (live, Triangle Agency, 11-28): at a fractional device pixel ratio (1707 x 960 at 1.5) a row's
 // measured height can stand a pixel off its drawn one, so drawing or dropping it at the window's edge moves the scroll

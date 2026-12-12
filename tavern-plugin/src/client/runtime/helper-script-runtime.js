@@ -716,7 +716,15 @@
 				}
 				if (data.type === "dsh-tavern-helper-diagnostic") {
 					const diagnostic = { kind: "console", level: data.level === "error" ? "error" : "warn", scriptId: String(data.scriptId || ""), message: String(data.message || "").slice(0, 4000) };
-					const pending = pendingEvents.get(String(data.eventId || ""));
+					let pending = data.eventId ? pendingEvents.get(String(data.eventId)) : undefined;
+					if (!pending && !data.eventId) {
+						for (const [id, entry] of pendingEvents) {
+							if (entry.record === record && id.indexOf(mvuWorkEventPrefix) === 0 && !entry.finishing) {
+								pending = entry;
+								break;
+							}
+						}
+					}
 					if (pending && pending.diagnostics) { if (pending.diagnostics.length < 50) pending.diagnostics.push(diagnostic); }
 					else if (!data.eventId) invoke("recordMvuRuntimeDiagnostic", { diagnostic: diagnostic }, activeSessionId).catch(function () {});
 					return;

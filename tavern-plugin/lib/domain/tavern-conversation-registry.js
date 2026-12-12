@@ -24,7 +24,7 @@ function createdAtFromId(id) {
 
 // Timeline participants/checkpoints also preserve historical background-session aliases.
 export const conversationSummaryFields = Object.freeze([
-  'id','sessionId','cardPath','cardName','title','mode','task','requestMode','createdAt','updatedAt','lastOpenedAt',
+  'id','sessionId','cardPath','cardName','title','mode','task','requestMode','favorite','createdAt','updatedAt','lastOpenedAt',
   'backgroundHistoryIds','candidateAgent','timeline'
 ])
 
@@ -144,6 +144,7 @@ function chatSummary(chat, preservedLastOpenedAt = 0, preservedPreview = undefin
     mode: str(chat && chat.mode) || 'story',
     ...(str(chat && chat.task) ? { task: str(chat && chat.task) } : {}),
     requestMode: chat && chat.requestMode === 'sillytavern' ? 'sillytavern' : 'dsh',
+    ...(chat && chat.favorite === true ? { favorite: true } : {}),
     // Recovery (a new or background Session asking for its chat) matches on this
     // column; without it every save had to be read in full to learn its Session.
     sessionId: str(chat && chat.sessionId),
@@ -186,6 +187,7 @@ function sameSummary(left, right) {
   if (str(left.task) !== str(right.task)) return false
   if (left.id !== right.id || left.cardPath !== right.cardPath || left.cardName !== right.cardName
     || left.title !== right.title || left.mode !== right.mode || left.requestMode !== right.requestMode
+    || Boolean(left.favorite) !== Boolean(right.favorite)
     || left.createdAt !== right.createdAt || left.updatedAt !== right.updatedAt
     || left.lastOpenedAt !== right.lastOpenedAt || left.backgroundSessionId !== right.backgroundSessionId) return false
   if (!sameStringArray(left.backgroundHistoryIds, right.backgroundHistoryIds)) return false
@@ -369,7 +371,7 @@ export function createTavernConversationRegistry(options = {}) {
       if (!summary) continue
       const normalized = chatSummary(summary)
       if (normalized.cardPath) cardPaths.add(normalized.cardPath)
-      rows.push({ sessionId, chatId, ...(normalized.backgroundHistoryIds ? { backgroundHistoryIds: normalized.backgroundHistoryIds } : {}), ...(typeof normalized.backgroundSessionId === 'string' ? { backgroundSessionId: normalized.backgroundSessionId } : {}), ...(normalized.preview !== undefined ? { preview: normalized.preview } : {}), ...(normalized.task ? { task: normalized.task } : {}), cardPath: normalized.cardPath, cardName: normalized.cardName, title: normalized.title, mode: normalized.mode, requestMode: normalized.requestMode, createdAt: normalized.createdAt, updatedAt: normalized.updatedAt, lastOpenedAt: normalized.lastOpenedAt })
+      rows.push({ sessionId, chatId, ...(normalized.backgroundHistoryIds ? { backgroundHistoryIds: normalized.backgroundHistoryIds } : {}), ...(typeof normalized.backgroundSessionId === 'string' ? { backgroundSessionId: normalized.backgroundSessionId } : {}), ...(normalized.preview !== undefined ? { preview: normalized.preview } : {}), ...(normalized.task ? { task: normalized.task } : {}), ...(normalized.favorite ? { favorite: true } : {}), cardPath: normalized.cardPath, cardName: normalized.cardName, title: normalized.title, mode: normalized.mode, requestMode: normalized.requestMode, createdAt: normalized.createdAt, updatedAt: normalized.updatedAt, lastOpenedAt: normalized.lastOpenedAt })
     }
     // A game is listed under its card's current name: the card is the one source (renamed or updated in
     // place, the history follows at once). The name saved with the game only stands in for a card that

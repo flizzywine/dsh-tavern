@@ -120,32 +120,41 @@
       }
       React.useLayoutEffect(() => {
         const container = grid.current
-        const place = content => {
-          const height = content.offsetHeight
-          content.parentElement.style.gridRowEnd = 'span ' + Math.ceil(height + 10)
+        // Measure the whole batch before changing grid spans. Interleaving these
+        // operations forces another layout for each image that finishes loading.
+        const place = contents => {
+          const spans = contents.map(content => 'span ' + Math.ceil(content.offsetHeight + 10))
+          contents.forEach((content, index) => {
+            const style = content.parentElement.style
+            if (style.gridRowEnd !== spans[index]) style.gridRowEnd = spans[index]
+          })
         }
         const cells = [...container.querySelectorAll(':scope > div')]
         const alignTiles = () => {
           const width = container.clientWidth
           const height = container.clientHeight
-          for (const cell of cells) {
+          const origins = cells.map(cell => {
             const before = cell.offsetLeft
             const after = width - before - cell.offsetWidth
             const origin = before < 2 ? 'left' : after < 2 ? 'right' : 'center'
             const bottomGap = height - cell.offsetTop - cell.offsetHeight
             const vertical = cell.offsetTop < 12 ? 'top' : bottomGap < 12 ? 'bottom' : 'center'
-            cell.style.setProperty('--dti-tile-origin', origin + ' ' + vertical)
-          }
+            return origin + ' ' + vertical
+          })
+          cells.forEach((cell, index) => {
+            if (cell.style.getPropertyValue('--dti-tile-origin') !== origins[index]) {
+              cell.style.setProperty('--dti-tile-origin', origins[index])
+            }
+          })
         }
         const observer = new ResizeObserver(entries => {
-          for (const entry of entries) if (entry.target !== container) place(entry.target)
+          place(entries.filter(entry => entry.target !== container).map(entry => entry.target))
           alignTiles()
           if (hoverTile.current && container.contains(hoverTile.current)) applyPressure(hoverTile.current)
         })
-        for (const cell of cells) {
-          place(cell.firstElementChild)
-          observer.observe(cell.firstElementChild)
-        }
+        const contents = cells.map(cell => cell.firstElementChild)
+        place(contents)
+        for (const content of contents) observer.observe(content)
         alignTiles()
         observer.observe(container)
         return () => {

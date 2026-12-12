@@ -21,14 +21,37 @@ function messageText(message) {
   return message.content.map(function (block) { return block.text }).join('')
 }
 
-function mergedSource(left, right) {
+function isIndexedSectionEntry(section) {
+  return Boolean(section && (
+    typeof section.contentIndex === 'number'
+    || Array.isArray(section.noticeIndex)
+    || section.state === 'active'
+    || section.state === 'retired'))
+}
+
+function hasIndexedSections(message) {
+  return Array.isArray(message?.source?.sections) && message.source.sections.some(isIndexedSectionEntry)
+}
+
+function shiftSectionIndices(section, offset) {
+  const next = { ...section }
+  if (Number.isInteger(next.contentIndex)) next.contentIndex += offset
+  if (Array.isArray(next.noticeIndex)) next.noticeIndex = next.noticeIndex.map(index => index + offset)
+  return next
+}
+
+function mergedSource(left, right, leftOffset = 0, rightOffset = 0) {
   const leftSource = left && left.source && typeof left.source === 'object' ? left.source : null
   const rightSource = right && right.source && typeof right.source === 'object' ? right.source : null
   if (!leftSource && !rightSource) return undefined
-  const source = Object.assign({}, leftSource || rightSource)
+  const baseSource = !isTurnInput(left) && isTurnInput(right) ? rightSource : (leftSource || rightSource)
+  const source = Object.assign({}, baseSource)
   const sections = []
-  for (const item of [leftSource, rightSource]) {
-    if (Array.isArray(item && item.sections)) sections.push(...item.sections)
+  if (Array.isArray(leftSource?.sections)) {
+    sections.push(...(leftOffset ? leftSource.sections.map(s => shiftSectionIndices(s, leftOffset)) : leftSource.sections))
+  }
+  if (Array.isArray(rightSource?.sections)) {
+    sections.push(...(rightOffset ? rightSource.sections.map(s => shiftSectionIndices(s, rightOffset)) : rightSource.sections))
   }
   if (sections.length > 0) source.sections = sections
   return source
@@ -44,9 +67,16 @@ function squashTextRoles(messages) {
     const previous = merged[merged.length - 1]
     if (previous && previous.role === message.role && !hasToolSemantics(previous) && !hasToolSemantics(message)) {
       if (textOnly(previous) && textOnly(message)) {
-        previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
-        const sourceInfo = mergedSource(previous, message)
-        if (sourceInfo) previous.source = sourceInfo
+        if (hasIndexedSections(previous) || hasIndexedSections(message)) {
+          const offset = previous.content.length
+          previous.content = previous.content.concat(message.content)
+          const sourceInfo = mergedSource(previous, message, 0, offset)
+          if (sourceInfo) previous.source = sourceInfo
+        } else {
+          previous.content = [{ type: 'text', text: messageText(previous) + '\n\n' + messageText(message) }]
+          const sourceInfo = mergedSource(previous, message)
+          if (sourceInfo) previous.source = sourceInfo
+        }
         continue
       }
       if (Array.isArray(previous.content) && previous.content.length === 0 && textOnly(message)) {
@@ -112,11 +142,12 @@ export function projectRuntimePresetRequest(request, snapshot, options = {}) {
   const moveSystem = front.length > 0 && systemText !== ''
   if (!moveSystem && front.length === 0 && back.length === 0 && ordinary.length === source.length) return request
   // V3 carries the assembled system prompt as a native message, sometimes
-  // after the opening seed. Keep it at the system boundary when composing
-  // presets; ordinary in-story system notes retain their existing treatment.
+  // after the opening seed. Keep the head system message at the system boundary;
+  // incremental 0.2.3 system updates stay in chronological position in history.
   const isNativeSystem = message => message.role === 'system' && isSystemPromptSource(message.source)
-  let nativeSystems = ordinary.filter(isNativeSystem)
-  const history = ordinary.filter(message => !isNativeSystem(message))
+  const firstNativeIndex = ordinary.findIndex(isNativeSystem)
+  let nativeSystems = firstNativeIndex >= 0 ? [ordinary[firstNativeIndex]] : []
+  const history = firstNativeIndex >= 0 ? ordinary.filter((_, index) => index !== firstNativeIndex) : ordinary
   // The assembly hook already puts this instruction first. External presets
   // are projected later, so lift only that known prefix across their boundary.
   const instruction = str(options.systemAppend).trim()
@@ -130,6 +161,50 @@ export function projectRuntimePresetRequest(request, snapshot, options = {}) {
     systemText = withoutInstruction(systemText)
     nativeSystems = nativeSystems.flatMap(message => {
       if (!textOnly(message) || hasToolSemantics(message)) return [message]
+      if (hasIndexedSections(message) || message.content.length > 1) {
+        const sections = Array.isArray(message.source?.sections) ? message.source.sections : null
+        const appendSection = sections?.find(section => section?.name === 'tavern:system-append' && section.state !== 'retired')
+        let removeIndex = -1
+        if (appendSection && Number.isInteger(appendSection.contentIndex) &&
+          String(message.content[appendSection.contentIndex]?.text ?? '').trim() === instruction) {
+          removeIndex = appendSection.contentIndex
+        } else if (String(message.content[0]?.text ?? '').trim() === instruction) {
+          removeIndex = 0
+        }
+        if (removeIndex < 0) return [message]
+        lifted = true
+        const droppedBlocks = new Set([removeIndex])
+        if (Array.isArray(appendSection?.noticeIndex)) {
+          for (const noticeIdx of appendSection.noticeIndex) {
+            if (Number.isInteger(noticeIdx)) droppedBlocks.add(noticeIdx)
+          }
+        }
+        const nextContent = []
+        const indexMap = new Map()
+        for (let idx = 0; idx < message.content.length; idx++) {
+          if (droppedBlocks.has(idx)) continue
+          indexMap.set(idx, nextContent.length)
+          nextContent.push(message.content[idx])
+        }
+        if (nextContent.length === 0) return []
+        const nextSections = sections ? sections
+          .filter(section => section?.name !== 'tavern:system-append')
+          .map(section => {
+            const next = { ...section }
+            if (Number.isInteger(next.contentIndex)) {
+              const mapped = indexMap.get(next.contentIndex)
+              if (mapped !== undefined) next.contentIndex = mapped
+              else delete next.contentIndex
+            }
+            if (Array.isArray(next.noticeIndex)) {
+              const mapped = next.noticeIndex.map(idx => indexMap.get(idx)).filter(idx => idx !== undefined)
+              if (mapped.length > 0) next.noticeIndex = mapped
+              else delete next.noticeIndex
+            }
+            return next
+          }) : undefined
+        return [{ ...message, content: nextContent, source: { ...message.source, ...(nextSections ? { sections: nextSections } : {}) } }]
+      }
       const text = messageText(message)
       const remaining = withoutInstruction(text)
       if (remaining === text) return [message]

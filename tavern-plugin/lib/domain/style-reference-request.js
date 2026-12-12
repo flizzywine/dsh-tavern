@@ -11,8 +11,73 @@ function isStyleReferenceSection(section) {
     || (source?.stage === 'context-plan' && source.sectionKind === 'style-reference')
 }
 
+function isIndexedSystemSections(role, sections) {
+  return role === 'system' && sections.some(section =>
+    typeof section?.contentIndex === 'number'
+    || Number.isInteger(section?.noticeIndex)
+    || Array.isArray(section?.noticeIndex)
+    || section?.state === 'active'
+    || section?.state === 'retired')
+}
+
+function collectBlockedIndices(sections) {
+  const blocked = new Set()
+  for (const section of sections) {
+    if (Number.isInteger(section?.contentIndex)) blocked.add(section.contentIndex)
+    if (Number.isInteger(section?.noticeIndex)) blocked.add(section.noticeIndex)
+    else if (Array.isArray(section?.noticeIndex)) {
+      for (const index of section.noticeIndex) {
+        if (Number.isInteger(index)) blocked.add(index)
+      }
+    }
+  }
+  return blocked
+}
+
+function remapIndexedSections(sections, indexMap) {
+  return sections.flatMap(section => {
+    if (!section || typeof section !== 'object' || isStyleReferenceSection(section)) return []
+    const next = { ...section }
+    if (typeof next.contentIndex === 'number') {
+      const mapped = indexMap.get(next.contentIndex)
+      if (mapped === undefined) return []
+      next.contentIndex = mapped
+    }
+    if (Number.isInteger(next.noticeIndex)) {
+      const mapped = indexMap.get(next.noticeIndex)
+      if (mapped !== undefined) next.noticeIndex = mapped
+      else delete next.noticeIndex
+    } else if (Array.isArray(next.noticeIndex)) {
+      const mappedNotices = next.noticeIndex.map(index => indexMap.get(index)).filter(index => index !== undefined)
+      if (mappedNotices.length > 0) next.noticeIndex = mappedNotices
+      else delete next.noticeIndex
+    }
+    return [next]
+  })
+}
+
 function isStyleCall(block) {
   return block?.type === 'tool-call' && block.name === STYLE_REFERENCE_TOOL_NAME
+}
+
+const DROPPED_BLOCK = Symbol('dropped-block')
+
+function projectBlock(block, { role, styleCallIds, hasStyleCall, stripText, legacyStyleSections }) {
+  if (isStyleCall(block)) return DROPPED_BLOCK
+  if (block?.type === 'tool-result' && styleCallIds.has(block.toolCallId)) return DROPPED_BLOCK
+  if (role === 'developer' && block?.toolName === STYLE_REFERENCE_TOOL_NAME) return DROPPED_BLOCK
+  if (role === 'assistant' && block?.type === 'reasoning') {
+    const text = typeof block.text === 'string' ? block.text : ''
+    if (hasStyleCall || text.includes(STYLE_REFERENCE_TOOL_NAME) || stripStyleReferenceMarkup(text) !== text) return DROPPED_BLOCK
+  }
+  if (!stripText || block?.type !== 'text' || typeof block.text !== 'string') return block
+  let text = block.text
+  for (const section of legacyStyleSections) {
+    if (section.text) text = text.replace(section.text, '')
+  }
+  text = stripStyleReferenceMarkup(text)
+  if (text === block.text) return block
+  return text.trim() ? { ...block, text } : DROPPED_BLOCK
 }
 
 function projectMessage(message, styleCallIds) {
@@ -22,33 +87,40 @@ function projectMessage(message, styleCallIds) {
 
   const frame = role === 'user' && isProducerSource(source, 'dsh-tavern') && source.form === 'foreground-frame'
   const sections = (frame || role === 'system') && Array.isArray(source?.sections) ? source.sections : []
+  const indexed = isIndexedSystemSections(role, sections)
   const styleSections = sections.filter(isStyleReferenceSection)
+  const blockedIndices = indexed ? collectBlockedIndices(styleSections) : null
   const hasStyleCall = role === 'assistant' && content.some(isStyleCall)
   const stripText = role === 'system' || role === 'assistant' || frame || isCompactionCheckpointMessage(message)
-  const blocks = content.flatMap(block => {
-    if (isStyleCall(block)) return []
-    if (block?.type === 'tool-result' && styleCallIds.has(block.toolCallId)) return []
-    if (role === 'developer' && block?.toolName === STYLE_REFERENCE_TOOL_NAME) return []
-    if (role === 'assistant' && block?.type === 'reasoning') {
-      const text = typeof block.text === 'string' ? block.text : ''
-      if (hasStyleCall || text.includes(STYLE_REFERENCE_TOOL_NAME) || stripStyleReferenceMarkup(text) !== text) return []
-    }
-    if (!stripText || block?.type !== 'text' || typeof block.text !== 'string') return [block]
-    let text = block.text
-    for (const section of styleSections) {
-      if (section.text) text = text.replace(section.text, '')
-    }
-    text = stripStyleReferenceMarkup(text)
-    if (text === block.text) return [block]
-    return text.trim() ? [{ ...block, text }] : []
-  })
-  if (!styleSections.length && blocks.length === content.length && blocks.every((block, index) => block === content[index])) return message
+  const blocks = []
+  const indexMap = indexed ? new Map() : null
+  for (let index = 0; index < content.length; index++) {
+    if (blockedIndices?.has(index)) continue
+    const projectedBlock = projectBlock(content[index], {
+      role,
+      styleCallIds,
+      hasStyleCall,
+      stripText,
+      legacyStyleSections: indexed ? [] : styleSections,
+    })
+    if (projectedBlock === DROPPED_BLOCK) continue
+    if (indexMap) indexMap.set(index, blocks.length)
+    blocks.push(projectedBlock)
+  }
+  const blocksChanged = blocks.length !== content.length || blocks.some((block, index) => block !== content[index])
+  if (!styleSections.length && !blocksChanged) return message
 
   // Native replay metadata indexes the original response blocks.
   const { replayState, ...projectedSource } = source || {}
-  if (styleSections.length) projectedSource.sections = sections.filter(section => !isStyleReferenceSection(section))
+  if (indexed) {
+    if (styleSections.length || blocksChanged) projectedSource.sections = remapIndexedSections(sections, indexMap)
+  } else if (styleSections.length) {
+    projectedSource.sections = sections.filter(section => !isStyleReferenceSection(section))
+  }
   const projected = { ...message, content: blocks, ...(source ? { source: projectedSource } : {}) }
-  return blocks.length && hasProviderContent(projected) ? projected : null
+  if (!blocks.length || !hasProviderContent(projected)) return null
+  if (indexed && sections.length && !projectedSource.sections?.length) return null
+  return projected
 }
 
 function isStyleDeclaration(tool) {

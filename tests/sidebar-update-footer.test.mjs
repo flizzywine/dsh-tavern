@@ -11,7 +11,7 @@ const clientSource = await readFile(new URL('../tavern-plugin/lib/client.js', im
 async function mountSidebar(t, initialStatus = { phase: 'idle', host: 'cli', currentVersion: '3.2.0', currentCommit: 'a390af1c0ffee5' }, methodResponses = {}) {
   const browser = await chromium.launch({ headless: true })
   t.after(() => browser.close())
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' })
   page.setDefaultTimeout(5000)
   const errors = [], methods = []
   page.on('pageerror', error => errors.push(error.message))
@@ -143,4 +143,12 @@ test('发现更新时进行更新可点击，确认后真正发送 startUpdate',
   await dialog.getByRole('button', { name: '确认', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.dsh-tavern-update-button')?.textContent === '正在更新…')
   assert.ok(methods.includes('startUpdate'))
+})
+
+test('NEXT 宿主由酒馆启动器管理更新，侧栏底部不渲染重复的 CLI 更新控件', async t => {
+  const nextStatus = { phase: 'update-available', host: 'next', currentVersion: '3.5.0', currentCommit: 'a'.repeat(40), latestCommit: 'b'.repeat(40) }
+  const { page, releaseStatus } = await mountSidebar(t, nextStatus)
+  releaseStatus()
+  await page.waitForFunction(() => !document.querySelector('.dsh-tavern-update'))
+  assert.equal(await page.locator('.dsh-tavern-update').count(), 0)
 })

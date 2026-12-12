@@ -7,9 +7,9 @@ import path from 'node:path'
  * 设计约束（逐条对应需求）：
  *  - 固定版本：只读 `packages/dsh-tavern-image-bundled/BUNDLED-VERSION.json`，全程不联网、不拉 latest。
  *  - 首装：目标目录不存在时，先复制并校验到同级临时目录，再将完整目录改名到目标位置。
- *  - 升级：目标是同一个插件（包名相同、普通目录、不是 Git 检出）且版本比内置的旧时，
- *    只替换内置副本里有的代码文件，用户数据（配置、人物库、世界书、任务记录、缓存）一律不碰；
- *    中途失败就把换下的旧文件放回去。更新的版本、版本不明、别的来源、符号链接一律不动。
+ *  - 同步升级：目标是同一个插件（包名相同、普通目录、不是 Git 检出）且代码文件与内置副本不同，
+ *    无论版本号是否变化，都只替换内置副本里有的代码文件，用户数据（配置、人物库、世界书、任务记录、缓存）
+ *    一律不碰；中途失败就把换下的旧文件放回去。代码完全一致、别的来源、Git 检出或符号链接一律不动。
  *  - 不重复加载：profile 里已经有同名包时跳过（Tavern 的 user-plugins 本来也会跳过
  *    plugins/ 下的副本以免同一包两个来源，这里提前让位，省得留一份永远不会被加载的副本）。
  *
@@ -124,15 +124,38 @@ function copyTree(from, to, copied, root = to) {
 }
 
 /** Why an existing plugin directory must not be upgraded; '' when it may. */
-function upgradeRefusal(target, bundledVersion) {
+function upgradeRefusal(target) {
   const stat = lstatSync(target)
   if (stat.isSymbolicLink() || !stat.isDirectory()) return '目标插件目录不是普通目录，保留现有内容'
   if (existsNoFollow(path.join(target, '.git'))) return '目标插件是 Git 检出，保留现有内容'
   const pkg = readJson(path.join(target, 'package.json'))
-  const version = String(pkg?.version ?? '').trim()
-  if (pkg?.name !== SCENE_IMAGE_PACKAGE_NAME || !version) return '目标插件目录不是可识别的同名插件，保留现有内容'
-  if (comparePluginVersions(bundledVersion, version) <= 0) return '已安装的插件不比内置版本旧，保留现有内容'
+  if (pkg?.name !== SCENE_IMAGE_PACKAGE_NAME) return '目标插件目录不是可识别的同名插件，保留现有内容'
   return ''
+}
+
+/** Check whether every non-private bundled code file already matches the target directory. */
+function bundledCodeMatches(sourceDir, targetDir, currentDir = sourceDir) {
+  for (const entry of readdirSync(currentDir, { withFileTypes: true })) {
+    if (entry.name === 'node_modules' || entry.name === 'BUNDLED-VERSION.json') continue
+    const source = path.join(currentDir, entry.name)
+    const relative = path.relative(sourceDir, source).split(path.sep).join('/')
+    if (relative === 'src' || relative === 'build.mjs') continue
+    if (PRIVATE.test(relative)) continue
+    if (entry.isSymbolicLink()) return false
+    if (entry.isDirectory()) {
+      if (!bundledCodeMatches(sourceDir, targetDir, source)) return false
+      continue
+    }
+    if (!entry.isFile()) continue
+    if (hasLinkedUpgradePath(targetDir, relative)) return false
+    const destination = path.join(targetDir, relative)
+    const targetStat = lstatSync(destination, { throwIfNoEntry: false })
+    if (!targetStat?.isFile()) return false
+    const sourceStat = lstatSync(source)
+    if (sourceStat.size !== targetStat.size) return false
+    if (!readFileSync(source).equals(readFileSync(destination))) return false
+  }
+  return true
 }
 
 /** Refuse paths that could make an upgrade write through a symlink/junction outside the plugin. */
@@ -217,7 +240,10 @@ function upgradeInPlace(bundled, target, installedVersion) {
   }
   rmSync(staging, { recursive: true, force: true })
   rmSync(backup, { recursive: true, force: true })
-  return { action: 'upgraded', reason: '从 ' + installedVersion + ' 升级', version: bundled.version, installedVersion, target, files: moved.length }
+  const reason = installedVersion && installedVersion !== bundled.version
+    ? '从 ' + installedVersion + ' 升级'
+    : '已同步最新内置副本'
+  return { action: 'upgraded', reason, version: bundled.version, installedVersion, target, files: moved.length }
 }
 
 /**
@@ -246,15 +272,22 @@ export function installBundledSceneImagePlugin({ sourceRoot, dataRoot, profileDi
     ? profileMigrationHint(profilePackageName, profilePackageVersion, bundled.version)
     : null
 
-  // An existing entry is user-owned unless it is an older copy of this same plugin.
+  // Sync bundled code whenever this is the same plugin directory (not a symlink or Git checkout),
+  // regardless of version numbers; private user data is never touched.
   if (existsNoFollow(target)) {
-    const refusal = profilePackageName ? 'profile 已安装同名插件包，保持单一来源' : upgradeRefusal(target, bundled.version)
+    const refusal = profilePackageName ? 'profile 已安装同名插件包，保持单一来源' : upgradeRefusal(target)
     if (refusal) return {
       action: 'skipped', reason: refusal, version: bundled.version, installedVersion, target,
       ...(profilePackageName ? {
         profilePackage: { name: profilePackageName, version: profilePackageVersion },
         ...(migrationHint ? { hint: migrationHint } : {}),
       } : {}),
+    }
+    if (bundledCodeMatches(bundled.directory, target)) {
+      return {
+        action: 'skipped', reason: '已安装的插件与内置副本一致，保留现有内容',
+        version: bundled.version, installedVersion, target,
+      }
     }
     return upgradeInPlace(bundled, target, installedVersion)
   }

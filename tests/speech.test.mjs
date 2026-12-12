@@ -145,3 +145,51 @@ test('有声书的朗读声音：默认旁白声音，可换人物；服务声�
   assert.deepEqual(await speech.openReading(at('gone')), { available: false, diagnostics: ['VOICE_NOT_FOUND'] })
   assert.deepEqual(await createLineSpeech({ getTts: () => null, getLibrary: () => voiceLibrary() }).openReading(undefined), { available: false, diagnostics: ['TTS_UNAVAILABLE'] })
 })
+
+test('speak 指定 voice.figure：不依赖舞台或卡片，走 tts.synthesize 朗读任意文本；支持 voice.browser 与结构化错误', async t => {
+  const hash = 'b'.repeat(64), calls = [], reads = [], cardReads = [], stageOpens = []
+  const spec = { name: '林月', language: 'zh', defaultSource: 'clone', sources: { clone: { kind: 'reference-list', provider: 'fish-audio', serviceId: 'local', references: [{ media: hash, text: '你好。', language: 'zh' }] } } }
+  const tts = voiceService(readingOf({ narrator: false, general: 'fallback' }))
+  tts.registerProvider('test', { id: 'local', kind: 'fish-audio', revision: 'r1', capabilities: { voiceKinds: ['reference'], referenceInput: ['bytes-list-v1'] }, health: async () => ({ state: 'ready' }),
+    synthesize: async input => { calls.push(input); return audio } })
+  const library = voiceLibrary({
+    linyue: [spec],
+    fallback: [browserVoice('FallbackVoice')],
+    unconfigured: [minimaxVoice('zh')],
+    mute: [browserVoice(), { source: null }]
+  }, reads)
+  const speech = createLineSpeech({ getTts: () => tts, getLibrary: () => library })
+  t.after(() => { speech.dispose(); tts.dispose() })
+
+  const { speakLine } = createCastRuntime({
+    speech,
+    chatHeaderForSession: async () => { cardReads.push(1); return null },
+    cardSpeech: async () => { stageOpens.push(1); return null }
+  })
+  const media = createMediaHandlers({ speakLine })
+
+  // Explicit voice.figure works without stage/card and even when narration: true & narrator is off.
+  const spoken = await media.speechForLine({ sessionId: 'no-stage-session', text: '今天天气真好。', emotion: 'happy', narration: true, voice: { figure: at('linyue') } }, 'speechForLine', null, null)
+  assert.match(spoken.url, /^audio:/)
+  assert.equal(spoken.mediaType, 'audio/wav')
+  assert.deepEqual(Buffer.from(await tts.redeemAudioTicket(spoken.url.slice(6))), audio)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].text, '今天天气真好。')
+  assert.equal(calls[0].mood, 'happy')
+  assert.equal(cardReads.length, 0, '指定 voice 时不查询卡片或舞台')
+  assert.equal(stageOpens.length, 0, '指定 voice 时不打开舞台 cardSpeech')
+
+  // Explicit voice.browser works without stage.
+  assert.deepEqual(await media.speechForLine({ sessionId: 'no-stage-session', text: '系统声音测试。', voice: { browser: 'Tingting' } }), { browser: true, voice: 'Tingting', text: '系统声音测试。' })
+
+  // Omitting voice keeps full backward compatibility (falls back to 通用声音).
+  assert.deepEqual(await media.speechForLine({ sessionId: 'no-stage-session', speaker: '路人', text: '默认声音。' }), { browser: true, voice: 'FallbackVoice', text: '默认声音。' })
+  assert.equal(cardReads.length, 1)
+
+  // Missing figure -> VOICE_NOT_FOUND; unconfigured service -> SERVICE_REQUIRED; muted figure -> silent; no TTS -> TTS_UNAVAILABLE.
+  await assert.rejects(() => speech.speak({ text: '不存在的人物', voice: { figure: at('missing') } }), err => err.code === 'VOICE_NOT_FOUND')
+  await assert.rejects(() => speech.speak({ text: '无效音色', voice: { figure: { packId: '', figureId: '' } } }), err => err.code === 'VOICE_NOT_FOUND')
+  await assert.rejects(() => speech.speak({ text: '服务未配置', voice: { figure: at('unconfigured') } }), err => err.code === 'SERVICE_REQUIRED')
+  assert.deepEqual(await speech.speak({ text: '不配音的人物', voice: { figure: at('mute') } }), { skip: true, reason: 'silent' })
+  assert.deepEqual(await createLineSpeech({ getTts: () => null, getLibrary: () => library }).speak({ text: '无服务', voice: { figure: at('linyue') } }), TTS_UNAVAILABLE)
+})

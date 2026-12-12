@@ -1,3 +1,6 @@
+import { createImageQueue } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/image-queue.js'
+import { createResultSaver } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-output.js'
+import { createJobStore } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/job-store.js'
 import { normalizePromptUsage } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-structure.js'
 import { usesWorldbook } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/generation-selection.js'
 import test from 'node:test'
@@ -14,10 +17,6 @@ const section = (startText, endText) => {
   assert.ok(start >= 0 && end > start, `runtime section missing: ${startText}`)
   return source.slice(start, end)
 }
-const persistenceSource = section('let jobsDirty = false', '\n    await mkdir(cacheRoot(config)')
-const drainSource = section('function drainImages()', '\n    function startJob(')
-const retentionSource = section('const preserveJob =', '\n    let jobsDirty')
-const cacheSource = section('async function cacheJobImage(', '\n    async function hydrateLegacyJob(')
 const copy = value => JSON.parse(JSON.stringify(value))
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8ffff3f0005fe02fea7d6a4c40000000049454e44ae426082', 'hex')
 const json = value => new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json' } })
@@ -25,9 +24,9 @@ const deferred = () => { let resolve; const promise = new Promise(done => { reso
 
 function persistence(jobs, writer) {
   const warnings = [], snapshots = []
-  const persist = vm.runInNewContext(section('function jobSource(job)', '\n    function publicJob(') + '\n' + retentionSource + '\n' + persistenceSource + '\npersistJobs;', {
-    jobs, JOBS_STORE: 'virtual-jobs-store', diag: { finishJob() {} },
-    writeJsonAtomic: async (_path, snapshot) => { snapshots.push(copy(snapshot)); await writer?.(snapshot, snapshots.length) },
+  const { persistJobs: persist } = createJobStore({
+    jobs, diag: { finishJob() {} },
+    write: async snapshot => { snapshots.push(copy(snapshot)); await writer?.(snapshot, snapshots.length) },
     logger: { warn: message => warnings.push(message) },
   })
   return { persist, warnings, snapshots }
@@ -72,6 +71,26 @@ test('required 失败不会毒化后续持久化队列，也不会被下一个 r
   await persist({ required: true })
   assert.equal(snapshots.length, 2)
   assert.equal(snapshots.at(-1).tracked.requestStarted, true)
+})
+
+test('concurrent durable requests share only a snapshot captured after each request', async () => {
+  const job = trackedJob({ requestStarted: false })
+  const writing = deferred(), release = deferred()
+  const { persist, snapshots } = persistence(new Map([[job.id, job]]), async (_, attempt) => {
+    if (attempt === 1) { writing.resolve(); await release.promise }
+  })
+  const first = persist({ required: true })
+  await writing.promise
+  job.requestStarted = true
+  const second = persist({ required: true })
+  job.providerTaskId = 'accepted'
+  const third = persist({ required: true })
+  release.resolve()
+  await Promise.all([first, second, third])
+  assert.equal(snapshots.length, 2)
+  assert.equal(snapshots[0].tracked.requestStarted, false)
+  assert.equal(snapshots[1].tracked.requestStarted, true)
+  assert.equal(snapshots[1].tracked.providerTaskId, 'accepted')
 })
 
 test('150 条历史上限不能挤掉更早的排队/上传/已提交/不确定任务和参考图快照', async () => {
@@ -127,7 +146,7 @@ test('内存 sweep 与落盘使用相同风险边界，不能先删掉 uncertain
     const card = trackedJob({ id: 'card-' + i, source: 'card', state: 'done', createdAt: 1000 + i })
     jobs.set(card.id, card)
   }
-  vm.runInNewContext(retentionSource + '\n' + section('function sweep()', '\n    function publicJob(') + '\nsweep();', { jobs, byKey })
+  createJobStore({ jobs, byKey }).sweep()
   assert.equal(jobs.size, 400)
   for (const job of retained) {
     assert.equal(jobs.get(job.id), job)
@@ -145,10 +164,10 @@ async function drainHarness({ failRequiredWrite = 0, localFailure = '', stop = '
   const finished = deferred(), events = [], disk = []
   let requiredWrites = 0, uploads = 0, posts = 0, outputWrites = 0
   const channel = { provider: 'atlascloud', model: 'unchanged-model', options: { sizeMode: 'none', pollIntervalMs: 1 } }
-  const context = {
-    imageDisposed: false, imageRunning: 0,
-    imageQueue: [{ job, channel, compiled: { positive: '使用参考图1', negative: '', size: { width: 64, height: 64 } }, maxImageBytes: 1024 * 1024 }],
-    imageOutputConfig: () => ({}), config: { imageConcurrency: 1 }, jobs: new Map([[job.id, job]]), trackJobWork: promise => promise,
+  const queued = { job, channel, compiled: { positive: '使用参考图1', negative: '', size: { width: 64, height: 64 } }, maxImageBytes: 1024 * 1024 }
+  const config = { imageConcurrency: 1 }
+  const queue = createImageQueue({
+    config, jobs: new Map([[job.id, job]]), trackJobWork: promise => promise,
     persistJobs: async (options = {}) => {
       if (options.required) {
         events.push('required-write-' + ++requiredWrites)
@@ -161,13 +180,13 @@ async function drainHarness({ failRequiredWrite = 0, localFailure = '', stop = '
       assert.equal(image.id, 'frozen-reference')
       return { data: PNG, mediaType: 'image/png' }
     } },
-    generateImage: (target, request, options) => generateImage(target, request, { ...options, fetchImpl: async (url, init) => {
+    generate: (target, request, options) => generateImage(target, request, { ...options, fetchImpl: async (url, init) => {
       assert.equal(init.method, 'POST', 'completed mocked response does not need network polling/download')
       if (url.endsWith('/uploadMedia')) {
         uploads++; events.push('upload')
         assert.equal(job.requestStarted, false, '上传本身不能算付费生图提交')
         if (stop === 'cancel-upload' || stop === 'dispose-upload') {
-          if (stop === 'dispose-upload') context.imageDisposed = true
+          if (stop === 'dispose-upload') queue.dispose()
           else job.state = 'cancelled'
           job.controller.abort(new Error(stop))
           throw job.controller.signal.reason
@@ -179,27 +198,30 @@ async function drainHarness({ failRequiredWrite = 0, localFailure = '', stop = '
       assert.equal(job.requestStarted, true)
       assert.equal(disk.at(-1).requestStarted, true, '真的发送 POST 前提交标记必须已写入')
       if (stop === 'cancel-post' || stop === 'dispose-post') {
-        if (stop === 'dispose-post') context.imageDisposed = true
+        if (stop === 'dispose-post') queue.dispose()
         else job.state = 'cancelled'
         job.controller.abort(new Error(stop))
         throw job.controller.signal.reason
       }
       return json({ data: { id: 'paid-task', status: 'completed', outputs: ['data:image/png;base64,' + PNG.toString('base64')] } })
     } }),
-    transcodeImageOutputAsync: async () => {
-      assert.equal(job.providerTaskId, 'paid-task')
-      if (localFailure === 'transcode') throw new Error('mock local transcode failure')
-      return { bytes: PNG, mediaType: 'image/png' }
-    },
-    // 成品路径由 outputFileFor 决定（卡片作业进画廊目录，其余进 cache），这里只验证“写了一次”。
-    outputFileFor: () => 'virtual-cache/output.png', dirname: () => 'virtual-cache', mkdir: async () => {},
-    cacheRoot: () => 'virtual-cache', join: (...parts) => parts.join('/'),
-    writeFileAtomic: async () => { outputWrites++; if (localFailure === 'write') throw new Error('mock local output write failure') },
-    rm: async () => {}, logger: { warn() {} },
-  }
-  vm.runInNewContext(cacheSource + '\n' + drainSource + '\ndrainImages();', context)
+    saveResult: createResultSaver({
+      config, logger: { warn() {} },
+      transcode: async () => {
+        assert.equal(job.providerTaskId, 'paid-task')
+        if (localFailure === 'transcode') throw new Error('mock local transcode failure')
+        return { bytes: PNG, mediaType: 'image/png' }
+      },
+      cacheJobImage: async () => {
+        outputWrites++
+        if (localFailure === 'write') throw new Error('mock local output write failure')
+        return 'virtual-cache/output.png'
+      },
+    }),
+  })
+  queue.enqueue(queued)
   await finished.promise
-  assert.equal(context.imageRunning, 0)
+  assert.equal(queue.running, 0)
   return { job, disk, events, requiredWrites, uploads, posts, outputWrites }
 }
 
@@ -263,25 +285,26 @@ test('同 key 已取消记录只要任一已提交风险标记存在就拒绝重
 })
 
 test('cancelJob 返回之前同步保存计费风险，不能依赖 provider 的异步 abort catch', async t => {
-  const cancelSource = section('function cancelJob(id)', '\n    // ---- 生图规划')
   for (const scenario of [
     { name: '排队尚未提交', state: 'pending', requestStarted: false, removed: true },
     { name: '仅在上传参考图', state: 'running', requestStarted: false, removed: false },
     { name: '已发出生成 POST', state: 'running', requestStarted: true, removed: false },
   ]) await t.test(scenario.name, () => {
     const job = trackedJob({ state: scenario.state, requestStarted: scenario.requestStarted, requestMayHaveSucceeded: false, cancelMayHaveContinued: false, controller: new AbortController() })
-    const imageQueue = [{ job }], disk = []
-    const cancel = vm.runInNewContext('(' + cancelSource + '\n)', {
-      getJob: () => job, imageQueue,
-      persistJobs: () => { disk.push({ state: job.state, requestStarted: job.requestStarted, requestMayHaveSucceeded: job.requestMayHaveSucceeded, cancelMayHaveContinued: job.cancelMayHaveContinued }) },
+    const disk = []
+    const queue = createImageQueue({
+      config: { imageConcurrency: 0 }, jobs: new Map([[job.id, job]]),
+      persistJobs: () => { disk.push(copy(job)) },
       publicJob: value => ({ ...value }),
     })
-    const result = cancel(job.id)
+    queue.enqueue({ job })
+    disk.length = 0
+    const result = queue.cancelJob(job.id)
     assert.equal(result.state, 'cancelled')
     assert.equal(result.requestMayHaveSucceeded, scenario.requestStarted)
     assert.equal(result.cancelMayHaveContinued, scenario.requestStarted)
     assert.equal(job.controller.signal.aborted, true)
-    assert.equal(imageQueue.length, scenario.removed ? 0 : 1)
+    assert.equal(queue.pending, scenario.removed ? 0 : 1)
     assert.equal(disk.length, 1)
     assert.equal(disk[0].requestMayHaveSucceeded, scenario.requestStarted, '重启时必须已经能看到计费风险')
   })

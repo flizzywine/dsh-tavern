@@ -883,8 +883,10 @@
         content:close=>{const go=fn=>()=>{close();fn();};return h('div',{className:'ap-cell-menu',onKeyDown:genMenuKeys},
           viewable&&genItem('eye',(globalThis.__dshTavernT?.("common.c09b5207") ?? "查看大图"),go(look)),
           fileHash&&genItem('export',(globalThis.__dshTavernT?.("common.2b9d0131") ?? "下载"),go(()=>c.run(()=>downloadPackMedia(binding,c.pack,fileHash,fileName)))),
-          genItem('reset',(globalThis.__dshTavernT?.("assetPackFigureUi.867d9168") ?? "重画…"),go(()=>c.open(c.at(hasSprite&&c.takes(id)?'sprite':'avatar',id),{mode:'redraw',out:hasSprite&&c.takes(id)?'sprite':'avatar'}))),
+          genItem('reset',(globalThis.__dshTavernT?.("common.2e190570") ?? "重新生成"),go(()=>c.open(c.at(hasSprite&&c.takes(id)?'sprite':'avatar',id),{mode:'redraw',out:hasSprite&&c.takes(id)?'sprite':'avatar'}))),
           !isDefault&&genItem('star',(globalThis.__dshTavernT?.("common.536a009a") ?? "设为默认"),go(()=>c.writeOutfit(o=>({...o,defaultEmotion:id})))),
+          c.cropAvatar&&c.ownStill(id)&&genItem('crop',(globalThis.__dshTavernT?.("stageAssetPackGenUi.setAvatar") ?? "设为头像"),go(()=>c.cropAvatar(id))),
+          c.uploadAvatar&&genItem('upload',(globalThis.__dshTavernT?.("stageAssetPackGenUi.uploadAvatar") ?? "上传头像"),go(()=>c.uploadAvatar(id))),
           c.uploadSprite&&c.takes(id)&&genItem('upload',(globalThis.__dshTavernT?.("assetPackEntryUi.59b308c8") ?? "上传图片"),go(()=>c.uploadSprite(id))),
           c.removeFigureImage&&genItem('remove',(globalThis.__dshTavernT?.("common.3755f56f") ?? "删除"),go(remove),{danger:true}));}}));
   }

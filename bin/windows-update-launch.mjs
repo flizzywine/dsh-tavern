@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { resolveUpdateProgram } from './application-update.mjs'
 
 // CreateProcess command-line quoting, not PowerShell or cmd.exe interpolation.
@@ -44,6 +44,7 @@ export function launchWindowsUpdater(command, args, options = {}) {
   const env = options.env || process.env
   const cwd = options.cwd || process.cwd()
   const execute = options.execute || spawnSync
+  const spawnFallback = options.spawnFallback || spawn
   const powershell = options.powershell || resolveUpdateProgram('cli', 'win32').command
   const payload = {
     commandLine: [command, ...args].map(quoteWindowsArgument).join(' '), cwd,
@@ -53,10 +54,24 @@ export function launchWindowsUpdater(command, args, options = {}) {
     cwd, env, windowsHide: true, timeout: 20000, encoding: 'utf8',
     input: Buffer.from(JSON.stringify(payload), 'utf8').toString('base64'),
   })
-  if (result.error || result.status !== 0) {
-    throw new Error(`无法独立启动 Windows 更新器：${result.error?.message || result.stderr?.trim() || `退出码 ${result.status}`}。请先确认更新状态；未启动时可从外部终端运行 dsh-tavern update。`)
+  if (!result.error && result.status === 0) {
+    const pid = Number(result.stdout?.trim())
+    if (Number.isInteger(pid) && pid > 0) return pid
   }
-  const pid = Number(result.stdout?.trim())
-  if (!Number.isInteger(pid) || pid <= 0) throw new Error('Windows 更新器没有返回有效进程号，请检查更新诊断日志。')
-  return pid
+  const wmiReason = result.error?.message || result.stderr?.trim() || (result.status !== 0 ? `退出码 ${result.status}` : '未返回有效进程号')
+  // WMI Win32_Process.Create is occasionally blocked by Windows antivirus/ASR rules or a
+  // disabled Winmgmt service. Fall back to a detached child spawned from this short-lived
+  // helper process, which exits immediately so taskkill /T on the old service does not trace it.
+  if (options.disableFallback) {
+    throw new Error(`无法独立启动 Windows 更新器：${wmiReason}。请先确认更新状态；未启动时可从外部终端运行 dsh-tavern update。`)
+  }
+  try {
+    const child = spawnFallback(command, args, { cwd, env, detached: true, windowsHide: true, stdio: 'ignore' })
+    const pid = Number(child?.pid)
+    if (!Number.isInteger(pid) || pid <= 0) throw new Error('detached spawn did not return a valid PID')
+    child.unref?.()
+    return pid
+  } catch (fallbackError) {
+    throw new Error(`无法独立启动 Windows 更新器（WMI：${wmiReason}；备用启动：${fallbackError?.message || fallbackError}）。请先确认更新状态；未启动时可从外部终端运行 dsh-tavern update。`)
+  }
 }

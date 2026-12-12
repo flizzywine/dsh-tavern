@@ -449,7 +449,9 @@ for (const file of ['../tavern-plugin/src/client/main.js', '../tavern-plugin/lib
     t.after(() => wsClient.dispose())
 
     const source = await readFile(new URL(file, import.meta.url), 'utf8')
-    const start = source.indexOf('function rpc(method, args, sessionId, requestOptions)')
+    const startMatch = /function rpc\(\s*method\s*,\s*args\s*,\s*sessionId\s*,\s*requestOptions\s*\)/.exec(source)
+    assert.ok(startMatch, `${file} 应包含 rpc() 定义`)
+    const start = startMatch.index
     const end = source.indexOf('function rpcWithTimeout', start)
     const httpUrls = []
     const muxCalls = []

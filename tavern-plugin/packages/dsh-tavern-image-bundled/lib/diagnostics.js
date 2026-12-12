@@ -10,6 +10,8 @@ import { join } from 'node:path'
 const DEFAULTS = { enabled: false, contentMode: 'summary', nextTraceOnly: true, maxTraces: 10, maxTotalBytes: 20 * 1024 * 1024, retentionHours: 24, maxFieldChars: 200000 }
 const SECRET_KEYS = /(authorization|cookie|token|api[-_]?key|secret|password|passwd|bearer)/i
 
+export const errText = error => String(error?.message ?? error)
+
 export function sha256(value) {
   return createHash('sha256').update(typeof value === 'string' ? value : JSON.stringify(value ?? null)).digest('hex')
 }

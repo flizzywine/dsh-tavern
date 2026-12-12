@@ -110,7 +110,11 @@ try {
   ], 'same instruction dedupes while a different instruction stays a distinct request')
 
   const button = page.getByRole('button', { name: '为这一轮配图' })
-  assert.equal(await button.evaluate(el => el.parentElement?.matches('[data-slot="conversation.chat.assistant-actions"]')), true, 'action button remains a direct slot child')
+  assert.equal(await button.evaluate(el => {
+    const parent = el.parentElement
+    const slot = parent?.hasAttribute('data-slot-item') ? parent.parentElement : parent
+    return Boolean(slot?.matches('[data-slot="conversation.chat.assistant-actions"]'))
+  }), true, 'action button remains in the assistant-actions slot (direct or via [data-slot-item])')
   assert.equal(await button.isVisible(), true, 'real host CSS keeps the fork action visible')
   await button.click()
   await page.waitForFunction(() => window.__calls.length === 1)
@@ -141,21 +145,27 @@ try {
   await page.waitForFunction(() => {
     const section = document.querySelector('.dsh-tavern-illustration-instructions')
     if (!section) return false
-    const actions = section.parentElement.parentElement
+    const parent = section.parentElement
+    const slot = parent?.hasAttribute('data-slot-item') ? parent.parentElement : parent
+    const actions = slot?.parentElement
     const scrollport = document.querySelector('#scrollport')
     const buttons = [...section.querySelectorAll('button')]
-    return actions.getBoundingClientRect().height >= section.getBoundingClientRect().height
+    return Boolean(actions)
+      && actions.getBoundingClientRect().height >= section.getBoundingClientRect().height
       && buttons.length === 2
       && buttons.every(button => { const rect = button.getBoundingClientRect(); return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === button })
       && scrollport.scrollTop > 0
   })
   const inlineEvidence = await page.locator('.dsh-tavern-illustration-instructions').evaluate(section => {
-    const rect = section.getBoundingClientRect(), slot = section.parentElement, actions = slot.parentElement
+    const rect = section.getBoundingClientRect()
+    const parent = section.parentElement
+    const slot = parent?.hasAttribute('data-slot-item') ? parent.parentElement : parent
+    const actions = slot?.parentElement
     const button = slot.querySelector('.dsh-tavern-message-illustrate'), buttonRect = button.getBoundingClientRect()
     const input = section.querySelector('textarea'), inputRect = input.getBoundingClientRect()
     const submit = section.querySelector('button[type="submit"]'), cancel = section.querySelector('button[type="button"]')
     const scrollport = document.querySelector('#scrollport'), composer = document.querySelector('#host-composer')
-    return { directSlotChild: slot.matches('[data-slot="conversation.chat.assistant-actions"]'),
+    return { directSlotChild: Boolean(slot?.matches('[data-slot="conversation.chat.assistant-actions"]')),
       display: getComputedStyle(section).display, actionHeight: actions.getBoundingClientRect().height, alignItems: getComputedStyle(actions).alignItems,
       actionCssHeight: getComputedStyle(actions).height, actionScrollHeight: actions.scrollHeight,
       sectionHeight: rect.height, scrollHeight: scrollport.scrollHeight, clientHeight: scrollport.clientHeight,
@@ -282,14 +292,18 @@ try {
   await assertInlineState(true, 'small viewport opens the inline input')
   const mobileForm = page.locator('.dsh-tavern-illustration-instructions')
   const mobileBox = await mobileForm.boundingBox()
-  const mobileLayout = await mobileForm.evaluate(el => ({
-    below: el.getBoundingClientRect().top >= el.parentElement.querySelector('.dsh-tavern-message-illustrate').getBoundingClientRect().bottom,
-    actionHeight: el.parentElement.parentElement.getBoundingClientRect().height,
-    sectionHeight: el.getBoundingClientRect().height,
-    scrollHeight: document.querySelector('#scrollport').scrollHeight,
-    clientHeight: document.querySelector('#scrollport').clientHeight,
-    viewportWidth: innerWidth,
-  }))
+  const mobileLayout = await mobileForm.evaluate(el => {
+    const parent = el.parentElement
+    const slot = parent?.hasAttribute('data-slot-item') ? parent.parentElement : parent
+    return {
+      below: el.getBoundingClientRect().top >= slot.querySelector('.dsh-tavern-message-illustrate').getBoundingClientRect().bottom,
+      actionHeight: slot.parentElement.getBoundingClientRect().height,
+      sectionHeight: el.getBoundingClientRect().height,
+      scrollHeight: document.querySelector('#scrollport').scrollHeight,
+      clientHeight: document.querySelector('#scrollport').clientHeight,
+      viewportWidth: innerWidth,
+    }
+  })
   assert.ok(mobileBox && mobileBox.width <= 360 && mobileLayout.below, 'small viewport keeps the inline form below the action button and within the viewport')
   assert.ok(mobileLayout.actionHeight >= mobileLayout.sectionHeight, 'mobile host action row grows beyond its native fixed 28px height')
   assert.ok(mobileLayout.scrollHeight > mobileLayout.clientHeight, 'mobile content scrolls inside the chat scrollport')
