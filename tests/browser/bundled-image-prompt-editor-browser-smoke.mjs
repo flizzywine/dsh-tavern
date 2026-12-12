@@ -74,7 +74,7 @@ try {
       }
       if(url.includes('/job-detail?')) return {ok:true,job:{rawPrompt:'two people in a garden',tag:'two people in a garden',prompt:'expanded',promptText:${JSON.stringify(promptText)},plannerInput:'recorded tool input',negative:'base uc'}};
       if(url.includes('/jobs?')) return {ok:true,job:{generationMode:'text',backend:'atlascloud',channelId:'atlas',references:[],positive:'expanded',negative:'base uc',submittedPrompt:'expanded',...(window.__jobOverrides[new URL(url).searchParams.get('id')]||{})}};
-      if(url.endsWith('/state')) return {config:{imageChannels:[{id:'atlas',name:'atlas cloud',provider:'atlascloud'},{id:'other',name:'other provider',provider:'novelai'},{id:'edit',name:'edit provider',provider:'openai'}]}};
+      if(url.endsWith('/state?view=panel')) return {config:{imageChannels:[{id:'atlas',name:'atlas cloud',provider:'atlascloud'},{id:'other',name:'other provider',provider:'novelai'},{id:'edit',name:'edit provider',provider:'openai'}]}};
       if(url.endsWith('/reference-image')) return {referenceImage:{id:'b'.repeat(64),name:'source.png'}};
       if(url.endsWith('/image-edit')) { window.__imageEdit = JSON.parse(options.body); return {job:{id:'edited',state:'done'}}; }
       if(url.endsWith('/media-action')) { requests.push(JSON.parse(options.body)); return {ok:true,jobId:'replacement'}; }

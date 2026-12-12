@@ -335,7 +335,7 @@
         if (refreshInFlight.current) return Promise.resolve()
         refreshInFlight.current = true
         const revision = libraryRevision.current
-        return jsonFetch(BASE + '/state').then(next => receiveState(next, revision)).catch(e => {
+        return jsonFetch(BASE + '/state?view=panel').then(next => receiveState(next, revision)).catch(e => {
           setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.a08a6467", { p0: e && e.message ? e.message : e }) : ('读不到状态：' + (e && e.message ? e.message : e))))
           reportHost('state-fail', { msg: String(e?.message ?? e), base: BASE })
         }).finally(() => { refreshInFlight.current = false })
@@ -404,14 +404,14 @@
           setNote((globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"))
           const revision = libraryRevision.current
           try {
-            const r = await post('/config', { config: next })
+            const r = await post('/config', { config: next, view: 'panel' })
             receiveState(r.state, revision)
             try { window.dispatchEvent(new CustomEvent('dsh-tavern-image:config', { detail: r.state?.config })) } catch {}
             setNote((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"))
             return r
           } catch (e) {
             if (e?.code === 'REVISION_CONFLICT') {
-              const fresh = await post('/state', {}).catch(() => null)
+              const fresh = await jsonFetch(BASE + '/state?view=panel').catch(() => null)
               if (fresh) receiveState(fresh)
             }
             setNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e && e.message ? e.message : e }) : ('保存失败：' + (e && e.message ? e.message : e))))
@@ -1084,7 +1084,7 @@
               result?.updated?.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62ee9603", { p0: result.updated.join('、') }) : ('补全 ' + result.updated.join('、'))) : '',
             ].filter(Boolean)
             notifyUser(setNote, parts.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.62b60e22", { p0: parts.join('；') }) : ('从选定的卡导入：' + parts.join('；'))) : (globalThis.__dshTavernT?.("imageSettings.458c9ce9") ?? "勾选的人和人物库里已有的一样，没有变化"))
-            const fresh = await post('/state', {}).catch(() => null)
+            const fresh = await jsonFetch(BASE + '/state?view=panel').catch(() => null)
             if (fresh) receiveState(fresh)
             return result
           } catch (error) {
@@ -1096,7 +1096,7 @@
         async function reloadLibrary() {
           if (libraryDirty.current && typeof window !== 'undefined' && !window.confirm((globalThis.__dshTavernT?.("imageSettings.163b57ab") ?? "重新载入会放弃当前未保存的人物库修改，继续吗？"))) return
           try {
-            const next = await jsonFetch(BASE + '/state')
+            const next = await jsonFetch(BASE + '/state?view=panel')
             if (!next?.definitions) throw new Error((globalThis.__dshTavernT?.("imageSettings.d133ea1e") ?? "读取人物库失败"))
             libraryDirty.current = false
             libraryDraft.reset(null)
@@ -1838,7 +1838,7 @@
             const msg = (globalThis.__dshTavernT?.("imageSettings.f40611a9") ?? "已导入：") + (r.written || []).join('、') + (r.skipped?.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.edbd6ebe", { p0: r.skipped.join('、') }) : ('（跳过：' + r.skipped.join('、') + '）')) : '')
             setNote(msg + (r.note ? '。' + r.note : ''))
             if (typeof showToast === 'function') showToast(msg)
-            const fresh = await post('/state', {}).catch(() => null)
+            const fresh = await jsonFetch(BASE + '/state?view=panel').catch(() => null)
             if (fresh) receiveState(fresh)
           } catch (error) {
             notifyUser(setNote, (globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error))), 'fail')
@@ -1926,7 +1926,7 @@
             setWfValues(current => current === v ? { ...current, widthEdited: false, heightEdited: false } : current)
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.1389ed8b", { p0: (r.changed || []).join('、') }) : ('✓ 已保存（' + (r.changed || []).join('、') + '）')))
             if (typeof showToast === 'function') showToast((globalThis.__dshTavernT?.("imageSettings.d50b81db") ?? "工作流参数已保存"))
-            const st2 = await jsonFetch(BASE + '/state', { cache: 'no-store' }).catch(() => null)
+            const st2 = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).catch(() => null)
             if (st2) receiveState(st2)
           } catch (e) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: e?.message ?? e }) : ('保存失败：' + (e?.message ?? e)))) }
         }
@@ -1985,7 +1985,7 @@
             const r = await post('/workflow-import', { workflow: wfImportPreview.payload, name: wfImportPreview.name, outputNode: wfImportPreview.outputNode })
             setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.175217e3", { p0: r.name }) : ('已导入《' + r.name + '》')))
             setWfImportOpen(false); setWfPaste(''); setWfImportPreview(null)
-            const state = await jsonFetch(BASE + '/state', { cache: 'no-store' }).catch(() => null)
+            const state = await jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).catch(() => null)
             if (state) receiveState(state)
           } catch (error) { setWfNote((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.3b64654f", { p0: error?.message ?? error }) : ('导入失败：' + (error?.message ?? error)))) }
           finally { setWfImportBusy(false) }

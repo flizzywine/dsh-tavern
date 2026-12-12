@@ -402,8 +402,12 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
         // Snapshot data cannot escape the reserved backup directory.
         if (![BOOKS[key].file, BOOKS[key].seed].includes(source.file) || typeof source.text !== 'string') throw new Error('世界书迁移快照来源无效')
         const target = join(backupFolder, source.file)
-        await publish(target, source.text)
-        if (await readText(target) !== source.text) throw new Error('世界书迁移备份与快照不一致：' + source.file)
+        let backup = await readText(target)
+        if (backup === null) {
+          await publish(target, source.text)
+          backup = await readText(target)
+        }
+        if (backup !== source.text) throw new Error('世界书迁移备份与快照不一致：' + source.file)
       }
     }
     const structured = structuredWorldbookDefaults()
@@ -411,11 +415,17 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     const created = []
     for (const mode of FORMAT_WORLDBOOK_MODES) {
       for (const key of FORMAT_WORLDBOOK_GROUPS) {
+        // Existing books need no seed write. publish still handles a concurrent creator.
+        const file = fileFor(mode, key)
+        if (io.stat) {
+          try { await io.stat(file); continue }
+          catch (error) { if (error.code !== 'ENOENT') throw error }
+        }
         const source = snapshot.sources[key]
         let document = source.document
         if (mode === 'structured') document = structured[key]
         if (mode === 'natural' && (source.file === null || fingerprint(document) === LEGACY_NATURAL_DEFAULTS[key])) document = natural[key]
-        if (await publish(fileFor(mode, key), json(document))) created.push({ mode, key })
+        if (await publish(file, json(document))) created.push({ mode, key })
       }
     }
     const upgrades = []

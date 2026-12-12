@@ -54,11 +54,13 @@ export function createPlanStore({ initial, persist, logger }) {
     sampleKeys() {
       return keys.slice(0, 6).map(key => key.slice(0, 10))
     },
-    removeJob(id) {
+    removeJobs(ids) {
       let changed = false
       for (const [key, plan] of plans) {
-        if (!Array.isArray(plan?.plans) || !plan.plans.some(item => String(item?.jobId) === id)) continue
-        plans.set(key, { ...plan, plans: plan.plans.filter(item => String(item?.jobId) !== id) })
+        if (!Array.isArray(plan?.plans)) continue
+        const remaining = plan.plans.filter(item => !ids.has(String(item?.jobId)))
+        if (remaining.length === plan.plans.length) continue
+        plans.set(key, { ...plan, plans: remaining })
         changed = true
       }
       if (changed) return save()

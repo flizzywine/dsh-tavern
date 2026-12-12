@@ -62,7 +62,7 @@ const CONSOLE_ROUTES = [
 ]
 
 export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, sendJson, handlers }) {
-  const route = (path, handler, auth = 'required') => {
+  const route = (path, handler, auth = 'required', action) => {
     const paths = [path]
     if (path.startsWith(base + '/')) paths.push(legacyBase + path.slice(base.length))
     for (const routePath of paths) {
@@ -72,7 +72,8 @@ export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, send
         auth,
         handler: (request, response) => {
           const url = new URL(request.url ?? '/', `http://${request.headers.host ?? 'localhost'}`)
-          Promise.resolve(ready().then(engine => handler(request, response, url, engine)))
+          const lightweight = action === 'runtime' || (action === 'state' && ['display', 'panel'].includes(url.searchParams.get('view')))
+          ready({ waitForHistory: !lightweight }).then(engine => handler(request, response, url, engine))
             .catch(error => {
               logger.error?.(`dsh-tavern-image: ${error?.message ?? error}`)
               if (!response.headersSent) sendJson(response, 500, { ok: false, error: error?.message ?? String(error) })
@@ -90,7 +91,7 @@ export function registerImageRoutes(ctx, { ready, logger, base, legacyBase, send
     const auth = action === 'img'
       ? request => request?.method === 'GET' || request?.method === 'HEAD' ? 'anonymous' : 'required'
       : 'required'
-    route(base + '/' + path, (request, response, url, engine) => engine.handleConsole(action, request, response, url), auth)
+    route(base + '/' + path, (request, response, url, engine) => engine.handleConsole(action, request, response, url), auth, action)
   }
   route(base + '/jobs', handlers.jobs)
   route(base + '/attach-turn', handlers.attachTurn)

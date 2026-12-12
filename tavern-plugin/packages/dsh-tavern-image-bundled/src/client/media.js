@@ -482,7 +482,7 @@ function versionsOf(jobId) {
       useEffect(() => {
         if (!view.open) return undefined
         let live = true
-        jsonFetch(BASE + '/state', { cache: 'no-store' }).then(result => {
+        jsonFetch(BASE + '/state?view=panel', { cache: 'no-store' }).then(result => {
           if (!live) return
           const config = result?.config || {}
           const channels = (Array.isArray(config.imageChannels) ? config.imageChannels : []).map(channel => ({ id: String(channel.id || ''), name: String(channel.name || channel.id || ''), provider: String(channel.provider || ''), options: channel.options || {}, referenceSupported: uiSupportsImageReferences(channel, result) })).filter(channel => channel.id)

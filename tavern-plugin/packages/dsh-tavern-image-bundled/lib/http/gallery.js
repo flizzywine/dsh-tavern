@@ -1,28 +1,25 @@
 import { errText } from '../diagnostics.js'
 
-export function createGalleryRoutes({ jobs, jobSource, consoleJob, galleryWrites, persistJobs, deleteJob }) {
+export function createGalleryRoutes({
+  jobs, jobSource, recentJobs, consoleJob, galleryWrites, persistJobs, deleteJob, removeJobFile, forgetJobs,
+}) {
   return {
     history({ url, ok, fail }) {
       const source = url?.searchParams?.get('source') || ''
       if (source && !['play', 'card'].includes(source)) return fail(400, 'source 必须是 play 或 card')
       const gallery = url?.searchParams?.get('gallery') || ''
       const visible = job => gallery === 'trash' ? Boolean(job.trashedAt) : !job.trashedAt && (gallery !== 'favorite' || job.favorite === true)
-      const compact = url?.searchParams?.get('view') === 'gallery'
+      const matches = job => visible(job) && (!source || jobSource(job) === source)
+      if (url?.searchParams?.get('view') !== 'gallery') return ok({ jobs: recentJobs(matches).map(consoleJob) })
       const results = []
       for (const job of jobs.values()) {
-        if (!visible(job) || (source && jobSource(job) !== source)) continue
-        if (!compact) {
-          results.push(job)
-          continue
-        }
-        if (job.state !== 'done' || !job.byteLength) continue
+        if (job.state !== 'done' || !job.byteLength || !matches(job)) continue
         results.push({
           id: job.id, source: source || jobSource(job), hasImage: true, label: job.label ?? '', gameId: job.gameId ?? '',
           size: job.size ? job.size.width + 'x' + job.size.height : '', createdAt: job.createdAt, completedAt: job.completedAt ?? null,
           favorite: job.favorite === true, trashedAt: job.trashedAt || null,
         })
       }
-      if (!compact) return ok({ jobs: results.sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob) })
       return ok({ jobs: results })
     },
 
@@ -61,12 +58,22 @@ export function createGalleryRoutes({ jobs, jobSource, consoleJob, galleryWrites
       }
       if (ids.some(id => galleryWrites.has(id))) return fail(409, '图片正在更新，请稍后重试')
       for (const id of ids) galleryWrites.add(id)
-      const deleted = [], failed = []
+      const removed = [], failed = []
       try {
         for (const id of ids) {
-          try { await deleteJob(id); deleted.push(id) } catch (error) { failed.push({ id, error: errText(error) }) }
+          const job = jobs.get(id)
+          if (!job) continue
+          try {
+            await removeJobFile(job)
+            removed.push(job)
+          } catch (error) { failed.push({ id, error: errText(error) }) }
         }
-        ok({ deleted, failed })
+        try { await forgetJobs(removed) }
+        catch (error) {
+          for (const job of removed) failed.push({ id: job.id, error: errText(error) })
+          return ok({ deleted: [], failed })
+        }
+        ok({ deleted: removed.map(job => job.id), failed })
       } finally { for (const id of ids) galleryWrites.delete(id) }
       return
     },
@@ -74,6 +81,7 @@ export function createGalleryRoutes({ jobs, jobSource, consoleJob, galleryWrites
     'delete-job': ({ body, ok, fail, runJson }) => runJson(async () => {
       const id = String(body?.jobId ?? '')
       if (!id) return fail(400, '缺少 jobId')
+      if (galleryWrites.has(id)) return fail(409, '图片正在更新，请稍后重试')
       const existed = await deleteJob(id)
       ok({ removed: existed, existed: Boolean(existed) })
     }),

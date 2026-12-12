@@ -1,3 +1,13 @@
+import {
+  createConfigStore, DEFAULTS, GENERATION_MODES, PROMPT_MODE_VALUES, DESIGN_PROMPT_MODES,
+  normalizeImageDisplayWidth, channelWithPresetParams,
+} from './plugin-config.js'
+import { createJobMonitor } from './job-monitor.js'
+import { comfyHeaders } from './comfy-client.js'
+import { createImageQueue } from './image-queue.js'
+import { createResultSaver } from './job-output.js'
+import { restoreJobs } from './job-history.js'
+import { createJobStore, jobSource } from './job-store.js'
 /**
  * dsh-tavern-image —— DSH Tavern 多渠道场景生图插件（host 半边）。
  *
@@ -17,32 +27,25 @@
  *   POST /plugins/dsh-tavern-image/jobs              建作业（浏览器渲染器用）
  *   GET  /plugins/dsh-tavern-image/jobs?id=&image=1  查作业 / 取图
  */
-import { drawStrategies, drawStrategyOptions, normalizeDrawStrategy } from './draw-strategy.js'
+import { drawStrategyOptions, normalizeDrawStrategy } from './draw-strategy.js'
 import { resolveTemplateScenario } from './prompt-scenarios.js'
 import { listTemplateModules, materializeTemplateModulesAsync, applyModuleParameters } from './template-modules.js'
 import { fillPromptInputs, bindPromptConfig, selectPromptMaterials } from './prompt-materials.js'
-import { PROMPT_ENTRY_LIMIT, normalizePromptEntries } from './prompt-entries.js'
+import { PROMPT_ENTRY_LIMIT } from './prompt-entries.js'
 import { activePromptBlocks, normalizePromptUsage } from './prompt-structure.js'
 import { registerImageRoutes } from './http/routes.js'
 import { sameCharacterForm } from './character-forms.js'
-import { createHash, randomUUID, randomInt } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { chmod, mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { createReadStream } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { buildTemplateMarkerPrompt } from './prompts.js'
 import { installTavernBridge, removeMountedPicture } from './tavern-bridge.js'
-import { readImageFileMetadata } from './image-file-metadata.js'
-import { limitConcurrency } from './concurrency.js'
-import { readLimited } from './http/read-limited.js'
 import { createPluginUpdater } from './updater.js'
-import {
-  IMAGE_PROVIDERS, generateImage, testImageChannel, supportsImageTaskResume, combinedPrompt,
-  novelaiChatPrompt, animaPromptFields,
-} from './image-providers.js'
+import { IMAGE_PROVIDERS, testImageChannel, combinedPrompt, novelaiChatPrompt, animaPromptFields } from './image-providers.js'
 import { stageImageProvider, imageLibraryProvider } from './image-catalog.js'
 import { describeImageIntegration } from './model-provider.js'
-import { createComfyProgress } from './comfy-progress.js'
 import { CHARACTER_LIBRARY_VERSION, createCharacterLibrary } from './character-library.js'
 import { createDefinitionsStore } from './definitions-store.js'
 import { wardrobeSection } from './wardrobe-hints.js'
@@ -53,13 +56,9 @@ import {
   IMAGE_API_PROTOCOLS, effectiveImageProvider, supportsImageReferences, imageReferenceLimit,
   imageTransparency,
 } from './image-provider-capabilities.js'
-import {
-  DEFAULT_IMAGE_CONCURRENCY, normalizeImageConcurrency, normalizePlannerImageCount,
-  normalizeStoryResolution, normalizeWrapTextScale, normalizeInlineImageOffset,
-} from './job-limits.js'
-import { plannerTemperatureOf, validateInstructionText } from './planner-options.js'
-import { publicChannels, activeChannel, channelConfigPatch, migrateLegacyImageConfig } from './image-channels.js'
-import { createCredentialStore } from './credential-store.js'
+import { normalizeStoryResolution } from './job-limits.js'
+import { validateInstructionText } from './planner-options.js'
+import { publicChannels, activeChannel } from './image-channels.js'
 import { generationTemplates, selectGenerationConfig, usesWorldbook } from './generation-selection.js'
 import { comfyReferenceCapacity, normalizeImageMentions } from './comfy-dynamic.js'
 import {
@@ -73,13 +72,11 @@ import { applyCharacterSnapshot, boundCharacterSnapshot, emptyCharacterSnapshot 
 import {
   getPromptGuidance, STRUCTURED_PROMPT_SECTIONS, PROMPT_FORMATS, MAX_PROMPT_PRESETS,
   DEFAULT_MODULAR_TEMPLATE, STRUCTURED_PROMPT_TEMPLATE, STORY_AGENT_PROMPT_PRESET, BUILTIN_PROMPT_PRESETS,
-  GALGAME_STYLE_PRESETS, normalizePromptPresets, normalizeDefaultPromptTemplate, resolvePromptMode,
-  composePresetText, promptPresetNegative, effectivePromptPreset, validPromptPresetId,
+  GALGAME_STYLE_PRESETS, resolvePromptMode, composePresetText, promptPresetNegative, effectivePromptPreset,
   promptBackendContext, promptConfigForTarget, listRegisteredPromptPresets, withPromptPreset,
 } from './prompt-presets.js'
-import { transcodeImageOutputAsync, isBlankImage } from './image-output.js'
 import { comfyWorkflowFields } from './comfy-inputs.js'
-import { comfyLoadImageBindings, applyComfyReferenceImages } from './comfy-reference-images.js'
+import { comfyLoadImageBindings } from './comfy-reference-images.js'
 import { createWorkflowRoutes } from './http/workflows.js'
 import { createCharacterRoutes } from './http/characters.js'
 import { createGalleryRoutes } from './http/gallery.js'
@@ -90,8 +87,8 @@ import { createStoryPlanner } from './story-planner.js'
 import { createPlanStore } from './plan-store.js'
 import { createTaskRegistry, taskLogText } from './task-registry.js'
 import { createDiagnostics, errText } from './diagnostics.js'
-import { isCustomWorldbookId, normalizeFormatWorldbook } from './format-worldbooks.js'
-import { builtInWorldbook, createWorldbookService } from './worldbook-service.js'
+import { normalizeFormatWorldbook } from './format-worldbooks.js'
+import { createWorldbookService } from './worldbook-service.js'
 import { listDesignGames, resolveDesignSources } from './design-sources.js'
 import { activeArtistText, stripNegativeBlocks } from './prompt-assembly.js'
 import {
@@ -149,53 +146,10 @@ const CONFIG_PATH = join(ROOT, 'config.json')
 const DEFS_PATH = join(ROOT, 'definitions.json')
 const WORKFLOW_DIR = join(ROOT, 'workflows')
 const CONSOLE_PATH = join(ROOT, 'console.html')
-const GENERATION_MODES = ['text', 'reference', 'auto']
-const PROMPT_MODE_VALUES = ['auto', ...PROMPT_FORMATS]
-const DESIGN_PROMPT_MODES = ['auto', 'chinese', 'tags']
 const unsubmittedError = (message, code) => Object.assign(new Error(message), { submissionNotStarted: true, ...(code && { code }) })
-const normalizeHexColor = value => {
-  const trimmed = String(value ?? '').trim()
-  return /^#?[0-9a-f]{6}$/i.test(trimmed) ? (trimmed.startsWith('#') ? trimmed : '#' + trimmed) : '#ffffff'
-}
 function workflowAcceptsReferences(workflow) {
   if (!workflow) return false
   try { return comfyLoadImageBindings(workflow).length > 0 } catch { return false }
-}
-let configWriteQueue = Promise.resolve()
-const credentialStore = createCredentialStore({ save: config => saveConfig(config) })
-
-const DEFAULTS = {
-  imageBackend: 'comfyui', generationMode: 'text', imageChannels: [], activeImageChannel: '',
-  imageConcurrency: DEFAULT_IMAGE_CONCURRENCY,
-  comfyUrl: 'http://127.0.0.1:8188', comfyAuthMode: 'none', comfyAuthToken: '', comfyAuthUser: '', comfyAuthPass: '',
-  defaultWorkflow: '', lockWorkflow: false, autoImageGen: true, imageGenCount: 2,
-  smartImageSelection: false, characterAutoUpdate: false,
-  styleArtists: '', stylePresets: [], activePreset: '', styleNegative: '',
-  promptSystem: 'worldbook', randomPromptTemplates: false, randomTemplateIds: [],
-  promptPresets: [], promptDefault: undefined, promptEntries: [], activePromptPreset: '',
-  promptMode: 'auto', worldbookEditorFormat: '', worldbookBookId: '', characterWorldbookBookId: '',
-  designPromptMode: 'auto', closestMountTolerance: false, characterDesignRequirements: '', outfitDesignRequirements: '',
-  allowChinesePrompt: false, jpegOutput: false, jpegQuality: 88, jpegBackground: '#ffffff',
-  imageSize: '竖图', imageDisplayWidth: 0, imageDisplayPosition: 'inline', imageDisplayFollow: 'scroll',
-  imageDisplayLayout: 'manual', imageDisplayAlign: 'center', imageDisplayOffset: 50, imageDisplayWrap: false,
-  imageDisplayTextScale: 100, imageDisplayCaption: false, imageDisplayActions: true, imageDisplayAgentNotes: '',
-  imageStoryResolution: '', negativePromptEnabled: true, storyImageTargetOverride: false, imageEnabled: false,
-  plannerEnabled: true, wardrobeHints: false, plannerProvider: '', plannerModel: '',
-  visionProvider: '', plannerEffort: '', visionEffort: '', visionModel: '',
-  plannerCount: 3, plannerTemperature: 1, plannerStrategy: 'state',
-  storyImageAgentEnabled: false, storyImageInBackground: false, plannerExtra: '', plannerEntries: [],
-  artistPosition: 'prefix', weightMode: 'auto', negativeMode: 'plugin', overrideSteps: false, injectWeight: 1.1,
-  traitMode: 'auto', queryThrottleMs: 400, cacheDir: 'cache', maxImageBytes: 32 * 1024 * 1024,
-  workflows: [],
-  sizes: { 竖图: { width: 512, height: 768 }, 横图: { width: 768, height: 512 }, 方图: { width: 640, height: 640 } },
-  promptManualPositive: '', promptManualNegative: '', credentialRefs: [], artistSets: [], activeArtistSet: '',
-}
-
-const IMAGE_DISPLAY_WIDTH = { min: 160, max: 2000 }
-function normalizeImageDisplayWidth(value) {
-  if (value === null || value === undefined || value === '') return 0
-  const width = Number(value)
-  return !Number.isFinite(width) || width <= 0 ? 0 : Math.min(IMAGE_DISPLAY_WIDTH.max, Math.max(IMAGE_DISPLAY_WIDTH.min, Math.round(width)))
 }
 
 /** 看照片写 tag 时用的规则。 */
@@ -211,15 +165,22 @@ export { plannerTemperatureOf } from './planner-options.js'
 export function apply(ctx, config = {}) {
   const logger = ctx.logger ?? console
   const deps = { llm: null, attachments: null, subagents: null, sessions: null }
+  const settings = createConfigStore({ file: CONFIG_PATH, readJson, writeJsonAtomic })
   let runtime = null
   const cardGallery = createCardGallery(CARD_GALLERY_DIR, {
-    onImageRemoved: async (id, file) => (await runtime?.catch(() => null))?.forgetCardImage(id, file),
+    onImageRemoved: async (id, file) => {
+      if (runtime) (await ready().catch(() => null))?.forgetCardImage(id, file)
+    },
   })
   deps.cardGallery = cardGallery
   // 诊断用：DSH 往 index.html 注入的 script 行，就是客户端模块的加载清单
   const indexTap = { rows: null, at: 0, htmlLength: 0 }
   deps.indexTap = indexTap
-  const ready = () => (runtime ??= createRuntime(ctx, config, logger, deps))
+  const ready = async ({ waitForHistory = true } = {}) => {
+    const engine = await (runtime ??= createRuntime(ctx, config, logger, deps, settings))
+    if (waitForHistory) await engine.historyReady
+    return engine
+  }
   // Optional card UI and tools share this runtime; late imports cannot resurrect a disposed plugin.
   const installCard = () => {
     let disposed = false, close
@@ -252,7 +213,7 @@ export function apply(ctx, config = {}) {
   if (typeof ctx.inject === 'function') {
     ctx.inject(['llm'], scoped => { deps.llm = scoped.llm })
     ctx.inject(['credentials'], scoped => {
-      credentialStore.connect(scoped.credentials).catch(error => logger.warn?.('dsh-tavern-image: 凭据服务接入失败：' + (error?.message ?? error)))
+      settings.connectCredentials(scoped.credentials).catch(error => logger.warn?.('dsh-tavern-image: 凭据服务接入失败：' + (error?.message ?? error)))
     })
     // 上传照片要先把图片存成附件，模型才收得到
     ctx.inject(['attachments'], scoped => { deps.attachments = scoped.attachments })
@@ -427,15 +388,14 @@ async function handleJobs(request, response, url, engine) {
 // 引擎
 // =====================================================================
 
-function createRuntime(ctx, overrides, logger, deps) {
+function createRuntime(ctx, overrides, logger, deps, settings) {
   const updater = createPluginUpdater({ root: ROOT, getApiVersion: () => deps.tavern?.apiVersion })
   return (async () => {
-    const config = await loadConfig(overrides)
+    const { loadConfig, saveConfig, updateConfig, promptRevision } = settings
+    const [config, initialDefinitions] = await Promise.all([loadConfig(overrides), loadDefinitions()])
     // 诊断日志：默认关闭；插件目录下放 diagnostics.json 打开（见 lib/diagnostics.js）。
     const diag = createDiagnostics({ root: ROOT, logger, secrets: () => collectSecretValues(config) })
-    config.workflows = await scanWorkflows(WORKFLOW_DIR, config)
-    const promptRevision = () => createHash('sha256').update(JSON.stringify([config.promptPresets, config.promptDefault, config.activePromptPreset, config.promptEntries])).digest('hex')
-    let definitions = await loadDefinitions()
+    let definitions = initialDefinitions
     const getDefinitions = () => definitions
     // Every save goes through Tavern's linked figures first: a linked record's name, 触发词 and outfit names are that figure's.
     const definitionStore = createDefinitionsStore({ initial: definitions, persist: saveDefinitions, onCommit: next => { definitions = next },
@@ -468,211 +428,36 @@ function createRuntime(ctx, overrides, logger, deps) {
       normalizeCharacter, traitKeys: CHARACTER_TRAITS.map(([key]) => key), putImage: putReferenceImage, readImage: reference => referenceStore.read(reference),
     })
     let workflows = []
+    const queueWorkflowLoad = serialQueue()
     const jobs = new Map()
-    const comfyProgress = createComfyProgress({
-      onComplete: (job, promptId) => refresh(job, { comfyCompletionId: promptId }).catch(() => {}),
-    })
-    // 出全黑图时用来换种子重画：jobId → { prompt, seedBindings }（只在内存里，重启后不重画）。
-    const blankRetry = new Map()
-    const BLANK_RETRIES = 2
     const byKey = new Map()
     const endpointOf = value => {
       try { const url = new URL(String(value)); url.username = ''; url.password = ''; url.search = ''; url.hash = ''; return url.toString().replace(/\/$/, '') }
       catch { return '' }
     }
     const channelEndpointOf = channel => endpointOf(channel?.baseUrl || IMAGE_PROVIDERS.find(item => item.id === channel?.provider)?.baseUrl)
-    const channelForSavedJob = job => {
-      const channel = config.imageChannels.find(item => item.id === job?.channelId)
-      if (!channel) return null
-      let provider = ''
-      try { provider = effectiveImageProvider(channel) } catch { return null }
-      return [job.backend, job.providerTaskProvider].filter(Boolean).includes(provider) ? channel : null
-    }
-    const resumableChannelForJob = job => {
-      const channel = channelForSavedJob(job)
-      return channel && supportsImageTaskResume(channel) ? channel : null
-    }
 
     // ---- 作业落盘：图文件在 cache 或卡片画廊目录，单独保存这份元数据 ----
     const JOBS_STORE = join(ROOT, 'jobs-store.json')
-    async function restoreJobs() {
-      const extensions = ['.img', '.png', '.jpg', '.jpeg', '.webp', '.gif']
-      const imageFile = /^((?:card-)?[0-9a-f-]{36})\.(?:img|png|jpe?g|webp|gif)$/i
-      const filenameKey = name => process.platform === 'win32' ? name.toLowerCase() : name
-      const io = limitConcurrency(8)
-      const fileInfo = async file => file ? stat(file).catch(error => {
-        // Keep unreadable paths linked so gallery deletion can still report an I/O error.
-        return ['ENOENT', 'ENOTDIR'].includes(error.code) ? null : { isFile: () => false }
-      }) : null
-      const hasImageData = info => info?.isFile() && info.size > 0
-      const [saved, gallery, directories] = await Promise.all([
-        readJson(JOBS_STORE, null).catch(() => null),
-        readJson(join(CARD_GALLERY_DIR, 'jobs.json'), []).catch(() => []),
-        Promise.all([cacheRoot(config), CARD_IMAGE_DIR].map(async dir => {
-          const names = await readdir(dir).catch(() => [])
-          return [dir, new Map(names.map(name => [filenameKey(name), name]))]
-        })),
-      ])
-      const restored = await Promise.all(Object.values(saved ?? {}).filter(item => typeof item?.id === 'string' && item.id).map(item => io(async () => {
-        const job = { ...item, params: item.params ?? {} }
-        // An old cache placeholder must not consume the persisted history quota.
-        if (job.label === '历史图片' && !job.key && !job.positive && !job.favorite && !job.trashedAt) job.fromCache = true
-        let info = await fileInfo(job.file)
-        if (!hasImageData(info)) {
-          if (!info) job.file = undefined
-          job.byteLength = 0
-          search: for (const [dir, files] of directories) {
-            for (const ext of extensions) {
-              const name = files.get(filenameKey(String(job.id) + ext))
-              if (!name) continue
-              const candidate = join(dir, name)
-              const candidateInfo = await fileInfo(candidate)
-              if (hasImageData(candidateInfo)) {
-                info = candidateInfo
-                job.file = candidate
-                break search
-              }
-            }
-          }
-        }
-        if (hasImageData(info)) {
-          job.byteLength = info.size
-          if (job.fromCache && info.mtimeMs) job.createdAt = info.mtimeMs
-          // A complete local file takes precedence over a stale pending record.
-          if (job.state !== 'done') Object.assign(job, { state: 'done', percent: 100, error: undefined })
-        }
-        if (!job.mediaType) {
-          const metadata = hasImageData(info) ? await readImageFileMetadata(job.file).catch(() => null) : null
-          job.mediaType = metadata?.mediaType || 'image/png'
-        }
-        const local = !job.backend || job.backend === 'comfyui'
-        const notSubmitted = job.submissionTracked === true && job.requestStarted === false && job.requestMayHaveSucceeded !== true
-        if (['pending', 'running'].includes(job.state) && (!local || !job.comfyId || notSubmitted)) {
-          job.requestMayHaveSucceeded = job.requestMayHaveSucceeded === true || job.requestStarted === true
-            || (job.state === 'running' && job.submissionTracked !== true)
-          job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-          job.error = job.requestMayHaveSucceeded ? '插件重启后无法确认平台是否已接单；请先在平台检查任务，未自动重试' : '插件重启中断了尚未提交的排队任务，可以手动重试'
-        }
-        return job
-      })))
-      for (const job of restored) {
-        const id = String(job.id)
-        if (job.key) byKey.set(String(job.key), id)
-        jobs.set(id, job)
-      }
-
-      // Recover unindexed images, preserving cache then card-gallery precedence.
-      const cardIds = new Set(Array.isArray(gallery) ? gallery.map(item => item?.id).filter(id => typeof id === 'string') : [])
-      const candidates = []
-      for (const [dir, files] of directories) {
-        for (const name of files.values()) {
-          const id = imageFile.exec(name)?.[1]
-          if (id && !jobs.has(id)) candidates.push({ dir, name, id })
-        }
-      }
-      let added = 0
-      const metadata = await Promise.all(candidates.map(({ dir, name }) => io(() => readImageFileMetadata(join(dir, name)).catch(() => null))))
-      for (const [index, { dir, name, id }] of candidates.entries()) {
-        const info = metadata[index]
-        if (!info?.byteLength || jobs.has(id)) continue
-        const { byteLength, width, height, mtimeMs, mediaType } = info
-        const size = width !== null && height !== null ? { width, height } : null
-        const source = dir === CARD_IMAGE_DIR || id.startsWith('card-') || cardIds.has(id) ? 'card' : 'play'
-        jobs.set(id, { id, source, state: 'done', percent: 100, createdAt: mtimeMs || Date.now(), fromCache: true,
-          file: join(dir, name), size, params: {}, label: '历史图片', byteLength,
-          mediaType: mediaType || (/\.jpe?g$/i.test(name) ? 'image/jpeg' : /\.webp$/i.test(name) ? 'image/webp' : /\.gif$/i.test(name) ? 'image/gif' : 'image/png') })
-        added++
-      }
-      if (added) logger.info?.('dsh-tavern-image: 从 cache 补回 ' + added + ' 张历史图片')
-      if (jobs.size) logger.info?.('dsh-tavern-image: 作业记录共 ' + jobs.size + ' 条')
-    }
-
-    // Retain unresolved provider requests even when the ordinary history limit is reached.
-    const preserveJob = job => ['pending', 'running', 'uncertain'].includes(job.state)
-      || job.favorite || job.trashedAt || job.requestMayHaveSucceeded === true || job.cancelMayHaveContinued === true
-      || (job.state === 'cancelled' && job.requestStarted === true)
-
-    let jobsDirty = false
-    let jobsWritePromise = Promise.resolve()
-    function persistJobs({ required = false } = {}) {
-      jobsDirty = true
-      jobsWritePromise = jobsWritePromise.catch(() => {}).then(async () => {
-        if (!jobsDirty && !required) return
-        jobsDirty = false
-        try {
-          // 只落盘真实作业，按时间保留最近 150 条。cache 兜底补回的占位记录每次启动都会从 cache 重建，
-          // 不能占名额：按插入顺序截取时它们排在最后，会把带 key / 提示词的真实记录挤掉，
-          // 重启后同一段正文就查不到已有的图。
-          const ordered = [...jobs.entries()]
-            .filter(([, job]) => !job.fromCache)
-            .sort((a, b) => (a[1].createdAt || 0) - (b[1].createdAt || 0))
-          const retained = [], recent = []
-          for (const entry of ordered) {
-            const [, job] = entry
-            if (['done', 'failed', 'cancelled'].includes(job.state)) diag.finishJob(job.id)
-            const destination = preserveJob(job) ? retained : recent
-            destination.push(entry)
-          }
-          const entries = [...retained, ...recent.slice(-150)]
-          const plain = {}
-          for (const [id, job] of entries) {
-            plain[id] = {
-              id: job.id, state: job.state, percent: job.backend === 'comfyui' && job.state !== 'done' ? 0 : (job.percent ?? 0), createdAt: job.createdAt, completedAt: job.completedAt,
-              workflowId: job.workflowId, outputNode: job.outputNode,
-              file: job.file, favorite: job.favorite === true, trashedAt: job.trashedAt || null, size: job.size ?? null, params: job.params ?? {}, label: job.label ?? '', source: jobSource(job),
-              positive: job.positive ?? '', negative: job.negative ?? '',
-              byteLength: job.byteLength ?? 0, mediaType: job.mediaType ?? '', seed: job.seed ?? null, resultSeed: job.resultSeed, usage: job.usage, promptSystem: job.promptSystem, promptTemplate: job.promptTemplate,
-              error: job.error ?? undefined,
-              // 落盘 key，重启后才能重建 byKey（见 restoreJobs）
-              key: job.key ?? '',
-              // 落盘 ComfyUI 作业号：重启后后台轮询才能接着把这批图取回来。
-              // 不存的话，重启后这条作业永远停在 pending，图留在 ComfyUI 里没人认领。
-              comfyId: job.comfyId ?? null,
-              backend: job.backend ?? 'comfyui', channelId: job.channelId ?? '', channelName: job.channelName ?? '',
-              requestStarted: job.requestStarted === true,
-              requestMayHaveSucceeded: job.requestMayHaveSucceeded === true,
-              providerTaskId: job.providerTaskId ?? '', cancelMayHaveContinued: job.cancelMayHaveContinued === true,
-              channelEndpoint: job.channelEndpoint ?? '', comfyEndpoint: job.comfyEndpoint ?? '',
-              providerTaskProvider: job.providerTaskProvider ?? '',
-              characterSnapshot: job.characterSnapshot ?? null, comfySimple: job.comfySimple ?? null,
-              comfyRecipe: job.comfyRecipe ?? null,
-              generationMode: job.generationMode ?? 'text', requestedGenerationMode: job.requestedGenerationMode ?? job.generationMode ?? 'text', generationModeReason: job.generationModeReason ?? '', promptMode: job.promptMode,
-              referenceSnapshot: job.referenceSnapshot ?? null, submittedPrompt: job.submittedPrompt ?? '', submittedNegative: job.submittedNegative,
-              submittedCharacters: job.submittedCharacters, promptAssembly: job.promptAssembly ?? null,
-              cardPositive: job.cardPositive, cardNegative: job.cardNegative, cardCharacterPrompts: job.cardCharacterPrompts, cardPreset: job.cardPreset, cardSeedSupported: job.cardSeedSupported,
-              submissionTracked: job.submissionTracked === true,
-              gameId: job.gameId ?? '', turn: job.turn ?? null, textVersion: job.textVersion ?? '',
-              imageOutputWarning: job.imageOutputWarning ?? '',
-              loras: job.loras ?? [],
-            }
-          }
-          await writeJsonAtomic(JOBS_STORE, plain, { compact: true, flush: required })
-        } catch (error) {
-          if (required) throw Object.assign(new Error('保存生图任务失败，请检查本地存储空间和权限'), { submissionNotStarted: true })
-          logger.warn?.('dsh-tavern-image: 保存生图任务失败：' + String(error?.message ?? error))
-        }
-      })
-      return jobsWritePromise
-    }
-    // Background job work (image requests, provider and ComfyUI result checks) ends with a persistJobs() nobody
-    // awaits. Unloading waits for that work and then for the write queue, so no write outlives the plugin.
-    const backgroundJobWork = new Set()
-    function trackJobWork(promise) {
-      backgroundJobWork.add(promise)
-      promise.finally(() => backgroundJobWork.delete(promise)).catch(() => {})
-      return promise
-    }
-    async function settleJobWrites() {
-      for (let written; backgroundJobWork.size || written !== jobsWritePromise;) {
-        await Promise.allSettled(backgroundJobWork)
-        written = jobsWritePromise
-        await written.catch(() => {})
-      }
-    }
-
-    await mkdir(cacheRoot(config), { recursive: true })
+    const { registerJob, removeJob, monitored, recentJobs, sweep, persistJobs, trackJobWork, settleJobWrites } = createJobStore({
+      jobs, byKey, diag, logger, write: (snapshot, options) => writeJsonAtomic(JOBS_STORE, snapshot, options),
+    })
+    const cacheDir = cacheRoot(config)
     const plansFile = join(ROOT, 'plans-store.json')
-    const [savedPlans] = await Promise.all([readJson(plansFile, null).catch(() => null), restoreJobs()])
+    // Display settings and live task progress don't depend on gallery files.
+    // All job consumers wait for the same restore, including the key index.
+    const historyReady = trackJobWork(mkdir(cacheDir, { recursive: true }).then(() => restoreJobs({
+      jobs, registerJob, jobsFile: JOBS_STORE, cacheDir, cardGalleryDir: CARD_GALLERY_DIR, cardImageDir: CARD_IMAGE_DIR,
+      readJson, writeJsonAtomic, logger,
+    })))
+    const [savedPlans] = await Promise.all([
+      readJson(plansFile, null).catch(() => null),
+      fixReadonlyOnce(),
+      scanWorkflows(WORKFLOW_DIR, config).then(found => {
+        config.workflows = found
+        return loadAllWorkflows()
+      }),
+    ])
     const planStore = createPlanStore({
       initial: savedPlans, logger,
       persist: snapshot => writeJsonAtomic(plansFile, snapshot, { compact: true }),
@@ -681,7 +466,7 @@ function createRuntime(ctx, overrides, logger, deps) {
     /** 一次性修复：插件目录里的数据文件如果带着只读属性，去掉它。 */
     async function fixReadonlyOnce() {
       const targets = ['worldbook.json', 'definitions.json', 'config.json', 'jobs-store.json', 'plans-store.json', 'characters.json']
-      for (const name of targets) {
+      await Promise.all(targets.map(async name => {
         const p = join(ROOT, name)
         try {
           const s = await stat(p)
@@ -690,17 +475,14 @@ function createRuntime(ctx, overrides, logger, deps) {
             logger.info?.('dsh-tavern-image: 去掉了 ' + name + ' 的只读属性')
           }
         } catch { /* 文件不存在就跳过 */ }
-      }
+      }))
     }
-    await fixReadonlyOnce().catch(() => {})
 
-    const queueWorkflowLoad = serialQueue()
     function loadAllWorkflows() {
       return queueWorkflowLoad(async () => {
         workflows = await loadWorkflows(config.workflows, file => readJson(join(ROOT, file), null))
       })
     }
-    await loadAllWorkflows()
 
     if (!config.defaultWorkflow || !workflows.some(wf => wf.id === config.defaultWorkflow && !wf.error)) {
       const first = workflows.find(wf => !wf.error)
@@ -722,421 +504,22 @@ function createRuntime(ctx, overrides, logger, deps) {
      * 规划、人物宏展开和编译都按它的模型判断提示词写法；不传工作流时只看得到 "comfyui"，
      * 默认工作流是 Z-Image 这类自然语言模型时，人物宏会被展开成 tag，和编译时的写法对不上。
      */
-    const imageOutputConfig = job => job.params?.assetBackground === 'transparent' ? { ...config, jpegOutput: false } : config
 
     const styleWorkflow = (cfg = config, id = '') => {
       if (cfg.imageBackend !== 'comfyui') return null
       return id ? (workflows.find(wf => wf.id === id && !wf.error) ?? null) : pickWorkflow(usable(), cfg)
     }
 
-    async function comfyJson(pathname, init, connection = config) {
-      const timeoutSignal = AbortSignal.timeout(30000)
-      const response = await fetch(`${connection.comfyUrl}${pathname}`, {
-        ...init,
-        headers: Object.assign({}, init?.headers ?? {}, comfyHeaders(connection)),
-        signal: init?.signal ? AbortSignal.any([init.signal, timeoutSignal]) : timeoutSignal,
-      })
-      if (!response.ok) {
-        const text = await response.text().catch(() => '')
-        const error = new Error(`ComfyUI ${pathname} → HTTP ${response.status}${text ? `：${text.slice(0, 300)}` : ''}`)
-        error.statusCode = response.status
-        throw error
-      }
-      return response.json()
-    }
-
-    async function uploadComfyReference(reference, job, index) {
-      assertComfyEndpoint(job)
-      const image = await referenceStore.read(reference.image)
-      job.controller.signal.throwIfAborted()
-      const extension = ({ 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' })[image.mediaType] || 'png'
-      const form = new FormData()
-      form.append('image', new Blob([image.data], { type: image.mediaType }), `dsh-reference-${job.comfyId}-${index + 1}.${extension}`)
-      form.append('type', 'input')
-      form.append('overwrite', 'false')
-      const signal = AbortSignal.any([job.controller.signal, AbortSignal.timeout(30000)])
-      let response
-      try {
-        response = await fetch(`${config.comfyUrl}/upload/image`, { method: 'POST', headers: comfyHeaders(config), body: form, signal })
-      } catch (error) {
-        if (job.controller.signal.aborted) throw job.controller.signal.reason ?? error
-        throw unsubmittedError(`ComfyUI 第 ${index + 1} 张参考图上传失败；未提交 workflow`)
-      }
-      if (!response.ok) throw unsubmittedError(`ComfyUI 第 ${index + 1} 张参考图上传失败（HTTP ${response.status}）；未提交 workflow`)
-      const uploaded = await response.json().catch(() => null)
-      const name = typeof uploaded?.name === 'string' ? uploaded.name : ''
-      const subfolder = typeof uploaded?.subfolder === 'string' ? uploaded.subfolder : ''
-      if (!name || name.includes('..') || name.startsWith('/') || subfolder.includes('..') || subfolder.startsWith('/')) {
-        throw unsubmittedError(`ComfyUI 第 ${index + 1} 张参考图上传响应无效；未提交 workflow`)
-      }
-      return subfolder ? `${subfolder.replace(/\\/g, '/')}/${name}` : name
-    }
-
-    function assertComfyEndpoint(job) {
-      if (!job?.comfyEndpoint || endpointOf(config.comfyUrl) !== job.comfyEndpoint) {
-        throw unsubmittedError('ComfyUI 地址在提交期间发生变化；已停止发送，请确认服务器后重新提交')
-      }
-    }
-
-    async function submitToComfy(compiled, job) {
-      let result
-      let promptPostStarted = false
-      try {
-        job.controller.signal.throwIfAborted()
-        assertComfyEndpoint(job)
-        job.requestStarted = true
-        await persistJobs({ required: true })
-        job.controller.signal.throwIfAborted()
-        assertComfyEndpoint(job)
-        const clientId = job.gameId && job.turn && job.textVersion
-          ? comfyProgress.watch(job.comfyEndpoint, comfyHeaders(config), job)
-          : undefined
-        const requestBody = JSON.stringify({ prompt: compiled.prompt, prompt_id: job.comfyId, client_id: clientId ?? randomUUID() })
-        diag.recordJob(job?.id, 'comfy-request', { method: 'POST', path: '/prompt', body: diag.text(requestBody) })
-        promptPostStarted = true
-        result = await comfyJson('/prompt', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: requestBody,
-          signal: job?.controller?.signal,
-        })
-        diag.recordJob(job?.id, 'comfy-accepted', { promptId: result?.prompt_id ?? null, number: result?.number ?? null })
-      } catch (error) {
-        if (!promptPostStarted) {
-          job.requestStarted = false
-          error.submissionNotStarted = true
-          error.requestMayHaveSucceeded = false
-        }
-        diag.recordJob(job?.id, 'comfy-request-error', { message: String(error?.message ?? error), code: error?.cause?.code ?? null })
-        // Node may report localhost's IPv4/IPv6 attempts as an AggregateError.
-        // Treat the POST as unsent only when every underlying transport error
-        // proves that a connection was never established. Resets/timeouts stay
-        // ambiguous because ComfyUI may already have accepted the prompt.
-        const codes = []
-        let unknownLeaf = false
-        const visitCause = (cause, seen = new Set()) => {
-          if (!cause || typeof cause !== 'object') { unknownLeaf = true; return }
-          if (seen.has(cause)) return
-          seen.add(cause)
-          if (typeof cause.code === 'string') codes.push(cause.code)
-          const children = [ ...(Array.isArray(cause.errors) ? cause.errors : []), ...(cause.cause ? [cause.cause] : []) ]
-          if (!children.length && typeof cause.code !== 'string') unknownLeaf = true
-          for (const nested of children) visitCause(nested, seen)
-        }
-        visitCause(error?.cause)
-        const definitelyPreConnect = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH'])
-        const connectionDefinitelyNotEstablished = codes.length > 0 && !unknownLeaf && codes.every(code => definitelyPreConnect.has(code))
-        error.requestMayHaveSucceeded = !promptPostStarted ? false : connectionDefinitelyNotEstablished
-          ? false
-          : error.statusCode === undefined || error.statusCode >= 500
-        throw error
-      }
-      if (result?.error) {
-        const detail = JSON.stringify(result.error).slice(0, 600)
-        throw new Error(`ComfyUI 拒绝了这个工作流：${detail}`)
-      }
-      if (!result?.prompt_id) {
-        const error = new Error('ComfyUI 提交响应未返回 prompt_id；请检查 ComfyUI 队列，未自动重试')
-        error.requestMayHaveSucceeded = true
-        throw error
-      }
-      comfyProgress.confirm(job, result.prompt_id)
-      return result.prompt_id
-    }
-
-    const pollComfy = limitConcurrency(3)
-    const comfyRefreshes = new WeakMap()
-    const cancelledRecoveries = new WeakMap()
-    const queueReads = new Map()
-
-    function readComfyQueue(connection) {
-      const key = JSON.stringify([connection.comfyUrl, comfyHeaders(connection)])
-      if (queueReads.has(key)) return queueReads.get(key)
-      const pending = comfyJson('/queue', undefined, connection).finally(() => queueReads.delete(key))
-      queueReads.set(key, pending)
-      return pending
-    }
-
-    function recoverCancelledJob(job) {
-      if (cancelledRecoveries.has(job)) return cancelledRecoveries.get(job)
-      const pending = (async () => {
-        await (comfyRefreshes.get(job)?.promise ?? job.refreshing)
-        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
-        if (!(job.comfyId || (resumableChannelForJob(job) && job.providerTaskId))) {
-          throw new Error('这个渠道没有可查询的平台任务号；请到生图平台检查结果，未重新提交')
-        }
-        const snapshot = { ...job, state: 'uncertain', controller: new AbortController(), refreshing: null, queryAt: 0 }
-        await refresh(snapshot, { recoverOnly: true })
-        if (job.state !== 'cancelled' || jobs.get(job.id) !== job) return
-        if (['done', 'failed'].includes(snapshot.state)) {
-          const { controller, refreshing, ...result } = snapshot
-          Object.assign(job, result, { cancelMayHaveContinued: false })
-        } else {
-          job.error = snapshot.error || '平台任务仍未完成；本地保持取消状态，可以稍后重新查询'
-        }
-        await persistJobs()
-      })().finally(() => cancelledRecoveries.delete(job))
-      cancelledRecoveries.set(job, pending)
-      return pending
-    }
-    async function refresh(job, options = {}) {
-      // The client-selected prompt_id is stored before POST so a lost response
-      // can be recovered. Do not query it until submission has settled: an
-      // empty queue during an in-flight POST is not evidence of a lost task.
-      if (job.submitting === true) return
-      // Only an explicit recovery may inspect a locally cancelled task. Keep
-      // normal polling cancelled, and never create a new provider request.
-      if (job.state === 'cancelled' && options.recoverCancelled === true) return recoverCancelledJob(job)
-      if (['done', 'failed', 'cancelled'].includes(job.state)) return
-      if (job.state === 'uncertain' && job.providerTaskId && !job.comfyId) {
-        if (job.refreshing) return job.refreshing
-        const channel = resumableChannelForJob(job)
-        if (!channel || !job.channelEndpoint || channelEndpointOf(channel) !== job.channelEndpoint) {
-          const previousProvider = job.providerTaskProvider || job.backend
-          const name = ({ atlascloud: 'atlas cloud（AtlasCloud）', openai: '魔搭 ModelScope', qwen: 'Qwen', anima: 'Anima（latent.moe）' })[previousProvider] || '生图'
-          const error = '原 ' + name + ' 渠道地址已变化；请恢复原渠道配置后重查，或到平台手动检查'
-          if (job.error !== error) {
-            job.error = error
-            if (!options.recoverOnly) persistJobs()
-          }
-          return
-        }
-        const now = Date.now()
-        if (now - job.queryAt < config.queryThrottleMs) return
-        job.queryAt = now
-        job.refreshing = trackJobWork((async () => {
-          const signal = (job.controller ||= new AbortController()).signal
-          const stopped = () => signal.aborted || job.state === 'cancelled' || !jobs.has(job.id)
-          try {
-            const result = await generateImage(structuredClone(channel), {
-              positive: job.positive, negative: job.negative,
-              width: job.size?.width, height: job.size?.height,
-              steps: job.params?.steps, cfg: job.params?.cfg,
-            }, {
-              resumeTaskId: job.providerTaskId,
-              signal,
-              maxImageBytes: config.maxImageBytes,
-              onTask: info => { if (info?.taskId) { job.providerTaskId = String(info.taskId); job.providerTaskProvider = String(info.provider || job.backend); if (!options.recoverOnly) return persistJobs() } },
-            })
-            if (stopped()) return
-            if (Number.isSafeInteger(result.seed) && result.seed >= 0) job.resultSeed = result.seed
-            if (result.usage) job.usage = structuredClone(result.usage)
-            const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
-            if (stopped()) return
-            const file = await cacheJobImage(job, output, stopped)
-            if (!file) return
-            if (stopped()) { await rm(file, { force: true }); return }
-            Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', requestMayHaveSucceeded: false, completedAt: Date.now(), error: '' })
-          } catch (error) {
-            if (job.state !== 'cancelled') {
-              job.state = error?.requestMayHaveSucceeded === false ? 'failed' : 'uncertain'
-              job.requestMayHaveSucceeded = job.state === 'uncertain'
-              job.error = (error?.message ?? String(error)) + (job.state === 'uncertain' ? '；平台任务仍待确认，未自动重发' : '')
-            }
-          } finally {
-            if (!options.recoverOnly) await persistJobs()
-            job.refreshing = null
-          }
-        })())
-        return job.refreshing
-      }
-      // 没有 ComfyUI 作业号的记录（老数据，或提交还没返回就重载了）不能去查：
-      // /history/null 会 404，下面的 catch 会把这条作业误判成 failed。
-      if (!job.comfyId) return
-      if (!job.comfyEndpoint || endpointOf(config.comfyUrl) !== job.comfyEndpoint) {
-        const error = '原 ComfyUI 地址已变化；请恢复原地址后重查，或到平台手动检查'
-        if (job.error !== error || job.state !== 'uncertain') {
-          Object.assign(job, { state: 'uncertain', requestMayHaveSucceeded: true, error })
-          if (!options.recoverOnly) persistJobs()
-        }
-        return
-      }
-      const completionId = options.comfyCompletionId
-      if (completionId && (job.comfyId !== completionId || jobs.get(job.id) !== job || job.controller?.signal.aborted)) return
-      const inFlight = comfyRefreshes.get(job)
-      if (inFlight) {
-        if (!completionId || inFlight.completionId === completionId) return inFlight.promise
-        job.comfyCompletionId = completionId
-        if (inFlight.followUpId !== completionId) {
-          inFlight.followUpId = completionId
-          inFlight.followUp = inFlight.promise.then(() => refresh(job, options))
-        }
-        return inFlight.followUp
-      }
-      const now = Date.now()
-      if (!completionId && now - (job.queryAt ?? 0) < config.queryThrottleMs) return
-      job.queryAt = now
-      if (completionId) job.comfyCompletionId = completionId
-      const task = { completionId }
-      task.promise = trackJobWork(pollComfy(async () => {
-        const { comfyId } = job
-        const signal = job.controller?.signal
-        const stopped = () => imageDisposed || signal?.aborted || job.state === 'cancelled' || !jobs.has(job.id)
-        if (stopped() || ['done', 'failed'].includes(job.state) || (completionId && comfyId !== completionId)) return
-        // Keep history, queue and image download on the same server even if settings change.
-        const connection = Object.fromEntries(['comfyUrl', 'comfyAuthMode', 'comfyAuthToken', 'comfyAuthUser', 'comfyAuthPass'].map(key => [key, config[key]]))
-        if (endpointOf(connection.comfyUrl) !== job.comfyEndpoint) return
-        const completionPending = () => job.comfyCompletionId === comfyId
-        const durableFields = ['state', 'error', 'comfyId', 'requestMayHaveSucceeded']
-        const before = durableFields.map(key => job[key])
-        try {
-          let history = null
-          try { history = await comfyJson(`/history/${encodeURIComponent(comfyId)}`, { signal }, connection) }
-          catch (error) { if (error.statusCode !== 404) throw error }
-          if (stopped()) return
-          const hit = history?.[comfyId]
-          if (hit) {
-            if (hit.status?.status_str === 'error') {
-              job.state = 'failed'
-              job.requestMayHaveSucceeded = false
-              // 把 ComfyUI 返回的具体错误带上（例如显存不足、显卡掉线），不用再去翻控制台。
-              const failure = (hit.status?.messages ?? []).find(m => Array.isArray(m) && m[0] === 'execution_error')?.[1] ?? {}
-              const detail = [failure.node_type, String(failure.exception_message ?? '').trim()].filter(Boolean).join('：').slice(0, 300)
-              const hint = /DEVICE_LOST|OUT_OF_DEVICE_MEMORY|out of memory/i.test(detail) ? '（显卡掉线或显存不足，请重启 ComfyUI）' : ''
-              job.error = 'ComfyUI 执行失败' + (detail ? '：' + detail : '，请检查服务器日志与工作流节点') + hint
-              blankRetry.delete(job.id)
-              logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} ${job.error}`)
-              return
-            }
-            if (hit.status?.completed || hit.status?.status_str === 'success') {
-              const images = hit.outputs?.[job.outputNode]?.images
-              if (!Array.isArray(images) || !images.length) {
-                if (completionPending()) return
-                job.state = 'failed'
-                job.requestMayHaveSucceeded = false
-                job.error = '工作流没有在指定输出节点返回图片'
-                blankRetry.delete(job.id)
-                return
-              }
-              const image = images[0]
-              const params = new URLSearchParams({ filename: image.filename, subfolder: image.subfolder ?? '', type: image.type ?? 'output' })
-              const timeoutSignal = AbortSignal.timeout(120000)
-              const response = await fetch(`${connection.comfyUrl}/view?${params}`, {
-                signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal, headers: comfyHeaders(connection),
-              })
-              if (!response.ok) {
-                await response.body?.cancel().catch(() => {})
-                throw new Error(`ComfyUI /view → HTTP ${response.status}`)
-              }
-              const bytes = await readLimited(response, config.maxImageBytes)
-              if (stopped()) return
-              if (!bytes.byteLength) throw new Error('ComfyUI 返回了空图片')
-              const sourceType = response.headers.get('content-type')?.split(';')[0] || (/\.jpe?g$/i.test(image.filename) ? 'image/jpeg' : 'image/png')
-              // bf16 / fp16 在部分显卡上偶尔数值溢出，ComfyUI 照常返回一张纯黑图。换个种子重画（不改计算精度）。
-              if (job.params?.assetBackground !== 'transparent' && isBlankImage(bytes)) {
-                const retry = options.recoverOnly ? null : blankRetry.get(job.id)
-                if (retry && (job.blankRetries ?? 0) < BLANK_RETRIES && !job.controller?.signal?.aborted) {
-                  job.blankRetries = (job.blankRetries ?? 0) + 1
-                  const prompt = structuredClone(retry.prompt)
-                  const seed = randomInt(0, 2 ** 32)
-                  for (const b of retry.seedBindings) { const n = prompt[b.node]; if (n && Object.hasOwn(n.inputs ?? {}, b.input)) n.inputs[b.input] = seed }
-                  // 只换种子，不改计算精度：显存里还占着 bf16 模型时再切 fp32，Arc B580 实测会显卡掉线（DEVICE_LOST）。
-                  logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} 出了全黑图，换种子重画（第 ${job.blankRetries} 次）`)
-                  diag.recordJob(job.id, 'blank-image-retry', { attempt: job.blankRetries, oldSeed: job.seed, seed })
-                  job.seed = seed
-                  if (job.comfyRecipe) job.comfyRecipe = { ...job.comfyRecipe, graph: prompt, seed }
-                  job.comfyId = randomUUID()
-                  job.state = 'pending'
-                  job.percent = 0
-                  job.submitting = true
-                  job.requestStarted = false
-                  job.requestMayHaveSucceeded = false
-                  try {
-                    job.comfyId = await submitToComfy({ prompt }, job)
-                    if (!stopped()) job.error = undefined
-                  } catch (error) {
-                    if (!stopped()) {
-                      job.requestMayHaveSucceeded = error.requestMayHaveSucceeded === true
-                      job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-                      job.error = (error?.message ?? String(error)) + (job.requestMayHaveSucceeded ? '；请在 ComfyUI 检查任务，未自动重试' : '')
-                    }
-                  } finally {
-                    job.submitting = false
-                    comfyProgress.flushCompletion(job)
-                  }
-                  return
-                }
-                blankRetry.delete(job.id)
-                job.state = 'failed'
-                job.requestMayHaveSucceeded = false
-                job.error = '换了 ' + ((job.blankRetries ?? 0) + 1) + ' 个种子都是全黑图片：多半不是种子的问题，而是模型某一步的计算精度在溢出（常见于 fp16 的文本编码器或 U-Net）。请在 ComfyUI 启动参数里把文本编码器和 U-Net 精度设为 bf16、VAE 设为 fp32，然后重启 ComfyUI 再重画；不要在 bf16 模型已加载时切到 fp32 工作流（部分显卡会因此掉线）'
-                return
-              }
-              const output = await transcodeImageOutputAsync(bytes, sourceType, imageOutputConfig(job), { maxOutputBytes: config.maxImageBytes, signal })
-              if (stopped()) return
-              const file = await cacheJobImage(job, output, stopped)
-              if (!file) return
-              if (stopped()) { await rm(file, { force: true }); return }
-              job.file = file
-              job.mediaType = output.mediaType
-              job.imageOutputWarning = output.warning || ''
-              job.byteLength = output.bytes.byteLength
-              job.percent = 100
-              job.state = 'done'
-              blankRetry.delete(job.id)
-              job.requestMayHaveSucceeded = false
-              job.completedAt = Date.now()
-              diag.recordJob(job.id, 'job-done', { mediaType: job.mediaType, bytes: job.byteLength, seed: job.seed, durationMs: job.completedAt - job.createdAt })
-              if (output.warning) logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} ${output.warning}`)
-              logger.info?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} 完成（${job.workflowId}，${output.bytes.byteLength} 字节，seed ${job.seed}）`)
-              return
-            }
-          }
-          // Completion can precede the history write. Leave the job active for normal polling.
-          if (completionPending()) return
-          const queue = await readComfyQueue(connection)
-          if (stopped()) return
-          const running = Array.isArray(queue?.queue_running) ? queue.queue_running : []
-          const pending = Array.isArray(queue?.queue_pending) ? queue.queue_pending : []
-          const position = pending.findIndex(item => Array.isArray(item) && item[1] === job.comfyId)
-          const active = running.some(item => Array.isArray(item) && item[1] === comfyId)
-          if (active || position >= 0) {
-            if (job.state === 'uncertain') job.error = undefined
-            Object.assign(job, { state: active ? 'running' : 'pending', queuePosition: active ? 0 : position,
-              queuedCount: pending.length, requestMayHaveSucceeded: false })
-          } else if (!completionPending()) {
-            job.state = 'uncertain'
-            job.requestMayHaveSucceeded = true
-            job.error = 'ComfyUI 未在历史或队列中确认此作业号；继续只读检查，未自动重试'
-          }
-        } catch (error) {
-          if (!stopped() && !completionPending()) {
-            job.state = 'uncertain'
-            job.requestMayHaveSucceeded = true
-            job.error = (error?.message ?? String(error)) + '；不能确认 ComfyUI 是否仍在处理，未自动重试'
-          }
-        } finally {
-          if (!options.recoverOnly && jobs.has(job.id) && durableFields.some((key, index) => job[key] !== before[index])) persistJobs()
-        }
-      }).finally(() => {
-        comfyRefreshes.delete(job)
-        if (completionId && job.comfyCompletionId === completionId) delete job.comfyCompletionId
-      }))
-      comfyRefreshes.set(job, task)
-      return task.promise
-    }
-
-    // ── 后台轮询 ──────────────────────────────────────────────────────
-    // refresh() 原来只在"前端来查 /jobs?id="时被动跑一次（handleJobs 里那一处）。
-    // 后果：用户一切走画面、刷新界面、或插件重载，就再没人去问 ComfyUI ——
-    // 作业永远停在 pending，而图其实已经画好、躺在 ComfyUI 的 output 目录里没人取。
-    // 这里补一个后台扫描：每 3 秒把所有"还没结束且知道 ComfyUI 作业号"的作业刷一遍。
-    function startJobSweeper() {
-      const timer = setInterval(() => {
-        if (comfyProgress.active) {
-          comfyProgress.sweep(endpointOf(config.comfyUrl), job => jobs.get(job.id) === job && (job.submitting || job.state === 'pending' || job.state === 'running'))
-        }
-        if (jobs.size === 0) return
-        for (const job of jobs.values()) {
-          if ((job.state === 'pending' || job.state === 'running' || job.state === 'uncertain')
-            && (job.comfyId || job.providerTaskId)) refresh(job).catch(() => {})
-        }
-      }, 3000)
-      timer.unref?.()
-      return () => clearInterval(timer)
-    }
-    if (typeof ctx.effect === 'function') ctx.effect(startJobSweeper, 'dsh-tavern-image: job sweeper')
-    else startJobSweeper()
+    const saveResult = createResultSaver({ config, cacheJobImage, logger })
+    const imageQueue = createImageQueue({
+      config, jobs, referenceStore, trackJobWork, persistJobs, saveResult, publicJob, channelEndpointOf,
+    })
+    const { cancelJob, drainImages } = imageQueue
+    const monitor = createJobMonitor({
+      config, jobs, monitored, imageQueue, referenceStore, saveResult, trackJobWork, persistJobs,
+      logger, diag, endpointOf, unsubmittedError,
+    })
+    const { refresh } = monitor
 
     let lastSessionId = ''
     const startingJobs = new Map()
@@ -1151,97 +534,16 @@ function createRuntime(ctx, overrides, logger, deps) {
     }
     const settledTurnWaits = new Map()
     const settledTurnWaitControllers = new Set()
-    const imageQueue = []
-    let imageRunning = 0
     let imageDisposed = false
     if (typeof ctx.effect === 'function') ctx.effect(() => () => {
       imageDisposed = true
-      comfyProgress.dispose()
+      monitor.dispose()
       for (const controller of settledTurnWaitControllers) controller.abort(new Error('插件已卸载'))
       settledTurnWaitControllers.clear()
-      for (const job of jobs.values()) if (job.backend !== 'comfyui' && ['pending', 'running', 'uncertain'].includes(job.state)) job.controller?.abort()
+      imageQueue.dispose()
       // The host awaits an async disposer: a reload or data cleanup starts only after the last job write.
-      return settleJobWrites().then(() => planStore.flush())
+      return Promise.all([settleJobWrites(), settings.flush()]).then(() => planStore.flush())
     }, 'dsh-tavern-image: image channels')
-
-    function drainImages() {
-      while (!imageDisposed && imageRunning < config.imageConcurrency && imageQueue.length) {
-        const { job, channel, compiled, maxImageBytes } = imageQueue.shift()
-        if (job.controller.signal.aborted || !jobs.has(job.id)) continue
-        imageRunning++
-        job.state = 'running'
-        job.requestStarted = false
-        trackJobWork((async () => {
-          let providerCompleted = false
-          try {
-            // Persist the submission marker before POST, not only after its ID
-            // arrives: a lost response must never look like an unsubmitted job.
-            await persistJobs({ required: true })
-            job.controller.signal.throwIfAborted()
-            if (!jobs.has(job.id)) return
-            const references = []
-            for (const ref of job.referenceSnapshot?.references ?? []) {
-              references.push(await referenceStore.read(ref.image))
-              job.controller.signal.throwIfAborted()
-            }
-            const result = await generateImage(channel, {
-              positive: compiled.positive, negative: compiled.negative, negativePromptEnabled: compiled.negativePromptEnabled, promptMode: compiled.promptMode, seed: compiled.seed, characters: compiled.characters, references,
-              width: compiled.size.width, height: compiled.size.height, explicitSize: job.params.explicitSize === true, exactSize: job.params.exactSize === true || job.params.moduleSize === true, resolutionOverride: job.params.resolutionOverride, background: job.params.assetBackground, quality: job.params.assetQuality, steps: job.params.steps, cfg: job.params.cfg,
-            }, { signal: job.controller.signal, maxImageBytes, onGenerationSubmit: async () => {
-              job.controller.signal.throwIfAborted()
-              if (!jobs.has(job.id)) throw new Error('生图任务已删除')
-              job.requestStarted = true
-              try { await persistJobs({ required: true }) }
-              catch (error) { job.requestStarted = false; throw error }
-              job.controller.signal.throwIfAborted()
-            }, onTask: info => {
-              if (info?.provider && info?.taskId) {
-                job.providerTaskId = String(info.taskId)
-                job.providerTaskProvider = String(info.provider)
-                return persistJobs({ required: true })
-              }
-            } })
-            if (Number.isSafeInteger(result.seed) && result.seed >= 0) job.resultSeed = result.seed
-            if (result.usage) job.usage = structuredClone(result.usage)
-            providerCompleted = true
-            job.controller.signal.throwIfAborted()
-            if (!jobs.has(job.id)) return
-            const output = await transcodeImageOutputAsync(result.bytes, result.mediaType, imageOutputConfig(job), { maxOutputBytes: maxImageBytes, signal: job.controller.signal })
-            job.controller.signal.throwIfAborted()
-            const stopped = () => job.controller.signal.aborted || !jobs.has(job.id)
-            const file = await cacheJobImage(job, output, stopped)
-            if (!file) return
-            if (stopped()) { await rm(file, { force: true }); return }
-            Object.assign(job, { size: output.size || job.size, file, mediaType: output.mediaType, byteLength: output.bytes.length, imageOutputWarning: output.warning || '', percent: 100, state: 'done', completedAt: Date.now() })
-            if (output.warning) logger.warn?.(`dsh-tavern-image: 作业 ${job.id.slice(0, 8)} ${output.warning}`)
-          } catch (error) {
-            if (error.submissionNotStarted === true && !providerCompleted) job.requestStarted = false
-            job.requestMayHaveSucceeded = providerCompleted || error.requestMayHaveSucceeded === true
-            if (job.controller.signal.aborted) {
-              if (imageDisposed && job.state !== 'cancelled') {
-                // Host reload is not a user cancellation. Keep accepted tasks
-                // recoverable by their saved ID, without resubmitting the POST.
-                job.requestMayHaveSucceeded = job.requestStarted === true
-                job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-                job.error = job.requestMayHaveSucceeded ? '插件已卸载；平台任务仍待确认，重启后可继续查询，未重新提交' : '插件卸载中断了尚未提交的任务'
-              } else {
-                job.state = 'cancelled'
-                job.cancelMayHaveContinued = job.requestStarted === true
-                job.error = job.cancelMayHaveContinued ? '本地已停止等待；平台请求可能已提交，仍可能继续生成并产生费用' : '已取消'
-              }
-            }
-            else {
-              job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-              job.error = (error?.message ?? '生图渠道请求失败') + (job.requestMayHaveSucceeded ? '；平台可能已接单，请先检查任务，未自动重试' : '')
-            }
-          } finally {
-            imageRunning--
-            persistJobs()
-            drainImages()
-          }
-        })())
-      }
-    }
 
     function startJob(rawParams, options = {}) {
       if (!config.imageEnabled) return Promise.reject(new Error('生图插件已关闭'))
@@ -1550,60 +852,17 @@ function createRuntime(ctx, overrides, logger, deps) {
         positive: compiled.positive, negative: compiled.negative, label, source: cardRequest ? 'card' : 'play', controller: control,
       }
       preparationSignal?.throwIfAborted()
-      jobs.set(job.id, job)
+      if (imageDisposed) throw unsubmittedError('插件已卸载')
+      registerJob(job)
       onCreated?.(job)
       if (job.controller.signal.aborted) return publicJob(job)
       if (diagTrace?.traceId) { diag.bindJob(job.id, diagTrace.traceId, diagTrace.imageIndex); diag.recordJob(job.id, 'job-created', { comfyId: job.comfyId, backend: job.backend, workflowId: job.workflowId, gameIdHash: job.gameId ? diag.text(job.gameId) : null, turn: job.turn, textVersion: job.textVersion }) }
-    try { persistJobs() } catch {}
-      if (key) byKey.set(key, job.id)
       if (channel) {
-        imageQueue.push({ job, channel, compiled, maxImageBytes: jobConfig.maxImageBytes })
-        drainImages()
+        imageQueue.enqueue({ job, channel, compiled, maxImageBytes: jobConfig.maxImageBytes })
         sweep()
         return publicJob(job)
       }
-      try {
-        job.submitting = true
-        job.requestStarted = false
-        await persistJobs()
-        if (referenceState) {
-          assertComfyEndpoint(job)
-          applyComfyReferenceImages(workflow, referenceState.references.map((_, index) => `reference-${index + 1}.png`))
-          const imageNames = []
-          for (let index = 0; index < referenceState.references.length; index++) {
-            imageNames.push(await uploadComfyReference(referenceState.references[index], job, index))
-            job.controller.signal.throwIfAborted()
-          }
-          const patched = applyComfyReferenceImages({ ...workflow, prompt: compiled.prompt }, imageNames)
-          compiled.prompt = patched.prompt
-        }
-        if (compiled?.prompt && !rawParams?.frozenComfy) blankRetry.set(job.id, { prompt: compiled.prompt, seedBindings: workflow?.bindings?.seed ?? [] })
-        job.comfyId = await submitToComfy(compiled, job)
-        if (job.controller.signal.aborted || job.state === 'cancelled') {
-          job.state = 'cancelled'
-          job.cancelMayHaveContinued = true
-          job.error = '本地已停止等待；ComfyUI 中已提交的任务仍可能继续生成'
-        } else {
-          job.requestMayHaveSucceeded = false
-        }
-        logger.info?.(`dsh-tavern-image: 已提交 ${job.id.slice(0, 8)}（${workflow.id}${compiled.size ? `，${compiled.size.width}x${compiled.size.height}` : ''}，seed ${compiled.seed}${compiled.hits.length ? `，人物库 ${compiled.hits.join('/')}` : ''}）`)
-      } catch (error) {
-        job.requestMayHaveSucceeded = error.requestMayHaveSucceeded === true
-        if (job.controller.signal.aborted || job.state === 'cancelled') {
-          job.state = 'cancelled'
-          job.cancelMayHaveContinued = job.requestMayHaveSucceeded || job.requestStarted
-          job.error = job.cancelMayHaveContinued ? '本地已停止等待；ComfyUI 请求可能已提交，任务仍可能继续生成' : '已取消'
-        } else {
-          job.state = job.requestMayHaveSucceeded ? 'uncertain' : 'failed'
-          job.error = (error?.message ?? String(error)) + (job.requestMayHaveSucceeded ? '；请在 ComfyUI 检查任务，未自动重试' : '')
-        }
-        logger.error?.(`dsh-tavern-image: 提交${job.state === 'uncertain' ? '结果不确定' : '失败'} ${job.id.slice(0, 8)}：${job.error}`)
-      } finally {
-        job.submitting = false
-        comfyProgress.flushCompletion(job)
-      }
-      // 等本次提交结果写完再响应，避免重载或清理目录时最后一次写入仍在进行。
-      await persistJobs()
+      await trackJobWork(monitor.submitWorkflow({ job, workflow, compiled, referenceState, frozen: rawParams?.frozenComfy }))
       sweep()
       return publicJob(job)
     }
@@ -1624,26 +883,46 @@ function createRuntime(ctx, overrides, logger, deps) {
       }
     }
 
-    /**
-     * 删一张图：作业记录、缓存文件、计划里的引用，以及挂在对话里的那张（同进同退）。
-     * 玩家在对话里删图时 Tavern 通知过来（onMediaRemoved），那边已经删了，传 withMedia: false。
-     * 返回删掉的作业数（0 或 1）。
-     */
-    async function deleteJob(id, { withMedia = true } = {}) {
-      const job = jobs.get(id)
-      job?.controller?.abort()
-      if (withMedia && job?.gameId) await removeMountedPicture(deps.tavern, job).catch(error => logger.warn?.('dsh-tavern-image: 撤下对话里的图失败：' + (error?.message ?? error)))
-      if (job?.file && resolve(dirname(job.file)) === CARD_IMAGE_DIR) {
-        await deps.cardGallery.remove(id, undefined, { unregisteredFile: job.file })
-      } else if (job?.file) await rm(job.file, { force: true })
-      // 接住返回值：不存在的话就是 0，别报假成功
-      const existed = jobs.delete(id) ? 1 : 0
+    async function removeJobFile(job, { withMedia = true } = {}) {
+      job.controller?.abort()
+      if (withMedia && job.gameId) {
+        job.removingMedia = true
+        try { await removeMountedPicture(deps.tavern, job) }
+        catch (error) { logger.warn?.('dsh-tavern-image: 撤下对话里的图失败：' + (error?.message ?? error)) }
+        finally { delete job.removingMedia }
+      }
+      if (job.file && resolve(dirname(job.file)) === CARD_IMAGE_DIR) {
+        await deps.cardGallery.remove(job.id, undefined, { unregisteredFile: job.file })
+      } else if (job.file) await rm(job.file, { force: true })
+    }
+
+    // Persist one history and plan snapshot for all successfully removed files.
+    async function forgetJobs(removed) {
+      if (!removed.length) return
+      for (const job of removed) removeJob(job.id)
       try { await persistJobs({ required: true }) }
-      catch (error) { if (job) jobs.set(id, job); throw error }
-      if (job?.key && byKey.get(job.key) === id) byKey.delete(job.key)
-      await planStore.removeJob(id)
-      logger.info?.('dsh-tavern-image: 已删除历史图 ' + id.slice(0, 8))
-      return existed
+      catch (error) {
+        for (const job of removed) registerJob(job)
+        throw error
+      }
+      for (const job of removed) {
+        if (job.key && byKey.get(job.key) === job.id) byKey.delete(job.key)
+      }
+      await planStore.removeJobs(new Set(removed.map(job => job.id)))
+    }
+
+    // onMediaRemoved 已经撤下对话图片，调用时传 withMedia: false。
+    async function deleteJob(id, options) {
+      const job = jobs.get(id)
+      if (!job) {
+        await planStore.removeJobs(new Set([id]))
+        return 0
+      }
+      // The host may call onMediaRemoved synchronously during a gallery deletion.
+      if (options?.withMedia === false && job.removingMedia) return 0
+      await removeJobFile(job, options)
+      await forgetJobs([job])
+      return 1
     }
 
     function replacementConfigFor(source, requestedChannelId) {
@@ -1760,31 +1039,6 @@ function createRuntime(ctx, overrides, logger, deps) {
         throw error
       } finally { diag.end(redrawTrace) }
       return { jobId: fresh.id }
-    }
-
-    function cancelJob(id) {
-      const job = getJob(String(id || ''))
-      if (!job) return null
-      if (['done', 'failed', 'cancelled'].includes(job.state)) return publicJob(job)
-      if (job.backend !== 'comfyui' && job.state === 'pending' && job.requestStarted !== true) {
-        for (let i = imageQueue.length - 1; i >= 0; i--) if (imageQueue[i].job.id === job.id) imageQueue.splice(i, 1)
-        job.controller?.abort(new Error('用户取消排队中的图片'))
-        job.state = 'cancelled'
-        job.requestMayHaveSucceeded = false
-        job.error = '已取消；图片仍在本地排队中时没有提交到平台'
-        persistJobs()
-        return publicJob(job)
-      }
-      const requestStarted = job.requestStarted === true
-      job.controller?.abort(new Error('用户停止此图片的本地等待'))
-      job.state = 'cancelled'
-      job.cancelMayHaveContinued = requestStarted || job.backend === 'comfyui'
-      job.requestMayHaveSucceeded = job.cancelMayHaveContinued
-      job.error = job.cancelMayHaveContinued
-        ? (job.backend === 'comfyui' ? '本地已停止追踪；ComfyUI 中已提交的任务仍可能继续生成' : '本地已停止等待；平台请求可能已提交，仍可能继续生成并产生费用')
-        : '已取消'
-      persistJobs()
-      return publicJob(job)
     }
 
     // ---- 生图规划：agent 生图 ----
@@ -2123,26 +1377,6 @@ function createRuntime(ctx, overrides, logger, deps) {
       return { ok: true, raw, traits, size: ref.width + 'x' + ref.height }
     }
 
-    function sweep() {
-      if (jobs.size <= 200) return
-      // 两种来源各保留 200 条，避免任一来源的历史挤掉另一边仍要查看的结果。
-      for (const source of ['play', 'card']) {
-        const history = [...jobs.values()].filter(job => !(job.state === 'done' && job.byteLength) && jobSource(job) === source)
-        if (history.length <= 200) continue
-        const ordered = history.filter(job => !preserveJob(job))
-          .sort((a, b) => a.createdAt - b.createdAt)
-        for (const job of ordered.slice(0, history.length - 200)) {
-          jobs.delete(job.id)
-          if (job.key && byKey.get(job.key) === job.id) byKey.delete(job.key)
-        }
-      }
-    }
-
-    function jobSource(job) {
-      if (job.source === 'card' || job.source === 'play') return job.source
-      return String(job.id || '').startsWith('card-') || job.label === '卡片工作台' && String(job.key || '').startsWith('card-') ? 'card' : 'play'
-    }
-
     const outputFileFor = (job, config, mediaType) => jobSource(job) === 'card'
       ? join(CARD_IMAGE_DIR, `${job.id}.${cardImageExtension(mediaType)}`)
       : join(cacheRoot(config), `${job.id}.img`)
@@ -2354,14 +1588,25 @@ function createRuntime(ctx, overrides, logger, deps) {
 
     const STATE_DIRECT_CONFIG_KEYS = [
       'imageBackend', 'activeImageChannel', 'imageConcurrency', 'comfyUrl', 'defaultWorkflow', 'lockWorkflow',
-      'autoImageGen', 'imageGenCount', 'imageDisplayLayout', 'imageDisplayAlign', 'imageDisplayOffset',
-      'imageDisplayWrap', 'imageDisplayTextScale', 'imageDisplayCaption', 'imageDisplayActions', 'imageDisplayAgentNotes',
+      'autoImageGen', 'imageGenCount', 'imageDisplayAgentNotes',
       'imageStoryResolution', 'negativePromptEnabled', 'storyImageAgentEnabled', 'storyImageInBackground',
       'promptDefault', 'promptEntries', 'worldbookBookId', 'characterWorldbookBookId',
       'artistPosition', 'weightMode', 'negativeMode', 'overrideSteps', 'injectWeight', 'cacheDir',
     ]
 
-    async function consoleState() {
+    function displayConfig() {
+      return {
+        imageEnabled: config.imageEnabled !== false,
+        imageDisplayWidth: normalizeImageDisplayWidth(config.imageDisplayWidth),
+        imageDisplayPosition: config.imageDisplayPosition ?? 'inline', imageDisplayFollow: config.imageDisplayFollow ?? 'scroll',
+        imageDisplayLayout: config.imageDisplayLayout, imageDisplayAlign: config.imageDisplayAlign,
+        imageDisplayOffset: config.imageDisplayOffset, imageDisplayWrap: config.imageDisplayWrap,
+        imageDisplayTextScale: config.imageDisplayTextScale, imageDisplayCaption: config.imageDisplayCaption,
+        imageDisplayActions: config.imageDisplayActions,
+      }
+    }
+
+    async function consoleState({ panel = false } = {}) {
       const promptWorkflow = styleWorkflow()
       const promptConfig = promptConfigForTarget(config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
@@ -2370,9 +1615,9 @@ function createRuntime(ctx, overrides, logger, deps) {
       const library = definitions
       const sessionId = lastSessionId
       const [worldbook, card, diagnostics, background, pictures] = await Promise.all([
-        worldbooks.load(format).catch(() => null),
+        panel ? null : worldbooks.load(format).catch(() => null),
         cardContextRaw(sessionId),
-        diagnose().catch(error => ({ error: errText(error) })),
+        panel ? null : diagnose().catch(error => ({ error: errText(error) })),
         backgroundModel(sessionId),
         lentPictures(library),
       ])
@@ -2384,12 +1629,17 @@ function createRuntime(ctx, overrides, logger, deps) {
         imageProvider: effectiveConfiguredProvider(config), referenceSupported: referenceCapability(),
         configurationWarning: config.imageBackend === 'comfyui' && config.comfyMode === 'simple'
           ? '旧版 ComfyUI 简易模式已停用；原配置和数据已保留，请导入完整 ComfyUI API workflow 后再生成。' : '',
-        worldbook: worldbookList.map(({ index, comment, length, content, enabled, activation, keywords, backends, andKeywords }) => ({
-          index, comment, length, content, enabled, activation, keywords, backends, andKeywords,
-        })),
-        worldbookFormat: format, worldbookName: String(worldbook?.name ?? ''),
-        worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && e.content.trim()).length,
-        worldbookBooks: worldbook?.books ?? [], plannerContext: storyPlanner.lastContext,
+        worldbookFormat: format,
+        // The embedded editors load rule books and gallery entries from their own routes.
+        ...(!panel && {
+          worldbook: worldbookList.map(({ index, comment, length, content, enabled, activation, keywords, backends, andKeywords }) => ({
+            index, comment, length, content, enabled, activation, keywords, backends, andKeywords,
+          })),
+          worldbookName: String(worldbook?.name ?? ''),
+          worldbookEnabledCount: worldbookList.filter(e => e.enabled !== false && e.content.trim()).length,
+          worldbookBooks: worldbook?.books ?? [], plannerContext: storyPlanner.lastContext,
+          jobs: recentJobs().map(consoleJob), clientReports: recentClientReports(),
+        }),
         pluginDownloads: { ...PLUGIN_DOWNLOADS, local: `${BASE}/plugin-download` },
         config: {
           ...pick,
@@ -2397,22 +1647,20 @@ function createRuntime(ctx, overrides, logger, deps) {
           imageChannels: publicChannels(config.imageChannels),
           comfyAuthMode: String(config.comfyAuthMode ?? 'none'), comfyHasAuthToken: Boolean(config.comfyAuthToken),
           comfyAuthUser: String(config.comfyAuthUser ?? ''), comfyHasAuthPass: Boolean(config.comfyAuthPass),
-          smartImageSelection: config.smartImageSelection !== false, imageEnabled: config.imageEnabled !== false,
+          smartImageSelection: config.smartImageSelection !== false, ...displayConfig(),
           characterAutoUpdate: config.characterAutoUpdate === true,
           styleArtists: config.styleArtists ?? '', imageSize: config.imageSize ?? '竖图',
-          imageDisplayWidth: normalizeImageDisplayWidth(config.imageDisplayWidth),
-          imageDisplayPosition: config.imageDisplayPosition ?? 'inline', imageDisplayFollow: config.imageDisplayFollow ?? 'scroll',
           storyImageTargetOverride: config.storyImageTargetOverride === true,
           stylePresets: Array.isArray(config.stylePresets) ? config.stylePresets : [],
           activePreset: String(config.activePreset ?? ''), styleNegative: String(config.styleNegative ?? ''),
-          promptPresets: normalizePromptPresets(config.promptPresets),
+          promptPresets: config.promptPresets,
           promptPresetLibrary: BUILTIN_PROMPT_PRESETS.filter(item => item === STRUCTURED_PROMPT_TEMPLATE || item === STORY_AGENT_PROMPT_PRESET || GALGAME_STYLE_PRESETS.includes(item) || item.id === config.activePromptPreset).concat(listRegisteredPromptPresets()),
           promptDefaultSections: STRUCTURED_PROMPT_SECTIONS, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true,
           storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
           storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
           promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE, storyAgentTemplateId: STORY_AGENT_PROMPT_PRESET.id,
-          promptRevision: promptRevision(), promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
+          promptRevision: promptRevision(config), promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
           promptModuleTypes: listTemplateModules(), promptEntryLimit: PROMPT_ENTRY_LIMIT, promptPresetLimit: MAX_PROMPT_PRESETS,
           designPromptMode: DESIGN_PROMPT_MODES.includes(config.designPromptMode) ? config.designPromptMode : 'auto',
           closestMountTolerance: config.closestMountTolerance === true,
@@ -2431,7 +1679,7 @@ function createRuntime(ctx, overrides, logger, deps) {
           jpegBackground: String(config.jpegBackground ?? '#ffffff'),
           artistSets: Array.isArray(config.artistSets) ? config.artistSets : [], activeArtistSet: String(config.activeArtistSet ?? ''),
           traitMode: config.traitMode ?? 'auto',
-          diag: diagnostics, indexTap: deps.indexTap ?? null,
+          ...(!panel && { diag: diagnostics, indexTap: deps.indexTap ?? null }),
           tavernBridge: deps.bridge ? { installed: true, exports: Object.keys(deps.bridge) } : { installed: false },
           imageIntegration: describeImageIntegration(deps.imageIntegration, config),
           tavernApi: deps.tavern ? { apiVersion: deps.tavern.apiVersion, hasAttach: typeof deps.tavern.attach === 'function', hasPromptSection: typeof deps.tavern.promptSection === 'function', hasGetTurn: typeof deps.tavern.getTurn === 'function', hasOnTurnSettled: typeof deps.tavern.onTurnSettled === 'function', hasTurnData: typeof deps.tavern.readTurnData === 'function' } : null,
@@ -2439,9 +1687,11 @@ function createRuntime(ctx, overrides, logger, deps) {
           wardrobeHints: config.wardrobeHints === true, wardrobeHintsAvailable: typeof deps.tavern?.turnSection === 'function',
           visionProvider: config.visionProvider ?? '', plannerEffort: String(config.plannerEffort ?? ''),
           visionEffort: String(config.visionEffort ?? ''), visionModel: config.visionModel ?? '',
-          llmDiag: safeGlobal(() => globalThis.__rphubLastLlmCall ?? null, null),
-          llmDiagList: safeGlobal(() => (globalThis.__rphubLlmCalls ?? []).slice(-60), []),
-          visionDiag: safeGlobal(() => globalThis.__rphubLastVision ?? null, null),
+          ...(!panel && {
+            llmDiag: safeGlobal(() => globalThis.__rphubLastLlmCall ?? null, null),
+            llmDiagList: safeGlobal(() => (globalThis.__rphubLlmCalls ?? []).slice(-60), []),
+            visionDiag: safeGlobal(() => globalThis.__rphubLastVision ?? null, null),
+          }),
           plannerModel: config.plannerModel ?? '', plannerCount: config.plannerCount ?? 3,
           plannerStrategy: normalizeDrawStrategy(config.plannerStrategy), plannerStrategies: drawStrategyOptions,
           plannerTemperature: config.plannerTemperature ?? 1, plannerExtra: config.plannerExtra ?? '',
@@ -2460,8 +1710,7 @@ function createRuntime(ctx, overrides, logger, deps) {
         definitions: currentFigurePictures(library),
         figurePictures: figurePicturesByCharacter(library, pictures),
         outfits: library.outfits ?? [], kinds: DEFINITION_KINDS,
-        jobs: [...jobs.values()].sort((a, b) => b.createdAt - a.createdAt).slice(0, 60).map(consoleJob),
-        tasks: publicTasks(), clientReports: recentClientReports(),
+        tasks: publicTasks(),
       }
     }
 
@@ -2477,7 +1726,9 @@ function createRuntime(ctx, overrides, logger, deps) {
       files, config, deps, logger, getDefinitions, definitionStore, loadDefinitions, getSessionId: () => lastSessionId,
       resolvePlannerLlm, designBookRules, lastTurn, currentCard, cardContextRaw, consoleState,
     })
-    const { history, ...galleryRoutes } = createGalleryRoutes({ jobs, jobSource, consoleJob, galleryWrites, persistJobs, deleteJob })
+    const { history, ...galleryRoutes } = createGalleryRoutes({
+      jobs, jobSource, recentJobs, consoleJob, galleryWrites, persistJobs, deleteJob, removeJobFile, forgetJobs,
+    })
     const referenceRoutes = createReferenceRoutes({
       config, getDefinitions, referenceStore, referenceWrites, putReferenceImage, storeLentPicture,
       jobs, jobsFile: JOBS_STORE, readJson, readBody,
@@ -2671,6 +1922,9 @@ function createRuntime(ctx, overrides, logger, deps) {
           ok({ books: await worldbooks.libraryBooks(purpose) })
         })
         if (action === 'state') {
+          const view = _url.searchParams.get('view')
+          if (view === 'display') return ok({ config: displayConfig() })
+          if (view === 'panel') return sendJson(response, 200, await consoleState({ panel: true }))
           const [state, comfy] = await Promise.all([consoleState(), config.imageBackend === 'comfyui' ? comfyHealth() : null])
           return sendJson(response, 200, { ...state, comfy })
         }
@@ -2743,86 +1997,15 @@ function createRuntime(ctx, overrides, logger, deps) {
 
       if (action === 'config') {
         const patch = body?.config ?? body ?? {}
-        const selections = {}
-        try {
-          for (const [key, purpose] of [['worldbookBookId', 'image'], ['characterWorldbookBookId', 'character']]) {
-            if (!Object.hasOwn(patch, key)) continue
-            if (patch[key] !== '') await worldbooks.readSelected(patch[key], purpose)
-            selections[key] = patch[key]
-          }
-        } catch (error) { return fail(400, error) }
-        if (patch.promptRevision && patch.promptRevision !== promptRevision()) {
-          return fail(409, '模板或词条库已在别处更新，本地草稿已保留，请重新载入后再保存。', { code: 'REVISION_CONFLICT' })
+        try { await updateConfig(config, patch, worldbooks, workflows) }
+        catch (error) {
+          if (error.code === 'REVISION_CONFLICT') return fail(409, error, { code: error.code })
+          return fail(400, error)
         }
-        try { Object.assign(config, channelConfigPatch(config, patch)) } catch (error) { return fail(400, error) }
-        if (patch.generationMode !== undefined) {
-          if (!GENERATION_MODES.includes(patch.generationMode)) return fail(400, '生图模式无效')
-          config.generationMode = patch.generationMode
-        }
-        if (patch.imageConcurrency !== undefined) config.imageConcurrency = normalizeImageConcurrency(patch.imageConcurrency)
-        for (const key of ['comfyUrl', 'defaultWorkflow', 'artistPosition', 'weightMode', 'negativeMode', 'styleArtists', 'imageSize', 'plannerProvider', 'plannerModel', 'plannerExtra', 'plannerEffort', 'comfyAuthMode', 'comfyAuthUser']) {
-          if (typeof patch[key] === 'string') config[key] = key === 'comfyUrl' ? patch[key].replace(/\/+$/, '') : patch[key]
-        }
-        for (const [key, max] of [['characterDesignRequirements', 4000], ['outfitDesignRequirements', 4000], ['promptManualPositive', 4000], ['promptManualNegative', 4000], ['activePromptPreset', 80], ['activeArtistSet', 60], ['activePreset', 60], ['styleNegative', 2000]]) {
-          if (typeof patch[key] === 'string') config[key] = patch[key].slice(0, max)
-        }
-        if (typeof patch.imageDisplayAgentNotes === 'string') config.imageDisplayAgentNotes = patch.imageDisplayAgentNotes.trim().slice(0, 2000)
-        if (patch.comfyMode === 'workflow' || (typeof patch.defaultWorkflow === 'string' && patch.defaultWorkflow && workflows.some(item => item.id === patch.defaultWorkflow && !item.error))) config.comfyMode = 'workflow'
-        for (const [key, allowed] of [
-          ['imageDisplayPosition', ['inline', 'left', 'right', 'floating']], ['imageDisplayFollow', ['scroll', 'pointer', 'off']],
-          ['imageDisplayLayout', ['manual', 'agent']], ['imageDisplayAlign', ['left', 'center', 'right', 'custom']],
-          ['promptSystem', ['workbench', 'worldbook']], ['promptMode', PROMPT_MODE_VALUES],
-          ['worldbookEditorFormat', PROMPT_FORMATS], ['designPromptMode', DESIGN_PROMPT_MODES],
-        ]) if (allowed.includes(patch[key])) config[key] = patch[key]
-        for (const key of ['imageDisplayWrap', 'imageDisplayCaption', 'imageDisplayActions', 'negativePromptEnabled', 'storyImageTargetOverride', 'randomPromptTemplates', 'lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance', 'allowChinesePrompt']) {
-          if (typeof patch[key] === 'boolean') config[key] = patch[key]
-        }
-        if (patch.imageDisplayWidth !== undefined) config.imageDisplayWidth = normalizeImageDisplayWidth(patch.imageDisplayWidth)
-        if (typeof patch.imageDisplayOffset === 'number') config.imageDisplayOffset = normalizeInlineImageOffset(patch.imageDisplayOffset)
-        if (patch.imageDisplayTextScale !== undefined) config.imageDisplayTextScale = normalizeWrapTextScale(patch.imageDisplayTextScale)
-        if (typeof patch.imageStoryResolution === 'string') config.imageStoryResolution = normalizeStoryResolution(patch.imageStoryResolution)
-        if (typeof patch.comfyAuthToken === 'string' && patch.comfyAuthToken !== '') config.comfyAuthToken = patch.comfyAuthToken
-        if (typeof patch.comfyAuthPass === 'string' && patch.comfyAuthPass !== '') config.comfyAuthPass = patch.comfyAuthPass
-        if (patch.clearComfyAuthToken === true) config.comfyAuthToken = ''
-        if (patch.clearComfyAuthPass === true) config.comfyAuthPass = ''
-        if (Array.isArray(patch.randomTemplateIds)) config.randomTemplateIds = patch.randomTemplateIds.filter(id => typeof id === 'string').slice(0, 200)
-        if (typeof patch.plannerEnabled !== 'boolean' && typeof patch.autoImageGen === 'boolean') config.plannerEnabled = patch.autoImageGen
-        config.autoImageGen = config.plannerEnabled !== false
-        Object.assign(config, selections)
-        if (Array.isArray(patch.promptEntries)) config.promptEntries = normalizePromptEntries(patch.promptEntries)
-        if (Array.isArray(patch.promptPresets)) config.promptPresets = normalizePromptPresets(patch.promptPresets)
-        if (Object.hasOwn(patch, 'promptDefault')) { const tpl = normalizeDefaultPromptTemplate(patch.promptDefault); if (tpl !== undefined) config.promptDefault = tpl }
-        config.activePromptPreset = validPromptPresetId(config)
-        if (patch.jpegQuality !== undefined) config.jpegQuality = Math.max(50, Math.min(100, Math.round(Number(patch.jpegQuality) || 88)))
-        if (typeof patch.jpegBackground === 'string') config.jpegBackground = normalizeHexColor(patch.jpegBackground)
-        if (Array.isArray(patch.artistSets)) {
-          config.artistSets = patch.artistSets.filter(x => x && typeof x === 'object').slice(0, 60).map((x, i) => ({
-            id: String(x.id ?? ('set' + i)), name: String(x.name ?? ('画师串 ' + (i + 1))).slice(0, 60),
-            text: String(x.text ?? '').slice(0, 4000), position: x.position === 'suffix' ? 'suffix' : 'prefix', enabled: x.enabled !== false,
-          }))
-        }
-        if (Array.isArray(patch.styleArtists)) config.styleArtists = String(patch.styleArtists[0] ?? '')
-        if (patch.plannerCount !== undefined) config.plannerCount = normalizePlannerImageCount(patch.plannerCount)
-        if (Object.hasOwn(drawStrategies, patch.plannerStrategy)) config.plannerStrategy = patch.plannerStrategy
-        if (patch.plannerTemperature !== undefined) config.plannerTemperature = plannerTemperatureOf(patch.plannerTemperature)
-        if (Array.isArray(patch.plannerEntries)) config.plannerEntries = patch.plannerEntries.map(Number)
-        if (Array.isArray(patch.stylePresets)) {
-          config.stylePresets = patch.stylePresets.filter(x => x && typeof x === 'object').slice(0, 60).map((x, i) => ({
-            id: String(x.id ?? ('preset' + i)), name: String(x.name ?? ('画风 ' + (i + 1))).slice(0, 60),
-            artist: String(x.artist ?? '').slice(0, 4000), negative: String(x.negative ?? '').slice(0, 2000),
-            position: x.position === 'suffix' ? 'suffix' : 'prefix', enabled: x.enabled !== false,
-            params: normalizePresetParams(x.params),
-            samples: (Array.isArray(x.samples) ? x.samples : []).map(normalizeReferenceImage).filter(Boolean).slice(0, 8)
-              .map(({ id, mediaType, name, byteLength }) => ({ id, mediaType, name, byteLength })),
-          }))
-        }
-        if (patch.imageGenCount !== undefined) config.imageGenCount = Math.max(1, Math.min(6, Number(patch.imageGenCount) || 2))
-        if (patch.injectWeight !== undefined) config.injectWeight = Number(patch.injectWeight) || 0
-        if (patch.sizes && typeof patch.sizes === 'object') config.sizes = patch.sizes
-        await saveConfig(config)
         deps.bridge?.syncBackgroundTask()
         if (patch.imageConcurrency !== undefined) drainImages()
-        return ok({ state: await consoleState() })
+        if (body?.view === 'display') return ok({ state: { config: displayConfig() } })
+        return ok({ state: await consoleState({ panel: body?.view === 'panel' }) })
       }
 
       if (action === 'reload') {
@@ -2954,7 +2137,7 @@ function createRuntime(ctx, overrides, logger, deps) {
     }
 
     return {
-      consoleHtml, consoleState, handleConsole, readBody, sendImage,
+      historyReady, consoleHtml, consoleState, handleConsole, readBody, sendImage,
       startJob, startReplacement, revisePrompt, cancelJob, refresh, getJob: id => (id ? getJob(id) : null), findJob, publicJob, deleteJob,
       planMessage, wardrobePrompt,
       templateMarkerPrompt: () => {
@@ -3105,71 +2288,6 @@ async function writeFileAtomic(path, data, options) {
 
 function cacheRoot(config) { return join(ROOT, String(config.cacheDir || DEFAULTS.cacheDir)) }
 
-/** 按配置生成 ComfyUI 的鉴权头。 */
-function comfyHeaders(config) {
-  const mode = String(config?.comfyAuthMode ?? 'none')
-  if (mode === 'bearer' && config?.comfyAuthToken) return { authorization: 'Bearer ' + String(config.comfyAuthToken) }
-  if (mode === 'basic' && config?.comfyAuthUser) {
-    const raw = String(config.comfyAuthUser) + ':' + String(config.comfyAuthPass ?? '')
-    return { authorization: 'Basic ' + Buffer.from(raw, 'utf8').toString('base64') }
-  }
-  return {}
-}
-
-const PRESET_SAMPLERS = new Set(['k_euler_ancestral', 'k_euler', 'k_dpmpp_2m', 'k_dpmpp_2s_ancestral', 'k_dpmpp_sde', 'k_dpmpp_2m_sde', 'ddim_v3', 'k_lms', 'k_heun', 'k_dpm_2', 'k_dpm_2_ancestral'])
-const PRESET_NOISE_SCHEDULES = new Set(['native', 'karras', 'exponential', 'polyexponential'])
-
-/** 画风预设自带的生成参数：只保留认识的键并夹到合法范围；没写的键表示跟随渠道。 */
-function normalizePresetParams(raw) {
-  if (!raw || typeof raw !== 'object') return {}
-  const out = {}
-  const number = (key, min, max, integer) => {
-    const source = raw[key]
-    if (source === undefined || source === null || source === '') return
-    const value = Number(source)
-    if (!Number.isFinite(value)) return
-    out[key] = Math.max(min, Math.min(max, integer ? Math.round(value) : value))
-  }
-  number('steps', 1, 100, true)
-  number('cfg', 0, 30)
-  number('cfgRescale', 0, 1)
-  number('uncondScale', 0, 10)
-  number('skipCfgAboveSigma', 0, 1000)
-  number('ucPreset', 0, 4, true)
-  if (typeof raw.sampler === 'string' && PRESET_SAMPLERS.has(raw.sampler)) out.sampler = raw.sampler
-  if (typeof raw.noiseSchedule === 'string' && PRESET_NOISE_SCHEDULES.has(raw.noiseSchedule)) out.noiseSchedule = raw.noiseSchedule
-  if (typeof raw.qualityToggle === 'boolean') out.qualityToggle = raw.qualityToggle
-  if (typeof raw.varietyBoost === 'boolean') out.varietyBoost = raw.varietyBoost
-  return out
-}
-
-/** 当前选中的画风预设里存的生成参数（没选或没设就是空对象）。 */
-function activePresetParams(config) {
-  const id = String(config?.activePreset ?? config?.activeArtistSet ?? '')
-  if (!id) return {}
-  const presets = Array.isArray(config?.stylePresets) ? config.stylePresets : []
-  const preset = presets.find(item => item && String(item.id) === id && item.enabled !== false)
-  const params = preset?.params
-  return params && typeof params === 'object' ? params : {}
-}
-
-/**
- * tavern.imageProvider：Tavern 的素材包（立绘、头像、背景）用当前「在线服务」渠道出图。
- * 不套画风预设与画师串：素材提示词由 Tavern 写好，参考图按顺序原样交给渠道。
- */
-/** 生图渠道 + 当前画风预设的参数覆盖；预设没写的键保持渠道原值。 */
-function channelWithPresetParams(config) {
-  const channel = activeChannel(config)
-  if (!channel) return channel
-  const params = activePresetParams(config)
-  if (effectiveImageProvider(channel) !== 'novelai' || !Object.keys(params).length) return channel
-  const options = { ...channel.options, ...params }
-  // 渠道选「不传」表示站点不接受这个字段，画风预设不能恢复它。
-  if (channel.options?.varietyBoost === 'omit') options.varietyBoost = 'omit'
-  channel.options = options
-  return channel
-}
-
 /** 配置里像密钥的字符串（key/token/secret…），诊断日志写盘前会把它们替换掉。 */
 function collectSecretValues(value, out = [], depth = 0) {
   if (depth > 8 || !value || typeof value !== 'object') return out
@@ -3178,86 +2296,6 @@ function collectSecretValues(value, out = [], depth = 0) {
     else if (item && typeof item === 'object') collectSecretValues(item, out, depth + 1)
   }
   return out
-}
-
-async function loadConfig(overrides) {
-  const file = await readJson(CONFIG_PATH, {})
-  const config = { ...DEFAULTS, ...file, ...(overrides ?? {}) }
-  for (const key of ['imageEnabled', 'characterAutoUpdate', 'storyImageAgentEnabled', 'storyImageInBackground', 'allowChinesePrompt', 'jpegOutput', 'imageDisplayWrap', 'imageDisplayCaption']) {
-    config[key] = config[key] === true
-  }
-  config.autoImageGen = config.plannerEnabled !== false
-  config.smartImageSelection = false
-  config.traitMode = 'auto'
-  if (!Object.hasOwn(file, 'promptSystem') && !Object.hasOwn(overrides ?? {}, 'promptSystem') && Object.keys(file).length) config.promptSystem = 'worldbook'
-  if (!['workbench', 'worldbook'].includes(config.promptSystem)) config.promptSystem = 'worldbook'
-  config.comfyUrl = String(config.comfyUrl || DEFAULTS.comfyUrl).replace(/\/+$/, '')
-  if (!GENERATION_MODES.includes(config.generationMode)) config.generationMode = 'text'
-  const savedPresets = Array.isArray(config.promptPresets) ? config.promptPresets.filter(item => item && typeof item === 'object').slice(0, MAX_PROMPT_PRESETS) : []
-  const savedActiveIndex = config.activePromptPreset ? savedPresets.findIndex(preset => preset.id === config.activePromptPreset) : -1
-  config.promptPresets = normalizePromptPresets(savedPresets)
-  if (savedActiveIndex >= 0) config.activePromptPreset = config.promptPresets[savedActiveIndex].id
-  if (config.promptDefault === undefined) {
-    const format = PROMPT_MODE_VALUES.includes(config.promptMode) ? config.promptMode : 'auto'
-    config.promptDefault = { ...DEFAULT_MODULAR_TEMPLATE, structure: { ...DEFAULT_MODULAR_TEMPLATE.structure, format,
-      blocks: DEFAULT_MODULAR_TEMPLATE.structure.blocks.map(block => block.kind === 'output' ? { ...block, format } : block) } }
-  }
-  config.promptDefault = normalizeDefaultPromptTemplate(config.promptDefault)
-  config.promptEntries = normalizePromptEntries(config.promptEntries)
-  if (!PROMPT_MODE_VALUES.includes(config.promptMode)) config.promptMode = 'auto'
-  if (!PROMPT_FORMATS.includes(config.worldbookEditorFormat)) config.worldbookEditorFormat = ''
-  for (const [key, group] of [['worldbookBookId', 'main'], ['characterWorldbookBookId', 'outfits']]) {
-    const value = config[key]
-    const legacy = builtInWorldbook(value)
-    if (key === 'worldbookBookId' && legacy?.group === 'outfits') config.worldbookEditorFormat = legacy.format
-    if (!isCustomWorldbookId(value) && legacy?.group !== group) config[key] = ''
-  }
-  if (!DESIGN_PROMPT_MODES.includes(config.designPromptMode)) config.designPromptMode = 'auto'
-  for (const key of ['characterDesignRequirements', 'outfitDesignRequirements', 'promptManualPositive', 'promptManualNegative']) config[key] = String(config[key] ?? '').slice(0, 4000)
-  config.activePromptPreset = validPromptPresetId(config, String(config.activePromptPreset ?? '').slice(0, 80))
-  config.jpegQuality = Math.max(50, Math.min(100, Math.round(Number(config.jpegQuality) || 88)))
-  config.jpegBackground = normalizeHexColor(config.jpegBackground)
-  config.injectWeight = Number(config.injectWeight) || 0
-  config.imageGenCount = Math.max(1, Math.min(6, Number(config.imageGenCount) || 2))
-  Object.assign(config, migrateLegacyImageConfig(config))
-  config.imageConcurrency = normalizeImageConcurrency(config.imageConcurrency)
-  config.plannerCount = normalizePlannerImageCount(config.plannerCount)
-  config.imageDisplayWidth = normalizeImageDisplayWidth(config.imageDisplayWidth)
-  config.imageDisplayLayout = config.imageDisplayLayout === 'agent' ? 'agent' : 'manual'
-  config.imageDisplayAlign = ['left', 'right', 'custom'].includes(config.imageDisplayAlign) ? config.imageDisplayAlign : 'center'
-  config.imageDisplayOffset = normalizeInlineImageOffset(config.imageDisplayOffset)
-  config.imageDisplayTextScale = normalizeWrapTextScale(config.imageDisplayTextScale)
-  config.imageDisplayActions = config.imageDisplayActions !== false
-  config.imageDisplayAgentNotes = String(config.imageDisplayAgentNotes ?? '').trim().slice(0, 2000)
-  config.imageStoryResolution = normalizeStoryResolution(config.imageStoryResolution)
-  config.negativePromptEnabled = config.negativePromptEnabled !== false
-  config.credentialRefs = Array.isArray(config.credentialRefs) ? config.credentialRefs.filter(item => typeof item === 'string') : []
-  await credentialStore.load(config)
-  return config
-}
-
-async function saveConfig(config) {
-  const out = {}
-  for (const key of Object.keys(DEFAULTS)) out[key] = config[key]
-  // Keep retired simple-mode data opaque and recoverable until the user edits it manually.
-  if (config.comfyMode === 'simple' || config.comfyMode === 'workflow') out.comfyMode = config.comfyMode
-  if (config.comfySimple !== undefined) out.comfySimple = structuredClone(config.comfySimple)
-  out.workflows = (config.workflows ?? []).map(item => {
-    const copy = { ...item }
-    delete copy.discovered
-    delete copy.error
-    delete copy.summary
-    return copy
-  })
-  const write = configWriteQueue.catch(() => {}).then(async () => {
-    // A previously installed version may have written settings this version
-    // does not expose. Preserve those fields without accepting them from UI requests.
-    const next = { ...await readJson(CONFIG_PATH, {}), ...out }
-    await credentialStore.persist(config, next)
-    await writeJsonAtomic(CONFIG_PATH, next)
-  })
-  configWriteQueue = write.catch(() => {})
-  await write
 }
 
 async function loadDefinitions() {
