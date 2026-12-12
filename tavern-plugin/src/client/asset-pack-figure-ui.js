@@ -1330,6 +1330,9 @@ function FigureDetail({binding,pack,figure,commitFigure,assignFigureVoice,commit
         settei:{upload:importSettei,remove:removeFigureImage?(figureId,outfitKey)=>removeFigureImage(figureId,outfitKey,null,'settei'):null},
         onPick:id=>{if(kind!=='sprite'&&kind!=='avatar')setKindChoice('sprite');setFace(id);},
         uploadSprite:importFigureImage&&outfit?id=>dynamicSprite(id)?askReplace(rows.find(row=>row.id===id),'upload'):pickTile({k:'sprite',id,replace:!!ownStill(id)}):null,
+        // 头像 of one 差分: framed from its own 立绘 (设为头像) or from a local picture (上传头像); both open ImageFramer square.
+        cropAvatar:importFigureImage&&outfit?id=>{const r=rows.find(x=>x.id===id);if(r)frameStill(r,'avatar');}:null,
+        uploadAvatar:importFigureImage&&outfit?id=>pickTile({k:'avatar',id}):null,
         setFallback:figureActions?.setFallback||null})):h(React.Fragment,null,
       // r5: the basic fields get their own small heading, in the 服装 / 差分 heading's style.
       h('section',{className:'ap-fe-section is-basic','aria-label':(globalThis.__dshTavernT?.("assetPackFigureUi.870aec6a") ?? "基础设定")},
