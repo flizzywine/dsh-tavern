@@ -263,18 +263,6 @@ let openImageOverlay = null
           reportHost('seat-failed', { seat: 'toast', error: String(error?.message ?? error) })
         }
 
-        // 右键菜单
-        try {
-          ctx.slots?.inject?.('shell.overlay', () => ctx.slots.register({
-            name: 'shell.overlay',
-            id: 'dsh-tavern-image-contextmenu',
-            order: 100,
-          }, ContextMenu))
-          reportHost('seat-registered', { seat: 'shell.overlay.contextmenu' })
-        } catch (error) {
-          reportHost('seat-failed', { seat: 'design', error: String(error?.message ?? error) })
-        }
-
         // 助手消息下方的动作（和 Tavern 的分叉、场景生图同一排）
         try {
           const ok = ctx.slots?.inject?.('conversation.chat.assistant-actions', () => ctx.slots.register({

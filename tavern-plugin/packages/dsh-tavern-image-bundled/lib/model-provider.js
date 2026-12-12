@@ -4,7 +4,7 @@ import { normalizePromptUsage } from './prompt-structure.js'
 import { activeChannel } from './image-channels.js'
 import { imageReferenceLimit, imageTransparency } from './image-provider-capabilities.js'
 import { normalizeStoryResolution } from './job-limits.js'
-import { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
+import { composePluginImagePromptAsync } from './prompt-assembly.js'
 import { effectivePromptPreset, listPromptPresets, promptConfigForTarget, registerPromptPreset, withPromptPreset } from './prompt-presets.js'
 export { composePluginImagePrompt, composePluginImagePromptAsync } from './prompt-assembly.js'
 

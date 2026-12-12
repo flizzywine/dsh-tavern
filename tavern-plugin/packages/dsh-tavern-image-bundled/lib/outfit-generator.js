@@ -27,12 +27,6 @@ function textOf(value) {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-function listOf(value) {
-  if (!value) return []
-  if (Array.isArray(value)) return value.map(textOf).filter(Boolean)
-  return String(value).split(/[,，、|]/).map(s => s.trim()).filter(Boolean)
-}
-
 /**
  * 组装生成服装的系统提示与用户输入。
  *

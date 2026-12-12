@@ -151,6 +151,20 @@ test('a repeated outfit alias does not hide a conflicting outfit mention', () =>
   assert.throws(() => resolve('林月穿着红袍，青色制服。'), code('REFERENCE_ID_AMBIGUOUS'))
 })
 
+test('outfit lookup checks only the selected wardrobe and shared copies stay independent', () => {
+  const defs = definitions()
+  const subjects = ['alice', 'bob'].map(characterId => ({ characterId, outfitId: 'shared-robe' }))
+  defs.characters[0].outfits.push({ id: 'shared-robe', name: 'Private robe' })
+  assert.throws(() => resolveImageReferences({ definitions: defs, subjects }), code('REFERENCE_ID_AMBIGUOUS'))
+  assert.equal(resolveImageReferences({ definitions: defs, subjects: [subjects[1]] }).subjects[0].outfitId, 'shared-robe')
+  defs.characters[0].outfits.at(-1).enabled = false
+  const scoped = referenceScopedDefinitions(defs, [], { subjects })
+  scoped.characters[0].outfits[0].referenceImage.name = 'edited.png'
+  assert.equal(scoped.characters[1].outfits[0].referenceImage.name, '角色.png')
+  assert.equal(scoped.outfits[0].referenceImage.name, '角色.png')
+  assert.equal(defs.outfits[0].referenceImage.name, '角色.png')
+})
+
 test('text-only shared costumes expose descriptions to planning and map body/back fields into actual compilation', async () => {
   const { compileChannelJob, expandRosterCalls } = await import('../tavern-plugin/packages/dsh-tavern-image-bundled/lib/index.js')
   const defs = definitions()

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { imagePluginFixture, IMAGE_PNG, imageJson } from './fixtures/image-plugin-runtime.mjs'
 import { numberParagraphs } from '../tavern-plugin/lib/domain/stage-paragraphs.js'
+import { createPlannerStream } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner-stream.js'
+import { parseImagePlan, parsePlannerDecision } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/planner.js'
 
 const png = IMAGE_PNG.toString('base64')
 const imageResponse = () => new Response(IMAGE_PNG, { headers: { 'content-type': 'image/png' } })
@@ -40,6 +42,26 @@ function legacyImage(anchor = paragraphs[1].text) {
     + '<character_1><prompt>violet scarf, offering lantern</prompt><centers>0.250,0.5</centers><uc>extra hands</uc></character_1>'
     + '</prompts><negative>test watermark</negative></image>'
 }
+
+test('smart streaming handles split tags, emits only newly closed shots and stops on a conflicting decision', () => {
+  const stream = createPlannerStream({ smart: true, characterUpdates: true })
+  const header = '<character_updates>[]</character_updates><decision>draw</decision><reason>车站</reason>'
+  const first = '<image><prompts>lamp</prompts></image>'
+  const second = '<image><prompts>train</prompts></image>'
+  const emitted = []
+  for (const char of header + first + second.slice(0, -1)) {
+    if (stream.append(char)) emitted.push(...parseImagePlan(stream.takeImages()))
+  }
+  assert.deepEqual(emitted.map(item => item.prompts), ['lamp'])
+  assert.equal(stream.append('>'), true)
+  assert.deepEqual(parseImagePlan(stream.takeImages()).map(item => item.prompts), ['train'])
+  assert.equal(stream.validate(stream.text, parsePlannerDecision(stream.text), parseImagePlan(stream.text)), null)
+  assert.equal(stream.canDraw, true)
+  stream.append('<deci')
+  stream.append('sion>skip</decision>' + first)
+  assert.equal(stream.canDraw, false)
+  assert.equal(stream.takeImages(), '')
+})
 
 // The six ComfyUI rounds each wait for the plugin's fixed 3 s job poll, so the whole
 // test takes ~35 s on its own: longer than the workflow's --test-timeout=30000.

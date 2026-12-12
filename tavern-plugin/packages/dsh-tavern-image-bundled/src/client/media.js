@@ -332,29 +332,6 @@
         boxShadow: '0 12px 40px rgba(0,0,0,.55)', border: '1px solid rgba(255,255,255,.22)', pointerEvents: 'none', maxWidth: '80vw', textAlign: 'center' } }, (ok ? '✅ ' : '❌ ') + msg.text)
     }
 
-    let openContextMenu = null
-    function ContextMenu() {
-      const [menu, setMenu] = React.useState(null)
-      openContextMenu = setMenu
-      React.useEffect(() => {
-        if (!menu) return undefined
-        const close = () => setMenu(null), onKey = e => { if (e.key === 'Escape') close() }
-        window.addEventListener('mousedown', close); window.addEventListener('keydown', onKey)
-        return () => { window.removeEventListener('mousedown', close); window.removeEventListener('keydown', onKey) }
-      }, [menu])
-      if (!menu) return null
-      const items = Array.isArray(menu.items) ? menu.items : [], w = 176
-      const left = Math.min(menu.x, Math.max(8, (window.innerWidth || 1200) - w - 8))
-      const top = Math.min(menu.y, Math.max(8, (window.innerHeight || 800) - items.length * 36 - 16))
-      return h('div', { style: { position: 'fixed', left: left + 'px', top: top + 'px', width: w + 'px', zIndex: 2147483005, padding: '6px', borderRadius: '10px',
-        background: '#1d222b', border: '1px solid rgba(150,170,200,.3)', boxShadow: '0 12px 36px rgba(0,0,0,.6)', fontSize: '13px' }, onMouseDown: e => e.stopPropagation() },
-        items.map((item, i) => h('div', { key: i, onClick: () => { setMenu(null); try { item.onClick?.() } catch {} },
-          style: { padding: '8px 10px', borderRadius: '7px', cursor: 'pointer', color: item.danger ? '#f2686b' : '#dbe3ee', display: 'flex', alignItems: 'center', gap: '8px' },
-          onMouseEnter: e => { e.currentTarget.style.background = 'rgba(255,255,255,.08)' },
-          onMouseLeave: e => { e.currentTarget.style.background = 'transparent' } },
-          h('span', null, item.icon || ''), h('span', null, item.label || ''))))
-    }
-
     let openCardPicker = null
     let onCardPick = null
     function CardPicker() {

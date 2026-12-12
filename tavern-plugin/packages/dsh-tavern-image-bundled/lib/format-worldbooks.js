@@ -496,14 +496,30 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     try { return await operation }
     finally { if (writes.get(file) === operation) writes.delete(file) }
   }
-  async function listBooks(mode) {
+  async function readBookSet(mode) {
     assertMode(mode)
-    return Promise.all(FORMAT_WORLDBOOK_GROUPS.map(async key => {
-      const book = await readBook(mode, key)
+    const pairs = await Promise.all(FORMAT_WORLDBOOK_GROUPS.map(async key => [key, await readBook(mode, key)]))
+    return Object.fromEntries(pairs)
+  }
+  function describeBooks(mode, documents) {
+    return FORMAT_WORLDBOOK_GROUPS.map(key => {
+      const book = documents[key]
       const entries = book.entries.map((entry, index) => ({ ...entry, index, length: entry.content.length }))
       return { format: mode, key, file: 'format-worldbooks/' + mode + '/' + BOOKS[key].file, label: BOOKS[key].label,
         name: book.name, count: entries.length, enabled: entries.filter(entry => entry.enabled !== false).length, entries }
-    }))
+    })
+  }
+  async function listBooks(mode) {
+    return describeBooks(mode, await readBookSet(mode))
+  }
+  async function readWithIndex(mode, key) {
+    if (!key) {
+      const worldbook = await readFormat(mode)
+      return { worldbook, books: worldbook.books }
+    }
+    assertGroup(key)
+    const documents = await readBookSet(mode)
+    return { worldbook: documents[key], books: describeBooks(mode, documents) }
   }
   async function readFormat(mode) {
     const books = await listBooks(mode)
@@ -546,6 +562,6 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
       if (await writeLibraryBook(id, raw, { create: true })) return id
     }
   }
-  return { ensure, readBook, writeBook, readFormat, listBooks, getUpgradeStatus, applyDefaultUpgrade,
+  return { ensure, readBook, readBookSet, writeBook, readFormat, readWithIndex, listBooks, getUpgradeStatus, applyDefaultUpgrade,
     readLibraryBook, listLibraryBooks, writeLibraryBook, createLibraryBook }
 }

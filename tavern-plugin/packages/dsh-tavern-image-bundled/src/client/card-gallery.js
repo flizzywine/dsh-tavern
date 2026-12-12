@@ -311,6 +311,105 @@
       try { const ui = cardGalleryCtx?.get?.('tavernUi'); if (ui) return ui } catch { /* 没声明依赖的服务会当场抛 */ }
       return typeof tavernUiService === 'object' && tavernUiService ? tavernUiService : null
     }
+    function galleryEntries(view, jobs, cards, legacy) {
+      const visible = galleryVisible(view)
+      // 每个视图只认自己的来源：卡片画廊里不该混进游玩图，反之亦然。
+      const playEntries = (view === 'card' ? [] : (jobs ?? []).filter(job => job && job.hasImage && visible(job)
+        && (job.source === 'play' || job.source !== 'card' && job.label !== '卡片工作台')))
+        .map(job => ({
+          key: 'play:' + job.id, source: 'play', id: job.id, job,
+          url: galleryImageUrl(job.id),
+          label: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+          alt: job.label || (globalThis.__dshTavernT?.("imageCardGallery.611a6500") ?? "图"),
+          caption: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
+          meta: job.size,
+          captionTitle: '',
+          favorite: job.favorite === true,
+          at: Number(job.completedAt || job.createdAt) || 0,
+          scopeKey: 'play:' + (job.gameId || ''),
+          readOnly: false,
+        }))
+      const cardEntries = (view === 'play' ? [] : (cards ?? []).filter(item => item && item.id && visible(item))).map(item => {
+        const label = [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.size].filter(Boolean).join(' · ')
+        return {
+          key: 'card:' + item.id, source: 'card', id: item.id, item,
+          url: cardGalleryImageSource(item.url),
+          fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
+          label,
+          alt: label,
+          caption: item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"),
+          meta: item.size,
+          captionTitle: [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
+          favorite: item.favorite === true,
+          at: Number(item.at) || 0,
+          scopeKey: 'card:' + (item.session || ''),
+          readOnly: false,
+        }
+      })
+      const legacyEntries = (view === 'play' ? legacy : []).map(item => ({
+        key: 'legacy:' + item.url, source: 'legacy', id: String(item.url),
+        url: item.url,
+        label: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        alt: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
+        caption: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.c1dc0bd4", { p0: item.turn }) : ('第 ' + item.turn + ' 轮 · 早期插图')),
+        captionTitle: item.description || '',
+        favorite: false,
+        at: Number(item.createdAt) || 0,
+        scopeKey: item.gameId ? 'play:' + item.gameId : 'legacy:' + (item.gameTitle || ''),
+        legacyTitle: item.gameTitle || '',
+        gameDeleted: item.gameDeleted === true,
+        readOnly: true,
+      }))
+      const entries = [...playEntries, ...legacyEntries, ...cardEntries].sort((a, b) => b.at - a.at)
+      return { entries, legacyCount: legacyEntries.length }
+    }
+
+    function galleryScopes(entries, games) {
+      // 筛选项按最近图片排序，同一对话可以横跨多个来源。
+      const scopes = new Map()
+      for (const entry of entries) {
+        if (!scopes.has(entry.scopeKey)) {
+          const separator = entry.scopeKey.indexOf(':')
+          const source = entry.scopeKey.slice(0, separator)
+          const session = source === 'legacy' ? '' : entry.scopeKey.slice(separator + 1)
+          const metadata = games[session]
+          const cardName = typeof metadata === 'object' ? metadata?.cardName : ''
+          const cardPath = typeof metadata === 'object' ? metadata?.cardPath : ''
+          const cardKey = cardPath ? 'path:' + cardPath : cardName ? 'name:' + cardName : 'unbound'
+          scopes.set(entry.scopeKey, {
+            cardKey,
+            cardName: cardName || (cardPath ? (globalThis.__dshTavernT?.("common.1e0561cb") ?? "未命名卡片") : (globalThis.__dshTavernT?.("imageCardGallery.df4450d6") ?? "未归属卡片")),
+            conversationKey: session ? 'session:' + session : entry.scopeKey,
+            title: (typeof metadata === 'string' ? metadata : metadata?.title || metadata?.name) || '',
+            fallbackTitle: source === 'card'
+              ? (session ? (globalThis.__dshTavernT?.("imageCardGallery.96184c5c") ?? "未命名工作台会话") : (globalThis.__dshTavernT?.("imageCardGallery.e6e5a8e5") ?? "未归属会话"))
+              : session ? (globalThis.__dshTavernT?.("imageCardGallery.798796a9") ?? "未找到对话") : source === 'legacy' ? (globalThis.__dshTavernT?.("imageCardGallery.e841f79d") ?? "早期插图") : (globalThis.__dshTavernT?.("imageCardGallery.170d6b60") ?? "未归属对话"),
+          })
+        }
+        const scope = scopes.get(entry.scopeKey)
+        if (entry.legacyTitle && !scope.title) scope.title = entry.legacyTitle
+        if (entry.gameDeleted) scope.deleted = true
+      }
+      const cardOptions = new Map(Array.from(scopes.values(), scope => [scope.cardKey, scope.cardName]))
+      const sortedCards = [...cardOptions].sort((a, b) => (a[0] === 'unbound') - (b[0] === 'unbound') || a[1].localeCompare(b[1], 'zh'))
+      return { scopes, cardOptions, sortedCards }
+    }
+
+    function filterGallery(entries, { scopes, cardOptions }, cardScope, conversationScope) {
+      const selectedCard = cardOptions.has(cardScope) ? cardScope : ''
+      const cardScopes = [...scopes.values()].filter(scope => !selectedCard || scope.cardKey === selectedCard)
+      const conversationOptions = new Map(cardScopes.map(scope => [
+        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? (globalThis.__dshTavernT?.("imageCardGallery.becd43c3") ?? "（已删除）") : ''),
+      ]))
+      const selectedConversation = conversationOptions.has(conversationScope) ? conversationScope : ''
+      const flat = !selectedCard && !selectedConversation ? entries : entries.filter(entry => {
+        const scope = scopes.get(entry.scopeKey)
+        return (!selectedCard || scope.cardKey === selectedCard) &&
+          (!selectedConversation || scope.conversationKey === selectedConversation)
+      })
+      return { flat, selectedCard, selectedConversation, conversationOptions }
+    }
+
     function GalleryPanel({ revision = 0, onEditImage } = {}) {
       const [view, setView] = useState('play'), [jobs, setJobs] = useState(null), [cards, setCards] = useState(null)
       const [legacy, setLegacy] = useState([]), [games, setGames] = useState({})
@@ -365,7 +464,13 @@
         return () => { alive = false }
       }, [view, tick, revision])
 
-      const gameIds = JSON.stringify([...new Set([...(jobs ?? []).map(j => j.gameId), ...(cards ?? []).map(i => i.session), ...legacy.map(i => i.gameId)].filter(Boolean))].sort())
+      const gameIds = React.useMemo(() => {
+        const ids = new Set()
+        for (const job of jobs ?? []) if (job?.gameId) ids.add(job.gameId)
+        for (const card of cards ?? []) if (card?.session) ids.add(card.session)
+        for (const item of legacy) if (item?.gameId) ids.add(item.gameId)
+        return JSON.stringify([...ids].sort())
+      }, [jobs, cards, legacy])
       React.useEffect(() => {
         const ids = JSON.parse(gameIds), service = galleryTavernUi()
         if (!ids.length || typeof service?.getGames !== 'function') return undefined
@@ -378,92 +483,15 @@
         return () => { alive = false }
       }, [gameIds])
 
-      // 每个视图只认自己的来源：卡片画廊里不该混进游玩图，反之亦然。
-      const playEntries = (view === 'card' ? [] : (jobs ?? []).filter(job => job && job.hasImage && visible(job)
-        && (job.source === 'play' || job.source !== 'card' && job.label !== '卡片工作台')))
-        .map(job => ({
-          key: 'play:' + job.id, source: 'play', id: job.id, job,
-          url: galleryImageUrl(job.id),
-          label: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
-          alt: job.label || (globalThis.__dshTavernT?.("imageCardGallery.611a6500") ?? "图"),
-          caption: job.label || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"),
-          meta: job.size,
-          captionTitle: '',
-          favorite: job.favorite === true,
-          at: Number(job.completedAt || job.createdAt) || 0,
-          scopeKey: 'play:' + (job.gameId || ''),
-          readOnly: false,
-        }))
-      const cardEntries = (view === 'play' ? [] : (cards ?? []).filter(item => item && item.id && visible(item))).map(item => {
-        const label = [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.size].filter(Boolean).join(' · ')
-        return {
-          key: 'card:' + item.id, source: 'card', id: item.id, item,
-          url: cardGalleryImageSource(item.url),
-          fallbackUrl: item.jobId || /^card-[a-f0-9-]{36}$/i.test(item.id) ? galleryImageUrl(item.jobId || item.id) : '',
-          label,
-          alt: label,
-          caption: item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"),
-          meta: item.size,
-          captionTitle: [item.preset || (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), item.channel, item.size, Number.isSafeInteger(item.seed) ? 'Seed ' + item.seed : ''].filter(Boolean).join(' · '),
-          favorite: item.favorite === true,
-          at: Number(item.at) || 0,
-          scopeKey: 'card:' + (item.session || ''),
-          readOnly: false,
-        }
-      })
-      const legacyEntries = (view === 'play' ? legacy : []).map(item => ({
-        key: 'legacy:' + item.url, source: 'legacy', id: String(item.url),
-        url: item.url,
-        label: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
-        alt: item.description || (globalThis.__dshTavernT?.("common.2d814d8f") ?? "插图"),
-        caption: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.c1dc0bd4", { p0: item.turn }) : ('第 ' + item.turn + ' 轮 · 早期插图')),
-        captionTitle: item.description || '',
-        favorite: false,
-        at: Number(item.createdAt) || 0,
-        scopeKey: item.gameId ? 'play:' + item.gameId : 'legacy:' + (item.gameTitle || ''),
-        legacyTitle: item.gameTitle || '',
-        gameDeleted: item.gameDeleted === true,
-        readOnly: true,
-      }))
-      const entries = [...playEntries, ...legacyEntries, ...cardEntries].sort((a, b) => b.at - a.at)
-
-      // 筛选项按最近图片排序，同一对话可以横跨多个来源。
-      const scopes = new Map()
-      for (const entry of entries) {
-        if (!scopes.has(entry.scopeKey)) {
-          const separator = entry.scopeKey.indexOf(':')
-          const source = entry.scopeKey.slice(0, separator)
-          const session = source === 'legacy' ? '' : entry.scopeKey.slice(separator + 1)
-          const metadata = games[session]
-          const cardName = typeof metadata === 'object' ? metadata?.cardName : ''
-          const cardPath = typeof metadata === 'object' ? metadata?.cardPath : ''
-          const cardKey = cardPath ? 'path:' + cardPath : cardName ? 'name:' + cardName : 'unbound'
-          scopes.set(entry.scopeKey, {
-            cardKey,
-            cardName: cardName || (cardPath ? (globalThis.__dshTavernT?.("common.1e0561cb") ?? "未命名卡片") : (globalThis.__dshTavernT?.("imageCardGallery.df4450d6") ?? "未归属卡片")),
-            conversationKey: session ? 'session:' + session : entry.scopeKey,
-            title: (typeof metadata === 'string' ? metadata : metadata?.title || metadata?.name) || '',
-            fallbackTitle: source === 'card'
-              ? (session ? (globalThis.__dshTavernT?.("imageCardGallery.96184c5c") ?? "未命名工作台会话") : (globalThis.__dshTavernT?.("imageCardGallery.e6e5a8e5") ?? "未归属会话"))
-              : session ? (globalThis.__dshTavernT?.("imageCardGallery.798796a9") ?? "未找到对话") : source === 'legacy' ? (globalThis.__dshTavernT?.("imageCardGallery.e841f79d") ?? "早期插图") : (globalThis.__dshTavernT?.("imageCardGallery.170d6b60") ?? "未归属对话"),
-          })
-        }
-        const scope = scopes.get(entry.scopeKey)
-        if (entry.legacyTitle && !scope.title) scope.title = entry.legacyTitle
-        if (entry.gameDeleted) scope.deleted = true
-      }
-      const cardOptions = new Map(Array.from(scopes.values(), scope => [scope.cardKey, scope.cardName]))
-      const selectedCard = cardOptions.has(cardScope) ? cardScope : ''
-      const cardScopes = [...scopes.values()].filter(scope => !selectedCard || scope.cardKey === selectedCard)
-      const conversationOptions = new Map(cardScopes.map(scope => [
-        scope.conversationKey, (scope.title || scope.fallbackTitle) + (scope.deleted ? (globalThis.__dshTavernT?.("imageCardGallery.becd43c3") ?? "（已删除）") : ''),
-      ]))
-      const selectedConversation = conversationOptions.has(conversationScope) ? conversationScope : ''
-      const flat = entries.filter(entry => {
-        const scope = scopes.get(entry.scopeKey)
-        return (!selectedCard || scope.cardKey === selectedCard) &&
-          (!selectedConversation || scope.conversationKey === selectedConversation)
-      })
+      const locale = globalThis.__dshTavernI18n?.getLocale?.()
+      const { entries, legacyCount } = React.useMemo(
+        () => galleryEntries(view, jobs, cards, legacy), [view, jobs, cards, legacy, locale],
+      )
+      const groups = React.useMemo(() => galleryScopes(entries, games), [entries, games, locale])
+      const { flat, selectedCard, selectedConversation, conversationOptions } = React.useMemo(
+        () => filterGallery(entries, groups, cardScope, conversationScope),
+        [entries, groups, cardScope, conversationScope, locale],
+      )
 
       function resetResultSelection() {
         setSelect(false); setPicked({}); setDeleteNote('')
@@ -624,8 +652,8 @@
           onPreview: event => selecting ? setPicked(cur => ({ ...cur, [entry.key]: !cur[entry.key] })) : preview(entry, event.currentTarget) })
       }
 
-      const title = flat.length + (globalThis.__dshTavernT?.("imageCardGallery.5d8bb925") ?? " 张图片") + (legacyEntries.length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a6da5b33", { p0: legacyEntries.length }) : (' · 早期插图 ' + legacyEntries.length + ' 张')) : '')
-      const pickedCount = pickedEntries().length
+      const title = flat.length + (globalThis.__dshTavernT?.("imageCardGallery.5d8bb925") ?? " 张图片") + (legacyCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageCardGallery.a6da5b33", { p0: legacyCount }) : (' · 早期插图 ' + legacyCount + ' 张')) : '')
+      const pickedCount = select ? pickedEntries().length : 0
       // 只有当前视图的来源会影响加载状态。
       const loading = view === 'card' ? cards === null : view === 'play' ? jobs === null : jobs === null || cards === null
       const promptEntry = prompt ? flat.find(entry => entry.key === prompt.key) : null
@@ -649,13 +677,13 @@
             }, select ? GALLERY_ICONS.exit : GALLERY_ICONS.select)))),
         h('div', { className: 'dti-library-filters', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageCardGallery.2c112fff") ?? "画廊筛选") },
           h(LibraryFilter, { label: (globalThis.__dshTavernT?.("common.46b64b21") ?? "卡片") },
-            h('select', { value: selectedCard, disabled: deleting || !cardOptions.size, onChange: event => {
+            h('select', { value: selectedCard, disabled: deleting || !groups.cardOptions.size, onChange: event => {
               setCardScope(event.target.value)
               setConversationScope('')
               resetResultSelection()
             } },
               h('option', { value: '' }, (globalThis.__dshTavernT?.("common.2bc64bb8") ?? "全部卡片")),
-              [...cardOptions].sort((a, b) => (a[0] === 'unbound') - (b[0] === 'unbound') || a[1].localeCompare(b[1], 'zh'))
+              groups.sortedCards
                 .map(([key, label]) => h('option', { key, value: key }, label)))),
           h(LibraryFilter, { label: (globalThis.__dshTavernT?.("viewTabs.00d4cbaf") ?? "对话") },
             h('select', { value: selectedConversation, disabled: deleting || !conversationOptions.size, onChange: event => {

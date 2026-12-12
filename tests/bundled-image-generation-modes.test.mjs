@@ -93,6 +93,9 @@ test('an existing named worldbook is selected independently of the editor and re
   assert.equal((await runtime.request('prompt-plan', input)).status, 200)
   assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE|EDITED_UNSELECTED_RULE/)
   assert.equal((await runtime.request('import-all', { bundle })).status, 200)
+  const restored = await runtime.request('worldbook-export?format=structured&book=main')
+  assert.deepEqual(restored.body.worldbook, bundle.data.formatWorldbooks.structured.main, 'restore keeps seed metadata and entry IDs used by upgrades')
+  assert.equal(restored.body.worldbookBooks[0].entries[0].id, restored.body.worldbook.entries[0].id)
   assert.equal((await runtime.request('worldbook-export?bookId=' + bookId)).body.worldbook.name, '旧版配图书')
   assert.equal((await runtime.request('worldbook-import', { format: 'mixed', book: 'main', worldbook: { entries: [
     { content: 'PINNED_MIXED_RULE', backends: ['mixed'] },
