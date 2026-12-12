@@ -421,3 +421,12 @@ const adapter = new PiAiAdapter({
   assert.equal(patchPiAiRequestPayload({ adapterDirectory }), null)
   assert.equal(await readFile(adapterFile, 'utf8'), badFixture)
 })
+
+test('settings.models.provider-card keyed 槽位仅登记单一组合组件，避免同 key 冲突', async () => {
+  const clientMain = await readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8')
+  const registrations = clientMain.match(/slots\.register\s*\(\s*\{[^}]*name:\s*["']settings\.models\.provider-card["']/g) || []
+  assert.equal(registrations.length, 1, 'keyed 槽位 settings.models.provider-card 每个 settingsNs 只能登记一次')
+  assert.match(clientMain, /ProviderCardExtras/)
+  assert.match(clientMain, /React\.createElement\(ProviderParallelism,\s*props\)/)
+  assert.match(clientMain, /React\.createElement\(ProviderRouting,\s*props\)/)
+})

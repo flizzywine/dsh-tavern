@@ -1492,6 +1492,16 @@ function clipReplayCore() {
 					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
 				}
 				const { ProviderRouting } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
+				// settings.models.provider-card 是 keyed 槽位：同一个 settingsNs 只能登记一个同优先级条目
+				// （不同优先级会互相遮蔽，只渲染优先级最低者），因此所有渠道卡片扩展必须在同一组件内组合渲染。
+				function ProviderCardExtras(props) {
+					return React.createElement(
+						React.Fragment,
+						null,
+						React.createElement(ProviderParallelism, props),
+						React.createElement(ProviderRouting, props)
+					);
+				}
 				const registered = new Set();
 				function sync() {
 					scope.remote.llm.listConfigurableProviders().then(result => {
@@ -1500,11 +1510,8 @@ function clipReplayCore() {
 							if (registered.has(settingsNs)) continue;
 							registered.add(settingsNs);
 							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
-								name: "settings.models.provider-card", id: "dsh-tavern-provider-parallelism", key: settingsNs
-							}, ProviderParallelism)), "dsh-tavern: provider parallelism for " + settingsNs);
-							scope.effect(() => scope.slots.inject("settings.models.provider-card", () => scope.slots.register({
-								name: "settings.models.provider-card", id: "dsh-tavern-provider-routing", key: settingsNs
-							}, ProviderRouting)), "dsh-tavern: provider routing for " + settingsNs);
+								name: "settings.models.provider-card", id: "dsh-tavern-provider-card-extras", key: settingsNs
+							}, ProviderCardExtras)), "dsh-tavern: provider card extras for " + settingsNs);
 						}
 					});
 				}
