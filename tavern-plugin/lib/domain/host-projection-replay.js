@@ -138,18 +138,23 @@ function installStateRegistry(states) {
   }
 }
 
+function readSessionData(ctx) {
+  if (!ctx) return undefined
+  return typeof ctx.get === 'function' ? ctx.get('sessionData') : ctx.sessionData
+}
+
 /**
  * Private host compatibility seam, gated by known projection state versions.
  * Retains native schemas, sequence validation, checkpoint format, live folds
  * and notifications. Can be removed once the host supports efficient batch
  * folds itself. Unsupported registries/versions keep their original behavior.
  */
-export function installHostProjectionReplay(registry, sessionData = registry?.ctx?.get?.('sessionData') ?? registry?.ctx?.sessionData) {
+export function installHostProjectionReplay(registry, sessionData = readSessionData(registry?.ctx)) {
   const targetRegistry = registry?.[Symbol.for('cordis.original')] || registry
   if (targetRegistry && typeof targetRegistry.buildCell === 'function' && typeof targetRegistry.restore === 'function' && targetRegistry.registrations instanceof Map) {
     return installLegacyRegistry(targetRegistry)
   }
-  const resolvedData = sessionData ?? targetRegistry?.ctx?.get?.('sessionData') ?? targetRegistry?.ctx?.sessionData
+  const resolvedData = sessionData ?? readSessionData(targetRegistry?.ctx)
   const targetData = resolvedData?.[Symbol.for('cordis.original')] || resolvedData
   const states = targetData?.states
   if (!states || typeof states.buildCell !== 'function' || typeof states.restoreFromCheckpoint !== 'function' || typeof states.advanceCell !== 'function' || !(states.entries instanceof Map)) {

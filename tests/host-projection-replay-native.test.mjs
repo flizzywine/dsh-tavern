@@ -126,3 +126,18 @@ test('native checkpoint restore preserves schemas, missing-sequence errors, and 
   assert.deepEqual(sessionData.getStates(corruptView, keys), baselineStates)
   assert.deepEqual(checkpoint, checkpointSnapshot)
 })
+
+test('installHostProjectionReplay activates inside a Cordis plugin without injecting sessionData', native, async t => {
+  const { ctx } = await harness(t)
+  let activated = false
+  const fiber = ctx.plugin({
+    name: 'tavern-projection-replay-scoped-test',
+    apply(pluginCtx) {
+      pluginCtx.effect(() => installHostProjectionReplay(pluginCtx.get('sessionProjections'), pluginCtx.get('sessionData')))
+      activated = true
+    },
+  })
+  t.after(() => fiber.dispose())
+  await fiber.await()
+  assert.equal(activated, true)
+})

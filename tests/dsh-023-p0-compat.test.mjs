@@ -1960,6 +1960,30 @@ test('host-projection-replay: 0.3.0+ SessionStateRegistry optimizes cold/checkpo
   assert.equal(Object.hasOwn(states, 'advanceCell'), false)
 })
 
+test('host-projection-replay: does not read ctx.sessionData when ctx.get() is present and returns undefined', async () => {
+  const { installHostProjectionReplay } = await import('../tavern-plugin/lib/domain/host-projection-replay.js')
+  const strictCtx = {
+    get: () => undefined,
+    get sessionData() {
+      throw new Error('cannot get property "sessionData" without inject')
+    },
+  }
+  const legacyRegistry = {
+    ctx: strictCtx,
+    registrations: new Map(),
+    buildCell(def) { return def },
+    restore() { return { checkpoint: {} } },
+  }
+  const disposeLegacy = installHostProjectionReplay(legacyRegistry, undefined)
+  assert.equal(typeof disposeLegacy, 'function')
+  disposeLegacy()
+
+  const pending030Registry = { ctx: strictCtx }
+  const disposePending = installHostProjectionReplay(pending030Registry, undefined)
+  assert.equal(typeof disposePending, 'function')
+  disposePending()
+})
+
 test('dsh-session-host.mjs: real ArraySessionData 2-arg binding & createDetachedSessionData on 0.3.0+', {
   skip: !process.env.DSH_BOOT_MODULE && 'Requires bin/test-tavern.mjs or DSH_BOOT_MODULE',
 }, async () => {

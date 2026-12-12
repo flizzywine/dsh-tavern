@@ -196,7 +196,7 @@ function rejectRequest(ctx, req, peer) {
   }
   let connection
   try {
-    connection = (typeof ctx?.get === 'function' ? ctx.get('connection') : undefined) ?? ctx?.connection
+    connection = typeof ctx?.get === 'function' ? ctx.get('connection') : ctx?.connection
     if (typeof connection?.requestRejection === 'function') {
       return connection.requestRejection({ headers: req.headers })
     }
