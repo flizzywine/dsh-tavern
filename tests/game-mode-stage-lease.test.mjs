@@ -1,4 +1,5 @@
 // presentation 'stage'：有舞台消费者时，玩法把舞台作为内存租约借走、不渲染页面；否则同 'page'。
+import { readClientSource } from './helpers/runtime-artifacts.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -8,7 +9,7 @@ import ReactDOM from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { JSDOM } from 'jsdom'
 
-const source = await readFile(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
+const source = await readClientSource()
 const fragment = (start, end) => source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start)))
 
 test('stage view lends a lease while a consumer is attached and falls back to the page otherwise', async t => {
