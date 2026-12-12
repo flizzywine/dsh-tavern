@@ -216,7 +216,7 @@ export function stageClientPageScript(seams = [], stageBuild) {
   }
   return `window.stageClient=(()=>{const plugin=${client};
   return {plugin,
-    // host: {options, sessionInputs?, availability?, sessionId?}. options are bindStageViews' options; React/ReactDOM/window/document default in.
+    // host: {options, sessionInputs?, availability?, sessionId?, stageLeases?}. options are bindStageViews' options; React/ReactDOM/window/document default in.
     start(host={}){
       const out={views:null,navigation:null,stop:null,errors:[]};
       // The core's stage registrations (main.js stageEffect): navigation first, then the views, as the core registers them.
@@ -234,7 +234,7 @@ export function stageClientPageScript(seams = [], stageBuild) {
           host.created?.(out.views);
           return ()=>{const views=out.views;out.views=null;if(window.stageViews===views)window.stageViews=null;views?.dispose?.();};
         }];
-      const frontend={availability:host.availability,registrations,report:error=>out.errors.push(['stage registration',error]),
+      const frontend={availability:host.availability,stageLeases:host.stageLeases,registrations,report:error=>out.errors.push(['stage registration',error]),
         sessionInputs:()=>host.sessionInputs()};
       const effects=[];
       const ctx={provide(){},get:name=>name==='tavernStageFrontend'?frontend:undefined,effect(fn){const stop=fn();effects.push(stop);return stop;}};
