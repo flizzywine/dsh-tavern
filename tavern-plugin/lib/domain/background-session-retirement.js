@@ -144,7 +144,9 @@ export function installRetiredCatalogView(projections, retirement, { isRunning }
     return rows.filter(row => !retired.has(row?.id) || isRunning?.(row.id) === true)
   }
   const restore = []
-  const registration = projections?.registrations?.get?.(KEY)
+  const target = projections?.[Symbol.for('cordis.original')] || projections
+  // DSH <0.3.0 stores projection entries in `registrations`; DSH 0.3.0+ moved them to `viewCells`.
+  const registration = target?.registrations?.get?.(KEY) ?? target?.viewCells?.get?.(KEY)
   const wire = registration?.def?.wire
   if (wire && typeof wire.view === 'function') {
     const original = wire.view
@@ -152,16 +154,21 @@ export function installRetiredCatalogView(projections, retirement, { isRunning }
     restore.push(() => { wire.view = original })
   }
   // Registered after Tavern (load order is the host's): wrap the definition on its way in.
-  const register = projections?.register
+  const register = target?.register
   if (typeof register === 'function') {
+    const hadOwn = Object.hasOwn(target, 'register')
     const wrapped = function (definition) {
       if (definition?.key === KEY && typeof definition.wire?.view === 'function') {
         definition = { ...definition, wire: { ...definition.wire, view: hide(definition.wire.view) } }
       }
       return register.call(this, definition)
     }
-    projections.register = wrapped
-    restore.push(() => { if (projections.register === wrapped) projections.register = register })
+    target.register = wrapped
+    restore.push(() => {
+      if (target.register !== wrapped) return
+      if (hadOwn) target.register = register
+      else delete target.register
+    })
   }
   return () => { for (const undo of restore) undo() }
 }

@@ -20,11 +20,15 @@ export function startLegacySessionRepairs(ctx, { dataRoot, loadCatalog, isLive, 
     loadCatalog,
     listSessions: async () => (await ctx.get('sessionQuery')?.listSessions?.()) ?? [],
     hostIdentity: header => {
-      const values = ctx.get('sessionProjectionCache')?.cachedSnapshot(header, ['subagent'])?.values
+      const projections = ctx.get('sessionProjections')
+      const snapshot = typeof projections?.getProjectionsFromCache === 'function'
+        ? projections.getProjectionsFromCache(header, ['subagent'])
+        : ctx.get('sessionProjectionCache')?.cachedSnapshot?.(header, ['subagent'])
+      const values = snapshot?.values
       return values && Object.hasOwn(values, 'subagent') ? values.subagent : undefined
     },
     // The cache would otherwise keep serving the empty identity folded from the old descriptor.
-    forgetProjections: id => ctx.get('sessionProjectionCache')?.table?.delete(id),
+    forgetProjections: id => ctx.get('sessionProjectionCache')?.table?.delete?.(id),
     isLive
   })
   void directorDescriptors.sweep().catch(error => console.warn('dsh-tavern: 修复舞台导演会话描述失败', error?.message || error))

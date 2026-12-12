@@ -1,3 +1,47 @@
+diff --git a/lib/client-registry.js b/lib/client-registry.js
+index 05b5add..1942a39 100644
+--- a/lib/client-registry.js
++++ b/lib/client-registry.js
+@@ -60684,7 +60684,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -60730,7 +60730,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
+diff --git a/lib/client.js b/lib/client.js
+index 4e5396b..97f8d19 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -60684,7 +60684,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: descriptor.nativeKind ?? descriptor.id,
+-						keepMounted: true,
++						keepMounted: descriptor.keepMounted !== false,
+ 						...isMultipleTab(descriptor) ? { multiple: true } : {},
+ 						...isEditor ? {
+ 							patterns: ["dsh-resource://file/**"],
+@@ -60730,7 +60730,7 @@ Mode: this is a continuable side conversation. Your answers stay in this side th
+ 					const disposeType = tabs.register({
+ 						id,
+ 						kind: FILES_KIND,
+-						keepMounted: true,
++						keepMounted: false,
+ 						priority: "extension",
+ 						title: () => t("files"),
+ 						guide: [{
 diff --git a/lib/index.js b/lib/index.js
 index e7bd5c4..eb8e6ef 100644
 --- a/lib/index.js
@@ -77,3 +121,51 @@ index e7bd5c4..eb8e6ef 100644
  // \0rolldown/runtime.js
  var __defProp = Object.defineProperty;
  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+diff --git a/lib/types/client/service.d.ts b/lib/types/client/service.d.ts
+index 89278fb..e1aecb7 100644
+--- a/lib/types/client/service.d.ts
++++ b/lib/types/client/service.d.ts
+@@ -185,6 +185,8 @@ export interface TabDescriptor {
+      */
+     nativeKind?: string;
+     title: string | (() => string);
++    /** Unmount the native right-sidebar body when hidden if false. */
++    keepMounted?: boolean;
+     /**
+      * One-line description of what this tab shows, rendered under the title in
+      * the host's new-tab list (DSH's native right Sidebar guide page). DSH
+diff --git a/src/client/native/index.ts b/src/client/native/index.ts
+index ca549a9..9d73eb6 100644
+--- a/src/client/native/index.ts
++++ b/src/client/native/index.ts
+@@ -494,7 +494,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+         // tab selection and Session switches, so the plugin's own React state
+         // (records, tree expansion, scroll, unsaved drafts) survives without
+         // the adapter faking it.
+-        keepMounted: true,
++        keepMounted: descriptor.keepMounted !== false,
+         ...(isMultipleTab(descriptor) ? { multiple: true } : {}),
+         ...(isEditor
+           ? {
+@@ -568,7 +568,7 @@ export function registerNativeSurface(deps: NativeSurfaceDeps): () => void {
+       const disposeType = tabs.register({
+         id,
+         kind: FILES_KIND,
+-        keepMounted: true,
++        keepMounted: false,
+         priority: 'extension',
+         title: () => t('files'),
+         guide: [{
+diff --git a/src/client/service.ts b/src/client/service.ts
+index 79cb295..e60cb86 100644
+--- a/src/client/service.ts
++++ b/src/client/service.ts
+@@ -214,6 +214,8 @@ export interface TabDescriptor {
+    */
+   nativeKind?: string
+   title: string | (() => string)
++  /** Unmount the native right-sidebar body when hidden if false. */
++  keepMounted?: boolean
+   /**
+    * One-line description of what this tab shows, rendered under the title in
+    * the host's new-tab list (DSH's native right Sidebar guide page). DSH

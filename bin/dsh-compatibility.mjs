@@ -13,10 +13,14 @@ if (classifyDshVersion(adaptedDshVersion, compatibility).status !== 'allowed') t
 // DSH skips bundles with unmet host peers. Select pins only on the host lines
 // and prereleases their packages support.
 export function hostLinePackages(dshVersion) {
-  const line = String(dshVersion || '').match(/^\d+\.\d+\.\d+/)?.[0]
-  const packages = compatibility.hostLinePackages?.[line] || {}
+  const normalized = String(dshVersion || '')
+  const exactLine = normalized.match(/^\d+\.\d+\.\d+/)?.[0]
+  const minorLine = normalized.match(/^\d+\.\d+/)?.[0]
+  const table = compatibility.hostLinePackages || {}
+  const packages = (exactLine && table[exactLine]) || (minorLine && table[minorLine]) || {}
   return Object.fromEntries(Object.entries(packages).filter(([, pin]) =>
-    !pin.minDshVersion || compareDshVersions(dshVersion, pin.minDshVersion) >= 0))
+    (!pin.minDshVersion || compareDshVersions(dshVersion, pin.minDshVersion) >= 0)
+    && (!pin.belowDshVersion || compareDshVersions(normalized.replace(/-.*/, ''), pin.belowDshVersion) < 0)))
 }
 
 export function extractDshVersion(output) {

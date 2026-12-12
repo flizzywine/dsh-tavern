@@ -1,3 +1,146 @@
+diff --git a/lib/client.js b/lib/client.js
+index ccf7278..10c0e86 100644
+--- a/lib/client.js
++++ b/lib/client.js
+@@ -886,6 +886,7 @@ exports.LAYOUT_CSS = `
+   [data-mobile-nav="frame"][data-sidebar-collapsed] > [class*="_sidebarCol"] {
+     width: var(--mobile-drawer-width, min(88vw, 280px)) !important;
+     transform: translateX(-110%) !important;
++    will-change: transform;
+   }
+   [data-mobile-nav="frame"]:not([data-sidebar-collapsed]) > [class*="_sidebarCol"] {
+     transform: none !important;
+@@ -1233,7 +1234,8 @@ exports.LAYOUT_CSS = `
+     flex: 0 0 auto;
+   }
+   @media (max-width: 767px) and (pointer: coarse) {
+-    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]) {
++    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]),
++    [class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
+       width: min(208px, calc(100vw - 32px)) !important;
+       min-width: 0 !important;
+       max-width: calc(100vw - 32px) !important;
+@@ -7137,6 +7139,7 @@ exports.filesPanelOpen = filesPanelOpen;
+ exports.selectionOwnsStroke = selectionOwnsStroke;
+ exports.findFloatingWidget = findFloatingWidget;
+ exports.closeDrawerAnimated = closeDrawerAnimated;
++exports.openDrawerAnimated = openDrawerAnimated;
+ exports.installSidebarSwipe = installSidebarSwipe;
+ const frame_ts_1 = require("./platform/frame.js");
+ const breakpoints_ts_1 = require("./platform/breakpoints.js");
+@@ -8120,6 +8123,79 @@ function closeDrawerAnimated(ctx) {
+     commitWithAnimation(ctx, drawer, target);
+     return true;
+ }
++function openDrawerAnimated(ctx) {
++    if (drawerOpen())
++        return false;
++    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches)
++        return false;
++    const drawer = findDrawer();
++    if (drawer === null || modalOpen() || takeoverActive())
++        return false;
++    if (armRevealRaf !== 0) {
++        cancelAnimationFrame(armRevealRaf);
++        armRevealRaf = 0;
++    }
++    if (typeof drawer.__dshOpenWillChangeCleanup === 'function') {
++        drawer.__dshOpenWillChangeCleanup();
++    }
++    followDrawer = drawer;
++    // 两拍展开（DSH Tavern 2026-11-14：手机点开左侧栏掉帧）。单拍展开时，React 挂载
++    // 抽屉子树、子树的一次性排版/首帧绘制、以及 .24s 位移全挤在点击那一帧；会话或
++    // 卡片组越多这一帧越长，滑入动画开头直接丢帧。这里把位移先钉在收起槽里且不参与
++    // 过渡：第一拍只挂载，第二拍在屏外把整棵抽屉排好版并绘制，第三拍才交还 transition。
++    const pinned = getComputedStyle(drawer).transform;
++    if (pinned !== '' && pinned !== 'none')
++        drawer.style.setProperty('transform', pinned, 'important');
++    drawer.style.setProperty('transition', 'none', 'important');
++    drawer.style.setProperty('will-change', 'transform');
++    drawer.style.setProperty('content-visibility', 'hidden', 'important');
++    cvDeferred = true;
++    ctx.layout.toggleSidebar();
++    armRevealRaf = requestAnimationFrame(() => {
++        // 屏外成帧：摘掉 content-visibility 后读一次几何，把子树排版压在这一拍。
++        // 位移还没动，这段耗时落在「按下」与「开始滑动」之间，动画本身不再被它打断。
++        revealDrawerContent();
++        void drawer.offsetWidth;
++        armRevealRaf = requestAnimationFrame(() => {
++            armRevealRaf = 0;
++            // 交还样式表里的 transition，从收起槽滑到展开位；关闭已经接手时不要碰。
++            if (drawerOpen()) {
++                drawer.style.removeProperty('transition');
++                drawer.style.removeProperty('transform');
++                let settled = false;
++                let timer = 0;
++                const cleanup = () => {
++                    if (settled)
++                        return;
++                    settled = true;
++                    if (timer !== 0 && typeof window.clearTimeout === 'function')
++                        window.clearTimeout(timer);
++                    if (typeof drawer.removeEventListener === 'function')
++                        drawer.removeEventListener('transitionend', onEnd);
++                    if (drawer.__dshOpenWillChangeCleanup === cleanup)
++                        drawer.__dshOpenWillChangeCleanup = undefined;
++                    drawer.style.removeProperty('will-change');
++                };
++                const onEnd = (event) => {
++                    if (event && (event.target !== drawer || event.propertyName !== 'transform'))
++                        return;
++                    cleanup();
++                };
++                drawer.__dshOpenWillChangeCleanup = cleanup;
++                if (typeof drawer.addEventListener === 'function')
++                    drawer.addEventListener('transitionend', onEnd);
++                if (typeof window.setTimeout === 'function')
++                    timer = window.setTimeout(cleanup, 320);
++                else
++                    cleanup();
++            }
++            else {
++                drawer.style.removeProperty('will-change');
++            }
++        });
++    });
++    return true;
++}
+ /** Cancel paths: styles back to the host, pointer state to idle. An armed
+  * open follow has already flipped the host state, so a cancel must also
+  * toggle it back — release the inline pair first so the host transition
+@@ -8710,6 +8786,8 @@ function toggleDrawer(ctx) {
+     if (frame !== null && frame.hasAttribute('data-sidebar-collapsed')) {
+         (0, drawer_open_ts_1.openDrawerAfterKeyboard)(() => {
+             (0, drawer_open_ts_1.drawerOpening)(); // backdrop lands in the same task as the host commit (R3)
++            if ((0, sidebar_swipe_ts_1.openDrawerAnimated)(ctx))
++                return;
+             ctx.layout.toggleSidebar();
+         });
+         return;
+@@ -16086,7 +16164,9 @@ function apply(ctx) {
+     (0, panel_exit_ts_1.installPanelRowExit)(ctx, panelExit.exit);
+     // Session deletion, injected into each session row's ⋯ menu (beside
+     // rename / fork / archive) with a confirm dialog. Mobile-only.
+-    (0, session_menu_ts_1.installSessionMenuDelete)(ctx);
++    // DSH Tavern: games are deleted through Tavern, which also removes the save, its history,
++    // images and plugin data; deleting only the DSH session would orphan them.
++    // (0, session_menu_ts_1.installSessionMenuDelete)(ctx);
+     // Sidebar swipe gestures: edge swipe-in opens the drawer, content swipe-out
+     // closes it (release-classified, zero inline transforms — A 档). Since
+     // 2026-09-13 the layer also owns the right-edge files gesture (leftward
+diff --git a/lib/types/client/effects/sidebar-swipe.d.ts b/lib/types/client/effects/sidebar-swipe.d.ts
+index f2f05bb..90a151a 100644
+--- a/lib/types/client/effects/sidebar-swipe.d.ts
++++ b/lib/types/client/effects/sidebar-swipe.d.ts
+@@ -238,6 +238,7 @@ export declare function findFloatingWidget(target: Element): Element | null;
+  * drawer is already closed (that call would OPEN it) or the user asked for
+  * reduced motion, where the spec degrades the animation instead of adding one. */
+ export declare function closeDrawerAnimated(ctx: ClientContext): boolean;
++export declare function openDrawerAnimated(ctx: ClientContext): boolean;
+ /** Install the gesture layer for the current mobile breakpoint. */
+ export declare function installSidebarSwipe(ctx: ClientContext, filesToggle: () => boolean): void;
+ //# sourceMappingURL=sidebar-swipe.d.ts.map
+\ No newline at end of file
 diff --git a/package.json b/package.json
 index 2a8dc5c..8821fa2 100644
 --- a/package.json
@@ -25,3 +168,128 @@ index 2a8dc5c..8821fa2 100644
      "react": "^18.2.0"
    },
    "devDependencies": {
+diff --git a/src/client/effects/drawer-close.ts b/src/client/effects/drawer-close.ts
+index e5ccc92..87754d3 100644
+--- a/src/client/effects/drawer-close.ts
++++ b/src/client/effects/drawer-close.ts
+@@ -8,7 +8,7 @@ import { foreignModalOpen, getDrawer, getFrame, getRightDrawer } from '../platfo
+ import { drawerOpening, openDrawerAfterKeyboard } from '../platform/drawer-open.ts'
+ import { consumeIfGestured, isStrokeLocked } from './gesture-guard.ts'
+ import { isTapWithinSlop } from './session-row-fiber.ts'
+-import { closeDrawerAnimated } from './sidebar-swipe.ts'
++import { closeDrawerAnimated, openDrawerAnimated } from './sidebar-swipe.ts'
+ 
+ /** Finger-down to finger-up travel that still counts as a tap on a session row
+  *  (the DSHA click replacement below). Per-axis (`isTapWithinSlop` is max-norm, not Euclidean): the drawer
+@@ -69,6 +69,7 @@ export function toggleDrawer(ctx: ClientContext): void {
+   if (frame !== null && frame.hasAttribute('data-sidebar-collapsed')) {
+     openDrawerAfterKeyboard(() => {
+       drawerOpening() // backdrop lands in the same task as the host commit (R3)
++      if (openDrawerAnimated(ctx)) return
+       ctx.layout.toggleSidebar()
+     })
+     return
+diff --git a/src/client/effects/sidebar-swipe.ts b/src/client/effects/sidebar-swipe.ts
+index c98cfb3..6b9dfc6 100644
+--- a/src/client/effects/sidebar-swipe.ts
++++ b/src/client/effects/sidebar-swipe.ts
+@@ -1037,6 +1037,62 @@ export function closeDrawerAnimated(ctx: ClientContext): boolean {
+   return true
+ }
+ 
++/** Animate a CLOSED drawer open in two frames: mount off-screen first, reveal subtree
++ * before releasing transform so layout/paint never drops the opening slide frame. */
++export function openDrawerAnimated(ctx: ClientContext): boolean {
++  if (drawerOpen()) return false
++  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false
++  const drawer = findDrawer() as (HTMLElement & { __dshOpenWillChangeCleanup?: () => void }) | null
++  if (drawer === null || modalOpen() || takeoverActive()) return false
++  if (armRevealRaf !== 0) {
++    cancelAnimationFrame(armRevealRaf)
++    armRevealRaf = 0
++  }
++  if (typeof drawer.__dshOpenWillChangeCleanup === 'function') {
++    drawer.__dshOpenWillChangeCleanup()
++  }
++  followDrawer = drawer
++  const pinned = getComputedStyle(drawer).transform
++  if (pinned !== '' && pinned !== 'none') drawer.style.setProperty('transform', pinned, 'important')
++  drawer.style.setProperty('transition', 'none', 'important')
++  drawer.style.setProperty('will-change', 'transform')
++  drawer.style.setProperty('content-visibility', 'hidden', 'important')
++  cvDeferred = true
++  ctx.layout.toggleSidebar()
++  armRevealRaf = requestAnimationFrame(() => {
++    revealDrawerContent()
++    void drawer.offsetWidth
++    armRevealRaf = requestAnimationFrame(() => {
++      armRevealRaf = 0
++      if (drawerOpen()) {
++        drawer.style.removeProperty('transition')
++        drawer.style.removeProperty('transform')
++        let settled = false
++        let timer = 0
++        const cleanup = () => {
++          if (settled) return
++          settled = true
++          if (timer !== 0 && typeof window.clearTimeout === 'function') window.clearTimeout(timer)
++          if (typeof drawer.removeEventListener === 'function') drawer.removeEventListener('transitionend', onEnd)
++          if (drawer.__dshOpenWillChangeCleanup === cleanup) drawer.__dshOpenWillChangeCleanup = undefined
++          drawer.style.removeProperty('will-change')
++        }
++        const onEnd = (event: TransitionEvent) => {
++          if (event && (event.target !== drawer || event.propertyName !== 'transform')) return
++          cleanup()
++        }
++        drawer.__dshOpenWillChangeCleanup = cleanup
++        if (typeof drawer.addEventListener === 'function') drawer.addEventListener('transitionend', onEnd)
++        if (typeof window.setTimeout === 'function') timer = window.setTimeout(cleanup, 320)
++        else cleanup()
++      } else {
++        drawer.style.removeProperty('will-change')
++      }
++    })
++  })
++  return true
++}
++
+ /** Cancel paths: styles back to the host, pointer state to idle. An armed
+  * open follow has already flipped the host state, so a cancel must also
+  * toggle it back — release the inline pair first so the host transition
+diff --git a/src/client/index.tsx b/src/client/index.tsx
+index 39c0526..ceece7c 100644
+--- a/src/client/index.tsx
++++ b/src/client/index.tsx
+@@ -229,7 +229,9 @@ export function apply(ctx: ClientContext): void {
+ 
+   // Session deletion, injected into each session row's ⋯ menu (beside
+   // rename / fork / archive) with a confirm dialog. Mobile-only.
+-  installSessionMenuDelete(ctx)
++  // DSH Tavern: games are deleted through Tavern, which also removes the save, its history,
++  // images and plugin data; deleting only the DSH session would orphan them.
++  // installSessionMenuDelete(ctx)
+ 
+   // Sidebar swipe gestures: edge swipe-in opens the drawer, content swipe-out
+   // closes it (release-classified, zero inline transforms — A 档). Since
+diff --git a/src/client/styles/layout.css.ts b/src/client/styles/layout.css.ts
+index 390bb62..17c952e 100644
+--- a/src/client/styles/layout.css.ts
++++ b/src/client/styles/layout.css.ts
+@@ -322,6 +322,7 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
+        visibility:hidden to cover. */
+     width: var(--mobile-drawer-width, min(88vw, 280px)) !important;
+     transform: translateX(-110%) !important;
++    will-change: transform;
+   }
+ 
+   /* Expanded state (frame without data-sidebar-collapsed) slides the drawer in.
+@@ -1068,7 +1069,8 @@ export const LAYOUT_CSS = `/* ---------- mobile-only layout (narrow viewport AND
+      「min-width: 0 !important」 is load-bearing: without it the host's own
+      min-width 240px keeps the pane at 240 no matter what width is set. */
+   @media (max-width: 767px) and (pointer: coarse) {
+-    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]) {
++    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]),
++    [class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
+       width: min(208px, calc(100vw - 32px)) !important;
+       min-width: 0 !important;
+       max-width: calc(100vw - 32px) !important;
