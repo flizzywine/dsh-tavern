@@ -6203,15 +6203,20 @@ img.fork-gal-side-img, .fork-gal-side-img > :is(img, canvas) { filter: drop-shad
     width: calc(var(--art-bl-list-w) * var(--mu)); transform: none; }
   .fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest { left: calc(var(--gx) + var(--art-bl-latest-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-latest-y) * var(--mu)); width: auto; }
   .fork-gal-stage[data-fk-skin-art-backlog~="latest"]:not(.is-film) .fork-gal-backlog-latest > .fork-jump-latest { width: calc(var(--art-bl-latest-w) * var(--mu)); height: calc(var(--art-bl-latest-h) * var(--mu)); margin: 0; }
-  /* The drawn scroll indicator (decoration; the list scrolls by wheel, touch and keys). */
+  /* The drawn scroll thumb supplements the list's wheel, touch and keyboard scrolling. */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="bar"]:not(.is-film) .fork-gal-backlog-bar { position: absolute; display: block; left: calc(var(--gx) + var(--art-bl-bar-x) * var(--mu)); top: calc(var(--gy) + var(--art-bl-bar-y) * var(--mu));
     width: calc(var(--art-bl-bar-w) * var(--mu)); height: calc(var(--art-bl-bar-h) * var(--mu)); background: var(--art-bl-bar) 0 0 / 100% 100% no-repeat; }
-  /* It takes the pointer only as part of the list's hover area (the current entry's highlight steps aside over it); no clicks of its own. */
   /* The thumb is the visible share of the list, never shorter than a sixth of the track: a long history (older turns paged in)
      would shrink it to a dot, while an original's log thumb stays a grippable bar. */
   .fork-gal-stage[data-fk-skin-art-backlog-parts~="bar"]:not(.is-film) .fork-gal-backlog-bar > b { --t: max(calc(var(--bl-thumb, 1) * 100%), calc(100% / 6));
     position: absolute; left: 0; right: 0; top: calc((100% - var(--t)) * var(--bl-pos, 1)); height: var(--t);
     background: var(--art-bl-thumb) 0 0 / 100% 100% no-repeat; }
+  .fork-gal-stage[data-fk-skin-art-backlog-parts~="bar"]:not(.is-film) .fork-gal-backlog-close { z-index: 1; }
+  @media (any-pointer: fine) {
+    /* Widen just the thumb hit area, mostly into the outer gutter. */
+    .fork-gal-backlog:not([data-leaving]) .fork-gal-backlog-bar[data-scrollable] > b { cursor: grab; }
+    .fork-gal-backlog:not([data-leaving]) .fork-gal-backlog-bar[data-scrollable] > b::after { content: ""; position: absolute; inset: 0 -10px 0 -4px; }
+  }
   /* CONFIG: tabs as the original's tab images, the page rows in their rect, controls from the skin's images. */
   .fork-gal-stage[data-fk-skin-art-config]:not(.is-film) .fork-gal-config-sheet { position: absolute; inset: 0; display: block; width: auto; height: auto; max-width: none; max-height: none; margin: 0; padding: 0;
     border: 0 none; border-radius: 0; background: none; box-shadow: none; animation: none; }
