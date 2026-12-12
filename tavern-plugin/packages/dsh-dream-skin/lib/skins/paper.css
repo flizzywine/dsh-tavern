@@ -211,9 +211,9 @@ body ::-webkit-scrollbar-track { background: transparent; }
 /* 3.3 消息流：衬线正文 15.5 / 行高 1.95 / 字距 .01em / 两端对齐 */
 [data-slot="conversation.chat.flow"] { padding: 28px 40px 12px; }
 .dsh-tavern-assistant { max-width: 780px; margin: 0 auto; }
-.dsh-tavern-assistant [class*="_markdown_"],
-.dsh-tavern-assistant [class*="_markdown_"] p,
-.dsh-tavern-assistant [class*="_markdown_"] li {
+.dsh-tavern-assistant [class*="_markdown"],
+.dsh-tavern-assistant [class*="_markdown"] p,
+.dsh-tavern-assistant [class*="_markdown"] li {
   font-family: var(--font-serif);
   font-size: 15.5px;
   line-height: 1.95;
@@ -221,9 +221,9 @@ body ::-webkit-scrollbar-track { background: transparent; }
   color: var(--text-primary);
   text-align: justify;
 }
-.dsh-tavern-assistant [class*="_markdown_"] p { margin: 0 0 1em; }
-.dsh-tavern-assistant [class*="_markdown_"] p:last-child { margin-bottom: 0; }
-.dsh-tavern-assistant [class*="_markdown_"] strong { font-weight: 600; color: var(--text-primary); }
+.dsh-tavern-assistant [class*="_markdown"] p { margin: 0 0 1em; }
+.dsh-tavern-assistant [class*="_markdown"] p:last-child { margin-bottom: 0; }
+.dsh-tavern-assistant [class*="_markdown"] strong { font-weight: 600; color: var(--text-primary); }
 
 /* 用户输入：按设计稿语言延伸（设计稿未画） */
 .dsh-tavern-user-row { max-width: 780px; margin: 0 auto 20px; }

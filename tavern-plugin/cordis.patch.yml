@@ -94,6 +94,8 @@
   disabled: true
 - id: mcp-resources
   disabled: true
+- id: mcp-account
+  disabled: true
 - id: workspace-changes
   disabled: true
 - id: ui-deliverables
@@ -127,6 +129,8 @@
 - id: ui-plan
   disabled: true
 - id: ui-jobs
+  disabled: true
+- id: deepseek-chat-import
   disabled: true
 - insert:
     - id: tavern-cordis-inspect

@@ -64,16 +64,21 @@ test('轨迹补丁适配原生模块而且只应用一次', { skip: !trajectoryC
   vm.runInContext(trajectoryClient, context)
   assert.equal(context.registration.id, TRAJECTORY_UI_MODULE_ID)
   const factory = String(context.registration.factory)
-  assert.match(factory, /trajectory-prompt-order/)
-  assert.deepEqual(patchTrajectoryPromptOrder(factory), { status: 'patched', text: factory })
+  if (trajectoryClient.includes('orderLayoutEntries')) {
+    assert.match(factory, /orderLayoutEntries/)
+    assert.deepEqual(patchTrajectoryPromptOrder(factory), { status: 'unmatched', text: factory })
+  } else {
+    assert.match(factory, /trajectory-prompt-order/)
+    assert.deepEqual(patchTrajectoryPromptOrder(factory), { status: 'patched', text: factory })
+  }
   assert.equal(patchTrajectoryPromptOrder('function unrelated(x) { return x.seq }').status, 'unmatched')
 })
 
 test('回答步骤的两个座位各显示自己的块：过程座只有思考，回复座不重复思考（#254）', () => {
   const client = readFileSync(new URL('../tavern-plugin/lib/client.js', import.meta.url), 'utf8')
   // 「流式显示思维链」把整轮思考汇总到收尾行；过程座位让位，同一段思考不画两遍。
-  assert.match(client, /React\.createElement\(TavernAssistantReasoningSlot, \{ node: props\.node \}\)/)
+  assert.match(client, /React\.createElement\(TavernAssistantReasoningSlot,\s*\{\s*node:\s*props\.node\s*\}\)/)
   assert.match(client, /turnReasoningNode/)
-  assert.match(client, /input\.groupPart !== "response" \|\| block\.kind !== "reasoning"/)
-  assert.match(client, /groupPart: props\.groupPart,/)
+  assert.match(client, /input\.groupPart\s*!==\s*"response"\s*\|\|\s*block\.kind\s*!==\s*"reasoning"/)
+  assert.match(client, /groupPart:\s*props\.groupPart,/)
 })

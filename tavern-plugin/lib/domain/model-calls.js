@@ -14,7 +14,10 @@ export function createModelCalls({ llm, agentDefaultModel, agents: getAgents, se
         const agents = getAgents()
         const agent = agents !== undefined ? agents.get(sessionId) : undefined
         if (agent !== undefined && agent.session !== undefined && typeof agent.session.requestHeader === 'function') {
-          const pending = getSessionProjections()?.stateOf(agent.session, 'modelSelection')?.pending
+          const stateRead = agent.session.readonlyView?.()?.getState?.('modelSelection')
+          const pending = stateRead !== undefined
+            ? stateRead?.value?.pending
+            : getSessionProjections()?.stateOf?.(agent.session, 'modelSelection')?.pending
           const cfg = pending || agent.session.requestHeader()?.config
           if (cfg !== undefined && typeof cfg.provider === 'string' && typeof cfg.model === 'string') {
             return { provider: cfg.provider, model: cfg.model, ...(cfg.reasoningEffort === undefined ? {} : { reasoningEffort: cfg.reasoningEffort }) }

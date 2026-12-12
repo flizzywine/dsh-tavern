@@ -604,7 +604,7 @@
 									React.createElement("path", { d: path }));
 							};
 						}
-						const PluginIcon = DshUi && DshUi.IconCordisPluginOutline14;
+						const PluginIcon = DshUi && (DshUi.IconCordisPluginOutlineRegular || DshUi.IconCordisPluginOutline14);
 						return PluginIcon ? function (size) { return React.createElement(PluginIcon, { size: size || 16, width: size || 16, height: size || 16 }); } : null;
 					}
 					return owned(this, function () {

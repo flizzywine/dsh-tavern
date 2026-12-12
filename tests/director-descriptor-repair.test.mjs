@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { STAGE_DIRECTOR_DESCRIPTOR } from '../tavern-plugin/lib/domain/background-descriptors.js'
 import { createDirectorDescriptorRepair } from '../tavern-plugin/lib/domain/director-descriptor-repair.js'
+import { startLegacySessionRepairs } from '../tavern-plugin/lib/domain/legacy-session-repairs.js'
 import { encodeCurrentGeneration, parseSessionLog } from '../tavern-plugin/lib/domain/session-log-codec.js'
 
 // Current generation only, no recovery: the test exercises Tavern's decision and rewrite.
@@ -63,4 +64,107 @@ test('the startup sweep repairs only children the host reads without identity an
   assert.deepEqual(forgotten, ['background-old'])
   assert.deepEqual(parseSessionLog(await readFile(files['background-old'])).events[1].data, STAGE_DIRECTOR_DESCRIPTOR)
   assert.deepEqual(parseSessionLog(await readFile(files['background-running'])).events[1].data, OLD_DIRECTOR)
+})
+
+async function setupLegacySweepFixture(t) {
+  const home = await mkdtemp(path.join(tmpdir(), 'tavern-legacy-repairs-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const dataRoot = path.join(home, 'data')
+  await mkdir(dataRoot, { recursive: true })
+  const files = {}
+  for (const [id, descriptor] of [['background-old', OLD_DIRECTOR], ['background-ok', STAGE_DIRECTOR_DESCRIPTOR]]) {
+    const directory = path.join(home, 'sessions', 'project', id)
+    await mkdir(directory, { recursive: true })
+    files[id] = path.join(directory, 'session.v4.jsonl.zstd')
+    await writeFile(files[id], directorLog(id, descriptor))
+  }
+  const sessions = Object.keys(files).map(id => ({ header: { id, origin: 'subagent', parentSession: 'session-game' } }))
+  return { dataRoot, files, sessions }
+}
+
+test('startLegacySessionRepairs reads cached subagent identity via sessionProjections.getProjectionsFromCache on DSH 0.3.0+', async t => {
+  const { dataRoot, files, sessions } = await setupLegacySweepFixture(t)
+  const forgotten = []
+  const done = Promise.withResolvers()
+  const identities = { 'background-old': null, 'background-ok': { mode: 'one-shot', label: '舞台导演', seq: 1 } }
+  const queries = []
+  const warnings = []
+  const prevWarn = console.warn
+  console.warn = (...args) => warnings.push(args.map(String).join(' '))
+  t.after(() => { console.warn = prevWarn })
+
+  const services = {
+    sessionQuery: { listSessions: async () => sessions },
+    sessionProjections: {
+      getProjectionsFromCache(header, keys) {
+        queries.push({ id: header.id, keys })
+        return { values: { subagent: identities[header.id] } }
+      }
+    },
+    // DSH 0.3.0 removed SessionProjectionCache.cachedSnapshot, keeping only table.delete.
+    sessionProjectionCache: {
+      table: {
+        async delete(id) {
+          forgotten.push(id)
+          done.resolve()
+        }
+      }
+    }
+  }
+  startLegacySessionRepairs({ get: name => services[name] }, {
+    dataRoot,
+    loadCatalog: async () => catalog,
+    isLive: () => false,
+    ownsChat: async () => false
+  })
+
+  await done.promise
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(forgotten, ['background-old'])
+  assert.equal(queries.length, 2)
+  assert.deepEqual(parseSessionLog(await readFile(files['background-old'])).events[1].data, STAGE_DIRECTOR_DESCRIPTOR)
+  assert.deepEqual(parseSessionLog(await readFile(files['background-ok'])).events[1].data, STAGE_DIRECTOR_DESCRIPTOR)
+  assert.equal(warnings.some(msg => msg.includes('修复舞台导演会话描述失败')), false, warnings.join('\n'))
+})
+
+test('startLegacySessionRepairs falls back to sessionProjectionCache.cachedSnapshot on DSH <0.3.0', async t => {
+  const { dataRoot, files, sessions } = await setupLegacySweepFixture(t)
+  const forgotten = []
+  const done = Promise.withResolvers()
+  const identities = { 'background-old': null, 'background-ok': { mode: 'one-shot', label: '舞台导演', seq: 1 } }
+  const cachedCalls = []
+  const warnings = []
+  const prevWarn = console.warn
+  console.warn = (...args) => warnings.push(args.map(String).join(' '))
+  t.after(() => { console.warn = prevWarn })
+
+  const services = {
+    sessionQuery: { listSessions: async () => sessions },
+    sessionProjections: {},
+    sessionProjectionCache: {
+      cachedSnapshot(header, keys) {
+        cachedCalls.push({ id: header.id, keys })
+        return { values: { subagent: identities[header.id] } }
+      },
+      table: {
+        async delete(id) {
+          forgotten.push(id)
+          done.resolve()
+        }
+      }
+    }
+  }
+  startLegacySessionRepairs({ get: name => services[name] }, {
+    dataRoot,
+    loadCatalog: async () => catalog,
+    isLive: () => false,
+    ownsChat: async () => false
+  })
+
+  await done.promise
+  await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(forgotten, ['background-old'])
+  assert.equal(cachedCalls.length, 2)
+  assert.deepEqual(parseSessionLog(await readFile(files['background-old'])).events[1].data, STAGE_DIRECTOR_DESCRIPTOR)
+  assert.equal(warnings.some(msg => msg.includes('修复舞台导演会话描述失败')), false, warnings.join('\n'))
 })
