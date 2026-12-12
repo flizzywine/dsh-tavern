@@ -349,6 +349,51 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     }, { skipItems: true, replace: true })
     return items.length
   }
+  /** Rebind currently visible items to new text versions after an edit (keyMap: 'turn\0oldKey' → newKey). */
+  async function rebindKeys({ chatId, keyMap }) {
+    if (!(keyMap instanceof Map) || !keyMap.size) return 0
+    const existingTurns = new Set(await turns(chatId))
+    if (!existingTurns.size) return 0
+    const active = new Map()
+    for (const [entry, nextKey] of keyMap) {
+      if (typeof entry !== 'string' || typeof nextKey !== 'string' || !nextKey) continue
+      const sep = entry.indexOf('\u0000')
+      if (sep <= 0) continue
+      const turn = Number(entry.slice(0, sep))
+      const oldKey = entry.slice(sep + 1)
+      if (!existingTurns.has(turn) || !oldKey || oldKey === nextKey) continue
+      active.set(entry, nextKey)
+    }
+    if (!active.size) return 0
+    const rememberIssued = entries => {
+      for (const [turn, nextKey] of entries) {
+        const known = chatId + '\u0000' + turn + '\u0000' + nextKey
+        if (issuedKnown.size >= 5000) issuedKnown.clear()
+        issuedKnown.add(known)
+      }
+    }
+    if (sql) {
+      const { moved, issued } = await sql.rebindKeys(chatId, active, MAX_ISSUED_PER_TURN)
+      if (issued.length) rememberIssued(issued)
+      return moved
+    }
+    const reboundIssued = []
+    const moved = await update(chatId, value => {
+      let count = 0
+      for (const item of value.items) {
+        const nextKey = active.get(item.turn + '\u0000' + item.key)
+        if (!nextKey || nextKey === item.key) continue
+        item.key = nextKey
+        count += 1
+        const keys = (value.issued[item.turn] || []).filter(entry => entry !== nextKey)
+        value.issued[item.turn] = [...keys, nextKey].slice(-MAX_ISSUED_PER_TURN)
+        reboundIssued.push([item.turn, nextKey])
+      }
+      return count
+    })
+    if (reboundIssued.length) rememberIssued(reboundIssued)
+    return moved
+  }
   /** Turns of a game that hold any plugin media, for building a fork's key map. */
   async function turns(chatId) {
     if (sql) return sql.turns(chatId)
@@ -361,7 +406,7 @@ export function createPluginMedia({ store, now = Date.now, id = randomUUID, data
     else await store.remove(pathFor(chatId))
     for (const known of issuedKnown) if (known.startsWith(chatId + '\u0000')) issuedKnown.delete(known)
   }
-  return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, turns, removeChat, pathFor })
+  return Object.freeze({ issue, attach, patch, remove, removeVersion, list, find, copyForFork, snapshot, importInto, rebindKeys, turns, removeChat, pathFor })
 }
 
 const FILE_MEDIA_TYPES = {

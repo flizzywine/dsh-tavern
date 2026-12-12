@@ -3260,7 +3260,7 @@ export async function apply(ctx, config) {
     void pluginApi.turnSettled(id).catch(error => console.warn('dsh-tavern: 插件轮次通知失败:', str(error?.message || error)))
     void announceCast(id).catch(error => console.warn('dsh-tavern: 台词通知失败', str(error?.message || error)))
   }
-  const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems } =
+  const { readPluginMediaFile, readPluginGalleryImage, removePluginMediaVersion, removePluginPicture, pluginMediaTurns, pluginMediaForTurn, pluginGalleryItems, removePluginGalleryItems, capturePluginMediaRebind } =
     createPluginMediaViews({ pluginMedia, pluginTurns, sessionSignals, attachments: () => ctx.get('attachments'), mediaRemoved: pluginApi.mediaRemoved,
       resolveGalleryContext,
       listGalleryProviderItems: pluginApi.listGalleryProviderItems, readGalleryProviderImage: pluginApi.readGalleryProviderImage,
@@ -4345,6 +4345,19 @@ export async function apply(ctx, config) {
     },
     present: presentStory,
     sessionPatch,
+    beforeReplyEdit: async sessionId => {
+      try {
+        const carry = await capturePluginMediaRebind(sessionId)
+        if (!carry) return null
+        return async () => {
+          try { await carry() }
+          catch (error) { console.warn('dsh-tavern: 编辑正文后迁移插件媒体失败:', str(error?.message || error)) }
+        }
+      } catch (error) {
+        console.warn('dsh-tavern: 编辑正文前读取插件媒体快照失败:', str(error?.message || error))
+        return null
+      }
+    },
     // A queued edit lands between turns: wake the page so the row shows its new text.
     queuedEditApplied: sessionId => {
       notifyPluginTimeline(sessionId, 'edit', { settled: true })
