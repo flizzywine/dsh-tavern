@@ -74,6 +74,7 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         doc.cursor = request.cursor
       } else {
         if (!['create', 'advance'].includes(request.op)) throw new Error('未知玩法操作')
+        run.conversations = { doc, checkpoints: new Map(), talking: new Set() }
         const context = { gameId, signal, agent: async ({ id, member, system, prompt }) => {
           if (!active) throw new Error('玩法操作已结束')
           signal.throwIfAborted()
@@ -89,7 +90,8 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
         if (!Array.isArray(events)) throw new Error('events 必须为数组')
         doc.frames = doc.frames.slice(0, doc.cursor + 1)
         if (doc.frames.length >= 2000) throw new Error('玩法节点达到 2000 条上限')
-        doc.frames.push({ id: randomUUID(), actionId: request.actionId || randomUUID(), state, events })
+        doc.frames.push({ id: randomUUID(), actionId: request.actionId || randomUUID(), state, events,
+          ...(run.conversations.checkpoints.size ? { conversationCheckpoints: Object.fromEntries(run.conversations.checkpoints) } : {}) })
         doc.cursor++
       }
       // Validate the public projection before committing, so a broken result never becomes current.
@@ -103,10 +105,30 @@ export function createPluginGameModes({ read, write, allowed, runAgent, foregrou
       changed(gameId)
     }
     try { await Promise.race([work(), aborted]) }
-    finally { active = false; clearTimeout(timer); if (running.get(gameId) === run) running.delete(gameId); changed(gameId) }
+    finally { active = false; run.conversations = null; clearTimeout(timer); if (running.get(gameId) === run) running.delete(gameId); changed(gameId) }
     return view(gameId)
   }
-  return { register, view, execute, active: async gameId => Boolean(await read(gameId)),
+  // A member conversation (tavern.runTask history 'conversation') held while an action is being
+  // produced belongs to that action: it continues from where the node the action starts at left
+  // it, and only the committed node records how far it got. Seeking back and failed actions
+  // therefore take the conversation back with the game. Null outside create/advance.
+  function conversation(gameId, member) {
+    const run = running.get(gameId), own = run?.conversations
+    if (!own) return null
+    if (own.talking.has(member)) throw new Error('同一成员的连续对话不能同时进行')
+    own.talking.add(member)
+    const checkpoint = own.checkpoints.get(member) ?? own.doc.frames.slice(0, own.doc.cursor + 1)
+      .findLast(frame => Object.hasOwn(frame.conversationCheckpoints ?? {}, member))?.conversationCheckpoints[member]
+    return {
+      checkpoint: checkpoint ? clone(checkpoint) : null,
+      record({ traceSessionId, traceBoundary }) {
+        if (typeof traceSessionId !== 'string' || !traceSessionId || !Number.isSafeInteger(traceBoundary)) throw new Error('连续对话没有保存边界')
+        if (run.conversations === own) own.checkpoints.set(member, { traceSessionId, traceBoundary })
+      },
+      release() { own.talking.delete(member) }
+    }
+  }
+  return { register, view, execute, conversation, active: async gameId => Boolean(await read(gameId)),
     stop(gameId) { running.get(gameId)?.controller.abort(new Error('玩家已停止玩法')); },
     async list(gameId) {
       const result = []

@@ -23,7 +23,7 @@ function taskKey(owner, name) { return owner + ':' + name }
 
 /** Own task runs, cancellation, version watches and write authority. Registrations stay with the plugin API. */
 export function createPluginTaskExecution({ runTask, currentKey, readLatestSettledTurn, readPendingTurn, data, turnState, recallTaskHistory, readTaskVariables,
-  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow }) {
+  requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow, gameModeConversation }) {
   const taskRuns = new Map(), phasesRan = new Set(), versionWatches = new Set()
   const taskContext = new AsyncLocalStorage()
   function staleVersion() { return Object.assign(new Error('这一轮的正文版本已不是当前显示的版本'), { code: 'TAVERN_PLUGIN_STALE_VERSION' }) }
@@ -197,6 +197,8 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
       onToolResult?.(name, result)
       return result.then(({ text }) => text)
     }
+    // Inside a game-mode action the conversation follows the game's nodes, not the game as a whole.
+    const node = history === 'conversation' ? gameModeConversation?.(game.sessionId, memberId) ?? null : null
     try {
       const modelOverride = selection && typeof selection === 'object' && selection.provider && selection.model
         ? {
@@ -229,8 +231,13 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
               return { prefix: initial.prefix, context: initial.context }
             } } : {})
           }),
-          resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
-          onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
+          ...(node ? {
+            rewindTo: node.checkpoint?.traceBoundary ?? -1, rewindFormatVersion: 4,
+            resolvePersistentSessionId: () => node.checkpoint?.traceSessionId ?? ''
+          } : {
+            resolvePersistentSessionId: () => data.readModeAgent(game.chatId, game.sessionId, memberId),
+            onPersistentSessionReady: sessionId => data.writeModeAgent(game.chatId, game.sessionId, memberId, sessionId)
+          })
         } : {}),
         ...(onProgress ? { onProgress(event) {
           if (signal?.aborted) return
@@ -250,6 +257,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
         ...(normalizedPreset !== undefined ? { preset: normalizedPreset } : {}),
         ...(normalizedIdleTimeoutMs !== undefined ? { idleTimeoutMs: normalizedIdleTimeoutMs } : {})
       }), '后台任务', TASK_TIMEOUT_MS)
+      node?.record(result)
       return {
         text: String(result?.text || ''),
         ...(includeIntermediateText === true && result?.intermediateText ? { intermediateText: result.intermediateText } : {}),
@@ -258,7 +266,7 @@ export function createPluginTaskExecution({ runTask, currentKey, readLatestSettl
     } catch (error) {
       if (!signal?.aborted) recordError(game.sessionId, owner, '后台任务', error)
       throw error
-    }
+    } finally { node?.release() }
   }
 
   /** One plugin task under Tavern's watch: bounded, stoppable, its failure recorded for the panel. */

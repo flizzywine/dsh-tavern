@@ -278,7 +278,8 @@ export function createTavernPluginApi(deps) {
     runTask: deps.runTask, currentKey: deps.currentKey, data: deps.data,
     turnState, recallTaskHistory: deps.recallTaskHistory, readTaskVariables: deps.readTaskVariables,
     readLatestSettledTurn: deps.readLatestSettledTurn, readPendingTurn: deps.readPendingTurn,
-    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow
+    requireGame, choicesFor, snapshotOf, recordError, reservedToolNames, settlementTasks, manualTasks, workflow: deps.workflow,
+    gameModeConversation: gameModes.conversation
   })
   const { runSettlementTasks, hasSettlementTasks, manualTaskFor, runManualTask, stopTasks, runningTask, checkVersions } = taskExecution
   const bodyGenerators = createBodyGenerationProviders({ allowed: allowedInGame })
