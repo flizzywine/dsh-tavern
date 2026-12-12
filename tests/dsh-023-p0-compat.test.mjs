@@ -1237,7 +1237,7 @@ test('turn-lifecycle.js: writingPreparation (pureWriter) early return withdraws 
     turnOrchestrator: { modeFor: async () => 'story' },
     ensureNativeSystemPrefix: async () => {},
     sessionStore: {},
-    writingPreparation: { forGame: async id => id === 'pure-withdraw-session' ? { id: 'wp' } : null },
+    writingPreparation: { forGame: async id => id === 'pure-withdraw-session' ? { id: 'wp', keepSubmitStory: true } : null },
   })
   const assembleListener = listeners.get('system-prompt/assemble')
   const pureSession = {
