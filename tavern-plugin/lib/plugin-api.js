@@ -2306,17 +2306,10 @@ export function createTavernPluginApi(deps) {
     return Array.from(settlementTools.values()).filter(entry => !disabled.has(entry.owner)).sort((a, b) => a.name.localeCompare(b.name))
   }
   const settlement = Object.freeze({
-    tools: async ({ gameId }) => (await settlementToolsFor(gameId)).map(e => e.tool),
-    has: name => settlementTools.has(name),
-    async toolNames({ gameId, turn }) {
-      const names = await settlementToolsFor(gameId)
-      const enabled = await Promise.all(names.map(e => settlementToolEnabled(e, { gameId, turn })))
-      const available = names.filter((_, i) => enabled[i])
-      return {
-        available: available.map(e => e.name),
-        unavailable: names.filter((_, i) => !enabled[i]).map(e => e.name),
-        required: available.filter(e => e.required).map(e => e.name)
-      }
+    async tools({ gameId, turn }) {
+      const entries = await settlementToolsFor(gameId)
+      const enabled = await Promise.all(entries.map(entry => settlementToolEnabled(entry, { gameId, turn })))
+      return entries.filter((_, i) => enabled[i]).map(entry => entry.tool)
     },
     async sections({ gameId, turn }) {
       const pending = deps.readPendingTurn ? await deps.readPendingTurn(gameId).catch(() => null) : null

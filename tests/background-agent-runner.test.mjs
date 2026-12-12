@@ -509,14 +509,12 @@ test('stage-director isolates native tools/persona and preserves correction hist
   }
 })
 
-test('插件结算工具：随后台会话固定注册，只在结算任务里可调用，说明附在本轮任务后', async () => {
+test('插件结算工具只在当前结算任务注册，说明附在本轮任务后', async () => {
   const registered = new Map(), texts = [], results = []
-  const pluginCalls = []
+  const pluginCalls = [], toolGames = []
   let work = Promise.resolve(), script = async () => {}
   const pluginSettlement = {
-    tools: () => [{ name: 'anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false }],
-    has: name => name === 'anchor_submit',
-    toolNames: async () => ({ available: ['anchor_submit'], unavailable: ['old_tool'] }),
+    tools: async ({ gameId }) => { toolGames.push(gameId); return [{ name: 'anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false }] },
     sections: async ({ gameId, turn }) => [{ text: gameId + ' 第 ' + turn + ' 轮记录锚点' }],
     calls: context => async (name, args) => { pluginCalls.push([context, name, args]); return JSON.stringify({ ok: true }) }
   }
@@ -550,16 +548,16 @@ test('插件结算工具：随后台会话固定注册，只在结算任务里�
       messages: [], tools: [{ name: 'posture_submit', parameters: { type: 'object' } }],
       stopToolsWhen: () => submitted, acceptWithoutText: () => submitted,
       onToolCall: async call => { if (call.name === 'posture_submit') submitted = true; return JSON.stringify({ ok: true }) } })
-    assert.ok(registered.has('anchor_submit'), 'plugin tools sit in the fixed tool list')
+    assert.ok(!registered.has('anchor_submit'), 'plugin tools are removed at the end of settlement')
+    assert.deepEqual(toolGames, ['parent'], 'the list is resolved once for this settlement')
     assert.deepEqual(pluginCalls, [[{ gameId: 'parent', turn: 4 }, 'anchor_submit', { text: '门' }]])
     assert.match(results[2], /提交结算之前/, 'after the final submission a plugin tool is refused')
     assert.match(texts[0], /<plugin_settlement>[\s\S]*Plugin tools available this turn: anchor_submit\. This list is current[\s\S]*parent 第 4 轮记录锚点/)
-    assert.doesNotMatch(texts[0], /old_tool/)
 
-    script = async () => { results.push(await registered.get('anchor_submit').execute({ text: '候选里' })) }
+    script = async () => { assert.ok(!registered.has('anchor_submit'), 'candidate cannot call a settlement tool') }
     await runner.run({ sessionId: 'parent', persistent: true, task: 'candidate', selection: { provider: 'test', model: 'test' },
       messages: [], tools: [{ name: 'candidate_submit', parameters: { type: 'object' } }], onToolCall: async () => '{}' })
-    assert.match(results.at(-1), /不允许调用 anchor_submit/)
+    assert.deepEqual(toolGames, ['parent'], 'candidate does not resolve settlement tools')
     assert.equal(pluginCalls.length, 1)
     assert.doesNotMatch(texts[1], /<plugin_settlement>/)
     assert.match(texts[1], /<plugin_task>\n<plugin_choice_requirements>\nparent 候选多给探索选项/)
@@ -626,12 +624,6 @@ test('插件结算工具 required 收卷控制：无必交立刻收卷、同轮�
       { name: 'narrative_anchor_read', description: '读取锚点', parameters: { type: 'object' }, countsTowardLimit: false, required: false },
       { name: 'narrative_anchor_submit', description: '提交锚点', parameters: { type: 'object' }, countsTowardLimit: false, required: anchorRequired }
     ],
-    has: name => name === 'narrative_anchor_read' || name === 'narrative_anchor_submit',
-    toolNames: async () => ({
-      available: ['narrative_anchor_read', 'narrative_anchor_submit'],
-      unavailable: [],
-      required: anchorRequired ? ['narrative_anchor_submit'] : []
-    }),
     sections: async () => [{ text: '本轮请记录叙事锚点' }],
     calls() {
       return async (name, args) => {
