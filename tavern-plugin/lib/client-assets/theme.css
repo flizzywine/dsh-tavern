@@ -4317,7 +4317,6 @@ body { --fork-accent-fill: var(--fk-s-base-fill, var(--fork-accent)); --fork-on-
   background: repeating-conic-gradient(color-mix(in srgb, var(--fork-ink) 8%, Canvas) 0 25%, Canvas 0 50%) 0 0 / 16px 16px; }
 .ap-framer-frame::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; box-shadow: 0 0 0 1px var(--fork-hairline), 0 0 0 100vmax color-mix(in srgb, var(--fork-surface) 72%, transparent); }
 .ap-framer-frame[data-shape=square] { border-radius: 20px; }
-.ap-framer-frame:active { cursor: grabbing; }
 .ap-framer-frame:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 3px; }
 .ap-framer-frame > img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
 .ap-framer-tools { display: flex; align-items: center; justify-content: center; gap: 6px; }

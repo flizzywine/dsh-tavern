@@ -295,16 +295,6 @@ function WorldBookAddMenu({ choices, loading, disabled, onOpen, onPick, label = 
 			}
 			// With the pack service 导出 is the one export sheet (DshCardExportSheet: format, 加密, packs and world books). Without it
 			// (no stage package) the page's ⋯ › 导出 lists the formats and 加密导出, saving through saveCardExport.
-			// The cover's upload button: a picture replaces the cover; a card file opens 更新 with it (preview, then 更新).
-			async function changeCover(item, file) {
-				setError("");
-				if (await cardCoverFileIsCard(file)) { cardUpdate.start(item.path, cardLibraryDisplayName(item), file); return; }
-				try {
-					await rpc("setCardCover", { path: item.path, image: bytesToBase64(new Uint8Array(await file.arrayBuffer())) });
-					noteTavernCardCoverChanged(item.path);
-					await refreshCards(); notifyTavernDataChanged(["cards"], "cards");
-				} catch (err) { setError(String(err && err.message || err)); }
-			}
 			function openCardExport() { if (card && !busy) dshExport.open(card, { hasImage: cards.find(item => item.path === card.path)?.hasImage }); }
 			async function encryptCurrentCard() {
 				if (!card || busy) return;
