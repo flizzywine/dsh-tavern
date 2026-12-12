@@ -20,6 +20,7 @@ const fixture=`;(()=>{
   const leases=new Map(),watchers=new Set(),notify=()=>watchers.forEach(fn=>fn());
   window.stageLeasesFixture={publish(id,lease){leases.set(id,Object.freeze(lease));notify()},release(id,owner){if(leases.get(id)?.owner===owner){leases.delete(id);notify()}},
     get:id=>leases.get(id)||null,subscribe:(id,fn)=>{watchers.add(fn);return()=>watchers.delete(fn)},attach:()=>()=>{}};
+  window.stageShellIO={probe:async()=>({installed:true,core:'/offline-core.js'})};
   window.plays=[];
   let open;window.kindsGate=new Promise(resolve=>{open=resolve});window.revealStage=()=>open({kinds:[]});
   window.stageShellOptions=host=>{
