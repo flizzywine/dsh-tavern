@@ -78,6 +78,21 @@ test('NPC registrations and ordinary copies deduplicate by original text before 
   assert.deepEqual(names(await rules([unmatched, ...roster])({}, {}, scene('关含英进门。'))), ['关含英'])
 })
 
+test('registered NPCs stay excluded through same-text copies in either order, except on manual retry', async () => {
+  const copy = { ...roster[0], ref: 'copy', title: '[mvu_update]副本', content: '  ' + roster[0].content + '\n' }
+  const ordinary = { ...copy, ref: 'separate', content: '单独的结算规则' }
+  const target = scene('ALICE 进门。')
+  target.variables.stat_data.NPC.关含英 = { 气血: 500 }
+  for (const entries of [[...roster, copy], [copy, ...roster], [...roster, { ...copy, constant: true }]]) {
+    const render = rules([...entries, ordinary])
+    assert.deepEqual(await render({}, {}, target), [ordinary.content])
+    const retry = { ...target, message: { ...target.message, mvu: { variableRetry: true } } }
+    assert.deepEqual(names(await render({}, {}, retry)), ['关含英', '关玉'])
+  }
+  const card = { character_book: { entries: [{ name: copy.title, content: copy.content, constant: true }] } }
+  assert.deepEqual(await rules(roster)({}, card, target), [])
+})
+
 test('NPC registration uses the card identity and aliases, keeps ambiguity, and compresses the fallback', async () => {
   const entries = [
     { ref: 'ordinary', title: '[mvu_update]日常规则', content: '普通结算规则' },

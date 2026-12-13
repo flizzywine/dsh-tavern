@@ -36,6 +36,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
   const registered = target?.variables?.stat_data?.NPC
   const eligible = new Set()
   const matches = new Set()
+  const registeredTexts = new Set()
   if (registered && typeof registered === 'object' && !Array.isArray(registered) && target?.message?.mvu?.variableRetry !== true) {
     const previous = Number.isInteger(target.messageId) ? chat.messages?.slice(0, target.messageId)
       .findLast(message => message?.role === 'assistant' && !message.greeting) : undefined
@@ -46,6 +47,8 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
       // A registration without authored keys remains part of the regular rules.
       if (!context.length || entry.constant === true || !entry.primaryKeys?.some(key => key.trim())) continue
       eligible.add(entry)
+      // A known NPC can still identify the scene and prevent a full-roster fallback.
+      if (Object.hasOwn(registered, record.name)) registeredTexts.add(entry.content.trim())
       if (context.some(text =>
         text.includes(record.name) || matchesWorldBookKeywords(entry, text, settings) || matchesIdentity(record, text)
       )) matches.add(entry)
@@ -53,11 +56,13 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
   }
 
   return entries.flatMap(entry => {
+    // Copies under other titles carry the same initial values, even across books.
+    if (registeredTexts.has(entry.content.trim())) return []
     const record = records.get(entry)
     if (!record) return [entry]
     // With no positive identification, retain the compressed roster. Ambiguous
     // aliases retain all matches, and a manual retry sees all profiles again.
-    if (eligible.has(entry) && (Object.hasOwn(registered, record.name) || (matches.size > 0 && !matches.has(entry)))) return []
+    if (eligible.has(entry) && matches.size > 0 && !matches.has(entry)) return []
     return [{ ...entry, mvuNpcRegistration: record }]
   })
 }
