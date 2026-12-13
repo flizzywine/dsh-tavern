@@ -72,6 +72,7 @@ export function createChatHistoryImportService({ initialization, cards, worldBoo
     const identity = createHash('sha256').update(JSON.stringify([input.cardPath, parsed.digest, input.textOnly === true, input.userName || parsed.userName, input.rescue || null])).digest('hex')
     const path = 'chat-imports/' + input.operationId + '.json'
     let journal = await store.readJson(path)
+    const resumingWrites = journal?.status === 'writing'
     if (journal && (journal.identity !== identity || journal.sessionId !== input.sessionId)) throw new Error('同一导入操作不能更换人物卡、内容或 Session')
     const existing = await chats.resolve(input.sessionId)
     if (existing) {
@@ -148,21 +149,38 @@ export function createChatHistoryImportService({ initialization, cards, worldBoo
       //
       // 这一圈里每一步都会写整份前缀，journal 又带着整个 plan（含全部消息）：每轮都回写
       // journal 就是「轮数 × 整档大小」的落盘，一段几十轮的迁移在手机上光这一步就要好几秒。
-      // 修订号在内存里传递，journal 只在整圈跑完后写一次；崩在中途只会让下次重做存档点。
+      // 修订号在内存里传递，journal 只在整圈跑完后写一次。中断时，未发布的
+      // Chat 已经保存了连续的检查点，按本次导入的身份与消息前缀核对后接着写。
       let revision = Number(journal.plan.chat._storageRevision) || 0
+      const head = resumingWrites ? await chats.read(journal.plan.chat.id) : undefined
+      if (head && head._storageRevision > revision + journal.plan.chat.timeline.checkpoints.length) {
+        throw new Error('导入期间对话已变化，拒绝覆盖现有进度')
+      }
       for (const checkpoint of journal.plan.chat.timeline.checkpoints) {
         if (checkpoint.beforeRevision !== undefined && await chats.readRevision(journal.plan.chat.id, checkpoint.beforeRevision)) continue
         const savedInput = journal.checkpointInputs.find(c => c.id === checkpoint.id)
-        const before = { ...structuredClone(journal.plan.chat), ...structuredClone(savedInput.before),
-          messages: structuredClone(journal.plan.chat.messages.slice(0, savedInput.messageCount)),
-          _storageRevision: revision }
-        before.timeline.checkpoints = []
-        delete before.participants
-        const saved = await chats.write(before, { source: 'chat-import.checkpoint' })
-        checkpoint.beforeRevision = saved._storageRevision
+        if (head && revision < head._storageRevision) {
+          const prior = revision + 1 === head._storageRevision ? head : await chats.readRevision(journal.plan.chat.id, revision + 1)
+          if (!prior || prior._storageRevision !== revision + 1 || prior.sessionId !== input.sessionId ||
+            prior.importHistory?.operationId !== input.operationId || prior.importHistory?.digest !== parsed.digest ||
+            prior.timeline?.checkpoints?.length !== 0 || prior.messages?.length !== savedInput.messageCount ||
+            prior.messages.some((row, index) => row.role !== journal.plan.chat.messages[index].role ||
+              row.text !== journal.plan.chat.messages[index].text)) {
+            throw new Error('导入检查点与当前对话不一致，拒绝覆盖现有进度')
+          }
+          revision = prior._storageRevision
+        } else {
+          const before = { ...structuredClone(journal.plan.chat), ...structuredClone(savedInput.before),
+            messages: structuredClone(journal.plan.chat.messages.slice(0, savedInput.messageCount)),
+            _storageRevision: revision }
+          before.timeline.checkpoints = []
+          delete before.participants
+          const saved = await chats.write(before, { source: 'chat-import.checkpoint' })
+          revision = saved._storageRevision
+        }
+        checkpoint.beforeRevision = revision
         delete checkpoint.importBefore
         delete checkpoint.importMessageCount
-        revision = Number(saved._storageRevision) || revision
         journal.plan.chat._storageRevision = revision
       }
       journal.status = 'prepared'
