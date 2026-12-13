@@ -6,6 +6,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { buildGameSave } from '../tavern-plugin/lib/domain/game-save.js'
 import { createGameSaveImporter } from '../tavern-plugin/lib/domain/game-save-import.js'
+import { createGameSaveResources } from '../tavern-plugin/lib/domain/game-save-resources.js'
+import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
+import { createFileResourceStore } from '../tavern-plugin/lib/domain/file-resources.js'
 import { createConversationHandlers } from '../tavern-plugin/lib/rpc/conversations.js'
 import { createUploads } from '../tavern-plugin/lib/domain/uploads.js'
 
@@ -37,6 +40,29 @@ async function harness(t, fail = '', options = {}) {
   })
   return { dataRoot, run, calls, states, metadata, hold(promise) { release = promise } }
 }
+
+test('旧存档发布失败只清理新建的卡，保留异路径复用的卡和剧本绑定', async t => {
+  const dataRoot = await mkdtemp(path.join(tmpdir(), 'save-card-'))
+  t.after(() => rm(dataRoot, { recursive: true, force: true }))
+  const resources = createFileResourceStore({ dataRoot })
+  const cardPreparation = createCardPreparation({ id: () => 'card-test', now: Date.now })
+  const payload = { kind: 'text', name: 'local.json', text: JSON.stringify({ name: 'Alice', description: 'story' }) }
+  const local = await resources.importCard(payload, cardPreparation.create({ kind: 'import', payload }))
+  const script = await resources.importText('source', { name: 'story.txt', text: 'local story' })
+  await resources.bindMaterial(local, script)
+  const h = await harness(t, 'publish', { prepareGameSaveResources: createGameSaveResources({ resources, cardPreparation }) })
+  for (const name of ['Alice', 'Bob']) {
+    const bytes = buildGameSave({
+      chat: { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/source.json', messages: [] },
+      revisions: [], session: { header: { id: 'old-session' }, events: [{ seq: 0, type: 'turn/end' }] },
+      card: { payload: { ...payload, name: 'source.json', text: JSON.stringify({ name, description: 'story' }) } }
+    })
+    await assert.rejects(h.run({ fileB64: bytes.toString('base64') }), /failed publish/)
+    assert.equal(h.states.at(-1).cardPath === local, name === 'Alice')
+    assert.deepEqual(await resources.list('card'), [local])
+    assert.equal(await resources.scriptForCard(local), script)
+  }
+})
 
 test('import RPC reads a raw uploaded save and releases the upload', async t => {
   const h = await harness(t)
