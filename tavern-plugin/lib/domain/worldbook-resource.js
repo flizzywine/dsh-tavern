@@ -21,6 +21,51 @@ function numberOr(value, fallback) {
   return Number.isFinite(next) ? next : fallback
 }
 
+function explicitEntryId(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 0 ? value : null
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim()
+    if (trimmed === '') return null
+    const parsed = Number(trimmed)
+    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null
+  }
+  return null
+}
+
+function resolveEmbeddedEntryUids(entries) {
+  const list = array(entries)
+  const reserved = new Set()
+  const assigned = new Array(list.length).fill(null)
+
+  for (let index = 0; index < list.length; index++) {
+    const entry = object(list[index])
+    const explicit = explicitEntryId(entry && entry.id)
+    if (explicit !== null && !reserved.has(explicit)) {
+      assigned[index] = explicit
+      reserved.add(explicit)
+    }
+  }
+
+  let nextFree = 0
+  for (let index = 0; index < list.length; index++) {
+    if (assigned[index] !== null) continue
+    let candidate
+    if (!reserved.has(index)) {
+      candidate = index
+    } else {
+      if (nextFree < index) nextFree = index
+      while (reserved.has(nextFree)) nextFree++
+      candidate = nextFree++
+    }
+    assigned[index] = candidate
+    reserved.add(candidate)
+  }
+
+  return assigned
+}
+
 function booleanOrNull(value) {
   return typeof value === 'boolean' ? value : null
 }
@@ -47,7 +92,7 @@ function identifyDocument(document) {
   throw new Error('无法识别世界书：需要 entries 对象、character_book，或 entries 数组')
 }
 
-function entryProjection(entry, sourceRef, format, index, bookChannel = 'auto', summaryOnly = false) {
+function entryProjection(entry, sourceRef, format, index, bookChannel = 'auto', summaryOnly = false, resolvedUid = undefined) {
   const embedded = format !== 'sillytavern-worldbook'
   // 整本默认通道会作用到所有未单独覆盖的条目；只有显式设置过通道的条目才算自有通道。
   const ownChannel = extensionValue(entry, ['tavern_channel'], null)
@@ -59,7 +104,7 @@ function entryProjection(entry, sourceRef, format, index, bookChannel = 'auto', 
   const displayIndex = numberOr(embedded ? extensionValue(entry, ['display_index', 'displayIndex'], index) : entry.displayIndex, index)
   const projection = {
     ref: sourceRef,
-    sourceUid: embedded ? (entry.id ?? index) : (entry.uid ?? sourceRef.replace(/^entry:/, '')),
+    sourceUid: embedded ? (resolvedUid ?? index) : (entry.uid ?? sourceRef.replace(/^entry:/, '')),
     sourcePath: embedded ? 'entries/' + index : 'entries/' + sourceRef.replace(/^entry:/, ''),
     title: str(entry.comment || entry.name).trim() || (primaryKeys[0] || '世界书条目 ' + (index + 1)),
     comment: str(entry.comment || entry.name),
@@ -126,11 +171,13 @@ export function inspectWorldBookDocument(document, options = {}) {
   const identified = identifyDocument(document)
   const book = identified.book
   const summaryOnly = options && options.summaryOnly === true
+  const embedded = identified.format !== 'sillytavern-worldbook'
+  const embeddedUids = embedded ? resolveEmbeddedEntryUids(book.entries) : null
   const records = identified.format === 'sillytavern-worldbook'
-    ? Object.entries(book.entries).map(function ([key, entry], index) { return { ref: 'entry:' + key, entry: object(entry) || {}, index } })
-    : array(book.entries).map(function (entry, index) { return { ref: 'entry:' + index, entry: object(entry) || {}, index } })
+    ? Object.entries(book.entries).map(function ([key, entry], index) { return { ref: 'entry:' + key, entry: object(entry) || {}, index, uid: undefined } })
+    : array(book.entries).map(function (entry, index) { return { ref: 'entry:' + index, entry: object(entry) || {}, index, uid: embeddedUids[index] } })
   const channel = worldBookDefaultChannel(book)
-  const entries = records.map(function (record) { return entryProjection(record.entry, record.ref, identified.format, record.index, channel, summaryOnly) })
+  const entries = records.map(function (record) { return entryProjection(record.entry, record.ref, identified.format, record.index, channel, summaryOnly, record.uid) })
   const view = {
     format: identified.format,
     displayName: worldBookDisplayName(document, options),
@@ -193,10 +240,10 @@ export function worldBookViewForWire(view, options = {}) {
   return wire
 }
 
-function standaloneEntryFromEmbedded(value, index) {
+function standaloneEntryFromEmbedded(value, index, resolvedUid) {
   const entry = object(value) || {}
   const extensions = object(entry.extensions) || {}
-  const uid = numberOr(entry.id, index)
+  const uid = resolvedUid !== undefined ? resolvedUid : (explicitEntryId(entry.id) ?? index)
   const position = extensionValue(entry, ['position'], entry.position === 'after_char' ? 1 : 0)
   const exported = Object.assign({}, clone(entry), {
     uid,
@@ -256,8 +303,10 @@ export function exportSillyTavernWorldBook(document) {
   const exported = clone(book)
   exported.originalData = clone(book)
   exported.entries = {}
-  array(book.entries).forEach(function (entry, index) {
-    const converted = standaloneEntryFromEmbedded(entry, index)
+  const entries = array(book.entries)
+  const uids = resolveEmbeddedEntryUids(entries)
+  entries.forEach(function (entry, index) {
+    const converted = standaloneEntryFromEmbedded(entry, index, uids[index])
     exported.entries[String(converted.uid)] = converted
   })
   return exported
@@ -334,8 +383,10 @@ export function exportCharacterBook(document, options = {}) {
   }
   exported.extensions = Object.assign({}, object(original.extensions) || {}, object(book.extensions) || {})
   if (!hasOwn(object(book.extensions) || {}, 'tavern_channel') && !hasOwn(book, 'channel')) delete exported.extensions.tavern_channel
-  const originals = new Map(array(original.entries).map(function (entry, index) {
-    return [numberOr(entry && entry.id, index), entry]
+  const originalEntries = array(original.entries)
+  const originalUids = resolveEmbeddedEntryUids(originalEntries)
+  const originals = new Map(originalEntries.map(function (entry, index) {
+    return [originalUids[index], entry]
   }))
   exported.entries = Object.values(book.entries).map(function (entry, index) {
     const uid = numberOr(entry && entry.uid, index)
