@@ -565,6 +565,9 @@ try{
  }
  const openWorkbench=()=>promptTab.click()
  await promptTab.click()
+ assert.equal(await presetPicker.count(),0)
+ assert.equal(await page.getByLabel('世界书',{exact:true}).inputValue(),'worldbook:')
+ await page.getByRole('button',{name:'高级选项',exact:true}).click()
  assert.equal(await presetPicker.inputValue(),'daily')
  await selectRule('template:')
  assert.equal(state.config.promptSystem,'workbench')

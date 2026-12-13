@@ -393,25 +393,27 @@
             : h('p', { className: 'dti-style-empty' }, (globalThis.__dshTavernT?.("imagePromptStyle.ce14fcce") ?? "还没有画风预设。点「新增一套」开始。")),
           h('details', { className: 'dti-style-disclosure' },
             h('summary', null, (globalThis.__dshTavernT?.("common.f0a4b83e") ?? "默认画风"), settingChevron()),
-            h('div', { className: 'dti-style-disclosure-body' },
-              h('div', { className: 'dti-style-fields' },
-                h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.51359eac") ?? "默认画师串"), h(PresetTextField, {
-                  value: config.styleArtists || '', multiline: true, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.51359eac") ?? "默认画师串"),
-                  style: ta('72px'), onCommit: value => save({ styleArtists: value }),
-                })),
-                h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"), h(PresetTextField, {
-                  value: config.styleNegative || '', multiline: true, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"),
-                  style: ta('72px'), onCommit: value => save({ styleNegative: value }),
-                }))))),
+            h('div', { className: 'dti-style-disclosure-body' }, h(DefaultStyleFields, { config, save }))),
         )
     }
 
-    function InlineStyleEditor({ config, save, styleId }) {
+    function DefaultStyleFields({ config, save }) {
+      const artist = globalThis.__dshTavernT?.("imagePromptStyle.51359eac") ?? "默认画师串"
+      const negative = globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"
+      return h('div', { className: 'dti-style-fields' },
+        h('label', null, artist, h(PresetTextField, { value: config.styleArtists || '', multiline: true,
+          ariaLabel: artist, style: promptArea(72), onCommit: value => save({ styleArtists: value }) })),
+        h('label', null, negative, h(PresetTextField, { value: config.styleNegative || '', multiline: true,
+          ariaLabel: negative, style: promptArea(54), onCommit: value => save({ styleNegative: value }) })))
+    }
+
+    function InlineStyleEditor({ config, save, styleId, inline = false }) {
+      if (inline && !styleId) return h(DefaultStyleFields, { config, save })
       const style = (config.stylePresets || []).find(item => item.id === styleId)
       const patch = change => save(({ stylePresets = [] }) => ({ stylePresets: stylePresets.map(item => item.id === styleId ? { ...item, ...change } : item) }))
       return h('div', { style: PROMPT_FIELDS, 'aria-label': (globalThis.__dshTavernT?.("imagePromptStyle.54d13ea0") ?? "引用画风编辑") },
         style ? h(React.Fragment, null,
-          h('strong', null, style.name),
+          inline ? null : h('strong', null, style.name),
           promptField((globalThis.__dshTavernT?.("imagePromptStyle.d69a39de") ?? "画风正面词"), h(PresetTextField, { multiline: true, value: style.artist || '', style: promptArea(72), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.a47162fa") ?? "引用画风正面词"), onCommit: artist => patch({ artist }) })),
           promptField((globalThis.__dshTavernT?.("imagePromptStyle.c8213e90") ?? "画风排除词"), h(PresetTextField, { multiline: true, value: style.negative || '', style: promptArea(54), ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.bd41703f") ?? "引用画风排除词"), onCommit: negative => patch({ negative }) })),
           h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptStyle.9c33006d") ?? "修改会保存到资料库，并用于其他引用这套画风的模板。")))
