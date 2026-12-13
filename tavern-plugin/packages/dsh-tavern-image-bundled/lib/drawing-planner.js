@@ -50,7 +50,8 @@ export function createDrawingPlanner({
   const toolErrors = []
   const rejectedDrawings = []
   const validDrawings = new Set()
-  const drawingKey = plan => JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.call.styleId, plan.people.map(c =>
+  const drawingKey = plan => JSON.stringify([plan.call.after, plan.call.scene.trim(), plan.call.shot, plan.call.styleId,
+    plan.call.composition, plan.call.interaction, plan.people.map(c =>
     [c.personId || c.who, c.extra, c.action.trim(), c.target, c.outfit, c.back_view, c.position, c.visibility])])
   const nativePlanner = Boolean(imageGeneration && useTavernBackground && typeof runAgent === 'function')
   const runNative = async (request, limit = want, lookup = Boolean(storyAssets && request.onDrawImage)) => {
@@ -84,7 +85,8 @@ export function createDrawingPlanner({
     if (plan.styleFallback) report?.('分镜指定的画风不可用，沿用本次默认画风。')
     consume(plan)
   }
-  async function runDrawingPlanner(options) {
+  async function runDrawingPlanner(inputOptions) {
+    const options = { ...inputOptions, plannerStrategy }
     const run = request => runPlanner(llm, request)
     const planWithAssets = request => nativePlanner ? runNative(request)
       : storyAssets && request.onDrawImage ? runStoryImageAgent(request, storyAssets, run) : run(request)

@@ -1,4 +1,4 @@
-import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
+import { drawImageTool, drawImageToolFor } from './draw-image-tool.js'
 import { drawComposition, usesDrawComposition } from './draw-strategy.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { stripImagePlacement } from './planner.js'
@@ -23,9 +23,9 @@ function fields(value, allowed, where) {
   }
 }
 
-export function readDrawImage(raw, paragraphs, definitions, { agentLayout = false } = {}) {
+export function readDrawImage(raw, paragraphs, definitions, { agentLayout = false, plannerStrategy } = {}) {
   const input = typeof raw === 'string' ? JSON.parse(raw) : raw
-  fields(input, agentLayout ? drawImageToolWithLayout.parameters.properties : spec, '顶层')
+  fields(input, drawImageToolFor({ agentLayout, plannerStrategy }).parameters.properties, '顶层')
   const { imageLayout: rawLayout, ...call } = input
   const imageLayout = agentLayout && normalizePlannedImageLayout(rawLayout)
   const paragraph = paragraphs.find(p => p.para === call.after)
@@ -37,6 +37,10 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
   if ([...call.title].length > TITLE_MAX) throw Error('title 是一个简短的画面名（' + TITLE_MAX + ' 字以内），场景写在 scene：' + call.title)
   const cast = call.characters === undefined ? [] : call.characters
   if (!Array.isArray(cast) || cast.length > spec.characters.maxItems) throw Error('characters 必须是数组，最多 6 人')
+  for (const key of ['composition', 'interaction']) {
+    if (call[key]) call[key] = stripImagePlacement(call[key])
+  }
+  if (call.interaction && cast.length < 2) throw Error('interaction 需要至少两名入镜人物。单人动作写入 action，与环境的关系写入 scene。')
   const available = (definitions.characters || []).filter(p => p.enabled !== false)
   const used = new Set()
   const people = cast.map((memberInput, i) => {
@@ -45,7 +49,7 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
     for (const key of ['appearance', 'outfit']) {
       if (c[key]) c[key] = stripImagePlacement(c[key])
     }
-    if (!c.who?.trim() || !c.action?.trim()) throw Error('每个人都需要 who 和 action')
+    if (!c.who?.trim() || (!c.action && !call.interaction)) throw Error('每个人都需要 who 和 action')
     const matches = available.filter(p => names(p).includes(label(c.who)))
     if (matches.length > 1) throw Error('人物「' + c.who + '」对应多条人物记录，请用当前卡中唯一的名字或别名。')
     const extra = matches.length ? undefined : c.appearance || stranger(c.who)
@@ -99,6 +103,19 @@ function interactionTag(action) {
   return ''
 }
 
+// Some planners repeat the handoff verb and its object in each caption.
+// Drop only a standalone handoff phrase whose object is already in the shared
+// description. Keep qualifiers, gestures and other independent actions.
+function personalAction(action, interaction) {
+  if (!interaction || !action) return action
+  const item = /^(?:递出|递过|接过|接住|接取)了?([\p{Script=Han}]+)$/u.exec(action)?.[1]
+  if (item && /递|接过|交给/.test(interaction) && interaction.includes(item)) return ''
+  const object = /^(?:holding|offering|passing|receiving|reaching for|taking) (?:a |an |the )?([a-z -]+)$/i.exec(action)?.[1]
+  if (!object || !/\b(?:pass(?:es|ing)?|hand(?:s|ing|ed)?|offer(?:s|ing)?|reach(?:es|ing)? for)\b/i.test(interaction)) return action
+  const sentence = ' ' + interaction.toLowerCase().replace(/[^a-z-]+/g, ' ') + ' '
+  return sentence.includes(' ' + object.toLowerCase() + ' ') ? '' : action
+}
+
 export function drawSubjects(plan, definitions, outfitsFor) {
   return plan.people.filter(c => c.personId).map(c => {
     const p = definitions.characters.find(p => p.id === c.personId)
@@ -120,7 +137,7 @@ export async function compileDrawImage(plan, definitions, {
   const bindNames = reference && zh && people.length > 1 && usesDrawComposition(strategy)
     && (mode === 'natural' || mode === 'structured')
   const positions = zh ? { left: '画面左侧', center: '画面中央', right: '画面右侧' } : { left: 'left', center: 'center', right: 'right' }
-  const shot = call.shot || (people.some(p => p.target || /走|跑|站起|坐|躺|walk|run|stand|sit|lying/i.test(p.action)) ? 'full-body' : people.length ? 'upper-body' : 'wide')
+  const shot = call.shot || (people.some(p => (p.target && !call.interaction) || /走|跑|站起|坐|躺|walk|run|stand|sit|lying/i.test(p.action)) ? 'full-body' : people.length ? 'upper-body' : 'wide')
   const full = ['full-body', 'wide'].includes(shot)
   const close = shot === 'close-up'
   const shots = { 'upper-body': 'upper body', 'close-up': 'close-up', 'full-body': 'full body', wide: 'wide shot' }
@@ -150,7 +167,8 @@ export async function compileDrawImage(plan, definitions, {
     const referenceName = bindNames && (p?.referenceImage || outfit?.characterOutfitImage) && p.name
     return { c, x, position, referenceName, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: negativePromptEnabled ? facts.negative : [], relations: [] }
   })
-  const phrases = [call.scene, ...rows.flatMap(r => [r.c.action, ...r.identity, ...r.negative])]
+  const sceneParts = [call.scene, call.composition, call.interaction].filter(Boolean)
+  const phrases = [...sceneParts, ...rows.flatMap(r => [r.c.action, ...r.identity, ...r.negative])].filter(Boolean)
   const material = rows.flatMap(r => [...r.identity, ...r.negative])
   const pending = [...new Set([...phrases.filter(s => cjk.test(s) && !acceptsChinese),
     ...(rewriteMaterial ? material.filter(s => rewriteMaterial(s, mode)) : [])])]
@@ -160,11 +178,16 @@ export async function compileDrawImage(plan, definitions, {
   // Co-located actors need stable numbers in both the subject and target.
   const useLocations = composition !== 'state'
     && new Set(rows.map(r => r.position)).size === rows.length
+  // A shared sentence already names both ends of the action. Native character
+  // markers still require a known verb and a validated target.
+  const sharedTag = native && call.interaction && rows.length === 2
+    ? interactionTag(call.interaction + ' ' + tr(call.interaction)) : ''
+  const actionTag = row => interactionTag(row.c.action + ' ' + tr(row.c.action)) || sharedTag
   for (const r of rows) {
-    if (!r.c.target) continue
+    if (!r.c.target || (call.interaction && !native)) continue
     const other = rows.find(next => next.c.who === r.c.target)
-    const relation = interactionTag(r.c.action + ' ' + tr(r.c.action))
-    const mutual = other.c.target === r.c.who && Boolean(relation) && relation === interactionTag(other.c.action + ' ' + tr(other.c.action))
+    const relation = actionTag(r)
+    const mutual = other.c.target === r.c.who && Boolean(relation) && relation === actionTag(other)
     if (native) {
       if (!relation) {
         r.relations.push('toward subject ' + (rows.indexOf(other) + 1) + ' (' + other.position + ')')
@@ -184,8 +207,8 @@ export async function compileDrawImage(plan, definitions, {
   }
   const framing = zh ? { 'upper-body': '半身', 'close-up': '面部特写', 'full-body': '全身', wide: '远景' }[shot] : shots[shot]
   const count = zh ? (people.length ? people.length + '人入镜' : '无人') : (people.length > 1 ? people.length + ' people' : people.length ? 'solo' : 'no humans')
-  const scene = tr(call.scene)
-  const prompts = composition === 'staging' ? render([count, scene, framing]) : render([framing, count, scene])
+  const scene = sceneParts.map(tr)
+  const prompts = composition === 'staging' ? render([count, ...scene, framing]) : render([framing, count, ...scene])
   const characters = rows.map((r, i) => {
     const viewpoint = [
       r.c.back_view && (zh ? '背对镜头' : 'from behind'),
@@ -200,7 +223,8 @@ export async function compileDrawImage(plan, definitions, {
     const numbered = zh ? location + '的第' + (i + 1) + '人' : 'subject ' + (i + 1) + ', ' + r.position
     const anchor = useLocations ? location : numbered
     const placed = !native && (people.length > 1 || r.c.position) && anchor
-    const motion = [tr(r.c.action), ...r.relations]
+    const action = tr(r.c.action)
+    const motion = [tags || native ? action : personalAction(action, tr(call.interaction)), ...r.relations]
     let prompt
     if (composition === 'motion') {
       prompt = render([placed, ...viewpoint, ...motion, ...identity])
@@ -212,12 +236,15 @@ export async function compileDrawImage(plan, definitions, {
       const subject = [...identity, ...viewpoint]
       if (native || tags) prompt = render([...subject, placed, ...motion])
       else {
-        const prefix = placed ? anchor + (zh ? '：' : ': ') : ''
-        prompt = prefix + [render(subject), render(motion)].filter(Boolean).join(zh ? '，' : ', ')
+        const detail = [render(subject), render(motion)].filter(Boolean).join(zh ? '，' : ', ')
+        prompt = placed && detail ? anchor + (zh ? '：' : ': ') + detail : detail
       }
     } else {
       prompt = render([!native && numbered, ...viewpoint, ...identity, ...motion])
     }
+    // Keep the character slot and its coordinates even when all the action
+    // is shared and the character record has no visible traits.
+    if (!prompt && call.interaction) prompt = numbered
     return { prompt, uc: render(r.negative.map(tr)), centers: r.x.toFixed(3) + ',0.5' }
   })
   return { after: call.after, mount, prompts, characters, subjects: drawSubjects(plan, definitions, outfitsFor),

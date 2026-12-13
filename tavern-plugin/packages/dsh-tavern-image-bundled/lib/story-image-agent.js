@@ -35,7 +35,7 @@ export async function runBackgroundStoryImageAgent(runAgent, options, { assets, 
   let lookingUp = false
   let rejected = 0
   let lastError = ''
-  const tools = onDrawImage ? [{ ...drawingTool({ agentLayout: options.agentLayout, storyTools: Boolean(assets) }), execute(input) {
+  const tools = onDrawImage ? [{ ...drawingTool({ ...options, storyTools: Boolean(assets) }), execute(input) {
     signal?.throwIfAborted()
     if (lookingUp) return { ok: false, ...drawReceipt }
     if (accepted.size >= batchSize) return { ok: false, error: '本批分镜张数已够' }

@@ -109,8 +109,8 @@ export function createPlannerRequestBuilder({
           return Object.fromEntries(scopedIds.filter(([, id]) => outfits.has(id)).map(([id, packId]) => [id, outfits.get(packId)]))
         } })
       : null
-    const readDrawing = input => readStoryDrawing(input, raw => readDrawImage(raw, numbered, scoped, { agentLayout }), storyAssets)
     const agentLayout = Boolean(imageGeneration && !trial && cfg.imageDisplayLayout === 'agent')
+    const readDrawing = input => readStoryDrawing(input, raw => readDrawImage(raw, numbered, scoped, { agentLayout, plannerStrategy }), storyAssets)
     const agentLayoutNotes = agentLayout ? cfg.imageDisplayAgentNotes : ''
     const agentLayoutKey = agentLayout ? createHash('sha256').update(JSON.stringify([agentImageLayoutGuidance, agentLayoutNotes])).digest('hex') : ''
     const storyResolution = normalizeStoryResolution(cfg.imageStoryResolution)
@@ -153,7 +153,9 @@ export function createPlannerRequestBuilder({
       agentLayout && agentImageLayoutGuidance + ' 把排版放进 draw_image 的 imageLayout。',
       agentLayoutFormat,
       agentLayoutNotes && '用户排版偏好：' + JSON.stringify(agentLayoutNotes),
-      drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { mode: plannerMode }),
+      drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, {
+        mode: plannerMode, backend: nativeBackend, source: instruction ? instruction + '\n' + body : body,
+      }),
       storyAssets && '本张实际生图目标：' + JSON.stringify({ provider: drawBackend, workflow: plannerWorkflow?.label,
         model: plannerWorkflow?.summary?.model || (plannerConfig.imageBackend !== 'comfyui' ? activeChannel(plannerConfig)?.model : undefined),
         promptMode: plannerMode, acceptsChinese: readsChinese, imageInput: referenceCapability(plannerConfig, plannerWorkflow),

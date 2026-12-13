@@ -1,5 +1,6 @@
 export const drawStrategies = Object.freeze({
   state: '按段追踪人物位置、视角、动作对象和穿着的变化，在要求的瞬间定格这一段的状态。',
+  director: '根据正文和本次要求，选一个能看清事件的瞬间。用视线、姿态和环境留下的痕迹表现已经发生的事。保持人物、穿着、道具数量和动作时点，沿用指定画风。',
   adaptive: '先按段追踪位置、穿着和道具归属的变化。单人抓住动作留下的可见细节，多人先分清谁对谁做什么，再核对左右与遮挡。空景只交代环境和事件留下的可见痕迹。',
   binding: '逐人绑定身份、站位、穿着和手中道具。沿正文追踪交接前后，定格时交代道具数量、持有者和接触对象，同一件道具只算一次。',
   motion: '从事件起因找到最能看出变化的一瞬。先确定施动者、动作方向与接触点，再写对方此刻可见的反应。只画同一时点，省去前因和后续。',
@@ -24,22 +25,60 @@ const formatInstructions = {
 }
 
 export function usesDrawComposition(strategy) {
-  return ['adaptive', 'binding', 'motion', 'staging'].includes(strategy)
+  return ['director', 'adaptive', 'binding', 'motion', 'staging'].includes(strategy)
 }
 
 // Greedy actions from the offline pairwise prompt trial. Untested formats
 // and empty scenes keep the standard composition.
 export function drawComposition(strategy, mode, backend, chinese, count) {
+  if (strategy === 'director') return 'binding'
   if (strategy !== 'adaptive') return usesDrawComposition(strategy) ? strategy : 'state'
   if (backend === 'novelai') return mode === 'tags' && count === 1 ? 'motion' : 'state'
   if (count > 1 && chinese && (mode === 'natural' || mode === 'structured')) return 'binding'
   return 'state'
 }
 
-export function drawStrategyPrompt(strategy, chinese, { numbered = true, mode } = {}) {
+function handoffExample(chinese, tags) {
+  const example = {
+    after: 1, title: '交接', shot: 'upper-body',
+    interaction: tags ? 'one ticket, handover' : chinese
+      ? '左侧的人把一张车票递到右侧的人手中' : 'The person on the left passes one ticket to the person on the right.',
+    composition: chinese ? '侧面双人构图，两人的脸和交接的手都在画内' : 'side view, both faces and hands in frame',
+    scene: chinese ? '站台' : 'train platform',
+    characters: [
+      { who: '旅客', position: 'left', appearance: chinese ? '成年旅客' : 'adult traveler', ...(tags && { action: 'offering' }), target: '检票员' },
+      { who: '检票员', position: 'right', appearance: chinese ? '成年检票员' : 'adult conductor', ...(tags && { action: 'reaching out' }) },
+    ],
+  }
+  return '交接写法示例（仅参考字段分工，全部内容按本段重写）：' + JSON.stringify(example)
+}
+
+// Give the planner only the example relevant to this turn and target format.
+function directorGuidance({ mode, backend, source }, chinese) {
+  const tags = mode === 'tags'
+  const lines = [
+    mode === 'natural' ? '用自然短句描述一个瞬间。' : formatInstructions[mode],
+    'title 用简短中文。' + (chinese ? '画面描述用简洁中文。' : '画面描述用英文，姓名和人物 ID 只放在 who 和 target。'),
+    'scene 只写本段已有的环境，composition 只写构图。多人互动用 interaction 交代共同动作与道具，保留物品的数量、颜色和材质。独立动作用 action。单人和空景省略 interaction。',
+    tags ? '共享道具放在全局 interaction，每个人的 action 用最短的动作标签标明分工。' : 'interaction 已写清的动作从个人 action 省略。',
+  ]
+  if (tags && backend === 'novelai') lines.push('牵手、拥抱等互动用 target 关联，插件按角色生成互动标记。')
+  if (tags && backend === 'sdwebui') lines.push('共用物件留在全局，人物栏各写本人的特征与动作，插件自动分隔。')
+  if (mode === 'mixed') lines.push('把动作方向和接触关系连成一句，避免用零散标签拼接双方关系。')
+  if (/递给|递出|递过|交给|接过|接住|交接|\b(?:passing|handing|offering|receiving)\b/iu.test(source)) {
+    lines.push('画交接时通常选 upper-body，同时看清双方表情和手中物件。物品只在 interaction 出现一次，递出者的 target 填接收者。', handoffExample(chinese, tags),
+      '仅套用与本张相符的字段。以本段人物、特征、站位、物品和环境为准。库外人物的衣着写入 appearance 即可。')
+  } else if (/遮挡|探头|只露|半掩|挡住|\b(?:peeking|obscured|partially hidden)\b/iu.test(source)) {
+    lines.push('遮挡写法示例：composition 交代前景边缘，action 写露出部位的动作。只有头部可见时填 visibility=head-only。')
+  }
+  return lines.join('\n')
+}
+
+export function drawStrategyPrompt(strategy, chinese, { numbered = true, mode, backend, source = '' } = {}) {
   const method = normalizeDrawStrategy(strategy)
   const instruction = drawStrategies[method]
   if (!instruction) return ''
+  if (numbered && method === 'director') return instruction + '\n' + directorGuidance({ mode, backend, source }, chinese)
   const compose = numbered && usesDrawComposition(method)
   return [
     numbered ? instruction : instruction.replace('编号正文', '正文'),

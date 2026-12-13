@@ -330,7 +330,7 @@ export function createStoryPlanner({
       try {
         const supplementOptions = {
           provider, model, reasoningEffort: plannerEffort, sessionId: sessionId || 'dsh-image-workbench',
-          signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]), agentLayout, storyTools: Boolean(storyAssets),
+          signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]), agentLayout, plannerStrategy, storyTools: Boolean(storyAssets),
           temperature: plannerTemperatureOf(config.plannerTemperature),
           system: system + '\n\n【补足本轮分镜】已有 ' + plans.length + ' 张，仅补 ' + needed + ' 张。'
             + '前面的张数和输出格式以本段为准。参考已有分镜的挂载段，优先选择能留出正文间隔的其他段落。画面应有不同动作、景别或叙事作用，继续遵守前面的画面规则。只写正文有依据的画面。'

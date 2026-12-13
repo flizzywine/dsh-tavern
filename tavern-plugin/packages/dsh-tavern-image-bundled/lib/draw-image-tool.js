@@ -117,3 +117,32 @@ export const drawImageToolWithLayout = {
     properties: { ...drawImageTool.parameters.properties, imageLayout: plannedImageLayoutProperty },
   },
 }
+
+// The validator and both planner transports must agree on the allowed fields.
+export function drawImageToolFor({ agentLayout, plannerStrategy } = {}) {
+  const tool = agentLayout ? drawImageToolWithLayout : drawImageTool
+  if (plannerStrategy !== 'director') return tool
+  const { characters, scene, ...properties } = tool.parameters.properties
+  const member = characters.items
+  return {
+    ...tool,
+    description: agentLayout ? tool.description : '按正文的 [n] 段号提交定格画面，一张图一次。插件补全画风与已登记人物的外貌、穿着。',
+    parameters: {
+      ...tool.parameters,
+      properties: {
+        ...properties,
+        // Put the event first so small planners can describe it before filling in the setting.
+        interaction: { type: 'string', description: '多人共同动作写在这里。按站位或可见特征交代各方、接触点和共享道具数量。独立动作或空景省略。' },
+        composition: { type: 'string', description: '可省。镜头朝向、画面重心、前后景或遮挡。景别用 shot。' },
+        scene: { ...scene, description: '只填环境短语（地点、时间、天气）。人物和动作写入专用字段。' },
+        characters: {
+          ...characters,
+          items: { ...member, required: ['who'], properties: {
+            ...member.properties,
+            action: { type: 'string', description: '独立动作必填。interaction 已写清此人的动作时可省略；有独立的表情、视线或衣着变化时才补充。' },
+          } },
+        },
+      },
+    },
+  }
+}

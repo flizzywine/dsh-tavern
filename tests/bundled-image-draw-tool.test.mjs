@@ -137,6 +137,75 @@ test('自适应试写按自定义渠道的协议绑定人物、动作对象和�
   assert.match(second.characters[1].prompt, /左侧的第2人.*伸手接伞/)
 })
 
+test('导演试写在共享动作里只描述一次道具，角色分栏保留各自动作，切换方案恢复原工具', async t => {
+  const requests = []
+  const drawing = { after: 1, title: '递杯', scene: '雨天的咖啡馆', shot: 'upper-body', characters: [
+    { who: '顾客', appearance: '穿白毛衣的女子', position: 'left' },
+    { who: '店员', appearance: '系蓝围裙的男子', position: 'right', target: '顾客', action: '递出黄杯' },
+  ] }
+  const runtime = await (await imagePluginFixture(t, {
+    config: { plannerStrategy: 'director', storyImageAgentEnabled: true, promptDefault: null, promptSystem: 'workbench',
+      imageBackend: 'qwen', activeImageChannel: 'q', imageChannels: [{ id: 'q', provider: 'qwen', baseUrl: 'https://example.test' }] },
+    llm: { async *stream(request) {
+      requests.push(request)
+      const fields = request.tools.find(tool => tool.name === 'draw_image').parameters.properties
+      const extra = fields.interaction
+        ? { composition: '侧面构图，桌沿在前景', interaction: '右侧男子微微前倾，把一只黄杯递向左侧女子伸出的双手' }
+        : { characters: [{ ...drawing.characters[0], action: '伸出双手' }, drawing.characters[1]] }
+      yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ ...drawing, ...extra }) } }
+    } },
+  })).start()
+  const input = { text: '男店员把黄杯递给女顾客。', agent: true }
+  const trial = await runtime.request('prompt-plan', input)
+  assert.equal(trial.status, 200, JSON.stringify(trial.body))
+  assert.equal(requests.length, 1)
+  assert.match(requests[0].system, /交接写法示例/)
+  assert.doesNotMatch(requests[0].system, /施动者 action 写清物件/)
+  const plan = trial.body.plans[0]
+  const preview = await runtime.request('prompt-preview', { text: plan.prompts, characters: plan.characters, drawImage: true })
+  assert.equal(preview.status, 200, JSON.stringify(preview.body))
+  const prompt = preview.body.result.positive
+  assert.equal(prompt.match(/黄杯/g)?.length, 1)
+  assert.match(prompt, /侧面构图.*右侧男子微微前倾，把一只黄杯递向左侧女子/)
+  assert.match(prompt, /左侧.*白毛衣/)
+  assert.match(prompt, /右侧.*蓝围裙/)
+  assert.doesNotMatch(prompt, /动作对象|互动来自|target/)
+  await runtime.request('config', { plannerStrategy: 'state' })
+  const standard = await runtime.request('prompt-plan', input)
+  assert.equal(standard.body.cached, false)
+  assert.equal(requests[1].tools.find(tool => tool.name === 'draw_image').parameters.properties.interaction, undefined)
+  assert.match(standard.body.plans[0].characters[1].prompt, /动作对象/)
+})
+
+test('导演构图和互动参与翻译，保留 NovelAI 双向标记与角色定位', async () => {
+  const read = characters => readDrawImage({ after: 1, title: '重逢', scene: 'station', composition: '侧面视角',
+    interaction: '两人牵手', characters }, [{ para: 1, text: '站台重逢' }], {}, { plannerStrategy: 'director' })
+  const pair = [
+    { who: '甲', appearance: 'blue hair', action: 'smiling', target: '乙', position: 'left' },
+    { who: '乙', appearance: 'red hair', action: 'blushing', target: '甲', position: 'right' },
+  ]
+  assert.throws(() => read(pair.slice(0, 1)), /至少两名/)
+  const plan = read(pair)
+  const params = { strategy: 'director', acceptsChinese: false, translate: async phrases => {
+    assert.deepEqual(phrases, ['侧面视角', '两人牵手'])
+    return new Map([['侧面视角', 'side view'], ['两人牵手', 'holding hands']])
+  } }
+  const native = await compileDrawImage(plan, {}, { ...params, mode: 'tags', backend: 'novelai' })
+  assert.match(native.prompts, /side view/)
+  assert.deepEqual(native.characters.map(c => c.centers), ['0.250,0.5', '0.750,0.5'])
+  for (const person of native.characters) assert.match(person.prompt, /mutual#holding hands/)
+  const mixed = await compileDrawImage(plan, {}, { ...params, mode: 'mixed', backend: 'anima' })
+  assert.match(mixed.prompts, /side view\. holding hands/)
+  for (const person of mixed.characters) assert.doesNotMatch(person.prompt, /mutual#|toward|holding hands/)
+  const defs = { characters: [{ id: 'a', name: '甲' }, { id: 'b', name: '乙' }] }
+  const pass = readDrawImage({ after: 1, title: '递票', scene: 'station', interaction: 'one ticket, handover',
+    characters: [{ who: '甲', target: '乙' }, { who: '乙' }] }, [{ para: 1, text: '递票' }], defs, { plannerStrategy: 'director' })
+  const emptyTraits = await compileDrawImage(pass, defs, { strategy: 'director', mode: 'tags', backend: 'novelai',
+    outfitsFor: () => [], characterTags: () => ({ tags: [], negative: [] }) })
+  assert.match(emptyTraits.characters[0].prompt, /toward subject 2/)
+  assert.match(emptyTraits.characters[1].prompt, /subject 2, right/)
+})
+
 test('自适应单人标签区分 NovelAI 原生角色和聊天协议，空景沿用标准构图', async () => {
   const read = characters => readDrawImage({ after: 1, title: '夜班', scene: 'station', characters },
     [{ para: 1, text: '站台' }], {})
@@ -466,7 +535,7 @@ test('双轮复核通过试写接入，段位改动时保留初稿', async t => 
   })).start()
   const state = (await runtime.request('state')).body
   assert.deepEqual(state.config.plannerStrategies.map(item => item.id),
-    ['state', 'adaptive', 'binding', 'motion', 'staging', 'candidates', 'verified', 'direct', 'original'])
+    ['state', 'director', 'adaptive', 'binding', 'motion', 'staging', 'candidates', 'verified', 'direct', 'original'])
   const review = await runtime.request('prompt-plan', { text })
   assert.equal(review.status, 200, JSON.stringify(review.body))
   assert.match(review.body.plans[0].prompts, /blue lamp on the platform/)
@@ -707,9 +776,9 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
   const text = '月台上亮起了一盏蓝灯。'
   const paragraphs = numberParagraphs(text)
   const runs = []
-  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern', styleId: 'unregistered-style' }
+  const drawing = { after: 1, title: '蓝灯', scene: 'empty platform, blue lantern', composition: 'low angle', styleId: 'unregistered-style' }
   const runtime = await (await imagePluginFixture(t, {
-    config: { plannerEnabled: false, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1,
+    config: { plannerEnabled: false, storyImageAgentEnabled: true, storyImageInBackground: true, plannerCount: 1, plannerStrategy: 'director',
       imageBackend: 'sdwebui', activeImageChannel: 'sd', promptMode: 'tags',
       imageChannels: [{ id: 'sd', provider: 'sdwebui', baseUrl: 'https://sd.example.test' }] },
     tavern: { apiVersion: 5, list: async () => [], onTurnSettled() {}, promptSection() {},
@@ -722,15 +791,21 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
         assert.equal(options.taskName, 'story-image-manual')
         assert.equal(options.selection.model, 'background')
         assert.ok(options.tools.some(tool => tool.name === 'find_image_assets'))
+        assert.ok(options.tools.find(tool => tool.name === 'draw_image').parameters.properties.composition)
         assert.match(options.tools.find(tool => tool.name === 'draw_image').execute({ ...drawing, after: 2 }).error, /段号/)
         assert.equal(options.tools.find(tool => tool.name === 'draw_image').execute(drawing).ok, true)
         return { text: '', traceSessionId: 'image-agent-child' }
       } },
     llm: { async *stream() { yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify(drawing) } } } },
   })).start()
-  globalThis.fetch = async () => imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  const sent = []
+  globalThis.fetch = async (_, init) => {
+    sent.push(JSON.parse(init.body).prompt)
+    return imageJson({ images: [IMAGE_PNG.toString('base64')] })
+  }
   const result = await runtime.request('draw-turn', { gameId: 'g', turn: 1 })
   assert.equal(result.body.attached, 1, JSON.stringify(result.body))
+  assert.match(sent[0], /empty platform, blue lantern, low angle/)
   assert.equal(runs.length, 1)
   const [{ id }] = (await runtime.request('runtime')).body.tasks
   const { log } = (await runtime.request('task-log?id=' + id)).body
@@ -739,5 +814,6 @@ test('关闭自动配图后，手动配图仍进入酒馆后台并记录子智�
   assert.equal((await runtime.request('config', { storyImageInBackground: false })).status, 200)
   const foreground = await runtime.request('draw-turn', { gameId: 'g', turn: 1 })
   assert.equal(foreground.body.attached, 1, JSON.stringify(foreground.body))
+  assert.equal(sent[1], sent[0])
   assert.equal(runs.length, 1)
 })

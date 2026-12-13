@@ -1,10 +1,10 @@
-import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
+import { drawImageTool, drawImageToolFor } from './draw-image-tool.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { STRUCTURED_PROMPT_GUIDANCE } from './prompt-presets.js'
 import { characterLibraryPrompt, libraryImageDetails, libraryPromptOverride } from './library-prompts.js'
 
-export function drawingTool({ agentLayout, storyTools }) {
-  const tool = agentLayout ? drawImageToolWithLayout : drawImageTool
+export function drawingTool({ agentLayout, storyTools, plannerStrategy }) {
+  const tool = drawImageToolFor({ agentLayout, plannerStrategy })
   return !storyTools ? tool : { ...tool, parameters: { ...tool.parameters, properties: {
     ...tool.parameters.properties, styleId: { type: 'string', description: '本张临时画风。填写 find_image_assets 返回的准确画风 ID。省略沿用当前设置。' },
   } } }
@@ -644,7 +644,7 @@ function plannerSessionId(sessionId) {
 }
 
 /** 真正调一次模型，把流式文本收完。 */
-export async function runPlanner(llm, { onDrawImage, provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId, agentLayout = false, storyTools = false, history = [], extraTools = [], captureBlocks = false }) {
+export async function runPlanner(llm, { onDrawImage, provider, model, system, text, maxTokens = 12000, temperature = 1, signal, onDelta, images, reasoningEffort, sessionId, agentLayout = false, storyTools = false, plannerStrategy, history = [], extraTools = [], captureBlocks = false }) {
   signal?.throwIfAborted()
   if (!llm || typeof llm.stream !== 'function') throw new Error('当前 DSH 没有可用的 llm 服务')
   if (!provider || !model) throw new Error('还没在控制台里选规划用的模型')
@@ -684,7 +684,7 @@ export async function runPlanner(llm, { onDrawImage, provider, model, system, te
     } catch { /* if capability lookup is unavailable, retain the DSH default */ }
   }
   const scopedSessionId = plannerSessionId(sessionId)
-  const submitTool = drawingTool({ agentLayout, storyTools })
+  const submitTool = drawingTool({ agentLayout, storyTools, plannerStrategy })
   const chunks = llm.stream({
     ...(scopedSessionId ? { sessionId: scopedSessionId } : {}),
     provider,
