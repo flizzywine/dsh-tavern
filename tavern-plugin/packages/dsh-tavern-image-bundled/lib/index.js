@@ -84,6 +84,8 @@ import { createReferenceRoutes } from './http/references.js'
 import { createBackupRoutes } from './http/backup.js'
 import { createPromptPreview } from './http/prompt-preview.js'
 import { createStoryPlanner } from './story-planner.js'
+import { createStoryImageAssets } from './story-image-assets.js'
+import { currentStoryAnchor, runBackgroundStoryImageAgent } from './story-image-agent.js'
 import { createPlanStore } from './plan-store.js'
 import { createTaskRegistry, taskLogText } from './task-registry.js'
 import { createDiagnostics, errText } from './diagnostics.js'
@@ -106,7 +108,7 @@ import {
 } from './definition-schema.js'
 import {
   structuredCharacterNames, applyShotOutfits, expandRosterCalls, chinesePerson, chineseAllowed,
-  rosterStyle, cardBindingMatches,
+  rosterStyle, cardBindingMatches, characterOutfits,
 } from './character-prompt.js'
 import { shotConflict } from './scene-context.js'
 import { scanWorkflows, loadWorkflows, pickWorkflow } from './comfy-workflows.js'
@@ -953,7 +955,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     }
 
     /** 重画时「重新整理提示词」：按玩家意见（可为空）改写一张图的提示词，用规划模型。 */
-    async function revisePrompt({ prompt, characters = [], instruction, sessionId, turn, signal } = {}) {
+    async function revisePrompt({ prompt, characters = [], instruction, sessionId, turn, textVersion, signal, characterSnapshot, promptMode } = {}) {
       if (!deps.llm) throw new Error('当前 DSH 没有 llm 服务，无法整理提示词')
       let original = String(prompt ?? '').trim()
       if (Array.isArray(characters) && characters.length && !/<scene_composition|<character_\d/i.test(original)) original = formatPromptsBlock(original, characters)
@@ -965,7 +967,18 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const system = '你是生图提示词编辑。根据原提示词、这一轮正文和玩家意见，写出这张图的新提示词。保持原提示词的写法（标签或自然语言）、画风词和人物外貌；只按意见改动画面内容、构图、镜头或动作。只输出新的提示词本身，不要解释，不要加引号或代码块。'
       const ask = ['原提示词：\n' + original, story ? '这一轮正文：\n' + story : '',
         '玩家意见：\n' + (String(instruction ?? '').trim() || '没有具体意见：人物和场景不变，重新构思构图、镜头和动作，画一个不同的瞬间')].filter(Boolean).join('\n\n')
-      const result = await runPlanner(deps.llm, { provider, model, reasoningEffort, system, text: ask, temperature: 0.9, maxTokens: 4000, signal })
+      const request = { provider, model, reasoningEffort, system, text: ask, temperature: 0.9, maxTokens: 4000, signal }
+      let result
+      if (config.storyImageAgentEnabled && sessionId && typeof deps.tavern?.runTask === 'function') {
+        const card = await currentCard(sessionId, turn)
+        const scoped = applyCharacterSnapshot(definitions, characterSnapshot)
+        const people = card ? { ...scoped, characters: scopeCharacters(scoped.characters, card) } : scoped
+        const assets = createStoryImageAssets({ definitions: () => people, config, outfitsFor: characterOutfits,
+          paragraphs: [{ para: 1, text: story }], promptMode: promptMode || config.promptMode })
+        const runAgent = input => deps.tavern.runTask({ ...input, gameId: sessionId })
+        const historyRecall = await currentStoryAnchor(deps.tavern, sessionId, turn, textVersion)
+        result = await runBackgroundStoryImageAgent(runAgent, request, { assets, limit: 1, historyRecall })
+      } else result = await runPlanner(deps.llm, request)
       let revised = String(result?.text ?? '').replace(/^```\w*\s*|\s*```$/g, '').trim()
       if (!revised) throw new Error('模型没有给出新的提示词')
       return (structured ? preserveCharacterMetadata(original, revised, characters) : revised).slice(0, 12000)

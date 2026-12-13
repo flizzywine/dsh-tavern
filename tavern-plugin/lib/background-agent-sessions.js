@@ -241,8 +241,11 @@ export function createBackgroundAgentSessions(options, task) {
     runtimeInput.worldbookSkillsEnabled = !['stage-director', 'polish'].includes(input.task) && input.ownPrefix !== true && Boolean(await options.resolveWorldbookSkills?.(input))
     // The game's web search setting, unless the task rules it out (style reference, worldbook
     // filter: paid, slow, and what they look for is not on the open web).
-    if (options.resolveWebSearch && input.task !== 'polish' && input.ownPrefix !== true && input.webSearchEnabled !== false) {
+    const inheritSearch = input.task === 'plugin' && input.inheritWebSearch === true
+    if (options.resolveWebSearch && input.task !== 'polish' && (input.ownPrefix !== true || inheritSearch) && input.webSearchEnabled !== false) {
       runtimeInput.webSearchEnabled = await options.resolveWebSearch(input)
+    } else if (input.ownPrefix === true) {
+      runtimeInput.webSearchEnabled = false
     }
     const persistent = input.persistent === true
     const startOver = input.newSession === true || input.startOverAfterRewindFailure === true
@@ -434,7 +437,7 @@ export function createBackgroundAgentSessions(options, task) {
     requestContexts.set(traceSessionId, {
       scope: 'background',
       worldbookSkillsEnabled: runtimeInput.worldbookSkillsEnabled,
-      webSearchEnabled: !['stage-director', 'polish'].includes(input.task) && input.ownPrefix !== true && runtimeInput.webSearchEnabled === true,
+      webSearchEnabled: !['stage-director', 'polish'].includes(input.task) && runtimeInput.webSearchEnabled === true,
       parentSessionId: str(input.sessionId),
       selection: { ...input.selection },
       maxTokens,

@@ -1,3 +1,11 @@
+// An omitted field inherits the daily setting. An empty string explicitly clears it.
+export function storyPresetFields(source) {
+  return {
+    ...(typeof source?.plannerExtra === 'string' ? { plannerExtra: source.plannerExtra } : {}),
+    ...(typeof source?.styleId === 'string' ? { styleId: source.styleId.trim().slice(0, 120) } : {}),
+  }
+}
+
 // Story generation, tryout and "save a copy" use the same live references.
 // Replacing a book or a style must not edit the source preset.
 export function composeStoryPreset(preset, overrides, fallbackFormat = 'auto') {
@@ -27,5 +35,7 @@ export function composeStoryPreset(preset, overrides, fallbackFormat = 'auto') {
     blocks = blocks.filter(block => !isStoryStyle(block))
     blocks.splice(at < 0 ? blocks.length : at, 0, { kind: 'style', title: '画风', text: '', styleId: overrides.styleId })
   }
-  return { ...base, structure: { ...structure, format, blocks } }
+  const fields = storyPresetFields(overrides)
+  if (base.independent) delete fields.styleId
+  return { ...base, ...fields, structure: { ...structure, format, blocks } }
 }

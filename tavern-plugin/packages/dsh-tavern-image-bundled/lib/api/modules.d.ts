@@ -28,6 +28,9 @@ export interface PromptPresetDefinition {
   /** Namespaced as plugin.name, so it never collides with built-in or saved presets. */
   id: string; name: string; source?: string; positive?: string; negative?: string;
   tagPositive?: string; naturalPositive?: string; mixedPositive?: string; structuredPositive?: string; structuredNegative?: string;
+  /** Story planning instructions. Omit to inherit the daily setting or set '' to clear it. */
+  plannerExtra?: string;
+  styleId?: string;
   /** Template blocks, e.g. `{ kind: 'style', title, text, usage }` for style text only one usage needs. */
   structure?: { format: 'auto' | 'tags' | 'natural' | 'mixed' | 'structured'; blocks: object[] };
   /** Leave out the user's style library and manual additions. */

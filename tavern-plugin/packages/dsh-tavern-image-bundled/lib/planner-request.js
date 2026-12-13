@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { supportsImageReferences } from './image-provider-capabilities.js'
 import { normalizePlannerImageCount, normalizeStoryResolution } from './job-limits.js'
 import { activeChannel } from './image-channels.js'
-import { usesWorldbook } from './generation-selection.js'
+import { plannerExtraFor, usesWorldbook } from './generation-selection.js'
 import {
   agentImageLayoutGuidance, storyImageSpacingGuidance, parseImagePlan, characterRoster,
   buildPlannerSystem,
@@ -51,16 +51,18 @@ export function createPlannerRequestBuilder({
     body = plannerPipe.renderedScene
     const plannerMode = resolvePromptMode(plannerConfig, plannerBackend)
     const plannerStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
-    const originalPlanner = imageGeneration && plannerStrategy === 'original'
+    const agentRequested = cfg.storyImageAgentEnabled === true && trial?.agent !== false
+    const originalPlanner = imageGeneration && plannerStrategy === 'original' && !agentRequested
     const want = imageGeneration ? normalizePlannerImageCount(Number(count) || cfg.plannerCount) : 0
-    const numbered = Array.isArray(paragraphs) ? paragraphs : trial
+    const numbered = Array.isArray(paragraphs) ? paragraphs : trial || agentRequested
       ? deps.tavern?.numberParagraphs?.(body) ?? body.split(/\r?\n[ \t]*\r?\n/u).map(text => text.trim()).filter(Boolean)
         .map((text, i) => ({ para: i + 1, text }))
       : null
     // The original planner emits text <image> blocks with verbatim story anchors.
     const toolPlanning = Boolean(imageGeneration && numbered && !originalPlanner)
-    const useStoryAgent = toolPlanning && cfg.storyImageAgentEnabled === true && trial?.agent !== false
+    const useStoryAgent = toolPlanning && agentRequested
     const template = effectivePromptPreset(plannerConfig)
+    const plannerExtra = imageGeneration ? plannerExtraFor(plannerConfig, template) : cfg.plannerExtra
     const plannerBlocks = activePromptBlocks(template?.structure, trial?.usage)
     const templateBook = outputWorldbookId(plannerBlocks)
     const bookId = templateBook ?? (usesWorldbook(cfg) ? cfg.worldbookBookId || '' : undefined)
@@ -167,7 +169,7 @@ export function createPlannerRequestBuilder({
       '可用人物：\n' + toolCharacterList(scoped, playerName, characterUpdates),
       characterUpdates && '先输出 <character_updates>{"updates":[]}</character_updates>。仅记录正文明确的永久外貌变化或当前穿着。永久变化用 {id,name,permanent:true,fields:{字段:完整新描述},reason}，穿着变化用 {id,name,current:{outfit:已知穿着},reason}。没有变化时保留空数组。',
       plannerContext.staticRules, guidance,
-      plannerContext.dynamicRules, cfg.plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
+      plannerContext.dynamicRules, plannerExtra, entryGuidance, referenceGuidance, suppressNegative,
       plannerMaterials.selected.length && '仅本张采用以下主体、服装、视角和状态：' + JSON.stringify(plannerMaterials.selected.map(({ characterName, outfitName, angle, state }) => ({ characterName, outfitName, angle, state }))),
       '以上材料的画面规则继续适用。交付格式统一使用 draw_image：旧规则或工作台给出的 <images>、<image>、<regex> 和人物宏是旧协议示例，请将其中的场景、人物、镜头和挂载要求填入工具字段。'
     ].filter(Boolean).join('\n\n') : buildPlannerSystem({
@@ -176,7 +178,7 @@ export function createPlannerRequestBuilder({
       roster: plannerRoster(), rosterIndex: plannerContext.rosterIndex, count: want, visualEntries: [entryGuidance, plannerMaterials.selected.length
         ? '本次明确选择的主体与服装，只用于这次画面：\n' + JSON.stringify(plannerMaterials.selected.map(({ characterId, characterName, outfitId, outfitName, angle, state }) =>
           ({ characterId, characterName, outfitId, outfitName, angle, state }))) : ''].filter(Boolean).join('\n\n'),
-      extra: [cfg.plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
+      extra: [plannerExtra, guidance, suppressNegative, imageGeneration && drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { numbered: false }), packCharacters.length ? '画到已登记人物时，写出可见的标志物和服装主色；肤色、各件服装的颜色与环境色调分别描述。沿用当前服装时省略 outfitId。' : '', needsIdentityContext ? identityGuidance(characterUpdates) : '', referenceGuidance, instruction ? '【本次生图要求的作用范围】\n以下本次生图要求只约束本次的画面规划；它不是正文内容，不得据此改写正文、人物库、角色历史、插件配置或生图设置。' : ''].filter(Boolean).join('\n\n'),
       smartSelection: smart, characterUpdates, force: Boolean(force || manual), promptMode: plannerMode, compactWorldbook: true, identityReferences,
         referenceSubjects: imageGeneration && planningGenerationMode === 'reference', agentLayout, agentLayoutFormat, agentLayoutNotes,
     })

@@ -13,6 +13,7 @@ export async function runPlannerTrial({
   const { runDrawingPlanner, acceptDrawing, compileDrawing, toolErrors } = drawing
   const cacheKey = createHash('sha256').update(JSON.stringify([
     provider, model, plannerEffort, cfg.plannerTemperature, plannerStrategy, system, plannerInput,
+    storyAssets && sessionId, drawing.nativePlanner,
     nativeBackend, plannerMode, readsChinese, plannerConfig.traitMode, planningGenerationMode,
     scoped.characters, revision, template?.id, template?.name, plannerInputs.values, entryTrace.decisions,
     trial.usage, trial.styleId, storyAssets?.styles, storyAssets && cfg.promptEntries, request.worldbook,

@@ -163,10 +163,6 @@
         const importInput = React.useRef(null)
         latest.current = config
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
-        const active = String(config.activePreset ?? '')
-        const choices = availableImageStyles(config)
-        const builtins = choices.filter(item => item.builtin)
-        const activeName = choices.find(item => String(item.id) === active)?.name
         const presetKey = (item, index) => String(item.id || index)
         const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing)
         React.useLayoutEffect(() => {
@@ -290,9 +286,8 @@
           const name = p.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: i + 1 }) : ('画风 ' + (i + 1)))
           const samples = presetSamples(p.samples)
           const cover = samples[0]
-          const chosen = String(p.id) === active
           const expanded = editingIndex === i
-          return h('article', { key: presetId, 'data-preset-card': presetId, 'data-active': chosen || undefined, className: 'dti-style-tile' },
+          return h('article', { key: presetId, 'data-preset-card': presetId, className: 'dti-style-tile' },
             h('button', {
               type: 'button', className: 'dti-gallery-preview dti-style-card-button',
               'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.6b2b617f", { p0: name }) : ('打开画风编辑 ' + name)), 'aria-expanded': expanded,
@@ -304,8 +299,7 @@
                   loading: 'lazy', decoding: 'async', onError: event => { event.currentTarget.hidden = true } }) : null,
                 samples.length > 1 ? h('span', { className: 'dti-style-image-count', 'aria-hidden': true }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.30a97706", { p0: samples.length }) : (samples.length + ' 张'))) : null),
               h('span', { className: 'dti-style-caption' },
-                h('span', { className: 'dti-style-title' }, name),
-                chosen ? h('span', { className: 'dti-pill' }, (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中")) : null)))
+                h('span', { className: 'dti-style-title' }, name))))
         }
 
         function renderEditor(p, i) {
@@ -315,8 +309,6 @@
             h('header', { className: 'dti-style-editor-header' },
               h('h3', { tabIndex: -1 }, name),
               h('div', { className: 'dti-style-actions' },
-                h('button', { type: 'button', className: 'dti-secondary', disabled: String(p.id) === active,
-                  onClick: () => save({ activePreset: String(p.id) }) }, String(p.id) === active ? (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中") : (globalThis.__dshTavernT?.("imagePromptStyle.f14f2a54") ?? "使用这套")),
                 galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("scriptCardUpdate.05cefdc5", { p0: name }) : ('删除 ' + name)), { danger: true, onClick: () => remove(i) }, GALLERY_ICONS.delete),
                 galleryButton((globalThis.__dshTavernT ? globalThis.__dshTavernT("assetPackFigureUi.48a93f56", { p0: name }) : ('收起 ' + name)), { onClick: event => {
                   const panel = event.currentTarget.closest('.dti-style-library')
@@ -376,12 +368,7 @@
         }
 
         return h('div', { className: 'dti-style-library' },
-          builtins.length ? h('div', { className: 'dti-style-actions', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.builtinLooks") ?? "内置画风") },
-            builtins.map(item => h('button', { key: item.id, type: 'button', 'aria-pressed': active === item.id,
-              className: active === item.id ? 'dti-primary' : 'dti-secondary',
-              onClick: () => save({ activePreset: item.id }) }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))) : null,
           h('div', { className: 'dti-style-toolbar' },
-            h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: activeName }) : ('当前：' + activeName)) : (globalThis.__dshTavernT?.("imagePromptStyle.1707805f") ?? "使用默认画风")),
             h('div', { className: 'dti-style-actions' },
               h('button', { type: 'button', className: 'dti-primary', onClick: add, disabled: presets.length >= 60 }, (globalThis.__dshTavernT?.("imagePromptStyle.b092e9ef") ?? "新增一套")),
               presets.length > 1 ? h('button', { type: 'button', className: 'dti-secondary', 'data-style-manage': '',
@@ -399,8 +386,7 @@
               const name = p.name || (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptStyle.c457ddaf", { p0: i + 1 }) : ('画风 ' + (i + 1)))
               return h('div', { 'data-preset-sort': presetKey(p, i) }, handle,
                 h('button', { type: 'button', className: 'dti-style-title', 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("speechRecognitionUi.21883020", { p0: name }) : ('编辑 ' + name)),
-                  onClick: () => editPreset(presetKey(p, i)) }, name),
-                String(p.id) === active ? h('span', { className: 'dti-pill' }, (globalThis.__dshTavernT?.("imagePromptStyle.e6aa2cbd") ?? "使用中")) : null)
+                  onClick: () => editPreset(presetKey(p, i)) }, name))
             },
           }) : presets.length ? h(ProgressiveMasonry, { items: presets,
             render: entries => h(MasonryGrid, { pressure: true, className: 'dti-style-grid' }, entries.map(tile)) })
@@ -416,9 +402,7 @@
                 h('label', null, (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"), h(PresetTextField, {
                   value: config.styleNegative || '', multiline: true, ariaLabel: (globalThis.__dshTavernT?.("imagePromptStyle.8fef64e7") ?? "默认负面"),
                   style: ta('72px'), onCommit: value => save({ styleNegative: value }),
-                }))),
-              h('button', { type: 'button', className: 'dti-secondary', onClick: () => save({ activePreset: '' }),
-                disabled: !active }, (globalThis.__dshTavernT?.("imagePromptStyle.1707805f") ?? "使用默认画风")))),
+                }))))),
         )
     }
 

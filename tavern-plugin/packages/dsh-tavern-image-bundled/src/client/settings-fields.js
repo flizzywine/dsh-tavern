@@ -228,16 +228,21 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-count-control > input { width: 76px !important; font-variant-numeric: tabular-nums !important; }
 .dti-count-note { grid-column: 2; color: var(--dsw-alias-label-primary); font-size: 12px; }
 .dti-model-feedback { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--dsw-alias-label-secondary); }
-.dti-presets-heading { display: flex; align-items: center; justify-content: space-between; }
-.dti-daily-prompt .dti-presets-heading { padding: 8px var(--dti-settings-inset) 5px; font-size: 14px; gap: 8px; flex-wrap: wrap; }
-.dti-daily-prompt .dti-presets-heading strong { margin-inline-end: auto; }
+.dti-agent-choice .dti-switch { justify-self: end; }
+.dti-workbench > .dti-prompt-card { display: block; margin: 0; padding: 0; min-inline-size: 0; }
+.dti-prompt-card .dti-rule-options { padding: 0; border-top: var(--dti-divider); }
+.dti-prompt-card .dti-rule-options > summary { padding-inline: var(--dti-settings-inset); }
+.dti-prompt-card .dti-module-toggle { margin-inline: var(--dti-settings-inset); }
+.dti-prompt-card :is(.dti-copy-field, .dti-prompt-actions, .dti-workbench-status) { padding: 4px var(--dti-settings-inset) 8px; justify-content: end; }
+.dti-workbench .dti-prompt-actions:empty { display: none; }
+.dti-workbench .dti-workbench-editor, .dti-workbench .dti-management { grid-column: 1 / -1; }
+.dti-workbench > .dti-management { padding: 0; margin: 0; }
 .dti-prompt-page { align-items: start; }
 .dti-daily-prompt .dti-overview-row { grid-template-columns: 5em minmax(0, 1fr); gap: 8px; }
 .dti-daily-prompt .dti-prompt-choice textarea { min-height: 54px; }
 .dti-trial-toggle { display: flex; align-items: center; width: 100%; min-height: 44px; padding: 0 var(--dti-settings-inset); border: 0; border-top: var(--dti-divider); border-radius: 0 0 10px 10px; background: transparent; color: var(--dti-ink); font: inherit; font-weight: 600; cursor: pointer; }
 .dti-trial-toggle:hover { background: var(--dti-subtle); }
 .dti-trial-toggle[aria-expanded=true] .dti-chevron { transform: rotate(90deg); }
-.dti-prompt-page:has(.dti-book-editor:not([hidden])) :is(.dti-prompt-tryout, .dti-trial-toggle) { display: none; }
 .dti-advanced-branch { min-width: 0; margin: 0; }
 .dti-settings-home > .dti-advanced-branch { padding: 0 var(--dti-settings-inset) 4px; }
 .dti-advanced-branch > summary, .dti-advanced-branch .dti-setting-section > summary { display: grid; grid-template-columns: 15px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 36px; padding: 3px 7px; border: 0; border-radius: 6px; color: var(--dti-muted); list-style: none; cursor: pointer; }
@@ -426,7 +431,7 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-trial-image { border: 0; padding: 0; border-radius: 10px; overflow: hidden; background: var(--dti-subtle); cursor: zoom-in; }
 .dti-trial-image img { display: block; max-width: 100%; max-height: 420px; object-fit: contain; margin: auto; }
 @container dti-settings (min-width: 630px) {
-  .dti-prompt-page:has(> .dti-prompt-tryout):not(:has(.dti-book-editor:not([hidden]))) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
+  .dti-prompt-page:has(> .dti-prompt-tryout) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); }
   .dti-prompt-page > .dti-prompt-tryout { display: contents; }
   .dti-prompt-page .dti-tryout-composer { padding-block: 12px; gap: 10px; align-self: stretch; }
   .dti-prompt-page .dti-prompt-tryout > :not(.dti-tryout-composer) { grid-column: 1 / -1; }
@@ -454,7 +459,6 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-settings .dti-style-actions [aria-pressed=true] { background: var(--dti-accent-soft); border-color: var(--dti-accent); color: var(--dti-accent); }
 .dti-settings .dti-style-grid { --dti-masonry-min: 140px; }
 .dti-settings .dti-style-tile { position: relative; min-width: 0; background: var(--dti-surface-raised); box-shadow: 0 0 0 .5px var(--dti-border); }
-.dti-settings .dti-style-tile[data-active] { box-shadow: 0 0 0 1px var(--dti-accent); }
 .dti-settings button.dti-style-card-button { display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; color: var(--dti-ink); font: inherit; text-align: start; cursor: pointer; }
 .dti-settings button.dti-style-card-button:focus-visible { outline: 2px solid var(--dti-accent); outline-offset: 2px; }
 .dti-settings .dti-style-cover { display: block; position: relative; overflow: hidden; border-radius: 9px 9px 0 0; background: var(--dti-subtle); color: var(--dti-muted); }

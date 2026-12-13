@@ -10,6 +10,7 @@ import { activeChannel, channelConfigPatch, migrateLegacyImageConfig } from './i
 import { effectiveImageProvider } from './image-provider-capabilities.js'
 import { normalizePromptEntries } from './prompt-entries.js'
 import { outputWorldbookId } from './prompt-structure.js'
+import { storyPresetFields } from './story-prompt.js'
 import { drawStrategies } from './draw-strategy.js'
 import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { plannerTemperatureOf } from './planner-options.js'
@@ -24,13 +25,12 @@ export const GENERATION_MODES = ['text', 'reference', 'auto']
 export const PROMPT_MODE_VALUES = ['auto', ...PROMPT_FORMATS]
 export const DESIGN_PROMPT_MODES = ['auto', 'chinese', 'tags']
 function normalizeStoryOverrides(value) {
-  const overrides = {}
+  const overrides = storyPresetFields(value)
   const id = value?.worldbookBookId
   if (id === null || id === '' || isCustomWorldbookId(id) || builtInWorldbook(id)?.group === 'main') {
     overrides.worldbookBookId = id
   }
   if (PROMPT_MODE_VALUES.includes(value?.format)) overrides.format = value.format
-  if (typeof value?.styleId === 'string' && value.styleId.trim()) overrides.styleId = value.styleId.trim().slice(0, 120)
   return Object.keys(overrides).length ? overrides : null
 }
 

@@ -1610,7 +1610,9 @@
 			const current = index === history.length;
 			const url = count ? tavernPluginMediaUrl(props.sessionId, item, current ? undefined : index) : "";
 			const working = item.status === "pending" || Boolean(item.activity);
-			const context = { gameId: props.sessionId, turn: props.turn, textVersion: item.textVersion, item: item };
+			const context = { gameId: props.sessionId, turn: props.turn, textVersion: item.textVersion, item: item,
+				...(current || !count ? {} : { historyIndex: index }) };
+			React.useEffect(function () { setPanel(null); setDraft(""); }, [index]);
 			async function run(name, extra) {
 				if (busy || !illustrator[name]) return;
 				setBusy(true); setError("");

@@ -7,7 +7,8 @@ export interface ImageChannel {
 }
 export interface ImageConfiguration {
   promptSystem?: 'workbench' | 'worldbook';
-  storyPromptOverrides?: { worldbookBookId?: string | null; format?: string; styleId?: string } | null;
+  plannerExtra?: string;
+  storyPromptOverrides?: { worldbookBookId?: string | null; format?: string; styleId?: string; plannerExtra?: string } | null;
   imageBackend: string; activeImageChannel?: string; imageChannels: ImageChannel[]; maxImageBytes?: number;
   imageStoryResolution?: string; negativePromptEnabled?: boolean;
   activePromptPreset?: string; promptMode?: string; promptPresets?: unknown[]; promptDefault?: unknown;

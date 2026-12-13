@@ -109,7 +109,7 @@ let openImageOverlay = null
       } catch { /* 报告本身绝不能影响功能 */ }
     }
     // 客户端版本戳：重启 DSH 后可以在 /state 的 clientReports 里确认加载的是哪一版
-    const CLIENT_BUILD = 'client-3.17.55'
+    const CLIENT_BUILD = 'client-3.17.56'
     reportHost('bundle-evaluated', { at: Date.now(), href: String(location?.href ?? '').slice(0, 120), build: CLIENT_BUILD, features: 'character-picker,batch-select,safe-design-save,single-caption,plugin-update,system-option-colors,readable-panel,multi-provider-channels,workflow-graph,story-image-layout' })
 
     try {
@@ -344,12 +344,18 @@ let openImageOverlay = null
             // Tavern 第 5 版起提供配图按钮和插图卡：本插件只负责出图，界面交给 Tavern。
             const illustrates = typeof ui.registerIllustrator === 'function'
             if (illustrates) {
+              const selectedImageJob = context => {
+                if (context.historyIndex !== undefined) return context.item.history?.[context.historyIndex]?.data?.jobId
+                return context.item.data?.jobId || context.item.data?.replacement?.jobId
+              }
               const mediaAction = (operation, context, extra = {}) => {
                 const data = context.item && context.item.data || {}
+                const historyIndex = ['redraw', 'revise'].includes(operation) ? context.historyIndex : undefined
+                const jobId = historyIndex === undefined ? data.replacement?.jobId || data.jobId : selectedImageJob(context)
                 return jsonFetch(BASE + '/media-action', {
                   method: 'POST', headers: { 'content-type': 'application/json' },
                   body: JSON.stringify({ operation, gameId: context.gameId, turn: context.turn, textVersion: context.textVersion,
-                    mediaId: context.item.id, jobId: String(data.replacement && data.replacement.jobId || data.jobId || ''), ...extra }),
+                    mediaId: context.item.id, jobId: String(jobId || ''), historyIndex, ...extra }),
                 }).then(result => { if (!result || !result.ok) throw new Error(result && result.error || (globalThis.__dshTavernT?.("common.719a64cd") ?? "请求未确认")); return result })
               }
               // 进度和结果由 Tavern 显示在这一轮正文里：成功不提示，跳过返回说明，失败抛错。
@@ -371,7 +377,7 @@ let openImageOverlay = null
                   cancel: context => mediaAction('cancel', context),
                   // 图上的「重试」「查询结果」：由宿主侧按任务状态写进 item.actions。
                   action: context => context.actionId === 'image-edit'
-                    ? openImageEditFor(context.item?.data?.replacement?.jobId || context.item?.data?.jobId, context.item?.title)
+                    ? openImageEditFor(selectedImageJob(context), context.item?.title)
                     : context.actionId === 'force-redraw'
                     ? mediaAction('redraw', context, { confirmUncertain: true })
                     : mediaAction(context.actionId, context),

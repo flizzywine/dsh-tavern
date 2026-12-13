@@ -60,6 +60,8 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   await writeFile(worldbookPath, '少林门规原文')
   const worldbookProjections = []
   let worldbook = { prefixContext: '常驻：旅店规矩', foregroundContext: '' }
+  let callSearch = false
+  let allowSearch = false
   class Model extends LlmAdapter {
     async resolveModel(provider, model) { return { provider, id: model, name: model } }
     async *stream(input) {
@@ -71,7 +73,10 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
         assert.match(readTool.parameters.properties.query.description, /保留标题中的空格.*候选 ID 单独填写/)
       }
       let block = { type: 'text', text: '结算完成' }
-      if (pointScript) {
+      if (callSearch) {
+        callSearch = false
+        block = { type: 'tool-call', id: 'web-' + requests.length, name: 'web_search', arguments: '{}' }
+      } else if (pointScript) {
         pointScript = false
         block = { type: 'tool-call', id: 'point-' + requests.length, name: SCRIPT_POINT_TOOL.name, arguments: '{"position":3}' }
       } else if (callPlugin) {
@@ -131,6 +136,7 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
     sharedTools: [{ tool: HISTORY_RECALL_TOOL, execute: async () => 'fixture history' }],
     settlementItems: () => settlementItems,
     resolveWorldbookSkills: async () => true,
+    resolveWebSearch: async () => allowSearch,
     resolveCurrentWorldbook: async input => { worldbookProjections.push(input.task); return worldbook },
     resolveForegroundWorldbookReads: async input => input.task === 'settlement' ? '【前台本轮完整查阅的世界书资料】\n少林门规只读快照' : '',
     resolveStablePrefix: async () => '固定背景：雨夜旅店', flushSession: session => ctx.sessions.flush(session) })
@@ -283,4 +289,19 @@ test('原生后台按需检索与重启保持缓存前缀且不复制前台召�
   assert.match(JSON.stringify(cleared.messages.slice(0, -1)), /门已开/)
   await run(first.traceSessionId)
   assert.doesNotMatch(currentText(requests.at(-1)), /<lorebook_(?:current_snapshot|snapshot_reference)>|There is no current dynamic lorebook snapshot/)
+
+  // A plugin's private prompt can request the game's web tool independently of the shared catalog.
+  for (const [requested, enabled] of [[true, false], [false, true], [true, true]]) {
+    allowSearch = enabled
+    callSearch = requested && enabled
+    const before = requests.length
+    await runner.run({ task: 'plugin', sessionId: 'parent', ownPrefix: true, selection, system: '镜头规划',
+      taskText: '查证有轨电车的外观', tools: [pluginTool], inheritWebSearch: requested, maxToolCalls: 3 })
+    const names = requests[before].tools.map(tool => tool.name).sort()
+    assert.deepEqual(names, requested && enabled ? [pluginTool.name, 'web_search'] : [pluginTool.name])
+    if (requested && enabled) {
+      assert.equal(requests.length, before + 2)
+      assert.ok(requests.at(-1).messages.some(message => message.role === 'tool' && JSON.stringify(message.content).includes('fixture')))
+    }
+  }
 })

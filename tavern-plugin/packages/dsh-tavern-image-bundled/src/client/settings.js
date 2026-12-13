@@ -153,8 +153,7 @@
         setSaveState('')
       }
       const [tab, setTab] = React.useState('plan')
-      const [trialDraft, setTrialDraft] = React.useState(null)
-      const [trialOpen, setTrialOpen] = React.useState(null)
+      const [promptVisited, setPromptVisited] = React.useState(false)
       const [cardWorldbookVisited, setCardWorldbookVisited] = React.useState(false)
       React.useEffect(() => {
         if (tab === 'card-worldbook') setCardWorldbookVisited(true)
@@ -165,14 +164,13 @@
       }, [tab])
       const [timingBusy, setTimingBusy] = React.useState(false)
       const [modelOpen, setModelOpen] = React.useState(false)
-      const imageBooks = useWorldbookLibrary('image', ['prompt', 'presets', 'draft-trial'].includes(tab))
+      const imageBooks = useWorldbookLibrary('image', tab === 'prompt')
       const [storyChannelBusy, setStoryChannelBusy] = React.useState(false)
       const [advancedOpen, setAdvancedOpen] = React.useState(false)
       const [displayAction, setDisplayAction] = React.useState('')
       const [resolutionError, setResolutionError] = React.useState(false)
       const resolutionErrorId = React.useId()
       const resolutionInput = React.useRef(null)
-      const [editingTemplate, selectEditingTemplate] = React.useState(null)
       const [note, setNote] = React.useState('')
       React.useEffect(() => {
         if (note !== '已保存') return
@@ -894,9 +892,9 @@
             strategyField(),
             modelRow(),
             h('div', { className: 'dti-setting-body' },
-              (config.plannerStrategy || DEFAULT_DRAW_STRATEGY) === 'original'
+              !config.storyImageAgentEnabled && (config.plannerStrategy || DEFAULT_DRAW_STRATEGY) === 'original'
                 ? titledSwitch((globalThis.__dshTavernT?.("imageSettings.5cda72c1") ?? "正文插图定位容错"), (globalThis.__dshTavernT?.("imageSettings.aae8307d") ?? "定位句只差一字且能唯一匹配时，使用正文中的对应句"), config.closestMountTolerance === true, v => save({ closestMountTolerance: v }))
-                : switchRow(globalThis.__dshTavernT?.("imageSettings.lookup") ?? "按需查人物和画风", config.storyImageAgentEnabled === true, v => save({ storyImageAgentEnabled: v })),
+                : null,
               h('div', { className: 'dti-advanced-field-grid' },
                 promptField((globalThis.__dshTavernT?.("imageSettings.184f3279") ?? "配图模型温度"), h(AdvancedNumberField, { label: (globalThis.__dshTavernT?.("imageSettings.184f3279") ?? "配图模型温度"), value: config.plannerTemperature ?? 1, min: 0, max: 2, step: 'any', onCommit: v => save({ plannerTemperature: v }) })),
                 promptField((globalThis.__dshTavernT?.("imageSettings.4973e752") ?? "权重处理"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.4973e752") ?? "权重处理"), value: config.weightMode || 'auto', style: S.input, onChange: e => save({ weightMode: e.target.value }) },
@@ -2261,7 +2259,7 @@
       ]
       const visibleNote = note === '已恢复人物与服装的本地草稿。' && !showPeople ? '' : note
       const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
-        'data-save': ['plan', 'prompt', 'presets', 'draft-trial'].includes(tab) && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
+        'data-save': ['plan', 'prompt'].includes(tab) && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
       const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") }) })
       const editor = imageEditSource ? h(ImageEditWorkbench, { key: imageEditSource.url, workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
@@ -2300,19 +2298,19 @@
         return current
       }
       function navigate(next) {
+        if (next === 'prompt') setPromptVisited(true)
         if (next !== tab) setModelOpen(false)
         if (next !== tab && !designPanelBusy) setDesignMode('')
         setTab(next)
       }
-      const trialProps = trialOpen !== null || trialDraft ? {
-        config, definitions: data.definitions, options: promptTargets(config, workflows), storyImageTarget,
-        bookRevision: imageBooks.update.revision, waitForSettings: waitForTrialSettings, setTab,
+      const trialProps = {
+        storyImageTarget, bookRevision: imageBooks.update.revision, waitForSettings: waitForTrialSettings,
         onComplete: () => setHistoryTick(value => value + 1),
-      } : null
+      }
 
       return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"), className: 'dti-settings' },
         h('style', null, SETTINGS_CSS),
-        h(SettingsHeader, { tabs, active: tab === 'presets' || tab === 'draft-trial' ? 'prompt' : tab, onSelect: navigate }),
+        h(SettingsHeader, { tabs, active: tab, onSelect: navigate }),
         h('div', { ref: settingsViewport, className: 'dti-settings-viewport', 'data-gallery-page': tab === 'gallery' || undefined },
         feedback,
         tab === 'plan' ? h('div', { className: 'dti-settings-home' },
@@ -2325,7 +2323,11 @@
                   modes.map(([mode, label]) => h('button', { key: mode, type: 'button', 'aria-pressed': timing === mode,
                     disabled: timingBusy, onClick: () => chooseTiming(mode),
                   }, label)))),
-              h(PlannerImageCount, { count: config.plannerCount || 3, save }))),
+              h(PlannerImageCount, { count: config.plannerCount || 3, save }),
+              h('label', { className: 'dti-overview-row dti-agent-choice' },
+                h('span', { className: 'dti-overview-label' }, globalThis.__dshTavernT?.("imagePromptWorkspace.1cbe56d2") ?? "Agent 生图"),
+                h('input', { type: 'checkbox', role: 'switch', className: 'dti-switch', checked: config.storyImageAgentEnabled === true,
+                  onChange: event => save({ storyImageAgentEnabled: event.target.checked }) })))),
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             settingSection((globalThis.__dshTavernT?.("imageSettings.c9109f7b") ?? "任务记录"), taskSummary, taskPanel(tasks))),
           h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项"), open: advancedOpen,
@@ -2345,25 +2347,9 @@
               settingSection((globalThis.__dshTavernT?.("imageSettings.8dfeaa1b") ?? "卡片生图"), cardEnabled === null ? '' : cardEnabled ? (globalThis.__dshTavernT?.("imageSettings.d78cde07") ?? "已开启") : (globalThis.__dshTavernT?.("cardLibrary.f628761b") ?? "已关闭"),
                 h(CardStudioSettings, { cardEnabled, cardToggleBusy, cardToggleNote, toggleCardStudio }))) : null),
         ) : null,
-        tab === 'presets' || tab === 'draft-trial' ? h('div', { hidden: tab !== 'presets' },
-          h('div', { className: 'dti-settings-home' },
-            h('div', { className: 'dti-presets-heading' },
-              h('strong', null, (globalThis.__dshTavernT?.("imageSettings.presetGroup") ?? "我的预设")),
-              h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => setTab('prompt') }, (globalThis.__dshTavernT?.("imageSettings.backDaily") ?? "返回提示词"))),
-            h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows, definitions: data.definitions, save, booksState: imageBooks,
-              editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource,
-              onTry: profile => { setTrialDraft(profile); setTab('draft-trial') } }))) : null,
-        trialOpen !== null || tab === 'prompt' ? h('div', { hidden: tab !== 'prompt' },
-          h('div', { className: 'dti-settings-home dti-prompt-page' },
-            tab === 'prompt' ? h('section', { className: 'dti-ui-card' },
-              h(DailyPromptSettings, { config, save, providers, booksState: imageBooks, setTab: navigate, selectTemplate: selectEditingTemplate }),
-              h('button', { type: 'button', className: 'dti-trial-toggle', 'aria-expanded': Boolean(trialOpen),
-                onClick: () => setTrialOpen(!trialOpen) },
-                (globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台"), settingChevron())) : null,
-            trialOpen !== null ? h(PromptTryout, { ...trialProps, open: tab === 'prompt' && trialOpen }) : null)) : null,
-        trialDraft && (tab === 'presets' || tab === 'draft-trial') ? h(PromptTryout, {
-          ...trialProps, key: trialDraft.id, open: tab === 'draft-trial', draft: trialDraft,
-        }) : null,
+        promptVisited || tab === 'prompt' ? h(PromptWorkspace, { key: config.promptCatalogEpoch, visible: tab === 'prompt',
+          config, workflows, definitions: data.definitions, save, providers, booksState: imageBooks, setTab: navigate,
+          renderResource: renderPromptResource, trialProps }) : null,
         tab === 'channels' ? h('section', { className: 'dti-channel-page', 'aria-label': (globalThis.__dshTavernT?.("common.ac9facf9") ?? "渠道与工作流") },
           h('header', { className: 'dti-channel-page-header' },
             h('h2', null, (globalThis.__dshTavernT?.("common.ac9facf9") ?? "渠道与工作流")),

@@ -1,5 +1,5 @@
 import { normalizeDrawStrategy } from './draw-strategy.js'
-import { MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
+import { currentStoryAnchor, MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
 import { createHash } from 'node:crypto'
 import { activeChannel } from './image-channels.js'
 import { selectStoryConfig, usesWorldbook } from './generation-selection.js'
@@ -153,9 +153,13 @@ export function createStoryPlanner({
       smartRequested, toolPlanning, want, storyAssets, readImagePlans, template, templateKey,
     } = request
     report?.('规划模型 ' + model + '，生图渠道 ' + (plannerWorkflow?.label || drawBackend) + '，提示词格式 ' + plannerMode + '。')
+    if (storyAssets && !runAgent && sessionId && typeof deps.tavern?.runTask === 'function') {
+      runAgent = input => deps.tavern.runTask({ ...input, gameId: sessionId })
+    }
     const drawingPlanner = createDrawingPlanner({
       request, llm: deps.llm, translationCache, sessionId, signal, report, task,
       provider, model, plannerEffort, imageGeneration, useTavernBackground, runAgent,
+      historyRecall: storyAssets && runAgent && !trial ? await currentStoryAnchor(deps.tavern, sessionId, turn, textVersion) : undefined,
     })
     if (trial) return runPlannerTrial({
       request, drawing: drawingPlanner, promptPlanCache, trial, cfg, provider, model, plannerEffort, sessionId, signal,

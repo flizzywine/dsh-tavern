@@ -420,9 +420,12 @@ export function createBackgroundAgentTask(options) {
           return false
         }
       }
-      childCtx.tools.restrict({ allow: director || ownsPrefix(state.input) ? [] : [QUERY_LOREBOOK_TOOL,
-        ...(allowsBackgroundSkillLoader(state.input) ? ['skill', 'tavern_read_skill_reference'] : []),
-        'web_search', ...(hasWebFetch() ? ['web_fetch'] : [])] })
+      const networkTools = ['web_search', ...(hasWebFetch() ? ['web_fetch'] : [])]
+      const privatePrompt = ownsPrefix(state.input)
+      const allow = privatePrompt ? [] : [QUERY_LOREBOOK_TOOL,
+        ...(allowsBackgroundSkillLoader(state.input) ? ['skill', 'tavern_read_skill_reference'] : [])]
+      if (!privatePrompt || state.input.task === 'plugin' && state.input.inheritWebSearch === true) allow.push(...networkTools)
+      childCtx.tools.restrict({ allow: director ? [] : allow })
       const hostTools = createHostToolPolicy(childCtx)
       childCtx.on('system-prompt/assemble', async function (_assembly, context, next) {
         return hostTools.assemble(await next(), context, async (assembly, tools) => {
@@ -430,15 +433,14 @@ export function createBackgroundAgentTask(options) {
           if (director && !usesSharedBackgroundContext(state.input)) return markTavernSectionsLiteral(assembly)
           const input = state.input
           const names = new Set(state.taskToolNames)
+          if (!director && input.webSearchEnabled === true && (!ownsPrefix(input) || input.task === 'plugin' && input.inheritWebSearch === true)) {
+            for (const name of networkTools) names.add(name)
+          }
           if (!director && !ownsPrefix(input)) {
             if (input.worldbookSkillsEnabled) names.add(QUERY_LOREBOOK_TOOL)
             if (allowsBackgroundSkillLoader(input)) {
               names.add('skill')
               names.add('tavern_read_skill_reference')
-            }
-            if (input.webSearchEnabled === true) {
-              names.add('web_search')
-              names.add('web_fetch')
             }
             for (const [name, shared] of sharedByName) {
               if (input.task !== 'character-design' || shared.allowDuringCharacterDesign === true || readTool(state, name)) names.add(name)

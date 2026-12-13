@@ -1,6 +1,7 @@
 /** Tavern 官方插件接口适配层（接口版本 2+）：提示词段落、轮次监听、后台任务、挂图与附件持久化。 */
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { editableJobPrompt } from './planner.js'
+import { plannerExtraFor, selectStoryConfig } from './generation-selection.js'
 
 function markerRule(count) {
   const n = Math.max(1, Math.min(8, Number(count) || 3))
@@ -182,13 +183,14 @@ export function installTavernBridge({ tavern, attachments, engine, getConfig, lo
     manual = Boolean(manual || instructed)
     const config = getConfig() ?? {}
     if (config.imageEnabled === false) return Promise.reject(new Error('生图插件已关闭'))
+    const story = selectStoryConfig(config, [], { keepTarget: true })
     const settings = {
       smartImageSelection: config.smartImageSelection !== false,
       plannerEnabled: config.plannerEnabled !== false,
       characterAutoUpdate: config.characterAutoUpdate !== false && Number(tavern.apiVersion) >= 2,
       plannerSignature: JSON.stringify([
         config.plannerCount, config.plannerProvider, config.plannerModel, config.plannerTemperature, config.plannerEffort, config.plannerStrategy, config.storyImageAgentEnabled,
-        config.plannerExtra, config.plannerEntries, config.promptMode, config.generationMode, Boolean(backgroundSignal),
+        plannerExtraFor(story.config), config.plannerEntries, config.promptMode, config.generationMode, Boolean(backgroundSignal),
       ]),
     }
     const key = versionKey({ gameId, turn, textVersion, manual, count, settings })

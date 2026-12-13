@@ -563,22 +563,19 @@ try{
   await Promise.all([page.waitForResponse(response=>response.url().endsWith('/config')),presetPicker.selectOption(value)])
   await presetPicker.locator('option:checked[value="'+value+'"]').waitFor({state:'attached'})
  }
- const openWorkbench=async ()=>{
-  await promptTab.click()
-  await page.getByRole('button',{name:'我的预设',exact:true}).click()
- }
+ const openWorkbench=()=>promptTab.click()
  await promptTab.click()
  assert.equal(await presetPicker.inputValue(),'daily')
  await selectRule('template:')
  assert.equal(state.config.promptSystem,'workbench')
  await openWorkbench()
- const editTemplate=page.getByRole('button',{name:'编辑预设',exact:true})
+ const editTemplate=page.locator('.dti-module-toggle')
  const showEditor=async ()=>{
   if(await editTemplate.getAttribute('aria-expanded')!=='true')await editTemplate.click()
  }
  await showEditor()
  await page.getByRole('button',{name:'保存预设',exact:true}).waitFor()
- await page.getByRole('button',{name:'试写预设',exact:true}).click()
+ await page.getByRole('button',{name:'试写台',exact:true}).click()
  const tryout=page.getByRole('region',{name:'提示词试写台',exact:true})
  await tryout.getByRole('button',{name:'更多选项',exact:true}).click()
  const scene=tryout.getByLabel('测试场景',{exact:true})

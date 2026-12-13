@@ -4,12 +4,19 @@ import { composeStoryPreset } from './story-prompt.js'
 /** Template selection and routing are shared by story, card, stage and image editing. */
 export const usesWorldbook = config => config?.promptSystem === 'worldbook'
 
+export function plannerExtraFor(config, preset = effectivePromptPreset(config)) {
+  return usesWorldbook(config) ? config.plannerExtra : preset?.plannerExtra ?? config.plannerExtra
+}
+
 export function selectStoryConfig(config, workflows, { keepTarget = config.storyImageTargetOverride === true } = {}) {
   const route = selectGenerationConfig(config, workflows, { keepTarget })
-  if (usesWorldbook(config) || !config.storyPromptOverrides) return route
+  if (usesWorldbook(config)) return route
   const preset = effectivePromptPreset(route.config)
   const resolvedPromptTemplate = composeStoryPreset(preset, config.storyPromptOverrides, config.promptMode)
-  return { ...route, config: { ...route.config, promptSelectionResolved: true, resolvedPromptTemplate } }
+  const styleId = resolvedPromptTemplate?.independent ? undefined : resolvedPromptTemplate?.styleId
+  if (styleId === undefined && !config.storyPromptOverrides) return route
+  return { ...route, config: { ...route.config, promptSelectionResolved: true, resolvedPromptTemplate,
+    ...(styleId !== undefined ? { activePreset: styleId } : {}) } }
 }
 
 const eligibleFor = (template, purpose) => template?.enabled !== false && template?.structure?.blocks?.length

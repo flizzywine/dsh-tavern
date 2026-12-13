@@ -1,4 +1,5 @@
 import { effectiveImageProvider } from './image-provider-capabilities.js'
+import { storyPresetFields } from './story-prompt.js'
 import { activePromptBlocks, applyStructurePositive, normalizePromptStructure, structureGuidance, structureNegative } from './prompt-structure.js'
 export { normalizePromptStructure } from './prompt-structure.js'
 
@@ -168,6 +169,7 @@ export function registerPromptPreset(definition) {
   const structure = definition.structure === undefined ? null : normalizePromptStructure(definition.structure)
   if (definition.structure !== undefined && !structure) throw new Error('预设结构无效：' + presetId)
   const preset = { id: presetId, name: clean(definition.name, 80) || presetId, source: clean(definition.source, 80) || presetId.split('.')[0], registered: true,
+    ...storyPresetFields(definition),
     ...(definition.independent === true ? { independent: true } : {}), ...(definition.status === 'experimental' ? { status: 'experimental' } : {}),
     positive: clean(definition.positive), negative: clean(definition.negative, 2000), tagPositive: clean(definition.tagPositive),
     naturalPositive: clean(definition.naturalPositive), mixedPositive: clean(definition.mixedPositive),
@@ -231,6 +233,7 @@ export function normalizePromptPresets(input) {
     return {
       id: presetId,
       name: clean(item.name, 80) || `Prompt profile ${index + 1}`,
+      ...storyPresetFields(item),
       ...(typeof item.project === 'string' && clean(item.project, 60) ? { project: clean(item.project, 60) } : {}),
       ...(item.independent === true ? { independent: true } : {}),
       positive: clean(item.positive),

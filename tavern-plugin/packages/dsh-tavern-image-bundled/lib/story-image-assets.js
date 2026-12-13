@@ -1,4 +1,5 @@
 import { createPromptEntrySearch, promptEntryShelf } from './prompt-entry-catalog.js'
+import { GALGAME_STYLE_PRESETS, resolveStylePreset } from './prompt-presets.js'
 
 const string = { type: 'string' }
 export const findImageAssets = {
@@ -54,6 +55,10 @@ function rank(rows, value) {
 
 export function createStoryImageAssets({ definitions, config, paragraphs, outfitsFor, wearing, styleLocked = false, promptMode, entryGroups = [] }) {
   const styles = (config.stylePresets || []).filter(row => row?.id && row.enabled !== false)
+  for (const preset of GALGAME_STYLE_PRESETS) {
+    const id = 'builtin:' + preset.id
+    if (!styles.some(style => style.id === id)) styles.push(resolveStylePreset(config, id, 'story'))
+  }
   const knownStyle = id => !styleLocked && styles.find(row => row.id === id)
   let visualSearch, styleRows
 

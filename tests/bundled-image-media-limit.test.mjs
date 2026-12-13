@@ -355,6 +355,13 @@ test('预挂占位成功但提交生图任务失败时，立即清理占位不�
 test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊试画照常可用', async t => {
   let imageFetchCount = 0
   const host = createRealMediaTavern({ initialCount: 1999 })
+  let revision
+  host.tavern.capabilities = { ...host.tavern.capabilities, taskHistoryRecall: 1 }
+  host.tavern.getTurnState = async () => ({ turn: 1001, textVersion: 'v1001' })
+  host.tavern.runTask = async input => {
+    revision = input
+    return { text: 'blue lantern, tall windows' }
+  }
   const planner = drawToolLlm([
     { after: 1, title: '蓝灯月台', scene: 'blue lantern on rainy platform', shot: 'upper-body', characters: [] },
   ])
@@ -388,6 +395,7 @@ test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊�
     textVersion: 'v1001',
     mediaId: mounted.id,
     jobId: mounted.data.jobId,
+    prompt: 'yellow tram in daylight',
   })
   assert.equal(redraw.status, 200, JSON.stringify(redraw.body))
   assert.equal(redraw.body.ok, true)
@@ -399,6 +407,25 @@ test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊�
   assert.equal(host.state.items.length, 2000)
   assert.equal(imageFetchCount, 2)
 
+  const fromHistory = { operation: 'redraw', gameId: 'g-limit', turn: 1001, textVersion: 'v1001',
+    mediaId: mounted.id, historyIndex: 0, jobId: mounted.data.jobId }
+  const outdated = await runtime.request('media-action', { ...fromHistory, jobId: redraw.body.jobId })
+  assert.equal(outdated.body.code, 'JOB_MISMATCH')
+  await runtime.request('config', { storyImageAgentEnabled: true })
+  const previous = await runtime.request('media-action', { ...fromHistory, operation: 'revise', instruction: '查一下老式车窗' })
+  assert.equal(previous.status, 200, JSON.stringify(previous.body))
+  assert.equal(revision.inheritWebSearch, true)
+  assert.deepEqual(revision.historyRecall, { turn: 1001, textVersion: 'v1001' })
+  assert.match(revision.prompt, /blue lantern/)
+  assert.doesNotMatch(revision.prompt, /yellow tram/)
+  assert.deepEqual(revision.tools.map(tool => tool.name), ['find_image_assets'])
+  await t.waitFor(() => {
+    const current = host.state.items.at(-1)
+    assert.equal(current.history.length, 2)
+    assert.equal(current.data.replacement.sourceJobId, mounted.data.jobId)
+    assert.match(current.prompt, /blue lantern/)
+  }, { timeout: 8000 })
+
   // 2) 独立试画 / 画廊生图（/generate）不受正文挂载上限影响。
   const standalone = await runtime.request('generate', { tag: 'rainy night portrait' })
   assert.equal(standalone.status, 200, JSON.stringify(standalone.body))
@@ -407,7 +434,7 @@ test('单局达到 2000 项上限时，已挂载插图的重画与独立画廊�
     const detail = (await runtime.request('job-detail?id=' + encodeURIComponent(standalone.body.jobId))).body
     assert.equal(detail.job?.state, 'done')
   }, { timeout: 8000 })
-  assert.equal(imageFetchCount, 3)
+  assert.equal(imageFetchCount, 4)
   assert.equal(host.state.items.length, 2000)
 })
 

@@ -133,11 +133,12 @@ test('story worldbook and format overrides retain preset modules and routing wit
     { kind: 'output', title: '生成方式', format: 'natural', text: 'PRESET_RULE' },
     { kind: 'rule', title: '光线', text: 'LIGHT_RULE' },
   )
-  const other = { ...preset, id: 'other', name: 'other' }
+  const other = { ...preset, id: 'other', name: 'other', plannerExtra: '' }
+  preset.plannerExtra = 'TRAVEL_INK'
   const fixture = await imagePluginFixture(t, {
     config: { promptSystem: 'workbench', plannerStrategy: 'original', generationMode: 'text',
       imageBackend: 'openai', imageChannels: channels, activeImageChannel: 'default',
-      activePromptPreset: preset.id, promptPresets: [preset, other] },
+      activePromptPreset: preset.id, promptPresets: [preset, other], plannerExtra: 'DAILY_EXTRA' },
     llm: { async *stream(request) {
       systems.push(request.system)
       yield { type: 'text-delta', text: '<image><regex>旅人站在门前。</regex><prompts>a traveler at the door</prompts></image>' }
@@ -152,7 +153,7 @@ test('story worldbook and format overrides retain preset modules and routing wit
     assert.equal(response.status, 200, response.body.error)
     return response.body.state.config
   }
-  const storyPromptOverrides = { worldbookBookId: book.body.id, format: 'mixed' }
+  const storyPromptOverrides = { worldbookBookId: book.body.id, format: 'mixed', plannerExtra: 'CURRENT_EXTRA' }
   const saved = await save({ storyPromptOverrides })
   assert.deepEqual(saved.promptPresets, original)
   const input = { text: '旅人站在门前。', storyTarget: true }
@@ -160,6 +161,8 @@ test('story worldbook and format overrides retain preset modules and routing wit
   assert.equal(plan.status, 200, plan.body.error)
   assert.equal(plan.body.worldbook?.id, book.body.id)
   assert.match(systems.at(-1), /TRAVEL_RULE/)
+  assert.match(systems.at(-1), /CURRENT_EXTRA/)
+  assert.doesNotMatch(systems.at(-1), /TRAVEL_INK|DAILY_EXTRA/)
   assert.match(systems.at(-1), /LIGHT_RULE/)
   assert.doesNotMatch(systems.at(-1), /PRESET_RULE/)
   const preview = await runtime.request('prompt-preview', { storyTarget: true, text: plan.body.plans[0].prompts })
@@ -176,6 +179,7 @@ test('story worldbook and format overrides retain preset modules and routing wit
   const draft = await runtime.request('prompt-plan', { text: input.text, template: preset })
   assert.equal(draft.status, 200, draft.body.error)
   assert.equal(draft.body.worldbook, undefined)
+  assert.match(systems.at(-1), /TRAVEL_INK/)
   assert.match(systems.at(-1), /PRESET_RULE/)
   assert.doesNotMatch(systems.at(-1), /TRAVEL_RULE/)
   await save({ storyPromptOverrides: null })
@@ -186,6 +190,11 @@ test('story worldbook and format overrides retain preset modules and routing wit
   const nextPlan = await runtime.request('prompt-plan', input)
   assert.equal(nextPlan.status, 200, nextPlan.body.error)
   assert.equal(nextPlan.body.worldbook, undefined)
+  assert.doesNotMatch(systems.at(-1), /CURRENT_EXTRA|TRAVEL_INK|DAILY_EXTRA/)
+  await save({ activePromptPreset: '', promptSystem: 'worldbook' })
+  await runtime.request('prompt-plan', input)
+  assert.match(systems.at(-1), /DAILY_EXTRA/)
+  await save({ activePromptPreset: other.id, promptSystem: 'workbench' })
   assert.equal((await runtime.request('prompt-preview', input)).body.result.promptMode, 'natural')
 })
 

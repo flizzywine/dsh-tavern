@@ -201,7 +201,7 @@ export function createPluginApiBridge({
   async function runPluginTask({
     gameId, owner, prompt, taskContext, fromUser, tools, call, signal, member = '', system,
     selection: customSelection, temperature, maxToolCalls, stopToolsWhen, acceptWithoutText,
-    includeIntermediateText, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
+    includeIntermediateText, inheritWebSearch, taskInfo, onProgress, id = '', rewindTo, rewindFormatVersion,
     resolvePersistentSessionId, onPersistentSessionReady, writingPreparation,
     continueOwnConversation, ephemeralTurn, conversationOpening, preset, idleTimeoutMs,
   }) {
@@ -231,6 +231,7 @@ export function createPluginApiBridge({
       pluginName: id ? owner + '/' + id : owner,
       ...(taskInfo?.name ? { pluginTask: taskInfo.name, title: taskInfo.title } : {}),
       ...(includeIntermediateText === true ? { includeIntermediateText: true } : {}),
+      ...(inheritWebSearch === true ? { inheritWebSearch: true } : {}),
       writingPreparation,
       member,
       persistent: Boolean(member || writingPreparation),
