@@ -4,7 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import { buildGameSave } from '../tavern-plugin/lib/domain/game-save.js'
+import { buildGameSave, collectSaveRevisions } from '../tavern-plugin/lib/domain/game-save.js'
+import { conversationStateAtMessage } from '../tavern-plugin/lib/domain/conversation-fork-point.js'
 import { createGameSaveImporter } from '../tavern-plugin/lib/domain/game-save-import.js'
 import { createGameSaveResources } from '../tavern-plugin/lib/domain/game-save-resources.js'
 import { createCardPreparation } from '../tavern-plugin/lib/domain/card-preparation.js'
@@ -62,6 +63,40 @@ test('旧存档发布失败只清理新建的卡，保留异路径复用的卡�
     assert.deepEqual(await resources.list('card'), [local])
     assert.equal(await resources.scriptForCard(local), script)
   }
+})
+
+test('整局迁移后分叉优先使用结算态，旧检查点使用正文完成态，缺失的引用不指向新局', async t => {
+  const messages = [1, 2, 3].flatMap(turn => [{ role: 'user', text: 'in' + turn }, { role: 'assistant', turn, text: 'out' + turn }])
+  const state = (revision, length, hp) => ({
+    id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json', _storageRevision: revision,
+    messages: messages.slice(0, length), mvu: { enabled: true }, variables: { hp }, settleStatus: 'done'
+  })
+  const chat = { ...state(40, 6, 7), timeline: {
+    checkpoints: [{ beforeRevision: 10, afterRevision: 11, operationId: 'first' },
+      { beforeRevision: 20, afterRevision: 21 }, { beforeRevision: 30, afterRevision: 31 }],
+    operations: { first: { settledRevision: 12 } }
+  } }
+  const history = new Map([state(10, 1, 10), { ...state(11, 2, 10), settleStatus: 'pending' },
+    state(12, 2, 9), state(20, 3, 9), state(21, 4, 8), state(30, 5, 8)].map(s => [s._storageRevision, s]))
+  const revisions = await collectSaveRevisions(chat, async (_, revision) => history.get(revision))
+  assert.deepEqual(revisions.map(item => item.revision), [10, 11, 12, 20, 21, 30])
+  const fileB64 = buildGameSave({ chat, revisions,
+    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] } }).toString('base64')
+  const h = await harness(t)
+  await h.run({ fileB64 })
+  const stored = h.states.map((s, index) => ({ ...s, _storageRevision: index + 1 }))
+  const current = stored.at(-1)
+  assert.deepEqual(current.timeline.operations, {})
+  assert.deepEqual(current.timeline.checkpoints.map(c => [c.beforeRevision, c.afterRevision]), [[1, 3], [4, 5], [6, undefined]])
+  for (const [index, hp] of [[1, 9], [3, 8]]) {
+    const fork = await conversationStateAtMessage(current, index, async (_, revision) => stored[revision - 1])
+    assert.equal(fork.state.mvu.enabled, true)
+    assert.equal(fork.state.variables.hp, hp)
+  }
+  const latest = await harness(t)
+  await latest.run({ fileB64, latestOnly: true })
+  assert.equal(latest.states.length, 1)
+  assert.deepEqual(latest.states[0].timeline.checkpoints, [])
 })
 
 test('import RPC reads a raw uploaded save and releases the upload', async t => {

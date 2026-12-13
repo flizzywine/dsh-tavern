@@ -55,9 +55,21 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
       Object.values(value).forEach(scrub)
     }
     scrub(next)
-    next.timeline = { ...(next.timeline || {}), participants: { background }, operations: {} }
-    next.timeline.checkpoints = (next.timeline.checkpoints || []).filter(checkpoint => revisionMap.has(Number(checkpoint.beforeRevision)))
-      .map(checkpoint => ({ ...checkpoint, beforeRevision: revisionMap.get(Number(checkpoint.beforeRevision)), ...(checkpoint.participants ? { participants: { background } } : {}) }))
+    // Operations belong to the original sessions. Keep their settled fork target
+    // on the checkpoint itself, falling back to the foreground completion.
+    const checkpoints = []
+    for (const checkpoint of next.timeline?.checkpoints || []) {
+      const beforeRevision = revisionMap.get(Number(checkpoint.beforeRevision))
+      if (beforeRevision === undefined) continue
+      const round = next.timeline.operations?.[checkpoint.operationId]
+      const afterRevision = revisionMap.get(Number(round?.settledRevision)) ?? revisionMap.get(Number(checkpoint.afterRevision))
+      const mapped = { ...checkpoint, beforeRevision }
+      if (afterRevision === undefined) delete mapped.afterRevision
+      else mapped.afterRevision = afterRevision
+      if (mapped.participants) mapped.participants = { background }
+      checkpoints.push(mapped)
+    }
+    next.timeline = { ...(next.timeline || {}), checkpoints, participants: { background }, operations: {} }
     // 卡上下文快照是缓存：读的时候 play-card-snapshots.ensure() 会按当前卡重新生成。
     // 一局状态文档里它一家占了 86%（实测 23.3 KB / 27 KB），导进来纯属白写。
     next.cardContextSnapshot = ''
