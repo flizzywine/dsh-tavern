@@ -4075,3 +4075,284 @@ test('剧情罗盘长错误告警限高折叠：剥离 Received arguments 到可
     toolRoot.unmount()
   })
 })
+
+test('剧情罗盘目标导向长度放宽与非静默截断：640/1000字完整落盘、超限告警与显式截断响应', async t => {
+  const {
+    PLOT_COMPASS_MAX_GOAL_LENGTH,
+    PLOT_COMPASS_MAX_GUIDANCE_LENGTH,
+    PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH,
+    applyPlotCompassGoal,
+    buildPlotCompassMaterial,
+    emptyPlotCompass,
+    normalizePlotCompassGoalText
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+
+  assert.equal(PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH, 300)
+  assert.equal(PLOT_COMPASS_MAX_GOAL_LENGTH, 1000)
+  assert.ok(PLOT_COMPASS_MAX_GUIDANCE_LENGTH >= PLOT_COMPASS_MAX_GOAL_LENGTH + 200)
+
+  // 1) 640 字和恰好 1000 字的目标均可原样完整落盘，不会被 300 字硬切或掉到 999
+  const goal640 = '终局目标：'.padEnd(640, '甲')
+  const meta640 = normalizePlotCompassGoalText(goal640)
+  assert.equal(meta640.truncated, false)
+  assert.equal(meta640.originalLength, 640)
+  assert.equal(meta640.savedLength, 640)
+  assert.equal(meta640.text, goal640)
+
+  const goal1000 = '甲'.repeat(999) + '末'
+  const meta1000 = normalizePlotCompassGoalText(goal1000)
+  assert.equal(meta1000.truncated, false)
+  assert.equal(meta1000.savedLength, 1000)
+  assert.equal(meta1000.text.endsWith('末'), true)
+
+  const saved640 = applyPlotCompassGoal(emptyPlotCompass(), { horizon: 'longTerm', text: goal640 })
+  assert.equal(saved640.goal.text.length, 640)
+  assert.equal(saved640.goal.text, goal640)
+
+  // 长目标拼入 guidance 和 <player_goal> 时都不被 800 字截断成半句
+  const longGuidance = `玩家已设定「长期」目标导向：「${goal1000}」。请收束整棵剧情树。`
+  const material = buildPlotCompassMaterial({
+    card: { name: '苏晚' },
+    compass: applyPlotCompassGoal(emptyPlotCompass(), { horizon: 'longTerm', text: goal1000 }),
+    scope: 'all',
+    guidance: longGuidance
+  })
+  assert.ok(material.includes(goal1000), '<player_goal> 应包含完整 1000 字目标')
+  assert.ok(material.includes('请收束整棵剧情树。'), 'guidance 携带 1000 字目标尾部不应被截断')
+
+  // 2) 超出硬上限时返回显式截断元数据，服务端打 warn 且通过 RPC 告知前端
+  const goal1150 = '长'.repeat(1150)
+  const meta1150 = normalizePlotCompassGoalText(goal1150)
+  assert.equal(meta1150.truncated, true)
+  assert.equal(meta1150.originalLength, 1150)
+  assert.equal(meta1150.savedLength, 1000)
+  assert.equal(meta1150.maxLength, 1000)
+
+  const warnings = []
+  const origWarn = console.warn
+  console.warn = (...args) => { warnings.push(args.map(String).join(' ')) }
+  t.after(() => { console.warn = origWarn })
+
+  const storyEvents = createStoryEvents()
+  const gameDataMap = new Map()
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gameId => gameId === 'gGoalLen' ? { chatId: 'cGoalLen', sessionId: 'gGoalLen' } : null,
+    readLatestSettledTurn: async () => ({ chatId: 'cGoalLen', sessionId: 'gGoalLen', turn: 2, key: '2:0', text: '风雪夜归人。' }),
+    readPendingTurn: async () => ({ chatId: 'cGoalLen', sessionId: 'gGoalLen', turn: 2, key: '2:0', text: '风雪夜归人。' }),
+    currentKey: async () => '2:0',
+    readTurn: async () => ({ chatId: 'cGoalLen', sessionId: 'gGoalLen', key: '2:0', turn: 2, rawText: '风雪夜归人。', text: '风雪夜归人。' }),
+    readHistory: async () => [{ turn: 2, input: '我推开门', rawText: '风雪夜归人。', text: '风雪夜归人。' }],
+    readCard: async () => ({ name: '苏晚' }),
+    readPlayerName: async () => '你',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    readPlayMaterial: async () => ({ posture: '', guides: [], ledger: null, worldbookEntries: [] }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => ({ disabled: [], replacements: {}, values: {} }),
+      writeSettings: async () => {}
+    },
+    pluginData: { read: async () => null, save: async () => {} },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {}
+  })
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx)
+  t.after(() => mounted.dispose())
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'gGoalLen', enabled: true })
+
+  // state 快照下发前后端同源的 goalLimits
+  const stateSnap = await pluginApi.callHandler('plot-compass:state', { gameId: 'gGoalLen' })
+  assert.deepEqual(stateSnap.goalLimits, {
+    recommendedLength: PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH,
+    maxLength: PLOT_COMPASS_MAX_GOAL_LENGTH
+  })
+
+  // 640 字保存：不截断、不告警
+  const res640 = await pluginApi.callHandler('plot-compass:set-goal', {
+    gameId: 'gGoalLen',
+    horizon: 'longTerm',
+    text: goal640,
+    enabled: true
+  })
+  assert.equal(res640.truncated, false)
+  assert.equal(res640.plotCompass.goal.text, goal640)
+  assert.equal(warnings.length, 0)
+
+  // 1150 字通过 set-goal 保存：截断到 1000、打 warn、显式返回 truncated: true
+  const res1150 = await pluginApi.callHandler('plot-compass:set-goal', {
+    gameId: 'gGoalLen',
+    horizon: 'longTerm',
+    text: goal1150,
+    enabled: true
+  })
+  assert.equal(res1150.truncated, true)
+  assert.equal(res1150.originalLength, 1150)
+  assert.equal(res1150.savedLength, 1000)
+  assert.equal(res1150.maxLength, 1000)
+  assert.equal(res1150.plotCompass.goal.text.length, 1000)
+  assert.equal(warnings.length, 1)
+  assert.match(warnings[0], /目标导向内容超长.*originalLength=1150.*savedLength=1000.*maxLength=1000/)
+
+  // 1150 字通过 set-preferences 传入 goal 同样告警并显式返回截断字段
+  const prefRes = await pluginApi.callHandler('plot-compass:set-preferences', {
+    gameId: 'gGoalLen',
+    goal: { horizon: 'midTerm', text: goal1150, enabled: true }
+  })
+  assert.equal(prefRes.truncated, true)
+  assert.equal(prefRes.originalLength, 1150)
+  assert.equal(prefRes.savedLength, 1000)
+  assert.equal(warnings.length, 2)
+})
+
+test('剧情罗盘目标导向编辑 UI：前后端共享常量、多行编辑、超建议值软提示不阻断与超限显式截断通知', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const {
+    PLOT_COMPASS_MAX_GOAL_LENGTH,
+    PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH,
+    applyPlotCompassGoal,
+    emptyPlotCompass,
+    normalizePlotCompassGoalText
+  } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  // 前后端共享同一常量
+  assert.equal(mod.__test.PC_GOAL_RECOMMENDED_LENGTH, PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH)
+  assert.equal(mod.__test.PC_GOAL_MAX_LENGTH, PLOT_COMPASS_MAX_GOAL_LENGTH)
+  assert.equal(mod.__test.pcEvalGoalLengthState('a'.repeat(300)).level, 'ok')
+  assert.equal(mod.__test.pcEvalGoalLengthState('a'.repeat(301)).level, 'warn')
+  assert.equal(mod.__test.pcEvalGoalLengthState('a'.repeat(1000)).level, 'warn')
+  assert.equal(mod.__test.pcEvalGoalLengthState('a'.repeat(1001)).level, 'over')
+
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    latestAssistantTurn: 3,
+    goalLimits: { recommendedLength: PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH, maxLength: PLOT_COMPASS_MAX_GOAL_LENGTH },
+    plotCompassTask: { status: 'idle', scope: 'all', error: '', updatedAt: 100 },
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 100 },
+    plotCompass: emptyPlotCompass()
+  }
+  const calls = []
+  const ui = {
+    openPanel: () => true,
+    watchState: () => () => {},
+    async callHost(name, args) {
+      calls.push({ name, args })
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      if (name === 'plot-compass:set-goal') {
+        const meta = normalizePlotCompassGoalText(args.text)
+        statePayload.plotCompass = applyPlotCompassGoal(statePayload.plotCompass, {
+          text: args.text,
+          horizon: args.horizon,
+          enabled: args.enabled
+        })
+        return {
+          ok: true,
+          plotCompass: structuredClone(statePayload.plotCompass),
+          truncated: meta.truncated,
+          ...(meta.truncated ? { originalLength: meta.originalLength, savedLength: meta.savedLength, maxLength: meta.maxLength } : {})
+        }
+      }
+      return { ok: true }
+    }
+  }
+
+  const host = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => { root.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-goal-ui', visible: true })) })
+
+  const findButton = text => Array.from(host.querySelectorAll('button')).find(btn => btn.textContent.includes(text))
+  const setTextareaValue = async (el, value) => {
+    const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value').set
+    await act(async () => {
+      setter.call(el, value)
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+  }
+
+  // 打开目标编辑器
+  const openBtn = findButton('设置目标')
+  assert.ok(openBtn, '应展示「设置目标」按钮')
+  await act(async () => { openBtn.click() })
+
+  const textarea = host.querySelector('textarea[aria-label="目标结果内容"]')
+  assert.ok(textarea, '目标输入框应升级为多行 textarea')
+  assert.equal(textarea.getAttribute('maxlength'), null, '目标输入框不应通过 HTML maxLength 静默吞字')
+  assert.equal(host.querySelector('.pc-goal-counter')?.textContent, '0 / 1000')
+
+  // 输入 640 字：黄色软提示 + 计数器变黄 + 仍允许保存并完整落盘
+  const draft640 = '终局局面：'.padEnd(640, '策')
+  await setTextareaValue(textarea, draft640)
+  const counter640 = host.querySelector('.pc-goal-counter')
+  const hint640 = host.querySelector('.pc-goal-length-hint')
+  assert.equal(counter640?.textContent, '640 / 1000')
+  assert.ok(counter640?.classList.contains('is-warn'), '超过 300 字时计数器应标黄')
+  assert.ok(hint640?.classList.contains('is-warn'), '超过 300 字时提示文案应标黄')
+  assert.match(hint640?.textContent || '', /已 640 字.*超过 300 字/)
+
+  const saveOnlyBtn = findButton('仅保存目标')
+  assert.equal(saveOnlyBtn.disabled, false, '超过建议长度 300 字但未超硬上限时不应阻断保存')
+  await act(async () => { saveOnlyBtn.click() })
+
+  assert.equal(statePayload.plotCompass.goal.text.length, 640)
+  assert.equal(host.querySelector('.pc-goal-text')?.textContent, draft640)
+  assert.match(host.querySelector('.pc-goal-box .pc-badge.is-warn')?.textContent || '', /640 字/)
+
+  // 再次打开编辑器并输入 1120 字：显示超限红色提示，保存后弹出明确截断通知而非静默裁字
+  const editBtn = findButton('修改')
+  assert.ok(editBtn)
+  await act(async () => { editBtn.click() })
+
+  const editTextarea = host.querySelector('textarea[aria-label="目标结果内容"]')
+  await setTextareaValue(editTextarea, '长'.repeat(1120))
+  const counterOver = host.querySelector('.pc-goal-counter')
+  const hintOver = host.querySelector('.pc-goal-length-hint')
+  assert.equal(counterOver?.textContent, '1120 / 1000')
+  assert.ok(counterOver?.classList.contains('is-over'), '超出 1000 字上限时计数器应标红')
+  assert.match(hintOver?.textContent || '', /超出 1000 字上限.*截断到 1000 字/)
+
+  const saveAgainBtn = findButton('仅保存目标')
+  await act(async () => { saveAgainBtn.click() })
+  assert.equal(statePayload.plotCompass.goal.text.length, 1000)
+  const toast = host.querySelector('.pc-toast')
+  assert.ok(toast, '超限截断后应显示浮动通知')
+  assert.match(toast.textContent, /已截断到 1000 字/)
+
+  await act(async () => { root.unmount() })
+})

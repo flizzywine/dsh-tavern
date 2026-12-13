@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   PLOT_COMPASS_DEFAULT_MAX_ROUTES,
   normalizePlotCompassAttachPreset,
+  normalizePlotCompassGoalText,
   normalizePlotCompassMaxRoutes,
   normalizePlotCompassStrength,
   plotCompassBodyText,
@@ -601,9 +602,26 @@ export function apply(ctx, options = {}) {
   handleCompass('plot-compass:toggle-step', ({ gameId, horizon, routeId, stepIndex }) =>
     service.toggleStep({ gameId, horizon, routeId, stepIndex }))
   handleCompass('plot-compass:set-archetypes', ({ gameId, archetypes }) => service.setArchetypes({ gameId, archetypes }))
-  handleCompass('plot-compass:set-goal', ({ gameId, text, horizon, enabled }) => service.setGoal({ gameId, text, horizon, enabled }))
-  handleCompass('plot-compass:set-preferences', ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal }) =>
-    service.setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal }))
+  const goalTruncationPayload = text => {
+    if (text === undefined) return {}
+    const meta = normalizePlotCompassGoalText(text)
+    return meta.truncated
+      ? { truncated: true, originalLength: meta.originalLength, savedLength: meta.savedLength, maxLength: meta.maxLength }
+      : { truncated: false }
+  }
+  handle('plot-compass:set-goal', async ({ gameId, text, horizon, enabled } = {}) => ({
+    ok: true,
+    plotCompass: await service.setGoal({ gameId, text, horizon, enabled }),
+    ...goalTruncationPayload(text)
+  }))
+  handle('plot-compass:set-preferences', async ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) => {
+    const goalText = goal === undefined ? undefined : (typeof goal === 'string' ? goal : (isPlainObject(goal) ? goal.text : undefined))
+    return {
+      ok: true,
+      plotCompass: await service.setPreferences({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal }),
+      ...(goal !== undefined ? goalTruncationPayload(goalText) : {})
+    }
+  })
   handleSpread('plot-compass:list-script-sources', () => service.listScriptSources())
   handleSpread('plot-compass:analyze-novel', ({ gameId, sourceKind, sourcePath, title, text, startChunk, batchChunks, maxBatches, force, wait, bindToGame }) =>
     service.analyzeNovel({

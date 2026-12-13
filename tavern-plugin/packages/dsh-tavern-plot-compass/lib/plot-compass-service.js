@@ -3,7 +3,10 @@ import {
   PLOT_COMPASS_DEFAULT_MAX_ROUTES,
   PLOT_COMPASS_GOAL_HORIZON_LABELS,
   PLOT_COMPASS_HORIZONS,
+  PLOT_COMPASS_MAX_GOAL_LENGTH,
+  PLOT_COMPASS_MAX_GUIDANCE_LENGTH,
   PLOT_COMPASS_PROGRESS_SYSTEM,
+  PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH,
   PLOT_COMPASS_SCOPES,
   PLOT_COMPASS_SUBMIT_TOOL_NAME,
   PLOT_COMPASS_SUGGESTIONS_SYSTEM,
@@ -33,6 +36,7 @@ import {
   isPlotCompassEnabled,
   mergePlotCompassUpdate,
   normalizePlotCompassAttachPreset,
+  normalizePlotCompassGoalText,
   normalizePlotCompassMaxRoutes,
   parseBrainstormSuggestionsResponse,
   parsePlotCompassProgressOutcome,
@@ -989,7 +993,7 @@ export function createPlotCompassService({
     return await launchGameJob({
       gameId: id, scope: normalizedScope, wait,
       prepare: () => setTaskState(id, { status: 'running', scope: normalizedScope, error: '' }),
-      execute: controller => executeGeneration({ gameId: id, scope: normalizedScope, guidance: str(guidance).trim().slice(0, 800), model, controller, fresh: fresh === true })
+      execute: controller => executeGeneration({ gameId: id, scope: normalizedScope, guidance: str(guidance).trim().slice(0, PLOT_COMPASS_MAX_GUIDANCE_LENGTH), model, controller, fresh: fresh === true })
     })
   }
 
@@ -1232,10 +1236,30 @@ export function createPlotCompassService({
     mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassStepToggle(c, { horizon, routeId, stepIndex, now: ts }))
   const setArchetypes = ({ gameId, archetypes } = {}) =>
     mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassCustomArchetypes(c, archetypes, { now: ts }))
-  const setGoal = ({ gameId, text, horizon, enabled } = {}) =>
-    mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassGoal(c, { text, horizon, enabled, now: ts }))
-  const setPreferences = ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) =>
-    mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassPreferences(c, { strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal, now: ts }))
+  function warnIfGoalTruncated(gameId, text) {
+    if (text === undefined) return
+    const meta = normalizePlotCompassGoalText(text)
+    if (!meta.truncated) return
+    try {
+      console.warn(
+        `dsh-tavern-plot-compass: 目标导向内容超长 (game=${str(gameId) || 'unknown'}, originalLength=${meta.originalLength}, savedLength=${meta.savedLength}, maxLength=${meta.maxLength})，已截断保存`
+      )
+    } catch {}
+  }
+
+  const setGoal = async ({ gameId, text, horizon, enabled } = {}) => {
+    const saved = await mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassGoal(c, { text, horizon, enabled, now: ts }))
+    warnIfGoalTruncated(gameId, text)
+    return saved
+  }
+  const setPreferences = async ({ gameId, strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal } = {}) => {
+    const saved = await mutateEnabledCompass(gameId, (c, ts) => applyPlotCompassPreferences(c, { strength, pace, blindBox, attachPreset, customDirective, autoUpdateInterval, maxRoutes, goal, now: ts }))
+    if (goal !== undefined) {
+      const goalText = typeof goal === 'string' ? goal : (goal && typeof goal === 'object' && !Array.isArray(goal) ? goal.text : undefined)
+      warnIfGoalTruncated(gameId, goalText)
+    }
+    return saved
+  }
 
   function goalGuidanceSuffix(compass) {
     const activeGoal = activePlotCompassGoal(compass)
@@ -1767,6 +1791,10 @@ export function createPlotCompassService({
       modelSelection: normalizePlotCompassModel(modelSelection) || normalizePlotCompassModel(record?.modelSelection) || normalizePlotCompassModel(fallbackModelSelection) || 'background',
       idleTimeoutSec: normalizePlotCompassIdleTimeoutSec(globalExtras?.idleTimeoutSec) || fallbackIdleTimeoutSec || PLOT_COMPASS_DEFAULT_IDLE_TIMEOUT_SEC,
       plotCompass: readPlotCompass(record?.compass),
+      goalLimits: {
+        recommendedLength: PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH,
+        maxLength: PLOT_COMPASS_MAX_GOAL_LENGTH
+      },
       plotCompassTask: projectTask(record, gameId),
       debugLogs: normalizePlotCompassDebugLogs(record?.debugLogs, { persisted: true }),
       chatStream: projectChatStream(gameId),

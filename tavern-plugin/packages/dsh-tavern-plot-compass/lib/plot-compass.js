@@ -17,7 +17,9 @@ export const PLOT_COMPASS_PACES = Object.freeze(['foreshadow', 'natural', 'clima
 export const PLOT_COMPASS_STRENGTHS = Object.freeze(['soft', 'guided', 'strict'])
 export const PLOT_COMPASS_GOAL_HORIZON_LABELS = Object.freeze({ shortTerm: '短期', midTerm: '中期', longTerm: '长期' })
 export const PLOT_COMPASS_MAX_AUTO_UPDATE_INTERVAL = 100
-export const PLOT_COMPASS_MAX_GOAL_LENGTH = 300
+export const PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH = 300
+export const PLOT_COMPASS_MAX_GOAL_LENGTH = 1000
+export const PLOT_COMPASS_MAX_GUIDANCE_LENGTH = Math.max(800, PLOT_COMPASS_MAX_GOAL_LENGTH + 400)
 export const PLOT_COMPASS_MIN_MAX_ROUTES = 1
 export const PLOT_COMPASS_DEFAULT_MAX_ROUTES = 4
 export const PLOT_COMPASS_MAX_MAX_ROUTES = 10
@@ -237,11 +239,28 @@ export function normalizeArchetypeList(values, options = {}) {
   return out
 }
 
+export function normalizePlotCompassGoalText(value, options = {}) {
+  const maxLength = Number.isFinite(Number(options.maxLength)) && Number(options.maxLength) > 0
+    ? Math.trunc(Number(options.maxLength))
+    : MAX_GOAL_TEXT_LENGTH
+  const cleaned = cleanText(value, { ...options, maxLength: 0 })
+  const truncated = cleaned.length > maxLength
+  const text = truncated ? cleaned.slice(0, maxLength).trim() : cleaned
+  return {
+    text,
+    truncated,
+    originalLength: cleaned.length,
+    savedLength: text.length,
+    maxLength,
+    recommendedLength: PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH
+  }
+}
+
 export function normalizePlotCompassGoal(raw, options = {}) {
   const src = typeof raw === 'string' ? { text: raw, enabled: Boolean(raw.trim()) } : object(raw)
   if (!src) return { enabled: false, horizon: 'shortTerm', text: '' }
   const horizon = PLOT_COMPASS_HORIZONS.includes(src.horizon) ? src.horizon : 'shortTerm'
-  const text = cleanText(src.text, { ...options, maxLength: MAX_GOAL_TEXT_LENGTH })
+  const { text } = normalizePlotCompassGoalText(src.text, options)
   return { enabled: text ? (typeof src.enabled === 'boolean' ? src.enabled : true) : false, horizon, text }
 }
 
@@ -676,7 +695,7 @@ export function applyPlotCompassGoal(previousRaw, { text, horizon, enabled, now 
     if (!PLOT_COMPASS_HORIZONS.includes(horizon)) throw new Error('无效的目标跨度选项：' + str(horizon))
     nextHorizon = horizon
   }
-  const nextText = text !== undefined ? cleanText(text, { maxLength: MAX_GOAL_TEXT_LENGTH }) : prevGoal.text
+  const nextText = text !== undefined ? normalizePlotCompassGoalText(text).text : prevGoal.text
   if (!nextText && enabled === true) throw new Error('请先输入目标内容后再开启目标导向')
   next.goal = {
     enabled: !nextText ? false : (enabled !== undefined ? Boolean(enabled) : (text !== undefined ? true : prevGoal.enabled)),
@@ -1300,7 +1319,7 @@ export function buildPlotCompassMaterial({
       compass.customArchetypes.length > 0
         ? `Player-specified Play Archetypes (MUST honor and build routes around these): ${compass.customArchetypes.join('、')}`
         : 'Infer 1–3 accurate Play Archetypes from the card, worldbook, variables, and story tone.',
-      guidance.trim() ? `Extra player inspiration request / guidance:\n${guidance.trim().slice(0, 800)}` : '',
+      guidance.trim() ? `Extra player inspiration request / guidance:\n${guidance.trim().slice(0, PLOT_COMPASS_MAX_GUIDANCE_LENGTH)}` : '',
       'FINAL TONE & FUN CHECK (MANDATORY): Match the actual vibe, humor, desires, and spice of `<card_profile>` and `<recent_story>`. Strictly reject preachiness, moral lessons, therapy-speak, forced tragic suffering, and boring "calmly observe / negotiate rationally" filler—make every single route carry a sharp, irresistible Playable Hook with bold flavor contrast. Call `plot_compass_submit` now.'
     ].filter(Boolean).join('\n\n')))
   }

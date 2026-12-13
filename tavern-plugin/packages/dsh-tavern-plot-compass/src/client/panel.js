@@ -492,6 +492,25 @@ function pcActiveGoal(compass) {
   return { enabled: true, horizon: opt.key, horizonLabel: opt.label, span: opt.span, text: String(goal.text).trim() }
 }
 
+function pcNormalizeGoalLimits(raw) {
+  const max = Number(raw && raw.maxLength)
+  const rec = Number(raw && raw.recommendedLength)
+  const maxLength = Number.isSafeInteger(max) && max > 0 ? max : PC_GOAL_MAX_LENGTH
+  const recommendedLength = Number.isSafeInteger(rec) && rec > 0 ? Math.min(rec, maxLength) : Math.min(PC_GOAL_RECOMMENDED_LENGTH, maxLength)
+  return { recommendedLength, maxLength }
+}
+
+function pcMeasureGoalLength(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().length
+}
+
+function pcEvalGoalLengthState(value, limits) {
+  const { recommendedLength, maxLength } = pcNormalizeGoalLimits(limits)
+  const length = pcMeasureGoalLength(value)
+  const level = length > maxLength ? 'over' : (length > recommendedLength ? 'warn' : 'ok')
+  return { length, recommendedLength, maxLength, level }
+}
+
 function pcStageTurns(step) {
   const n = Math.trunc(Number(step && step.turns))
   return Number.isFinite(n) && n >= 1 ? Math.min(3, n) : 0
@@ -642,7 +661,9 @@ async function pcCall(ui, name, args) {
 function pcInitialPanelState() {
   return {
     loaded: false, enabled: false, modelSelection: 'background', idleTimeoutSec: PC_IDLE_TIMEOUT_DEFAULT_SEC,
-    plotCompass: pcEmptyCompass(), plotCompassTask: { status: 'idle', scope: 'all', error: '' },
+    plotCompass: pcEmptyCompass(),
+    goalLimits: { recommendedLength: PC_GOAL_RECOMMENDED_LENGTH, maxLength: PC_GOAL_MAX_LENGTH },
+    plotCompassTask: { status: 'idle', scope: 'all', error: '' },
     debugLogs: [], chatStream: null, latestAssistantTurn: 0, novelBlueprints: [],
     novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '' },
     scriptLibraryAvailable: false
@@ -662,6 +683,7 @@ function pcMergeStatePayload(prev, data) {
     modelSelection: data.modelSelection || prev.modelSelection,
     idleTimeoutSec: typeof data.idleTimeoutSec === 'number' && data.idleTimeoutSec > 0 ? data.idleTimeoutSec : prev.idleTimeoutSec,
     plotCompass: data.plotCompass || prev.plotCompass,
+    goalLimits: data.goalLimits ? pcNormalizeGoalLimits(data.goalLimits) : prev.goalLimits,
     plotCompassTask: nextTask,
     debugLogs: Array.isArray(data.debugLogs) ? data.debugLogs : prev.debugLogs,
     chatStream: nextChatStream,
@@ -990,7 +1012,7 @@ function PlotCompassStatusSection({ ui, gameId }) {
     retryErr ? h('div', { className: 'dsh-tavern-compass-status-error', role: 'alert' },
       h(PcErrorAlertText, { detail: retryErr, maxSummaryChars: 220 })) : null,
     active.count > 0 || activeGoal ? h('div', { className: 'dsh-tavern-compass-funnel-items' },
-      activeGoal ? h('span', { className: 'dsh-tavern-compass-funnel-chip is-goal' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c174984d", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text))) : null,
+      activeGoal ? h('span', { className: 'dsh-tavern-compass-funnel-chip is-goal', title: activeGoal.text }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.c174984d", { p0: activeGoal.horizonLabel, p1: activeGoal.text }) : ('🎯 ' + activeGoal.horizonLabel + '目标：' + activeGoal.text))) : null,
       active.shortTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.2a40ad81", { p0: active.shortTerm.title }) : ('今期：' + active.shortTerm.title))) : null,
       active.midTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.d5c9a466", { p0: active.midTerm.title }) : ('中期：' + active.midTerm.title))) : null,
       active.longTerm ? h('span', { className: 'dsh-tavern-compass-funnel-chip' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.97e9f44c", { p0: active.longTerm.title }) : ('长期：' + active.longTerm.title))) : null) : null,
@@ -1253,6 +1275,8 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   const savedGoalHorizonOpt = PC_GOAL_HORIZON_OPTIONS.find(opt => opt.key === rawGoal.horizon) || PC_GOAL_HORIZON_OPTIONS[0]
   const activeGoal = pcActiveGoal(compass)
   const goalDraftHorizonOpt = PC_GOAL_HORIZON_OPTIONS.find(opt => opt.key === goalHorizonDraft) || PC_GOAL_HORIZON_OPTIONS[0]
+  const goalLimits = pcNormalizeGoalLimits(state.goalLimits)
+  const goalDraftLengthState = pcEvalGoalLengthState(goalTextDraft, goalLimits)
   const hasAnyRoutes = (compass.shortTerm?.length || 0) > 0 || (compass.midTerm?.length || 0) > 0 || (compass.longTerm?.length || 0) > 0
   const currentStrength = PC_STRENGTH_OPTIONS.some(opt => opt.key === compass.strength) ? compass.strength : 'guided'
   const currentStrengthOption = PC_STRENGTH_OPTIONS.find(opt => opt.key === currentStrength) || PC_STRENGTH_OPTIONS[1]
@@ -1840,18 +1864,31 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
     const trimmed = String(goalTextDraft || '').trim()
     if (!trimmed) { setLocalError((globalThis.__dshTavernT?.("plotCompassPanel.9df796fa") ?? "请先填写目标结果内容")); return }
     const opt = PC_GOAL_HORIZON_OPTIONS.find(item => item.key === goalHorizonDraft) || PC_GOAL_HORIZON_OPTIONS[0]
+    let savedText = trimmed
+    let truncationNotice = ''
     const ok = await runAction('goal', async () => {
-      applyCompassRes(await pcCall(ui, 'plot-compass:set-goal', { gameId: sessionId, text: trimmed, horizon: opt.key, enabled: true }))
+      const res = await pcCall(ui, 'plot-compass:set-goal', { gameId: sessionId, text: trimmed, horizon: opt.key, enabled: true })
+      applyCompassRes(res)
+      savedText = String(res?.plotCompass?.goal?.text || trimmed)
+      if (res?.truncated) {
+        const origLen = Number(res.originalLength) || pcMeasureGoalLength(trimmed)
+        const savedLen = Number(res.savedLength) || savedText.length
+        const maxLen = Number(res.maxLength) || goalLimits.maxLength
+        truncationNotice = '目标内容超长（' + origLen + ' 字），已截断到 ' + savedLen + ' 字（上限 ' + maxLen + ' 字）。'
+      }
       setEditingGoal(false)
       await refresh()
-      if (!(andRegenerate && !isRunning)) {
+      if (truncationNotice) {
+        notify(truncationNotice)
+      } else if (!(andRegenerate && !isRunning)) {
         notify((globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.47e4098c", { p0: opt.label }) : ('已开启「' + opt.label + '」目标导向，后续生成的剧情树与正文推进将导向此结果。')))
       }
     }, { clearNotice: true })
     if (ok && andRegenerate && !isRunning) {
       setPanelTab('routes')
       setActiveHorizon(opt.key)
-      await runGenerate('all', (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.47b10770", { p0: opt.label, p1: trimmed }) : ('玩家已设定「' + opt.label + '」目标导向：「' + trimmed + '」。请围绕该目标结果生成并收束今期、中期、长期整棵剧情树，确保所有分支路线最终导向达成该目标结果。')))
+      await runGenerate('all', (globalThis.__dshTavernT ? globalThis.__dshTavernT("plotCompassPanel.47b10770", { p0: opt.label, p1: savedText }) : ('玩家已设定「' + opt.label + '」目标导向：「' + savedText + '」。请围绕该目标结果生成并收束今期、中期、长期整棵剧情树，确保所有分支路线最终导向达成该目标结果。')))
+      if (truncationNotice) notify(truncationNotice)
     }
   }
 
@@ -1954,6 +1991,13 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
 
   function renderGoalBlock() {
     if (editingGoal) {
+      const lenState = goalDraftLengthState
+      const lengthStateClass = lenState.level === 'over' ? ' is-over' : (lenState.level === 'warn' ? ' is-warn' : '')
+      const lengthHintText = lenState.level === 'over'
+        ? ('已 ' + lenState.length + ' 字 · 超出 ' + lenState.maxLength + ' 字上限，保存时将截断到 ' + lenState.maxLength + ' 字')
+        : (lenState.level === 'warn'
+          ? ('已 ' + lenState.length + ' 字 · 超过 ' + lenState.recommendedLength + ' 字可能让模型偏离输出结构，建议压缩成「结果 + 可验证标志」')
+          : ('建议 ' + lenState.recommendedLength + ' 字以内（超出仍可保存，上限 ' + lenState.maxLength + ' 字）'))
       return h('div', { className: 'pc-goal-box', role: 'region', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.c6d33481") ?? "目标导向设置") },
         h(PcSegmented, {
           options: PC_GOAL_HORIZON_OPTIONS, value: goalDraftHorizonOpt.key, cols: 3, disabled: busyAction,
@@ -1961,12 +2005,16 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           onSelect: opt => setGoalHorizonDraft(opt.key),
           renderContent: opt => h(Fragment, null, h('span', { className: 'pc-tab-title' }, opt.label), h('small', null, opt.span))
         }),
-        h('input', {
-          type: 'text', className: 'pc-input', 'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5566e5f4") ?? "目标结果内容"),
-          maxLength: 300, placeholder: goalDraftHorizonOpt.placeholder, value: goalTextDraft, disabled: Boolean(busyAction),
+        h('textarea', {
+          className: 'pc-textarea pc-goal-textarea', rows: 3,
+          'aria-label': (globalThis.__dshTavernT?.("plotCompassPanel.5566e5f4") ?? "目标结果内容"),
+          placeholder: goalDraftHorizonOpt.placeholder, value: goalTextDraft, disabled: Boolean(busyAction),
           onChange: e => setGoalTextDraft(e.target.value),
-          onKeyDown: e => { if (e.key === 'Enter' && !e.isComposing && goalTextDraft.trim()) { e.preventDefault(); saveGoal(!isRunning) } }
+          onKeyDown: e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && goalTextDraft.trim()) { e.preventDefault(); saveGoal(!isRunning) } }
         }),
+        h('div', { className: 'pc-goal-length-bar' },
+          h('p', { className: 'pc-goal-length-hint' + lengthStateClass, role: lenState.level !== 'ok' ? 'status' : undefined }, lengthHintText),
+          h('span', { className: 'pc-goal-counter' + lengthStateClass, 'aria-label': '目标字数统计' }, lenState.length + ' / ' + lenState.maxLength)),
         h('p', { className: 'pc-hint' }, goalDraftHorizonOpt.hint),
         h('div', { className: 'pc-btn-row' },
           h(PcBtn, { small: true, primary: true, disabled: Boolean(busyAction) || isRunning || !goalTextDraft.trim(), title: (globalThis.__dshTavernT?.("plotCompassPanel.c3a31cc1") ?? "保存目标导向并立即推演导向该目标结果的整棵剧情树"), onClick: () => saveGoal(true) }, (globalThis.__dshTavernT?.("plotCompassPanel.6bf043cd") ?? "保存并推演剧情树")),
@@ -1980,6 +2028,9 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           h('div', { className: 'pc-badge-row' },
             h('strong', { style: { fontSize: '12px' } }, (globalThis.__dshTavernT?.("plotCompassPanel.d2de9c02") ?? "🎯 目标导向")),
             h(PcBadge, { tone: rawGoal.enabled ? 'ok' : 'off' }, savedGoalHorizonOpt.label + ' · ' + savedGoalHorizonOpt.span),
+            savedGoalText.length > goalLimits.recommendedLength
+              ? h(PcBadge, { tone: 'warn', title: '当前目标共 ' + savedGoalText.length + ' 字，超过建议长度 ' + goalLimits.recommendedLength + ' 字（仍已完整保存，上限 ' + goalLimits.maxLength + ' 字）' }, savedGoalText.length + ' 字')
+              : null,
             !rawGoal.enabled ? h(PcBadge, { tone: 'off' }, (globalThis.__dshTavernT?.("assetPackCatalogueUi.fcbae46b") ?? "已暂停")) : null),
           h('div', { className: 'pc-btn-row' },
             h(PcChip, { disabled: Boolean(busyAction), onClick: () => toggleGoalEnabled(!rawGoal.enabled) }, rawGoal.enabled ? (globalThis.__dshTavernT?.("common.130448bc") ?? "暂停") : (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用")),

@@ -78,7 +78,7 @@ const PC_CSS_TEXT = `
 .pc-chip:hover:not(:disabled) { background: var(--pc-fill-strong); }
 .pc-chip.is-active { background: var(--pc-accent-soft); border-color: color-mix(in oklab, var(--pc-accent) 60%, transparent); font-weight: 650; }
 .pc-chip.is-ok { border-color: color-mix(in oklab, var(--pc-ok) 45%, transparent); background: color-mix(in oklab, var(--pc-ok) 10%, transparent); }
-.pc-chip.is-goal { border-color: color-mix(in oklab, var(--pc-accent) 55%, transparent); background: var(--pc-accent-soft); font-weight: 650; }
+.pc-chip.is-goal { border-color: color-mix(in oklab, var(--pc-accent) 55%, transparent); background: var(--pc-accent-soft); font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .pc-chip:disabled { opacity: 0.45; cursor: not-allowed; }
 .pc-chip-x {
   appearance: none; border: 0; background: none; color: inherit;
@@ -212,6 +212,17 @@ const PC_CSS_TEXT = `
 }
 .pc-goal-box.is-paused { border-style: dashed; border-color: var(--pc-line); background: transparent; opacity: 0.82; }
 .pc-goal-text { margin: 0; font-size: 12.5px; line-height: 1.5; word-break: break-word; }
+.pc-goal-textarea { min-height: 76px; max-height: 220px; font-size: 12.5px; line-height: 1.55; }
+.pc-goal-length-bar {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 8px;
+  font-size: 11px; line-height: 1.45;
+}
+.pc-goal-length-hint { flex: 1 1 auto; min-width: 0; margin: 0; opacity: 0.68; word-break: break-word; }
+.pc-goal-length-hint.is-warn { color: var(--pc-warn); opacity: 1; }
+.pc-goal-length-hint.is-over { color: var(--pc-bad); opacity: 1; font-weight: 600; }
+.pc-goal-counter { flex: 0 0 auto; white-space: nowrap; font-variant-numeric: tabular-nums; opacity: 0.68; }
+.pc-goal-counter.is-warn { color: var(--pc-warn); opacity: 1; font-weight: 650; }
+.pc-goal-counter.is-over { color: var(--pc-bad); opacity: 1; font-weight: 700; }
 
 /* ---------- 独立「脑暴」工作台 ---------- */
 .pc-brainstorm-layout {
@@ -479,6 +490,7 @@ const PC_CSS_TEXT = `
 .dsh-tavern-compass-funnel-chip.is-goal {
   border-color: var(--dsh-tavern-accent-border, var(--dsh-tavern-accent, #b9824a));
   background: var(--dsh-tavern-accent-soft, rgba(185, 130, 74, 0.14)); font-weight: 600;
+  max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
 /* ---------- 调试日志 ---------- */

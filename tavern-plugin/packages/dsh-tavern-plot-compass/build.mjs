@@ -1,5 +1,9 @@
 import { pathToFileURL } from 'node:url'
 import { buildPluginClient } from '../../shared/build-plugin-client.mjs'
+import {
+  PLOT_COMPASS_MAX_GOAL_LENGTH,
+  PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH
+} from './lib/plot-compass.js'
 
 const root = new URL('./', import.meta.url)
 
@@ -30,6 +34,8 @@ export async function buildPlotCompassClient({ check = false, packageRoot = root
       "    try { ReactDOM = require('react-dom') } catch {}",
       '    const h = React.createElement',
       '    const { Fragment, useEffect, useState } = React',
+      `    const PC_GOAL_RECOMMENDED_LENGTH = ${PLOT_COMPASS_RECOMMENDED_GOAL_LENGTH}`,
+      `    const PC_GOAL_MAX_LENGTH = ${PLOT_COMPASS_MAX_GOAL_LENGTH}`,
     ],
     check,
     packageRoot,
