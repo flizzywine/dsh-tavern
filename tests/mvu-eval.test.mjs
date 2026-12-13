@@ -191,7 +191,8 @@ test('offline benchmark runs on all 3 golden fixtures in testsets/mvu/ and suppo
 
   const heavy = baseline.fixtures.find(f => f.id === 'heavy-mvu-long')
   assert.ok(heavy.summary.cardSystemTokens > 400, 'heavy card should have large <card_system>')
-  assert.ok(heavy.summary.schemaDefaultFalseKeys > 20, 'heavy card schema should contain default false keys')
+  assert.equal(heavy.summary.schemaDefaultFalseKeys, 0, 'compacted heavy card schema should omit default false keys')
+  assert.ok(heavy.summary.variableSchemaTokens < 500, 'compacted heavy card schema should stay compact')
   assert.ok(heavy.summary.duplicateSiblingLimits >= 15, 'heavy card should have duplicate sibling limits')
   assert.equal(heavy.summary.mvuRulesConstant, 2)
   assert.equal(heavy.summary.mvuRulesKeyword, 4)
