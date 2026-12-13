@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import vm from './fixtures/client-vm.mjs'
 
 import {
   applyTavernSettingsPatch,
@@ -205,6 +207,11 @@ test('新局初始化按全局默认开关写入 whiteGloveEnabled，并联动�
   const otherTavern = Object.create(api.service)
   otherTavern.ctx = other.ctx
   assert.equal(await otherTavern.readGameData({ gameId: gameOff.sessionId }), null)
+  assert.equal(await otherTavern.readGameData({ gameId: 'missing-or-card-session' }), null)
+
+  // Unresolved / non-play session still returns { enabled: false } for white-glove so plugin UI never shows enabled=true
+  assert.deepEqual(await wgTavern.readGameData({ gameId: 'missing-or-card-session' }), { enabled: false })
+  assert.equal((await wgSettingsForGame('missing-or-card-session')).enabled, false)
 
   // Game created while global default was OFF -> white-glove is OFF in both readGameData and forGame
   assert.deepEqual(await wgTavern.readGameData({ gameId: gameOff.sessionId }), { enabled: false })
@@ -266,4 +273,87 @@ test('全局设置 UI 默认关闭「白手套默认开启」，切换后保存 
     { defaultPlaySettings: { whiteGloveEnabled: false } }
   )
   assert.equal(read().defaultPlaySettings.whiteGloveEnabled, false)
+})
+
+test('白手套侧栏面板顶部注入「默认开启白手套（新对局生效）」全局开关，与本局开关成对展示并保存全局配置', async () => {
+  const extensions = await readFile(new URL('../tavern-plugin/src/client/features/plugin-extensions.js', import.meta.url), 'utf8')
+  const start = extensions.indexOf('function createTavernUiExtensions()')
+  const factory = extensions.slice(start, extensions.indexOf('const tavernUiExtensions = createTavernUiExtensions()', start))
+
+  let settingsDoc = {}
+  const rpcCalls = []
+  const listeners = new Map()
+  const effects = []
+  const states = []
+  let stateIndex = 0
+  const ReactMock = {
+    Fragment: 'Fragment',
+    createElement: (type, props, ...children) => ({ type, props, children }),
+    useState(initial) {
+      const idx = stateIndex++
+      if (!(idx in states)) states[idx] = initial
+      return [states[idx], value => { states[idx] = typeof value === 'function' ? value(states[idx]) : value }]
+    },
+    useEffect(fn) { effects.push(fn) }
+  }
+  const ui = vm.runInNewContext(factory + '; createTavernUiExtensions()', {
+    React: ReactMock,
+    tavernPluginBoundary: () => 'Boundary',
+    tavernPluginAllowed: () => true,
+    DshUi: { IconCordisPluginOutlineRegular: 'PluginIcon' },
+    CustomEvent: class CustomEvent { constructor(type) { this.type = type } },
+    window: {
+      addEventListener(type, fn) { listeners.set(type, [...(listeners.get(type) || []), fn]) },
+      removeEventListener(type, fn) { listeners.set(type, (listeners.get(type) || []).filter(item => item !== fn)) },
+      dispatchEvent(event) { for (const fn of listeners.get(event.type) || []) fn(event) }
+    },
+    async rpc(method, args) {
+      rpcCalls.push({ method, args })
+      if (method === 'getTavernSettings') return { settings: presentTavernSettings(settingsDoc, {}) }
+      if (method === 'updateTavernSettings') {
+        settingsDoc = applyTavernSettingsPatch(settingsDoc, args.patch)
+        return { settings: presentTavernSettings(settingsDoc, {}) }
+      }
+      throw new Error('unexpected rpc: ' + method)
+    }
+  })
+
+  const tabs = new Map()
+  ui.attachHost({ betterSidebar: { registerTab(tab) { tabs.set(tab.id, tab); return () => tabs.delete(tab.id) } } })
+  const plugin = Object.assign(Object.create(ui.service), { ctx: { fiber: { name: 'dsh-tavern-pure-writer' } } })
+  plugin.registerPanel({ id: 'white-glove', title: '白手套', render: ({ gameId }) => ({ type: 'PluginBody', gameId }) })
+
+  const tab = tabs.get('tavern-plugin:dsh-tavern-pure-writer:white-glove')
+  const rendered = tab.component({ scope: { sessionId: 'game-1' }, visible: true })
+  assert.equal(rendered.type, 'Boundary')
+  const fragment = rendered.children[0]
+  assert.equal(fragment.type, 'Fragment')
+  const [globalHeaderEl, pluginBodyEl] = fragment.children
+  assert.equal(pluginBodyEl.props.gameId, 'game-1')
+
+  // Render the injected global switch component and run its mount effect
+  stateIndex = 0
+  globalHeaderEl.type(globalHeaderEl.props)
+  assert.equal(effects.length, 1)
+  const cleanup = effects[0]()
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(states[0], false, '全局开关默认读取为关闭（false）')
+
+  // Re-render to inspect switch props and trigger toggle ON
+  stateIndex = 0
+  const tree = globalHeaderEl.type(globalHeaderEl.props)
+  const labelNode = tree.children[0].children[0].children[0]
+  const inputNode = labelNode.children[1]
+  assert.equal(inputNode.props.role, 'switch')
+  assert.equal(inputNode.props['aria-label'], '默认开启白手套（新对局生效）')
+  assert.equal(inputNode.props.checked, false)
+
+  await inputNode.props.onChange({ target: { checked: true } })
+  await new Promise(resolve => setTimeout(resolve, 0))
+  assert.equal(presentTavernSettings(settingsDoc, {}).defaultPlaySettings.whiteGloveEnabled, true)
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(rpcCalls.filter(call => call.method === 'updateTavernSettings').at(-1).args.patch)),
+    { defaultPlaySettings: { whiteGloveEnabled: true } }
+  )
+  cleanup?.()
 })

@@ -586,6 +586,53 @@
 					const owner = ownerOf(this);
 					const tabId = "tavern-plugin:" + owner + ":" + input.id;
 					const render = input.render, title = input.title.trim();
+					const isWhiteGlovePanel = input.id === "white-glove" && (owner === "dsh-tavern-pure-writer" || owner === "dsh-tavern-white-glove");
+					function WhiteGloveGlobalDefaultPanel({ visible }) {
+						const [enabled, setEnabled] = React.useState(null);
+						const [saving, setSaving] = React.useState(false);
+						const [error, setError] = React.useState("");
+						React.useEffect(function () {
+							if (!visible) return;
+							let active = true;
+							function load() {
+								setError("");
+								rpc("getTavernSettings").then(function (result) {
+									if (active) setEnabled(result?.settings?.defaultPlaySettings?.whiteGloveEnabled === true);
+								}, function (failure) {
+									if (active) setError(String(failure && failure.message || failure));
+								});
+							}
+							load();
+							window.addEventListener("dsh-tavern-settings-changed", load);
+							return function () { active = false; window.removeEventListener("dsh-tavern-settings-changed", load); };
+						}, [visible]);
+						async function toggle(checked) {
+							setSaving(true);
+							setError("");
+							try {
+								const result = await rpc("updateTavernSettings", { patch: { defaultPlaySettings: { whiteGloveEnabled: checked } } });
+								setEnabled(result?.settings?.defaultPlaySettings?.whiteGloveEnabled === true);
+								window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed"));
+							} catch (failure) {
+								setError(String(failure && failure.message || failure));
+							} finally {
+								setSaving(false);
+							}
+						}
+						return React.createElement("div", { className: "dsh-tavern-status dsh-local-settings dsh-white-glove-global-default" },
+							React.createElement("div", { className: "dsh-tavern-status-body" },
+								React.createElement("div", { className: "dsh-local-section" },
+									React.createElement("label", { className: "dsh-tavern-background-task" }, "默认开启白手套（新对局生效）",
+										React.createElement("input", {
+											type: "checkbox",
+											role: "switch",
+											"aria-label": "默认开启白手套（新对局生效）",
+											checked: enabled === true,
+											disabled: enabled === null || saving,
+											onChange: function (event) { void toggle(event.target.checked); }
+										})),
+									error ? React.createElement("p", { role: "alert", className: "dsh-local-warning" }, error) : null)));
+					}
 					const sidebar = input.stageOnly !== true;
 					const stageSize = input.stageSize ?? "window", roundAction = input.roundAction || null;
 					const customIcon = input.icon;
@@ -631,8 +678,13 @@
 								}
 								if (gameId && scopes === null) return null;
 								if (gameId && !tavernPluginAllowed(owner, gameId)) return React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.9fe7f492") ?? "这是另一张人物卡的插件面板。"));
+								const panelBody = gameId
+									? React.createElement(render, { gameId: gameId, visible: props.visible !== false })
+									: React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。"));
 								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
-									gameId ? React.createElement(render, { gameId: gameId, visible: props.visible !== false }) : React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。")));
+									isWhiteGlovePanel
+										? React.createElement(React.Fragment, null, React.createElement(WhiteGloveGlobalDefaultPanel, { visible: props.visible !== false }), panelBody)
+										: panelBody);
 							} }) : null;
 						panels.set(tabId, { owner, title, render, stage, stageSize, stageReader, roundAction });
 						changed();

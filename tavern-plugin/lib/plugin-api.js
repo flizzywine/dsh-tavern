@@ -978,7 +978,7 @@ export function createTavernPluginApi(deps) {
 
     async readGameData({ gameId } = {}) {
       const owner = ownerOf(this), game = await deps.resolveGame(gameIdOf(gameId))
-      if (!game) return null
+      if (!game) return writingPreparation.has(owner) ? { enabled: false } : null
       const saved = await deps.data.readGame({ chatId: game.chatId, owner })
       if (saved !== null) return saved
       if (writingPreparation.has(owner)) {

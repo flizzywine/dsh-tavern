@@ -42,7 +42,7 @@ function createGlobalSettingsModule({ React, rpc, notifySettingsChanged, TavernD
                 const result = await rpc(method || "updateTavernSettings", args || { patch: { defaultPlaySettings: patch } });
                 if (method === "selectPreset") setData(current => ({ ...current, preset: args.path }));
                 else setData(current => ({ ...current, ...result.settings.defaultPlaySettings }));
-                if (patch && Object.hasOwn(patch, "statusBarPlacement")) notifySettingsChanged();
+                if (patch && (Object.hasOwn(patch, "statusBarPlacement") || Object.hasOwn(patch, "whiteGloveEnabled"))) notifySettingsChanged();
                 setMessage((globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"));
             } catch (err) { setMessage((globalThis.__dshTavernT ? globalThis.__dshTavernT("common.1a1cb2ff", { p0: err.message }) : ("保存失败：" + err.message))); }
             finally { setBusy(false); }
