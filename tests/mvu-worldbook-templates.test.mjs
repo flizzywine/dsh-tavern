@@ -29,19 +29,34 @@ test('MVU rule templates share variables without persisting autosaves', async t 
   assert.deepEqual(globals, { value: 'saved' })
 })
 
+test('MVU deduplicates matching rules after activation, including across card and bound books', async () => {
+  const rain = { name: '[mvu_update]雨天', keys: ['下雨'], constant: false, content: '记录行动' }
+  const always = { ...rain, name: '[mvu_update]日常', constant: true }
+  const tea = { ...rain, name: '[mvu_update]茶楼', keys: ['茶楼'] }
+  const target = { messageId: 0, message: { role: 'assistant', text: '走进茶楼。' } }
+  const render = entries => rules([])({ messages: [target.message] }, { character_book: { entries } }, target)
+  for (const entries of [[rain, always], [always, rain], [rain, tea], [tea, always], [tea, tea]]) {
+    assert.deepEqual(await render(entries), ['记录行动'])
+  }
+  assert.deepEqual(await render([rain, { ...always, enabled: false }]), [])
+  const bound = rules([{ ref: 'external', title: always.name, constant: true, content: always.content }])
+  assert.deepEqual(await bound({}, { character_book: { entries: [rain] } }, target), ['记录行动'])
+})
+
 test('NPC registration uses the card identity and aliases, keeps ambiguity, and compresses the fallback', async () => {
   const common = '登记时以上述硬字段为准：身份不写姓名（卡头已有），简介不复述身份、不写本名；态度仍只填本轮私心好恶的个人偏置。气血最大值照上面的落点逐字抄；有 `$道`、`$天资` 或 `兵甲` 各行就连它一并照抄，没有则不写该项。'
   const profile = (name, identity, primaryKeys) => ({
     ref: name, title: '[mvu_update]人物登记·' + name, primaryKeys,
     content: '# NPC首登登记·' + name + '\n身份：' + identity + '\n气血：860\n' + common
   })
-  const render = rules([
+  const entries = [
     { ref: 'ordinary', title: '[mvu_update]日常规则', content: '普通结算规则' },
     profile('关含英', '振远镖局的女镖师', ['关镖师', '关娘子']),
     profile('关玉', '绣坊掌柜', ['关娘子']),
     profile('陈南', '车夫', ['陈车夫']),
     { ...profile('自定义', '掌柜', ['自定义']), content: '自定义登记在正文未提及的时候也应执行。' },
-  ])
+  ]
+  const render = rules(entries)
   const names = rendered => [...rendered.join('\n').matchAll(/^# NPC首登登记·(.+)$/gm)].map(match => match[1])
   const target = (text, NPC = {}, variableRetry = false) => ({
     message: { role: 'assistant', text, mvu: { variableRetry } }, messageId: 2, variables: { stat_data: { NPC } }
@@ -63,6 +78,30 @@ test('NPC registration uses the card identity and aliases, keeps ambiguity, and 
   assert.deepEqual(names(await render(chat, {}, target('关镖师笑了。', { 关含英: {} }, true))), ['关含英', '关玉', '陈南'])
   const continued = { ...chat, messages: [{ role: 'assistant', text: '关镖师进了亭子。' }, chat.messages[1]] }
   assert.deepEqual(names(await render(continued, {}, target('她转身离开了。'))), ['关含英'])
+
+  // An explicit constant:false must not re-filter a profile already selected by identity or the previous turn.
+  const keyed = entries.map(entry => ({ ...entry, constant: false, rawEntry: { constant: false } }))
+  const dynamic = rules(keyed)
+  for (const [history, text] of [[chat, '关含英走进茶楼。'], [chat, '振远镖局来招工，那位女镖师姓关。'], [continued, '她转身离开了。']]) {
+    const result = await dynamic(history, {}, target(text))
+    assert.deepEqual(names(result), ['关含英'])
+    assert.ok(!result.some(rule => rule.includes('自定义登记')))
+  }
+  const noMatch = await dynamic(chat, {}, target('她转身离开了。'))
+  assert.deepEqual(names(noMatch), ['关含英', '关玉', '陈南'])
+  assert.equal(noMatch.join('\n').split(common).length - 1, 1)
+  assert.deepEqual(names(await dynamic(chat, {}, target('关含英走进茶楼。', { 关含英: {} }))), [])
+  assert.deepEqual(names(await dynamic(chat, {}, target('关含英走进茶楼。', {}, true))), ['关含英', '关玉', '陈南'])
+
+  const embedded = keyed.slice(1, 4).map(entry => ({
+    name: entry.title, keys: entry.primaryKeys, content: entry.content, constant: false
+  }))
+  const both = await dynamic(chat, { character_book: { entries: embedded } }, target('关娘子走进茶楼。'))
+  assert.deepEqual(names(both), ['关含英', '关玉'])
+  assert.equal(both.join('\n').split(common).length - 1, 1)
+  // Two copies of one profile are still a single keyword rule, not a roster.
+  const single = await rules([keyed[1]])(chat, { character_book: { entries: [embedded[0]] } }, target('她走进茶楼。'))
+  assert.deepEqual(single, [])
 })
 
 test('MVU settlement keeps card rules alongside separately bound and global books (#619)', async () => {

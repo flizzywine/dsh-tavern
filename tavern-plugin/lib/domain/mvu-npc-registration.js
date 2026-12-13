@@ -30,7 +30,8 @@ export function projectMvuNpcRegistration(entries, { chat, target, projection })
     const record = registration(entry)
     return record ? [[entry, record]] : []
   }))
-  if (records.size < 2) return entries
+  // The card and the bound book can both supply the same profile.
+  if (records.size < 2 || new Set([...records.values()].map(record => record.body)).size < 2) return entries
 
   const registered = target?.variables?.stat_data?.NPC
   const eligible = new Set()
@@ -51,15 +52,16 @@ export function projectMvuNpcRegistration(entries, { chat, target, projection })
     }
   }
 
-  let emittedSharedRule = false
+  const emitted = new Set()
   return entries.flatMap(entry => {
     const record = records.get(entry)
     if (!record) return [entry]
     // With no positive identification, retain the compressed roster. Ambiguous
     // aliases retain all matches, and a manual retry sees all profiles again.
     if (eligible.has(entry) && (Object.hasOwn(registered, record.name) || (matches.size > 0 && !matches.has(entry)))) return []
-    const content = emittedSharedRule ? record.body : SHARED_RULE + '\n\n' + record.body
-    emittedSharedRule = true
-    return [{ ...entry, content }]
+    if (emitted.has(record.body)) return []
+    const content = emitted.size ? record.body : SHARED_RULE + '\n\n' + record.body
+    emitted.add(record.body)
+    return [{ ...entry, content, mvuNpcRegistration: true }]
   })
 }

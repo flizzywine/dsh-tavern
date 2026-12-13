@@ -189,7 +189,8 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
   const scanText = buildMvuUpdateScanText({ chat, target, projection })
   if (!scanText) return [...constantEntries, ...conditionalEntries]
   const settings = worldBookSettings(worldBook)
-  const triggered = conditionalEntries.filter(entry => matchesWorldBookKeywords({
+  // The roster selector already considered names, identities, the previous turn and its fallback.
+  const triggered = conditionalEntries.filter(entry => entry.mvuNpcRegistration || matchesWorldBookKeywords({
     ...entry,
     caseSensitive: entry.caseSensitive ?? settings.caseSensitive,
     matchWholeWords: entry.matchWholeWords ?? settings.matchWholeWords
@@ -207,19 +208,21 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
       : []
     // A standalone binding can replace the embedded book in bound(). Settlement
     // still needs the card's own rules, once each when the book is also bound.
-    const seen = new Set()
-    const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry => {
-      if (entry.enabled === false || !isMvuUpdateEntry(entry)) return false
-      const content = entry.content?.trim()
-      if (!content || seen.has(content)) return false
-      seen.add(content)
-      return true
-    })
+    const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry =>
+      entry.enabled !== false && isMvuUpdateEntry(entry) && entry.content?.trim())
     const options = { charName: card?.name, macroState: chat.macroState }
-    const entries = filterMvuUpdateRuleEntries(
+    const active = filterMvuUpdateRuleEntries(
       projectMvuNpcRegistration(enabledRules, { chat, target, projection: options }),
       { chat, target, worldBook, projection: options }
     )
+    // Equal bodies can have different triggers. Deduplicate only active rules, before templates run.
+    const seen = new Set()
+    const entries = active.filter(entry => {
+      const content = entry.content.trim()
+      if (seen.has(content)) return false
+      seen.add(content)
+      return true
+    })
     if (!entries.some(entry => isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))) {
       return entries.map(entry => projectAgentContent(entry.content, options).agentText).filter(Boolean)
     }
