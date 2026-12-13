@@ -169,6 +169,21 @@ test('request-payload 钩子注入与不覆盖显式字段', () => {
   assert.equal(Object.hasOwn(untouched, 'provider'), false)
 })
 
+test('OpenUncensored uses routing instead of provider and model pins replace service defaults', () => {
+  const ctx = createMockWaterfallCtx()
+  registerProviderRoutingHooks(ctx, {
+    getRouting: (_provider, model) => model === 'pinned' ? { only: ['nanogpt'], allowFallbacks: false } : null,
+  })
+  const defaults = { routing: { only: ['openuncensored'], allow_fallbacks: true, strategy: 'speed' } }
+  const dispatch = (model, baseURL = 'https://api.openuncensored.com/v1') => ctx.waterfall(
+    'llm-pi-ai/request-payload', { provider: 'custom', model, baseURL }, defaults, () => defaults,
+  )
+  assert.deepEqual(dispatch('pinned'), { routing: { only: ['nanogpt'], allow_fallbacks: false, strategy: 'speed' } })
+  assert.equal(dispatch('other'), defaults)
+  assert.deepEqual(dispatch('pinned', 'https://api.openuncensored.com.example.org/v1').provider,
+    { only: ['nanogpt'], allow_fallbacks: false })
+})
+
 test('补丁未生效时 NanoGPT 单选上游自动降级注入 X-Provider 请求头', () => {
   assert.equal(isNanoGptBaseUrl('https://nano-gpt.com/api/v1'), true)
   assert.equal(isNanoGptBaseUrl('https://api.nano-gpt.com/v1'), true)
