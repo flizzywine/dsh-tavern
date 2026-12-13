@@ -6,7 +6,7 @@ import { FULL_PROMPT_TEMPLATE_ASSET_PREFIX, readFullPromptTemplateAsset } from '
 import { OFFICIAL_MVU_VERSION, readOfficialMvuBundle } from '../domain/official-mvu-assets.js'
 import { TAVERN_CLIENT_ASSET_PREFIX, readTavernClientAsset } from '../domain/tavern-client-assets.js'
 import { serveAssetFile } from '../http-file.js'
-import { TAVERN_RUNTIME_ASSET_PREFIX, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
+import { ON_DEMAND_RUNTIME_ASSETS, TAVERN_RUNTIME_ASSET_PREFIX, readTavernRuntimeAsset, resolveTavernRuntimeAsset } from '../domain/tavern-runtime-assets.js'
 import { observeHttpRequests } from '../domain/http-performance-diagnostics.js'
 import { projectCachedResourceBody, StaticAssetError } from '../domain/tavern-static-resource-cache.js'
 import { redactMvuLoadError } from '../domain/mvu-diagnostics.js'
@@ -72,6 +72,7 @@ export function registerTavernHttpRoutes({
   requestPerformance,
   runtimeGeneration,
   runtimeReadiness,
+  runtimeAssets,
   readPluginMediaFile,
   readPluginGalleryImage,
   pluginAssets,
@@ -412,10 +413,24 @@ export function registerTavernHttpRoutes({
             return
           }
           if (readsRuntimeAsset) {
-            const asset = await resolveTavernRuntimeAsset(pathname)
             // The stage kit is unversioned fork code and user-installed runtimes (Spine, Live2D) may be replaced; pinned vendor files stay immutable.
-            await serveAssetFile(req, res, asset.file, asset.mediaType,
-              pathname.includes('/stage-kit/') || pathname.endsWith('/pixi-spine.js') || pathname.includes('/runtime-assets/live2d/') ? 'no-cache' : 'public, max-age=31536000, immutable',
+            const cacheControl = pathname.includes('/stage-kit/') || pathname.endsWith('/pixi-spine.js') || pathname.includes('/runtime-assets/live2d/') ? 'no-cache' : 'public, max-age=31536000, immutable'
+            // Optional Pixi/Three/FontAwesome binaries are omitted from runtime.zip to keep installs small:
+            // fetch and SHA-256-verify them on first use, then serve the verified copy from the vendor cache.
+            const relative = decodeURIComponent(pathname.slice(TAVERN_RUNTIME_ASSET_PREFIX.length))
+            const expected = Object.prototype.hasOwnProperty.call(ON_DEMAND_RUNTIME_ASSETS, relative) ? ON_DEMAND_RUNTIME_ASSETS[relative] : undefined
+            if (expected) {
+              const asset = await readTavernRuntimeAsset(pathname, runtimeAssets)
+              const headers = { 'Content-Type': asset.mediaType, 'Content-Length': asset.body.length, ETag: '"' + expected.sha256 + '"', 'Cache-Control': cacheControl,
+                'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin', 'X-Content-Type-Options': 'nosniff' }
+              if (etagMatches(req.headers['if-none-match'], headers.ETag)) { res.writeHead(304, headers); res.end(); return }
+              res.writeHead(200, headers)
+              if (req.method === 'HEAD') { res.end(); return }
+              res.end(asset.body)
+              return
+            }
+            const asset = await resolveTavernRuntimeAsset(pathname)
+            await serveAssetFile(req, res, asset.file, asset.mediaType, cacheControl,
               { 'Access-Control-Allow-Origin': '*', 'Cross-Origin-Resource-Policy': 'cross-origin' })
             return
           }

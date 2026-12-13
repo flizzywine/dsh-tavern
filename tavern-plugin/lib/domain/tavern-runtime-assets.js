@@ -37,8 +37,10 @@ async function downloadVerifiedRuntimeAsset(relative, expected, fetchImpl, revis
     try {
       const response = await fetchImpl(url, { signal: controller.signal, redirect: 'error', credentials: 'omit' })
       if (!response.ok || response.redirected || (response.url && response.url !== url)) throw new Error('运行时资源源不可用')
+      // CDNs compress these text assets (br/gzip), so Content-Length counts the encoded body while the reader yields decoded bytes.
+      // Only enforce it on identity responses; the decoded size cap and SHA-256 check below stay authoritative.
       const contentLength = response.headers.get('content-length')
-      if (contentLength !== null && Number(contentLength) !== expected.bytes) throw new Error('运行时资源大小不匹配')
+      if (!response.headers.get('content-encoding') && contentLength !== null && Number(contentLength) !== expected.bytes) throw new Error('运行时资源大小不匹配')
       reader = response.body.getReader()
       let size = 0
       const chunks = []
