@@ -2,10 +2,15 @@ import { promptSection, promptSectionBody } from './prompt-section.js'
 import { appendSessionEvent, sessionScanState } from './session-events.js'
 import { legacyMessageUid } from './message-uid.js'
 import { isUnloadedMessage } from './scoped-messages.js'
+import {
+  filterDirectoryEntriesForForeground,
+  hasForegroundHiddenRules,
+  isSubtreeHiddenFromForeground
+} from './mvu-foreground-visibility.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
-  p001: "A one-time index of variable paths and types, taken after initialization. It holds no current values and may be incomplete; arrays list only the container. For latest values or more paths, call tavern_read_variables with list, search or read; paths are relative to stat_data. The background maintains variables; the foreground only reads them.\n"
+  p001: "A one-time index of variable paths and types, taken after initialization. It holds no current values and may be incomplete; arrays list only the container. For latest values or more paths, call tavern_read_variables with list, search or read; paths are relative to stat_data.\n"
 })
 
 
@@ -90,7 +95,7 @@ function pathExistsInStatData(statData, pointer) {
  * - 若因删楼、回滚或重生成导致部分路径已不存在（幽灵路径），剔除这些废弃路径；
  * - 若当前有效历史中已无任何 stat_data，省略该目录段。
  */
-export function projectVariableDirectorySection(section, chat) {
+export function projectVariableDirectorySection(section, chat, foregroundPolicy = null) {
   if (!section || typeof section.text !== 'string' || !chat || !['story', 'script'].includes(chat?.mode || 'story')) {
     return section || null
   }
@@ -111,7 +116,10 @@ export function projectVariableDirectorySection(section, chat) {
   }
   if (!Array.isArray(entries)) return section
 
-  const kept = entries.filter(entry => typeof entry?.path === 'string' && pathExistsInStatData(statData, entry.path))
+  let kept = entries.filter(entry => typeof entry?.path === 'string' && pathExistsInStatData(statData, entry.path))
+  if (hasForegroundHiddenRules(foregroundPolicy)) {
+    kept = filterDirectoryEntriesForForeground(kept, foregroundPolicy, statData)
+  }
   if (kept.length === entries.length) return section
   if (kept.length === 0) return null
   return {
@@ -132,10 +140,11 @@ export function variableDirectoryOpen(session) {
 }
 
 /** Freeze discovery once; current values remain available through the read tool. */
-export function ensureSessionVariableDirectory(session, chat) {
+export function ensureSessionVariableDirectory(session, chat, foregroundPolicy = null) {
   if (!['story', 'script'].includes(chat?.mode || 'story') || !variableDirectoryOpen(session)) return null
   const { statData: state } = currentVariableDirectoryState(chat)
   if (!state) return null
+  const filterHidden = hasForegroundHiddenRules(foregroundPolicy)
   const entries = []
   let bytes = 0
   const escape = key => key.replace(/~/g, '~0').replace(/\//g, '~1')
@@ -144,6 +153,7 @@ export function ensureSessionVariableDirectory(session, chat) {
     for (const key of Object.keys(value)) {
       if (key.startsWith('$') || key.startsWith('__') || key === 'constructor') continue
       const child = value[key], pointer = path + '/' + escape(key)
+      if (filterHidden && isSubtreeHiddenFromForeground(foregroundPolicy, pointer, child, state)) continue
       if (entries.length >= 100) break
       const type = child === null ? 'null' : Array.isArray(child) ? 'array' : typeof child
       const entry = { path: pointer, type }

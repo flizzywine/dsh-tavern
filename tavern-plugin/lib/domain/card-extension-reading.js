@@ -1,5 +1,6 @@
 import { normalizeCardFrameSizing } from './frame-sizing.js'
 import { extractCardMvuVisibility } from './mvu-visibility.js'
+import { extractCardMvuClassification } from './mvu-classification.js'
 import { applyRegexOverrides } from './regex-manager.js'
 import { normalizeJsonCopy } from './copy-json-tree.js'
 
@@ -202,6 +203,7 @@ export function inspectCardExtensions(value) {
     frameSizing: normalizeCardFrameSizing(tavern?.frameSizing),
     openingSetup: cardOpeningSetup(extensions),
     mvuVisibility: extractCardMvuVisibility(data),
+    mvuClassification: extractCardMvuClassification(data),
     extensionCount: regexScripts.length + helperScripts.length + otherExtensions.length + mvuResources.filter(function (item) { return item.kind === 'extension' }).length,
     regexScripts,
     helperScripts,

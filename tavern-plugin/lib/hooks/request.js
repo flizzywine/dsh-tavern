@@ -11,13 +11,13 @@ import { isTimeContextMessage } from '../domain/message-source.js'
 import { isPlayMode } from '../domain/play-request-policy.js'
 
 // Appended once at the start of a reply, so it joins the history after the cached prefix.
-export function appendVariableChanges({ chat, payload, decision }) {
+export function appendVariableChanges({ chat, payload, decision, foregroundPolicy = null }) {
   if (!chat || decision.kind !== 'enter' || Number(payload.step) !== 1) return decision
   // The frozen regeneration frame already contains the target round's input
   // state. Live post-round variable changes belong to the old body, not this try.
   if (chat.regenInProgress === true || chat.regenRecovery?.candidateFrame?.kind === 'foreground') return decision
   if (decision.messages.some(message => message.source?.form === 'variable-changes')) return decision
-  const text = lastRoundVariableChanges(chat)
+  const text = lastRoundVariableChanges(chat, foregroundPolicy)
   if (!text) return decision
   return { ...decision, messages: [...decision.messages, { id: randomUUID(), role: 'user', content: [{ type: 'text', text }], source: { kind: 'plugin:dsh-tavern', form: 'variable-changes' } }] }
 }
@@ -51,6 +51,7 @@ export function registerRequestHooks({
   chatOverflowCompaction,
   ctx,
   foregroundStrategies,
+  mvuForegroundPolicyFor,
   openingRequest,
   persistClearedBodyEdits,
   requestCoordinates,
@@ -148,12 +149,15 @@ export function registerRequestHooks({
     const recovered = offSurface
       ? prepared
       : await stage('prep.worldbookRecovery', () => appendWorldbookRecovery({ chat: currentChat, payload, decision: prepared, project: projectWorldbookRecovery }))
+    const foregroundPolicy = firstMvuStep && typeof mvuForegroundPolicyFor === 'function'
+      ? await mvuForegroundPolicyFor(currentChat, sessionId).catch(() => null)
+      : null
     let withChanges = recovered
     if (offSurface) {
-      const stagedVar = appendVariableChanges({ chat: currentChat, payload, decision: { kind: 'enter', messages: [] } })
+      const stagedVar = appendVariableChanges({ chat: currentChat, payload, decision: { kind: 'enter', messages: [] }, foregroundPolicy })
       if (stagedVar.messages.length > 0) foregroundStrategies.stageTurnContext?.(sessionId, stagedVar.messages)
     } else {
-      withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered })
+      withChanges = appendVariableChanges({ chat: currentChat, payload, decision: recovered, foregroundPolicy })
     }
     if (chat?.mode === 'card' && Number(payload.step) === 1 &&
         (await workbenchTaskForChat?.(chat))?.inherit.memory === false) return withChanges

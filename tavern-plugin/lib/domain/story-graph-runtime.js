@@ -91,6 +91,7 @@ export function createStoryGraphRuntime({
   chatForSession,
   listCardPaths,
   readCardName,
+  mvuForegroundPolicyFor = null,
   logger = console
 }) {
   async function initializeForCard(cardPath) {
@@ -171,9 +172,12 @@ export function createStoryGraphRuntime({
     const nextState = result.state
     const deltas = []
     let variablesUpdated = false
+    const foregroundPolicy = typeof mvuForegroundPolicyFor === 'function'
+      ? await mvuForegroundPolicyFor(chat, chat.sessionId).catch(() => null)
+      : null
 
     if (nextState.pendingDirectoryDelta?.addedPaths?.length) {
-      deltas.push(formatVariableDirectoryDelta(nextState.pendingDirectoryDelta.nodeTitle, nextState.pendingDirectoryDelta.addedPaths))
+      deltas.push(formatVariableDirectoryDelta(nextState.pendingDirectoryDelta.nodeTitle, nextState.pendingDirectoryDelta.addedPaths, foregroundPolicy))
       nextState.pendingDirectoryDelta = null
     }
 
@@ -181,7 +185,7 @@ export function createStoryGraphRuntime({
       const mvuRes = await applyPhasedMvuForNode({ chat, bundle, targetNodeId: result.toNodeId, state: nextState })
       variablesUpdated = mvuRes.variablesUpdated
       if (mvuRes.addedPaths.length) {
-        deltas.push(formatVariableDirectoryDelta(mvuRes.nodeTitle, mvuRes.addedPaths))
+        deltas.push(formatVariableDirectoryDelta(mvuRes.nodeTitle, mvuRes.addedPaths, foregroundPolicy))
       }
     }
 

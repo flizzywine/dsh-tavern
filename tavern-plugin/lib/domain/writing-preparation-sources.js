@@ -1,4 +1,5 @@
 import { lastRoundVariableChanges, lastRoundVariableValues } from './foreground-variable-changes.js'
+import { hasForegroundHiddenRules, isPathHiddenFromForeground } from './mvu-foreground-visibility.js'
 import { canonicalTavernSkillName } from './tavern-skills.js'
 import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
 import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
@@ -18,24 +19,26 @@ const publicVariable = (name, parent) => !/^(?:\$|__|constructor$|prototype$|sch
 const variableRecordNames = record => VARIABLE_NAME_FIELDS.flatMap(key =>
   record && Object.hasOwn(record, key) && typeof record[key] === 'string' ? [record[key]] : [])
 
-function* variableFacts(names, value, aliases = [], title = names[0], field = names.at(-1)) {
+function* variableFacts(names, value, aliases = [], title = names[0], field = names.at(-1), foregroundPolicy = null, rootStatData = null) {
+  if (names.length && hasForegroundHiddenRules(foregroundPolicy) && isPathHiddenFromForeground(foregroundPolicy, names, rootStatData)) return
   if (Array.isArray(value) && value.length) {
     for (const [index, item] of value.entries()) {
-      yield* variableFacts([...names, '第 ' + (index + 1) + ' 项'], item, aliases, title, field)
+      yield* variableFacts([...names, '第 ' + (index + 1) + ' 项'], item, aliases, title, field, foregroundPolicy, rootStatData)
     }
   } else if (value && typeof value === 'object' && !Array.isArray(value)) {
     const recordNames = [...aliases, ...variableRecordNames(value)]
     for (const [key, item] of Object.entries(value)) {
       if (!publicVariable(key, value)) continue
-      yield* variableFacts([...names, key], item, recordNames, title ?? key)
+      yield* variableFacts([...names, key], item, recordNames, title ?? key, key, foregroundPolicy, rootStatData)
     }
   } else {
     yield { names, field, value, aliases, title }
   }
 }
 
-function* changedVariableFacts(changes, snapshot) {
+function* changedVariableFacts(changes, snapshot, foregroundPolicy = null) {
   for (const { names, value } of changes) {
+    if (hasForegroundHiddenRules(foregroundPolicy) && isPathHiddenFromForeground(foregroundPolicy, names, snapshot)) continue
     let parent = snapshot
     const aliases = []
     const visible = names.every(key => {
@@ -44,7 +47,7 @@ function* changedVariableFacts(changes, snapshot) {
       parent = parent?.[key]
       return true
     })
-    if (visible) yield* variableFacts(names, value, aliases, '上轮变量变化')
+    if (visible) yield* variableFacts(names, value, aliases, '上轮变量变化', names.at(-1), foregroundPolicy, snapshot)
   }
 }
 
@@ -156,9 +159,12 @@ function ranked(rows, query, fields, limit = BROWSE_LIMIT) {
     .map(item => item.row)
 }
 
-export function createWritingPreparationSources({ tavernSkills, chatForSession, worldbookForChat, historyRecall }) {
+export function createWritingPreparationSources({ tavernSkills, chatForSession, worldbookForChat, historyRecall, mvuForegroundPolicyFor }) {
   return ({ gameId, frame, chat, signal }) => {
-    let catalog, history, worldbook
+    let catalog, history, worldbook, policyPromise
+    const readForegroundPolicy = current => policyPromise ??= typeof mvuForegroundPolicyFor === 'function'
+      ? mvuForegroundPolicyFor(current || chat, gameId).catch(() => null)
+      : Promise.resolve(null)
     const disabled = new Set((chat?.disabledWritingSkills || []).map(canonicalTavernSkillName))
     const applicableSkills = () => catalog ??= tavernSkills.list().then(rows => rows.filter(skill =>
       skill.modelInvocable && skill.agents.includes('foreground') && !disabled.has(skill.name)))
@@ -215,7 +221,9 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
       settledChanges: async () => {
         if (chat && chat.mvu?.enabled !== true) return null
         const current = await readHistory()
-        return current.regenInProgress ? null : lastRoundVariableChanges(current)
+        if (current.regenInProgress) return null
+        const policy = await readForegroundPolicy(current)
+        return lastRoundVariableChanges(current, policy)
       },
       variables: async ({ query }) => {
         const words = [...new Set(wordsOf(query))]
@@ -223,10 +231,11 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         const state = context?.generationState
         const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
         const current = await readHistory()
-        const changes = current.regenInProgress ? [] : lastRoundVariableValues(current)
+        const policy = await readForegroundPolicy(current)
+        const changes = current.regenInProgress ? [] : lastRoundVariableValues(current, policy)
         return matchingVariableFacts([
-          ...changedVariableFacts(changes, structured),
-          ...variableFacts([], structured || {})
+          ...changedVariableFacts(changes, structured, policy),
+          ...variableFacts([], structured || {}, [], undefined, undefined, policy, structured)
         ], words)
       },
       variableFieldHints: async ({ query }) => {
@@ -235,7 +244,8 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         const state = context?.generationState
         const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
         if (!structured || typeof structured !== 'object') return []
-        return variableScopeFieldHints([...variableFacts([], structured)], words)
+        const policy = await readForegroundPolicy(chat)
+        return variableScopeFieldHints([...variableFacts([], structured, [], undefined, undefined, policy, structured)], words)
       },
       variableScopeFallback: async ({ query }) => {
         const words = [...new Set(wordsOf(query))]
@@ -243,7 +253,8 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         const state = context?.generationState
         const structured = state?.messageVariables?.stat_data || state?.variables?.stat_data || state?.variables
         if (!structured || typeof structured !== 'object') return []
-        return variableScopeFallbackFacts([...variableFacts([], structured)], words)
+        const policy = await readForegroundPolicy(chat)
+        return variableScopeFallbackFacts([...variableFacts([], structured, [], undefined, undefined, policy, structured)], words)
       }
     }
   }

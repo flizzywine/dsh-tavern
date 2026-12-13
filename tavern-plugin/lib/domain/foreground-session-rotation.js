@@ -61,6 +61,7 @@ export function createForegroundSessionRotation({
   gameFootprint = null,
   sessionSignals = null,
   notifyPluginTimeline = null,
+  mvuForegroundPolicyFor = null,
   logger = console
 } = {}) {
   const rotating = new Set()
@@ -149,7 +150,10 @@ export function createForegroundSessionRotation({
       if (prefixText) {
         await ensureSessionStablePrefix(newSession, prefixText, stablePrefixStorage, Number(chat.cardContextRevision) || 0)
       }
-      ensureSessionVariableDirectory(newSession, chat)
+      const foregroundPolicy = typeof mvuForegroundPolicyFor === 'function'
+        ? await mvuForegroundPolicyFor(chat, oldSessionId).catch(() => null)
+        : null
+      ensureSessionVariableDirectory(newSession, chat, foregroundPolicy)
       releaseOpeningTurn(newSession, newAgent)
       if (reservedTurns > 1) reserveStoryTurns(newSession, reservedTurns, newAgent)
       if (typeof sessions?.flush === 'function') await sessions.flush(newSession)
