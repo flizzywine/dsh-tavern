@@ -132,7 +132,7 @@ export function createPlannerRequestBuilder({
     // 卡片自己的世界书是给叙事用的（NPC生成/宗门生成那类规则），掺进画面提示词只会带偏。
     const guidance = toolPlanning && usesWorldbook(cfg) ? '' : getPromptGuidance(plannerConfig, plannerBackend, { compact: true, usage: trial?.usage })
     const referenceGuidance = imageGeneration && planningGenerationMode === 'reference'
-      ? referencePlannerGuidance(plannerContext.definitions, { structured: plannerMode === 'structured', prose: identityReferences }) : ''
+      ? referencePlannerGuidance(plannerContext.definitions, { structured: plannerMode === 'structured', prose: identityReferences, tool: toolPlanning }) : ''
     const template = effectivePromptPreset(plannerConfig)
     const plannerBlocks = activePromptBlocks(template?.structure, trial?.usage)
     const entryTrace = trial ? matchPromptEntries(cfg.promptEntries, plannerBlocks, body, { explain: true }) : null
@@ -153,7 +153,7 @@ export function createPlannerRequestBuilder({
       agentLayout && agentImageLayoutGuidance + ' 把排版放进 draw_image 的 imageLayout。',
       agentLayoutFormat,
       agentLayoutNotes && '用户排版偏好：' + JSON.stringify(agentLayoutNotes),
-      drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese),
+      drawStrategyPrompt(plannerStrategy, plannerMode !== 'tags' && readsChinese, { mode: plannerMode }),
       storyAssets && '本张实际生图目标：' + JSON.stringify({ provider: drawBackend, workflow: plannerWorkflow?.label,
         model: plannerWorkflow?.summary?.model || (plannerConfig.imageBackend !== 'comfyui' ? activeChannel(plannerConfig)?.model : undefined),
         promptMode: plannerMode, acceptsChinese: readsChinese, imageInput: referenceCapability(plannerConfig, plannerWorkflow),

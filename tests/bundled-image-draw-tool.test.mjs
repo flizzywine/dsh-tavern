@@ -98,6 +98,57 @@ test('双人牵手使用 NovelAI 的角色标记，同一规划切到中文渠�
   assert.match(prose.characters[1].prompt, /画面右侧.*微笑/)
 })
 
+test('自适应试写按自定义渠道的协议绑定人物、动作对象和参考图，区分同侧人物', async t => {
+  let system
+  const characters = [
+    { who: '甲', position: 'left', action: '递出一把红伞', target: '乙' },
+    { who: '乙', position: 'right', action: '伸手接伞' },
+  ]
+  const runtime = await (await imagePluginFixture(t, {
+    config: { plannerStrategy: 'adaptive', promptSystem: 'workbench', promptDefault: null, promptMode: 'auto',
+      imageBackend: 'custom', activeImageChannel: 'relay', generationMode: 'reference',
+      imageChannels: [{ id: 'relay', provider: 'custom', name: '生图', baseUrl: 'https://relay.example.test', options: { apiProtocol: 'qwen' } }] },
+    definitions: { characters: [
+      { id: 'a', name: '甲', referenceImage: { id: 'a'.repeat(64), mediaType: 'image/png', byteLength: 128 } },
+      { id: 'b', name: '乙' },
+    ] },
+    llm: { async *stream(request) {
+      system = request.system
+      yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image',
+        arguments: JSON.stringify({ after: 1, title: '递伞', scene: '站台', characters }) } }
+    } },
+  })).start()
+  const trial = async text => {
+    const res = await runtime.request('prompt-plan', { text, generationMode: 'reference', target: { kind: 'channel', id: 'relay' } })
+    assert.equal(res.status, 200, JSON.stringify(res.body))
+    return res.body.plans[0]
+  }
+  const first = await trial('甲向右边的乙递出一把红伞。')
+  assert.match(system, /连贯自然短句/)
+  assert.match(system, /参考图模式规划规则.*?\n.*?target/)
+  assert.doesNotMatch(system, /<subjects>JSON数组/)
+  assert.equal(first.promptStrategy, 'binding')
+  assert.deepEqual(first.subjects, [{ characterId: 'a' }, { characterId: 'b' }])
+  assert.match(first.characters[0].prompt, /画面左侧：甲，递出一把红伞.*画面右侧/)
+  assert.doesNotMatch(first.characters[1].prompt, /红伞|互动来自/)
+  characters[1].position = 'left'
+  const second = await trial('站台左侧的甲向身边的乙递伞。')
+  assert.match(second.characters[0].prompt, /左侧的第1人.*左侧的第2人/)
+  assert.match(second.characters[1].prompt, /左侧的第2人.*伸手接伞/)
+})
+
+test('自适应单人标签区分 NovelAI 原生角色和聊天协议，空景沿用标准构图', async () => {
+  const read = characters => readDrawImage({ after: 1, title: '夜班', scene: 'station', characters },
+    [{ para: 1, text: '站台' }], {})
+  const plan = read([{ who: '路人：blue cap', action: 'waving', position: 'right' }])
+  const compile = (plan, backend) => compileDrawImage(plan, {}, { strategy: 'adaptive', mode: 'tags', backend })
+  const native = await compile(plan, 'novelai')
+  assert.equal(native.characters[0].prompt, 'waving, blue cap')
+  assert.equal(native.characters[0].centers, '0.750,0.5')
+  assert.equal((await compile(plan, 'chat')).characters[0].prompt, 'subject 1, right, blue cap, waving')
+  assert.equal((await compile(read([]), 'novelai')).prompts, 'wide shot, no humans, station')
+})
+
 test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成人资料', async t => {
   let current, system
   const runtime = await (await imagePluginFixture(t, {
@@ -120,6 +171,9 @@ test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成�
   })).start()
   for (const [strategy, instruction, extra] of [
     ['state', '按段追踪', { visibility: 'head-only' }],
+    ['binding', '逐人绑定', {}],
+    ['motion', '接触点', {}],
+    ['staging', '前后景', {}],
     ['direct', '直接选定', { outfit: 'none' }],
     ['candidates', '比较两个', {}],
   ]) {
@@ -133,6 +187,9 @@ test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成�
     const [first, second] = res.body.plans[0].characters
     assert.doesNotMatch(first.prompt, /white bathrobe/)
     assert.match(second.prompt, /blue uniform/)
+    if (strategy === 'motion') assert.match(second.prompt, /folding towels.*blue uniform/)
+    if (strategy === 'binding') assert.match(second.prompt, /blue uniform.*right.*folding towels/)
+    if (strategy === 'staging') assert.equal(res.body.plans[0].prompts, '2 people, changing room, wide shot')
     if (extra.visibility) {
       assert.match(first.prompt, /short hair/)
       assert.doesNotMatch(first.prompt, /body detail|back mark|unclothed/)
@@ -408,7 +465,8 @@ test('双轮复核通过试写接入，段位改动时保留初稿', async t => 
     } },
   })).start()
   const state = (await runtime.request('state')).body
-  assert.deepEqual(state.config.plannerStrategies.map(item => item.id), ['state', 'candidates', 'verified', 'direct', 'original'])
+  assert.deepEqual(state.config.plannerStrategies.map(item => item.id),
+    ['state', 'adaptive', 'binding', 'motion', 'staging', 'candidates', 'verified', 'direct', 'original'])
   const review = await runtime.request('prompt-plan', { text })
   assert.equal(review.status, 200, JSON.stringify(review.body))
   assert.match(review.body.plans[0].prompts, /blue lamp on the platform/)

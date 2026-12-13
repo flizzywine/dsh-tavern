@@ -43,7 +43,8 @@ export function createDrawingPlanner({
     return new Map(phrases.map(phrase => [phrase, translationCache.get(translationPrefix + phrase)]))
   }
   const compileDrawing = (plan, scope) => compileDrawImage(plan, scope, { mode: plannerMode, backend: nativeBackend,
-    acceptsChinese: readsChinese, rewriteMaterial: storyAssets ? needsMaterialRewrite : undefined,
+    strategy: plannerStrategy, acceptsChinese: readsChinese, reference: request.planningGenerationMode === 'reference',
+    rewriteMaterial: storyAssets ? needsMaterialRewrite : undefined,
     traitMode: plannerConfig.traitMode, characterTags, outfitsFor: characterOutfits, translate: translatePhrases, negativePromptEnabled,
     bareTraits: text => NOTHING_WORN.test(text) || BARE_SCENE.test(text), barefoot: isBarefoot })
   const toolErrors = []

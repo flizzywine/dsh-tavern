@@ -1,4 +1,5 @@
 import { drawSubjects } from './draw-image.js'
+import { usesDrawComposition } from './draw-strategy.js'
 import { randomUUID } from 'node:crypto'
 import { normalizePrompts, formatPromptsBlock } from './planner.js'
 import { applyCharacterSnapshot } from './character-history.js'
@@ -64,7 +65,10 @@ export function createShotQueue({
       sceneText = String(image.prompts ?? '')
     }
     const identity = JSON.stringify(image.drawing?.call || [image.mount, sceneText, planCharacters])
-    const promptIdentity = image.drawing ? identity : [sceneText, ...planCharacters.map(item => item.prompt)].join(' ').replace(/\s+/g, ' ').trim().toLowerCase()
+    // The same tool call can produce a different prompt after switching recipe or target.
+    const variant = image.drawing && usesDrawComposition(request.plannerStrategy)
+      ? JSON.stringify([request.plannerStrategy, request.nativeBackend, request.plannerMode, request.readsChinese]) : ''
+    const promptIdentity = image.drawing ? variant + identity : [sceneText, ...planCharacters.map(item => item.prompt)].join(' ').replace(/\s+/g, ' ').trim().toLowerCase()
     if (seen.has(identity) || seenPrompts.has(promptIdentity)) return null
     seen.add(identity)
     seenPrompts.add(promptIdentity)

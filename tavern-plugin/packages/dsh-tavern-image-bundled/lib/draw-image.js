@@ -1,4 +1,5 @@
 import { drawImageTool, drawImageToolWithLayout } from './draw-image-tool.js'
+import { drawComposition, usesDrawComposition } from './draw-strategy.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { stripImagePlacement } from './planner.js'
 
@@ -107,11 +108,17 @@ export function drawSubjects(plan, definitions, outfitsFor) {
 }
 
 // Turn the same scene into independent subject descriptions before the provider assembles its request.
-export async function compileDrawImage(plan, definitions, { mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, rewriteMaterial, bareTraits, barefoot, negativePromptEnabled = true }) {
+export async function compileDrawImage(plan, definitions, {
+  mode, backend, acceptsChinese, traitMode, outfitsFor, characterTags, translate, rewriteMaterial,
+  bareTraits, barefoot, negativePromptEnabled = true, strategy, reference = false,
+}) {
   const { call, people, mount } = plan
   const tags = mode === 'tags'
   const native = backend === 'novelai'
   const zh = !tags && acceptsChinese
+  const composition = drawComposition(strategy, mode, backend, zh, people.length)
+  const bindNames = reference && zh && people.length > 1 && usesDrawComposition(strategy)
+    && (mode === 'natural' || mode === 'structured')
   const positions = zh ? { left: '画面左侧', center: '画面中央', right: '画面右侧' } : { left: 'left', center: 'center', right: 'right' }
   const shot = call.shot || (people.some(p => p.target || /走|跑|站起|坐|躺|walk|run|stand|sit|lying/i.test(p.action)) ? 'full-body' : people.length ? 'upper-body' : 'wide')
   const full = ['full-body', 'wide'].includes(shot)
@@ -140,7 +147,8 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
     const x = centers[i]
     const position = x < 0.4 ? 'left' : x > 0.6 ? 'right' : 'center'
     const visibleOutfit = noClothes ? (zh ? '未着衣物' : 'unclothed') : custom
-    return { c, x, position, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: negativePromptEnabled ? facts.negative : [], relations: [] }
+    const referenceName = bindNames && (p?.referenceImage || outfit?.characterOutfitImage) && p.name
+    return { c, x, position, referenceName, identity: [...facts.tags, !headOnly && !removedRobe && visibleOutfit].filter(Boolean), negative: negativePromptEnabled ? facts.negative : [], relations: [] }
   })
   const phrases = [call.scene, ...rows.flatMap(r => [r.c.action, ...r.identity, ...r.negative])]
   const material = rows.flatMap(r => [...r.identity, ...r.negative])
@@ -149,6 +157,9 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
   const words = pending.length && translate ? await translate(pending) : new Map()
   const tr = t => words.get(t) || t
   const render = pieces => tags ? exactTags(pieces) : pieces.filter(Boolean).map(p => p.replace(/[。.]\s*$/u, '')).join(zh ? '。' : '. ')
+  // Co-located actors need stable numbers in both the subject and target.
+  const useLocations = composition !== 'state'
+    && new Set(rows.map(r => r.position)).size === rows.length
   for (const r of rows) {
     if (!r.c.target) continue
     const other = rows.find(next => next.c.who === r.c.target)
@@ -161,18 +172,56 @@ export async function compileDrawImage(plan, definitions, { mode, backend, accep
       }
       r.relations.push((mutual ? 'mutual#' : 'source#') + relation)
       if (!mutual) other.relations.push('target#' + relation)
+    } else if (useLocations) {
+      // The action is already described by the actor. Bind its recipient once.
+      const location = other.position === 'center' ? 'in the center' : 'on the ' + other.position
+      r.relations.push(zh ? '动作对象为' + positions[other.position] + '的人' : 'toward the person ' + location)
     } else {
       const subject = rows.indexOf(r) + 1, target = rows.indexOf(other) + 1
       r.relations.push(zh ? '动作对象为' + positions[other.position] + '的第' + target + '人' : 'toward subject ' + target + ' (' + other.position + ')')
       if (!mutual) other.relations.push(zh ? '互动来自第' + subject + '人' : 'interaction with subject ' + subject + ' (' + r.position + ')')
     }
   }
-  const characters = rows.map((r, i) => ({
-    prompt: render([!native && (zh ? positions[r.position] + '的第' + (i + 1) + '人' : 'subject ' + (i + 1) + ', ' + r.position), r.c.back_view && (zh ? '背对镜头' : 'from behind'), r.c.visibility === 'head-only' && (zh ? '仅头部可见' : 'only head visible'), ...r.identity.map(tr), tr(r.c.action), ...r.relations].filter(Boolean)),
-    uc: render(r.negative.map(tr)), centers: r.x.toFixed(3) + ',0.5',
-  }))
-  return { after: call.after, mount, prompts: render([zh ? { 'upper-body': '半身', 'close-up': '面部特写', 'full-body': '全身', wide: '远景' }[shot] : shots[shot],
-      zh ? (people.length ? people.length + '人入镜' : '无人') : (people.length > 1 ? people.length + ' people' : people.length ? 'solo' : 'no humans'), tr(call.scene)]), characters, subjects: drawSubjects(plan, definitions, outfitsFor),
+  const framing = zh ? { 'upper-body': '半身', 'close-up': '面部特写', 'full-body': '全身', wide: '远景' }[shot] : shots[shot]
+  const count = zh ? (people.length ? people.length + '人入镜' : '无人') : (people.length > 1 ? people.length + ' people' : people.length ? 'solo' : 'no humans')
+  const scene = tr(call.scene)
+  const prompts = composition === 'staging' ? render([count, scene, framing]) : render([framing, count, scene])
+  const characters = rows.map((r, i) => {
+    const viewpoint = [
+      r.c.back_view && (zh ? '背对镜头' : 'from behind'),
+      r.c.visibility === 'head-only' && (zh ? '仅头部可见' : 'only head visible'),
+    ].filter(Boolean)
+    const identity = r.identity.map(tr)
+    // Match the reference legend without exposing character IDs or guessing image numbers.
+    if (r.referenceName && !rows.some(other => other !== r && other.referenceName === r.referenceName)) {
+      identity.unshift(r.referenceName)
+    }
+    const location = positions[r.position]
+    const numbered = zh ? location + '的第' + (i + 1) + '人' : 'subject ' + (i + 1) + ', ' + r.position
+    const anchor = useLocations ? location : numbered
+    const placed = !native && (people.length > 1 || r.c.position) && anchor
+    const motion = [tr(r.c.action), ...r.relations]
+    let prompt
+    if (composition === 'motion') {
+      prompt = render([placed, ...viewpoint, ...motion, ...identity])
+    } else if (composition === 'staging') {
+      const subject = [placed, ...identity, ...viewpoint].filter(Boolean)
+      prompt = tags ? render([...subject, ...motion])
+        : [subject.join(zh ? '，' : ', '), render(motion)].filter(Boolean).join(zh ? '：' : ' — ')
+    } else if (composition === 'binding') {
+      const subject = [...identity, ...viewpoint]
+      if (native || tags) prompt = render([...subject, placed, ...motion])
+      else {
+        const prefix = placed ? anchor + (zh ? '：' : ': ') : ''
+        prompt = prefix + [render(subject), render(motion)].filter(Boolean).join(zh ? '，' : ', ')
+      }
+    } else {
+      prompt = render([!native && numbered, ...viewpoint, ...identity, ...motion])
+    }
+    return { prompt, uc: render(r.negative.map(tr)), centers: r.x.toFixed(3) + ',0.5' }
+  })
+  return { after: call.after, mount, prompts, characters, subjects: drawSubjects(plan, definitions, outfitsFor),
+    ...(strategy === 'adaptive' && { promptStrategy: composition }),
     title: call.title, drawImage: true, strangers: people.filter(c => c.extra).map(c => c.who), untranslated: pending.filter(s => !words.get(s)),
     ...(plan.imageLayout && { imageLayout: plan.imageLayout }) }
 }

@@ -648,9 +648,14 @@ export function buildStructuredReferenceText(references, definitions) {
 }
 
 /** Planner gets labels/IDs/availability, never bytes, local paths, or remote URLs. */
-export function referencePlannerGuidance(definitions = {}, { structured = false, prose = structured } = {}) {
+export function referencePlannerGuidance(definitions = {}, { structured = false, prose = structured, tool = false } = {}) {
   const lib = catalog(definitions)
-  const lines = ['【参考图模式规划规则】',
+  const lines = tool ? [
+    '【参考图模式规划规则】',
+    '只在 characters 中填写入镜者，每人一次。用 who 绑定清单中的唯一姓名或角色 ID，动作对象的 target 复用对应的 who。库外人物用正文称呼并填写 appearance。',
+    '沿用当时穿着时省略 outfit，换装时在本人名下填写对应服装名或正文描述。拿在手里的衣服写入 action。',
+    '插件按入镜者和穿着匹配参考图并编号。身份图约束本人外貌，服装图约束穿着，角色×服装图同时约束两者。姿势、表情、视角和背景按本段填写，别沿用参考图的构图。只依据清单文字和正文，省略图片编号和人物宏。',
+  ] : ['【参考图模式规划规则】',
     '只为当前这张 image 中实际出现的人物选择参考图，不得把整个图库或仅在正文被提及但不出镜的人物传入。',
     '每个 <image> 内必须输出一次 <subjects>JSON数组</subjects>，例如 <subjects>[{"characterId":"精确角色ID"}]</subjects>。ID 必须从下列清单原样复制，不使用姓名代替 ID，不猜测 ID。无人时输出 []。',
     '同一角色仅列一次。outfitId 可省略：省略时按舞台当刻让这个人穿的服装出图；只有正文明确这一刻穿的是清单里另一套服装时，才填那套的精确 outfitId。没有舞台服装时，不选图库服装、裸露、衣物不可见或用纯文字描述衣物也省略 outfitId，不要因此补常穿。未知或未建库人物保留在画面描述中，可在 subjects 中写 {"name":"该人物名称"}，不要编造 characterId；若穿通用服装，可另外填写该通用服装的 outfitId。',
@@ -666,7 +671,8 @@ export function referencePlannerGuidance(definitions = {}, { structured = false,
       '不要重复写“身份以参考图为准”、参考图编号、内部ID或通用参考图约束，不另设人物及参考图对应分节；绑定与用途说明由插件生成一次，人物节只描述本张状态。精确ID放在 subjects 元数据中。同名人物需要区别动作时，使用人物宏 ${"name":"精确角色ID"}$ 绑定各自描述，朝向与动作直接写在句子里。独立成行的人物宏可填写朝向。普通正文使用可读称呼。',
       '多人同框时，写清每个动作及身体接触的双方；按前后景、裁切和遮挡交代可见范围，只描写入镜部位的细节。',
     ] : []),
-    '【可用对象与参考图清单；仅文字元数据】']
+  ]
+  lines.push('【可用对象与参考图清单；仅文字元数据】')
   for (const person of lib.people) {
     personById(lib, idOf(person))
     const image = referenceOf(person)
