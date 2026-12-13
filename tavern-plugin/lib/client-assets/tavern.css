@@ -1677,6 +1677,12 @@ button.dsh-tavern-worldbook-add-row:disabled { cursor: default; }
 .dsh-local-settings .dsh-local-warning { color: #ad6726; font-size: 11px; }
 .dsh-local-settings .dsh-local-intro { margin-bottom: 18px; }
 .dsh-local-settings .dsh-tavern-background-task { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.dsh-white-glove-panel-shell { height: 100%; box-sizing: border-box; display: flex; flex-direction: column; overflow-y: auto; color: var(--dsw-alias-label-primary); background: var(--fork-surface-2, var(--dsw-specific-sidebar-fill)); }
+.dsh-white-glove-panel-shell > .dsh-white-glove-global-default { flex: 0 0 auto; padding: 14px 14px 0; }
+.dsh-white-glove-panel-shell > .dsh-white-glove-global-default .dsh-local-section { margin-bottom: 0; padding: 12px 18px; }
+.dsh-white-glove-panel-shell > .dsh-white-glove-global-default .dsh-tavern-background-task { padding: 4px 0; border-bottom: 0; }
+.dsh-white-glove-panel-shell > .dsh-tavern-status { height: auto; flex: 1 0 auto; }
+.dsh-white-glove-panel-shell > .dsh-tavern-status > .dsh-tavern-status-body { padding-top: 10px; }
 .dsh-local-profile .dsh-tavern-profile-game { padding: 0; margin: 0; border: 0; background: transparent; }
 .dsh-local-profile details { margin-top: 8px; font-size: 12px; }
 .dsh-local-profile summary { cursor: pointer; color: var(--dsw-alias-label-secondary); }

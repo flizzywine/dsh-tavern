@@ -326,9 +326,10 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   const tab = tabs.get('tavern-plugin:dsh-tavern-pure-writer:white-glove')
   const rendered = tab.component({ scope: { sessionId: 'game-1' }, visible: true })
   assert.equal(rendered.type, 'Boundary')
-  const fragment = rendered.children[0]
-  assert.equal(fragment.type, 'Fragment')
-  const [globalHeaderEl, pluginBodyEl] = fragment.children
+  const shell = rendered.children[0]
+  assert.equal(shell.type, 'div')
+  assert.equal(shell.props.className, 'dsh-white-glove-panel-shell')
+  const [globalHeaderEl, pluginBodyEl] = shell.children
   assert.equal(pluginBodyEl.props.gameId, 'game-1')
 
   // Render the injected global switch component and run its mount effect
@@ -342,7 +343,9 @@ test('白手套侧栏面板顶部注入「默认开启白手套（新对局生�
   // Re-render to inspect switch props and trigger toggle ON
   stateIndex = 0
   const tree = globalHeaderEl.type(globalHeaderEl.props)
-  const labelNode = tree.children[0].children[0].children[0]
+  assert.equal(tree.props.className, 'dsh-local-settings dsh-white-glove-global-default')
+  assert.equal(tree.props.className.includes('dsh-tavern-status'), false, '顶部全局开关容器不得带 height:100% 的 dsh-tavern-status 类')
+  const labelNode = tree.children[0].children[0]
   const inputNode = labelNode.children[1]
   assert.equal(inputNode.props.role, 'switch')
   assert.equal(inputNode.props['aria-label'], '默认开启白手套（新对局生效）')

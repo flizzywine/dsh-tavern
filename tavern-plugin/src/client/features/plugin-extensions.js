@@ -619,19 +619,18 @@
 								setSaving(false);
 							}
 						}
-						return React.createElement("div", { className: "dsh-tavern-status dsh-local-settings dsh-white-glove-global-default" },
-							React.createElement("div", { className: "dsh-tavern-status-body" },
-								React.createElement("div", { className: "dsh-local-section" },
-									React.createElement("label", { className: "dsh-tavern-background-task" }, "默认开启白手套（新对局生效）",
-										React.createElement("input", {
-											type: "checkbox",
-											role: "switch",
-											"aria-label": "默认开启白手套（新对局生效）",
-											checked: enabled === true,
-											disabled: enabled === null || saving,
-											onChange: function (event) { void toggle(event.target.checked); }
-										})),
-									error ? React.createElement("p", { role: "alert", className: "dsh-local-warning" }, error) : null)));
+						return React.createElement("div", { className: "dsh-local-settings dsh-white-glove-global-default" },
+							React.createElement("div", { className: "dsh-local-section" },
+								React.createElement("label", { className: "dsh-tavern-background-task" }, "默认开启白手套（新对局生效）",
+									React.createElement("input", {
+										type: "checkbox",
+										role: "switch",
+										"aria-label": "默认开启白手套（新对局生效）",
+										checked: enabled === true,
+										disabled: enabled === null || saving,
+										onChange: function (event) { void toggle(event.target.checked); }
+									})),
+								error ? React.createElement("p", { role: "alert", className: "dsh-local-warning" }, error) : null));
 					}
 					const sidebar = input.stageOnly !== true;
 					const stageSize = input.stageSize ?? "window", roundAction = input.roundAction || null;
@@ -683,7 +682,7 @@
 									: React.createElement("p", { className: "dsh-tavern-plugin-panel-empty" }, (globalThis.__dshTavernT?.("pluginExtensions.fa049e77") ?? "请先打开一局游戏。"));
 								return React.createElement(tavernPluginBoundary(), { owner: owner, fallback: React.createElement("p", { className: "dsh-tavern-plugin-panel-error" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("pluginExtensions.4f5758e1", { p0: owner }) : ("插件 " + owner + " 的面板出错了"))) },
 									isWhiteGlovePanel
-										? React.createElement(React.Fragment, null, React.createElement(WhiteGloveGlobalDefaultPanel, { visible: props.visible !== false }), panelBody)
+										? React.createElement("div", { className: "dsh-white-glove-panel-shell" }, React.createElement(WhiteGloveGlobalDefaultPanel, { visible: props.visible !== false }), panelBody)
 										: panelBody);
 							} }) : null;
 						panels.set(tabId, { owner, title, render, stage, stageSize, stageReader, roundAction });
