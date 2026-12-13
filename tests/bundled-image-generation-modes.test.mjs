@@ -4,6 +4,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { imagePluginFixture, imageJson, IMAGE_PNG } from './fixtures/image-plugin-runtime.mjs'
 import { drawStrategies } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
+import { listPromptPresets } from '../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-presets.js'
 
 const template = (id, text, purpose = 'both') => ({ id, name: id, enabled: true, independent: true,
   structure: { format: 'natural', purpose, targets: [{ kind: 'workflow', id: 'same-workflow' }], blocks: [{ kind: 'positive', title: '画风', text }] } })
@@ -172,6 +173,53 @@ test('an existing named worldbook is selected independently of the editor and re
   assert.equal((await runtime.request('prompt-plan', input)).status, 200)
   assert.match(systems.at(-1), /PINNED_MIXED_RULE/)
   assert.doesNotMatch(systems.at(-1), /EXISTING_IMAGE_RULE/)
+})
+
+test('worldbook styles keep the book and user collection, resolve per use and submit exactly the preview', async t => {
+  const fixture = await imagePluginFixture(t, { config: {
+    promptSystem: 'worldbook', worldbookBookId: 'natural:main', promptMode: 'natural', generationMode: 'text',
+    imageBackend: 'openai', activeImageChannel: 'art', imageChannels: [{ id: 'art', provider: 'openai', baseUrl: 'https://image.test', authMode: 'none' }],
+    stylePresets: [{ id: 'paper', name: '纸艺', artist: 'paper cut' }],
+  } })
+  const runtime = await fixture.start()
+  const activePreset = 'builtin:galgame-clean'
+  const saved = await runtime.request('config', { config: { activePreset } })
+  assert.equal(saved.status, 200, saved.body.error)
+  const config = await fixture.read('config.json')
+  assert.equal(config.worldbookBookId, 'natural:main')
+  assert.equal(config.promptSystem, 'worldbook')
+  assert.equal(config.activePreset, activePreset)
+  assert.deepEqual(config.stylePresets.map(item => item.id), ['paper'])
+
+  const input = { text: 'a quiet classroom', usage: 'background', compare: 'style' }
+  const preview = await runtime.request('prompt-preview', input)
+  assert.equal(preview.status, 200, preview.body.error)
+  const { result, comparison } = preview.body
+  assert.match(result.positive, /Clean cel-shaded anime/)
+  assert.match(result.positive, /composition and colour very clean/)
+  assert.doesNotMatch(comparison.positive, /cel-shaded|composition and colour/)
+  const submitted = []
+  globalThis.fetch = async (_url, init) => {
+    submitted.push(JSON.parse(init.body).prompt)
+    return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] })
+  }
+  const job = await runtime.request('prompt-tryout', { ...input, token: result.token, requestId: 'e'.repeat(32) })
+  assert.equal(job.status, 200, job.body.error)
+  assert.equal((await runtime.terminal(job.body.job.id)).state, 'done')
+  assert.deepEqual(submitted, [result.combined])
+
+  const linked = { name: '旅人', structure: { format: 'natural', blocks: [
+    { kind: 'scene', title: '画面' }, { kind: 'style', title: '画风', styleId: activePreset },
+  ] } }
+  const catalog = listPromptPresets({ ...config, promptPresets: [{ ...linked, id: 'traveler' }] })
+  assert.equal(catalog.find(item => item.id === 'traveler')?.addsStyle, true)
+  const figure = await runtime.request('prompt-preview', { text: 'a traveler', usage: 'figure', template: linked })
+  assert.equal(figure.body.result.positive.match(/Clean cel-shaded anime/g)?.length, 1)
+  assert.match(figure.body.result.positive, /style of the character reference sheet/)
+  assert.doesNotMatch(figure.body.result.positive, /composition and colour very clean/)
+  const alternate = await runtime.request('prompt-preview', { ...input, tryoutStyle: 'builtin:galgame-anime' })
+  assert.match(alternate.body.result.positive, /empty background plate/)
+  assert.doesNotMatch(alternate.body.result.positive, /Clean cel-shaded anime/)
 })
 
 test('automatic image plan reuse follows edits to the active worldbook', async t => {

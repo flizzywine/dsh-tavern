@@ -153,8 +153,10 @@
         setSaveState('')
       }
       const [tab, setTab] = React.useState('plan')
+      const [presetsOpen, setPresetsOpen] = React.useState(null)
       const [cardWorldbookVisited, setCardWorldbookVisited] = React.useState(false)
       React.useEffect(() => {
+        if (tab !== 'plan') setPresetsOpen(null)
         if (tab === 'card-worldbook') setCardWorldbookVisited(true)
       }, [tab])
       const settingsViewport = React.useRef(null)
@@ -163,8 +165,12 @@
       }, [tab])
       const [timingBusy, setTimingBusy] = React.useState(false)
       const [modelOpen, setModelOpen] = React.useState(false)
-      const imageBooks = useWorldbookLibrary('image', tab === 'prompt')
+      const needsBooks = data && (data.config?.promptSystem !== 'workbench' || presetsOpen)
+      const imageBooks = useWorldbookLibrary('image', tab === 'plan' && Boolean(needsBooks))
       const [trial, setTrial] = React.useState(null)
+      const [trialScene, setTrialScene] = React.useState('')
+      const [trialPreview, setTrialPreview] = React.useState(null)
+      const trialKey = React.useRef('')
       const [storyChannelBusy, setStoryChannelBusy] = React.useState(false)
       const trialRequest = React.useRef(null)
       const trialRetry = React.useRef(null)
@@ -340,7 +346,7 @@
         }).finally(() => { refreshInFlight.current = false })
       }
       React.useEffect(() => { refresh() }, [])
-      const showModels = tab === 'prompt' && modelOpen
+      const showModels = tab === 'plan' && advancedOpen && modelOpen
       const plannerProvider = data?.config?.plannerProvider
       const plannerEffective = data?.config?.plannerEffective
       const plannerModel = data?.config?.plannerModel
@@ -399,7 +405,7 @@
       async function save(patch) {
         const operation = configSaveQueue.current.catch(() => {}).then(async () => {
           const next = typeof patch === 'function' ? patch(dataRef.current?.config || {}) : patch
-          if (!next) return null
+          if (!next) return
           setNote((globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…"))
           const revision = libraryRevision.current
           try {
@@ -456,7 +462,7 @@
           h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道")),
           h('select', { className: 'dti-control', 'aria-label': (globalThis.__dshTavernT?.("common.e4325cd3") ?? "生图渠道"), value: followsTemplate ? 'template' : imageTargetValue(storyImageTarget),
             disabled: storyChannelBusy, onChange: chooseStoryChannel },
-          config.promptSystem !== 'worldbook' ? h('option', { value: 'template' }, (globalThis.__dshTavernT?.("common.5f33d813") ?? "跟随模板") + (currentName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.df853f20", { p0: currentName }) : ('（默认：' + currentName + '）')) : '')) : null,
+          config.promptSystem !== 'worldbook' ? h('option', { value: 'template' }, (globalThis.__dshTavernT?.("imageSettings.followPreset") ?? "跟随预设") + (currentName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.df853f20", { p0: currentName }) : ('（默认：' + currentName + '）')) : '')) : null,
           !storyImageTarget && !followsTemplate ? h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.72631b0b") ?? "尚未配置渠道")) : null,
           availableWorkflows.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("common.8bfd8da0") ?? "ComfyUI 工作流") }, availableWorkflows.map(item =>
             h('option', { key: item.id, value: imageTargetValue({ kind: 'workflow', id: item.id }) }, item.label || item.id))) : null,
@@ -893,6 +899,7 @@
           onToggle: event => setModelOpen(event.currentTarget.open) },
           settingSummary(globalThis.__dshTavernT?.("imageSettings.modelOptions") ?? "提示词模型与参数", config.plannerModel || (globalThis.__dshTavernT?.("imageSettings.2be870f3") ?? "跟随后台模型")),
           modelOpen ? h('div', { className: 'dti-advanced-runtime' },
+            strategyField(),
             modelRow(),
             h('div', { className: 'dti-setting-body' },
               (config.plannerStrategy || DEFAULT_DRAW_STRATEGY) === 'original'
@@ -2255,13 +2262,13 @@
           : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imageSettings.a74abe14") ?? "先选择此模块使用的工作流。"))
       }
       const tabs = [
-        ['plan', (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置")], ['channels', (globalThis.__dshTavernT?.("common.c152be9f") ?? "渠道")], ['prompt', (globalThis.__dshTavernT?.("common.2f0bb123") ?? "提示词")],
+        ['plan', (globalThis.__dshTavernT?.("common.7debf9cb") ?? "设置")], ['channels', (globalThis.__dshTavernT?.("common.c152be9f") ?? "渠道")],
         ['library', (globalThis.__dshTavernT?.("sidebarStart.68e16b6c") ?? "资料库")], ['people', (globalThis.__dshTavernT?.("imageSettings.afa5b664") ?? "人物与服装")], ['gallery', (globalThis.__dshTavernT?.("common.7032f8c7") ?? "画廊")],
         ...(cardEnabled === true ? [['card-worldbook', (globalThis.__dshTavernT?.("imageSettings.5b5fe4f8") ?? "卡片世界书")]] : []),
       ]
       const visibleNote = note === '已恢复人物与服装的本地草稿。' && !showPeople ? '' : note
       const feedback = h('div', { role: 'status', className: 'dti-settings-feedback', 'data-error': /失败|读不到/.test(visibleNote) || undefined,
-        'data-save': (tab === 'plan' || tab === 'prompt') && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
+        'data-save': tab === 'plan' && [(globalThis.__dshTavernT?.("common.cdfab96f") ?? "已保存"), (globalThis.__dshTavernT?.("common.6644f061") ?? "保存中…")].includes(visibleNote) || undefined }, visibleNote)
       const gallery = () => h(GalleryPanel, { revision: historyTick, onEditImage: entry => setImageEditSource({ url: entry.url, name: entry.label || (globalThis.__dshTavernT?.("common.a8959b89") ?? "已有图片") }) })
       const editor = imageEditSource ? h(ImageEditWorkbench, { key: imageEditSource.url, workflows, config, source: imageEditSource, onClose: () => { setImageEditSource(null); setHistoryTick(value => value + 1) } }) : null
       const graphEditor = wfGraphFile ? h(WorkflowGraphEditor, { key: wfGraphFile, file: wfGraphFile, post,
@@ -2291,42 +2298,82 @@
         } finally { setTimingBusy(false) }
       }
 
-      async function startImageTrial() {
+      trialKey.current = JSON.stringify([trialScene.trim(), lastSessionId, imageBooks.update.revision, storyImageTarget])
+      function currentTrial(source) {
+        if (source?.key !== trialKey.current) return false
+        const current = dataRef.current
+        // Job polling can return an identical panel with fresh object references.
+        const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b)
+        return same(source.config, current.config) && same(source.definitions, current.definitions)
+      }
+
+      async function planImageTrial(source, signal) {
+        setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.345a622e") ?? "正在生成提示词…") })
+        setTrialPreview(null)
+        const generation = {
+          generationMode: source.config.generationMode || 'text', usage: 'story', storyTarget: true,
+          templateRoll: source.config.randomPromptTemplates ? Math.random() : undefined,
+          target: source.config.storyImageTargetOverride ? storyImageTarget : undefined,
+        }
+        const result = await post('/prompt-plan', {
+          ...generation, text: trialScene.trim() || PROMPT_TRIAL_SCENE, sessionId: String(lastSessionId || ''),
+          forceFresh: currentTrial(trialPreview),
+        }, signal)
+        const plan = result.plans?.find(item => item.prompts && !item.subjectsError)
+        if (!plan) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || (globalThis.__dshTavernT?.("imageSettings.5a7289ae") ?? "模型没有返回可用的提示词"))
+        const payload = { ...generation, ...plannedPromptFields(plan), text: plan.prompts, tryoutStyle: plan.styleId }
+        const { result: preview } = await post('/prompt-preview', payload, signal)
+        if (!preview?.token) throw new Error((globalThis.__dshTavernT?.("imageSettings.8232898a") ?? "未取得生图预览，请重试"))
+        const negative = preview.negative && !preview.negativeUnbound
+          ? (globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词") + '\n' + preview.negative : ''
+        const text = preview.combined || [preview.positive, negative].filter(Boolean).join('\n\n')
+        return { ...source, text, payload: { ...payload, token: preview.token } }
+      }
+
+      async function startImageTrial(draw) {
         if (!enabled || timingBusy || storyChannelBusy || trialRequest.current) return
         const controller = new AbortController()
         const { signal } = controller
         trialRequest.current = controller
         const getJob = async id => (await jsonFetch(BASE + '/jobs?id=' + encodeURIComponent(id), { signal })).job
+        async function waitForSettings() {
+          const saved = await configSaveQueue.current
+          signal.throwIfAborted()
+          if (saved === null) throw new Error(globalThis.__dshTavernT?.("imageSettings.quickSaveFailed") ?? "设置保存失败，请重新保存后再试")
+        }
         try {
+          // A field losing focus on the same click may still be saving.
+          setTrial({ busy: true })
+          await waitForSettings()
+          const source = { key: trialKey.current, config: dataRef.current.config, definitions: dataRef.current.definitions }
+          if (!source.config.imageEnabled) { setTrial(null); return }
           let job
-          const retry = trialRetry.current
+          const retry = draw && currentTrial(trialRetry.current) ? trialRetry.current : null
           if (retry?.jobId) {
             setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.166eaeba") ?? "正在读取试用进度…") })
             job = await getJob(retry.jobId)
           } else {
             let submission = retry?.submission
             if (!submission) {
-              setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.345a622e") ?? "正在生成提示词…") })
-              const generation = { generationMode: config.generationMode || 'text', usage: 'story',
-                templateRoll: config.randomPromptTemplates ? Math.random() : undefined,
-                storyTarget: true, target: config.storyImageTargetOverride ? storyImageTarget : undefined }
-              const result = await post('/prompt-plan', { ...generation, text: PROMPT_TRIAL_SCENE, sessionId: String(lastSessionId || '') }, signal)
-              const plan = result.plans?.find(item => item.prompts && !item.subjectsError)
-              if (!plan) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || (globalThis.__dshTavernT?.("imageSettings.5a7289ae") ?? "模型没有返回可用的提示词"))
-              const payload = { ...generation, ...plannedPromptFields(plan), text: plan.prompts }
-              const preview = await post('/prompt-preview', payload, signal)
-              if (!preview.result?.token) throw new Error((globalThis.__dshTavernT?.("imageSettings.8232898a") ?? "未取得生图预览，请重试"))
-              submission = { ...payload, token: preview.result.token, requestId: newPromptTryoutId() }
+              const preview = draw && currentTrial(trialPreview) ? trialPreview : await planImageTrial(source, signal)
+              await waitForSettings()
+              if (!currentTrial(preview)) throw new Error(globalThis.__dshTavernT?.("imageSettings.quickTrialChanged") ?? "设置已变化，请重新生成提示词")
+              setTrialPreview(preview)
+              if (!draw) { setTrial(null); return }
+              submission = { ...preview.payload, requestId: newPromptTryoutId() }
             }
             setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.d8414b30") ?? "正在生成图片…") })
-            trialRetry.current = { submission }
+            trialRetry.current = { ...source, submission }
             try {
               job = (await post('/prompt-tryout', submission, signal)).job
             } catch (error) {
-              if (!(error instanceof TypeError)) trialRetry.current = null
+              if (!(error instanceof TypeError)) {
+                trialRetry.current = null
+                setTrialPreview(null)
+              }
               throw error
             }
-            trialRetry.current = job?.id ? { jobId: job.id } : null
+            trialRetry.current = job?.id ? { ...source, jobId: job.id } : null
           }
           setTrial({ busy: true, text: (globalThis.__dshTavernT?.("imageSettings.d8414b30") ?? "正在生成图片…") })
           while (job?.id && ['pending', 'running'].includes(job.state)) {
@@ -2338,12 +2385,39 @@
           if (job?.state !== 'done' || !job.id) throw new Error(job?.error || (globalThis.__dshTavernT?.("imageSettings.3e738dcd") ?? "图片任务未完成，请查看任务记录"))
           setHistoryTick(value => value + 1)
           setTrial({ text: (globalThis.__dshTavernT?.("imageSettings.975ee1a4") ?? "试用图片已生成") })
-          openImageOverlay?.({ open: true, jobIds: [job.id], note: (globalThis.__dshTavernT?.("imageSettings.95112789") ?? "试用 · 雨夜站台"), working: false })
+          const note = trialScene.trim() ? (globalThis.__dshTavernT?.("imagePromptWorkspace.ba7fc849") ?? "试出图结果")
+            : (globalThis.__dshTavernT?.("imageSettings.95112789") ?? "试用 · 雨夜站台")
+          openImageOverlay?.({ open: true, jobIds: [job.id], note, working: false })
         } catch (error) {
           if (!signal.aborted) setTrial({ error: true, text: (globalThis.__dshTavernT ? globalThis.__dshTavernT("imageSettings.0564d96b", { p0: error?.message ?? error }) : ('试用失败：' + (error?.message ?? error))) })
         } finally {
           trialRequest.current = null
         }
+      }
+
+      function quickTrialPanel() {
+        if (needsChannel) return h('div', { className: 'dti-home-actions' },
+          h('button', { type: 'button', className: 'dti-home-primary', onClick: () => setTab('channels') },
+            globalThis.__dshTavernT?.("imageSettings.setupChannel") ?? "配置渠道"))
+        const disabled = !enabled || timingBusy || storyChannelBusy || trial?.busy
+        const retry = currentTrial(trialRetry.current)
+        const sceneLabel = globalThis.__dshTavernT?.("imageSettings.quickTrialScene") ?? "试写场景"
+        const previewLabel = globalThis.__dshTavernT?.("imagePromptWorkspace.9f92f466") ?? "最终提示词"
+        return h('div', { className: 'dti-quick-trial' },
+          h('label', { className: 'dti-overview-row' },
+            h('span', { className: 'dti-overview-label' }, sceneLabel),
+            h('textarea', { className: 'dti-control', 'aria-label': sceneLabel, rows: 1, maxLength: 8000,
+              placeholder: globalThis.__dshTavernT?.("imageSettings.quickTrialHint") ?? "留空使用雨夜站台示例",
+              value: trialScene, disabled, onChange: event => { setTrialScene(event.target.value); setTrial(null) } })),
+          currentTrial(trialPreview) ? h('label', { className: 'dti-overview-row' },
+            h('span', { className: 'dti-overview-label' }, previewLabel),
+            h('textarea', { className: 'dti-control', 'aria-label': previewLabel, rows: 4, readOnly: true, value: trialPreview.text })) : null,
+          h('div', { className: 'dti-home-actions' },
+            h('span', { role: 'status', className: 'dti-home-trial-status', 'data-error': trial?.error || undefined }, trial?.text),
+            h('button', { type: 'button', className: 'dti-secondary', disabled: disabled || retry, onClick: () => startImageTrial(false) },
+              globalThis.__dshTavernT?.("imagePromptWorkspace.062dc187") ?? "生成提示词"),
+            h('button', { type: 'button', className: 'dti-home-primary', disabled, onClick: () => startImageTrial(true) },
+              retry ? (globalThis.__dshTavernT?.("imageSettings.quickTrialResume") ?? "恢复出图") : (globalThis.__dshTavernT?.("imagePromptWorkspace.cce90ce0") ?? "试出图"))))
       }
 
       return h('section', { 'aria-label': (globalThis.__dshTavernT?.("imageSettings.71105975") ?? "配图设置"), className: 'dti-settings' },
@@ -2365,19 +2439,22 @@
                   modes.map(([mode, label]) => h('button', { key: mode, type: 'button', 'aria-pressed': timing === mode,
                     disabled: timingBusy, onClick: () => chooseTiming(mode),
                   }, label)))),
-              h(PlannerImageCount, { count: config.plannerCount || 3, save })),
-            h('div', { className: 'dti-home-actions' },
-              h('span', { role: 'status', className: 'dti-home-trial-status', 'data-error': trial?.error || undefined }, trial?.text),
-              needsChannel ? h('button', { type: 'button', className: 'dti-home-primary', onClick: () => setTab('channels') },
-                globalThis.__dshTavernT?.("imageSettings.setupChannel") ?? "配置渠道")
-                : h('button', { type: 'button', className: 'dti-home-primary', disabled: !enabled || timingBusy || storyChannelBusy || trial?.busy,
-                  onClick: startImageTrial,
-                }, trial?.busy ? (globalThis.__dshTavernT?.("imageSettings.ba9b2aa0") ?? "试用中…") : (globalThis.__dshTavernT?.("imageSettings.trial") ?? "试一张")))),
+              h(PlannerImageCount, { count: config.plannerCount || 3, save }))),
+          h('section', { className: 'dti-ui-card' },
+            h(DailyPromptSettings, { config, save, providers, booksState: imageBooks, setTab }),
+            quickTrialPanel()),
+          h('details', { className: 'dti-ui-card dti-setting-section', onToggle: event => setPresetsOpen(event.currentTarget.open) },
+            settingSummary((globalThis.__dshTavernT?.("imageSettings.presetGroup") ?? "我的预设")),
+            presetsOpen !== null ? h('div', { className: 'dti-setting-body' },
+              h(PromptPresetPicker, { config, save, select: selectEditingTemplate }),
+              h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows, definitions: data.definitions, save, visible: presetsOpen, booksState: imageBooks,
+                editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource })) : null),
           h('div', { className: 'dti-setting-sections dti-ui-card' },
             settingSection((globalThis.__dshTavernT?.("imageSettings.c9109f7b") ?? "任务记录"), taskSummary, taskPanel(tasks))),
           h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("regexLibrary.378a5408") ?? "高级选项"), open: advancedOpen,
             onToggle: event => setAdvancedOpen(event.currentTarget.open) },
             advancedOpen ? h(React.Fragment, null,
+              promptParameters(),
               h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.2baf02a0") ?? "生成设置") }, globalImageSettings()),
               runtimeSettings(),
               h(AdvancedBranch, { title: (globalThis.__dshTavernT?.("imageSettings.1f980941") ?? "图片显示") }, imageDisplayCard()),
@@ -2403,17 +2480,6 @@
             imageBackend === 'comfyui' ? h('section', { className: 'dti-channel-panel dti-ui-card', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流") },
               h('div', { className: 'dti-channel-panel-heading' }, h('h3', null, (globalThis.__dshTavernT?.("imageSettings.cc19798b") ?? "工作流")), h('span', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.671f3b57", { p0: (data.workflows || []).length }) : ((data.workflows || []).length + ' 个')))),
               workflowCard()) : null)) : null,
-        tab === 'prompt' ? h('div', { className: 'dti-settings-home' },
-          h('section', { className: 'dti-ui-card dti-overview' },
-            h(PromptRulePicker, { config, save, booksState: imageBooks }),
-            strategyField(),
-            promptParameters()),
-          h(PromptEditor, { active: config.promptSystem !== 'workbench', label: globalThis.__dshTavernT?.("imageSettings.editBook") ?? "编辑世界书" },
-            () => h(LegacyWorldbookPanel, { initialFormat: config.worldbookEditorFormat || data.worldbookFormat || 'tags',
-              selection: config.worldbookBookId, save, providers, booksState: imageBooks })),
-          h(PromptEditor, { active: true, label: globalThis.__dshTavernT?.("imageSettings.workbench") ?? "模板工作台" },
-            visible => h(PromptWorkspace, { key: config.promptCatalogEpoch, config, workflows, definitions: data.definitions, save, visible, booksState: imageBooks,
-              editingTemplate, select: selectEditingTemplate, renderResource: renderPromptResource }))) : null,
         tab === 'library' ? h('section', { className: 'dti-materials-page', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.319f7a42") ?? "生图资料库") },
           h(ImageStyleLibrary, { config, save }),
           config.promptEntryLimit ? h(PromptEntryLibrary, { entries: config.promptEntries || [], limit: config.promptEntryLimit, revision: config.promptRevision, save }) : null) : null,

@@ -217,6 +217,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-overview-row { min-height: 50px; box-sizing: border-box; padding: 6px var(--dti-settings-inset); display: grid; grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 22rem); align-items: center; justify-items: stretch; gap: 5px 12px; }
 .dti-overview-row ~ .dti-overview-row { border-top: var(--dti-divider); }
 .dti-overview-label { font-weight: 550; }
+.dti-prompt-choice { display: flex; gap: 10px; align-items: center; min-width: 0; }
+.dti-prompt-choice > :first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.dti-prompt-link { flex: none; padding: 6px 2px; border: 0; background: transparent; color: var(--dti-accent); font: inherit; cursor: pointer; }
+.dti-prompt-link:hover { text-decoration: underline; }
+.dti-prompt-choice textarea { box-sizing: border-box; field-sizing: content; min-height: var(--dti-control-height); max-height: 10em; resize: vertical; padding: 7px 9px; font: inherit; color: inherit; background: var(--dti-surface-raised); border: .5px solid var(--dti-control-line); border-radius: 7px; }
+.dti-book-editor { padding: 0 var(--dti-settings-inset) 12px; }
 .dti-overview-row > :is(.dti-mode, .dti-count-control) { justify-self: end; }
 .dti-count-control { display: flex; align-items: center; gap: 8px; color: var(--dsw-alias-label-secondary); }
 .dti-count-control > input { width: 76px !important; font-variant-numeric: tabular-nums !important; }
@@ -326,6 +332,8 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
   .dti-overview-row { grid-template-columns: minmax(0, 1fr); padding-block: 10px; }
   .dti-settings .dti-mode { width: 100%; }
   .dti-overview-row:has(.dti-count-control) { grid-template-columns: minmax(0, 1fr) auto; }
+  .dti-daily-prompt .dti-overview-row:has(.dti-prompt-choice > :is(select, span)) { grid-template-columns: auto minmax(0, 1fr); padding-block: 6px; }
+  .dti-daily-prompt .dti-prompt-choice > span { text-align: end; }
   .dti-settings .dti-llm-fields { grid-template-columns: minmax(0, 1fr); }
 }
 @media (forced-colors: active) {
@@ -559,6 +567,12 @@ details[open] > summary > .dti-chevron { transform: rotate(90deg); }
 .dti-structure-targets { border-top: 1px solid var(--dsw-alias-border-l2); padding-top: 10px; }
 .dti-structure-target-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; padding: 0; }
 .dti-structure-target-list li { display: flex; align-items: center; gap: 6px; padding: 2px 2px 2px 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; overflow-wrap: anywhere; }
+.dti-quick-trial { border-top: var(--dti-divider); padding-top: 5px; }
+.dti-quick-trial textarea.dti-control { height: auto; min-height: var(--dti-control-height); max-height: 180px; field-sizing: content; line-height: 1.5; padding-block: 7px; resize: vertical; }
+.dti-quick-trial .dti-home-actions { flex-wrap: wrap; gap: 8px; border-top: 0; }
+.dti-quick-trial .dti-secondary { min-height: 42px; }
+.dti-quick-trial .dti-home-trial-status:not(:empty) { flex: 1 1 9rem; }
+.dti-quick-trial .dti-home-trial-status:empty { display: none; }
 `
 
     function WorkflowGraphEditor(props) {

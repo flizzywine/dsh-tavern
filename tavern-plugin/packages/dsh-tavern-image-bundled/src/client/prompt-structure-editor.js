@@ -110,7 +110,7 @@
               summary ? h('span', { className: 'dti-pill', 'data-muted': block.enabled === false || undefined }, summary) : null,
               settingChevron()),
             h('div', { className: 'dti-module-body' },
-            renderResource && (canEditBook || ['style', 'entries', 'library', 'lora', 'mechanism'].includes(block.kind))
+            renderResource && (canEditBook || (block.kind === 'style' && !block.styleId?.startsWith('builtin:')) || ['entries', 'library', 'lora', 'mechanism'].includes(block.kind))
               ? h('div', null,
                 h('button', { type: 'button', style: buttonStyle, 'aria-expanded': resourceOpen === index,
                   onClick: () => setResourceOpen(current => current === index ? null : index) },

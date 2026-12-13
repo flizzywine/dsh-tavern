@@ -319,16 +319,19 @@ export function validPromptPresetId(config = {}, value = config.activePromptPres
 // A preset adds a painting style when it carries style words and is not a structured scene template (those organise a
 // whole scene description; their style block is only an example). 'no-style' and the empty templates add none.
 const STYLE_TEXT_FIELDS = ['positive', 'structuredPositive', 'tagPositive', 'naturalPositive', 'mixedPositive']
-function presetAddsStyle(preset) {
+function presetAddsStyle(preset, config) {
   if (preset.structure?.format === 'structured') return false
-  return STYLE_TEXT_FIELDS.some(key => String(preset[key] || '').trim()) ||
-    (preset.structure?.blocks || []).some(block => block.kind === 'style' && block.enabled !== false && String(block.text || '').trim())
+  if (STYLE_TEXT_FIELDS.some(key => clean(preset[key]))) return true
+  return (preset.structure?.blocks || []).some(block => {
+    if (block.kind !== 'style' || block.enabled === false) return false
+    return clean(block.text) || (block.styleId && clean(resolveStylePreset(config, block.styleId, block.usage)?.artist))
+  })
 }
 export function listPromptPresets(config = {}) {
   const saved = normalizePromptPresets(config.promptPresets).filter(preset => preset.enabled !== false)
   return [...BUILTIN_PROMPT_PRESETS.map(preset => [preset, 'builtin']), ...[...registeredPresets.values()].map(preset => [preset, 'registered']), ...saved.map(preset => [preset, 'saved'])]
     .map(([preset, origin]) => ({ id: preset.id, name: preset.name, origin, ...(origin === 'registered' ? { source: preset.source } : {}),
-      status: preset.status === 'experimental' ? 'experimental' : 'stable', addsStyle: presetAddsStyle(preset),
+      status: preset.status === 'experimental' ? 'experimental' : 'stable', addsStyle: presetAddsStyle(preset, config),
       usages: [...new Set((preset.structure?.blocks || []).filter(block => block.enabled !== false && ['style', 'positive', 'negative'].includes(block.kind))
         .map(block => block.usage).filter(Boolean))] }))
 }
@@ -434,15 +437,23 @@ export function getPromptGuidance(config = {}, backend = '', { compact = false, 
   return clauses.filter(Boolean).join('\n')
 }
 
+// Resolve the painting instructions by usage without copying the template into the user's collection.
+export function resolveStylePreset(config, id, usage) {
+  const saved = Array.isArray(config?.stylePresets) && config.stylePresets.find(style => style && String(style.id) === id && style.enabled !== false)
+  if (saved) return saved
+  const preset = GALGAME_STYLE_PRESETS.find(item => 'builtin:' + item.id === id)
+  if (!preset) return
+  const blocks = activePromptBlocks(preset.structure, usage).filter(block => block.kind === 'style')
+  return { id, name: preset.name, artist: blocks.map(block => block.text).join('. '), position: 'suffix', negative: '', builtin: true }
+}
+
 function structureWithStyles(structure, config, usage, mode) {
   const linked = activePromptBlocks(structure, usage).filter(block => block.kind === 'style' && block.styleId)
-  if (!linked.length || !Array.isArray(config.stylePresets)) return structure
-  const styles = new Map(config.stylePresets.filter(style => style?.enabled !== false && style?.id != null)
-    .map(style => [String(style.id), style]))
+  if (!linked.length || config.omitLinkedStyles) return structure
   const resolved = new Set()
   const blocks = structure.blocks.flatMap(block => {
     if (!linked.includes(block)) return [block]
-    const style = styles.get(block.styleId)
+    const style = resolveStylePreset(config, block.styleId, usage)
     if (!style || resolved.has(block.styleId)) return [block]
     resolved.add(block.styleId)
     const separator = mode === 'tags' ? ', ' : mode === 'structured' ? '\n' : '. '

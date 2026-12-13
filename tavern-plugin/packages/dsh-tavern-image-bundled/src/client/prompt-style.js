@@ -1,22 +1,31 @@
     function PresetTextField({ value, multiline, placeholder, style, ariaLabel, onCommit }) {
       const ref = React.useRef(null)
       const timer = React.useRef(null)
+      const saving = React.useRef(null)
       React.useEffect(() => {
         const el = ref.current
-        // 只在外部值真的变了才改 DOM（切预设这类）；自己保存回来时两者相等，不碰光标。
+        // Ignore older replies while the next edit is waiting or saving.
+        if (timer.current || saving.current) return
         if (el && el.value !== (value ?? '')) el.value = value ?? ''
       }, [value])
+      const commit = async next => {
+        const request = onCommit(next)
+        saving.current = request
+        try { await request } finally {
+          if (saving.current === request) saving.current = null
+        }
+      }
       const change = event => {
         const next = event.target.value
         if (timer.current) clearTimeout(timer.current)
-        timer.current = setTimeout(() => { timer.current = null; onCommit(next) }, 400)
+        timer.current = setTimeout(() => { timer.current = null; commit(next) }, 400)
       }
       // 失焦立刻落地，不用等那 400ms，也别在切页时把刚敲的字带走。
       const flush = event => {
         if (!timer.current) return
         clearTimeout(timer.current)
         timer.current = null
-        onCommit(event.target.value)
+        commit(event.target.value)
       }
       const props = { ref, defaultValue: value ?? '', onChange: change, onBlur: flush, placeholder, style, 'aria-label': ariaLabel }
       return multiline ? h('textarea', props) : h('input', Object.assign({ type: 'text' }, props))
@@ -155,7 +164,9 @@
         latest.current = config
         const presets = Array.isArray(config.stylePresets) ? config.stylePresets : []
         const active = String(config.activePreset ?? '')
-        const activeName = (presets.find(p => String(p.id) === active) || {}).name
+        const choices = availableImageStyles(config)
+        const builtins = choices.filter(item => item.builtin)
+        const activeName = choices.find(item => String(item.id) === active)?.name
         const presetKey = (item, index) => String(item.id || index)
         const editingIndex = presets.findIndex((item, index) => presetKey(item, index) === editing)
         React.useLayoutEffect(() => {
@@ -365,6 +376,10 @@
         }
 
         return h('div', { className: 'dti-style-library' },
+          builtins.length ? h('div', { className: 'dti-style-actions', role: 'group', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.builtinLooks") ?? "内置画风") },
+            builtins.map(item => h('button', { key: item.id, type: 'button', 'aria-pressed': active === item.id,
+              className: active === item.id ? 'dti-primary' : 'dti-secondary',
+              onClick: () => save({ activePreset: item.id }) }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))) : null,
           h('div', { className: 'dti-style-toolbar' },
             h('span', { className: 'dti-pill', 'data-muted': !activeName || undefined }, activeName ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardLibrary.31e04d66", { p0: activeName }) : ('当前：' + activeName)) : (globalThis.__dshTavernT?.("imagePromptStyle.1707805f") ?? "使用默认画风")),
             h('div', { className: 'dti-style-actions' },

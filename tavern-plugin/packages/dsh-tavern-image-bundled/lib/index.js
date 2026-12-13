@@ -597,18 +597,20 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     async function createJob(rawParams, { label = '', forceWorkflow = null, keepImageTarget = false, jobConfig = config, diagTrace = null, referenceSnapshot = null, onCreated, cardRequest = false, cardMetadata = null, preview = false, previewToken = '', signal: preparationSignal, jobDefinitions, plannedScene = false, preserveSize = false } = {}) {
       // 浏览器半边只传 tag 和 key，其余（画师串、画幅）由控制台配置兜底。
       const inputPrompt = jobConfig.negativePromptEnabled === false ? stripNegativeBlocks : value => String(value ?? '')
+      const promptUsage = normalizePromptUsage(rawParams?.promptUsage, 'story')
+      const activeArtist = activeArtistText(jobConfig, promptUsage)
       let params = {
         drawImage: rawParams?.drawImage === true,
         tag: inputPrompt(rawParams?.tag),
         // 展开前的原始提示词（含 ${...}$ 宏），编辑器里显示这个 —— 一眼能看出调用了谁
         rawTag: inputPrompt(rawParams?.rawTag ?? rawParams?.tag),
         ...(typeof rawParams?.plannerInput === 'string' && rawParams.plannerInput && { plannerInput: rawParams.plannerInput }),
-        promptUsage: normalizePromptUsage(rawParams?.promptUsage, 'story'),
+        promptUsage,
         promptSubjects: rawParams?.promptSubjects,
         ...(rawParams?.loraOverride ? { loraOverride: rawParams.loraOverride } : {}),
         inheritedArtist: !rawParams?.tryoutStyle && (rawParams?.inheritedArtist === true || !rawParams?.artist),
-        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtistText(jobConfig).text),
-        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtistText(jobConfig).position),
+        artist: rawParams?.tryoutStyle?.artist ?? (rawParams?.artist ? String(rawParams.artist) : activeArtist.text),
+        artistPosition: rawParams?.tryoutStyle?.position ?? rawParams?.artistPosition ?? (rawParams?.artist ? undefined : activeArtist.position),
         ...(rawParams?.tryoutStyle && { styleNegative: rawParams.tryoutStyle.negative ?? '' }),
         negative: String(rawParams?.negative ?? ''),
         size: String(rawParams?.size || jobConfig.imageSize || '竖图'),
@@ -758,7 +760,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const compileConfig = forceWorkflow ? { ...jobConfig, imageBackend: 'comfyui' } : jobConfig
       const traceStages = diagTrace?.traceId ? [] : null
       const onStage = traceStages ? (name, data) => traceStages.push({ name, data }) : null
-      const compileParams = { ...params, names, moduleParameters: modules.parameters, moduleWorkflowValues: modules.workflowValues, preparedMaterials, libraryCharacterIds: pickedMaterials.selected.map(item => item.characterId).filter(Boolean) }
+      const compileParams = { ...params, names, tryoutStyleId: rawParams?.tryoutStyle?.id, moduleParameters: modules.parameters, moduleWorkflowValues: modules.workflowValues, preparedMaterials, libraryCharacterIds: pickedMaterials.selected.map(item => item.characterId).filter(Boolean) }
       if (referenceState?.sourceImages) {
         const text = [params.tag, params.referenceText].filter(Boolean).join('\n\n')
         compileParams.tag = text
