@@ -579,6 +579,23 @@ body.dsh-tavern-shell-active [data-dsh-dock-fallback]:hover { opacity: 1; }
   text-align: left;
   transition: background .12s ease-out, color .12s ease-out;
 }
+.dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-main {
+  flex-wrap: wrap;
+  row-gap: 3px;
+  padding: 6px 6px !important;
+}
+.dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-preview {
+  flex: 0 0 100%;
+  margin-top: 0;
+  padding-left: 13px;
+  box-sizing: border-box;
+}
+.dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-expand {
+  right: 4px;
+  bottom: 4px;
+  width: 18px;
+  height: 18px;
+}
 .dsh-tavern-history-group-items .dsh-tavern-side-row-main::before {
   content: "";
   flex: none;
@@ -1028,6 +1045,10 @@ aside.dsh-tavern-status,
   border-radius: var(--r-sm);
   background: rgba(var(--raised-rgb),.92) !important;
   color: var(--text-muted) !important;
+}
+.dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-more {
+  top: 3px;
+  transform: none;
 }
 
 /* 6.6 右栏标签标题的溢出淡出遮罩（宿主用来给关闭按钮让位）会切掉“态”字，去掉 */

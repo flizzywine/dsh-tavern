@@ -1772,6 +1772,7 @@
 				});
 			}
 			function renderHistoryRow(item, groupName) {
+				const play = isPlayMode(item.mode || "story");
 				const archived = archivedSessions.has(item.sessionId);
 				const summary = summaries[item.sessionId];
 				// 分组标题已经是角色名，行内再重复一遍只会挤掉真正有区分度的尾部。
@@ -1780,7 +1781,7 @@
 				const preview = historyPreview(item, summary);
 				const expanded = preview.hasPreview && expandedPreviews[item.sessionId] === true;
 				const stamp = tavernHistoryStamp(item, summary, summaries, historyOrder);
-				const stampIsInTitle = !item.title && isPlayMode(item.mode || "story") && Boolean(formatTime(stamp)) && title.indexOf(formatTime(stamp)) >= 0;
+				const stampIsInTitle = !item.title && play && Boolean(formatTime(stamp)) && title.indexOf(formatTime(stamp)) >= 0;
 				const menuOpen = menuSession === item.sessionId;
 				return h("div", { key: item.sessionId, ref: menuOpen ? historyMenu.root : undefined, onKeyDown: menuOpen ? historyMenu.keys : undefined,
 					className: "dsh-tavern-side-row" + (current === item.sessionId ? " active" : "") + (generating ? " is-generating" : "") + (preview.hasPreview ? " has-preview" : "") },
@@ -1796,12 +1797,12 @@
 							generating ? h("span", { className: "dsh-tavern-side-row-spinner", role: "status", "aria-label": (globalThis.__dshTavernT?.("common.5f57664c") ?? "正在生成") }, h(Spinner, {})) : null,
 							h("span", { className: "dsh-tavern-side-row-title" }, title)),
 						preview.hasPreview ? h("div", { className: "dsh-tavern-side-row-preview" + (expanded ? " expanded" : ""), "aria-hidden": "true" }, preview.detailText) : null,
-						h("div", { className: "dsh-tavern-side-row-meta" },
+						play ? null : h("div", { className: "dsh-tavern-side-row-meta" },
 							h("span", null, item.mode === "card" ? (item.cardPath ? ((globalThis.__dshTavernT ? globalThis.__dshTavernT("sidebar.fe245297", { p0: item.cardName }) : ("已创建：" + item.cardName))) : (globalThis.__dshTavernT?.("sidebar.b35e0604") ?? "尚未创建正式人物卡")) : modeLabel(item.mode || "story")),
 							preview.hasPreview || preview.messageCount ? h("span", { className: "dsh-tavern-side-row-turns" }, preview.floorBadge) : null,
 							// 自动标题本身就是「11/7 20:25 开局」，再重复一次时间只是占宽度。
 							generating || !stampIsInTitle ? h("span", null, generating ? (globalThis.__dshTavernT?.("common.57c08c73") ?? "生成中") : formatTime(stamp)) : null)),
-					preview.hasPreview ? h("button", { className: "dsh-tavern-side-row-expand", title: expanded ? (globalThis.__dshTavernT?.("sidebar.f629e49d") ?? "收起预览") : (globalThis.__dshTavernT?.("sidebar.41422281") ?? "展开预览"), "aria-label": (expanded ? (globalThis.__dshTavernT?.("sidebar.29d5dd53") ?? "收起预览：") : (globalThis.__dshTavernT?.("sidebar.4fd8a183") ?? "展开预览：")) + title, "aria-expanded": expanded ? "true" : "false", onClick: function (event) { event.stopPropagation(); togglePreview(item); } }, expanded ? "收起" : "显示更多") : null,
+					preview.hasPreview ? h("button", { type: "button", className: "dsh-tavern-side-row-expand", title: expanded ? (globalThis.__dshTavernT?.("sidebar.f629e49d") ?? "收起预览") : (globalThis.__dshTavernT?.("sidebar.41422281") ?? "展开预览"), "aria-label": (expanded ? (globalThis.__dshTavernT?.("sidebar.29d5dd53") ?? "收起预览：") : (globalThis.__dshTavernT?.("sidebar.4fd8a183") ?? "展开预览：")) + title, "aria-expanded": expanded ? "true" : "false", onClick: function (event) { event.stopPropagation(); togglePreview(item); } }, h("span", { className: "dsh-tavern-side-row-expand-icon", "aria-hidden": "true" }, sidebarIcon("IconChevronDownOutlineRegular", 12, "▾"))) : null,
 					h("button", { type: "button", ref: menuOpen ? historyMenu.trigger : undefined, className: "dsh-tavern-side-row-more", title: (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-label": (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), "aria-haspopup": "menu", "aria-expanded": menuOpen,
 						onClick: () => setMenuSession(menuOpen ? null : item.sessionId) }, sidebarIcon("IconEllipsisOutlineRegular", 16, "⋯")),
 					menuOpen ? historyMenu.layer({ className: "fork-inline-pop dsh-tavern-side-row-menu", role: "menu", "aria-label": (globalThis.__dshTavernT?.("sidebar.4259b30d") ?? "对话操作"), onKeyDown: inlineMenuKeys },

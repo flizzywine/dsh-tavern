@@ -281,7 +281,7 @@
 			const replyText = String(preview?.replyText || "").trim();
 			const openingText = String(preview?.openingText || "").trim();
 			const isOpeningOnly = Boolean(preview) && turnCount === 0 && !userText && !replyText;
-			const lines = (replyText || openingText).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+			const lines = (replyText || userText || openingText).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
 			const detailText = lines.slice(0, 5).join(" ");
 			const floorBadge = isOpeningOnly && openingText ? (globalThis.__dshTavernT?.("common.f336e1e2") ?? "仅开场") : floorNo > 0 ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("cardList.9f876281", { p0: floorNo }) : (floorNo + " 楼")) : preview && messageCount === 0 ? (globalThis.__dshTavernT?.("cardList.f975906b") ?? "空对话") : "";
 			return {
