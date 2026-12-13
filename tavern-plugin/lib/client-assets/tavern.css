@@ -488,6 +488,7 @@ body.dsh-tavern-shell-active span:has(.dsh-tavern-hero-lockup) + span { display:
 .dsh-tavern-side-row-spinner { display: inline-flex; flex: 0 0 auto; color: inherit; opacity: .8; }
 .dsh-tavern-side-row-spinner > .fork-spinner { --fork-spinner-size: 12px; }
 .dsh-tavern-side-row-meta { margin-top: 3px; display: flex; gap: 6px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 15px; }
+.dsh-tavern-side-row.has-preview .dsh-tavern-side-row-meta { padding-right: 22px; }
 /* 行内常驻正文预览：默认 1 行，点展开按钮原地额外显示 2 行（共 3 行）。
    -webkit-line-clamp 数的是渲染出来的行数，所以文本里不保留硬换行。 */
 .dsh-tavern-side-row-preview { margin-top: 4px; color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; }
@@ -4326,7 +4327,8 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active [data-dockkit-strip] [role="tab"] [data-dockkit-tab-title]:not([data-dockkit-tab-clipped]) { mask-image: none; }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-more { position: static; transform: none; background: transparent; backdrop-filter: none; opacity: 1; pointer-events: auto; min-width: 40px; min-height: 40px; }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-expand { position: static; flex: none; align-self: flex-end; min-width: 34px; min-height: 34px; width: 34px; height: 34px; opacity: 1; pointer-events: auto; }
-  body.dsh-tavern-shell-active .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-preview { padding-right: 0; }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-preview,
+  body.dsh-tavern-shell-active .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-meta { padding-right: 0; }
 
   /* 每轮下方的变量回执、⋯ 等图标桌面是 28px；触屏放大命中区。 */
   body.dsh-tavern-shell-active .dsh-fork-turn-actions [data-fork-turn] > button { min-width: 36px; min-height: 36px; }
@@ -4450,6 +4452,9 @@ body.dsh-tavern-shell-active [class*="_tabs"] [class*="_viewsMoreAnchor"] [class
   body.dsh-tavern-shell-active .dsh-tavern-side-row-meta {
     grid-column: 2; grid-row: 1; margin-top: 0; gap: 5px;
     font-size: 11px; white-space: nowrap; flex-shrink: 0;
+  }
+  body.dsh-tavern-shell-active .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-meta {
+    grid-column: 1 / -1; grid-row: 3; margin-top: 3px; gap: 6px; padding-right: 0;
   }
   body.dsh-tavern-shell-active .dsh-tavern-side-row-preview {
     grid-column: 1 / -1; grid-row: 2; margin-top: 2px; font-size: 11px; line-height: 1.38;

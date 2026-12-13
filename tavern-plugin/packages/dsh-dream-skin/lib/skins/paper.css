@@ -590,6 +590,14 @@ body.dsh-tavern-shell-active [data-dsh-dock-fallback]:hover { opacity: 1; }
   padding-left: 13px;
   box-sizing: border-box;
 }
+.dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-meta {
+  flex: 0 0 100%;
+  gap: 6px;
+  padding: 2px 22px 0 13px;
+  box-sizing: border-box;
+  font-size: 11px;
+  line-height: 15px;
+}
 .dsh-tavern-history-group-items .dsh-tavern-side-row.has-preview .dsh-tavern-side-row-expand {
   right: 4px;
   bottom: 4px;

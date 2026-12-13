@@ -324,7 +324,7 @@ test('侧边栏行渲染预览、轮数与展开开关，并挂上宽屏管理�
 test('移动端侧栏整屏铺开，右上角有收回按钮，行内预览默认 1 行展开 3 行', () => {
   assert.match(sidebar, /dsh-tavern-side-collapse/)
   assert.match(sidebar, /togglePreview\(item\); \}/)
-  assert.match(sidebar, /play \? null : h\("div", \{ className: "dsh-tavern-side-row-meta" \}/)
+  assert.match(sidebar, /!play \|\| expanded \? h\("div", \{ className: "dsh-tavern-side-row-meta" \}/)
   // 抽屉（frame 的第一个子元素）在手机上铺满整屏，且只在抽屉展开时生效。
   assert.match(css, /\[data-mobile-nav="frame"\]:not\(\[data-sidebar-collapsed\]\) > :first-child:has\(\.dsh-tavern-sidebar\) \{\n    width: 100vw !important;/)
   assert.match(css, /\.dsh-tavern-sidebar:not\(\.collapsed\) \{\n    position: fixed !important; inset: 0 !important;/)
@@ -520,10 +520,18 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
               <div class="dsh-tavern-side-row-preview" aria-hidden="true">${longText}</div>
             </button>
             <button type="button" class="dsh-tavern-side-row-expand" aria-expanded="false" aria-label="展开预览：11/7 20:25 开局" onclick="
-              const preview = this.parentElement.querySelector('.dsh-tavern-side-row-preview');
+              const main = this.parentElement.querySelector('.dsh-tavern-side-row-main');
+              const preview = main.querySelector('.dsh-tavern-side-row-preview');
               const next = this.getAttribute('aria-expanded') !== 'true';
               this.setAttribute('aria-expanded', next ? 'true' : 'false');
               preview.classList.toggle('expanded', next);
+              const existing = main.querySelector('.dsh-tavern-side-row-meta');
+              if (next && !existing) {
+                const meta = document.createElement('div');
+                meta.className = 'dsh-tavern-side-row-meta';
+                meta.innerHTML = '<span>故事</span><span class=&quot;dsh-tavern-side-row-turns&quot;>4 楼</span><span>12/7 11:46</span>';
+                main.appendChild(meta);
+              } else if (!next && existing) existing.remove();
             "><span class="dsh-tavern-side-row-expand-icon" aria-hidden="true">▾</span></button>
             <button type="button" class="dsh-tavern-side-row-more" aria-label="对话操作">⋯</button>
           </div>
@@ -537,12 +545,14 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   async function measure(page) {
     return page.evaluate(() => {
       const preview = document.querySelector('.dsh-tavern-side-row-preview')
+      const meta = document.querySelector('.dsh-tavern-side-row-meta')
       const expand = document.querySelector('.dsh-tavern-side-row-expand')
       const more = document.querySelector('.dsh-tavern-side-row-more')
       const ps = getComputedStyle(preview)
       const es = getComputedStyle(expand)
       const lineHeight = parseFloat(ps.lineHeight)
       const pr = preview.getBoundingClientRect()
+      const mrMeta = meta ? meta.getBoundingClientRect() : null
       const er = expand.getBoundingClientRect()
       const mr = more.getBoundingClientRect()
       const overlap = !(er.right <= mr.left + 0.5 || mr.right <= er.left + 0.5 || er.bottom <= mr.top + 0.5 || mr.bottom <= er.top + 0.5)
@@ -552,6 +562,8 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
         lineHeight,
         expandOpacity: parseFloat(es.opacity),
         expandPointerEvents: es.pointerEvents,
+        hasMeta: Boolean(meta),
+        metaBelowPreview: mrMeta ? mrMeta.top >= pr.bottom - 1 : null,
         overlap
       }
     })
@@ -569,10 +581,13 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   await desktop.locator('.dsh-tavern-side-row-expand').click()
   const after = await measure(desktop)
   assert.equal(after.lines, 3, `点击展开后应显示 3 行（额外 2 行），实测 ${after.lines} 行 (h=${after.height}, lh=${after.lineHeight})`)
+  assert.equal(after.hasMeta, true, '桌面端展开后应显示底部楼号/时间元信息')
+  assert.equal(after.metaBelowPreview, true, '桌面端元信息应位于正文预览下方')
   assert.equal(after.overlap, false, '桌面端展开后两按钮仍不应重叠')
   await desktop.locator('.dsh-tavern-side-row-expand').click()
   const collapsed = await measure(desktop)
   assert.equal(collapsed.lines, 1, '再次点击应收起回 1 行')
+  assert.equal(collapsed.hasMeta, false, '收起后底部元信息应隐藏')
 
   // 2) 纸感主题下也保持 1 行 → 3 行且不重叠
   await desktop.addStyleTag({ content: paperCss })
@@ -582,6 +597,8 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   await desktop.locator('.dsh-tavern-side-row-expand').click()
   const paperAfter = await measure(desktop)
   assert.equal(paperAfter.lines, 3, `纸感主题展开应为 3 行，实测 ${paperAfter.lines}`)
+  assert.equal(paperAfter.metaBelowPreview, true, '纸感主题展开后元信息应位于正文预览下方')
+  assert.equal(paperAfter.overlap, false, '纸感主题展开后两按钮仍不应重叠')
   await desktop.close()
 
   // 3) 移动端触屏视口
@@ -595,6 +612,7 @@ test('侧边栏历史行默认单行正文、常驻展开按钮，点击展开�
   await mobile.locator('.dsh-tavern-side-row-expand').click()
   const mAfter = await measure(mobile)
   assert.equal(mAfter.lines, 3, `移动端展开应为 3 行，实测 ${mAfter.lines}`)
+  assert.equal(mAfter.metaBelowPreview, true, '移动端展开后元信息应位于正文预览下方')
   assert.equal(mAfter.overlap, false)
   await mobileCtx.close()
 })
