@@ -429,9 +429,24 @@ function readCordisPatchEntries(dshHome) {
   return value
 }
 
+// Newer Cordis throws "cannot get property \"root\" without inject" on a plain
+// `ctx.root` read, optional chaining included; the root now sits behind a symbol.
+// Try each place the registry has lived and treat a refused read as absent.
+function cordisRegistry(ctx) {
+  if (!ctx) return null
+  const reads = [() => ctx[Symbol.for('cordis.root')]?.registry, () => ctx.root?.registry, () => ctx.registry]
+  for (const read of reads) {
+    try {
+      const registry = read()
+      if (registry && typeof registry.values === 'function') return registry
+    } catch {}
+  }
+  return null
+}
+
 function readCordisRuntimeConfig(ctx) {
-  const registry = ctx?.root?.registry || ctx?.registry
-  if (!registry || typeof registry.values !== 'function') return null
+  const registry = cordisRegistry(ctx)
+  if (!registry) return null
   try {
     for (const state of registry.values()) {
       const name = str(state?.plugin?.name || state?.id || state?.runtime?.name)
@@ -507,7 +522,7 @@ export function inspectAntigravityConfig({
   const runtime = readCordisRuntimeConfig(ctx)
   const patch = readCordisPatchEntries(resolvedHome)
   const envEnabled = parseBoolSetting(env?.DSH_AGY_ENABLED)
-  const hasLiveRegistry = Boolean((ctx?.root?.registry || ctx?.registry)?.values)
+  const hasLiveRegistry = cordisRegistry(ctx) !== null
   const runtimeEnabled = runtime ? parseBoolSetting(runtime.enabled) : undefined
   const installed = envEnabled === false
     ? false
