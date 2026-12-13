@@ -147,6 +147,16 @@
   disabled: true
 - id: client-ui-plugin-recommendations
   disabled: true
+# DSH 0.3.0-rc.1 adds the Session panel (header toggle + chat aside), the Chat preset,
+# and CLI connector account rows by default in dsh-base / dsh-web-app.
+- id: ui-session-panel
+  disabled: true
+- id: preset-chat
+  disabled: true
+- id: cli-account
+  disabled: true
+- id: ui-connector-account
+  disabled: true
 - insert:
     - id: tavern-cordis-inspect
       name: dsh-tavern-plugin/cordis-inspect

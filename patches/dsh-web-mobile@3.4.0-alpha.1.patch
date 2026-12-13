@@ -15,8 +15,8 @@ index ccf7278..10c0e86 100644
    }
    @media (max-width: 767px) and (pointer: coarse) {
 -    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]) {
-+    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]),
-+    [class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
++    [class*="_menu"][role="menu"]:has(> [role="menuitemradio"]),
++    [class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
        width: min(208px, calc(100vw - 32px)) !important;
        min-width: 0 !important;
        max-width: calc(100vw - 32px) !important;
@@ -288,8 +288,8 @@ index 390bb62..17c952e 100644
       min-width 240px keeps the pane at 240 no matter what width is set. */
    @media (max-width: 767px) and (pointer: coarse) {
 -    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]) {
-+    [class*="_7KE1Ra_menu"][role="menu"]:has(> [role="menuitemradio"]),
-+    [class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
++    [class*="_menu"][role="menu"]:has(> [role="menuitemradio"]),
++    [class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"]) {
        width: min(208px, calc(100vw - 32px)) !important;
        min-width: 0 !important;
        max-width: calc(100vw - 32px) !important;

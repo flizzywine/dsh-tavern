@@ -197,12 +197,19 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
     }, dsh)
   }
   assert.deepEqual(hostLinePackages('0.3.0-alpha.0'), {})
-  for (const dsh of ['0.3.0-alpha.1', '0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
+  assert.deepEqual(hostLinePackages('0.3.0-alpha.1'), {
+    'dsh-web-mobile': {
+      version: '3.4.0-alpha.1',
+      minDshVersion: '0.3.0-alpha.1',
+      patch: 'patches/dsh-web-mobile@3.4.0-alpha.1.patch',
+    },
+  })
+  for (const dsh of ['0.3.0-rc.1', '0.3.0', '0.3.1-rc.1', '0.3.1', '0.3.99']) {
     assert.deepEqual(hostLinePackages(dsh), {
       'dsh-better-sidebar': {
-        version: '0.34.0-alpha.4',
-        minDshVersion: '0.3.0-alpha.1',
-        patch: 'patches/dsh-better-sidebar@0.34.0-alpha.4.patch',
+        version: '0.34.0',
+        minDshVersion: '0.3.0-rc.1',
+        patch: 'patches/dsh-better-sidebar@0.34.0.patch',
       },
       'dsh-web-mobile': {
         version: '3.4.0-alpha.1',
@@ -229,16 +236,17 @@ test('hostLinePackages 按宿主版本线选择侧栏与移动端版本与补丁
   assert.match(alpha3Patch, /^diff --git a\/lib\/index\.js b\/lib\/index\.js$/m)
   assert.ok(alpha3Patch.includes('keepMounted: descriptor.keepMounted !== false'))
   assert.ok(alpha3Patch.includes('keepMounted: false'))
-  const alpha4Patch = await readFile(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url), 'utf8')
-  assert.equal(alpha4Patch.includes('\r\n'), false, '0.34.0-alpha.4.patch must use LF line endings')
-  assert.match(alpha4Patch, /^diff --git a\/package\.json b\/package\.json$/m)
-  assert.ok(alpha4Patch.includes('keepMounted: descriptor.keepMounted !== false'))
-  assert.ok(alpha4Patch.includes('keepMounted: false'))
+  const sidebar0340Patch = await readFile(new URL('../patches/dsh-better-sidebar@0.34.0.patch', import.meta.url), 'utf8')
+  assert.equal(sidebar0340Patch.includes('\r\n'), false, '0.34.0.patch must use LF line endings')
+  assert.match(sidebar0340Patch, /^diff --git a\/lib\/client\.js b\/lib\/client\.js$/m)
+  assert.ok(sidebar0340Patch.includes('keepMounted: descriptor.keepMounted !== false'))
+  assert.ok(sidebar0340Patch.includes('keepMounted: false'))
+  assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.34.0-alpha.4.patch', import.meta.url)), false)
   const mobile34Patch = await readFile(new URL('../patches/dsh-web-mobile@3.4.0-alpha.1.patch', import.meta.url), 'utf8')
   assert.equal(mobile34Patch.includes('\r\n'), false, '3.4.0-alpha.1.patch must use LF line endings')
   assert.match(mobile34Patch, /^diff --git a\/package\.json b\/package\.json$/m)
   assert.ok(mobile34Patch.includes('// (0, session_menu_ts_1.installSessionMenuDelete)(ctx);'))
-  assert.ok(mobile34Patch.includes('[class*="_7KE1Ra_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
+  assert.ok(mobile34Patch.includes('[class*="_menu"][role="menu"]:has(> [class*="_groups"] > [role="menuitemradio"])'))
   assert.ok(mobile34Patch.includes('exports.openDrawerAnimated = openDrawerAnimated;'))
   assert.equal(existsSync(new URL('../patches/dsh-better-sidebar@0.32.1.patch', import.meta.url)), false)
 })

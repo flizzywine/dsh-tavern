@@ -263,19 +263,17 @@ body ::-webkit-scrollbar-track { background: transparent; }
 [data-composer-card] [data-composer-placeholder] { font-size: 15px !important; }
 
 /* 工具按钮 */
-[data-composer-card] .uV2eYG_add {
+[data-composer-card] [class*="_add"] {
   background: transparent !important;
   color: var(--text-secondary) !important;
   border-radius: var(--r-sm) !important;
 }
-[data-composer-card] .uV2eYG_add:hover,
-[data-composer-card] .iWlSmW_trigger:hover,
-[data-composer-card] [class*="_7KE1Ra_trigger"]:hover { background: var(--bg-sunken) !important; color: var(--text-primary) !important; }
-[data-composer-card] .iWlSmW_trigger,
-[data-composer-card] [class*="_7KE1Ra_trigger"] { font-size: 13px !important; color: var(--text-secondary) !important; }
+[data-composer-card] [class*="_add"]:hover,
+[data-composer-card] button[class*="_trigger"]:hover { background: var(--bg-sunken) !important; color: var(--text-primary) !important; }
+[data-composer-card] button[class*="_trigger"] { font-size: 13px !important; color: var(--text-secondary) !important; }
 
 /* 发送键：陶土色 34px 圆角方形（禁止圆形/渐变） */
-[data-composer-card] .uV2eYG_primary {
+[data-composer-card] [class*="_primary"] {
   width: 34px !important;
   height: 34px !important;
   min-width: 34px !important;
@@ -287,9 +285,9 @@ body ::-webkit-scrollbar-track { background: transparent; }
   border: 0 !important;
   transition: background .15s ease-out;
 }
-[data-composer-card] .uV2eYG_primary:hover { background: var(--accent-hover) !important; }
-[data-composer-card] .uV2eYG_primary:disabled { opacity: .45; }
-[data-composer-card] .uV2eYG_primary svg { width: 16px; height: 16px; }
+[data-composer-card] [class*="_primary"]:hover { background: var(--accent-hover) !important; }
+[data-composer-card] [class*="_primary"]:disabled { opacity: .45; }
+[data-composer-card] [class*="_primary"] svg { width: 16px; height: 16px; }
 
 /* ==========================================================================
    2. 左栏
@@ -749,7 +747,7 @@ aside.dsh-tavern-status,
 [data-dockkit-add-tab] svg { width: 13px !important; height: 13px !important; }
 [data-dockkit-split-button] { display: none !important; }
 [data-dockkit-strip] [class*="_stripChrome"] { gap: 4px !important; margin-left: auto !important; }
-[data-dockkit-strip] .P3OORG_iconButton {
+[data-dockkit-strip] [class*="_iconButton"] {
   width: 24px !important; height: 24px !important;
   color: var(--text-muted) !important;
   border-radius: var(--r-sm) !important;
@@ -937,7 +935,7 @@ aside.dsh-tavern-status,
 }
 
 /* 5.8 发送键去掉宿主的 2px 上移 */
-[data-composer-card] .uV2eYG_primary { transform: none !important; }
+[data-composer-card] [class*="_primary"] { transform: none !important; }
 
 
 /* ==========================================================================
@@ -1083,8 +1081,9 @@ aside.dsh-tavern-status,
    ========================================================================== */
 
 /* 7.1 左栏贴边：宿主给侧栏根节点加了 padding，导致内容整体右移 12px、窄 12px */
-body.dsh-tavern-shell-active .hHd-Xa_root { padding: 0 !important; }
-body.dsh-tavern-shell-active .hHd-Xa_regionArea {
+body.dsh-tavern-shell-active [class*="_sidebarCol"] > [class*="_root"],
+body.dsh-tavern-shell-active [class*="_sidebarCol"] [data-slot="sidebar"] > :is([class*="_root"], [data-slot-item] > [class*="_root"]) { padding: 0 !important; }
+body.dsh-tavern-shell-active [class*="_sidebarCol"] [class*="_regionArea"] {
   margin: 0 !important;
   padding: 0 !important;
 }
@@ -1111,7 +1110,7 @@ body.dsh-tavern-shell-active [class*="_scroll"] > [class*="_column"] {
 .dsh-tavern-history-action { line-height: 1.6 !important; }
 .dsh-tavern-history-group-items .dsh-tavern-side-row-meta > span:last-child { letter-spacing: .01em; }
 [data-composer-card] [contenteditable="true"] { min-height: 48px !important; }
-[data-composer-card] .uV2eYG_primary { padding: 0 !important; display: grid !important; place-items: center !important; }
+[data-composer-card] [class*="_primary"] { padding: 0 !important; display: grid !important; place-items: center !important; }
 
 /* 7.5 输入区高度对齐设计稿（.input-text 66px = 上下 padding + 48 内容） */
 [data-composer-card] [contenteditable="true"] {
@@ -1126,7 +1125,7 @@ body.dsh-tavern-shell-active [class*="_scroll"] > [class*="_column"] {
 .dsh-tavern-history-heading { align-items: center !important; }
 
 /* 7.7 输入坞去除宿主的左右 16px 内缩，让输入卡和正文列等宽（1440 视口下差 32px） */
-body.dsh-tavern-shell-active .uV2eYG_root { padding-left: 0 !important; padding-right: 0 !important; }
+body.dsh-tavern-shell-active [class*="_root"]:has(> [data-composer-card]) { padding-left: 0 !important; padding-right: 0 !important; }
 
 /* 7.8 展开版本列表时的入场动画（设计稿 .versions：220ms 内淡入/位移，不做弹跳） */
 @keyframes tv-fade-rise {

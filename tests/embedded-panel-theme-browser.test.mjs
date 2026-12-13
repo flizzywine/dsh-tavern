@@ -279,3 +279,175 @@ test('Bloom paints both sidebars and keeps the fullscreen panel legible', async 
   assert.equal(custom.right, 'none')
   assert.notEqual(custom.rightContent, 'rgba(0, 0, 0, 0)')
 })
+
+test('DSH 0.3.0-rc.1: paper.css scopes _trigger to buttons and dream-skin material CSS matches without drift warnings', async t => {
+  const [paperCss, dreamClient] = await Promise.all([
+    read('packages/dsh-dream-skin/lib/skins/paper.css'),
+    read('packages/dsh-dream-skin/lib/client.js'),
+  ])
+  const browser = await chromium.launch({ headless: true })
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  const driftWarnings = []
+  page.on('console', msg => {
+    if (msg.type() === 'warning' && msg.text().includes('dsh-dream-skin')) driftWarnings.push(msg.text())
+  })
+  const html = `<!doctype html><html><head><style>
+    .wtg9ga_scrollFade { background: rgb(255, 0, 0); }
+    .GRgSLq_root { background: rgb(255, 0, 0); }
+    .wnLwla_card { background: rgba(255, 255, 255, 0.15); }
+    .qBtc6G_tabHost:not(.qBtc6G_float) { background: rgb(255, 255, 255); }
+  </style></head><body style="
+    --dsw-alias-bg-base: rgb(30, 32, 38);
+    --dsw-alias-bg-layer-1: rgb(42, 44, 52);
+    --dsw-alias-bg-overlay: rgb(38, 40, 48);
+    --dsw-specific-sidebar-fill: rgba(48, 52, 64, 0.72);
+    --dsw-specific-input-major: rgba(255, 255, 255, 0.08);
+    --dsw-alias-label-primary: #f5f5f5;
+    --dsw-alias-brand-primary: #6688cc;
+    --dsw-alias-border-l2: rgba(255, 255, 255, 0.2);
+    --fk-s-base-bgSolid: #1e2026">
+    <div class="wtg9ga_sidebarCol">
+      <div class="wtg9ga_root">
+        <div class="wtg9ga_regionArea"></div>
+        <span class="wtg9ga_scrollFade"></span>
+        <div class="wtg9ga_footArea">
+          <div class="wtg9ga_footerActions"></div>
+          <div class="wtg9ga_settingsArea"></div>
+        </div>
+      </div>
+    </div>
+    <div class="GRgSLq_root">
+      <div class="GRgSLq_card" data-composer-card="true">
+        <div data-composer-input="true"></div>
+        <button type="button" class="_9r0rkG_trigger" style="background: transparent">
+          <span class="_9r0rkG_triggerLabel">DeepSeek</span>
+          <span class="_9r0rkG_triggerEffort" style="font-size: 11px">高</span>
+        </button>
+      </div>
+    </div>
+    <div data-question-key="q-1">
+      <section class="wnLwla_card">提问选项</section>
+    </div>
+    <div data-sidebar-right-panel="push">
+      <div class="qBtc6G_tabHost" data-dockkit-pane>
+        <aside class="fork-status"><div data-kind="info" class="fork-status-alert">状态</div></aside>
+      </div>
+    </div>
+  </body></html>`
+  await page.route('http://tavern.test/**', async route => {
+    const pathname = new URL(route.request().url()).pathname
+    if (pathname.endsWith('/dream-skin/api')) {
+      let body = null
+      try { body = route.request().postDataJSON() } catch {}
+      if (body?.method === 'getActiveInterfaceSkin') return route.fulfill({ json: { ok: true, value: { css: '' } } })
+      return route.fulfill({ json: { ok: false } })
+    }
+    return route.fulfill({ contentType: 'text/html', body: html })
+  })
+  await page.goto('http://tavern.test/')
+  const paperStyle = await page.addStyleTag({ content: `${paperCss}\n* { transition: none !important; }` })
+
+  // 1) Verify paper.css button[class*="_trigger"] does not leak font-size or hover background onto nested spans.
+  await page.locator('button._9r0rkG_trigger').hover()
+  const triggerStyles = await page.evaluate(() => {
+    const btn = getComputedStyle(document.querySelector('button._9r0rkG_trigger'))
+    const effort = getComputedStyle(document.querySelector('._9r0rkG_triggerEffort'))
+    return {
+      btnFontSize: btn.fontSize,
+      btnBg: btn.backgroundColor,
+      effortFontSize: effort.fontSize,
+      effortBg: effort.backgroundColor,
+    }
+  })
+  assert.equal(triggerStyles.btnFontSize, '13px')
+  assert.notEqual(triggerStyles.btnBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(triggerStyles.effortFontSize, '11px')
+  assert.equal(triggerStyles.effortBg, 'rgba(0, 0, 0, 0)')
+  await paperStyle.evaluate(el => el.remove())
+
+  // 2) Boot real dsh-dream-skin/lib/client.js so ensureMaterialStyle() + warnOnMaterialSelectorDrift() execute.
+  await page.evaluate(src => {
+    const noop = () => () => {}
+    window.__ModuleLoader__ = {
+      load(def) {
+        const mod = def.factory(name => {
+          if (name === 'react') return { createElement: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null, Fragment: Symbol.for('react.fragment') }
+          if (name === '@deepseek-ai/dsh-client-store') {
+            return {
+              defineStore(spec) {
+                const state = spec.init()
+                const store = { getSnapshot: () => state, getState: () => state, subscribe: noop }
+                for (const [k, fn] of Object.entries(spec.actions || {})) store[k] = (...args) => fn(state, ...args)
+                return store
+              },
+            }
+          }
+          throw new Error(`unexpected require: ${name}`)
+        })
+        window.__dreamSkin = mod
+      },
+    }
+    new Function(src)()
+    window.__dreamSkin.apply({
+      effect: cb => { const d = cb(); return typeof d === 'function' ? d : () => {} },
+      on: noop,
+      locale: { bind: noop, register: noop },
+      slots: { inject: noop, register: noop },
+      theme: { getTheme: () => ({ preference: 'system', themes: [] }), register: noop, overrideTokens: noop, setTheme() {} },
+    })
+  }, dreamClient)
+
+  await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))))
+  assert.deepEqual(driftWarnings, [], 'dream-skin 0.3.0-rc.1 DOM probes must produce zero drift warnings')
+
+  // Closed right sidebar stays transparent; question card, scrollFade, and composer root apply material rules.
+  const closedState = await page.evaluate(() => {
+    const style = sel => getComputedStyle(document.querySelector(sel))
+    return {
+      rightClosedBg: style('[data-sidebar-right-panel]').backgroundColor,
+      paneBg: style('[data-dockkit-pane]').backgroundColor,
+      questionCardBg: style('[data-question-key] > section.wnLwla_card').backgroundColor,
+      questionCardBackdrop: style('[data-question-key] > section.wnLwla_card').backdropFilter,
+      scrollFadeBg: style('.wtg9ga_scrollFade').backgroundColor,
+      composerRootBg: style('.GRgSLq_root').backgroundColor,
+    }
+  })
+  assert.equal(closedState.rightClosedBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(closedState.paneBg, 'rgba(0, 0, 0, 0)')
+  assert.notEqual(closedState.questionCardBg, 'rgba(255, 255, 255, 0.15)')
+  assert.notEqual(closedState.questionCardBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(closedState.questionCardBackdrop, 'none')
+  assert.equal(closedState.scrollFadeBg, 'rgba(0, 0, 0, 0)')
+  assert.equal(closedState.composerRootBg, 'rgba(0, 0, 0, 0)')
+
+  // Switching to liquid material enables backdrop blur and liquid outlines on question cards and composer cards.
+  const liquidState = await page.evaluate(() => {
+    document.documentElement.setAttribute('data-dsh-material', 'liquid')
+    document.documentElement.style.setProperty('--dsh-dream-skin-glass-blur', '5px')
+    document.documentElement.style.setProperty('--dsh-dream-skin-glass-tone', 'saturate(1.8) brightness(1.02) contrast(1.04)')
+    const qStyle = getComputedStyle(document.querySelector('[data-question-key] > section.wnLwla_card'))
+    const cStyle = getComputedStyle(document.querySelector('[data-composer-card]'))
+    return {
+      questionCardBackdrop: qStyle.backdropFilter,
+      questionCardOutline: qStyle.outlineStyle,
+      composerOutline: cStyle.outlineStyle,
+    }
+  })
+  assert.match(liquidState.questionCardBackdrop, /blur\(/)
+  assert.equal(liquidState.questionCardOutline, 'solid')
+  assert.equal(liquidState.composerOutline, 'solid')
+
+  // Open right sidebar gets --dsw-specific-sidebar-fill when Bloom is inactive, and keeps linear-gradient when Bloom is active.
+  await page.evaluate(() => document.querySelector('[data-sidebar-right-panel]').setAttribute('data-sidebar-right-open', ''))
+  const rightOpen = await page.evaluate(() => getComputedStyle(document.querySelector('[data-sidebar-right-panel]')).backgroundColor)
+  assert.equal(rightOpen, 'rgba(48, 52, 64, 0.72)')
+
+  await page.evaluate(() => {
+    document.body.setAttribute('data-dsh-bloom-backdrop', '')
+    document.body.style.setProperty('--dsh-bloom-backdrop', 'linear-gradient(#111, #222)')
+  })
+  const bloomRight = await page.evaluate(() => getComputedStyle(document.querySelector('[data-sidebar-right-panel]')).backgroundImage)
+  assert.match(bloomRight, /linear-gradient\(202deg/)
+})

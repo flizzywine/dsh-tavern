@@ -3140,7 +3140,7 @@ window.__ModuleLoader__.load({
 		// its 1939 opaque no-bleed fill is a DELIBERATE readability fix, and any
 		// [attr] glass rule that lands on it later in the sheet would punch a
 		// transparent hole through that design. It must never be tagged.
-		const COMPOSER_HASH_CARDS = ".uV2eYG_card";
+		const COMPOSER_HASH_CARDS = "[data-composer-card], .uV2eYG_card";
 		// Issue #50 round 3: on dsh 0.1.5-rc.2 (also what dsh-desktop pins) the
 		// chat input is NOT a <textarea> at all — it is a Lexical contenteditable
 		// div rendered with a stable data attribute (`data-composer-input`,
@@ -3300,11 +3300,11 @@ window.__ModuleLoader__.load({
 			if (materialStyleEl !== null && document.head.contains(materialStyleEl)) return materialStyleEl;
 			const parts = [
 				"@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {",
-				"  .bqrRRG_card {",
+				"  [data-approval-key] > [class*=\"_card\"], .bqrRRG_card {",
 				"    -webkit-backdrop-filter: blur(24px) saturate(150%);",
 				"    backdrop-filter: blur(24px) saturate(150%);",
 				"  }",
-				"  .lXshSW_root, ._7yHdaG_panel {",
+				"  [data-testid=\"todo-panel\"], [data-queue-dock] > [class*=\"_panel\"], .lXshSW_root, ._7yHdaG_panel {",
 				"    -webkit-backdrop-filter: blur(20px) saturate(140%);",
 				"    backdrop-filter: blur(20px) saturate(140%);",
 				"  }",
@@ -3320,7 +3320,7 @@ window.__ModuleLoader__.load({
 				// backdrop blur, so the frame is dropped: the root is now fully
 				// transparent and only the rounded card reads. Readability is kept
 				// by the card's own fill; nothing sharp frames the input anymore.
-				".uV2eYG_root, [" + COMPOSER_CARD_ATTR + "] {",
+				"[class*=\"_root\"]:has(> [data-composer-card]), .uV2eYG_root, [" + COMPOSER_CARD_ATTR + "] {",
 				"  background: transparent;",
 				"}",
 				// --- Right file panel consistency (issue: left rail vs right panel) ---
@@ -3330,13 +3330,13 @@ window.__ModuleLoader__.load({
 				// near-white translucent fill, so the two halves rendered with
 				// totally different tints. Give the right panel the very same
 				// sidebar fill and a matching hairline so both sides look uniform.
-				".nArs4W_panel {",
+				"body:not([data-dsh-bloom-backdrop]) [data-sidebar-right-panel][data-sidebar-right-open], .nArs4W_panel {",
 				"  background: var(--dsw-specific-sidebar-fill) !important;",
 				"  border-left-color: var(--dsw-alias-border-l2);",
 				"}",
 				// The white default show-through can leak on nested panes that carry
 				// their own translucent white; force them to inherit the sidebar fill.
-				".nArs4W_pane, .nArs4W_paneContent, .nArs4W_workbench, .nArs4W_explorerBody {",
+				"[data-sidebar-right-panel] :is([data-dockkit-pane], [data-dsh-pane], [class*=\"_emptyTabHost\"], [class*=\"_paneContent\"], [class*=\"_workbench\"], [class*=\"_explorerBody\"]), .nArs4W_pane, .nArs4W_paneContent, .nArs4W_workbench, .nArs4W_explorerBody {",
 				"  background: transparent;",
 				"}",
 				// The `--dsw-specific-menu` / `--dsw-alias-bg-overlay` surfaces are now
@@ -3353,7 +3353,7 @@ window.__ModuleLoader__.load({
 				// the two planes looked misaligned/detached. Align the footer to the
 				// exact same span as the list so the whole left column is one
 				// continuous plane.
-				".hHd-Xa_root .hHd-Xa_footArea, .hHd-Xa_root .hHd-Xa_settingsArea, .hHd-Xa_root .hHd-Xa_footerActions {",
+				"body:not(.dsh-tavern-shell-active) [class*=\"_sidebarCol\"] [class*=\"_root\"]:not([class*=\"_collapsed\"]) > [class*=\"_footArea\"], .hHd-Xa_root .hHd-Xa_footArea, .hHd-Xa_root .hHd-Xa_settingsArea, .hHd-Xa_root .hHd-Xa_footerActions {",
 				"  width: auto;",
 				"  margin-right: calc(-1 * var(--dsh-sidebar-inline-padding, 12px));",
 				"  margin-left: -4px;",
@@ -3362,7 +3362,7 @@ window.__ModuleLoader__.load({
 				"}",
 				// Force a single uniform fill across the whole sidebar and remove any
 				// leftover erase-band / divider right at the list-footer boundary.
-				".hHd-Xa_footArea, .hHd-Xa_settingsArea, .hHd-Xa_footerActions {",
+				"[class*=\"_sidebarCol\"] :is([class*=\"_footArea\"], [class*=\"_settingsArea\"], [class*=\"_footerActions\"]), .hHd-Xa_footArea, .hHd-Xa_settingsArea, .hHd-Xa_footerActions {",
 				"  background: transparent;",
 				"  box-shadow: none;",
 				"  border: none;",
@@ -3370,7 +3370,7 @@ window.__ModuleLoader__.load({
 				// The conversation list ends with a fade (`.qDHVXG_fade`) so the whole
 				// left column fades uniformly into the sidebar fill — no seam at the
 				// foot.
-				".qDHVXG_fade {",
+				"[class*=\"_sidebarCol\"] :is([class*=\"_scrollFade\"], [class*=\"_fade\"]), .qDHVXG_fade {",
 				"  background: transparent;",
 				"}",
 				// The user-questions option card (`.Mbwy4a_card`) shares `--dsw-specific-input-major`
@@ -3387,7 +3387,7 @@ window.__ModuleLoader__.load({
 				// color-mix(): they drop only the color-mix declaration and keep an opaque
 				// token fill, so the popup slider degrades instead of leaving the card
 				// transparent with text bleeding through.
-				".Mbwy4a_card {",
+				"[data-question-key] > section[class*=\"_card\"], [data-plan-review-key] > section[class*=\"_card\"], .Mbwy4a_card {",
 				"  background: var(--dsw-alias-bg-overlay);",
 				"  background: color-mix(in srgb, var(--dsw-alias-bg-base) var(" + MODAL_FILL_VAR + ", 94%), transparent);",
 				// Same ONE blur knob as the composer ::before — every glass surface
@@ -3430,17 +3430,19 @@ window.__ModuleLoader__.load({
 				// Issue #50: every selector below matches EITHER the legacy hash
 				// class (old hosts) OR our own DOM-shape attribute (hosts ≥0.1.5,
 				// where the hashes were re-rolled) — see markComposerCard().
-				".uV2eYG_card, [" + COMPOSER_CARD_ATTR + "] {",
+				"[data-composer-card], .uV2eYG_card, [" + COMPOSER_CARD_ATTR + "] {",
 				"  background: var(--dsw-specific-input-major);",
 				"  position: relative;",
 				"  isolation: isolate;",
 				"}",
 				"@supports ((background: color-mix(in srgb, red 50%, transparent)) and (backdrop-filter: blur(1px))) {",
+				"  [data-composer-card],",
 				"  .uV2eYG_card,",
 				"  [" + COMPOSER_CARD_ATTR + "] {",
 				"    background: transparent;",
 				"  }",
 				"}",
+				"[data-composer-card]::before,",
 				".uV2eYG_card::before,",
 				"[" + COMPOSER_CARD_ATTR + "]::before {",
 				"  content: '';",
@@ -3465,6 +3467,7 @@ window.__ModuleLoader__.load({
 				// Liquid-glass edge catch light (round-7, tuned round-8 per user:
 				// "太重了" — thinner, lighter, fainter). A hairline rim now:
 				// 0.5px-ish via low-alpha 1px + barely-there top/bottom accents.
+				'html[data-dsh-material="liquid"] [data-composer-card]::before,',
 				'html[data-dsh-material="liquid"] .uV2eYG_card::before,',
 				'html[data-dsh-material="liquid"] [' + COMPOSER_CARD_ATTR + ']::before {',
 				"  box-shadow:",
@@ -3475,6 +3478,7 @@ window.__ModuleLoader__.load({
 				// Sheen layer (round-9, halved again round-14): the user still read
 				// the pane as "too white" — the sweep is now a bare glint (0.10
 				// peak); the glass read must come from the refraction, not light.
+				'html[data-dsh-material="liquid"] [data-composer-card]::after,',
 				'html[data-dsh-material="liquid"] .uV2eYG_card::after,',
 				'html[data-dsh-material="liquid"] [' + COMPOSER_CARD_ATTR + ']::after {',
 				"  content: '';",
@@ -3498,12 +3502,16 @@ window.__ModuleLoader__.load({
 				// transparency → +24px at max opacity). GLASS_BLUR_VAR arrives
 				// ALREADY material-scaled (applyMaterialBlur ×0.25 on liquid,
 				// blue-team B3: this rule must not halve it again).
+				'html[data-dsh-material="liquid"] [data-composer-card]::before,',
 				'html[data-dsh-material="liquid"] .uV2eYG_card::before,',
 				'html[data-dsh-material="liquid"] [' + COMPOSER_CARD_ATTR + ']::before {',
 				"  -webkit-backdrop-filter: blur(calc(var(" + GLASS_BLUR_VAR + ", " + DEFAULT_GLASS_BLUR + "px) + var(" + LIQUID_THICKNESS_VAR + ", 20px))) saturate(1.8) contrast(1.04) brightness(1.02);",
 				"  backdrop-filter: blur(calc(var(" + GLASS_BLUR_VAR + ", " + DEFAULT_GLASS_BLUR + "px) + var(" + LIQUID_THICKNESS_VAR + ", 20px))) saturate(1.8) contrast(1.04) brightness(1.02);",
 				"}",
+				'html[data-dsh-material="liquid"] [data-question-key] > section[class*="_card"],',
+				'html[data-dsh-material="liquid"] [data-plan-review-key] > section[class*="_card"],',
 				'html[data-dsh-material="liquid"] .Mbwy4a_card,',
+				'html[data-dsh-material="liquid"] [data-composer-card],',
 				'html[data-dsh-material="liquid"] [' + COMPOSER_CARD_ATTR + '] {',
 				// F5 (round-7 review): outline instead of box-shadow — a shadow rule
 				// here would REPLACE whatever elevation shadow the host puts on this
@@ -3610,16 +3618,10 @@ window.__ModuleLoader__.load({
 			}
 		}
 		const MATERIAL_SELECTOR_PROBES = [
-			".bqrRRG_card",
-			".lXshSW_root, ._7yHdaG_panel",
-			// T1 (adversarial review): probes must test ONLY the host hash — the
-			// dual-selector rules match our own attribute too, so including it
-			// here would let the marker's own tag satisfy the probe and silently
-			// green-light a host whose hashes have all drifted away.
-			".uV2eYG_root",
-			".nArs4W_panel, .nArs4W_pane, .nArs4W_paneContent, .nArs4W_workbench, .nArs4W_explorerBody",
-			".hHd-Xa_root .hHd-Xa_footArea, .hHd-Xa_root .hHd-Xa_settingsArea, .hHd-Xa_root .hHd-Xa_footerActions",
-			".qDHVXG_fade"
+			'[class*="_root"]:has(> [data-composer-card]), .uV2eYG_root',
+			'[data-sidebar-right-panel], .nArs4W_panel',
+			'[class*="_sidebarCol"] :is([class*="_footArea"], [class*="_settingsArea"], [class*="_footerActions"]), .hHd-Xa_root .hHd-Xa_footArea, .hHd-Xa_root .hHd-Xa_settingsArea, .hHd-Xa_root .hHd-Xa_footerActions',
+			'[class*="_sidebarCol"] :is([class*="_scrollFade"], [class*="_fade"]), .qDHVXG_fade'
 		];
 		function warnOnMaterialSelectorDrift() {
 			// Frame 1 may not have painted the workbench/settings surfaces yet, so
@@ -6395,7 +6397,7 @@ window.__ModuleLoader__.load({
 		 */
 // BEGIN TAVERN INTERFACE SKIN
 const SKIN_FONT_PICKER_CSS = "/* ==== font picker (font-picker.js: CONFIG 文字 → 舞台字体 / 字幕字体, 外观 → 正文字体) ==== */\n/* Options are drawn in their own face (inline font-family); everything else here is chrome. Both lists are opaque.\n   Stage variant: the trigger lives in the CONFIG sheet, the list is portaled to <body> as a .fork-gal-theme-scope\n   of the stage's theme, so it uses only --gal-ui-* tokens (no theme selectors). */\n.fork-font-pick { position: relative; min-width: 0; }\n.fork-font-trigger .fork-icon { flex: none; transition: transform .15s; }\n.fork-font-pick.is-open .fork-font-trigger .fork-icon { transform: rotate(180deg); }\n.fork-font-trigger-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-list { display: grid; gap: 10px; }\n/* The popover itself is the opaque layer; the inner listbox must not get the generic floating-layer Canvas fill. */\n.fork-font-pop .fork-font-list[role=\"listbox\"] { background-image: none; -webkit-backdrop-filter: none; backdrop-filter: none; }\n.fork-font-group { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }\n.fork-font-group-label { grid-column: 1 / -1; padding: 4px 4px 0; }\n.fork-font-pop .fork-font-option { position: relative; display: grid; gap: 3px; box-sizing: border-box; min-width: 0; margin: 0; padding: 10px 34px 10px 14px; border: 0; text-align: left; cursor: pointer; transition: background .15s, box-shadow .15s; }\n.fork-font-pop .fork-font-option.is-follow { grid-column: 1 / -1; }\n.fork-font-option-sample { overflow: hidden; font-size: 19px; line-height: 1.45; letter-spacing: .04em; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-option-name { overflow: hidden; font-size: var(--fork-fs-body); line-height: 1.3; letter-spacing: .06em; white-space: nowrap; text-overflow: ellipsis; }\n.fork-font-option-check { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; }\n/* Stage: the CONFIG row trigger and the themed list. */\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger { display: inline-flex; align-items: center; gap: 12px; box-sizing: border-box; width: min(100%, 420px); height: 52px; margin: 0; padding: 0 16px 0 20px; border: 0;\n  border-radius: calc(var(--gal-ui-radius) * .8 + 4px); background: var(--gal-ui-surface); box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); font: 400 19px/1.2 var(--gal-ui-font); letter-spacing: .06em; text-align: left; cursor: pointer; transition: background .15s, box-shadow .15s; }\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger:hover { background: var(--gal-ui-hover); }\n.fork-gal-stage .fork-font-pick.is-stage.is-open .fork-font-trigger { box-shadow: inset 0 0 0 2px var(--gal-ui-accent); }\n.fork-gal-stage .fork-font-pick.is-stage .fork-font-trigger:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }\n.fork-font-pick.is-stage .fork-font-trigger .fork-icon { color: var(--gal-ui-accent); }\n.fork-font-pick.is-stage .fork-font-trigger-tag { flex: none; padding: 4px 10px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-accent); font: 600 12px/1 var(--gal-ui-font); letter-spacing: .12em; }\n[data-fork-gal-stage] .fork-popover.fork-font-pop { z-index: 2147483002; }\n.fork-popover.fork-font-pop.is-stage { width: min(620px, calc(100vw - 16px)); max-width: none; padding: 12px; border-radius: min(var(--gal-ui-radius), 18px); background: var(--gal-ui-surface-2);\n  box-shadow: var(--gal-ui-shadow), inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); font: 400 14px/1.4 var(--gal-ui-font); animation: fork-gal-mixer-in .16s ease-out; }\n.fork-font-pop.is-stage .fork-font-group-label { color: var(--gal-ui-accent); font: 600 12.5px/1.2 var(--gal-ui-title-font); letter-spacing: .3em; }\n.fork-font-pop.is-stage .fork-font-option { border-radius: var(--gal-ui-radius); background: var(--gal-ui-surface); box-shadow: inset 0 0 0 1px var(--gal-ui-line); color: var(--gal-ui-ink); }\n.fork-font-pop.is-stage .fork-font-option:hover { background: var(--gal-ui-hover); }\n.fork-font-pop.is-stage .fork-font-option.is-on { background: var(--gal-ui-active); box-shadow: inset 0 0 0 2px var(--gal-ui-accent); }\n.fork-font-pop.is-stage .fork-font-option:focus-visible { outline: var(--gal-ui-focus); outline-offset: 2px; }\n.fork-font-pop.is-stage .fork-font-option-check { color: var(--gal-ui-accent); }\n/* CONFIG preview: the typed line is in the stage font; the subtitle line in the film font on a letterbox strip. */\n.fork-gal-config-preview-text { font-family: var(--gal-ui-font); }\n.fork-gal-config-preview-film { display: grid; gap: 6px; justify-items: center; margin: 12px 0 0; padding: 10px 16px 12px; border-radius: max(4px, calc(var(--gal-ui-radius) * .6)); background: var(--film-bar-color); }\n.fork-gal-config-preview-film .fork-gal-config-preview-name { justify-self: start; }\n/* Text look: the film subtitle tokens (Stage direction v2), the same ones the in-stage subtitle reads. */\n.fork-gal-config-preview-film > p { margin: 0; text-align: center; color: var(--film-text-ink); font: var(--film-text); letter-spacing: var(--film-text-spacing); text-shadow: var(--film-text-shadow); }\n/* Settings (外观 → 正文字体): the regular settings row, an inline opaque list (Canvas under the skin's menu colour). */\n.fork-font-pick.is-settings .fork-font-trigger { display: inline-flex; align-items: center; gap: 10px; box-sizing: border-box; width: min(100%, 420px); min-height: 44px; margin: 0; padding: 6px 12px 6px 14px; border: 1px solid var(--fork-hairline); border-radius: 10px;\n  background: transparent; color: var(--fork-ink); font: 400 16px/1.3 var(--fork-font-ui); text-align: left; cursor: pointer; transition: border-color .15s, background .15s; }\n.fork-font-pick.is-settings .fork-font-trigger:hover { background: var(--fork-hover); }\n.fork-font-pick.is-settings.is-open .fork-font-trigger { border-color: var(--fork-accent); }\n.fork-font-pick.is-settings .fork-font-trigger:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }\n.fork-font-pick.is-settings .fork-font-trigger-tag { flex: none; padding: 3px 8px; border-radius: 999px; background: var(--fork-accent-soft); color: var(--fork-accent); font: 500 12px/1.2 var(--fork-font-ui); }\n.fork-font-pick.is-settings .fork-font-trigger .fork-icon { color: var(--fork-ink); }\n.fork-font-pop.is-inline { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; box-sizing: border-box; width: min(560px, calc(100vw - 48px)); max-height: min(62vh, 480px); overflow: auto; overscroll-behavior: contain; padding: 8px;\n  border: 1px solid var(--fork-hairline); border-radius: 12px; background: linear-gradient(var(--dsw-specific-menu, var(--fork-surface-2)), var(--dsw-specific-menu, var(--fork-surface-2))), Canvas;\n  box-shadow: 0 12px 32px rgb(0 0 0 / .18), 0 2px 6px rgb(0 0 0 / .06); color: var(--fork-ink); font: 400 13px/1.4 var(--fork-font-ui); animation: fork-voice-menu-in .14s ease-out; }\n.fork-font-pop.is-inline .fork-font-group-label { color: var(--fork-accent); font: 600 12px/1.2 var(--fork-font-ui); letter-spacing: .08em; }\n.fork-font-pop.is-inline .fork-font-option { border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1px var(--fork-hairline); color: var(--fork-ink); }\n.fork-font-pop.is-inline .fork-font-option:hover { background: var(--fork-hover); }\n.fork-font-pop.is-inline .fork-font-option.is-on { background: var(--fork-accent-soft); box-shadow: inset 0 0 0 2px var(--fork-accent); }\n.fork-font-pop.is-inline .fork-font-option:focus-visible { outline: 2px solid var(--fork-accent); outline-offset: 1px; }\n.fork-font-pop.is-inline .fork-font-option-check { color: var(--fork-accent); }\n@media (max-width: 560px) { .fork-font-group { grid-template-columns: minmax(0, 1fr); } }\n:root[data-dsh-motion=\"reduced\"] .fork-popover.fork-font-pop.is-stage, :root[data-dsh-motion=\"reduced\"] .fork-font-pop.is-inline { animation: none; }\n/* ==== end font picker ==== */\n";
-const BLOOM_APPEARANCE_CSS = "/* Paint the theme on the conversation surface, above the shell's stacked fills. */\nbody[data-dsh-bloom-backdrop] :is([data-slot=\"main.conversation\"], [data-slot=\"conversation\"]) > [data-phase] {\n    background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)), var(--dsh-bloom-backdrop);\n    background-position: center;\n    background-repeat: no-repeat;\n    background-size: cover;\n}\n\n/* The existing composer pseudo-element receives the sheen, keeping its controls above it. */\nhtml[data-dsh-material=\"none\"] body[data-dsh-bloom-backdrop] :is(.uV2eYG_card, [data-dsh-dream-skin-composer])::before {\n    --dsh-bloom-composer-fill: var(--dsh-dream-skin-composer-fill, 100%);\n    background-color: color-mix(in oklch, var(--dsw-specific-input-major) calc(var(--dsh-bloom-composer-fill) * .76), transparent);\n    background-image: linear-gradient(155deg,\n        color-mix(in oklch, var(--dsw-alias-label-primary-foreground) calc(var(--dsh-bloom-composer-fill) * .24), transparent),\n        transparent 64%,\n        color-mix(in oklch, var(--dsw-alias-brand-primary) calc(var(--dsh-bloom-composer-fill) * .13), transparent));\n    box-shadow: inset 0 1px 0 color-mix(in srgb, white calc(var(--dsh-bloom-composer-fill) * .23), transparent);\n}\n\n@supports (color: oklch(from white l c h / alpha)) {\n    body[data-dsh-bloom-backdrop] {\n        --dsh-bloom-side-top-lightness: -.012;\n        --dsh-bloom-side-mid-lightness: .027;\n        --dsh-bloom-side-bottom-lightness: .061;\n        --dsh-bloom-side-card-lightness: .027;\n        --dsh-bloom-side-fill: var(--dsw-specific-sidebar-fill);\n        --dsh-bloom-side-top: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-top-lightness)) calc(c * .78) h / alpha);\n        --dsh-bloom-side-mid: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-mid-lightness)) calc(c * .51) h / alpha);\n        --dsh-bloom-side-bottom: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-bottom-lightness)) calc(c * .23) h / alpha);\n        --dsh-bloom-side-card: oklch(from var(--dsw-alias-bg-layer-1) calc(l + var(--dsh-bloom-side-card-lightness)) calc(c * .42) h);\n        --dsh-bloom-side-outline: inset 0 0 0 1px var(--dsw-alias-border-l2);\n        --dsh-bloom-side-indicator: inset 2px 0 var(--dsw-alias-brand-primary);\n    }\n\n    body[data-dsh-bloom-backdrop][data-ds-dark-theme] {\n        --dsh-bloom-side-top-lightness: .037;\n        --dsh-bloom-side-mid-lightness: -.014;\n        --dsh-bloom-side-bottom-lightness: -.057;\n        --dsh-bloom-side-card-lightness: .047;\n    }\n\n    /* The full sidebar owns the paint so the header, list and footer share one gradient. */\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] > :has(.dsh-tavern-sidebar),\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar:not([data-slot=\"sidebar\"] *) {\n        background: linear-gradient(158deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] .dsh-tavern-sidebar,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-pane], [data-dockkit-strip], .fork-status) {\n        background: transparent;\n    }\n\n    /* The closed panel keeps its width so the dock can slide in. Only paint it when open. */\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel][data-sidebar-right-open],\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background: linear-gradient(202deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background-color: var(--fk-s-base-bgSolid, Canvas);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-mode-switch {\n        background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar :is(.dsh-tavern-side-new:not(:hover), .dsh-tavern-mode-switch button.active),\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-strip] [role=\"tab\"][aria-selected=\"true\"], .fork-status-guides > li, textarea.fork-status-guide-input) {\n        background-color: var(--dsh-bloom-side-card);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-side-row.active,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] .fork-status-alert[data-kind=\"info\"] {\n        background: var(--dsh-bloom-side-card);\n        box-shadow: var(--dsh-bloom-side-indicator), var(--dsh-bloom-side-outline);\n    }\n}\n";
+const BLOOM_APPEARANCE_CSS = "/* Paint the theme on the conversation surface, above the shell's stacked fills. */\nbody[data-dsh-bloom-backdrop] :is([data-slot=\"main.conversation\"], [data-slot=\"conversation\"]) > [data-phase] {\n    background-image: linear-gradient(var(--dsw-alias-bg-base), var(--dsw-alias-bg-base)), var(--dsh-bloom-backdrop);\n    background-position: center;\n    background-repeat: no-repeat;\n    background-size: cover;\n}\n\n/* The existing composer pseudo-element receives the sheen, keeping its controls above it. */\nhtml[data-dsh-material=\"none\"] body[data-dsh-bloom-backdrop] :is([data-composer-card], .uV2eYG_card, [data-dsh-dream-skin-composer])::before {\n    --dsh-bloom-composer-fill: var(--dsh-dream-skin-composer-fill, 100%);\n    background-color: color-mix(in oklch, var(--dsw-specific-input-major) calc(var(--dsh-bloom-composer-fill) * .76), transparent);\n    background-image: linear-gradient(155deg,\n        color-mix(in oklch, var(--dsw-alias-label-primary-foreground) calc(var(--dsh-bloom-composer-fill) * .24), transparent),\n        transparent 64%,\n        color-mix(in oklch, var(--dsw-alias-brand-primary) calc(var(--dsh-bloom-composer-fill) * .13), transparent));\n    box-shadow: inset 0 1px 0 color-mix(in srgb, white calc(var(--dsh-bloom-composer-fill) * .23), transparent);\n}\n\n@supports (color: oklch(from white l c h / alpha)) {\n    body[data-dsh-bloom-backdrop] {\n        --dsh-bloom-side-top-lightness: -.012;\n        --dsh-bloom-side-mid-lightness: .027;\n        --dsh-bloom-side-bottom-lightness: .061;\n        --dsh-bloom-side-card-lightness: .027;\n        --dsh-bloom-side-fill: var(--dsw-specific-sidebar-fill);\n        --dsh-bloom-side-top: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-top-lightness)) calc(c * .78) h / alpha);\n        --dsh-bloom-side-mid: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-mid-lightness)) calc(c * .51) h / alpha);\n        --dsh-bloom-side-bottom: oklch(from var(--dsh-bloom-side-fill) calc(l + var(--dsh-bloom-side-bottom-lightness)) calc(c * .23) h / alpha);\n        --dsh-bloom-side-card: oklch(from var(--dsw-alias-bg-layer-1) calc(l + var(--dsh-bloom-side-card-lightness)) calc(c * .42) h);\n        --dsh-bloom-side-outline: inset 0 0 0 1px var(--dsw-alias-border-l2);\n        --dsh-bloom-side-indicator: inset 2px 0 var(--dsw-alias-brand-primary);\n    }\n\n    body[data-dsh-bloom-backdrop][data-ds-dark-theme] {\n        --dsh-bloom-side-top-lightness: .037;\n        --dsh-bloom-side-mid-lightness: -.014;\n        --dsh-bloom-side-bottom-lightness: -.057;\n        --dsh-bloom-side-card-lightness: .047;\n    }\n\n    /* The full sidebar owns the paint so the header, list and footer share one gradient. */\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] > :has(.dsh-tavern-sidebar),\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar:not([data-slot=\"sidebar\"] *) {\n        background: linear-gradient(158deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body[data-dsh-bloom-backdrop] [data-slot=\"sidebar\"] .dsh-tavern-sidebar,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-pane], [data-dockkit-strip], .fork-status) {\n        background: transparent;\n    }\n\n    /* The closed panel keeps its width so the dock can slide in. Only paint it when open. */\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel][data-sidebar-right-open],\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background: linear-gradient(202deg, var(--dsh-bloom-side-top), var(--dsh-bloom-side-mid) 46%, var(--dsh-bloom-side-bottom));\n    }\n\n    body.dsh-tavern-shell-active[data-dsh-bloom-backdrop] [data-sidebar-right-panel=\"fullscreen\"][data-sidebar-right-open] {\n        background-color: var(--fk-s-base-bgSolid, Canvas);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-mode-switch {\n        background: color-mix(in srgb, var(--dsw-alias-label-primary) 6%, transparent);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar :is(.dsh-tavern-side-new:not(:hover), .dsh-tavern-mode-switch button.active),\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] :is([data-dockkit-strip] [role=\"tab\"][aria-selected=\"true\"], .fork-status-guides > li, textarea.fork-status-guide-input) {\n        background-color: var(--dsh-bloom-side-card);\n    }\n\n    body[data-dsh-bloom-backdrop] .dsh-tavern-sidebar .dsh-tavern-side-row.active,\n    body[data-dsh-bloom-backdrop] [data-sidebar-right-panel] .fork-status-alert[data-kind=\"info\"] {\n        background: var(--dsh-bloom-side-card);\n        box-shadow: var(--dsh-bloom-side-indicator), var(--dsh-bloom-side-outline);\n    }\n}\n";
 // 界面皮肤: the active imported skin is one <style> appended after Tavern's own
 // stylesheet, so its rules win at equal specificity. Every browser of this profile
 // reads it on load; a change in settings re-applies it here at once.

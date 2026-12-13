@@ -520,10 +520,14 @@ body.dsh-tavern-shell-active [data-composer-card] button[class*="_primary"] {
   color: var(--fork-on-accent);
 }
 
-/* Keep the host's thinking shimmer, but tint only this status with the active skin. */
-body.dsh-tavern-shell-active [role="status"][class*="_turnStatus"] {
+/* Keep the host's thinking indicator tinted with the active skin (0.2.2 _turnStatus + 0.3.0 [data-chat-running]). */
+body.dsh-tavern-shell-active [role="status"][class*="_turnStatus"],
+body.dsh-tavern-shell-active [data-chat-running] {
   --dsw-static-deepseek-500: var(--dsw-alias-brand-primary);
   --dsw-static-deepseek-200: color-mix(in srgb, var(--dsw-alias-brand-primary) 28%, white);
+}
+body.dsh-tavern-shell-active [data-chat-running] [class*="_runningIcon"] {
+  color: var(--dsw-alias-brand-primary);
 }
 
 /* ---------- Status panel (status-panel.js) ---------- */

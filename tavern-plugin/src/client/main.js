@@ -1450,14 +1450,10 @@ function clipReplayCore() {
 			// 服务端 provider-concurrency.js 对发往该服务的所有请求生效。宿主只给每行一个行内位置（按设置命名空间分发，
 			// 所以按服务目录里的命名空间各登记一次），这里只放一个不占位的锚点，编辑器出现时把字段放进编辑器，样式沿用它自己的字段。
 			ctx.inject(["remote.llm"], scope => {
-				// The editor is a direct child of the row; its 「自定义设置」 details is a direct child of the editor.
+				const { ProviderRouting, mountProviderEditorExtension } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
+				// The editor is a direct child of the row; its 「自定义设置」 section is a direct <details> (0.2.2) or last FoldSection (0.3.0+).
 				function parallelismMount(row) {
-					const editor = [...row.children].find(el => el.querySelector(":scope > details"));
-					if (!editor) return null;
-					const details = editor.querySelector(":scope > details");
-					let node = editor.querySelector(":scope > .dsh-tavern-provider-parallelism");
-					if (!node) { node = document.createElement("div"); node.className = "dsh-tavern-provider-parallelism"; editor.insertBefore(node, details); }
-					return { node };
+					return mountProviderEditorExtension(row, "dsh-tavern-provider-parallelism");
 				}
 				function ProviderParallelism(props) {
 					const h = React.createElement, provider = props.provider.provider, anchor = React.useRef(null);
@@ -1491,7 +1487,6 @@ function clipReplayCore() {
 					}), mount.node) : null;
 					return h(React.Fragment, null, h("span", { ref: anchor, hidden: true }), field);
 				}
-				const { ProviderRouting } = createProviderRoutingFeature({ React, ReactDOM, rpc, HelpTip });
 				// settings.models.provider-card 是 keyed 槽位：同一个 settingsNs 只能登记一个同优先级条目
 				// （不同优先级会互相遮蔽，只渲染优先级最低者），因此所有渠道卡片扩展必须在同一组件内组合渲染。
 				function ProviderCardExtras(props) {

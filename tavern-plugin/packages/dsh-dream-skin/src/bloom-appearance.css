@@ -7,7 +7,7 @@ body[data-dsh-bloom-backdrop] :is([data-slot="main.conversation"], [data-slot="c
 }
 
 /* The existing composer pseudo-element receives the sheen, keeping its controls above it. */
-html[data-dsh-material="none"] body[data-dsh-bloom-backdrop] :is(.uV2eYG_card, [data-dsh-dream-skin-composer])::before {
+html[data-dsh-material="none"] body[data-dsh-bloom-backdrop] :is([data-composer-card], .uV2eYG_card, [data-dsh-dream-skin-composer])::before {
     --dsh-bloom-composer-fill: var(--dsh-dream-skin-composer-fill, 100%);
     background-color: color-mix(in oklch, var(--dsw-specific-input-major) calc(var(--dsh-bloom-composer-fill) * .76), transparent);
     background-image: linear-gradient(155deg,
