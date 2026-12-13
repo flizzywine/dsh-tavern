@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import * as mvuSettlementMod from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
-import { selectMvuSettlementRules } from '../../tavern-plugin/lib/domain/play-world-book.js'
+import { partitionMvuUpdateRules, selectMvuSettlementRules } from '../../tavern-plugin/lib/domain/play-world-book.js'
 const {
   MVU_SUBMIT_UPDATE_TOOL,
   createMvuBackgroundTaskFrame,
@@ -131,14 +131,14 @@ function normalizeRuleEntries(rawRules) {
     const primaryKeys = Array.isArray(obj.primaryKeys) ? obj.primaryKeys.map(str).filter(Boolean)
       : (Array.isArray(obj.keys) ? obj.keys.map(str).filter(Boolean) : [])
     const secondaryKeys = Array.isArray(obj.secondaryKeys) ? obj.secondaryKeys.map(str).filter(Boolean) : []
-    const constant = obj.constant !== undefined ? Boolean(obj.constant) : primaryKeys.length === 0
     return {
       ref: str(obj.ref || `mvu-rule-${index + 1}`),
       uid: obj.uid ?? index + 1,
       title,
       comment: title,
       content: str(obj.content),
-      constant,
+      // Legacy cards can have keywords without opting in to conditional settlement.
+      ...(typeof obj.constant === 'boolean' ? { constant: obj.constant } : {}),
       enabled: obj.enabled !== false,
       primaryKeys,
       secondaryKeys,
@@ -229,13 +229,12 @@ export async function loadMvuFixtures(targetPaths = ['testsets/mvu']) {
 }
 
 /**
- * Evaluate [mvu_update] rules for one turn: separates constant (blue-light) vs keyword-triggered
+ * Evaluate [mvu_update] rules for one turn: separates unconditional vs keyword-triggered
  * entries and runs real `activateWorldBook` to report which topical rules actually matched.
  */
 export function evaluateMvuRuleActivation(ruleEntries, { historyMessages = [], userInput = '', storyText = '' } = {}) {
   const enabled = (ruleEntries || []).filter(entry => entry.enabled !== false && isMvuUpdateEntry(entry))
-  const constantEntries = enabled.filter(entry => entry.constant === true)
-  const keywordEntries = enabled.filter(entry => entry.constant !== true)
+  const { constantEntries, conditionalEntries: keywordEntries } = partitionMvuUpdateRules(enabled)
 
   let triggeredKeywordEntries = []
   if (keywordEntries.length > 0) {

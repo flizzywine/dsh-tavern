@@ -119,6 +119,34 @@ test('registered NPCs stay excluded through same-text copies in either order, ex
   assert.deepEqual(await rules(roster)({}, card, target), [])
 })
 
+test('MVU evaluation preserves omitted constant and uses the same keyword conditions as play', async () => {
+  const entries = [
+    { name: '[mvu_update]旧卡', keys: ['茶楼'], content: '旧卡规则' },
+    { name: '[mvu_update]茶楼', keys: ['茶楼'], constant: false, content: '茶楼规则' },
+    { name: '[mvu_update]常驻', keys: ['茶楼'], constant: true, content: '常驻规则' },
+    { name: '[mvu_update]无关键词', keys: [], constant: false, content: '无关键词规则' }
+  ]
+  const file = join(await mkdtemp(join(tmpdir(), 'mvu-legacy-')), 'legacy.json')
+  await writeFile(file, JSON.stringify({
+    card: { name: '旧卡', mvuUpdateRules: entries }, initialStatData: {},
+    turns: [{ storyText: '平静的一天。' }, { storyText: '走进茶楼。' }]
+  }))
+  const [fixture] = await loadMvuFixtures([file])
+  const render = rules([])
+  const always = ['旧卡规则', '常驻规则', '无关键词规则']
+  for (const turn of fixture.turns) {
+    const actual = await render({}, { character_book: { entries } }, scene(turn.storyText))
+    assert.deepEqual(actual, turn.turn === 1 ? always : [...always, '茶楼规则'])
+    for (const onlyTriggeredKeywordRules of [false, true]) {
+      const evaluation = assembleMvuTurnPrompts(fixture, turn, { onlyTriggeredKeywordRules })
+      assert.deepEqual(evaluation.injectedEntries.map(entry => entry.content), actual)
+      assert.equal(evaluation.sections.updateRules.constantCount, 3)
+      assert.equal(evaluation.sections.updateRules.keywordCount, 1)
+    }
+  }
+  assert.equal(Object.hasOwn(fixture.card.mvuUpdateRules[0], 'constant'), false)
+})
+
 test('default MVU evaluation injects the same selected and compressed rules as play', async () => {
   const entries = [
     { ...roster[0], caseSensitive: true, matchWholeWords: true }, roster[1],

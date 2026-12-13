@@ -144,6 +144,16 @@ function isConditionalMvuUpdateEntry(entry) {
   return Array.isArray(entry?.primaryKeys) && entry.primaryKeys.some(key => String(key || '').trim() !== '')
 }
 
+export function partitionMvuUpdateRules(entries) {
+  const constantEntries = []
+  const conditionalEntries = []
+  for (const entry of entries) {
+    if (isConditionalMvuUpdateEntry(entry)) conditionalEntries.push(entry)
+    else constantEntries.push(entry)
+  }
+  return { constantEntries, conditionalEntries }
+}
+
 function buildMvuUpdateScanText({ chat, target, projection }) {
   const parts = []
   if (target?.message) {
@@ -175,12 +185,7 @@ function buildMvuUpdateScanText({ chat, target, projection }) {
  */
 export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, projection, settings = worldBookSettings(worldBook) } = {}) {
   const list = Array.isArray(entries) ? entries : []
-  const constantEntries = []
-  const conditionalEntries = []
-  for (const entry of list) {
-    if (isConditionalMvuUpdateEntry(entry)) conditionalEntries.push(entry)
-    else constantEntries.push(entry)
-  }
+  const { constantEntries, conditionalEntries } = partitionMvuUpdateRules(list)
   if (conditionalEntries.length === 0) return list
   // Without a target turn or during an explicit manual variable retry, keep all rules as a safety net.
   if (!target || target?.message?.mvu?.variableRetry === true) {
