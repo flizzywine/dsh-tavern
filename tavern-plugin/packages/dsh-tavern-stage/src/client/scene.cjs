@@ -1387,6 +1387,9 @@ function galCreateScene(host, options, own) {
         debug,
         set(desc) {
             const was = state.desc?.covered === true;
+            // A new speaker: the bust layer is cleared now, in the render that changes the name plate, so no frame shows the
+            // last speaker's bust under the new name (the layer is painted by the next stage frame, one frame after the DOM).
+            if ((desc.bust?.alias || null) !== (state.desc?.bust?.alias || null)) clearBust();
             state.desc = desc;
             // The component hands its description over on every render; only a different picture is a change.
             const signature = galSceneSignature(desc);

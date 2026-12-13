@@ -111,7 +111,9 @@
 .fork-gal-stage { --fk-area-t: var(--dsh-title-bar-strip, 0px); --fk-area-w: 100vw; --fk-area-h: calc(100vh - var(--fk-area-t)); }
 /* overflow: clip, not hidden: the stage is never a scroll container, so content reaching past the screen (a skin's text
    bleed on a phone) cannot let a focused control scroll the whole stage sideways. */
-.fork-gal-stage { position: absolute; inset: 0; overflow: clip; background: #120e1c; color: #f4f0fa; cursor: pointer; user-select: none; -webkit-user-select: none; font-family: var(--fork-font-reading, var(--fork-font-ui)); }
+/* the whole stage is one tap target (a tap turns the page): the browser's grey tap flash would dim the whole screen on
+   every page turn on a touch screen (measured: 18% black for ~100 ms); its controls draw their own pressed states */
+.fork-gal-stage { position: absolute; inset: 0; overflow: clip; background: #120e1c; color: #f4f0fa; cursor: pointer; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; font-family: var(--fork-font-reading, var(--fork-font-ui)); }
 /* Scene: one pixi canvas (gal-scene.js) behind the DOM text box, top bar and choices */
 .fork-gal-scene { position: absolute; inset: 0; z-index: 0; background: #0b0812; }
 .fork-gal-scene > canvas { display: block; }
