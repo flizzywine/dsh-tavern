@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readdir, readFile, stat, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import process from 'node:process'
+import { excludedRuntimeAsset } from './runtime-asset-exclusions.mjs'
 
 const root = process.cwd()
 const revision = String(process.argv[2] || '')
@@ -49,9 +50,7 @@ async function collect(relative) {
     if (
       /^tavern-plugin\/(?:packages\/dsh-dream-skin\/)?fonts\/.*\.(?:woff2?|ttf|otf)$/i.test(portable) ||
       // Optional 3D/Stage/FontAwesome browser libraries are verified by SHA-256 and cached on demand.
-      /^tavern-plugin\/lib\/vendor\/runtime-assets\/fontawesome\/webfonts\/.*\.(?:ttf|woff2)$/i.test(portable) ||
-      /^tavern-plugin\/lib\/vendor\/runtime-assets\/three\/build\/three\.(?:core|module)\.js$/i.test(portable) ||
-      portable === 'tavern-plugin/lib/vendor/runtime-assets/pixi/pixi.min.js' ||
+      excludedRuntimeAsset(portable) ||
       // Monaco editor chunks for ST Prompt Template settings are verified against manifest.json and cached on demand.
       /^tavern-plugin\/lib\/vendor\/st-prompt-template\/host-build\/artifact\/.*\.(?:js|ttf)$/i.test(portable) ||
       /\.d\.ts$/i.test(portable) ||

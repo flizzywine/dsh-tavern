@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
@@ -12,6 +12,7 @@ import {
   readTavernRuntimeAsset,
 } from '../tavern-plugin/lib/domain/tavern-runtime-assets.js'
 import { registerTavernHttpRoutes } from '../tavern-plugin/lib/http/routes.js'
+import { excludedRuntimeAsset } from '../.github/scripts/runtime-asset-exclusions.mjs'
 
 test('ON_DEMAND_RUNTIME_ASSETS entries match shipped vendor files exactly', () => {
   const vendorDir = path.resolve('tavern-plugin/lib/vendor/runtime-assets')
@@ -21,6 +22,26 @@ test('ON_DEMAND_RUNTIME_ASSETS entries match shipped vendor files exactly', () =
     assert.equal(bytes.length, expected.bytes, `${relative} bytes mismatch`)
     assert.equal(sha256, expected.sha256, `${relative} sha256 mismatch`)
   }
+})
+
+test('运行时资源清单与安装包排除规则一一对应', () => {
+  const vendorDir = path.resolve('tavern-plugin/lib/vendor/runtime-assets')
+  const prefixPath = 'tavern-plugin/lib/vendor/runtime-assets/'
+  const files = []
+  const walk = dir => {
+    for (const item of readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, item.name)
+      if (item.isDirectory()) walk(full)
+      else files.push(prefixPath + path.relative(vendorDir, full).split(path.sep).join('/'))
+    }
+  }
+  walk(vendorDir)
+  const excluded = files.filter(file => excludedRuntimeAsset(file))
+  const catalog = new Set(Object.keys(ON_DEMAND_RUNTIME_ASSETS).map(relative => prefixPath + relative))
+  // Excluded from runtime.zip because the server fetches them on demand; keep both sides in step so a new
+  // exclusion cannot ship an installed copy that answers 503 for the file it just dropped.
+  for (const file of catalog) assert.ok(excluded.includes(file), `按需资源必须排除出安装包：${file}`)
+  for (const file of excluded) assert.ok(catalog.has(file) || file.endsWith('.ttf'), `被排除的运行库必须在按需清单里（.ttf 是浏览器回退字体）：${file}`)
 })
 
 test('readTavernRuntimeAsset downloads, verifies, caches, and rejects tampered on-demand assets', async () => {
@@ -160,6 +181,35 @@ test('运行时资源路由：缺失的可选运行库按需下载、校验并�
   const reply = await rejected.json()
   assert.equal(reply.ok, false)
   assert.match(reply.error, /运行时资源下载失败/)
+})
+
+test('运行时资源路由：清单里每一项在本地缺失时都能按需取回', async t => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'tavern-rt-route-all-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const vendorRoot = pathToFileURL(path.join(root, 'vendor') + path.sep)
+  const dataRoot = path.join(root, 'data')
+  const vendorDir = path.resolve('tavern-plugin/lib/vendor/runtime-assets')
+  let downloads = 0
+  const fetchImpl = async url => {
+    downloads += 1
+    // Mirrors carry the asset under the repository's vendor path; the request URL is the served prefix.
+    const pathname = new URL(url).pathname
+    const marker = '/vendor/runtime-assets/'
+    const relative = decodeURIComponent(pathname.slice(pathname.indexOf(marker) + marker.length))
+    const body = readFileSync(path.join(vendorDir, relative))
+    return { ok: true, redirected: false, url, headers: new Headers({ 'content-length': String(body.length) }),
+      body: new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(body)); controller.close() } }) }
+  }
+  const base = await serveRuntimeRoutes(t, { runtimeAssets: { dataRoot, vendorRoot, fetchImpl } })
+  // The installed copy ships none of these files; every catalog entry must still come back 200 and intact.
+  for (const [relative, expected] of Object.entries(ON_DEMAND_RUNTIME_ASSETS)) {
+    const response = await fetch(base + relative)
+    assert.equal(response.status, 200, relative)
+    const bytes = Buffer.from(await response.arrayBuffer())
+    assert.equal(bytes.length, expected.bytes, relative)
+    assert.equal(createHash('sha256').update(bytes).digest('hex'), expected.sha256, relative)
+  }
+  assert.equal(downloads, Object.keys(ON_DEMAND_RUNTIME_ASSETS).length)
 })
 
 test('运行时资源路由：本地 vendor 文件仍按 Range 与 ETag 提供', async t => {
