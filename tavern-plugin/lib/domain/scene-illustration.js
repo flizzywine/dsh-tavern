@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { stripHtmlMarkup } from './html-strip.js'
 import { projectAgentContent } from './runtime-content-projection.js'
 import { ScenePrefixHash } from './scene-prefix-hash.js'
 
@@ -99,10 +100,7 @@ export function projectedSceneText(source, macroState, options = {}) {
   const regexScripts = Array.isArray(options?.regexScripts) ? options.regexScripts : undefined
   const projected = projectAgentContent(source, { macroState, ...(regexScripts ? { regexScripts } : {}) })
   const text = regexScripts ? projected.displayText : projected.agentText
-  return String(text ?? '')
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '')
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, '')
-    .replace(/<[^>]+>/g, '').trim()
+  return stripHtmlMarkup(text).trim()
 }
 
 /** Read-only access to old scene pictures; never writes story messages or game state. */

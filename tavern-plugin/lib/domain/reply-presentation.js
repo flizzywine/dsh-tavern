@@ -10,6 +10,7 @@ import { mvuStatusConfirmed } from './status-view-declaration.js'
 import { stripStyleReferenceMarkup } from './style-reference-protocol.cjs'
 import { mobileScaled } from './mobile-runtime.js'
 import { registerWeakMemoryTrimmer } from './memory-budget.js'
+import { stripHtmlMarkup } from './html-strip.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -102,7 +103,7 @@ export function projectReplyLayers(value, options = {}) {
 
 /** Strip markup for equality checks; comments and tags contribute no text. */
 function stripHtmlTags(value) {
-  return str(value).replace(/<!--[\s\S]*?-->|<[^>]+>/g, '')
+  return stripHtmlMarkup(value, { stripRawBlocks: false })
 }
 
 /** Tags with attributes imply author/UI HTML, not a plain markdown wrap. */

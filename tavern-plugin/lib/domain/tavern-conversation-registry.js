@@ -2,6 +2,7 @@ import { projectSceneImageState, projectChatBackgroundConfig } from './chat-sess
 import { currentBackgroundSessionId, referencedBackgroundSessionIds } from './background-identity.js'
 import { isScopedMessages } from './scoped-messages.js'
 import { isStoryFloor } from './story-transcript.js'
+import { stripHtmlMarkup } from './html-strip.js'
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
 }
@@ -38,7 +39,7 @@ function cleanPreviewText(raw, maxLines = 5, maxChars = 240) {
     .replace(/<!--[\s\S]*?-->/g, '\n')
     .replace(/```(?:yaml|json|initvar|status|xml|html)?\s*\n[\s\S]*?```/gi, '\n')
     .replace(/<\/?(?:br|p|div|li|tr|h[1-6]|blockquote|section|article|header|footer)\b[^>]*>/gi, '\n')
-    .replace(/<[^>]+>/g, '')
+  text = stripHtmlMarkup(text)
     .replace(/&nbsp;/gi, ' ')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')

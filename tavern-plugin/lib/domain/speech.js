@@ -1,5 +1,6 @@
 import { effectiveNarrator } from './card-stage-settings.js'
 import { figureRefTtsVoice } from './figure-voice.js'
+import { stripHtmlMarkup } from './html-strip.js'
 import { createHash } from 'node:crypto'
 import { canonicalJson } from '../../packages/dsh-presentation-protocol/src/asset-pack-json.js'
 
@@ -18,7 +19,7 @@ const voiceDigest = value => createHash('sha256').update(canonicalJson(value)).d
 
 /** Text worth saying: markup and decoration out, at most MAX_TEXT characters. */
 export function speechText(value) {
-  const text = String(value || '').replace(/<[^>]*>/g, '').replace(/[*_~`#>|]/g, '').replace(/\s+/g, ' ').trim()
+  const text = stripHtmlMarkup(value || '').replace(/[*_~`#>|]/g, '').replace(/\s+/g, ' ').trim()
   return [...text].slice(0, MAX_TEXT).join('')
 }
 
