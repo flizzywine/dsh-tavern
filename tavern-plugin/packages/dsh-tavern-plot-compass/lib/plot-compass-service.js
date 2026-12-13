@@ -72,6 +72,125 @@ import {
 const str = value => (typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value)))
 const nonNeg = value => Math.max(0, Number(value) || 0)
 
+const TASK_FAILURE_KINDS = new Set([
+  'empty_response',
+  'reasoning_only',
+  'text_without_tool',
+  'tool_validation',
+  'incomplete_tool_call',
+  'missing_submit_tool'
+])
+const TASK_RAW_OUTPUT_KINDS = new Set(['text', 'reasoning', 'tool_args'])
+const FAILURE_EXCERPT_LIMIT = 200
+
+function formatFailureExcerpt(raw, maxChars = FAILURE_EXCERPT_LIMIT) {
+  const normalized = str(raw).replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  if (!normalized) return ''
+  if (normalized.length <= maxChars) return normalized
+  return normalized.slice(0, maxChars).trimEnd() + '…'
+}
+
+function makeClassifiedFailureError(message, { failureKind = '', rawOutput = '', rawOutputKind = '' } = {}) {
+  const err = new Error(message)
+  if (failureKind) err.failureKind = failureKind
+  if (rawOutput) err.rawOutput = str(rawOutput)
+  if (rawOutputKind) err.rawOutputKind = rawOutputKind
+  return err
+}
+
+function normalizeTaskFailureMeta(raw) {
+  if (!raw || typeof raw !== 'object') return {}
+  const failureKind = TASK_FAILURE_KINDS.has(raw.failureKind) ? raw.failureKind : ''
+  const rawOutputText = str(raw.rawOutput).trim()
+  const rawOutput = rawOutputText ? clipDebugText(rawOutputText, DEBUG_PERSIST_TEXT_LIMIT).text : ''
+  const rawOutputKind = rawOutput && TASK_RAW_OUTPUT_KINDS.has(raw.rawOutputKind) ? raw.rawOutputKind : (rawOutput ? 'text' : '')
+  return {
+    ...(failureKind ? { failureKind } : {}),
+    ...(rawOutput ? { rawOutput } : {}),
+    ...(rawOutputKind ? { rawOutputKind } : {})
+  }
+}
+
+export function classifyMissingToolSubmission({
+  toolName = PLOT_COMPASS_SUBMIT_TOOL_NAME,
+  taskLabel = '剧情规划',
+  submissionError = null,
+  runResult = null,
+  debugSnapshot = null
+} = {}) {
+  const rawText = str(runResult?.text || debugSnapshot?.text || '').trim()
+  const rawReasoning = str(debugSnapshot?.reasoning || '').trim()
+  const toolCalls = Array.isArray(debugSnapshot?.toolCalls) ? debugSnapshot.toolCalls : []
+  const partialToolCalls = Array.isArray(debugSnapshot?.partialToolCalls) ? debugSnapshot.partialToolCalls : []
+  const rejectedTargetCall = [...toolCalls].reverse().find(tc => tc && tc.name === toolName && !tc.ok) || null
+
+  if (submissionError) {
+    const rawMsg = str(submissionError?.message || submissionError).trim()
+    const message = rawMsg.includes('校验失败') ? rawMsg : `${toolName} 字段校验失败：${rawMsg || '提交参数不符合格式要求'}`
+    const rawArgs = str(rejectedTargetCall?.argsPreview).trim()
+    return makeClassifiedFailureError(message, {
+      failureKind: 'tool_validation',
+      rawOutput: rawArgs || rawText,
+      rawOutputKind: rawArgs ? 'tool_args' : (rawText ? 'text' : '')
+    })
+  }
+
+  if (partialToolCalls.length > 0) {
+    const partial = partialToolCalls.find(item => item && item.name === toolName) || partialToolCalls[0]
+    const partialName = str(partial?.name).trim() || toolName
+    const partialArgs = str(partial?.argumentsText).trim()
+    return makeClassifiedFailureError(
+      `模型开始调用 ${partialName}，但工具参数未完整闭合（可能触发输出长度上限或连接提前中断），请重试`,
+      {
+        failureKind: 'incomplete_tool_call',
+        rawOutput: partialArgs || rawText,
+        rawOutputKind: partialArgs ? 'tool_args' : (rawText ? 'text' : '')
+      }
+    )
+  }
+
+  if (rawText) {
+    const otherTools = [...new Set(toolCalls.map(tc => str(tc?.name).trim()).filter(name => name && name !== toolName))]
+    const head = otherTools.length > 0
+      ? `模型仅调用了 ${otherTools.join('、')} 并返回文本，未按格式调用 ${toolName} 提交（疑似拒答或跑偏）`
+      : '模型未按格式提交（疑似拒答或跑偏）'
+    const excerpt = formatFailureExcerpt(rawText)
+    return makeClassifiedFailureError(`${head}\n模型原话摘要：${excerpt}`, {
+      failureKind: 'text_without_tool',
+      rawOutput: rawText,
+      rawOutputKind: 'text'
+    })
+  }
+
+  if (toolCalls.length > 0) {
+    const calledNames = [...new Set(toolCalls.map(tc => str(tc?.name).trim()).filter(Boolean))]
+    return makeClassifiedFailureError(
+      `模型仅调用了 ${calledNames.join('、')}，未调用 ${toolName} 提交${taskLabel}，请重试`,
+      {
+        failureKind: 'missing_submit_tool',
+        rawOutput: rawReasoning,
+        rawOutputKind: rawReasoning ? 'reasoning' : ''
+      }
+    )
+  }
+
+  if (rawReasoning) {
+    const excerpt = formatFailureExcerpt(rawReasoning)
+    return makeClassifiedFailureError(
+      `模型仅输出了思考过程，未返回正文或调用 ${toolName}，请检查输出上限或切换模型后重试\n思考摘要：${excerpt}`,
+      {
+        failureKind: 'reasoning_only',
+        rawOutput: rawReasoning,
+        rawOutputKind: 'reasoning'
+      }
+    )
+  }
+
+  return makeClassifiedFailureError('模型未返回任何内容，请检查后台模型/连接', {
+    failureKind: 'empty_response'
+  })
+}
+
 function formatTaskFailure(error, fallback, abortedFallback = fallback) {
   const raw = str(error?.message || (typeof error === 'string' ? error : '')).trim()
   const isGenericAbort = error?.name === 'AbortError'
@@ -418,7 +537,23 @@ function createRunDebugCollector({ scope, model, preset, idleTimeoutMs, now = Da
     }
   }
 
-  return { get traceSessionId() { return traceSessionId }, onProgress, wrapToolCall, finalize }
+  function snapshot() {
+    const unclosedPartialTools = []
+    for (const item of partialTools.values()) {
+      if ((item.argumentsText || item.name) && !completedToolNames.has(item.name)) {
+        unclosedPartialTools.push({ name: item.name || '(未知工具)', argumentsText: item.argumentsText, totalChars: item.totalChars })
+      }
+    }
+    return {
+      text: buffers.text.text,
+      reasoning: buffers.reasoning.text,
+      toolCalls: toolCalls.map(item => ({ ...item })),
+      partialToolCalls: unclosedPartialTools,
+      finishReasons: [...finishReasons]
+    }
+  }
+
+  return { get traceSessionId() { return traceSessionId }, onProgress, wrapToolCall, snapshot, finalize }
 }
 
 export function normalizePlotCompassModel(value) {
@@ -458,7 +593,8 @@ export function normalizeGameRecord(raw, defaults = {}) {
       scope: str(taskRaw.scope) || 'all',
       error: str(taskRaw.error),
       updatedAt: nonNeg(taskRaw.updatedAt),
-      ...(taskRaw.traceSessionId ? { traceSessionId: str(taskRaw.traceSessionId) } : {})
+      ...(taskRaw.traceSessionId ? { traceSessionId: str(taskRaw.traceSessionId) } : {}),
+      ...(str(taskRaw.status) === 'failed' ? normalizeTaskFailureMeta(taskRaw) : {})
     },
     debugLogs: normalizePlotCompassDebugLogs(src.debugLogs, { persisted: true })
   }
@@ -635,7 +771,19 @@ export function createPlotCompassService({
   }
 
   function setBlueprintTask(patch) {
-    blueprintTaskState = { ...blueprintTaskState, ...patch, updatedAt: now() }
+    const next = { ...blueprintTaskState, ...patch, updatedAt: now() }
+    if (next.status !== 'failed') {
+      delete next.failureKind
+      delete next.rawOutput
+      delete next.rawOutputKind
+    } else {
+      const meta = normalizeTaskFailureMeta(patch)
+      delete next.failureKind
+      delete next.rawOutput
+      delete next.rawOutputKind
+      Object.assign(next, meta)
+    }
+    blueprintTaskState = next
     onGlobalChange()
   }
 
@@ -737,18 +885,32 @@ export function createPlotCompassService({
     if (raw.status === 'running' && !jobs.has(str(gameId))) {
       return { status: 'failed', scope: str(raw.scope) || 'all', error: '剧情罗盘推演已中断，请点击重试。', updatedAt: Number(raw.updatedAt) || 0 }
     }
+    const status = str(raw.status) || 'idle'
     return {
-      status: str(raw.status) || 'idle',
+      status,
       scope: str(raw.scope) || 'all',
       error: str(raw.error),
       updatedAt: Number(raw.updatedAt) || 0,
-      ...(raw.traceSessionId ? { traceSessionId: str(raw.traceSessionId) } : {})
+      ...(raw.traceSessionId ? { traceSessionId: str(raw.traceSessionId) } : {}),
+      ...(status === 'failed' ? normalizeTaskFailureMeta(raw) : {})
     }
   }
 
   async function setTaskState(gameId, patch, { persistedDebug = null } = {}) {
     await store.updateGame(gameId, draft => {
-      draft.task = { status: 'idle', scope: 'all', error: '', ...(draft.task || {}), ...patch, updatedAt: now() }
+      const merged = { status: 'idle', scope: 'all', error: '', ...(draft.task || {}), ...patch, updatedAt: now() }
+      if (merged.status !== 'failed') {
+        delete merged.failureKind
+        delete merged.rawOutput
+        delete merged.rawOutputKind
+      } else {
+        const meta = normalizeTaskFailureMeta(patch)
+        delete merged.failureKind
+        delete merged.rawOutput
+        delete merged.rawOutputKind
+        Object.assign(merged, meta)
+      }
+      draft.task = merged
       if (persistedDebug) draft.debugLogs = mergePersistedDebugLogs(draft.debugLogs, persistedDebug)
       return draft
     })
@@ -799,11 +961,13 @@ export function createPlotCompassService({
     const finalized = debugCollector.finalize({ status: aborted ? 'cancelled' : 'failed', error, runResult })
     pushMemoryDebugLog(gameId, finalized.fullEntry)
     if (!aborted) logFailureSummary(gameId, finalized.fullEntry)
+    const failureMeta = aborted ? {} : normalizeTaskFailureMeta(error)
     await setTaskState(gameId, {
       status: aborted ? 'idle' : 'failed',
       scope,
       error: aborted ? '' : formatTaskFailure(error, fallback, abortedFallback),
-      ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {})
+      ...(finalized.traceSessionId ? { traceSessionId: finalized.traceSessionId } : {}),
+      ...failureMeta
     }, { persistedDebug: finalized.persistedEntry }).catch(onError)
   }
 
@@ -844,7 +1008,15 @@ export function createPlotCompassService({
       })
 
       controller.signal.throwIfAborted()
-      if (!submitted) throw submissionError || new Error('模型未调用 plot_compass_submit 提交有效剧情规划，请检查后台模型是否支持工具调用后重试')
+      if (!submitted) {
+        throw classifyMissingToolSubmission({
+          toolName: PLOT_COMPASS_SUBMIT_TOOL_NAME,
+          taskLabel: '剧情规划',
+          submissionError,
+          runResult,
+          debugSnapshot: debugCollector.snapshot()
+        })
+      }
 
       const finalized = debugCollector.finalize({ status: 'done', runResult })
       pushMemoryDebugLog(gameId, finalized.fullEntry)
@@ -913,7 +1085,26 @@ export function createPlotCompassService({
       const scopeLabel = scopeApplied === 'shortTerm' ? '今期' : scopeApplied === 'midTerm' ? '中期' : scopeApplied === 'longTerm' ? '长期' : '全部层级'
       const assistantText = cleanBrainstormReplyText(rawModelText)
         || (submitted ? `已根据我们的讨论为你更新「${scopeLabel}」路线卡片，你可以在下方查看或直接点亮使用。` : '')
-      if (!assistantText) throw submissionError || new Error('剧情罗盘脑暴助手未返回有效回复，请重试')
+      if (!assistantText) {
+        if (submissionError) {
+          throw classifyMissingToolSubmission({
+            toolName: PLOT_COMPASS_SUBMIT_TOOL_NAME,
+            taskLabel: '剧情规划',
+            submissionError,
+            runResult,
+            debugSnapshot: debugCollector.snapshot()
+          })
+        }
+        const snap = debugCollector.snapshot()
+        const rawReasoning = str(snap.reasoning).trim()
+        if (rawReasoning) {
+          throw makeClassifiedFailureError(
+            `模型仅输出了思考过程，未返回脑暴回复正文，请检查输出上限或重试\n思考摘要：${formatFailureExcerpt(rawReasoning)}`,
+            { failureKind: 'reasoning_only', rawOutput: rawReasoning, rawOutputKind: 'reasoning' }
+          )
+        }
+        throw makeClassifiedFailureError('模型未返回任何内容，请检查后台模型/连接', { failureKind: 'empty_response' })
+      }
 
       const finalized = debugCollector.finalize({ status: 'done', runResult })
       pushMemoryDebugLog(gameId, finalized.fullEntry)
@@ -1547,7 +1738,15 @@ export function createPlotCompassService({
             })
           })
           controller.signal.throwIfAborted()
-          if (!submitted) throw submissionError || new Error('模型未调用 novel_blueprint_submit 提交有效叙事骨架')
+          if (!submitted) {
+            throw classifyMissingToolSubmission({
+              toolName: NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME,
+              taskLabel: '叙事骨架',
+              submissionError,
+              runResult: novelRunResult,
+              debugSnapshot: novelCollector.snapshot()
+            })
+          }
           const finalized = novelCollector.finalize({ status: 'done', runResult: novelRunResult })
           await appendGameDebugLog(gameId, finalized.fullEntry, finalized.persistedEntry)
         } catch (batchErr) {
@@ -1600,11 +1799,13 @@ export function createPlotCompassService({
         return currentBp
       }
       const novelTraceId = str(error?.traceSessionId || error?.cause?.traceSessionId).trim()
+      const novelFailureMeta = normalizeTaskFailureMeta(error)
       setBlueprintTask({
         status: 'failed', blueprintId: targetId, title,
         progressText: keptSummary ? `已保留${keptSummary}` : '',
         error: formatTaskFailure(error, '小说叙事骨架拆解失败', '小说拆书请求被中断或超时，请重试'),
-        ...(novelTraceId ? { traceSessionId: novelTraceId } : {})
+        ...(novelTraceId ? { traceSessionId: novelTraceId } : {}),
+        ...novelFailureMeta
       })
       return currentBp
     }

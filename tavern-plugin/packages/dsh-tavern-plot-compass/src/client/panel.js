@@ -427,17 +427,112 @@ function PcStatusBanner({ text, action }) {
     action || null)
 }
 
-function PcErrorBanner({ title, detail, closeLabel, onClose, actions }) {
+async function pcCopyTextToClipboard(text) {
+  const value = String(text || '')
+  if (!value) return false
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(value)
+      return true
+    }
+  } catch {}
+  if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
+    let area = null
+    try {
+      area = document.createElement('textarea')
+      area.value = value
+      area.setAttribute('readonly', '')
+      area.style.position = 'fixed'
+      area.style.top = '-9999px'
+      area.style.left = '-9999px'
+      area.style.opacity = '0'
+      document.body.appendChild(area)
+      if (typeof area.focus === 'function') area.focus({ preventScroll: true })
+      area.select()
+      if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, value.length)
+      if (document.execCommand('copy')) return true
+    } catch {} finally {
+      if (area) area.remove()
+    }
+  }
+  return false
+}
+
+function pcStripInlineExcerpt(detail, hasRawOutput) {
+  const full = String(detail || '').trim()
+  if (!hasRawOutput || !full) return full
+  const match = full.match(/\n(?:模型原话摘要|思考摘要)：[\s\S]*$/)
+  if (match && typeof match.index === 'number') {
+    const head = full.slice(0, match.index).trim()
+    if (head) return head
+  }
+  return full
+}
+
+function PcRawOutputBlock({ rawOutput, rawOutputKind = 'text', onCopyRaw, maxPreviewChars = 240 }) {
+  const full = String(rawOutput || '').trim()
+  const [expanded, setExpanded] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const copyTimerRef = pcUseRef(null)
+  useEffect(() => {
+    setExpanded(false)
+    setCopied(false)
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current)
+        copyTimerRef.current = null
+      }
+    }
+  }, [full])
+  if (!full) return null
+  const limit = Math.max(80, Number(maxPreviewChars) || 240)
+  const isLong = full.length > limit
+  const shown = !isLong || expanded ? full : (full.slice(0, limit).trimEnd() + '…')
+  const kindLabel = rawOutputKind === 'reasoning'
+    ? '模型思考过程'
+    : (rawOutputKind === 'tool_args' ? '工具原始入参' : '模型原始返回')
+
+  const handleCopy = async () => {
+    const ok = typeof onCopyRaw === 'function' ? await onCopyRaw(full) : await pcCopyTextToClipboard(full)
+    if (ok !== false) {
+      setCopied(true)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => { copyTimerRef.current = null; setCopied(false) }, 1800)
+    }
+  }
+
+  return h('div', { className: 'pc-alert-raw' },
+    h('div', { className: 'pc-alert-raw-head' },
+      h('span', { className: 'pc-alert-raw-label' }, `${kindLabel}（${full.length} 字）`),
+      h('div', { className: 'pc-alert-raw-actions' },
+        isLong ? h('button', {
+          type: 'button', className: 'pc-alert-raw-btn',
+          onClick: () => setExpanded(prev => !prev)
+        }, expanded ? '收起' : '展开全文') : null,
+        h('button', {
+          type: 'button', className: 'pc-alert-raw-btn',
+          onClick: handleCopy
+        }, copied ? '已复制' : '复制原始返回'))),
+    h('pre', { className: 'pc-alert-raw-body' + (rawOutputKind === 'tool_args' ? ' is-code' : '') }, shown))
+}
+
+function PcErrorBanner({ title, detail, rawOutput, rawOutputKind, onCopyRaw, closeLabel, onClose, actions }) {
+  const hasRaw = Boolean(String(rawOutput || '').trim())
+  const headlineDetail = pcStripInlineExcerpt(detail, hasRaw)
   return h('div', { className: 'pc-alert is-error', role: 'alert' },
     title
       ? h(Fragment, null,
           h('div', { className: 'pc-alert-head' },
             h('strong', { className: 'pc-alert-title' }, title),
             h(PcCloseBtn, { label: closeLabel, onClick: onClose })),
-          h('div', { className: 'pc-alert-body' }, h(PcErrorAlertText, { detail, maxSummaryChars: 220 })),
+          h('div', { className: 'pc-alert-body' },
+            h(PcErrorAlertText, { detail: headlineDetail, maxSummaryChars: 220 }),
+            hasRaw ? h(PcRawOutputBlock, { rawOutput, rawOutputKind, onCopyRaw, maxPreviewChars: 240 }) : null),
           actions ? h('div', { className: 'pc-alert-actions' }, actions) : null)
       : h('div', { className: 'pc-alert-head' },
-          h('div', { className: 'pc-alert-body' }, h(PcErrorAlertText, { detail, maxSummaryChars: 220 })),
+          h('div', { className: 'pc-alert-body' },
+            h(PcErrorAlertText, { detail: headlineDetail, maxSummaryChars: 220 }),
+            hasRaw ? h(PcRawOutputBlock, { rawOutput, rawOutputKind, onCopyRaw, maxPreviewChars: 240 }) : null),
           h(PcCloseBtn, { label: closeLabel, onClick: onClose })))
 }
 
@@ -852,9 +947,15 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
     if (!prev.ready) { trackerRef.current = { gameId: id, ready: true, taskSig, novelSig }; return }
     let nextAlert = null
     if (taskSig && taskSig !== prev.taskSig) {
-      nextAlert = { kind: 'task', scope: task.scope || 'all', title: pcTaskFailureTitle(task.scope), message: pcTaskFailureDetail(task), sig: taskSig }
+      nextAlert = {
+        kind: 'task', scope: task.scope || 'all', title: pcTaskFailureTitle(task.scope),
+        message: pcTaskFailureDetail(task), rawOutput: String(task.rawOutput || ''), rawOutputKind: String(task.rawOutputKind || ''), sig: taskSig
+      }
     } else if (novelSig && novelSig !== prev.novelSig) {
-      nextAlert = { kind: 'novel', scope: 'novel', title: (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败"), message: pcNovelFailureDetail(novelTask), sig: novelSig }
+      nextAlert = {
+        kind: 'novel', scope: 'novel', title: (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败"),
+        message: pcNovelFailureDetail(novelTask), rawOutput: String(novelTask.rawOutput || ''), rawOutputKind: String(novelTask.rawOutputKind || ''), sig: novelSig
+      }
     }
     trackerRef.current = { gameId: id, ready: true, taskSig, novelSig }
     if (nextAlert && !panelVisible) setActiveAlert(nextAlert)
@@ -881,7 +982,8 @@ function PlotCompassFailureBanner({ ui, gameId, state, refresh }) {
       h('span', { className: 'pc-floating-alert-title' }, h(PcCompassIcon, { size: 14 }), activeAlert.title),
       h(PcCloseBtn, { label: (globalThis.__dshTavernT?.("plotCompassPanel.61a8dcb8") ?? "关闭失败提示"), withTitle: false, onClick: () => setActiveAlert(null) })),
     h('div', { className: 'pc-floating-alert-body', key: activeAlert.sig || activeAlert.title },
-      h(PcErrorAlertText, { detail: activeAlert.message, maxSummaryChars: 180, msgClassName: 'pc-floating-alert-msg', msgTag: 'p' })),
+      h(PcErrorAlertText, { detail: pcStripInlineExcerpt(activeAlert.message, Boolean(String(activeAlert.rawOutput || '').trim())), maxSummaryChars: 180, msgClassName: 'pc-floating-alert-msg', msgTag: 'p' }),
+      activeAlert.rawOutput ? h(PcRawOutputBlock, { rawOutput: activeAlert.rawOutput, rawOutputKind: activeAlert.rawOutputKind, maxPreviewChars: 160 }) : null),
     h('div', { className: 'pc-floating-alert-actions' },
       activeAlert.kind === 'task' && activeAlert.scope !== 'chat'
         ? h('button', { type: 'button', className: 'pc-floating-alert-btn is-primary', disabled: retrying, onClick: handleRetry },
@@ -1588,36 +1690,21 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
   async function copyDebugLog(entry) {
     const text = pcFormatDebugLogForCopy(entry)
     if (!text) return
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(text)
-        notify((globalThis.__dshTavernT?.("plotCompassPanel.20529e71") ?? "已复制完整调试日志到剪贴板。"))
-        return
-      }
-    } catch {}
-    if (typeof document !== 'undefined' && document.body && typeof document.execCommand === 'function') {
-      let area = null
-      try {
-        area = document.createElement('textarea')
-        area.value = text
-        area.setAttribute('readonly', '')
-        area.style.position = 'fixed'
-        area.style.top = '-9999px'
-        area.style.left = '-9999px'
-        area.style.opacity = '0'
-        document.body.appendChild(area)
-        if (typeof area.focus === 'function') area.focus({ preventScroll: true })
-        area.select()
-        if (typeof area.setSelectionRange === 'function') area.setSelectionRange(0, text.length)
-        if (document.execCommand('copy')) {
-          notify((globalThis.__dshTavernT?.("plotCompassPanel.20529e71") ?? "已复制完整调试日志到剪贴板。"))
-          return
-        }
-      } catch {} finally {
-        if (area) area.remove()
-      }
+    if (await pcCopyTextToClipboard(text)) {
+      notify((globalThis.__dshTavernT?.("plotCompassPanel.20529e71") ?? "已复制完整调试日志到剪贴板。"))
+      return
     }
     notify((globalThis.__dshTavernT?.("plotCompassPanel.000190a6") ?? "当前环境不支持自动复制，请直接展开日志内容手动复制。"), 'alert')
+  }
+
+  async function copyRawOutput(text) {
+    if (!text) return false
+    if (await pcCopyTextToClipboard(text)) {
+      notify('已复制模型原始返回到剪贴板。')
+      return true
+    }
+    notify('当前环境不支持自动复制，请展开原始返回手动复制。', 'alert')
+    return false
   }
 
   async function openTraceSession(traceId) {
@@ -2869,6 +2956,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
           indicator === 'dot' ? h('span', { className: 'pc-tab-dot', 'aria-hidden': 'true' }) : (indicator ? h('span', { className: 'pc-tab-count' }, indicator) : null)))) : null,
       showTaskFailure ? h(PcErrorBanner, {
         title: pcTaskFailureTitle(task.scope), detail: pcTaskFailureDetail(task),
+        rawOutput: task.rawOutput, rawOutputKind: task.rawOutputKind, onCopyRaw: copyRawOutput,
         closeLabel: (globalThis.__dshTavernT?.("plotCompassPanel.61a8dcb8") ?? "关闭失败提示"),
         onClose: () => dismissFailure('task'),
         actions: h(Fragment, null,
@@ -2882,6 +2970,7 @@ function PlotCompassPanel({ ui, gameId, visible = true, openTrace }) {
       }) : null,
       showNovelFailure ? h(PcErrorBanner, {
         title: (globalThis.__dshTavernT?.("plotCompassPanel.bfd6231d") ?? "小说拆书失败"), detail: pcNovelFailureDetail(novelTask),
+        rawOutput: novelTask.rawOutput, rawOutputKind: novelTask.rawOutputKind, onCopyRaw: copyRawOutput,
         closeLabel: (globalThis.__dshTavernT?.("plotCompassPanel.5a1b4926") ?? "关闭拆书失败提示"),
         onClose: () => dismissFailure('novel'),
         actions: h(Fragment, null,

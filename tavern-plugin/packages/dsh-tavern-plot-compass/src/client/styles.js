@@ -140,6 +140,30 @@ const PC_CSS_TEXT = `
   font-size: 11px; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
   max-height: 160px; overflow: auto; overscroll-behavior: contain;
 }
+.pc-alert-raw {
+  margin-top: 4px; padding: 6px 8px; border-radius: 7px; min-width: 0;
+  background: color-mix(in oklab, var(--pc-bad, #c64545) 7%, transparent);
+  border: 1px solid color-mix(in oklab, var(--pc-bad, #c64545) 24%, transparent);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.pc-alert-raw-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.pc-alert-raw-label { font-size: 11px; font-weight: 650; opacity: 0.88; }
+.pc-alert-raw-actions { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.pc-alert-raw-btn {
+  appearance: none; min-height: 22px; padding: 2px 7px; border-radius: 6px;
+  border: 1px solid color-mix(in oklab, currentColor 28%, transparent);
+  background: color-mix(in oklab, currentColor 8%, transparent);
+  color: inherit; font: inherit; font-size: 11px; font-weight: 600; cursor: pointer;
+}
+.pc-alert-raw-btn:hover { background: color-mix(in oklab, currentColor 14%, transparent); }
+.pc-alert-raw-body {
+  margin: 0; font-family: inherit; font-size: 11.5px; line-height: 1.5;
+  white-space: pre-wrap; word-break: break-word; color: inherit;
+  max-height: 160px; overflow: auto; overscroll-behavior: contain;
+}
+.pc-alert-raw-body.is-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px;
+}
 .pc-alert-actions { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; flex-wrap: wrap; }
 .pc-alert.is-error .pc-alert-actions { justify-content: flex-end; }
 .pc-alert-close {
@@ -462,6 +486,7 @@ const PC_CSS_TEXT = `
   opacity: 0.92; max-height: 160px; overflow-y: auto; overscroll-behavior: contain;
 }
 .pc-floating-alert-body .pc-alert-detail-pre { background: rgba(198, 69, 69, 0.08); border-color: rgba(198, 69, 69, 0.24); color: inherit; }
+.pc-floating-alert-body .pc-alert-raw { background: rgba(198, 69, 69, 0.07); border-color: rgba(198, 69, 69, 0.24); color: inherit; }
 .pc-floating-alert-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; flex-wrap: wrap; flex: 0 0 auto; }
 .pc-floating-alert-btn {
   appearance: none; min-height: 28px; padding: 3px 10px; border-radius: 8px;

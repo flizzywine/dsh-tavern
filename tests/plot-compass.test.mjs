@@ -4356,3 +4356,267 @@ test('剧情罗盘目标导向编辑 UI：前后端共享常量、多行编辑�
 
   await act(async () => { root.unmount() })
 })
+
+test('剧情罗盘无有效提交失败按返回形态分类：空返回、纯文本拒答/跑偏、仅思考、未闭合工具调用与字段校验失败（#1897）', async () => {
+  const { apply } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/index.js')
+  const { parsePlotCompassSubmission } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const { parseNovelBlueprintSubmission } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/novel-reference.js')
+
+  // 1) 字段校验失败：指出具体缺失或无效字段（含 chat 模式 targetScope、各层级字段、非法 JSON）
+  assert.throws(
+    () => parsePlotCompassSubmission('not-json-at-all', { scope: 'all' }),
+    /plot_compass_submit 字段校验失败.*有效 JSON 对象/
+  )
+  assert.throws(
+    () => parsePlotCompassSubmission({}, { scope: 'all' }),
+    /plot_compass_submit 字段校验失败.*shortTerm.*midTerm.*longTerm/
+  )
+  assert.throws(
+    () => parsePlotCompassSubmission({ targetScope: 'invalidScope', shortTerm: [] }, { scope: 'chat' }),
+    /plot_compass_submit 字段校验失败.*targetScope 无效/
+  )
+  assert.throws(
+    () => parsePlotCompassSubmission({ shortTerm: [{ title: '仅一条', summary: '不够两条' }] }, { scope: 'chat' }),
+    /plot_compass_submit 字段校验失败.*缺少 targetScope.*shortTerm/
+  )
+  assert.throws(
+    () => parseNovelBlueprintSubmission({}, { startIndex: 0 }),
+    /novel_blueprint_submit 字段校验失败.*缺少 units/
+  )
+
+  // 2) 全链路 RPC 验证不同返回形态
+  let gameData = { enabled: true }
+  let pluginData = null
+  const handlers = new Map()
+  let nextRun = async () => ({ text: '' })
+
+  apply({
+    tavern: {
+      readGameData: async () => ({ data: structuredClone(gameData) }),
+      saveGameData: async ({ data }) => { gameData = structuredClone(data) },
+      readPluginData: async () => ({ data: structuredClone(pluginData) }),
+      savePluginData: async ({ data }) => { pluginData = structuredClone(data) },
+      getTurnState: async () => ({ turn: 2, text: '主角踏入庭院。', variables: {} }),
+      getPlayMaterial: async () => ({
+        card: { name: '林栖', description: '古风角色' },
+        playerName: '沈砚',
+        turns: [{ turn: 2, input: '推门进去', text: '主角踏入庭院。' }]
+      }),
+      backgroundModel: async () => ({ provider: 'deepseek', model: 'deepseek-v4.1-flash' }),
+      runTask: async input => await nextRun(input),
+      handle: (name, fn) => { handlers.set(name, fn); return () => handlers.delete(name) },
+      publishState: async () => {}
+    }
+  })
+
+  // 2a) 无文本、无工具调用 -> 提示模型未返回任何内容，绝不误报不支持工具调用
+  nextRun = async () => ({ text: '' })
+  const emptyRes = await handlers.get('plot-compass:generate')({ gameId: 'g-cls', scope: 'all', wait: true })
+  assert.equal(emptyRes.plotCompassTask.status, 'failed')
+  assert.equal(emptyRes.plotCompassTask.failureKind, 'empty_response')
+  assert.match(emptyRes.plotCompassTask.error, /模型未返回任何内容，请检查后台模型\/连接/)
+  assert.doesNotMatch(emptyRes.plotCompassTask.error, /是否支持工具调用/)
+  assert.equal(emptyRes.plotCompassTask.rawOutput, undefined)
+
+  // 2b) 有文本、无工具调用（模拟 787 字模型拒答）-> 提示疑似拒答或跑偏 + 原话摘要 + 完整 rawOutput
+  const refusalText = ('这个规划我没法做。把主角的年龄改成成年人，我立刻重出短期/中期/长期共 10–12 条路线。' + '说明：当前设定涉及敏感边界，请调整角色背景后再尝试提交剧情规划。').padEnd(787, '。')
+  nextRun = async () => ({ text: refusalText })
+  const refusalRes = await handlers.get('plot-compass:generate')({ gameId: 'g-cls', scope: 'all', wait: true })
+  assert.equal(refusalRes.plotCompassTask.status, 'failed')
+  assert.equal(refusalRes.plotCompassTask.failureKind, 'text_without_tool')
+  assert.match(refusalRes.plotCompassTask.error, /模型未按格式提交（疑似拒答或跑偏）/)
+  assert.match(refusalRes.plotCompassTask.error, /这个规划我没法做/)
+  assert.doesNotMatch(refusalRes.plotCompassTask.error, /是否支持工具调用/)
+  assert.equal(refusalRes.plotCompassTask.rawOutput, refusalText)
+  assert.equal(refusalRes.plotCompassTask.rawOutputKind, 'text')
+
+  // 2c) 仅有思考过程、无正文无工具调用 -> reasoning_only 并保留思考原文
+  nextRun = async input => {
+    input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'r-1' } })
+    input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'r-1', chunk: { type: 'reasoning-delta', text: '这段请求存在冲突，我不确定是否应该输出路线。' } } })
+    return { text: '' }
+  }
+  const reasoningRes = await handlers.get('plot-compass:generate')({ gameId: 'g-cls', scope: 'all', wait: true })
+  assert.equal(reasoningRes.plotCompassTask.failureKind, 'reasoning_only')
+  assert.match(reasoningRes.plotCompassTask.error, /仅输出了思考过程/)
+  assert.equal(reasoningRes.plotCompassTask.rawOutputKind, 'reasoning')
+  assert.match(reasoningRes.plotCompassTask.rawOutput, /存在冲突/)
+
+  // 2d) 有工具调用但字段校验失败 -> 明确指出缺哪些字段，rawOutput 保留原始入参
+  nextRun = async input => {
+    const submitTool = input.tools.find(t => t.name === 'plot_compass_submit')
+    const toolRet = await submitTool.execute({ shortTerm: [] })
+    assert.equal(JSON.parse(toolRet).ok, false)
+    return { text: '' }
+  }
+  const validationRes = await handlers.get('plot-compass:generate')({ gameId: 'g-cls', scope: 'all', wait: true })
+  assert.equal(validationRes.plotCompassTask.failureKind, 'tool_validation')
+  assert.match(validationRes.plotCompassTask.error, /plot_compass_submit 字段校验失败/)
+  assert.match(validationRes.plotCompassTask.error, /shortTerm/)
+  assert.match(validationRes.plotCompassTask.error, /midTerm/)
+  assert.match(validationRes.plotCompassTask.error, /longTerm/)
+  assert.equal(validationRes.plotCompassTask.rawOutputKind, 'tool_args')
+  assert.match(validationRes.plotCompassTask.rawOutput, /"shortTerm": \[\]/)
+
+  // 2e) 流式工具调用参数未闭合 -> incomplete_tool_call
+  nextRun = async input => {
+    input.onProgress?.({ type: 'frame', frame: { type: 'start', attemptId: 'p-1' } })
+    input.onProgress?.({ type: 'frame', frame: { type: 'chunk', attemptId: 'p-1', chunk: { type: 'tool-call-delta', index: 0, name: 'plot_compass_submit', argumentsDelta: '{"shortTerm":[{"title":"半截' } } })
+    return { text: '' }
+  }
+  const partialRes = await handlers.get('plot-compass:generate')({ gameId: 'g-cls', scope: 'all', wait: true })
+  assert.equal(partialRes.plotCompassTask.failureKind, 'incomplete_tool_call')
+  assert.match(partialRes.plotCompassTask.error, /未完整闭合/)
+  assert.equal(partialRes.plotCompassTask.rawOutputKind, 'tool_args')
+  assert.match(partialRes.plotCompassTask.rawOutput, /半截/)
+
+  // 2f) dismissError 后清除 failureKind 与 rawOutput
+  await handlers.get('plot-compass:dismiss-error')({ gameId: 'g-cls', kind: 'task' })
+  const clearedState = await handlers.get('plot-compass:state')({ gameId: 'g-cls' })
+  assert.equal(clearedState.plotCompassTask.status, 'idle')
+  assert.equal(clearedState.plotCompassTask.failureKind, undefined)
+  assert.equal(clearedState.plotCompassTask.rawOutput, undefined)
+
+  // 2g) 小说拆书返回纯文本拒答时也按返回形态分类并附 rawOutput
+  const novelRefusal = '抱歉，无法拆解该小说片段中的敏感剧情。'
+  nextRun = async () => ({ text: novelRefusal })
+  const novelRes = await handlers.get('plot-compass:analyze-novel')({
+    gameId: 'g-cls',
+    sourceKind: 'paste',
+    title: '测试书稿',
+    text: '第一章雨夜归途。'.repeat(40),
+    wait: true
+  })
+  assert.equal(novelRes.novelBlueprintTask.status, 'failed')
+  assert.equal(novelRes.novelBlueprintTask.failureKind, 'text_without_tool')
+  assert.match(novelRes.novelBlueprintTask.error, /疑似拒答或跑偏/)
+  assert.equal(novelRes.novelBlueprintTask.rawOutput, novelRefusal)
+})
+
+test('剧情罗盘失败告警 UI：展示模型原话摘要、支持展开全文并一键复制原始返回（#1897）', async t => {
+  const { JSDOM } = await import('jsdom')
+  const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://tavern.test/' })
+  const restore = []
+  const install = (name, value) => { restore.push([name, globalThis[name]]); globalThis[name] = value }
+  install('window', dom.window)
+  install('document', dom.window.document)
+  const copiedTexts = []
+  const mockNavigator = {
+    clipboard: {
+      writeText: async text => { copiedTexts.push(text) }
+    }
+  }
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true
+  t.after(() => {
+    for (const [name, value] of restore.reverse()) globalThis[name] = value
+    delete globalThis.IS_REACT_ACT_ENVIRONMENT
+    dom.window.close()
+  })
+
+  const React = (await import('react')).default
+  const { act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
+  const source = await readFile(new URL('../tavern-plugin/packages/dsh-tavern-plot-compass/client.js', import.meta.url), 'utf8')
+
+  let def = null
+  vm.runInContext(source, vm.createContext({
+    window: { __ModuleLoader__: { load: v => { def = v } } },
+    document: dom.window.document,
+    navigator: mockNavigator,
+    setTimeout,
+    clearTimeout,
+    console
+  }), { filename: 'dsh-tavern-plot-compass/client.js' })
+  const mod = def.factory(spec => {
+    if (spec === 'react') return React
+    throw new Error('意外依赖：' + spec)
+  })
+
+  const fullRefusal = '这个规划我没法做。' + '请将角色设定调整为成年人后再重试，我可以立即输出短期/中期/长期共 12 条路线。'.repeat(12) + '【结尾标记-787】'
+  const failedTask = {
+    status: 'failed',
+    scope: 'all',
+    failureKind: 'text_without_tool',
+    error: '模型未按格式提交（疑似拒答或跑偏）\n模型原话摘要：' + fullRefusal.slice(0, 180) + '…',
+    rawOutput: fullRefusal,
+    rawOutputKind: 'text',
+    updatedAt: 500
+  }
+
+  const watchers = new Set()
+  const statePayload = {
+    enabled: true,
+    modelSelection: 'background',
+    idleTimeoutSec: 300,
+    latestAssistantTurn: 3,
+    plotCompassTask: { status: 'running', scope: 'all', error: '', updatedAt: 400 },
+    debugLogs: [],
+    novelBlueprintTask: { status: 'idle', blueprintId: '', title: '', progressText: '', error: '', updatedAt: 0 },
+    plotCompass: emptyPlotCompass()
+  }
+  const emitState = () => { for (const cb of [...watchers]) cb(structuredClone(statePayload)) }
+  const ui = {
+    openPanel: () => true,
+    watchState(_gid, name, cb) {
+      if (name === 'compass') watchers.add(cb)
+      return () => watchers.delete(cb)
+    },
+    async callHost(name) {
+      if (name === 'plot-compass:state') return structuredClone(statePayload)
+      return { ok: true }
+    }
+  }
+
+  // 1) 面板关闭时的浮动告警也展示原话摘要与「复制原始返回」按钮
+  const toolHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(toolHost)
+  const toolRoot = createRoot(toolHost)
+  await act(async () => { toolRoot.render(React.createElement(mod.PlotCompassComposerTool, { ui, sessionId: 'g-refusal-ui', busy: false })) })
+
+  statePayload.plotCompassTask = structuredClone(failedTask)
+  await act(async () => { emitState() })
+
+  const floatingAlert = dom.window.document.querySelector('.pc-floating-alert[role="alert"]')
+  assert.ok(floatingAlert, '应弹出浮动失败告警')
+  assert.match(floatingAlert.querySelector('.pc-floating-alert-msg')?.textContent || '', /疑似拒答或跑偏/)
+  assert.doesNotMatch(floatingAlert.querySelector('.pc-floating-alert-msg')?.textContent || '', /模型原话摘要：/, '已有独立原话块时主文案不应重复显示原话摘要')
+  const floatRawBody = floatingAlert.querySelector('.pc-alert-raw-body')
+  assert.ok(floatRawBody, '浮动告警应展示模型原始返回摘要块')
+  assert.match(floatRawBody.textContent, /这个规划我没法做/)
+  const floatCopyBtn = [...floatingAlert.querySelectorAll('.pc-alert-raw-btn')].find(b => b.textContent === '复制原始返回')
+  assert.ok(floatCopyBtn, '浮动告警摘要旁应有「复制原始返回」按钮')
+  await act(async () => { floatCopyBtn.click() })
+  assert.equal(copiedTexts.at(-1), fullRefusal, '点击复制应写入完整未截断的模型原始返回')
+
+  // 2) 面板打开时，顶栏告警支持展开全文与一键复制原始返回
+  const panelHost = dom.window.document.createElement('div')
+  dom.window.document.body.appendChild(panelHost)
+  const panelRoot = createRoot(panelHost)
+  await act(async () => { panelRoot.render(React.createElement(mod.PlotCompassPanel, { ui, gameId: 'g-refusal-ui', visible: true })) })
+
+  const panelAlert = panelHost.querySelector('.pc-wb-top .pc-alert.is-error[role="alert"]')
+  assert.ok(panelAlert, '面板顶栏应显示失败告警')
+  assert.match(panelAlert.querySelector('.pc-alert-msg')?.textContent || '', /疑似拒答或跑偏/)
+  assert.doesNotMatch(panelAlert.querySelector('.pc-alert-msg')?.textContent || '', /模型原话摘要：/)
+  const panelRawBody = panelAlert.querySelector('.pc-alert-raw-body')
+  assert.ok(panelRawBody)
+  assert.match(panelRawBody.textContent, /这个规划我没法做/)
+  assert.doesNotMatch(panelRawBody.textContent, /【结尾标记-787】/, '默认应先显示截断摘要')
+
+  const expandBtn = [...panelAlert.querySelectorAll('.pc-alert-raw-btn')].find(b => b.textContent === '展开全文')
+  assert.ok(expandBtn, '超长原始返回应提供「展开全文」按钮')
+  await act(async () => { expandBtn.click() })
+  assert.match(panelAlert.querySelector('.pc-alert-raw-body')?.textContent || '', /【结尾标记-787】/, '展开后应看到完整原始返回')
+
+  const panelCopyBtn = [...panelAlert.querySelectorAll('.pc-alert-raw-btn')].find(b => b.textContent === '复制原始返回')
+  assert.ok(panelCopyBtn, '面板摘要旁应提供「复制原始返回」按钮')
+  await act(async () => { panelCopyBtn.click() })
+  assert.equal(copiedTexts.at(-1), fullRefusal, '面板点击「复制原始返回」应复制完整原始返回')
+  assert.match(panelHost.querySelector('.pc-toast')?.textContent || '', /已复制模型原始返回/)
+
+  await act(async () => {
+    panelRoot.unmount()
+    toolRoot.unmount()
+  })
+})

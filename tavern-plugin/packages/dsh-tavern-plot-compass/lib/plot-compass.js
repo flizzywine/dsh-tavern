@@ -561,11 +561,18 @@ export function buildPlotCompassChatSubmitTool(maxRoutes = PLOT_COMPASS_DEFAULT_
 export const PLOT_COMPASS_CHAT_SUBMIT_TOOL = buildPlotCompassChatSubmitTool(PLOT_COMPASS_DEFAULT_MAX_ROUTES)
 
 export function parsePlotCompassSubmission(rawArgs, { scope = 'all', card, chat, playerName, maxRoutes = PLOT_COMPASS_DEFAULT_MAX_ROUTES } = {}) {
-  const payload = parseJsonLenient(rawArgs)
+  const isEmptyInput = rawArgs === undefined || rawArgs === null || (typeof rawArgs === 'string' && !rawArgs.trim())
+  const parsedValue = isEmptyInput ? {} : parseJsonValueLenient(rawArgs, { objectOnly: false })
+  if (!isEmptyInput && !object(parsedValue)) {
+    throw new Error(`${PLOT_COMPASS_SUBMIT_TOOL_NAME} 字段校验失败：工具参数不是有效 JSON 对象`)
+  }
+  const payload = object(parsedValue) || {}
   const opts = { card, chat, playerName }
   const limit = normalizePlotCompassMaxRoutes(maxRoutes) ?? PLOT_COMPASS_DEFAULT_MAX_ROUTES
   const minRequired = Math.min(2, limit)
-  const requestedTarget = PLOT_COMPASS_SCOPES.includes(payload.targetScope) ? payload.targetScope : ''
+  const rawTargetScope = payload.targetScope
+  const hasTargetScope = rawTargetScope !== undefined && rawTargetScope !== null && str(rawTargetScope).trim() !== ''
+  const requestedTarget = PLOT_COMPASS_SCOPES.includes(rawTargetScope) ? rawTargetScope : ''
   const effectiveScope = scope === 'chat' ? (requestedTarget || 'all') : (PLOT_COMPASS_SCOPES.includes(scope) ? scope : 'all')
 
   const norm = (arr, fn) => (Array.isArray(arr) ? arr : []).map((item, i) => fn(item, i, opts)).filter(Boolean).slice(0, limit)
@@ -573,12 +580,35 @@ export function parsePlotCompassSubmission(rawArgs, { scope = 'all', card, chat,
   const midTerm = norm(payload.midTerm, normalizeMidRoute)
   const longTerm = norm(payload.longTerm, normalizeLongRoute)
 
-  for (const [key, list, desc] of [
-    ['shortTerm', shortTerm, '今期规划（shortTerm）至少需要提供 ' + minRequired + ' 条不同方向的路线'],
-    ['midTerm', midTerm, '中期规划（midTerm）至少需要提供 ' + minRequired + ' 条不同方向的篇章路线'],
-    ['longTerm', longTerm, '长期规划（longTerm）至少需要提供 ' + minRequired + ' 条不同方向的终局蓝图']
+  const issues = []
+  if (scope === 'chat' && hasTargetScope && !requestedTarget) {
+    issues.push(`targetScope 无效（收到 "${str(rawTargetScope).trim().slice(0, 32)}"，应为 shortTerm / midTerm / longTerm / all）`)
+  }
+  const missingScopes = []
+  for (const [key, list, label] of [
+    ['shortTerm', shortTerm, '今期规划（shortTerm）'],
+    ['midTerm', midTerm, '中期规划（midTerm）'],
+    ['longTerm', longTerm, '长期规划（longTerm）']
   ]) {
-    if ((effectiveScope === 'all' || effectiveScope === key) && list.length < minRequired) throw new Error(desc)
+    if ((effectiveScope === 'all' || effectiveScope === key) && list.length < minRequired) {
+      const rawField = payload[key]
+      if (rawField === undefined || rawField === null) {
+        missingScopes.push(`${label}缺少 ${key} 字段`)
+      } else if (!Array.isArray(rawField)) {
+        missingScopes.push(`${label}的 ${key} 字段应为数组`)
+      } else if (rawField.length === 0) {
+        missingScopes.push(`${label}的 ${key} 路线为空（至少需要 ${minRequired} 条）`)
+      } else {
+        missingScopes.push(`${label}的 ${key} 有效路线不足（当前 ${list.length} 条，至少需要 ${minRequired} 条，请检查路线必填字段）`)
+      }
+    }
+  }
+  if (missingScopes.length > 0 && scope === 'chat' && !hasTargetScope) {
+    issues.push('缺少 targetScope 字段（未指定时默认按 all 校验全部层级）')
+  }
+  issues.push(...missingScopes)
+  if (issues.length > 0) {
+    throw new Error(`${PLOT_COMPASS_SUBMIT_TOOL_NAME} 字段校验失败：${issues.join('；')}`)
   }
 
   return {

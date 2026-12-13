@@ -387,7 +387,11 @@ export function buildNovelAnalyzePrompt({ title, chunks = [], totalChunks = 0, s
 }
 
 export function parseNovelBlueprintSubmission(rawArgs, { startIndex = 0, minChunkOrder = 0, maxChunkOrder = 0 } = {}) {
+  const isEmptyInput = rawArgs === undefined || rawArgs === null || (typeof rawArgs === 'string' && !rawArgs.trim())
   const payload = parseJsonLenient(rawArgs)
+  if (!isEmptyInput && !object(rawArgs) && Object.keys(payload).length === 0 && !/^\s*\{\s*\}\s*$/.test(str(rawArgs))) {
+    throw new Error(`${NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME} 字段校验失败：工具参数不是有效 JSON 对象`)
+  }
   const minOrder = clampInt(minChunkOrder)
   const maxOrder = Math.max(minOrder, clampInt(maxChunkOrder, { fallback: minOrder }))
   const units = []
@@ -403,7 +407,15 @@ export function parseNovelBlueprintSubmission(rawArgs, { startIndex = 0, minChun
     units.push({ ...norm, index: idx, id: `unit-${idx + 1}`, chunkStart, chunkEnd })
   }
 
-  if (units.length === 0) throw new Error('拆书结果至少需要包含 1 个有效戏剧单元')
+  if (units.length === 0) {
+    if (payload.units === undefined || payload.units === null) {
+      throw new Error(`${NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME} 字段校验失败：缺少 units 字段（至少需要 1 个有效戏剧单元）`)
+    }
+    if (!Array.isArray(payload.units)) {
+      throw new Error(`${NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME} 字段校验失败：units 字段应为数组`)
+    }
+    throw new Error(`${NOVEL_BLUEPRINT_SUBMIT_TOOL_NAME} 字段校验失败：units 中没有有效戏剧单元（至少需要 1 个含 dramaticCore 的单元）`)
+  }
   return {
     dna: normalizeBlueprintDna(payload.dna),
     units,
