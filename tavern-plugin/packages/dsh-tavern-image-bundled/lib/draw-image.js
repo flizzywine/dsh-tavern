@@ -1,10 +1,8 @@
-import { drawImageTool, drawImageToolFor } from './draw-image-tool.js'
+import { drawImageToolFor } from './draw-image-tool.js'
 import { drawComposition, usesDrawComposition } from './draw-strategy.js'
 import { normalizePlannedImageLayout } from './job-limits.js'
 import { stripImagePlacement } from './planner.js'
 
-const spec = drawImageTool.parameters.properties
-const member = spec.characters.items.properties
 const label = value => String(value ?? '').trim().toLowerCase()
 const stranger = who => /^路人[：:]\s*(.+)$/u.exec(who)?.[1]?.trim()
 const names = p => [p.name, p.id, ...String(p.match || '').split(/[,，、]/)].filter(Boolean).map(label)
@@ -12,21 +10,28 @@ const cjk = /[\u3040-\u30ff\u3400-\u9fff]/u
 // A picture's title is a short name for the moment (the gallery and 回想 show it), not its scene description.
 const TITLE_MAX = 24
 
-function fields(value, allowed, where) {
+function readFields(value, { properties: allowed, required }, where) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error(where + '必须是对象')
-  for (const key of Object.keys(value)) {
+  const result = {}
+  for (const [key, field] of Object.entries(value)) {
     if (!Object.hasOwn(allowed, key)) throw Error(where + '没有 ' + key + ' 字段。可用字段：' + Object.keys(allowed).join('、'))
     const rule = allowed[key]
-    if (rule.type === 'string' && (typeof value[key] !== 'string' || !value[key].trim())) throw Error(key + ' 需要填写文字')
-    if (rule.type === 'boolean' && typeof value[key] !== 'boolean') throw Error(key + ' 必须是布尔值')
-    if (rule.enum && !rule.enum.includes(value[key])) throw Error(key + ' 可用值：' + rule.enum.join('、'))
+    if (rule.type === 'string' && (typeof field !== 'string' || !field.trim())) {
+      // Omitted optional strings often arrive as blanks. Avoid a full model retry.
+      if (typeof field === 'string' && !required.includes(key)) continue
+      throw Error(key + ' 需要填写文字')
+    }
+    if (rule.type === 'boolean' && typeof field !== 'boolean') throw Error(key + ' 必须是布尔值')
+    if (rule.enum && !rule.enum.includes(field)) throw Error(key + ' 可用值：' + rule.enum.join('、'))
+    result[key] = field
   }
+  return result
 }
 
 export function readDrawImage(raw, paragraphs, definitions, { agentLayout = false, plannerStrategy } = {}) {
   const input = typeof raw === 'string' ? JSON.parse(raw) : raw
-  fields(input, drawImageToolFor({ agentLayout, plannerStrategy }).parameters.properties, '顶层')
-  const { imageLayout: rawLayout, ...call } = input
+  const schema = drawImageToolFor({ agentLayout, plannerStrategy }).parameters
+  const { imageLayout: rawLayout, ...call } = readFields(input, schema, '顶层')
   const imageLayout = agentLayout && normalizePlannedImageLayout(rawLayout)
   const paragraph = paragraphs.find(p => p.para === call.after)
   if (!Number.isInteger(call.after) || !paragraph) throw Error('after 应是 1 到 ' + paragraphs.length + ' 的正文段号')
@@ -36,16 +41,16 @@ export function readDrawImage(raw, paragraphs, definitions, { agentLayout = fals
   if (!call.title) throw Error('title 需要填写：一个简短的画面名，如「递过去的伞」')
   if ([...call.title].length > TITLE_MAX) throw Error('title 是一个简短的画面名（' + TITLE_MAX + ' 字以内），场景写在 scene：' + call.title)
   const cast = call.characters === undefined ? [] : call.characters
-  if (!Array.isArray(cast) || cast.length > spec.characters.maxItems) throw Error('characters 必须是数组，最多 6 人')
+  if (!Array.isArray(cast) || cast.length > schema.properties.characters.maxItems) throw Error('characters 必须是数组，最多 6 人')
   for (const key of ['composition', 'interaction']) {
     if (call[key]) call[key] = stripImagePlacement(call[key])
   }
   if (call.interaction && cast.length < 2) throw Error('interaction 需要至少两名入镜人物。单人动作写入 action，与环境的关系写入 scene。')
   const available = (definitions.characters || []).filter(p => p.enabled !== false)
   const used = new Set()
-  const people = cast.map((memberInput, i) => {
-    fields(memberInput, member, '第 ' + (i + 1) + ' 人')
-    const c = { ...memberInput, action: stripImagePlacement(memberInput.action) }
+  if (call.characters) call.characters = cast.map((person, i) => readFields(person, schema.properties.characters.items, '第 ' + (i + 1) + ' 人'))
+  const people = (call.characters || []).map(person => {
+    const c = { ...person, action: stripImagePlacement(person.action) }
     for (const key of ['appearance', 'outfit']) {
       if (c[key]) c[key] = stripImagePlacement(c[key])
     }

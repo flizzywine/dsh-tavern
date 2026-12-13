@@ -12,7 +12,7 @@ import { STRUCTURED_PROMPT_TEMPLATE } from '../../tavern-plugin/packages/dsh-tav
 import { matchPromptEntries, normalizePromptEntries } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/prompt-entries.js'
 import { listTemplateModules, materializeTemplateModules } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/template-modules.js'
 import { browserReactScript } from '../fixtures/browser-react.mjs'
-import { drawStrategyOptions } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
+import { drawStrategyOptions, legacyDrawStrategyLabels } from '../../tavern-plugin/packages/dsh-tavern-image-bundled/lib/draw-strategy.js'
 
 const executablePath = [process.env.DSH_BROWSER_EXECUTABLE, 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(path => path && existsSync(path)) || chromium.executablePath()
 const screenshotPath = join(tmpdir(), 'dsh-tavern-pr421-image-settings.png')
@@ -63,6 +63,9 @@ const state = {
   outfits: [{ id: 'shared-a', name: '通用外套', body: 'coat', enabled: true }],
   worldbookFormat: 'tags', worldbookBooks: clone(worldbooks.tags), tasks: [], workflows: [{ id: 'workflow-a', label: 'Reference workflow', file: 'workflow-a.json', enabled: true, current: true, referenceCapacity: 1, summary: { nodeCount: 5 } }], imageProviders: [{ id: 'openai', label: 'OpenAI 兼容' }, { id: 'custom', label: '自定义 API' }],
 }
+const [legacyId, legacyName] = Object.entries(legacyDrawStrategyLabels)[0]
+state.config.plannerStrategy = legacyId
+state.config.legacyPlannerStrategyLabel = legacyName
 const preservedWorldbooks = clone(worldbooks)
 const preservedPromptPresets = clone(state.config.promptPresets)
 const preservedCharacterEntry = clone(state.definitions.characters[0])
@@ -370,9 +373,14 @@ try {
   const timing = settings.getByRole('group', { name: '配图时机' })
   const strategy = settings.getByLabel('提示词生成方案', { exact: true })
   assert.equal(state.config.plannerStrategies, undefined, 'exercise the older state response')
-  assert.deepEqual(await strategy.locator('option').allTextContents(), drawStrategyOptions.map(item => item.label))
-  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), strategy.selectOption('verified')])
-  assert.equal(state.config.plannerStrategy, 'verified')
+  assert.equal(await strategy.inputValue(), legacyId)
+  assert.equal(await strategy.locator('option:checked').textContent(), legacyName)
+  assert.deepEqual(await strategy.locator('option:not([hidden])').allTextContents(), drawStrategyOptions.map(item => item.label))
+  const selectedStrategy = drawStrategyOptions[0].id
+  await Promise.all([page.waitForResponse(response => response.url().endsWith('/config')), strategy.selectOption(selectedStrategy)])
+  assert.equal(state.config.plannerStrategy, selectedStrategy)
+  await strategy.locator('option[hidden]').waitFor({ state: 'detached' })
+  assert.equal(await strategy.locator('option').count(), 3)
   const power = settings.getByRole('switch', { name: '生图插件总开关' })
   const startTrial = settings.getByRole('button', { name: '开始试用', exact: true })
   assert.equal(await startTrial.evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(173, 93, 69)')

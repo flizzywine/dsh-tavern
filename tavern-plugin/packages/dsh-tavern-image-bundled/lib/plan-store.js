@@ -1,5 +1,3 @@
-import { normalizeDrawStrategy } from './draw-strategy.js'
-
 // All messages stay addressable for the current session. Only the most recent
 // 80 non-empty plans are restored on restart, in the original insertion order.
 const SAVED_PLANS = 80
@@ -47,7 +45,8 @@ export function createPlanStore({ initial, persist, logger }) {
       if (cached.plannerSystemKey !== settings.plannerSystemKey || (cached.templateKey ?? '') !== settings.templateKey) return null
       if ((cached.agentLayoutKey ?? '') !== (settings.agentLayoutKey ?? '') || Boolean(cached.agentLayout) !== Boolean(settings.agentLayout)) return null
       if ((cached.storyResolution ?? '') !== (settings.storyResolution ?? '')) return null
-      if (normalizeDrawStrategy(cached.plannerStrategy) !== settings.plannerStrategy) return null
+      // Plans saved before strategy selection used the original balanced layout.
+      if ((cached.plannerStrategy ?? 'state') !== settings.plannerStrategy) return null
       if ((cached.generationMode ?? 'text') !== settings.generationMode || (cached.promptMode && cached.promptMode !== settings.promptMode)) return null
       return cached.plans.every(plan => Boolean(plan.drawing) === toolPlanning) ? cached.plans : null
     },

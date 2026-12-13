@@ -1,3 +1,5 @@
+import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
+
 export const drawStrategies = Object.freeze({
   state: '按段追踪人物位置、视角、动作对象和穿着的变化，在要求的瞬间定格这一段的状态。',
   director: '根据正文和本次要求，选一个能看清事件的瞬间。用视线、姿态和环境留下的痕迹表现已经发生的事。保持人物、穿着、道具数量和动作时点，沿用指定画风。',
@@ -13,8 +15,20 @@ export const drawStrategies = Object.freeze({
 
 export { drawStrategyOptions } from './draw-strategy-options.js'
 
+// Older installations may still be using a saved strategy. Allow them to
+// display its current name without listing it as a choice for new plans.
+export const legacyDrawStrategyLabels = Object.freeze({
+  state: '均衡 · 全文状态追踪',
+  adaptive: '自适应 · 按渠道与人数选写法',
+  binding: '人物 · 绑定角色与道具',
+  motion: '动作 · 定格关键瞬间',
+  staging: '空间 · 构图与遮挡',
+  verified: '精校 · 双轮分镜复核',
+  direct: '极速 · 正文直接定格',
+})
+
 export function normalizeDrawStrategy(strategy) {
-  return Object.hasOwn(drawStrategies, strategy) ? strategy : 'state'
+  return Object.hasOwn(drawStrategies, strategy) ? strategy : DEFAULT_DRAW_STRATEGY
 }
 
 const formatInstructions = {

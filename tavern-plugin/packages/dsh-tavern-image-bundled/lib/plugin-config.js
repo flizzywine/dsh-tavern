@@ -10,6 +10,7 @@ import { activeChannel, channelConfigPatch, migrateLegacyImageConfig } from './i
 import { effectiveImageProvider } from './image-provider-capabilities.js'
 import { normalizePromptEntries } from './prompt-entries.js'
 import { drawStrategies } from './draw-strategy.js'
+import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { plannerTemperatureOf } from './planner-options.js'
 import { normalizeReferenceImage } from './reference-images.js'
 import { serialQueue } from './card-app/storage.js'
@@ -44,7 +45,7 @@ export const DEFAULTS = {
   imageStoryResolution: '', negativePromptEnabled: true, storyImageTargetOverride: false, imageEnabled: false,
   plannerEnabled: true, wardrobeHints: false, plannerProvider: '', plannerModel: '',
   visionProvider: '', plannerEffort: '', visionEffort: '', visionModel: '',
-  plannerCount: 3, plannerTemperature: 1, plannerStrategy: 'state',
+  plannerCount: 3, plannerTemperature: 1, plannerStrategy: DEFAULT_DRAW_STRATEGY,
   storyImageAgentEnabled: false, storyImageInBackground: false, plannerExtra: '', plannerEntries: [],
   artistPosition: 'prefix', weightMode: 'auto', negativeMode: 'plugin', overrideSteps: false, injectWeight: 1.1,
   traitMode: 'auto', queryThrottleMs: 400, cacheDir: 'cache', maxImageBytes: 32 * 1024 * 1024,

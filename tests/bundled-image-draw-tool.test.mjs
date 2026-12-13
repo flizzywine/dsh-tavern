@@ -78,6 +78,10 @@ test('工具入口校验人物、段号，并在同人内保留部分重合的�
   const read = input => readDrawImage({ title: '屋外', scene: 'outdoors', after: 1, ...input }, paragraphs, { characters: [] })
   assert.throws(() => read({ after: 2 }), /段号/)
   assert.throws(() => read({ characters: [{ who: 'unknown', action: 'wave' }] }), /路人/)
+  const person = { who: '路人：blue eyes', action: 'waves' }
+  assert.deepEqual(read({ shot: '', characters: [{ ...person, target: '  ' }] }), read({ characters: [person] }))
+  assert.throws(() => read({ characters: [{ ...person, action: '' }] }), /action/)
+  assert.throws(() => read({ characters: [{ ...person, target: 'unknown' }] }), /target/)
   assert.equal(read({ characters: [{ who: '路人：blue eyes', action: 'waves' }] }).people[0].extra, 'blue eyes')
   assert.equal(exactTags(['robe, white robe, (ROBE:1.2), <lora:Ink:0.6>, <lora:ink:1>']), 'robe, white robe, <lora:Ink:0.6>')
 })
@@ -140,7 +144,7 @@ test('自适应试写按自定义渠道的协议绑定人物、动作对象和�
 test('导演试写在共享动作里只描述一次道具，角色分栏保留各自动作，切换方案恢复原工具', async t => {
   const requests = []
   const drawing = { after: 1, title: '递杯', scene: '雨天的咖啡馆', shot: 'upper-body', characters: [
-    { who: '顾客', appearance: '穿白毛衣的女子', position: 'left' },
+    { who: '顾客', appearance: '穿白毛衣的女子', position: 'left', action: '', target: '' },
     { who: '店员', appearance: '系蓝围裙的男子', position: 'right', target: '顾客', action: '递出黄杯' },
   ] }
   const runtime = await (await imagePluginFixture(t, {
@@ -294,7 +298,7 @@ test('原版方案在试写和正文配图中使用原文和 XML，首张仍能�
     } },
   })
   const runtime = await fixture.start()
-  assert.equal((await runtime.request('state')).body.config.plannerStrategy, 'state')
+  assert.equal((await runtime.request('state')).body.config.plannerStrategy, 'director')
   assert.equal((await runtime.request('config', { plannerStrategy: 'original' })).status, 200)
   assert.equal((await fixture.read('config.json')).plannerStrategy, 'original')
   const trial = await runtime.request('prompt-plan', { text })
@@ -534,8 +538,9 @@ test('双轮复核通过试写接入，段位改动时保留初稿', async t => 
     } },
   })).start()
   const state = (await runtime.request('state')).body
-  assert.deepEqual(state.config.plannerStrategies.map(item => item.id),
-    ['state', 'director', 'adaptive', 'binding', 'motion', 'staging', 'candidates', 'verified', 'direct', 'original'])
+  assert.deepEqual(state.config.plannerStrategies.map(item => item.id), ['original', 'director', 'candidates'])
+  assert.equal(state.config.plannerStrategy, 'verified')
+  assert.match(state.config.legacyPlannerStrategyLabel, /双轮分镜复核/)
   const review = await runtime.request('prompt-plan', { text })
   assert.equal(review.status, 200, JSON.stringify(review.body))
   assert.match(review.body.plans[0].prompts, /blue lamp on the platform/)
@@ -610,12 +615,16 @@ test('工作台试写区分相同标签模式下的 SD 和 NovelAI，重复试�
     return res.body
   }
   const sd = await trial('sd')
-  assert.match(sd.plans[0].characters[0].prompt, /toward subject 2/)
+  assert.match(sd.plans[0].characters[0].prompt, /blue hair.*left.*holding hands.*toward the person on the right/)
   const nai = await trial('nai')
   assert.equal(nai.cached, false)
   assert.match(nai.plans[0].characters[0].prompt, /source#holding hands/)
   assert.equal((await trial('nai')).cached, true)
   assert.equal(plannerCalls, 2)
+  await runtime.request('config', { plannerStrategy: 'state' })
+  const previous = await trial('sd')
+  assert.equal(previous.cached, false)
+  assert.match(previous.plans[0].characters[0].prompt, /toward subject 2/)
 })
 
 test('递伞保留动作对象，伞柄的英文不触发牵手标记', async () => {

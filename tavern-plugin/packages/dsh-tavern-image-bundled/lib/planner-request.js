@@ -1,4 +1,5 @@
 import { drawStrategyPrompt, normalizeDrawStrategy } from './draw-strategy.js'
+import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { readDrawImage } from './draw-image.js'
 import { createStoryImageAssets, readStoryDrawing } from './story-image-assets.js'
 import { selectPromptMaterials } from './prompt-materials.js'
@@ -52,7 +53,7 @@ export function createPlannerRequestBuilder({
     const plannerMode = resolvePromptMode(plannerConfig, plannerBackend)
     const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
     const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
-    const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? 'state' : configuredStrategy
+    const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? DEFAULT_DRAW_STRATEGY : configuredStrategy
     const originalPlanner = imageGeneration && plannerStrategy === 'original'
     const want = imageGeneration ? normalizePlannerImageCount(Number(count) || cfg.plannerCount) : 0
     const numbered = Array.isArray(paragraphs) ? paragraphs : trial

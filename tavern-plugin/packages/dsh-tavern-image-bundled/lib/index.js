@@ -27,7 +27,7 @@ import { createJobStore, jobSource } from './job-store.js'
  *   POST /plugins/dsh-tavern-image/jobs              建作业（浏览器渲染器用）
  *   GET  /plugins/dsh-tavern-image/jobs?id=&image=1  查作业 / 取图
  */
-import { drawStrategyOptions, normalizeDrawStrategy } from './draw-strategy.js'
+import { drawStrategyOptions, legacyDrawStrategyLabels, normalizeDrawStrategy } from './draw-strategy.js'
 import { resolveTemplateScenario } from './prompt-scenarios.js'
 import { listTemplateModules, materializeTemplateModulesAsync, applyModuleParameters } from './template-modules.js'
 import { fillPromptInputs, bindPromptConfig, selectPromptMaterials } from './prompt-materials.js'
@@ -1607,6 +1607,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
     }
 
     async function consoleState({ panel = false } = {}) {
+      const plannerStrategy = normalizeDrawStrategy(config.plannerStrategy)
       const promptWorkflow = styleWorkflow()
       const promptConfig = promptConfigForTarget(config, promptWorkflow)
       const promptPreset = effectivePromptPreset(promptConfig)
@@ -1693,7 +1694,8 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
             visionDiag: safeGlobal(() => globalThis.__rphubLastVision ?? null, null),
           }),
           plannerModel: config.plannerModel ?? '', plannerCount: config.plannerCount ?? 3,
-          plannerStrategy: normalizeDrawStrategy(config.plannerStrategy), plannerStrategies: drawStrategyOptions,
+          plannerStrategy, plannerStrategies: drawStrategyOptions,
+          legacyPlannerStrategyLabel: legacyDrawStrategyLabels[plannerStrategy],
           plannerTemperature: config.plannerTemperature ?? 1, plannerExtra: config.plannerExtra ?? '',
           plannerEntries: Array.isArray(config.plannerEntries) ? config.plannerEntries : [],
           plannerEffective: {

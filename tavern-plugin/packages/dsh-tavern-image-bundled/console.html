@@ -293,7 +293,7 @@
       </div>
       <div class="setting">
         <div class="label"><label class="name" for="cfgPlannerStrategy">提示词生成方案</label></div>
-        <div class="control"><select id="cfgPlannerStrategy"><option value="state">均衡 · 全文状态追踪</option></select></div>
+        <div class="control"><select id="cfgPlannerStrategy"><option value="director">导演 · 构图与互动</option></select></div>
       </div>
       <div class="setting">
         <div class="label"><div class="name">一轮配几张</div><div class="why">规划会按这个数字产出；本地出图慢，建议 2-3</div></div>
@@ -573,7 +573,7 @@ const CONFIG_FIELDS = [
   ['#cfgPlannerProvider', 'plannerProvider', 'trim', ''],
   ['#cfgPlannerModel', 'plannerModel', 'trim', ''],
   ['#cfgPlannerCount', 'plannerCount', 'num', 3],
-  ['#cfgPlannerStrategy', 'plannerStrategy', 'str', 'state'],
+  ['#cfgPlannerStrategy', 'plannerStrategy', 'str', 'director'],
   ['#cfgPlannerTemp', 'plannerTemperature', 'raw', 1],
   ['#cfgPlannerExtra', 'plannerExtra', 'str', ''],
   ['#cfgImageSize', 'imageSize', 'str', '竖图'],
@@ -599,7 +599,13 @@ function renderSecretInput(hasSaved, draft, inputSel, hintSel, clearSel, noun) {
 function renderSettings() {
   const cfg = state.config
   if (cfg.plannerStrategies?.length) {
-    $('#cfgPlannerStrategy').replaceChildren(...cfg.plannerStrategies.map(({ id, label }) => new Option(label, id)))
+    const choices = cfg.plannerStrategies.map(({ id, label }) => new Option(label, id))
+    if (cfg.legacyPlannerStrategyLabel) {
+      const current = new Option(cfg.legacyPlannerStrategyLabel, cfg.plannerStrategy)
+      current.hidden = current.disabled = true
+      choices.push(current)
+    }
+    $('#cfgPlannerStrategy').replaceChildren(...choices)
   }
   for (const [sel, key, kind, def] of CONFIG_FIELDS) {
     const node = $(sel)

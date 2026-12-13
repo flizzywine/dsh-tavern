@@ -812,16 +812,19 @@
       }
 
       function strategyField() {
-        const choices = drawStrategyOptions
+        const current = config.plannerStrategy || DEFAULT_DRAW_STRATEGY
+        const legacy = !drawStrategyOptions.some(item => item.id === current)
+        const currentLabel = config.legacyPlannerStrategyLabel || config.plannerStrategies?.find(item => item.id === current)?.label || current
         return h('label', { className: 'dti-overview-row' },
           h('span', { className: 'dti-overview-label' }, (globalThis.__dshTavernT?.("imageSettings.b89bcfae") ?? "提示词生成方案")), h('select', {
           className: 'dti-control dti-strategy-select', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.b89bcfae") ?? "提示词生成方案"),
-          value: config.plannerStrategy || 'state', onChange: async event => {
+          value: current, onChange: async event => {
             const plannerStrategy = event.target.value
             const result = await save({ plannerStrategy })
             if (result && result.state?.config?.plannerStrategy !== plannerStrategy) setNote((globalThis.__dshTavernT?.("imageSettings.fc155efd") ?? "方案未保存，请重启 DSH 后再试"))
           },
-        }, ...choices.map(choice => h('option', { key: choice.id, value: choice.id }, globalThis.__dshTavernI18n?.translateText?.(choice.label) ?? choice.label))))
+        }, legacy && h('option', { value: current, hidden: true, disabled: true }, currentLabel),
+        ...drawStrategyOptions.map(choice => h('option', { key: choice.id, value: choice.id }, globalThis.__dshTavernI18n?.translateText?.(choice.label) ?? choice.label))))
       }
 
       function generationSettings() {
