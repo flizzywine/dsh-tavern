@@ -66,6 +66,22 @@ function resolveEmbeddedEntryUids(entries) {
   return assigned
 }
 
+// Reserve the same fallback UIDs that readers see, without rewriting legacy card IDs.
+function embeddedUidAllocator(entries) {
+  const reserved = new Set(resolveEmbeddedEntryUids(entries))
+  let next = 0
+  for (const uid of reserved) next = Math.max(next, uid + 1)
+  return function allocate(requested) {
+    if (!Number.isSafeInteger(next)) next = 0
+    while (reserved.has(next)) next++
+    const id = requested === undefined ? next : requested
+    if (!Number.isSafeInteger(id) || id < 0 || reserved.has(id)) throw new Error('世界书条目编号无效或重复')
+    reserved.add(id)
+    next = Math.max(next, id + 1)
+    return id
+  }
+}
+
 function booleanOrNull(value) {
   return typeof value === 'boolean' ? value : null
 }
@@ -500,6 +516,7 @@ export function updateWorldBookDocument(document, request = {}) {
   }
   const bookChannel = worldBookDefaultChannel(book)
   let operations = Array.isArray(request.operations) ? request.operations : (request.operations ? [request.operations] : [])
+  let allocateEmbeddedUid
   if (identified.format !== 'sillytavern-worldbook') {
     const priority = { update: 0, delete: 1, add: 2 }
     operations = operations.slice().sort(function (left, right) {
@@ -527,8 +544,9 @@ export function updateWorldBookDocument(document, request = {}) {
       if (op === 'update') { book.entries[key] = assignKnownPatch(clone(object(book.entries[key]) || {}), object(operation.patch) || {}, identified.format, bookChannel); continue }
     } else {
       if (op === 'add') {
-        const id = operation.uid === undefined ? nextId(book.entries, 'id') : operation.uid
-        if (!Number.isSafeInteger(id) || id < 0 || book.entries.some(entry => Number(entry.id) === id)) throw new Error('世界书条目编号无效或重复')
+        // All deletes have run by the time we reach the first add.
+        allocateEmbeddedUid ??= embeddedUidAllocator(book.entries)
+        const id = allocateEmbeddedUid(operation.uid)
         const entry = assignKnownPatch({ id, keys: [], secondary_keys: [], comment: '', content: '', enabled: true, constant: false, selective: false, insertion_order: 100, position: 'after_char', extensions: {} }, object(operation.entry) || {}, identified.format, bookChannel)
         book.entries.push(entry)
         continue

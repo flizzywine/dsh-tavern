@@ -6,7 +6,8 @@ import path from 'node:path'
 import {
   exportCharacterBook,
   exportSillyTavernWorldBook,
-  inspectWorldBookDocument
+  inspectWorldBookDocument,
+  updateWorldBookDocument
 } from '../tavern-plugin/lib/domain/worldbook-resource.js'
 import { mergeWorldBooks } from '../tavern-plugin/lib/domain/worldbook-merge.js'
 import { buildWorldBookPromptLayout } from '../tavern-plugin/lib/domain/worldbook-prompt-layout.js'
@@ -64,6 +65,26 @@ test('Issue #1925: missing id colliding with later explicit id does not overwrit
   assert.equal(roundtripByComment.get('甲').custom_a, 'keep-a')
   assert.equal(roundtripByComment.get('乙').custom_b, 'keep-b')
   assert.equal(roundtripByComment.get('丙').custom_c, 'keep-c')
+})
+
+test('adding embedded entries reserves the UIDs already visible to scripts', () => {
+  for (const fields of [{}, { id: 0 }, { id: 'legacy-id' }]) {
+    const book = { entries: [{ id: 0, comment: 'A' }, { ...fields, comment: 'B' }, { id: 1, comment: 'C' }] }
+    const before = inspectWorldBookDocument(book).entries.map(entry => entry.sourceUid)
+    assert.deepEqual(before, [0, 2, 1])
+    const add = { op: 'add', entry: { comment: 'D' } }
+    assert.throws(() => updateWorldBookDocument(book, { operations: [{ ...add, uid: 2 }] }), /编号无效或重复/)
+    const updated = updateWorldBookDocument(book, { operations: [add, { op: 'add', entry: { comment: 'E' } }] })
+    assert.deepEqual(updated.view.entries.map(entry => entry.sourceUid), [...before, 3, 4])
+    assert.equal(exportSillyTavernWorldBook(updated.document).entries[2].comment, 'B')
+    assert.deepEqual(updated.document.entries.slice(0, 3), book.entries)
+  }
+})
+
+test('embedded additions find free UIDs when the largest safe ID is already taken', () => {
+  const book = { entries: [{ id: Number.MAX_SAFE_INTEGER }, {}, { id: 2 }] }
+  const added = updateWorldBookDocument(book, { operations: [{ op: 'add' }, { op: 'add' }] })
+  assert.deepEqual(added.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
 })
 
 test('explicit duplicate ids keep the first entry id and reassign later duplicates without conflict', () => {
