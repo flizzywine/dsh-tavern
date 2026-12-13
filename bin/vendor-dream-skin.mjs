@@ -80,6 +80,49 @@ for (const file of ['LICENSE']) copyFileSync(path.join(source, file), new URL(fi
 replace(/function wallpapersSuggestionsFor\(activeId\) \{/, `function wallpapersSuggestionsFor(activeId) {
 			const bundledGradient = SKINS.find((skin) => skin.id === activeId)?.wallpaperGradient;
 			if (bundledGradient) return bundledGradient;`)
+// 午夜黑 AMOLED 纯黑适配：主底、侧栏与卡片层采用真纯黑 #000000，默认跟随壁纸同样使用纯黑。
+replace(/\t\t\t\{\n\t\t\t\tid: "midnight",\n\t\t\t\tcolorScheme: "dark",\n\t\t\t\ttokens: \{[\s\S]*?\n\t\t\t\t\}\n\t\t\t\},/, () => `\t\t\t{
+				id: "midnight",
+				colorScheme: "dark",
+				tokens: {
+					// AMOLED 纯黑适配：主底、侧栏与卡片层采用真纯黑 #000000，浮层与边框保持清晰层级
+					"--dsw-alias-bg-base": "#000000",
+					"--dsw-alias-bg-layer-1": "#000000",
+					"--dsw-alias-bg-layer-2": "#0d0d10",
+					"--dsw-alias-bg-layer-3": "#121216",
+					"--dsw-alias-bg-module-platform": "#000000",
+					"--dsw-alias-bg-overlay": "rgba(10, 10, 12, 0.94)",
+					"--dsw-specific-menu": "#0d0d10",
+					"--dsw-specific-input-major": "#0d0d10",
+					"--dsw-specific-tip": "#121216",
+					"--dsw-alias-border-l1": "rgba(255, 255, 255, 0.09)",
+					"--dsw-alias-border-l2": "rgba(255, 255, 255, 0.16)",
+					"--dsw-alias-label-primary": "#f0f0f4",
+					"--dsw-alias-label-secondary": "#a4a4b2",
+					"--dsw-alias-label-tertiary": "#787884",
+					"--dsw-alias-brand-primary": "#7c8cff",
+					"--dsw-specific-bubble": "#121216",
+					"--dsw-specific-bubble-highlight": "rgba(124, 140, 255, 0.16)",
+					"--dsw-specific-selector": "rgba(255, 255, 255, 0.10)",
+					"--dsw-alias-brand-text": "#05050f",
+					"--dsw-alias-button-primary-hover": "#93a1ff",
+					"--dsw-alias-button-primary-dimmed": "rgba(124, 140, 255, 0.16)",
+					"--dsw-alias-state-business-primary": "#7c8cff",
+					"--dsw-alias-state-business-tertiary": "rgba(124, 140, 255, 0.16)",
+					"--dsw-alias-interactive-bg-hover": "rgba(124, 140, 255, 0.12)",
+					"--dsw-alias-interactive-bg-active": "rgba(124, 140, 255, 0.20)",
+					"--dsw-alias-markdown-code-block": "#0b0b0e",
+					"--dsw-alias-markdown-inline-code": "rgba(255, 255, 255, 0.09)",
+					"--dsw-specific-sidebar-fill": "#000000",
+					"--dsw-specific-sidebar-nav-item-active": "rgba(255, 255, 255, 0.10)",
+					"--dsw-specific-sidebar-nav-item-hover": "rgba(255, 255, 255, 0.05)",
+					"--dsw-alias-scrollbar-bg-l1": "rgba(255, 255, 255, 0.10)",
+					"--dsw-alias-scrollbar-bg-l2": "rgba(255, 255, 255, 0.16)",
+					"--dsw-alias-scrollbar-hover-l1": "rgba(255, 255, 255, 0.22)",
+					"--dsw-alias-scrollbar-hover-l2": "rgba(255, 255, 255, 0.22)"
+				}
+			},`)
+replace(/\t\t\t\tmidnight: \[[\s\S]*?\]\.join\(", "\),/, () => `\t\t\t\tmidnight: "linear-gradient(180deg, #000000 0%, #000000 100%)",`)
 replace(/let wallpaperReshadeTimer = null;/, `let wallpaperReshadeTimer = null;
 			let popupPreference = ctx.theme.getTheme().preference;`)
 replace(/if \(wallpaperBackgroundCss\(\) !== null && !_applyingWallpaper\)/, 'if (!_applyingWallpaper && !combinedOverrideApplying && (wallpaperBackgroundCss() !== null || snapshot.preference !== popupPreference))')

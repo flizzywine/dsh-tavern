@@ -101,6 +101,11 @@ test('MainActivity SAMPLE_JS resolves oklch, color-mix, modal scrims, and all 32
   // 3) Fully transparent body returns empty string instead of fake black 0,0,0.
   assert.equal(await checkSample('transparent'), '')
 
+  // 3b) True AMOLED pure black (#000000) resolves to 0,0,0 instead of being treated as transparent.
+  for (const bg of ['#000000', 'color-mix(in srgb, #000000 95%, transparent)']) {
+    assert.equal(await checkSample(bg), '0,0,0', `午夜黑 AMOLED (${bg}) 应采样为纯黑 0,0,0`)
+  }
+
   // 4) Every single theme in tavern-themes.json resolves to valid 0..255 sRGB matching its light/dark scheme.
   for (const theme of themes) {
     const base = theme.tokens['--dsw-alias-bg-base']
