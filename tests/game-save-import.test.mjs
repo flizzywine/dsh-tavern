@@ -99,6 +99,25 @@ test('整局迁移后分叉优先使用结算态，旧检查点使用正文完�
   assert.deepEqual(latest.states[0].timeline.checkpoints, [])
 })
 
+test('最新结算修订恰好是导出时的当前进度，导入续玩后仍能从该结算态分叉', async t => {
+  const chat = { id: 'old-chat', sessionId: 'old-session', cardPath: 'cards/a.json', _storageRevision: 12,
+    messages: [{ role: 'user', text: 'walk' }, { role: 'assistant', turn: 1, text: 'done' }],
+    timeline: { checkpoints: [{ beforeRevision: 10, afterRevision: 11, operationId: 'walk' }],
+      operations: { walk: { settledRevision: 12 } } }, variables: { hp: 8 }, settleStatus: 'done' }
+  const revisions = await collectSaveRevisions(chat, async (_, revision) => {
+    if (revision === 10) return { ...chat, messages: chat.messages.slice(0, 1), timeline: {}, _storageRevision: 10 }
+    if (revision === 11) return { ...chat, variables: { hp: 10 }, timeline: {}, _storageRevision: 11, settleStatus: 'pending' }
+  })
+  const h = await harness(t)
+  await h.run({ fileB64: buildGameSave({ chat, revisions,
+    session: { header: { id: chat.sessionId }, events: [{ seq: 0, type: 'turn/end' }] } }).toString('base64') })
+  const states = h.states.map((s, i) => ({ ...s, _storageRevision: i + 1 }))
+  const continued = { ...states.at(-1), _storageRevision: states.length + 1,
+    messages: [...chat.messages, { role: 'user', text: 'next' }, { role: 'assistant', turn: 2, text: 'next' }] }
+  const fork = await conversationStateAtMessage(continued, 1, async (_, revision) => states[revision - 1])
+  assert.equal(fork.state.variables.hp, 8)
+})
+
 test('import RPC reads a raw uploaded save and releases the upload', async t => {
   const h = await harness(t)
   const uploads = createUploads({ root: h.dataRoot })

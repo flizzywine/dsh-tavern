@@ -58,11 +58,19 @@ export function createGameSaveImportContent(save, { chatId, sessionId, cardPath,
     // Operations belong to the original sessions. Keep their settled fork target
     // on the checkpoint itself, falling back to the foreground completion.
     const checkpoints = []
+    // A completion may point at this very state. Import owns the new chat and
+    // writes one revision at a time, so the state being prepared is next.
+    const sourceRevision = revision ?? state._storageRevision
+    const forkRevision = value => {
+      const target = Number(value)
+      if (!Number.isSafeInteger(target) || target <= 0) return undefined
+      return target === sourceRevision ? latestRevision + 1 : revisionMap.get(target)
+    }
     for (const checkpoint of next.timeline?.checkpoints || []) {
       const beforeRevision = revisionMap.get(Number(checkpoint.beforeRevision))
       if (beforeRevision === undefined) continue
       const round = next.timeline.operations?.[checkpoint.operationId]
-      const afterRevision = revisionMap.get(Number(round?.settledRevision)) ?? revisionMap.get(Number(checkpoint.afterRevision))
+      const afterRevision = forkRevision(round?.settledRevision) ?? forkRevision(checkpoint.afterRevision)
       const mapped = { ...checkpoint, beforeRevision }
       if (afterRevision === undefined) delete mapped.afterRevision
       else mapped.afterRevision = afterRevision
