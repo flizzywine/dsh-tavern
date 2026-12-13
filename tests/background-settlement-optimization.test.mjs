@@ -243,3 +243,38 @@ test('Item 4: filterMvuUpdateRuleEntries keeps constant/keyless/legacy entries, 
   assert.deepEqual(retryRendered.slice(0, 3), ['核心规则', '旧卡兼容规则', '无关键词常驻规则'])
   assert.ok(retryRendered.includes('炼丹规则'))
 })
+
+test('Item 4 narrowed scope: inactive NPC locations do not trigger location rules, while player/world and present NPC locations do', () => {
+  const entries = [
+    { ref: 'const-core', title: '[mvu_update]核心', constant: true, primaryKeys: [], rawEntry: { constant: true, key: [] }, content: '核心规则' },
+    { ref: 'dyn-library', title: '[mvu_update]藏书阁', constant: false, primaryKeys: ['藏书阁'], rawEntry: { constant: false, key: ['藏书阁'] }, content: '藏书阁规则' },
+    { ref: 'dyn-forge', title: '[mvu_update]铁砧工坊', constant: false, primaryKeys: ['铁砧工坊'], rawEntry: { constant: false, key: ['铁砧工坊'] }, content: '工坊规则' },
+    { ref: 'dyn-market', title: '[mvu_update]北岛市集', constant: false, primaryKeys: ['北岛市集'], rawEntry: { constant: false, key: ['北岛市集'] }, content: '市集规则' },
+    { ref: 'dyn-garden', title: '[mvu_update]药草温室', constant: false, primaryKeys: ['药草温室'], rawEntry: { constant: false, key: ['药草温室'] }, content: '温室规则' },
+  ]
+  const chat = {
+    messages: [
+      { role: 'user', text: '继续静坐冥想。' },
+      { role: 'assistant', text: '你翻阅着星图笔记，思绪渐渐平静。', mvu: {} }
+    ]
+  }
+  const target = {
+    messageId: 1,
+    message: chat.messages[1],
+    variables: {
+      stat_data: {
+        世界: { 区域: '白塔主岛·藏书阁' },
+        主角: { 位置: '藏书阁二层' },
+        同伴: {
+          洛伦: { 位置: '铁砧工坊' },
+          薇薇安: { 在场: false, 位置: '北岛市集' },
+          米拉: { 在场: true, 位置: '药草温室' }
+        }
+      }
+    }
+  }
+  const matched = filterMvuUpdateRuleEntries(entries, { chat, target }).map(e => e.content)
+  assert.deepEqual(matched, ['核心规则', '藏书阁规则', '温室规则'])
+  assert.ok(!matched.includes('工坊规则'), 'NPC without present=true must not trigger location rule')
+  assert.ok(!matched.includes('市集规则'), 'NPC with 在场=false must not trigger location rule')
+})

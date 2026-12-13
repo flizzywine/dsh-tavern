@@ -39,36 +39,98 @@ async function bubbleBookOf(record, chat, worldBooks) {
   return entry => { const source = origin(entry); return !!source && cardWritesTo(source, binding, chat.cardPath) }
 }
 
-const LOCATION_PRESENCE_KEY_RE = /地点|位置|场所|场景|区域|所在|在场|同行|同伴|队伍|location|place|scene|area|present|party/i
+const LOCATION_KEY_RE = /地点|位置|场所|场景|区域|所在|location|place|scene|area/i
+const PRESENCE_FLAG_RE = /在场|同行|present|in_?scene/i
+const ROSTER_CONTAINER_RE = /同伴|角色|人物|npc|队伍|成员|characters?|companions?|party|roster|members?/i
+const GLOBAL_SCOPE_RE = /世界|环境|全局|当前|场景|主角|玩家|自己|world|env|global|current|scene|player|protagonist|hero|self|mc/i
 
-function collectLocationPresenceTokens(node, parentKey = '', depth = 0, out = []) {
-  if (depth > 6 || node === null || node === undefined) return out
-  if (typeof node !== 'object') return out
+function isShortToken(value) {
+  return typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 120
+}
+
+function hasExplicitPresenceFlag(obj) {
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return false
+  for (const [key, value] of Object.entries(obj)) {
+    if (!key.startsWith('$') && PRESENCE_FLAG_RE.test(key) && value === true) return true
+  }
+  return false
+}
+
+function collectLocationStrings(obj, out, depth = 0) {
+  if (depth > 3 || !obj || typeof obj !== 'object' || Array.isArray(obj)) return
+  for (const [key, value] of Object.entries(obj)) {
+    if (key.startsWith('$')) continue
+    if (LOCATION_KEY_RE.test(key)) {
+      if (isShortToken(value)) out.push(value.trim())
+      else if (Array.isArray(value)) {
+        for (const item of value) if (isShortToken(item)) out.push(item.trim())
+      } else if (value && typeof value === 'object') {
+        collectLocationStrings(value, out, depth + 1)
+      }
+    }
+  }
+}
+
+function collectLocationPresenceTokens(node, parentKey = '', depth = 0, out = [], scope = 'global') {
+  if (depth > 6 || node === null || node === undefined || typeof node !== 'object') return out
   if (Array.isArray(node)) {
-    for (const item of node) {
-      if (typeof item === 'string' && item.trim() && item.trim().length <= 120) out.push(item.trim())
-      else if (item && typeof item === 'object') collectLocationPresenceTokens(item, parentKey, depth + 1, out)
+    if (scope === 'global') {
+      for (const item of node) {
+        if (isShortToken(item)) out.push(item.trim())
+      }
     }
     return out
   }
   for (const [key, value] of Object.entries(node)) {
     if (key.startsWith('$')) continue
-    if (LOCATION_PRESENCE_KEY_RE.test(key)) {
-      if (typeof value === 'string' && value.trim() && value.trim().length <= 120) {
-        out.push(value.trim())
-      } else if (value === true && parentKey && !parentKey.startsWith('$')) {
-        out.push(parentKey)
-      } else if (Array.isArray(value)) {
-        for (const item of value) {
-          if (typeof item === 'string' && item.trim() && item.trim().length <= 120) out.push(item.trim())
-        }
-      } else if (value && typeof value === 'object') {
-        collectLocationPresenceTokens(value, key, depth + 1, out)
+
+    if (scope === 'roster') {
+      if (value && typeof value === 'object' && !Array.isArray(value) && hasExplicitPresenceFlag(value)) {
+        out.push(key)
+        collectLocationStrings(value, out)
       }
       continue
     }
-    if (value && typeof value === 'object') {
-      collectLocationPresenceTokens(value, key, depth + 1, out)
+
+    if (PRESENCE_FLAG_RE.test(key)) {
+      if (value === true && parentKey && !parentKey.startsWith('$')) {
+        out.push(parentKey)
+      } else if (isShortToken(value)) {
+        out.push(value.trim())
+      } else if (Array.isArray(value)) {
+        for (const item of value) if (isShortToken(item)) out.push(item.trim())
+      }
+      continue
+    }
+
+    if (ROSTER_CONTAINER_RE.test(key)) {
+      if (Array.isArray(value)) {
+        for (const item of value) if (isShortToken(item)) out.push(item.trim())
+      } else if (value && typeof value === 'object') {
+        collectLocationPresenceTokens(value, key, depth + 1, out, 'roster')
+      }
+      continue
+    }
+
+    if (scope === 'global' && LOCATION_KEY_RE.test(key)) {
+      if (isShortToken(value)) {
+        out.push(value.trim())
+      } else if (Array.isArray(value)) {
+        for (const item of value) if (isShortToken(item)) out.push(item.trim())
+      } else if (value && typeof value === 'object') {
+        collectLocationStrings(value, out)
+      }
+      continue
+    }
+
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const nextScope = scope === 'global' && GLOBAL_SCOPE_RE.test(key) ? 'global' : 'other'
+      if (nextScope === 'global') {
+        collectLocationPresenceTokens(value, key, depth + 1, out, 'global')
+      } else if (hasExplicitPresenceFlag(value)) {
+        out.push(key)
+        collectLocationStrings(value, out)
+      }
     }
   }
   return out
