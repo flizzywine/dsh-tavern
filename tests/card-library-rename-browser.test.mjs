@@ -359,3 +359,142 @@ async function expectCovers(covers, count) {
   assert.deepEqual(writes.at(-1), { cardPath: card.path, source: '' })
   assert.equal(await scriptMenu.count(), 1)
 })
+
+test('人物卡保存未完成时切换到另一张卡，迟到响应不会覆盖当前页面或错位重命名目标', async t => {
+  const alice = { path: 'cards/Alice.json', name: 'Alice', first_mes: 'Hello from Alice', alternate_greetings: [], tags: [] }
+  const bob = { path: 'cards/Bob.json', name: 'Bob', first_mes: 'Hello from Bob', alternate_greetings: [], tags: [] }
+  let resolveAliceSave
+  const aliceSaveGate = new Promise(resolve => { resolveAliceSave = resolve })
+  let aliceSaveSeen
+  const aliceSaveWait = new Promise(resolve => { aliceSaveSeen = resolve })
+  const requests = []
+  const errors = []
+
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', error => errors.push(error.message))
+
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    const args = route.request().postDataJSON() || {}
+    requests.push({ method, args })
+    if (method === 'listCards') return route.fulfill({ json: { ok: true, cards: [alice, bob] } })
+    if (method === 'getCard') {
+      const target = args.path === alice.path ? alice : bob
+      return route.fulfill({ json: { ok: true, card: target } })
+    }
+    if (method === 'updateCard') {
+      if (args.path === alice.path) {
+        aliceSaveSeen()
+        await aliceSaveGate
+        return route.fulfill({ json: { ok: true, card: { ...alice, ...args.patch } } })
+      }
+      return route.fulfill({ json: { ok: true, card: { ...bob, ...args.patch } } })
+    }
+    if (method === 'organizeCards') {
+      return route.fulfill({ json: { ok: true, groups: [] } })
+    }
+    return route.fulfill({ json: { ok: true } })
+  })
+
+  await openCardDetail(page, alice.path)
+  await page.locator('.dsh-card-detail .dsh-card-name').filter({ hasText: 'Alice' }).waitFor()
+  await page.locator('.dsh-card-fold-head', { hasText: '开场白' }).click()
+  await page.getByRole('button', { name: '编辑开场白', exact: true }).click()
+  const greetingInput = page.locator('.dsh-card-fold-body textarea')
+  await greetingInput.fill('Alice edited')
+  await greetingInput.blur()
+  await aliceSaveWait
+
+  // 立即返回列表并切换到 Bob
+  await page.getByRole('button', { name: '返回人物卡库', exact: true }).click()
+  await page.getByRole('button', { name: 'Bob', exact: true }).click()
+  await page.locator('.dsh-card-detail .dsh-card-name').filter({ hasText: 'Bob' }).waitFor()
+
+  // 放行 Alice 的迟到保存响应：页面应仍显示 Bob，重命名应针对 Bob
+  resolveAliceSave()
+  await new Promise(resolve => setTimeout(resolve, 100))
+  assert.equal(await page.locator('.dsh-card-detail .dsh-card-name-text').innerText(), 'Bob')
+
+  await page.locator('.dsh-card-fold-head', { hasText: '开场白' }).click()
+  assert.equal(await page.locator('.dsh-card-fold-text').innerText(), 'Hello from Bob')
+
+  await page.getByRole('button', { name: '重命名', exact: true }).click()
+  const renameDialog = page.getByRole('dialog', { name: '重命名人物卡', exact: true })
+  const renameInput = renameDialog.getByRole('textbox')
+  assert.equal(await renameInput.inputValue(), 'Bob')
+  await renameInput.fill('Bob Renamed')
+  const renamed = page.waitForResponse(resp => resp.url().endsWith('/organizeCards'))
+  await renameInput.press('Enter')
+  await renamed
+  const orgCall = requests.find(r => r.method === 'organizeCards')
+  assert.deepEqual(orgCall.args.paths, [bob.path])
+  assert.equal(orgCall.args.displayName, 'Bob Renamed')
+  assert.deepEqual(errors, [])
+})
+
+test('快速连续编辑两条备选开场白不会丢失前一次修改', async t => {
+  let stored = { path: 'cards/multi.json', name: '多开场白', first_mes: 'Main', alternate_greetings: ['Hi', 'Hello'], tags: [] }
+  let releaseFirst
+  const firstGate = new Promise(resolve => { releaseFirst = resolve })
+  let signalFirstSeen
+  const firstSeen = new Promise(resolve => { signalFirstSeen = resolve })
+  const updatePayloads = []
+  const errors = []
+
+  const browser = await chromium.launch(browserOptions)
+  t.after(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN' })
+  page.setDefaultTimeout(5000)
+  page.on('pageerror', error => errors.push(error.message))
+
+  await page.route('http://tavern.test/**', async route => {
+    const method = new URL(route.request().url()).pathname.split('/').at(-1)
+    if (!method) return route.fulfill({ contentType: 'text/html', body: '<main></main>' })
+    const args = route.request().postDataJSON() || {}
+    if (method === 'listCards') return route.fulfill({ json: { ok: true, cards: [stored] } })
+    if (method === 'getCard') return route.fulfill({ json: { ok: true, card: stored } })
+    if (method === 'updateCard') {
+      updatePayloads.push(args.patch.alternate_greetings)
+      if (updatePayloads.length === 1) {
+        signalFirstSeen()
+        await firstGate
+      }
+      stored = { ...stored, ...args.patch }
+      return route.fulfill({ json: { ok: true, card: stored } })
+    }
+    return route.fulfill({ json: { ok: true } })
+  })
+
+  await openCardDetail(page, stored.path)
+  await page.locator('.dsh-card-fold-head', { hasText: '备选 1' }).click()
+  await page.locator('.dsh-card-fold-head', { hasText: '备选 2' }).click()
+
+  // 编辑第一条并触发保存（保持第一条保存请求在途）
+  await page.getByRole('button', { name: '编辑备选 1', exact: true }).click()
+  const fold1 = page.locator('.dsh-card-fold').filter({ has: page.locator('.dsh-card-fold-label', { hasText: '备选 1' }) })
+  await fold1.locator('textarea').fill('FIRST')
+  await fold1.locator('textarea').blur()
+  await firstSeen
+
+  // 在第一条尚未保存完成时，编辑第二条并失焦触发第二次保存
+  await page.getByRole('button', { name: '编辑备选 2', exact: true }).click()
+  const fold2 = page.locator('.dsh-card-fold').filter({ has: page.locator('.dsh-card-fold-label', { hasText: '备选 2' }) })
+  await fold2.locator('textarea').fill('SECOND')
+  const secondDone = page.waitForResponse(resp => resp.url().endsWith('/updateCard') && updatePayloads.length >= 2)
+  await fold2.locator('textarea').blur()
+
+  // 放行第一条保存，等待两条保存均完成
+  releaseFirst()
+  await secondDone
+  await new Promise(resolve => setTimeout(resolve, 50))
+
+  assert.deepEqual(updatePayloads, [['FIRST', 'Hello'], ['FIRST', 'SECOND']])
+  assert.deepEqual(stored.alternate_greetings, ['FIRST', 'SECOND'])
+  assert.equal(await fold1.locator('.dsh-card-fold-text').innerText(), 'FIRST')
+  assert.equal(await fold2.locator('.dsh-card-fold-text').innerText(), 'SECOND')
+  assert.deepEqual(errors, [])
+})

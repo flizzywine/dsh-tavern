@@ -18,26 +18,55 @@ function createConversationSettingsModule({
     const saveListeners = new Map();
     function emitSaveState(sessionId, state) { for (const listener of [...(saveListeners.get(sessionId) || [])]) listener(state); }
     function trackTavernSettingsWrite(sessionId, promise) {
-        let pending = tavernSettingsPendingWrites.get(sessionId);
-        if (!pending) {
-            pending = new Set();
-            tavernSettingsPendingWrites.set(sessionId, pending);
+        let entry = tavernSettingsPendingWrites.get(sessionId);
+        if (!entry) {
+            entry = { promises: new Set(), failed: false };
+            tavernSettingsPendingWrites.set(sessionId, entry);
         }
         const settle = ok => {
-            pending.delete(promise);
-            if (pending.size) return;
-            if (tavernSettingsPendingWrites.get(sessionId) === pending) tavernSettingsPendingWrites.delete(sessionId);
-            emitSaveState(sessionId, ok ? "saved" : "idle");
+            entry.promises.delete(promise);
+            if (!ok) entry.failed = true;
+            if (entry.promises.size) return;
+            const failed = entry.failed;
+            if (tavernSettingsPendingWrites.get(sessionId) === entry) tavernSettingsPendingWrites.delete(sessionId);
+            emitSaveState(sessionId, failed ? "idle" : "saved");
         };
-        pending.add(promise);
+        entry.promises.add(promise);
         emitSaveState(sessionId, "saving");
         promise.then(() => settle(true), () => settle(false));
         return promise;
     }
-    async function flushTavernSettingsWrites(sessionId) {
+    async function flushTavernSettingsWrites(sessionId, { requireSuccess = false } = {}) {
+        const seen = new Set();
+        const failures = [];
+        const collectPending = () => {
+            const entry = tavernSettingsPendingWrites.get(sessionId);
+            if (!entry) return [];
+            const batch = [];
+            for (const promise of entry.promises) {
+                if (!seen.has(promise)) {
+                    seen.add(promise);
+                    batch.push(promise);
+                }
+            }
+            return batch;
+        };
+        let batch = collectPending();
         await new Promise(resolve => setTimeout(resolve, 0));
-        const pending = tavernSettingsPendingWrites.get(sessionId);
-        if (pending && pending.size) await Promise.allSettled([...pending]);
+        while (true) {
+            batch = batch.concat(collectPending());
+            if (!batch.length) break;
+            const results = await Promise.allSettled(batch);
+            for (const item of results) {
+                if (item.status === "rejected") failures.push(item.reason);
+            }
+            batch = collectPending();
+        }
+        if (requireSuccess && failures.length) {
+            throw new Error(globalThis.__dshTavernT
+                ? globalThis.__dshTavernT("conversationSettings.5c7afeb7", { p0: errorText(failures[0]) })
+                : ("本局设置保存失败，未保存为默认模板：" + errorText(failures[0])));
+        }
     }
     function useSaveState(sessionId) {
         const [state, setState] = React.useState("idle");
@@ -443,7 +472,7 @@ function createConversationSettingsModule({
             if (templateAction || !playable) return;
             setTemplateAction("save"); setTemplateNotice(""); setTemplateError("");
             try {
-                await flushTavernSettingsWrites(owner);
+                await flushTavernSettingsWrites(owner, { requireSuccess: true });
                 const result = await rpc("saveConversationSettingsAsDefaultTemplate", { sessionId: owner }, owner);
                 setTemplateNotice((globalThis.__dshTavernT ? globalThis.__dshTavernT("conversationSettings.e3886fa0", { p0: warningsOf(result) }) : ("已保存目前设置为默认模板" + warningsOf(result))));
                 if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("dsh-tavern-settings-changed"));

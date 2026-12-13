@@ -123,10 +123,25 @@
 			const [draft, setDraft] = React.useState(function () { return worldBookViewClone(record.view); });
 			const draftRef = React.useRef(draft);
 			draftRef.current = draft;
+			const mountedRef = React.useRef(true);
+			React.useEffect(function () {
+				mountedRef.current = true;
+				return function () { mountedRef.current = false; };
+			}, []);
+			const confirmedViewRef = React.useRef(null);
+			if (!confirmedViewRef.current) confirmedViewRef.current = worldBookViewClone(record.view);
 			// the view this page saved itself (lean writes keep the client's copy); any other new view replaces the page's copy.
-			const savedView = React.useRef(null);
-			React.useEffect(function () { if (record.view !== savedView.current) setDraft(worldBookViewClone(record.view)); }, [record.view]);
+			const savedViewsRef = React.useRef(null);
+			if (!savedViewsRef.current) savedViewsRef.current = new Set();
+			React.useEffect(function () {
+				if (savedViewsRef.current.has(record.view)) return;
+				const fresh = worldBookViewClone(record.view);
+				confirmedViewRef.current = fresh;
+				draftRef.current = fresh;
+				setDraft(fresh);
+			}, [record.view]);
 			const [pending, setPending] = React.useState(0), pendingRef = React.useRef(0), queue = React.useRef(Promise.resolve());
+			const hasRejectedRef = React.useRef(false);
 			const [saved, setSaved] = React.useState(false);
 			const [error, setError] = usePersistentError((globalThis.__dshTavernT?.("worldbookDetail.cbe956cc") ?? "世界书编辑"));
 			const [query, setQuery] = React.useState(""), deferredQuery = React.useDeferredValue(query);
@@ -146,36 +161,73 @@
 				setOpenRefs(function (current) { return current.has(props.initialOpenRef) ? current : new Set(current).add(props.initialOpenRef); });
 			}, [props.initialOpenRef]);
 			const [renaming, setRenaming] = React.useState(false);
-			// Writes run one after another. `nextView` (an entry or the name / 说明) is a lean write: the server answers with the
+			// Writes run one after another. `applyView` (an entry or the name / 说明) is a lean write: the server answers with the
 			// revision and the page keeps its own copy; without it (add, delete) the whole book comes back.
-			function persist(update, nextView) {
-				pendingRef.current += 1; setPending(pendingRef.current); setError("");
-				if (props.onDirty) props.onDirty(true);
+			function persist(update, applyView) {
+				if (applyView) {
+					const optimistic = applyView(draftRef.current);
+					draftRef.current = optimistic;
+					setDraft(optimistic);
+				}
+				pendingRef.current += 1;
+				setPending(pendingRef.current);
+				setSaved(false);
+				setError("");
+				if (props.onDirty) props.onDirty(true, source);
 				const run = queue.current.then(function () {
-					return rpc("updateWorldBook", { source: source, lean: !!nextView, update: update }, props.sessionId);
+					return rpc("updateWorldBook", { source: source, lean: !!applyView, update: update }, props.sessionId);
 				}).then(function (result) {
-					if (nextView) {
-						savedView.current = nextView;
-						props.onSaved(function (current) { return Object.assign({}, current, { view: nextView, revision: result && result.revision !== undefined ? result.revision : current.revision }); });
-					} else props.onSaved(result);
-					setSaved(true);
+					if (applyView) {
+						const committed = applyView(confirmedViewRef.current);
+						confirmedViewRef.current = worldBookViewClone(committed);
+						savedViewsRef.current.add(committed);
+						props.onSaved(function (current) {
+							if (!current || !worldBookSameSource(current.source, source)) return current;
+							return Object.assign({}, current, { view: committed, revision: result && result.revision !== undefined ? result.revision : current.revision });
+						}, source);
+						if (mountedRef.current) {
+							setSaved(true);
+							if (hasRejectedRef.current && pendingRef.current === 1) {
+								hasRejectedRef.current = false;
+								const synced = worldBookViewClone(committed);
+								draftRef.current = synced;
+								setDraft(synced);
+							}
+						}
+					} else {
+						if (result && result.view) confirmedViewRef.current = worldBookViewClone(result.view);
+						props.onSaved(result, source);
+						if (mountedRef.current) {
+							setSaved(true);
+							if (pendingRef.current === 1) hasRejectedRef.current = false;
+						}
+					}
 					return result;
 				}, function (err) {
-					setError(String(err && err.message || err));
-					setDraft(worldBookViewClone(record.view));
+					hasRejectedRef.current = true;
+					if (mountedRef.current) {
+						setError(String(err && err.message || err));
+						setSaved(false);
+						if (pendingRef.current === 1) {
+							hasRejectedRef.current = false;
+							const rollback = worldBookViewClone(confirmedViewRef.current);
+							draftRef.current = rollback;
+							setDraft(rollback);
+						}
+					}
 					return null;
 				}).then(function (result) {
-					pendingRef.current -= 1; setPending(pendingRef.current);
-					if (!pendingRef.current && props.onDirty) props.onDirty(false);
+					pendingRef.current -= 1;
+					if (mountedRef.current) setPending(pendingRef.current);
+					if (!pendingRef.current && props.onDirty) props.onDirty(false, source);
 					if (result) notifyTavernDataChanged(["worldbooks", "cards"], "worldbooks");
 					return result;
 				});
 				queue.current = run;
 				return run;
 			}
-			function patchEntry(ref, patch) {
-				const current = draftRef.current;
-				const bookChannel = worldBookChannelValue(current.channel);
+			function applyEntryPatch(base, ref, patch) {
+				const bookChannel = worldBookChannelValue(base.channel);
 				const localPatch = Object.assign({}, patch);
 				if (Object.prototype.hasOwnProperty.call(patch, "channel")) {
 					if (patch.channel === null || patch.channel === "") {
@@ -187,37 +239,35 @@
 						localPatch.channelInherited = nextChannel === "auto" && bookChannel === "auto";
 					}
 				}
-				const next = Object.assign({}, current, { entries: current.entries.map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
-				draftRef.current = next; setDraft(next);
+				return Object.assign({}, base, { entries: (base.entries || []).map(function (entry) { return entry.ref === ref ? Object.assign({}, entry, localPatch) : entry; }) });
+			}
+			function patchEntry(ref, patch) {
 				const sent = Object.assign({}, patch);
 				delete sent.title;
 				delete sent.channelInherited;
-				return persist({ operations: [{ op: "update", ref: ref, patch: sent }] }, next);
+				return persist({ operations: [{ op: "update", ref: ref, patch: sent }] }, function (base) { return applyEntryPatch(base, ref, patch); });
 			}
 			// 一次点击把整本默认和全部条目同时改掉，之后仍可在条目里单独覆盖或还原为跟随整本。
 			function applyBookChannel(value) {
-				const current = draftRef.current;
 				const nextChannel = worldBookChannelValue(value);
 				const inherited = nextChannel === "auto";
-				const currentEntries = current.entries || [];
-				const next = Object.assign({}, current, {
-					channel: nextChannel,
-					entries: currentEntries.map(function (entry) {
-						return Object.assign({}, entry, { channel: nextChannel, channelInherited: inherited });
-					})
-				});
-				draftRef.current = next; setDraft(next);
+				const currentEntries = draftRef.current.entries || [];
 				return persist({
 					channel: nextChannel,
 					operations: currentEntries.map(function (entry) { return { op: "update", ref: entry.ref, patch: { channel: nextChannel } }; })
-				}, next);
+				}, function (base) {
+					return Object.assign({}, base, {
+						channel: nextChannel,
+						entries: (base.entries || []).map(function (entry) {
+							return Object.assign({}, entry, { channel: nextChannel, channelInherited: inherited });
+						})
+					});
+				});
 			}
 			function saveMeta(key, value) {
 				const current = draftRef.current, field = key === "name" ? "displayName" : key;
 				if ((current[field] || "") === value) return;
-				const next = Object.assign({}, current, { [field]: value });
-				draftRef.current = next; setDraft(next);
-				return persist({ [key]: value }, next);
+				return persist({ [key]: value }, function (base) { return Object.assign({}, base, { [field]: value }); });
 			}
 			function openEntry(ref) {
 				setOpenRefs(function (current) { const next = new Set(current); if (next.has(ref)) next.delete(ref); else next.add(ref); return next; });

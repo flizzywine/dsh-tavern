@@ -47,7 +47,7 @@ function createTransferFeatureModule() {
 	}
 
 	function planTotals(bundle, policies, selection) {
-		const totals = { added: 0, skipped: 0, conflicts: 0 }
+		const totals = { added: 0, overwritten: 0, merged: 0, skipped: 0, conflicts: 0, overwriteConflicts: 0, applyCount: 0 }
 		;(bundle && bundle.parts || []).forEach(function (part) {
 			const items = part.items || []
 			const chosen = part.importable ? items.filter(function (item) { return selection && selection[part.kind] && selection[part.kind][item.key] }) : []
@@ -55,20 +55,58 @@ function createTransferFeatureModule() {
 			if (!part.importable) return
 			if ((policies && policies[part.kind]) === "skip") { totals.skipped += chosen.length; return }
 			const usable = chosen.filter(function (item) { return item.usable !== false })
-			totals.added += usable.length
-			totals.conflicts += usable.filter(function (item) { return item.conflict }).length
+			totals.applyCount += usable.length
 			totals.skipped += chosen.length - usable.length
+			if (part.kind === "plugin-data") {
+				totals.overwritten += usable.length
+				totals.overwriteConflicts += usable.filter(function (item) { return item.conflict }).length
+			} else if (part.kind === "settings") {
+				totals.merged += usable.length
+			} else {
+				totals.added += usable.length
+				totals.conflicts += usable.filter(function (item) { return item.conflict }).length
+			}
 		})
 		return totals
 	}
 
-	function selectionPayload(selection) {
+	function selectionPayload(selection, bundle) {
 		const payload = {}
+		;(bundle && bundle.parts || []).forEach(function (part) {
+			if (!part || !part.importable) return
+			const group = selection && selection[part.kind]
+			payload[part.kind] = Object.keys(group || {}).filter(function (key) { return group[key] === true })
+		})
 		Object.entries(selection || {}).forEach(function (entry) {
-			const keys = Object.keys(entry[1] || {})
-			if (keys.length) payload[entry[0]] = keys
+			if (Object.prototype.hasOwnProperty.call(payload, entry[0])) return
+			payload[entry[0]] = Object.keys(entry[1] || {}).filter(function (key) { return entry[1][key] === true })
 		})
 		return payload
+	}
+
+	function pruneExportSelection(current, nextParts) {
+		if (!current || typeof current !== "object") return current
+		const validByKind = {}
+		;(nextParts || []).forEach(function (part) {
+			if (!part || !part.supported) return
+			validByKind[part.kind] = new Set((part.items || []).map(function (item) { return item.key }))
+		})
+		let changed = false
+		const next = {}
+		Object.entries(current).forEach(function (entry) {
+			const kind = entry[0], group = entry[1], valid = validByKind[kind]
+			if (!valid || !group || typeof group !== "object") { changed = true; return }
+			const kept = {}
+			let groupChanged = false
+			Object.keys(group).forEach(function (key) {
+				if (group[key] === true && valid.has(key)) kept[key] = true
+				else groupChanged = true
+			})
+			if (groupChanged) changed = true
+			if (Object.keys(kept).length) next[kind] = kept
+			else changed = true
+		})
+		return changed ? next : current
 	}
 
 	function makeProgressId(prefix) {
@@ -179,7 +217,9 @@ function createTransferFeatureModule() {
 			if (catalogPendingRef.current) return catalogPendingRef.current
 			setLoadingCatalog(true)
 			const pending = rpc("getTransferCatalog", {}, sessionId).then(function (value) {
-				setCatalog(value && value.parts ? value : { parts: [], groups: [] })
+				const nextCatalog = value && value.parts ? value : { parts: [], groups: [] }
+				setCatalog(nextCatalog)
+				setSelected(function (current) { return pruneExportSelection(current, nextCatalog.parts) })
 				return value
 			}, function (err) {
 				setError(String(err && err.message || err))
@@ -249,7 +289,8 @@ function createTransferFeatureModule() {
 		const selection = React.useMemo(function () {
 			const payload = {}
 			parts.forEach(function (part) {
-				const keys = Object.keys(partSelected(part))
+				if (!part.supported) return
+				const keys = chosenItems(part).map(function (item) { return item.key })
 				if (keys.length) payload[part.kind] = keys
 			})
 			return payload
@@ -452,7 +493,7 @@ function createTransferFeatureModule() {
 			setBusy(true)
 			setApplyProgress(null)
 			setImporting(function (current) { return Object.assign({}, current, { stage: "applying" }) })
-			const payload = { token: importing.token, policies: importing.policies, selection: selectionPayload(importing.selection) }
+			const payload = { token: importing.token, policies: importing.policies, selection: selectionPayload(importing.selection, importing.bundle) }
 			// 手机端断网、网关超时都会让这一次 POST 白跑；服务端同一个 token 只跑一趟，重发是安全的，
 			// 所以这里自己补一次，不必等用户手再点一遍。
 			const attempt = function (left) {
@@ -463,7 +504,13 @@ function createTransferFeatureModule() {
 				})
 			}
 			attempt(1).then(function (result) {
-				setImporting(function (current) { return Object.assign({}, current, { stage: "done", result }) })
+				setImporting(function (current) {
+					return Object.assign({}, current, {
+						stage: "done",
+						result,
+						undoToken: result && result.undoToken ? result.undoToken : ""
+					})
+				})
 				notifyTavernDataChanged(["cards", "worldbooks", "presets", "sessions", "plugins"], "transfer")
 				void refresh()
 			}, function (err) {
@@ -611,12 +658,13 @@ function createTransferFeatureModule() {
 		}
 
 		function undoImport() {
-			if (!importing || !importing.undoToken) return
+			const undoToken = (importing && (importing.undoToken || (importing.result && importing.result.undoToken))) || ""
+			if (busy || !undoToken) return
 			setBusy(true)
 			setError("")
-			rpc("undoTransferImport", { token: importing.undoToken }, sessionId).then(function (result) {
+			rpc("undoTransferImport", { token: undoToken }, sessionId).then(function (result) {
 				setImporting(function (current) { return Object.assign({}, current, { undo: result }) })
-				notifyTavernDataChanged(["cards", "worldbooks", "presets", "sessions"], "transfer")
+				notifyTavernDataChanged(["cards", "worldbooks", "presets", "scripts", "sessions"], "transfer")
 				void refresh()
 			}, function (err) { setError(String(err && err.message || err)) }).finally(function () { setBusy(false) })
 		}
@@ -680,7 +728,7 @@ function createTransferFeatureModule() {
 						h("svg", { width: 26, height: 26, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.5, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
 							h("path", { d: "M12 16V4m0 0L7 9m5-5 5 5" }), h("path", { d: "M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" })),
 						h("strong", null, (globalThis.__dshTavernT?.("transfer.dbb2c049") ?? "选择 .dshtransfer 文件")),
-						h("span", null, (globalThis.__dshTavernT?.("transfer.d6d6cc50") ?? "或把导出包拖到这里；导入只新增，不会覆盖现有内容"))
+						h("span", null, (globalThis.__dshTavernT?.("transfer.d6d6cc50") ?? "或把导出包拖到这里；多数内容会新增副本，设置按白名单合并，同名插件数据会覆盖"))
 					),
 					h("p", { className: "dsh-tavern-transfer-hint" }, (globalThis.__dshTavernT?.("transfer.476c6fc7") ?? "支持导入 DSH 酒馆备份包，或由 SillyTavern「dsh-tavern迁移助手」导出的聊天记录与角色迁移包（.dshtransfer）。")),
 					h("div", { className: "dsh-tavern-transfer-exported dsh-tavern-transfer-migration-helper" },
@@ -713,6 +761,7 @@ function createTransferFeatureModule() {
 			}
 			const bundle = state.bundle || { parts: [] }
 			const totals = planTotals(bundle, state.policies, state.selection)
+			const undoToken = state.undoToken || (state.result && state.result.undoToken) || ""
 			return h("div", { className: "dsh-tavern-transfer-body", ref: bodyRef },
 				h("div", { className: "dsh-tavern-transfer-bundle" },
 					h("div", { className: "dsh-tavern-transfer-bundle-name" }, bundle.name || state.fileName),
@@ -743,7 +792,11 @@ function createTransferFeatureModule() {
 								h("div", { className: "dsh-tavern-transfer-part-name" },
 									h("strong", null, part.label),
 									part.importable ? null : h("span", { className: "dsh-tavern-transfer-tag is-muted" }, (globalThis.__dshTavernT?.("transfer.21b14bcd") ?? "不导入")),
-									part.conflicts ? h("span", { className: "dsh-tavern-transfer-tag is-warn" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.deae6ec3", { p0: part.conflicts }) : ("同名 " + part.conflicts))) : null
+									part.conflicts ? h("span", { className: "dsh-tavern-transfer-tag is-warn" },
+										part.kind === "plugin-data" ? ((globalThis.__dshTavernT?.("transfer.17d89192") ?? "覆盖 ") + part.conflicts)
+											: part.kind === "settings" ? (globalThis.__dshTavernT?.("transfer.db959dd2") ?? "合并设置")
+											: (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.deae6ec3", { p0: part.conflicts }) : ("同名 " + part.conflicts))
+									) : null
 								),
 								h("p", { className: "dsh-tavern-transfer-note" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.d5df905a", { p0: chosen.length, p1: items.length, p2: part.note ? " · " + part.note : "" }) : (chosen.length + "/" + items.length + " 项已选" + (part.note ? " · " + part.note : ""))))
 							),
@@ -794,20 +847,24 @@ function createTransferFeatureModule() {
 					state.result.backupPath ? h("p", { className: "dsh-tavern-transfer-hint" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.d2f05aa5", { p0: state.result.backupPath }) : ("覆盖前的设置备份在 " + state.result.backupPath))) : null,
 					(state.result.results || []).some(function (row) { return (row.failed || []).length }) ? h("p", { className: "dsh-tavern-transfer-warn" },
 						(state.result.results.find(function (row) { return (row.failed || []).length }).failed || []).map(function (item) { return item.title + "：" + item.error }).join("；")) : null,
-					state.undoToken && !state.undo ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: undoImport }, (globalThis.__dshTavernT?.("transfer.3b0a07a1") ?? "撤销本次导入")) : null,
+					undoToken && !state.undo ? h("button", { type: "button", className: "dsh-tavern-btn danger", disabled: busy, onClick: undoImport }, (globalThis.__dshTavernT?.("transfer.3b0a07a1") ?? "撤销本次导入")) : null,
 					state.undo ? h("p", { className: "dsh-tavern-transfer-hint" }, (globalThis.__dshTavernT?.("transfer.23dc37c4") ?? "已撤销 ") + (state.undo.removed || []).length + (globalThis.__dshTavernT?.("common.12de8e12") ?? " 项") +
 						((state.undo.skipped || []).length ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.ab379062", { p0: state.undo.skipped.length, p1: state.undo.skipped.map(function (row) { return (row.path || row.title) + "：" + row.reason }).slice(0, 3).join("；") }) : ("；跳过 " + state.undo.skipped.length + " 项（" + state.undo.skipped.map(function (row) { return (row.path || row.title) + "：" + row.reason }).slice(0, 3).join("；") + "）")) : "")) : null,
 					h("button", { type: "button", className: "dsh-tavern-btn", onClick: function () { setImporting(null) } }, (globalThis.__dshTavernT?.("transfer.ef40736e") ?? "再导入一个包"))
 				) : null,
 				state.stage !== "done" ? h("div", { className: "dsh-tavern-transfer-bar is-inline" },
 					h("div", { className: "dsh-tavern-transfer-summary" },
-						h("strong", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.9b3102c2", { p0: totals.added }) : ("新增 " + totals.added + " 项"))),
+						totals.added > 0 || (totals.overwritten === 0 && totals.merged === 0) ? h("strong", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.9b3102c2", { p0: totals.added }) : ("新增 " + totals.added + " 项"))) : null,
+						totals.overwritten > 0 ? h("strong", null, (globalThis.__dshTavernT?.("transfer.17d89192") ?? "覆盖 ") + totals.overwritten + (globalThis.__dshTavernT?.("common.12de8e12") ?? " 项")) : null,
+						totals.merged > 0 ? h("strong", null, (globalThis.__dshTavernT?.("transfer.01b6995f") ?? "合并 ") + totals.merged + (globalThis.__dshTavernT?.("common.12de8e12") ?? " 项")) : null,
 						h("span", null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.b2fffdb5", { p0: totals.skipped }) : ("跳过 " + totals.skipped + " 项"))),
 						totals.conflicts ? h("span", { className: "is-warn" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.1f73eb9f", { p0: totals.conflicts }) : ("其中 " + totals.conflicts + " 项同名会加副本"))) : null,
+						totals.overwriteConflicts ? h("span", { className: "is-warn" }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("transfer.2dff2afd", { p0: totals.overwriteConflicts }) : ("其中 " + totals.overwriteConflicts + " 项同名插件数据会被覆盖"))) : null,
+						totals.merged ? h("span", { className: "is-warn" }, (globalThis.__dshTavernT?.("transfer.dea0ad49") ?? "酒馆设置将按白名单合并（写入前备份）")) : null,
 						(state.policies && state.policies.chats === "latest") ? h("span", { className: "is-warn" }, (globalThis.__dshTavernT?.("transfer.7a30c9eb") ?? "对话只带最新进度，可回退的存档点不导")) : null,
 						state.stage === "applying" ? h("span", { className: "is-warn" }, applyProgressText()) : null
 					),
-					h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || totals.added === 0, onClick: applyImport, title: state.stage === "applying" ? (globalThis.__dshTavernT?.("transfer.329c7b38") ?? "导入还在进行，大包可能要几分钟") : "" }, busy ? (globalThis.__dshTavernT?.("transfer.de56a0bf") ?? "导入中…") : (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入"))
+					h("button", { type: "button", className: "dsh-tavern-btn primary", disabled: busy || totals.applyCount === 0, onClick: applyImport, title: state.stage === "applying" ? (globalThis.__dshTavernT?.("transfer.329c7b38") ?? "导入还在进行，大包可能要几分钟") : "" }, busy ? (globalThis.__dshTavernT?.("transfer.de56a0bf") ?? "导入中…") : (globalThis.__dshTavernT?.("transfer.de6433b7") ?? "确认导入"))
 				) : null
 			)
 		}

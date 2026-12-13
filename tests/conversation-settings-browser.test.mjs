@@ -446,3 +446,53 @@ test('本局设置随舞台和剧情罗盘的启用状态显示与隐藏', async
   await stageTool.waitFor()
   assert.equal(backgroundReads(), 3)
 })
+
+test('本局设置写入失败时，不能继续将旧设置保存为默认模板', async t => {
+  let resolveWrite
+  const writeGate = new Promise(resolve => { resolveWrite = resolve })
+  let signalWriteSeen
+  const writeSeen = new Promise(resolve => { signalWriteSeen = resolve })
+  const { page, calls } = await openTavernSettings(t, {
+    sessionId: 'game',
+    async respond(method) {
+      if (method === 'listSessions') return { sessions: [{ sessionId: 'game', mode: 'story' }] }
+      if (method === 'getSession') return { view: { sessionId: 'game', mode: 'story', playerName: '阿良', runtimePreset: null, statusBarPlacement: 'sidebar' } }
+      if (method === 'listPresets') return { presets: [] }
+      if (method === 'getUserPreferenceProfile') return { userProfile: { profiles: [] }, currentConversation: { enabled: false } }
+      if (method === 'listGamePlugins') return { plugins: { plugins: [], errors: [], settings: [], tasks: { settlement: [], manual: [] } } }
+      if (method === 'getConversationWritingSkills') return { skills: [] }
+      if (method === 'getBackgroundModelReasoning') return { reasoning: { efforts: [] } }
+      if (method === 'getConversationBackgroundConfig') {
+        return {
+          backgroundModel: null,
+          backgroundTasks: {},
+          webSearchEnabled: false,
+          disabledForegroundTools: [],
+          foregroundTools: [],
+          modelCatalog: []
+        }
+      }
+      if (method === 'setConversationBackgroundConfig') {
+        signalWriteSeen()
+        await writeGate
+        throw new Error('写入配置失败')
+      }
+      if (method === 'saveConversationSettingsAsDefaultTemplate') {
+        return { saved: true, warnings: [] }
+      }
+    }
+  })
+
+  const online = page.getByLabel('联网搜索', { exact: true })
+  await online.waitFor()
+  await online.click()
+  await writeSeen
+
+  // 在开关写入尚未落定前点击「保存目前设置为默认模板」
+  await templateMenu(page, '保存目前设置为默认模板')
+  resolveWrite()
+
+  await page.getByRole('alert').filter({ hasText: '本局设置保存失败，未保存为默认模板' }).waitFor()
+  assert.equal(calls.some(call => call.method === 'saveConversationSettingsAsDefaultTemplate'), false)
+  assert.equal(await page.getByRole('status').filter({ hasText: '已保存目前设置为默认模板' }).count(), 0)
+})

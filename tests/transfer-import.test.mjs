@@ -120,7 +120,8 @@ function environment(options = {}) {
     tavernVersion: '3.1.0',
     assets: options.assets,
     chats: options.chats,
-    memory: options.memory
+    memory: options.memory,
+    pluginData: options.pluginData
   })
 
   const importer = createTransferImport({
@@ -145,6 +146,7 @@ function environment(options = {}) {
     assets: options.assets,
     chats: options.chats,
     memory: options.memory,
+    pluginData: options.pluginData,
     backup: options.backup ?? (async (name, text) => { state.backups.push({ name, text }); return 'backups/transfer/20261027-160000/' + name }),
     removeCreated: async (kind, path) => {
       const map = { cards: state.cards, worldbooks: state.worldbooks, presets: state.presets }[kind]
@@ -351,4 +353,33 @@ test('带封面的人物卡导出为 PNG 卡，导入另一台机器时按 PNG �
   // 没有封面的卡照旧是 JSON
   const plain = await bundleFrom(environment(), { cards: ['cards/作家.json'] })
   assert.equal(plain.manifest.parts.find(part => part.kind === 'cards').items[0].entry, 'parts/cards/作家.json')
+})
+
+test('传入 selection 时，未包含或空数组的板块不导入也不覆盖（如取消勾选插件数据）', async () => {
+  const fromPluginData = {
+    async list() { return [{ key: 'alpha', title: 'Alpha 插件', meta: '10 B', bytes: 10 }] },
+    async collect(keys) {
+      return keys.map(key => ({ key, title: 'Alpha 插件', fileName: key + '.json', content: Buffer.from(JSON.stringify({ plugin: key, data: { mode: 'from-bundle' } })) }))
+    }
+  }
+  const bundle = await bundleFrom(environment({ pluginData: fromPluginData }), { cards: ['cards/作家.json'], 'plugin-data': ['alpha'] })
+
+  for (const selection of [{ cards: ['cards/作家.json'] }, { cards: ['cards/作家.json'], 'plugin-data': [] }]) {
+    const savedPluginData = new Map([['alpha', { mode: 'local-original' }]])
+    const toPluginData = {
+      async list() { return [{ key: 'alpha', title: 'Alpha 插件', meta: '10 B', bytes: 10 }] },
+      async importOne({ key, content }) {
+        const parsed = JSON.parse(content.toString('utf8'))
+        savedPluginData.set(key, parsed.data)
+        return { plugin: key }
+      }
+    }
+    const to = environment({ cards: [], pluginData: toPluginData })
+    const result = await to.importer.apply({ manifest: bundle.manifest, files: bundle.files, selection })
+    const rows = Object.fromEntries(result.results.map(row => [row.kind, row]))
+    assert.equal(rows.cards.added, 1)
+    assert.equal(rows['plugin-data'].overwritten, 0)
+    assert.equal(rows['plugin-data'].skipped, 1)
+    assert.deepEqual(savedPluginData.get('alpha'), { mode: 'local-original' }, '取消勾选的插件数据不应被导入覆盖')
+  }
 })
