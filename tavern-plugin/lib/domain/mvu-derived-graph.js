@@ -38,7 +38,7 @@ function validateDerivedPointer(rawPath, label) {
 
 /**
  * Normalize a controller `derived` map into canonical node definitions.
- * Supports both full object form `{ deps?, compute, description?, when? }`
+ * Supports both full object form `{ deps?, compute, description?, when?, foregroundVisible? }`
  * and shorthand function form `({ get, state, ... }) => value`.
  */
 export function normalizeDerivedSpec(derived, contextName = 'derived') {
@@ -64,6 +64,7 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
     let deps = []
     let description = ''
     let when = null
+    let foregroundVisible = false
 
     if (typeof rawDef === 'function') {
       compute = rawDef
@@ -100,6 +101,13 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
         }
         when = rawDef.when
       }
+
+      if (rawDef.foregroundVisible !== undefined && rawDef.foregroundVisible !== null) {
+        if (typeof rawDef.foregroundVisible !== 'boolean') {
+          throw new TypeError(label + '.foregroundVisible: 必须是布尔值')
+        }
+        foregroundVisible = rawDef.foregroundVisible
+      }
     } else {
       throw new TypeError(label + ': 派生节点定义必须是函数或包含 compute 的对象')
     }
@@ -110,6 +118,7 @@ export function normalizeDerivedSpec(derived, contextName = 'derived') {
       compute,
       description,
       when,
+      foregroundVisible,
       declarationIndex: declarationIndex++
     }
     nodes.push(node)
@@ -304,6 +313,7 @@ function compileMvuDerivedNodes(rawNodes, { classification = null } = {}) {
     kind: 'derived',
     deps: [...node.deps],
     description: node.description,
+    foregroundVisible: Boolean(node.foregroundVisible),
     level: node.level,
     ...(node.owner ? { owner: node.owner } : {}),
     ...(node.controller ? { controller: node.controller } : {})
@@ -317,6 +327,7 @@ function compileMvuDerivedNodes(rawNodes, { classification = null } = {}) {
     compute: node.compute,
     when: node.when,
     description: node.description,
+    foregroundVisible: Boolean(node.foregroundVisible),
     level: node.level,
     owner: node.owner || '',
     controller: node.controller || ''
@@ -379,9 +390,75 @@ export function mergeDerivedAutoClassification(classification, derivedOrGraph) {
   for (const [path, rule] of Object.entries(autoEntries)) {
     if (!Object.hasOwn(merged, path)) {
       merged[path] = { ...rule }
+    } else if (merged[path] && merged[path].llm === false && merged[path].code === true && !merged[path].kind) {
+      merged[path] = { ...merged[path], kind: 'derived' }
     }
   }
   return Object.keys(merged).length ? merged : null
+}
+
+/**
+ * Extract a classification map containing ONLY derived paths (`{ llm: false, code: true, kind: 'derived' }`).
+ * Used in `/force` mode so basic variables (including codeOnly base variables) are unlocked while
+ * derived DAG paths remain hidden from the background model and read-only.
+ */
+export function extractDerivedOnlyClassification(classification, controllers = null) {
+  const out = {}
+  const base = normalizeMvuClassification(classification)
+  if (base) {
+    for (const [path, rule] of Object.entries(base)) {
+      if (rule && rule.llm === false && rule.code === true && rule.kind === 'derived') {
+        out[path] = { llm: false, code: true, kind: 'derived' }
+      }
+    }
+  }
+  if (Array.isArray(controllers)) {
+    for (const controller of controllers) {
+      if (!controller || typeof controller !== 'object') continue
+      if (controller.derivedGraph && Array.isArray(controller.derivedGraph.evaluators)) {
+        for (const node of controller.derivedGraph.evaluators) {
+          if (node?.path) out[node.path] = { llm: false, code: true, kind: 'derived' }
+        }
+      } else if (isPlainObject(controller.derived)) {
+        for (const rawPath of Object.keys(controller.derived)) {
+          const canonical = normalizeMvuClassificationPointer(rawPath)
+          if (canonical && canonical !== '/') {
+            out[canonical] = { llm: false, code: true, kind: 'derived' }
+          }
+        }
+      }
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
+
+/**
+ * Collect canonical paths of all derived nodes across controllers that are NOT explicitly
+ * marked `foregroundVisible: true`. Later controllers override earlier ones on duplicate paths.
+ */
+export function extractDerivedForegroundHidden(controllers) {
+  if (!Array.isArray(controllers) || !controllers.length) return []
+  const visibility = new Map()
+  for (const controller of controllers) {
+    if (!controller || typeof controller !== 'object') continue
+    if (controller.derivedGraph && Array.isArray(controller.derivedGraph.evaluators)) {
+      for (const node of controller.derivedGraph.evaluators) {
+        if (node?.path) visibility.set(node.path, node.foregroundVisible === true)
+      }
+    } else if (isPlainObject(controller.derived)) {
+      for (const [rawPath, rawDef] of Object.entries(controller.derived)) {
+        const canonical = normalizeMvuClassificationPointer(rawPath)
+        if (canonical && canonical !== '/') {
+          visibility.set(canonical, isPlainObject(rawDef) && rawDef.foregroundVisible === true)
+        }
+      }
+    }
+  }
+  const hidden = []
+  for (const [path, fgVisible] of visibility.entries()) {
+    if (!fgVisible) hidden.push(path)
+  }
+  return hidden
 }
 
 /**
@@ -412,6 +489,7 @@ export function compileMergedMvuDerivedGraph(controllers, { classification = nul
         compute: item.compute,
         when: item.when || null,
         description: item.description || '',
+        foregroundVisible: Boolean(item.foregroundVisible),
         owner: item.owner || owner,
         controller: item.controller || name,
         declarationIndex: declIdx++

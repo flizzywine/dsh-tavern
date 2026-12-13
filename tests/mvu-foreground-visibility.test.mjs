@@ -109,10 +109,88 @@ test('buildMvuForegroundPolicy 合并 foregroundHidden、mvuVisibility(unlisted/
   assert.equal(isPathHiddenFromForeground(policy, '/幕后/真相', { 剧情: { 已揭晓: true } }), false)
 
   // Code-only & derived paths are hidden from foreground updates by default, while co-managed is not
+  assert.equal(isPathHiddenFromForeground(policy, '/衍生/总评'), true, 'derived path auto-hidden from foreground by default')
   assert.equal(isUpdateHiddenFromForeground(policy, '/衍生/战力'), true)
   assert.equal(isUpdateHiddenFromForeground(policy, '/衍生/总评'), true)
   assert.equal(isUpdateHiddenFromForeground(policy, '/关系/好感'), false)
   assert.equal(isUpdateHiddenFromForeground(policy, '/生理周期/阶段'), true)
+})
+
+test('derived 节点默认对前台三入口全部隐身，显式标注 foregroundVisible: true 时放行前台读取', () => {
+  const before = {
+    时空: { 累计天数: 1, 星期: '周一', 是否周末: false },
+    关系: { 好感度: 20, 阶段索引: 1, 关系阶段: '陌生合租', 阶段好感上限: 25 }
+  }
+  const after = {
+    时空: { 累计天数: 6, 星期: '周六', 是否周末: true },
+    关系: { 好感度: 30, 阶段索引: 2, 关系阶段: '熟悉室友', 阶段好感上限: 50 }
+  }
+  const chat = makeChat(after)
+  const twoRoundChat = {
+    mode: 'story',
+    mvu: { enabled: true },
+    messages: [
+      { role: 'assistant', swipeId: 0, variables: [{ stat_data: before }] },
+      { role: 'user', text: '继续' },
+      { role: 'assistant', swipeId: 0, variables: [{ stat_data: after }] }
+    ]
+  }
+
+  // Note: NO foregroundHidden declared at all — hiding of derived paths is automatic!
+  const policy = buildMvuForegroundPolicy({
+    controllers: [{
+      classification: { '/时空/累计天数': 'code', '/关系/阶段索引': 'code' },
+      derived: {
+        '/时空/星期': { deps: ['/时空/累计天数'], foregroundVisible: true, compute: () => '周六' },
+        '/时空/是否周末': { deps: ['/时空/星期'], compute: () => true },
+        '/关系/关系阶段': { deps: ['/关系/阶段索引'], foregroundVisible: true, compute: () => '熟悉室友' },
+        '/关系/阶段好感上限': { deps: ['/关系/阶段索引'], compute: () => 50 }
+      }
+    }]
+  })
+  assert.ok(policy)
+
+  // Default derived paths are hidden; foregroundVisible: true paths are allowed
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/星期'), false)
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/是否周末'), true)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/关系阶段'), false)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/阶段好感上限'), true)
+
+  // 1) <variable_directory> hides default derived paths, shows foregroundVisible: true derived paths
+  const session = createMemorySession('s-derived-fg')
+  ensureSessionVariableDirectory(session, chat, policy)
+  const dirSec = sessionVariableDirectorySection(session)
+  assert.ok(dirSec)
+  assert.match(dirSec.text, /"\/时空\/星期"/)
+  assert.match(dirSec.text, /"\/关系\/关系阶段"/)
+  assert.doesNotMatch(dirSec.text, /是否周末|阶段好感上限/)
+
+  // 2) tavern_read_variables hides default derived paths, allows foregroundVisible: true derived paths
+  assert.equal(readVariables(chat, { action: 'read', path: '/时空/是否周末' }, { foregroundPolicy: policy }).found, false)
+  assert.equal(readVariables(chat, { action: 'read', path: '/关系/阶段好感上限' }, { foregroundPolicy: policy }).found, false)
+  assert.deepEqual(readVariables(chat, { action: 'search', query: '上限' }, { foregroundPolicy: policy }).entries, [])
+  assert.equal(readVariables(chat, { action: 'read', path: '/时空/星期' }, { foregroundPolicy: policy }).value, '周六')
+  assert.equal(readVariables(chat, { action: 'read', path: '/关系/关系阶段' }, { foregroundPolicy: policy }).value, '熟悉室友')
+
+  // 3) Foreground variable updates omit default derived paths (even when hideCodeUpdatesFromForeground: false)
+  const changesText = lastRoundVariableChanges(twoRoundChat, policy)
+  assert.ok(changesText)
+  assert.match(changesText, /\/关系\/好感度 = 30/)
+  assert.doesNotMatch(changesText, /是否周末|阶段好感上限/)
+
+  const allowCodePolicy = buildMvuForegroundPolicy({
+    controllers: [{
+      hideCodeUpdatesFromForeground: false,
+      derived: {
+        '/时空/星期': { deps: ['/时空/累计天数'], foregroundVisible: true, compute: () => '周六' },
+        '/时空/是否周末': { deps: ['/时空/星期'], compute: () => true }
+      }
+    }]
+  })
+  const allowCodeText = lastRoundVariableChanges(twoRoundChat, allowCodePolicy)
+  assert.ok(allowCodeText)
+  assert.match(allowCodeText, /\/时空\/星期 = "周六"/)
+  assert.doesNotMatch(allowCodeText, /是否周末/)
 })
 
 test('入口 1：<variable_directory> 过滤隐藏路径、空壳父对象与全空省略，并剔除后台维护冗余说明', () => {

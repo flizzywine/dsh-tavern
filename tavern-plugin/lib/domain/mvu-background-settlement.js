@@ -16,7 +16,7 @@ import {
   pruneSchemaForSettlement,
   pruneVariablesForSettlement
 } from './mvu-classification.js'
-import { compileMergedMvuDerivedGraph, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { compileMergedMvuDerivedGraph, extractDerivedOnlyClassification, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -807,6 +807,7 @@ export function createMvuBackgroundTaskFrame(input = {}) {
   const variableClassification = Array.isArray(input.mvuControllers) && input.mvuControllers.length
     ? mergeDerivedAutoClassification(baseClassification, input.mvuControllers)
     : baseClassification
+  const derivedClassification = extractDerivedOnlyClassification(variableClassification, input.mvuControllers)
   const storyText = extractMvuStoryText(input.storyText)
   const messageId = Number(input.messageId)
   const swipeId = Number(input.swipeId)
@@ -830,11 +831,12 @@ export function createMvuBackgroundTaskFrame(input = {}) {
     foregroundOutput: { storyText },
     authoritativeState: { currentVariables, variableSchema, variableLimits: Array.isArray(input.variableLimits) ? clone(input.variableLimits) : [],
       ...(variableClassification ? { variableClassification: clone(variableClassification) } : {}),
+      ...(derivedClassification ? { derivedClassification: clone(derivedClassification) } : {}),
       // The write gate's words for the prompt (the card's limits and the rules' constraints), from the same gate that checks.
       variableRules: createMvuWriteGate({
         limits: Array.isArray(input.variableLimits) ? input.variableLimits : [],
         constraints: input.variableConstraints || null,
-        classification: variableClassification
+        classification: forceBypass ? derivedClassification : variableClassification
       }).describe() },
     taskRules: {
       updateRules: Array.isArray(input.updateRules) ? input.updateRules.map(str).filter(Boolean) : [],
@@ -869,7 +871,8 @@ export function projectMvuBackgroundRequest(frame) {
   const updateRules = Array.isArray(rules.updateRules) ? rules.updateRules : []
   const forceBypass = rules.forceBypass === true
   const classification = normalizeMvuClassification(state.variableClassification)
-  const projectionClassification = forceBypass ? null : classification
+  const derivedClassification = normalizeMvuClassification(state.derivedClassification)
+  const projectionClassification = forceBypass ? derivedClassification : classification
   const projectedSchema = projectionClassification ? pruneSchemaForSettlement(state.variableSchema || {}, projectionClassification) : (state.variableSchema || {})
   const projectedSnapshot = promptVariables(withToolOperations(state.currentVariables, toolOperationsOf(rules.toolResults || [])), projectionClassification)
   return {
@@ -1031,8 +1034,9 @@ export function createMvuSettlementModule(options = {}) {
     const forceBypass = frame.taskRules.forceBypass === true
     const gate = gateOf(input, frame)
     const classification = normalizeMvuClassification(frame.authoritativeState.variableClassification)
+    const derivedClassification = normalizeMvuClassification(frame.authoritativeState.derivedClassification)
     const controllers = Array.isArray(input.mvuControllers) ? input.mvuControllers : []
-    const hasPipeline = Boolean(classification || controllers.length > 0)
+    const hasPipeline = Boolean(classification || derivedClassification || controllers.length > 0)
     const rows = toolRowsWith(input, frame.taskRules.toolResults, backfill)
     submission = resolveSubmissionPaths(submission, input.currentVariables)
     // The tools' values are the host's to write: the background's operations on those paths are dropped (its copy of
@@ -1054,15 +1058,16 @@ export function createMvuSettlementModule(options = {}) {
         try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'tool-paths-dropped', operations: dropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
     }
-    if (classification && !forceBypass && submission.operations.length) {
+    const writeStripClassification = forceBypass ? derivedClassification : classification
+    if (writeStripClassification && submission.operations.length) {
       const codeDropped = []
       submission = { ...submission, operations: submission.operations.filter(operation => {
-        const hit = operationPointers(operation).some(pointer => isCodeOwnedPath(classification, pointer))
+        const hit = operationPointers(operation).some(pointer => isCodeOwnedPath(writeStripClassification, pointer))
         if (hit) codeDropped.push(operation)
         return !hit
       }) }
       if (codeDropped.length) {
-        try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'code-owned-paths-dropped', operations: codeDropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
+        try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: forceBypass ? 'derived-paths-dropped' : 'code-owned-paths-dropped', operations: codeDropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
     }
     const keptPointers = kept.flatMap(operationPointers)
@@ -1337,8 +1342,9 @@ export function createMvuSettlementModule(options = {}) {
         }
       }
 
-      // Stage 3: Pure Derived Recomputation (retained in /force mode with explicit-path write protection).
-      // Stage 3a: Declarative Derived DAG evaluated in topological order so upstream updates cascade to downstream nodes.
+      // Stage 3: Pure Derived Recomputation.
+      // Stage 3a: Declarative Derived DAG is the single source of truth for all derived paths —
+      // always evaluated in topological order (including under /force) from updated base variables.
       const derivedOps = []
       const mergedDerived = compileMergedMvuDerivedGraph(controllers, { classification })
       if (mergedDerived.evaluators.length) {
@@ -1346,19 +1352,10 @@ export function createMvuSettlementModule(options = {}) {
           order: [...mergedDerived.order],
           evaluatedNodes: [],
           changedPaths: [],
-          skippedExplicitPaths: [],
           skippedGuardPaths: []
         }
         for (const node of mergedDerived.evaluators) {
           const targetPointer = variablesPointer(node.path)
-          if (forceBypass && explicitPaths.some(explicit => pathsOverlap(targetPointer, explicit))) {
-            if (!protectedDeriveSet.has(targetPointer)) {
-              protectedDeriveSet.add(targetPointer)
-              protectedDerivePaths.push(targetPointer)
-            }
-            derivedGraphEval.skippedExplicitPaths.push(node.path)
-            continue
-          }
           const evalCtx = {
             get: p => valueAtPointer(workingVariables, variablesPointer(p)).value,
             has: p => valueAtPointer(workingVariables, variablesPointer(p)).exists,
@@ -1600,7 +1597,7 @@ export function createMvuSettlementModule(options = {}) {
       } catch (error) {
         await record('submission-rejected', { error: error.message, argumentKeys: Object.keys(object(call?.arguments)), operations: object(call?.arguments).operations })
         feedback = { ok: false, retryable: attempt < maxAttempts, rolledBack: true, error: error.message,
-          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.taskRules.forceBypass ? null : frame.authoritativeState.variableClassification) }),
+          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.taskRules.forceBypass ? frame.authoritativeState.derivedClassification : frame.authoritativeState.variableClassification) }),
           attemptsRemaining: maxAttempts - attempt }
         result = { variables: clone(input.currentVariables), receipt: { version: 1, status: 'error',
           summary: feedback.error, diagnosticId, changes: [], sideEffects: [], failures: [{ message: feedback.error }] } }
@@ -1689,7 +1686,7 @@ export function createMvuSettlementModule(options = {}) {
         ...(applied.ignored.length ? { ignored: [...new Set(applied.ignored.map(operation => operation.path))] } : {}),
         ...(dropped.length ? { dropped } : {}),
         runtimeDiagnostics: applied.applied.diagnostics || [],
-        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? null : frame.authoritativeState.variableClassification) }),
+        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? frame.authoritativeState.derivedClassification : frame.authoritativeState.variableClassification) }),
         attemptsRemaining: maxAttempts - attempt
       }
       await record('result', {

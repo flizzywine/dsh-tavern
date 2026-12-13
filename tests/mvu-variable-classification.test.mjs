@@ -677,13 +677,36 @@ test('/force 模式解锁后台 codeOnly 视图投影与 schema，且不破坏�
   assert.doesNotMatch(normalReq.turnContext, /"周期天数"/)
   assert.doesNotMatch(debugReq.turnContext, /"累计天数"/)
 
-  // /force unlocks full stat_data & schema including all codeOnly paths and injects force directive
+  // /force unlocks all basic variables (including codeOnly base variables), while keeping derived paths hidden
   assert.match(forceReq.turnContext, /"累计天数":1/)
   assert.match(forceReq.turnContext, /"阶段索引":1/)
   assert.match(forceReq.turnContext, /"周期天数":27/)
   assert.match(forceReq.turnContext, /"阶段好感上限":25/)
   assert.match(forceReq.turnContext, /\/force/)
-  assert.match(forceReq.turnContext, /derive/)
+  assert.match(forceReq.turnContext, /只需修改基础变量，派生变量会由系统自动推导/)
+
+  // When derived DAG nodes are declared, /force unlocks basic codeOnly variables but still prunes derived nodes
+  const forceWithDerivedReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame({
+    ...baseInput,
+    mvuControllers: [{
+      owner: 'test-plugin',
+      name: 'dag-view',
+      classification: { '/时空/累计天数': 'code', '/关系/阶段索引': 'code' },
+      derived: {
+        '/时空/星期': { deps: ['/时空/累计天数'], compute: () => '周四' },
+        '/关系/阶段好感上限': { deps: ['/关系/阶段索引'], compute: () => 75 },
+        '/关系/关系阶段': { deps: ['/关系/阶段索引'], compute: () => '暧昧升温' }
+      }
+    }],
+    debugDirective: { instruction: '跳到第4天，进入阶段3', mode: 'force', forceBypass: true }
+  }))
+  assert.equal(forceWithDerivedReq.system, normalReq.system)
+  assert.match(forceWithDerivedReq.turnContext, /"累计天数":1/)
+  assert.match(forceWithDerivedReq.turnContext, /"阶段索引":1/)
+  assert.match(forceWithDerivedReq.turnContext, /"周期天数":27/)
+  assert.doesNotMatch(forceWithDerivedReq.turnContext, /"星期"/)
+  assert.doesNotMatch(forceWithDerivedReq.turnContext, /"阶段好感上限"/)
+  assert.doesNotMatch(forceWithDerivedReq.turnContext, /"关系阶段"/)
 })
 
 test('/force 4 阶段放行：跳过 Stage 1/2/3、保留 Stage 4 derive 自动补齐并严格保护显式路径，支持确定性 resume', async () => {
@@ -906,7 +929,7 @@ test('/force 4 阶段放行：跳过 Stage 1/2/3、保留 Stage 4 derive 自动�
   assert.equal(resD.variables.stat_data.关系.好感度, 25, '/debug modulates +50 -> +5 (20+5=25)')
 })
 
-test('registerMvuController 声明式 derived 自动归类为 codeOnly，并与 /force 显式路径保护及级联传播协同工作', { skip: !cordis }, async () => {
+test('registerMvuController 声明式 derived 单一真源：/force 解锁基础变量、隐藏并剥离 derived 误写、由 DAG 级联算出权威值', { skip: !cordis }, async () => {
   const root = new cordis.Context()
   const api = createTavernPluginApi({
     ctx: root,
@@ -923,7 +946,7 @@ test('registerMvuController 声明式 derived 自动归类为 codeOnly，并与 
     apply(ctx) {
       ctx.tavern.registerMvuController({
         name: 'dag',
-        classification: { '/时空/累计天数': 'code' },
+        classification: { '/时空/累计天数': 'code', '/关系/阶段索引': 'code' },
         derived: {
           '/时空/星期': {
             deps: ['/时空/累计天数'],
@@ -951,32 +974,40 @@ test('registerMvuController 声明式 derived 自动归类为 codeOnly，并与 
     assert.equal(isCodeOwnedPath(controllers[0].classification, '/关系/阶段好感上限'), true)
     assert.equal(isCodeOwnedPath(controllers[0].classification, '/关系/关系阶段'), true)
 
+    const diagEvents = []
     const mod = createMvuSettlementModule({
       model: { async run() { throw new Error('unused') } },
-      runtime: makeMockRuntime()
+      runtime: makeMockRuntime(),
+      diagnostics: { async record(_sid, evt) { diagEvents.push(evt) } }
     })
     const vars = sampleState()
-    // /force overrides middle node 阶段好感上限=99 while setting 阶段索引=3 -> 阶段好感上限 protected, 关系阶段 cascades with 99!
+    // /force updates base variables (累计天数=4, 阶段索引=3, 好感度=65) and erroneously writes derived 阶段好感上限=99
+    // -> derived write is stripped, Stage 4 DAG cascades authoritative 星期='周四', 阶段好感上限=75, 关系阶段='暧昧升温(75)'!
     const res = await mod.resumeVariables({
       operationId: 'op-reg-dag', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 'game-dag',
-      turn: 2, messageId: 2, swipeId: 0, storyText: '跳到第4天，进入阶段3且上限临时99。',
+      turn: 2, messageId: 2, swipeId: 0, storyText: '跳到第4天，进入阶段3，好感度65。',
       currentVariables: vars,
       variableClassification: controllers[0].classification,
       mvuControllers: controllers,
-      debugDirective: { instruction: '第4天、阶段3、上限99', mode: 'force', forceBypass: true },
+      debugDirective: { instruction: '第4天、阶段3、好感度65', mode: 'force', forceBypass: true },
       submission: {
         operations: [
           { op: 'replace', path: '/stat_data/时空/累计天数', value: 4 },
           { op: 'replace', path: '/stat_data/关系/阶段索引', value: 3 },
+          { op: 'replace', path: '/stat_data/关系/好感度', value: 65 },
           { op: 'replace', path: '/stat_data/关系/阶段好感上限', value: 99 }
         ]
       }
     })
+    assert.equal(diagEvents.some(e => e.stage === 'derived-paths-dropped' && e.operations.length === 1), true)
+    assert.equal(res.variables.stat_data.时空.累计天数, 4)
     assert.equal(res.variables.stat_data.时空.星期, '周四')
-    assert.equal(res.variables.stat_data.关系.阶段好感上限, 99)
-    assert.equal(res.variables.stat_data.关系.关系阶段, '暧昧升温(99)')
-    assert.deepEqual(res.receipt.protectedDerivePaths, ['/stat_data/关系/阶段好感上限'])
-    assert.deepEqual(res.receipt.derivedGraphEval.skippedExplicitPaths, ['/关系/阶段好感上限'])
+    assert.equal(res.variables.stat_data.关系.阶段索引, 3)
+    assert.equal(res.variables.stat_data.关系.好感度, 65)
+    assert.equal(res.variables.stat_data.关系.阶段好感上限, 75)
+    assert.equal(res.variables.stat_data.关系.关系阶段, '暧昧升温(75)')
+    assert.equal(res.receipt.protectedDerivePaths, undefined)
+    assert.deepEqual(res.receipt.derivedGraphEval.changedPaths, ['/时空/星期', '/关系/阶段好感上限', '/关系/关系阶段'])
   } finally {
     await fiber.dispose()
   }

@@ -399,6 +399,10 @@ test('/force keeps fixed system prefix byte-identical to normal and /debug turns
   const lastForceMsg = forceReq.messages.at(-1)
   assert.equal(lastForceMsg.role, 'user')
   assert.equal(lastForceMsg.content[0].text, formatForegroundDebugDirective('跳到第4天并进入阶段3', { forceBypass: true }))
+
+  // Settlement /force directive explicitly tells the model to only modify base variables while system derives derived ones
+  const settlementForce = formatSettlementDebugDirective('跳到第4天，进入阶段3', { forceBypass: true })
+  assert.match(settlementForce, /只需修改基础变量，派生变量会由系统自动推导/)
 })
 
 test('/debug 和 /force 通过 inputTriggers 注册为纯文本斜杠补全，不拦截正常提交并补全尾随空格', async () => {

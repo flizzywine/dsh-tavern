@@ -11,7 +11,7 @@ import {
   normalizeMvuClassification,
   normalizeMvuClassificationPointer
 } from './mvu-classification.js'
-import { mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { extractDerivedForegroundHidden, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 import { matchMvuVisibilityRule, normalizeMvuVisibility } from './mvu-visibility.js'
 
 function isPlainObject(value) {
@@ -137,6 +137,7 @@ export function buildMvuForegroundPolicy({
   }
   if (Array.isArray(controllers)) {
     for (const controller of controllers) addPatterns(controller?.foregroundHidden)
+    addPatterns(extractDerivedForegroundHidden(controllers))
   }
   addPatterns(foregroundHidden)
 

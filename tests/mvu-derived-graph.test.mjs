@@ -199,16 +199,18 @@ test('compileMvuDerivedGraph 严格拦截自环、2 节点环、3 节点环与�
   )
 })
 
-test('normalizeDerivedSpec 支持简写形式、JSON Pointer 标准化与参数校验', () => {
+test('normalizeDerivedSpec 支持简写形式、foregroundVisible、JSON Pointer 标准化与参数校验', () => {
   const spec = normalizeDerivedSpec({
     '/stat_data/时空/星期': ({ get }) => get('/时空/累计天数'),
-    '时空/是否周末': { deps: ['/stat_data/时空/星期', '/时空/星期'], compute: ({ get }) => get('/时空/星期') === '周六' }
+    '时空/是否周末': { deps: ['/stat_data/时空/星期', '/时空/星期'], foregroundVisible: true, compute: ({ get }) => get('/时空/星期') === '周六' }
   })
   assert.equal(spec.nodes.length, 2)
   assert.equal(spec.nodes[0].path, '/时空/星期')
   assert.deepEqual(spec.nodes[0].deps, [])
+  assert.equal(spec.nodes[0].foregroundVisible, false)
   assert.equal(spec.nodes[1].path, '/时空/是否周末')
   assert.deepEqual(spec.nodes[1].deps, ['/时空/星期'], 'deduplicates normalized deps')
+  assert.equal(spec.nodes[1].foregroundVisible, true)
 
   // Duplicate normalized target path throws
   assert.throws(
@@ -219,11 +221,12 @@ test('normalizeDerivedSpec 支持简写形式、JSON Pointer 标准化与参数�
     /重复声明了派生路径/
   )
 
-  // Invalid target / compute / when throws
+  // Invalid target / compute / when / foregroundVisible throws
   assert.throws(() => normalizeDerivedSpec({ '/时空/$meta': () => 1 }), /\$meta/)
   assert.throws(() => normalizeDerivedSpec({ '/时空/*': () => 1 }), /通配符/)
   assert.throws(() => normalizeDerivedSpec({ '/时空/星期': { compute: 'not-a-fn' } }), /compute/)
   assert.throws(() => normalizeDerivedSpec({ '/时空/星期': { compute: () => 1, when: 123 } }), /when/)
+  assert.throws(() => normalizeDerivedSpec({ '/时空/星期': { compute: () => 1, foregroundVisible: 'yes' } }), /foregroundVisible/)
 })
 
 test('derived 目标路径自动归入 codeOnly（后台视图裁剪 + 非 /force 越权写剥离），且尊重显式 classification', () => {
@@ -357,10 +360,9 @@ test('Stage 4 级联求值引擎：线性链与菱形依赖精确传播，跳过
   // derivedGraphEval summary present on receipt
   assert.ok(res.receipt.derivedGraphEval)
   assert.deepEqual(res.receipt.derivedGraphEval.changedPaths, ['/时空/星期', '/时空/是否周末', '/关系/综合评分'])
-  assert.deepEqual(res.receipt.derivedGraphEval.skippedExplicitPaths, [])
 })
 
-test('/force 与 derived DAG 天作之合：改上游级联下游；显式改中间节点 B 保护 B 不被覆盖且 C 按新 B 重算', async () => {
+test('/force 单一真源：仅解锁基础变量、继续隐藏 derived；改上游级联下游，误写 derived 被剥离并由 DAG 权威值覆盖', async () => {
   const vars = cycleState()
   const controller = {
     owner: 'test-plugin',
@@ -394,12 +396,30 @@ test('/force 与 derived DAG 天作之合：改上游级联下游；显式改中
     }
   }
 
+  // /force background view unlocks basic codeOnly (/生理周期/周期天数) while keeping derived paths hidden
+  const forceFrame = createMvuBackgroundTaskFrame({
+    operationId: 'op-force-view', chatId: 'c1', branchId: 'main', basedOnRevision: 1,
+    messageId: 2, swipeId: 0, storyText: '跳到周期第15天。',
+    currentVariables: vars,
+    variableClassification: controller.classification,
+    mvuControllers: [controller],
+    debugDirective: { instruction: '周期天数设为15', mode: 'force', forceBypass: true }
+  })
+  const forceReq = projectMvuBackgroundRequest(forceFrame)
+  assert.match(forceReq.turnContext, /"周期天数":5/)
+  assert.doesNotMatch(forceReq.turnContext, /"周期阶段"/)
+  assert.doesNotMatch(forceReq.turnContext, /"体感状态"/)
+  assert.doesNotMatch(forceReq.turnContext, /"提示标签"/)
+  assert.match(forceReq.turnContext, /只需修改基础变量，派生变量会由系统自动推导/)
+
+  const diagEvents = []
   const mod = createMvuSettlementModule({
     model: { async run() { throw new Error('unused') } },
-    runtime: makeMockRuntime()
+    runtime: makeMockRuntime(),
+    diagnostics: { async record(_sid, evt) { diagEvents.push(evt) } }
   })
 
-  // Case 1: /force sets upstream A (/生理周期/周期天数 = 15) -> B (周期阶段), C (体感状态), D (提示标签) all cascade!
+  // Case 1: /force sets upstream base variable A (/生理周期/周期天数 = 15) -> B (周期阶段), C (体感状态), D (提示标签) all cascade!
   const res1 = await mod.resumeVariables({
     operationId: 'op-force-dag-1', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
     turn: 2, messageId: 2, swipeId: 0, storyText: '跳到周期第15天。',
@@ -414,28 +434,31 @@ test('/force 与 derived DAG 天作之合：改上游级联下游；显式改中
   assert.equal(res1.variables.stat_data.生理周期.周期阶段, '排卵期')
   assert.equal(res1.variables.stat_data.生理周期.体感状态, '微热敏感')
   assert.equal(res1.variables.stat_data.生理周期.提示标签, '排卵期·微热敏感')
-  assert.deepEqual(res1.receipt.derivedGraphEval.skippedExplicitPaths, [])
   assert.equal(res1.receipt.protectedDerivePaths, undefined)
+  assert.deepEqual(res1.receipt.derivedGraphEval.changedPaths, ['/生理周期/周期阶段', '/生理周期/体感状态', '/生理周期/提示标签'])
 
-  // Case 2: /force explicitly sets middle node B (/生理周期/周期阶段 = '黄体期') while A stays 5 (which would compute '经期')
-  // -> B is protected from being overwritten back to '经期', AND downstream C & D immediately read B='黄体期' and recompute!
+  // Case 2: /force erroneously tries to write derived node (/生理周期/周期阶段 = '黄体期') alongside base variable (/生理周期/周期天数 = 15)
+  // -> derived write is stripped (derived-paths-dropped) and Stage 4 DAG authoritatively computes '排卵期' + downstream!
   const res2 = await mod.resumeVariables({
     operationId: 'op-force-dag-2', chatId: 'c1', branchId: 'main', basedOnRevision: 1, sessionId: 's1',
-    turn: 3, messageId: 3, swipeId: 0, storyText: '强行切到黄体期。',
+    turn: 3, messageId: 3, swipeId: 0, storyText: '周期第15天。',
     currentVariables: vars,
     mvuControllers: [controller],
-    debugDirective: { instruction: '周期阶段强行设为黄体期', mode: 'force', forceBypass: true },
+    debugDirective: { instruction: '周期天数设为15', mode: 'force', forceBypass: true },
     submission: {
-      operations: [{ op: 'replace', path: '/stat_data/生理周期/周期阶段', value: '黄体期' }]
+      operations: [
+        { op: 'replace', path: '/stat_data/生理周期/周期天数', value: 15 },
+        { op: 'replace', path: '/stat_data/生理周期/周期阶段', value: '黄体期' }
+      ]
     }
   })
-  assert.equal(res2.variables.stat_data.生理周期.周期天数, 5, 'upstream A untouched')
-  assert.equal(res2.variables.stat_data.生理周期.周期阶段, '黄体期', 'explicit middle node B protected from A')
-  assert.equal(res2.variables.stat_data.生理周期.体感状态, '情绪起伏', 'downstream C cascades from explicit B')
-  assert.equal(res2.variables.stat_data.生理周期.提示标签, '黄体期·情绪起伏', 'downstream D cascades from explicit B + new C')
-  assert.deepEqual(res2.receipt.protectedDerivePaths, ['/stat_data/生理周期/周期阶段'])
-  assert.deepEqual(res2.receipt.derivedGraphEval.skippedExplicitPaths, ['/生理周期/周期阶段'])
-  assert.deepEqual(res2.receipt.derivedGraphEval.changedPaths, ['/生理周期/体感状态', '/生理周期/提示标签'])
+  assert.equal(diagEvents.some(e => e.stage === 'derived-paths-dropped' && e.operations.length === 1), true)
+  assert.equal(res2.variables.stat_data.生理周期.周期天数, 15)
+  assert.equal(res2.variables.stat_data.生理周期.周期阶段, '排卵期', 'derived write stripped and overwritten by DAG authoritative value')
+  assert.equal(res2.variables.stat_data.生理周期.体感状态, '微热敏感')
+  assert.equal(res2.variables.stat_data.生理周期.提示标签, '排卵期·微热敏感')
+  assert.equal(res2.receipt.protectedDerivePaths, undefined)
+  assert.deepEqual(res2.receipt.derivedGraphEval.changedPaths, ['/生理周期/周期阶段', '/生理周期/体感状态', '/生理周期/提示标签'])
 })
 
 test('when 守卫在旧局缺少容器时安全跳过，且与手写 derive(ctx) 共存兼容', async () => {
