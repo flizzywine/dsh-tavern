@@ -740,23 +740,45 @@ public final class MainActivity extends Activity {
         c.setSystemBarsAppearance(light ? mask : 0, mask);
     }
 
-    /** 取酒馆页面顶部那一条的实际背景色（从顶部中点的元素往上找第一个不透明背景）。 */
-    private static final String SAMPLE_JS = "(function(){try{var e=document.elementFromPoint(innerWidth/2,2);"
-            + "while(e){var c=getComputedStyle(e).backgroundColor;var m=c.match(/rgba?\\(([^)]+)\\)/);"
-            + "if(m){var p=m[1].split(',').map(parseFloat);if(p.length<4||p[3]>0.5)return p.slice(0,3).join(',')}e=e.parentElement}"
-            + "var b=getComputedStyle(document.body).backgroundColor.match(/\\d+/g);return b?b.slice(0,3).join(','):''}catch(x){return ''}})()";
+    /** 取酒馆页面顶部那一条的实际背景色（通过 1x1 Canvas 把 oklch/oklab/color(srgb)/rgba 等任意 CSS 颜色统一解成 sRGB）。 */
+    static final String SAMPLE_JS = "(function(){try{"
+            + "var cv=window.__dshBarSampleCv||(window.__dshBarSampleCv=document.createElement('canvas'));"
+            + "if(cv.width!==1)cv.width=1;if(cv.height!==1)cv.height=1;"
+            + "var x=cv.getContext('2d',{willReadFrequently:true});if(!x)return '';"
+            + "function p(c){if(!c||c==='transparent'||c==='rgba(0, 0, 0, 0)')return null;"
+            + "x.clearRect(0,0,1,1);x.fillStyle='rgba(0,0,0,0)';x.fillStyle=c;x.fillRect(0,0,1,1);"
+            + "return x.getImageData(0,0,1,1).data;}"
+            + "var e=document.elementFromPoint(innerWidth/2,2);"
+            + "while(e){var d=p(getComputedStyle(e).backgroundColor);if(d&&d[3]>128)return d[0]+','+d[1]+','+d[2];e=e.parentElement}"
+            + "var bs=document.body?getComputedStyle(document.body):null;"
+            + "var bd=bs?p(bs.backgroundColor):null;if(bd&&bd[3]>128)return bd[0]+','+bd[1]+','+bd[2];"
+            + "var cb=bs?p(bs.getPropertyValue('--dsh-dream-skin-composer-base').trim()):null;if(cb&&cb[3]>0)return cb[0]+','+cb[1]+','+cb[2];"
+            + "return bd&&bd[3]>0?bd[0]+','+bd[1]+','+bd[2]:''}catch(x){return ''}})()";
+
+    static Integer parseSampledRgb(String value) {
+        if (value == null) return null;
+        String v = value.replace("\"", "").trim();
+        String[] p = v.split(",");
+        if (p.length != 3) return null;
+        try {
+            float rf = Float.parseFloat(p[0].trim());
+            float gf = Float.parseFloat(p[1].trim());
+            float bf = Float.parseFloat(p[2].trim());
+            if (!Float.isFinite(rf) || !Float.isFinite(gf) || !Float.isFinite(bf)) return null;
+            int r = Math.max(0, Math.min(255, Math.round(rf)));
+            int g = Math.max(0, Math.min(255, Math.round(gf)));
+            int b = Math.max(0, Math.min(255, Math.round(bf)));
+            return Color.rgb(r, g, b);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
 
     private void sampleWebColor() {
         if (web.getVisibility() != View.VISIBLE) return;
         web.evaluateJavascript(SAMPLE_JS, value -> {
-            if (value == null) return;
-            String v = value.replace("\"", "");
-            String[] p = v.split(",");
-            if (p.length != 3) return;
-            try {
-                applyBarColor(Color.rgb(Math.round(Float.parseFloat(p[0].trim())), Math.round(Float.parseFloat(p[1].trim())), Math.round(Float.parseFloat(p[2].trim()))));
-            } catch (NumberFormatException ignored) {
-            }
+            Integer color = parseSampledRgb(value);
+            if (color != null) applyBarColor(color);
         });
     }
 

@@ -3056,19 +3056,47 @@ window.__ModuleLoader__.load({
 		/** The injected liquid-glass <style> node (leaf-card backdrop blur). */
 		let materialStyleEl = null;
 
+		let toRgbaCanvas = null;
+		function resolveCssRgba(color) {
+			if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+			try {
+				if (toRgbaCanvas === null) {
+					toRgbaCanvas = document.createElement("canvas");
+					toRgbaCanvas.width = 1;
+					toRgbaCanvas.height = 1;
+				}
+				const ctx = toRgbaCanvas.getContext("2d", { willReadFrequently: true });
+				if (!ctx) return null;
+				ctx.clearRect(0, 0, 1, 1);
+				ctx.fillStyle = "rgba(0,0,0,0)";
+				ctx.fillStyle = color;
+				ctx.fillRect(0, 0, 1, 1);
+				const data = ctx.getImageData(0, 0, 1, 1).data;
+				return data[3] > 0 ? [data[0], data[1], data[2], data[3] / 255] : null;
+			} catch {
+				return null;
+			}
+		}
+
 		/** Apply wallpaper opacity to a skin color. */
 		function toRgba(color, alpha) {
-			const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color.trim());
+			const trimmed = color.trim();
+			const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(trimmed);
 			if (hex !== null) {
 				let digits = hex[1];
 				if (digits.length === 3) digits = digits.split("").map((char) => char + char).join("");
 				const n = parseInt(digits, 16);
 				return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 			}
-			const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(color.trim());
+			const rgb = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)$/i.exec(trimmed);
 			if (rgb !== null) return `rgba(${rgb[1]}, ${rgb[2]}, ${rgb[3]}, ${alpha})`;
-			const wash = `color-mix(in srgb, ${color.trim()} ${alpha * 100}%, transparent)`;
-			return alpha < 1 && typeof CSS !== "undefined" && CSS.supports("color", wash) ? wash : color.trim();
+			const parsed = resolveCssRgba(trimmed);
+			if (parsed !== null) {
+				const outAlpha = Math.round(parsed[3] * alpha * 10000) / 10000;
+				return `rgba(${parsed[0]}, ${parsed[1]}, ${parsed[2]}, ${outAlpha})`;
+			}
+			const wash = `color-mix(in srgb, ${trimmed} ${alpha * 100}%, transparent)`;
+			return alpha < 1 && typeof CSS !== "undefined" && CSS.supports("color", wash) ? wash : trimmed;
 		}
 
 		/**
