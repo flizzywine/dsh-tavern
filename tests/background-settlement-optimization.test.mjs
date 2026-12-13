@@ -2,6 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { filterCandidateSettlementMessages } from '../tavern-plugin/lib/background-agent-task.js'
+import { compactMvuSchema, formatMvuSchemaForPrompt } from '../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import { describeMvuLimits, validateMvuLimits } from '../tavern-plugin/lib/domain/mvu-limits.js'
+import { generateSchema } from '../tavern-plugin/lib/domain/mvu-schema.generated.js'
 
 const textMsg = (role, text, extra = {}) => ({ role, content: [{ type: 'text', text }], ...extra })
 
@@ -77,4 +80,108 @@ test('Item 1: filterCandidateSettlementMessages returns original array reference
     textMsg('user', '<recent_task>\nTask type: choice generation\n</recent_task>', { source: { kind: 'plugin:dsh-tavern', task: 'candidate' } })
   ]
   assert.equal(filterCandidateSettlementMessages(messages), messages)
+})
+
+function expandCompactedSchema(node) {
+  if (typeof node === 'string') return { type: node }
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return node
+  const out = {}
+  for (const [k, v] of Object.entries(node)) {
+    if (k === 'properties' || k === '$group') continue
+    out[k] = k === 'elementType' ? expandCompactedSchema(v) : v
+  }
+  const props = {}
+  if (node.properties) {
+    for (const [k, v] of Object.entries(node.properties)) props[k] = expandCompactedSchema(v)
+  }
+  if (Array.isArray(node.$group)) {
+    for (const g of node.$group) {
+      for (const k of g.keys) props[k] = expandCompactedSchema(g.schema)
+    }
+  }
+  if (Object.keys(props).length > 0 || node.type === 'object') out.properties = props
+  return out
+}
+
+function stripDefaultFalse(node) {
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return node
+  const out = {}
+  for (const k of Object.keys(node).sort()) {
+    if (['extensible', 'recursiveExtensible', 'required', 'strictSet', 'strictTemplate', 'concatTemplateArray'].includes(k) && node[k] === false) continue
+    out[k] = k === 'properties'
+      ? Object.fromEntries(Object.keys(node[k]).sort().map(pk => [pk, stripDefaultFalse(node[k][pk])]))
+      : (k === 'elementType' ? stripDefaultFalse(node[k]) : node[k])
+  }
+  return out
+}
+
+test('Item 3: compactMvuSchema is semantically lossless, deterministic across key order, and significantly shrinks homomorphic schemas', () => {
+  const sampleA = {
+    $meta: { extensible: false, strictSet: false },
+    资金: 100,
+    地点: '茶楼',
+    角色: {
+      $meta: { extensible: false },
+      林雪: { 好感: 20, 信任: 10, 情绪: '平静', 在场: true, 背包: ['玉佩'] },
+      苏晴: { 好感: 15, 信任: 12, 情绪: '温和', 在场: false, 背包: ['扇子'] },
+      陈默: { 好感: 5, 信任: 5, 情绪: '戒备', 在场: false, 背包: ['短刀'] }
+    }
+  }
+  const sampleB = {
+    角色: {
+      陈默: { 背包: ['短刀'], 在场: false, 情绪: '戒备', 信任: 5, 好感: 5 },
+      林雪: { 情绪: '平静', 好感: 20, 信任: 10, 背包: ['玉佩'], 在场: true },
+      苏晴: { 信任: 12, 好感: 15, 背包: ['扇子'], 在场: false, 情绪: '温和' },
+      $meta: { extensible: false }
+    },
+    地点: '茶楼',
+    资金: 100,
+    $meta: { strictSet: false, extensible: false }
+  }
+  const schemaA = generateSchema(structuredClone(sampleA))
+  const schemaB = generateSchema(structuredClone(sampleB))
+  const compactedA = compactMvuSchema(schemaA)
+  const compactedB = compactMvuSchema(schemaB)
+
+  // Deterministic across insertion order
+  assert.equal(JSON.stringify(compactedA), JSON.stringify(compactedB))
+  // Semantic lossless round-trip
+  assert.deepEqual(stripDefaultFalse(expandCompactedSchema(compactedA)), stripDefaultFalse(schemaA))
+  // Significant size reduction + legend present
+  const rawText = JSON.stringify(schemaA)
+  const formatted = formatMvuSchemaForPrompt(schemaA)
+  assert.ok(formatted.startsWith('Schema shorthand:'))
+  assert.ok(formatted.length < rawText.length * 0.5, `expected >50% shrink, got ${formatted.length} vs ${rawText.length}`)
+  // Empty schema remains '{}' without legend
+  assert.equal(formatMvuSchemaForPrompt({}), '{}')
+})
+
+test('Item 3: describeMvuLimits merges sibling leaves and sibling parents with identical constraints while keeping singletons intact', () => {
+  const { errors, normalized } = validateMvuLimits({
+    资金: 100,
+    角色: {
+      林雪: { 好感: 20, 信任: 15, 戒心: 30, 体力: '100/100' },
+      苏晴: { 好感: 20, 信任: 15, 戒心: 30, 体力: '100/100' },
+      $meta: {
+        limits: {
+          '林雪/好感': { min: 0, max: 100, maxStep: 5, clamp: true },
+          '林雪/信任': { min: 0, max: 100, maxStep: 5, clamp: true },
+          '林雪/戒心': { min: 0, max: 100, maxStep: 10 },
+          '林雪/体力': { meter: true, max: 200 },
+          '苏晴/好感': { min: 0, max: 100, maxStep: 5, clamp: true },
+          '苏晴/信任': { min: 0, max: 100, maxStep: 5, clamp: true },
+          '苏晴/戒心': { min: 0, max: 100, maxStep: 10 },
+          '苏晴/体力': { meter: true, max: 200 }
+        }
+      }
+    },
+    $meta: { limits: { 资金: { min: 0, integer: true } } }
+  })
+  assert.deepEqual(errors, [])
+  const lines = describeMvuLimits(normalized).split('\n')
+  assert.equal(lines.length, 4)
+  assert.equal(lines[0], '/stat_data/资金：是整数，应不小于 0')
+  assert.equal(lines[1], '/stat_data/角色/{林雪, 苏晴}/{好感, 信任}：应在 0 到 100 之间，单轮净变化绝对值不超过 5；超出时自动按边界收回')
+  assert.equal(lines[2], '/stat_data/角色/{林雪, 苏晴}/戒心：应在 0 到 100 之间，单轮净变化绝对值不超过 10')
+  assert.match(lines[3], /^\/stat_data\/角色\/\{林雪, 苏晴\}\/体力：写成 "当前\/上限"/)
 })

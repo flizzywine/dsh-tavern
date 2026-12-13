@@ -830,6 +830,88 @@ export function createMvuBackgroundTaskFrame(input = {}) {
   })
 }
 
+const DEFAULT_FALSE_SCHEMA_KEYS = new Set([
+  'extensible', 'recursiveExtensible', 'required', 'strictSet', 'strictTemplate', 'concatTemplateArray'
+])
+const SCHEMA_META_KEY_ORDER = [
+  'type', 'extensible', 'recursiveExtensible', 'required', 'strictSet', 'strictTemplate', 'concatTemplateArray', 'elementType', 'template'
+]
+const SCHEMA_SHORTHAND_LEGEND = 'Schema shorthand: omitted flags default to false; "T" = {"type":"T"}; $group:[{keys,schema}] = listed keys share one schema.'
+
+function canonicalizeJsonValue(value) {
+  if (Array.isArray(value)) return value.map(canonicalizeJsonValue)
+  if (value === null || typeof value !== 'object') return value
+  const out = {}
+  for (const key of Object.keys(value).sort()) out[key] = canonicalizeJsonValue(value[key])
+  return out
+}
+
+/**
+ * Losslessly compact an MVU variable schema for prompt injection:
+ * - omits default-false boolean flags
+ * - shorthands single-key {"type":"X"} to "X"
+ * - groups homomorphic sibling properties under $group when it saves characters
+ * - sorts keys deterministically for Prompt Cache stability
+ */
+export function compactMvuSchema(node) {
+  if (node === null || typeof node !== 'object' || Array.isArray(node)) return node
+  const keys = Object.keys(node)
+  if (keys.length === 0) return {}
+  const out = {}
+  const extraKeys = keys.filter(key => !SCHEMA_META_KEY_ORDER.includes(key) && key !== 'properties' && key !== '$group').sort()
+  for (const key of [...SCHEMA_META_KEY_ORDER, ...extraKeys]) {
+    if (!Object.hasOwn(node, key) || node[key] === undefined) continue
+    const value = node[key]
+    if (DEFAULT_FALSE_SCHEMA_KEYS.has(key) && value === false) continue
+    if (key === 'elementType') out[key] = compactMvuSchema(value)
+    else if (key === 'template') out[key] = canonicalizeJsonValue(value)
+    else out[key] = value
+  }
+  if (node.properties && typeof node.properties === 'object' && !Array.isArray(node.properties)) {
+    const propKeys = Object.keys(node.properties).sort()
+    const compactedByKey = new Map()
+    const groupsBySignature = new Map()
+    for (const key of propKeys) {
+      const compacted = compactMvuSchema(node.properties[key])
+      compactedByKey.set(key, compacted)
+      const sig = JSON.stringify(compacted)
+      let bucket = groupsBySignature.get(sig)
+      if (!bucket) { bucket = { schema: compacted, sig, keys: [] }; groupsBySignature.set(sig, bucket) }
+      bucket.keys.push(key)
+    }
+    const groupedKeySet = new Set()
+    const groups = []
+    for (const bucket of groupsBySignature.values()) {
+      if (bucket.keys.length < 2) continue
+      const keyChars = bucket.keys.reduce((sum, key) => sum + JSON.stringify(key).length + 1, 0)
+      const ungroupedChars = keyChars + bucket.keys.length * (bucket.sig.length + 1)
+      const groupedChars = 22 + keyChars + bucket.sig.length
+      if (groupedChars < ungroupedChars) {
+        groups.push({ keys: bucket.keys, schema: bucket.schema })
+        for (const key of bucket.keys) groupedKeySet.add(key)
+      }
+    }
+    const remainingProps = {}
+    for (const key of propKeys) {
+      if (!groupedKeySet.has(key)) remainingProps[key] = compactedByKey.get(key)
+    }
+    if (Object.keys(remainingProps).length > 0) out.properties = remainingProps
+    if (groups.length > 0) {
+      groups.sort((a, b) => (a.keys[0] < b.keys[0] ? -1 : a.keys[0] > b.keys[0] ? 1 : 0))
+      out.$group = groups
+    }
+  }
+  const outKeys = Object.keys(out)
+  if (outKeys.length === 1 && outKeys[0] === 'type' && typeof out.type === 'string') return out.type
+  return out
+}
+
+export function formatMvuSchemaForPrompt(schema) {
+  const source = object(schema)
+  if (Object.keys(source).length === 0) return '{}'
+  return SCHEMA_SHORTHAND_LEGEND + '\n' + JSON.stringify(compactMvuSchema(source))
+}
+
 /** Stable, isolated input for one background provider request. */
 export function projectMvuBackgroundRequest(frame) {
   if (!frame || frame.taskType !== 'mvu-variable-settlement') throw new Error('不是 MVU 变量结算 Frame')
@@ -848,7 +930,7 @@ export function projectMvuBackgroundRequest(frame) {
     // Stable schema and rules precede the per-turn snapshot so the shared background prefix stays cacheable.
     turnContext: promptSection('variable_state', [
       PROMPT_PROSE.p001,
-      JSON.stringify(state.variableSchema || {}),
+      formatMvuSchemaForPrompt(state.variableSchema || {}),
       ...(state.variableRules ? [promptSection('variable_limits', ['写入后不在范围内的那几条会退回重交，其余照常留下；写明自动收回的由程序按边界收回。', state.variableRules].join('\n'))] : []),
       ...(updateRules.length === 0 ? [] : [PROMPT_PROSE.p002, updateRules.join('\n\n')]),
       PROMPT_PROSE.p003,
