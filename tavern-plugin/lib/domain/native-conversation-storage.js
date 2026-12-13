@@ -13,7 +13,7 @@ import {diffJson,applyJsonChangesShared} from './json-mutation.js'
 import {validMessageUid,legacyMessageUid,ensureMessageUid} from './message-uid.js'
 import {isMobileRuntime, mobileScaled} from './mobile-runtime.js'
 import {registerWeakMemoryTrimmer} from './memory-budget.js'
-import {normalizeJsonCopy} from './copy-json-tree.js'
+import {copyJsonTree,normalizeJsonCopy} from './copy-json-tree.js'
 import {freezeJson} from './freeze-json.js'
 
 const pointer=parts=>parts.length?'/'+parts.map(part=>String(part).replace(/~/g,'~0').replace(/\//g,'~1')).join('/'):''
@@ -109,7 +109,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
      if(position===view.messageCount-1)summary=await completeTailSummary(summary,message.runtimeRef,t)
      messages[position]=projectSessionMessage(summary.message)
      bytes+=48+estimateSummaryBytes(messages[position])
-     if(pending===null&&summary.pending)pending=summary.pending
+     if(pending===null&&summary.pending)pending=copyJsonTree(summary.pending)
     }
     cursor=page.previousCursor
    }
@@ -266,7 +266,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const t=tree(id),paths=fields=>fields.map(field=>pointer(field.split('.')))
   return Object.freeze({
    header:fields=>pages.withSession(id,()=>selectedHeader(id,view,fields)),
-   summaries:()=>pages.withSession(id,async()=>(await sessionSummaries(id,view)).messages),
+   summaries:()=>pages.withSession(id,async()=>(await sessionSummaries(id,view)).messages.map(projectSessionMessage)),
    // Each floor's runtime record reference: one page-metadata read per 500 floors.
    refs:indices=>pages.withSession(id,async()=>{
     const sorted=[...new Set(indices)].sort((a,b)=>a-b),references=new Map()
@@ -583,7 +583,8 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   // scoped projections clone each row on access. Snapshot identity pins validity.
   const {messages,pending}=await sessionSummaries(id,view)
   chat.messages=messages
-  return projectChatSessionState(chat,{detach:false,pendingMvuSettlement:options.scoped!==true&&Object.hasOwn(chat,'pendingMvuSettlement')?chat.pendingMvuSettlement:pending,...(options.scoped===true?{messages:createScopedMessages(messages.length,[],position=>structuredClone(messages[position]))}:{})})
+  const pendingMvuSettlement=options.scoped!==true&&Object.hasOwn(chat,'pendingMvuSettlement')?chat.pendingMvuSettlement:copyJsonTree(pending)
+  return projectChatSessionState(chat,{detach:false,pendingMvuSettlement,...(options.scoped===true?{messages:createScopedMessages(messages.length,[],position=>copyJsonTree(messages[position]))}:{})})
  }
  function sessionSummary(row){const variables=isExcludedVariableRow(row)?undefined:row.variables?.[Math.max(0,Number(row.swipeId)||0)];return JSON.parse(JSON.stringify({mvuSnapshot:Boolean(variables&&variables.stat_data!==undefined&&variables.schema!==undefined),message:projectSessionMessage(row),pending:row.role==='assistant'&&row.mvu?.pending===true&&!isExcludedVariableRow(row)?{
   hasSubmission:Boolean(row.mvu.pendingSubmission),prepared:Boolean(row.mvu.delivery?.prepared)}:null}))}

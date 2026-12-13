@@ -10,8 +10,8 @@ import {createStageReads} from '../tavern-plugin/lib/domain/stage-read-projectio
 import {createChatPersistence} from '../tavern-plugin/lib/domain/chat-persistence.js'
 import {createConversationPageStore} from '../tavern-plugin/lib/domain/conversation-page-store.js'
 import {createConversationState} from '../tavern-plugin/lib/domain/conversation-state.js'
-import { projectChatSessionState, projectChatBackgroundConfig } from '../tavern-plugin/lib/domain/chat-session-state.js'
-import { mapRead } from '../tavern-plugin/lib/domain/native-conversation-storage.js'
+import { projectChatSessionState, projectChatBackgroundConfig, projectSessionMessage } from '../tavern-plugin/lib/domain/chat-session-state.js'
+import { createNativeConversationStorage, mapRead } from '../tavern-plugin/lib/domain/native-conversation-storage.js'
 
 async function fixture(t){
  const root=await mkdtemp(join(tmpdir(),'native-chat-'))
@@ -152,6 +152,136 @@ test('全量故事摘要复用会话缓存并透传固定版本',async t=>{
  await persistence.update('story',draft=>{draft.messages[0].text='newer'})
  const pinned=await persistence.readRecentSummaries('story',1,{revision:saved._storageRevision})
  assert.equal(pinned.revision,saved._storageRevision,'persistence 必须透传固定 revision')
+})
+
+test('projectSessionMessage 深层隔离嵌套对象与数组',()=>{
+ const source={
+  role:'assistant',
+  turn:1,
+  incomplete:true,
+  messageUid:'uid-1',
+  nativeAnchor:{turn:2},
+  source:{rpcId:'rpc-1'},
+  importSource:{operationId:'op-1'},
+  mvu:{
+   pending:true,
+   modified:['hp','gold'],
+   receipt:{status:'initial',ops:[{path:'/hp',value:10}]},
+   diagnostics:{warnings:['w1'],meta:{retries:[1,2]}}
+  }
+ }
+ const projected=projectSessionMessage(source)
+ assert.notEqual(projected.mvu.receipt,source.mvu.receipt)
+ assert.notEqual(projected.mvu.diagnostics,source.mvu.diagnostics)
+ assert.notEqual(projected.mvu.modified,source.mvu.modified)
+ projected.mvu.receipt.status='mutated'
+ projected.mvu.receipt.ops[0].value=999
+ projected.mvu.diagnostics.warnings.push('w2')
+ projected.mvu.diagnostics.meta.retries.push(3)
+ projected.mvu.modified.push('mp')
+ assert.equal(source.mvu.receipt.status,'initial')
+ assert.equal(source.mvu.receipt.ops[0].value,10)
+ assert.deepEqual(source.mvu.diagnostics,{warnings:['w1'],meta:{retries:[1,2]}})
+ assert.deepEqual(source.mvu.modified,['hp','gold'])
+})
+
+test('readRecentSummaries 与会话摘要接口隔离嵌套 MVU 回执、诊断与部分/全量交替读取',async t=>{
+ const dataRoot=await mkdtemp(join(tmpdir(),'summary-isolation-'))
+ const io=[]
+ const db=createNativeConversationStorage({dataRoot,onIO:e=>io.push(e)})
+ t.after(async()=>{
+  await db.closeAll()
+  await rm(dataRoot,{recursive:true,force:true})
+ })
+ await db.create('c',{
+  id:'c',mode:'story',_storageRevision:1,
+  messages:[
+   {role:'user',text:'turn 1 input'},
+   {
+    role:'assistant',turn:1,text:'turn 1 reply',
+    mvu:{
+     pending:false,
+     modified:['gold'],
+     receipt:{status:'initial-1',changes:[{key:'gold',delta:5}]},
+     diagnostics:{warnings:['older-warning'],details:{step:1}}
+    }
+   },
+   {role:'user',text:'turn 2 input'},
+   {
+    role:'assistant',turn:2,text:'turn 2 reply',
+    mvu:{
+     pending:true,
+     pendingSubmission:{id:'sub-1'},
+     delivery:{prepared:true},
+     modified:['hp'],
+     receipt:{status:'initial',changes:[{key:'hp',delta:-2}]},
+     diagnostics:{warnings:['w1'],details:{tags:['combat']}}
+    }
+   }
+  ]
+ })
+
+ // 1. 全量读取（start === 0）：修改 mvu.receipt / diagnostics / modified 等嵌套字段不影响下一次读取
+ const full1=await db.readRecentSummaries('c',4)
+ io.length=0
+ full1.messages[3].mvu.receipt.status='client-edit'
+ full1.messages[3].mvu.receipt.changes.push({key:'hp',delta:-99})
+ full1.messages[3].mvu.diagnostics.warnings.push('injected')
+ full1.messages[3].mvu.diagnostics.details.tags.push('poison')
+ full1.messages[3].mvu.modified.push('mp')
+
+ const full2=await db.readRecentSummaries('c',4)
+ assert.equal(full1.revision,full2.revision)
+ assert.equal(io.filter(event=>event.name==='chat.native.summary-scan').length,0,'第二次全量摘要应继续命中缓存')
+ assert.notEqual(full1.messages[3].mvu.receipt,full2.messages[3].mvu.receipt)
+ assert.notEqual(full1.messages[3].mvu.diagnostics,full2.messages[3].mvu.diagnostics)
+ assert.notEqual(full1.messages[3].mvu.modified,full2.messages[3].mvu.modified)
+ assert.deepEqual(full2.messages[3].mvu.receipt,{status:'initial',changes:[{key:'hp',delta:-2}]})
+ assert.deepEqual(full2.messages[3].mvu.diagnostics,{warnings:['w1'],details:{tags:['combat']}})
+ assert.deepEqual(full2.messages[3].mvu.modified,['hp'])
+
+ // 2. 部分读取（start > 0）与全量读取交替执行并修改返回值
+ const partial1=await db.readRecentSummaries('c',1)
+ assert.equal(partial1.from,3)
+ assert.deepEqual(partial1.messages[0].mvu.receipt,{status:'initial',changes:[{key:'hp',delta:-2}]})
+ partial1.messages[0].mvu.receipt.status='partial-edit'
+ partial1.messages[0].mvu.receipt.changes[0].delta=100
+ partial1.messages[0].mvu.diagnostics.warnings[0]='partial-warn'
+
+ const full3=await db.readRecentSummaries('c',4)
+ assert.deepEqual(full3.messages[3].mvu.receipt,{status:'initial',changes:[{key:'hp',delta:-2}]})
+ assert.deepEqual(full3.messages[3].mvu.diagnostics,{warnings:['w1'],details:{tags:['combat']}})
+ full3.messages[1].mvu.receipt.status='older-edit'
+ full3.messages[1].mvu.diagnostics.details.step=999
+
+ const partial2=await db.readRecentSummaries('c',3)
+ assert.equal(partial2.from,1)
+ assert.deepEqual(partial2.messages[0].mvu.receipt,{status:'initial-1',changes:[{key:'gold',delta:5}]})
+ assert.deepEqual(partial2.messages[0].mvu.diagnostics,{warnings:['older-warning'],details:{step:1}})
+ assert.deepEqual(partial2.messages[2].mvu.receipt,{status:'initial',changes:[{key:'hp',delta:-2}]})
+
+ // 3. readSessionState（普通与 scoped）以及 openSnapshot.summaries 同样隔离缓存
+ const session1=await db.readSessionState('c')
+ session1.messages[3].mvu.receipt.status='session-edit'
+ session1.messages[3].mvu.diagnostics.details.tags.push('session')
+ session1.pendingMvuSettlement.prepared=false
+ const session2=await db.readSessionState('c')
+ assert.equal(session2.messages[3].mvu.receipt.status,'initial')
+ assert.deepEqual(session2.messages[3].mvu.diagnostics.details.tags,['combat'])
+ assert.deepEqual(session2.pendingMvuSettlement,{hasSubmission:true,prepared:true})
+
+ const scoped=await db.readSessionState('c',{scoped:true})
+ scoped.messages[3].mvu.receipt.status='scoped-edit'
+ scoped.pendingMvuSettlement.hasSubmission=false
+ const scoped2=await db.readSessionState('c',{scoped:true})
+ assert.equal(scoped2.messages[3].mvu.receipt.status,'initial')
+ assert.deepEqual(scoped2.pendingMvuSettlement,{hasSubmission:true,prepared:true})
+
+ const snapshot=await db.openSnapshot('c')
+ const snapSummaries=await snapshot.summaries()
+ snapSummaries[3].mvu.receipt.status='snapshot-edit'
+ assert.equal((await snapshot.summaries())[3].mvu.receipt.status,'initial')
+ assert.equal((await db.readRecentSummaries('c',4)).messages[3].mvu.receipt.status,'initial')
 })
 
 test('旧前台正文的原生状态保留完整历史提示但不序列化内部标记',async t=>{

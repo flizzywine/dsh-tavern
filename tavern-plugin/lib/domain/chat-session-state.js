@@ -119,20 +119,20 @@ export function projectChatSessionState(chat, options = {}) {
 export function projectSessionMessage(message) {
   if (!message || typeof message !== 'object') return message
   return {
-    role: message.role, turn: message.turn, greeting: message.greeting,
+    role: copyJsonTree(message.role), turn: copyJsonTree(message.turn), greeting: copyJsonTree(message.greeting),
     ...(message.native === true ? { native: true } : {}),
     ...(message.placeholder === true ? { placeholder: true } : {}),
     ...(message.role === 'assistant' && message.greeting !== true ? {
       incomplete: message.incomplete === true,
       ...(message.incomplete === true || message.placeholder === true ? {
-        ...(message.messageUid ? { messageUid: message.messageUid } : {}),
-        ...(message.nativeAnchor?.turn !== undefined ? { nativeAnchor: { turn: message.nativeAnchor.turn } } : {})
+        ...(message.messageUid ? { messageUid: copyJsonTree(message.messageUid) } : {}),
+        ...(message.nativeAnchor?.turn !== undefined ? { nativeAnchor: { turn: copyJsonTree(message.nativeAnchor.turn) } } : {})
       } : {})
     } : {}),
-    ...(message.source?.rpcId ? { source: { rpcId: message.source.rpcId } } : {}),
-    ...(message.importSource ? {importSource:{operationId:message.importSource.operationId}} : {}),
-    ...(message.mvu ? {mvu:{receipt:message.mvu.receipt,diagnostics:message.mvu.diagnostics,
-      pending:message.mvu.pending,modified:message.mvu.modified}} : {})
+    ...(message.source?.rpcId ? { source: { rpcId: copyJsonTree(message.source.rpcId) } } : {}),
+    ...(message.importSource ? {importSource:{operationId:copyJsonTree(message.importSource.operationId)}} : {}),
+    ...(message.mvu ? {mvu:{receipt:copyJsonTree(message.mvu.receipt),diagnostics:copyJsonTree(message.mvu.diagnostics),
+      pending:copyJsonTree(message.mvu.pending),modified:copyJsonTree(message.mvu.modified)}} : {})
   }
 }
 
