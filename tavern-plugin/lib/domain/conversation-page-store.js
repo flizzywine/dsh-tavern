@@ -770,6 +770,58 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
     })
   }
 
+  async function collectPageRefs(read, root, height, pageCount) {
+    if (!pageCount) return []
+    const refs = []
+    async function walk(nodeRef, level, basePage) {
+      if (basePage >= pageCount) return
+      if (!nodeRef) throw Error('History index missing page')
+      if (level === 0) { refs.push(nodeRef); return }
+      const node = await read(nodeRef, 'index')
+      const span = FANOUT ** (level - 1)
+      const slots = Math.min(FANOUT, Math.ceil((pageCount - basePage) / span))
+      for (let slot = 0; slot < slots; slot++) {
+        await walk(node.children[slot], level - 1, basePage + slot * span)
+      }
+    }
+    await walk(root, height, 0)
+    return refs
+  }
+
+  async function readHistoryPageRefs(id, { snapshotId } = {}) {
+    const dir = directory(id)
+    return sqlite.withSession(dir, async () => {
+      const read = reader(dir)
+      let selected
+      try { selected = await resolveHead(dir, id, read, snapshotId) }
+      catch (error) { if (snapshotId && error.code === 'ENOENT') throw Error('Invalid history cursor'); throw error }
+      if (!selected) return undefined
+      const { head } = selected
+      const pageCount = Math.ceil(head.count / PAGE_SIZE)
+      const refs = await collectPageRefs(read, head.root, head.height, pageCount)
+      return {
+        pageSize: PAGE_SIZE,
+        messageCount: head.count,
+        pages: refs.map((ref, pageIndex) => ({
+          pageIndex,
+          ref,
+          start: pageIndex * PAGE_SIZE,
+          count: Math.min(PAGE_SIZE, head.count - pageIndex * PAGE_SIZE)
+        }))
+      }
+    })
+  }
+
+  async function readHistoryPageByRef(id, ref, { shared = false } = {}) {
+    if (typeof ref !== 'string' || !HEX64.test(ref)) throw Error('Invalid history page reference')
+    const dir = directory(id)
+    return sqlite.withSession(dir, async () => {
+      const messages = (await reader(dir)(ref, 'page')).messages
+      if (!Array.isArray(messages)) throw Error('History page missing message')
+      return shared ? messages : copy(messages)
+    })
+  }
+
   async function readHistoryPage(id, { cursor, limit = 50, shared = false } = {}) {
     pageLimit(limit)
     if (!record(cursor)) throw Error('Invalid history cursor')
@@ -1344,7 +1396,7 @@ export function createConversationPageStore({ root, onIO = noopIO, linkFile = li
   }
 
   return Object.freeze({
-    create, commit, readHead, readHeadId, openConversation, readHistoryPage, readState,
+    create, commit, readHead, readHeadId, openConversation, readHistoryPage, readHistoryPageRefs, readHistoryPageByRef, readState,
     writeRecord, writeRecords, readRecord, readEntries, sweep, pruneEntries, relayout,
     withSession: (id, work) => sqlite.withSession(directory(id), work),
     close: id => sqlite.close(directory(id)),

@@ -56,15 +56,18 @@ export async function mapRead(values,read,newestFirst=false){
  * Full read/update remain explicit compatibility materializations. Migration
  * creates a verified head and retains pre-cutover revisions in legacy storage.
  */
-export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes}){
+export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs,decodedCacheBytes,pageSummaryCacheBytes,pageSummaryCacheCount}){
  const mobile=isMobileRuntime()
  const summaryEntryMax=2*1024*1024,summaryCountMax=mobileScaled(4,2),summaryBytesMax=mobileScaled(3,1.5)*1024*1024
+ const pageSummaryCountMax=Number.isSafeInteger(pageSummaryCacheCount)&&pageSummaryCacheCount>0?pageSummaryCacheCount:mobileScaled(256,96)
+ const pageSummaryBytesMax=Number.isSafeInteger(pageSummaryCacheBytes)&&pageSummaryCacheBytes>0?pageSummaryCacheBytes:mobileScaled(32,12)*1024*1024
+ const pageSummaryEntryMax=Math.min(pageSummaryBytesMax,mobileScaled(4,2)*1024*1024)
  const pages=createConversationPageStore({root:path.join(dataRoot,'chats'),onIO,...(format!==undefined?{format}:{}),...(keepOpenMs!==undefined?{keepOpenMs}:{})})
  const domain=createConversationState({store:pages})
- const cacheState={summaryCache:new Map(),summaryBytes:0,validatedHeads:new Set()}
- const {summaryCache,validatedHeads}=cacheState
- const summaryLoads=new Map()
- registerWeakMemoryTrimmer(cacheState,target=>{target.summaryCache.clear();target.summaryBytes=0;target.validatedHeads.clear()})
+ const cacheState={summaryCache:new Map(),summaryBytes:0,pageSummaryCache:new Map(),pageSummaryBytes:0,validatedHeads:new Set()}
+ const {summaryCache,pageSummaryCache,validatedHeads}=cacheState
+ const summaryLoads=new Map(),pageSummaryLoads=new Map()
+ registerWeakMemoryTrimmer(cacheState,target=>{target.summaryCache.clear();target.summaryBytes=0;target.pageSummaryCache.clear();target.pageSummaryBytes=0;target.validatedHeads.clear()})
  function rememberValidHead(headId){
   if(validatedHeads.has(headId))return
   if(validatedHeads.size>=4096)validatedHeads.delete(validatedHeads.values().next().value)
@@ -81,15 +84,66 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   }
   return total
  }
- async function completeTailSummary(summary,runtimeRef,t){
-  const row=summary.message
+ function estimateJsonBytes(value,depth=0){
+  if(value===null||value===undefined)return 8
+  if(typeof value==='string')return 32+value.length
+  if(typeof value!=='object')return 16
+  if(depth>=8)return 64
+  if(Array.isArray(value)){
+   let total=48
+   for(let i=0;i<value.length;i++)total+=8+estimateJsonBytes(value[i],depth+1)
+   return total
+  }
+  let total=64
+  for(const key in value){
+   if(!Object.hasOwn(value,key))continue
+   total+=key.length*2+12+estimateJsonBytes(value[key],depth+1)
+  }
+  return total
+ }
+ async function completeTailRow(row,runtimeRef,t){
   // Older page summaries lack the incomplete flag. Only the tail assistant
   // can be a cleanup target, so read just its missing metadata from the row.
-  if(row?.role==='assistant'&&row.greeting!==true&&!Object.hasOwn(row,'incomplete')){
-   const cleanup=await t.getFields(runtimeRef,['/incomplete','/messageUid','/nativeAnchor/turn'])
-   return {...summary,message:{...row,...cleanup}}
-  }
-  return summary
+  const cleanup=await t.getFields(runtimeRef,['/incomplete','/messageUid','/nativeAnchor/turn'])
+  return projectSessionMessage({...row,...cleanup})
+ }
+ async function loadPageSummary(id,pageInfo,t){
+  const pageKey=JSON.stringify([id,pageInfo.ref,pageInfo.count])
+  const cached=pageSummaryCache.get(pageKey)
+  if(cached){pageSummaryCache.delete(pageKey);pageSummaryCache.set(pageKey,cached);return cached}
+  if(pageSummaryLoads.has(pageKey))return pageSummaryLoads.get(pageKey)
+  const loading=(async()=>{
+   const rows=await pages.readHistoryPageByRef(id,pageInfo.ref,{shared:true})
+   if(rows.length<pageInfo.count)throw Error('History page missing message')
+   const messages=new Array(pageInfo.count)
+   let pending=null,bytes=128+pageInfo.count*8,summaryBytes=0,tailRuntimeRef=null,tailNeedsCompletion=false
+   for(let idx=pageInfo.count-1;idx>=0;idx--){
+    const message=rows[idx]
+    if(!message||typeof message!=='object'||Array.isArray(message))throw Error('History page missing message')
+    const summary=message.session || sessionSummary(await t.get(message.runtimeRef))
+    if(idx===pageInfo.count-1){
+     tailRuntimeRef=message.runtimeRef
+     tailNeedsCompletion=Boolean(summary.message?.role==='assistant'&&summary.message.greeting!==true&&!Object.hasOwn(summary.message,'incomplete'))
+    }
+    const projected=projectSessionMessage(summary.message)
+    messages[idx]=projected
+    bytes+=48+estimateJsonBytes(projected)
+    summaryBytes+=48+estimateSummaryBytes(projected)
+    if(pending===null&&summary.pending)pending=copyJsonTree(summary.pending)
+   }
+   const entry={messages,pending,tailRuntimeRef,tailNeedsCompletion,bytes,summaryBytes}
+   if(bytes<=pageSummaryEntryMax){
+    while(pageSummaryCache.size && (pageSummaryCache.size>=pageSummaryCountMax || cacheState.pageSummaryBytes+bytes>pageSummaryBytesMax)){
+     const oldest=pageSummaryCache.keys().next().value
+     cacheState.pageSummaryBytes-=pageSummaryCache.get(oldest).bytes
+     pageSummaryCache.delete(oldest)
+    }
+    pageSummaryCache.set(pageKey,entry);cacheState.pageSummaryBytes+=bytes
+   }
+   return entry
+  })()
+  pageSummaryLoads.set(pageKey,loading)
+  try{return await loading}finally{pageSummaryLoads.delete(pageKey)}
  }
  async function sessionSummaries(id,view){
   const historyKey=view.historyRoot!==undefined?`${view.historyRoot ?? 'empty'}:${view.messageCount}`:view.snapshotCursor.snapshotId
@@ -100,18 +154,18 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const started=performance.now()
   const loading=(async()=>{
    const messages=new Array(view.messageCount),t=tree(id)
-   let cursor=view.snapshotCursor,pending=null,bytes=messages.length*8
-   while(cursor){
-    const page=await pages.readHistoryPage(id,{cursor,limit:500,shared:true})
-    for(let idx=page.messages.length-1;idx>=0;idx--){
-     const {position,message}=page.messages[idx]
-     let summary=message.session || sessionSummary(await t.get(message.runtimeRef))
-     if(position===view.messageCount-1)summary=await completeTailSummary(summary,message.runtimeRef,t)
-     messages[position]=projectSessionMessage(summary.message)
-     bytes+=48+estimateSummaryBytes(messages[position])
-     if(pending===null&&summary.pending)pending=copyJsonTree(summary.pending)
-    }
-    cursor=page.previousCursor
+   const pageList=await pages.readHistoryPageRefs(id,{snapshotId:view.snapshotCursor.snapshotId})
+   let pending=null,bytes=messages.length*8,lastEntry=null
+   for(let p=pageList.pages.length-1;p>=0;p--){
+    const pageInfo=pageList.pages[p]
+    const entry=await loadPageSummary(id,pageInfo,t)
+    if(p===pageList.pages.length-1)lastEntry=entry
+    for(let idx=0;idx<pageInfo.count;idx++)messages[pageInfo.start+idx]=entry.messages[idx]
+    bytes+=entry.summaryBytes
+    if(pending===null&&entry.pending)pending=copyJsonTree(entry.pending)
+   }
+   if(lastEntry?.tailNeedsCompletion&&view.messageCount>0){
+    messages[view.messageCount-1]=await completeTailRow(messages[view.messageCount-1],lastEntry.tailRuntimeRef,t)
    }
    onIO?.({kind:'phase',name:'chat.native.summary-scan',chatId:id,durationMs:performance.now()-started})
    const value={messages,pending,bytes}
@@ -245,7 +299,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   // Reject using pinned metadata before materializing the card and worldbook.
   if(requirePartial && from===0)return null
   const chat=await selectedHeader(id,view,fields ?? (includeCheckpoints?undefined:'settlement')),t=tree(id,{shared:readOnly})
-  const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit})
+  const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit,shared:true})
   chat.messages=[]
   const paths=messageFields?.map(field=>pointer(field.split('.')))
   chat.messages=await mapRead(page.messages,async row=>{
@@ -273,7 +327,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
     for(let start=0;start<sorted.length;){
      let end=start
      while(end+1<sorted.length&&sorted[end+1]-sorted[start]<500)end++
-     const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:sorted[end]+1},limit:sorted[end]+1-sorted[start]})
+     const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:sorted[end]+1},limit:sorted[end]+1-sorted[start],shared:true})
      for(const row of page.messages)references.set(row.position,row.message.runtimeRef)
      start=end+1
     }
@@ -301,16 +355,22 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    return {messageCount:view.messageCount,from:0,messages:messages.map(projectSessionMessage),revision:view.state.chatRevision,stamp}
   }
   const messages=new Array(view.messageCount-start),t=tree(id),started=performance.now()
-  let cursor=view.snapshotCursor
-  while(cursor&&cursor.before>start){
-   const page=await pages.readHistoryPage(id,{cursor,limit:Math.min(500,cursor.before-start)})
-   for(const {position,message} of page.messages){
-    if(position<start)continue
-    let summary=message.session || sessionSummary(await t.get(message.runtimeRef))
-    if(position===view.messageCount-1)summary=await completeTailSummary(summary,message.runtimeRef,t)
-    messages[position-start]=projectSessionMessage(summary.message)
+  if(messages.length>0){
+   const pageList=await pages.readHistoryPageRefs(id,{snapshotId:view.snapshotCursor.snapshotId})
+   const firstPage=Math.floor(start/pageList.pageSize)
+   let lastEntry=null
+   for(let p=pageList.pages.length-1;p>=firstPage;p--){
+    const pageInfo=pageList.pages[p]
+    const entry=await loadPageSummary(id,pageInfo,t)
+    if(p===pageList.pages.length-1)lastEntry=entry
+    const fromIdx=Math.max(0,start-pageInfo.start)
+    for(let idx=fromIdx;idx<pageInfo.count;idx++){
+     messages[pageInfo.start+idx-start]=projectSessionMessage(entry.messages[idx])
+    }
    }
-   cursor=page.previousCursor
+   if(lastEntry?.tailNeedsCompletion){
+    messages[messages.length-1]=await completeTailRow(messages[messages.length-1],lastEntry.tailRuntimeRef,t)
+   }
   }
   onIO?.({kind:'phase',name:'chat.native.summary-scan',chatId:id,durationMs:performance.now()-started})
   return {messageCount:view.messageCount,from:start,messages,revision:view.state.chatRevision,stamp}
@@ -326,7 +386,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   for(let start=0;start<sorted.length;){
    let end=start
    while(end+1<sorted.length&&sorted[end+1]-sorted[start]<500)end++
-   const selected=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:sorted[end]+1},limit:sorted[end]-sorted[start]+1})
+   const selected=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:sorted[end]+1},limit:sorted[end]-sorted[start]+1,shared:true})
    for(const row of selected.messages)references.set(row.position,row.message.runtimeRef)
    start=end+1
   }
@@ -371,7 +431,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   async function pageFor(position){
    const start=Math.floor(position/64)*64,end=Math.min(count,start+64)
    if(!references.has(position)){
-    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit:end-start})
+    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit:end-start,shared:true})
     for(const row of page.messages)references.set(row.position,row.message)
    }
    return references.get(position)
@@ -420,7 +480,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const messages=[],turnMessageIds={}
   const fields=['role','tavernRole','tavernHidden','name','turn','greeting','swipeId','swipes','sourceText','text','variables','tavernPluginData']
   for(let start=from;start<=to;start+=500){
-   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:Math.min(to+1,start+500)},limit:Math.min(500,to-start+1)})
+   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:Math.min(to+1,start+500)},limit:Math.min(500,to-start+1),shared:true})
    for(const {position,message} of page.messages){
     const source={}
     for(const field of fields){
@@ -448,7 +508,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   async function oldRow(index){
    if(!oldRows.has(index)){
     const end=Math.min(view.messageCount,Math.floor(index/64)*64+64)
-    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit:end-Math.floor(index/64)*64})
+    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:end},limit:end-Math.floor(index/64)*64,shared:true})
     for(const row of page.messages)oldRows.set(row.position,row.message)
    }
    return oldRows.get(index)
@@ -508,7 +568,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    if(!Number.isSafeInteger(turn)||turn<1)continue
    const index=await t.get(root,'/turns/'+turn)
    if(index===undefined||index>=view.messageCount)continue
-   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:index+1},limit:1})
+   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:index+1},limit:1,shared:true})
    const reference=page.messages[0].message,target=reference.scene?.target
    if(!target||target.turn!==turn)throw Error('Invalid scene index')
    const source=await selectedSceneSwipe(t,reference.runtimeRef,target.swipeId)??await t.get(reference.runtimeRef,'/sourceText')??await t.get(reference.runtimeRef,'/text')??''
@@ -516,7 +576,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   }
   const latest=await t.get(root,'/latest')
   let latestTurn=0
-  if(latest>=0){const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:latest+1},limit:1});latestTurn=page.messages[0].message.scene.target.turn}
+  if(latest>=0){const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:latest+1},limit:1,shared:true});latestTurn=page.messages[0].message.scene.target.turn}
   return {...chat,messages:[],sceneTargets:targets,sceneLatestTurn:latestTurn}
  }
  async function readSceneImageState(id,options){
@@ -530,7 +590,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const t=tree(id),messages=new Array(view.messageCount)
   let cursor=view.snapshotCursor
   while(cursor){
-   const page=await pages.readHistoryPage(id,{cursor,limit:500})
+   const page=await pages.readHistoryPage(id,{cursor,limit:500,shared:true})
    for(const {position,message} of page.messages){
     const row={}
     for(const field of ['role','turn','greeting','text','sourceText','swipeId']){
@@ -560,7 +620,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
    const result={...projectDisplayRuntimeState({...chat,messages:[]},turn),messageIndex:index??-1,latestTurn:display.latestTurn}
    if(index!==undefined){
     if(!Number.isSafeInteger(index)||index<0||index>=view.messageCount)throw Error('Invalid display index')
-    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:index+1},limit:1})
+    const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:index+1},limit:1,shared:true})
     if(page.messages[0].message.scene?.target?.turn!==turn)throw Error('Invalid display index')
     result.displayRuntime=await t.get(page.messages[0].message.runtimeRef,'/displayRuntime')
    }
@@ -569,7 +629,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   const {messages}=await sessionSummaries(id,view)
   const result=projectDisplayRuntimeState({...chat,messages},turn)
   if(result.messageIndex>=0){
-   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:result.messageIndex+1},limit:1})
+   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:result.messageIndex+1},limit:1,shared:true})
    result.displayRuntime=await tree(id).get(page.messages[0].message.runtimeRef,'/displayRuntime')
   }
   return result
@@ -797,7 +857,7 @@ export function createNativeConversationStorage({dataRoot,onIO,format,keepOpenMs
   let source={position:view.state.worldMessage??null,swipe:view.state.worldSwipe,messageUid:view.state.worldMessageUid??null,
    world:await t.get(view.state.worldRef)}
   if(source.position!==null){
-   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:source.position+1},limit:1})
+   const page=await pages.readHistoryPage(id,{cursor:{snapshotId:view.snapshotCursor.snapshotId,before:source.position+1},limit:1,shared:true})
    const row=page.messages[0]?.message
    if(row?.role==='tavern-helper'){
     const tavernRole=await t.get(row.runtimeRef,'/tavernRole')
