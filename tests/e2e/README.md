@@ -31,7 +31,7 @@
 
 ## 坏档自愈（#196）
 
-`TAVERN_E2E_HOME=$PWD/output/e2e-broken-home TAVERN_E2E_RESTORE_DATA=tests/fixtures/saves/issue-196-broken.tar.gz TAVERN_E2E_BROKEN_HEAL=send-now|send|regen node tests/e2e/gameplay.mjs --broken-save`
+`TAVERN_E2E_HOME=$PWD/output/e2e-broken-home TAVERN_E2E_RESTORE_DATA=<本地坏档快照.tar.gz> TAVERN_E2E_BROKEN_HEAL=send-now|send|regen node tests/e2e/gameplay.mjs --broken-save`
 用当前版本打开一份真实坏档快照：存档漏记了一轮，模型上下文里却有。验收打开即补记、立刻发送不卡住且顺序正确、重新生成与回退正常，最后存档与模型上下文一致。约 75 秒。
 
 快照由有缺陷的 v2.6 插件真实玩出：`TAVERN_E2E_HOME=<同一目录> TAVERN_E2E_KEEP=1 TAVERN_E2E_BROKEN_STOP=1 TAVERN_E2E_PLUGIN_SOURCE=<v2.6 检出>/tavern-plugin node tests/e2e/gameplay.mjs --broken-save`，再把该目录的 `profile-data` 打包。会话路径包含家目录，快照在本仓库的 `output/e2e-broken-home` 生成，恢复时必须用同一路径；换机器或仓库位置需按上面的命令重新生成快照。

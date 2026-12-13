@@ -2223,7 +2223,7 @@ export async function apply(ctx, config) {
       }
     }
   }
-  // For long-run tests (bin/eval-compaction-memory.mjs --grow): append finished rounds to a game
+  // For long-run tests: append finished rounds to a game
   // as if they had been played, without a model, so the same story can be compacted again later.
   async function appendStoryRounds(args) {
     const sessionId = str(args?.sessionId)

@@ -498,7 +498,7 @@
 
 ## 源码与现有文档入口
 
-- [当前产品介绍](../README.md)、[产品设计原则](product-design.md)、[待办池](todo.md)
+- [当前产品介绍](../README.md)、[产品设计原则](product-design.md)
 - [界面入口与交互](../tavern-plugin/lib/client.js)、[服务端工具与操作](../tavern-plugin/lib/index.js)
 - [发布能力开关](../tavern-plugin/lib/domain/release-capabilities.js)
 - [历史检索](../tavern-plugin/lib/domain/history-recall.js)、[长期偏好](../tavern-plugin/lib/domain/user-preference-profile.js)
