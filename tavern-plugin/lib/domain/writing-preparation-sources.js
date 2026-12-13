@@ -1,7 +1,7 @@
 import { lastRoundVariableChanges, lastRoundVariableValues } from './foreground-variable-changes.js'
 import { canonicalTavernSkillName } from './tavern-skills.js'
 import { classifyWorldbookEntry } from './worldbook-entry-classification.js'
-import { isMvuUpdateEntry } from './worldbook-recall.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-recall.js'
 import { writingMaterialText } from './writing-material-text.js'
 
 const BROWSE_LIMIT = 6
@@ -189,7 +189,7 @@ export function createWritingPreparationSources({ tavernSkills, chatForSession, 
         worldbook ??= readHistory().then(worldbookForChat)
         const rendered = new Map((context?.worldbookEntries || []).map(row => [row.ref, row.text]))
         const rows = ((await worldbook)?.view?.entries || []).flatMap(entry => {
-          if (entry.enabled === false || isMvuUpdateEntry(entry)) return []
+          if (entry.enabled === false || isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return []
           const classification = classifyWorldbookEntry(entry)
           const inPrefix = classification.kind === 'static-constant' && context?.worldbookPrefix?.includes(entry.content)
           const title = entry.title || entry.comment

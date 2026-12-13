@@ -2,6 +2,7 @@ import { settlementTurn } from './chat-session-state.js'
 import { collectMvuHelperContext } from './mvu-background-settlement.js'
 import { applyMvuSettlementEffect } from './mvu-settlement-effect.js'
 import { cardMvuLimits } from './mvu-limits.js'
+import { resolveMvuClassification } from './mvu-classification.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
@@ -68,6 +69,13 @@ export function createMvuSettlementEngine(deps) {
     const damperBudgetRule = activeDamper ? settlementBudgetRuleText(activeDamper) : ''
     const baseline = settledVariables(snapshot, mvuTarget.messageId)
     const toolTurns = { after: baseline.turn, upTo: Number(mvuTarget.message.turn) }
+    const mvuControllers = typeof deps.pluginApi?.mvuControllersFor === 'function'
+      ? (await deps.pluginApi.mvuControllersFor(snapshot.sessionId) || [])
+      : []
+    const variableClassification = resolveMvuClassification({
+      card,
+      pluginClassification: mvuControllers.map(item => item?.classification).filter(Boolean)
+    })
     const settlementInput = {
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
@@ -100,6 +108,8 @@ export function createMvuSettlementEngine(deps) {
         ...(typeof deps.extraVariableLimits === 'function' ? (await deps.extraVariableLimits(card, snapshot) || []) : [])
       ],
       variableConstraints: deps.variableConstraints?.(card, snapshot) || null,
+      ...(variableClassification ? { variableClassification } : {}),
+      ...(mvuControllers.length ? { mvuControllers } : {}),
       charName: card && card.name,
       macroState: snapshot.macroState,
       updateRules: damperBudgetRule ? [...(Array.isArray(baseUpdateRules) ? baseUpdateRules : []), damperBudgetRule] : baseUpdateRules,

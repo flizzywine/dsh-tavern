@@ -12,7 +12,7 @@ import {
   formatVariableDirectoryDelta,
   mergePhasedMvuIntoVariables
 } from './story-graph-mvu.js'
-import { isMvuUpdateEntry } from './worldbook-mvu-entry.js'
+import { isMvuCodeEntry, isMvuUpdateEntry } from './worldbook-mvu-entry.js'
 
 const INITVAR_TITLE = /^\s*(?:\d+[a-z]?[_\s.-]*)?\[initvar\]/i
 
@@ -20,7 +20,7 @@ function summarizeWorldBookForUi(loaded) {
   if (!loaded) return null
   const entries = (loaded.view?.entries || []).map(entry => {
     const title = String(entry.title || entry.comment || entry.name || '未命名条目')
-    const kind = INITVAR_TITLE.test(title) ? 'initvar' : isMvuUpdateEntry(entry) ? 'mvu_update' : entry.constant ? 'constant' : 'keyword'
+    const kind = INITVAR_TITLE.test(title) ? 'initvar' : isMvuUpdateEntry(entry) ? 'mvu_update' : isMvuCodeEntry(entry) ? 'mvu_code' : entry.constant ? 'constant' : 'keyword'
     return {
       uid: entry.uid ?? entry.sourceUid ?? entry.ref,
       title,

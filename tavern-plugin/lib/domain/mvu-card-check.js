@@ -2,6 +2,7 @@ import { parse as parseScript } from './lazy-acorn.js'
 import { parse as parseYaml } from 'yaml'
 import { validateMvuVisibility } from './mvu-visibility.js'
 import { initialMvuLimitViolations, validateMvuLimits } from './mvu-limits.js'
+import { validateInlineMvuClassification, validateMvuClassification } from './mvu-classification.js'
 
 // Static format checks for MVU cards. The card is edited freely like a source
 // file; this only points at things that would break at runtime, with locations
@@ -87,12 +88,24 @@ export function checkMvuCard(data, prefix = '') {
       if (missing.length) warn('/extensions/dsh_tavern/mvuVisibility', '隐藏属性路径在初值中不存在：' + missing.slice(0, 12).join('、'))
     }
   }
+  if (data.extensions?.dsh_tavern?.mvuClassification !== undefined) {
+    const checked = validateMvuClassification(data.extensions.dsh_tavern.mvuClassification, prefix + '/extensions/dsh_tavern/mvuClassification')
+    errors.push(...checked.errors)
+    warnings.push(...checked.warnings)
+    if (checked.normalized && allFields.size) {
+      const missing = Object.keys(checked.normalized).filter(pattern => !pattern.includes('*') && ![...allFields].some(known => known === pattern || known.startsWith(pattern + '/')))
+      if (missing.length) warn('/extensions/dsh_tavern/mvuClassification', '变量分类路径在初值中不存在：' + missing.slice(0, 12).join('、'))
+    }
+  }
   for (const state of states) {
     // Value limits ($meta.limits next to extensible) the settlement enforces
     const limits = validateMvuLimits(state.value, prefix + state.path)
     errors.push(...limits.errors)
     // A card starts inside its own limits (checked only here, when the card is written: play checks only what changes).
     errors.push(...initialMvuLimitViolations(state.value, limits.normalized, prefix + state.path))
+    const inlineClassification = validateInlineMvuClassification(state.value, prefix + state.path)
+    errors.push(...inlineClassification.errors)
+    warnings.push(...inlineClassification.warnings)
     const rawMetaVis = object(state.value?.$meta) ? (state.value.$meta.visibility ?? state.value.$meta.hidden) : undefined
     if (rawMetaVis !== undefined) {
       const checked = validateMvuVisibility(rawMetaVis, prefix + state.path + '/$meta/visibility')

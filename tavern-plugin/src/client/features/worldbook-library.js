@@ -1,20 +1,20 @@
 		// An entry's lamp, the one place its state is read: 常驻 (constant) · 非常驻 (keyword) · 禁用 (off); an entry only for the
-		// background variable update is 启用 / 禁用 (on / off). The lamp's words are the groups' titles.
+		// background variable update or program-managed rules ([mvu_code]) is 启用 / 禁用 (on / off). The lamp's words are the groups' titles.
 		function worldBookEntryLamp(entry) {
-			if (isMvuUpdateEntry(entry)) return entry.enabled === false ? "off" : "on";
+			if (isMvuUpdateEntry(entry) || isMvuCodeEntry(entry)) return entry.enabled === false ? "off" : "on";
 			return entry.enabled === false ? "off" : entry.constant === true ? "constant" : "keyword";
 		}
 		function worldBookLampPatch(mode) { return mode === "off" ? { enabled: false } : mode === "on" ? { enabled: true } : { enabled: true, constant: mode === "constant" }; }
 		const WORLD_BOOK_LAMP_WORDS = { constant: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), keyword: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), on: (globalThis.__dshTavernT?.("common.d4e9ca3d") ?? "启用"), off: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用") };
-		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 — each in the book's order; `filter` keeps one lamp.
+		// The entry list in groups — 常驻 · 非常驻 · 禁用 · 仅后台变量更新 · 程序管理 — each in the book's order; `filter` keeps one lamp.
 		function groupWorldBookEditorEntries(entries, query, filter) {
-			const groups = { constant: [], keyword: [], off: [], background: [] };
+			const groups = { constant: [], keyword: [], off: [], background: [], code: [] };
 			const needle = String(query || "").trim().toLocaleLowerCase();
 			for (const [index, entry] of (entries || []).entries()) {
-				const background = isMvuUpdateEntry(entry), lamp = worldBookEntryLamp(entry);
-				if (filter && filter !== "all" && (background || lamp !== filter)) continue;
+				const background = isMvuUpdateEntry(entry), code = isMvuCodeEntry(entry), lamp = worldBookEntryLamp(entry);
+				if (filter && filter !== "all" && (background || code || lamp !== filter)) continue;
 				if (needle && ![entry.comment, entry.title, entry.content, ...(entry.primaryKeys || []), ...(entry.secondaryKeys || [])].join("\n").toLocaleLowerCase().includes(needle)) continue;
-				groups[background ? "background" : lamp].push({ entry: entry, index: index });
+				groups[code ? "code" : background ? "background" : lamp].push({ entry: entry, index: index });
 			}
 			return groups;
 		}
@@ -41,11 +41,13 @@
 		}
 		// @include-domain worldbook-layout-reorder.js
 		const WORLD_BOOK_BACKGROUND_HELP = (globalThis.__dshTavernT?.("worldbookLibrary.b89ac581") ?? "只交给后台变量更新任务，不发给正文模型");
+		const WORLD_BOOK_CODE_HELP = "程序管理变量的规则说明，仅供阅读参考，不发给前后台模型（0 Token）";
 		const WORLD_BOOK_ENTRY_GROUPS = [
 			{ key: "constant", title: (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻"), help: (globalThis.__dshTavernT?.("worldbookLibrary.649105db") ?? "每轮都进入上下文，不用匹配触发词。") },
 			{ key: "keyword", title: (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻"), help: (globalThis.__dshTavernT?.("worldbookLibrary.6029427f") ?? "自动通道的静态条目命中触发词后可参加自动注入，也可由 Agent 按需检索。") },
 			{ key: "off", title: (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用"), help: (globalThis.__dshTavernT?.("worldbookLibrary.97d3218a") ?? "不参与游玩。") },
-			{ key: "background", title: (globalThis.__dshTavernT?.("worldbookLibrary.0c3859c5") ?? "仅后台变量更新"), help: WORLD_BOOK_BACKGROUND_HELP }];
+			{ key: "background", title: (globalThis.__dshTavernT?.("worldbookLibrary.0c3859c5") ?? "仅后台变量更新"), help: WORLD_BOOK_BACKGROUND_HELP },
+			{ key: "code", title: "程序管理", help: WORLD_BOOK_CODE_HELP }];
 		const WORLD_BOOK_ENTRY_FILTERS = [["all", (globalThis.__dshTavernT?.("common.778fc8f9") ?? "全部")], ["constant", (globalThis.__dshTavernT?.("common.08a4dc38") ?? "常驻")], ["keyword", (globalThis.__dshTavernT?.("worldbookLibrary.6d17ba0f") ?? "非常驻")], ["off", (globalThis.__dshTavernT?.("worldbookLibrary.be70be5a") ?? "禁用")]];
 
 		const WORLD_BOOK_SORT_STORAGE_KEY = "dsh-tavern-worldbook-sort";

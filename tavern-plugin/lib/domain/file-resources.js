@@ -457,7 +457,21 @@ export function createFileResourceStore(options = {}) {
       })
       return relative
     }
-    let rawName = safeResourceName(payload && payload.name || '未命名人物卡.json')
+    let fallbackName = payload && typeof payload.name === 'string' && payload.name.trim() ? payload.name.trim() : ''
+    if (!fallbackName) {
+      const cardDisplayName = (payload && payload.data && typeof payload.data.name === 'string' && payload.data.name.trim())
+        || (card && card.raw && card.raw.data && typeof card.raw.data.name === 'string' && card.raw.data.name.trim())
+        || (card && card.data && typeof card.data.name === 'string' && card.data.name.trim())
+        || (card && typeof card.name === 'string' && card.name.trim())
+        || ''
+      if (cardDisplayName) {
+        const sanitized = cardDisplayName.replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_').replace(/[. ]+$/, '').trim()
+        if (sanitized && sanitized !== '.' && sanitized !== '..' && !WINDOWS_RESERVED.test(sanitized)) {
+          fallbackName = sanitized.toLowerCase().endsWith('.json') ? sanitized : sanitized + '.json'
+        }
+      }
+    }
+    let rawName = safeResourceName(fallbackName || '未命名人物卡.json')
     if (options.unique) {
       const parsed = path.parse(rawName)
       for (let suffix = 1; ; suffix += 1) {

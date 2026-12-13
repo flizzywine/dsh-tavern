@@ -1,6 +1,6 @@
 import { projectAgentContent } from './runtime-content-projection.js'
 import { historyScanDepth } from './worldbook-activation.js'
-import { isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates } from './worldbook-recall.js'
+import { isMvuCodeEntry, isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates } from './worldbook-recall.js'
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
@@ -50,7 +50,7 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
     // still needs the card's own rules, once each when the book is also bound.
     const seen = new Set()
     const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry => {
-      if (entry.enabled === false || !isMvuUpdateEntry(entry)) return false
+      if (entry.enabled === false || isMvuCodeEntry(entry) || !isMvuUpdateEntry(entry)) return false
       const content = entry.content?.trim()
       if (!content || seen.has(content)) return false
       seen.add(content)

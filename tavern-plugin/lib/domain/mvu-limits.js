@@ -1,4 +1,5 @@
 import { parse as parseYaml } from 'yaml'
+import { filterLimitsForSettlement } from './mvu-classification.js'
 
 // Value limits for MVU variables, declared where the card already describes its variables' structure: an object's
 // `$meta` in the initial values (next to extensible / required / template) may carry `limits`, keyed by a path relative
@@ -145,10 +146,14 @@ export function allowed(limit) {
 }
 
 /** One line per limit for the background prompt. */
-export function describeMvuLimits(limits) {
-  return (limits || []).map(limit => '/stat_data' + limit.path + '：' + allowed(limit)
+export function describeMvuLimits(limits, classification = null) {
+  const { limits: visibleLimits, hints } = classification
+    ? filterLimitsForSettlement(limits, classification)
+    : { limits: limits || [], hints: [] }
+  const lines = visibleLimits.map(limit => '/stat_data' + limit.path + '：' + allowed(limit)
     + (limit.meter ? '；增减当前用 op="delta" 传整数（如 -1），不要自己拼字符串；只有改上限或两边一起改时才用 replace 写 "当前/上限"' : '')
-    + (limit.clamp ? '；超出时自动按边界收回' : '')).join('\n')
+    + (limit.clamp ? '；超出时自动按边界收回' : ''))
+  return [...lines, ...hints].join('\n')
 }
 
 // The reason a value breaks a limit, or '' when it does not.

@@ -17,6 +17,7 @@ import { normalizeGameSettings, coerceSetting, settingValues } from './domain/pl
 import { TAVERN_PLUGIN_API_VERSION } from './domain/plugin-manifest.js'
 import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
+import { validateMvuClassification } from './domain/mvu-classification.js'
 
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
 // Only additive changes are allowed here; internals are reached through `deps`, never exposed.
@@ -154,7 +155,7 @@ export function createTavernPluginApi(deps) {
   const workbenchTaskEntries = new Map(), guideSources = new Map(), cardImporters = new Map()
   const cardImportTransforms = new Map()
   const gameSettingDefs = new Map(), speechProviders = new Map(), imageProviders = new Map()
-  const pricingProviders = new Map(), mvuSettlementProviders = new Map()
+  const pricingProviders = new Map(), mvuSettlementProviders = new Map(), mvuControllers = new Map()
   const galleryProviders = new Map()
   const damperQuestionProviders = new Map(), loaderOrigins = new Map()
   const settledHandlers = new Set(), removedHandlers = new Set(), mediaRemovedHandlers = new Set()
@@ -183,7 +184,7 @@ export function createTavernPluginApi(deps) {
 
   const capabilities = Object.freeze({
     settlementTasksOnReply: 1, settlementToolRequired: 1, turnParagraphs: 1, gameMode: 1, hostBehavior: 1, controlInput: 1,
-    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, worldbookStrategy: 1,
+    workbenchTask: 1, workbenchModeTab: 1, mvuSettlementProvider: 1, mvuController: 1, worldbookStrategy: 1,
     worldbookStaticSelection: 1, worldbookStrategyControl: 1, galleryProvider: 1, pricingProvider: 1,
     imageModels: 1, imageLibrary: 1, bodyGeneration: 1, bodyProjection: 1, stContractService: 1, guideSource: 1,
     ...(deps.scriptLibrary ? { scriptLibrary: 1, scriptLibraryRead: 1 } : {}),
@@ -670,6 +671,31 @@ export function createTavernPluginApi(deps) {
       sectionName(name)
       if (typeof settle !== 'function') throw new TypeError('settle 必须是函数')
       return register.call(this, mvuSettlementProviders, owner + '\u0000' + name, { owner, name, settle }, 'tavern.mvuSettlementProvider()', 'MVU 提供器 ' + name + ' 已注册')
+    },
+
+    registerMvuController({ name = 'default', classification, modulate, tick, derive } = {}) {
+      const owner = ownerOf(this)
+      sectionName(name)
+      if (classification === undefined && modulate === undefined && tick === undefined && derive === undefined) {
+        throw new TypeError('registerMvuController 至少需要提供 classification、modulate、tick、derive 之一')
+      }
+      let normalizedClassification = null
+      if (classification !== undefined && classification !== null) {
+        const checked = validateMvuClassification(classification, 'registerMvuController(' + name + ').classification')
+        if (checked.errors.length) throw new TypeError(checked.errors[0].path + ': ' + checked.errors[0].message)
+        normalizedClassification = checked.normalized
+      }
+      if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
+      if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
+      if (derive !== undefined && typeof derive !== 'function') throw new TypeError('derive 必须是函数')
+      return register.call(
+        this,
+        mvuControllers,
+        owner + '\u0000' + name,
+        { owner, name, classification: normalizedClassification, modulate: modulate || null, tick: tick || null, derive: derive || null },
+        'tavern.registerMvuController()',
+        'MVU 控制器 ' + name + ' 已注册'
+      )
     },
 
     registerGalleryProvider({ list, read, remove } = {}) {
@@ -2397,6 +2423,22 @@ export function createTavernPluginApi(deps) {
 
   const mvuProviderRegistered = owner => typeof owner === 'string' && Array.from(mvuSettlementProviders.values()).some(e => e.owner === owner)
 
+  async function mvuControllersFor(gameId) {
+    if (!mvuControllers.size) return []
+    const choices = await choicesFor(gameId)
+    return Array.from(mvuControllers.values())
+      .filter(e => !choices.disabled.has(e.owner))
+      .sort(byOwnerName)
+      .map(e => ({
+        owner: e.owner,
+        name: e.name,
+        classification: e.classification ? structuredClone(e.classification) : null,
+        modulate: e.modulate,
+        tick: e.tick,
+        derive: e.derive
+      }))
+  }
+
   function taskCatalog() {
     const item = (entry, kind) => ({
       task: 'plugin:' + entry.owner + ':' + entry.name, name: entry.title, plugin: entry.owner,
@@ -2507,7 +2549,7 @@ export function createTavernPluginApi(deps) {
 
   return Object.freeze({
     resolveReadCapability, hostBehavior, writingPreparation, gameModes, bodyGenerators, taskCatalog, workbenchTasks, service,
-    mvuProvider, mvuProviderActive, mvuProviderRegistered, capabilities, toolModesFor, playPluginToolNames,
+    mvuProvider, mvuProviderActive, mvuProviderRegistered, mvuControllersFor, capabilities, toolModesFor, playPluginToolNames,
     toolInstructionSections, toolSkillsFor, toolNetworkFor: name => toolNetworks.get(name)?.capability,
     callHandler, turnState, exportGame, importGame, turnSettled, castAnnotated, castAssetSources,
     gameRemoved, mediaRemoved, onPictureReady, imageGates, collectDamperQuestions,
