@@ -147,7 +147,7 @@ async function mountGallery(viewport, mobile = false, unavailableCardFile = '') 
     const h = modules.react.createElement
     modules['react-dom/client'].createRoot(document.querySelector('#root')).render(h(modules.react.Fragment, null, h(Settings), h(Overlay)))
   })
-  await page.getByLabel('生图系统模式', {exact: true}).waitFor()
+  await page.getByLabel('生图渠道', {exact: true}).waitFor()
   return {page, errors}
 }
 

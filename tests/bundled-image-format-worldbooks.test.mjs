@@ -170,6 +170,8 @@ test('save snapshots invocation data, serializes same-file writes, and preserves
   await second
   assert.equal((await store.readBook('tags', 'main')).name, 'second')
   fail = true
+  const unchanged = await store.readBook('tags', 'main')
+  assert.deepEqual(await store.writeBook('tags', 'main', unchanged), unchanged, 'identical restores need no rename')
   await assert.rejects(store.writeBook('tags', 'main', { name: 'must not replace', entries: [] }), /replace denied/)
   assert.equal((await store.readBook('tags', 'main')).name, 'second')
   assert.equal((await fs.readdir(join(root, 'format-worldbooks', 'tags'))).some(name => name.includes('.tmp-')), false)

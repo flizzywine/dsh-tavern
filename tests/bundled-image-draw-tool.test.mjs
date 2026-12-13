@@ -159,10 +159,11 @@ test('导演试写在共享动作里只描述一次道具，角色分栏保留�
       yield { type: 'block-end', block: { type: 'tool-call', name: 'draw_image', arguments: JSON.stringify({ ...drawing, ...extra }) } }
     } },
   })).start()
-  const input = { text: '男店员把黄杯递给女顾客。', agent: true }
+  const input = { text: '男店员把黄杯递给女顾客。' }
   const trial = await runtime.request('prompt-plan', input)
   assert.equal(trial.status, 200, JSON.stringify(trial.body))
   assert.equal(requests.length, 1)
+  assert.ok(requests[0].tools.some(tool => tool.name === 'find_image_assets'))
   assert.match(requests[0].system, /交接写法示例/)
   assert.doesNotMatch(requests[0].system, /施动者 action 写清物件/)
   const plan = trial.body.plans[0]
@@ -179,6 +180,9 @@ test('导演试写在共享动作里只描述一次道具，角色分栏保留�
   assert.equal(standard.body.cached, false)
   assert.equal(requests[1].tools.find(tool => tool.name === 'draw_image').parameters.properties.interaction, undefined)
   assert.match(standard.body.plans[0].characters[1].prompt, /动作对象/)
+  const withoutLookup = await runtime.request('prompt-plan', { ...input, agent: false })
+  assert.equal(withoutLookup.body.cached, false)
+  assert.equal(requests[2].tools.some(tool => tool.name === 'find_image_assets'), false)
 })
 
 test('导演构图和互动参与翻译，保留 NovelAI 双向标记与角色定位', async () => {
@@ -271,7 +275,7 @@ test('试写切换规划方案，按人物保留遮挡、脱下的衣物与成�
   }
 })
 
-test('原版方案在试写和正文配图中使用原文和 XML，首张仍能流式提交', async t => {
+test('启用查库时原版试写和正文配图仍使用原文和 XML，首张能流式提交', async t => {
   const text = '雨停后，月台上的蓝灯亮了。\n\n一列红色火车驶进站台。'
   const paragraphs = numberParagraphs(text)
   const requests = [], payloads = [], attached = []
@@ -299,9 +303,9 @@ test('原版方案在试写和正文配图中使用原文和 XML，首张仍能�
   })
   const runtime = await fixture.start()
   assert.equal((await runtime.request('state')).body.config.plannerStrategy, 'director')
-  assert.equal((await runtime.request('config', { plannerStrategy: 'original' })).status, 200)
+  assert.equal((await runtime.request('config', { plannerStrategy: 'original', storyImageAgentEnabled: true })).status, 200)
   assert.equal((await fixture.read('config.json')).plannerStrategy, 'original')
-  const trial = await runtime.request('prompt-plan', { text })
+  const trial = await runtime.request('prompt-plan', { text, agent: true })
   assert.equal(trial.status, 200, JSON.stringify(trial.body))
   assert.equal(trial.body.plans[0].prompts, 'empty platform, blue lantern')
   assert.equal(trial.body.plans[0].mount, paragraphs[0].text)
@@ -474,6 +478,12 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   }
   await draw('follow-template')
   assert.equal(urls.at(-1).url, 'bound.example.test')
+  const follow = { text, usage: 'story', storyTarget: true }
+  const bound = await runtime.request('prompt-preview', follow)
+  const trial = await runtime.request('prompt-tryout', { ...follow, token: bound.body.result.token, requestId: 'c'.repeat(32) })
+  assert.equal(trial.status, 200, JSON.stringify(trial.body))
+  await t.waitFor(() => assert.equal(urls.length, 2))
+  assert.equal(urls.at(-1).url, 'bound.example.test')
   const saved = await runtime.request('config', { storyImageTargetOverride: true })
   assert.equal(saved.body.state.config.storyImageTargetOverride, true)
   await draw('explicit-channel')
@@ -484,7 +494,7 @@ test('主页指定的生图渠道同时用于正文和试用，模板仍参与�
   assert.equal(preview.status, 200, JSON.stringify(preview.body))
   const result = await runtime.request('prompt-tryout', { ...input, token: preview.body.result.token, requestId: 'd'.repeat(32) })
   assert.equal(result.status, 200, JSON.stringify(result.body))
-  await t.waitFor(() => assert.equal(urls.length, 3))
+  await t.waitFor(() => assert.equal(urls.length, 4))
   assert.equal(urls.at(-1).url, 'home.example.test')
   assert.match(urls.at(-1).prompt, /ink illustration/)
 })

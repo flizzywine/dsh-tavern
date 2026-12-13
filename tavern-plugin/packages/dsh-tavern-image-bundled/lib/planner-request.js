@@ -1,5 +1,4 @@
 import { drawStrategyPrompt, normalizeDrawStrategy } from './draw-strategy.js'
-import { DEFAULT_DRAW_STRATEGY } from './draw-strategy-options.js'
 import { readDrawImage } from './draw-image.js'
 import { createStoryImageAssets, readStoryDrawing } from './story-image-assets.js'
 import { selectPromptMaterials } from './prompt-materials.js'
@@ -51,9 +50,7 @@ export function createPlannerRequestBuilder({
     const { boundConfig: plannerConfig, filled: plannerInputs, scenario: plannerScenario, backend: plannerBackend } = plannerPipe
     body = plannerPipe.renderedScene
     const plannerMode = resolvePromptMode(plannerConfig, plannerBackend)
-    const configuredStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
-    const useStoryAgent = imageGeneration && cfg.storyImageAgentEnabled === true && (trial ? trial.agent : configuredStrategy !== 'original')
-    const plannerStrategy = useStoryAgent && configuredStrategy === 'original' ? DEFAULT_DRAW_STRATEGY : configuredStrategy
+    const plannerStrategy = normalizeDrawStrategy(cfg.plannerStrategy)
     const originalPlanner = imageGeneration && plannerStrategy === 'original'
     const want = imageGeneration ? normalizePlannerImageCount(Number(count) || cfg.plannerCount) : 0
     const numbered = Array.isArray(paragraphs) ? paragraphs : trial
@@ -62,6 +59,7 @@ export function createPlannerRequestBuilder({
       : null
     // The original planner emits text <image> blocks with verbatim story anchors.
     const toolPlanning = Boolean(imageGeneration && numbered && !originalPlanner)
+    const useStoryAgent = toolPlanning && cfg.storyImageAgentEnabled === true && trial?.agent !== false
     const [card, candidates, rules, playerName] = await Promise.all([
       currentCard(sessionId, turn),
       imageGeneration && sessionId && Number.isSafeInteger(turn) ? deps.tavern?.imagePackCharacters?.({ gameId: sessionId, turn }) : null,
@@ -92,7 +90,7 @@ export function createPlannerRequestBuilder({
     const plannerRoster = () => roster ??= characterRoster(plannerContext.definitions, { fullTraits: characterUpdates, text: body, identityReferences,
       strictWardrobe: ['natural', 'structured'].includes(plannerMode), includeOutfitBack: !originalPlanner,
       hasIdentityReference: person => Boolean(normalizeReferenceImage(person.referenceImage)) })
-    const storyAssets = toolPlanning && useStoryAgent
+    const storyAssets = useStoryAgent
       ? createStoryImageAssets({ definitions: () => scoped, config: cfg, paragraphs: numbered, outfitsFor: characterOutfits, styleLocked: Boolean(trial?.styleId || cfg.cardStyle?.id),
         promptMode: plannerMode, entryGroups: activePromptBlocks(plannerInputs.structure, trial?.usage).filter(b => b.kind === 'entries').map(b => String(b.entryGroup || '').trim().toLowerCase()),
         async wearing(paragraph, ids) {

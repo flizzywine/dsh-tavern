@@ -38,8 +38,16 @@ export function createPromptPreview({
         independent = template?.independent === true
         Object.assign(draft, { promptPresets: template ? [template] : [], activePromptPreset: template?.id ?? '', promptDefault: null })
       }
-      if (input.storyTarget === true && target && input.template === undefined) {
-        Object.assign(draft, selectGenerationConfig(draft, usable(), { keepTarget: true, random: false }).config)
+      if (input.storyTarget === true && input.template === undefined) {
+        // 首页试用的规划、预览和提交共享同一次随机抽取。
+        const roll = input.templateRoll
+        const selected = selectGenerationConfig(draft, usable(), {
+          keepTarget: Boolean(target),
+          random: draft.randomPromptTemplates === true && Number.isFinite(roll) && roll >= 0 && roll < 1,
+          randomValue: () => roll,
+        })
+        Object.assign(draft, selected.config)
+        workflow = selected.workflow || workflow
       }
       const source = input.source
       if (source && typeof source === 'object') {
@@ -64,7 +72,9 @@ export function createPromptPreview({
       const generationMode = sourceImage ? 'reference' : input.generationMode ?? draft.generationMode ?? 'text'
       if (action === 'prompt-plan') {
         if (!generationModes.includes(generationMode)) throw new Error('生图模式无效')
-        const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0, agent: input.agent === true, styleId: tryoutStyle?.id, usage: normalizePromptUsage(input.usage, 'story'), inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
+        const trial = { config: { ...draft, generationMode }, workflow, sourceImageCount: sourceImage ? 1 : 0,
+          agent: input.agent !== false, styleId: tryoutStyle?.id, usage: normalizePromptUsage(input.usage, 'story'),
+          inputs: input.inputs, subjects: input.subjects, forceFresh: input.forceFresh === true }
         const controller = new AbortController()
         const abort = () => controller.abort(new Error('提示词生成已取消'))
         response.once?.('close', abort)

@@ -3,7 +3,7 @@
 .dti-worldbook :is(select, input, textarea) { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .dti-worldbook-config { padding: var(--dti-worldbook-inset); }
 .dti-worldbook-fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
-.dti-worldbook-fields > :last-child { grid-column: 1 / -1; }
+.dti-worldbook-fields > :nth-child(3) { grid-column: 1 / -1; }
 .dti-worldbook-config select { width: 100%; }
 .dti-worldbook-group { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px; }
 .dti-worldbook-heading { position: relative; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding: 14px var(--dti-worldbook-inset); }
@@ -142,10 +142,35 @@
         note ? h('div', { role: 'status', style: { fontSize: '12px', marginTop: '8px' } }, note) : null)
     }
 
-    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', save, providers = [] }) {
+    function useWorldbookLibrary(purpose, active) {
+      const path = '/worldbook-library?purpose=' + purpose
+      const [library, setLibrary] = React.useState(null)
+      const [error, setError] = React.useState('')
+      const load = React.useCallback(async () => (await jsonFetch(BASE + path)).books || [], [path])
+      React.useEffect(() => {
+        if (!active) return
+        let alive = true
+        setError('')
+        load().then(items => { if (alive) setLibrary(items) }).catch(error => {
+          if (alive) { setLibrary([]); setError(error.message) }
+        })
+        return () => { alive = false }
+      }, [active, load])
+      return { path, library, setLibrary, load, error }
+    }
+
+    function worldbookChoices(group, library) {
+      const builtInLabel = group === 'outfits' ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInCharacter") ?? "内置人物与服装规则")
+        : (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInImage") ?? "内置配图规则")
+      const builtIn = PROMPT_MODES_UI.filter(([key]) => key !== 'auto')
+        .map(([key, label]) => ({ id: key + ':' + group, name: builtInLabel + ' · ' + label }))
+      return [...builtIn, ...(library || [])]
+    }
+
+    function LegacyWorldbookPanel({ initialFormat = 'tags', purpose = 'image', selection = '', save, providers = [], booksState }) {
       const character = purpose === 'character'
       const group = character ? 'outfits' : 'main'
-      const selectionKey = character ? 'characterWorldbookBookId' : 'worldbookBookId'
+      const { library, setLibrary, path: libraryPath, load: libraryRequest } = booksState
       const title = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterLibrary") ?? "人物与服装世界书")
         : (globalThis.__dshTavernT?.("imageLegacyWorldbook.35eca28f") ?? "生图世界书")
       const formats = PROMPT_MODES_UI.filter(([key]) => key !== 'auto')
@@ -153,7 +178,6 @@
         ? formats.find(([key]) => selection === key + ':' + group)?.[0] || initialFormat : initialFormat)
       const [book, setBook] = React.useState(selection.startsWith('book-') ? selection : '')
       const [catalog, setCatalog] = React.useState(null)
-      const [library, setLibrary] = React.useState(null)
       const [detail, setDetail] = React.useState(null)
       const [nameForm, setNameForm] = React.useState(null)
       const [drafts, setDrafts] = React.useState({})
@@ -169,8 +193,6 @@
       const activeBook = current?.key
       const entries = current?.entries || []
       const draftPrefix = custom ? activeBook + ':' : format + ':' + activeBook + ':'
-      const libraryPath = '/worldbook-library?purpose=' + purpose
-      const libraryRequest = async () => (await jsonFetch(BASE + libraryPath)).books || []
       const detailRequest = async id => {
         const result = await jsonFetch(BASE + libraryPath + '&book=' + encodeURIComponent(id))
         return { ...result.book, key: id }
@@ -204,13 +226,6 @@
         })
         return () => { alive = false }
       }, [group, format])
-      React.useEffect(() => {
-        let alive = true
-        libraryRequest().then(items => { if (alive) setLibrary(items) }).catch(error => {
-          if (alive) { setLibrary([]); setNote(error.message) }
-        })
-        return () => { alive = false }
-      }, [purpose])
       React.useEffect(() => {
         if (!custom) return
         let alive = true
@@ -246,12 +261,9 @@
         } catch (error) { setNote(error.message) }
         finally { setBusy(false) }
       }
-      const generationLabel = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterSelection") ?? "人物与服装生成使用的世界书")
-        : (globalThis.__dshTavernT?.("imageLegacyWorldbook.imageSelection") ?? "配图使用的世界书")
+      const generationLabel = (globalThis.__dshTavernT?.("imageLegacyWorldbook.characterSelection") ?? "人物与服装生成使用的世界书")
       const editingLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.editingBook") ?? "正在编辑的世界书"
-      const builtInLabel = character ? (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInCharacter") ?? "内置人物与服装规则")
-        : (globalThis.__dshTavernT?.("imageLegacyWorldbook.builtInImage") ?? "内置配图规则")
-      const selectionOptions = [...formats.map(([key, label]) => ({ id: key + ':' + group, name: builtInLabel + ' · ' + label })), ...(library || [])]
+      const selectionOptions = character ? worldbookChoices(group, library) : []
       const nameLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.bookName") ?? "世界书名称"
       const createLabel = globalThis.__dshTavernT?.("imageLegacyWorldbook.createBook") ?? "新建世界书"
       const [toolsOpen, setToolsOpen] = React.useState(false)
@@ -268,15 +280,15 @@
                 panelId: toolsId, expanded: toolsOpen, onClick: () => setToolsOpen(value => !value) })),
             !custom ? h(WorldbookSelectField, { label: globalThis.__dshTavernT?.("imageLegacyWorldbook.64343059") ?? "世界书格式", value: format, disabled: busy, onChange: event => changeFormat(event.target.value) },
               formats.map(([key, label]) => h('option', { key, value: key }, globalThis.__dshTavernI18n?.translateText?.(label) ?? label))) : null,
-            h(WorldbookSelectField, { label: generationLabel, value: selection, disabled: busy || !library, onChange: async event => {
+            character ? h(WorldbookSelectField, { label: generationLabel, value: selection, disabled: busy || !library, onChange: async event => {
               setBusy(true); setNote('')
-              try { if (!await save({ [selectionKey]: event.target.value })) setNote(globalThis.__dshTavernT?.("imageLegacyWorldbook.selectionFailed") ?? "选书保存失败，请重试") }
+              try { if (!await save({ characterWorldbookBookId: event.target.value })) setNote(globalThis.__dshTavernT?.("imageLegacyWorldbook.selectionFailed") ?? "选书保存失败，请重试") }
               finally { setBusy(false) }
             } },
               h('option', { value: '' }, globalThis.__dshTavernT?.("imageLegacyWorldbook.defaultSelection") ?? "使用默认规则"),
               selection && !selectionOptions.some(item => item.id === selection) ? h('option', { value: selection },
                 globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则") : null,
-              selectionOptions.map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name)))),
+              selectionOptions.map(item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name))) : null),
           toolsOpen ? h('div', { id: toolsId, className: 'dti-worldbook-tool-panel' },
             h('div', { className: 'dti-worldbook-actions' },
             h('button', { type: 'button', className: 'dti-secondary', disabled: busy, onClick: () => setNameForm({ name: '' }) }, createLabel),
@@ -306,7 +318,7 @@
             current && !custom && format === 'structured' ? h(WorldbookUpgradePanel, { key: activeBook, book: activeBook, onApplied: refresh,
               request: (path, body) => jsonFetch(BASE + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...body, format }) }) }) : null) : null),
         h(WorldbookRuleList, { label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.121c4cb2") ?? "规则条目"), count: current ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.2a23e842", { p0: entries.length }) : (entries.length + ' 条')) : '',
-          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") : note },
+          add: () => write('worldbook-add', {}), disabled: busy || !current, note: loading ? (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…") : note || booksState.error },
         entries.length ? h(SortableRows, {
           items: entries, itemKey: (entry, at) => entry.index ?? at, itemLabel: entry => (globalThis.__dshTavernI18n?.translateText?.(entry.comment) ?? entry.comment) || (globalThis.__dshTavernT?.("common.7ff24384") ?? "未命名条目"),
           disabled: busy, label: (globalThis.__dshTavernT?.("imageLegacyWorldbook.c568317b") ?? "规则条目顺序"),
@@ -349,9 +361,10 @@
 
     function CharacterDesignWorldbook({ initialFormat, selection, save, providers }) {
       const [opened, setOpened] = React.useState(false)
+      const booksState = useWorldbookLibrary('character', opened)
       const label = globalThis.__dshTavernT?.("imageLegacyWorldbook.characterLibrary") ?? "人物与服装世界书"
       return h('details', { className: 'dti-content-card dti-library-card dti-setting-section', onToggle: event => {
         if (event.currentTarget.open) setOpened(true)
       } }, settingSummary(label), opened ? h('div', { className: 'dti-setting-body' },
-        h(LegacyWorldbookPanel, { purpose: 'character', initialFormat, selection, save, providers })) : null)
+        h(LegacyWorldbookPanel, { purpose: 'character', initialFormat, selection, save, providers, booksState })) : null)
     }

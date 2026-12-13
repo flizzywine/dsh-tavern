@@ -124,7 +124,7 @@ for (const [backend, protocol, supported] of [
     const effective = selected?.provider === 'custom' ? selected.options?.apiProtocol || 'openai' : selected?.provider
     return new Set(['atlascloud', 'openai', 'gemini', 'gemini-chat', 'sdwebui', 'seedream', 'grok', 'qwen']).has(effective)
   }
-  const context = vm.createContext({ h, promptField, config, data, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { input: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data, selectedChannel: channel, channelSecretDrafts: {}, uiSupportsImageReferences, imageBackend: backend, S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'reference')
@@ -138,7 +138,7 @@ for (const [backend, protocol, supported] of [
 
 test('global generation selector offers auto (use references when the picture has them)', () => {
   const config = { generationMode: 'auto', imageBackend: 'custom', activeImageChannel: 'channel', imageChannels: [{ id: 'channel', provider: 'custom', options: { apiProtocol: 'novelai' } }] }, patches = []
-  const context = vm.createContext({ h, promptField, config, data: { config }, channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { input: {} }, save: patch => patches.push(clone(patch)) })
+  const context = vm.createContext({ h, promptField, config, data: { config }, selectedChannel: config.imageChannels[0], channelSecretDrafts: {}, uiSupportsImageReferences: () => false, imageBackend: 'custom', S: { input: {} }, save: patch => patches.push(clone(patch)) })
   const tree = vm.runInContext(`(()=>{${generationCard};return generationModeCard()})()`, context)
   const select = one(tree, node => node.props['aria-label'] === '默认生图模式')
   assert.equal(select.props.value, 'auto')

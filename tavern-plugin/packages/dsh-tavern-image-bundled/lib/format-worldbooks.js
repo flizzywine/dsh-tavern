@@ -492,19 +492,17 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     // queued write. No cross-format or main/outfits merged view can leak into it.
     const document = clone(normalizeFormatWorldbook(value, { name: BOOKS[key].label }))
     await ensure()
-    const previous = writes.get(file) ?? Promise.resolve()
-    const operation = previous.catch(() => {}).then(async () => {
+    return serialize(file, async () => {
+      const text = json(document)
       const old = await readText(file)
+      if (old === text) return clone(document)
       if (old !== null) {
         const backup = join(base, 'backups', 'format-worldbooks-edits', mode + '-' + key + '-' + Date.now() + '-' + randomUUID() + '.json')
         await publish(backup, old)
       }
-      await publish(file, json(document), true)
+      await publish(file, text, true)
       return clone(document)
     })
-    writes.set(file, operation)
-    try { return await operation }
-    finally { if (writes.get(file) === operation) writes.delete(file) }
   }
   async function readBookSet(mode) {
     assertMode(mode)
@@ -558,12 +556,14 @@ export function createFormatWorldbooks({ root, io = nodeFs } = {}) {
     const file = libraryFile(id)
     const book = libraryDocument(raw)
     return serialize(file, async () => {
-      if (create) return publish(file, json(book))
+      const text = json(book)
+      if (create) return publish(file, text)
       const old = await readText(file)
+      if (old === text) return true
       if (old !== null) {
         await publish(join(base, 'backups', 'format-worldbooks-edits', id + '-' + randomUUID() + '.json'), old)
       }
-      return publish(file, json(book), true)
+      return publish(file, text, true)
     })
   }
   async function createLibraryBook(raw) {

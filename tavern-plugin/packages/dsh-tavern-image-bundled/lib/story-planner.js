@@ -127,7 +127,7 @@ export function createStoryPlanner({
     signal?.throwIfAborted()
     instruction = validateInstructionText(instruction, true)
     if (instruction) { manual = true; force = true; smartSelection = false; characterUpdates = false; reusePlan = false }
-    if (cfg.plannerEnabled === false && !manual && !characterUpdates) throw new Error('生图规划没打开（控制台 → 高级设置）')
+    if (cfg.plannerEnabled === false && !manual && !characterUpdates) throw new Error('请在配图设置的「配图时机」中选择「自动配图」')
     if (!deps.llm) throw new Error('当前 DSH 没有 llm 服务，无法做生图规划')
     let body = String(text ?? '').trim()
     if (!body) throw new Error('正文是空的')
