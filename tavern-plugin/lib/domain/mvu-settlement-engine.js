@@ -4,6 +4,7 @@ import { applyMvuSettlementEffect } from './mvu-settlement-effect.js'
 import { cardMvuLimits } from './mvu-limits.js'
 import { resolveMvuClassification } from './mvu-classification.js'
 import { mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { extractCardMvuVisibility } from './mvu-visibility.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
@@ -93,6 +94,11 @@ export function createMvuSettlementEngine(deps) {
     const variableClassification = mvuControllers.length
       ? mergeDerivedAutoClassification(baseClassification, mvuControllers)
       : baseClassification
+    const mvuVisibility = (typeof deps.mvuVisibilityFor === 'function' ? await deps.mvuVisibilityFor(snapshot, card).catch(() => null) : null)
+      ?? extractCardMvuVisibility(card)
+      ?? snapshot.mvuVisibility
+      ?? snapshot.mvu?.visibility
+      ?? null
     const settlementInput = {
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
@@ -128,6 +134,7 @@ export function createMvuSettlementEngine(deps) {
       ],
       variableConstraints: deps.variableConstraints?.(card, snapshot) || null,
       ...(variableClassification ? { variableClassification } : {}),
+      ...(mvuVisibility ? { mvuVisibility } : {}),
       ...(mvuControllers.length ? { mvuControllers } : {}),
       charName: card && card.name,
       macroState: snapshot.macroState,

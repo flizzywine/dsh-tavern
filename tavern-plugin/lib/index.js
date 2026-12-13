@@ -3809,6 +3809,12 @@ export async function apply(ctx, config) {
   const mvuSettlementEngine = createMvuSettlementEngine({ mvuSettlement, mvuUpdateRules: playWorldbooks.mvuRules, backgroundModelSelection, tavernScriptDispatch, settlementParticipants,
     extraVariableLimits: storyGraphEnabled ? storyGraphRuntime.extraVariableLimits : undefined,
     narrativeDamper, pluginApi, readPendingTurn: gameId => pluginTurns.readPendingTurn(gameId),
+    mvuVisibilityFor: async chat => {
+      const extensions = chat?.cardPath || chat?.cardId || chat?.cardDefinitionSnapshot
+        ? await readCardExtensionSources(chat.cardPath || chat.cardId, chat).catch(() => null)
+        : null
+      return extensions?.mvuVisibility ?? sessionProjection.visibility(chat) ?? chat?.mvuVisibility ?? chat?.mvu?.visibility ?? null
+    },
     // What the reply's mod tools settled for its variables (their settlement(results) in tools.js), over the given turns.
     // The rules' constraints on the card's variables (its tools' variables hook), for the settlement's write check and prompt.
     variableConstraints: (card, chat) => cardVariableRules(card, chat).constraints,

@@ -349,6 +349,62 @@ test('createMvuSettlementEngine forwards debugDirective from foreground frame an
   const fromForceFallback = await runWithSnapshot(makeSnapshot('/FORCE 留在阶段1但把好感改到99', {}))
   assert.deepEqual(fromForceFallback.debugDirective, { instruction: '留在阶段1但把好感改到99', mode: 'force', forceBypass: true })
   assert.equal(fromForceFallback.forceBypass, true)
+
+  // 5. createMvuSettlementEngine forwards card mvuVisibility so /force can keep unlisted counters hidden
+  let capturedWithVis = null
+  const visEngine = createMvuSettlementEngine({
+    mvuSettlement: {
+      async settleVariables(input) {
+        capturedWithVis = input
+        return {
+          text: '',
+          traceSessionId: 'trace-vis',
+          traceBoundary: 0,
+          receipt: { version: 1, status: 'unchanged', summary: '', changes: [], sideEffects: [], failures: [] },
+          effect: { changes: [] }
+        }
+      }
+    },
+    mvuUpdateRules: async () => [],
+    backgroundModelSelection: () => ({ provider: 'mock', model: 'mock' }),
+    tavernScriptDispatch: { status: () => ({}) }
+  })
+  const visSnap = makeSnapshot('/force 跳到第4天', {})
+  await visEngine.run({
+    snapshot: visSnap,
+    taskRun: {
+      operationId: 'settle-vis',
+      basedOn: { branchId: 'main', revision: 2 },
+      async checkpointMessage() {},
+      bindSession() {}
+    },
+    card: {
+      spec: 'chara_card_v3',
+      data: {
+        name: '小夏',
+        extensions: {
+          dsh_tavern: {
+            mvuVisibility: {
+              '/系统门控/今日好感已涨': 'unlisted',
+              '/系统门控/今日好感统计日': 'unlisted'
+            }
+          }
+        }
+      }
+    },
+    signal: new AbortController().signal,
+    trace: { sessionId: '' },
+    backgroundTasksSettings: { variables: true },
+    mvuTarget: {
+      messageId: 1,
+      swipeId: 0,
+      message: visSnap.messages[1],
+      variables: visSnap.messages[1].variables[0]
+    }
+  })
+  assert.equal(capturedWithVis.forceBypass, true)
+  assert.equal(capturedWithVis.mvuVisibility['/系统门控/今日好感已涨'].mode, 'unlisted')
+  assert.equal(capturedWithVis.mvuVisibility['/系统门控/今日好感统计日'].mode, 'unlisted')
 })
 
 test('/force keeps fixed system prefix byte-identical to normal and /debug turns and injects force foreground directive', () => {

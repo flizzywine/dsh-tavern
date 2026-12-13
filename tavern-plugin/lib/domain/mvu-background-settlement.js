@@ -17,6 +17,7 @@ import {
   pruneVariablesForSettlement
 } from './mvu-classification.js'
 import { compileMergedMvuDerivedGraph, extractDerivedOnlyClassification, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { isMvuPathRevealed, normalizeMvuVisibility } from './mvu-visibility.js'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -800,6 +801,18 @@ export function collectMvuHelperContext(messages, messageId) {
     .map(message => str(message.text).trim())].filter(Boolean)
 }
 
+function extractUnlistedForceClassification(mvuVisibility, statData = null) {
+  const rules = normalizeMvuVisibility(mvuVisibility)
+  if (!rules) return null
+  const out = {}
+  for (const [pattern, rule] of Object.entries(rules)) {
+    if (!rule || rule.mode !== 'unlisted') continue
+    if (statData && isMvuPathRevealed(rule, statData)) continue
+    out[pattern] = { llm: false, code: true }
+  }
+  return Object.keys(out).length ? out : null
+}
+
 export function createMvuBackgroundTaskFrame(input = {}) {
   const currentVariables = clone(object(input.currentVariables))
   const variableSchema = clone(object(input.variableSchema || currentVariables.schema))
@@ -808,6 +821,10 @@ export function createMvuBackgroundTaskFrame(input = {}) {
     ? mergeDerivedAutoClassification(baseClassification, input.mvuControllers)
     : baseClassification
   const derivedClassification = extractDerivedOnlyClassification(variableClassification, input.mvuControllers)
+  const unlistedForceClassification = extractUnlistedForceClassification(input.mvuVisibility, currentVariables.stat_data)
+  const forceHiddenClassification = (derivedClassification || unlistedForceClassification)
+    ? { ...(unlistedForceClassification || {}), ...(derivedClassification || {}) }
+    : null
   const storyText = extractMvuStoryText(input.storyText)
   const messageId = Number(input.messageId)
   const swipeId = Number(input.swipeId)
@@ -832,11 +849,12 @@ export function createMvuBackgroundTaskFrame(input = {}) {
     authoritativeState: { currentVariables, variableSchema, variableLimits: Array.isArray(input.variableLimits) ? clone(input.variableLimits) : [],
       ...(variableClassification ? { variableClassification: clone(variableClassification) } : {}),
       ...(derivedClassification ? { derivedClassification: clone(derivedClassification) } : {}),
+      ...(forceHiddenClassification ? { forceHiddenClassification: clone(forceHiddenClassification) } : {}),
       // The write gate's words for the prompt (the card's limits and the rules' constraints), from the same gate that checks.
       variableRules: createMvuWriteGate({
         limits: Array.isArray(input.variableLimits) ? input.variableLimits : [],
         constraints: input.variableConstraints || null,
-        classification: forceBypass ? derivedClassification : variableClassification
+        classification: forceBypass ? forceHiddenClassification : variableClassification
       }).describe() },
     taskRules: {
       updateRules: Array.isArray(input.updateRules) ? input.updateRules.map(str).filter(Boolean) : [],
@@ -871,8 +889,8 @@ export function projectMvuBackgroundRequest(frame) {
   const updateRules = Array.isArray(rules.updateRules) ? rules.updateRules : []
   const forceBypass = rules.forceBypass === true
   const classification = normalizeMvuClassification(state.variableClassification)
-  const derivedClassification = normalizeMvuClassification(state.derivedClassification)
-  const projectionClassification = forceBypass ? derivedClassification : classification
+  const forceHiddenClassification = normalizeMvuClassification(state.forceHiddenClassification || state.derivedClassification)
+  const projectionClassification = forceBypass ? forceHiddenClassification : classification
   const projectedSchema = projectionClassification ? pruneSchemaForSettlement(state.variableSchema || {}, projectionClassification) : (state.variableSchema || {})
   const projectedSnapshot = promptVariables(withToolOperations(state.currentVariables, toolOperationsOf(rules.toolResults || [])), projectionClassification)
   return {
@@ -1035,6 +1053,7 @@ export function createMvuSettlementModule(options = {}) {
     const gate = gateOf(input, frame)
     const classification = normalizeMvuClassification(frame.authoritativeState.variableClassification)
     const derivedClassification = normalizeMvuClassification(frame.authoritativeState.derivedClassification)
+    const forceHiddenClassification = normalizeMvuClassification(frame.authoritativeState.forceHiddenClassification || frame.authoritativeState.derivedClassification)
     const controllers = Array.isArray(input.mvuControllers) ? input.mvuControllers : []
     const hasPipeline = Boolean(classification || derivedClassification || controllers.length > 0)
     const rows = toolRowsWith(input, frame.taskRules.toolResults, backfill)
@@ -1058,7 +1077,7 @@ export function createMvuSettlementModule(options = {}) {
         try { await options.diagnostics?.record(input.sessionId, { diagnosticId, operationId: input.operationId, chatId: input.chatId, branchId: input.branchId, messageId: input.messageId, swipeId: input.swipeId, stage: 'tool-paths-dropped', operations: dropped }) } catch { /* Diagnostics must not change settlement behaviour. */ }
       }
     }
-    const writeStripClassification = forceBypass ? derivedClassification : classification
+    const writeStripClassification = forceBypass ? forceHiddenClassification : classification
     if (writeStripClassification && submission.operations.length) {
       const codeDropped = []
       submission = { ...submission, operations: submission.operations.filter(operation => {
@@ -1597,7 +1616,7 @@ export function createMvuSettlementModule(options = {}) {
       } catch (error) {
         await record('submission-rejected', { error: error.message, argumentKeys: Object.keys(object(call?.arguments)), operations: object(call?.arguments).operations })
         feedback = { ok: false, retryable: attempt < maxAttempts, rolledBack: true, error: error.message,
-          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.taskRules.forceBypass ? frame.authoritativeState.derivedClassification : frame.authoritativeState.variableClassification) }),
+          ...(feedback?.segmented ? { segmented: true, kept: feedback.kept, rejected: feedback.rejected, note: feedback.note } : { currentVariables: promptVariables(withToolOperations(input.currentVariables, toolOperationsOf(toolRowsWith(input, frame.taskRules.toolResults, backfill))), frame.taskRules.forceBypass ? (frame.authoritativeState.forceHiddenClassification || frame.authoritativeState.derivedClassification) : frame.authoritativeState.variableClassification) }),
           attemptsRemaining: maxAttempts - attempt }
         result = { variables: clone(input.currentVariables), receipt: { version: 1, status: 'error',
           summary: feedback.error, diagnosticId, changes: [], sideEffects: [], failures: [{ message: feedback.error }] } }
@@ -1686,7 +1705,7 @@ export function createMvuSettlementModule(options = {}) {
         ...(applied.ignored.length ? { ignored: [...new Set(applied.ignored.map(operation => operation.path))] } : {}),
         ...(dropped.length ? { dropped } : {}),
         runtimeDiagnostics: applied.applied.diagnostics || [],
-        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? frame.authoritativeState.derivedClassification : frame.authoritativeState.variableClassification) }),
+        ...(audit.failures.length === 0 ? {} : { error: '变量更新未通过校验：请对照 rejectedOperations 的提交值与执行后值检查人物卡约束，修正后提交完整 operations。原样重试会得到同样的结果。', rejectedOperations: rejectedOperations(applied.background, audit.failures, after), ...retryPromptState(after, frame.authoritativeState.variableSchema, frame.taskRules.forceBypass ? (frame.authoritativeState.forceHiddenClassification || frame.authoritativeState.derivedClassification) : frame.authoritativeState.variableClassification) }),
         attemptsRemaining: maxAttempts - attempt
       }
       await record('result', {

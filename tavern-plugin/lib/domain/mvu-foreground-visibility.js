@@ -1,5 +1,6 @@
 // Unified foreground MVU visibility policy.
-// Merges plugin controller `foregroundHidden` / `hideCodeUpdatesFromForeground`,
+// Merges plugin controller `foregroundHidden` / `foregroundVisible` /
+// `hideCodeUpdatesFromForeground` / `hideAllUpdatesFromForeground`,
 // card `extensions.dsh_tavern.mvuVisibility` ("unlisted" / "hidden"), and
 // code-only / derived variable classification for foreground LLM filtering.
 // Pure domain module: never mutates authoritative stat_data, receipts, or status bars.
@@ -11,7 +12,7 @@ import {
   normalizeMvuClassification,
   normalizeMvuClassificationPointer
 } from './mvu-classification.js'
-import { extractDerivedForegroundHidden, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
+import { extractDerivedForegroundVisible, mergeDerivedAutoClassification } from './mvu-derived-graph.js'
 import { matchMvuVisibilityRule, normalizeMvuVisibility } from './mvu-visibility.js'
 
 function isPlainObject(value) {
@@ -39,12 +40,11 @@ function segmentsMatch(patternSegs, targetSegs, pIdx = 0, tIdx = 0) {
   return pIdx === patternSegs.length && tIdx === targetSegs.length
 }
 
-/** Validate `foregroundHidden` path list (JSON Pointers relative to stat_data, optional * / ** wildcards). */
-export function validateForegroundHidden(input, prefix = 'foregroundHidden') {
+function validatePointerPatternList(input, prefix, fieldLabel) {
   const errors = []
   if (input === undefined || input === null) return { errors, normalized: null }
   if (!Array.isArray(input)) {
-    errors.push({ path: prefix, message: 'foregroundHidden 必须是 JSON Pointer 字符串数组' })
+    errors.push({ path: prefix, message: fieldLabel + ' 必须是 JSON Pointer 字符串数组' })
     return { errors, normalized: null }
   }
   const seen = new Set()
@@ -52,17 +52,17 @@ export function validateForegroundHidden(input, prefix = 'foregroundHidden') {
   input.forEach((raw, idx) => {
     const itemPath = prefix + '/' + idx
     if (typeof raw !== 'string' || !raw.trim()) {
-      errors.push({ path: itemPath, message: 'foregroundHidden 路径必须是非空字符串' })
+      errors.push({ path: itemPath, message: fieldLabel + ' 路径必须是非空字符串' })
       return
     }
     const canonical = normalizeMvuClassificationPointer(raw)
     if (!canonical || canonical === '/') {
-      errors.push({ path: itemPath, message: 'foregroundHidden 路径不能为空或根路径：' + raw })
+      errors.push({ path: itemPath, message: fieldLabel + ' 路径不能为空或根路径：' + raw })
       return
     }
     const segs = classificationPointerSegments(canonical)
     if (segs.some(seg => seg === '$meta')) {
-      errors.push({ path: itemPath, message: 'foregroundHidden 路径不能包含 $meta：' + raw })
+      errors.push({ path: itemPath, message: fieldLabel + ' 路径不能包含 $meta：' + raw })
       return
     }
     if (!seen.has(canonical)) {
@@ -73,8 +73,23 @@ export function validateForegroundHidden(input, prefix = 'foregroundHidden') {
   return { errors, normalized: out }
 }
 
+/** Validate `foregroundHidden` path list (JSON Pointers relative to stat_data, optional * / ** wildcards). */
+export function validateForegroundHidden(input, prefix = 'foregroundHidden') {
+  return validatePointerPatternList(input, prefix, 'foregroundHidden')
+}
+
 export function normalizeForegroundHidden(input) {
   const checked = validateForegroundHidden(input)
+  return checked.normalized && checked.normalized.length ? checked.normalized : null
+}
+
+/** Validate `foregroundVisible` whitelist (JSON Pointers relative to stat_data, optional * / ** wildcards). */
+export function validateForegroundVisible(input, prefix = 'foregroundVisible') {
+  return validatePointerPatternList(input, prefix, 'foregroundVisible')
+}
+
+export function normalizeForegroundVisible(input) {
+  const checked = validateForegroundVisible(input)
   return checked.normalized && checked.normalized.length ? checked.normalized : null
 }
 
@@ -125,50 +140,82 @@ function mergeClassificationWithControllers(baseClassification, controllers) {
 export function buildMvuForegroundPolicy({
   controllers = null,
   foregroundHidden = null,
+  foregroundVisible = null,
   mvuVisibility = null,
   classification = null,
-  hideCodeUpdatesFromForeground = undefined
+  hideCodeUpdatesFromForeground = undefined,
+  hideAllUpdatesFromForeground = undefined,
+  foregroundVariableUpdates = undefined
 } = {}) {
   const hiddenSet = new Set()
-  const addPatterns = list => {
+  const visibleSet = new Set()
+  const addHidden = list => {
     const normalized = normalizeForegroundHidden(list)
     if (!normalized) return
     for (const item of normalized) hiddenSet.add(item)
   }
-  if (Array.isArray(controllers)) {
-    for (const controller of controllers) addPatterns(controller?.foregroundHidden)
-    addPatterns(extractDerivedForegroundHidden(controllers))
+  const addVisible = list => {
+    const normalized = normalizeForegroundVisible(list)
+    if (!normalized) return
+    for (const item of normalized) visibleSet.add(item)
   }
-  addPatterns(foregroundHidden)
+  if (Array.isArray(controllers)) {
+    for (const controller of controllers) {
+      addHidden(controller?.foregroundHidden)
+      addVisible(controller?.foregroundVisible)
+    }
+    addVisible(extractDerivedForegroundVisible(controllers))
+  }
+  addHidden(foregroundHidden)
+  addVisible(foregroundVisible)
 
   const hiddenPatterns = [...hiddenSet]
   const compiledHidden = hiddenPatterns.map(pattern => classificationPointerSegments(pattern)).filter(segs => segs.length > 0)
+  const visiblePatterns = [...visibleSet]
+  const compiledVisible = visiblePatterns.map(pattern => classificationPointerSegments(pattern)).filter(segs => segs.length > 0)
   const unlistedVisibility = extractUnlistedVisibility(mvuVisibility)
   const mergedClassification = mergeClassificationWithControllers(classification, controllers)
 
   let hideCodeUpdates = true
+  let hideAllUpdates = false
   if (Array.isArray(controllers)) {
     for (const controller of controllers) {
       if (typeof controller?.hideCodeUpdatesFromForeground === 'boolean') {
         hideCodeUpdates = controller.hideCodeUpdatesFromForeground
+      }
+      if (typeof controller?.hideAllUpdatesFromForeground === 'boolean') {
+        hideAllUpdates = controller.hideAllUpdatesFromForeground
+      } else if (typeof controller?.foregroundVariableUpdates === 'boolean') {
+        hideAllUpdates = !controller.foregroundVariableUpdates
       }
     }
   }
   if (typeof hideCodeUpdatesFromForeground === 'boolean') {
     hideCodeUpdates = hideCodeUpdatesFromForeground
   }
+  if (typeof foregroundVariableUpdates === 'boolean') {
+    hideAllUpdates = !foregroundVariableUpdates
+  }
+  if (typeof hideAllUpdatesFromForeground === 'boolean') {
+    hideAllUpdates = hideAllUpdatesFromForeground
+  }
 
-  const hasHidden = compiledHidden.length > 0 || Boolean(unlistedVisibility)
-  const hasCodeUpdateFilter = hideCodeUpdates && hasCodeOnlyRules(mergedClassification)
-  if (!hasHidden && !hasCodeUpdateFilter) return null
+  const hasCodeOnlyHidden = hasCodeOnlyRules(mergedClassification)
+  const hasHidden = compiledHidden.length > 0 || Boolean(unlistedVisibility) || hasCodeOnlyHidden
+  const hasCodeUpdateFilter = hideCodeUpdates && hasCodeOnlyHidden
+  if (!hasHidden && !hasCodeUpdateFilter && !hideAllUpdates) return null
 
   return {
     __mvuForegroundPolicy: true,
     hiddenPatterns,
     compiledHidden,
+    visiblePatterns,
+    compiledVisible,
     unlistedVisibility,
     classification: mergedClassification,
     hideCodeUpdates,
+    hideAllUpdates,
+    hasCodeOnlyHidden,
     hasHidden,
     hasCodeUpdateFilter
   }
@@ -179,13 +226,13 @@ export function hasForegroundHiddenRules(policy) {
 }
 
 export function hasForegroundUpdateFilterRules(policy) {
-  return Boolean(policy && (policy.hasHidden || policy.hasCodeUpdateFilter))
+  return Boolean(policy && (policy.hideAllUpdates || policy.hasHidden || policy.hasCodeUpdateFilter))
 }
 
-function matchesHiddenPatterns(compiledHidden, segments) {
-  if (!compiledHidden || !compiledHidden.length || !segments.length) return false
-  for (let i = 0; i < compiledHidden.length; i += 1) {
-    const pSegs = compiledHidden[i]
+function matchesPatternList(compiledPatterns, segments) {
+  if (!compiledPatterns || !compiledPatterns.length || !segments.length) return false
+  for (let i = 0; i < compiledPatterns.length; i += 1) {
+    const pSegs = compiledPatterns[i]
     if (segmentsMatch(pSegs, segments)) return true
     for (let len = segments.length - 1; len > 0; len -= 1) {
       if (segmentsMatch(pSegs, segments.slice(0, len))) return true
@@ -194,18 +241,44 @@ function matchesHiddenPatterns(compiledHidden, segments) {
   return false
 }
 
+function prefixCouldMatchPattern(containerSegs, patternSegs) {
+  if (patternSegs.length <= containerSegs.length) {
+    return patternSegs.includes('**') && segmentsMatch(patternSegs, [...containerSegs, '__descendant__'])
+  }
+  for (let i = 0; i < containerSegs.length; i += 1) {
+    const pat = patternSegs[i]
+    if (pat === '**') return true
+    if (pat !== '*' && pat !== containerSegs[i]) return false
+  }
+  return true
+}
+
+function hasVisibleDescendant(compiledVisible, segments) {
+  if (!compiledVisible || !compiledVisible.length || !segments.length) return false
+  for (let i = 0; i < compiledVisible.length; i += 1) {
+    if (prefixCouldMatchPattern(segments, compiledVisible[i])) return true
+  }
+  return false
+}
+
 /**
  * Returns true if the given stat_data path (or any of its ancestors) is hidden from the foreground LLM
- * via `foregroundHidden` or `mvuVisibility` ("unlisted" / "hidden").
+ * via `foregroundHidden`, `mvuVisibility` ("unlisted" / "hidden"), or default-hidden `codeOnly`/`derived`
+ * classification (unless whitelisted by `foregroundVisible`).
  */
 export function isPathHiddenFromForeground(policy, pathOrSegments, statData = null) {
   if (!policy || !policy.hasHidden) return false
   const segments = classificationPointerSegments(pathOrSegments)
   if (!segments.length) return false
-  if (matchesHiddenPatterns(policy.compiledHidden, segments)) return true
+  if (matchesPatternList(policy.compiledHidden, segments)) return true
   if (policy.unlistedVisibility) {
     const matched = matchMvuVisibilityRule(policy.unlistedVisibility, segments, statData)
     if (matched && (matched.rule.mode === 'unlisted' || matched.rule.mode === 'hidden')) return true
+  }
+  if (policy.hasCodeOnlyHidden && policy.classification && isCodeOwnedPath(policy.classification, segments)) {
+    if (matchesPatternList(policy.compiledVisible, segments)) return false
+    if (hasVisibleDescendant(policy.compiledVisible, segments)) return false
+    return true
   }
   return false
 }
@@ -227,10 +300,11 @@ export function isSubtreeHiddenFromForeground(policy, pathOrSegments, value, sta
 
 /**
  * Returns true if a variable update at `pathOrSegments` should be omitted from foreground
- * variable-change injections (hidden path OR code-only/derived path when `hideCodeUpdates` is enabled).
+ * variable-change injections (`hideAllUpdates`, hidden path, OR code-only/derived path when `hideCodeUpdates` is enabled).
  */
 export function isUpdateHiddenFromForeground(policy, pathOrSegments, statData = null) {
   if (!policy) return false
+  if (policy.hideAllUpdates === true) return true
   const segments = classificationPointerSegments(pathOrSegments)
   if (!segments.length) return false
   if (isPathHiddenFromForeground(policy, segments, statData)) return true
@@ -245,6 +319,7 @@ export function isUpdateHiddenFromForeground(policy, pathOrSegments, statData = 
  * If the path is hidden or all public fields of an object value are hidden, returns `{ omitted: true }`.
  */
 export function pruneValueForForegroundUpdate(policy, pathOrSegments, value, statData = null) {
+  if (policy?.hideAllUpdates === true) return { omitted: true, value: undefined }
   if (!hasForegroundUpdateFilterRules(policy)) return { omitted: false, value }
   const segments = classificationPointerSegments(pathOrSegments)
   if (segments.length && isUpdateHiddenFromForeground(policy, segments, statData)) {

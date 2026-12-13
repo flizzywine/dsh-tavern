@@ -19,7 +19,7 @@ import { createWritingPreparation } from './domain/writing-preparation.js'
 import { assertToolParameterKeys } from './domain/tool-schema-keys.js'
 import { resolveMvuClassification, validateMvuClassification } from './domain/mvu-classification.js'
 import { buildMvuDependencyGraph, compileMvuDerivedGraph, mergeDerivedAutoClassification } from './domain/mvu-derived-graph.js'
-import { validateForegroundHidden } from './domain/mvu-foreground-visibility.js'
+import { validateForegroundHidden, validateForegroundVisible } from './domain/mvu-foreground-visibility.js'
 import { matchWorldbookEntrySelector, normalizeWorldbookEntryPatch } from './domain/worldbook-gate.js'
 
 // The public `tavern` service for third-party DSH plugins (docs/plugin-api.md).
@@ -791,7 +791,19 @@ export function createTavernPluginApi(deps) {
       return register.call(this, mvuSettlementProviders, owner + '\u0000' + name, { owner, name, settle }, 'tavern.mvuSettlementProvider()', 'MVU 提供器 ' + name + ' 已注册')
     },
 
-    registerMvuController({ name = 'default', classification, derived, modulate, tick, derive, foregroundHidden, hideCodeUpdatesFromForeground } = {}) {
+    registerMvuController({
+      name = 'default',
+      classification,
+      derived,
+      modulate,
+      tick,
+      derive,
+      foregroundHidden,
+      foregroundVisible,
+      hideCodeUpdatesFromForeground,
+      hideAllUpdatesFromForeground,
+      foregroundVariableUpdates
+    } = {}) {
       const owner = ownerOf(this)
       sectionName(name)
       if (
@@ -801,9 +813,12 @@ export function createTavernPluginApi(deps) {
         && tick === undefined
         && derive === undefined
         && foregroundHidden === undefined
+        && foregroundVisible === undefined
         && hideCodeUpdatesFromForeground === undefined
+        && hideAllUpdatesFromForeground === undefined
+        && foregroundVariableUpdates === undefined
       ) {
-        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden 或 hideCodeUpdatesFromForeground 之一')
+        throw new TypeError('registerMvuController 至少需要提供 classification、derived、modulate、tick、derive、foregroundHidden、foregroundVisible、hideCodeUpdatesFromForeground 或 hideAllUpdatesFromForeground 之一')
       }
       let normalizedClassification = null
       if (classification !== undefined && classification !== null) {
@@ -822,9 +837,24 @@ export function createTavernPluginApi(deps) {
         if (checkedHidden.errors.length) throw new TypeError(checkedHidden.errors[0].path + ': ' + checkedHidden.errors[0].message)
         normalizedForegroundHidden = checkedHidden.normalized
       }
+      let normalizedForegroundVisible = null
+      if (foregroundVisible !== undefined && foregroundVisible !== null) {
+        const checkedVisible = validateForegroundVisible(foregroundVisible, 'registerMvuController(' + name + ').foregroundVisible')
+        if (checkedVisible.errors.length) throw new TypeError(checkedVisible.errors[0].path + ': ' + checkedVisible.errors[0].message)
+        normalizedForegroundVisible = checkedVisible.normalized
+      }
       if (hideCodeUpdatesFromForeground !== undefined && typeof hideCodeUpdatesFromForeground !== 'boolean') {
         throw new TypeError('hideCodeUpdatesFromForeground 必须是布尔值')
       }
+      if (hideAllUpdatesFromForeground !== undefined && typeof hideAllUpdatesFromForeground !== 'boolean') {
+        throw new TypeError('hideAllUpdatesFromForeground 必须是布尔值')
+      }
+      if (foregroundVariableUpdates !== undefined && typeof foregroundVariableUpdates !== 'boolean') {
+        throw new TypeError('foregroundVariableUpdates 必须是布尔值')
+      }
+      const resolvedHideAllUpdates = typeof hideAllUpdatesFromForeground === 'boolean'
+        ? hideAllUpdatesFromForeground
+        : (typeof foregroundVariableUpdates === 'boolean' ? !foregroundVariableUpdates : undefined)
       if (modulate !== undefined && typeof modulate !== 'function') throw new TypeError('modulate 必须是函数')
       if (tick !== undefined && typeof tick !== 'function') throw new TypeError('tick 必须是函数')
       if (derive !== undefined && typeof derive !== 'function') throw new TypeError('derive 必须是函数')
@@ -839,7 +869,9 @@ export function createTavernPluginApi(deps) {
           derived: derived || null,
           derivedGraph,
           foregroundHidden: normalizedForegroundHidden,
+          foregroundVisible: normalizedForegroundVisible,
           hideCodeUpdatesFromForeground: typeof hideCodeUpdatesFromForeground === 'boolean' ? hideCodeUpdatesFromForeground : undefined,
+          hideAllUpdatesFromForeground: resolvedHideAllUpdates,
           modulate: modulate || null,
           tick: tick || null,
           derive: derive || null
@@ -2617,7 +2649,9 @@ export function createTavernPluginApi(deps) {
         derived: e.derived || null,
         derivedGraph: e.derivedGraph || null,
         foregroundHidden: Array.isArray(e.foregroundHidden) ? [...e.foregroundHidden] : null,
+        foregroundVisible: Array.isArray(e.foregroundVisible) ? [...e.foregroundVisible] : null,
         ...(typeof e.hideCodeUpdatesFromForeground === 'boolean' ? { hideCodeUpdatesFromForeground: e.hideCodeUpdatesFromForeground } : {}),
+        ...(typeof e.hideAllUpdatesFromForeground === 'boolean' ? { hideAllUpdatesFromForeground: e.hideAllUpdatesFromForeground } : {}),
         modulate: e.modulate,
         tick: e.tick,
         derive: e.derive

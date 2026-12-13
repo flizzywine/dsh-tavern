@@ -462,6 +462,35 @@ export function extractDerivedForegroundHidden(controllers) {
 }
 
 /**
+ * Extract derived paths explicitly marked `foregroundVisible: true` across controllers
+ * (respecting controller override order).
+ */
+export function extractDerivedForegroundVisible(controllers) {
+  if (!Array.isArray(controllers) || !controllers.length) return []
+  const visibility = new Map()
+  for (const controller of controllers) {
+    if (!controller || typeof controller !== 'object') continue
+    if (controller.derivedGraph && Array.isArray(controller.derivedGraph.evaluators)) {
+      for (const node of controller.derivedGraph.evaluators) {
+        if (node?.path) visibility.set(node.path, node.foregroundVisible === true)
+      }
+    } else if (isPlainObject(controller.derived)) {
+      for (const [rawPath, rawDef] of Object.entries(controller.derived)) {
+        const canonical = normalizeMvuClassificationPointer(rawPath)
+        if (canonical && canonical !== '/') {
+          visibility.set(canonical, isPlainObject(rawDef) && rawDef.foregroundVisible === true)
+        }
+      }
+    }
+  }
+  const visible = []
+  for (const [path, fgVisible] of visibility.entries()) {
+    if (fgVisible) visible.push(path)
+  }
+  return visible
+}
+
+/**
  * Compile a unified DAG across one or more active MVU controllers.
  * Respects controller order (later controller overrides duplicate target paths)
  * and catches cross-controller dependency cycles.

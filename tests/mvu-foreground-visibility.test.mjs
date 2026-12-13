@@ -7,7 +7,8 @@ import {
   buildMvuForegroundPolicy,
   isPathHiddenFromForeground,
   isUpdateHiddenFromForeground,
-  validateForegroundHidden
+  validateForegroundHidden,
+  validateForegroundVisible
 } from '../tavern-plugin/lib/domain/mvu-foreground-visibility.js'
 import {
   PROMPT_PROSE as DIRECTORY_PROSE,
@@ -108,7 +109,8 @@ test('buildMvuForegroundPolicy 合并 foregroundHidden、mvuVisibility(unlisted/
   assert.equal(isPathHiddenFromForeground(policy, '/幕后/真相', { 剧情: { 已揭晓: false } }), true)
   assert.equal(isPathHiddenFromForeground(policy, '/幕后/真相', { 剧情: { 已揭晓: true } }), false)
 
-  // Code-only & derived paths are hidden from foreground updates by default, while co-managed is not
+  // Code-only & derived paths are hidden from foreground directory, read tool, AND updates by default, while co-managed is not
+  assert.equal(isPathHiddenFromForeground(policy, '/衍生/战力'), true, 'codeOnly base path auto-hidden from foreground by default')
   assert.equal(isPathHiddenFromForeground(policy, '/衍生/总评'), true, 'derived path auto-hidden from foreground by default')
   assert.equal(isUpdateHiddenFromForeground(policy, '/衍生/战力'), true)
   assert.equal(isUpdateHiddenFromForeground(policy, '/衍生/总评'), true)
@@ -387,11 +389,13 @@ test('入口 3：前台变量更新注入过滤 foregroundHidden、unlisted/hidd
   const decision = { kind: 'enter', messages: [] }
   assert.strictEqual(appendVariableChanges({ chat: codeOnlyChat, payload: { step: 1 }, decision, foregroundPolicy: policy }), decision)
 
-  // Explicit hideCodeUpdatesFromForeground: false allows codeOnly updates while still hiding foregroundHidden/unlisted
+  // Explicit hideCodeUpdatesFromForeground: false allows ONLY foregroundVisible codeOnly updates,
+  // while non-whitelisted codeOnly, foregroundHidden, and unlisted remain hidden
   const allowCodePolicy = buildMvuForegroundPolicy({
     controllers: [{
       foregroundHidden: ['/生理周期'],
-      classification: { '/衍生/战力': 'code' },
+      classification: { '/衍生/战力': 'code', '/衍生/内部系数': 'code' },
+      foregroundVisible: ['/衍生/战力'],
       hideCodeUpdatesFromForeground: false
     }],
     mvuVisibility: { '/系统门控': 'unlisted' }
@@ -399,13 +403,161 @@ test('入口 3：前台变量更新注入过滤 foregroundHidden、unlisted/hidd
   const allowCodeText = lastRoundVariableChanges(codeOnlyChat, allowCodePolicy)
   assert.ok(allowCodeText)
   assert.match(allowCodeText, /\/衍生\/战力 = 120/)
-  assert.doesNotMatch(allowCodeText, /生理周期|系统门控/)
+  assert.doesNotMatch(allowCodeText, /生理周期|系统门控|内部系数/)
 
   // Traditional card (no policy): all changes remain intact
   const legacyText = lastRoundVariableChanges(codeOnlyChat, null)
   assert.ok(legacyText)
   assert.match(legacyText, /\/生理周期\/天数 = 5/)
   assert.match(legacyText, /\/衍生\/战力 = 120/)
+})
+
+test('hideAllUpdatesFromForeground: true（及 foregroundVariableUpdates: false）彻底关闭前台变量变更回灌，但保留受限目录与 tavern_read_variables', () => {
+  const before = {
+    时间: '周一 08:00',
+    角色资料: { 生日: '5月12日', 爱好: '摄影' },
+    关系: { 好感度: 30, 阶段索引: 1 },
+    系统门控: { 今日好感已涨: 0 }
+  }
+  const after = {
+    时间: '周一 18:00',
+    角色资料: { 生日: '5月12日', 爱好: '摄影、烘焙' },
+    关系: { 好感度: 42, 阶段索引: 2 },
+    系统门控: { 今日好感已涨: 12 }
+  }
+  const chat = makeChat(after)
+  const twoRoundChat = {
+    mode: 'story',
+    mvu: { enabled: true },
+    messages: [
+      { role: 'assistant', swipeId: 0, variables: [{ stat_data: before }] },
+      { role: 'user', text: '继续' },
+      { role: 'assistant', swipeId: 0, variables: [{ stat_data: after }] }
+    ]
+  }
+
+  for (const controllerOpt of [{ hideAllUpdatesFromForeground: true }, { foregroundVariableUpdates: false }]) {
+    const policy = buildMvuForegroundPolicy({
+      controllers: [{
+        classification: { '/关系/阶段索引': 'code' },
+        ...controllerOpt
+      }],
+      mvuVisibility: { '/系统门控': 'unlisted' }
+    })
+    assert.ok(policy)
+    assert.equal(policy.hideAllUpdates, true)
+
+    // 1) Foreground variable-change diff injection is completely disabled (0 Token), including LLM-owned variables
+    assert.equal(isUpdateHiddenFromForeground(policy, '/时间'), true)
+    assert.equal(isUpdateHiddenFromForeground(policy, '/关系/好感度'), true)
+    assert.equal(isUpdateHiddenFromForeground(policy, '/角色资料/爱好'), true)
+    assert.equal(lastRoundVariableChanges(twoRoundChat, policy), null)
+    assert.deepEqual(lastRoundVariableValues(twoRoundChat, policy), [])
+    const decision = { kind: 'enter', messages: [] }
+    assert.strictEqual(appendVariableChanges({ chat: twoRoundChat, payload: { step: 1 }, decision, foregroundPolicy: policy }), decision)
+
+    // 2) Restricted <variable_directory> is still generated and exposes allowed archive paths while hiding codeOnly/unlisted
+    const session = createMemorySession('s-hide-all-updates')
+    ensureSessionVariableDirectory(session, chat, policy)
+    const dirSec = sessionVariableDirectorySection(session)
+    assert.ok(dirSec)
+    assert.match(dirSec.text, /"\/角色资料\/生日"/)
+    assert.match(dirSec.text, /"\/关系\/好感度"/)
+    assert.doesNotMatch(dirSec.text, /阶段索引|系统门控|今日好感已涨/)
+
+    // 3) tavern_read_variables can still list/search/read allowed archive variables, while still blocking hidden paths
+    assert.equal(readVariables(chat, { action: 'read', path: '/角色资料/生日' }, { foregroundPolicy: policy }).value, '5月12日')
+    assert.equal(readVariables(chat, { action: 'read', path: '/关系/好感度' }, { foregroundPolicy: policy }).value, 42)
+    assert.equal(readVariables(chat, { action: 'read', path: '/关系/阶段索引' }, { foregroundPolicy: policy }).found, false)
+    assert.equal(readVariables(chat, { action: 'read', path: '/系统门控/今日好感已涨' }, { foregroundPolicy: policy }).found, false)
+  }
+
+  // Controller with ONLY hideAllUpdatesFromForeground: true (no hidden/classification) still produces a policy
+  const minimalPolicy = buildMvuForegroundPolicy({ controllers: [{ hideAllUpdatesFromForeground: true }] })
+  assert.ok(minimalPolicy)
+  assert.equal(lastRoundVariableChanges(twoRoundChat, minimalPolicy), null)
+  assert.equal(readVariables(chat, { action: 'read', path: '/角色资料/生日' }, { foregroundPolicy: minimalPolicy }).value, '5月12日')
+
+  // Traditional MVU card (no controllers, no policy) keeps 100% legacy behavior
+  assert.equal(buildMvuForegroundPolicy({}), null)
+  const legacyChanges = lastRoundVariableChanges(twoRoundChat, null)
+  assert.ok(legacyChanges)
+  assert.match(legacyChanges, /\/关系\/好感度 = 42/)
+  assert.match(legacyChanges, /\/角色资料\/爱好 = "摄影、烘焙"/)
+})
+
+test('codeOnly 基础变量默认对前台隐身，foregroundVisible 白名单可精准放行单个路径（含子树 codeOnly 与 derived 合并）', () => {
+  assert.ok(validateForegroundVisible('not-an-array').errors.length > 0)
+  assert.ok(validateForegroundVisible(['/']).errors.length > 0)
+  assert.ok(validateForegroundVisible(['/$meta/foo']).errors.length > 0)
+
+  const statData = {
+    时空: { 累计天数: 3, 当前时间: '傍晚 18:30', 星期: '周三', 是否周末: false },
+    生理周期: { 周期天数: 14, 阶段: '排卵期' },
+    关系: { 好感度: 35, 阶段索引: 2, 阶段好感上限: 50, 关系阶段: '熟悉室友' }
+  }
+  const chat = makeChat(statData)
+
+  // All of /时空/** and /生理周期/** and /关系/阶段索引 are codeOnly;
+  // controller-level foregroundVisible whitelists ONLY /时空/当前时间 and /关系/阶段好感上限 (a derived node),
+  // while derived node /关系/关系阶段 uses per-node foregroundVisible: true.
+  const policy = buildMvuForegroundPolicy({
+    controllers: [{
+      classification: {
+        '/时空': 'code',
+        '/生理周期/**': 'code',
+        '/关系/阶段索引': 'code'
+      },
+      derived: {
+        '/时空/星期': { deps: ['/时空/累计天数'], compute: () => '周三' },
+        '/时空/是否周末': { deps: ['/时空/星期'], compute: () => false },
+        '/关系/阶段好感上限': { deps: ['/关系/阶段索引'], compute: () => 50 },
+        '/关系/关系阶段': { deps: ['/关系/阶段索引'], foregroundVisible: true, compute: () => '熟悉室友' }
+      },
+      foregroundVisible: ['/stat_data/时空/当前时间', '/关系/阶段好感上限']
+    }]
+  })
+  assert.ok(policy)
+
+  // Non-whitelisted codeOnly base variables and derived variables are hidden
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/累计天数'), true)
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/星期'), true)
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/是否周末'), true)
+  assert.equal(isPathHiddenFromForeground(policy, '/生理周期/周期天数'), true)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/阶段索引'), true)
+
+  // Whitelisted codeOnly & derived paths (both controller-level & per-node) are visible
+  assert.equal(isPathHiddenFromForeground(policy, '/时空/当前时间'), false)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/阶段好感上限'), false)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/关系阶段'), false)
+  assert.equal(isPathHiddenFromForeground(policy, '/关系/好感度'), false)
+
+  // 1) <variable_directory>: /时空 keeps only /时空/当前时间; /生理周期 shell pruned completely; /关系 keeps allowed paths
+  const session = createMemorySession('s-codeonly-fg')
+  ensureSessionVariableDirectory(session, chat, policy)
+  const dirSec = sessionVariableDirectorySection(session)
+  assert.ok(dirSec)
+  assert.match(dirSec.text, /"\/时空\/当前时间"/)
+  assert.match(dirSec.text, /"\/关系\/好感度"/)
+  assert.match(dirSec.text, /"\/关系\/阶段好感上限"/)
+  assert.match(dirSec.text, /"\/关系\/关系阶段"/)
+  assert.doesNotMatch(dirSec.text, /累计天数|星期|是否周末|生理周期|周期天数|阶段索引/)
+
+  // 2) tavern_read_variables: read/list/search respect codeOnly default hide + foregroundVisible whitelist
+  assert.equal(readVariables(chat, { action: 'read', path: '/时空/当前时间' }, { foregroundPolicy: policy }).value, '傍晚 18:30')
+  assert.equal(readVariables(chat, { action: 'read', path: '/关系/阶段好感上限' }, { foregroundPolicy: policy }).value, 50)
+  assert.equal(readVariables(chat, { action: 'read', path: '/关系/关系阶段' }, { foregroundPolicy: policy }).value, '熟悉室友')
+  assert.equal(readVariables(chat, { action: 'read', path: '/时空/累计天数' }, { foregroundPolicy: policy }).found, false)
+  assert.equal(readVariables(chat, { action: 'read', path: '/生理周期' }, { foregroundPolicy: policy }).found, false)
+  assert.equal(readVariables(chat, { action: 'read', path: '/生理周期/周期天数' }, { foregroundPolicy: policy }).found, false)
+  assert.equal(readVariables(chat, { action: 'read', path: '/关系/阶段索引' }, { foregroundPolicy: policy }).found, false)
+
+  const timeChildren = readVariables(chat, { action: 'read', path: '/时空' }, { foregroundPolicy: policy })
+  assert.equal(timeChildren.found, true)
+  assert.deepEqual(timeChildren.entries, [{ path: '/时空/当前时间', type: 'string', value: '傍晚 18:30' }])
+
+  const rootList = readVariables(chat, { action: 'list' }, { foregroundPolicy: policy })
+  assert.deepEqual(rootList.entries.map(e => e.path), ['/时空', '/关系'])
 })
 
 test('plugin-api registerMvuController 支持 foregroundHidden 与 hideCodeUpdatesFromForeground 校验与返回', { skip: !cordis }, async () => {
@@ -429,25 +581,42 @@ test('plugin-api registerMvuController 支持 foregroundHidden 与 hideCodeUpdat
     apply(ctx) {
       try { ctx.tavern.registerMvuController({}) } catch (e) { errors.push(e) }
       try { ctx.tavern.registerMvuController({ foregroundHidden: 'bad' }) } catch (e) { errors.push(e) }
+      try { ctx.tavern.registerMvuController({ foregroundVisible: 'bad' }) } catch (e) { errors.push(e) }
       try { ctx.tavern.registerMvuController({ hideCodeUpdatesFromForeground: 'yes' }) } catch (e) { errors.push(e) }
+      try { ctx.tavern.registerMvuController({ hideAllUpdatesFromForeground: 'yes' }) } catch (e) { errors.push(e) }
+      try { ctx.tavern.registerMvuController({ foregroundVariableUpdates: 'no' }) } catch (e) { errors.push(e) }
 
       ctx.tavern.registerMvuController({
         name: 'fg-guard',
         foregroundHidden: ['/stat_data/生理周期', '/关系/阶段好感上限', '/生理周期'],
-        hideCodeUpdatesFromForeground: false
+        foregroundVisible: ['/stat_data/时空/当前时间', '/时空/当前时间'],
+        hideCodeUpdatesFromForeground: false,
+        hideAllUpdatesFromForeground: true
+      })
+      ctx.tavern.registerMvuController({
+        name: 'fg-alias',
+        foregroundVariableUpdates: false
       })
     }
   })
   await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(errors.length, 3)
+  assert.equal(errors.length, 6)
   assert.match(errors[0].message, /至少需要提供/)
   assert.match(errors[1].message, /foregroundHidden/)
-  assert.match(errors[2].message, /布尔值/)
+  assert.match(errors[2].message, /foregroundVisible/)
+  assert.match(errors[3].message, /布尔值/)
+  assert.match(errors[4].message, /布尔值/)
+  assert.match(errors[5].message, /布尔值/)
 
   const controllers = await api.mvuControllersFor('g1')
-  assert.equal(controllers.length, 1)
-  assert.deepEqual(controllers[0].foregroundHidden, ['/生理周期', '/关系/阶段好感上限'])
-  assert.equal(controllers[0].hideCodeUpdatesFromForeground, false)
+  assert.equal(controllers.length, 2)
+  const aliasCtrl = controllers.find(c => c.name === 'fg-alias')
+  const guardCtrl = controllers.find(c => c.name === 'fg-guard')
+  assert.deepEqual(guardCtrl.foregroundHidden, ['/生理周期', '/关系/阶段好感上限'])
+  assert.deepEqual(guardCtrl.foregroundVisible, ['/时空/当前时间'])
+  assert.equal(guardCtrl.hideCodeUpdatesFromForeground, false)
+  assert.equal(guardCtrl.hideAllUpdatesFromForeground, true)
+  assert.equal(aliasCtrl.hideAllUpdatesFromForeground, true)
 
   await fiber.dispose()
   assert.deepEqual(await api.mvuControllersFor('g1'), [])

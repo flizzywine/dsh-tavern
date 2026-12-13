@@ -63,6 +63,7 @@ function isExcludedChangeRow(message) {
 }
 
 function lastRoundChanges(chat, foregroundPolicy = null) {
+  if (foregroundPolicy?.hideAllUpdates === true) return null
   const messages = chat?.messages
   if (!messages || !['story', 'script'].includes(chat.mode || 'story') || chat.mvu?.enabled !== true) return null
   if (chat.regenInProgress === true) return null

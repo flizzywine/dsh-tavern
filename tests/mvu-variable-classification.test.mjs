@@ -1012,3 +1012,122 @@ test('registerMvuController 声明式 derived 单一真源：/force 解锁基础
     await fiber.dispose()
   }
 })
+
+test('/force 模式下 mvuVisibility 标记为 unlisted 的内部计数器保持隐身且 Stage 1 拦截，业务基础变量照常解锁，传统卡零回归', async () => {
+  const vars = sampleState()
+  vars.stat_data.时空.当前时间 = '清晨 07:30'
+  vars.stat_data.系统门控 = { 今日好感已涨: 3, 今日好感统计日: 1 }
+  vars.schema.properties.时空.properties.当前时间 = { type: 'string' }
+  vars.schema.properties.系统门控 = {
+    type: 'object',
+    properties: {
+      今日好感已涨: { type: 'number' },
+      今日好感统计日: { type: 'number' }
+    }
+  }
+
+  const mvuVisibility = {
+    '/系统门控/今日好感已涨': 'unlisted',
+    '/系统门控/今日好感统计日': 'hidden',
+    '/关系/好感度': 'masked'
+  }
+  const controller = {
+    owner: 'test-plugin',
+    name: 'linwei-force-unlisted',
+    classification: {
+      '/时空/累计天数': 'code',
+      '/时空/当前时间': 'code',
+      '/关系/阶段索引': 'code',
+      '/系统门控/**': 'code'
+    },
+    derived: {
+      '/时空/星期': {
+        deps: ['/时空/累计天数'],
+        compute: ({ get }) => ['周一', '周二', '周三', '周四', '周五', '周六', '周日'][(Math.max(1, get('/时空/累计天数')) - 1) % 7]
+      },
+      '/关系/阶段好感上限': {
+        deps: ['/关系/阶段索引'],
+        compute: ({ get }) => ({ 1: 25, 2: 50, 3: 75 }[get('/关系/阶段索引')] || 25)
+      }
+    }
+  }
+
+  // 1) /force view projection hides unlisted internal counters & derived paths, while unlocking business codeOnly & masked variables
+  const forceReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame({
+    operationId: 'op-force-unlisted-view',
+    chatId: 'c1',
+    branchId: 'main',
+    basedOnRevision: 1,
+    messageId: 1,
+    swipeId: 0,
+    storyText: '跳到第4天晚上21:00，进入阶段3。',
+    currentVariables: vars,
+    variableClassification: controller.classification,
+    mvuControllers: [controller],
+    mvuVisibility,
+    debugDirective: { instruction: '跳到第4天晚上21:00，进入阶段3', mode: 'force', forceBypass: true }
+  }))
+  assert.doesNotMatch(forceReq.turnContext, /系统门控|今日好感已涨|今日好感统计日/)
+  assert.doesNotMatch(forceReq.turnContext, /"星期"|"阶段好感上限"/)
+  assert.match(forceReq.turnContext, /"累计天数":1/)
+  assert.match(forceReq.turnContext, /"当前时间":"清晨 07:30"/)
+  assert.match(forceReq.turnContext, /"阶段索引":1/)
+  assert.match(forceReq.turnContext, /"好感度":20/)
+
+  // 2) /force Stage 1 strips mistaken writes to unlisted internal counters while allowing business codeOnly writes
+  const diagEvents = []
+  const mod = createMvuSettlementModule({
+    model: { async run() { throw new Error('unused') } },
+    runtime: makeMockRuntime(),
+    diagnostics: { async record(_sid, evt) { diagEvents.push(evt) } }
+  })
+  const forceRes = await mod.resumeVariables({
+    operationId: 'op-force-unlisted-stage1',
+    chatId: 'c1',
+    branchId: 'main',
+    basedOnRevision: 1,
+    sessionId: 's1',
+    turn: 2,
+    messageId: 2,
+    swipeId: 0,
+    storyText: '跳到第4天晚上21:00，进入阶段3。',
+    currentVariables: vars,
+    variableClassification: controller.classification,
+    mvuControllers: [controller],
+    mvuVisibility,
+    debugDirective: { instruction: '跳到第4天晚上21:00，进入阶段3', mode: 'force', forceBypass: true },
+    submission: {
+      operations: [
+        { op: 'replace', path: '/stat_data/时空/累计天数', value: 4 },
+        { op: 'replace', path: '/stat_data/时空/当前时间', value: '晚上 21:00' },
+        { op: 'replace', path: '/stat_data/关系/阶段索引', value: 3 },
+        { op: 'replace', path: '/stat_data/系统门控/今日好感已涨', value: 999 },
+        { op: 'replace', path: '/stat_data/系统门控/今日好感统计日', value: 99 }
+      ]
+    }
+  })
+  assert.equal(forceRes.receipt.status, 'updated')
+  assert.equal(forceRes.variables.stat_data.时空.累计天数, 4)
+  assert.equal(forceRes.variables.stat_data.时空.当前时间, '晚上 21:00')
+  assert.equal(forceRes.variables.stat_data.时空.星期, '周四')
+  assert.equal(forceRes.variables.stat_data.关系.阶段索引, 3)
+  assert.equal(forceRes.variables.stat_data.关系.阶段好感上限, 75)
+  assert.equal(forceRes.variables.stat_data.系统门控.今日好感已涨, 3, 'unlisted counter write must be stripped under /force')
+  assert.equal(forceRes.variables.stat_data.系统门控.今日好感统计日, 1, 'hidden counter write must be stripped under /force')
+  assert.equal(diagEvents.some(e => e.stage === 'derived-paths-dropped'), true)
+
+  // 3) Traditional MVU card (no controllers, no classification) on normal turns: mvuVisibility unlisted does NOT affect background settlement
+  const legacyNormalReq = projectMvuBackgroundRequest(createMvuBackgroundTaskFrame({
+    operationId: 'op-legacy-normal',
+    chatId: 'c1',
+    branchId: 'main',
+    basedOnRevision: 1,
+    messageId: 1,
+    swipeId: 0,
+    storyText: '普通一轮对话。',
+    currentVariables: vars,
+    mvuVisibility
+  }))
+  assert.match(legacyNormalReq.turnContext, /"今日好感已涨":3/)
+  assert.match(legacyNormalReq.turnContext, /"今日好感统计日":1/)
+})
