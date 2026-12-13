@@ -1,12 +1,16 @@
+import { readFileSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
-import {
+import * as mvuSettlementMod from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
+import * as playWorldBookMod from '../../tavern-plugin/lib/domain/play-world-book.js'
+const {
   MVU_SUBMIT_UPDATE_TOOL,
   createMvuBackgroundTaskFrame,
   createMvuSettlementModule,
   projectMvuBackgroundRequest,
-} from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
+} = mvuSettlementMod
 import { backgroundSystemPrompt, backgroundTaskPrompt } from '../../tavern-plugin/lib/domain/background-task-prompt.js'
 import { CARD_SYSTEM_PROMPT_SECTION, cardSystemPromptText } from '../../tavern-plugin/lib/domain/card-system-prompt.js'
 import { promptSection } from '../../tavern-plugin/lib/domain/prompt-section.js'
@@ -26,6 +30,21 @@ import { applyMvuOperations, createLocalMvuRuntime } from './mvu-json-patch.mjs'
 const BACKGROUND_ROLE_TEXT = "Handle Tavern settlement and choices. Use the latest authoritative state and follow each task's instructions."
 const CARD_SYSTEM_SCOPE_TEXT = 'The card system prompt below applies only to choice text.'
 const DEFAULT_CANDIDATE_PROMPT = '根据最新剧情提供 4 个玩家行动候选与 1 个场景推进建议。'
+
+function detectBackgroundTaskCapabilities() {
+  try {
+    const taskFile = fileURLToPath(new URL('../../tavern-plugin/lib/background-agent-task.js', import.meta.url))
+    const src = readFileSync(taskFile, 'utf8')
+    return {
+      stripsCardSystemForSettlement: /if\s*\(\s*state\.input\?\.task\s*===\s*['"]settlement['"]\s*\)\s*return\s*\[\s*\]/.test(src),
+      filtersPriorSettlementInCandidate: src.includes('filterPriorSettlementFromCandidate') || src.includes('isSettlementRequestMessage'),
+    }
+  } catch {
+    return { stripsCardSystemForSettlement: false, filtersPriorSettlementInCandidate: false }
+  }
+}
+
+const BG_CAPABILITIES = detectBackgroundTaskCapabilities()
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -265,7 +284,7 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
   const {
     currentVariables,
     historyMessages = [],
-    stripCardSystem = false,
+    stripCardSystem = BG_CAPABILITIES.stripsCardSystemForSettlement,
     onlyTriggeredKeywordRules = false,
   } = state
 
@@ -296,13 +315,29 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
     userInput: turnSpec.userInput,
     storyText: turnSpec.storyText,
   })
-  const injectedEntries = onlyTriggeredKeywordRules
-    ? [...ruleEval.constantEntries, ...ruleEval.triggeredKeywordEntries]
-    : ruleEval.enabledEntries
+  const variables = clone(currentVariables || { stat_data: fixture.initialStatData, schema: card.variableSchema })
+  let injectedEntries
+  if (onlyTriggeredKeywordRules) {
+    injectedEntries = [...ruleEval.constantEntries, ...ruleEval.triggeredKeywordEntries]
+  } else if (typeof playWorldBookMod.filterMvuUpdateRuleEntries === 'function') {
+    const scanMessages = [
+      ...historyMessages,
+      ...(turnSpec.userInput ? [{ role: 'user', text: turnSpec.userInput }] : []),
+      { role: 'assistant', text: turnSpec.storyText },
+    ]
+    const targetMsgId = scanMessages.length - 1
+    injectedEntries = playWorldBookMod.filterMvuUpdateRuleEntries(ruleEval.enabledEntries, {
+      chat: { messages: scanMessages },
+      target: { messageId: targetMsgId, message: scanMessages[targetMsgId], variables },
+      worldBook: { view: { raw: { scan_depth: 2 } } },
+      projection: { charName: card.name },
+    })
+  } else {
+    injectedEntries = ruleEval.enabledEntries
+  }
   const updateRules = injectedEntries.map(entry => entry.content)
 
   // 3. Real MVU settlement frame & request projection
-  const variables = clone(currentVariables || { stat_data: fixture.initialStatData, schema: card.variableSchema })
   const frame = createMvuBackgroundTaskFrame({
     operationId: `${fixture.id}:turn-${turnSpec.turn}`,
     chatId: `eval-${fixture.id}`,
@@ -345,7 +380,10 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
     },
   })
 
-  const schemaJson = JSON.stringify(frame.authoritativeState.variableSchema || {})
+  const effectiveSchema = typeof mvuSettlementMod.compactMvuSchema === 'function'
+    ? mvuSettlementMod.compactMvuSchema(frame.authoritativeState.variableSchema || {})
+    : (frame.authoritativeState.variableSchema || {})
+  const schemaJson = JSON.stringify(effectiveSchema)
   const limitsText = describeMvuLimits(card.variableLimits)
   const snapshotJson = JSON.stringify({ stat_data: stripMetaKeys(variables.stat_data || {}) })
   const rulesText = updateRules.join('\n\n')
@@ -359,12 +397,13 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
     settlementTaskPrompt,
     candidateTaskPrompt,
     ruleEval,
+    injectedEntries,
     sections: {
       systemPrompt: measureText(systemPrompt),
       cardSystem: measureText(cardSystemSectionText),
       variableSchema: {
         ...measureText(schemaJson),
-        defaultFalseKeys: countDefaultFalseSchemaKeys(frame.authoritativeState.variableSchema),
+        defaultFalseKeys: countDefaultFalseSchemaKeys(effectiveSchema),
       },
       variableLimits: {
         ...measureText(limitsText),
@@ -407,14 +446,16 @@ export function runOfflineBenchmark(fixtures, options = {}) {
       const assembled = assembleMvuTurnPrompts(fixture, turnSpec, {
         currentVariables,
         historyMessages,
-        stripCardSystem: options.stripCardSystem === true,
+        ...(options.stripCardSystem !== undefined ? { stripCardSystem: options.stripCardSystem } : {}),
         onlyTriggeredKeywordRules: options.onlyTriggeredKeywordRules === true,
       }, options)
 
       const settlementBaseWire = assembled.systemPrompt + '\n' + JSON.stringify(assembled.settlementRequest.tools)
       const settlementWire = settlementBaseWire + '\n' + persistentTranscript + '\n[USER]\n' + assembled.settlementTaskPrompt
       const settlementStubReply = '[ASSISTANT]\n{"tool":"mvu_submit_update","operations":[]}'
-      const candidateWire = settlementWire + '\n' + settlementStubReply + '\n[USER]\n' + assembled.candidateTaskPrompt
+      const candidateWire = BG_CAPABILITIES.filtersPriorSettlementInCandidate
+        ? settlementBaseWire + '\n[USER]\n' + assembled.candidateTaskPrompt
+        : settlementWire + '\n' + settlementStubReply + '\n[USER]\n' + assembled.candidateTaskPrompt
 
       const prevPrefixChars = prevSettlementWire ? commonPrefixLength(prevSettlementWire, settlementWire) : 0
       const prevPrefixText = prevSettlementWire ? settlementWire.slice(0, prevPrefixChars) : ''
@@ -614,6 +655,7 @@ export function createOpenAiSettlementModelAdapter({
         history.push({
           role: 'assistant',
           content: message.content ?? null,
+          ...(message.reasoning_content !== undefined ? { reasoning_content: message.reasoning_content } : {}),
           ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
         })
 
@@ -740,16 +782,13 @@ export async function runLiveBenchmark(fixtures, options = {}) {
         const assembled = assembleMvuTurnPrompts(fixture, turnSpec, {
           currentVariables,
           historyMessages,
-          stripCardSystem: options.stripCardSystem === true,
+          ...(options.stripCardSystem !== undefined ? { stripCardSystem: options.stripCardSystem } : {}),
           onlyTriggeredKeywordRules: options.onlyTriggeredKeywordRules === true,
         }, options)
         lastSystemPrompt = assembled.systemPrompt
 
         const beforeStat = clone(currentVariables.stat_data)
-        const injectedRules = (options.onlyTriggeredKeywordRules
-          ? [...assembled.ruleEval.constantEntries, ...assembled.ruleEval.triggeredKeywordEntries]
-          : assembled.ruleEval.enabledEntries
-        ).map(e => e.content)
+        const injectedRules = assembled.injectedEntries.map(e => e.content)
 
         let settled = null
         let errorMessage = ''

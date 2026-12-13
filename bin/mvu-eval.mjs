@@ -69,7 +69,7 @@ export function parseMvuEvalArgs(argv = []) {
     out: '',
     json: false,
     help: false,
-    stripCardSystem: false,
+    stripCardSystem: undefined,
     onlyTriggeredKeywordRules: false,
     baselineLabel: 'Baseline',
     targetLabel: 'Target',
@@ -88,6 +88,7 @@ export function parseMvuEvalArgs(argv = []) {
     if (arg === '--json') { options.json = true; continue }
     if (arg === '--dry-run') { options.dryRun = true; continue }
     if (arg === '--strip-card-system') { options.stripCardSystem = true; continue }
+    if (arg === '--keep-card-system') { options.stripCardSystem = false; continue }
     if (arg === '--only-triggered-keyword-rules') { options.onlyTriggeredKeywordRules = true; continue }
     if (arg.startsWith('--')) {
       const eq = arg.indexOf('=')
