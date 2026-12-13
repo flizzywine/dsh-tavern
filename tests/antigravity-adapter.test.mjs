@@ -908,6 +908,19 @@ test('inspectAntigravityConfig reports installed=false and empty warnings when d
     assert.equal(active.installed, true)
     assert.ok(active.warnings.length > 0)
 
+    // Newer Cordis refuses a plain `ctx.root` read and keeps the root behind Symbol.for('cordis.root')
+    const guardedCtx = (registry) => new Proxy({ [Symbol.for('cordis.root')]: { registry } }, {
+      get(target, prop) {
+        if (prop === 'root') throw new Error('cannot get property "root" without inject')
+        return Reflect.get(target, prop)
+      },
+    })
+    const guarded = inspectAntigravityConfig({ ctx: guardedCtx(activeCtx.root.registry), dshHome: dir, host: 'cli' })
+    assert.equal(guarded.installed, true)
+    assert.ok(guarded.warnings.length > 0)
+    const guardedInactive = inspectAntigravityConfig({ ctx: guardedCtx(inactiveCtx.root.registry), dshHome: dir, host: 'cli' })
+    assert.equal(guardedInactive.installed, false)
+
     // Global settings hides antigravityDisableCompaction unless antigravityDiagnostics.installed is true
     const globalSettingsSrc = readFileSync(new URL('../tavern-plugin/src/client/modules/global-settings.js', import.meta.url), 'utf8')
     assert.match(globalSettingsSrc, /state\.antigravityDiagnostics\?\.installed\s*\?\s*sw\("antigravityDisableCompaction"/)
