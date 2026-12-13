@@ -6,7 +6,8 @@ import { retireForegroundFrames } from '../tavern-plugin/lib/domain/foreground-f
 
 import { readFile } from 'node:fs/promises'
 import vm from 'node:vm'
-const source = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
+const source = await readFile(new URL('../tavern-plugin/lib/host/compaction.js', import.meta.url), 'utf8')
+const indexSource = await readFile(new URL('../tavern-plugin/lib/index.js', import.meta.url), 'utf8')
 function frames() {
   const session = Session.create('frame-entry')
   for (const turn of [1, 2]) session.append('user/message', { id: 'f-' + turn, role: 'user', content: [{ type: 'text', text: 'frame-' + turn }], source: { kind: 'plugin', plugin: 'dsh-tavern', form: 'foreground-frame', trace: { turn } } }, { surfaceOp: 'append' })
@@ -43,6 +44,7 @@ test('production compaction keeps frames intact until the host summary transacti
   await entry.compact('bg', 'background', {}, undefined)
   assert.deepEqual(calls, ['chat-foreground-summary', 'summary'])
   assert.doesNotMatch(source, /retireOldForegroundFrames|retireForegroundFrames/)
+  assert.doesNotMatch(indexSource, /retireOldForegroundFrames|retireForegroundFrames/)
 })
 
 test('旧存档无 trace 的指引可清理，其他插件内容不受影响', () => {
