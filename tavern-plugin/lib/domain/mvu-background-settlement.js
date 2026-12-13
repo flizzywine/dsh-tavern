@@ -7,6 +7,7 @@ import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { resolveRuntimeMacroText } from './runtime-content-projection.js'
 import { createMvuWriteGate, operationPointers, pathsOverlap, pointerSegments, variablesPointer } from './mvu-write-gate.js'
 import { clampMvuSubmissionOperationsWithReport } from './narrative-damper.js'
+import { formatSettlementDebugDirective } from './debug-prefix.js'
 import {
   createSeededRandom,
   getHybridMode,
@@ -803,6 +804,11 @@ export function createMvuBackgroundTaskFrame(input = {}) {
   const storyText = extractMvuStoryText(input.storyText)
   const messageId = Number(input.messageId)
   const swipeId = Number(input.swipeId)
+  const debugInstruction = str(
+    typeof input.debugDirective === 'object' && input.debugDirective !== null
+      ? input.debugDirective.instruction
+      : input.debugDirective
+  ).trim()
   if (!Number.isInteger(messageId) || messageId < 0) throw new Error('变量结算 messageId 无效')
   if (!Number.isInteger(swipeId) || swipeId < 0) throw new Error('变量结算 swipeId 无效')
   return createBackgroundTaskFrame({
@@ -842,6 +848,7 @@ export function createMvuBackgroundTaskFrame(input = {}) {
       ownedPaths: (input.backfillTools || []).flatMap(tool => Array.isArray(tool.owns) ? tool.owns.map(str) : []),
       guides: Array.isArray(input.guides) ? input.guides.map(item => str(item?.text ?? item).trim()).filter(Boolean) : [],
       guidance: str(input.guidance).trim(),
+      ...(debugInstruction ? { debugDirective: debugInstruction } : {}),
       updateOnlyFromStory: true
     },
     outputContract: { tool: MVU_SUBMIT_UPDATE_TOOL_NAME, required: true, singleCommit: true, maxToolCalls: 3 }
@@ -886,7 +893,8 @@ export function projectMvuBackgroundRequest(frame) {
       ...(rules.guides?.length ? [PROMPT_PROSE.p006,
         PROMPT_PROSE.p007,
         ...rules.guides.map((text, index) => (index + 1) + '. ' + text)] : []),
-      ...(rules.guidance ? [PROMPT_PROSE.p008, str(rules.guidance)] : [])
+      ...(rules.guidance ? [PROMPT_PROSE.p008, str(rules.guidance)] : []),
+      ...(rules.debugDirective ? [formatSettlementDebugDirective(rules.debugDirective)] : [])
     ].join('\n')),
     system: promptSection('variable_settlement', [
       PROMPT_PROSE.p011,

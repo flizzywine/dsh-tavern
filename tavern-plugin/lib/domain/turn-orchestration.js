@@ -27,6 +27,7 @@ import { replyProse } from './reply-prose.js'
 import { captureBodyRegenerationSource, findBodyRegenerationFrame } from './body-regeneration-materials.js'
 import { frameUserInput } from './agent-input-frame.js'
 import { nextPlainDamperState, readDamperStateSnapshot, summarizeDamperRulingOutcome } from './narrative-damper.js'
+import { formatForegroundDebugDirective, parseDebugPrefix } from './debug-prefix.js'
 import { readRowsAt } from './bounded-history.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
@@ -225,6 +226,15 @@ export function foregroundFrameInputs(plan, sourceText, projectedText, presetSna
   }
   const tail = inputs.concat(presetMiddleInstructions(presetSnapshot), scriptPromptFrameInputs(chat))
   for (const s of plugins.filter(i => i.position === 'last')) tail.push(pluginInput(s))
+  const debugPrefix = parseDebugPrefix(sourceText)
+  if (debugPrefix.isDebug) {
+    tail.push({
+      kind: 'foreground.guide',
+      text: formatForegroundDebugDirective(debugPrefix.instruction),
+      required: true,
+      source: { stage: 'debug-directive' }
+    })
+  }
   return tail
 }
 
@@ -479,8 +489,10 @@ export function createTurnOrchestrator(options) {
     const turn = Math.max(0, Number(input.turn) || 0), requestId = str(input.requestId).trim(), userText = str(input.userText).trim()
     const requestCommit = commitForRequest(chat, requestId)
     if (requestCommit !== null) return { ready: false, duplicate: true, committedTurn: Math.max(0, Number(requestCommit.turn) || 0), mode: chat.mode || 'story', cardName: str(chat.cardName) }
+    const debugPrefix = parseDebugPrefix(userText)
     let runtimeUserText = userText, reusedRuntimeInput = false, foregroundOperation = null, preparedDamperOutcome = null
     const mode = chat.mode || 'story'
+    if (isPlayMode(mode) && debugPrefix.isDebug) runtimeUserText = debugPrefix.instruction
     if (!preview && isPlayMode(mode) && requestId && (userText || inputAttachments(input.userContent).length)) {
       if (!chat.messages.some(row => matchesRequestUser(row, requestId))) {
         await appendUser({ sessionId: input.sessionId, requestId, userText, userContent: input.userContent })
@@ -510,7 +522,7 @@ export function createTurnOrchestrator(options) {
       chatChanged = true
       const cachedRuntimeInput = runtimeInputFor(chat, turn, userText)
       if (cachedRuntimeInput !== null) { runtimeUserText = cachedRuntimeInput; reusedRuntimeInput = true }
-      else if (renderMacros !== null && userText.includes('{{')) runtimeUserText = renderMacros(userText, chat)
+      else if (renderMacros !== null && runtimeUserText.includes('{{')) runtimeUserText = renderMacros(runtimeUserText, chat)
     }
 
     const cardPath = cardPathOf(chat)
@@ -645,6 +657,7 @@ export function createTurnOrchestrator(options) {
     if (storyGraphVariableDelta) pluginSections.push({ owner: 'dsh-tavern', name: 'story-graph-variable-delta', position: 'after', text: storyGraphVariableDelta })
     const capabilityUpdate = foregroundWorldBook && typeof options.foregroundCapabilityUpdate === 'function' ? await options.foregroundCapabilityUpdate({ chat, userText: runtimeUserText }) : null
     const source = frameSource(chat, card, foregroundOperation)
+    if (debugPrefix.isDebug) source.debugDirective = { instruction: debugPrefix.instruction }
     if (capabilityUpdate?.record) source.foregroundCapabilityUpdate = capabilityUpdate.record
     if (typeof options.bodyGeneration === 'function') source.bodyGeneration = await (options.prepareBodyGeneration || options.bodyGeneration)(input.sessionId)
     if (typeof options.activeDamperRuling === 'function') {

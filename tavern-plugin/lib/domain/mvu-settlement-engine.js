@@ -8,6 +8,7 @@ import { pendingMvuTarget } from './settlement-turn.js'
 import { settledVariables } from './read-variables.js'
 import { normalizeBackgroundTasks } from './tavern-settings.js'
 import { settlementBudgetRuleText } from './narrative-damper.js'
+import { parseDebugPrefix } from './debug-prefix.js'
 import { resolveTurnGuides } from './turn-guides.js'
 
 function str(value) {
@@ -61,10 +62,17 @@ export function createMvuSettlementEngine(deps) {
       })
     }
     const turnNumber = settlementTurn(snapshot)
-    const persistedDamper = Object.values(snapshot.foregroundFrames || {})
+    const matchingFrame = Object.values(snapshot.foregroundFrames || {})
       .filter(item => item && item.kind === 'foreground' && Number(item.turn) === Number(turnNumber) && (!taskRun.basedOn.branchId || item.branchId === taskRun.basedOn.branchId))
-      .at(-1)?.source?.narrativeDamper || null
+      .at(-1) || null
+    const persistedDamper = matchingFrame?.source?.narrativeDamper || null
     const activeDamper = deps.narrativeDamper?.activeRuling?.(snapshot.id, turnNumber)?.ruling || persistedDamper
+    const turnUserMessage = Array.isArray(snapshot.messages)
+      ? snapshot.messages.slice(0, mvuTarget.messageId).findLast(message => message?.role === 'user')
+      : null
+    const parsedDebugUser = parseDebugPrefix(turnUserMessage?.sourceText ?? turnUserMessage?.text)
+    const debugDirective = matchingFrame?.source?.debugDirective
+      || (parsedDebugUser.isDebug ? { instruction: parsedDebugUser.instruction } : null)
     const baseUpdateRules = await mvuUpdateRules(snapshot, card, mvuTarget)
     const damperBudgetRule = activeDamper ? settlementBudgetRuleText(activeDamper) : ''
     const baseline = settledVariables(snapshot, mvuTarget.messageId)
@@ -80,6 +88,7 @@ export function createMvuSettlementEngine(deps) {
       onSubmission: submission => saveDelivery(submission),
       onPrepared: prepared => saveDelivery(prepared.submission, prepared),
       guidance: mvuTarget.message.mvu.guidance || '',
+      ...(debugDirective ? { debugDirective } : {}),
       onPersistentSessionReady: id => taskRun.bindSession(id, { stateOnly: true }),
       backgroundTasks: backgroundTasksSettings,
       operationId: taskRun.operationId,
