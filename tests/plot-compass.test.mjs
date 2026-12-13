@@ -2550,6 +2550,168 @@ test('附加预设选项：规范化、偏好校验、RPC 预设目录与发送�
   mounted.dispose()
 })
 
+test('附加预设透传到 callModel：脑暴快捷建议与自动进度核对在开启预设时经 runTask 携带 preset', async () => {
+  const { EventEmitter } = await import('node:events')
+  const { createTavernPluginApi } = await import('../tavern-plugin/lib/plugin-api.js')
+  const { apply: applyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/index.js')
+
+  const gameDataMap = new Map()
+  const pluginDataMap = new Map()
+  const runTaskCalls = []
+  const llmCalls = []
+  const storyEvents = new EventEmitter()
+  let currentTurn = 1
+
+  const pluginApi = createTavernPluginApi({
+    ctx: {},
+    loaderOrigin: () => 'host',
+    storyEvents,
+    workflow: { register() { return () => {} } },
+    resolveGame: async gid => gid === 'g-preset-cm' ? { chatId: 'c-preset-cm', sessionId: 'g-preset-cm', cardPath: 'cards/a.json' } : null,
+    readLatestSettledTurn: async () => ({
+      chatId: 'c-preset-cm', sessionId: 'g-preset-cm', turn: currentTurn, key: `${currentTurn}:0`,
+      text: '茶客压低声音透露自己奉巡察使之命而来。', source: '茶客压低声音透露自己奉巡察使之命而来。',
+      card: { path: 'cards/a.json', name: '苏晚' }
+    }),
+    readPendingTurn: async () => ({
+      chatId: 'c-preset-cm', sessionId: 'g-preset-cm', turn: currentTurn, key: `${currentTurn}:0`,
+      text: '茶客压低声音透露自己奉巡察使之命而来。', source: '茶客压低声音透露自己奉巡察使之命而来。',
+      card: { path: 'cards/a.json', name: '苏晚' }
+    }),
+    currentKey: async (_sid, t) => `${t || currentTurn}:0`,
+    readTurn: async (_sid, t) => ({
+      chatId: 'c-preset-cm', sessionId: 'g-preset-cm', key: `${t || currentTurn}:0`, turn: t || currentTurn,
+      rawText: '茶客压低声音透露自己奉巡察使之命而来。', text: '茶客压低声音透露自己奉巡察使之命而来。',
+      source: '茶客压低声音透露自己奉巡察使之命而来。',
+      card: { path: 'cards/a.json', name: '苏晚' }
+    }),
+    readHistory: async () => Array.from({ length: currentTurn }, (_, idx) => ({
+      turn: idx + 1,
+      input: idx === 0 ? '落座点茶' : `继续试探第${idx + 1}回合`,
+      rawText: '茶客压低声音透露自己奉巡察使之命而来。',
+      text: '茶客压低声音透露自己奉巡察使之命而来。'
+    })),
+    readCard: async () => ({ name: '苏晚', description: '剑客' }),
+    readPlayerName: async () => '你',
+    backgroundModel: async () => ({ provider: 'bg', model: 'bg-m' }),
+    foregroundModel: async () => ({ provider: 'fg', model: 'fg-m' }),
+    data: {
+      readGame: async ({ chatId, owner }) => gameDataMap.get(`${chatId}:${owner}`) || null,
+      saveGame: async ({ chatId, owner, data }) => { gameDataMap.set(`${chatId}:${owner}`, structuredClone(data)) },
+      readSettings: async () => ({ disabled: [], replacements: {}, values: {} }),
+      updateSettings: async () => {}
+    },
+    pluginData: {
+      read: async owner => pluginDataMap.get(owner) ?? null,
+      save: async (owner, data) => { pluginDataMap.set(owner, structuredClone(data)) }
+    },
+    media: { issue: async () => {}, list: async () => [] },
+    publishState: () => {},
+    runTask: async input => {
+      runTaskCalls.push(input)
+      if (input.tools.some(t => t.name === 'plot_compass_submit')) {
+        await input.call('plot_compass_submit', {
+          playArchetypes: ['悬疑调查'],
+          situationDigest: '茶馆暗流涌动。',
+          shortTerm: [
+            { id: 'st-1', tag: '试探', title: '试探茶客来意', summary: '以言语试探。', beats: [{ text: '套出对方身份', turns: 2, friction: '对方守口如瓶', doneWhen: '对方露出口风' }] },
+            { id: 'st-2', tag: '旁观', title: '按兵不动观察', summary: '留意四周动静。', beats: [{ text: '发现暗哨位置', turns: 2, friction: '视线受阻', doneWhen: '锁定二楼暗哨' }] }
+          ],
+          midTerm: [
+            { id: 'mt-1', tag: '追查', title: '顺线追查幕后', summary: '查明幕后指使。', milestones: ['追踪暗号', '揭穿主谋'] },
+            { id: 'mt-2', tag: '脱身', title: '借机脱身北上', summary: '避开锋芒。', milestones: ['摆脱盯梢', '安全离城'] }
+          ],
+          longTerm: [
+            { id: 'lt-1', tag: '破局', title: '彻底掀翻棋局', vision: '掌控局面。' },
+            { id: 'lt-2', tag: '隐退', title: '功成身退归隐', vision: '远离纷争。' }
+          ]
+        })
+        return { text: '', traceSessionId: 'trace-cm-gen' }
+      }
+      if (input.system.includes('story-beat progress')) {
+        return {
+          text: JSON.stringify({
+            completed: [{ key: 'shortTerm:st-1:0', evidence: '透露自己奉巡察使之命而来' }],
+            lapsed: []
+          }),
+          traceSessionId: 'trace-cm-progress'
+        }
+      }
+      return {
+        text: JSON.stringify({
+          suggestions: [
+            { label: '🔍 追问巡察使密令', message: '借茶客松口的机会追问巡察使到底给了什么密令' },
+            { label: '⚡ 故意打翻茶杯试探暗哨', message: '用意外动静引出二楼暗哨的真实反应' }
+          ]
+        }),
+        traceSessionId: 'trace-cm-sug'
+      }
+    }
+  })
+
+  const mockLlm = {
+    async stream(req) {
+      llmCalls.push(req)
+      if (req.system.includes('story-beat progress')) {
+        return JSON.stringify({ completed: [], lapsed: [] })
+      }
+      return JSON.stringify({
+        suggestions: [
+          { label: '🍵 先听茶客说下去', message: '按兵不动先听完茶客的话' }
+        ]
+      })
+    }
+  }
+
+  const mounted = createPluginFiber('dsh-tavern-plot-compass', pluginApi.service)
+  applyPlotCompass(mounted.ctx, { llm: mockLlm })
+
+  await pluginApi.callHandler('plot-compass:set-enabled', { gameId: 'g-preset-cm', enabled: true })
+  await pluginApi.callHandler('plot-compass:generate', { gameId: 'g-preset-cm', scope: 'all', wait: true })
+  const runTaskCountAfterGen = runTaskCalls.length
+
+  // 1) attachPreset: 'off' 时，脑暴建议与自动进度核对保持直连 runtimeLlm，不走 runTask
+  const sugOff = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-preset-cm', force: true })
+  assert.equal(sugOff.status, 'done')
+  assert.equal(llmCalls.length, 1)
+  assert.equal(runTaskCalls.length, runTaskCountAfterGen)
+
+  currentTurn = 2
+  await pluginApi.turnSettled('g-preset-cm')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(llmCalls.length, 2)
+  assert.equal(runTaskCalls.length, runTaskCountAfterGen)
+
+  // 2) 开启 attachPreset: 'game' 后，脑暴快捷建议改为走 runTask 并携带 preset: 'game'
+  await pluginApi.callHandler('plot-compass:set-preferences', { gameId: 'g-preset-cm', attachPreset: 'game' })
+  const sugGame = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-preset-cm', force: true })
+  assert.equal(sugGame.status, 'done')
+  assert.equal(sugGame.suggestions.items[0].label, '🔍 追问巡察使密令')
+  assert.equal(llmCalls.length, 2)
+  assert.equal(runTaskCalls.at(-1).preset, 'game')
+
+  // 3) 开启 attachPreset: 'game' 后，回合结算的自动进度核对也走 runTask 并携带 preset: 'game'
+  currentTurn = 3
+  await pluginApi.turnSettled('g-preset-cm')
+  await new Promise(resolve => setTimeout(resolve, 30))
+  assert.equal(llmCalls.length, 2)
+  assert.equal(runTaskCalls.at(-1).preset, 'game')
+  assert.match(runTaskCalls.at(-1).system, /story-beat progress/)
+  const stateAfterProgress = await pluginApi.callHandler('plot-compass:state', { gameId: 'g-preset-cm' })
+  assert.equal(stateAfterProgress.plotCompass.shortTerm[0].beats[0].done, true)
+
+  // 4) 切换为指定预设 { path } 时，脑暴建议同样携带 { path }
+  await pluginApi.callHandler('plot-compass:set-preferences', {
+    gameId: 'g-preset-cm',
+    attachPreset: { path: 'presets/director.json' }
+  })
+  const sugCustom = await pluginApi.callHandler('plot-compass:suggest-brainstorm', { gameId: 'g-preset-cm', force: true })
+  assert.equal(sugCustom.status, 'done')
+  assert.deepEqual(runTaskCalls.at(-1).preset, { path: 'presets/director.json' })
+
+  mounted.dispose()
+})
+
 test('设置页 UI：附加预设支持关闭 / 跟随本局 / 指定预设切换与下拉选择', async () => {
   const { emptyPlotCompass } = await import('../tavern-plugin/packages/dsh-tavern-plot-compass/lib/plot-compass.js')
   const { JSDOM } = await import('jsdom')

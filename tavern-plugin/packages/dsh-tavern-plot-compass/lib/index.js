@@ -429,9 +429,16 @@ export function apply(ctx, options = {}) {
     })
   }
 
-  async function callModel({ gameId, selection, temperature = 0.1, maxTokens = 512, system, messages, signal }) {
+  async function callModel({ gameId, selection, preset, temperature = 0.1, maxTokens = 512, system, messages, signal }) {
     const rawGameId = str(gameId)
     const scopedSessionId = rawGameId ? `dsh-plot-compass:${rawGameId}` : `dsh-plot-compass:${randomUUID()}`
+    // 开启附加预设时优先走 tavern.runTask，确保与推演/脑暴/拆书一致经过宿主三段预设构建与宏解析。
+    if (preset !== undefined && typeof tavern.runTask === 'function') {
+      const userPrompt = (Array.isArray(messages) ? messages : []).map(m => str(m.content)).join('\n\n')
+      return str((await tavern.runTask({
+        gameId, system, prompt: userPrompt, selection, temperature, signal, preset
+      }))?.text).trim()
+    }
     if (runtimeLlm && typeof runtimeLlm.prepareCall === 'function') {
       const cfg = {
         provider: selection.provider,
@@ -462,7 +469,10 @@ export function apply(ctx, options = {}) {
     }
     if (typeof tavern.runTask === 'function') {
       const userPrompt = (Array.isArray(messages) ? messages : []).map(m => str(m.content)).join('\n\n')
-      return str((await tavern.runTask({ gameId, system, prompt: userPrompt, selection, temperature, signal }))?.text).trim()
+      return str((await tavern.runTask({
+        gameId, system, prompt: userPrompt, selection, temperature, signal,
+        ...(preset !== undefined ? { preset } : {})
+      }))?.text).trim()
     }
     throw new Error('没有可用的语言模型服务')
   }

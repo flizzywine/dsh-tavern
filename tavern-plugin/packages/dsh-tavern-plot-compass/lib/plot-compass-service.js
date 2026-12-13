@@ -1258,8 +1258,10 @@ export function createPlotCompassService({
           compass, worldbookEntries: ctxData.worldbookEntries, activatedWorldbookTitles: ctxData.activatedWorldbookTitles,
           focusedRoute: resolvedFocus, previousLabels: previousItems.map(item => item.label)
         })
+        const taskPreset = resolveTaskPreset(compass)
         const rawReply = await callModel({
-          gameId: id, selection: model, temperature: force ? 0.85 : 0.7, maxTokens: 1024,
+          gameId: id, selection: model, ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+          temperature: force ? 0.85 : 0.7, maxTokens: 1024,
           system: PLOT_COMPASS_SUGGESTIONS_SYSTEM, messages: [{ role: 'user', content: prompt }], signal: controller.signal
         })
         controller.signal.throwIfAborted()
@@ -1537,8 +1539,10 @@ export function createPlotCompassService({
     progressJobs.add(id)
     try {
       const messages = await contextReader.recentMessages(id, 6)
+      const taskPreset = resolveTaskPreset(compass)
       const rawReply = await callModel({
-        gameId: id, selection: model, temperature: 0.1, maxTokens: 512,
+        gameId: id, selection: model, ...(taskPreset !== undefined ? { preset: taskPreset } : {}),
+        temperature: 0.1, maxTokens: 512,
         system: PLOT_COMPASS_PROGRESS_SYSTEM,
         messages: [{ role: 'user', content: buildPlotCompassProgressPrompt(messages, pending, { fromTurn: checkedFloor + 1, compass }) }]
       })
