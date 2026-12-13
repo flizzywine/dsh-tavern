@@ -1,6 +1,7 @@
 import { matchesWorldBookKeywords } from './worldbook-activation.js'
 import { projectAgentMessageText } from './runtime-content-projection.js'
 import { extractMvuStoryText } from './mvu-background-settlement.js'
+import { isExcludedVariableRow } from './tavern-helper-context.js'
 
 const REGISTRATION_RULE = '登记时以上述硬字段为准：身份不写姓名（卡头已有），简介不复述身份、不写本名；态度仍只填本轮私心好恶的个人偏置。气血最大值照上面的落点逐字抄；有 `$道`、`$天资` 或 `兵甲` 各行就连它一并照抄，没有则不写该项。'
 const SHARED_RULE = '以下所有「NPC首登登记」条目共用这一条要求（硬字段取各自条目）：\n' + REGISTRATION_RULE
@@ -45,7 +46,7 @@ export function selectMvuNpcRegistrations(entries, { chat, target, projection, s
   const registeredTexts = new Set()
   if (target?.message && target.message.mvu?.variableRetry !== true) {
     const previous = Number.isInteger(target.messageId) ? chat.messages?.slice(0, target.messageId)
-      .findLast(message => message?.role === 'assistant' && !message.greeting) : undefined
+      .findLast(message => message?.role === 'assistant' && !message.greeting && !isExcludedVariableRow(message)) : undefined
     const story = extractMvuStoryText(projectAgentMessageText(target.message, projection), { allowEmpty: true })
     const previousStory = extractMvuStoryText(projectAgentMessageText(previous, projection), { allowEmpty: true })
     const context = story ? [story, previousStory].filter(Boolean) : []

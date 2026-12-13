@@ -5,6 +5,7 @@ import { isMvuUpdateEntry, isWorldBookTemplateEntry, projectWorldBookTemplates }
 import { withPluginWorldbookEntries } from './plugin-worldbook.js'
 import { inspectWorldBookDocument } from './worldbook-resource.js'
 import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js'
+import { isExcludedVariableRow } from './tavern-helper-context.js'
 import { mvuRuleTextKey, renderMvuNpcRegistrations, selectMvuNpcRegistrations } from './mvu-npc-registration.js'
 import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
@@ -163,7 +164,7 @@ function buildMvuUpdateScanText({ chat, target, projection }) {
   }
   if (Array.isArray(chat?.messages) && Number.isInteger(target?.messageId) && target.messageId > 0) {
     const userMessage = chat.messages.slice(0, target.messageId).findLast(
-      message => message?.role === 'user' && message.tavernHidden !== true && message.is_hidden !== true && message.hidden !== true
+      message => message?.role === 'user' && !isExcludedVariableRow(message)
     )
     if (userMessage) {
       const userText = projectAgentMessageText(userMessage, projection)
