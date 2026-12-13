@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { createWorldBookUidAllocator } from './worldbook-resource.js'
 
 function str(value) {
   return typeof value === 'string' ? value : (value === undefined || value === null ? '' : String(value))
@@ -159,13 +160,14 @@ export function replaceTavernHelperWorldbookOperations(view, requested) {
   const byUid = new Map(source.map(entry => [String(entry.uid), entry]))
   if (byUid.size !== source.length) throw new Error('世界书条目编号重复')
   const seen = new Set()
-  const used = new Set(source.map(entry => Number(entry.uid)))
-  for (const entry of requested) if (entry && entry.uid !== undefined) used.add(Number(entry.uid))
-  let nextUid = Math.max(-1, ...Array.from(used).filter(Number.isSafeInteger)) + 1
+  const allocateUid = createWorldBookUidAllocator([
+    ...source.map(entry => entry.uid),
+    ...requested.map(entry => entry && typeof entry === 'object' ? entry.uid : undefined)
+  ])
   const operations = []
   for (const value of requested) {
     if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('世界书条目必须是对象')
-    const uid = value.uid === undefined ? nextUid++ : value.uid
+    const uid = value.uid === undefined ? allocateUid() : value.uid
     const before = byUid.get(String(uid))
     // An existing entry keeps whatever id its card gave it (some cards use UUID strings,
     // as SillyTavern allows); it is written back by position, so the uid only pairs

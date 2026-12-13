@@ -96,20 +96,38 @@ function pinEmbeddedEntryUids(entries) {
   }
 }
 
+/** Allocate non-negative safe-integer UIDs without colliding with reserved ones, wrapping past MAX_SAFE_INTEGER to free low IDs. */
+export function createWorldBookUidAllocator(used = []) {
+  const reserved = new Set()
+  let next = 0
+  for (const value of used) {
+    const uid = explicitEntryId(value)
+    if (uid === null) continue
+    reserved.add(uid)
+    if (uid >= next) next = uid + 1
+  }
+  return function allocate(requested) {
+    if (requested === undefined) {
+      while (!Number.isSafeInteger(next) || reserved.has(next)) {
+        next = Number.isSafeInteger(next) ? next + 1 : 0
+      }
+      const id = next
+      reserved.add(id)
+      next = id + 1
+      return id
+    }
+    if (typeof requested !== 'number' || !Number.isSafeInteger(requested) || requested < 0 || reserved.has(requested)) {
+      throw new Error('世界书条目编号无效或重复')
+    }
+    reserved.add(requested)
+    if (requested >= next) next = requested + 1
+    return requested
+  }
+}
+
 // Reserve the same fallback UIDs that readers see, without rewriting legacy card IDs.
 function embeddedUidAllocator(entries) {
-  const reserved = new Set(resolveEmbeddedEntryUids(entries))
-  let next = 0
-  for (const uid of reserved) next = Math.max(next, uid + 1)
-  return function allocate(requested) {
-    if (!Number.isSafeInteger(next)) next = 0
-    while (reserved.has(next)) next++
-    const id = requested === undefined ? next : requested
-    if (!Number.isSafeInteger(id) || id < 0 || reserved.has(id)) throw new Error('世界书条目编号无效或重复')
-    reserved.add(id)
-    next = Math.max(next, id + 1)
-    return id
-  }
+  return createWorldBookUidAllocator(resolveEmbeddedEntryUids(entries))
 }
 
 function booleanOrNull(value) {
@@ -441,10 +459,6 @@ export function exportCharacterBook(document, options = {}) {
   return exported
 }
 
-function nextId(entries, field) {
-  return entries.reduce(function (maximum, entry) { return Math.max(maximum, numberOr(entry && entry[field], -1)) }, -1) + 1
-}
-
 // Field vocabulary accepted by entry patches; anything else would be dropped silently.
 export const WORLD_BOOK_PATCH_FIELDS = Object.freeze(['comment', 'content', 'enabled', 'primaryKeys', 'secondaryKeys', 'constant', 'channel', 'selective', 'order', 'caseSensitive', 'displayIndex', 'selectiveLogic', 'vectorized', 'position', 'depth', 'role', 'probabilityEnabled', 'probability', 'groupOverride', 'groupWeight', 'useGroupScoring', 'scanDepth', 'matchWholeWords', 'excludeRecursion', 'preventRecursion', 'group', 'delayUntilRecursion', 'sticky', 'cooldown', 'delay', 'helperExtra'])
 
@@ -563,8 +577,7 @@ export function updateWorldBookDocument(document, request = {}) {
     if (identified.format === 'sillytavern-worldbook') {
       if (op === 'add') {
         const values = Object.values(book.entries).filter(object)
-        const uid = operation.uid === undefined ? nextId(values, 'uid') : operation.uid
-        if (!Number.isSafeInteger(uid) || uid < 0 || Object.hasOwn(book.entries, String(uid)) || values.some(entry => Number(entry.uid) === uid)) throw new Error('世界书条目编号无效或重复')
+        const uid = createWorldBookUidAllocator([...Object.keys(book.entries), ...values.map(entry => entry.uid)])(operation.uid)
         const entry = assignKnownPatch({ uid, key: [], keysecondary: [], comment: '', content: '', disable: false, constant: false, selective: true, order: 100, position: 0, extensions: {} }, object(operation.entry) || {}, identified.format, bookChannel)
         book.entries[String(uid)] = entry
         continue

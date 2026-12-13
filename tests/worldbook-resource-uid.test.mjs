@@ -131,6 +131,55 @@ test('embedded additions find free UIDs when the largest safe ID is already take
   assert.deepEqual(added.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
 })
 
+test('Tavern Helper and standalone additions wrap past MAX_SAFE_INTEGER to free UIDs without collision', () => {
+  const embedded = { entries: [{ id: Number.MAX_SAFE_INTEGER }, {}, { id: 2 }] }
+  const helperEmbedded = patchBook(embedded, { upserts: [{ name: '新增甲' }, { name: '新增乙' }] })
+  assert.deepEqual(helperEmbedded.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 1, 2, 0, 3])
+
+  const sparse = { entries: [{ id: Number.MAX_SAFE_INTEGER }, { id: 2 }] }
+  const helperWithExplicitZero = patchBook(sparse, { upserts: [{ uid: 0, name: '零' }, { name: '自动' }] })
+  assert.deepEqual(helperWithExplicitZero.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, 2, 0, 1])
+
+  const standalone = {
+    entries: {
+      [String(Number.MAX_SAFE_INTEGER)]: { uid: Number.MAX_SAFE_INTEGER, comment: '极限', key: [], content: '' },
+      '1': { uid: 1, comment: '一', key: [], content: '' },
+      '2': { uid: 2, comment: '二', key: [], content: '' },
+    },
+  }
+  const directStandalone = updateWorldBookDocument(standalone, { operations: [
+    { op: 'add', entry: { comment: '直接甲' } },
+    { op: 'add', entry: { comment: '直接乙' } },
+  ] })
+  assert.deepEqual(directStandalone.view.entries.map(entry => [entry.sourceUid, entry.comment]), [
+    [0, '直接甲'],
+    [1, '一'],
+    [2, '二'],
+    [3, '直接乙'],
+    [Number.MAX_SAFE_INTEGER, '极限'],
+  ])
+
+  const helperStandalone = patchBook(standalone, { upserts: [{ name: '脚本甲' }, { name: '脚本乙' }] })
+  assert.deepEqual(helperStandalone.view.entries.map(entry => [entry.sourceUid, entry.comment]), [
+    [0, '脚本甲'],
+    [1, '一'],
+    [2, '二'],
+    [3, '脚本乙'],
+    [Number.MAX_SAFE_INTEGER, '极限'],
+  ])
+
+  const nearMax = { entries: [{ id: Number.MAX_SAFE_INTEGER }] }
+  const wrappedDirect = updateWorldBookDocument(nearMax, {
+    operations: [{ op: 'add', uid: Number.MAX_SAFE_INTEGER - 1 }, { op: 'add' }],
+  })
+  assert.deepEqual(wrappedDirect.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 0])
+
+  const wrappedHelper = patchBook(nearMax, {
+    upserts: [{ uid: Number.MAX_SAFE_INTEGER - 1, name: '次大' }, { name: '回绕' }],
+  })
+  assert.deepEqual(wrappedHelper.view.entries.map(entry => entry.sourceUid), [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER - 1, 0])
+})
+
 test('explicit duplicate ids keep the first entry id and reassign later duplicates without conflict', () => {
   const doc = {
     character_book: {
