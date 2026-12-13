@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
+import vm from 'node:vm'
 
 import {
   formatForegroundDebugDirective,
@@ -397,4 +399,117 @@ test('/force keeps fixed system prefix byte-identical to normal and /debug turns
   const lastForceMsg = forceReq.messages.at(-1)
   assert.equal(lastForceMsg.role, 'user')
   assert.equal(lastForceMsg.content[0].text, formatForegroundDebugDirective('跳到第4天并进入阶段3', { forceBypass: true }))
+})
+
+test('/debug 和 /force 通过 inputTriggers 注册为纯文本斜杠补全，不拦截正常提交并补全尾随空格', async () => {
+  const [featureSource, mainSource, zhRaw, enRaw] = await Promise.all([
+    readFile(new URL('../tavern-plugin/src/client/features/debug-prefix-commands.js', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/src/client/main.js', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/locales/zh.json', import.meta.url), 'utf8'),
+    readFile(new URL('../tavern-plugin/locales/en.json', import.meta.url), 'utf8')
+  ])
+  const zh = JSON.parse(zhRaw)
+  const en = JSON.parse(enRaw)
+
+  // Verify main.js wires inputTriggers + debugPrefixCommandsFeature
+  assert.match(mainSource, /\/\/ @include features\/debug-prefix-commands\.js/)
+  assert.match(mainSource, /const inject = \[[^\]]*"inputTriggers"/)
+  assert.match(mainSource, /debugPrefixCommandsFeature\.register\(\{\s*ctx:\s*ctx\s*\}\)/)
+
+  let activeLocale = zh
+  const context = vm.createContext({
+    __dshTavernT: key => activeLocale[key]
+  })
+  vm.runInContext(featureSource, context)
+  const feature = context.createTavernDebugPrefixCommandsFeatureModule()
+
+  let registeredSource = null
+  let disposed = false
+  const ctx = {
+    sessions: {
+      subagentAddress: id => (id === 'sub-1' ? { parentId: 's1' } : undefined)
+    },
+    get(name) {
+      if (name === 'inputTriggers') {
+        return {
+          registerSource(src) {
+            registeredSource = src
+            return () => { disposed = true }
+          }
+        }
+      }
+      if (name === 'sessions') return this.sessions
+      return undefined
+    },
+    effect(fn) { return fn() }
+  }
+
+  feature.register({ ctx })
+  assert.ok(registeredSource, 'should register inputTriggers source')
+  assert.equal(registeredSource.trigger, '/')
+  assert.equal(registeredSource.name, 'tavernDebug')
+  assert.equal(registeredSource.showGroupTitle, false)
+
+  // Crucial pass-through invariant: must NOT define matchEnter / matchSpace / matchClaim
+  // so DSH host command routing never swallows `/debug ...` or `/force ...`
+  assert.equal(registeredSource.matchEnter, undefined)
+  assert.equal(registeredSource.matchSpace, undefined)
+  assert.equal(registeredSource.matchClaim, undefined)
+
+  // Empty query ("/") lists both debug and force with zh descriptions
+  const allZh = await registeredSource.candidates({ sessionId: 's1' }, { query: '', position: 'leading' })
+  assert.deepEqual([...allZh.map(item => item.name)], ['debug', 'force'])
+  assert.equal(allZh[0].section, zh['debugPrefixCommands.e10d5656'])
+  assert.equal(allZh[0].description, zh['debugPrefixCommands.42cea7e3'])
+  assert.equal(allZh[1].description, zh['debugPrefixCommands.4ce5b4c9'])
+
+  // English locale switch reflects en.json immediately
+  activeLocale = en
+  const allEn = await registeredSource.candidates({ sessionId: 's1' }, { query: '', position: 'leading' })
+  assert.equal(allEn[0].section, en['debugPrefixCommands.e10d5656'])
+  assert.equal(allEn[0].description, en['debugPrefixCommands.42cea7e3'])
+  assert.equal(allEn[1].description, en['debugPrefixCommands.4ce5b4c9'])
+
+  // Query filtering: /d, /de, /f, /fo (and case-insensitive)
+  for (const q of ['d', 'de', 'deb', 'debug', 'DE']) {
+    const res = await registeredSource.candidates({ sessionId: 's1' }, { query: q, position: 'leading' })
+    assert.deepEqual([...res.map(item => item.name)], ['debug'], `query "${q}" should match debug`)
+  }
+  for (const q of ['f', 'fo', 'for', 'force', 'FO']) {
+    const res = await registeredSource.candidates({ sessionId: 's1' }, { query: q, position: 'leading' })
+    assert.deepEqual([...res.map(item => item.name)], ['force'], `query "${q}" should match force`)
+  }
+  assert.equal((await registeredSource.candidates({ sessionId: 's1' }, { query: 'ejs', position: 'leading' })).length, 0)
+
+  // Non-leading position, missing session, subagent session, and aborted signal return empty
+  assert.equal((await registeredSource.candidates({ sessionId: 's1' }, { query: 'd', position: 'inline' })).length, 0)
+  assert.equal((await registeredSource.candidates({}, { query: 'd', position: 'leading' })).length, 0)
+  assert.equal((await registeredSource.candidates({ sessionId: 'sub-1' }, { query: 'd', position: 'leading' })).length, 0)
+  const abortController = new AbortController()
+  abortController.abort()
+  assert.equal((await registeredSource.candidates({ sessionId: 's1' }, { query: 'd', position: 'leading', signal: abortController.signal })).length, 0)
+
+  // Picking inserts literal `/debug ` or `/force ` with trailing space, which feeds straight into parseDebugPrefix
+  const debugPick = registeredSource.onPick({ candidate: { name: 'debug' } })
+  const forcePick = registeredSource.onPick({ candidate: { name: 'force' } })
+  assert.deepEqual({ ...debugPick }, { text: '/debug ' })
+  assert.deepEqual({ ...forcePick }, { text: '/force ' })
+  assert.equal(registeredSource.onPick({ candidate: { name: 'unknown' } }), undefined)
+
+  const parsedDebug = parseDebugPrefix(debugPick.text + '推进3天，好感+50')
+  assert.equal(parsedDebug.active, true)
+  assert.equal(parsedDebug.mode, 'debug')
+  assert.equal(parsedDebug.forceBypass, false)
+  assert.equal(parsedDebug.instruction, '推进3天，好感+50')
+
+  const parsedForce = parseDebugPrefix(forcePick.text + '跳到第4天，进入阶段3')
+  assert.equal(parsedForce.active, true)
+  assert.equal(parsedForce.mode, 'force')
+  assert.equal(parsedForce.forceBypass, true)
+  assert.equal(parsedForce.instruction, '跳到第4天，进入阶段3')
+
+  // Lexicon exposes debug & force for normal sessions only
+  assert.deepEqual([...registeredSource.lexicon({ sessionId: 's1' })], ['debug', 'force'])
+  assert.equal(registeredSource.lexicon({ sessionId: 'sub-1' }), undefined)
+  assert.equal(disposed, false)
 })
