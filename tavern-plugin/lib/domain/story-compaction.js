@@ -2,6 +2,7 @@ import { promptSection } from './prompt-section.js'
 import { sessionEvents, sessionSurfaceEvents } from './session-events.js'
 import { isPluginSource, isProducerSource } from './message-source.js'
 import { isCompactionCheckpointMessage } from './compaction-checkpoint.js'
+import { estimateCjkText } from './cjk-compaction.js'
 
 export function usesStoryCompaction(chat) {
   return chat !== null && typeof chat === 'object' && (chat.mode === 'story' || chat.mode === 'script')
@@ -115,7 +116,7 @@ const lineOf = unit => {
 }
 
 /** The story's token estimate; any other budget measured against story text uses this one. */
-export const estimateStoryTokens = text => Math.ceil(text.length / 4)
+export const estimateStoryTokens = text => estimateCjkText(text)
 
 /** How many of the newest rounds fit both the round quota and the token budget. */
 function retentionPlan(history, rounds, { budget = Infinity, estimate = estimateStoryTokens } = {}) {

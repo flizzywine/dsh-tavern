@@ -4,6 +4,7 @@ import { readCompactionPressure, requirePressureNumber } from './compaction-pres
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff00-\uffef]/u
 
 export function estimateCjkText(text = '') {
+  if (typeof text !== 'string' || text.length === 0) return 0
   let units = 0
   for (const char of text) units += CJK.test(char) ? 4 : char.length
   return Math.ceil(units / 4)

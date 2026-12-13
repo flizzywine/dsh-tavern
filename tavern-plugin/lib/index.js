@@ -3318,7 +3318,11 @@ export async function apply(ctx, config) {
       // DSH_TAVERN_STORY_VOLUME_BUDGET (tokens) overrides it, to test the merge on a large-window model.
       volumeBudget: Number(process.env.DSH_TAVERN_STORY_VOLUME_BUDGET) > 0 ? Number(process.env.DSH_TAVERN_STORY_VOLUME_BUDGET)
         : Number.isFinite(window) && window > 0 ? Math.floor(window * STORY_VOLUMES_WINDOW_SHARE) : 30000,
-      estimate: text => meter?.estimateMessage ? meter.estimateMessage({ role: 'user', content: [{ type: 'text', text }] }) : Math.ceil(text.length / 4)
+      estimate: text => {
+        const story = estimateStoryTokens(text)
+        const native = meter?.estimateMessage ? Number(meter.estimateMessage({ role: 'user', content: [{ type: 'text', text }] })) || 0 : 0
+        return Math.max(native, story)
+      }
     }
   }
   const pendingCompactionMessages = new WeakMap()
