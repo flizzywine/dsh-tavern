@@ -1661,7 +1661,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           promptDefaultSections: STRUCTURED_PROMPT_SECTIONS, promptDefaultEditable: true, promptWorkbench: true, promptWorkbenchDraw: true,
           storyImageBackgroundAvailable: deps.bridge?.backgroundTaskAvailable === true,
           storyImageBackgroundOnReply: deps.tavern?.capabilities?.settlementTasksOnReply === 1,
-          promptSystem: config.promptSystem || 'workbench', randomPromptTemplates: config.randomPromptTemplates === true, randomTemplateIds: config.randomTemplateIds || [],
+          promptSystem: config.promptSystem || 'workbench',
           promptDefaultTemplate: DEFAULT_MODULAR_TEMPLATE, storyAgentTemplateId: STORY_AGENT_PROMPT_PRESET.id,
           promptRevision: promptRevision(config), promptCatalogEpoch: String(config.promptCatalogEpoch || ''),
           promptModuleTypes: listTemplateModules(), promptEntryLimit: PROMPT_ENTRY_LIMIT, promptPresetLimit: MAX_PROMPT_PRESETS,
@@ -1870,7 +1870,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
             if (!channel || !supportsImageReferences(channel)) throw new Error('所选渠道不可用或不支持图生图')
             editConfig = { ...editConfig, imageBackend: channel.provider, activeImageChannel: channel.id }
           } else if (!explicitTarget && !usesWorldbook(config)) {
-            const selected = selectGenerationConfig(config, usable(), { templateId: input.templateId, purpose: 'edit', random: false })
+            const selected = selectGenerationConfig(config, usable(), { templateId: input.templateId, purpose: 'edit' })
             editConfig = selected.config; workflow = selected.workflow
           }
           if (!input.channelId && !workflow && (editConfig.imageBackend === 'comfyui' || input.workflowId)) {
@@ -2113,7 +2113,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
       const templates = [...new Map([...generationTemplates(config), ...generationTemplates(config, 'edit')].map(item => [item.id, item])).values()]
       return templates.map(template => {
         try {
-          const selected = selectGenerationConfig(config, usable(), { templateId: template.id, purpose: template.structure.purpose === 'edit' ? 'edit' : 'generate', random: false })
+          const selected = selectGenerationConfig(config, usable(), { templateId: template.id, purpose: template.structure.purpose === 'edit' ? 'edit' : 'generate' })
           const workflow = selected.workflow || usable().find(item => item.id === selected.config.defaultWorkflow) || usable()[0]
           const maxReferences = selected.config.imageBackend === 'comfyui'
             ? template.structure.targets?.length ? inputCapacity(workflow) : Math.max(0, ...usable().map(inputCapacity))
@@ -2153,7 +2153,7 @@ function createRuntime(ctx, overrides, logger, deps, settings) {
           { structured: resolvePromptMode(promptConfig, backend) === 'structured' })
       },
       currentConfig: () => config,
-      imageReady: () => config.imageEnabled && Boolean(autoImageRoute({ probe: true })),
+      imageReady: () => config.imageEnabled && Boolean(autoImageRoute()),
       currentDefinitions: () => definitions,
       // What a picture reads: the records with the pictures the host lends linked people (never saved).
       pictureDefinitions: () => lendFigurePictures(definitions),

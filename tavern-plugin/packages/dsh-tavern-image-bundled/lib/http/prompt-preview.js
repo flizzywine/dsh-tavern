@@ -40,13 +40,7 @@ export function createPromptPreview({
         Object.assign(draft, { promptPresets: template ? [template] : [], activePromptPreset: template?.id ?? '', promptDefault: null })
       }
       if (input.storyTarget === true && input.template === undefined) {
-        // 首页试用的规划、预览和提交共享同一次随机抽取。
-        const roll = input.templateRoll
-        const selected = selectGenerationConfig(draft, usable(), {
-          keepTarget: Boolean(target),
-          random: draft.randomPromptTemplates === true && Number.isFinite(roll) && roll >= 0 && roll < 1,
-          randomValue: () => roll,
-        })
+        const selected = selectGenerationConfig(draft, usable(), { keepTarget: Boolean(target) })
         Object.assign(draft, selected.config)
         workflow = selected.workflow || workflow
       }

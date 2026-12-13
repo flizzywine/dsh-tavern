@@ -38,9 +38,7 @@
 .dti-workbench-file:focus-within { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
 .dti-workbench .dti-entry-library { padding-inline: 0; }
 .dti-workbench .dti-entry-library > button { justify-self: start; }
-.dti-workbench .dti-structure-targets, .dti-workbench .dti-prompt-tryout { padding-top: 0; border: 0; }
-.dti-workbench .dti-prompt-tryout { border-radius: 0; background: transparent; }
-.dti-workbench .dti-tryout-header { padding-inline: 0; }
+.dti-workbench .dti-structure-targets { padding-top: 0; border: 0; }
 @container dti-settings (max-width: 460px) {
   .dti-workbench-toolbar { grid-template-columns: minmax(0, 1fr); }
   .dti-workbench .dti-inline-block-title label { flex-basis: 120px; }
@@ -83,7 +81,14 @@
       }
     }
 
-    function PromptWorkspace({ config, workflows = [], definitions, save, booksState, editingTemplate, select: selectTemplate, renderResource, visible }) {
+    function promptTargets(config, workflows) {
+      return [
+        ...(config.imageChannels || []).map(channel => ({ kind: 'channel', id: channel.id, label: channel.name || channel.id })),
+        ...workflows.filter(workflow => !workflow.error && workflow.enabled !== false).map(workflow => ({ kind: 'workflow', id: workflow.id, label: workflow.label || workflow.id })),
+      ]
+    }
+
+    function PromptWorkspace({ config, workflows = [], definitions, save, booksState, editingTemplate, select: selectTemplate, renderResource, onTry }) {
       const currentBook = config.promptSystem !== 'workbench' ? currentWorldbookTemplate(config, booksState) : null
       const [bookTemplate, selectBookTemplate] = React.useState(null)
       React.useEffect(() => selectBookTemplate(null), [config.promptSystem, config.worldbookBookId])
@@ -135,7 +140,6 @@
         const generationRules = typeof structure.generationRules === 'string' ? structure.generationRules.slice(0, 4000) : ''
         return exposePromptGeneration({ ...rest, structure: { format: structure.format, purpose: structure.purpose || 'both', blocks, ...(structure.scenarios ? { scenarios: JSON.parse(JSON.stringify(structure.scenarios)) } : {}), ...(Array.isArray(structure.inputs) ? { inputs: JSON.parse(JSON.stringify(structure.inputs)) } : {}), targets, ...(generationRules ? { generationRules } : {}) } })
       }
-      const [tryoutOpen, setTryoutOpen] = React.useState(false)
       const [editOpen, setEditOpen] = React.useState(!currentBook && editingTemplate != null)
       const templateEditorId = React.useId()
       const initialDraft = React.useMemo(() => ({
@@ -194,11 +198,7 @@
       const requestedFormat = profile?.structure?.format || config.promptMode || 'auto'
       const format = requestedFormat === 'auto' ? config.promptEffectiveFormat || 'natural' : requestedFormat
       const structure = profile?.structure || { format: requestedFormat, blocks: profile && fallback ? defaultBlocks : [], targets: [] }
-      const referencesBook = structure.blocks.some(block => block.kind === 'output' && block.enabled !== false && typeof block.worldbookBookId === 'string')
-      const options = [
-        ...(config.imageChannels || []).map(channel => ({ kind: 'channel', id: channel.id, label: channel.name || channel.id })),
-        ...workflows.filter(workflow => !workflow.error && workflow.enabled !== false).map(workflow => ({ kind: 'workflow', id: workflow.id, label: workflow.label || workflow.id })),
-      ]
+      const options = promptTargets(config, workflows)
       const updateDraft = next => {
         setDraft(next)
         setMessage((globalThis.__dshTavernT?.("common.b035e280") ?? "有未保存的修改"))
@@ -260,7 +260,7 @@
             ...(!currentBook || (useForStory && !activePromptPreset) || nextDefault && JSON.stringify(nextDefault) !== JSON.stringify(initialDraft.defaultTemplate)
               ? { promptDefault: nextDefault || fallback } : {}),
             ...(workspace.revision ? { promptRevision: workspace.revision } : {}),
-            ...(useForStory ? { promptSystem: 'workbench', activePromptPreset, randomPromptTemplates: false } : {}) })
+            ...(useForStory ? { promptSystem: 'workbench', activePromptPreset } : {}) })
           if (!result) { setMessage((globalThis.__dshTavernT?.("imagePromptWorkspace.567607ef") ?? "保存失败，草稿已保留")); return false }
           const updated = result.state?.config || {}
           workspace.reset({ presets: (updated.promptPresets || next).map(exposePromptGeneration),
@@ -286,8 +286,7 @@
           const remainingSaved = saved.filter(item => item.id !== id)
           const nextActive = activeId === id ? '' : activeId
           const result = await save({ promptPresets: remainingSaved, activePromptPreset: nextActive,
-            ...(config.promptRevision ? { promptRevision: config.promptRevision } : {}),
-            randomTemplateIds: (config.randomTemplateIds || []).filter(value => value !== id) })
+            ...(config.promptRevision ? { promptRevision: config.promptRevision } : {}) })
           if (!result) { setDeleteNote((globalThis.__dshTavernT?.("imagePromptWorkspace.deleteFailed") ?? "预设删除失败，请重试")); return }
           const updated = result.state?.config || {}
           const baseline = { presets: (updated.promptPresets || remainingSaved).map(exposePromptGeneration),
@@ -331,12 +330,8 @@
       const purpose = structure.purpose || 'both'
       const purposeLabel = { both: (globalThis.__dshTavernT?.("imagePromptWorkspace.f25de541") ?? "生成与改图"), generate: (globalThis.__dshTavernT?.("imagePromptWorkspace.55e7017a") ?? "生成图片"), edit: (globalThis.__dshTavernT?.("imagePromptWorkspace.00097eec") ?? "编辑已有图片") }[purpose]
       const targets = structure.targets || []
-      const randomPresets = [
-        ...(config.promptDefault?.structure ? [{ id: '__default__', name: defaultName || defaultLabel }] : []),
-        ...saved.filter(item => item.enabled !== false && item.structure && item.structure.purpose !== 'edit'),
-      ]
       const canUseForStory = profile && profile !== currentBook && profile.enabled !== false && purpose !== 'edit'
-        && (currentBook || selected !== activeId || config.randomPromptTemplates === true)
+        && (currentBook || selected !== activeId)
       return h('section', { className: 'dti-workbench', 'aria-label': (globalThis.__dshTavernT?.("common.27b7e936") ?? "生图工作台") },
         h('style', null, PROMPT_WORKSPACE_CSS),
         !structureSupported ? h('p', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4426c42e") ?? "请重启 DSH NEXT 载入结构编辑器。")) : null,
@@ -347,6 +342,8 @@
               h('option', { value: '' }, defaultName || defaultLabel),
               [...templates, ...draft].map(item => h('option', { key: item.id, value: item.id }, item.project ? item.project + ' / ' + item.name : item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"))))),
             h('div', { className: 'dti-workbench-actions' },
+              profile && purpose !== 'edit' ? h('button', { type: 'button', className: 'dti-secondary',
+                onClick: () => onTry(profile) }, (globalThis.__dshTavernT?.("imageSettings.trialPreset") ?? "试写预设")) : null,
               canUseForStory ? h('button', { type: 'button', className: 'dti-primary', disabled: workspace.conflict,
                 onClick: () => persist(draft, selected, true) },
                 (globalThis.__dshTavernT?.("imagePromptWorkspace.useForStory") ?? "用于正文配图")) : null,
@@ -378,10 +375,6 @@
                 setMessage('')
               }
             } }, (globalThis.__dshTavernT?.("imagePromptWorkspace.discardDraft") ?? "放弃预设草稿"))) : null),
-          h('section', { className: 'dti-content-card dti-setting-sections' },
-            h('details', { className: 'dti-setting-section', onToggle: event => setTryoutOpen(event.currentTarget.open) },
-              settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台")),
-              h('div', { className: 'dti-setting-body' }, h(PromptTryout, { open: visible && tryoutOpen, config, options, definitions, profile, format, bookRevision: referencesBook ? booksState.update.revision : 0 })))),
           h('div', { id: templateEditorId, hidden: !editOpen, className: 'dti-workbench-editor' },
             editOpen ? h(React.Fragment, null,
               editable ? h('div', { style: S.row, className: 'dti-template-filters' },
@@ -404,17 +397,6 @@
                     : h('p', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.copyForTargets") ?? "复制此预设后可编辑渠道。")))))
             ) : null),
           h('section', { className: 'dti-content-card dti-setting-sections' },
-          !currentBook && config.randomPromptTemplates ? h('details', { className: 'dti-setting-section' },
-            settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.randomPool") ?? "参与随机的预设")),
-            h('div', { className: 'dti-setting-body' }, randomPresets.map(item => h('label', { key: item.id, style: S.row },
-              h('input', { type: 'checkbox', checked: !config.randomTemplateIds?.length || config.randomTemplateIds.includes(item.id), onChange: event => {
-                const checked = event.target.checked
-                save(current => {
-                  const ids = current.randomTemplateIds?.length ? current.randomTemplateIds : randomPresets.map(preset => preset.id)
-                  const next = checked ? [...new Set([...ids, item.id])] : ids.filter(id => id !== item.id)
-                  return next.length ? { randomTemplateIds: next } : null
-                })
-              } }), item.name || (globalThis.__dshTavernT?.("common.35563060") ?? "未命名"))))) : null,
           h('details', { className: 'dti-setting-section', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.library") ?? "预设库") },
             settingSummary((globalThis.__dshTavernT?.("imagePromptWorkspace.manage") ?? "管理预设"), (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.e42ffc81", { p0: saved.length }) : (saved.length + ' 套已保存'))),
             h('div', { className: 'dti-setting-body' },
@@ -455,7 +437,19 @@
       return Array.from(crypto.getRandomValues(new Uint8Array(16)), value => value.toString(16).padStart(2, '0')).join('')
     }
 
-    function PromptTryout({ open, config, options, definitions, profile, format, bookRevision }) {
+    const isStoryTemplate = item => item?.enabled !== false && item?.structure?.blocks?.length && item.structure.purpose !== 'edit'
+
+    function defaultStoryPresetId(config) {
+      // Older workbenches can have no default. Match selectGenerationConfig's first saved fallback.
+      return isStoryTemplate(config.promptDefault) ? '' : config.promptPresets?.find(isStoryTemplate)?.id || ''
+    }
+
+    function PromptTryout({ open, config, options, definitions, draft, bookRevision, storyImageTarget, waitForSettings, setTab, onComplete }) {
+      const active = config.activePromptPreset || defaultStoryPresetId(config)
+      const livePreset = active ? [...(config.promptPresets || []), ...(config.promptPresetLibrary || [])].find(item => item.id === active) : config.promptDefault
+      const profile = draft || (config.promptSystem === 'workbench' ? livePreset : null)
+      const format = profile?.structure?.format || config.promptEffectiveFormat
+      const [more, setMore] = React.useState(false)
       const [inputs, setInputs] = React.useState({})
       const [useSubject, setUseSubject] = React.useState(false)
       const [subject, setSubject] = React.useState({})
@@ -478,54 +472,81 @@
       const [draw, setDraw] = React.useState(null)
       const [refresh, setRefresh] = React.useState(0)
       const submitting = React.useRef(false)
-      const preferred = profile?.structure?.targets?.find(item => options.some(option => option.kind === item.kind && option.id === item.id))
-      const target = options.find(item => item.kind + ':' + item.id === targetKey) || (preferred && options.find(item => item.kind === preferred.kind && item.id === preferred.id))
-        || options.find(item => item.kind === (config.imageBackend === 'comfyui' ? 'workflow' : 'channel') && item.id === (config.imageBackend === 'comfyui' ? config.defaultWorkflow : config.activeImageChannel))
-      const sourceKey = JSON.stringify([scene, target, generationMode, usage, profile, bookRevision, inputs, useSubject, subject, reference, styleId, config.plannerStrategy, config.storyImageAgentEnabled])
-      const adopted = scenePlan?.sourceKey === sourceKey && scenePlan.config === config && scenePlan.definitions === definitions ? scenePlan : null
+      const targets = profile?.structure?.targets || []
+      const preferred = targets.find(item => item.kind === storyImageTarget?.kind && item.id === storyImageTarget?.id)
+        || targets.find(item => options.some(option => option.kind === item.kind && option.id === item.id))
+      const override = options.find(item => item.kind + ':' + item.id === targetKey)
+      const storyTarget = config.storyImageTargetOverride ? storyImageTarget : undefined
+      const target = override || (draft ? preferred || storyImageTarget : storyTarget)
+      const currentTarget = target || preferred || storyImageTarget
+      const channel = options.find(item => item.kind === currentTarget?.kind && item.id === currentTarget.id)
+      const style = styles.find(item => item.id === (styleId || config.activePreset))
+      const context = [draft?.name, styleId && style?.name, channel?.label].filter(Boolean).join(' · ')
+      // An unrelated job finishing can refresh the entire settings panel.
+      const revisionFor = settings => JSON.stringify([settings, definitions, bookRevision])
+      const revision = React.useMemo(() => revisionFor(config), [config, definitions, bookRevision])
+      const sourceKey = JSON.stringify([scene, target, generationMode, usage, draft, inputs, useSubject, subject, reference, styleId, lastSessionId])
+      const matches = item => item?.sourceKey === sourceKey && item.revision === revision
+      const adopted = matches(scenePlan) ? scenePlan : null
+      const currentPlan = matches(plan) ? plan : null
+      const enabled = config.imageEnabled && config.promptWorkbench && options.length > 0
+      const canPlan = enabled && scene.trim() && !planning && !uploading && !draw?.busy
       function previewRequest(candidate = null) {
         const selectedStyle = styleId || candidate?.styleId
         return {
           text: candidate?.prompts || scene, target,
           generationMode: reference ? 'reference' : generationMode || config.generationMode || 'text',
           ...(reference ? { sourceImage: reference } : {}), ...(selectedStyle ? { tryoutStyle: selectedStyle } : {}),
-          template: profile ?? null, usage, compare, inputs, ...(useSubject ? { subjects: [subject] } : {}),
+          ...(draft ? { template: draft } : { storyTarget: true }), usage: usage || 'story', compare, inputs,
+          ...(useSubject ? { subjects: [subject] } : {}),
           ...(candidate ? plannedPromptFields(candidate) : {}),
         }
       }
-      const payload = open && config.promptWorkbench && scene.trim() ? JSON.stringify(previewRequest(adopted)) : ''
+      // Drafts can preview local module edits immediately. Story text goes through the planner first.
+      const payload = enabled && !planning && scene.trim() && (adopted || draft) ? JSON.stringify(previewRequest(adopted)) : ''
+      const ready = payload && preview?.payload === payload && preview.revision === revision && preview.refresh === refresh ? preview : null
       React.useEffect(() => {
-        if (!payload) return
+        if (!open || !payload || ready) return
         const controller = new AbortController()
         const timer = setTimeout(async () => {
           try {
             const data = await jsonFetch(BASE + '/prompt-preview', { method: 'POST', headers: { 'content-type': 'application/json' },
               body: payload, signal: controller.signal })
-            if (!controller.signal.aborted) setPreview({ payload, config, definitions, bookRevision, compare, ...data })
+            if (!controller.signal.aborted) setPreview({ payload, revision, refresh, ...data })
           } catch (error) {
-            if (!controller.signal.aborted) setPreview({ payload, config, definitions, bookRevision, error: String(error?.message ?? error) })
+            if (!controller.signal.aborted) setPreview({ payload, revision, refresh, error: String(error?.message ?? error) })
           }
-        }, 320)
+        }, adopted ? 0 : 320)
         return () => { clearTimeout(timer); controller.abort() }
-      }, [payload, config, definitions, bookRevision, compare, refresh])
+      }, [open, payload, revision, refresh, adopted, ready])
       async function tryPlan(forceFresh = false) {
-        if (!payload || uploading || planRequest.current || submitting.current) return
-        const input = { ...previewRequest(), sessionId: String(lastSessionId || ''), forceFresh }
+        if (!canPlan || planRequest.current || submitting.current) return
+        const input = { ...previewRequest(), sessionId: String(lastSessionId || ''), forceFresh: forceFresh || Boolean(currentPlan) }
+        let planRevision = revision
         const controller = new AbortController()
         planRequest.current = controller
         setPlan(null)
+        setScenePlan(null)
+        setPreview(null)
+        setCopied('')
         setPlanning(true)
         const started = performance.now()
         try {
+          // Clicking Generate also blurs and saves the daily instructions.
+          const savedConfig = await waitForSettings()
+          controller.signal.throwIfAborted()
+          if (savedConfig !== config) planRevision = revisionFor(savedConfig)
           const result = await jsonFetch(BASE + '/prompt-plan', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify(input), signal: controller.signal })
           if (!controller.signal.aborted) {
-            setPlan({ sourceKey, plans: result.plans, worldbook: result.worldbook, entryMatches: result.entryMatches, sceneTerms: result.sceneTerms, entryTrace: result.entryTrace, assembly: result.assembly, cached: result.cached, elapsedMs: Math.round(performance.now() - started) })
             const first = result.plans?.find(item => item.prompts && !item.subjectsError)
-            if (first) setScenePlan({ ...first, sourceKey, config, definitions })
+            if (!first) throw new Error(result.plans?.find(item => item.subjectsError)?.subjectsError || (globalThis.__dshTavernT?.("imageSettings.trialEmpty") ?? "模型没有返回可用的提示词"))
+            setPlan({ ...result, sourceKey, revision: planRevision, elapsedMs: Math.round(performance.now() - started) })
+            setScenePlan({ ...first, sourceKey, revision: planRevision })
+            if (draft) setMore(false)
           }
         } catch (error) {
-          if (!controller.signal.aborted) setPlan({ sourceKey, error: String(error?.message ?? error) })
+          if (!controller.signal.aborted) setPlan({ sourceKey, revision: planRevision, error: String(error?.message ?? error) })
         } finally {
           planRequest.current = null
           if (!controller.signal.aborted) setPlanning(false)
@@ -546,23 +567,29 @@
         }, 1800)
         return () => { clearTimeout(timer); controller.abort() }
       }, [job, running])
-      const ready = payload && preview?.payload === payload && preview.config === config && preview.definitions === definitions && preview.bookRevision === bookRevision ? preview : null
-      const shown = payload && (ready || (preview?.result ? preview : null))
+      const completeId = React.useRef('')
+      React.useEffect(() => {
+        if (job?.state !== 'done' || completeId.current === job.id) return
+        completeId.current = job.id
+        onComplete()
+      }, [job, onComplete])
+      const retry = draw?.error && !job && draw.payload === payload && draw.revision === revision
       async function drawOne(runMechanism = false) {
         if (uploading || submitting.current || planRequest.current || running || !ready?.result?.token) return
         const token = ready.result.token
-        const requestId = draw?.error && !draw.job && draw.token === token && draw.runMechanism === runMechanism
+        const requestId = retry && draw.token === token && draw.runMechanism === runMechanism
           ? draw.requestId : newPromptTryoutId()
         const pending = { token, requestId, runMechanism }
         submitting.current = true
-        setDraw({ ...pending, busy: true })
+        setDraw({ ...pending, payload, revision, busy: true })
         try {
+          await waitForSettings(config)
           const data = await jsonFetch(BASE + '/prompt-tryout', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ ...previewRequest(adopted), ...pending }) })
-          setDraw({ ...pending, job: data.job, jobs: data.jobs, error: data.error })
+          setDraw({ ...pending, payload, revision, job: data.job, jobs: data.jobs, error: data.error })
         } catch (error) {
-          setDraw({ ...pending, error: String(error?.message ?? error) })
-          setRefresh(value => value + 1)
+          setDraw({ ...pending, payload, revision, error: String(error?.message ?? error) })
+          if (!(error instanceof TypeError)) setRefresh(value => value + 1)
         } finally { submitting.current = false }
       }
       const blocks = (profile?.structure?.blocks || []).filter(block => block.kind === 'section' && block.title.trim() && !scene.includes('【' + block.title.trim() + '】'))
@@ -580,47 +607,75 @@
           setCopied(payload + key)
         } catch { setCopied('') }
       }
+      const waiting = Boolean(draw?.busy || running)
+      const canDraw = config.promptWorkbenchDraw && ready?.result?.token && !planning && !uploading && !waiting
+      const resultLabel = adopted ? (globalThis.__dshTavernT?.("imagePromptWorkspace.9f92f466") ?? "最终提示词") : (globalThis.__dshTavernT?.("imageSettings.trialDirect") ?? "拼接预览")
+      const hasMechanism = profile?.structure?.blocks?.some(block => block.kind === 'mechanism' && block.enabled !== false)
       function output(title, result, key) {
         const rawFormatLabel = PROMPT_MODES_UI.find(([id]) => id === result.promptMode)?.[1]
         const formatLabel = rawFormatLabel ? (globalThis.__dshTavernI18n?.translateText?.(rawFormatLabel) ?? rawFormatLabel) : undefined
-        return h('div', { className: 'dti-tryout-output', 'aria-label': title },
-          h('div', { className: 'dti-structure-heading' },
-            h('strong', null, title), h('button', { type: 'button', style: buttonStyle, disabled: !ready, onClick: () => copyResult(result, key) },
-              copied === payload + key ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("imagePromptWorkspace.57459c07") ?? "复制提示词"))),
-          h('div', { className: 'dti-tryout-meta' }, [result.target, formatLabel, result.template || (globalThis.__dshTavernT?.("imagePromptWorkspace.79a094de") ?? "无模板"),
+        return h('section', { className: 'dti-tryout-output', 'aria-label': title },
+          h('div', { className: 'dti-tryout-heading' },
+            h('strong', null, title),
+            h('button', { type: 'button', className: 'dti-secondary', disabled: !ready, onClick: () => copyResult(result, key) },
+              copied === payload + key ? (globalThis.__dshTavernT?.("common.e381a576") ?? "已复制") : (globalThis.__dshTavernT?.("imagePromptWorkspace.57459c07") ?? "复制提示词")),
+            key === 'draft' && config.promptWorkbenchDraw ? h('button', { type: 'button', className: 'dti-primary', disabled: !canDraw, onClick: () => drawOne() },
+              waiting ? (globalThis.__dshTavernT?.("imagePromptWorkspace.2daf8e3f") ?? "正在试出图…") : retry ? (globalThis.__dshTavernT?.("imageSettings.quickTrialResume") ?? "恢复出图") : (globalThis.__dshTavernT?.("imagePromptWorkspace.cce90ce0") ?? "试出图")) : null),
+          h('div', { className: 'dti-tryout-meta' }, [result.target, formatLabel,
+            key === 'draft' && currentPlan?.worldbook?.included?.length ? (globalThis.__dshTavernT?.("imageSettings.worldbookMatches") ?? "世界书命中") + ' ' + currentPlan.worldbook.included.length : '',
             result.referenceCount ? (globalThis.__dshTavernT ? globalThis.__dshTavernT("common.49d63519", { p0: result.referenceCount }) : ('参考图 ' + result.referenceCount + ' 张')) : (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")].filter(Boolean).join(' · ')),
           h('div', { className: 'dti-tryout-text' },
-            h('strong', null, (globalThis.__dshTavernT?.("common.dee4af59") ?? "正面提示词")), h('pre', null, result.positive || (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")),
+            h('pre', null, result.positive || (globalThis.__dshTavernT?.("mvuVariables.82ca4a6b") ?? "空")),
             result.negative ? h('details', null, h('summary', null, (globalThis.__dshTavernT?.("common.0abf4d86") ?? "负面提示词")), h('pre', null, result.negative)) : null),
           result.combined && result.combined !== result.positive ? h('details', { className: 'dti-tryout-meta' },
             h('summary', null, (globalThis.__dshTavernT?.("imagePromptWorkspace.3af6edd5") ?? "查看渠道实际发送的单段文本")), h('pre', null, result.combined)) : null,
-          h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.ff4459e0") ?? "查看组装明细")),
+          h('details', null, h('summary', null, (globalThis.__dshTavernT?.("imagePromptWorkspace.ff4459e0") ?? "查看组装明细")),
             h(PromptEntryMatches, { matches: result.entryMatches }), h(PromptAssemblyTrace, { result })),
-          result.hits?.length ? h('div', { className: 'dti-tryout-meta' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.0dc56265", { p0: [...new Set(result.hits)].join('、') }) : ('人物库匹配：' + [...new Set(result.hits)].join('、')))) : null)
+          result.hits?.length ? h('div', { className: 'dti-tryout-meta' }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.0dc56265", { p0: [...new Set(result.hits)].join('、') }) : ('人物库匹配：' + [...new Set(result.hits)].join('、')))) : null,
+          key === 'draft' && hasMechanism ? h('button', { type: 'button', className: 'dti-secondary', disabled: !canDraw,
+            onClick: () => drawOne(true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.b5cda442") ?? "运行生成机制")) : null)
       }
+      const sceneId = React.useId()
+      if (!open) return null
       return h('section', { className: 'dti-prompt-tryout', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.38c2891c") ?? "提示词试写台") },
-        h('div', { className: 'dti-tryout-header' },
-          h('strong', null, (globalThis.__dshTavernT?.("imagePromptWorkspace.cdfa6a4c") ?? "试写台")),
-          h('span', { style: STRUCTURE_MUTED }, profile?.name || (globalThis.__dshTavernT?.("imagePromptWorkspace.055a867f") ?? "模块化模板"))),
-        h('div', { className: 'dti-tryout-grid' },
-          h('div', { className: 'dti-tryout-inputs' },
-            (profile?.structure?.inputs || []).map(input => promptField(input.label || input.key,
-              h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.b729d2dc", { p0: input.key }) : ('试写输入 ' + input.key)), style: S.input, value: inputs[input.key] ?? input.default ?? '', maxLength: 2000,
-                required: input.required, onChange: event => setInputs(current => ({ ...current, [input.key]: event.target.value })) }))),
-
-            promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景"), h('textarea', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景"), style: promptArea(112), value: scene, maxLength: 8000,
-              placeholder: (globalThis.__dshTavernT?.("imagePromptWorkspace.4b7bcd3e") ?? "贴一段正文试规划，或输入场景预览提示词"), onChange: event => { setScene(event.target.value); setCopied('') } })),
-            h(ReferenceImageEditor, { value: { referenceImage: reference }, label: (globalThis.__dshTavernT?.("imagePromptWorkspace.7fd47e10") ?? "本次"), heading: '', consistency: false,
-              temporary: true, onUploadingChange: setUploading, onChange: patch => setReference(patch.referenceImage || null) }),
-            h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
+        h('div', { className: 'dti-tryout-composer' },
+          h('div', { className: 'dti-tryout-heading' },
+            h('label', { htmlFor: sceneId }, draft ? (globalThis.__dshTavernT?.("imageSettings.draftTrial") ?? "预设试写") : (globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景")),
+            draft ? h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => setTab('presets') },
+              (globalThis.__dshTavernT?.("imageSettings.backPresets") ?? "返回预设")) : null,
+            !scene ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.efcae1b2") ?? "填入试写案例"), className: 'dti-tryout-example', value: '', onChange: event => setScene(event.target.value) },
+              h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imageSettings.trialExample") ?? "填入示例")),
+              h('option', { value: PROMPT_TRIAL_SCENE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dda399dc") ?? "剧情插画 · 雨夜站台")),
+              h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.538d91a1") ?? "人物立绘 · 侧光半身像")),
+              h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d54c6b57") ?? "舞台背景 · 午后茶馆"))) : null),
+          context ? h('div', { className: 'dti-tryout-meta' }, context) : null,
+          h('textarea', { id: sceneId, className: 'dti-control', rows: 4, value: scene, maxLength: 8000,
+            'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.7f97e409") ?? "测试场景"), placeholder: (globalThis.__dshTavernT?.("imageSettings.sceneHint") ?? "粘贴一段正文，或从示例开始"),
+            onChange: event => { setScene(event.target.value); setCopied('') } }),
+          (profile?.structure?.inputs || []).map(input => promptField(input.label || input.key,
+            h('input', { 'aria-label': (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.b729d2dc", { p0: input.key }) : ('试写输入 ' + input.key)), style: S.input, value: inputs[input.key] ?? input.default ?? '', maxLength: 2000,
+              required: input.required, onChange: event => setInputs(current => ({ ...current, [input.key]: event.target.value })) }))),
+          h('div', { className: 'dti-tryout-heading' },
+            h('button', { type: 'button', className: 'dti-prompt-link', 'aria-expanded': more, onClick: () => setMore(!more) },
+              (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项"), h('span', { 'aria-hidden': true }, more ? '  −' : '  ＋')),
+            currentPlan && !currentPlan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + (globalThis.__dshTavernT?.("common.d9ad5055") ?? " 秒") + (plan.cached ? (globalThis.__dshTavernT?.("imagePromptWorkspace.9346185d") ?? " · 已复用结果") : '')) : null,
+            h('button', { type: 'button', className: adopted ? 'dti-secondary' : 'dti-primary', disabled: !canPlan,
+              onClick: () => tryPlan() }, planning ? (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…") : adopted ? (globalThis.__dshTavernT?.("imageSettings.trialAgain") ?? "重新生成") : (globalThis.__dshTavernT?.("imagePromptWorkspace.062dc187") ?? "生成提示词"))),
+          more ? h('div', { className: 'dti-tryout-options' },
+            h('div', { className: 'dti-tryout-fields' },
+              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), style: S.input, value: targetKey, onChange: event => setTarget(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f8ee88e2") ?? "当前生图设置")),
+                options.map(item => h('option', { key: item.kind + ':' + item.id, value: item.kind + ':' + item.id },
+                  (item.kind === 'workflow' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.e9ab7e32") ?? "工作流 · ") : '') + item.label)))),
+              draft ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), style: S.input, value: generationMode, onChange: event => setGenerationMode(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
+                h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")), h('option', { value: 'reference' }, (globalThis.__dshTavernT?.("common.5149ae9c") ?? "参考图")))) : null,
+              draft ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), style: S.input, value: compare, onChange: event => setCompare(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.2dafc877") ?? "不对照")), h('option', { value: 'saved' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dcf372e7") ?? "该目标已保存配置")))) : null,
+              styles.length ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.187d75cf") ?? "画风预设"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.bdf74147") ?? "试写画风"), style: S.input, value: styleId, onChange: event => setStyleId(event.target.value) },
+                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), styles.map(item => h('option', { key: item.id, value: item.id }, item.name)))) : null,
+              draft ? h(PromptUsageField, { label: (globalThis.__dshTavernT?.("imagePromptWorkspace.d31012d9") ?? "试写用途"), value: usage, allowAll: false, onChange: setUsage }) : null),
             h('div', { className: 'dti-tryout-controls' },
-              h('button', { type: 'button', style: S.tab(true), disabled: !payload || uploading || planning || Boolean(draw?.busy), onClick: () => tryPlan() }, planning ? (globalThis.__dshTavernT?.("common.3a98deb0") ?? "生成中…") : (globalThis.__dshTavernT?.("imagePromptWorkspace.062dc187") ?? "生成提示词")),
-              plan?.sourceKey === sourceKey && !plan.error ? h('small', { role: 'status' }, (plan.elapsedMs / 1000).toFixed(2) + (globalThis.__dshTavernT?.("common.d9ad5055") ?? " 秒") + (plan.cached ? (globalThis.__dshTavernT?.("imagePromptWorkspace.9346185d") ?? " · 已复用结果") : '')) : null,
-              !scene.trim() ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.efcae1b2") ?? "填入试写案例"), style: S.input, value: '', onChange: event => setScene(event.target.value) },
-                h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.efcae1b2") ?? "填入试写案例")),
-                h('option', { value: PROMPT_TRIAL_SCENE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dda399dc") ?? "剧情插画 · 雨夜站台")),
-                h('option', { value: 'A head-and-shoulders portrait with side lighting, a plain slate backdrop, and a clearly visible silhouette.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.538d91a1") ?? "人物立绘 · 侧光半身像")),
-                h('option', { value: 'A quiet teahouse interior, warm window light across empty wooden tables, wide shot.' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d54c6b57") ?? "舞台背景 · 午后茶馆"))) : null,
               people.length ? h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.d70909eb") ?? "插入人物"), style: S.input, value: '',
                 onChange: event => insert(people[Number(event.target.value)], 'person') },
                 h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d70909eb") ?? "插入人物")), people.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
@@ -629,34 +684,26 @@
                 h('option', { value: '', disabled: true }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c48cda6e") ?? "插入通用服装")), clothes.map((item, index) => h('option', { key: index, value: index }, item.name))) : null,
               (ready?.result?.promptMode || format) === 'structured' && blocks.length ? h('button', { type: 'button', style: buttonStyle,
                 onClick: () => append(blocks.map(block => '【' + block.title.trim() + '】\n').join('\n')) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d61cdbe3") ?? "插入分节标题")) : null),
-            h('details', null, h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("common.dfd99945") ?? "更多选项")),
-            h('div', { className: 'dti-tryout-controls' },
-              h('label', { style: S.row }, h('input', { type: 'checkbox', checked: useSubject, onChange: event => setUseSubject(event.target.checked) }), (globalThis.__dshTavernT?.("imagePromptWorkspace.0aa9cc82") ?? "本次改选角色与服装")),
-              useSubject ? h(PromptSubjectFields, { value: subject, definitions, onChange: patch => setSubject(current => ({ ...current, ...patch })) }) : null,
-              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.5d1b9e15") ?? "试写目标"), style: S.input, value: targetKey, onChange: event => setTarget(event.target.value) },
-                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.f8ee88e2") ?? "当前生图设置")),
-                options.map(item => h('option', { key: item.kind + ':' + item.id, value: item.kind + ':' + item.id },
-                  (item.kind === 'workflow' ? (globalThis.__dshTavernT?.("imagePromptWorkspace.e9ab7e32") ?? "工作流 · ") : '') + item.label)))),
-              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.81580e06") ?? "试写模式"), style: S.input, value: generationMode, onChange: event => setGenerationMode(event.target.value) },
-                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), h('option', { value: 'text' }, (globalThis.__dshTavernT?.("common.0b835958") ?? "文生图")),
-                h('option', { value: 'auto' }, (globalThis.__dshTavernT?.("common.4afad877") ?? "自动")), h('option', { value: 'reference' }, (globalThis.__dshTavernT?.("common.5149ae9c") ?? "参考图")))),
-              promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.d36792e9") ?? "对照"), style: S.input, value: compare, onChange: event => setCompare(event.target.value) },
-                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.2dafc877") ?? "不对照")), h('option', { value: 'saved' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.dcf372e7") ?? "该目标已保存配置")))),
-              styles.length ? promptField((globalThis.__dshTavernT?.("imagePromptWorkspace.187d75cf") ?? "画风预设"), h('select', { 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.bdf74147") ?? "试写画风"), style: S.input, value: styleId, onChange: event => setStyleId(event.target.value) },
-                h('option', { value: '' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.9797a127") ?? "跟随设置")), styles.map(item => h('option', { key: item.id, value: item.id }, item.name)))) : null,
-              h(PromptUsageField, { label: (globalThis.__dshTavernT?.("imagePromptWorkspace.d31012d9") ?? "试写用途"), value: usage, allowAll: false, onChange: setUsage })))),
-          h('div', { className: 'dti-tryout-results', 'aria-busy': Boolean(payload && !ready) },
-            !config.promptWorkbench ? h('div', { className: 'dti-tryout-empty' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.a3d0f5af") ?? "重新打开 DSH NEXT 后可使用试写。"))
-              : !payload ? h('div', { className: 'dti-tryout-empty' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.36c54537") ?? "填写场景后，这里会显示拼接结果。"))
-                : ready?.error ? h('div', { className: 'dti-tryout-empty', role: 'status' }, ready.error)
-                  : h(React.Fragment, null,
-                    !ready ? h('div', { className: 'dti-tryout-meta', role: 'status' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.128604ee") ?? "正在更新提示词…")) : null,
-                    shown?.result ? output((globalThis.__dshTavernT?.("imagePromptWorkspace.9f92f466") ?? "最终提示词"), shown.result, 'draft') : null,
-                    shown?.comparison && shown.compare === compare ? h(React.Fragment, null,
-                        shown.result.positive === shown.comparison.positive && shown.result.negative === shown.comparison.negative && shown.result.combined === shown.comparison.combined
-                          ? h('div', { className: 'dti-tryout-meta', role: 'status' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4c4d69c2") ?? "两边的提示词一致")) : null,
-                        output((globalThis.__dshTavernT?.("imagePromptWorkspace.038f5a0f") ?? "已保存配置"), shown.comparison, 'compare')) : null))),
-        plan?.sourceKey === sourceKey ? h('details', { className: 'dti-tryout-output', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿") },
+            h(TryoutSceneTerms, { entries: config.promptEntries || [], scene, onInsert: append }),
+            h(ReferenceImageEditor, { value: { referenceImage: reference }, label: (globalThis.__dshTavernT?.("imagePromptWorkspace.7fd47e10") ?? "本次"), heading: '', consistency: false,
+              temporary: true, onUploadingChange: setUploading, onChange: patch => setReference(patch.referenceImage || null) }),
+            h('label', { style: S.row }, h('input', { type: 'checkbox', checked: useSubject, onChange: event => setUseSubject(event.target.checked) }), (globalThis.__dshTavernT?.("imagePromptWorkspace.0aa9cc82") ?? "本次改选角色与服装")),
+            useSubject ? h(PromptSubjectFields, { value: subject, definitions, onChange: patch => setSubject(current => ({ ...current, ...patch })) }) : null) : null,
+          !options.length ? h('button', { type: 'button', className: 'dti-secondary', onClick: () => setTab('channels') },
+            (globalThis.__dshTavernT?.("imageSettings.setupChannel") ?? "配置渠道")) : !config.imageEnabled ? h('button', { type: 'button', className: 'dti-prompt-link',
+            onClick: () => setTab('plan') }, (globalThis.__dshTavernT?.("imageSettings.trialMissing") ?? "请先在设置中开启配图")) : null),
+        currentPlan?.error ? h('p', { role: 'alert' }, currentPlan.error) : null,
+        payload ? h('div', { className: 'dti-tryout-results', 'aria-busy': !ready },
+          !ready ? h('p', { role: 'status' }, (globalThis.__dshTavernT?.("imagePromptWorkspace.062dc187") ?? "生成提示词") + '…') : null,
+          ready?.error ? h('p', { role: 'alert' }, ready.error) : null,
+          ready?.result ? output(resultLabel, ready.result, 'draft') : null,
+          ready?.comparison ? output((globalThis.__dshTavernT?.("imagePromptWorkspace.038f5a0f") ?? "已保存配置"), ready.comparison, 'compare') : null) : null,
+        draw?.error || job?.error ? h('p', { role: 'alert' }, draw?.error || job.error) : null,
+        draw?.jobs?.length > 1 ? h('span', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.9f20165f", { p0: draw.jobs.length }) : ('已登记 ' + draw.jobs.length + ' 张，可在游玩画廊查看进度和结果'))) : null,
+        job?.state === 'done' && draw.payload === payload && draw.revision === revision ? h('button', { type: 'button', className: 'dti-trial-image',
+          onClick: () => openImageOverlay?.({ open: true, jobIds: [job.id], note: (globalThis.__dshTavernT?.("imagePromptWorkspace.ba7fc849") ?? "试出图结果"), working: false }) },
+          h('img', { src: BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1', alt: (globalThis.__dshTavernT?.("imagePromptWorkspace.ba7fc849") ?? "试出图结果") })) : null,
+        currentPlan && !currentPlan.error ? h('details', { className: 'dti-tryout-output', 'aria-label': (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿") },
           h('summary', { style: PROMPT_DISCLOSURE }, (globalThis.__dshTavernT?.("imagePromptWorkspace.431212b6") ?? "模型原稿")),
           plan.worldbook ? h('p', { className: 'dti-tryout-meta' },
             (globalThis.__dshTavernT?.("imageSettings.worldbookMatches") ?? "世界书命中") + ' · ' + plan.worldbook.name + ' (' + plan.worldbook.included.length + ')',
@@ -667,23 +714,13 @@
           plan.cached ? h('div', { style: S.row },
             h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.62185adf") ?? "已复用相同输入的规划结果")),
             h('button', { type: 'button', style: buttonStyle, onClick: () => tryPlan(true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.c4a314cf") ?? "重新规划"))) : null,
-          plan.error ? h('p', { role: 'status' }, plan.error) : plan.plans?.map((item, index) => h('div', { key: index, className: 'dti-tryout-text' },
+          plan.plans?.map((item, index) => h('div', { key: index, className: 'dti-tryout-text' },
             h('strong', null, item.title || (globalThis.__dshTavernT?.("imagePromptWorkspace.500c71f7") ?? "规划结果")),
             item.mount ? h('div', null, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.fbe01e71", { p0: item.mount }) : ('挂载句：' + item.mount))) : null,
             h('pre', null, item.prompts),
             item.characters?.map((person, i) => h('pre', { key: i }, person.prompt)),
             item.subjectsError ? h('div', { role: 'status' }, item.subjectsError) : null,
-            item.prompts ? h('button', { type: 'button', style: buttonStyle, disabled: Boolean(item.subjectsError), onClick: () => setScenePlan({ ...item, sourceKey, config, definitions }) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4f850c38") ?? "采用这张")) : null))) : null,
-        config.promptWorkbenchDraw && (ready?.result?.token || draw) ? h('div', { className: 'dti-tryout-inputs' },
-          h('div', { className: 'dti-tryout-controls' },
-            h('button', { type: 'button', style: S.tab(true), disabled: planning || uploading || !ready?.result?.token || Boolean(draw?.busy || running), onClick: () => drawOne(false) },
-              draw?.busy || running ? (globalThis.__dshTavernT?.("imagePromptWorkspace.2daf8e3f") ?? "正在试出图…") : (globalThis.__dshTavernT?.("imagePromptWorkspace.cce90ce0") ?? "试出图")),
-            profile?.structure?.blocks?.some(block => block.kind === 'mechanism' && block.enabled !== false) ? h('button', { type: 'button', style: S.tab(true), disabled: planning || uploading || !ready?.result?.token || Boolean(draw?.busy || running), onClick: () => drawOne(true) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.b5cda442") ?? "运行生成机制")) : null,
-            draw?.jobs?.length > 1 ? h('span', { role: 'status', style: STRUCTURE_MUTED }, (globalThis.__dshTavernT ? globalThis.__dshTavernT("imagePromptWorkspace.9f20165f", { p0: draw.jobs.length }) : ('已登记 ' + draw.jobs.length + ' 张，可在游玩画廊查看进度和结果'))) : null,
-            h('span', { style: STRUCTURE_MUTED }, (globalThis.__dshTavernT?.("imagePromptWorkspace.d8aae98b") ?? "使用所选渠道，可能计费。图片保存到游玩画廊。"))),
-          draw?.error || job?.error ? h('div', { role: 'status', style: STRUCTURE_MUTED }, draw?.error || job.error) : null,
-          job?.state === 'done' ? h('img', { src: BASE + '/jobs?id=' + encodeURIComponent(job.id) + '&image=1', alt: (globalThis.__dshTavernT?.("imagePromptWorkspace.ba7fc849") ?? "试出图结果"),
-            style: { maxWidth: '100%', maxHeight: 420, objectFit: 'contain', justifySelf: 'start' } }) : null) : null)
+            plan.plans.length > 1 && item.prompts ? h('button', { type: 'button', style: buttonStyle, disabled: Boolean(item.subjectsError), onClick: () => setScenePlan({ ...item, sourceKey, revision }) }, (globalThis.__dshTavernT?.("imagePromptWorkspace.4f850c38") ?? "采用这张")) : null))) : null)
     }
 
     function BackgroundTaskSwitch({ config, save }) {
@@ -728,8 +765,7 @@
       const missing = forTemplate ? (globalThis.__dshTavernT?.("imageSettings.missingBook") ?? "引用的世界书不可用，请重新选择")
         : (globalThis.__dshTavernT?.("imageLegacyWorldbook.missingSelection") ?? "已选世界书不可用，使用默认规则")
       return h('optgroup', { label: globalThis.__dshTavernT?.("common.fb67f57f") ?? "世界书" },
-        h('option', { value: 'worldbook:' }, forTemplate ? (globalThis.__dshTavernT?.("imageSettings.followFormat") ?? "默认世界书（跟随写法）")
-          : (globalThis.__dshTavernT?.("imageSettings.bookByMode") ?? "自动匹配写法")),
+        h('option', { value: 'worldbook:' }, (globalThis.__dshTavernT?.("imageSettings.followFormat") ?? "默认世界书（跟随写法）")),
         bookId && !books.some(book => book.id === bookId) ? h('option', { value: 'worldbook:' + bookId, disabled: true },
           booksState.library ? missing : (globalThis.__dshTavernT?.("common.3e46f2f1") ?? "正在读取世界书…")) : null,
         books.map(book => h('option', { key: book.id, value: 'worldbook:' + book.id }, globalThis.__dshTavernI18n?.translateText?.(book.name) ?? book.name)))
@@ -743,36 +779,7 @@
       }))]
     }
 
-    const DAILY_PROMPT_SETTINGS = { promptSystem: 'worldbook', randomPromptTemplates: false, activePromptPreset: '' }
-
-    function PromptPresetPicker({ config, save, select }) {
-      const label = (globalThis.__dshTavernT?.("imageSettings.usePreset") ?? "使用预设")
-      const saved = (config.promptPresets || []).filter(item => item.enabled !== false && item.structure?.blocks?.length && item.structure.purpose !== 'edit')
-      const library = config.promptPresetLibrary || []
-      const choices = [...saved, ...library.filter(item => item.registered)]
-      const selected = config.activePromptPreset || ''
-      const legacy = selected && !choices.some(item => item.id === selected)
-      const value = config.promptSystem !== 'workbench' ? 'daily' : config.randomPromptTemplates ? 'random' : 'template:' + selected
-      async function choose(event) {
-        const value = event.target.value
-        if (value === 'daily') return save(DAILY_PROMPT_SETTINGS)
-        if (value === 'random') return save({ promptSystem: 'workbench', randomPromptTemplates: true })
-        const id = value.slice('template:'.length)
-        if (await save({ promptSystem: 'workbench', activePromptPreset: id, randomPromptTemplates: false })) select(id)
-      }
-      return h('label', { className: 'dti-overview-row' },
-        h('span', { className: 'dti-overview-label' }, label),
-        h('select', { 'aria-label': label, className: 'dti-control', value, onChange: choose },
-          h('option', { value: 'daily' }, (globalThis.__dshTavernT?.("imageSettings.daily") ?? "日常设置")),
-          h('option', { value: 'template:' }, (globalThis.__dshTavernT?.("imageSettings.defaultCombo") ?? "默认预设")),
-          legacy ? h('option', { value: 'template:' + selected, disabled: true, hidden: true },
-            [...saved, ...library].find(item => item.id === selected)?.name || selected) : null,
-          choices.map(item => h('option', { key: item.id, value: 'template:' + item.id },
-            (item.name || (globalThis.__dshTavernT?.("imageSettings.unnamed") ?? "未命名预设")) + (item.registered ? ' · ' + item.source : ''))),
-          h('option', { value: 'random' }, (globalThis.__dshTavernT?.("imageSettings.randomCombo") ?? "随机预设"))))
-    }
-
-    function DailyPromptSettings({ config, save, booksState, providers, setTab }) {
+    function DailyPromptSettings({ config, save, booksState, providers, setTab, selectTemplate }) {
       const [editingBook, setEditingBook] = React.useState(null)
       const daily = config.promptSystem !== 'workbench'
       const bookId = config.worldbookBookId || ''
@@ -780,11 +787,25 @@
       const bookFormat = bookId.split(':')[0]
       const initialFormat = PROMPT_MODES_UI.some(([id]) => id !== 'auto' && id === bookFormat)
         ? bookFormat : config.worldbookEditorFormat || config.promptEffectiveFormat || 'tags'
-      const activeId = config.activePromptPreset || ''
+      const fallbackId = defaultStoryPresetId(config)
+      const activeId = config.activePromptPreset || fallbackId
       const preset = [...(config.promptPresets || []), ...(config.promptPresetLibrary || [])].find(item => item.id === activeId)
-      const random = !daily && config.randomPromptTemplates
-      const presetName = random ? (globalThis.__dshTavernT?.("imageSettings.randomCombo") ?? "随机预设") : preset?.name || (globalThis.__dshTavernT?.("imageSettings.defaultCombo") ?? "默认预设")
-      const styleLocked = random || (daily ? preset?.id === 'no-style' : (preset || config.promptDefault)?.independent === true)
+      const saved = (config.promptPresets || []).filter(isStoryTemplate)
+      const presets = [...saved, ...(config.promptPresetLibrary || []).filter(item => item.registered && item.structure?.purpose !== 'edit')]
+      const rule = daily ? 'worldbook:' + bookId : 'template:' + activeId
+      async function chooseRule(event) {
+        const value = event.target.value
+        if (value.startsWith('worldbook:')) {
+          const worldbookBookId = value.slice('worldbook:'.length)
+          return save(daily ? { worldbookBookId } : { promptSystem: 'worldbook', worldbookBookId, activePromptPreset: '' })
+        }
+        const id = value.slice('template:'.length)
+        if (await save({ promptSystem: 'workbench', activePromptPreset: id })) {
+          if (editingBook) setEditingBook(false)
+          selectTemplate(id)
+        }
+      }
+      const styleLocked = daily ? preset?.id === 'no-style' : (preset || config.promptDefault)?.independent === true
       const styles = availableImageStyles(config).filter(item => item.enabled !== false)
       const styleOption = item => h('option', { key: item.id, value: item.id }, globalThis.__dshTavernI18n?.translateText?.(item.name) ?? item.name)
       const builtins = styles.filter(item => item.builtin)
@@ -793,41 +814,46 @@
         h('div', { className: 'dti-prompt-choice' }, field, action))
       const editLabel = (globalThis.__dshTavernT?.("imageSettings.manageBook") ?? "编辑世界书")
       const styleLabel = (globalThis.__dshTavernT?.("imageSettings.style") ?? "画风")
-      const bookLabel = (globalThis.__dshTavernT?.("imageSettings.chooseBook") ?? "世界书")
+      const ruleLabel = (globalThis.__dshTavernT?.("imageSettings.rule") ?? "配图规则")
       const outputLabel = (globalThis.__dshTavernT?.("imageSettings.output") ?? "输出写法")
       const extraLabel = (globalThis.__dshTavernT?.("imageSettings.extra") ?? "补充要求")
       return h('div', { className: 'dti-overview dti-daily-prompt' },
-        daily ? row(bookLabel,
-          h('select', { className: 'dti-control', 'aria-label': bookLabel, value: 'worldbook:' + bookId,
-            onChange: event => save({ worldbookBookId: event.target.value.slice('worldbook:'.length) }) },
-            h(WorldbookRuleOptions, { booksState, bookId })),
-          h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': editLabel, 'aria-expanded': Boolean(editingBook),
-            onClick: () => setEditingBook(!editingBook) }, editingBook ? (globalThis.__dshTavernT?.("imageSettings.collapseBook") ?? "收起编辑") : (globalThis.__dshTavernT?.("imageSettings.quickBookEdit") ?? "编辑")))
-          : row((globalThis.__dshTavernT?.("imageSettings.activeCombination") ?? "当前预设"), h('strong', null, presetName),
-            h('button', { type: 'button', className: 'dti-prompt-link',
-              onClick: () => save(DAILY_PROMPT_SETTINGS) }, (globalThis.__dshTavernT?.("imageSettings.restoreDaily") ?? "恢复日常设置"))),
+        h('div', { className: 'dti-presets-heading' },
+          h('strong', null, (globalThis.__dshTavernT?.("imageSettings.liveTrial") ?? "正文配图")),
+          h('button', { type: 'button', className: 'dti-prompt-link', onClick: () => setTab('presets') }, (globalThis.__dshTavernT?.("imageSettings.presetGroup") ?? "我的预设"))),
+        row(ruleLabel,
+          h('select', { className: 'dti-control', 'aria-label': ruleLabel, value: rule, onChange: chooseRule },
+            h(WorldbookRuleOptions, { booksState, bookId }),
+            h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.presetsLabel") ?? "预设") },
+              !fallbackId ? h('option', { value: 'template:' }, (globalThis.__dshTavernT?.("imageSettings.defaultCombo") ?? "默认预设")) : null,
+              !daily && activeId && !presets.some(item => item.id === activeId)
+                ? h('option', { value: rule, hidden: true, disabled: true }, preset?.name || activeId) : null,
+              presets.map(item => h('option', { key: item.id, value: 'template:' + item.id },
+                (item.name || (globalThis.__dshTavernT?.("imageSettings.unnamed") ?? "未命名预设")) + (item.registered ? ' · ' + item.source : ''))))),
+          daily ? h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': editLabel, 'aria-expanded': Boolean(editingBook),
+            onClick: () => setEditingBook(!editingBook) }, editingBook ? (globalThis.__dshTavernT?.("imageSettings.collapseBook") ?? "收起编辑") : (globalThis.__dshTavernT?.("imageSettings.quickBookEdit") ?? "编辑"))
+            : h('button', { type: 'button', className: 'dti-prompt-link',
+              onClick: () => save({ promptSystem: 'worldbook', activePromptPreset: '' }) }, (globalThis.__dshTavernT?.("imageSettings.restoreDaily") ?? "恢复日常设置"))),
         daily && booksState.error ? h('p', { role: 'status', className: 'dti-setting-body' }, booksState.error) : null,
         editingBook !== null ? h('div', { className: 'dti-book-editor', hidden: !daily || !editingBook },
           h(LegacyWorldbookPanel, { initialFormat, selection: bookId, save, providers, booksState })) : null,
-        styleLocked ? null : row(styleLabel,
-          h('select', { className: 'dti-control', 'aria-label': styleLabel, value: config.activePreset || '',
-            onChange: event => save({ activePreset: event.target.value }) },
-            h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.defaultStyle") ?? "默认画风")),
-            styles.filter(item => !item.builtin).map(styleOption),
-            builtins.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.builtinLooks") ?? "内置画风") }, builtins.map(styleOption)) : null),
-          h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.goStyles") ?? "管理画风"),
-            onClick: () => setTab('library') }, (globalThis.__dshTavernT?.("imageSettings.quickStyleEdit") ?? "管理"))),
-        daily ? row(outputLabel, h('select', { className: 'dti-control', 'aria-label': outputLabel, value: format,
-          onChange: event => save({ promptMode: event.target.value }) },
-          PROMPT_MODES_UI.map(([id, name]) => h('option', { key: id, value: id }, id === 'auto' ? (globalThis.__dshTavernT?.("imageSettings.followChannel") ?? "跟随渠道") : name)))) : null,
-        row((globalThis.__dshTavernT?.("imageSettings.afa5b664") ?? "人物与服装"), h('span', null, (globalThis.__dshTavernT?.("imageSettings.autoPeople") ?? "自动匹配")),
-          h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.peopleLink") ?? "管理人物与服装"),
-            onClick: () => setTab('people') }, (globalThis.__dshTavernT?.("imageSettings.quickStyleEdit") ?? "管理"))),
-        row(extraLabel, h(PresetTextField, { ariaLabel: extraLabel, value: config.plannerExtra || '', multiline: true,
-          placeholder: (globalThis.__dshTavernT?.("imageSettings.extraExample") ?? "例如，优先画人物互动，保留远景"), onCommit: plannerExtra => save({ plannerExtra }) })),
-        // Only the style part of the template changes for this card, including a local player override.
-        !daily && config.cardImageStyle ? h('div', { role: 'note', className: 'dti-setting-body', style: STRUCTURE_MUTED, title: config.cardImageStyle.from === 'player'
-            ? '这张卡配的插图用你在人物卡详情「自动素材画风」里选的画风（只在本机），只替换预设里的画风段；在那里换回就用卡片内置的画风。'
-            : (globalThis.__dshTavernT?.("imagePromptWorkspace.2390f66a") ?? "这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。") },
-          (globalThis.__dshTavernT?.("imagePromptWorkspace.e2bcc2d4") ?? "本卡：") + config.cardImageStyle.name + (globalThis.__dshTavernT?.("imagePromptWorkspace.73e57d90") ?? "（来自") + (config.cardImageStyle.from === 'player' ? '我的画风' : config.cardImageStyle.from === 'pack' ? (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") : (globalThis.__dshTavernT?.("imagePromptWorkspace.9419fd04") ?? "卡")) + '）') : null)
+        editingBook && daily ? null : h(React.Fragment, null,
+          styleLocked ? null : row(styleLabel,
+            h('select', { className: 'dti-control', 'aria-label': styleLabel, value: config.activePreset || '',
+              onChange: event => save({ activePreset: event.target.value }) },
+              h('option', { value: '' }, (globalThis.__dshTavernT?.("imageSettings.defaultStyle") ?? "默认画风")),
+              styles.filter(item => !item.builtin).map(styleOption),
+              builtins.length ? h('optgroup', { label: (globalThis.__dshTavernT?.("imageSettings.builtinLooks") ?? "内置画风") }, builtins.map(styleOption)) : null),
+            h('button', { type: 'button', className: 'dti-prompt-link', 'aria-label': (globalThis.__dshTavernT?.("imageSettings.goStyles") ?? "管理画风"),
+              onClick: () => setTab('library') }, (globalThis.__dshTavernT?.("imageSettings.quickStyleEdit") ?? "管理"))),
+          daily ? row(outputLabel, h('select', { className: 'dti-control', 'aria-label': outputLabel, value: format,
+            onChange: event => save({ promptMode: event.target.value }) },
+            PROMPT_MODES_UI.map(([id, name]) => h('option', { key: id, value: id }, id === 'auto' ? (globalThis.__dshTavernT?.("imageSettings.followChannel") ?? "跟随渠道") : name)))) : null,
+          row(extraLabel, h(PresetTextField, { ariaLabel: extraLabel, value: config.plannerExtra || '', multiline: true,
+            placeholder: (globalThis.__dshTavernT?.("imageSettings.extraExample") ?? "例如，优先画人物互动，保留远景"), onCommit: plannerExtra => save({ plannerExtra }) })),
+          // Only the style part of the template changes for this card, including a local player override.
+          !daily && config.cardImageStyle ? h('div', { role: 'note', className: 'dti-setting-body', style: STRUCTURE_MUTED, title: config.cardImageStyle.from === 'player'
+              ? '这张卡配的插图用你在人物卡详情「自动素材画风」里选的画风（只在本机），只替换预设里的画风段；在那里换回就用卡片内置的画风。'
+              : (globalThis.__dshTavernT?.("imagePromptWorkspace.2390f66a") ?? "这张卡配的插图用它自己的画风，只替换模板里的画风段；在人物卡详情里把画风改成「跟随配图插件」就用这里的选择。") },
+            (globalThis.__dshTavernT?.("imagePromptWorkspace.e2bcc2d4") ?? "本卡：") + config.cardImageStyle.name + (globalThis.__dshTavernT?.("imagePromptWorkspace.73e57d90") ?? "（来自") + (config.cardImageStyle.from === 'player' ? '我的画风' : config.cardImageStyle.from === 'pack' ? (globalThis.__dshTavernT?.("common.c0a5e799") ?? "素材包") : (globalThis.__dshTavernT?.("imagePromptWorkspace.9419fd04") ?? "卡")) + '）') : null))
     }

@@ -23,29 +23,36 @@ test('built-in structured profiles and their guidance are Chinese and allow worl
   }
 })
 
-test('Galgame templates can be selected and discovered without changing the existing random pool', () => {
+test('legacy random settings cannot override a fixed, default or explicitly requested template', () => {
   const cfg = { promptSystem: 'workbench', imageBackend: 'openai', activePromptPreset: 'galgame-clean',
+    randomPromptTemplates: true, randomTemplateIds: ['galgame-polished'],
     promptDefault: { name: 'My default', structure: { format: 'natural', blocks: [{ kind: 'scene', title: 'Scene' }] } },
     promptPresets: [{ id: 'saved', name: 'Saved', structure: { format: 'natural', blocks: [{ kind: 'scene', title: 'Scene' }] } }] }
   assert.ok(generationTemplates(cfg).some(item => item.id === 'galgame-clean'))
   assert.equal(selectGenerationConfig(cfg).config.activePromptPreset, 'galgame-clean')
   assert.equal(selectGenerationConfig(cfg, [], { templateId: 'galgame-anime' }).template.id, 'galgame-anime')
   assert.equal(selectGenerationConfig({ ...cfg, activePromptPreset: '' }).template.id, '__default__')
-  assert.equal(selectGenerationConfig({ ...cfg, randomPromptTemplates: true }, [], { randomValue: () => 0.99 }).template.id, 'saved')
-  assert.equal(selectGenerationConfig({ ...cfg, randomPromptTemplates: true, randomTemplateIds: ['galgame-anime'] }).template.id, 'galgame-anime')
+  assert.equal(selectGenerationConfig({ ...cfg, activePromptPreset: 'saved' }).template.id, 'saved')
+  assert.equal(selectGenerationConfig({ ...cfg, activePromptPreset: 'removed' }).template.id, '__default__')
 })
 
 test('a built-in Galgame default survives restart and reaches the real job engine and SDK', async t => {
   let provider
   const tavern = new Proxy({ imageProvider(value) { provider = value; return () => {} } }, { get: (target, key) => key in target ? target[key] : () => () => {} })
   const f = await imagePluginFixture(t, { tavern, config: { promptSystem: 'workbench', promptMode: 'natural', imageBackend: 'openai', activeImageChannel: 'online',
+    randomPromptTemplates: true, randomTemplateIds: ['galgame-anime'],
     imageChannels: [{ id: 'online', name: 'Online', provider: 'openai', model: 'm', baseUrl: 'https://image.test', authMode: 'none' }] } })
   let runtime = await f.start()
   const saved = await runtime.request('config', { config: { activePromptPreset: 'galgame-clean' } })
   assert.equal(saved.status, 200, JSON.stringify(saved.body))
   await runtime.close()
   runtime = await f.start()
-  assert.equal((await runtime.request('state')).body.config.activePromptPreset, 'galgame-clean')
+  const state = (await runtime.request('state')).body.config
+  assert.equal(state.activePromptPreset, 'galgame-clean')
+  assert.equal(Object.hasOwn(state, 'randomPromptTemplates'), false)
+  assert.equal(Object.hasOwn(state, 'randomTemplateIds'), false)
+  const preview = await runtime.request('prompt-preview', { text: 'a quiet classroom', storyTarget: true, templateRoll: 0 })
+  assert.match(preview.body.result.positive, /Clean cel-shaded anime/)
   const requests = []
   globalThis.fetch = async (_url, init) => { requests.push(JSON.parse(init.body)); return imageJson({ data: [{ b64_json: IMAGE_PNG.toString('base64') }] }) }
   const started = await runtime.request('jobs', { tag: 'a quiet classroom', generationMode: 'text' })
@@ -55,6 +62,7 @@ test('a built-in Galgame default survives restart and reaches the real job engin
   assert.match(requests[0].prompt, /Clean cel-shaded anime/)
   for (let i = 0; i < 100 && !provider; i++) await new Promise(resolve => setTimeout(resolve, 10))
   assert.ok(provider.models().some(item => item.id === 'template:galgame-clean'))
+  assert.equal(provider.presets().find(item => item.active)?.id, 'galgame-clean')
   await provider.generate({ prompt: 'a quiet classroom', usage: 'background' })
   assert.match(requests.at(-1).prompt, /Clean cel-shaded anime/)
   assert.match(requests.at(-1).prompt, /composition and colour very clean/)

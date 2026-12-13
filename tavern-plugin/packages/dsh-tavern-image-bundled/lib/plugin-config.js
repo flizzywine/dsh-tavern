@@ -40,7 +40,7 @@ export const DEFAULTS = {
   defaultWorkflow: '', lockWorkflow: false, autoImageGen: true, imageGenCount: 2,
   smartImageSelection: false, characterAutoUpdate: false,
   styleArtists: '', stylePresets: [], activePreset: '', styleNegative: '',
-  promptSystem: 'worldbook', randomPromptTemplates: false, randomTemplateIds: [],
+  promptSystem: 'worldbook',
   promptPresets: [], promptDefault: undefined, promptEntries: [], activePromptPreset: '',
   promptMode: 'auto', worldbookEditorFormat: '', worldbookBookId: '', characterWorldbookBookId: '',
   designPromptMode: 'auto', closestMountTolerance: false, characterDesignRequirements: '', outfitDesignRequirements: '',
@@ -141,7 +141,7 @@ function applyPatch(config, patch, workflows) {
     ['promptSystem', ['workbench', 'worldbook']], ['promptMode', PROMPT_MODE_VALUES],
     ['worldbookEditorFormat', PROMPT_FORMATS], ['designPromptMode', DESIGN_PROMPT_MODES],
   ]) if (allowed.includes(patch[key])) config[key] = patch[key]
-  for (const key of ['imageDisplayWrap', 'imageDisplayCaption', 'imageDisplayActions', 'negativePromptEnabled', 'storyImageTargetOverride', 'randomPromptTemplates', 'lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance', 'allowChinesePrompt']) {
+  for (const key of ['imageDisplayWrap', 'imageDisplayCaption', 'imageDisplayActions', 'negativePromptEnabled', 'storyImageTargetOverride', 'lockWorkflow', 'overrideSteps', 'imageEnabled', 'plannerEnabled', 'storyImageAgentEnabled', 'storyImageInBackground', 'wardrobeHints', 'jpegOutput', 'characterAutoUpdate', 'closestMountTolerance', 'allowChinesePrompt']) {
     if (typeof patch[key] === 'boolean') config[key] = patch[key]
   }
   if (patch.imageDisplayWidth !== undefined) config.imageDisplayWidth = normalizeImageDisplayWidth(patch.imageDisplayWidth)
@@ -152,7 +152,6 @@ function applyPatch(config, patch, workflows) {
   if (typeof patch.comfyAuthPass === 'string' && patch.comfyAuthPass !== '') config.comfyAuthPass = patch.comfyAuthPass
   if (patch.clearComfyAuthToken === true) config.comfyAuthToken = ''
   if (patch.clearComfyAuthPass === true) config.comfyAuthPass = ''
-  if (Array.isArray(patch.randomTemplateIds)) config.randomTemplateIds = patch.randomTemplateIds.filter(id => typeof id === 'string').slice(0, 200)
   if (typeof patch.plannerEnabled !== 'boolean' && typeof patch.autoImageGen === 'boolean') config.plannerEnabled = patch.autoImageGen
   config.autoImageGen = config.plannerEnabled !== false
   if (Array.isArray(patch.promptEntries)) config.promptEntries = normalizePromptEntries(patch.promptEntries)

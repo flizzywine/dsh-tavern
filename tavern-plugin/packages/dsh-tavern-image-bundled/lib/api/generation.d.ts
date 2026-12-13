@@ -6,7 +6,7 @@ export interface ImageChannel {
   options?: Record<string, unknown>;
 }
 export interface ImageConfiguration {
-  promptSystem?: 'workbench' | 'worldbook'; randomPromptTemplates?: boolean; randomTemplateIds?: string[];
+  promptSystem?: 'workbench' | 'worldbook';
   imageBackend: string; activeImageChannel?: string; imageChannels: ImageChannel[]; maxImageBytes?: number;
   imageStoryResolution?: string; negativePromptEnabled?: boolean;
   activePromptPreset?: string; promptMode?: string; promptPresets?: unknown[]; promptDefault?: unknown;

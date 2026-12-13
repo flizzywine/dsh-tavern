@@ -2,7 +2,7 @@ import { normalizeDrawStrategy } from './draw-strategy.js'
 import { MAX_NATIVE_DRAW_BATCH } from './story-image-agent.js'
 import { createHash } from 'node:crypto'
 import { activeChannel } from './image-channels.js'
-import { generationTemplates, selectGenerationConfig, usesWorldbook } from './generation-selection.js'
+import { selectGenerationConfig, usesWorldbook } from './generation-selection.js'
 import { parsePlannerDecision, runPlanner } from './planner.js'
 import { applyCharacterSnapshot, boundCharacterSnapshot, mergeCharacterUpdates } from './character-history.js'
 import { withCardStyle } from './prompt-presets.js'
@@ -65,25 +65,19 @@ export function createStoryPlanner({
     return ''
   }
 
-  function autoImageRoute({ probe = false } = {}) {
+  function autoImageRoute() {
     const available = usable()
-    const isReady = ({ config: selected, workflow }) => {
-      if (selected.imageBackend !== 'comfyui' && selected.imageBackend) return Boolean(activeChannel(selected))
-      return selected.comfyMode !== 'simple' && Boolean(workflow || pickWorkflow(available, selected))
+    try {
+      const route = selectGenerationConfig(config, available, { keepTarget: config.storyImageTargetOverride === true })
+      const selected = route.config
+      const ready = selected.imageBackend && selected.imageBackend !== 'comfyui'
+        ? activeChannel(selected)
+        : selected.comfyMode !== 'simple' && (route.workflow || pickWorkflow(available, selected))
+      return ready ? route : null
+    } catch {
+      // The preset's bound channel or workflow may have been removed.
+      return null
     }
-    const candidates = config.randomPromptTemplates && !usesWorldbook(config)
-      ? generationTemplates(config).filter(item => !config.randomTemplateIds?.length || config.randomTemplateIds.includes(item.id))
-      : [null]
-    const routes = []
-    for (const template of candidates) {
-      try {
-        const selected = selectGenerationConfig(config, available, { templateId: template?.id, keepTarget: config.storyImageTargetOverride === true })
-        if (!isReady(selected)) continue
-        if (probe) return selected
-        routes.push(selected)
-      } catch { /* A removed route is not eligible for automatic planning. */ }
-    }
-    return routes.length ? routes[Math.floor(Math.random() * routes.length)] : null
   }
 
   const translationCache = new Map()

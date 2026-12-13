@@ -90,7 +90,7 @@ export function apply(ctx, { ready, data, gallery }) {
   // 同步和异步工具共用参数定义。
   const generationParameters = () => schema({
     prompt: { type: 'string', description: '画面描述。自然语言渠道可用中文或英文完整句；标签模型用其支持的 tag；structured 按设置保留分节。画风与参考图绑定由引擎追加。' },
-    template: { type: 'string', description: '工作台模式使用的模板名称或精确 ID；省略则用当前默认模板或随机范围。先 read_image_config 查看可用模板。' },
+    template: { type: 'string', description: '工作台模式使用的预设名称或精确 ID。省略时使用当前预设，未选择时使用默认预设。先 read_image_config 查看可用预设。' },
     negative: { type: 'string', description: '本张额外排除项，由渠道适配原生负面参数或合入描述。' },
     channel: { type: 'string', description: '精确渠道 ID 或唯一名字；comfyui 选择本地工作流。不填用当前渠道，不改变全局设置。' },
     workflow: { type: 'string', description: 'ComfyUI 工作流 ID，不填使用配图设置的默认工作流。' },
@@ -315,7 +315,7 @@ export function apply(ctx, { ready, data, gallery }) {
         .filter(entry => entry.enabled && !WORLDBOOK_MODES.includes(entry.mode) && String(entry.content || '').trim())
         .map(entry => ({ mode: entry.mode, table: bucket.label, title: entry.title, path: 'references/generated/' + generatedRuleName(bucket.id, entry.id) })))
       // 画风只列名字和 ID：三十多套的正面词合起来过万字，模型挑的时候用不上，要哪套再单独取。
-      return { promptSystem: cfg.promptSystem || 'workbench', templates: engine.templateModels?.() || [], randomTemplates: cfg.randomPromptTemplates === true, activeTemplateId: cfg.activePromptPreset || '__default__', activeChannelId: cfg.imageBackend === 'comfyui' ? 'comfyui' : cfg.activeImageChannel, channels, defaultWorkflow: cfg.defaultWorkflow,
+      return { promptSystem: cfg.promptSystem || 'workbench', templates: engine.templateModels?.() || [], activeTemplateId: cfg.activePromptPreset || '__default__', activeChannelId: cfg.imageBackend === 'comfyui' ? 'comfyui' : cfg.activeImageChannel, channels, defaultWorkflow: cfg.defaultWorkflow,
         presets: presets.map(item => ({ id: item.id, name: item.name, active: item.id === cfg.activePreset })), activePreset: cfg.activePreset, sizes: CARD_SIZES,
         ...(preReadRules.length ? { preReadRules } : {}) }
     },
