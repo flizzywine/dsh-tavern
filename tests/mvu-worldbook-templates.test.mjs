@@ -1,5 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { mkdtemp } from './helpers/temp-directory.mjs'
+import { assembleMvuTurnPrompts, loadMvuFixtures } from '../bin/lib/mvu-eval-core.mjs'
 import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
 import { createServerTemplateRuntime } from '../tavern-plugin/lib/domain/server-template-runtime.js'
 import { UpstreamTemplateRuntime } from './fixtures/upstream-template-runtime.mjs'
@@ -91,6 +96,43 @@ test('registered NPCs stay excluded through same-text copies in either order, ex
   }
   const card = { character_book: { entries: [{ name: copy.title, content: copy.content, constant: true }] } }
   assert.deepEqual(await rules(roster)({}, card, target), [])
+})
+
+test('default MVU evaluation injects the same selected and compressed rules as play', async () => {
+  const entries = [
+    { ...roster[0], caseSensitive: true, matchWholeWords: true }, roster[1],
+    { ...roster[0], ref: 'copy', title: '[mvu_update]副本', primaryKeys: ['副本'] },
+    { ref: 'base', title: '[mvu_update]常驻', constant: true, content: '只记录明确变化。' },
+    { ref: 'extra', title: '[mvu_update]补充', constant: false, primaryKeys: ['进门'], content: '只记录明确变化。' }
+  ]
+  const file = join(await mkdtemp(join(tmpdir(), 'mvu-roster-')), 'roster.json')
+  await writeFile(file, JSON.stringify({
+    card: { name: '测试卡', mvuUpdateRules: entries }, initialStatData: { NPC: {} },
+    turns: [{ userInput: '继续。', storyText: '关含英进门。' }]
+  }))
+  const [fixture] = await loadMvuFixtures([file])
+  const render = rules(entries)
+  for (const [storyText, expected, historyMessages = [], NPC = {}] of [
+    ['关含英进门。', ['关含英']],
+    ['她进门。', ['关玉'], [{ role: 'assistant', text: 'BOB 走近。' }]],
+    ['她进门。', ['关含英', '关玉']],
+    ['alice 和 ALICEX 跟着 BOB 进门。', ['关玉']],
+    ['ALICE 和副本进门。', [], [], { 关含英: { 气血: 500 } }]
+  ]) {
+    const turn = { ...fixture.turns[0], storyText }
+    const currentVariables = { stat_data: { NPC } }
+    const messages = [...historyMessages, { role: 'user', text: turn.userInput }, { role: 'assistant', text: storyText }]
+    const actual = await render({ messages }, fixture.card, {
+      messageId: messages.length - 1, message: messages.at(-1), variables: currentVariables
+    })
+    assert.deepEqual(names(actual), expected)
+    const evaluation = assembleMvuTurnPrompts(fixture, turn, { currentVariables, historyMessages })
+    assert.deepEqual(evaluation.injectedEntries.map(entry => entry.content), actual)
+    assert.equal(evaluation.sections.updateRules.injectedCount, actual.length)
+    assert.ok(evaluation.settlementRequest.turnContext.includes(actual.join('\n\n')))
+  }
+  const experiment = assembleMvuTurnPrompts(fixture, fixture.turns[0], { onlyTriggeredKeywordRules: true })
+  assert.deepEqual(names(experiment.injectedEntries.map(entry => entry.content)), [])
 })
 
 test('NPC registration uses the card identity and aliases, keeps ambiguity, and compresses the fallback', async () => {

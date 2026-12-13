@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse as parseYaml } from 'yaml'
 import * as mvuSettlementMod from '../../tavern-plugin/lib/domain/mvu-background-settlement.js'
-import * as playWorldBookMod from '../../tavern-plugin/lib/domain/play-world-book.js'
+import { selectMvuSettlementRules } from '../../tavern-plugin/lib/domain/play-world-book.js'
 const {
   MVU_SUBMIT_UPDATE_TOOL,
   createMvuBackgroundTaskFrame,
@@ -142,6 +142,8 @@ function normalizeRuleEntries(rawRules) {
       enabled: obj.enabled !== false,
       primaryKeys,
       secondaryKeys,
+      caseSensitive: obj.caseSensitive ?? null,
+      matchWholeWords: obj.matchWholeWords ?? null,
       selective: Boolean(obj.selective),
       selectiveLogic: Number(obj.selectiveLogic) || 0,
       scanDepth: Number.isInteger(obj.scanDepth) ? obj.scanDepth : 2,
@@ -309,7 +311,7 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
     systemAppend: options.systemAppend,
   })
 
-  // 2. [mvu_update] rules evaluation (constant blue-light + keyword entries)
+  // 2. Keep raw keyword statistics separate from the rules actually injected by play.
   const ruleEval = evaluateMvuRuleActivation(card.mvuUpdateRules, {
     historyMessages,
     userInput: turnSpec.userInput,
@@ -319,21 +321,19 @@ export function assembleMvuTurnPrompts(fixture, turnSpec, state = {}, options = 
   let injectedEntries
   if (onlyTriggeredKeywordRules) {
     injectedEntries = [...ruleEval.constantEntries, ...ruleEval.triggeredKeywordEntries]
-  } else if (typeof playWorldBookMod.filterMvuUpdateRuleEntries === 'function') {
+  } else {
     const scanMessages = [
       ...historyMessages,
       ...(turnSpec.userInput ? [{ role: 'user', text: turnSpec.userInput }] : []),
       { role: 'assistant', text: turnSpec.storyText },
     ]
     const targetMsgId = scanMessages.length - 1
-    injectedEntries = playWorldBookMod.filterMvuUpdateRuleEntries(ruleEval.enabledEntries, {
+    injectedEntries = selectMvuSettlementRules(ruleEval.enabledEntries, {
       chat: { messages: scanMessages },
       target: { messageId: targetMsgId, message: scanMessages[targetMsgId], variables },
       worldBook: { view: { raw: { scan_depth: 2 } } },
       projection: { charName: card.name },
     })
-  } else {
-    injectedEntries = ruleEval.enabledEntries
   }
   const updateRules = injectedEntries.map(entry => entry.content)
 

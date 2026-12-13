@@ -193,6 +193,25 @@ export function filterMvuUpdateRuleEntries(entries, { chat, target, worldBook, p
   return [...constantEntries, ...triggered]
 }
 
+/** Select the rules for both play and evaluation, before any template execution. */
+export function selectMvuSettlementRules(entries, { chat = {}, target, worldBook, projection } = {}) {
+  const enabled = entries.filter(entry =>
+    entry.enabled !== false && isMvuUpdateEntry(entry) && entry.content?.trim())
+  const context = { chat, target, projection, settings: worldBookSettings(worldBook) }
+  const active = filterMvuUpdateRuleEntries(selectMvuNpcRegistrations(enabled, context), context)
+  // Preserve the first active rule's position, even when a later copy supplies the NPC profile.
+  const unique = new Map()
+  for (const entry of active) {
+    const content = entry.content.trim()
+    const first = unique.get(content)
+    if (!first) unique.set(content, entry)
+    else if (entry.mvuNpcRegistration && !first.mvuNpcRegistration) {
+      unique.set(content, { ...first, mvuNpcRegistration: entry.mvuNpcRegistration })
+    }
+  }
+  return renderMvuNpcRegistrations([...unique.values()])
+}
+
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
 // 对话气泡, 'on' | 'off' | null (card-stage-settings.js cardBubbleChoice).
 export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
@@ -203,22 +222,10 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
       : []
     // A standalone binding can replace the embedded book in bound(). Settlement
     // still needs the card's own rules, once each when the book is also bound.
-    const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry =>
-      entry.enabled !== false && isMvuUpdateEntry(entry) && entry.content?.trim())
     const options = { charName: card?.name, macroState: chat.macroState }
-    const context = { chat, target, projection: options, settings: worldBookSettings(worldBook) }
-    const active = filterMvuUpdateRuleEntries(selectMvuNpcRegistrations(enabledRules, context), context)
-    // Preserve the first active rule's position, even when a later copy supplies the NPC profile.
-    const unique = new Map()
-    for (const entry of active) {
-      const content = entry.content.trim()
-      const first = unique.get(content)
-      if (!first) unique.set(content, entry)
-      else if (entry.mvuNpcRegistration && !first.mvuNpcRegistration) {
-        unique.set(content, { ...first, mvuNpcRegistration: entry.mvuNpcRegistration })
-      }
-    }
-    const entries = renderMvuNpcRegistrations([...unique.values()])
+    const entries = selectMvuSettlementRules([...cardEntries, ...(worldBook?.view?.entries || [])], {
+      chat, target, worldBook, projection: options
+    })
     if (!entries.some(entry => isWorldBookTemplateEntry(entry) || hasTavernHelperVariableMacro(entry.content))) {
       return entries.map(entry => projectAgentContent(entry.content, options).agentText).filter(Boolean)
     }
