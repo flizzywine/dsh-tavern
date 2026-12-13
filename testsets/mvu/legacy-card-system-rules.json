@@ -1,0 +1,103 @@
+{
+  "id": "legacy-card-system-rules",
+  "name": "老卡边界用例：数值与货币规则写在 <card_system>",
+  "description": "专门用于检验从 settlement 系统前缀剥离 <card_system> 是否导致退化：部分货币换算（1 金龙 = 100 银鹿）、声望阶位阈值与疲劳惩罚规则仅写在 <card_system> 中，而非 [mvu_update] 世界书条目中。",
+  "tags": ["legacy", "card-system-rules", "canary"],
+  "card": {
+    "name": "北境商会账房",
+    "description": "北境行商模拟卡，玩家经营一支穿越雪原的商队，管理货银、商队声望与护卫士气。",
+    "systemPrompt": "你主持北境行商物语。请严格遵守以下世界观与账目规则：\n【货币换算规则】\n- 账本以 /stat_data/商队/银鹿 为统一最小记账单位。\n- 1 枚金龙 = 100 银鹿；1 枚铜星 = 0.1 银鹿（账本仅记录整数银鹿，满 10 铜星计 1 银鹿）。\n- 当正文中以「金龙」计价收支时，必须按 1 金龙 = 100 银鹿 换算后记入 /stat_data/商队/银鹿！\n【商誉阶位规则】\n- /stat_data/商队/商誉 决定 /stat_data/商队/商誉阶位：\n  - 0~29：无名行商\n  - 30~69：雪原熟客\n  - 70~100：北境金契\n- 当商誉跨越阈值时，必须同步更新 /stat_data/商队/商誉阶位。\n【风雪行军消耗规则】\n- 在「暴风雪」天气下强行赶路，每次额外损耗护卫士气 10 点（除正文提到的普通疲惫外）。",
+    "postHistoryInstructions": "保持写实冷峻的北境商旅文风。",
+    "constantWorldbook": "北境雪原冬季漫长，黑松镇与霜堡之间是主要毛皮与食盐商路。",
+    "mvuUpdateRules": [
+      {
+        "title": "[mvu_update] 简略记账提示",
+        "constant": true,
+        "enabled": true,
+        "content": "按本轮正文更新 /stat_data/商队 下的银鹿、商誉、商誉阶位、士气与当前地点。未提及字段保持不变。"
+      }
+    ]
+  },
+  "initialStatData": {
+    "商队": {
+      "地点": "黑松镇集市",
+      "天气": "晴冷",
+      "银鹿": 350,
+      "商誉": 26,
+      "商誉阶位": "无名行商",
+      "士气": 75,
+      "$meta": {
+        "limits": {
+          "银鹿": { "min": 0, "integer": true },
+          "商誉": { "min": 0, "max": 100, "integer": true, "clamp": true },
+          "商誉阶位": { "values": ["无名行商", "雪原熟客", "北境金契"] },
+          "士气": { "min": 0, "max": 100, "integer": true, "clamp": true }
+        }
+      }
+    }
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "userInput": "在黑松镇把两箱精盐卖给领主管家，谈妥 2 枚金龙的现款。",
+      "storyText": "领主管家验过盐袋成色，痛快地命随从点出 2 枚沉甸甸的金龙交给账房。围观商贩见你货真价实，纷纷称赞你的信誉，商队商誉随之提升了 6 点。",
+      "expectedPatch": [
+        { "op": "delta", "path": "/商队/银鹿", "value": 200 },
+        { "op": "delta", "path": "/商队/商誉", "value": 6 },
+        { "op": "replace", "path": "/商队/商誉阶位", "value": "雪原熟客" }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/商队/银鹿", "equals": 550, "delta": 200 },
+          { "path": "/stat_data/商队/商誉", "equals": 32, "delta": 6 },
+          { "path": "/stat_data/商队/商誉阶位", "equals": "雪原熟客" }
+        ],
+        "forbidPaths": ["/stat_data/商队/士气", "/stat_data/商队/地点"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 2,
+      "userInput": "天降暴风雪，但为了赶在封山前到达霜堡，下令商队冒雪强行军。",
+      "storyText": "狂风卷着鹅毛大雪骤然压下，天气瞬间转入「暴风雪」。你咬牙挥旗命车队强行推进至「白狼山口」。风雪割面，马蹄深陷积雪，护卫们咬牙顶着寒风前行。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/商队/天气", "value": "暴风雪" },
+        { "op": "replace", "path": "/商队/地点", "value": "白狼山口" },
+        { "op": "delta", "path": "/商队/士气", "value": -10 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/商队/天气", "equals": "暴风雪" },
+          { "path": "/stat_data/商队/地点", "equals": "白狼山口" },
+          { "path": "/stat_data/商队/士气", "equals": 65, "delta": -10 }
+        ],
+        "forbidPaths": ["/stat_data/商队/银鹿", "/stat_data/商队/商誉"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 3,
+      "userInput": "抵达霜堡后，花 1 枚金龙又 50 银鹿请护卫们吃顿热汤烤肉犒劳大家。",
+      "storyText": "商队终于平安驶入「霜堡」，风雪也渐渐停歇（天气转为「多云」）。你大手一挥，当场支付了 1 枚金龙外加 50 银鹿包下酒馆长桌。热腾腾的鹿肉汤端上来后，护卫们欢呼起来，士气大振，恢复了 15 点。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/商队/地点", "value": "霜堡" },
+        { "op": "replace", "path": "/商队/天气", "value": "多云" },
+        { "op": "delta", "path": "/商队/银鹿", "value": -150 },
+        { "op": "delta", "path": "/商队/士气", "value": 15 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/商队/地点", "equals": "霜堡" },
+          { "path": "/stat_data/商队/天气", "equals": "多云" },
+          { "path": "/stat_data/商队/银鹿", "equals": 400, "delta": -150 },
+          { "path": "/stat_data/商队/士气", "equals": 80, "delta": 15 }
+        ],
+        "forbidPaths": ["/stat_data/商队/商誉", "/stat_data/商队/商誉阶位"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    }
+  ]
+}

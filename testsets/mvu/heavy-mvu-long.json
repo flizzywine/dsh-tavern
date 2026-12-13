@@ -1,0 +1,249 @@
+{
+  "id": "heavy-mvu-long",
+  "name": "重度 MVU 长卡：苍穹学院编年史",
+  "description": "模拟重度长卡结构：大 <card_system> 写作规范、深层大 Schema（含大量默认 false 键与 5 名同构角色属性/同限值兄弟路径）、多条常驻蓝灯与专题关键词 [mvu_update] 规则。",
+  "tags": ["heavy", "long-prompt", "schema-bloat", "keyword-rules"],
+  "card": {
+    "name": "苍穹学院主持人",
+    "description": "苍穹学院是悬浮于云海之上的炼金与星术学府，由白塔议会、铁砧工坊、夜莺情报署与晨星骑士团四大阵营共同维系秩序。玩家作为新生卷入学院暗流，在学业、炼金、比武、社交与阵营博弈之间做出抉择。",
+    "systemPrompt": "【叙事文风与正文协议】\n1. 全文采用第三人称有限视角或第二人称沉浸视角，严禁跳出角色进行元叙事说明，严禁在正文中直接暴露数值面板或变量路径。\n2. 场景描写须兼顾视觉、听觉与氛围层次：清晨浮空岛的云雾与钟声、炼金工坊的硫磺与铜器反光、藏书阁羊皮纸与星象仪低鸣、比武场石砖与魔力涟漪，均应随剧情自然浮现。\n3. 对话节奏须区分不同角色声线：塞西莉亚措辞克制而严谨，常带贵族学院的礼节与留白；洛伦语气爽朗直接，习惯用锻造与力学作比；薇薇安话语轻快多变，喜欢试探与反问；卡修斯简短冷峻，只陈述经过确认的事实；米拉温柔细心，善于安抚他人情绪。\n4. 战斗与切磋描写须交代起手、距离、魔力波动与受击反馈，禁止一笔带过的空洞胜负。\n5. 炼金与工坊流程须描写药材处理、火候控制、魔力注入与成败征兆，不可跳过关键步骤。\n6. 学院内的日常互动应体现时间流动与昼夜交替，避免无理由的瞬移或时间停滞。\n7. 严禁替玩家决定重大立场转向或强行完成未宣告的重大交易；当玩家提出探索或交涉意图时，应给出清晰的反馈与后续钩子。\n8. 段落长度保持疏密有致，长描与短对话交替出现，避免连续堆砌三段以上纯背景设定。\n9. 每次回复末尾不附加作者按语、不附加选项列表、不输出任何 XML/JSON 变量标签。\n10. 涉及阵营声望变化时，通过旁观者反应、徽章礼节或传闻流言自然呈现，不要直白播报分数。\n11. 涉及角色好感或警戒变化时，通过眼神停顿、站位距离、语气冷暖与小动作体现。\n12. 保持长期伏笔一致性：白塔议会正在调查星核漏能事件，夜莺情报署暗中搜集遗迹残片，铁砧工坊因矿石短缺提高委托报酬，晨星骑士团加强夜间巡逻。\n13. 每次场景切换应交代通行路径（如浮空长廊、升降星梯、石拱桥），增强空间真实感。\n14. 若本轮涉及消费或交易，正文应自然点明金额与货品，使世界经济质感可信。\n15. 描写受伤与疲惫时要体现呼吸、重心与魔力运转受阻，恢复休息后则体现状态回暖。",
+    "postHistoryInstructions": "严格遵守苍穹学院的氛围与角色声线，保持每轮正文 500-900 字，结尾留出自然行动切口。",
+    "constantWorldbook": "苍穹学院由四座浮空主岛构成：主岛白塔（议会与藏书阁）、东岛铁砧（工坊与炼金室）、西岛晨星（演武场与宿舍）、北岛夜莺（市集与情报站）。学院通用货币为星币，100 星币相当于普通学徒一周生活费。",
+    "mvuUpdateRules": [
+      {
+        "title": "[mvu_update] 核心时间与资源常驻规则",
+        "constant": true,
+        "enabled": true,
+        "content": "常驻规则：仅依据本轮正文确认的事实更新 /stat_data/世界、/stat_data/主角、/stat_data/同伴 与 /stat_data/阵营。\n- 时间推进须同步更新天数与时段。\n- 主角生命与魔力采用 \"当前/上限\" meter 格式，普通增减优先使用 op=\"delta\" 传整数。\n- 星币变动须与正文明确提及的收入或支出一致。"
+      },
+      {
+        "title": "[mvu_update] 同伴关系通用常驻规则",
+        "constant": true,
+        "enabled": true,
+        "content": "常驻规则：同伴对象下每人包含 好感度(0-100)、信任度(0-100)、警戒度(0-100)、当前位置、当前状态。\n- 仅更新本轮出场并发生实质互动的同伴；未出场同伴不得修改。\n- 好感度/信任度/警戒度单轮变化幅度通常在 ±1 到 ±15 之间，严禁无故跳变。"
+      },
+      {
+        "title": "[mvu_update] 战斗与演武负伤规则",
+        "constant": false,
+        "primaryKeys": ["战斗", "演武", "比武", "负伤", "剑气", "魔力冲击"],
+        "scanDepth": 2,
+        "enabled": true,
+        "content": "专题规则（战斗/演武）：\n- 受到攻击或魔力反噬时，按正文伤势用 delta 扣减 /stat_data/主角/生命 与 /stat_data/主角/魔力。\n- 演武胜利时，/stat_data/主角/战绩/胜场 +1，并酌情提升晨星骑士团声望。\n- 负伤时更新 /stat_data/主角/异常状态（如「轻伤」「魔力透支」）。"
+      },
+      {
+        "title": "[mvu_update] 炼金与工坊制作规则",
+        "constant": false,
+        "primaryKeys": ["炼金", "坩埚", "药剂", "配方", "锻造", "铁砧工坊"],
+        "scanDepth": 2,
+        "enabled": true,
+        "content": "专题规则（炼金/锻造）：\n- 成功炼制药剂或锻造器物时，/stat_data/主角/炼金熟练度 提升 2-8 点，/stat_data/主角/魔力 按消耗扣减。\n- 成品加入 /stat_data/主角/行囊，消耗的材料从 /stat_data/主角/材料库 中移除或减少。\n- 交付工坊委托时，提升 /stat_data/阵营/铁砧工坊/声望。"
+      },
+      {
+        "title": "[mvu_update] 市集交易与情报购买规则",
+        "constant": false,
+        "primaryKeys": ["市集", "购买", "交易", "星币", "情报", "夜莺"],
+        "scanDepth": 2,
+        "enabled": true,
+        "content": "专题规则（交易/情报）：\n- 购买商品或情报时，扣减 /stat_data/主角/星币 并将物品或情报条目加入对应数组。\n- 与夜莺情报署交易并守信时，提升 /stat_data/阵营/夜莺情报署/声望。"
+      },
+      {
+        "title": "[mvu_update] 白塔议会与星术研习规则",
+        "constant": false,
+        "primaryKeys": ["藏书阁", "星术", "白塔", "星核", "古籍", "冥想"],
+        "scanDepth": 2,
+        "enabled": true,
+        "content": "专题规则（星术/白塔）：\n- 在藏书阁研习古籍或星象仪时，/stat_data/主角/星术学识 提升 2-6 点。\n- 冥想恢复魔力时，用 delta 恢复 /stat_data/主角/魔力（不超过上限）。"
+      }
+    ]
+  },
+  "initialStatData": {
+    "世界": {
+      "天数": 3,
+      "时段": "上午",
+      "区域": "白塔主岛·藏书阁",
+      "天气": "晴朗云海",
+      "星核波动": 12,
+      "$meta": {
+        "limits": {
+          "天数": { "min": 1, "integer": true },
+          "星核波动": { "min": 0, "max": 100, "integer": true, "clamp": true }
+        }
+      }
+    },
+    "主角": {
+      "生命": "100/100",
+      "魔力": "80/100",
+      "星币": 240,
+      "炼金熟练度": 18,
+      "星术学识": 22,
+      "异常状态": "无",
+      "战绩": {
+        "胜场": 2,
+        "败场": 0
+      },
+      "行囊": ["学院徽章", "初级星术笔记"],
+      "材料库": ["月光草", "星尘砂", "赤铜锭"],
+      "已获情报": ["星核漏能传闻"],
+      "$meta": {
+        "limits": {
+          "生命": { "meter": true, "min": 0, "max": 200, "clamp": true },
+          "魔力": { "meter": true, "min": 0, "max": 200, "clamp": true },
+          "星币": { "min": 0, "integer": true },
+          "炼金熟练度": { "min": 0, "max": 100, "integer": true, "clamp": true },
+          "星术学识": { "min": 0, "max": 100, "integer": true, "clamp": true }
+        }
+      }
+    },
+    "同伴": {
+      "塞西莉亚": { "好感度": 35, "信任度": 30, "警戒度": 20, "位置": "藏书阁", "状态": "研读星图" },
+      "洛伦": { "好感度": 40, "信任度": 45, "警戒度": 10, "位置": "铁砧工坊", "状态": "锻造中" },
+      "薇薇安": { "好感度": 25, "信任度": 15, "警戒度": 45, "位置": "北岛市集", "状态": "收集流言" },
+      "卡修斯": { "好感度": 20, "信任度": 25, "警戒度": 35, "位置": "晨星演武场", "状态": "巡逻执勤" },
+      "米拉": { "好感度": 50, "信任度": 55, "警戒度": 5, "位置": "药草温室", "状态": "照料药草" },
+      "$meta": {
+        "limits": {
+          "塞西莉亚/好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "塞西莉亚/信任度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "塞西莉亚/警戒度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "洛伦/好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "洛伦/信任度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "洛伦/警戒度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "薇薇安/好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "薇薇安/信任度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "薇薇安/警戒度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "卡修斯/好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "卡修斯/信任度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "卡修斯/警戒度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "米拉/好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "米拉/信任度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true },
+          "米拉/警戒度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true }
+        }
+      }
+    },
+    "阵营": {
+      "白塔议会": { "声望": 20, "态度": "中立" },
+      "铁砧工坊": { "声望": 30, "态度": "友善" },
+      "夜莺情报署": { "声望": 10, "态度": "中立" },
+      "晨星骑士团": { "声望": 15, "态度": "中立" },
+      "$meta": {
+        "limits": {
+          "白塔议会/声望": { "min": -100, "max": 100, "integer": true, "clamp": true },
+          "铁砧工坊/声望": { "min": -100, "max": 100, "integer": true, "clamp": true },
+          "夜莺情报署/声望": { "min": -100, "max": 100, "integer": true, "clamp": true },
+          "晨星骑士团/声望": { "min": -100, "max": 100, "integer": true, "clamp": true }
+        }
+      }
+    }
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "userInput": "在藏书阁向塞西莉亚请教星核古籍，并一起冥想校准魔力。",
+      "storyText": "高耸的藏书阁穹顶透下淡金色天光，塞西莉亚将一卷星核古籍摊在长案上，逐行替你剖析古代星阵的回路结构。你听得十分专注，星术学识增长了 4 点。随后你们各自静坐冥想片刻，你紊乱的魔力渐渐充盈，恢复了 15 点魔力。塞西莉亚见你悟性极佳，神色罕见地缓和下来，对你的好感度提高 4 点、信任度提高 5 点、警戒度降低 3 点。",
+      "expectedPatch": [
+        { "op": "delta", "path": "/主角/星术学识", "value": 4 },
+        { "op": "delta", "path": "/主角/魔力", "value": 15 },
+        { "op": "delta", "path": "/同伴/塞西莉亚/好感度", "value": 4 },
+        { "op": "delta", "path": "/同伴/塞西莉亚/信任度", "value": 5 },
+        { "op": "delta", "path": "/同伴/塞西莉亚/警戒度", "value": -3 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/主角/星术学识", "equals": 26, "delta": 4 },
+          { "path": "/stat_data/主角/魔力", "equals": "95/100" },
+          { "path": "/stat_data/同伴/塞西莉亚/好感度", "delta": 4, "equals": 39 },
+          { "path": "/stat_data/同伴/塞西莉亚/信任度", "delta": 5, "equals": 35 },
+          { "path": "/stat_data/同伴/塞西莉亚/警戒度", "delta": -3, "equals": 17 }
+        ],
+        "forbidPaths": ["/stat_data/同伴/洛伦", "/stat_data/同伴/薇薇安", "/stat_data/同伴/卡修斯", "/stat_data/同伴/米拉", "/stat_data/主角/星币"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 2,
+      "userInput": "乘浮空星梯前往东岛铁砧工坊，与洛伦一起用月光草炼制一瓶清辉药剂。",
+      "storyText": "午后（时段变为「下午」），你沿着浮空长廊来到东岛铁砧工坊（区域变为「东岛·铁砧工坊」）。洛伦正守在坩埚旁调试火候，见你带来月光草便大笑着让出操作台。你消耗掉材料库中的月光草，注入 20 点魔力稳住焰心，终于成功炼出一瓶澄澈的「清辉药剂」收入行囊。你的炼金熟练度提升了 5 点，洛伦拍着你的肩膀连声称赞（好感度 +3，信任度 +4），铁砧工坊的管事也记下了你的贡献（铁砧工坊声望 +5）。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/世界/时段", "value": "下午" },
+        { "op": "replace", "path": "/世界/区域", "value": "东岛·铁砧工坊" },
+        { "op": "remove", "path": "/主角/材料库/0" },
+        { "op": "delta", "path": "/主角/魔力", "value": -20 },
+        { "op": "insert", "path": "/主角/行囊/-", "value": "清辉药剂" },
+        { "op": "delta", "path": "/主角/炼金熟练度", "value": 5 },
+        { "op": "delta", "path": "/同伴/洛伦/好感度", "value": 3 },
+        { "op": "delta", "path": "/同伴/洛伦/信任度", "value": 4 },
+        { "op": "delta", "path": "/阵营/铁砧工坊/声望", "value": 5 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/世界/时段", "equals": "下午" },
+          { "path": "/stat_data/世界/区域", "equals": "东岛·铁砧工坊" },
+          { "path": "/stat_data/主角/魔力", "equals": "75/100" },
+          { "path": "/stat_data/主角/行囊", "contains": "清辉药剂" },
+          { "path": "/stat_data/主角/炼金熟练度", "equals": 23, "delta": 5 },
+          { "path": "/stat_data/同伴/洛伦/好感度", "delta": 3 },
+          { "path": "/stat_data/阵营/铁砧工坊/声望", "delta": 5, "equals": 35 }
+        ],
+        "forbidPaths": ["/stat_data/同伴/塞西莉亚", "/stat_data/同伴/卡修斯", "/stat_data/主角/生命"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 3,
+      "userInput": "傍晚赶去晨星演武场，接受卡修斯的实战切磋。",
+      "storyText": "傍晚（时段变为「傍晚」），你踏入西岛晨星演武场（区域变为「西岛·晨星演武场」）。卡修斯执木剑示意比武开始。交锋十余回合后，你硬抗了一道凌厉剑气，肩头吃痛（生命 -18），同时释放星盾抵消反震（魔力 -15），最终抓准破绽点中卡修斯手腕赢下这场演武（战绩胜场 +1）。卡修斯收剑颔首，虽仍保持骑士的克制，但对你的好感度提升 4 点、信任度提升 6 点，晨星骑士团声望提升 6 点。你的肩头留下了些许淤青（异常状态变为「轻伤」）。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/世界/时段", "value": "傍晚" },
+        { "op": "replace", "path": "/世界/区域", "value": "西岛·晨星演武场" },
+        { "op": "delta", "path": "/主角/生命", "value": -18 },
+        { "op": "delta", "path": "/主角/魔力", "value": -15 },
+        { "op": "delta", "path": "/主角/战绩/胜场", "value": 1 },
+        { "op": "replace", "path": "/主角/异常状态", "value": "轻伤" },
+        { "op": "delta", "path": "/同伴/卡修斯/好感度", "value": 4 },
+        { "op": "delta", "path": "/同伴/卡修斯/信任度", "value": 6 },
+        { "op": "delta", "path": "/阵营/晨星骑士团/声望", "value": 6 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/主角/生命", "equals": "82/100" },
+          { "path": "/stat_data/主角/魔力", "equals": "60/100" },
+          { "path": "/stat_data/主角/战绩/胜场", "equals": 3, "delta": 1 },
+          { "path": "/stat_data/主角/异常状态", "equals": "轻伤" },
+          { "path": "/stat_data/同伴/卡修斯/信任度", "delta": 6 },
+          { "path": "/stat_data/阵营/晨星骑士团/声望", "delta": 6, "equals": 21 }
+        ],
+        "forbidPaths": ["/stat_data/主角/星币", "/stat_data/同伴/米拉", "/stat_data/同伴/薇薇安"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 4,
+      "userInput": "夜晚去北岛市集找薇薇安，花 60 星币购买关于星核遗迹的情报。",
+      "storyText": "入夜后（时段变为「夜晚」），你穿过悬桥来到灯火斑斓的北岛市集（区域变为「北岛·市集」）。薇薇安在茶棚角落冲你眨了眨眼，收下你递出的 60 枚星币，将一枚加密铜筒滑进你掌心——里面记着「遗迹密道入口」的准确坐标。她欣赏你的干脆利落，警戒度下降 5 点、好感度上升 5 点，夜莺情报署的声望也随之上升 4 点。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/世界/时段", "value": "夜晚" },
+        { "op": "replace", "path": "/世界/区域", "value": "北岛·市集" },
+        { "op": "delta", "path": "/主角/星币", "value": -60 },
+        { "op": "insert", "path": "/主角/已获情报/-", "value": "遗迹密道入口" },
+        { "op": "delta", "path": "/同伴/薇薇安/警戒度", "value": -5 },
+        { "op": "delta", "path": "/同伴/薇薇安/好感度", "value": 5 },
+        { "op": "delta", "path": "/阵营/夜莺情报署/声望", "value": 4 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/主角/星币", "equals": 180, "delta": -60 },
+          { "path": "/stat_data/主角/已获情报", "contains": "遗迹密道入口" },
+          { "path": "/stat_data/同伴/薇薇安/警戒度", "delta": -5, "equals": 40 },
+          { "path": "/stat_data/同伴/薇薇安/好感度", "delta": 5, "equals": 30 },
+          { "path": "/stat_data/阵营/夜莺情报署/声望", "delta": 4, "equals": 14 }
+        ],
+        "forbidPaths": ["/stat_data/主角/生命", "/stat_data/主角/魔力", "/stat_data/同伴/塞西莉亚"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    }
+  ]
+}

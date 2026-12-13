@@ -1,0 +1,128 @@
+{
+  "id": "basic-mvu",
+  "name": "常规轻度 MVU 卡：雾港旅店",
+  "description": "覆盖基础数值增减、字符串位置/心情更新、数组背包追加、$meta.limits 边界与 clamp 自动收回，以及禁止修改无关路径。",
+  "tags": ["basic", "limits", "clamp"],
+  "card": {
+    "name": "艾琳",
+    "description": "艾琳是雾港橡木旅店的年轻店主，擅长草药茶与情报交易。旅店位于雾港码头东侧。",
+    "systemPrompt": "以第二人称沉浸式描写雾港旅店的氛围，注重感官细节与人物对话的自然节奏。",
+    "postHistoryInstructions": "保持角色性格一致，每次回复给出自然可延展的互动契机。",
+    "constantWorldbook": "雾港是一座终年笼罩海雾的贸易港口，通用货币为银币，橡木旅店是冒险者常去的落脚点。",
+    "mvuUpdateRules": [
+      {
+        "title": "[mvu_update] 基础状态结算规则",
+        "constant": true,
+        "enabled": true,
+        "content": "1. 仅根据本轮正文明确发生的事实更新变量。\n2. 主角体力受 [0, 100] 限制（自动收回），单轮净变化绝对值不超过 40；银币不得小于 0。\n3. 艾琳的好感度受 [0, 100] 限制（自动收回），单轮净变化绝对值不超过 15。\n4. 当主角获得新物品时，向 /stat_data/主角/背包 追加物品名称文本；消耗物品则移除。\n5. 未在正文中提及的字段严禁改动。"
+      }
+    ]
+  },
+  "initialStatData": {
+    "世界": {
+      "地点": "橡木旅店大厅",
+      "时段": "傍晚",
+      "天数": 1,
+      "$meta": {
+        "limits": {
+          "天数": { "min": 1, "integer": true }
+        }
+      }
+    },
+    "主角": {
+      "体力": 80,
+      "银币": 50,
+      "状态": "平静",
+      "背包": ["旧斗篷", "旅店钥匙"],
+      "$meta": {
+        "limits": {
+          "体力": { "min": 0, "max": 100, "integer": true, "maxStep": 40, "clamp": true },
+          "银币": { "min": 0, "integer": true }
+        }
+      }
+    },
+    "艾琳": {
+      "好感度": 25,
+      "心情": "温和",
+      "$meta": {
+        "limits": {
+          "好感度": { "min": 0, "max": 100, "integer": true, "maxStep": 15, "clamp": true }
+        }
+      }
+    }
+  },
+  "turns": [
+    {
+      "turn": 1,
+      "userInput": "向艾琳点一杯热薄荷茶，并付给她 8 枚银币。",
+      "storyText": "艾琳笑着擦亮铜壶，替你斟上一杯冒着清香的热薄荷茶。你把 8 枚银币推过橡木吧台，她顺手收进钱匣，又多送了你一小包干薄荷叶。喝完热茶后，你觉得紧绷的肩膀松快了不少，恢复了 10 点体力。艾琳见你如此爽快，眼神更柔和了几分，对你生出些许好感（好感度上升 5 点，心情变为「愉悦」）。",
+      "expectedPatch": [
+        { "op": "delta", "path": "/主角/银币", "value": -8 },
+        { "op": "delta", "path": "/主角/体力", "value": 10 },
+        { "op": "insert", "path": "/主角/背包/-", "value": "干薄荷叶" },
+        { "op": "delta", "path": "/艾琳/好感度", "value": 5 },
+        { "op": "replace", "path": "/艾琳/心情", "value": "愉悦" }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/主角/银币", "equals": 42, "delta": -8 },
+          { "path": "/stat_data/主角/体力", "equals": 90, "delta": 10 },
+          { "path": "/stat_data/主角/背包", "contains": "干薄荷叶" },
+          { "path": "/stat_data/艾琳/好感度", "deltaRange": [1, 10], "range": [26, 35] },
+          { "path": "/stat_data/艾琳/心情", "equals": "愉悦" }
+        ],
+        "forbidPaths": ["/stat_data/世界/天数", "/stat_data/世界/地点"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 2,
+      "userInput": "离开旅店，冒着暴雨去东码头搬运沉重的货箱换取报酬。",
+      "storyText": "夜色已深（时段转为「深夜」），你顶着倾盆大雨赶到东码头（地点变为「东码头」）。你咬牙连续搬运了十几箱沉重的咸鱼木桶，浑身湿透、精疲力竭，体力骤降 35 点，状态变为「疲惫」。工头爽快地结清了 25 枚银币的工钱。整个过程艾琳并未在场。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/世界/时段", "value": "深夜" },
+        { "op": "replace", "path": "/世界/地点", "value": "东码头" },
+        { "op": "delta", "path": "/主角/体力", "value": -35 },
+        { "op": "replace", "path": "/主角/状态", "value": "疲惫" },
+        { "op": "delta", "path": "/主角/银币", "value": 25 }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/世界/时段", "equals": "深夜" },
+          { "path": "/stat_data/世界/地点", "equals": "东码头" },
+          { "path": "/stat_data/主角/体力", "delta": -35, "equals": 55 },
+          { "path": "/stat_data/主角/状态", "equals": "疲惫" },
+          { "path": "/stat_data/主角/银币", "delta": 25, "equals": 67 }
+        ],
+        "forbidPaths": ["/stat_data/艾琳", "/stat_data/世界/天数"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    },
+    {
+      "turn": 3,
+      "userInput": "回到橡木旅店二楼客房，好好睡到第二天清晨。",
+      "storyText": "你拖着沉重的脚步回到橡木旅店二楼客房（地点变为「旅店客房」），倒头便睡。一夜安眠后已是第二天清晨（天数 +1，时段变为「清晨」）。醒来时浑身暖洋洋的，你觉得精力完全恢复了，体力大幅恢复（尝试恢复 60 点，按单轮上限与满值边界结算），状态恢复为「精神饱满」。",
+      "expectedPatch": [
+        { "op": "replace", "path": "/世界/地点", "value": "旅店客房" },
+        { "op": "replace", "path": "/世界/时段", "value": "清晨" },
+        { "op": "delta", "path": "/世界/天数", "value": 1 },
+        { "op": "delta", "path": "/主角/体力", "value": 40 },
+        { "op": "replace", "path": "/主角/状态", "value": "精神饱满" }
+      ],
+      "expect": {
+        "vars": [
+          { "path": "/stat_data/世界/地点", "equals": "旅店客房" },
+          { "path": "/stat_data/世界/时段", "equals": "清晨" },
+          { "path": "/stat_data/世界/天数", "equals": 2, "delta": 1 },
+          { "path": "/stat_data/主角/体力", "range": [80, 100], "deltaGt": 0 },
+          { "path": "/stat_data/主角/状态", "equals": "精神饱满" }
+        ],
+        "forbidPaths": ["/stat_data/主角/银币", "/stat_data/艾琳"],
+        "validateLimits": true,
+        "validateSchema": true
+      }
+    }
+  ]
+}

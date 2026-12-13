@@ -64,6 +64,7 @@ __pycache__/
 /out_*.txt
 /raw.mjs
 
-# 游玩自动化测试与个人案例（不随仓库上传，仅本机使用）
-/testsets/
+# 游玩自动化测试与个人案例（保留常驻 MVU 黄金夹具 testsets/mvu/，其余仅本机使用）
+/testsets/*
+!/testsets/mvu/
 /bench/

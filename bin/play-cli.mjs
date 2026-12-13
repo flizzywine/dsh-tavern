@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { DSH_ROOT, CLI_PORT, CLI_HOST } from './launcher-environment.mjs'
 import { DEFAULT_BIND_HOST, serviceOrigin } from './service-address.mjs'
 import { renderCommandHelp } from './cli-help.mjs'
+import { diffStatData, extractSessionVarFloors } from './lib/mvu-assertions.mjs'
 
 function webUrlFromLogChunk(source) {
   const matches = [...String(source || '').matchAll(/^dsh web: (https?:\/\/\S+)$/gm)]
@@ -38,6 +39,7 @@ export const PLAY_SUBCOMMANDS = [
   'polish',
   'rollback',
   'body',
+  'vars',
   'trace',
   'status',
   'cancel',
@@ -89,6 +91,7 @@ export function parsePlayCliArgs(args = []) {
     timeoutSec: 180,
     pollMs: 500,
     turn: undefined,
+    diff: false,
     all: false,
     raw: false,
     scope: 'all',
@@ -131,6 +134,7 @@ export function parsePlayCliArgs(args = []) {
       if (arg === '--wait-bg') { options.waitBg = true; continue }
       if (arg === '--no-wait-bg') { options.waitBg = false; continue }
       if (arg === '--all') { options.all = true; continue }
+      if (arg === '--diff') { options.diff = true; continue }
       if (arg === '--raw') { options.raw = true; continue }
       if (arg === '--include-requests') { options.includeRequests = true; continue }
       if (arg === '--raw-events') { options.rawEvents = true; continue }
@@ -1302,6 +1306,68 @@ export async function runPlayCommand(args = [], { client: injectedClient, stdout
     if (!target) throw new Error(options.turn !== undefined ? `未找到第 ${options.turn} 轮正文` : '暂无助手正文')
     const text = options.raw ? target.rawText : target.text
     out({ sessionId, chatId: str(chat.id), turn: target.turn, role: target.role, text, rawText: target.rawText }, options.json, () => text)
+    return
+  }
+
+  if (options.subcommand === 'vars') {
+    const [stateRes, viewRes] = await Promise.all([
+      client.rpc('gameplay.state', { sessionId }),
+      client.rpc('getSession', { sessionId, fullView: true }).catch(() => null),
+    ])
+    const chat = stateRes?.chat || {}
+    const floors = extractSessionVarFloors(chat, viewRes?.view || null)
+    if (!floors.length) {
+      const emptyPayload = {
+        sessionId,
+        chatId: str(chat.id),
+        turn: options.turn ?? null,
+        previousTurn: null,
+        statData: null,
+        variables: null,
+        diff: [],
+      }
+      out(emptyPayload, options.json, () => '当前会话暂无 MVU 变量快照。')
+      return
+    }
+    const targetIndex = options.turn !== undefined
+      ? floors.findLastIndex(item => item.turn === options.turn)
+      : floors.length - 1
+    if (targetIndex < 0) {
+      throw new Error(`未找到第 ${options.turn} 轮的 MVU 变量快照（可用轮次：${floors.map(f => f.turn).join(', ')}）`)
+    }
+    const current = floors[targetIndex]
+    const previous = targetIndex > 0 ? floors[targetIndex - 1] : null
+    const diff = previous ? diffStatData(previous.statData, current.statData) : []
+    const payload = {
+      sessionId,
+      chatId: str(chat.id),
+      turn: current.turn,
+      previousTurn: previous ? previous.turn : null,
+      statData: current.statData,
+      ...(options.raw ? { variables: current.variables } : {}),
+      ...(current.receipt ? { receipt: current.receipt } : {}),
+      ...(options.diff || previous ? { diff } : {}),
+    }
+    out(payload, options.json, () => {
+      const lines = [`=== MVU 变量快照（第 ${current.turn} 轮${previous ? `，上一轮 #${previous.turn}` : ''}） ===`]
+      if (options.diff) {
+        if (!previous) {
+          lines.push('（无上一轮快照可对比）')
+        } else if (!diff.length) {
+          lines.push('（相对上一轮无变量变化）')
+        } else {
+          for (const item of diff) {
+            const deltaTag = item.delta !== undefined ? ` (Δ${item.delta >= 0 ? '+' : ''}${item.delta})` : ''
+            if (item.op === 'add') lines.push(`  + ${item.path} = ${JSON.stringify(item.after)}`)
+            else if (item.op === 'remove') lines.push(`  - ${item.path} (原值 ${JSON.stringify(item.before)})`)
+            else lines.push(`  ~ ${item.path}: ${JSON.stringify(item.before)} -> ${JSON.stringify(item.after)}${deltaTag}`)
+          }
+        }
+      } else {
+        lines.push(JSON.stringify(current.statData, null, 2))
+      }
+      return lines.join('\n')
+    })
     return
   }
 

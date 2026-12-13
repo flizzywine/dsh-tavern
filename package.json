@@ -14,6 +14,7 @@
     "status:tavern": "node ./bin/dsh-tavern.mjs status",
     "test": "node bin/test-tavern.mjs",
     "test:play": "node testsets/test-play.mjs",
+    "eval:mvu": "node bin/mvu-eval.mjs",
     "test:e2e": "node bin/build-tavern-client.mjs --check && node tests/e2e/gameplay.mjs",
     "test:e2e:display": "node bin/build-tavern-client.mjs --check && node tests/e2e/gameplay.mjs --display-regression",
     "test:e2e:card-variables": "node bin/build-tavern-client.mjs --check && node tests/e2e/gameplay.mjs --card-variables",

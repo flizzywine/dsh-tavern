@@ -3,6 +3,7 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { polishSegments } from '../tavern-plugin/lib/domain/polish-records.js'
 import { normalizeStyleReferenceInjection } from '../tavern-plugin/lib/domain/style-reference-recall.js'
+import { evaluateMvuVarAssertions, extractSessionVarFloors, normalizeEvalLimits } from './lib/mvu-assertions.mjs'
 import {
   assertNoStyleReferenceConflict,
   extractStoryMessages,
@@ -191,7 +192,7 @@ export async function loadPlayScenarioConfig(targetPath) {
 }
 
 export function evaluateStepExpectations(expect = {}, context = {}) {
-  const { text = '', state = {}, trace = null } = context
+  const { text = '', state = {}, trace = null, varsBefore = undefined, varsAfter = undefined, variableSchema = null, variableLimits = null } = context
   const results = []
   if (!expect || typeof expect !== 'object') return results
 
@@ -252,6 +253,31 @@ export function evaluateStepExpectations(expect = {}, context = {}) {
         passed: called.has(name),
       })
     }
+  }
+  if (expect.vars !== undefined || expect.forbidPaths !== undefined || expect.validateLimits === true || expect.validateSchema === true) {
+    let resolvedBefore = varsBefore
+    let resolvedAfter = varsAfter
+    let resolvedSchema = variableSchema
+    if (resolvedAfter === undefined) {
+      const floors = extractSessionVarFloors(state)
+      if (floors.length > 0) {
+        resolvedAfter = floors.at(-1).variables
+        if (resolvedBefore === undefined && floors.length > 1) {
+          resolvedBefore = floors.at(-2).variables
+        }
+        if (!resolvedSchema) resolvedSchema = floors.at(-1).schema
+      }
+    }
+    const limits = normalizeEvalLimits(variableLimits, resolvedAfter?.stat_data || resolvedAfter)
+    results.push(...evaluateMvuVarAssertions(expect.vars, {
+      before: resolvedBefore || {},
+      after: resolvedAfter || {},
+      schema: resolvedSchema || resolvedAfter?.schema || null,
+      limits,
+      extraForbidPaths: Array.isArray(expect.forbidPaths) ? expect.forbidPaths : [],
+      validateLimits: expect.validateLimits === true,
+      validateSchema: expect.validateSchema === true,
+    }))
   }
   return results
 }
@@ -1131,7 +1157,16 @@ export async function runPlayScenario(configPath, options = {}) {
             : entry.polish.changed ? `（精修 ${okEditCount} 处）`
             : '（精修无改动）'
           entry.summary = `第 ${entry.turn ?? '?'} 轮，正文 ${body.length} 字${polishTag}`
-          entry.assertions = evaluateStepExpectations(step.expect, { text: body, state: done.chat, trace })
+          const beforeFloors = extractSessionVarFloors(stateBefore?.chat)
+          const afterFloors = extractSessionVarFloors(done.chat)
+          entry.assertions = evaluateStepExpectations(step.expect, {
+            text: body,
+            state: done.chat,
+            trace,
+            varsBefore: beforeFloors.at(-1)?.variables,
+            varsAfter: afterFloors.at(-1)?.variables,
+            variableSchema: afterFloors.at(-1)?.schema,
+          })
           entry.passed = !done.chat?.foregroundError && entry.assertions.every(a => a.passed)
           if (done.chat?.foregroundError) entry.error = str(done.chat.foregroundError?.message || done.chat.foregroundError)
         } else if (step.action === 'config') {
@@ -1212,7 +1247,16 @@ export async function runPlayScenario(configPath, options = {}) {
           entry.body = body
           entry.settleStatus = done.chat?.settleStatus || null
           entry.summary = `重生成第 ${entry.turn ?? '?'} 轮，正文 ${body.length} 字`
-          entry.assertions = evaluateStepExpectations(step.expect, { text: body, state: done.chat, trace })
+          const beforeFloors = extractSessionVarFloors(stateBefore?.chat)
+          const afterFloors = extractSessionVarFloors(done.chat)
+          entry.assertions = evaluateStepExpectations(step.expect, {
+            text: body,
+            state: done.chat,
+            trace,
+            varsBefore: beforeFloors.at(-1)?.variables,
+            varsAfter: afterFloors.at(-1)?.variables,
+            variableSchema: afterFloors.at(-1)?.schema,
+          })
           entry.passed = !done.chat?.foregroundError && entry.assertions.every(a => a.passed)
           if (done.chat?.foregroundError) entry.error = str(done.chat.foregroundError?.message || done.chat.foregroundError)
         } else if (step.action === 'rollback') {
