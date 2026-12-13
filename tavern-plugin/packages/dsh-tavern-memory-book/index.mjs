@@ -78,10 +78,32 @@ export function apply(ctx) {
     return globals
   }
 
-  /** 这一局实际生效的设置：本局设置盖在全局默认上。 */
+  /**
+   * 宿主 `getGameSettings` 会用 schema 默认值把未改动过的字段补齐；
+   * 只有与 `DEFAULTS` 不同的字段才算真实本局覆盖，避免默认值遮蔽全局设置。
+   */
+  function realPerGameOverrides(per, state) {
+    const out = {}
+    if (!per || typeof per !== 'object') return out
+    for (const [key, value] of Object.entries(per)) {
+      if (!(key in DEFAULTS) || value === undefined) continue
+      if (value !== DEFAULTS[key]) out[key] = value
+    }
+    if (state?.onOverride && typeof state.onOverride.value === 'boolean') {
+      if (per.on === state.onOverride.basePerOn) {
+        if (state.onOverride.value === globals.on) delete out.on
+        else out.on = state.onOverride.value
+      }
+    }
+    return out
+  }
+
+  /** 这一局实际生效的设置：真实本局覆盖盖在全局默认上。 */
   async function settingsFor(gameId) {
-    let per = {}
-    try { per = (await tavern.getGameSettings({ gameId })) || {} } catch { /* 旧版本没有这一项 */ }
+    let rawPer = {}
+    try { rawPer = (await tavern.getGameSettings({ gameId })) || {} } catch { /* 旧版本没有这一项 */ }
+    const state = gameId ? await gauge(gameId) : null
+    const per = realPerGameOverrides(rawPer, state)
     return {
       on: per.on !== undefined ? per.on === true : globals.on,
       tidyOn: per.tidyOn !== undefined ? per.tidyOn === true : globals.tidyOn,
@@ -525,20 +547,31 @@ export function apply(ctx) {
   }
 
   handle('settings', async ({ gameId, patch }) => {
-    const updated = Boolean(patch && typeof patch === 'object')
+    const cleanPatch = patch && typeof patch === 'object' ? sanitize(patch) : null
+    const updated = Boolean(cleanPatch && Object.keys(cleanPatch).length > 0)
     if (updated) {
       const saved = (await tavern.readPluginData().catch(() => null)) || {}
-      const next = { ...saved, ...sanitize(patch) }
+      const next = { ...saved, ...cleanPatch }
       await tavern.savePluginData({ data: next }).catch(() => null)
     }
     await loadGlobals()   // 数值在 loadGlobals 里统一夹到合法区间，写进去什么都能纠正回来
+    let rawPer = {}
+    try { rawPer = (await tavern.getGameSettings({ gameId })) || {} } catch { /* 没有这一局 */ }
+    const state = gameId ? await gauge(gameId) : null
+    if (updated && gameId && state && Object.prototype.hasOwnProperty.call(cleanPatch, 'on')) {
+      if (rawPer.on !== undefined && rawPer.on !== DEFAULTS.on && rawPer.on !== cleanPatch.on) {
+        state.onOverride = { value: cleanPatch.on, basePerOn: rawPer.on }
+      } else if (state.onOverride) {
+        delete state.onOverride
+      }
+      await flush(gameId)
+    }
     if (updated && gameId) {
       try {
         await tavern.publishState({ gameId, name: 'book', data: { by: 'settings', at: new Date().toISOString() } })
       } catch { /* 状态卡或面板未挂载 */ }
     }
-    let perGame = {}
-    try { perGame = (await tavern.getGameSettings({ gameId })) || {} } catch { /* 没有这一局 */ }
+    const perGame = realPerGameOverrides(rawPer, state)
     return { globals, perGame, declared, page: gameId ? await snapshot(gameId) : null }
   })
 

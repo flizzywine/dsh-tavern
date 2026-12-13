@@ -234,6 +234,40 @@ test('index.mjs 不再注册孤立 manualTask，完整支持 tidy/patch/source/e
   assert.ok(host.published.slice(pubBefore).some(p => p.gameId === 'g1' && p.name === 'book'), '更新设置后应发布 book 状态以实时刷新右侧栏状态卡')
 })
 
+test('真实宿主 getGameSettings 返回完整 schema 默认值时，顶部开关与全局设置不被默认值遮蔽', async () => {
+  const host = createFakeHost()
+  host.setTurn('g1', 1, '开场对话', '林雪站在门口。')
+  // 模拟真实宿主 settingValues(entry, undefined)：未修改过本局设置也会返回全部 schema 默认值
+  const schemaDefaults = {
+    on: true, tidyOn: true, every: 8, budget: 1200, freshGuard: 4, contextTurns: 12,
+    maxEntries: 160, gate: 'smart', minOverlap: 3, dedupe: true, skipLedger: true, askNames: true, mode: 'turn',
+  }
+  host.setGameSettings({ ...schemaDefaults })
+
+  // 1. 点面板顶部开关关闭记忆簿：必须立刻生效，且 perGame 不应误报「本局：开」
+  const offRes = await host.call('settings', { gameId: 'g1', patch: { on: false, every: 12 } })
+  assert.equal(offRes.globals.on, false)
+  assert.equal(offRes.page.settings.on, false, '未手动改过本局设置时，关闭总开关必须立刻让当前对局生效')
+  assert.equal(offRes.page.settings.every, 12, '全局 every 也不应被 schema 默认值 8 遮蔽')
+  assert.equal(Object.prototype.hasOwnProperty.call(offRes.perGame, 'on'), false, 'schema 默认值不应被当成本局覆盖')
+
+  // 关闭状态下 tidy 应拒绝，turnSection 应返回空
+  await assert.rejects(host.call('tidy', { gameId: 'g1' }), /这一局关着记忆簿/)
+  assert.equal(await host.turnSection.text({ gameId: 'g1', turn: 1, input: '林雪' }), '')
+
+  // 2. 再次打开总开关：立刻恢复开启
+  const onRes = await host.call('settings', { gameId: 'g1', patch: { on: true } })
+  assert.equal(onRes.page.settings.on, true)
+
+  // 3. 即使玩家曾在「本局设置」里把本局单独设成 on: false，在面板顶部点开关开启也能立刻切开
+  host.setGameSettings({ ...schemaDefaults, on: false })
+  const snapLockedOff = await host.call('list', { gameId: 'g1' })
+  assert.equal(snapLockedOff.settings.on, false)
+  const panelForceOn = await host.call('settings', { gameId: 'g1', patch: { on: true } })
+  assert.equal(panelForceOn.page.settings.on, true, '面板顶部开关应能覆盖既有本局关闭状态')
+  assert.equal((await host.call('list', { gameId: 'g1' })).settings.on, true)
+})
+
 test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲染及交互', async t => {
   const dom = new JSDOM('<!doctype html><html><head></head><body><div id="root"></div></body></html>', { url: 'http://localhost/' })
   const prevWindow = globalThis.window
