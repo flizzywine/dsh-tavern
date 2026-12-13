@@ -18,7 +18,10 @@ import { randomUUID } from 'node:crypto'
 import { isPresetTurnBoundaryInput, runtimePresetPhaseMessages } from './domain/runtime-preset-lifecycle.js'
 import { ensureSessionStablePrefix, readSessionStablePrefix, sessionStablePrefixSections, withCurrentWorldbook } from './domain/session-stable-prefix.js'
 import { promptSection } from './domain/prompt-section.js'
+import { markRequestHandled, requestHandledBy } from './domain/request-lineage.js'
 import reminders from './domain/system-reminders.cjs'
+
+const CANDIDATE_SETTLEMENT_FILTERED = 'tavern-candidate-settlement-filter'
 
 // Prompt prose source. Keys are stable; interpolation arguments are data.
 export const PROMPT_PROSE = Object.freeze({
@@ -59,6 +62,84 @@ function withBackgroundMiddle(messages, middle) {
 function assistantText(event) {
   const content = event?.type === 'assistant/message' ? event.data?.message?.content : null
   return Array.isArray(content) ? content.filter(block => block?.type === 'text').map(block => str(block.text)).join('').trim() : ''
+}
+
+function messageText(message) {
+  if (typeof message?.content === 'string') return message.content
+  if (!Array.isArray(message?.content)) return ''
+  return message.content.filter(block => block?.type === 'text').map(block => str(block.text)).join('')
+}
+
+function isSettlementTaskMessage(message) {
+  if (message?.role !== 'user') return false
+  if (str(message.id).startsWith('tavern-session-prefix:') || ['snapshot', 'session-prefix'].includes(message?.source?.form)) return false
+  if (message?.source?.task === 'settlement') return true
+  if (typeof message?.source?.task === 'string' && message.source.task !== '') return false
+  const text = messageText(message)
+  if (text.includes('<recent_task>\nTask type: state settlement\n') || text.includes('<recent_task>\nTask type: state settlement<')) return true
+  return text.includes('<variable_state>') && (text.includes('mvu_submit_update') || text.includes('Task type: state settlement'))
+}
+
+/**
+ * Filter prior settlement turns (request + tool call/result round-trips) out of a
+ * candidate request at the LLM boundary without mutating the shared session trace.
+ * Preserves the latest live background worldbook snapshot if a dropped settlement
+ * turn was its only carrier.
+ */
+export function filterCandidateSettlementMessages(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return messages
+  let lastUserIndex = -1
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === 'user') { lastUserIndex = i; break }
+  }
+  if (lastUserIndex <= 0) return messages
+  let droppedAny = false
+  let skippingSettlement = false
+  let droppedWorldbookSnapshot = ''
+  const kept = []
+  for (let i = 0; i < messages.length; i++) {
+    const message = messages[i]
+    if (message?.role === 'system') {
+      kept.push(message)
+      continue
+    }
+    if (message?.role === 'user') {
+      if (i < lastUserIndex && isSettlementTaskMessage(message)) {
+        skippingSettlement = true
+        droppedAny = true
+        const rendered = message?.source?.trace?.backgroundWorldbookSnapshot?.rendered
+        if (typeof rendered === 'string' && rendered) droppedWorldbookSnapshot = rendered
+        continue
+      }
+      skippingSettlement = false
+      if (typeof message?.source?.trace?.backgroundWorldbookSnapshot?.rendered === 'string'
+        && message.source.trace.backgroundWorldbookSnapshot.rendered) {
+        droppedWorldbookSnapshot = ''
+      }
+      kept.push(message)
+      continue
+    }
+    if (skippingSettlement) {
+      droppedAny = true
+      continue
+    }
+    kept.push(message)
+  }
+  if (!droppedAny) return messages
+  if (droppedWorldbookSnapshot) {
+    const targetIdx = kept.findLastIndex(message => message?.role === 'user')
+    if (targetIdx >= 0) {
+      const target = kept[targetIdx]
+      const currentText = messageText(target)
+      if (!currentText.includes(droppedWorldbookSnapshot)) {
+        const content = Array.isArray(target.content)
+          ? [{ type: 'text', text: droppedWorldbookSnapshot + '\n\n' }, ...target.content]
+          : droppedWorldbookSnapshot + '\n\n' + str(target.content)
+        kept[targetIdx] = { ...target, content }
+      }
+    }
+  }
+  return kept
 }
 
 function finalMessage(events, startAt) {
@@ -202,6 +283,18 @@ export function createBackgroundAgentTask(options) {
       if (setupAgent !== null) await setupAgent(childCtx)
       if (director) presentNativeTools(childCtx)
       state.ctx = childCtx
+      childCtx.on('llm/stream', function (request, next) {
+        if (request?.sessionId === state.session?.id && state.input?.task === 'candidate'
+          && !requestHandledBy(request, CANDIDATE_SETTLEMENT_FILTERED) && Array.isArray(request.messages)) {
+          const filtered = filterCandidateSettlementMessages(request.messages)
+          if (filtered !== request.messages) {
+            const rewritten = markRequestHandled({ ...request, messages: filtered }, CANDIDATE_SETTLEMENT_FILTERED)
+            if (typeof childCtx.llm?.stream === 'function') return childCtx.llm.stream(rewritten)
+            request.messages = filtered
+          }
+        }
+        return next()
+      }, { global: true, prepend: true })
       if (typeof options.resolveSharedTaskAnchor === 'function') {
         childCtx.on('llm/stream', function (request, next) {
           if (request.sessionId === state.session?.id && state.sharedAnchor && !state.runningSharedTask) {
@@ -685,7 +778,7 @@ export function createBackgroundAgentTask(options) {
         id: randomUUID(),
         role: 'user',
         content: [{ type: 'text', text: [firstTaskContext, typeof input.taskContext === 'string' ? input.taskContext.trim() : '', taskText].filter(Boolean).join('\n\n') }],
-        source: { kind: 'plugin:dsh-tavern', ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
+        source: { kind: 'plugin:dsh-tavern', ...(input.task ? { task: input.task } : {}), ...(input.writingPreparation ? { form: 'writing-preparation-task' } : {}),
           ...(systemUpdate || worldbookRecord ? { trace: { ...cardSystemPromptSource(systemUpdate),
             ...(worldbookRecord ? { backgroundWorldbookSnapshot: worldbookRecord } : {}) } } : {}),
           ...(snapshot ? { worldbookSnapshot: snapshot } : {}), ...(scriptContext?.body ? {
