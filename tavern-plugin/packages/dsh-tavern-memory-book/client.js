@@ -152,6 +152,9 @@ window.__ModuleLoader__.load({
   padding: 10px 11px; border-radius: var(--mb-radius-lg);
   border: 1px solid var(--mb-border-soft); background: var(--mb-surface);
 }
+.mb-status-card.is-disabled {
+  border-style: dashed; opacity: 0.88;
+}
 .mb-status-top {
   display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
 }
@@ -185,11 +188,43 @@ window.__ModuleLoader__.load({
   display: flex; flex-direction: column; gap: 8px;
   padding: 10px 11px; border-radius: var(--mb-radius-lg);
   border: 1px solid var(--mb-border-soft); background: var(--mb-surface);
+  transition: border-color 160ms var(--mb-ease), opacity 160ms var(--mb-ease);
 }
-.mb-header-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.mb-title-group { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.mb-header.is-disabled {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--mb-surface) 72%, var(--mb-bg));
+}
+.mb-header-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+.mb-title-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .mb-title { margin: 0; font-size: 14.5px; font-weight: 700; color: var(--mb-ink); letter-spacing: -0.15px; }
-.mb-header-icons { display: flex; align-items: center; gap: 4px; flex: none; }
+.mb-header-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mb-header-icons { display: flex; align-items: center; gap: 2px; flex: none; }
+.mb-master-toggle {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 8px 2px 4px; border-radius: 999px;
+  border: 1px solid var(--mb-border-soft); background: var(--mb-bg);
+  font-size: 11.5px; font-weight: 600; color: var(--mb-muted);
+  cursor: pointer; user-select: none;
+  transition: border-color 140ms var(--mb-ease), background 140ms var(--mb-ease), color 140ms var(--mb-ease);
+}
+.mb-master-toggle.is-on {
+  border-color: color-mix(in srgb, var(--mb-ok) 36%, transparent);
+  background: color-mix(in srgb, var(--mb-ok) 9%, transparent);
+  color: var(--mb-ok);
+}
+.mb-master-toggle.is-off {
+  border-color: var(--mb-border);
+  background: color-mix(in srgb, currentColor 5%, transparent);
+  color: var(--mb-muted);
+}
+.mb-master-label { line-height: 1.2; white-space: nowrap; }
+.mb-paused-banner {
+  display: flex; align-items: center; gap: 6px;
+  padding: 6px 9px; border-radius: var(--mb-radius-md);
+  border: 1px dashed var(--mb-border);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  font-size: 11.5px; line-height: 1.45; color: var(--mb-muted);
+}
 .mb-overview {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
   font-size: 11.5px; color: var(--mb-muted); line-height: 1.45;
@@ -778,11 +813,33 @@ window.__ModuleLoader__.load({
         try {
           const next = await call(ui, 'settings', { gameId, patch })
           setCfg(next)
-          await reload()
+          if (next?.page) {
+            fresh.current = Date.now()
+            setPage(next.page)
+            syncRecallLinePref(gameId, next.page.settings)
+          } else {
+            await reload()
+          }
+          return next
         } catch (e) {
           notify('error', '设置没存上：' + String(e?.message || e))
+          return null
         } finally {
           setCfgBusy(false)
+        }
+      }
+
+      const toggleMasterSwitch = async () => {
+        if (cfgBusy) return
+        const targetOn = !isEnabled
+        const next = await writeCfg({ on: targetOn })
+        if (!next) return
+        const effectiveOn = next.page?.settings?.on !== false
+        const perGameLocked = Object.prototype.hasOwnProperty.call(next.perGame || {}, 'on') && next.perGame.on !== next.globals?.on
+        if (perGameLocked && effectiveOn !== targetOn) {
+          notify('ok', `已更新全局默认为${targetOn ? '开启' : '关闭'}；本局在「本局设置 → 记住旧剧情」中单独锁定为${effectiveOn ? '开启' : '关闭'}`)
+        } else {
+          notify('ok', effectiveOn ? '已开启记忆簿，恢复整理与按轮召回' : '已关闭记忆簿，暂停整理与召回')
         }
       }
 
@@ -838,25 +895,48 @@ window.__ModuleLoader__.load({
         (!kind || item.kind === kind)
         && (!q || `${item.title} ${(item.keys || []).join(' ')} ${item.text} ${item.when || ''}`.toLowerCase().includes(q)))
       const byKind = page?.stats?.byKind || {}
-      const isEnabled = page?.settings?.on !== false
+      const isEnabled = page ? page.settings?.on !== false : (cfg?.globals?.on !== false)
+      const perGameOnOverridden = Boolean(
+        cfg?.perGame && Object.prototype.hasOwnProperty.call(cfg.perGame, 'on') && cfg.perGame.on !== cfg?.globals?.on
+      )
 
       return h('div', { className: 'mb-panel' },
-        h('header', { className: 'mb-header' },
+        h('header', { className: 'mb-header' + (!isEnabled ? ' is-disabled' : '') },
           h('div', { className: 'mb-header-top' },
             h('div', { className: 'mb-title-group' },
               iconSvg(ICON_BOOK, 16),
               h('h3', { className: 'mb-title' }, '记忆簿'),
-              page ? h('span', { className: 'mb-pill is-accent' }, `${page.stats.total} 条`) : null,
-              page && !isEnabled ? h('span', { className: 'mb-pill is-warn' }, '已关闭') : null),
-            h('div', { className: 'mb-header-icons' },
-              h('button', {
-                type: 'button', className: 'mb-btn is-ghost', disabled: !!busy,
-                title: '刷新记忆簿', onClick: () => { reload(); loadCfg() },
-              }, iconSvg(ICON_REFRESH, 13), '刷新'),
-              h('button', {
-                type: 'button', className: 'mb-btn is-ghost' + (showCfg ? ' is-active' : ''),
-                onClick: () => setShowCfg(v => !v),
-              }, iconSvg(ICON_SETTINGS, 13), showCfg ? '收起设置' : '设置'))),
+              page ? h('span', { className: 'mb-pill is-accent' }, `${page.stats.total} 条`) : null),
+            h('div', { className: 'mb-header-controls' },
+              h('label', {
+                className: 'mb-master-toggle ' + (isEnabled ? 'is-on' : 'is-off'),
+                title: perGameOnOverridden
+                  ? `当前由本局设置覆盖为${isEnabled ? '开启' : '关闭'}，点击可切换全局默认`
+                  : (isEnabled ? '点击关闭记忆簿（暂停整理与召回）' : '点击开启记忆簿（恢复整理与召回）'),
+              },
+                h('button', {
+                  type: 'button', role: 'switch', 'aria-checked': isEnabled,
+                  'aria-label': isEnabled ? '关闭记忆簿' : '开启记忆簿',
+                  className: 'mb-switch' + (isEnabled ? ' is-on' : ''),
+                  disabled: cfgBusy,
+                  onClick: toggleMasterSwitch,
+                }),
+                h('span', { className: 'mb-master-label' }, isEnabled ? '已开启' : '已关闭')),
+              h('div', { className: 'mb-header-icons' },
+                h('button', {
+                  type: 'button', className: 'mb-btn is-ghost', disabled: !!busy,
+                  title: '刷新记忆簿', onClick: () => { reload(); loadCfg() },
+                }, iconSvg(ICON_REFRESH, 13), '刷新'),
+                h('button', {
+                  type: 'button', className: 'mb-btn is-ghost' + (showCfg ? ' is-active' : ''),
+                  onClick: () => setShowCfg(v => !v),
+                }, iconSvg(ICON_SETTINGS, 13), showCfg ? '收起设置' : '设置')))),
+          !isEnabled
+            ? h('div', { className: 'mb-paused-banner', role: 'status' },
+              perGameOnOverridden
+                ? '本局记忆簿已在「本局设置 → 记住旧剧情」中关闭，当前暂停整理与召回。'
+                : '记忆簿已关闭，当前暂停自动整理与召回；打开上方开关即可恢复。')
+            : null,
           page
             ? h('div', { className: 'mb-overview' },
               h('span', null, page.tidiedThrough > 0 ? `记到第 ${page.tidiedThrough} 轮` : '尚未整理'),
@@ -1010,7 +1090,7 @@ window.__ModuleLoader__.load({
       const isEnabled = page.settings?.on !== false
       const modeLabel = !isEnabled ? '已关闭' : (MODE_TEXT[page.mode] || page.mode)
 
-      return h('div', { className: 'mb-status-card' },
+      return h('div', { className: 'mb-status-card' + (!isEnabled ? ' is-disabled' : '') },
         h('div', { className: 'mb-status-top' },
           h('div', { className: 'mb-status-count-row' },
             h('span', { className: 'mb-status-count' }, `${page.stats.total} 条记忆`),
@@ -1019,10 +1099,12 @@ window.__ModuleLoader__.load({
           h('span', { className: 'mb-pill ' + (!isEnabled ? 'is-off' : (page.mode === 'off' ? 'is-off' : 'is-ok')) }, modeLabel)),
 
         h('div', { className: 'mb-status-meta' },
-          page.tidiedThrough > 0
-            ? `记到第 ${page.tidiedThrough} 轮 · 早于第 ${page.coveredThrough} 轮算旧事`
-            : '尚未整理，玩几轮后可点下方按钮手动整理',
-          page.fromMirror ? ' · 退回镜像' : ''),
+          !isEnabled
+            ? '已关闭 · 暂停自动整理与召回'
+            : (page.tidiedThrough > 0
+              ? `记到第 ${page.tidiedThrough} 轮 · 早于第 ${page.coveredThrough} 轮算旧事`
+              : '尚未整理，玩几轮后可点下方按钮手动整理'),
+          isEnabled && page.fromMirror ? ' · 退回镜像' : ''),
 
         feedback
           ? h('div', { className: `mb-status-feedback is-${feedback.type}`, role: feedback.type === 'error' ? 'alert' : 'status' },

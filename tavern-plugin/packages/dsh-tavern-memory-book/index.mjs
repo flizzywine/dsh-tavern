@@ -525,12 +525,18 @@ export function apply(ctx) {
   }
 
   handle('settings', async ({ gameId, patch }) => {
-    if (patch && typeof patch === 'object') {
+    const updated = Boolean(patch && typeof patch === 'object')
+    if (updated) {
       const saved = (await tavern.readPluginData().catch(() => null)) || {}
       const next = { ...saved, ...sanitize(patch) }
       await tavern.savePluginData({ data: next }).catch(() => null)
     }
     await loadGlobals()   // 数值在 loadGlobals 里统一夹到合法区间，写进去什么都能纠正回来
+    if (updated && gameId) {
+      try {
+        await tavern.publishState({ gameId, name: 'book', data: { by: 'settings', at: new Date().toISOString() } })
+      } catch { /* 状态卡或面板未挂载 */ }
+    }
     let perGame = {}
     try { perGame = (await tavern.getGameSettings({ gameId })) || {} } catch { /* 没有这一局 */ }
     return { globals, perGame, declared, page: gameId ? await snapshot(gameId) : null }

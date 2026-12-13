@@ -225,9 +225,13 @@ test('index.mjs 不再注册孤立 manualTask，完整支持 tidy/patch/source/e
   assert.match(exp.json, /海边之约/)
 
   await host.call('patch', { gameId: 'g1', op: 'clearSeen' })
-  const cfg = await host.call('settings', { gameId: 'g1', patch: { showRecallLine: false, every: 10 } })
+  const pubBefore = host.published.length
+  const cfg = await host.call('settings', { gameId: 'g1', patch: { showRecallLine: false, every: 10, on: false } })
   assert.equal(cfg.globals.showRecallLine, false)
   assert.equal(cfg.globals.every, 10)
+  assert.equal(cfg.globals.on, false)
+  assert.equal(cfg.page.settings.on, false)
+  assert.ok(host.published.slice(pubBefore).some(p => p.gameId === 'g1' && p.name === 'book'), '更新设置后应发布 book 状态以实时刷新右侧栏状态卡')
 })
 
 test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲染及交互', async t => {
@@ -252,7 +256,8 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   let registeredTurnView = null
   const stateWatchers = new Map()
 
-  const samplePage = {
+  let currentOn = true
+  const makePage = () => ({
     turn: 12,
     textVersion: 'v12',
     entries: [
@@ -274,9 +279,9 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
     seen: 2,
     mode: 'turn',
     member: true,
-    settings: { on: true, tidyOn: true, every: 8, budget: 1200, mode: 'turn', showRecallLine: true },
+    settings: { on: currentOn, tidyOn: true, every: 8, budget: 1200, mode: 'turn', showRecallLine: true },
     stats: { total: 2, pinned: 1, edited: 1, byKind: { person: 1, event: 0, thing: 0, promise: 1 } },
-  }
+  })
 
   const ui = {
     apiVersion: 8,
@@ -284,8 +289,10 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
     registerStatusSection(def) { registeredStatus = def },
     registerTurnView(def) { registeredTurnView = def },
     watchState(gameId, name, cb) {
-      stateWatchers.set(`${gameId}:${name}`, cb)
-      return () => stateWatchers.delete(`${gameId}:${name}`)
+      const key = `${gameId}:${name}`
+      if (!stateWatchers.has(key)) stateWatchers.set(key, new Set())
+      stateWatchers.get(key).add(cb)
+      return () => stateWatchers.get(key)?.delete(cb)
     },
     openPanel(panelId, gameId) {
       openedPanels.push({ panelId, gameId })
@@ -293,9 +300,14 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
     },
     async callHost(route, args) {
       calls.push({ route, args })
-      if (route.endsWith('/list')) return samplePage
+      if (route.endsWith('/list')) return makePage()
       if (route.endsWith('/settings')) {
-        return { globals: { ...samplePage.settings, gate: 'smart', freshGuard: 4, contextTurns: 12, maxEntries: 160, minOverlap: 3, dedupe: true, skipLedger: true, askNames: true }, perGame: {}, declared: { gameSettings: { ok: true, fields: 13 } }, page: samplePage }
+        if (args?.patch && typeof args.patch.on === 'boolean') {
+          currentOn = args.patch.on
+          for (const cb of stateWatchers.get(`${args.gameId}:book`) || []) cb({ by: 'settings' })
+        }
+        const page = makePage()
+        return { globals: { ...page.settings, gate: 'smart', freshGuard: 4, contextTurns: 12, maxEntries: 160, minOverlap: 3, dedupe: true, skipLedger: true, askNames: true }, perGame: {}, declared: { gameSettings: { ok: true, fields: 13 } }, page }
       }
       if (route.endsWith('/tidy')) return { ok: true, from: 11, to: 12, total: 2, ms: 420 }
       if (route.endsWith('/source')) return { turn: 2, user: '别紧张', reply: '林雪说：别叫我会长。' }
@@ -331,13 +343,36 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
   await act(async () => { openBtn.click() })
   assert.deepEqual(openedPanels, [{ panelId: 'memory-book', gameId: 'g1' }])
 
-  // 2. 测试独立记忆簿面板：筛选、展开原文、设置抽屉与「清掉已提醒记录」
+  // 2. 测试独立记忆簿面板：顶部一键总开关、筛选、展开原文、设置抽屉与「清掉已提醒记录」
   await act(async () => {
-    root.render(registeredPanel.render({ gameId: 'g1' }))
+    root.render(React.createElement(React.Fragment, null,
+      registeredPanel.render({ gameId: 'g1' }),
+      registeredStatus.render({ gameId: 'g1' })))
   })
   assert.match(container.textContent, /林雪/)
   assert.match(container.textContent, /看海之约/)
   assert.match(container.textContent, /别叫我会长/)
+
+  // 顶部总开关：点击关闭 -> 面板显示暂停提示、禁用整理按钮、设置抽屉同步关闭、右侧栏状态卡同步显示已关闭
+  const masterSwitch = container.querySelector('.mb-master-toggle [role="switch"]')
+  assert.ok(masterSwitch, '面板顶部应有直观的一键总开关')
+  assert.equal(masterSwitch.getAttribute('aria-checked'), 'true')
+  assert.match(container.querySelector('.mb-master-label').textContent, /已开启/)
+
+  await act(async () => { masterSwitch.click() })
+  assert.ok(calls.some(c => c.route === 'dsh-tavern-memory-book/settings' && c.args?.patch?.on === false))
+  assert.equal(container.querySelector('.mb-master-toggle [role="switch"]').getAttribute('aria-checked'), 'false')
+  assert.match(container.querySelector('.mb-master-label').textContent, /已关闭/)
+  assert.ok(container.querySelector('.mb-header.is-disabled'), '关闭时顶部卡片应呈现灰态/关闭样式')
+  assert.match(container.querySelector('.mb-paused-banner').textContent, /记忆簿已关闭，当前暂停自动整理与召回/)
+  assert.ok(container.querySelector('.mb-status-card.is-disabled'), '右侧栏状态卡应同步显示已关闭状态')
+  assert.match(container.querySelector('.mb-status-card').textContent, /已关闭 · 暂停自动整理与召回/)
+
+  // 再次点击顶部总开关恢复开启
+  await act(async () => { container.querySelector('.mb-master-toggle [role="switch"]').click() })
+  assert.equal(container.querySelector('.mb-master-toggle [role="switch"]').getAttribute('aria-checked'), 'true')
+  assert.equal(container.querySelector('.mb-paused-banner'), null, '恢复开启后应隐藏暂停提示')
+  assert.equal(container.querySelector('.mb-status-card.is-disabled'), null, '右侧栏状态卡应恢复开启状态')
 
   // 点击「人物」胶囊筛选
   const personChip = [...container.querySelectorAll('.mb-chip')].find(b => b.textContent.includes('人物'))
@@ -360,7 +395,7 @@ test('client.js 统一状态卡、重构记忆簿面板与正文想起脚注渲�
 
   // 3. 测试正文下方「想起」脚注
   assert.equal(registeredTurnView.render({ gameId: 'g1', turn: 12, settled: true }), null, '首帧挂 watcher 返回 null')
-  stateWatchers.get('g1:recall')?.({ turn: 12, titles: ['林雪', '看海之约'] })
+  for (const cb of stateWatchers.get('g1:recall') || []) cb({ turn: 12, titles: ['林雪', '看海之约'] })
   await act(async () => {
     root.render(registeredTurnView.render({ gameId: 'g1', turn: 12, settled: true }))
   })
