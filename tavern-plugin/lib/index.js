@@ -2156,6 +2156,8 @@ export async function apply(ctx, config) {
       globalVariables: readPromptTemplateGlobalVariables, settings: async () => (await tavernExtensionSettings.read()).EjsTemplate
     },
     poolEntries: input => pluginApi.worldbookPoolEntries(input),
+    worldbookGates: async gameId => pluginApi?.worldbookGatesFor?.(gameId) ?? [],
+    onWorldbookGateError: (gate, error, gameId) => pluginApi?.recordWorldbookGateError?.(gameId, gate?.owner, error),
     pluginScanTexts: async input => pluginApi?.worldbookScanTexts(input) ?? []
   })
   const cardLeftovers = createCardLeftovers({ dataRoot, profileData, castAssets, worldbookFiles: playWorldbooks.files, presentationObservers })
@@ -3106,6 +3108,7 @@ export async function apply(ctx, config) {
     },
     worldBooks: {
       list: async () => await worldBooks.catalog(),
+      binding: async cardPath => await worldBooks.binding(cardPath),
       read: async locator => {
         const record = await worldBooks.get(locator)
         return record ? {

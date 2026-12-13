@@ -7,6 +7,8 @@ import { hasTavernHelperVariableMacro } from './tavern-helper-variable-macros.js
 import { projectMvuNpcRegistration } from './mvu-npc-registration.js'
 import { isIdentityOnlyEntry, withIdentityNames } from './worldbook-entry-classification.js'
 import { cardWritesTo, deliveredBubbleEntries, unmarkedBubbleTitle } from './dialogue-bubbles.js'
+import { currentVariableSnapshot } from './read-variables.js'
+import { projectWorldbookEntriesWithGates } from './worldbook-gate.js'
 
 // An entry that only names the player or the card reads as plain text with this game's names: constants stay in the
 // fixed prefix, non-constants enter static auto-injection and static files, and a rename refreshes them on the next request.
@@ -40,7 +42,20 @@ async function bubbleBookOf(record, chat, worldBooks) {
 
 // The world book a game plays with, as the background and recall read it. cardBubbles(cardPath): the card's
 // 对话气泡, 'on' | 'off' | null (card-stage-settings.js cardBubbleChoice).
-export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
+export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries = async () => [], worldbookGates = async () => [], onWorldbookGateError, readOnlyTemplateRuntime, globalVariables = async () => ({}), cardBubbles = async () => null }) {
+  async function applyGates(entries, { chat, card, stage, statData }) {
+    if (!Array.isArray(entries) || !entries.length || typeof worldbookGates !== 'function') {
+      return { entries, changed: false }
+    }
+    const gates = await worldbookGates(chat?.sessionId || '')
+    if (!Array.isArray(gates) || !gates.length) return { entries, changed: false }
+    return await projectWorldbookEntriesWithGates({
+      entries,
+      gates,
+      context: { gameId: chat?.sessionId || '', chat, card, stage, statData },
+      onError: onWorldbookGateError
+    })
+  }
   async function mvuUpdateRules(chat, card, target) {
     const worldBook = await worldBooks.bound(chat.cardPath, card, chat)
     const cardEntries = card?.character_book?.entries && typeof card.character_book.entries === 'object'
@@ -48,8 +63,11 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
       : []
     // A standalone binding can replace the embedded book in bound(). Settlement
     // still needs the card's own rules, once each when the book is also bound.
+    const combinedEntries = [...cardEntries, ...(worldBook?.view?.entries || [])]
+    const statData = target?.variables?.stat_data ?? currentVariableSnapshot(chat).snapshot ?? null
+    const { entries: gatedEntries } = await applyGates(combinedEntries, { chat, card, stage: 'settlement', statData })
     const seen = new Set()
-    const enabledRules = [...cardEntries, ...(worldBook?.view?.entries || [])].filter(entry => {
+    const enabledRules = gatedEntries.filter(entry => {
       if (entry.enabled === false || isMvuCodeEntry(entry) || !isMvuUpdateEntry(entry)) return false
       const content = entry.content?.trim()
       if (!content || seen.has(content)) return false
@@ -78,9 +96,25 @@ export function createPlayWorldBook({ worldBooks, readChatCard, poolEntries, rea
   async function playWorldBook(chat, card) {
     const record = await worldBooks.bound(chat.cardPath, card, chat)
     const played = await withDeliveredBubbles(record, chat, cardBubbles, worldBooks)
-    if (!chat?.sessionId) return withGameNames(played, chat, card)
-    const turn = Number(chat.messages?.findLast(message => message?.role === 'assistant')?.turn) || 0
-    return withGameNames(withPluginWorldbookEntries(played, await poolEntries({ gameId: chat.sessionId, turn })), chat, card)
+    let result
+    if (!chat?.sessionId) {
+      result = withGameNames(played, chat, card)
+    } else {
+      const turn = Number(chat.messages?.findLast(message => message?.role === 'assistant')?.turn) || 0
+      result = withGameNames(withPluginWorldbookEntries(played, await poolEntries({ gameId: chat.sessionId, turn })), chat, card)
+    }
+    if (!result?.view?.entries?.length) return result
+    const statData = currentVariableSnapshot(chat).snapshot ?? null
+    const { entries: gatedEntries, changed } = await applyGates(result.view.entries, { chat, card, stage: 'foreground', statData })
+    if (!changed) return result
+    return {
+      ...result,
+      view: {
+        ...result.view,
+        entries: gatedEntries,
+        enabledCount: gatedEntries.filter(entry => entry.enabled !== false).length
+      }
+    }
   }
 
   return { playWorldBook, worldBookScanDepth, mvuUpdateRules }

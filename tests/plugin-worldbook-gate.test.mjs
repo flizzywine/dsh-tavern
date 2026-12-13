@@ -1,0 +1,531 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import test from 'node:test'
+import { createTavernPluginApi } from '../tavern-plugin/lib/plugin-api.js'
+import { createPlayWorldBook } from '../tavern-plugin/lib/domain/play-world-book.js'
+import { createWorldBookLibrary } from '../tavern-plugin/lib/domain/worldbook-library.js'
+import { inspectWorldBookDocument } from '../tavern-plugin/lib/domain/worldbook-resource.js'
+import { prepareWorldBookRecall } from '../tavern-plugin/lib/domain/worldbook-recall.js'
+
+async function loadCordis() {
+  const require = createRequire(process.env.DSH_BOOT_MODULE ? pathToFileURL(process.env.DSH_BOOT_MODULE) : import.meta.url)
+  let entry
+  try { entry = require.resolve('@deepseek-ai/cordis') }
+  catch (error) { if (process.env.DSH_BOOT_MODULE) throw error; return null }
+  return await import(pathToFileURL(entry).href)
+}
+const cordis = await loadCordis()
+const tick = () => new Promise(resolve => setTimeout(resolve, 15))
+
+function makeMemoryWorldBookLibrary() {
+  const cards = new Map()
+  const cardMeta = new Map()
+  const files = new Map()
+  const fileMeta = new Map()
+  const bindings = new Map()
+  let clock = 100
+
+  const library = createWorldBookLibrary({
+    normalizePath: value => String(value || '').replace(/^\/+/, ''),
+    removeStandalone: async path => { files.delete(path); fileMeta.delete(path); return { removed: path } },
+    cards: {
+      listPaths: async () => [...cards.keys()],
+      read: async path => cards.has(path) ? structuredClone(cards.get(path)) : undefined,
+      metadata: async path => cardMeta.get(path),
+      update: async (path, patch) => {
+        const current = cards.get(path)
+        if (!current) throw new Error('人物卡不存在: ' + path)
+        cards.set(path, structuredClone({ ...current, ...patch }))
+        cardMeta.set(path, { updatedAt: ++clock })
+      }
+    },
+    resources: {
+      list: async () => [...files.keys()],
+      readText: async path => files.get(path),
+      metadata: async path => fileMeta.get(path),
+      write: async (path, text) => {
+        files.set(path, text)
+        fileMeta.set(path, { updatedAt: ++clock })
+      },
+      import: async (_prepared, working) => {
+        const path = 'worldbooks/imported-' + (++clock) + '.json'
+        files.set(path, JSON.stringify(working, null, 2))
+        fileMeta.set(path, { updatedAt: clock })
+        return path
+      },
+      bindingForCard: async cardPath => {
+        const stored = bindings.get(cardPath)
+        if (!stored) return { kind: 'default' }
+        if (stored.kind === 'standalone') return { ...stored, available: files.has(stored.path) }
+        if (stored.kind === 'embedded') return { ...stored, available: cards.has(stored.cardPath) }
+        if (stored.kind === 'multiple') {
+          return {
+            kind: 'multiple',
+            sources: stored.sources.map(item => item.kind === 'embedded'
+              ? { ...item, available: cards.has(item.cardPath) }
+              : { ...item, available: files.has(item.path) })
+          }
+        }
+        return stored
+      },
+      bindMany: async (cardPath, sources) => {
+        if (!sources.length) bindings.set(cardPath, { kind: 'none' })
+        else if (sources.length === 1) bindings.set(cardPath, sources[0])
+        else bindings.set(cardPath, { kind: 'multiple', sources })
+      },
+      unbind: async cardPath => { bindings.set(cardPath, { kind: 'none' }) },
+      globalSources: async () => []
+    }
+  })
+
+  function seedCard(cardPath, card) {
+    cards.set(cardPath, structuredClone(card))
+    cardMeta.set(cardPath, { updatedAt: ++clock })
+  }
+
+  function seedStandalone(bookPath, document) {
+    files.set(bookPath, JSON.stringify(document, null, 2))
+    fileMeta.set(bookPath, { updatedAt: ++clock })
+  }
+
+  function setBinding(cardPath, value) {
+    bindings.set(cardPath, value)
+  }
+
+  const pluginWorldBooksDeps = {
+    list: async () => await library.catalog(),
+    binding: async cardPath => await library.binding(cardPath),
+    read: async locator => {
+      const record = await library.get(locator)
+      return record ? {
+        source: record.source,
+        name: String(record.view?.displayName || ''),
+        revision: record.revision ?? null,
+        globalEnabled: Boolean(record.globalEnabled),
+        entries: Array.isArray(record.view?.entries) ? record.view.entries.map(({ rawEntry: _raw, ...entry }) => entry) : []
+      } : null
+    },
+    update: async (locator, request, expectedRevision) => {
+      if (expectedRevision !== undefined && expectedRevision !== null) {
+        const current = await library.revision(locator)
+        if (current !== expectedRevision) {
+          throw Object.assign(new Error('世界书版本已变化，请重新读取后再修改'), { code: 'TAVERN_PLUGIN_REVISION_CONFLICT', revision: current })
+        }
+      }
+      const result = await library.update(locator, request)
+      return {
+        source: result.source,
+        name: String(result.view?.displayName || ''),
+        revision: result.revision ?? (await library.revision(locator).catch(() => null)),
+        entryCount: Number(result.view?.entryCount) || 0
+      }
+    }
+  }
+
+  return { library, seedCard, seedStandalone, setBinding, pluginWorldBooksDeps, cards, files }
+}
+
+function sampleEmbeddedCard() {
+  return {
+    name: '林微',
+    character_book: {
+      name: '林微世界书',
+      entries: [
+        { id: 1, comment: '合租公寓', keys: ['客厅'], content: '老城区三楼的合租公寓。', enabled: true, constant: true },
+        { id: 2, comment: '隐藏剧情：深夜天台', keys: ['天台'], content: '阶段二解锁的深夜天台设定。', enabled: false, constant: false },
+        { id: 3, comment: '[mvu_update] 阶段一好感规则', keys: [], content: '阶段一：好感度上限 25。', enabled: true, constant: true },
+        { id: 4, comment: '[mvu_update] 阶段二好感规则', keys: [], content: '阶段二：好感度上限 60。', enabled: false, constant: true },
+        { id: 5, comment: '[mvu_code] 程序管理变量', keys: ['星期'], content: '星期与时段由程序派生，不可进 LLM。', enabled: true, constant: true }
+      ]
+    }
+  }
+}
+
+test('registerWorldbookGate：前台 playWorldBook 动态开关与动态修改条目，不污染原条目与磁盘，无 gate 时零行为变化', { skip: !cordis }, async t => {
+  const mem = makeMemoryWorldBookLibrary()
+  const card = sampleEmbeddedCard()
+  mem.seedCard('cards/linwei.json', card)
+
+  const root = new cordis.Context()
+  t.after(() => root.registry?.clear?.())
+  const identities = new Map()
+  const install = root.plugin.bind(root)
+  root.plugin = (plugin, ...args) => {
+    identities.set(plugin.name, { runtimeName: plugin.name, origin: 'global' })
+    return install(plugin, ...args)
+  }
+
+  const warnings = []
+  let api
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      api = createTavernPluginApi({
+        ctx,
+        runningUserPlugins: identities,
+        logger: { warn: msg => warnings.push(msg) },
+        resolveGame: async id => id === 'game-1' ? { chatId: 'chat-1', sessionId: 'game-1', cardPath: 'cards/linwei.json' } : null,
+        cardPathOf: async id => id === 'game-1' ? 'cards/linwei.json' : null,
+        worldBooks: mem.pluginWorldBooksDeps
+      })
+      ctx.provide('tavern', api.service)
+    }
+  })
+
+  const play = createPlayWorldBook({
+    worldBooks: mem.library,
+    readChatCard: async () => card,
+    worldbookGates: gameId => api.worldbookGatesFor(gameId),
+    onWorldbookGateError: (gate, error, gameId) => api.recordWorldbookGateError(gameId, gate?.owner, error)
+  })
+
+  const chat = {
+    id: 'chat-1',
+    sessionId: 'game-1',
+    cardPath: 'cards/linwei.json',
+    cardName: '林微',
+    messages: [
+      { role: 'assistant', turn: 1, swipeId: 0, variables: [{ stat_data: { 关系: { 阶段索引: 2, 好感度: 30 } } }] }
+    ]
+  }
+
+  // 无 gate 时：零行为变化
+  const baseline = await play.playWorldBook(chat, card)
+  assert.equal(baseline.view.entries.find(e => e.comment === '合租公寓').enabled, true)
+  assert.equal(baseline.view.entries.find(e => e.comment === '隐藏剧情：深夜天台').enabled, false)
+
+  // 注册 gate：动态关闭 uid=1，动态开启并改写「隐藏剧情：深夜天台」的内容/常驻/触发词，同时尝试污染 context
+  const seenContexts = []
+  let manualDispose
+  const fiber = await root.plugin({
+    name: 'gate-plugin',
+    inject: ['tavern'],
+    apply(ctx) {
+      manualDispose = ctx.tavern.registerWorldbookGate(context => {
+        seenContexts.push(structuredClone(context))
+        // 故意尝试篡改 context，验证不会污染宿主
+        context.statData.关系.阶段索引 = 999
+        context.entries[0].content = '被篡改的副本'
+        if (context.stage !== 'foreground') return {}
+        if (context.statData?.关系?.阶段索引 >= 2) {
+          return {
+            '1': false,
+            '隐藏剧情：深夜天台': {
+              enabled: true,
+              content: '【动态投影】今夜天台微风正好，阶段 2 剧情已解锁。',
+              constant: true,
+              primaryKeys: ['天台', '夜风']
+            }
+          }
+        }
+        return {}
+      })
+    }
+  })
+  await tick()
+
+  const projected = await play.playWorldBook(chat, card)
+  assert.equal(seenContexts.length, 1)
+  assert.equal(seenContexts[0].gameId, 'game-1')
+  assert.equal(seenContexts[0].stage, 'foreground')
+  assert.equal(seenContexts[0].statData.关系.阶段索引, 2)
+  assert.equal(seenContexts[0].entries[0].uid, 1)
+
+  const e1 = projected.view.entries.find(e => e.sourceUid === 1)
+  const e2 = projected.view.entries.find(e => e.comment === '隐藏剧情：深夜天台')
+  assert.equal(e1.enabled, false, 'uid=1 被本轮动态关闭')
+  assert.equal(e2.enabled, true, '默认关闭的条目被本轮动态开启')
+  assert.equal(e2.content, '【动态投影】今夜天台微风正好，阶段 2 剧情已解锁。')
+  assert.equal(e2.constant, true)
+  assert.deepEqual(e2.primaryKeys, ['天台', '夜风'])
+
+  // 宿主 chat.messages、磁盘卡片原条目均未被污染
+  assert.equal(chat.messages[0].variables[0].stat_data.关系.阶段索引, 2)
+  const diskCard = mem.cards.get('cards/linwei.json')
+  assert.equal(diskCard.character_book.entries[0].enabled, true)
+  assert.equal(diskCard.character_book.entries[0].content, '老城区三楼的合租公寓。')
+  assert.equal(diskCard.character_book.entries[1].enabled, false)
+  assert.equal(diskCard.character_book.entries[1].content, '阶段二解锁的深夜天台设定。')
+  assert.equal(diskCard.character_book.entries[1].constant, false)
+
+  // 手动调用 dispose 后，gate 立即失效
+  manualDispose()
+  const afterManualDispose = await play.playWorldBook(chat, card)
+  assert.equal(afterManualDispose.view.entries.find(e => e.sourceUid === 1).enabled, true)
+  assert.equal(afterManualDispose.view.entries.find(e => e.comment === '隐藏剧情：深夜天台').enabled, false)
+
+  await fiber.dispose()
+})
+
+test('registerWorldbookGate：后台 mvuUpdateRules 动态开关与内容修改（渐进披露）+ 插件卸载自动失效 + 异常隔离', { skip: !cordis }, async t => {
+  const mem = makeMemoryWorldBookLibrary()
+  const card = sampleEmbeddedCard()
+  mem.seedCard('cards/linwei.json', card)
+
+  const root = new cordis.Context()
+  t.after(() => root.registry?.clear?.())
+  const identities = new Map()
+  const install = root.plugin.bind(root)
+  root.plugin = (plugin, ...args) => {
+    identities.set(plugin.name, { runtimeName: plugin.name, origin: 'global' })
+    return install(plugin, ...args)
+  }
+
+  const warnings = []
+  let api
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      api = createTavernPluginApi({
+        ctx,
+        runningUserPlugins: identities,
+        logger: { warn: msg => warnings.push(msg) },
+        resolveGame: async id => id === 'game-1' ? { chatId: 'chat-1', sessionId: 'game-1', cardPath: 'cards/linwei.json' } : null,
+        cardPathOf: async id => id === 'game-1' ? 'cards/linwei.json' : null
+      })
+      ctx.provide('tavern', api.service)
+    }
+  })
+
+  const play = createPlayWorldBook({
+    worldBooks: mem.library,
+    readChatCard: async () => card,
+    worldbookGates: gameId => api.worldbookGatesFor(gameId),
+    onWorldbookGateError: (gate, error, gameId) => api.recordWorldbookGateError(gameId, gate?.owner, error)
+  })
+
+  const chat = {
+    id: 'chat-1',
+    sessionId: 'game-1',
+    cardPath: 'cards/linwei.json',
+    cardName: '林微',
+    messages: []
+  }
+  const target = {
+    variables: { stat_data: { 关系: { 阶段索引: 2, 好感度: 28 } } }
+  }
+
+  // 无 gate 时：只读取 enabled=true 的阶段一规则
+  assert.deepEqual(await play.mvuUpdateRules(chat, card, target), ['阶段一：好感度上限 25。'])
+
+  // 注册一个会抛错的 gate + 一个正常渐进披露 gate
+  const brokenFiber = await root.plugin({
+    name: 'broken-gate',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.registerWorldbookGate(() => { throw new Error('gate boom') })
+    }
+  })
+  const stages = []
+  const goodFiber = await root.plugin({
+    name: 'progressive-mvu-gate',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.registerWorldbookGate(context => {
+        stages.push({ stage: context.stage, phase: context.statData?.关系?.阶段索引 })
+        if (context.stage !== 'settlement') return {}
+        if (context.statData?.关系?.阶段索引 === 2) {
+          return {
+            '3': false, // 通过 uid 关闭阶段一规则
+            '[mvu_update] 阶段二好感规则': {
+              enabled: true,
+              content: '阶段二（动态注入）：好感度上限 60，当前好感度 28。'
+            }
+          }
+        }
+        return {}
+      })
+    }
+  })
+  await tick()
+
+  const rules = await play.mvuUpdateRules(chat, card, target)
+  assert.deepEqual(rules, ['阶段二（动态注入）：好感度上限 60，当前好感度 28。'])
+  assert.deepEqual(stages, [{ stage: 'settlement', phase: 2 }])
+  assert.ok(warnings.some(line => /broken-gate/.test(line) && /gate boom/.test(line)), '出错 gate 被记录且不影响其他 gate')
+
+  // Cordis 插件卸载后自动清理
+  await goodFiber.dispose()
+  await brokenFiber.dispose()
+  await tick()
+  assert.deepEqual(await play.mvuUpdateRules(chat, card, target), ['阶段一：好感度上限 25。'])
+})
+
+test('[mvu_code] 条目即使被 gate 强制标 true 或改写，在前台与后台仍保持 0 Token 屏蔽', { skip: !cordis }, async t => {
+  const mem = makeMemoryWorldBookLibrary()
+  const card = sampleEmbeddedCard()
+  // 额外把 [mvu_code] 设为 enabled: false，测试 gate 试图强行打开它
+  card.character_book.entries[4].enabled = false
+  mem.seedCard('cards/linwei.json', card)
+
+  const root = new cordis.Context()
+  t.after(() => root.registry?.clear?.())
+  const identities = new Map()
+  const install = root.plugin.bind(root)
+  root.plugin = (plugin, ...args) => {
+    identities.set(plugin.name, { runtimeName: plugin.name, origin: 'global' })
+    return install(plugin, ...args)
+  }
+
+  let api
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      api = createTavernPluginApi({
+        ctx,
+        runningUserPlugins: identities,
+        resolveGame: async id => id === 'game-1' ? { chatId: 'chat-1', sessionId: 'game-1', cardPath: 'cards/linwei.json' } : null,
+        cardPathOf: async id => id === 'game-1' ? 'cards/linwei.json' : null
+      })
+      ctx.provide('tavern', api.service)
+    }
+  })
+
+  await root.plugin({
+    name: 'force-enable-plugin',
+    inject: ['tavern'],
+    apply(ctx) {
+      ctx.tavern.registerWorldbookGate(() => ({
+        '5': { enabled: true, content: '强行放行内容', constant: true, primaryKeys: ['星期'] },
+        '[mvu_code] 程序管理变量': true
+      }))
+    }
+  })
+  await tick()
+
+  const play = createPlayWorldBook({
+    worldBooks: mem.library,
+    readChatCard: async () => card,
+    worldbookGates: gameId => api.worldbookGatesFor(gameId)
+  })
+  const chat = { id: 'chat-1', sessionId: 'game-1', cardPath: 'cards/linwei.json', cardName: '林微', messages: [] }
+
+  const fgBook = await play.playWorldBook(chat, card)
+  const codeEntry = fgBook.view.entries.find(e => e.sourceUid === 5)
+  assert.equal(codeEntry.enabled, false, '[mvu_code] 条目不受 gate 覆写影响')
+  assert.equal(codeEntry.content, '星期与时段由程序派生，不可进 LLM。')
+
+  // 前台召回与后台规则均 0 Token 屏蔽 [mvu_code]
+  const recall = prepareWorldBookRecall({ worldBook: fgBook, messages: [{ role: 'user', text: '今天星期几' }], budget: 4000 })
+  assert.doesNotMatch(JSON.stringify(recall), /强行放行内容|程序派生/)
+  const rules = await play.mvuUpdateRules(chat, card, { variables: { stat_data: {} } })
+  assert.doesNotMatch(rules.join('\n'), /强行放行内容|程序派生/)
+})
+
+test('ctx.tavern.worldbook：持久化 listEntries / setEntryEnabled / updateEntry 真实读写、版本刷新与错误边界', { skip: !cordis }, async t => {
+  const mem = makeMemoryWorldBookLibrary()
+  mem.seedCard('cards/linwei.json', sampleEmbeddedCard())
+  mem.seedCard('cards/empty.json', { name: '无书角色' })
+  mem.setBinding('cards/empty.json', { kind: 'none' })
+  mem.seedStandalone('worldbooks/shared.json', {
+    name: '独立共享书',
+    entries: {
+      '10': { uid: 10, comment: '独立设定', key: ['港湾'], content: '海港旧址。', disable: false, constant: false }
+    }
+  })
+  mem.seedCard('cards/standalone-bound.json', { name: '海港角色' })
+  mem.setBinding('cards/standalone-bound.json', { kind: 'standalone', path: 'worldbooks/shared.json' })
+
+  const games = {
+    'game-1': { chatId: 'chat-1', sessionId: 'game-1', cardPath: 'cards/linwei.json' },
+    'game-empty': { chatId: 'chat-2', sessionId: 'game-empty', cardPath: 'cards/empty.json' },
+    'game-standalone': { chatId: 'chat-3', sessionId: 'game-standalone', cardPath: 'cards/standalone-bound.json' }
+  }
+
+  const root = new cordis.Context()
+  t.after(() => root.registry?.clear?.())
+  const identities = new Map()
+  const cardScopes = new Map([['card-only-plugin', { cards: ['cards/linwei.json'] }]])
+  const install = root.plugin.bind(root)
+  root.plugin = (plugin, ...args) => {
+    identities.set(plugin.name, { runtimeName: plugin.name, origin: cardScopes.has(plugin.name) ? 'card' : 'global' })
+    return install(plugin, ...args)
+  }
+
+  let api
+  await root.plugin({
+    name: 'host',
+    apply(ctx) {
+      api = createTavernPluginApi({
+        ctx,
+        runningUserPlugins: identities,
+        cardScope: async () => cardScopes,
+        resolveGame: async id => games[id] || null,
+        cardPathOf: async id => games[id]?.cardPath || null,
+        worldBooks: mem.pluginWorldBooksDeps
+      })
+      ctx.provide('tavern', api.service)
+    }
+  })
+
+  let globalTavern
+  let cardTavern
+  await root.plugin({ name: 'global-wb-plugin', inject: ['tavern'], apply(ctx) { globalTavern = ctx.tavern } })
+  await root.plugin({ name: 'card-only-plugin', inject: ['tavern'], apply(ctx) { cardTavern = ctx.tavern } })
+  await tick()
+
+  assert.equal(globalTavern.capabilities.worldbookGate, 1)
+  assert.equal(globalTavern.capabilities.worldbookEntryControl, 1)
+
+  // 1. listEntries 列出内嵌绑定世界书摘要
+  const list1 = await globalTavern.worldbook.listEntries('game-1')
+  assert.equal(list1.length, 5)
+  assert.equal(list1[0].uid, 1)
+  assert.equal(list1[0].title, '合租公寓')
+  assert.equal(list1[0].enabled, true)
+  assert.equal(list1[0].constant, true)
+  assert.deepEqual(list1[0].primaryKeys, ['客厅'])
+
+  // 2. setEntryEnabled 按 uid 持久化切换开关并刷新版本号
+  const revBefore = await mem.library.revision({ kind: 'card', cardPath: 'cards/linwei.json' })
+  const toggled = await globalTavern.worldbook.setEntryEnabled('game-1', 2, true)
+  assert.equal(toggled.uid, 2)
+  assert.equal(toggled.enabled, true)
+  const revAfterToggle = await mem.library.revision({ kind: 'card', cardPath: 'cards/linwei.json' })
+  assert.notEqual(revAfterToggle, revBefore, '写入后世界书版本号已刷新')
+  assert.equal(toggled.revision, revAfterToggle)
+  assert.equal(mem.cards.get('cards/linwei.json').character_book.entries[1].enabled, true, '已持久化到磁盘卡片')
+
+  // 3. updateEntry 按标题持久化修改 content / title / constant / primaryKeys
+  const updated = await globalTavern.worldbook.updateEntry('game-1', '隐藏剧情：深夜天台', {
+    title: '已解锁：深夜天台',
+    content: '持久化改写后的天台内容。',
+    constant: true,
+    primaryKeys: ['天台', '星光']
+  })
+  assert.equal(updated.comment, '已解锁：深夜天台')
+  assert.equal(updated.title, '已解锁：深夜天台')
+  assert.equal(updated.content, '持久化改写后的天台内容。')
+  assert.equal(updated.constant, true)
+  assert.deepEqual(updated.primaryKeys, ['天台', '星光'])
+  assert.notEqual(updated.revision, revAfterToggle, '再次写入版本号继续递增')
+
+  // 再次 listEntries 反映最新持久化结果（无陈旧缓存）
+  const list2 = await globalTavern.worldbook.listEntries('game-1')
+  const refreshed = list2.find(e => e.uid === 2)
+  assert.equal(refreshed.title, '已解锁：深夜天台')
+  assert.equal(refreshed.content, '持久化改写后的天台内容。')
+  assert.equal(refreshed.enabled, true)
+
+  // 4. 独立世界书绑定同样支持真实读写与持久化
+  const standaloneList = await globalTavern.worldbook.listEntries('game-standalone')
+  assert.equal(standaloneList.length, 1)
+  assert.equal(standaloneList[0].uid, 10)
+  await globalTavern.worldbook.setEntryEnabled('game-standalone', '独立设定', false)
+  const parsedStandalone = JSON.parse(mem.files.get('worldbooks/shared.json'))
+  assert.equal(parsedStandalone.entries['10'].disable, true, '独立世界书持久化写入 disable=true')
+
+  // 5. 卡内插件作用域隔离：允许访问自己绑定的卡，拒绝访问其他卡的对局
+  assert.equal((await cardTavern.worldbook.listEntries('game-1')).length, 5)
+  await assert.rejects(cardTavern.worldbook.listEntries('game-standalone'), { code: 'TAVERN_PLUGIN_SCOPE' })
+
+  // 6. 错误边界校验
+  await assert.rejects(globalTavern.worldbook.listEntries('missing-game'), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+  await assert.rejects(globalTavern.worldbook.listEntries('game-empty'), /没有绑定的世界书/)
+  await assert.rejects(globalTavern.worldbook.setEntryEnabled('game-1', '不存在的条目', false), { code: 'TAVERN_PLUGIN_NOT_FOUND' })
+  await assert.rejects(globalTavern.worldbook.setEntryEnabled('game-1', 1, 'yes'), TypeError)
+  await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, {}), TypeError)
+  await assert.rejects(globalTavern.worldbook.updateEntry('game-1', 1, { unknownField: 123 }), /不支持修改世界书条目字段/)
+  await assert.rejects(globalTavern.worldbook.updateEntry('game-1', '', { enabled: false }), TypeError)
+})
